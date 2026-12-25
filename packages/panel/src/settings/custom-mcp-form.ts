@@ -350,6 +350,7 @@ export function toolCount(tools: number): string {
 export function removeQuestion(name: string) {
   return {
     title: `Remove ${name}?`,
+    titleReplayMasked: true,
     body: "Your agents lose its tools. Adding it again takes its URL and credential again.",
     verb: CUSTOM_MCP_WORDS.REMOVE,
     running: "Removing…",

@@ -24,6 +24,7 @@ import {
   Screen,
   ScriptRow,
   SettingsForm,
+  useMinute,
   ValueRow,
 } from "@repo/ui-native";
 import { SANDBOX_VCPU_SIZES, type SandboxVcpus } from "@repo/wire";
@@ -92,7 +93,7 @@ function CloudEnvironmentPage({
   const write = useWrite();
   const workspaceId = workspace.id;
   const manages = managesWorkspace(workspace);
-  const now = Date.now();
+  const now = useMinute();
   const [asked, setAsked] = useState<SandboxVcpus | undefined>(undefined);
   const router = useRouter();
 

@@ -9,6 +9,7 @@ import { useQuery } from "@tanstack/react-query";
 import { useCallback, useMemo } from "react";
 import { useChosenWorkspace } from "./chosen-workspace.js";
 import { appStateQuery } from "./host/app-state-query.js";
+import { type HeldMembers, useHeldMembersOver } from "./host/held-members.js";
 import { useHostActs } from "./host/host-provider.js";
 import { useLiveFollow } from "./host/live-follow.js";
 
@@ -46,39 +47,8 @@ function useMembers(workspaceId: string | undefined) {
   return members;
 }
 
-export interface HeldMembers {
-  readonly members: readonly WorkspaceMember[] | undefined;
-  readonly failed: boolean;
-  readonly retry: () => void;
-}
-
 export function useHeldMembers(workspaceId: string | undefined): HeldMembers {
-  const acts = useHostActs();
-
-  const { data } = useQuery({
-    ...appStateQuery,
-    select: useCallback(
-      (state: AppStateSnapshot) => {
-        const held =
-          workspaceId === undefined ? undefined : state[LIVE_READ.WORKSPACE_MEMBERS][workspaceId];
-
-        return { members: held?.rows?.members, failed: held?.failed === true };
-      },
-      [workspaceId],
-    ),
-  });
-
-  const retry = useCallback(() => {
-    if (workspaceId === undefined) return;
-    acts[ACT_KIND.WORKSPACE_MEMBERS_RETRY]({ workspaceId }).catch((cause: unknown) =>
-      console.error("Failed to refetch members.", cause),
-    );
-  }, [acts, workspaceId]);
-
-  return useMemo(
-    () => ({ members: data?.members, failed: data?.failed === true, retry }),
-    [data, retry],
-  );
+  return useHeldMembersOver(useHostActs(), workspaceId);
 }
 
 const NO_MEMBER_INDEX: ReadonlyMap<string, WorkspaceMember> = new Map();

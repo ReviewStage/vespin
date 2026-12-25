@@ -189,10 +189,7 @@ export interface SlackWorkspaceBot {
     channel: string,
     ts: string,
   ) => Effect.Effect<Option.Option<SlackThreadedMessage>, SlackBotFailure>;
-  readonly permalink: (
-    channel: string,
-    ts: string,
-  ) => Effect.Effect<Option.Option<string>, SlackBotFailure>;
+  readonly permalink: (channel: string, ts: string) => Effect.Effect<Option.Option<string>>;
   readonly userEmail: (
     slackUserId: string,
   ) => Effect.Effect<Option.Option<string>, SlackBotFailure>;

@@ -1,4 +1,5 @@
 import type { DatabaseServices } from "@repo/database/core/query";
+import { memberDb } from "@repo/database/core/scoped-db";
 import { AGENT_TOOL } from "@repo/features/agent-tools";
 import { githubRepositoryFullNameSchema } from "@repo/features/github-repositories-wire";
 import { INBOX_ASK, INBOX_BOUNDS, type InboxSetupAsk, SETUP_CARD } from "@repo/features/inbox-wire";
@@ -37,7 +38,7 @@ import { workspaceInvitationsRead } from "../accounts/workspace-invitation-opera
 import { workspaceMembersRead, workspacePhotoSet } from "../accounts/workspace-operations.js";
 import { HOSTED_API_ERROR } from "../core.js";
 import { listCustomMcpServersAnswer } from "../custom-mcp/custom-mcp-servers.js";
-import { deploymentOrigin } from "../deployment-origin.js";
+import { HostedEnvironment } from "../environment.js";
 import type { GitHubApp } from "../github/github-app.js";
 import { pinRepository, readRepositoryPins } from "../github/repository-pins.js";
 import {
@@ -51,11 +52,10 @@ import { integrationAccountSeams } from "../integrations/integration-account-sea
 import type { IntegrationConnect } from "../integrations/integration-connect.js";
 import { readIntegrationConnections } from "../integrations/integration-store.js";
 import {
+  INTEGRATION_READS,
   renameAccount,
   statusesAnswer,
-  type ToolsCache,
   toolsAnswer,
-  type UnnamedHold,
 } from "../integrations/integrations-procedures.js";
 import { mcpClientsRead } from "../member-mcp/mcp-client-operations.js";
 import { memberMcpResourceUrl } from "../member-mcp/resource.js";
@@ -66,6 +66,7 @@ import {
   SlackBotUpdateUnconfirmed,
   updateSlackBot,
 } from "../slack/slack-bot-operations.js";
+import type { LinearApp } from "../triggers/linear/linear-app-config.js";
 import type { SentryApp } from "../triggers/sentry/sentry-app-config.js";
 import { readWorkspaceSentry } from "../triggers/sentry/sentry-installations.js";
 import { listWorkspaceEnvironment } from "../workspace-environment/workspace-environment.js";
@@ -78,18 +79,16 @@ type SetupServices =
   | HttpClient.HttpClient
   | SandboxRegistry
   | GitHubApp
+  | HostedEnvironment
   | IntegrationConnect
   | SlackBot
   | SlackApp
+  | LinearApp
   | SentryApp;
 
 type SetupFailure = HostedRefusal | SlackBotUpdateUnconfirmed;
 
 type SetupWork<A> = Effect.Effect<A, SetupFailure, SetupServices>;
-
-const UNNAMED: UnnamedHold = new Map();
-
-const TOOLS: ToolsCache = new Map();
 
 const S = WORKSPACE_SETUP_SUBJECT;
 
@@ -241,11 +240,9 @@ function rejected(reason: string) {
   return Effect.succeed(agentToolRejected(reason));
 }
 
-function origin(): string | undefined {
-  const own = deploymentOrigin();
-
-  return own === undefined ? undefined : new URL(own).origin;
-}
+const deploymentOrigin = Effect.flatMap(HostedEnvironment, ({ deploymentOrigin: own }) =>
+  own === undefined ? Effect.fail(UNAVAILABLE) : Effect.succeed(new URL(own).origin),
+);
 
 const managed = Effect.fnUntraced(function* (reach: Reach) {
   const workspace = yield* answeredWorkspace(reach.userId, reach.workspaceId);
@@ -463,11 +460,7 @@ const HAND_OFF = {
   },
 } as const satisfies Partial<Record<WorkspaceSetupSubject, Card>>;
 
-function serverUrl(): string | undefined {
-  const own = origin();
-
-  return own === undefined ? undefined : memberMcpResourceUrl(own);
-}
+const serverUrl = Effect.map(deploymentOrigin, memberMcpResourceUrl);
 
 function listed(
   reach: Reach,
@@ -479,18 +472,14 @@ function listed(
   switch (subject) {
     case S.MEMBERS:
       return workspaceMembersRead(userId, workspaceId);
-    case S.INVITATIONS: {
-      const from = origin();
-
-      return from === undefined
-        ? Effect.fail(UNAVAILABLE)
-        : workspaceInvitationsRead(userId, workspaceId, from);
-    }
-
+    case S.INVITATIONS:
+      return Effect.flatMap(deploymentOrigin, (from) =>
+        workspaceInvitationsRead(userId, workspaceId, from),
+      );
     case S.INTEGRATIONS:
       return statusesAnswer(
         integrationAccountSeams(),
-        UNNAMED,
+        INTEGRATION_READS.unnamed,
         { organizationId: workspaceId, userId },
         false,
       );
@@ -502,7 +491,7 @@ function listed(
         : Effect.map(
             toolsAnswer(
               integrationAccountSeams(),
-              TOOLS,
+              INTEGRATION_READS.tools,
               { organizationId: workspaceId, userId },
               {
                 provider: account.provider,
@@ -523,16 +512,15 @@ function listed(
       return Effect.map(listCustomMcpServersAnswer(undefined, userId), ({ servers }) => ({
         servers: servers.map(({ url: _url, ...server }) => server),
       }));
-    case S.MCP_CLIENTS: {
-      const url = serverUrl();
-
-      return url === undefined ? Effect.fail(UNAVAILABLE) : mcpClientsRead(userId, url);
-    }
-
+    case S.MCP_CLIENTS:
+      return Effect.flatMap(serverUrl, (url) => mcpClientsRead(userId, url));
     case S.REPOSITORIES:
       return Effect.all({
         repositories: listWorkspaceRepositories(userId, workspaceId),
-        pinned: Effect.map(readRepositoryPins(userId), ({ pins }) => pins),
+        pinned: Effect.map(
+          Effect.flatMap(memberDb(userId), readRepositoryPins),
+          ({ pins }) => pins,
+        ),
       });
     case S.TOKEN_REPOSITORIES:
       return workspaceTokenRepositories(userId, workspaceId);
@@ -617,8 +605,9 @@ function doneAtOnce(
 
     case S.SLACK_BOT:
       return slackChange(reach, action, input);
-    case S.REPOSITORIES:
+    case S.REPOSITORIES: {
       if (input.id === undefined || !isRepositoryName(input.id)) return undefined;
+      const repository = input.id;
 
       if (action === A.CHANGE) {
         return input.checked === undefined
@@ -641,12 +630,17 @@ function doneAtOnce(
             );
       }
 
-      return withDoneCard(pinRepository(userId, input.id, action === A.ADD), {
-        key: WORKSPACE_SETUP_KEY.REPOSITORY_PIN,
-        title: input.id,
-        subject: input.id,
-        ...turned(action === A.ADD, { on: DONE_WORDS.PINNED, off: DONE_WORDS.NOT_PINNED }),
-      });
+      return withDoneCard(
+        Effect.flatMap(memberDb(userId), (db) => pinRepository(db, repository, action === A.ADD)),
+        {
+          key: WORKSPACE_SETUP_KEY.REPOSITORY_PIN,
+          title: input.id,
+          subject: input.id,
+          ...turned(action === A.ADD, { on: DONE_WORDS.PINNED, off: DONE_WORDS.NOT_PINNED }),
+        },
+      );
+    }
+
     case S.TOKEN_REPOSITORIES:
       return input.id === undefined || !isRepositoryName(input.id) || action === A.CHANGE
         ? undefined
@@ -678,16 +672,12 @@ function askCard(
   switch (input.subject) {
     case S.MEMBERS:
       return action === A.ADD ? undefined : memberCard(reach, input, action === A.REMOVE);
-    case S.INVITATIONS: {
-      const from = origin();
-
-      if (action === A.CHANGE) return undefined;
-
-      return from === undefined
-        ? Effect.fail(UNAVAILABLE)
-        : invitationCard(reach, input, action === A.ADD, from);
-    }
-
+    case S.INVITATIONS:
+      return action === A.CHANGE
+        ? undefined
+        : Effect.flatMap(deploymentOrigin, (from) =>
+            invitationCard(reach, input, action === A.ADD, from),
+          );
     default:
       break;
   }
@@ -705,12 +695,8 @@ function askCard(
       return variableCard(reach, id);
     case S.MCP_SERVERS:
       return serverCard(reach, id);
-    case S.MCP_CLIENTS: {
-      const url = serverUrl();
-
-      return url === undefined ? Effect.fail(UNAVAILABLE) : clientCard(reach, id, url);
-    }
-
+    case S.MCP_CLIENTS:
+      return Effect.flatMap(serverUrl, (url) => clientCard(reach, id, url));
     default:
       return undefined;
   }

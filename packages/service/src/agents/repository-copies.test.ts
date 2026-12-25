@@ -69,6 +69,7 @@ async function nearestFolder(path: string): Promise<string> {
 
 function ownerSplitFiles(root: string): SandboxFileBytes {
   return {
+    stage: () => Promise.reject(new Error("a repository copy stages no files")),
     write: async (_instance, files) => {
       for (const file of files) {
         const path = under(root, file.path);
@@ -664,4 +665,23 @@ it.effect(
         marked: true,
       });
     }),
+);
+
+it.effect("a copy into another root reads its progress from the clones growing there", (t) =>
+  Effect.gen(function* () {
+    const root = yield* Effect.promise(() => temporaryDirectory(t, "copies-"));
+    const partial = join(root, "seed", "acme", "relay.copying");
+    const runFolder = join(root, "tmp", "vespin-copies", "run-1");
+    yield* Effect.promise(async () => {
+      await mkdir(partial, { recursive: true });
+      await mkdir(runFolder, { recursive: true });
+      await writeFile(join(partial, "pack"), Buffer.alloc(64 * 1024, 1));
+      await writeFile(join(runFolder, "manifest"), "acme/relay\turl\tmain\n");
+    });
+    const sandbox = localSandbox(root);
+
+    const progress = yield* copyProgress(sandbox.api, sandbox.target, "run-1", "/seed");
+
+    expect(progress.copyingKib).toBeGreaterThanOrEqual(64);
+  }),
 );

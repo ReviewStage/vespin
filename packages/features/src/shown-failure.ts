@@ -215,6 +215,7 @@ export const FAILURE_SURFACE = {
   WORKSPACE_SLACK_BOT_CHANNEL: "workspace_slack_bot.channel",
   WORKSPACE_SLACK_BOT_DISCONNECT: "workspace_slack_bot.disconnect",
   WORKSPACE_SLACK_BOT_READ: "workspace_slack_bot.read",
+  WORKSPACE_SLACK_CHANNELS_READ: "workspace_slack_channels.read",
   WORKSPACE_SLACK_BOT_REPOSITORY: "workspace_slack_bot.repository",
   WORKSPACE_SLACK_CONFIG_TOKEN: "workspace_slack_config_token.write",
   WORKSPACE_SLACK_MANAGER_APP: "workspace_slack_manager_app.write",
@@ -300,6 +301,7 @@ export const READ_SURFACES: ReadonlySet<FailureSurface> = new Set([
   FAILURE_SURFACE.WORKSPACE_LINEAR_READ,
   FAILURE_SURFACE.WORKSPACE_SENTRY_READ,
   FAILURE_SURFACE.WORKSPACE_SLACK_BOT_READ,
+  FAILURE_SURFACE.WORKSPACE_SLACK_CHANNELS_READ,
 ]);
 
 export const FAILURE_CONDITION = {

@@ -1,5 +1,6 @@
 import { HOSTED_API_ERROR } from "@repo/features";
 import { CLI_EXIT } from "@repo/features/cli-exit";
+import { HOSTED_DEADLINE } from "@repo/features/hosted-link";
 import {
   type InstalledSkillPreview,
   type InstalledSkillSummary,
@@ -249,7 +250,7 @@ const installCommand = Command.make(
       const preview = yield* askService(
         hosted.installedSkills.preview,
         { text, workspaceId: workspace.id },
-        undefined,
+        HOSTED_DEADLINE.START,
         SKILL_REFUSAL_WORDS,
       );
 
@@ -282,7 +283,7 @@ const installCommand = Command.make(
       const installed = yield* askService(
         hosted.installedSkills.install,
         { text, workspaceId: workspace.id, scope: asked.scope, ...install.request },
-        undefined,
+        HOSTED_DEADLINE.START,
         SKILL_REFUSAL_WORDS,
       );
 

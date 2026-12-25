@@ -2,10 +2,12 @@ import { PULL_REQUEST_STATE } from "@repo/features/agent-wire";
 import { FEED_NEED, FEED_NEED_WORDS } from "@repo/features/inbox-feed-model";
 import { RECOMMENDED } from "@repo/features/inbox-list-model";
 import { LATER_LIST_WORDS } from "@repo/features/later-list-words";
+import { managerAsk } from "@repo/features/manager-greeting";
 import {
   MANAGER_VIEW,
   MANAGER_VIEW_WORDS,
   type ManagerView,
+  managerViewsShown,
 } from "@repo/features/manager-overview-model";
 import { TASK_STATUS, type TaskStatus } from "@repo/features/task-wire";
 import type { ReactNode } from "react";
@@ -18,11 +20,13 @@ import {
   PlugIcon,
   Undo2Icon,
 } from "../../icons/icons.js";
-import { GearIcon, MicrophoneIcon, PlusIcon, SidePanelIcon } from "../../icons/lucide-glyphs.js";
+import { GearIcon, MicrophoneIcon, PlusIcon } from "../../icons/lucide-glyphs.js";
 import { PULL_REQUEST_GLYPH } from "../../marks/pull-request-glyph.js";
 import { TaskStatusMark } from "../../marks/task-marks.js";
 import { AVATAR_SIZE, Avatar } from "../avatar/avatar.js";
+import { Badge } from "../badge/badge.js";
 import { BUTTON_SIZE, BUTTON_VARIANT, Button, IconButton } from "../button/button.js";
+import { CallButton } from "../call/call-controls.js";
 import { CHIP_LOOK, Chip, ChipName } from "../chip/chip.js";
 import {
   CHOICE_BAR_LOOK,
@@ -38,14 +42,16 @@ import { INLINE_REF_LOOK, INLINE_REF_NAME, InlineRef } from "../inline-ref/inlin
 import { MANAGER_FACE_SIZE } from "../manager-face/manager-face.js";
 import { ChannelMessage } from "../message/channel-message.js";
 import { MoreButton } from "../more-button/more-button.js";
+import { PRIVATE_WORD, PrivateMark } from "../row-mark/row-mark.js";
 import { Text } from "../text/text.js";
 import { TEXT_AREA_LOOK, TextArea } from "../text-field/text-field.js";
-import { Time } from "../time/time.js";
+import { TIME_LOOK, Time } from "../time/time.js";
 import { Toolbar } from "../toolbar/toolbar.js";
 import { TOOLBAR_CORNERS, TOOLBAR_INSET, TOOLBAR_LOOK } from "../toolbar/toolbar-frame.js";
 import { TypingCaret } from "./landing-caret.js";
 import {
   type LandingPerson,
+  MANAGER,
   type ManagerId,
   ManagerMark,
   TEAM,
@@ -69,7 +75,7 @@ export function managerSpeaker(manager: ManagerId): Speaker {
 }
 
 function personFace(person: LandingPerson): ReactNode {
-  return <Avatar name={person.name} src={person.picture} size={AVATAR_SIZE.ROW} decorative />;
+  return <Avatar name={person.name} src={person.picture} size={AVATAR_SIZE.CARD} decorative />;
 }
 
 export function TeamMessage({
@@ -98,7 +104,7 @@ export function TeamMessage({
         )
       }
       name={manager === undefined ? member.name : TEAM[manager].name}
-      at={<Time at={STORY_NOW - ago * MINUTE} now={STORY_NOW} hint={false} />}
+      at={<Time at={STORY_NOW - ago * MINUTE} look={TIME_LOOK.DAY} now={STORY_NOW} hint={false} />}
       under={under}
     >
       {children}
@@ -252,7 +258,7 @@ export function ChatComposer({
             {tools ? (
               <Chip look={CHIP_LOOK.TOOLBAR} chevron onClick={still}>
                 <ChipName>
-                  Opus 5.5 <span className="ui-hero-effort">High</span>
+                  Opus 5.6 <span className="ui-hero-effort">Medium</span>
                 </ChipName>
               </Chip>
             ) : null}
@@ -264,6 +270,18 @@ export function ChatComposer({
       />
     </ComposerFrame>
   );
+}
+
+export function ManagerComposer({
+  manager,
+  words,
+  typing,
+}: {
+  manager: ManagerId;
+  words?: string | undefined;
+  typing?: boolean | undefined;
+}): React.JSX.Element {
+  return <ChatComposer label={managerAsk(TEAM[manager].name)} words={words} typing={typing} />;
 }
 
 export type LandingAsk = {
@@ -389,7 +407,7 @@ export function LandingInboxHead({ lead }: { lead?: ReactNode | undefined }): Re
   );
 
   return (
-    <div className="ui-landing-inbox-head">
+    <div className="ui-landing-inbox-head" data-ruled={lead === undefined || undefined}>
       {lead === undefined ? (
         <Toolbar title="Inbox" actions={views} end={TOOLBAR_INSET.COLUMN} />
       ) : (
@@ -426,31 +444,78 @@ const MANAGER_VIEWS: readonly ChoiceItem<ManagerView>[] = [
   },
 ];
 
-export function ManagerPageHead({ manager }: { manager: ManagerId }): React.JSX.Element {
+export interface ManagerHolds {
+  readonly open: number;
+  readonly pinned: number;
+}
+
+const HOLDS_NOTHING: ManagerHolds = { open: 0, pinned: 0 };
+
+function managerTabs(holds: ManagerHolds): readonly ChoiceItem<ManagerView>[] {
+  const inbox = holds.open > 0;
+  const pinned = holds.pinned > 0;
+
+  const shown = managerViewsShown({
+    view: MANAGER_VIEW.MESSAGES,
+    inbox,
+    pinned,
+    overview: inbox || pinned,
+  });
+
+  return MANAGER_VIEWS.flatMap((view) => {
+    if (!shown.includes(view.value)) return [];
+
+    if (view.value === MANAGER_VIEW.INBOX) return [{ ...view, count: String(holds.open) }];
+
+    if (view.value === MANAGER_VIEW.CHAT_PINS) return [{ ...view, count: String(holds.pinned) }];
+
+    return [view];
+  });
+}
+
+export function ManagerPageHead({
+  manager,
+  holds = HOLDS_NOTHING,
+}: {
+  manager: ManagerId;
+  holds?: ManagerHolds | undefined;
+}): React.JSX.Element {
   return (
     <div className="ui-landing-manager-head">
       <Toolbar
-        lead={<ManagerMark manager={manager} size={MANAGER_FACE_SIZE.MESSAGE} />}
+        lead={<ManagerMark manager={manager} />}
         title={TEAM[manager].name}
+        tag={
+          manager === MANAGER.CHIEF ? (
+            <>
+              <span className="ui-landing-head-extra">
+                <Badge icon={<GLYPH.PRIVATE_CHANNEL />}>{PRIVATE_WORD}</Badge>
+              </span>
+              <span className="ui-landing-head-narrow">
+                <PrivateMark />
+              </span>
+            </>
+          ) : undefined
+        }
         actions={
           <>
+            <CallButton onPress={still} />
             <span className="ui-landing-head-extra">
               <IconButton icon={<GearIcon />} label="Settings" onClick={still} />
             </span>
             <MoreButton thing="Manager" onClick={still} />
-            <span className="ui-landing-head-extra">
-              <IconButton icon={<SidePanelIcon />} label="Show side panel" onClick={still} />
-            </span>
           </>
         }
       />
-      <ChoiceBar
-        label={MANAGER_VIEW_WORDS.LABEL}
-        items={MANAGER_VIEWS}
-        value={MANAGER_VIEW.MESSAGES}
-        look={CHOICE_BAR_LOOK.UNDERLINE}
-        onChange={still}
-      />
+      <div className="ui-landing-manager-tabs">
+        <ChoiceBar
+          label={MANAGER_VIEW_WORDS.LABEL}
+          items={managerTabs(holds)}
+          value={MANAGER_VIEW.MESSAGES}
+          look={CHOICE_BAR_LOOK.UNDERLINE}
+          onChange={still}
+        />
+      </div>
     </div>
   );
 }

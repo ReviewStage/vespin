@@ -136,6 +136,7 @@ export function webNoticeDoors(): WebNoticeDoors {
   return {
     post: postNotice,
     badge: badge.set,
+    waitingCount: () => undefined,
     chime: playCompletionSound,
     close: badge.close,
   };

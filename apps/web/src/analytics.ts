@@ -1,4 +1,6 @@
+import { parsedUrl } from "@repo/features/parsed-url";
 import { POSTHOG_PROXY } from "@repo/features/posthog-proxy";
+import type { SocialProvider } from "@repo/features/sign-in-provider";
 import { Predicate } from "effect";
 import type { CapturedNetworkRequest, PostHog } from "posthog-js";
 
@@ -8,6 +10,7 @@ export const SITE_EVENT = {
   DOWNLOAD_PRESS: "site:download_press",
   SIGN_IN_START: "site:sign_in_start",
   SIGN_IN_COMPLETE: "site:sign_in_complete",
+  SIGN_IN_FAIL: "site:sign_in_fail",
   INVITATION_OPEN_PRESS: "site:invitation_open_press",
 } as const;
 
@@ -22,6 +25,7 @@ type InvitationWay = (typeof INVITATION_WAY)[keyof typeof INVITATION_WAY];
 
 interface SiteEventProperties {
   readonly way?: InvitationWay;
+  readonly provider?: SocialProvider;
 }
 
 const AUTH_PATH = {
@@ -88,13 +92,9 @@ function isLogsScript(script: HTMLScriptElement): boolean {
 }
 
 function scrubAuthUrl(value: string): string {
-  let url: URL;
+  const url = parsedUrl(value);
 
-  try {
-    url = new URL(value);
-  } catch {
-    return value;
-  }
+  if (url === undefined) return value;
 
   if (AUTH_PATHS.has(url.pathname)) return `${url.origin}${url.pathname}`;
   const query = withoutAuthParams(url.search);

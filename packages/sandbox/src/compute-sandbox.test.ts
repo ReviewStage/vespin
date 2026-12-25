@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { expect, it } from "@effect/vitest";
-import { Duration, Effect, Fiber, Predicate } from "effect";
+import { Duration, Effect, Fiber, Predicate, Tracer } from "effect";
 import { TestClock } from "effect/testing";
 import { vi } from "vitest";
 import { computeSandbox } from "./compute-sandbox.js";
@@ -1038,6 +1038,53 @@ it.effect(
     }),
 );
 
+it.effect("a slow read from before a restart never puts the old session's handle back", () =>
+  Effect.gen(function* () {
+    const memory = memorySandbox({ pauses: true });
+
+    const peer = computeSandbox(memory.provider, {
+      vcpus: 2,
+      files: memoryFileBytes,
+      sessionOf: memorySessionOf,
+      commands: memory.commands,
+    });
+
+    const command = { command: "true", args: [] };
+    const before = yield* memory.service.create(CREATE_ASK);
+    const slow = yield* Effect.promise(() => memory.provider.instances.getById(NAME));
+
+    if (slow === null) return expect.unreachable("the sandbox was just created");
+    const oldInfo = yield* Effect.promise(() => slow.getInfo());
+    const asked = Promise.withResolvers<void>();
+    const answer = Promise.withResolvers<typeof oldInfo>();
+
+    vi.spyOn(slow, "getInfo").mockImplementationOnce(() => {
+      asked.resolve();
+
+      return answer.promise;
+    });
+    vi.spyOn(memory.provider.instances, "getById").mockResolvedValueOnce(slow);
+
+    yield* TestClock.adjust(Duration.seconds(16));
+    const slowRun = yield* Effect.forkChild(memory.service.run(before, command));
+    yield* Effect.promise(() => asked.promise);
+    yield* memory.service.run(before, command);
+
+    yield* peer.pause(before);
+    const after = yield* peer.resume(NAME);
+
+    if (after === undefined) return expect.unreachable("the sandbox was just paused");
+    yield* memory.service.run(after, command);
+
+    answer.resolve(oldInfo);
+    yield* Fiber.join(slowRun);
+
+    const stale = yield* Effect.flip(memory.service.run(before, command));
+
+    expect(stale._tag).toBe("SandboxGone");
+  }),
+);
+
 it.effect("a hung sandbox get fails as unavailable after its read bound", () =>
   Effect.gen(function* () {
     const memory = memorySandbox();
@@ -1053,5 +1100,49 @@ it.effect("a hung sandbox get fails as unavailable after its read bound", () =>
     expect(Predicate.isTagged(failure, "SandboxUnavailable")).toBe(true);
     expect(Predicate.isTagged(failure, "SandboxUnavailable") && failure.retryable).toBe(true);
     expect(detailOf(failure)).toContain("outlasted");
+  }),
+);
+
+it.effect("a command's spans name its provider and leg, and nothing it ran or wrote", () =>
+  Effect.gen(function* () {
+    const memory = memorySandbox({
+      run: () => ({ exitCode: 0, stdout: SECRET, stderr: SECRET }),
+    });
+
+    const service = computeSandbox(memory.provider, {
+      name: "fixture-provider",
+      vcpus: 2,
+      files: memoryFileBytes,
+      sessionOf: memorySessionOf,
+      commands: memory.commands,
+    });
+
+    const spans: Tracer.NativeSpan[] = [];
+
+    const tracer = Tracer.make({
+      span: (options) => {
+        const span = new Tracer.NativeSpan(options);
+        spans.push(span);
+
+        return span;
+      },
+    });
+
+    const opened = yield* memory.service.create(CREATE_ASK);
+
+    yield* service
+      .run(opened, { command: "echo", args: [SECRET], env: { SECRET } })
+      .pipe(Effect.withTracer(tracer));
+
+    const legOf = (leg: string) => ({ "sandbox.provider": "fixture-provider", "sandbox.leg": leg });
+
+    expect(
+      spans.map(({ name, attributes }) => ({ name, attributes: Object.fromEntries(attributes) })),
+    ).toEqual(
+      ["lookup", "lookup", "call", "wait", "output"].map((leg) => ({
+        name: "web/sandboxCommand",
+        attributes: legOf(leg),
+      })),
+    );
   }),
 );

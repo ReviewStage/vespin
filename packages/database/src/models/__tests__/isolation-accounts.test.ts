@@ -1,12 +1,11 @@
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
-import { describe, it } from "@effect/vitest";
+import { describe, expect, it } from "@effect/vitest";
 import { AGENT_KIND, AGENT_MACHINE } from "@repo/features/agent-wire";
 import { GITHUB_CONNECT_CLAIM } from "@repo/features/github-connection-wire";
 import { GITHUB_TOKEN_STATUS } from "@repo/features/github-token-wire";
 import {
   CHATGPT_DEVICE_LOGIN,
-  FAST_ACCESS,
   GEMINI_PLAN_LOGIN,
   PROVIDER_KEY_KIND,
   PROVIDER_KEY_PROVIDER,
@@ -94,6 +93,8 @@ import {
 } from "../github-connection-store.js";
 import {
   type GitHubTokenFacts,
+  insertGithubAccount,
+  lockGithubAccount,
   readGitHubTokenRow,
   saveGitHubToken,
   setGitHubTokenStatus,
@@ -119,13 +120,15 @@ import { keepMacAppIcon, readMacAppIcon } from "../mac-app-icon-store.js";
 import { revokeOAuthClient } from "../oauth-grants.js";
 import { readLastActive, stampPresence } from "../presence-store.js";
 import {
+  claimPlanUsageAsk,
   listAccountProviderKeyRows,
   listProviderKeyRows,
   removeProviderKey,
+  reorderSubscriptions,
   resealProviderKey,
   saveProviderKey,
   setPlanStatus,
-  setProviderKeyFastAccess,
+  setPlanUsageWindows,
   setProviderKeyForAgents,
   setSubscriptionLabel,
   setSubscriptionStopAt,
@@ -497,46 +500,46 @@ it.layer(getTestDB())("one account's own rows, which no other account reads or w
           const { ANTHROPIC, OPENAI } = PROVIDER_KEY_PROVIDER;
           const { API_KEY, CHATGPT_OAUTH, CLAUDE_SETUP_TOKEN } = PROVIDER_KEY_KIND;
           const { UNVERIFIED } = PROVIDER_KEY_STATUS;
-          yield* saveProviderKey(
-            owner,
-            ownerWorkspace,
-            OPENAI,
-            CHATGPT_OAUTH,
-            sealed("plan"),
-            "…a",
-            null,
-            new Date(1),
-          );
-          yield* saveProviderKey(
-            owner,
-            ownerWorkspace,
-            ANTHROPIC,
-            API_KEY,
-            sealed("key"),
-            "…b",
-            null,
-            new Date(2),
-          );
-          yield* saveProviderKey(
-            owner,
-            ownerWorkspace,
-            ANTHROPIC,
-            CLAUDE_SETUP_TOKEN,
-            sealed("token"),
-            "…c",
-            null,
-            new Date(3),
-          );
-          yield* saveProviderKey(
-            other,
-            otherWorkspace,
-            OPENAI,
-            API_KEY,
-            sealed("theirs"),
-            "…d",
-            null,
-            new Date(4),
-          );
+          yield* saveProviderKey({
+            userId: owner,
+            workspaceId: ownerWorkspace,
+            provider: OPENAI,
+            kind: CHATGPT_OAUTH,
+            sealed: sealed("plan"),
+            hint: "…a",
+            fastAccess: null,
+            now: new Date(1),
+          });
+          yield* saveProviderKey({
+            userId: owner,
+            workspaceId: ownerWorkspace,
+            provider: ANTHROPIC,
+            kind: API_KEY,
+            sealed: sealed("key"),
+            hint: "…b",
+            fastAccess: null,
+            now: new Date(2),
+          });
+          yield* saveProviderKey({
+            userId: owner,
+            workspaceId: ownerWorkspace,
+            provider: ANTHROPIC,
+            kind: CLAUDE_SETUP_TOKEN,
+            sealed: sealed("token"),
+            hint: "…c",
+            fastAccess: null,
+            now: new Date(3),
+          });
+          yield* saveProviderKey({
+            userId: other,
+            workspaceId: otherWorkspace,
+            provider: OPENAI,
+            kind: API_KEY,
+            sealed: sealed("theirs"),
+            hint: "…d",
+            fastAccess: null,
+            now: new Date(4),
+          });
 
           assert.deepEqual(shown(yield* listAccountProviderKeyRows(owner, ownerWorkspace)), [
             [ANTHROPIC, API_KEY, "key", UNVERIFIED],
@@ -558,27 +561,27 @@ it.layer(getTestDB())("one account's own rows, which no other account reads or w
           const { ANTHROPIC } = PROVIDER_KEY_PROVIDER;
           const { API_KEY, CLAUDE_SETUP_TOKEN } = PROVIDER_KEY_KIND;
           const { UNVERIFIED } = PROVIDER_KEY_STATUS;
-          yield* saveProviderKey(
-            owner,
-            ownerWorkspace,
-            ANTHROPIC,
-            API_KEY,
-            sealed("here"),
-            "…h",
-            null,
-            new Date(1),
-          );
+          yield* saveProviderKey({
+            userId: owner,
+            workspaceId: ownerWorkspace,
+            provider: ANTHROPIC,
+            kind: API_KEY,
+            sealed: sealed("here"),
+            hint: "…h",
+            fastAccess: null,
+            now: new Date(1),
+          });
 
-          const plan = yield* saveProviderKey(
-            owner,
-            ownerWorkspace,
-            ANTHROPIC,
-            CLAUDE_SETUP_TOKEN,
-            sealed("plan"),
-            "…p",
-            null,
-            new Date(2),
-          );
+          const plan = yield* saveProviderKey({
+            userId: owner,
+            workspaceId: ownerWorkspace,
+            provider: ANTHROPIC,
+            kind: CLAUDE_SETUP_TOKEN,
+            sealed: sealed("plan"),
+            hint: "…p",
+            fastAccess: null,
+            now: new Date(2),
+          });
 
           yield* setSubscriptionLabel(owner, elsewhere, ANTHROPIC, CLAUDE_SETUP_TOKEN, plan, "x");
           assert.equal(yield* setSubscriptionStopAt(owner, elsewhere, plan, 50), false);
@@ -616,40 +619,39 @@ it.layer(getTestDB())("one account's own rows, which no other account reads or w
             rows: readonly { sealedKey: string; status: string; baseUrl: string | null }[],
           ) => rows.map((row) => [row.sealedKey, row.status, row.baseUrl]);
 
-          const id = yield* saveProviderKey(
-            owner,
-            ownerWorkspace,
-            ANTHROPIC,
-            API_KEY,
-            sealed("token"),
-            "…t",
-            null,
-            new Date(1),
-            null,
-            { baseUrl },
-          );
+          const id = yield* saveProviderKey({
+            userId: owner,
+            workspaceId: ownerWorkspace,
+            provider: ANTHROPIC,
+            kind: API_KEY,
+            sealed: sealed("token"),
+            hint: "…t",
+            fastAccess: null,
+            now: new Date(1),
+            placement: { baseUrl },
+          });
 
-          yield* saveProviderKey(
-            other,
-            otherWorkspace,
-            ANTHROPIC,
-            API_KEY,
-            sealed("theirs"),
-            "…d",
-            null,
-            new Date(2),
-          );
+          yield* saveProviderKey({
+            userId: other,
+            workspaceId: otherWorkspace,
+            provider: ANTHROPIC,
+            kind: API_KEY,
+            sealed: sealed("theirs"),
+            hint: "…d",
+            fastAccess: null,
+            now: new Date(2),
+          });
 
-          yield* setPlanStatus(
-            owner,
-            ANTHROPIC,
-            API_KEY,
-            PROVIDER_KEY_STATUS.INVALID,
-            undefined,
-            new Date(2),
-            new Date(2),
-            id,
-          );
+          yield* setPlanStatus({
+            userId: owner,
+            provider: ANTHROPIC,
+            kind: API_KEY,
+            status: PROVIDER_KEY_STATUS.INVALID,
+            limitResetsAt: undefined,
+            savedBy: new Date(2),
+            now: new Date(2),
+            subscriptionId: id,
+          });
 
           assert.deepEqual(gatewayOf(yield* listProviderKeyRows(owner, ownerWorkspace, API_KEY)), [
             ["token", UNVERIFIED, baseUrl],
@@ -658,18 +660,17 @@ it.layer(getTestDB())("one account's own rows, which no other account reads or w
             ["theirs", UNVERIFIED, null],
           ]);
 
-          yield* saveProviderKey(
-            owner,
-            ownerWorkspace,
-            ANTHROPIC,
-            API_KEY,
-            sealed("key"),
-            "…k",
-            null,
-            new Date(3),
-            null,
-            { subscriptionId: id },
-          );
+          yield* saveProviderKey({
+            userId: owner,
+            workspaceId: ownerWorkspace,
+            provider: ANTHROPIC,
+            kind: API_KEY,
+            sealed: sealed("key"),
+            hint: "…k",
+            fastAccess: null,
+            now: new Date(3),
+            placement: { subscriptionId: id },
+          });
 
           assert.deepEqual(gatewayOf(yield* listProviderKeyRows(owner, ownerWorkspace, API_KEY)), [
             ["key", UNVERIFIED, null],
@@ -677,41 +678,39 @@ it.layer(getTestDB())("one account's own rows, which no other account reads or w
         }),
     );
 
-    it.effect(
-      "a saved key's fast mode is written on its own account's row alone, and only while that row still holds the key it was checked with",
-      () =>
-        Effect.gen(function* () {
-          const { owner, other, ownerWorkspace } = yield* openKeyAccounts;
-          const { ANTHROPIC } = PROVIDER_KEY_PROVIDER;
-          const { API_KEY } = PROVIDER_KEY_KIND;
+    it.effect("a plan's usage is claimed and written on its own account's row alone", () =>
+      Effect.gen(function* () {
+        const { owner, other, ownerWorkspace } = yield* openKeyAccounts;
+        const { CHATGPT_OAUTH } = PROVIDER_KEY_KIND;
+        const windows = [{ usedPercent: 40 }];
+        const at = new Date(2_000);
 
-          const fastOf = (rows: readonly { sealedKey: string; fastAccess: string | null }[]) =>
-            rows.map((row) => [row.sealedKey, row.fastAccess]);
+        const id = yield* saveProviderKey({
+          userId: owner,
+          workspaceId: ownerWorkspace,
+          provider: PROVIDER_KEY_PROVIDER.OPENAI,
+          kind: CHATGPT_OAUTH,
+          sealed: sealed("plan"),
+          hint: "ChatGPT",
+          fastAccess: null,
+          now: new Date(1),
+        });
 
-          const id = yield* saveProviderKey(
-            owner,
-            ownerWorkspace,
-            ANTHROPIC,
-            API_KEY,
-            sealed("key"),
-            "…k",
-            null,
-            new Date(1),
-          );
+        const usageOf = Effect.map(
+          listProviderKeyRows(owner, ownerWorkspace, CHATGPT_OAUTH),
+          (rows) => rows.map((row) => [row.usageWindows, row.usageAskedAt]),
+        );
 
-          yield* setProviderKeyFastAccess(other, id, "key", FAST_ACCESS.ENABLED);
-          yield* setProviderKeyFastAccess(owner, id, "replaced", FAST_ACCESS.ENABLED);
+        const before = yield* usageOf;
 
-          assert.deepEqual(fastOf(yield* listProviderKeyRows(owner, ownerWorkspace, API_KEY)), [
-            ["key", null],
-          ]);
+        expect(yield* claimPlanUsageAsk(other, id, at, new Date(1_000))).toBe(false);
+        yield* setPlanUsageWindows(other, id, windows, at);
+        expect(yield* usageOf).toEqual(before);
 
-          yield* setProviderKeyFastAccess(owner, id, "key", FAST_ACCESS.NOT_ENABLED);
-
-          assert.deepEqual(fastOf(yield* listProviderKeyRows(owner, ownerWorkspace, API_KEY)), [
-            ["key", FAST_ACCESS.NOT_ENABLED],
-          ]);
-        }),
+        expect(yield* claimPlanUsageAsk(owner, id, at, new Date(1_000))).toBe(true);
+        yield* setPlanUsageWindows(owner, id, windows, at);
+        expect(yield* usageOf).toEqual([[windows, at]]);
+      }),
     );
 
     it.effect(
@@ -721,17 +720,17 @@ it.layer(getTestDB())("one account's own rows, which no other account reads or w
           const { owner, other, ownerWorkspace, otherWorkspace } = yield* openKeyAccounts;
           const { OPENAI } = PROVIDER_KEY_PROVIDER;
           const { API_KEY, CHATGPT_OAUTH } = PROVIDER_KEY_KIND;
-          yield* saveProviderKey(
-            owner,
-            ownerWorkspace,
-            OPENAI,
-            CHATGPT_OAUTH,
-            sealed("signin-1"),
-            "ChatGPT",
-            null,
-            new Date(1),
-            new Date(3_600_000),
-          );
+          yield* saveProviderKey({
+            userId: owner,
+            workspaceId: ownerWorkspace,
+            provider: OPENAI,
+            kind: CHATGPT_OAUTH,
+            sealed: sealed("signin-1"),
+            hint: "ChatGPT",
+            fastAccess: null,
+            now: new Date(1),
+            accessExpiresAt: new Date(3_600_000),
+          });
 
           const [held] = yield* listProviderKeyRows(owner, ownerWorkspace, CHATGPT_OAUTH);
           const id = held?.id ?? "";
@@ -803,18 +802,17 @@ it.layer(getTestDB())("one account's own rows, which no other account reads or w
           const { CLAUDE_SETUP_TOKEN } = PROVIDER_KEY_KIND;
 
           const add = (account: string, workspaceId: string, seal: string) =>
-            saveProviderKey(
-              account,
+            saveProviderKey({
+              userId: account,
               workspaceId,
-              ANTHROPIC,
-              CLAUDE_SETUP_TOKEN,
-              sealed(seal),
-              "sk-ant-oat…",
-              null,
-              new Date(1_000),
-              null,
-              { add: true },
-            );
+              provider: ANTHROPIC,
+              kind: CLAUDE_SETUP_TOKEN,
+              sealed: sealed(seal),
+              hint: "sk-ant-oat…",
+              fastAccess: null,
+              now: new Date(1_000),
+              placement: { add: true },
+            });
 
           const first = yield* add(owner, ownerWorkspace, "first");
           const second = yield* add(owner, ownerWorkspace, "second");
@@ -825,26 +823,26 @@ it.layer(getTestDB())("one account's own rows, which no other account reads or w
               rows.map((row) => [row.sealedKey, row.status, row.forAgents]),
             );
 
-          yield* setPlanStatus(
-            owner,
-            ANTHROPIC,
-            CLAUDE_SETUP_TOKEN,
-            PROVIDER_KEY_STATUS.LIMIT_REACHED,
-            new Date(9_000),
-            new Date(2_000),
-            new Date(5_000),
-            second,
-          );
-          yield* setPlanStatus(
-            owner,
-            ANTHROPIC,
-            CLAUDE_SETUP_TOKEN,
-            PROVIDER_KEY_STATUS.INVALID,
-            undefined,
-            new Date(2_000),
-            new Date(5_000),
-            first,
-          );
+          yield* setPlanStatus({
+            userId: owner,
+            provider: ANTHROPIC,
+            kind: CLAUDE_SETUP_TOKEN,
+            status: PROVIDER_KEY_STATUS.LIMIT_REACHED,
+            limitResetsAt: new Date(9_000),
+            savedBy: new Date(2_000),
+            now: new Date(5_000),
+            subscriptionId: second,
+          });
+          yield* setPlanStatus({
+            userId: owner,
+            provider: ANTHROPIC,
+            kind: CLAUDE_SETUP_TOKEN,
+            status: PROVIDER_KEY_STATUS.INVALID,
+            limitResetsAt: undefined,
+            savedBy: new Date(2_000),
+            now: new Date(5_000),
+            subscriptionId: first,
+          });
           assert.equal(
             yield* setProviderKeyForAgents(
               owner,
@@ -861,6 +859,57 @@ it.layer(getTestDB())("one account's own rows, which no other account reads or w
             ["second", PROVIDER_KEY_STATUS.LIMIT_REACHED, false],
           ]);
 
+          yield* setPlanStatus({
+            userId: owner,
+            provider: ANTHROPIC,
+            kind: CLAUDE_SETUP_TOKEN,
+            status: PROVIDER_KEY_STATUS.VERIFIED,
+            limitResetsAt: undefined,
+            savedBy: new Date(1_000),
+            statusBy: new Date(4_000),
+            now: new Date(6_000),
+            subscriptionId: second,
+          });
+          assert.deepEqual(
+            yield* shownOf(owner, ownerWorkspace),
+            [
+              ["first", PROVIDER_KEY_STATUS.INVALID, true],
+              ["second", PROVIDER_KEY_STATUS.LIMIT_REACHED, false],
+            ],
+            "verified from a turn that opened before statusAt never lifts a newer limit",
+          );
+
+          yield* setPlanStatus({
+            userId: owner,
+            provider: ANTHROPIC,
+            kind: CLAUDE_SETUP_TOKEN,
+            status: PROVIDER_KEY_STATUS.VERIFIED,
+            limitResetsAt: undefined,
+            savedBy: new Date(1_000),
+            statusBy: new Date(6_000),
+            now: new Date(7_000),
+            subscriptionId: second,
+          });
+          yield* setPlanStatus({
+            userId: owner,
+            provider: ANTHROPIC,
+            kind: CLAUDE_SETUP_TOKEN,
+            status: PROVIDER_KEY_STATUS.VERIFIED,
+            limitResetsAt: undefined,
+            savedBy: new Date(1_000),
+            statusBy: new Date(6_000),
+            now: new Date(7_000),
+            subscriptionId: first,
+          });
+          assert.deepEqual(
+            yield* shownOf(owner, ownerWorkspace),
+            [
+              ["first", PROVIDER_KEY_STATUS.INVALID, true],
+              ["second", PROVIDER_KEY_STATUS.VERIFIED, false],
+            ],
+            "verified from a warm runner's later turn lifts a limit on the same credential while invalid stays sticky",
+          );
+
           assert.equal(
             yield* setProviderKeyForAgents(
               other,
@@ -873,6 +922,7 @@ it.layer(getTestDB())("one account's own rows, which no other account reads or w
             false,
           );
           yield* removeProviderKey(other, otherWorkspace, ANTHROPIC, CLAUDE_SETUP_TOKEN, second);
+          yield* reorderSubscriptions(other, ownerWorkspace, ANTHROPIC, [second, first]);
 
           const othersLock = yield* withProviderKeyLocked(
             other,
@@ -1247,6 +1297,27 @@ it.layer(getTestDB())("one account's own rows, which no other account reads or w
           assert.equal(afterCurrent?.status, GITHUB_TOKEN_STATUS.INVALID);
           assert.equal(yield* readGitHubTokenRow(other), undefined);
         }),
+    );
+
+    it.effect("an account's GitHub sign-in tokens are locked for that account alone", () =>
+      Effect.gen(function* () {
+        const { owner, other } = yield* openAccounts;
+        const id = randomUUID();
+
+        yield* insertGithubAccount({
+          id,
+          userId: owner,
+          githubUserId: "4242",
+          accessToken: "sealed-fixture-token",
+          refreshToken: "sealed-fixture-refresh",
+          accessTokenExpiresAt: new Date(1),
+          refreshTokenExpiresAt: new Date(2),
+          updatedAt: new Date(0),
+        });
+
+        assert.equal(Option.getOrUndefined(yield* lockGithubAccount(owner))?.id, id);
+        assert.ok(Option.isNone(yield* lockGithubAccount(other)));
+      }),
     );
   });
 

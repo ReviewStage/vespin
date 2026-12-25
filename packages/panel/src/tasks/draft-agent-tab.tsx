@@ -127,29 +127,13 @@ export function DraftAgentTab({
 
     void starting.run(() => {
       if (draft.refused !== undefined) latest.current.onDraftChange({ refused: undefined });
-      const { id, choice, attachments, disabledServers, permissionMode } = draft;
+      const { id: draftId, choice, attachments, disabledServers, permissionMode } = draft;
+      const start = { draftId, choice, attachments, disabledServers, runsOn, permissionMode };
 
       const started =
         fork === undefined
-          ? latest.current.startPrompt(
-              id,
-              prompt,
-              choice,
-              attachments,
-              disabledServers,
-              runsOn,
-              permissionMode,
-            )
-          : latest.current.startFork(
-              id,
-              fork,
-              prompt,
-              choice,
-              attachments,
-              disabledServers,
-              runsOn,
-              permissionMode,
-            );
+          ? latest.current.startPrompt({ ...start, prompt })
+          : latest.current.startFork({ ...start, fork, words: prompt });
 
       if (fork !== undefined) setSentAt(Date.now());
 
@@ -162,9 +146,16 @@ export function DraftAgentTab({
 
     void starting.run(() => {
       if (draft.refused !== undefined) latest.current.onDraftChange({ refused: undefined });
-      const { id, choice, disabledServers, permissionMode } = draft;
+      const { id: draftId, choice, disabledServers, permissionMode } = draft;
 
-      return latest.current.startBlank(id, choice, disabledServers, runsOn, permissionMode, call);
+      return latest.current.startBlank({
+        draftId,
+        choice,
+        disabledServers,
+        runsOn,
+        permissionMode,
+        call,
+      });
     });
   });
 

@@ -1,11 +1,21 @@
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
-import { it } from "@effect/vitest";
+import { expect, it } from "@effect/vitest";
 import { Database } from "@repo/database/core/query";
 import { user } from "@repo/database/schemas/auth";
 import { getTestDB, openWorkspace } from "@repo/database/testing";
+import { AGENT_PERMISSION_MODE } from "@repo/features/agent-approval-wire";
+import { LINK_OPEN } from "@repo/features/link-open";
 import { type CatalogModel, MODEL_PROVIDER } from "@repo/features/models-wire";
-import { EXPERIMENT, WORKING_STYLE } from "@repo/settings";
+import { LIVE_VOICE } from "@repo/features/voices";
+import {
+  AGENT_ENTER,
+  COMMIT_AUTHOR,
+  EXPERIMENT,
+  PULL_REQUEST_OPEN,
+  SOUND_WHEN,
+  WORKING_STYLE,
+} from "@repo/settings";
 import {
   HTTP_METHOD,
   isRecord,
@@ -13,14 +23,16 @@ import {
   unparsedWire,
   type WireBoundaryInput,
 } from "@repo/wire";
+import { COMPLETION_SOUND } from "@repo/wire/app-settings";
 import { noNetwork } from "@repo/wire/testing";
 import { Clock, Effect, Layer, Option } from "effect";
 import { SqlClient } from "effect/sql";
 import { TestClock } from "effect/testing";
-import { HostedEnvironment, type HostedEnvironmentValues } from "../environment.js";
-import { recordingProductAnalytics } from "../events/server-events.js";
+import { HostedEnvironment } from "../environment.js";
+import { recordingProductAnalytics, SERVER_EVENT } from "../events/server-events.js";
 import { HOSTED_HTTP_STATUS } from "../http/http.js";
 import { modelCatalogOf } from "../providers/model-catalog.js";
+import { noHostedEnvironment } from "../testing/hosted-environment.js";
 import { hostedAnswer } from "../testing/hosted-route.js";
 import { CONNECTOR_ASKED_NOTHING, integrationConnectOf } from "../testing/integration-connect.js";
 import { accountProcedures } from "./account-procedures.js";
@@ -43,22 +55,6 @@ const SOL: CatalogModel = {
   name: "GPT-6.1 Sol",
   provider: MODEL_PROVIDER.OPENAI,
   efforts: ["low", "high"],
-};
-
-const NO_ENVIRONMENT: HostedEnvironmentValues = {
-  posthogPersonalApiKey: undefined,
-  posthogProjectId: undefined,
-  posthogApiHost: undefined,
-  posthogProjectApiKey: undefined,
-  posthogIngestHost: undefined,
-  cronSecret: undefined,
-  githubWebhookSecret: undefined,
-  providerKeyEncryptionKeys: undefined,
-  titleAnthropicApiKey: undefined,
-  voiceOpenAiApiKey: undefined,
-  suggestionsOpenAiApiKey: undefined,
-  previewApiKeys: {},
-  onPreview: false,
 };
 
 const ANALYTICS = recordingProductAnalytics();
@@ -100,7 +96,7 @@ const answer = (procedures: ReturnType<typeof accountProcedures>, request: Reque
       Layer.succeed(SqlClient.SqlClient, client),
       Layer.succeed(Database, yield* Database),
       Layer.succeed(Clock.Clock, yield* Clock.Clock),
-      Layer.succeed(HostedEnvironment, NO_ENVIRONMENT),
+      Layer.succeed(HostedEnvironment, noHostedEnvironment),
       noNetwork,
       modelCatalogOf([OPUS, OPUS_FAST, SOL]),
       integrationConnectOf(() => CONNECTOR_ASKED_NOTHING),
@@ -244,6 +240,64 @@ it.layer(getTestDB())("a member who turned the Inbox off", (it) => {
 
       assert.equal(partOf(yield* ask(request(owner, { inbox: false })), "inbox"), true);
       assert.equal(partOf(yield* ask(request(owner)), "inbox"), true);
+    }),
+  );
+});
+
+it.layer(getTestDB())("a member who finishes setup", (it) => {
+  it.effect("is counted once, however many clients send the finish", () =>
+    Effect.gen(function* () {
+      const { owner, ask } = yield* openAccounts;
+      yield* ask(request(owner, { setupFinished: false }));
+      yield* ask(request(owner, { setupFinished: true }));
+      yield* ask(request(owner, { setupFinished: true }));
+
+      expect(
+        ANALYTICS.recorded.filter(
+          (event) => event.userId === owner && event.name === SERVER_EVENT.ONBOARDING_COMPLETE,
+        ),
+      ).toHaveLength(1);
+    }),
+  );
+});
+
+it.layer(getTestDB())("the preferences a write keeps as sent", (it) => {
+  const chosen = {
+    linkOpen: LINK_OPEN.MAC_APP,
+    pullRequestOpen: PULL_REQUEST_OPEN.GITHUB,
+    agentEnter: AGENT_ENTER.QUEUE,
+    commitAuthor: COMMIT_AUTHOR.DEVELOPER,
+    agentPermissionMode: AGENT_PERMISSION_MODE.ASK,
+    workingStyle: WORKING_STYLE.BALANCED,
+    setupFinished: false,
+    setupPlace: JSON.stringify({ audience: "me", at: 1 }),
+    soundWhen: SOUND_WHEN.ALWAYS,
+    completionSound: COMPLETION_SOUND.PING,
+    askSound: COMPLETION_SOUND.PING,
+    voice: LIVE_VOICE.ASH,
+    turnNotifications: false,
+    githubWakesOff: JSON.stringify(["review"]),
+    newAgentServersOff: JSON.stringify(["linear"]),
+    workspaceOrder: JSON.stringify(["workspace-a"]),
+    inbox: true,
+    lineNumbers: false,
+  };
+
+  it.effect("answers each one back, and refuses a write holding a value it cannot read", () =>
+    Effect.gen(function* () {
+      const { owner, ask } = yield* openAccounts;
+      yield* openWorkspace(owner);
+
+      const written = yield* ask(request(owner, chosen));
+      expect(written.status).toBe(HOSTED_HTTP_STATUS.OK);
+      expect((yield* ask(request(owner))).body).toMatchObject(chosen);
+
+      for (const field of Object.keys(chosen)) {
+        const refused = yield* ask(request(owner, { [field]: 7 }));
+        expect(refused.status, field).toBe(HOSTED_HTTP_STATUS.BAD_REQUEST);
+      }
+
+      expect((yield* ask(request(owner))).body).toMatchObject(chosen);
     }),
   );
 });

@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
 
+import { REPLAY_PRIVATE } from "@repo/ui/session-replay-marks";
 import { act, createElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, describe, expect, test, vi } from "vitest";
@@ -137,7 +138,7 @@ describe("PromptEditor", () => {
     handle.destroy();
   });
 
-  test("mounts inside ReplayMask and syncs external value and readOnly", async () => {
+  test("mounts masked and syncs external value, readOnly, and room", async () => {
     const container = document.body.appendChild(document.createElement("div"));
     root = createRoot(container);
 
@@ -167,12 +168,25 @@ describe("PromptEditor", () => {
     await render("## Heading\n\nBody");
 
     const prose = container.querySelector<HTMLElement>(EDITOR_ROOT_SELECTOR);
-    expect(prose?.closest("[data-replay-mask]")).not.toBeNull();
+    expect(prose?.closest(`.${REPLAY_PRIVATE}`)).not.toBeNull();
     expect(prose?.querySelector("h2")?.textContent).toBe("Heading");
 
     await render("## Updated", true);
     expect(prose?.querySelector("h2")?.textContent).toBe("Updated");
     expect(prose?.getAttribute("contenteditable")).toBe("false");
+
+    const press = (label: string) => {
+      const button = container.querySelector<HTMLElement>(`button[aria-label="${label}"]`);
+      expect(document.getElementById(button?.getAttribute("aria-controls") ?? "")).toBe(
+        prose?.closest(".prompt-editor-host"),
+      );
+      act(() => button?.click());
+    };
+
+    press("More room");
+    expect(container.querySelector(EDITOR_ROOT_SELECTOR)).toBe(prose);
+    press("Less room");
+    expect(container.querySelector('button[aria-label="More room"]')).not.toBeNull();
   });
 
   test("triggers @ mentions and / skills, chips known skills, and round-trips Markdown", () => {

@@ -2,14 +2,6 @@ import { PRODUCT_NAME } from "@repo/features/product-name";
 import { CHIEF_OF_STAFF_WORDS } from "@repo/features/words";
 import { isWireString, type UnparsedWireValue } from "@repo/wire";
 import { HOST_CAPABILITY, type HostCapability } from "./capabilities.js";
-import {
-  type Experiment,
-  type ExperimentChoices,
-  experimentOn,
-  isWorkspaceExperiment,
-  type WorkspaceExperiment,
-  type WorkspaceExperimentChoices,
-} from "./experiments.js";
 
 export const APP_COMMAND = {
   NEW_TASK: "new-task",
@@ -280,7 +272,6 @@ function commandless(chord: PressedChord): boolean {
 export interface AppShortcut {
   label: string;
   chord: ShortcutChord;
-  experiment?: Experiment;
   capability?: HostCapability;
 }
 
@@ -1178,38 +1169,11 @@ export const KEYED_COMMANDS: readonly KeyedCommand[] = APP_COMMANDS.filter(isKey
 
 export function shortcutShown(
   command: KeyedCommand,
-  experiments: ExperimentChoices,
   capabilities: readonly HostCapability[],
 ): boolean {
   const shortcut: AppShortcut = APP_SHORTCUTS[command];
 
-  const experimentStands =
-    shortcut.experiment === undefined || experimentOn(experiments, shortcut.experiment);
-
-  const capabilityStands =
-    shortcut.capability === undefined || capabilities.includes(shortcut.capability);
-
-  return experimentStands && capabilityStands;
-}
-
-export function shortcutWorkspaceExperiment(
-  command: KeyedCommand,
-): WorkspaceExperiment | undefined {
-  const { experiment }: AppShortcut = APP_SHORTCUTS[command];
-
-  return experiment !== undefined && isWorkspaceExperiment(experiment) ? experiment : undefined;
-}
-
-export function experimentsOffered(commands: readonly AppCommand[]): WorkspaceExperimentChoices {
-  const on: Partial<Record<WorkspaceExperiment, boolean>> = {};
-
-  for (const command of commands) {
-    const experiment = isKeyedCommand(command) ? shortcutWorkspaceExperiment(command) : undefined;
-
-    if (experiment !== undefined) on[experiment] = true;
-  }
-
-  return on;
+  return shortcut.capability === undefined || capabilities.includes(shortcut.capability);
 }
 
 export function shortcutLabel(command: KeyedCommand): string {
@@ -1225,10 +1189,7 @@ export function inContextShown(
   return shortcut.capability === undefined || capabilities.includes(shortcut.capability);
 }
 
-export function shownShortcutGroups(
-  experiments: ExperimentChoices,
-  capabilities: readonly HostCapability[],
-): readonly {
+export function shownShortcutGroups(capabilities: readonly HostCapability[]): readonly {
   readonly title: string;
   readonly commands: readonly KeyedCommand[];
   readonly keys: readonly InContextKey[];
@@ -1238,8 +1199,7 @@ export function shownShortcutGroups(
       title: group.title,
       commands: group.commands.filter(
         (command) =>
-          !shortcutLayered(APP_SHORTCUTS[command].chord) &&
-          shortcutShown(command, experiments, capabilities),
+          !shortcutLayered(APP_SHORTCUTS[command].chord) && shortcutShown(command, capabilities),
       ),
       keys: group.keys.filter((key) => inContextShown(key, capabilities)),
     };

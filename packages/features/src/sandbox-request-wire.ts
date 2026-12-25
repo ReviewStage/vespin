@@ -83,6 +83,8 @@ export const SANDBOX_FAILURE_CODE = {
   SMOLVM_REFUSED: "smolvm_refused",
   ARGUMENTS_UNREAD: "arguments_unread",
   CREATE_DEADLINE: "create_deadline",
+  IMAGE_DOWNLOADING: "image_downloading",
+  IMAGE_UNDOWNLOADED: "image_undownloaded",
   VM_VANISHED: "vm_vanished",
   NO_COMMAND: "no_command",
   COMMAND_ENDED: "command_ended",

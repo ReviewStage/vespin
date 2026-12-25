@@ -1,6 +1,10 @@
-import { PROVIDER_KEY_ENCRYPTION_ENVIRONMENT } from "@repo/database/models/provider-key-seal";
+import {
+  KEY_RING_FAULT,
+  PROVIDER_KEY_ENCRYPTION_ENVIRONMENT,
+  parseKeyRing,
+} from "@repo/database/models/provider-key-seal";
 import { PROVIDER_KEY_PROVIDER, type ProviderKeyProvider } from "@repo/features/provider-key-wire";
-import { Config, ConfigProvider, Context, Effect, Layer, Option, Redacted } from "effect";
+import { Config, ConfigProvider, Context, Effect, Layer, Option, Redacted, Result } from "effect";
 import {
   AUTH_DEPLOYMENT_ENVIRONMENT,
   DEPLOYMENT_ENVIRONMENT,
@@ -9,6 +13,11 @@ import {
 import { text } from "./core.js";
 import { CRON_ENVIRONMENT } from "./maintenance/maintenance-bounds.js";
 import { POSTHOG_ENVIRONMENT } from "./providers/posthog.js";
+
+const DEPLOYMENT_ORIGIN_ENVIRONMENT = {
+  NAMED: "APP_DEPLOYMENT_ORIGIN",
+  PRODUCTION_HOST: "VERCEL_PROJECT_PRODUCTION_URL",
+} as const;
 
 const TITLE_MODEL_ENVIRONMENT = {
   ANTHROPIC_API_KEY: "TITLE_ANTHROPIC_API_KEY",
@@ -44,6 +53,8 @@ export interface HostedEnvironmentValues {
   readonly voiceOpenAiApiKey: Redacted.Redacted | undefined;
   readonly suggestionsOpenAiApiKey: Redacted.Redacted | undefined;
   readonly previewApiKeys: PreviewApiKeys;
+  readonly deployment: string | undefined;
+  readonly deploymentOrigin: string | undefined;
   readonly onPreview: boolean;
 }
 
@@ -82,6 +93,34 @@ function previewApiKeysOf(
   return keys;
 }
 
+interface DeploymentOriginVariables {
+  readonly deployment: string | undefined;
+  readonly named: string | undefined;
+  readonly productionHost: string | undefined;
+  readonly deploymentHost: string | undefined;
+}
+
+function deploymentOriginOf(read: DeploymentOriginVariables): string | undefined {
+  if (read.named !== undefined) return read.named;
+
+  const production =
+    read.deployment === DEPLOYMENT_ENVIRONMENT.PRODUCTION ? read.productionHost : undefined;
+
+  const host = production ?? read.deploymentHost;
+
+  return host === undefined ? undefined : `https://${host}`;
+}
+
+const logUnreadableKeyRing = Effect.fnUntraced(function* (keys: Redacted.Redacted | undefined) {
+  const ring = parseKeyRing(keys);
+
+  if (Result.isFailure(ring) && ring.failure !== KEY_RING_FAULT.EMPTY) {
+    yield* Effect.logError(
+      `${PROVIDER_KEY_ENCRYPTION_ENVIRONMENT.KEYS} cannot be read: ${ring.failure}`,
+    );
+  }
+});
+
 export const hostedEnvironment = Layer.effect(
   HostedEnvironment,
   Effect.flatMap(
@@ -104,6 +143,9 @@ export const hostedEnvironment = Layer.effect(
         Config.Redacted(SUGGESTIONS_ENVIRONMENT.OPENAI_API_KEY),
       ),
       deployment: Config.option(Config.String(AUTH_DEPLOYMENT_ENVIRONMENT.ENVIRONMENT)),
+      namedOrigin: Config.option(Config.String(DEPLOYMENT_ORIGIN_ENVIRONMENT.NAMED)),
+      productionHost: Config.option(Config.String(DEPLOYMENT_ORIGIN_ENVIRONMENT.PRODUCTION_HOST)),
+      deploymentHost: Config.option(Config.String(AUTH_DEPLOYMENT_ENVIRONMENT.DEPLOYMENT_HOST)),
       previewApiKeys: Config.all({
         [PROVIDER_KEY_PROVIDER.ANTHROPIC]: Config.option(
           Config.Redacted(PREVIEW_API_KEY_ENVIRONMENT[PROVIDER_KEY_PROVIDER.ANTHROPIC]),
@@ -136,10 +178,17 @@ export const hostedEnvironment = Layer.effect(
         voiceOpenAiApiKey: presentSecret(read.voiceOpenAiApiKey),
         suggestionsOpenAiApiKey: presentSecret(read.suggestionsOpenAiApiKey),
         previewApiKeys: previewApiKeysOf(deployment, read.previewApiKeys),
+        deployment,
+        deploymentOrigin: deploymentOriginOf({
+          deployment,
+          named: present(read.namedOrigin),
+          productionHost: present(read.productionHost),
+          deploymentHost: present(read.deploymentHost),
+        }),
         onPreview: deployment === DEPLOYMENT_ENVIRONMENT.PREVIEW,
       };
 
-      return Effect.succeed(values);
+      return Effect.as(logUnreadableKeyRing(values.providerKeyEncryptionKeys), values);
     },
   ).pipe(
     Effect.provideServiceEffect(

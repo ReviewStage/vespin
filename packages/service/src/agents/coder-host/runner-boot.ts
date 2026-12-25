@@ -19,18 +19,16 @@ import {
   type SERVER_HANDOFF_PATH,
 } from "../../events/server-events.js";
 import { afterResponse } from "../../http/after-response.js";
-import type { MachineLayout, MachinePlace, SandboxSetup } from "../machine/agent-machine.js";
+import type { MachineLayout, ResumedPlace, SandboxSetup } from "../machine/agent-machine.js";
 import { takesWorkspaceSetup } from "../machine/in-sandbox.js";
-import { LAUNCH_STEP, launchStepTimed } from "../machine/launch-steps.js";
 import { agentPlacedSandbox } from "../sandbox-placement.js";
 import { rerunKeptActions } from "../terminal/agent-sandbox.js";
 import { workspaceEnvironmentOf } from "../workspace-environment.js";
-import { keptFailureWords, runningLogId } from "./agent-log.js";
+import { runningLogId } from "./agent-log.js";
 import { agentRepositoryRead, type CheckoutServices } from "./checkout.js";
 import { nativeSkillFiles } from "./native-skills.js";
 import type { PaidLaunch, RunnerContext } from "./runner-context.js";
-import { failureWords } from "./runner-failure.js";
-import { launch, noteFolded, prepared } from "./runner-launch.js";
+import { launch, launchCredential, noteFolded, prepared } from "./runner-launch.js";
 import type { OpenedLine } from "./runner-lines.js";
 import type { RunnerMessage } from "./runner-message.js";
 import { type ResumedSession, resumedSessionOf, resumedSessionWhen } from "./runner-resume.js";
@@ -84,22 +82,6 @@ const installedSkillFiles = (target: ConversationTarget, agent: Agent, layout: M
     : Effect.map(nativeSkills(target, agent), (skills) => nativeSkillFiles(skills, upload));
 };
 
-const writeInstalledSkills = (
-  ctx: RunnerContext,
-  place: MachinePlace,
-  files: readonly SandboxFile[],
-) =>
-  (files.length === 0
-    ? Effect.void
-    : ctx.machine.writeFiles(place, files).pipe(launchStepTimed(LAUNCH_STEP.SKILLS_UPLOAD))
-  ).pipe(
-    Effect.catch((failure) =>
-      Effect.logWarning(
-        `The installed skills of a ${HARNESS_SPEC[ctx.harness.harness].name} agent were not written: ${keptFailureWords(failureWords(failure))}`,
-      ),
-    ),
-  );
-
 const discardedWhereAgentGone = (ctx: RunnerContext, agent: Agent, sessionId: string) =>
   Effect.gen(function* () {
     if (Option.isSome(yield* readAgent(ctx.userId, agent.id))) return;
@@ -118,7 +100,7 @@ export const openedPlace = (
   sessionId: string,
   layout: MachineLayout,
   first: RunnerMessage | undefined,
-  credential: PaidLaunch,
+  paid: PaidLaunch,
   queuedFirst?: OpenedLine,
   sandboxOpened: Effect.Effect<void> = Effect.void,
   path?: LaunchPath,
@@ -143,6 +125,14 @@ export const openedPlace = (
         ),
       );
 
+      const skillFiles = yield* Effect.cached(
+        Effect.provideContext(installedSkillFiles(target, agent, layout), services),
+      );
+
+      const credential = yield* Effect.cached(
+        Effect.provideContext(launchCredential(ctx, agent, repositoryToken), services),
+      );
+
       yield* ctx.machine.open(
         {
           session: sessionId,
@@ -151,9 +141,11 @@ export const openedPlace = (
           harness: HARNESS_SPEC[ctx.harness.harness].name,
           repositoryToken,
           setup: Effect.provideContext(sandboxSetupOf(agent, kind), services),
+          skills: skillFiles,
+          credential,
           beside: Effect.all(
             [
-              installedSkillFiles(target, agent, layout),
+              skillFiles,
               Effect.exit(
                 prepared(
                   ctx,
@@ -162,10 +154,10 @@ export const openedPlace = (
                   kind,
                   layout,
                   first,
-                  credential,
+                  paid,
                   resumedSessionOf(ctx, agent, layout, ctx.harness.sessionsInPlace !== true),
                   queuedFirst,
-                  repositoryToken,
+                  credential,
                 ),
               ),
             ],
@@ -188,17 +180,17 @@ export const openedPlace = (
                 launch(
                   ctx,
                   agent,
-                  { name: opened.name, running: opened.place, session: sessionId },
+                  {
+                    name: opened.name,
+                    running: opened.place,
+                    session: sessionId,
+                    booted: opened.booted,
+                  },
                   layout,
                   first,
                   ready,
-                  Effect.all(
-                    [opened.finishCheckout, writeInstalledSkills(ctx, opened.place, skills)],
-                    {
-                      concurrency: "unbounded",
-                      discard: true,
-                    },
-                  ),
+                  opened.finishCheckout,
+                  Effect.succeed(opened.booted === true ? [] : skills),
                   path ?? opened.path,
                 ),
             ).pipe(Effect.tapError(() => discardedWhereAgentGone(ctx, agent, sessionId))),
@@ -211,11 +203,7 @@ export const relaunched = <PE, PR>(
   ctx: RunnerContext,
   agent: Agent,
   sessionId: string,
-  placed: Effect.Effect<
-    { readonly place: MachinePlace; readonly created: boolean; readonly setUpDue?: boolean },
-    PE,
-    PR
-  >,
+  placed: Effect.Effect<ResumedPlace, PE, PR>,
   kind: AgentMachineKind,
   wasUp: boolean,
   layout: MachineLayout,
@@ -271,23 +259,19 @@ export const relaunched = <PE, PR>(
         launch(
           ctx,
           agent,
-          { name: running.name, running, session: sessionId },
+          {
+            name: running.name,
+            running,
+            session: sessionId,
+            runnerDigests: place.runnerDigests,
+          },
           layout,
           sent,
           ready,
-          Effect.all(
-            [
-              Effect.flatMap(cloudSetupOf(agent, kind), (setup) =>
-                ctx.machine.checkOutMissing(running, target, agent, setup, place.setUpDue === true),
-              ),
-              place.created
-                ? Effect.flatMap(installedSkillFiles(target, agent, layout), (files) =>
-                    writeInstalledSkills(ctx, running, files),
-                  )
-                : Effect.void,
-            ],
-            { concurrency: "unbounded", discard: true },
+          Effect.flatMap(cloudSetupOf(agent, kind), (setup) =>
+            ctx.machine.checkOutMissing(running, target, agent, setup, place.setUpDue === true),
           ),
+          place.created ? installedSkillFiles(target, agent, layout) : Effect.succeed([]),
           resumedPath(place.created, wasUp),
         ),
       ).pipe(Effect.tapError(() => discardedWhereAgentGone(ctx, agent, sessionId)));

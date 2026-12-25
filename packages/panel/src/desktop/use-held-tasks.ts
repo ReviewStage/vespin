@@ -43,7 +43,7 @@ function sameTasksOrder(was: HeldTasksView, now: HeldTasksView): boolean {
 }
 
 export function useHeldTasks(
-  tasks: TasksControl,
+  tasks: Pick<TasksControl, "pendingTasks" | "shown">,
   listed: readonly TaskSummary[],
   view: HeldTasksView,
   group: (tasks: readonly TaskSummary[]) => readonly TasksGroup[],

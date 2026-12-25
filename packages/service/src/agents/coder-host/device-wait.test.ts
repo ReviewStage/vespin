@@ -163,12 +163,16 @@ it.layer(SUITE)("a turn sent to an agent whose Mac is away", (it) => {
 
         expect(yield* sent("Fix the invitations.")).toBe(STEER_OUTCOME.SENT);
         const held = yield* turnOf(agent);
-        expect(held).toMatchObject({ status: TURN_STATUS.QUEUED, failure: null });
+        expect(held).toMatchObject({
+          status: TURN_STATUS.PAUSED,
+          waitsOnDevice: true,
+          failure: null,
+        });
 
         yield* TestClock.adjust(Duration.hours(2));
         expect(yield* sent("Then tidy up.")).toBe(STEER_OUTCOME.SENT);
         yield* turnDeadlineChecks.handle(held?.id ?? "", yield* Clock.currentTimeMillis);
-        expect(yield* turnOf(agent)).toMatchObject({ id: held?.id, status: TURN_STATUS.QUEUED });
+        expect(yield* turnOf(agent)).toMatchObject({ id: held?.id, status: TURN_STATUS.PAUSED });
 
         const other = yield* openAccount;
         const othersMac = randomUUID();
@@ -246,7 +250,7 @@ it.layer(SUITE)("a turn sent to an agent whose Mac is away", (it) => {
       });
       yield* TestClock.adjust(AWAY);
       yield* sent("Fix the invitations.");
-      expect(yield* turnOf(agent)).toMatchObject({ status: TURN_STATUS.QUEUED });
+      expect(yield* turnOf(agent)).toMatchObject({ status: TURN_STATUS.PAUSED });
 
       expect(yield* removeAccountHost(userId, deviceId)).toBeDefined();
       expect(yield* turnOf(agent)).toMatchObject({ status: TURN_STATUS.FAILED });

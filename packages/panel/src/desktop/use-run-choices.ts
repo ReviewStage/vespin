@@ -1,12 +1,13 @@
 import type { AgentSummary } from "@repo/features/agent-wire";
 import { withoutPersistent } from "@repo/features/model-effort";
 import type { CatalogModel, ModelChoice } from "@repo/features/models-wire";
+import { readFailed } from "@repo/features/read-failed";
 import { ACT_KIND } from "@repo/host/acts";
+import { HELD_STANDING, heldValue } from "@repo/host/held-read";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { useCallback, useMemo, useState } from "react";
 import { useAgentDefault, useOfferedModels } from "../account-choices.js";
 import { pressMutation } from "../act-mutations.js";
-import { modelsRetryMutation } from "../live-reads.js";
 import { useWorkspaceAgents, type WorkspaceAgents } from "../tasks/use-workspace-agents.js";
 import { workspaceAgentSearchQueryOptions } from "../tasks/workspace-agent-search.js";
 
@@ -32,7 +33,7 @@ export function useRunChoices(input: {
   const { mutate: refreshTasks } = useMutation(pressMutation(ACT_KIND.TASKS_REFRESH));
   const { workspaceId, repository, wantsAgents } = input;
   const offered = useOfferedModels();
-  const listed = offered.data?.models;
+  const listed = heldValue(offered.held)?.models;
 
   const models = useMemo(
     () => (listed === undefined ? undefined : withoutPersistent(listed)),
@@ -42,8 +43,6 @@ export function useRunChoices(input: {
   const drawnDefault = useAgentDefault();
   const agents = useWorkspaceAgents(wantsAgents ? workspaceId : undefined, repository);
   const [words, setWords] = useState("");
-  const { mutate: retryModels } = useMutation(modelsRetryMutation());
-  const readModels = useCallback(() => retryModels(), [retryModels]);
   const asked = words.trim();
   const searching = wantsAgents && workspaceId !== undefined && asked !== "";
 
@@ -60,9 +59,7 @@ export function useRunChoices(input: {
   const found =
     answer?.data !== undefined && !("failure" in answer.data) ? answer.data.agents : undefined;
 
-  const searchFailed =
-    answer !== undefined &&
-    (answer.isError || (answer.data !== undefined && "failure" in answer.data));
+  const searchFailed = answer !== undefined && readFailed(answer);
 
   const listFailed = agents !== undefined && "failed" in agents;
 
@@ -74,8 +71,8 @@ export function useRunChoices(input: {
 
   return {
     models,
-    modelsFailed: offered.isError,
-    readModels,
+    modelsFailed: offered.held.standing === HELD_STANDING.NEVER_FAILED,
+    readModels: offered.retry,
     defaultChoice: drawnDefault.choice,
     defaultFailed: drawnDefault.failed,
     agents,

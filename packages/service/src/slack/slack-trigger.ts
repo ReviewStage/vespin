@@ -144,7 +144,7 @@ const postEvent = Effect.fnUntraced(function* (bot: SlackWorkspaceBot, post: Sla
       ? post.appName
       : yield* unreadLeftOut("the writer's name", bot.userName(post.user));
 
-  const link = yield* unreadLeftOut("the message's link", bot.permalink(post.channel, post.ts));
+  const link = yield* bot.permalink(post.channel, post.ts);
   const title = titleOf(post.text);
   const channelWords = name === undefined ? post.channel : `#${name} (${post.channel})`;
 
@@ -156,7 +156,7 @@ const postEvent = Effect.fnUntraced(function* (bot: SlackWorkspaceBot, post: Sla
     subject: {
       id: post.ts,
       ...(title === undefined ? undefined : { title }),
-      ...(link === undefined ? undefined : { url: link }),
+      ...(Option.isNone(link) ? undefined : { url: link.value }),
     },
     attributes: {
       [INTEGRATION_TRIGGER_FILTER.CHANNEL]:
@@ -166,7 +166,7 @@ const postEvent = Effect.fnUntraced(function* (bot: SlackWorkspaceBot, post: Sla
       `Channel: ${channelWords}`,
       ...field("From", writerWords(post, writer)),
       `Message ts: ${post.ts}`,
-      ...field("Link", link),
+      ...field("Link", Option.getOrUndefined(link)),
       ...(text === "" ? [] : ["Words:", text]),
     ]),
   };

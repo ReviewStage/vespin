@@ -6,6 +6,7 @@ import {
   type DescriptionCommentAsked,
   type DescriptionCommentEntry,
   type DescriptionCommentFile,
+  type DescriptionCommentMediaCount,
   type DescriptionCommentThread,
   descriptionCommentActorSchema,
   mediaRegionSchema,
@@ -373,4 +374,13 @@ export function threadsOf(
 
     return rows.map((row) => threadOf(row, entries, files));
   });
+}
+
+export function countsBy<Row extends Required<DescriptionCommentMediaCount>>(
+  rows: readonly Row[],
+  idOf: (row: Row) => string,
+) {
+  return Object.fromEntries(
+    rows.map((row) => [idOf(row), { open: row.open, total: row.total, unread: row.unread }]),
+  );
 }

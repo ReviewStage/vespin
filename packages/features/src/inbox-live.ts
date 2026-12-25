@@ -1,5 +1,5 @@
 import { optionalReadingUnknown, readingUnknownAs } from "@repo/wire";
-import { Schema as EffectSchema } from "effect";
+import { Effect, Schema as EffectSchema } from "effect";
 import {
   ACCOUNT_INBOX_OUTSIDE,
   ACCOUNT_INBOX_REPOSITORYLESS,
@@ -464,12 +464,31 @@ export function inboxInOrder<Item extends Pick<InboxItem, "id" | "status" | "upd
   ];
 }
 
-export function inboxOfLiveRows(rows: ScopeInboxLiveRows): readonly InboxItem[] {
+function inboxItemFromRows(rows: ScopeInboxLiveRows): (row: InboxLiveRow) => InboxItem {
   const threads = groupedBy(rows.messages, (message) => message.itemId);
   const messageFilesOf = groupedBy(rows.files, (file) => file.messageId);
 
-  return inboxInOrder(rows.items.map((row) => inboxItemOfLiveRow(row, threads, messageFilesOf)));
+  return (row) => inboxItemOfLiveRow(row, threads, messageFilesOf);
 }
+
+export function inboxOfLiveRows(rows: ScopeInboxLiveRows): readonly InboxItem[] {
+  return inboxInOrder(rows.items.map(inboxItemFromRows(rows)));
+}
+
+export const inboxOfLiveRowsInSlices = Effect.fnUntraced(function* (
+  rows: ScopeInboxLiveRows,
+  itemsASlice: number,
+) {
+  const itemOf = inboxItemFromRows(rows);
+  const items: InboxItem[] = [];
+
+  for (const [index, row] of rows.items.entries()) {
+    if (index > 0 && index % itemsASlice === 0) yield* Effect.yieldNow;
+    items.push(itemOf(row));
+  }
+
+  return inboxInOrder(items);
+});
 
 export function inboxOfLiveRowsLaid(
   rows: ScopeInboxLiveRows,

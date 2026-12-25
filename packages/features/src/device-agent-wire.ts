@@ -77,6 +77,7 @@ export const DEVICE_CAPABILITY = {
   ACCOUNT_CREDENTIALS: "account-credentials-full-access",
   UPLOAD_FILE: "upload-file",
   FETCH_FILE: "fetch-file",
+  FILE_IMAGES: "file-images",
   RUNS_VMS: "runs-vms",
   VM_SEEDS: "vm-seeds",
 } as const;

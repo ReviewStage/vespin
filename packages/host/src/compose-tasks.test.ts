@@ -19,7 +19,7 @@ import { LIVE_POLL_URL, LIVE_READ, type SealedLiveQueryWire } from "@repo/featur
 import { MANAGER_FACE_CHARACTER, MANAGER_FACE_COLOR } from "@repo/features/manager-face";
 import { READ_MARK } from "@repo/features/read-mark";
 import { SYNC_FAMILY } from "@repo/features/sync-families";
-import { revisionsOfLiveRows } from "@repo/features/task-history-live";
+import { revisionsOf } from "@repo/features/task-history-live";
 import {
   PERSON_PAGE_TASKS,
   SETTLED_PAGE_SIZE,
@@ -104,6 +104,7 @@ import {
   NOT_FOUND_LIVE,
   PERSONAL,
   type RecordPart,
+  rowOfTask,
   subject,
   task,
 } from "./testing/tasks-subject.js";
@@ -364,6 +365,65 @@ it.effect.each(PLATFORMS)(
         "by the list's follow from the kept cursor, with no whole read",
       );
     }).pipe(Effect.provide(platform)),
+);
+
+it.effect(
+  "at a relaunch from a sync id the service no longer knows, the list is answered whole and a kept task gone since is dropped",
+  () =>
+    Effect.gen(function* () {
+      const directory = yield* temporaryDirectoryScoped("tasks-lost-sync-");
+      const invites = task(INVITES, "Teammate invitations", "# Invites", 10);
+      const launched = launchedOver(directory, "lost-sync-key");
+      const quit = yield* Scope.make();
+      const before = yield* Scope.provide(quit)(launched);
+
+      const first = yield* Scope.provide(quit)(
+        subject(fakeService([invites, task(BILLING, "Billing export", "# Billing", 20)]), {
+          pool: before.pool,
+          syncs: true,
+        }),
+      );
+
+      yield* first.call("TASKS_REFRESH", undefined);
+      yield* first.listed();
+      yield* Scope.close(quit, Exit.void);
+
+      const service = fakeService([invites]);
+      service.live.list.move();
+      service.live.list.set({ tasks: [rowOfTask(invites)], agents: [], issues: [] });
+      const asked: (string | undefined)[] = [];
+      const { listLive } = service;
+
+      service.listLive = (userId, sync) => {
+        asked.push(sync);
+
+        return listLive(userId, sync);
+      };
+
+      const { pool } = yield* launched;
+      const relaunched = yield* subject(service, { pool, syncs: true });
+      yield* relaunched.settled;
+      assert.deepEqual(
+        relaunched.told
+          .find((view) => view.listed === true)
+          ?.tasks.map((each) => each.name)
+          .toSorted(),
+        ["Billing export", "Teammate invitations"],
+        "the kept list draws first",
+      );
+
+      yield* relaunched.open;
+      yield* relaunched.settled;
+
+      assert.deepEqual(
+        relaunched.last()?.tasks.map((each) => each.name),
+        ["Teammate invitations"],
+      );
+      assert.ok(
+        asked.length > 0 && asked.every((sync) => sync !== undefined && sync !== ""),
+        "by the follow from the kept sync id, with no whole read asked for",
+      );
+    }).pipe(Effect.provide(SYNCED_PLATFORM)),
 );
 
 it.effect(
@@ -2858,7 +2918,7 @@ it.effect(
 );
 
 it.effect(
-  "a settled run whose refill fails reads whole at the next delta, though it carries nothing",
+  "a settled run whose refill fails reads whole again once the service answers, though no task moves",
   () =>
     Effect.gen(function* () {
       const finished = finishedRun(SETTLED_PAGE_SIZE + 2);
@@ -2876,8 +2936,8 @@ it.effect(
       assert.ok(!launch.names()?.includes("Finished 1"));
 
       service.settledPageFails = false;
-      service.setsMoved();
-      yield* followedPoll(launch);
+      yield* TestClock.adjust(Duration.seconds(10));
+      yield* launch.settled;
       assert.ok(launch.names()?.includes("Finished 1"));
       yield* launch.quit;
     }).pipe(Effect.scoped, Effect.provide(SYNCED_PLATFORM)),
@@ -3588,7 +3648,7 @@ it.effect(
         Array.from({ length: from - to + 1 }, (_, at) => historyRow(from - at, (from - at) * 10));
 
       history.set({ revisions: rows(page + 1, 1) });
-      service.olderHistory[2] = revisionsOfLiveRows({ revisions: [historyRow(1, 10)] });
+      service.olderHistory[2] = revisionsOf({ revisions: [historyRow(1, 10)] });
 
       const quit = yield* Scope.make();
       const before = yield* historyLaunch(service, held).pipe(Scope.provide(quit));

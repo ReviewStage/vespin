@@ -3,6 +3,7 @@ import { randomUUID } from "node:crypto";
 import { expect, it } from "@effect/vitest";
 import type { Client } from "@modelcontextprotocol/client";
 import { Database } from "@repo/database/core/query";
+import { memberDb } from "@repo/database/core/scoped-db";
 import { writeAccountTimeZone } from "@repo/database/models/account-time-zone";
 import { pauseAgentQueue } from "@repo/database/models/agent-queue-store";
 import { createAgent, readAgent } from "@repo/database/models/agent-store";
@@ -11,19 +12,19 @@ import {
   listAutomationRuns,
   readAutomation,
 } from "@repo/database/models/automation-store";
+import { DESCRIPTION_COMMENT_OUTCOME } from "@repo/database/models/comment-thread-writes";
 import { keepConversationPicture } from "@repo/database/models/conversation-pictures";
 import {
-  DESCRIPTION_COMMENT_OUTCOME,
   readDescriptionCommentThreads,
   startDescriptionCommentThread,
 } from "@repo/database/models/description-comments";
-import { listRevisions, recordRevision } from "@repo/database/models/description-revisions";
+import { recordRevision } from "@repo/database/models/description-revisions";
 import { completeLaterItem } from "@repo/database/models/later-items";
 import { listMemories, rememberMemory } from "@repo/database/models/memory-store";
 import { parseKeyRing } from "@repo/database/models/provider-key-seal";
 import { writePage } from "@repo/database/models/task-pages";
 import { listTaskSections, writeTaskSections } from "@repo/database/models/task-section-store";
-import { createTask, readTask, saveDescriptionText } from "@repo/database/models/task-store";
+import { readTask, saveDescriptionText } from "@repo/database/models/task-store";
 import { openWorkspaceEnvironment } from "@repo/database/models/workspace-environment-store";
 import {
   readRunActions,
@@ -36,6 +37,7 @@ import { inboxMessage } from "@repo/database/schemas/inbox-message";
 import { messages } from "@repo/database/schemas/storage";
 import { CONVERSATION_RUNTIME } from "@repo/database/storage-vocabulary";
 import {
+  createTask,
   fakeWorkspaceSeams,
   joinWorkspace,
   openInboxItem,
@@ -73,7 +75,13 @@ import { TASK_SECTION_WRITE } from "@repo/features/task-section-wire";
 import { DESCRIPTION_ACTOR, TASK_STATUS } from "@repo/features/task-wire";
 import { RUN_STATUS } from "@repo/features/turn-run";
 import { WORKSPACE_ROLE } from "@repo/features/workspace-wire";
-import { ACTION_RESULT_STATUS, MESSAGE_AUTHOR, MESSAGE_ROLE, SANDBOX_PROVIDER } from "@repo/wire";
+import {
+  ACTION_RESULT_STATUS,
+  MESSAGE_AUTHOR,
+  MESSAGE_ROLE,
+  SANDBOX_PROVIDER,
+  Viewer,
+} from "@repo/wire";
 import { and, eq } from "drizzle-orm";
 import {
   Clock,
@@ -88,6 +96,7 @@ import {
   Schema,
 } from "effect";
 import { TestClock } from "effect/testing";
+import { vi } from "vitest";
 import { recordMemberDescriptionNotes } from "../agents/coder-host/description-edit.js";
 import { NEW_MEMORY } from "../agents/memory-tools.js";
 import { assigneeIdOf } from "../agents/task-assignee.js";
@@ -98,6 +107,7 @@ import {
   beginIntegrationSignIn,
   completeIntegrationSignIn,
 } from "../integrations/integration-store.js";
+import { taskHistoryServed } from "../live/reads/task-history.js";
 import type { PageSandbox } from "../pages/page-links.js";
 import { AGENT_KEY_RING } from "../testing/agent-credentials.js";
 import { endedAt } from "../testing/agent-turns.js";
@@ -127,9 +137,10 @@ import {
   REVISION,
   signUp,
 } from "../testing/member-mcp-auth.js";
+import { AdmittedMember, type AdmittedMemberValues } from "./admission.js";
 import { MEMBER_MCP_PATH, MEMBER_MCP_SCOPE } from "./resource.js";
 import { SHOWN_PICTURE_BOUNDS } from "./shown-results.js";
-import { MEMBER_MCP_TOOL } from "./tools.js";
+import { MEMBER_MCP_TOOL, MEMBER_MCP_TOOLS } from "./tools.js";
 import { AGENT_WAIT_OUTCOME } from "./wait.js";
 
 type ToolArguments = NonNullable<Parameters<Client["callTool"]>[0]["arguments"]>;
@@ -161,7 +172,12 @@ const decodeThreadRead = Schema.decodeUnknownSync(
       askId: Schema.optionalKey(Schema.String),
       openAsk: Schema.optionalKey(Schema.Struct({ id: Schema.String })),
       messages: Schema.Array(
-        Schema.Struct({ id: Schema.String, from: Schema.String, text: Schema.String }),
+        Schema.Struct({
+          id: Schema.String,
+          from: Schema.String,
+          fromUserId: Schema.optionalKey(Schema.String),
+          text: Schema.String,
+        }),
       ),
       older: Schema.optionalKey(Schema.String),
     }),
@@ -430,6 +446,43 @@ it.effect(
     ),
 );
 
+it.effect("a member's call carries a Member viewer of that member", () =>
+  Effect.gen(function* () {
+    const { auth, fetch } = yield* standing;
+    const { userId, cookie } = yield* Effect.promise(() => signUp(auth));
+
+    const token = yield* Effect.promise(() =>
+      mintedToken(auth, cookie, {
+        clientId: MCP_CLIENT.id,
+        scope: [MEMBER_MCP_SCOPE.MCP],
+        resource: RESOURCE,
+      }),
+    );
+
+    const tool = MEMBER_MCP_TOOLS.find(({ name }) => name === MEMBER_MCP_TOOL.LIST_WORKSPACES);
+    assert.ok(tool);
+    const viewers: AdmittedMemberValues["viewer"][] = [];
+
+    yield* Effect.acquireRelease(
+      Effect.sync(() =>
+        vi.spyOn(tool, "run").mockImplementation(() =>
+          Effect.map(AdmittedMember, ({ viewer }) => {
+            viewers.push(viewer);
+
+            return {};
+          }),
+        ),
+      ),
+      (spy) => Effect.sync(() => spy.mockRestore()),
+    );
+
+    const { client } = yield* connected(fetch, token, REVISION.MODERN);
+    yield* Effect.promise(() => client.callTool({ name: tool.name, arguments: {} }));
+
+    assert.deepEqual(viewers, [Viewer.cases.Member.make({ userId })]);
+  }),
+);
+
 it.effect(
   "share_agent_port is listed to a member only where the deployment has preview links",
   () =>
@@ -619,7 +672,9 @@ it.effect(
         };
       }).pipe(Effect.provide(services));
 
-      const askId = yield* readInboxItem(member.userId, rows.asked).pipe(
+      const askId = yield* Effect.flatMap(memberDb(member.userId), (db) =>
+        readInboxItem(db, rows.asked),
+      ).pipe(
         Effect.map((stored) => openAskOf(Option.getOrThrow(stored).item)),
         Effect.provide(services),
       );
@@ -681,14 +736,19 @@ it.effect(
 
       const read = yield* Effect.gen(function* () {
         const threads = yield* Effect.forEach([rows.replied, rows.asked], (itemId) =>
-          Effect.map(readInboxItem(member.userId, itemId), (stored) =>
-            (Option.getOrThrow(stored).item.thread ?? [])
-              .filter(({ author }) => author === INBOX_MESSAGE_AUTHOR.MEMBER)
-              .map(({ via }) => via),
+          Effect.map(
+            Effect.flatMap(memberDb(member.userId), (db) => readInboxItem(db, itemId)),
+            (stored) =>
+              (Option.getOrThrow(stored).item.thread ?? [])
+                .filter(({ author }) => author === INBOX_MESSAGE_AUTHOR.MEMBER)
+                .map(({ via }) => via),
           ),
         );
 
-        const { revisions } = yield* listRevisions(member.userId, rows.taskId);
+        const { revisions } = yield* taskHistoryServed.read({
+          userId: member.userId,
+          input: { id: rows.taskId },
+        });
 
         return {
           messages: threads.flat(),
@@ -743,9 +803,9 @@ it.effect(
 
       yield* Effect.promise(() => client.close());
 
-      const threads = yield* readDescriptionCommentThreads(member.userId, taskId).pipe(
-        Effect.provide(services),
-      );
+      const threads = yield* Effect.flatMap(memberDb(member.userId), (db) =>
+        readDescriptionCommentThreads(db, taskId),
+      ).pipe(Effect.provide(services));
 
       expect(JSON.parse(answer.content[0].text)).toEqual({
         status: ACTION_RESULT_STATUS.REJECTED,
@@ -758,7 +818,7 @@ it.effect(
 );
 
 it.effect(
-  "read_inbox names a member's answer by its writer, and an answer whose writer no longer stands as someone",
+  "read_inbox names a member's answer by its writer, a Slack teammate's by their name with no user id, and an answer whose writer no longer stands as someone",
   () =>
     Effect.gen(function* () {
       const { auth, fetch, services } = yield* standing;
@@ -775,7 +835,9 @@ it.effect(
         };
       }).pipe(Effect.provide(services));
 
-      const askId = yield* readInboxItem(member.userId, rows.asked).pipe(
+      const askId = yield* Effect.flatMap(memberDb(member.userId), (db) =>
+        readInboxItem(db, rows.asked),
+      ).pipe(
         Effect.map((stored) => openAskOf(Option.getOrThrow(stored).item)),
         Effect.provide(services),
       );
@@ -800,9 +862,22 @@ it.effect(
           );
 
           return decodeThreadRead(JSON.parse(answer.content[0].text))
-            .thread.messages.map(({ from }) => from)
-            .toSorted();
+            .thread.messages.map(({ from, fromUserId }) => ({ from, fromUserId }))
+            .toSorted((one, other) => one.from.localeCompare(other.from));
         });
+
+      const answerSetTo = (values: Partial<typeof inboxMessage.$inferInsert>) =>
+        Effect.flatMap(Database, (db) =>
+          db
+            .update(inboxMessage)
+            .set(values)
+            .where(
+              and(
+                eq(inboxMessage.itemId, rows.asked),
+                eq(inboxMessage.author, INBOX_MESSAGE_AUTHOR.MEMBER),
+              ),
+            ),
+        ).pipe(Effect.provide(services));
 
       yield* Effect.promise(() =>
         client.callTool({
@@ -817,25 +892,18 @@ it.effect(
 
       const named = yield* writersOf();
 
-      yield* Effect.flatMap(Database, (db) =>
-        db
-          .update(inboxMessage)
-          .set({ userId: null })
-          .where(
-            and(
-              eq(inboxMessage.itemId, rows.asked),
-              eq(inboxMessage.author, INBOX_MESSAGE_AUTHOR.MEMBER),
-            ),
-          ),
-      ).pipe(Effect.provide(services));
+      yield* answerSetTo({ slackAuthor: { name: "Maya" } });
+      const fromSlack = yield* writersOf();
 
+      yield* answerSetTo({ slackAuthor: null, userId: null });
       const unnamed = yield* writersOf();
 
       yield* Effect.promise(() => client.close());
 
-      expect({ named, unnamed }).toEqual({
-        named: ["agent", "you"],
-        unnamed: ["agent", "someone"],
+      expect({ named, fromSlack, unnamed }).toEqual({
+        named: [{ from: "agent" }, { from: "you", fromUserId: member.userId }],
+        fromSlack: [{ from: "agent" }, { from: "Maya" }],
+        unnamed: [{ from: "agent" }, { from: "someone" }],
       });
     }),
 );
@@ -890,7 +958,9 @@ it.effect(
         };
       }).pipe(Effect.provide(services));
 
-      const strangerAsk = yield* readInboxItem(stranger.userId, rows.strangerItem).pipe(
+      const strangerAsk = yield* Effect.flatMap(memberDb(stranger.userId), (db) =>
+        readInboxItem(db, rows.strangerItem),
+      ).pipe(
         Effect.map((stored) => Option.getOrThrow(stored).item),
         Effect.provide(services),
       );
@@ -1019,7 +1089,9 @@ it.effect(
         ([name, args]) => call(name, args),
       );
 
-      const ownAsk = yield* readInboxItem(member.userId, rows.ownItem).pipe(
+      const ownAsk = yield* Effect.flatMap(memberDb(member.userId), (db) =>
+        readInboxItem(db, rows.ownItem),
+      ).pipe(
         Effect.map((stored) => openAskOf(Option.getOrThrow(stored).item)),
         Effect.provide(services),
       );
@@ -1224,7 +1296,9 @@ it.effect(
         assert.equal(decodeWait(JSON.parse(wait.text)).outcome, AGENT_WAIT_OUTCOME.ASKED);
       }
 
-      const after = yield* readInboxItem(stranger.userId, rows.strangerItem).pipe(
+      const after = yield* Effect.flatMap(memberDb(stranger.userId), (db) =>
+        readInboxItem(db, rows.strangerItem),
+      ).pipe(
         Effect.map((stored) => Option.getOrThrow(stored).item),
         Effect.provide(services),
       );
@@ -1680,7 +1754,7 @@ it.effect(
         });
 
         const sectionId = randomUUID();
-        yield* writeTaskSections(stranger.userId, {
+        yield* writeTaskSections(yield* memberDb(stranger.userId), {
           kind: TASK_SECTION_WRITE.CREATE,
           id: sectionId,
           workspaceId: elsewhere,
@@ -1706,7 +1780,11 @@ it.effect(
           { userId: stranger.userId, taskId: task.id },
           { notes: [{ ...DESCRIPTION_NOTE, text: "Invoices lag." }] },
         );
-        const { text } = Option.getOrThrow(yield* readTask(stranger.userId, task.id));
+
+        const { text } = Option.getOrThrow(
+          yield* readTask(yield* memberDb(stranger.userId), task.id),
+        );
+
         const from = text.indexOf(DESCRIPTION_NOTE.text);
 
         const started = yield* startDescriptionCommentThread(
@@ -1754,7 +1832,10 @@ it.effect(
           memoryId: kept.memory.id,
           automationId: Option.getOrThrow(automation).id,
           agentId: yield* openTaskAgent(stranger.userId, elsewhere, task.id),
-          revisions: yield* listRevisions(stranger.userId, task.id),
+          revisions: yield* taskHistoryServed.read({
+            userId: stranger.userId,
+            input: { id: task.id },
+          }),
         };
       }).pipe(Effect.provide(services));
 
@@ -1894,11 +1975,14 @@ it.effect(
 
       const after = yield* Effect.gen(function* () {
         return {
-          task: yield* readTask(stranger.userId, taskId),
-          revisions: yield* listRevisions(stranger.userId, taskId),
-          sections: yield* listTaskSections(stranger.userId),
+          task: yield* readTask(yield* memberDb(stranger.userId), taskId),
+          revisions: yield* taskHistoryServed.read({
+            userId: stranger.userId,
+            input: { id: taskId },
+          }),
+          sections: yield* listTaskSections(yield* memberDb(stranger.userId)),
           agent: yield* readAgent(stranger.userId, agentId),
-          threads: yield* readDescriptionCommentThreads(stranger.userId, taskId),
+          threads: yield* readDescriptionCommentThreads(yield* memberDb(stranger.userId), taskId),
           memories: yield* listMemories(rows.elsewhere),
           ownMemories: yield* listMemories(rows.own),
           automation: yield* readAutomation(stranger.userId, automationId),
@@ -2322,7 +2406,7 @@ it.effect(
 
         const conversationId = agent!.conversationId;
         const target = { userId: member.userId, conversationId };
-        yield* saveDescriptionText(member.userId, task.id, SEAT_PLAN_DESCRIPTION);
+        yield* saveDescriptionText(yield* memberDb(member.userId), task.id, SEAT_PLAN_DESCRIPTION);
         yield* recordRevision({
           taskId: task.id,
           writer: { actor: DESCRIPTION_ACTOR.DEVELOPER },

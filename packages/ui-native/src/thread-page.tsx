@@ -4,13 +4,11 @@ import {
   Group,
   HStack,
   Image,
-  Menu,
   Spacer,
   Toolbar,
   ToolbarItem,
   useNativeState,
   VStack,
-  ZStack,
 } from "@expo/ui/swift-ui";
 import * as SwiftModifiers from "@expo/ui/swift-ui/modifiers";
 import {
@@ -29,8 +27,6 @@ import {
   frame,
   id,
   lineLimit,
-  menuIndicator,
-  menuStyle,
   monospacedDigit,
   onDisappear,
   onGeometryChange,
@@ -41,7 +37,6 @@ import {
   scrollPosition,
   scrollTargetLayout,
   strikethrough,
-  strokeBorder,
 } from "@expo/ui/swift-ui/modifiers";
 import { CHAT_PIECE, type ChatPiece, chatPieces } from "@repo/features/chat-picture-places";
 import { SETTLED_DID, type SettledSaid } from "@repo/features/inbox-list-model";
@@ -128,7 +123,6 @@ import { SCROLL_BAR, Scroll } from "./scroll.js";
 import {
   type BarFootItem,
   type BarMenu,
-  BarMenuContent,
   BarMenuItem,
   barActItems,
   PathTitle,
@@ -146,11 +140,9 @@ import {
 } from "./thread-scroll-model.js";
 import { useColors } from "./tokens/colors.js";
 import {
-  CARD_SIZE,
   GLYPH_GAP,
   LAYOUT_SIZE,
   MARK_SIZE,
-  PRESS_SIZE,
   RADIUS_OFF_GRID,
   READING_WIDTH,
   SPACE,
@@ -188,8 +180,6 @@ const THREAD_MORE = "thread-more";
 const THREAD_OLDER = "thread-older";
 
 const THREAD_NEW = "thread-new";
-
-const CATCH_UP_PILL_ID = "catch-up-pill";
 
 const styles = StyleSheet.create({
   body: { gap: SPACE_OFF_GRID.S2_5 },
@@ -1708,16 +1698,7 @@ export function ThreadPage(props: ThreadPageProps) {
   );
 }
 
-const PILL_PART = " · ";
-
-export type CatchUpPill = {
-  readonly writer: ThreadWriter;
-  readonly names: readonly string[];
-  readonly menu?: BarMenu | undefined;
-};
-
 type CatchUpCardProps = ThreadDrawing & {
-  readonly pill: CatchUpPill;
   readonly title?: string | undefined;
   readonly opening?: readonly ThreadEvent[] | undefined;
   readonly messages: readonly ThreadMessage[];
@@ -1731,93 +1712,6 @@ type CatchUpCardProps = ThreadDrawing & {
   readonly foot?: ReactNode | undefined;
 };
 
-const PILL_MENU_MODIFIERS = [menuStyle("button"), buttonStyle("plain"), menuIndicator("hidden")];
-
-function CatchUpPillView({ pill }: { readonly pill: CatchUpPill }) {
-  const colors = useColors();
-  const words = pill.names.join(PILL_PART);
-
-  const label = (
-    <HStack
-      spacing={GLYPH_GAP.ROW}
-      modifiers={[
-        padding({
-          leading: SPACE_OFF_GRID.S1_5,
-          trailing: SPACE_OFF_GRID.S2_5,
-          vertical: SPACE.S1,
-        }),
-        background(colors.DECK_PILL, SwiftModifiers.shapes.capsule()),
-        strokeBorder({
-          content: colors.DECK_PILL_EDGE,
-          // oxlint-disable-next-line anti-slop/no-shape-in-symbol-names -- @expo/ui names this parameter `shape`.
-          shape: "capsule",
-          style: { lineWidth: CARD_SIZE.EDGE },
-        }),
-      ]}
-    >
-      <WriterFace writer={pill.writer} size={MARK_SIZE.ROW_MARK} />
-      <Text
-        modifiers={[
-          font({ textStyle: TYPE_ROLE.ROW_TITLE, weight: "semibold" }),
-          foregroundStyle(colors.TEXT),
-          lineLimit(1),
-        ]}
-      >
-        {words}
-      </Text>
-    </HStack>
-  );
-
-  if (pill.menu === undefined) {
-    return (
-      <HStack
-        modifiers={[
-          accessibilityElement("ignore"),
-          accessibilityLabel(words),
-          accessibilityAddTraits(["isHeader"]),
-        ]}
-      >
-        {label}
-      </HStack>
-    );
-  }
-
-  return (
-    <Menu
-      label={label}
-      modifiers={[
-        ...PILL_MENU_MODIFIERS,
-        accessibilityLabel(words),
-        accessibilityIdentifier(CATCH_UP_PILL_ID),
-      ]}
-    >
-      <BarMenuContent menu={pill.menu} />
-    </Menu>
-  );
-}
-
-function CatchUpCardHead({ pill }: { readonly pill: CatchUpPill }) {
-  const colors = useColors();
-
-  return (
-    <VStack spacing={0}>
-      <ZStack
-        modifiers={[
-          frame({ minHeight: PRESS_SIZE, maxWidth: Number.POSITIVE_INFINITY }),
-          padding({ horizontal: SPACE.S3, vertical: SPACE.S2 }),
-        ]}
-      >
-        <HStack modifiers={[padding({ horizontal: SPACE.S4 })]}>
-          <Spacer />
-          <CatchUpPillView pill={pill} />
-          <Spacer />
-        </HStack>
-      </ZStack>
-      <Divider modifiers={[overlay({ color: colors.DECK_DIVIDER })]} />
-    </VStack>
-  );
-}
-
 function openingHeld(
   opening: string | undefined,
   { newFrom, root }: { readonly newFrom: string | undefined; readonly root: string | undefined },
@@ -1829,7 +1723,6 @@ function openingHeld(
 
 export function CatchUpCard(props: CatchUpCardProps) {
   const {
-    pill,
     title,
     opening: openingEvents,
     messages,
@@ -1901,7 +1794,6 @@ export function CatchUpCard(props: CatchUpCardProps) {
   return (
     <PictureSetProvider>
       <VStack spacing={0}>
-        <CatchUpCardHead pill={pill} />
         <Scroll
           bar={SCROLL_BAR.APART}
           modifiers={[

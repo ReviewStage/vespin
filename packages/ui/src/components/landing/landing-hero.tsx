@@ -1,42 +1,26 @@
 import { MODEL_PROVIDER } from "@repo/features/models-wire";
-import { PRODUCT_NAME } from "@repo/features/product-name";
 import { THEME } from "@repo/settings";
 import { useEffect, useRef, useState } from "react";
 import { cssCustomProperties } from "../../css.js";
-import { ChevronDownIcon } from "../../icons/icons.js";
-import {
-  ArrowLeftIcon,
-  ArrowRightIcon,
-  CommentsIcon,
-  GearIcon,
-  SidebarIcon,
-} from "../../icons/lucide-glyphs.js";
 import { PROFILE, surfaceAttributes } from "../../tokens/surface.js";
-import { AVATAR_SIZE, Avatar } from "../avatar/avatar.js";
-import { IconButton } from "../button/button.js";
-import { NAV_ITEM_VARIANT, NavItem } from "../nav-item/nav-item.js";
-import { SidebarAccountRow, SidebarFoot, SidebarRule } from "../sidebar/sidebar.js";
 import { Text } from "../text/text.js";
 import {
   DESKTOP_PLACE,
-  DesktopPlaces,
-  LandingSearch,
+  DesktopFrame,
+  DesktopSidebar,
   MANAGER,
   type ManagerId,
   ROSTER_AGENTS,
   type RosterAgent,
-  TeamRoster,
-  useLandingMember,
-  WorkspaceFace,
 } from "./landing-desktop.js";
 import { DemoPointer, usePointer } from "./landing-pointer.js";
-import { still, useTimeline, useTyping } from "./landing-story.js";
+import { useTimeline, useTyping } from "./landing-story.js";
 import {
-  ChatComposer,
   type LandingAsk,
   LandingFeed,
   LandingInboxHead,
   type LandingNotice,
+  ManagerComposer,
   ManagerPageHead,
   ManagerRef,
   MEMBER_SPEAKER,
@@ -106,10 +90,10 @@ const POINTER_AIM = new Map<number, string | null>([
   [BEAT.AIM_FIELD, ".ui-hero-chat textarea"],
   [BEAT.AIM_SEND, '.ui-hero-chat button[aria-label="Send"]'],
   [BEAT.REPLY, null],
-  [BEAT.AIM_INBOX, ".ui-hero-sidebar .sidebar-places > :first-child"],
+  [BEAT.AIM_INBOX, ".ui-hero-app .sidebar-places > :first-child"],
   [BEAT.AIM_PICK, ".ui-hero-feed .ui-landing-ask-presses > :first-child"],
   [BEAT.AIM_ANSWER, '.ui-hero-feed .ui-landing-ask-reply button[aria-label="Send"]'],
-  [BEAT.AIM_CHIEF, '.ui-hero-sidebar [aria-label="Chief of Staff"] li'],
+  [BEAT.AIM_CHIEF, '.ui-hero-app nav[aria-label="Chief of Staff"] li'],
   [BEAT.SETTLE, null],
 ]);
 
@@ -188,74 +172,13 @@ function useAppFit() {
   return { ref, scale, style: cssCustomProperties({ "--ui-hero-app-fit": scale }) };
 }
 
-function Sidebar({ view, beat }: { view: View; beat: number }): React.JSX.Element {
-  const member = useLandingMember();
-  const unread = beat >= BEAT.ASKED && beat < BEAT.ANSWER;
-
+function WindowLights(): React.JSX.Element {
   return (
-    <aside className="ui-hero-sidebar">
-      <div className="ui-hero-title-bar">
-        <span className="ui-hero-lights" aria-hidden="true">
-          <i />
-          <i />
-          <i />
-        </span>
-        <IconButton icon={<SidebarIcon />} label="Hide sidebar" onClick={still} />
-        <span className="ui-hero-history">
-          <IconButton icon={<ArrowLeftIcon />} label="Back" onClick={still} />
-          <IconButton icon={<ArrowRightIcon />} label="Forward" disabled onClick={still} />
-        </span>
-      </div>
-      <div className="ui-hero-workspace">
-        <NavItem variant={NAV_ITEM_VARIANT.IDENTITY} mark={<ChevronDownIcon />}>
-          <span className="ui-hero-workspace-ref">
-            <WorkspaceFace size={AVATAR_SIZE.ROW} />
-            {PRODUCT_NAME}
-          </span>
-        </NavItem>
-      </div>
-      <div className="ui-hero-sidebar-body">
-        <DesktopPlaces
-          place={view === VIEW.INBOX ? DESKTOP_PLACE.INBOX : DESKTOP_PLACE.MANAGER}
-          unread={unread}
-          go={still}
-        />
-        <SidebarRule />
-        <TeamRoster
-          current={view === VIEW.CHIEF ? MANAGER.CHIEF : undefined}
-          agents={storyAgents(beat)}
-          working={storyWorking(beat)}
-          onManager={still}
-        />
-      </div>
-      <SidebarFoot>
-        <SidebarAccountRow>
-          <NavItem
-            variant={NAV_ITEM_VARIANT.IDENTITY}
-            icon={
-              <Avatar
-                name={member.name}
-                src={member.picture}
-                size={AVATAR_SIZE.ACCOUNT}
-                decorative
-              />
-            }
-          >
-            {member.name}
-          </NavItem>
-          <IconButton icon={<CommentsIcon />} label="Send feedback" onClick={still} />
-          <IconButton icon={<GearIcon />} label="Settings" onClick={still} />
-        </SidebarAccountRow>
-      </SidebarFoot>
-    </aside>
-  );
-}
-
-function TopBar(): React.JSX.Element {
-  return (
-    <div className="ui-hero-bar ui-hero-search">
-      <LandingSearch />
-    </div>
+    <span className="ui-hero-lights" aria-hidden="true">
+      <i />
+      <i />
+      <i />
+    </span>
   );
 }
 
@@ -263,56 +186,53 @@ function ChiefPage({ beat, draft }: { beat: number; draft: string }): React.JSX.
   const reached = (at: number) => beat >= at;
 
   return (
-    <div className="ui-hero-page">
-      <TopBar />
-      <section className="ui-hero-sheet ui-hero-chat" aria-label="Chief of Staff">
-        <ManagerPageHead manager={MANAGER.CHIEF} />
-        <div className="ui-hero-log">
-          <span className="ui-hero-log-room" aria-hidden="true" />
-          <div className="ui-hero-log-lines">
-            <TeamMessage from={managerSpeaker(MANAGER.CHIEF)} ago={180}>
-              <Text>
-                Morning. <ManagerRef manager={MANAGER.BACKEND} /> is two sub-tasks from staying
-                under GitHub's rate limit, and <ManagerRef manager={MANAGER.FRONTEND} /> is on the
-                onboarding checklist. Nothing needs you yet.
-              </Text>
-            </TeamMessage>
-            {reached(BEAT.SENT) ? (
-              <div className="ui-landing-enter">
-                <TeamMessage from={MEMBER_SPEAKER} ago={2}>
-                  <Text>{ASK_WORDS}</Text>
-                </TeamMessage>
-              </div>
-            ) : null}
-            {reached(BEAT.REPLY) ? (
-              <div className="ui-landing-enter">
-                <TeamMessage from={managerSpeaker(MANAGER.CHIEF)} ago={2}>
-                  <Text>
-                    On it. That's backend work, so I handed it to{" "}
-                    <ManagerRef manager={MANAGER.BACKEND} /> as <TaskRef name={STORY_TASK.NAME} />.
-                    I'll check in when it's ready.
-                  </Text>
-                </TeamMessage>
-              </div>
-            ) : null}
-            {reached(BEAT.CHIEF) ? (
-              <div className="ui-landing-enter">
-                <TeamMessage from={managerSpeaker(MANAGER.CHIEF)} ago={0}>
-                  <Text>
-                    <TaskRef name={STORY_TASK.NAME} /> is ready for review: invitees get one
-                    reminder after three days, and the sender or any admin can withdraw an invite:{" "}
-                    <PullRequestRef number={218} title="feat(invites): reminders and withdrawal" />.
-                  </Text>
-                </TeamMessage>
-              </div>
-            ) : null}
-          </div>
+    <section className="ui-hero-sheet ui-hero-chat" aria-label="Chief of Staff">
+      <ManagerPageHead manager={MANAGER.CHIEF} />
+      <div className="ui-hero-log">
+        <span className="ui-hero-log-room" aria-hidden="true" />
+        <div className="ui-hero-log-lines">
+          <TeamMessage from={managerSpeaker(MANAGER.CHIEF)} ago={180}>
+            <Text>
+              Morning. <ManagerRef manager={MANAGER.BACKEND} /> is two sub-tasks from staying under
+              GitHub's rate limit, and <ManagerRef manager={MANAGER.FRONTEND} /> is on the
+              onboarding checklist. Nothing needs you yet.
+            </Text>
+          </TeamMessage>
+          {reached(BEAT.SENT) ? (
+            <div className="ui-landing-enter">
+              <TeamMessage from={MEMBER_SPEAKER} ago={2}>
+                <Text>{ASK_WORDS}</Text>
+              </TeamMessage>
+            </div>
+          ) : null}
+          {reached(BEAT.REPLY) ? (
+            <div className="ui-landing-enter">
+              <TeamMessage from={managerSpeaker(MANAGER.CHIEF)} ago={2}>
+                <Text>
+                  On it. That's backend work, so I handed it to{" "}
+                  <ManagerRef manager={MANAGER.BACKEND} /> as <TaskRef name={STORY_TASK.NAME} />.
+                  I'll check in when it's ready.
+                </Text>
+              </TeamMessage>
+            </div>
+          ) : null}
+          {reached(BEAT.CHIEF) ? (
+            <div className="ui-landing-enter">
+              <TeamMessage from={managerSpeaker(MANAGER.CHIEF)} ago={0}>
+                <Text>
+                  <TaskRef name={STORY_TASK.NAME} /> is ready for review: invitees get one reminder
+                  after three days, and the sender or any admin can withdraw an invite:{" "}
+                  <PullRequestRef number={218} title="feat(invites): reminders and withdrawal" />.
+                </Text>
+              </TeamMessage>
+            </div>
+          ) : null}
         </div>
-        <div className="ui-hero-agent-foot">
-          <ChatComposer label="Send a follow-up" words={draft} typing={beat === BEAT.TYPE} />
-        </div>
-      </section>
-    </div>
+      </div>
+      <div className="ui-hero-agent-foot">
+        <ManagerComposer manager={MANAGER.CHIEF} words={draft} typing={beat === BEAT.TYPE} />
+      </div>
+    </section>
   );
 }
 
@@ -320,22 +240,19 @@ function InboxPage({ beat }: { beat: number }): React.JSX.Element {
   const answered = beat >= BEAT.ANSWER;
 
   return (
-    <div className="ui-hero-page">
-      <TopBar />
-      <section className="ui-hero-sheet ui-hero-feed" aria-label="Inbox">
-        <LandingInboxHead />
-        <LandingFeed
-          asks={[
-            {
-              ask: QUESTION,
-              picked: beat >= BEAT.PICK ? WITHDRAW.SENDER : null,
-              answered,
-            },
-          ]}
-          notices={NOTICES}
-        />
-      </section>
-    </div>
+    <section className="ui-hero-sheet ui-hero-feed" aria-label="Inbox">
+      <LandingInboxHead />
+      <LandingFeed
+        asks={[
+          {
+            ask: QUESTION,
+            picked: beat >= BEAT.PICK ? WITHDRAW.SENDER : null,
+            answered,
+          },
+        ]}
+        notices={NOTICES}
+      />
+    </section>
   );
 }
 
@@ -358,14 +275,24 @@ export function LandingHeroApp(): React.JSX.Element {
       data-scaled={fit.scale < 1}
     >
       <div ref={app} className="ui-hero-app" inert {...APP_SURFACE}>
-        <Sidebar view={view} beat={beat} />
-        <main className="ui-hero-main" data-page={view}>
+        <DesktopFrame
+          lights={<WindowLights />}
+          sidebar={
+            <DesktopSidebar
+              place={view === VIEW.INBOX ? DESKTOP_PLACE.INBOX : DESKTOP_PLACE.MANAGER}
+              manager={MANAGER.CHIEF}
+              unread={beat >= BEAT.ASKED && beat < BEAT.ANSWER}
+              agents={storyAgents(beat)}
+              working={storyWorking(beat)}
+            />
+          }
+        >
           {view === VIEW.INBOX ? (
             <InboxPage beat={beat} />
           ) : (
             <ChiefPage beat={beat} draft={draft} />
           )}
-        </main>
+        </DesktopFrame>
       </div>
       <DemoPointer point={point} pressed={PRESSES.has(beat)} />
     </section>

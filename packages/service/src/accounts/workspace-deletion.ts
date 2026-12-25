@@ -51,7 +51,6 @@ export const beforeWorkspaceDeletion = /* @__PURE__ */ Effect.fn("web/beforeWork
               sessionId: stored.sessionId,
               provider: stored.provider,
               instanceId: stored.instanceId,
-              savedAs: stored.snapshotId ?? undefined,
             },
           ]
         : [],

@@ -60,6 +60,16 @@ it.layer(getTestDB())("sandbox desktop", (it) => {
     }),
   );
 
+  it.effect("is unreachable as unavailable for a session placed on no sandbox", () =>
+    Effect.gen(function* () {
+      const { desktop } = yield* desktopAnswering(ok(`started\n${BUS}\n`));
+
+      const failure = yield* Effect.flip(desktop.ensure("wrun_desktop_unplaced"));
+
+      expect(failure).toMatchObject({ reason: DESKTOP_UNREACHABLE.SANDBOX_UNAVAILABLE });
+    }),
+  );
+
   it.effect("says the window manager did not start", () =>
     Effect.gen(function* () {
       const { desktop } = yield* desktopAnswering({ exitCode: 5, stdout: "", stderr: "" });

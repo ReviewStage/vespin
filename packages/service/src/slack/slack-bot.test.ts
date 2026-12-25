@@ -28,8 +28,10 @@ import {
   Result,
 } from "effect";
 import { HttpClient, HttpClientResponse } from "effect/http";
-import { afterEach, expect, vi } from "vitest";
+import { expect } from "vitest";
+import { HostedEnvironment } from "../environment.js";
 import { NO_GITHUB } from "../testing/github-app-fake.js";
+import { noHostedEnvironment } from "../testing/hosted-environment.js";
 import { CONNECTOR_ASKED_NOTHING, integrationConnectOf } from "../testing/integration-connect.js";
 import { slackFileTransferFake } from "../testing/slack-file-transfer-fake.js";
 import { SlackApp, slackAppService } from "./slack-app.js";
@@ -41,12 +43,7 @@ import {
   slackBotFromEnvironment,
   slackBotOver,
 } from "./slack-bot.js";
-import {
-  changeSlackChannel,
-  disconnectSlackBot,
-  readSlackBot,
-  setSlackDefaultRepository,
-} from "./slack-bot-operations.js";
+import { connectedSlackBot, disconnectSlackBot, readSlackBot } from "./slack-bot-operations.js";
 
 const KNOWN_EMAIL = "known@app.test";
 const POSTED = { channel: "D0001", ts: "1700000000.000100" };
@@ -128,6 +125,10 @@ const recordingSlack = (bearers: (string | undefined)[], bodies: URLSearchParams
           ),
         ),
         integrationConnectOf(() => CONNECTOR_ASKED_NOTHING),
+        Layer.succeed(HostedEnvironment, {
+          ...noHostedEnvironment,
+          deploymentOrigin: "https://app.test",
+        }),
         ConfigProvider.layer(
           ConfigProvider.fromUnknown({ [PROVIDER_KEY_ENCRYPTION_ENVIRONMENT.KEYS]: RING_VARIABLE }),
         ),
@@ -148,10 +149,6 @@ const saveWorkspaceBot = (organizationId: string, token: string, scopes: readonl
     isEnterpriseInstall: false,
   });
 
-afterEach(() => {
-  vi.unstubAllEnvs();
-});
-
 it.layer(getTestDB())("the Slack bot", (it) => {
   it.effect(
     "sends a Manager's message on its own app's token, under that app's name with the Manager's face",
@@ -164,7 +161,6 @@ it.layer(getTestDB())("the Slack bot", (it) => {
         const workspace = yield* openConnectedWorkspace(owner);
         yield* joinWorkspace(workspace, owner);
         yield* saveWorkspaceBot(workspace, "xoxb-shared", ["chat:write", "chat:write.customize"]);
-        vi.stubEnv("APP_DEPLOYMENT_ORIGIN", "https://app.test");
         const opened = yield* openManagerAgent(owner, workspace);
         const manager = { ...opened, face: { character: "cat", color: "blue" } as const };
         const ring = Result.getOrThrow(parseKeyRing(Redacted.make(RING_VARIABLE)));
@@ -195,12 +191,20 @@ it.layer(getTestDB())("the Slack bot", (it) => {
         const own = yield* forAgent(manager);
         yield* own.reply("C0001", "1.0", { ...CONTENT, sender });
 
-        assert.deepEqual(bearers, ["Bearer xoxb-shared", "Bearer xoxb-manager"]);
+        const hidden = yield* forAgent({ ...manager, isPrivate: true });
+        yield* hidden.reply("C0001", "1.0", CONTENT);
+
+        assert.equal(hidden.managerApp, true);
+        assert.deepEqual(bearers, [
+          "Bearer xoxb-shared",
+          "Bearer xoxb-manager",
+          "Bearer xoxb-manager",
+        ]);
         assert.deepEqual(
-          bodies.map((body) => [body.get("username"), body.get("icon_url")]),
+          bodies.slice(0, 2).map((body) => [body.get("username"), body.get("icon_url")]),
           [
             ["Someone else", "https://app.test/face.png"],
-            [null, "https://app.test/api/slack/manager-face?character=cat&color=blue&v=3"],
+            [null, "https://app.test/api/slack/manager-face?character=cat&color=blue&v=4"],
           ],
         );
       }).pipe(Effect.provide(recordingSlack(bearers, bodies)));
@@ -225,6 +229,7 @@ it.layer(getTestDB())("the Slack bot", (it) => {
           Layer.mergeAll(
             Layer.succeed(HttpClient.HttpClient, slack),
             integrationConnectOf(() => CONNECTOR_ASKED_NOTHING),
+            Layer.succeed(HostedEnvironment, noHostedEnvironment),
             ConfigProvider.layer(
               ConfigProvider.fromUnknown({
                 [PROVIDER_KEY_ENCRYPTION_ENVIRONMENT.KEYS]: RING_VARIABLE,
@@ -369,33 +374,30 @@ it.layer(getTestDB())("the Slack bot", (it) => {
     ),
   );
 
-  it.effect(
-    "answers an owner an empty channel list and takes a released client's channel or default repository change as no change",
-    () =>
-      Effect.gen(function* () {
-        const owner = yield* openAccount(`${randomUUID()}@app.test`);
-        const workspace = yield* openWorkspace(owner);
-        yield* linkSlackInstallation({
-          organizationId: workspace,
-          teamId: "T0001",
-          teamName: "Team",
-          userId: owner,
-        });
-        const before = yield* readSlackBot(owner, workspace);
+  it.effect("answers an owner an empty channel list, and the connected bot as it stands", () =>
+    Effect.gen(function* () {
+      const owner = yield* openAccount(`${randomUUID()}@app.test`);
+      const workspace = yield* openWorkspace(owner);
+      yield* linkSlackInstallation({
+        organizationId: workspace,
+        teamId: "T0001",
+        teamName: "Team",
+        userId: owner,
+      });
+      const before = yield* readSlackBot(owner, workspace);
 
-        assert.deepEqual(before.channels, []);
-        assert.deepEqual(yield* changeSlackChannel(owner, workspace), before);
-        assert.deepEqual(yield* setSlackDefaultRepository(owner, workspace), before);
-        assert.deepEqual(yield* readSlackBot(owner, workspace), before);
-      }).pipe(
-        Effect.provideService(SlackBot, slackBotOver(fakeSlack)),
-        Effect.provideService(SlackApp, slackAppService(undefined, [])),
-        Effect.provide(NO_GITHUB),
-      ),
+      assert.deepEqual(before.channels, []);
+      assert.deepEqual(yield* connectedSlackBot(owner, workspace), before);
+      assert.deepEqual(yield* readSlackBot(owner, workspace), before);
+    }).pipe(
+      Effect.provideService(SlackBot, slackBotOver(fakeSlack)),
+      Effect.provideService(SlackApp, slackAppService(undefined, [])),
+      Effect.provide(NO_GITHUB),
+    ),
   );
 
   it.effect(
-    "hands a call Slack refuses to its caller with Slack's code, and posts a message whose file Slack would not take saying so",
+    "hands a call Slack refuses to its caller with Slack's code, answers no link where Slack refuses one, and posts a message whose file Slack would not take saying so",
     () => {
       const posted: Readonly<Record<string, string>>[] = [];
 
@@ -419,7 +421,6 @@ it.layer(getTestDB())("the Slack bot", (it) => {
 
         const refused = yield* Effect.all([
           Effect.flip(bot.post("C0002", CONTENT)),
-          Effect.flip(bot.permalink("C0001", "1.0")),
           Effect.flip(bot.userName("U0001")),
           Effect.flip(bot.channels),
           Effect.flip(bot.message("C0001", "1.0")),
@@ -427,11 +428,11 @@ it.layer(getTestDB())("the Slack bot", (it) => {
 
         expect(refused.map((failure) => failure.message)).toEqual([
           "Slack answered chat.postMessage with ratelimited",
-          "Slack answered chat.getPermalink with ratelimited",
           "Slack answered users.info with ratelimited",
           "Slack answered conversations.list with ratelimited",
           "Slack answered conversations.replies with ratelimited",
         ]);
+        expect(yield* bot.permalink("C0001", "1.0")).toEqual(Option.none());
         expect(yield* Effect.flip(bot.download("https://files.slack.com/a.png", 10))).toEqual(
           new SlackFileFailure(),
         );

@@ -150,6 +150,7 @@ it.effect(
         createId: () => "id",
         report: () => undefined,
         emit: () => undefined,
+        openExternal: async () => undefined,
       });
 
       const account = yield* desktopAccount({
@@ -205,6 +206,7 @@ it.effect(
           createId: () => "id",
           report: () => undefined,
           emit: () => undefined,
+          openExternal: async () => undefined,
         });
 
       const machine = Layer.succeed(AppIdentity, {
@@ -258,6 +260,7 @@ it.effect(
           createId: () => "id",
           report: () => undefined,
           emit: () => undefined,
+          openExternal: async () => undefined,
         }),
         machine: Layer.succeed(AppIdentity, {
           appVersion: "0.0.0-test",

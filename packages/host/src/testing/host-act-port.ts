@@ -1,5 +1,6 @@
 import { NodeFileSystem } from "@effect/platform-node";
 import type { AccountSnapshot } from "@repo/credentials/snapshot";
+import { GATEWAY_EVENT } from "@repo/gateway";
 import { temporaryDirectoryScoped } from "@repo/runtime/testing";
 import { type RecordedRequest, recordingHttpClient } from "@repo/wire/testing";
 import { Context, Effect, Layer, type Scope } from "effect";
@@ -55,7 +56,7 @@ export const hostActPort = /* @__PURE__ */ Effect.fn("testing/hostActPort")(func
 
   const told: LiveReadChanged[] = [];
   const operator = createHostOperator({ client: assembly.gateway, report: () => undefined });
-  const unheard = operator.onLiveReadChanged((changed) => told.push(changed));
+  const unheard = operator.on(GATEWAY_EVENT.LIVE_READ_CHANGED, (changed) => told.push(changed));
   yield* Effect.addFinalizer(() =>
     Effect.sync(() => {
       unheard();

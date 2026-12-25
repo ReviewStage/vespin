@@ -16,7 +16,7 @@ import {
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { actFailureWords, askAct } from "../act.js";
 import { refusalShown } from "../failure-report.js";
-import { computerUseStatusQuery, computerUseStatusRetryMutation, useHeld } from "../live-reads.js";
+import { computerUseStatusQuery, retryLiveRead, useLiveRead } from "../live-reads.js";
 import { QUERY_ROOT } from "../query-keys.js";
 import { selectAccount, useAppStateSlice } from "../use-app-state.js";
 import { useForwardOnGrant, useGrantFlow } from "./forward-on-grant.js";
@@ -33,13 +33,11 @@ interface ComputerUseRead {
 
 export function useComputerUseStatus(background: boolean): ComputerUseRead {
   const accountId = signedInAccountId(useAppStateSlice(selectAccount));
-  const held = useHeld(computerUseStatusQuery(accountId));
-  const { mutateAsync: askAgain } = useMutation(computerUseStatusRetryMutation());
+  const { held, retry } = useLiveRead(computerUseStatusQuery(accountId));
 
   useQuery({
     queryKey: [QUERY_ROOT.COMPUTER_USE_STATUS_ASKED, accountId],
-    queryFn: () =>
-      accountId === undefined ? null : askAgain({ userId: accountId }).then(() => null),
+    queryFn: () => retryLiveRead(computerUseStatusQuery(accountId)).then(() => null),
     enabled: accountId !== undefined,
     refetchInterval: STATUS_READ_EVERY_MS,
     refetchIntervalInBackground: background,
@@ -49,10 +47,7 @@ export function useComputerUseStatus(background: boolean): ComputerUseRead {
   return {
     status: heldValue(held),
     fresh: held.standing === HELD_STANDING.LIVE ? held.value : undefined,
-    readAgain: () =>
-      void (accountId === undefined
-        ? undefined
-        : askAgain({ userId: accountId }).catch(() => undefined)),
+    readAgain: retry,
   };
 }
 

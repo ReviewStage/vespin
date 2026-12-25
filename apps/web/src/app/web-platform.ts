@@ -5,6 +5,7 @@ import { iosAppLinkTarget, LINK_PLATFORM, type LinkPlatform } from "@repo/featur
 import { openTargetOf } from "@repo/features/open-address";
 import { isGitHubAddress, isMailAddress, isWebAddress } from "@repo/host/acts";
 import type { AppPlatform } from "@repo/panel/app-platform";
+import type { SessionReplay } from "@repo/panel/session-replay";
 import { COMMAND_KEY, type CommandKey } from "@repo/settings/shortcuts";
 import { stopImpersonating } from "../auth-client";
 import { browserLinkPlatform } from "../link-platform";
@@ -116,20 +117,28 @@ function iosAppLink(address: string): string | undefined {
   return iosAppLinkTarget(LINK_PLATFORM.IOS, address);
 }
 
-function lazySessionReplay(): AppPlatform["applySessionReplay"] {
-  let recording: Promise<AppPlatform["applySessionReplay"]> | undefined;
+function lazySessionReplay(): SessionReplay {
+  let recording: Promise<SessionReplay> | undefined;
 
-  return (bootstrap) => {
-    if (recording === undefined && !bootstrap.permitted) return;
-    recording ??= import("./web-session-replay").then((module) => module.applyWebSessionReplay);
-    void recording.then(
-      (apply) => apply(bootstrap),
-      () => {
-        recording = undefined;
-      },
-    );
+  const withRecording = (use: (replay: SessionReplay) => void): void => {
+    recording ??= import("./web-session-replay").then((module) => module.webSessionReplay);
+    void recording.then(use, () => {
+      recording = undefined;
+    });
+  };
+
+  return {
+    apply: (bootstrap) => {
+      if (recording === undefined && !bootstrap.permitted) return;
+      withRecording((replay) => replay.apply(bootstrap));
+    },
+    capture: (event) => withRecording((replay) => replay.capture(event)),
   };
 }
+
+const webReplay = lazySessionReplay();
+
+export const captureWebEvent = webReplay.capture;
 
 function browserCommandKey(browser: SystemNaming = navigator): CommandKey {
   const system = browser.userAgentData?.platform ?? browser.platform;
@@ -162,7 +171,7 @@ export function webPlatform(
     openWeb: openLink,
     openInTab: openAppLinkInTab,
     adminDashboard: () => ({ href: new URL(ADMIN_PAGE_PATH, location.origin).href }),
-    applySessionReplay: lazySessionReplay(),
+    applySessionReplay: webReplay.apply,
     openBrowserLive: openBrowserLiveOverWebSocket,
     stopImpersonating,
     ...(linkPlatform === LINK_PLATFORM.MAC ? { macAppLink } : undefined),

@@ -1,7 +1,7 @@
 import type { DatabaseServices } from "@repo/database/core/query";
 import { readNativeProjection } from "@repo/database/models/native-projection-store";
 import { INTEGRATION_NAME, type IntegrationProvider } from "@repo/features/integration-wire";
-import { causeKind } from "@repo/runtime/effect";
+import { catchAllButInterrupt, causeKind } from "@repo/runtime/effect";
 import { isRecord, type WireRecord } from "@repo/wire";
 import { DateTime, Duration, Effect, Option, Result, Schema } from "effect";
 import type { HttpClient } from "effect/http";
@@ -42,6 +42,7 @@ import {
   callMcpTool,
   confirmationAnswered,
   listMcpToolSchemas,
+  MCP_DIALECT,
   MCP_TOOLS_FAILURE,
   type McpCallRound,
   type McpConfirmation,
@@ -80,12 +81,8 @@ function turnMentionsOf(
   admitted: AdmittedConversation,
 ): Effect.Effect<readonly string[], never, DatabaseServices> {
   return readNativeProjection(admitted.target).pipe(
-    Effect.map(
-      Option.match({
-        onNone: (): readonly string[] => [],
-        onSome: (saved) => turnServersOf(heldProjection(saved)),
-      }),
-    ),
+    Effect.flatMap((saved) => heldProjection(Option.getOrNull(saved))),
+    Effect.map(turnServersOf),
     Effect.catchCause((cause) =>
       Effect.as(
         Effect.logWarning(`a native turn's mentioned servers were not read: ${causeKind(cause)}`),
@@ -278,7 +275,7 @@ export function connectionInstructions(
   admitted: AdmittedConversation,
   name: string,
 ): Effect.Effect<Option.Option<string>, never, ConnectionDoorServices> {
-  return Effect.gen(function* () {
+  const read = Effect.gen(function* () {
     const connection = yield* handedConnection(admitted, name);
 
     if (Option.isSome(connection)) {
@@ -290,7 +287,16 @@ export function connectionInstructions(
     return Option.map(yield* handedCustomServer(admitted, name), (server) =>
       customServerInstructions(server.connectionName, server.url),
     );
-  }).pipe(Effect.catchCause(() => Effect.succeedNone));
+  });
+
+  return catchAllButInterrupt(read, (cause) =>
+    Effect.as(
+      Effect.logWarning(
+        `integration server ${name}'s instructions were not read: ${causeKind(cause)}`,
+      ),
+      Option.none(),
+    ),
+  );
 }
 
 export function nativeAgentConnections(
@@ -527,7 +533,12 @@ export function callConnectionTool(
       );
 
     const eliciting = integrationDialect(provider);
-    const known = yield* knownTools(name, connection.value, grant.success, from);
+
+    const known =
+      eliciting === MCP_DIALECT.STATELESS_ELICITING
+        ? yield* knownTools(name, connection.value, grant.success, from)
+        : [];
+
     const knownTool = known.find((each) => each.name === tool);
     const dialect = toolCallDialect(provider, knownTool);
 

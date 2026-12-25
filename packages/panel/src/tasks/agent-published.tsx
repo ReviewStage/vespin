@@ -182,6 +182,7 @@ function PublishedRow({
               <PullRequestMark pullRequest={pullRequest} className="pull-request-row-mark" />
             }
             title={pullRequestLabelOf(pullRequest)}
+            titleReplayMasked
             meta={
               <span className={PUBLISHED_META_CLASS}>
                 {pullRequest.checks === CHECK_SUMMARY.FAILING ? (
@@ -195,7 +196,7 @@ function PublishedRow({
             }
             hint={{ Hint: RowHint, label: pullRequest.title }}
             onPress={places.press}
-            menu={rowMenu(PUBLISHED_THING, actions, undefined, true)}
+            menu={rowMenu(PUBLISHED_THING, actions)}
             more={!coarse}
           />
         </RowHintOptions>
@@ -229,6 +230,7 @@ function PublishedSegment({
       <ListRow
         leading={<PullRequestMark pullRequest={pullRequest} className="pull-request-row-mark" />}
         title={pullRequestLabelOf(pullRequest)}
+        titleReplayMasked
         meta={
           roomy ? (
             <LinesChanged additions={pullRequest.additions} deletions={pullRequest.deletions} />
@@ -236,7 +238,7 @@ function PublishedSegment({
         }
         hint={{ Hint: RowHint, label: pullRequest.title }}
         onPress={places.press}
-        menu={rowMenu(PUBLISHED_THING, actions, undefined, true)}
+        menu={rowMenu(PUBLISHED_THING, actions)}
         more={false}
       />
     </RowHintOptions>
@@ -276,6 +278,7 @@ export function PublishedBar({
             folded.map((each) => ({
               key: each.pullRequest.url,
               label: pullRequestLabelOf(each.pullRequest),
+              replayMasked: true,
               icon: <PullRequestMark pullRequest={each.pullRequest} />,
               detail: pullRequestMarkLabel(each.pullRequest),
               detailPlace: MENU_DETAIL.BESIDE,

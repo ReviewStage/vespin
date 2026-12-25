@@ -21,6 +21,7 @@ import { LIVE_READ, LIVE_SIGNED_OUT } from "@repo/features/live-wire";
 import {
   type PullRequestMoved,
   pullRequestMovedOfLive,
+  REPOSITORY_PULL_REQUEST_MOVED_READ,
   type RepositoryPullRequestMovedLiveAnswer,
 } from "@repo/features/pull-request-moved-live";
 import {
@@ -973,6 +974,7 @@ export function repositoryPullRequestParts(
                 ),
               )
             : Effect.succeed({ ...LIVE_SIGNED_OUT, gone: true }),
+        rows: REPOSITORY_PULL_REQUEST_MOVED_READ.rows,
         decode: (parts) => pullRequestMovedOfLive(parts.moved),
         publish: (now) =>
           Effect.suspend(() => {

@@ -15,7 +15,7 @@ import {
 import { TRIGGER_PROVIDER } from "@repo/features/trigger-catalog";
 import { managesWorkspace } from "@repo/features/workspace-role";
 import { isLowercaseUuid } from "@repo/wire";
-import { Effect, Layer, Option, Redacted, Result, Schema } from "effect";
+import { Duration, Effect, Layer, Option, Redacted, Result, Schema } from "effect";
 import {
   HttpClient,
   HttpClientRequest,
@@ -50,6 +50,8 @@ const INSTALLED_QUERY = {
 const GRANT_CODE = /^[A-Za-z0-9_-]{1,128}$/u;
 
 const SEE_OTHER = 303;
+
+const SENTRY_CALL_DEADLINE = Duration.seconds(10);
 
 const SENTRY = INTEGRATION_PROVIDER.SENTRY;
 
@@ -96,6 +98,10 @@ function sentryCall<A>(
         );
       }),
       Effect.scoped,
+      Effect.timeoutOrElse({
+        duration: SENTRY_CALL_DEADLINE,
+        orElse: () => Effect.fail(SENTRY_PROOF_FAILURE.UNANSWERED),
+      }),
     ),
   );
 }

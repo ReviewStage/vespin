@@ -1,5 +1,7 @@
 import assert from "node:assert/strict";
 import { beforeAll, expect, it } from "@effect/vitest";
+import type { AccountInboxEntry } from "@repo/features/account-inbox-wire";
+import type { AgentAccountInboxAnswerView } from "@repo/features/agent-view";
 import {
   AGENT_KIND,
   AGENT_STATUS,
@@ -12,7 +14,7 @@ import { LINK_DESTINATION, type LinkDestination } from "@repo/features/link-gram
 import { MANAGER_FACE_CHARACTER, MANAGER_FACE_COLOR } from "@repo/features/manager-face";
 import { APP_SETTING_DEFAULTS, SOUND_WHEN, type SoundWhen } from "@repo/settings";
 import type { CompletionSound } from "@repo/wire/app-settings";
-import { Duration, Effect, Queue, Stream } from "effect";
+import { Cause, Duration, Effect, ErrorReporter, Queue, Stream } from "effect";
 import { TestClock } from "effect/testing";
 import {
   type AgentNotice,
@@ -92,6 +94,7 @@ function launched(posted: AgentNotice[], opened: LinkDestination[], launch: Laun
       Effect.provideService(AgentNoticeDoors, {
         post: (notice) => posted.push(notice),
         badge: () => undefined,
+        waitingCount: () => undefined,
         chime: (sound) => chimed.push(sound),
       }),
     );
@@ -268,6 +271,7 @@ const moved = Effect.fnUntraced(function* (before: AgentSummary[], after: AgentS
     Effect.provideService(AgentNoticeDoors, {
       post: (notice) => posted.push(notice),
       badge: () => undefined,
+      waitingCount: () => undefined,
       chime: (sound) => chimed.push(sound),
     }),
   );
@@ -391,4 +395,143 @@ it.effect("alerts told with an update open the newest alert's message", () =>
       { kind: LINK_DESTINATION.MESSAGE, agentId: "Product", messageId: "Product" },
     ]);
   }),
+);
+
+function waitingEntry(id: string, entry: Partial<AccountInboxEntry> = {}): AccountInboxEntry {
+  return {
+    id,
+    taskId: "task-1",
+    agentId: "agent-1",
+    agentTitle: "Release",
+    agentModel: "anthropic/claude-opus-5.6",
+    waitsOn: "reader",
+    title: "Ship it?",
+    revision: 1,
+    postedAt: 0,
+    updatedAt: 0,
+    asking: true,
+    ...entry,
+  };
+}
+
+it.effect(
+  "tells the count of every due ask waiting on the reader, on a task or on none, from the service's answers alone, never a kept one or the sign-in before them, again as a reminder comes due, and none once the reader is signed out",
+  () =>
+    Effect.scoped(
+      Effect.gen(function* () {
+        const counts: number[] = [];
+        const accounts = yield* Queue.unbounded<string | undefined>();
+        const answers = yield* Queue.unbounded<AgentAccountInboxAnswerView>();
+        yield* createAgentNotices({
+          onUnseenChanged: () => undefined,
+          onPanelFocusChanged: () => () => undefined,
+          signedInAs: () => "reader@example.com",
+          accountId: () => "reader",
+          onAccountChanged: () => () => undefined,
+          followAccountInbox: () => Stream.fromQueue(answers),
+          accounts: Stream.fromQueue(accounts),
+          onInboxChanged: () => undefined,
+          inboxFeed: Stream.never,
+          later: Stream.never,
+          remindsLater: false,
+          sound: () => ({
+            when: SOUND_WHEN.OFF,
+            sound: APP_SETTING_DEFAULTS.completionSound,
+            askSound: APP_SETTING_DEFAULTS.askSound,
+          }),
+          notify: () => false,
+          tasks: new Map(),
+          open: () => undefined,
+          report: () => undefined,
+        }).pipe(
+          Effect.provideService(AgentNoticeDoors, {
+            post: () => undefined,
+            badge: () => undefined,
+            waitingCount: (count) => counts.push(count),
+            chime: () => undefined,
+          }),
+        );
+
+        const items = [
+          waitingEntry("on-a-task"),
+          waitingEntry("in-another-workspace", { taskId: "task-2", agentId: "agent-2" }),
+          waitingEntry("from-a-manager", { taskId: null, agentId: "manager-1" }),
+          waitingEntry("came-due", { remindAt: 0 }),
+          waitingEntry("later", { remindAt: Duration.toMillis(DUE_IN) }),
+          waitingEntry("a-teammates", { waitsOn: "teammate" }),
+        ];
+
+        const answer = { items, tasks: [], cursor: "1", readAt: 0 };
+
+        yield* Queue.offer(accounts, undefined);
+        yield* Queue.offer(accounts, "reader@example.com");
+        yield* settle;
+        yield* Queue.offer(answers, { ...answer, kept: true });
+        yield* settle;
+        expect(counts).toEqual([]);
+
+        yield* Queue.offer(answers, answer);
+        yield* settle;
+        expect(counts).toEqual([4]);
+
+        yield* Queue.offer(answers, { ...answer, items: items.slice(1), cursor: "2" });
+        yield* settle;
+        expect(counts).toEqual([4, 3]);
+
+        yield* TestClock.adjust(DUE_IN);
+        yield* settle;
+        expect(counts).toEqual([4, 3, 4]);
+
+        yield* Queue.offer(accounts, undefined);
+        yield* settle;
+        expect(counts).toEqual([4, 3, 4, 0]);
+      }),
+    ),
+);
+
+it.effect("a defect noting an Inbox answer reaches error reporting as well as the log", () =>
+  Effect.scoped(
+    Effect.gen(function* () {
+      const defect = new Error("the account could not be read");
+      const logged: string[] = [];
+      const reported: unknown[] = [];
+      yield* createAgentNotices({
+        onUnseenChanged: () => undefined,
+        onPanelFocusChanged: () => () => undefined,
+        signedInAs: () => {
+          throw defect;
+        },
+        accountId: () => READER,
+        onAccountChanged: () => () => undefined,
+        followAccountInbox: () => Stream.make({ items: [], tasks: [], cursor: "1", readAt: 0 }),
+        accounts: Stream.make("reader@example.com"),
+        onInboxChanged: () => undefined,
+        inboxFeed: Stream.never,
+        later: Stream.never,
+        remindsLater: false,
+        sound: () => ({ when: SOUND_WHEN.OFF, sound: UPDATE_SOUND, askSound: NEEDS_YOU_SOUND }),
+        notify: () => false,
+        tasks: new Map(),
+        open: () => undefined,
+        report: (line) => logged.push(line),
+      }).pipe(
+        Effect.provideService(AgentNoticeDoors, {
+          post: () => undefined,
+          badge: () => undefined,
+          waitingCount: () => undefined,
+          chime: () => undefined,
+        }),
+        Effect.provideService(
+          ErrorReporter.CurrentErrorReporters,
+          new Set([ErrorReporter.make(({ cause }) => reported.push(Cause.squash(cause)))]),
+        ),
+      );
+      yield* settle;
+
+      expect(reported).toEqual([defect]);
+      expect(logged).toEqual([
+        "the inbox answer could not be noted: the account could not be read",
+      ]);
+    }),
+  ),
 );

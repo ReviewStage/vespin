@@ -25,6 +25,7 @@ import {
   HoverCardRule,
   UsageLimitNotice,
   useConfirmDialog,
+  useMinute,
 } from "@repo/ui";
 import { ACTION_RESULT_STATUS, type ActionResult } from "@repo/wire";
 import type { UsageLimitNotice as Notice } from "@repo/wire/ui-messages";
@@ -47,10 +48,10 @@ const WORDS = {
 } as const;
 
 function ResetCreditRows({ plan }: { plan: SubscriptionKeySummary }): React.JSX.Element | null {
+  const now = useMinute();
   const expiries = plan.resetCreditExpiries;
 
   if (expiries === undefined || expiries.length === 0) return null;
-  const now = Date.now();
 
   return (
     <HoverCardList label={WORDS.LISTED}>
@@ -123,11 +124,9 @@ export function useResetCreditOffer(
     failed: refusedWith,
   });
 
-  const asked = useConfirmDialog(
-    { subject: offered && askedOn !== undefined && plan.id === askedOn, surfaceOpen: true },
-    act,
-    confirmFailure(FAILURE_SURFACE.ACT),
-  );
+  const asked = useConfirmDialog(act, confirmFailure(FAILURE_SURFACE.ACT), {
+    subject: offered && askedOn !== undefined && plan.id === askedOn,
+  });
 
   if (!offered) return undefined;
   const words = resetCreditPressWords(plan.resetCredits ?? 0);
@@ -146,7 +145,6 @@ export function useResetCreditOffer(
         confirm={asked}
         question={{
           title: `${words}?`,
-          replayUnmasked: true,
           body: resetCreditQuestionBody(plan),
           bodyReplayMasked: true,
           verb: WORDS.VERB,
@@ -187,8 +185,9 @@ export function TranscriptAgentOn({
 
 export function TranscriptUsageLimitNotice({ notice }: { notice: Notice }): React.JSX.Element {
   const plan = useOwnPlan(useContext(TranscriptPlan));
+  const now = useMinute();
 
-  const offer = useResetCreditOffer(usageLimitPauseStanding(notice) ? plan : undefined);
+  const offer = useResetCreditOffer(usageLimitPauseStanding(notice, now) ? plan : undefined);
 
   return (
     <>

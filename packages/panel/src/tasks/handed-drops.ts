@@ -1,25 +1,20 @@
 import { DROP_PAYLOAD, type Dropped } from "@repo/ui";
-import { useEffect, useRef } from "react";
+import { useEffect, useLayoutEffect, useRef } from "react";
 
 export interface HandedDrop {
   readonly files: readonly File[];
   readonly words: string | undefined;
 }
 
-const HANDED_FOR_MS = 10_000;
+const UNHEARD_FOR_MS = 10_000;
 
-interface Held {
-  readonly drop: HandedDrop;
-  readonly at: number;
-}
-
-const handed = new Map<string, Held>();
+const handed = new Map<string, HandedDrop>();
 const unheard = new Map<string, number>();
 const hearers = new Set<() => void>();
 const offers = new Set<() => void>();
 
 function fresh(at: number): boolean {
-  return Date.now() - at <= HANDED_FOR_MS;
+  return Date.now() - at <= UNHEARD_FOR_MS;
 }
 
 function joinedWords(was: string | undefined, now: string | undefined): string | undefined {
@@ -28,30 +23,24 @@ function joinedWords(was: string | undefined, now: string | undefined): string |
   return now === undefined ? was : `${was}\n${now}`;
 }
 
-function heldNow(to: string): HandedDrop | undefined {
-  const held = handed.get(to);
-
-  if (held === undefined) return undefined;
-
-  if (fresh(held.at)) return held.drop;
-  handed.delete(to);
-
-  return undefined;
+export function useHandedDropsOwner(account: string | undefined): void {
+  useLayoutEffect(() => {
+    handed.clear();
+    unheard.clear();
+  }, [account]);
 }
 
 export function handDrop(to: string, drop: HandedDrop): boolean {
   if (drop.files.length === 0 && drop.words === undefined) return false;
-  const was = heldNow(to);
-  const at = Date.now();
+  const was = handed.get(to);
 
-  handed.set(to, {
-    drop:
-      was === undefined
-        ? drop
-        : { files: [...was.files, ...drop.files], words: joinedWords(was.words, drop.words) },
-    at,
-  });
-  unheard.set(to, at);
+  handed.set(
+    to,
+    was === undefined
+      ? drop
+      : { files: [...was.files, ...drop.files], words: joinedWords(was.words, drop.words) },
+  );
+  unheard.set(to, Date.now());
 
   for (const hear of hearers) hear();
 
@@ -72,7 +61,7 @@ export function useHandedDrops(
     if (to === undefined || !ready) return undefined;
 
     const offer = () => {
-      const drop = heldNow(to);
+      const drop = handed.get(to);
 
       if (drop === undefined || !latest.current(drop)) return;
       handed.delete(to);

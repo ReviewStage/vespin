@@ -5,14 +5,13 @@ import {
   type ComposerDraftRow,
   composerDraftPlaceKey,
 } from "./composer-draft-wire.js";
+import { type DraftPicks, draftHoldsPicks } from "./inbox-draft.js";
 import { UNDELIVERED_FILES_LOST, UNDELIVERED_WORDS } from "./inbox-undelivered.js";
 import {
   INBOX_STATUS,
   type InboxAnswers,
-  type InboxFormValue,
   type InboxItem,
   type InboxItemHome,
-  type InboxReplyKind,
 } from "./inbox-wire.js";
 import { LINK_DESTINATION, type LinkDestination } from "./link-grammar.js";
 import { chatAskMessage } from "./manager-chat-ask.js";
@@ -68,14 +67,7 @@ export const DRAFTS_SENT_WORDS = {
 
 const FILE_NOUN = { one: "file", many: "files" } as const;
 
-export interface DraftPicksInput {
-  readonly choices: readonly string[];
-  readonly values: readonly InboxFormValue[];
-  readonly steps?: readonly number[] | undefined;
-  readonly press?: InboxReplyKind | undefined;
-}
-
-export interface ListedComposerDraft extends DraftPicksInput {
+export interface ListedComposerDraft extends DraftPicks {
   readonly placeKey: string;
   readonly place: ComposerDraftPlace;
   readonly text: string;
@@ -274,16 +266,7 @@ export function draftPlaceTitle(
     : undefined;
 }
 
-function draftHasPicks(draft: DraftPicksInput): boolean {
-  return (
-    draft.choices.length > 0 ||
-    draft.values.some(({ value }) => String(value).trim() !== "") ||
-    (draft.steps?.length ?? 0) > 0 ||
-    draft.press !== undefined
-  );
-}
-
-export function draftPickSummary(draft: DraftPicksInput): readonly string[] {
+export function draftPickSummary(draft: DraftPicks): readonly string[] {
   return [
     ...draft.choices,
     ...draft.values
@@ -300,7 +283,7 @@ export function draftHasContent(
     "text" | "attachmentCount" | "choices" | "values" | "steps" | "press"
   >,
 ): boolean {
-  return draft.text.trim() !== "" || draft.attachmentCount > 0 || draftHasPicks(draft);
+  return draft.text.trim() !== "" || draft.attachmentCount > 0 || draftHoldsPicks(draft);
 }
 
 export function sortComposerDrafts<
@@ -351,7 +334,7 @@ function draftWithoutLapsedPicks(
   draft: ListedComposerDraft,
   item: AskStanding | undefined,
 ): ListedComposerDraft {
-  if (!draftHasPicks(draft)) return draft;
+  if (!draftHoldsPicks(draft)) return draft;
 
   const standing =
     item !== undefined && item.status === INBOX_STATUS.OPEN && draft.revision === item.revision;

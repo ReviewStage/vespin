@@ -18,6 +18,17 @@ export function calleeName(callee: ESTree.Node): string | undefined {
   return callee.property.type === "Identifier" ? callee.property.name : undefined;
 }
 
+export function keyName(property: {
+  readonly computed: boolean;
+  readonly key: ESTree.Node;
+}): string | undefined {
+  if (property.computed) return undefined;
+  if (property.key.type === "Identifier") return property.key.name;
+  return property.key.type === "Literal" && typeof property.key.value === "string"
+    ? property.key.value
+    : undefined;
+}
+
 function rootOf(name: ESTree.JSXMemberExpression): string {
   return name.object.type === "JSXIdentifier" ? name.object.name : rootOf(name.object);
 }

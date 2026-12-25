@@ -41,7 +41,6 @@ import {
 import {
   adminRouteStands,
   type RouteAccess,
-  settingsPageRouteStands,
   settingsSubRouteStands,
   useRouteAccess,
   workspaceRouteStands,
@@ -55,6 +54,7 @@ import type { SidePanelTab } from "../tasks/use-side-panel.js";
 import type { InboxChoice, TasksControl } from "../tasks/use-tasks-tab.js";
 import type { OpenSurface } from "../use-surface-open.js";
 import type { RoutedViews } from "../workspace-routes.js";
+import { sameEntryIndex } from "./history-entry.js";
 import type { PanelRouteId } from "./link-places.js";
 import { PLACE_BINDING, type PlaceBinding } from "./place-binding.js";
 import { type PlaceParams, placeParamsOf } from "./place-params.js";
@@ -227,10 +227,10 @@ export const ROUTED_PLACE = {
   SETTINGS: {
     routes: ["/$workspace/settings", "/app/settings"],
     claims: everyAddress,
-    gate: (params, access) =>
+    gate: (params) =>
       params.page === undefined ||
-      (settingsPageRouteStands(params.page, access, params.workspace) &&
-        (params.sub === undefined || settingsSubRouteStands(params.page, params.sub))),
+      params.sub === undefined ||
+      settingsSubRouteStands(params.page, params.sub),
     stillThere: () => true,
     binding: PLACE_BINDING.KEPT,
     overThePlan: false,
@@ -672,7 +672,7 @@ function entryOf(history: RouterHistory): HistoryLocation {
   const now = history.location;
   const read = entriesRead.get(history);
 
-  if (read?.href === now.href && read.state.__TSR_index === now.state.__TSR_index) return read;
+  if (read?.href === now.href && sameEntryIndex(read, now)) return read;
   entriesRead.set(history, now);
 
   return now;

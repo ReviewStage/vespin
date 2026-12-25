@@ -135,6 +135,11 @@ type FunctionCallOutputBody = string | Array<FunctionCallOutputContentItem>;
 type FunctionCallOutputContentItem = { "type": "input_text", text: string, } | { "type": "input_image", detail?: ImageDetail, } & ({ image_url: string, } | { file_id: string, }) | { "type": "input_audio", } & ({ audio_url: string, } | { file_id: string, }) | { "type": "encrypted_content", encrypted_content: string, };
 
 /**
+ * How the sender classifies a tool output for display. This grants no authority.
+ */
+type FunctionCallOutputKind = "toolResult" | "delegation" | "automation";
+
+/**
  * [UNSTABLE] Temporary approval auto-review payload used by
  * `item/autoApprovalReview/*` notifications. This shape is expected to change
  * soon.
@@ -356,6 +361,21 @@ type MemoryCitation = { entries: Array<MemoryCitationEntry>, threadIds: Array<st
 type MemoryCitationEntry = { path: string, lineStart: number, lineEnd: number, note: string, };
 
 /**
+ * Environment selected for resolving file links when an assistant message was written.
+ * These paths describe the originating computer and confer no access to its files.
+ */
+type MessageFileEnvironment = { environmentId: string,
+/**
+ * Working directory of the originating step, used to resolve relative links.
+ * Earlier messages may contain only workspace roots.
+ */
+cwd: LegacyAppPathString | null,
+/**
+ * Absolute workspace roots in the originating computer's native path format.
+ */
+workspaceRoots: Array<LegacyAppPathString>, };
+
+/**
  * Classifies assistant text as commentary, a partial answer, or a terminal answer.
  *
  * Providers do not emit this consistently, so callers must treat `None` as
@@ -535,7 +555,19 @@ startedAtMs?: number | null,
 /**
  * Unix timestamp in milliseconds when the item completed, if recorded.
  */
-completedAtMs?: number | null, } & ({ "type": "userMessage", id: string, clientId: string | null, content: Array<UserInput>, } | { "type": "hookPrompt", id: string, fragments: Array<HookPromptFragment>, } | { "type": "agentMessage", moderation: AgentMessageModeration | null, id: string, text: string, phase: MessagePhase | null, memoryCitation: MemoryCitation | null, delivery: AgentMessageDelivery | null, questions: Array<AsyncUserInputQuestion> | null, } | { "type": "functionCallOutput", id: string, name: string, namespace: string | null, output: FunctionCallOutputBody, } | { "type": "plan", id: string, text: string, } | { "type": "reasoning", id: string, summary: Array<string>, content: Array<string>, } | { "type": "commandExecution", id: string,
+completedAtMs?: number | null, } & ({ "type": "userMessage", id: string, clientId: string | null, content: Array<UserInput>, } | { "type": "hookPrompt", id: string, fragments: Array<HookPromptFragment>, } | { "type": "agentMessage", moderation: AgentMessageModeration | null, id: string, text: string, phase: MessagePhase | null, memoryCitation: MemoryCitation | null, delivery: AgentMessageDelivery | null, questions: Array<AsyncUserInputQuestion> | null,
+/**
+ * File location captured with this message. Older history may lack this information.
+ */
+fileEnvironment: MessageFileEnvironment | null, } | { "type": "functionCallOutput", id: string, name: string, namespace: string | null,
+/**
+ * Sender-provided classification. Absent or null for unclassified outputs.
+ */
+kind?: FunctionCallOutputKind | null,
+/**
+ * A delivery to an active turn can be a prompt, but cannot open its summary.
+ */
+isSteer?: boolean, output: FunctionCallOutputBody, } | { "type": "plan", id: string, text: string, } | { "type": "reasoning", id: string, summary: Array<string>, content: Array<string>, } | { "type": "commandExecution", id: string,
 /**
  * Trusted first-party plugin id when this command resolves to one plugin script.
  */
@@ -846,6 +878,11 @@ type TurnSteerParams = {threadId: string, clientUserMessageId?: string | null, i
 expectedTurnId: string};
 
 type TurnToolOutput = { name: string, namespace: string | null, output: FunctionCallOutputBody,
+/**
+ * Delegation and automation prompts require string output. Only an opening
+ * prompt can appear in a turn summary. Omit or pass null for legacy detection.
+ */
+kind?: FunctionCallOutputKind | null,
 /**
  * Requests retention of this output in the thread's model history.
  */

@@ -5,13 +5,15 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { HookCallbackMatcher } from "@anthropic-ai/claude-agent-sdk";
 import { expect, it } from "@effect/vitest";
+import { RUNNER_PROTOCOL } from "@repo/wire";
 import { fakeHttpClientLayer } from "@repo/wire/testing";
 import { Cause, Effect, Exit, Fiber, Layer, Queue, Stream } from "effect";
 import { TestClock } from "effect/testing";
 import { vi } from "vitest";
-import { claudeCodeLive } from "./claude-code.js";
 import { EventsUndelivered } from "./events.js";
+import { claudeCodeLive } from "./harness/claude-code-adapter.js";
 import { RunnerFailed } from "./launch.js";
+import { CLAUDE_CODE_PIN } from "./pins.js";
 import {
   APPROVAL_BY,
   APPROVAL_DECISION,
@@ -30,6 +32,12 @@ import {
   type RunnerEvent,
 } from "./protocol.js";
 import { runAgent } from "./runner.js";
+import {
+  RECORDED_LAUNCH,
+  recordedLine,
+  recordedMessages,
+  recordedSteps,
+} from "./testing/claude-code-recording.js";
 import { fakeAppServer } from "./testing/fake-app-server.js";
 import { fakeCheckoutSnapshots } from "./testing/fake-checkout-snapshots.js";
 import { fakeClaudeCode } from "./testing/fake-claude-code.js";
@@ -161,6 +169,40 @@ function settled<A, E>(fiber: Fiber.Fiber<A, E>) {
 }
 
 const ASK_CONFIG: RunnerConfig = { ...CONFIG, permissionMode: PERMISSION_MODE.ASK };
+
+it.effect.each([RECORDED_LAUNCH.FRESH, RECORDED_LAUNCH.RESUMED])(
+  "posts a recorded Claude Code session's events as they were recorded: %s",
+  (recorded) =>
+    Effect.gen(function* () {
+      const messages = recordedMessages(recorded);
+      const service = fakeService();
+      const { cli, write, run } = yield* launch(recordedSteps(messages), service);
+      const { resume, agentId: _unsnapshotted, ...fresh } = CONFIG;
+
+      yield* write({
+        ...fresh,
+        permissionMode: PERMISSION_MODE.ASK,
+        warm: true,
+        ...(recorded === RECORDED_LAUNCH.RESUMED ? { resume } : undefined),
+      });
+
+      for (const [index, message] of messages.entries()) {
+        const line = recordedLine(message);
+
+        if (line === undefined) continue;
+
+        while (service.applied.length < index) yield* Effect.yieldNow;
+        yield* write(line);
+      }
+
+      assert.equal(yield* Fiber.join(run), RUNNER_END.IDLED);
+      assert.deepEqual(
+        service.applied,
+        messages.map((message, index) => ({ sequence: FIRST_SEQUENCE + index, message })),
+      );
+      assert.equal(cli.options?.resume, recorded === RECORDED_LAUNCH.RESUMED ? resume : undefined);
+    }),
+);
 
 function asks(events: readonly RunnerEvent[]) {
   return events.flatMap(({ message }) =>
@@ -842,6 +884,59 @@ it.effect(
     }),
 );
 
+it.effect("shakes hands with the service once a launch, and marks its events", () =>
+  Effect.gen(function* () {
+    const service = fakeService();
+    const { write, run } = yield* launch(SHORT_TURN, service);
+    yield* write(CONFIG);
+    yield* write(FIRST_MESSAGE);
+
+    assert.equal(yield* Fiber.join(run), RUNNER_END.TURN_ENDED);
+    const handshake = { protocol: RUNNER_PROTOCOL, harnessVersion: CLAUDE_CODE_PIN.VERSION };
+    assert.deepEqual(service.handshakes, [handshake]);
+    assert.deepEqual(JSON.parse(service.bodies[0] ?? "").handshake, handshake);
+  }),
+);
+
+it.effect("ends its launch on the service's words when its protocol is refused", () =>
+  Effect.gen(function* () {
+    const protocolRefused = "Rebuild the sandbox image, then send a message to try again.";
+
+    const service = makeFakeService({
+      url: EVENTS_URL,
+      firstSequence: FIRST_SEQUENCE,
+      protocolRefused,
+    });
+
+    const { write, run } = yield* launch(SHORT_TURN, service);
+    yield* write(CONFIG);
+
+    assert.equal(yield* Fiber.join(run), RUNNER_END.FAILED);
+    assert.deepEqual(
+      service.applied.map(({ message }) => message),
+      [{ type: RUNNER_EVENT.END, reason: RUNNER_END.FAILED, detail: protocolRefused }],
+    );
+  }),
+);
+
+it.effect("takes a stop while the service does not answer its handshake", () =>
+  Effect.gen(function* () {
+    const service = fakeService();
+
+    const layer = fakeHttpClientLayer(async (url, init) =>
+      JSON.parse(String(init.body)).events.length === 0
+        ? new Response(null, { status: 503 })
+        : service.respond(url, init),
+    );
+
+    const { write, run } = yield* launch(SHORT_TURN, { ...service, layer });
+    yield* write(CONFIG);
+    yield* write({ type: INPUT_LINE.STOP });
+
+    assert.equal(yield* Fiber.join(run), RUNNER_END.STOPPED);
+  }),
+);
+
 it.effect(
   "never starts the CLI without its bearer or a config line it can read, sequence numbers safe",
   () =>
@@ -932,5 +1027,55 @@ it.effect(
       const chunk = sentSpan(sentry.spans, RUNNER_SPAN.FIRST_CHUNK);
 
       assert.deepEqual([chunk?.status, chunk?.attributes.input_tokens], ["ok", 152_000]);
+    }),
+);
+
+it.effect(
+  "hydrates file-backed image blocks from disk as base64 vision inputs and degrades missing files to text",
+  () =>
+    Effect.gen(function* () {
+      const folder = mkdtempSync(join(tmpdir(), "vespin-runner-images-"));
+
+      try {
+        const imagePath = join(folder, "shot.png");
+        const bytes = Buffer.from("iVBORw0KGgo=", "base64");
+        writeFileSync(imagePath, bytes);
+        const missingPath = join(folder, "missing.png");
+        const { cli, write, run } = yield* launch(SHORT_TURN, fakeService());
+        yield* write(CONFIG);
+        yield* write({
+          type: INPUT_LINE.MESSAGE,
+          content: [
+            { type: "text", text: "Check both screenshots." },
+            {
+              type: "image",
+              source: { type: "file", media_type: IMAGE_MEDIA_TYPE.PNG, path: imagePath },
+            },
+            {
+              type: "image",
+              source: { type: "file", media_type: IMAGE_MEDIA_TYPE.PNG, path: missingPath },
+            },
+          ],
+        });
+        yield* Fiber.join(run);
+
+        expect(cli.prompts[0]?.message.content).toStrictEqual([
+          { type: "text", text: "Check both screenshots." },
+          {
+            type: "image",
+            source: {
+              type: "base64",
+              media_type: IMAGE_MEDIA_TYPE.PNG,
+              data: bytes.toString("base64"),
+            },
+          },
+          {
+            type: "text",
+            text: `[an image (${IMAGE_MEDIA_TYPE.PNG}) at ${missingPath} could not be read]`,
+          },
+        ]);
+      } finally {
+        rmSync(folder, { recursive: true, force: true });
+      }
     }),
 );

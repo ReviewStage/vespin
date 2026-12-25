@@ -46,6 +46,7 @@ import { loadingWords } from "@repo/features/words";
 import { managesWorkspace } from "@repo/features/workspace-role";
 import type { Workspace } from "@repo/features/workspace-wire";
 import { ACT_KIND } from "@repo/host/acts";
+import { HELD_STANDING, heldValue } from "@repo/host/held-read";
 import { type Experiment, experimentOn, INTRO } from "@repo/settings";
 import {
   BackButton,
@@ -83,7 +84,6 @@ import {
   HistoryIcon,
   SlidersHorizontalIcon,
 } from "@repo/ui/icons";
-import { ReplayUnmask } from "@repo/ui/session-replay-marks";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { Schema } from "effect";
 import { PlusIcon } from "lucide-react";
@@ -96,7 +96,7 @@ import { DRAFT_PLACE, useDraftWriter } from "../composer-drafts.js";
 import { LinkWorkspaceProvider } from "../copy-link-item.js";
 import { EntityGlyph } from "../entities/entity-glyph.js";
 import { unreadShown } from "../failure-report.js";
-import { workspaceIntegrationsQuery, workspaceIntegrationsRetryMutation } from "../live-reads.js";
+import { useLiveRead, workspaceIntegrationsQuery } from "../live-reads.js";
 import { MemberDirectory } from "../member-directory.js";
 import { PageIntro } from "../page-intro.js";
 import { useAutomationsDoor } from "../places/routed-doors.js";
@@ -366,12 +366,10 @@ function AutomationsHead({
         place="automations"
         start={phoneStart}
         title={AUTOMATIONS}
-        titleReplayUnmasked
         end={
           <PlaceMore
             thing="Automation list"
             shown={tasks.shown}
-            replayUnmasked
             groups={(opener) => [
               [
                 {
@@ -604,68 +602,66 @@ function ListPage({
   const workspacesUnread = workspace === undefined && workspacesRead.failed;
 
   return (
-    <ReplayUnmask>
-      <CollectionPage
-        frame={PAGE_FRAME.TOOLBAR}
-        label="Automations"
-        subject={workspace?.id}
-        toolbar={
-          <AutomationsHead
-            tasks={tasks}
-            room={room}
-            phoneStart={phoneStart}
-            ordering={{ order, onOrder }}
-          />
-        }
-        filters={<AutomationsTabs tasks={tasks} />}
-        intro={<PageIntro intro={INTRO.AUTOMATIONS} />}
-        state={listState(workspacesUnread, read)}
-        loadingLabel={READING_AUTOMATIONS}
-        skeleton={<AutomationListSkeleton narrow={room === SHELL_ROOM.NARROW} />}
-        error={
-          workspacesUnread ? (
-            <ErrorState
-              failure={unreadShown(FAILURE_SURFACE.WORKSPACES_READ)}
-              onRetry={workspacesRead.onRetry}
-              placement={ERROR_STATE_PLACEMENT.CENTERED}
-            >
-              {WORKSPACES_UNREAD_LINE}
-            </ErrorState>
-          ) : (
-            <ErrorState
-              failure={unreadShown(FAILURE_SURFACE.AUTOMATIONS_READ)}
-              onRetry={reload}
-              placement={ERROR_STATE_PLACEMENT.CENTERED}
-            >
-              {UNREAD_LINE}
-            </ErrorState>
-          )
-        }
-      >
-        {listed.length === 0 ? (
-          <div className="automations-empty flex min-h-0 flex-1 flex-col before:flex-2 before:content-[''] after:flex-3 after:content-[''] [&>.ui-empty-state]:flex-none">
-            <EmptyState icon={<EntityGlyph kind={ENTITY_KIND.AUTOMATIONS} />}>
-              {AUTOMATION_PHONE_WORDS.EMPTY}
-            </EmptyState>
-            <SuggestedAutomations tasks={tasks} listed={listed} />
-          </div>
-        ) : null}
-        <AutomationRows
-          listed={listed}
-          order={order}
-          workspace={workspace}
-          managers={managers}
-          narrow={room === SHELL_ROOM.NARROW}
-          onOpen={(automation) =>
-            door.open({ kind: AUTOMATIONS_PAGE.EDIT, automationId: automation.id })
-          }
-          onDeleted={(automationId) =>
-            door.open({ kind: AUTOMATIONS_PAGE.LIST, deleted: automationId })
-          }
+    <CollectionPage
+      frame={PAGE_FRAME.TOOLBAR}
+      label="Automations"
+      subject={workspace?.id}
+      toolbar={
+        <AutomationsHead
+          tasks={tasks}
+          room={room}
+          phoneStart={phoneStart}
+          ordering={{ order, onOrder }}
         />
-        {listed.length === 0 ? null : <SuggestedAutomations tasks={tasks} listed={listed} />}
-      </CollectionPage>
-    </ReplayUnmask>
+      }
+      filters={<AutomationsTabs tasks={tasks} />}
+      intro={<PageIntro intro={INTRO.AUTOMATIONS} />}
+      state={listState(workspacesUnread, read)}
+      loadingLabel={READING_AUTOMATIONS}
+      skeleton={<AutomationListSkeleton narrow={room === SHELL_ROOM.NARROW} />}
+      error={
+        workspacesUnread ? (
+          <ErrorState
+            failure={unreadShown(FAILURE_SURFACE.WORKSPACES_READ)}
+            onRetry={workspacesRead.onRetry}
+            placement={ERROR_STATE_PLACEMENT.CENTERED}
+          >
+            {WORKSPACES_UNREAD_LINE}
+          </ErrorState>
+        ) : (
+          <ErrorState
+            failure={unreadShown(FAILURE_SURFACE.AUTOMATIONS_READ)}
+            onRetry={reload}
+            placement={ERROR_STATE_PLACEMENT.CENTERED}
+          >
+            {UNREAD_LINE}
+          </ErrorState>
+        )
+      }
+    >
+      {listed.length === 0 ? (
+        <div className="automations-empty flex min-h-0 flex-1 flex-col before:flex-2 before:content-[''] after:flex-3 after:content-[''] [&>.ui-empty-state]:flex-none">
+          <EmptyState icon={<EntityGlyph kind={ENTITY_KIND.AUTOMATIONS} />}>
+            {AUTOMATION_PHONE_WORDS.EMPTY}
+          </EmptyState>
+          <SuggestedAutomations tasks={tasks} listed={listed} />
+        </div>
+      ) : null}
+      <AutomationRows
+        listed={listed}
+        order={order}
+        workspace={workspace}
+        managers={managers}
+        narrow={room === SHELL_ROOM.NARROW}
+        onOpen={(automation) =>
+          door.open({ kind: AUTOMATIONS_PAGE.EDIT, automationId: automation.id })
+        }
+        onDeleted={(automationId) =>
+          door.open({ kind: AUTOMATIONS_PAGE.LIST, deleted: automationId })
+        }
+      />
+      {listed.length === 0 ? null : <SuggestedAutomations tasks={tasks} listed={listed} />}
+    </CollectionPage>
   );
 }
 
@@ -755,67 +751,65 @@ function RunsPage({
   );
 
   return (
-    <ReplayUnmask>
-      <CollectionPage
-        frame={PAGE_FRAME.TOOLBAR}
-        newAbove={newAbove}
-        subject={workspace?.id}
-        label={AUTOMATIONS}
-        toolbar={<AutomationsHead tasks={tasks} room={room} phoneStart={phoneStart} />}
-        filters={
-          <AutomationsTabs tasks={tasks}>
-            <ChoiceBar<RunsShown>
-              label={AUTOMATIONS_TABS_HEARD.RUNS_SHOWN}
-              items={runsShownChoices(read !== undefined && "runs" in read ? read.runs : [])}
-              value={shown}
-              look={CHOICE_BAR_LOOK.SEGMENTED}
-              onChange={(next) => {
-                const under = route.standingInNow();
+    <CollectionPage
+      frame={PAGE_FRAME.TOOLBAR}
+      newAbove={newAbove}
+      subject={workspace?.id}
+      label={AUTOMATIONS}
+      toolbar={<AutomationsHead tasks={tasks} room={room} phoneStart={phoneStart} />}
+      filters={
+        <AutomationsTabs tasks={tasks}>
+          <ChoiceBar<RunsShown>
+            label={AUTOMATIONS_TABS_HEARD.RUNS_SHOWN}
+            items={runsShownChoices(read !== undefined && "runs" in read ? read.runs : [])}
+            value={shown}
+            look={CHOICE_BAR_LOOK.SEGMENTED}
+            onChange={(next) => {
+              const under = route.standingInNow();
 
-                if (under !== undefined)
-                  route.onOpen({ kind: AUTOMATIONS_PAGE.RUNS, shown: next }, under, true);
-              }}
-            />
-          </AutomationsTabs>
-        }
-        state={runsState(workspacesUnread, read)}
-        loadingLabel={READING_RUNS}
-        skeleton={<RunsSkeleton />}
-        error={
-          workspacesUnread ? (
-            <ErrorState
-              failure={unreadShown(FAILURE_SURFACE.WORKSPACES_READ)}
-              onRetry={workspacesRead.onRetry}
-              placement={ERROR_STATE_PLACEMENT.CENTERED}
-            >
-              {WORKSPACES_UNREAD_LINE}
-            </ErrorState>
-          ) : (
-            <ErrorState
-              failure={unreadShown(FAILURE_SURFACE.AUTOMATION_RUNS_READ)}
-              onRetry={reload}
-              placement={ERROR_STATE_PLACEMENT.CENTERED}
-            >
-              {RUNS_UNREAD_LINE}
-            </ErrorState>
-          )
-        }
-      >
-        {read !== undefined && "runs" in read ? (
-          <WorkspaceRuns
-            runs={read.runs}
-            older={older}
-            shown={shown}
-            mine={mine}
-            now={now}
-            onOpenAgent={(agentId) => openRunAgent(tasks, collections, agentId)}
-            onOpenAutomation={(automationId) =>
-              door.open({ kind: AUTOMATIONS_PAGE.EDIT, automationId })
-            }
+              if (under !== undefined)
+                route.onOpen({ kind: AUTOMATIONS_PAGE.RUNS, shown: next }, under, true);
+            }}
           />
-        ) : null}
-      </CollectionPage>
-    </ReplayUnmask>
+        </AutomationsTabs>
+      }
+      state={runsState(workspacesUnread, read)}
+      loadingLabel={READING_RUNS}
+      skeleton={<RunsSkeleton />}
+      error={
+        workspacesUnread ? (
+          <ErrorState
+            failure={unreadShown(FAILURE_SURFACE.WORKSPACES_READ)}
+            onRetry={workspacesRead.onRetry}
+            placement={ERROR_STATE_PLACEMENT.CENTERED}
+          >
+            {WORKSPACES_UNREAD_LINE}
+          </ErrorState>
+        ) : (
+          <ErrorState
+            failure={unreadShown(FAILURE_SURFACE.AUTOMATION_RUNS_READ)}
+            onRetry={reload}
+            placement={ERROR_STATE_PLACEMENT.CENTERED}
+          >
+            {RUNS_UNREAD_LINE}
+          </ErrorState>
+        )
+      }
+    >
+      {read !== undefined && "runs" in read ? (
+        <WorkspaceRuns
+          runs={read.runs}
+          older={older}
+          shown={shown}
+          mine={mine}
+          now={now}
+          onOpenAgent={(agentId) => openRunAgent(tasks, collections, agentId)}
+          onOpenAutomation={(automationId) =>
+            door.open({ kind: AUTOMATIONS_PAGE.EDIT, automationId })
+          }
+        />
+      ) : null}
+    </CollectionPage>
   );
 }
 
@@ -842,15 +836,13 @@ function AutomationAbsentPage({
   children: React.ReactNode;
 }): React.JSX.Element {
   return (
-    <ReplayUnmask>
-      <DetailPage
-        frame={PAGE_FRAME.TOOLBAR}
-        label="Automation"
-        toolbar={<Toolbar {...backBar(onBack, phone)} />}
-      >
-        {children}
-      </DetailPage>
-    </ReplayUnmask>
+    <DetailPage
+      frame={PAGE_FRAME.TOOLBAR}
+      label="Automation"
+      toolbar={<Toolbar {...backBar(onBack, phone)} />}
+    >
+      {children}
+    </DetailPage>
   );
 }
 
@@ -879,11 +871,7 @@ function UnreadPage({
 }
 
 function GonePage({ onBack, phone }: { onBack: () => void; phone: boolean }): React.JSX.Element {
-  return (
-    <ReplayUnmask>
-      <NotFound replayUnmasked thing={NOT_FOUND_THING.AUTOMATION} bar={backBar(onBack, phone)} />
-    </ReplayUnmask>
-  );
+  return <NotFound thing={NOT_FOUND_THING.AUTOMATION} bar={backBar(onBack, phone)} />;
 }
 
 function ReadingPage({
@@ -927,16 +915,11 @@ const SENTRY_UNREAD: SentryOffer = {
 
 function useWorkspaceSentry(workspaceId: string | undefined): SentryOffer {
   const installSentry = useMutation(actMutation(ACT_KIND.WORKSPACE_SENTRY_INSTALL));
-  const integrations = useQuery(workspaceIntegrationsQuery(workspaceId));
-  const { mutate: retryIntegrations } = useMutation(workspaceIntegrationsRetryMutation());
-  const read = integrations.data?.sentry;
-  const failed = read === undefined && integrations.isError;
+  const { held, retry } = useLiveRead(workspaceIntegrationsQuery(workspaceId));
+  const read = heldValue(held)?.sentry;
+  const failed = held.standing === HELD_STANDING.NEVER_FAILED;
   const installing = installSentry.isPending;
   const refusal = installSentry.error?.message;
-
-  const retry = () => {
-    if (workspaceId !== undefined) retryIntegrations({ workspaceId });
-  };
 
   const onInstall = () => {
     if (installing || workspaceId === undefined) return;
@@ -990,7 +973,7 @@ function AutomationsPages({
   const automations = useAutomations(workspace?.id);
   const workspacesRead = useWorkspacesRead();
   const offered = useOfferedPresets(workspace?.id);
-  const [made, setMade] = useState<string | undefined>(undefined);
+  const [made, setMade] = useState<{ automationId: string; editor: string } | undefined>(undefined);
 
   const keptProposal = useProposedAutomation(
     standing.place.kind === AUTOMATIONS_PAGE.NEW ? standing.place.proposal : undefined,
@@ -1061,7 +1044,8 @@ function AutomationsPages({
     );
   }
 
-  const editing = opened === undefined || opened.id === made ? AUTOMATIONS_PAGE.NEW : opened.id;
+  const editing =
+    opened === undefined || opened.id === made?.automationId ? AUTOMATIONS_PAGE.NEW : opened.id;
 
   const preset =
     place.kind === AUTOMATIONS_PAGE.NEW &&
@@ -1076,6 +1060,11 @@ function AutomationsPages({
   const target = editing === AUTOMATIONS_PAGE.NEW ? asked : undefined;
   const proposed = editing === AUTOMATIONS_PAGE.NEW ? keptProposal : undefined;
 
+  const editorKey =
+    opened !== undefined && opened.id === made?.automationId
+      ? made.editor
+      : (proposed?.subject ?? editing);
+
   const editor = (
     sentry: SentryOffer,
     slackBot: boolean | undefined,
@@ -1083,7 +1072,7 @@ function AutomationsPages({
   ) => (
     <Fragment key={target}>
       <AutomationEditor
-        key={proposed === undefined ? editing : proposed.subject}
+        key={editorKey}
         automation={opened}
         preset={preset}
         target={target}
@@ -1106,7 +1095,7 @@ function AutomationsPages({
           door.open({ kind: AUTOMATIONS_PAGE.LIST, deleted: automationId })
         }
         onCreated={(automationId) => {
-          setMade(automationId);
+          setMade({ automationId, editor: editorKey });
           door.open({ kind: AUTOMATIONS_PAGE.EDIT, automationId, created: true });
         }}
       />

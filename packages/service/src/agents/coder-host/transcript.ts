@@ -1,6 +1,11 @@
 import type { DatabaseServices, StoreFailure } from "@repo/database/core/query";
 import { type AgentBootRow, agentBootOf } from "@repo/database/models/agent-boot-store";
 import {
+  AGENT_PLACE,
+  type AgentMachinePlace,
+  agentPlaceOf,
+} from "@repo/database/models/agent-place";
+import {
   type Agent,
   type AgentDelegation,
   type AgentRouting,
@@ -9,6 +14,7 @@ import {
   delegationTitlesOf,
   type LinePlace,
   type LineSent,
+  latestTurnOf,
   latestTurnsOf,
   linePlacesOf,
   lineSendersOf,
@@ -169,20 +175,20 @@ const bootOnPage = (row: AgentBootRow): AgentBoot => ({
   ...(row.step === undefined ? undefined : { step: row.step }),
 });
 
-const hostAsleepOn = (deviceId: string | null | undefined): TranscriptEffect<HostAsleep> =>
-  deviceId == null
+const hostAsleepOn = (place: AgentMachinePlace): TranscriptEffect<HostAsleep> =>
+  place.kind !== AGENT_PLACE.DEVICE
     ? Effect.succeed({})
-    : Effect.map(devicesNamed([deviceId]), (devices) => {
-        const host = devices.get(deviceId)?.name;
+    : Effect.map(devicesNamed([place.deviceId]), (devices) => {
+        const host = devices.get(place.deviceId)?.name;
 
         return host === undefined ? {} : { host };
       });
 
 const statusNow = (target: ConversationTarget, { createdAt, blank }: AgentStart, own?: OwnAgent) =>
   Effect.gen(function* () {
-    const { turns, booted } = yield* Effect.all(
+    const { turn, booted } = yield* Effect.all(
       {
-        turns: latestTurnsOf(target.userId, [target.conversationId]),
+        turn: latestTurnOf(target.userId, target.conversationId),
         booted:
           own === undefined ? Effect.succeed(Option.none<AgentBootRow>()) : agentBootOf(own.id),
       },
@@ -190,7 +196,6 @@ const statusNow = (target: ConversationTarget, { createdAt, blank }: AgentStart,
     );
 
     const now = yield* Clock.currentTimeMillis;
-    const turn = turns.get(target.conversationId);
     const bootRow = Option.getOrUndefined(booted);
     const standing = { createdAt, now, blank, boot: bootRow?.phase };
 
@@ -211,7 +216,9 @@ const statusNow = (target: ConversationTarget, { createdAt, blank }: AgentStart,
     const hostLost = failed && !onHostVm ? hostLostOf(turn) : undefined;
 
     const hostAsleep =
-      failed && onHostVm && hostVmLapsedOf(turn) ? yield* hostAsleepOn(own.deviceId) : undefined;
+      failed && onHostVm && hostVmLapsedOf(turn)
+        ? yield* hostAsleepOn(agentPlaceOf(own))
+        : undefined;
 
     const graceEdge = statusClockEdge(turn, standing);
     const boot = bootRow === undefined ? undefined : bootOnPage(bootRow);
@@ -730,8 +737,7 @@ function ownTitleWindow(
     const own = yield* readAgentHeaderOfConversation(target.userId, target.conversationId);
 
     if (Option.isNone(own) || own.value.title !== null) return Option.none();
-    const turns = yield* latestTurnsOf(target.userId, [target.conversationId]);
-    const newest = turns.get(target.conversationId);
+    const newest = yield* latestTurnOf(target.userId, target.conversationId);
 
     const completed =
       newest?.status === TURN_STATUS.SETTLED &&

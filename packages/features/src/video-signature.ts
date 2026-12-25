@@ -192,10 +192,57 @@ const HDLR_TYPE_AFTER = 4 + 4 + 4;
 
 const HDLR_TYPE_IN_BODY = 4 + 4;
 
-const TKHD_WIDTH_AT = { 0: 4 + 20 + 52, 1: 4 + 32 + 52 } as const;
+const MP4_HEADER_BYTES = { SHORT: 8, LONG: 16 } as const;
+
+const MP4_LONG_SIZE = 1;
+
+const MP4_SIZE_TO_END = 0;
+
+const TKHD_BYTES = {
+  VERSION_AND_FLAGS: 4,
+  TIMES_TRACK_ID_AND_DURATION: { 0: 4 + 4 + 4 + 4 + 4, 1: 8 + 8 + 4 + 4 + 8 },
+  RESERVED: 8,
+  LAYER_GROUP_AND_VOLUME: 2 + 2 + 2 + 2,
+  MATRIX: 9 * 4,
+} as const;
+
+function tkhdWidthAt(version: 0 | 1): number {
+  return (
+    TKHD_BYTES.VERSION_AND_FLAGS +
+    TKHD_BYTES.TIMES_TRACK_ID_AND_DURATION[version] +
+    TKHD_BYTES.RESERVED +
+    TKHD_BYTES.LAYER_GROUP_AND_VOLUME +
+    TKHD_BYTES.MATRIX
+  );
+}
 
 function fourCc(bytes: Uint8Array, at: number): string {
   return String.fromCharCode(...bytes.subarray(at, at + 4));
+}
+
+interface Mp4BoxHeader {
+  readonly type: string;
+  readonly length: number;
+  readonly size: number;
+  readonly toEnd: boolean;
+}
+
+function mp4HeaderLength(view: DataView, at: number): number {
+  return view.getUint32(at) === MP4_LONG_SIZE ? MP4_HEADER_BYTES.LONG : MP4_HEADER_BYTES.SHORT;
+}
+
+function readMp4BoxHeader(bytes: Uint8Array, at: number, to: number): Mp4BoxHeader | undefined {
+  if (at + MP4_HEADER_BYTES.SHORT > to) return undefined;
+  const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+  const length = mp4HeaderLength(view, at);
+
+  if (at + length > to) return undefined;
+  const short = view.getUint32(at);
+  const toEnd = short === MP4_SIZE_TO_END;
+  const sized = length === MP4_HEADER_BYTES.LONG ? Number(view.getBigUint64(at + 8)) : short;
+  const size = toEnd ? Number.POSITIVE_INFINITY : sized;
+
+  return size < length ? undefined : { type: fourCc(bytes, at + 4), length, size, toEnd };
 }
 
 interface Mp4Box {
@@ -204,18 +251,19 @@ interface Mp4Box {
   readonly end: number;
 }
 
-function mp4Boxes(view: DataView, bytes: Uint8Array, from: number, to: number): Mp4Box[] {
+function mp4Boxes(bytes: Uint8Array, from: number, to: number): Mp4Box[] {
   const boxes: Mp4Box[] = [];
   let at = from;
 
-  while (at + 8 <= to) {
-    const short = view.getUint32(at);
-    const long = short === 1 && at + 16 <= to;
-    const size = long ? Number(view.getBigUint64(at + 8)) : short === 0 ? to - at : short;
+  while (at < to) {
+    const header = readMp4BoxHeader(bytes, at, to);
 
-    if (size < 8 || at + size > to) break;
-    boxes.push({ type: fourCc(bytes, at + 4), body: at + (long ? 16 : 8), end: at + size });
-    at += size;
+    if (header === undefined) break;
+    const end = header.toEnd ? to : at + header.size;
+
+    if (end > to) break;
+    boxes.push({ type: header.type, body: at + header.length, end });
+    at = end;
   }
 
   return boxes;
@@ -235,9 +283,8 @@ export function startsLikeMp4(head: Uint8Array): boolean {
 
 export function streamableMp4(bytes: Uint8Array): boolean {
   if (bytes.length < 8 || fourCc(bytes, 4) !== MP4_BOX.FTYP) return false;
-  const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
 
-  for (const box of mp4Boxes(view, bytes, 0, bytes.length)) {
+  for (const box of mp4Boxes(bytes, 0, bytes.length)) {
     if (box.type === MP4_BOX.MDAT) return false;
 
     if (box.type === MP4_BOX.MOOV) return holdsWord(bytes, MP4_BOX.AVC1, box.body, box.end);
@@ -249,21 +296,19 @@ export function streamableMp4(bytes: Uint8Array): boolean {
 export function mp4Dimensions(bytes: Uint8Array): VideoDimensions | undefined {
   if (!streamableMp4(bytes)) return undefined;
   const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
-  const index = mp4Boxes(view, bytes, 0, bytes.length).find((box) => box.type === MP4_BOX.MOOV);
+  const index = mp4Boxes(bytes, 0, bytes.length).find((box) => box.type === MP4_BOX.MOOV);
 
   if (index === undefined) return undefined;
 
-  for (const track of mp4Boxes(view, bytes, index.body, index.end)) {
+  for (const track of mp4Boxes(bytes, index.body, index.end)) {
     if (track.type !== MP4_BOX.TRAK) continue;
 
-    const header = mp4Boxes(view, bytes, track.body, track.end).find(
-      (box) => box.type === MP4_BOX.TKHD,
-    );
+    const header = mp4Boxes(bytes, track.body, track.end).find((box) => box.type === MP4_BOX.TKHD);
 
     const version = header === undefined ? undefined : bytes[header.body];
 
     if (header === undefined || (version !== 0 && version !== 1)) continue;
-    const at = header.body + TKHD_WIDTH_AT[version];
+    const at = header.body + tkhdWidthAt(version);
 
     if (at + 8 > header.end) continue;
     const width = view.getUint32(at) >>> 16;
@@ -276,16 +321,15 @@ export function mp4Dimensions(bytes: Uint8Array): VideoDimensions | undefined {
 }
 
 function mp4TrackHandlers(bytes: Uint8Array): readonly string[] {
-  const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
-  const index = mp4Boxes(view, bytes, 0, bytes.length).find((box) => box.type === MP4_BOX.MOOV);
+  const index = mp4Boxes(bytes, 0, bytes.length).find((box) => box.type === MP4_BOX.MOOV);
 
   if (index === undefined) return [];
 
-  return mp4Boxes(view, bytes, index.body, index.end)
+  return mp4Boxes(bytes, index.body, index.end)
     .filter((box) => box.type === MP4_BOX.TRAK)
-    .flatMap((track) => mp4Boxes(view, bytes, track.body, track.end))
+    .flatMap((track) => mp4Boxes(bytes, track.body, track.end))
     .filter((box) => box.type === MP4_BOX.MDIA)
-    .flatMap((media) => mp4Boxes(view, bytes, media.body, media.end))
+    .flatMap((media) => mp4Boxes(bytes, media.body, media.end))
     .filter((box) => box.type === MP4_BOX.HDLR && box.body + HDLR_TYPE_IN_BODY + 4 <= box.end)
     .map((handler) => fourCc(bytes, handler.body + HDLR_TYPE_IN_BODY));
 }
@@ -298,20 +342,17 @@ export function mp4IsSoundOnly(bytes: Uint8Array): boolean {
 }
 
 function mp4IndexHoldsSound(bytes: Uint8Array): boolean {
-  const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+  let at = 0;
 
-  for (let at = 0; at + 8 <= bytes.length; ) {
-    const short = view.getUint32(at);
-    const long = short === 1 && at + 16 <= bytes.length;
-    const size = long ? Number(view.getBigUint64(at + 8)) : short;
-    const type = fourCc(bytes, at + 4);
+  while (at < bytes.length) {
+    const header = readMp4BoxHeader(bytes, at, bytes.length);
 
-    if (type === MP4_BOX.MDAT || size < 8) return false;
+    if (header === undefined || header.type === MP4_BOX.MDAT) return false;
 
-    if (type === MP4_BOX.MOOV) {
-      const end = Math.min(bytes.length, at + size);
+    if (header.type === MP4_BOX.MOOV) {
+      const end = Math.min(bytes.length, at + header.size);
 
-      for (let word = at + 8; word + HDLR_TYPE_AFTER + 4 <= end; word += 1) {
+      for (let word = at + header.length; word + HDLR_TYPE_AFTER + 4 <= end; word += 1) {
         if (fourCc(bytes, word) !== MP4_BOX.HDLR) continue;
 
         if (fourCc(bytes, word + HDLR_TYPE_AFTER) === MP4_SOUND_HANDLER) return true;
@@ -320,7 +361,7 @@ function mp4IndexHoldsSound(bytes: Uint8Array): boolean {
       return false;
     }
 
-    at += size;
+    at += header.size;
   }
 
   return false;
@@ -339,13 +380,7 @@ export function recordingHasSound(head: Uint8Array): boolean {
   return startsLikeMp4(head) && mp4IndexHoldsSound(head);
 }
 
-const MP4_HEADER_BYTES = { SHORT: 8, LONG: 16 } as const;
-
 const MP4_KEPT_BOXES: ReadonlySet<string> = new Set([MP4_BOX.FTYP, MP4_BOX.MOOV]);
-
-const MP4_LONG_SIZE = 1;
-
-const MP4_SIZE_TO_END = 0;
 
 interface OpenMp4Box {
   readonly header: Uint8Array;
@@ -386,19 +421,16 @@ function skeletonBoxOf(box: OpenMp4Box): Uint8Array {
 }
 
 function mp4BoxOf(header: Uint8Array): OpenMp4Box | undefined {
-  const view = new DataView(header.buffer, header.byteOffset, header.byteLength);
-  const short = view.getUint32(0);
-  const size = short === MP4_LONG_SIZE ? Number(view.getBigUint64(8)) : short;
-  const toEnd = short === MP4_SIZE_TO_END;
+  const read = readMp4BoxHeader(header, 0, header.byteLength);
 
-  if (!toEnd && size < header.byteLength) return undefined;
+  if (read === undefined) return undefined;
 
   return {
     header,
-    kept: MP4_KEPT_BOXES.has(fourCc(header, 4)),
-    toEnd,
+    kept: MP4_KEPT_BOXES.has(read.type),
+    toEnd: read.toEnd,
     parts: [],
-    remaining: toEnd ? Number.POSITIVE_INFINITY : size - header.byteLength,
+    remaining: read.size - read.length,
   };
 }
 
@@ -417,9 +449,9 @@ export function mp4Skeleton(): MediaSkeleton {
   };
 
   const headerNeeded = () =>
-    heard >= MP4_HEADER_BYTES.SHORT && new DataView(header.buffer).getUint32(0) === MP4_LONG_SIZE
-      ? MP4_HEADER_BYTES.LONG
-      : MP4_HEADER_BYTES.SHORT;
+    heard < MP4_HEADER_BYTES.SHORT
+      ? MP4_HEADER_BYTES.SHORT
+      : mp4HeaderLength(new DataView(header.buffer), 0);
 
   const openFromHeader = () => {
     const box = mp4BoxOf(header.slice(0, heard));

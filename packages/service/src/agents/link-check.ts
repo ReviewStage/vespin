@@ -1,7 +1,8 @@
 import type { DatabaseServices, StoreFailure } from "@repo/database/core/query";
+import { memberDb } from "@repo/database/core/scoped-db";
 import { type Agent, readVisibleAgent } from "@repo/database/models/agent-store";
 import { readAutomation } from "@repo/database/models/automation-store";
-import { readCommentThreadHome } from "@repo/database/models/description-comments";
+import { readCommentThreadHome } from "@repo/database/models/comment-threads";
 import { taskIdOfNumber } from "@repo/database/models/task-number-store";
 import { readPageById } from "@repo/database/models/task-pages";
 import { readTaskWorkspace } from "@repo/database/models/task-store";
@@ -67,7 +68,7 @@ const pageRead = ({ userId, workspaceId }: LinkSender, place: PagePlace): PlaceR
     const { pageId } = place;
 
     if (!isUuid(pageId)) return Result.fail(LINK_MISS.PAGE);
-    const found = yield* readPageById(userId, pageId, undefined);
+    const found = yield* readPageById(yield* memberDb(userId), pageId, undefined);
 
     if (Option.isNone(found) || found.value.workspaceId !== workspaceId) {
       return Result.fail(LINK_MISS.PAGE);
@@ -95,14 +96,14 @@ const taskIdRead = (
     const number = taskNumberOf(place);
 
     if (number !== undefined) {
-      return Option.match(yield* taskIdOfNumber(userId, workspaceStep, number), {
+      return Option.match(yield* taskIdOfNumber(yield* memberDb(userId), workspaceStep, number), {
         onNone: () => Result.fail(LINK_MISS.TASK),
         onSome: (found) => Result.succeed(found),
       });
     }
 
     if (!isUuid(taskId)) return Result.fail(LINK_MISS.TASK);
-    const workspace = yield* readTaskWorkspace(userId, taskId);
+    const workspace = yield* readTaskWorkspace(yield* memberDb(userId), taskId);
 
     return Option.isSome(workspace) ? Result.succeed(taskId) : Result.fail(LINK_MISS.TASK);
   });
@@ -129,7 +130,7 @@ const automationStands = ({ userId, workspaceId }: LinkSender, automationId: str
 const threadStands = ({ userId, workspaceId }: LinkSender, itemId: string) =>
   isUuid(itemId)
     ? Effect.map(
-        readInboxItemHome(userId, itemId),
+        Effect.flatMap(memberDb(userId), (db) => readInboxItemHome(db, itemId)),
         Option.exists((home) => home.workspaceId === workspaceId),
       )
     : Effect.succeed(false);
@@ -140,7 +141,7 @@ const commentStands = (
   taskId: string | null,
 ) =>
   Effect.map(
-    readCommentThreadHome(userId, threadId, workspaceId),
+    Effect.flatMap(memberDb(userId), (db) => readCommentThreadHome(db, threadId, workspaceId)),
     Option.exists((home) => home.taskId === taskId),
   );
 

@@ -8,7 +8,6 @@ import {
 } from "@repo/features/pull-request-model";
 import { ACT_KIND } from "@repo/host/acts";
 import { CHIP_LOOK, Chip, ChipName, dropBelowStart, Tooltip, useMenu } from "@repo/ui";
-import { ReplayUnmask } from "@repo/ui/session-replay-marks";
 import { pullRequestLabelOf } from "@repo/ui/tab-strip-model";
 import { useMutation } from "@tanstack/react-query";
 import { LayersIcon } from "lucide-react";
@@ -110,9 +109,8 @@ export function PullRequestStack({
       </span>
       {menu.drawn === undefined ? null : (
         <ActionMenu
-          replayUnmasked
           label={STACK_WORDS.MENU}
-          heading={<ReplayUnmask>{`${stack.length} pull requests`}</ReplayUnmask>}
+          heading={`${stack.length} pull requests`}
           menu={menu.drawn}
           groups={[actions]}
           onClose={menu.close}

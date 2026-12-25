@@ -22,8 +22,8 @@ function readRoute(): Option.Option<typeof keptRoute.Type> {
 
 function keepRoute(location: HistoryLocation): void {
   try {
-    const state: { readonly __TSR_index: number; readonly step?: unknown } = location.state;
-    const route = { href: location.href, step: state.step };
+    const { href, state } = location;
+    const route = { href, step: "step" in state ? state.step : undefined };
 
     window.sessionStorage.setItem(ROUTE_KEY, Schema.encodeSync(keptRoute)(route));
   } catch {}

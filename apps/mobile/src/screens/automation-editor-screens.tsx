@@ -131,6 +131,8 @@ import {
   type SpeedRowChoice,
   ToggleRow,
   useAsyncAction,
+  useMinute,
+  useToday,
   ValueRow,
   WORDS_LOOK,
   WordsField,
@@ -227,14 +229,7 @@ function dayOf(picked: Date): string {
   return `${picked.getFullYear()}-${month}-${day}`;
 }
 
-function startOfToday(): Date {
-  const now = new Date();
-
-  return new Date(now.getFullYear(), now.getMonth(), now.getDate());
-}
-
-function nextRunsText(draft: AutomationDraft): string | undefined {
-  const now = new Date();
+function nextRunsText(draft: AutomationDraft, now: Date): string | undefined {
   const runs = draftNextRuns(draft, now, NEXT_RUNS_SHOWN);
 
   return runs.length === 0
@@ -252,6 +247,7 @@ function ScheduleRows({
   readonly onSchedule: (schedule: ScheduleDraft) => void;
 }) {
   const router = useRouter();
+  const today = useToday();
   const { schedule } = draft;
   const wall = wallDate(schedule);
 
@@ -303,7 +299,7 @@ function ScheduleRows({
           label={AUTOMATION_EDITOR_WORDS.DATE}
           value={wall}
           part={DATE_PICK_PART.DAY}
-          earliest={startOfToday()}
+          earliest={new Date(today)}
           onPick={(picked) => onSchedule({ ...schedule, date: dayOf(picked) })}
         />
       ) : null}
@@ -917,7 +913,8 @@ function EditorForm({
   const written = !sameDraft(draft, saved ?? start);
   const kept = useKeptWords(written);
   const close = useCloseSheet(kept);
-  const problems = draftProblems(draft, repositoryHeld(automation), new Date(), saved);
+  const now = useMinute();
+  const problems = draftProblems(draft, repositoryHeld(automation), new Date(now), saved);
   const shown = shownProblems ? problems : {};
   const mine = automation === undefined || automation.mine === true;
   const taskBacked = automation !== undefined && automation.taskId !== null;
@@ -1112,9 +1109,9 @@ function EditorForm({
             footer={
               scheduleProblem ??
               (scheduled
-                ? nextRunsText(draft)
+                ? nextRunsText(draft, new Date(now))
                 : github
-                  ? automationTriggerText(draftTrigger(draft), draftRepositories(draft))
+                  ? automationTriggerText(draftTrigger(draft), draftRepositories(draft), now)
                   : webhook
                     ? automation?.trigger.kind === AUTOMATION_TRIGGER.WEBHOOK
                       ? WEBHOOK_WORDS.ADDRESS_DETAIL

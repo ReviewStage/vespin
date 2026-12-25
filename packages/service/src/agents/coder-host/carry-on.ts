@@ -1,10 +1,11 @@
 import type { DatabaseServices, StoreFailure } from "@repo/database/core/query";
 import { carryOnsUnanswered } from "@repo/database/models/agent-carry-ons";
+import { AGENT_PLACE, agentPlaceOf } from "@repo/database/models/agent-place";
 import { agentQueueNow, pauseAgentQueue } from "@repo/database/models/agent-queue-store";
 import {
   type Agent,
   type AgentLatestTurn,
-  latestTurnsOf,
+  latestTurnOf,
   readAgent,
 } from "@repo/database/models/agent-store";
 import { liveDeviceAgents } from "@repo/database/models/device-agent-store";
@@ -15,7 +16,7 @@ import { turnsWaitingOnDevice } from "@repo/database/models/turn-state";
 import { cutOffTurnLines, storeWriter } from "@repo/database/models/writer";
 import { MESSAGE_SENDER } from "@repo/database/storage-vocabulary";
 import { QUEUE_PAUSE } from "@repo/features/agent-queue-wire";
-import { AGENT_FAILURE, AGENT_KIND, AGENT_MACHINE, DEVICE_LEASE } from "@repo/features/agent-wire";
+import { AGENT_FAILURE, AGENT_KIND, DEVICE_LEASE } from "@repo/features/agent-wire";
 import { PRODUCT_NAME } from "@repo/features/product-name";
 import { causeKind } from "@repo/runtime/effect";
 import type { SandboxRegistry } from "@repo/sandbox";
@@ -225,10 +226,10 @@ export const decidedCarryOn = /* @__PURE__ */ Effect.fn("web/decidedCarryOn")(fu
     return carryOnDecision({ agent, turn, unanswered: 0, queued: false, now });
   }
 
+  const place = agentPlaceOf(agent);
+
   const hostAway =
-    agent.machine === AGENT_MACHINE.DEVICE && agent.deviceId != null
-      ? yield* deviceAway(agent.userId, agent.deviceId)
-      : false;
+    place.kind === AGENT_PLACE.DEVICE ? yield* deviceAway(agent.userId, place.deviceId) : false;
 
   if (stoppedBeforeStart(turn)) {
     const recent = yield* turnsBefore(
@@ -280,13 +281,7 @@ export const carriedOn = /* @__PURE__ */ Effect.fn("web/carriedOn")(function* (
       const sessionId = yield* hostedStoreOrUnavailable(recordedRuntimeSession(target));
 
       if (sessionId !== undefined) {
-        const reset = yield* agentSessions
-          .reset(sessionId)
-          .pipe(
-            Effect.catchTag("SessionUnreachable", () =>
-              Effect.succeed({ outcome: SESSION_RESET_OUTCOME.FAILED, status: 503 } as const),
-            ),
-          );
+        const reset = yield* agentSessions.reset(sessionId);
 
         if (
           reset.outcome !== SESSION_RESET_OUTCOME.RESET &&
@@ -401,7 +396,7 @@ const agentCarriedOnReturn = (
 
     if (Option.isNone(agent)) return false;
     const { conversationId } = agent.value;
-    const turn = (yield* latestTurnsOf(userId, [conversationId])).get(conversationId);
+    const turn = yield* latestTurnOf(userId, conversationId);
 
     if (cutOffReasonOf(agent.value, turn) === undefined) return false;
     const decided = yield* decidedCarryOn(agent.value, turn);

@@ -6,23 +6,26 @@ import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/
 import type { Transport } from "@modelcontextprotocol/sdk/shared/transport.js";
 import { Database } from "@repo/database/core/query";
 import { createAgent, recordAgentRunnerToken } from "@repo/database/models/agent-store";
+import { agentTable } from "@repo/database/schemas/agent";
 import { member, user } from "@repo/database/schemas/auth";
 import { conversations } from "@repo/database/schemas/storage";
 import { CONVERSATION_RUNTIME } from "@repo/database/storage-vocabulary";
 import { getTestDB, startTask } from "@repo/database/testing";
 import { AGENT_TOOL, RETIRED_TOOL } from "@repo/features/agent-tools";
 import { AGENT_PAYER } from "@repo/features/agent-wire";
+import { GITHUB_ACCESS } from "@repo/features/github-repositories-wire";
 import { INBOX_TOOL } from "@repo/features/inbox-wire";
 import { COMPUTER_ACTION } from "@repo/features/machine-command-wire";
 import { PAGE_SANDBOX_ORIGIN } from "@repo/features/page-frame";
 import { RECORDING_FAILURE } from "@repo/features/recording-wire";
 import { memorySandbox } from "@repo/sandbox/testing";
-import type { WireBoundaryInput } from "@repo/wire";
+import { Viewer, type WireBoundaryInput } from "@repo/wire";
 import { and, eq } from "drizzle-orm";
 import { Clock, Effect, Layer, Option, Redacted } from "effect";
 import { type HttpClient, HttpRouter } from "effect/http";
 import { SqlClient } from "effect/sql";
-import { HostedEnvironment, type HostedEnvironmentValues } from "../../environment.js";
+import { vi } from "vitest";
+import { HostedEnvironment } from "../../environment.js";
 import { HOSTED_HTTP_STATUS } from "../../http/http.js";
 import type { IntegrationConnect } from "../../integrations/integration-connect.js";
 import { PageLinks } from "../../pages/page-links.js";
@@ -33,10 +36,12 @@ import { noSandboxBrowserLayer } from "../../testing/agent-browser-fake.js";
 import { SIZED_PNG } from "../../testing/agents-app-support.js";
 import { memoryBlobStore } from "../../testing/blob-store-fake.js";
 import { NO_GITHUB } from "../../testing/github-app-fake.js";
+import { noHostedEnvironment } from "../../testing/hosted-environment.js";
 import {
   CONNECTOR_ASKED_NOTHING,
   integrationConnectOf,
 } from "../../testing/integration-connect.js";
+import { LinearApp, linearAppService } from "../../triggers/linear/linear-app-config.js";
 import { SentryApp, sentryAppService } from "../../triggers/sentry/sentry-app-config.js";
 import type { RecordingStart } from "../browser/sandbox-recorder.js";
 import type { InboxSandboxDoor } from "../coder-host/inbox-image.js";
@@ -47,6 +52,7 @@ import {
 } from "../desktop/sandbox-desktop.js";
 import type { SandboxRecordingRead } from "../sandbox-recording-read.js";
 import { AgentSandbox } from "../terminal/agent-sandbox.js";
+import { TOOL_CATALOG } from "../tool-catalog/catalog.js";
 import {
   WORKSPACE_GATEWAY_MCP_PATH,
   WORKSPACE_INTEGRATION_MCP_PATH,
@@ -63,22 +69,6 @@ const blobs = memoryBlobStore();
 const SUITE = Layer.mergeAll(getTestDB(), memorySandbox().layer, blobs.layer);
 
 const ORIGIN = "https://app.test";
-
-const NO_ENVIRONMENT: HostedEnvironmentValues = {
-  posthogPersonalApiKey: undefined,
-  posthogProjectId: undefined,
-  posthogApiHost: undefined,
-  posthogProjectApiKey: undefined,
-  posthogIngestHost: undefined,
-  cronSecret: undefined,
-  githubWebhookSecret: undefined,
-  providerKeyEncryptionKeys: undefined,
-  titleAnthropicApiKey: undefined,
-  voiceOpenAiApiKey: undefined,
-  suggestionsOpenAiApiKey: undefined,
-  previewApiKeys: {},
-  onPreview: false,
-};
 
 const NO_INTEGRATIONS = integrationConnectOf(() => ({
   ...CONNECTOR_ASKED_NOTHING,
@@ -105,7 +95,8 @@ const doorServices = Effect.gen(function* () {
     NO_GITHUB,
     modelCatalogOf([]),
     NO_INTEGRATIONS,
-    Layer.succeed(HostedEnvironment, NO_ENVIRONMENT),
+    Layer.succeed(HostedEnvironment, noHostedEnvironment),
+    Layer.succeed(LinearApp, linearAppService(undefined, [])),
     Layer.succeed(SentryApp, sentryAppService(undefined, [])),
     Layer.succeed(SlackBot, slackBotOver(undefined)),
     Layer.succeed(SlackApp, slackAppService(undefined, [])),
@@ -359,6 +350,59 @@ it.layer(SUITE)("Vespin's MCP server", (it) => {
       assert.equal(before.body.result.isError, false);
       assert.equal(after.status, HOSTED_HTTP_STATUS.UNAUTHORIZED);
     }),
+  );
+
+  it.effect.each([
+    { access: GITHUB_ACCESS.TOKEN, scoped: true },
+    { access: GITHUB_ACCESS.APP, scoped: false },
+  ])(
+    "a call by an agent on $access access carries an Agent viewer of its task and token scope",
+    ({ access, scoped }) =>
+      Effect.gen(function* () {
+        const fetch = yield* standing;
+        const agent = yield* agentWithBearer;
+
+        yield* Database.use((db) =>
+          db
+            .update(agentTable)
+            .set({ githubAccess: access, repository: "Acme/Relay" })
+            .where(eq(agentTable.id, agent.agentId)),
+        );
+
+        const tool = TOOL_CATALOG.get(AGENT_TOOL.LIST_MODELS);
+        assert.ok(tool);
+
+        const run = yield* Effect.acquireRelease(
+          Effect.sync(() => vi.spyOn(tool, "run")),
+          (spy) => Effect.sync(() => spy.mockRestore()),
+        );
+
+        const client = yield* connected(fetch, agent.bearer);
+        yield* Effect.promise(() => client.callTool({ name: tool.name, arguments: {} }));
+        yield* Effect.promise(() => client.close());
+
+        assert.deepEqual(
+          run.mock.calls.map(([, , { viewer }]) => viewer),
+          [
+            Option.some(
+              Viewer.cases.Agent.make({
+                agentId: agent.agentId,
+                userId: agent.userId,
+                scope: {
+                  taskId: agent.taskId,
+                  repository: scoped ? { ownerId: agent.userId, repository: "acme/relay" } : null,
+                },
+                side: {
+                  soleReader: null,
+                  seesPrivate: false,
+                  onPrivateSide: false,
+                  privateManagerId: null,
+                },
+              }),
+            ),
+          ],
+        );
+      }),
   );
 
   it.effect(

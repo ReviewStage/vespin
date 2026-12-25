@@ -16,7 +16,7 @@ import {
   integrationLabelUnread,
   integrationStatusesAnswerSchema,
 } from "@repo/features/integration-wire";
-import { type LIVE_READ, LIVE_SIGNED_OUT } from "@repo/features/live-wire";
+import { LIVE_READ, LIVE_SIGNED_OUT } from "@repo/features/live-wire";
 import {
   type EntityPool,
   ephemeral,
@@ -28,9 +28,10 @@ import {
 } from "@repo/sync";
 import { Effect, Queue, Schema, type Scope, Stream } from "effect";
 import { type AppIntegrations, NO_KEYS_HELD } from "./app-state.js";
-import { type HeldKept, type HeldKeptStore, keptHeld, NOT_STORED } from "./held-kept.js";
+import { type HeldKeeping, type HeldKeptStore, keptHeld } from "./held-kept.js";
 import { type HeldAnswers, type HeldSlice, heldSlice } from "./live-collection.js";
 import {
+  confirmationOf,
   confirmWrite,
   firstRead,
   followTakingRows,
@@ -59,7 +60,9 @@ export interface IntegrationsFollowDependencies {
 
 const KEPT_WORKSPACES = 8;
 
-function keptIntegrations(store: HeldKeptStore): HeldKept<string, IntegrationStatusesAnswer> {
+function keptIntegrations(
+  store: HeldKeptStore | undefined,
+): HeldKeeping<string, IntegrationStatusesAnswer> {
   return keptHeld(store, {
     read: "integrations",
     version: 2,
@@ -102,7 +105,9 @@ function sameBeside(held: Beside | undefined, next: Beside): boolean {
   );
 }
 
-const LiveRowsSchema = Schema.Struct({ connections: Schema.Array(Schema.Unknown) });
+const LiveRowsSchema = Schema.Struct({ connections: Schema.Array(Schema.Unknown) }).annotate({
+  title: LIVE_READ.INTEGRATIONS,
+});
 
 function followIntegrations(
   dependencies: IntegrationsFollowDependencies,
@@ -162,11 +167,7 @@ function followIntegrations(
     const connections: HeldRows<IntegrationLiveRow> = yield* dependencies.pool.stand(INTEGRATION, {
       kept: ephemeral(NOT_KEPT.HOLDER),
       redraw: () => Effect.sync(draw),
-      confirmation: () => {
-        const handed = txWait;
-
-        return handed === undefined ? undefined : (txid) => confirmWrite(handed, txid);
-      },
+      confirmation: () => confirmationOf(txWait),
     });
 
     const askGithub = Effect.map(dependencies.github, (answer) => {
@@ -292,7 +293,7 @@ export function heldIntegrations(
           }),
         ),
       tell: dependencies.tell,
-      kept: dependencies.held === undefined ? NOT_STORED : keptIntegrations(dependencies.held),
+      kept: keptIntegrations(dependencies.held),
     });
 
     return {

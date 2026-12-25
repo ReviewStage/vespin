@@ -17,6 +17,7 @@ import { type Cause, Deferred, Effect, Layer, Queue, Redacted, Result, Stream } 
 import type { HostedEnvironmentValues } from "../environment.js";
 import { LIVE_SIDEBAND_EVENT, type LiveEvent, LiveSidebands } from "../voice/live-sideband.js";
 import { homeWorkspaceIdOf } from "./agent-credentials.js";
+import { noHostedEnvironment } from "./hosted-environment.js";
 
 export const LIVE_REPLAYED = 2;
 
@@ -27,19 +28,9 @@ export const VESPIN_VOICE_KEY = "vespin-voice-test-key";
 const RING = `1:${Buffer.alloc(32, 5).toString("base64")}`;
 
 export const VOICE_CALLER_ENVIRONMENT: HostedEnvironmentValues = {
-  posthogPersonalApiKey: undefined,
-  posthogProjectId: undefined,
-  posthogApiHost: undefined,
-  posthogProjectApiKey: undefined,
-  posthogIngestHost: undefined,
-  cronSecret: undefined,
-  githubWebhookSecret: undefined,
+  ...noHostedEnvironment,
   providerKeyEncryptionKeys: Redacted.make(RING),
-  titleAnthropicApiKey: undefined,
   voiceOpenAiApiKey: Redacted.make(VESPIN_VOICE_KEY),
-  suggestionsOpenAiApiKey: undefined,
-  previewApiKeys: {},
-  onPreview: false,
 };
 
 export const openVoiceCaller = (options: { readonly key?: boolean; readonly name?: string } = {}) =>
@@ -62,16 +53,16 @@ export const openVoiceCaller = (options: { readonly key?: boolean; readonly name
 
     const workspaceId = yield* openWorkspace(userId);
 
-    yield* saveProviderKey(
+    yield* saveProviderKey({
       userId,
       workspaceId,
-      owner.provider,
-      owner.kind,
-      sealProviderKey(ring.success, owner, Redacted.make(VOICE_CALLER_KEY)),
-      "sk-…oice",
-      null,
-      new Date(0),
-    );
+      provider: owner.provider,
+      kind: owner.kind,
+      sealed: sealProviderKey(ring.success, owner, Redacted.make(VOICE_CALLER_KEY)),
+      hint: "sk-…oice",
+      fastAccess: null,
+      now: new Date(0),
+    });
 
     return userId;
   });

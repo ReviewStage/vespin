@@ -17,7 +17,6 @@ import {
   STATUS_TONE,
   type StatusTone,
 } from "@repo/ui";
-import { ReplayMask } from "@repo/ui/session-replay-marks";
 import { EntityGlyph } from "../entities/entity-glyph.js";
 import { unreadShown } from "../failure-report.js";
 import { CREATOR, OlderRunsFoot, RunRow } from "./automation-runs-panel.js";
@@ -104,23 +103,21 @@ export function WorkspaceRuns({
 
   return (
     <div>
-      <ReplayMask>
-        <List label="Runs">
-          {kept.map((run) => (
-            <RunRow
-              key={run.id}
-              run={run}
-              keyHolder={mine(run.automation.id) ? undefined : CREATOR}
-              automationId={run.automation.id}
-              automationName={run.automation.name}
-              linked={false}
-              now={now}
-              onOpenAgent={onOpenAgent}
-              onOpenAutomation={() => onOpenAutomation(run.automation.id)}
-            />
-          ))}
-        </List>
-      </ReplayMask>
+      <List label="Runs">
+        {kept.map((run) => (
+          <RunRow
+            key={run.id}
+            run={run}
+            keyHolder={mine(run.automation.id) ? undefined : CREATOR}
+            automationId={run.automation.id}
+            automationName={run.automation.name}
+            linked={false}
+            now={now}
+            onOpenAgent={onOpenAgent}
+            onOpenAutomation={() => onOpenAutomation(run.automation.id)}
+          />
+        ))}
+      </List>
       {foot}
     </div>
   );

@@ -29,7 +29,6 @@ import {
   useMenu,
 } from "@repo/ui";
 import { LANDED_FAILURE, LazyBoundary } from "@repo/ui/lazy-boundary";
-import { ReplayPrivate } from "@repo/ui/session-replay-marks";
 import {
   agentTab,
   draftTab,
@@ -264,7 +263,6 @@ function agentTabs(input: {
                 name: undefined,
                 agent: { model: pending?.model ?? "", status: AGENT_STATUS.STARTING },
               }),
-              labelReplayUnmasked: true,
             }),
             close: undefined,
           },
@@ -285,7 +283,6 @@ function agentTabs(input: {
             look: look(draftTab(draft), {
               ...tabLook({ kind: TAB_KIND.DRAFT }),
               glyphless: true,
-              labelReplayUnmasked: true,
               endMark: draftHolds && !chosen(draftTab(draft)) ? <DraftMark /> : undefined,
             }),
             close: () => {
@@ -611,7 +608,8 @@ export function TaskTopbar({
     <>
       <Toolbar
         lead={details === undefined ? look?.icon : undefined}
-        title={renaming ? (rename.asked ?? task.name) : <ReplayPrivate>{task?.name}</ReplayPrivate>}
+        title={renaming ? (rename.asked ?? task.name) : task?.name}
+        titleReplayMasked
         titleEdit={
           renaming
             ? {

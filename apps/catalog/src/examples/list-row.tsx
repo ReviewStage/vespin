@@ -308,28 +308,6 @@ const INBOX_TINT_ROWS = [
   },
 ] as const;
 
-function TickedRows(): React.JSX.Element {
-  const [ticked, setTicked] = useState<readonly string[]>(["resend"]);
-
-  const turn = (key: string) =>
-    setTicked((was) => (was.includes(key) ? was.filter((each) => each !== key) : [...was, key]));
-
-  return (
-    <List label="Follow-ups" variant={LIST_VARIANT.CARD}>
-      <ListRow
-        title="Send the invite through Resend rather than the log"
-        checked={ticked.includes("resend")}
-        onPress={() => turn("resend")}
-      />
-      <ListRow
-        title="Show pending invitations on the Members page"
-        checked={ticked.includes("pending")}
-        onPress={() => turn("pending")}
-      />
-    </List>
-  );
-}
-
 function ListRows(): React.JSX.Element {
   return (
     <>
@@ -584,8 +562,8 @@ function ListRows(): React.JSX.Element {
         </div>
       </CatalogSection>
       <CatalogSection
-        id="list-row-latent"
-        title="A sidebar row's acts on hover, the long title giving way, and a latent row under it that comes in on hover"
+        id="list-row-long-title"
+        title="A sidebar row's acts on hover, the long title giving way"
       >
         <div className="catalog-narrow">
           <List label="Build" density={LIST_DENSITY.DENSE}>
@@ -596,15 +574,6 @@ function ListRows(): React.JSX.Element {
               actionsAt={LIST_ROW_ACTIONS.HOVER}
               actions={<IconButton icon={<GLYPH.HIDE />} label="Hide branch" />}
               more={false}
-              onPress={() => undefined}
-            />
-            <ListRow
-              leading={<GLYPH.SHOW />}
-              title="Show branch"
-              ink={LIST_ROW_INK.SIDEBAR}
-              more={false}
-              muted
-              latent
               onPress={() => undefined}
             />
           </List>
@@ -666,11 +635,6 @@ function ListRows(): React.JSX.Element {
           <Automations />
         </div>
       </CatalogSection>
-      <CatalogSection id="list-row-checked" title="Rows that tick a box, in a card">
-        <div className="catalog-column">
-          <TickedRows />
-        </div>
-      </CatalogSection>
       <CatalogSection id="list-row-finger" title="A finger's height on a coarse pointer">
         <div className="catalog-column">
           <List label="Pull request" variant={LIST_VARIANT.CARD} fingerTall>
@@ -719,7 +683,6 @@ function ListRows(): React.JSX.Element {
               meta="1d"
               onPress={() => undefined}
               actionsAt={LIST_ROW_ACTIONS.HOVER}
-              menuOpen
               actions={
                 <IconButton
                   icon={<GLYPH.ARCHIVE />}

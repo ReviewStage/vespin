@@ -346,11 +346,6 @@ export type RowSubmenu = {
 
 export type RowSwipe = RowAction | RowSubmenu;
 
-export type RowMenuGroup = {
-  readonly submenus?: readonly RowSubmenu[] | undefined;
-  readonly actions?: readonly RowAction[] | undefined;
-};
-
 export type LongPressGroup = readonly RowSwipe[];
 
 export const MENU_NODE = {

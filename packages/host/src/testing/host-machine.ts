@@ -7,18 +7,21 @@ import { hostKernelLayer } from "../effect/kernel.js";
 import {
   AppIdentity,
   Environment,
+  ExternalOpener,
   IdSource,
   RunMode,
   reporterLayer,
   ShutdownSignal,
   StateRoot,
 } from "../effect/seams.js";
+import type { OpenExternal } from "../host-kernel.js";
 import { runModeFor } from "../run-mode.js";
 
 export function machineOver(
   stateRoot: string,
   options: {
     readonly service?: Layer.Layer<HttpClient.HttpClient>;
+    readonly openExternal?: OpenExternal;
   } = {},
 ) {
   return Layer.provideMerge(
@@ -36,6 +39,9 @@ export function machineOver(
       }),
       Layer.succeed(Environment, ConfigProvider.fromEnvRecord({})),
       Layer.succeed(IdSource, { create: () => "id" }),
+      Layer.succeed(ExternalOpener, {
+        open: options.openExternal ?? (async () => undefined),
+      }),
       reporterLayer(() => undefined),
       Layer.succeed(ShutdownSignal, { notify: undefined }),
       NodeFileSystem.layer,

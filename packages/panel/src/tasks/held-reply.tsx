@@ -73,7 +73,6 @@ function UndeliveredMark({
       <MessageFailedMark
         label={UNDELIVERED_WORDS.NOT_DELIVERED}
         reason={filesLost(reply) ? UNDELIVERED_FILES_LOST : reply.why}
-        replayUnmasked
         groups={[
           [
             ...(filesLost(reply) || (fromDevice && reply.startsThread === true)

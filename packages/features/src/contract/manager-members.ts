@@ -52,6 +52,19 @@ export const managerMembersContract = {
     .meta(openapi({ method: HTTP_METHOD.PUT, path: `${MANAGER}/private` }))
     .input(managerParams)
     .output(answer),
+  makePublic: declaredProcedure
+    .errors(refuses(HOSTED_API_ERROR.NOT_FOUND, HOSTED_API_ERROR.NOT_PERMITTED))
+    .meta(openapi({ method: HTTP_METHOD.PUT, path: `${MANAGER}/public` }))
+    .input(managerParams)
+    .output(answer),
+  handOver: declaredProcedure
+    .errors(refuses(HOSTED_API_ERROR.NOT_FOUND, HOSTED_API_ERROR.NOT_PERMITTED))
+    .meta(bodyCap(MEMBER_BODY_BYTES))
+    .meta(
+      openapi({ method: HTTP_METHOD.PUT, path: `${MANAGER}/owner`, inputStructure: "detailed" }),
+    )
+    .input(exactBodyInput(managerParams, managerMemberAddRequestSchema))
+    .output(answer),
   servers: declaredProcedure
     .errors(refuses(HOSTED_API_ERROR.NOT_FOUND))
     .meta(openapi({ method: HTTP_METHOD.GET, path: ALLOWED_SERVERS }))

@@ -41,6 +41,7 @@ import {
   PICTURE_LOOK_STATUS,
   pictureNotLooked,
 } from "../../tasks/picture-look.js";
+import type { LinearApp } from "../../triggers/linear/linear-app-config.js";
 import type { SentryApp } from "../../triggers/sentry/sentry-app-config.js";
 import { READ_AGENT_CHANGES_TOOL, runReadAgentChanges } from "../agent-changes-tool.js";
 import { runSendFeedback, SEND_FEEDBACK_TOOL } from "../agent-feedback-tool.js";
@@ -71,6 +72,7 @@ import {
   UPDATE_AGENT_TOOL,
   UPDATE_TASK_TOOL,
 } from "../agent-tools.js";
+import { type AgentViewer, agentViewer } from "../answer-reach.js";
 import {
   DELETE_AUTOMATION_TOOL,
   LIST_AUTOMATIONS_TOOL,
@@ -204,6 +206,7 @@ export type WorkspaceMcpServices =
   | ModelCatalog
   | IntegrationConnect
   | HostedEnvironment
+  | LinearApp
   | SentryApp
   | SlackBot
   | SlackApp
@@ -219,6 +222,7 @@ export interface WorkspaceMcpCallContext {
 
 interface DoorContext extends WorkspaceMcpCallContext {
   readonly standing: AgentStanding;
+  readonly viewer: Option.Option<AgentViewer>;
 }
 
 export type McpContent =
@@ -234,6 +238,7 @@ type Door = (
 export interface CatalogTool<Name extends string = string> {
   readonly name: Name;
   readonly description: string;
+  readonly input: Schema.Top;
   readonly inputSchema: object;
   readonly gates?: readonly ToolGate[];
   readonly alwaysLoad?: true;
@@ -274,6 +279,7 @@ function served<const Name extends string>(
   return {
     name: spec.name,
     description: spec.description,
+    input: spec.inputSchema,
     inputSchema: emitJsonSchema(spec.inputSchema),
     run,
     ...options,
@@ -669,7 +675,7 @@ const CATALOG = [
     linkedKeys: SENT_TEXT,
   }),
   agentTool(READ_SLACK_TOOL, runReadSlack, SLACK_BOT),
-  agentTool(REACT_SLACK_TOOL, runReactSlack, { ...SLACK_BOT, ...PUBLIC_ONLY }),
+  agentTool(REACT_SLACK_TOOL, runReactSlack, SLACK_BOT),
   agentTool(DRAFT_MCP_SERVER_TOOL, runDraftMcpServer, PUBLIC_ONLY),
   agentTool(SEND_FEEDBACK_TOOL, runSendFeedback, { ...PUBLIC_ONLY, gates: [TOOL_GATE.UNMANAGED] }),
   agentTool(SCHEDULE_WAKEUP_TOOL, runScheduleWakeup, CODER_LOADED),
@@ -807,7 +813,12 @@ export function callTool(
         return answerOf(tool, refusalResult(tool, `Not done: ${checked.failure}`));
       }
 
-      return answerOf(tool, yield* tool.run(admitted, checked.success, { ...context, standing }));
+      const viewer = Option.map(standing.agent, agentViewer);
+
+      return answerOf(
+        tool,
+        yield* tool.run(admitted, checked.success, { ...context, standing, viewer }),
+      );
     });
   });
 }

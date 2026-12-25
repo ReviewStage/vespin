@@ -71,13 +71,12 @@ import { PICTURE_OWNER } from "@repo/features/picture-source-wire";
 import { cardTitle } from "@repo/features/plain-words";
 import {
   MERGE_ACTION,
-  MERGE_PRESS_WORDS,
   MERGE_WORDS,
   mergeActionFor,
+  mergeRequestOf,
   pullRequestMarkLabel,
   pullRequestMarkState,
 } from "@repo/features/pull-request-model";
-import { PULL_REQUEST_ACTION } from "@repo/features/pull-request-write-wire";
 import { RUN_ACTION_WORDS, runActionMenuLabel } from "@repo/features/run-actions-model";
 import { SEARCH_FOUND_KIND } from "@repo/features/search-found-model";
 import { SURFACE_FAMILY, SURFACE_KIND } from "@repo/features/surface-open";
@@ -198,13 +197,13 @@ import { CHANGE_FACE, FaceSheet } from "../agents/face-ask.js";
 import { useHandAgent } from "../agents/handed-agent.js";
 import type { ManagerViews } from "../agents/manager-views.js";
 import { useMessageLink } from "../agents/message-link.js";
+import { undeliveredLine } from "../agents/undelivered-line.js";
 import {
   useAgentBodyHeldAtFirst,
   useAgentMedia,
   useAgentPullRequests,
   useAgentTranscript,
   useChatGaps,
-  useFollowedAgent,
   useManagerChat,
   useManagerChatRetry,
   useManagerChatThread,
@@ -271,7 +270,7 @@ import { notePick } from "../row-picks.js";
 import { useNoteOpened } from "../search/recent-opened.js";
 import { useSheetAtHalf } from "../sheet-stack.js";
 import { useSplashKept } from "../splash.js";
-import { barMenuItem } from "../stack-bar-menu.js";
+import { nativeMenu } from "../stack-bar-menu.js";
 import { useSurfaceOpen } from "../surface-open.js";
 import { useSurfaceOpenSpan } from "../surface-open-span.js";
 import { useScreenActivity } from "../system-activity/use-system-activity.js";
@@ -371,7 +370,7 @@ type AgentBarLook = {
 function agentBarItems(look: AgentBarLook): NativeStackHeaderItem[] {
   const { drawer } = look;
 
-  return drawer === undefined ? [] : [barMenuItem(drawer)];
+  return drawer === undefined ? [] : [nativeMenu(drawer)];
 }
 
 const FIRST_DRAWER: BarMenu = {
@@ -444,19 +443,14 @@ function useAutomationAddress(
 
 function cardMergeOf(pullRequest: AgentOverviewPullRequest | undefined) {
   const action = pullRequest === undefined ? undefined : mergeActionFor(pullRequest);
-  const headSha = pullRequest?.merging?.headSha ?? "";
-  const method = pullRequest?.merging?.methods[0];
 
-  if (action === MERGE_ACTION.MERGE_WHEN_READY) {
-    const request = { action: PULL_REQUEST_ACTION.ENABLE_AUTO_MERGE, headSha } as const;
+  if (action !== MERGE_ACTION.MERGE && action !== MERGE_ACTION.MERGE_WHEN_READY) return undefined;
 
-    return { words: MERGE_WORDS.MERGE_WHEN_READY, request };
-  }
-
-  if (action !== MERGE_ACTION.MERGE || method === undefined) return undefined;
-  const request = { action: PULL_REQUEST_ACTION.MERGE, method, headSha } as const;
-
-  return { words: MERGE_PRESS_WORDS[method], request };
+  return mergeRequestOf(
+    action,
+    pullRequest?.merging?.methods[0],
+    pullRequest?.merging?.headSha ?? "",
+  );
 }
 
 function CardMergeAsk({
@@ -656,6 +650,11 @@ function AgentComposerArea({
   useEffect(() => {
     editMessage.current = composer.editMessage;
     undeliveredActs.current = composer.undelivered;
+
+    return () => {
+      editMessage.current = undefined;
+      undeliveredActs.current = undefined;
+    };
   }, [editMessage, composer.editMessage, undeliveredActs, composer.undelivered]);
 
   return (
@@ -811,7 +810,7 @@ const AgentConversation = memo(function AgentConversation({
   const focused = useIsFocused();
   const colors = useColors();
   const barRoom = useBarRoom();
-  const agent = useFollowedAgent(id);
+  const agent = useAgentRow(id);
   const settled = useAfterPushTransition();
   const { agent: shown, settled: shownSettled, failed: shownFailed } = useShownAgentRead(id);
 
@@ -1238,6 +1237,15 @@ const AgentConversation = memo(function AgentConversation({
   const messageLink = useMessageLink(id, shown?.workspaceId, ownSending);
   const refusedAgent = useKept<RefusedAgent | undefined>(agent, keptRefusedAgent);
 
+  const [composerFor, setComposerFor] = useState<ComposerConversation | undefined>(() =>
+    shownSettled ? { agentId: id, chat } : undefined,
+  );
+
+  const heldHere = composerFor?.agentId === id && composerFor.chat === chat;
+  const composerStands = heldHere || shownSettled;
+
+  if (composerStands && !heldHere) setComposerFor({ agentId: id, chat });
+
   const undelivered = useCallback(
     (lineId: string): UndeliveredLine | undefined => {
       if (chat) {
@@ -1245,13 +1253,13 @@ const AgentConversation = memo(function AgentConversation({
 
         return sent?.refused === undefined
           ? undefined
-          : {
+          : undeliveredLine({
+              lineId,
               why: messageRefusalWords(sent.refused, refusedAgent, readerId),
-              newThread: false,
-              onRetry: () => undeliveredActs.current?.retry(lineId),
-              onEdit: () => undeliveredActs.current?.edit(lineId),
-              onDelete: () => undeliveredActs.current?.drop(lineId),
-            };
+              whole: true,
+              composerStands,
+              acts: undeliveredActs,
+            });
       }
 
       const line = sending?.find((each) => each.id === lineId);
@@ -1259,17 +1267,17 @@ const AgentConversation = memo(function AgentConversation({
       if (line?.refused === undefined) return undefined;
       const whole = undeliveredWhole(line);
 
-      return {
+      return undeliveredLine({
+        lineId,
         why: whole
           ? messageRefusalWords(line.refused, refusedAgent, readerId)
           : UNDELIVERED_FILES_LOST,
-        newThread: false,
-        onRetry: whole ? () => undeliveredActs.current?.retry(lineId) : undefined,
-        onEdit: () => undeliveredActs.current?.edit(lineId),
-        onDelete: () => undeliveredActs.current?.drop(lineId),
-      };
+        whole,
+        composerStands,
+        acts: undeliveredActs,
+      });
     },
-    [chat, chatSending, sending, refusedAgent, readerId],
+    [chat, chatSending, sending, refusedAgent, readerId, composerStands],
   );
 
   const composer = useMemo(
@@ -1308,15 +1316,6 @@ const AgentConversation = memo(function AgentConversation({
     : held?.failed === true || transcript?.failure !== undefined;
 
   const read = chat ? chatPage !== undefined : messages !== undefined;
-
-  const [composerFor, setComposerFor] = useState<ComposerConversation | undefined>(() =>
-    shownSettled ? { agentId: id, chat } : undefined,
-  );
-
-  const heldHere = composerFor?.agentId === id && composerFor.chat === chat;
-  const composerStands = heldHere || shownSettled;
-
-  if (composerStands && !heldHere) setComposerFor({ agentId: id, chat });
 
   const barWords =
     shown === undefined ? (transcript?.word?.title ?? brief ?? "") : agentName(shown);

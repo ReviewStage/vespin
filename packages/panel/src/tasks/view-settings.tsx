@@ -32,7 +32,6 @@ import {
   Tooltip,
 } from "@repo/ui";
 import { drawnDark } from "@repo/ui/appearance";
-import { ReplayUnmask } from "@repo/ui/session-replay-marks";
 import { SlidersHorizontalIcon } from "lucide-react";
 import { useId, useRef, useState } from "react";
 import type { MenuAction } from "../desktop/action-menu.js";
@@ -115,7 +114,6 @@ function ThemeRow<Id extends string>({
     <PickerRow
       density={SETTINGS_ROW_DENSITY.COMPACT}
       label={label}
-      labelReplayUnmasked
       value={value}
       valueLabel={chosen?.label ?? value}
       rows={themes.map((theme) => ({ id: theme.id, label: theme.label }))}
@@ -178,14 +176,12 @@ function LinesRows({ notes }: { notes: boolean }): React.JSX.Element {
       <SwitchRow
         density={SETTINGS_ROW_DENSITY.COMPACT}
         label="Word wrap"
-        labelReplayUnmasked
         checked={settings.wordWrap}
         write={wordWrapWrite}
       />
       <SwitchRow
         density={SETTINGS_ROW_DENSITY.COMPACT}
         label="Line numbers"
-        labelReplayUnmasked
         checked={settings.lineNumbers}
         write={lineNumbersWrite}
       />
@@ -193,13 +189,10 @@ function LinesRows({ notes }: { notes: boolean }): React.JSX.Element {
         <SwitchRow
           density={SETTINGS_ROW_DENSITY.COMPACT}
           label="Minimize inline comments"
-          labelReplayUnmasked
           detail={
-            <>
-              <span className="finger:hidden">
-                Or press <Shortcut chord={MINIMIZE_CHORD} spoken /> over the code
-              </span>
-            </>
+            <span className="finger:hidden">
+              Or press <Shortcut chord={MINIMIZE_CHORD} spoken /> over the code
+            </span>
           }
           checked={settings.diffMinimizeComments}
           write={diffMinimizeCommentsWrite}
@@ -268,7 +261,6 @@ function TypeRows(): React.JSX.Element {
       <SelectRow
         density={SETTINGS_ROW_DENSITY.COMPACT}
         label="Font"
-        labelReplayUnmasked
         value={settings.diffFont}
         options={FONT_OPTIONS}
         parse={(raw) => optionOf(FONT_OPTIONS, raw)}
@@ -277,7 +269,6 @@ function TypeRows(): React.JSX.Element {
       <SelectRow
         density={SETTINGS_ROW_DENSITY.COMPACT}
         label="Font size"
-        labelReplayUnmasked
         value={settings.diffFontSize}
         options={FONT_SIZE_OPTIONS}
         parse={(raw) => optionOf(FONT_SIZE_OPTIONS, raw)}
@@ -286,7 +277,6 @@ function TypeRows(): React.JSX.Element {
       <SelectRow
         density={SETTINGS_ROW_DENSITY.COMPACT}
         label="Line height"
-        labelReplayUnmasked
         value={settings.diffLineHeight}
         options={LINE_HEIGHT_OPTIONS}
         parse={(raw) => optionOf(LINE_HEIGHT_OPTIONS, raw)}
@@ -295,7 +285,6 @@ function TypeRows(): React.JSX.Element {
       <SwitchRow
         density={SETTINGS_ROW_DENSITY.COMPACT}
         label="Ligatures"
-        labelReplayUnmasked
         checked={settings.diffLigatures}
         write={diffLigaturesWrite}
       />
@@ -326,7 +315,6 @@ function DiffRows({ roomy }: { roomy: boolean }): React.JSX.Element {
       <SelectRow
         density={SETTINGS_ROW_DENSITY.COMPACT}
         label="Changed words"
-        labelReplayUnmasked
         value={settings.inlineDiff}
         options={INLINE_DIFF_OPTIONS}
         parse={(raw) => optionOf(INLINE_DIFF_OPTIONS, raw)}
@@ -341,7 +329,6 @@ function DiffRows({ roomy }: { roomy: boolean }): React.JSX.Element {
       <SwitchRow
         density={SETTINGS_ROW_DENSITY.COMPACT}
         label="Backgrounds"
-        labelReplayUnmasked
         checked={settings.diffBackgrounds}
         write={diffBackgroundsWrite}
       />
@@ -393,9 +380,7 @@ function ViewSettingsPopover({
       onDismiss={onClose}
       onLeave={onLeave}
     >
-      <ReplayUnmask>
-        <ViewSettingsRows scope={scope} />
-      </ReplayUnmask>
+      <ViewSettingsRows scope={scope} />
     </PopoverPanel>
   );
 }
@@ -419,7 +404,6 @@ export function useViewSettingsSheet(scope: ViewSettingsScope): UseViewSettingsS
       <Dialog
         open={open}
         title={VIEW_SETTINGS_LABEL}
-        replayUnmasked
         onDismiss={close}
         actions={<DialogActions onDone={close} />}
       >

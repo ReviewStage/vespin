@@ -99,9 +99,8 @@ export function rowMenu(
   thing: string,
   groups: readonly (readonly MenuEntry[])[],
   shown?: boolean,
-  replayUnmasked?: boolean,
 ): ListRowMenu {
-  return { thing, groups: groups.map((group) => group.map(sharedEntry)), shown, replayUnmasked };
+  return { thing, groups: groups.map((group) => group.map(sharedEntry)), shown };
 }
 
 export function barMenu(thing: string, groups: readonly (readonly MenuEntry[])[]): PaneBarMenu {
@@ -135,7 +134,6 @@ export function ActionMenu({
   heading?: React.ReactNode;
   groups: readonly (readonly MenuEntry[])[];
   onClose: (returnFocus: boolean) => void;
-  replayUnmasked?: boolean | undefined;
 }): React.JSX.Element {
   useShortcutTargets();
 

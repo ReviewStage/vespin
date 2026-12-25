@@ -313,15 +313,13 @@ it.layer(getTestDB())("a coding agent's instructions", (it) => {
         expect(managerText).not.toContain(
           "where the developer works through a task with coding agents",
         );
+        expect(managerText).not.toContain("The GitHub repository `acme/app` is checked out");
+        expect(managerText).toContain("You work in no repository.");
         expect(managerText).not.toContain("Work on a branch named");
         expect(managerText).not.toContain(AGENT_TOOL.OPEN_PULL_REQUEST);
         expect(managerText).not.toContain("Save screenshots under");
-        expect(managerText).not.toContain("leaving `model` and `effort` out");
-        expect(managerText).not.toContain("A task you make is yours");
         expect(managerText).not.toContain("`fromMessage`");
-        expect(managerText).not.toContain("To show an agent's pictures");
         expect(managerText).not.toContain(AGENT_TOOL.REACT_CHAT);
-        expect(managerText).not.toContain('`scope: "manager"`');
 
         expect(managerText).toContain("Only message me when it's worth my time.");
         expect(managerText).toContain("When I message you, answer me first, before the work.");
@@ -351,7 +349,7 @@ it.layer(getTestDB())("a coding agent's instructions", (it) => {
     "managerInstructions includes the resolved working style and safety line only when asks are on",
     () =>
       Effect.sync(() => {
-        const place = { name: "Product", repositories: ["acme/app"] };
+        const place = { name: "Product" };
         const checkWithMe = managerInstructions(place, true, WORKING_STYLE.CHECK_WITH_ME);
         const balanced = managerInstructions(place, true, WORKING_STYLE.BALANCED);
         const autonomous = managerInstructions(place, true, WORKING_STYLE.AUTONOMOUS);
@@ -446,7 +444,7 @@ it.layer(getTestDB())("a coding agent's instructions", (it) => {
   );
 
   it("a Chief of Staff hands work to a fitting Manager before starting its own, and other Managers start work as before", () => {
-    const place = { name: "Chief of Staff", repositories: ["acme/app"] };
+    const place = { name: "Chief of Staff" };
     const chief = { ...place, role: MANAGER_ROLE.CHIEF_OF_STAFF };
 
     const roster = [
@@ -473,6 +471,21 @@ it.layer(getTestDB())("a coding agent's instructions", (it) => {
     const manager = managerInstructions({ ...place, roster }, true);
     expect(manager).toContain("To start work, first make a task");
     expect(manager).not.toContain("manager-backend");
+  });
+
+  it("private Manager instructions omit public-only delegation, create_manager, and propose guidance", () => {
+    const privateManager = managerInstructions({ name: "Finance", privateSide: true }, true);
+    expect(privateManager).toContain("hand all of it to a coding agent");
+    expect(privateManager).toContain("keep and search your private Manager's memory");
+    expect(privateManager).not.toContain("another Manager");
+    expect(privateManager).not.toContain("message other Managers");
+    expect(privateManager).not.toContain(AGENT_TOOL.CREATE_MANAGER);
+    expect(privateManager).not.toContain("propose: true");
+
+    const publicManager = managerInstructions({ name: "Product" }, true);
+    expect(publicManager).toContain("another Manager or a coding agent");
+    expect(publicManager).toContain(AGENT_TOOL.CREATE_MANAGER);
+    expect(publicManager).toContain("propose: true");
   });
 
   it.effect(
@@ -532,6 +545,25 @@ it.layer(getTestDB())("a coding agent's instructions", (it) => {
             workingStyle: WORKING_STYLE.BALANCED,
           }),
         ).toContain("Your working style is Balanced.");
+
+        expect(
+          agentCoderInstructions(managerAgent, {
+            ...base,
+            standing: managerStanding,
+            defaultModel: { model: "anthropic/claude-opus-5.6", effort: "medium" },
+          }),
+        ).toContain(
+          "The member's default agent model is `anthropic/claude-opus-5.6` (effort `medium`). Leaving `model` and `effort` out on `start_agent` runs on that default; you may still pass another connected model from `list_models` when a task clearly calls for it or the member asks.",
+        );
+
+        expect(
+          agentCoderInstructions(managerAgent, {
+            ...base,
+            standing: managerStanding,
+          }),
+        ).toContain(
+          "Leaving `model` and `effort` out on `start_agent` runs on the member's default model; you may still pass another connected model from `list_models` when a task clearly calls for it or the member asks.",
+        );
       }),
   );
 

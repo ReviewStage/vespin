@@ -123,7 +123,6 @@ export function useTaskLooks(
         (marked) => {
           if (marked) return;
           showToast({
-            replayUnmasked: true,
             words: LOOK_REFUSED,
             subject: LOOK_REFUSED_SUBJECT,
             tone: STATUS_TONE.DANGER,

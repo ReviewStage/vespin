@@ -21,6 +21,7 @@ import {
   LoadingRow,
   NoteRow,
   ReadFailedSection,
+  useMinute,
   WORDS_KIND,
 } from "@repo/ui-native";
 import { type ReactNode, useState } from "react";
@@ -111,7 +112,7 @@ export function useVariablesSection({
   onAdd,
   onDelete,
 }: VariablesSource): VariablesSection {
-  const now = Date.now();
+  const now = useMinute();
   const saved = read.data?.variables;
   const [deleting, setDeleting] = useState<WorkspaceVariable | undefined>(undefined);
   const [addRefusal, setAddRefusal] = useState<string | undefined>(undefined);

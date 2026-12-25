@@ -26,7 +26,7 @@ import {
   type UnparsedWireValue,
 } from "@repo/wire";
 import { describeWire, readEither } from "@repo/wire/effect";
-import { Effect, Option, Result, Schema } from "effect";
+import { Effect, Option, Predicate, Result, Schema } from "effect";
 import {
   recordServerEvent,
   SERVER_EVENT,
@@ -323,9 +323,20 @@ const attemptOpening = /* @__PURE__ */ Effect.fn("web/attemptPullRequestOpening"
 
   if (Result.isFailure(minted)) return pullRequestRejected(`Not opened: ${minted.failure.reason}`);
   const { bearer, fullName, access } = minted.success;
-  const closed = yield* closedOpenPullRequest(bearer, fullName, input.body);
+  const closed = yield* Effect.result(closedOpenPullRequest(bearer, fullName, input.body));
 
-  if (closed !== undefined) return pullRequestRejected(closesPullRequestRefusal(closed));
+  if (Result.isFailure(closed)) {
+    return pullRequestRejected(
+      Predicate.isTagged(closed.failure, "GitHubRateLimited")
+        ? PULL_REQUEST_REFUSAL.RATE_LIMITED
+        : PULL_REQUEST_REFUSAL.UNAVAILABLE,
+    );
+  }
+
+  if (closed.success !== undefined) {
+    return pullRequestRejected(closesPullRequestRefusal(closed.success));
+  }
+
   const pullRequest = pullRequestOf(input, yield* pullRequestFooter(target.userId, agent));
 
   if (access.kind === GITHUB_ACCESS.TOKEN) {

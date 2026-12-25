@@ -85,12 +85,9 @@ function FoldingBox({
   size,
   busy,
   busyLabel,
-  succeeded,
   turns,
   disabled,
-  focusableWhenDisabled,
   onClick,
-  trailing,
   doors,
   ...hinted
 }: FoldingHintProps & {
@@ -103,14 +100,11 @@ function FoldingBox({
   size: ButtonSize | undefined;
   busy: boolean | undefined;
   busyLabel: string | undefined;
-  succeeded: boolean | undefined;
   turns: boolean | undefined;
   disabled: boolean | undefined;
-  focusableWhenDisabled: boolean | undefined;
   onClick: ((event: MouseEvent<HTMLButtonElement>) => void) | undefined;
-  trailing: ReactNode;
 }): React.JSX.Element {
-  const busyProps = { busy: busy === true, busyLabel: busyLabel ?? "", succeeded };
+  const busyProps = { busy: busy === true, busyLabel: busyLabel ?? "" };
 
   return (
     <span
@@ -121,12 +115,10 @@ function FoldingBox({
       <Button
         ref={doors.ref}
         icon={icon}
-        trailing={trailing}
         variant={variant}
         corners={corners ?? BUTTON_CORNERS.SQUARE}
         size={size}
         disabled={disabled}
-        focusableWhenDisabled={focusableWhenDisabled}
         turns={turns}
         onClick={onClick}
         label={doors.name}
@@ -152,12 +144,9 @@ export function FoldingButton({
   size,
   busy,
   busyLabel,
-  succeeded,
   turns,
   disabled,
-  focusableWhenDisabled,
   onClick,
-  trailing,
   hint: Hint = Tooltip,
   ...doors
 }: FoldingButtonDoors &
@@ -167,12 +156,9 @@ export function FoldingButton({
     variant?: ButtonVariant;
     corners?: ButtonCorners | undefined;
     size?: ButtonSize | undefined;
-    succeeded?: boolean | undefined;
     turns?: boolean | undefined;
     disabled?: boolean | undefined;
-    focusableWhenDisabled?: boolean | undefined;
     onClick?: ((event: MouseEvent<HTMLButtonElement>) => void) | undefined;
-    trailing?: ReactNode;
     hint?: FoldingButtonHint | undefined;
   }): React.JSX.Element {
   const [measured, folded] = useFolded();
@@ -187,12 +173,9 @@ export function FoldingButton({
       size={size}
       busy={busy}
       busyLabel={busyLabel}
-      succeeded={succeeded}
       turns={turns}
       disabled={disabled}
-      focusableWhenDisabled={focusableWhenDisabled}
       onClick={onClick}
-      trailing={trailing}
       doors={doors}
     />
   );

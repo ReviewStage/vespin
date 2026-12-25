@@ -4,7 +4,7 @@ import {
 } from "@repo/features/manager-members-view";
 import { CHIP_LOOK, CHOICE_BAR_LOOK, Chip, ChoiceBar, FormField, GAP, Inline } from "@repo/ui";
 import { GLYPH } from "@repo/ui/icons";
-import { ReplayMask } from "@repo/ui/session-replay-marks";
+import { ReplayPrivate } from "@repo/ui/session-replay-marks";
 import { ACTOR_SIZE, ActorMark, PersonName } from "../actor-ref.js";
 import { useWorkspaceDirectory } from "../member-directory.js";
 import { AddPerson, useWorkspacePerson } from "./manager-people-section.js";
@@ -34,12 +34,12 @@ function Person({
   const { actor, name, you } = useWorkspacePerson(userId, workspaceId, readerId);
 
   const person = (
-    <ReplayMask>
+    <ReplayPrivate>
       <Inline gap={GAP.TIGHT}>
         <ActorMark actor={actor} size={ACTOR_SIZE.INLINE} />
         <PersonName name={name} you={you} />
       </Inline>
-    </ReplayMask>
+    </ReplayPrivate>
   );
 
   return onRemove === undefined ? (

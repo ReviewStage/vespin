@@ -37,7 +37,6 @@ import {
   SettingsRowStateLine,
   SettingsRowsFold,
   SettingsRowValue,
-  SettingsSavedMark,
   SettingsSection,
   Shortcut,
   Stack,
@@ -295,10 +294,7 @@ function FactsLine(): React.JSX.Element {
           , added Oct 12
         </Text>
       </SettingsFacts>
-      <Button variant={BUTTON_VARIANT.OUTLINE}>
-        Connected
-        <SettingsSavedMark />
-      </Button>
+      <Button variant={BUTTON_VARIANT.OUTLINE}>Connected</Button>
     </Inline>
   );
 }

@@ -7,11 +7,6 @@ export function ProductIdentity({
   qualifier?: string | undefined;
 }): React.JSX.Element {
   return (
-    <SidebarIdentity
-      name={PRODUCT_NAME}
-      qualifier={qualifier}
-      mark={<ProductMark fill small />}
-      replayUnmasked
-    />
+    <SidebarIdentity name={PRODUCT_NAME} qualifier={qualifier} mark={<ProductMark fill small />} />
   );
 }

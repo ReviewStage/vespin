@@ -39,12 +39,11 @@ import {
   withSessionClaim,
 } from "@repo/database/models/session-claims";
 import {
-  ENDED_STATUSES,
+  isCloudProvider,
   isSandboxError,
   type ListedSandbox,
   type OpenedSandbox,
   PUT_AWAY,
-  SANDBOX_CAPABILITY,
   SANDBOX_IDS,
   SANDBOX_STATUS,
   type Sandbox,
@@ -61,8 +60,6 @@ import {
   SnapshotGone,
   type SnapshotProgress,
   type SnapshotTaking,
-  sandboxProviderCan,
-  UP_STATUSES,
 } from "@repo/sandbox";
 import { SANDBOX_PROVIDER_KEYS, type SandboxProviderKey } from "@repo/wire";
 import {
@@ -89,6 +86,17 @@ import {
   ownDriveStanding,
 } from "./drive-era.js";
 import { LAUNCH_STEP, launchStepTimed } from "./machine/launch-steps.js";
+import {
+  hasEnded,
+  isGone,
+  listedState,
+  PROVIDER_ANSWER,
+  SANDBOX_KNOWN,
+  type SandboxState,
+  sandboxState,
+  servingSession,
+  storedSessionSandbox,
+} from "./machine/sandbox-state.js";
 import { credentialsCleared, credentialsUnsealed } from "./sandbox-credentials.js";
 import { homeOf } from "./sandbox-home.js";
 import { hostNameResolved } from "./sandbox-host-name.js";
@@ -276,10 +284,13 @@ export const recordedSandboxName = (
 
 export interface AgentSandbox extends ListedSandbox {
   readonly agentId?: string;
+  readonly state: SandboxState;
 }
 
 function putAwayOf(recorded: RecordedSandbox): AgentSandbox {
-  return { name: recorded.name, status: SANDBOX_STATUS.STOPPED, agentId: recorded.agentId };
+  const status = SANDBOX_STATUS.STOPPED;
+
+  return { name: recorded.name, status, agentId: recorded.agentId, state: listedState({ status }) };
 }
 
 export const withRecordedSandbox = <A, R>(
@@ -364,7 +375,7 @@ export function agentSandboxTags(
 
 const agentOfSandbox = (
   sessionId: string,
-  standing: AgentSandbox,
+  standing: Pick<AgentSandbox, "agentId">,
 ): Effect.Effect<string | undefined, SandboxUnavailable, DatabaseServices> =>
   standing.agentId === undefined
     ? sessionAgentOf(sessionId).pipe(
@@ -375,9 +386,10 @@ const agentOfSandbox = (
 
 const adoptedBeforeRecorded = (api: SandboxLookup, sessionId: string) =>
   Effect.gen(function* () {
-    const standing = yield* listedById(api, `${api.namespace}${nameBeforeRecorded(sessionId)}`);
+    const listed = yield* listedById(api, `${api.namespace}${nameBeforeRecorded(sessionId)}`);
 
-    if (standing === undefined) return undefined;
+    if (listed === undefined) return undefined;
+    const standing: AgentSandbox = { ...listed, state: listedState(listed) };
     const agentId = yield* agentOfSandbox(sessionId, standing);
 
     if (agentId === undefined) return undefined;
@@ -403,12 +415,18 @@ export const agentSandboxOf = (
 
     if (recorded === undefined) return yield* adoptedBeforeRecorded(api, sessionId);
 
-    if (recorded.savedAs !== undefined && recorded.deleted) return putAwayOf(recorded);
-    const standing = yield* listedById(api, recorded.name);
+    const stored = storedSessionSandbox(recorded);
 
-    if (standing !== undefined) return { ...standing, agentId: recorded.agentId };
+    if (sandboxState(PROVIDER_ANSWER.UNREAD, stored).kind !== SANDBOX_KNOWN.UNKNOWN) {
+      return putAwayOf(recorded);
+    }
 
-    return recorded.savedAs === undefined ? undefined : putAwayOf(recorded);
+    const listed = yield* listedById(api, recorded.name);
+    const state = sandboxState(listed ?? PROVIDER_ANSWER.MISSING, stored);
+
+    if (listed !== undefined) return { ...listed, agentId: recorded.agentId, state };
+
+    return isGone(state) ? undefined : putAwayOf(recorded);
   });
 
 export const isRecordedSandbox = (
@@ -447,7 +465,7 @@ const pausedSourceReserved = (api: SandboxService, sessionId: string) =>
       if (id === undefined) return undefined;
       const listed = yield* api.get(id);
 
-      if (listed === undefined || !ENDED_STATUSES.has(listed.status)) return undefined;
+      if (listed === undefined || !hasEnded(listedState(listed))) return undefined;
       const reserved = randomUUID();
 
       const marked = yield* reserveSessionSnapshotTakingClaimed(
@@ -474,8 +492,11 @@ const forkSourcePausedAgain = (api: SandboxService, session: string, name: strin
     if (yield* snapshotTakingStands(api, session)) return;
     const listed = yield* listedById(api, name);
 
-    if (listed?.running === undefined || !UP_STATUSES.has(listed.status)) return;
-    yield* pausedForLater(api, { name, running: listed.running, session });
+    if (listed === undefined) return;
+    const state = listedState(listed);
+
+    if (state.kind !== SANDBOX_KNOWN.UP || state.running === undefined) return;
+    yield* pausedForLater(api, { name, running: state.running, session });
   }).pipe(
     Effect.catch((failure) =>
       Effect.logWarning(`a fork's paused source was not paused again: ${failure._tag}`),
@@ -499,7 +520,7 @@ const reservedSourceSaved = (
       place,
       agentId,
       (taking, taken) =>
-        forkTakenRecorded(api, taking, taken).pipe(
+        takenRecorded(api, taking, taken, replacedDeferred).pipe(
           Effect.ensuring(credentialsUnsealed(api, place)),
         ),
       reservation.reserved,
@@ -573,14 +594,12 @@ export const putAwaySnapshotOf = (
 
 const isPutAway = (
   sessionId: string,
-  sandbox: ListedSandbox,
+  sandbox: AgentSandbox,
 ): Effect.Effect<boolean, SandboxUnavailable, DatabaseServices | SandboxRegistry> =>
   Effect.map(
     recordedSandbox(sessionId),
     (recorded) =>
-      recorded?.name === sandbox.name &&
-      recorded.savedAs !== undefined &&
-      ENDED_STATUSES.has(sandbox.status),
+      recorded?.name === sandbox.name && recorded.savedAs !== undefined && hasEnded(sandbox.state),
   );
 
 export function reopenedOf(
@@ -607,7 +626,7 @@ export function reopenedOf(
       };
     }
 
-    if (standing.status !== undefined && !ENDED_STATUSES.has(standing.status)) {
+    if (standing.state.kind !== SANDBOX_KNOWN.UNKNOWN && !hasEnded(standing.state)) {
       return yield* new SandboxEnding({});
     }
 
@@ -926,7 +945,7 @@ const createdFrom = (
   });
 
 const keepsNoSnapshots = (of: AgentSandboxOf) =>
-  of.provider !== undefined && !sandboxProviderCan(of.provider, SANDBOX_CAPABILITY.SNAPSHOT);
+  of.provider !== undefined && !isCloudProvider(of.provider);
 
 const deletedSnapshotOrLogged = (api: SandboxService, snapshotId: string) =>
   api
@@ -1031,10 +1050,10 @@ const savedSandboxRunning = (
     return { name: sandbox.name, running: sandbox.running };
   });
 
-function runningOf(sandbox: ListedSandbox): SandboxRunning | undefined {
-  return sandbox.status === SANDBOX_STATUS.RUNNING && sandbox.running !== undefined
-    ? { name: sandbox.name, running: sandbox.running }
-    : undefined;
+function runningOf(sandbox: AgentSandbox): SandboxRunning | undefined {
+  const running = servingSession(sandbox.state);
+
+  return running === undefined ? undefined : { name: sandbox.name, running };
 }
 
 export const recordedSandboxRunning = (
@@ -1049,7 +1068,7 @@ export const recordedSandboxRunning = (
 
     if (running !== undefined) return running;
 
-    if (!ENDED_STATUSES.has(sandbox.status)) return undefined;
+    if (!hasEnded(sandbox.state)) return undefined;
 
     if (yield* isPutAway(sessionId, sandbox)) return yield* savedSandboxRunning(sessionId, sandbox);
     const resumed = yield* pausedResumed(api, sessionId);
@@ -1114,9 +1133,7 @@ export const openAgentSandboxPromptly = (of: AgentSandboxOf) =>
 const snapshotsKept = (api: SandboxService, name: string) =>
   Effect.map(
     api.get(name),
-    (standing) =>
-      standing?.provider === undefined ||
-      sandboxProviderCan(standing.provider, SANDBOX_CAPABILITY.SNAPSHOT),
+    (standing) => standing?.provider === undefined || isCloudProvider(standing.provider),
   );
 
 export const recordedSessionSandboxPaused = (
@@ -1167,6 +1184,18 @@ interface PutAwayTaking {
   readonly keepsSource: boolean;
 }
 
+const standingTaking = (
+  of: Pick<PutAwayTaking, "sessionId" | "agentId">,
+  standing: SessionTaking,
+): PutAwayTaking => ({
+  sessionId: of.sessionId,
+  sandboxName: standing.instanceId,
+  agentId: of.agentId,
+  source: standing.takingSource,
+  since: standing.takingSince,
+  keepsSource: standing.takingKeepsSource,
+});
+
 const takeOf = (taking: PutAwayTaking, taken: SandboxSnapshot) => ({
   sessionId: taking.sessionId,
   source: taking.source,
@@ -1196,19 +1225,6 @@ const takingIdRecorded = (taking: PutAwayTaking, snapshotId: string) =>
 const unclaimedReleased = (api: SandboxService, snapshotId: string) =>
   Effect.andThen(Effect.logInfo(SNAPSHOT_RECORDED_ELSEWHERE), releasedSnapshot(api, snapshotId));
 
-const takenRecordedBeside = (api: SandboxService, taking: PutAwayTaking, taken: SandboxSnapshot) =>
-  Effect.gen(function* () {
-    const saved = yield* savedSnapshotRecorded(
-      recordSessionSnapshotTaken(takeOf(taking, taken)),
-      taken.id,
-    );
-
-    if (!saved.claimed) return yield* unclaimedReleased(api, taken.id);
-
-    if (!saved.kept) return yield* deletedSnapshotOrLogged(api, taken.id);
-    yield* replacedReleased(api, saved, taken.id);
-  });
-
 const replacedDeferred = (api: SandboxService, saved: SessionSnapshotRecord, savedAs: string) =>
   Effect.gen(function* () {
     if (!saved.kept || saved.replaced === undefined || saved.replaced === savedAs) return;
@@ -1226,7 +1242,12 @@ const replacedDeferred = (api: SandboxService, saved: SessionSnapshotRecord, sav
     ),
   );
 
-const forkTakenRecorded = (api: SandboxService, taking: PutAwayTaking, taken: SandboxSnapshot) =>
+const takenRecorded = (
+  api: SandboxService,
+  taking: PutAwayTaking,
+  taken: SandboxSnapshot,
+  replacedSettled: typeof replacedReleased | typeof replacedDeferred,
+) =>
   Effect.gen(function* () {
     const saved = yield* savedSnapshotRecorded(
       recordSessionSnapshotTaken(takeOf(taking, taken)),
@@ -1236,7 +1257,7 @@ const forkTakenRecorded = (api: SandboxService, taking: PutAwayTaking, taken: Sa
     if (!saved.claimed) return yield* unclaimedReleased(api, taken.id);
 
     if (!saved.kept) return yield* deletedSnapshotOrLogged(api, taken.id);
-    yield* replacedDeferred(api, saved, taken.id);
+    yield* replacedSettled(api, saved, taken.id);
   });
 
 const takenRecordedAndDeleted = (
@@ -1439,14 +1460,7 @@ const takingSettledBeforeOpen = (api: SandboxService, of: AgentSandboxOf) =>
 
     if (Option.isNone(standing)) return;
 
-    const taking: PutAwayTaking = {
-      sessionId: of.sessionId,
-      sandboxName: standing.value.instanceId,
-      agentId: of.agentId,
-      source: standing.value.takingSource,
-      since: standing.value.takingSince,
-      keepsSource: standing.value.takingKeepsSource,
-    };
+    const taking = standingTaking(of, standing.value);
 
     const progress = yield* standingProgress(api, taking, standing.value);
     const stale = isTakingStale(taking.since, yield* Clock.currentTimeMillis);
@@ -1461,10 +1475,10 @@ const takingSettledBeforeOpen = (api: SandboxService, of: AgentSandboxOf) =>
     yield* progressSettled(api, taking, progress, (taken) => {
       const snapshot = { id: taken, expiresAt: undefined };
 
-      if (taking.keepsSource) return forkTakenRecorded(api, taking, snapshot);
+      if (taking.keepsSource) return takenRecorded(api, taking, snapshot, replacedDeferred);
 
       return api.capabilities.snapshotKeepsSource
-        ? takenRecordedBeside(api, taking, snapshot)
+        ? takenRecorded(api, taking, snapshot, replacedReleased)
         : takenRecordedAndDeleted(api, taking, snapshot);
     });
   });
@@ -1531,14 +1545,7 @@ export const putAwayResumed = (
   standing: TakingSessionSandbox,
 ): Effect.Effect<boolean, SandboxError | StoreFailure, DatabaseServices | SandboxRegistry> =>
   Effect.gen(function* () {
-    const taking: PutAwayTaking = {
-      sessionId: standing.sessionId,
-      sandboxName: standing.instanceId,
-      agentId: standing.agentId,
-      source: standing.takingSource,
-      since: standing.takingSince,
-      keepsSource: standing.takingKeepsSource,
-    };
+    const taking = standingTaking(standing, standing);
 
     const progress = yield* standingProgress(api, taking, standing);
 
@@ -1549,7 +1556,7 @@ export const putAwayResumed = (
     }
 
     const settled = yield* progressSettled(api, taking, progress, (taken) =>
-      forkTakenRecorded(api, taking, { id: taken, expiresAt: undefined }),
+      takenRecorded(api, taking, { id: taken, expiresAt: undefined }, replacedDeferred),
     );
 
     if (settled) yield* forkSourcePausedAgain(api, taking.sessionId, taking.sandboxName);

@@ -1,5 +1,5 @@
 diff --git a/dist/index.js b/dist/index.js
-index 0610de7cc8eaadb9c4c00e40d9b0f89493379fdf..6dd8612806da5405cb4dc3aaf9664a54ac4eca51 100644
+index 0610de7cc8eaadb9c4c00e40d9b0f89493379fdf..2eb7e3e71dde7bfd663d4026706cfabaf82112f2 100644
 --- a/dist/index.js
 +++ b/dist/index.js
 @@ -112,7 +112,7 @@ async function sailboxApi(config, method, path) {
@@ -30,8 +30,22 @@ index 0610de7cc8eaadb9c4c00e40d9b0f89493379fdf..6dd8612806da5405cb4dc3aaf9664a54
    }
    if (options?.volumes !== void 0) {
      if (!Array.isArray(options.volumes)) throw new Error("Sail volumes must be an array of volume mounts.");
+@@ -447,10 +448,11 @@ var sail = (0, import_provider.defineProvider)({
+         readFile: async (sandbox, path, runCommand) => (await sandbox.fs.read(
+           await resolveSandboxPath(sandbox, path, runCommand)
+         )).toString("utf8"),
+-        writeFile: async (sandbox, path, content, runCommand) => {
++        writeFile: async (sandbox, path, content, runCommand, options) => {
+           await sandbox.fs.write(
+             await resolveSandboxPath(sandbox, path, runCommand),
+-            content
++            content,
++            { mode: options?.mode }
+           );
+         },
+         mkdir: async (sandbox, path, runCommand) => {
 diff --git a/dist/index.mjs b/dist/index.mjs
-index 2d8a1cc1611d220a676ecda28e218c18167cf770..a009b323e715075a991e616ddfb57b15bdac56bd 100644
+index 2d8a1cc1611d220a676ecda28e218c18167cf770..3f5487bf886deba11832686a9d33e65713823e6e 100644
 --- a/dist/index.mjs
 +++ b/dist/index.mjs
 @@ -94,7 +94,7 @@ async function sailboxApi(config, method, path) {
@@ -62,3 +76,17 @@ index 2d8a1cc1611d220a676ecda28e218c18167cf770..a009b323e715075a991e616ddfb57b15
    }
    if (options?.volumes !== void 0) {
      if (!Array.isArray(options.volumes)) throw new Error("Sail volumes must be an array of volume mounts.");
+@@ -429,10 +430,11 @@ var sail = defineProvider({
+         readFile: async (sandbox, path, runCommand) => (await sandbox.fs.read(
+           await resolveSandboxPath(sandbox, path, runCommand)
+         )).toString("utf8"),
+-        writeFile: async (sandbox, path, content, runCommand) => {
++        writeFile: async (sandbox, path, content, runCommand, options) => {
+           await sandbox.fs.write(
+             await resolveSandboxPath(sandbox, path, runCommand),
+-            content
++            content,
++            { mode: options?.mode }
+           );
+         },
+         mkdir: async (sandbox, path, runCommand) => {

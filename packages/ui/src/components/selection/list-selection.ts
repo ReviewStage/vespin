@@ -4,6 +4,7 @@ import {
   type KeyboardEvent,
   type MouseEvent,
   useCallback,
+  useInsertionEffect,
   useMemo,
   useRef,
 } from "react";
@@ -148,13 +149,16 @@ export function useListSelection(
 ): UseListSelectionResult {
   const anchor = useRef<Anchor | undefined>(undefined);
   const latest = useRef(selection);
-  latest.current = selection;
   const listed = useRef(order);
-  listed.current = order;
   const bringing = useRef(bringIn);
-  bringing.current = bringIn;
   const plainPress = useRef(plain);
-  plainPress.current = plain;
+
+  useInsertionEffect(() => {
+    latest.current = selection;
+    listed.current = order;
+    bringing.current = bringIn;
+    plainPress.current = plain;
+  });
 
   const standing = useCallback((chosen: ReadonlySet<string>): Anchor | undefined => {
     const held = anchor.current;

@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import type { ContractedRouter } from "@orpc/server";
 import type { DatabaseServices } from "@repo/database/core/query";
+import { memberDb } from "@repo/database/core/scoped-db";
 import {
   markAgentRead,
   markAgentSeen,
@@ -11,6 +12,7 @@ import {
   type Agent,
   type AgentCommitted,
   type AgentLine,
+  ARCHIVED_AGENTS,
   hasRepository,
   listAgentLines,
   listWorkspaceAgentLines,
@@ -89,6 +91,7 @@ import {
   writeReceiptMiddleware,
 } from "../orpc/base.js";
 import type { ModelChoiceRefused } from "../providers/model-catalog.js";
+import { refreshLiveActivitiesAfterResponse } from "../push/live-activities.js";
 import { pushedManagerSlackApp } from "../slack/slack-manager-app-procedures.js";
 import { agentChoiceWritten, archivedAgent, changedAgent, hostedChange } from "./agent-change.js";
 import {
@@ -107,11 +110,7 @@ import { retryBoot } from "./coder-host/boot.js";
 import { ownsOf } from "./coder-host/manager-match.js";
 import { startManager } from "./coder-host/manager-start.js";
 import { harnessTakesMode } from "./coder-host/permission-mode.js";
-import {
-  agentPullRequestReach,
-  instancePublishedCache,
-  type PublishedReach,
-} from "./coder-host/published.js";
+import { agentPullRequestReach } from "./coder-host/published.js";
 import { productionSummaryModel, type SummaryModelOf } from "./coder-host/replay-summary.js";
 import { sandboxLetGo } from "./coder-host/runner-sessions.js";
 import { routedSessions } from "./coder-host/runtime-sessions.js";
@@ -152,12 +151,12 @@ import { listedPage } from "./workspace-agents.js";
 import { agentEnvironmentOf } from "./workspace-environment.js";
 import { defaultMachineChoices, runOnMacStanding } from "./workspace-tools.js";
 
-export interface AgentsProcedureSeams extends PublishedReach, SandboxDeleteReach {
+export interface AgentsProcedureSeams extends SandboxDeleteReach {
   resolveUserId: UserIdResolver;
   readonly sandbox: Layer.Layer<
     AgentSandbox,
     never,
-    HttpClient.HttpClient | DatabaseServices | SandboxRegistry
+    HttpClient.HttpClient | DatabaseServices | HostedEnvironment | SandboxRegistry
   >;
   summaryModel?: SummaryModelOf;
 }
@@ -213,6 +212,7 @@ const listedSummaries = /* @__PURE__ */ Effect.fnUntraced(function* (
 function managerSlackAppPushed(
   userId: string,
   changed: Option.Option<AgentCommitted>,
+  previousTitle: string | null,
   request: Request,
 ) {
   const agent = Option.getOrUndefined(changed)?.agent;
@@ -221,7 +221,7 @@ function managerSlackAppPushed(
 
   return afterResponse(
     "a Manager's Slack app push",
-    pushedManagerSlackApp(userId, agent, new URL(request.url).origin),
+    pushedManagerSlackApp(userId, agent, previousTitle, new URL(request.url).origin),
   );
 }
 
@@ -251,7 +251,7 @@ const movedChatMark = /* @__PURE__ */ Effect.fnUntraced(function* (
   if (request.unreadFrom === undefined) return undefined;
 
   const message = yield* hostedStoreOrUnavailable(
-    readManagerChatMessage(userId, agentId, request.unreadFrom),
+    readManagerChatMessage(yield* memberDb(userId), agentId, request.unreadFrom),
   );
 
   if (Option.isNone(message)) return yield* Effect.fail(HOSTED_REFUSAL.NOT_FOUND);
@@ -273,7 +273,9 @@ const reachedThread = /* @__PURE__ */ Effect.fnUntraced(function* (
   agentId: string,
   root: string,
 ): Effect.fn.Return<readonly ManagerChatMessage[], HostedRefusal, DatabaseServices> {
-  const messages = yield* hostedStoreOrUnavailable(readManagerChatThread(userId, agentId, root));
+  const messages = yield* hostedStoreOrUnavailable(
+    readManagerChatThread(yield* memberDb(userId), agentId, root),
+  );
 
   if (messages.length === 0) return yield* Effect.fail(HOSTED_REFUSAL.NOT_FOUND);
 
@@ -289,7 +291,9 @@ const movedThreadMark = /* @__PURE__ */ Effect.fnUntraced(function* (
   const thread = managerThread(agentId, root);
 
   if (request.readMark !== READ_MARK.UNREAD) {
-    const opened = yield* hostedStoreOrUnavailable(readManagerChatMessage(userId, agentId, root));
+    const opened = yield* hostedStoreOrUnavailable(
+      readManagerChatMessage(yield* memberDb(userId), agentId, root),
+    );
 
     if (Option.isNone(opened) || opened.value.threadRoot !== null) {
       return yield* Effect.fail(HOSTED_REFUSAL.NOT_FOUND);
@@ -343,6 +347,8 @@ const remindedThread = /* @__PURE__ */ Effect.fnUntraced(function* (
               : remindThreadMessage(userId, thread, found.value, new Date(until)),
         ),
   );
+
+  yield* refreshLiveActivitiesAfterResponse([userId]);
 
   return { thread: root, remindAt: until, ...(txid === undefined ? undefined : { txid }) };
 });
@@ -416,7 +422,6 @@ interface AgentsProcedureDeps {
   readonly seams: AgentsProcedureSeams;
   readonly signedIn: ReturnType<typeof signedInAgents>;
   readonly writer: Effect.Effect<StoreWriter>;
-  readonly published: NonNullable<AgentsProcedureSeams["published"]>;
   readonly summaryModelOf: ReturnType<typeof summaryModelIn>;
 }
 
@@ -479,7 +484,7 @@ const listOfWorkspaceProcedure = (deps: AgentsProcedureDeps) =>
         ...(startedBy === undefined ? undefined : { startedBy }),
         ...(taskStatus === undefined ? undefined : { taskStatus }),
         ...(pullRequest.value === undefined ? undefined : { pullRequest: pullRequest.value }),
-        includeArchived: listsArchived(input.archived),
+        archived: listsArchived(input.archived) ? ARCHIVED_AGENTS.INCLUDE : ARCHIVED_AGENTS.EXCLUDE,
         offset,
         limit: AGENT_BOUNDS.MAX_WORKSPACE_AGENTS + 1,
       }),
@@ -508,7 +513,7 @@ const listOfWorkspaceProcedure = (deps: AgentsProcedureDeps) =>
 const listOfTaskProcedure = (deps: AgentsProcedureDeps) =>
   deps.signedIn.listOfTask.effect(function* ({ input, context }) {
     const taskId = yield* pathUuid(input.id);
-    const workspace = yield* hostedStoreOrUnavailable(readTaskWorkspace(context.userId, taskId));
+    const workspace = yield* hostedStoreOrUnavailable(readTaskWorkspace(context.db, taskId));
 
     if (Option.isNone(workspace)) return yield* Effect.fail(HOSTED_REFUSAL.NOT_FOUND);
 
@@ -658,7 +663,7 @@ const changeProcedure = (deps: AgentsProcedureDeps) =>
     if ("title" in body) {
       const changed = yield* hostedChange(changedAgent(userId, agent, { title: body.title }));
 
-      yield* managerSlackAppPushed(userId, changed, context.request);
+      yield* managerSlackAppPushed(userId, changed, agent.title, context.request);
 
       return yield* committedAgent(userId, changed);
     }
@@ -715,7 +720,7 @@ const changeProcedure = (deps: AgentsProcedureDeps) =>
       const { face } = body;
       const changed = yield* hostedChange(changedAgent(userId, agent, { face }));
 
-      yield* managerSlackAppPushed(userId, changed, context.request);
+      yield* managerSlackAppPushed(userId, changed, agent.title, context.request);
 
       return yield* committedAgent(userId, changed);
     }
@@ -852,7 +857,7 @@ const changesProcedure = (deps: AgentsProcedureDeps) =>
   deps.signedIn.changes.effect(function* ({ input, context }) {
     const { userId, agent } = yield* reachedAgentById(context.userId, input.id);
     const number = yield* pullRequestNumberOf(input.number === undefined ? [] : [input.number]);
-    const pullRequest = yield* askedPullRequest(yield* deps.published, userId, agent, number);
+    const pullRequest = yield* askedPullRequest(userId, agent, number);
 
     return yield* agentChangesOf(userId, agent, pullRequest);
   });
@@ -1051,7 +1056,6 @@ export function agentsProcedures(
     seams,
     signedIn: signedInAgents(seams),
     writer: storeWriter({ tools: CODER_TOOL_SET }),
-    published: seams.published ?? instancePublishedCache(),
     summaryModelOf: summaryModelIn(seams),
   };
 

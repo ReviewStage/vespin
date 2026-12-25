@@ -1,7 +1,7 @@
 import { settleRunnerLostTurns } from "@repo/database/models/abandoned-turns";
 import {
   type Agent,
-  latestTurnsOfReached,
+  latestTurnOfReached,
   RUNNING_TURN_STATUSES,
   readAgent,
   recordAgentRunnerToken,
@@ -31,7 +31,7 @@ const cancelHolding = (ctx: RunnerContext, sessionId: string, turnId: string, ag
     }
 
     const { conversationId } = agent;
-    const turn = (yield* latestTurnsOfReached([conversationId])).get(conversationId);
+    const turn = yield* latestTurnOfReached(conversationId);
 
     if (turn?.id !== turnId || !RUNNING_TURN_STATUSES.has(turn.status)) {
       return { outcome: SESSION_CANCEL_OUTCOME.NO_ACTIVE_TURN } as const;
@@ -63,7 +63,7 @@ const forcedStop = (
       agent.id,
       Effect.gen(function* () {
         const { conversationId } = agent;
-        const turn = (yield* latestTurnsOfReached([conversationId])).get(conversationId);
+        const turn = yield* latestTurnOfReached(conversationId);
 
         if (turn?.id !== turnId || !RUNNING_TURN_STATUSES.has(turn.status)) return;
 

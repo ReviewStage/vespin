@@ -54,6 +54,7 @@ export interface WorkspaceMentionReads {
   readonly automations: readonly AutomationSummary[] | undefined;
   readonly machines: readonly WorkspaceMachine[] | undefined;
   readonly models: readonly CatalogModel[] | undefined;
+  readonly now: number;
 }
 
 export interface WorkspaceMentionsRead {
@@ -201,7 +202,7 @@ function mentionsOf(reads: WorkspaceMentionReads, earlier: KeptRows | undefined)
   const automations = (reads.automations ?? []).map((automation) => {
     const row = automationCandidate(
       automation,
-      automationTriggerText(automation.trigger, automation.repositories ?? []),
+      automationTriggerText(automation.trigger, automation.repositories ?? [], reads.now),
       step,
     );
 

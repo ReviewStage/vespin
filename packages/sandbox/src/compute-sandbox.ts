@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { type SandboxVcpus, valueKind } from "@repo/wire";
+import type { SandboxVcpus } from "@repo/wire";
 import {
   type CreateInstanceOptions,
   INSTANCE_SIZE_PROFILES,
@@ -37,7 +37,16 @@ import {
   type SandboxService,
   type TouchBound,
 } from "./sandbox.js";
-import { redactedDetail, redactedTail, scrubbedOutput } from "./scrubbed-output.js";
+import {
+  causeDetail,
+  neutralOf,
+  Refused,
+  SANDBOX_CALL_SPAN,
+  SANDBOX_LEG,
+  SANDBOX_SPAN_ATTRIBUTE,
+  type SandboxLeg,
+} from "./sandbox-call.js";
+import { redactedTail } from "./scrubbed-output.js";
 import { SHELL_TIER_COMMANDS } from "./shell-tier-commands.js";
 import {
   COMMAND_GONE,
@@ -58,16 +67,11 @@ import {
   type SandboxCapabilities,
   type SandboxCapability,
   type SandboxCreate,
-  SandboxCredentialRefused,
-  SandboxEnding,
   type SandboxError,
   type SandboxFile,
   type SandboxGetOrCreate,
-  SandboxGone,
   type SandboxIds,
   SandboxLeftBehind,
-  SandboxNameTaken,
-  SandboxPlanLimit,
   type SandboxPortAuth,
   type SandboxRoute,
   type SandboxStatus,
@@ -75,7 +79,6 @@ import {
   SandboxUnavailable,
   SandboxUnsupported,
   SNAPSHOT_PROGRESS,
-  SnapshotGone,
   type SnapshotProgress,
   type SnapshotTaking,
   sandboxNameOf,
@@ -152,54 +155,10 @@ const REACHED_CACHE = {
 
 const STDERR_TAIL_CHARS = 600;
 
-const CAUSE_DEPTH = 3;
-
-const SANDBOX_CALL_SPAN = {
-  [SANDBOX_CALL.CREATE]: "web/sandboxCreate",
-  [SANDBOX_CALL.GET_OR_CREATE]: "web/sandboxGetOrCreate",
-  [SANDBOX_CALL.FS_WRITE]: "web/sandboxWriteFiles",
-  [SANDBOX_CALL.FS_READ]: "web/sandboxReadFile",
-  [SANDBOX_CALL.CMD]: "web/sandboxCommand",
-  [SANDBOX_CALL.LOGS]: "web/sandboxCommandLogs",
-  [SANDBOX_CALL.KILL]: "web/sandboxKill",
-  [SANDBOX_CALL.GET]: "web/sandboxGet",
-  [SANDBOX_CALL.DELETE]: "web/sandboxDelete",
-  [SANDBOX_CALL.RUN]: "web/sandboxSession",
-  [SANDBOX_CALL.TOUCH]: "web/sandboxTouch",
-  [SANDBOX_CALL.SNAPSHOT]: "web/sandboxSnapshot",
-  [SANDBOX_CALL.ROUTE]: "web/sandboxRoute",
-  [SANDBOX_CALL.PAUSE]: "web/sandboxPause",
-  [SANDBOX_CALL.NETWORK_POLICY]: "web/sandboxNetworkPolicy",
-  [SANDBOX_CALL.RESUME]: "web/sandboxResume",
-  [SANDBOX_CALL.VOLUME]: "web/sandboxVolume",
-} as const satisfies Record<SandboxCall, string>;
-
-class Refused extends Data.TaggedError("Refused")<{
-  readonly call: SandboxCall;
-  readonly refusal: ProviderRefusal;
-  readonly detail?: string;
-}> {}
-
 class LeftBehind extends Data.TaggedError("LeftBehind")<{
   readonly refused: Refused;
   readonly instanceId: string;
 }> {}
-
-function said(text: string): string {
-  return redactedDetail(scrubbedOutput(text));
-}
-
-function causeDetail(cause: unknown): string {
-  const lines: string[] = [];
-  let at: unknown = cause;
-
-  while (at instanceof Error && lines.length < CAUSE_DEPTH) {
-    lines.push(`${at.name}: ${at.message}`);
-    at = at.cause;
-  }
-
-  return said(lines.length === 0 ? valueKind(cause) : lines.join(" <- "));
-}
 
 function unavailable(call: SandboxCall, detail: string, retryable = false): Refused {
   return new Refused({ call, refusal: refused(REFUSAL.UNAVAILABLE, retryable), detail });
@@ -210,33 +169,6 @@ function unsupported(call: SandboxCall, capability: SandboxCapability): Refused 
     call,
     refusal: { code: REFUSAL.UNSUPPORTED, retryable: false, capability },
   });
-}
-
-function neutralOf({ call, refusal, detail }: Refused, provider: string): SandboxError {
-  const said = detail === undefined ? undefined : { detail };
-
-  switch (refusal.code) {
-    case REFUSAL.GONE:
-      return new SandboxGone({ call });
-    case REFUSAL.SNAPSHOT_GONE:
-      return new SnapshotGone({ call });
-    case REFUSAL.NAME_TAKEN:
-      return new SandboxNameTaken({ call });
-    case REFUSAL.ENDING:
-      return new SandboxEnding({ call });
-    case REFUSAL.CREDENTIAL:
-      return new SandboxCredentialRefused({ call, ...said });
-    case REFUSAL.PLAN_LIMIT:
-      return new SandboxPlanLimit({ call, code: refusal.limit ?? REFUSAL.PLAN_LIMIT, ...said });
-    case REFUSAL.UNAVAILABLE:
-      return new SandboxUnavailable({
-        call,
-        ...(refusal.retryable ? { retryable: true } : undefined),
-        ...said,
-      });
-    case REFUSAL.UNSUPPORTED:
-      return new SandboxUnsupported({ call, capability: refusal.capability, provider });
-  }
 }
 
 function snapshotKeepsSource(declared: SnapshotCapabilities | undefined): boolean {
@@ -327,6 +259,11 @@ export interface SandboxFileBytes {
     files: readonly SandboxFile[],
     signal: AbortSignal,
   ) => Promise<void>;
+  readonly stage: (
+    instance: ProviderInstance,
+    files: readonly SandboxFile[],
+    signal: AbortSignal,
+  ) => Promise<string>;
   readonly read: (
     instance: ProviderInstance,
     path: string,
@@ -477,7 +414,13 @@ export function computeSandbox(provider: Provider, config: ComputeSandboxConfig)
   const called = <A>(
     call: SandboxCall,
     run: (signal: AbortSignal) => Promise<A>,
-    refusalOf: (cause: unknown) => ProviderRefusal = sandboxRefusal,
+    {
+      leg = SANDBOX_LEG.CALL,
+      refusalOf = sandboxRefusal,
+    }: {
+      readonly leg?: SandboxLeg;
+      readonly refusalOf?: (cause: unknown) => ProviderRefusal;
+    } = {},
   ): Effect.Effect<A, Refused> =>
     Effect.tryPromise({
       try: run,
@@ -489,11 +432,18 @@ export function computeSandbox(provider: Provider, config: ComputeSandboxConfig)
             : isSizeUnsupported(cause)
               ? unsupported(call, SANDBOX_CAPABILITY.SIZES)
               : new Refused({ call, refusal: refusalOf(cause), detail: causeDetail(cause) }),
-    }).pipe(Effect.withSpan(SANDBOX_CALL_SPAN[call]));
+    }).pipe(
+      Effect.withSpan(SANDBOX_CALL_SPAN[call], {
+        attributes: {
+          [SANDBOX_SPAN_ATTRIBUTE.PROVIDER]: providerName,
+          [SANDBOX_SPAN_ATTRIBUTE.LEG]: leg,
+        },
+      }),
+    );
 
   const instanceOf = (call: SandboxCall, name: string) =>
     Effect.flatMap(
-      called(call, () => provider.instances.getById(name)),
+      called(call, () => provider.instances.getById(name), { leg: SANDBOX_LEG.LOOKUP }),
       (found) =>
         found === null ? Effect.fail(gone(call, "no such sandbox")) : Effect.succeed(found),
     );
@@ -504,7 +454,7 @@ export function computeSandbox(provider: Provider, config: ComputeSandboxConfig)
   const standing = (call: SandboxCall, name: string): Effect.Effect<Standing, Refused> =>
     Effect.flatMap(instanceOf(call, name), (instance) =>
       Effect.map(
-        called(call, () => instance.getInfo()),
+        called(call, () => instance.getInfo(), { leg: SANDBOX_LEG.LOOKUP }),
         (info) => {
           const status = statusOf(info);
           const cached = reachedCache.get(name);
@@ -512,7 +462,7 @@ export function computeSandbox(provider: Provider, config: ComputeSandboxConfig)
           if (!UP_STATUSES.has(status)) {
             forgetReached(name);
           } else if (cached !== undefined && cached.running !== runningOf(instance, info)) {
-            reachedCache.delete(name);
+            forgetReached(name);
           }
 
           return { instance, info, status };
@@ -680,13 +630,15 @@ export function computeSandbox(provider: Provider, config: ComputeSandboxConfig)
             called(
               call,
               (signal) => provider.instances.create({ ...createOptions(ask, sizeClass), signal }),
-              createRefusal,
+              { refusalOf: createRefusal },
             ),
           ),
           (instance) => {
             const version = versionOf(instance.instanceId);
 
-            return restore(called(call, () => instance.getInfo())).pipe(
+            return restore(
+              called(call, () => instance.getInfo(), { leg: SANDBOX_LEG.LOOKUP }),
+            ).pipe(
               Effect.flatMap((info) =>
                 Effect.flatMap(
                   Effect.sync(() => openedOf(instance, info)),
@@ -758,7 +710,7 @@ export function computeSandbox(provider: Provider, config: ComputeSandboxConfig)
 
       const opened = openedOf(
         instance,
-        yield* called(SANDBOX_CALL.RESUME, () => instance.getInfo()),
+        yield* called(SANDBOX_CALL.RESUME, () => instance.getInfo(), { leg: SANDBOX_LEG.LOOKUP }),
       );
 
       yield* rememberReached(instance.instanceId, instance, opened.running, version);
@@ -841,7 +793,9 @@ export function computeSandbox(provider: Provider, config: ComputeSandboxConfig)
     });
 
   const endedWithin = (process: NativeProcess, within: Duration.Duration) =>
-    called(SANDBOX_CALL.CMD, (signal) => process.ended(within, signal)).pipe(
+    called(SANDBOX_CALL.CMD, (signal) => process.ended(within, signal), {
+      leg: SANDBOX_LEG.WAIT,
+    }).pipe(
       Effect.timeoutOption(Duration.sum(within, COMMAND_WAIT.GRACE)),
       Effect.map(Option.flatten),
     );
@@ -872,7 +826,7 @@ export function computeSandbox(provider: Provider, config: ComputeSandboxConfig)
     });
 
   const outputOf = (call: SandboxCall, process: NativeProcess) =>
-    called(call, (signal) => process.output(signal)).pipe(
+    called(call, (signal) => process.output(signal), { leg: SANDBOX_LEG.OUTPUT }).pipe(
       Effect.timeoutOption(COMMAND_WAIT.OUTPUT),
     );
 
@@ -933,34 +887,37 @@ export function computeSandbox(provider: Provider, config: ComputeSandboxConfig)
       if (input.close) yield* called(SANDBOX_CALL.CMD, (signal) => stdin.closed(signal));
     });
 
-  const uploadedTo = (instance: ProviderInstance, files: readonly SandboxFile[]) =>
-    called(
-      SANDBOX_CALL.FS_WRITE,
-      (signal) => fileBytes.write(instance, files, signal),
-      fileRefusal,
-    ).pipe(
-      Effect.timeoutOrElse({
-        duration: FILE_BYTES_BOUND,
-        orElse: () =>
-          Effect.fail(
-            unavailable(
-              SANDBOX_CALL.FS_WRITE,
-              `writing ${files.length} files outlasted ${Duration.format(FILE_BYTES_BOUND)}`,
+  const uploaded = <A>(
+    target: SandboxTarget,
+    files: readonly SandboxFile[],
+    write: (
+      instance: ProviderInstance,
+      files: readonly SandboxFile[],
+      signal: AbortSignal,
+    ) => Promise<A>,
+  ) =>
+    withReached(SANDBOX_CALL.FS_WRITE, target, (instance) =>
+      called(SANDBOX_CALL.FS_WRITE, (signal) => write(instance, files, signal), {
+        refusalOf: fileRefusal,
+      }).pipe(
+        Effect.timeoutOrElse({
+          duration: FILE_BYTES_BOUND,
+          orElse: () =>
+            Effect.fail(
+              unavailable(
+                SANDBOX_CALL.FS_WRITE,
+                `writing ${files.length} files outlasted ${Duration.format(FILE_BYTES_BOUND)}`,
+              ),
             ),
-          ),
-      }),
+        }),
+      ),
     );
-
-  const uploaded = (target: SandboxTarget, files: readonly SandboxFile[]) =>
-    withReached(SANDBOX_CALL.FS_WRITE, target, (instance) => uploadedTo(instance, files));
 
   const readOf = (target: SandboxTarget, path: string, maxBytes: number) =>
     withReached(SANDBOX_CALL.FS_READ, target, (instance) =>
-      called(
-        SANDBOX_CALL.FS_READ,
-        (signal) => fileBytes.read(instance, path, maxBytes, signal),
-        fileRefusal,
-      ).pipe(
+      called(SANDBOX_CALL.FS_READ, (signal) => fileBytes.read(instance, path, maxBytes, signal), {
+        refusalOf: fileRefusal,
+      }).pipe(
         Effect.timeoutOrElse({
           duration: FILE_BYTES_BOUND,
           orElse: () =>
@@ -1180,7 +1137,8 @@ export function computeSandbox(provider: Provider, config: ComputeSandboxConfig)
           Effect.catchIf(isGone, () => Effect.void),
         ),
       ),
-    writeFiles: (target, files) => neutral(uploaded(target, files)),
+    writeFiles: (target, files) => neutral(uploaded(target, files, fileBytes.write)),
+    stageFiles: (target, files) => neutral(uploaded(target, files, fileBytes.stage)),
     readFile: (target, path, maxBytes) => neutral(readOf(target, path, maxBytes)),
     snapshot: (target) =>
       neutral(

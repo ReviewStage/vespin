@@ -1,8 +1,9 @@
 import { type Harness, RUNNER_HARNESS } from "@repo/agent-runner/protocol";
 import type { Agent } from "@repo/database/models/agent-store";
+import type { LatestTurn } from "@repo/database/models/message-reads";
 import { CONTEXT_WINDOW } from "@repo/features/agent-wire";
 import { modelChoiceSchema } from "@repo/features/models-wire";
-import type { WireValue } from "@repo/wire";
+import { TURN_STATUS, type WireValue } from "@repo/wire";
 import { Option, Schema } from "effect";
 
 const HarnessSchema = Schema.Literals(Object.values(RUNNER_HARNESS));
@@ -19,6 +20,16 @@ const readPending = Schema.decodeUnknownOption(PendingSwitchSchema);
 
 export function pendingSwitchOf(value: WireValue | null | undefined): Option.Option<PendingSwitch> {
   return value === null || value === undefined ? Option.none() : readPending(value);
+}
+
+export function turnExecuting(
+  turn: Pick<LatestTurn, "status" | "settledAt" | "waitsUntil" | "waitsOnDevice"> | undefined,
+): boolean {
+  return (
+    turn !== undefined &&
+    turn.settledAt === null &&
+    (turn.waitsUntil == null || (turn.status === TURN_STATUS.PAUSED && turn.waitsOnDevice === true))
+  );
 }
 
 export interface PendingChoice {

@@ -11,12 +11,13 @@ import {
   MANAGER_ROLE,
 } from "./agent-wire.js";
 import { CLIENT_PLATFORM } from "./client-identity.js";
-import { SHARE_CHAT_KIND } from "./ios-share-chats.js";
+import { SHARE_CHAT_KIND, shareThreadMessages, shareThreadTitle } from "./ios-share-chats.js";
 import {
   freshShareDestinations,
   readShareChat,
   readShareDestinations,
   readShareLinkStanding,
+  readShareThread,
   type ShareDestinationsRead,
   type ShareReader,
 } from "./ios-share-live.js";
@@ -37,6 +38,7 @@ const GONE_MANAGER_ID = "3c9e1d2a-6b7f-4e8a-9c0d-1e2f3a4b5c04";
 const LIST_PATH = "GET /api/agents";
 const PERSON_PATH = "GET /api/live/person-page";
 const CHAT_PATH = "GET /api/live/manager-chat";
+const THREAD_PATH = "GET /api/live/manager-chat-thread";
 
 function reader(token: ShareReader["token"] = Effect.succeed(TOKEN)): ShareReader {
   return {
@@ -246,47 +248,59 @@ describe("freshShareDestinations", () => {
   });
 });
 
+function chatRow(seq: number, over: { readonly [key: string]: JsonValue } = {}): JsonValue {
+  return {
+    id: `message-${seq}`,
+    seq,
+    clientKey: `key-${seq}`,
+    authorKind: MANAGER_CHAT_AUTHOR.AGENT,
+    authorUserId: null,
+    authorName: "Chief of Staff",
+    text: `Line ${seq}`,
+    attachments: [],
+    threadRoot: null,
+    broadcast: false,
+    turnId: null,
+    lineId: null,
+    createdAt: seq,
+    editedAt: null,
+    reactionKinds: ["thumbsup"],
+    reactionCounts: [1],
+    reactionsReacted: [true],
+    ...over,
+  };
+}
+
 describe("readShareChat", () => {
   const place = { id: CHIEF_ID, kind: SHARE_DESTINATION_KIND.MANAGER } as const;
 
-  it.effect("reads a Manager's newest messages, with their reactions, newest first", () =>
-    Effect.gen(function* () {
-      const row = (seq: number): JsonValue => ({
-        id: `message-${seq}`,
-        seq,
-        clientKey: `key-${seq}`,
-        authorKind: MANAGER_CHAT_AUTHOR.AGENT,
-        authorUserId: null,
-        authorName: "Chief of Staff",
-        text: `Line ${seq}`,
-        attachments: [],
-        threadRoot: null,
-        broadcast: false,
-        turnId: null,
-        lineId: null,
-        createdAt: seq,
-        editedAt: null,
-        reactionKinds: ["thumbsup"],
-        reactionCounts: [1],
-        reactionsReacted: [true],
-      });
+  it.effect(
+    "reads a Manager's newest messages, with reactions and reply counts, newest first",
+    () =>
+      Effect.gen(function* () {
+        const api = fakeCloudApi({
+          [CHAT_PATH]: {
+            answer: () => ({
+              url: "poll",
+              queries: { messages: sealed([chatRow(1), chatRow(2, { replyCount: 3 })]) },
+            }),
+          },
+        });
 
-      const api = fakeCloudApi({
-        [CHAT_PATH]: {
-          answer: () => ({ url: "poll", queries: { messages: sealed([row(1), row(2)]) } }),
-        },
-      });
+        const chat = yield* Effect.provide(readShareChat(place, reader()), api.layer);
 
-      const chat = yield* Effect.provide(readShareChat(place, reader()), api.layer);
-
-      expect(chat).toMatchObject({
-        kind: SHARE_CHAT_KIND.MANAGER,
-        messages: [
-          { text: "Line 2", reactions: [{ kind: "thumbsup", count: 1, reacted: true }] },
-          { text: "Line 1" },
-        ],
-      });
-    }),
+        expect(chat).toMatchObject({
+          kind: SHARE_CHAT_KIND.MANAGER,
+          messages: [
+            {
+              text: "Line 2",
+              reactions: [{ kind: "thumbsup", count: 1, reacted: true }],
+              thread: { count: 3 },
+            },
+            { text: "Line 1" },
+          ],
+        });
+      }),
   );
 
   it.effect("reads an agent's newest messages, and an empty chat as empty rather than unread", () =>
@@ -322,6 +336,94 @@ describe("readShareChat", () => {
       expect(yield* Effect.provide(readShareChat(place, signedOut), api.layer)).toBeUndefined();
       expect(api.requests()).toEqual([]);
       expect(yield* Effect.provide(readShareChat(place, reader()), api.layer)).toBeUndefined();
+    }),
+  );
+});
+
+describe("readShareThread", () => {
+  const thread = { to: CHIEF_ID, root: "message-1" };
+
+  it.effect(
+    "reads a thread's replies and its opening message, whether or not the chat holds it",
+    () =>
+      Effect.gen(function* () {
+        const api = fakeCloudApi({
+          [THREAD_PATH]: {
+            answer: () => ({
+              url: "poll",
+              queries: {
+                messages: sealed([
+                  chatRow(3, { threadRoot: "message-1" }),
+                  chatRow(4, { threadRoot: "message-1" }),
+                ]),
+                root: sealed([chatRow(1, { replyCount: 2 })]),
+                askItems: sealed([]),
+                askMessages: sealed([]),
+                askFiles: sealed([]),
+              },
+            }),
+          },
+        });
+
+        const read = yield* Effect.provide(readShareThread(thread, reader()), api.layer);
+
+        if (read === undefined) throw new Error("The thread was not read.");
+
+        expect(shareThreadMessages(undefined, read).map(({ text }) => text)).toEqual([
+          "Line 4",
+          "Line 3",
+          "Line 1",
+        ]);
+      }),
+  );
+
+  it.effect("draws no thread the service no longer holds, though the chat still does", () =>
+    Effect.gen(function* () {
+      const api = fakeCloudApi({
+        [CHAT_PATH]: {
+          answer: () => ({
+            url: "poll",
+            queries: {
+              messages: sealed([chatRow(1, { replyCount: 2, slackMirrored: true })]),
+            },
+          }),
+        },
+        [THREAD_PATH]: {
+          answer: () => ({
+            url: "poll",
+            queries: {
+              messages: sealed([]),
+              root: sealed([]),
+              askItems: sealed([]),
+              askMessages: sealed([]),
+              askFiles: sealed([]),
+            },
+          }),
+        },
+      });
+
+      const chat = yield* Effect.provide(
+        readShareChat({ id: CHIEF_ID, kind: SHARE_DESTINATION_KIND.MANAGER }, reader()),
+        api.layer,
+      );
+
+      const read = yield* Effect.provide(readShareThread(thread, reader()), api.layer);
+
+      if (chat === undefined || read === undefined) throw new Error("A read answered nothing.");
+
+      expect(shareThreadTitle(chat, thread.root, undefined)).toBe("Slack thread");
+      expect(shareThreadTitle(chat, "message-2", undefined)).toBe("Thread");
+      expect(shareThreadMessages(chat, read)).toEqual([]);
+    }),
+  );
+
+  it.effect("reads nothing where the service refuses, so the sheet can say so", () =>
+    Effect.gen(function* () {
+      const api = fakeCloudApi({
+        [THREAD_PATH]: { answer: () => ({}), status: HTTP_STATUS.SERVER_ERROR },
+      });
+
+      expect(yield* Effect.provide(readShareThread(thread, reader()), api.layer)).toBeUndefined();
     }),
   );
 });

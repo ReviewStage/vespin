@@ -282,17 +282,7 @@ const handFeedback = Effect.fnUntraced(function* (
       return;
     }
 
-    const permalink = yield* bot.permalink(reacted.channel, reacted.ts).pipe(
-      Effect.catchTag("SlackBotFailure", (failure) =>
-        Effect.as(
-          Effect.logWarning("A reacted Slack message's link was not read", {
-            failure: failure.message,
-          }),
-          Option.none<string>(),
-        ),
-      ),
-    );
-
+    const permalink = yield* bot.permalink(reacted.channel, reacted.ts);
     const quote = quoteOf(message.value.text);
 
     const url = Option.getOrUndefined(

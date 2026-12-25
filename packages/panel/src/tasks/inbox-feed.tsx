@@ -167,7 +167,7 @@ import {
 } from "@repo/ui/conversation";
 import { GLYPH } from "@repo/ui/icons";
 import { LANDED_FAILURE, LazyBoundary } from "@repo/ui/lazy-boundary";
-import { ReplayMask, ReplayUnmask } from "@repo/ui/session-replay-marks";
+import { ReplayPrivate } from "@repo/ui/session-replay-marks";
 import {
   type InboxThreadStripTab,
   inboxThreadTab,
@@ -429,7 +429,6 @@ function doneRefusal(words: string, answer: DoneThreadAnswer) {
 const DONE_WRITE = {
   words: () => FEED_WORDS.MARKED_DONE,
   chip: ({ title }) => toastChip(ENTITY_KIND.INBOX_ITEM, title),
-  unmasked: () => true,
   act: ({ done }, press) => {
     const answered = done({ agentId: press.agentId, thread: press.thread, done: true }).catch(
       doneUnreached,
@@ -688,7 +687,7 @@ function useNewLine(key: string, ready: boolean, thread: NewLineThread) {
   };
 }
 
-function useItemPlace(holder: InboxAnyHolder, tasks: TasksControl): string {
+function useItemPlace(holder: InboxAnyHolder, tasks: Pick<TasksControl, "typedNames">): string {
   const task = useNamedTask(holderTask(holder)?.id, tasks.typedNames);
 
   return task?.name ?? holderName(holder);
@@ -830,8 +829,22 @@ function newerItem(
   return other.updatedAt > one.updatedAt ? other : one;
 }
 
+export type FeedTasks = Pick<
+  TasksControl,
+  | "agentView"
+  | "me"
+  | "onOpenThread"
+  | "onShowAgent"
+  | "onShowMention"
+  | "onShowTask"
+  | "shown"
+  | "typedNames"
+  | "workspace"
+  | "workspaces"
+>;
+
 export interface CardDoors {
-  readonly tasks: TasksControl;
+  readonly tasks: FeedTasks;
   readonly agents: AgentsControl;
   readonly acts: FeedActs;
   readonly resolve: InboxResolver;
@@ -1026,7 +1039,7 @@ export function FeedThreadsProvider({
 }: {
   readerId: string | undefined;
   agents: AgentsControl;
-  tasks: TasksControl;
+  tasks: Pick<TasksControl, "typedNames" | "workspace" | "workspaces" | "onShowMention">;
   onOpenFile?: SharedOpenFile | undefined;
   children: ReactNode;
 }): React.JSX.Element {
@@ -1078,7 +1091,7 @@ interface TaskThreadProps {
   row: InboxRow;
   unread: boolean;
   whole: InboxItem | undefined;
-  tasks: TasksControl;
+  tasks: FeedTasks;
   agents: AgentsControl;
   marks: InboxReadMarks;
   allReplies: boolean;
@@ -1148,7 +1161,6 @@ function TaskThread(props: TaskThreadProps): React.JSX.Element {
 
 function replyGone(itemId: string): void {
   showToast({
-    replayUnmasked: true,
     words: THREAD_MESSAGE_GONE,
     tone: STATUS_TONE.DANGER,
     failure: {
@@ -1700,7 +1712,7 @@ export function InboxThreadTab({
   groups: readonly InboxGroup<InboxAnyHolder>[];
   whole: ReadonlyMap<string, InboxItem>;
   unread: boolean;
-  tasks: TasksControl;
+  tasks: FeedTasks;
   agents: AgentsControl;
   marks: InboxReadMarks;
 }): React.JSX.Element {
@@ -1874,17 +1886,14 @@ interface ManagerAsksRead {
 
 function useManagerAsks(
   managerId: string,
-  tasks: TasksControl,
+  tasks: Pick<TasksControl, "me" | "workspace" | "shown">,
   agents: AgentsControl,
 ): ManagerAsksRead {
   const readerId = tasks.me;
   const { agents: listed } = useTaskListCollections();
   const manager = useTaskListRow(listed, managerId);
 
-  const skills = usePlaceSkills(
-    manager?.workspaceId ?? tasks.workspace?.id,
-    manager?.repository ?? null,
-  );
+  const skills = usePlaceSkills(manager?.workspaceId ?? tasks.workspace?.id, null);
 
   const managerAgents = useMemo(() => ({ ...agents, readSkills: skills }), [agents, skills]);
 
@@ -1925,7 +1934,7 @@ export function FeedManagerThreadTab({
   opened,
 }: {
   tab: ThreadStripTab;
-  tasks: TasksControl;
+  tasks: FeedTasks;
   agents: AgentsControl;
   opened?: ThreadOpening | undefined;
 }): React.JSX.Element | null {
@@ -2791,11 +2800,11 @@ function InboxSections({
     section: FeedSection,
     entries: readonly FeedEntry<InboxAnyHolder, InboxRow, ListedAgent>[],
   ) => (
-    <ReplayMask>
+    <ReplayPrivate>
       <GroupSectionBody>
         <FeedRun section={section} entries={shownIn(section, entries)} place={place} slot={slot} />
       </GroupSectionBody>
-    </ReplayMask>
+    </ReplayPrivate>
   );
 
   return (
@@ -2804,59 +2813,52 @@ function InboxSections({
         ref={place.shiftedBy}
         className="inbox-feed-sections flex min-w-0 flex-col gap-section-gap"
       >
-        <ReplayUnmask>
+        <GroupHeader
+          look={GROUP_LOOK.SECTION}
+          label={FEED_WORDS.NEEDS_YOUR_CALL}
+          count={needing === 0 ? undefined : { value: needing }}
+          fold={foldOf(FEED_SECTION.NEEDS_YOU)}
+        >
+          {needsYou.length === 0 ? (
+            <GroupSectionBody>
+              <QuietWords>{INBOX_FEED_EMPTY.CAUGHT_UP_LINE}</QuietWords>
+            </GroupSectionBody>
+          ) : (
+            cardsIn(FEED_SECTION.NEEDS_YOU, needsYou)
+          )}
+        </GroupHeader>
+
+        {fresh.length === 0 ? null : (
           <GroupHeader
             look={GROUP_LOOK.SECTION}
-            label={FEED_WORDS.NEEDS_YOUR_CALL}
-            count={needing === 0 ? undefined : { value: needing }}
-            fold={foldOf(FEED_SECTION.NEEDS_YOU)}
+            label={FEED_WORDS.NEEDS_YOUR_LOOK}
+            count={sectionCount(fresh)}
+            fold={foldOf(FEED_SECTION.NEW)}
           >
-            {needsYou.length === 0 ? (
-              <GroupSectionBody>
-                <QuietWords>{INBOX_FEED_EMPTY.CAUGHT_UP_LINE}</QuietWords>
-              </GroupSectionBody>
-            ) : (
-              cardsIn(FEED_SECTION.NEEDS_YOU, needsYou)
-            )}
+            {cardsIn(FEED_SECTION.NEW, fresh)}
           </GroupHeader>
-        </ReplayUnmask>
-        {fresh.length === 0 ? null : (
-          <ReplayUnmask>
-            <GroupHeader
-              look={GROUP_LOOK.SECTION}
-              label={FEED_WORDS.NEEDS_YOUR_LOOK}
-              count={sectionCount(fresh)}
-              fold={foldOf(FEED_SECTION.NEW)}
-            >
-              {cardsIn(FEED_SECTION.NEW, fresh)}
-            </GroupHeader>
-          </ReplayUnmask>
         )}
         {earlier.length === 0 ? null : (
-          <ReplayUnmask>
-            <GroupHeader
-              look={GROUP_LOOK.SECTION}
-              label={FEED_WORDS.EARLIER}
-              count={sectionCount(earlier)}
-              fold={foldOf(FEED_SECTION.EARLIER)}
-            >
-              {cardsIn(FEED_SECTION.EARLIER, earlier)}
-            </GroupHeader>
-          </ReplayUnmask>
+          <GroupHeader
+            look={GROUP_LOOK.SECTION}
+            label={FEED_WORDS.EARLIER}
+            count={sectionCount(earlier)}
+            fold={foldOf(FEED_SECTION.EARLIER)}
+          >
+            {cardsIn(FEED_SECTION.EARLIER, earlier)}
+          </GroupHeader>
         )}
         {laidOut.handled.length === 0 ? null : (
-          <ReplayUnmask>
-            <GroupHeader
-              look={GROUP_LOOK.SECTION}
-              label={FEED_WORDS.HANDLED}
-              count={sectionCount(laidOut.handled)}
-              fold={foldOf(FEED_SECTION.HANDLED)}
-            >
-              <CardFoldsContext.Provider value={handledPlace}>
-                {cardsIn(FEED_SECTION.HANDLED, laidOut.handled)}
-              </CardFoldsContext.Provider>
-            </GroupHeader>
-          </ReplayUnmask>
+          <GroupHeader
+            look={GROUP_LOOK.SECTION}
+            label={FEED_WORDS.HANDLED}
+            count={sectionCount(laidOut.handled)}
+            fold={foldOf(FEED_SECTION.HANDLED)}
+          >
+            <CardFoldsContext.Provider value={handledPlace}>
+              {cardsIn(FEED_SECTION.HANDLED, laidOut.handled)}
+            </CardFoldsContext.Provider>
+          </GroupHeader>
         )}
       </div>
     </CardFoldsContext.Provider>
@@ -3223,7 +3225,7 @@ function useFeedTriage({
 }
 
 export interface InboxFeedProps {
-  tasks: TasksControl;
+  tasks: FeedTasks;
   agents: AgentsControl;
   groups: readonly InboxGroup<InboxAnyHolder>[];
   whole: ReadonlyMap<string, InboxItem>;
@@ -3880,19 +3882,17 @@ function OpenedFeed({
             className={`mx-auto flex min-h-full w-full max-w-page-measure flex-col px-list-inset pt-section-gap pb-list-inset`}
           >
             {readFailed ? (
-              <ReplayUnmask>
-                <ErrorState
-                  failure={unreadShown(FAILURE_SURFACE.INBOX_READ)}
-                  onRetry={onRetry}
-                  placement={
-                    ordered.entries.length === 0
-                      ? ERROR_STATE_PLACEMENT.CENTERED
-                      : ERROR_STATE_PLACEMENT.ROWS
-                  }
-                >
-                  {INBOX_NOT_READ}
-                </ErrorState>
-              </ReplayUnmask>
+              <ErrorState
+                failure={unreadShown(FAILURE_SURFACE.INBOX_READ)}
+                onRetry={onRetry}
+                placement={
+                  ordered.entries.length === 0
+                    ? ERROR_STATE_PLACEMENT.CENTERED
+                    : ERROR_STATE_PLACEMENT.ROWS
+                }
+              >
+                {INBOX_NOT_READ}
+              </ErrorState>
             ) : null}
             {waiting && !readFailed ? (
               <InboxFeedSkeleton />
@@ -3930,26 +3930,22 @@ function OpenedFeed({
               </FeedViewReadsProvider>
             )}
             {inboxOlder.onRetry === undefined ? null : (
-              <ReplayUnmask>
-                <ErrorState
-                  failure={unreadShown(FAILURE_SURFACE.INBOX_READ)}
-                  onRetry={inboxOlder.onRetry}
-                  placement={ERROR_STATE_PLACEMENT.ROWS}
-                >
-                  {FEED_WORDS.HANDLED_NOT_READ}
-                </ErrorState>
-              </ReplayUnmask>
+              <ErrorState
+                failure={unreadShown(FAILURE_SURFACE.INBOX_READ)}
+                onRetry={inboxOlder.onRetry}
+                placement={ERROR_STATE_PLACEMENT.ROWS}
+              >
+                {FEED_WORDS.HANDLED_NOT_READ}
+              </ErrorState>
             )}
             {olderFailed && olderThreads !== undefined ? (
-              <ReplayUnmask>
-                <ErrorState
-                  failure={unreadShown(FAILURE_SURFACE.INBOX_READ)}
-                  onRetry={olderThreads}
-                  placement={ERROR_STATE_PLACEMENT.ROWS}
-                >
-                  {FEED_WORDS.OLDER_NOT_READ}
-                </ErrorState>
-              </ReplayUnmask>
+              <ErrorState
+                failure={unreadShown(FAILURE_SURFACE.INBOX_READ)}
+                onRetry={olderThreads}
+                placement={ERROR_STATE_PLACEMENT.ROWS}
+              >
+                {FEED_WORDS.OLDER_NOT_READ}
+              </ErrorState>
             ) : null}
           </div>
         </div>
@@ -4000,7 +3996,7 @@ export function ManagerInboxFeed({
   onFeedKeys,
   head,
 }: {
-  tasks: TasksControl;
+  tasks: FeedTasks;
   agents: AgentsControl;
   focus?: string | undefined;
   keysAside: boolean;
@@ -4052,7 +4048,7 @@ export function PinnedThreadCards({
   scroller,
   shown,
 }: {
-  tasks: TasksControl;
+  tasks: FeedTasks;
   agents: AgentsControl;
   inbox: Pick<HeldTaskInboxControl, "board">;
   holder: InboxAnyHolder;
@@ -4188,7 +4184,7 @@ export function ThreadDoneKey({
   root,
   keys,
 }: {
-  tasks: TasksControl;
+  tasks: FeedTasks;
   agents: AgentsControl;
   inbox: Pick<HeldTaskInboxControl, "board">;
   holder: InboxAnyHolder;
@@ -4220,7 +4216,7 @@ export function FeedThreadDoneKey({
   tab,
   keys,
 }: {
-  tasks: TasksControl;
+  tasks: FeedTasks;
   agents: AgentsControl;
   groups: readonly InboxGroup<InboxAnyHolder>[];
   workspaceId: string | undefined;
@@ -4254,7 +4250,7 @@ function GroupsDoneKey({
   holds,
   keys,
 }: {
-  tasks: TasksControl;
+  tasks: FeedTasks;
   agents: AgentsControl;
   groups: readonly InboxGroup<InboxAnyHolder>[];
   managerId: string | undefined;

@@ -6,6 +6,7 @@ import { MANAGER_CHAT_AUTHOR } from "@repo/features/manager-chat-live";
 import { and, eq } from "drizzle-orm";
 import { Effect, Option } from "effect";
 import { Database } from "../../core/query.js";
+import { memberDb } from "../../core/scoped-db.js";
 import { inboxItem } from "../../schemas/inbox.js";
 import { inboxMessage } from "../../schemas/inbox-message.js";
 import { voiceCallTable } from "../../schemas/voice-call.js";
@@ -27,6 +28,7 @@ import {
   type ManagerChatWrite,
   readManagerChatMessage,
   readManagerChatThread,
+  readPictureChatThread,
   settleManagerChatLines,
   writeManagerChatMessage,
 } from "../manager-chat-messages.js";
@@ -60,7 +62,7 @@ it.layer(getTestDB())("a Manager's chat", (it) => {
       const manager = yield* openManagerAgent(owner, workspaceId);
 
       yield* writeManagerChatMessage(
-        owner,
+        yield* memberDb(owner),
         said(manager.id, {
           authorKind: MANAGER_CHAT_AUTHOR.PERSON,
           authorUserId: owner,
@@ -69,7 +71,7 @@ it.layer(getTestDB())("a Manager's chat", (it) => {
         }),
       );
       yield* writeManagerChatMessage(
-        owner,
+        yield* memberDb(owner),
         said(manager.id, { id: "0f0f0f0f", text: "Save this to memory?", inReplyTo: "a1b2c3d4" }),
       );
 
@@ -81,10 +83,21 @@ it.layer(getTestDB())("a Manager's chat", (it) => {
         .set({ itemId: askId })
         .where(and(eq(inboxMessage.agentId, manager.id), eq(inboxMessage.chatId, "0f0f0f0f")));
 
-      const byTeammate = yield* deleteOwnManagerChatThread(teammate, manager.id, "a1b2c3d4");
-      const kept = yield* readManagerChatThread(owner, manager.id, "a1b2c3d4");
-      const byOwner = yield* deleteOwnManagerChatThread(owner, manager.id, "a1b2c3d4");
-      const left = yield* readManagerChatThread(owner, manager.id, "a1b2c3d4");
+      const byTeammate = yield* deleteOwnManagerChatThread(
+        yield* memberDb(teammate),
+        manager.id,
+        "a1b2c3d4",
+      );
+
+      const kept = yield* readManagerChatThread(yield* memberDb(owner), manager.id, "a1b2c3d4");
+
+      const byOwner = yield* deleteOwnManagerChatThread(
+        yield* memberDb(owner),
+        manager.id,
+        "a1b2c3d4",
+      );
+
+      const left = yield* readManagerChatThread(yield* memberDb(owner), manager.id, "a1b2c3d4");
 
       assert.deepEqual(
         { byTeammate, kept: kept.length, byOwner, left: left.length },
@@ -103,7 +116,10 @@ it.layer(getTestDB())("a Manager's chat", (it) => {
       const owner = yield* openAccount;
       const manager = yield* openManagerAgent(owner, yield* openWorkspace(owner));
       const picture = { id: "p1", mediaType: "image/png", caption: "The form", at: 12 };
-      yield* writeManagerChatMessage(owner, said(manager.id, { attachments: [picture] }));
+      yield* writeManagerChatMessage(
+        yield* memberDb(owner),
+        said(manager.id, { attachments: [picture] }),
+      );
 
       yield* editManagerSaid({
         userId: owner,
@@ -113,12 +129,47 @@ it.layer(getTestDB())("a Manager's chat", (it) => {
         now: NOW,
       });
 
-      const message = yield* readManagerChatMessage(owner, manager.id, "a1b2c3d4");
+      const message = yield* readManagerChatMessage(yield* memberDb(owner), manager.id, "a1b2c3d4");
 
       assert.deepEqual(
         Option.map(message, (each) => each.attachments),
         Option.some([{ id: "p1", mediaType: "image/png", caption: "The form" }]),
       );
+    }),
+  );
+
+  it.effect("a picture's thread is its first message's, and no other account reads it", () =>
+    Effect.gen(function* () {
+      const owner = yield* openAccount;
+      const manager = yield* openManagerAgent(owner, yield* openWorkspace(owner));
+      const stranger = yield* openAccount;
+      yield* openWorkspace(stranger);
+      const carrying = (id: string) => [{ id, mediaType: "image/png" }];
+
+      yield* writeManagerChatMessage(
+        yield* memberDb(owner),
+        said(manager.id, { attachments: carrying("top") }),
+      );
+      yield* writeManagerChatMessage(
+        yield* memberDb(owner),
+        said(manager.id, {
+          id: "0f0f0f0f",
+          inReplyTo: "a1b2c3d4",
+          attachments: carrying("reply"),
+        }),
+      );
+      yield* writeManagerChatMessage(
+        yield* memberDb(owner),
+        said(manager.id, { id: "1e1e1e1e", attachments: carrying("reply") }),
+      );
+
+      const read = (reader: string, picture: string) =>
+        Effect.flatMap(memberDb(reader), (db) => readPictureChatThread(db, manager.id, picture));
+
+      assert.deepEqual(yield* read(owner, "top"), Option.some("a1b2c3d4"));
+      assert.deepEqual(yield* read(owner, "reply"), Option.some("a1b2c3d4"));
+      assert.deepEqual(yield* read(owner, "elsewhere"), Option.none());
+      assert.deepEqual(yield* read(stranger, "reply"), Option.none());
     }),
   );
 
@@ -128,7 +179,7 @@ it.layer(getTestDB())("a Manager's chat", (it) => {
       const manager = yield* openManagerAgent(owner, yield* openWorkspace(owner));
       const stranger = yield* openAccount;
       yield* openWorkspace(stranger);
-      yield* writeManagerChatMessage(owner, said(manager.id, {}));
+      yield* writeManagerChatMessage(yield* memberDb(owner), said(manager.id, {}));
 
       const outcome = yield* editManagerSaid({
         userId: stranger,
@@ -138,7 +189,7 @@ it.layer(getTestDB())("a Manager's chat", (it) => {
         now: NOW,
       });
 
-      const message = yield* readManagerChatMessage(owner, manager.id, "a1b2c3d4");
+      const message = yield* readManagerChatMessage(yield* memberDb(owner), manager.id, "a1b2c3d4");
 
       assert.deepEqual(
         { status: outcome.status, text: Option.map(message, (each) => each.text) },
@@ -156,7 +207,7 @@ it.layer(getTestDB())("a Manager's chat", (it) => {
         const workspaceId = yield* openWorkspace(owner);
         const manager = yield* openManagerAgent(owner, workspaceId);
         const itemId = yield* openInboxItem(owner, workspaceId, null, manager.id, true);
-        const asked = yield* writeManagerChatMessage(owner, said(manager.id, {}));
+        const asked = yield* writeManagerChatMessage(yield* memberDb(owner), said(manager.id, {}));
         assert.equal(asked.status, MANAGER_CHAT_OUTCOME.DONE);
 
         const [reply] = yield* db
@@ -174,7 +225,7 @@ it.layer(getTestDB())("a Manager's chat", (it) => {
         const inboxMessageId = reply?.id ?? assert.fail("the reply was not written");
 
         yield* writeManagerChatMessage(
-          owner,
+          yield* memberDb(owner),
           said(manager.id, {
             id: "0f0f0f0f",
             authorKind: MANAGER_CHAT_AUTHOR.PERSON,
@@ -186,7 +237,7 @@ it.layer(getTestDB())("a Manager's chat", (it) => {
           }),
         );
 
-        yield* editManagerChatMessage(owner, {
+        yield* editManagerChatMessage(yield* memberDb(owner), {
           agentId: manager.id,
           messageId: "0f0f0f0f",
           text: "Looks good, ship it",
@@ -203,7 +254,7 @@ it.layer(getTestDB())("a Manager's chat", (it) => {
             ),
           );
 
-        const thread = yield* readManagerChatThread(owner, manager.id, "a1b2c3d4");
+        const thread = yield* readManagerChatThread(yield* memberDb(owner), manager.id, "a1b2c3d4");
 
         assert.deepEqual(
           {
@@ -228,7 +279,7 @@ it.layer(getTestDB())("a Manager's chat", (it) => {
       const workspaceId = yield* openWorkspace(owner);
       const manager = yield* openManagerAgent(owner, workspaceId);
       const itemId = yield* openInboxItem(owner, workspaceId, null, manager.id, true);
-      yield* writeManagerChatMessage(owner, said(manager.id, {}));
+      yield* writeManagerChatMessage(yield* memberDb(owner), said(manager.id, {}));
 
       const [reply] = yield* db
         .insert(inboxMessage)
@@ -245,12 +296,12 @@ it.layer(getTestDB())("a Manager's chat", (it) => {
       const inboxMessageId = reply?.id ?? assert.fail("the reply was not written");
 
       yield* writeManagerChatMessage(
-        owner,
+        yield* memberDb(owner),
         said(manager.id, { id: "1e1e1e1e", text: "Still on it", inReplyTo: "a1b2c3d4" }),
       );
 
       yield* writeManagerChatMessage(
-        owner,
+        yield* memberDb(owner),
         said(manager.id, {
           id: "0f0f0f0f",
           authorKind: MANAGER_CHAT_AUTHOR.PERSON,
@@ -262,7 +313,7 @@ it.layer(getTestDB())("a Manager's chat", (it) => {
         }),
       );
 
-      const thread = yield* readManagerChatThread(owner, manager.id, "a1b2c3d4");
+      const thread = yield* readManagerChatThread(yield* memberDb(owner), manager.id, "a1b2c3d4");
 
       assert.deepEqual(
         thread.map((message) => message.id),
@@ -284,14 +335,16 @@ it.layer(getTestDB())("a Manager's chat", (it) => {
         const callId = randomUUID();
 
         const line = (clientKey: string, text: string) =>
-          growManagerChatLine(owner, {
-            conversationId,
-            callId,
-            clientKey,
-            callerId: null,
-            text,
-            now: NOW,
-          });
+          Effect.flatMap(memberDb(owner), (db) =>
+            growManagerChatLine(db, {
+              conversationId,
+              callId,
+              clientKey,
+              callerId: null,
+              text,
+              now: NOW,
+            }),
+          );
 
         const growing = db
           .select({ clientKey: inboxMessage.clientKey, text: inboxMessage.text })

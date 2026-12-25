@@ -5,23 +5,33 @@ export const LAUNCH_STEP = {
   HOST_NAME: "host name",
   DRIVE_TO_DISK: "drive to disk",
   WORKSPACE_HANDOVER: "workspace handover",
+  BOOTSTRAP: "bootstrap",
   CHECKOUT: "checkout",
   REPOSITORY_COPY_START: "repository copy start",
   GITHUB_TOKEN: "github token",
+  RUNNER_CHECK: "runner check",
   RUNNER_UPLOAD: "runner upload",
   SKILLS_UPLOAD: "skills upload",
+  RUNNER_AND_SKILLS_UPLOAD: "runner and skills upload",
   READY_SCRIPT: "ready script",
   RUNNER_START: "runner start",
   FIRST_LINES: "first lines",
   LAUNCH: "launch",
 } as const;
 
-type LaunchStep = (typeof LAUNCH_STEP)[keyof typeof LAUNCH_STEP];
+export type LaunchStep = (typeof LAUNCH_STEP)[keyof typeof LAUNCH_STEP];
 
-const STEP_OUTCOME = { DONE: "done", FAILED: "failed" } as const;
+export const STEP_OUTCOME = { DONE: "done", FAILED: "failed" } as const;
 
 const outcomeOf = (exit: Exit.Exit<unknown, unknown>) =>
   Exit.isSuccess(exit) ? STEP_OUTCOME.DONE : STEP_OUTCOME.FAILED;
+
+type StepOutcome = (typeof STEP_OUTCOME)[keyof typeof STEP_OUTCOME];
+
+export const launchStepLogged = (step: LaunchStep, ms: number, outcome: StepOutcome) =>
+  Effect.logInfo(`launch step ${step}: ${ms} ms, ${outcome}`).pipe(
+    Effect.annotateLogs({ launchStep: step, ms, outcome }),
+  );
 
 export const launchStepTimed =
   (step: LaunchStep) =>
@@ -29,14 +39,9 @@ export const launchStepTimed =
     Effect.flatMap(Clock.currentTimeMillis, (startedAt) =>
       effect.pipe(
         Effect.onExit((exit) =>
-          Effect.gen(function* () {
-            const ms = (yield* Clock.currentTimeMillis) - startedAt;
-            const outcome = outcomeOf(exit);
-
-            yield* Effect.logInfo(`launch step ${step}: ${ms} ms, ${outcome}`).pipe(
-              Effect.annotateLogs({ launchStep: step, ms, outcome }),
-            );
-          }),
+          Effect.flatMap(Clock.currentTimeMillis, (endedAt) =>
+            launchStepLogged(step, endedAt - startedAt, outcomeOf(exit)),
+          ),
         ),
       ),
     );

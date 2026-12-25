@@ -5,7 +5,6 @@ import {
   ENTITY_KIND,
   type Entity,
   type EntityKind,
-  entityKindName,
   entityOfDestination,
   entityOfMention,
   entityWordHeard,
@@ -1291,16 +1290,6 @@ export function lineLinkCard(runs: readonly MarkdownRun[]): MarkdownChip | undef
   return LINK_CARD_KINDS.has(only.chip.entity) && only.chip.target.kind !== LINK_TARGET.NONE
     ? only.chip
     : undefined;
-}
-
-export function linkCardLine(chip: MarkdownChip): string {
-  if (chip.entity !== ENTITY_KIND.LINK || chip.target.kind !== LINK_TARGET.WEB) {
-    return entityKindName(chip.entity);
-  }
-
-  return URL.canParse(chip.target.href)
-    ? new URL(chip.target.href).host
-    : entityKindName(chip.entity);
 }
 
 export function heardLine(

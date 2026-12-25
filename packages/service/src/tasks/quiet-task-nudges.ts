@@ -1,3 +1,4 @@
+import { memberDb } from "@repo/database/core/scoped-db";
 import { readAgent } from "@repo/database/models/agent-store";
 import {
   claimedStallEscalation,
@@ -15,8 +16,7 @@ import {
   unansweredStalls,
 } from "@repo/database/models/task-stalls";
 import { readTaskHeader } from "@repo/database/models/task-store";
-import { APP_LINE_METADATA, storeWriter } from "@repo/database/models/writer";
-import { MESSAGE_SENDER } from "@repo/database/storage-vocabulary";
+import { APP_LINE, storeWriter } from "@repo/database/models/writer";
 import { agentName } from "@repo/features/model-label";
 import { Clock, Duration, Effect, Option } from "effect";
 import { routedSessions } from "../agents/coder-host/runtime-sessions.js";
@@ -79,7 +79,7 @@ function escalationText(stall: UnansweredStall, ownerName: string): string {
 const told = (message: QuietTaskMessage) =>
   Effect.gen(function* () {
     const agent = yield* readAgent(message.userId, message.agentId);
-    const reachable = yield* readTaskHeader(message.userId, message.taskId);
+    const reachable = yield* readTaskHeader(yield* memberDb(message.userId), message.taskId);
 
     if (Option.isNone(agent) || Option.isNone(reachable)) return false;
 
@@ -91,10 +91,7 @@ const told = (message: QuietTaskMessage) =>
       {
         text: message.text,
         clientKey: message.clientKey,
-        sender: { kind: MESSAGE_SENDER.APP },
-        metadata: APP_LINE_METADATA,
-        serverWords: "",
-        mentionWords: "",
+        ...APP_LINE,
       },
     ).pipe(
       Effect.as(true),

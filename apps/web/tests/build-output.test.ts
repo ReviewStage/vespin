@@ -1,20 +1,19 @@
 import assert from "node:assert/strict";
 import { execFile, spawnSync } from "node:child_process";
 import { existsSync, mkdtempSync } from "node:fs";
-import { readFile } from "node:fs/promises";
+import { readFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, relative } from "node:path";
 import { fileURLToPath } from "node:url";
 import { promisify } from "node:util";
 import { CLIENT_PLATFORM, clientHeaders } from "@repo/features/client-identity";
 import { build, type Metafile } from "esbuild";
-import { test } from "vitest";
+import { afterAll, test } from "vitest";
 import {
   type EmittedFunction,
   emitBuildOutput,
   functionDirectory,
   functionEntryPath,
-  HAND_WRITTEN_FUNCTIONS,
 } from "../server/build-output";
 import { bundledFunction, functionBundlePlan, nativeBinaryFiles } from "../server/function-bundles";
 import {
@@ -61,6 +60,14 @@ interface EmittedTree {
 
 let emittedTree: Promise<EmittedTree> | undefined;
 
+afterAll(async () => {
+  const tree = await emittedTree;
+
+  if (tree === undefined) return;
+  await rm(tree.outdir, { recursive: true, force: true });
+  await rm(tree.outputDirectory, { recursive: true, force: true });
+});
+
 function emitFromTask(): Promise<EmittedTree> {
   emittedTree ??= emitTree();
 
@@ -87,13 +94,6 @@ async function emitTree(): Promise<EmittedTree> {
         )),
       })),
     )),
-    ...(await Promise.all(
-      HAND_WRITTEN_FUNCTIONS.map(async (fn) => ({
-        path: fn.path,
-        contents: await readFile(join(WEB, fn.source)),
-        maxDuration: undefined,
-      })),
-    )),
   ];
 
   const paths = await emitBuildOutput({ outputDirectory, functions });
@@ -113,10 +113,7 @@ test("every planned function and every rewrite lands on a .func, and a queue's c
 }, async () => {
   const { outputDirectory, paths } = await emitFromTask();
   const functions = await webFunctions(WEB);
-  assert.deepEqual(
-    paths,
-    [...functions.map(functionPublicPath), ...HAND_WRITTEN_FUNCTIONS.map((fn) => fn.path)].sort(),
-  );
+  assert.deepEqual(paths, functions.map(functionPublicPath).sort());
 
   for (const rewrite of apiRewrites(functions)) {
     const destination = new URL(rewrite.dest, "http://localhost");

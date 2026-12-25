@@ -55,9 +55,10 @@ export const refreshStalePlanUsage = (userId: string, plans: readonly ProviderKe
   Effect.gen(function* () {
     const environment = Option.getOrUndefined(yield* Effect.serviceOption(HostedEnvironment));
     const keys = environment?.providerKeyEncryptionKeys;
-    const parsed = keys === undefined ? undefined : parseKeyRing(keys);
+    const parsed = parseKeyRing(keys);
 
-    if (parsed === undefined || Result.isFailure(parsed)) return false;
+    if (Result.isFailure(parsed)) return false;
+
     const ring = parsed.success;
     const now = yield* DateTime.nowAsDate;
     const since = new Date(now.getTime() - Duration.toMillis(PLAN_USAGE_FRESH));

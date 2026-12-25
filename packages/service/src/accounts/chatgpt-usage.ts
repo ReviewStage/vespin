@@ -18,6 +18,7 @@ import {
 import { DateTime, Duration, Effect, Option, Redacted, Schema } from "effect";
 import * as HttpClient from "effect/http/HttpClient";
 import * as HttpClientRequest from "effect/http/HttpClientRequest";
+import { FAN_OUT } from "../fan-out.js";
 import { logStoreFailure } from "../http/store-failure.js";
 import {
   CHATGPT_ACCESS,
@@ -217,16 +218,16 @@ const askAndLift = /* @__PURE__ */ Effect.fnUntraced(function* (
   const room = yield* askAndKeep(userId, ring, row, now);
 
   if (row.status !== PROVIDER_KEY_STATUS.LIMIT_REACHED || !room) return;
-  yield* setPlanStatus(
+  yield* setPlanStatus({
     userId,
-    PROVIDER_KEY_PROVIDER.OPENAI,
-    PROVIDER_KEY_KIND.CHATGPT_OAUTH,
-    PROVIDER_KEY_STATUS.VERIFIED,
-    undefined,
+    provider: PROVIDER_KEY_PROVIDER.OPENAI,
+    kind: PROVIDER_KEY_KIND.CHATGPT_OAUTH,
+    status: PROVIDER_KEY_STATUS.VERIFIED,
+    limitResetsAt: undefined,
+    savedBy: now,
     now,
-    now,
-    row.id,
-  );
+    subscriptionId: row.id,
+  });
 });
 
 const askDue = /* @__PURE__ */ Effect.fnUntraced(function* (
@@ -244,7 +245,7 @@ const askDue = /* @__PURE__ */ Effect.fnUntraced(function* (
         if (!(yield* claimPlanUsageAsk(userId, row.id, now, since))) return;
         yield* askAndKeep(userId, ring, row, now);
       }),
-    { concurrency: "unbounded", discard: true },
+    { concurrency: FAN_OUT.CHATGPT, discard: true },
   );
 });
 

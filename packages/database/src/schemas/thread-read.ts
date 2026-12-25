@@ -18,22 +18,11 @@ export const threadRead = pgTable(
     threadId: text("thread_id").notNull(),
     readThrough: timestamptz("read_through"),
     markedUnread: boolean("marked_unread").notNull().default(false),
-    remindAt: timestamptz("remind_at"),
-    remindThrough: timestamptz("remind_through"),
-    remindMessageId: text("remind_message_id"),
     doneThrough: timestamptz("done_through"),
   },
   (table) => [
     primaryKey({ columns: [table.userId, table.agentId, table.threadKind, table.threadId] }),
     index("thread_read_agent").on(table.agentId),
     check("thread_read_kind", sql`${table.threadKind} in (${literal(THREAD_KIND.MANAGER_CHAT)})`),
-    check(
-      "thread_read_reminder",
-      sql`(${table.remindAt} is null) = (${table.remindThrough} is null)`,
-    ),
-    check(
-      "thread_read_reminder_message",
-      sql`${table.remindMessageId} is null or ${table.remindAt} is not null`,
-    ),
   ],
 );

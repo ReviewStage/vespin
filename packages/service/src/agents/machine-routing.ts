@@ -1,4 +1,5 @@
-import { listAgentFollowers } from "@repo/database/models/agent-follower-store";
+import { type MemberDatabase, memberDb } from "@repo/database/core/scoped-db";
+import { AGENT_PLACE, agentPlaceOf } from "@repo/database/models/agent-place";
 import { MACHINE_LISTENER_FRESH_MS } from "@repo/database/models/device-store";
 import {
   type CommandMachine,
@@ -9,7 +10,7 @@ import {
 import { listTaskFollowers } from "@repo/database/models/task-follower-store";
 import type { TaskStoreEffect } from "@repo/database/models/task-store";
 import { turnAsker } from "@repo/database/models/turn-asker";
-import { readAccountNames } from "@repo/database/models/workspace-store";
+import { readAccountName } from "@repo/database/models/workspace-store";
 import type { ConversationTarget } from "@repo/database/models/writer";
 import { DEVICE_PLATFORM, type DevicePlatform } from "@repo/features/device-agent-wire";
 import {
@@ -23,6 +24,7 @@ import { cleanMachineName } from "@repo/features/machine-name";
 import { MACHINE_REFUSAL_NEXT } from "@repo/features/machine-refusal-words";
 import { PRODUCT_NAME } from "@repo/features/product-name";
 import { Clock, Duration, Effect, Option } from "effect";
+import { agentFollowersServed } from "../live/reads/agent-followers.js";
 
 export const ONLINE_WITHIN = Duration.millis(MACHINE_LISTENER_FRESH_MS);
 
@@ -73,11 +75,14 @@ function followersOf(routing: MachineRouting) {
   const none = (): readonly { readonly userId: string; readonly machines: boolean }[] => [];
 
   if (taskId !== null && workspaceId !== null) {
-    return Effect.map(listTaskFollowers(userId, taskId), Option.getOrElse(none));
+    return Effect.map(
+      Effect.flatMap(memberDb(userId), (db) => listTaskFollowers(db, taskId)),
+      Option.getOrElse(none),
+    );
   }
 
   if (managerId !== null) {
-    return Effect.map(listAgentFollowers(userId, managerId), Option.getOrElse(none));
+    return agentFollowersServed.read({ userId, input: managerId });
   }
 
   return Effect.succeed(none());
@@ -99,7 +104,7 @@ function peopleOf(routing: MachineRouting) {
     const starter = routing.starterId;
 
     if (
-      routing.deviceId !== null &&
+      agentPlaceOf(routing).kind === AGENT_PLACE.DEVICE &&
       starter !== null &&
       !people.some((person) => person.userId === starter)
     ) {
@@ -259,7 +264,7 @@ function needOf(
     );
 
     if (hasMac) return Option.none();
-    const name = (yield* readAccountNames([userId])).get(userId);
+    const name = yield* readAccountName(userId);
 
     return name === undefined ? Option.none() : Option.some({ owner: { userId, name } });
   });
@@ -403,19 +408,19 @@ export function defaultMachinesOf(
 }
 
 export function followerMachinesOf(
-  userId: string,
+  db: MemberDatabase,
   taskId: string,
-): TaskStoreEffect<readonly ListedMachine[]> {
+): TaskStoreEffect<Option.Option<readonly ListedMachine[]>> {
   return Effect.gen(function* () {
-    const followers = yield* listTaskFollowers(userId, taskId);
+    const followers = yield* listTaskFollowers(db, taskId);
 
-    if (Option.isNone(followers)) return [];
+    if (Option.isNone(followers)) return Option.none();
 
     const people = followers.value.map((follower) => ({
       userId: follower.userId,
       lets: follower.machines,
     }));
 
-    return (yield* machinesOfPeople(people)).map(listedOf);
+    return Option.some((yield* machinesOfPeople(people)).map(listedOf));
   });
 }

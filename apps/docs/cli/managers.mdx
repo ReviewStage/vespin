@@ -48,7 +48,7 @@ vespin manager create [flags] [<name>]
 | `--instructions, -F string` | Its standing instructions, from a file or - for stdin: what it owns and how it works, its first line saying what it owns |
 | `--model string` | The model it runs on, with `--effort` (default: your default) |
 | `--effort string` | The reasoning effort, with `--model` |
-| `--private` | Only you, and each `--member`, can open it and its tasks; it can't be made public later |
+| `--private` | Only you, and each `--member`, can open it and its tasks |
 | `--member string` | Someone else who can open it, by email, name, or account id, with `--private`; again for each |
 | `--cloud` | Run in the cloud |
 | `--on string` | Run on one of your devices, by its name or id |
@@ -68,7 +68,7 @@ It runs in the cloud unless you pass `--on`.
 
 ## vespin manager make-private
 
-Make a Manager private to its starter and you, for good (workspace owner or admin)
+Make a Manager private to its owner, the people added to it, and you
 
 ```sh
 vespin manager make-private [flags] <manager>
@@ -87,11 +87,9 @@ vespin manager make-private <id>
 vespin manager make-private <id> --yes
 ```
 
-Everyone else is unassigned, links to other tasks are removed, and its running turns stop.
-
 ## vespin manager members
 
-List who can open a private Manager, and add or remove a member
+List a Manager's owner and the people added to it, who can open it while it is private, and add or remove one
 
 ```sh
 vespin manager members [flags] <manager>
@@ -111,7 +109,7 @@ vespin manager members <id> -q
 
 ## vespin manager members add
 
-Add a member of the workspace to a private Manager
+Add a member of the workspace to a Manager, so they can open it while it is private
 
 ```sh
 vespin manager members add [flags] <manager> <member>
@@ -129,7 +127,7 @@ vespin manager members add <id> ada@example.com
 
 ## vespin manager members remove
 
-Remove a member from a private Manager, or leave it yourself; an owner who leaves hands it to its longest-standing member, and the last to leave archives it
+Remove someone added to a Manager, or leave it yourself; an owner who leaves a private one hands it to its longest-standing member, and the last to leave archives it
 
 ```sh
 vespin manager members remove [flags] <manager> <member>
@@ -151,7 +149,7 @@ vespin manager members remove <id> ada@example.com --yes
 
 ## vespin manager servers
 
-List which of its owner's MCP servers a private Manager may use, and set them
+List which of its owner's MCP servers a private Manager, or one that was private, may use, and set them
 
 ```sh
 vespin manager servers [flags] <manager>
@@ -168,7 +166,7 @@ vespin manager servers <id>
 
 ## vespin manager servers set
 
-Set which of your MCP servers a private Manager may use (owner only)
+Set which of your MCP servers a Manager may use (owner only)
 
 ```sh
 vespin manager servers set [flags] <manager> <servers>
@@ -189,7 +187,7 @@ vespin manager servers set <id> ""
 
 ## vespin manager env
 
-List a private Manager's own environment variables by name, with when each was last set; never a value
+List a Manager's own environment variables by name, with when each was last set; never a value
 
 ```sh
 vespin manager env [flags] <manager>
@@ -206,7 +204,7 @@ vespin manager env <id>
 
 ## vespin manager env set
 
-Set a variable a private Manager alone is handed in its sandbox, and not where it runs directly on a device; its value is read from stdin and never shown again
+Set a variable a Manager alone is handed in its sandbox, and not where it runs directly on a device; its value is read from stdin and never shown again
 
 ```sh
 vespin manager env set [flags] <manager> <name>
@@ -227,7 +225,7 @@ printf %s "$TOKEN" | vespin manager env set <id> BANK_TOKEN
 
 ## vespin manager env delete
 
-Delete one of a private Manager's own variables
+Delete one of a Manager's own variables
 
 ```sh
 vespin manager env delete [flags] <manager> <name>

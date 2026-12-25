@@ -32,7 +32,7 @@ import {
   useMenu,
 } from "@repo/ui";
 import { SmilePlusIcon } from "@repo/ui/icons";
-import { ReplayMask } from "@repo/ui/session-replay-marks";
+import { ReplayPrivate } from "@repo/ui/session-replay-marks";
 import { m } from "motion/react";
 import { useContext, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { useCoarsePointer } from "../coarse-pointer.js";
@@ -213,19 +213,17 @@ function SectionRows({
       };
 
   return (
-    <ReplayMask>
-      <AgentRun
-        tops={tops}
-        tasks={context.tasks}
-        shown={context.tasks.shown && context.inSight}
-        runs={context.runs}
-        drops={!folded}
-        onMove={move}
-        onDropOut={context.onDropAgent}
-        onCarried={context.onCarried}
-        folded={folded}
-      />
-    </ReplayMask>
+    <AgentRun
+      tops={tops}
+      tasks={context.tasks}
+      shown={context.tasks.shown && context.inSight}
+      runs={context.runs}
+      drops={!folded}
+      onMove={move}
+      onDropOut={context.onDropAgent}
+      onCarried={context.onCarried}
+      folded={folded}
+    />
   );
 }
 
@@ -353,7 +351,7 @@ function SidebarSection({
           phone,
         )}
         glyph={glyph}
-        label={<ReplayMask>{section.title}</ReplayMask>}
+        label={<ReplayPrivate>{section.title}</ReplayPrivate>}
         menuOpen={menu.open !== undefined}
         contextMenu={menu.contextMenu(ellipsis)}
         standing={
@@ -380,7 +378,6 @@ function SidebarSection({
       {menu.drawn === undefined ? null : (
         <ActionMenu
           label={`${section.title} actions`}
-          replayUnmasked
           menu={menu.drawn}
           groups={withRowMoves(groupsOfMenu, place)}
           onClose={menu.close}

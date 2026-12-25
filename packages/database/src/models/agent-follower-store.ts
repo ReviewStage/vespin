@@ -14,7 +14,7 @@ import { CURRENT_TXID, TxidRowSchema } from "../core/txid.js";
 import { agentTable } from "../schemas/agent.js";
 import { agentFollower } from "../schemas/agent-follower.js";
 import { member } from "../schemas/auth.js";
-import { agentVisibleTo } from "./workspace-store.js";
+import { agentReadableBy, agentVisibleTo } from "./workspace-store.js";
 
 export type AgentFollowerEffect<A, E = never> = Effect.Effect<
   A,
@@ -28,7 +28,6 @@ export interface AgentFollower {
   readonly userId: string;
   readonly owner: boolean;
   readonly machines: boolean;
-  readonly followedAt: number;
 }
 
 export interface AgentFollowersWritten {
@@ -61,7 +60,6 @@ const findReachableAgent = findRowOption({
           ownerId: agentTable.userId,
           ownerIsMember: sql<boolean>`${memberOfAgentWorkspace(agentTable.userId)}`,
           managerRole: agentTable.managerRole,
-          startedAt: agentTable.createdAt,
         })
         .from(agentTable)
         .where(and(eq(agentTable.id, agentId), isNull(agentTable.taskId), agentVisibleTo(userId)))
@@ -90,7 +88,6 @@ const findFollowers = findRows({
         .select({
           userId: agentFollower.userId,
           machines: agentFollower.machines,
-          followedAt: agentFollower.createdAt,
         })
         .from(agentFollower)
         .innerJoin(agentTable, eq(agentTable.id, agentFollower.agentId))
@@ -99,6 +96,7 @@ const findFollowers = findRows({
             eq(agentFollower.agentId, agentId),
             ne(agentFollower.userId, agentTable.userId),
             memberOfAgentWorkspace(agentFollower.userId),
+            agentReadableBy(agentFollower.userId),
           ),
         )
         .orderBy(asc(agentFollower.createdAt), asc(agentFollower.userId)),
@@ -155,7 +153,6 @@ function followersOf(agent: ReachedAgent): AgentFollowerEffect<readonly AgentFol
       userId: row.userId,
       owner: false,
       machines: row.machines,
-      followedAt: row.followedAt.getTime(),
     }));
 
     if (!agent.ownerIsMember) return others;
@@ -164,7 +161,6 @@ function followersOf(agent: ReachedAgent): AgentFollowerEffect<readonly AgentFol
       userId: agent.ownerId,
       owner: true,
       machines: true,
-      followedAt: agent.startedAt.getTime(),
     };
 
     return [owner, ...others];
@@ -181,19 +177,6 @@ function writtenOf(
       onSome: ({ txid }) => ({ followers, txid }),
     }),
   );
-}
-
-export function listAgentFollowers(
-  userId: string,
-  agentId: string,
-): AgentFollowerEffect<Option.Option<readonly AgentFollower[]>> {
-  return Effect.gen(function* () {
-    const reached = yield* findReachableAgent({ agentId, userId });
-
-    if (Option.isNone(reached)) return Option.none();
-
-    return Option.some(yield* followersOf(reached.value));
-  });
 }
 
 export function followAgent(

@@ -1,26 +1,18 @@
-import { namedServers } from "@repo/features/agent-servers-model";
-import { INTEGRATION_STATUS } from "@repo/features/integration-wire";
 import type { ReactNode, RefObject } from "react";
 import type {
   ComposerChip,
   ComposerEditorHandle,
   ComposerTrigger,
 } from "../description-editor/contract.js";
-import type { IntegrationStatuses } from "../integration-statuses.js";
 import type { BoxWords } from "./box-words.js";
 import type { ComposerFieldMentions } from "./composer-field.js";
-import { useCustomServers } from "./custom-servers.js";
-import { MentionNodeChip, pastedMentionNode } from "./mention-chip.js";
-import { MENTION_MENU_SIDE, type MentionMenuSide, useMentionPicker } from "./mention-picker.js";
-import { MentionedServers, type MentionedServersPlace } from "./server-card.js";
-import { useSkillOpener } from "./skill-chip.js";
-import { type ComposerCommands, type SkillSource, useSkillPicker } from "./skill-picker.js";
+import { MentionNodeChip } from "./mention-chip.js";
+import { MENTION_MENU_SIDE, type MentionMenuSide } from "./mention-picker.js";
+import { MentionedServers } from "./server-card.js";
+import type { ComposerCommands, SkillSource } from "./skill-picker.js";
 import { useTaskMentions } from "./task-mentions.js";
 import { DICTATION_PHASE, type DictationControl, useDictation } from "./use-dictation.js";
-import { useKnownNames } from "./use-known-names.js";
-import { useNumberedTaskIdOf } from "./use-link-standing.js";
-
-const NOTHING_OFF: readonly string[] = [];
+import { useWritingPickers, type WritingServers } from "./use-writing-pickers.js";
 
 interface PickedField {
   readonly skills: ReadonlySet<string>;
@@ -62,64 +54,25 @@ export function useComposerPickers({
   skills?: SkillSource | undefined;
   commands?: ComposerCommands | undefined;
   keywords: readonly string[];
-  servers?:
-    | {
-        readonly statuses: IntegrationStatuses;
-        readonly place: MentionedServersPlace;
-        readonly workspaceId?: string | undefined;
-      }
-    | undefined;
+  servers?: WritingServers | undefined;
   onNote: (note: string | undefined) => void;
   onLeave?: (() => void) | undefined;
   escapeClimbs?: boolean | undefined;
   side?: MentionMenuSide;
 }): ComposerPickers {
   const dictation = useDictation({ editor, keywords, onNote });
-  const openSkill = useSkillOpener();
+  const taskMentions = useTaskMentions();
 
-  const skillPicker = useSkillPicker({
+  const { skillPicker, mentionPicker, pasted } = useWritingPickers({
     editor,
     room,
     words,
-    source: skills,
-    onOpen: openSkill,
-    commands,
     side,
-  });
-
-  const custom = useCustomServers(NOTHING_OFF).switches;
-  const taskMentions = useTaskMentions();
-  const known = useKnownNames();
-  const taskIdOf = useNumberedTaskIdOf();
-
-  const mentionPicker = useMentionPicker({
-    source: taskMentions,
+    mentions: taskMentions,
     self,
-    skills:
-      skills === undefined
-        ? undefined
-        : {
-            known: skillPicker.known,
-            unread: skillPicker.unread,
-            ask: skillPicker.ask,
-            onChoose: (name) => editor.current?.chooseSkillAtMention(name),
-          },
-    servers:
-      servers === undefined
-        ? undefined
-        : [
-            ...namedServers({
-              statusOf: servers.statuses.statusOf,
-              accountsOf: servers.statuses.accountsOf,
-              standing: (status) => status === INTEGRATION_STATUS.CONNECTED,
-            }),
-            ...custom.map((server) => ({ connection: server.name, name: server.name })),
-          ],
-    macApps: servers !== undefined,
-    room,
-    side,
-    onChoose: (mention) => editor.current?.chooseMention(mention),
-    onRetype: (words) => editor.current?.retypeMention(words),
+    skills,
+    commands,
+    servers,
   });
 
   const onKey = (event: KeyboardEvent): boolean => {
@@ -170,15 +123,7 @@ export function useComposerPickers({
                   <MentionedServers value={servers.place}>{chip}</MentionedServers>
                 );
               },
-              pasted: (words) =>
-                taskMentions.doors.place === undefined
-                  ? undefined
-                  : pastedMentionNode(words, taskMentions.doors.place, {
-                      known,
-                      taskIdOf,
-                      taskId: taskMentions.holder?.taskId,
-                      text: taskMentions.text,
-                    }),
+              pasted,
             },
       children: (
         <>

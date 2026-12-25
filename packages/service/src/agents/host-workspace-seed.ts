@@ -38,10 +38,16 @@ import {
   COPY_HELD,
   COPY_OUTCOME,
   COPY_STATE,
+  type CopyPace,
   type CopyProgress,
+  copiesCleared,
   copiesStarted,
   copyCredentialsWritten,
+  copyPaced,
+  copyPaceFrom,
   copyProgress,
+  copyStalled,
+  prunedFolders,
   type RepositoryCopy,
 } from "./repository-copies.js";
 import { REPOSITORY_SANDBOX_CONTRACT } from "./repository-sandbox-contract.js";
@@ -77,14 +83,21 @@ const SEED_FAILURE = {
   UNREAD: "GitHub could not say whether the member reads it",
   DIED: "the copy stopped before it copied the repository",
   OVERRAN: "the copy ran past six hours before it copied the repository",
+  STALLED: "the copy stopped making progress before it copied the repository",
   UNREPORTED: "the copy finished without saying how the repository went",
   UNSAID: "git said nothing",
 } as const;
 
-function unfinishedFailure(state: CopyProgress["state"], overran: boolean): string {
+function unfinishedFailure(
+  state: CopyProgress["state"],
+  overran: boolean,
+  stalled: boolean,
+): string {
   if (state === COPY_STATE.DONE) return SEED_FAILURE.UNREPORTED;
 
-  return overran ? SEED_FAILURE.OVERRAN : SEED_FAILURE.DIED;
+  if (overran) return SEED_FAILURE.OVERRAN;
+
+  return stalled ? SEED_FAILURE.STALLED : SEED_FAILURE.DIED;
 }
 
 export interface SeedBuilder extends HostWorkspaceSeedKey {
@@ -108,6 +121,7 @@ export interface SeedRound {
   readonly copies: readonly SeedCopy[];
   readonly startedAt: number;
   readonly credentialsAt: number;
+  readonly pace?: CopyPace;
   readonly landed: readonly string[];
   readonly settled: readonly string[];
   readonly done: boolean;
@@ -194,18 +208,12 @@ const failuresRecorded = (
     yield* Effect.logWarning(`a Mac's workspace seed misses ${failures.length} repositories`);
   });
 
-const PRUNE_SCRIPT = [
-  "set -e",
-  'printf "%s\\n" "$@" | while IFS= read -r folder; do [ -n "$folder" ] && rm -rf -- "$folder"; done',
-].join("\n");
-
 const prunedIn = (api: SandboxService, place: SandboxRunning, folders: readonly string[]) =>
   Effect.gen(function* () {
     if (folders.length === 0) return;
 
     const ran = yield* api.run(place, {
-      command: "bash",
-      args: ["-c", PRUNE_SCRIPT, "prune", ...folders],
+      ...prunedFolders(folders),
       cwd: REPOSITORY_SANDBOX_CONTRACT.PATH.SEED,
     });
 
@@ -375,6 +383,7 @@ export const seedRoundStarted = Effect.fn("web/seedRoundStarted")(function* (bui
     copies,
     startedAt: now,
     credentialsAt: now,
+    pace: copyPaceFrom(now),
     landed: [],
     settled: [],
     done: false,
@@ -401,14 +410,26 @@ export const seedRoundPolled = Effect.fn("web/seedRoundPolled")(function* (
 
   yield* keptUp(builder);
   const now = (yield* DateTime.nowAsDate).getTime();
-  const renewed = now - round.credentialsAt >= Duration.toMillis(HOST_SEED.RENEW_AFTER);
+  const due = now - round.credentialsAt >= Duration.toMillis(HOST_SEED.RENEW_AFTER);
+  const minted = due ? yield* credentialsOf(builder.organizationId, round.copies) : undefined;
+  const renewed = minted !== undefined && minted.unreached.length === 0;
 
-  if (renewed) {
-    const { reached } = yield* credentialsOf(builder.organizationId, round.copies);
-    yield* copyCredentialsWritten(api, runningOf(builder), round.run, cloneCredentials(reached));
+  if (minted !== undefined && minted.reached.length > 0) {
+    yield* copyCredentialsWritten(
+      api,
+      runningOf(builder),
+      round.run,
+      cloneCredentials(minted.reached),
+    );
   }
 
-  const progress = yield* copyProgress(api, runningOf(builder), round.run);
+  const progress = yield* copyProgress(
+    api,
+    runningOf(builder),
+    round.run,
+    REPOSITORY_SANDBOX_CONTRACT.PATH.SEED,
+  );
+
   const copying = new Set(round.copies.map((copy) => copy.folder));
   const settledBefore = new Set(round.settled);
 
@@ -427,7 +448,9 @@ export const seedRoundPolled = Effect.fn("web/seedRoundPolled")(function* (
 
   const settled = new Set([...round.settled, ...fresh.map((each) => each.folder)]);
   const overran = now - round.startedAt >= Duration.toMillis(HOST_SEED.ROUND_LIMIT);
-  const ended = progress.state !== COPY_STATE.RUNNING || overran;
+  const pace = copyPaced(round.pace ?? copyPaceFrom(now), progress, now);
+  const stalled = progress.state === COPY_STATE.RUNNING && copyStalled(pace, now);
+  const ended = progress.state !== COPY_STATE.RUNNING || overran || stalled;
 
   if (ended) {
     yield* failuresRecorded(
@@ -438,16 +461,19 @@ export const seedRoundPolled = Effect.fn("web/seedRoundPolled")(function* (
           : [
               {
                 repository: copy.folder,
-                failure: unfinishedFailure(progress.state, overran),
+                failure: unfinishedFailure(progress.state, overran, stalled),
               },
             ],
       ),
     );
   }
 
+  if (overran || stalled) yield* copiesCleared(api, runningOf(builder));
+
   return {
     ...round,
     credentialsAt: renewed ? now : round.credentialsAt,
+    pace,
     landed: [
       ...round.landed,
       ...fresh.flatMap((each) => (each.outcome === COPY_OUTCOME.LANDED ? [each.folder] : [])),
@@ -504,9 +530,10 @@ export const seedBuildClosed = Effect.fn("web/seedBuildClosed")(function* (
 
   const landed = round?.landed ?? [];
   const up = UP_STATUSES.has(standing.status) && standing.running === builder.running;
+  const finished = round === null || (round.done && !round.unfinished);
 
   const kept =
-    up && round?.unfinished !== true && (landed.length > 0 || builder.pruned)
+    up && finished && (landed.length > 0 || builder.pruned)
       ? yield* published(builder, landed).pipe(
           Effect.onError(() => Effect.ignore(api.delete(builder.name))),
         )

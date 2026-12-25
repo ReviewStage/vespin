@@ -78,7 +78,6 @@ import {
   useAgentMedia,
   useAgentTranscript,
   useCardManagerChat,
-  useFollowedAgent,
   useHeldTranscript,
   useManagerChat,
   useManagerChatThread,
@@ -122,6 +121,7 @@ import { openInSafari, useOpenLink } from "../open-link.js";
 import { useSurfaceOpen } from "../surface-open.js";
 import { useOnOwnTab } from "../tab-route.js";
 import { LinkWorkspace } from "../tasks/link-standings.js";
+import { useAgentRow } from "../tasks/task-windows.js";
 import { useChipPullRequests } from "../tasks/use-chip-pull-requests.js";
 import { useBarRoom } from "../use-bar-room.js";
 import { useDictation } from "../use-dictation.js";
@@ -140,12 +140,6 @@ const TEST_IDS = { FIELD: "thread-composer-field", ATTACH: "thread-composer-atta
 const CARD_TEST_IDS = {
   field: "feed-card-composer-field",
   add: "feed-card-composer-attach",
-} as const;
-
-const READ_WORDS = {
-  READING: "Loading the thread",
-  FAILED: "Couldn't load the thread.",
-  RETRY: TRY_AGAIN_WORDS,
 } as const;
 
 function ChatThreadComposer({
@@ -212,7 +206,7 @@ export function ChatThreadBox({
   readonly root: string;
   readonly onSent?: (() => void) | undefined;
 }) {
-  const agent = useFollowedAgent(agentId);
+  const agent = useAgentRow(agentId);
   const { data: readerId } = useQuery({ ...appStateQuery, select: selectInboxReader });
   const onUnarchive = useUnarchive(agentId, useShownAgent(agentId));
   const transcript = useHeldTranscript(agentId)?.rows;
@@ -282,6 +276,11 @@ function ManagerThreadComposerArea({
   useEffect(() => {
     editMessage.current = composer.editMessage;
     undeliveredActs.current = composer.undelivered;
+
+    return () => {
+      editMessage.current = undefined;
+      undeliveredActs.current = undefined;
+    };
   }, [editMessage, composer.editMessage, undeliveredActs, composer.undelivered]);
 
   if (ask === undefined || composer.answering !== undefined) {
@@ -315,7 +314,7 @@ export function ManagerThread({
   const barRoom = useBarRoom();
   const router = useRouter();
   const onOwnTab = useOnOwnTab();
-  const agent = useFollowedAgent(id);
+  const agent = useAgentRow(id);
   const shown = useShownAgent(id);
   const onUnarchive = useUnarchive(id, shown);
   const { data: readerId } = useQuery({ ...appStateQuery, select: selectInboxReader });
@@ -533,10 +532,7 @@ export function ManagerThread({
     [markThreadUnread, markedFrom],
   );
 
-  const askLinks = useMemo(
-    () => ({ repository: agent?.repository ?? null, openLink }),
-    [agent?.repository, openLink],
-  );
+  const askLinks = useMemo(() => ({ repository: null, openLink }), [openLink]);
 
   const askDrawing = useChatAskDrawing({
     agentId: id,
@@ -770,13 +766,13 @@ export function ManagerThread({
   const empty = gone
     ? { title: CHAT_THREAD_WORDS.GONE, symbol: GLYPH.THREAD }
     : {
-        title: failed ? READ_WORDS.FAILED : READ_WORDS.READING,
+        title: failed ? CHAT_THREAD_WORDS.FAILED : CHAT_THREAD_WORDS.READING,
         symbol: failed ? GLYPH.FAILED : GLYPH.THREAD,
         loading: !failed,
         readFailed: failed,
         action: failed
           ? {
-              label: READ_WORDS.RETRY,
+              label: TRY_AGAIN_WORDS,
               look: BUTTON_LOOK.BORDERED,
               onPress: retryThread,
             }
@@ -818,7 +814,7 @@ export function ManagerThread({
                 reveal={reveal}
                 gaps={gapReads}
                 sending={ownSending}
-                repository={agent?.repository}
+                repository={null}
                 onOpenLink={openLink}
                 onToggle={(item) => setToggles((was) => toggledAt(was, item))}
                 onOpenPage={(item) =>

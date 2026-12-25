@@ -1,5 +1,5 @@
+import type { RecordSurfaceEvent } from "@repo/features/analytics";
 import { TASKS_READ } from "@repo/features/tasks-view";
-import type { AppBridge } from "@repo/host/bridge";
 import type { ActPortClient } from "@repo/host/contract";
 import type { InboxRowsSource } from "@repo/host/inbox-rows";
 import { type ReadWindow, readWindow } from "@repo/host/read-window";
@@ -51,33 +51,13 @@ import {
   onNetworkChanged,
 } from "./device-seams.js";
 import { failedHostStart } from "./host-start-failure.js";
+import { InboxRowsContext } from "./inbox-rows-context.js";
 import {
   launchBusyAccount,
   launchBusyAccountOrigin,
-  launchDescriptionDiagram,
-  launchDueReminder,
-  launchEmptyTasks,
   launchFixtureProfile,
-  launchFlipMarks,
-  launchHoldsTasksRead,
-  launchInboxLate,
-  launchInboxStored,
-  launchLandManagerChat,
-  launchLandRows,
-  launchLandThreads,
-  launchLongLists,
-  launchMachineAsk,
-  launchMediaOrigin,
-  launchNoChiefOfStaff,
-  launchPullRequestChips,
-  launchQueuedAnswers,
-  launchRefusesWrites,
-  launchResetCredits,
-  launchSetupOwed,
-  launchStreamTurn,
+  launchFixtureScenario,
   launchStubsAuthServer,
-  launchUnsentSends,
-  launchUpdateNeeded,
 } from "./launch-arguments.js";
 import {
   type HostFollow,
@@ -92,7 +72,7 @@ const UNVERSIONED = "0.0.0";
 
 export const APP_VERSION = Constants.expoConfig?.version ?? UNVERSIONED;
 
-export type HostCount = AppBridge["recordSurfaceEvent"];
+export type HostCount = RecordSurfaceEvent;
 
 type Standing =
   | {
@@ -112,16 +92,6 @@ const HostFollows = createContext<HostFollow | undefined>(undefined);
 const HostCounts = createContext<HostCount | undefined>(undefined);
 
 const TaskListCollectionsContext = createContext<TaskListCollections | undefined>(undefined);
-
-const InboxRowsContext = createContext<InboxRowsSource | undefined>(undefined);
-
-export function useInboxRowsSource(): InboxRowsSource {
-  const source = useContext(InboxRowsContext);
-
-  if (source === undefined) throw new Error("A screen read the Inbox outside the host's provider.");
-
-  return source;
-}
 
 export function useHostActs(): ActPortClient {
   const acts = useContext(HostActs);
@@ -385,28 +355,7 @@ async function launchOptions(): Promise<MobileHostStartOptions> {
   const base = {
     errorReporting: crashReportsErrorReporting,
     fixture: launchFixtureProfile(),
-    fixtureUpdateNeeded: launchUpdateNeeded(),
-    fixtureMachineAsk: launchMachineAsk(),
-    fixtureSetupOwed: launchSetupOwed(),
-    fixtureEmptyTasks: launchEmptyTasks(),
-    fixtureNoChiefOfStaff: launchNoChiefOfStaff(),
-    fixtureDueReminder: launchDueReminder(),
-    fixturePullRequestChips: launchPullRequestChips(),
-    fixtureLandThreads: launchLandThreads(),
-    fixtureLandManagerChat: launchLandManagerChat(),
-    fixtureLongLists: launchLongLists(),
-    fixtureLandRows: launchLandRows(),
-    fixtureFlipMarks: launchFlipMarks(),
-    fixtureInboxStored: launchInboxStored(),
-    fixtureInboxLate: launchInboxLate(),
-    fixtureQueuedAnswers: launchQueuedAnswers(),
-    fixtureUnsentSends: launchUnsentSends(),
-    fixtureHoldTasksRead: launchHoldsTasksRead(),
-    fixtureResetCredits: launchResetCredits(),
-    fixtureDescriptionDiagram: launchDescriptionDiagram(),
-    fixtureRefusesWrites: launchRefusesWrites(),
-    fixtureMediaOrigin: launchMediaOrigin(),
-    fixtureStreamTurn: launchStreamTurn(),
+    fixtureScenario: launchFixtureScenario(),
     appVersion: APP_VERSION,
     stateRoot: hostStateRoot(),
   };
@@ -530,7 +479,7 @@ export function HostProvider({ children }: { readonly children: ReactNode }) {
                   taskList: following.taskList,
                   acts: host.acts,
                   follow: host.follow,
-                  count: host.bridge.recordSurfaceEvent,
+                  count: host.count,
                   inboxRows: host.inboxRows,
                 },
           );

@@ -178,6 +178,8 @@ function deferred<Value = void>() {
 
 function sessionFixture(overrides?: {
   readonly setAudioActive?: (active: boolean) => Promise<void>;
+  readonly microphoneGranted?: boolean;
+  readonly createRecorder?: () => void;
   readonly prepare?: () => Promise<void>;
   readonly transcribe?: (
     uri: string,
@@ -193,8 +195,8 @@ function sessionFixture(overrides?: {
   const audio = createDictationAudioCoordinator(seam);
 
   const permission = createDictationPermissionCache({
-    getPermission: async () => ({ granted: true }),
-    requestPermission: async () => ({ granted: true }),
+    getPermission: async () => ({ granted: overrides?.microphoneGranted ?? true }),
+    requestPermission: async () => ({ granted: overrides?.microphoneGranted ?? true }),
   });
 
   let isRecording = false;
@@ -205,6 +207,7 @@ function sessionFixture(overrides?: {
   const buzzes: DictationBuzz[] = [];
   const words: string[] = [];
   const notes: Array<string | undefined> = [];
+  const recorderEvents: string[] = [];
 
   const recorder: DictationRecorderSeam & { readonly isRecording: boolean } = {
     get isRecording() {
@@ -224,12 +227,19 @@ function sessionFixture(overrides?: {
     stop: async () => {
       isRecording = false;
     },
+    getStatus: () => ({ metering: -20 }),
+    release: () => recorderEvents.push("released"),
   };
 
   const session = createDictationSession({
     audio,
     permission,
-    recorder,
+    createRecorder: () => {
+      overrides?.createRecorder?.();
+      recorderEvents.push("created");
+
+      return recorder;
+    },
     maxDurationMs: 60_000,
     autoStopMs: 59_000,
     notes: {
@@ -248,8 +258,92 @@ function sessionFixture(overrides?: {
     onError: () => undefined,
   });
 
-  return { session, permission, steps, phases, buzzes, words, notes, dropped, recorder };
+  return {
+    session,
+    permission,
+    steps,
+    phases,
+    buzzes,
+    words,
+    notes,
+    dropped,
+    recorder,
+    recorderEvents,
+  };
 }
+
+it("does not create a recorder while idle or when microphone access is denied", async () => {
+  const idle = sessionFixture();
+  await idle.permission.warm();
+  expect(idle.session.readPower()).toBeUndefined();
+  await idle.session.dispose();
+  expect(idle.recorderEvents).toEqual([]);
+
+  const denied = sessionFixture({ microphoneGranted: false });
+  await denied.session.start();
+  expect(denied.notes.at(-1)).toBe("denied");
+  await denied.session.dispose();
+  expect(denied.recorderEvents).toEqual([]);
+});
+
+it("creates the recorder on first start, reuses it, and releases it after stopping on unmount", async () => {
+  const fixture = sessionFixture();
+  await fixture.permission.warm();
+  expect(fixture.recorderEvents).toEqual([]);
+
+  await fixture.session.start();
+  expect(fixture.session.readPower()).toBe(-20);
+  await fixture.session.finish();
+  expect(fixture.session.readPower()).toBeUndefined();
+  expect(fixture.words).toEqual(["Hello world"]);
+
+  await fixture.session.start();
+  expect(fixture.recorderEvents).toEqual(["created"]);
+  await fixture.session.dispose();
+  expect(fixture.recorder.isRecording).toBe(false);
+  expect(fixture.dropped).toEqual(["file:///clip-1.m4a", "file:///clip-2.m4a"]);
+  expect(fixture.steps.at(-1)).toEqual({ kind: "mode", mode: DICTATION_AUDIO_MODE.IDLE });
+  expect(fixture.recorderEvents).toEqual(["created", "released"]);
+});
+
+it("waits for an in-flight prepare before releasing the recorder on unmount", async () => {
+  const preparing = deferred();
+  const prepareGate = deferred();
+
+  const fixture = sessionFixture({
+    prepare: () => {
+      preparing.resolve();
+
+      return prepareGate.promise;
+    },
+  });
+
+  const starting = fixture.session.start();
+  await preparing.promise;
+  const disposing = fixture.session.dispose();
+  expect(fixture.recorderEvents).toEqual(["created"]);
+
+  prepareGate.resolve();
+  await Promise.all([starting, disposing]);
+  expect(fixture.recorder.isRecording).toBe(false);
+  expect(fixture.dropped).toEqual(["file:///clip-1.m4a"]);
+  expect(fixture.recorderEvents).toEqual(["created", "released"]);
+});
+
+it("shows the microphone error and releases audio if recorder creation fails", async () => {
+  const fixture = sessionFixture({
+    createRecorder: () => {
+      throw new Error("no input device");
+    },
+  });
+
+  await fixture.session.start();
+  expect(fixture.notes.at(-1)).toBe("mic-failed");
+  expect(fixture.phases.at(-1)).toBe(DICTATION_SESSION_PHASE.IDLE);
+  expect(fixture.steps.at(-1)).toEqual({ kind: "mode", mode: DICTATION_AUDIO_MODE.IDLE });
+  await fixture.session.dispose();
+  expect(fixture.recorderEvents).toEqual([]);
+});
 
 it("enters recording and fires haptic before prepareToRecordAsync resolves when permission is warmed", async () => {
   const prepareGate = deferred();

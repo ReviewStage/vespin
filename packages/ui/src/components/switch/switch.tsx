@@ -61,19 +61,6 @@ export function Switch({
   );
 }
 
-const LABELED_SWITCH =
-  "inline-flex items-center gap-icon-gap min-w-0 font-ui text-body cursor-press has-disabled:cursor-default";
-
-export function LabeledSwitch(props: SwitchProps): React.JSX.Element {
-  return (
-    // biome-ignore lint/a11y/noLabelWithoutControl: the switch inside is a native button, which the label's press reaches, which the rule cannot see through a component.
-    <label className={LABELED_SWITCH}>
-      <Switch {...props} />
-      <span className="min-w-0">{props.label}</span>
-    </label>
-  );
-}
-
 export function SwitchMark({ checked }: { checked: boolean }): React.JSX.Element {
   const state = checked ? { "data-checked": "" } : { "data-unchecked": "" };
 

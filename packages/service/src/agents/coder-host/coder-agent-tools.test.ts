@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { Database } from "@repo/database/core/query";
+import { memberDb } from "@repo/database/core/scoped-db";
 import { writeMemberPreferences } from "@repo/database/models/account-store";
 import { readAgentMessageReactions } from "@repo/database/models/agent-message-reactions";
 import {
@@ -19,7 +20,6 @@ import {
   readAutomation,
   recordAutomationRun,
 } from "@repo/database/models/automation-store";
-import { listRevisions } from "@repo/database/models/description-revisions";
 import { registerDevice, saveCommandDeviceSettings } from "@repo/database/models/device-store";
 import { queryManagerChat } from "@repo/database/models/manager-chat-messages";
 import { listManagerMembers } from "@repo/database/models/manager-member-store";
@@ -38,7 +38,7 @@ import { listTaskFollowers } from "@repo/database/models/task-follower-store";
 import { writePage } from "@repo/database/models/task-pages";
 import { listTaskSections, writeTaskSections } from "@repo/database/models/task-section-store";
 import {
-  createTask,
+  createTaskCommittedOnce,
   listTasks,
   readTask,
   readTaskHeader,
@@ -55,6 +55,7 @@ import { messages, turns } from "@repo/database/schemas/storage";
 import { task } from "@repo/database/schemas/task";
 import { CONVERSATION_RUNTIME, MESSAGE_SENDER } from "@repo/database/storage-vocabulary";
 import {
+  createTask,
   DEVICE_LAYOUT,
   joinWorkspace,
   leaveWorkspace,
@@ -145,6 +146,7 @@ import {
   SERVER_EVENT,
 } from "../../events/server-events.js";
 import { LINK_OUTCOME } from "../../github/github-installations.js";
+import { taskHistoryServed } from "../../live/reads/task-history.js";
 import { PageLinks } from "../../pages/page-links.js";
 import {
   type ModelCatalog,
@@ -171,6 +173,7 @@ import {
 } from "../../testing/integration-connect.js";
 import { LOCAL_AGENT_ENVIRONMENT } from "../../testing/local-agent.js";
 import { openedOnBoot, scriptedHarness } from "../../testing/native-harness-fake.js";
+import { LinearApp, linearAppService } from "../../triggers/linear/linear-app-config.js";
 import { SentryApp, sentryAppService } from "../../triggers/sentry/sentry-app-config.js";
 import {
   AGENT_CALLER,
@@ -187,6 +190,7 @@ import {
 import { PUBLIC_READ_ONLY } from "../answer-reach.js";
 import { AUTOMATION_TOOL_REFUSAL } from "../automation-tools.js";
 import { AgentBrowser } from "../browser/agent-browser.js";
+import { calledId } from "../called-id.js";
 import { SandboxDesktop } from "../desktop/sandbox-desktop.js";
 import { NEW_MEMORY } from "../memory-tools.js";
 import { agentLinePreviewOf } from "../message-quotes.js";
@@ -543,6 +547,7 @@ const UNREACHED = Layer.mergeAll(
   LOCAL_AGENT_ENVIRONMENT,
   Layer.succeed(SlackBot, slackBotOver(undefined)),
   Layer.succeed(SlackApp, slackAppService(undefined, [])),
+  Layer.succeed(LinearApp, linearAppService(undefined, [])),
 );
 
 function callAsAgent(
@@ -1143,14 +1148,19 @@ test("a Manager on a turn a teammate opened acts as its own starter: the agent i
   );
 
   assert.ok(isRecord(made.task) && isWireString(made.task.id), JSON.stringify(made));
-  const stored = Option.getOrThrow(await database.run(readTask(owner, made.task.id)));
+  const madeId = made.task.id;
+
+  const stored = Option.getOrThrow(
+    await database.run(Effect.flatMap(memberDb(owner), (db) => readTask(db, madeId))),
+  );
+
   assert.deepEqual(
     [stored.ownerId, stored.task.assignee?.userId],
     [owner, agents.teammates.userId],
   );
 
   const teammateFollowers = Option.getOrThrow(
-    await database.run(listTaskFollowers(owner, made.task.id)),
+    await database.run(Effect.flatMap(memberDb(owner), (db) => listTaskFollowers(db, madeId))),
   );
 
   expect(teammateFollowers.map(({ userId }) => userId)).toEqual([agents.teammates.userId]);
@@ -1172,12 +1182,16 @@ test("a Manager on a turn a teammate opened acts as its own starter: the agent i
 
   if (slackGuestTaskId === undefined) return;
 
-  const storedSlackGuest = Option.getOrThrow(await database.run(readTask(owner, slackGuestTaskId)));
+  const storedSlackGuest = Option.getOrThrow(
+    await database.run(Effect.flatMap(memberDb(owner), (db) => readTask(db, slackGuestTaskId))),
+  );
 
   expect(storedSlackGuest.task.assignee).toBeUndefined();
 
   const slackGuestFollowers = Option.getOrThrow(
-    await database.run(listTaskFollowers(owner, slackGuestTaskId)),
+    await database.run(
+      Effect.flatMap(memberDb(owner), (db) => listTaskFollowers(db, slackGuestTaskId)),
+    ),
   );
 
   expect(slackGuestFollowers).toEqual([]);
@@ -1316,6 +1330,67 @@ test("a worker a Manager starts naming no permission mode inherits the Manager's
   );
 
   expect((await storedStart(owner, fromAsk)).permissionMode).toBe(AGENT_PERMISSION_MODE.ASK);
+});
+
+test("start_agent without model resolves to the member's default model for both Managers and coding agents, while allowing explicit model overrides", async () => {
+  const { workspaceId, plans: tasks, agents } = await openWorkspaces();
+  const owner = agents.caller.userId;
+  const manager = await managerOn(owner, workspaceId);
+  const agentSessions = await fakeCoderSessions(workspaceId);
+  const managerCall = await peerCaller(hostOf(), manager, agentSessions.services);
+  const workerCall = await peerCaller(hostOf(), agents.caller, agentSessions.services);
+
+  const defaultModel = "cursor/grok-4.7";
+
+  await database.run(
+    writeMemberPreferences(owner, workspaceId, {
+      agent: { model: defaultModel, effort: "high" },
+    }),
+  );
+
+  const managerOmitted = await managerCall(
+    AGENT_TOOL.START_AGENT,
+    {
+      runsOn: IN_THE_CLOUD,
+      taskId: tasks.invitations,
+      branch: DEFAULT_BRANCH,
+      prompt: "Use the developer's configured default model.",
+    },
+    "manager-default-model",
+  );
+
+  const managerOmittedStored = await storedStart(owner, managerOmitted);
+  expect([managerOmittedStored.model, managerOmittedStored.effort]).toEqual([defaultModel, "high"]);
+
+  const workerOmitted = await workerCall(
+    AGENT_TOOL.START_AGENT,
+    {
+      runsOn: IN_THE_CLOUD,
+      taskId: tasks.invitations,
+      branch: DEFAULT_BRANCH,
+      prompt: "Worker omitting model also uses the member's configured default model.",
+    },
+    "worker-default-model",
+  );
+
+  const workerOmittedStored = await storedStart(owner, workerOmitted);
+  expect([workerOmittedStored.model, workerOmittedStored.effort]).toEqual([defaultModel, "high"]);
+
+  const managerOverride = await managerCall(
+    AGENT_TOOL.START_AGENT,
+    {
+      model: OPUS,
+      effort: "low",
+      runsOn: IN_THE_CLOUD,
+      taskId: tasks.invitations,
+      branch: DEFAULT_BRANCH,
+      prompt: "Pick another connected model when appropriate.",
+    },
+    "manager-override-model",
+  );
+
+  const managerOverrideStored = await storedStart(owner, managerOverride);
+  expect([managerOverrideStored.model, managerOverrideStored.effort]).toEqual([OPUS, "low"]);
 });
 
 test("a Manager's create_task, start_agent, and create_manager each record the member's chat message it names, refuse unnamed calls on a multi-message turn, accept none, and a coding agent's record none", async () => {
@@ -1758,6 +1833,7 @@ test("start_agent naming another member's Mac starts the agent there as that Mac
   const outsidersMac = randomUUID();
   await database.run(
     Effect.gen(function* () {
+      yield* joinWorkspace(yield* openWorkspace(outsider), agents.caller.userId);
       yield* registerDevice(outsider, {
         id: outsidersMac,
         name: "Attic",
@@ -2092,6 +2168,47 @@ test("list_tasks names the open tasks of the caller's workspace, its own marked,
   const paged = await call(AGENT_TOOL.LIST_TASKS, { offset: 1 });
   assert.equal(isWireArray(paged.tasks) ? paged.tasks.length : -1, 1);
   expect([billing.total, paged.total]).toEqual([1, 2]);
+
+  const exportNames = Array.from({ length: 60 }, (_, index) => `Export ${index}`);
+  await database.run(
+    Effect.flatMap(Database, (db) =>
+      db.insert(task).values(
+        exportNames.map((name, index) => ({
+          organizationId: workspaceId,
+          userId: caller.userId,
+          name,
+          number: 1000 + index,
+          description: "",
+          status: index < 55 ? TASK_STATUS.DONE : TASK_STATUS.TODO,
+          createdAt: new Date(Date.UTC(2020, 0, 1, 0, index)),
+        })),
+      ),
+    ),
+  );
+
+  const exportsPage = async (offset: number) => {
+    const { tasks, total, nextOffset } = await call(AGENT_TOOL.LIST_TASKS, {
+      nameContains: "export",
+      status: TASK_STATUS.DONE,
+      offset,
+    });
+
+    assert.ok(isWireArray(tasks));
+
+    return { names: tasks.map((each) => isRecord(each) && each.name), total, nextOffset };
+  };
+
+  const newestDone = exportNames.slice(0, 55).toReversed();
+  expect(await exportsPage(0)).toEqual({
+    names: newestDone.slice(0, 50),
+    total: 55,
+    nextOffset: 50,
+  });
+  expect(await exportsPage(50)).toEqual({
+    names: newestDone.slice(50),
+    total: 55,
+    nextOffset: null,
+  });
   assert.deepEqual(await call(AGENT_TOOL.LIST_TASKS, { offset: -1 }), {
     status: ACTION_RESULT_STATUS.REJECTED,
     reason: AGENT_TOOL_REFUSAL.UNREADABLE_TASKS,
@@ -2225,7 +2342,7 @@ test("list_tasks names the open tasks of the caller's workspace, its own marked,
 });
 
 async function tasksNamed(userId: string, workspaceId: string, name: string): Promise<string[]> {
-  const listed = await database.run(listTasks(userId));
+  const listed = await database.run(Effect.flatMap(memberDb(userId), listTasks));
 
   return listed
     .filter((each) => each.workspaceId === workspaceId && each.name === name)
@@ -2258,7 +2375,11 @@ test("create_task makes a task in the caller's workspace for the member the agen
   assert.equal(made.status, ACTION_RESULT_STATUS.ACCEPTED, JSON.stringify(made));
   assert.ok(isRecord(made.task) && isWireString(made.task.id), JSON.stringify(made));
   const taskId = made.task.id;
-  const stored = Option.getOrThrow(await database.run(readTask(bob, taskId)));
+
+  const stored = Option.getOrThrow(
+    await database.run(Effect.flatMap(memberDb(bob), (db) => readTask(db, taskId))),
+  );
+
   assert.deepEqual(made.task, {
     id: taskId,
     key: `TW-${stored.task.number}`,
@@ -2273,7 +2394,11 @@ test("create_task makes a task in the caller's workspace for the member the agen
     [stored.ownerId, stored.task.workspaceId, stored.task.repository, stored.text, stored.brief],
     [bob, workspaceId, RELAY_FULL_NAME, body, "Invites should lapse after a week."],
   );
-  const history = await database.run(listRevisions(bob, taskId));
+
+  const history = await database.run(
+    taskHistoryServed.read({ userId: bob, input: { id: taskId } }),
+  );
+
   assert.deepEqual(
     history.revisions.map((revision) => revision.agentId),
     [caller.id],
@@ -2305,8 +2430,11 @@ test("create_task makes a task in the caller's workspace for the member the agen
   );
 
   assert.ok(isRecord(crlf.task) && isWireString(crlf.task.id), JSON.stringify(crlf));
+  const crlfId = crlf.task.id;
   assert.equal(
-    Option.getOrThrow(await database.run(readTask(bob, crlf.task.id))).text,
+    Option.getOrThrow(
+      await database.run(Effect.flatMap(memberDb(bob), (db) => readTask(db, crlfId))),
+    ).text,
     "## Goal\r\n\r\nBill by seat.",
   );
 
@@ -2322,8 +2450,11 @@ test("create_task makes a task in the caller's workspace for the member the agen
   );
 
   assert.ok(isRecord(kept.task) && isWireString(kept.task.id), JSON.stringify(kept));
+  const keptId = kept.task.id;
   assert.equal(
-    Option.getOrThrow(await database.run(readTask(bob, kept.task.id))).text,
+    Option.getOrThrow(
+      await database.run(Effect.flatMap(memberDb(bob), (db) => readTask(db, keptId))),
+    ).text,
     "#define MAX 10\n\n## Goal\n\nUpdate limits.",
   );
 
@@ -2640,7 +2771,10 @@ test("update_task refuses a task of another workspace its starter is also in, a 
   ] as const;
 
   for (const [userId, taskId] of owners) {
-    const read = Option.getOrThrow(await database.run(readTask(userId, taskId)));
+    const read = Option.getOrThrow(
+      await database.run(Effect.flatMap(memberDb(userId), (db) => readTask(db, taskId))),
+    );
+
     assert.equal(read.task.status, TASK_STATUS.TODO, taskId);
     assert.notEqual(read.task.name, "Mine now", taskId);
   }
@@ -2694,7 +2828,9 @@ test("update_task adds and takes away a task's blocks, which read_task names on 
   }
 
   const billing = Option.getOrThrow(
-    await database.run(readTask(agents.caller.userId, tasks.billing)),
+    await database.run(
+      Effect.flatMap(memberDb(agents.caller.userId), (db) => readTask(db, tasks.billing)),
+    ),
   );
 
   assert.notEqual(billing.task.name, "Seat billing", "the refused block took the rename back");
@@ -2723,7 +2859,9 @@ test("update_task puts a task under a parent and takes it out with null, answeri
   const rejected = (reason: string) => ({ status: ACTION_RESULT_STATUS.REJECTED, reason });
 
   const parentOf = async (taskId: string) =>
-    Option.getOrThrow(await database.run(readTaskHeader(userId, taskId))).parentTaskId;
+    Option.getOrThrow(
+      await database.run(Effect.flatMap(memberDb(userId), (db) => readTaskHeader(db, taskId))),
+    ).parentTaskId;
 
   const under = await call(
     AGENT_TOOL.UPDATE_TASK,
@@ -2742,7 +2880,11 @@ test("update_task puts a task under a parent and takes it out with null, answeri
   );
 
   assert.deepEqual(loop, rejected(UPDATE_TASK_REFUSAL.PARENT_CYCLE));
-  const invitations = Option.getOrThrow(await database.run(readTask(userId, tasks.invitations)));
+
+  const invitations = Option.getOrThrow(
+    await database.run(Effect.flatMap(memberDb(userId), (db) => readTask(db, tasks.invitations))),
+  );
+
   assert.notEqual(
     invitations.task.name,
     "Seat invitations",
@@ -3178,7 +3320,9 @@ test("show_page from a Manager stands the page on the Manager with no chat row, 
   );
 
   const chat = await database.run(
-    queryManagerChat(owner, managerId, { from: { manager: true }, limit: 10 }),
+    Effect.flatMap(memberDb(owner), (db) =>
+      queryManagerChat(db, managerId, { from: { manager: true }, limit: 10 }),
+    ),
   );
 
   assert.deepEqual(chat, []);
@@ -3223,7 +3367,9 @@ test("show_page from a Manager stands the page on the Manager with no chat row, 
   );
 
   const chatAfterUpdate = await database.run(
-    queryManagerChat(owner, managerId, { from: { manager: true }, limit: 10 }),
+    Effect.flatMap(memberDb(owner), (db) =>
+      queryManagerChat(db, managerId, { from: { manager: true }, limit: 10 }),
+    ),
   );
 
   assert.deepEqual(chatAfterUpdate, []);
@@ -3265,7 +3411,11 @@ test("show_media from a Manager keeps the picture and answers its id with no cha
   expect([shown.status, shown.message_id]).toEqual([ACTION_RESULT_STATUS.ACCEPTED, undefined]);
 
   const chatOf = () =>
-    database.run(queryManagerChat(owner, managerId, { from: { manager: true }, limit: 10 }));
+    database.run(
+      Effect.flatMap(memberDb(owner), (db) =>
+        queryManagerChat(db, managerId, { from: { manager: true }, limit: 10 }),
+      ),
+    );
 
   expect(await chatOf()).toEqual([]);
 
@@ -3452,7 +3602,7 @@ test("create_section, update_task's sectionId, and delete_section keep the calle
   const call = await peerCaller(hostOf(), caller, agentSessions.services);
 
   const sectionsOf = async (userId: string, inWorkspace: string) => {
-    const kept = await database.run(listTaskSections(userId));
+    const kept = await database.run(Effect.flatMap(memberDb(userId), listTaskSections));
     const sections = kept.sections.filter((section) => section.workspaceId === inWorkspace);
     const ids = new Set(sections.map((section) => section.id));
 
@@ -3500,12 +3650,14 @@ test("create_section, update_task's sectionId, and delete_section keep the calle
   const theirs = randomUUID();
 
   const madeElsewhere = await database.run(
-    writeTaskSections(caller.userId, {
-      kind: TASK_SECTION_WRITE.CREATE,
-      id: theirs,
-      workspaceId: elsewhere,
-      title: "Elsewhere",
-    }),
+    Effect.flatMap(memberDb(caller.userId), (db) =>
+      writeTaskSections(db, {
+        kind: TASK_SECTION_WRITE.CREATE,
+        id: theirs,
+        workspaceId: elsewhere,
+        title: "Elsewhere",
+      }),
+    ),
   );
 
   assert.ok(Option.isSome(madeElsewhere));
@@ -3542,7 +3694,11 @@ test("create_section, update_task's sectionId, and delete_section keep the calle
     tasksBackUnderTasks: 1,
   });
   assert.deepEqual(await sectionsOf(caller.userId, workspaceId), { sections: [], entries: [] });
-  const stillThere = await database.run(readTask(teammates.userId, taskIds.billing));
+
+  const stillThere = await database.run(
+    Effect.flatMap(memberDb(teammates.userId), (db) => readTask(db, taskIds.billing)),
+  );
+
   assert.ok(Option.isSome(stillThere), "deleting a section deletes none of its tasks");
   assert.deepEqual(await call(AGENT_TOOL.DELETE_SECTION, { sectionId: growth }), {
     ...NO_SECTION_DELETED,
@@ -3768,6 +3924,67 @@ test("update_task names its task and the tasks it blocks by their keys, read in 
   );
 });
 
+test("create_task and read_task refuse in the task's own words when the store fails, and create_task asks for a changed call when its id is taken", async () => {
+  const { workspaceId, elsewhere, plans: tasks, agents } = await openWorkspaces();
+  const { caller, otherWorkspaces } = agents;
+  const agentSessions = await fakeCoderSessions(workspaceId);
+  const call = await peerCaller(hostOf(), caller, agentSessions.services);
+  const asked = { name: "Unsaved", repository: null, status: TASK_STATUS.TODO };
+
+  const notSaved = {
+    status: ACTION_RESULT_STATUS.REJECTED,
+    reason: "Not run: the task could not be saved just now. The call may be made again.",
+  };
+
+  const withoutTable = async (table: string, asking: () => Promise<WireRecord>) => {
+    const rename = (from: string, to: string) =>
+      database.run(
+        Database.use((db) => db.execute(sql.raw(`alter table ${from} rename to ${to}`))),
+      );
+
+    await rename(table, `${table}_away`);
+
+    try {
+      return await asking();
+    } finally {
+      await rename(`${table}_away`, table);
+    }
+  };
+
+  expect(
+    await withoutTable("task_number_counter", () =>
+      call(AGENT_TOOL.CREATE_TASK, asked, "call-unsaved"),
+    ),
+  ).toEqual(notSaved);
+  expect(
+    await withoutTable("task_follower", () =>
+      call(AGENT_TOOL.READ_TASK, { taskId: tasks.invitations }),
+    ),
+  ).toEqual({
+    status: ACTION_RESULT_STATUS.REJECTED,
+    reason: "Not read: the task could not be read just now. The call may be made again.",
+  });
+
+  await database.run(
+    Effect.flatMap(memberDb(otherWorkspaces.userId), (db) =>
+      createTaskCommittedOnce(db, {
+        id: calledId(caller.userId, "call-taken"),
+        organizationId: elsewhere,
+        name: "Taken",
+        repository: RELAY_FULL_NAME,
+      }),
+    ),
+  );
+
+  expect(await call(AGENT_TOOL.CREATE_TASK, asked, "call-taken")).toEqual({
+    status: ACTION_RESULT_STATUS.REJECTED,
+    reason:
+      "Not made: the id this call gives its task is already taken, and the same call again takes " +
+      "the same id; change the name or description and call again.",
+  });
+  expect(await tasksNamed(caller.userId, workspaceId, "Unsaved")).toEqual([]);
+});
+
 test("read_task reads a teammate's task of the caller's workspace by its id or its key with its description as saved, reads a long description on from each nextOffset, and reads no task of another workspace", async () => {
   const { workspaceId, plans: taskIds, agents } = await openWorkspaces();
   const { caller, teammates } = agents;
@@ -3776,7 +3993,11 @@ test("read_task reads a teammate's task of the caller's workspace by its id or i
   const description = "# Billing\n\nCharge by seat.";
   assert.ok(
     Option.isSome(
-      await database.run(saveDescriptionText(teammates.userId, taskIds.billing, description)),
+      await database.run(
+        Effect.flatMap(memberDb(teammates.userId), (db) =>
+          saveDescriptionText(db, taskIds.billing, description),
+        ),
+      ),
     ),
   );
 
@@ -3811,7 +4032,11 @@ test("read_task reads a teammate's task of the caller's workspace by its id or i
 
   const line = `${"x".repeat(999)}\n`;
   const long = line.repeat(41);
-  await database.run(saveDescriptionText(teammates.userId, taskIds.billing, long));
+  await database.run(
+    Effect.flatMap(memberDb(teammates.userId), (db) =>
+      saveDescriptionText(db, taskIds.billing, long),
+    ),
+  );
 
   const readAt = async (offset?: number) =>
     (
@@ -3846,7 +4071,11 @@ test("read_task reads a teammate's task of the caller's workspace by its id or i
   }
 
   const emoji = `${"a".repeat(39_999)}🚀b`;
-  await database.run(saveDescriptionText(teammates.userId, taskIds.billing, emoji));
+  await database.run(
+    Effect.flatMap(memberDb(teammates.userId), (db) =>
+      saveDescriptionText(db, taskIds.billing, emoji),
+    ),
+  );
   expect(await readAt()).toMatchObject({ text: "a".repeat(39_999), nextOffset: 39_999 });
   expect(await readAt(39_999)).toMatchObject({ text: "🚀b", nextOffset: null });
 
@@ -3919,7 +4148,12 @@ test("create_task, update_task, list_tasks, and read_task carry a task's assigne
 
   assert.ok(isWireString(filed.id) && isWireString(filed.assignee), JSON.stringify(filed));
   assert.ok(filed.assignee.endsWith(`(${personLink(teammates.userId)})`), filed.assignee);
-  const stored = Option.getOrThrow(await database.run(readTask(caller.userId, filed.id)));
+  const filedId = filed.id;
+
+  const stored = Option.getOrThrow(
+    await database.run(Effect.flatMap(memberDb(caller.userId), (db) => readTask(db, filedId))),
+  );
+
   assert.equal(stored.task.assignee?.userId, teammates.userId);
 
   assert.deepEqual(await listedIds({ assignee: filed.assignee }), [filed.id]);
@@ -3940,8 +4174,11 @@ test("create_task, update_task, list_tasks, and read_task carry a task's assigne
   );
 
   assert.ok(isWireString(child.id), JSON.stringify(child));
+  const childId = child.id;
   assert.equal(
-    Option.getOrThrow(await database.run(readTask(caller.userId, child.id))).task.assignee,
+    Option.getOrThrow(
+      await database.run(Effect.flatMap(memberDb(caller.userId), (db) => readTask(db, childId))),
+    ).task.assignee,
     undefined,
   );
 
@@ -4004,7 +4241,9 @@ test("create_task, update_task, list_tasks, and read_task carry a task's assigne
     { status: ACTION_RESULT_STATUS.REJECTED, reason: CREATE_TASK_REFUSAL.NOT_MEMBER },
   );
   assert.equal(
-    Option.getOrThrow(await database.run(readTask(caller.userId, filed.id))).task.assignee,
+    Option.getOrThrow(
+      await database.run(Effect.flatMap(memberDb(caller.userId), (db) => readTask(db, filedId))),
+    ).task.assignee,
     undefined,
   );
 });
@@ -4036,7 +4275,9 @@ test("update_task puts a task under a Manager by its agent link or bare id, whic
     JSON.stringify(put),
   );
   assert.equal(
-    Option.getOrThrow(await database.run(readTask(alice, tasks.invitations))).task.manager?.agentId,
+    Option.getOrThrow(
+      await database.run(Effect.flatMap(memberDb(alice), (db) => readTask(db, tasks.invitations))),
+    ).task.manager?.agentId,
     release.id,
   );
 
@@ -4105,7 +4346,9 @@ test("update_task puts a task under a Manager by its agent link or bare id, whic
     null,
   );
   assert.equal(
-    Option.getOrThrow(await database.run(readTask(alice, tasks.invitations))).task.manager?.agentId,
+    Option.getOrThrow(
+      await database.run(Effect.flatMap(memberDb(alice), (db) => readTask(db, tasks.invitations))),
+    ).task.manager?.agentId,
     own.id,
   );
 });
@@ -4137,8 +4380,11 @@ test("list_workspace_members answers the members of the agent's own workspace al
 
   assert.equal(assigned.status, ACTION_RESULT_STATUS.ACCEPTED, JSON.stringify(assigned));
   assert.equal(
-    Option.getOrThrow(await database.run(readTask(agents.caller.userId, plans.invitations))).task
-      .assignee?.userId,
+    Option.getOrThrow(
+      await database.run(
+        Effect.flatMap(memberDb(agents.caller.userId), (db) => readTask(db, plans.invitations)),
+      ),
+    ).task.assignee?.userId,
     agents.teammates.userId,
   );
 });
@@ -4889,8 +5135,7 @@ test("a private Manager's tasks, agents, and automations are never named to its 
         guards: AUTOMATION_DEFAULT_GUARDS,
         nextRunAt: null,
         webhookSecretHash: null,
-        targetKind: AUTOMATION_TARGET.SAME_AGENT,
-        targetAgentId: manager.id,
+        target: { kind: AUTOMATION_TARGET.SAME_AGENT, agentId: manager.id },
       }),
     ),
   );
@@ -5082,7 +5327,7 @@ test("what an agent on a private task makes stays under its private Manager, and
 
   const made = await make(insider, {});
   const madeId = isRecord(made.task) ? String(made.task.id) : assert.fail(JSON.stringify(made));
-  const stored = await database.run(readTask(alice, madeId));
+  const stored = await database.run(Effect.flatMap(memberDb(alice), (db) => readTask(db, madeId)));
   expect(Option.getOrThrow(stored).privateManagerId).toBe(manager.id);
 
   const rejected = (reason: string) => ({ status: ACTION_RESULT_STATUS.REJECTED, reason });

@@ -7,6 +7,7 @@ import {
   WORKSPACE_SLACK_BOT_QUERY,
   workspaceSlackBotAnswerSchema,
   workspaceSlackBotChannelRequestSchema,
+  workspaceSlackBotChannelsAnswerSchema,
   workspaceSlackBotInstallAnswerSchema,
   workspaceSlackBotNotificationsRequestSchema,
   workspaceSlackBotRepositoryRequestSchema,
@@ -27,6 +28,13 @@ export const workspaceSlackBotContract = {
     .meta(openapi({ method: HTTP_METHOD.GET, path: HOSTED_SERVICE_PATH.WORKSPACE_SLACK_BOT }))
     .input(workspaceSlackBotQuerySchema)
     .output(EffectSchema.flip(workspaceSlackBotAnswerSchema)),
+  channels: declaredProcedure
+    .errors(refuses(HOSTED_API_ERROR.NOT_FOUND))
+    .meta(
+      openapi({ method: HTTP_METHOD.GET, path: HOSTED_SERVICE_PATH.WORKSPACE_SLACK_BOT_CHANNELS }),
+    )
+    .input(workspaceSlackBotQuerySchema)
+    .output(EffectSchema.flip(workspaceSlackBotChannelsAnswerSchema)),
   install: declaredProcedure
     .errors(refuses(HOSTED_API_ERROR.NOT_FOUND, HOSTED_API_ERROR.NOT_PERMITTED))
     .meta(bodyCap(BODY_BYTES))

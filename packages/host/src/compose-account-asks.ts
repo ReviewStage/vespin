@@ -20,7 +20,6 @@ import {
 import { MAC_PRESENCE } from "@repo/features/agent-wire";
 import { samePrefix } from "@repo/features/allowed-command-model";
 import { allowedCommandsAnswerSchema } from "@repo/features/allowed-command-wire";
-import { COMPOSER_DRAFTS_READ } from "@repo/features/composer-draft-live";
 import { looksLikeCredential } from "@repo/features/credential-shape";
 import { type FailureFacts, GATE_CLOSED_BY } from "@repo/features/failure-facts";
 import { githubTokenAnswerSchema } from "@repo/features/github-token-wire";
@@ -33,7 +32,6 @@ import { MACHINES_READ } from "@repo/features/machine-live";
 import { WORKSPACE_MEMORIES_READ } from "@repo/features/memory-live";
 import { CHATGPT_DEVICE_LOGIN, type ProviderKeysAnswer } from "@repo/features/provider-key-wire";
 import { VIEW_CHOICES_READ } from "@repo/features/view-choice-live";
-import { GATEWAY_METHOD } from "@repo/gateway";
 import {
   declaredWrite,
   type EntityPool,
@@ -41,17 +39,7 @@ import {
   NOT_KEPT,
   type WriteDeclaration,
 } from "@repo/sync";
-import {
-  Clock,
-  Duration,
-  Effect,
-  FiberHandle,
-  Option,
-  Schedule,
-  Schema,
-  type Scope,
-  Semaphore,
-} from "effect";
+import { Clock, Duration, Effect, Option, Schedule, Schema, type Scope, Semaphore } from "effect";
 import * as HttpClient from "effect/http/HttpClient";
 import {
   type AccountGateDependencies,
@@ -79,7 +67,6 @@ import {
   NO_KEYS_HELD,
 } from "./app-state.js";
 import type { Composer } from "./composer.js";
-import { heldComposerDrafts } from "./composer-drafts-follow.js";
 import {
   type ACCOUNT_ASK_ACTS,
   ACCOUNT_ASK_FOLLOWS,
@@ -94,7 +81,7 @@ import {
   heldFetch,
   unfetched,
 } from "./held-fetch.js";
-import { type HeldKeeping, type HeldKeptStore, keptHeld, NOT_STORED } from "./held-kept.js";
+import { type HeldKeeping, type HeldKeptStore, keptHeld } from "./held-kept.js";
 import { type HostActTable, liveTold } from "./host-acts.js";
 import type { HostKernel } from "./host-kernel.js";
 import { heldHosts, hostRemove } from "./hosts-follow.js";
@@ -186,9 +173,6 @@ export type AccountAsksClient = Pick<
   | "putLater"
   | "changeLater"
   | "removeLater"
-  | "putComposerDraft"
-  | "removeComposerDraft"
-  | "readComposerDraftFile"
   | "transcribeDictation"
   | "openVoiceSession"
   | "markActive"
@@ -266,8 +250,6 @@ interface LiveFollows {
   readonly viewChoicesHold: AccountHeld;
   readonly later: HeldSlice<string>;
   readonly laterHold: AccountHeld;
-  readonly composerDrafts: HeldSlice<string>;
-  readonly composerDraftsHold: AccountHeld;
 }
 
 interface FetchedReads {
@@ -309,17 +291,15 @@ function keptAccountRead<Rows, Kept>(
 ): HeldKeeping<string, Rows> {
   const store = dependencies.held;
 
-  return store === undefined
-    ? NOT_STORED
-    : keptHeld(store, {
-        read,
-        version: 1,
-        entries: 1,
-        keyOf: (userId: string) => userId,
-        schema,
-        keptOf,
-        rowsOf,
-      });
+  return keptHeld(store, {
+    read,
+    version: 1,
+    entries: 1,
+    keyOf: (userId: string) => userId,
+    schema,
+    keptOf,
+    rowsOf,
+  });
 }
 
 function presenceOf(answer: DevicePresenceAnswer, askedAt: number): AppDevicePresence {
@@ -405,15 +385,6 @@ function liveFollows(
       held: dependencies.held,
     });
 
-    const composerDrafts = yield* heldComposerDrafts({
-      seal: (userId, poll, after) =>
-        asked(client.liveRead(COMPOSER_DRAFTS_READ, { userId }, poll ? { after } : undefined)),
-      accountId,
-      gate,
-      pool,
-      tell: liveTold(kernel.emit, ACCOUNT_ASK_FOLLOWS.COMPOSER_DRAFTS_FOLLOW),
-    });
-
     return {
       memories,
       memoriesMade,
@@ -427,8 +398,6 @@ function liveFollows(
       viewChoicesHold: yield* accountHeld(viewChoices, accountId),
       later,
       laterHold: yield* accountHeld(later, accountId),
-      composerDrafts,
-      composerDraftsHold: yield* accountHeld(composerDrafts, accountId),
     };
   });
 }
@@ -721,8 +690,6 @@ function actsOf(
     viewChoicesHold,
     later,
     laterHold,
-    composerDrafts,
-    composerDraftsHold,
   }: LiveFollows,
   fetched: FetchedReads,
   commandsInTurn: <A>(write: Effect.Effect<A>) => Effect.Effect<A>,
@@ -910,13 +877,6 @@ function actsOf(
       hold: () => laterHold.hold,
       retry: () => retriedFor(dependencies.accountId, later),
     },
-    COMPOSER_DRAFT_PUT: (put) => asked(client.putComposerDraft(put)),
-    COMPOSER_DRAFT_REMOVE: (removal) => asked(client.removeComposerDraft(removal)),
-    COMPOSER_DRAFT_FILE: (read) => asked(client.readComposerDraftFile(read)),
-    COMPOSER_DRAFTS_FOLLOW: {
-      hold: () => composerDraftsHold.hold,
-      retry: () => retriedFor(dependencies.accountId, composerDrafts),
-    },
     SOUND_CHOOSE: declaredWrite(
       pool,
       soundChosen((choice) => asked(client.chooseSound(choice)), preferenceRowsOf(dependencies)),
@@ -1008,29 +968,13 @@ export function composeAccountAsks(
       viewChoicesHold,
       later,
       laterHold,
-      composerDrafts,
-      composerDraftsHold,
     } = follows;
 
     const { presence, presenceHold, keys, keysHold, token, tokenHold, commands, commandsHold } =
       fetched;
 
-    const laterHeldByClient = yield* FiberHandle.make();
-
     return {
-      methods: {
-        [GATEWAY_METHOD.ACCOUNT_LATER_HOLD]: () =>
-          Effect.as(
-            FiberHandle.run(
-              laterHeldByClient,
-              Effect.scoped(Effect.andThen(laterHold.hold, Effect.never)),
-              { onlyIfMissing: true },
-            ),
-            {},
-          ),
-        [GATEWAY_METHOD.ACCOUNT_LATER_UNHOLD]: () =>
-          Effect.as(FiberHandle.clear(laterHeldByClient), {}),
-      },
+      methods: {},
       acts: actsOf(
         dependencies,
         asked,
@@ -1050,7 +994,6 @@ export function composeAccountAsks(
         yield* tokenHold.open;
         yield* commandsHold.open;
         yield* laterHold.open;
-        yield* composerDraftsHold.open;
       }),
       reset: Effect.gen(function* () {
         yield* memories.end;
@@ -1059,7 +1002,6 @@ export function composeAccountAsks(
         yield* machineAsks.end;
         yield* viewChoices.end;
         yield* later.end;
-        yield* composerDrafts.end;
         yield* presence.end;
         yield* keys.end;
         yield* token.end;

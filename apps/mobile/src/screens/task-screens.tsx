@@ -71,6 +71,7 @@ import { isPendingManager } from "@repo/features/pending-managers-model";
 import { PICTURE_OWNER } from "@repo/features/picture-source-wire";
 import { pullRequestMarkLabel } from "@repo/features/pull-request-model";
 import { SEARCH_FOUND_KIND } from "@repo/features/search-found-model";
+import { withAskStatus } from "@repo/features/status-ask-model";
 import {
   agentLastMovedAt,
   agentRunsOnWords,
@@ -112,12 +113,11 @@ import {
   NO_REPOSITORY_KEY,
   TASK_ROW_FACE,
   TASK_TREE_GROUP,
-  type TaskBranch,
   type TaskRowFace,
   type TaskTree,
   type TaskTreeGroup,
-  taskBranches,
   taskRowLook,
+  visibleTaskRows,
 } from "@repo/features/task-tree-model";
 import {
   TASK_BOUNDS,
@@ -215,7 +215,6 @@ import {
   ROW_ACTION_TONE,
   type RowAction,
   type RowAsker,
-  RowDisclosure,
   type RowDrop,
   type RowFold,
   RowForEach,
@@ -272,6 +271,7 @@ import { useMarkManagerRead, useWorkspaceManagers } from "../agents/use-managers
 import { useWorkspaceStepOf } from "../agents/use-messages-made.js";
 import { appStateQuery } from "../host/app-state-query.js";
 import { useWholeListRead } from "../host/host-provider.js";
+import { useInboxWaiting } from "../inbox/inbox-groups.js";
 import { useInboxActs } from "../inbox/use-inbox.js";
 import { useKeeping } from "../keeping.js";
 import {
@@ -348,6 +348,7 @@ import {
 import type { TaskRelationWrites } from "../tasks/use-relations.js";
 import { useDevicePlatform } from "../tasks/use-start.js";
 import {
+  type AskingTaskOverview,
   type ReadListing,
   type RowAsks,
   type StatusQuestion,
@@ -366,7 +367,6 @@ import {
   useTaskRowWrites,
   useTasksListing,
   useTaskWrites,
-  useWaiting,
 } from "../tasks/use-tasks.js";
 import { readDroppedItems } from "../use-attached-pictures.js";
 import { PicturesProvider } from "../use-pictures.js";
@@ -891,11 +891,13 @@ function taskPath(task: TaskSummary, workspace: Workspace | undefined): readonly
 export function TaskListRow({
   task,
   listing,
+  depth,
   fold,
   keyed,
 }: {
   readonly task: TaskSummary;
   readonly listing: TasksListing;
+  readonly depth?: number | undefined;
   readonly fold?: RowFold | undefined;
   readonly keyed: boolean;
 }) {
@@ -928,6 +930,7 @@ export function TaskListRow({
               listing.workspace.slug ?? listing.workspace.id,
             )
       }
+      depth={depth}
       fold={fold}
     />
   );
@@ -1041,57 +1044,21 @@ function FoldedRows({
   readonly listing: TasksListing;
   readonly parents: OpenedParents;
 }) {
-  const branches = useMemo(() => taskBranches(rows), [rows]);
+  const { opened, toggle } = parents;
+  const visible = useMemo(() => visibleTaskRows(rows, opened), [rows, opened]);
 
   return (
-    <RowForEach data={branches} keyOf={(branch) => branch.row.task.id}>
-      {(branch) => <TaskBranchRows branch={branch} listing={listing} parents={parents} />}
-    </RowForEach>
-  );
-}
-
-function TaskBranchRows({
-  branch,
-  listing,
-  parents,
-}: {
-  readonly branch: TaskBranch;
-  readonly listing: TasksListing;
-  readonly parents: OpenedParents;
-}) {
-  const { task } = branch.row;
-
-  if (branch.branches.length === 0) {
-    return <TaskListRow task={task} listing={listing} keyed={false} />;
-  }
-
-  const open = parents.opened.has(task.id);
-  const toggle = () => parents.toggle(task.id);
-
-  return (
-    <RowDisclosure
-      open={open}
-      onOpenChange={(asked) => {
-        if (asked !== open) toggle();
-      }}
-      label={
+    <RowForEach data={visible} keyOf={({ row }) => row.task.id}>
+      {({ row: { task, depth }, hasChildren, open }) => (
         <TaskListRow
           task={task}
           listing={listing}
           keyed={false}
-          fold={{ open, onToggle: toggle }}
+          depth={depth}
+          fold={hasChildren ? { open, onToggle: () => toggle(task.id) } : undefined}
         />
-      }
-    >
-      {branch.branches.map((under) => (
-        <TaskBranchRows
-          key={under.row.task.id}
-          branch={under}
-          listing={listing}
-          parents={parents}
-        />
-      ))}
-    </RowDisclosure>
+      )}
+    </RowForEach>
   );
 }
 
@@ -1493,14 +1460,7 @@ function managerIds(runs: readonly HomeRun<ListedAgent>[]): readonly string[] {
 }
 
 function shownRowIds(rows: TaskTreeGroup["rows"], hold: TreeHold): readonly string[] {
-  const open: boolean[] = [];
-
-  return rows.flatMap((row) => {
-    const shown = row.depth === 0 || open[row.depth - 1] === true;
-    open[row.depth] = shown && hold.opened.has(row.task.id);
-
-    return shown ? [row.task.id] : [];
-  });
+  return visibleTaskRows(rows, hold.opened).map(({ row }) => row.task.id);
 }
 
 function unreadIds(home: HomeGroups<ListedAgent>, hold: TreeHold): readonly string[] {
@@ -1943,7 +1903,7 @@ function agentState(status: AgentStatus): AgentRowState {
 }
 
 function standingMenus(
-  overview: TaskOverview,
+  overview: AskingTaskOverview,
   members: readonly ListedMember[],
   photoOf: (userId: string) => MenuPhotoFile | undefined,
 ): StandingMenus {
@@ -1952,7 +1912,7 @@ function standingMenus(
   return {
     status: {
       label: WORDS.STATUS,
-      choices: statusSubmenu(task, overview.setStatus).choices,
+      choices: statusSubmenu(task, overview.askStatus).choices,
     },
     priority: {
       label: WORDS.PRIORITY,
@@ -2018,7 +1978,7 @@ function OverviewHead({
   overview,
   onUnderBar,
 }: {
-  readonly overview: TaskOverview;
+  readonly overview: AskingTaskOverview;
   readonly onUnderBar?: ((under: boolean) => void) | undefined;
 }) {
   const { task } = overview;
@@ -2114,7 +2074,7 @@ function RelatedTaskRow({
   kind,
   listing,
 }: {
-  readonly overview: TaskOverview;
+  readonly overview: AskingTaskOverview;
   readonly id: string;
   readonly kind: TaskRelationKind;
   readonly listing: RowListing;
@@ -2143,7 +2103,7 @@ function RelatedTaskRow({
       name={other?.name ?? WORDS.UNLISTED_TASK}
       status={other?.status}
       faded={other !== undefined && taskFinished(other)}
-      statusMenu={other === undefined ? undefined : statusSubmenu(other, overview.setStatus)}
+      statusMenu={other === undefined ? undefined : statusSubmenu(other, overview.askStatus)}
       relation={sub ? undefined : TASK_RELATION_WORDS[kind]}
       relationMark={
         sub
@@ -2156,7 +2116,7 @@ function RelatedTaskRow({
             }
       }
       trailingActions={[
-        ...(sub && other !== undefined ? settleSwipes(other, overview.setStatus) : []),
+        ...(sub && other !== undefined ? settleSwipes(other, overview.askStatus) : []),
         ...relation,
       ]}
       menu={[relation, ...(acts?.menu ?? [])]}
@@ -2231,7 +2191,7 @@ function useRelatedRowsListing(
   );
 }
 
-function OverviewRelations({ overview }: { readonly overview: TaskOverview }) {
+function OverviewRelations({ overview }: { readonly overview: AskingTaskOverview }) {
   const openRelation = useOpenRelation();
   const { task, document, tasks } = overview;
   const [subTasksFolded, setSubTasksFolded] = useState(false);
@@ -2685,7 +2645,7 @@ function useManagerPreviewFacts(agent: ListedAgent, name: string) {
     useMemo(() => listedAgents.map(({ id }) => id), [listedAgents]),
   );
 
-  const waiting = useWaiting(agent.workspaceId).byAgent.get(agent.id) ?? 0;
+  const waiting = useInboxWaiting(agent.workspaceId).byAgent.get(agent.id) ?? 0;
   const { data: readerId } = useQuery({ ...appStateQuery, select: selectInboxReader });
   const { data: workspaces = [] } = useQuery({ ...appStateQuery, select: selectWorkspaces });
   const shared = (workspaces.find((each) => each.id === agent.workspaceId)?.memberCount ?? 1) > 1;
@@ -3668,7 +3628,7 @@ function OverviewPage({
 }: {
   readonly chrome?: InlineChrome | undefined;
   readonly onHeadUnderBar?: ((under: boolean) => void) | undefined;
-  readonly overview: TaskOverview;
+  readonly overview: AskingTaskOverview;
   readonly onRefresh: () => Promise<void>;
   readonly asking: AgentAsking;
   readonly drawn: DescriptionDrawn;
@@ -3867,7 +3827,7 @@ function useTaskDetail(
   const moveDoor = useMoveTaskDoor();
   const held = useTaskOverview(selected);
   const { setStatus, askDelete } = doors;
-  const overview = held === undefined ? undefined : { ...held, setStatus };
+  const overview = held === undefined ? undefined : withAskStatus(held, setStatus);
   const history = useHistoryDoor();
   const editDoor = useEditDescriptionDoor();
   const asking = useAgentRowAsk();
@@ -4031,7 +3991,7 @@ export function TaskScreen() {
 
   const { setStatus, question } = useStatusAsk(statusDoors);
 
-  const overview = held === undefined ? undefined : { ...held, setStatus };
+  const overview = held === undefined ? undefined : withAskStatus(held, setStatus);
   const { remove } = useTaskWrites();
   const deletion = useDeleteAsk(remove, () => router.back());
   const newAgent = useNewAgent();

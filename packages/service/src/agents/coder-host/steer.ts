@@ -1,5 +1,6 @@
 import { randomUUID } from "node:crypto";
 import type { DatabaseServices, StoreFailure } from "@repo/database/core/query";
+import { memberDb } from "@repo/database/core/scoped-db";
 import {
   settleEndedSessionTurn,
   settleRunnerLostTurns,
@@ -16,7 +17,7 @@ import {
   type AgentLatestTurn,
   type AgentStoreEffect,
   dispatchMentioningServers,
-  latestTurnsOfReached,
+  latestTurnOfReached,
   RUNNING_TURN_STATUSES,
   readAgent,
   readAgentOfConversation,
@@ -37,10 +38,10 @@ import { sentLineStands } from "@repo/database/models/message-reads";
 import { recordedRuntimeSession } from "@repo/database/models/recorded-session";
 import { withdrawRunnerLine } from "@repo/database/models/runner-line-store";
 import { readTaskDescription } from "@repo/database/models/task-store";
+import { turnStarted } from "@repo/database/models/turn-standing";
 import type { AwaitingRunner, WaitedTurn } from "@repo/database/models/turn-state";
-import { readAccountNames } from "@repo/database/models/workspace-store";
+import { readAccountName } from "@repo/database/models/workspace-store";
 import {
-  type AwaitingLineMetadata,
   type ConversationTarget,
   LINE_WAITS_ON_DEVICE,
   type LineDispatched,
@@ -65,6 +66,7 @@ import { leadingCommand, SLASH_COMMAND } from "@repo/features/slash-command";
 import type { Task } from "@repo/features/task-wire";
 import { causeKind } from "@repo/runtime/effect";
 import type { SandboxRegistry } from "@repo/sandbox";
+import type { AwaitingLineMetadata } from "@repo/wire";
 import { sentLineId } from "@repo/wire/host-ids";
 import { Clock, Effect, Option, Result } from "effect";
 import type * as HttpClient from "effect/http/HttpClient";
@@ -72,7 +74,6 @@ import { memberSenderOf } from "../../auth/caller-connection.js";
 import { MESSAGE_CHANNEL, TURN_FAILURE, TURN_STATUS } from "../../core.js";
 import { recordServerEvent, SERVER_EVENT } from "../../events/server-events.js";
 import { afterResponse } from "../../http/after-response.js";
-import { HOSTED_HTTP_STATUS } from "../../http/http.js";
 import {
   credentialMissing,
   HOSTED_REFUSAL,
@@ -83,7 +84,7 @@ import { agentSpansAnnotated } from "../../observability/sentry.js";
 import { readConversationPictureBytes } from "../../storage/attachment-bytes.js";
 import { followAsMessaged } from "../../tasks/task-following.js";
 import { handedForMember } from "../agent-reach.js";
-import { answerReachOf } from "../answer-reach.js";
+import { agentViewer } from "../answer-reach.js";
 import { keptHandedImages, senderLabel, turnContent } from "../attached-files.js";
 import { memberMessaged } from "../idle-check-ins.js";
 import { mentionedContext, mentionedServers, NO_MENTIONED_READS } from "../mentioned-context.js";
@@ -91,12 +92,10 @@ import { readMentioned } from "../mentioned-reads.js";
 import { REPOSITORY_REFUSAL } from "../repository-shell.js";
 import {
   type AgentSessions,
-  describeUnreachable,
   RUNTIME_REFUSAL,
   SESSION_SEND_OUTCOME,
   SESSION_TURN,
   type SessionMessage,
-  type SessionUnreachable,
   type TypedTurn,
 } from "../sessions/agent-sessions.js";
 import { workspaceStepOf, writtenMention } from "../written-mentions.js";
@@ -112,6 +111,7 @@ import {
   routedSessions,
 } from "./runtime-sessions.js";
 import { switchedBeforeSend } from "./switch.js";
+import { turnExecuting } from "./switch-pending.js";
 import { CODER_TOOL_SET } from "./tool-set.js";
 import { TURN_PUBLISH, turnPublished } from "./turn-delivery.js";
 
@@ -184,14 +184,6 @@ const opensUnclaimed = (agent: Agent) =>
       now - agent.createdAt.getTime() > STARTING_GRACE_MILLIS,
   );
 
-const unreached = (failure: SessionUnreachable) =>
-  Effect.as(
-    Effect.logWarning(
-      `the agent's runtime could not be reached to message a coding agent: ${describeUnreachable(failure)}`,
-    ),
-    { outcome: SESSION_SEND_OUTCOME.FAILED, status: HOSTED_HTTP_STATUS.BAD_GATEWAY } as const,
-  );
-
 const FORMER_MEMBER = "A former member";
 
 function chatHeader(name: string, chat: SteerChat): string {
@@ -216,7 +208,9 @@ const chatHeaderOfLine = (agent: Agent, line: LostLine) => {
   return agent.kind !== AGENT_KIND.MANAGER || reader === null
     ? Effect.succeed(undefined)
     : Effect.map(
-        readManagerChatMessageOfLine(reader, agent.id, line.id),
+        Effect.flatMap(memberDb(reader), (db) =>
+          readManagerChatMessageOfLine(db, agent.id, line.id),
+        ),
         Option.match({
           onNone: () => undefined,
           onSome: (message) =>
@@ -243,9 +237,9 @@ const chatAuthorOf = (
   if (sender.kind !== MESSAGE_SENDER.MEMBER) return Effect.succeed(undefined);
   const { userId } = sender;
 
-  return Effect.map(readAccountNames([userId]), (names) => ({
+  return Effect.map(readAccountName(userId), (name) => ({
     userId,
-    name: names.get(userId) ?? FORMER_MEMBER,
+    name: name ?? FORMER_MEMBER,
   }));
 };
 
@@ -276,28 +270,21 @@ const teammateLabel = (agent: Agent, sender: LineSender) => {
   const { userId } = sender;
 
   return Effect.map(
-    Effect.all([readAccountNames([userId]), workspaceStepOf(agent.userId, agent.organizationId)], {
+    Effect.all([readAccountName(userId), workspaceStepOf(agent.userId, agent.organizationId)], {
       concurrency: "unbounded",
     }),
-    ([names, step]) =>
+    ([name, step]) =>
       senderLabel(
-        writtenMention(
-          { kind: MENTION_KIND.PERSON, userId },
-          names.get(userId) ?? FORMER_MEMBER,
-          step,
-        ),
+        writtenMention({ kind: MENTION_KIND.PERSON, userId }, name ?? FORMER_MEMBER, step),
       ),
   );
 };
 
 const runningTurnOf = (agent: Agent) =>
   Effect.map(
-    hostedStoreOrUnavailable(latestTurnsOfReached([agent.conversationId])),
-    (turns): AgentLatestTurn | undefined => {
-      const turn = turns.get(agent.conversationId);
-
-      return turn !== undefined && RUNNING_TURN_STATUSES.has(turn.status) ? turn : undefined;
-    },
+    hostedStoreOrUnavailable(latestTurnOfReached(agent.conversationId)),
+    (turn): AgentLatestTurn | undefined =>
+      turn !== undefined && RUNNING_TURN_STATUSES.has(turn.status) ? turn : undefined,
   );
 
 const settledEnded = (writer: Effect.Effect<StoreWriter>, agent: Agent, turn: AgentLatestTurn) =>
@@ -372,9 +359,7 @@ const handedToHarness = (
 ) =>
   Effect.gen(function* () {
     if (sessionId !== undefined) {
-      const sent = yield* agentSessions
-        .send(sessionId, message)
-        .pipe(Effect.catchTag("SessionUnreachable", unreached));
+      const sent = yield* agentSessions.send(sessionId, message);
 
       if (sent.outcome === SESSION_SEND_OUTCOME.ACCEPTED) return true;
 
@@ -387,9 +372,7 @@ const handedToHarness = (
       }
     }
 
-    const opened = yield* agentSessions
-      .open(message)
-      .pipe(Effect.catchTag("SessionUnreachable", unreached));
+    const opened = yield* agentSessions.open(message);
 
     const taken =
       opened.outcome === SESSION_SEND_OUTCOME.ACCEPTED || handOverFailed(outcome, opened);
@@ -399,10 +382,10 @@ const handedToHarness = (
     return taken;
   });
 
-const heldTaskOf = (userId: string, agent: Agent) =>
-  agent.taskId === null
+const heldTaskOf = (userId: string, { taskId }: Agent) =>
+  taskId === null
     ? Effect.succeed(Option.some<Task | undefined>(undefined))
-    : readTaskDescription(userId, agent.taskId);
+    : Effect.flatMap(memberDb(userId), (db) => readTaskDescription(db, taskId));
 
 const refusalNow = /* @__PURE__ */ Effect.fnUntraced(function* (
   userId: string,
@@ -552,8 +535,8 @@ export const steerAgentWritten = /* @__PURE__ */ Effect.fn("web/steerAgent")(fun
 
   const standing = Option.getOrUndefined(routing);
 
-  if (standing?.pendingSwitch != null && (yield* Effect.fromResult(read.running)) === undefined) {
-    const switched = yield* switchedBeforeSend(agent, standing.runtime);
+  if (standing?.pendingSwitch != null && !turnExecuting(yield* Effect.fromResult(read.running))) {
+    const switched = yield* switchedBeforeSend(agent, standing.runtime, waitedTurnsResumed);
 
     if (Option.isSome(switched)) {
       return yield* steerAgentWritten(
@@ -574,7 +557,7 @@ export const steerAgentWritten = /* @__PURE__ */ Effect.fn("web/steerAgent")(fun
 
     const pending = Option.getOrUndefined(routing)?.pendingSwitch ?? null;
 
-    if (pending !== null && (yield* Effect.fromResult(read.running)) !== undefined) {
+    if (pending !== null && turnExecuting(yield* Effect.fromResult(read.running))) {
       return yield* heldBehindSwitch(userId, agent, steered);
     }
   }
@@ -598,7 +581,7 @@ export const steerAgentWritten = /* @__PURE__ */ Effect.fn("web/steerAgent")(fun
           readMentioned(userId, pointed, {
             task,
             workspaceId: agent.organizationId,
-            reach: answerReachOf(agent),
+            viewer: { ...agentViewer(agent), userId },
           }),
         ),
   );
@@ -726,7 +709,7 @@ export const steerAgentWritten = /* @__PURE__ */ Effect.fn("web/steerAgent")(fun
 
   const sent =
     effect === STORE_WRITE_EFFECT.WRITTEN
-      ? { sent: { runtime, turnRunning: running?.status === TURN_STATUS.RUNNING } }
+      ? { sent: { runtime, turnRunning: running !== undefined && turnStarted(running) } }
       : undefined;
 
   return txid === undefined
@@ -844,31 +827,31 @@ export const turnRetried = /* @__PURE__ */ Effect.fn("web/turnRetried")(function
   return true;
 });
 
-export const handWaitedTurnsOn = /* @__PURE__ */ Effect.fnUntraced(function* (
-  released: readonly WaitedTurn[],
-) {
-  yield* Effect.forEach(
+const waitedTurnResumed = (turn: WaitedTurn) =>
+  turn.status === TURN_STATUS.QUEUED
+    ? turnPublished(turn, TURN_PUBLISH.UNKEYED)
+    : turnRetried(turn).pipe(
+        Effect.flatMap((went) =>
+          went ? Effect.void : Effect.logWarning("a released waiting turn was not retried"),
+        ),
+        Effect.catch((failure) =>
+          Effect.logWarning(`a released waiting turn was not retried: ${failure._tag}`),
+        ),
+        Effect.annotateLogs({ conversationId: turn.conversationId, turnId: turn.turnId }),
+      );
+
+export const waitedTurnsResumed = (released: readonly WaitedTurn[]) =>
+  Effect.forEach(released, waitedTurnResumed, { discard: true });
+
+export const handWaitedTurnsOn = (released: readonly WaitedTurn[]) =>
+  Effect.forEach(
     released,
     (turn) =>
       turn.status === TURN_STATUS.QUEUED
-        ? turnPublished(turn, TURN_PUBLISH.UNKEYED)
-        : afterResponse(
-            "a waited turn's retry",
-            turnRetried(turn).pipe(
-              Effect.flatMap((went) =>
-                went
-                  ? Effect.void
-                  : Effect.logWarning("a turn past its limit's reset was not retried"),
-              ),
-              Effect.catch((failure) =>
-                Effect.logWarning(`a turn past its limit's reset was not retried: ${failure._tag}`),
-              ),
-              Effect.annotateLogs({ conversationId: turn.conversationId, turnId: turn.turnId }),
-            ),
-          ),
+        ? waitedTurnResumed(turn)
+        : afterResponse("a waited turn's retry", waitedTurnResumed(turn)),
     { discard: true },
   );
-});
 
 const refusedOnReturn = (
   writer: StoreWriter,

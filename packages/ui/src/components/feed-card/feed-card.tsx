@@ -16,7 +16,7 @@ import { INLINE_REF_LOOK, InlineRef } from "../inline-ref/inline-ref.js";
 import { INLINE_REF_FIT } from "../inline-ref/inline-ref-fit.js";
 import { KeptShownWithin } from "../kept-pane/kept-pane.js";
 import { REMINDER_MARK_TONE, ReminderMark } from "../message/reminder-mark.js";
-import { MetaReason } from "../meta-reason/meta-reason.js";
+import { MetaReasonWords } from "../meta-reason/meta-reason.js";
 import { OneLine } from "../one-line/one-line.js";
 import { Skeleton } from "../skeleton/skeleton.js";
 import { Tooltip } from "../tooltip/hint.js";
@@ -144,7 +144,7 @@ function FeedCardFrame({
         {/* biome-ignore lint/a11y/noStaticElementInteractions: the head's bare ground folds as its chevron does, for the pointer alone; the chevron is the keyboard's. */}
         {/* biome-ignore lint/a11y/useKeyWithClickEvents: a key on a control inside reaches it as a click, which the head leaves to the control. */}
         <div
-          className={`ui-feed-card-head relative flex min-w-0 items-center gap-ui-8 px-card-head-inline py-ui-6 ${folded ? "rounded-card" : "rounded-t-card"} ${fold === undefined ? "" : "cursor-press"} ${washed ? "bg-attention-tint" : "bg-muted"}`}
+          className={`ui-feed-card-head relative flex min-w-0 items-start gap-ui-8 px-card-head-inline py-ui-6 ${folded ? "rounded-card" : "rounded-t-card"} ${fold === undefined ? "" : "cursor-press"} ${washed ? "bg-attention-tint" : "bg-muted"}`}
           onClick={fold === undefined ? undefined : (event) => foldPress(event, fold.onToggle)}
         >
           {head}
@@ -170,22 +170,33 @@ function FeedCardFrame({
   );
 }
 
-function FeedCardTitle({
-  title,
-  words,
-}: {
-  title: ReactNode;
-  words: string | undefined;
-}): React.JSX.Element {
+const HEAD_PART = "relative flex min-h-ui-24 min-w-0 items-center gap-icon-gap-compact";
+
+const HEAD_PART_FIT = {
+  WHOLE: "max-w-full flex-none",
+  HALF: "max-w-1/2 flex-none",
+  CLIPPED: "max-w-max flex-[1_1_var(--spacing-ui-96)]",
+} as const;
+
+const BEFORE_MARK = "-me-[calc(var(--spacing-icon-gap-compact)+var(--spacing-ui-2))]";
+
+function HeadSeparator(): React.JSX.Element {
   return (
-    <>
-      <span className="text-muted-foreground" aria-hidden="true">
-        ·
-      </span>
-      <OneLine className="ui-feed-card-title text-foreground" words={words}>
-        {title}
-      </OneLine>
-    </>
+    <span
+      className="absolute right-full me-icon-gap-compact font-ui-regular text-muted-foreground"
+      aria-hidden="true"
+    >
+      ·
+    </span>
+  );
+}
+
+function FeedCardMeta({ children }: { children: ReactNode }): React.JSX.Element {
+  return (
+    <span className={`ui-feed-card-meta ${HEAD_PART} ${HEAD_PART_FIT.WHOLE}`}>
+      <HeadSeparator />
+      {children}
+    </span>
   );
 }
 
@@ -210,7 +221,7 @@ function FeedCardPlace({
 }): React.JSX.Element {
   return (
     <span
-      className={`ui-feed-card-place flex min-w-0 flex-1 items-center gap-icon-gap-compact text-caption ${unread ? "font-ui-semibold" : ""}`}
+      className={`ui-feed-card-place -ms-icon-gap-compact flex min-w-0 flex-1 flex-wrap items-center gap-x-[calc(2*var(--spacing-icon-gap-compact)+var(--spacing-ui-2))] overflow-x-clip ps-icon-gap-compact text-caption ${unread ? "font-ui-semibold" : ""}`}
     >
       {children}
     </span>
@@ -259,6 +270,9 @@ export function FeedCard({
     fold !== undefined,
   );
 
+  const marked = mark !== undefined && mark !== null;
+  const beforeMark = marked ? BEFORE_MARK : "";
+
   const shown =
     fold === undefined ? undefined : { open: found.state.open, onToggle: found.state.toggle };
 
@@ -275,11 +289,7 @@ export function FeedCard({
           <FeedCardGlyph>{glyph}</FeedCardGlyph>
           <FeedCardPlace unread={unread}>
             <span
-              className={
-                title === undefined
-                  ? "contents"
-                  : "ui-feed-card-place-ref flex min-w-0 max-w-1/2 flex-none items-center gap-icon-gap-compact"
-              }
+              className={`ui-feed-card-place-ref ${HEAD_PART} ${title === undefined ? `${HEAD_PART_FIT.CLIPPED} ${beforeMark}` : HEAD_PART_FIT.HALF}`}
             >
               <InlineRef
                 look={INLINE_REF_LOOK.WASH}
@@ -290,27 +300,37 @@ export function FeedCard({
               />
               {placeMark}
             </span>
-            {title === undefined ? null : <FeedCardTitle title={title} words={titleWords} />}
-            {mark === undefined || mark === null ? null : (
-              <span className="ui-feed-card-mark flex flex-none items-center">{mark}</span>
+            {title === undefined ? null : (
+              <span className={`${HEAD_PART} ${HEAD_PART_FIT.CLIPPED} ${beforeMark}`}>
+                <HeadSeparator />
+                <OneLine className="ui-feed-card-title text-foreground" words={titleWords}>
+                  {title}
+                </OneLine>
+              </span>
             )}
+            {marked ? (
+              <span className={`ui-feed-card-mark ${HEAD_PART} ${HEAD_PART_FIT.WHOLE}`}>
+                {mark}
+              </span>
+            ) : null}
             {reminder === undefined ? null : (
-              <>
-                <span className="text-muted-foreground" aria-hidden="true">
-                  ·
-                </span>
+              <FeedCardMeta>
                 <ReminderMark
                   at={reminder.at}
                   tone={REMINDER_MARK_TONE.ATTENTION}
                   onRemove={reminder.onRemove}
                 />
-              </>
+              </FeedCardMeta>
             )}
             {need === undefined || reminder !== undefined ? null : (
-              <MetaReason reason={{ words: need, tone: STATUS_TONE.ATTENTION }} />
+              <FeedCardMeta>
+                <MetaReasonWords reason={{ words: need, tone: STATUS_TONE.ATTENTION }} />
+              </FeedCardMeta>
             )}
             {settled === undefined || need !== undefined || reminder !== undefined ? null : (
-              <MetaReason reason={{ words: settled, tone: STATUS_TONE.NEUTRAL }} />
+              <FeedCardMeta>
+                <MetaReasonWords reason={{ words: settled, tone: STATUS_TONE.NEUTRAL }} />
+              </FeedCardMeta>
             )}
           </FeedCardPlace>
           {(actions === undefined || actions === null) && fold === undefined ? null : (

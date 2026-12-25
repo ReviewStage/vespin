@@ -16,7 +16,7 @@ import {
   sealSlackManagerSecret,
 } from "./provider-key-seal.js";
 import type { TaskStoreEffect } from "./task-store.js";
-import { AGENT_PRIVATE_MANAGER_ID, agentVisibleTo } from "./workspace-store.js";
+import { agentVisibleTo } from "./workspace-store.js";
 
 export interface SlackManagerAppToCreate extends SlackManagerAppOwner {
   readonly teamId: string;
@@ -25,6 +25,7 @@ export interface SlackManagerAppToCreate extends SlackManagerAppOwner {
   readonly signingSecret: Redacted.Redacted<string>;
   readonly createdByUserId: string;
   readonly handle?: string;
+  readonly handlePicked?: boolean;
 }
 
 export interface SlackManagerAppInstall extends SlackManagerAppOwner {
@@ -61,6 +62,7 @@ export interface SlackManagerApp extends SlackManagerAppOwner {
   readonly bot: Option.Option<SlackManagerBot>;
   readonly createdByUserId: string | null;
   readonly handle: string | null;
+  readonly handlePicked: boolean;
 }
 
 const SLACK_MANAGER_APP_ROW_DECODERS = {
@@ -84,6 +86,7 @@ const ROW_COLUMNS = {
   state: slackManagerApp.state,
   createdByUserId: slackManagerApp.createdByUserId,
   handle: slackManagerApp.handle,
+  handlePicked: slackManagerApp.handlePicked,
 } as const;
 
 const insertApp = SqlSchema.findAll({
@@ -97,6 +100,7 @@ const insertApp = SqlSchema.findAll({
     sealedSigningSecret: Schema.String,
     createdByUserId: Schema.String,
     handle: Schema.NullOr(Schema.String),
+    handlePicked: Schema.Boolean,
     now: Schema.Date,
   }),
   Result: Schema.Struct({ agentId: Schema.String }),
@@ -119,6 +123,7 @@ const insertApp = SqlSchema.findAll({
               state: sql<SlackManagerAppState>`${SLACK_MANAGER_APP_STATE.CREATED}`.as("state"),
               createdByUserId: sql<string>`${row.createdByUserId}`.as("created_by_user_id"),
               handle: sql<string | null>`${row.handle}`.as("handle"),
+              handlePicked: sql<boolean>`${row.handlePicked}::boolean`.as("handle_picked"),
               createdAt: sql<Date>`${row.now.toISOString()}::timestamptz`.as("created_at"),
               updatedAt: sql<Date>`${row.now.toISOString()}::timestamptz`.as("updated_at"),
             })
@@ -227,7 +232,6 @@ const findStandings = SqlSchema.findAll({
             eq(agentTable.organizationId, organizationId),
             eq(agentTable.kind, AGENT_KIND.MANAGER),
             isNull(agentTable.archivedAt),
-            isNull(AGENT_PRIVATE_MANAGER_ID),
           ),
         )
         .orderBy(asc(agentTable.createdAt), asc(agentTable.id)),
@@ -284,7 +288,6 @@ const findByBotUserId = SqlSchema.findOneOption({
             agentVisibleTo(userId),
             eq(slackManagerApp.organizationId, organizationId),
             eq(slackManagerApp.botUserId, botUserId),
-            isNull(AGENT_PRIVATE_MANAGER_ID),
           ),
         )
         .limit(1),
@@ -329,6 +332,7 @@ const writeHandle = SqlSchema.findAll({
     organizationId: Schema.String,
     appId: Schema.String,
     handle: Schema.String,
+    handlePicked: Schema.Boolean,
     now: Schema.Date,
   }),
   Result: Schema.Struct({ agentId: Schema.String }),
@@ -336,7 +340,7 @@ const writeHandle = SqlSchema.findAll({
     Database.use((db) =>
       db
         .update(slackManagerApp)
-        .set({ handle: row.handle, updatedAt: row.now })
+        .set({ handle: row.handle, handlePicked: row.handlePicked, updatedAt: row.now })
         .where(
           and(
             eq(slackManagerApp.agentId, row.agentId),
@@ -414,6 +418,7 @@ function openRow(
       bot: Option.flatMap(bot, Result.getSuccess),
       createdByUserId: row.createdByUserId,
       handle: row.handle,
+      handlePicked: row.handlePicked,
     });
   });
 }
@@ -444,6 +449,7 @@ export function createSlackManagerApp(
       ),
       createdByUserId: app.createdByUserId,
       handle: app.handle ?? null,
+      handlePicked: app.handlePicked ?? false,
       now,
     });
 
@@ -534,11 +540,11 @@ export function uninstallSlackManagerApp(agentId: string, appId: string): TaskSt
 
 export function renameSlackManagerApp(
   owner: SlackManagerAppOwner,
-  handle: string,
+  named: { readonly handle: string; readonly handlePicked: boolean },
 ): TaskStoreEffect<boolean> {
   return Effect.gen(function* () {
     const now = yield* DateTime.nowAsDate;
-    const written = yield* writeHandle({ ...owner, handle, now });
+    const written = yield* writeHandle({ ...owner, ...named, now });
 
     return written.length > 0;
   });

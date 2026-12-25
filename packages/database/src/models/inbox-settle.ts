@@ -16,6 +16,35 @@ import { inboxItem } from "../schemas/inbox.js";
 import { inboxMessage } from "../schemas/inbox-message.js";
 import { completeLaterItemsOn } from "./later-items.js";
 
+type InboxSettlement =
+  | { readonly status: typeof INBOX_STATUS.OPEN; readonly openAskMessageId: string | null }
+  | {
+      readonly status: typeof INBOX_STATUS.ANSWERED;
+      readonly answerKey: string;
+      readonly answeredBy: string;
+      readonly settledAt: Date;
+    }
+  | {
+      readonly status: typeof INBOX_STATUS.CLOSED;
+      readonly answerKey: string | null;
+      readonly closedBy: string | null;
+      readonly closedReason: string | null;
+      readonly settledAt: Date;
+    };
+
+const UNSETTLED = {
+  answerKey: null,
+  answeredBy: null,
+  closedReason: null,
+  closedBy: null,
+  settledAt: null,
+  openAskMessageId: null,
+} as const;
+
+export function settlementColumns(settlement: InboxSettlement) {
+  return { ...UNSETTLED, ...settlement };
+}
+
 type SettleEffect<A> = Effect.Effect<A, StoreFailure, DatabaseServices>;
 
 const ASK_STATUS = sql<string>`${inboxMessage.ask} ->> 'status'`;
@@ -45,11 +74,13 @@ const closeOpenItems = SqlSchema.findAll({
       db
         .update(inboxItem)
         .set({
-          status: INBOX_STATUS.CLOSED,
-          closedReason: reason,
-          closedBy: null,
-          settledAt: now,
-          openAskMessageId: null,
+          ...settlementColumns({
+            status: INBOX_STATUS.CLOSED,
+            answerKey: null,
+            closedBy: null,
+            closedReason: reason,
+            settledAt: now,
+          }),
           touched: sql`${inboxItem.touched} + 1`,
         })
         .where(

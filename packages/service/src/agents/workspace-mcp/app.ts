@@ -23,6 +23,7 @@ import {
 import { readEither } from "@repo/wire/effect";
 import { Effect, Layer, Option, Result, Schema } from "effect";
 import { type HttpClient, HttpRouter, HttpServerRequest, HttpServerResponse } from "effect/http";
+import type { HostedEnvironment } from "../../environment.js";
 import { HOSTED_HTTP_STATUS } from "../../http/http.js";
 import {
   HOSTED_REFUSAL,
@@ -222,7 +223,7 @@ export type WorkspaceMcpBrowser = Layer.Layer<
 export type WorkspaceMcpAgentSandbox = Layer.Layer<
   AgentSandbox,
   never,
-  HttpClient.HttpClient | DatabaseServices | SandboxRegistry
+  HttpClient.HttpClient | DatabaseServices | HostedEnvironment | SandboxRegistry
 >;
 
 export type WorkspaceMcpDesktop = Layer.Layer<

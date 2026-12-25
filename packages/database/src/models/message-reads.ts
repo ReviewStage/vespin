@@ -674,7 +674,7 @@ const findMessageStanding = SqlSchema.findOneOption({
         .select({
           seq: sql<number>`(
             select coalesce(max(${messages.seq}), 0) from ${messages}
-            where ${and(eq(messages.conversationId, conversations.id), eq(messages.userId, options.userId))}
+            where ${eq(messages.conversationId, conversations.id)}
           )`,
           revision: conversations.journalRevision,
           rewound: conversations.rewoundRevision,
@@ -956,6 +956,19 @@ export function latestTurnsOfReached(
   conversationIds: readonly string[],
 ): Effect.Effect<ReadonlyMap<string, LatestTurn>, StoreFailure, DatabaseServices> {
   return latestTurnsRead(null, conversationIds);
+}
+
+export function latestTurnOf(
+  userId: string,
+  conversationId: string,
+): Effect.Effect<LatestTurn | undefined, StoreFailure, DatabaseServices> {
+  return Effect.map(latestTurnsOf(userId, [conversationId]), (turns) => turns.get(conversationId));
+}
+
+export function latestTurnOfReached(
+  conversationId: string,
+): Effect.Effect<LatestTurn | undefined, StoreFailure, DatabaseServices> {
+  return Effect.map(latestTurnsOfReached([conversationId]), (turns) => turns.get(conversationId));
 }
 
 const findTurnStoppedUnder = SqlSchema.findAll({

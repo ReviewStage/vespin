@@ -110,12 +110,15 @@ import {
   type SavedMemoryWords,
   STREAMED_AGENT_CHANGE,
   STREAMED_AGENT_ID,
+  type StagedThreadMark,
   savedMemoriesAppState,
   streamedTurnAppState,
+  type ThreadMarks,
   type ThreadReminder,
   type ThreadReminders,
   type ThreadResolves,
   type TopLanding,
+  threadMarksAppState,
   threadRemindersAppState,
   threadResolveOf,
   topChiefOfStaffAppState,
@@ -129,6 +132,7 @@ import { SETUP_AUDIENCE, setupPlaceStored } from "@repo/settings";
 import { keepIdentity } from "@repo/wire";
 import { sentLineId } from "@repo/wire/host-ids";
 import { Predicate, Struct } from "effect";
+import type { FixtureScenario } from "./launch-arguments.js";
 
 const FIXTURE_WORKSPACE_IDS: readonly string[] = [FIXTURE_IDS.WORKSPACE];
 
@@ -196,6 +200,10 @@ const NO_REMINDERS: InboxReminders = new Map();
 const THREAD_REMINDERS = new WeakMap<object, ThreadReminders>();
 
 const NO_THREAD_REMINDERS: ThreadReminders = new Map();
+
+const THREAD_MARKS = new WeakMap<object, ThreadMarks>();
+
+const NO_THREAD_MARKS: ThreadMarks = new Map();
 
 const INBOX_READ_MARKS = new WeakMap<object, InboxReadMarks>();
 
@@ -685,6 +693,10 @@ const KEPT_CHAT = new WeakMap<object, ReadonlyMap<string, readonly ManagerChatLi
 
 const SENT_CHAT_SEQ = 1_000_000;
 
+const CHATS_HELD = new WeakSet<object>();
+
+const NO_CHATS_READ: AppStateSnapshot[typeof LIVE_READ.MANAGER_CHAT] = {};
+
 const NO_KEPT_CHAT: ReadonlyMap<string, readonly ManagerChatLiveMessage[]> = new Map();
 
 function keepChatSend(
@@ -880,46 +892,34 @@ function withQueuedAnswers(held: AppStateSnapshot, queuedAnswers: boolean): AppS
 
 export function stageFixture(
   state: Pick<AppStateStore, "snapshot" | "taskList" | "update">,
-  updateNeeded = false,
-  machineAsk = false,
-  setupOwed = false,
-  resetCredits = false,
-  dueReminder = false,
-  longLists = false,
-  descriptionDiagram = false,
-  pullRequestChips = false,
-  emptyTasks = false,
-  noChiefOfStaff = false,
-  queuedAnswers = false,
-  unsentSends = false,
-  inboxStored = false,
+  scenario: Partial<FixtureScenario> = {},
 ): void {
-  if (pullRequestChips) PULL_REQUEST_CHIPS.add(state);
+  if (scenario.pullRequestChips) PULL_REQUEST_CHIPS.add(state);
 
-  if (inboxStored) INBOX_STORED.add(state);
+  if (scenario.inboxStored) INBOX_STORED.add(state);
 
-  if (queuedAnswers) QUEUED_ANSWERS.add(state);
+  if (scenario.queuedAnswers) QUEUED_ANSWERS.add(state);
 
-  if (emptyTasks) EMPTY_TASKS.add(state);
+  if (scenario.emptyTasks) EMPTY_TASKS.add(state);
 
-  if (noChiefOfStaff) NO_CHIEF_OF_STAFF.add(state);
+  if (scenario.noChiefOfStaff) NO_CHIEF_OF_STAFF.add(state);
 
-  if (unsentSends) UNSENT_SENDS.add(state);
+  if (scenario.unsentSends) UNSENT_SENDS.add(state);
 
-  if (dueReminder && !THREAD_REMINDERS.has(state)) {
+  if (scenario.dueReminder && !THREAD_REMINDERS.has(state)) {
     THREAD_REMINDERS.set(state, dueThreadReminders());
     LATER.set(state, dueLaterKept(LATER.get(state) ?? FIXTURE_LATER));
   }
 
-  if (machineAsk) MACHINE_ASKED.add(state);
+  if (scenario.machineAsk) MACHINE_ASKED.add(state);
 
-  if (setupOwed) SETUP_OWED.add(state);
+  if (scenario.setupOwed) SETUP_OWED.add(state);
 
-  if (resetCredits) RESET_CREDITS.add(state);
+  if (scenario.resetCredits) RESET_CREDITS.add(state);
 
-  if (longLists) LONG_LISTS.add(state);
+  if (scenario.longLists) LONG_LISTS.add(state);
 
-  if (descriptionDiagram) DESCRIPTION_DIAGRAM.add(state);
+  if (scenario.descriptionDiagram) DESCRIPTION_DIAGRAM.add(state);
 
   const snapshot = state.snapshot();
 
@@ -973,9 +973,12 @@ export function stageFixture(
 
   const landings = TOP_LANDED.get(state) ?? NO_TOP_LANDINGS;
 
-  const threaded = managerThreadGapAppState(
-    managerChatThreadsAppState(topChiefOfStaffAppState(sendsKept, landings), landings),
-    THREAD_GAPS_READ.get(state) ?? 0,
+  const threaded = threadMarksAppState(
+    managerThreadGapAppState(
+      managerChatThreadsAppState(topChiefOfStaffAppState(sendsKept, landings), landings),
+      THREAD_GAPS_READ.get(state) ?? 0,
+    ),
+    THREAD_MARKS.get(state) ?? NO_THREAD_MARKS,
   );
 
   const landedRows = LANDED_ROWS.get(state) ?? NO_LANDED_ROWS;
@@ -1011,8 +1014,11 @@ export function stageFixture(
       ),
       QUEUED_ANSWERS.has(state),
     ),
+    [LIVE_READ.MANAGER_CHAT]: CHATS_HELD.has(state)
+      ? NO_CHATS_READ
+      : chosen[LIVE_READ.MANAGER_CHAT],
     tasks: heldTasksView(listed.tasks, reading),
-    network: stagedNetwork(held, updateNeeded),
+    network: stagedNetwork(held, scenario.updateNeeded === true),
     [LIVE_READ.PROVIDER_KEYS]: stagedKeys(inbox, RESET_CREDITS.has(state)),
     [LIVE_READ.WORKSPACE_BILLING]: stagedBilling(inbox),
   };
@@ -1295,6 +1301,19 @@ export function landTasksRead(
   stageFixture(state);
 }
 
+export function holdManagerChats(
+  state: Pick<AppStateStore, "snapshot" | "taskList" | "update">,
+): void {
+  CHATS_HELD.add(state);
+}
+
+export function landManagerChats(
+  state: Pick<AppStateStore, "snapshot" | "taskList" | "update">,
+): void {
+  CHATS_HELD.delete(state);
+  stageFixture(state);
+}
+
 const LANDED_CHAT_WORDS = [
   "**Checks:** all green on the release branch.",
   "**Notarized:** the DMG passed Apple's check.",
@@ -1414,6 +1433,19 @@ function keepThreadReminder(
   const { thread, until, messageId } = act.payload;
   const held = THREAD_REMINDERS.get(state) ?? NO_THREAD_REMINDERS;
   THREAD_REMINDERS.set(state, new Map(held).set(thread, { until, messageId }));
+  stageFixture(state);
+}
+
+function keepThreadMark(
+  state: Pick<AppStateStore, "snapshot" | "taskList" | "update">,
+  act: PortActCall,
+): void {
+  if (act.kind !== ACT_KIND.AGENTS_MARK_READ || act.payload.thread === undefined) return;
+  const { agentId, thread } = act.payload;
+  const held = THREAD_MARKS.get(state) ?? NO_THREAD_MARKS;
+  const byRoot = new Map<string, StagedThreadMark>(held.get(agentId));
+  byRoot.set(thread, { press: act.payload, at: Date.now() });
+  THREAD_MARKS.set(state, new Map(held).set(agentId, byRoot));
   stageFixture(state);
 }
 
@@ -1803,10 +1835,10 @@ export function fixtureActs(
   acts: ActPortClient,
   profile: RunProfile,
   state: Pick<AppStateStore, "snapshot" | "taskList" | "update">,
-  refusesWrites = false,
-  mediaOrigin?: string,
-  streamEvery?: number | undefined,
+  scenario: Partial<FixtureScenario>,
 ): ActPortClient {
+  const { refusesWrites = false, mediaOrigin, streamTurn: streamEvery } = scenario;
+
   return new Proxy(acts, {
     get(target, kind) {
       const sent = memberAt<unknown>(target, kind);
@@ -1878,6 +1910,7 @@ export function fixtureActs(
         keepMove(state, act);
         keepReminder(state, act);
         keepThreadReminder(state, act);
+        keepThreadMark(state, act);
         keepInboxReadMark(state, act);
         keepChoice(state, act);
         keepQueue(state, act);

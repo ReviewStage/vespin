@@ -5,14 +5,13 @@ import { goalRuns } from "@repo/features/agent-goal-model";
 import { computerAppsOf } from "@repo/features/agent-parts";
 import { teammateStarter } from "@repo/features/agent-starter";
 import { turnUnderWay } from "@repo/features/agent-status";
-import type {
-  AgentChatSendParams,
-  ManagerChatSending,
-  SendingMessage,
+import {
+  type AgentChatSendParams,
+  type ManagerChatSending,
+  type SendingMessage,
+  TRANSCRIPT_KIND,
 } from "@repo/features/agent-view";
-import { TRANSCRIPT_KIND } from "@repo/features/agent-view";
 import { AGENT_MACHINE, type AgentSummary, isUploadedAttachment } from "@repo/features/agent-wire";
-import { CHIEF_START_SHOWN, chiefChatFresh } from "@repo/features/chief-welcome";
 import { ENTITY_KIND } from "@repo/features/entity-kind";
 import { INBOX_EVENT_WORDS } from "@repo/features/inbox-list-model";
 import {
@@ -75,6 +74,7 @@ import { unreadThroughOf } from "@repo/features/read-mark";
 import { FAILURE_CONDITION, FAILURE_SURFACE } from "@repo/features/shown-failure";
 import { SURFACE_KIND } from "@repo/features/surface-open";
 import { dayText, sameDay } from "@repo/features/time-format";
+import { isChiefOfStaff } from "@repo/features/workspace-managers-model";
 import { writeViaOf } from "@repo/features/write-via";
 import { ACT_KIND } from "@repo/host/acts";
 import type { ManagerChatGap } from "@repo/host/app-state";
@@ -121,13 +121,7 @@ import { viaMarkOf } from "../app-marks.js";
 import { selectDemoRun } from "../demo-run.js";
 import { EntityGlyph } from "../entities/entity-glyph.js";
 import { useFindOpen } from "../find-in-tab.js";
-import {
-  managerChatRetryMutation,
-  managerChatThreadQuery,
-  managerChatThreadRetryMutation,
-  managerThreadsQuery,
-  useHeld,
-} from "../live-reads.js";
+import { managerChatThreadQuery, managerThreadsQuery, useHeld } from "../live-reads.js";
 import { chatSlackAuthor, useMemberDirectory, usePerson } from "../member-directory.js";
 import { keepHeldUpload, keepPictureRead } from "../picture-query.js";
 import { QUERY_ROOT } from "../query-keys.js";
@@ -175,6 +169,7 @@ import { ChatWorkingLine, useLiveWorkToggle } from "./chat-working-line.js";
 import { useChiefComposerAsks } from "./chief-composer.js";
 import { ChiefModelsUnread, isOwnChiefOfStaff, useChiefBox } from "./chief-setup.js";
 import { ChiefStartCard, useChiefStart } from "./chief-welcome.js";
+import { CHIEF_START_SHOWN, chiefChatFresh } from "./chief-welcome-model.js";
 import { ComputerDock, useAppsDocked } from "./computer-dock.js";
 import { useDeckSent } from "./deck-sent.js";
 import { DeviceHoldDock } from "./device-hold-dock.js";
@@ -672,9 +667,11 @@ function filesOf(
 
   const files = message.attachments.map((file) => {
     const id = crypto.randomUUID();
+    const url = fileUrl(file);
 
     if (isUploadedAttachment(file)) keepHeldUpload(agentId, id, file);
-    else keepPictureRead(client, agentId, id, fileUrl(file));
+
+    if (url !== "") keepPictureRead(client, agentId, id, url);
 
     return { name: file.name, mediaType: file.mediaType, id };
   });
@@ -1193,8 +1190,18 @@ function useManagerChatBox({
     shown,
   });
 
-  const { fromDevice, pooled, threadOnDevice, pooledThread, read, threadRead, chat, threadPage } =
-    useManagerChatReads(agent.id, true, thread);
+  const {
+    fromDevice,
+    pooled,
+    threadOnDevice,
+    pooledThread,
+    read,
+    retryChat,
+    threadRead,
+    retryThread,
+    chat,
+    threadPage,
+  } = useManagerChatReads(agent.id, true, thread);
 
   useThreadSuggestAsk(
     agent.id,
@@ -1210,26 +1217,23 @@ function useManagerChatBox({
   const heldOlder = useMutation(actMutation(ACT_KIND.AGENTS_MANAGER_CHAT_OLDER));
   const heldThreadOlder = useMutation(actMutation(ACT_KIND.AGENTS_MANAGER_CHAT_THREAD_OLDER));
 
-  const { mutate: retryThread } = useMutation(managerChatThreadRetryMutation());
-
   const threadFailure: ChatReadFailure | undefined = (() => {
     if (threadOnDevice) {
       return pooledThread.failed ? { cause: undefined, retry: pooledThread.retry } : undefined;
     }
 
     return thread !== undefined && threadRead.standing === HELD_STANDING.NEVER_FAILED
-      ? { cause: threadRead.cause, retry: () => retryThread({ agentId: agent.id, root: thread }) }
+      ? { cause: threadRead.cause, retry: retryThread }
       : undefined;
   })();
 
   const older: ThreadOlder<ChatOlderAsk> = fromDevice ? pooled.older : heldOlder;
-  const { mutate: retryChat } = useMutation(managerChatRetryMutation());
 
   const failure: ChatReadFailure | undefined = (() => {
     if (fromDevice) return pooled.failed ? { cause: undefined, retry: pooled.retry } : undefined;
 
     return read.standing === HELD_STANDING.NEVER_FAILED
-      ? { cause: read.cause, retry: () => retryChat({ agentId: agent.id }) }
+      ? { cause: read.cause, retry: retryChat }
       : undefined;
   })();
 
@@ -1277,7 +1281,6 @@ function useManagerChatBox({
       ...(message.retry === undefined ? undefined : { retry: message.retry }),
       ...(thread === undefined ? undefined : { threadRoot: thread }),
       ...(message.showLinked === undefined ? undefined : { showLinked: message.showLinked }),
-      ...(message.clearsDraft === undefined ? undefined : { clearsDraft: message.clearsDraft }),
     } satisfies AgentChatSendParams)
       .then((answer): AgentActAnswer => {
         if (messageLinksIn(message.text).length > 0) {
@@ -1516,6 +1519,7 @@ function useManagerChatBox({
   return {
     transcript,
     read,
+    retryChat,
     sending,
     threadRead,
     failure,
@@ -1573,7 +1577,7 @@ function ManagerChatTabBody({
   });
 
   const { transcript, read, failure, chat, older, fromDevice, starter, approvals } = chatBox;
-  const { composer, box, pictures } = chatBox;
+  const { composer, box, pictures, retryChat } = chatBox;
 
   useMessagesOpenSpan({
     shown,
@@ -1600,8 +1604,6 @@ function ManagerChatTabBody({
   );
 
   const appsDocked = useAppsDocked(dockLines, standing.working);
-
-  const { mutate: retryChat } = useMutation(managerChatRetryMutation());
 
   const liveWork = useLiveWorkToggle(
     standing.working ? (standing.turnId ?? agent.turnId ?? undefined) : undefined,
@@ -1843,7 +1845,6 @@ function ManagerChatTabBody({
     },
     gone: () =>
       toast({
-        replayUnmasked: true,
         words: CHAT_MESSAGE_GONE,
         tone: STATUS_TONE.DANGER,
         failure: {
@@ -1936,14 +1937,17 @@ function ManagerChatTabBody({
           <TranscriptReadFailed
             failedWith={readFailed.cause}
             agentId={agent.id}
-            onRetry={() => retryChat({ agentId: agent.id })}
+            onRetry={retryChat}
           />
         )}
       </>
     );
 
   const drawRow = (row: ChatRow): ReactNode => {
-    if (row.kind === CHAT_ROW.INTRO) return <ManagerChatIntro name={name} face={agent.face} />;
+    if (row.kind === CHAT_ROW.INTRO)
+      return (
+        <ManagerChatIntro name={name} replayMasked={!isChiefOfStaff(agent)} face={agent.face} />
+      );
 
     if (row.kind === CHAT_ROW.DAY) return <ChatDayRule at={row.at} />;
 

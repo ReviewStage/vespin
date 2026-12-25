@@ -18,7 +18,12 @@ import { webSqlClient } from "@repo/service/db/sql-client";
 import { hostedEnvironment } from "@repo/service/environment";
 import { AfterResponse } from "@repo/service/http/after-response";
 import { sentryLayer, sentryQueueSent } from "@repo/service/observability/sentry";
-import { type WebServices, type WebServicesError, webServices } from "@repo/service/runtime";
+import {
+  type WebServices,
+  type WebServicesError,
+  webLogger,
+  webServices,
+} from "@repo/service/runtime";
 import { waitUntil } from "@vercel/functions";
 import { type Context, Effect, Layer, ManagedRuntime } from "effect";
 import { agentRepositoryCopiesLayer } from "./workflows/agent-copies.js";
@@ -65,9 +70,9 @@ const driveBuildsLayer =
     : Layer.mergeAll(workspaceDriveBuildsLayer, agentRepositoryCopiesLayer, hostSeedBuildsLayer);
 
 function webLayer(): Layer.Layer<WebServices, WebLayerError> {
-  return Layer.provideMerge(
-    webServices,
-    Layer.mergeAll(sentryLayer(), afterResponseLayer, sandboxLayer, driveBuildsLayer),
+  return webServices.pipe(
+    Layer.provideMerge(Layer.mergeAll(afterResponseLayer, sandboxLayer, driveBuildsLayer)),
+    Layer.provideMerge(Layer.merge(sentryLayer(), webLogger)),
   );
 }
 

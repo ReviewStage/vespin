@@ -28,13 +28,7 @@ import {
   repositoryPlaceIn,
 } from "./app-state.js";
 import { type HeldFetch, heldFetch, unfetched } from "./held-fetch.js";
-import {
-  type HeldKeeping,
-  type HeldKeptStore,
-  keptHeld,
-  keptWhile,
-  NOT_STORED,
-} from "./held-kept.js";
+import { type HeldKeeping, type HeldKeptStore, keptHeld, keptWhile } from "./held-kept.js";
 import { FileAtCommitKey, type KeptContent } from "./kept-content.js";
 import type { WindowFocus } from "./window-focus.js";
 
@@ -79,7 +73,6 @@ function keptReads(
   store: HeldKeptStore | undefined,
   reaches: (place: RepositoryReadPlace) => boolean,
 ): RepositoryFileKeeping {
-  if (store === undefined) return { files: NOT_STORED, folders: NOT_STORED, paths: NOT_STORED };
   const on = (key: KeyPlace) => reaches(placeOf(key));
 
   return {

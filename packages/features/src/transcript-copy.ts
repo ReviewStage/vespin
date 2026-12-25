@@ -36,7 +36,7 @@ import {
   summaryLine,
 } from "./replay-card-model.js";
 import { blockSays, bodyWords, TOOL_BLOCK, type ToolBlock } from "./tool-call-block.js";
-import { delegationView, toolCallView } from "./tool-call-model.js";
+import { callDescription, delegationView, toolCallView } from "./tool-call-model.js";
 import {
   agentMessageOf,
   COMMENT_LINE_LEAD,
@@ -197,17 +197,18 @@ function agentBlock(part: AgentPart): CopiedBlock[] {
   }
 
   const view = toolCallView(part);
-  const { input, output, subject, description, server, provider, account } = view;
+  const { input, output, subject } = view;
+  const served = "server" in view ? view : undefined;
 
   return [
     {
       kind: COPIED_BLOCK.CALL,
       call: view.kind,
       subject,
-      description,
-      server,
-      provider,
-      account,
+      description: callDescription(view),
+      server: served?.server,
+      provider: served?.provider,
+      account: served?.account,
       input,
       output,
       error,

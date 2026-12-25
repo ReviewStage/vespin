@@ -26,7 +26,9 @@ export const LIVE_USER_QUERY = "userId";
 
 export const LIVE_SIGNED_OUT = { failure: "signed-out" } as const;
 
-export const LIVE_READ_HOLD = Duration.seconds(25);
+export const LIVE_READ_HOLD = Duration.seconds(55);
+
+export const LIVE_READ_HOLD_API_VERSION = 35;
 
 const LIVE_SOCKET_PATH = "/api/live/socket";
 

@@ -1,5 +1,3 @@
-export const HEADING_GUARD_RULE = "vespin/no-raw-heading-outside-ui";
-
 export const RAW_HEADING_ELEMENTS: ReadonlySet<string> = new Set([
   "h1",
   "h2",

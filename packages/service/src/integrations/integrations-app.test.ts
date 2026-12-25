@@ -147,7 +147,12 @@ const standing = (
       Effect.provide(services),
     )) as Context.Context<WebServices>;
 
-    const procedures = hostedFetchAsClient({ integrations: integrationsProcedures(groupSeams) });
+    const procedures = hostedFetchAsClient({
+      integrations: integrationsProcedures({
+        ...groupSeams,
+        integrationReads: { tools: new Map(), unnamed: new Map() },
+      }),
+    });
 
     const pages: readonly string[] = [
       HOSTED_SERVICE_PATH.ACCOUNT_INTEGRATIONS_BEGIN,

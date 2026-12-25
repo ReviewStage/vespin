@@ -22,7 +22,7 @@ import type { PagePlace } from "@repo/features/page-wire";
 import { FAILURE_SURFACE } from "@repo/features/shown-failure";
 import { TOOL_TARGET, type ToolTarget } from "@repo/features/tool-call-model";
 import { TRANSCRIPT_COPY } from "@repo/features/transcript-copy";
-import { managerShownPrivate } from "@repo/features/workspace-managers-model";
+import { isChiefOfStaff, managerShownPrivate } from "@repo/features/workspace-managers-model";
 import { APP_COMMAND, type KeyedCommand } from "@repo/settings/shortcuts";
 import {
   Badge,
@@ -52,12 +52,10 @@ import {
   whileKeptShown,
 } from "@repo/ui";
 import { GLYPH } from "@repo/ui/icons";
-import { ReplayPrivate } from "@repo/ui/session-replay-marks";
 import {
   agentTab,
   pageTab,
   STRIP_TAB_KIND,
-  type StripTab,
   type ThreadStripTab,
   threadTab,
 } from "@repo/ui/tab-strip-model";
@@ -125,7 +123,7 @@ import { COLUMN, pressTab, TAB_PRESS, type TabPressed } from "../tasks/tab-press
 import { PULL_REQUEST_VIEW, THREAD_PANE_WIDTH } from "../tasks/task-tab-model.js";
 import type { AgentThreads } from "../tasks/threads-dock.js";
 import { useListedPullRequest } from "../tasks/use-agent-pull-request.js";
-import { type AgentsControl, placeAgents } from "../tasks/use-agents.js";
+import { type AgentsControl, placeAgents, type TaskAgentsControl } from "../tasks/use-agents.js";
 import { OpenAddressesHere, openPullRequestsHere } from "../tasks/use-open-link.js";
 import { usePinnedThreads } from "../tasks/use-pinned-threads.js";
 import type { SidePanelTab } from "../tasks/use-side-panel.js";
@@ -158,7 +156,7 @@ import type { TaskHeadBack } from "./phone-head.js";
 import { PhoneBack, PhoneHead, PlaceMore, phoneBar, phoneFindGroups } from "./phone-head.js";
 import { SHELL_MARK, useShellMark } from "./shell-marks.js";
 import {
-  SIDE_PANEL_HOLDER,
+  SIDE_PANEL_HOST,
   SidePanel,
   showPullRequest,
   taskCards,
@@ -175,10 +173,6 @@ const OWN_AGENT_KEYS: readonly KeyedCommand[] = [
   APP_COMMAND.COPY_FULL_TRANSCRIPT,
   APP_COMMAND.DELETE,
 ];
-
-const NO_UNREAD: readonly StripTab[] = [];
-
-const NO_OPEN_AGENTS: readonly string[] = [];
 
 const THREAD_PANE_CHAT_MIN = 400;
 
@@ -202,7 +196,10 @@ function placeFound(agent: ListedAgent): AgentFound {
   return agent.taskId === null ? { agent } : { taskId: agent.taskId };
 }
 
-function useAgentFound(tasks: TasksControl, agentId: string): AgentFound {
+function useAgentFound(
+  tasks: Pick<TasksControl, "agentsCarried" | "listFailed">,
+  agentId: string,
+): AgentFound {
   const listed = useTaskListRow(useTaskListCollections().agents, agentId);
   const pending = useAgentPending(agentId);
   const unlisted = listed === undefined && !pending && (tasks.agentsCarried || tasks.listFailed);
@@ -227,11 +224,10 @@ function useAgentFound(tasks: TasksControl, agentId: string): AgentFound {
 }
 
 function useOwnAgents(
-  tasks: TasksControl,
+  control: TaskAgentsControl,
   agent: ListedAgent,
   place: OwnAgentPlace,
 ): AgentsControl {
-  const control = tasks.agents;
   const { skills, keywords } = place;
 
   const pullRequest = useListedPullRequest(agent.id);
@@ -416,9 +412,7 @@ function OwnAgentHead({
     );
 
   const tag = managerShownPrivate(agent) ? (
-    <ReplayPrivate>
-      <Badge icon={<GLYPH.PRIVATE_CHANNEL />}>{PRIVATE_WORD}</Badge>
-    </ReplayPrivate>
+    <Badge icon={<GLYPH.PRIVATE_CHANNEL />}>{PRIVATE_WORD}</Badge>
   ) : undefined;
 
   return (
@@ -427,6 +421,7 @@ function OwnAgentHead({
         <Toolbar
           lead={lead}
           title={editing ? (rename.asked ?? label) : label}
+          titleReplayMasked={!isChiefOfStaff(agent)}
           titleMenu={{ contextMenu: titleMenu.contextMenu(), keyMenu: titleMenu.keyMenu }}
           titleEdit={titleEdit}
           tag={tag}
@@ -443,6 +438,7 @@ function OwnAgentHead({
           place={PHONE_PLACE}
           start={ownChief ? phoneStart : <PhoneBack back={away} />}
           title={editing ? (rename.asked ?? label) : label}
+          titleReplayMasked={!isChiefOfStaff(agent)}
           titleEdit={titleEdit}
           titleStart={editing ? undefined : lead}
           titleEnd={!editing && managerShownPrivate(agent) ? <PrivateLock /> : undefined}
@@ -557,7 +553,7 @@ function OwnAgentPage({
     repository === null ? undefined : openFile,
   );
 
-  const agents = useOwnAgents(tasks, agent, place);
+  const agents = useOwnAgents(tasks.agents, agent, place);
 
   const manager = agent.kind === AGENT_KIND.MANAGER;
 
@@ -1101,23 +1097,22 @@ function OwnAgentPage({
                   <SidePanel
                     {...drawing}
                     panel={drawing.panel}
-                    unread={NO_UNREAD}
-                    holder={SIDE_PANEL_HOLDER.INBOX}
-                    taskId=""
+                    host={{
+                      kind: SIDE_PANEL_HOST.AGENT,
+                      agentId: agent.id,
+                      repository,
+                      phone:
+                        away === undefined
+                          ? undefined
+                          : { back: label, onBack: sidePanel.onToggle },
+                      thread,
+                    }}
                     workspaceId={workspaceId}
-                    repository={repository}
-                    pages={pagePlace}
                     agents={agents}
-                    openAgents={NO_OPEN_AGENTS}
-                    shownAgent={undefined}
                     views={views}
                     shown={tasks.shown}
                     focused={sideFocused}
                     onOpenTarget={openTarget}
-                    phone={
-                      away === undefined ? undefined : { back: label, onBack: sidePanel.onToggle }
-                    }
-                    thread={thread}
                   />
                 </ChosenPageAsk>
               )}

@@ -304,9 +304,6 @@ export const selectTaskListListed = (state: AppStateSnapshot): boolean =>
 
 export const selectWorkspaces = (state: AppStateSnapshot) => state.tasks.workspaces;
 
-export const selectSettingsHeld = (state: AppStateSnapshot): boolean =>
-  state.settings !== undefined;
-
 export const selectAppSettingsView = (state: AppStateSnapshot): AppSettingsView | undefined =>
   state.settings === undefined ? undefined : appSettingsView(state.settings);
 

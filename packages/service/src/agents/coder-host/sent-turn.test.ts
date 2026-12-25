@@ -35,4 +35,26 @@ describe("sentBlocksOf", () => {
       { type: SENT_BLOCK.TEXT, text: "Image b.gif is not kept as an attachment: too large" },
     ]);
   });
+
+  it("preserves image blocks and stored byte counts for file-backed images in rebuilt turns", () => {
+    const path = "/home/agent/.user_uploaded/line-1/1-shot.png";
+
+    expect(
+      sentBlocksOf(
+        [
+          { type: "image", source: { type: "file", media_type: "image/png", path } },
+          { type: "text", text: "Image shot.png is attachment pic-99" },
+        ],
+        [{ path, mode: 0o600, blobKey: "attachments/blob-1", byteCount: 1_300_000 }],
+      ),
+    ).toStrictEqual([
+      {
+        type: SENT_BLOCK.IMAGE,
+        mediaType: "image/png",
+        byteCount: 1_300_000,
+        pictureId: "pic-99",
+      },
+      { type: SENT_BLOCK.TEXT, text: "Image shot.png is attachment pic-99" },
+    ]);
+  });
 });

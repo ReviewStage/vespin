@@ -10,12 +10,17 @@ import {
 import { type Duration, Effect, Hash, Option } from "effect";
 import type { SqlClient } from "effect/sql";
 import { heldOrStanding } from "../http/held-read.js";
-import { HOSTED_REFUSAL, type HostedRefusal } from "../http/http-effect.js";
+import {
+  HOSTED_REFUSAL,
+  type HostedRefusal,
+  hostedStoreOrUnavailable,
+} from "../http/http-effect.js";
 import { countLook, LOOK_KIND, type LookGate, lookGate } from "../sync/tail.js";
 import { NO_TOPICS } from "../sync/watch.js";
 import { LIVE_ANSWER_ATTRIBUTE } from "./answer-span.js";
 import {
   LIVE_POLL_HOLD,
+  LiveHold,
   PARTS_READ,
   type PartRead,
   type PartsRead,
@@ -48,7 +53,7 @@ const heldParts = /* @__PURE__ */ Effect.fnUntraced(function* <Part extends stri
   gated: Effect.Effect<Option.Option<LookGate>>,
   onWoken?: (heardAt: number) => Effect.Effect<void>,
 ): Effect.fn.Return<ReadParts<Part>, HostedRefusal, R> {
-  const held = yield* heldOrStanding(looked, moved, topics, look, LIVE_POLL_HOLD.HOLD, gated);
+  const held = yield* heldOrStanding(looked, moved, topics, look, yield* LiveHold, gated);
 
   if (!held.moved) return held.read;
   const answer = yield* read;
@@ -173,9 +178,7 @@ const cursorParts = /* @__PURE__ */ Effect.fnUntraced(function* <Read extends An
 
   const polled = (how: PartRead, reading: PartsRead) =>
     Effect.gen(function* () {
-      const standing = yield* following
-        .standing(params)
-        .pipe(Effect.mapError(() => HOSTED_REFUSAL.UNAVAILABLE));
+      const standing = yield* hostedStoreOrUnavailable(following.standing(params));
 
       const past = standing.stands(cursor) ? cursor : undefined;
       const statements = query.statements(params, past);
@@ -188,7 +191,7 @@ const cursorParts = /* @__PURE__ */ Effect.fnUntraced(function* <Read extends An
           readParts(statements.value, how, reading),
           moving === undefined
             ? Effect.succeed(undefined)
-            : moving.read(params).pipe(Effect.mapError(() => HOSTED_REFUSAL.UNAVAILABLE)),
+            : hostedStoreOrUnavailable(moving.read(params)),
         ],
         { concurrency: reading === PARTS_READ.ONE_CONNECTION ? 1 : 2 },
       );

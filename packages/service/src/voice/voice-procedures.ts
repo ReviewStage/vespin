@@ -2,7 +2,7 @@ import { readAgentRouting, readVisibleAgent } from "@repo/database/models/agent-
 import { listRecentMessages } from "@repo/database/models/message-reads";
 import { readTaskHeader, type TaskHeader } from "@repo/database/models/task-store";
 import { deleteVoiceCall, insertVoiceCall } from "@repo/database/models/voice-calls";
-import { readAccountNames } from "@repo/database/models/workspace-store";
+import { readAccountName } from "@repo/database/models/workspace-store";
 import { Clock, Effect, Option } from "effect";
 import { messageCredentialMissing } from "../agents/coder-host/agent-runtime-choice.js";
 import { harnessOf } from "../agents/coder-host/native-runtime.js";
@@ -74,18 +74,18 @@ export function voiceProcedures(seams: VoiceProcedureSeams) {
       const task =
         agent.taskId === null
           ? Option.none<TaskHeader>()
-          : yield* hostedStoreOrUnavailable(readTaskHeader(context.userId, agent.taskId));
+          : yield* hostedStoreOrUnavailable(readTaskHeader(context.db, agent.taskId));
 
       const instructions = voiceInstructions({
         agent,
         taskName: Option.match(task, { onNone: () => "", onSome: (header) => header.name }),
       });
 
-      const names = yield* hostedStoreOrUnavailable(readAccountNames([context.userId]));
+      const name = yield* hostedStoreOrUnavailable(readAccountName(context.userId));
 
       const history = voiceHistory(
         recent.ok ? recent.value.map((record) => record.message) : [],
-        names.get(context.userId) ?? "",
+        name ?? "",
       );
 
       const created = yield* createLiveSession({

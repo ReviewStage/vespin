@@ -10,6 +10,7 @@ import {
 import { modeTakenOn, runtimeTakesMode } from "@repo/features/agent-runtime-modes";
 import { Effect } from "effect";
 import { LaunchRefused, type MachineLayout } from "../machine/agent-machine.js";
+import { RUNTIME_REFUSAL } from "../sessions/agent-sessions.js";
 
 const RUNNER_MODE_OF = {
   [AGENT_PERMISSION_MODE.FULL_ACCESS]: PERMISSION_MODE.FULL_ACCESS,
@@ -31,12 +32,22 @@ export function launchModeOn(
   if (mode === AGENT_PERMISSION_MODE.FULL_ACCESS) return Effect.succeed(undefined);
 
   if (!runtimeTakesMode(harness, mode)) {
-    return Effect.fail(new LaunchRefused({ reason: "permission mode", modeRefused: true }));
+    return Effect.fail(
+      new LaunchRefused({
+        reason: "permission mode",
+        runtimeRefusal: RUNTIME_REFUSAL.MODE_REFUSED,
+      }),
+    );
   }
 
   return layout.permissionModes
     ? Effect.succeed({ permissionMode: RUNNER_MODE_OF[mode] })
-    : Effect.fail(new LaunchRefused({ reason: "permission mode", modesUnsupported: true }));
+    : Effect.fail(
+        new LaunchRefused({
+          reason: "permission mode",
+          runtimeRefusal: RUNTIME_REFUSAL.MODES_UNSUPPORTED,
+        }),
+      );
 }
 
 export function launchAllowedCommands(

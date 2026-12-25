@@ -48,12 +48,14 @@ export const PRODUCT_EVENT = {
   MENU_SHOWN: "menu:shown",
   KEPT_OPEN: "kept:open",
   KEPT_SIZE: "kept:size",
+  CLIENT_SWITCH_HELD: "client_switch:held",
   SETUP_STEP: "setup:step",
   COMMAND_PALETTE_PICK: "command_palette:pick",
   MENTION_PICKER_PICK: "mention_picker:pick",
   PROVIDER_KEY_CLIENT_REJECT: "provider_key:client_reject",
   TIP_STEP: "tip:step",
   CALL_SHARE_START: "call:share_start",
+  PUSH_OPEN: "push:open",
 } as const;
 
 export type ProductEventName = (typeof PRODUCT_EVENT)[keyof typeof PRODUCT_EVENT];
@@ -87,20 +89,11 @@ export const PRODUCT_SURFACE_EVENT = {
   PROVIDER_KEY_CLIENT_REJECT: PRODUCT_EVENT.PROVIDER_KEY_CLIENT_REJECT,
   TIP_STEP: PRODUCT_EVENT.TIP_STEP,
   CALL_SHARE_START: PRODUCT_EVENT.CALL_SHARE_START,
+  PUSH_OPEN: PRODUCT_EVENT.PUSH_OPEN,
 } as const;
 
 export type ProductSurfaceEventName =
   (typeof PRODUCT_SURFACE_EVENT)[keyof typeof PRODUCT_SURFACE_EVENT];
-
-const readsProductSurfaceEventName = Schema.is(
-  Schema.Literals(Object.values(PRODUCT_SURFACE_EVENT)),
-);
-
-export function isProductSurfaceEventName(
-  value: UnparsedWireValue,
-): value is ProductSurfaceEventName {
-  return readsProductSurfaceEventName(value);
-}
 
 export const PRODUCT_EVENT_PROPERTY = {
   APP_VERSION: "app_version",
@@ -156,6 +149,7 @@ export const PRODUCT_EVENT_PROPERTY = {
   KEPT_STORE: "kept_store",
   KEPT_MB: "kept_mb",
   EVICTED_KINDS: "evicted_kinds",
+  QUEUED_WRITES: "queued_writes",
   ROW_KIND: "row_kind",
   DROPPED: "dropped",
   APP_BUILD: "app_build",
@@ -222,6 +216,7 @@ export const PRODUCT_EVENT_PROPERTY = {
   REJECTION_REASON: "rejection_reason",
   TIP: "tip",
   TIP_OUTCOME: "tip_outcome",
+  PUSH_KIND: "push_kind",
 } as const;
 
 type ProductEventProperty = (typeof PRODUCT_EVENT_PROPERTY)[keyof typeof PRODUCT_EVENT_PROPERTY];
@@ -247,6 +242,12 @@ export const PRODUCT_UPDATE_ACTION = {
 export const PRODUCT_UPDATE_FAILURE = {
   READ_ONLY_VOLUME: "read_only_volume",
   SIGNATURE: "signature",
+  DISK_SPACE: "disk_space",
+  CHECKSUM: "checksum",
+  HTTP: "http",
+  NETWORK: "network",
+  EXTRACT: "extract",
+  INSTALL: "install",
   OTHER: "other",
 } as const;
 
@@ -543,6 +544,7 @@ export const PRODUCT_SETUP_OUTCOME = {
   SHOWN: "shown",
   DONE: "done",
   SKIPPED: "skipped",
+  ERRORED: "errored",
 } as const;
 
 export type ProductSetupOutcome =
@@ -567,6 +569,15 @@ export const PRODUCT_SETUP_WAY = {
 } as const;
 
 export type ProductSetupWay = (typeof PRODUCT_SETUP_WAY)[keyof typeof PRODUCT_SETUP_WAY];
+
+export const PRODUCT_PUSH_KIND = {
+  ASK: "ask",
+  POST: "post",
+  RUN_FAILED: "run_failed",
+  REMINDER: "reminder",
+} as const;
+
+export type ProductPushKind = (typeof PRODUCT_PUSH_KIND)[keyof typeof PRODUCT_PUSH_KIND];
 
 export const PRODUCT_PALETTE_KIND = {
   AGENTS: "agents",
@@ -1218,6 +1229,7 @@ const PRODUCT_EVENT_PROPERTY_SCHEMA = {
   [PRODUCT_EVENT_PROPERTY.KEPT_STORE]: Schema.Literals(Object.values(PRODUCT_KEPT_STORE)),
   [PRODUCT_EVENT_PROPERTY.KEPT_MB]: keptMegabytesSchema,
   [PRODUCT_EVENT_PROPERTY.EVICTED_KINDS]: sessionCountSchema,
+  [PRODUCT_EVENT_PROPERTY.QUEUED_WRITES]: sessionCountSchema,
   [PRODUCT_EVENT_PROPERTY.ROW_KIND]: Schema.Literals(Object.values(PRODUCT_ROW_KIND)),
   [PRODUCT_EVENT_PROPERTY.DROPPED]: sessionCountSchema,
   [PRODUCT_EVENT_PROPERTY.APP_BUILD]: buildNumberSchema,
@@ -1273,6 +1285,7 @@ const PRODUCT_EVENT_PROPERTY_SCHEMA = {
   [PRODUCT_EVENT_PROPERTY.SETUP_OUTCOME]: Schema.Literals(Object.values(PRODUCT_SETUP_OUTCOME)),
   [PRODUCT_EVENT_PROPERTY.SETUP_AUDIENCE]: Schema.Literals(Object.values(PRODUCT_SETUP_AUDIENCE)),
   [PRODUCT_EVENT_PROPERTY.SETUP_WAY]: Schema.Literals(Object.values(PRODUCT_SETUP_WAY)),
+  [PRODUCT_EVENT_PROPERTY.PUSH_KIND]: Schema.Literals(Object.values(PRODUCT_PUSH_KIND)),
   [PRODUCT_EVENT_PROPERTY.PALETTE_KIND]: Schema.Literals(Object.values(PRODUCT_PALETTE_KIND)),
   [PRODUCT_EVENT_PROPERTY.PALETTE_FILTER]: Schema.Literals(Object.values(PRODUCT_PALETTE_FILTER)),
   [PRODUCT_EVENT_PROPERTY.MENTION_KIND]: Schema.Literals(Object.values(PRODUCT_MENTION_KIND)),
@@ -1395,6 +1408,7 @@ const PRODUCT_EVENT_PROPERTIES = {
     PRODUCT_EVENT_PROPERTY.KEPT_OPENED,
   ],
   [PRODUCT_EVENT.KEPT_SIZE]: [PRODUCT_EVENT_PROPERTY.KEPT_MB, PRODUCT_EVENT_PROPERTY.EVICTED_KINDS],
+  [PRODUCT_EVENT.CLIENT_SWITCH_HELD]: [PRODUCT_EVENT_PROPERTY.QUEUED_WRITES],
   [PRODUCT_EVENT.SETUP_STEP]: [
     PRODUCT_EVENT_PROPERTY.SETUP_STEP,
     PRODUCT_EVENT_PROPERTY.SETUP_OUTCOME,
@@ -1418,6 +1432,7 @@ const PRODUCT_EVENT_PROPERTIES = {
   ],
   [PRODUCT_EVENT.TIP_STEP]: [PRODUCT_EVENT_PROPERTY.TIP, PRODUCT_EVENT_PROPERTY.TIP_OUTCOME],
   [PRODUCT_EVENT.CALL_SHARE_START]: [],
+  [PRODUCT_EVENT.PUSH_OPEN]: [PRODUCT_EVENT_PROPERTY.PUSH_KIND],
 } as const satisfies { [Name in ProductEventName]: readonly ProductEventProperty[] };
 
 const PRODUCT_EVENT_OPTIONAL_PROPERTIES = {
@@ -1659,6 +1674,8 @@ export const PRODUCT_PLATFORM = {
 
 export type ProductPlatform = (typeof PRODUCT_PLATFORM)[keyof typeof PRODUCT_PLATFORM];
 
+export const PRODUCT_RELEASE_ENVIRONMENT = "production";
+
 export type ProductClientPlatform = Exclude<ProductPlatform, typeof PRODUCT_PLATFORM.SERVER>;
 
 export const PRODUCT_EVENT_BUILD_FIELD = {
@@ -1690,6 +1707,11 @@ export function productEventBuildFromWire(value: UnparsedWireValue): ProductEven
 }
 
 export type RecordProductEvent = <Name extends ProductEventName>(
+  name: Name,
+  properties: ProductEventPropertiesFor<Name>,
+) => void;
+
+export type RecordSurfaceEvent = <Name extends ProductSurfaceEventName>(
   name: Name,
   properties: ProductEventPropertiesFor<Name>,
 ) => void;

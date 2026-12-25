@@ -1,6 +1,5 @@
 import { AGENT_MACHINE, type AgentMachineKind } from "@repo/features/agent-wire";
-import { type SandboxCapability, sandboxProviderCan } from "@repo/sandbox";
-import { DEFAULT_SANDBOX_PROVIDER, SANDBOX_PROVIDER, type SandboxProviderKey } from "@repo/wire";
+import { SANDBOX_PROVIDER, type SandboxProviderKey } from "@repo/wire";
 
 export interface SandboxedAgent {
   readonly machine?: AgentMachineKind | undefined;
@@ -17,18 +16,6 @@ export function runsInSandbox(agent: SandboxedAgent): boolean {
 
 export function runsInCloudSandbox(agent: SandboxedAgent): boolean {
   return agent.machine !== AGENT_MACHINE.DEVICE;
-}
-
-function sandboxProviderOfAgent(agent: SandboxedAgent): SandboxProviderKey | undefined {
-  if (!runsInSandbox(agent)) return undefined;
-
-  return agent.sandboxProvider ?? DEFAULT_SANDBOX_PROVIDER;
-}
-
-export function sandboxLacks(agent: SandboxedAgent, capability: SandboxCapability): boolean {
-  const provider = sandboxProviderOfAgent(agent);
-
-  return provider !== undefined && !sandboxProviderCan(provider, capability);
 }
 
 const HOST_VM = { TAKES_WORKSPACE_SETUP: true } as const;

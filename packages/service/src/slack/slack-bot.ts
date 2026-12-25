@@ -1,7 +1,6 @@
 import type { DatabaseServices, StoreFailure } from "@repo/database/core/query";
 import type { Agent } from "@repo/database/models/agent-store";
 import {
-  type KeyRing,
   PROVIDER_KEY_ENCRYPTION_ENVIRONMENT,
   parseKeyRing,
 } from "@repo/database/models/provider-key-seal";
@@ -11,7 +10,7 @@ import { SLACK_MANAGER_APP_STATE } from "@repo/database/storage-vocabulary";
 import { INTEGRATION_PROVIDER } from "@repo/features/integration-wire";
 import { Config, Effect, Layer, Option, type Redacted, Result } from "effect";
 import { HttpClient } from "effect/http";
-import { onPrivateSide } from "../agents/answer-reach.js";
+import { HostedEnvironment } from "../environment.js";
 import { IntegrationConnect } from "../integrations/integration-connect.js";
 import { SlackApp } from "./slack-app.js";
 import {
@@ -51,11 +50,12 @@ function voicedBy(bot: SlackWorkspaceBot, sender: SlackSender | undefined): Slac
 function sharedBotFor(
   forWorkspace: SlackBotService["forWorkspace"],
   agent: Agent,
+  origin: string | undefined,
 ): Effect.Effect<SlackAgentBot, StoreFailure, DatabaseServices> {
   return Effect.gen(function* () {
     const bot = yield* forWorkspace(agent.organizationId);
 
-    return voicedBy(bot, yield* slackSenderOf(agent));
+    return voicedBy(bot, yield* slackSenderOf(agent, origin));
   });
 }
 
@@ -80,7 +80,7 @@ export function slackBotOver(
     memberVoice: memberVoiceOf(api === undefined ? undefined : members, api),
     voiceBorrowable: voiceBorrowableOf(api),
     forWorkspace,
-    forAgent: (agent) => sharedBotFor(forWorkspace, agent),
+    forAgent: (agent) => sharedBotFor(forWorkspace, agent, undefined),
   };
 }
 
@@ -89,21 +89,13 @@ const deploymentKeyRing = Effect.gen(function* () {
     Config.Redacted(PROVIDER_KEY_ENCRYPTION_ENVIRONMENT.KEYS),
   );
 
-  if (Option.isNone(configured)) return Option.none<KeyRing>();
-  const ring = parseKeyRing(configured.value);
-
-  if (Result.isSuccess(ring)) return Option.some(ring.success);
-  yield* Effect.logError(
-    `The Slack bot cannot read the provider key encryption keys: ${ring.failure}`,
-  );
-
-  return Option.none<KeyRing>();
+  return Result.getSuccess(parseKeyRing(Option.getOrUndefined(configured)));
 });
 
 export const slackBotFromEnvironment: Layer.Layer<
   SlackBot,
   Config.ConfigError,
-  HttpClient.HttpClient | IntegrationConnect
+  HostedEnvironment | HttpClient.HttpClient | IntegrationConnect
 > = Layer.effect(
   SlackBot,
   Effect.gen(function* () {
@@ -112,6 +104,7 @@ export const slackBotFromEnvironment: Layer.Layer<
     if (Option.isNone(ring)) return slackBotOver(undefined);
     const members = (yield* IntegrationConnect)[INTEGRATION_PROVIDER.SLACK];
     const client = yield* HttpClient.HttpClient;
+    const { deploymentOrigin: origin } = yield* HostedEnvironment;
 
     const botOver = (
       organizationId: string,
@@ -146,8 +139,6 @@ export const slackBotFromEnvironment: Layer.Layer<
 
     const forAgent: SlackBotService["forAgent"] = (agent) =>
       Effect.gen(function* () {
-        if (onPrivateSide(agent)) return yield* sharedBotFor(forWorkspace, agent);
-
         const app = yield* slackManagerAppOfAgent(ring.value, agent.organizationId, agent.id).pipe(
           Effect.catch((failure) =>
             Effect.as(
@@ -162,12 +153,12 @@ export const slackBotFromEnvironment: Layer.Layer<
           ({ bot }) => bot,
         );
 
-        if (Option.isNone(installed)) return yield* sharedBotFor(forWorkspace, agent);
+        if (Option.isNone(installed)) return yield* sharedBotFor(forWorkspace, agent, origin);
 
         const token = installed.value.token;
 
         return {
-          ...botOver(agent.organizationId, token, false, managerFaceUrl(agent)),
+          ...botOver(agent.organizationId, token, false, managerFaceUrl(agent, origin)),
           managerApp: true,
         };
       });

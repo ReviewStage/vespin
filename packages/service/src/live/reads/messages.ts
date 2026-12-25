@@ -1,15 +1,19 @@
 import { liveKeysBound, liveKeysIn, liveStatementOf } from "@repo/database/core/live-statement";
-import { type DatabaseServices, queryBuilder, type StoreFailure } from "@repo/database/core/query";
-import { agentReachableBy, itemVisibleTo } from "@repo/database/models/workspace-store";
+import { queryBuilder } from "@repo/database/core/query";
+import { itemScope } from "@repo/database/core/scope";
 import { agentTable } from "@repo/database/schemas/agent";
 import { attachment } from "@repo/database/schemas/attachment";
 import { user } from "@repo/database/schemas/auth";
 import { inboxItem } from "@repo/database/schemas/inbox";
-import { chatColumns, inboxMessage } from "@repo/database/schemas/inbox-message";
+import {
+  chatColumns,
+  inboxMessage,
+  SHOWN_AUTHOR_USER_ID,
+  SLACK_AUTHOR_NAME,
+} from "@repo/database/schemas/inbox-message";
 import { managerChatPin } from "@repo/database/schemas/manager-chat-pin";
 import { managerChatReaction } from "@repo/database/schemas/manager-chat-reaction";
 import { slackAgentThread } from "@repo/database/schemas/slack-installation";
-import { task } from "@repo/database/schemas/task";
 import { type SyncTopic, TOPIC } from "@repo/database/sync/notification";
 import {
   agentSync,
@@ -19,12 +23,9 @@ import {
   managerChatPinSync,
   managerChatReactionSync,
   slackAgentThreadSync,
-  taskSync,
   userSync,
 } from "@repo/database/sync/tables";
-import { AGENT_KIND } from "@repo/features/agent-wire";
 import { SCOPE_INBOX_PARTS } from "@repo/features/inbox-live";
-import type { InboxItemHome } from "@repo/features/inbox-wire";
 import { ORDER } from "@repo/features/live-read";
 import {
   MANAGER_CHAT_AUTHOR,
@@ -37,7 +38,7 @@ import {
   THREAD_KEY,
   type ThreadKeyKind,
 } from "@repo/features/messages-live";
-import { isUuid } from "@repo/wire";
+import { isUuid, Viewer } from "@repo/wire";
 import {
   and,
   desc,
@@ -47,36 +48,32 @@ import {
   isNotNull,
   isNull,
   lt,
-  not,
   or,
   type SQL,
   sql,
 } from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
 import { Effect, Option } from "effect";
-import { HOSTED_REFUSAL, hostedStoreOrUnavailable } from "../../http/http-effect.js";
+import { HOSTED_REFUSAL } from "../../http/http-effect.js";
 import {
   itemWindowMessages,
   NOT_A_PAIRED_BEFORE,
-  readInboxItemHome,
   WAITS_ON,
   WAITS_ON_NAME,
 } from "../../inbox/inbox-store.js";
 import type { SyncMoved } from "../../sync/live-query.js";
 import { answerSpanAnnotated } from "../answer-span.js";
 import { bindLiveRead, columnAs, liveRowsStatement } from "../live-read-binding.js";
+import { LIVE_SCOPE, type LiveHome, type LiveHomeScope } from "../live-scope.js";
 import {
   managerChatMessageColumns,
   replierNameOf,
   replierPictureOf,
-  SHOWN_AUTHOR_USER_ID,
-  SLACK_AUTHOR_NAME,
   SLACK_THREAD_COLUMNS,
   settlesAsk,
 } from "../manager-chat-rows.js";
-import { PINNED, SHOWN_IN_THREAD } from "../thread-shown.js";
-import { admitManagerTopics, managerChatTopics } from "./manager-chat.js";
-import { ITEM_GATES } from "./scope-inbox.js";
+import { inThreads, PINNED, shownInThread } from "../thread-shown.js";
+import { managerChatTopics } from "./manager-chat.js";
 
 const SEQ = /^\d{1,15}$/u;
 
@@ -86,6 +83,10 @@ interface ThreadKey {
   readonly id: string;
   readonly root: string;
   readonly before: string;
+}
+
+interface ReachedKey extends ThreadKey {
+  readonly reached: SQL;
 }
 
 function keyOf(params: {
@@ -102,45 +103,19 @@ function keyOf(params: {
   return { ...params, kind };
 }
 
-function managerReached(userId: string, agentId: string): SQL {
-  return exists(
-    queryBuilder
-      .select({ one: agentTable.id })
-      .from(agentTable)
-      .where(
-        and(
-          eq(agentTable.id, agentId),
-          eq(agentTable.kind, AGENT_KIND.MANAGER),
-          agentReachableBy(userId),
-        ),
-      ),
-  );
-}
+function homeOf({ kind, id, reached }: ReachedKey): SQL {
+  const held = kind === THREAD_KEY.ITEM ? inboxMessage.itemId : inboxMessage.agentId;
 
-function itemReached(userId: string, itemId: string): SQL {
-  return exists(
-    queryBuilder
-      .select({ one: inboxItem.id })
-      .from(inboxItem)
-      .where(and(eq(inboxItem.id, itemId), itemVisibleTo(userId))),
-  );
-}
-
-function homeOf({ userId, kind, id }: ThreadKey): SQL {
-  return kind === THREAD_KEY.ITEM
-    ? sql`(${eq(inboxMessage.itemId, id)} and ${itemReached(userId, id)})`
-    : sql`(${eq(inboxMessage.agentId, id)} and ${managerReached(userId, id)})`;
+  return sql`(${eq(held, id)} and ${reached})`;
 }
 
 const PINNED_MESSAGE = alias(inboxMessage, "pinned_message");
-
-const THREAD_OF_MESSAGE = sql`coalesce(${inboxMessage.threadRoot}, ${inboxMessage.chatId})`;
 
 const THREAD_OF_PINNED = sql`coalesce(${PINNED_MESSAGE.threadRoot}, ${PINNED_MESSAGE.chatId})`;
 
 function pinnedRootsOf(agentId: string, narrowed?: SQL) {
   return queryBuilder
-    .select({ root: THREAD_OF_PINNED })
+    .select({ agentId: managerChatPin.agentId, root: THREAD_OF_PINNED })
     .from(managerChatPin)
     .innerJoin(
       PINNED_MESSAGE,
@@ -150,15 +125,15 @@ function pinnedRootsOf(agentId: string, narrowed?: SQL) {
       ),
     )
     .where(and(eq(managerChatPin.agentId, agentId), narrowed))
-    .groupBy(THREAD_OF_PINNED)
+    .groupBy(managerChatPin.agentId, THREAD_OF_PINNED)
     .orderBy(desc(sql`max(${managerChatPin.pinnedAt})`))
     .limit(MESSAGES_PINNED);
 }
 
 function shownPinned(agentId: string, narrowed?: SQL): SQL | undefined {
   return and(
-    inArray(THREAD_OF_MESSAGE, pinnedRootsOf(agentId, narrowed)),
-    or(PINNED, SHOWN_IN_THREAD),
+    inThreads(sql`${pinnedRootsOf(agentId, narrowed)}`),
+    or(PINNED, shownInThread(sql`${agentId}`)),
   );
 }
 
@@ -179,7 +154,7 @@ function beforeOf({ before }: ThreadKey): SQL | undefined {
   return before === "" ? undefined : lt(inboxMessage.seq, Number(before));
 }
 
-function keyRows(key: ThreadKey): SQL {
+function keyRows(key: ReachedKey): SQL {
   return and(homeOf(key), chosenOf(key), beforeOf(key)) ?? sql`true`;
 }
 
@@ -372,8 +347,10 @@ export function filesStatement(where: SQL, moved?: SQL) {
   );
 }
 
-function askedOf(key: ThreadKey, chosen: SQL): SQL {
+function askedOf(key: ReachedKey, chosen: SQL): SQL {
   if (key.kind !== THREAD_KEY.CHAT) return sql`false`;
+
+  const viewer = Viewer.cases.Member.make({ userId: key.userId });
 
   const raised = queryBuilder
     .select({ one: sql`1` })
@@ -383,7 +360,7 @@ function askedOf(key: ThreadKey, chosen: SQL): SQL {
   const items = queryBuilder
     .select({ id: inboxItem.id })
     .from(inboxItem)
-    .where(and(eq(inboxItem.agentId, key.id), itemVisibleTo(key.userId), exists(raised)));
+    .where(and(eq(inboxItem.agentId, key.id), itemScope(viewer), exists(raised)));
 
   return (
     and(
@@ -393,7 +370,7 @@ function askedOf(key: ThreadKey, chosen: SQL): SQL {
   );
 }
 
-function partsOf(key: ThreadKey, where: SQL) {
+function partsOf(key: ReachedKey, where: SQL) {
   const asked = askedOf(key, where);
 
   return {
@@ -403,7 +380,7 @@ function partsOf(key: ThreadKey, where: SQL) {
   };
 }
 
-function newestOf(key: ThreadKey): SQL {
+function newestOf(key: ReachedKey): SQL {
   if (key.kind === THREAD_KEY.PINNED) return keyRows(key);
 
   const newest = queryBuilder
@@ -416,7 +393,7 @@ function newestOf(key: ThreadKey): SQL {
   return sql`(${homeOf(key)} and ${or(inArray(inboxMessage.id, newest), anchorsOf(key))})`;
 }
 
-function pageOf(key: ThreadKey, seqs: readonly string[], first: boolean): SQL {
+function pageOf(key: ReachedKey, seqs: readonly string[], first: boolean): SQL {
   const anchors = first ? anchorsOf(key) : undefined;
 
   return sql`(${homeOf(key)} and ${or(liveKeysBound(inboxMessage.seq, seqs), anchors)})`;
@@ -543,7 +520,7 @@ function pinMovedOf({ kind, id }: ThreadKey, moved: SyncMoved): SQL | undefined 
     : undefined;
 }
 
-function deltaOf(key: ThreadKey, moved: SyncMoved) {
+function deltaOf(key: ReachedKey, moved: SyncMoved) {
   const home = homeOf(key);
   const messages = sql`(${home} and ${or(movedMessages(moved), pinMovedOf(key, moved))})`;
   const files = liveKeysIn(attachment.id, moved.keys(attachmentSync, attachment.id));
@@ -583,34 +560,12 @@ export function standing(table: typeof inboxMessage | typeof attachment, keys: r
   );
 }
 
-function lostOf(key: ThreadKey, moved: SyncMoved) {
-  const homeMoved =
-    key.kind === THREAD_KEY.ITEM
-      ? moved.keys(inboxItemSync, inboxItem.id).includes(key.id) ||
-        moved.keys(agentSync, agentTable.id).length > 0 ||
-        moved.keys(taskSync, task.id).length > 0
-      : moved.keys(agentSync, agentTable.id).includes(key.id);
-
-  if (!homeMoved) return undefined;
-
-  const reached =
-    key.kind === THREAD_KEY.ITEM
-      ? itemReached(key.userId, key.id)
-      : managerReached(key.userId, key.id);
-
-  return liveStatementOf(
-    queryBuilder
-      .select({ id: sql<string>`${key.id}::text`.as("id") })
-      .from(sql`(select 1) as "one"`)
-      .where(not(reached)),
-  );
-}
-
-function itemTopicsIn(key: ThreadKey, home: Option.Option<InboxItemHome>) {
+function topicsOf(key: ThreadKey, home: Option.Option<LiveHome>): readonly SyncTopic[] {
+  if (key.kind !== THREAD_KEY.ITEM) return managerChatTopics(key, home);
   const account: SyncTopic = [TOPIC.ACCOUNT, key.userId];
 
   return Option.match(home, {
-    onNone: (): readonly SyncTopic[] => [account],
+    onNone: () => [account],
     onSome: (found): readonly SyncTopic[] => [
       [TOPIC.AGENT, found.agentId],
       ...(found.taskId === null ? [] : [[TOPIC.TASK, found.taskId] as const]),
@@ -618,14 +573,6 @@ function itemTopicsIn(key: ThreadKey, home: Option.Option<InboxItemHome>) {
       account,
     ],
   });
-}
-
-function topicsOf(
-  key: ThreadKey,
-): Effect.Effect<readonly SyncTopic[], StoreFailure, DatabaseServices> {
-  if (key.kind !== THREAD_KEY.ITEM) return managerChatTopics(key);
-
-  return Effect.map(readInboxItemHome(key.userId, key.id), (home) => itemTopicsIn(key, home));
 }
 
 function admitKey(key: ThreadKey) {
@@ -639,17 +586,18 @@ function admitKey(key: ThreadKey) {
     : Effect.void;
 }
 
-function admitHomeTopics(key: ThreadKey) {
-  if (key.kind !== THREAD_KEY.ITEM) return admitManagerTopics(key);
-
-  return Effect.flatMap(hostedStoreOrUnavailable(readInboxItemHome(key.userId, key.id)), (home) =>
-    Option.isNone(home)
-      ? Effect.fail(HOSTED_REFUSAL.NOT_FOUND)
-      : Effect.succeed(itemTopicsIn(key, home)),
-  );
-}
-
 export const messagesRead = bindLiveRead(MESSAGES_READ, {
+  scope: {
+    of: {
+      param: "kind",
+      scopes: {
+        [THREAD_KEY.ITEM]: LIVE_SCOPE.ITEM,
+        [THREAD_KEY.CHAT]: LIVE_SCOPE.MANAGER,
+        [THREAD_KEY.PINNED]: LIVE_SCOPE.MANAGER,
+      } satisfies Record<ThreadKeyKind, LiveHomeScope>,
+    },
+    id: "id",
+  },
   reads: [
     inboxMessageSync,
     managerChatReactionSync,
@@ -657,22 +605,17 @@ export const messagesRead = bindLiveRead(MESSAGES_READ, {
     slackAgentThreadSync,
     attachmentSync,
     inboxItemSync,
-    agentSync,
-    taskSync,
     userSync,
-    ...ITEM_GATES,
   ],
-  topics: (params) => topicsOf(keyOf(params)),
-  statements: (params) => {
-    const key = keyOf(params);
+  homeTopics: (params, home) => topicsOf(keyOf(params), home),
+  statements: (params, reached) => {
+    const key = { ...keyOf(params), reached };
 
     return partsOf(key, newestOf(key));
   },
   admit: (params) => admitKey(keyOf(params)),
-  admitTopics: (params) => admitHomeTopics(keyOf(params)),
   answered: answerSpanAnnotated,
   delta: {
-    whole: ITEM_GATES,
     anyTopic: [],
     own: {
       messages: inboxMessageSync,
@@ -684,14 +627,16 @@ export const messagesRead = bindLiveRead(MESSAGES_READ, {
       asks: standing(inboxMessage, moved.keys(inboxMessageSync, inboxMessage.id)),
       files: standing(attachment, moved.keys(attachmentSync, attachment.id)),
     }),
-    lost: (params, moved) => lostOf(keyOf(params), moved),
-    statements: (params, moved) => deltaOf(keyOf(params), moved),
+    statements: (params, moved, reached) => deltaOf({ ...keyOf(params), reached }, moved),
     page: {
       size: MESSAGES_PAGE,
       order: [[inboxMessage.seq, ORDER.DESC]],
-      parents: (params) => ({ table: inboxMessage, where: keyRows(keyOf(params)) }),
-      statements: (params, { keys, first }) => {
-        const key = keyOf(params);
+      parents: (params, reached) => ({
+        table: inboxMessage,
+        where: keyRows({ ...keyOf(params), reached }),
+      }),
+      statements: (params, { keys, first }, reached) => {
+        const key = { ...keyOf(params), reached };
 
         return partsOf(key, pageOf(key, keys, first));
       },

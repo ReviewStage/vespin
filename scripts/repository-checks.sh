@@ -26,98 +26,6 @@ if [[ -n "$engines_drift" ]]; then
     exit 1
 fi
 
-node --input-type=module -e '
-  import { readFile } from "node:fs/promises";
-  import path from "node:path";
-  const doors = [
-    {
-      name: "@repo/runtime/vocabulary",
-      root: "packages/runtime/src",
-      entries: ["vocabulary.ts"],
-      forbidden: /^(node:|@effect\/platform-node|effect\/sql)/,
-    },
-    {
-      name: "@repo/host and the doors of it a browser loads",
-      root: "packages/host/src",
-      entries: [
-        "index.ts",
-        "effect/index.ts",
-        "client/index.ts",
-        "act-port/index.ts",
-        "service-layer.ts",
-        "agent-notices.ts",
-        "acts.ts",
-        "app-state.ts",
-        "bridge.ts",
-        "contract/index.ts",
-        "task-code.ts",
-        "app-state-reads.ts",
-        "inbox-rows.ts",
-        "pool-rows.ts",
-        "task-list-windows.ts",
-        "open-task-count.ts",
-        "fixture-stage.ts",
-        "fixture-inbox.ts",
-        "follow-stream.ts",
-        "task-code-remote.ts",
-        "kept-sqlite.ts",
-      ],
-      forbidden: /^(node:|ws$|electron$|@effect\/platform-node|@repo\/host\/node|@repo\/features\/node)/,
-      globals: /\b(Buffer|process)\.\w+/,
-      follows: ["@repo/credentials", "@repo/sync", "@repo/wire"],
-    },
-    {
-      name: "@repo/features relay doors the host composes",
-      root: "packages/features/src",
-      entries: ["relay-socket.ts", "relay-credential.ts", "port-forward-tunnel.ts"],
-      forbidden: /^(node:|ws$|electron$|@effect\/platform-node|@repo\/features\/node)/,
-      globals: /\b(Buffer|process)\.\w+/,
-    },
-  ];
-  const repository = process.argv[1];
-  // A followed package is entered where its own `exports` says the
-  // specifier lands, so the walk takes the same door a resolver would.
-  const followed = async (door, specifier) => {
-    const name = door.follows?.find((pkg) => specifier === pkg || specifier.startsWith(`${pkg}/`));
-    if (!name) return undefined;
-    const directory = path.join(repository, "packages", name.slice("@repo/".length));
-    const manifest = JSON.parse(await readFile(path.join(directory, "package.json"), "utf8"));
-    const target = manifest.exports[`.${specifier.slice(name.length)}`];
-    return path.join(directory, target.replace(/\.js$/, ".ts"));
-  };
-  let failed = false;
-  for (const door of doors) {
-    const seen = new Set();
-    const offenders = [];
-    const walk = async (file) => {
-      if (seen.has(file)) return;
-      seen.add(file);
-      const text = await readFile(file, "utf8");
-      const global = door.globals ? text.match(door.globals) : null;
-      if (global) offenders.push(`${path.relative(repository, file)}: ${global[0]}`);
-      for (const match of text.matchAll(/from\s+"([^"]+)"/g)) {
-        const specifier = match[1];
-        if (door.forbidden.test(specifier)) {
-          offenders.push(`${path.relative(repository, file)}: ${specifier}`);
-        } else if (specifier.startsWith("./") || specifier.startsWith("../")) {
-          await walk(path.join(path.dirname(file), specifier.replace(/\.js$/, ".ts")));
-        } else {
-          const entered = await followed(door, specifier);
-          if (entered) await walk(entered);
-        }
-      }
-    };
-    for (const entry of door.entries) await walk(path.join(repository, door.root, entry));
-    if (offenders.length > 0) {
-      failed = true;
-      process.stderr.write(
-        `error: ${door.name} resolves a Node-reaching import: ${offenders.join(", ")}\n`,
-      );
-    }
-  }
-  if (failed) process.exit(1);
-' "$APP_REPO_ROOT"
-
 pnpm --dir "$APP_REPO_ROOT/apps/web" exec tsx scripts/function-rewrites.ts --check
 
 pnpm --dir "$APP_REPO_ROOT/packages/settings" exec tsx scripts/shortcuts-docs.ts --check
@@ -154,8 +62,91 @@ if [ "${GITHUB_ACTIONS:-}" = "true" ] && [ -n "${GITHUB_SHA:-}" ]; then
   export FETCHED_READS_BASE="${FETCHED_READS_BASE:-$GITHUB_SHA^1}"
   export OVERLAY_BASELINE_BASE="${OVERLAY_BASELINE_BASE:-$GITHUB_SHA^1}"
   export HOOK_DEPS_BASELINE_BASE="${HOOK_DEPS_BASELINE_BASE:-$GITHUB_SHA^1}"
+  export PACKAGE_LAYERS_BASELINE_BASE="${PACKAGE_LAYERS_BASELINE_BASE:-$GITHUB_SHA^1}"
+  export CONTRACT_SHAPE_TAGS_BASE="${CONTRACT_SHAPE_TAGS_BASE:-$GITHUB_SHA^1}"
+  export BUDGETS_BASE="${BUDGETS_BASE:-$GITHUB_SHA^1}"
 fi
 pnpm --dir "$APP_REPO_ROOT/packages/features" exec tsx scripts/fetched-reads.ts
+
+contract_shape_tags=packages/features/scripts/contract-shape-older-tags.txt
+if [[ -n "${CONTRACT_SHAPE_TAGS_BASE:-}" ]] &&
+    git -C "$APP_REPO_ROOT" cat-file -e "$CONTRACT_SHAPE_TAGS_BASE:$contract_shape_tags" 2>/dev/null; then
+    added_shape_tags=$(comm -13 \
+        <(git -C "$APP_REPO_ROOT" show "$CONTRACT_SHAPE_TAGS_BASE:$contract_shape_tags" | sort) \
+        <(sort "$APP_REPO_ROOT/$contract_shape_tags"))
+    if [[ -n "$added_shape_tags" ]]; then
+        printf 'error: %s only shrinks, and these tags were added to it:\n%s\n' \
+            "$contract_shape_tags" "$added_shape_tags" >&2
+        exit 1
+    fi
+fi
+
+newest_tag() {
+    if [[ "${GITHUB_ACTIONS:-}" != "true" ]]; then
+        git tag --list "$1[0-9]*" --sort=-v:refname | sed -n 1p
+        return
+    fi
+    local tag
+    tag=$(git ls-remote --tags --refs --sort=-v:refname origin "refs/tags/$1[0-9]*" |
+        sed -n '1s#.*refs/tags/##p')
+    if [[ -n "$tag" ]]; then
+        git fetch --quiet --no-tags --depth=1 origin "+refs/tags/$tag:refs/tags/$tag"
+    fi
+    printf '%s\n' "$tag"
+}
+
+compare_contract_shapes() (
+    set -euo pipefail
+    cd "$APP_REPO_ROOT"
+    shapes=$(mktemp -d)
+    trap 'for tree in "$shapes"/*/; do
+        [[ ! -e "$tree/.git" ]] || git worktree remove --force "$tree"
+    done
+    rm -rf "$shapes"' EXIT
+    pnpm --silent --dir packages/features exec tsx scripts/contract-shape.ts "$shapes/head.json"
+    broken=0
+    for family in v host-v cli-v ios-v; do
+        tag=$(newest_tag "$family")
+        if [[ -z "$tag" ]]; then
+            printf 'error: no %s* tag to compare the hosted contract with; run `git fetch --tags`\n' "$family" >&2
+            broken=1
+            continue
+        fi
+        if ! git cat-file -e "$tag:packages/features/scripts/contract-shape.ts" 2>/dev/null; then
+            if grep -qxF "$tag" "$contract_shape_tags"; then
+                printf 'contract-shape: skipped %s, which is older than the snapshot script\n' "$tag"
+            else
+                printf 'error: %s holds no contract-shape.ts and %s does not name it\n' "$tag" "$contract_shape_tags" >&2
+                broken=1
+            fi
+            continue
+        fi
+        commit=$(git rev-parse "$tag^{commit}")
+        tree="$shapes/$commit"
+        if [[ ! -e "$tree" ]]; then
+            git worktree add --quiet --detach "$tree" "$commit"
+            pnpm --dir "$tree" install --silent --frozen-lockfile --prefer-offline --ignore-scripts \
+                --filter '@repo/features...'
+            pnpm --silent --dir "$tree/packages/features" exec tsx scripts/contract-shape.ts "$shapes/$commit.json"
+        fi
+        pnpm --silent --dir packages/features exec tsx scripts/contract-shape-diff.ts \
+            "$tag" "$tree" "$shapes/$commit.json" "$shapes/head.json" || broken=1
+    done
+    exit "$broken"
+)
+
+CONTRACT_SHAPE_BREAK=warning
+set +e
+compare_contract_shapes
+contract_shape_status=$?
+set -e
+if ((contract_shape_status != 0)); then
+    printf '::%s::The hosted contract does not hold what a released client uses, or could not be compared: see contract-shape above\n' \
+        "$CONTRACT_SHAPE_BREAK"
+    if [[ "$CONTRACT_SHAPE_BREAK" == error ]]; then
+        exit 1
+    fi
+fi
 
 pnpm --dir "$APP_REPO_ROOT/packages/ui" exec tsx scripts/loopback-page.ts --check
 
@@ -182,31 +173,12 @@ if [[ -n "$extensionless_imports" ]]; then
     exit 1
 fi
 
-untyped_flow_arguments=$(awk '
-    FNR == 1 { inside = 0 }
-    /^[[:space:]]*arguments:[[:space:]]*$/ {
-        inside = 1
-        indent = match($0, /[^ ]/)
-        next
-    }
-    inside && /^[[:space:]]*(#.*)?$/ { next }
-    inside {
-        if (match($0, /[^ ]/) <= indent || $0 ~ /^[[:space:]]*-/) {
-            inside = 0
-            next
-        }
-        value = $0
-        sub(/^[^:]*:[[:space:]]*/, "", value)
-        sub(/[[:space:]]+#.*$/, "", value)
-        if (tolower(value) ~ /^(true|false|yes|no|on|off|y|n|null|~|[-+]?[0-9][0-9_]*(\.[0-9]*)?([eE][-+]?[0-9]+)?|0x[0-9a-f]+|[-+]?\.inf|\.nan)$/) {
-            print FILENAME ":" FNR ": " $0
-        }
-    }
-' $(find "$APP_REPO_ROOT/apps/mobile/maestro" -name '*.yaml' | sort) |
-    sed "s#^$APP_REPO_ROOT/##")
-if [[ -n "$untyped_flow_arguments" ]]; then
-    printf 'error: a Maestro flow passes a launchApp argument YAML reads as a boolean, number, or null, which Maestro does not hand to the app as written; quote it as a string:\n%s\n' \
-        "$untyped_flow_arguments" >&2
+untagged_flows=$(find "$APP_REPO_ROOT/apps/mobile/maestro" "$APP_REPO_ROOT/apps/mobile/maestro/notification" \
+    -maxdepth 1 -name '*.yaml' ! -name config.yaml \
+    -exec grep -LE '^tags: \[[a-z-]+(, [a-z-]+)*\]$' {} + | sort | sed "s#^$APP_REPO_ROOT/##" || true)
+if [[ -n "$untagged_flows" ]]; then
+    printf 'error: a Maestro flow names no features on a `tags: [<tag>, <tag>]` line, which `simulator-screenshots.sh --tags` picks it by:\n%s\n' \
+        "$untagged_flows" >&2
     exit 1
 fi
 
@@ -346,38 +318,6 @@ node --input-type=module -e '
 
 node --input-type=module -e '
   import { execFileSync } from "node:child_process";
-  import path from "node:path";
-  const root = process.argv[1];
-  const { turboInvocation } = await import(path.join(root, "scripts/lib/turbo.mjs"));
-  const TASK = "@repo/wire#typecheck";
-  const hashUnder = (platform) => {
-    const { TURBO_TOKEN, ...env } = process.env;
-    const dry = execFileSync("pnpm", ["exec", "turbo", "run", "typecheck", "--filter=@repo/wire", "--dry=json"], {
-      cwd: root,
-      env: { ...env, APP_TURBO_PLATFORM: platform, TURBO_TELEMETRY_DISABLED: "1" },
-      encoding: "utf8",
-    });
-    return JSON.parse(dry).tasks.find((task) => task.taskId === TASK)?.hash;
-  };
-  const errors = [];
-  const linux = hashUnder("linux-x64-node24");
-  const darwin = hashUnder("darwin-arm64-node24");
-  if (!linux || linux === darwin) {
-    errors.push(`  turbo hashes ${TASK} the same under two values of APP_TURBO_PLATFORM, so turbo.json does not name it in globalEnv`);
-  }
-  const expected = `${process.platform}-${process.arch}-node${process.versions.node.split(".")[0]}`;
-  const set = turboInvocation([]).env.APP_TURBO_PLATFORM;
-  if (set !== expected) {
-    errors.push(`  lib/turbo.mjs starts turbo with APP_TURBO_PLATFORM=${set}, not ${expected}`);
-  }
-  if (errors.length > 0) {
-    process.stderr.write(`error: turbo cache hits would cross platforms:\n${errors.join("\n")}\n`);
-    process.exit(1);
-  }
-' "$APP_REPO_ROOT"
-
-node --input-type=module -e '
-  import { execFileSync } from "node:child_process";
   const root = process.argv[1];
   const tracked = execFileSync("git", ["ls-files", "--", "tsconfig*.json"], { cwd: root, encoding: "utf8" })
     .split("\n")
@@ -389,6 +329,12 @@ node --input-type=module -e '
     encoding: "utf8",
   });
   const hashed = Object.keys(JSON.parse(dry).globalCacheInputs.files);
+  if (!hashed.includes("turbo-platform.json")) {
+    process.stderr.write(
+      "error: turbo hashes no turbo-platform.json, so its cache hits would cross platforms: keep it in turbo.json globalDependencies, and written by the root prepare script\n",
+    );
+    process.exit(1);
+  }
   const unhashed = tracked.filter((file) => !hashed.includes(file));
   if (unhashed.length > 0) {
     process.stderr.write(
@@ -437,7 +383,7 @@ node --input-type=module -e '
       .join("|"),
   );
   const kept = /labelledBy|AnalyserNode|createAnalyser|NSUserCancelledError|Task\.isCancelled|touchesCancelled|documentPickerWasCancelled|tasks\.colourCode|grey_(?:heart|question|exclamation)|["\x27`]cancelled["\x27`]|cancelled\??:|"cancelled" in|\bcancelled\(\)/g;
-  const skipped = /^(pnpm-lock\.yaml|patches\/|packages\/database\/migrations\/|packages\/agent-runner\/src\/codex-protocol\/|packages\/host\/src\/node\/smolvm\/smolvm-api\.ts$|packages\/features\/src\/generated\/emoji-data\.ts$|scripts\/repository-checks\.sh$)|\.patch$/;
+  const skipped = /^(pnpm-lock\.yaml|patches\/|packages\/database\/migrations\/|packages\/agent-runner\/src\/codex-protocol\/|packages\/device\/src\/node\/smolvm\/smolvm-api\.ts$|packages\/features\/src\/generated\/emoji-data\.ts$|scripts\/repository-checks\.sh$)|\.patch$/;
   const repository = process.argv[1];
   const files = execFileSync("git", ["-C", repository, "ls-files"], { encoding: "utf8" }).split("\n");
   const offenders = [];
@@ -531,6 +477,8 @@ if [[ "${GITHUB_ACTIONS:-}" == true ]]; then
 fi
 released_tags=$(git -C "$APP_REPO_ROOT" tag --list)
 client_identity=packages/features/src/client-identity.ts
+api_floor_before_grace=36
+api_floor_grace_days=14
 for client_prefix in v host-v cli-v ios-v; do
     newest_tag=$(grep -E "^${client_prefix}[0-9]+\.[0-9]+\.[0-9]+$" <<<"$released_tags" | sort -V | tail -n 1 || true)
     [[ -z "$newest_tag" ]] && continue
@@ -543,8 +491,21 @@ for client_prefix in v host-v cli-v ios-v; do
         exit 1
     fi
     if ((api_floor > released_version)); then
-        printf 'error: HOSTED_API_FLOOR is %s, but %s, the newest release of its client, sends hosted API %s; release every client at %s before raising the floor (AGENTS.md, "Breaking the hosted wire")\n' \
+        printf 'error: HOSTED_API_FLOOR is %s, but %s, the newest release of its client, sends hosted API %s; release every client at %s before raising the floor (AGENTS.md, "Always")\n' \
             "$api_floor" "$newest_tag" "$released_version" "$api_floor" >&2
+        exit 1
+    fi
+    ((api_floor > api_floor_before_grace)) || continue
+    while read -r release_tag; do
+        identity_source=$(git -C "$APP_REPO_ROOT" show "refs/tags/$release_tag:$client_identity")
+        released_version=$(sed -n 's/^export const HOSTED_API_VERSION = \([0-9][0-9]*\)[^0-9].*$/\1/p' <<<"$identity_source")
+        ((${released_version:-0} >= api_floor)) || break
+        first_tag=$release_tag
+    done < <(grep -E "^${client_prefix}[0-9]+\.[0-9]+\.[0-9]+$" <<<"$released_tags" | sort -rV)
+    first_released_at=$(git -C "$APP_REPO_ROOT" for-each-ref --format='%(creatordate:unix)' "refs/tags/$first_tag")
+    if (($(date +%s) - first_released_at < api_floor_grace_days * 86400)); then
+        printf 'error: HOSTED_API_FLOOR is %s, but %s, the first release of its client to send it, is less than %s days old; wait before raising the floor\n' \
+            "$api_floor" "$first_tag" "$api_floor_grace_days" >&2
         exit 1
     fi
 done
@@ -582,5 +543,7 @@ if ((privacy_words > privacy_word_budget)); then
         "$privacy_words" "$privacy_word_budget" >&2
     exit 1
 fi
+
+(cd "$APP_REPO_ROOT" && node scripts/agent-doc-checks.mjs)
 
 printf 'Repository contract checks passed.\n'

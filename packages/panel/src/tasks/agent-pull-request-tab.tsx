@@ -1,9 +1,4 @@
-import {
-  AGENT_CALL_FAILURE,
-  type AgentCallFailure,
-  PULL_REQUEST_PART,
-  type PullRequestPart,
-} from "@repo/features/agent-view";
+import { AGENT_CALL_FAILURE, type AgentCallFailure } from "@repo/features/agent-view";
 import {
   type AgentOverviewChecks,
   type AgentOverviewConversation,
@@ -51,7 +46,7 @@ import {
 import type { RepositoryPullRequestParams } from "@repo/features/pull-request-view";
 import type { FailureSurface } from "@repo/features/shown-failure";
 import { FAILURE_CONDITION, FAILURE_SURFACE } from "@repo/features/shown-failure";
-import { HELD_STANDING, type HeldRead, heldValue } from "@repo/host/held-read";
+import { HELD_STANDING, heldValue } from "@repo/host/held-read";
 import { INLINE_DIFF } from "@repo/settings/diff-view";
 import { APP_COMMAND, type KeyedCommand } from "@repo/settings/shortcuts";
 import {
@@ -143,7 +138,6 @@ import {
   VirtualRows,
   type VirtualRowsHandle,
 } from "@repo/ui/virtual-rows";
-import { useMutation } from "@tanstack/react-query";
 import {
   type ComponentProps,
   createContext,
@@ -175,12 +169,12 @@ import {
 import { failureShown, unreadShown } from "../failure-report.js";
 import { useFindOpen } from "../find-in-tab.js";
 import {
+  type LiveReadHeld,
   repositoryPullRequestChecksQuery,
   repositoryPullRequestConversationQuery,
-  repositoryPullRequestPartRetryMutation,
   repositoryPullRequestPublishedQuery,
   repositoryPullRequestQuery,
-  useHeld,
+  useLiveRead,
 } from "../live-reads.js";
 import { ofRepository } from "../places/pull-request-beside.js";
 import { scrollerOf } from "../scroll-within.js";
@@ -393,30 +387,11 @@ interface PartRead<A> {
   readonly ask: () => Promise<void>;
 }
 
-function usePartRead<Answer>(
-  held: HeldRead<Answer>,
-  part: PullRequestPart,
-  asked: RepositoryPullRequestParams | undefined,
-) {
-  const [asking, setAsking] = useState(0);
-  const { mutateAsync: retry } = useMutation(repositoryPullRequestPartRetryMutation());
-
-  const ask = useCallback(() => {
-    if (asked === undefined) return Promise.resolve();
-    setAsking((count) => count + 1);
-
-    return retry({ part, ...asked })
-      .then(
-        () => undefined,
-        () => undefined,
-      )
-      .finally(() => setAsking((count) => count - 1));
-  }, [retry, part, asked]);
-
+function partRead<Answer>({ held, retry, retrying }: LiveReadHeld<Answer>) {
   const answer =
     heldValue(held) ?? (held.standing === HELD_STANDING.NEVER_FAILED ? UNANSWERED : undefined);
 
-  return { answer, out: asking > 0 || held.standing === HELD_STANDING.NEVER, ask };
+  return { answer, out: retrying || held.standing === HELD_STANDING.NEVER, ask: retry };
 }
 
 function partOf<A>(read: PartRead<A>): Part<A> {
@@ -762,13 +737,7 @@ function ThreadMenu({
     <span className="pull-request-thread-menu ml-auto flex">
       <MoreButton thing={THREAD_REVEAL_WORDS.THING} {...menu.trigger()} />
       {menu.drawn === undefined ? null : (
-        <ActionMenu
-          replayUnmasked
-          label={label}
-          menu={menu.drawn}
-          groups={groups}
-          onClose={menu.close}
-        />
+        <ActionMenu label={label} menu={menu.drawn} groups={groups} onClose={menu.close} />
       )}
     </span>
   );
@@ -800,7 +769,6 @@ function GitHubEntryMenu({ thing, url }: { thing: EntryThing; url: string }): Re
       <MoreButton thing={thing} {...menu.trigger()} />
       {menu.drawn === undefined ? null : (
         <ActionMenu
-          replayUnmasked
           label={moreLabel(thing)}
           menu={menu.drawn}
           groups={groups}
@@ -1568,6 +1536,7 @@ function DeploymentRow({
         />
       }
       title={deployment.environment}
+      titleReplayMasked
       description={DEPLOYMENT_WORDS[state]}
       meta={
         url === null ? null : (
@@ -2261,7 +2230,6 @@ function ConversationViewOptions({
       </CornerDot>
       {menu.drawn === undefined ? null : (
         <ActionMenu
-          replayUnmasked
           label={PULL_REQUEST_WORDS.VIEW_OPTIONS}
           menu={menu.drawn}
           groups={[items]}
@@ -2474,7 +2442,6 @@ function useThreadJumps(input: {
   useEffect(() => {
     if (!gone) return;
     toast({
-      replayUnmasked: true,
       words: THREAD_REVEAL_WORDS.GONE,
       tone: STATUS_TONE.DANGER,
       failure: {
@@ -2511,7 +2478,6 @@ function useThreadJumps(input: {
           onGone: (ask) => {
             if (jump.ask !== ask || target.id === undefined) return;
             toast({
-              replayUnmasked: true,
               words: THREAD_REVEAL_WORDS.FILE_GONE,
               tone: STATUS_TONE.DANGER,
               failure: {
@@ -2827,29 +2793,13 @@ function PullRequestTabBody({
 
   const asked = shown ? pullRequest : undefined;
 
-  const pullRequestRead = usePartRead(
-    useHeld(repositoryPullRequestQuery(asked)),
-    PULL_REQUEST_PART.PULL_REQUEST,
-    asked,
-  );
+  const pullRequestRead = partRead(useLiveRead(repositoryPullRequestQuery(asked)));
 
-  const conversationRead = usePartRead(
-    useHeld(repositoryPullRequestConversationQuery(asked)),
-    PULL_REQUEST_PART.CONVERSATION,
-    asked,
-  );
+  const conversationRead = partRead(useLiveRead(repositoryPullRequestConversationQuery(asked)));
 
-  const checksRead = usePartRead(
-    useHeld(repositoryPullRequestChecksQuery(asked)),
-    PULL_REQUEST_PART.CHECKS,
-    asked,
-  );
+  const checksRead = partRead(useLiveRead(repositoryPullRequestChecksQuery(asked)));
 
-  const publishedRead = usePartRead(
-    useHeld(repositoryPullRequestPublishedQuery(asked)),
-    PULL_REQUEST_PART.PUBLISHED,
-    asked,
-  );
+  const publishedRead = partRead(useLiveRead(repositoryPullRequestPublishedQuery(asked)));
 
   const ask = {
     pullRequest: pullRequestRead.ask,

@@ -1,10 +1,12 @@
+import { lengthCountShown, lengthCountWords } from "@repo/features/length-count";
 import { FIELD_WORDS } from "@repo/features/words";
-import { type ReactNode, useId } from "react";
+import { type ComponentPropsWithRef, type ReactNode, useId } from "react";
+import { cn } from "../../cn.js";
 import type { ShownError } from "../../reported-failure.js";
 import { said } from "../../said.js";
-import { Field, FieldDescription, FieldLabel } from "../../shadcn/field.js";
-import { ErrorLine } from "../error-line/error-line.js";
-import { LengthCounter } from "../length-counter/length-counter.js";
+import { ErrorWords } from "../error-line/error-words.js";
+import { useAnnouncedWords } from "../error-line/use-announced-words.js";
+import { VISUALLY_HIDDEN_CLASS } from "../visually-hidden/visually-hidden.js";
 
 export interface FieldControl {
   readonly id: string;
@@ -12,63 +14,108 @@ export interface FieldControl {
   readonly "aria-describedby": string | undefined;
   readonly "aria-invalid": true | undefined;
   readonly "aria-required": true | undefined;
+  readonly disabled?: true | undefined;
 }
 
-const OPTIONAL_MARK = "ui-field-optional ms-ui-6 text-caption font-text text-muted-foreground";
+export type FormFieldProps = Omit<ComponentPropsWithRef<"div">, "children"> & {
+  label?: ReactNode;
+  labelHidden?: boolean | undefined;
+  description?: ReactNode;
+  error?: ShownError | undefined;
+  required?: boolean | undefined;
+  optional?: boolean | undefined;
+  count?: { readonly length: number; readonly limit: number } | undefined;
+  disabled?: boolean | undefined;
+  htmlFor?: string | undefined;
+  children: (control: FieldControl) => ReactNode;
+};
 
 export function FormField({
   label,
+  labelHidden = false,
   description,
   error,
+  required = false,
   optional = false,
   count,
+  disabled = false,
+  htmlFor,
+  className,
   children,
-}: {
-  label: ReactNode;
-  description?: ReactNode;
-  optional?: boolean | undefined;
-  error?: ShownError | undefined;
-  count?: { readonly length: number; readonly limit: number } | undefined;
-  children: (control: FieldControl) => ReactNode;
-}): React.JSX.Element {
-  const id = useId();
-  const controlId = `${id}control`;
-  const labelId = `${id}label`;
-  const descriptionId = `${id}description`;
-  const errorId = `${id}error`;
-  const failed = error !== undefined && said(error.words);
-  const described = said(description);
+  ...rest
+}: FormFieldProps): React.JSX.Element {
+  const autoId = useId();
+  const controlId = htmlFor ?? `${autoId}-control`;
+  const labelId = `${autoId}-label`;
+  const messageId = `${autoId}-message`;
+  const counterId = `${autoId}-count`;
 
-  const describedBy = [described ? descriptionId : undefined, failed ? errorId : undefined]
-    .filter((part) => part !== undefined)
-    .join(" ");
+  const failure = error !== undefined && said(error.words) ? error : undefined;
+  const invalid = failure !== undefined;
+  const words = useAnnouncedWords();
+  const hasMessage = invalid || said(description);
 
-  const labeled = (
-    <FieldLabel className="ui-field-label" id={labelId} htmlFor={controlId}>
-      <span className="ui-field-words">{label}</span>
-      {optional ? <span className={OPTIONAL_MARK}>{FIELD_WORDS.OPTIONAL}</span> : null}
-    </FieldLabel>
-  );
+  const counter =
+    count !== undefined && lengthCountShown(count.length, count.limit)
+      ? lengthCountWords(count.length, count.limit)
+      : undefined;
+
+  const describedBy =
+    [hasMessage ? messageId : undefined, counter === undefined ? undefined : counterId]
+      .filter(Boolean)
+      .join(" ") || undefined;
+
+  const control: FieldControl = {
+    id: controlId,
+    labelId,
+    "aria-describedby": describedBy,
+    "aria-invalid": invalid || undefined,
+    "aria-required": optional ? undefined : true,
+    disabled: disabled || undefined,
+  };
 
   return (
-    <Field data-invalid={failed}>
-      {count === undefined ? (
-        labeled
-      ) : (
-        <div className="flex min-w-0 items-baseline justify-between gap-control-gap">
-          {labeled}
-          <LengthCounter length={count.length} limit={count.limit} />
+    <div
+      {...rest}
+      className={cn("ui-fld", className)}
+      data-invalid={invalid || undefined}
+      data-disabled={disabled || undefined}
+    >
+      {said(label) ? (
+        <div className={labelHidden ? VISUALLY_HIDDEN_CLASS : "ui-fld__head"}>
+          <label className="ui-fld__label" id={labelId} htmlFor={controlId}>
+            {label}
+            {required ? (
+              <span className="ui-fld__required" aria-hidden="true">
+                *
+              </span>
+            ) : null}
+          </label>
+          {optional && !required ? (
+            <span className="ui-fld__optional">{FIELD_WORDS.OPTIONAL}</span>
+          ) : null}
         </div>
-      )}
-      {children({
-        id: controlId,
-        labelId,
-        "aria-describedby": describedBy === "" ? undefined : describedBy,
-        "aria-invalid": failed ? true : undefined,
-        "aria-required": optional ? undefined : true,
-      })}
-      {described ? <FieldDescription id={descriptionId}>{description}</FieldDescription> : null}
-      <ErrorLine id={errorId} error={failed ? error : undefined} />
-    </Field>
+      ) : null}
+      {children(control)}
+      {hasMessage || count !== undefined ? (
+        <div className="ui-fld__foot">
+          {hasMessage ? (
+            <p
+              className="ui-fld__message"
+              id={messageId}
+              key={invalid ? "error" : "hint"}
+              dir="auto"
+            >
+              {failure === undefined ? description : <ErrorWords ref={words} error={failure} />}
+            </p>
+          ) : null}
+          {counter === undefined ? null : (
+            <span className="ui-fld__count" id={counterId}>
+              {counter}
+            </span>
+          )}
+        </div>
+      ) : null}
+    </div>
   );
 }

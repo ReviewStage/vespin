@@ -49,7 +49,6 @@ import {
   AGENT_KIND,
   AGENT_RUNTIME,
   AGENT_STATUS,
-  type AgentAttachment,
   type AgentPage,
   type AgentQueueChange,
   type AgentStatus,
@@ -74,8 +73,7 @@ import {
   type AutomationSummary,
   GITHUB_TRIGGER_EVENT,
 } from "@repo/features/automation-wire";
-import type { ComposerDraftLiveRow } from "@repo/features/composer-draft-live";
-import { COMPOSER_DRAFT_PLACE, isKeptDraftFile } from "@repo/features/composer-draft-wire";
+import { COMPOSER_DRAFT_PLACE } from "@repo/features/composer-draft-wire";
 import { CONVERSATION_MEDIA_TYPE } from "@repo/features/conversation-picture-wire";
 import {
   DESCRIPTION_COMMENT_ACTION,
@@ -87,9 +85,11 @@ import {
 } from "@repo/features/description-comment-wire";
 import { DEVICE_ARCH, DEVICE_PLATFORM } from "@repo/features/device-agent-wire";
 import { GITHUB_IMAGE_TYPE } from "@repo/features/github-image";
-import type {
-  GitHubRepositoriesAnswer,
-  GitHubRepositoryPullRequestAnswer,
+import {
+  type GitHubRepositoriesAnswer,
+  type GitHubRepositoryIssueAnswer,
+  type GitHubRepositoryPullRequestAnswer,
+  ISSUE_STATE,
 } from "@repo/features/github-repositories-wire";
 import type { HostLine } from "@repo/features/host-live";
 import { HOST_PAIRING_CALL_FAILURE } from "@repo/features/host-pairing-view";
@@ -225,6 +225,10 @@ import {
 } from "@repo/features/sent-turn-wire";
 import { SENT_PLACE, type SentRow } from "@repo/features/sent-wire";
 import {
+  SLACK_MANAGER_APP_ROW_STATE,
+  slackHandleClashingChannel,
+} from "@repo/features/slack-manager-app-wire";
+import {
   TASK_SECTION_GLYPH,
   TASK_SECTION_ICON_COLOR,
   TASK_SECTION_ICON_KIND,
@@ -359,6 +363,7 @@ import {
   FIXTURE_MANAGER_PAGE,
   FIXTURE_PAGE,
   FIXTURE_TASK_NAME,
+  type FixtureComposerDraft,
 } from "./fixture-stage.js";
 import {
   FIXTURE_STEERED_AGENT_ID,
@@ -2187,6 +2192,32 @@ const ROLES_LINK_STANDING = {
     headRef: "agent/invite-roles",
   },
 } as const satisfies GitHubRepositoryPullRequestAnswer;
+
+const RESEND_LINK_STANDING = {
+  pullRequest: {
+    number: 132,
+    title: "Let an owner resend an invite that expired from the members page, with a fresh link",
+    url: "https://github.com/ReviewStage/vespin/pull/132",
+    state: PULL_REQUEST_STATE.DRAFT,
+    additions: 208,
+    deletions: 41,
+    author: DEAN_LOGIN,
+    changedFiles: 9,
+    openedAt: LANDED - HOUR,
+    baseRef: "main",
+    headRef: "agent/invite-resend",
+  },
+} as const satisfies GitHubRepositoryPullRequestAnswer;
+
+const WITHDRAW_LINK_STANDING = {
+  issue: {
+    number: 119,
+    title: "Withdraw an invite nobody has accepted",
+    url: "https://github.com/ReviewStage/vespin/issues/119",
+    state: ISSUE_STATE.OPEN,
+    author: DEAN_LOGIN,
+  },
+} as const satisfies GitHubRepositoryIssueAnswer;
 
 const FIXTURE_WORKSPACE = LIVED_IN_WORKSPACE;
 
@@ -4815,88 +4846,41 @@ export function inboxAppState(
     : laid;
 }
 
-const FIXTURE_DRAFT_FILE_ID = "draft-file-phone";
-
-const FIXTURE_DRAFT_FILE_SUMMARY = {
-  name: "Picture 1",
-  mediaType: AGENT_ATTACHMENT_TYPE.PNG,
-  byteCount: Math.floor((FIXTURE_PICTURE_PNG.length * 3) / 4),
-};
-
-const FIXTURE_COMPOSER_DRAFTS: readonly ComposerDraftLiveRow[] = [
+const FIXTURE_COMPOSER_DRAFTS: readonly FixtureComposerDraft[] = [
   {
-    id: `agent:${AGENT.DOCS_MANAGER}`,
-    workspaceId: FIXTURE_IDS.WORKSPACE,
-    placeKey: `agent:${AGENT.DOCS_MANAGER}`,
     place: {
       kind: COMPOSER_DRAFT_PLACE.AGENT,
       taskId: null,
       agentId: AGENT.DOCS_MANAGER,
     },
     text: "Update the onboarding guide with the new workspace invite flow before Friday. [Picture 1]",
-    choices: null,
-    values: null,
-    steps: null,
-    press: null,
-    revision: null,
-    files: [{ id: FIXTURE_DRAFT_FILE_ID, ...FIXTURE_DRAFT_FILE_SUMMARY }],
+    attachments: [
+      {
+        name: "Picture 1",
+        mediaType: AGENT_ATTACHMENT_TYPE.PNG,
+        data: FIXTURE_PICTURE_PNG,
+      },
+    ],
     updatedAt: LANDED - 5 * MINUTE,
   },
   {
-    id: `agent:${AGENT.TRIAGE_MANAGER}`,
-    workspaceId: FIXTURE_IDS.WORKSPACE,
-    placeKey: `agent:${AGENT.TRIAGE_MANAGER}`,
     place: {
       kind: COMPOSER_DRAFT_PLACE.AGENT,
       taskId: null,
       agentId: AGENT.TRIAGE_MANAGER,
     },
     text: "Group the iOS crash reports by build number and flag any regressions.",
-    choices: null,
-    values: null,
-    steps: null,
-    press: null,
-    revision: null,
+    attachments: [],
     updatedAt: LANDED - 18 * MINUTE,
   },
 ];
 
-let composerDraftRows: readonly ComposerDraftLiveRow[] = FIXTURE_COMPOSER_DRAFTS;
-
-const composerDraftFiles = new Map<
-  string,
-  {
-    readonly summary: {
-      readonly name: string;
-      readonly mediaType: string;
-      readonly byteCount: number;
-    };
-    readonly file: AgentAttachment;
+export function inboxFixtureDrafts(state: AppStateSnapshot): readonly FixtureComposerDraft[] {
+  if (state.run.profile === RUN_PROFILE.LIVED_IN || !STAGED_PROFILES.has(state.run.profile)) {
+    return [];
   }
->([
-  [
-    FIXTURE_DRAFT_FILE_ID,
-    {
-      summary: FIXTURE_DRAFT_FILE_SUMMARY,
-      file: {
-        name: FIXTURE_DRAFT_FILE_SUMMARY.name,
-        mediaType: FIXTURE_DRAFT_FILE_SUMMARY.mediaType,
-        data: FIXTURE_PICTURE_PNG,
-      },
-    },
-  ],
-]);
 
-let composerDraftFilesMade = 0;
-
-function dropUnlistedDraftFiles(): void {
-  const listed = new Set(
-    composerDraftRows.flatMap((row) => (row.files ?? []).map((file) => file.id)),
-  );
-
-  for (const id of [...composerDraftFiles.keys()]) {
-    if (!listed.has(id)) composerDraftFiles.delete(id);
-  }
+  return FIXTURE_COMPOSER_DRAFTS;
 }
 
 const FIXTURE_SENT_MESSAGES: readonly SentRow[] = [
@@ -5003,10 +4987,6 @@ function stagedInboxAppState(
       [AGENT.ALERTS_MANAGER]: { rows: UNTOUCHED_MANAGER_CHAT },
     },
     [LIVE_READ.LATER]: { ...state[LIVE_READ.LATER], [DEAN.userId]: { rows: laterRows } },
-    [LIVE_READ.COMPOSER_DRAFTS]: {
-      ...state[LIVE_READ.COMPOSER_DRAFTS],
-      [DEAN.userId]: { rows: composerDraftRows },
-    },
     [LIVE_READ.MANAGER_CHAT_PINS]: {
       ...state[LIVE_READ.MANAGER_CHAT_PINS],
       [AGENT.MANAGER]: { rows: pinnedManagerChat() },
@@ -5094,7 +5074,10 @@ function stagedInboxAppState(
       [FIXTURE_IDS.WORKSPACE]: { rows: CLOUD_ENVIRONMENT.VARIABLES.variables },
     },
     [LIVE_READ.AGENT_FOLLOWERS]: {
-      [FIXTURE_IDS.WORKSPACE]: { [AGENT.DOCS_MANAGER]: { rows: managerFollowers } },
+      [FIXTURE_IDS.WORKSPACE]: {
+        [AGENT.MANAGER]: { rows: managerFollowers },
+        [AGENT.DOCS_MANAGER]: { rows: managerFollowers },
+      },
     },
     [LIVE_READ.REPOSITORY_LISTS]: Object.fromEntries(
       workspaceIds.map((id) => [id, { rows: REPOSITORIES }]),
@@ -5141,7 +5124,15 @@ const PULL_REQUEST_CHIPS_MESSAGE = agentSaid(
 const CATCH_UP_PULL_REQUEST_CHIP_MESSAGE = agentSaid(
   100,
   12 * MINUTE + MINUTE / 2,
-  "[@relay#128 Invite a teammate by email](https://github.com/ReviewStage/vespin/pull/128) sends the invite; withdrawing one is next.",
+  [
+    "[@relay#128 Invite a teammate by email](https://github.com/ReviewStage/vespin/pull/128) sends the invite; withdrawing one is next.",
+    "",
+    "[@#126](https://github.com/ReviewStage/vespin/pull/126)",
+    "",
+    "[@#132](https://github.com/ReviewStage/vespin/pull/132)",
+    "",
+    "[@#119](https://github.com/ReviewStage/vespin/issues/119)",
+  ].join("\n"),
 );
 
 const PULL_REQUEST_CHIPS_LAID = [
@@ -5225,6 +5216,8 @@ export function pullRequestChipsAppState(state: AppStateSnapshot, on: boolean): 
         ...laid[LIVE_READ.LINK_STANDINGS][FIXTURE_IDS.WORKSPACE],
         [INVITES_PULL_REQUEST.url]: { rows: INVITES_LINK_STANDING },
         [ROLES_LINK_STANDING.pullRequest.url]: { rows: ROLES_LINK_STANDING },
+        [RESEND_LINK_STANDING.pullRequest.url]: { rows: RESEND_LINK_STANDING },
+        [WITHDRAW_LINK_STANDING.issue.url]: { rows: WITHDRAW_LINK_STANDING },
       },
     },
   };
@@ -5884,7 +5877,7 @@ function stagedAgents(): readonly AgentSummary[] {
   ];
 }
 
-const privateManagers = new Set<string>();
+const privateManagers = new Set<string>([AGENT.DOCS_MANAGER]);
 
 function stagedAgentPage(held: AgentSummary): AgentPage {
   const task = [...OWN_TASKS, ...LISTED_TASKS, INVITES_TASK].find(
@@ -5898,8 +5891,10 @@ function stagedAgentPage(held: AgentSummary): AgentPage {
         ? []
         : [task.repository];
 
+  const { isPrivate: _, ...rest } = held;
+
   return {
-    ...held,
+    ...rest,
     automationId: null,
     workspaceId: FIXTURE_IDS.WORKSPACE,
     repository: repositories[0] ?? null,
@@ -6173,7 +6168,7 @@ function followersMoved(
   return { agentId, followers: managerFollowers };
 }
 
-let managerVariables: WorkspaceEnvironmentAnswer["variables"] = [
+const managerVariables: WorkspaceEnvironmentAnswer["variables"] = [
   {
     name: "CMS_API_TOKEN",
     secret: true,
@@ -6192,10 +6187,26 @@ let managerVariables: WorkspaceEnvironmentAnswer["variables"] = [
   },
 ];
 
+const variablesOfManager = new Map<string, typeof managerVariables>([
+  [AGENT.MANAGER, []],
+  [AGENT.DOCS_MANAGER, managerVariables],
+]);
+
+function variablesMoved(
+  agentId: string,
+  move: (variables: typeof managerVariables) => typeof managerVariables,
+): AgentEnvironmentAnswerView {
+  const held = variablesOfManager.get(agentId);
+
+  if (held === undefined) return { failure: AGENT_ENVIRONMENT_FAILURE.NOT_FOUND };
+  const variables = move(held);
+  variablesOfManager.set(agentId, variables);
+
+  return { variables };
+}
+
 function managerVariablesAnswer(agentId: string): AgentEnvironmentAnswerView {
-  return agentId === AGENT.DOCS_MANAGER
-    ? { variables: managerVariables }
-    : { failure: AGENT_ENVIRONMENT_FAILURE.NOT_FOUND };
+  return variablesMoved(agentId, (variables) => variables);
 }
 
 function managerVariablesSaved({
@@ -6203,53 +6214,74 @@ function managerVariablesSaved({
   secret,
   variables,
 }: PortActPayload<typeof ACT_KIND.AGENTS_ENVIRONMENT_SAVE>): AgentEnvironmentAnswerView {
-  if (agentId !== AGENT.DOCS_MANAGER) return { failure: AGENT_ENVIRONMENT_FAILURE.NOT_FOUND };
+  return variablesMoved(agentId, (held) => {
+    const saved = variables.map(({ name, value }) => {
+      const standing = held.find((each) => each.name === name);
 
-  const saved = variables.map(({ name, value }) => {
-    const standing = managerVariables.find((each) => each.name === name);
+      return { name, value, standing, hidden: secret || standing?.secret === true };
+    });
 
-    return { name, value, standing, hidden: secret || standing?.secret === true };
+    const names = new Set(saved.map(({ name }) => name));
+
+    return [
+      ...held.filter((each) => !names.has(each.name)),
+      ...saved.map(({ name, value, standing, hidden }) => ({
+        name,
+        secret: hidden,
+        ...(hidden ? undefined : { value }),
+        createdAt: standing?.createdAt ?? LANDED,
+        updatedAt: LANDED,
+        createdBy: standing?.createdBy ?? DEAN,
+        ...(standing === undefined ? undefined : { updatedBy: DEAN }),
+      })),
+    ];
   });
-
-  const names = new Set(saved.map(({ name }) => name));
-
-  managerVariables = [
-    ...managerVariables.filter((each) => !names.has(each.name)),
-    ...saved.map(({ name, value, standing, hidden }) => ({
-      name,
-      secret: hidden,
-      ...(hidden ? undefined : { value }),
-      createdAt: standing?.createdAt ?? LANDED,
-      updatedAt: LANDED,
-      createdBy: standing?.createdBy ?? DEAN,
-      ...(standing === undefined ? undefined : { updatedBy: DEAN }),
-    })),
-  ];
-
-  return managerVariablesAnswer(agentId);
 }
 
 function managerVariableDeleted(agentId: string, name: string): AgentEnvironmentAnswerView {
-  if (agentId === AGENT.DOCS_MANAGER) {
-    managerVariables = managerVariables.filter((each) => each.name !== name);
-  }
-
-  return managerVariablesAnswer(agentId);
+  return variablesMoved(agentId, (variables) => variables.filter((each) => each.name !== name));
 }
 
-let privateMembers: readonly ManagerMemberWire[] = [
-  { userId: DEAN.userId, owner: true },
-  { userId: CHARLES.userId, owner: false },
-];
+let managerSlackHandle = "Release manager";
+
+const SLACK_CHANNEL_NAMES = ["general", "releases"] as const;
+
+function managerSlackRenamed({
+  agentId,
+  handle,
+}: PortActPayload<typeof ACT_KIND.SLACK_MANAGER_APP_RENAME>): PortActResult<
+  typeof ACT_KIND.SLACK_MANAGER_APP_RENAME
+> {
+  if (agentId !== AGENT.MANAGER) return { failure: AGENT_CALL_FAILURE.NOT_FOUND };
+  const clashingChannel = slackHandleClashingChannel(handle, SLACK_CHANNEL_NAMES);
+
+  if (clashingChannel !== undefined) return { handle: null, clashingChannel };
+  managerSlackHandle = handle;
+
+  return { handle };
+}
+
+const managerPeople = new Map<string, readonly ManagerMemberWire[]>(
+  [AGENT.MANAGER, AGENT.DOCS_MANAGER].map((agentId) => [
+    agentId,
+    [
+      { userId: DEAN.userId, owner: true },
+      { userId: CHARLES.userId, owner: false },
+    ],
+  ]),
+);
 
 function membersMoved(
   agentId: string,
   move: (members: readonly ManagerMemberWire[]) => readonly ManagerMemberWire[],
 ): ManagerMembersAnswerView {
-  if (agentId !== AGENT.DOCS_MANAGER) return { failure: MANAGER_MEMBER_FAILURE.NOT_FOUND };
-  privateMembers = move(privateMembers);
+  const held = managerPeople.get(agentId);
 
-  return { agentId, members: privateMembers };
+  if (held === undefined) return { failure: MANAGER_MEMBER_FAILURE.NOT_FOUND };
+  const members = move(held);
+  managerPeople.set(agentId, members);
+
+  return { agentId, members };
 }
 
 let privateServers: readonly string[] = [INTEGRATION_PROVIDER.GITHUB, INTEGRATION_PROVIDER.LINEAR];
@@ -6757,98 +6789,6 @@ const ANSWERS: StagedAnswers = {
   [ACT_KIND.SENT_LIST]: ({ workspaceId }) => ({
     messages: workspaceId === FIXTURE_IDS.WORKSPACE ? FIXTURE_SENT_MESSAGES : [],
   }),
-  [ACT_KIND.COMPOSER_DRAFT_PUT]: ({
-    workspaceId,
-    placeKey,
-    place,
-    text,
-    choices,
-    values,
-    steps,
-    press,
-    revision,
-    files,
-    updatedAt,
-  }) => {
-    const standing = composerDraftRows.find(
-      (each) => each.workspaceId === workspaceId && each.placeKey === placeKey,
-    );
-
-    const standingIds = new Set((standing?.files ?? []).map((file) => file.id));
-
-    if (files?.some((file) => isKeptDraftFile(file) && !standingIds.has(file.id))) {
-      return { failure: AGENT_CALL_FAILURE.UPLOAD_NOT_KEPT };
-    }
-
-    const kept =
-      files === undefined
-        ? (standing?.files ?? null)
-        : files.flatMap((file) => {
-            if (isKeptDraftFile(file)) {
-              const known = composerDraftFiles.get(file.id);
-
-              return known === undefined ? [] : [{ id: file.id, ...known.summary }];
-            }
-
-            composerDraftFilesMade += 1;
-            const id = `draft-file-${composerDraftFilesMade}`;
-
-            const summary = {
-              name: file.name,
-              mediaType: file.mediaType,
-              byteCount: Math.floor((file.data.length * 3) / 4),
-            };
-
-            composerDraftFiles.set(id, { summary, file });
-
-            return [{ id, ...summary }];
-          });
-
-    const draft: ComposerDraftLiveRow = {
-      id: placeKey,
-      workspaceId,
-      placeKey,
-      place,
-      text,
-      choices: choices ?? null,
-      values: values ?? null,
-      steps: steps ?? null,
-      press: press ?? null,
-      revision: revision ?? null,
-      ...(kept === null || kept.length === 0 ? undefined : { files: kept }),
-      updatedAt,
-    };
-
-    composerDraftRows = [
-      ...composerDraftRows.filter(
-        (each) => !(each.workspaceId === workspaceId && each.placeKey === placeKey),
-      ),
-      draft,
-    ];
-    dropUnlistedDraftFiles();
-
-    return { draft };
-  },
-  [ACT_KIND.COMPOSER_DRAFT_FILE]: ({ workspaceId, fileId }) => {
-    const listed = composerDraftRows.some(
-      (each) =>
-        each.workspaceId === workspaceId && (each.files ?? []).some((file) => file.id === fileId),
-    );
-
-    return (
-      (listed ? composerDraftFiles.get(fileId)?.file : undefined) ?? {
-        failure: AGENT_CALL_FAILURE.NOT_FOUND,
-      }
-    );
-  },
-  [ACT_KIND.COMPOSER_DRAFT_REMOVE]: ({ workspaceId, placeKey }) => {
-    composerDraftRows = composerDraftRows.filter(
-      (each) => !(each.workspaceId === workspaceId && each.placeKey === placeKey),
-    );
-    dropUnlistedDraftFiles();
-
-    return { workspaceId, placeKey };
-  },
   [ACT_KIND.AGENTS_DONE_THREAD]: ({ thread, done }) => ({ thread, doneThrough: done ? 0 : null }),
   [ACT_KIND.AGENTS_INBOX_REMIND]: ({ itemId }) => {
     const held = stagedItem(itemId);
@@ -7006,8 +6946,17 @@ const ANSWERS: StagedAnswers = {
   [ACT_KIND.AGENTS_MAKE_PRIVATE]: ({ agentId }) => {
     privateManagers.add(agentId);
 
-    return { agentId, members: [{ userId: DEAN.userId, owner: true }] };
+    return membersMoved(agentId, (members) => members);
   },
+  [ACT_KIND.AGENTS_MAKE_PUBLIC]: ({ agentId }) => {
+    privateManagers.delete(agentId);
+
+    return membersMoved(agentId, (members) => members);
+  },
+  [ACT_KIND.AGENTS_HAND_OVER]: ({ agentId, userId }) =>
+    membersMoved(agentId, (members) =>
+      members.map((each) => ({ ...each, owner: each.userId === userId })),
+    ),
   [ACT_KIND.AGENTS_REMOVE_MEMBER]: ({ agentId, userId }) =>
     membersMoved(agentId, (members) => members.filter((each) => each.userId !== userId)),
   [ACT_KIND.AGENTS_ALLOWED_SERVERS]: ({ agentId }) => serversAllowed(agentId),
@@ -7017,6 +6966,18 @@ const ANSWERS: StagedAnswers = {
   [ACT_KIND.AGENTS_ENVIRONMENT_SAVE]: managerVariablesSaved,
   [ACT_KIND.AGENTS_ENVIRONMENT_DELETE]: ({ agentId, name }) =>
     managerVariableDeleted(agentId, name),
+  [ACT_KIND.SLACK_MANAGER_APP_LIST]: () => ({
+    managers: [
+      {
+        agentId: AGENT.MANAGER,
+        title: "Release manager",
+        state: SLACK_MANAGER_APP_ROW_STATE.INSTALLED,
+        handle: managerSlackHandle,
+      },
+    ],
+    channelNames: SLACK_CHANNEL_NAMES,
+  }),
+  [ACT_KIND.SLACK_MANAGER_APP_RENAME]: managerSlackRenamed,
   [ACT_KIND.AGENTS_FOLLOWERS]: ({ agentId }) => followersMoved(agentId, (followers) => followers),
   [ACT_KIND.AGENTS_FOLLOW]: ({ agentId }) => followersMoved(agentId, followerAdded(DEAN.userId)),
   [ACT_KIND.AGENTS_UNFOLLOW]: ({ agentId }) =>

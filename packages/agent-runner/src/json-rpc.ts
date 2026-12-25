@@ -128,8 +128,14 @@ export const spawnJsonRpc = Effect.fn("agent-runner/spawnJsonRpc")(function* <Pa
 
   const pending = new Map<number, Deferred.Deferred<Schema.Json, JsonRpcError>>();
   let nextId = 1;
+  const exited = Deferred.makeUnsafe<never, JsonRpcError>();
   let stderrTail = "";
-  let closed = false;
+
+  const withStderr = (detail: string) => {
+    const tail = stderrTail.trim();
+
+    return tail === "" ? detail : `${detail}: ${tail}`;
+  };
 
   const write = (message: Outgoing<Params>) =>
     Queue.offer(
@@ -198,21 +204,20 @@ export const spawnJsonRpc = Effect.fn("agent-runner/spawnJsonRpc")(function* <Pa
         ).pipe(Effect.asVoid);
   };
 
-  const ended = Effect.suspend(() => {
-    closed = true;
-    const unanswered = [...pending.values()];
-    pending.clear();
-
-    return Effect.forEach(
-      unanswered,
-      (answer) =>
-        Deferred.fail(answer, new JsonRpcError({ method: "", detail: `${peer.name} exited` })),
-      { discard: true },
-    ).pipe(
-      Effect.andThen(Fiber.join(stderrRead).pipe(Effect.timeoutOption(STDERR_DRAIN))),
+  const ended = Effect.suspend(() =>
+    Fiber.join(stderrRead).pipe(
+      Effect.timeoutOption(STDERR_DRAIN),
+      Effect.andThen(
+        Effect.suspend(() =>
+          Deferred.fail(
+            exited,
+            new JsonRpcError({ method: "", detail: withStderr(`${peer.name} exited`) }),
+          ),
+        ),
+      ),
       Effect.andThen(Effect.suspend(() => listener.onExit(stderrTail))),
-    );
-  });
+    ),
+  );
 
   const stderrRead = yield* handle.stderr.pipe(
     Stream.decodeText(),
@@ -240,13 +245,13 @@ export const spawnJsonRpc = Effect.fn("agent-runner/spawnJsonRpc")(function* <Pa
       nextId += 1;
       const answer = Deferred.makeUnsafe<Schema.Json, JsonRpcError>();
 
-      if (closed) return yield* new JsonRpcError({ method, detail: `${peer.name} exited` });
       pending.set(id, answer);
       yield* write({ id, method, params });
+      const settled = Effect.raceFirst(Deferred.await(answer), Deferred.await(exited));
 
-      if (timeout === undefined) return yield* Deferred.await(answer);
+      if (timeout === undefined) return yield* settled;
 
-      return yield* Deferred.await(answer).pipe(
+      return yield* settled.pipe(
         Effect.timeoutOrElse({
           duration: timeout,
           orElse: () =>
@@ -254,7 +259,10 @@ export const spawnJsonRpc = Effect.fn("agent-runner/spawnJsonRpc")(function* <Pa
               pending.delete(id);
 
               return Effect.fail(
-                new JsonRpcError({ method, detail: `${peer.name} did not answer in time` }),
+                new JsonRpcError({
+                  method,
+                  detail: withStderr(`${peer.name} did not answer in time`),
+                }),
               );
             }),
         }),

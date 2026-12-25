@@ -1,11 +1,10 @@
 import { it } from "@effect/vitest";
 import { KEEPS_EVERY_KIND } from "@repo/host/local-database";
+import { storeFreeFor, usableOpfsDisk, webLocalStore } from "@repo/host/web-store";
 import { syncedCollection } from "@repo/sync";
 import { createLiveQueryCollection } from "@tanstack/db";
 import { Effect } from "effect";
 import { assert } from "vitest";
-import { usableOpfsDisk } from "../src/app/web-kept-collections";
-import { storeFreeFor, webLocalStore } from "../src/app/web-local-store";
 
 const KEPT_TURN = { name: "turn", version: 1 };
 

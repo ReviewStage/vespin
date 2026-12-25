@@ -47,10 +47,10 @@ import {
   MERGE_ACTION,
   MERGE_BUSY_WORDS,
   MERGE_METHOD_WORDS,
-  MERGE_PRESS_WORDS,
   MERGE_WORDS,
   type MergeAction,
   mergeActionFor,
+  mergeRequestOf,
   mergeSentence,
   PULL_REQUEST_READ_WORDS,
   PULL_REQUEST_STATE_ACTION_WORDS,
@@ -146,7 +146,7 @@ import { useQuery } from "@tanstack/react-query";
 import { setStringAsync } from "expo-clipboard";
 import { Stack, useLocalSearchParams, useRouter } from "expo-router";
 import { type ReactNode, useEffect, useState } from "react";
-import { useFollowedAgent, useShownAgentRead } from "../agents/use-agent.js";
+import { useShownAgentRead } from "../agents/use-agent.js";
 import { useWorkspaceStepOf } from "../agents/use-messages-made.js";
 import { appStateQuery } from "../host/app-state-query.js";
 import { useNewestNote } from "../newest-note.js";
@@ -182,7 +182,7 @@ import { useSurfaceOpen } from "../surface-open.js";
 import { useScreenActivity } from "../system-activity/use-system-activity.js";
 import { useOnOwnTab } from "../tab-route.js";
 import { LinkWorkspace } from "../tasks/link-standings.js";
-import { useAgentPullRequestLines } from "../tasks/task-windows.js";
+import { useAgentPullRequestLines, useAgentRow } from "../tasks/task-windows.js";
 import {
   useAgentOriginTrail,
   useListedPullRequestOpener,
@@ -276,63 +276,21 @@ interface MergeAsk {
 
 const MERGE_ASK: MergeAsk = { title: MERGE_WORDS.MERGE_QUESTION };
 
-interface MergePress {
-  readonly words: string;
+interface MergeLook {
   readonly prominent: boolean;
-  readonly request: PullRequestActionRequest;
   readonly ask: MergeAsk | undefined;
 }
 
-function mergePressOf(
-  action: MergeAction | undefined,
-  method: MergeMethod | undefined,
-  headSha: string,
-): MergePress | undefined {
-  switch (action) {
-    case MERGE_ACTION.MERGE:
-      if (method === undefined) return undefined;
-
-      return {
-        words: MERGE_PRESS_WORDS[method],
-        prominent: true,
-        request: { action: PULL_REQUEST_ACTION.MERGE, method, headSha },
-        ask: MERGE_ASK,
-      };
-    case MERGE_ACTION.ENABLE_AUTO_MERGE:
-      if (method === undefined) return undefined;
-
-      return {
-        words: MERGE_WORDS.ENABLE_AUTO_MERGE,
-        prominent: false,
-        request: { action: PULL_REQUEST_ACTION.ENABLE_AUTO_MERGE, method, headSha },
-        ask: MERGE_ASK,
-      };
-    case MERGE_ACTION.MERGE_WHEN_READY:
-      return {
-        words: MERGE_WORDS.MERGE_WHEN_READY,
-        prominent: true,
-        request: { action: PULL_REQUEST_ACTION.ENABLE_AUTO_MERGE, headSha },
-        ask: MERGE_ASK,
-      };
-    case MERGE_ACTION.DISABLE_AUTO_MERGE:
-      return {
-        words: MERGE_WORDS.DISABLE_AUTO_MERGE,
-        prominent: false,
-        request: { action: PULL_REQUEST_ACTION.DISABLE_AUTO_MERGE },
-        ask: undefined,
-      };
-    case MERGE_ACTION.DEQUEUE:
-      return {
-        words: MERGE_WORDS.DEQUEUE,
-        prominent: false,
-        request: { action: PULL_REQUEST_ACTION.DEQUEUE },
-        ask: { title: MERGE_WORDS.DEQUEUE_QUESTION, message: QUEUE_WARNING },
-      };
-    case MERGE_ACTION.BYPASS:
-    case undefined:
-      return undefined;
-  }
-}
+const MERGE_LOOK = {
+  [MERGE_ACTION.MERGE]: { prominent: true, ask: MERGE_ASK },
+  [MERGE_ACTION.ENABLE_AUTO_MERGE]: { prominent: false, ask: MERGE_ASK },
+  [MERGE_ACTION.MERGE_WHEN_READY]: { prominent: true, ask: MERGE_ASK },
+  [MERGE_ACTION.DISABLE_AUTO_MERGE]: { prominent: false, ask: undefined },
+  [MERGE_ACTION.DEQUEUE]: {
+    prominent: false,
+    ask: { title: MERGE_WORDS.DEQUEUE_QUESTION, message: QUEUE_WARNING },
+  },
+} as const satisfies Record<Exclude<MergeAction, typeof MERGE_ACTION.BYPASS>, MergeLook>;
 
 interface ShownPress {
   readonly words: string;
@@ -343,7 +301,6 @@ interface ShownPress {
 }
 
 interface AskedPress {
-  readonly on: PullRequestKey;
   readonly action: MergeAction;
   readonly request: PullRequestActionRequest;
   readonly words: string;
@@ -356,14 +313,6 @@ function toggled(set: ReadonlySet<string>, id: string): ReadonlySet<string> {
   if (!next.delete(id)) next.add(id);
 
   return next;
-}
-
-function sameKey(one: PullRequestKey, other: PullRequestKey): boolean {
-  return (
-    one.workspaceId === other.workspaceId &&
-    one.repository === other.repository &&
-    one.number === other.number
-  );
 }
 
 function offeredActionOf(
@@ -379,21 +328,21 @@ function shownPressOf(
   method: MergeMethod | undefined,
   pending: PullRequestWrites["pending"],
 ): ShownPress | undefined {
-  const press = mergePressOf(
-    offeredActionOf(pullRequest),
-    method,
-    pullRequest?.merging?.headSha ?? "",
-  );
+  const action = offeredActionOf(pullRequest);
 
-  if (press === undefined) return undefined;
+  if (action === undefined || action === MERGE_ACTION.BYPASS) return undefined;
+  const merge = mergeRequestOf(action, method, pullRequest?.merging?.headSha ?? "");
+
+  if (merge === undefined) return undefined;
+  const look = MERGE_LOOK[action];
   const busy = isMergeWrite(pending) ? pending : undefined;
 
   return {
-    words: busy === undefined ? press.words : MERGE_BUSY_WORDS[busy],
-    prominent: press.prominent,
+    words: busy === undefined ? merge.words : MERGE_BUSY_WORDS[busy],
+    prominent: look.prominent,
     disabled: pending !== undefined,
-    ask: press.ask,
-    request: press.request,
+    ask: look.ask,
+    request: merge.request,
   };
 }
 
@@ -708,7 +657,6 @@ const REVIEW_ASKS = {
 type WordedReview = keyof typeof REVIEW_ASKS;
 
 interface ReviewWriting {
-  readonly on: PullRequestKey;
   readonly event: WordedReview;
   readonly opening: number;
   readonly noteBefore: PullRequestWrites["note"];
@@ -825,7 +773,9 @@ export function PullRequestScreen() {
     number: Number(number),
   };
 
-  return <PullRequestPage pullRequest={key} agentId={agent} />;
+  return (
+    <PullRequestPage key={iosRepositoryPullRequestRoute(key)} pullRequest={key} agentId={agent} />
+  );
 }
 
 function selectListStanding(state: AppStateSnapshot): HeldStanding {
@@ -868,7 +818,9 @@ export function AgentPullRequestScreen() {
     );
   }
 
-  return <PullRequestPage pullRequest={key} agentId={id} />;
+  return (
+    <PullRequestPage key={iosRepositoryPullRequestRoute(key)} pullRequest={key} agentId={id} />
+  );
 }
 
 function PullRequestPage({
@@ -884,7 +836,7 @@ function PullRequestPage({
   const onOwnTab = useOnOwnTab();
   const colors = useColors();
   const openLink = useOpenLink(key.workspaceId);
-  const agent = useFollowedAgent(id);
+  const agent = useAgentRow(id);
 
   const listed = useAgentPullRequestLines(id).find((line) =>
     samePullRequest(line.url, gitHubPullRequestUrl(key)),
@@ -945,14 +897,10 @@ function PullRequestPage({
     pullRequest === undefined && listed !== undefined,
   );
 
-  const [retitled, setRetitled] = useState<{
-    readonly on: PullRequestKey;
-    readonly title: string;
-  }>();
-
-  const shownTitle = retitled !== undefined && sameKey(retitled.on, key) ? retitled.title : title;
-  const [closing, setClosing] = useState<PullRequestKey | undefined>(undefined);
-  const asks = asked !== undefined && asked.action === offered && sameKey(asked.on, key);
+  const [retitled, setRetitled] = useState<string | undefined>(undefined);
+  const shownTitle = retitled ?? title;
+  const [closing, setClosing] = useState(false);
+  const asks = asked !== undefined && asked.action === offered;
   const open = pullRequest?.state === PULL_REQUEST_STATE.OPEN;
   const inQueue = open && queued !== null;
 
@@ -961,13 +909,13 @@ function PullRequestPage({
     (open &&
       (pullRequest?.merging === undefined || parts.pullRequest.standing !== HELD_STANDING.LIVE));
 
-  const closeAsks = closing !== undefined && sameKey(closing, key) && open;
+  const closeAsks = closing && open;
 
   useEffect(() => {
     if (asked !== undefined && !asks) setAsked(undefined);
   }, [asked, asks]);
   useEffect(() => {
-    if (closing !== undefined && !closeAsks) setClosing(undefined);
+    if (closing && !closeAsks) setClosing(false);
   }, [closing, closeAsks]);
   useEffect(() => {
     if (discarding !== null && !discardAsks) setDiscarding(null);
@@ -1017,7 +965,7 @@ function PullRequestPage({
       if (action !== PULL_REQUEST_ACTION.CLOSE) {
         void writes.write({ action });
       } else if (mayBeQueued) {
-        setClosing(key);
+        setClosing(true);
       } else {
         close();
       }
@@ -1036,7 +984,7 @@ function PullRequestPage({
               name: pullRequest.title,
               onName: (typed) => {
                 const kept = typed.slice(0, PULL_REQUEST_WRITE_BOUNDS.MAX_TITLE_CHARS).trim();
-                setRetitled({ on: key, title: kept });
+                setRetitled(kept);
                 void writes
                   .write({ action: PULL_REQUEST_ACTION.EDIT_TITLE, title: kept })
                   .finally(() => setRetitled(undefined));
@@ -1142,7 +1090,6 @@ function PullRequestPage({
                   }),
                 onWords: (event) =>
                   setWriting({
-                    on: key,
                     event,
                     opening: (writing?.opening ?? 0) + 1,
                     noteBefore: writes.note,
@@ -1354,7 +1301,6 @@ function PullRequestPage({
                 void writes.write(press.request);
               } else {
                 setAsked({
-                  on: key,
                   action: offered,
                   request: press.request,
                   words: press.words,
@@ -1511,7 +1457,7 @@ function PullRequestPage({
       </ListSection>
     </RowList>,
     <>
-      {writing === undefined || !sameKey(writing.on, key) ? null : (
+      {writing === undefined ? null : (
         <ReviewSheet
           key={writing.opening}
           presented
@@ -1572,11 +1518,11 @@ function PullRequestPage({
         destructive
         presented={closeAsks}
         onAct={() => {
-          setClosing(undefined);
+          setClosing(false);
 
-          if (closeAsks) void writes.write({ action: PULL_REQUEST_ACTION.CLOSE });
+          if (closeAsks) close();
         }}
-        onDismiss={() => setClosing(undefined)}
+        onDismiss={() => setClosing(false)}
       />
     </>,
     true,

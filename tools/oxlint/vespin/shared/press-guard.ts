@@ -1,8 +1,8 @@
 import { matchesGlob } from "node:path";
 
-import { repositoryPathOf, UI_PACKAGE } from "./repository-path.ts";
+import { Schema } from "effect";
 
-export const PRESS_GUARD_RULE = "vespin/no-raw-press-outside-ui";
+import { repositoryPathOf, UI_PACKAGE } from "./repository-path.ts";
 
 export const RAW_CONTROL_ELEMENTS: ReadonlySet<string> = new Set([
   "button",
@@ -65,19 +65,16 @@ const DISABLE_DIRECTIVES = [
   /\/\*\s*(?:eslint|oxlint)-disable(?:-next-line|-line)?(?![\w-])([\s\S]*?)\*\//gu,
 ];
 
-function silencesGuard(ruleList: string, guard: string): boolean {
-  const rules = (ruleList.split("--")[0] ?? "").split(/[\s,]+/u).filter((rule) => rule.length > 0);
-  return rules.length === 0 || rules.includes(guard);
-}
-
-export function guardSuppressionLines(
+export function suppressionLines(
   text: string,
-  guard: string = PRESS_GUARD_RULE,
+  isGuarded: (rule: string) => boolean,
 ): readonly number[] {
   const lines: number[] = [];
   for (const directive of DISABLE_DIRECTIVES) {
     for (const match of text.matchAll(directive)) {
-      if (!silencesGuard(match[1] ?? "", guard)) continue;
+      const named = (match[1] ?? "").split("--")[0] ?? "";
+      const rules = named.split(/[\s,]+/u).filter((rule) => rule.length > 0);
+      if (rules.length > 0 && !rules.some(isGuarded)) continue;
       lines.push(text.slice(0, match.index).split("\n").length);
     }
   }
@@ -86,22 +83,41 @@ export function guardSuppressionLines(
 
 export const JSX_SOURCE = /\.(?:tsx|jsx|js|mjs|cjs)$/u;
 
-export function configWeakensGuard(
-  config: unknown,
-  guard: string = PRESS_GUARD_RULE,
-): string | undefined {
-  if (config === null || typeof config !== "object") return "the configuration is not an object";
-  const rules: unknown = Reflect.get(config, "rules");
-  const level = rules !== null && typeof rules === "object" ? Reflect.get(rules, guard) : undefined;
-  if (level !== "error") return `"rules" must set "${guard}" to "error"`;
-  const overrides: unknown = Reflect.get(config, "overrides");
-  if (!Array.isArray(overrides)) return undefined;
-  const named = overrides.some((override: unknown) => {
-    if (override === null || typeof override !== "object") return false;
-    const overridden: unknown = Reflect.get(override, "rules");
-    return overridden !== null && typeof overridden === "object" && guard in overridden;
+const PLUGIN_PREFIX = "vespin/";
+
+const TEST_EXCEPTIONS: ReadonlySet<string> = new Set(["vespin/enforce-delete-with-where"]);
+
+const TEST_GLOB = /^\*\*\/\*\.test\.[cm]?[jt]sx?$/u;
+
+export function isPluginRule(rule: string): boolean {
+  return rule.startsWith(PLUGIN_PREFIX);
+}
+
+const LintConfigSchema = Schema.Struct({
+  rules: Schema.Record(Schema.String, Schema.Unknown),
+  overrides: Schema.optionalKey(
+    Schema.Array(
+      Schema.Struct({
+        files: Schema.Array(Schema.String),
+        rules: Schema.optionalKey(Schema.Record(Schema.String, Schema.Unknown)),
+      }),
+    ),
+  ),
+});
+
+export function configProblems(config: unknown, ruleNames: readonly string[]): readonly string[] {
+  const { rules, overrides = [] } = Schema.decodeUnknownSync(LintConfigSchema)(config);
+  const unset = ruleNames
+    .map((name) => `${PLUGIN_PREFIX}${name}`)
+    .filter((rule) => rules[rule] !== "error")
+    .map((rule) => `"rules" must set "${rule}" to "error"`);
+  const overridden = overrides.flatMap((override) => {
+    const testsOnly = override.files.every((glob) => TEST_GLOB.test(glob));
+    return Object.keys(override.rules ?? {})
+      .filter((rule) => isPluginRule(rule) && !(testsOnly && TEST_EXCEPTIONS.has(rule)))
+      .map((rule) => `no override may name "${rule}"`);
   });
-  return named ? `no override may name "${guard}"` : undefined;
+  return [...unset, ...overridden];
 }
 
 function patternHides(pattern: string, file: string): boolean {

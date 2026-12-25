@@ -16,6 +16,7 @@ import { resolveHostedUserId } from "@repo/service/auth/bearer";
 import { resolveBrowserSessionUserId } from "@repo/service/auth/browser-session";
 import { githubUnlink } from "@repo/service/github/github-unlink";
 import { integrationsAppSeams } from "@repo/service/integrations/integration-seams";
+import { INTEGRATION_READS } from "@repo/service/integrations/integrations-procedures";
 import { nodeLinkReach } from "@repo/service/link-previews/node-link-reach";
 import { memberMcpResourceUrl } from "@repo/service/member-mcp/resource";
 import { type HostedFetch, hostedFetch } from "@repo/service/orpc/handler";
@@ -43,6 +44,7 @@ const DEPLOYMENT_SEAMS: HostedRouterSeams = {
   ...accountProcedureSeams(),
   ...hostedAdminSeams(auth.api),
   ...integrationsAppSeams(),
+  integrationReads: INTEGRATION_READS,
   resolveUserId: resolveHostedUserId,
   resolveSessionUserId: resolveBrowserSessionUserId,
   linkReach: nodeLinkReach,
@@ -61,6 +63,6 @@ const DEPLOYMENT_SEAMS: HostedRouterSeams = {
 };
 
 export const orpcRoute: Route = routeFromHostedFetch(
-  hostedFetch(hostedRouter(DEPLOYMENT_SEAMS)),
+  hostedFetch(hostedRouter(DEPLOYMENT_SEAMS), resolveHostedUserId),
   nativeAgents,
 );

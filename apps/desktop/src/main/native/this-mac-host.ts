@@ -2,16 +2,18 @@ import { existsSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { NodeFileSystem } from "@effect/platform-node";
-import { DEVICE_ARCH } from "@repo/features/device-agent-wire";
-import { HOST_INSTALL_PATH } from "@repo/features/host-release";
-import type { AppFlavorHost } from "@repo/host/app-flavor";
-import { buildCarriesDeveloperIdSigning } from "@repo/host/app-identity";
 import {
   DARWIN_HOST,
   launchdJobOf,
   machineUsageSampler,
   smolvmEngineServed,
-} from "@repo/host/daemon";
+  smolvmPlaces,
+  smolvmServeArgs,
+} from "@repo/device/daemon";
+import { DEVICE_ARCH } from "@repo/features/device-agent-wire";
+import { HOST_INSTALL_PATH } from "@repo/features/host-release";
+import type { AppFlavorHost } from "@repo/host/app-flavor";
+import { buildCarriesDeveloperIdSigning } from "@repo/host/app-identity";
 import { THIS_MAC_AGENT_STATUS, ThisMacHost, type ThisMacHostSeam } from "@repo/host/effect";
 import { Duration, Effect, Layer, Option, Result, Schedule, Stream } from "effect";
 import { ChildProcess } from "effect/process";
@@ -135,10 +137,12 @@ function thisMacHost(facts: ThisMacHostFacts): ThisMacHostSeam {
   const standsRegistered = (now: string) =>
     now === THIS_MAC_AGENT_STATUS.ENABLED || now === THIS_MAC_AGENT_STATUS.REQUIRES_APPROVAL;
 
-  const smolvmRegisteredHere = (engine: string) =>
+  const hostStateRoot = path.join(os.homedir(), facts.host.stateFolder);
+
+  const smolvmRegisteredHere = (command: string) =>
     Effect.sync(() => {
       try {
-        return readFileSync(smolvmRegisteredFile, "utf8") === engine;
+        return readFileSync(smolvmRegisteredFile, "utf8") === command;
       } catch {
         return false;
       }
@@ -156,7 +160,7 @@ function thisMacHost(facts: ThisMacHostFacts): ThisMacHostSeam {
 
   const smolvmCopied = smolvmEngineServed({
     smolvm: path.join(process.resourcesPath, ...SMOLVM),
-    stateRoot: path.join(os.homedir(), facts.host.stateFolder),
+    stateRoot: hostStateRoot,
   }).pipe(
     Effect.provide(NodeFileSystem.layer),
     Effect.map((engine) => Result.succeed(engine)),
@@ -169,11 +173,11 @@ function thisMacHost(facts: ThisMacHostFacts): ThisMacHostSeam {
     const copied = yield* smolvmCopied;
 
     if (Result.isFailure(copied)) return Result.fail(copied.failure);
-    const engine = copied.success;
+    const command = [copied.success, ...smolvmServeArgs(smolvmPlaces(hostStateRoot))].join("\n");
 
     if (
       (yield* smolvmStatus) === THIS_MAC_AGENT_STATUS.ENABLED &&
-      (yield* smolvmRegisteredHere(engine))
+      (yield* smolvmRegisteredHere(command))
     )
       return Result.succeed<void>(undefined);
     yield* Effect.sync(() => app.setLoginItemSettings({ ...smolvmService, openAtLogin: false }));
@@ -181,7 +185,7 @@ function thisMacHost(facts: ThisMacHostFacts): ThisMacHostSeam {
     const now = yield* smolvmStatus;
 
     if (!standsRegistered(now)) return Result.fail(`macOS did not register smolVM: ${now}`);
-    yield* Effect.ignore(Effect.try(() => writeFileSync(smolvmRegisteredFile, engine)));
+    yield* Effect.ignore(Effect.try(() => writeFileSync(smolvmRegisteredFile, command)));
 
     return Result.succeed<void>(undefined);
   });
@@ -243,7 +247,7 @@ function thisMacHost(facts: ThisMacHostFacts): ThisMacHostSeam {
   );
 
   return {
-    stateRoot: path.join(os.homedir(), facts.host.stateFolder),
+    stateRoot: hostStateRoot,
     home: os.homedir(),
     launcher,
     runsHost:

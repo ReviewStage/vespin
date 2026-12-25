@@ -1,6 +1,11 @@
 import { randomUUID } from "node:crypto";
 import { CHECKOUT_DIFF_EXIT, type CheckoutDiffRange } from "@repo/agent-runner/checkout-diff";
 import type { DatabaseServices } from "@repo/database/core/query";
+import {
+  AGENT_PLACE,
+  type AgentMachinePlace,
+  agentPlaceOf,
+} from "@repo/database/models/agent-place";
 import { hasRepository, readAgent } from "@repo/database/models/agent-store";
 import {
   type DeviceAgentPin,
@@ -62,6 +67,7 @@ import { heldUntil } from "../../http/held-read.js";
 import { SANDBOX_UPLOAD_SECONDS } from "../../storage/attachment-uploads.js";
 import { keyRingOf } from "../coder-host/agent-runtime-choice.js";
 import { type CheckoutServices, launchCheckoutRead } from "../coder-host/checkout.js";
+import { RUNTIME_REFUSAL } from "../sessions/agent-sessions.js";
 import {
   type AgentMachineService,
   ATTACHMENT_FILE_MODE,
@@ -203,28 +209,41 @@ const pinOfPlace = (ctx: DeviceMachineContext, place: MachinePlace) =>
 const pinOfSession = (ctx: DeviceMachineContext, session: string) =>
   stored(ctx, deviceAgentOfSession(session));
 
+const pinnedPlaceOf = (pin: DeviceAgentPin) =>
+  agentPlaceOf({ machine: AGENT_MACHINE.DEVICE, deviceId: pin.deviceId });
+
+const machineRemoved = () =>
+  new LaunchRefused({
+    reason: "host removed",
+    runtimeRefusal: RUNTIME_REFUSAL.DEVICE_REMOVED,
+  });
+
 const layoutOf = (
   ctx: DeviceMachineContext,
   userId: string,
   agentId: string,
-  deviceId: string | null | undefined,
+  place: AgentMachinePlace,
 ) =>
   Effect.gen(function* () {
-    if (deviceId === null || deviceId === undefined) {
-      return yield* new LaunchRefused({ reason: "no mac" });
-    }
+    if (place.kind === AGENT_PLACE.CLOUD) return yield* new LaunchRefused({ reason: "no mac" });
 
+    if (place.kind === AGENT_PLACE.DEVICE_REMOVED) return yield* machineRemoved();
+
+    const { deviceId } = place;
     const device = yield* stored(ctx, deviceLayout(userId, deviceId));
 
     if (Option.isNone(device)) {
       if (yield* stored(ctx, hostRemoved(userId, deviceId))) {
-        return yield* new LaunchRefused({ reason: "host removed", deviceRemoved: true });
+        return yield* machineRemoved();
       }
 
       const named = (yield* stored(ctx, devicesNamed([deviceId]))).get(deviceId);
 
       return yield* named?.userId === userId
-        ? new LaunchRefused({ reason: "host unregistered", deviceAway: true })
+        ? new LaunchRefused({
+            reason: "host unregistered",
+            runtimeRefusal: RUNTIME_REFUSAL.DEVICE_AWAY,
+          })
         : new LaunchRefused({ reason: "no mac" });
     }
 
@@ -245,6 +264,7 @@ const layoutOf = (
       diskSessions: true,
       permissionModes: device.value.capabilities.includes(DEVICE_CAPABILITY.PERMISSION_MODES),
       fetchesFiles: device.value.capabilities.includes(DEVICE_CAPABILITY.FETCH_FILE),
+      fileImages: device.value.capabilities.includes(DEVICE_CAPABILITY.FILE_IMAGES),
     };
 
     return layout;
@@ -273,23 +293,33 @@ const runnerEnded = (ctx: DeviceMachineContext, pin: DeviceAgentPin, handle: Run
 
 const present = (ctx: DeviceMachineContext, pin: DeviceAgentPin) =>
   Effect.gen(function* () {
-    if (pin.deviceId === null) return false;
+    const place = pinnedPlaceOf(pin);
+
+    if (place.kind !== AGENT_PLACE.DEVICE) return false;
     const now = yield* Clock.currentTimeMillis;
     const since = new Date(now - MAC_PRESENCE.FRESH_MS);
     const seen = yield* stored(ctx, devicesSeenSince(pin.userId, since));
 
-    return seen.some((device) => device.id === pin.deviceId);
+    return seen.some((device) => device.id === place.deviceId);
   });
 
 const refuseAway = (ctx: DeviceMachineContext, pin: DeviceAgentPin) =>
   Effect.gen(function* () {
     if (yield* present(ctx, pin)) return;
 
-    if (pin.deviceId !== null && (yield* stored(ctx, hostRemoved(pin.userId, pin.deviceId)))) {
-      return yield* new LaunchRefused({ reason: "host removed", deviceRemoved: true });
+    const place = pinnedPlaceOf(pin);
+
+    if (
+      place.kind !== AGENT_PLACE.DEVICE ||
+      (yield* stored(ctx, hostRemoved(pin.userId, place.deviceId)))
+    ) {
+      return yield* machineRemoved();
     }
 
-    return yield* new LaunchRefused({ reason: "mac away", deviceAway: true });
+    return yield* new LaunchRefused({
+      reason: "mac away",
+      runtimeRefusal: RUNTIME_REFUSAL.DEVICE_AWAY,
+    });
   });
 
 const asked = (
@@ -343,12 +373,15 @@ const registered = (
   ctx: DeviceMachineContext,
   pin: DeviceAgentPin,
   capability: DeviceCapability,
-) =>
-  pin.deviceId === null
-    ? Effect.succeed(false)
-    : Effect.map(stored(ctx, deviceLayout(pin.userId, pin.deviceId)), (standing) =>
-        Option.exists(standing, (device) => device.capabilities.includes(capability)),
-      );
+) => {
+  const place = pinnedPlaceOf(pin);
+
+  if (place.kind !== AGENT_PLACE.DEVICE) return Effect.succeed(false);
+
+  return Effect.map(stored(ctx, deviceLayout(pin.userId, place.deviceId)), (standing) =>
+    Option.exists(standing, (device) => device.capabilities.includes(capability)),
+  );
+};
 
 const signsInOwnGithub = (ctx: DeviceMachineContext, pin: DeviceAgentPin) =>
   registered(ctx, pin, DEVICE_CAPABILITY.GITHUB_SIGN_IN);
@@ -390,7 +423,7 @@ const openPlace = <A, E, R, B, EB, RB>(
 ) =>
   Effect.gen(function* () {
     const [layout, beside] = yield* Effect.all(
-      [layoutOf(ctx, ask.agent.userId, ask.agent.id, ask.agent.deviceId), ask.beside],
+      [layoutOf(ctx, ask.agent.userId, ask.agent.id, agentPlaceOf(ask.agent)), ask.beside],
       { concurrency: "unbounded" },
     );
 
@@ -543,7 +576,7 @@ const launchRunner = <A, E, R, EL, RL, ES = never, RS = never>(
     const handle: RunnerHandle = { ...place, command: id };
     yield* Effect.gen(function* () {
       const reads = yield* checkout;
-      const layout = yield* layoutOf(ctx, pin.userId, pin.agentId, pin.deviceId);
+      const layout = yield* layoutOf(ctx, pin.userId, pin.agentId, pinnedPlaceOf(pin));
       const { mark } = launch;
       const lines = yield* launch.firstLines(ready, handle);
 
@@ -637,9 +670,9 @@ const checkoutPathOf = (ctx: DeviceMachineContext, session: string) =>
     const pin = yield* pinOfSession(ctx, session);
 
     if (Option.isNone(pin)) return yield* unavailable();
-    const { userId, agentId, deviceId } = pin.value;
+    const { userId, agentId } = pin.value;
 
-    return (yield* layoutOf(ctx, userId, agentId, deviceId)).checkoutPath;
+    return (yield* layoutOf(ctx, userId, agentId, pinnedPlaceOf(pin.value))).checkoutPath;
   });
 
 const writeFile = (
@@ -652,8 +685,8 @@ const writeFile = (
 
     if (Option.isNone(pin)) return yield* unavailable();
     yield* refuseAway(ctx, pin.value);
-    const { userId, agentId, deviceId } = pin.value;
-    const layout = yield* layoutOf(ctx, userId, agentId, deviceId);
+    const { userId, agentId } = pin.value;
+    const layout = yield* layoutOf(ctx, userId, agentId, pinnedPlaceOf(pin.value));
     const path = `${layout.attachments}/${file.name}`;
     const id = randomUUID();
 
@@ -736,7 +769,7 @@ const selfUpload = (ctx: DeviceMachineContext, session: string) =>
 function deviceMachineOver(ctx: DeviceMachineContext): DeviceMachineService {
   return {
     owns: (session) => ownsSession(ctx, session),
-    layout: (agent) => layoutOf(ctx, agent.userId, agent.id, agent.deviceId),
+    layout: (agent) => layoutOf(ctx, agent.userId, agent.id, agentPlaceOf(agent)),
     open: (ask, use) => openPlace(ctx, ask, use),
     findPlace: (_userId, session) => findPlace(ctx, session),
     recordRunner: (place, record) => recordRunner(ctx, place, record),
@@ -757,17 +790,16 @@ function deviceMachineOver(ctx: DeviceMachineContext): DeviceMachineService {
     wrote: (handle, text) => wroteLine(ctx, handle, text),
     runnerExit: (handle, within) => runnerExit(ctx, handle, within),
     kill: (handle) => killRunner(ctx, handle),
-    readFile: (session, path, bound) => readFile(ctx, session, path, bound),
-    checkoutPath: (session) => checkoutPathOf(ctx, session),
-    writeFile: (session, file) => writeFile(ctx, session, file),
-    diffCheckout: (session, range) => diffCheckout(ctx, session, range),
-    phoneVideo: () => Effect.succeed(undefined),
-    phoneAudio: () => Effect.succeed(undefined),
-    burnedVideo: () => Effect.succeed(undefined),
-    renderRecordingGif: () => Effect.succeed(undefined),
-    burnedComparisonVideo: () => Effect.succeed(undefined),
-    renderComparison: () => Effect.succeed(undefined),
-    selfUpload: (session) => selfUpload(ctx, session),
+    onSession: (session) =>
+      Effect.succeed({
+        readFile: (path, bound) => readFile(ctx, session, path, bound),
+        checkoutPath: checkoutPathOf(ctx, session),
+        writeFile: (file) => writeFile(ctx, session, file),
+        diffCheckout: (range) => diffCheckout(ctx, session, range),
+        renderRecordingGif: () => Effect.succeed(undefined),
+        renderComparison: () => Effect.succeed(undefined),
+        selfUpload: selfUpload(ctx, session),
+      }),
   };
 }
 

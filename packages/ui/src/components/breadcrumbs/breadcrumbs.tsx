@@ -5,6 +5,7 @@ import {
   type ReactNode,
   useState,
 } from "react";
+import { ReplayWords } from "../../session-replay-marks.js";
 import {
   Breadcrumb,
   BreadcrumbItem,
@@ -121,10 +122,12 @@ function CrumbChevron({
 function CrumbFace({
   glyph,
   label,
+  masked,
   end = ONE_LINE_END.FADE,
 }: {
   glyph: ReactNode;
   label: string;
+  masked: boolean | undefined;
   end?: OneLineEnd | undefined;
 }): React.JSX.Element {
   return (
@@ -140,7 +143,7 @@ function CrumbFace({
         end={end}
         words={label}
       >
-        {label}
+        <ReplayWords masked={masked}>{label}</ReplayWords>
       </ClippedLine>
     </>
   );
@@ -155,18 +158,20 @@ function CrumbControl({
   variant: BreadcrumbsVariant;
   hint: BreadcrumbHint;
 }): React.JSX.Element {
-  const { label, icon, onPress } = crumb;
+  const { label, labelReplayMasked: masked, icon, onPress } = crumb;
   const current = crumb.current === true ? "page" : undefined;
 
   if (icon !== undefined) {
     return (
-      <FoldingButton
-        label={label}
-        icon={icon}
-        variant={BUTTON_VARIANT.QUIET}
-        hint={Hint}
-        onClick={onPress === undefined ? undefined : (event) => onPress(event.currentTarget)}
-      />
+      <ReplayWords masked={masked}>
+        <FoldingButton
+          label={label}
+          icon={icon}
+          variant={BUTTON_VARIANT.QUIET}
+          hint={Hint}
+          onClick={onPress === undefined ? undefined : (event) => onPress(event.currentTarget)}
+        />
+      </ReplayWords>
     );
   }
 
@@ -178,7 +183,7 @@ function CrumbControl({
         className={`flex min-w-0 items-center gap-icon-gap-regular ${LOOK[variant].words}`}
         aria-current={current}
       >
-        <CrumbFace glyph={crumb.glyph} label={label} end={crumb.end} />
+        <CrumbFace glyph={crumb.glyph} label={label} masked={masked} end={crumb.end} />
       </BreadcrumbPage>
     ) : (
       <BreadcrumbLink
@@ -189,7 +194,7 @@ function CrumbControl({
         aria-expanded={crumb.popup === undefined ? undefined : crumb.expanded === true}
         onClick={(event) => onPress(event.currentTarget)}
       >
-        <CrumbFace glyph={crumb.glyph} label={label} end={crumb.end} />
+        <CrumbFace glyph={crumb.glyph} label={label} masked={masked} end={crumb.end} />
       </BreadcrumbLink>
     );
 
@@ -282,6 +287,7 @@ export function Breadcrumbs({
           ...each,
           crumb: {
             label: each.crumb.label,
+            labelReplayMasked: each.crumb.labelReplayMasked,
             name: each.crumb.name,
             hint: each.crumb.hint,
             popup: BREADCRUMB_POPUP.MENU,
@@ -300,6 +306,7 @@ export function Breadcrumbs({
 
   const hiddenRows: MenuAction[] = hidden.map((crumb) => ({
     label: crumb.label,
+    labelReplayMasked: crumb.labelReplayMasked,
     ...(isValidElement(crumb.glyph) && { icon: crumb.glyph }),
     disabled: crumb.onPress === undefined,
     onSelect: () => {

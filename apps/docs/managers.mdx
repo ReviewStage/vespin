@@ -46,20 +46,26 @@ A Manager only acts when a message, an automation, or a wakeup starts its turn. 
 
 An automation whose **Runner** is a Manager sends each run's prompt to that Manager as a message. The Manager's settings list them under **Automations**. If the Manager is archived, a run starts a new agent instead. See [Automations](/automations).
 
-## Followers and machines
+## Machines
 
-**People** in the Manager's settings lists its **Followers**. The member who created the Manager is its owner and always follows it. Any member who can see the Manager can add or remove followers.
-
-Each follower decides for themselves with **Let agents here use my machines**. When it's on, the Manager and its agents can run terminal commands on that follower's machines. The owner's switch is always on.
+**Let agents here use my machines**, under **Sharing** in the Manager's settings, sets whether the Manager and its agents can run terminal commands on your machines. The owner's switch is always on.
 
 If the Manager doesn't name a machine, a command runs on the default machine of the member whose message it's working on, if that member shares theirs. Otherwise it runs on the owner's default machine. Your **Terminal commands** setting still applies. See [Terminal commands](/machines#terminal-commands).
 
 ## Who can see and use a Manager
 
-Every member sees every Manager in the sidebar, except other members' Chiefs of Staff.
+**Sharing** in a Manager's settings lists who has access: everyone in the workspace, its owner, and the people added by name. A Chief of Staff has no Sharing settings and is only its member's.
 
-Any member can message a Manager that runs in the cloud. Only the owner can message a Manager that runs on their own machine.
+- **Add people**: search for a member, or for everyone in the workspace, which makes the Manager public.
+- **Remove access**: choose it from the menu beside a person. Beside everyone in the workspace, it makes the Manager private to its owner, the people added by name, and you.
+- **Hand over**: the owner chooses it beside a person on the list, who then owns the Manager. It runs on their subscriptions and API keys, and uses their connections of the same names.
 
-A Manager runs on its owner's subscriptions. An agent it starts for you runs on your subscriptions and belongs to you.
+Anyone with access can add or remove people and make the Manager public or private. Nobody can remove the owner. The owner of a private Manager can leave it, and the member who has been on the list longest then owns it.
 
-**Archive**, under **General** in the Manager's settings, stops it and removes it from the sidebar. **Permanently delete** deletes it and its conversation for good. Any member who can see a Manager can archive or delete it. When the owner leaves the workspace, their Managers are archived.
+A private Manager's environment variables and allowed connections stay when it's made public. Anyone with access to the Manager can then have it use them.
+
+Anyone with access can message a Manager that runs in the cloud. Only the owner can message a Manager that runs on their own machine.
+
+A Manager runs on its owner's subscriptions and API keys. An agent it starts for you runs on your subscriptions and belongs to you.
+
+**Archive**, under **General** in the Manager's settings, stops it and removes it from the sidebar. **Permanently delete** deletes it and its conversation for good. Any member who can see a Manager can archive or delete it. When the owner leaves the workspace, their public Managers are archived.

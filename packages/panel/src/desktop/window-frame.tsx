@@ -18,7 +18,7 @@ import {
   Tooltip,
   WorkspaceTilePress,
 } from "@repo/ui";
-import { ReplayMask, ReplayUnmask } from "@repo/ui/session-replay-marks";
+import { ReplayPrivate } from "@repo/ui/session-replay-marks";
 import { memo, type PointerEventHandler, type ReactNode } from "react";
 import { runAppCommand } from "../app-commands.js";
 import { MemberDirectory } from "../member-directory.js";
@@ -35,7 +35,13 @@ import { useWorkspaceOrder } from "./workspace-order.js";
 import { TILE_SIZE, WorkspaceTile } from "./workspace-tile.js";
 
 function searchWords(name: string | undefined): ReactNode {
-  return name === undefined ? "Search" : <ReplayMask>{`Search ${name}`}</ReplayMask>;
+  return name === undefined ? (
+    "Search"
+  ) : (
+    <>
+      Search <ReplayPrivate>{name}</ReplayPrivate>
+    </>
+  );
 }
 
 function openPalette(): void {
@@ -48,14 +54,12 @@ const TitleBarSearch = memo(function TitleBarSearch({
   workspaceName: string | undefined;
 }): React.JSX.Element {
   return (
-    <ReplayUnmask>
-      <TitleSearch
-        shortcut={<Shortcut chord={APP_SHORTCUTS[APP_COMMAND.COMMAND_PALETTE].chord} />}
-        onPress={openPalette}
-      >
-        {searchWords(workspaceName)}
-      </TitleSearch>
-    </ReplayUnmask>
+    <TitleSearch
+      shortcut={<Shortcut chord={APP_SHORTCUTS[APP_COMMAND.COMMAND_PALETTE].chord} />}
+      onPress={openPalette}
+    >
+      {searchWords(workspaceName)}
+    </TitleSearch>
   );
 });
 
@@ -124,7 +128,7 @@ export const WorkspaceColumn = memo(function WorkspaceColumn({
                       if (workspace.id !== listed) onChooseWorkspace(workspace.id);
                     }}
                   >
-                    <ReplayMask>
+                    <ReplayPrivate>
                       <CornerDot
                         shown={count > 0}
                         tone={CORNER_DOT_TONE.ATTENTION}
@@ -132,7 +136,7 @@ export const WorkspaceColumn = memo(function WorkspaceColumn({
                       >
                         <WorkspaceTile workspace={workspace} size={TILE_SIZE.HEAD} />
                       </CornerDot>
-                    </ReplayMask>
+                    </ReplayPrivate>
                   </WorkspaceTilePress>
                 </Tooltip>
               </TileColumnItem>

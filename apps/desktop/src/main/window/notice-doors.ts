@@ -72,6 +72,7 @@ export function electronNoticeDoors(dependencies: {
           system.app.dock?.setBadge("");
       }
     },
+    waitingCount: () => undefined,
     chime: (sound) => panels.pushToOne(PUSH.CHIME, sound),
   };
 }

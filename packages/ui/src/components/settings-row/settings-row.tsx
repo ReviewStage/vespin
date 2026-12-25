@@ -395,14 +395,6 @@ export function SettingsFacts({
   );
 }
 
-export function SettingsSavedMark(): React.JSX.Element {
-  return (
-    <span className="ui-settings-saved-mark inline-flex text-complete in-[.ui-button]:ml-icon-gap">
-      <CheckIcon />
-    </span>
-  );
-}
-
 export function SettingsConnectedMark({ note }: { note: string }): React.JSX.Element {
   return (
     <span className="ui-settings-connected-mark inline-flex flex-none text-complete">

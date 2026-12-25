@@ -41,10 +41,7 @@ export function connectionLostWords(notice: ConnectionLostNotice): string {
   return `Lost the connection to ${notice.provider}`;
 }
 
-export function connectionLostCaption(
-  notice: ConnectionLostNotice,
-  now: number = Date.now(),
-): string {
+export function connectionLostCaption(notice: ConnectionLostNotice, now: number): string {
   if (notice.restoredAt === null) return "Carries on when it's back";
 
   return notice.restoredAt > now ? "Back now" : `Back at ${dueText(notice.restoredAt, now)}`;

@@ -1,4 +1,4 @@
-import { and, asc, eq, sql } from "drizzle-orm";
+import { and, asc, eq, exists, sql } from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
 import { Effect, Option, Redacted, Result, Schema } from "effect";
 import { SqlSchema } from "effect/sql";
@@ -6,20 +6,22 @@ import {
   Database,
   type DatabaseServices,
   inTransaction,
+  queryBuilder,
   type StoreFailure,
 } from "../core/query.js";
 import { findRows } from "../core/rows.js";
+import { agentTable } from "../schemas/agent.js";
 import { agentEnvironmentVariable as variable } from "../schemas/agent-environment-variable.js";
 import { user } from "../schemas/auth.js";
 import { InstantColumnSchema } from "./columns.js";
-import { lockPrivateManager } from "./manager-member-store.js";
+import { lockReachedManager, SHARED_MANAGER } from "./manager-member-store.js";
 import {
   type KeyRing,
   openAgentVariable,
   type SealedWorkspaceVariable,
 } from "./provider-key-seal.js";
 import { type ListedWorkspaceVariable, listedVariable } from "./workspace-environment-store.js";
-import { memberOfManager } from "./workspace-store.js";
+import { agentReachableBy } from "./workspace-store.js";
 
 type EnvironmentEffect<A> = Effect.Effect<A, StoreFailure, DatabaseServices>;
 
@@ -66,7 +68,23 @@ const findListed = findRows({
         .from(variable)
         .leftJoin(creator, eq(creator.id, variable.createdBy))
         .leftJoin(updater, eq(updater.id, variable.updatedBy))
-        .where(and(eq(variable.agentId, managerId), memberOfManager(userId, variable.agentId)))
+        .where(
+          and(
+            eq(variable.agentId, managerId),
+            exists(
+              queryBuilder
+                .select({ one: agentTable.id })
+                .from(agentTable)
+                .where(
+                  and(
+                    eq(agentTable.id, variable.agentId),
+                    SHARED_MANAGER,
+                    agentReachableBy(userId),
+                  ),
+                ),
+            ),
+          ),
+        )
         .orderBy(asc(variable.name)),
     ),
 });
@@ -138,7 +156,7 @@ function asMember(
 ): EnvironmentEffect<boolean> {
   return inTransaction(
     Effect.gen(function* () {
-      if (Option.isNone(yield* lockPrivateManager({ managerId, userId }))) return false;
+      if (Option.isNone(yield* lockReachedManager({ managerId, userId }))) return false;
       yield* write;
 
       return true;
@@ -203,7 +221,7 @@ export const openAgentEnvironment = /* @__PURE__ */ Effect.fnUntraced(function* 
     const opened = openAgentVariable(ring, { organizationId, agentId: managerId, name }, sealed);
 
     if (Result.isFailure(opened)) {
-      yield* Effect.logWarning("a private Manager's variable cannot be opened");
+      yield* Effect.logWarning("a Manager's variable cannot be opened");
       continue;
     }
 

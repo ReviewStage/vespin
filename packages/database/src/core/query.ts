@@ -44,8 +44,18 @@ export class MessagesUnreadable extends Data.TaggedError("MessagesUnreadable")<{
 
 export type StoreFailure = QueryError | Schema.SchemaError | MessagesUnreadable;
 
-export function inTransaction<A, E>(
-  effect: Effect.Effect<A, E, DatabaseServices>,
-): Effect.Effect<A, E | StoreFailure, DatabaseServices> {
+export function inTransaction<A, E, R>(
+  effect: Effect.Effect<A, E, R>,
+): Effect.Effect<A, E | StoreFailure, R | DatabaseServices> {
   return Effect.flatMap(SqlClient.SqlClient, (client) => client.withTransaction(effect));
+}
+
+const ONE_SNAPSHOT = "set transaction isolation level repeatable read, read only";
+
+export function inReadSnapshot<A, E, R>(
+  effect: Effect.Effect<A, E, R>,
+): Effect.Effect<A, E | SqlError, R | SqlClient.SqlClient> {
+  return Effect.flatMap(SqlClient.SqlClient, (client) =>
+    client.withTransaction(Effect.andThen(client.unsafe(ONE_SNAPSHOT), effect)),
+  );
 }

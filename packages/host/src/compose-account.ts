@@ -92,7 +92,7 @@ export const composeAccount = /* @__PURE__ */ Effect.fn("host/composeAccount")(f
     hostedServiceBaseUrl: kernel.hostedServiceBaseUrl,
     runMode,
     report,
-    openExternal: (url) => kernel.openExternalThroughNode(url),
+    openExternal: (url) => kernel.openExternal(url),
     startCapabilities: Effect.flatMap(late.value, (links) => links.startCapabilities),
     stopCapabilities: Effect.flatMap(late.value, (links) => links.stopCapabilities),
   });

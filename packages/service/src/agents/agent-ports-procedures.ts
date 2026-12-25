@@ -3,6 +3,7 @@ import { AGENT_PORTS_FORWARDING } from "@repo/features/contract";
 import type { SandboxRegistry } from "@repo/sandbox";
 import { Effect, type Layer } from "effect";
 import type { HttpClient } from "effect/http";
+import type { HostedEnvironment } from "../environment.js";
 import { HOSTED_REFUSAL, type UserIdResolver } from "../http/http-effect.js";
 import { accountMiddleware, hosted } from "../orpc/base.js";
 import {
@@ -21,7 +22,7 @@ export interface AgentPortsProcedureSeams {
   readonly sandbox: Layer.Layer<
     AgentSandbox,
     never,
-    HttpClient.HttpClient | DatabaseServices | SandboxRegistry
+    HttpClient.HttpClient | DatabaseServices | HostedEnvironment | SandboxRegistry
   >;
 }
 

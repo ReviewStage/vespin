@@ -225,13 +225,12 @@ describe("offeredTools", () => {
     expect(offeredTools(managedCoder).map((tool) => tool.name)).not.toContain(INBOX_TOOL.POST);
   });
 
-  it("keeps every tool that writes to Slack or the workspace's settings from a private Manager's side", () => {
+  it("keeps every tool that posts to a Slack place it picks or changes the workspace's settings from a private Manager's side", () => {
     const open = GATES.filter((gate) => gate !== TOOL_GATE.PRIVATE_MANAGER);
     const everywhere = standingWith([TOOL_GATE.PRIVATE_MANAGER, ...open]);
 
     const kept = [
       AGENT_TOOL.SEND_SLACK_MESSAGE,
-      AGENT_TOOL.REACT_SLACK,
       AGENT_TOOL.CREATE_MANAGER,
       AGENT_TOOL.SETTINGS,
       AGENT_TOOL.SKILLS,
@@ -245,6 +244,7 @@ describe("offeredTools", () => {
     expect(kept.filter((name) => !offers(standingWith(open), name))).toEqual([]);
     expect(kept.filter((name) => offers(everywhere, name))).toEqual([]);
     expect(offers(everywhere, AGENT_TOOL.READ_SLACK)).toBe(true);
+    expect(offers(everywhere, AGENT_TOOL.REACT_SLACK)).toBe(true);
   });
 });
 

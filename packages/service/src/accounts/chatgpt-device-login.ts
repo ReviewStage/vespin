@@ -244,21 +244,21 @@ export const pollChatGptDeviceLogin = /* @__PURE__ */ Effect.fnUntraced(function
 
       if (tokens === undefined) return yield* settle(CHATGPT_DEVICE_LOGIN.REFUSED);
       const { sealed, hint } = sealCodexDeviceCredentials(ring, owner.userId, tokens);
-      yield* saveProviderKey(
-        owner.userId,
-        row.organizationId,
-        PROVIDER_KEY_PROVIDER.OPENAI,
-        PROVIDER_KEY_KIND.CHATGPT_OAUTH,
+      yield* saveProviderKey({
+        userId: owner.userId,
+        workspaceId: row.organizationId,
+        provider: PROVIDER_KEY_PROVIDER.OPENAI,
+        kind: PROVIDER_KEY_KIND.CHATGPT_OAUTH,
         sealed,
         hint,
-        null,
+        fastAccess: null,
         now,
-        tokens.accessExpiresAt,
-        {
+        accessExpiresAt: tokens.accessExpiresAt,
+        placement: {
           add: row.adds,
           ...(tokens.email === undefined ? undefined : { accountEmail: tokens.email }),
         },
-      );
+      });
       yield* settleChatGptDeviceLogin(owner, CHATGPT_DEVICE_LOGIN.CONNECTED);
 
       return answer(CHATGPT_DEVICE_LOGIN.CONNECTED, true);

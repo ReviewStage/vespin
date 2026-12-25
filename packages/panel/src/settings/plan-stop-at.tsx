@@ -1,4 +1,4 @@
-import { CREDENTIAL_WORDS, stopAtTyped } from "@repo/features/agent-credentials-model";
+import { CREDENTIAL_WORDS } from "@repo/features/agent-credentials-model";
 import { PLAN_STOP_AT, type SubscriptionKeySummary } from "@repo/features/provider-key-wire";
 import { FAILURE_SURFACE } from "@repo/features/shown-failure";
 import { ACT_KIND } from "@repo/host/acts";
@@ -7,14 +7,10 @@ import {
   Dialog,
   DialogActions,
   ErrorLine,
+  NumberInput,
   SettingsRow,
-  TEXT_FIELD_AUTO_COMPLETE,
-  TEXT_FIELD_INPUT_MODE,
-  TEXT_FIELD_WIDTH,
-  TextField,
   useConfirmDialog,
 } from "@repo/ui";
-import { inputProblem } from "@repo/ui/reported-failure";
 import { ACTION_RESULT_STATUS, type ActionResult } from "@repo/wire";
 import { useMutation } from "@tanstack/react-query";
 import { Struct } from "effect";
@@ -44,10 +40,9 @@ export function useStopAt(plan: SubscriptionKeySummary): StopAt {
   const stopping = useMutation(actMutation(ACT_KIND.SUBSCRIPTION_STOP_AT));
   const workspaceId = useKeysWorkspace();
   const [capped, setCapped] = useState(false);
-  const [typed, setTyped] = useState("");
+  const [percent, setPercent] = useState<number>(PLAN_STOP_AT.SUGGESTED_PERCENT);
   const field = useRef<HTMLInputElement | null>(null);
   const sent = stopping.isPending ? stopping.variables.stopAtPercent : undefined;
-  const percent = stopAtTyped(typed);
   const asked = capped ? percent : null;
 
   const shown: SubscriptionKeySummary =
@@ -59,14 +54,12 @@ export function useStopAt(plan: SubscriptionKeySummary): StopAt {
 
   const confirmAct = useConfirmAct(stopping, {
     send: () =>
-      asked === undefined
-        ? Promise.resolve()
-        : stopping.mutateAsync({ subscriptionId: plan.id, stopAtPercent: asked, workspaceId }),
+      stopping.mutateAsync({ subscriptionId: plan.id, stopAtPercent: asked, workspaceId }),
     answered: (answer) => ("failure" in answer ? STOP_AT_REFUSED : ANSWER_ACCEPTED),
     failed: () => STOP_AT_REFUSED,
   });
 
-  const confirm = useConfirmDialog({ subject: true, surfaceOpen: true }, confirmAct, (refused) =>
+  const confirm = useConfirmDialog(confirmAct, (refused) =>
     failureShown({
       surface: FAILURE_SURFACE.ACT,
       act: ACT_KIND.SUBSCRIPTION_STOP_AT,
@@ -74,7 +67,7 @@ export function useStopAt(plan: SubscriptionKeySummary): StopAt {
     }),
   );
 
-  const form = useFormDialog(confirm, asked !== undefined);
+  const form = useFormDialog(confirm, true);
 
   const changed = (next: () => void) => {
     next();
@@ -82,18 +75,12 @@ export function useStopAt(plan: SubscriptionKeySummary): StopAt {
     if (confirm.rejection !== undefined) confirm.ask();
   };
 
-  const problem =
-    form.refusal ??
-    (!capped || typed.trim() === "" || percent !== undefined
-      ? undefined
-      : inputProblem(WORDS.STOP_AT_INVALID));
-
   const entry = {
     label: WORDS.USAGE_CAP,
     disabled: stopping.isPending,
     onSelect: () => {
       setCapped(shown.stopAtPercent !== undefined);
-      setTyped(String(shown.stopAtPercent ?? PLAN_STOP_AT.SUGGESTED_PERCENT));
+      setPercent(shown.stopAtPercent ?? PLAN_STOP_AT.SUGGESTED_PERCENT);
       confirm.ask();
     },
   };
@@ -102,7 +89,6 @@ export function useStopAt(plan: SubscriptionKeySummary): StopAt {
     <Dialog
       open={form.open}
       title={WORDS.USAGE_CAP_TITLE}
-      replayUnmasked
       busy={form.settling}
       refused={form.refusal !== undefined}
       initialFocus={capped ? field : undefined}
@@ -121,36 +107,38 @@ export function useStopAt(plan: SubscriptionKeySummary): StopAt {
     >
       <SwitchRow
         label={WORDS.CAP_THIS_PLAN}
-        labelReplayUnmasked
         detail={capped ? WORDS.CAPPED_WORDS : WORDS.NO_CAP_WORDS}
         checked={capped}
         disabled={form.settling}
         onChange={(on) => changed(() => setCapped(on))}
       />
       {capped ? (
-        <SettingsRow label={WORDS.STOP_AT} labelsControl error={problem}>
+        <SettingsRow label={WORDS.STOP_AT} labelsControl error={form.refusal}>
           {(control) => (
-            <TextField
-              ref={field}
-              field={{
-                id: control.controlId,
-                labelId: control.labelId,
-                "aria-describedby": control["aria-describedby"],
-                "aria-invalid": control["aria-invalid"],
-                "aria-required": undefined,
+            <form
+              className="w-chip-field max-w-full"
+              noValidate
+              onSubmit={(event) => {
+                event.preventDefault();
+                form.submit();
               }}
-              autoComplete={TEXT_FIELD_AUTO_COMPLETE.OFF}
-              autoCorrect={false}
-              spellCheck={false}
-              inputMode={TEXT_FIELD_INPUT_MODE.NUMERIC}
-              suffix="%"
-              width={TEXT_FIELD_WIDTH.NUMBER}
-              selectOnFocus
-              value={typed}
-              disabled={form.settling}
-              onEnter={form.submit}
-              onChange={(next) => changed(() => setTyped(next))}
-            />
+            >
+              <NumberInput
+                ref={field}
+                id={control.controlId}
+                aria-labelledby={control.labelId}
+                aria-describedby={control["aria-describedby"]}
+                aria-invalid={control["aria-invalid"]}
+                min={PLAN_STOP_AT.MIN_PERCENT}
+                max={PLAN_STOP_AT.MAX_PERCENT}
+                step={10}
+                unit="%"
+                value={percent}
+                disabled={form.settling}
+                onFocus={(event) => event.currentTarget.select()}
+                onValueChange={(next) => changed(() => setPercent(next ?? percent))}
+              />
+            </form>
           )}
         </SettingsRow>
       ) : null}

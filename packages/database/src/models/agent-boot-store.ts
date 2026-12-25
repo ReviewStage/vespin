@@ -2,6 +2,7 @@ import {
   BOOT_BOUNDS,
   BOOT_FAILURE,
   BOOT_PHASE,
+  BOOT_STEP,
   BOOT_STEPS,
   BOOTING_PHASES,
   type BootFailure,
@@ -161,6 +162,28 @@ const updateStep = SqlSchema.void({
     ),
 });
 
+const updateAwaitingImage = findRows({
+  Request: Schema.Struct({ agentId: Schema.String, attempt: Schema.Number, at: Schema.Date }),
+  decode: BOOT_ROW_DECODERS,
+  execute: ({ agentId, attempt, at }) =>
+    Database.use((db) =>
+      db
+        .update(agentBootTable)
+        .set({
+          step: BOOT_STEP.IMAGE,
+          deadlineAt: new Date(at.getTime() + BOOT_BOUNDS.IMAGE_RECHECK_MS),
+        })
+        .where(
+          and(
+            eq(agentBootTable.agentId, agentId),
+            eq(agentBootTable.attempt, attempt),
+            inArray(agentBootTable.phase, BOOTING_PHASES),
+          ),
+        )
+        .returning(BOOT_COLUMNS),
+    ),
+});
+
 const deleteReady = SqlSchema.void({
   Request: Schema.Struct({ agentId: Schema.String }),
   execute: ({ agentId }) =>
@@ -283,6 +306,16 @@ export function beginAgentBoot(
 
 export function agentBootStepped(agentId: string, step: BootStep): AgentBootEffect<void> {
   return updateStep({ agentId, step });
+}
+
+export function agentBootAwaitsImage(
+  agentId: string,
+  at: Date,
+  attempt: number,
+): AgentBootEffect<void> {
+  return Effect.flatMap(updateAwaitingImage({ agentId, at, attempt }), ([row]) =>
+    armedIfMoved(Option.map(Option.fromNullishOr(row), bootOf)),
+  );
 }
 
 export function agentBootRunnerUp(
@@ -451,6 +484,28 @@ export function rebootAgent(
       return boot;
     }),
     () => resumed,
+  ).pipe(Effect.tap(armedIfMoved));
+}
+
+export function resumeAgentBoot(
+  agentId: string,
+  at: Date,
+  attempt: number,
+): AgentBootEffect<Option.Option<AgentBootRow>> {
+  return underAgentQueueLock(
+    agentId,
+    Effect.gen(function* () {
+      if (Option.isNone(yield* findLapsedOf({ agentId, now: at }))) return Option.none();
+
+      return yield* moved(agentId, {
+        attempt,
+        from: BOOTING_PHASES,
+        to: BOOT_PHASE.STARTING,
+        at,
+        keepsPhaseAt: true,
+      });
+    }),
+    () => false,
   ).pipe(Effect.tap(armedIfMoved));
 }
 

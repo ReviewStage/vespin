@@ -288,7 +288,6 @@ function BoxMore({
       </span>
       {menu.drawn === undefined ? null : (
         <ActionMenu
-          replayUnmasked
           label={moreLabel(BOX_WORDS.MORE_THING)}
           menu={menu.drawn}
           groups={[actions]}

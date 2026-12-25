@@ -7,6 +7,8 @@ import { ACT_ERROR, type ActPortClient, type PortActKind } from "../contract/ind
 import type { ActPortContext, ActSender } from "./base.js";
 import { actPortHandlerOf, type PlatformActProcedures } from "./index.js";
 
+export { workspaceProcedures } from "./workspace-procedures.js";
+
 type SettledAct<Answer> = { readonly answer: Answer } | { readonly refused: string };
 
 export interface TestActPort<Sender> {

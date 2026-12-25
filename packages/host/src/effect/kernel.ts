@@ -9,6 +9,7 @@ import type { GatewayService } from "../service.js";
 import {
   AppIdentity,
   Environment,
+  ExternalOpener,
   type HostSeamTags,
   IdSource,
   Reporter,
@@ -90,6 +91,7 @@ const kernelLayer = Layer.effect(
     const runMode = yield* RunMode;
     const identity = yield* AppIdentity;
     const idSource = yield* IdSource;
+    const opener = yield* ExternalOpener;
     const reporter = yield* Reporter;
     const service = yield* HostService;
     const override = yield* accountBaseUrlOverride;
@@ -109,6 +111,7 @@ const kernelLayer = Layer.effect(
       createId: idSource.create,
       report: reporter.report,
       emit,
+      openExternal: opener.open,
     });
   }),
 );

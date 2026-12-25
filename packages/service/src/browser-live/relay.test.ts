@@ -23,7 +23,7 @@ import { type Cause, Context, Effect, Fiber, Layer, Option, Queue, Stream } from
 import { expect } from "vitest";
 import { agentBrowserOver } from "../agents/browser/agent-browser.js";
 import { DESKTOP_LIVE } from "../agents/desktop/desktop-live-bridge.js";
-import type { RelayFrame } from "../terminal/relay.js";
+import type { RelayFrame } from "../http/relay-socket.js";
 import {
   FAKE_IMAGE,
   type FakeCdpAnswer,
@@ -153,7 +153,6 @@ function liveBrowser(
     yield* recordedFakeSandbox(yield* openAccount, SESSION);
 
     const browser = agentBrowserOver(
-      sandbox.api,
       fakeCdpDialer(peer),
       FAKE_IMAGE,
       Context.add(yield* Effect.context<DatabaseServices>(), SandboxRegistry, sandbox.registry),

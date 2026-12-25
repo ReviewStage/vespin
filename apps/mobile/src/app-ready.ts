@@ -57,15 +57,27 @@ import { RIG_FILE, writeRigFile } from "./rig-files.js";
 
 const NOT_READY_MS = 10_000;
 
-let counted = false;
+interface ReadyRun {
+  counted: boolean;
+  readonly signedInAt: number | undefined;
+  leftSinceSignIn: boolean;
+  firstShownKept: boolean | undefined;
+  landedOn: ProductLanding | undefined;
+}
+
+function readyRun(signedInAt?: number): ReadyRun {
+  return {
+    counted: false,
+    signedInAt,
+    leftSinceSignIn: false,
+    firstShownKept: undefined,
+    landedOn: undefined,
+  };
+}
+
+let run: ReadyRun = readyRun();
 
 let notReadyCounted = false;
-
-let firstShownKept: boolean | undefined;
-
-let signedInAt: number | undefined;
-
-let leftSinceSignIn = false;
 
 let stopWatching: () => void = () => undefined;
 
@@ -96,17 +108,17 @@ const BUILD_LAUNCH: ProductBuildLaunch | undefined =
       ? PRODUCT_BUILD_LAUNCH.LATER
       : PRODUCT_BUILD_LAUNCH.FIRST;
 
-let landedOn: ProductLanding | undefined;
-
 function noteLanding(landing: ProductLanding): void {
-  landedOn ??= landing;
+  run.landedOn ??= landing;
+}
+
+function rememberLaunchedBuild(): void {
+  if (BUILD_NUMBER !== undefined) Settings.set({ [LAUNCHED_BUILD_KEY]: BUILD_NUMBER });
 }
 
 function launchMarks(landing: ProductLanding | undefined) {
-  if (BUILD_NUMBER !== undefined) Settings.set({ [LAUNCHED_BUILD_KEY]: BUILD_NUMBER });
-
   return {
-    landing: landing ?? landedOn ?? PRODUCT_LANDING.OTHER,
+    landing: landing ?? run.landedOn ?? PRODUCT_LANDING.OTHER,
     ...(BUILD_LAUNCH === undefined ? undefined : { build_launch: BUILD_LAUNCH }),
   };
 }
@@ -253,6 +265,7 @@ function countReady(count: HostCount, ready: ReadyAt): void {
   const native = after === PRODUCT_READY_AFTER.LAUNCH ? sinceProcessStart(0) : undefined;
 
   if (after === PRODUCT_READY_AFTER.LAUNCH) finishLaunchTrace(elapsed, activeAt, held ?? []);
+  rememberLaunchedBuild();
   const marks = launchMarks(landing);
 
   if (launchBusyAccount()) {
@@ -353,15 +366,12 @@ function afterFrameSettled(then: () => void): void {
 
 export function noteSignedIn(): void {
   stopWatching();
-  signedInAt = performance.now();
-  leftSinceSignIn = false;
-  counted = false;
-  firstShownKept = undefined;
-  landedOn = undefined;
+  const next = readyRun(performance.now());
+  run = next;
   forgetInboxKept();
 
   const subscription = AppState.addEventListener("change", (state) => {
-    if (state === "background") leftSinceSignIn = true;
+    if (state === "background") next.leftSinceSignIn = true;
   });
 
   stopWatching = () => {
@@ -438,18 +448,18 @@ function useReadyCount(
     return () => subscription.remove();
   }, []);
   useEffect(() => {
-    if (counted || !shown) return;
-    firstShownKept ??= keptRows;
+    if (run.counted || !shown) return;
+    run.firstShownKept ??= keptRows;
 
     const after =
-      signedInAt !== undefined
+      run.signedInAt !== undefined
         ? PRODUCT_READY_AFTER.SIGN_IN
         : launchLeftFront()
           ? PRODUCT_READY_AFTER.FRONT
           : PRODUCT_READY_AFTER.LAUNCH;
 
-    if (after === PRODUCT_READY_AFTER.SIGN_IN && leftSinceSignIn) {
-      counted = true;
+    if (after === PRODUCT_READY_AFTER.SIGN_IN && run.leftSinceSignIn) {
+      run.counted = true;
       stopWatching();
 
       return;
@@ -461,13 +471,13 @@ function useReadyCount(
     const from = after === PRODUCT_READY_AFTER.FRONT ? launchFrontAt() : 0;
 
     if (from === undefined) return;
-    counted = true;
+    run.counted = true;
     stopWatching();
     const sinceStart = sinceLaunch();
 
     const elapsed =
-      signedInAt !== undefined
-        ? performance.now() - signedInAt
+      run.signedInAt !== undefined
+        ? performance.now() - run.signedInAt
         : after === PRODUCT_READY_AFTER.LAUNCH
           ? launchPhaseMs(LAUNCH_PHASE.ROWS_DRAWN)
           : sinceStart === undefined
@@ -476,7 +486,7 @@ function useReadyCount(
 
     if (elapsed === undefined) return;
 
-    const firstRows = firstShownKept ? PRODUCT_FIRST_ROWS.KEPT : PRODUCT_FIRST_ROWS.FEED;
+    const firstRows = run.firstShownKept ? PRODUCT_FIRST_ROWS.KEPT : PRODUCT_FIRST_ROWS.FEED;
     const send = () => countReady(count, { after, from, elapsed, firstRows, landing });
 
     if (after === PRODUCT_READY_AFTER.LAUNCH) afterFrameSettled(send);
@@ -544,14 +554,14 @@ export function useAppNotReadyCount(signedIn: boolean): void {
   const client = useQueryClient();
 
   useEffect(() => {
-    if (!signedIn || notReadyCounted || signedInAt !== undefined) return;
+    if (!signedIn || notReadyCounted || run.signedInAt !== undefined) return;
 
     if (sinceLaunch() === undefined) return;
 
     return atForeground(foregroundClock, launchForegroundAfter(NOT_READY_MS), () => {
       const state = client.getQueryData(appStateQuery.queryKey);
 
-      if (counted || notReadyCounted || state === undefined) return;
+      if (run.counted || notReadyCounted || state === undefined) return;
       notReadyCounted = true;
 
       const rung = (ms: number | undefined) =>
@@ -569,6 +579,7 @@ export function useAppNotReadyCount(signedIn: boolean): void {
       const stages = stageRungs(rung);
       const activeAt = rung(launchActiveAt());
 
+      rememberLaunchedBuild();
       count(PRODUCT_SURFACE_EVENT.APP_NOT_READY, {
         ...(stood === undefined ? undefined : { standing_seconds: stood }),
         ...(native === undefined ? undefined : { native_seconds: native }),

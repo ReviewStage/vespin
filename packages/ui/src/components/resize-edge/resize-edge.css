@@ -6,6 +6,7 @@
     bottom: 0;
     width: 6px;
     cursor: col-resize;
+    touch-action: none;
     outline: none;
     transition: background-color var(--ui-duration-hover) var(--ui-motion-exit);
   }
@@ -30,7 +31,6 @@
     width: auto;
     height: 6px;
     cursor: row-resize;
-    touch-action: none;
   }
 
   .ui-resize-edge:is(:active, :focus-visible) {

@@ -4,7 +4,13 @@ import {
   READ_CONCURRENCY,
   type StoreFailure,
 } from "@repo/database/core/query";
+import { memberDb } from "@repo/database/core/scoped-db";
 import { readMemberPreferences } from "@repo/database/models/account-store";
+import {
+  AGENT_PLACE,
+  type AgentMachinePlace,
+  agentPlaceOf,
+} from "@repo/database/models/agent-place";
 import {
   type Agent,
   type AgentIdTaken,
@@ -18,7 +24,7 @@ import {
   taskNamesOf,
 } from "@repo/database/models/agent-store";
 import type { HandedFile } from "@repo/database/models/attached-file-parts";
-import { devicesNamed } from "@repo/database/models/device-store";
+import { deviceReachedBy } from "@repo/database/models/device-store";
 import { hostMachineOf } from "@repo/database/models/host-sandboxes";
 import { hostRemoved } from "@repo/database/models/host-store";
 import { listAccountProviderKeyRows } from "@repo/database/models/provider-key-store";
@@ -29,9 +35,8 @@ import {
   readTask,
   type StoredTask,
 } from "@repo/database/models/task-store";
-import { isWorkspaceMember, readAccountNames } from "@repo/database/models/workspace-store";
+import { isWorkspaceMember, readAccountName } from "@repo/database/models/workspace-store";
 import {
-  type AwaitingLineMetadata,
   automationLineMetadata,
   type ConversationTarget,
   type LineSender,
@@ -90,6 +95,7 @@ import type { Task } from "@repo/features/task-wire";
 import { bothInOrder, causeKind } from "@repo/runtime/effect";
 import type { SandboxRegistry } from "@repo/sandbox";
 import {
+  type AwaitingLineMetadata,
   MESSAGE_CHANNEL,
   SANDBOX_PROVIDER,
   type SandboxProviderKey,
@@ -563,7 +569,7 @@ const startWorkspaceOf = Effect.fnUntraced(function* (
   if (place.taskId === null) return place.workspaceId;
 
   if (landed !== undefined && landed.task.id === place.taskId) return landed.task.workspaceId;
-  const read = yield* hostedStoreOrUnavailable(readTask(userId, place.taskId));
+  const read = yield* hostedStoreOrUnavailable(readTask(yield* memberDb(userId), place.taskId));
 
   if (Option.isNone(read)) return yield* Effect.fail(HOSTED_REFUSAL.NOT_FOUND);
 
@@ -583,7 +589,7 @@ const landingOf = Effect.fnUntraced(function* (
   const read =
     landed !== undefined && landed.task.id === place.taskId
       ? Option.some(landed)
-      : yield* hostedStoreOrUnavailable(readTask(userId, place.taskId));
+      : yield* hostedStoreOrUnavailable(readTask(yield* memberDb(userId), place.taskId));
 
   if (Option.isNone(read)) return yield* Effect.fail(HOSTED_REFUSAL.NOT_FOUND);
   const { task, ownerId } = read.value;
@@ -888,9 +894,11 @@ const machineOfStart = Effect.fnUntraced(function* (
       ? inheritedPlaceOf(userId, source)
       : yield* defaultPlaceOf(userId, task, ask.automationOrigin !== undefined));
 
-  if (place.machine === AGENT_MACHINE.VERCEL) return IN_THE_CLOUD;
+  const placed = agentPlaceOf(place);
 
-  const { deviceId, name, paused } = yield* ownDeviceOf(userId, place.deviceId);
+  if (placed.kind === AGENT_PLACE.CLOUD) return IN_THE_CLOUD;
+
+  const { deviceId, name, paused } = yield* ownDeviceOf(userId, placed);
 
   if (paused && ask.runsOn === undefined && source === undefined) return IN_THE_CLOUD;
 
@@ -901,7 +909,7 @@ const machineOfStart = Effect.fnUntraced(function* (
 
 const ownDeviceOf = Effect.fnUntraced(function* (
   userId: string,
-  deviceId: string | null | undefined,
+  place: Exclude<AgentMachinePlace, { readonly kind: typeof AGENT_PLACE.CLOUD }>,
 ): Effect.fn.Return<
   {
     readonly machine: typeof AGENT_MACHINE.DEVICE;
@@ -913,18 +921,18 @@ const ownDeviceOf = Effect.fnUntraced(function* (
   DatabaseServices
 > {
   const device =
-    deviceId === null || deviceId === undefined
+    place.kind === AGENT_PLACE.DEVICE_REMOVED
       ? undefined
-      : (yield* hostedStoreOrUnavailable(devicesNamed([deviceId]))).get(deviceId);
+      : Option.getOrUndefined(
+          yield* hostedStoreOrUnavailable(deviceReachedBy(userId, place.deviceId)),
+        );
 
   if (device === undefined) {
     return yield* Effect.fail(localAgentRefused(LOCAL_AGENT_REFUSAL.MAC_AWAY));
   }
 
   if (device.userId !== userId) {
-    const owner = (yield* hostedStoreOrUnavailable(readAccountNames([device.userId]))).get(
-      device.userId,
-    );
+    const owner = yield* hostedStoreOrUnavailable(readAccountName(device.userId));
 
     return yield* Effect.fail(
       localAgentRefused(LOCAL_AGENT_REFUSAL.NOT_OWNER, {
@@ -968,10 +976,10 @@ const startedAsOf = Effect.fnUntraced(function* (
   const { runsOn } = ask;
 
   if (runsOn?.machine !== AGENT_MACHINE.DEVICE || ask.forTeammate === true) return userId;
-  const found = yield* hostedStoreOrUnavailable(devicesNamed([runsOn.deviceId]));
-  const device = found.get(runsOn.deviceId);
+  const found = yield* hostedStoreOrUnavailable(deviceReachedBy(userId, runsOn.deviceId));
 
-  if (device === undefined || device.userId === userId) return userId;
+  if (Option.isNone(found) || found.value.userId === userId) return userId;
+  const device = found.value;
   const owner = device.userId;
 
   const seen =
@@ -981,7 +989,7 @@ const startedAsOf = Effect.fnUntraced(function* (
 
   if (yield* hostedStoreOrUnavailable(seen)) return owner;
 
-  const name = (yield* hostedStoreOrUnavailable(readAccountNames([owner]))).get(owner);
+  const name = yield* hostedStoreOrUnavailable(readAccountName(owner));
 
   return yield* Effect.fail(
     localAgentRefused(LOCAL_AGENT_REFUSAL.NOT_OWNER, {
@@ -1096,7 +1104,7 @@ export const startAgent = /* @__PURE__ */ Effect.fn("web/startAgent")(function* 
             readMentioned(userId, words, {
               task: landing.task,
               workspaceId: landing.workspaceId,
-              reach: undefined,
+              viewer: undefined,
             }),
           ),
         );
@@ -1282,10 +1290,10 @@ export const startAgent = /* @__PURE__ */ Effect.fn("web/startAgent")(function* 
       Effect.annotateLogs(agentLogIds(agent)),
     );
 
-    if (opened === undefined || opened.outcome !== SESSION_SEND_OUTCOME.ACCEPTED) {
-      const refusal = opened === undefined ? HOSTED_REFUSAL.UNAVAILABLE : failedCallRefusal(opened);
+    if (opened.outcome !== SESSION_SEND_OUTCOME.ACCEPTED) {
+      const refusal = failedCallRefusal(opened);
 
-      if (opened !== undefined && opened.runtimeRefusal === RUNTIME_REFUSAL.NOT_HERE) {
+      if (opened.runtimeRefusal === RUNTIME_REFUSAL.NOT_HERE) {
         yield* agentFailureSaid(
           `a Start's open was refused: ${refusal.error}, status ${opened.status}`,
           refusal.error,
@@ -1297,10 +1305,7 @@ export const startAgent = /* @__PURE__ */ Effect.fn("web/startAgent")(function* 
         Effect.annotateLogs(agentLogIds(agent)),
       );
       yield* startFailed(userId, agent, {
-        failure:
-          opened === undefined
-            ? SERVER_AGENT_START_FAILURE.UNREACHABLE
-            : SERVER_AGENT_START_FAILURE.REFUSED,
+        failure: SERVER_AGENT_START_FAILURE.REFUSED,
         startedBy: starterOf(ask),
       });
 
@@ -1318,7 +1323,7 @@ export const startAgent = /* @__PURE__ */ Effect.fn("web/startAgent")(function* 
   const { task } = landing;
 
   if (handed !== null && ask.byTool !== true && task !== undefined) {
-    const begun = yield* beginTaskWorkCommitted(userId, task.id).pipe(
+    const begun = yield* beginTaskWorkCommitted(yield* memberDb(userId), task.id).pipe(
       Effect.catch((failure) => Effect.as(logStoreFailure(failure), Option.none())),
     );
 
@@ -1326,7 +1331,7 @@ export const startAgent = /* @__PURE__ */ Effect.fn("web/startAgent")(function* 
   }
 
   if (ask.automationOrigin === undefined && ask.byTool !== true && task !== undefined) {
-    const assigned = yield* assignUnassignedTaskCommitted(userId, task.id).pipe(
+    const assigned = yield* assignUnassignedTaskCommitted(yield* memberDb(userId), task.id).pipe(
       Effect.catch((failure) => Effect.as(logStoreFailure(failure), Option.none())),
     );
 
@@ -1344,6 +1349,7 @@ export const startAgent = /* @__PURE__ */ Effect.fn("web/startAgent")(function* 
       started_by: starterOf(ask),
       has_task: task !== undefined,
       agent_kind: agent.kind,
+      machine: agent.machine ?? AGENT_MACHINE.VERCEL,
     },
   );
 

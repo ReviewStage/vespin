@@ -160,7 +160,6 @@ export {
   type ComposerSendAs,
   DICTATION_PHASE,
   type DictationPhase,
-  wordsHandedBack,
 } from "./composer.js";
 
 export { useComposerField } from "./composer-field.js";
@@ -180,6 +179,8 @@ export {
   type SkillSuggestion,
   SkillSuggestions,
 } from "./composer-head.js";
+
+export { stashHandBack, wordsHandedBack } from "./composer-model.js";
 
 export type { ComposerSend, ComposerSendLater } from "./composer-press.js";
 
@@ -377,7 +378,6 @@ export {
   type RowActionTone,
   RowDisclosure,
   type RowFold,
-  type RowMenuGroup,
   type RowSubmenu,
   type RowSwipe,
   TaskRow,
@@ -485,8 +485,6 @@ export {
 } from "./origin-section.js";
 
 export { type PageFollowing, PageHeader, type StandingMenus } from "./page-header.js";
-
-export { PermissionAsk, type PermissionAskProps } from "./permission-ask.js";
 
 export { PersonHead } from "./person-head.js";
 
@@ -822,7 +820,6 @@ export {
 
 export {
   CatchUpCard,
-  type CatchUpPill,
   HeldAsk,
   type MessageParts,
   THREAD_MEDIA,

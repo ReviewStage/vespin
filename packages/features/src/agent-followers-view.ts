@@ -1,8 +1,6 @@
 import { Schema as EffectSchema } from "effect";
-import type { AgentFollowerWire } from "./agent-followers-wire.js";
 import { agentFollowersContract } from "./contract/agent-followers.js";
 import { answerView, failureSetOf } from "./hosted-failure.js";
-import { FOLLOWING_WORDS } from "./task-followers-model.js";
 import { taskAssigneeIdSchema } from "./task-wire.js";
 
 export const agentFollowersParamsSchema = EffectSchema.Struct({
@@ -29,30 +27,11 @@ export const agentFollowersAnswerViewSchema = answerView(agentFollowersContract.
 export type AgentFollowersAnswerView = typeof agentFollowersAnswerViewSchema.Type;
 
 export const MANAGER_PEOPLE_WORDS = {
-  HEAD: "Followers",
-  CAPTION: "This Manager and its agents may use the machines of anyone here who lets them.",
   ADD: "Add person",
   SEARCH: "Find a person",
-  OWNER: "Owner",
-  REMOVE: "Remove",
   OWNER_MACHINES: "Always on for the Manager's owner",
-  READING: "Loading followers",
-  UNREAD: "Couldn't load followers.",
   MACHINES_UNREAD: "Couldn't load whether agents here may use your machines.",
 } as const;
-
-export function managerFollowerRole(follower: AgentFollowerWire): string {
-  return follower.owner ? MANAGER_PEOPLE_WORDS.OWNER : FOLLOWING_WORDS.FOLLOWER;
-}
-
-export function managerFollowerMachinesSentence(
-  follower: AgentFollowerWire,
-  whose: string,
-): string {
-  return follower.machines
-    ? `This Manager may use ${whose} machines for terminal commands and computer use.`
-    : `This Manager may not use ${whose} machines for terminal commands or computer use.`;
-}
 
 export function managerFollowerRefusedNote(failure: AgentFollowerFailure): string {
   switch (failure) {

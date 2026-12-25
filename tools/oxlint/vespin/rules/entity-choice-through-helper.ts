@@ -5,15 +5,7 @@ import {
   ENTITY_GLYPH_TABLES,
   isMobileSource,
 } from "../shared/entity-choice-guard.ts";
-
-function keyName(property: ESTree.ObjectProperty): string | undefined {
-  if (property.computed) return undefined;
-  if (property.key.type === "Identifier") return property.key.name;
-  if (property.key.type === "Literal" && typeof property.key.value === "string") {
-    return property.key.value;
-  }
-  return undefined;
-}
+import { keyName } from "../shared/jsx.ts";
 
 function entityGlyph(value: ESTree.Expression): string | undefined {
   if (value.type !== "MemberExpression" || value.object.type !== "Identifier") return undefined;

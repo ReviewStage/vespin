@@ -1,13 +1,19 @@
 import type { LiveStatement } from "@repo/database/core/live-statement";
+import type { PresentedClient } from "@repo/features/client-identity";
 import type { AnyLiveRead, LiveReadParams } from "@repo/features/live-read";
-import { LIVE_READ_HOLD, type SealedLiveQueryWire } from "@repo/features/live-wire";
-import { Duration, Effect } from "effect";
+import {
+  LIVE_READ_HOLD,
+  LIVE_READ_HOLD_API_VERSION,
+  type SealedLiveQueryWire,
+} from "@repo/features/live-wire";
+import { Context, Duration, Effect } from "effect";
 import { SqlClient } from "effect/sql";
 import {
   HOSTED_REFUSAL,
   type HostedRefusal,
   hostedStoreOrUnavailable,
 } from "../http/http-effect.js";
+import { logStoreFailureAmong } from "../http/store-failure.js";
 import type { LiveTopics } from "../sync/live-query.js";
 import { type BoundLiveRead, WATCHED_LOOK } from "./live-read-binding.js";
 import { type LiveSealer, pollSealer } from "./poll-sealer.js";
@@ -15,8 +21,19 @@ import { type LiveSealer, pollSealer } from "./poll-sealer.js";
 export const LIVE_POLL_HOLD = {
   LOOK: Duration.seconds(3),
   WATCHED_LOOK,
-  HOLD: LIVE_READ_HOLD,
 } as const;
+
+const OLDER_CLIENT_HOLD = Duration.seconds(25);
+
+export const LiveHold = Context.Reference<Duration.Duration>("@repo/service/LiveHold", {
+  defaultValue: () => OLDER_CLIENT_HOLD,
+});
+
+export function liveHoldOf(client: PresentedClient | undefined): Duration.Duration {
+  return client !== undefined && client.apiVersion >= LIVE_READ_HOLD_API_VERSION
+    ? LIVE_READ_HOLD
+    : OLDER_CLIENT_HOLD;
+}
 
 const LIVE_PART_CONCURRENCY = 3;
 
@@ -83,7 +100,10 @@ export function readParts<Part extends string>(
       // SAFETY: every part of `statements` is read above, and no other.
       queries: Object.fromEntries(sealed) as Record<Part, SealedLiveQueryWire>,
     }));
-  }).pipe(Effect.mapError(() => HOSTED_REFUSAL.UNAVAILABLE));
+  }).pipe(
+    Effect.tapError(logStoreFailureAmong),
+    Effect.mapError(() => HOSTED_REFUSAL.UNAVAILABLE),
+  );
 }
 
 export function topicsNamed(named: LiveTopics) {

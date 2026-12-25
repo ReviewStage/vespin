@@ -17,9 +17,9 @@ import { causeKind } from "@repo/runtime/effect";
 import { EXCESS_KEYS, MESSAGE_CHANNEL, TURN_STATUS, type UnparsedWireValue } from "@repo/wire";
 import { readEither } from "@repo/wire/effect";
 import { Effect, Exit, Option, Predicate, Result } from "effect";
-import { onPrivateSide } from "../agents/answer-reach.js";
 import { agentLink } from "../agents/written-mentions.js";
 import { TURN_FAILURE } from "../core.js";
+import { HostedEnvironment } from "../environment.js";
 import {
   addressedOf,
   editedOf,
@@ -34,7 +34,7 @@ import { SlackBot, type SlackMessageContent, type SlackTeammate } from "./slack-
 import { type EventCallback, EventCallbackSchema } from "./slack-event-callback.js";
 import { actOnSlackEdit, type SlackEditScope } from "./slack-heard-edits.js";
 import { slackOpenInBlock } from "./slack-markdown.js";
-import { memberIn } from "./slack-member.js";
+import { agentHears, memberIn } from "./slack-member.js";
 import { slackSenderOf } from "./slack-sender.js";
 import { plainReply, told } from "./slack-thread-replies.js";
 import { slackPostFiring } from "./slack-trigger.js";
@@ -93,6 +93,8 @@ const actOnAddressed = Effect.fnUntraced(function* (addressed: SlackAddressed) {
       if (Option.isNone(kept)) continue;
 
       if (!bot.connected || (yield* postedFromVespin(organizationId, addressed))) return;
+
+      if (!(yield* agentHears(kept.value.agentId, addressed))) return;
       const member = yield* memberIn(bot, email, organizationId, addressed);
 
       if (Option.isNone(member)) {
@@ -339,13 +341,13 @@ const openedInThread = (turn: SettledAgentTurn, thread: SlackThread) =>
 export function postTurnToSlack(
   turn: SettledAgentTurn,
   agent: Option.Option<Agent>,
-): Effect.Effect<void, never, DatabaseServices | SlackBot> {
+): Effect.Effect<void, never, DatabaseServices | HostedEnvironment | SlackBot> {
   return Effect.gen(function* () {
     const slack = yield* SlackBot;
 
     if (!slack.configured) return;
 
-    if (Option.isNone(agent) || onPrivateSide(agent.value)) return;
+    if (Option.isNone(agent)) return;
     const bot = yield* slack.forAgent(agent.value);
 
     if (!bot.connected) return;
@@ -354,7 +356,12 @@ export function postTurnToSlack(
     if (Option.isNone(thread)) return;
 
     const link = yield* agentLink(turn.userId, agent.value.organizationId, agent.value.id);
-    const sender = yield* slackSenderOf(agent.value).pipe(Effect.orElseSucceed(() => undefined));
+    const { deploymentOrigin } = yield* HostedEnvironment;
+
+    const sender = yield* slackSenderOf(agent.value, deploymentOrigin).pipe(
+      Effect.orElseSucceed(() => undefined),
+    );
+
     const from = sender === undefined ? undefined : { sender };
 
     const { channelId, threadTs } = thread.value;

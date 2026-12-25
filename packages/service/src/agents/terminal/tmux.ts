@@ -5,9 +5,9 @@ import { readEither } from "@repo/wire/effect";
 import { Result } from "effect";
 import { unparsedWire, wireUuidSchema } from "../../core.js";
 import { REPOSITORY_SANDBOX_CONTRACT } from "../repository-sandbox-contract.js";
-import { FOLLOWED_RUN_SCRIPT, KEPT_RUN_ACTIONS, runFolderOf } from "./run-action-log.js";
+import { KEPT_RUN_ACTIONS } from "./run-action-log.js";
 
-export const TMUX = {
+const TMUX = {
   SESSION_PREFIX: "terminal-",
   TITLE_OPTION: "@terminal_title",
   RUN_ACTION_OPTION: "@run_action",
@@ -100,27 +100,6 @@ function environmentOf(environment: Readonly<Record<string, string>>): readonly 
     "-e",
     literal(`${name}=${value}`),
   ]);
-}
-
-export function attachTerminal(terminalId: string): CommandAsk {
-  return script(
-    [
-      `if [ -d "$5" ]; then`,
-      `  exec sh -c '${FOLLOWED_RUN_SCRIPT.replaceAll("'", "'\\''")}' sh "$5"`,
-      "fi",
-      `if [ -n "$(tmux show-options -qv -t "$2" ${TMUX.RUN_ACTION_OPTION} 2>/dev/null)" ]; then`,
-      `  exec tmux -L ${TMUX.SOCKET} attach-session -f read-only -t "$1"`,
-      "fi",
-      `exec tmux -L ${TMUX.SOCKET} new-session -A -s "$3" -c "$4"`,
-    ].join("\n"),
-    [
-      targetOf(terminalId),
-      optionTargetOf(terminalId),
-      sessionOf(terminalId),
-      TMUX.START_DIRECTORY,
-      runFolderOf(terminalId),
-    ],
-  );
 }
 
 export const TMUX_EXIT = { NO_SESSION: 3 } as const;

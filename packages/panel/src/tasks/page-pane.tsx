@@ -56,7 +56,6 @@ import {
   PaneBar,
   PaneBarActions,
   PlaceholderScope,
-  RESIZE_EDGE_SIDE,
   ResizeEdge,
   Skeleton,
   SkeletonRegion,
@@ -65,7 +64,6 @@ import {
   TEXT_VARIANT,
   Text,
   Tooltip,
-  useResizeEdge,
 } from "@repo/ui";
 import {
   commentsHome,
@@ -110,11 +108,7 @@ import {
 import { useCopyToast } from "../copy-feedback.js";
 import { useLinkItems, useLinkWorkspace } from "../copy-link-item.js";
 import { barMenu, type MenuAction } from "../desktop/action-menu.js";
-import {
-  PAGE_COMMENTS_WIDTH,
-  usePageCommentsWidth,
-  usePagePinsHidden,
-} from "../desktop/folded-groups.js";
+import { usePagePinsHidden } from "../desktop/folded-groups.js";
 import {
   PAGE_COMMENT_LAYER,
   PAGE_COMMENTS,
@@ -147,24 +141,24 @@ import {
   unreadLabel,
   withQuote,
 } from "./comment-focus.js";
-import { COMMENTS_COLUMN, useCommentsColumn } from "./comments-column.js";
+import { ReviewTo } from "./comment-recipients.js";
+import {
+  COMMENTS_COLUMN,
+  COMMENTS_WIDTH,
+  useCommentsColumn,
+  useCommentsEdge,
+} from "./comments-column.js";
 import type { PageComments } from "./description-comments.js";
 import { useSaveText } from "./file-menu.js";
 import { FramePictures } from "./frame-pictures.js";
 import { useFrameKeys } from "./page-keys.js";
 import { PageOutline, usePageOutline } from "./page-outline.js";
-import {
-  CommentReviewPress,
-  PAGE_REVIEW_LEAD,
-  type PageReviewControl,
-  usePageReview,
-} from "./page-review.js";
+import { CommentReviewPress, type PageReviewControl, usePageReview } from "./page-review.js";
 import { PAGE_SANDBOX } from "./page-sandbox.js";
 import {
-  type PageCommentAsk,
-  type PageVersionAsk,
   settlePageComment,
   settlePageVersion,
+  useAnsweredAsk,
   usePageCommentAsk,
   usePageVersionAsk,
 } from "./page-section-ask.js";
@@ -808,12 +802,6 @@ const PAGE_PINS_WORDS = {
   SHOW: "Show comment pins",
 } as const;
 
-const COMMENTS_SHARE = 0.5;
-
-function pageReserve(row: HTMLElement): number {
-  return row.getBoundingClientRect().width * (1 - COMMENTS_SHARE);
-}
-
 function threadMarks(
   threads: readonly DescriptionCommentThread[],
   held: PageReviewControl["held"],
@@ -891,18 +879,12 @@ function PagePaneBody({
   const threads = comments?.control.threads;
   const [chosen, setChosen] = useState<number | undefined>(undefined);
   const versionAsk = usePageVersionAsk(page.id);
-  const [heardVersion, setHeardVersion] = useState<PageVersionAsk | undefined>(undefined);
 
-  if (versionAsk !== undefined && heardVersion !== versionAsk) {
-    setHeardVersion(versionAsk);
-    setChosen(versionAsk.version >= page.version ? undefined : versionAsk.version);
-  }
+  useAnsweredAsk(versionAsk, settlePageVersion, true, (ask) =>
+    setChosen(ask.version >= page.version ? undefined : ask.version),
+  );
 
-  useEffect(() => {
-    if (heardVersion !== undefined) settlePageVersion(heardVersion);
-  }, [heardVersion]);
-
-  const version = chosen === undefined ? page.version : Math.min(chosen, page.version);
+  const version = Math.min(versionAsk?.version ?? chosen ?? page.version, page.version);
   const phone = usePhoneRoom();
   const review = usePageReview(comments?.control, page.id, version);
   const reviewing = phone ? undefined : review;
@@ -945,21 +927,21 @@ function PagePaneBody({
 
   const commentAsk = usePageCommentAsk(page.id);
   const askedThread = threads?.find((thread) => thread.id === commentAsk?.threadId);
-  const [heardAsk, setHeardAsk] = useState<PageCommentAsk | undefined>(undefined);
+  const [linkedThreadId, setLinkedThreadId] = useState<string | undefined>(undefined);
 
-  if (commentAsk !== undefined && askedThread !== undefined && heardAsk !== commentAsk) {
-    setHeardAsk(commentAsk);
+  useAnsweredAsk(commentAsk, settlePageComment, askedThread !== undefined, ({ threadId }) => {
+    setLinkedThreadId(threadId);
     setShowing(undefined);
-    setCommentsFilter(openThread(askedThread) ? COMMENTS_FILTER.OPEN : COMMENTS_FILTER.RESOLVED);
-    commenting.setOpen([askedThread.id]);
-  }
-
-  useEffect(() => {
-    if (heardAsk !== undefined) settlePageComment(heardAsk);
-  }, [heardAsk]);
+    setCommentsFilter(
+      askedThread !== undefined && openThread(askedThread)
+        ? COMMENTS_FILTER.OPEN
+        : COMMENTS_FILTER.RESOLVED,
+    );
+    commenting.setOpen([threadId]);
+  });
 
   const linkedOpen =
-    heardAsk !== undefined && commenting.open?.includes(heardAsk.threadId) === true;
+    linkedThreadId !== undefined && commenting.open?.includes(linkedThreadId) === true;
 
   const columnShown = commenting.column || (pins.hidden && linkedOpen);
 
@@ -979,7 +961,6 @@ function PagePaneBody({
   const unreadThreads =
     comments === undefined ? 0 : unreadComments(comments.control.threads, comments.doors.me);
 
-  const commentsWidth = usePageCommentsWidth();
   const outline = usePageOutline(frame, page.id, `${page.id}@${version}@${reloads}`);
 
   const openByElement = threadsByElement(threads ?? []);
@@ -1005,15 +986,7 @@ function PagePaneBody({
           },
         };
 
-  const commentsEdge = useResizeEdge({
-    side: RESIZE_EDGE_SIDE.LEFT,
-    width: commentsWidth.width,
-    bounds: PAGE_COMMENTS_WIDTH,
-    reserve: pageReserve,
-    label: "Resize comments",
-    onResize: commentsWidth.onResize,
-    onToggleCollapsed: commenting.toggleColumn,
-  });
+  const commentsColumn = useCommentsEdge(COMMENTS_WIDTH.PAGE, commenting.toggleColumn);
 
   const comment = () => {
     if (commenting.picking) return commenting.stopPick();
@@ -1160,7 +1133,9 @@ function PagePaneBody({
           {review.held.length > 0 ? (
             <CommentReviewPress
               review={review}
-              lead={PAGE_REVIEW_LEAD}
+              toOf={(summary) => (
+                <ReviewTo control={comments.control} held={review.held} summary={summary} />
+              )}
               pendingOf={(held, busy) => (
                 <PENDING_PAGE_COMMENT
                   comment={held}
@@ -1276,9 +1251,9 @@ function PagePaneBody({
               className="page-comments-column"
               aria-label="Comments"
               data-aside={commenting.picking ? "" : undefined}
-              style={cssCustomProperties({ "--page-comments-width": `${commentsWidth.width}px` })}
+              style={cssCustomProperties({ "--page-comments-width": `${commentsColumn.width}px` })}
             >
-              <ResizeEdge edge={commentsEdge} />
+              <ResizeEdge edge={commentsColumn.edge} />
               <PAGE_COMMENTS
                 control={comments.control}
                 doors={comments.doors}

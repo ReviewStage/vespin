@@ -10,7 +10,9 @@ import { isUuid } from "@repo/wire";
 import { and, asc, desc, eq, exists, inArray, isNotNull, isNull, type SQL, sql } from "drizzle-orm";
 import { Effect, Option, Schema } from "effect";
 import { SqlSchema } from "effect/sql";
+import { MemberDatabaseSchema } from "../core/member-database.js";
 import { Database, queryBuilder } from "../core/query.js";
+import { type MemberDatabase, memberDb } from "../core/scoped-db.js";
 import { descriptionCommentThread } from "../schemas/attachment.js";
 import { commentThreadRead } from "../schemas/comment-thread-read.js";
 import { task } from "../schemas/task.js";
@@ -19,6 +21,7 @@ import type { WithStoredFiles } from "./attachment-body.js";
 import { REACH, type Reach, taskReached } from "./comment-task-reach.js";
 import { openUnreadFor, readerMarkOn } from "./comment-thread-reads.js";
 import {
+  countsBy,
   type DescriptionCommentStamp,
   type DescriptionCommentWriterRef,
   findHomeStamps,
@@ -39,7 +42,7 @@ import {
 import type { TaskStoreEffect } from "./task-store.js";
 import { pageReadableBy, taskReachableBy } from "./workspace-store.js";
 
-const PageAskSchema = Schema.Struct({ userId: Schema.String, pageId: Schema.String });
+const PageAskSchema = Schema.Struct({ db: MemberDatabaseSchema, pageId: Schema.String });
 
 export const findPage = SqlSchema.findOneOption({
   Request: PageAskSchema,
@@ -48,16 +51,16 @@ export const findPage = SqlSchema.findOneOption({
     taskId: Schema.NullOr(Schema.String),
     agentId: Schema.NullOr(Schema.String),
   }),
-  execute: ({ userId, pageId }) =>
-    Database.use((db) =>
-      db
+  execute: ({ db, pageId }) =>
+    Database.use((store) =>
+      store
         .select({
           workspaceId: taskPageVersion.workspaceId,
           taskId: taskPageVersion.taskId,
           agentId: taskPageVersion.agentId,
         })
         .from(taskPageVersion)
-        .where(and(eq(taskPageVersion.pageId, pageId), pageReadableBy(userId)))
+        .where(and(eq(taskPageVersion.pageId, pageId), pageReadableBy(db.userId)))
         .orderBy(desc(taskPageVersion.version))
         .limit(1),
     ),
@@ -66,16 +69,16 @@ export const findPage = SqlSchema.findOneOption({
 const lockTasklessPage = SqlSchema.findAll({
   Request: PageAskSchema,
   Result: Schema.Struct({ workspaceId: Schema.String }),
-  execute: ({ userId, pageId }) =>
-    Database.use((db) =>
-      db
+  execute: ({ db, pageId }) =>
+    Database.use((store) =>
+      store
         .select({ workspaceId: taskPageVersion.workspaceId })
         .from(taskPageVersion)
         .where(
           and(
             eq(taskPageVersion.pageId, pageId),
             isNull(taskPageVersion.taskId),
-            pageReadableBy(userId),
+            pageReadableBy(db.userId),
           ),
         )
         .orderBy(asc(taskPageVersion.version))
@@ -103,7 +106,7 @@ function tasklessPageReadableBy(userId: string): SQL {
 
 const findPageCommentCounts = SqlSchema.findAll({
   Request: Schema.Struct({
-    userId: Schema.String,
+    db: MemberDatabaseSchema,
     pageIds: Schema.Array(Schema.String),
     workspaceId: Schema.optional(Schema.String),
   }),
@@ -113,23 +116,23 @@ const findPageCommentCounts = SqlSchema.findAll({
     total: Schema.Number,
     unread: Schema.Number,
   }),
-  execute: ({ userId, pageIds, workspaceId }) =>
-    Database.use((db) =>
-      db
+  execute: ({ db, pageIds, workspaceId }) =>
+    Database.use((store) =>
+      store
         .select({
           pageId: sql<string>`${descriptionCommentThread.pageId}`,
           open: sql<number>`count(*) filter (where ${descriptionCommentThread.status} = ${DESCRIPTION_COMMENT_STATUS.OPEN})::int`,
           total: sql<number>`count(*)::int`,
-          unread: sql<number>`count(*) filter (where ${openUnreadFor(userId)})::int`,
+          unread: sql<number>`count(*) filter (where ${openUnreadFor(db.userId)})::int`,
         })
         .from(descriptionCommentThread)
-        .leftJoin(commentThreadRead, readerMarkOn(userId))
+        .leftJoin(commentThreadRead, readerMarkOn(db.userId))
         .leftJoin(task, eq(task.id, descriptionCommentThread.taskId))
         .where(
           and(
             inArray(descriptionCommentThread.pageId, [...pageIds]),
             isNull(descriptionCommentThread.mediaId),
-            sql`((${isNotNull(descriptionCommentThread.taskId)} and ${taskReachableBy(userId)}) or ${tasklessPageReadableBy(userId)})`,
+            sql`((${isNotNull(descriptionCommentThread.taskId)} and ${taskReachableBy(db.userId)}) or ${tasklessPageReadableBy(db.userId)})`,
             workspaceId === undefined
               ? undefined
               : eq(descriptionCommentThread.workspaceId, workspaceId),
@@ -204,13 +207,13 @@ interface PageReached {
 }
 
 function tasklessPageReached(
-  userId: string,
+  db: MemberDatabase,
   pageId: string,
   workspaceId: string,
   reach: Reach,
 ): TaskStoreEffect<Option.Option<PageReached>> {
   return Effect.gen(function* () {
-    if (reach === REACH.WRITE && (yield* lockTasklessPage({ userId, pageId })).length === 0) {
+    if (reach === REACH.WRITE && (yield* lockTasklessPage({ db, pageId })).length === 0) {
       return Option.none();
     }
 
@@ -219,21 +222,21 @@ function tasklessPageReached(
 }
 
 export function pageReached(
-  userId: string,
+  db: MemberDatabase,
   pageId: string,
   reach: Reach,
   workspaceId: string | undefined,
 ): TaskStoreEffect<Option.Option<PageReached>> {
   return Effect.gen(function* () {
-    const page = isUuid(pageId) ? yield* findPage({ userId, pageId }) : Option.none();
+    const page = isUuid(pageId) ? yield* findPage({ db, pageId }) : Option.none();
 
     if (Option.isNone(page)) return Option.none();
     const { taskId } = page.value;
 
     const reached =
       taskId === null
-        ? yield* tasklessPageReached(userId, pageId, page.value.workspaceId, reach)
-        : Option.map(yield* taskReached(userId, taskId, reach), (of) => ({
+        ? yield* tasklessPageReached(db, pageId, page.value.workspaceId, reach)
+        : Option.map(yield* taskReached(db, taskId, reach), (of) => ({
             home: { taskId },
             taskId,
             workspaceId: of,
@@ -251,30 +254,30 @@ function onPage(pageId: string): SubjectFilter {
 }
 
 export function readPageCommentThreads(
-  userId: string,
+  db: MemberDatabase,
   pageId: string,
   workspaceId?: string,
 ): TaskStoreEffect<Option.Option<readonly DescriptionCommentThread[]>> {
   return Effect.gen(function* () {
-    const reached = yield* pageReached(userId, pageId, REACH.READ, workspaceId);
+    const reached = yield* pageReached(db, pageId, REACH.READ, workspaceId);
 
     if (Option.isNone(reached)) return Option.none();
 
     return Option.some(
-      yield* threadsOf(reached.value.home, { subject: onPage(pageId), readerId: userId }),
+      yield* threadsOf(reached.value.home, { subject: onPage(pageId), readerId: db.userId }),
     );
   });
 }
 
 export function readPageCommentThread(
-  userId: string,
+  db: MemberDatabase,
   pageId: string,
   threadId: string,
   workspaceId?: string,
 ): TaskStoreEffect<Option.Option<DescriptionCommentThread>> {
   return Effect.gen(function* () {
     const reached = isUuid(threadId)
-      ? yield* pageReached(userId, pageId, REACH.READ, workspaceId)
+      ? yield* pageReached(db, pageId, REACH.READ, workspaceId)
       : Option.none();
 
     if (Option.isNone(reached)) return Option.none();
@@ -282,7 +285,7 @@ export function readPageCommentThread(
     const [thread] = yield* threadsOf(reached.value.home, {
       ids: [threadId],
       subject: onPage(pageId),
-      readerId: userId,
+      readerId: db.userId,
     });
 
     return Option.fromNullishOr(thread);
@@ -290,12 +293,12 @@ export function readPageCommentThread(
 }
 
 export function pageCommentStamps(
-  userId: string,
+  db: MemberDatabase,
   pageId: string,
   workspaceId?: string,
 ): TaskStoreEffect<readonly DescriptionCommentStamp[]> {
   return Effect.gen(function* () {
-    const reached = yield* pageReached(userId, pageId, REACH.READ, workspaceId);
+    const reached = yield* pageReached(db, pageId, REACH.READ, workspaceId);
 
     if (Option.isNone(reached)) return [];
     const rows = yield* findHomeStamps({ home: reached.value.home, subject: onPage(pageId) });
@@ -312,7 +315,13 @@ export function startPageCommentThread(
   return inTransaction(
     Effect.gen(function* () {
       const pageId = request.page.id;
-      const reached = yield* pageReached(writer.userId, pageId, REACH.WRITE, workspaceId);
+
+      const reached = yield* pageReached(
+        yield* memberDb(writer.userId),
+        pageId,
+        REACH.WRITE,
+        workspaceId,
+      );
 
       if (Option.isNone(reached)) return { status: DESCRIPTION_COMMENT_OUTCOME.NO_PAGE } as const;
 
@@ -334,7 +343,12 @@ export function actOnPageCommentThread(
 ): TaskStoreEffect<DescriptionCommentOutcome> {
   return inTransaction(
     Effect.gen(function* () {
-      const reached = yield* pageReached(writer.userId, pageId, REACH.WRITE, workspaceId);
+      const reached = yield* pageReached(
+        yield* memberDb(writer.userId),
+        pageId,
+        REACH.WRITE,
+        workspaceId,
+      );
 
       if (Option.isNone(reached)) return { status: DESCRIPTION_COMMENT_OUTCOME.NO_PAGE } as const;
 
@@ -346,7 +360,7 @@ export function actOnPageCommentThread(
 }
 
 export function readPageCommentCounts(
-  userId: string,
+  db: MemberDatabase,
   pageIds: readonly string[],
   workspaceId?: string,
 ): TaskStoreEffect<Readonly<Record<string, DescriptionCommentMediaCount>>> {
@@ -356,18 +370,10 @@ export function readPageCommentCounts(
 
   return Effect.map(
     findPageCommentCounts({
-      userId,
+      db,
       pageIds: asked,
       ...(workspaceId === undefined ? undefined : { workspaceId }),
     }),
-    (rows) => {
-      const counts: Record<string, DescriptionCommentMediaCount> = {};
-
-      for (const row of rows) {
-        counts[row.pageId] = { open: row.open, total: row.total, unread: row.unread };
-      }
-
-      return counts;
-    },
+    (rows) => countsBy(rows, (row) => row.pageId),
   );
 }

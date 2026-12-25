@@ -37,8 +37,8 @@ import {
   withinReach,
 } from "@repo/ui";
 import { afterPaint } from "@repo/ui/after-paint";
+import { KEY_LAYERS } from "@repo/ui/escape-dismisses";
 import { LANDED_FAILURE, LazyBoundary } from "@repo/ui/lazy-boundary";
-import { ReplayUnmask } from "@repo/ui/session-replay-marks";
 import { APP_PANEL_TAB, type AppPanelTab } from "@repo/wire/app-settings";
 import { Outlet, useMatch } from "@tanstack/react-router";
 import {
@@ -51,6 +51,7 @@ import {
   useContext,
   useDeferredValue,
   useEffect,
+  useEffectEvent,
   useLayoutEffect,
   useMemo,
   useRef,
@@ -70,7 +71,7 @@ import { DRAFTS_AND_SENT_WORDS, SEARCH_WORDS } from "../history-titles.js";
 import { KeptPoolProvider } from "../kept-pool.js";
 import { NewWorkspaceSteps } from "../onboarding/new-workspace-steps.js";
 import { SetupSteps, useSetupGate } from "../onboarding/setup-steps.js";
-import { leaveWindowSpan, PANEL_SPAN } from "../panel-spans.js";
+import { leaveWindowSpan, notePlacePage, PANEL_SPAN, PRESS_PAGE } from "../panel-spans.js";
 import {
   useAdminDoor,
   useAutomationsDoor,
@@ -110,7 +111,7 @@ import { DesktopInbox } from "./desktop-inbox.js";
 import type { SettingsStep } from "./desktop-settings.js";
 import { DesktopSidebar } from "./desktop-sidebar.js";
 import { ChiefOfStaffHomePage, DesktopTasks } from "./desktop-tasks.js";
-import { KEY_LAYERS, PANE_FLOAT, useFloatDismiss } from "./hover-pane.js";
+import { PANE_FLOAT, useFloatDismiss } from "./hover-pane.js";
 import { MobileBar, mobileBarShown, useBarStanding } from "./mobile-bar.js";
 import { NewWorkspaceOpener, useNewWorkspace } from "./new-workspace.js";
 import { OfflineMark } from "./offline-mark.js";
@@ -133,15 +134,13 @@ const PERSON_SURFACES = [SURFACE_KIND.PERSON] as const;
 
 function TasksLoading(): React.JSX.Element {
   return (
-    <ReplayUnmask>
-      <CollectionPage
-        frame={PAGE_FRAME.TOOLBAR}
-        label="Tasks"
-        toolbar={<Toolbar title="Tasks" titleReplayUnmasked />}
-        state={COLLECTION_STATE.LOADING}
-        loadingLabel="Loading tasks"
-      />
-    </ReplayUnmask>
+    <CollectionPage
+      frame={PAGE_FRAME.TOOLBAR}
+      label="Tasks"
+      toolbar={<Toolbar title="Tasks" />}
+      state={COLLECTION_STATE.LOADING}
+      loadingLabel="Loading tasks"
+    />
   );
 }
 
@@ -206,22 +205,14 @@ function VersionHistoryLoading({
   return (
     <div className={`desktop-version-history ${PLACE_SPLIT}`}>
       <nav className={`version-log ${PLACE_LIST}`} aria-label="Versions" hidden={hidden.list}>
-        <ReplayUnmask>
-          {narrow ? (
-            <PhoneHead
-              place="version-log"
-              start={exit}
-              title="Version history"
-              titleReplayUnmasked
-              end={null}
-            />
-          ) : (
-            <>
-              <div className="desktop-drag-strip" />
-              {exit}
-            </>
-          )}
-        </ReplayUnmask>
+        {narrow ? (
+          <PhoneHead place="version-log" start={exit} title="Version history" end={null} />
+        ) : (
+          <>
+            <div className="desktop-drag-strip" />
+            {exit}
+          </>
+        )}
       </nav>
       <section className={`version-page ${PLACE_PAGE}`} aria-label="Version" hidden={hidden.item}>
         {narrow ? (
@@ -296,26 +287,23 @@ function SettingsLoading({
         aria-label="Settings pages"
         hidden={hidden.list}
       >
-        <ReplayUnmask>
-          {narrow ? (
-            <PhoneHead
-              place="settings-pages"
-              start={
-                <BackButton
-                  label="Back"
-                  place={place}
-                  command={APP_COMMAND.EXIT_SETTINGS}
-                  onBack={onExit}
-                />
-              }
-              title="Settings"
-              titleReplayUnmasked
-              end={null}
-            />
-          ) : (
-            <div className="desktop-drag-strip" />
-          )}
-        </ReplayUnmask>
+        {narrow ? (
+          <PhoneHead
+            place="settings-pages"
+            start={
+              <BackButton
+                label="Back"
+                place={place}
+                command={APP_COMMAND.EXIT_SETTINGS}
+                onBack={onExit}
+              />
+            }
+            title="Settings"
+            end={null}
+          />
+        ) : (
+          <div className="desktop-drag-strip" />
+        )}
       </nav>
       <section className={`settings-page ${PLACE_PAGE}`} aria-label="Settings" hidden={hidden.item}>
         <SettingsPageSkeleton
@@ -616,6 +604,29 @@ function sameLook(a: readonly unknown[], b: readonly unknown[]): boolean {
   return a.length === b.length && a.every((each, at) => Object.is(each, b[at]));
 }
 
+function useCatchUpOnPress(
+  area: RefObject<HTMLDivElement | null>,
+  behind: boolean,
+  onPress: () => void,
+): void {
+  const press = useEffectEvent(onPress);
+
+  useLayoutEffect(() => {
+    const within = area.current;
+
+    if (!behind || within === null) return undefined;
+    const catchUp = () => flushSync(() => press());
+
+    within.addEventListener("pointerdown", catchUp, true);
+    window.addEventListener("keydown", catchUp, true);
+
+    return () => {
+      within.removeEventListener("pointerdown", catchUp, true);
+      window.removeEventListener("keydown", catchUp, true);
+    };
+  }, [area, behind]);
+}
+
 function KeptPage({
   shown,
   look,
@@ -648,20 +659,7 @@ function KeptPage({
   const behind = shown && held.current.page !== page;
   const area = useRef<HTMLDivElement | null>(null);
 
-  useLayoutEffect(() => {
-    const within = area.current;
-
-    if (!behind || within === null) return undefined;
-    const catchUp = () => flushSync(() => setPressed(true));
-
-    within.addEventListener("pointerdown", catchUp, true);
-    window.addEventListener("keydown", catchUp, true);
-
-    return () => {
-      within.removeEventListener("pointerdown", catchUp, true);
-      window.removeEventListener("keydown", catchUp, true);
-    };
-  }, [behind]);
+  useCatchUpOnPress(area, behind, () => setPressed(true));
 
   return (
     <Activity mode={shown ? "visible" : "hidden"}>
@@ -672,7 +670,7 @@ function KeptPage({
   );
 }
 
-const KEPT_PAGES = 3;
+const KEPT_PAGES = 8;
 
 const KEPT_PAGE = {
   TASK: "task",
@@ -695,7 +693,10 @@ function useOwnAgentRouted(): string | undefined {
     .agentId;
 }
 
-function pooledTask(tasks: TasksControl, routed: boolean): string | undefined {
+function pooledTask(
+  tasks: Pick<TasksControl, "page" | "activeTaskId">,
+  routed: boolean,
+): string | undefined {
   return routed && tasks.page === TASKS_PAGE.TASK ? tasks.activeTaskId : undefined;
 }
 
@@ -835,6 +836,21 @@ function usePaintedPlace(shown: KeptPlace | undefined): KeptPlace | undefined {
   return painted;
 }
 
+function useNotedPage(shown: KeptPlace | undefined, kept: PagesKept): void {
+  const last = useRef<KeptPlace | undefined>(undefined);
+  const standing = useRef<readonly KeptPlace[]>([]);
+
+  useLayoutEffect(() => {
+    if (shown !== undefined && !samePlace(last.current, shown)) {
+      const held = standing.current.some((place) => samePlace(place, shown));
+      notePlacePage(held ? PRESS_PAGE.HELD : PRESS_PAGE.COLD);
+    }
+
+    last.current = shown;
+    standing.current = kept.places();
+  });
+}
+
 function usePressedWhileBehind(
   active: KeptPlace | undefined,
   behind: boolean,
@@ -846,23 +862,7 @@ function usePressedWhileBehind(
     setPressed(undefined);
   }
 
-  const kind = active?.kind;
-  const id = active?.id;
-
-  useLayoutEffect(() => {
-    const within = area.current;
-
-    if (!behind || within === null || kind === undefined || id === undefined) return undefined;
-    const catchUp = () => flushSync(() => setPressed({ kind, id }));
-
-    within.addEventListener("pointerdown", catchUp, true);
-    window.addEventListener("keydown", catchUp, true);
-
-    return () => {
-      within.removeEventListener("pointerdown", catchUp, true);
-      window.removeEventListener("keydown", catchUp, true);
-    };
-  }, [behind, kind, id, area]);
+  useCatchUpOnPress(area, behind, () => setPressed(active));
 
   return active !== undefined && samePlace(pressed, active);
 }
@@ -874,6 +874,7 @@ function KeptPages(): React.JSX.Element {
   const [kept] = useState(() => new PagesKept());
   kept.readBy(tasks.me);
   const { active, shown, settled } = useKeptPlaces(tasks, kept);
+  useNotedPage(shown, kept);
   const painted = usePaintedPlace(shown);
   const revealed = active !== undefined && samePlace(shown, active);
   const caughtUp = active !== undefined && settled && samePlace(painted, active);
@@ -1173,21 +1174,19 @@ export function DesktopShell({
       <ScrollArea>
         <div className="desktop-onboarding relative">
           <div className="desktop-drag-strip absolute inset-x-0 top-0" />
-          <ReplayUnmask>
-            <SignInGate
-              account={account}
-              {...(gates.signInWait ? { waiting: gates.signInWait } : undefined)}
-              {...(gates.signInFailure ? { failure: gates.signInFailure } : undefined)}
-              {...(gates.lastSignIn ? { lastUsed: gates.lastSignIn } : undefined)}
-              {...(macAppLink === undefined ? undefined : { macAppLink })}
-              onBegin={gates.onBeginSignIn}
-              onCancel={gates.onCancelSignIn}
-            />
-          </ReplayUnmask>
+
+          <SignInGate
+            account={account}
+            {...(gates.signInWait ? { waiting: gates.signInWait } : undefined)}
+            {...(gates.signInFailure ? { failure: gates.signInFailure } : undefined)}
+            {...(gates.lastSignIn ? { lastUsed: gates.lastSignIn } : undefined)}
+            {...(macAppLink === undefined ? undefined : { macAppLink })}
+            onBegin={gates.onBeginSignIn}
+            onCancel={gates.onCancelSignIn}
+          />
+
           <div className="title-bar-controls">
-            <ReplayUnmask>
-              <OfflineMark />
-            </ReplayUnmask>
+            <OfflineMark />
           </div>
         </div>
       </ScrollArea>
@@ -1330,11 +1329,7 @@ export function ShellPlaces(): React.JSX.Element {
     () => (
       <PanePin as={PANE_PIN_ELEMENT.DIV} className="title-bar-controls" onPin={keepOverlay}>
         <SidebarToggle sidebar={sidebar} />
-        {sidebar.collapsed ? (
-          <ReplayUnmask>
-            <OfflineMark />
-          </ReplayUnmask>
-        ) : null}
+        {sidebar.collapsed ? <OfflineMark /> : null}
       </PanePin>
     ),
     [keepOverlay, sidebar],
@@ -1466,18 +1461,15 @@ export function UnknownWorkspacePlace(): React.JSX.Element {
   const { room, tasks } = useShellPlaces();
 
   return (
-    <ReplayUnmask>
-      <NotFound
-        replayUnmasked
-        thing={NOT_FOUND_THING.WORKSPACE}
-        bar={
-          room === SHELL_ROOM.NARROW
-            ? phoneBar({ place: UNKNOWN_WORKSPACE_PHONE_PLACE, start: null, end: null })
-            : {}
-        }
-        action={{ label: BACK_TO_HOME, onClick: tasks.onLeaveRouted }}
-      />
-    </ReplayUnmask>
+    <NotFound
+      thing={NOT_FOUND_THING.WORKSPACE}
+      bar={
+        room === SHELL_ROOM.NARROW
+          ? phoneBar({ place: UNKNOWN_WORKSPACE_PHONE_PLACE, start: null, end: null })
+          : {}
+      }
+      action={{ label: BACK_TO_HOME, onClick: tasks.onLeaveRouted }}
+    />
   );
 }
 

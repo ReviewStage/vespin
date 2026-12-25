@@ -1,12 +1,5 @@
 import { AGENT_PERMISSION_MODE } from "@repo/features/agent-approval-wire";
-import {
-  isUuid,
-  TURN_OPEN,
-  TURN_STATUS,
-  type TurnStatus,
-  type WireValue,
-  WireValueSchema,
-} from "@repo/wire";
+import { isUuid, TURN_UNFINISHED, type WireValue, WireValueSchema } from "@repo/wire";
 import {
   and,
   asc,
@@ -33,6 +26,7 @@ import { agentRunnerRecord } from "../schemas/agent-runner-record.js";
 import { type RunnerLineFile, runnerLine } from "../schemas/runner-line.js";
 import { conversations, messages, turns } from "../schemas/storage.js";
 import { NATIVE_RUNTIMES } from "../storage-vocabulary.js";
+import { startedTurn } from "./turn-standing.js";
 import { agentReachableBy } from "./workspace-store.js";
 
 type RunnerLineEffect<A> = Effect.Effect<A, StoreFailure, DatabaseServices>;
@@ -125,7 +119,7 @@ const deleteExpired = SqlSchema.void({
 });
 
 function awaitsOpenTurn() {
-  return awaitsTurnIn(TURN_OPEN);
+  return awaitsTurnIn(inArray(turns.status, [...TURN_UNFINISHED]));
 }
 
 function messageOfLine() {
@@ -136,20 +130,14 @@ function turnOfMessage() {
   return eq(turns.id, sql`coalesce(${messages.turnId}, ${messages.awaitsTurnId})`);
 }
 
-function awaitsTurnIn(statuses: readonly TurnStatus[]) {
+function awaitsTurnIn(standing: SQL | undefined) {
   return exists(
     queryBuilder
       .select({ id: messages.id })
       .from(messages)
       .innerJoin(agentTable, eq(agentTable.conversationId, messages.conversationId))
       .innerJoin(turns, turnOfMessage())
-      .where(
-        and(
-          eq(agentTable.id, runnerLine.agentId),
-          messageOfLine(),
-          inArray(turns.status, [...statuses]),
-        ),
-      ),
+      .where(and(eq(agentTable.id, runnerLine.agentId), messageOfLine(), standing)),
   );
 }
 
@@ -180,7 +168,7 @@ function launchOnAgentMode(launch: number) {
 }
 
 function reachesInStandingMode(launch: number) {
-  return or(awaitsTurnIn([TURN_STATUS.RUNNING]), launchOnAgentMode(launch));
+  return or(awaitsTurnIn(startedTurn()), launchOnAgentMode(launch));
 }
 
 function bearerStands(runnerTokenHash: string) {
@@ -252,7 +240,7 @@ const findWaiting = SqlSchema.findOneOption({
             eq(runnerLine.agentId, agentId),
             isNotNull(runnerLine.lineId),
             isNull(runnerLine.acceptedAt),
-            inArray(turns.status, [...TURN_OPEN]),
+            inArray(turns.status, [...TURN_UNFINISHED]),
           ),
         )
         .orderBy(asc(waitingSince))
@@ -499,7 +487,7 @@ function agentTurnAtWork(): SQL {
               queryBuilder
                 .select({ id: turns.id })
                 .from(turns)
-                .where(and(turnOf, inArray(turns.status, [...TURN_OPEN]))),
+                .where(and(turnOf, inArray(turns.status, [...TURN_UNFINISHED]))),
             ),
           ),
         ),

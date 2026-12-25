@@ -77,7 +77,6 @@ export {
   type Intro,
   introsSeenAnswered,
   introsSeenFrom,
-  introsSeenUnion,
   introsSeenWith,
 } from "./intros.js";
 
@@ -133,11 +132,9 @@ export {
   APP_SETTING_SCHEMA,
   isAppSettingId,
   SETTING_SECTION,
-  SETTING_SIDE_EFFECT,
   SETTING_TIER,
   SETTINGS_PAGE,
   type SettingSection,
-  type SettingSideEffectId,
   type SettingSwitch,
   type SettingsPage,
   type SettingTier,
@@ -153,7 +150,6 @@ export {
   type AppSettingValue,
   accountPreferencesFromParts,
   accountPreferencesFromStored,
-  accountPreferencesFromWire,
   accountPreferencesParts,
   accountPreferencesToPush,
   accountPreferencesToWrite,
@@ -178,6 +174,8 @@ export {
   WORKSPACE_PREFERENCE_FIELDS,
 } from "./schema-access.js";
 
+export { SEEN_IDS_MAX, seenIdsFrom, seenIdsUnion, seenIdsWith } from "./seen-ids.js";
+
 export {
   joinedTeamOf,
   SETUP_GATE,
@@ -185,9 +183,11 @@ export {
   SETUP_SURFACE,
   type SetupGate,
   type SetupStep,
+  type SetupSurface,
   setupAtOf,
   setupGate,
   setupInvitedOf,
+  setupMayCome,
   setupPlaceOf,
   setupSteps,
   setupStepsOn,
@@ -198,7 +198,9 @@ export {
   type SetupAudience,
   type SetupPlace,
   setupPlaceFrom,
+  setupPlaceSchema,
   setupPlaceStored,
+  setupPlacesJson,
 } from "./setup-place.js";
 
 export { SETUP_AUDIENCE_CHOICES, SETUP_WORDS } from "./setup-words.js";
@@ -208,8 +210,6 @@ export { SOUND_WHEN, SOUND_WHEN_LIST, type SoundWhen } from "./sound-when.js";
 export { syncFamiliesOn } from "./sync-families.js";
 
 export { isTheme, THEME, type Theme } from "./theme.js";
-
-export { tipsSeenFrom, tipsSeenUnion, tipsSeenWith } from "./tips.js";
 
 export { voiceSamplePath } from "./voice-choice.js";
 

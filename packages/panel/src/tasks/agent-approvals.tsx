@@ -2,13 +2,13 @@ import {
   ALWAYS_ALLOW,
   type AlwaysAllow,
   alwaysAllowOf,
+  answeredAsk,
   answerFailedOf,
   HELD_WORDS,
   type HeldAsk as HeldAskOf,
   heldAbout,
   heldWith,
   markedAsk as markedAskOf,
-  SETTLED_WORD,
   sameHeld,
 } from "@repo/features/agent-approval-model";
 import {
@@ -18,6 +18,7 @@ import {
   APPROVAL_ANSWER,
   APPROVAL_BOUNDS,
   type ApprovalAnswer,
+  type ApprovalAnswerAnswer,
   type ApprovalAnswerRequest,
 } from "@repo/features/agent-approval-wire";
 import { AGENT_PART, type AgentPart } from "@repo/features/agent-parts";
@@ -55,7 +56,6 @@ import {
   STATUS_TONE,
 } from "@repo/ui";
 import type { ShownError } from "@repo/ui/reported-failure";
-import { ReplayUnmask } from "@repo/ui/session-replay-marks";
 import { TOOL_PART_STATE } from "@repo/wire/ui-messages";
 
 import { Predicate } from "effect";
@@ -83,6 +83,8 @@ export type PermissionModeWriter = (
 ) => Promise<AgentActAnswer>;
 
 type ApprovalActAnswer = AgentApprovalAnswerView | Unreached<"unanswered">;
+
+type ApprovalActRefusal = Exclude<ApprovalActAnswer, ApprovalAnswerAnswer>;
 
 export type ApprovalAnswerWriter = (
   agentId: string,
@@ -152,7 +154,6 @@ export function useAgentPermissionMode(input: {
     const write = writes.current;
     setNote(undefined);
     showToast({
-      replayUnmasked: true,
       words: `${PERMISSION_MODE_LABEL[next]}. ${MODE_APPLIES}`,
       tone: STATUS_TONE.COMPLETE,
       glyph: MODE_GLYPH[next],
@@ -302,7 +303,11 @@ export function useAgentApprovals(input: {
 
       latest.current
         .write(agentId, id, request)
-        .then((answered) => settle(agentId, id, (ask) => answeredAsk(ask, answered, agentId)));
+        .then((answered) =>
+          settle(agentId, id, (ask) =>
+            answeredAsk(ask, answered, (refusal) => failedAsk(ask, refusal, agentId)),
+          ),
+        );
     },
     [settle],
   );
@@ -359,15 +364,7 @@ export function useAgentApprovals(input: {
   };
 }
 
-function answeredAsk(ask: HeldAsk, answered: ApprovalActAnswer, agentId: string): HeldAsk {
-  if ("approval" in answered) {
-    return { ...ask, answering: undefined, settled: SETTLED_WORD[answered.approval.status] };
-  }
-
-  if ("approvalStatus" in answered && answered.approvalStatus !== undefined) {
-    return { ...ask, answering: undefined, settled: SETTLED_WORD[answered.approvalStatus] };
-  }
-
+function failedAsk(ask: HeldAsk, answered: ApprovalActRefusal, agentId: string): HeldAsk {
   const { words, refused } = answerFailedOf(answered.failure);
 
   return {
@@ -418,7 +415,7 @@ function DenyNoteBox({ busy, maxLength, onDeny, onCancel }: DenyNoteDoors): Reac
       className="comment-field approval-deny-note"
       beforeSend={
         <Button variant={BUTTON_VARIANT.QUIET} disabled={busy} onClick={onCancel}>
-          <ReplayUnmask>{DENY_NOTE_WORDS.CANCEL}</ReplayUnmask>
+          {DENY_NOTE_WORDS.CANCEL}
         </Button>
       }
       send={{

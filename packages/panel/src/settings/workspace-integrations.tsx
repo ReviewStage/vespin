@@ -20,12 +20,15 @@ import { managesWorkspace } from "@repo/features/workspace-role";
 import { WORKSPACE_READ_FAILED } from "@repo/features/workspace-settings-words";
 import type { Workspace } from "@repo/features/workspace-wire";
 import { ACT_KIND } from "@repo/host/acts";
+import { HELD_STANDING, heldValue } from "@repo/host/held-read";
 import type { SettingsSubPage } from "@repo/settings/settings-views";
 import {
   BUTTON_VARIANT,
   Button,
   CONFIRM_LOSS,
   ConfirmDialog,
+  GAP,
+  Inline,
   ProviderMark,
   SettingsLinkRow,
   SettingsRow,
@@ -34,14 +37,16 @@ import {
   useConfirmDialog,
 } from "@repo/ui";
 import { ExternalLinkIcon } from "@repo/ui/icons";
-import { ReplayMask } from "@repo/ui/session-replay-marks";
+import { ReplayPrivate } from "@repo/ui/session-replay-marks";
 import { rejectionWords, useAsyncAction } from "@repo/ui/use-async-action";
-import { useMutation, useQuery } from "@tanstack/react-query";
+import { useMutation } from "@tanstack/react-query";
 import { type ReactNode, useState } from "react";
 import { actMutation } from "../act-mutations.js";
 import { ANSWER_ACCEPTED, refusedWith, useConfirmAct } from "../confirm-act.js";
 import { confirmFailure, refusedShown } from "../failure-report.js";
-import { workspaceIntegrationsQuery, workspaceIntegrationsRetryMutation } from "../live-reads.js";
+import { useLiveRead, workspaceIntegrationsQuery } from "../live-reads.js";
+import { HeldElsewhereNotices } from "../onboarding/setup-github.js";
+import { GitHubRepositoriesEditor, useEditsRepositories } from "./github-repositories-editor.js";
 import { useRefusalToast } from "./instant-writes.js";
 import { ReadFailed, replayMaskedError } from "./marks.js";
 import { SECTION as SECTION_HEAD, settingsSectionHead } from "./settings-sections.js";
@@ -183,7 +188,9 @@ function GitHubPage({ workspace }: { workspace: Workspace }): React.JSX.Element 
   const repositories = useTokenRepositories(workspace.id);
   const opening = useGitHubConnect(workspace.id);
   const [addRefusal, setAddRefusal] = useState<string>();
+  const [editing, setEditing] = useState(false);
   const connected = connections.length > 0;
+  const edits = useEditsRepositories(workspace.id, connected, repositories);
 
   const owns =
     connected ||
@@ -222,37 +229,52 @@ function GitHubPage({ workspace }: { workspace: Workspace }): React.JSX.Element 
           }
         </SettingsRow>
       </SettingsSection>
-      <SettingsSection
-        {...settingsSectionHead(SECTION_HEAD.GITHUB_ACCOUNTS)}
-        action={
-          <AddTokenRepository
-            workspaceId={workspace.id}
-            repositories={repositories}
-            onRefused={setAddRefusal}
-          />
-        }
-        empty={owns ? undefined : noneYetWords(TERM.REPOSITORY)}
-      >
-        {owns ? (
-          <>
-            <GitHubAccountRows workspaceId={workspace.id} connections={connections} />
-            <TokenOwnerRows repositories={repositories} />
-          </>
-        ) : null}
-      </SettingsSection>
+      {connected ? null : <HeldElsewhereNotices workspaceId={workspace.id} />}
+      {editing ? (
+        <GitHubRepositoriesEditor
+          workspaceId={workspace.id}
+          connected={connected}
+          onClose={() => setEditing(false)}
+        />
+      ) : (
+        <SettingsSection
+          {...settingsSectionHead(SECTION_HEAD.GITHUB_ACCOUNTS)}
+          action={
+            <Inline gap={GAP.CONTROL}>
+              <AddTokenRepository
+                workspaceId={workspace.id}
+                repositories={repositories}
+                onRefused={setAddRefusal}
+              />
+              {edits ? (
+                <Button variant={BUTTON_VARIANT.OUTLINE} onClick={() => setEditing(true)}>
+                  Edit
+                </Button>
+              ) : null}
+            </Inline>
+          }
+          empty={owns ? undefined : noneYetWords(TERM.REPOSITORY)}
+        >
+          {owns ? (
+            <>
+              <GitHubAccountRows workspaceId={workspace.id} connections={connections} />
+              <TokenOwnerRows repositories={repositories} />
+            </>
+          ) : null}
+        </SettingsSection>
+      )}
     </>
   );
 }
 
 function useIntegrationsRead(workspace: Workspace) {
-  const read = useQuery(workspaceIntegrationsQuery(workspace.id));
-  const retry = useMutation(workspaceIntegrationsRetryMutation());
+  const { held, retry } = useLiveRead(workspaceIntegrationsQuery(workspace.id));
 
   return {
-    data: read.data,
-    failed: read.isError,
-    error: read.error,
-    retry: () => retry.mutate({ workspaceId: workspace.id }),
+    data: heldValue(held),
+    failed: held.standing === HELD_STANDING.NEVER_FAILED,
+    error: held,
+    retry,
   };
 }
 
@@ -327,7 +349,6 @@ function SlackDisconnect({ workspace }: { workspace: Workspace }): React.JSX.Ele
   );
 
   const disconnect = useConfirmDialog(
-    { subject: true, surfaceOpen: true },
     disconnectAct,
     confirmFailure(FAILURE_SURFACE.WORKSPACE_SLACK_BOT_DISCONNECT),
   );
@@ -347,7 +368,6 @@ function SlackDisconnect({ workspace }: { workspace: Workspace }): React.JSX.Ele
         confirm={disconnect}
         question={{
           title: `Disconnect the Slack bot from ${workspace.name}?`,
-          replayUnmasked: true,
           titleReplayMasked: true,
           body: `${PRODUCT_NAME} stops messaging this workspace's members in Slack. The bot stays installed in Slack until a Slack admin removes it.`,
           verb: "Disconnect Slack bot",
@@ -388,7 +408,7 @@ function SlackPage({
           {() => (manages ? <SlackDisconnect workspace={workspace} /> : null)}
         </SettingsRow>
       </SettingsSection>
-      <SlackConfigTokensSection workspace={workspace} />
+      <SlackConfigTokensSection workspace={workspace} teamName={team.name} />
     </>
   );
 }
@@ -469,7 +489,6 @@ function SentryDisconnect({
   );
 
   const disconnect = useConfirmDialog(
-    { subject: true, surfaceOpen: true },
     disconnectAct,
     confirmFailure(FAILURE_SURFACE.WORKSPACE_SENTRY_DISCONNECT),
   );
@@ -489,7 +508,6 @@ function SentryDisconnect({
         confirm={disconnect}
         question={{
           title: `Disconnect Sentry from ${workspace.name}?`,
-          replayUnmasked: true,
           titleReplayMasked: true,
           body: `Its alerts and new issues stop triggering this workspace's automations. Uninstall ${PRODUCT_NAME} in Sentry's settings to remove it there too.`,
           verb: "Disconnect Sentry",
@@ -528,7 +546,7 @@ function SentryPage({
             installation.account === undefined ? (
               INTEGRATION_NAME[INTEGRATION_PROVIDER.SENTRY]
             ) : (
-              <ReplayMask>{installation.account}</ReplayMask>
+              <ReplayPrivate>{installation.account}</ReplayPrivate>
             )
           }
         >
@@ -590,23 +608,18 @@ function LinearLinkRow({
   );
 }
 
-function LinearDisconnects({
+function LinearDisconnect({
   workspace,
-  linear,
+  organization,
 }: {
   workspace: Workspace;
-  linear: WorkspaceLinear;
+  organization: WorkspaceLinearOrganization;
 }): React.JSX.Element {
   const { mutateAsync: sendWorkspaceLinearDisconnect, ...linearLeaving } = useMutation(
     actMutation(ACT_KIND.WORKSPACE_LINEAR_DISCONNECT),
   );
 
   const workspaceId = workspace.id;
-  const [leaving, setLeaving] = useState<WorkspaceLinearOrganization>();
-
-  const stillListed =
-    leaving !== undefined &&
-    linear.organizations.some((one) => one.organizationId === leaving.organizationId);
 
   const disconnectRefusalToast = useRefusalToast(FAILURE_SURFACE.WORKSPACE_LINEAR_DISCONNECT);
 
@@ -614,9 +627,7 @@ function LinearDisconnects({
     linearLeaving,
     {
       send: () =>
-        leaving === undefined
-          ? Promise.resolve()
-          : sendWorkspaceLinearDisconnect({ workspaceId, organizationId: leaving.organizationId }),
+        sendWorkspaceLinearDisconnect({ workspaceId, organizationId: organization.organizationId }),
       answered: () => ANSWER_ACCEPTED,
       failed: refusedWith,
     },
@@ -624,50 +635,25 @@ function LinearDisconnects({
   );
 
   const disconnect = useConfirmDialog(
-    { subject: stillListed, surfaceOpen: true },
     disconnectAct,
     confirmFailure(FAILURE_SURFACE.WORKSPACE_LINEAR_DISCONNECT),
   );
 
-  const lone = linear.organizations.length === 1;
-
   return (
-    <SettingsSection>
-      {linear.organizations.map((organization) => (
-        <SettingsRow
-          key={organization.organizationId}
-          label={
-            lone || organization.name === undefined ? (
-              "Disconnect Linear"
-            ) : (
-              <>
-                Disconnect <ReplayMask>{organization.name}</ReplayMask>
-              </>
-            )
-          }
-          description="Its issues and comments stop triggering this workspace's automations."
-        >
-          {() => (
-            <Button
-              variant={BUTTON_VARIANT.DANGER_OUTLINE}
-              busy={disconnect.busy && leaving?.organizationId === organization.organizationId}
-              busyLabel={DISCONNECT.RUNNING}
-              onClick={() => {
-                setLeaving(organization);
-                disconnect.ask();
-              }}
-            >
-              {DISCONNECT.PRESS}
-            </Button>
-          )}
-        </SettingsRow>
-      ))}
+    <>
+      <Button
+        variant={BUTTON_VARIANT.DANGER_OUTLINE}
+        busy={disconnect.busy}
+        busyLabel={DISCONNECT.RUNNING}
+        onClick={disconnect.ask}
+      >
+        {DISCONNECT.PRESS}
+      </Button>
       <ConfirmDialog
         open
         confirm={disconnect}
         question={{
           title: `Disconnect Linear from ${workspace.name}?`,
-          replayUnmasked: true,
           titleReplayMasked: true,
           body: `Its issues and comments stop triggering this workspace's automations. Uninstall ${PRODUCT_NAME} in Linear's settings to remove it there too.`,
           verb: "Disconnect Linear",
@@ -675,7 +661,7 @@ function LinearDisconnects({
           loss: CONFIRM_LOSS.AFFECTS_OTHERS,
         }}
       />
-    </SettingsSection>
+    </>
   );
 }
 
@@ -694,28 +680,29 @@ function LinearPage({
     );
   }
 
+  const manages = managesWorkspace(workspace);
+
   return (
-    <>
-      <SettingsSection>
-        {linear.organizations.map((organization) => (
-          <SettingsRow
-            key={organization.organizationId}
-            leading={MARK[INTEGRATION_PROVIDER.LINEAR]}
-            label={
-              organization.name === undefined ? (
-                INTEGRATION_NAME[INTEGRATION_PROVIDER.LINEAR]
-              ) : (
-                <ReplayMask>{organization.name}</ReplayMask>
-              )
-            }
-            description="Its issues and comments start this workspace's automations"
-          />
-        ))}
-      </SettingsSection>
-      {managesWorkspace(workspace) ? (
-        <LinearDisconnects workspace={workspace} linear={linear} />
-      ) : null}
-    </>
+    <SettingsSection>
+      {linear.organizations.map((organization) => (
+        <SettingsRow
+          key={organization.organizationId}
+          leading={MARK[INTEGRATION_PROVIDER.LINEAR]}
+          label={
+            organization.name === undefined ? (
+              INTEGRATION_NAME[INTEGRATION_PROVIDER.LINEAR]
+            ) : (
+              <ReplayPrivate>{organization.name}</ReplayPrivate>
+            )
+          }
+          description="Its issues and comments start this workspace's automations"
+        >
+          {() =>
+            manages ? <LinearDisconnect workspace={workspace} organization={organization} /> : null
+          }
+        </SettingsRow>
+      ))}
+    </SettingsSection>
   );
 }
 

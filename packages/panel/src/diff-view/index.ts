@@ -19,7 +19,7 @@ import { MOTION_DELAY_MS } from "@repo/brand";
 import { DIFF_LAYOUT } from "@repo/settings/diff-view";
 import { onDrawnThemeChange } from "@repo/ui/appearance";
 import { LANDED, LANDED_ANIMATION, LANDED_ATTRIBUTE, land } from "@repo/ui/landed";
-import { REPLAY_PRIVATE } from "@repo/ui/session-replay-marks";
+import { REPLAY_LEFT_OUT } from "@repo/ui/session-replay-marks";
 import {
   DIFF_LIST,
   diffLineHeight,
@@ -446,7 +446,7 @@ function typeset(container: HTMLElement, drawn: DiffLook): void {
 }
 
 function mount(host: HTMLElement, props: DiffViewProps): DiffViewHandle {
-  host.classList.add(REPLAY_PRIVATE);
+  host.classList.add(REPLAY_LEFT_OUT);
   const container = document.createElement("diffs-container");
   container.setAttribute(FIND_SHADOW_ATTRIBUTE, FIND_SKIPPED);
   host.append(container);
@@ -712,7 +712,7 @@ function watchTextSelection(
 }
 
 function mountList(host: HTMLElement, props: DiffListProps): DiffListHandle {
-  host.classList.add(REPLAY_PRIVATE);
+  host.classList.add(REPLAY_LEFT_OUT);
   let latest = props;
   const drawnFiles = new Map<string, DrawnFile>();
   const paths = new WeakMap<FileDiffMetadata, string>();
@@ -1080,7 +1080,7 @@ function wholeFileOptions(
 }
 
 function mountFile(host: HTMLElement, props: FileViewProps): FileViewHandle {
-  host.classList.add(REPLAY_PRIVATE);
+  host.classList.add(REPLAY_LEFT_OUT);
   let latest = props;
   const releases: Array<() => void> = [];
   const dressed = new WeakSet<HTMLElement>();

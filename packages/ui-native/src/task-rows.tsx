@@ -65,7 +65,8 @@ import { HostedViews } from "./hosted-views.js";
 import { PULL_REQUEST_LOOK } from "./inbox-line-model.js";
 import type { RowDrop } from "./interactions.js";
 import { useRowInset } from "./layout-margin.js";
-import { LineCounts, lineCountsHeard } from "./line-counts.js";
+import { LineCounts } from "./line-counts.js";
+import { lineCountsHeard } from "./line-counts-model.js";
 import {
   FoldChevron,
   type FoldWords,
@@ -111,7 +112,6 @@ import {
   PRESS_SIZE,
   RADIUS,
   ROW_INSET,
-  ROW_MIN_HEIGHT,
   RULED_WORDS_INSET,
   SPACE,
   SPACE_OFF_GRID,
@@ -577,7 +577,6 @@ type RelationRowProps = {
   readonly relationMark?: { readonly glyph: Glyph; readonly attention: boolean } | undefined;
   readonly faded?: boolean | undefined;
   readonly trailingActions?: readonly RowSwipe[] | undefined;
-  readonly menuSubmenus?: readonly RowSubmenu[] | undefined;
   readonly statusMenu?: RowSubmenu | undefined;
   readonly menu?: readonly LongPressGroup[] | undefined;
   readonly question?: RowQuestion | undefined;
@@ -591,7 +590,6 @@ export function RelationRow({
   relationMark,
   faded = false,
   trailingActions,
-  menuSubmenus,
   statusMenu,
   menu,
   question,
@@ -637,7 +635,6 @@ export function RelationRow({
       id={id}
       row={row}
       trailingActions={trailingActions}
-      menuSubmenus={menuSubmenus}
       menu={menu}
       question={question}
       heard={{
@@ -1118,7 +1115,6 @@ type WordsRowProps = {
   readonly githubWords?: boolean | undefined;
   readonly change?: VersionUnit["change"] | undefined;
   readonly onPressAt?: ((x: number, y: number) => void) | undefined;
-  readonly onRoom?: ((room: number) => void) | undefined;
   readonly placeholder?: string | undefined;
   readonly edge?: WordsEdge | undefined;
   readonly menuGroups?: readonly LongPressGroup[] | undefined;
@@ -1291,7 +1287,6 @@ export function WordsRow({
   githubWords,
   change = VERSION_CHANGE.SAME,
   onPressAt,
-  onRoom,
   placeholder,
   folded = false,
   menuGroups = [],
@@ -1321,17 +1316,6 @@ export function WordsRow({
           const { x, y } = pressWithin(event, pressed.current);
           onPressAt?.(x, y);
         }}
-        onLayout={
-          onRoom === undefined
-            ? undefined
-            : ({ nativeEvent }) =>
-                onRoom(
-                  Math.max(
-                    ROW_MIN_HEIGHT,
-                    nativeEvent.layout.height + SPACE.S1 + (last ? SPACE.S5 : SPACE.S1),
-                  ),
-                )
-        }
       >
         <ChangedWords change={change}>
           <Markdown

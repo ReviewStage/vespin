@@ -1,11 +1,15 @@
-import { type AgentOriginLiveAnswer, agentOriginOfLive } from "@repo/features/agent-origin-live";
+import {
+  AGENT_ORIGIN_READ,
+  type AgentOriginLiveAnswer,
+  agentOriginOfLive,
+} from "@repo/features/agent-origin-live";
 import { AGENT_CALL_FAILURE } from "@repo/features/agent-view";
 import { type AgentOrigin, agentOriginSchema } from "@repo/features/agent-wire";
 import { refusedFacts } from "@repo/features/failure-facts";
 import { type LIVE_READ, LIVE_SIGNED_OUT } from "@repo/features/live-wire";
 import { Effect, Option, Schema, type Scope } from "effect";
 import { type AppAgentOrigins, NO_AGENT_ORIGINS } from "./app-state.js";
-import { type HeldKeptStore, keptHeld, keptWhile, NOT_STORED } from "./held-kept.js";
+import { type HeldKeptStore, keptHeld, keptWhile } from "./held-kept.js";
 import { type HeldAnswers, type HeldSlice, heldSlice } from "./live-collection.js";
 import { pushedFailure, pushLive } from "./live-push.js";
 
@@ -47,6 +51,7 @@ function followOrigin(
             return "failure" in sealed ? pushedFailure(sealed, stands()) : sealed;
           })
         : Effect.succeed({ ...LIVE_SIGNED_OUT, gone: true }),
+    rows: AGENT_ORIGIN_READ.rows,
     decode: (parts) => Option.some(parts.origin),
     publish: (rows, cause) =>
       Effect.sync(() => {
@@ -66,21 +71,18 @@ export function heldAgentOrigins(
   dependencies: OriginFollowDependencies,
 ): Effect.Effect<HeldSlice<string>, never, Scope.Scope> {
   return heldSlice<typeof LIVE_READ.AGENT_ORIGINS, string>({
-    kept:
-      dependencies.held === undefined
-        ? NOT_STORED
-        : keptWhile(
-            keptHeld(dependencies.held, {
-              read: "agent-origin",
-              version: 1,
-              entries: KEPT_ORIGINS,
-              keyOf: (agentId: string) => agentId,
-              schema: Schema.NullOr(agentOriginSchema),
-              keptOf: (origin: AgentOrigin | null) => origin,
-              rowsOf: (origin): AgentOrigin | null => origin,
-            }),
-            dependencies.reaches,
-          ),
+    kept: keptWhile(
+      keptHeld(dependencies.held, {
+        read: "agent-origin",
+        version: 1,
+        entries: KEPT_ORIGINS,
+        keyOf: (agentId: string) => agentId,
+        schema: Schema.NullOr(agentOriginSchema),
+        keptOf: (origin: AgentOrigin | null) => origin,
+        rowsOf: (origin): AgentOrigin | null => origin,
+      }),
+      dependencies.reaches,
+    ),
     empty: NO_AGENT_ORIGINS,
     path: (agentId) => [agentId],
     gate: dependencies.gate,

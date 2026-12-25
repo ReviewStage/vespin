@@ -7,6 +7,7 @@ import { Database, type DatabaseServices, type StoreFailure } from "../core/quer
 import { findRowOption } from "../core/rows.js";
 import { agentTable } from "../schemas/agent.js";
 import { agentSessionSandboxTable } from "../schemas/agent-session-sandbox.js";
+import { type AgentMachinePlace, agentPlaceOf } from "./agent-place.js";
 
 type PlacementEffect<A> = Effect.Effect<A, StoreFailure, DatabaseServices>;
 
@@ -64,8 +65,7 @@ const findSessionProvider = SqlSchema.findOneOption({
 export interface AgentSandboxSite {
   readonly organizationId: string;
   readonly userId: string;
-  readonly deviceId: string | null;
-  readonly onDevice: boolean;
+  readonly place: AgentMachinePlace;
   readonly provider: SandboxProviderKey | null;
   readonly forkProvider: SandboxProviderKey | null;
 }
@@ -78,8 +78,7 @@ export function agentSandboxSiteOf(
     Option.map((row) => ({
       organizationId: row.organizationId,
       userId: row.userId,
-      deviceId: row.deviceId,
-      onDevice: row.machine === AGENT_MACHINE.DEVICE,
+      place: agentPlaceOf(row),
       provider: row.provider,
       forkProvider: row.forkProvider,
     })),

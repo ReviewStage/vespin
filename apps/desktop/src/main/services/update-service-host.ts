@@ -1,3 +1,4 @@
+import { jsonStateFile } from "@repo/device/node";
 import {
   PRODUCT_EVENT,
   PRODUCT_UPDATE_ACTION,
@@ -6,7 +7,6 @@ import {
   type RecordProductEvent,
 } from "@repo/features/analytics";
 import type { AppStateStore } from "@repo/host/client";
-import { jsonStateFile } from "@repo/host/node";
 import {
   type IdleRestartReading,
   INSTALL_MODE,
@@ -40,6 +40,12 @@ export interface UpdateServiceHost {
 const PRODUCT_UPDATE_FAILURE_OF: Record<UpdateFailure, ProductUpdateFailure> = {
   [UPDATE_FAILURE.READ_ONLY_VOLUME]: PRODUCT_UPDATE_FAILURE.READ_ONLY_VOLUME,
   [UPDATE_FAILURE.SIGNATURE]: PRODUCT_UPDATE_FAILURE.SIGNATURE,
+  [UPDATE_FAILURE.DISK_SPACE]: PRODUCT_UPDATE_FAILURE.DISK_SPACE,
+  [UPDATE_FAILURE.CHECKSUM]: PRODUCT_UPDATE_FAILURE.CHECKSUM,
+  [UPDATE_FAILURE.HTTP]: PRODUCT_UPDATE_FAILURE.HTTP,
+  [UPDATE_FAILURE.NETWORK]: PRODUCT_UPDATE_FAILURE.NETWORK,
+  [UPDATE_FAILURE.EXTRACT]: PRODUCT_UPDATE_FAILURE.EXTRACT,
+  [UPDATE_FAILURE.INSTALL]: PRODUCT_UPDATE_FAILURE.INSTALL,
 };
 
 type UpdaterConfig = Pick<

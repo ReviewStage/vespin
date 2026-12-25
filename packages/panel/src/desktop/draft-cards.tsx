@@ -4,16 +4,15 @@ import type {
   AgentMessageParams,
 } from "@repo/features/agent-view";
 import { type AgentSummary, inlineAttachmentsOf } from "@repo/features/agent-wire";
-import type { ComposerDraftClear } from "@repo/features/composer-draft-clear";
 import {
   DRAFTS_SENT_WORDS,
   draftPickSummary,
   sentPlaceTitle,
 } from "@repo/features/drafts-sent-model";
 import { ENTITY_KIND } from "@repo/features/entity-kind";
-import { inboxAskingThread, inboxRowOf } from "@repo/features/inbox-digest";
-import { type InboxDraft, inboxThreadSend } from "@repo/features/inbox-draft";
-import { awaitsNod, knownAsk, readersItem } from "@repo/features/inbox-list-model";
+import { inboxAskingThread } from "@repo/features/inbox-digest";
+import { draftHoldsPicks, type InboxDraft, inboxItemReply } from "@repo/features/inbox-draft";
+import { knownAsk } from "@repo/features/inbox-list-model";
 import { INBOX_ASK, type InboxItem, openAskOf } from "@repo/features/inbox-wire";
 import type { LinkDestination } from "@repo/features/link-grammar";
 import { managerAskMessage } from "@repo/features/manager-chat-ask";
@@ -45,7 +44,7 @@ import { actMutation } from "../act-mutations.js";
 import {
   DRAFT_PLACE,
   draftOfItem,
-  holdsPicks,
+  EMPTY_DRAFT,
   type KeptDraft,
   type ListedDraftPlace,
   useDraftWriter,
@@ -79,7 +78,6 @@ const DELETE_QUESTION: DialogQuestion = {
   verb: WORDS.DELETE,
   running: WORDS.DELETING,
   loss: CONFIRM_LOSS.IRREVERSIBLE,
-  replayUnmasked: true,
 };
 
 type DraftSent = { readonly sent: true } | { readonly sent: false; readonly cause: unknown };
@@ -113,7 +111,7 @@ function draftSendPlan(input: {
 
   const answering =
     item !== undefined &&
-    (place.kind === DRAFT_PLACE.INBOX || holdsPicks(draftOfItem(draft, item)));
+    (place.kind === DRAFT_PLACE.INBOX || draftHoldsPicks(draftOfItem(draft, item)));
 
   if (answering) {
     const kept = draftOfItem(draft, item);
@@ -127,12 +125,7 @@ function draftSendPlan(input: {
       press: kept.press,
     };
 
-    const message = inboxThreadSend(
-      inboxAskingThread(item),
-      inboxDraft,
-      readersItem(item, readerId),
-      true,
-    );
+    const message = inboxItemReply(item, inboxDraft, readerId);
 
     if (message === undefined) return undefined;
 
@@ -163,13 +156,13 @@ function draftSendPlan(input: {
         clientKey,
         ...(message.attachments.length === 0 ? undefined : { attachments: message.attachments }),
         ...(message.answers === undefined ? undefined : { answers: message.answers }),
-        ...(awaitsNod(inboxRowOf(item)) ? { revision: item.revision } : undefined),
+        ...(message.revision === undefined ? undefined : { revision: message.revision }),
       },
     };
   }
 
   if (place.kind === DRAFT_PLACE.INBOX) {
-    if (holdsPicks(draft)) return undefined;
+    if (draftHoldsPicks(draft)) return undefined;
     const text = draft.text.trim();
     const attachments = inlineAttachmentsOf(draft.attachments);
 
@@ -219,22 +212,6 @@ function draftSendPlan(input: {
       ...(place.taskId === null ? undefined : { taskId: place.taskId }),
     },
   };
-}
-
-function clearing(
-  command: DraftSendCommand,
-  clearsDraft: ComposerDraftClear | undefined,
-): DraftSendCommand {
-  if (clearsDraft === undefined) return command;
-
-  switch (command.kind) {
-    case ACT_KIND.AGENTS_INBOX_MESSAGE:
-      return { kind: command.kind, params: { ...command.params, clearsDraft } };
-    case ACT_KIND.AGENTS_CHAT_SEND:
-      return { kind: command.kind, params: { ...command.params, clearsDraft } };
-    case ACT_KIND.AGENTS_MESSAGE:
-      return { kind: command.kind, params: { ...command.params, clearsDraft } };
-  }
 }
 
 function useDraftSender(): (command: DraftSendCommand) => Promise<DraftSent> {
@@ -289,7 +266,8 @@ function useDraftSend(
       return;
     }
 
-    void sendDraft(clearing(command, writer.sent(place))).then((sent) => {
+    writer.update(place, () => EMPTY_DRAFT);
+    void sendDraft(command).then((sent) => {
       if (sent.sent) return;
 
       writer.update(place, () => draft);
@@ -297,7 +275,6 @@ function useDraftSend(
         words: WORDS.UNSENT,
         tone: STATUS_TONE.DANGER,
         failure: { surface: FAILURE_SURFACE.DRAFT_SEND, cause: sent.cause },
-        replayUnmasked: true,
       });
     });
   };
@@ -442,7 +419,7 @@ function DraftPicks({
 }): ReactNode {
   const kept = standingPicks(draft, item);
 
-  if (!holdsPicks(kept)) return null;
+  if (!draftHoldsPicks(kept)) return null;
   const asking = item === undefined ? undefined : openAskOf(inboxAskingThread(item));
 
   if (asking !== undefined && knownAsk(asking.ask) && asking.ask.type !== INBOX_ASK.SETUP) {
@@ -484,7 +461,6 @@ function DraftMessage({
   const send = useDraftSend(draft, item, onEdit);
 
   const deleting = useConfirmDialog(
-    { subject: true, surfaceOpen: true },
     neverBusyAct(() => writer.drop((each) => Equal.equals(each, draft.place))),
     confirmFailure(FAILURE_SURFACE.DRAFT_DELETE),
   );

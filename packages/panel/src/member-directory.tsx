@@ -15,9 +15,8 @@ import {
   SOMEONE_REASON,
   slackPersonActor,
 } from "@repo/ui/actor-model";
-import { useMutation } from "@tanstack/react-query";
-import { createContext, type ReactNode, useCallback, useContext, useMemo } from "react";
-import { useHeld, workspaceMembersQuery, workspaceMembersRetryMutation } from "./live-reads.js";
+import { createContext, type ReactNode, useContext, useMemo } from "react";
+import { useLiveRead, workspaceMembersQuery } from "./live-reads.js";
 import { selectAccount, useAppStateSlice } from "./use-app-state.js";
 
 export interface Directory {
@@ -47,13 +46,7 @@ function useDirectoryOf(
   readerId: string | undefined,
 ): Directory {
   const workspaceId = workspace?.id;
-  const read = useHeld(workspaceMembersQuery(workspaceId));
-  const { mutate } = useMutation(workspaceMembersRetryMutation());
-
-  const retry = useCallback(() => {
-    if (workspaceId !== undefined) mutate({ workspaceId });
-  }, [mutate, workspaceId]);
-
+  const { held: read, retry } = useLiveRead(workspaceMembersQuery(workspaceId));
   const rows = heldValue(read);
   const members = rows?.members;
   const former = rows === undefined ? undefined : (rows.former ?? NOBODY_LEFT);

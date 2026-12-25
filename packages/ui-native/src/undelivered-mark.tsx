@@ -1,5 +1,6 @@
 import { HStack, Image, Menu, Section, Spacer, Button as SwiftUIButton } from "@expo/ui/swift-ui";
 import {
+  accessibilityElement,
   accessibilityHidden,
   accessibilityLabel,
   foregroundStyle,
@@ -21,8 +22,8 @@ export type UndeliveredLine = {
   readonly why: string;
   readonly newThread: boolean;
   readonly onRetry?: (() => void) | undefined;
-  readonly onEdit: () => void;
-  readonly onDelete: () => void;
+  readonly onEdit?: (() => void) | undefined;
+  readonly onDelete?: (() => void) | undefined;
 };
 
 export function UndeliveredStatusLabel({ newThread }: { readonly newThread: boolean }) {
@@ -57,25 +58,33 @@ export function UndeliveredMark({ line }: { readonly line: UndeliveredLine }) {
     ? `${UNDELIVERED_WORDS.NEW_THREAD} · ${UNDELIVERED_WORDS.NOT_DELIVERED}`
     : UNDELIVERED_WORDS.NOT_DELIVERED;
 
+  const label = <UndeliveredStatusLabel newThread={line.newThread} />;
+  const spoken = accessibilityLabel(line.why === "" ? words : `${words}. ${line.why}`);
+
+  if (line.onRetry === undefined && line.onEdit === undefined && line.onDelete === undefined) {
+    return <HStack modifiers={[accessibilityElement("ignore"), spoken]}>{label}</HStack>;
+  }
+
   return (
-    <Menu
-      label={<UndeliveredStatusLabel newThread={line.newThread} />}
-      modifiers={[accessibilityLabel(line.why === "" ? words : `${words}. ${line.why}`)]}
-    >
+    <Menu label={label} modifiers={[spoken]}>
       <Section {...(line.why === "" ? undefined : { title: line.why })}>
         {line.onRetry === undefined ? null : (
           <SwiftUIButton {...actContent(VERB.TRY_AGAIN, GLYPH.RETRY)} onPress={line.onRetry} />
         )}
-        <SwiftUIButton
-          {...actContent(UNDELIVERED_WORDS.EDIT, GLYPH.EDIT_MESSAGE)}
-          onPress={line.onEdit}
-        />
+        {line.onEdit === undefined ? null : (
+          <SwiftUIButton
+            {...actContent(UNDELIVERED_WORDS.EDIT, GLYPH.EDIT_MESSAGE)}
+            onPress={line.onEdit}
+          />
+        )}
       </Section>
-      <SwiftUIButton
-        {...actContent(UNDELIVERED_WORDS.DELETE, GLYPH.DELETE)}
-        role={DELETE_ROLE}
-        onPress={line.onDelete}
-      />
+      {line.onDelete === undefined ? null : (
+        <SwiftUIButton
+          {...actContent(UNDELIVERED_WORDS.DELETE, GLYPH.DELETE)}
+          role={DELETE_ROLE}
+          onPress={line.onDelete}
+        />
+      )}
     </Menu>
   );
 }

@@ -1,11 +1,18 @@
-import type { ShareChat } from "@repo/features/ios-share-chats";
-import { SHARE_PAGE_WORDS, shareSections } from "@repo/features/ios-share-page-model";
+import { type ShareChat, type ShareThread, shareThreadTitle } from "@repo/features/ios-share-chats";
+import {
+  SHARE_PAGE_WORDS,
+  type ShareOpenThread,
+  type SharePicked,
+  sharePickedOf,
+  shareSections,
+} from "@repo/features/ios-share-page-model";
 import {
   SHARE_DESTINATION_KIND,
   type ShareDestination,
   type ShareDestinations,
 } from "@repo/features/ios-share-wire";
 import type { ManagerChatReactionPress } from "@repo/features/manager-chat-live";
+import { CHAT_THREAD_WORDS } from "@repo/features/manager-chat-view";
 import { SIDEBAR_AGENT_HEAD } from "@repo/features/sidebar-agents-model";
 import {
   AskNote,
@@ -25,10 +32,10 @@ import {
   TaskRow,
   useColors,
 } from "@repo/ui-native/share-sheet";
-import { type ComponentType, useEffect, useMemo, useState } from "react";
+import { type ComponentType, useCallback, useEffect, useMemo, useState } from "react";
 import { StyleSheet, View } from "react-native";
 import type { PictureOf } from "../member-pictures.js";
-import { ShareChatPane } from "./share-chat.js";
+import { ShareChatPane, ShareThreadPane } from "./share-chat.js";
 
 const SHARE_PAGE_TEST_ID = {
   FIELD: "share-field",
@@ -73,6 +80,8 @@ function RecipientRow({ row }: { readonly row: Recipient }) {
 }
 
 export interface SharePageBarProps {
+  readonly title: string;
+  readonly onBack: (() => void) | undefined;
   readonly onCancel: () => void;
 }
 
@@ -81,9 +90,9 @@ export interface SharePageProps {
   readonly destinations: ShareDestinations | undefined;
   readonly chats?: ReadonlyMap<string, ShareChat> | undefined;
   readonly failedChats?: ReadonlySet<string> | undefined;
-  readonly onPicked?:
-    | ((place: Pick<ShareDestination, "id" | "kind"> | undefined) => void)
-    | undefined;
+  readonly threadOf: (to: string, root: string) => ShareThread | undefined;
+  readonly onRetryThread: (thread: ShareOpenThread) => void;
+  readonly onPicked: (picked: SharePicked | undefined) => void;
   readonly readerId?: string | undefined;
   readonly pictureOf: PictureOf;
   readonly barRoom?: number | undefined;
@@ -93,10 +102,11 @@ export interface SharePageProps {
   readonly holdsPictures: boolean;
   readonly opening: boolean;
   readonly initialPicks?: readonly string[] | undefined;
+  readonly initialThread?: ShareOpenThread | undefined;
   readonly held?: boolean | undefined;
   readonly sending?: boolean | undefined;
   readonly note?: string | undefined;
-  readonly onSend: (to: string, words: string) => boolean;
+  readonly onSend: (to: string, words: string, thread: string | undefined) => boolean;
   readonly onReact?:
     | ((to: string, press: ManagerChatReactionPress) => Promise<boolean>)
     | undefined;
@@ -107,6 +117,8 @@ export function SharePage(props: SharePageProps) {
   const { Bar, destinations, words, onWords, pills, holdsPictures, note, onSend, onCancel } = props;
   const [typed, setTyped] = useState("");
   const [chosen, setChosen] = useState<{ readonly id: string | undefined }>();
+  const [open, setOpen] = useState(props.initialThread);
+  const closeThread = useCallback(() => setOpen(undefined), []);
   const [held, setHeld] = useState(NO_HELD);
   const [toRoom, setToRoom] = useState(0);
   const colors = useColors();
@@ -115,7 +127,10 @@ export function SharePage(props: SharePageProps) {
   const pick = (id: string | undefined) => {
     if (props.held === true) return false;
     setChosen({ id });
+    setOpen(undefined);
     setTyped("");
+
+    if (id !== undefined) pills.field.current?.focus();
 
     return true;
   };
@@ -148,13 +163,23 @@ export function SharePage(props: SharePageProps) {
   const shownId = picked?.id;
   const shownKind = picked?.kind;
 
-  useEffect(() => {
-    onPicked?.(
-      shownId === undefined || shownKind === undefined
-        ? undefined
-        : { id: shownId, kind: shownKind },
-    );
-  }, [onPicked, shownId, shownKind]);
+  const shown = useMemo(
+    () =>
+      sharePickedOf(
+        shownId === undefined || shownKind === undefined
+          ? undefined
+          : { id: shownId, kind: shownKind },
+        open,
+      ),
+    [shownId, shownKind, open],
+  );
+
+  const thread = shown?.thread;
+
+  const threadRead =
+    picked === undefined || thread === undefined ? undefined : props.threadOf(picked.id, thread);
+
+  useEffect(() => onPicked(shown), [onPicked, shown]);
 
   const heldFor = (
     to: string,
@@ -172,6 +197,19 @@ export function SharePage(props: SharePageProps) {
         };
 
   const listing = typed.trim() !== "";
+
+  const pane = {
+    chat,
+    manager:
+      picked?.kind === SHARE_DESTINATION_KIND.MANAGER
+        ? { name: picked.name, face: picked.face }
+        : undefined,
+    readerId: props.readerId,
+    pictureOf: props.pictureOf,
+    presses: (picked === undefined ? undefined : held.get(picked.id)) ?? NO_PRESSES,
+    onReact: react,
+    bar: toRoom,
+  };
 
   const body = listing ? (
     <Screen>
@@ -206,32 +244,40 @@ export function SharePage(props: SharePageProps) {
         )}
       </RowList>
     </Screen>
-  ) : picked === undefined ? null : (
+  ) : picked === undefined ? null : thread === undefined ? (
     <ShareChatPane
       key={picked.id}
-      chat={chat}
+      {...pane}
       reading={readsChat}
-      manager={
-        picked.kind === SHARE_DESTINATION_KIND.MANAGER
-          ? { name: picked.name, face: picked.face }
-          : undefined
-      }
-      readerId={props.readerId}
-      pictureOf={props.pictureOf}
-      presses={held.get(picked.id) ?? NO_PRESSES}
-      onReact={react}
-      bar={toRoom}
+      onOpenThread={(root) => {
+        if (props.held !== true) setOpen({ to: picked.id, root });
+      }}
+    />
+  ) : (
+    <ShareThreadPane
+      {...pane}
+      root={thread}
+      thread={threadRead}
+      onRetry={() => props.onRetryThread({ to: picked.id, root: thread })}
     />
   );
 
   return (
     <>
-      <Bar onCancel={onCancel} />
+      <Bar
+        title={
+          thread === undefined ? SHARE_PAGE_WORDS.TITLE : shareThreadTitle(chat, thread, threadRead)
+        }
+        onBack={thread === undefined ? undefined : closeThread}
+        onCancel={onCancel}
+      />
       <GlassDock
         bar={
           <Composer
             look={COMPOSER_LOOK.BOX}
-            placeholder={SHARE_PAGE_WORDS.PLACEHOLDER}
+            placeholder={
+              thread === undefined ? SHARE_PAGE_WORDS.PLACEHOLDER : CHAT_THREAD_WORDS.BOX
+            }
             words={words}
             onWords={onWords}
             pills={pills}
@@ -243,7 +289,7 @@ export function SharePage(props: SharePageProps) {
             onSend={
               sending
                 ? undefined
-                : (sent) => (picked === undefined ? false : onSend(picked.id, sent))
+                : (sent) => (picked === undefined ? false : onSend(picked.id, sent, thread))
             }
             testIds={{ field: SHARE_PAGE_TEST_ID.FIELD, add: SHARE_PAGE_TEST_ID.ADD }}
           />

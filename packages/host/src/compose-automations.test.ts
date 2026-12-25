@@ -191,6 +191,12 @@ function fakeService(options: { replaceRefused?: boolean } = {}) {
         Effect.suspend(() => replies.runsAnswered),
         answer("runs", () => replies.runs)(params),
       ),
+    runsDaily: answer("runsDaily", () => ({
+      from: "2026-10-01",
+      to: "2026-10-30",
+      generatedAt: 0,
+      days: [],
+    })),
     workspaceRuns: (params) =>
       Effect.andThen(
         Effect.suspend(() => replies.workspaceRunsAnswered),

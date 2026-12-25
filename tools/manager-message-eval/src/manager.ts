@@ -32,7 +32,7 @@ const MANAGER: Agent = {
   contextWindow: CONTEXT_WINDOW.STANDARD,
   descriptionSnapshot: null,
   prompt: null,
-  repository: "acme/storefront",
+  repository: null,
   branch: null,
   startBranch: null,
   title: MANAGER_NAME,
@@ -54,7 +54,6 @@ const MANAGER: Agent = {
 const STANDING: AgentStanding = {
   agent: Option.some(MANAGER),
   open: new Set([
-    TOOL_GATE.REPOSITORY,
     TOOL_GATE.SANDBOX,
     TOOL_GATE.MANAGER,
     TOOL_GATE.UNMANAGED,

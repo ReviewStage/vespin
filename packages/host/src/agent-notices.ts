@@ -38,6 +38,7 @@ import { SOUND_WHEN, type SoundWhen } from "@repo/settings";
 import type { CompletionSound } from "@repo/wire/app-settings";
 import { Clock, Context, Duration, Effect, FiberHandle, type Scope, Stream } from "effect";
 import type { AppInboxSlice, AppInboxWaitingItem } from "./app-state.js";
+import { defectReported } from "./defect-reported.js";
 import type { ListMove } from "./list-moves.js";
 
 const UNNAMED_PUSHES_KEPT = 2;
@@ -96,6 +97,7 @@ export interface AgentNotice {
 export interface AgentNoticeDoorsSurface {
   post(notice: AgentNotice): void;
   badge(badge: FeedBadge): void;
+  waitingCount(count: number): void;
   chime(sound: CompletionSound): void;
 }
 
@@ -122,6 +124,7 @@ function guardedDoors(
   return {
     post: guarded("post", (notice: AgentNotice) => doors.post(notice)),
     badge: guarded("badge", (badge: FeedBadge) => doors.badge(badge)),
+    waitingCount: guarded("waiting count", (count: number) => doors.waitingCount(count)),
     chime: guarded("chime", (sound: CompletionSound) => doors.chime(sound)),
   };
 }
@@ -260,6 +263,10 @@ function dueBy(now: number): (item: { readonly remindAt?: number | null }) => bo
 
 type InboxAnswered = Pick<AccountInboxAnswer, "items" | "tasks" | "failedRuns">;
 
+function waitingCountAt(answer: InboxAnswered, now: number): number {
+  return answer.items.filter(dueBy(now)).length;
+}
+
 const NOTHING_WAITING: InboxAnswered = { items: [], tasks: [] };
 
 function sameTasks(one: readonly AccountInboxTask[], other: readonly AccountInboxTask[]): boolean {
@@ -328,6 +335,7 @@ export const createAgentNotices = /* @__PURE__ */ Effect.fn("desktop/createAgent
     let focused = false;
     let holder: string | undefined;
     let waiting: AccountInboxAnswer | undefined;
+    let waitingReader: string | undefined;
     let asking: ReadonlySet<string> | undefined;
     let chimedAt: number | undefined;
     let chimedAsking = false;
@@ -514,7 +522,7 @@ export const createAgentNotices = /* @__PURE__ */ Effect.fn("desktop/createAgent
     }
 
     function waitingBadgeAt(answer: InboxAnswered, now: number): FeedBadgeAt {
-      const count = answer.items.filter(dueBy(now)).length;
+      const count = waitingCountAt(answer, now);
       const changesAt = nextDueOf(answer, now);
 
       const badge: FeedBadge =
@@ -571,12 +579,32 @@ export const createAgentNotices = /* @__PURE__ */ Effect.fn("desktop/createAgent
       return rebadge;
     }
 
+    const counting = yield* FiberHandle.make<void>();
+
+    const countAsDue = (answer: InboxAnswered): Effect.Effect<void> =>
+      Effect.gen(function* () {
+        for (;;) {
+          const now = yield* Clock.currentTimeMillis;
+          doors.waitingCount(waitingCountAt(answer, now));
+          const changesAt = nextDueOf(answer, now);
+
+          if (changesAt === undefined) return;
+          yield* Effect.sleep(Duration.millis(changesAt - now));
+        }
+      });
+
     function observeWaiting(
       read: AccountInboxAnswer & { readonly kept?: true },
     ): Effect.Effect<void> {
       const answer = waitingOnAccount(read, dependencies.accountId());
 
-      if (read.kept !== true) observeAsking(answer);
+      if (read.kept === true) return observeAnswer(answer);
+      observeAsking(answer);
+
+      return Effect.andThen(FiberHandle.run(counting, countAsDue(answer)), observeAnswer(answer));
+    }
+
+    function observeAnswer(answer: AccountInboxAnswer): Effect.Effect<void> {
       const was = waiting;
 
       if (was?.cursor === answer.cursor && was.items.length === answer.items.length) {
@@ -627,23 +655,23 @@ export const createAgentNotices = /* @__PURE__ */ Effect.fn("desktop/createAgent
       Effect.suspend(() => {
         waiting = undefined;
         asking = undefined;
-        const letGo = publishWaiting(NOTHING_WAITING);
+
+        if (waitingReader !== undefined) doors.waitingCount(0);
+        waitingReader = reader;
+
+        const letGo = Effect.andThen(FiberHandle.clear(counting), publishWaiting(NOTHING_WAITING));
 
         if (reader === undefined) return letGo;
 
         const look = (answer: AgentAccountInboxAnswerView) =>
-          Effect.catchDefect(
+          defectReported(
             Effect.suspend(() => {
               if (dependencies.signedInAs() !== reader || "failure" in answer) return Effect.void;
 
               return observeWaiting(answer);
             }),
-            (defect) =>
-              Effect.sync(() =>
-                report(
-                  `the inbox answer could not be noted: ${defect instanceof Error ? defect.message : String(defect)}`,
-                ),
-              ),
+            "the inbox answer could not be noted",
+            report,
           );
 
         return Effect.andThen(letGo, Stream.runForEach(dependencies.followAccountInbox(), look));
@@ -828,35 +856,27 @@ export const createAgentNotices = /* @__PURE__ */ Effect.fn("desktop/createAgent
 
     yield* Effect.forkScoped(
       Stream.runForEach(dependencies.inboxFeed, (next) =>
-        Effect.catchDefect(
+        defectReported(
           Effect.suspend(() => {
             feed = next;
 
             return rebadge;
           }),
-          (defect) =>
-            Effect.sync(() =>
-              report(
-                `the Inbox feed could not be counted: ${defect instanceof Error ? defect.message : String(defect)}`,
-              ),
-            ),
+          "the Inbox feed could not be counted",
+          report,
         ),
       ),
     );
     yield* Effect.forkScoped(
       Stream.runForEach(dependencies.remindsLater ? dependencies.later : Stream.never, (next) =>
-        Effect.catchDefect(
+        defectReported(
           Effect.suspend(() => {
             later = next;
 
             return rebadge;
           }),
-          (defect) =>
-            Effect.sync(() =>
-              report(
-                `the Later items could not be watched: ${defect instanceof Error ? defect.message : String(defect)}`,
-              ),
-            ),
+          "the Later items could not be watched",
+          report,
         ),
       ),
     );

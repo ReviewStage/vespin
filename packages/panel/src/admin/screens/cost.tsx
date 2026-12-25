@@ -17,11 +17,9 @@ import {
   type DataTableColumns,
   DataTableSkeleton,
 } from "@repo/ui/data-table";
-import { useQuery } from "@tanstack/react-query";
 import { useMemo } from "react";
 import { AccountCell, AccountCellSkeleton } from "../accounts-table/accounts-table.js";
-import { useAdminDoors } from "../admin-doors.js";
-import { adminCostQuery, useAdminSignOut } from "../admin-queries.js";
+import { adminCostQuery, useAdminRead, useAdminSignOut } from "../admin-queries.js";
 import {
   type AdminRosterChoice,
   type AdminScreenShell,
@@ -288,9 +286,8 @@ export function CostScreen({
   AdminWindowChoice & {
     onOpenAccount: (id: string) => void;
   }): React.JSX.Element {
-  const { reads, gate } = useAdminDoors();
   const query = windowedReadQuery(hideAdmins, windowDays);
-  const read = useQuery({ ...adminCostQuery(reads, query), enabled: !gate.heldAtGate?.() });
+  const { read, gate } = useAdminRead((reads) => adminCostQuery(reads, query));
   const withdraw = useAdminSignOut(onSignOut);
   const signOut = () => withdraw.mutate();
 

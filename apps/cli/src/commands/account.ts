@@ -1,16 +1,17 @@
 import { pasteBackConsent } from "@repo/credentials";
-import { type CliAccountFailed, cliIdentity, cliSignIn, cliSignOut } from "@repo/credentials/cli";
+import { cliIdentity, cliSignIn, cliSignOut } from "@repo/credentials/cli";
 import { loopbackConsent } from "@repo/credentials/node";
 import { PRODUCT_NAME } from "@repo/features/product-name";
 import { Effect, type Stdio, type Terminal } from "effect";
 import { Command, Flag } from "effect/cli";
 import { openInBrowser } from "../browser.js";
-import { answer, CommandFailed, note, readLine } from "../output.js";
+import { answer, note, readLine } from "../output.js";
 import {
   accountBaseUrl,
   accountClient,
   askService,
   CREDENTIAL_SOURCE,
+  commandFailed,
   serviceOrigin,
   session,
   storeFor,
@@ -20,10 +21,6 @@ const PASTE_BACK = {
   SHOW: `Open this address in a browser, sign in to ${PRODUCT_NAME}, and copy the address the browser ends on (it will not load):`,
   PROMPT: "Paste that address here:",
 } as const;
-
-function commandFailed(failed: CliAccountFailed): CommandFailed {
-  return new CommandFailed({ exit: failed.exit, message: failed.message });
-}
 
 function shown(line: string): void {
   process.stderr.write(`${line}\n`);

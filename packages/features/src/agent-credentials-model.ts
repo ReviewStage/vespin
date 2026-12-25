@@ -12,7 +12,6 @@ import {
   type PastedKeyKind,
   type PastedKeyRejection,
   PLAN_NAME,
-  PLAN_STOP_AT,
   PROVIDER_KEY_KIND,
   PROVIDER_KEY_PROVIDER,
   PROVIDER_KEY_REJECTION,
@@ -148,7 +147,6 @@ export const CREDENTIAL_WORDS = {
   CAPPED_WORDS: "Agents move on to your next plan once its 5-hour or weekly usage reaches this.",
   NO_CAP_WORDS:
     "No cap. Agents use this plan up to its usage limit, including any usage credits you've turned on.",
-  STOP_AT_INVALID: "Enter a whole number from 1 to 100.",
   SAVE: "Save",
   SAVING: "Saving",
   STOPS_AT: "Stops at",
@@ -174,10 +172,14 @@ export const CREDENTIAL_WORDS = {
   PASTE_TOKEN: "Paste the token it prints",
   CREATE_KEY: "Create an API key",
   PASTE_KEY: "Paste the key",
+  RUN_THEN_PASTE: "Run in a terminal, then paste the token",
+  TOKEN: "Token",
+  KEY: "Key",
+  ANTHROPIC_KEY_CHECK: `${PRODUCT_NAME} sends Anthropic a small request to check the key.`,
   AUTH_TOKEN: "Auth token",
   BASE_URL: "Custom base URL",
+  BASE_URL_OPTIONAL: "Custom base URL (optional)",
   ENDPOINT_BASE_URL: "Base URL",
-  ENTER_BASE_URL: "Enter your endpoint's base URL",
   BASE_URL_EXAMPLE: "https://gateway.example.com",
   BASE_URL_INVALID: "Enter an http or https address.",
   SETUP_TOKEN_COMMAND: "claude setup-token",
@@ -332,17 +334,6 @@ function stopAtLabel(percent: number): string {
   return `${String(percent)}%`;
 }
 
-export function stopAtTyped(typed: string): number | undefined {
-  const trimmed = typed.trim().replace(/%$/u, "").trim();
-
-  if (!/^\d+$/u.test(trimmed)) return undefined;
-  const percent = Number(trimmed);
-
-  return percent >= PLAN_STOP_AT.MIN_PERCENT && percent <= PLAN_STOP_AT.MAX_PERCENT
-    ? percent
-    : undefined;
-}
-
 export function planStopWords(plan: SubscriptionKeySummary, now: number): string | undefined {
   if (plan.stopAtPercent === undefined) return undefined;
   const at = stopAtLabel(plan.stopAtPercent);
@@ -482,13 +473,19 @@ export function pastedKeyRejectionWords(
     : keyRejectionWords(target.provider, PROVIDER_KEY_REJECTION.INVALID);
 }
 
+export const CHATGPT_SECURITY_SETTINGS_URL = "https://chatgpt.com/settings/security";
+
 export const CHATGPT_DEVICE_WORDS = {
-  TURN_ON: "In ChatGPT Settings → Security, turn on device code authorization for Codex",
+  NOT_WORKING: "Not working?",
+  SETTINGS_SECURITY: "ChatGPT Settings → Security",
+  TURN_ON_BEFORE: "Turn on device code authorization for Codex in ",
+  TURN_ON_AFTER: ".",
   TURN_ON_HINT:
-    "If you don't see this option, ask your workspace admin to enable device code authentication for Codex CLI",
+    "If you don't see this option, ask your workspace admin to enable device code authentication for Codex CLI.",
   CODE: "Code",
-  ENTER_CODE:
-    "Sign in with your Codex account, select your workspace if prompted, and enter the code:",
+  ENTER_CODE_ON: "Enter it on ",
+  SIGN_IN_PAGE: "OpenAI's sign-in page",
+  CHOOSE_WORKSPACE: "If OpenAI asks for a workspace, select yours.",
   VERIFICATION_PAGE: "Open the verification page",
   WAITING: "Waiting for Codex",
   GETTING_CODE: "Getting a code",

@@ -107,7 +107,7 @@ function openItems<Item extends InboxRow>(items: readonly Item[]): readonly Item
   return items.filter((item) => item.status === INBOX_STATUS.OPEN);
 }
 
-export function deckCardAsk<Holder, Item extends InboxRow>(
+function deckCardAsk<Holder, Item extends InboxRow>(
   card: DeckCard<Holder, Item>,
 ): string | undefined {
   const asks = openItems(deckCardItems(card)).flatMap((item) => item.digest.openAsks);

@@ -8,8 +8,11 @@ import { user } from "../../schemas/auth.js";
 import { getTestDB } from "../../testing/index.js";
 import {
   addCustomMcpServer,
+  beginCustomMcpSignIn,
   keepCustomMcpTools,
+  listConnectedCustomMcpServers,
   listCustomMcpServers,
+  readConnectedCustomMcpServer,
   readCustomMcpServer,
   removeCustomMcpServer,
   renameCustomMcpServer,
@@ -99,6 +102,37 @@ it.layer(getTestDB())("a member's own MCP servers", (it) => {
       expect(yield* readCustomMcpServer(dean, "tracker")).toEqual(before);
       expect(yield* renameCustomMcpServer(dean, held.id, { name: "docs", at })).toBe(true);
       expect(yield* readCustomMcpServer(dean, "docs")).toEqual({ ...before, name: "docs" });
+    }),
+  );
+
+  it.effect("each member's agents reach only that member's connected servers", () =>
+    Effect.gen(function* () {
+      const [dean, charles] = [yield* openAccount, yield* openAccount];
+      yield* addCustomMcpServer(serverOf(dean, "tracker", 1));
+      yield* addCustomMcpServer(serverOf(charles, "docs", 1));
+
+      expect((yield* listConnectedCustomMcpServers(dean)).map((each) => each.name)).toEqual([
+        "tracker",
+      ]);
+      expect(yield* readConnectedCustomMcpServer(charles, "tracker")).toBeUndefined();
+    }),
+  );
+
+  it.effect("each member begins a sign-in only on their own server", () =>
+    Effect.gen(function* () {
+      const [dean, charles] = [yield* openAccount, yield* openAccount];
+
+      const held = {
+        ...serverOf(dean, "tracker", 1),
+        auth: CUSTOM_MCP_AUTH.OAUTH,
+        status: CUSTOM_MCP_STATUS.SIGN_IN,
+      };
+
+      yield* addCustomMcpServer(held);
+      const signIn = { state: randomUUID(), sealed: held.sealed, at: new Date(2) };
+
+      expect(yield* beginCustomMcpSignIn(charles, held.id, signIn)).toBe(false);
+      expect(yield* beginCustomMcpSignIn(dean, held.id, signIn)).toBe(true);
     }),
   );
 

@@ -2,6 +2,7 @@ import { WORKSPACE_CALL_FAILURE } from "@repo/features";
 import type { FailureFacts } from "@repo/features/failure-facts";
 import { type LIVE_READ, LIVE_SIGNED_OUT } from "@repo/features/live-wire";
 import {
+  WORKSPACE_SANDBOX_MOVED_READ,
   type WorkspaceSandboxMoved,
   type WorkspaceSandboxMovedLiveAnswer,
   workspaceSandboxMovedOfLive,
@@ -211,6 +212,7 @@ export function workspaceSandbox(
                 "failure" in sealed ? pushedFailure(sealed, stands()) : sealed,
               )
             : Effect.succeed({ ...LIVE_SIGNED_OUT, gone: true }),
+        rows: WORKSPACE_SANDBOX_MOVED_READ.rows,
         decode: workspaceSandboxMovedOfLive,
         publish: (now) =>
           Effect.suspend(() => {

@@ -1,10 +1,11 @@
 import type { DatabaseServices } from "@repo/database/core/query";
+import { memberDb } from "@repo/database/core/scoped-db";
 import type { AttachmentBody } from "@repo/database/models/attachment-body";
 import {
   type CommentThreadHome,
-  readCommentedPicture,
   readCommentThreadFile,
-} from "@repo/database/models/description-comments";
+} from "@repo/database/models/comment-threads";
+import { readCommentedPicture } from "@repo/database/models/media-comments";
 import {
   AGENT_ATTACHMENT_TYPE,
   AGENT_BOUNDS,
@@ -73,7 +74,11 @@ function attachmentOf(
   room: number,
 ) {
   return Effect.gen(function* () {
-    const found = yield* readCommentThreadFile(userId, file.attachmentId, home.workspaceId);
+    const found = yield* readCommentThreadFile(
+      yield* memberDb(userId),
+      file.attachmentId,
+      home.workspaceId,
+    );
 
     if (Option.isNone(found)) return Option.none<AgentAttachment>();
 
@@ -106,7 +111,7 @@ function pictureOf(
   room: number,
 ) {
   return Effect.gen(function* () {
-    const found = yield* readCommentedPicture(userId, id, home.workspaceId);
+    const found = yield* readCommentedPicture(yield* memberDb(userId), id, home.workspaceId);
 
     if (Option.isNone(found)) return Option.none<AgentAttachment>();
     const mediaType = agentAttachmentTypeOf(found.value.contentType);

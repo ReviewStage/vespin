@@ -1,4 +1,5 @@
 import type { DatabaseServices, StoreFailure } from "@repo/database/core/query";
+import { memberDb } from "@repo/database/core/scoped-db";
 import { listPublishedAgentsById, taskNamesOf } from "@repo/database/models/agent-store";
 import { taskIdOfNumber } from "@repo/database/models/task-number-store";
 import { type FoundPage, readPageById } from "@repo/database/models/task-pages";
@@ -10,7 +11,7 @@ import { Effect, Option, Schema } from "effect";
 import { listMembers } from "../accounts/workspace-members.js";
 import { wireUuidSchema } from "../core.js";
 import {
-  type AnswerReach,
+  type AgentViewer,
   answerableTaskIds,
   privateToAnother,
   publicOrOwnAgentIds,
@@ -26,7 +27,7 @@ import {
 export interface MentionPlace {
   readonly task: Task | undefined;
   readonly workspaceId: string;
-  readonly reach: AnswerReach | undefined;
+  readonly viewer: AgentViewer | undefined;
 }
 
 const uuidOf = Schema.decodeUnknownOption(wireUuidSchema);
@@ -36,7 +37,7 @@ const readPages = (userId: string, place: MentionPlace, named: readonly string[]
     const read = new Map<string, FoundPage>();
 
     for (const pageId of named.flatMap((id) => Option.toArray(uuidOf(id)))) {
-      const page = yield* readPageById(userId, pageId, undefined);
+      const page = yield* readPageById(yield* memberDb(userId), pageId, undefined);
 
       if (Option.isSome(page) && page.value.workspaceId === place.workspaceId) {
         read.set(pageId, page.value);
@@ -51,8 +52,8 @@ const readPages = (userId: string, place: MentionPlace, named: readonly string[]
       home?.kind === PAGE_OWNER.AGENT ? [home.agentId] : [],
     );
 
-    const reachedTasks = yield* answerableTaskIds(place.reach, userId, taskIds);
-    const reachedAgents = yield* publicOrOwnAgentIds(place.reach, agentIds);
+    const reachedTasks = yield* answerableTaskIds(place.viewer, taskIds);
+    const reachedAgents = yield* publicOrOwnAgentIds(place.viewer, agentIds);
 
     const reached = (home: PageOwner | null) =>
       home === null ||
@@ -75,7 +76,7 @@ const readAgents = (userId: string, place: MentionPlace, named: readonly string[
 
     const standing = read.filter(
       ({ agent }) =>
-        agent.organizationId === place.workspaceId && !privateToAnother(place.reach, agent),
+        agent.organizationId === place.workspaceId && !privateToAnother(place.viewer, agent),
     );
 
     const tasks = yield* taskNamesOf(
@@ -116,7 +117,7 @@ const readNumberedTasks = (userId: string, words: string) =>
     const found = new Map<string, Map<number, string>>();
 
     for (const { workspace, number } of numberedTasksIn(words)) {
-      const taskId = yield* taskIdOfNumber(userId, workspace, number);
+      const taskId = yield* taskIdOfNumber(yield* memberDb(userId), workspace, number);
 
       if (Option.isNone(taskId)) continue;
       const numbers = found.get(workspace) ?? new Map<number, string>();

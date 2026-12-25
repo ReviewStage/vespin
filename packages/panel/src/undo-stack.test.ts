@@ -87,7 +87,6 @@ test("⌘Z leaves a pin taken back since, on another Mac, as it stands, and send
 
 const PIN_WRITE = {
   words: "Task pinned",
-  unmasked: () => true,
   kind: ACT_KIND.TASKS_PIN,
   read: (_rows, taskId) => taskId,
   act: (send, taskId) => send({ taskId, pinned: true }),
@@ -120,7 +119,6 @@ function takeBackWrite(
   return {
     words: (itemId) => `Resolved ${itemId}`,
     glyph: () => createElement("span"),
-    unmasked: () => true,
     act: (_doors, itemId) => Promise.resolve(sent.push(`act ${itemId}`)),
     undo: (_doors, itemId) => {
       const at = sent.push(`undo ${itemId}`);
@@ -217,7 +215,6 @@ function marking(readNow: (itemId: string) => Promise<boolean | undefined>) {
     holds: (now, wanted) => now.unread === wanted.unread,
     kind: ACT_KIND.AGENTS_INBOX_READ_STATE,
     send: (send, itemId, { unread }) => send({ itemId, unread }).then(() => ({ kept: true })),
-    unmasked: true,
     surface: FAILURE_SURFACE.INBOX_MARK,
   } satisfies RowWrite<
     Marks,

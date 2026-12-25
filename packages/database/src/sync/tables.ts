@@ -208,6 +208,7 @@ export const agentSync = defineSyncTable(agentTable, {
     agentTable.managerTemplate,
     agentTable.sandboxProvider,
     agentTable.allowedServers,
+    agentTable.runnerLaunchedAt,
   ],
   log: LOG.EVERY,
 });
@@ -320,7 +321,10 @@ export const voiceCallSync = defineSyncTable(voiceCallTable, {
 });
 
 export const agentMessageReactionSync = defineSyncTable(agentMessageReaction, {
-  topics: [{ kind: TOPIC.AGENT, column: agentMessageReaction.senderAgentId }],
+  topics: [
+    { kind: TOPIC.AGENT, column: agentMessageReaction.senderAgentId },
+    { kind: TOPIC.AGENT, column: agentMessageReaction.reactorAgentId },
+  ],
 });
 
 export const managerChatReactionSync = defineSyncTable(managerChatReaction, {
@@ -473,6 +477,7 @@ export const githubApprovalRequestSync = defineSyncTable(githubApprovalRequest, 
 
 export const githubInstallationSync = defineSyncTable(githubInstallation, {
   topics: [{ kind: TOPIC.WORKSPACE, column: githubInstallation.organizationId }],
+  ignore: [githubInstallation.appChecksCarriedAt],
 });
 
 export const githubPersonalTokenSync = defineSyncTable(githubPersonalToken, {

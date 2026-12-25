@@ -31,7 +31,7 @@ import {
   orStoreRefusal,
   startRefusalWords,
 } from "../agent-tools.js";
-import { answerReachOf } from "../answer-reach.js";
+import { viewerOf } from "../answer-reach.js";
 import { calledId } from "../called-id.js";
 import { PROPOSE_INPUT, proposalCardPosted } from "../proposal-cards.js";
 import { assigneeIdOf, memberLinkWrittenSchema } from "../task-assignee.js";
@@ -103,8 +103,7 @@ const CREATE_MANAGER_INPUT = Schema.Struct({
       Schema.Array(memberLinkWrittenSchema).check(Schema.isMaxLength(MANAGER_BOUNDS.MAX_MEMBERS)),
       "Makes it private: the workspace members who can open it beside the member who started you, " +
         `each by their mention link or userId as ${AGENT_TOOL.LIST_WORKSPACE_MEMBERS} answers it; ` +
-        "empty for that member alone. Left out, everyone in the workspace can open it. A private " +
-        "Manager can't be made public.",
+        "empty for that member alone. Left out, everyone in the workspace can open it.",
     ),
   ),
   fromMessage: FROM_MESSAGE_INPUT,
@@ -191,7 +190,7 @@ function managerAskedOf(
     return Result.fail(agentToolRejected(CREATE_MANAGER_REFUSAL.NOT_MANAGER));
   }
 
-  return made.privateTo !== undefined && answerReachOf(calling)?.seesPrivate === false
+  return made.privateTo !== undefined && viewerOf(calling)?.side.seesPrivate === false
     ? Result.fail(agentToolRejected(CREATE_MANAGER_REFUSAL.SHARED_CALLER))
     : Result.succeed(made);
 }

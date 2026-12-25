@@ -39,6 +39,7 @@ import type { ConversationTarget } from "@repo/database/models/writer";
 import { BOOT_STEP } from "@repo/features/agent-boot";
 import { AGENT_KIND, AGENT_MACHINE } from "@repo/features/agent-wire";
 import { CHECKOUT_IDENTITY_SCRIPT, checkoutIdentityEnv } from "@repo/features/checkout-identity";
+import { shellQuoted } from "@repo/features/shell-quote";
 import { MAX_MEDIA_FILE_BYTES, streamableMp4 } from "@repo/features/video-signature";
 import {
   CLOUD_SETUP_SCRIPT,
@@ -46,11 +47,8 @@ import {
 } from "@repo/features/workspace-sandbox-setup-wire";
 import {
   type CommandAsk,
-  type CommandRun,
-  ENDED_STATUSES,
   type OpenedSandbox,
   SANDBOX_GIT_CREDENTIAL,
-  SANDBOX_STATUS,
   Sandbox,
   type SandboxFile,
   type SandboxPlanLimit,
@@ -59,7 +57,7 @@ import {
   type SandboxService,
   SandboxUnavailable,
   scrubbedOutput,
-  UP_STATUSES,
+  sudoCommand,
 } from "@repo/sandbox";
 import type { SandboxVcpus } from "@repo/wire";
 import {
@@ -78,7 +76,7 @@ import {
 } from "effect";
 import { AfterResponse, afterResponse } from "../../http/after-response.js";
 import { logStoreFailure } from "../../http/store-failure.js";
-import { logBlobStoreFailure } from "../../storage/blob-store.js";
+import { isBlobStoreUnconfigured, logBlobStoreFailure } from "../../storage/blob-store.js";
 import { agentRepositoryCopyStarted, copiesInBackground } from "../agent-repository-copy.js";
 import {
   type AgentSandbox,
@@ -98,15 +96,18 @@ import {
 } from "../agent-sandbox-open.js";
 import { AGENT_USER_SUDO, agentUserCommand } from "../agent-user-command.js";
 import { AgentImage, type AgentSnapshotSource, type ImageFile } from "../coder-host/agent-image.js";
+import { keptFailureWords } from "../coder-host/agent-log.js";
 import { CODER } from "../coder-host/bounds.js";
 import {
   type AgentCheckoutPlan,
   type AgentRepositoryRead,
+  agentBootCheckout,
   agentCheckoutPlan,
   agentGitHubCredential,
   agentRepositoryRead,
+  bootCheckoutFellBack,
+  bootCheckoutRefused,
   CheckoutRefused,
-  claimAgentCheckout,
   cloneAgentRepository,
   finishCheckoutWith,
   openWorkingFolder,
@@ -118,6 +119,7 @@ import { carriesSourceWork } from "../coder-host/source-missed.js";
 import { ownDriveReleased } from "../drive-era.js";
 import {
   boxRunnerEnv,
+  cloneCommandEnv,
   githubCommandEnv,
   githubHeaderFiles,
   githubSecrets,
@@ -127,10 +129,11 @@ import { launchSeedLost, launchSeedOf } from "../host-workspace-seed.js";
 import { BURN_LAYOUT } from "../recording-burn.js";
 import { REPOSITORY_SANDBOX_CONTRACT } from "../repository-sandbox-contract.js";
 import {
+  bootCheckoutScript,
+  CHECKOUT_SOURCE,
+  type CheckoutSource,
   GROUP_WRITES,
   REPOSITORY_REFUSAL,
-  type RepositorySandbox,
-  runInSandbox,
 } from "../repository-shell.js";
 import {
   boxGitCredential,
@@ -175,8 +178,10 @@ import {
   type MachinePlace,
   type MachineRunning,
   PHONE_COPY,
-  type RecordedRunner,
+  RUNNER_ABSENCE,
   RUNNER_RECORD,
+  type RunnerAbsence,
+  type RunnerDigests,
   type RunnerHandle,
   type RunnerMark,
   type RunnerRecord,
@@ -184,42 +189,48 @@ import {
 } from "./agent-machine.js";
 import { runsInCloudSandbox, runsOnHostVm } from "./in-sandbox.js";
 import { LAUNCH_STEP, launchStepsSummed, launchStepTimed } from "./launch-steps.js";
-import {
-  copyUploaded,
-  phoneAudioAsk,
-  phoneAudioOf,
-  phoneAudioUploadAsk,
-  phoneVideoAsk,
-  phoneVideoOf,
-  phoneVideoUploadAsk,
-} from "./phone-video.js";
+import { copyUploaded, phoneAudioUploadAsk, phoneVideoUploadAsk } from "./phone-video.js";
 import {
   burnComparisonAsk,
-  burnComparisonMp4Ask,
   burnComparisonMp4UploadAsk,
   burnedComparisonSizesOf,
   burnedGifOf,
-  burnedMp4Of,
   burnRecordingGifAsk,
-  burnRecordingMp4Ask,
   burnRecordingMp4UploadAsk,
   validBurnedGifBytes,
 } from "./recording-burn-script.js";
 import {
+  BOOT_BOUND,
+  BOOT_STAGE,
+  bootFailedOf,
+  bootStepsLogged,
+  bootstrapFile,
+  checkoutCommand,
+  landedThenRoot,
+} from "./sandbox-bootstrap.js";
+import {
   HOST_NAMED_WORKSPACE_TO_AGENT,
   handoverWarned,
+  NEW_BOX_HANDOVER_SCRIPT,
   repositorySandboxOver,
   SAFE_DIRECTORY_DECLARED,
   type SandboxRunner,
   WORKSPACE_OPENED_TO_AGENT,
 } from "./sandbox-checkout.js";
+import {
+  DOWN_CAUSE,
+  hasEnded,
+  listedState,
+  SANDBOX_KNOWN,
+  type SandboxState,
+  servingSession,
+} from "./sandbox-state.js";
 import { fileProbeOf, probeFileAsk, uploadFileAsk } from "./sandbox-upload.js";
 import {
   fetchesMissed,
   fetchFileAsk,
   fileFetched,
   fileFetches,
-  isBlobStoreUnconfigured,
   withStagedFiles,
 } from "./stored-file-fetch.js";
 
@@ -253,6 +264,7 @@ export const SANDBOX_LAYOUT: MachineLayout = {
   diskSessions: false,
   permissionModes: true,
   fetchesFiles: true,
+  fileImages: true,
 };
 
 const HOST_VM_LAYOUT: MachineLayout = {
@@ -265,6 +277,8 @@ const RUNNER_SCRIPT = `${RUNNER_DIRECTORY}/${RUNNER_UNIT.BUNDLE}`;
 const RUNNER_UPLOAD = "/tmp/agent-runner";
 
 const RUNNER_UPLOAD_MODE = 0o644;
+
+const NO_SKILLS: Effect.Effect<readonly SandboxFile[]> = Effect.succeed([]);
 
 const RUNNER_UPLOADS = Object.values(RUNNER_UNIT).map((name) => `${RUNNER_UPLOAD}/${name}`);
 
@@ -337,18 +351,25 @@ type StandingHostName = (typeof STANDING_HOST_NAME)[keyof typeof STANDING_HOST_N
 
 const RUNNER_DIGEST_LINE = /^([0-9a-f]{64}) [ *](.+)$/u;
 
-function runnerStanding(files: readonly ImageFile[], listed: CommandRun): boolean {
-  if (listed.exitCode !== 0 || files.length === 0) return false;
+function runnerDigestsIn(listing: string): RunnerDigests {
   const standing = new Map<string, string>();
 
-  for (const line of listed.stdout.split("\n")) {
+  for (const line of listing.split("\n")) {
     const found = RUNNER_DIGEST_LINE.exec(line.trim());
 
     if (found?.[1] !== undefined && found[2] !== undefined) standing.set(found[2], found[1]);
   }
 
-  return files.every(
-    (file) => standing.get(file.name) === createHash("sha256").update(file.contents).digest("hex"),
+  return standing;
+}
+
+function runnerStanding(files: readonly ImageFile[], standing: RunnerDigests): boolean {
+  return (
+    files.length > 0 &&
+    files.every(
+      (file) =>
+        standing.get(file.name) === createHash("sha256").update(file.contents).digest("hex"),
+    )
   );
 }
 
@@ -388,7 +409,7 @@ const READIED_UNFORGOTTEN = "the sandbox's readied runner could not be forgotten
 
 const readiedForgotten = (session: string, name: string) =>
   forgetSessionSandboxReadied(session, name).pipe(
-    Effect.mapError(() => new SandboxUnavailable({ detail: READIED_UNFORGOTTEN })),
+    Effect.mapError(() => new SandboxUnavailable({ retryable: true, detail: READIED_UNFORGOTTEN })),
   );
 
 const checkoutRecorded = (place: MachinePlace) =>
@@ -412,7 +433,9 @@ const CHECKOUT_UNFORGOTTEN = "the sandbox's finished checkout could not be forgo
 
 const checkoutForgotten = (session: string, name: string) =>
   forgetSessionSandboxCheckedOut(session, name).pipe(
-    Effect.mapError(() => new SandboxUnavailable({ detail: CHECKOUT_UNFORGOTTEN })),
+    Effect.mapError(
+      () => new SandboxUnavailable({ retryable: true, detail: CHECKOUT_UNFORGOTTEN }),
+    ),
   );
 
 const WORKING_FOLDER_MADE = `sudo ${AGENT_USER_SUDO.join(" ")} -- mkdir -p ${CODER.CHECKOUT_PATH}`;
@@ -445,13 +468,21 @@ const SETUP_FILE = {
 const SETUP_RAN_MARK = `${DRIVE_STATE_FOLDER}/setup-ran`;
 
 function setupRunScript(preserved: readonly string[]): string {
-  const sudo = preserved.length === 0 ? "sudo -n" : `sudo -n --preserve-env=${preserved.join(",")}`;
+  const installed = sudoCommand(["-n"], preserved, [
+    "bash",
+    "-e",
+    "-o",
+    "pipefail",
+    SETUP_FILE.INSTALL,
+  ])
+    .map(shellQuoted)
+    .join(" ");
 
   return [
     GROUP_WRITES,
     `: > ${REPOSITORY_SANDBOX_CONTRACT.PATH.SETUP_LOG}`,
     "status=0",
-    `if [ -f ${SETUP_FILE.INSTALL} ]; then echo "--- install script" >> ${REPOSITORY_SANDBOX_CONTRACT.PATH.SETUP_LOG}; (cd ${REPOSITORY_SANDBOX_CONTRACT.PATH.WORKSPACE} && ${sudo} bash -e -o pipefail ${SETUP_FILE.INSTALL}) >> ${REPOSITORY_SANDBOX_CONTRACT.PATH.SETUP_LOG} 2>&1 || status=$?; echo "${SETUP_EXIT_MARK} ${CLOUD_SETUP_SCRIPT.INSTALL} $status" >&2; fi`,
+    `if [ -f ${SETUP_FILE.INSTALL} ]; then echo "--- install script" >> ${REPOSITORY_SANDBOX_CONTRACT.PATH.SETUP_LOG}; (cd ${REPOSITORY_SANDBOX_CONTRACT.PATH.WORKSPACE} && ${installed}) >> ${REPOSITORY_SANDBOX_CONTRACT.PATH.SETUP_LOG} 2>&1 || status=$?; echo "${SETUP_EXIT_MARK} ${CLOUD_SETUP_SCRIPT.INSTALL} $status" >&2; fi`,
     `if [ "$status" -eq 0 ] && [ -f ${SETUP_FILE.REPOSITORY} ] && [ ! -e ${SETUP_RAN_MARK} ]; then echo "--- setup script" >> ${REPOSITORY_SANDBOX_CONTRACT.PATH.SETUP_LOG}; bash -e -o pipefail ${SETUP_FILE.REPOSITORY} >> ${REPOSITORY_SANDBOX_CONTRACT.PATH.SETUP_LOG} 2>&1 || status=$?; echo "${SETUP_EXIT_MARK} ${CLOUD_SETUP_SCRIPT.SETUP} $status" >&2; if [ "$status" -eq 0 ]; then mkdir -p ${DRIVE_STATE_FOLDER} && : > ${SETUP_RAN_MARK}; fi; fi`,
     `echo "--- exit $status" >> ${REPOSITORY_SANDBOX_CONTRACT.PATH.SETUP_LOG}`,
     'exit "$status"',
@@ -600,7 +631,46 @@ function snapshotUnusable(failure: { readonly _tag: string }): boolean {
 interface AgentCheckoutReads {
   readonly agent: WithRepository<Agent>;
   readonly read: AgentRepositoryRead;
-  readonly setup: Effect.Effect<SandboxSetup | undefined>;
+}
+
+interface BoxBoot {
+  readonly runner: readonly ImageFile[];
+  readonly skills: readonly SandboxFile[];
+  readonly setup: SandboxSetup | undefined;
+  readonly credential: RepositoryCredential | undefined;
+  readonly plan: AgentCheckoutPlan | undefined;
+}
+
+function runnerFilesOf(runner: readonly ImageFile[]): readonly SandboxFile[] {
+  return runner.map((file) => ({
+    path: `${RUNNER_UPLOAD}/${file.name}`,
+    contents: file.contents,
+    mode: RUNNER_UPLOAD_MODE,
+  }));
+}
+
+function setupFilesOf(setup: SandboxSetup | undefined): readonly SandboxFile[] {
+  const encoder = new TextEncoder();
+
+  return [
+    { path: SETUP_FILE.INSTALL, script: setup?.install },
+    { path: SETUP_FILE.REPOSITORY, script: setup?.repository },
+  ].flatMap(({ path, script }) =>
+    script === undefined ? [] : [{ path, contents: encoder.encode(script), mode: 0o644 }],
+  );
+}
+
+function checkoutSourceOf(attempt: CreateAttempt, read: AgentRepositoryRead): CheckoutSource {
+  if (attempt.from === CREATED_FROM.IMAGE) return { kind: CHECKOUT_SOURCE.ORIGIN };
+
+  if (attempt.from !== CREATED_FROM.WORKSPACE) return { kind: CHECKOUT_SOURCE.SNAPSHOT };
+  const folder = workspaceFolderOf(read.fullName);
+
+  return {
+    kind: CHECKOUT_SOURCE.WORKSPACE,
+    folder,
+    heldAt: attempt.drive === undefined ? folder : `${attempt.drive.at}/${folder}`,
+  };
 }
 
 function markOf(record: AgentRunnerRecord): RunnerMark {
@@ -648,25 +718,42 @@ function recordedIn(
     : writeAgentRunnerRecord(place.userId, place.session, stored);
 }
 
+function absenceIn(state: SandboxState, running: string): RunnerAbsence | undefined {
+  switch (state.kind) {
+    case SANDBOX_KNOWN.UNKNOWN:
+      return RUNNER_ABSENCE.SANDBOX_UNKNOWN;
+    case SANDBOX_KNOWN.DOWN:
+      return state.cause === DOWN_CAUSE.FAILED
+        ? RUNNER_ABSENCE.SANDBOX_FAILED
+        : RUNNER_ABSENCE.SANDBOX_DOWN;
+    case SANDBOX_KNOWN.UP:
+      if (state.starting) return RUNNER_ABSENCE.SANDBOX_STARTING;
+
+      return state.running === running ? undefined : RUNNER_ABSENCE.SANDBOX_RESTARTED;
+  }
+}
+
 function runnerInSession(
   session: string,
   sandbox: AgentSandbox,
-  record: AgentRunnerRecord,
-): RecordedRunner | undefined {
-  const { sandboxSessionId, commandId } = record;
-
-  if (
-    sandboxSessionId === null ||
-    commandId === null ||
-    sandbox.status !== SANDBOX_STATUS.RUNNING ||
-    sandbox.running !== sandboxSessionId
-  ) {
-    return undefined;
+  record: AgentRunnerRecord | undefined,
+): Pick<FoundPlace, "runner" | "runnerAbsence"> {
+  if (record === undefined || record.sandboxSessionId === null || record.commandId === null) {
+    return { runner: undefined, runnerAbsence: RUNNER_ABSENCE.UNRECORDED };
   }
 
+  const runnerAbsence = absenceIn(sandbox.state, record.sandboxSessionId);
+
+  if (runnerAbsence !== undefined) return { runner: undefined, runnerAbsence };
+
   return {
-    handle: { ...sandboxPlace(session, sandbox.name, sandboxSessionId), command: commandId },
-    mark: markOf(record),
+    runner: {
+      handle: {
+        ...sandboxPlace(session, sandbox.name, record.sandboxSessionId),
+        command: record.commandId,
+      },
+      mark: markOf(record),
+    },
   };
 }
 
@@ -686,13 +773,12 @@ function foundOf(
     Option.filter(record, (each) => each.sandboxName === sandbox.name),
   );
 
-  const running =
-    sandbox.status === SANDBOX_STATUS.RUNNING && sandbox.running !== undefined
-      ? sandboxPlace(session, sandbox.name, sandbox.running)
-      : undefined;
+  const serving = servingSession(sandbox.state);
+
+  const running = serving === undefined ? undefined : sandboxPlace(session, sandbox.name, serving);
 
   const kept: KeptPlace = { userId, sandbox };
-  const ended = ENDED_STATUSES.has(sandbox.status);
+  const ended = hasEnded(sandbox.state);
 
   return {
     machine: AGENT_MACHINE.VERCEL,
@@ -703,7 +789,7 @@ function foundOf(
     ended,
     pauseKeepsRunner: keepsRunner,
     frozen: keepsRunner && ended && own !== undefined && own.commandId !== null,
-    runner: own === undefined ? undefined : runnerInSession(session, sandbox, own),
+    ...runnerInSession(session, sandbox, own),
     launch: own === undefined ? undefined : markOf(own),
     // SAFETY: what is kept is this machine's own to read back in `discard` and `resume`; no caller reads it.
     kept: kept as KeptPlace & MachineKept,
@@ -793,6 +879,40 @@ interface AgentFile {
   readonly contents: Uint8Array | undefined;
 }
 
+function homeFileContents(file: HomeFile): Uint8Array | undefined {
+  return file.contents === undefined
+    ? undefined
+    : new TextEncoder().encode(Redacted.value(file.contents));
+}
+
+function stagedHomeFiles(staging: string, files: readonly AgentFile[]): readonly SandboxFile[] {
+  return files.flatMap((file, index) =>
+    file.contents === undefined
+      ? []
+      : [{ path: `${staging}/${index}`, contents: file.contents, mode: HOME_STAGING_MODE }],
+  );
+}
+
+function homeWriteArgs(
+  staging: string,
+  root: string,
+  mode: number,
+  files: readonly AgentFile[],
+): readonly string[] {
+  return [
+    "-c",
+    HOME_WRITE_SCRIPT,
+    "home-write",
+    staging,
+    root,
+    mode.toString(8),
+    ...files.flatMap((file) => [
+      file.contents === undefined ? HOME_FILE_ACTION.REMOVE : HOME_FILE_ACTION.WRITE,
+      file.path,
+    ]),
+  ];
+}
+
 const agentFilesWritten = (
   api: SandboxService,
   place: SandboxRunning,
@@ -804,29 +924,14 @@ const agentFilesWritten = (
     if (files.length === 0) return;
     const staging = `${HOME_STAGING_FOLDER}/${HOME_STAGING_PREFIX}${randomUUID()}`;
 
-    const staged = files.flatMap((file, index) =>
-      file.contents === undefined
-        ? []
-        : [{ path: `${staging}/${index}`, contents: file.contents, mode: HOME_STAGING_MODE }],
-    );
+    const staged = stagedHomeFiles(staging, files);
 
     const written = Effect.gen(function* () {
       if (staged.length > 0) yield* api.writeFiles(place, staged);
 
       const ran = yield* api.run(place, {
         command: "bash",
-        args: [
-          "-c",
-          HOME_WRITE_SCRIPT,
-          "home-write",
-          staging,
-          root,
-          mode.toString(8),
-          ...files.flatMap((file) => [
-            file.contents === undefined ? HOME_FILE_ACTION.REMOVE : HOME_FILE_ACTION.WRITE,
-            file.path,
-          ]),
-        ],
+        args: homeWriteArgs(staging, root, mode, files),
       });
 
       if (ran.exitCode === 0) return;
@@ -852,13 +957,7 @@ const homeFilesWritten = (api: SandboxService, place: SandboxRunning, files: rea
     place,
     AGENT_HOME,
     HOME_FILE_MODE,
-    files.map((file) => ({
-      path: file.path,
-      contents:
-        file.contents === undefined
-          ? undefined
-          : new TextEncoder().encode(Redacted.value(file.contents)),
-    })),
+    files.map((file) => ({ path: file.path, contents: homeFileContents(file) })),
   );
 
 const githubCredentialWritten = <E, R>(
@@ -890,11 +989,11 @@ function lifecycleOver(
     Effect.gen(function* () {
       const up = yield* Effect.provideContext(agentSandboxOf(api, sessionId), context);
 
-      if (up === undefined || !UP_STATUSES.has(up.status) || up.running === undefined) {
+      if (up?.state.kind !== SANDBOX_KNOWN.UP || up.state.running === undefined) {
         return yield* new SandboxUnavailable({});
       }
 
-      return { name: up.name, running: up.running } satisfies SandboxRunning;
+      return { name: up.name, running: up.state.running } satisfies SandboxRunning;
     });
 
   const tombstoneStaged = (keys: readonly string[], ttlSeconds: number) =>
@@ -1020,210 +1119,183 @@ function lifecycleOver(
 
     kill: (handle) => api.kill(handle, handle.command),
 
-    readFile: (session, path, bound) =>
-      Effect.flatMap(runningSession(session), (running) => api.readFile(running, path, bound + 1)),
-
-    checkoutPath: () => Effect.succeed(CODER.CHECKOUT_PATH),
-
-    writeFile: (session, file) =>
-      Effect.gen(function* () {
-        const running = yield* runningSession(session);
-        const path = `${ATTACHMENT_DIRECTORY}/${file.name}`;
-
-        const missed = yield* fetchedStagedFiles(
-          running,
-          [{ path, contents: file.contents, mode: ATTACHMENT_FILE_MODE }],
-          ATTACHMENT_DIRECTORY,
-          true,
-        ).pipe(
-          Effect.catchTag("BlobStoreFailure", (failure) =>
-            Effect.andThen(
-              isBlobStoreUnconfigured(failure) ? Effect.void : logBlobStoreFailure(failure),
-              Effect.succeed([path]),
-            ),
+    onSession: (session) =>
+      Effect.succeed({
+        readFile: (path, bound) =>
+          Effect.flatMap(runningSession(session), (running) =>
+            api.readFile(running, path, bound + 1),
           ),
-        );
 
-        if (missed.length > 0) {
-          yield* agentFilesWritten(api, running, ATTACHMENT_DIRECTORY, ATTACHMENT_FILE_MODE, [
-            { path: file.name, contents: file.contents },
-          ]);
-        }
+        checkoutPath: Effect.succeed(CODER.CHECKOUT_PATH),
 
-        return path;
-      }),
+        writeFile: (file) =>
+          Effect.gen(function* () {
+            const running = yield* runningSession(session);
+            const path = `${ATTACHMENT_DIRECTORY}/${file.name}`;
 
-    diffCheckout: (session, range) =>
-      diffCheckout(api, { sessionId: session, range }).pipe(
-        Effect.provideService(SandboxRegistry, Context.get(context, SandboxRegistry)),
-      ),
-
-    phoneVideo: (session, path) =>
-      Effect.flatMap(runningSession(session), (running) =>
-        Effect.map(api.run(running, phoneVideoAsk(path)), phoneVideoOf),
-      ),
-
-    phoneAudio: (session, path) =>
-      Effect.flatMap(runningSession(session), (running) =>
-        Effect.map(api.run(running, phoneAudioAsk(path)), phoneAudioOf),
-      ),
-
-    burnedVideo: (session, path, marks) =>
-      Effect.flatMap(runningSession(session), (running) =>
-        Effect.map(api.run(running, burnRecordingMp4Ask(path, marks)), burnedMp4Of),
-      ),
-
-    renderRecordingGif: (session, options) =>
-      Effect.flatMap(runningSession(session), (running) =>
-        Effect.gen(function* () {
-          const safeExt = options.extension.replace(/[^a-z0-9]/giu, "") || "webm";
-          const tempPath = `/tmp/vespin-gif-${crypto.randomUUID()}.${safeExt}`;
-
-          return yield* Effect.gen(function* () {
-            yield* stagedToTemp(running, [
-              { path: tempPath, contents: options.bytes, mode: ATTACHMENT_FILE_MODE },
-            ]);
-            const run = yield* api.run(running, burnRecordingGifAsk(tempPath, options.marks));
-
-            return burnedGifOf(run);
-          }).pipe(
-            Effect.ensuring(
-              api.run(running, { command: "rm", args: ["-f", tempPath] }).pipe(Effect.ignore),
-            ),
-          );
-        }),
-      ),
-
-    burnedComparisonVideo: (session, options) =>
-      Effect.flatMap(runningSession(session), (running) =>
-        Effect.map(
-          api.run(
-            running,
-            burnComparisonMp4Ask(options.beforePath, options.afterPath, {
-              beforeMarks: options.beforeMarks,
-              afterMarks: options.afterMarks,
-              beforeLabel: options.beforeLabel,
-              afterLabel: options.afterLabel,
-            }),
-          ),
-          burnedMp4Of,
-        ),
-      ),
-
-    renderComparison: (session, options) =>
-      Effect.flatMap(runningSession(session), (running) =>
-        Effect.gen(function* () {
-          const id = crypto.randomUUID();
-          const beforeExt = options.beforeExtension.replace(/[^a-z0-9]/giu, "") || "webm";
-          const afterExt = options.afterExtension.replace(/[^a-z0-9]/giu, "") || "webm";
-          const beforePath = `/tmp/vespin-cmp-before-${id}.${beforeExt}`;
-          const afterPath = `/tmp/vespin-cmp-after-${id}.${afterExt}`;
-          const outPath = `/tmp/vespin-cmp-out-${id}.mp4`;
-          const previewPath = `/tmp/vespin-cmp-preview-${id}.gif`;
-
-          return yield* Effect.gen(function* () {
-            yield* stagedToTemp(running, [
-              { path: beforePath, contents: options.beforeBytes, mode: ATTACHMENT_FILE_MODE },
-              { path: afterPath, contents: options.afterBytes, mode: ATTACHMENT_FILE_MODE },
-            ]);
-
-            const sizes = burnedComparisonSizesOf(
-              yield* api.run(
-                running,
-                burnComparisonAsk(
-                  beforePath,
-                  afterPath,
-                  {
-                    beforeMarks: options.beforeMarks,
-                    afterMarks: options.afterMarks,
-                    beforeLabel: options.beforeLabel,
-                    afterLabel: options.afterLabel,
-                  },
-                  outPath,
-                  previewPath,
+            const missed = yield* fetchedStagedFiles(
+              running,
+              [{ path, contents: file.contents, mode: ATTACHMENT_FILE_MODE }],
+              ATTACHMENT_DIRECTORY,
+              true,
+            ).pipe(
+              Effect.catchTag("BlobStoreFailure", (failure) =>
+                Effect.andThen(
+                  isBlobStoreUnconfigured(failure) ? Effect.void : logBlobStoreFailure(failure),
+                  Effect.succeed([path]),
                 ),
               ),
             );
 
-            if (sizes === undefined) return undefined;
-            const video = yield* api.readFile(running, outPath, MAX_MEDIA_FILE_BYTES + 1);
+            if (missed.length > 0) {
+              yield* agentFilesWritten(api, running, ATTACHMENT_DIRECTORY, ATTACHMENT_FILE_MODE, [
+                { path: file.name, contents: file.contents },
+              ]);
+            }
 
-            if (video?.byteLength !== sizes.video || !streamableMp4(video)) return undefined;
+            return path;
+          }),
 
-            const preview =
-              sizes.preview === 0
-                ? undefined
-                : validBurnedGifBytes(
-                    yield* api
-                      .readFile(running, previewPath, BURN_LAYOUT.GIF_MAX_BYTES + 1)
-                      .pipe(Effect.orElseSucceed(() => undefined)),
-                    BURN_LAYOUT.GIF_MAX_BYTES,
-                    sizes.preview,
-                  );
+        diffCheckout: (range) =>
+          diffCheckout(api, { sessionId: session, range }).pipe(
+            Effect.provideService(SandboxRegistry, Context.get(context, SandboxRegistry)),
+          ),
 
-            return { video, preview };
-          }).pipe(
-            Effect.ensuring(
-              api
-                .run(running, {
-                  command: "rm",
-                  args: ["-f", beforePath, afterPath, outPath, previewPath],
-                })
-                .pipe(Effect.ignore),
-            ),
-          );
-        }),
-      ),
+        renderRecordingGif: (options) =>
+          Effect.flatMap(runningSession(session), (running) =>
+            Effect.gen(function* () {
+              const safeExt = options.extension.replace(/[^a-z0-9]/giu, "") || "webm";
+              const tempPath = `/tmp/vespin-gif-${crypto.randomUUID()}.${safeExt}`;
 
-    selfUpload: (session) =>
-      Effect.succeed({
-        probe: (path, headBytes) =>
-          Effect.flatMap(runningSession(session), (running) =>
-            Effect.map(api.run(running, probeFileAsk(path, headBytes)), fileProbeOf),
-          ),
-        upload: (path, upload) =>
-          Effect.flatMap(runningSession(session), (running) =>
-            Effect.asVoid(api.run(running, uploadFileAsk(path, upload))),
-          ),
-        uploadPhoneCopy: (path, kind, upload) =>
-          Effect.flatMap(runningSession(session), (running) =>
-            Effect.map(
-              api.run(
-                running,
-                kind === PHONE_COPY.VIDEO
-                  ? phoneVideoUploadAsk(path, upload)
-                  : phoneAudioUploadAsk(path, upload),
-              ),
-              copyUploaded,
-            ),
-          ),
-        uploadBurnedVideo: (path, marks, upload) =>
-          Effect.flatMap(runningSession(session), (running) =>
-            Effect.map(
-              api.run(running, burnRecordingMp4UploadAsk(path, marks, upload)),
-              copyUploaded,
-            ),
-          ),
-        uploadBurnedComparisonVideo: (options, upload) =>
-          Effect.flatMap(runningSession(session), (running) =>
-            Effect.map(
-              api.run(
-                running,
-                burnComparisonMp4UploadAsk(
-                  options.beforePath,
-                  options.afterPath,
-                  {
-                    beforeMarks: options.beforeMarks,
-                    afterMarks: options.afterMarks,
-                    beforeLabel: options.beforeLabel,
-                    afterLabel: options.afterLabel,
-                  },
-                  upload,
+              return yield* Effect.gen(function* () {
+                yield* stagedToTemp(running, [
+                  { path: tempPath, contents: options.bytes, mode: ATTACHMENT_FILE_MODE },
+                ]);
+                const run = yield* api.run(running, burnRecordingGifAsk(tempPath, options.marks));
+
+                return burnedGifOf(run);
+              }).pipe(
+                Effect.ensuring(
+                  api.run(running, { command: "rm", args: ["-f", tempPath] }).pipe(Effect.ignore),
                 ),
-              ),
-              copyUploaded,
-            ),
+              );
+            }),
           ),
+
+        renderComparison: (options) =>
+          Effect.flatMap(runningSession(session), (running) =>
+            Effect.gen(function* () {
+              const id = crypto.randomUUID();
+              const beforeExt = options.beforeExtension.replace(/[^a-z0-9]/giu, "") || "webm";
+              const afterExt = options.afterExtension.replace(/[^a-z0-9]/giu, "") || "webm";
+              const beforePath = `/tmp/vespin-cmp-before-${id}.${beforeExt}`;
+              const afterPath = `/tmp/vespin-cmp-after-${id}.${afterExt}`;
+              const outPath = `/tmp/vespin-cmp-out-${id}.mp4`;
+              const previewPath = `/tmp/vespin-cmp-preview-${id}.gif`;
+
+              return yield* Effect.gen(function* () {
+                yield* stagedToTemp(running, [
+                  { path: beforePath, contents: options.beforeBytes, mode: ATTACHMENT_FILE_MODE },
+                  { path: afterPath, contents: options.afterBytes, mode: ATTACHMENT_FILE_MODE },
+                ]);
+
+                const sizes = burnedComparisonSizesOf(
+                  yield* api.run(
+                    running,
+                    burnComparisonAsk(
+                      beforePath,
+                      afterPath,
+                      {
+                        beforeMarks: options.beforeMarks,
+                        afterMarks: options.afterMarks,
+                        beforeLabel: options.beforeLabel,
+                        afterLabel: options.afterLabel,
+                      },
+                      outPath,
+                      previewPath,
+                    ),
+                  ),
+                );
+
+                if (sizes === undefined) return undefined;
+                const video = yield* api.readFile(running, outPath, MAX_MEDIA_FILE_BYTES + 1);
+
+                if (video?.byteLength !== sizes.video || !streamableMp4(video)) return undefined;
+
+                const preview =
+                  sizes.preview === 0
+                    ? undefined
+                    : validBurnedGifBytes(
+                        yield* api
+                          .readFile(running, previewPath, BURN_LAYOUT.GIF_MAX_BYTES + 1)
+                          .pipe(Effect.orElseSucceed(() => undefined)),
+                        BURN_LAYOUT.GIF_MAX_BYTES,
+                        sizes.preview,
+                      );
+
+                return { video, preview };
+              }).pipe(
+                Effect.ensuring(
+                  api
+                    .run(running, {
+                      command: "rm",
+                      args: ["-f", beforePath, afterPath, outPath, previewPath],
+                    })
+                    .pipe(Effect.ignore),
+                ),
+              );
+            }),
+          ),
+
+        selfUpload: Effect.succeed({
+          probe: (path, headBytes) =>
+            Effect.flatMap(runningSession(session), (running) =>
+              Effect.map(api.run(running, probeFileAsk(path, headBytes)), fileProbeOf),
+            ),
+          upload: (path, upload) =>
+            Effect.flatMap(runningSession(session), (running) =>
+              Effect.asVoid(api.run(running, uploadFileAsk(path, upload))),
+            ),
+          uploadPhoneCopy: (path, kind, upload) =>
+            Effect.flatMap(runningSession(session), (running) =>
+              Effect.map(
+                api.run(
+                  running,
+                  kind === PHONE_COPY.VIDEO
+                    ? phoneVideoUploadAsk(path, upload)
+                    : phoneAudioUploadAsk(path, upload),
+                ),
+                copyUploaded,
+              ),
+            ),
+          uploadBurnedVideo: (path, marks, upload) =>
+            Effect.flatMap(runningSession(session), (running) =>
+              Effect.map(
+                api.run(running, burnRecordingMp4UploadAsk(path, marks, upload)),
+                copyUploaded,
+              ),
+            ),
+          uploadBurnedComparisonVideo: (options, upload) =>
+            Effect.flatMap(runningSession(session), (running) =>
+              Effect.map(
+                api.run(
+                  running,
+                  burnComparisonMp4UploadAsk(
+                    options.beforePath,
+                    options.afterPath,
+                    {
+                      beforeMarks: options.beforeMarks,
+                      afterMarks: options.afterMarks,
+                      beforeLabel: options.beforeLabel,
+                      afterLabel: options.afterLabel,
+                    },
+                    upload,
+                  ),
+                ),
+                copyUploaded,
+              ),
+            ),
+        }),
       }),
   };
 }
@@ -1240,46 +1312,7 @@ function machineOver(
     running: opened.running,
   });
 
-  const checkedOutAs = (
-    agent: WithRepository<Agent>,
-    sandbox: RepositorySandbox,
-    read: AgentRepositoryRead,
-    attempt: CreateAttempt,
-    cloning: boolean,
-  ) =>
-    Effect.gen(function* () {
-      const { from } = attempt;
-
-      if (from === CREATED_FROM.IMAGE) {
-        return yield* cloning
-          ? openWorkingFolder(sandbox)
-          : cloneAgentRepository(agent, sandbox, read);
-      }
-
-      if (from === CREATED_FROM.WORKSPACE) {
-        const folder = workspaceFolderOf(read.fullName);
-        const heldAt = attempt.drive === undefined ? folder : `${attempt.drive.at}/${folder}`;
-
-        return yield* claimAgentCheckout(agent, sandbox, read, folder, heldAt);
-      }
-
-      const holds = yield* runInSandbox(
-        sandbox,
-        { command: `test -d ${CHECKOUT_GIT_PATH}` },
-        REPOSITORY_REFUSAL.CHECKOUT_FAILED,
-      ).pipe(
-        Effect.mapError(
-          (failure) => new CheckoutRefused({ reason: failure.reason, detail: failure.detail }),
-        ),
-        Effect.withSpan("web/checkoutHeld"),
-      );
-
-      if (holds.exitCode !== 0) yield* cloneAgentRepository(agent, sandbox, read);
-    });
-
   const recordedSetup = (
-    context: Context.Context<DatabaseServices | SandboxRegistry>,
-    later: Option.Option<AfterResponse["Service"]>,
     agent: Agent,
     opened: SandboxRunning,
     commandId: string,
@@ -1287,7 +1320,7 @@ function machineOver(
     secrets: readonly string[],
   ) =>
     Effect.gen(function* () {
-      if (Option.isNone(later)) return;
+      if (Option.isNone(yield* Effect.serviceOption(AfterResponse))) return;
       yield* afterResponse(
         "A cloud setup's run record",
         Effect.gen(function* () {
@@ -1300,24 +1333,22 @@ function machineOver(
           const stderr = yield* api.commandStderrTail(opened, commandId, secrets);
 
           yield* Effect.forEach(setupExits(stderr ?? ""), ({ script, exitCode }) =>
-            scriptRanIn(agent, script, exitCode, ranAt).pipe(Effect.provide(context)),
+            scriptRanIn(agent, script, exitCode, ranAt),
           );
         }).pipe(
           Effect.catch((failure) =>
             Effect.logDebug(`A cloud setup's run was not read: ${failure._tag}`),
           ),
         ),
-      ).pipe(Effect.provideService(AfterResponse, later.value));
+      );
     });
 
   const setUp = (
-    context: Context.Context<DatabaseServices | SandboxRegistry>,
-    later: Option.Option<AfterResponse["Service"]>,
     agent: Agent,
     opened: SandboxRunning,
     setup: SandboxSetup | undefined,
     github?: RepositoryCredential,
-    awaitsCheckout = false,
+    landed?: { readonly awaitsCheckout: boolean },
   ) =>
     Effect.gen(function* () {
       if (setup === undefined) return;
@@ -1330,22 +1361,13 @@ function machineOver(
         ...(github === undefined ? [] : githubSecrets(github)),
       ];
 
-      const encoder = new TextEncoder();
-
-      const files = [
-        { path: SETUP_FILE.INSTALL, script: setup.install },
-        { path: SETUP_FILE.REPOSITORY, script: setup.repository },
-      ].flatMap(({ path, script }) =>
-        script === undefined ? [] : [{ path, contents: encoder.encode(script), mode: 0o644 }],
-      );
-
-      yield* api.writeFiles(opened, files);
+      if (landed === undefined) yield* api.writeFiles(opened, setupFilesOf(setup));
 
       const commandId = yield* api.start(opened, {
         command: "bash",
         args: [
           "-c",
-          awaitsCheckout
+          landed?.awaitsCheckout === true
             ? checkoutAwaited(setupRunScript(Object.keys(held)), CHECKOUT_AWAIT_STOP.ON_FAILURE)
             : setupRunScript(Object.keys(held)),
         ],
@@ -1354,7 +1376,7 @@ function machineOver(
         user: AGENT_USER,
       });
 
-      yield* recordedSetup(context, later, agent, opened, commandId, ranAt, secrets);
+      yield* recordedSetup(agent, opened, commandId, ranAt, secrets);
     }).pipe(
       Effect.catch((failure) =>
         Effect.logWarning(`A sandbox's cloud setup did not start: ${failure._tag}`),
@@ -1370,9 +1392,7 @@ function machineOver(
   ) =>
     Effect.gen(function* () {
       if (setup === undefined) return;
-      const context = yield* Effect.context<DatabaseServices | SandboxRegistry>();
-      const later = yield* Effect.serviceOption(AfterResponse);
-      yield* setUp(context, later, agent, opened, yield* setup, github);
+      yield* setUp(agent, opened, yield* setup, github);
     });
 
   const workspaceHanded = (opened: SandboxRunning, handover: CommandAsk) =>
@@ -1380,37 +1400,113 @@ function machineOver(
       Effect.andThen(
         hostNameWarned(ran),
         ran.exitCode === 0
-          ? handoverWarned(ran)
+          ? Effect.as(handoverWarned(ran), runnerDigestsIn(ran.stdout))
           : Effect.fail(new CheckoutRefused({ reason: REPOSITORY_REFUSAL.SANDBOX_UNAVAILABLE })),
       ),
     );
 
-  const checkedOutIn = (
-    context: Context.Context<DatabaseServices | SandboxRegistry>,
-    later: Option.Option<AfterResponse["Service"]>,
-    checkout: AgentCheckoutReads,
+  const bootstrapped = (
+    checkout: AgentCheckoutReads | undefined,
     attempt: CreateAttempt,
     opened: SandboxRunning,
+    boot: BoxBoot,
     cloning: boolean,
   ) =>
     Effect.gen(function* () {
-      const sandbox = checkoutIn(opened);
-      yield* Effect.provideContext(
-        recordedBootStep(checkout.agent.id, BOOT_STEP.REPOSITORY),
-        context,
-      );
-      yield* checkedOutAs(checkout.agent, sandbox, checkout.read, attempt, cloning);
+      const id = randomUUID();
+      const homeStaging = `${HOME_STAGING_FOLDER}/${HOME_STAGING_PREFIX}${id}`;
 
-      yield* setUp(
-        context,
-        later,
-        checkout.agent,
-        opened,
-        yield* checkout.setup,
-        repositoryCredentialOf(checkout.read),
-        cloning,
+      const credential =
+        api.gitCredential === SANDBOX_GIT_CREDENTIAL.HEADER_FILE
+          ? githubHeaderFiles(boot.credential).map((file) => ({
+              path: file.path,
+              contents: homeFileContents(file),
+            }))
+          : [];
+
+      const cloned =
+        checkout === undefined || boot.plan === undefined || cloning
+          ? undefined
+          : {
+              env: cloneCommandEnv([repositoryCredentialOf(checkout.read)]),
+              script: bootCheckoutScript(
+                agentBootCheckout(
+                  checkout.agent,
+                  checkout.read,
+                  boot.plan,
+                  checkoutSourceOf(attempt, checkout.read),
+                ),
+              ),
+            };
+
+      const bootstrap = bootstrapFile(id, [
+        { stage: BOOT_STAGE.HANDOVER, command: ["bash", "-c", NEW_BOX_HANDOVER_SCRIPT] },
+        ...(cloned === undefined
+          ? []
+          : [
+              {
+                stage: BOOT_STAGE.CHECKOUT,
+                command: checkoutCommand(cloned.script, Object.keys(cloned.env)),
+              },
+            ]),
+        ...(credential.length === 0
+          ? []
+          : [
+              {
+                stage: BOOT_STAGE.CREDENTIAL,
+                command: [
+                  "bash",
+                  ...homeWriteArgs(homeStaging, AGENT_HOME, HOME_FILE_MODE, credential),
+                ],
+              },
+            ]),
+        { stage: BOOT_STAGE.READY, command: ["bash", "-c", readyScript(true)] },
+      ]);
+
+      const landing = yield* api
+        .stageFiles(opened, [
+          bootstrap,
+          ...runnerFilesOf(boot.runner),
+          ...boot.skills,
+          ...setupFilesOf(boot.setup),
+          ...stagedHomeFiles(homeStaging, credential),
+        ])
+        .pipe(
+          launchStepTimed(
+            boot.skills.length === 0
+              ? LAUNCH_STEP.RUNNER_UPLOAD
+              : LAUNCH_STEP.RUNNER_AND_SKILLS_UPLOAD,
+          ),
+        );
+
+      const ran = yield* api
+        .run(opened, {
+          ...landedThenRoot(landing, ["bash", bootstrap.path], cloned?.env),
+          within: BOOT_BOUND,
+        })
+        .pipe(launchStepTimed(LAUNCH_STEP.BOOTSTRAP));
+
+      yield* bootStepsLogged(ran);
+      yield* hostNameWarned(ran);
+
+      if (ran.exitCode === 0) {
+        yield* bootCheckoutFellBack(ran.stdout);
+
+        return yield* handoverWarned(ran);
+      }
+
+      const failed = bootFailedOf(ran);
+
+      if (failed?.stage === BOOT_STAGE.CHECKOUT) {
+        return yield* bootCheckoutRefused({ ...ran, exitCode: failed.exitCode });
+      }
+
+      yield* Effect.logWarning(
+        `A new sandbox's bootstrap failed at ${failed?.stage ?? "its start"}: exit ${failed?.exitCode ?? ran.exitCode}, stderr: ${scrubbedOutput(ran.stderr).slice(-HOME_COPY_STDERR_CHARS)}`,
       );
-    });
+
+      return yield* new SandboxUnavailable({ detail: NOT_READIED });
+    }).pipe(Effect.withSpan("web/bootstrapSandbox"));
 
   const identityAwaited = (
     opened: SandboxRunning,
@@ -1463,17 +1559,15 @@ function machineOver(
         ),
       );
 
-  const gotOn = (
+  const gotOn = <BE extends { readonly _tag: string }>(
     agent: Agent,
     sessionId: string,
     attempt: CreateAttempt,
     checkout: AgentCheckoutReads | undefined,
+    boot: Effect.Effect<BoxBoot, BE> | undefined,
     standing: StandingHostName,
   ) =>
     Effect.gen(function* () {
-      const context = yield* Effect.context<DatabaseServices | SandboxRegistry>();
-      const later = yield* Effect.serviceOption(AfterResponse);
-
       const { sandbox, created } = yield* openAgentSandbox({
         sessionId,
         agentId: agent.id,
@@ -1486,60 +1580,71 @@ function machineOver(
         hostNameFolded: true,
       }).pipe(
         Effect.provideService(Sandbox, api),
-        Effect.provideService(SandboxRegistry, Context.get(context, SandboxRegistry)),
         Effect.catchTag("SandboxPlanLimit", (refused) => seedBuildAwaited(api, agent, refused)),
       );
 
       const opened = runningOf(sandbox);
 
-      if (created) {
-        yield* recordedSandboxBooting(agent.id, opened.name);
-        yield* workspaceHanded(opened, HOST_NAMED_WORKSPACE_TO_AGENT).pipe(
-          launchStepTimed(LAUNCH_STEP.WORKSPACE_HANDOVER),
-          Effect.tapError(() => setUpFailedDeleted(opened.name)),
-        );
-      } else if (standing === STANDING_HOST_NAME.RESOLVED_ON_OPEN) {
+      const place = sandboxPlace(sessionId, opened.name, opened.running);
+
+      const cloning =
+        created &&
+        checkout !== undefined &&
+        attempt.from === CREATED_FROM.IMAGE &&
+        runsInCloudSandbox(agent) &&
+        (yield* copiesInBackground);
+
+      if (created) yield* recordedSandboxBooting(agent.id, opened.name);
+
+      const booted =
+        created && boot !== undefined
+          ? yield* Effect.gen(function* () {
+              if (checkout !== undefined) {
+                yield* recordedBootStep(agent.id, BOOT_STEP.REPOSITORY);
+              }
+
+              const held = yield* boot;
+              yield* bootstrapped(checkout, attempt, opened, held, cloning);
+              yield* readiedRecorded(place, runnerDigestOf(held.runner));
+
+              return held;
+            }).pipe(Effect.tapError(() => setUpFailedDeleted(opened.name)))
+          : undefined;
+
+      const runnerDigests =
+        created && boot === undefined
+          ? yield* workspaceHanded(opened, HOST_NAMED_WORKSPACE_TO_AGENT).pipe(
+              launchStepTimed(LAUNCH_STEP.WORKSPACE_HANDOVER),
+              Effect.tapError(() => setUpFailedDeleted(opened.name)),
+            )
+          : undefined;
+
+      if (!created && standing === STANDING_HOST_NAME.RESOLVED_ON_OPEN) {
         yield* hostNameResolved(api, opened).pipe(launchStepTimed(LAUNCH_STEP.HOST_NAME));
       }
 
-      const recordedOpen = recordedSandboxOpen(
+      yield* recordedSandboxOpen(
         agent.id,
         opened.name,
         created && attempt.from !== CREATED_FROM.SAVED,
       );
 
-      if (!created || checkout === undefined) {
-        yield* recordedOpen;
-
-        return { ...opened, created, from: attempt.from, checkedOut: Effect.void, cloning: false };
-      }
-
-      const cloning =
-        attempt.from === CREATED_FROM.IMAGE &&
-        runsInCloudSandbox(agent) &&
-        (yield* copiesInBackground);
-
-      const checkedOut = checkedOutIn(context, later, checkout, attempt, opened, cloning).pipe(
-        launchStepTimed(LAUNCH_STEP.CHECKOUT),
-        Effect.tapError(() => setUpFailedDeleted(opened.name)),
-        Effect.andThen(recordedOpen),
-        Effect.provideService(Sandbox, api),
-        Effect.provideContext(context),
-      );
-
-      return { ...opened, created, from: attempt.from, checkedOut, cloning };
+      return { ...opened, created, from: attempt.from, runnerDigests, booted, cloning };
     });
 
-  const openedFromFirst = (
+  const openedFromFirst = <BE extends { readonly _tag: string }>(
     agent: Agent,
     sessionId: string,
     attempts: readonly CreateAttempt[],
     checkout: AgentCheckoutReads | undefined,
+    boot: Effect.Effect<BoxBoot, BE> | undefined,
     standing: StandingHostName,
   ) =>
     Effect.gen(function* () {
       for (const attempt of attempts) {
-        const opened = yield* Effect.result(gotOn(agent, sessionId, attempt, checkout, standing));
+        const opened = yield* Effect.result(
+          gotOn(agent, sessionId, attempt, checkout, boot, standing),
+        );
 
         const gone =
           Result.isFailure(opened) &&
@@ -1573,11 +1678,11 @@ function machineOver(
       return yield* Effect.die(new Error("an agent's sandbox was opened from nothing"));
     });
 
-  const openedCheckout = (
+  const openedCheckout = <BE extends { readonly _tag: string }>(
     agent: Agent,
     sessionId: string,
     repositoryRead: Effect.Effect<AgentRepositoryRead | undefined, CheckoutRefused>,
-    setup: Effect.Effect<SandboxSetup | undefined>,
+    boot: Effect.Effect<BoxBoot, BE>,
   ) =>
     Effect.gen(function* () {
       const read = yield* repositoryRead;
@@ -1591,8 +1696,7 @@ function machineOver(
         );
       }
 
-      const checkout =
-        hasRepository(agent) && read !== undefined ? { agent, read, setup } : undefined;
+      const checkout = hasRepository(agent) && read !== undefined ? { agent, read } : undefined;
 
       const workspaceId =
         checkout !== undefined
@@ -1653,6 +1757,7 @@ function machineOver(
         sessionId,
         attempts,
         checkout,
+        boot,
         STANDING_HOST_NAME.RESOLVED_ON_OPEN,
       );
 
@@ -1720,8 +1825,9 @@ function machineOver(
         Effect.gen(function* () {
           const sandboxName = yield* settledSandboxName(ask.session, ask.agent.id);
           yield* recordedSandboxBooting(ask.agent.id, sandboxName);
-          yield* recordedBootStep(ask.agent.id, BOOT_STEP.SANDBOX);
           const agent = ask.agent;
+
+          if (!runsOnHostVm(agent)) yield* recordedBootStep(agent.id, BOOT_STEP.SANDBOX);
 
           const identifying = yield* Effect.forkChild(
             Effect.exit(
@@ -1735,73 +1841,120 @@ function machineOver(
             ),
           );
 
-          const [{ name, running, created, from, checkedOut, cloning }, [plan, beside]] =
+          const booting = yield* Effect.forkChild(
+            Effect.exit(
+              Effect.all(
+                {
+                  runner: Effect.flatMap(AgentImage, (agentImage) => agentImage.runner),
+                  skills: ask.skills ?? NO_SKILLS,
+                  setup: ask.setup ?? Effect.succeed(undefined),
+                  credential:
+                    api.gitCredential === SANDBOX_GIT_CREDENTIAL.HEADER_FILE
+                      ? (ask.credential ?? Effect.succeed(undefined))
+                      : Effect.succeed(undefined),
+                  plan: Effect.flatten(Fiber.join(identifying)),
+                },
+                { concurrency: "unbounded" },
+              ),
+            ),
+          );
+
+          const [{ name, running, created, from, booted, cloning }, [plan, beside]] =
             yield* Effect.all(
               [
                 openedCheckout(
                   agent,
                   ask.session,
                   ask.repositoryToken,
-                  ask.setup ?? Effect.succeed(undefined),
+                  Effect.flatten(Fiber.join(booting)),
                 ),
                 Effect.all([Fiber.join(identifying), ask.beside], { concurrency: "unbounded" }),
               ],
               { concurrency: "unbounded" },
             );
 
-          const copyContext = yield* Effect.context<DatabaseServices | Sandbox | SandboxRegistry>();
-
-          const copyStarted = created
-            ? agentRepositoryCopyStarted(agent.id, agent.userId, ask.session).pipe(
-                launchStepTimed(LAUNCH_STEP.REPOSITORY_COPY_START),
-                Effect.provideContext(copyContext),
-              )
-            : Effect.void;
-
-          const repositorySandbox = checkoutIn({ name, running });
+          const services = yield* Effect.context<DatabaseServices | Sandbox | SandboxRegistry>();
+          const opened = { name, running };
 
           const checkoutFinished = checkedOutRecorded({
             sessionId: ask.session,
             instanceId: name,
             running,
-          }).pipe(Effect.provideContext(copyContext));
+          });
 
-          const finishCheckout = checkedOut.pipe(
-            Effect.andThen(copyStarted),
-            Effect.andThen(
-              Effect.all(
-                [
-                  checkoutForgotten(ask.session, name),
-                  created ? Effect.void : readiedForgotten(ask.session, name),
-                ],
-                { discard: true },
-              ).pipe(Effect.provideContext(copyContext)),
-            ),
-            Effect.andThen(plan),
-            Effect.flatMap((read) =>
-              read === undefined
-                ? Effect.void
-                : cloning
-                  ? identityAwaited({ name, running }, read, checkoutFinished)
-                  : Effect.andThen(finishCheckoutWith(repositorySandbox, read), checkoutFinished),
-            ),
+          const copyStarted = agentRepositoryCopyStarted(agent.id, agent.userId, ask.session).pipe(
+            launchStepTimed(LAUNCH_STEP.REPOSITORY_COPY_START),
           );
+
+          const standingCheckout = Effect.gen(function* () {
+            yield* checkoutForgotten(ask.session, name);
+            yield* readiedForgotten(ask.session, name);
+            const read = yield* plan;
+
+            if (read === undefined) return;
+            yield* finishCheckoutWith(checkoutIn(opened), read);
+            yield* checkoutFinished;
+          });
+
+          const finishCheckout =
+            booted === undefined
+              ? standingCheckout
+              : Effect.andThen(
+                  copyStarted,
+                  booted.plan === undefined || cloning ? Effect.void : checkoutFinished,
+                );
+
+          const besideRunner =
+            booted === undefined
+              ? Effect.void
+              : Effect.gen(function* () {
+                  const read = yield* ask.repositoryToken;
+
+                  yield* Effect.all(
+                    [
+                      setUp(
+                        agent,
+                        opened,
+                        booted.setup,
+                        read === undefined ? undefined : repositoryCredentialOf(read),
+                        { awaitsCheckout: cloning },
+                      ),
+                      cloning && booted.plan !== undefined
+                        ? identityAwaited(
+                            opened,
+                            booted.plan,
+                            Effect.provideContext(checkoutFinished, services),
+                          )
+                        : Effect.void,
+                    ],
+                    { concurrency: "unbounded", discard: true },
+                  );
+                });
 
           yield* launching;
           yield* recordedBootStep(agent.id, BOOT_STEP.AGENT);
 
-          return yield* use(
-            {
-              place: sandboxPlace(ask.session, name, running),
-              name: nameOfSandbox(name),
-              checkoutPath: SANDBOX_LAYOUT.checkoutPath,
-              finishCheckout,
-              path: created ? LAUNCH_PATH_OF[from] : LAUNCH_PATH.RESUMED,
-              sourceMissed:
-                created && carriesSourceWork(agent.startedFrom) && from !== CREATED_FROM.SOURCE,
-            },
-            beside,
+          const [used] = yield* Effect.all(
+            [
+              use(
+                {
+                  place: sandboxPlace(ask.session, name, running),
+                  name: nameOfSandbox(name),
+                  checkoutPath: SANDBOX_LAYOUT.checkoutPath,
+                  finishCheckout: Effect.provideContext(finishCheckout, services),
+                  path: created ? LAUNCH_PATH_OF[from] : LAUNCH_PATH.RESUMED,
+                  booted: booted !== undefined,
+                  sourceMissed:
+                    created && carriesSourceWork(agent.startedFrom) && from !== CREATED_FROM.SOURCE,
+                },
+                beside,
+              ),
+              Effect.uninterruptible(besideRunner),
+            ],
+            { concurrency: "unbounded" },
           );
+
+          return used;
         }),
       ).pipe(
         Effect.annotateLogs({ agentId: ask.agent.id, provider: api.provider }),
@@ -1819,9 +1972,10 @@ function machineOver(
         if (legacy && found.running !== undefined) return { place: found.running, created: false };
         yield* recordedSandboxBooting(agent.id, yield* settledSandboxName(found.session, agent.id));
 
-        const standing = legacy
-          ? ((yield* api.get(found.name)) ?? keptOf(found).sandbox)
-          : keptOf(found).sandbox;
+        const listed = legacy ? yield* api.get(found.name) : undefined;
+
+        const standing =
+          listed === undefined ? keptOf(found).sandbox : { ...listed, state: listedState(listed) };
 
         const { snapshot, savedAs } = yield* reopenedOf(found.session, standing);
 
@@ -1832,16 +1986,17 @@ function machineOver(
               ? [{ from: CREATED_FROM.SOURCE, snapshot }, FROM_IMAGE]
               : [{ from: CREATED_FROM.SAVED, snapshot, savedAs }];
 
-        const opened = yield* openedFromFirst(
+        const opened = yield* openedFromFirst<never>(
           agent,
           found.session,
           attempts,
+          undefined,
           undefined,
           STANDING_HOST_NAME.RESOLVED_WITH_PROBE,
         );
 
         if (Result.isFailure(opened)) return yield* opened.failure;
-        const { name, running, created, from } = opened.success;
+        const { name, running, created, from, runnerDigests } = opened.success;
 
         const readied =
           !created &&
@@ -1863,6 +2018,7 @@ function machineOver(
 
         return {
           place: sandboxPlace(found.session, name, running),
+          runnerDigests,
           created: (created && from === CREATED_FROM.IMAGE) || remade,
           setUpDue: remade,
         };
@@ -1882,13 +2038,13 @@ function machineOver(
         if (!hasRepository(agent) && setUpDue) yield* openWorkingFolder(checkoutIn(place));
         const checkedOut = hasRepository(agent) && !setUpDue && (yield* checkoutRecorded(place));
 
-        if (hasRepository(agent) && !checkedOut)
+        if (hasRepository(agent) && !checkedOut) {
           yield* checkoutForgotten(place.session, place.name);
+          yield* readiedForgotten(place.session, place.name);
+        }
 
         const restored =
           hasRepository(agent) && !checkedOut && (yield* ownCheckoutRestored(place, target, agent));
-
-        if (restored) yield* readiedForgotten(place.session, place.name);
 
         if (hasRepository(agent) && !checkedOut) yield* checkedOutRecorded(readiedPlaceOf(place));
 
@@ -1907,54 +2063,80 @@ function machineOver(
         const digest = runnerDigestOf(runner);
         const readied = yield* readiedRunnerIn(place);
 
-        const uploaded = Effect.gen(function* () {
-          if (readied === digest) return false;
-
-          const standing =
-            readied === undefined &&
-            (yield* api
-              .run(place, {
-                command: "sudo",
-                args: [
-                  "-n",
-                  "-u",
-                  AGENT_USER,
-                  "sha256sum",
-                  "--",
-                  ...runner.map((file) => file.name),
-                ],
-                cwd: RUNNER_DIRECTORY,
-              })
-              .pipe(
-                Effect.map((listed) => runnerStanding(runner, listed)),
-                Effect.orElseSucceed(() => false),
-              ));
-
-          if (standing) return false;
-          yield* readiedForgotten(place.session, place.name);
-          yield* api.writeFiles(
-            place,
-            runner.map((file) => ({
-              path: `${RUNNER_UPLOAD}/${file.name}`,
-              contents: file.contents,
-              mode: RUNNER_UPLOAD_MODE,
-            })),
+        const runnerListed = api
+          .run(place, {
+            command: "sudo",
+            args: ["-n", "-u", AGENT_USER, "sha256sum", "--", ...runner.map((file) => file.name)],
+            cwd: RUNNER_DIRECTORY,
+          })
+          .pipe(
+            Effect.map((listed) => runnerDigestsIn(listed.stdout)),
+            Effect.orElseSucceed((): RunnerDigests => new Map()),
+            launchStepTimed(LAUNCH_STEP.RUNNER_CHECK),
           );
 
-          return true;
-        }).pipe(launchStepTimed(LAUNCH_STEP.RUNNER_UPLOAD), Effect.withSpan("web/uploadRunner"));
+        const runnerDue = Effect.gen(function* () {
+          if (readied !== undefined) return readied !== digest;
+
+          return !runnerStanding(runner, launch.runnerDigests ?? (yield* runnerListed));
+        });
+
+        const uploaded = Effect.gen(function* () {
+          const [due, skills] = yield* Effect.all([runnerDue, launch.skills ?? NO_SKILLS], {
+            concurrency: "unbounded",
+          });
+
+          if (due) {
+            yield* readiedForgotten(place.session, place.name);
+
+            const landing = yield* api
+              .stageFiles(place, [...runnerFilesOf(runner), ...skills])
+              .pipe(
+                launchStepTimed(
+                  skills.length === 0
+                    ? LAUNCH_STEP.RUNNER_UPLOAD
+                    : LAUNCH_STEP.RUNNER_AND_SKILLS_UPLOAD,
+                ),
+              );
+
+            return { landing, skills: skills.length > 0 };
+          }
+
+          if (skills.length > 0) {
+            yield* api.writeFiles(place, skills).pipe(
+              launchStepTimed(LAUNCH_STEP.SKILLS_UPLOAD),
+              Effect.catch((failure) =>
+                Effect.logWarning(
+                  `An agent's installed skills were not written: ${keptFailureWords(failure.message)}`,
+                ),
+              ),
+            );
+          }
+
+          return { landing: undefined, skills: skills.length > 0 };
+        }).pipe(Effect.withSpan("web/uploadRunner"));
 
         const started = Effect.gen(function* () {
           const [, wrote] = yield* Effect.all([launch.started ?? Effect.void, uploaded], {
             concurrency: "unbounded",
           });
 
-          if (!wrote && readied === digest && (yield* readiedRunnerIn(place)) === digest) return;
+          if (
+            wrote.landing === undefined &&
+            !wrote.skills &&
+            readied === digest &&
+            (yield* readiedRunnerIn(place)) === digest
+          ) {
+            return;
+          }
+
           yield* api
-            .run(place, {
-              command: "sudo",
-              args: ["-n", "bash", "-c", readyScript(wrote)],
-            })
+            .run(
+              place,
+              wrote.landing === undefined
+                ? { command: "sudo", args: ["-n", "bash", "-c", readyScript(false)] }
+                : landedThenRoot(wrote.landing, ["bash", "-c", readyScript(true)]),
+            )
             .pipe(
               Effect.flatMap((readied) =>
                 readied.exitCode === 0
@@ -2075,31 +2257,7 @@ export function sandboxLifecycle(
 
     kill: (handle) => at(handle.session, (on) => on.kill(handle)),
 
-    readFile: (session, path, bound) => at(session, (on) => on.readFile(session, path, bound)),
-
-    checkoutPath: () => Effect.succeed(CODER.CHECKOUT_PATH),
-
-    writeFile: (session, file) => at(session, (on) => on.writeFile(session, file)),
-
-    diffCheckout: (session, range) => at(session, (on) => on.diffCheckout(session, range)),
-
-    phoneVideo: (session, path) => at(session, (on) => on.phoneVideo(session, path)),
-
-    phoneAudio: (session, path) => at(session, (on) => on.phoneAudio(session, path)),
-
-    burnedVideo: (session, path, marks) =>
-      at(session, (on) => on.burnedVideo(session, path, marks)),
-
-    renderRecordingGif: (session, options) =>
-      at(session, (on) => on.renderRecordingGif(session, options)),
-
-    burnedComparisonVideo: (session, options) =>
-      at(session, (on) => on.burnedComparisonVideo(session, options)),
-
-    renderComparison: (session, options) =>
-      at(session, (on) => on.renderComparison(session, options)),
-
-    selfUpload: (session) => at(session, (on) => on.selfUpload(session)),
+    onSession: (session) => at(session, (on) => on.onSession(session)),
   };
 }
 

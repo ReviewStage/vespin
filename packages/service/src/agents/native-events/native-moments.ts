@@ -187,6 +187,7 @@ export type NativeMoment =
   | {
       readonly kind: typeof NATIVE_MOMENT.RESULT;
       readonly failure?: string;
+      readonly forbidden?: true;
       readonly planExcludesModel?: true;
     }
   | { readonly kind: typeof NATIVE_MOMENT.REFUSED; readonly detail: string }

@@ -3,7 +3,7 @@ import type {
   TerminalSocketArrival,
   TerminalSocketOpening,
 } from "@repo/features/relay-socket";
-import { type Cause, Effect, Latch, Predicate, Queue, Stream } from "effect";
+import { type Cause, Effect, Predicate, Queue, Stream } from "effect";
 
 const NORMAL_CLOSE = 1000;
 
@@ -24,7 +24,6 @@ export function openTerminalSocketOver(connect: ConnectWebSocket): OpenTerminalS
   return (url, headers) =>
     Effect.gen(function* () {
       const arrivals = yield* Queue.unbounded<TerminalSocketArrival, Cause.Done>();
-      const flowing = yield* Latch.make(true);
 
       const socket = yield* Effect.acquireRelease(
         Effect.sync(() => {
@@ -44,16 +43,12 @@ export function openTerminalSocketOver(connect: ConnectWebSocket): OpenTerminalS
       );
 
       const open: OpenSocket = {
-        arrivals: Stream.mapEffect(Stream.fromQueue(arrivals), (arrival) =>
-          Effect.as(flowing.await, arrival),
-        ),
+        arrivals: Stream.fromQueue(arrivals),
         send: (frame) =>
           Effect.sync(() => {
             if (socket.readyState !== WebSocket.OPEN) return;
             socket.send("bytes" in frame ? new Uint8Array(frame.bytes) : frame.text);
           }),
-        pause: Effect.asVoid(flowing.close),
-        resume: Effect.asVoid(flowing.open),
       };
 
       return yield* Effect.callback<TerminalSocketOpening>((resume) => {

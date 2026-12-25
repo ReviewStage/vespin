@@ -16,10 +16,12 @@ import { linkRuleWords } from "../agents/link-rule.js";
 import type { AgentSandbox } from "../agents/terminal/agent-sandbox.js";
 import { CallerConnection } from "../auth/caller-connection.js";
 import { ACTION_RESULT_STATUS } from "../core.js";
+import type { HostedEnvironment } from "../environment.js";
 import { PageLinks } from "../pages/page-links.js";
 import { AdmittedMember, type AdmittedMemberValues } from "./admission.js";
 import { PicturedAnswer } from "./shown-results.js";
-import { MEMBER_MCP_TOOLS, type MemberMcpServices, type MemberMcpToolResult } from "./tools.js";
+import type { MemberMcpServices, MemberMcpToolResult } from "./tool.js";
+import { MEMBER_MCP_TOOLS } from "./tools.js";
 
 const SERVER_INFO = { name: `${PRODUCT_NAME}`, version: "1.0.0" } as const;
 
@@ -64,7 +66,7 @@ export type MemberMcpRequestServices = Exclude<
 export type MemberMcpAgentSandbox = Layer.Layer<
   AgentSandbox | AgentBrowser,
   never,
-  HttpClient.HttpClient | DatabaseServices | SandboxRegistry
+  HttpClient.HttpClient | DatabaseServices | HostedEnvironment | SandboxRegistry
 >;
 
 const isRefusal = Schema.is(

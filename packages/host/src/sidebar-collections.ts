@@ -18,7 +18,6 @@ import {
   tasksWriteSectionParamsSchema,
 } from "@repo/features/tasks-view";
 import {
-  type Confirmation,
   type EntityPool,
   type FieldChange,
   fieldKind,
@@ -29,7 +28,7 @@ import {
 } from "@repo/sync";
 import { Effect, Equal, Schema, type Scope } from "effect";
 import { KEPT_LIST } from "./kept-lists.js";
-import { confirmWrite, type TxWait } from "./live-follow.js";
+import { confirmationOf, type TxWait } from "./live-follow.js";
 import { callKey, TASK_QUEUED_WRITE, untaken, type WriteAnswers } from "./queued-writes.js";
 
 interface SectionsRow extends TaskSections {
@@ -103,11 +102,7 @@ export function sidebarCollections(
       }),
     );
 
-    const confirmation = (): Confirmation | undefined => {
-      const wait = dependencies.txWait();
-
-      return wait === undefined ? undefined : (txid) => confirmWrite(wait, txid);
-    };
+    const confirmation = () => confirmationOf(dependencies.txWait());
 
     const redraw = () => Effect.sync(() => drawn());
 

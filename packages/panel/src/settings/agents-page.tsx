@@ -33,6 +33,7 @@ import type { ProviderKeyStatus, ProviderKeySummary } from "@repo/features/provi
 import { FAILURE_SURFACE } from "@repo/features/shown-failure";
 import { loadingWords, SIGNED_OUT_WORDS } from "@repo/features/words";
 import { ACT_KIND } from "@repo/host/acts";
+import { HELD_STANDING, heldValue } from "@repo/host/held-read";
 import {
   APP_SETTING_SCHEMA,
   type AppSettingField,
@@ -70,7 +71,6 @@ import { useCallback, useMemo, useState } from "react";
 import { useAgentDefault, useOfferedModels } from "../account-choices.js";
 import { actMutation } from "../act-mutations.js";
 import { refusalShown } from "../failure-report.js";
-import { modelsRetryMutation } from "../live-reads.js";
 import { OPEN_SETTINGS_LABEL } from "../open-settings.js";
 import { MODE_GLYPH } from "../tasks/agent-approvals.js";
 import {
@@ -187,7 +187,6 @@ function DefaultRows({
       <PickerRow
         replayUnmasked
         label="Model"
-        labelReplayUnmasked
         detail={note}
         saves={modelWrite.savedAt}
         error={refusalShown(modelWrite.refusal, FAILURE_SURFACE.SETTING_WRITE)}
@@ -234,7 +233,6 @@ function DefaultRows({
       ) : (
         <SwitchRow
           label={FAST_WORD}
-          labelReplayUnmasked
           detail={
             fastNote === undefined ? undefined : (
               <>
@@ -350,16 +348,14 @@ function AgentsSection({
 }): React.JSX.Element {
   const drawn = useAgentDefault();
   const offered = useOfferedModels(signedIn);
-  const listed = offered.data?.models;
+  const listed = heldValue(offered.held)?.models;
 
   const models = useMemo(
     () => (listed === undefined ? undefined : withoutPersistent(listed)),
     [listed],
   );
 
-  const modelsFailed = offered.isError;
-  const { mutate: retryModels, isPending: modelsRetrying } = useMutation(modelsRetryMutation());
-  const onRetryModels = useCallback(() => retryModels(), [retryModels]);
+  const modelsFailed = offered.held.standing === HELD_STANDING.NEVER_FAILED;
 
   return (
     <SettingsSection {...settingsSectionHead(SECTION.AGENT_PREFERENCES)}>
@@ -370,8 +366,8 @@ function AgentsSection({
           choice={drawn.choice}
           models={models}
           ownKeys={ownKeys ?? new Map()}
-          modelsRetrying={modelsRetrying}
-          onRetryModels={onRetryModels}
+          modelsRetrying={offered.retrying}
+          onRetryModels={offered.retry}
         />
       ) : drawn.failed ? (
         <ReadFailed

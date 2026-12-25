@@ -12,8 +12,13 @@ import {
   openHostedStoreTestDatabase,
   type TurnInsertRow,
 } from "../../testing/index.js";
-import type { MessageListRead } from "../message-reads.js";
-import { listRecentMessages, type StoredMessageRecord } from "../message-reads.js";
+import {
+  listRecentMessages,
+  type MessageListRead,
+  readMessageByClientId,
+  type StoredMessageRecord,
+  turnsNamed,
+} from "../message-reads.js";
 
 const database = await openHostedStoreTestDatabase();
 
@@ -103,15 +108,14 @@ async function populateMain(
 }
 
 async function everyRead(userId: string, conversationId: string, rows: { readonly turn: string }) {
-  const { messages, turns } = database.store;
   const recordIds = (read: MessageListRead) => readRecords(read).map((record) => record.id);
 
   return {
     byClientId: recordIds(
-      await database.run(messages.byClientId(userId, conversationId, TOOLS, "client-1")),
+      await database.run(readMessageByClientId(userId, conversationId, TOOLS, "client-1")),
     ),
     recent: recordIds(await database.run(listRecentMessages(userId, conversationId, TOOLS, 10))),
-    turns: (await database.run(turns.named(userId, [rows.turn]))).map((turn) => turn.id),
+    turns: (await database.run(turnsNamed(userId, [rows.turn]))).map((turn) => turn.id),
   };
 }
 

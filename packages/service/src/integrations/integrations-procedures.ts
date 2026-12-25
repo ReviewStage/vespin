@@ -25,6 +25,7 @@ import { Duration, Effect, Option, Redacted, Result, Schema } from "effect";
 import * as HttpClient from "effect/http/HttpClient";
 import * as HttpClientRequest from "effect/http/HttpClientRequest";
 import { recordServerEvent, SERVER_EVENT } from "../events/server-events.js";
+import { FAN_OUT } from "../fan-out.js";
 import type { GitHubApp } from "../github/github-app.js";
 import {
   HOSTED_REFUSAL,
@@ -78,8 +79,6 @@ import {
   readMcpTool,
 } from "./mcp-tools.js";
 
-export type IntegrationsProcedureSeams = IntegrationsAppSeams;
-
 type IntegrationStatusesRead = typeof integrationStatusesReadSchema.Type;
 
 type IntegrationAccountAnswer = typeof integrationAccountAnswerSchema.Type;
@@ -92,14 +91,25 @@ interface ToolsRead {
   readonly tools: readonly McpTool[];
 }
 
-export type ToolsCache = Map<string, Map<string, ToolsRead>>;
+type ToolsCache = Map<string, Map<string, ToolsRead>>;
 
 interface UnnamedRead {
   readonly at: number;
   readonly connectedAt: number | undefined;
 }
 
-export type UnnamedHold = Map<string, Map<string, UnnamedRead>>;
+type UnnamedHold = Map<string, Map<string, UnnamedRead>>;
+
+export interface IntegrationReads {
+  readonly tools: ToolsCache;
+  readonly unnamed: UnnamedHold;
+}
+
+export const INTEGRATION_READS: IntegrationReads = { tools: new Map(), unnamed: new Map() };
+
+export type IntegrationsProcedureSeams = IntegrationsAppSeams & {
+  readonly integrationReads: IntegrationReads;
+};
 
 function heldReadsSwept(
   cache: Map<string, Map<string, { readonly at: number }>>,
@@ -397,7 +407,7 @@ const providerStanding = /* @__PURE__ */ Effect.fnUntraced(function* (
         };
       });
     },
-    { concurrency: "unbounded" },
+    { concurrency: FAN_OUT.INTEGRATION },
   );
 
   const first = settled.find(({ row }) => row.connectionName === provider);
@@ -823,8 +833,7 @@ export const toolsAnswer = /* @__PURE__ */ Effect.fnUntraced(function* (
 });
 
 export function integrationsProcedures(seams: IntegrationsProcedureSeams) {
-  const cache: ToolsCache = new Map();
-  const unnamed: UnnamedHold = new Map();
+  const { tools: cache, unnamed } = seams.integrationReads;
   const integrations = hosted.integrations.use(accountMiddleware(seams.resolveUserId));
 
   return {

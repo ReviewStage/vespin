@@ -1,5 +1,6 @@
 import { signedInAccountId } from "@repo/credentials/snapshot";
 import { CUSTOM_MCP_STATUS } from "@repo/features/custom-mcp-wire";
+import { readFailed } from "@repo/features/read-failed";
 import { matchesTokens, searchTokens } from "@repo/features/search-tokens";
 import { useQuery } from "@tanstack/react-query";
 import { customMcpServersQuery } from "../custom-mcp-reads.js";
@@ -33,14 +34,16 @@ export function useCustomServers(disabled: readonly string[]): CustomServers {
   const answer = read.data;
   const retry = () => void read.refetch();
 
-  if (read.isError || (answer !== undefined && "failure" in answer)) {
+  if (readFailed(read)) {
     return { switches: NONE, failed: !read.isFetching, retry };
   }
 
   const switches =
-    answer?.servers
-      .filter((server) => server.status === CUSTOM_MCP_STATUS.CONNECTED)
-      .map((server) => ({ name: server.name, on: !disabled.includes(server.name) })) ?? NONE;
+    answer !== undefined && "servers" in answer
+      ? answer.servers
+          .filter((server) => server.status === CUSTOM_MCP_STATUS.CONNECTED)
+          .map((server) => ({ name: server.name, on: !disabled.includes(server.name) }))
+      : NONE;
 
   return { switches, failed: false, retry };
 }

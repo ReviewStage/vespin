@@ -10,7 +10,6 @@ import {
   SearchableMenu,
   STATUS_TONE,
 } from "@repo/ui";
-import { ReplayUnmask } from "@repo/ui/session-replay-marks";
 import { useDisclosure } from "@repo/ui/use-disclosure";
 import { useId, useRef, useState } from "react";
 
@@ -94,9 +93,7 @@ export function RelationKindPill<Kind extends string>({
         }}
       >
         {icon(kind)}
-        <ChipName>
-          <ReplayUnmask>{words[kind]}</ReplayUnmask>
-        </ChipName>
+        <ChipName>{words[kind]}</ChipName>
       </Chip>
       {drawn.mounted ? (
         <SearchableMenu

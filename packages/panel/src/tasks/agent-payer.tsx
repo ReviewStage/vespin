@@ -13,7 +13,7 @@ import {
 } from "@repo/ui";
 import type { Actor } from "@repo/ui/actor-model";
 import { ICON_SIZE, KeyRoundIcon, LaptopIcon } from "@repo/ui/icons";
-import { ReplayMask } from "@repo/ui/session-replay-marks";
+import { ReplayPrivate } from "@repo/ui/session-replay-marks";
 import { useQuery } from "@tanstack/react-query";
 import { usePreferencesWorkspace } from "../account-choices.js";
 import { ActorLine, ActorRef } from "../actor-ref.js";
@@ -74,9 +74,9 @@ function PayerWords({
 
   return (
     <ActorLine>
-      <ReplayMask>
+      <ReplayPrivate>
         <ActorRef actor={owner} possessive />
-      </ReplayMask>
+      </ReplayPrivate>
       {` ${parts.words}`}
     </ActorLine>
   );
@@ -161,7 +161,9 @@ export function PayerValue({
         <GlyphSlot ink={GLYPH_INK.INHERIT} size={ICON_SIZE.SMALL}>
           <PayerGlyph mark={parts.mark} provider={provider} />
         </GlyphSlot>
-        <span className="min-w-0">{parts.masked ? <ReplayMask>{words}</ReplayMask> : words}</span>
+        <span className="min-w-0">
+          {parts.masked ? <ReplayPrivate>{words}</ReplayPrivate> : words}
+        </span>
       </span>
       {parts.cost === undefined ? null : (
         <span className="flex-none tabular-nums">{parts.cost}</span>

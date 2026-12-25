@@ -200,7 +200,7 @@ export function SharePicker({
       open={open}
       size={DIALOG_SIZE.WIDE}
       title={PICKER_WORDS.TITLE(agentName)}
-      titleReplayPrivate
+      titleReplayMasked
       initialFocus={chosenTile}
       onDismiss={onCancel}
       actionsStart={

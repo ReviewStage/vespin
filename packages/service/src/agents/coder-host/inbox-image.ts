@@ -11,7 +11,6 @@ import {
   sniffMediaType,
   sniffPostedFileType,
 } from "@repo/features/media-signature";
-import type { RecordingMark } from "@repo/features/recording-wire";
 import { MAX_MEDIA_FILE_BYTES } from "@repo/features/video-signature";
 import { sha256Hex } from "@repo/wire";
 import { Effect, Option, Result } from "effect";
@@ -29,79 +28,32 @@ import {
   storeSandboxPhoneCopy,
 } from "../../storage/attachment-uploads.js";
 import { BlobStore, type BlobStoreFailure, logBlobStoreFailure } from "../../storage/blob-store.js";
-import {
-  PHONE_COPY,
-  type PhoneCopyKind,
-  type RenderedComparison,
-} from "../machine/agent-machine.js";
-import type { FileProbe, SandboxUpload } from "../machine/sandbox-upload.js";
+import { PHONE_COPY, type SelfUpload, type SessionMachine } from "../machine/agent-machine.js";
 
-interface InboxSandbox {
+type NullForUndefined<Value> = Value extends undefined ? null : Value;
+
+type Promised<Methods> = {
+  readonly [Name in keyof Methods]: Methods[Name] extends (
+    ...args: infer Args
+  ) => Effect.Effect<infer Value, unknown, unknown>
+    ? (...args: Args) => PromiseLike<NullForUndefined<Value>>
+    : never;
+};
+
+type InboxSandbox = Partial<
+  Promised<Pick<SessionMachine, "renderRecordingGif" | "renderComparison" | "writeFile">>
+> & {
   readonly checkout: string;
   readonly readFile: (options: {
     readonly path: string;
   }) => PromiseLike<ReadableStream<Uint8Array> | null>;
-  readonly phoneVideo?: (options: { readonly path: string }) => PromiseLike<Uint8Array | null>;
-  readonly phoneAudio?: (options: { readonly path: string }) => PromiseLike<Uint8Array | null>;
-  readonly burnedVideo?: (options: {
-    readonly path: string;
-    readonly marks: readonly RecordingMark[];
-  }) => PromiseLike<Uint8Array | null>;
-  readonly renderRecordingGif?: (options: {
-    readonly bytes: Uint8Array;
-    readonly extension: string;
-    readonly marks: readonly RecordingMark[];
-  }) => PromiseLike<Uint8Array | null>;
-  readonly burnedComparisonVideo?: (options: {
-    readonly beforePath: string;
-    readonly afterPath: string;
-    readonly beforeMarks: readonly RecordingMark[];
-    readonly afterMarks: readonly RecordingMark[];
-    readonly beforeLabel?: string | undefined;
-    readonly afterLabel?: string | undefined;
-  }) => PromiseLike<Uint8Array | null>;
-  readonly renderComparison?: (options: {
-    readonly beforeBytes: Uint8Array;
-    readonly beforeExtension: string;
-    readonly beforeMarks: readonly RecordingMark[];
-    readonly afterBytes: Uint8Array;
-    readonly afterExtension: string;
-    readonly afterMarks: readonly RecordingMark[];
-    readonly beforeLabel?: string | undefined;
-    readonly afterLabel?: string | undefined;
-  }) => PromiseLike<RenderedComparison | null>;
-  readonly writeFile?: (file: {
-    readonly name: string;
-    readonly contents: Uint8Array;
-  }) => PromiseLike<string>;
   readonly selfUpload?: SandboxSelfUpload | undefined;
-}
+};
 
-export interface SandboxSelfUpload {
-  readonly probe: (path: string, headBytes: number) => PromiseLike<FileProbe | null>;
-  readonly upload: (path: string, upload: SandboxUpload) => PromiseLike<void>;
-  readonly uploadPhoneCopy: (
-    path: string,
-    kind: PhoneCopyKind,
-    upload: SandboxUpload,
-  ) => PromiseLike<boolean>;
-  readonly uploadBurnedVideo?: (
-    path: string,
-    marks: readonly RecordingMark[],
-    upload: SandboxUpload,
-  ) => PromiseLike<boolean>;
-  readonly uploadBurnedComparisonVideo?: (
-    options: {
-      readonly beforePath: string;
-      readonly afterPath: string;
-      readonly beforeMarks: readonly RecordingMark[];
-      readonly afterMarks: readonly RecordingMark[];
-      readonly beforeLabel?: string | undefined;
-      readonly afterLabel?: string | undefined;
-    },
-    upload: SandboxUpload,
-  ) => PromiseLike<boolean>;
-}
+type BurnUploads = "uploadBurnedVideo" | "uploadBurnedComparisonVideo";
+
+export type SandboxSelfUpload = Promised<Omit<SelfUpload, BurnUploads>> &
+  Partial<Promised<Pick<SelfUpload, BurnUploads>>>;
 
 export type InboxSandboxDoor = () => Promise<InboxSandbox>;
 
@@ -210,23 +162,6 @@ function readSandboxImage<Type extends string>(
 
     return Result.isFailure(read) ? streamRefused<Type>(read.failure, terms.refusals, path) : read;
   }).pipe(Effect.catch(() => Effect.succeed(refused(terms.refusals.UNREADABLE, path))));
-}
-
-function phoneCopyOfSandbox(
-  door: InboxSandboxDoor,
-  path: string,
-  contentType: PostedFileType,
-): Effect.Effect<Uint8Array | undefined> {
-  const video = contentType === CONVERSATION_MEDIA_TYPE.WEBM;
-
-  if (!video && contentType !== CONVERSATION_MEDIA_TYPE.OGG) return Effect.succeed(undefined);
-
-  return Effect.tryPromise(async () => {
-    const sandbox = await door();
-    const made = video ? sandbox.phoneVideo : sandbox.phoneAudio;
-
-    return (await made?.({ path: posix.resolve(sandbox.checkout, path) })) ?? undefined;
-  }).pipe(Effect.catch(() => Effect.succeed(undefined)));
 }
 
 function postedBytesOf(type: PostedFileType): number {
@@ -474,22 +409,12 @@ export function storePhoneCopy(
     const sandbox = yield* Effect.tryPromise(() => door());
     const { selfUpload } = sandbox;
 
-    if (selfUpload !== undefined) {
-      const resolved = posix.resolve(sandbox.checkout, path);
+    if (selfUpload === undefined) return undefined;
+    const resolved = posix.resolve(sandbox.checkout, path);
 
-      return yield* storeSandboxPhoneCopy(copyType, reserved, (presigned) =>
-        Effect.tryPromise(() => selfUpload.uploadPhoneCopy(resolved, kind, presigned)),
-      );
-    }
-
-    const bytes = yield* phoneCopyOfSandbox(door, path, contentType);
-
-    if (bytes === undefined) return undefined;
-    const store = yield* BlobStore;
-    yield* reserved.recordPhone;
-    yield* store.put(reserved.phoneBlobKey, bytes, copyType);
-
-    return { blobKey: reserved.phoneBlobKey, byteCount: bytes.byteLength };
+    return yield* storeSandboxPhoneCopy(copyType, reserved, (presigned) =>
+      Effect.tryPromise(() => selfUpload.uploadPhoneCopy(resolved, kind, presigned)),
+    );
   }).pipe(
     Effect.tapError(logStoreFailureAmong),
     Effect.orElseSucceed(() => undefined),

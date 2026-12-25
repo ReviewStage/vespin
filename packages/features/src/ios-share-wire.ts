@@ -124,6 +124,7 @@ const shareDraftSchema = EffectSchema.Struct({
       EffectSchema.makeFilter((keys) => Object.keys(keys).length <= SHARE_DRAFT_MAX_DESTINATIONS),
     ),
   ),
+  thread: EffectSchema.optionalKey(EffectSchema.String),
   keptAt: EffectSchema.Number,
 });
 

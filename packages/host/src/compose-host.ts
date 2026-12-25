@@ -1,4 +1,4 @@
-import { ACCOUNT_STATUS } from "@repo/credentials/snapshot";
+import { ACCOUNT_STATUS, signedInAccountId } from "@repo/credentials/snapshot";
 import {
   HOSTED_API_ERROR,
   HostedAdminClient,
@@ -44,7 +44,6 @@ import {
   GATEWAY_METHOD,
   type GatewayMethodTable,
   type GatewayShutdownSteps,
-  NODE_CAPABILITY_STATUS,
 } from "@repo/gateway";
 import {
   APP_SETTING_SCHEMA,
@@ -54,7 +53,7 @@ import {
   NO_EXPERIMENTS,
 } from "@repo/settings";
 import type { SettingsUpdateResult } from "@repo/settings/wire";
-import { entityPool } from "@repo/sync";
+import { entityPool, QUEUED_ON_RESET } from "@repo/sync";
 import {
   Cause,
   Deferred,
@@ -79,22 +78,20 @@ import { composeAgents, type KeptModels } from "./compose-agents.js";
 import { composeAutomations } from "./compose-automations.js";
 import { composeInstalledSkills } from "./compose-installed-skills.js";
 import { composeIntegrations } from "./compose-integrations.js";
-import {
-  composeMachineCommands,
-  type MacComputerUse,
-  type MachineCommandsDevice,
-} from "./compose-machine-commands.js";
 import { composeMirrors } from "./compose-mirrors.js";
 import { composePortForwards, type PortForwardsComposer } from "./compose-port-forwards.js";
 import { composeSettings, type SettingsComposer } from "./compose-settings.js";
 import { composeTasks } from "./compose-tasks.js";
 import { composeTerminals, type TerminalsComposer } from "./compose-terminals.js";
-import { composeThisMacHost } from "./compose-this-mac-host.js";
 import { composeWorkspaces } from "./compose-workspaces.js";
 import type { Composer, DuplicateGatewayMethod, DuplicateHostAct } from "./composer.js";
 import type { ComputerUseHelperSeam } from "./computer-use-helper.js";
 import { type POOL_ACTS, POOL_FOLLOWS } from "./contract/index.js";
-import { DrawsGaps, ReadsThreadsApart } from "./draws-gaps.js";
+import {
+  DeviceConcerns,
+  type MacComputerUse,
+  type MachineCommandsDevice,
+} from "./device-concerns.js";
 import { mergedActs, mergedMethods } from "./effect/composer.js";
 import { type HostAssembly, HostAssemblyTag, hostDrain } from "./effect/host.js";
 import { HostKernelTag, HostService } from "./effect/kernel.js";
@@ -139,12 +136,13 @@ import {
   LocalStoreBackend,
   type LocalStoreBackendSeam,
   localCopy,
+  queuedWritesKept,
 } from "./local-copy.js";
 import { LocalDatabaseDriver } from "./local-database.js";
 import { sqliteBackend } from "./local-sqlite.js";
 import { type ManagerThreadsPool, managerThreadsPool } from "./manager-threads-pool.js";
 import { messagesParams, messagesPool } from "./messages-pool.js";
-import { HOST_NODE_CAPABILITY } from "./node-capabilities.js";
+import { openAddress } from "./open-address.js";
 import { inboxAnswers, outboxLanded } from "./outbox-landed.js";
 import {
   OLDER_PAGE,
@@ -157,6 +155,7 @@ import { heldPoolRows, heldPoolThreads, heldPoolTurns, type TasksHeld } from "./
 import { offlineRefusedCount } from "./queued-writes.js";
 import { createGatewayService } from "./service.js";
 import { ServiceCallWatch } from "./service-call-watch.js";
+import { serviceCalls } from "./service-calls.js";
 import { INBOX_SWITCHED, syncSwitches } from "./sync-switches.js";
 import {
   enrolledHostDeviceId,
@@ -293,8 +292,13 @@ function machineCommandsDevice(
 }
 
 interface PlatformConcernRequirements {
-  [HOST_PLATFORM_CONCERN.MACHINE_COMMANDS]: ChildProcessSpawner.ChildProcessSpawner;
-  [HOST_PLATFORM_CONCERN.THIS_MAC_HOST]: ChildProcessSpawner.ChildProcessSpawner | ThisMacHost;
+  [HOST_PLATFORM_CONCERN.MACHINE_COMMANDS]:
+    | ChildProcessSpawner.ChildProcessSpawner
+    | DeviceConcerns;
+  [HOST_PLATFORM_CONCERN.THIS_MAC_HOST]:
+    | ChildProcessSpawner.ChildProcessSpawner
+    | DeviceConcerns
+    | ThisMacHost;
   [HOST_PLATFORM_CONCERN.TERMINALS]: TerminalSocket;
   [HOST_PLATFORM_CONCERN.PORT_FORWARDS]: LoopbackListener | TerminalSocket;
   [HOST_PLATFORM_CONCERN.MIRRORS]:
@@ -660,12 +664,12 @@ export function hostAssemblyLayer<const Chosen extends HostPlatformConcern>(
           credential: account.credential,
         }),
         openExternal: (url) =>
-          Effect.map(
-            kernel.nodes.invoke(HOST_NODE_CAPABILITY.OPEN_EXTERNAL, {
+          Effect.isSuccess(
+            openAddress(
+              kernel.openExternal,
               url,
-              landing: `${kernel.hostedServiceBaseUrl}${INTEGRATION_LANDING.PATH}`,
-            }),
-            (result) => result.status === NODE_CAPABILITY_STATUS.OK,
+              `${kernel.hostedServiceBaseUrl}${INTEGRATION_LANDING.PATH}`,
+            ),
           ),
       }),
     );
@@ -733,8 +737,6 @@ export function hostAssemblyLayer<const Chosen extends HostPlatformConcern>(
     const agents = yield* served(
       composeAgents({
         kernel,
-        drawsGaps: yield* DrawsGaps,
-        threadsApart: yield* ReadsThreadsApart,
         inboxKeeping: () => inboxKeeping,
         inboxKeepingKnown: keeping.known,
         accountSettingsMoved: Effect.suspend(() => settings.reconcileAccountPreferences()),
@@ -767,8 +769,6 @@ export function hostAssemblyLayer<const Chosen extends HostPlatformConcern>(
         keptModels: keptModelsOf(settings),
         modelsWorkspace: { shown: settings.shownWorkspace, moved: settings.workspaceShown },
         held,
-        keptManagerThreads: held,
-        keptPullRequests: held,
         reader: () => {
           const signedIn = account.session.snapshot();
 
@@ -894,7 +894,7 @@ export function hostAssemblyLayer<const Chosen extends HostPlatformConcern>(
 
     const machineCommands = platform.has(HOST_PLATFORM_CONCERN.MACHINE_COMMANDS)
       ? yield* served(
-          composeMachineCommands({
+          (yield* DeviceConcerns).machineCommands({
             kernel,
             account,
             accountId,
@@ -954,7 +954,7 @@ export function hostAssemblyLayer<const Chosen extends HostPlatformConcern>(
 
     const thisMacHost = platform.has(HOST_PLATFORM_CONCERN.THIS_MAC_HOST)
       ? yield* served(
-          composeThisMacHost({
+          (yield* DeviceConcerns).thisMacHost({
             kernel,
             account,
             accountId,
@@ -1011,7 +1011,7 @@ export function hostAssemblyLayer<const Chosen extends HostPlatformConcern>(
           listings: tasks.pullRequestListings,
           recordProductEvent: settings.recordProductEvent,
         })
-      : unavailableConcern(HOST_PLATFORM_CONCERN.MIRRORS);
+      : { ...unavailableConcern(HOST_PLATFORM_CONCERN.MIRRORS), reset: Effect.void };
 
     const portForwards: PortForwardsComposer = platform.has(HOST_PLATFORM_CONCERN.PORT_FORWARDS)
       ? yield* served(
@@ -1106,13 +1106,11 @@ export function hostAssemblyLayer<const Chosen extends HostPlatformConcern>(
     const forgetEntities = Effect.gen(function* () {
       yield* outboxRenewed;
       yield* openingsStopped;
-      yield* pool.letGoQueued;
+      yield* tasks.draftsForgotten;
+      yield* Effect.orDie(pool.resetReplica(QUEUED_ON_RESET.DISCARDED));
       yield* agents.refused.forgotten;
       offlineRefused.clear();
-      yield* tasks.draftsForgotten;
       yield* Effect.provideContext(forgetRetiredEntityFile(kernel.stateRoot), fileSystemContext);
-
-      if (local !== undefined) yield* local.forget;
     });
 
     const watchGate = yield* GateWatch;
@@ -1208,17 +1206,18 @@ export function hostAssemblyLayer<const Chosen extends HostPlatformConcern>(
       yield* poolRows.end;
       yield* poolThreads.end;
       yield* poolTurns.end;
-      yield* messages.forget;
-      yield* threadsPool.forget;
       yield* workspaces.reset;
       yield* tasks.reset;
       yield* agents.reset;
+      yield* messages.forget;
+      yield* threadsPool.forget;
       yield* turns.forget;
       yield* accountAsks.reset;
       yield* integrations.reset;
       yield* automations.reset;
       yield* installedSkills.reset;
       yield* terminals.reset;
+      yield* mirrors.reset;
       yield* portForwards.reset;
       yield* settings.emitSettings();
     });
@@ -1329,7 +1328,7 @@ export function hostAssemblyLayer<const Chosen extends HostPlatformConcern>(
       poolActs,
     ]);
 
-    const service = createGatewayService({ nodes: kernel.nodes, methods });
+    const service = createGatewayService({ methods });
     yield* hostService.set(service);
 
     const drainSteps: GatewayShutdownSteps = yield* shutdownStepsFlushingEvents(
@@ -1347,7 +1346,6 @@ export function hostAssemblyLayer<const Chosen extends HostPlatformConcern>(
     const assembly: HostAssembly = {
       gateway: service.gateway,
       acts,
-      nodes: kernel.nodes,
       concerns: new Set(Object.values(HOST_CONCERN).filter(running)),
       startOrder: HOST_START_ORDER.flatMap((name) => (running(name) ? [concerns[name]] : [])),
       inboxRows: inboxRowsSource(pool, keptWords),
@@ -1372,7 +1370,22 @@ export function hostAssemblyLayer<const Chosen extends HostPlatformConcern>(
         }
       }),
       drain,
+      accountInboxFollow: agents.accountInboxFollow,
       taskListMoves: tasks.taskListMoves,
+      readRollouts: served(agentClient.readRollouts()),
+      queuedWrites: Effect.gen(function* () {
+        if (backend === undefined || !kernel.runMode.requiresAccount) return 0;
+        const signedInId = signedInAccountId(yield* Effect.orDie(settings.store.accountSnapshot()));
+
+        return signedInId === undefined ? 0 : yield* queuedWritesKept(backend, signedInId);
+      }),
+      callService: serviceCalls({
+        http,
+        serviceBaseUrl: kernel.hostedServiceBaseUrl,
+        credential: account.credential,
+        sessionCredential: account.sessionCredential,
+        accountId,
+      }),
       agentsListed: tasks.agentsListed,
     };
 

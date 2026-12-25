@@ -18,6 +18,7 @@ import { cn } from "../cn.js";
 import { FileText } from "../components/file-text/file-text.js";
 import { INLINE_REF_FIT, InlineRefFitScope } from "../components/inline-ref/inline-ref-fit.js";
 import { QUOTE_CLASS } from "../quote-face.js";
+import { REPLAY_PRIVATE, ReplayPrivate } from "../session-replay-marks.js";
 import {
   MARKDOWN_LOOK,
   MARKDOWN_STEP,
@@ -370,7 +371,10 @@ function ParsedMarkdown({
   if (look === MARKDOWN_LOOK.TRANSCRIPT || look === MARKDOWN_LOOK.TRANSCRIPT_LINE) {
     const line = look === MARKDOWN_LOOK.TRANSCRIPT_LINE;
     const steps = line ? lineSteps : remarkPlugins;
-    const root = line ? cn(className, "whitespace-nowrap") : cn(MARKDOWN_CLASS.FLOW, className);
+
+    const root = line
+      ? cn(REPLAY_PRIVATE, className, "whitespace-nowrap")
+      : cn(MARKDOWN_CLASS.FLOW, REPLAY_PRIVATE, className);
 
     return (
       <InlineRefFitScope fit={line ? INLINE_REF_FIT.LINE : INLINE_REF_FIT.FLOW} words>
@@ -414,7 +418,11 @@ function PlainWords({ words, look, className }: MarkdownProps): React.JSX.Elemen
     return <FileText text={words} label="Message text" />;
   }
 
-  return <span className={className}>{words}</span>;
+  return (
+    <ReplayPrivate>
+      <span className={className}>{words}</span>
+    </ReplayPrivate>
+  );
 }
 
 const RESOLVED_STEP: ReadonlyMap<MarkdownStep, MarkdownSteps> = new Map<

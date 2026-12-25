@@ -1,7 +1,7 @@
 import type { UnparsedWireValue } from "@repo/wire";
 import { Option, Schema } from "effect";
 
-const SEEN_IDS_MAX = 64;
+export const SEEN_IDS_MAX = 64;
 
 const SEEN_ID_MAX_CHARS = 64;
 

@@ -1,10 +1,14 @@
 import { describe, expect, it } from "vitest";
+import { EMPTY_INBOX_DRAFT } from "./inbox-draft.js";
 import { inboxThreadMessages } from "./inbox-list-model.js";
 import { inboxAnsweredAsks } from "./inbox-settled-asks.js";
 import {
+  sentReplyWords,
   type UndeliveredReply,
   undeliveredAnswers,
+  undeliveredRetryRevision,
   undeliveredSettled,
+  undeliveredTakenBack,
   withoutUndeliveredAnswers,
   withUndelivered,
 } from "./inbox-undelivered.js";
@@ -122,4 +126,41 @@ describe("an answer that was not delivered", () => {
 
     expect([...undeliveredSettled([REFUSED], [withdrawn])]).toEqual([]);
   });
+
+  it("treats the same reply words under a new revision as a different send, so it gets a new key", () => {
+    const first = { text: "Approved.", attachments: [], revision: 1 };
+
+    expect(sentReplyWords(first)).toBe(sentReplyWords({ ...first }));
+    expect(sentReplyWords(first)).not.toBe(sentReplyWords({ ...first, revision: 2 }));
+    expect(sentReplyWords(first)).not.toBe(sentReplyWords({ ...first, revision: undefined }));
+  });
+
+  it("fills in the item revision on retry only when the reply lacks one and the item awaits a nod", () => {
+    const notice: InboxItem = {
+      ...itemOf([
+        {
+          id: ASK_ID,
+          author: INBOX_MESSAGE_AUTHOR.AGENT,
+          text: "Shipped the fix.",
+          createdAt: 1,
+        },
+      ]),
+      revision: 4,
+      needsReply: false,
+    };
+
+    const asking = { ...itemOf([asked(INBOX_ASK_STATUS.OPEN)]), revision: 4 };
+
+    expect(undeliveredRetryRevision(notice, { revision: undefined })).toBe(4);
+    expect(undeliveredRetryRevision(notice, { revision: 2 })).toBe(2);
+    expect(undeliveredRetryRevision(asking, { revision: undefined })).toBeUndefined();
+  });
+});
+
+it("takes a reply back a blank line ahead of the words written since", () => {
+  const noted = (note: string) => ({ ...EMPTY_INBOX_DRAFT, note });
+
+  expect(undeliveredTakenBack(noted("Then fix CI"), noted("Rebase on main")).note).toBe(
+    "Rebase on main\n\nThen fix CI",
+  );
 });

@@ -1,3 +1,4 @@
+import { BILLING_TOKEN_SOURCE, type BillingTokenSource } from "@repo/features/billing-wire";
 import { catalogIdOf, providerOf } from "@repo/features/model-label";
 import type { ModelProvider } from "@repo/features/models-wire";
 import { formatCompact, formatUsd } from "@repo/features/number-format";
@@ -5,6 +6,12 @@ import { formatCompact, formatUsd } from "@repo/features/number-format";
 export const MICRO_USD_PER_USD = 1_000_000;
 
 export const MINUTES_PER_HOUR = 60;
+
+export const SOURCE_LABEL = {
+  [BILLING_TOKEN_SOURCE.INTERACTIVE]: "Interactive",
+  [BILLING_TOKEN_SOURCE.MANAGER]: "Managers",
+  [BILLING_TOKEN_SOURCE.AUTOMATION]: "Automations",
+} as const satisfies Record<BillingTokenSource, string>;
 
 const UNKNOWN_PRICE = "—";
 

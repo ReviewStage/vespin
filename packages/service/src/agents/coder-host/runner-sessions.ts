@@ -7,7 +7,7 @@ import {
 } from "@repo/database/models/agent-sandbox-holds";
 import { agentSandboxRelease, recordAgentSandboxUse } from "@repo/database/models/agent-sandboxes";
 import {
-  latestTurnsOf,
+  latestTurnOf,
   RUNNING_TURN_STATUSES,
   readAgent,
   readNativeRunStanding,
@@ -29,7 +29,8 @@ import {
   type AgentSandboxBeatKind,
 } from "@repo/database/schemas/agent-sandbox";
 import { AGENT_KIND, AGENT_MACHINE } from "@repo/features/agent-wire";
-import { ENDED_STATUSES, Sandbox } from "@repo/sandbox";
+import { failureKind } from "@repo/runtime/effect";
+import { Sandbox } from "@repo/sandbox";
 import { SANDBOX_PROVIDER } from "@repo/wire";
 import { Clock, Duration, Effect, Option, Schedule } from "effect";
 import { afterResponse } from "../../http/after-response.js";
@@ -41,6 +42,7 @@ import {
 } from "../agent-sandbox-open.js";
 import { AgentMachine, type MachineLifecycle, RUNNER_RECORD } from "../machine/agent-machine.js";
 import { deploymentLifecycle } from "../machine/agent-machines.js";
+import { hasEnded } from "../machine/sandbox-state.js";
 import { onSessionSandbox, sessionPlacedSandbox } from "../sandbox-placement.js";
 import { recordedSandboxStopped } from "../sandbox-use.js";
 import type { SessionTurn } from "../sessions/agent-sessions.js";
@@ -86,7 +88,7 @@ export const runnerSessions = <Turn extends SessionTurn = SessionTurn>(
 
     const sessions: NativeSessions<Turn> = {
       open: (message) => openSession(ctx, message),
-      boot: (conversationId) => bootSession(ctx, conversationId),
+      boot: (conversationId, attempt) => bootSession(ctx, conversationId, attempt),
       send: (sessionId, message) => sendToSession(ctx, sessionId, message),
       retry: (sessionId, message, replayed) => retrySend(ctx, sessionId, message, replayed),
       cancel: (sessionId, turnId) => cancelTurn(ctx, sessionId, turnId),
@@ -226,7 +228,16 @@ const keptForChat = (machine: MachineLifecycle, unheld: UnheldSandbox, sandboxNa
     return (
       Option.isSome(after) && after.value.name === sandboxName && after.value.running !== undefined
     );
-  }).pipe(Effect.orElseSucceed(() => false));
+  }).pipe(
+    Effect.catch((failure) =>
+      Effect.as(
+        Effect.logWarning(
+          `a put-away sandbox's chat hold was not read, so it is not recorded as put away: ${failureKind(failure)}`,
+        ).pipe(Effect.annotateLogs({ sandboxName })),
+        true,
+      ),
+    ),
+  );
 
 const stoppedHolding = (
   machine: MachineLifecycle,
@@ -366,14 +377,21 @@ const settledStopped = (sessionId: string) =>
   Effect.gen(function* () {
     const standing = yield* agentSandboxOf(yield* sessionPlacedSandbox(sessionId), sessionId);
 
-    return ENDED_STATUSES.has(standing?.status);
+    return standing !== undefined && hasEnded(standing.state);
   }).pipe(
     Effect.repeat({
       schedule: Schedule.spaced(CODER.RESUME_WHILE_ENDING.SPACING),
       times: CODER.RESUME_WHILE_ENDING.TRIES,
       until: (stopped) => stopped,
     }),
-    Effect.orElseSucceed(() => false),
+    Effect.catch((failure) =>
+      Effect.as(
+        Effect.logWarning(
+          `a resized sandbox's state was not read, so it is taken as still up: ${failureKind(failure)}`,
+        ).pipe(Effect.annotateLogs({ sessionId })),
+        false,
+      ),
+    ),
   );
 
 export interface ResizedSandbox extends UnheldSandbox {
@@ -455,9 +473,7 @@ const keptWarmForMember = Effect.fn("web/keptWarmForMember")(function* (
 
   if (Option.isNone(agent) || agent.value.kind !== AGENT_KIND.MANAGER) return false;
 
-  const turn = (yield* latestTurnsOf(target.userId, [target.conversationId])).get(
-    target.conversationId,
-  );
+  const turn = yield* latestTurnOf(target.userId, target.conversationId);
 
   if (turn === undefined || RUNNING_TURN_STATUSES.has(turn.status)) return false;
 

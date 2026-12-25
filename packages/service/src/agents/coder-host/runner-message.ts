@@ -111,6 +111,7 @@ interface RunnerFiles {
   readonly lineId: string;
   readonly attachments: string;
   readonly fetches: boolean;
+  readonly fileImages?: boolean | undefined;
 }
 
 function storedFileBlock(
@@ -136,6 +137,7 @@ export function runnerContent(message: string | UserContent, at: RunnerFiles): R
   }
 
   const files: RunnerFile[] = [];
+  let inlineImageBytes = 0;
 
   const content = message.flatMap((part, index): ContentBlock[] => {
     if (part.type === "text") return [{ type: "text" as const, text: part.text }];
@@ -145,6 +147,18 @@ export function runnerContent(message: string | UserContent, at: RunnerFiles): R
 
     if (part.type === "file" && kept !== undefined) {
       const path = `${at.attachments}/${at.lineId}/${attachmentFileName(part.filename ?? "", index)}`;
+
+      if (at.fileImages === true && at.fetches && isImageMediaType(part.mediaType)) {
+        files.push({ path, mode: ATTACHMENT_FILE_MODE, ...kept });
+
+        return [
+          {
+            type: "image" as const,
+            source: { type: "file" as const, media_type: part.mediaType, path },
+          },
+        ];
+      }
+
       const block = storedFileBlock(part, path, kept, at.fetches);
 
       if (at.fetches || kept.byteCount <= AGENT_BOUNDS.MAX_FILE_BYTES) {
@@ -159,6 +173,32 @@ export function runnerContent(message: string | UserContent, at: RunnerFiles): R
     const base64 = base64Of(data);
 
     if (isImageMediaType(mediaType) && base64 !== undefined) {
+      const contents = new Uint8Array(Buffer.from(base64, "base64"));
+
+      if (inlineImageBytes + contents.byteLength > AGENT_BOUNDS.MAX_ATTACHMENTS_BYTES) {
+        const name = part.type === "file" ? (part.filename ?? "image") : "image";
+        const path = `${at.attachments}/${at.lineId}/${attachmentFileName(name, index)}`;
+        files.push({ path, contents, mode: ATTACHMENT_FILE_MODE });
+
+        if (at.fileImages === true && at.fetches) {
+          return [
+            {
+              type: "image" as const,
+              source: { type: "file" as const, media_type: mediaType, path },
+            },
+          ];
+        }
+
+        return [
+          {
+            type: "text" as const,
+            text: writtenFileLine(name, mediaType, path, contents.byteLength),
+          },
+        ];
+      }
+
+      inlineImageBytes += contents.byteLength;
+
       return [
         {
           type: "image" as const,
@@ -241,9 +281,20 @@ function contentMissed(
   content: readonly ContentBlock[],
   missed: readonly string[],
 ): ContentBlock[] {
-  return content.map((block) =>
-    block.type === "text" ? { ...block, text: wordsMissed(block.text, missed) } : block,
-  );
+  return content.map((block): ContentBlock => {
+    if (block.type === "text") return { ...block, text: wordsMissed(block.text, missed) };
+
+    if (block.source.type === "file" && missed.includes(block.source.path)) {
+      const name = block.source.path.slice(block.source.path.lastIndexOf("/") + 1);
+
+      return {
+        type: "text",
+        text: `[${name} (${block.source.media_type}) was attached, but it could not be passed to this machine]`,
+      };
+    }
+
+    return block;
+  });
 }
 
 export function lineMissed(line: InputLine, missed: readonly string[]): InputLine {
@@ -273,6 +324,7 @@ export const messageLine = (
     lineId: uuid,
     attachments: layout.attachments,
     fetches: layout.fetchesFiles,
+    fileImages: layout.fileImages,
   });
 
   return {

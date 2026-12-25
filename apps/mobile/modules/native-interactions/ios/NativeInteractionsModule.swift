@@ -55,6 +55,7 @@ public final class NativeInteractionsModule: Module {
       SettledKeyboard.start()
       EditingField.start()
       ReplayChrome.start()
+      ReplayPrivateFields.start()
       ViewModifierRegistry.register(ModifierName.cellFocusRingOff) { params, appContext, _ in
         return try CellFocusRingOffModifier(from: params, appContext: appContext)
       }
@@ -905,7 +906,6 @@ enum EditingField {
     let center = NotificationCenter.default
     center.addObserver(forName: UITextField.textDidBeginEditingNotification, object: nil, queue: .main) { notice in
       field = notice.object as? UITextField
-      if field?.accessibilityIdentifier?.isEmpty ?? true { field?.accessibilityIdentifier = ReplayPrivateModifier.noCapture }
     }
     center.addObserver(forName: UITextField.textDidEndEditingNotification, object: nil, queue: .main) { notice in
       if notice.object as? UITextField === field { field = nil }

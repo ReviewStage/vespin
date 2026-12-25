@@ -11,11 +11,9 @@ import {
   Stack,
   Text,
 } from "@repo/ui";
-import { useQuery } from "@tanstack/react-query";
 import { useState } from "react";
 import { copyThroughShell } from "../../copy-feedback.js";
-import { useAdminDoors } from "../admin-doors.js";
-import { adminCatalogQuery, useAdminSignOut } from "../admin-queries.js";
+import { adminCatalogQuery, useAdminRead, useAdminSignOut } from "../admin-queries.js";
 import { type AdminScreenShell, adminReadView } from "../admin-read-view.js";
 import { AdminPage } from "../chrome/page-header.js";
 import { PageSkeleton } from "../chrome/page-skeleton.js";
@@ -34,8 +32,7 @@ export function CatalogPage({
   title: string;
   sections: (catalog: AdminCatalog | undefined) => React.JSX.Element;
 }): React.JSX.Element {
-  const { reads, gate } = useAdminDoors();
-  const read = useQuery({ ...adminCatalogQuery(reads), enabled: !gate.heldAtGate?.() });
+  const { read, gate } = useAdminRead(adminCatalogQuery);
   const withdraw = useAdminSignOut(onSignOut);
   const signOut = () => withdraw.mutate();
 

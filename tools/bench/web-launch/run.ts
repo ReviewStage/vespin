@@ -1,4 +1,3 @@
-import { spawnSync } from "node:child_process";
 import {
   cpSync,
   existsSync,
@@ -10,12 +9,12 @@ import {
   writeFileSync,
 } from "node:fs";
 import { createServer, type Server } from "node:http";
-import { createRequire } from "node:module";
 import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
+import { loadPlaywright } from "../../polish/playwright.ts";
 import { builtPage } from "./build-page.ts";
 import { HOUSEKEEPING, type Housekeeping, housekeepingOf } from "./page/housekeeping.ts";
 import { profileReport } from "./profile.ts";
@@ -194,20 +193,6 @@ function labeled(flags: readonly string[] | undefined): Map<string, string> {
 
 function say(line: string): void {
   process.stdout.write(`${line}\n`);
-}
-
-function loadPlaywright(): Playwright {
-  const require = createRequire(import.meta.url);
-
-  try {
-    // SAFETY: the playwright package's main export is the module `Playwright` names.
-    return require("playwright") as Playwright;
-  } catch {
-    const root = spawnSync("npm", ["root", "-g"], { encoding: "utf8" }).stdout.trim();
-
-    // SAFETY: the global playwright package's main export is the module `Playwright` names.
-    return require(path.join(root, "playwright")) as Playwright;
-  }
 }
 
 function servedFile(dist: string, asked: string): string | undefined {
@@ -448,7 +433,7 @@ for (const label of pageQueries.keys()) {
   if (!roots.has(label)) throw new Error(`--page names ${label}, which no --build names`);
 }
 
-const playwright = loadPlaywright();
+const playwright = loadPlaywright<Playwright>();
 
 mkdirSync(values.work, { recursive: true });
 

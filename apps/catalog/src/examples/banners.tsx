@@ -18,6 +18,7 @@ import {
   Text,
   UsageLimitNotice,
   ViewingAsBanner,
+  WorkerUsageLimit,
 } from "@repo/ui";
 import { CONNECTION_LOST_PROVIDER, USAGE_LIMIT_AGENT } from "@repo/wire/ui-messages";
 import { useState } from "react";
@@ -136,6 +137,9 @@ function Banners(): React.JSX.Element {
             }}
           />
         </Stack>
+      </CatalogSection>
+      <CatalogSection id="banner-worker-usage-limit" title="A worker's usage limit">
+        <WorkerUsageLimit notice={{ agent: USAGE_LIMIT_AGENT.CLAUDE, resetsAt: null }} />
       </CatalogSection>
       <CatalogSection id="banner-connection-lost" title="Connection lost">
         <Stack gap={GAP.FIELD}>

@@ -1,20 +1,20 @@
 import { randomUUID } from "node:crypto";
-import { and, eq, gt } from "drizzle-orm";
+import { and, eq, gt, inArray } from "drizzle-orm";
 import { Effect, Option, Schema } from "effect";
 import { SqlSchema } from "effect/sql";
 import { Database, type DatabaseServices, type StoreFailure } from "../core/query.js";
-import { findRow, findRows, type RowOf } from "../core/rows.js";
-import { invitation, member, user } from "../schemas/auth.js";
+import { findRow, findRowOption, findRows, type RowOf } from "../core/rows.js";
+import { invitation, member, organization, user } from "../schemas/auth.js";
+import { INVITATION_STATUS } from "../storage-vocabulary.js";
+import { WORKSPACE_NAME } from "./workspace-store.js";
 
-export const INVITATION_STATUS = {
-  PENDING: "pending",
-  ACCEPTED: "accepted",
-  CANCELED: "canceled",
-} as const;
+export { invitationRoleOf } from "@repo/features/workspace-invitation-wire";
 
 export type InvitationStoreEffect<A> = Effect.Effect<A, StoreFailure, DatabaseServices>;
 
-export type InvitationRow = RowOf<typeof findInvitations>;
+export type InvitationRow = RowOf<typeof findPending>;
+
+export type AddressedInvitation = RowOf<typeof findInvitation>;
 
 const InvitationMadeSchema = Schema.Struct({
   id: Schema.String,
@@ -36,14 +36,21 @@ const INVITATION_COLUMNS = {
   expiresAt: invitation.expiresAt,
 } as const;
 
-const findInvitations = findRows({
+const findInvitation = findRowOption({
   Request: Schema.String,
-  execute: (organizationId) =>
+  execute: (id) =>
     Database.use((db) =>
       db
-        .select(INVITATION_COLUMNS)
+        .select({
+          ...INVITATION_COLUMNS,
+          organizationId: invitation.organizationId,
+          inviterId: invitation.inviterId,
+          workspaceName: WORKSPACE_NAME,
+        })
         .from(invitation)
-        .where(eq(invitation.organizationId, organizationId)),
+        .innerJoin(organization, eq(organization.id, invitation.organizationId))
+        .where(eq(invitation.id, id))
+        .limit(1),
     ),
 });
 
@@ -78,6 +85,22 @@ const findMemberOfEmail = SqlSchema.findOneOption({
     ),
 });
 
+const findMemberEmails = SqlSchema.findAll({
+  Request: Schema.Struct({
+    organizationId: Schema.String,
+    emails: Schema.Array(Schema.String),
+  }),
+  Result: Schema.Struct({ email: Schema.String }),
+  execute: ({ organizationId, emails }) =>
+    Database.use((db) =>
+      db
+        .select({ email: user.email })
+        .from(member)
+        .innerJoin(user, eq(user.id, member.userId))
+        .where(and(eq(member.organizationId, organizationId), inArray(user.email, [...emails]))),
+    ),
+});
+
 const insertInvitation = findRow({
   Request: InvitationMadeSchema,
   execute: (made) =>
@@ -85,6 +108,17 @@ const insertInvitation = findRow({
       db
         .insert(invitation)
         .values({ ...made, status: INVITATION_STATUS.PENDING })
+        .returning(INVITATION_COLUMNS),
+    ),
+});
+
+const insertInvitations = findRows({
+  Request: Schema.Array(InvitationMadeSchema),
+  execute: (made) =>
+    Database.use((db) =>
+      db
+        .insert(invitation)
+        .values(made.map((one) => ({ ...one, status: INVITATION_STATUS.PENDING })))
         .returning(INVITATION_COLUMNS),
     ),
 });
@@ -108,10 +142,17 @@ const updateCanceled = SqlSchema.findAll({
     ),
 });
 
-export function listWorkspaceInvitations(
-  organizationId: string,
-): InvitationStoreEffect<readonly InvitationRow[]> {
-  return findInvitations(organizationId);
+export function isPendingInvitation(
+  row: Pick<InvitationRow, "status" | "expiresAt">,
+  now: number,
+): boolean {
+  return row.status === INVITATION_STATUS.PENDING && row.expiresAt.getTime() > now;
+}
+
+export function invitationOfId(
+  id: string,
+): InvitationStoreEffect<Option.Option<AddressedInvitation>> {
+  return findInvitation(id);
 }
 
 export function pendingWorkspaceInvitations(
@@ -128,12 +169,31 @@ export function isWorkspaceMemberAddress(
   return Effect.map(findMemberOfEmail({ organizationId, email }), Option.isSome);
 }
 
+export function workspaceMemberAddresses(
+  organizationId: string,
+  emails: readonly string[],
+): InvitationStoreEffect<readonly string[]> {
+  if (emails.length === 0) return Effect.succeed([]);
+
+  return Effect.map(findMemberEmails({ organizationId, emails }), (rows) =>
+    rows.map((row) => row.email.toLowerCase()),
+  );
+}
+
 export function createWorkspaceInvitation(
   made: InvitationMade,
 ): InvitationStoreEffect<InvitationRow> {
   return insertInvitation({ ...made, id: randomUUID() }).pipe(
     Effect.catchTag("NoSuchElementError", (missing) => Effect.die(missing)),
   );
+}
+
+export function createWorkspaceInvitations(
+  made: readonly InvitationMade[],
+): InvitationStoreEffect<readonly InvitationRow[]> {
+  if (made.length === 0) return Effect.succeed([]);
+
+  return insertInvitations(made.map((one) => ({ ...one, id: randomUUID() })));
 }
 
 export function cancelWorkspaceInvitation(

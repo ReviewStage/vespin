@@ -20,7 +20,13 @@ import {
   type SettingsView,
 } from "@repo/settings/settings-views";
 import { APP_COMMAND } from "@repo/settings/shortcuts";
-import { Announcer, cssCustomProperties, TimeTicks, useStrayDropGuard } from "@repo/ui";
+import {
+  Announcer,
+  cssCustomProperties,
+  TimeTicks,
+  useKeyboardModality,
+  useStrayDropGuard,
+} from "@repo/ui";
 import { playCompletionSound } from "@repo/ui/completion-sound";
 import { useLinkOpener } from "@repo/ui/held-link";
 import { LINK_ROUTE, linkRoute } from "@repo/ui/link-route";
@@ -42,6 +48,7 @@ import {
 } from "react";
 import { PreferencesWorkspaceProvider } from "./account-choices.js";
 import { actMutation } from "./act-mutations.js";
+import { ActorAgentCardProvider } from "./actor-agent-card.js";
 import { useAdminRoute } from "./admin/admin-route.js";
 import { adminViewOfLink } from "./admin/routing.js";
 import { useAgentRoute } from "./agent-route.js";
@@ -52,7 +59,7 @@ import { type SettingsDoors, useSettingsPanel, useShownUpdate } from "./app-sett
 import { useAutomationsRoute } from "./automations-route.js";
 import { useBillingShown, useOpenTaskBilling } from "./billing.js";
 import { StandingCallProvider } from "./call/standing-call.js";
-import { useDraftsCloudSync, useDraftsOwner } from "./composer-drafts.js";
+import { useDraftsOwner } from "./composer-drafts.js";
 import { ServiceReachedByWindow } from "./connection.js";
 import { DemoStrip } from "./demo-banner.js";
 import { DemoInvite } from "./demo-invite.js";
@@ -70,8 +77,8 @@ import { useExpiredServerToasts } from "./expired-server-toasts.js";
 import { FeedbackDialog } from "./feedback-dialog.js";
 import { type GitHubConnectControl, GitHubConnectProvider } from "./github-connect.js";
 import { useInboxRoute } from "./inbox-route.js";
+import { IntegrationStatusesProvider } from "./integration-statuses.js";
 import { IosAppBar } from "./ios-app-bar.js";
-import { useKeyboardModality } from "./keyboard-modality.js";
 import { useLastSignIn } from "./last-sign-in.js";
 import { LinkMenu } from "./link-menu.js";
 import { MachineAskCard } from "./machine-ask-card.js";
@@ -108,8 +115,11 @@ import { SHELL_ROOM } from "./shell-room.js";
 import { useSoundClipLoaded } from "./sound-clip.js";
 import { ShellRoomContext, type StageRoom, useStageRoom } from "./stage-room.js";
 import { useSteadyDoor } from "./steady-door.js";
+import { useSwitchHeldToast } from "./switch-held-toast.js";
 import { useTaskListCollections } from "./task-list-collections.js";
 import { useTaskRoute } from "./task-route.js";
+import { AgentHoverCard } from "./tasks/agent-ref.js";
+import { useHandedDropsOwner } from "./tasks/handed-drops.js";
 import { MediaCommentsProvider } from "./tasks/media-comments-context.js";
 import { MessageRevealProvider } from "./tasks/message-links.js";
 import { type RepositoryRemedyDoors, RepositoryRemedyProvider } from "./tasks/repository-remedy.js";
@@ -133,6 +143,7 @@ import { useReadyToast, useUpdatedToast } from "./update-toast.js";
 import { useAccountGitHub } from "./use-account-github.js";
 import { useActiveBeat } from "./use-active-beat.js";
 import {
+  appStateIn,
   selectAccount,
   selectAdminAccess,
   selectAdminAccessPending,
@@ -154,7 +165,6 @@ import { VoiceCallProvider } from "./voice-call.js";
 import { useWindowEscape } from "./window-escape.js";
 import { useWindowFullScreen } from "./window-full-screen.js";
 import { useWindowZoom } from "./window-zoom.js";
-import { useExperimentsIn } from "./workspace-experiments.js";
 import { useHomeRoute, useUnknownWorkspaceRoute } from "./workspace-routes.js";
 import { useWorkspacesRead, type WorkspacesRead } from "./workspaces-read.js";
 
@@ -240,6 +250,12 @@ function OfflineRefusedToast(): null {
   return null;
 }
 
+function SwitchHeldToast(): null {
+  useSwitchHeldToast();
+
+  return null;
+}
+
 function ExpiredServerToasts(): null {
   useExpiredServerToasts();
 
@@ -257,6 +273,7 @@ const WindowNotices = memo(function WindowNotices(): React.JSX.Element {
       <UpdatedToast />
       <ReadyToast />
       <OfflineRefusedToast />
+      <SwitchHeldToast />
       <ExpiredServerToasts />
     </>
   );
@@ -277,11 +294,15 @@ export function App(): React.JSX.Element {
     <TimeTicks>
       <WindowAccountContext value={accountKey}>
         <MediaCommentsProvider value={mediaComments}>
-          {landed ? (
-            <RoutedExitsProvider>
-              <AppWindow />
-            </RoutedExitsProvider>
-          ) : null}
+          <ActorAgentCardProvider value={AgentHoverCard}>
+            {landed ? (
+              <RoutedExitsProvider>
+                <IntegrationStatusesProvider>
+                  <AppWindow />
+                </IntegrationStatusesProvider>
+              </RoutedExitsProvider>
+            ) : null}
+          </ActorAgentCardProvider>
         </MediaCommentsProvider>
       </WindowAccountContext>
     </TimeTicks>
@@ -488,7 +509,6 @@ function DrawnTask({
     toldShown.current = tellsShownFor;
     tellWorkspaceShown({ workspaceId: shownWorkspaceId });
   }, [windowLooked, tellsShownFor, shownWorkspaceId, tellWorkspaceShown]);
-  const experiments = useExperimentsIn(settingsPlace.workspaceId);
 
   const billing = useBillingShown(
     tasks.workspaces.find((each) => each.id === settingsPlace.workspaceId),
@@ -497,7 +517,6 @@ function DrawnTask({
   const shownView = shownSettingsView(
     settingsPlace.view,
     run?.capabilities ?? NO_CAPABILITIES,
-    experiments,
     billing,
   );
 
@@ -557,12 +576,9 @@ function DrawnTask({
     } else if (place.kind === LINK_DESTINATION.ADMIN) {
       openAdmin(adminViewOfLink(place));
     } else {
-      const inTaskPlace =
-        routedHere?.place === ROUTED_PLACE.INBOX ||
-        routedHere?.place === ROUTED_PLACE.AGENT ||
-        routedHere?.place === ROUTED_PLACE.UNKNOWN_WORKSPACE;
+      const entersTasks = routedStanding && !routedHere.place.inTaskPlace;
 
-      tasks.onOpenLink(link, routedStanding && !inTaskPlace ? countTasksTab : undefined);
+      tasks.onOpenLink(link, entersTasks ? countTasksTab : undefined);
     }
   });
 
@@ -831,12 +847,19 @@ function AppWindow(): React.JSX.Element {
     forgetScreenSnapshots();
   }, [queryClient, accountKey]);
   useTerminalsOwner(accountKey);
+  useHandedDropsOwner(accountKey);
   useToastsOwner(accountKey);
   useDraftsOwner(account?.status === ACCOUNT_STATUS.SIGNED_IN ? account : undefined);
-  useDraftsCloudSync(
-    account?.status === ACCOUNT_STATUS.SIGNED_IN ? account.id : undefined,
-    taskListCollections,
-  );
+  const fixtureMode = run?.fixtureMode === true;
+  useEffect(() => {
+    if (!fixtureMode || accountKey === undefined) return;
+
+    void import("./tasks/fixture-drafts.js").then(({ keepFixtureDrafts }) => {
+      const state = appStateIn(queryClient);
+
+      if (state !== undefined) keepFixtureDrafts(state);
+    });
+  }, [queryClient, fixtureMode, accountKey]);
   useDescriptionWordsOwner();
   const settingsRoute = useRef<SettingsRoute | undefined>(undefined);
   const [feedbackKind, setFeedbackKind] = useState<FeedbackKind>();

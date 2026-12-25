@@ -2,11 +2,12 @@ import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { it } from "@effect/vitest";
 import { Database } from "@repo/database/core/query";
+import { memberDb } from "@repo/database/core/scoped-db";
+import { DESCRIPTION_COMMENT_OUTCOME } from "@repo/database/models/comment-thread-writes";
 import { DESCRIPTION_ATTACHMENT_KEEP } from "@repo/database/models/description-attachments";
-import { DESCRIPTION_COMMENT_OUTCOME } from "@repo/database/models/description-comments";
-import { createTask, saveDescriptionText } from "@repo/database/models/task-store";
+import { saveDescriptionText } from "@repo/database/models/task-store";
 import { user } from "@repo/database/schemas/auth";
-import { getTestDB, joinWorkspace, openWorkspace } from "@repo/database/testing";
+import { createTask, getTestDB, joinWorkspace, openWorkspace } from "@repo/database/testing";
 import { AGENT_ATTACHMENT_TYPE } from "@repo/features/agent-wire";
 import {
   DESCRIPTION_FILE_TYPE,
@@ -140,7 +141,7 @@ it.layer(getTestDB())("a description's picture routes", (it) => {
       Effect.gen(function* () {
         const { owner, teammate, outsider, taskId } = yield* openSharedTask;
         const text = "## Goal\n\nInvites expire in seven days.\n";
-        yield* saveDescriptionText(owner, taskId, text);
+        yield* saveDescriptionText(yield* memberDb(owner), taskId, text);
         const pdf = new TextEncoder().encode("%PDF-1.4\n");
         const from = text.indexOf("seven days");
 
@@ -193,7 +194,7 @@ it.layer(getTestDB())("a description's picture routes", (it) => {
 
         const stored = (file: DescriptionFile) =>
           Effect.gen(function* () {
-            const kept = yield* keepDescriptionFileBytes(owner, taskId, file).pipe(
+            const kept = yield* keepDescriptionFileBytes(yield* memberDb(owner), taskId, file).pipe(
               Effect.provide(blobs.layer),
             );
 

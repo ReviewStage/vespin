@@ -2,6 +2,7 @@ const { readFileSync } = require("node:fs");
 const { createRequire } = require("node:module");
 const { join } = require("node:path");
 const { SourceSkips } = require("expo/fingerprint");
+const { installedPatches } = require("./scripts/installed-patches.ts");
 
 const NATIVE_INPUTS = [
   {
@@ -30,7 +31,10 @@ const NATIVE_INPUTS = [
   { type: "dir", filePath: "../../packages/brand/assets" },
   { type: "dir", filePath: "../../packages/brand/src" },
   { type: "dir", filePath: "../../packages/ui-native/assets" },
-  { type: "dir", filePath: "../../patches" },
+  ...installedPatches(join(__dirname, "../.."), "apps/mobile").map((patch) => ({
+    type: "file",
+    filePath: `../../${patch}`,
+  })),
 ];
 
 /** @type {import('@expo/fingerprint').Config} */

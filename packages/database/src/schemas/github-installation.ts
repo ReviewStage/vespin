@@ -17,6 +17,7 @@ export const githubInstallation = pgTable(
     accountLogin: text("account_login").notNull(),
     accountType: text("account_type").$type<GitHubAccountType>().notNull(),
     status: text("status").$type<GitHubInstallationStatus>().notNull(),
+    appChecksCarriedAt: timestamptz("app_checks_carried_at"),
     createdAt: timestamptz("created_at").notNull(),
     updatedAt: timestamptz("updated_at").notNull(),
   },

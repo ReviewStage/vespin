@@ -23,7 +23,6 @@ import {
   SETTINGS_SEARCH_ROW,
 } from "@repo/settings/settings-anchors";
 import {
-  experimentPages,
   SETTINGS_PAGE_LIST,
   SETTINGS_SECTION,
   SETTINGS_VIEW,
@@ -69,7 +68,7 @@ import {
 } from "@repo/ui";
 import { isComposingKey } from "@repo/ui/composing-key";
 import { land } from "@repo/ui/landed";
-import { ReplayMask } from "@repo/ui/session-replay-marks";
+import { ReplayPrivate } from "@repo/ui/session-replay-marks";
 import { useStateWithRef } from "@repo/ui/use-state-with-ref";
 import { useEffect, useRef } from "react";
 import { useAppCommand } from "./app-commands.js";
@@ -176,12 +175,7 @@ function fixedEntries(input: SettingsSearchInput): readonly SettingsSearchEntry[
             id: EXPERIMENT_ANCHOR[entry.key],
             label: entry.name,
             page: SETTINGS_VIEW.EXPERIMENTAL,
-            haystack: [
-              entry.name,
-              entry.detail,
-              ...experimentPages(entry.key).map(resultPageWord),
-              EXPERIMENT_WORDS,
-            ],
+            haystack: [entry.name, entry.detail, EXPERIMENT_WORDS],
           }
         : undefined,
     ),
@@ -340,7 +334,7 @@ function fixedEntries(input: SettingsSearchInput): readonly SettingsSearchEntry[
           haystack: ["Workspace URL", "Change URL slug link address workspace"],
         }
       : undefined,
-    ...shownShortcutGroups(input.settings.experiments, input.capabilities).flatMap((group) => [
+    ...shownShortcutGroups(input.capabilities).flatMap((group) => [
       ...group.commands.map((command) => ({
         id: command,
         label: shortcutLabel(command),
@@ -415,7 +409,7 @@ export function settingsSearchEntries(input: SettingsSearchInput): readonly Sett
   const fixed = [...settingsSectionEntries(input), ...fixedEntries(input)];
 
   const pages = SETTINGS_PAGE_LIST.filter((page) =>
-    settingsPageShown(page, input.capabilities, input.settings.experiments, input.billing === true),
+    settingsPageShown(page, input.capabilities, input.billing === true),
   );
 
   return pages
@@ -437,12 +431,7 @@ export interface SettingsSearchCorpus {
 export function settingsSearchCorpus(input: SettingsSearchInput): SettingsSearchCorpus {
   return {
     pages: SETTINGS_PAGE_LIST.filter((page) =>
-      settingsPageShown(
-        page,
-        input.capabilities,
-        input.settings.experiments,
-        input.billing === true,
-      ),
+      settingsPageShown(page, input.capabilities, input.billing === true),
     ),
     entries: settingsSearchEntries(input),
   };
@@ -670,9 +659,9 @@ function ResultLabel({ entry }: { entry: SettingsSearchResult }): React.JSX.Elem
   return (
     <>
       <Highlighted text={entry.label.slice(0, from)} ranges={rangesWithin(entry.marks, 0, from)} />
-      <ReplayMask>
+      <ReplayPrivate>
         <Highlighted text={entry.label.slice(from)} ranges={rangesWithin(entry.marks, from, end)} />
-      </ReplayMask>
+      </ReplayPrivate>
     </>
   );
 }

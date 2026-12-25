@@ -32,7 +32,6 @@ import {
   CHECK_SUMMARY,
   PULL_REQUEST_STATE,
 } from "@repo/features/agent-wire";
-import { COMPOSER_DRAFTS_READ } from "@repo/features/composer-draft-live";
 import { FAILURE_FACT, type FailureFacts } from "@repo/features/failure-facts";
 import { GITHUB_IMAGE_TYPE } from "@repo/features/github-image";
 import { GITHUB_TOKEN_STATUS, type GitHubTokenSummary } from "@repo/features/github-token-wire";
@@ -79,14 +78,9 @@ import { PULL_REQUEST_CHAPTERS_READ } from "@repo/features/pull-request-chapters
 import { READ_MARK } from "@repo/features/read-mark";
 import type { TaskListLiveRows } from "@repo/features/task-list-live";
 import type { TaskSummary } from "@repo/features/task-wire";
-import {
-  GATEWAY_CLIENT_ROLE,
-  GATEWAY_EVENT,
-  type GatewayEventKind,
-  type GatewayMethod,
-} from "@repo/gateway";
+import { GATEWAY_EVENT, type GatewayEventKind } from "@repo/gateway";
 import { type EntityPool, entityPool } from "@repo/sync";
-import { isRecord, type WireRecord, type WireValue } from "@repo/wire";
+import { isRecord, type WireValue } from "@repo/wire";
 import { noNetwork } from "@repo/wire/testing";
 import { Duration, Effect, Option, Predicate, Schema, type Scope, Stream } from "effect";
 import { TestClock } from "effect/testing";
@@ -110,16 +104,17 @@ import {
 import {
   type AgentClient,
   type AgentsComposer,
+  type AgentsDependencies,
   composeAgents,
   type KeptModels,
   type PullRequestClient,
 } from "../compose-agents.js";
 import { type LoopStallsSeam, PlatformLoopStalls } from "../effect/seams.js";
-import type { HeldKeptStore, Reaches } from "../held-kept.js";
-import type { InboxKeeping, PlacedInboxItem } from "../inbox-collections.js";
+import { type HeldKeptStore, REACHES_ALL, type Reaches } from "../held-kept.js";
+import { INBOX_KEEPING, type InboxKeeping, type PlacedInboxItem } from "../inbox-collections.js";
 import { KEPT_CONTENT_CHARACTERS, keptContent } from "../kept-content.js";
-import type { KeptWords } from "../kept-words.js";
-import type { TurnsPool } from "../turns-pool.js";
+import { type KeptWords, keptWordsInMemory } from "../kept-words.js";
+import { inboxAnswers } from "../outbox-landed.js";
 import { windowFocus } from "../window-focus.js";
 import { type PolledLive, polledLive } from "./polled-live.js";
 import { recordingEmit } from "./recording-emit.js";
@@ -217,8 +212,6 @@ export const ITEM: InboxItem = {
   updatedAt: 1_800_000_060_000,
 };
 
-const context = { client: { clientId: "desktop", role: GATEWAY_CLIENT_ROLE.OPERATOR } };
-
 const SAID = {
   messages: [
     { id: "m-1", role: "assistant" as const, parts: [{ type: "text" as const, text: "Hi" }] },
@@ -291,7 +284,6 @@ function fakeService() {
     managerThreadsOlder: polledLive(["threads", "messages"]),
     hosts: polledLive(["hosts"]),
     later: polledLive<"items", { readonly failure: string }>(["items"]),
-    composerDrafts: polledLive<"drafts", { readonly failure: string }>(["drafts"]),
     preferences: polledLive(["preferences", "sounds", "soundChoices"], () => ({
       preferences: [],
       sounds: [],
@@ -575,8 +567,6 @@ function fakeService() {
             return answered(live.managerThreads);
           case LATER_READ.name:
             return answered(live.later);
-          case COMPOSER_DRAFTS_READ.name:
-            return answered(live.composerDrafts);
           case WORKSPACE_MEMORIES_READ.name:
             if (poll === undefined) asked.push(`memories-live:${params.workspaceId}`);
 
@@ -868,6 +858,8 @@ function fakeService() {
     addMember: () => Effect.succeed(UNANSWERED_CALL),
     removeMember: () => Effect.succeed(UNANSWERED_CALL),
     makePrivate: () => Effect.succeed(UNANSWERED_CALL),
+    makePublic: () => Effect.succeed(UNANSWERED_CALL),
+    handOver: () => Effect.succeed(UNANSWERED_CALL),
     allowedServers: () => Effect.succeed(UNANSWERED_CALL),
     allowServers: () => Effect.succeed(UNANSWERED_CALL),
     environment: () => Effect.succeed(UNANSWERED_CALL),
@@ -1104,9 +1096,6 @@ function fakeService() {
     putLater: () => Effect.succeed({ failure: AGENT_CALL_FAILURE.NOT_FOUND }),
     changeLater: () => Effect.succeed({ failure: AGENT_CALL_FAILURE.NOT_FOUND }),
     removeLater: () => Effect.succeed({ failure: AGENT_CALL_FAILURE.NOT_FOUND }),
-    putComposerDraft: () => Effect.succeed({ failure: AGENT_CALL_FAILURE.NOT_FOUND }),
-    removeComposerDraft: () => Effect.succeed({ failure: AGENT_CALL_FAILURE.NOT_FOUND }),
-    readComposerDraftFile: () => Effect.succeed({ failure: AGENT_CALL_FAILURE.NOT_FOUND }),
     markActive: () => Effect.sync(() => void asked.push("active")),
     registerPushDevice: () => Effect.succeed({ done: true as const }),
     unregisterPushDevice: () => Effect.succeed({ done: true as const }),
@@ -1591,7 +1580,7 @@ function bySyncId(
     ...query,
     ...(query.rows === undefined ? undefined : { rows }),
     sync: { ...(past === undefined ? undefined : { past }), next, ...(heldBack && { heldBack }) },
-    ...(past === undefined ? undefined : { gone }),
+    ...(gone.length !== 0 && { gone }),
   });
 
   const { queries } = answer;
@@ -1716,6 +1705,24 @@ type PullRequestPartRead =
 
 type SubjectActs = AgentsComposer["acts"] & AccountAsksComposer["acts"];
 
+const NO_TURNS: AgentsDependencies["turns"] = {
+  borrowed: () => Option.none(),
+  forgetAgent: () => Effect.void,
+  kept: () => Effect.succeed({ landed: false, messages: [], head: undefined }),
+};
+
+const NO_KEPT_MODELS: KeptModels = {
+  loaded: () => Effect.undefined,
+  keep: () => Effect.void,
+  forget: () => Effect.void,
+};
+
+const NO_PREFERENCE_WORKSPACE: AgentsDependencies["preferenceWorkspace"] = {
+  shown: () => Effect.undefined,
+  moved: Effect.succeed(Stream.empty),
+  rows: { shown: () => [], held: () => [] },
+};
+
 export function subject(
   options: {
     signedIn?: boolean;
@@ -1734,17 +1741,14 @@ export function subject(
     inboxKeeping?: () => InboxKeeping;
     inboxKeepingKnown?: Effect.Effect<void>;
     messagesOn?: () => boolean;
-    turns?: TurnsPool;
-    drawsGaps?: boolean;
+    turns?: AgentsDependencies["turns"];
     keptWords?: KeptWords;
     keptModels?: KeptModels;
     held?: HeldKeptStore;
-    keptManagerThreads?: HeldKeptStore;
     readableOutside?: () => boolean;
     stalls?: LoopStallsSeam;
     pullRequests?: Partial<PullRequestClient>;
     agentClient?: Partial<AgentClient>;
-    keptPullRequests?: HeldKeptStore;
     keysWorkspace?: AccountAsksDependencies["keysWorkspace"];
   } = {},
 ) {
@@ -1779,18 +1783,23 @@ export function subject(
 
     const composing = composeAgents({
       kernel,
-      drawsGaps: options.drawsGaps ?? true,
-      ...(options.inboxKeeping === undefined ? undefined : { inboxKeeping: options.inboxKeeping }),
-      ...(options.inboxKeepingKnown === undefined
-        ? undefined
-        : { inboxKeepingKnown: options.inboxKeepingKnown }),
-      ...(options.messagesOn === undefined ? undefined : { messagesOn: options.messagesOn }),
-      ...(options.turns === undefined ? undefined : { turns: options.turns }),
-      ...(options.keptWords === undefined ? undefined : { keptWords: options.keptWords }),
-      ...(options.keptModels === undefined ? undefined : { keptModels: options.keptModels }),
+      inboxKeeping: options.inboxKeeping ?? (() => INBOX_KEEPING.WHOLE),
+      inboxKeepingKnown: options.inboxKeepingKnown ?? Effect.void,
+      messagesOn: options.messagesOn ?? (() => false),
+      messagesStood: Effect.void,
+      turns: options.turns ?? NO_TURNS,
+      keptWords: options.keptWords ?? keptWordsInMemory(),
+      keptModels: options.keptModels ?? NO_KEPT_MODELS,
+      reader: () => undefined,
+      retryInboxRows: Effect.void,
+      accountSettingsMoved: Effect.void,
+      preferenceWorkspace: NO_PREFERENCE_WORKSPACE,
+      inboxAnswered: inboxAnswers(),
+      pullRequestListings: Effect.succeed(Stream.empty),
+      openedOutside: () => Effect.void,
+      inboxNamed: () => Effect.void,
       modelsWorkspace: options.keysWorkspace ?? SHOWN_KEYS_WORKSPACE,
       held: options.held,
-      keptManagerThreads: options.keptManagerThreads,
       recordProductEvent: () => undefined,
       account,
       accountId,
@@ -1801,21 +1810,18 @@ export function subject(
           ? service.client
           : { ...service.client, ...options.agentClient },
       pullRequests: { ...NO_PULL_REQUESTS, ...options.pullRequests },
-      keptPullRequests: options.keptPullRequests,
       ports: {
         list: () => Effect.succeed({ running: false, ports: [] }),
         shared: () => Effect.succeed({ shared: null }),
         share: () => Effect.succeed({ failure: AGENT_CALL_FAILURE.UNANSWERED }),
         unshare: () => Effect.succeed({ shared: null }),
       },
-      ...(options.listed === undefined ? undefined : { listed: options.listed }),
-      ...(options.agentListed === undefined ? undefined : { agentListed: options.agentListed }),
-      ...(options.tasksListed === undefined ? undefined : { tasksListed: options.tasksListed }),
-      ...(options.reaches === undefined ? undefined : { reaches: options.reaches }),
-      ...(options.itemHome === undefined ? undefined : { itemHome: options.itemHome }),
-      ...(options.taskListMoves === undefined
-        ? undefined
-        : { taskListMoves: options.taskListMoves }),
+      listed: options.listed ?? (() => Effect.void),
+      agentListed: options.agentListed ?? (() => undefined),
+      tasksListed: options.tasksListed ?? (() => []),
+      reaches: options.reaches ?? REACHES_ALL,
+      itemHome: options.itemHome ?? (() => undefined),
+      taskListMoves: options.taskListMoves ?? Effect.succeed(Stream.empty),
       coldMarked: () =>
         readableOutside()
           ? (rows) =>
@@ -1846,13 +1852,6 @@ export function subject(
         : { repositoriesMoved: options.repositoriesMoved }),
     }).pipe(Effect.provide(noNetwork));
 
-    const call = (method: GatewayMethod, params: WireRecord = {}) => {
-      const handler = composer.methods[method] ?? accountAsks.methods[method];
-      assert.ok(handler, `no handler for ${method}`);
-
-      return handler(params, context);
-    };
-
     const transcripts = (
       transcript: { readonly agentId: string; readonly callId?: string } = FOLLOWED,
     ) => {
@@ -1881,7 +1880,7 @@ export function subject(
     const acts: SubjectActs = { ...composer.acts, ...accountAsks.acts };
 
     return {
-      call,
+      accountInboxFollow: composer.accountInboxFollow,
       focus,
       acts,
       client: service.client,
@@ -1976,7 +1975,6 @@ export function subject(
       allowedCommands: () => toldLive(LIVE_READ.ALLOWED_COMMANDS),
       memories: () => toldLive(LIVE_READ.MEMORIES),
       later: () => toldLive(LIVE_READ.LATER),
-      composerDrafts: () => toldLive(LIVE_READ.COMPOSER_DRAFTS),
       beats: () => toldLive(LIVE_READ.DEVICE_PRESENCE),
       told: () => toldLive(LIVE_READ.HOLDER_INBOX),
       origins: () => toldLive(LIVE_READ.AGENT_ORIGINS),

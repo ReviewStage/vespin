@@ -9,14 +9,13 @@ import {
   liveRead,
   liveRows,
   ORDER,
-  orderedLiveRows,
 } from "./live-read.js";
 import { LIVE_READ, LIVE_USER_QUERY } from "./live-wire.js";
 import { HOSTED_SERVICE_PATH } from "./service-paths.js";
 import { countedNumber, HOSTED_API_ERROR } from "./service-wire.js";
 import {
-  INVITATION_ROLE,
   invitationAcceptUrl,
+  invitationRoleOf,
   type WorkspaceInvitation,
 } from "./workspace-invitation-wire.js";
 import {
@@ -97,14 +96,12 @@ type WorkspaceInstallationLiveRow = LiveRowOf<typeof WORKSPACES_READ.parts.insta
 
 type WorkspaceExperimentLiveRow = LiveRowOf<typeof WORKSPACES_READ.parts.experiments>;
 
-function workspaceOfLiveRow(
+function workspaceOfRow(
   row: LiveRowOf<typeof WORKSPACES_READ.parts.workspaces>,
   installations: readonly WorkspaceInstallationLiveRow[],
   experiments: readonly WorkspaceExperimentLiveRow[],
 ): Workspace {
-  const ordered = orderedLiveRows(WORKSPACES_READ.parts.installations, installations);
-
-  const githubInstallations = ordered.map(({ installationId, login, active }) => ({
+  const githubInstallations = installations.map(({ installationId, login, active }) => ({
     installationId,
     login,
     active,
@@ -117,7 +114,7 @@ function workspaceOfLiveRow(
 
   const pictureUrl =
     row.photoVersion === null
-      ? (soleGitHubAccountAvatarUrl(ordered.flatMap((one) => one.accountId ?? [])) ??
+      ? (soleGitHubAccountAvatarUrl(installations.flatMap((one) => one.accountId ?? [])) ??
         pinnedPictureUrl(row.ownerImage))
       : undefined;
 
@@ -130,18 +127,14 @@ function workspaceOfLiveRow(
     githubInstallations,
     ...(githubApprovalRequestedAt === null ? undefined : { githubApprovalRequestedAt }),
     memberCount: row.memberCount,
-    ...formerSlugsOf(row.formerSlugs ?? ""),
     ...(row.photoVersion === null ? undefined : { photoVersion: row.photoVersion }),
     ...(pictureUrl === undefined ? undefined : { pictureUrl }),
-    ...(row.personal ? { personal: true } : undefined),
+    ...formerSlugsOf(row.formerSlugs ?? ""),
     ...(inviterName === null ? undefined : { invitedBy: { name: inviterName } }),
-    ...(row.pullRequestFooter === undefined
-      ? undefined
-      : { pullRequestFooter: row.pullRequestFooter }),
     ...(experiments.length === 0
       ? undefined
       : {
-          experiments: orderedLiveRows(WORKSPACES_READ.parts.experiments, experiments).map(
+          experiments: experiments.map(
             ({ experiment, on, changedById, changedByName, changedAt }) => ({
               experiment,
               on,
@@ -153,10 +146,14 @@ function workspaceOfLiveRow(
             }),
           ),
         }),
+    ...(row.pullRequestFooter === undefined
+      ? undefined
+      : { pullRequestFooter: row.pullRequestFooter }),
+    ...(row.personal ? { personal: true } : undefined),
   };
 }
 
-export function workspacesOfLiveRows(rows: WorkspacesLiveRows): readonly Workspace[] {
+export function workspacesOf(rows: WorkspacesLiveRows): readonly Workspace[] {
   const installations = new Map<string, WorkspaceInstallationLiveRow[]>();
 
   for (const row of rows.installations) {
@@ -169,8 +166,8 @@ export function workspacesOfLiveRows(rows: WorkspacesLiveRows): readonly Workspa
     experiments.set(row.workspaceId, [...(experiments.get(row.workspaceId) ?? []), row]);
   }
 
-  return orderedLiveRows(WORKSPACES_READ.parts.workspaces, rows.workspaces).map((row) =>
-    workspaceOfLiveRow(row, installations.get(row.id) ?? [], experiments.get(row.id) ?? []),
+  return rows.workspaces.map((row) =>
+    workspaceOfRow(row, installations.get(row.id) ?? [], experiments.get(row.id) ?? []),
   );
 }
 
@@ -213,20 +210,16 @@ export const WORKSPACE_MEMBERS_READ = liveRead({
 
 export type WorkspaceMembersLiveAnswer = LiveReadAnswer<typeof WORKSPACE_MEMBERS_READ>;
 
-export function workspaceMembersOfLiveRows(
+export function workspacePeopleOf(
   rows: typeof WORKSPACE_MEMBERS_READ.rows.Type,
 ): WorkspaceMembersAnswer {
-  const members = orderedLiveRows(WORKSPACE_MEMBERS_READ.parts.members, rows.members).map(
-    ({ id: _membership, image, role, ...member }) => ({
-      ...member,
-      role: roleOf(role),
-      ...pictureOf(image),
-    }),
-  );
+  const members = rows.members.map(({ id: _membership, image, role, ...member }) => ({
+    ...member,
+    role: roleOf(role),
+    ...pictureOf(image),
+  }));
 
-  const former = orderedLiveRows(WORKSPACE_MEMBERS_READ.parts.former, rows.former).map(
-    ({ image, ...person }) => ({ ...person, ...pictureOf(image) }),
-  );
+  const former = rows.former.map(({ image, ...person }) => ({ ...person, ...pictureOf(image) }));
 
   return {
     members: ROLE_ORDER.flatMap((role) => members.filter((one) => one.role === role)),
@@ -259,28 +252,20 @@ export type WorkspaceInvitationsLiveAnswer = LiveReadAnswer<typeof WORKSPACE_INV
 
 type WorkspaceInvitationsLiveRows = typeof WORKSPACE_INVITATIONS_READ.rows.Type;
 
-export function workspaceInvitationsOfLiveRows(
+export function pendingInvitationsOf(
   rows: WorkspaceInvitationsLiveRows,
   origin: string,
   now: number,
 ): readonly WorkspaceInvitation[] {
-  return orderedLiveRows(WORKSPACE_INVITATIONS_READ.parts.invitations, rows.invitations)
+  return rows.invitations
     .filter((one) => one.expiresAt > now)
-    .flatMap((one) => {
-      const role = Object.values(INVITATION_ROLE).find((each) => each === one.role);
-
-      if (role === undefined) return [];
-
-      return [
-        {
-          id: one.id,
-          email: one.email,
-          role,
-          expiresAt: new Date(one.expiresAt).toISOString(),
-          acceptUrl: invitationAcceptUrl(origin, one.id, one.email),
-        },
-      ];
-    });
+    .map((one) => ({
+      id: one.id,
+      email: one.email,
+      role: invitationRoleOf(one.role),
+      expiresAt: new Date(one.expiresAt).toISOString(),
+      acceptUrl: invitationAcceptUrl(origin, one.id, one.email),
+    }));
 }
 
 export function nextInvitationExpiry(

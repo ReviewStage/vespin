@@ -7,8 +7,14 @@ import {
 import { HOST_PAIRING_POLL_STATUS } from "@repo/features/host-wire";
 import { and, eq, gt, inArray, isNotNull, isNull, lte, or, sql } from "drizzle-orm";
 import { DateTime, Duration, Effect, Option, Schema } from "effect";
-import { SqlClient, SqlSchema } from "effect/sql";
-import { Database, type DatabaseServices, queryBuilder, type StoreFailure } from "../core/query.js";
+import { SqlSchema } from "effect/sql";
+import {
+  Database,
+  type DatabaseServices,
+  inTransaction,
+  queryBuilder,
+  type StoreFailure,
+} from "../core/query.js";
 import { device } from "../schemas/device.js";
 import { HOST_PAIRING_STATUS, hostPairing, hostPairingGuess } from "../schemas/host-pairing.js";
 
@@ -354,10 +360,6 @@ const deleteEndedWindows = SqlSchema.void({
     ),
 });
 
-function transacted<A>(work: PairingEffect<A>): PairingEffect<A> {
-  return Effect.flatMap(SqlClient.SqlClient, (client) => client.withTransaction(work));
-}
-
 function clearLapsed(now: Date): PairingEffect<void> {
   return Effect.gen(function* () {
     const lapsed = yield* deleteLapsed({ now });
@@ -377,7 +379,7 @@ function guessed<A>(
   userId: string,
   attempt: (now: Date) => PairingEffect<Option.Option<A>>,
 ): PairingEffect<HostPairingGuessed<A>> {
-  return transacted(
+  return inTransaction(
     Effect.gen(function* () {
       const now = yield* DateTime.nowAsDate;
       const endsAt = new Date(now.getTime() + Duration.toMillis(HOST_PAIRING.MISS_WINDOW));
@@ -401,7 +403,7 @@ function guessed<A>(
 }
 
 export function openHostPairing(opening: HostPairingOpening): PairingEffect<Option.Option<Date>> {
-  return transacted(
+  return inTransaction(
     Effect.gen(function* () {
       const now = yield* DateTime.nowAsDate;
       yield* clearLapsed(now);
@@ -417,7 +419,7 @@ export function pollHostPairing(
   pollSecretHash: string,
   secretHash: string,
 ): PairingEffect<HostPairingPolled> {
-  return transacted(
+  return inTransaction(
     Effect.gen(function* () {
       const now = yield* DateTime.nowAsDate;
       const floor = new Date(now.getTime() - Duration.toMillis(HOST_PAIRING.POLL_FLOOR));

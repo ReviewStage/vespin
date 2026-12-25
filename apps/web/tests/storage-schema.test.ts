@@ -21,6 +21,7 @@ const database = await openHostedStoreTestDatabase();
 afterAll(() => database.close());
 
 const DECLARED_TABLES = [
+  "_cleanup_github_repository_dedupe",
   "account",
   "account_allowed_command",
   "account_chatgpt_device_login",
@@ -195,6 +196,7 @@ const DECLARED_TABLES = [
   "workspace_install_script",
   "workspace_member_preference",
   "workspace_preference",
+  "workspace_repository",
   "workspace_repository_run_action",
   "workspace_repository_setup",
   "workspace_sandbox_provider",

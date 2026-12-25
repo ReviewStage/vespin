@@ -18,14 +18,14 @@ import {
   hostedStoreOrUnavailable,
 } from "../http/http-effect.js";
 import { wireVariable } from "../workspace-environment/workspace-environment.js";
-import { privateManager } from "./manager-members.js";
+import { visibleManager } from "./manager-members.js";
 
 export const listAgentEnvironment = Effect.fn("web/listAgentEnvironment")(function* (
   ring: KeyRing | undefined,
   userId: string,
   managerId: string,
 ): Effect.fn.Return<WorkspaceEnvironmentAnswer, HostedRefusal, DatabaseServices> {
-  const { organizationId } = yield* privateManager(userId, managerId);
+  const { organizationId } = yield* visibleManager(userId, managerId);
   const listed = yield* hostedStoreOrUnavailable(listAgentVariables(userId, managerId));
 
   return {
@@ -43,7 +43,7 @@ export const saveAgentVariables = Effect.fn("web/saveAgentVariables")(function* 
   managerId: string,
   request: AgentVariablesSaveRequest,
 ): Effect.fn.Return<WorkspaceEnvironmentAnswer, HostedRefusal, DatabaseServices> {
-  const { organizationId } = yield* privateManager(userId, managerId);
+  const { organizationId } = yield* visibleManager(userId, managerId);
 
   const variables = request.variables.map(({ name, value }) => ({
     name,

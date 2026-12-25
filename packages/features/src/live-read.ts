@@ -277,32 +277,34 @@ type RowsReading<Row extends LiveRowSchema> = ReturnType<typeof rowsReading<Row>
 const ROWS_A_SLICE = 1_000;
 
 export interface SlicedLiveRows<Rows> {
+  readonly name: string;
   readonly decodeInSlices: (
     carried: Readonly<Record<string, readonly unknown[]>>,
   ) => Effect.Effect<Rows>;
 }
 
 export function liveRowsInSlices<const Parts extends LiveParts>(
-  parts: Parts,
+  read: { readonly name: string; readonly parts: Parts },
   rowsASlice: number = ROWS_A_SLICE,
 ): SlicedLiveRows<Schema.Struct<RowsFields<Parts>>["Type"]> {
-  const decoders = Object.entries<AnyLiveRows>(parts).map(
+  const decoders = Object.entries<AnyLiveRows>(read.parts).map(
     ([part, rows]) => [part, Schema.decodeUnknownOption(rows.row), rows.optional === true] as const,
   );
 
   return {
+    name: read.name,
     decodeInSlices: (carried) =>
       Effect.gen(function* () {
         const decoded: Record<string, unknown[]> = {};
-        let read = 0;
+        let count = 0;
 
         for (const [part, decodeRow, optional] of decoders) {
           if (optional && carried[part] === undefined) continue;
           const kept: unknown[] = [];
 
           for (const row of carried[part] ?? []) {
-            if (read > 0 && read % rowsASlice === 0) yield* Effect.yieldNow;
-            read += 1;
+            if (count > 0 && count % rowsASlice === 0) yield* Effect.yieldNow;
+            count += 1;
             const one = decodeRow(row);
 
             if (Option.isSome(one)) kept.push(one.value);
@@ -410,7 +412,9 @@ export function liveRead<
       ...beside,
     }),
     // SAFETY: the fields are those `RowsFields` names, one per declared part.
-    rows: Schema.Struct(rowsFields) as Schema.Struct<RowsFields<Parts>>,
+    rows: Schema.Struct(rowsFields).annotate({ title: spec.name }) as Schema.Struct<
+      RowsFields<Parts>
+    >,
   };
 }
 
@@ -471,6 +475,19 @@ function comparedBy(
 
   // SAFETY: a row's ordered fields are text or numbers, which compare as Postgres's C collation does.
   return (a as string) < (b as string) ? before : -before;
+}
+
+export function orderedLiveParts<const Parts extends LiveParts>(
+  read: { readonly parts: Parts },
+  rows: { readonly [Part in keyof Parts]: readonly LiveRowOf<Parts[Part]>[] },
+): { readonly [Part in keyof Parts]: readonly LiveRowOf<Parts[Part]>[] } {
+  // SAFETY: every part of the read is ordered under its own name, and no other.
+  return Object.fromEntries(
+    Object.entries(read.parts).map(([part, declared]) => [
+      part,
+      orderedLiveRows(declared, rows[part] ?? []),
+    ]),
+  ) as { readonly [Part in keyof Parts]: readonly LiveRowOf<Parts[Part]>[] };
 }
 
 export function orderedLiveRows<Part extends AnyLiveRows>(

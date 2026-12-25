@@ -526,6 +526,22 @@ export const AGENT_ACTS = declaredActs({
     door: ACT.REMOTE_WORK,
     unanswered: AGENT_UNANSWERED,
   }),
+  AGENTS_MAKE_PUBLIC: hostAct({
+    input: managerMembersParamsSchema,
+    output: managerMembersAnswerViewSchema,
+    refusal: "Could not make that Manager public on this system.",
+    panelOnly: true,
+    door: ACT.REMOTE_WORK,
+    unanswered: AGENT_UNANSWERED,
+  }),
+  AGENTS_HAND_OVER: hostAct({
+    input: managerMemberParamsSchema,
+    output: managerMembersAnswerViewSchema,
+    refusal: "Could not hand over that Manager on this system.",
+    panelOnly: true,
+    door: ACT.REMOTE_WORK,
+    unanswered: AGENT_UNANSWERED,
+  }),
   AGENTS_ALLOWED_SERVERS: hostAct({
     input: managerMembersParamsSchema,
     output: managerServersAnswerViewSchema,

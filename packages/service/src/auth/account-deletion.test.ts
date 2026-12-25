@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { it } from "@effect/vitest";
 import { Database } from "@repo/database/core/query";
+import { memberDb } from "@repo/database/core/scoped-db";
 import {
   GITHUB_ACCOUNT_TYPE,
   GITHUB_INSTALLATION_STATUS,
@@ -8,7 +9,6 @@ import {
 import { queueDeviceAgentLine } from "@repo/database/models/device-agent-store";
 import { registerDevice } from "@repo/database/models/device-store";
 import { queryManagerChat } from "@repo/database/models/manager-chat-messages";
-import { createTask } from "@repo/database/models/task-store";
 import { workspaceSeams } from "@repo/database/models/workspace-seams";
 import { agentTable } from "@repo/database/schemas/agent";
 import { agentSessionSandboxTable } from "@repo/database/schemas/agent-session-sandbox";
@@ -17,6 +17,7 @@ import { automation } from "@repo/database/schemas/automation";
 import { githubInstallation } from "@repo/database/schemas/github-installation";
 import { conversations } from "@repo/database/schemas/storage";
 import {
+  createTask,
   DEVICE_LAYOUT,
   joinManager,
   openAgentOnOwnTask,
@@ -393,10 +394,12 @@ it.effect(
           .where(eq(agentTable.id, manager.id));
 
         assert.deepEqual(kept, [{ agent: grace.id, conversation: grace.id }]);
-        const said = yield* queryManagerChat(grace.id, manager.id, { limit: 5 });
+        const said = yield* queryManagerChat(yield* memberDb(grace.id), manager.id, { limit: 5 });
         assert.deepEqual(
           said.map(({ text }) => text),
-          ["ada left, so grace now owns this Manager and pays for it."],
+          [
+            "ada left, so grace now owns this Manager, and it runs on their subscriptions and API keys.",
+          ],
         );
       }).pipe(Effect.provide(sqlClientOverPglite(client)), Effect.scoped);
     }),

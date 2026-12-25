@@ -18,6 +18,7 @@ import {
   type Option,
   type Redacted,
 } from "effect";
+import type { HostedEnvironment } from "../../environment.js";
 import type { BlobStoreFailure } from "../../storage/blob-store.js";
 import type { AgentImage, AgentImageMissing } from "../coder-host/agent-image.js";
 import type {
@@ -26,7 +27,7 @@ import type {
   CheckoutServices,
 } from "../coder-host/checkout.js";
 import type { RepositoryCredential } from "../github-credential.js";
-import type { KeyRefusal, PlanRefusal } from "../sessions/agent-sessions.js";
+import type { KeyRefusal, PlanRefusal, RuntimeRefusal } from "../sessions/agent-sessions.js";
 import type { AgentSandbox } from "../terminal/agent-sandbox.js";
 import type { FileProbe, SandboxUpload } from "./sandbox-upload.js";
 
@@ -58,6 +59,7 @@ export interface MachineLayout {
   readonly diskSessions: boolean;
   readonly permissionModes: boolean;
   readonly fetchesFiles: boolean;
+  readonly fileImages?: boolean | undefined;
 }
 
 export interface RunnerMark {
@@ -83,6 +85,17 @@ export type RunnerRecord =
   | { readonly kind: typeof RUNNER_RECORD.LAUNCHED; readonly mark: RunnerMark }
   | { readonly kind: typeof RUNNER_RECORD.RUNNING; readonly runner: RecordedRunner };
 
+export const RUNNER_ABSENCE = {
+  UNRECORDED: "unrecorded",
+  SANDBOX_STARTING: "sandbox_starting",
+  SANDBOX_DOWN: "sandbox_down",
+  SANDBOX_FAILED: "sandbox_failed",
+  SANDBOX_UNKNOWN: "sandbox_unknown",
+  SANDBOX_RESTARTED: "sandbox_restarted",
+} as const;
+
+export type RunnerAbsence = (typeof RUNNER_ABSENCE)[keyof typeof RUNNER_ABSENCE];
+
 export interface FoundPlace {
   readonly machine: AgentMachineKind;
   readonly session: string;
@@ -91,6 +104,7 @@ export interface FoundPlace {
   readonly running: MachinePlace | undefined;
   readonly ended?: boolean | undefined;
   readonly runner: RecordedRunner | undefined;
+  readonly runnerAbsence?: RunnerAbsence | undefined;
   readonly launch: RunnerMark | undefined;
   readonly kept: MachineKept;
   readonly sandboxProvider?: SandboxProviderKey | undefined;
@@ -98,8 +112,11 @@ export interface FoundPlace {
   readonly frozen?: boolean | undefined;
 }
 
-interface ResumedPlace {
+export type RunnerDigests = ReadonlyMap<string, string>;
+
+export interface ResumedPlace {
   readonly place: MachinePlace;
+  readonly runnerDigests?: RunnerDigests | undefined;
   readonly created: boolean;
   readonly setUpDue?: boolean;
 }
@@ -129,7 +146,7 @@ export interface RunnerHandle extends MachinePlace {
   readonly command: string;
 }
 
-type MachineServices = CheckoutServices | AgentImage;
+type MachineServices = CheckoutServices | AgentImage | HostedEnvironment;
 
 export class LaunchRefused extends Data.TaggedError("LaunchRefused")<{
   readonly reason: string;
@@ -137,10 +154,7 @@ export class LaunchRefused extends Data.TaggedError("LaunchRefused")<{
   readonly keyRefusal?: KeyRefusal | undefined;
   readonly planResetsAt?: number | undefined;
   readonly planCapped?: true | undefined;
-  readonly deviceRemoved?: true | undefined;
-  readonly deviceAway?: true | undefined;
-  readonly modesUnsupported?: true | undefined;
-  readonly modeRefused?: true | undefined;
+  readonly runtimeRefusal?: RuntimeRefusal | undefined;
 }> {}
 
 export interface SandboxSetup {
@@ -157,6 +171,8 @@ export interface MachineOpen<B, EB, RB> {
   readonly beside: Effect.Effect<B, EB, RB>;
   readonly repositoryToken: Effect.Effect<AgentRepositoryRead | undefined, CheckoutRefused>;
   readonly setup?: Effect.Effect<SandboxSetup | undefined> | undefined;
+  readonly skills?: Effect.Effect<readonly SandboxFile[], StoreFailure>;
+  readonly credential?: Effect.Effect<RepositoryCredential | undefined, CheckoutRefused>;
 }
 
 export interface OpenedPlace {
@@ -165,6 +181,7 @@ export interface OpenedPlace {
   readonly checkoutPath: string;
   readonly finishCheckout: Effect.Effect<void, { readonly _tag: string }>;
   readonly path?: LaunchPath;
+  readonly booted?: boolean;
   readonly sourceMissed?: boolean;
 }
 
@@ -173,6 +190,8 @@ export interface RunnerLaunch<A, E, R, EL, RL, ES = never, RS = never> {
   readonly userId: string;
   readonly agentId: string;
   readonly name: MachineName;
+  readonly runnerDigests?: RunnerDigests | undefined;
+  readonly skills?: Effect.Effect<readonly SandboxFile[], StoreFailure, DatabaseServices>;
   readonly started?: Effect.Effect<void, ES, RS>;
   readonly ready: Effect.Effect<A, E, R>;
   readonly mark: RunnerMark;
@@ -190,6 +209,41 @@ export const HOME_FILE_MODE = 0o600;
 export interface HomeFile {
   readonly path: string;
   readonly contents: Redacted.Redacted<string> | undefined;
+}
+
+export interface SessionMachine {
+  readonly diffCheckout: (
+    range: CheckoutDiffRange,
+  ) => Effect.Effect<
+    CheckoutDiffOutcome,
+    SandboxError | LaunchRefused,
+    DatabaseServices | AgentSandbox
+  >;
+  readonly readFile: (
+    path: string,
+    bound: number,
+  ) => Effect.Effect<Uint8Array | undefined, SandboxError>;
+  readonly checkoutPath: Effect.Effect<string, SandboxError | LaunchRefused>;
+  readonly writeFile: (file: {
+    readonly name: string;
+    readonly contents: Uint8Array;
+  }) => Effect.Effect<string, SandboxError | LaunchRefused>;
+  readonly selfUpload: Effect.Effect<SelfUpload | undefined, SandboxError | LaunchRefused>;
+  readonly renderRecordingGif: (options: {
+    readonly bytes: Uint8Array;
+    readonly extension: string;
+    readonly marks: readonly RecordingMark[];
+  }) => Effect.Effect<Uint8Array | undefined, SandboxError>;
+  readonly renderComparison: (options: {
+    readonly beforeBytes: Uint8Array;
+    readonly beforeExtension: string;
+    readonly beforeMarks: readonly RecordingMark[];
+    readonly afterBytes: Uint8Array;
+    readonly afterExtension: string;
+    readonly afterMarks: readonly RecordingMark[];
+    readonly beforeLabel?: string | undefined;
+    readonly afterLabel?: string | undefined;
+  }) => Effect.Effect<RenderedComparison | undefined, SandboxError>;
 }
 
 export interface AgentMachineService {
@@ -267,77 +321,12 @@ export interface AgentMachineService {
     text: string,
   ) => Effect.Effect<void, SandboxError | LaunchRefused>;
   readonly wrote: (handle: RunnerHandle, text: string) => Effect.Effect<boolean, SandboxError>;
-  readonly diffCheckout: (
-    session: string,
-    range: CheckoutDiffRange,
-  ) => Effect.Effect<
-    CheckoutDiffOutcome,
-    SandboxError | LaunchRefused,
-    DatabaseServices | AgentSandbox
-  >;
   readonly runnerExit: (
     handle: RunnerHandle,
     within?: Duration.Duration,
   ) => Effect.Effect<CommandExit, SandboxError>;
   readonly kill: (handle: RunnerHandle) => Effect.Effect<void, SandboxError>;
-  readonly readFile: (
-    session: string,
-    path: string,
-    bound: number,
-  ) => Effect.Effect<Uint8Array | undefined, SandboxError>;
-  readonly checkoutPath: (session: string) => Effect.Effect<string, SandboxError | LaunchRefused>;
-  readonly writeFile: (
-    session: string,
-    file: { readonly name: string; readonly contents: Uint8Array },
-  ) => Effect.Effect<string, SandboxError | LaunchRefused>;
-  readonly selfUpload: (
-    session: string,
-  ) => Effect.Effect<SelfUpload | undefined, SandboxError | LaunchRefused>;
-  readonly phoneVideo: (
-    session: string,
-    path: string,
-  ) => Effect.Effect<Uint8Array | undefined, SandboxError>;
-  readonly phoneAudio: (
-    session: string,
-    path: string,
-  ) => Effect.Effect<Uint8Array | undefined, SandboxError>;
-  readonly burnedVideo: (
-    session: string,
-    path: string,
-    marks: readonly RecordingMark[],
-  ) => Effect.Effect<Uint8Array | undefined, SandboxError>;
-  readonly renderRecordingGif: (
-    session: string,
-    options: {
-      readonly bytes: Uint8Array;
-      readonly extension: string;
-      readonly marks: readonly RecordingMark[];
-    },
-  ) => Effect.Effect<Uint8Array | undefined, SandboxError>;
-  readonly burnedComparisonVideo: (
-    session: string,
-    options: {
-      readonly beforePath: string;
-      readonly afterPath: string;
-      readonly beforeMarks: readonly RecordingMark[];
-      readonly afterMarks: readonly RecordingMark[];
-      readonly beforeLabel?: string | undefined;
-      readonly afterLabel?: string | undefined;
-    },
-  ) => Effect.Effect<Uint8Array | undefined, SandboxError>;
-  readonly renderComparison: (
-    session: string,
-    options: {
-      readonly beforeBytes: Uint8Array;
-      readonly beforeExtension: string;
-      readonly beforeMarks: readonly RecordingMark[];
-      readonly afterBytes: Uint8Array;
-      readonly afterExtension: string;
-      readonly afterMarks: readonly RecordingMark[];
-      readonly beforeLabel?: string | undefined;
-      readonly afterLabel?: string | undefined;
-    },
-  ) => Effect.Effect<RenderedComparison | undefined, SandboxError>;
+  readonly onSession: (session: string) => Effect.Effect<SessionMachine, SandboxError>;
 }
 
 export interface RenderedComparison {
@@ -350,7 +339,7 @@ export const PHONE_COPY = {
   AUDIO: "audio",
 } as const;
 
-export type PhoneCopyKind = (typeof PHONE_COPY)[keyof typeof PHONE_COPY];
+type PhoneCopyKind = (typeof PHONE_COPY)[keyof typeof PHONE_COPY];
 
 export interface SelfUpload {
   readonly probe: (

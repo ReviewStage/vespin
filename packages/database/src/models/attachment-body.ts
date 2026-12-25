@@ -1,3 +1,7 @@
+import {
+  CONVERSATION_MEDIA_TYPE,
+  type ConversationMediaType,
+} from "@repo/features/conversation-picture-wire";
 import { Schema } from "effect";
 
 export const ATTACHMENT_BODY = {
@@ -47,6 +51,42 @@ export const StoredAttachmentSchema = Schema.Struct({
   byteCount: Schema.Int,
   phone: Schema.optional(Schema.Struct({ blobKey: Schema.String, byteCount: Schema.Int })),
 });
+
+export function storedAttachmentOfRow(row: {
+  readonly id: string;
+  readonly blobKey: string;
+  readonly byteCount: number;
+  readonly phoneBlobKey: string | null;
+  readonly phoneByteCount: number | null;
+}): StoredAttachment {
+  return {
+    id: row.id,
+    blobKey: row.blobKey,
+    byteCount: row.byteCount,
+    ...(row.phoneBlobKey === null || row.phoneByteCount === null
+      ? undefined
+      : { phone: { blobKey: row.phoneBlobKey, byteCount: row.phoneByteCount } }),
+  };
+}
+
+export interface PostableMedia {
+  readonly contentType: ConversationMediaType;
+  readonly blobKey: string;
+  readonly byteCount: number;
+}
+
+export function postableMedia(
+  contentType: ConversationMediaType,
+  stored: Omit<StoredAttachment, "id">,
+): PostableMedia {
+  if (contentType === CONVERSATION_MEDIA_TYPE.WEBM && stored.phone !== undefined) {
+    const { blobKey, byteCount } = stored.phone;
+
+    return { contentType: CONVERSATION_MEDIA_TYPE.MP4, blobKey, byteCount };
+  }
+
+  return { contentType, blobKey: stored.blobKey, byteCount: stored.byteCount };
+}
 
 export function storedAttachmentColumns(stored: StoredAttachment) {
   return {

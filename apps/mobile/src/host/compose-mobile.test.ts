@@ -4,6 +4,7 @@ import { AUTH_SESSION_END } from "@repo/credentials";
 import { ACCOUNT_PROVIDER, ACCOUNT_STATUS } from "@repo/credentials/snapshot";
 import { INBOX_SCOPE_KIND } from "@repo/features/agent-view";
 import { LIVE_READ } from "@repo/features/live-wire";
+import { READ_MARK } from "@repo/features/read-mark";
 import { ACT_KIND } from "@repo/host/acts";
 import { RUN_PROFILE, type RunProfile } from "@repo/host/app-state";
 import { temporaryDirectoryScoped } from "@repo/runtime/testing";
@@ -33,6 +34,7 @@ const testDevice: DeviceSeams = {
     dismiss: () => undefined,
   },
   keepShareToken: () => true,
+  setBadgeCount: () => undefined,
 };
 
 const stubDevice: DeviceSeams = { ...testDevice, authSession: stubAuthSession };
@@ -41,10 +43,7 @@ const standingHost = (
   stateRoot: string,
   fixture: RunProfile | undefined,
   device: DeviceSeams = testDevice,
-  switches: Pick<
-    MobileHostOptions,
-    "fixtureEmptyTasks" | "fixtureNoChiefOfStaff" | "fixtureInboxStored" | "fixtureInboxLate"
-  > = {},
+  fixtureScenario: MobileHostOptions["fixtureScenario"] = {},
 ) =>
   Effect.gen(function* () {
     const services = yield* Effect.context<never>();
@@ -59,7 +58,7 @@ const standingHost = (
         appVersion: "0.1.0",
         stateRoot,
         device,
-        ...switches,
+        fixtureScenario,
       }),
     );
 
@@ -103,8 +102,8 @@ it.effect(
         const root = yield* ownFolder;
 
         const { bridge } = yield* standingHost(root, RUN_PROFILE.INBOX, testDevice, {
-          fixtureEmptyTasks: true,
-          fixtureNoChiefOfStaff: true,
+          emptyTasks: true,
+          noChiefOfStaff: true,
         });
 
         const versionNow = Effect.promise(() => bridge.requestAppState()).pipe(
@@ -128,7 +127,7 @@ it.effect(
           RUN_PROFILE.INBOX,
           testDevice,
           {
-            fixtureInboxStored: true,
+            inboxStored: true,
           },
         );
 
@@ -174,6 +173,44 @@ it.effect(
 );
 
 it.effect(
+  "keeps a Manager thread the Inbox fixture stages unread as read once it is marked so",
+  () =>
+    Effect.scoped(
+      Effect.gen(function* () {
+        const root = yield* ownFolder;
+        const { acts, bridge } = yield* standingHost(root, RUN_PROFILE.INBOX);
+
+        const versionNow = Effect.promise(() => bridge.requestAppState()).pipe(
+          Effect.map((state) => state.version),
+        );
+
+        const threadsNow = Effect.promise(() => bridge.requestAppState()).pipe(
+          Effect.map((state) =>
+            Object.values(state[LIVE_READ.MANAGER_THREADS]).flatMap(
+              (held) => held.rows?.threads ?? [],
+            ),
+          ),
+        );
+
+        expect(yield* standsStillWithin(STAGE_TURNS, versionNow)).toBe(true);
+        const [staged] = yield* threadsNow;
+
+        if (staged === undefined) throw new Error("The Inbox fixture stages no Manager thread.");
+        const { agentId, rootId: thread } = staged;
+
+        expect(staged.unread).toBe(true);
+
+        yield* Effect.promise(() =>
+          acts[ACT_KIND.AGENTS_MARK_READ]({ agentId, thread, readMark: READ_MARK.READ }),
+        );
+
+        expect(yield* standsStillWithin(STAGE_TURNS, versionNow)).toBe(true);
+        expect((yield* threadsNow).find(({ rootId }) => rootId === thread)?.unread).toBe(false);
+      }),
+    ),
+);
+
+it.effect(
   "holds the stored Inbox back for a second and a half under the late switch, then lays it",
   () =>
     Effect.scoped(
@@ -181,8 +218,8 @@ it.effect(
         const root = yield* ownFolder;
 
         const { bridge, inboxRows } = yield* standingHost(root, RUN_PROFILE.INBOX, testDevice, {
-          fixtureInboxStored: true,
-          fixtureInboxLate: true,
+          inboxStored: true,
+          inboxLate: true,
         });
 
         const versionNow = Effect.promise(() => bridge.requestAppState()).pipe(
@@ -202,6 +239,35 @@ it.effect(
         expect(yield* standsStillWithin(STAGE_TURNS, versionNow)).toBe(true);
         expect(yield* storedNow).toBe(true);
         expect(inboxRows.standing()?.collection.toArray.length).toBeGreaterThan(0);
+      }),
+    ),
+);
+
+it.effect(
+  "holds the Managers' chats back for ten seconds under the late switch, then lays them",
+  () =>
+    Effect.scoped(
+      Effect.gen(function* () {
+        const root = yield* ownFolder;
+
+        const { bridge } = yield* standingHost(root, RUN_PROFILE.INBOX, testDevice, {
+          managerChatLate: true,
+        });
+
+        const stateNow = Effect.promise(() => bridge.requestAppState());
+        const versionNow = Effect.map(stateNow, (state) => state.version);
+
+        const chatsNow = Effect.map(stateNow, (state) =>
+          Object.keys(state[LIVE_READ.MANAGER_CHAT]),
+        );
+
+        expect(yield* standsStillWithin(STAGE_TURNS, versionNow)).toBe(true);
+        expect(yield* chatsNow).toEqual([]);
+
+        yield* TestClock.adjust("10 seconds");
+
+        expect(yield* standsStillWithin(STAGE_TURNS, versionNow)).toBe(true);
+        expect(yield* chatsNow).not.toEqual([]);
       }),
     ),
 );

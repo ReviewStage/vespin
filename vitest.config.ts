@@ -16,6 +16,7 @@ export default defineConfig({
       "apps/cli",
       "apps/mobile",
       "packages/ui-native",
+      "packages/device",
       "packages/host",
       "packages/sync",
       "packages/ui",

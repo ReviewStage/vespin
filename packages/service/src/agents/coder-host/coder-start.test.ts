@@ -12,15 +12,20 @@ import {
   claimRuntimeSession,
   recordedRuntimeSession,
 } from "@repo/database/models/recorded-session";
-import { createTask } from "@repo/database/models/task-store";
-import { setWorkspaceAppRepositoryChecked } from "@repo/database/models/workspace-unchecked-app-repository-store";
+import { setAppRepositoriesChecked } from "@repo/database/models/workspace-repositories";
 import { accountProviderKey } from "@repo/database/schemas/account-provider-key";
 import { user } from "@repo/database/schemas/auth";
 import { device } from "@repo/database/schemas/device";
 import { chatColumns, inboxMessage } from "@repo/database/schemas/inbox-message";
 import { messages } from "@repo/database/schemas/storage";
 import { MANAGER_MEMBER_ROLE } from "@repo/database/storage-vocabulary";
-import { DEVICE_LAYOUT, getTestDB, joinWorkspace, openWorkspace } from "@repo/database/testing";
+import {
+  createTask,
+  DEVICE_LAYOUT,
+  getTestDB,
+  joinWorkspace,
+  openWorkspace,
+} from "@repo/database/testing";
 import { AGENT_PERMISSION_MODE } from "@repo/features/agent-approval-wire";
 import {
   AGENT_KIND,
@@ -65,7 +70,9 @@ import {
   githubReaching,
   type InstallationFixture,
   openGithubUser,
+  repositoryIdOf,
 } from "../../testing/github-app-fake.js";
+import { noHostedEnvironment } from "../../testing/hosted-environment.js";
 import { putAwaySandbox } from "../agent-sandbox-open.js";
 import { startRefusalWords } from "../agent-tools.js";
 import {
@@ -205,7 +212,7 @@ const openConnectedWorkspace = Effect.gen(function* () {
   assert.ok(installation);
   yield* connectWorkspaceGitHub(workspaceId, installation);
 
-  return { owner, workspaceId };
+  return { owner, workspaceId, installation };
 });
 
 const promptAsk = (owner: string, workspaceId: string, repository = RELAY_REPOSITORY) =>
@@ -674,6 +681,13 @@ it.layer(SUITE)("an agent started on a prompt", (it) => {
           [{ reason: SERVER_HOST_VMS_UNREPORTED }, { reason: DEVICE_VMS_UNAVAILABLE.NO_KVM }],
           "each folder fallback is counted with why the Mac ran no VM",
         );
+        assert.deepEqual(
+          analytics.recorded
+            .filter((event) => event.name === SERVER_EVENT.AGENT_START)
+            .map(({ properties }) => ("machine" in properties ? properties.machine : undefined)),
+          Array.from({ length: 4 }, () => AGENT_MACHINE.DEVICE),
+          "each Start is counted as on a device, naming none",
+        );
       }),
   );
 
@@ -861,17 +875,8 @@ it.layer(SUITE)("an agent started on a prompt", (it) => {
         });
 
         const preview = Layer.succeed(HostedEnvironment, {
-          posthogPersonalApiKey: undefined,
-          posthogProjectId: undefined,
-          posthogApiHost: undefined,
-          posthogProjectApiKey: undefined,
-          posthogIngestHost: undefined,
-          cronSecret: undefined,
-          githubWebhookSecret: undefined,
+          ...noHostedEnvironment,
           providerKeyEncryptionKeys: Redacted.make(`1:${Buffer.alloc(32, 9).toString("base64")}`),
-          titleAnthropicApiKey: undefined,
-          voiceOpenAiApiKey: undefined,
-          suggestionsOpenAiApiKey: undefined,
           previewApiKeys: {
             [PROVIDER_KEY_PROVIDER.ANTHROPIC]: Redacted.make("sk-ant-preview-stand-in-1111"),
           },
@@ -932,19 +937,8 @@ it.layer(SUITE)("an agent started on a prompt", (it) => {
           );
 
         const deployed = Layer.succeed(HostedEnvironment, {
-          posthogPersonalApiKey: undefined,
-          posthogProjectId: undefined,
-          posthogApiHost: undefined,
-          posthogProjectApiKey: undefined,
-          posthogIngestHost: undefined,
-          cronSecret: undefined,
-          githubWebhookSecret: undefined,
+          ...noHostedEnvironment,
           providerKeyEncryptionKeys: AGENT_KEY_RING,
-          titleAnthropicApiKey: undefined,
-          voiceOpenAiApiKey: undefined,
-          suggestionsOpenAiApiKey: undefined,
-          previewApiKeys: {},
-          onPreview: false,
         });
 
         const started = yield* Effect.flatMap(promptAsk(owner, workspaceId), (ask) =>
@@ -968,12 +962,18 @@ it.layer(SUITE)("an agent started on a prompt", (it) => {
       Effect.gen(function* () {
         const { owner, workspaceId } = yield* openConnectedWorkspace;
         const ask = yield* promptAsk(owner, workspaceId);
-        yield* setWorkspaceAppRepositoryChecked(
+        yield* setAppRepositoriesChecked(
           owner,
           workspaceId,
-          RELAY_REPOSITORY,
+          [
+            {
+              id: repositoryIdOf(RELAY),
+              fullName: `${RELAY.owner}/${RELAY.name}`,
+              updatedAt: new Date(0),
+            },
+          ],
           false,
-          new Date(),
+          new Date(1),
         );
         const { opened, agentSessions } = fakeAgentSessions();
 

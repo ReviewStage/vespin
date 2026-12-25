@@ -6,13 +6,7 @@ import { type HeldTask, TASK_CALL_FAILURE, type TaskCallFailure } from "@repo/fe
 import type { EntityPool } from "@repo/sync";
 import { Effect, Equal, FiberMap, Option, Queue, Schedule, Schema, type Scope } from "effect";
 import { type AppHeldTasks, NO_KEYS_HELD } from "./app-state.js";
-import {
-  type HeldKeeping,
-  type HeldKept,
-  type HeldKeptStore,
-  keptHeld,
-  NOT_STORED,
-} from "./held-kept.js";
+import { type HeldKeeping, type HeldKeptStore, keptHeld } from "./held-kept.js";
 import { type HeldAnswers, heldSlice } from "./live-collection.js";
 import {
   confirmWrite,
@@ -35,7 +29,7 @@ const heldTaskSchema = Schema.Union([
   Schema.Struct({ gone: Schema.Literal(true) }),
 ]);
 
-function keptDescriptions(store: HeldKeptStore): HeldKept<string, HeldTask> {
+function keptDescriptions(store: HeldKeptStore | undefined): HeldKeeping<string, HeldTask> {
   return keptHeld(store, {
     read: "taskDescription",
     version: 1,
@@ -121,6 +115,17 @@ export const heldTaskReads = /* @__PURE__ */ Effect.fn("host/heldTaskReads")(fun
   const followed = new Map<string, Followed>();
   const syncs = () => synced?.on() === true;
 
+  function beginRead(entry: Followed): number {
+    entry.started += 1;
+
+    return entry.started;
+  }
+
+  function layLocally(entry: Followed): void {
+    entry.started += 1;
+    entry.laid = entry.started;
+  }
+
   function laidNow(entry: Followed, read: number): boolean {
     if (read < entry.laid) return false;
     entry.laid = read;
@@ -152,8 +157,7 @@ export const heldTaskReads = /* @__PURE__ */ Effect.fn("host/heldTaskReads")(fun
 
   function foundGone(taskId: string, entry: Followed, answers: HeldAnswers<HeldTask>) {
     return Effect.suspend(() => {
-      entry.started += 1;
-      entry.laid = entry.started;
+      layLocally(entry);
       entry.reachedAgain = false;
       answers.answered(DESCRIPTION_GONE);
 
@@ -174,8 +178,7 @@ export const heldTaskReads = /* @__PURE__ */ Effect.fn("host/heldTaskReads")(fun
         gate()
       ) {
         if (recorded.savedAt === standing.task.updatedAt && !answers.kept()) return;
-        entry.started += 1;
-        entry.laid = entry.started;
+        layLocally(entry);
         entry.seen = true;
         answers.answered({ task: dependencies.listed(describedTask(standing.task, recorded)) });
 
@@ -183,8 +186,7 @@ export const heldTaskReads = /* @__PURE__ */ Effect.fn("host/heldTaskReads")(fun
       }
 
       if (syncs() && answers.kept() && keptCurrent(standing, entry) && gate()) {
-        entry.started += 1;
-        entry.laid = entry.started;
+        layLocally(entry);
         entry.seen = true;
         answers.answered({ task: dependencies.listed(standing.task) });
 
@@ -192,8 +194,7 @@ export const heldTaskReads = /* @__PURE__ */ Effect.fn("host/heldTaskReads")(fun
       }
 
       if (!wanted(taskId, entry, answers)) return;
-      entry.started += 1;
-      const read = entry.started;
+      const read = beginRead(entry);
       const opened = yield* dependencies.open(taskId);
 
       if (!opened.ok) {
@@ -363,8 +364,7 @@ export const heldTaskReads = /* @__PURE__ */ Effect.fn("host/heldTaskReads")(fun
     );
   }
 
-  const legacy: HeldKeeping<string, HeldTask> =
-    dependencies.held === undefined ? NOT_STORED : keptDescriptions(dependencies.held);
+  const legacy: HeldKeeping<string, HeldTask> = keptDescriptions(dependencies.held);
 
   const kept =
     synced === undefined
@@ -413,8 +413,7 @@ export const heldTaskReads = /* @__PURE__ */ Effect.fn("host/heldTaskReads")(fun
       if (task === undefined) return;
 
       if (entry !== undefined) {
-        entry.started += 1;
-        entry.laid = entry.started;
+        layLocally(entry);
       }
 
       held.lay(taskId, { task });
@@ -443,8 +442,7 @@ export const heldTaskReads = /* @__PURE__ */ Effect.fn("host/heldTaskReads")(fun
             const entry = followed.get(taskId);
 
             if (entry !== undefined) {
-              entry.started += 1;
-              entry.laid = entry.started;
+              layLocally(entry);
             }
 
             held.lay(taskId, DESCRIPTION_GONE);

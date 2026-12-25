@@ -135,6 +135,7 @@ export async function startMobileHost(
 
     return {
       bridge: host.bridge,
+      count: host.count,
       opened: runtime.runPromise(host.opened),
       acts: host.acts,
       inboxRows: host.inboxRows,

@@ -11,7 +11,7 @@ import {
 } from "@repo/features/agent-wire";
 import { LIVE_READ } from "@repo/features/live-wire";
 import { OWN_TRANSCRIPT } from "@repo/host/app-state";
-import { ReplayMask, showsInReplay } from "@repo/ui/session-replay-marks";
+import { REPLAY_PRIVATE } from "@repo/ui/session-replay-marks";
 import { TURN_STATUS } from "@repo/wire";
 import { act, type ComponentProps, createElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
@@ -350,12 +350,7 @@ test("a continued coding agent's row takes no drop, since its tab has no box to 
   expect(droppedOnRow(continued)).toEqual({ opened: false, took: [] });
 });
 
-test("a sidebar agent row in a masked run shows its waiting count and time in a replay, never its name or failure", () => {
-  const failed: AgentSummary = {
-    ...coder("6b5a4f3e-2d1c-4b0a-9f8e-7d6c5b4a3f2e", "Fix the flaky login test"),
-    status: AGENT_STATUS.FAILED,
-  };
-
+function drawSidebarRow(agent: AgentSummary): HTMLElement {
   writeAppState(stateWith({}, {}));
   const agents = agentsControl();
   const container = document.body.appendChild(document.createElement("ul"));
@@ -365,38 +360,58 @@ test("a sidebar agent row in a masked run shows its waiting count and time in a 
   act(() =>
     root.render(
       withQueryClient(
-        createElement(
-          ReplayMask,
-          null,
-          createElement(AgentListRow, {
-            agent: failed,
-            agents,
-            shown: true,
-            subject: listedRowSubject(failed, AT, agents),
-            at: AT,
-            card: undefined,
-            pullRequest: undefined,
-            waits: 2,
-            chosen: undefined,
-            current: false,
-            look: AGENT_ROW_LOOK.SIDEBAR,
-            onPress: () => undefined,
-            onOpenPullRequest: () => undefined,
-          }),
-        ),
+        createElement(AgentListRow, {
+          agent,
+          agents,
+          shown: true,
+          subject: listedRowSubject(agent, AT, agents),
+          at: AT,
+          card: undefined,
+          pullRequest: undefined,
+          waits: 2,
+          chosen: undefined,
+          current: false,
+          look: AGENT_ROW_LOOK.SIDEBAR,
+          onPress: () => undefined,
+          onOpenPullRequest: () => undefined,
+        }),
       ),
     ),
   );
 
-  const named = [...container.querySelectorAll("span")].find(
-    (each) => each.children.length === 0 && each.textContent === "Fix the flaky login test",
+  return container;
+}
+
+function maskedWords(container: HTMLElement): readonly (string | null)[] {
+  return [...container.querySelectorAll(`.${REPLAY_PRIVATE}`)].map((each) => each.textContent);
+}
+
+test("a sidebar agent row shows its waiting count and time in a replay, never its name", () => {
+  const row = drawSidebarRow(
+    coder("6b5a4f3e-2d1c-4b0a-9f8e-7d6c5b4a3f2e", "Fix the flaky login test"),
   );
 
-  expect(showsInReplay(container.querySelector("time"))).toBe(true);
-  expect(showsInReplay(container.querySelector(".ui-row-count"))).toBe(true);
-  expect(named).toBeDefined();
-  expect(showsInReplay(named)).toBe(false);
-  expect(showsInReplay(container.querySelector('[aria-label="Failed"]'))).toBe(false);
+  expect(row.querySelector("time")?.closest(`.${REPLAY_PRIVATE}`)).toBeNull();
+  expect(row.querySelector(".ui-row-count")?.closest(`.${REPLAY_PRIVATE}`)).toBeNull();
+  expect(maskedWords(row)).toContain("Fix the flaky login test");
+});
+
+test("a replay shows the built-in Chief of Staff's name and masks a Manager's that a member gave", () => {
+  const manager = (id: string, title: string): AgentSummary => ({
+    ...coder(id, title),
+    kind: AGENT_KIND.MANAGER,
+  });
+
+  const chief = drawSidebarRow({
+    ...manager("7c6b5a4f-3e2d-4c1b-8a9f-8e7d6c5b4a3f", "Chief of Staff"),
+    managerRole: MANAGER_ROLE.CHIEF_OF_STAFF,
+  });
+
+  expect(chief.textContent).toContain("Chief of Staff");
+  expect(maskedWords(chief)).not.toContain("Chief of Staff");
+
+  const named = drawSidebarRow(manager("8d7c6b5a-4f3e-4d2c-9b1a-9f8e7d6c5b4a", "Chief of Staff"));
+  expect(maskedWords(named)).toContain("Chief of Staff");
 });
 
 function markedFailed(

@@ -45,7 +45,7 @@ import { type AppAccountPreferences, type AppHostReads, NO_KEYS_HELD } from "./a
 import { type HeldKept, type HeldKeptStore, keptHeld, NOT_STORED } from "./held-kept.js";
 import { type HeldAnswers, type HeldSlice, heldSlice } from "./live-collection.js";
 import {
-  confirmWrite,
+  confirmationOf,
   firstRead,
   followTakingRows,
   LIVE_GONE,
@@ -157,11 +157,7 @@ function followPreferences(
         {
           kept: ephemeral(NOT_KEPT.HOLDER),
           redraw: () => drawn,
-          confirmation: () => {
-            const handed = wait;
-
-            return handed === undefined ? undefined : (txid) => confirmWrite(handed, txid);
-          },
+          confirmation: () => confirmationOf(wait),
         },
       );
 
@@ -311,7 +307,7 @@ export interface PreferenceRows {
 export function holdToldPreferences(
   preferences: Pick<HeldSlice<AccountPreferencesKey>, "hold">,
   rows: PreferenceRows,
-  moved: Effect.Effect<Stream.Stream<void>, never, Scope.Scope> | undefined,
+  moved: Effect.Effect<Stream.Stream<void>, never, Scope.Scope>,
   userId: string,
 ): Effect.Effect<void> {
   return Effect.scoped(
@@ -330,7 +326,7 @@ export function holdToldPreferences(
         ),
       );
 
-      const moves = moved === undefined ? Stream.empty : yield* moved;
+      const moves = yield* moved;
       yield* holdTold;
       yield* Stream.runForEach(moves, () => holdTold);
 

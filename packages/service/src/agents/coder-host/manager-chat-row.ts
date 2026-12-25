@@ -1,4 +1,5 @@
 import type { DatabaseServices, StoreFailure } from "@repo/database/core/query";
+import { memberDb } from "@repo/database/core/scoped-db";
 import { stampAgentSaid } from "@repo/database/models/agent-chat-reads";
 import { type Agent, RUNNING_TURN_STATUSES } from "@repo/database/models/agent-store";
 import {
@@ -8,7 +9,7 @@ import {
   readManagerChatMessage,
   writeManagerChatMessage,
 } from "@repo/database/models/manager-chat-messages";
-import { latestTurnsOf } from "@repo/database/models/message-reads";
+import { latestTurnOf } from "@repo/database/models/message-reads";
 import { AGENT_TOOL } from "@repo/features/agent-tools";
 import { AGENT_KIND } from "@repo/features/agent-wire";
 import {
@@ -48,11 +49,9 @@ export type ManagerSaid =
 const TURN_MESSAGES = 100;
 
 export const runningTurnOf = (manager: Pick<Agent, "userId" | "conversationId">) =>
-  Effect.map(latestTurnsOf(manager.userId, [manager.conversationId]), (turns) => {
-    const turn = turns.get(manager.conversationId);
-
-    return turn !== undefined && RUNNING_TURN_STATUSES.has(turn.status) ? turn.id : null;
-  });
+  Effect.map(latestTurnOf(manager.userId, manager.conversationId), (turn) =>
+    turn !== undefined && RUNNING_TURN_STATUSES.has(turn.status) ? turn.id : null,
+  );
 
 export function writeManagerSaid(
   manager: Agent,
@@ -63,7 +62,7 @@ export function writeManagerSaid(
     const now = new Date(yield* Clock.currentTimeMillis);
 
     for (const id of managerChatIdsOf(said.clientKey)) {
-      const outcome = yield* writeManagerChatMessage(manager.userId, {
+      const outcome = yield* writeManagerChatMessage(yield* memberDb(manager.userId), {
         agentId: manager.id,
         id,
         clientKey: said.clientKey,
@@ -120,7 +119,7 @@ export function turnThreadOf(
 
     if (turnId === null) return undefined;
 
-    const taken = yield* queryManagerChat(manager.userId, manager.id, {
+    const taken = yield* queryManagerChat(yield* memberDb(manager.userId), manager.id, {
       takenBy: turnId,
       limit: TURN_MESSAGES,
     });
@@ -139,10 +138,12 @@ export function chatThreadNote(
 ): Effect.Effect<string, never, DatabaseServices> {
   if (agent.kind !== AGENT_KIND.MANAGER) return Effect.succeed("");
 
-  return readManagerChatMessage(agent.userId, agent.id, key).pipe(
+  return Effect.flatMap(memberDb(agent.userId), (db) =>
+    readManagerChatMessage(db, agent.id, key),
+  ).pipe(
     Effect.map((message) =>
       Option.isSome(message)
-        ? `\n\nThis ask stands on your chat message ${key}: reply with ${AGENT_TOOL.SEND_TO_USER} in thread_ts ${key}.`
+        ? `this ask stands on your chat message ${key}: reply with ${AGENT_TOOL.SEND_TO_USER} in thread_ts ${key}`
         : "",
     ),
     Effect.tapError(logStoreFailure),

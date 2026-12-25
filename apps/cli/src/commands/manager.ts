@@ -158,9 +158,7 @@ const createCommand = Command.make(
     ),
     private: Flag.Boolean("private").pipe(
       Flag.withDefault(false),
-      Flag.withDescription(
-        "Only you, and each --member, can open it and its tasks; it can't be made public later",
-      ),
+      Flag.withDescription("Only you, and each --member, can open it and its tasks"),
     ),
     member: Flag.String("member").pipe(
       Flag.atLeast(0),

@@ -23,6 +23,7 @@ import { LIVE_ANSWER_ATTRIBUTE, WHOLE_REASON, type WholeReason } from "./answer-
 import { pageParents, pageTokenOf } from "./live-pages.js";
 import {
   LIVE_POLL_HOLD,
+  LiveHold,
   PARTS_READ,
   type PartsRead,
   partsReadOf,
@@ -184,9 +185,9 @@ const withheldKeys = /* @__PURE__ */ Effect.fnUntraced(function* (
   if (Option.isNone(statement)) return yield* Effect.fail(HOSTED_REFUSAL.UNAVAILABLE);
   const sql = yield* SqlClient.SqlClient;
 
-  const rows = yield* sql
-    .unsafe<{ readonly id: string }>(statement.value.sql, [...statement.value.params])
-    .pipe(Effect.mapError(() => HOSTED_REFUSAL.UNAVAILABLE));
+  const rows = yield* hostedStoreOrUnavailable(
+    sql.unsafe<{ readonly id: string }>(statement.value.sql, [...statement.value.params]),
+  );
 
   return new Set(rows.map((row) => String(row.id)));
 });
@@ -309,8 +310,8 @@ const deltaParts = /* @__PURE__ */ Effect.fnUntraced(function* <Read extends Any
           look,
           moved,
           topics,
-          LIVE_POLL_HOLD.WATCHED_LOOK,
-          LIVE_POLL_HOLD.HOLD,
+          query.look ?? LIVE_POLL_HOLD.WATCHED_LOOK,
+          yield* LiveHold,
         )).read;
 
   if (standing.because !== undefined) {

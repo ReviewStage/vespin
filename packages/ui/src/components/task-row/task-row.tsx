@@ -471,8 +471,6 @@ export function TaskRow({
   note,
   menu,
   more = true,
-  edges: askedEdges,
-  choosable = true,
   disabled = false,
   onOpen,
   onOpenInTab,
@@ -499,8 +497,6 @@ export function TaskRow({
   note?: ReactNode;
   menu?: ListRowMenu | undefined;
   more?: boolean | undefined;
-  edges?: TaskRowEdges | undefined;
-  choosable?: boolean | undefined;
   disabled?: boolean | undefined;
   onOpen: () => void;
   onOpenInTab?: (() => void) | undefined;
@@ -517,8 +513,7 @@ export function TaskRow({
   drop?: ListRowDrop | undefined;
   children?: ReactNode;
 }): React.JSX.Element {
-  const listEdges = useContext(ListEdges);
-  const edges = askedEdges ?? listEdges;
+  const edges = useContext(ListEdges);
   const own = useRef<HTMLButtonElement | null>(null);
   const press = pressRef ?? own;
   const nameId = useId();
@@ -571,7 +566,7 @@ export function TaskRow({
     <CardPress
       ref={press}
       disabled={disabled}
-      selectKey={choosable ? taskId : undefined}
+      selectKey={taskId}
       selectBox={edges === TASK_ROW_EDGES.LIST ? SELECT_BOX_PLACE.GUTTER : undefined}
       roving
       onKeyDown={fold === undefined ? undefined : foldKeys}

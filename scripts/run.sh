@@ -10,9 +10,7 @@ app_require_node
 app_ensure_dependencies
 
 replace_running_app=true
-use_preview=false
 preview_address=
-preview_address_given=false
 instance=
 remaining_arguments=$#
 while ((remaining_arguments-- > 0)); do
@@ -23,13 +21,13 @@ while ((remaining_arguments-- > 0)); do
         continue
     fi
     if [[ $argument == --preview ]]; then
-        use_preview=true
-        if ((remaining_arguments > 0)) && [[ $1 == https://* ]]; then
-            preview_address=$1
-            preview_address_given=true
-            shift
-            ((remaining_arguments--))
+        if ((remaining_arguments == 0)) || [[ $1 != https://* ]]; then
+            printf 'error: --preview takes the https:// address that `vercel deploy` printed\n' >&2
+            exit 2
         fi
+        preview_address=$1
+        shift
+        ((remaining_arguments--))
         continue
     fi
     if [[ $argument == --instance ]]; then
@@ -46,20 +44,10 @@ while ((remaining_arguments-- > 0)); do
     set -- "$@" "$argument"
 done
 
-if [[ $use_preview == true ]]; then
-    if [[ -z $preview_address ]]; then
-        app_require_command gh
-        app_require_command curl
-        app_require_command jq
-        preview_address=$("$SCRIPT_DIRECTORY/preview-address.sh")
-    fi
+if [[ -n $preview_address ]]; then
     export APP_ACCOUNT_BASE_URL="${preview_address%/}/api/auth"
     if [[ -z $instance ]]; then
-        preview_branch=
-        if [[ $preview_address_given == false ]]; then
-            preview_branch=$(git -C "$APP_REPO_ROOT" symbolic-ref --quiet --short HEAD || true)
-        fi
-        instance=$(app_preview_instance "$preview_address" "$preview_branch")
+        instance=$(app_preview_instance "$preview_address")
     fi
     printf 'preview: launching against %s\n' "$preview_address" >&2
 fi

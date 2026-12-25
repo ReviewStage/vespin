@@ -1,3 +1,4 @@
+import { parsedUrl } from "@repo/features/parsed-url";
 import {
   RECORDING_LIMITS,
   RECORDING_MARK_KIND,
@@ -33,15 +34,9 @@ function truncateMarkText(text: string): string {
 }
 
 export function navigationStepText(rawUrl: string): string | undefined {
-  let parsed: URL;
+  const parsed = parsedUrl(rawUrl);
 
-  try {
-    parsed = new URL(rawUrl);
-  } catch {
-    return undefined;
-  }
-
-  if (!HTTP_PROTOCOLS.has(parsed.protocol)) return undefined;
+  if (parsed === undefined || !HTTP_PROTOCOLS.has(parsed.protocol)) return undefined;
 
   const pathname = sanitizePathname(parsed.pathname);
 

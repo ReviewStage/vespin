@@ -3,7 +3,7 @@ import {
   SANDBOX_PROVIDER_KEYS,
   SANDBOX_RECORD_KIND,
   type SandboxProviderKey,
-  TURN_OPEN,
+  TURN_UNFINISHED,
 } from "@repo/wire";
 import {
   and,
@@ -598,7 +598,7 @@ const findIdle = SqlSchema.findAll({
                 .where(
                   and(
                     eq(turns.conversationId, agentTable.conversationId),
-                    inArray(turns.status, [...TURN_OPEN]),
+                    inArray(turns.status, [...TURN_UNFINISHED]),
                   ),
                 ),
             ),

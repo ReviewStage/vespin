@@ -4,34 +4,37 @@ import { expect, it } from "@effect/vitest";
 import { Database } from "@repo/database/core/query";
 import { registerDevice } from "@repo/database/models/device-store";
 import type { HostWorkspaceSeedKey } from "@repo/database/models/host-workspace-seeds";
+import { checkedAppRepositoryIds } from "@repo/database/models/workspace-repositories";
 import type { WorkspaceSeams } from "@repo/database/models/workspace-seams";
 import { ensurePersonalWorkspace } from "@repo/database/models/workspace-store";
-import { uncheckedAppRepositoryNames } from "@repo/database/models/workspace-unchecked-app-repository-store";
 import { account, invitation, member, organization, user } from "@repo/database/schemas/auth";
 import { workspaceExperiment } from "@repo/database/schemas/workspace-experiment";
-import { DEVICE_LAYOUT, openAgentOnOwnTask } from "@repo/database/testing";
+import { DEVICE_LAYOUT, joinWorkspace, openAgentOnOwnTask } from "@repo/database/testing";
 import { GITHUB_INSTALL_STATUS, HOSTED_SERVICE_PATH } from "@repo/features";
 import { DEVICE_CAPABILITY } from "@repo/features/device-agent-wire";
 import { INTEGRATION_PROVIDER } from "@repo/features/integration-wire";
+import { orderedLiveParts } from "@repo/features/live-read";
 import { SOCIAL_PROVIDER } from "@repo/features/sign-in-provider";
 import {
   invitationOfferAnswerSchema,
+  WORKSPACE_INVITE_REFUSAL,
   workspaceInvitationAnswerSchema,
   workspaceInvitationsAnswerSchema,
+  workspaceInviteBatchAnswerSchema,
 } from "@repo/features/workspace-invitation-wire";
-import {
-  WORKSPACE_INVITATIONS_READ,
-  workspaceInvitationsOfLiveRows,
-} from "@repo/features/workspace-live";
+import { pendingInvitationsOf, WORKSPACE_INVITATIONS_READ } from "@repo/features/workspace-live";
 import {
   WORKSPACE_ROLE,
   type Workspace,
   workspaceAnswerSchema,
   workspaceGithubConnectAnswerSchema,
+  workspaceGithubMoveAnswerSchema,
   workspaceMembersAnswerSchema,
   workspaceOfSlug,
   workspacesAnswerSchema,
 } from "@repo/features/workspace-wire";
+import { SandboxRegistry } from "@repo/sandbox";
+import { memorySandbox } from "@repo/sandbox/testing";
 import { EXPERIMENT, RETIRED_WORKSPACE_EXPERIMENT } from "@repo/settings";
 import { unparsedWire, type WireBoundaryInput } from "@repo/wire";
 import { readEither } from "@repo/wire/effect";
@@ -59,6 +62,7 @@ import { SESSION_RESET_OUTCOME, type SessionTurn } from "../agents/sessions/agen
 import { recordingProductAnalytics, SERVER_EVENT } from "../events/server-events.js";
 import { GitHubApp } from "../github/github-app.js";
 import { githubInstallApp } from "../github/github-install-app.js";
+import { setWorkspaceAppRepositories } from "../github/workspace-repositories.js";
 import { HOSTED_API_ERROR, HOSTED_HTTP_STATUS } from "../http/http.js";
 import {
   beginIntegrationSignIn,
@@ -212,7 +216,9 @@ const bearerUserId = (incoming: Request) =>
 const HOSTED_PATHS: ReadonlySet<string> = new Set([
   HOSTED_SERVICE_PATH.WORKSPACE_GITHUB_CONNECT,
   HOSTED_SERVICE_PATH.WORKSPACE_GITHUB_DISCONNECT,
+  HOSTED_SERVICE_PATH.WORKSPACE_GITHUB_MOVE,
   HOSTED_SERVICE_PATH.WORKSPACES_INVITATIONS,
+  HOSTED_SERVICE_PATH.WORKSPACES_INVITATIONS_BATCH,
   HOSTED_SERVICE_PATH.WORKSPACES_INVITATIONS_CANCEL,
   HOSTED_SERVICE_PATH.WORKSPACES_INVITATION_OFFER,
   HOSTED_SERVICE_PATH.WORKSPACES,
@@ -715,43 +721,105 @@ it.effect(
     }),
 );
 
-it.effect("an installation connected to one workspace is refused for a second", () =>
-  Effect.gen(function* () {
-    const { seams, database } = yield* openWorkspacePlugin;
-    yield* Effect.gen(function* () {
-      const ada = yield* openGithubAccount("Ada Lovelace");
-      const github = githubReaching([ACME]);
-      const first = yield* createAs(seams, github, ada, "Acme");
-      const second = yield* createAs(seams, github, ada, "Acme Labs");
+it.effect(
+  "an installation connected to one workspace is refused when the caller does not manage it, and moves when they manage both",
+  () =>
+    Effect.gen(function* () {
+      const { seams, database } = yield* openWorkspacePlugin;
+      yield* Effect.gen(function* () {
+        const ada = yield* openGithubAccount("Ada Lovelace");
+        const grace = yield* openGithubAccount("Grace Hopper");
+        const github = githubReaching([ACME]);
+        const first = yield* createAs(seams, github, ada, "Acme");
+        const second = yield* createAs(seams, github, ada, "Acme Labs");
+        const other = yield* createAs(seams, github, grace, "Hopper");
 
-      const connectTo = (workspaceId: string) =>
-        Effect.flatMap(connectState(seams, github, ada, workspaceId), (state) =>
-          landedAt(seams, github, {
-            installation_id: String(ACME.id),
-            setup_action: "install",
-            state,
-          }),
-        );
+        const connectTo = (userId: string, workspaceId: string) =>
+          Effect.flatMap(connectState(seams, github, userId, workspaceId), (state) =>
+            landedAt(seams, github, {
+              installation_id: String(ACME.id),
+              setup_action: "install",
+              state,
+            }),
+          );
 
-      const linked = yield* connectTo(first.id);
-      const refused = yield* connectTo(second.id);
+        const linked = yield* connectTo(ada, first.id);
+        const refused = yield* connectTo(grace, other.id);
 
-      assert.equal(linked, GITHUB_INSTALL_STATUS.CONNECTED);
-      assert.equal(refused, GITHUB_INSTALL_STATUS.ALREADY_CONNECTED);
-      assert.deepEqual(
-        countedProperties(ada, SERVER_EVENT.GITHUB_APP_INSTALL),
-        [{}],
-        "counted for the connect that linked, not the one refused",
-      );
-      const workspaces = yield* workspacesOf(seams, github, ada);
-      assert.deepEqual(githubOf(workspaces, first.id), { login: "acme", active: true });
-      assert.equal(githubOf(workspaces, second.id), null);
-    }).pipe(Effect.provide(database));
-  }),
+        expect(linked).toBe(GITHUB_INSTALL_STATUS.CONNECTED);
+        expect(refused).toBe(GITHUB_INSTALL_STATUS.ALREADY_CONNECTED);
+
+        const moved = yield* connectTo(ada, second.id);
+        expect(moved).toBe(GITHUB_INSTALL_STATUS.CONNECTED);
+        expect(countedProperties(ada, SERVER_EVENT.GITHUB_APP_INSTALL)).toEqual([{}]);
+        const workspaces = yield* workspacesOf(seams, github, ada);
+        expect(githubOf(workspaces, first.id)).toBe(null);
+        expect(githubOf(workspaces, second.id)).toEqual({ login: "acme", active: true });
+      }).pipe(Effect.provide(database));
+    }),
 );
 
 it.effect(
-  "a workspace's first installation leaves every repository it grants checked, and builds its Mac's seed",
+  "moving a workspace's GitHub installation requires managing both workspaces and updates both",
+  () =>
+    Effect.gen(function* () {
+      const { seams, database } = yield* openWorkspacePlugin;
+      yield* Effect.gen(function* () {
+        const ada = yield* openGithubAccount("Ada Lovelace");
+        const grace = yield* openGithubAccount("Grace Hopper");
+        const github = githubReaching([ACME]);
+        const source = yield* createAs(seams, github, ada, "Personal");
+        const target = yield* createAs(seams, github, ada, "Acme");
+        const graceWorkspace = yield* createAs(seams, github, grace, "Hopper");
+        yield* joinWorkspace(source.id, grace, WORKSPACE_ROLE.MEMBER);
+
+        const state = yield* connectState(seams, github, ada, source.id);
+
+        const linked = yield* landedAt(seams, github, {
+          installation_id: String(ACME.id),
+          setup_action: "install",
+          state,
+        });
+
+        expect(linked).toBe(GITHUB_INSTALL_STATUS.CONNECTED);
+
+        const refused = yield* send(
+          seams,
+          github,
+          bearerRequest(HOSTED_SERVICE_PATH.WORKSPACE_GITHUB_MOVE, grace, {
+            workspaceId: graceWorkspace.id,
+            sourceWorkspaceId: source.id,
+          }),
+        );
+
+        expect(refused.status).toBe(HOSTED_HTTP_STATUS.FORBIDDEN);
+
+        const moved = yield* send(
+          seams,
+          github,
+          bearerRequest(HOSTED_SERVICE_PATH.WORKSPACE_GITHUB_MOVE, ada, {
+            workspaceId: target.id,
+            sourceWorkspaceId: source.id,
+          }),
+        );
+
+        const { workspaceId } = readAs(
+          moved,
+          workspaceGithubMoveAnswerSchema,
+          HOSTED_HTTP_STATUS.OK,
+        );
+
+        expect(workspaceId).toBe(target.id);
+
+        const workspaces = yield* workspacesOf(seams, github, ada);
+        expect(githubOf(workspaces, source.id)).toBe(null);
+        expect(githubOf(workspaces, target.id)).toEqual({ login: "acme", active: true });
+      }).pipe(Effect.provide(database));
+    }),
+);
+
+it.effect(
+  "a workspace's first installation checks none of the repositories it grants, and its Mac's seed is built once one is checked",
   () =>
     Effect.gen(function* () {
       const { seams, database } = yield* openWorkspacePlugin;
@@ -787,7 +855,22 @@ it.effect(
         });
 
         assert.equal(linked, GITHUB_INSTALL_STATUS.CONNECTED);
-        assert.deepEqual([...(yield* uncheckedAppRepositoryNames(workspace.id))], []);
+        assert.deepEqual([...(yield* checkedAppRepositoryIds(workspace.id))], []);
+        expect(SEEDS_ASKED).toEqual([]);
+
+        yield* setWorkspaceAppRepositories(ada, {
+          workspaceId: workspace.id,
+          repositories: ["acme/relay"],
+          checked: true,
+        }).pipe(
+          Effect.provide(
+            Layer.mergeAll(
+              github.layer,
+              RECORDED_SEED_BUILDS,
+              Layer.succeed(SandboxRegistry, memorySandbox().registry),
+            ),
+          ),
+        );
         expect(SEEDS_ASKED).toEqual([{ userId: ada, deviceId, organizationId: workspace.id }]);
       }).pipe(Effect.provide(database));
     }),
@@ -1770,8 +1853,11 @@ const liveInvitationsOf = (readerId: string, workspaceId: string, now: number) =
       invitations: sql.unsafe(statement.sql, [...statement.params]),
     });
 
-    return workspaceInvitationsOfLiveRows(
-      yield* Schema.decodeUnknownEffect(WORKSPACE_INVITATIONS_READ.rows)(rows),
+    return pendingInvitationsOf(
+      orderedLiveParts(
+        WORKSPACE_INVITATIONS_READ,
+        yield* Schema.decodeUnknownEffect(WORKSPACE_INVITATIONS_READ.rows)(rows),
+      ),
       ORIGIN,
       now,
     );
@@ -2000,6 +2086,47 @@ it.effect(
     }),
 );
 
+it.effect(
+  "an invitation stored with no role reads as a member's in both lists and in its offer",
+  () =>
+    Effect.gen(function* () {
+      const plugin = yield* openWorkspacePlugin;
+      yield* Effect.gen(function* () {
+        const ada = yield* openGithubAccount("Ada Lovelace");
+        const alan = yield* openGithubAccount("Alan Turing");
+        const acme = yield* openTeam(plugin.api, ada, []);
+
+        const made = readAs(
+          yield* inviting(plugin, ada, acme, yield* verified(alan), "admin"),
+          workspaceInvitationAnswerSchema,
+          HOSTED_HTTP_STATUS.CREATED,
+        ).invitation;
+
+        yield* Database.use((db) =>
+          db.update(invitation).set({ role: null }).where(eq(invitation.id, made.id)),
+        );
+
+        const listed = readAs(
+          yield* readUnderToken(plugin, ada, invitationsAt(acme)),
+          workspaceInvitationsAnswerSchema,
+          HOSTED_HTTP_STATUS.OK,
+        ).invitations;
+
+        const offered = readAs(
+          yield* readInSession(plugin, alan, offerAt(made.id)),
+          invitationOfferAnswerSchema,
+          HOSTED_HTTP_STATUS.OK,
+        );
+
+        expect(listed.map(({ id, role }) => ({ id, role }))).toEqual([
+          { id: made.id, role: "member" },
+        ]);
+        expect(yield* liveInvitationsOf(ada, acme, yield* Clock.currentTimeMillis)).toEqual(listed);
+        expect("offer" in offered ? offered.offer.role : undefined).toBe("member");
+      }).pipe(Effect.provide(plugin.database));
+    }),
+);
+
 const offeredPicture = (plugin: WorkspacePlugin, userId: string, invitationId: string) =>
   Effect.map(readInSession(plugin, userId, offerAt(invitationId)), (answer) => {
     const read = readAs(answer, invitationOfferAnswerSchema, HOSTED_HTTP_STATUS.OK);
@@ -2075,4 +2202,119 @@ it.effect("the photo's address is not found once the photo it names is replaced 
       assert.equal(removed.status, HOSTED_HTTP_STATUS.NOT_FOUND);
     }).pipe(Effect.provide(plugin.database));
   }),
+);
+
+const invitingBatch = (
+  plugin: WorkspacePlugin,
+  userId: string,
+  workspaceId: string,
+  emails: readonly string[],
+  role = "member",
+) =>
+  postedAs(plugin, userId, HOSTED_SERVICE_PATH.WORKSPACES_INVITATIONS_BATCH, {
+    workspaceId,
+    emails,
+    role,
+  });
+
+it.effect(
+  "batch invitations accept valid addresses, report per-email refusals, enforce isolation and roles, and keep single-email invitations working",
+  () =>
+    Effect.gen(function* () {
+      const plugin = yield* openWorkspacePlugin;
+      yield* Effect.gen(function* () {
+        const ada = yield* openGithubAccount("Ada Lovelace");
+        const grace = yield* openGithubAccount("Grace Hopper");
+        const sam = yield* openGithubAccount("Sam Member");
+        const outsider = yield* openGithubAccount("Olive Outsider");
+
+        const acme = yield* openTeam(plugin.api, ada, [
+          { userId: grace, role: "admin" },
+          { userId: sam, role: "member" },
+        ]);
+
+        const single = readAs(
+          yield* inviting(plugin, ada, acme, "existing@example.com"),
+          workspaceInvitationAnswerSchema,
+          HOSTED_HTTP_STATUS.CREATED,
+        );
+
+        expect(single.invitation.email).toBe("existing@example.com");
+
+        const mailedBefore = RESEND.requests.length;
+
+        const allOk = readAs(
+          yield* invitingBatch(plugin, ada, acme, ["first@example.com", "second@example.com"]),
+          workspaceInviteBatchAnswerSchema,
+          HOSTED_HTTP_STATUS.CREATED,
+        );
+
+        expect(allOk.invitations.map((one) => one.email)).toEqual([
+          "first@example.com",
+          "second@example.com",
+        ]);
+        expect(allOk.refused).toEqual([]);
+        expect(RESEND.requests.length - mailedBefore).toBe(2);
+
+        const partial = readAs(
+          yield* invitingBatch(plugin, grace, acme, [
+            "fresh@example.com",
+            "existing@example.com",
+            `${sam}@app.test`,
+            "FRESH@example.com",
+            "not-an-email",
+          ]),
+          workspaceInviteBatchAnswerSchema,
+          HOSTED_HTTP_STATUS.CREATED,
+        );
+
+        expect(partial.invitations.map((one) => one.email)).toEqual(["fresh@example.com"]);
+        expect(partial.refused).toEqual([
+          { email: "existing@example.com", reason: WORKSPACE_INVITE_REFUSAL.ALREADY_INVITED },
+          { email: `${sam}@app.test`, reason: WORKSPACE_INVITE_REFUSAL.ALREADY_INVITED },
+          { email: "fresh@example.com", reason: WORKSPACE_INVITE_REFUSAL.ALREADY_INVITED },
+          { email: "not-an-email", reason: WORKSPACE_INVITE_REFUSAL.INVALID_EMAIL },
+        ]);
+
+        const adminAskingAdmin = yield* invitingBatch(
+          plugin,
+          grace,
+          acme,
+          ["lead@example.com"],
+          "admin",
+        );
+
+        expect(adminAskingAdmin.status).toBe(HOSTED_HTTP_STATUS.FORBIDDEN);
+
+        const ownerAskingAdmin = readAs(
+          yield* invitingBatch(plugin, ada, acme, ["lead@example.com"], "admin"),
+          workspaceInviteBatchAnswerSchema,
+          HOSTED_HTTP_STATUS.CREATED,
+        );
+
+        expect(
+          ownerAskingAdmin.invitations.map((one) => ({ email: one.email, role: one.role })),
+        ).toEqual([{ email: "lead@example.com", role: "admin" }]);
+
+        const memberAsking = yield* invitingBatch(plugin, sam, acme, ["nope@example.com"]);
+        expect(memberAsking.status).toBe(HOSTED_HTTP_STATUS.FORBIDDEN);
+
+        const outsiderAsking = yield* invitingBatch(plugin, outsider, acme, ["nope@example.com"]);
+        expect(outsiderAsking.status).toBe(HOSTED_HTTP_STATUS.NOT_FOUND);
+
+        const listed = readAs(
+          yield* readUnderToken(plugin, ada, invitationsAt(acme)),
+          workspaceInvitationsAnswerSchema,
+          HOSTED_HTTP_STATUS.OK,
+        );
+
+        expect(listed.invitations.map((one) => one.email).toSorted()).toEqual([
+          "existing@example.com",
+          "first@example.com",
+          "fresh@example.com",
+          "lead@example.com",
+          "second@example.com",
+        ]);
+      }).pipe(Effect.provide(plugin.database));
+    }),
 );

@@ -184,6 +184,7 @@ it.layer(getTestDB())("the Inbox search read", (it) => {
           tasks: [shared.id],
           agents: [poster.agentId],
         });
+        assert.deepEqual(yield* foundBy(owner, "release green"), [seen], "every word is held");
         assert.deepEqual(yield* foundBy(outsider, "release"), []);
       }),
   );

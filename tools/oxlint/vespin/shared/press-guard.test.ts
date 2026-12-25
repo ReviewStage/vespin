@@ -1,22 +1,18 @@
 import { describe, expect, it } from "vitest";
 
-import {
-  configWeakensGuard,
-  guardSuppressionLines,
-  ignoredFiles,
-  PRESS_GUARD_RULE,
-} from "./press-guard.ts";
-import { SKELETON_GUARD_RULE } from "./skeleton-guard.ts";
+import { configProblems, ignoredFiles, isPluginRule, suppressionLines } from "./press-guard.ts";
 
-describe("guardSuppressionLines", () => {
-  it("finds a line, next-line, and block directive naming the guard", () => {
+const RULE = "vespin/no-node-test";
+
+describe("suppressionLines", () => {
+  it("finds a line, next-line, and block directive naming a plugin rule", () => {
     const text = [
-      `<div onClick={go} /> // oxlint-disable-line ${PRESS_GUARD_RULE}`,
-      `// eslint-disable-next-line ${PRESS_GUARD_RULE} -- a reason`,
-      `{/* oxlint-disable-next-line react/no-array-index-key, ${PRESS_GUARD_RULE} */}`,
-      `/* oxlint-disable ${PRESS_GUARD_RULE} */`,
+      `<div onClick={go} /> // oxlint-disable-line ${RULE}`,
+      `// eslint-disable-next-line ${RULE} -- a reason`,
+      `{/* oxlint-disable-next-line react/no-array-index-key, ${RULE} */}`,
+      `/* oxlint-disable ${RULE} */`,
     ].join("\n");
-    expect(guardSuppressionLines(text)).toEqual([1, 2, 3, 4]);
+    expect(suppressionLines(text, isPluginRule)).toEqual([1, 2, 3, 4]);
   });
 
   it("finds a directive naming no rule, which silences every rule", () => {
@@ -25,50 +21,49 @@ describe("guardSuppressionLines", () => {
       "/* eslint-disable */",
       "// oxlint-disable -- why",
     ].join("\n");
-    expect(guardSuppressionLines(text)).toEqual([1, 2, 3]);
+    expect(suppressionLines(text, isPluginRule)).toEqual([1, 2, 3]);
   });
 
-  it("finds the guard named on a later line of a block directive", () => {
-    const text = `/* oxlint-disable anti-slop/no-runtime-typeof,\n  ${PRESS_GUARD_RULE} */`;
-    expect(guardSuppressionLines(text)).toEqual([1]);
+  it("finds a plugin rule named on a later line of a block directive", () => {
+    const text = `/* oxlint-disable anti-slop/no-runtime-typeof,\n  ${RULE} */`;
+    expect(suppressionLines(text, isPluginRule)).toEqual([1]);
   });
 
-  it("passes directives for other rules, and the guard named only in a reason", () => {
+  it("passes directives for other rules, and a plugin rule named only in a reason", () => {
     const text = [
       "// oxlint-disable-next-line react/no-array-index-key -- a skeleton's blocks never move.",
-      `/* oxlint-disable anti-slop/no-runtime-typeof -- unlike ${PRESS_GUARD_RULE} */`,
-      `// ${PRESS_GUARD_RULE} has no escape hatch`,
+      `/* oxlint-disable anti-slop/no-runtime-typeof -- unlike ${RULE} */`,
+      `// ${RULE} has no escape hatch`,
       "// oxlint-enable",
     ].join("\n");
-    expect(guardSuppressionLines(text)).toEqual([]);
+    expect(suppressionLines(text, isPluginRule)).toEqual([]);
   });
 });
 
-describe("configWeakensGuard", () => {
-  const holding = { rules: { [PRESS_GUARD_RULE]: "error" }, overrides: [] };
+describe("configProblems", () => {
+  const NAMES = ["no-node-test", "enforce-delete-with-where"];
+  const rules = { [RULE]: "error", "vespin/enforce-delete-with-where": "error" };
 
-  it("holds where the rule is an error and no override names it", () => {
-    expect(configWeakensGuard(holding)).toBeUndefined();
-    expect(
-      configWeakensGuard({
-        ...holding,
-        overrides: [{ files: ["**/*.test.ts"], rules: { other: "off" } }],
-      }),
-    ).toBeUndefined();
+  it("holds where every plugin rule is an error and overrides name other rules", () => {
+    const overrides = [{ files: ["packages/panel/**"], rules: { other: "off" } }];
+    expect(configProblems({ rules, overrides }, NAMES)).toEqual([]);
   });
 
-  it("refuses the rule left out or set below an error", () => {
-    expect(configWeakensGuard({ rules: {} })).toBeDefined();
-    expect(configWeakensGuard({ rules: { [PRESS_GUARD_RULE]: "warn" } })).toBeDefined();
-    expect(configWeakensGuard({ rules: { [PRESS_GUARD_RULE]: "off" } })).toBeDefined();
+  it("refuses a plugin rule left out or set below an error", () => {
+    const { [RULE]: _, ...without } = rules;
+    for (const weak of [without, { ...rules, [RULE]: "warn" }, { ...rules, [RULE]: "off" }]) {
+      expect(configProblems({ rules: weak }, NAMES)).toEqual([
+        `"rules" must set "${RULE}" to "error"`,
+      ]);
+    }
   });
 
-  it("refuses an override that names the rule", () => {
-    const overridden = {
-      ...holding,
-      overrides: [{ files: ["packages/panel/**"], rules: { [PRESS_GUARD_RULE]: "off" } }],
-    };
-    expect(configWeakensGuard(overridden)).toBeDefined();
+  it("refuses an override naming a plugin rule, except a listed one in test files", () => {
+    const overriding = (glob: string, rule: string) =>
+      configProblems({ rules, overrides: [{ files: [glob], rules: { [rule]: "off" } }] }, NAMES);
+    expect(overriding("**/*.test.ts", RULE)).toHaveLength(1);
+    expect(overriding("packages/panel/**", "vespin/enforce-delete-with-where")).toHaveLength(1);
+    expect(overriding("**/*.test.ts", "vespin/enforce-delete-with-where")).toEqual([]);
   });
 });
 
@@ -114,29 +109,5 @@ describe("ignoredFiles", () => {
       new Map([["packages/**", [ui]]]),
     );
     expect(ignoredFiles({ rules: {} }, [panel])).toEqual(new Map());
-  });
-});
-
-describe("the skeleton guard", () => {
-  it("is found silenced by a directive naming it, and not by one naming the press guard", () => {
-    const text = [
-      `// oxlint-disable-next-line ${SKELETON_GUARD_RULE}`,
-      `// oxlint-disable-next-line ${PRESS_GUARD_RULE}`,
-    ].join("\n");
-    expect(guardSuppressionLines(text, SKELETON_GUARD_RULE)).toEqual([1]);
-  });
-
-  it("is weakened where the configuration leaves it short of an error or an override names it", () => {
-    const rules = { [PRESS_GUARD_RULE]: "error", [SKELETON_GUARD_RULE]: "error" };
-    expect(configWeakensGuard({ rules, overrides: [] }, SKELETON_GUARD_RULE)).toBeUndefined();
-    expect(
-      configWeakensGuard({ rules: { [PRESS_GUARD_RULE]: "error" } }, SKELETON_GUARD_RULE),
-    ).toBeDefined();
-    expect(
-      configWeakensGuard(
-        { rules, overrides: [{ files: ["**/*.tsx"], rules: { [SKELETON_GUARD_RULE]: "off" } }] },
-        SKELETON_GUARD_RULE,
-      ),
-    ).toBeDefined();
   });
 });

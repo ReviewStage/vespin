@@ -26,7 +26,7 @@ export function useTaskWork(taskId: string): TaskWork {
   );
 }
 
-export function useTaskPullRequests(taskId: string): readonly TaskPullRequestLine[] {
+export function useTaskPullRequests(taskId: string | undefined): readonly TaskPullRequestLine[] {
   const { taskPullRequests } = useTaskListCollections();
 
   return useTaskListRow(taskPullRequests, taskId)?.pullRequests ?? NO_PULL_REQUESTS;

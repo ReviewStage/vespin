@@ -2,7 +2,7 @@ import type { DatabaseServices } from "@repo/database/core/query";
 import { readAgentQueue } from "@repo/database/models/agent-queue-store";
 import { type Agent, readAgent } from "@repo/database/models/agent-store";
 import {
-  latestTurnsOf,
+  latestTurnOf,
   listCallLines,
   listMessagesPast,
   type MessageCursor,
@@ -11,14 +11,15 @@ import {
   type StoredMessageRecord,
 } from "@repo/database/models/message-reads";
 import { saveVoiceCallState, type VoiceCallRow } from "@repo/database/models/voice-calls";
-import { type AwaitingLineMetadata, storeWriter } from "@repo/database/models/writer";
+import { storeWriter } from "@repo/database/models/writer";
 import { MESSAGE_SENDER } from "@repo/database/storage-vocabulary";
 import { TOPIC } from "@repo/database/sync/notification";
 import { AGENT_PART, type AgentPart, agentPart } from "@repo/features/agent-parts";
 import { QUEUE_CHANGE, VOICE_SPEAKER } from "@repo/features/agent-wire";
-import { toolCallView } from "@repo/features/tool-call-model";
+import { callDescription, toolCallView } from "@repo/features/tool-call-model";
 import { callLine } from "@repo/features/turn-rows";
 import { failureKind } from "@repo/runtime/effect";
+import type { AwaitingLineMetadata } from "@repo/wire";
 import { hostMintedId } from "@repo/wire/host-ids";
 import { Effect, Option, Queue, Result, Stream } from "effect";
 import { CODER } from "../agents/coder-host/bounds.js";
@@ -33,7 +34,7 @@ import {
   MESSAGE_CHANNEL,
   MESSAGE_ROLE,
   type StoredMessageMetadata,
-  TURN_OPEN,
+  TURN_UNFINISHED,
   type WireValue,
 } from "../core.js";
 import { Sync } from "../sync/watch.js";
@@ -136,7 +137,7 @@ function toolCallsOf(record: StoredMessageRecord): readonly { id: string; step: 
 
     if (read.kind !== AGENT_PART.TOOL) return [];
     const view = toolCallView({ tool: read.tool, input: read.input, output: read.output });
-    const line = callLine(view.kind, view.subject, view.description);
+    const line = callLine(view.kind, view.subject, callDescription(view));
 
     return [{ id: read.callId, step: [line.verb, line.subject].filter(Boolean).join(" ") }];
   });
@@ -157,13 +158,13 @@ function replyOf(record: StoredMessageRecord): string {
 }
 
 function standsOpen(status: string | undefined): boolean {
-  return TURN_OPEN.some((open) => open === status);
+  return TURN_UNFINISHED.some((open) => open === status);
 }
 
 const agentWorking = (target: AgentTarget) =>
-  Effect.map(latestTurnsOf(target.userId, [target.conversationId]), (turns) => {
-    return standsOpen(turns.get(target.conversationId)?.status);
-  });
+  Effect.map(latestTurnOf(target.userId, target.conversationId), (turn) =>
+    standsOpen(turn?.status),
+  );
 
 const callStart = Effect.fnUntraced(function* (call: VoiceCallRow, target: AgentTarget) {
   const read = yield* listCallLines(target.userId, target.conversationId, call.id, CODER_TOOL_SET);
@@ -206,8 +207,7 @@ const toldFrom = Effect.fnUntraced(function* (holder: VoiceCallHolder, target: A
   const { call } = holder;
 
   if (call.toldSeq !== null) return Option.some(call.toldSeq);
-  const turns = yield* latestTurnsOf(target.userId, [target.conversationId]);
-  const turn = turns.get(target.conversationId);
+  const turn = yield* latestTurnOf(target.userId, target.conversationId);
   const now = yield* messageCursorNow(target.userId, target.conversationId);
   let told = now.seq;
 

@@ -10,6 +10,12 @@ import { recordPullRequestMilestones } from "./agent-milestones.js";
 import { type AgentStoreEffect, newlyMerged, PublishedColumnSchema } from "./agent-store.js";
 import { agentReachableBy } from "./workspace-store.js";
 
+export const PULL_REQUEST_MERGED_AT_MS = sql<number>`(${agentPullRequest.pullRequest} ->> 'mergedAt')::bigint`;
+
+export const PULL_REQUEST_MERGED = sql<boolean>`(${PULL_REQUEST_MERGED_AT_MS} is not null or ${agentPullRequest.state} = ${PULL_REQUEST_STATE.MERGED})`;
+
+export const PULL_REQUEST_IDENTITY = sql`(lower(${agentPullRequest.repository}), ${agentPullRequest.number})`;
+
 export interface AgentPullRequestRead {
   readonly repository: string;
   readonly headBranch: string;

@@ -73,13 +73,13 @@ function storeFailed(failed: CliStoreFailed): CliAccountFailed {
   return new CliAccountFailed({ exit: CLI_EXIT.REFUSED, message: failed.message });
 }
 
-function readOrNothing(store: CliAccountStore): Effect.Effect<CliAccount | undefined> {
-  return Effect.orElseSucceed(store.read, () => undefined);
+function refreshFailed(failed: AccountClientFailure | CliStoreFailed): AccountRefreshFailed {
+  return new AccountRefreshFailed({ message: failed.message });
 }
 
 function renewed(store: CliAccountStore, client: AccountClient) {
   return Effect.gen(function* () {
-    const account = yield* readOrNothing(store);
+    const account = yield* Effect.mapError(store.read, refreshFailed);
 
     if (account === undefined) {
       return yield* new AccountRefreshFailed({ message: "Not signed in." });
@@ -90,35 +90,48 @@ function renewed(store: CliAccountStore, client: AccountClient) {
     if (Result.isSuccess(refreshed)) {
       return yield* Effect.mapError(
         store.write({ ...account, ...refreshed.success }),
-        (failed) => new AccountRefreshFailed({ message: failed.message }),
+        refreshFailed,
       );
     }
 
-    const now = yield* readOrNothing(store);
+    const now = yield* Effect.mapError(store.read, refreshFailed);
 
     if (now !== undefined && now.refreshToken !== account.refreshToken) return;
 
     if (accountFailureAction(refreshed.failure) === ACCOUNT_FAILURE_ACTION.SIGN_OUT) {
-      yield* Effect.ignore(store.clear);
+      yield* Effect.mapError(
+        store.clear,
+        (failed) =>
+          new AccountRefreshFailed({
+            message: `The sign-in was refused (${refreshed.failure.message}) and could not be removed: ${failed.message}`,
+          }),
+      );
     }
 
-    return yield* new AccountRefreshFailed({ message: refreshed.failure.message });
+    return yield* refreshFailed(refreshed.failure);
   });
 }
 
-export function storedAccountCredential(
+export const storedAccountCredential = Effect.fnUntraced(function* (
   store: CliAccountStore,
   client: AccountClient,
-): CallCredential {
+  report: (message: string) => Effect.Effect<void>,
+) {
+  yield* Effect.mapError(store.read, storeFailed);
+
+  const current = Effect.catch(store.read, (failed) =>
+    Effect.as(report(failed.message), undefined),
+  );
+
   return {
     authorization: () =>
-      Effect.map(readOrNothing(store), (account) =>
+      Effect.map(current, (account) =>
         account === undefined ? undefined : `Bearer ${account.accessToken}`,
       ),
-    renew: () => renewed(store, client),
-    holder: () => Effect.map(readOrNothing(store), (account) => account?.id ?? account?.email),
-  };
-}
+    renew: () => Effect.tapError(renewed(store, client), (failed) => report(failed.message)),
+    holder: () => Effect.map(current, (account) => account?.id ?? account?.email),
+  } satisfies CallCredential;
+});
 
 export const cliIdentity = Effect.fnUntraced(function* (
   accountBaseUrl: string,

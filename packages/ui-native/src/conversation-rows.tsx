@@ -223,7 +223,7 @@ export function ConversationEntryRow({
       id={id}
       rule={false}
       vertical={SPACE.S2}
-      menuSubmenus={submenus}
+      menu={[submenus]}
       row={
         <Margin>
           <VStack

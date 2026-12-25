@@ -55,15 +55,15 @@ import {
 } from "@repo/ui/actor-model";
 import { GLYPH } from "@repo/ui/icons";
 import { MANAGER_FACE_SIZE, ManagerFace, type ManagerFaceSize } from "@repo/ui/manager-face";
-import { ReplayMask } from "@repo/ui/session-replay-marks";
+import { ReplayPrivate } from "@repo/ui/session-replay-marks";
 import { HistoryIcon, type LucideIcon, UserRoundIcon, UserRoundXIcon } from "lucide-react";
 import type { ReactNode } from "react";
+import { ActorAgentCard } from "./actor-agent-card.js";
 import { useAutomation } from "./automation-directory.js";
 import { EntityGlyph } from "./entities/entity-glyph.js";
 import { useCreator } from "./member-directory.js";
 import { useActorDoor, usePreloadedPerson } from "./person-door.js";
 import { StateGlyph } from "./state-glyph.js";
-import { AgentHoverCard } from "./tasks/agent-ref.js";
 import { AgentMark } from "./tasks/tab-look.js";
 
 export const ACTOR_SIZE = {
@@ -541,7 +541,7 @@ export function YouBadge(): React.JSX.Element {
 export function PersonName({ name, you }: { name: string; you: boolean }): React.JSX.Element {
   return (
     <span className="actor-card-name inline-flex items-center gap-item-gap">
-      <ReplayMask>{name}</ReplayMask>
+      <ReplayPrivate>{name}</ReplayPrivate>
       {you ? <YouBadge /> : null}
     </span>
   );
@@ -742,7 +742,7 @@ export function AutomationCard({
     <HoverCard data-actor-card={actor.kind}>
       <ActorHead
         actor={actor}
-        sub={`${automationTriggerText(automation.trigger, automation.repositories ?? [])}, ${automationOwnerFor(automationOwner(automation), workspaceName, automation.mine === true)}`}
+        sub={`${automationTriggerText(automation.trigger, automation.repositories ?? [], now)}, ${automationOwnerFor(automationOwner(automation), workspaceName, automation.mine === true)}`}
         onOpen={onOpen}
       />
       {nextWords === undefined ? null : <HoverCardNote>{nextWords}</HoverCardNote>}
@@ -807,7 +807,7 @@ const ACTOR_CARD: ActorCards = {
   [ACTOR_KIND.APP]: () => undefined,
   [ACTOR_KIND.AGENT]: (actor) =>
     actor.agentId === undefined ? undefined : (
-      <AgentHoverCard actor={actor} agentId={actor.agentId} />
+      <ActorAgentCard actor={actor} agentId={actor.agentId} />
     ),
   [ACTOR_KIND.AUTOMATION]: (actor) =>
     actor.automationId === undefined ? undefined : (

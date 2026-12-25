@@ -1,4 +1,4 @@
-import type { FileChip, RecordingComparison } from "@repo/features/attachment-model";
+import type { FileChip } from "@repo/features/attachment-model";
 import { inboxAttachmentOf } from "@repo/features/inbox-attachment-link";
 import type { InboxMessage } from "@repo/features/inbox-wire";
 import type { RecordingComparisonWire, RecordingMark } from "@repo/features/recording-wire";
@@ -27,7 +27,9 @@ import {
   type PictureSize,
 } from "../picture-block.js";
 import { type PictureReader, pictureQuery } from "../picture-query.js";
+import { recordingComparisonOf } from "../recording-comparison.js";
 import { AttachmentViewer } from "./attachment-viewer.js";
+import { useMediaCommentCounts } from "./media-comment-counts.js";
 import type { InboxImageReads } from "./use-task-inbox.js";
 
 const UNNAMED_PICTURE = "Picture";
@@ -48,7 +50,7 @@ interface InboxPicturesDoor {
   readonly itemId: string;
   readonly read: PictureReader;
   readonly register: (key: string, picture: DrawnPicture) => () => void;
-  readonly open: (key: string) => void;
+  readonly open: (key: string, withComments?: boolean) => void;
 }
 
 const InboxPicturesContext = createContext<InboxPicturesDoor | undefined>(undefined);
@@ -63,15 +65,7 @@ function viewerFile(picture: WalkedPicture, url: string, beforeUrl?: string | un
   const saved = picture.name ?? `${words}.${mediaType.slice(mediaType.indexOf("/") + 1)}`;
   const alt = picture.alt === "" ? undefined : picture.alt;
 
-  const comparison: RecordingComparison | undefined =
-    picture.comparison !== undefined && beforeUrl !== undefined
-      ? {
-          beforeUrl,
-          beforeLabel: picture.comparison.beforeLabel,
-          afterLabel: picture.comparison.afterLabel,
-          beforeMarks: picture.comparison.beforeMarks,
-        }
-      : undefined;
+  const comparison = recordingComparisonOf(picture.comparison, beforeUrl);
 
   return {
     name: saved.replace(UNSAVEABLE, "-"),
@@ -105,6 +99,7 @@ export function InboxPicture({
   const [place, { near, height }] = useNearView();
   const placed = useMemo(() => joinRefs(anchor, place), [place]);
   const register = door?.register;
+  const [comments] = useMediaCommentCounts([near ? attachmentId : undefined]);
 
   const state = usePicture(
     { ...pictureQuery(door?.itemId ?? "", attachmentId, door?.read), enabled: near },
@@ -147,15 +142,10 @@ export function InboxPicture({
   }
 
   if (state.kind === PICTURE_STATE.READY && near) {
-    const comparison: RecordingComparison | undefined =
-      wireComparison !== undefined && beforeState.kind === PICTURE_STATE.READY
-        ? {
-            beforeUrl: beforeState.url,
-            beforeLabel: wireComparison.beforeLabel,
-            afterLabel: wireComparison.afterLabel,
-            beforeMarks: wireComparison.beforeMarks,
-          }
-        : undefined;
+    const comparison = recordingComparisonOf(
+      wireComparison,
+      beforeState.kind === PICTURE_STATE.READY ? beforeState.url : undefined,
+    );
 
     return (
       <PictureBlock
@@ -167,6 +157,9 @@ export function InboxPicture({
         marks={marks}
         comparison={comparison}
         onOpen={() => door.open(key)}
+        onOpenComments={() => door.open(key, true)}
+        openComments={comments?.open}
+        unreadComments={comments?.unread}
         fit={PICTURE_FIT.CHAT}
       />
     );
@@ -199,6 +192,7 @@ export function InboxPictureTile({
   const [place, { near }] = useNearView();
   const placed = useMemo(() => joinRefs(anchor, place), [place]);
   const register = door?.register;
+  const [comments] = useMediaCommentCounts([near ? attachmentId : undefined]);
 
   const state = usePicture(
     { ...pictureQuery(door?.itemId ?? "", attachmentId, door?.read), enabled: near },
@@ -233,6 +227,9 @@ export function InboxPictureTile({
       height={size?.height}
       words={name}
       onOpen={() => door.open(key)}
+      onOpenComments={() => door.open(key, true)}
+      openComments={comments?.open}
+      unreadComments={comments?.unread}
       tileRef={placed}
     />
   );
@@ -277,6 +274,7 @@ interface ViewedPicture {
   readonly itemId: string;
   readonly key: string;
   readonly attachmentId: string;
+  readonly withComments: boolean;
 }
 
 interface WalkedPicture {
@@ -371,6 +369,7 @@ function ItemViewer({
         if (walked !== undefined) onShow(walked.picture);
       }}
       onClose={onClose}
+      withComments={shown.withComments}
       reviews
     />
   );
@@ -404,10 +403,11 @@ export function InboxPictures({
   }, [viewing]);
 
   const open = useCallback(
-    (key: string) => {
+    (key: string, withComments = false) => {
       const picture = drawn.current.get(key);
 
-      if (picture !== undefined) setViewing({ itemId, key, attachmentId: picture.attachmentId });
+      if (picture !== undefined)
+        setViewing({ itemId, key, attachmentId: picture.attachmentId, withComments });
     },
     [itemId],
   );
@@ -425,7 +425,7 @@ export function InboxPictures({
           itemId={itemId}
           pictures={inDrawnOrder(drawn.current)}
           shown={viewing}
-          onShow={({ key, attachmentId }) => setViewing({ itemId, key, attachmentId })}
+          onShow={({ key, attachmentId }) => setViewing({ ...viewing, key, attachmentId })}
           onClose={() => setViewing(undefined)}
         />
       ) : null}

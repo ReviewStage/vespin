@@ -8,6 +8,7 @@ import {
 import {
   BOOT_WORDS,
   bootFailedWords,
+  bootOnHostWords,
   bootReadyWords,
   bootStartingWords,
 } from "@repo/features/agent-boot-words";
@@ -83,7 +84,7 @@ function startingSaid(
   if (machine === AGENT_MACHINE.VERCEL || host?.deviceId === undefined) return { words };
 
   return {
-    words: BOOT_WORDS.STARTING_ON_BEFORE,
+    words: bootOnHostWords(step),
     after: <OnMachine machine={{ id: host.deviceId, name: host.name }} />,
     heard: words,
   };
@@ -100,7 +101,9 @@ export function AgentBootLine({
   host: { readonly name: string; readonly deviceId?: string | undefined } | undefined;
   retry: string | undefined;
 }): ReactNode {
-  const { mutate: boot, isPending } = useMutation(pressMutation(ACT_KIND.AGENTS_BOOT));
+  const { mutate: boot, isPending } = useMutation(
+    pressMutation(ACT_KIND.AGENTS_BOOT, { words: () => BOOT_WORDS.FAILED }),
+  );
 
   switch (line.kind) {
     case BOOT_LINE.STARTING:

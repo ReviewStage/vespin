@@ -1,5 +1,11 @@
 import { claudeProjectKey, RUNNER_TRANSCRIPTS } from "@repo/agent-runner/protocol";
 import type { DatabaseServices } from "@repo/database/core/query";
+import { memberDb } from "@repo/database/core/scoped-db";
+import {
+  AGENT_PLACE,
+  type AgentMachinePlace,
+  agentPlaceOf,
+} from "@repo/database/models/agent-place";
 import { readAgentRepositories } from "@repo/database/models/agent-repositories";
 import {
   type Agent,
@@ -37,8 +43,8 @@ import {
 } from "@repo/features/agent-wire";
 import type { ModelChoice } from "@repo/features/models-wire";
 import { bothInOrder } from "@repo/runtime/effect";
-import { SANDBOX_CAPABILITY, SandboxRegistry, sandboxProviderCan } from "@repo/sandbox";
-import { DEFAULT_SANDBOX_PROVIDER, START_LINE_BRIEF } from "@repo/wire";
+import { SandboxRegistry } from "@repo/sandbox";
+import { START_LINE_BRIEF } from "@repo/wire";
 import { Effect, Option, Result } from "effect";
 import type * as HttpClient from "effect/http/HttpClient";
 import { SERVER_AGENT_START_KIND, type ServerAgentStartKind } from "../../events/server-events.js";
@@ -52,7 +58,7 @@ import { ModelCatalog } from "../../providers/model-catalog.js";
 import { archivedAgent } from "../agent-change.js";
 import { putAwaySnapshotOf } from "../agent-sandbox-open.js";
 import { macCheckoutsOf } from "../machine/device-machine.js";
-import { runsInSandbox, sandboxLacks } from "../machine/in-sandbox.js";
+import { runsInSandbox, runsOnHostVm } from "../machine/in-sandbox.js";
 import { MENTIONED_BOUNDS } from "../mentioned-context.js";
 import { deploymentSandboxDeletes } from "../session-sandboxes.js";
 import type { AgentSessions, TypedTurn } from "../sessions/agent-sessions.js";
@@ -241,10 +247,7 @@ export function inheritedPlaceOf(
 }
 
 function forksDriveOn(place: InheritedPlace): boolean {
-  return (
-    place.machine !== AGENT_MACHINE.DEVICE &&
-    sandboxProviderCan(DEFAULT_SANDBOX_PROVIDER, SANDBOX_CAPABILITY.DRIVE_FORK)
-  );
+  return place.machine !== AGENT_MACHINE.DEVICE;
 }
 
 export function whereOf(place: StartWhere): StartWhere {
@@ -314,7 +317,9 @@ export const madeInPlace = Effect.fnUntraced(function* (
     return yield* hostedStoreOrUnavailable(isWorkspaceMember(userId, place.workspaceId));
   }
 
-  return Option.isSome(yield* hostedStoreOrUnavailable(readTaskWorkspace(userId, place.taskId)));
+  return Option.isSome(
+    yield* hostedStoreOrUnavailable(readTaskWorkspace(yield* memberDb(userId), place.taskId)),
+  );
 });
 
 export const startedFromBefore = /* @__PURE__ */ Effect.fnUntraced(function* (
@@ -413,7 +418,10 @@ const sourceWorkOf = (
 const placeRepository = (userId: string, place: StartWhere) =>
   Effect.gen(function* () {
     if (place.taskId === null) return place.repository;
-    const task = yield* hostedStoreOrUnavailable(readTaskHeader(userId, place.taskId));
+
+    const task = yield* hostedStoreOrUnavailable(
+      readTaskHeader(yield* memberDb(userId), place.taskId),
+    );
 
     return Option.isSome(task) ? task.value.repository : null;
   });
@@ -433,7 +441,7 @@ export const startFromOf = /* @__PURE__ */ Effect.fnUntraced(function* (
 
   const { agent: source, published } = found;
 
-  if (sandboxLacks(source, SANDBOX_CAPABILITY.DRIVE_FORK)) {
+  if (runsOnHostVm(source)) {
     return yield* Effect.fail(HOSTED_REFUSAL.INVALID_REQUEST);
   }
 
@@ -626,14 +634,16 @@ const SANDBOX_CHECKOUTS: MachineCheckouts = {
 
 const checkoutsOn = (
   userId: string,
-  machine: AgentMachineKind,
-  deviceId: string | null | undefined,
+  place: AgentMachinePlace,
 ): Effect.Effect<Option.Option<MachineCheckouts>, HostedRefusal, DatabaseServices> => {
-  if (machine !== AGENT_MACHINE.DEVICE) return Effect.succeed(Option.some(SANDBOX_CHECKOUTS));
-
-  if (deviceId === null || deviceId === undefined) return Effect.succeed(Option.none());
-
-  return hostedStoreOrUnavailable(macCheckoutsOf(userId, deviceId));
+  switch (place.kind) {
+    case AGENT_PLACE.CLOUD:
+      return Effect.succeed(Option.some(SANDBOX_CHECKOUTS));
+    case AGENT_PLACE.DEVICE:
+      return hostedStoreOrUnavailable(macCheckoutsOf(userId, place.deviceId));
+    case AGENT_PLACE.DEVICE_REMOVED:
+      return Effect.succeed(Option.none());
+  }
 };
 
 const sessionCutOf = Effect.fnUntraced(function* (from: StartFrom) {
@@ -662,8 +672,8 @@ const carriedSessionOf = Effect.fnUntraced(function* (
   const place = ask.runsOn ?? inheritedPlaceOf(userId, source);
 
   const [onto, off] = yield* Effect.all([
-    checkoutsOn(userId, place.machine, "deviceId" in place ? place.deviceId : undefined),
-    checkoutsOn(source.userId, sourceMachine, source.deviceId),
+    checkoutsOn(userId, agentPlaceOf(place)),
+    checkoutsOn(source.userId, agentPlaceOf(source)),
   ]);
 
   if (Option.isNone(onto) || Option.isNone(off)) return undefined;
@@ -814,11 +824,7 @@ export const openedTakingOver = <E, R>(
     const { from, rules } = inherited;
 
     if (from !== undefined && agent.startedFrom?.session !== undefined) {
-      const checkouts = yield* checkoutsOn(
-        agent.userId,
-        agent.machine ?? AGENT_MACHINE.VERCEL,
-        agent.deviceId,
-      );
+      const checkouts = yield* checkoutsOn(agent.userId, agentPlaceOf(agent));
 
       const rekey = Option.map(checkouts, (each) => ({
         projectKey: claudeProjectKey(each.checkoutPathOf(agent.id)),

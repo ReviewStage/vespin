@@ -1,6 +1,11 @@
 import type { DatabaseServices, StoreFailure } from "@repo/database/core/query";
+import { memberDb } from "@repo/database/core/scoped-db";
 import type { Agent } from "@repo/database/models/agent-store";
-import { ATTACHMENT_BODY, type StoredAttachment } from "@repo/database/models/attachment-body";
+import {
+  ATTACHMENT_BODY,
+  postableMedia,
+  type StoredAttachment,
+} from "@repo/database/models/attachment-body";
 import {
   type PictureToKeep,
   readConversationPicture,
@@ -70,7 +75,7 @@ import {
   copyAttachment,
   withAttachmentUploads,
 } from "../../storage/attachment-uploads.js";
-import type { BlobStoreFailure } from "../../storage/blob-store.js";
+import { type BlobStoreFailure, isBlobStoreUnconfigured } from "../../storage/blob-store.js";
 import {
   type AgentCall,
   agentToolRejected,
@@ -108,6 +113,8 @@ const SEND_TO_USER_REFUSAL = {
   SPOKEN:
     "You're on a call: answer in plain text; the voice will say it. Send only a message with an ask for a person here.",
   UNKEPT: "Not sent: the message could not be kept just now. The call may be made again.",
+  UNCONFIGURED:
+    "Not sent: file storage is not configured on this server, so no message can carry a picture, a recording, or a sound clip. Do not retry with one; send the words as plain text.",
   NO_THREAD: (id: string) =>
     `Not sent: No message in your chat has the id ${id}. Use chat_read_messages or chat_search to find message ids.`,
   UNASKED: "Not sent: to and title name an ask's; add the ask, or leave them out.",
@@ -428,11 +435,9 @@ function keptSlackVideo(
       return { stored: burned, before: paired ? before.id : undefined };
     }
 
-    const phone = picture.stored.phone;
+    const { contentType, blobKey, byteCount } = postableMedia(picture.contentType, picture.stored);
 
-    return picture.contentType === CONVERSATION_MEDIA_TYPE.WEBM && phone !== undefined
-      ? { stored: phone }
-      : undefined;
+    return contentType === picture.contentType ? undefined : { stored: { blobKey, byteCount } };
   }).pipe(
     withAttachmentUploads,
     Effect.tapError(logStoreFailure),
@@ -547,7 +552,7 @@ export type ChatSend = Omit<typeof SEND_TO_USER_INPUT.Type, "ask"> & {
 
 const callThreadOf = (manager: Agent, poster: ThreadPoster, asking: boolean) =>
   Effect.gen(function* () {
-    const root = yield* readRunningTurnCallThread(manager.userId, manager.id);
+    const root = yield* readRunningTurnCallThread(yield* memberDb(manager.userId), manager.id);
 
     if (Option.isNone(root)) return undefined;
 
@@ -599,7 +604,7 @@ export function sentToUser(
     }
 
     const sentBefore = yield* readManagerChatMessageByKey(
-      manager.userId,
+      yield* memberDb(manager.userId),
       manager.id,
       call.clientKey,
     );
@@ -744,6 +749,14 @@ export function sentToUser(
   }).pipe(
     withAttachmentUploads,
     Effect.tapError(logStoreFailure),
-    Effect.orElseSucceed(() => agentToolRejected(SEND_TO_USER_REFUSAL.UNKEPT)),
+    Effect.catch((failure) =>
+      Effect.succeed(
+        agentToolRejected(
+          isBlobStoreUnconfigured(failure)
+            ? SEND_TO_USER_REFUSAL.UNCONFIGURED
+            : SEND_TO_USER_REFUSAL.UNKEPT,
+        ),
+      ),
+    ),
   );
 }

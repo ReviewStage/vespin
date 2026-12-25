@@ -5,6 +5,7 @@ import {
   checkoutIdentityEnv,
 } from "@repo/features/checkout-identity";
 import { GITHUB_ACCESS } from "@repo/features/github-repositories-wire";
+import { shellQuoted } from "@repo/features/shell-quote";
 import { type CommandRun, scrubbedOutput } from "@repo/sandbox";
 import { Data, Duration, Effect, Option, type Redacted, Tracer } from "effect";
 import type { GitHubTokenAccess } from "../github/github-app.js";
@@ -27,7 +28,7 @@ export const REPOSITORY_REFUSAL = {
   CHECKOUT_FAILED: "the repository could not be checked out. The call may be made again.",
 } as const;
 
-const REPOSITORY_SHELL_BOUNDS = {
+export const REPOSITORY_SHELL_BOUNDS = {
   CHECKOUT_TIMEOUT: Duration.minutes(5),
   CHECKOUT_ERROR_MAX_CHARS: 500,
 } as const;
@@ -119,6 +120,88 @@ const WORKSPACE_LINK_SCRIPT = [
   `ln -s ${SANDBOX_PATH.CHECKOUT} "$folder"`,
 ].join("\n");
 
+export const CHECKOUT_SOURCE = {
+  ORIGIN: "origin",
+  WORKSPACE: "workspace",
+  SNAPSHOT: "snapshot",
+} as const;
+
+export type CheckoutSource =
+  | { readonly kind: typeof CHECKOUT_SOURCE.ORIGIN }
+  | {
+      readonly kind: typeof CHECKOUT_SOURCE.WORKSPACE;
+      readonly folder: string;
+      readonly heldAt: string;
+    }
+  | { readonly kind: typeof CHECKOUT_SOURCE.SNAPSHOT };
+
+export interface BootCheckout {
+  readonly fullName: string;
+  readonly recordedAs: string;
+  readonly branch: string;
+  readonly defaultBranch: string;
+  readonly identity: CheckoutIdentity;
+  readonly source: CheckoutSource;
+}
+
+export const CHECKOUT_FELL_BACK = "vespin-checkout-fell-back";
+
+function checkedOutFrom(source: CheckoutSource): readonly string[] {
+  switch (source.kind) {
+    case CHECKOUT_SOURCE.ORIGIN:
+      return ["on_start_branch cloned || exit $?"];
+    case CHECKOUT_SOURCE.SNAPSHOT:
+      return ["if [ ! -d repository/.git ]; then on_start_branch cloned || exit $?; fi"];
+    case CHECKOUT_SOURCE.WORKSPACE:
+      return [
+        "held=0",
+        "on_start_branch claimed || held=$?",
+        `if [ "$held" -eq ${NOT_HELD_EXIT} ]; then on_start_branch cloned || exit $?; elif [ "$held" -ne 0 ]; then exit "$held"; fi`,
+        `if [ "$held" -ne 0 ] || [ ${shellQuoted(source.heldAt)} != ${shellQuoted(source.folder)} ]; then ${SANDBOX_VARIABLE.FOLDER}=${shellQuoted(source.folder)} bash -c ${shellQuoted(WORKSPACE_LINK_SCRIPT)} || exit $?; fi`,
+      ];
+  }
+}
+
+export function bootCheckoutScript(checkout: BootCheckout): string {
+  const { source } = checkout;
+
+  const variables = {
+    ...COMMAND_ENVIRONMENT,
+    ...checkoutIdentityEnv(checkout.identity),
+    [SANDBOX_VARIABLE.REPOSITORY]: checkout.recordedAs,
+    [SANDBOX_VARIABLE.DEFAULT_BRANCH]: checkout.defaultBranch,
+    [SANDBOX_VARIABLE.URL]: cloneUrl(checkout.fullName),
+    ...(source.kind === CHECKOUT_SOURCE.WORKSPACE
+      ? { [SANDBOX_VARIABLE.FOLDER]: source.heldAt }
+      : undefined),
+  };
+
+  const branch = `"$${SANDBOX_VARIABLE.BRANCH}"`;
+  const defaultBranch = `"$${SANDBOX_VARIABLE.DEFAULT_BRANCH}"`;
+
+  return [
+    ...Object.entries(variables).map(([name, value]) => `export ${name}=${shellQuoted(value)}`),
+    `cloned() { bash -c ${shellQuoted(CHECKOUT_SCRIPT)}; }`,
+    `claimed() { bash -c ${shellQuoted(WORKSPACE_CLAIM_SCRIPT)}; }`,
+    "on_start_branch() {",
+    "  local status=0",
+    `  export ${SANDBOX_VARIABLE.BRANCH}=${shellQuoted(checkout.branch)}`,
+    '  "$1" || status=$?',
+    `  if [ "$status" -eq ${CHECKOUT_BRANCH_EXIT.MISSING} ] && [ ${branch} != ${defaultBranch} ]; then`,
+    `    echo ${CHECKOUT_FELL_BACK}`,
+    `    export ${SANDBOX_VARIABLE.BRANCH}=${defaultBranch}`,
+    "    status=0",
+    '    "$1" || status=$?',
+    "  fi",
+    '  return "$status"',
+    "}",
+    ...checkedOutFrom(source),
+    "cd repository || exit 1",
+    `bash -c ${shellQuoted(CHECKOUT_IDENTITY_SCRIPT)} || exit $?`,
+    "git config core.sharedRepository group",
+  ].join("\n");
+}
+
 export interface SandboxRunOptions {
   readonly command: string;
   readonly workingDirectory?: string;
@@ -156,7 +239,7 @@ export function stderrSaid(failed: CommandRun): string {
     .slice(0, REPOSITORY_SHELL_BOUNDS.CHECKOUT_ERROR_MAX_CHARS);
 }
 
-function gitRefusal(failed: CommandRun): RepositoryRefusal {
+export function gitRefusal(failed: CommandRun): RepositoryRefusal {
   const detail = stderrSaid(failed);
 
   return new RepositoryRefusal({
@@ -189,8 +272,7 @@ const underCloneCredential = /* @__PURE__ */ Effect.fn("web/underCloneCredential
   sandbox: RepositorySandbox,
   credential: RepositoryCredential,
   options: SandboxRunOptions,
-  accepted: readonly number[] = [0],
-): Effect.fn.Return<number, RepositoryRefusal> {
+): Effect.fn.Return<void, RepositoryRefusal> {
   const ran = yield* runInSandbox(
     sandbox,
     {
@@ -206,9 +288,7 @@ const underCloneCredential = /* @__PURE__ */ Effect.fn("web/underCloneCredential
     }),
   );
 
-  if (!accepted.includes(ran.exitCode)) return yield* gitRefusal(ran);
-
-  return ran.exitCode;
+  if (ran.exitCode !== 0) return yield* gitRefusal(ran);
 });
 
 export const cloneRepository = /* @__PURE__ */ Effect.fn("web/cloneRepository")(function* (
@@ -231,51 +311,6 @@ export const cloneRepository = /* @__PURE__ */ Effect.fn("web/cloneRepository")(
       },
     },
   );
-});
-
-export const claimWorkspaceCheckout = /* @__PURE__ */ Effect.fn("web/claimWorkspaceCheckout")(
-  function* (
-    sandbox: RepositorySandbox,
-    confirmed: CheckoutRepository & { readonly folder: string; readonly branch: string },
-    token: Redacted.Redacted,
-    access: GitHubTokenAccess,
-  ): Effect.fn.Return<boolean, RepositoryRefusal> {
-    const exit = yield* underCloneCredential(
-      sandbox,
-      { fullName: confirmed.fullName, token, access },
-      {
-        command: WORKSPACE_CLAIM_SCRIPT,
-        workingDirectory: SANDBOX_PATH.WORKSPACE,
-        env: {
-          ...COMMAND_ENVIRONMENT,
-          [SANDBOX_VARIABLE.FOLDER]: confirmed.folder,
-          [SANDBOX_VARIABLE.REPOSITORY]: confirmed.recordedAs ?? confirmed.fullName,
-          [SANDBOX_VARIABLE.BRANCH]: confirmed.branch,
-          [SANDBOX_VARIABLE.DEFAULT_BRANCH]: confirmed.defaultBranch,
-        },
-      },
-      [0, NOT_HELD_EXIT],
-    );
-
-    return exit === 0;
-  },
-);
-
-export const linkWorkspaceFolder = /* @__PURE__ */ Effect.fn("web/linkWorkspaceFolder")(function* (
-  sandbox: RepositorySandbox,
-  folder: string,
-): Effect.fn.Return<void, RepositoryRefusal> {
-  const linked = yield* runInSandbox(
-    sandbox,
-    {
-      command: WORKSPACE_LINK_SCRIPT,
-      workingDirectory: SANDBOX_PATH.WORKSPACE,
-      env: { ...COMMAND_ENVIRONMENT, [SANDBOX_VARIABLE.FOLDER]: folder },
-    },
-    REPOSITORY_REFUSAL.CHECKOUT_FAILED,
-  );
-
-  if (linked.exitCode !== 0) return yield* gitRefusal(linked);
 });
 
 export const setCheckoutIdentity = /* @__PURE__ */ Effect.fn("web/setCheckoutIdentity")(function* (

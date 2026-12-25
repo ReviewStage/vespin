@@ -157,10 +157,6 @@ const NOTES = new Map([
     "Each Manager shows what it owns, the first line of its instructions, and whether it is private.",
   ],
   [
-    "vespin manager make-private",
-    "Everyone else is unassigned, links to other tasks are removed, and its running turns stop.",
-  ],
-  [
     "vespin mcp install",
     `For claude-code, codex, and copilot, it writes the [${PRODUCT_NAME} plugin](/vespin-mcp#install-the-vespin-plugin) to \`~/.config/vespin/plugin\` and installs it with the agent's own plugin commands.`,
   ],

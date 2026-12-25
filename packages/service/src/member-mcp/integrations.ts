@@ -8,12 +8,11 @@ import type { IntegrationOwner } from "../integrations/integration-store.js";
 import {
   beginConnect,
   disconnectAccount,
+  INTEGRATION_READS,
   renameAccount,
   requestedAccount,
   statusesAnswer,
-  type ToolsCache,
   toolsAnswer,
-  type UnnamedHold,
 } from "../integrations/integrations-procedures.js";
 import {
   disconnectWorkspaceSentry,
@@ -22,10 +21,6 @@ import {
 import { AdmittedMember } from "./admission.js";
 import { mcpClientRevoke, mcpClientsRead } from "./mcp-client-operations.js";
 import { memberMcpResourceUrl } from "./resource.js";
-
-const UNNAMED: UnnamedHold = new Map();
-
-const TOOLS: ToolsCache = new Map();
 
 const MEMBER_INTEGRATION_REFUSAL = {
   NO_ACCOUNT: `Not done: the member holds no such account; ${MEMBER_MCP_TOOL.LIST_INTEGRATIONS} names theirs, each by its connection.`,
@@ -81,7 +76,7 @@ const namedAccount = (provider: string, connection: string) =>
 export const listIntegrationsAsMember = (owner: IntegrationOwner) =>
   Effect.gen(function* () {
     return yield* accepted(
-      statusesAnswer(integrationAccountSeams(), UNNAMED, owner, true),
+      statusesAnswer(integrationAccountSeams(), INTEGRATION_READS.unnamed, owner, true),
       MEMBER_INTEGRATION_REFUSAL.NO_ACCOUNT,
     );
   });
@@ -118,7 +113,7 @@ export const listIntegrationToolsAsMember = (
 ) =>
   Effect.gen(function* () {
     const work = Effect.flatMap(namedAccount(provider, connection), (asked) =>
-      toolsAnswer(integrationAccountSeams(), TOOLS, owner, asked),
+      toolsAnswer(integrationAccountSeams(), INTEGRATION_READS.tools, owner, asked),
     );
 
     return yield* accepted(

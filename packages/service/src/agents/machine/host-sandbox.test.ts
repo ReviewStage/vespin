@@ -298,6 +298,31 @@ it.layer(getTestDB())("a host sandbox", (it) => {
   );
 
   it.effect(
+    "says its Mac is still downloading the agent image, then makes the VM once asked again",
+    () =>
+      Effect.gen(function* () {
+        const { api, ask, mac, answering } = yield* openHostAgent(true);
+
+        mac.nextOutcomes.set(SANDBOX_REQUEST_KIND.CREATE, [
+          {
+            outcome: SANDBOX_OUTCOME.FAILED,
+            code: SANDBOX_FAILURE_CODE.IMAGE_DOWNLOADING,
+            reason: "the agent image is still downloading",
+          },
+        ]);
+
+        const waiting = yield* Effect.flip(answeredUntilDone(openedOn(api, ask), answering));
+        expect(waiting).toBeInstanceOf(SandboxUnavailable);
+        expect(waiting).toMatchObject({ imageDownloading: true });
+
+        yield* answeredUntilDone(openedOn(api, ask), answering);
+        expect(Option.getOrThrow(yield* hostSandboxNamed(ask.label)).desiredState).toBe(
+          HOST_SANDBOX_STATE.RUNNING,
+        );
+      }),
+  );
+
+  it.effect(
     "says which of its Mac's own codes refused a run, never the Mac's words, and stays plain for a Mac that sends none",
     () =>
       Effect.gen(function* () {

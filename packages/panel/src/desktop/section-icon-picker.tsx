@@ -39,7 +39,6 @@ import {
 } from "@repo/ui";
 import { drawnDark } from "@repo/ui/appearance";
 import { SmilePlusIcon } from "@repo/ui/icons";
-import { ReplayUnmask } from "@repo/ui/session-replay-marks";
 import { Schema } from "effect";
 import { memo, type RefObject, useCallback, useId, useMemo, useRef, useState } from "react";
 import { selectFixtureStaged, useAppStateSlice } from "../use-app-state.js";
@@ -373,50 +372,48 @@ function SectionIconPicker({
   const props: GridProps = { icon, opened, onEmoji: emoji, onColor: color, glyphs };
 
   return (
-    <ReplayUnmask>
-      <IconPicker
-        searchLabel="Search icons and emoji"
-        search={search}
-        query={query}
-        onQuery={(next) => {
-          setOpened(undefined);
-          setQuery(next);
-        }}
-        bar={
-          <div className="section-icon-bar flex items-center justify-between gap-control-gap">
-            <ChoiceBar<IconTab>
-              label="Icon kind"
-              items={[
-                { value: ICON_TAB.ICONS, label: "Icons" },
-                { value: ICON_TAB.EMOJI, label: "Emoji" },
-              ]}
-              value={tab}
-              onChange={(next) => {
-                setOpened(undefined);
-                setTab(next);
-              }}
-              look={CHOICE_BAR_LOOK.SEGMENTED}
-              panels={(each) => ({ tab: tabIds[each], panel: panelId })}
-            />
-            {icon === undefined ? null : (
-              <Button variant={BUTTON_VARIANT.SUBTLE} onClick={() => onIcon(undefined)}>
-                {REMOVE_SECTION_ICON}
-              </Button>
-            )}
-          </div>
-        }
-        legend={tab === ICON_TAB.ICONS ? "Icons" : "Emoji"}
-        panel={{ id: panelId, labelledBy: tabIds[tab] }}
-      >
-        {searching ? (
-          <FoundPanel {...props} query={query} />
-        ) : tab === ICON_TAB.ICONS ? (
-          <GlyphPanel {...props} recent={recent} />
-        ) : (
-          <EmojiPanel icon={icon} onEmoji={emoji} />
-        )}
-      </IconPicker>
-    </ReplayUnmask>
+    <IconPicker
+      searchLabel="Search icons and emoji"
+      search={search}
+      query={query}
+      onQuery={(next) => {
+        setOpened(undefined);
+        setQuery(next);
+      }}
+      bar={
+        <div className="section-icon-bar flex items-center justify-between gap-control-gap">
+          <ChoiceBar<IconTab>
+            label="Icon kind"
+            items={[
+              { value: ICON_TAB.ICONS, label: "Icons" },
+              { value: ICON_TAB.EMOJI, label: "Emoji" },
+            ]}
+            value={tab}
+            onChange={(next) => {
+              setOpened(undefined);
+              setTab(next);
+            }}
+            look={CHOICE_BAR_LOOK.SEGMENTED}
+            panels={(each) => ({ tab: tabIds[each], panel: panelId })}
+          />
+          {icon === undefined ? null : (
+            <Button variant={BUTTON_VARIANT.SUBTLE} onClick={() => onIcon(undefined)}>
+              {REMOVE_SECTION_ICON}
+            </Button>
+          )}
+        </div>
+      }
+      legend={tab === ICON_TAB.ICONS ? "Icons" : "Emoji"}
+      panel={{ id: panelId, labelledBy: tabIds[tab] }}
+    >
+      {searching ? (
+        <FoundPanel {...props} query={query} />
+      ) : tab === ICON_TAB.ICONS ? (
+        <GlyphPanel {...props} recent={recent} />
+      ) : (
+        <EmojiPanel icon={icon} onEmoji={emoji} />
+      )}
+    </IconPicker>
   );
 }
 

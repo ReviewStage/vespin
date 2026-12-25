@@ -29,12 +29,6 @@ read_deployed_paths() {
     DEPLOYED_PATHS+=("${ROOT_PATHS[@]}")
 }
 
-if [[ ${1:-} == --paths ]]; then
-    read_deployed_paths || exit 1
-    printf '%s\n' "${DEPLOYED_PATHS[@]}"
-    exit 0
-fi
-
 fetch_source() {
     if [[ ${VERCEL_GIT_PROVIDER:-} == github && -n ${VERCEL_GIT_REPO_OWNER:-} && -n ${VERCEL_GIT_REPO_SLUG:-} ]]; then
         printf 'https://github.com/%s/%s.git' "$VERCEL_GIT_REPO_OWNER" "$VERCEL_GIT_REPO_SLUG"

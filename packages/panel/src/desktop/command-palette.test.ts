@@ -21,6 +21,7 @@ import { WORKSPACE_ROLE } from "@repo/features/workspace-wire";
 import { ACT_KIND } from "@repo/host/acts";
 import { APP_COMMAND } from "@repo/settings/shortcuts";
 import { appSettingsWire, settingsView } from "@repo/settings/testing";
+import { REPLAY_PRIVATE } from "@repo/ui/session-replay-marks";
 import { act } from "react";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { runAppCommand } from "../app-commands.js";
@@ -526,6 +527,19 @@ test("See all carries the query to Search, whose chips, sort and scroll stand ag
   });
 
   const sorted = searchShown();
+
+  const hitWords = [
+    ...document.querySelectorAll(
+      ".ui-list-group-head .ui-text, .ui-list-row-title > *, .ui-list-row-description > *",
+    ),
+  ];
+
+  const shownWords = hitWords.filter(
+    (words) => !words.matches(`:has(.${REPLAY_PRIVATE}), .${REPLAY_PRIVATE}, .${REPLAY_PRIVATE} *`),
+  );
+
+  expect(hitWords.length).toBeGreaterThan(0);
+  expect(shownWords).toEqual([]);
 
   const taskHit = [...document.querySelectorAll(".ui-list-row")].find((row) =>
     row.textContent?.startsWith("Description"),

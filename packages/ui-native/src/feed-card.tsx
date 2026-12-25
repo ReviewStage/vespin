@@ -559,8 +559,6 @@ export function FeedList<Entry>({
   swipesOf,
   onRefresh,
   empty,
-  lead,
-  leadShown,
   catchUp,
   failure,
   onAtEnd,
@@ -574,8 +572,6 @@ export function FeedList<Entry>({
   readonly scopes?: ListScopes | undefined;
   readonly order?: ListScopes | undefined;
   readonly notice?: ReactNode | undefined;
-  readonly lead?: ReactNode | undefined;
-  readonly leadShown?: boolean | undefined;
   readonly catchUp?: FeedCatchUp | undefined;
   readonly failure?: FeedReadFailure | undefined;
   readonly keyOf: (entry: Entry) => string;
@@ -730,7 +726,6 @@ export function FeedList<Entry>({
                         (order === undefined ? 0 : 1) +
                         (notice === undefined ? 0 : 1) +
                         (catchUp === undefined ? 0 : 1) +
-                        (leadShown === true ? 1 : 0) +
                         (failed === undefined ? 0 : 1),
                     }
                   : undefined,
@@ -745,7 +740,6 @@ export function FeedList<Entry>({
             {order === undefined ? null : <ScopeRow scopes={order} />}
             {notice === undefined ? null : <FeedRow swipes={NO_SWIPES}>{notice}</FeedRow>}
             {catchUp === undefined ? null : <FeedCatchUpRow catchUp={catchUp} />}
-            {lead === undefined ? null : lead}
             {failed === undefined ? null : <FeedFailedRow failure={failed} />}
             {!shown ? (
               <HStack modifiers={PLAIN_ROW}>

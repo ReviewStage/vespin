@@ -2,7 +2,7 @@ import { INPUT_LINE, RUNNER_HARNESS } from "@repo/agent-runner/protocol";
 import { settleRunnerLostTurns, turnRunningIn } from "@repo/database/models/abandoned-turns";
 import {
   type Agent,
-  latestTurnsOfReached,
+  latestTurnOfReached,
   readAgentOfConversation,
   readAgentRouting,
   recordAgentRunnerToken,
@@ -10,13 +10,13 @@ import {
 } from "@repo/database/models/agent-store";
 import { underDispatchClaim } from "@repo/database/models/dispatch-claim";
 import { holdingAgentLines, runnerLineWaitingSince } from "@repo/database/models/runner-line-store";
+import { turnStarted } from "@repo/database/models/turn-standing";
 import { storeWriter, unsentTurnLines } from "@repo/database/models/writer";
 import { AGENT_MACHINE } from "@repo/features/agent-wire";
 import { HARNESS_SPEC } from "@repo/features/harness-spec";
 import { TURN_FAILURE } from "@repo/features/turn-run";
 import { causeKind, failureKind } from "@repo/runtime/effect";
 import { isRefusedForGood } from "@repo/sandbox";
-import { TURN_STATUS } from "@repo/wire";
 import { Clock, Duration, Effect, Option, Result, Schedule } from "effect";
 import { SERVER_HANDOFF_PATH } from "../../events/server-events.js";
 import { afterResponse } from "../../http/after-response.js";
@@ -40,6 +40,7 @@ import {
   launchRetriesFor,
   mayTakeAgain,
   namedOutcome,
+  runtimeRefusalOf,
   sandboxEnding,
   sandboxFailed,
 } from "./runner-failure.js";
@@ -301,7 +302,16 @@ const launchRetriesLeft = (ctx: RunnerContext, agent: Agent, failure: { readonly
     const waited = (yield* Clock.currentTimeMillis) - waiting.value.getTime();
 
     return waited < Duration.toMillis(launchRetriesFor(agent, failure));
-  }).pipe(Effect.orElseSucceed(() => true));
+  }).pipe(
+    Effect.catch((unread) =>
+      Effect.as(
+        Effect.logWarning(
+          `a failed launch's wait was not read, so it is tried again: ${failureKind(unread)}`,
+        ).pipe(Effect.annotateLogs(agentLogIds(agent))),
+        true,
+      ),
+    ),
+  );
 
 const settledIfDeviceAway = <E>(agent: Agent, failure: E) =>
   agent.machine !== AGENT_MACHINE.DEVICE
@@ -312,7 +322,7 @@ const settledIfDeviceAway = <E>(agent: Agent, failure: E) =>
 
 const heldForDevice = (ctx: RunnerContext, agent: Agent, failure: { readonly _tag: string }) =>
   Effect.gen(function* () {
-    if (launchRefusalsOf(failure).runtimeRefusal !== RUNTIME_REFUSAL.DEVICE_AWAY) return false;
+    if (runtimeRefusalOf(failure) !== RUNTIME_REFUSAL.DEVICE_AWAY) return false;
     const writer = yield* storeWriter({ tools: CODER_TOOL_SET });
 
     const held = yield* writer.holdQueuedTurnsForDevice({
@@ -397,9 +407,9 @@ export const deliverTurn = (ctx: RunnerContext, sessionId: string, conversationI
 const warmHolding = (ctx: RunnerContext, sessionId: string, agent: Agent) =>
   Effect.gen(function* () {
     const { conversationId } = agent;
-    const turn = (yield* latestTurnsOfReached([conversationId])).get(conversationId);
+    const turn = yield* latestTurnOfReached(conversationId);
 
-    if (turn?.status === TURN_STATUS.RUNNING) return;
+    if (turn !== undefined && turnStarted(turn)) return;
     const found = yield* foundAwake(ctx.machine, ctx.userId, sessionId);
 
     if (Option.isNone(found) || found.value.agentId !== agent.id) return;

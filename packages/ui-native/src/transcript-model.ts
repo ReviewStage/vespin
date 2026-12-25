@@ -167,6 +167,7 @@ import {
   type ToolBlock,
 } from "@repo/features/tool-call-block";
 import {
+  callDescription,
   calledAgent,
   callRefused,
   type DelegationView,
@@ -214,7 +215,6 @@ import {
   CALL_WORDS,
   type CallKind,
   type CallLine,
-  calledFile,
   callLine,
   callPlace,
   isAgentCallKind,
@@ -227,7 +227,7 @@ import {
   type TurnRow,
 } from "@repo/features/turn-rows";
 import {
-  usageLimitNext,
+  usageLimitLine,
   usageLimitPauseStanding,
   usageLimitTitle,
 } from "@repo/features/usage-limit-words";
@@ -249,12 +249,7 @@ import {
   UNKNOWN_ACTION_STATUS,
   type WireValue,
 } from "@repo/wire";
-import {
-  GOAL_EVENT,
-  TOOL_PART_STATE,
-  type ToolPartState,
-  type UsageLimitNotice,
-} from "@repo/wire/ui-messages";
+import { GOAL_EVENT, TOOL_PART_STATE, type ToolPartState } from "@repo/wire/ui-messages";
 import { emojiIndex } from "./emoji-index.js";
 import type { MediaSize } from "./media-frame.js";
 
@@ -286,6 +281,7 @@ export const TRANSCRIPT_NOTICE = {
   CONNECTION_LOST: "connection-lost",
   GOAL_CARD: "goal-card",
   USAGE_LIMIT: "usage-limit",
+  WORKER_LIMIT: "worker-limit",
 } as const;
 
 export const NOTICE_MARK = {
@@ -324,10 +320,11 @@ export type TranscriptNotice =
     }
   | {
       readonly kind: typeof TRANSCRIPT_NOTICE.USAGE_LIMIT;
-      readonly title: string;
-      readonly next: string | undefined;
+      readonly words: string;
+      readonly stopped: boolean;
       readonly pause: boolean;
-    };
+    }
+  | { readonly kind: typeof TRANSCRIPT_NOTICE.WORKER_LIMIT; readonly words: string };
 
 const TRANSCRIPT_PIECE = {
   LINE: "line",
@@ -447,8 +444,10 @@ export interface ChatThreadMark {
   readonly root: string;
   readonly said: readonly string[];
   readonly replies: number;
+  readonly repliedAt: number | undefined;
   readonly repliers: readonly ChatSender[];
   readonly words: string;
+  readonly unread: boolean;
   readonly reason?: ThreadReason | undefined;
 }
 
@@ -744,7 +743,7 @@ interface ReaderThreadsReading {
   readonly live: boolean;
   readonly threads: readonly (Pick<
     ManagerThreadView,
-    "agentId" | "rootId" | "latestSeq" | "replyCount" | "lastActivityAt"
+    "agentId" | "rootId" | "latestSeq" | "replyCount" | "lastActivityAt" | "unread"
   > & {
     readonly replies: readonly { readonly id: string }[];
     readonly askedEarlier: readonly { readonly id: string }[];
@@ -766,6 +765,7 @@ interface ChatThreadsReading {
   readonly reasons: ReadonlyMap<string, ThreadReason>;
   readonly asks: readonly ChatThreadAsk<Pick<InboxItem, "key">>[];
   readonly summaries: ReadonlyMap<string, ManagerChatThreadSummary>;
+  readonly reader: ReaderThreadsReading | undefined;
   readonly sending?: readonly ManagerChatSending[] | undefined;
   readonly readerName?: string | undefined;
 }
@@ -1389,9 +1389,9 @@ function namedEmoji(name: string | undefined): string | undefined {
 function callNaming(
   view: ToolCallView,
 ): Pick<Extract<TranscriptItem, { kind: typeof TRANSCRIPT_ITEM.CALL }>, "line" | "chip"> {
-  if (view.reaction !== undefined) {
+  if ("reaction" in view && view.reaction !== undefined) {
     const unknown = namedEmoji(view.reaction) === undefined ? view.reaction : undefined;
-    const line = callLine(view.kind, view.subject, view.description);
+    const line = callLine(view.kind, view.subject, callDescription(view));
 
     return { line: reactionLine(line, unknown), chip: undefined };
   }
@@ -1400,18 +1400,16 @@ function callNaming(
     return { line: madeCallLine(view.kind), chip: view.subject === "" ? undefined : view.subject };
   }
 
-  const file = calledFile(view.kind, view.files);
-
-  const site =
-    view.kind === CALL_KIND.WEB_PAGE && view.page !== undefined ? siteName(view.page) : undefined;
-
+  const files = "files" in view ? view.files : undefined;
+  const file = files?.[0];
+  const site = view.kind === CALL_KIND.WEB_PAGE ? siteName(view.page) : undefined;
   const chip = file === undefined ? site : fileName(file);
 
   if (chip === undefined) {
-    return { line: callLine(view.kind, view.subject, view.description), chip: undefined };
+    return { line: callLine(view.kind, view.subject, callDescription(view)), chip: undefined };
   }
 
-  return { line: { ...callLine(view.kind, moreFiles(view.files), undefined), code: false }, chip };
+  return { line: { ...callLine(view.kind, moreFiles(files), undefined), code: false }, chip };
 }
 
 const UNNAMED_AGENT = "Agent";
@@ -1651,7 +1649,7 @@ function callItems(
     output: part.output,
   });
 
-  const standing = standingOf(part.state, view.refused === true);
+  const standing = standingOf(part.state, "refused" in view && view.refused);
   const named = agentNaming(drawn, view, standing, reading);
 
   const limit = callUsageLimit(part);
@@ -1664,7 +1662,7 @@ function callItems(
             ...base,
             place: pieceOf(base.place, TRANSCRIPT_PIECE.NOTICE),
             kind: TRANSCRIPT_ITEM.NOTICE,
-            notice: usageLimitNotice(limit, reading.now, false),
+            notice: { kind: TRANSCRIPT_NOTICE.WORKER_LIMIT, words: usageLimitTitle(limit) },
           },
         ];
 
@@ -1685,9 +1683,11 @@ function callItems(
     kind: TRANSCRIPT_ITEM.CALL,
     callId: part.callId,
     callKind: view.kind,
-    provider: view.provider,
-    appIcon: view.appIcon ?? reading.computerApps.byCall.get(part.callId)?.icon,
-    emoji: namedEmoji(view.reaction),
+    provider: "provider" in view ? view.provider : undefined,
+    appIcon:
+      (view.kind === CALL_KIND.COMPUTER ? view.appIcon : undefined) ??
+      reading.computerApps.byCall.get(part.callId)?.icon,
+    emoji: "reaction" in view ? namedEmoji(view.reaction) : undefined,
     ...(named ?? { ...callNaming(view), agent: undefined, sent: undefined, opensAgent: false }),
     thread: calledThread(part),
     postsAsk: askedOfReader(part, view, reading),
@@ -1797,7 +1797,7 @@ function workerItems(
             ...base,
             place: pieceOf(base.place, TRANSCRIPT_PIECE.NOTICE),
             kind: TRANSCRIPT_ITEM.NOTICE,
-            notice: usageLimitNotice(limit, reading.now, false),
+            notice: { kind: TRANSCRIPT_NOTICE.WORKER_LIMIT, words: usageLimitTitle(limit) },
           },
         ];
 
@@ -1922,22 +1922,22 @@ function noticeOf(
         caption: connectionLostCaption(part.notice, reading.now),
         waiting: part.notice.restoredAt === null,
       };
-    case AGENT_PART.USAGE_LIMIT:
-      return usageLimitNotice(part.notice, reading.now, true);
+    case AGENT_PART.USAGE_LIMIT: {
+      const { said, next } = usageLimitLine(part.notice, reading.now);
+
+      return {
+        kind: TRANSCRIPT_NOTICE.USAGE_LIMIT,
+        words: `${said} ${next}`,
+        stopped: part.notice.moved === undefined,
+        pause: usageLimitPauseStanding(part.notice, reading.now),
+      };
+    }
+
     case AGENT_PART.GOAL:
       return goalNotice(goalNoticeShown(part.notice, reading.goals), place, reading.toggles);
     default:
       return undefined;
   }
-}
-
-function usageLimitNotice(notice: UsageLimitNotice, now: number, next: boolean): TranscriptNotice {
-  return {
-    kind: TRANSCRIPT_NOTICE.USAGE_LIMIT,
-    title: usageLimitTitle(notice),
-    next: next ? usageLimitNext(notice, now) : undefined,
-    pause: next && usageLimitPauseStanding(notice, now),
-  };
 }
 
 export function standsUsagePause(items: readonly TranscriptItem[]): boolean {
@@ -2732,13 +2732,18 @@ function replierSender(replier: ChatThreadReplier, reading: TranscriptReading): 
   };
 }
 
+function readerThreadOf(readerThreads: ReaderThreadsReading | undefined, root: string) {
+  return readerThreads?.live === true
+    ? newestReaderThread(readerThreads.threads, readerThreads.agentId, root)
+    : undefined;
+}
+
 function freshSummaries(
   view: ManagerChatView,
   readerThreads: ReaderThreadsReading | undefined,
 ): ReadonlyMap<string, ManagerChatThreadSummary> {
   const messages = view.top.map(({ message }) => message);
   const newest = newestChatPage(messages.toReversed());
-  const reader = readerThreads?.live === true ? readerThreads : undefined;
 
   return new Map(
     messages.flatMap(({ id, threadRoot, thread }) =>
@@ -2749,10 +2754,7 @@ function freshSummaries(
               id,
               fresherThreadSummary(thread, {
                 live: newest.has(id),
-                thread:
-                  reader === undefined
-                    ? undefined
-                    : newestReaderThread(reader.threads, reader.agentId, id),
+                thread: readerThreadOf(readerThreads, id),
                 open: readerThreads?.open?.root === id ? readerThreads.open.summary : undefined,
               }),
             ] as const,
@@ -2808,8 +2810,10 @@ function threadMarkOf(
     root,
     said: [...ids],
     replies: replies.count,
+    repliedAt: replies.lastAt,
     repliers: replies.repliers.map((replier) => replierSender(replier, reading)),
     words,
+    unread: replies.count > 0 && readerThreadOf(threads.reader, root)?.unread === true,
     reason,
   };
 }
@@ -2970,6 +2974,7 @@ export function managerChatItems(
       reasons: reading.threadReasons ?? NO_REASONS,
       asks: reading.asks ?? [],
       summaries,
+      reader: reading.readerThreads,
       sending: reading.sending,
       readerName: reading.readerName,
     }),

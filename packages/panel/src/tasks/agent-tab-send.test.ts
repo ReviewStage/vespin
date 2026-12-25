@@ -8,18 +8,22 @@ import {
 } from "@repo/features/agent-view";
 import {
   AGENT_BRIEF,
+  AGENT_FAILURE,
   AGENT_STATUS,
+  type AgentMessageReaction,
   type AgentStatus,
   type AgentSummary,
   type AgentTranscriptMessage,
+  type MessageComment,
 } from "@repo/features/agent-wire";
 import { TASKS_READ } from "@repo/features/tasks-view";
 import { WORKSPACE_ROLE } from "@repo/features/workspace-wire";
 import { ACT_KIND } from "@repo/host/acts";
 import { loadMarkdown } from "@repo/ui/markdown-load";
-import { MESSAGE_ROLE, TURN_STATUS } from "@repo/wire";
+import { MESSAGE_CHANNEL, MESSAGE_ROLE, TURN_STATUS } from "@repo/wire";
 import { sentLineId } from "@repo/wire/host-ids";
 import { mp4Bytes } from "@repo/wire/testing";
+import { USAGE_LIMIT_AGENT, USAGE_LIMIT_PART } from "@repo/wire/ui-messages";
 import { Effect } from "effect";
 import { act, createElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
@@ -40,6 +44,7 @@ import { installScrollIntoView } from "../testing/scroll-into-view.js";
 import { agentsControl, pushedTranscripts } from "../testing/tasks-control.js";
 import { ToastHost } from "../toast-host.js";
 import { AgentTab } from "./agent-tab.js";
+import type { MessageSender } from "./use-agent-composer.js";
 
 const TASK = "7b0f5f3e-2c1d-4c7a-9a55-5e3b6f1d2a10";
 const AGENT = "8c1a6a4f-3d2e-4d8b-8b66-6f4c7a2e3b21";
@@ -124,12 +129,18 @@ async function drawnTab(
   statuses: readonly [AgentStatus, AgentStatus] = [AGENT_STATUS.COMPLETED, AGENT_STATUS.COMPLETED],
   state?: Partial<ListedAppState>,
   readOnly = false,
+  reactions: readonly AgentMessageReaction[] = [],
 ) {
   fakeAppBridge({});
 
   if (state !== undefined) handState({}, state);
   const answers: ((answer: AgentAgentAnswer) => void)[] = [];
-  const sent: { text: string; clientKey: string; attachments?: unknown }[] = [];
+
+  const sent: Pick<
+    Parameters<MessageSender>[1],
+    "text" | "clientKey" | "attachments" | "comment"
+  >[] = [];
+
   let release: () => void = () => undefined;
 
   const released = new Promise<void>((resolve) => {
@@ -141,6 +152,7 @@ async function drawnTab(
     cursor: "2:0",
     status,
     title: null,
+    reactions: [...reactions],
   });
 
   pushedTranscripts(
@@ -153,8 +165,13 @@ async function drawnTab(
 
   const control = agentsControl({
     agents: [agent],
-    onMessage: (_agentId, { text, clientKey, attachments }) => {
-      sent.push({ text, clientKey, ...(attachments === undefined ? undefined : { attachments }) });
+    onMessage: (_agentId, { text, clientKey, attachments, comment }) => {
+      sent.push({
+        text,
+        clientKey,
+        ...(attachments === undefined ? undefined : { attachments }),
+        ...(comment === undefined ? undefined : { comment }),
+      });
 
       return new Promise((resolve) => answers.push(resolve));
     },
@@ -198,6 +215,10 @@ async function drawnTab(
     send: async (words: string) => {
       typeInComposer(container, words);
       pressInComposer(container, "Enter");
+      await settle();
+    },
+    sendComment: async (text: string, comment: MessageComment) => {
+      act(() => void control.onMessage(AGENT, { text, clientKey: crypto.randomUUID(), comment }));
       await settle();
     },
     paste: async (
@@ -343,6 +364,16 @@ test("a message refused stays where it went, marked Not delivered, the box empty
     "the line tried again stands last",
   );
   assert.equal(statusOf(tab.lines("Rebase on main")[0]), undefined, "and is on its way again");
+});
+
+test("a refused comment sent again on Try again keeps the comment it carried", async () => {
+  const tab = await drawnTab([]);
+  const comment = { title: "Pricing page", words: "Make this heading smaller" };
+  await tab.sendComment("Make this heading smaller", comment);
+  await tab.answer(0, { failure: AGENT_CALL_FAILURE.UNANSWERED });
+  await tab.pick("Make this heading smaller", "Try again");
+
+  expect(tab.sent.map((each) => each.comment)).toEqual([comment, comment]);
 });
 
 test("a refused message carrying a video sent by upload sends the same upload again on Try again, and names the file only where its upload was not kept", async () => {
@@ -611,4 +642,74 @@ test("a turn held for an offline Mac draws its banner and no working line, offer
     assert.equal(container.querySelector("[data-working]"), null);
     assert.equal(cancels.length, readOnly ? 0 : 1);
   }
+});
+
+test("a turn that stops at a usage limit right after a failover says both", async () => {
+  const stopped: AgentSummary = {
+    ...AGENT_SUMMARY,
+    status: AGENT_STATUS.FAILED,
+    turnId: "turn-2",
+    turn: {
+      id: "turn-2",
+      queuedAt: 90_000,
+      status: TURN_STATUS.FAILED,
+      failure: AGENT_FAILURE.PLAN_LIMIT,
+    },
+  };
+
+  const failover: AgentTranscriptMessage = {
+    id: "turn-2",
+    role: MESSAGE_ROLE.ASSISTANT,
+    parts: [
+      {
+        type: USAGE_LIMIT_PART,
+        data: {
+          agent: USAGE_LIMIT_AGENT.CLAUDE,
+          resetsAt: null,
+          moved: { from: "Ultra", to: "API key" },
+        },
+      },
+    ],
+    startedAt: 90_000,
+    finishedAt: 95_000,
+  };
+
+  const tab = await drawnTab([failover], stopped, [AGENT_STATUS.FAILED, AGENT_STATUS.FAILED]);
+  await tab.landRow();
+
+  expect(tab.container.textContent).toContain("Ultra hit its limit. Continued on API key.");
+  expect(tab.container.textContent).toContain(
+    "Claude plan hit its limit. Send a message to continue.",
+  );
+});
+
+test("a message from another agent draws the reaction this agent gave it", async () => {
+  const lineId = "9a3f1c52-7f0e-4a75-9d8b-2f1f6f0c7e11";
+
+  const received: AgentTranscriptMessage = {
+    id: "row-received",
+    clientId: lineId,
+    role: MESSAGE_ROLE.USER,
+    parts: [{ type: "text", text: "The digest is out." }],
+    metadata: { channel: MESSAGE_CHANNEL.AGENT_MESSAGE },
+    sentAt: 90_000,
+    sentBy: { name: "Weekly digest", agent: true, agentId: "5ebf7192-3a6c-4d84-8fac-6b7c8d9eafb5" },
+  };
+
+  const tab = await drawnTab([received], undefined, undefined, undefined, false, [
+    {
+      messageId: lineId,
+      kind: "thumbsup",
+      emoji: "👍",
+      agentId: AGENT,
+      name: "Fix the tile",
+      model: AGENT_SUMMARY.model,
+    },
+  ]);
+
+  await tab.landRow();
+
+  const line = tab.container.querySelector("[data-agent-message]");
+  expect(line?.textContent).toContain("The digest is out.");
+  expect(line?.querySelector('[aria-label="Reactions"]')?.textContent).toBe("👍1");
 });

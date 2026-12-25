@@ -273,6 +273,8 @@ export const RunnerTokenAnswerSchema = Schema.Struct({
 
 export type RunnerTokenAnswer = typeof RunnerTokenAnswerSchema.Type;
 
+export const RUNNER_TOKEN_QUERY = { RENEW: "renew" } as const;
+
 export const RUNNER_LINES = {
   QUERY: { LAUNCH: "launch", AFTER: "after" },
   HOLD_MS: 20 * 1_000,
@@ -594,7 +596,7 @@ export type RunnerConfig = typeof RunnerConfigSchema.Type;
 
 const TextBlockSchema = Schema.Struct({ type: Schema.Literal("text"), text: Schema.String });
 
-const ImageBlockSchema = Schema.Struct({
+const Base64ImageBlockSchema = Schema.Struct({
   type: Schema.Literal("image"),
   source: Schema.Struct({
     type: Schema.Literal("base64"),
@@ -603,7 +605,24 @@ const ImageBlockSchema = Schema.Struct({
   }),
 });
 
-export const ContentBlockSchema = Schema.Union([TextBlockSchema, ImageBlockSchema]);
+const FileImageBlockSchema = Schema.Struct({
+  type: Schema.Literal("image"),
+  source: Schema.Struct({
+    type: Schema.Literal("file"),
+    media_type: Schema.Literals(Object.values(IMAGE_MEDIA_TYPE)),
+    path: Schema.String,
+  }),
+});
+
+export const ResolvedContentBlockSchema = Schema.Union([TextBlockSchema, Base64ImageBlockSchema]);
+
+export type ResolvedContentBlock = typeof ResolvedContentBlockSchema.Type;
+
+export const ContentBlockSchema = Schema.Union([
+  TextBlockSchema,
+  Base64ImageBlockSchema,
+  FileImageBlockSchema,
+]);
 
 export type ContentBlock = typeof ContentBlockSchema.Type;
 

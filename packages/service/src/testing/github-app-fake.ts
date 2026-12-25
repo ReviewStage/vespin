@@ -1,8 +1,10 @@
 import { generateKeyPairSync, randomUUID } from "node:crypto";
 import { Database } from "@repo/database/core/query";
+import { noteGitHubRepositories } from "@repo/database/models/github-repositories";
 import { saveGitHubToken } from "@repo/database/models/github-token-store";
 import { parseKeyRing, sealGitHubToken } from "@repo/database/models/provider-key-seal";
 import { account, user } from "@repo/database/schemas/auth";
+import { workspaceRepository } from "@repo/database/schemas/workspace-repository";
 import { GITHUB_REPOSITORY_SELECTION } from "@repo/features/github-repositories-wire";
 import { SOCIAL_PROVIDER } from "@repo/features/sign-in-provider";
 import { type GitHubHold, GitHubHoldStore, type GitHubRateScope } from "@repo/github";
@@ -547,13 +549,46 @@ export function githubReaching(
   }, app);
 }
 
-export const connectWorkspaceGitHub = (organizationId: string, installation: InstallationFixture) =>
+const linkWorkspaceGitHub = (organizationId: string, installation: InstallationFixture) =>
   linkInstallation(organizationId, {
     installationId: installation.id,
     accountId: installation.accountId ?? 50_000 + installation.id,
     accountLogin: installation.login,
     accountType: installation.accountType ?? "User",
     suspended: installation.suspendedAt !== undefined,
+  });
+
+export const connectWorkspaceGitHub = (organizationId: string, installation: InstallationFixture) =>
+  Effect.gen(function* () {
+    const linked = yield* linkWorkspaceGitHub(organizationId, installation);
+
+    if (installation.repositories.length === 0) return linked;
+
+    const granted = installation.repositories.map((one) => ({
+      id: repositoryIdOf(one),
+      fullName: `${one.owner}/${one.name}`,
+      updatedAt: new Date(one.updatedAt ?? "2026-10-01T00:00:00Z"),
+    }));
+
+    yield* noteGitHubRepositories(granted);
+
+    yield* Database.use((db) =>
+      db
+        .insert(workspaceRepository)
+        .values(
+          granted.map(({ id }) => ({
+            organizationId,
+            githubRepositoryId: id,
+            appCheckedAt: new Date(0),
+          })),
+        )
+        .onConflictDoUpdate({
+          target: [workspaceRepository.organizationId, workspaceRepository.githubRepositoryId],
+          set: { appCheckedAt: new Date(0) },
+        }),
+    );
+
+    return linked;
   });
 
 const sealed = (token: string): Effect.Effect<string> =>

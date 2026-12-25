@@ -24,7 +24,6 @@ import {
   SettingsRowMark,
   SettingsRowsSkeleton,
   SettingsSection,
-  STATUS_TONE,
 } from "@repo/ui";
 import { actorName } from "@repo/ui/actor-model";
 import { ReplayPrivate } from "@repo/ui/session-replay-marks";
@@ -35,8 +34,8 @@ import {
   useQuery,
   useQueryClient,
 } from "@tanstack/react-query";
-import { askAct, unreachedAs } from "../act.js";
-import { actMutation } from "../act-mutations.js";
+import { askAct, toastFailure, unreachedAs } from "../act.js";
+import { pressMutation } from "../act-mutations.js";
 import { EntityGlyph } from "../entities/entity-glyph.js";
 import { useIntegrationStatuses } from "../integration-statuses.js";
 import { useWorkspaceDirectory } from "../member-directory.js";
@@ -45,8 +44,7 @@ import { CUSTOM_MCP_WORDS } from "../settings/custom-mcp-form.js";
 import { ReadFailed } from "../settings/marks.js";
 import { SwitchRow } from "../settings/switch-row.js";
 import { useCustomServers } from "../tasks/custom-servers.js";
-import { useToast } from "../toast.js";
-import { managerMembersQuery } from "./manager-members-section.js";
+import { managerMembersQuery } from "./manager-members.js";
 import { useWorkspacePerson } from "./manager-people-section.js";
 
 const WORDS = MANAGER_CONNECTIONS_WORDS;
@@ -61,41 +59,44 @@ function allowedServersQuery(agentId: string) {
   });
 }
 
+export function useChoosesConnections(agentId: string, isPrivate: boolean | undefined): boolean {
+  const { data } = useQuery({ ...allowedServersQuery(agentId), enabled: isPrivate === false });
+
+  return isPrivate === true || allowedOf(data) !== undefined;
+}
+
 function useAllowServers(agentId: string) {
   const client = useQueryClient();
-  const toast = useToast();
   const query = allowedServersQuery(agentId);
   const mutationKey = [ACT_KIND.AGENTS_ALLOW_SERVERS, agentId];
-  const { mutateAsync } = useMutation(actMutation(ACT_KIND.AGENTS_ALLOW_SERVERS));
+  const refused = { surface: FAILURE_SURFACE.MANAGER_SETTINGS };
 
-  const save = async (change: ManagerServerChange): Promise<ManagerServersAnswerView> => {
-    const standing = await client.fetchQuery({ ...query, staleTime: 0 });
+  const { mutateAsync } = useMutation(
+    pressMutation(ACT_KIND.AGENTS_ALLOW_SERVERS, { ...refused, words: () => WORDS.UNSAVED }),
+  );
 
-    return "failure" in standing
-      ? standing
-      : mutateAsync({
-          agentId,
-          allowedServers: managerServersChanged(standing.allowedServers, change),
-        });
+  const save = async (change: ManagerServerChange): Promise<void> => {
+    const standing = await client
+      .fetchQuery({ ...query, staleTime: 0 })
+      .catch(unreachedAs(MANAGER_MEMBER_FAILURE.UNANSWERED));
+
+    if ("failure" in standing) {
+      toastFailure({ ...refused, words: WORDS.UNSAVED, cause: standing, about: { agentId } });
+
+      return;
+    }
+
+    await mutateAsync({
+      agentId,
+      allowedServers: managerServersChanged(standing.allowedServers, change),
+    }).catch(() => undefined);
   };
 
   const { mutate } = useMutation({
     mutationKey,
     scope: { id: mutationKey.join(":") },
-    mutationFn: (change: ManagerServerChange) =>
-      save(change).catch(unreachedAs(MANAGER_MEMBER_FAILURE.UNANSWERED)),
-    onSuccess: (answer) => {
-      if ("failure" in answer) {
-        toast({
-          replayUnmasked: true,
-          words: WORDS.UNSAVED,
-          tone: STATUS_TONE.DANGER,
-          failure: { surface: FAILURE_SURFACE.MANAGER_SETTINGS, cause: answer, about: { agentId } },
-        });
-      }
-
-      return client.invalidateQueries({ queryKey: query.queryKey });
-    },
+    mutationFn: save,
+    onSuccess: () => client.invalidateQueries({ queryKey: query.queryKey }),
   });
 
   const saving = useMutationState({

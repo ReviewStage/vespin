@@ -18,7 +18,6 @@ import {
   VisuallyHidden,
 } from "@repo/ui";
 import { GLYPH } from "@repo/ui/icons";
-import { ReplayUnmask } from "@repo/ui/session-replay-marks";
 import { COMPOSER_DOCK_CLASS } from "./agent-composer.js";
 import { usePayerPlan } from "./agent-payer.js";
 
@@ -40,9 +39,9 @@ export function UsageHoldMark({ hold }: { readonly hold: UsageHold }): React.JSX
   return (
     <span className="usage-hold-mark inline-flex flex-none items-center gap-icon-gap-compact text-caption-inline text-muted-foreground tabular-nums [&>svg]:size-ui-12 [&>svg]:text-attention">
       <GLYPH.TIME aria-hidden="true" />
-      <ReplayUnmask>
-        <span aria-hidden="true">{distanceText(Math.max(0, hold.resetsAt - now))}</span>
-      </ReplayUnmask>
+
+      <span aria-hidden="true">{distanceText(Math.max(0, hold.resetsAt - now))}</span>
+
       <VisuallyHidden>{usageHoldWords(undefined, hold, now)}</VisuallyHidden>
     </span>
   );
@@ -110,9 +109,7 @@ export function UsageHoldDock({
           )
         }
       >
-        <ReplayUnmask>
-          {usageHoldWords(agent, hold, now, own ? capPercent : undefined)}
-        </ReplayUnmask>
+        {usageHoldWords(agent, hold, now, own ? capPercent : undefined)}
       </Banner>
     </div>
   );

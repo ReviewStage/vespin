@@ -1,4 +1,5 @@
 import { RUNNER_ENV, SECRET_NAMES_SEPARATOR } from "@repo/agent-runner/protocol";
+import { memberDb } from "@repo/database/core/scoped-db";
 import {
   agentVariableStamps,
   type OpenedAgentEnvironment,
@@ -11,7 +12,8 @@ import {
   listWorkspaceVariables,
   openWorkspaceEnvironmentNamingSecrets,
 } from "@repo/database/models/workspace-environment-store";
-import type { AgentMachineKind } from "@repo/features/agent-wire";
+import { AGENT_KIND, type AgentMachineKind } from "@repo/features/agent-wire";
+import { isChiefOfStaff } from "@repo/features/workspace-managers-model";
 import { Effect, Option, Result } from "effect";
 import { HostedEnvironment } from "../environment.js";
 import { PageLinks } from "../pages/page-links.js";
@@ -26,14 +28,15 @@ const NO_VARIABLES: OpenedAgentEnvironment = { environment: {}, secrets: [] };
 const withoutHandoff = (sealed: Readonly<Record<string, string>>) =>
   Object.fromEntries(Object.entries(sealed).filter(([name]) => name !== RUNNER_ENV.GATEWAY));
 
-const holdsVariables = (agent: Agent) => agent.privateManagerId === agent.id;
+const holdsVariables = (agent: Agent) =>
+  agent.kind === AGENT_KIND.MANAGER && !isChiefOfStaff(agent);
 
 function sealedEnvironmentOf(agent: Agent, withOwnVariables: boolean) {
   return Effect.gen(function* () {
     const keys = (yield* HostedEnvironment).providerKeyEncryptionKeys;
-    const ring = keys === undefined ? undefined : parseKeyRing(keys);
+    const ring = parseKeyRing(keys);
 
-    if (ring === undefined || Result.isFailure(ring)) return {};
+    if (Result.isFailure(ring)) return {};
 
     const opened = yield* openWorkspaceEnvironmentNamingSecrets(ring.success, agent.organizationId);
 
@@ -68,7 +71,7 @@ function previewEnvironmentOf(agent: Agent) {
     const sandbox = Option.getOrUndefined(yield* Effect.serviceOption(PageLinks))?.sandbox;
 
     if (sandbox === undefined) return NO_ENVIRONMENT;
-    const task = yield* taskKeyOfAgent(agent.userId, agent.id);
+    const task = yield* taskKeyOfAgent(yield* memberDb(agent.userId), agent.id);
 
     return {
       [PREVIEW_ORIGIN_VARIABLE]: previewOrigin(sandbox, previewNameOfAgent(agent.id, task)),

@@ -5,7 +5,7 @@ import {
   MESSAGE_ROLE,
   type MessageRole,
   type StoredMessageMetadata,
-  TURN_OPEN,
+  TURN_UNFINISHED,
   type TurnOrigin,
   type TurnStatus,
 } from "@repo/wire";
@@ -200,7 +200,7 @@ export const turns = pgTable(
     index("turns_open_deadline")
       .on(table.leaseUntil)
       .where(
-        sql`${table.status} in (${sql.raw(TURN_OPEN.map((status) => `'${status}'`).join(", "))})`,
+        sql`${table.status} in (${sql.raw(TURN_UNFINISHED.map((status) => `'${status}'`).join(", "))})`,
       ),
   ],
 );

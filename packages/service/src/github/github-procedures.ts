@@ -23,6 +23,7 @@ import {
   readPlacePullRequest,
   readPlaceSkills,
   readPlaceTree,
+  setWorkspaceAppRepositories,
   setWorkspaceAppRepository,
   setWorkspaceTokenRepositories,
   setWorkspaceTokenRepository,
@@ -108,6 +109,9 @@ export function githubProcedures(seams: GitHubProcedureSeams) {
     }),
     setAppRepository: signedIn.setAppRepository.effect(function* ({ context, input }) {
       return yield* setWorkspaceAppRepository(context.userId, input);
+    }),
+    setAppRepositories: signedIn.setAppRepositories.effect(function* ({ context, input }) {
+      return yield* setWorkspaceAppRepositories(context.userId, input);
     }),
     repositoryFile: signedIn.repositoryFile.effect(function* ({ context, input }) {
       const window = yield* fileWindowOf(input);

@@ -469,12 +469,16 @@ it.layer(getTestDB())("a workspace seed's build", (it) => {
         }).pipe(Effect.provide(services));
 
         expect({
+          logCleared: sandbox.state.commands.some(({ ask }) =>
+            ask.args.includes("sudo-log-cleared"),
+          ),
           sealed: Option.map(
             yield* workspaceSeedOf(workspaceId, PRODUCTION_HOME),
             (seed) => seed.snapshotId,
           ),
           held: [...(yield* workspaceDriveRepositories(workspaceId, PRODUCTION_HOME))].sort(),
         }).toEqual({
+          logCleared: true,
           sealed: Option.some(sandbox.state.snapshots[0]?.id),
           held: [MONOLITH, RELAY],
         });

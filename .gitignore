@@ -41,6 +41,9 @@ artifacts/
 # Local agent context is not a repository input.
 .context/
 
+# The platform turbo hashes into every task, written by each install.
+turbo-platform.json
+
 # Local build and agent state, never inputs
 .turbo/
 .vercel/

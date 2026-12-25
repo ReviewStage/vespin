@@ -36,6 +36,7 @@ import {
   SETTINGS_ROW_STATE,
   SETTINGS_SKELETON_CONTROL,
   SecretField,
+  Select,
   SettingsRowMark,
   SettingsRowStateLine,
   SettingsSection,
@@ -49,12 +50,13 @@ import {
 } from "@repo/ui";
 import { GLYPH } from "@repo/ui/icons";
 import { inputProblem, type ShownError } from "@repo/ui/reported-failure";
-import { ReplayMask, ReplayUnmask } from "@repo/ui/session-replay-marks";
+import { ReplayPrivate } from "@repo/ui/session-replay-marks";
 import { ACTION_RESULT_STATUS, type ActionResult } from "@repo/wire";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useRef, useState } from "react";
 import { actMutation } from "../act-mutations.js";
 import { ANSWER_ACCEPTED, useConfirmAct } from "../confirm-act.js";
+import { copyThroughShell } from "../copy-feedback.js";
 import { customMcpServersQuery } from "../custom-mcp-reads.js";
 import { EntityGlyph } from "../entities/entity-glyph.js";
 import { confirmFailure, failureShown, refusedShown } from "../failure-report.js";
@@ -88,7 +90,7 @@ import {
 } from "./custom-mcp-form.js";
 import { ReadFailed, replayMaskedError } from "./marks.js";
 import { MenuRow } from "./menu-row.js";
-import { Picker } from "./picker-row.js";
+import { FIELD_WIDTH } from "./picker-row.js";
 import { SECTION, settingsSectionHead } from "./settings-sections.js";
 
 const SAVE_CHORD: ShortcutChord = { key: SHORTCUT_KEY.ENTER };
@@ -118,7 +120,7 @@ function FormRefusal({ words }: { words: string }): React.JSX.Element {
 
   return (
     <SettingsRowStateLine block state={SETTINGS_ROW_STATE.ATTENTION}>
-      <ReplayMask>{words}</ReplayMask>
+      <ReplayPrivate>{words}</ReplayPrivate>
     </SettingsRowStateLine>
   );
 }
@@ -262,13 +264,11 @@ function McpServerDialog({
   const header = form.auth === CUSTOM_MCP_AUTH.HEADER;
   const oauth = form.auth === CUSTOM_MCP_AUTH.OAUTH;
   const clientRefused = refusal?.field === CUSTOM_MCP_FIELD.CLIENT_ID;
-  const auth = CUSTOM_MCP_AUTH_OPTIONS.find((option) => option.value === form.auth);
 
   return (
     <Dialog
       open={open}
       title={edited === undefined ? CUSTOM_MCP_WORDS.ADD : editTitle(edited.name)}
-      replayUnmasked
       titleReplayMasked={edited !== undefined}
       busy={busy}
       holding={formHeld(form, opened)}
@@ -323,6 +323,8 @@ function McpServerDialog({
               spellCheck={false}
               disabled={busy}
               placeholder={CUSTOM_MCP_WORDS.URL_PLACEHOLDER}
+              clearable
+              copy={copyThroughShell}
               onEnter={save}
               onChange={(url) => change({ url })}
             />
@@ -333,21 +335,15 @@ function McpServerDialog({
           error={fieldError(CUSTOM_MCP_FIELD.AUTH, refusal, undefined)}
         >
           {(field) => (
-            <Picker
-              label={CUSTOM_MCP_WORDS.AUTH}
-              describedBy={field["aria-describedby"]}
-              invalid={field["aria-invalid"]}
-              width={CHIP_WIDTH.FILL}
-              replayUnmasked
+            <Select
+              aria-label={CUSTOM_MCP_WORDS.AUTH}
+              aria-describedby={field["aria-describedby"]}
+              aria-invalid={field["aria-invalid"]}
+              className={FIELD_WIDTH[CHIP_WIDTH.FILL]}
               disabled={busy}
               value={form.auth}
-              valueLabel={auth?.label ?? form.auth}
-              rows={CUSTOM_MCP_AUTH_OPTIONS.map((option) => ({
-                id: option.value,
-                label: option.label,
-              }))}
-              noMatch=""
-              onPick={(id) => {
+              options={CUSTOM_MCP_AUTH_OPTIONS}
+              onChange={(id) => {
                 const picked = CUSTOM_MCP_AUTH_OPTIONS.find((option) => option.value === id);
 
                 if (picked !== undefined) change({ auth: picked.value satisfies CustomMcpAuth });
@@ -391,9 +387,7 @@ function McpServerDialog({
         ) : null}
         {oauth ? (
           <Disclosure open={advanced || clientRefused} onOpenChange={setAdvanced}>
-            <DisclosureSummary>
-              <ReplayUnmask>{CUSTOM_MCP_WORDS.ADVANCED}</ReplayUnmask>
-            </DisclosureSummary>
+            <DisclosureSummary>{CUSTOM_MCP_WORDS.ADVANCED}</DisclosureSummary>
             <DisclosureBody inset={DISCLOSURE_BODY.FLUSH}>
               <Stack gap={GAP.FIELD}>
                 <FormField
@@ -495,7 +489,7 @@ function useSignIn(server: CustomMcpServer): SignIn {
         busyLabel={CUSTOM_MCP_WORDS.SIGN_IN}
         onClick={signIn}
       >
-        <ReplayUnmask>{CUSTOM_MCP_WORDS.SIGN_IN}</ReplayUnmask>
+        {CUSTOM_MCP_WORDS.SIGN_IN}
       </Button>
     ),
     error: replayMaskedError(error),
@@ -514,7 +508,7 @@ function rowControl(
       return {
         control: (
           <Button variant={BUTTON_VARIANT.OUTLINE} onClick={onSetUp}>
-            <ReplayUnmask>{CUSTOM_MCP_WORDS.SET_UP}</ReplayUnmask>
+            {CUSTOM_MCP_WORDS.SET_UP}
           </Button>
         ),
         error: undefined,
@@ -556,7 +550,6 @@ function ServerRow({
   });
 
   const confirm = useConfirmDialog(
-    { subject: true, surfaceOpen: true },
     confirmAct,
     confirmFailure(FAILURE_SURFACE.CUSTOM_MCP_SERVER_REMOVE),
   );
@@ -588,11 +581,11 @@ function ServerRow({
               <EntityGlyph kind={ENTITY_KIND.SERVER} />
             </SettingsRowMark>
           ),
-          label: <ReplayMask>{server.name}</ReplayMask>,
+          label: <ReplayPrivate>{server.name}</ReplayPrivate>,
           description: (
             <>
-              <ReplayMask>{server.url}</ReplayMask>
-              <ReplayUnmask>{` · ${serverState(server)}`}</ReplayUnmask>
+              <ReplayPrivate>{server.url}</ReplayPrivate>
+              {` · ${serverState(server)}`}
             </>
           ),
           control: control.control,
@@ -605,7 +598,6 @@ function ServerRow({
         question={{
           ...removeQuestion(server.name),
           loss: CONFIRM_LOSS.IRREVERSIBLE,
-          replayUnmasked: true,
           titleReplayMasked: true,
         }}
       />
@@ -659,7 +651,7 @@ export function CustomMcpServersSection(): React.JSX.Element {
       empty={servers?.length === 0 ? CUSTOM_MCP_WORDS.NONE : undefined}
       action={
         <Button variant={BUTTON_VARIANT.OUTLINE} icon={<GLYPH.ADD />} onClick={() => open({})}>
-          <ReplayUnmask>{CUSTOM_MCP_WORDS.ADD}</ReplayUnmask>
+          {CUSTOM_MCP_WORDS.ADD}
         </Button>
       }
     >
@@ -693,7 +685,6 @@ export function CustomMcpServersSection(): React.JSX.Element {
             toast({
               words: CUSTOM_MCP_WORDS.NOT_OPENED,
               tone: STATUS_TONE.DANGER,
-              replayUnmasked: true,
               failure: {
                 surface:
                   opening.edited === undefined

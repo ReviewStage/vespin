@@ -27,11 +27,9 @@ export function useOfflineRefusedToast(): void {
       tone: STATUS_TONE.ATTENTION,
       subject: OFFLINE_REFUSED_SUBJECT,
       persists: true,
-      replayUnmasked: true,
       action: {
         label: "OK",
         onPress: () => clearOfflineRefused(),
-        replayUnmasked: true,
       },
     });
   }, [toast, withdraw, clearOfflineRefused, count]);

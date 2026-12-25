@@ -40,7 +40,6 @@ import {
 import { actionRefused } from "@repo/wire";
 import { useRouter } from "expo-router";
 import type { ReactNode } from "react";
-import { useFollowedAgent } from "../agents/use-agent.js";
 import { useHostActs } from "../host/host-provider.js";
 import {
   type IntegrationStatuses,
@@ -49,6 +48,7 @@ import {
 import { connectWrite } from "../integrations/use-integrations-page.js";
 import { openInSafari } from "../open-link.js";
 import { SETTINGS_ROUTE } from "../settings-button.js";
+import { useAgentRow } from "../tasks/task-windows.js";
 import { useWrite } from "../use-write.js";
 import { proposalEditRoute } from "./proposal-edit-route.js";
 import type { InboxThreadHeld } from "./use-inbox.js";
@@ -210,7 +210,7 @@ export function SetupAskCard({
   const provider = asked === undefined ? undefined : setupAskCard(asked.ask, asked.reply).provider;
   const doors = useSetupDoors(provider);
   const router = useRouter();
-  const manager = useFollowedAgent(asked === undefined ? undefined : setupManagerId(asked.ask));
+  const manager = useAgentRow(asked === undefined ? undefined : setupManagerId(asked.ask));
 
   if (asked === undefined) return null;
 

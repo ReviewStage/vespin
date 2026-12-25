@@ -1,8 +1,10 @@
 import assert from "node:assert/strict";
 import { MESSAGE_ROLE } from "@repo/wire";
 import { Schema } from "effect";
-import { test } from "vitest";
+import { expect, test } from "vitest";
 import {
+  AGENT_ATTACHMENT_TYPE,
+  AGENT_BOUNDS,
   AGENT_CURSOR_START,
   AGENT_FAILURE,
   AGENT_STATUS,
@@ -10,7 +12,9 @@ import {
   agentAttachmentsSchema,
   agentMessagesAnswerSchema,
   applyMessagesPage,
+  attachmentUploadRequestSchema,
   base64Bytes,
+  messageAttachmentsSchema,
 } from "./agent-wire.js";
 
 function message(id: string, text: string): AgentTranscriptMessage {
@@ -136,4 +140,58 @@ test.each([
   ["AAAAAA", 4],
 ])("base64Bytes counts the bytes %j spells, padded or not: %i", (base64, bytes) => {
   assert.equal(base64Bytes(base64), bytes);
+});
+
+test("uploaded images obey the per-image byte cap and allow up to ten images past the inline body cap", () => {
+  const decodeRequest = Schema.decodeUnknownOption(attachmentUploadRequestSchema);
+  const decodeAttachments = Schema.decodeUnknownOption(messageAttachmentsSchema);
+
+  expect(
+    decodeRequest({
+      mediaType: AGENT_ATTACHMENT_TYPE.PNG,
+      byteCount: AGENT_BOUNDS.MAX_IMAGE_BYTES,
+    })._tag,
+  ).toBe("Some");
+  expect(
+    decodeRequest({
+      mediaType: AGENT_ATTACHMENT_TYPE.PNG,
+      byteCount: AGENT_BOUNDS.MAX_IMAGE_BYTES + 1,
+    })._tag,
+  ).toBe("None");
+  expect(
+    decodeRequest({
+      mediaType: AGENT_ATTACHMENT_TYPE.MP4,
+      byteCount: AGENT_BOUNDS.MAX_IMAGE_BYTES + 1,
+    })._tag,
+  ).toBe("Some");
+
+  const ten = Array.from({ length: AGENT_BOUNDS.MAX_ATTACHMENTS }, (_, index) => ({
+    name: `shot-${index + 1}.png`,
+    mediaType: AGENT_ATTACHMENT_TYPE.PNG,
+    upload: `signed-upload-${index + 1}`,
+    byteCount: 1_400_000,
+  }));
+
+  expect(decodeAttachments(ten)._tag).toBe("Some");
+  expect(
+    decodeAttachments([
+      ...ten,
+      {
+        name: "shot-11.png",
+        mediaType: AGENT_ATTACHMENT_TYPE.PNG,
+        upload: "signed-upload-11",
+        byteCount: 1_400_000,
+      },
+    ])._tag,
+  ).toBe("None");
+  expect(
+    decodeAttachments([
+      {
+        name: "huge.png",
+        mediaType: AGENT_ATTACHMENT_TYPE.PNG,
+        upload: "signed-huge",
+        byteCount: AGENT_BOUNDS.MAX_IMAGE_BYTES + 1,
+      },
+    ])._tag,
+  ).toBe("None");
 });

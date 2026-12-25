@@ -2,7 +2,12 @@ import { agentTable } from "@repo/database/schemas/agent";
 import { attachment } from "@repo/database/schemas/attachment";
 import { user } from "@repo/database/schemas/auth";
 import { inboxItem } from "@repo/database/schemas/inbox";
-import { chatColumns, inboxMessage } from "@repo/database/schemas/inbox-message";
+import {
+  chatColumns,
+  inboxMessage,
+  SHOWN_AUTHOR_USER_ID,
+  SLACK_AUTHOR_NAME,
+} from "@repo/database/schemas/inbox-message";
 import { managerChatPin } from "@repo/database/schemas/manager-chat-pin";
 import { managerChatReaction } from "@repo/database/schemas/manager-chat-reaction";
 import { slackAgentThread, slackChatMessage } from "@repo/database/schemas/slack-installation";
@@ -143,8 +148,8 @@ export function settlesAsk(row: SaidRow): SQL<boolean> {
   return sql<boolean>`(${row.itemId} is not null and (${row.answers} is not null or ${keyedAnswer(row)} or ${wordlessNote(row)} or ${withdrawNote(row)}))`;
 }
 
-export function noteHidden(row: SaidRow): SQL<boolean> {
-  return sql<boolean>`(${wordlessNote(row)} and not ${keyedAnswer(row)})`;
+export function messageShown(row: SaidRow): SQL<boolean> {
+  return sql<boolean>`(not ${wordlessNote(row)} or ${keyedAnswer(row)})`;
 }
 
 const SLACK_MIRRORED = sql<boolean>`exists (
@@ -201,12 +206,6 @@ const SLACK_AUTHOR_PICTURE = sql<string | null>`case
       and ${messages.metadata} ->> 'channel' = ${MESSAGE_CHANNEL.SLACK}
   )
 end`;
-
-export const SHOWN_AUTHOR_USER_ID = sql<
-  string | null
->`case when ${inboxMessage.slackAuthor} is null then ${inboxMessage.userId} end`;
-
-export const SLACK_AUTHOR_NAME = sql<string | null>`${inboxMessage.slackAuthor} ->> 'name'`;
 
 export const SLACK_THREAD_COLUMNS = {
   slackMirrored: SLACK_MIRRORED,

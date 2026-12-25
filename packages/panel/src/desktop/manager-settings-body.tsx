@@ -10,7 +10,6 @@ import { MANAGER_FACE_FAILED, type ManagerFace } from "@repo/features/manager-fa
 import { MEMORY_SCOPE } from "@repo/features/memory-settings-words";
 import { FAILURE_SURFACE } from "@repo/features/shown-failure";
 import { loadingWords } from "@repo/features/words";
-import { isChiefOfStaff } from "@repo/features/workspace-managers-model";
 import {
   BUTTON_VARIANT,
   Button,
@@ -32,7 +31,7 @@ import {
   Stack,
 } from "@repo/ui";
 import { PlusIcon } from "@repo/ui/icons";
-import { ReplayMask } from "@repo/ui/session-replay-marks";
+import { ReplayPrivate } from "@repo/ui/session-replay-marks";
 import { useInlineRename } from "@repo/ui/use-inline-rename";
 import { useMutation } from "@tanstack/react-query";
 import { useRef, useState } from "react";
@@ -52,11 +51,8 @@ import { AUTOMATIONS_PAGE, type AutomationsPlace } from "../tasks/automations-pl
 import type { AgentsControl } from "../tasks/use-agents.js";
 import { selectAccount, selectWorkspaces, useAppStateSlice } from "../use-app-state.js";
 import { AutomationRows } from "./automations-page.js";
-import { MakeManagerPrivateRow } from "./make-manager-private-row.js";
 import { ManagerConnectionsSection } from "./manager-connections-section.js";
 import { RecentManagerFaceWell } from "./manager-face-recent.js";
-import { ManagerMembersSection } from "./manager-members-section.js";
-import { ManagerPeopleSection } from "./manager-people-section.js";
 import type {
   ManagerSettingsActs,
   ManagerSettingsBodyProps,
@@ -64,6 +60,7 @@ import type {
   ManagerSettingsSubject,
 } from "./manager-settings-dialog.js";
 import { MANAGER_SETTINGS_SECTION, MANAGER_SETTINGS_UNNAMED } from "./manager-settings-section.js";
+import { ManagerSharingSection } from "./manager-sharing-section.js";
 import { ManagerVariablesSection } from "./manager-variables-section.js";
 import { useAutomations } from "./use-automations.js";
 
@@ -151,7 +148,7 @@ function IdentityRow({
         />
       }
       label={
-        <ReplayMask>
+        <ReplayPrivate>
           <RenamableName
             value={rename.asked ?? name}
             label={WORDS.NAME}
@@ -159,7 +156,7 @@ function IdentityRow({
             onBegin={renamable ? rename.begin : undefined}
             onEnd={({ value }) => rename.end(renamedTo(value, name))}
           />
-        </ReplayMask>
+        </ReplayPrivate>
       }
       editing={rename.editing}
       error={replayMaskedError(
@@ -183,7 +180,7 @@ function PayerLine({
   return (
     <>
       {WORDS.RUNS_ON_PREFIX}
-      <ReplayMask>{owner}</ReplayMask>
+      <ReplayPrivate>{owner}</ReplayPrivate>
       {WORDS.RUNS_ON_SUFFIX}
       {WORDS.STARTS_ON_YOURS}
     </>
@@ -383,18 +380,7 @@ function GeneralSection({
         <SettingsRow label={WORDS.MACHINE}>{() => box.place(false)}</SettingsRow>
         <ModelRow agent={agent} me={agents.me} box={box} />
         <InstructionsRow agent={agent} agents={agents} onSaved={onReread} />
-        {agent.workspaceId === undefined ||
-        agent.readPrivate !== false ||
-        isChiefOfStaff(agent) ? null : (
-          <MakeManagerPrivateRow
-            agent={agent}
-            title={agent.title ?? MANAGER_SETTINGS_UNNAMED}
-            workspaceId={agent.workspaceId}
-            me={agents.me}
-            onMade={onReread}
-          />
-        )}
-        {agent.workspaceId === undefined || agent.readPrivate === true ? null : (
+        {agent.workspaceId === undefined ? null : (
           <ManagerSlackAppRow workspaceId={agent.workspaceId} agentId={agent.id} />
         )}
       </SettingsSection>
@@ -574,17 +560,13 @@ export function ManagerSettingsBody({
           onReread={page.retry}
         />
       ) : null}
-      {section === MANAGER_SETTINGS_SECTION.PEOPLE && !unread ? (
-        page.agent?.isPrivate === true ? (
-          <ManagerMembersSection
-            agentId={agent.id}
-            title={agent.title ?? MANAGER_SETTINGS_UNNAMED}
-            workspaceId={workspaceId}
-            onLeft={onClose}
-          />
-        ) : (
-          <ManagerPeopleSection agentId={agent.id} workspaceId={workspaceId} />
-        )
+      {section === MANAGER_SETTINGS_SECTION.SHARING && !unread ? (
+        <ManagerSharingSection
+          agent={manager}
+          title={agent.title ?? MANAGER_SETTINGS_UNNAMED}
+          onReread={page.retry}
+          onLeft={onClose}
+        />
       ) : null}
       {section === MANAGER_SETTINGS_SECTION.AUTOMATIONS && !unread ? (
         <AutomationsSection agent={manager} onClose={onClose} />

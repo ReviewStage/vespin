@@ -12,11 +12,4 @@
       --ui-button-ink: var(--ui-color-text-muted);
     }
   }
-
-  .ui-retry-row-label svg {
-    width: var(--ui-space-12);
-    height: var(--ui-space-12);
-    flex: none;
-    align-self: center;
-  }
 }

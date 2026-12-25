@@ -924,13 +924,7 @@ body,
 }
 
 .automation-prompt-skeleton {
-  height: calc(
-    var(--automation-prompt-rows) *
-    var(--agent-composer-line) +
-    2 *
-    var(--ui-space-6) +
-    2px
-  );
+  height: calc(var(--automation-prompt-rows) * var(--ui-ta-lh) + 2 * var(--ui-ta-pad-block));
 }
 
 .desktop-shell[data-room="wide"][data-sidebar-collapsed="true"] .automation-runs-screen::before {
@@ -1275,13 +1269,7 @@ body,
   z-index: 1;
 }
 
-.tasks-board-card-title > .ui-chip {
-  position: relative;
-  z-index: 1;
-  margin-block: calc((var(--ui-type-label-leading) - var(--ui-space-20)) / 2);
-}
-
-.tasks-board-card-title > .ui-chip,
+.tasks-board-card .ui-crd__icon > .ui-chip,
 .tasks-board-card-pills > .ui-chip[data-icon-only="true"]:first-child {
   margin-left: calc(-1 * var(--ui-space-4));
 }
@@ -2115,14 +2103,14 @@ body,
 
 :where(:root):not([data-ui-room="narrow"])
   .places-shell
-  .side-panel[data-holder="inbox"]
+  .side-panel:not([data-host="task"])
   > .side-panel-bar {
   padding-inline: var(--column-inset);
 }
 
 :where(:root):not([data-ui-room="narrow"])
   .places-shell
-  .side-panel[data-holder="inbox"][data-full-screen="false"]
+  .side-panel:not([data-host="task"])[data-full-screen="false"]
   > .side-panel-bar {
   --ui-tabs-underline-drop: var(--ui-row-inset);
 }

@@ -6,9 +6,7 @@ import {
   GAP,
   Inline,
   RetryButton,
-  RetryRowLabel,
   ServiceReached,
-  TEXT_BUTTON_LINES,
   TEXT_BUTTON_TONE,
   Text,
   TextButton,
@@ -160,13 +158,6 @@ function ErrorStates(): React.JSX.Element {
           <ErrorState failure={CATALOG_FAILURE} onRetry={stay}>
             Couldn't load the questions your agents asked while you were away.
           </ErrorState>
-        </div>
-      </CatalogSection>
-      <CatalogSection id="error-state-row" title="A row that is itself the retry">
-        <div className="catalog-frame catalog-error-narrow">
-          <TextButton lines={TEXT_BUTTON_LINES.TWO} onClick={stay}>
-            <RetryRowLabel failure="Could not read older versions." />
-          </TextButton>
         </div>
       </CatalogSection>
       <CatalogSection id="error-state-retry-button" title="Try again beside a failure's words">

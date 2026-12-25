@@ -348,7 +348,6 @@ const CLOSE_QUEUED_QUESTION: DialogQuestion = {
   verb: ACTION_WORDS[PULL_REQUEST_ACTION.CLOSE],
   running: CLOSE_WORDS.RUNNING,
   loss: CONFIRM_LOSS.AFFECTS_OTHERS,
-  replayUnmasked: true,
 };
 
 const CLOSE_UNKNOWN_QUESTION: DialogQuestion = {
@@ -382,9 +381,9 @@ export function PullRequestStateMenu({
   const mayBeQueued = inQueue || unread;
 
   const confirm = useConfirmDialog(
-    { subject: asked && mayBeQueued, surfaceOpen: shown },
     writes.confirmAct({ action: PULL_REQUEST_ACTION.CLOSE }),
     confirmFailure(FAILURE_SURFACE.PULL_REQUEST_DEQUEUE),
+    { subject: asked && mayBeQueued, surfaceOpen: shown },
   );
 
   if ((!shown || !mayBeQueued) && asked && !confirm.busy) setAsked(false);
@@ -425,14 +424,12 @@ export function PullRequestStateMenu({
       action === PULL_REQUEST_ACTION.CLOSE
         ? () =>
             toast({
-              replayUnmasked: true,
               words: CLOSE_WORDS.CLOSED_NAMED,
               tone: STATUS_TONE.COMPLETE,
               chip: pullRequestChip(pullRequest.number),
               subject: toastSubject,
               action: {
                 label: CLOSE_WORDS.REOPEN,
-                replayUnmasked: true,
                 onPress: () =>
                   void newestWrites.current.write({ action: PULL_REQUEST_ACTION.REOPEN }),
               },
@@ -464,13 +461,7 @@ export function PullRequestStateMenu({
         <ChipName>{shownWords}</ChipName>
       </Chip>
       {menu.drawn === undefined ? null : (
-        <ActionMenu
-          replayUnmasked
-          label={label}
-          menu={menu.drawn}
-          groups={[changes]}
-          onClose={menu.close}
-        />
+        <ActionMenu label={label} menu={menu.drawn} groups={[changes]} onClose={menu.close} />
       )}
       <ConfirmDialog
         open
@@ -643,11 +634,9 @@ export function PullRequestTitle({
           words: NOT_SENT_WORDS,
           tone: STATUS_TONE.ATTENTION,
           subject: toastSubject,
-          replayUnmasked: true,
           persists: true,
           action: {
             label: TITLE_WORDS.SEND_AGAIN,
-            replayUnmasked: true,
             onPress: () => send(typed),
           },
           onDismiss: () => move(TITLE_VIEWING),

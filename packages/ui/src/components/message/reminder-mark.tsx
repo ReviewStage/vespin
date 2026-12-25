@@ -1,7 +1,6 @@
 import { REMIND_WORDS } from "@repo/features/inbox-remind-times";
 import { LATER_WORDS } from "@repo/features/later-words";
 import { GLYPH } from "../../icons/icons.js";
-import { ReplayUnmask } from "../../session-replay-marks.js";
 import { BUTTON_SIZE, IconButton } from "../button/button.js";
 import { TIME_LOOK, Time } from "../time/time.js";
 import { Tooltip } from "../tooltip/hint.js";
@@ -45,10 +44,10 @@ export function ReminderMark({
   onRemove?: (() => void) | undefined;
 }): React.JSX.Element {
   return (
-    <span className="ui-reminder-mark inline-flex min-w-0 flex-none items-center gap-icon-gap-compact text-caption [&_svg]:size-ui-12">
+    <span className="ui-reminder-mark inline-flex min-w-0 flex-none items-center gap-icon-gap-compact text-caption [&_svg]:size-caption-glyph">
       <span className={`inline-flex items-center gap-icon-gap-compact ${MARK_INK[tone]}`}>
         <GLYPH.TIME aria-hidden="true" />
-        <ReplayUnmask>{REMIND_WORDS.DUE}</ReplayUnmask>
+        {REMIND_WORDS.DUE}
       </span>
       {at === undefined ? null : (
         <>
@@ -89,12 +88,11 @@ export function LaterMarkShown({ mark }: { mark: LaterMark }): React.JSX.Element
   const onRemove = mark.standing === LATER_MARK.SET_ASIDE ? undefined : mark.onRemove;
 
   return (
-    <span className="ui-later-mark inline-flex min-w-0 flex-none items-center gap-icon-gap-compact text-caption [&_svg]:size-ui-12">
+    <span className="ui-later-mark inline-flex min-w-0 flex-none items-center gap-icon-gap-compact text-caption [&_svg]:size-caption-glyph">
       <span className={`inline-flex items-center gap-icon-gap-compact ${MARK_INK[tone]}`}>
         <GLYPH.TIME aria-hidden="true" />
-        <ReplayUnmask>
-          {upcoming === undefined ? LATER_WORDS.LATER : `${LATER_WORDS.LATER}:`}
-        </ReplayUnmask>
+
+        {upcoming === undefined ? LATER_WORDS.LATER : `${LATER_WORDS.LATER}:`}
       </span>
       {upcoming === undefined ? null : (
         <Time at={upcoming} look={TIME_LOOK.DUE} hint={false} className="text-muted-foreground" />
@@ -117,11 +115,9 @@ export function LaterMarkShown({ mark }: { mark: LaterMark }): React.JSX.Element
 
 export function ReminderGlyph(): React.JSX.Element {
   return (
-    <span className="ui-reminder-glyph inline-flex items-center text-muted-foreground [&_svg]:size-ui-12">
+    <span className="ui-reminder-glyph inline-flex items-center text-muted-foreground [&_svg]:size-caption-glyph">
       <GLYPH.TIME aria-hidden="true" />
-      <VisuallyHidden>
-        <ReplayUnmask>{LATER_WORDS.LATER}</ReplayUnmask>
-      </VisuallyHidden>
+      <VisuallyHidden>{LATER_WORDS.LATER}</VisuallyHidden>
     </span>
   );
 }

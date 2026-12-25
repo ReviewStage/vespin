@@ -1,5 +1,5 @@
 import { expect, it } from "@effect/vitest";
-import { UPDATE_STATUS } from "@repo/settings/update";
+import { UPDATE_FAILURE, UPDATE_STATUS } from "@repo/settings/update";
 import { Effect } from "effect";
 import { TestClock } from "effect/testing";
 import {
@@ -95,6 +95,30 @@ it.effect("a ready update whose refresh fails stays ready and checks again", () 
     expect(asked).toEqual(["check", "check"]);
     expect(service.snapshot()).toEqual(READY_ON("2.0.0"));
   }).pipe(Effect.scoped),
+);
+
+it.effect.each([
+  ["404 Not Found\nHeaders: {}", UPDATE_FAILURE.HTTP],
+  ["Cannot find channel update info: HttpError: 503", UPDATE_FAILURE.HTTP],
+  ["net::ERR_CERT_DATE_INVALID", UPDATE_FAILURE.NETWORK],
+  ["ENOSPC: no space left on device, write", UPDATE_FAILURE.DISK_SPACE],
+  ["ditto: /private/tmp/update: No space left on device", UPDATE_FAILURE.DISK_SPACE],
+  ["sha512 checksum mismatch, expected a, got b", UPDATE_FAILURE.CHECKSUM],
+  ["ditto: Couldn't read PKZip signature", UPDATE_FAILURE.EXTRACT],
+  ["Failed to copy bundle a to directory b", UPDATE_FAILURE.INSTALL],
+  ["Code signature at URL a did not pass validation", UPDATE_FAILURE.SIGNATURE],
+  ["something no pattern names", undefined],
+] as const)("an update that failed with %j is told as %s", ([message, failure]) =>
+  Effect.gen(function* () {
+    const { service, events } = yield* serviceFixture();
+    void service.check();
+    events().onChecking();
+    events().onError(message);
+
+    const snapshot = service.snapshot();
+    expect(snapshot.status).toBe(UPDATE_STATUS.ERROR);
+    expect("failure" in snapshot ? snapshot.failure : undefined).toBe(failure);
+  }),
 );
 
 it.effect("a refresh or a restart in flight starts no second check", () =>

@@ -5,12 +5,9 @@ import {
   TERMINAL_REFUSAL,
   type TerminalConnection,
   type TerminalRefusal,
-  terminalAckParamsSchema,
   terminalAgentParamsSchema,
   terminalConnectionParamsSchema,
   terminalConnectParamsSchema,
-  terminalInputParamsSchema,
-  terminalResizeParamsSchema,
   terminalShellParamsSchema,
 } from "@repo/features/terminal-view";
 import type { RunActionOutputAnswer } from "@repo/features/terminal-wire";
@@ -18,6 +15,7 @@ import { GATEWAY_EVENT, GATEWAY_METHOD, RefusedRefusal, readParams } from "@repo
 import { Duration, Effect, FiberMap, Result, type Scope } from "effect";
 import { Base64 } from "effect/encoding";
 import * as HttpClient from "effect/http/HttpClient";
+import { gateOf } from "./account-gate.js";
 import type { AccountComposer } from "./compose-account.js";
 import { type BrowserLiveConcern, browserLiveConcern } from "./compose-browser-live.js";
 import type { Composer } from "./composer.js";
@@ -131,9 +129,9 @@ function composed(
   fibers: FiberMap.FiberMap<string>,
   http: HttpClient.HttpClient,
 ): Omit<TerminalsComposer, "methods"> & { readonly methods: ShellMethods } {
-  const { kernel, account, client, sandboxOpened } = dependencies;
+  const { kernel, client, sandboxOpened } = dependencies;
   const connections = new Map<string, Connection>();
-  const gate = () => kernel.runMode.sendsNetwork && account.capabilitiesActive();
+  const gate = gateOf(dependencies);
 
   const tell = (connection: Connection, state: TerminalConnection, code?: number) =>
     Effect.sync(() => {
@@ -299,7 +297,7 @@ function composed(
         const ask = yield* readParams(
           terminalConnectParamsSchema,
           params,
-          "attaching a shell names the connection, the agent, the shell, and the terminal's size",
+          "attaching a shell names the connection, the agent, and the shell",
         );
 
         if (!gate()) return yield* Effect.fail(new RefusedRefusal({ message: "signed out" }));
@@ -319,33 +317,6 @@ function composed(
 
         return {};
       }),
-    [GATEWAY_METHOD.TERMINALS_INPUT]: (params) =>
-      Effect.as(
-        readParams(
-          terminalInputParamsSchema,
-          params,
-          "typing names the connection and what was typed",
-        ),
-        {},
-      ),
-    [GATEWAY_METHOD.TERMINALS_RESIZE]: (params) =>
-      Effect.as(
-        readParams(
-          terminalResizeParamsSchema,
-          params,
-          "a resize names the connection and the terminal's size",
-        ),
-        {},
-      ),
-    [GATEWAY_METHOD.TERMINALS_ACK]: (params) =>
-      Effect.as(
-        readParams(
-          terminalAckParamsSchema,
-          params,
-          "an ack names the connection and the bytes written",
-        ),
-        {},
-      ),
     [GATEWAY_METHOD.TERMINALS_DISCONNECT]: (params) =>
       Effect.gen(function* () {
         const { connectionId } = yield* readParams(

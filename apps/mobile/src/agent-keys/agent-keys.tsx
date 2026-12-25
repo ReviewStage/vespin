@@ -34,6 +34,7 @@ import {
   ListSection,
   LoadingRow,
   NoteRow,
+  useMinute,
 } from "@repo/ui-native";
 import { useQuery } from "@tanstack/react-query";
 import { useRouter } from "expo-router";
@@ -128,7 +129,7 @@ function HarnessSection({
   readonly onRemove: (removal: Removal) => void;
 }) {
   const router = useRouter();
-  const now = Date.now();
+  const now = useMinute();
   const plans = plansOf(answer, provider);
   const names = planNamesOf(provider, plans);
 

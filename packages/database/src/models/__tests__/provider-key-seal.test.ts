@@ -3,6 +3,7 @@ import { PROVIDER_KEY_KIND, PROVIDER_KEY_PROVIDER } from "@repo/features/provide
 import { Redacted, Result } from "effect";
 import { test } from "vitest";
 import {
+  KEY_RING_FAULT,
   type KeyRing,
   openGitHubToken,
   openProviderKey,
@@ -40,6 +41,12 @@ function opened(result: Result.Result<Redacted.Redacted<string>, string>): strin
 
   return Redacted.value(result.success);
 }
+
+test("a ring that is unset or names no key is empty", () => {
+  for (const value of [undefined, Redacted.make(""), Redacted.make(" , ")]) {
+    assert.deepEqual(parseKeyRing(value), Result.fail(KEY_RING_FAULT.EMPTY));
+  }
+});
 
 test("a seal opens as the key it sealed for the owner it was made for, and holds none of it in the clear", () => {
   const one = ring(`1:${KEK.ONE}`);

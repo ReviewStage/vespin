@@ -147,6 +147,12 @@ export function chatColumnsOf(table: { readonly [Key in keyof InboxMessageColumn
 
 export const chatColumns = chatColumnsOf(inboxMessage);
 
+export const SHOWN_AUTHOR_USER_ID = sql<
+  string | null
+>`case when ${inboxMessage.slackAuthor} is null then ${inboxMessage.userId} end`;
+
+export const SLACK_AUTHOR_NAME = sql<string | null>`${inboxMessage.slackAuthor} ->> 'name'`;
+
 export const CHAT_AUTHOR_STORED = {
   [MANAGER_CHAT_AUTHOR.PERSON]: INBOX_MESSAGE_AUTHOR.MEMBER,
   [MANAGER_CHAT_AUTHOR.AGENT]: INBOX_MESSAGE_AUTHOR.AGENT,

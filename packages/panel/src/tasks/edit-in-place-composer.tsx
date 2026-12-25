@@ -2,7 +2,6 @@ import { REWIND_WORDS } from "@repo/features/agent-rewind-model";
 import { AGENT_STATUS } from "@repo/features/agent-wire";
 import { CHAT_EDIT_WORDS } from "@repo/features/manager-chat-view";
 import { BUTTON_VARIANT, Button } from "@repo/ui";
-import { ReplayUnmask } from "@repo/ui/session-replay-marks";
 import type { ReactNode } from "react";
 import { AgentComposer, type ComposerAnswer, type ComposerWords } from "./agent-composer.js";
 import type { SkillSource } from "./skill-picker.js";
@@ -63,7 +62,7 @@ export function EditInPlaceComposer({
       onLeave={onCancel}
       beforeSend={() => (
         <Button variant={BUTTON_VARIANT.QUIET} onClick={onCancel}>
-          <ReplayUnmask>{CHAT_EDIT_WORDS.CANCEL}</ReplayUnmask>
+          {CHAT_EDIT_WORDS.CANCEL}
         </Button>
       )}
     />

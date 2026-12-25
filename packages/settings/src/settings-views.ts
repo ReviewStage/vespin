@@ -10,10 +10,6 @@ import { matchesTokens } from "@repo/features/search-tokens";
 import {
   APP_SETTING_SCHEMA,
   type AppSettingField,
-  type Experiment,
-  type ExperimentChoices,
-  experimentOn,
-  isWorkspaceExperiment,
   SETTING_SECTION,
   SETTINGS_PAGE as SETTINGS_VIEW,
   type SettingSection,
@@ -85,27 +81,6 @@ export const PREFERENCES_SECTION_HEAD = {
 export const TOUCH_GIT_FIELDS = [
   APP_SETTING_SCHEMA.commitAuthor.field,
 ] as const satisfies readonly AppSettingField[];
-
-const PAGE_EXPERIMENT: Partial<Record<SettingsView, Experiment>> = {};
-
-export function settingsPageExperimentStands(
-  view: SettingsView,
-  experiments: ExperimentChoices,
-): boolean {
-  const experiment = PAGE_EXPERIMENT[view];
-
-  return experiment === undefined || experimentOn(experiments, experiment);
-}
-
-export function settingsPageWaitsOnWorkspaces(view: SettingsView): boolean {
-  const experiment = PAGE_EXPERIMENT[view];
-
-  return experiment !== undefined && isWorkspaceExperiment(experiment);
-}
-
-export function experimentPages(experiment: Experiment): readonly SettingsView[] {
-  return SETTINGS_PAGE_LIST.filter((view) => PAGE_EXPERIMENT[view] === experiment);
-}
 
 const FOLDED_PAGE = {
   APPEARANCE: "appearance",

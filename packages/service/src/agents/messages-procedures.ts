@@ -1,5 +1,6 @@
 import { middlewareGen } from "@orpc/experimental-effect";
 import { ORPCError } from "@orpc/server";
+import type { MemberDatabase } from "@repo/database/core/scoped-db";
 import { readQueuedSendKeyHolder } from "@repo/database/models/agent-queue-store";
 import { type Agent, readAgent, readVisibleAgent } from "@repo/database/models/agent-store";
 import { childTitlesOf } from "@repo/database/models/child-titles";
@@ -56,6 +57,7 @@ import { MANAGER_CHAT_AUTHOR } from "@repo/features/manager-chat-live";
 import { managerChatReadingAskedOf } from "@repo/features/manager-chat-reading-wire";
 import { AGENT_LINE_PREVIEW_API_VERSION, QUOTE_PLACE } from "@repo/features/message-preview-wire";
 import { PROVIDER_KEY_KIND } from "@repo/features/provider-key-wire";
+import { failureKind } from "@repo/runtime/effect";
 import { isRecord } from "@repo/wire";
 import { readEither } from "@repo/wire/effect";
 import { DateTime, Effect, Option, Result, Schema } from "effect";
@@ -82,8 +84,11 @@ import { accountMiddleware, type HostedContext, heldReadMiddleware, hosted } fro
 import { pushThreadSettled } from "../push/inbox-pushes.js";
 import {
   editChatAnswerInSlack,
+  editMemberMessageInSlack,
   mirrorChatReactionToSlack,
+  postChatAnswerToSlack,
   postMemberChatReplyToSlack,
+  redrawChatAskInSlack,
 } from "../slack/slack-chat-mirror.js";
 import { presignClientUpload } from "../storage/client-uploads.js";
 import { commentLineMetadata } from "../tasks/comment-ask.js";
@@ -296,7 +301,7 @@ function olderAnswer(older: TranscriptOlder, cut: boolean): AgentOlderAnswer {
 }
 
 const chatMessageIdOf = /* @__PURE__ */ Effect.fnUntraced(function* (
-  userId: string,
+  db: MemberDatabase,
   agentId: string,
   clientKey: string,
   sent: { readonly outcome: SteerWritten["outcome"]; readonly minted: string },
@@ -304,7 +309,7 @@ const chatMessageIdOf = /* @__PURE__ */ Effect.fnUntraced(function* (
   if (sent.outcome !== STEER_OUTCOME.REPEATED) return sent.minted;
 
   const landed = yield* hostedStoreOrUnavailable(
-    readManagerChatMessageByKey(userId, agentId, clientKey),
+    readManagerChatMessageByKey(db, agentId, clientKey),
   );
 
   if (Option.isNone(landed)) return yield* Effect.fail(HOSTED_REFUSAL.INVALID_REQUEST);
@@ -313,23 +318,23 @@ const chatMessageIdOf = /* @__PURE__ */ Effect.fnUntraced(function* (
 });
 
 const chatIdHeldByNoOther = /* @__PURE__ */ Effect.fnUntraced(function* (
-  userId: string,
+  db: MemberDatabase,
   agentId: string,
   id: string,
 ) {
   const sentBy = (message: ManagerChatMessage) =>
-    message.authorKind === MANAGER_CHAT_AUTHOR.PERSON && message.authorUserId === userId;
+    message.authorKind === MANAGER_CHAT_AUTHOR.PERSON && message.authorUserId === db.userId;
 
   yield* ownRowOfClientId(
     hostedStoreOrUnavailable(readQueuedSendKeyHolder(agentId, id)),
-    (queued) => queued.userId === userId && queued.chatId === id,
+    (queued) => queued.userId === db.userId && queued.chatId === id,
   );
   yield* ownRowOfClientId(
-    hostedStoreOrUnavailable(readManagerChatMessage(userId, agentId, id)),
+    hostedStoreOrUnavailable(readManagerChatMessage(db, agentId, id)),
     sentBy,
   );
   yield* ownRowOfClientId(
-    hostedStoreOrUnavailable(readManagerChatMessageByKey(userId, agentId, id)),
+    hostedStoreOrUnavailable(readManagerChatMessageByKey(db, agentId, id)),
     (message) => sentBy(message) && message.id === id,
   );
   yield* ownRowOfClientId(hostedStoreOrUnavailable(readInboxMessageHolder(id)), () => false);
@@ -362,7 +367,7 @@ const markedByChatThenRow = <Outcome extends { readonly status: string }, E, R>(
 
 const itemMessageEdit = /* @__PURE__ */ Effect.fnUntraced(function* (
   writer: Effect.Effect<StoreWriter>,
-  userId: string,
+  db: MemberDatabase,
   agent: Agent,
   edit: {
     readonly messageId: string;
@@ -374,7 +379,7 @@ const itemMessageEdit = /* @__PURE__ */ Effect.fnUntraced(function* (
   const { messageId, text, answers, clientKey } = edit;
 
   const found = yield* hostedStoreOrUnavailable(
-    editInboxMessage(userId, { agentId: agent.id, messageId, text, answers }),
+    editInboxMessage(db, { agentId: agent.id, messageId, text, answers }),
   );
 
   if (Option.isNone(found)) return yield* Effect.fail(HOSTED_REFUSAL.NOT_FOUND);
@@ -386,12 +391,23 @@ const itemMessageEdit = /* @__PURE__ */ Effect.fnUntraced(function* (
     case INBOX_MESSAGE_EDIT.SAME:
       return { changed: false };
     case INBOX_MESSAGE_EDIT.CHANGED:
-      yield* steerMemberWords(writer, userId, agent, inboxEditLine(edited, clientKey)).pipe(
+      yield* steerMemberWords(writer, db.userId, agent, inboxEditLine(edited, clientKey)).pipe(
         Effect.onError(() =>
           undoInboxMessageEdit(edited).pipe(Effect.tapError(logStoreFailure), Effect.ignore),
         ),
       );
       yield* afterResponse("an answer's Slack edit", editChatAnswerInSlack(messageId));
+
+      if (edited.resolve !== undefined) {
+        yield* afterResponse(
+          "an edited resolve's Slack post",
+          redrawChatAskInSlack(edited.resolve.itemId),
+        );
+        yield* afterResponse(
+          "an edited resolve's Slack answer",
+          postChatAnswerToSlack(edited.resolve.itemId),
+        );
+      }
 
       return { changed: true };
   }
@@ -574,7 +590,7 @@ const chatSendProcedure = (deps: MessagesProcedureDeps) =>
       const words = handed === undefined ? typed : { ...typed, attachments: handed };
       const sender = { kind: MESSAGE_SENDER.MEMBER, userId: context.userId } as const;
 
-      if (id !== undefined) yield* chatIdHeldByNoOther(context.userId, agent.id, id);
+      if (id !== undefined) yield* chatIdHeldByNoOther(context.db, agent.id, id);
 
       const chat = yield* chatOfLine(context.userId, agent, { sender }, threadRoot, id);
 
@@ -588,11 +604,11 @@ const chatSendProcedure = (deps: MessagesProcedureDeps) =>
         retry === true,
       );
 
-      if (id !== undefined) yield* chatIdHeldByNoOther(context.userId, agent.id, id);
+      if (id !== undefined) yield* chatIdHeldByNoOther(context.db, agent.id, id);
 
       yield* clearSentDraft(context.userId, agent.organizationId, clearsDraft);
 
-      const messageId = yield* chatMessageIdOf(context.userId, agent.id, words.clientKey, {
+      const messageId = yield* chatMessageIdOf(context.db, agent.id, words.clientKey, {
         outcome,
         minted: chat.id,
       });
@@ -841,7 +857,7 @@ const chatEditProcedure = (deps: MessagesProcedureDeps) =>
     .use(accountMiddleware(deps.seams.resolveUserId))
     .use(tooLongMiddleware)
     .chatEdit.effect(function* ({ input, context }) {
-      const { userId } = context;
+      const { userId, db } = context;
       const { agent } = yield* reachedAgent(userId, input.params.id);
       const { text, clientKey, answers } = input.body;
       const named = input.params.message;
@@ -849,12 +865,12 @@ const chatEditProcedure = (deps: MessagesProcedureDeps) =>
       const standing =
         agent.kind === AGENT_KIND.MANAGER
           ? Option.getOrUndefined(
-              yield* hostedStoreOrUnavailable(readManagerChatMessage(userId, agent.id, named)),
+              yield* hostedStoreOrUnavailable(readManagerChatMessage(db, agent.id, named)),
             )
           : undefined;
 
       if (standing === undefined && isRowId(named)) {
-        return yield* itemMessageEdit(deps.writer, userId, agent, {
+        return yield* itemMessageEdit(deps.writer, db, agent, {
           messageId: named,
           text,
           answers,
@@ -869,7 +885,7 @@ const chatEditProcedure = (deps: MessagesProcedureDeps) =>
       }
 
       if (standing.inboxMessageId !== null) {
-        return yield* itemMessageEdit(deps.writer, userId, agent, {
+        return yield* itemMessageEdit(deps.writer, db, agent, {
           messageId: standing.inboxMessageId,
           text,
           answers,
@@ -884,7 +900,7 @@ const chatEditProcedure = (deps: MessagesProcedureDeps) =>
       yield* steerMemberWords(deps.writer, userId, agent, chatEditLine(standing, text, clientKey));
 
       const edited = yield* hostedStoreOrUnavailable(
-        editManagerChatMessage(userId, {
+        editManagerChatMessage(db, {
           agentId: agent.id,
           messageId: standing.id,
           text,
@@ -894,6 +910,12 @@ const chatEditProcedure = (deps: MessagesProcedureDeps) =>
 
       if (Option.isNone(edited)) return yield* Effect.fail(HOSTED_REFUSAL.NOT_FOUND);
 
+      const { id: chatId, ...message } = edited.value;
+      yield* afterResponse(
+        "a chat message's Slack edit",
+        editMemberMessageInSlack(agent, { chatId, ...message }),
+      );
+
       return { changed: true };
     });
 
@@ -901,13 +923,13 @@ const chatThreadDeleteProcedure = (deps: MessagesProcedureDeps) =>
   hosted.messages
     .use(accountMiddleware(deps.seams.resolveUserId))
     .chatThreadDelete.effect(function* ({ input, context }) {
-      const { userId } = context;
+      const { userId, db } = context;
       const { agent } = yield* reachedAgent(userId, input.params.id);
 
       if (agent.kind !== AGENT_KIND.MANAGER) return yield* Effect.fail(HOSTED_REFUSAL.NOT_FOUND);
 
       const root = yield* hostedStoreOrUnavailable(
-        readManagerChatMessage(userId, agent.id, input.params.message),
+        readManagerChatMessage(db, agent.id, input.params.message),
       );
 
       if (Option.isNone(root) || root.value.threadRoot !== null) {
@@ -923,7 +945,7 @@ const chatThreadDeleteProcedure = (deps: MessagesProcedureDeps) =>
       }
 
       const deleted = yield* hostedStoreOrUnavailable(
-        deleteOwnManagerChatThread(userId, agent.id, root.value.id),
+        deleteOwnManagerChatThread(db, agent.id, root.value.id),
       );
 
       if (Option.isNone(deleted)) return { deleted: false };
@@ -948,7 +970,13 @@ const chatThreadDeleteProcedure = (deps: MessagesProcedureDeps) =>
         userId,
         agent,
         chatThreadDeleteLine(root.value, input.body.clientKey),
-      ).pipe(Effect.ignore);
+      ).pipe(
+        Effect.catch((failure) =>
+          Effect.logWarning(
+            `an agent was not told its chat thread was deleted: ${failureKind(failure)}`,
+          ).pipe(Effect.annotateLogs({ agentId: agent.id })),
+        ),
+      );
 
       return { deleted: true };
     });

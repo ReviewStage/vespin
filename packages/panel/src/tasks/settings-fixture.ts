@@ -66,7 +66,7 @@ import { PRODUCT_NAME } from "@repo/features/product-name";
 import { PROVIDER_KEY_KIND, PROVIDER_KEY_STATUS } from "@repo/features/provider-key-wire";
 import { SENT_PLACE } from "@repo/features/sent-wire";
 import { parseSkillPaste } from "@repo/features/skill-paste";
-import type { WorkspaceSlackBot } from "@repo/features/slack-bot-wire";
+import type { WorkspaceSlackBot, WorkspaceSlackBotChannels } from "@repo/features/slack-bot-wire";
 import {
   SLACK_MANAGER_APP_FAILURE,
   SLACK_MANAGER_APP_ROW_STATE,
@@ -123,7 +123,7 @@ import { NOTIFICATIONS_STATUS } from "@repo/settings/settings-controls";
 import { SETTINGS_VIEW, type SettingsLink } from "@repo/settings/settings-views";
 import { fixtureAdminRead } from "../admin/admin-fixture.js";
 import { appStateQuery } from "../use-app-state.js";
-import { FIXTURE_MANAGER_ID } from "./automations-fixture.js";
+import { FIXTURE_MANAGER_ID, stagedAutomationRunsDaily } from "./automations-fixture.js";
 import { fixtureClient } from "./tasks-fixture-loader.js";
 
 const NOW = Date.parse("2026-10-24T09:00:00Z");
@@ -757,14 +757,24 @@ const MEMORIES: readonly MemorySummary[] = [
   ),
 ];
 
-const ACME_REPOSITORIES = ["vespin", "web", "api"].map((name, index) => ({
-  owner: LIVED_IN_ORG,
-  name,
-  fullName: `${LIVED_IN_ORG}/${name}`,
-  defaultBranch: "main",
-  private: true,
-  updatedAt: Date.parse("2026-10-06T11:00:00Z") - index * 86_400_000,
-}));
+function acmeRepository(name: string, daysAgo: number) {
+  return {
+    owner: LIVED_IN_ORG,
+    name,
+    fullName: `${LIVED_IN_ORG}/${name}`,
+    defaultBranch: "main",
+    private: true,
+    updatedAt: Date.parse("2026-10-06T11:00:00Z") - daysAgo * DAY,
+  };
+}
+
+const ACME_REPOSITORIES = [
+  acmeRepository("vespin", 0),
+  acmeRepository("web", 1),
+  acmeRepository("api", 2),
+];
+
+const ACME_UNCHECKED = [acmeRepository("docs", 3), acmeRepository("infra", 4)];
 
 let slackMemberConnected = true;
 
@@ -772,6 +782,27 @@ const acmeSlackBot: WorkspaceSlackBot = {
   configured: true,
   team: { id: "T0STAGE", name: "Stage" },
   notifications: true,
+};
+
+const acmeSlackChannels: WorkspaceSlackBotChannels = {
+  channels: [
+    "alerts",
+    "announcements",
+    "code-review",
+    "customer-love",
+    "customers",
+    "engineering",
+    "feedback",
+    "general",
+    "incidents",
+    "releases",
+    "support",
+  ].map((name, index) => ({
+    id: `C0FIXTURE${index}`,
+    name,
+    private: false,
+    joined: index % 3 === 0,
+  })),
 };
 
 let acmeVariables: readonly WorkspaceVariable[] = [
@@ -1630,6 +1661,8 @@ const ANSWERS: StagedAnswers = {
     stagedTokensAnswer(stagedRange(asked), asked.userId, asked.provider),
   [ACT_KIND.WORKSPACE_BILLING_ACTIVITY]: (asked) =>
     stagedActivityAnswer(stagedRange(asked), asked.userId),
+  [ACT_KIND.AUTOMATIONS_RUNS_DAILY]: (asked) => stagedAutomationRunsDaily(asked),
+  [ACT_KIND.WORKSPACE_SLACK_CHANNELS_READ]: () => acmeSlackChannels,
   [ACT_KIND.WORKSPACE_SANDBOX_SIZE_READ]: () => acmeSandboxSize,
   [ACT_KIND.WORKSPACE_SANDBOX_SIZE_PUT]: ({ vcpus }) => {
     acmeSandboxSize = { ...acmeSandboxSize, vcpus };
@@ -1846,6 +1879,7 @@ const STAGED_REPOSITORIES: AppRepositoryLists = Object.fromEntries(
       rows: {
         installed: true,
         repositories: workspace === WORKSPACE.STAGE ? ACME_REPOSITORIES : [],
+        unchecked: workspace === WORKSPACE.STAGE ? ACME_UNCHECKED : [],
         installationUrl: "https://github.com/apps/vespin-agent/installations/new",
       },
     },

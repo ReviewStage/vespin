@@ -1,4 +1,5 @@
 import type { DatabaseServices, StoreFailure } from "@repo/database/core/query";
+import { memberDb } from "@repo/database/core/scoped-db";
 import { readAgent } from "@repo/database/models/agent-store";
 import {
   readTask,
@@ -55,12 +56,11 @@ import {
   textChunkFrom,
 } from "./agent-tools.js";
 import {
-  answerReachOf,
-  answers,
+  answerableTaskIds,
   onPrivateSide,
   privateToAnother,
-  REACHED_ROW,
   taskWriteRefusal,
+  viewerOf,
 } from "./answer-reach.js";
 import { calledId } from "./called-id.js";
 import {
@@ -93,6 +93,7 @@ export const READ_TASK_REFUSAL = {
   NO_TASK:
     "Not read: no task of your workspace has that id or key; " +
     `${AGENT_TOOL.LIST_TASKS} names them.`,
+  STORE: "Not read: the task could not be read just now. The call may be made again.",
 } as const;
 
 export function readTaskOtherPrefixRefusal(miss: { prefix: string; key: string }): string {
@@ -170,28 +171,17 @@ export function runReadTask(
 
       if (Result.isFailure(taskId)) return readTaskMissRefusal(taskId.failure);
 
-      const stored = yield* readTask(userId, taskId.success);
+      const stored = yield* readTask(yield* memberDb(userId), taskId.success);
 
       if (Option.isNone(stored) || stored.value.task.workspaceId !== workspace.value) {
         return agentToolRejected(READ_TASK_REFUSAL.NO_TASK);
       }
 
-      const { task, ownerId, githubAccess, isPrivate, privateManagerId, text, saved, brief } =
-        stored.value;
+      const { task, text, saved, brief } = stored.value;
 
-      const reach = answerReachOf(callerAgent(call.caller));
+      const viewer = viewerOf(callerAgent(call.caller));
 
-      const reached = {
-        kind: REACHED_ROW.TASK,
-        id: task.id,
-        githubAccess,
-        ownerId,
-        repository: task.repository,
-        isPrivate,
-        privateManagerId,
-      };
-
-      if (!answers(reach, reached)) {
+      if (!(yield* answerableTaskIds(viewer, [task.id])).has(task.id)) {
         return agentToolRejected(READ_TASK_REFUSAL.NO_TASK);
       }
 
@@ -203,7 +193,7 @@ export function runReadTask(
         DESCRIPTION_TEXT_READ_CHARS,
       );
 
-      const blocks = yield* taskBlockReadings(userId, task, reach);
+      const blocks = yield* taskBlockReadings(userId, task, viewer);
 
       const followers = yield* followerReadingsOf(userId, [task.id]);
       const managers = yield* answerableManagersOf(call.caller, [task]);
@@ -225,6 +215,7 @@ export function runReadTask(
         description: { ...description, saved },
       };
     }),
+    READ_TASK_REFUSAL.STORE,
   );
 }
 
@@ -282,6 +273,10 @@ export const CREATE_TASK_REFUSAL = {
     `${TASK_CREATE_RELATION_KIND.SUB_TASK_OF}, subTaskIds for ${TASK_CREATE_RELATION_KIND.PARENT_OF}, ` +
     `blockedBy for ${TASK_CREATE_RELATION_KIND.BLOCKED_BY}, or blocks for ` +
     `${TASK_CREATE_RELATION_KIND.BLOCKS}, and call again.`,
+  ID_TAKEN:
+    "Not made: the id this call gives its task is already taken, and the same call again takes " +
+    "the same id; change the name or description and call again.",
+  STORE: "Not run: the task could not be saved just now. The call may be made again.",
 } as const;
 
 const CREATE_TASK_FIELDS_BEFORE = {
@@ -527,7 +522,7 @@ const madeRefusal =
       Match.tag("TaskRelationUnreached", "TaskBlockSelf", "TaskBlockAcrossWorkspaces", () =>
         Effect.succeed(CREATE_TASK_REFUSAL.NO_RELATED),
       ),
-      Match.tag("TaskIdTaken", () => Effect.succeed(AGENT_TOOL_REFUSAL.STORE)),
+      Match.tag("TaskIdTaken", () => Effect.succeed(CREATE_TASK_REFUSAL.ID_TAKEN)),
       Match.orElse((store): Effect.Effect<string, StoreFailure> => Effect.fail(store)),
     );
   };
@@ -555,7 +550,7 @@ const managerAskedOf = (
     if (Predicate.isString(named)) {
       const manager = yield* readAgent(callerUserId(call.caller), named);
 
-      return Option.exists(manager, (found) => privateToAnother(answerReachOf(agent), found))
+      return Option.exists(manager, (found) => privateToAnother(viewerOf(agent), found))
         ? Result.fail(CREATE_TASK_REFUSAL.NOT_MANAGER)
         : Result.succeed(named);
     }
@@ -641,7 +636,7 @@ export function runCreateTask(
       const id = calledId(userId, call.clientKey);
       const naming = yield* workspaceNamingOf(userId, workspace.value);
 
-      const before = yield* readTask(userId, id);
+      const before = yield* readTask(yield* memberDb(userId), id);
 
       if (Option.isSome(before) && before.value.task.workspaceId === workspace.value) {
         const managers = yield* answerableManagersOf(call.caller, [before.value.task]);
@@ -659,8 +654,7 @@ export function runCreateTask(
         parentTaskId === undefined
           ? undefined
           : yield* taskWriteRefusal(
-              answerReachOf(callerAgent(call.caller)),
-              userId,
+              viewerOf(callerAgent(call.caller)),
               parentTaskId,
               CREATE_TASK_REFUSAL.NO_PARENT,
             );
@@ -683,7 +677,7 @@ export function runCreateTask(
       const fromMessage = fromMessageOfCause(cause.success);
 
       const made = yield* createTaskAsked(
-        userId,
+        yield* memberDb(userId),
         {
           id,
           organizationId: workspace.value,
@@ -714,5 +708,6 @@ export function runCreateTask(
 
       return createdAnswer(made, { ...naming, managers });
     }),
+    CREATE_TASK_REFUSAL.STORE,
   );
 }

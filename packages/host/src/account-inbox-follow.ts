@@ -31,7 +31,7 @@ import {
 } from "./inbox-collections.js";
 import { answeredCollection, rowsOf } from "./live-collection.js";
 import {
-  confirmWrite,
+  confirmationOf,
   firstRead,
   followTakingRows,
   LIVE_STATE,
@@ -52,7 +52,7 @@ type AnsweredPart = Exclude<
 
 const ACCOUNT_INBOX_ROWS_A_SLICE = 250;
 
-const ACCOUNT_INBOX_ROWS = liveRowsInSlices(ACCOUNT_INBOX_READ.parts, ACCOUNT_INBOX_ROWS_A_SLICE);
+const ACCOUNT_INBOX_ROWS = liveRowsInSlices(ACCOUNT_INBOX_READ, ACCOUNT_INBOX_ROWS_A_SLICE);
 
 type AccountInboxState = LiveState<{
   readonly answer: AccountInboxAnswer;
@@ -315,11 +315,7 @@ function standingInboxes(
         } = {
           kept: ephemeral(NOT_KEPT.HOLDER),
           redraw: () => Effect.asVoid(drawn),
-          confirmation: () => {
-            const handed = wait;
-
-            return handed === undefined ? undefined : (txid) => confirmWrite(handed, txid);
-          },
+          confirmation: () => confirmationOf(wait),
           beside: {
             shows: lists,
             take: (change) => {

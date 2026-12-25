@@ -20,7 +20,6 @@ import {
   MANAGER_CHAT_REACTION_FACES,
 } from "@repo/features/manager-chat-view";
 import type { ManagerFace } from "@repo/features/manager-face";
-import { FAILURE_SURFACE, failureAboutOf } from "@repo/features/shown-failure";
 import { ACT_KIND } from "@repo/host/acts";
 import {
   BUTTON_SIZE,
@@ -43,7 +42,6 @@ import {
   SOMEONE_REASON,
 } from "@repo/ui/actor-model";
 import { SmilePlusIcon } from "@repo/ui/icons";
-import { ReplayUnmask } from "@repo/ui/session-replay-marks";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { type ReactNode, type RefObject, useCallback, useRef, useState } from "react";
 import { pressMutation } from "../act-mutations.js";
@@ -67,7 +65,10 @@ function reactedTo(message: ManagerChatLiveMessage, kind: string): boolean {
 
 export function useChatReact(agentId: string): ChatReact {
   const client = useQueryClient();
-  const { mutateAsync: react } = useMutation(pressMutation(ACT_KIND.AGENTS_CHAT_REACT));
+
+  const { mutateAsync: react } = useMutation(
+    pressMutation(ACT_KIND.AGENTS_CHAT_REACT, { words: () => CHAT_REACTION_REFUSED_WORDS }),
+  );
 
   return useCallback(
     (press: ManagerChatReactionPress) => {
@@ -81,22 +82,7 @@ export function useChatReact(agentId: string): ChatReact {
       const { emoji, ...reaction } = press;
 
       react(emoji === undefined ? { agentId, ...reaction } : { agentId, ...reaction, emoji }).then(
-        (answer) => {
-          if ("failure" in answer) {
-            showToast({
-              words: CHAT_REACTION_REFUSED_WORDS,
-              tone: STATUS_TONE.DANGER,
-              failure: {
-                surface: FAILURE_SURFACE.ACT,
-                act: ACT_KIND.AGENTS_CHAT_REACT,
-                cause: answer,
-                about: failureAboutOf({ agentId }),
-              },
-            });
-          }
-
-          resolve();
-        },
+        () => resolve(),
         () => resolve(),
       );
     },
@@ -156,24 +142,22 @@ function ReactionEmojiPicker({
   const emoji = useEmojiGroups();
 
   return (
-    <ReplayUnmask>
-      <IconPicker
-        searchLabel={CHAT_REACTION_PICKER_WORDS.SEARCH}
-        search={search}
+    <IconPicker
+      searchLabel={CHAT_REACTION_PICKER_WORDS.SEARCH}
+      search={search}
+      query={query}
+      onQuery={setQuery}
+      legend={CHAT_REACTION_PICKER_WORDS.LEGEND}
+    >
+      <IconPickerEmoji
+        groups={emoji.data}
+        failed={emoji.isError}
         query={query}
-        onQuery={setQuery}
-        legend={CHAT_REACTION_PICKER_WORDS.LEGEND}
-      >
-        <IconPickerEmoji
-          groups={emoji.data}
-          failed={emoji.isError}
-          query={query}
-          chosen={undefined}
-          onEmoji={onEmoji}
-          lead={QUICK}
-        />
-      </IconPicker>
-    </ReplayUnmask>
+        chosen={undefined}
+        onEmoji={onEmoji}
+        lead={QUICK}
+      />
+    </IconPicker>
   );
 }
 

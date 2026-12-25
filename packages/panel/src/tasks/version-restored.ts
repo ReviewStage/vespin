@@ -5,7 +5,7 @@ import { STATUS_TONE } from "@repo/ui";
 import { GLYPH } from "@repo/ui/icons";
 import type { Kept } from "../act.js";
 import type { ToastNotice } from "../toast.js";
-import { TOAST_ONLY_UNDO, toastOnlyUndo, type UndoWrite } from "../undo-stack.js";
+import { toastOnlyUndo, type UndoWrite } from "../undo-stack.js";
 
 export const VERSION_RESTORE = {
   words: VERSION_HISTORY_WORDS.RESTORED,
@@ -22,7 +22,6 @@ export function sayRestored(
 ): void {
   if (undo === undefined) {
     toast({
-      replayUnmasked: true,
       words: VERSION_RESTORE.words,
       tone: STATUS_TONE.COMPLETE,
       glyph: GLYPH.HISTORY,
@@ -33,13 +32,12 @@ export function sayRestored(
 
   toast({
     glyph: GLYPH.HISTORY,
-    ...toastOnlyUndo(TOAST_ONLY_UNDO.VERSION_RESTORE, VERSION_RESTORE.words, () => {
+    ...toastOnlyUndo(VERSION_RESTORE.words, () => {
       undo().then((undone) => {
         const words = VERSION_RESTORE.refused(undone);
 
         if (words === undefined || undone.kept) return;
         toast({
-          replayUnmasked: true,
           words,
           failure: { surface: VERSION_RESTORE.surface, cause: undone.cause },
           tone: STATUS_TONE.DANGER,

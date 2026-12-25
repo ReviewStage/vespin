@@ -18,9 +18,10 @@ import {
   LAYOUT_ELEMENT,
 } from "@repo/ui";
 import { memo, type ReactNode, useMemo, useState } from "react";
+import { uploadPreviewUrl } from "../attachment-upload.js";
 import { AttachmentViewer, type ViewerAction } from "./attachment-viewer.js";
 import { FileTypeIcon } from "./file-type-icon.js";
-import { useMediaCommentCounts } from "./media-comment-counts.js";
+import { type MediaCommentCount, useMediaCommentCounts } from "./media-comment-counts.js";
 import { useOpenOnPictureAsk } from "./page-section-ask.js";
 
 const BOX_CHIPS = new WeakMap<MessageAttachment, FileChip>();
@@ -34,8 +35,9 @@ export function attachmentChips(attachments: readonly MessageAttachment[]): File
     const chip = {
       name: file.name,
       mediaType: file.mediaType,
-      url:
-        isUploadedAttachment(file) || file.data === ""
+      url: isUploadedAttachment(file)
+        ? uploadPreviewUrl(file)
+        : file.data === ""
           ? ""
           : `data:${file.mediaType};base64,${file.data}`,
     };
@@ -57,13 +59,15 @@ function wordsOf(base64: string): string | undefined {
 function FileChipOf({
   file,
   onOpen,
+  onOpenComments,
   uploading = false,
-  openComments,
+  comments,
 }: {
   file: FileChip;
-  onOpen: (() => void) | undefined;
+  onOpen: () => void;
+  onOpenComments: () => void;
   uploading?: boolean;
-  openComments?: number | undefined;
+  comments: MediaCommentCount | undefined;
 }): React.JSX.Element {
   const base64 = chipBase64(file);
   const view = base64 === "" ? ATTACHMENT_VIEW.OTHER : attachmentView(file);
@@ -83,7 +87,9 @@ function FileChipOf({
       peek={text === undefined ? undefined : peekOf(text)}
       onOpen={base64 === "" ? undefined : onOpen}
       state={uploading ? ATTACHMENT_CHIP_STATE.UPLOADING : ATTACHMENT_CHIP_STATE.READY}
-      openComments={thumbnail ? openComments : undefined}
+      openComments={base64 === "" ? undefined : comments?.open}
+      unreadComments={comments?.unread}
+      onOpenComments={onOpenComments}
     />
   );
 }
@@ -105,8 +111,8 @@ export const AttachedFileChips = memo(function AttachedFileChips({
   const [commentsAsked, setCommentsAsked] = useState(false);
   const openable = files.filter((file) => chipBase64(file) !== "");
 
-  const open = (file: FileChip) => {
-    setCommentsAsked(false);
+  const open = (file: FileChip, withComments: boolean) => {
+    setCommentsAsked(withComments);
     setViewing(openable.indexOf(file));
   };
 
@@ -126,6 +132,7 @@ export const AttachedFileChips = memo(function AttachedFileChips({
         onClose={() => setViewing(undefined)}
         action={action}
         withComments={commentsAsked}
+        reviews
       />
     );
 
@@ -143,9 +150,10 @@ export const AttachedFileChips = memo(function AttachedFileChips({
         <FileChipOf
           key={`${String(index)}-${file.name}`}
           file={file}
-          onOpen={() => open(file)}
+          onOpen={() => open(file, false)}
+          onOpenComments={() => open(file, true)}
           uploading={uploading}
-          openComments={comments[index]?.open}
+          comments={comments[index]}
         />
       ))}
       {viewer}

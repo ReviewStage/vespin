@@ -1,15 +1,24 @@
 import assert from "node:assert/strict";
-import { it } from "@effect/vitest";
+import { expect, it } from "@effect/vitest";
+import {
+  readAgentPullRequests,
+  recordAgentPullRequests,
+} from "@repo/database/models/agent-pull-requests";
 import { updateAgentBranch } from "@repo/database/models/agent-store";
 import { getTestDB, joinWorkspace } from "@repo/database/testing";
 import { HOSTED_API_ERROR } from "@repo/features";
-import { agentOverviewConversationAnswerSchema } from "@repo/features/agent-wire";
+import {
+  agentOverviewConversationAnswerSchema,
+  agentPullRequestAnswerSchema,
+  PULL_REQUEST_STATE,
+} from "@repo/features/agent-wire";
 import { REACTION } from "@repo/features/pull-request-write-wire";
 import { Effect } from "effect";
 import { SERVER_EVENT } from "../events/server-events.js";
 import { HOSTED_HTTP_STATUS } from "../http/http.js";
 import {
   AGENT_OVERVIEW,
+  AGENT_PULL_REQUEST,
   AGENT_PULL_REQUEST_ACTION,
   AGENT_PULL_REQUEST_VIEWED,
   countedWith,
@@ -543,6 +552,37 @@ it.layer(getTestDB())("changing an agent's pull request", (it) => {
           refusal(HOSTED_HTTP_STATUS.BAD_REQUEST, HOSTED_API_ERROR.INVALID_REQUEST),
         );
         assert.deepEqual(calls, []);
+      }),
+  );
+
+  it.effect(
+    "a pull request whose stored row turns merged reads as merged on the next ask, with no wait",
+    () =>
+      Effect.gen(function* () {
+        const { owner, agent, ask } = yield* published({});
+
+        const stateRead = Effect.map(
+          ask(request(AGENT_PULL_REQUEST, owner, { id: agent.id })),
+          (answered) =>
+            readAnswer(agentPullRequestAnswerSchema, HOSTED_HTTP_STATUS.OK, answered).pullRequest
+              ?.state,
+        );
+
+        expect(yield* stateRead).toBe(PULL_REQUEST_STATE.OPEN);
+
+        const rows = yield* readAgentPullRequests(owner, agent.id);
+        yield* recordAgentPullRequests(
+          owner,
+          agent.id,
+          rows.map(({ repository, headBranch, pullRequest }) => ({
+            repository,
+            headBranch,
+            pullRequest: { ...pullRequest, state: PULL_REQUEST_STATE.MERGED },
+            failedChecks: [],
+          })),
+        );
+
+        expect(yield* stateRead).toBe(PULL_REQUEST_STATE.MERGED);
       }),
   );
 });

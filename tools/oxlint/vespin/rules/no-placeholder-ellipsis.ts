@@ -1,6 +1,6 @@
 import { defineRule, type ESTree } from "@oxlint/plugins";
 
-import { attributeName } from "../shared/jsx.ts";
+import { attributeName, keyName } from "../shared/jsx.ts";
 import { PLACEHOLDER_NAME, TRAILING_ELLIPSIS } from "../shared/placeholder-guard.ts";
 
 function endingsOf(node: ESTree.Node | null | undefined): readonly string[] {
@@ -14,14 +14,6 @@ function endingsOf(node: ESTree.Node | null | undefined): readonly string[] {
   if (node.type === "LogicalExpression") return [...endingsOf(node.left), ...endingsOf(node.right)];
   if (node.type === "AssignmentPattern") return endingsOf(node.right);
   return [];
-}
-
-function propertyName(property: { computed: boolean; key: ESTree.Node }): string | undefined {
-  if (property.computed) return undefined;
-  if (property.key.type === "Identifier") return property.key.name;
-  return property.key.type === "Literal" && typeof property.key.value === "string"
-    ? property.key.value
-    : undefined;
 }
 
 export const noPlaceholderEllipsisRule = defineRule({
@@ -48,7 +40,7 @@ export const noPlaceholderEllipsisRule = defineRule({
         if (attributeName(node) === PLACEHOLDER_NAME) check(node, node.value);
       },
       Property(node) {
-        if (propertyName(node) === PLACEHOLDER_NAME) check(node, node.value);
+        if (keyName(node) === PLACEHOLDER_NAME) check(node, node.value);
       },
     };
   },

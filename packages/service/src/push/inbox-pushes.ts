@@ -1,4 +1,5 @@
 import type { DatabaseServices, StoreFailure } from "@repo/database/core/query";
+import { memberDb } from "@repo/database/core/scoped-db";
 import { LATER_SUBJECT, type LaterSubjectKind } from "@repo/database/later-vocabulary";
 import {
   readUnreadManagerMessage,
@@ -31,7 +32,7 @@ import {
   readOverdueLaterReminders,
   takeDueLaterItems,
 } from "@repo/database/models/later-items";
-import { latestTurnsOf, turnSendersOf } from "@repo/database/models/message-reads";
+import { latestTurnOf, turnSendersOf } from "@repo/database/models/message-reads";
 import { readLastActive } from "@repo/database/models/presence-store";
 import { listPushDevices, type PushDevice } from "@repo/database/models/push-device-store";
 import { readTaskHeader } from "@repo/database/models/task-store";
@@ -271,7 +272,7 @@ function readTaskName(
 ): Effect.Effect<string | undefined, never, DatabaseServices> {
   if (taskId === null) return Effect.succeed(undefined);
 
-  return readTaskHeader(userId, taskId).pipe(
+  return Effect.flatMap(memberDb(userId), (db) => readTaskHeader(db, taskId)).pipe(
     Effect.map(Option.match({ onNone: () => undefined, onSome: (header) => header.name })),
     Effect.tapError(logStoreFailure),
     Effect.orElseSucceed(() => undefined),
@@ -417,7 +418,7 @@ function sendToDevices(
 
     if (Option.isNone(sender) || devices.length === 0) return;
     const now = yield* Clock.currentTimeMillis;
-    const badge = yield* inboxWaitingCount(userId, now);
+    const badge = yield* inboxWaitingCount(yield* memberDb(userId), now);
 
     yield* Effect.forEach(
       devices,
@@ -668,9 +669,7 @@ function suppressFailedTurn(
       if (!senders.has(MESSAGE_SENDER.MEMBER)) return true;
     }
 
-    const latest =
-      standing ??
-      (yield* latestTurnsOf(agent.userId, [agent.conversationId])).get(agent.conversationId);
+    const latest = standing ?? (yield* latestTurnOf(agent.userId, agent.conversationId));
 
     if (latest !== undefined && latest.id !== turnId) return true;
 
@@ -797,7 +796,7 @@ export function pushSettledTurn(
 
 function stillWaitingPost(userId: string, itemId: string) {
   return Effect.gen(function* () {
-    const stored = yield* readInboxItem(userId, itemId);
+    const stored = yield* readInboxItem(yield* memberDb(userId), itemId);
 
     if (Option.isNone(stored)) return Option.none<ThreadPushPost>();
     const { item } = stored.value;
@@ -809,7 +808,7 @@ function stillWaitingPost(userId: string, itemId: string) {
       (asks || item.unread === true);
 
     if (!waiting) return Option.none<ThreadPushPost>();
-    const home = yield* readInboxItemHome(userId, itemId);
+    const home = yield* readInboxItemHome(yield* memberDb(userId), itemId);
 
     return Option.map(home, ({ taskId, workspaceId }) => ({
       item,
@@ -826,9 +825,7 @@ function stillStandingTurn(userId: string, agentId: string, turnId: string) {
 
     if (Option.isNone(agent)) return Option.none<(badge: number) => MemberNotification>();
 
-    const latest = (yield* latestTurnsOf(agent.value.userId, [agent.value.conversationId])).get(
-      agent.value.conversationId,
-    );
+    const latest = yield* latestTurnOf(agent.value.userId, agent.value.conversationId);
 
     return latest?.id === turnId
       ? yield* turnNotification(agent.value, userId, latest, latest)
@@ -1010,7 +1007,7 @@ const messageReminder: ReminderOf = (userId, item) =>
     }
 
     if (itemId === null) return Option.none();
-    const home = yield* readInboxItemHome(userId, itemId);
+    const home = yield* readInboxItemHome(yield* memberDb(userId), itemId);
 
     if (Option.isNone(home)) return Option.none();
     const subtitle = yield* readContextSubtitle(userId, home.value.agentId, home.value.taskId);

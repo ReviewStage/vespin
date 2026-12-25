@@ -3,6 +3,7 @@ import { nativeTurnId, reasoningItemId } from "@repo/database/models/ids";
 import { connectionLostProviderOf, usageLimitAgentOf } from "@repo/features/agent-runtime-models";
 import { CLAUDE_CODE_UNRECORDED_TOOL, UNKNOWN_TOOL } from "@repo/features/agent-tools";
 import { integrationOfRemoteTool } from "@repo/features/integration-wire";
+import { failureKind } from "@repo/runtime/effect";
 import {
   isRecord,
   isWireString,
@@ -11,7 +12,7 @@ import {
   WireValueSchema,
 } from "@repo/wire";
 import type { ConnectionLostNotice, UsageLimitMove } from "@repo/wire/ui-messages";
-import { Option, Schema } from "effect";
+import { Effect, Schema } from "effect";
 import {
   addModelUsage,
   finishedSentencesOf,
@@ -121,16 +122,26 @@ const NativeProjectionSchema = Schema.Struct({
   keptAliveAt: Schema.optionalKey(Schema.Number),
   warm: Schema.optionalKey(Schema.Boolean),
   warmLaunch: Schema.optionalKey(Schema.Number),
+  attachedLaunch: Schema.optionalKey(Schema.Number),
 });
 
 export type NativeProjection = typeof NativeProjectionSchema.Type;
 
 const EMPTY_PROJECTION: NativeProjection = {};
 
-const readProjection = Schema.decodeUnknownOption(NativeProjectionSchema);
+const readProjection = Schema.decodeUnknownEffect(NativeProjectionSchema);
 
-export function heldProjection(saved: WireValue | null): NativeProjection {
-  return Option.getOrElse(readProjection(saved), () => EMPTY_PROJECTION);
+export function heldProjection(saved: WireValue | null): Effect.Effect<NativeProjection> {
+  if (saved === null) return Effect.succeed(EMPTY_PROJECTION);
+
+  return readProjection(saved).pipe(
+    Effect.catch((failure) =>
+      Effect.as(
+        Effect.logError(`a saved native projection did not decode: ${failureKind(failure)}`),
+        EMPTY_PROJECTION,
+      ),
+    ),
+  );
 }
 
 export function withTurnServers(
@@ -197,6 +208,28 @@ export function withCallAccounts(
 
     return moment;
   });
+}
+
+export function limitResetOrder(resets: {
+  readonly named: number | undefined;
+  readonly quota: number | undefined;
+  readonly documented: number | undefined;
+}): number | undefined {
+  return resets.named ?? resets.quota ?? resets.documented;
+}
+
+function reopened(turn: Turn): Turn {
+  const {
+    failure: _failure,
+    refusal: _refusal,
+    refusing: _refusing,
+    compactionFailed: _compaction,
+    limited: _limited,
+    waiting: _waiting,
+    ...kept
+  } = turn;
+
+  return { ...kept, retrying: true };
 }
 
 export function turnServersOf(state: NativeProjection): readonly string[] {
@@ -671,11 +704,13 @@ class Fold {
 
     if (this.#replayed(turn, moment.ending, launchSessionLost === true)) return;
 
-    if (
-      this.#retried(turn, ended.openedForEnd, moment.ending, rateLimitResetsAt ?? quotaResetsAt)
-    ) {
-      return;
-    }
+    const resetsAt = limitResetOrder({
+      named: rateLimitResetsAt,
+      quota: quotaResetsAt,
+      documented: undefined,
+    });
+
+    if (this.#retried(turn, ended.openedForEnd, moment.ending, resetsAt)) return;
 
     if (turn.limited === true && moment.ending !== NATIVE_ENDING.STOPPED) {
       turn = this.#limitNotice(turn, null);
@@ -782,17 +817,7 @@ class Fold {
     if (moved === undefined && until === undefined) return false;
     turn = this.#limitNotice(turn, until ?? null, moved);
 
-    const {
-      failure: _failure,
-      refusal: _refusal,
-      refusing: _refusing,
-      compactionFailed: _compaction,
-      limited: _limited,
-      waiting: _waiting,
-      ...kept
-    } = turn;
-
-    this.#setTurn({ ...kept, retrying: true });
+    this.#setTurn(reopened(turn));
     this.writes.push(
       until === undefined
         ? { kind: NATIVE_WRITE.RETRY, turnId: turn.id }
@@ -807,18 +832,8 @@ class Fold {
 
     if (ending === NATIVE_ENDING.STOPPED) return false;
 
-    const {
-      failure: _failure,
-      refusal: _refusal,
-      refusing: _refusing,
-      compactionFailed: _compaction,
-      limited: _limited,
-      sessionLost: _lost,
-      waiting: _waiting,
-      ...kept
-    } = turn;
-
-    this.#setTurn({ ...kept, retrying: true, replayed: true });
+    const { sessionLost: _lost, ...kept } = reopened(turn);
+    this.#setTurn({ ...kept, replayed: true });
     this.writes.push({ kind: NATIVE_WRITE.RETRY, turnId: turn.id, replay: true });
 
     return true;
@@ -838,9 +853,13 @@ class Fold {
     this.#setTurn({ ...turn, usage: addModelUsage(turn.usage, grown) });
   }
 
-  #result(failure: string | undefined, planExcludesModel: boolean): void {
-    const settled = settledModelTurn(this.#closed(this.turn()), failure);
-    this.#setTurn(planExcludesModel ? { ...settled, planExcludesModel } : settled);
+  #result(moment: Extract<NativeMoment, { kind: typeof NATIVE_MOMENT.RESULT }>): void {
+    const { failure, forbidden, planExcludesModel } = moment;
+    this.#setTurn({
+      ...settledModelTurn(this.#closed(this.turn()), failure),
+      ...(forbidden === true && this.#context.ownKey ? { refused: true } : undefined),
+      ...(planExcludesModel === true ? { planExcludesModel } : undefined),
+    });
   }
 
   fold(moment: NativeMoment): void {
@@ -953,7 +972,7 @@ class Fold {
 
         return;
       case NATIVE_MOMENT.RESULT:
-        this.#result(moment.failure, moment.planExcludesModel === true);
+        this.#result(moment);
 
         return;
       case NATIVE_MOMENT.REFUSED: {
@@ -1041,7 +1060,11 @@ class Fold {
 
         const resetsAt =
           moment.status === PLAN_STATUS.LIMIT_REACHED
-            ? (this.state.rateLimitResetsAt ?? this.state.quotaResetsAt ?? keyResetsAt)
+            ? limitResetOrder({
+                named: this.state.rateLimitResetsAt,
+                quota: this.state.quotaResetsAt,
+                documented: keyResetsAt,
+              })
             : undefined;
 
         const turnOpenedAt = this.state.turn?.openedAt;

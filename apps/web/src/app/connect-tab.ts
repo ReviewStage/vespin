@@ -2,6 +2,7 @@ import { CUSTOM_MCP_AUTH } from "@repo/features/custom-mcp-wire";
 import { isWebAddress } from "@repo/host/acts";
 import {
   ACCOUNT_ASK_ACT_KIND,
+  type ActPortCallContext,
   type ActPortClient,
   actContract,
   INTEGRATION_ACT_KIND,
@@ -34,19 +35,20 @@ export interface ConnectBrowser {
   readonly openLink: (url: string) => void;
 }
 
-interface Press {
-  readonly tab: ConnectTab | null;
-  readonly handoff: string;
+interface PressOptions {
+  readonly signal?: AbortSignal | undefined;
+  readonly lastEventId?: string | undefined;
+  readonly context?: ActPortCallContext;
 }
 
 export interface ConnectTabs {
   readonly portClient: (client: ActPortClient) => ActPortClient;
-  readonly open: (url: string) => void;
+  readonly open: (url: string, press?: string) => void;
   readonly listen: () => () => void;
 }
 
 export function connectTabs(browser: ConnectBrowser): ConnectTabs {
-  const waiting: Press[] = [];
+  const waiting = new Map<string, ConnectTab | null>();
   const handedOff = new Map<string, number>();
 
   const dropAbandoned = (): void => {
@@ -55,18 +57,18 @@ export function connectTabs(browser: ConnectBrowser): ConnectTabs {
     for (const [made, at] of handedOff) if (now - at > CONNECT_BOUND_MS) handedOff.delete(made);
   };
 
-  const press = <A>(go: () => Promise<A>): Promise<A> => {
-    const pressed: Press = { tab: browser.openEmptyTab(), handoff: crypto.randomUUID() };
+  const press = <A>(
+    options: PressOptions | undefined,
+    go: (pressed: PressOptions) => Promise<A>,
+  ): Promise<A> => {
+    const id = crypto.randomUUID();
+    const tab = browser.openEmptyTab();
 
-    if (pressed.tab !== null) markHandoff(pressed.tab, pressed.handoff);
-    waiting.push(pressed);
+    if (tab !== null) markHandoff(tab, id);
+    waiting.set(id, tab);
 
-    return go().finally(() => {
-      const left = waiting.indexOf(pressed);
-
-      if (left === -1) return;
-      waiting.splice(left, 1);
-      pressed.tab?.close();
+    return go({ ...options, context: { ...options?.context, press: id } }).finally(() => {
+      if (waiting.delete(id)) tab?.close();
     });
   };
 
@@ -91,58 +93,55 @@ export function connectTabs(browser: ConnectBrowser): ConnectTabs {
 
     return {
       ...procedures,
-      [TASKS_ACT_KIND.GITHUB_CONNECT]: (...args: Parameters<typeof account>) =>
-        press(() => account(...args)),
-      [INTEGRATION_ACT_KIND.INTEGRATIONS_CONNECT]: (...args: Parameters<typeof integration>) =>
-        press(() => integration(...args)),
-      [WORKSPACE_ACT_KIND.WORKSPACE_GITHUB_CONNECT]: (...args: Parameters<typeof github>) =>
-        press(() => github(...args)),
-      [WORKSPACE_ACT_KIND.WORKSPACE_SLACK_BOT_INSTALL]: (...args: Parameters<typeof slack>) =>
-        press(() => slack(...args)),
-      [WORKSPACE_ACT_KIND.WORKSPACE_LINEAR_INSTALL]: (...args: Parameters<typeof linear>) =>
-        press(() => linear(...args)),
-      [ACCOUNT_ASK_ACT_KIND.SLACK_MANAGER_APP_INSTALL_URL]: (
-        ...args: Parameters<typeof managerSlack>
-      ) => press(() => managerSlack(...args)),
-      [ACCOUNT_ASK_ACT_KIND.SLACK_MEMBER_TOKEN_CONNECT]: (
-        ...args: Parameters<typeof memberSlack>
-      ) => press(() => memberSlack(...args)),
-      [WORKSPACE_ACT_KIND.WORKSPACE_BILLING_SETUP]: (...args: Parameters<typeof billingSetup>) =>
-        press(() => billingSetup(...args)),
-      [WORKSPACE_ACT_KIND.WORKSPACE_BILLING_PORTAL]: (...args: Parameters<typeof billingPortal>) =>
-        press(() => billingPortal(...args)),
-      [INTEGRATION_ACT_KIND.CUSTOM_MCP_SERVERS_ADD]: (...args: Parameters<typeof customMcpAdd>) =>
-        args[0].auth === CUSTOM_MCP_AUTH.OAUTH
-          ? press(() => customMcpAdd(...args))
-          : customMcpAdd(...args),
-      [INTEGRATION_ACT_KIND.CUSTOM_MCP_SERVERS_UPDATE]: (
-        ...args: Parameters<typeof customMcpUpdate>
-      ) =>
-        "auth" in args[0] && args[0].auth === CUSTOM_MCP_AUTH.OAUTH
-          ? press(() => customMcpUpdate(...args))
-          : customMcpUpdate(...args),
-      [INTEGRATION_ACT_KIND.CUSTOM_MCP_SERVERS_SIGN_IN]: (
-        ...args: Parameters<typeof customMcpSignIn>
-      ) => press(() => customMcpSignIn(...args)),
+      [TASKS_ACT_KIND.GITHUB_CONNECT]: (input, options) =>
+        press(options, (pressed) => account(input, pressed)),
+      [INTEGRATION_ACT_KIND.INTEGRATIONS_CONNECT]: (input, options) =>
+        press(options, (pressed) => integration(input, pressed)),
+      [WORKSPACE_ACT_KIND.WORKSPACE_GITHUB_CONNECT]: (input, options) =>
+        press(options, (pressed) => github(input, pressed)),
+      [WORKSPACE_ACT_KIND.WORKSPACE_SLACK_BOT_INSTALL]: (input, options) =>
+        press(options, (pressed) => slack(input, pressed)),
+      [WORKSPACE_ACT_KIND.WORKSPACE_LINEAR_INSTALL]: (input, options) =>
+        press(options, (pressed) => linear(input, pressed)),
+      [ACCOUNT_ASK_ACT_KIND.SLACK_MANAGER_APP_INSTALL_URL]: (input, options) =>
+        press(options, (pressed) => managerSlack(input, pressed)),
+      [ACCOUNT_ASK_ACT_KIND.SLACK_MEMBER_TOKEN_CONNECT]: (input, options) =>
+        press(options, (pressed) => memberSlack(input, pressed)),
+      [WORKSPACE_ACT_KIND.WORKSPACE_BILLING_SETUP]: (input, options) =>
+        press(options, (pressed) => billingSetup(input, pressed)),
+      [WORKSPACE_ACT_KIND.WORKSPACE_BILLING_PORTAL]: (input, options) =>
+        press(options, (pressed) => billingPortal(input, pressed)),
+      [INTEGRATION_ACT_KIND.CUSTOM_MCP_SERVERS_ADD]: (input, options) =>
+        input.auth === CUSTOM_MCP_AUTH.OAUTH
+          ? press(options, (pressed) => customMcpAdd(input, pressed))
+          : customMcpAdd(input, options),
+      [INTEGRATION_ACT_KIND.CUSTOM_MCP_SERVERS_UPDATE]: (input, options) =>
+        "auth" in input && input.auth === CUSTOM_MCP_AUTH.OAUTH
+          ? press(options, (pressed) => customMcpUpdate(input, pressed))
+          : customMcpUpdate(input, options),
+      [INTEGRATION_ACT_KIND.CUSTOM_MCP_SERVERS_SIGN_IN]: (input, options) =>
+        press(options, (pressed) => customMcpSignIn(input, pressed)),
     };
   };
 
-  const open = (url: string): void => {
+  const open = (url: string, press?: string): void => {
     if (!isWebAddress(url)) {
       console.warn("An address that is not an http or https one was not opened.");
 
       return;
     }
 
-    const press = waiting.shift();
+    const tab = press === undefined ? undefined : waiting.get(press);
 
-    if (press === undefined) {
+    if (press === undefined || tab === undefined) {
       browser.openLink(url);
 
       return;
     }
 
-    if (press.tab === null) {
+    waiting.delete(press);
+
+    if (tab === null) {
       browser.leave(() => {
         rememberReturn(browser.address());
         browser.navigate(url);
@@ -151,10 +150,10 @@ export function connectTabs(browser: ConnectBrowser): ConnectTabs {
       return;
     }
 
-    if (press.tab.closed) return;
-    press.tab.location.replace(url);
+    if (tab.closed) return;
+    tab.location.replace(url);
     dropAbandoned();
-    handedOff.set(press.handoff, Date.now());
+    handedOff.set(press, Date.now());
   };
 
   const claim = (handoff: string): boolean => {

@@ -111,7 +111,7 @@ export type TabSubject =
 export interface KindLook {
   readonly icon: React.JSX.Element;
   readonly label: string;
-  readonly labelReplayPrivate?: boolean;
+  readonly labelReplayMasked?: boolean;
 }
 
 export function PlanGlyph({ status }: { status: TaskStatus | undefined }) {
@@ -239,7 +239,7 @@ export function tabLook(subject: TabSubject): KindLook {
         return {
           icon: <PlanGlyph status={plan.status} />,
           label: plan.name,
-          labelReplayPrivate: true,
+          labelReplayMasked: true,
         };
       }
 
@@ -256,7 +256,7 @@ export function tabLook(subject: TabSubject): KindLook {
       return {
         icon: <PlanGlyph status={subject.status} />,
         label: subject.name,
-        labelReplayPrivate: true,
+        labelReplayMasked: true,
       };
     case TAB_KIND.INBOX:
       return { icon: <EntityGlyph kind={ENTITY_KIND.INBOX} />, label: TAB_WORDS.INBOX };
@@ -268,11 +268,13 @@ export function tabLook(subject: TabSubject): KindLook {
       return {
         icon: <AgentGlyph agent={subject.agent} />,
         label: subject.name ?? TAB_WORDS.AGENT,
+        labelReplayMasked: subject.name !== undefined,
       };
     case TAB_KIND.SUBAGENT:
       return {
         icon: <SubagentGlyph model={subject.model} state={subject.state} />,
         label: subject.name,
+        labelReplayMasked: true,
       };
     case TAB_KIND.CHANGES:
       return {
@@ -286,20 +288,33 @@ export function tabLook(subject: TabSubject): KindLook {
           subject.pullRequest === undefined
             ? TAB_WORDS.PULL_REQUEST
             : pullRequestLabelOf(subject.pullRequest),
+        labelReplayMasked: subject.pullRequest !== undefined,
       };
     case TAB_KIND.TERMINAL:
     case TAB_KIND.LOCAL:
-      return { icon: terminalGlyph(subject.action), label: subject.title };
+      return {
+        icon: terminalGlyph(subject.action),
+        label: subject.title,
+        labelReplayMasked: true,
+      };
     case TAB_KIND.FILE: {
       const { icon, label } = fileLook(subject.path);
 
-      return { icon, label };
+      return { icon, label, labelReplayMasked: true };
     }
 
     case TAB_KIND.PAGE:
-      return { icon: <EntityGlyph kind={ENTITY_KIND.PAGE} />, label: subject.title };
+      return {
+        icon: <EntityGlyph kind={ENTITY_KIND.PAGE} />,
+        label: subject.title,
+        labelReplayMasked: true,
+      };
     case TAB_KIND.BROWSER:
-      return { icon: <GLYPH.WEBSITE />, label: subject.title ?? TAB_WORDS.BROWSER };
+      return {
+        icon: <GLYPH.WEBSITE />,
+        label: subject.title ?? TAB_WORDS.BROWSER,
+        labelReplayMasked: subject.title !== undefined,
+      };
     case TAB_KIND.THREAD:
       return { icon: <EntityGlyph kind={ENTITY_KIND.INBOX_ITEM} />, label: TAB_WORDS.THREAD };
   }

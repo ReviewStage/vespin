@@ -124,16 +124,16 @@ export const spentResetCredit = /* @__PURE__ */ Effect.fnUntraced(function* (
 
   const now = yield* DateTime.nowAsDate;
   yield* hostedStoreOrUnavailable(
-    setPlanStatus(
+    setPlanStatus({
       userId,
-      PROVIDER_KEY_PROVIDER.OPENAI,
-      PROVIDER_KEY_KIND.CHATGPT_OAUTH,
-      PROVIDER_KEY_STATUS.VERIFIED,
-      undefined,
+      provider: PROVIDER_KEY_PROVIDER.OPENAI,
+      kind: PROVIDER_KEY_KIND.CHATGPT_OAUTH,
+      status: PROVIDER_KEY_STATUS.VERIFIED,
+      limitResetsAt: undefined,
       savedBy,
       now,
       subscriptionId,
-    ),
+    }),
   );
   yield* readWithinWait(rereadPlanUsage(userId, ring, plan));
   const released = yield* hostedStoreOrUnavailable(releasePlanWaitedTurns(userId, now));

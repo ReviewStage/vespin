@@ -1,3 +1,4 @@
+import { HOSTED_DEADLINE } from "@repo/features/hosted-link";
 import { SANDBOX_STATE, type SandboxState } from "@repo/features/terminal-wire";
 import { Effect } from "effect";
 import { Argument, Command, Flag } from "effect/cli";
@@ -25,10 +26,14 @@ export const rewindCommand = Command.make(
     Effect.gen(function* () {
       const { hosted } = yield* session;
 
-      const { agent } = yield* askService(hosted.agents.rewind, {
-        params: { id },
-        body: { messageId: message },
-      });
+      const { agent } = yield* askService(
+        hosted.agents.rewind,
+        {
+          params: { id },
+          body: { messageId: message },
+        },
+        HOSTED_DEADLINE.STEER,
+      );
 
       yield* answer({
         json: agent,

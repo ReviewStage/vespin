@@ -5,7 +5,7 @@ import { MOTION_DELAY_MS } from "@repo/brand";
 import { act, createElement, Fragment, useState } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeAll, expect, test, vi } from "vitest";
-import { showsInReplay } from "../../session-replay-marks.js";
+import { REPLAY_PRIVATE } from "../../session-replay-marks.js";
 import { holdExits } from "../../testing/held-exits.js";
 import { IconButton } from "../button/button.js";
 import { IconPickerChoice } from "../icon-picker/icon-picker.js";
@@ -48,13 +48,7 @@ function action(label: string, chosen: Chosen, extra: { disabled?: boolean } = {
   return { label, onSelect: () => chosen.push(label), ...extra };
 }
 
-function Harness({
-  groups,
-  replayUnmasked = false,
-}: {
-  groups: readonly (readonly MenuEntry[])[];
-  replayUnmasked?: boolean;
-}): React.JSX.Element {
+function Harness({ groups }: { groups: readonly (readonly MenuEntry[])[] }): React.JSX.Element {
   const menu = useMenu(true);
 
   return createElement(
@@ -69,7 +63,6 @@ function Harness({
           label: "Task actions",
           menu: menu.drawn,
           groups,
-          replayUnmasked,
           onClose: menu.close,
         }),
   );
@@ -960,15 +953,15 @@ test("a value that stays leaves its menu and submenu standing as it is chosen, w
 test("a phone's sheet keeps its title, which may name a person, out of session replay while its actions show there", () => {
   vi.stubGlobal("ResizeObserver", StandInResizeObserver);
   inPhoneLayout();
-  mount(createElement(Harness, { groups: taskGroups([]), replayUnmasked: true }));
+  mount(createElement(Harness, { groups: taskGroups([]) }));
   press(button("More"));
 
   const drawing = (words: string) =>
     [...(sheet()?.querySelectorAll("*") ?? [])].findLast((each) => each.textContent === words) ??
     expect.fail(`no ${words}`);
 
-  expect(showsInReplay(drawing("Task actions"))).toBe(false);
-  expect(showsInReplay(drawing("Rename"))).toBe(true);
+  expect(drawing("Task actions").closest(`.${REPLAY_PRIVATE}`)).not.toBeNull();
+  expect(drawing("Rename").closest(`.${REPLAY_PRIVATE}`)).toBeNull();
 });
 
 test.each([

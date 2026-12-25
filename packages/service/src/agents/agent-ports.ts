@@ -1,4 +1,5 @@
 import type { DatabaseServices } from "@repo/database/core/query";
+import { memberDb } from "@repo/database/core/scoped-db";
 import { taskKeyOfAgent } from "@repo/database/models/task-number-store";
 import { AGENT_SANDBOX_BEAT_KIND } from "@repo/database/schemas/agent-sandbox";
 import { AGENT_MACHINE } from "@repo/features/agent-wire";
@@ -8,7 +9,7 @@ import type {
   PortShareAnswer,
   SharedPortAnswer,
 } from "@repo/features/listening-ports-wire";
-import { SANDBOX_CAPABILITY, type SandboxError, type SandboxRegistry } from "@repo/sandbox";
+import type { SandboxError, SandboxRegistry } from "@repo/sandbox";
 import { Data, Effect, Predicate, Result } from "effect";
 import {
   HOSTED_REFUSAL,
@@ -18,7 +19,7 @@ import {
 import { PageLinks, type PageSandbox } from "../pages/page-links.js";
 import { previewNameOfAgent, previewOrigin } from "../previews/preview-links.js";
 import { withPlacedRecordedSandbox, withRecordedSandbox } from "./agent-sandbox-open.js";
-import { runsInSandbox, sandboxLacks } from "./machine/in-sandbox.js";
+import { runsInSandbox, runsOnHostVm } from "./machine/in-sandbox.js";
 import { isSandboxServicePort } from "./sandbox-port-proxy.js";
 import { recordedSandboxBeat, recordedSandboxBeatReleased } from "./sandbox-use.js";
 import { AgentSandbox, type AgentSandboxService } from "./terminal/agent-sandbox.js";
@@ -45,7 +46,7 @@ const routedSession = (userId: string, id: string) =>
   Effect.gen(function* () {
     const reached = yield* reachedAgentSession(userId, id);
 
-    if (sandboxLacks(reached.agent, SANDBOX_CAPABILITY.PORTS)) {
+    if (runsOnHostVm(reached.agent)) {
       return yield* new PortsUnrouted();
     }
 
@@ -72,7 +73,7 @@ const onSandbox = <A>(call: (sandbox: AgentSandboxService) => Effect.Effect<A, S
 
 const linkOf = (userId: string, id: string, sandbox: PageSandbox) =>
   Effect.gen(function* () {
-    const task = yield* hostedStoreOrUnavailable(taskKeyOfAgent(userId, id));
+    const task = yield* hostedStoreOrUnavailable(taskKeyOfAgent(yield* memberDb(userId), id));
 
     return `${previewOrigin(sandbox, previewNameOfAgent(id, task))}/`;
   });

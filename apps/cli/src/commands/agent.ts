@@ -772,7 +772,7 @@ const sendCommand = Command.make(
         const answered = yield* askService(
           hosted.messages.queue,
           { params: { id }, body: { change: QUEUE_CHANGE.ADD, id: messageId, text } },
-          HOSTED_DEADLINE.USUAL,
+          HOSTED_DEADLINE.STEER,
           QUEUE_REFUSAL_WORDS,
         );
 

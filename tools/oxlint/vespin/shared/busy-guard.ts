@@ -1,8 +1,6 @@
 import { type Baseline, readBaseline } from "./baseline.ts";
 import { UI_PACKAGE } from "./repository-path.ts";
 
-export const BUSY_GUARD_RULE = "vespin/async-press-needs-busy";
-
 export const BUSY_BUTTONS: ReadonlySet<string> = new Set([
   "Button",
   "IconButton",

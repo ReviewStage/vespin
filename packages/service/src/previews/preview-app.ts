@@ -1,4 +1,5 @@
 import type { DatabaseServices } from "@repo/database/core/query";
+import { memberDb } from "@repo/database/core/scoped-db";
 import { agentIdOfTaskNumber } from "@repo/database/models/task-number-store";
 import { AGENT_PORTS_WORDS } from "@repo/features/agent-ports-model";
 import {
@@ -34,6 +35,7 @@ import {
   STARTING_HEADER,
 } from "../agents/terminal/preview-relay.js";
 import { reachedAgentSession, sandboxOrUpstream } from "../agents/terminal/sandbox-reach.js";
+import type { HostedEnvironment } from "../environment.js";
 import { afterResponse } from "../http/after-response.js";
 import { HOSTED_HTTP_STATUS } from "../http/http.js";
 import {
@@ -209,7 +211,11 @@ const webRequest = Effect.gen(function* () {
 const previewAgentFor = (userId: string, name: PreviewName) =>
   name.kind === PREVIEW_NAME_KIND.AGENT
     ? Effect.succeed(Option.some(name.agentId))
-    : hostedStoreOrUnavailable(agentIdOfTaskNumber(userId, name.slug, name.number, name.agentHead));
+    : hostedStoreOrUnavailable(
+        Effect.flatMap(memberDb(userId), (db) =>
+          agentIdOfTaskNumber(db, name.slug, name.number, name.agentHead),
+        ),
+      );
 
 const namesTokenAgent = (name: PreviewName, member: PreviewMember) =>
   Effect.map(
@@ -490,7 +496,11 @@ const passedBack = (request: Request, answered: Response, proxyUrl: string, orig
 };
 
 export interface PreviewProxySeams {
-  readonly sandbox: Layer.Layer<AgentSandbox, never, DatabaseServices | SandboxRegistry>;
+  readonly sandbox: Layer.Layer<
+    AgentSandbox,
+    never,
+    DatabaseServices | HostedEnvironment | SandboxRegistry
+  >;
 }
 
 const proxyEndpoint = (seams: PreviewProxySeams) =>
@@ -581,7 +591,7 @@ const upstreamOf = (seams: PreviewProxySeams, name: PreviewName, member: Preview
   Effect.gen(function* (): Effect.fn.Return<
     PreviewUpstream,
     HostedRefusal,
-    DatabaseServices | SandboxRegistry
+    DatabaseServices | HostedEnvironment | SandboxRegistry
   > {
     if (!(yield* namesTokenAgent(name, member))) {
       return { status: HOSTED_HTTP_STATUS.UNAUTHORIZED };
@@ -614,7 +624,7 @@ const upstreamOf = (seams: PreviewProxySeams, name: PreviewName, member: Preview
 
 export const previewUpstreams = (seams: PreviewProxySeams) =>
   Effect.map(
-    Effect.context<DatabaseServices | SandboxRegistry>(),
+    Effect.context<DatabaseServices | HostedEnvironment | SandboxRegistry>(),
     (context) =>
       (name: PreviewName, member: PreviewMember): Effect.Effect<PreviewUpstream> =>
         Effect.provideContext(upstreamOf(seams, name, member), context),
@@ -622,6 +632,6 @@ export const previewUpstreams = (seams: PreviewProxySeams) =>
 
 export function previewProxyApp(
   seams: PreviewProxySeams,
-): WebRoutes<DatabaseServices | PageLinks | SandboxRegistry> {
+): WebRoutes<DatabaseServices | HostedEnvironment | PageLinks | SandboxRegistry> {
   return HttpRouter.add(ANY_METHOD, ANY_PATH, hostedRefusing(refusedAsPage(proxyEndpoint(seams))));
 }

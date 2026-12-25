@@ -210,6 +210,7 @@ const SavedSchema = Schema.Struct({
   sealedDataKey: Schema.String,
   sealedKey: Schema.String,
   hint: Schema.String,
+  status: Schema.Literals(Object.values(PROVIDER_KEY_STATUS)),
   fastAccess: Schema.NullOr(FastAccessSchema),
   accessExpiresAt: Schema.NullOr(Schema.Date),
   baseUrl: Schema.NullOr(Schema.String),
@@ -222,7 +223,7 @@ const savedColumns = (write: typeof SavedSchema.Type) => ({
   sealedKey: write.sealedKey,
   hint: write.hint,
   baseUrl: write.baseUrl,
-  status: PROVIDER_KEY_STATUS.UNVERIFIED,
+  status: write.status,
   statusAt: write.now,
   fastAccess: write.fastAccess,
   accessExpiresAt: write.accessExpiresAt,
@@ -354,28 +355,6 @@ const resealRow = SqlSchema.findAll({
     ),
 });
 
-const updateFastAccess = SqlSchema.void({
-  Request: Schema.Struct({
-    userId: Schema.String,
-    id: Schema.String,
-    sealedKey: Schema.String,
-    fastAccess: FastAccessSchema,
-  }),
-  execute: (write) =>
-    Database.use((db) =>
-      db
-        .update(accountProviderKey)
-        .set({ fastAccess: write.fastAccess })
-        .where(
-          and(
-            eq(accountProviderKey.userId, write.userId),
-            eq(accountProviderKey.id, write.id),
-            eq(accountProviderKey.sealedKey, write.sealedKey),
-          ),
-        ),
-    ),
-});
-
 const deleteRow = SqlSchema.void({
   Request: TargetSchema,
   execute: (target) =>
@@ -419,6 +398,7 @@ const updatePlanStatus = SqlSchema.void({
     status: PlanStatusSchema,
     limitResetsAt: Schema.NullOr(Schema.Date),
     savedBy: Schema.Date,
+    statusBy: Schema.Date,
     now: Schema.Date,
   }),
   execute: (write) =>
@@ -436,7 +416,7 @@ const updatePlanStatus = SqlSchema.void({
               ? [
                   ne(accountProviderKey.status, PROVIDER_KEY_STATUS.VERIFIED),
                   ne(accountProviderKey.status, PROVIDER_KEY_STATUS.INVALID),
-                  lte(accountProviderKey.statusAt, write.savedBy),
+                  lte(accountProviderKey.statusAt, write.statusBy),
                 ]
               : []),
           ),
@@ -510,6 +490,7 @@ const replacePlanUsage = SqlSchema.void({
     windows: Schema.Array(UsageWindowSchema),
     resetCredits: Schema.NullOr(ResetCreditsSchema),
     askedAt: Schema.Date,
+    savedBy: Schema.optionalKey(Schema.Date),
   }),
   execute: (write) =>
     Database.use((db) =>
@@ -524,6 +505,9 @@ const replacePlanUsage = SqlSchema.void({
           and(
             eq(accountProviderKey.userId, write.userId),
             eq(accountProviderKey.id, write.subscriptionId),
+            ...(write.savedBy === undefined
+              ? []
+              : [lte(accountProviderKey.createdAt, write.savedBy)]),
             or(
               isNull(accountProviderKey.usageHeardAt),
               lte(accountProviderKey.usageHeardAt, write.askedAt),
@@ -641,12 +625,13 @@ export function listAccountProviderKeyRows(
   return findAccountRows({ userId, workspaceId });
 }
 
-export interface SubscriptionPlacement {
+interface SubscriptionPlacement {
   readonly subscriptionId?: string;
   readonly add?: boolean;
   readonly accountEmail?: string;
   readonly label?: string;
   readonly baseUrl?: string | null;
+  readonly status?: ProviderKeyStatus | undefined;
 }
 
 function landingOf(
@@ -666,18 +651,33 @@ function landingOf(
   return placement.add === true ? undefined : rows[0]?.id;
 }
 
-export function saveProviderKey(
-  userId: string,
-  workspaceId: string,
-  provider: ProviderKeyProvider,
-  kind: ProviderKeyKind,
-  sealed: SealedProviderKey,
-  hint: string,
-  fastAccess: FastAccess | null,
-  now: Date,
-  accessExpiresAt: Date | null = null,
-  placement: SubscriptionPlacement = {},
-): TaskStoreEffect<string> {
+interface ProviderKeySave {
+  readonly userId: string;
+  readonly workspaceId: string;
+  readonly provider: ProviderKeyProvider;
+  readonly kind: ProviderKeyKind;
+  readonly sealed: SealedProviderKey;
+  readonly hint: string;
+  readonly fastAccess: FastAccess | null;
+  readonly now: Date;
+  readonly accessExpiresAt?: Date | null;
+  readonly placement?: SubscriptionPlacement;
+}
+
+export function saveProviderKey(save: ProviderKeySave): TaskStoreEffect<string> {
+  const {
+    userId,
+    workspaceId,
+    provider,
+    kind,
+    sealed,
+    hint,
+    fastAccess,
+    now,
+    accessExpiresAt = null,
+    placement = {},
+  } = save;
+
   const baseUrl = placement.baseUrl ?? null;
 
   const write = {
@@ -687,6 +687,7 @@ export function saveProviderKey(
     kind,
     ...sealed,
     hint,
+    status: placement.status ?? PROVIDER_KEY_STATUS.UNVERIFIED,
     fastAccess,
     accessExpiresAt,
     baseUrl,
@@ -843,15 +844,6 @@ export function reorderSubscriptions(
   );
 }
 
-export function setProviderKeyFastAccess(
-  userId: string,
-  subscriptionId: string,
-  sealedKey: string,
-  fastAccess: FastAccess,
-): TaskStoreEffect<void> {
-  return updateFastAccess({ userId, id: subscriptionId, sealedKey, fastAccess });
-}
-
 export function setProviderKeyStatus(
   userId: string,
   workspaceId: string,
@@ -863,48 +855,41 @@ export function setProviderKeyStatus(
   return updateStatus({ userId, workspaceId, provider, sealedKey, status, now });
 }
 
-export type PlanStatus = typeof PlanStatusSchema.Type;
+type PlanStatus = typeof PlanStatusSchema.Type;
 
-export function setPlanStatus(
-  userId: string,
-  provider: ProviderKeyProvider,
-  kind: ProviderKeyKind,
-  status: PlanStatus,
-  limitResetsAt: Date | undefined,
-  savedBy: Date,
-  now: Date,
-  subscriptionId: string,
-): TaskStoreEffect<void> {
+interface PlanStatusWrite {
+  readonly userId: string;
+  readonly provider: ProviderKeyProvider;
+  readonly kind: ProviderKeyKind;
+  readonly status: PlanStatus;
+  readonly limitResetsAt: Date | undefined;
+  readonly savedBy: Date;
+  readonly statusBy?: Date;
+  readonly now: Date;
+  readonly subscriptionId: string;
+}
+
+export function setPlanStatus(write: PlanStatusWrite): TaskStoreEffect<void> {
   return updatePlanStatus({
-    userId,
-    provider,
-    kind,
-    subscriptionId,
-    status,
-    limitResetsAt: status === PROVIDER_KEY_STATUS.LIMIT_REACHED ? (limitResetsAt ?? null) : null,
-    savedBy,
-    now,
+    ...write,
+    statusBy: write.statusBy ?? write.savedBy,
+    limitResetsAt:
+      write.status === PROVIDER_KEY_STATUS.LIMIT_REACHED ? (write.limitResetsAt ?? null) : null,
   });
 }
 
-export function setPlanUsage(
-  userId: string,
-  provider: ProviderKeyProvider,
-  kind: ProviderKeyKind,
-  window: StoredUsageWindow,
-  heardAt: Date,
-  savedBy: Date,
-  subscriptionId: string,
-): TaskStoreEffect<void> {
-  return mergePlanUsage({
-    userId,
-    provider,
-    kind,
-    subscriptionId,
-    window,
-    heardAt,
-    savedBy,
-  });
+interface PlanUsageWrite {
+  readonly userId: string;
+  readonly provider: ProviderKeyProvider;
+  readonly kind: ProviderKeyKind;
+  readonly window: StoredUsageWindow;
+  readonly heardAt: Date;
+  readonly savedBy: Date;
+  readonly subscriptionId: string;
+}
+
+export function setPlanUsage(write: PlanUsageWrite): TaskStoreEffect<void> {
+  return mergePlanUsage(write);
 }
 
 export function claimPlanUsageAsk(
@@ -922,8 +907,16 @@ export function setPlanUsageWindows(
   windows: readonly StoredUsageWindow[],
   askedAt: Date,
   resetCredits: StoredResetCredits | null = null,
+  savedBy?: Date,
 ): TaskStoreEffect<void> {
-  return replacePlanUsage({ userId, subscriptionId, windows, resetCredits, askedAt });
+  return replacePlanUsage({
+    userId,
+    subscriptionId,
+    windows,
+    resetCredits,
+    askedAt,
+    ...(savedBy === undefined ? undefined : { savedBy }),
+  });
 }
 
 export function listEveryProviderKeyRow(): TaskStoreEffect<readonly OwnedProviderKeyRow[]> {

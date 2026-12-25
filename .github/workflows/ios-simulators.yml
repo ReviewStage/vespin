@@ -6,7 +6,7 @@ on:
   workflow_dispatch:
     inputs:
       simulators:
-        description: The simulators to run the flows on, comma-separated, each as `xcrun simctl list devices` names it, pinned to an iOS version after an `@` (`iPhone 18 Pro@27.2`); empty runs every one `apps/mobile/maestro/affected-flows.json` names
+        description: The simulators to run the flows on, comma-separated, each as `xcrun simctl list devices` names it, pinned to an iOS version after an `@` (`iPhone 18 Pro@27.2`); empty runs the iPhone 18 Pro, the iPhone Duo and the iPad Pro 11-inch (M5) on iOS 27.2
         type: string
         default: ""
       flows:
@@ -38,8 +38,9 @@ jobs:
         env:
           FLOWS: ${{ inputs.flows }}
           SIMULATORS: ${{ inputs.simulators }}
+          EVERY_SIMULATOR: iPhone 18 Pro@27.2,iPhone Duo@27.2,iPad Pro 11-inch (M5)@27.2
         run: |
-          simulators=${SIMULATORS:-$(jq -r '[.simulators.devices[].name] | join(",")' apps/mobile/maestro/affected-flows.json)}
+          simulators=${SIMULATORS:-$EVERY_SIMULATOR}
           if [ -n "$FLOWS" ]; then
             flows=$FLOWS
           else

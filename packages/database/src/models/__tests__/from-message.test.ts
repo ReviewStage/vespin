@@ -10,6 +10,7 @@ import {
 import { MANAGER_CHAT_AUTHOR } from "@repo/features/manager-chat-live";
 import { Effect, Option } from "effect";
 import { expect } from "vitest";
+import { memberDb } from "../../core/scoped-db.js";
 import { ORIGIN_KIND, ORIGIN_LINK_HOW } from "../../origin-vocabulary.js";
 import {
   beginTurnSteps,
@@ -86,7 +87,7 @@ it.layer(getTestDB())("the message a Manager's call came from", (it) => {
           turnId: strangerTurn,
         });
 
-        yield* writeManagerChatMessage(owner, {
+        yield* writeManagerChatMessage(yield* memberDb(owner), {
           agentId: manager.id,
           id: "f6f6f6f6",
           clientKey: randomUUID(),
