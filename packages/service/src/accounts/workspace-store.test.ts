@@ -11,7 +11,6 @@ import { setWorkspaceExperiment } from "@repo/database/models/workspace-experime
 import type { WorkspaceSeams } from "@repo/database/models/workspace-seams";
 import {
   ensurePersonalWorkspace,
-  listWorkspaces,
   personalWorkspaceOf,
   readWorkspacePhoto,
 } from "@repo/database/models/workspace-store";
@@ -24,13 +23,14 @@ import {
   joinWorkspace,
   WORKSPACE_ROLE,
 } from "@repo/database/testing";
-import { WORKSPACES_READ, workspacesOfLiveRows } from "@repo/features/workspace-live";
+import { orderedLiveParts } from "@repo/features/live-read";
+import { WORKSPACES_READ, workspacesOf } from "@repo/features/workspace-live";
 import { WORKSPACE_PHOTO_TYPE } from "@repo/features/workspace-wire";
 import { EXPERIMENT } from "@repo/settings";
 import { eq } from "drizzle-orm";
 import { Cause, DateTime, Effect, Option, Schema } from "effect";
 import { SqlClient } from "effect/sql";
-import { workspacesRead } from "../live/reads/workspaces.js";
+import { listWorkspaces, workspacesRead } from "../live/reads/workspaces.js";
 import { openWorkspacePlugin } from "../testing/workspace-plugin.js";
 
 const GRADUATED_SERVED = [
@@ -95,7 +95,12 @@ const liveWorkspacesOf = (userId: string) =>
       experiments: sql.unsafe(statements.experiments.sql, [...statements.experiments.params]),
     });
 
-    return workspacesOfLiveRows(yield* Schema.decodeUnknownEffect(WORKSPACES_READ.rows)(rows));
+    return workspacesOf(
+      orderedLiveParts(
+        WORKSPACES_READ,
+        yield* Schema.decodeUnknownEffect(WORKSPACES_READ.rows)(rows),
+      ),
+    );
   });
 
 const connectInstallation = (

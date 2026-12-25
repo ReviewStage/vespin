@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { expect, it } from "@effect/vitest";
 import { Database } from "@repo/database/core/query";
+import { scopedDb } from "@repo/database/core/scoped-db";
 import { readAgent } from "@repo/database/models/agent-store";
 import {
   answerDeviceAgentRequest,
@@ -17,6 +18,7 @@ import {
   type DeviceAgentAnswer,
 } from "@repo/features/device-agent-wire";
 import { memorySandbox } from "@repo/sandbox/testing";
+import { Viewer } from "@repo/wire";
 import { eq } from "drizzle-orm";
 import { Effect, Exit, Fiber, Layer, Option, Redacted, Schema } from "effect";
 import { TestClock } from "effect/testing";
@@ -69,7 +71,10 @@ const hostAnswered = (userId: string, deviceId: string, answer: DeviceAgentAnswe
 
     const [request] = yield* deviceAgentRequestsWaiting(userId, deviceId);
     assert.ok(request !== undefined, "a request waits for the Mac");
-    yield* claimDeviceAgentRequest(userId, deviceId, request.id);
+    yield* claimDeviceAgentRequest(
+      scopedDb(yield* Database).for(Viewer.cases.Device.make({ userId, deviceId })),
+      request.id,
+    );
     yield* answerDeviceAgentRequest(userId, deviceId, request.id, answer);
     yield* TestClock.adjust("1 second");
 

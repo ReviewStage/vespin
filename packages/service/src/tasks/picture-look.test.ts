@@ -2,10 +2,10 @@ import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { it } from "@effect/vitest";
 import { Database } from "@repo/database/core/query";
+import { memberDb } from "@repo/database/core/scoped-db";
 import { DESCRIPTION_ATTACHMENT_KEEP } from "@repo/database/models/description-attachments";
-import { createTask } from "@repo/database/models/task-store";
 import { user } from "@repo/database/schemas/auth";
-import { getTestDB, joinWorkspace, openWorkspace } from "@repo/database/testing";
+import { createTask, getTestDB, joinWorkspace, openWorkspace } from "@repo/database/testing";
 import { descriptionAttachmentAddress } from "@repo/features/description-attachment-link";
 import { PICTURE_TYPE, type Picture } from "@repo/features/picture-wire";
 import { unparsedWire } from "@repo/wire";
@@ -41,7 +41,7 @@ const openPicturedTasks = Effect.gen(function* () {
   yield* joinWorkspace(workspace, teammate);
   const task = yield* createTask(owner, { organizationId: workspace, name: "Invites" });
   const other = yield* createTask(owner, { organizationId: workspace, name: "Billing" });
-  const kept = yield* keepDescriptionFileBytes(teammate, task.id, PICTURE);
+  const kept = yield* keepDescriptionFileBytes(yield* memberDb(teammate), task.id, PICTURE);
 
   if (kept.status !== DESCRIPTION_ATTACHMENT_KEEP.KEPT)
     return assert.fail("the picture was not kept");

@@ -153,7 +153,7 @@ function NameValueLine({
         </FormField>
       )}
       {removable ? (
-        <span className="ui-name-value-remove mt-ui-6 flex h-control items-center">
+        <span className="ui-name-value-remove mt-(--ui-fld-gap) flex h-control items-center">
           <IconButton
             icon={<TrashIcon />}
             label={row.name === "" ? "Remove this line" : `Remove ${row.name}`}

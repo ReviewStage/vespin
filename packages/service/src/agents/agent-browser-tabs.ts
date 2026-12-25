@@ -1,7 +1,6 @@
 import type { DatabaseServices } from "@repo/database/core/query";
 import {
   handBackBrowserTab,
-  listBrowserTabs,
   type ReachedBrowserTab,
   readBrowserTab,
   recordMemberOpenedBrowserTab,
@@ -15,6 +14,7 @@ import {
   type BrowserTabsPlace,
 } from "@repo/features/agent-browser-tab-wire";
 import { isBrowserAddress } from "@repo/features/browser-acts";
+import { Viewer } from "@repo/wire";
 import { Data, DateTime, Effect, Option } from "effect";
 import {
   recordServerEventIn,
@@ -27,6 +27,8 @@ import {
   type HostedRefusal,
   hostedStoreOrUnavailable,
 } from "../http/http-effect.js";
+import { admitted, LIVE_SCOPE } from "../live/live-scope.js";
+import { agentBrowserTabsServed, taskBrowserTabsServed } from "../live/reads/browser-tabs.js";
 import { reachedAgentById } from "./agent-reach.js";
 import { BROWSER_UNREACHABLE, hostsNoBrowser } from "./browser/agent-browser.js";
 import { connectRestoring } from "./browser/restore-tabs.js";
@@ -148,12 +150,22 @@ export const listAgentBrowserTabs = /* @__PURE__ */ Effect.fnUntraced(function* 
   userId: string,
   place: BrowserTabsPlace,
 ) {
-  const listed = yield* hostedStoreOrUnavailable(listBrowserTabs(userId, place));
+  const viewer = Viewer.cases.Member.make({ userId });
 
-  if (Option.isNone(listed)) return yield* Effect.fail(HOSTED_REFUSAL.NOT_FOUND);
-  const now = yield* DateTime.nowAsDate;
+  const [reached, read] =
+    "taskId" in place
+      ? [
+          LIVE_SCOPE.TASK.reached(viewer, place.taskId),
+          taskBrowserTabsServed.read({ userId, input: place.taskId }),
+        ]
+      : [
+          LIVE_SCOPE.AGENT.reached(viewer, place.agentId),
+          agentBrowserTabsServed.read({ userId, input: place.agentId }),
+        ];
 
-  return { tabs: listed.value.map((reached) => browserTabOf(reached, now)) };
+  yield* admitted(reached);
+
+  return { tabs: yield* hostedStoreOrUnavailable(read) };
 });
 
 export const openAgentBrowserTab = /* @__PURE__ */ Effect.fnUntraced(function* (

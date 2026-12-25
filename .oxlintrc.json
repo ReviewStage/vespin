@@ -104,6 +104,7 @@
     "vespin/native-size-on-scale": "error",
     "vespin/no-raw-press-outside-ui-native": "error",
     "vespin/entity-choice-through-helper": "error",
+    "vespin/no-reach-helper-in-live": "error",
     "vespin/no-reduced-motion-query": "error",
     "vespin/no-shadcn-focus-ring": "error",
     "vespin/no-shortcut-flag": "error",
@@ -126,7 +127,7 @@
   },
   "overrides": [
     {
-      "files": ["packages/host/src/node/smolvm/smolvm-api.ts"],
+      "files": ["packages/device/src/node/smolvm/smolvm-api.ts"],
       "rules": {
         "anti-slop/no-runtime-typeof": "off",
         "anti-slop/require-readable-spacing": "off",

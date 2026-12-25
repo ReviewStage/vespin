@@ -1,4 +1,5 @@
 import type { DatabaseServices } from "@repo/database/core/query";
+import type { MemberDatabase } from "@repo/database/core/scoped-db";
 import {
   type InstalledSkill,
   listInstalledSkills,
@@ -78,7 +79,7 @@ const readRepository = /* @__PURE__ */ Effect.fn("web/taskSkillsRead")(function*
 });
 
 export function readTaskSkills(
-  userId: string,
+  db: MemberDatabase,
   taskId: string,
   installed: boolean,
 ): Effect.Effect<
@@ -87,7 +88,7 @@ export function readTaskSkills(
   DatabaseServices | HttpClient.HttpClient | GitHubApp
 > {
   return Effect.gen(function* () {
-    const stored = yield* readTaskHeader(userId, taskId);
+    const stored = yield* readTaskHeader(db, taskId);
 
     if (Option.isNone(stored)) return Option.none();
 
@@ -95,7 +96,7 @@ export function readTaskSkills(
       yield* readWorkspaceSkills(
         stored.value.workspaceId,
         stored.value.repository,
-        userId,
+        db.userId,
         installed,
       ),
     );

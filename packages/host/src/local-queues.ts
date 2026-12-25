@@ -1,4 +1,4 @@
-import type { OutboxStore, QueuedEntry } from "@repo/sync";
+import type { ReplicaOutbox } from "@repo/sync";
 import { Clock, Data, Effect, Schema } from "effect";
 import { inTransaction, type LocalDatabaseConnection } from "./local-database.js";
 
@@ -58,9 +58,7 @@ const decodeOutboxRows = Schema.decodeUnknownSync(Schema.Array(outboxRowSchema))
 const decodeRefusedRows = Schema.decodeUnknownSync(Schema.Array(refusedRowSchema));
 const decodeRefusedTexts = Schema.decodeUnknownSync(Schema.Array(refusedTextSchema));
 
-export interface LocalOutbox extends OutboxStore {
-  readonly restored: Effect.Effect<readonly QueuedEntry[], LocalQueueReadFailed>;
-}
+export type LocalOutbox = ReplicaOutbox<LocalQueueReadFailed>;
 
 export interface LocalRefused {
   readonly keep: (entries: readonly unknown[]) => Effect.Effect<void>;
