@@ -5,14 +5,17 @@ import {
   type SlackThread,
 } from "@repo/database/models/slack-installation-store";
 import { AGENT_TOOL } from "@repo/features/agent-tools";
+import { AGENT_KIND } from "@repo/features/agent-wire";
 import { slackChannelNamed } from "@repo/features/slack-bot-wire";
 import { Effect, Option, Result } from "effect";
-import { type SlackAgentBot, SlackBot, type SlackTeammate } from "./slack-bot.js";
+import { SlackBot, type SlackTeammate, type SlackWorkspaceBot } from "./slack-bot.js";
 import { reachedChannels } from "./slack-channels.js";
 
 export const SLACK_REACH_REFUSAL = {
   NOT_CONNECTED:
     "Refused: your workspace has not connected the Slack bot; an owner or admin connects it under Settings.",
+  MANAGER_NOT_CONNECTED:
+    "Refused: you speak in Slack only through your own Slack app, and it is not connected; a member connects it in your settings.",
   UNREACHABLE: "Refused: Slack did not answer; try again in a minute.",
   NOT_IN_CHANNEL: `Refused: the Slack bot is not in that channel. ${AGENT_TOOL.LIST_SLACK_CHANNELS} marks where it is as joined; ask a person to add the bot to the channel.`,
   MANAGER_NOT_IN_CHANNEL:
@@ -24,7 +27,8 @@ export const SLACK_REACH_REFUSAL = {
 export type SlackReachRefusal = (typeof SLACK_REACH_REFUSAL)[keyof typeof SLACK_REACH_REFUSAL];
 
 export interface SlackReach {
-  readonly bot: SlackAgentBot;
+  readonly bot: SlackWorkspaceBot;
+  readonly ownApp: boolean;
   readonly agent: Agent;
   readonly botUserId: string | undefined;
   readonly thread: Option.Option<SlackThread>;
@@ -39,20 +43,34 @@ export const SLACK_USE = { POST: "post", READ: "read" } as const;
 
 type SlackUse = (typeof SLACK_USE)[keyof typeof SLACK_USE];
 
-export function readsPrivateChannels(bot: SlackAgentBot): boolean {
-  return bot.managerApp;
-}
+export const slackReaderOf = Effect.fn("web/slackReaderOf")(function* (
+  agent: Agent,
+): Effect.fn.Return<SlackWorkspaceBot, never, SlackBot | DatabaseServices> {
+  const slack = yield* SlackBot;
+  const own = yield* slack.forAgent(agent);
+
+  return own.connected ? own : yield* slack.forWorkspace(agent.organizationId);
+});
 
 export const reachSlack = Effect.fn("web/reachSlack")(function* (
   agent: Agent,
+  use: SlackUse,
 ): Effect.fn.Return<
   Result.Result<SlackReach, SlackReachRefusal>,
   StoreFailure,
   SlackBot | DatabaseServices
 > {
-  const bot = yield* (yield* SlackBot).forAgent(agent);
+  const own = yield* (yield* SlackBot).forAgent(agent);
+  const manager = agent.kind === AGENT_KIND.MANAGER;
+  const bot = use === SLACK_USE.READ ? yield* slackReaderOf(agent) : own;
 
-  if (!bot.connected) return Result.fail(SLACK_REACH_REFUSAL.NOT_CONNECTED);
+  if (!bot.connected) {
+    return Result.fail(
+      manager && use === SLACK_USE.POST
+        ? SLACK_REACH_REFUSAL.MANAGER_NOT_CONNECTED
+        : SLACK_REACH_REFUSAL.NOT_CONNECTED,
+    );
+  }
 
   const team = yield* bot.team.pipe(
     Effect.map(Option.some),
@@ -67,7 +85,13 @@ export const reachSlack = Effect.fn("web/reachSlack")(function* (
   if (Option.isNone(team)) return Result.fail(SLACK_REACH_REFUSAL.UNREACHABLE);
   const thread = yield* currentSlackThread(agent.id);
 
-  return Result.succeed({ bot, agent, botUserId: team.value.botUserId, thread });
+  return Result.succeed({
+    bot,
+    ownApp: manager && own.connected,
+    agent,
+    botUserId: team.value.botUserId,
+    thread,
+  });
 });
 
 export const reachChannel = Effect.fn("web/reachSlackChannel")(function* (
@@ -91,12 +115,12 @@ export const reachChannel = Effect.fn("web/reachSlackChannel")(function* (
 
   if (channel === undefined || !channel.member)
     return Result.fail(
-      reach.bot.managerApp
+      reach.ownApp
         ? SLACK_REACH_REFUSAL.MANAGER_NOT_IN_CHANNEL
         : SLACK_REACH_REFUSAL.NOT_IN_CHANNEL,
     );
 
-  if (use === SLACK_USE.READ && channel.private && !readsPrivateChannels(reach.bot)) {
+  if (use === SLACK_USE.READ && channel.private && !reach.ownApp) {
     return Result.fail(SLACK_REACH_REFUSAL.PRIVATE_CHANNEL);
   }
 
@@ -104,7 +128,7 @@ export const reachChannel = Effect.fn("web/reachSlackChannel")(function* (
 });
 
 export function slackMessageAuthor(
-  bot: SlackAgentBot,
+  bot: SlackWorkspaceBot,
   channel: string,
   ts: string,
 ): Effect.Effect<Option.Option<SlackTeammate>> {

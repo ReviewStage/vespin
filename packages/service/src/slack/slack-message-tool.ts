@@ -13,7 +13,6 @@ import {
   recordSlackChatMessage,
   type SlackThread,
 } from "@repo/database/models/slack-installation-store";
-import { isWorkspaceMember } from "@repo/database/models/workspace-store";
 import { SLACK_THREAD_ORIGIN } from "@repo/database/storage-vocabulary";
 import { AGENT_TOOL } from "@repo/features/agent-tools";
 import { AGENT_KIND } from "@repo/features/agent-wire";
@@ -26,14 +25,6 @@ import {
 import { INBOX_BOUNDS } from "@repo/features/inbox-wire";
 import { LINK_DESTINATION, linkOf } from "@repo/features/link-grammar";
 import type { ManagerChatAttachment } from "@repo/features/manager-chat-live";
-import {
-  decodeMention,
-  MENTION_KIND,
-  type Mention,
-  memberMentionOf,
-  mentionLinksIn,
-  mentionName,
-} from "@repo/features/mention-link";
 import { PRODUCT_NAME } from "@repo/features/product-name";
 import { type RecordingMark, recordingComparisonLabelSchema } from "@repo/features/recording-wire";
 import { MAX_MEDIA_FILE_BYTES } from "@repo/features/video-signature";
@@ -72,7 +63,6 @@ import {
   type SlackMessage,
   type SlackSendFailure,
   type SlackUpload,
-  type SlackWorkspaceBot,
   slackFailureWords,
 } from "./slack-bot.js";
 import {
@@ -83,6 +73,7 @@ import {
 } from "./slack-markdown.js";
 import { slackPageFilesOf } from "./slack-page-files.js";
 import { reachChannel, reachSlack, SLACK_USE, type SlackReach } from "./slack-reach.js";
+import { namedMember, withSlackMentions } from "./slack-written-mentions.js";
 
 const SLACK_MESSAGE_CHARS = 4_000;
 
@@ -195,71 +186,6 @@ export const SEND_SLACK_MESSAGE_TOOL = {
   inputSchema: SEND_SLACK_MESSAGE_INPUT,
 } as const;
 
-function namedMember(named: string): string {
-  const mention = memberMentionOf(named);
-
-  return mention?.kind === MENTION_KIND.PERSON ? mention.userId : named;
-}
-
-const writtenInSlack = Effect.fnUntraced(function* (
-  bot: Pick<SlackWorkspaceBot, "memberSlackId">,
-  organizationId: string,
-  found: Map<string, Option.Option<string>>,
-  mention: Mention | undefined,
-  label: string,
-) {
-  if (mention?.kind === MENTION_KIND.SLACK_USER) return `<@${mention.slackUserId}>`;
-
-  if (mention?.kind === MENTION_KIND.SLACK_USERGROUP)
-    return `<!subteam^${mention.slackUsergroupId}>`;
-
-  if (mention?.kind !== MENTION_KIND.PERSON) return undefined;
-  let slackId = found.get(mention.userId);
-
-  if (slackId === undefined) {
-    const member = yield* isWorkspaceMember(mention.userId, organizationId);
-    slackId = member
-      ? yield* bot.memberSlackId(mention.userId).pipe(
-          Effect.catch((failure) =>
-            Effect.as(
-              Effect.logWarning("A member's Slack id was not read, so they are named in words", {
-                failure: slackFailureWords(failure),
-              }),
-              Option.none<string>(),
-            ),
-          ),
-        )
-      : Option.none<string>();
-    found.set(mention.userId, slackId);
-  }
-
-  return Option.match(slackId, {
-    onNone: () => mentionName(label),
-    onSome: (id) => `<@${id}>`,
-  });
-});
-
-export const withSlackMentions = Effect.fn("web/slackMentions")(function* (
-  bot: Pick<SlackWorkspaceBot, "memberSlackId">,
-  organizationId: string,
-  text: string,
-) {
-  let out = "";
-  let at = 0;
-  const found = new Map<string, Option.Option<string>>();
-
-  for (const link of mentionLinksIn(text)) {
-    const mention = decodeMention(link.target, null);
-    const written = yield* writtenInSlack(bot, organizationId, found, mention, link.label);
-
-    if (written === undefined) continue;
-    out += text.slice(at, link.start) + written;
-    at = link.end;
-  }
-
-  return out + text.slice(at);
-});
-
 function sentOrNone<E extends SlackSendFailure | StoreFailure, R>(
   sent: Effect.Effect<Option.Option<SlackMessage>, E, R>,
 ) {
@@ -319,15 +245,12 @@ const postedMessage = Effect.fn("web/slackAgentPost")(function* (
   let keptFor: string;
 
   if (input.member !== undefined) {
-    const userId = namedMember(input.member);
+    const member = yield* namedMember(input.member, agent.organizationId);
 
-    if (!(yield* isWorkspaceMember(userId, agent.organizationId))) {
-      return Result.fail<string>(SLACK_MESSAGE_REFUSAL.NOT_MEMBER);
-    }
+    if (Option.isNone(member)) return Result.fail<string>(SLACK_MESSAGE_REFUSAL.NOT_MEMBER);
+    keptFor = member.value;
 
-    keptFor = userId;
-
-    posted = yield* sentOrNone(bot.dm(userId, content, input.thread));
+    posted = yield* sentOrNone(bot.dm(member.value, content, input.thread));
   } else {
     keptFor = reach.agent.userId;
     const current = Option.getOrUndefined(reach.thread);
@@ -570,13 +493,8 @@ const keptFiles = (
     Effect.orElseSucceed(() => []),
   );
 
-interface SlackAgentPoster {
-  readonly agent: Agent;
-  readonly managerApp: boolean;
-}
-
 const chatOfSlackPost = (
-  manager: SlackAgentPoster,
+  manager: Agent,
   posted: SlackMessage,
   thread: SlackThread,
   clientKey: string,
@@ -587,11 +505,11 @@ const chatOfSlackPost = (
 
     const root = yield* claimSlackThreadChatRoot({
       ...thread,
-      agentId: manager.agent.id,
+      agentId: manager.id,
       root: id,
     });
 
-    const written = yield* writeManagerSaid(manager.agent, {
+    const written = yield* writeManagerSaid(manager, {
       clientKey,
       ...said,
       inReplyTo: Option.getOrUndefined(Option.filter(root, (standing) => standing !== id)),
@@ -604,12 +522,11 @@ const chatOfSlackPost = (
     }
 
     yield* recordSlackChatMessage({
-      agentId: manager.agent.id,
+      agentId: manager.id,
       chatId: written.id,
       organizationId: thread.organizationId,
       channelId: posted.channel,
       ts: posted.ts,
-      managerApp: manager.managerApp,
       direct: true,
     });
   }).pipe(
@@ -640,7 +557,7 @@ export function runSendSlackMessage(
 
   return orStoreRefusal(
     Effect.gen(function* () {
-      const reached = yield* reachSlack(agent);
+      const reached = yield* reachSlack(agent, SLACK_USE.POST);
 
       if (Result.isFailure(reached)) return agentToolRejected(reached.failure);
       const reach = reached.success;
@@ -692,9 +609,8 @@ export function runSendSlackMessage(
           threadTs: thread,
         };
 
-        const poster = { agent, managerApp: reach.bot.managerApp };
         const said = { text: read.success.text, attachments };
-        yield* chatOfSlackPost(poster, message, where, call.clientKey, said);
+        yield* chatOfSlackPost(agent, message, where, call.clientKey, said);
       }
 
       const link = yield* reach.bot.permalink(message.channel, message.ts);

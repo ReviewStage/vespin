@@ -126,7 +126,9 @@ export const slackChatMessage = pgTable(
       .references(() => slackInstallation.organizationId, { onDelete: "cascade" }),
     channelId: text("channel_id").notNull(),
     ts: text("ts").notNull(),
-    managerApp: boolean("manager_app").notNull(),
+    managerApp: boolean("manager_app")
+      .notNull()
+      .$defaultFn(() => false),
     direct: boolean("direct").notNull().default(false),
     asMember: boolean("as_member").notNull().default(false),
     createdAt: timestamptz("created_at").notNull(),
@@ -157,7 +159,9 @@ export const slackHeardMessage = pgTable(
       .notNull()
       .references(() => user.id, { onDelete: "cascade" }),
     chatId: text("chat_id"),
-    managerApp: boolean("manager_app").notNull(),
+    managerApp: boolean("manager_app")
+      .notNull()
+      .$defaultFn(() => false),
     createdAt: timestamptz("created_at").notNull(),
   },
   (t) => [

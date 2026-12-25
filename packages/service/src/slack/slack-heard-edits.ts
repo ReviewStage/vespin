@@ -10,7 +10,7 @@ import {
   slackTeamWorkspaces,
 } from "@repo/database/models/slack-installation-store";
 import { storeWriter } from "@repo/database/models/writer";
-import { AGENT_BOUNDS } from "@repo/features/agent-wire";
+import { AGENT_BOUNDS, AGENT_KIND } from "@repo/features/agent-wire";
 import { failureKind } from "@repo/runtime/effect";
 import { MESSAGE_CHANNEL, SLACK_LINE_BOUNDS } from "@repo/wire";
 import { DateTime, Effect, Option, Result } from "effect";
@@ -113,14 +113,19 @@ const heardIn = Effect.fnUntraced(function* (edited: SlackEdited, scope: SlackEd
       edited.ts,
     );
 
-    return heard.filter((found) => found.managerApp && found.agentId === scope.managerId);
+    return heard.filter((found) => found.agentId === scope.managerId);
   }
 
   const heard = yield* Effect.forEach(yield* slackTeamWorkspaces(edited.teamId), (organizationId) =>
     slackHeardMessagesAt(organizationId, edited.channel, edited.ts),
   );
 
-  return heard.flat().filter((found) => !found.managerApp);
+  return yield* Effect.filter(heard.flat(), ({ agentId }) =>
+    Effect.map(
+      readChosenIdHolder(agentId),
+      Option.exists((agent) => agent.kind !== AGENT_KIND.MANAGER),
+    ),
+  );
 });
 
 export function actOnSlackEdit(edited: SlackEdited, scope: SlackEditScope) {

@@ -111,7 +111,7 @@ function slackApi() {
         app_id: "A0APP",
         authed_user: {
           id: "U0MEMBER",
-          scope: "chat:write,reactions:write",
+          scope: "chat:write,reactions:write,files:write,files:read",
           access_token: MEMBER_TOKEN,
           token_type: "user",
         },
@@ -359,7 +359,7 @@ it.layer(getTestDB())("Add to Slack", (it) => {
             begun.url?.searchParams.get("team"),
             begun.url?.searchParams.get("redirect_uri"),
           ],
-          ["chat:write,reactions:write", null, TEAM.id, CALLBACK],
+          ["chat:write,reactions:write,files:write,files:read", null, TEAM.id, CALLBACK],
           "only the member's own scopes are asked, on the workspace's team, through the one callback",
         );
 

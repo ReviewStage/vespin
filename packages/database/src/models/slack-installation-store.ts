@@ -606,7 +606,6 @@ const SlackPostSchema = Schema.Struct({
   organizationId: Schema.String,
   channelId: Schema.String,
   ts: Schema.String,
-  managerApp: Schema.Boolean,
   direct: Schema.Boolean,
 });
 
@@ -644,7 +643,6 @@ const findChatMessage = SqlSchema.findOneOption({
           organizationId: slackChatMessage.organizationId,
           channelId: slackChatMessage.channelId,
           ts: slackChatMessage.ts,
-          managerApp: slackChatMessage.managerApp,
           direct: slackChatMessage.direct,
           asMember: slackChatMessage.asMember,
           postedAt: slackChatMessage.createdAt,
@@ -657,25 +655,17 @@ const findChatMessage = SqlSchema.findOneOption({
 const SlackChatTargetSchema = Schema.Struct({
   agentId: Schema.String,
   chatId: Schema.String,
-  managerApp: Schema.Boolean,
 });
 
 export type SlackChatTarget = typeof SlackChatTargetSchema.Type;
-
-const SlackMessagePlaceSchema = Schema.Struct({
-  organizationId: Schema.String,
-  channelId: Schema.String,
-  ts: Schema.String,
-  managerApp: Schema.Boolean,
-});
-
-export type SlackMessagePlace = typeof SlackMessagePlaceSchema.Type;
 
 const SlackMessageAtSchema = Schema.Struct({
   organizationId: Schema.String,
   channelId: Schema.String,
   ts: Schema.String,
 });
+
+export type SlackMessagePlace = typeof SlackMessageAtSchema.Type;
 
 const findChatMessagesAt = SqlSchema.findAll({
   Request: SlackMessageAtSchema,
@@ -686,7 +676,6 @@ const findChatMessagesAt = SqlSchema.findAll({
         .select({
           agentId: slackChatMessage.agentId,
           chatId: slackChatMessage.chatId,
-          managerApp: slackChatMessage.managerApp,
         })
         .from(slackChatMessage)
         .where(
@@ -701,7 +690,7 @@ const findChatMessagesAt = SqlSchema.findAll({
 
 const findHeardOfChatMessage = SqlSchema.findOneOption({
   Request: ChatMessageKeySchema,
-  Result: SlackMessagePlaceSchema,
+  Result: SlackMessageAtSchema,
   execute: ({ agentId, chatId }) =>
     Database.use((db) =>
       db
@@ -709,7 +698,6 @@ const findHeardOfChatMessage = SqlSchema.findOneOption({
           organizationId: slackHeardMessage.organizationId,
           channelId: slackHeardMessage.channelId,
           ts: slackHeardMessage.ts,
-          managerApp: slackHeardMessage.managerApp,
         })
         .from(slackHeardMessage)
         .where(and(eq(slackHeardMessage.agentId, agentId), eq(slackHeardMessage.chatId, chatId)))
@@ -721,7 +709,6 @@ const SlackHeardSchema = Schema.Struct({
   agentId: Schema.String,
   userId: Schema.String,
   chatId: Schema.NullOr(Schema.String),
-  managerApp: Schema.Boolean,
 });
 
 export type SlackHeard = typeof SlackHeardSchema.Type;
@@ -751,7 +738,6 @@ const findHeardMessages = SqlSchema.findAll({
           agentId: slackHeardMessage.agentId,
           userId: slackHeardMessage.userId,
           chatId: slackHeardMessage.chatId,
-          managerApp: slackHeardMessage.managerApp,
         })
         .from(slackHeardMessage)
         .where(

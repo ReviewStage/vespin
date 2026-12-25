@@ -1,17 +1,6 @@
-import type { DatabaseServices, StoreFailure } from "@repo/database/core/query";
 import type { Agent } from "@repo/database/models/agent-store";
-import { AGENT_KIND } from "@repo/features/agent-wire";
 import { PRODUCT_NAME } from "@repo/features/product-name";
-import { Effect } from "effect";
-import { listMembers } from "../accounts/workspace-members.js";
 import { managerFacePictureUrl } from "./manager-face-picture-app.js";
-
-const SLACK_SENDER_NAME_CHARS = 80;
-
-export interface SlackSender {
-  readonly name: string;
-  readonly iconUrl?: string;
-}
 
 function nameKey(name: string): string {
   return name.trim().toLowerCase().split(/\s+/u).join(" ");
@@ -45,19 +34,3 @@ export function managerFaceUrl(agent: Agent, origin: string | undefined): string
 
   return managerFacePictureUrl(origin, face);
 }
-
-export const slackSenderOf = Effect.fn("web/slackSenderOf")(function* (
-  agent: Agent,
-  origin: string | undefined,
-): Effect.fn.Return<SlackSender | undefined, StoreFailure, DatabaseServices> {
-  const title = agent.title?.trim();
-
-  if (agent.kind !== AGENT_KIND.MANAGER || !title) return undefined;
-  const members = yield* listMembers(agent.organizationId);
-  const memberNames = members.map((member) => member.name);
-
-  const name = slackShownName(title, memberNames, SLACK_SENDER_NAME_CHARS);
-  const iconUrl = managerFaceUrl(agent, origin);
-
-  return iconUrl === undefined ? { name } : { name, iconUrl };
-});
