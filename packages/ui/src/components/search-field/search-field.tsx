@@ -12,7 +12,6 @@ import type { ComboboxField } from "../combobox/use-combobox-field.js";
 export const SEARCH_FIELD_LOOK = {
   WELL: "well",
   MENU: "menu",
-  FIELD: "field",
 } as const;
 
 export type SearchFieldLook = (typeof SEARCH_FIELD_LOOK)[keyof typeof SEARCH_FIELD_LOOK];
@@ -24,17 +23,10 @@ const SEARCH_LOOK_CLASS = {
   [SEARCH_FIELD_LOOK.WELL]: undefined,
   [SEARCH_FIELD_LOOK.MENU]:
     "h-menu-search rounded-none border-0 border-b bg-transparent px-ui-12 outline-none [&>svg]:size-menu-glyph",
-  [SEARCH_FIELD_LOOK.FIELD]: undefined,
 } as const satisfies Record<SearchFieldLook, string | undefined>;
 
 const SEARCH_INPUT =
   "ui-search-field-input h-full flex-1 rounded-none border-0 bg-transparent p-0 outline-none focus:bg-transparent";
-
-const SEARCH_INPUT_LOOK_CLASS = {
-  [SEARCH_FIELD_LOOK.WELL]: undefined,
-  [SEARCH_FIELD_LOOK.MENU]: undefined,
-  [SEARCH_FIELD_LOOK.FIELD]: "text-caption pointer-coarse:text-caption-touch",
-} as const satisfies Record<SearchFieldLook, string | undefined>;
 
 const SEARCH_TALLY =
   "ui-search-field-tally flex-none pr-ui-6 text-caption tabular-nums [@container_style(--ui-fold:folded)]:sr-only";
@@ -138,7 +130,7 @@ export function SearchField({
       <ShadcnInput
         ref={field}
         id={id}
-        className={cn(SEARCH_INPUT, SEARCH_INPUT_LOOK_CLASS[look])}
+        className={SEARCH_INPUT}
         type="text"
         {...combobox?.field}
         aria-label={label}

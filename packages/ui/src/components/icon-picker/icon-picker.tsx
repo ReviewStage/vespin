@@ -8,6 +8,7 @@ import {
   useRef,
   useState,
 } from "react";
+import { SearchIcon } from "../../icons/lucide-glyphs.js";
 import { joinRefs } from "../../join-refs.js";
 import { Popover, PopoverContent } from "../../shadcn/popover.js";
 import { ICON_BUTTON_SIZE, IconButton } from "../button/button.js";
@@ -18,12 +19,9 @@ import {
   ScrollArea,
   type ScrollSize,
 } from "../scroll-area/scroll-area.js";
-import {
-  SEARCH_FIELD_LOOK,
-  SearchField,
-  type SearchFieldLook,
-} from "../search-field/search-field.js";
+import { SearchField } from "../search-field/search-field.js";
 import { TEXT_ELEMENT, TEXT_VARIANT, Text } from "../text/text.js";
+import { TEXT_FIELD_AUTO_COMPLETE, TextField } from "../text-field/text-field.js";
 import { VisuallyHidden } from "../visually-hidden/visually-hidden.js";
 import { IconPickerFrameContext, standGridStop } from "./icon-picker-frame.js";
 
@@ -58,11 +56,6 @@ const CHOICES_INSET = {
   [ICON_PICKER_HEIGHT.FIXED]: "p-card-inset-snug pt-control-gap",
   [ICON_PICKER_HEIGHT.HUG]: "p-0 pt-control-gap",
 } as const satisfies Record<IconPickerHeight, string>;
-
-const SEARCH_LOOK = {
-  [ICON_PICKER_HEIGHT.FIXED]: SEARCH_FIELD_LOOK.WELL,
-  [ICON_PICKER_HEIGHT.HUG]: SEARCH_FIELD_LOOK.FIELD,
-} as const satisfies Record<IconPickerHeight, SearchFieldLook>;
 
 const SCROLL_SIZE_OF = {
   [ICON_PICKER_HEIGHT.FIXED]: SCROLL_SIZE.FILL,
@@ -391,17 +384,32 @@ export function IconPicker({
       <div className={`ui-icon-picker flex flex-col ${PICKER_WIDTH[height]}`}>
         <div className={`ui-icon-picker-head flex flex-col gap-control-gap ${HEAD_INSET[height]}`}>
           <search onKeyDown={toGrid}>
-            <SearchField
-              ref={search}
-              look={SEARCH_LOOK[height]}
-              label={searchLabel}
-              placeholder={searchLabel}
-              value={query}
-              onChange={onQuery}
-              onClear={() => onQuery("")}
-              onEnter={chooseFirst}
-              onShiftEnter={chooseFirst}
-            />
+            {height === ICON_PICKER_HEIGHT.HUG ? (
+              <TextField
+                ref={search}
+                label={searchLabel}
+                placeholder={searchLabel}
+                prefix={<SearchIcon />}
+                clearable
+                autoComplete={TEXT_FIELD_AUTO_COMPLETE.OFF}
+                autoCorrect={false}
+                spellCheck={false}
+                value={query}
+                onChange={onQuery}
+                onEnter={chooseFirst}
+              />
+            ) : (
+              <SearchField
+                ref={search}
+                label={searchLabel}
+                placeholder={searchLabel}
+                value={query}
+                onChange={onQuery}
+                onClear={() => onQuery("")}
+                onEnter={chooseFirst}
+                onShiftEnter={chooseFirst}
+              />
+            )}
           </search>
           {bar}
         </div>

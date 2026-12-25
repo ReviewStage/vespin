@@ -30,6 +30,7 @@ import {
   DIALOG_SIZE,
   DIALOG_TONE,
   DISCLOSURE_BODY,
+  DISCLOSURE_SUMMARY,
   Dialog,
   DialogActions,
   DialogColumns,
@@ -225,8 +226,8 @@ function ManagerAdvanced({
 
   return (
     <Disclosure key={String(modelUnread)} defaultOpen={modelUnread}>
-      <DisclosureSummary>{ADVANCED}</DisclosureSummary>
-      <DisclosureBody inset={DISCLOSURE_BODY.FLUSH}>
+      <DisclosureSummary look={DISCLOSURE_SUMMARY.FIELD}>{ADVANCED}</DisclosureSummary>
+      <DisclosureBody inset={DISCLOSURE_BODY.NONE}>
         <Stack>
           <FormField label="Machine">
             {() => (
@@ -307,6 +308,7 @@ function ManagerCard({
             legend={START_WORDS.LEGEND}
             look={CHOICE_LOOK.ROWS}
             density={CHOICE_DENSITY.COMPACT}
+            flush
             value={[start.from]}
             options={START_OPTIONS}
             disabled={form.settling}

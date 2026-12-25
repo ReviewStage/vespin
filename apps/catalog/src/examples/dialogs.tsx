@@ -14,6 +14,7 @@ import {
   DIALOG_SIZE,
   DIALOG_TONE,
   DISCLOSURE_BODY,
+  DISCLOSURE_SUMMARY,
   Dialog,
   DialogActions,
   DialogCard,
@@ -252,6 +253,7 @@ function SplitDialog({ open, onClose }: DialogBody): React.JSX.Element {
             legend="Start from"
             look={CHOICE_LOOK.ROWS}
             density={CHOICE_DENSITY.COMPACT}
+            flush
             value={[from]}
             options={START_OPTIONS}
             onChange={([next]) => startFrom(next)}
@@ -271,8 +273,8 @@ function SplitDialog({ open, onClose }: DialogBody): React.JSX.Element {
               )}
             </FormField>
             <Disclosure>
-              <DisclosureSummary>Advanced</DisclosureSummary>
-              <DisclosureBody inset={DISCLOSURE_BODY.FLUSH}>
+              <DisclosureSummary look={DISCLOSURE_SUMMARY.FIELD}>Advanced</DisclosureSummary>
+              <DisclosureBody inset={DISCLOSURE_BODY.NONE}>
                 <Stack>
                   <FormField label="Machine">
                     {(entry) => <TextField field={entry} value={machine} onChange={setMachine} />}
