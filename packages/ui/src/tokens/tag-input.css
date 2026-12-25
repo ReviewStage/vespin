@@ -1,36 +1,49 @@
 :root {
-  --ui-tag-ink: light-dark(#171717, #ededed);
-  --ui-tag-muted: light-dark(#404040, #c8c8cc);
-  --ui-tag-subtle: light-dark(#8f8f8f, #8b8b92);
-  --ui-tag-faint: light-dark(#b5b5b5, #5c5c63);
-  --ui-tag-surface: light-dark(#ffffff, #19191b);
-  --ui-tag-line: light-dark(#e6e6e8, #2a2a2e);
-  --ui-tag-edge: light-dark(#d4d4d8, #3a3a40);
-  --ui-tag-edge-focus: light-dark(#b4b4bb, #4e4e55);
-  --ui-tag-chip: light-dark(#f4f4f5, #232326);
-  --ui-tag-chip-edge: light-dark(#e6e6e8, #2f2f34);
-  --ui-tag-chip-armed: light-dark(#e4e4e7, #303035);
-  --ui-tag-avatar: light-dark(#e9e9ec, #2c2c31);
-  --ui-tag-flash: light-dark(rgba(0, 96, 226, 0.14), rgba(77, 141, 255, 0.28));
-  --ui-tag-danger: light-dark(#c4320a, #ff8a7a);
-  --ui-tag-danger-edge: light-dark(#ff8a7a, color-mix(in srgb, #ff6b5f 45%, transparent));
-  --ui-tag-danger-wash: light-dark(
-    color-mix(in srgb, #f04438 4%, transparent),
-    color-mix(in srgb, #ff6b5f 6%, transparent)
-  );
-  --ui-tag-focus: light-dark(rgba(0, 96, 226, 0.7), rgba(77, 141, 255, 0.8));
-  --ui-tag-shadow: 0 1px 2px rgba(0, 0, 0, 0.04);
+  --ui-tag-ink: light-dark(rgba(0, 0, 0, 0.88), rgba(255, 255, 255, 0.9));
+  --ui-tag-muted: light-dark(rgba(0, 0, 0, 0.61), rgba(255, 255, 255, 0.62));
+  --ui-tag-subtle: light-dark(rgba(0, 0, 0, 0.45), rgba(255, 255, 255, 0.46));
+  --ui-tag-faint: light-dark(rgba(0, 0, 0, 0.3), rgba(255, 255, 255, 0.3));
+  --ui-tag-surface: light-dark(#ffffff, #1c1c1e);
+  --ui-tag-chip: light-dark(rgba(0, 0, 0, 0.045), rgba(255, 255, 255, 0.07));
+  --ui-tag-chip-edge: light-dark(rgba(0, 0, 0, 0.06), rgba(255, 255, 255, 0.08));
+  --ui-tag-chip-armed: light-dark(rgba(0, 0, 0, 0.1), rgba(255, 255, 255, 0.14));
+  --ui-tag-avatar: light-dark(rgba(0, 0, 0, 0.08), rgba(255, 255, 255, 0.12));
+  --ui-tag-flash: color-mix(in srgb, var(--ui-color-accent) 20%, transparent);
+  --ui-tag-danger: var(--ui-color-danger-text);
+  --ui-tag-danger-edge: color-mix(in srgb, var(--ui-color-danger) 55%, transparent);
+  --ui-tag-danger-wash: color-mix(in srgb, var(--ui-color-danger) 6%, transparent);
+  --ui-tag-focus: var(--ui-color-focus-ring);
+  --ui-tag-shadow:
+    0 0 0 0.5px light-dark(rgba(0, 0, 0, 0.08), rgba(255, 255, 255, 0.14)),
+    0 1px 1px -1px light-dark(rgba(0, 0, 0, 0.1), transparent),
+    0 1px 2px 0 light-dark(rgba(0, 0, 0, 0.05), rgba(0, 0, 0, 0.4));
+  --ui-tag-shadow-hover:
+    0 0 0 0.5px light-dark(rgba(0, 0, 0, 0.13), rgba(255, 255, 255, 0.2)),
+    0 1px 1px -1px light-dark(rgba(0, 0, 0, 0.12), transparent),
+    0 1px 2px 0 light-dark(rgba(0, 0, 0, 0.06), rgba(0, 0, 0, 0.4));
+  --ui-tag-shadow-focus:
+    0 0 0 1px light-dark(rgba(0, 0, 0, 0.28), rgba(255, 255, 255, 0.3)),
+    0 1px 2px 0 light-dark(rgba(0, 0, 0, 0.06), rgba(0, 0, 0, 0.4));
+  --ui-tag-shadow-invalid:
+    0 0 0 1px var(--ui-tag-danger-edge),
+    0 1px 2px 0 light-dark(rgba(0, 0, 0, 0.05), rgba(0, 0, 0, 0.4));
+  --ui-tag-chip-shadow: inset 0 0 0 0.5px var(--ui-tag-chip-edge);
 
-  --ui-tag-radius: 10px;
-  --ui-tag-chip-radius: 7px;
+  --ui-tag-radius: 7px;
+  --ui-tag-chip-radius: 5px;
   --ui-tag-remove-radius: 4px;
+  --ui-tag-box-min-height: 32px;
+  --ui-tag-box-max-height: 156px;
+  --ui-tag-box-pad-block: 3px;
+  --ui-tag-box-pad-inline: 4px;
 
   --ui-tag-size: 13px;
-  --ui-tag-chip-size: 13px;
-  --ui-tag-input-size: 13.5px;
+  --ui-tag-chip-size: 12.5px;
+  --ui-tag-input-size: 13px;
   --ui-tag-avatar-size: 10px;
   --ui-tag-avatar-weight: 500;
-  --ui-tag-message-size: 12.5px;
+  --ui-tag-message-size: 12px;
+  --ui-tag-message-leading: 16px;
 
   --ui-tag-ease: cubic-bezier(0.22, 1, 0.36, 1);
   --ui-tag-hover-duration: 140ms;
@@ -41,6 +54,7 @@
 
 @media (pointer: coarse) {
   :root {
+    --ui-tag-box-min-height: 40px;
     --ui-tag-chip-size: 14px;
     --ui-tag-input-size: 16px;
   }

@@ -237,6 +237,7 @@ test("the recorder loads before anything records, a stop while it loads holds, a
   await useControls();
   adoptSheets();
   await vi.advanceTimersByTimeAsync(10_000);
+  window.dispatchEvent(new Event("beforeunload"));
   const snapshots = jsonRoundTrip(sent.filter((event) => event.event === "$snapshot"));
   const recording = JSON.stringify(snapshots === undefined ? undefined : opened(snapshots));
 

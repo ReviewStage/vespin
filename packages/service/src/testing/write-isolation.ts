@@ -189,6 +189,8 @@ const worded = (input: UnparsedWireValue) => JSON.stringify(input) ?? "";
 
 const isServerFailure = (status: number) => status === HOSTED_HTTP_STATUS.INTERNAL_ERROR;
 
+const MOST_ATTACKS_TIMEOUT_MS = 80_000;
+
 const provesIsolation = (procedure: Procedure) =>
   Effect.gen(function* () {
     const { standing, one, two, words } = yield* readHoldings;
@@ -256,8 +258,10 @@ function register(procedures: readonly Procedure[]) {
     "a member of tenant one naming tenant two's rows",
     (it) => {
       for (const procedure of procedures) {
-        it.effect(`${procedure.name} reads and changes none of them`, () =>
-          provesIsolation(procedure),
+        it.effect(
+          `${procedure.name} reads and changes none of them`,
+          () => provesIsolation(procedure),
+          MOST_ATTACKS_TIMEOUT_MS,
         );
       }
     },

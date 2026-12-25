@@ -43,7 +43,7 @@ const WARM_MS = MOTION_DELAY_MS.HINT;
 
 const HINT_REST = Duration.millis(MOTION_DELAY_MS.HINT);
 
-const CARD_LINGER = Duration.millis(MOTION_DELAY_MS.SETTLE);
+const HINT_LINGER = Duration.millis(MOTION_DELAY_MS.SETTLE);
 
 const MODIFIER_KEYS: ReadonlySet<string> = new Set([
   "Alt",
@@ -166,14 +166,12 @@ interface Linger {
   readonly stop: () => void;
 }
 
-function cardLinger(wait: Wait): Linger {
+function hintLinger(wait: Wait): Linger {
   return {
-    leave: (hide) => wait.start(Effect.andThen(Effect.sleep(CARD_LINGER), Effect.sync(hide))),
+    leave: (hide) => wait.start(Effect.andThen(Effect.sleep(HINT_LINGER), Effect.sync(hide))),
     stop: wait.stop,
   };
 }
-
-const NO_LINGER: Linger = { leave: () => undefined, stop: () => undefined };
 
 interface AnchorProps {
   "aria-label"?: string | undefined;
@@ -384,6 +382,7 @@ function Hint({
       label={drawn.label}
       fixedCopy={fixedCopy}
       instant={instant}
+      onHover={onCard}
       shortcut={
         chord === undefined ? undefined : <Shortcut chord={chord} className={TOOLTIP_CHORD} />
       }
@@ -423,7 +422,7 @@ export function Tooltip({
   );
 
   const lingerWait = useWait();
-  const linger = useMemo(() => (carded ? cardLinger(lingerWait) : NO_LINGER), [carded, lingerWait]);
+  const linger = useMemo(() => hintLinger(lingerWait), [lingerWait]);
   const { rest, stop: stopRest } = useHintRest();
   const overCard = useRef(false);
   const pressingCard = useRef(false);
@@ -500,7 +499,9 @@ export function Tooltip({
       return;
     }
 
-    const warm = performance.now() < warmUntil;
+    const warm =
+      performance.now() < warmUntil ||
+      (!carded && standing.some((each) => !each.carded && each.id !== id));
 
     if (touched || warm || (focused && !carded)) {
       stopRest();
@@ -518,9 +519,9 @@ export function Tooltip({
   });
 
   const leave = useCallback(() => {
-    if (carded && latest() !== undefined) linger.leave(hide);
+    if (latest() !== undefined) linger.leave(hide);
     else hide();
-  }, [carded, latest, linger, hide]);
+  }, [latest, linger, hide]);
 
   const leaveRef = useRef(leave);
   useLayoutEffect(() => {
@@ -639,9 +640,12 @@ export function Tooltip({
     const key = (event: KeyboardEvent) => {
       if (MODIFIER_KEYS.has(event.key)) return;
 
-      if (event.key === "Escape" && !isComposingKey(event)) event.preventDefault();
+      if (event.key === "Escape" && !isComposingKey(event)) {
+        event.preventDefault();
+        event.stopPropagation();
+      }
 
-      if (event.key === "Escape" || !overCard.current) hide();
+      if (event.key === "Escape" || !carded || !overCard.current) hide();
     };
 
     const scrolled = (event: Event) => {

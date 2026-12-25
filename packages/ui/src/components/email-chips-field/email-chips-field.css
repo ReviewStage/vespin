@@ -4,7 +4,7 @@
 
     display: flex;
     flex-direction: column;
-    gap: 7px;
+    gap: var(--ui-space-6);
     min-width: 0;
     font-family: var(--ui-font-sans);
     font-size: var(--ui-tag-size);
@@ -17,17 +17,15 @@
     display: flex;
     flex-wrap: wrap;
     align-items: center;
-    gap: 4px;
+    gap: var(--ui-space-4);
     box-sizing: border-box;
-    min-height: 36px;
+    min-height: var(--ui-tag-box-min-height);
     min-width: 0;
-    max-height: 168px;
-    padding: 5px 6px;
+    max-height: var(--ui-tag-box-max-height);
+    padding: var(--ui-tag-box-pad-block) var(--ui-tag-box-pad-inline);
     border-radius: var(--ui-tag-radius);
     background: var(--ui-tag-surface);
-    box-shadow:
-      inset 0 0 0 1px var(--ui-tag-line),
-      var(--ui-tag-shadow);
+    box-shadow: var(--ui-tag-shadow);
     overflow-y: auto;
     overscroll-behavior: contain;
     scrollbar-width: thin;
@@ -35,20 +33,13 @@
     transition: box-shadow var(--ui-tag-hover-duration);
   }
   .ui-tag__box:hover {
-    box-shadow:
-      inset 0 0 0 1px var(--ui-tag-edge),
-      var(--ui-tag-shadow);
+    box-shadow: var(--ui-tag-shadow-hover);
   }
   .ui-tag__box:focus-within {
-    box-shadow:
-      inset 0 0 0 1px var(--ui-tag-edge-focus),
-      var(--ui-tag-shadow);
+    box-shadow: var(--ui-tag-shadow-focus);
   }
   .ui-tag[data-invalid] .ui-tag__box {
-    background: var(--ui-tag-danger-wash);
-    box-shadow:
-      inset 0 0 0 1px var(--ui-tag-danger-edge),
-      var(--ui-tag-shadow);
+    box-shadow: var(--ui-tag-shadow-invalid);
   }
   .ui-tag[data-disabled] {
     opacity: 0.55;
@@ -67,7 +58,7 @@
     padding: 0 3px;
     border-radius: var(--ui-tag-chip-radius);
     background: var(--ui-tag-chip);
-    box-shadow: inset 0 0 0 1px var(--ui-tag-chip-edge);
+    box-shadow: var(--ui-tag-chip-shadow);
     font-size: var(--ui-tag-chip-size);
     color: var(--ui-tag-ink);
     outline: none;
@@ -187,16 +178,15 @@
   .ui-tag__foot {
     display: flex;
     align-items: flex-start;
-    gap: 12px;
+    gap: var(--ui-space-12);
     min-width: 0;
-    padding: 0 2px;
   }
   .ui-tag__message {
     flex: 1;
     min-width: 0;
     margin: 0;
     font-size: var(--ui-tag-message-size);
-    line-height: 17px;
+    line-height: var(--ui-tag-message-leading);
     color: var(--ui-tag-subtle);
     overflow-wrap: anywhere;
     animation: ui-tag-message var(--ui-tag-message-duration) var(--ui-tag-ease);
@@ -217,9 +207,6 @@
   }
 
   @media (pointer: coarse) {
-    .ui-tag__box {
-      min-height: 40px;
-    }
     .ui-tag__chip {
       height: 30px;
     }

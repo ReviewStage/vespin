@@ -98,6 +98,8 @@
   --font-body: var(--ui-font-sans);
   --text-title: var(--ui-type-title-size);
   --text-title--line-height: var(--ui-type-title-leading);
+  --text-figure: var(--ui-type-figure-size);
+  --text-figure--line-height: var(--ui-type-figure-leading);
   --leading-body: var(--ui-type-body-leading);
   --text-body-size: var(--ui-type-body-size);
   --text-touch: max(16px, 1em);
@@ -456,6 +458,7 @@
   --spacing-ui-4: var(--ui-space-4);
   --spacing-ui-6: var(--ui-space-6);
   --spacing-ui-8: var(--ui-space-8);
+  --spacing-ui-10: var(--ui-space-10);
   --spacing-ui-12: var(--ui-space-12);
   --spacing-ui-16: var(--ui-space-16);
   --spacing-ui-40: var(--ui-space-40);
@@ -481,7 +484,10 @@
   --font-weight-section: var(--ui-type-section-weight);
   --font-weight-emphasis: var(--ui-type-emphasis-weight);
   --font-weight-title: var(--ui-type-title-weight);
+  --font-weight-figure: var(--ui-type-figure-weight);
   --tracking-title: var(--ui-type-title-tracking);
+  --tracking-figure: var(--ui-type-figure-tracking);
+  --leading-figure: var(--ui-type-figure-leading);
   --animate-menu-leave: ui-menu-leave var(--ui-duration-exit) var(--ui-motion-exit) forwards;
   --z-index-menu: var(--ui-z-menu);
   --z-index-menu-over-dialog: calc(var(--ui-z-dialog) + 1);
@@ -507,6 +513,10 @@
   --color-banner-strip: color-mix(in srgb, var(--ui-tone-ink) 9%, var(--ui-color-ground));
   --color-banner-strip-edge: color-mix(in srgb, var(--ui-tone-ink) 30%, var(--ui-color-border));
   --color-tone-tint: var(--ui-tone-tint);
+  --color-tone-wash: light-dark(
+    color-mix(in srgb, var(--ui-tone-ink) 7%, transparent),
+    var(--ui-tone-tint)
+  );
   --spacing-banner-strip-block: var(--ui-space-2);
   --spacing-button-prominent: calc(var(--ui-space-32) + var(--ui-space-4));
   --spacing-button-prominent-inset: var(--ui-space-16);
@@ -676,7 +686,7 @@
     0 0 0 2px var(--actor-stack-ground, var(--ui-color-ground));
   --shadow-actor-for-ring: 0 0 0 1.5px var(--actor-stack-ground, var(--ui-color-ground));
   --spacing-actor-mark-share: 80%;
-  --spacing-separator-upright: 18px;
+  --spacing-separator-upright: var(--ui-space-16);
   --spacing-separator-label: 80%;
   --spacing-actor-for-x: 22%;
   --spacing-actor-for-y: 18%;

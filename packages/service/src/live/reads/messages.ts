@@ -72,7 +72,7 @@ import {
   SLACK_THREAD_COLUMNS,
   settlesAsk,
 } from "../manager-chat-rows.js";
-import { PINNED, SHOWN_IN_THREAD } from "../thread-shown.js";
+import { inThreads, PINNED, shownInThread } from "../thread-shown.js";
 import { managerChatTopics } from "./manager-chat.js";
 
 const SEQ = /^\d{1,15}$/u;
@@ -111,13 +111,11 @@ function homeOf({ kind, id, reached }: ReachedKey): SQL {
 
 const PINNED_MESSAGE = alias(inboxMessage, "pinned_message");
 
-const THREAD_OF_MESSAGE = sql`coalesce(${inboxMessage.threadRoot}, ${inboxMessage.chatId})`;
-
 const THREAD_OF_PINNED = sql`coalesce(${PINNED_MESSAGE.threadRoot}, ${PINNED_MESSAGE.chatId})`;
 
 function pinnedRootsOf(agentId: string, narrowed?: SQL) {
   return queryBuilder
-    .select({ root: THREAD_OF_PINNED })
+    .select({ agentId: managerChatPin.agentId, root: THREAD_OF_PINNED })
     .from(managerChatPin)
     .innerJoin(
       PINNED_MESSAGE,
@@ -127,15 +125,15 @@ function pinnedRootsOf(agentId: string, narrowed?: SQL) {
       ),
     )
     .where(and(eq(managerChatPin.agentId, agentId), narrowed))
-    .groupBy(THREAD_OF_PINNED)
+    .groupBy(managerChatPin.agentId, THREAD_OF_PINNED)
     .orderBy(desc(sql`max(${managerChatPin.pinnedAt})`))
     .limit(MESSAGES_PINNED);
 }
 
 function shownPinned(agentId: string, narrowed?: SQL): SQL | undefined {
   return and(
-    inArray(THREAD_OF_MESSAGE, pinnedRootsOf(agentId, narrowed)),
-    or(PINNED, SHOWN_IN_THREAD),
+    inThreads(sql`${pinnedRootsOf(agentId, narrowed)}`),
+    or(PINNED, shownInThread(sql`${agentId}`)),
   );
 }
 

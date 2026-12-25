@@ -116,3 +116,36 @@ test("stepping back to the first month keeps focus on its arrow, with the calend
     expanded: field.getAttribute("aria-expanded"),
   }).toEqual({ off: "true", focused: true, expanded: "true" });
 });
+
+test("error messages announce politely and required sets aria-required on the trigger", () => {
+  const container = document.createElement("div");
+  document.body.append(container);
+  const root = createRoot(container);
+  roots.push(root);
+
+  act(() =>
+    root.render(
+      createElement(DatePicker, {
+        label: "Due date",
+        hint: "Pick a weekday",
+        required: true,
+      }),
+    ),
+  );
+
+  const trigger = container.querySelector<HTMLButtonElement>('[aria-haspopup="dialog"]');
+  expect(trigger?.getAttribute("aria-required")).toBe("true");
+  expect(container.querySelector(".ui-dpk__message")?.getAttribute("aria-live")).toBeNull();
+
+  act(() =>
+    root.render(
+      createElement(DatePicker, {
+        label: "Due date",
+        error: "Date is required",
+      }),
+    ),
+  );
+
+  expect(trigger?.getAttribute("aria-required")).toBeNull();
+  expect(container.querySelector(".ui-dpk__message")?.getAttribute("aria-live")).toBe("polite");
+});
