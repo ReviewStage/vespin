@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { it } from "@effect/vitest";
 import { ACCOUNT_PROVIDER, ACCOUNT_STATUS } from "@repo/credentials/snapshot";
 import { AGENT_CALL_FAILURE, INBOX_SCOPE_KIND } from "@repo/features/agent-view";
-import { INBOX_MESSAGE_AUTHOR } from "@repo/features/inbox-wire";
+import { INBOX_MESSAGE_AUTHOR, INBOX_STATUS } from "@repo/features/inbox-wire";
 import { LIVE_READ } from "@repo/features/live-wire";
 import { MANAGER_CHAT_REACTION } from "@repo/features/manager-chat-live";
 import { SYNC_FAMILY } from "@repo/features/sync-families";
@@ -11,6 +11,9 @@ import { type AppState, NO_MESSAGE_SENDS, QUEUED_MESSAGE_SEND_KIND } from "./app
 import {
   answerKeeper,
   inboxAttentionSelect,
+  inboxItemAt,
+  inboxItemsIn,
+  openThreadAskIn,
   selectItemMarks,
   selectMessageSends,
   selectQueuedMessageSends,
@@ -274,4 +277,44 @@ it("selectMessageSends returns empty defaults when unset and exposes queued and 
 
   expect(selectQueuedMessageSends(populated)).toEqual(queued);
   expect(selectRefusedMessageSends(populated)).toEqual(refused);
+});
+
+it("an inbox item is found where its place says, then anywhere the feed holds it", () => {
+  const onTask = { ...ITEM, id: "on-task", agentId: "agent-1" };
+  const onAgent = { ...ITEM, id: "on-agent", agentId: "agent-2" };
+  const moved = { ...onTask, title: "Moved" };
+
+  const items = {
+    [INBOX_SCOPE_KIND.TASK]: { "task-1": [onTask], "task-2": [moved] },
+    agents: { "agent-2": [onAgent] },
+  };
+
+  expect(inboxItemsIn(items)).toEqual([onTask, moved, onAgent]);
+  expect(inboxItemsIn(undefined)).toEqual([]);
+
+  expect(inboxItemAt(items, { itemId: "on-task", taskId: "task-2" })).toBe(moved);
+  expect(inboxItemAt(items, { itemId: "on-task", taskId: "task-gone" })).toBe(onTask);
+  expect(inboxItemAt(items, { itemId: "on-agent", agentId: "agent-2", taskId: null })).toBe(
+    onAgent,
+  );
+  expect(inboxItemAt(items, { itemId: "on-agent", taskId: null })).toBe(onAgent);
+  expect(inboxItemAt(items, { itemId: "gone", taskId: null })).toBeUndefined();
+  expect(inboxItemAt(undefined, { itemId: "on-task", taskId: "task-1" })).toBeUndefined();
+});
+
+it("a chat thread's ask is found only while it is open, on its own agent", () => {
+  const closed = {
+    ...ITEM,
+    id: "closed",
+    agentId: "agent-1",
+    chatThread: "root",
+    status: INBOX_STATUS.CLOSED,
+  };
+
+  const open = { ...closed, id: "open", status: INBOX_STATUS.OPEN };
+  const items = { [INBOX_SCOPE_KIND.TASK]: { "task-1": [closed] }, agents: { "agent-1": [open] } };
+
+  expect(openThreadAskIn(items, "agent-1", "root")).toBe(open);
+  expect(openThreadAskIn(items, "agent-2", "root")).toBeUndefined();
+  expect(openThreadAskIn(items, "agent-1", "other")).toBeUndefined();
 });
