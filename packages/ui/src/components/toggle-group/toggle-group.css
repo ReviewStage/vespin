@@ -1,30 +1,26 @@
 @layer components {
   .ui-toggle-group {
-    --ui-toggle-group-tray: light-dark(
-      var(--ui-color-chip-hover),
-      color-mix(in srgb, var(--ui-color-chip), var(--ui-color-ground))
-    );
-    --ui-toggle-group-pill: var(--ui-color-accent);
-    --ui-toggle-group-pill-shadow: 0 1px 2px var(--ui-color-shadow-soft);
-    --ui-toggle-group-line: var(--ui-color-chip-edge);
-    --ui-toggle-group-line-strong: var(--ui-color-chip-edge-strong);
-    --ui-toggle-group-chip: var(--ui-color-chip);
-    --ui-toggle-group-chip-hover: var(--ui-color-chip-hover);
-    --ui-toggle-group-chip-shadow: 0 1px 2px
-      light-dark(color-mix(in srgb, var(--ui-color-shadow-soft) 50%, transparent), transparent);
+    --ui-toggle-group-track: var(--ui-color-fill-hover);
+    --ui-toggle-group-wash: var(--ui-color-fill-hover);
+    --ui-toggle-group-line: color-mix(in srgb, var(--ui-color-ink) 8%, transparent);
     --ui-toggle-group-fill: var(--ui-color-accent);
-    --ui-toggle-group-fill-edge: var(--ui-color-accent);
+    --ui-toggle-group-pill: var(--ui-color-accent);
+    --ui-toggle-group-card-shadow:
+      0 0 0 0.5px color-mix(in srgb, var(--ui-color-ink) 8%, transparent),
+      0 1px 2px var(--ui-color-shadow-soft);
     --ui-toggle-group-ink: var(--ui-color-on-accent);
     --ui-toggle-group-badge-active: color-mix(in srgb, var(--ui-color-on-accent) 16%, transparent);
     --ui-toggle-group-text: var(--ui-color-text-soft);
+    --ui-toggle-group-icon: color-mix(in srgb, var(--ui-color-text-soft) 80%, transparent);
     --ui-toggle-group-hover-text: var(--ui-color-text);
-    --ui-toggle-group-h: calc(var(--ui-space-32) - var(--ui-space-2));
-    --ui-toggle-group-px: var(--ui-space-12);
+    --ui-toggle-group-h: calc(var(--ui-space-32) - var(--ui-space-4));
+    --ui-toggle-group-px: var(--ui-space-10);
     --ui-toggle-group-fs: var(--ui-type-caption-size);
+    --ui-toggle-group-lh: var(--ui-space-20);
     --ui-toggle-group-icon-size: var(--ui-icon-16);
     --ui-toggle-group-gap: var(--ui-space-8);
-    --ui-toggle-group-pad: calc(var(--ui-space-2) + 1px);
-    --ui-toggle-group-r: calc(var(--ui-radius-10) + 1px);
+    --ui-toggle-group-pad: var(--ui-space-2);
+    --ui-toggle-group-r: var(--ui-radius-6);
 
     box-sizing: border-box;
     display: inline-flex;
@@ -37,24 +33,22 @@
     font-family: var(--ui-font-sans);
     font-size: var(--ui-toggle-group-fs);
     font-weight: var(--ui-weight-medium);
-    line-height: var(--ui-space-20);
+    line-height: var(--ui-toggle-group-lh);
     color: var(--ui-toggle-group-text);
   }
 
   .ui-toggle-group[data-size="sm"] {
-    --ui-toggle-group-h: calc(var(--ui-space-24) + var(--ui-space-2));
-    --ui-toggle-group-px: var(--ui-space-10);
+    --ui-toggle-group-h: var(--ui-space-24);
+    --ui-toggle-group-px: var(--ui-space-8);
+    --ui-toggle-group-fs: calc(var(--ui-type-caption-size) - 1px);
+    --ui-toggle-group-lh: var(--ui-space-16);
+    --ui-toggle-group-icon-size: calc(var(--ui-icon-16) - var(--ui-space-2));
     --ui-toggle-group-gap: var(--ui-space-6);
-    --ui-toggle-group-pad: var(--ui-space-2);
-    --ui-toggle-group-r: calc(var(--ui-radius-10) - 1px);
   }
 
   .ui-toggle-group[data-size="lg"] {
-    --ui-toggle-group-h: calc(var(--ui-space-32) + var(--ui-space-4));
-    --ui-toggle-group-px: var(--ui-space-16);
-    --ui-toggle-group-fs: var(--ui-type-label-size);
-    --ui-toggle-group-pad: var(--ui-space-4);
-    --ui-toggle-group-r: calc(var(--ui-radius-12) + 1px);
+    --ui-toggle-group-h: var(--ui-space-32);
+    --ui-toggle-group-px: var(--ui-space-12);
   }
 
   .ui-toggle-group[data-disabled] {
@@ -79,7 +73,7 @@
     margin: 0;
     padding: 0 var(--ui-toggle-group-px);
     border: 0;
-    border-radius: calc(var(--ui-toggle-group-r) - var(--ui-toggle-group-pad));
+    border-radius: var(--ui-toggle-group-r);
     background: transparent;
     color: inherit;
     font: inherit;
@@ -89,9 +83,8 @@
     user-select: none;
     -webkit-tap-highlight-color: transparent;
     transition:
-      color var(--ui-duration-quick),
-      background-color var(--ui-duration-quick),
-      box-shadow var(--ui-duration-quick),
+      color var(--ui-duration-exit),
+      background-color var(--ui-duration-exit),
       transform var(--ui-duration-quick) var(--ui-motion-pane);
   }
 
@@ -100,14 +93,13 @@
     position: absolute;
     inset: 0;
     border-radius: inherit;
-    background: var(--ui-toggle-group-pill);
-    box-shadow: var(--ui-toggle-group-pill-shadow);
+    background: var(--ui-toggle-group-fill);
     opacity: 0;
-    transform: scale(0.86);
+    transform: scale(0.88);
     pointer-events: none;
     transition:
       opacity var(--ui-duration-quick),
-      transform var(--ui-duration-fast) var(--ui-motion-pane);
+      transform var(--ui-duration-pane) var(--ui-motion-pane);
   }
 
   .ui-toggle-group-item[aria-pressed="true"] {
@@ -147,6 +139,7 @@
 
   @media (hover: hover) {
     .ui-toggle-group-item:not([aria-pressed="true"], :disabled, [aria-disabled="true"]):hover {
+      background-color: var(--ui-toggle-group-wash);
       color: var(--ui-toggle-group-hover-text);
     }
   }
@@ -166,6 +159,8 @@
     width: var(--ui-toggle-group-icon-size);
     height: var(--ui-toggle-group-icon-size);
     overflow: hidden;
+    color: var(--ui-toggle-group-icon);
+    transition: color var(--ui-duration-exit);
   }
 
   .ui-toggle-group-icon > :is(svg, img) {
@@ -173,6 +168,17 @@
     width: 100%;
     height: 100%;
     object-fit: contain;
+  }
+
+  .ui-toggle-group-item[aria-pressed="true"] .ui-toggle-group-icon {
+    color: var(--ui-toggle-group-ink);
+  }
+
+  @media (hover: hover) {
+    .ui-toggle-group-item:not([aria-pressed="true"], :disabled, [aria-disabled="true"]):hover
+      .ui-toggle-group-icon {
+      color: var(--ui-toggle-group-hover-text);
+    }
   }
 
   .ui-toggle-group-label {
@@ -194,13 +200,29 @@
     background: var(--ui-toggle-group-badge-active);
   }
 
+  .ui-toggle-group[data-variant="buttons"] .ui-toggle-group-item {
+    box-shadow: inset 0 0 0 0.5px var(--ui-toggle-group-line);
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
+
+  .ui-toggle-group[data-variant="buttons"] .ui-toggle-group-item:not([data-icon-only]) {
+    height: auto;
+    min-height: var(--ui-toggle-group-h);
+    padding-block: var(--ui-space-4);
+  }
+
+  .ui-toggle-group[data-variant="buttons"] .ui-toggle-group-item[aria-pressed="true"] {
+    box-shadow: none;
+  }
+
   .ui-toggle-group[data-variant="tray"] {
     flex-wrap: nowrap;
-    gap: var(--ui-space-2);
+    gap: 0;
     padding: var(--ui-toggle-group-pad);
     overflow-x: auto;
-    border-radius: var(--ui-toggle-group-r);
-    background: var(--ui-toggle-group-tray);
+    border-radius: calc(var(--ui-toggle-group-r) + var(--ui-toggle-group-pad));
+    background: var(--ui-toggle-group-track);
     scrollbar-width: none;
   }
 
@@ -209,7 +231,19 @@
   }
 
   .ui-toggle-group[data-variant="tray"] .ui-toggle-group-item {
+    --ui-toggle-group-h-in: calc(var(--ui-toggle-group-h) - var(--ui-toggle-group-pad) * 2);
+    height: var(--ui-toggle-group-h-in);
+    min-width: var(--ui-toggle-group-h-in);
     max-width: none;
+  }
+
+  .ui-toggle-group[data-variant="tray"] .ui-toggle-group-item[data-icon-only] {
+    width: var(--ui-toggle-group-h-in);
+  }
+
+  .ui-toggle-group[data-variant="tray"] .ui-toggle-group-item::before {
+    background: var(--ui-toggle-group-pill);
+    box-shadow: var(--ui-toggle-group-card-shadow);
   }
 
   .ui-toggle-group[data-variant="tray"] .ui-toggle-group-item:focus-visible {
@@ -220,35 +254,10 @@
     outline-color: var(--ui-color-on-accent);
   }
 
-  .ui-toggle-group[data-variant="buttons"] .ui-toggle-group-item {
-    height: auto;
-    min-height: var(--ui-toggle-group-h);
-    padding-block: var(--ui-space-4);
-    border-radius: calc(var(--ui-toggle-group-r) - var(--ui-space-2));
-    background: var(--ui-toggle-group-chip);
-    box-shadow:
-      inset 0 0 0 1px var(--ui-toggle-group-line),
-      var(--ui-toggle-group-chip-shadow);
-    white-space: normal;
-    overflow-wrap: anywhere;
-  }
-
-  .ui-toggle-group[data-variant="buttons"] .ui-toggle-group-item::before {
-    background: var(--ui-toggle-group-fill);
-    box-shadow: inset 0 0 0 1px var(--ui-toggle-group-fill-edge);
-  }
-
-  .ui-toggle-group[data-variant="buttons"] .ui-toggle-group-item[aria-pressed="true"] {
-    box-shadow: none;
-  }
-
   @media (hover: hover) {
-    .ui-toggle-group[data-variant="buttons"]
+    .ui-toggle-group[data-variant="tray"]
       .ui-toggle-group-item:not([aria-pressed="true"], :disabled, [aria-disabled="true"]):hover {
-      background: var(--ui-toggle-group-chip-hover);
-      box-shadow:
-        inset 0 0 0 1px var(--ui-toggle-group-line-strong),
-        var(--ui-toggle-group-chip-shadow);
+      background-color: transparent;
     }
   }
 
@@ -260,11 +269,16 @@
     .ui-toggle-group[data-size="lg"] {
       --ui-toggle-group-h: var(--ui-space-40);
     }
+
+    .ui-toggle-group[data-variant="tray"][data-size] {
+      --ui-toggle-group-h: var(--ui-space-40);
+    }
   }
 
   @media (prefers-reduced-motion: reduce) {
     .ui-toggle-group-item,
-    .ui-toggle-group-item::before {
+    .ui-toggle-group-item::before,
+    .ui-toggle-group-icon {
       transition: none;
     }
 
