@@ -975,7 +975,7 @@ it.layer(getTestDB(), { timeout: "2 minutes", excludeTestServices: true })(`a re
 
     const cleaned = Effect.gen(function* () {
       const cloud = yield* inner.cloud(SANDBOX_PROVIDER.INSTABOX);
-      if (process.env.LIVE_SCENARIO === "nodisk") for (const id of ["sn_agrku5brd2542evj7emdf42gqq", "sn_agrkv3sni3rzfgn7657j5vd7di"]) mine.snapshots.add(id);
+      if (process.env.LIVE_SCENARIO === "cancel") mine.snapshots.add("sn_agrkw5wurj6oezjmlekckgwrga");
       for (const name of mine.machines) say("cleaned machine", { name, ok: Exit.isSuccess(yield* Effect.exit(cloud.delete(name))) });
       for (const id of mine.snapshots) say("cleaned snapshot", { id, ok: Exit.isSuccess(yield* Effect.exit(cloud.deleteSnapshot(id))) });
       say("cleaned", { machines: [...mine.machines], snapshots: [...mine.snapshots] });
@@ -1129,6 +1129,36 @@ it.layer(getTestDB(), { timeout: "2 minutes", excludeTestServices: true })(`a re
         say("saved, then released with its machine gone", yield* at.row);
         yield* (idledAndReleased(at.agent) as any).pipe(Effect.provide(all));
         say("release: row", (yield* at.row) ?? "forgotten");
+      }),
+      cancel: Effect.gen(function* () {
+        const status = (id: string) => Effect.promise(async () => {
+          const res = await fetch(`https://api.instabox.sh/v1/snapshots/${id}`, { headers: { "x-api-key": process.env.INSTABOX_API_KEY as string } });
+          const body = (await res.json().catch(() => ({}))) as any;
+          return `${res.status} ${res.ok ? body.status : (body.error?.code ?? body.code ?? "")}`;
+        });
+        const box = (yield* service.create({ label: `idle-save-cancel-${randomUUID().slice(0, 8)}`, from: { snapshotId: BASE }, tags: {}, vcpus: 4, env: {} })) as any;
+        const taken = (key: string) => Effect.gen(function* () { const got = (yield* service.snapshotStarted(box, randomUUID())) as any; say(`${key} status after start`, yield* status(got.id)); return got.id as string; });
+        const dropped = (key: string, id: string) => Effect.gen(function* () {
+          const at = Date.now();
+          const done = yield* Effect.exit(service.deleteSnapshot(id));
+          say(`${key} delete while pending`, { ok: Exit.isSuccess(done), ms: Date.now() - at, why: Exit.isSuccess(done) ? "" : Cause.pretty(done.cause as any).slice(0, 300) });
+          for (const wait of [0, 1, 3, 10]) { yield* Effect.sleep(`${wait} seconds`); say(`${key} status`, yield* status(id)); }
+        });
+        const first = yield* taken("first");
+        yield* dropped("first", first);
+        const second = yield* taken("second");
+        yield* Effect.sleep("60 seconds");
+        yield* dropped("second", second);
+        const third = yield* taken("third");
+        for (let i = 0; i < 24; i += 1) {
+          yield* Effect.sleep("25 seconds");
+          say("statuses", { first: yield* status(first), second: yield* status(second), third: yield* status(third) });
+        }
+        for (const [key, id] of [["first", first], ["second", second]] as const) {
+          const made = yield* Effect.exit(service.create({ label: `idle-save-cancel-${randomUUID().slice(0, 8)}`, from: { snapshotId: id }, tags: {}, vcpus: 4, env: {} }) as any);
+          say(`${key} create from it`, Exit.isSuccess(made) ? "made a machine" : Cause.pretty(made.cause as any).slice(0, 300));
+        }
+        say("source", ((yield* service.get(box.name)) as any)?.status ?? "gone");
       }),
       midstart: Effect.gen(function* () {
         const at = yield* agentMade();

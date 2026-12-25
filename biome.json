@@ -17,6 +17,7 @@
       "!packages/brand/src/generated/file-type-icon-art.ts",
       "!packages/features/fixtures",
       "!packages/service/fixtures",
+      "!packages/service/live",
       "!packages/features/scripts/strict-read-sets.json",
       "!packages/features/src/generated/emoji-data.ts",
       "!packages/device/src/node/smolvm/smolvm-api.ts",
