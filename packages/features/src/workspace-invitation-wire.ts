@@ -1,7 +1,30 @@
-import { literalsReadingUnknown } from "@repo/wire";
+import {
+  INVITATION_BOUNDS,
+  INVITATION_ROLE,
+  invitedEmailSchema,
+  type WorkspaceInvitation,
+} from "@repo/wire/workspace-invitations";
 import { Schema as EffectSchema, Option } from "effect";
-import { workspaceIdSchema } from "./task-wire.js";
-import { ASSIGNABLE_ROLE } from "./workspace-wire.js";
+
+export {
+  INVITATION_OFFER_REFUSAL,
+  INVITATION_ROLE,
+  type InvitationOfferAnswer,
+  invitationOfferAnswerSchema,
+  WORKSPACE_INVITATIONS_QUERY,
+  WORKSPACE_INVITE_REFUSAL,
+  type WorkspaceInvitation,
+  type WorkspaceInviteBatchAnswer,
+  type WorkspaceInviteRefusal,
+  type WorkspaceInviteRefused,
+  workspaceInvitationAnswerSchema,
+  workspaceInvitationCancelSchema,
+  workspaceInvitationSchema,
+  workspaceInvitationsAnswerSchema,
+  workspaceInviteBatchAnswerSchema,
+  workspaceInviteBatchRequestSchema,
+  workspaceInviteRequestSchema,
+} from "@repo/wire/workspace-invitations";
 
 const INVITATION_ACCEPT_PAGE = {
   PATH: "/accept-invitation",
@@ -31,33 +54,11 @@ export function invitationAcceptQuery(search: string): InvitationAcceptQuery {
   };
 }
 
-export const INVITATION_ROLE = ASSIGNABLE_ROLE;
-
 export function invitationRoleOf(role: string | null): WorkspaceInvitation["role"] {
   return role === INVITATION_ROLE.ADMIN ? INVITATION_ROLE.ADMIN : INVITATION_ROLE.MEMBER;
 }
 
-const INVITATION_BOUNDS = {
-  MAX_EMAIL_CHARS: 254,
-  MAX_BATCH_SIZE: 100,
-} as const;
-
 export const INVITATION_BATCH_MAX = INVITATION_BOUNDS.MAX_BATCH_SIZE;
-
-const INVITABLE_EMAIL_PATTERN =
-  /^(?!\.)(?!.*\.\.)([A-Za-z0-9_'+.-]*)[A-Za-z0-9_+-]@([A-Za-z0-9][A-Za-z0-9-]*\.)+[A-Za-z]{2,}$/u;
-
-const invitedEmailSchema = EffectSchema.Trim.check(
-  EffectSchema.isMaxLength(INVITATION_BOUNDS.MAX_EMAIL_CHARS),
-  EffectSchema.isPattern(INVITABLE_EMAIL_PATTERN),
-);
-
-const invitationRoleSchema = EffectSchema.Literals(Object.values(INVITATION_ROLE));
-
-const invitationRoleReadSchema = literalsReadingUnknown(
-  Object.values(INVITATION_ROLE),
-  INVITATION_ROLE.MEMBER,
-);
 
 const readInvitedEmail = EffectSchema.decodeUnknownOption(invitedEmailSchema);
 
@@ -184,115 +185,4 @@ export function inviteesOf(text: string): readonly TypedInvitee[] {
 
 export const INVITATION_EXPIRES_IN_MS = 48 * 60 * 60 * 1_000;
 
-export const workspaceInvitationSchema = EffectSchema.Struct({
-  id: EffectSchema.String.check(EffectSchema.isNonEmpty()),
-  email: EffectSchema.String,
-  role: invitationRoleReadSchema,
-  expiresAt: EffectSchema.String,
-  acceptUrl: EffectSchema.String.check(EffectSchema.isNonEmpty()),
-});
-
-export type WorkspaceInvitation = typeof workspaceInvitationSchema.Type;
-
-export const WORKSPACE_INVITE_REFUSAL = {
-  ALREADY_INVITED: "already-invited",
-  INVALID_EMAIL: "invalid-email",
-  LIMIT_REACHED: "limit-reached",
-  NOT_PERMITTED: "not-permitted",
-} as const;
-
-export type WorkspaceInviteRefusal =
-  (typeof WORKSPACE_INVITE_REFUSAL)[keyof typeof WORKSPACE_INVITE_REFUSAL];
-
-const workspaceInviteRefusalReadSchema = literalsReadingUnknown(
-  Object.values(WORKSPACE_INVITE_REFUSAL),
-  WORKSPACE_INVITE_REFUSAL.NOT_PERMITTED,
-);
-
-const batchEmailSchema = EffectSchema.Trim.check(
-  EffectSchema.isNonEmpty(),
-  EffectSchema.isMaxLength(INVITATION_BOUNDS.MAX_EMAIL_CHARS),
-);
-
-export const workspaceInviteRequestSchema = EffectSchema.Struct({
-  workspaceId: workspaceIdSchema,
-  email: invitedEmailSchema,
-  role: invitationRoleSchema,
-});
-
-export const workspaceInviteBatchRequestSchema = EffectSchema.Struct({
-  workspaceId: workspaceIdSchema,
-  emails: EffectSchema.NonEmptyArray(batchEmailSchema).check(
-    EffectSchema.isMaxLength(INVITATION_BOUNDS.MAX_BATCH_SIZE),
-  ),
-  role: invitationRoleSchema,
-});
-
-export const workspaceInvitationAnswerSchema = EffectSchema.Struct({
-  invitation: workspaceInvitationSchema,
-});
-
-const workspaceInviteRefusedSchema = EffectSchema.Struct({
-  email: EffectSchema.String,
-  reason: workspaceInviteRefusalReadSchema,
-});
-
-export type WorkspaceInviteRefused = typeof workspaceInviteRefusedSchema.Type;
-
-export const workspaceInviteBatchAnswerSchema = EffectSchema.Struct({
-  invitations: EffectSchema.Array(workspaceInvitationSchema),
-  refused: EffectSchema.Array(workspaceInviteRefusedSchema),
-});
-
-export type WorkspaceInviteBatchAnswer = typeof workspaceInviteBatchAnswerSchema.Type;
-
-export const workspaceInvitationsAnswerSchema = EffectSchema.Struct({
-  invitations: EffectSchema.Array(workspaceInvitationSchema),
-});
-
-export const WORKSPACE_INVITATIONS_QUERY = { WORKSPACE_ID: "workspaceId" } as const;
-
-export const INVITATION_OFFER_REFUSAL = {
-  SPENT: "spent",
-  NOT_RECIPIENT: "not-recipient",
-  UNVERIFIED: "unverified",
-} as const;
-
 export const INVITATION_OFFER_QUERY = { ID: "id" } as const;
-
-export const invitationOfferQuerySchema = EffectSchema.Struct({
-  id: EffectSchema.String.check(EffectSchema.isNonEmpty()),
-});
-
-export const invitationOfferAnswerSchema = EffectSchema.Union([
-  EffectSchema.Struct({
-    offer: EffectSchema.Struct({
-      id: EffectSchema.String,
-      workspaceName: EffectSchema.String,
-      role: invitationRoleReadSchema,
-      inviter: EffectSchema.optionalKey(
-        EffectSchema.Struct({ name: EffectSchema.String, email: EffectSchema.String }),
-      ),
-      pictureUrl: EffectSchema.optionalKey(EffectSchema.String),
-    }),
-  }),
-  EffectSchema.Struct({
-    member: EffectSchema.Struct({
-      workspaceName: EffectSchema.String,
-      pictureUrl: EffectSchema.optionalKey(EffectSchema.String),
-    }),
-  }),
-  EffectSchema.Struct({
-    refused: literalsReadingUnknown(
-      Object.values(INVITATION_OFFER_REFUSAL),
-      INVITATION_OFFER_REFUSAL.SPENT,
-    ),
-  }),
-]);
-
-export type InvitationOfferAnswer = typeof invitationOfferAnswerSchema.Type;
-
-export const workspaceInvitationCancelSchema = EffectSchema.Struct({
-  workspaceId: workspaceIdSchema,
-  invitationId: EffectSchema.String.check(EffectSchema.isNonEmpty()),
-});
