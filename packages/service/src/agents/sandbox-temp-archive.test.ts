@@ -84,6 +84,8 @@ const listing = (folder: string) =>
     .filter((line) => line !== "" && !line.startsWith(". "))
     .toSorted();
 
+const blocksOf = (file: string) => execFileSync("stat", ["-c", "%b", file], { encoding: "utf8" });
+
 const linuxOnly = process.platform === "linux" ? it.effect : it.effect.skip;
 
 linuxOnly("a packed /tmp is unpacked as it was, and its archive holds no credential file", (t) =>
@@ -96,12 +98,14 @@ linuxOnly("a packed /tmp is unpacked as it was, and its archive holds no credent
         "bash",
         [
           "-ec",
-          'chmod 750 work/run.sh; ln -s /workspace/.agent/shared shared; ln -s missing work/dangling; touch -d "2026-01-02 03:04:05.123456789" notes.txt; touch -h -d "2025-01-02 03:04:05.5" shared; mkdir -m 700 work/empty',
+          'chmod 750 work/run.sh; ln -s /workspace/.agent/shared shared; ln -s missing work/dangling; touch -d "2026-01-02 03:04:05.123456789" notes.txt; touch -h -d "2025-01-02 03:04:05.5" shared; mkdir -m 700 work/empty; truncate -s 8M work/sparse',
         ],
         { cwd: temp },
       ),
     );
     const before = listing(temp);
+    const sparse = join(temp, "work/sparse");
+    const blocks = blocksOf(sparse);
     yield* written(temp, CREDENTIAL_PATHS, CREDENTIAL);
 
     yield* tempPacked(service, place);
@@ -113,6 +117,7 @@ linuxOnly("a packed /tmp is unpacked as it was, and its archive holds no credent
 
     assert.equal(archive.includes(CREDENTIAL), false);
     assert.deepEqual(listing(temp), before);
+    assert.equal(blocksOf(sparse), blocks);
     assert.ok(
       Exit.isFailure(yield* Effect.exit(Effect.tryPromise(() => readFile(join(root, ARCHIVE))))),
     );
