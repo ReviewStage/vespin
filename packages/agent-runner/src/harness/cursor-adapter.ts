@@ -10,9 +10,11 @@ import type {
   SteerAckOutcome,
 } from "@cursor/sdk";
 import {
+  type Cause,
   Data,
   Duration,
   Effect,
+  Fiber,
   Option,
   Queue,
   Result,
@@ -21,18 +23,20 @@ import {
   type Scope,
   Stream,
 } from "effect";
-import { CheckoutSnapshots } from "./checkout-snapshot.js";
-import { type CursorAgentHandle, type CursorRun, CursorSdk } from "./cursor-sdk.js";
-import { linkInstalledSkills } from "./cursor-skills.js";
-import { type CursorStore, cursorStore, restoredEntries } from "./cursor-store.js";
-import { type CursorTools, openCursorTools } from "./cursor-tools.js";
+import type * as HttpClient from "effect/http/HttpClient";
+import { CheckoutSnapshots } from "../checkout-snapshot.js";
+import { type CursorAgentHandle, type CursorRun, CursorSdk } from "../cursor-sdk.js";
+import { linkInstalledSkills } from "../cursor-skills.js";
+import { type CursorStore, cursorStore, restoredEntries } from "../cursor-store.js";
+import { type CursorTools, openCursorTools } from "../cursor-tools.js";
+import type { EventSink } from "../events.js";
 import {
   type LaunchContext,
   type LaunchOutcome,
   runsOnHost,
   toolEnvOf,
   withheldExcept,
-} from "./launch.js";
+} from "../launch.js";
 import {
   awaitCancel,
   cancelUnanswered,
@@ -49,8 +53,8 @@ import {
   watchSilence,
   wentSilent,
   withInstructions,
-} from "./launch-loop.js";
-import { mcpServersOf } from "./mcp-servers.js";
+} from "../launch-loop.js";
+import { mcpServersOf } from "../mcp-servers.js";
 import {
   type CheckoutSnapshot,
   CURSOR_AGENT_PREFIX,
@@ -70,10 +74,24 @@ import {
   RUNNER_ENV,
   RUNNER_EVENT,
   RUNNER_UNANSWERED,
+  type RunnerMessage,
   type TurnFilesSummary,
-} from "./protocol.js";
-import { RUNNER_SPAN } from "./trace.js";
-import { transcriptStore } from "./transcripts.js";
+} from "../protocol.js";
+import { RUNNER_SPAN } from "../trace.js";
+import { transcriptStore } from "../transcripts.js";
+import {
+  HARNESS_OPENING,
+  type HarnessAdapter,
+  type HarnessLaunch,
+  type HarnessSession,
+} from "./harness-adapter.js";
+
+type AdaptedConfig = Omit<CursorConfig, "session" | "fork" | "rewindBefore">;
+
+interface SessionContext extends HarnessLaunch<AdaptedConfig> {
+  readonly lines: LaunchContext<AdaptedConfig>["lines"];
+  readonly sink: Pick<EventSink, "emit">;
+}
 
 const decodeLine = Schema.decodeUnknownOption(Schema.fromJsonString(InputLineSchema));
 
@@ -162,7 +180,7 @@ type LaunchState =
 const IDLE: LaunchState = { kind: LAUNCH_STATE.IDLE, warm: false };
 
 interface CursorLaunch {
-  readonly context: LaunchContext<CursorConfig>;
+  readonly context: SessionContext;
   readonly signals: Queue.Queue<Signal>;
   readonly agent: CursorAgentHandle;
   readonly tools: CursorTools;
@@ -202,7 +220,7 @@ function modelSelectionOf(selection: CursorModelSelection): ModelSelection {
 }
 
 function agentOptions(
-  config: CursorConfig,
+  config: AdaptedConfig,
   apiKey: string | undefined,
   store: LocalAgentStore,
   customTools: Record<string, SDKCustomTool>,
@@ -674,21 +692,23 @@ function takeSignal(
 }
 
 const openStore = Effect.fn("agent-runner/cursor/openStore")(function* (
-  context: LaunchContext<CursorConfig>,
+  context: SessionContext,
   session: string,
 ) {
-  const { config } = context;
+  const { config, opening } = context;
 
   if (config.transcriptsUrl === undefined) return cursorStore(config.cwd, [], undefined);
   const transcripts = transcriptStore(config.transcriptsUrl, context.bearer, context.trace.headers);
-  const entries = yield* restoredEntries(transcripts, config.session);
-  const forkAs = session === config.session ? undefined : session;
+
+  if (opening.kind === HARNESS_OPENING.FRESH) return cursorStore(config.cwd, [], transcripts);
+  const entries = yield* restoredEntries(transcripts, opening.session);
+  const forkAs = opening.kind === HARNESS_OPENING.FORK ? session : undefined;
 
   return cursorStore(config.cwd, entries, transcripts, forkAs);
 });
 
 const openAgent = Effect.fn("agent-runner/cursor/openAgent")(function* (
-  context: LaunchContext<CursorConfig>,
+  context: SessionContext,
   apiKey: string | undefined,
   store: CursorStore,
   tools: CursorTools,
@@ -723,7 +743,7 @@ const machineSignedIn = Effect.fn("agent-runner/cursor/machineSignedIn")(functio
   );
 });
 
-const linkSkills = Effect.fn("agent-runner/cursor/linkSkills")(function* (config: CursorConfig) {
+const linkSkills = Effect.fn("agent-runner/cursor/linkSkills")(function* (config: AdaptedConfig) {
   yield* Effect.try({
     try: () => linkInstalledSkills(config.cwd, config.installedSkills),
     catch: detailOf,
@@ -735,24 +755,26 @@ const linkSkills = Effect.fn("agent-runner/cursor/linkSkills")(function* (config
 });
 
 const openLaunch = Effect.fn("agent-runner/cursor/openLaunch")(function* (
-  context: LaunchContext<CursorConfig>,
+  context: SessionContext,
+  signals: Queue.Queue<Signal>,
   apiKey: string | undefined,
 ) {
-  const { config } = context;
+  const { config, opening } = context;
   const snapshots = yield* CheckoutSnapshots;
-  const signals = yield* Queue.unbounded<Signal>();
-  yield* context.cutOff.pipe(
-    Effect.flatMap((why) => Queue.offer(signals, { kind: SIGNAL.CUT_OFF, why })),
-    Effect.forkScoped,
-  );
 
-  const session = config.fork === true ? `${CURSOR_AGENT_PREFIX}${randomUUID()}` : config.session;
+  const session =
+    opening.kind === HARNESS_OPENING.RESUME
+      ? opening.session
+      : `${CURSOR_AGENT_PREFIX}${randomUUID()}`;
 
   const store = yield* openStore(context, session).pipe(
     Effect.mapError(() => new CursorFailed({ detail: STORE_UNREAD })),
   );
 
-  if (config.rewindBefore !== undefined) store.cutBefore(session, config.rewindBefore);
+  if (opening.kind !== HARNESS_OPENING.FRESH && opening.rewindBefore !== undefined) {
+    store.cutBefore(session, opening.rewindBefore);
+  }
+
   yield* linkSkills(config);
   const tools = yield* openCursorTools(mcpServersOf(config), context.bearer);
 
@@ -762,7 +784,9 @@ const openLaunch = Effect.fn("agent-runner/cursor/openLaunch")(function* (
     ),
   );
 
-  if (opened.made || config.fork === true) store.dueInstructions(session, true);
+  if (opened.made || opening.kind === HARNESS_OPENING.FORK) {
+    store.dueInstructions(session, true);
+  }
 
   const launch: CursorLaunch = {
     context,
@@ -834,8 +858,9 @@ const closeLaunch = Effect.fn("agent-runner/cursor/closeLaunch")(function* (
   return files === undefined ? settled : { ...settled, files };
 });
 
-export const runCursor = Effect.fn("agent-runner/runCursor")(function* (
-  context: LaunchContext<CursorConfig>,
+const runCursor = Effect.fn("agent-runner/runCursor")(function* (
+  context: SessionContext,
+  signals: Queue.Queue<Signal>,
 ) {
   const { config } = context;
   const onHost = runsOnHost(context.env);
@@ -850,10 +875,42 @@ export const runCursor = Effect.fn("agent-runner/runCursor")(function* (
     return ended(RUNNER_END.FAILED, CURSOR_SIGNED_OUT_DETAIL);
   }
 
-  const opened = yield* openLaunch(context, apiKey).pipe(Effect.result);
+  const opened = yield* openLaunch(context, signals, apiKey).pipe(Effect.result);
 
   if (Result.isFailure(opened)) return ended(RUNNER_END.FAILED, opened.failure.detail);
   const outcome = yield* control(opened.success);
 
   return yield* closeLaunch(opened.success, outcome);
 });
+
+const launchCursor = Effect.fn("agent-runner/launchCursor")(function* (
+  launch: HarnessLaunch<AdaptedConfig>,
+) {
+  const lines = yield* Queue.unbounded<string, Cause.Done>();
+  const events = yield* Queue.unbounded<RunnerMessage, Cause.Done>();
+  const signals = yield* Queue.unbounded<Signal>();
+
+  const sink: Pick<EventSink, "emit"> = {
+    emit: (message) => Effect.asVoid(Queue.offer(events, message)),
+  };
+
+  const running = yield* runCursor({ ...launch, lines, sink }, signals).pipe(
+    Effect.tap(() => Queue.end(events)),
+    Effect.forkScoped,
+  );
+
+  return {
+    send: (line) => Effect.asVoid(Queue.offer(lines, line)),
+    closeInput: Effect.asVoid(Queue.end(lines)),
+    events: Stream.fromQueue(events),
+    stop: (why) => Effect.asVoid(Queue.offer(signals, { kind: SIGNAL.CUT_OFF, why })),
+    outcome: Fiber.join(running),
+  } satisfies HarnessSession;
+});
+
+export const cursorAdapter: HarnessAdapter<
+  AdaptedConfig,
+  CheckoutSnapshots | HttpClient.HttpClient
+> = {
+  launch: launchCursor,
+};
