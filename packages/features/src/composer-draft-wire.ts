@@ -7,15 +7,7 @@ export const COMPOSER_DRAFT_PLACE = {
 
 export const COMPOSER_DRAFT_BOUNDS = {
   MAX_PLACE_KEY_CHARS: 256,
-  MAX_TEXT_CHARS: 64_000,
 } as const;
-
-export interface ComposerDraftFile {
-  readonly id: string;
-  readonly name: string;
-  readonly mediaType: string;
-  readonly byteCount: number;
-}
 
 const agentDraftPlaceSchema = EffectSchema.Struct({
   kind: EffectSchema.Literal(COMPOSER_DRAFT_PLACE.AGENT),

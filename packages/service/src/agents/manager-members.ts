@@ -38,12 +38,15 @@ import { isChiefOfStaff } from "@repo/features/workspace-managers-model";
 import { failureKind } from "@repo/runtime/effect";
 import { Clock, Effect, Option } from "effect";
 import { managerAutomationsPaused } from "../automations/automation-cadence.js";
+import type { GitHubApp } from "../github/github-app.js";
 import {
   HOSTED_REFUSAL,
   type HostedRefusal,
   hostedStoreOrUnavailable,
 } from "../http/http-effect.js";
+import type { IntegrationConnect } from "../integrations/integration-connect.js";
 import { archivedAgent } from "./agent-change.js";
+import { everyServerNameOf } from "./agent-runtime/servers.js";
 import { onPrivateSide } from "./answer-reach.js";
 import { MANAGER_SAID, writeManagerSaid } from "./coder-host/manager-chat-row.js";
 import { routedSessions } from "./coder-host/runtime-sessions.js";
@@ -329,23 +332,27 @@ export const managerHandedOverAsked = Effect.fn("web/handOverManager")(function*
   return answerOf(managerId, handed.value);
 });
 
+type ServersServices = DatabaseServices | IntegrationConnect | GitHubApp;
+
 export const managerServersAsked = Effect.fn("web/managerServers")(function* (
   userId: string,
   managerId: string,
-): Effect.fn.Return<ManagerServersAnswer, HostedRefusal, DatabaseServices> {
-  yield* visibleManager(userId, managerId);
-  const servers = yield* hostedStoreOrUnavailable(readManagerServers(managerId));
+): Effect.fn.Return<ManagerServersAnswer, HostedRefusal, ServersServices> {
+  const manager = yield* visibleManager(userId, managerId);
+  const chosen = yield* hostedStoreOrUnavailable(readManagerServers(managerId));
 
-  if (Option.isNone(servers)) return yield* Effect.fail(HOSTED_REFUSAL.NOT_FOUND);
+  const allowedServers = Option.isSome(chosen)
+    ? chosen.value
+    : yield* hostedStoreOrUnavailable(everyServerNameOf(manager.organizationId, manager.userId));
 
-  return { allowedServers: servers.value };
+  return { allowedServers };
 });
 
 export const managerServersAllowed = Effect.fn("web/allowManagerServers")(function* (
   userId: string,
   managerId: string,
   servers: readonly string[],
-): Effect.fn.Return<ManagerServersAnswer, HostedRefusal, DatabaseServices> {
+): Effect.fn.Return<ManagerServersAnswer, HostedRefusal, ServersServices> {
   yield* visibleManager(userId, managerId);
 
   if (!(yield* hostedStoreOrUnavailable(allowManagerServers(userId, managerId, servers)))) {

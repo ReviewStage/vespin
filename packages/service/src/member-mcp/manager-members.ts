@@ -27,11 +27,7 @@ interface ManagerRefusalWords {
   readonly notPermitted?: string;
 }
 
-const READ_REFUSAL: ManagerRefusalWords = {
-  notFound: `Not read: ${NO_MANAGER}, or a public one with no chosen connections.`,
-};
-
-const LIST_REFUSAL: ManagerRefusalWords = { notFound: `Not read: ${NO_MANAGER}.` };
+const READ_REFUSAL: ManagerRefusalWords = { notFound: `Not read: ${NO_MANAGER}.` };
 
 const ADD_REFUSAL: ManagerRefusalWords = {
   notFound:
@@ -80,7 +76,7 @@ const managerAsMember = <A extends object, R>(
   });
 
 export const listManagerMembersAsMember = (agentId: string) =>
-  managerAsMember(LIST_REFUSAL, (userId) => listManagerMembersAsked(userId, agentId));
+  managerAsMember(READ_REFUSAL, (userId) => listManagerMembersAsked(userId, agentId));
 
 export const addManagerMemberAsMember = (agentId: string, addedId: string) =>
   managerAsMember(ADD_REFUSAL, (userId) => addManagerMemberAsked(userId, agentId, addedId));
@@ -100,7 +96,7 @@ export const setManagerServersAsMember = (agentId: string, allowedServers: reado
   );
 
 export const listManagerVariablesAsMember = (agentId: string) =>
-  managerAsMember(LIST_REFUSAL, (userId) =>
+  managerAsMember(READ_REFUSAL, (userId) =>
     Effect.map(listAgentEnvironment(undefined, userId, agentId), ({ variables }) => ({
       agentId,
       variables: variables.map(({ value: _value, ...variable }) => variable),

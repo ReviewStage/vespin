@@ -636,28 +636,33 @@ it.layer(SUITE)("the integrations' door", (it) => {
       }),
   );
 
-  it.effect("a private Manager is handed only the servers its owner allowed it", () =>
-    Effect.gen(function* () {
-      const { owner, admitted, managerId } = yield* managerAskedByDean;
-      const heard = hearing();
-      const services = doorServices(linearTokenOf(owner), heard, []);
-      const handed = nativeAgentConnections(admitted).pipe(Effect.provide(services));
+  it.effect(
+    "a private Manager is handed every server until its owner chooses, then only those",
+    () =>
+      Effect.gen(function* () {
+        const { owner, admitted, managerId } = yield* managerAskedByDean;
+        const heard = hearing();
+        const services = doorServices(linearTokenOf(owner), heard, []);
+        const handed = nativeAgentConnections(admitted).pipe(Effect.provide(services));
 
-      const called = callConnectionTool(admitted, LINEAR, "list_issues", {}).pipe(
-        Effect.provide(services),
-      );
+        const called = callConnectionTool(admitted, LINEAR, "list_issues", {}).pipe(
+          Effect.provide(services),
+        );
 
-      expect(yield* handed).toContain(LINEAR);
+        expect(yield* handed).toContain(LINEAR);
 
-      yield* madePrivate(managerId, owner);
-      expect(yield* handed).toEqual([]);
-      expect(Result.isFailure(yield* called)).toBe(true);
-      expect(heard.calls).toEqual([]);
+        yield* madePrivate(managerId, owner);
+        expect(yield* handed).toContain(LINEAR);
 
-      yield* allowManagerServers(owner, managerId, [LINEAR]);
-      expect(yield* handed).toEqual([LINEAR]);
-      expect(Result.isSuccess(yield* called)).toBe(true);
-    }),
+        yield* allowManagerServers(owner, managerId, []);
+        expect(yield* handed).toEqual([]);
+        expect(Result.isFailure(yield* called)).toBe(true);
+        expect(heard.calls).toEqual([]);
+
+        yield* allowManagerServers(owner, managerId, [LINEAR]);
+        expect(yield* handed).toEqual([LINEAR]);
+        expect(Result.isSuccess(yield* called)).toBe(true);
+      }),
   );
 
   it.effect(

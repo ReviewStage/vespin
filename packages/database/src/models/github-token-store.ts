@@ -5,6 +5,7 @@ import { Effect, Option, Schema } from "effect";
 import { SqlSchema } from "effect/sql";
 import { Database } from "../core/query.js";
 import { findRowOption, findRows, type RowOf } from "../core/rows.js";
+import type { MemberDatabase } from "../core/scoped-db.js";
 import { account } from "../schemas/auth.js";
 import { githubPersonalToken } from "../schemas/github-personal-token.js";
 import { InstantColumnSchema } from "./columns.js";
@@ -284,37 +285,39 @@ export const clearGithubTokensOf = SqlSchema.void({
     ),
 });
 
-export function readGitHubTokenRow(userId: string): TaskStoreEffect<GitHubTokenRow | undefined> {
-  return Effect.map(findRow(userId), Option.getOrUndefined);
+export function readGitHubTokenRow(
+  db: MemberDatabase,
+): TaskStoreEffect<GitHubTokenRow | undefined> {
+  return Effect.map(findRow(db.userId), Option.getOrUndefined);
 }
 
-export function linkedGitHubUserIds(userId: string): TaskStoreEffect<readonly string[]> {
-  return Effect.map(findLinkedGitHubIds(userId), (rows) => rows.map((row) => row.githubUserId));
+export function linkedGitHubUserIds(db: MemberDatabase): TaskStoreEffect<readonly string[]> {
+  return Effect.map(findLinkedGitHubIds(db.userId), (rows) => rows.map((row) => row.githubUserId));
 }
 
 export function saveGitHubToken(
-  userId: string,
+  db: MemberDatabase,
   sealed: SealedGitHubToken,
   facts: GitHubTokenFacts,
   now: Date,
 ): TaskStoreEffect<void> {
   return Effect.andThen(
-    upsertRow({ userId, ...sealed, ...facts, now }),
-    forgetRepositoryReads(userId),
+    upsertRow({ userId: db.userId, ...sealed, ...facts, now }),
+    forgetRepositoryReads(db),
   );
 }
 
-export function removeGitHubToken(userId: string): TaskStoreEffect<void> {
-  return Effect.andThen(deleteRow(userId), forgetRepositoryReads(userId));
+export function removeGitHubToken(db: MemberDatabase): TaskStoreEffect<void> {
+  return Effect.andThen(deleteRow(db.userId), forgetRepositoryReads(db));
 }
 
 export function setGitHubTokenStatus(
-  userId: string,
+  db: MemberDatabase,
   sealedToken: string,
   status: GitHubTokenStatus,
   now: Date,
 ): TaskStoreEffect<void> {
-  return updateStatus({ userId, sealedToken, status, now });
+  return updateStatus({ userId: db.userId, sealedToken, status, now });
 }
 
 export function listEveryGitHubTokenRow(): TaskStoreEffect<readonly OwnedGitHubTokenRow[]> {

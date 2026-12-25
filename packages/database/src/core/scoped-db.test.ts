@@ -1,4 +1,4 @@
-import { randomUUID } from "node:crypto";
+import { randomInt, randomUUID } from "node:crypto";
 import { expect, it } from "@effect/vitest";
 import { DEVICE_AGENT_REQUEST_KIND } from "@repo/features/device-agent-wire";
 import { GITHUB_ACCESS } from "@repo/features/github-repositories-wire";
@@ -6,25 +6,31 @@ import { INBOX_MESSAGE_AUTHOR } from "@repo/features/inbox-wire";
 import { PAGE_SHOWER, taskPageOwner } from "@repo/features/page-wire";
 import { DESCRIPTION_ACTOR } from "@repo/features/task-wire";
 import { Viewer } from "@repo/wire";
-import { eq, inArray } from "drizzle-orm";
+import { and, eq, inArray, isNotNull } from "drizzle-orm";
 import { DateTime, Effect, Option, Record } from "effect";
 import { claimDeviceAgentRequest } from "../models/device-agent-store.js";
 import { registerDevice } from "../models/device-store.js";
+import { claimChapterGeneration } from "../models/pull-request-chapters-store.js";
 import { writePage } from "../models/task-pages.js";
 import { itemVisibleTo, taskReachableBy, workspaceReachableBy } from "../models/workspace-store.js";
+import { addWorkspaceTokenRepositories } from "../models/workspace-token-repository-store.js";
 import { agentTable } from "../schemas/agent.js";
 import { organization } from "../schemas/auth.js";
 import { automation } from "../schemas/automation.js";
 import { descriptionRevision } from "../schemas/description-revision.js";
 import { device } from "../schemas/device.js";
 import { deviceAgentRequest } from "../schemas/device-agent.js";
+import { githubRepository } from "../schemas/github-repository.js";
 import { inboxItem } from "../schemas/inbox.js";
 import { inboxMessage } from "../schemas/inbox-message.js";
+import { pullRequestChapters } from "../schemas/pull-request-chapters.js";
 import { conversations, turns } from "../schemas/storage.js";
 import { task } from "../schemas/task.js";
 import { taskPageVersion } from "../schemas/task-page.js";
 import { taskSection } from "../schemas/task-section.js";
 import { voiceCallTable } from "../schemas/voice-call.js";
+import { workspaceRepository } from "../schemas/workspace-repository.js";
+import { workspaceTokenRepository } from "../schemas/workspace-token-repository.js";
 import {
   createTask,
   DEVICE_LAYOUT,
@@ -42,7 +48,7 @@ import {
   openWorkspace,
 } from "../testing/index.js";
 import { Database } from "./query.js";
-import { runAsSystem, scopedDb } from "./scoped-db.js";
+import { memberDb, runAsSystem, scopedDb } from "./scoped-db.js";
 
 const { Member, Agent, Runner, Device, Webhook, System } = Viewer.cases;
 
@@ -616,6 +622,98 @@ it.layer(getTestDB())("a database handle scoped to its viewer", (it) => {
       });
 
       expect(updated).toEqual([{ id: own.item }]);
+    }),
+  );
+
+  it.effect("reaches the repositories of a member's own workspace and none of another's", () =>
+    Effect.gen(function* () {
+      const own = yield* openTenant;
+      const foreign = yield* openTenant;
+      const all = yield* Database;
+      const workspaces = [own.workspace, foreign.workspace];
+      const now = yield* DateTime.nowAsDate;
+      const repositoryId = randomInt(1, 1_000_000_000);
+      const checked = { appCheckedAt: now };
+      yield* all
+        .insert(githubRepository)
+        .values({ id: repositoryId, fullName: `acme/${repositoryId}`, githubUpdatedAt: now });
+
+      for (const { userId, workspace } of [own, foreign]) {
+        yield* all
+          .insert(workspaceRepository)
+          .values({ organizationId: workspace, githubRepositoryId: repositoryId });
+        yield* addWorkspaceTokenRepositories(
+          yield* memberDb(userId),
+          workspace,
+          ["acme/side"],
+          now,
+        );
+        yield* claimChapterGeneration(yield* memberDb(userId), {
+          organizationId: workspace,
+          repository: "acme/side",
+          pullRequestNumber: 7,
+          baseSha: "base",
+          headSha: "head",
+          now,
+        });
+      }
+
+      const seenBy = (viewer: Viewer) =>
+        Effect.gen(function* () {
+          const db = scopedDb(all).for(viewer);
+
+          return {
+            chapters: yield* db.selectPullRequestChapters(
+              { id: pullRequestChapters.organizationId },
+              inArray(pullRequestChapters.organizationId, workspaces),
+            ),
+            onTokens: yield* db.selectTokenRepositories(
+              { id: workspaceTokenRepository.organizationId },
+              inArray(workspaceTokenRepository.organizationId, workspaces),
+            ),
+          };
+        });
+
+      const member = Member.make({ userId: own.userId });
+
+      const agent = Agent.make({
+        agentId: own.agent,
+        userId: own.userId,
+        scope: { taskId: null, repository: null },
+        side: PUBLIC_SIDE,
+      });
+
+      expect(yield* seenBy(member)).toEqual({
+        chapters: [{ id: own.workspace }],
+        onTokens: [{ id: own.workspace }],
+      });
+      expect(yield* seenBy(agent)).toEqual({ chapters: [], onTokens: [] });
+
+      const db = scopedDb(all).for(member);
+      const everywhere = inArray(workspaceTokenRepository.organizationId, workspaces);
+      yield* db.updateWorkspaceRepositories(
+        checked,
+        inArray(workspaceRepository.organizationId, workspaces),
+      );
+      yield* db.deleteTokenRepositories(everywhere);
+
+      expect(
+        yield* all
+          .select({ id: workspaceRepository.organizationId })
+          .from(workspaceRepository)
+          .where(
+            and(
+              inArray(workspaceRepository.organizationId, workspaces),
+              isNotNull(workspaceRepository.appCheckedAt),
+            ),
+          ),
+      ).toEqual([{ id: own.workspace }]);
+      expect(
+        yield* all
+          .select({ id: workspaceTokenRepository.organizationId })
+          .from(workspaceTokenRepository)
+          .where(everywhere),
+      ).toEqual([{ id: foreign.workspace }]);
     }),
   );
 

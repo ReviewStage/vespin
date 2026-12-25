@@ -1,4 +1,5 @@
 import type { DatabaseServices } from "@repo/database/core/query";
+import type { MemberDatabase } from "@repo/database/core/scoped-db";
 import { accountChaptersProvider } from "@repo/database/models/account-store";
 import { type Agent, hasRepository } from "@repo/database/models/agent-store";
 import {
@@ -192,22 +193,26 @@ const stateOf = /* @__PURE__ */ Effect.fnUntraced(function* (
 });
 
 const answerOf = /* @__PURE__ */ Effect.fnUntraced(function* (
+  db: MemberDatabase,
   of: ChaptersOf,
   number: number,
   generator: ChaptersGenerator,
 ): Effect.fn.Return<PullRequestChaptersAnswer, HostedRefusal, DatabaseServices> {
   const row = yield* hostedStoreOrUnavailable(
-    latestPullRequestChapters(of.organizationId, of.repository, number),
+    latestPullRequestChapters(db, of.organizationId, of.repository, number),
   );
 
   return { pullRequest: { number, ...generator, chapters: yield* stateOf(row) } };
 });
 
-const generatingNow = /* @__PURE__ */ Effect.fnUntraced(function* (subject: ChaptersSubject) {
+const generatingNow = /* @__PURE__ */ Effect.fnUntraced(function* (
+  db: MemberDatabase,
+  subject: ChaptersSubject,
+) {
   const { organizationId, repository, pullRequest } = subject;
 
   const row = yield* hostedStoreOrUnavailable(
-    latestPullRequestChapters(organizationId, repository, pullRequest.number),
+    latestPullRequestChapters(db, organizationId, repository, pullRequest.number),
   );
 
   if (Option.isNone(row)) return false;
@@ -395,7 +400,7 @@ const generationInput = (subject: ChaptersSubject) => {
 };
 
 const generatedFor = /* @__PURE__ */ Effect.fnUntraced(function* (
-  userId: string,
+  db: MemberDatabase,
   on: GenerateOn,
   subject: ChaptersSubject,
 ) {
@@ -406,8 +411,8 @@ const generatedFor = /* @__PURE__ */ Effect.fnUntraced(function* (
     return yield* Effect.fail(HOSTED_REFUSAL.GITHUB_UNANSWERED);
   }
 
-  if (yield* generatingNow(subject)) {
-    return yield* answerOf(subject, pullRequest.number, generator);
+  if (yield* generatingNow(db, subject)) {
+    return yield* answerOf(db, subject, pullRequest.number, generator);
   }
 
   const read = yield* generationInput(subject);
@@ -419,83 +424,92 @@ const generatedFor = /* @__PURE__ */ Effect.fnUntraced(function* (
   if (Option.isNone(after)) return { pullRequest: null };
 
   if (after.value.headSha !== pullRequest.headSha) {
-    return yield* answerOf(subject, pullRequest.number, generator);
+    return yield* answerOf(db, subject, pullRequest.number, generator);
   }
 
   const now = yield* Clock.currentTimeMillis;
 
   const claimed = yield* hostedStoreOrUnavailable(
-    claimChapterGeneration({
+    claimChapterGeneration(db, {
       organizationId,
       repository,
       pullRequestNumber: pullRequest.number,
       baseSha: pullRequest.baseSha,
       headSha: pullRequest.headSha,
-      requestedBy: userId,
       now: new Date(now),
     }),
   );
 
   if (claimed.outcome === CHAPTER_CLAIM_OUTCOME.CLAIMED) {
-    yield* generated(claimed.claim, model, { userId, workspaceId: organizationId }, read);
+    yield* generated(
+      claimed.claim,
+      model,
+      { userId: db.userId, workspaceId: organizationId },
+      read,
+    );
   }
 
-  return yield* answerOf(subject, pullRequest.number, generator);
+  return yield* answerOf(db, subject, pullRequest.number, generator);
 });
 
 export const agentChaptersRead = /* @__PURE__ */ Effect.fnUntraced(function* (
-  userId: string,
+  db: MemberDatabase,
   agent: Agent,
   number: number | undefined,
 ) {
-  const asked = number ?? (yield* askedPullRequest(userId, agent, undefined))?.number;
+  const asked = number ?? (yield* askedPullRequest(db.userId, agent, undefined))?.number;
 
   if (asked === undefined) return { pullRequest: null };
-  const { kept, generator } = yield* agentChaptersAdmission(userId, agent);
+  const { kept, generator } = yield* agentChaptersAdmission(db.userId, agent);
 
   if (Option.isNone(kept)) return { pullRequest: null };
 
-  return yield* answerOf(kept.value, asked, generator);
+  return yield* answerOf(db, kept.value, asked, generator);
 });
 
 export const agentChaptersGenerate = /* @__PURE__ */ Effect.fnUntraced(function* (
   seams: Pick<PullRequestChaptersProcedureSeams, "chaptersModel">,
-  userId: string,
+  db: MemberDatabase,
   agent: Agent,
   number: string | undefined,
   provider: ModelApiProvider | undefined,
 ) {
-  const on = yield* modelOf(seams, userId, agent.organizationId, provider);
+  const on = yield* modelOf(seams, db.userId, agent.organizationId, provider);
 
   if (on === undefined) return yield* Effect.fail(HOSTED_REFUSAL.UNAVAILABLE);
-  const subject = yield* subjectOf(userId, agent, number);
+  const subject = yield* subjectOf(db.userId, agent, number);
 
   if (Option.isNone(subject)) return { pullRequest: null };
 
-  return yield* generatedFor(userId, on, subject.value);
+  return yield* generatedFor(db, on, subject.value);
 });
 
 export const repositoryChaptersRead = /* @__PURE__ */ Effect.fnUntraced(function* (
-  userId: string,
+  db: MemberDatabase,
   query: RepositoryPullRequest,
 ) {
-  const { subject } = yield* reachedRepository(userId, query);
+  const { subject } = yield* reachedRepository(db, query);
 
-  return yield* answerOf(subject, query.number, yield* generatorFor(userId, query.workspaceId));
+  return yield* answerOf(
+    db,
+    subject,
+    query.number,
+    yield* generatorFor(db.userId, query.workspaceId),
+  );
 });
 
 export const repositoryChaptersGenerate = /* @__PURE__ */ Effect.fnUntraced(function* (
   seams: Pick<PullRequestChaptersProcedureSeams, "chaptersModel">,
-  userId: string,
+  db: MemberDatabase,
   query: RepositoryPullRequest,
   provider: ModelApiProvider | undefined,
 ) {
-  const { bearer, subject, found } = yield* reachedByNumber(userId, query, pullRequestByNumber);
-  const on = yield* modelOf(seams, userId, subject.organizationId, provider);
+  const { bearer, subject, found } = yield* reachedByNumber(db, query, pullRequestByNumber);
+  const on = yield* modelOf(seams, db.userId, subject.organizationId, provider);
 
   if (on === undefined) return yield* Effect.fail(HOSTED_REFUSAL.UNAVAILABLE);
 
-  return yield* generatedFor(userId, on, {
+  return yield* generatedFor(db, on, {
     repository: subject.repository,
     organizationId: subject.organizationId,
     bearer,
@@ -513,27 +527,21 @@ export function pullRequestChaptersProcedures(seams: PullRequestChaptersProcedur
 
       if (number === undefined) return yield* Effect.fail(HOSTED_REFUSAL.INVALID_REQUEST);
 
-      return yield* agentChaptersRead(context.userId, agent, number);
+      return yield* agentChaptersRead(context.db, agent, number);
     }),
 
     generate: signedIn.generate.effect(function* ({ input, context }) {
       const agent = yield* reachedAgent(context.userId, input.params.id);
 
-      return yield* agentChaptersGenerate(
-        seams,
-        context.userId,
-        agent,
-        input.query?.number,
-        undefined,
-      );
+      return yield* agentChaptersGenerate(seams, context.db, agent, input.query?.number, undefined);
     }),
 
     repositoryRead: signedIn.repositoryRead.effect(function* ({ input, context }) {
-      return yield* repositoryChaptersRead(context.userId, input);
+      return yield* repositoryChaptersRead(context.db, input);
     }),
 
     repositoryGenerate: signedIn.repositoryGenerate.effect(function* ({ input, context }) {
-      return yield* repositoryChaptersGenerate(seams, context.userId, input.query, undefined);
+      return yield* repositoryChaptersGenerate(seams, context.db, input.query, undefined);
     }),
   };
 }

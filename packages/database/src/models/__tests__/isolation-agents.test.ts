@@ -20,6 +20,7 @@ import { asc, eq, sql } from "drizzle-orm";
 import { Clock, DateTime, Effect, Option, Result } from "effect";
 import { TestClock } from "effect/testing";
 import { Database } from "../../core/query.js";
+import { memberDb } from "../../core/scoped-db.js";
 import { agentTable } from "../../schemas/agent.js";
 import { agentApproval } from "../../schemas/agent-approval.js";
 import { agentPin } from "../../schemas/agent-pin.js";
@@ -32,6 +33,7 @@ import {
   MESSAGE_SENDER,
 } from "../../storage-vocabulary.js";
 import {
+  asMember,
   createTask,
   DEVICE_LAYOUT,
   getTestDB,
@@ -1348,8 +1350,9 @@ it.layer(getTestDB())(
       });
 
       const statesOf = (userId: string, agentId: string) =>
-        Effect.map(readAgentPullRequests(userId, agentId), (rows) =>
-          rows.map(({ pullRequest }) => [pullRequest.number, pullRequest.state]),
+        Effect.map(
+          asMember(userId, (db) => readAgentPullRequests(db, agentId)),
+          (rows) => rows.map(({ pullRequest }) => [pullRequest.number, pullRequest.state]),
         );
 
       it.effect("are neither read nor written by an account outside the agent's workspace", () =>
@@ -1357,18 +1360,20 @@ it.layer(getTestDB())(
           const dean = yield* openAccount;
           const outsider = yield* openAccount;
           const agentId = yield* openAgent(dean, yield* openWorkspace(dean));
-          yield* recordAgentPullRequests(dean, agentId, [read(41, PULL_REQUEST_STATE.OPEN)]);
+          yield* recordAgentPullRequests(yield* memberDb(dean), agentId, [
+            read(41, PULL_REQUEST_STATE.OPEN),
+          ]);
 
-          const written = yield* recordAgentPullRequests(outsider, agentId, [
+          const written = yield* recordAgentPullRequests(yield* memberDb(outsider), agentId, [
             read(42, PULL_REQUEST_STATE.MERGED),
           ]);
 
           assert.equal(written, 0);
-          assert.deepEqual(yield* readAgentPullRequests(outsider, agentId), []);
+          assert.deepEqual(yield* readAgentPullRequests(yield* memberDb(outsider), agentId), []);
           const { taskId } = Option.getOrThrow(yield* readAgent(dean, agentId));
           assert.ok(taskId !== null);
-          assert.equal((yield* readTaskPullRequests(dean, taskId)).length, 1);
-          assert.deepEqual(yield* readTaskPullRequests(outsider, taskId), []);
+          assert.equal((yield* readTaskPullRequests(yield* memberDb(dean), taskId)).length, 1);
+          assert.deepEqual(yield* readTaskPullRequests(yield* memberDb(outsider), taskId), []);
           assert.deepEqual(yield* statesOf(dean, agentId), [[41, PULL_REQUEST_STATE.OPEN]]);
         }),
       );

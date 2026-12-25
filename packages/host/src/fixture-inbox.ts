@@ -1863,6 +1863,7 @@ const PLACED_MANAGERS: readonly AgentSummary[] = [
   },
   {
     ...agentOn(AGENT.ALERTS_MANAGER, "", "Alerts manager", AGENT_STATUS.COMPLETED, 3 * DAY),
+    startedBy: CHARLES,
     taskId: null,
     kind: AGENT_KIND.MANAGER,
     face: { character: MANAGER_FACE_CHARACTER.PLANET, color: MANAGER_FACE_COLOR.ORANGE },
@@ -6366,12 +6367,14 @@ function managerSlackRenamed({
 }
 
 const managerPeople = new Map<string, readonly ManagerMemberWire[]>(
-  [AGENT.MANAGER, AGENT.DOCS_MANAGER].map((agentId) => [
+  [
+    { agentId: AGENT.MANAGER, ownerId: DEAN.userId },
+    { agentId: AGENT.DOCS_MANAGER, ownerId: DEAN.userId },
+    { agentId: AGENT.TRIAGE_MANAGER, ownerId: DEAN.userId },
+    { agentId: AGENT.ALERTS_MANAGER, ownerId: CHARLES.userId },
+  ].map(({ agentId, ownerId }) => [
     agentId,
-    [
-      { userId: DEAN.userId, owner: true },
-      { userId: CHARLES.userId, owner: false },
-    ],
+    [DEAN, CHARLES].map(({ userId }) => ({ userId, owner: userId === ownerId })),
   ]),
 );
 
@@ -6388,14 +6391,36 @@ function membersMoved(
   return { agentId, members };
 }
 
-let privateServers: readonly string[] = [INTEGRATION_PROVIDER.GITHUB, INTEGRATION_PROVIDER.LINEAR];
+const serversOfManager = new Map<string, readonly string[]>([
+  [
+    AGENT.MANAGER,
+    [
+      INTEGRATION_PROVIDER.GITHUB,
+      ...(INTEGRATIONS.accounts ?? []).map((each) => each.connection),
+      "docs-search",
+      "team-wiki",
+    ],
+  ],
+  [AGENT.DOCS_MANAGER, [INTEGRATION_PROVIDER.GITHUB, INTEGRATION_PROVIDER.LINEAR]],
+  [AGENT.TRIAGE_MANAGER, [INTEGRATION_PROVIDER.GITHUB, INTEGRATION_PROVIDER.LINEAR]],
+  [
+    AGENT.ALERTS_MANAGER,
+    [
+      INTEGRATION_PROVIDER.GITHUB,
+      INTEGRATION_PROVIDER.LINEAR,
+      INTEGRATION_PROVIDER.SENTRY,
+      INTEGRATION_PROVIDER.SLACK,
+      INTEGRATION_PROVIDER.POSTHOG,
+    ],
+  ],
+]);
 
 function serversAllowed(
   agentId: string,
-  allowedServers: readonly string[] = privateServers,
+  allowedServers = serversOfManager.get(agentId),
 ): ManagerServersAnswerView {
-  if (agentId !== AGENT.DOCS_MANAGER) return { failure: MANAGER_MEMBER_FAILURE.NOT_FOUND };
-  privateServers = allowedServers;
+  if (allowedServers === undefined) return { failure: MANAGER_MEMBER_FAILURE.NOT_FOUND };
+  serversOfManager.set(agentId, allowedServers);
 
   return { allowedServers };
 }

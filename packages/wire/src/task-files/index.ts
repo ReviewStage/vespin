@@ -41,7 +41,6 @@ export {
 } from "./page-wire.js";
 
 export {
-  isPlayedPicture,
   PICTURE_BOUNDS,
   PICTURE_TYPE,
   type Picture,

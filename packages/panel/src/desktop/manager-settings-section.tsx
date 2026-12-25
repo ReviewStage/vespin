@@ -57,17 +57,10 @@ const CHIEF_OF_STAFF_SETTINGS_SECTIONS = MANAGER_SETTINGS_SECTIONS.filter(
   ({ id }) => !CHIEF_OF_STAFF_HIDES.includes(id),
 );
 
-const UNCHOSEN_CONNECTIONS_SECTIONS = MANAGER_SETTINGS_SECTIONS.filter(
-  ({ id }) => id !== MANAGER_SETTINGS_SECTION.CONNECTIONS,
-);
-
 export function managerSettingsSections(
   agent: Pick<AgentSummary, "managerRole">,
-  choosesConnections: boolean,
 ): typeof MANAGER_SETTINGS_SECTIONS {
-  if (isChiefOfStaff(agent)) return CHIEF_OF_STAFF_SETTINGS_SECTIONS;
-
-  return choosesConnections ? MANAGER_SETTINGS_SECTIONS : UNCHOSEN_CONNECTIONS_SECTIONS;
+  return isChiefOfStaff(agent) ? CHIEF_OF_STAFF_SETTINGS_SECTIONS : MANAGER_SETTINGS_SECTIONS;
 }
 
 export const MANAGER_SETTINGS_UNNAMED = "Manager settings";

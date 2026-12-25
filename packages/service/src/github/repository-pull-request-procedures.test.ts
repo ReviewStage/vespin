@@ -42,6 +42,11 @@ const REVIEW_OPTIONS_READ = {
   path: "/api/pull-requests/review-options",
 } as const;
 
+const EDIT_HISTORY_READ = {
+  method: HTTP_METHOD.GET,
+  path: "/api/pull-requests/edit-history?subject=IC_ours",
+} as const;
+
 const CHAPTERS_READ = { method: HTTP_METHOD.GET, path: "/api/pull-requests/chapters" } as const;
 
 const CAMO = "https://camo.githubusercontent.com/abc123/68747470733a2f2f";
@@ -258,6 +263,7 @@ it.layer(getTestDB())("a pull request by its repository and number", (it) => {
         }
 
         assert.deepEqual(yield* ask(CHAPTERS_READ, outsider, 42), notFound);
+        assert.deepEqual(yield* ask(EDIT_HISTORY_READ, outsider, 42), notFound);
         const options = yield* ask(REVIEW_OPTIONS_READ, member, 99);
         assert.equal(options.status, HOSTED_HTTP_STATUS.OK);
         assert.deepEqual(JSON.parse(options.text), {

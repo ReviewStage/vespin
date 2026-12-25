@@ -1,14 +1,10 @@
 import { billingContract } from "./contract/billing.js";
 import { githubContract } from "./contract/github.js";
-import { workspaceEnvironmentContract } from "./contract/workspace-environment.js";
+import { operationsContract } from "./contract/operations.js";
 import { workspaceGithubContract } from "./contract/workspace-github.js";
-import { workspaceInvitationsContract } from "./contract/workspace-invitations.js";
 import { workspaceLinearContract } from "./contract/workspace-linear.js";
-import { workspaceSandboxSetupContract } from "./contract/workspace-sandbox-setup.js";
-import { workspaceSandboxSizeContract } from "./contract/workspace-sandbox-size.js";
 import { workspaceSentryContract } from "./contract/workspace-sentry.js";
 import { workspaceSlackBotContract } from "./contract/workspace-slack-bot.js";
-import { workspacesContract } from "./contract/workspaces.js";
 import { failureSetOf } from "./hosted-failure.js";
 import { HOSTED_API_ERROR } from "./service-wire.js";
 
@@ -21,11 +17,11 @@ export const WORKSPACE_RENAMES = {
 } as const;
 
 const WORKSPACE_CALLS = {
-  workspaces: workspacesContract,
-  workspaceInvitations: workspaceInvitationsContract,
-  workspaceEnvironment: workspaceEnvironmentContract,
-  workspaceSandboxSetup: workspaceSandboxSetupContract,
-  workspaceSandboxSize: workspaceSandboxSizeContract,
+  workspaces: operationsContract.workspaces,
+  workspaceInvitations: operationsContract.workspaceInvitations,
+  workspaceEnvironment: operationsContract.workspaceEnvironment,
+  workspaceSandboxSetup: operationsContract.workspaceSandboxSetup,
+  workspaceSandboxSize: operationsContract.workspaceSandboxSize,
   billing: billingContract,
   workspaceGithub: workspaceGithubContract,
   workspaceLinear: workspaceLinearContract,

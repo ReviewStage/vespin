@@ -64,7 +64,7 @@ export type ConnectAgent = (typeof CONNECT_AGENT)[keyof typeof CONNECT_AGENT];
 export const CONNECT_APP_NAME: Readonly<Record<ConnectAgent, string>> = {
   [CONNECT_AGENT.CLAUDE_CODE]: "Claude Code",
   [CONNECT_AGENT.CODEX]: "Codex",
-  [CONNECT_AGENT.CURSOR]: "Cursor",
+  [CONNECT_AGENT.CURSOR]: "Grok Build",
   [CONNECT_AGENT.VS_CODE]: "VS Code",
   [CONNECT_AGENT.CLAUDE]: "Claude",
   [CONNECT_AGENT.CHATGPT]: "ChatGPT",
@@ -73,6 +73,7 @@ export const CONNECT_APP_NAME: Readonly<Record<ConnectAgent, string>> = {
 
 const REGISTERED_AS: ReadonlyMap<string, ConnectAgent> = new Map([
   ["visual studio code", CONNECT_AGENT.VS_CODE],
+  ["cursor", CONNECT_AGENT.CURSOR],
 ]);
 
 export function connectAgentOf(name: string | null | undefined): ConnectAgent | undefined {

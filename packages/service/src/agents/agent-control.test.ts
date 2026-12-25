@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { it } from "@effect/vitest";
+import { memberDb } from "@repo/database/core/scoped-db";
 import { createAgent, readAgent } from "@repo/database/models/agent-store";
 import { recordRepositoryReads } from "@repo/database/models/github-repository-reads";
 import { readGitHubTokenRow } from "@repo/database/models/github-token-store";
@@ -41,9 +42,9 @@ const openTokenAgent = Effect.gen(function* () {
 
   for (const each of [reader, tokenless]) yield* joinWorkspace(workspace, each);
   const now = yield* DateTime.nowAsDate;
-  const sealed = (yield* readGitHubTokenRow(reader))?.sealedToken ?? "";
+  const sealed = (yield* readGitHubTokenRow(yield* memberDb(reader)))?.sealedToken ?? "";
   const side = [{ repository: "octo-member/side", readable: true }];
-  yield* recordRepositoryReads(reader, sealed, side, now);
+  yield* recordRepositoryReads(yield* memberDb(reader), sealed, side, now);
 
   const task = yield* createTask(owner, {
     organizationId: workspace,

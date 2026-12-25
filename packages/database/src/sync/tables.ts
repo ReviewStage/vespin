@@ -18,7 +18,6 @@ import { attachment, descriptionComment, descriptionCommentThread } from "../sch
 import { invitation, member, organization, user } from "../schemas/auth.js";
 import { automation, automationRun } from "../schemas/automation.js";
 import { commentThreadRead } from "../schemas/comment-thread-read.js";
-import { composerDraft } from "../schemas/composer-draft.js";
 import { descriptionRevision } from "../schemas/description-revision.js";
 import { device } from "../schemas/device.js";
 import { deviceAgentLine, deviceAgentRequest, sandboxRequest } from "../schemas/device-agent.js";
@@ -612,11 +611,6 @@ export const accountViewChoiceSync = defineSyncTable(accountViewChoice, {
   log: LOG.EVERY,
 });
 
-const composerDraftSync = defineSyncTable(composerDraft, {
-  topics: [{ kind: TOPIC.ACCOUNT, column: composerDraft.userId }],
-  log: LOG.EVERY,
-});
-
 export const integrationConnectionSync = defineSyncTable(integrationConnection, {
   topics: [{ kind: TOPIC.ACCOUNT_INTEGRATIONS, column: integrationConnection.userId }],
   ignore: [
@@ -1041,7 +1035,6 @@ export const SYNC_TABLES: readonly SyncTable[] = [
   accountSoundSync,
   accountSoundChoiceSync,
   accountViewChoiceSync,
-  composerDraftSync,
   integrationConnectionSync,
   runnerLineSync,
   agentQueueSync,
