@@ -1,15 +1,7 @@
 import { readingUnknownAs } from "@repo/wire";
 import { Schema as EffectSchema } from "effect";
 import { refuses } from "./contract/base.js";
-import {
-  LIVE_MODE,
-  LIVE_PARAM,
-  type LiveRowOf,
-  liveRead,
-  liveRows,
-  ORDER,
-  orderedLiveRows,
-} from "./live-read.js";
+import { LIVE_MODE, LIVE_PARAM, type LiveRowOf, liveRead, liveRows, ORDER } from "./live-read.js";
 import { LIVE_USER_QUERY } from "./live-wire.js";
 import { type PageLine, pageLineSchema, pageShowerSchema } from "./page-wire.js";
 import { HOSTED_SERVICE_PATH } from "./service-paths.js";
@@ -48,9 +40,6 @@ export const AGENT_PAGES_READ = liveRead({
   refuses: refuses(HOSTED_API_ERROR.NOT_FOUND),
 });
 
-export function pagesOfLiveRows(rows: typeof TASK_PAGES_READ.rows.Type): readonly PageLine[] {
-  return orderedLiveRows(PAGES, rows.pages).map(
-    ({ shownBy, ...line }: LiveRowOf<typeof PAGES>): PageLine =>
-      shownBy === null ? line : { ...line, shownBy },
-  );
+export function pageLineOf({ shownBy, ...line }: LiveRowOf<typeof PAGES>): PageLine {
+  return shownBy === null ? line : { ...line, shownBy };
 }

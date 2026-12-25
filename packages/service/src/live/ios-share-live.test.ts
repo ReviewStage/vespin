@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { it } from "@effect/vitest";
 import { Database } from "@repo/database/core/query";
+import { memberDb } from "@repo/database/core/scoped-db";
 import { readAgent } from "@repo/database/models/agent-store";
 import { writeManagerChatMessage } from "@repo/database/models/manager-chat-messages";
 import {
@@ -43,7 +44,7 @@ const seeded = Effect.gen(function* () {
   const agentId = yield* openAgentOnOwnTask(member, workspaceId);
   const agent = Option.getOrThrow(yield* readAgent(member, agentId));
 
-  yield* writeManagerChatMessage(member, {
+  yield* writeManagerChatMessage(yield* memberDb(member), {
     agentId: manager.id,
     id: "a1b2c3d4",
     clientKey: randomUUID(),

@@ -1,11 +1,10 @@
 import { randomUUID } from "node:crypto";
 import { it } from "@effect/vitest";
 import { Database } from "@repo/database/core/query";
-import { createTask } from "@repo/database/models/task-store";
 import { user } from "@repo/database/schemas/auth";
 import { descriptionRevision } from "@repo/database/schemas/description-revision";
 import { task } from "@repo/database/schemas/task";
-import { getTestDB, joinWorkspace, openWorkspace } from "@repo/database/testing";
+import { createTask, getTestDB, joinWorkspace, openWorkspace } from "@repo/database/testing";
 import { ADMIN_METRICS_SCOPE, ADMIN_WORKSPACES_KIND } from "@repo/features/admin-wire";
 import { DESCRIPTION_ACTOR, type DescriptionActor } from "@repo/features/task-wire";
 import { eq } from "drizzle-orm";

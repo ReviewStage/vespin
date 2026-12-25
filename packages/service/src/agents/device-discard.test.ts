@@ -1,12 +1,24 @@
 import assert from "node:assert/strict";
 import { it } from "@effect/vitest";
 import { Database } from "@repo/database/core/query";
-import { archiveAgent } from "@repo/database/models/agent-store";
+import { memberDb } from "@repo/database/core/scoped-db";
+import {
+  archiveAgent,
+  readAgent,
+  recordAgentNativeSession,
+} from "@repo/database/models/agent-store";
+import {
+  appendSessionEntries,
+  holdsSession,
+  sessionBroken,
+} from "@repo/database/models/claude-session-entries";
+import { registerDevice } from "@repo/database/models/device-store";
 import { markHostSandboxWanted, recordHostSandbox } from "@repo/database/models/host-sandboxes";
 import { agentTable } from "@repo/database/schemas/agent";
 import { HOST_SANDBOX_STATE } from "@repo/database/schemas/host-sandbox";
 import { task } from "@repo/database/schemas/task";
 import {
+  DEVICE_LAYOUT,
   getTestDB,
   hostSandboxOn,
   openAccount,
@@ -14,6 +26,7 @@ import {
   openHost,
 } from "@repo/database/testing";
 import { AGENT_ARCHIVER, AGENT_MACHINE } from "@repo/features/agent-wire";
+import { DEVICE_CAPABILITY } from "@repo/features/device-agent-wire";
 import { TASK_STATUS } from "@repo/features/task-wire";
 import {
   SANDBOX_CALL,
@@ -26,7 +39,7 @@ import { memorySandbox, sandboxRegistryOver } from "@repo/sandbox/testing";
 import { SANDBOX_PROVIDER } from "@repo/wire";
 import { fakeHttpClientLayer } from "@repo/wire/testing";
 import { eq } from "drizzle-orm";
-import { Deferred, Effect, Fiber } from "effect";
+import { Deferred, Effect, Fiber, Option } from "effect";
 import { TestClock } from "effect/testing";
 import { beforeAccountDeletion } from "../accounts/account-deletion.js";
 import { keptAfterResponse } from "../http/after-response.js";
@@ -36,7 +49,11 @@ import { archivedWithDoneTask } from "./agent-change.js";
 import { deletedStoppedAgent } from "./agent-lifecycle.js";
 import { CODER } from "./coder-host/bounds.js";
 import { holdingRunner } from "./coder-host/runner-lease.js";
-import { accountHostVmsDeleted, hostVmsDeletedOrLogged } from "./device-discard.js";
+import {
+  accountHostVmsDeleted,
+  discardedOrLogged,
+  hostVmsDeletedOrLogged,
+} from "./device-discard.js";
 
 const hostVmAgent = (host: { userId: string; deviceId: string; organizationId: string }, vms = 1) =>
   Effect.gen(function* () {
@@ -259,5 +276,60 @@ it.layer(getTestDB())("an archived agent's host VMs", (it) => {
       assert.deepEqual(onHost.state.deleted, deleted.vms);
       assert.deepEqual(cloud.state.deleted, []);
     }),
+  );
+
+  it.effect(
+    "discarding an archived device agent marks a disk-only session broken and leaves a stored transcript unbroken",
+    () =>
+      Effect.gen(function* () {
+        const userId = yield* openAccount;
+        const host = yield* openHost(userId);
+        yield* registerDevice(userId, {
+          id: host.deviceId,
+          name: "Studio",
+          ...DEVICE_LAYOUT,
+          capabilities: [DEVICE_CAPABILITY.DISCARD],
+        });
+
+        const diskOnlyId = yield* openAgentOnOwnTask(userId, host.organizationId);
+        const storedId = yield* openAgentOnOwnTask(userId, host.organizationId);
+
+        for (const agentId of [diskOnlyId, storedId]) {
+          yield* Database.use((db) =>
+            db
+              .update(agentTable)
+              .set({ machine: AGENT_MACHINE.DEVICE, deviceId: host.deviceId })
+              .where(eq(agentTable.id, agentId)),
+          );
+        }
+
+        const diskOnly = Option.getOrThrow(yield* readAgent(userId, diskOnlyId));
+        const stored = Option.getOrThrow(yield* readAgent(userId, storedId));
+
+        yield* recordAgentNativeSession(userId, diskOnly.id, "disk-only-session");
+        yield* recordAgentNativeSession(userId, stored.id, "stored-session");
+        yield* appendSessionEntries(
+          userId,
+          stored.conversationId,
+          { projectKey: "-workspace-repository", sessionId: "stored-session" },
+          [
+            {
+              entry: { type: "user", uuid: "u-1", parentUuid: null },
+              blobKeys: [],
+              blobBytes: 0,
+            },
+          ],
+        );
+
+        yield* archiveAgent(userId, diskOnly.id, true);
+        yield* archiveAgent(userId, stored.id, true);
+        assert.equal(yield* discardedOrLogged(diskOnly), true);
+        assert.equal(yield* discardedOrLogged(stored), true);
+
+        const db = yield* memberDb(userId);
+        assert.equal(yield* sessionBroken(db, diskOnly.conversationId, "disk-only-session"), true);
+        assert.equal(yield* sessionBroken(db, stored.conversationId, "stored-session"), false);
+        assert.equal(yield* holdsSession(userId, stored.conversationId, "stored-session"), true);
+      }),
   );
 });

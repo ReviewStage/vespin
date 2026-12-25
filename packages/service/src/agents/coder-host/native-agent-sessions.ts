@@ -4,6 +4,7 @@ import {
   type IntegrationServer,
   MCP_SERVER,
 } from "@repo/agent-runner/protocol";
+import { memberDb } from "@repo/database/core/scoped-db";
 import { readMemberPreferences } from "@repo/database/models/account-store";
 import { type Agent, hasRepository } from "@repo/database/models/agent-store";
 import { readNativeSequence } from "@repo/database/models/native-projection-store";
@@ -55,10 +56,10 @@ export interface NativeAgentSessionsOptions {
   readonly run: SandboxRunner;
 }
 
-const agentTaskNumber = (userId: string, agent: Agent) =>
-  agent.taskId === null
+const agentTaskNumber = (userId: string, { taskId }: Agent) =>
+  taskId === null
     ? Effect.succeed(undefined)
-    : readTaskHeader(userId, agent.taskId).pipe(
+    : Effect.flatMap(memberDb(userId), (db) => readTaskHeader(db, taskId)).pipe(
         Effect.map((header) => Option.getOrUndefined(header)?.number),
         Effect.tapError(logStoreFailure),
         Effect.orElseSucceed(() => undefined),

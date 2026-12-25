@@ -1,0 +1,1 @@
+ALTER TABLE "agent" ADD COLUMN "runner_launched_at" timestamp with time zone;

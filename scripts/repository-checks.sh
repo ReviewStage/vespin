@@ -318,38 +318,6 @@ node --input-type=module -e '
 
 node --input-type=module -e '
   import { execFileSync } from "node:child_process";
-  import path from "node:path";
-  const root = process.argv[1];
-  const { turboInvocation } = await import(path.join(root, "scripts/lib/turbo.mjs"));
-  const TASK = "@repo/wire#typecheck";
-  const hashUnder = (platform) => {
-    const { TURBO_TOKEN, ...env } = process.env;
-    const dry = execFileSync("pnpm", ["exec", "turbo", "run", "typecheck", "--filter=@repo/wire", "--dry=json"], {
-      cwd: root,
-      env: { ...env, APP_TURBO_PLATFORM: platform, TURBO_TELEMETRY_DISABLED: "1" },
-      encoding: "utf8",
-    });
-    return JSON.parse(dry).tasks.find((task) => task.taskId === TASK)?.hash;
-  };
-  const errors = [];
-  const linux = hashUnder("linux-x64-node24");
-  const darwin = hashUnder("darwin-arm64-node24");
-  if (!linux || linux === darwin) {
-    errors.push(`  turbo hashes ${TASK} the same under two values of APP_TURBO_PLATFORM, so turbo.json does not name it in globalEnv`);
-  }
-  const expected = `${process.platform}-${process.arch}-node${process.versions.node.split(".")[0]}`;
-  const set = turboInvocation([]).env.APP_TURBO_PLATFORM;
-  if (set !== expected) {
-    errors.push(`  lib/turbo.mjs starts turbo with APP_TURBO_PLATFORM=${set}, not ${expected}`);
-  }
-  if (errors.length > 0) {
-    process.stderr.write(`error: turbo cache hits would cross platforms:\n${errors.join("\n")}\n`);
-    process.exit(1);
-  }
-' "$APP_REPO_ROOT"
-
-node --input-type=module -e '
-  import { execFileSync } from "node:child_process";
   const root = process.argv[1];
   const tracked = execFileSync("git", ["ls-files", "--", "tsconfig*.json"], { cwd: root, encoding: "utf8" })
     .split("\n")
@@ -361,6 +329,12 @@ node --input-type=module -e '
     encoding: "utf8",
   });
   const hashed = Object.keys(JSON.parse(dry).globalCacheInputs.files);
+  if (!hashed.includes("turbo-platform.json")) {
+    process.stderr.write(
+      "error: turbo hashes no turbo-platform.json, so its cache hits would cross platforms: keep it in turbo.json globalDependencies, and written by the root prepare script\n",
+    );
+    process.exit(1);
+  }
   const unhashed = tracked.filter((file) => !hashed.includes(file));
   if (unhashed.length > 0) {
     process.stderr.write(
@@ -409,7 +383,7 @@ node --input-type=module -e '
       .join("|"),
   );
   const kept = /labelledBy|AnalyserNode|createAnalyser|NSUserCancelledError|Task\.isCancelled|touchesCancelled|documentPickerWasCancelled|tasks\.colourCode|grey_(?:heart|question|exclamation)|["\x27`]cancelled["\x27`]|cancelled\??:|"cancelled" in|\bcancelled\(\)/g;
-  const skipped = /^(pnpm-lock\.yaml|patches\/|packages\/database\/migrations\/|packages\/agent-runner\/src\/codex-protocol\/|packages\/host\/src\/node\/smolvm\/smolvm-api\.ts$|packages\/features\/src\/generated\/emoji-data\.ts$|scripts\/repository-checks\.sh$)|\.patch$/;
+  const skipped = /^(pnpm-lock\.yaml|patches\/|packages\/database\/migrations\/|packages\/agent-runner\/src\/codex-protocol\/|packages\/device\/src\/node\/smolvm\/smolvm-api\.ts$|packages\/features\/src\/generated\/emoji-data\.ts$|scripts\/repository-checks\.sh$)|\.patch$/;
   const repository = process.argv[1];
   const files = execFileSync("git", ["-C", repository, "ls-files"], { encoding: "utf8" }).split("\n");
   const offenders = [];

@@ -14,6 +14,7 @@ import { MESSAGE_CHANNEL, MESSAGE_ROLE } from "@repo/wire";
 import { eq } from "drizzle-orm";
 import { Effect } from "effect";
 import { Database } from "../../core/query.js";
+import { memberDb } from "../../core/scoped-db.js";
 import { agentTable } from "../../schemas/agent.js";
 import { attachment } from "../../schemas/attachment.js";
 import { inboxItem } from "../../schemas/inbox.js";
@@ -45,7 +46,7 @@ const sayToManager = (
   attachments: readonly ManagerChatAttachment[] = [],
 ) =>
   Effect.gen(function* () {
-    const written = yield* writeManagerChatMessage(userId, {
+    const written = yield* writeManagerChatMessage(yield* memberDb(userId), {
       agentId,
       id: randomUUID(),
       clientKey: randomUUID(),

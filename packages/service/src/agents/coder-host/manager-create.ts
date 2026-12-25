@@ -31,7 +31,7 @@ import {
   orStoreRefusal,
   startRefusalWords,
 } from "../agent-tools.js";
-import { answerReachOf } from "../answer-reach.js";
+import { viewerOf } from "../answer-reach.js";
 import { calledId } from "../called-id.js";
 import { PROPOSE_INPUT, proposalCardPosted } from "../proposal-cards.js";
 import { assigneeIdOf, memberLinkWrittenSchema } from "../task-assignee.js";
@@ -190,7 +190,7 @@ function managerAskedOf(
     return Result.fail(agentToolRejected(CREATE_MANAGER_REFUSAL.NOT_MANAGER));
   }
 
-  return made.privateTo !== undefined && answerReachOf(calling)?.seesPrivate === false
+  return made.privateTo !== undefined && viewerOf(calling)?.side.seesPrivate === false
     ? Result.fail(agentToolRejected(CREATE_MANAGER_REFUSAL.SHARED_CALLER))
     : Result.succeed(made);
 }

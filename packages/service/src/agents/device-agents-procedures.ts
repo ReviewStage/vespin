@@ -452,7 +452,7 @@ export function deviceAgentsProcedures(seams: DeviceAgentsProcedureSeams) {
       yield* followed(context, input.deviceId);
 
       const claimed = yield* hostedStoreOrUnavailable(
-        claimDeviceAgentRequest(context.userId, input.deviceId, input.id),
+        claimDeviceAgentRequest(context.db, input.id),
       );
 
       if (Option.isNone(claimed)) return yield* Effect.fail(HOSTED_REFUSAL.NOT_FOUND);

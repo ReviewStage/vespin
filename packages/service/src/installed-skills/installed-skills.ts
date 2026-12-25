@@ -5,14 +5,13 @@ import {
   type InstalledSkillNameTaken,
   type InstalledSkillRead,
   installSkill,
-  listInstalledSkills,
   readInstalledSkill,
   removeInstalledSkill,
   updateInstalledSkill,
   type WrittenSkill,
 } from "@repo/database/models/installed-skill-store";
 import type { TaskStoreFailure } from "@repo/database/models/task-store";
-import { listWorkspaces, personalWorkspaceOf } from "@repo/database/models/workspace-store";
+import { personalWorkspaceOf } from "@repo/database/models/workspace-store";
 import type {
   InstalledSkillContent,
   InstalledSkillCreateRequest,
@@ -26,7 +25,6 @@ import {
 } from "@repo/features/installed-skill-wire";
 import type { SkillForm } from "@repo/features/skill-form";
 import { parseSkillPaste } from "@repo/features/skill-paste";
-import { managesAs } from "@repo/features/workspace-role";
 import type { WorkspaceRole } from "@repo/features/workspace-wire";
 import { Data, Effect, Option, Result } from "effect";
 import { SqlClient } from "effect/sql";
@@ -43,6 +41,8 @@ import {
   installedSkillRefused,
   pathUuid,
 } from "../http/http-effect.js";
+import { installedSkillsServed } from "../live/reads/installed-skills.js";
+import { listWorkspaces } from "../live/reads/workspaces.js";
 import { madeFromMac } from "./skill-import.js";
 import {
   draftOfPaste,
@@ -108,15 +108,6 @@ function contentOf(skill: InstalledSkillRead): InstalledSkillContent {
     skillFile: new TextDecoder().decode(skill.skillFile),
     files: skill.files,
   };
-}
-
-function managedBy(userId: string, workspace: MemberWorkspace, skill: InstalledSkill): boolean {
-  if (skill.scope === INSTALLED_SKILL_SCOPE.PERSONAL) return skill.ownerUserId === userId;
-
-  return (
-    skill.organizationId === workspace.id &&
-    (skill.installedByUserId === userId || managesAs(workspace.role))
-  );
 }
 
 function txidOf(written: WrittenSkill | undefined): { readonly txid?: string } {
@@ -186,10 +177,11 @@ export const listSkills = /* @__PURE__ */ Effect.fnUntraced(function* (
   workspaceId: string,
 ) {
   const workspace = yield* memberWorkspace(userId, workspaceId);
-  const listed = yield* hostedStoreOrUnavailable(listInstalledSkills(userId, workspace.id));
 
   return {
-    skills: listed.map((skill) => summaryOf(skill, managedBy(userId, workspace, skill))),
+    skills: yield* hostedStoreOrUnavailable(
+      installedSkillsServed.read({ userId, input: { workspaceId: workspace.id } }),
+    ),
   };
 });
 
