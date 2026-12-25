@@ -4,10 +4,13 @@ import { it } from "@effect/vitest";
 import { Database } from "@repo/database/core/query";
 import { memberDb } from "@repo/database/core/scoped-db";
 import {
+  type Agent,
   createAgent,
+  readAgent,
   readAgentOfConversation,
   readChosenIdHolder,
 } from "@repo/database/models/agent-store";
+import { chiefOfStaffOf, ensureChiefOfStaff } from "@repo/database/models/chief-of-staff";
 import { writeManagerChatMessage } from "@repo/database/models/manager-chat-messages";
 import { readManagerChatReactions } from "@repo/database/models/manager-chat-reactions";
 import { makeManagerPrivate } from "@repo/database/models/manager-member-store";
@@ -51,6 +54,7 @@ import {
   openWorkspace,
   startTask,
 } from "@repo/database/testing";
+import { AGENT_PERMISSION_MODE } from "@repo/features/agent-approval-wire";
 import { AGENT_ATTACHMENT_TYPE, AGENT_PAYER } from "@repo/features/agent-wire";
 import { INBOX_ASK, INBOX_ASK_STATUS, INBOX_FIELD, INBOX_REPLY } from "@repo/features/inbox-wire";
 import { INTEGRATION_PROVIDER } from "@repo/features/integration-wire";
@@ -525,10 +529,12 @@ function threadReply(
   return slackEvent(payload);
 }
 
-const openManagerApp = Effect.gen(function* () {
+const openAppOf = Effect.fnUntraced(function* <E, R>(
+  opens: (userId: string, workspaceId: string) => Effect.Effect<Agent, E, R>,
+) {
   const owner = yield* openGithubUser();
   const { workspaceId } = yield* startTask(owner, { name: "Manager app" });
-  const manager = yield* openManagerAgent(owner, workspaceId);
+  const manager = yield* opens(owner, workspaceId);
   const app = { organizationId: workspaceId, agentId: manager.id, appId: `A0${randomUUID()}` };
   const database = yield* Database;
 
@@ -583,9 +589,34 @@ const openManagerApp = Effect.gen(function* () {
   return { ...app, owner, conversationId: manager.conversationId, chip };
 });
 
+const openManagerApp = openAppOf(openManagerAgent);
+
 const openPrivateManagerApp = Effect.gen(function* () {
   const opened = yield* openManagerApp;
   yield* makeManagerPrivate(opened.owner, opened.agentId);
+  yield* connectAgentApiKeys(opened.owner);
+
+  return { ...opened, slackUserId: `U-${yield* ownerEmail(opened.owner)}` };
+});
+
+const openChiefOfStaffApp = Effect.gen(function* () {
+  const opened = yield* openAppOf((userId, workspaceId) =>
+    Effect.gen(function* () {
+      yield* ensureChiefOfStaff(
+        { userId, workspaceId },
+        {
+          model: "anthropic/claude-opus-5.5",
+          effort: "high",
+          runtime: CONVERSATION_RUNTIME.CLAUDE_CODE,
+          permissionMode: AGENT_PERMISSION_MODE.FULL_ACCESS,
+        },
+      );
+      const id = Option.getOrThrow(yield* chiefOfStaffOf({ userId, workspaceId }));
+
+      return Option.getOrThrow(yield* readAgent(userId, id));
+    }),
+  );
+
   yield* connectAgentApiKeys(opened.owner);
 
   return { ...opened, slackUserId: `U-${yield* ownerEmail(opened.owner)}` };
@@ -999,9 +1030,12 @@ it.layer(SUITE)("our Slack route", (it) => {
       }),
   );
 
-  it.effect(
-    "a private Manager's own app hears its members' DMs, mentions, thread replies, reactions, edits, and presses, and answers nobody else's",
-    () =>
+  it.effect.each([
+    { whose: "a private Manager", opens: openPrivateManagerApp },
+    { whose: "a Chief of Staff", opens: openChiefOfStaffApp },
+  ])(
+    "$whose's own app hears its members' DMs, mentions, thread replies, reactions, edits, and presses, and answers nobody else's",
+    ({ opens }) =>
       Effect.gen(function* () {
         const calls: SlackCall[] = [];
         const shared = slackBotOver(fakeSlack(calls));
@@ -1012,8 +1046,7 @@ it.layer(SUITE)("our Slack route", (it) => {
             Effect.map(shared.forAgent(agent), (own) => ({ ...own, managerApp: true })),
         });
 
-        const { agentId, owner, conversationId, organizationId, slackUserId } =
-          yield* openPrivateManagerApp;
+        const { agentId, owner, conversationId, organizationId, slackUserId } = yield* opens;
 
         const colleague = `user-${randomUUID()}`;
         yield* (yield* Database)
