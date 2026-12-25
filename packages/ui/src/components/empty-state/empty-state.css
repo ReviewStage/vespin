@@ -34,8 +34,9 @@
   }
 
   .ui-est__icon {
-    display: grid;
-    place-items: center;
+    display: flex;
+    align-items: center;
+    justify-content: center;
     flex: none;
     width: var(--ui-empty-tile);
     height: var(--ui-empty-tile);
