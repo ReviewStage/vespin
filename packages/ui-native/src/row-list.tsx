@@ -745,6 +745,7 @@ type ListSectionProps = {
   readonly footer?: string | undefined;
   readonly footerTone?: FooterTone | undefined;
   readonly footerLink?: FooterLink | undefined;
+  readonly footerAct?: SectionWordsAct | undefined;
   readonly onDropLink?: ((url: string) => void) | undefined;
   readonly progress?: SectionProgress | undefined;
   readonly add?: SectionAdd | undefined;
@@ -1114,10 +1115,12 @@ export function SectionFooter({
   words,
   tone,
   link,
+  act,
 }: {
   readonly words: string;
   readonly tone: FooterTone;
   readonly link?: FooterLink | undefined;
+  readonly act?: SectionWordsAct | undefined;
 }) {
   const colors = useColors();
   const reached = useServiceReached();
@@ -1130,7 +1133,30 @@ export function SectionFooter({
 
   if (failure) return <ProblemLine text={words} />;
 
-  if (danger) return <Text modifiers={[foregroundStyle(colors.DANGER)]}>{words}</Text>;
+  if (danger) {
+    const said = <Text modifiers={[foregroundStyle(colors.DANGER)]}>{words}</Text>;
+
+    if (act === undefined) return said;
+
+    return (
+      <HStack spacing={SPACE.S2} alignment="firstTextBaseline">
+        {said}
+        <Button
+          onPress={act.onPress}
+          modifiers={[buttonStyle("borderless"), accessibilityLabel(act.heard)]}
+        >
+          <Text
+            modifiers={[
+              font({ textStyle: TYPE_ROLE.ROW_LINE, weight: "semibold" }),
+              foregroundStyle(colors.ACCENT_TEXT),
+            ]}
+          >
+            {act.label}
+          </Text>
+        </Button>
+      </HStack>
+    );
+  }
 
   if (link === undefined) return <Text>{words}</Text>;
 
@@ -1264,6 +1290,7 @@ export function ListSection({
   footer,
   footerTone = FOOTER_TONE.NOTE,
   footerLink,
+  footerAct,
   onDropLink,
   add,
   options,
@@ -1468,7 +1495,7 @@ export function ListSection({
 
   const footerWords =
     footer === undefined ? undefined : (
-      <SectionFooter words={footer} tone={footerTone} link={footerLink} />
+      <SectionFooter words={footer} tone={footerTone} link={footerLink} act={footerAct} />
     );
 
   const expansion =

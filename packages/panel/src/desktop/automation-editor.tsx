@@ -115,6 +115,7 @@ import { ACT_KIND } from "@repo/host/acts";
 import { APP_COMMAND } from "@repo/settings/shortcuts";
 import {
   BackButton,
+  BUTTON_SIZE,
   BUTTON_VARIANT,
   Button,
   CHIP_LOOK,
@@ -216,7 +217,7 @@ import type { ProposedAutomation } from "../proposal-edit.js";
 import { FIELD_WIDTH, PickerRow } from "../settings/picker-row.js";
 import { SelectRow } from "../settings/select-row.js";
 import { SwitchRow } from "../settings/switch-row.js";
-import type { Connect } from "../settings/workspace-integrations.js";
+import { type Connect, ConnectButton } from "../settings/workspace-integrations.js";
 import { hiddenColumns, SHELL_ROOM, type ShellRoom } from "../shell-room.js";
 import { agentMenuRow, useAgentRowPlace } from "../tasks/agent-menu-row.js";
 import { agentName } from "../tasks/agent-model.js";
@@ -2161,11 +2162,9 @@ function EditorForm({
   const slackMissing =
     choice !== TRIGGER_CHOICE.SLACK || slack?.connected !== false
       ? undefined
-      : !connectsSlack
-        ? SLACK_WORDS.ASK_TO_CONNECT
-        : slackConnecting?.refusal === undefined
-          ? SLACK_WORDS.NOT_CONNECTED
-          : undefined;
+      : connectsSlack
+        ? SLACK_WORDS.NOT_CONNECTED
+        : SLACK_WORDS.ASK_TO_CONNECT;
 
   const typeChoices = AUTOMATION_TRIGGERS.map((trigger) => ({
     ...trigger,
@@ -2228,9 +2227,19 @@ function EditorForm({
           label="Type"
           detail={
             slackMissing === undefined ? undefined : (
-              <Text as={TEXT_ELEMENT.SPAN} variant={TEXT_VARIANT.INHERIT} tone={TEXT_TONE.DANGER}>
-                {slackMissing}
-              </Text>
+              <span className="inline-flex flex-wrap items-center gap-ui-8">
+                <Text as={TEXT_ELEMENT.SPAN} variant={TEXT_VARIANT.INHERIT} tone={TEXT_TONE.DANGER}>
+                  {slackMissing}
+                </Text>
+                {slackConnecting === undefined ? null : (
+                  <ConnectButton
+                    size={BUTTON_SIZE.COMPACT}
+                    running={slackConnecting.running}
+                    busyLabel="Opening Slack"
+                    onConnect={slackConnecting.connect}
+                  />
+                )}
+              </span>
             )
           }
           value={choice}

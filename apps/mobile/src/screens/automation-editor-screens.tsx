@@ -1120,6 +1120,11 @@ function EditorForm({
                 ? FOOTER_TONE.DANGER
                 : footerToneOf(scheduleProblem)
             }
+            footerAct={
+              slack && connectsSlack
+                ? { label: SLACK_WORDS.CONNECT, heard: "Connect Slack", onPress: connectSlack }
+                : undefined
+            }
           >
             {triggers.length > 1 ? (
               <MenuPickRow

@@ -481,6 +481,10 @@ test("picking Slack while the workspace hasn't connected it starts the install, 
   await settle();
   expect(world.slackInstalls).toEqual([WORKSPACE.id, WORKSPACE.id]);
 
+  act(() => button("Connect").click());
+  await settle();
+  expect(world.slackInstalls).toHaveLength(3);
+
   world.slackChannels = [];
   act(() => layIntegrations(WORKSPACE.id));
   await settle();
@@ -490,7 +494,7 @@ test("picking Slack while the workspace hasn't connected it starts the install, 
   expect(slackOption()?.textContent).toBe("Slack");
   act(() => slackOption()?.click());
   await settle();
-  expect(world.slackInstalls).toHaveLength(2);
+  expect(world.slackInstalls).toHaveLength(3);
 });
 
 test("a member who can't connect Slack is told who can, and picking it installs nothing", async () => {
@@ -503,5 +507,6 @@ test("a member who can't connect Slack is told who can, and picking it installs 
   await settle();
 
   expect(page.textContent).toContain("An owner or admin needs to connect Slack to this workspace.");
+  expect(() => button("Connect")).toThrow();
   expect(world.slackInstalls).toEqual([]);
 });
