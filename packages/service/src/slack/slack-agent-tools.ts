@@ -312,11 +312,11 @@ export function runReactSlack(
 
   return orStoreRefusal(
     Effect.gen(function* () {
-      const reached = yield* reachSlack(agent, SLACK_USE.POST);
+      const reached = yield* reachSlack(agent, SLACK_USE.REACT);
 
       if (Result.isFailure(reached)) return agentToolRejected(reached.failure);
       const reach = reached.success;
-      const channel = yield* reachChannel(reach, read.success.channel, SLACK_USE.POST);
+      const channel = yield* reachChannel(reach, read.success.channel, SLACK_USE.REACT);
 
       if (Result.isFailure(channel)) return agentToolRejected(channel.failure);
 

@@ -8,7 +8,9 @@ import {
   SLACK_UNSENT,
 } from "@repo/features/manager-chat-live";
 import {
+  SLACK_MANAGER_APP_FAILURE,
   SLACK_MANAGER_APP_ROW_STATE,
+  type SlackManagerAppFailure,
   type SlackManagerAppRowState,
 } from "@repo/features/slack-manager-app-wire";
 import { ACT_KIND } from "@repo/host/acts";
@@ -77,10 +79,16 @@ function mountLine(
     app,
     connected,
     saved = true,
-  }: { app: SlackManagerAppRowState; connected: boolean; saved?: boolean },
+    refused,
+  }: {
+    app: SlackManagerAppRowState;
+    connected: boolean;
+    saved?: boolean;
+    refused?: SlackManagerAppFailure;
+  },
 ) {
   const connect = vi.fn(() => Promise.resolve(undefined));
-  const install = vi.fn(() => Promise.resolve({}));
+  const install = vi.fn(() => Promise.resolve(refused === undefined ? {} : { failure: refused }));
 
   const reads = {
     [ACT_KIND.SLACK_CONFIG_TOKEN_READ]: vi.fn(() => Promise.resolve({ saved })),
@@ -170,6 +178,31 @@ test("Connect asks for missing Slack tokens first, and installs only after them"
 
   expect(document.querySelector("dialog, [role=dialog]")?.textContent).toContain("Access token");
   expect(install).not.toHaveBeenCalled();
+});
+
+test("a name Slack refuses can be typed over in the dialog", async () => {
+  const { container } = mountLine(BY_MANAGER, {
+    app: NONE,
+    connected: true,
+    refused: SLACK_MANAGER_APP_FAILURE.NAME_REFUSED,
+  });
+
+  await pressConnect(container);
+
+  const field = await vi.waitFor(() => {
+    const found = document.querySelector<HTMLInputElement>("dialog input, [role=dialog] input");
+    expect(found).not.toBeNull();
+
+    return found;
+  });
+
+  await act(async () => {
+    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")?.set?.call(field, "Rel");
+    field?.dispatchEvent(new Event("input", { bubbles: true }));
+  });
+
+  expect(field?.isConnected).toBe(true);
+  expect(field?.value).toBe("Rel");
 });
 
 test("a member's unsent reply opens Your Slack from its line", async () => {

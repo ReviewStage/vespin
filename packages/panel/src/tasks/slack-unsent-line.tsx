@@ -82,6 +82,7 @@ function ManagerUnsentLine({
 }): ReactNode {
   const setup = useManagerSlackSetup(workspaceId, agentId);
   const [asked, setAsked] = useState(false);
+  const [typing, setTyping] = useState(false);
   const { slack, workspaceMissing, connectingWorkspace, installing } = setup;
 
   if (slack?.configured !== true || setup.standing === undefined || setup.installed) return null;
@@ -90,12 +91,15 @@ function ManagerUnsentLine({
     !workspaceMissing &&
     (setup.tokensMissing || setup.tokenRefusal !== undefined || setup.nameRefused);
 
-  const typing = asked && needsTyping;
+  if (asked && needsTyping && !typing) setTyping(true);
+
+  const slackOpened = installing.data !== undefined && installing.data.failure === undefined;
+  const dialogOpen = typing && !slackOpened;
 
   const error = workspaceMissing
     ? refusedShown(connectingWorkspace.refusal, FAILURE_SURFACE.WORKSPACE_SLACK_BOT)
     : refusedShown(
-        needsTyping ? undefined : setup.problem,
+        dialogOpen ? undefined : setup.problem,
         FAILURE_SURFACE.WORKSPACE_SLACK_MANAGER_APP,
         {
           agentId,
@@ -105,6 +109,11 @@ function ManagerUnsentLine({
   const connect = () => {
     setAsked(true);
     setup.connect();
+  };
+
+  const dismiss = () => {
+    setAsked(false);
+    setTyping(false);
   };
 
   const tokensSaved = () => {
@@ -120,12 +129,12 @@ function ManagerUnsentLine({
         onConnect={workspaceMissing && !setup.manages ? undefined : connect}
       />
       <Dialog
-        open={typing}
+        open={dialogOpen}
         size={DIALOG_SIZE.WIDE}
         title={WORDS.TITLE(name)}
         titleReplayMasked
         closeLabel={WORDS.CLOSE}
-        onDismiss={() => setAsked(false)}
+        onDismiss={dismiss}
       >
         <SettingsSection>
           <ManagerSlackSetupRow setup={{ ...setup, tokensSaved }} />
