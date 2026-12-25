@@ -101,6 +101,7 @@ import {
 import { SqlSchema } from "effect/sql";
 import { Database, type DatabaseServices, queryBuilder, type StoreFailure } from "../core/query.js";
 import { findRowOption, type RowOf } from "../core/rows.js";
+import { memberDb } from "../core/scoped-db.js";
 import { CURRENT_TXID } from "../core/txid.js";
 import { deviceAgentLine } from "../schemas/device-agent.js";
 import { runnerLine } from "../schemas/runner-line.js";
@@ -130,6 +131,7 @@ import {
 } from "./dispatch-claim.js";
 import { transactionArmingDueChecks } from "./due-checks.js";
 import { switchPendingSql } from "./handed-switch.js";
+import type { LineSenderSchema } from "./line-sender.js";
 import {
   deleteDroppedManagerChat,
   growManagerChatLine,
@@ -341,28 +343,6 @@ type TurnEnqueueResult = Result.Result<
   { readonly turnId: string; readonly effect: StoreWriteEffect },
   typeof NO_CONVERSATION
 >;
-
-export const LineSenderSchema = Schema.Union([
-  Schema.Struct({
-    kind: Schema.Literal(MESSAGE_SENDER.MEMBER),
-    userId: Schema.String,
-    viaClientId: Schema.optional(Schema.String),
-  }),
-  Schema.Struct({ kind: Schema.Literal(MESSAGE_SENDER.APP) }),
-  Schema.Struct({
-    kind: Schema.Literal(MESSAGE_SENDER.AUTOMATION),
-    automationId: Schema.optional(Schema.String),
-    name: Schema.String,
-  }),
-  Schema.Struct({ kind: Schema.Literal(MESSAGE_SENDER.GITHUB), login: Schema.String }),
-  Schema.Struct({ kind: Schema.Literal(MESSAGE_SENDER.SLACK), name: Schema.String }),
-  Schema.Struct({
-    kind: Schema.Literal(MESSAGE_SENDER.AGENT),
-    agentId: Schema.String,
-    name: Schema.String,
-    model: Schema.String,
-  }),
-]);
 
 export type LineSender = typeof LineSenderSchema.Type;
 
@@ -2025,7 +2005,7 @@ const chatMessageOfLine = /* @__PURE__ */ Effect.fnUntraced(function* (
         : { name: file.name, mediaType: file.mediaType, url: dataUrl(file.mediaType, file.data) },
   );
 
-  const written = yield* writeManagerChatMessage(chat.userId, {
+  const written = yield* writeManagerChatMessage(yield* memberDb(chat.userId), {
     agentId: chat.agentId,
     id: chat.id,
     clientKey: line.clientKey,
@@ -2130,14 +2110,16 @@ function chatLineOf(context: WriterContext, line: VoiceLineWrite): Write<void> {
   const callerId = caller && line.sender.kind === MESSAGE_SENDER.MEMBER ? line.sender.userId : null;
 
   return Effect.asVoid(
-    growManagerChatLine(context.target.userId, {
-      conversationId: context.target.conversationId,
-      callId: line.callId,
-      clientKey: line.key,
-      callerId,
-      text: line.text,
-      now: context.now,
-    }),
+    Effect.flatMap(memberDb(context.target.userId), (db) =>
+      growManagerChatLine(db, {
+        conversationId: context.target.conversationId,
+        callId: line.callId,
+        clientKey: line.key,
+        callerId,
+        text: line.text,
+        now: context.now,
+      }),
+    ),
   );
 }
 
@@ -2368,11 +2350,15 @@ function recordedLine(
         }
 
         if (claimed.chat !== undefined) {
-          yield* deleteDroppedManagerChat(claimed.chat.userId, claimed.chat.agentId, {
-            turnIds: [],
-            lineIds: [claimed.id],
-            lineKeys: [],
-          });
+          yield* deleteDroppedManagerChat(
+            yield* memberDb(claimed.chat.userId),
+            claimed.chat.agentId,
+            {
+              turnIds: [],
+              lineIds: [claimed.id],
+              lineKeys: [],
+            },
+          );
         }
 
         if (claimed.queuedTurnId !== undefined) {

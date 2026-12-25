@@ -33,6 +33,7 @@ import { managesAs } from "@repo/features/workspace-role";
 import type { WorkspaceRole } from "@repo/features/workspace-wire";
 import { Effect, Option } from "effect";
 import { recordServerEvent, SERVER_EVENT, SERVER_MEMORY_KEEPER } from "../events/server-events.js";
+import { workspaceMemoriesServed } from "../live/reads/workspace-memories.js";
 
 export const WORKSPACE_MEMORY = {
   READ: "read",
@@ -199,9 +200,11 @@ export function readWorkspaceMemories(
     const role = yield* roleIn(userId, workspaceId, scope);
 
     if (Option.isNone(role)) return { kind: WORKSPACE_MEMORY.NOT_MEMBER } as const;
-    const stored = yield* listMemories(workspaceId, scope);
 
-    const memories = yield* summariesFor(userId, workspaceId, managesAs(role.value), stored);
+    const memories = yield* workspaceMemoriesServed.read({
+      userId,
+      input: { workspaceId, scope },
+    });
 
     return { kind: WORKSPACE_MEMORY.READ, memories } as const;
   });
@@ -223,12 +226,10 @@ export function forgetWorkspaceMemory(
     if (forgot.outcome === MEMORY_FORGET.NOT_PERMITTED)
       return { kind: WORKSPACE_MEMORY.NOT_PERMITTED } as const;
 
-    const memories = yield* summariesFor(
+    const memories = yield* workspaceMemoriesServed.read({
       userId,
-      workspaceId,
-      manages,
-      yield* listMemories(workspaceId, scope),
-    );
+      input: { workspaceId, scope },
+    });
 
     return {
       kind: WORKSPACE_MEMORY.READ,

@@ -1,4 +1,5 @@
 import type { DatabaseServices, StoreFailure } from "@repo/database/core/query";
+import { memberDb } from "@repo/database/core/scoped-db";
 import type { Agent } from "@repo/database/models/agent-store";
 import { taskIdOfNumber } from "@repo/database/models/task-number-store";
 import { readPageById } from "@repo/database/models/task-pages";
@@ -8,7 +9,7 @@ import { PAGE_OWNER, type PageOwner } from "@repo/features/page-wire";
 import { taskNumberIn } from "@repo/features/workspace-key";
 import { Effect, Option } from "effect";
 import {
-  agentAnswerReach,
+  agentViewer,
   answerableTaskIds,
   publicOrOwnAgentIds,
   sharedAbroad,
@@ -53,7 +54,7 @@ const ownerNamed = (userId: string, address: string) =>
     const taskId =
       number === undefined
         ? Option.some(place.taskId)
-        : yield* taskIdOfNumber(userId, workspace, number);
+        : yield* taskIdOfNumber(yield* memberDb(userId), workspace, number);
 
     return Option.map(
       taskId,
@@ -69,17 +70,17 @@ const sameOwner = (one: PageOwner, other: PageOwner) =>
 const sharedPageOf = ({ manager, organizationId, sharedAt }: PageSharer, address: string) =>
   Effect.gen(function* () {
     const { userId } = manager;
-    const reach = sharedAbroad(agentAnswerReach(manager));
+    const viewer = sharedAbroad(agentViewer(manager));
 
-    if (reach.onPrivateSide) return Option.none<LinkedPage>();
+    if (viewer.side.onPrivateSide) return Option.none<LinkedPage>();
     const named = yield* ownerNamed(userId, address);
 
     if (Option.isNone(named)) return Option.none<LinkedPage>();
     const { pageId, owner } = named.value;
-    let found = yield* readPageById(userId, pageId, undefined);
+    let found = yield* readPageById(yield* memberDb(userId), pageId, undefined);
 
     while (Option.isSome(found) && found.value.page.at > sharedAt && found.value.page.version > 1) {
-      found = yield* readPageById(userId, pageId, found.value.page.version - 1);
+      found = yield* readPageById(yield* memberDb(userId), pageId, found.value.page.version - 1);
     }
 
     if (Option.isNone(found)) return Option.none<LinkedPage>();
@@ -92,11 +93,11 @@ const sharedPageOf = ({ manager, organizationId, sharedAt }: PageSharer, address
     if (page.at > sharedAt) return Option.none<LinkedPage>();
 
     if (home.kind === PAGE_OWNER.TASK) {
-      const reached = yield* answerableTaskIds(reach, userId, [home.taskId]);
+      const reached = yield* answerableTaskIds(viewer, [home.taskId]);
 
       if (!reached.has(home.taskId)) return Option.none<LinkedPage>();
     } else {
-      const reached = yield* publicOrOwnAgentIds(reach, [home.agentId]);
+      const reached = yield* publicOrOwnAgentIds(viewer, [home.agentId]);
 
       if (!reached.has(home.agentId)) return Option.none<LinkedPage>();
     }

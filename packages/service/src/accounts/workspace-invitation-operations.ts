@@ -7,7 +7,6 @@ import {
   invitationRoleOf,
   isPendingInvitation,
   isWorkspaceMemberAddress,
-  listWorkspaceInvitations,
   pendingWorkspaceInvitations,
   workspaceMemberAddresses,
 } from "@repo/database/models/invitation-store";
@@ -29,6 +28,7 @@ import {
 } from "../events/server-events.js";
 import { HOSTED_REFUSAL, hostedStoreOrUnavailable } from "../http/http-effect.js";
 import { logStoreFailure } from "../http/store-failure.js";
+import { workspaceInvitationsServed } from "../live/reads/workspace-invitations.js";
 import { readAccountPerson, readAccountPicture } from "./account-person.js";
 import { InvitationMail } from "./invitation-mail.js";
 import { managedWorkspace } from "./workspace-access.js";
@@ -56,12 +56,13 @@ function pendingInvitations(
 }
 
 const pendingOf = Effect.fn("web/workspacePendingInvitations")(function* (
-  organizationId: string,
+  userId: string,
+  workspaceId: string,
   origin: string,
 ) {
-  const listed = yield* hostedStoreOrUnavailable(listWorkspaceInvitations(organizationId));
-
-  return pendingInvitations(listed, origin, yield* Clock.currentTimeMillis);
+  return yield* hostedStoreOrUnavailable(
+    workspaceInvitationsServed.read({ userId, input: { workspaceId } }, { origin }),
+  );
 });
 
 const emailInvitations = Effect.fn("web/emailWorkspaceInvitations")(function* (
@@ -114,7 +115,7 @@ export const workspaceInvitationsRead = Effect.fn("web/workspaceInvitationsRead"
 ) {
   const workspace = yield* managedWorkspace(userId, workspaceId);
 
-  return { invitations: yield* pendingOf(workspace.id, origin) };
+  return { invitations: yield* pendingOf(userId, workspace.id, origin) };
 });
 
 export const workspaceInvite = Effect.fn("web/workspaceInvite")(function* (
@@ -273,7 +274,7 @@ export const workspaceInvitationCancel = Effect.fn("web/workspaceInvitationCance
   origin: string,
 ) {
   const workspace = yield* managedWorkspace(userId, workspaceId);
-  const pending = yield* pendingOf(workspace.id, origin);
+  const pending = yield* pendingOf(userId, workspace.id, origin);
 
   if (!pending.some((one) => one.id === invitationId)) {
     return yield* Effect.fail(HOSTED_REFUSAL.NOT_FOUND);
@@ -286,5 +287,5 @@ export const workspaceInvitationCancel = Effect.fn("web/workspaceInvitationCance
     { action: SERVER_WORKSPACE_MEMBER_ACTION.INVITE_CANCEL },
   );
 
-  return { invitations: yield* pendingOf(workspace.id, origin) };
+  return { invitations: yield* pendingOf(userId, workspace.id, origin) };
 });

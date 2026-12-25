@@ -1,3 +1,4 @@
+import { memberDb } from "@repo/database/core/scoped-db";
 import { type Agent, readVisibleAgent } from "@repo/database/models/agent-store";
 import { heardFromAnotherAccount } from "@repo/database/models/machine-command-store";
 import { sentLineStands } from "@repo/database/models/message-reads";
@@ -367,9 +368,9 @@ const slackTaskOf = Effect.fnUntraced(function* (
 
   const written = Effect.gen(function* () {
     const made =
-      Option.isNone(yield* readTask(userId, id)) &&
+      Option.isNone(yield* readTask(yield* memberDb(userId), id)) &&
       Option.isSome(
-        yield* createTaskOnce(userId, {
+        yield* createTaskOnce(yield* memberDb(userId), {
           id,
           organizationId,
           repository,
@@ -477,7 +478,7 @@ const replyAnswers = Effect.fnUntraced(function* (
   itemId: string,
   attachments: readonly AgentAttachment[],
 ) {
-  const stored = yield* hostedStoreOrUnavailable(readInboxItem(userId, itemId));
+  const stored = yield* hostedStoreOrUnavailable(readInboxItem(yield* memberDb(userId), itemId));
 
   if (Option.isNone(stored)) return undefined;
   const { item } = stored.value;
@@ -515,14 +516,19 @@ const answerChatAskByReply = Effect.fnUntraced(function* (
 
   if (answers === undefined) return false;
 
-  return yield* messageAsMember(storeWriter({ tools: CODER_TOOL_SET }), userId, itemId.value, {
-    text: addressed.text,
-    clientKey: addressed.messageKey,
-    attachments,
-    answers,
-    heardFrom,
-    inSlack: true,
-  }).pipe(
+  return yield* messageAsMember(
+    storeWriter({ tools: CODER_TOOL_SET }),
+    yield* memberDb(userId),
+    itemId.value,
+    {
+      text: addressed.text,
+      clientKey: addressed.messageKey,
+      attachments,
+      answers,
+      heardFrom,
+      inSlack: true,
+    },
+  ).pipe(
     Effect.as(true),
     Effect.catchIf(
       (refusal) => refusal.error === HOSTED_REFUSAL.INVALID_REQUEST.error,

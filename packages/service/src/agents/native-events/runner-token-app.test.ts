@@ -1,11 +1,13 @@
 import assert from "node:assert/strict";
 import { randomBytes, randomUUID } from "node:crypto";
 import { it } from "@effect/vitest";
+import { RUNNER_TOKEN_QUERY } from "@repo/agent-runner/protocol";
 import { Database } from "@repo/database/core/query";
 import { createAgent, recordAgentRunnerToken } from "@repo/database/models/agent-store";
 import { registerDevice } from "@repo/database/models/device-store";
 import { type KeyRing, parseKeyRing } from "@repo/database/models/provider-key-seal";
 import { listProviderKeyRows, saveProviderKey } from "@repo/database/models/provider-key-store";
+import { agentTable } from "@repo/database/schemas/agent";
 import { user } from "@repo/database/schemas/auth";
 import { CONVERSATION_RUNTIME, type ConversationRuntime } from "@repo/database/storage-vocabulary";
 import { DEVICE_LAYOUT, getTestDB, startTask } from "@repo/database/testing";
@@ -19,6 +21,7 @@ import { DEVICE_CAPABILITY } from "@repo/features/device-agent-wire";
 import { PROVIDER_KEY_KIND, PROVIDER_KEY_PROVIDER } from "@repo/features/provider-key-wire";
 import { SANDBOX_PROVIDER, type SandboxProviderKey } from "@repo/wire";
 import { fakeHttpClientLayer } from "@repo/wire/testing";
+import { eq } from "drizzle-orm";
 import { Clock, DateTime, Effect, Layer, Logger, Option, Redacted, Result } from "effect";
 import { HttpRouter } from "effect/http";
 import { SqlClient } from "effect/sql";
@@ -93,18 +96,16 @@ const standing = Effect.gen(function* () {
 
   yield* Effect.addFinalizer(() => Effect.promise(() => web.dispose()));
 
-  const ask = (bearer: string | undefined, method = "POST") =>
+  const ask = (bearer: string | undefined, method = "POST", renew = false) =>
     Effect.promise(async () => {
       const headers = new Headers();
 
       if (bearer !== undefined) headers.set("authorization", `Bearer ${bearer}`);
+      const url = new URL(launchUrl(`${ORIGIN}${RUNNER_TOKEN_PATH}`, RECORDED_LAUNCH));
 
-      const response = await web.handler(
-        new Request(launchUrl(`${ORIGIN}${RUNNER_TOKEN_PATH}`, RECORDED_LAUNCH), {
-          method,
-          headers,
-        }),
-      );
+      if (renew) url.searchParams.set(RUNNER_TOKEN_QUERY.RENEW, "");
+
+      const response = await web.handler(new Request(url, { method, headers }));
 
       return {
         status: response.status,
@@ -248,6 +249,40 @@ it.layer(getTestDB())("the runner's token route", (it) => {
           assert.equal(log.includes(secret), false, "a secret in the log");
         }
       }),
+  );
+
+  it.effect("renews a token Codex was refused, though it had most of its hour left", () =>
+    Effect.gen(function* () {
+      const { ask, openai } = yield* standing;
+      const agent = yield* codexOnPlan;
+      yield* signIn(agent.userId, agent.workspaceId, 60);
+
+      const renewed = yield* ask(agent.bearer, "POST", true);
+      assert.deepEqual(renewed.body, { accessToken: "access-1", chatgptAccountId: WORKSPACE });
+      assert.equal(openai.state.renewals, 1);
+    }),
+  );
+
+  it.effect("advances the agent's runnerLaunchedAt when handing a token to a warm runner", () =>
+    Effect.gen(function* () {
+      const { ask } = yield* standing;
+      yield* TestClock.setTime(1_000);
+      const agent = yield* codexOnPlan;
+      yield* signIn(agent.userId, agent.workspaceId, 60);
+
+      yield* TestClock.setTime(5_000);
+      const answer = yield* ask(agent.bearer);
+      assert.equal(answer.status, HOSTED_HTTP_STATUS.OK);
+
+      const db = yield* Database;
+
+      const [row] = yield* db
+        .select({ runnerLaunchedAt: agentTable.runnerLaunchedAt })
+        .from(agentTable)
+        .where(eq(agentTable.id, agent.agentId));
+
+      assert.equal(row?.runnerLaunchedAt?.getTime(), 5_000);
+    }),
   );
 
   it.effect(

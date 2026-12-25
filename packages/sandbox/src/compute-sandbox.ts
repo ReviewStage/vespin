@@ -37,7 +37,15 @@ import {
   type SandboxService,
   type TouchBound,
 } from "./sandbox.js";
-import { causeDetail, neutralOf, Refused, SANDBOX_CALL_SPAN } from "./sandbox-call.js";
+import {
+  causeDetail,
+  neutralOf,
+  Refused,
+  SANDBOX_CALL_SPAN,
+  SANDBOX_LEG,
+  SANDBOX_SPAN_ATTRIBUTE,
+  type SandboxLeg,
+} from "./sandbox-call.js";
 import { redactedTail } from "./scrubbed-output.js";
 import { SHELL_TIER_COMMANDS } from "./shell-tier-commands.js";
 import {
@@ -406,7 +414,13 @@ export function computeSandbox(provider: Provider, config: ComputeSandboxConfig)
   const called = <A>(
     call: SandboxCall,
     run: (signal: AbortSignal) => Promise<A>,
-    refusalOf: (cause: unknown) => ProviderRefusal = sandboxRefusal,
+    {
+      leg = SANDBOX_LEG.CALL,
+      refusalOf = sandboxRefusal,
+    }: {
+      readonly leg?: SandboxLeg;
+      readonly refusalOf?: (cause: unknown) => ProviderRefusal;
+    } = {},
   ): Effect.Effect<A, Refused> =>
     Effect.tryPromise({
       try: run,
@@ -418,11 +432,18 @@ export function computeSandbox(provider: Provider, config: ComputeSandboxConfig)
             : isSizeUnsupported(cause)
               ? unsupported(call, SANDBOX_CAPABILITY.SIZES)
               : new Refused({ call, refusal: refusalOf(cause), detail: causeDetail(cause) }),
-    }).pipe(Effect.withSpan(SANDBOX_CALL_SPAN[call]));
+    }).pipe(
+      Effect.withSpan(SANDBOX_CALL_SPAN[call], {
+        attributes: {
+          [SANDBOX_SPAN_ATTRIBUTE.PROVIDER]: providerName,
+          [SANDBOX_SPAN_ATTRIBUTE.LEG]: leg,
+        },
+      }),
+    );
 
   const instanceOf = (call: SandboxCall, name: string) =>
     Effect.flatMap(
-      called(call, () => provider.instances.getById(name)),
+      called(call, () => provider.instances.getById(name), { leg: SANDBOX_LEG.LOOKUP }),
       (found) =>
         found === null ? Effect.fail(gone(call, "no such sandbox")) : Effect.succeed(found),
     );
@@ -433,7 +454,7 @@ export function computeSandbox(provider: Provider, config: ComputeSandboxConfig)
   const standing = (call: SandboxCall, name: string): Effect.Effect<Standing, Refused> =>
     Effect.flatMap(instanceOf(call, name), (instance) =>
       Effect.map(
-        called(call, () => instance.getInfo()),
+        called(call, () => instance.getInfo(), { leg: SANDBOX_LEG.LOOKUP }),
         (info) => {
           const status = statusOf(info);
           const cached = reachedCache.get(name);
@@ -609,13 +630,15 @@ export function computeSandbox(provider: Provider, config: ComputeSandboxConfig)
             called(
               call,
               (signal) => provider.instances.create({ ...createOptions(ask, sizeClass), signal }),
-              createRefusal,
+              { refusalOf: createRefusal },
             ),
           ),
           (instance) => {
             const version = versionOf(instance.instanceId);
 
-            return restore(called(call, () => instance.getInfo())).pipe(
+            return restore(
+              called(call, () => instance.getInfo(), { leg: SANDBOX_LEG.LOOKUP }),
+            ).pipe(
               Effect.flatMap((info) =>
                 Effect.flatMap(
                   Effect.sync(() => openedOf(instance, info)),
@@ -687,7 +710,7 @@ export function computeSandbox(provider: Provider, config: ComputeSandboxConfig)
 
       const opened = openedOf(
         instance,
-        yield* called(SANDBOX_CALL.RESUME, () => instance.getInfo()),
+        yield* called(SANDBOX_CALL.RESUME, () => instance.getInfo(), { leg: SANDBOX_LEG.LOOKUP }),
       );
 
       yield* rememberReached(instance.instanceId, instance, opened.running, version);
@@ -770,7 +793,9 @@ export function computeSandbox(provider: Provider, config: ComputeSandboxConfig)
     });
 
   const endedWithin = (process: NativeProcess, within: Duration.Duration) =>
-    called(SANDBOX_CALL.CMD, (signal) => process.ended(within, signal)).pipe(
+    called(SANDBOX_CALL.CMD, (signal) => process.ended(within, signal), {
+      leg: SANDBOX_LEG.WAIT,
+    }).pipe(
       Effect.timeoutOption(Duration.sum(within, COMMAND_WAIT.GRACE)),
       Effect.map(Option.flatten),
     );
@@ -801,7 +826,7 @@ export function computeSandbox(provider: Provider, config: ComputeSandboxConfig)
     });
 
   const outputOf = (call: SandboxCall, process: NativeProcess) =>
-    called(call, (signal) => process.output(signal)).pipe(
+    called(call, (signal) => process.output(signal), { leg: SANDBOX_LEG.OUTPUT }).pipe(
       Effect.timeoutOption(COMMAND_WAIT.OUTPUT),
     );
 
@@ -872,7 +897,9 @@ export function computeSandbox(provider: Provider, config: ComputeSandboxConfig)
     ) => Promise<A>,
   ) =>
     withReached(SANDBOX_CALL.FS_WRITE, target, (instance) =>
-      called(SANDBOX_CALL.FS_WRITE, (signal) => write(instance, files, signal), fileRefusal).pipe(
+      called(SANDBOX_CALL.FS_WRITE, (signal) => write(instance, files, signal), {
+        refusalOf: fileRefusal,
+      }).pipe(
         Effect.timeoutOrElse({
           duration: FILE_BYTES_BOUND,
           orElse: () =>
@@ -888,11 +915,9 @@ export function computeSandbox(provider: Provider, config: ComputeSandboxConfig)
 
   const readOf = (target: SandboxTarget, path: string, maxBytes: number) =>
     withReached(SANDBOX_CALL.FS_READ, target, (instance) =>
-      called(
-        SANDBOX_CALL.FS_READ,
-        (signal) => fileBytes.read(instance, path, maxBytes, signal),
-        fileRefusal,
-      ).pipe(
+      called(SANDBOX_CALL.FS_READ, (signal) => fileBytes.read(instance, path, maxBytes, signal), {
+        refusalOf: fileRefusal,
+      }).pipe(
         Effect.timeoutOrElse({
           duration: FILE_BYTES_BOUND,
           orElse: () =>
