@@ -733,6 +733,7 @@ export const inboxMessageSync = defineSyncTable(inboxMessage, {
             inboxMessage.answers,
             inboxMessage.editedAt,
             inboxMessage.threadSummary,
+            inboxMessage.slackUnsent,
           ],
         },
       ],
@@ -751,6 +752,7 @@ export const inboxMessageSync = defineSyncTable(inboxMessage, {
     inboxMessage.growing,
     inboxMessage.threadSummary,
     inboxMessage.suggestion,
+    inboxMessage.slackUnsent,
   ],
 });
 
