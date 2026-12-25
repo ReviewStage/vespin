@@ -10,6 +10,7 @@ import {
   type KeyRing,
   sealGitHubToken,
 } from "@repo/database/models/provider-key-seal";
+import { hostedOperations } from "@repo/features/contract";
 import {
   GITHUB_TOKEN_REJECTION,
   GITHUB_TOKEN_STATUS,
@@ -22,7 +23,8 @@ import { DateTime, Duration, Effect, Redacted, Result } from "effect";
 import { recordServerEvent, SERVER_EVENT } from "../events/server-events.js";
 import { hostedStoreOrUnavailable, type UserIdResolver } from "../http/http-effect.js";
 import { createRateBrake } from "../http/rate-brake.js";
-import { accountMiddleware, hosted, keyRingMiddleware } from "../orpc/base.js";
+import { accountMiddleware, hosted, hostedKeyRing } from "../orpc/base.js";
+import { handle } from "../orpc/handle.js";
 import { GitHubApp } from "./github-app.js";
 
 const SAVE_BRAKE = {
@@ -101,17 +103,17 @@ const rejectedToken = /* @__PURE__ */ Effect.fnUntraced(function* (
 export function githubTokenProcedures(seams: GitHubTokenProcedureSeams) {
   const brake = createRateBrake(SAVE_BRAKE);
 
-  const held = hosted.githubToken
-    .use(accountMiddleware(seams.resolveUserId))
-    .use(keyRingMiddleware);
+  const resource = hosted.githubToken.use(accountMiddleware(seams.resolveUserId));
 
-  return {
-    read: held.read.effect(function* ({ context }) {
-      return yield* tokenAnswer(context.db, context.ring);
+  return resource.router({
+    read: handle(hostedOperations["githubToken.read"], function* ({ db }) {
+      const ring = yield* hostedKeyRing;
+
+      return yield* tokenAnswer(db, ring);
     }),
 
-    save: held.save.effect(function* ({ context, input }) {
-      const { db, userId, ring } = context;
+    save: handle(hostedOperations["githubToken.save"], function* ({ input, userId, db }) {
+      const ring = yield* hostedKeyRing;
       const token = Redacted.make(input.token);
 
       if (!(yield* brake.check(userId))) {
@@ -131,10 +133,11 @@ export function githubTokenProcedures(seams: GitHubTokenProcedureSeams) {
       return yield* tokenAnswer(db, ring);
     }),
 
-    remove: held.remove.effect(function* ({ context }) {
-      yield* hostedStoreOrUnavailable(removeGitHubToken(context.db));
+    remove: handle(hostedOperations["githubToken.remove"], function* ({ db }) {
+      const ring = yield* hostedKeyRing;
+      yield* hostedStoreOrUnavailable(removeGitHubToken(db));
 
-      return yield* tokenAnswer(context.db, context.ring);
+      return yield* tokenAnswer(db, ring);
     }),
-  };
+  });
 }

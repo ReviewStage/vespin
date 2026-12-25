@@ -161,7 +161,14 @@ export {
   modelChoiceSchema,
 } from "./model-choice.js";
 
-export { MODEL_PROVIDER, type ModelProvider, modelProviderSchema } from "./model-provider.js";
+export {
+  MODEL_API_PROVIDERS,
+  MODEL_PROVIDER,
+  type ModelApiProvider,
+  type ModelProvider,
+  modelApiProviderSchema,
+  modelProviderSchema,
+} from "./model-provider.js";
 
 export { AGENTS_PATH } from "./paths.js";
 

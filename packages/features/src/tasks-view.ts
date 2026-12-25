@@ -1,4 +1,5 @@
 import { optionalReadingUnknown, taskFollowerSchema } from "@repo/wire";
+import { githubConnectionSchema } from "@repo/wire/github";
 import { Schema as EffectSchema } from "effect";
 import { browserTabsPlaceSchema } from "./agent-browser-tab-wire.js";
 import { agentAtWork } from "./agent-status.js";
@@ -6,7 +7,6 @@ import { agentAgentAnswerSchema } from "./agent-view.js";
 import { type ListedAgent, listedAgentSchema, localAgentRefusalSchema } from "./agent-wire.js";
 import { agentBrowserTabsContract } from "./contract/agent-browser-tabs.js";
 import { descriptionCommentsContract } from "./contract/description-comments.js";
-import { githubContract } from "./contract/github.js";
 import { mediaCommentsContract } from "./contract/media-comments.js";
 import { operationsContract } from "./contract/operations.js";
 import {
@@ -26,7 +26,6 @@ import {
   descriptionEditRequestSchema,
 } from "./description-edit.js";
 import { failureFactsSchema } from "./failure-facts.js";
-import { githubConnectionSchema } from "./github-connection-view.js";
 import {
   githubRepositoryFullNameSchema,
   workspaceTokenRepositoriesAnswerSchema,
@@ -354,12 +353,12 @@ const declaredTaskCalls = {
   files: operationsContract.taskFiles,
   sections: operationsContract.taskSections,
   pins: operationsContract.repositoryPins,
-  repositories: githubContract.repositories,
-  repositoryFile: githubContract.repositoryFile,
-  repositoryTree: githubContract.repositoryTree,
-  repositorySkills: githubContract.repositorySkills,
-  repositoryPullRequest: githubContract.repositoryPullRequest,
-  repositoryIssue: githubContract.repositoryIssue,
+  repositories: operationsContract.github.repositories,
+  repositoryFile: operationsContract.github.repositoryFile,
+  repositoryTree: operationsContract.github.repositoryTree,
+  repositorySkills: operationsContract.github.repositorySkills,
+  repositoryPullRequest: operationsContract.github.repositoryPullRequest,
+  repositoryIssue: operationsContract.github.repositoryIssue,
 };
 
 const TASK_FAILURE = failureSetOf(declaredTaskCalls, { as: TASK_RENAMES });
@@ -939,11 +938,11 @@ const tasksWorkspaceInvitationsAnswerSchema = EffectSchema.Union([
 
 export type TasksWorkspaceInvitationsAnswer = typeof tasksWorkspaceInvitationsAnswerSchema.Type;
 
-export const tasksGitHubPageAnswerSchema = answerView(githubContract.connect);
+export const tasksGitHubPageAnswerSchema = answerView(operationsContract.github.connect);
 
 export type TasksGitHubPageAnswer = typeof tasksGitHubPageAnswerSchema.Type;
 
-export const GITHUB_DISCONNECT_FAILURE = failureSetOf(githubContract.disconnect);
+export const GITHUB_DISCONNECT_FAILURE = failureSetOf(operationsContract.github.disconnect);
 
 export const DESCRIPTION_COMMENT_CALL_FAILURE = failureSetOf(descriptionCommentsContract);
 

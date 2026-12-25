@@ -17,6 +17,7 @@ import {
   type ProviderKeySummary,
   type ProviderKeysAnswer,
 } from "@repo/wire/account";
+import { MODEL_API_PROVIDERS } from "@repo/wire/agents";
 import { Schema as EffectSchema, Option, Predicate, SchemaTransformation } from "effect";
 
 export {
@@ -75,14 +76,11 @@ export {
   subscriptionStopAtRequestSchema,
 } from "@repo/wire/account";
 
-export const MODEL_API_PROVIDERS = [
-  PROVIDER_KEY_PROVIDER.ANTHROPIC,
-  PROVIDER_KEY_PROVIDER.OPENAI,
-] as const;
-
-export type ModelApiProvider = (typeof MODEL_API_PROVIDERS)[number];
-
-export const modelApiProviderSchema = EffectSchema.Literals(MODEL_API_PROVIDERS);
+export {
+  MODEL_API_PROVIDERS,
+  type ModelApiProvider,
+  modelApiProviderSchema,
+} from "@repo/wire/agents";
 
 export const PLAN_USAGE_READ_KINDS = [
   PROVIDER_KEY_KIND.CLAUDE_SETUP_TOKEN,
