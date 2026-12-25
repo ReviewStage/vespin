@@ -1,5 +1,5 @@
 import { execFileSync, spawn } from "node:child_process";
-import { existsSync, mkdirSync, readdirSync, readFileSync, statSync } from "node:fs";
+import { existsSync, mkdirSync, readdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { assert, expect, it } from "@effect/vitest";
 import { temporaryDirectory } from "@repo/wire/testing";
@@ -35,6 +35,20 @@ const JOBS = ".computesdk/jobs";
 
 const CLEANUP =
   'for d in "$1"/*; do for f in sup pid; do [ -f "$d/$f" ] && kill -s KILL -- "-$(cat "$d/$f")" 2>/dev/null; done; done; true';
+
+const SUDO_LOGGING = [
+  "#!/usr/bin/env bash",
+  'printf "%s\\n" "$*" >> "$(dirname "$0")/sudo.log"',
+  'while [ "$1" != -- ]; do',
+  '  case "$1" in',
+  '    --preserve-env=*) for name in $(tr , " " <<< "${1#*=}"); do echo "ENV=$name=${!name}"; done >> "$(dirname "$0")/sudo.log" ;;',
+  "    -E) unset ENV ;;",
+  "  esac",
+  "  shift",
+  "done",
+  "shift",
+  'exec "$@"',
+].join("\n");
 
 function filesUnder(folder: string): readonly string[] {
   return readdirSync(folder).flatMap((name) => {
@@ -105,6 +119,32 @@ it.effect(
         { exit, stderr, secretWritten: written.some((text) => text.includes(SECRET)) },
         { exit: 3, stderr: SAID_BACK, secretWritten: false },
       );
+    }),
+);
+
+it.effect(
+  "a command run through sudo takes its env whole, and sudo logs no value of it",
+  (context) =>
+    Effect.gen(function* () {
+      const root = yield* boxRoot(context);
+      writeFileSync(join(root, "sudo"), SUDO_LOGGING, { mode: 0o755 });
+      const { service } = shellTierSandbox(root);
+      const opened = yield* service.create(CREATE_ASK);
+
+      const id = yield* service.start(opened, {
+        command: "sh",
+        args: ["-c", 'printf "%s|%s" "$TOKEN" "$ENV" >&2'],
+        cwd: root,
+        env: { PATH: `${root}:${process.env.PATH ?? ""}`, TOKEN: SECRET, ENV: "production" },
+        sudo: true,
+      });
+
+      yield* service.commandExit(opened, id, EXIT_READ);
+
+      expect({
+        taken: yield* service.commandStderrTail(opened, id),
+        logged: readFileSync(join(root, "sudo.log"), "utf8").includes(SECRET),
+      }).toEqual({ taken: `${SECRET}|production`, logged: false });
     }),
 );
 

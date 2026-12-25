@@ -576,6 +576,25 @@ it.layer(getTestDB())("an agent's sandbox put away at the end of its turn", (it)
       }),
   );
 
+  it.effect("takes no snapshot when sudo's log was not cleared", () =>
+    Effect.gen(function* () {
+      const { sessionId, name } = yield* openRecordedSandbox;
+
+      const sandboxes = memorySandbox({
+        run: ({ ask }) =>
+          ask.args.includes("sudo-log-cleared")
+            ? { exitCode: 1, stdout: "", stderr: "" }
+            : undefined,
+      });
+
+      sandboxes.stand({ name });
+
+      yield* Effect.flip(putAway(sandboxes, sessionId, name));
+
+      assert.deepEqual(sandboxes.state.snapshots, []);
+    }),
+  );
+
   it.effect(
     "leaves its credential seal standing when its snapshot fails, since the provider may still be capturing the disk",
     (t) =>
