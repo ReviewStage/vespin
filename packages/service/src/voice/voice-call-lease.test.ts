@@ -4,6 +4,7 @@ import { RUNNER_HARNESS } from "@repo/agent-runner/protocol";
 import { Database } from "@repo/database/core/query";
 import { readAgentQueue } from "@repo/database/models/agent-queue-store";
 import { readVoiceCall } from "@repo/database/models/voice-calls";
+import { agentTable } from "@repo/database/schemas/agent";
 import { messages } from "@repo/database/schemas/storage";
 import { hostedUsage } from "@repo/database/schemas/usage";
 import { voiceCallTable } from "@repo/database/schemas/voice-call";
@@ -445,6 +446,56 @@ it.layer(SUITE)("a voice call held lease by lease", (it) => {
             onSome: (queue) => queue.messages,
           }),
         ).toEqual([]);
+      }),
+  );
+
+  it.effect(
+    "a request the agent refuses is told to the caller rather than dropped in silence",
+    () =>
+      Effect.gen(function* () {
+        const { call, callerId, agentId } = yield* openVoiceCall;
+        const now = yield* startedNow(call.id);
+        const db = yield* Database;
+        yield* db
+          .update(agentTable)
+          .set({ archivedAt: new Date(now) })
+          .where(eq(agentTable.id, agentId));
+
+        const told = yield* Queue.unbounded<{ readonly type: string }>();
+        const session = fakeLiveSession(30, told);
+        const leases = yield* recordingLeases(true);
+        const titles = recordingHttpClient(() => jsonResponse({}, HTTP_STATUS.UNAUTHORIZED));
+        const attached = Deferred.makeUnsafe<void>();
+
+        const listening: typeof voiceCallDelegations = (holder) =>
+          voiceCallDelegations(holder).pipe(
+            Effect.tap(() => Deferred.succeed(attached, undefined)),
+          );
+
+        yield* Effect.gen(function* () {
+          const holding = yield* Effect.forkChild(
+            holdVoiceCall({ callId: call.id, callerId, epoch: 1, delivery: 1 }, listening),
+          );
+
+          yield* Deferred.await(attached);
+          yield* session.say(SPOKEN, { delta: "Run the tests.", start_ms: 0, end_ms: 900 });
+          yield* session.say(DELEGATED, {
+            delegation: { id: "item_refused", target: "client", type: "delegation" },
+            offset_ms: 1_000,
+          });
+
+          expect(yield* Effect.all([Queue.take(told), Queue.take(told)])).toEqual([
+            { type: "session.thinking.append", delegation_id: "item_refused", content: "" },
+            {
+              type: "session.commentary.append",
+              delegation_id: "item_refused",
+              content: expect.stringContaining("could not be handed to the agent"),
+            },
+          ]);
+          yield* session.say(LIVE_SIDEBAND_EVENT.CLOSED, { usage: { seconds: 30 } });
+
+          expect(yield* Fiber.join(holding)).toBe(VOICE_CALL_HELD.ENDED);
+        }).pipe(Effect.provide(Layer.mergeAll(world(session, leases), titles.layer)));
       }),
   );
 });

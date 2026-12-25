@@ -26,6 +26,9 @@ const ACKNOWLEDGED = "";
 const NOTHING_HEARD =
   "Nothing was transcribed for this request yet, so it was not passed to the agent.";
 
+const REFUSED =
+  "This request could not be handed to the agent, so nothing is being done about it. Tell the developer, and ask them to say it again.";
+
 const HANDOFF_LABEL = {
   DEVELOPER: "The developer said:",
   VOICE: "The call's voice assistant said:",
@@ -41,6 +44,7 @@ export const AGENT_TURN = {
   PROGRESS: "progress",
   REPLY: "reply",
   ENDED: "ended",
+  REFUSED: "refused",
 } as const;
 
 export type AgentTurnEvent =
@@ -50,7 +54,8 @@ export type AgentTurnEvent =
     }
   | { readonly kind: typeof AGENT_TURN.PROGRESS; readonly step: string }
   | { readonly kind: typeof AGENT_TURN.REPLY; readonly text: string }
-  | { readonly kind: typeof AGENT_TURN.ENDED };
+  | { readonly kind: typeof AGENT_TURN.ENDED }
+  | { readonly kind: typeof AGENT_TURN.REFUSED; readonly delegationId: string };
 
 export type VoiceInput =
   | { readonly from: typeof VOICE_INPUT.LIVE; readonly body: WireValue }
@@ -403,6 +408,13 @@ function followedAgent(state: VoiceState, event: AgentTurnEvent): Step {
       return [state, [tell(LIVE_CLIENT_EVENT.COMMENTARY_APPEND, state.answering, event.text)]];
     case AGENT_TURN.ENDED:
       return [{ ...state, working: false, answering: null, step: null }, []];
+    case AGENT_TURN.REFUSED:
+      return [
+        state.answering === event.delegationId
+          ? { ...state, working: false, answering: null, step: null }
+          : state,
+        [tell(LIVE_CLIENT_EVENT.COMMENTARY_APPEND, event.delegationId, REFUSED)],
+      ];
   }
 }
 
