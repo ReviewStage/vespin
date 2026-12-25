@@ -1,6 +1,7 @@
 import { DESCRIPTION_ATTACHMENT_KEEP } from "@repo/database/models/description-attachments";
 import { readPageById, readPageVersion } from "@repo/database/models/task-pages";
 import { readTaskWorkspace } from "@repo/database/models/task-store";
+import { hostedOperations } from "@repo/features/contract";
 import {
   DESCRIPTION_ATTACHMENT_REFUSAL,
   DESCRIPTION_ATTACHMENT_STATUS,
@@ -26,6 +27,7 @@ import {
 } from "../http/http-effect.js";
 import { taskPagesServed } from "../live/reads/pages.js";
 import { accountMiddleware, hosted } from "../orpc/base.js";
+import { handle } from "../orpc/handle.js";
 import { pageFrameAnswer, pageVersionOf } from "../pages/page-frame.js";
 import { keepDescriptionFileBytes } from "../storage/attachment-keeps.js";
 import { readTaskFile } from "./task-file.js";
@@ -83,93 +85,88 @@ function folderOf(query: {
 export function taskFilesProcedures(seams: TaskFilesProcedureSeams) {
   const taskFiles = hosted.taskFiles.use(accountMiddleware(seams.resolveUserId));
 
-  return {
-    file: taskFiles.file.effect(function* ({ input, context }) {
+  return taskFiles.router({
+    file: handle(hostedOperations["taskFiles.file"], function* ({ input, db }) {
       const taskId = yield* pathUuid(input.id);
       const window = yield* fileWindowOf(input);
 
-      return yield* found(
-        yield* hostedStoreOrUnavailable(readTaskFile(context.db, taskId, window)),
-      );
+      return yield* found(yield* hostedStoreOrUnavailable(readTaskFile(db, taskId, window)));
     }),
-    tree: taskFiles.tree.effect(function* ({ input, context }) {
+    tree: handle(hostedOperations["taskFiles.tree"], function* ({ input, db }) {
       const taskId = yield* pathUuid(input.id);
       const folder = yield* folderOf(input);
 
-      return yield* found(
-        yield* hostedStoreOrUnavailable(readTaskTree(context.db, taskId, folder)),
-      );
+      return yield* found(yield* hostedStoreOrUnavailable(readTaskTree(db, taskId, folder)));
     }),
-    skills: taskFiles.skills.effect(function* ({ input, context }) {
+    skills: handle(hostedOperations["taskFiles.skills"], function* ({ input, db }) {
       const taskId = yield* pathUuid(input.id);
 
       return yield* found(
-        yield* hostedStoreOrUnavailable(
-          readTaskSkills(context.db, taskId, input.installed !== undefined),
-        ),
+        yield* hostedStoreOrUnavailable(readTaskSkills(db, taskId, input.installed !== undefined)),
       );
     }),
-    keepPicture: taskFiles.keepPicture.effect(function* ({ input, context }) {
-      const taskId = yield* pathUuid(input.params.id);
-      const picture = descriptionFileOfDataUrl(input.body.picture);
+    keepPicture: handle(
+      hostedOperations["taskFiles.keepPicture"],
+      function* ({ input, db, userId }) {
+        const taskId = yield* pathUuid(input.params.id);
+        const picture = descriptionFileOfDataUrl(input.body.picture);
 
-      if (picture === undefined) return yield* Effect.fail(HOSTED_REFUSAL.INVALID_REQUEST);
+        if (picture === undefined) return yield* Effect.fail(HOSTED_REFUSAL.INVALID_REQUEST);
 
-      const kept = yield* hostedStoreOrUnavailable(
-        keepDescriptionFileBytes(context.db, taskId, picture),
-      );
+        const kept = yield* hostedStoreOrUnavailable(keepDescriptionFileBytes(db, taskId, picture));
 
-      switch (kept.status) {
-        case DESCRIPTION_ATTACHMENT_KEEP.KEPT:
-          yield* recordServerEventIn(
-            SERVER_EVENT.AGENT_TOOL_OPEN,
-            context.userId,
-            readTaskWorkspace(context.db, taskId),
-            { tool: SERVER_AGENT_TOOL.ADD_TO_DESCRIPTION },
-          );
+        switch (kept.status) {
+          case DESCRIPTION_ATTACHMENT_KEEP.KEPT:
+            yield* recordServerEventIn(
+              SERVER_EVENT.AGENT_TOOL_OPEN,
+              userId,
+              readTaskWorkspace(db, taskId),
+              { tool: SERVER_AGENT_TOOL.ADD_TO_DESCRIPTION },
+            );
 
-          return { status: DESCRIPTION_ATTACHMENT_STATUS.KEPT, body: { id: kept.id } };
-        case DESCRIPTION_ATTACHMENT_KEEP.TOO_MANY:
-          return {
-            status: DESCRIPTION_ATTACHMENT_STATUS.REFUSED,
-            body: { refused: DESCRIPTION_ATTACHMENT_REFUSAL.TOO_MANY },
-          };
-        case DESCRIPTION_ATTACHMENT_KEEP.NO_TASK:
-          return yield* Effect.fail(HOSTED_REFUSAL.NOT_FOUND);
-      }
-    }),
-    pages: taskFiles.pages.effect(function* ({ input, context }) {
-      const asked = { userId: context.userId, input: yield* pathUuid(input.id) };
+            return { status: DESCRIPTION_ATTACHMENT_STATUS.KEPT, body: { id: kept.id } };
+          case DESCRIPTION_ATTACHMENT_KEEP.TOO_MANY:
+            return {
+              status: DESCRIPTION_ATTACHMENT_STATUS.REFUSED,
+              body: { refused: DESCRIPTION_ATTACHMENT_REFUSAL.TOO_MANY },
+            };
+          case DESCRIPTION_ATTACHMENT_KEEP.NO_TASK:
+            return yield* Effect.fail(HOSTED_REFUSAL.NOT_FOUND);
+        }
+      },
+    ),
+    pages: handle(hostedOperations["taskFiles.pages"], function* ({ input, userId }) {
+      const asked = { userId, input: yield* pathUuid(input.id) };
 
       return { pages: yield* hostedStoreOrUnavailable(taskPagesServed.read(asked)) };
     }),
-    page: taskFiles.page.effect(function* ({ input, context }) {
+    page: handle(hostedOperations["taskFiles.page"], function* ({ input, db }) {
       const taskId = yield* pathUuid(input.id);
       const pageId = yield* pathUuid(input.page);
       const version = yield* pageVersionOf(input.version);
 
       const page = yield* hostedStoreOrUnavailable(
-        readPageVersion(context.db, taskPageOwner(taskId), pageId, version),
+        readPageVersion(db, taskPageOwner(taskId), pageId, version),
       );
 
       return { page: yield* found(page) };
     }),
-    newestPage: taskFiles.newestPage.effect(function* ({ input, context }) {
+    newestPage: handle(hostedOperations["taskFiles.newestPage"], function* ({ input, db }) {
       const taskId = yield* pathUuid(input.id);
       const pageId = yield* pathUuid(input.page);
 
-      const read = yield* hostedStoreOrUnavailable(readPageById(context.db, pageId, undefined));
+      const read = yield* hostedStoreOrUnavailable(readPageById(db, pageId, undefined));
       const onTask = Option.filter(read, (each) => each.taskId === taskId);
 
       return { page: (yield* found(onTask)).page };
     }),
-    pageFrame: taskFiles.pageFrame.effect(function* ({ input, context }) {
+    pageFrame: handle(hostedOperations["taskFiles.pageFrame"], function* ({ input, db, request }) {
       const taskId = yield* pathUuid(input.id);
       const pageId = yield* pathUuid(input.page);
       const version = yield* pageVersionOf(input.version);
       const owner = taskPageOwner(taskId);
 
-      return yield* pageFrameAnswer(context.request, context.db, owner, pageId, version);
+      return yield* pageFrameAnswer(request, db, owner, pageId, version);
     }),
-  };
+  });
 }

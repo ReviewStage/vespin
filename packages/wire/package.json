@@ -12,7 +12,13 @@
     "./effect": "./src/effect/index.js",
     "./host-ids": "./src/host-ids.js",
     "./later": "./src/later/index.js",
+    "./media": "./src/media/index.js",
     "./operation": "./src/operation/index.js",
+    "./repository-pins": "./src/repository-pins/index.js",
+    "./task-files": "./src/task-files/index.js",
+    "./task-followers": "./src/task-followers/index.js",
+    "./task-sections": "./src/task-sections/index.js",
+    "./tasks": "./src/tasks/index.js",
     "./testing": "./src/testing/index.js",
     "./well-formed": "./src/well-formed.js",
     "./ui-messages": "./src/ui-messages/index.js",
@@ -29,7 +35,8 @@
     "@orpc/experimental-effect": "catalog:",
     "@orpc/openapi": "catalog:",
     "ai": "catalog:",
-    "effect": "catalog:"
+    "effect": "catalog:",
+    "fractional-indexing": "3.4.0"
   },
   "devDependencies": {
     "@types/node": "catalog:",

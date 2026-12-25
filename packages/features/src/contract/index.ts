@@ -1,3 +1,5 @@
+import { TASK_FILE_QUERY_FLAG } from "@repo/wire/task-files";
+import { TASK_START_STATUS } from "@repo/wire/tasks";
 import { accountContract } from "./account.js";
 import { adminContract } from "./admin.js";
 import { agentBrowserTabsContract } from "./agent-browser-tabs.js";
@@ -35,16 +37,11 @@ import { pageCommentsContract } from "./page-comments.js";
 import { pullRequestChaptersContract } from "./pull-request-chapters.js";
 import { pullRequestsContract } from "./pull-requests.js";
 import { pushDevicesContract } from "./push-devices.js";
-import { repositoryPinsContract } from "./repository-pins.js";
 import { sentContract } from "./sent.js";
 import { slackConfigTokenContract } from "./slack-config-token.js";
 import { slackManagerAppContract } from "./slack-manager-app.js";
 import { slackMemberTokenContract } from "./slack-member-token.js";
 import { supportAccessContract } from "./support-access.js";
-import { taskFilesContract } from "./task-files.js";
-import { taskFollowersContract } from "./task-followers.js";
-import { taskSectionsContract } from "./task-sections.js";
-import { tasksContract } from "./tasks.js";
 import { voiceContract } from "./voice.js";
 import { workspaceEnvironmentContract } from "./workspace-environment.js";
 import { workspaceGithubContract } from "./workspace-github.js";
@@ -70,9 +67,7 @@ export { integrationStatusesReadSchema } from "./integrations.js";
 
 export { hostedOperations } from "./operations.js";
 
-export { TASK_FILE_QUERY_FLAG } from "./task-files.js";
-
-export { TASK_START_STATUS } from "./tasks.js";
+export { TASK_FILE_QUERY_FLAG, TASK_START_STATUS };
 
 export type HostedContract = typeof operationsContract & {
   account: typeof accountContract;
@@ -108,18 +103,13 @@ export type HostedContract = typeof operationsContract & {
   messages: typeof messagesContract;
   models: typeof modelsContract;
   descriptionComments: typeof descriptionCommentsContract;
-  tasks: typeof tasksContract;
   pullRequestChapters: typeof pullRequestChaptersContract;
   pullRequests: typeof pullRequestsContract;
   pushDevices: typeof pushDevicesContract;
-  repositoryPins: typeof repositoryPinsContract;
   slackConfigToken: typeof slackConfigTokenContract;
   slackManagerApp: typeof slackManagerAppContract;
   slackMemberToken: typeof slackMemberTokenContract;
   supportAccess: typeof supportAccessContract;
-  taskFiles: typeof taskFilesContract;
-  taskFollowers: typeof taskFollowersContract;
-  taskSections: typeof taskSectionsContract;
   sent: typeof sentContract;
   voice: typeof voiceContract;
   workspaceEnvironment: typeof workspaceEnvironmentContract;
@@ -170,14 +160,10 @@ export const hostedContract: HostedContract = {
   pullRequestChapters: pullRequestChaptersContract,
   pullRequests: pullRequestsContract,
   pushDevices: pushDevicesContract,
-  repositoryPins: repositoryPinsContract,
   slackConfigToken: slackConfigTokenContract,
   slackManagerApp: slackManagerAppContract,
   slackMemberToken: slackMemberTokenContract,
   supportAccess: supportAccessContract,
-  taskFiles: taskFilesContract,
-  taskFollowers: taskFollowersContract,
-  taskSections: taskSectionsContract,
   sent: sentContract,
   voice: voiceContract,
   workspaceEnvironment: workspaceEnvironmentContract,
@@ -190,5 +176,4 @@ export const hostedContract: HostedContract = {
   workspaceSlackBot: workspaceSlackBotContract,
   workspaces: workspacesContract,
   ...operationsContract,
-  tasks: { ...tasksContract, ...operationsContract.tasks },
 };

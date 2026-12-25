@@ -9,7 +9,11 @@ export {
 
 export { COMMAND_PREFIX, type CommandPrefix, CommandPrefixSchema } from "./command-prefix.js";
 
+export { commitShaSchema } from "./commit-sha.js";
+
 export { countedNumber, LATEST_INSTANT } from "./counted-number.js";
+
+export { emojiSchema, MAX_EMOJI_UNITS } from "./emoji.js";
 
 export {
   GITHUB_HOST,
@@ -22,6 +26,8 @@ export {
   repositoryParts,
   sameRepository,
 } from "./github-repository.js";
+
+export { glyphSchema } from "./glyph.js";
 
 export { HOSTED_API_ERROR, type HostedApiError } from "./hosted-api-error.js";
 
@@ -67,6 +73,12 @@ export {
   strictReadSets,
 } from "./lenient-read.js";
 
+export { memberRefSchema } from "./member-ref.js";
+
+export { isPinPosition, PIN_POSITION_BOUNDS, pinPositionSchema } from "./pin-position.js";
+
+export { type Harness, RUNNER_HARNESS } from "./runner-harness.js";
+
 export {
   RUNNER_PROTOCOL,
   type RunnerHandshake,
@@ -105,6 +117,8 @@ export { sha256Hex } from "./sha256-hex.js";
 export { type TaskFollowerWire, taskFollowerSchema } from "./task-follower.js";
 
 export { cutMiddle, cutText, isMiddleCut } from "./text-cut.js";
+
+export { boundedText, filledText, trimmedText } from "./text-schema.js";
 
 export {
   TURN_OPEN,
@@ -175,3 +189,5 @@ export { valueKind } from "./value-kind.js";
 export { Viewer, viewerUserId } from "./viewer.js";
 
 export { chosenIdSchema, isWireUuid, WIRE_UUID_LENGTH, wireUuidSchema } from "./wire-uuid.js";
+
+export { type WriteVia, writeViaSchema } from "./write-via.js";
