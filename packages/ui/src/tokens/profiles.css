@@ -477,9 +477,12 @@
 }
 
 [data-ui-profile] {
-  --ui-type-empty-title-size: 14px;
-  --ui-type-empty-title-leading: 21px;
-  --ui-type-empty-text-size: 13.5px;
-  --ui-type-empty-text-leading: 20px;
+  --ui-type-empty-size: 13px;
+  --ui-type-empty-leading: 20px;
+  --ui-empty-tile: 42px;
+  --ui-empty-tile-radius: 11px;
+  --ui-empty-icon: 18px;
+  --ui-empty-action-gap: 18px;
   --ui-empty-measure: 430px;
+  --ui-empty-frame-ring: inset 0 0 0 0.5px var(--ui-color-empty-line);
 }

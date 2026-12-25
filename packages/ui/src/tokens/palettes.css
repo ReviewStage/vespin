@@ -203,8 +203,9 @@
 }
 
 [data-ui-profile] {
-  --ui-color-empty-tile: light-dark(#ffffff, #232326);
-  --ui-color-empty-frame: light-dark(#fafafa, rgba(255, 255, 255, 0.02));
+  --ui-color-empty-tile: light-dark(rgba(0, 0, 0, 0.04), rgba(255, 255, 255, 0.06));
+  --ui-color-empty-frame: light-dark(rgba(0, 0, 0, 0.02), rgba(255, 255, 255, 0.03));
+  --ui-color-empty-line: light-dark(rgba(0, 0, 0, 0.06), rgba(255, 255, 255, 0.08));
 }
 
 [data-ui-profile] {
