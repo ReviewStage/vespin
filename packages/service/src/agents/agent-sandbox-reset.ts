@@ -51,6 +51,7 @@ const sandboxForgotten = (agent: Agent, sessionId: string) =>
   withSessionClaim(
     sessionId,
     Effect.gen(function* () {
+      yield* recordAgentRunnerToken(agent.userId, agent.id, null);
       const recorded = yield* sessionSandboxOf(sessionId);
 
       if (Option.isNone(recorded)) return;
@@ -100,7 +101,6 @@ export const resetAgentSandboxById = /* @__PURE__ */ Effect.fn("web/resetAgentSa
       agent.id,
       Effect.gen(function* () {
         const standing = (yield* recordedRuntimeSession(target)) ?? sessionId;
-        yield* recordAgentRunnerToken(agent.userId, agent.id, null);
         yield* sandboxForgotten(agent, standing);
         yield* openTurnsCanceled(yield* writer, agent);
       }),

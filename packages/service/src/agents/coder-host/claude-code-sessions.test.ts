@@ -1300,7 +1300,7 @@ it.layer(SUITE)("a coding agent's sessions on Claude Code", (it) => {
   );
 
   it.effect(
-    "a reset that waited for the runner forgets the sandbox of the session standing by then",
+    "a reset that waited for the runner resets the session standing by then, and leaves its runner be while another holds its claim",
     () =>
       Effect.gen(function* () {
         const api = runnerSandboxApi({ pauses: true });
@@ -1319,27 +1319,48 @@ it.layer(SUITE)("a coding agent's sessions on Claude Code", (it) => {
         const until = new Date(now + Duration.toMillis(Duration.minutes(5)));
         assert.ok(yield* claimAgentRunnerLease(agent.id, holder, new Date(now), until));
 
-        const resetting = yield* Effect.forkChild(
-          resetAgentSandboxById(storeWriter({ tools: CODER_TOOL_SET }), userId, agent.id).pipe(
-            Effect.provide(services(api)),
-          ),
-        );
+        const reset = Effect.gen(function* () {
+          const going = yield* Effect.forkChild(
+            Effect.exit(
+              resetAgentSandboxById(storeWriter({ tools: CODER_TOOL_SET }), userId, agent.id).pipe(
+                Effect.provide(services(api)),
+              ),
+            ),
+          );
 
-        yield* TestClock.withLive(Effect.sleep(Duration.millis(100)));
+          yield* TestClock.withLive(Effect.sleep(Duration.millis(100)));
+
+          return going;
+        });
+
+        const settled = (going: Effect.Success<typeof reset>) =>
+          Effect.gen(function* () {
+            while (going.pollUnsafe() === undefined) {
+              yield* TestClock.adjust(Duration.seconds(1));
+              yield* TestClock.withLive(Effect.sleep(Duration.millis(5)));
+            }
+
+            return yield* Fiber.join(going);
+          });
+
+        const held = yield* reset;
         const later = opened.sessionId.replace(/[0-9a-f]{12}-/u, "ffffffffffff-");
         assert.ok(yield* claimRuntimeSession(target, later, new Date(now)));
         yield* adoptedSessionSandbox(
           { sessionId: later, agentId: agent.id, recordedAt: new Date(now) },
           { provider: MEMORY_PROVIDER, namespace: "", instanceId: `agent-sandbox-${randomUUID()}` },
         );
+        const claiming = yield* Effect.forkChild(withSessionClaim(later, Effect.never));
+        yield* TestClock.withLive(Effect.sleep(Duration.millis(50)));
         yield* releaseAgentRunnerLease(agent.id, holder);
 
-        while (resetting.pollUnsafe() === undefined) {
-          yield* TestClock.adjust(Duration.seconds(1));
-          yield* TestClock.withLive(Effect.sleep(Duration.millis(5)));
-        }
+        assert.ok(Exit.isFailure(yield* settled(held)));
+        const routing = Option.getOrThrow(yield* readAgentRouting(userId, agent.id));
+        assert.notEqual(routing.runnerTokenHash, null);
+        assert.ok(Option.isSome(yield* sessionSandboxOf(later)));
 
-        yield* Fiber.join(resetting);
+        yield* Fiber.interrupt(claiming);
+        assert.ok(Exit.isSuccess(yield* settled(yield* reset)));
         assert.ok(Option.isNone(yield* sessionSandboxOf(later)));
       }),
   );
