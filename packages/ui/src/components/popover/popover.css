@@ -96,6 +96,7 @@
 
   .ui-pop-title {
     margin: 0;
+    color: var(--ui-color-ink);
     font-weight: var(--ui-weight-medium);
     overflow-wrap: anywhere;
   }
@@ -138,6 +139,7 @@
 
   @media (pointer: coarse) {
     .ui-pop:not([data-unstyled]) {
+      padding: var(--ui-popover-inset-touch);
       font-size: var(--ui-popover-text-size-touch);
       line-height: var(--ui-popover-text-leading-touch);
     }
