@@ -125,6 +125,7 @@ import {
   claimPlanUsageAsk,
   copyProviderKeysToWorkspace,
   listAccountProviderKeyRows,
+  listOtherWorkspaceProviderKeys,
   listProviderKeyRows,
   removeProviderKey,
   reorderSubscriptions,
@@ -496,10 +497,10 @@ it.layer(getTestDB())("one account's own rows, which no other account reads or w
     ) => rows.map((row) => [row.provider, row.kind, row.sealedKey, row.status]);
 
     it.effect(
-      "the copy transaction refuses a saved credential after either membership is revoked",
+      "copy requires both memberships and ownership even when both workspaces are shared",
       () =>
         Effect.gen(function* () {
-          const { owner, ownerWorkspace } = yield* openKeyAccounts;
+          const { owner, other, ownerWorkspace } = yield* openKeyAccounts;
           const destination = yield* openWorkspace(owner);
           const now = yield* DateTime.nowAsDate;
           const ring = { current: 1, keys: new Map([[1, Redacted.make(new Uint8Array(32))]]) };
@@ -512,31 +513,60 @@ it.layer(getTestDB())("one account's own rows, which no other account reads or w
             Redacted.make("test key"),
           );
 
-          yield* saveProviderKey({
+          const credential = {
             userId: owner,
-            workspaceId: ownerWorkspace,
             provider,
             kind,
             sealed: key,
             hint: "…key",
             fastAccess: null,
             now,
+          };
+
+          const sourceCredentialId = yield* saveProviderKey({
+            ...credential,
+            workspaceId: ownerWorkspace,
           });
 
-          for (const revoked of [destination, ownerWorkspace]) {
-            yield* leaveWorkspace(revoked, owner);
+          const destinationId = yield* saveProviderKey({
+            ...credential,
+            workspaceId: destination,
+            placement: { status: PROVIDER_KEY_STATUS.INVALID },
+          });
 
-            const copy = yield* copyProviderKeysToWorkspace({
-              userId: owner,
+          const copy = (userId: string) =>
+            copyProviderKeysToWorkspace({
+              userId,
               sourceWorkspaceId: ownerWorkspace,
+              sourceCredentialId,
               workspaceId: destination,
               providers: [provider],
               ring,
               now,
             });
 
+          yield* joinWorkspace(ownerWorkspace, other);
+          yield* joinWorkspace(destination, other);
+
+          const offers = (userId: string) =>
+            listOtherWorkspaceProviderKeys({ userId, workspaceId: destination, ring });
+
+          expect(yield* offers(owner)).toMatchObject([{ id: sourceCredentialId }]);
+          expect(yield* offers(other)).toEqual([]);
+          expect(yield* copy(other)).toEqual(Option.some({ copied: [], connected: [] }));
+          expect(yield* listAccountProviderKeyRows(other, destination)).toEqual([]);
+          expect(yield* listAccountProviderKeyRows(owner, destination)).toMatchObject([
+            { id: destinationId, status: PROVIDER_KEY_STATUS.INVALID },
+          ]);
+          yield* copy(owner);
+          expect(yield* listAccountProviderKeyRows(owner, destination)).toMatchObject([
+            { id: destinationId, status: PROVIDER_KEY_STATUS.UNVERIFIED },
+          ]);
+
+          for (const revoked of [destination, ownerWorkspace]) {
+            yield* leaveWorkspace(revoked, owner);
+            expect(yield* copy(owner)).toEqual(Option.none());
             expect(yield* listAccountProviderKeyRows(owner, destination)).toHaveLength(0);
-            expect(copy).toEqual(Option.none());
             yield* joinWorkspace(revoked, owner);
           }
         }),
