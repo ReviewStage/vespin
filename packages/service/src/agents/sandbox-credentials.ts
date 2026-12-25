@@ -39,17 +39,32 @@ const CLEAR_SCRIPT = [
 
 const SUDO_LOG_CLEAR_MARK = "sudo-log-cleared";
 
+const JOURNAL_FOLDER = { DISK: "/var/log/journal", MEMORY: "/run/log/journal" } as const;
+
 const SUDO_LOG_CLEAR_SCRIPT = [
   "set -u",
-  "if systemctl is-active --quiet systemd-journald 2>/dev/null; then journalctl --relinquish-var && journalctl --rotate || exit 1; fi",
-  "old() { find /var/log/journal /run/log/journal -type f \\( -path '/var/*' -o -name '*@*' \\) \"$@\" 2>/dev/null; }",
+  "disk=$1 memory=$2",
+  "names='*'",
+  "if systemctl is-active --quiet systemd-journald 2>/dev/null; then",
+  "  journalctl --relinquish-var && journalctl --rotate || exit 1",
+  "  names='*@*'",
+  "fi",
+  'old() { find "$disk" "$memory" -type f \\( -path "$disk/*" -o -name "$names" \\) "$@" 2>/dev/null; }',
   "old -exec shred -n 0 -z -u -- {} +",
   '[ -z "$(old)" ]',
 ].join("\n");
 
 const SUDO_LOG_CLEAR: CommandAsk = {
   command: "sudo",
-  args: ["-n", "bash", "-c", SUDO_LOG_CLEAR_SCRIPT, SUDO_LOG_CLEAR_MARK],
+  args: [
+    "-n",
+    "bash",
+    "-c",
+    SUDO_LOG_CLEAR_SCRIPT,
+    SUDO_LOG_CLEAR_MARK,
+    JOURNAL_FOLDER.DISK,
+    JOURNAL_FOLDER.MEMORY,
+  ],
 };
 
 const CLEAR_STDERR_CHARS = 500;

@@ -595,6 +595,58 @@ it.layer(getTestDB())("an agent's sandbox put away at the end of its turn", (it)
     }),
   );
 
+  for (const journald of ["running", "stopped"] as const) {
+    it.effect(`leaves no sudo log for its snapshot with journald ${journald}`, (t) =>
+      Effect.gen(function* () {
+        const { sessionId, name } = yield* openRecordedSandbox;
+        const root = yield* Effect.promise(() => temporaryDirectory(t, "sudo-log-"));
+        const bin = join(root, "bin");
+        const folders = [join(root, "disk"), join(root, "memory")] as const;
+
+        yield* Effect.promise(async () => {
+          for (const folder of [bin, ...folders]) await mkdir(folder);
+          const active = journald === "running" ? 0 : 3;
+
+          for (const [tool, script] of Object.entries({
+            systemctl: `exit ${active}`,
+            journalctl: `[ "$1" != --rotate ] || { cd '${folders[1]}' && mv system.journal system@1.journal && echo new > system.journal; }`,
+            shred: 'while [ "$1" != -- ]; do shift; done; shift; rm -- "$@"',
+          })) {
+            await writeFile(join(bin, tool), `#!/bin/sh\n${script}\n`, { mode: 0o755 });
+          }
+
+          for (const folder of folders) await writeFile(join(folder, "system.journal"), "sudo");
+        });
+
+        const sandboxes = memorySandbox({
+          run: ({ ask: { args } }) => {
+            const mark = args.indexOf("sudo-log-cleared");
+
+            if (mark === -1) return undefined;
+
+            return run("bash", [...args.slice(args.indexOf("-c"), mark + 1), ...folders], {
+              env: { ...process.env, PATH: `${bin}:${process.env.PATH ?? ""}` },
+            }).then(({ stdout, stderr }) => ({ exitCode: 0, stdout, stderr }));
+          },
+        });
+
+        sandboxes.stand({ name });
+        yield* putAway(sandboxes, sessionId, name);
+
+        const left = yield* Effect.promise(() =>
+          Promise.all(
+            filesUnder(root)
+              .filter((path) => path.endsWith(".journal"))
+              .map((path) => readFile(join(root, path), "utf8")),
+          ),
+        );
+
+        assert.deepEqual(left, journald === "running" ? ["new\n"] : []);
+        assert.equal(sandboxes.state.snapshots.length, 1);
+      }),
+    );
+  }
+
   it.effect(
     "leaves its credential seal standing when its snapshot fails, since the provider may still be capturing the disk",
     (t) =>

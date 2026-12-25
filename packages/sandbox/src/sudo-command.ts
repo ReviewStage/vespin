@@ -1,6 +1,6 @@
-const ENV_KEY = /^[A-Za-z_][A-Za-z0-9_]*$/u;
-
 const KEPT_PREFIX = "VESPIN_KEPT_";
+
+const ENV_KEY = new RegExp(`^(?!${KEPT_PREFIX})[A-Za-z_][A-Za-z0-9_]*$`, "u");
 
 const KEEPING = [
   '_vespin_kept=",$1,"; shift',
