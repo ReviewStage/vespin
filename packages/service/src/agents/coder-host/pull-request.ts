@@ -254,15 +254,19 @@ const attempt = /* @__PURE__ */ Effect.fn("web/openPullRequestAttempt")(function
 const attemptAsDeveloper = /* @__PURE__ */ Effect.fn("web/openPullRequestAsDeveloper")(function* (
   target: ConversationTarget,
   agent: Agent,
-  fullName: string,
+  { fullName, own }: { readonly fullName: string; readonly own: boolean },
   pullRequest: PullRequestAsked,
 ): Effect.fn.Return<Attempt | undefined, never, CheckoutServices> {
   const author =
-    agent.author ??
+    (own ? agent.author : null) ??
     (yield* readAuthor(agent, fullName).pipe(
       Effect.tapError(logStoreFailure),
       Effect.orElseSucceed(() => undefined),
     ));
+
+  if (!own && (author === AGENT_AUTHOR.APP_UNLINKED || author === AGENT_AUTHOR.APP_NO_PUSH)) {
+    return { kind: ATTEMPT.TOKEN_REFUSED, reason: author };
+  }
 
   if (author !== AGENT_AUTHOR.DEVELOPER) return undefined;
   const app = yield* GitHubApp;
@@ -354,7 +358,8 @@ const attemptOpening = /* @__PURE__ */ Effect.fn("web/attemptPullRequestOpening"
       : answerOf(asMember, input.title, OPENED_AS.DEVELOPER);
   }
 
-  const asDeveloper = yield* attemptAsDeveloper(target, agent, fullName, pullRequest);
+  const own = sameRepository(input.repository, agent.repository);
+  const asDeveloper = yield* attemptAsDeveloper(target, agent, { fullName, own }, pullRequest);
 
   if (asDeveloper !== undefined && asDeveloper.kind !== ATTEMPT.TOKEN_REFUSED) {
     return answerOf(asDeveloper, input.title, OPENED_AS.DEVELOPER);
@@ -370,13 +375,15 @@ const attemptOpening = /* @__PURE__ */ Effect.fn("web/attemptPullRequestOpening"
     return answerOf(asApp, input.title, OPENED_AS.APP);
   }
 
-  yield* recordAgentAuthor(target.userId, agent.id, asDeveloper.reason).pipe(
-    Effect.catch((failure) =>
-      Effect.logWarning(
-        `Why conversation ${target.conversationId}'s pull request was opened as the App was not recorded: ${failure._tag}`,
+  if (own) {
+    yield* recordAgentAuthor(target.userId, agent.id, asDeveloper.reason).pipe(
+      Effect.catch((failure) =>
+        Effect.logWarning(
+          `Why conversation ${target.conversationId}'s pull request was opened as the App was not recorded: ${failure._tag}`,
+        ),
       ),
-    ),
-  );
+    );
+  }
 
   return answerOf(asApp, input.title, OPENED_AS.APP, FALLBACK_NOTE[asDeveloper.reason]);
 });

@@ -507,7 +507,7 @@ it.layer(getTestDB())("a coding agent's pull request", (it) => {
   const CORE_URL = `https://github.com/${CORE_FULL_NAME}/pull/3`;
   const IN_CORE = { ...INPUT, repository: CORE_FULL_NAME, base: CORE.defaultBranch };
 
-  const pushableRecord = (login: string, name: string) =>
+  const pushableRecord = (login: string, name: string, push = true) =>
     Response.json({
       id: repositoryIdOf({ owner: login, name }),
       name,
@@ -518,10 +518,10 @@ it.layer(getTestDB())("a coding agent's pull request", (it) => {
       updated_at: "2026-10-01T00:00:00Z",
       pushed_at: "2026-10-01T00:00:00Z",
       html_url: `https://github.com/${login}/${name}`,
-      permissions: { admin: false, push: true, pull: true },
+      permissions: { admin: false, push, pull: true },
     });
 
-  const coreOpening = () => {
+  const coreOpening = (pushes = true) => {
     const openings: SentToGitHub[] = [];
 
     const script = (sent: SentToGitHub): Response | undefined => {
@@ -530,7 +530,7 @@ it.layer(getTestDB())("a coding agent's pull request", (it) => {
       if (pathname === "/user") return Response.json({ id: 7, login: "dana", name: "Dana" });
 
       if (pathname === `/repos/${CORE_FULL_NAME}`) {
-        return pushableRecord(CORE.owner, CORE.name);
+        return pushableRecord(CORE.owner, CORE.name, pushes);
       }
 
       if (pathname === `${CORE_PULLS}/3`) {
@@ -628,6 +628,35 @@ it.layer(getTestDB())("a coding agent's pull request", (it) => {
         );
 
         expect(minted.fullName).toBe(RELAY_FULL_NAME);
+      }),
+  );
+
+  it.effect(
+    "a member who cannot push to another repository has it opened as the App there, and stays the author in the agent's own",
+    () =>
+      Effect.gen(function* () {
+        const { agent, target, installation } = yield* openManagersAgent(60);
+        const beta = { id: 61, login: CORE.owner, accountId: 6_100, repositories: [CORE] };
+        yield* connectWorkspaceGitHub(agent.organizationId, beta);
+
+        const result = yield* openPullRequest(target, agent, unparsedWire(IN_CORE)).pipe(
+          Effect.provide(
+            Layer.merge(
+              githubReaching([installation, beta], undefined, {}, coreOpening(false).script).layer,
+              Layer.succeed(SlackBot, slackBotOver(undefined)),
+            ),
+          ),
+        );
+
+        expect(result).toMatchObject({
+          status: ACTION_RESULT_STATUS.ACCEPTED,
+          openedAs: "app",
+          note: expect.any(String),
+        });
+
+        const kept = Option.getOrThrow(yield* readAgent(target.userId, agent.id));
+
+        expect(kept.author).toBe(AGENT_AUTHOR.DEVELOPER);
       }),
   );
 
