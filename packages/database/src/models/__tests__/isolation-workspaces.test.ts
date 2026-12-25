@@ -46,11 +46,14 @@ import {
   acceptInvitation,
   createTask,
   getTestDB,
+  joinManager,
   joinWorkspace,
   leaveWorkspace,
   openAccount,
   openAgentOnOwnTask,
   openInstallationWorkspace,
+  openPrivateManager,
+  openPrivateTask,
   openTaskAgent,
   openWorkspace,
   startTask,
@@ -286,7 +289,7 @@ it.layer(getTestDB())(
       });
       describe("the workspaces holding a task", () => {
         it.effect(
-          "name each workspace with a task the account reaches, a finished one too, and none of another account's",
+          "name each workspace with a task the account reaches, a finished one too, and none holding only another account's or a private Manager's",
           () =>
             Effect.gen(function* () {
               const [ada, grace] = [yield* openAccount, yield* openAccount];
@@ -295,8 +298,14 @@ it.layer(getTestDB())(
               yield* startTask(grace, { name: "Billing export" });
               const shared = yield* openWorkspace(grace);
               yield* joinWorkspace(shared, ada);
+              const manager = yield* openPrivateManager(grace, shared);
+              yield* openPrivateTask(grace, shared, manager.id, "Payroll export");
 
               assert.deepEqual(yield* workspacesWithTasks(ada), [own]);
+
+              yield* joinManager(manager.id, ada);
+
+              assert.deepEqual(new Set(yield* workspacesWithTasks(ada)), new Set([own, shared]));
             }),
         );
       });
