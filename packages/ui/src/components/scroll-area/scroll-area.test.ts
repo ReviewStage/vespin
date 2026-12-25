@@ -64,12 +64,12 @@ test("a scroll area sizes and moves its thumb and fades only the edges that hide
   grow(200);
   expect(drawn()).toEqual({
     above: "0px",
-    below: "28px",
+    below: "24px",
     thumb: ["50px", "translate3d(0, 0px, 0)"],
   });
   scrollTo(90);
   expect(drawn()).toEqual({
-    above: "28px",
+    above: "24px",
     below: "10px",
     thumb: ["50px", "translate3d(0, 45px, 0)"],
   });

@@ -31,8 +31,8 @@
     --ui-sa-thumb: var(--ui-color-scrollbar);
     --ui-sa-thumb-hover: var(--ui-color-scrollbar-hover);
     --ui-sa-thumb-active: var(--ui-color-scrollbar-held);
-    --ui-sa-size: var(--ui-space-6);
-    --ui-sa-size-hover: var(--ui-space-8);
+    --ui-sa-size: var(--ui-scroll-bar-size);
+    --ui-sa-size-hover: var(--ui-scroll-bar-size-hover);
     --ui-sa-track: var(--ui-space-10);
     --ui-sa-inset: var(--ui-space-2);
     --ui-sa-fade: var(--ui-scroll-fade);

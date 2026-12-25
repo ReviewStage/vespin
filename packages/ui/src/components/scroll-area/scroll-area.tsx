@@ -95,7 +95,7 @@ export function ScrollArea({
     if (!v || !r) return;
     const cs = getComputedStyle(r);
     const rtl = cs.direction === "rtl";
-    const cap = Number.parseFloat(cs.getPropertyValue("--ui-sa-fade")) || 28;
+    const cap = Number.parseFloat(cs.getPropertyValue("--ui-sa-fade")) || 24;
 
     const has = {
       y: wantY && v.scrollHeight - v.clientHeight > 1,
