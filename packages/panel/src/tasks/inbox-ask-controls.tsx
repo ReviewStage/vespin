@@ -650,7 +650,7 @@ function StepBox({
         {rest.map((part, place) => (
           <Fragment key={place}>
             {part.kind === STEP_PART.WORDS ? (
-              said(part.words)
+              <Text as={TEXT_ELEMENT.DIV}>{said(part.words)}</Text>
             ) : draftKindOf(part.lang ?? "") === undefined ? (
               <CodeCard
                 title={part.lang ?? STEP_CODE_TITLE}
