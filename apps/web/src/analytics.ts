@@ -1,5 +1,6 @@
 import { parsedUrl } from "@repo/features/parsed-url";
 import { POSTHOG_PROXY } from "@repo/features/posthog-proxy";
+import { PREVIEW_SIGN_IN } from "@repo/features/preview-sign-in";
 import type { SocialProvider } from "@repo/features/sign-in-provider";
 import { Predicate } from "effect";
 import type { CapturedNetworkRequest, PostHog } from "posthog-js";
@@ -58,7 +59,7 @@ const AUTH_PARAM = {
 
 const AUTH_PARAMS: ReadonlySet<string> = new Set(Object.values(AUTH_PARAM));
 
-const FLAG_REQUEST_MASKED = [...AUTH_PARAMS, "id", "email"];
+const FLAG_REQUEST_MASKED = [...AUTH_PARAMS, PREVIEW_SIGN_IN.RETURN_PARAM, "id", "email"];
 
 const LOGS_SCRIPT = "/logs.js";
 

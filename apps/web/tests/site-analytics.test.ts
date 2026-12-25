@@ -1,5 +1,7 @@
 // @vitest-environment jsdom
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
 import type { CaptureResult, PostHog } from "posthog-js";
 import { afterAll, beforeAll, expect, test, vi } from "vitest";
 import { sanitizeAnalyticsUrls, scrubStoredFirstVisit } from "../src/analytics";
@@ -145,6 +147,28 @@ test("flags are asked for the visitor and then the member, without the landing p
   expect(flagRequests.join()).not.toContain(AUTH_CODE);
   expect(flagRequests.join()).not.toContain("state=s1");
 });
+
+test("a sign-in page's flag request leaves out the state inside its return address", async () => {
+  const state = "e".repeat(64);
+  const signIn = new URLSearchParams({ return: `/api/integrations/begin?state=${state}` });
+  window.history.replaceState(null, "", `/sign-in?${signIn}`);
+  posthog.unregister("$initial_person_info");
+  posthog.capture("$pageview");
+  flagRequests.length = 0;
+  posthog.reloadFeatureFlags();
+  await vi.advanceTimersByTimeAsync(FLAGS_DEBOUNCE_MS);
+  window.history.replaceState(null, "", LANDING_WITH_CODE);
+  expect(flagRequests.join()).toContain('"$initial_current_url":"http://localhost:3000/sign-in');
+  expect(flagRequests.join()).not.toContain(state);
+});
+
+test.each(["sign-in", "consent", "desktop-session", "accept-invitation"])(
+  "the %s page hands the next page its origin alone as referrer, which a flag request carries unmasked",
+  (name) => {
+    const html = readFileSync(join(import.meta.dirname, "..", `${name}.html`), "utf8");
+    expect(html).toContain('<meta name="referrer" content="strict-origin" />');
+  },
+);
 
 test("a first visit stored before addresses were masked is scrubbed before its flags are asked for", async () => {
   const code = "d".repeat(64);
