@@ -16,6 +16,7 @@ import {
 } from "@repo/agent-runner/protocol";
 import { Database, type DatabaseServices } from "@repo/database/core/query";
 import { settleRunnerLostTurns } from "@repo/database/models/abandoned-turns";
+import { agentBootOf } from "@repo/database/models/agent-boot-store";
 import {
   claimAgentRunnerLease,
   releaseAgentRunnerLease,
@@ -71,6 +72,7 @@ import {
   updateTask,
 } from "@repo/database/testing";
 import { AGENT_PERMISSION_MODE } from "@repo/features/agent-approval-wire";
+import { BOOT_FAILURE } from "@repo/features/agent-boot";
 import {
   AGENT_ARCHIVER,
   AGENT_FAILURE,
@@ -224,10 +226,12 @@ import {
 import { DRIVE_BUILD_BOUNDS } from "../workspace-drive-build-vocabulary.js";
 import { runnerTokenDigest } from "../workspace-mcp/bearer.js";
 import { AgentImage } from "./agent-image.js";
+import { startBoot } from "./boot.js";
 import { CODER, HANDOVER_REFUSAL } from "./bounds.js";
 import { hostWriteCarriedOn } from "./carry-on.js";
 import { claudeCodeSessions } from "./claude-code-sessions.js";
 import { reconciledBeforeWrite } from "./reconcile.js";
+import { FIRST_BOOT_ATTEMPT } from "./runner-failure.js";
 import {
   RUNNER_ENDED,
   type RunnerSessionsOptions,
@@ -1044,7 +1048,7 @@ it.layer(SUITE)("a coding agent's sessions on Claude Code", (it) => {
       Effect.gen(function* () {
         const { sessions, agent } = yield* forkedOn(row.start);
 
-        const boot = yield* sessions.boot(agent.conversationId);
+        const boot = yield* sessions.boot(agent.conversationId, FIRST_BOOT_ATTEMPT);
         assert.ok(boot.outcome === SESSION_SEND_OUTCOME.ACCEPTED);
         assert.equal(yield* boot.up, MACHINE_UP.READY);
 
@@ -1979,6 +1983,50 @@ it.layer(SUITE)("a coding agent's sessions on Claude Code", (it) => {
       }),
   );
 
+  it.effect.each([
+    {
+      name: "that its own retry brings up is not reported",
+      failures: 1,
+      failure: undefined,
+      reports: 0,
+    },
+    {
+      name: "that fails again on its own retry is reported once",
+      failures: 2,
+      failure: BOOT_FAILURE.MACHINE_UNAVAILABLE,
+      reports: 1,
+    },
+  ])("a first boot $name", ({ failures, failure, reports }) =>
+    Effect.gen(function* () {
+      const api = runnerSandboxApi();
+      const { userId, agent } = yield* openAgent;
+      const reported: unknown[] = [];
+      const recorder = ErrorReporter.make(({ cause }) => reported.push(cause));
+
+      const sessions = yield* sessionsFor(userId, { next: 0 }).pipe(Effect.provide(services(api)));
+
+      api.failCreate.remaining = failures;
+
+      yield* startBoot(sessions, agent, {
+        id: randomUUID(),
+        sendKey: randomUUID(),
+        text: "Fix the invitations.",
+        attachments: [],
+        line: { sender: { kind: MESSAGE_SENDER.MEMBER, userId } },
+      }).pipe(
+        Effect.provide(services(api)),
+        Effect.provideService(ErrorReporter.CurrentErrorReporters, new Set([recorder])),
+      );
+
+      const boot = Option.getOrThrow(yield* agentBootOf(agent.id));
+
+      assert.deepEqual(
+        { attempt: boot.attempt, failure: boot.failure, reports: reported.length },
+        { attempt: 2, failure, reports },
+      );
+    }).pipe(TestClock.withLive),
+  );
+
   it.effect(
     "a launch that keeps failing in a way worth another try fails its turn with that cause once its line has waited past the retry window",
     () =>
@@ -2082,7 +2130,7 @@ it.layer(SUITE)("a coding agent's sessions on Claude Code", (it) => {
           Effect.provide(services(api)),
         );
 
-        const booted = yield* sessions.boot(agent.conversationId);
+        const booted = yield* sessions.boot(agent.conversationId, FIRST_BOOT_ATTEMPT);
         assert.ok(booted.outcome === SESSION_SEND_OUTCOME.ACCEPTED);
         yield* booted.up;
 
@@ -2132,7 +2180,7 @@ it.layer(SUITE)("a coding agent's sessions on Claude Code", (it) => {
       const { userId, agent } = yield* openAgent;
 
       const sessions = yield* sessionsFor(userId, { next: 0 }).pipe(Effect.provide(services(api)));
-      const booted = yield* sessions.boot(agent.conversationId);
+      const booted = yield* sessions.boot(agent.conversationId, FIRST_BOOT_ATTEMPT);
       assert.ok(booted.outcome === SESSION_SEND_OUTCOME.ACCEPTED);
       yield* booted.up;
 

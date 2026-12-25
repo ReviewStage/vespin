@@ -140,7 +140,7 @@ export type MachineBoot =
     };
 
 export interface AgentSessions<Turn extends SessionTurn = SessionTurn> {
-  readonly boot: (conversationId: string) => Effect.Effect<MachineBoot>;
+  readonly boot: (conversationId: string, attempt: number) => Effect.Effect<MachineBoot>;
   readonly open: (message: SessionMessage<Turn>) => Effect.Effect<SessionOpened>;
   readonly send: (sessionId: string, message: SessionMessage<Turn>) => Effect.Effect<SessionSent>;
   cancel(sessionId: string, turnId: string): Effect.Effect<SessionCanceled>;
