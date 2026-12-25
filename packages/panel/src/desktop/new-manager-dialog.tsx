@@ -30,6 +30,7 @@ import {
   DIALOG_SIZE,
   DIALOG_TONE,
   DISCLOSURE_BODY,
+  DISCLOSURE_SUMMARY,
   Dialog,
   DialogActions,
   DialogColumns,
@@ -114,7 +115,6 @@ const CARD_WORDS = {
 const NAME_WORDS = {
   LABEL: "Name",
   PLACEHOLDER: "Name your Manager",
-  ASKED: "Give it a name to create it.",
 } as const;
 
 const INSTRUCTIONS_WORDS = {
@@ -226,8 +226,8 @@ function ManagerAdvanced({
 
   return (
     <Disclosure key={String(modelUnread)} defaultOpen={modelUnread}>
-      <DisclosureSummary>{ADVANCED}</DisclosureSummary>
-      <DisclosureBody inset={DISCLOSURE_BODY.FLUSH}>
+      <DisclosureSummary look={DISCLOSURE_SUMMARY.FIELD}>{ADVANCED}</DisclosureSummary>
+      <DisclosureBody inset={DISCLOSURE_BODY.NONE}>
         <Stack>
           <FormField label="Machine">
             {() => (
@@ -308,6 +308,7 @@ function ManagerCard({
             legend={START_WORDS.LEGEND}
             look={CHOICE_LOOK.ROWS}
             density={CHOICE_DENSITY.COMPACT}
+            flush
             value={[start.from]}
             options={START_OPTIONS}
             disabled={form.settling}
@@ -318,7 +319,7 @@ function ManagerCard({
           <>
             <FormField
               label={NAME_WORDS.LABEL}
-              description={name.value.trim() === "" ? NAME_WORDS.ASKED : undefined}
+              count={{ length: name.value.length, limit: AGENT_BOUNDS.MAX_TITLE_CHARS }}
               error={form.refusal}
             >
               {(control) => (
@@ -327,7 +328,6 @@ function ManagerCard({
                   field={control}
                   spellCheck={false}
                   placeholder={NAME_WORDS.PLACEHOLDER}
-                  counter
                   maxLength={AGENT_BOUNDS.MAX_TITLE_CHARS}
                   value={name.value}
                   disabled={form.settling}
