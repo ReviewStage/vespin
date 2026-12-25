@@ -27,7 +27,6 @@ const FEEDBACK_DISPLAY = {
   spacing: [
     "avatar-account",
     "avatar-card",
-    "avatar-comment",
     "avatar-glyph",
     "avatar-glyph-share",
     "avatar-inline",

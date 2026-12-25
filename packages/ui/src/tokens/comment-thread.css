@@ -1,42 +1,49 @@
 :root {
-  --ui-thread-tray: light-dark(#f0f0f0, #161618);
-  --ui-thread-card: light-dark(#ffffff, #232326);
-  --ui-thread-ink: light-dark(#171717, #ededed);
-  --ui-thread-text: light-dark(#404040, #c4c4c4);
-  --ui-thread-muted: #8f8f8f;
-  --ui-thread-placeholder: light-dark(#a3a3a3, #6b6b70);
-  --ui-thread-border: light-dark(#e5e5e5, rgba(255, 255, 255, 0.08));
-  --ui-thread-hover: light-dark(rgba(0, 0, 0, 0.05), rgba(255, 255, 255, 0.06));
-  --ui-thread-row-hover: light-dark(#f5f5f5, rgba(255, 255, 255, 0.06));
-  --ui-thread-ok: #1e8a4f;
-  --ui-thread-on-ok: #ffffff;
-  --ui-thread-shadow: 0 1px 2px light-dark(rgba(0, 0, 0, 0.06), rgba(0, 0, 0, 0.4));
-  --ui-thread-send: linear-gradient(light-dark(#323137, #f4f4f5), light-dark(#201e25, #e4e4e7));
-  --ui-thread-on-send: light-dark(#ffffff, #121213);
-  --ui-thread-send-shadow:
-    0 0 0 1px light-dark(#0d0d0d, rgba(0, 0, 0, 0.6)),
-    0 2px 4px light-dark(rgba(0, 0, 0, 0.1), rgba(0, 0, 0, 0.35)),
-    inset 0 1px 0 light-dark(transparent, #ffffff);
-
-  --ui-thread-radius: 16px;
-  --ui-thread-tray-radius: 22px;
-  --ui-thread-control-radius: 8px;
-  --ui-thread-title-size: 15px;
-  --ui-thread-title-leading: 22px;
-  --ui-thread-text-size: 14px;
-  --ui-thread-text-leading: 21px;
-  --ui-thread-name-leading: 20px;
-  --ui-thread-meta-size: 12.5px;
-  --ui-thread-inset: 18px;
+  --ui-thread-radius: var(--ui-radius-10);
+  --ui-thread-control-radius: var(--ui-radius-6);
+  --ui-thread-hairline: 0.5px;
+  --ui-thread-text-size: 13px;
+  --ui-thread-text-leading: 20px;
+  --ui-thread-field-size: var(--ui-thread-text-size);
+  --ui-thread-meta-size: 12px;
+  --ui-thread-meta-leading: 16px;
+  --ui-thread-avatar: var(--ui-space-20);
+  --ui-thread-gap: var(--ui-space-8);
+  --ui-thread-indent: calc(var(--ui-thread-avatar) + var(--ui-thread-gap));
+  --ui-thread-inset: var(--ui-space-16);
+  --ui-thread-inset-narrow: var(--ui-space-12);
+  --ui-thread-head: var(--ui-space-48);
   --ui-thread-most: 340px;
-  --ui-thread-field-block: 5.5px;
-  --ui-thread-composer-inset: 9px;
-  --ui-thread-send-size: 30px;
+  --ui-thread-fade-top: 12px;
+  --ui-thread-fade-bottom: 10px;
+  --ui-thread-control: 28px;
+  --ui-thread-field-block: calc((var(--ui-thread-control) - var(--ui-thread-text-leading)) / 2);
 
   --ui-thread-ease: cubic-bezier(0.22, 1, 0.36, 1);
   --ui-thread-in: 420ms;
   --ui-thread-in-step: 80ms;
   --ui-thread-press: 160ms;
+  --ui-thread-press-scale: 0.94;
+}
+
+[data-ui-profile] {
+  --ui-thread-card: var(--ui-color-overlay);
+  --ui-thread-strong: var(--ui-color-ink);
+  --ui-thread-ink: var(--ui-color-text-body);
+  --ui-thread-muted: var(--ui-color-text-soft);
+  --ui-thread-line: var(--ui-color-border);
+  --ui-thread-wash: var(--ui-color-fill-hover);
+  --ui-thread-ok: var(--ui-color-complete);
+  --ui-thread-shadow:
+    0 0 0 var(--ui-thread-hairline) var(--ui-color-border-strong),
+    0 1px 2px var(--ui-color-shadow-soft);
+}
+
+@media (pointer: coarse) {
+  :root {
+    --ui-thread-control: 34px;
+    --ui-thread-field-size: 16px;
+  }
 }
 
 @media (prefers-reduced-motion: reduce) {

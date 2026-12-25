@@ -85,7 +85,7 @@ function Comments(): React.JSX.Element {
           </Stack>
         </div>
       </CatalogSection>
-      <CatalogSection id="comment-thread-tray" title="A thread on its tray">
+      <CatalogSection id="comment-thread-card" title="A thread on one card">
         <div className="catalog-frame">
           <CommentThread title="Comment" count="2 messages" messages={2}>
             <CommentThreadMessage

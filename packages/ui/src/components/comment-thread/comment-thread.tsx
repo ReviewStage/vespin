@@ -56,10 +56,8 @@ export function CommentThread({
         {drawsSomething(actions) ? <span className="ui-ct__actions">{actions}</span> : null}
       </header>
       {drawsSomething(children) ? (
-        <div className="ui-ct__card">
-          <div className="ui-ct__scroll" ref={listRef} aria-live="polite">
-            {children}
-          </div>
+        <div className="ui-ct__scroll" ref={listRef} aria-live="polite">
+          {children}
         </div>
       ) : null}
       {composer}
@@ -105,7 +103,7 @@ export function CommentThreadMessage({
               outline={author.outline ?? AVATAR_OUTLINE.CIRCLE}
               glyph={glyph}
               tiled={glyph !== undefined}
-              size={AVATAR_SIZE.COMMENT}
+              size={AVATAR_SIZE.ROW}
               decorative
             />
           )}
@@ -198,7 +196,7 @@ export function CommentThreadFold({
 
 export function CommentThreadReplies({ children }: { children: ReactNode }): React.JSX.Element {
   return (
-    <span className="ui-ct__status mt-ui-8">
+    <span className="ui-ct__replies">
       {children}
       <span className="ui-ct__chevron" aria-hidden="true">
         <ChevronDownIcon />

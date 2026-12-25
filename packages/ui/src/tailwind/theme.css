@@ -591,7 +591,6 @@
   --spacing-avatar-glyph: var(--ui-control-icon);
   --spacing-avatar-stack: 18px;
   --spacing-avatar-row: var(--ui-avatar-row);
-  --spacing-avatar-comment: var(--ui-space-24);
   --spacing-avatar-account: var(--ui-avatar-account);
   --spacing-avatar-card: var(--ui-space-32);
   --spacing-chat-avatar: var(--spacing-avatar-card);
