@@ -1,4 +1,5 @@
 import { queryBuilder } from "@repo/database/core/query";
+import { memberDb } from "@repo/database/core/scoped-db";
 import { NEWEST_CLAIM } from "@repo/database/models/pull-request-chapters-store";
 import { agentTable } from "@repo/database/schemas/agent";
 import { pullRequestChapters } from "@repo/database/schemas/pull-request-chapters";
@@ -118,7 +119,11 @@ export const repositoryPullRequestChaptersRead = bindLiveRead(
       const read = yield* pullRequestNumberOf([number]);
 
       if (read === undefined) return yield* Effect.fail(HOSTED_REFUSAL.INVALID_REQUEST);
-      const { subject } = yield* reachedRepository(userId, { workspaceId, repository });
+
+      const { subject } = yield* reachedRepository(yield* memberDb(userId), {
+        workspaceId,
+        repository,
+      });
 
       return { fullName: subject.repository };
     }),

@@ -964,7 +964,7 @@ it.layer(SUITE)("an agent started on a prompt", (it) => {
         const { owner, workspaceId } = yield* openConnectedWorkspace;
         const ask = yield* promptAsk(owner, workspaceId);
         yield* setAppRepositoriesChecked(
-          owner,
+          yield* memberDb(owner),
           workspaceId,
           [
             {

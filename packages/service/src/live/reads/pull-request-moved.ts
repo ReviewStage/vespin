@@ -1,4 +1,5 @@
 import { queryBuilder } from "@repo/database/core/query";
+import { memberDb } from "@repo/database/core/scoped-db";
 import { githubPullRequestMove } from "@repo/database/schemas/github-pull-request-move";
 import { TOPIC } from "@repo/database/sync/notification";
 import { githubPullRequestMoveSync } from "@repo/database/sync/tables";
@@ -55,7 +56,11 @@ export const repositoryPullRequestMovedRead = bindLiveRead(REPOSITORY_PULL_REQUE
     const read = yield* pullRequestNumberOf([number]);
 
     if (read === undefined) return yield* Effect.fail(HOSTED_REFUSAL.INVALID_REQUEST);
-    const { repositoryId } = yield* reachedRepository(userId, { workspaceId, repository });
+
+    const { repositoryId } = yield* reachedRepository(yield* memberDb(userId), {
+      workspaceId,
+      repository,
+    });
 
     return { repositoryId: String(repositoryId ?? NO_REPOSITORY_ID) };
   }),

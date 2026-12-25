@@ -1,4 +1,5 @@
 import type { DatabaseServices, StoreFailure } from "@repo/database/core/query";
+import { memberDb } from "@repo/database/core/scoped-db";
 import {
   type AgentPullRequestRow,
   readAgentPullRequests,
@@ -868,11 +869,13 @@ const writeEvidence = /* @__PURE__ */ Effect.fn("web/writeEvidence")(function* (
 
   if (Option.isNone(read.success)) return evidenceRejected(EVIDENCE_WORDS.NO_PULL_REQUEST);
 
+  const db = yield* memberDb(target.userId);
+
   const linked = yield* Effect.result(
     Effect.tapError(
       agent.taskId === null
-        ? readAgentPullRequests(target.userId, agent.id)
-        : readTaskPullRequests(target.userId, agent.taskId),
+        ? readAgentPullRequests(db, agent.id)
+        : readTaskPullRequests(db, agent.taskId),
       logStoreFailure,
     ),
   );

@@ -3,6 +3,7 @@ import { randomUUID } from "node:crypto";
 import { it } from "@effect/vitest";
 import type { LiveStatement } from "@repo/database/core/live-statement";
 import { Database, type DatabaseServices } from "@repo/database/core/query";
+import { memberDb } from "@repo/database/core/scoped-db";
 import { upsertBrowserTab } from "@repo/database/models/agent-browser-tabs";
 import { createAgent } from "@repo/database/models/agent-store";
 import { recordRepositoryReads } from "@repo/database/models/github-repository-reads";
@@ -69,13 +70,13 @@ const keepReadingToken = (userId: string) =>
     const now = yield* DateTime.nowAsDate;
     const sealedToken = `sealed-${randomUUID()}`;
     yield* saveGitHubToken(
-      userId,
+      yield* memberDb(userId),
       { keyVersion: 1, sealedDataKey: "sealed-key", sealedToken },
       { hint: "fixture…abcd", githubUserId: "4242", githubLogin: "octo-member", expiresAt: null },
       now,
     );
     yield* recordRepositoryReads(
-      userId,
+      yield* memberDb(userId),
       sealedToken,
       [{ repository: TOKEN_REPOSITORY, readable: true }],
       now,

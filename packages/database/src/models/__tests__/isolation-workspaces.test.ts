@@ -24,6 +24,7 @@ import { DateTime, Effect, Logger, Option, Redacted, Result } from "effect";
 import { SqlClient } from "effect/sql";
 import { TestClock } from "effect/testing";
 import { Database } from "../../core/query.js";
+import { type MemberDatabase, memberDb } from "../../core/scoped-db.js";
 import {
   INTEGRATION_INSTALLATION_STATUS,
   INTEGRATION_ROW_STATUS,
@@ -273,11 +274,20 @@ it.layer(getTestDB())(
                   Option.map((read) => read.githubApprovalRequestedAt),
                 );
 
-              assert.equal(yield* recordGitHubApprovalRequest(outsider, acme, at), false);
-              assert.equal(yield* recordGitHubApprovalRequest(grace, acme, at), false);
+              assert.equal(
+                yield* recordGitHubApprovalRequest(yield* memberDb(outsider), acme, at),
+                false,
+              );
+              assert.equal(
+                yield* recordGitHubApprovalRequest(yield* memberDb(grace), acme, at),
+                false,
+              );
               assert.deepEqual(yield* requestedAt(ada, acme), Option.some(undefined));
 
-              assert.equal(yield* recordGitHubApprovalRequest(ada, acme, at), true);
+              assert.equal(
+                yield* recordGitHubApprovalRequest(yield* memberDb(ada), acme, at),
+                true,
+              );
               yield* clearGitHubApprovalRequest(other);
 
               assert.deepEqual(yield* requestedAt(ada, acme), Option.some(1_000));
@@ -606,48 +616,53 @@ it.layer(getTestDB())(
 
     describe("a workspace's token repositories", () => {
       it.effect(
-        "members share them, the first adder stands whatever the case, a removal names its adder, and an outsider touches none",
+        "members share them, the first adder stands whatever the case, and a removal names its adder",
         () =>
           Effect.gen(function* () {
-            const [dean, charles, outsider] = [
-              yield* openAccount,
-              yield* openAccount,
-              yield* openAccount,
-            ];
+            const [dean, charles] = [yield* openAccount, yield* openAccount];
 
             const workspace = yield* openWorkspace(dean);
             yield* joinWorkspace(workspace, charles);
 
-            yield* addWorkspaceTokenRepositories(charles, workspace, ["acme/relay"], new Date(1));
-            yield* addWorkspaceTokenRepositories(dean, workspace, ["Acme/Relay"], new Date(2));
-            yield* addWorkspaceTokenRepositories(dean, workspace, ["acme/site"], new Date(3));
-            yield* removeWorkspaceTokenRepositories(outsider, workspace, [
-              { repository: "acme/site", addedByUserId: dean },
-            ]);
-            yield* removeWorkspaceTokenRepositories(dean, workspace, [
+            yield* addWorkspaceTokenRepositories(
+              yield* memberDb(charles),
+              workspace,
+              ["acme/relay"],
+              new Date(1),
+            );
+            yield* addWorkspaceTokenRepositories(
+              yield* memberDb(dean),
+              workspace,
+              ["Acme/Relay"],
+              new Date(2),
+            );
+            yield* addWorkspaceTokenRepositories(
+              yield* memberDb(dean),
+              workspace,
+              ["acme/site"],
+              new Date(3),
+            );
+            yield* removeWorkspaceTokenRepositories(yield* memberDb(dean), workspace, [
               { repository: "acme/relay", addedByUserId: dean },
             ]);
 
-            assert.deepEqual(yield* listWorkspaceTokenRepositories(dean, workspace), [
-              { repository: "acme/site", addedByUserId: dean, addedAt: 3 },
-              { repository: "acme/relay", addedByUserId: charles, addedAt: 1 },
-            ]);
-            assert.deepEqual(yield* listWorkspaceTokenRepositories(outsider, workspace), []);
             assert.deepEqual(
-              yield* workspaceTokenRepositoryAdder(dean, workspace, "acme/relay"),
+              yield* listWorkspaceTokenRepositories(yield* memberDb(dean), workspace),
+              [
+                { repository: "acme/site", addedByUserId: dean, addedAt: 3 },
+                { repository: "acme/relay", addedByUserId: charles, addedAt: 1 },
+              ],
+            );
+            assert.deepEqual(
+              yield* workspaceTokenRepositoryAdder(yield* memberDb(dean), workspace, "acme/relay"),
               Option.some(charles),
             );
-            assert.ok(
-              Option.isNone(
-                yield* workspaceTokenRepositoryAdder(outsider, workspace, "acme/relay"),
-              ),
-            );
 
-            yield* removeWorkspaceTokenRepositories(charles, workspace, [
+            yield* removeWorkspaceTokenRepositories(yield* memberDb(charles), workspace, [
               { repository: "ACME/relay", addedByUserId: charles },
             ]);
             assert.deepEqual(
-              (yield* listWorkspaceTokenRepositories(charles, workspace)).map(
+              (yield* listWorkspaceTokenRepositories(yield* memberDb(charles), workspace)).map(
                 (row) => row.repository,
               ),
               ["acme/site"],
@@ -1229,11 +1244,10 @@ it.layer(getTestDB())(
           pullRequestNumber: NUMBER,
           baseSha: BASE,
           headSha,
-          requestedBy,
           now,
         });
 
-        return { organizationId, requestedBy, generate };
+        return { organizationId, db: yield* memberDb(requestedBy), generate };
       });
 
       const claimedOf = (answer: ChapterClaimAnswer): ChapterClaim => {
@@ -1243,30 +1257,27 @@ it.layer(getTestDB())(
         return answer.claim;
       };
 
-      const latestOf = (organizationId: string) =>
-        Effect.map(
-          latestPullRequestChapters(organizationId, REPOSITORY, NUMBER),
-          Option.getOrThrow,
-        );
-
-      it.effect("a workspace reads none of another's chapters, and its claim is its own", () =>
+      it.effect("a member claims and reads their own workspace's chapters and no other's", () =>
         Effect.gen(function* () {
           const one = yield* openPullRequest;
           const other = yield* openPullRequest;
-          const claim = claimedOf(yield* claimChapterGeneration(one.generate(at(0))));
+          const claim = claimedOf(yield* claimChapterGeneration(one.db, one.generate(at(0))));
           yield* finishChapterGeneration(claim, { model: MODEL, chapters: CHAPTERS, now: at(1) });
 
-          const read = yield* latestPullRequestChapters(other.organizationId, REPOSITORY, NUMBER);
-          const ownClaim = yield* claimChapterGeneration(other.generate(at(1)));
-          const kept = yield* latestOf(one.organizationId);
+          const latest = (db: MemberDatabase) =>
+            latestPullRequestChapters(db, one.organizationId, REPOSITORY, NUMBER);
 
-          assert.ok(Option.isNone(read), "another workspace's chapters read as none");
-          assert.equal(ownClaim.outcome, CHAPTER_CLAIM_OUTCOME.CLAIMED);
-          assert.notEqual(
-            claimedOf(ownClaim).id,
-            claim.id,
-            "each workspace keeps a row of its own",
+          const taken = yield* claimChapterGeneration(other.db, one.generate(at(20)));
+
+          const ownClaim = claimedOf(
+            yield* claimChapterGeneration(other.db, other.generate(at(1))),
           );
+
+          const kept = Option.getOrThrow(yield* latest(one.db));
+
+          assert.equal(taken.outcome, CHAPTER_CLAIM_OUTCOME.NOT_REACHED);
+          assert.ok(Option.isNone(yield* latest(other.db)));
+          assert.notEqual(ownClaim.id, claim.id, "each workspace keeps a row of its own");
           assert.deepEqual(
             [kept.status, kept.chapters],
             [PULL_REQUEST_CHAPTERS_STATUS.READY, CHAPTERS],

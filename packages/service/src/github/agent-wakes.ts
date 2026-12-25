@@ -893,7 +893,10 @@ function outsideWordsFor(
 
   if (byId === undefined) return Effect.succeed(true);
 
-  return Effect.map(linkedGitHubUserIds(userId), (linked) => !linked.includes(byId));
+  return Effect.map(
+    Effect.flatMap(memberDb(userId), linkedGitHubUserIds),
+    (linked) => !linked.includes(byId),
+  );
 }
 
 function inlineCommentsOf(
@@ -1305,27 +1308,30 @@ function openPullRequestOn(
   StoreFailure,
   DatabaseServices
 > {
-  return Effect.map(readAgentPullRequests(owned.userId, owned.agent.id), (rows) => {
-    const repo = wake.repository.toLowerCase();
+  return Effect.map(
+    Effect.flatMap(memberDb(owned.userId), (db) => readAgentPullRequests(db, owned.agent.id)),
+    (rows) => {
+      const repo = wake.repository.toLowerCase();
 
-    const candidates = rows.filter(
-      ({ repository, headBranch, pullRequest }) =>
-        repository.toLowerCase() === repo &&
-        wake.branches.includes(headBranch) &&
-        pullRequest.headSha === wake.sha &&
-        (pullRequest.state === PULL_REQUEST_STATE.OPEN ||
-          pullRequest.state === PULL_REQUEST_STATE.DRAFT),
-    );
+      const candidates = rows.filter(
+        ({ repository, headBranch, pullRequest }) =>
+          repository.toLowerCase() === repo &&
+          wake.branches.includes(headBranch) &&
+          pullRequest.headSha === wake.sha &&
+          (pullRequest.state === PULL_REQUEST_STATE.OPEN ||
+            pullRequest.state === PULL_REQUEST_STATE.DRAFT),
+      );
 
-    const row =
-      candidates.find(({ pullRequest }) => pullRequest.number === wake.pullRequest) ??
-      candidates[0];
+      const row =
+        candidates.find(({ pullRequest }) => pullRequest.number === wake.pullRequest) ??
+        candidates[0];
 
-    return Option.map(Option.fromUndefinedOr(row), ({ pullRequest }) => ({
-      number: pullRequest.number,
-      url: pullRequest.url,
-    }));
-  });
+      return Option.map(Option.fromUndefinedOr(row), ({ pullRequest }) => ({
+        number: pullRequest.number,
+        url: pullRequest.url,
+      }));
+    },
+  );
 }
 
 function redPullRequestText(
@@ -1517,7 +1523,9 @@ function pullRequestNumberOf(
 ): Effect.Effect<number | undefined, never, DatabaseServices> {
   if (wake.pullRequest !== undefined) return Effect.succeed(wake.pullRequest);
 
-  return readAgentPullRequests(told.userId, told.agent.id).pipe(
+  return Effect.flatMap(memberDb(told.userId), (db) =>
+    readAgentPullRequests(db, told.agent.id),
+  ).pipe(
     Effect.map((rows) => {
       const repo = told.on.repository.toLowerCase();
 

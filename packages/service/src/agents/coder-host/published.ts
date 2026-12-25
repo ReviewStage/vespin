@@ -1,4 +1,5 @@
 import type { DatabaseServices, StoreFailure } from "@repo/database/core/query";
+import { memberDb } from "@repo/database/core/scoped-db";
 import {
   type AgentPullRequestPublished,
   type AgentPullRequestRead,
@@ -302,7 +303,9 @@ const recordRepository = (
     const lowered = repository.toLowerCase();
     const current = found.stored?.number;
 
-    const known = (yield* readAgentPullRequests(userId, agent.id)).filter(
+    const db = yield* memberDb(userId);
+
+    const known = (yield* readAgentPullRequests(db, agent.id)).filter(
       (row) => row.repository.toLowerCase() === lowered,
     );
 
@@ -324,7 +327,7 @@ const recordRepository = (
 
     const firstMerged = yield* Effect.flatMap(SqlClient.SqlClient, (client) =>
       client.withTransaction(
-        Effect.tap(recordAgentPullRequests(userId, agent.id, recorded), () =>
+        Effect.tap(recordAgentPullRequests(db, agent.id, recorded), () =>
           linkNewPullRequests(agent, fresh),
         ),
       ),

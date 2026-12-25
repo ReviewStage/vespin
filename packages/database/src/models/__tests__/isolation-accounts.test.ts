@@ -21,6 +21,7 @@ import { eq } from "drizzle-orm";
 import { Clock, DateTime, Duration, Effect, Option, Redacted } from "effect";
 import { TestClock } from "effect/testing";
 import { Database, type DatabaseServices, type StoreFailure } from "../../core/query.js";
+import { memberDb } from "../../core/scoped-db.js";
 import { LATER_SUBJECT } from "../../later-vocabulary.js";
 import { accountSoundChoice } from "../../schemas/account-sound.js";
 import { accountViewChoice } from "../../schemas/account-view-choice.js";
@@ -1317,20 +1318,26 @@ it.layer(getTestDB())("one account's own rows, which no other account reads or w
     it.effect("an intent is claimed by its own account as often as asked, never by another", () =>
       Effect.gen(function* () {
         const { owner, other } = yield* openAccounts;
-        const intent = yield* openGitHubConnectIntent(owner);
+        const intent = yield* openGitHubConnectIntent(yield* memberDb(owner));
 
         assert.equal(
-          yield* claimGitHubConnectIntent(intent, other),
-          GITHUB_CONNECT_CLAIM.OTHER_ACCOUNT,
-        );
-        assert.equal(yield* claimGitHubConnectIntent(intent, owner), GITHUB_CONNECT_CLAIM.CLAIMED);
-        assert.equal(yield* claimGitHubConnectIntent(intent, owner), GITHUB_CONNECT_CLAIM.CLAIMED);
-        assert.equal(
-          yield* claimGitHubConnectIntent(intent, other),
+          yield* claimGitHubConnectIntent(yield* memberDb(other), intent),
           GITHUB_CONNECT_CLAIM.OTHER_ACCOUNT,
         );
         assert.equal(
-          yield* claimGitHubConnectIntent("never-minted", owner),
+          yield* claimGitHubConnectIntent(yield* memberDb(owner), intent),
+          GITHUB_CONNECT_CLAIM.CLAIMED,
+        );
+        assert.equal(
+          yield* claimGitHubConnectIntent(yield* memberDb(owner), intent),
+          GITHUB_CONNECT_CLAIM.CLAIMED,
+        );
+        assert.equal(
+          yield* claimGitHubConnectIntent(yield* memberDb(other), intent),
+          GITHUB_CONNECT_CLAIM.OTHER_ACCOUNT,
+        );
+        assert.equal(
+          yield* claimGitHubConnectIntent(yield* memberDb(owner), "never-minted"),
           GITHUB_CONNECT_CLAIM.EXPIRED,
         );
       }),
@@ -1340,12 +1347,21 @@ it.layer(getTestDB())("one account's own rows, which no other account reads or w
       Effect.gen(function* () {
         const { owner, other } = yield* openAccounts;
         yield* linkProvider(other, "google");
-        assert.deepEqual(yield* githubConnection(owner), { connected: false, login: null });
+        assert.deepEqual(yield* githubConnection(yield* memberDb(owner)), {
+          connected: false,
+          login: null,
+        });
 
         yield* linkProvider(owner, "github");
 
-        assert.deepEqual(yield* githubConnection(owner), { connected: true, login: null });
-        assert.deepEqual(yield* githubConnection(other), { connected: false, login: null });
+        assert.deepEqual(yield* githubConnection(yield* memberDb(owner)), {
+          connected: true,
+          login: null,
+        });
+        assert.deepEqual(yield* githubConnection(yield* memberDb(other)), {
+          connected: false,
+          login: null,
+        });
       }),
     );
   });
@@ -1364,18 +1380,28 @@ it.layer(getTestDB())("one account's own rows, which no other account reads or w
       () =>
         Effect.gen(function* () {
           const { owner, other } = yield* openAccounts;
-          yield* saveGitHubToken(owner, sealed("first"), FACTS, new Date(1));
-          yield* saveGitHubToken(owner, sealed("second"), FACTS, new Date(2));
+          yield* saveGitHubToken(yield* memberDb(owner), sealed("first"), FACTS, new Date(1));
+          yield* saveGitHubToken(yield* memberDb(owner), sealed("second"), FACTS, new Date(2));
 
-          yield* setGitHubTokenStatus(owner, "first", GITHUB_TOKEN_STATUS.INVALID, new Date(3));
-          const afterStale = yield* readGitHubTokenRow(owner);
-          yield* setGitHubTokenStatus(owner, "second", GITHUB_TOKEN_STATUS.INVALID, new Date(4));
-          const afterCurrent = yield* readGitHubTokenRow(owner);
+          yield* setGitHubTokenStatus(
+            yield* memberDb(owner),
+            "first",
+            GITHUB_TOKEN_STATUS.INVALID,
+            new Date(3),
+          );
+          const afterStale = yield* readGitHubTokenRow(yield* memberDb(owner));
+          yield* setGitHubTokenStatus(
+            yield* memberDb(owner),
+            "second",
+            GITHUB_TOKEN_STATUS.INVALID,
+            new Date(4),
+          );
+          const afterCurrent = yield* readGitHubTokenRow(yield* memberDb(owner));
 
           assert.equal(afterStale?.sealedToken, "second");
           assert.equal(afterStale?.status, GITHUB_TOKEN_STATUS.VERIFIED);
           assert.equal(afterCurrent?.status, GITHUB_TOKEN_STATUS.INVALID);
-          assert.equal(yield* readGitHubTokenRow(other), undefined);
+          assert.equal(yield* readGitHubTokenRow(yield* memberDb(other)), undefined);
         }),
     );
 

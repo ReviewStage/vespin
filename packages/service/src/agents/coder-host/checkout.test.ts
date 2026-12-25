@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { it } from "@effect/vitest";
+import { memberDb } from "@repo/database/core/scoped-db";
 import { writeAccountPreferences } from "@repo/database/models/account-store";
 import {
   type Agent,
@@ -366,7 +367,7 @@ it.layer(getTestDB())("a coding agent's checkout", (it) => {
           agentGitHubCredential(repoLessTarget, repoLessAgent, GIT_CREDENTIAL_ACCESS.WRITE),
           Effect.andThen(
             setAppRepositoriesChecked(
-              repoTarget.userId,
+              yield* memberDb(repoTarget.userId),
               workspaceId,
               [
                 {

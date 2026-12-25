@@ -1,4 +1,5 @@
 import { randomUUID } from "node:crypto";
+import { memberDb } from "@repo/database/core/scoped-db";
 import { type AgentWithoutText, hasRepository } from "@repo/database/models/agent-store";
 import {
   type BaseDriveWorkspace,
@@ -155,7 +156,11 @@ export const connectedRepositories = (workspace: BaseDriveWorkspace) =>
     );
 
     const seen = new Set(installed.map((each) => workspaceFolderOf(each.fullName)));
-    const added = yield* listWorkspaceTokenRepositories(workspace.userId, workspace.workspaceId);
+
+    const added = yield* listWorkspaceTokenRepositories(
+      yield* memberDb(workspace.userId),
+      workspace.workspaceId,
+    );
 
     const onTokens = added
       .filter((row) => !seen.has(workspaceFolderOf(row.repository)))

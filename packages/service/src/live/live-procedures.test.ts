@@ -3056,15 +3056,16 @@ it.layer(getTestDB())("a pull request's chapters' live read", (it) => {
           headSha: string,
           at: number,
         ) =>
-          claimChapterGeneration({
-            organizationId,
-            repository: RELAY_FULL_NAME,
-            pullRequestNumber: 7,
-            baseSha: "ba5e000",
-            headSha,
-            requestedBy,
-            now: new Date(at),
-          });
+          Effect.flatMap(memberDb(requestedBy), (db) =>
+            claimChapterGeneration(db, {
+              organizationId,
+              repository: RELAY_FULL_NAME,
+              pullRequestNumber: 7,
+              baseSha: "ba5e000",
+              headSha,
+              now: new Date(at),
+            }),
+          );
 
         yield* claimed(task.workspaceId, owner, "c0ffee1", 1_000);
         yield* claimed(yield* openWorkspace(stranger), stranger, "dec0de2", 2_000);

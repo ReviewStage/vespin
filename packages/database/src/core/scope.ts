@@ -37,8 +37,11 @@ import type {
 } from "../schemas/device-agent.js";
 import type { hostSandboxTable } from "../schemas/host-sandbox.js";
 import { inboxItem } from "../schemas/inbox.js";
+import type { pullRequestChapters } from "../schemas/pull-request-chapters.js";
 import { task } from "../schemas/task.js";
 import { taskPageVersion } from "../schemas/task-page.js";
+import type { workspaceRepository } from "../schemas/workspace-repository.js";
+import type { workspaceTokenRepository } from "../schemas/workspace-token-repository.js";
 import { queryBuilder } from "./query.js";
 
 type AgentViewer = Extract<Viewer, { readonly _tag: "Agent" }>;
@@ -179,6 +182,19 @@ export function workspaceScope(viewer: Viewer, organizationId: string | SQLWrapp
     viewer,
     (userId) => workspaceReachableBy(userId, organizationId),
     ({ scope }) => withinTaskWorkspace(scope, organizationId),
+  );
+}
+
+type RepositoryRow =
+  | typeof pullRequestChapters
+  | typeof workspaceRepository
+  | typeof workspaceTokenRepository;
+
+export function repositoryScope(viewer: Viewer, row: RepositoryRow): SQL {
+  return scopeOf(
+    viewer,
+    (userId) => workspaceReachableBy(userId, row.organizationId),
+    () => REACHES_NOTHING,
   );
 }
 

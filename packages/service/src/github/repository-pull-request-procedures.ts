@@ -30,19 +30,19 @@ export function repositoryPullRequestProcedures(seams: RepositoryPullRequestProc
 
   return {
     pullRequest: signedIn.pullRequest.effect(function* ({ input, context }) {
-      return publishedOf(yield* reachedPullRequest(context.userId, input));
+      return publishedOf(yield* reachedPullRequest(context.db, input));
     }),
     action: signedIn.action.effect(function* ({ input, context }) {
-      return yield* actionOn(context.userId, input.query, input.body);
+      return yield* actionOn(context.db, input.query, input.body);
     }),
     viewed: signedIn.viewed.effect(function* ({ input, context }) {
-      return yield* viewedOf(context.userId, input);
+      return yield* viewedOf(context.db, input);
     }),
     changes: signedIn.changes.effect(function* ({ input, context }) {
-      return yield* changesOf(yield* reachedPullRequest(context.userId, input));
+      return yield* changesOf(yield* reachedPullRequest(context.db, input));
     }),
     reviewOptions: signedIn.reviewOptions.effect(function* ({ input, context }) {
-      const { bearer, access, subject } = yield* reachedRepository(context.userId, input);
+      const { bearer, access, subject } = yield* reachedRepository(context.db, input);
 
       return yield* githubReadRefusal(
         pullRequestReviewOptions(bearer, subject.repository).pipe(markRefusedToken(access)),
@@ -53,27 +53,27 @@ export function repositoryPullRequestProcedures(seams: RepositoryPullRequestProc
       );
     }),
     overviewPullRequest: signedIn.overviewPullRequest.effect(function* ({ input, context }) {
-      const reached = yield* reachedOverview(context.userId, input);
+      const reached = yield* reachedOverview(context.db, input);
 
-      return yield* overviewOf(reached, context.userId, overviewPullRequestRead);
+      return yield* overviewOf(reached, context.db, overviewPullRequestRead);
     }),
     overviewChecks: signedIn.overviewChecks.effect(function* ({ input, context }) {
-      const reached = yield* reachedOverview(context.userId, input);
+      const reached = yield* reachedOverview(context.db, input);
 
-      return yield* overviewOf(reached, context.userId, overviewChecksRead);
+      return yield* overviewOf(reached, context.db, overviewChecksRead);
     }),
     overviewConversation: signedIn.overviewConversation.effect(function* ({ input, context }) {
       const { page, cursor, ...query } = input;
-      const reached = yield* reachedOverview(context.userId, query);
+      const reached = yield* reachedOverview(context.db, query);
       const paging = page === undefined ? undefined : { page, cursor };
 
-      return yield* overviewOf(reached, context.userId, (bearer, subject, pullRequest, userId) =>
+      return yield* overviewOf(reached, context.db, (bearer, subject, pullRequest, userId) =>
         overviewConversationRead(bearer, subject, pullRequest, userId, paging),
       );
     }),
     editHistory: signedIn.editHistory.effect(function* ({ input, context }) {
       const { subject: edited, ...query } = input;
-      const { bearer, access, subject } = yield* reachedRepository(context.userId, query);
+      const { bearer, access, subject } = yield* reachedRepository(context.db, query);
 
       return yield* githubReadRefusal(
         pullRequestEditHistory(bearer, subject.repository, query.number, edited).pipe(

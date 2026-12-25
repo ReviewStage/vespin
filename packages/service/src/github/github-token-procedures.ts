@@ -1,3 +1,4 @@
+import type { MemberDatabase } from "@repo/database/core/scoped-db";
 import {
   type GitHubTokenRow,
   readGitHubTokenRow,
@@ -74,27 +75,27 @@ function summaryOf(userId: string, ring: KeyRing, row: GitHubTokenRow): GitHubTo
 }
 
 const tokenAnswer = /* @__PURE__ */ Effect.fnUntraced(function* (
-  userId: string,
+  db: MemberDatabase,
   ring: KeyRing,
   rejected?: GitHubTokenRejection,
 ) {
-  const row = yield* hostedStoreOrUnavailable(readGitHubTokenRow(userId));
+  const row = yield* hostedStoreOrUnavailable(readGitHubTokenRow(db));
 
   return {
-    token: row === undefined ? null : summaryOf(userId, ring, row),
+    token: row === undefined ? null : summaryOf(db.userId, ring, row),
     ...(rejected === undefined ? undefined : { rejected }),
   } satisfies GitHubTokenAnswer;
 });
 
 const rejectedToken = /* @__PURE__ */ Effect.fnUntraced(function* (
-  userId: string,
+  db: MemberDatabase,
   ring: KeyRing,
   rejection: GitHubTokenRejection,
 ) {
   yield* Effect.logWarning("a GitHub token was rejected", { rejection });
-  yield* recordServerEvent(SERVER_EVENT.GITHUB_TOKEN_REJECT, { userId }, { rejection });
+  yield* recordServerEvent(SERVER_EVENT.GITHUB_TOKEN_REJECT, { userId: db.userId }, { rejection });
 
-  return yield* tokenAnswer(userId, ring, rejection);
+  return yield* tokenAnswer(db, ring, rejection);
 });
 
 export function githubTokenProcedures(seams: GitHubTokenProcedureSeams) {
@@ -106,34 +107,34 @@ export function githubTokenProcedures(seams: GitHubTokenProcedureSeams) {
 
   return {
     read: held.read.effect(function* ({ context }) {
-      return yield* tokenAnswer(context.userId, context.ring);
+      return yield* tokenAnswer(context.db, context.ring);
     }),
 
     save: held.save.effect(function* ({ context, input }) {
-      const { userId, ring } = context;
+      const { db, userId, ring } = context;
       const token = Redacted.make(input.token);
 
       if (!(yield* brake.check(userId))) {
-        return yield* rejectedToken(userId, ring, GITHUB_TOKEN_REJECTION.TOO_MANY_TRIES);
+        return yield* rejectedToken(db, ring, GITHUB_TOKEN_REJECTION.TOO_MANY_TRIES);
       }
 
       const checked = yield* checkGitHubToken(token);
 
-      if (Result.isFailure(checked)) return yield* rejectedToken(userId, ring, checked.failure);
+      if (Result.isFailure(checked)) return yield* rejectedToken(db, ring, checked.failure);
       const now = yield* DateTime.nowAsDate;
       const facts = { hint: tokenHint(token), ...checked.success };
       yield* hostedStoreOrUnavailable(
-        saveGitHubToken(userId, sealGitHubToken(ring, userId, token), facts, now),
+        saveGitHubToken(db, sealGitHubToken(ring, userId, token), facts, now),
       );
       yield* recordServerEvent(SERVER_EVENT.GITHUB_TOKEN_SAVE, { userId }, {});
 
-      return yield* tokenAnswer(userId, ring);
+      return yield* tokenAnswer(db, ring);
     }),
 
     remove: held.remove.effect(function* ({ context }) {
-      yield* hostedStoreOrUnavailable(removeGitHubToken(context.userId));
+      yield* hostedStoreOrUnavailable(removeGitHubToken(context.db));
 
-      return yield* tokenAnswer(context.userId, context.ring);
+      return yield* tokenAnswer(context.db, context.ring);
     }),
   };
 }
