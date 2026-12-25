@@ -90,6 +90,7 @@ import {
   reopenedOf,
   sandboxErrorOfClaimed,
   settledSandboxName,
+  snapshotTakingStands,
   startSnapshotReleased,
   withRecordedSandbox,
 } from "../agent-sandbox-open.js";
@@ -982,6 +983,10 @@ function lifecycleOver(
       const up = yield* Effect.provideContext(agentSandboxOf(api, sessionId), context);
 
       if (up?.state.kind !== SANDBOX_KNOWN.UP || up.state.running === undefined) {
+        return yield* new SandboxUnavailable({});
+      }
+
+      if (yield* Effect.provideContext(snapshotTakingStands(api, sessionId), context)) {
         return yield* new SandboxUnavailable({});
       }
 

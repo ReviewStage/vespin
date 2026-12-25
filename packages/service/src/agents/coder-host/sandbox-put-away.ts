@@ -7,6 +7,7 @@ import {
   pausedAgentSandboxesUnused,
 } from "@repo/database/models/agent-sandboxes";
 import {
+  recordSessionSandboxPaused,
   type TakingSessionSandbox,
   takingSessionSandboxes,
 } from "@repo/database/models/agent-session-sandboxes";
@@ -21,10 +22,11 @@ import {
   type SandboxService,
 } from "@repo/sandbox";
 import { SANDBOX_PROVIDER_KEYS, type SandboxProviderKey } from "@repo/wire";
-import { Array as Arr, Clock, Duration, Effect, Exit, Option, Scope } from "effect";
+import { Array as Arr, Clock, DateTime, Duration, Effect, Exit, Option, Scope } from "effect";
 import { afterResponse } from "../../http/after-response.js";
 import { MAINTENANCE_SWEEP } from "../../maintenance/maintenance-bounds.js";
 import {
+  pausedSandboxResumedForSave,
   pausedSandboxSaveStarted,
   putAwayDeleteRetried,
   putAwayResumed,
@@ -111,17 +113,37 @@ const putAwayClaimed = (api: SandboxService, claimed: ClaimedSandbox, bounds: Sw
     return yield* sandboxPutAwayClaimed(claimed.sandbox);
   });
 
+const savePutOff = (sandbox: IdleAgentSandbox, unusedSince: Date) =>
+  Effect.gen(function* () {
+    const at = yield* DateTime.nowAsDate;
+    const row = yield* agentSandboxRelease(sandbox.sandboxName);
+
+    if (Option.isNone(row) || row.value.usedAt > unusedSince) return;
+    yield* recordSessionSandboxPaused(sandbox.sessionId, sandbox.sandboxName, at);
+  }).pipe(
+    Effect.catch((failure) =>
+      Effect.logWarning(`an unsaved sandbox kept its place in the queue: ${failure._tag}`),
+    ),
+  );
+
 const saveStartedClaimed = (api: SandboxService, { sandbox }: ClaimedSandbox, unusedSince: Date) =>
   Effect.gen(function* () {
     const stillUnused = stillIdle(sandbox, unusedSince);
 
     if (!(yield* stillUnused)) return false;
-    const runner = yield* pausedRunnerRetired(sandbox);
 
-    if (Option.isNone(runner)) return false;
+    const resumed = yield* pausedRunnerRetired(sandbox, (command) =>
+      pausedSandboxResumedForSave(api, sandbox, command, stillUnused),
+    );
 
-    return yield* pausedSandboxSaveStarted(api, sandbox, runner.value, stillUnused);
-  });
+    if (resumed === undefined) return false;
+
+    return yield* pausedSandboxSaveStarted(api, sandbox, resumed);
+  }).pipe(
+    Effect.onExit((exit) =>
+      Exit.isSuccess(exit) && exit.value ? Effect.void : savePutOff(sandbox, unusedSince),
+    ),
+  );
 
 const settledBefore = <S extends LeasedSandbox, E extends { readonly _tag: string }, R>(
   claimed: ClaimedSandbox<S>,

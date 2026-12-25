@@ -21,6 +21,7 @@ import {
   releaseAgentRunnerLease,
 } from "@repo/database/models/agent-runner-lease";
 import { readAgentRunnerRecord } from "@repo/database/models/agent-runner-record";
+import { pausedAgentSandboxesUnused } from "@repo/database/models/agent-sandboxes";
 import {
   sessionSandboxOf,
   sessionSnapshotTakingOf,
@@ -4037,7 +4038,18 @@ it.layer(SUITE)("a coding agent's sessions on Claude Code", (it) => {
     assert.deepEqual([standing(), tempRuns()], [[SANDBOX_STATUS.STOPPED], []]);
     yield* TestClock.adjust(Duration.hours(2));
 
-    return { agent, placed, sandboxes, swept, messaged, snapshotNow, standing, alive, tempRuns };
+    return {
+      userId,
+      agent,
+      placed,
+      sandboxes,
+      swept,
+      messaged,
+      snapshotNow,
+      standing,
+      alive,
+      tempRuns,
+    };
   });
 
   it.effect(
@@ -4123,6 +4135,88 @@ it.layer(SUITE)("a coding agent's sessions on Claude Code", (it) => {
         });
         assert.ok(at.placed.goneSnapshots.has(failed));
         assert.deepEqual(at.tempRuns(), [TEMP_RUN.PACKED, TEMP_RUN.THAWED, TEMP_RUN.PACKED]);
+      }),
+  );
+
+  it.effect(
+    "a paused sandbox that cannot be reached to save keeps its runner, which takes the next message alone",
+    () =>
+      Effect.gen(function* () {
+        const at = yield* pausedADay;
+        const { name } = at.placed.sandboxes[0] ?? assert.fail("no sandbox was made");
+        const routing = readAgentRouting(at.userId, at.agent.id);
+        const { runnerTokenHash: bearer } = Option.getOrThrow(yield* routing);
+        at.placed.unreadable.add(name);
+        yield* at.swept;
+        at.placed.unreadable.delete(name);
+        assert.ok(bearer !== null);
+        assert.equal(Option.getOrThrow(yield* routing).runnerTokenHash, bearer);
+        yield* at.messaged;
+
+        assert.deepEqual(
+          { standing: at.standing(), alive: at.alive(), launched: at.placed.commands.length },
+          { standing: [SANDBOX_STATUS.RUNNING], alive: [name], launched: 1 },
+        );
+      }),
+  );
+
+  it.effect(
+    "an open that cannot undo a save leaves it to the next open, which undoes it before the agent runs",
+    () =>
+      Effect.gen(function* () {
+        const at = yield* pausedADay;
+        yield* at.swept;
+        const failing = { left: 1 };
+
+        at.placed.hooks.runExit = (args) => {
+          if (!args.includes(TEMP_RUN.THAWED) || failing.left === 0) return 0;
+          failing.left -= 1;
+
+          return 1;
+        };
+
+        assert.ok(Exit.isFailure(yield* Effect.exit(at.messaged)));
+        yield* at.messaged;
+
+        assert.deepEqual(
+          { standing: at.standing(), alive: at.alive(), tempRuns: at.tempRuns() },
+          {
+            standing: [SANDBOX_STATUS.RUNNING],
+            alive: [at.placed.sandboxes[0]?.name],
+            tempRuns: [TEMP_RUN.PACKED, TEMP_RUN.THAWED, TEMP_RUN.THAWED],
+          },
+        );
+      }),
+  );
+
+  it.effect(
+    "a sandbox whose runner cannot be retired gives up its place among those to save for a day",
+    () =>
+      Effect.gen(function* () {
+        const at = yield* pausedADay;
+        const db = yield* Database;
+        yield* db.delete(turns).where(eq(turns.conversationId, at.agent.conversationId));
+
+        const due = Effect.gen(function* () {
+          const since = (yield* Clock.currentTimeMillis) - Duration.toMillis(Duration.days(1));
+
+          return yield* pausedAgentSandboxesUnused(
+            { provider: SANDBOX_PROVIDER.INSTABOX, namespace: "" },
+            new Date(since),
+            1,
+          );
+        });
+
+        const before = yield* due;
+        yield* at.swept;
+        const after = yield* due;
+        yield* TestClock.adjust(Duration.days(1));
+
+        assert.deepEqual(
+          [before, after, yield* due].map((each) => each.length),
+          [1, 0, 1],
+        );
+        assert.deepEqual([at.standing(), at.tempRuns()], [[SANDBOX_STATUS.STOPPED], []]);
       }),
   );
 
