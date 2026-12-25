@@ -1,4 +1,5 @@
 import type { DatabaseServices } from "@repo/database/core/query";
+import { memberDb } from "@repo/database/core/scoped-db";
 import {
   type Agent,
   listAgentsOnPullRequest,
@@ -359,9 +360,9 @@ const mentionTaskOf = Effect.fnUntraced(function* (
 ) {
   const id = calledId(userId, mentionKey(mention));
 
-  if (Option.isSome(yield* readTask(userId, id))) return id;
+  if (Option.isSome(yield* readTask(yield* memberDb(userId), id))) return id;
 
-  const made = yield* createTaskOnce(userId, {
+  const made = yield* createTaskOnce(yield* memberDb(userId), {
     id,
     organizationId,
     repository: mention.repository,

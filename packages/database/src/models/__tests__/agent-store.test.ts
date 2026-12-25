@@ -7,9 +7,11 @@ import {
   CHECK_SUMMARY,
   PULL_REQUEST_STATE,
 } from "@repo/features/agent-wire";
+import { Viewer } from "@repo/wire";
 import { count, eq, sql } from "drizzle-orm";
 import { Effect, Option } from "effect";
 import { Database } from "../../core/query.js";
+import { scopedDb } from "../../core/scoped-db.js";
 import { agentTable } from "../../schemas/agent.js";
 import { CONVERSATION_RUNTIME } from "../../storage-vocabulary.js";
 import {
@@ -31,6 +33,7 @@ import {
   listPublishedAgents,
   type NewAgent,
   readAgent,
+  readAgentBriefSizeOfConversation,
   readAgentOfConversation,
   renameAgent,
   updateAgentBranch,
@@ -212,6 +215,21 @@ it.layer(getTestDB())("the coding agents of an account's plans", (it) => {
           yield* readAgentOfConversation(teammate, agent.conversationId),
           Option.some(agent),
         );
+        const db = yield* Database;
+
+        const asRunner = (userId: string) =>
+          scopedDb(db).for(
+            Viewer.cases.Runner.make({ userId, conversationId: agent.conversationId }),
+          );
+
+        const { prompt, descriptionSnapshot, instructions: _instructions, ...withoutText } = agent;
+        assert.deepEqual(
+          yield* readAgentBriefSizeOfConversation(asRunner(teammate), agent.conversationId),
+          Option.some({
+            ...withoutText,
+            briefJsonBytes: Buffer.byteLength(JSON.stringify(prompt ?? descriptionSnapshot ?? "")),
+          }),
+        );
         const renamed = yield* renameAgent(teammate, agent.id, "Invite emails");
         assert.equal(Option.getOrUndefined(renamed)?.title, "Invite emails");
 
@@ -239,6 +257,10 @@ it.layer(getTestDB())("the coding agents of an account's plans", (it) => {
         assert.deepEqual(yield* readAgent(stranger, agent.id), Option.none());
         assert.deepEqual(
           yield* readAgentOfConversation(stranger, agent.conversationId),
+          Option.none(),
+        );
+        assert.deepEqual(
+          yield* readAgentBriefSizeOfConversation(asRunner(stranger), agent.conversationId),
           Option.none(),
         );
         assert.deepEqual(yield* renameAgent(stranger, agent.id, "Taken"), Option.none());

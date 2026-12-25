@@ -2,7 +2,7 @@ import {
   INSTALLED_SKILLS_READ,
   type InstalledSkillLiveRow,
   type InstalledSkillsLiveAnswer,
-  installedSkillsOfLiveRows,
+  installedSkillSummaryOf,
 } from "@repo/features/installed-skill-live";
 import {
   type InstalledSkillSummary,
@@ -14,6 +14,7 @@ import {
   type InstalledSkillRemovedView,
   type installedSkillWrittenViewSchema,
 } from "@repo/features/installed-skill-view";
+import { orderedLiveRows } from "@repo/features/live-read";
 import { type LIVE_READ, LIVE_SIGNED_OUT } from "@repo/features/live-wire";
 import { skillListFields } from "@repo/features/pending-skills-model";
 import type { SkillForm } from "@repo/features/skill-form";
@@ -96,7 +97,10 @@ export function heldInstalledSkills(
           endsFollow: (failure) => failure === INSTALLED_SKILL_CALL_FAILURE.NOT_FOUND,
           beside: () => undefined,
           draw: (rows) =>
-            installedSkillsOfLiveRows(rows.filter((row) => shownIn(workspaceId, row))),
+            orderedLiveRows(
+              INSTALLED_SKILLS_READ.parts.skills,
+              rows.filter((row) => shownIn(workspaceId, row)),
+            ).map(installedSkillSummaryOf),
           adopts: (row) => shownIn(workspaceId, row),
         },
         answers,

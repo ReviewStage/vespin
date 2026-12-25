@@ -1,4 +1,5 @@
 import { Database, queryBuilder } from "@repo/database/core/query";
+import type { MemberDatabase } from "@repo/database/core/scoped-db";
 import { InstantColumnSchema } from "@repo/database/models/columns";
 import { markThreadRead } from "@repo/database/models/thread-reads";
 import { agentVisibleTo } from "@repo/database/models/workspace-store";
@@ -288,15 +289,23 @@ const findUnreadThreads = SqlSchema.findAll({
 });
 
 export function markInboxAndThreadsRead(
-  userId: string,
+  db: MemberDatabase,
   workspaceId: string | undefined,
 ): InboxStoreEffect<{ readonly marked: number; readonly txid?: string }> {
   return Effect.gen(function* () {
-    const items = yield* markInboxRead(userId, workspaceId);
-    const threads = yield* findUnreadThreads({ userId, workspaceId: workspaceId ?? null });
+    const items = yield* markInboxRead(db, workspaceId);
+
+    const threads = yield* findUnreadThreads({
+      userId: db.userId,
+      workspaceId: workspaceId ?? null,
+    });
 
     const txids = yield* Effect.forEach(threads, ({ agentId, threadId, lastActiveAt }) =>
-      markThreadRead(userId, { agentId, kind: THREAD_KIND.MANAGER_CHAT, threadId }, lastActiveAt),
+      markThreadRead(
+        db.userId,
+        { agentId, kind: THREAD_KIND.MANAGER_CHAT, threadId },
+        lastActiveAt,
+      ),
     );
 
     const txid = items.txid ?? txids.findLast((id) => id !== undefined);

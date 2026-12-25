@@ -1,5 +1,5 @@
+import { AUTOMATION_PRESET, type AutomationPresetName } from "@repo/wire/automations";
 import { AGENT_TOOL } from "./agent-tools.js";
-import { AUTOMATION_PRESET, type AutomationPresetName } from "./automation-preset-name.js";
 import { SCHEDULE_PRESET } from "./automation-schedule.js";
 import {
   AUTOMATION_TARGET,
@@ -17,7 +17,7 @@ export {
   type AutomationPresetName,
   BUILT_IN_AUTOMATION,
   type StoredAutomationPreset,
-} from "./automation-preset-name.js";
+} from "@repo/wire/automations";
 
 type AutomationPresetTrigger =
   | { readonly kind: typeof AUTOMATION_TRIGGER.SCHEDULE; readonly cron: string }

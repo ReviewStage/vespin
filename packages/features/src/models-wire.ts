@@ -4,8 +4,8 @@ import {
   literalsReadingUnknown,
   optionalReadingUnknown,
 } from "@repo/wire";
+import { choiceTextSchema, type ModelChoice, modelChoiceSchema } from "@repo/wire/agents";
 import { Schema as EffectSchema } from "effect";
-import { AGENT_BOUNDS, contextWindowSchema } from "./agent-wire.js";
 import {
   DEVICE_KIND,
   DEVICE_PLATFORM,
@@ -13,6 +13,8 @@ import {
   DEVICE_SETUP_FAILURE_MAX_CHARS,
 } from "./device-agent-wire.js";
 import { countedNumber, wireUuidSchema } from "./service-wire.js";
+
+export { type ModelChoice, modelChoiceSchema };
 
 export const MODEL_PROVIDER = {
   ANTHROPIC: "anthropic",
@@ -88,11 +90,6 @@ export function standardModelIdOf(catalogId: string): string {
 
 export const modelProviderSchema = EffectSchema.Literals(Object.values(MODEL_PROVIDER));
 
-const choiceText = EffectSchema.Trim.check(
-  EffectSchema.isNonEmpty(),
-  EffectSchema.isMaxLength(AGENT_BOUNDS.MAX_CHOICE_CHARS),
-);
-
 const contextWindowsSchema = EffectSchema.Struct({
   standardTokens: countedNumber,
   longTokens: countedNumber,
@@ -103,11 +100,11 @@ const contextWindowsSchema = EffectSchema.Struct({
 export type ContextWindows = typeof contextWindowsSchema.Type;
 
 const catalogModelSchema = EffectSchema.Struct({
-  id: choiceText,
+  id: choiceTextSchema,
   name: EffectSchema.String,
   provider: itemKind(EffectSchema.Literals(Object.values(MODEL_PROVIDER))),
-  efforts: EffectSchema.Array(choiceText).check(EffectSchema.isMinLength(1)),
-  defaultEffort: EffectSchema.optionalKey(choiceText),
+  efforts: EffectSchema.Array(choiceTextSchema).check(EffectSchema.isMinLength(1)),
+  defaultEffort: EffectSchema.optionalKey(choiceTextSchema),
   contextWindows: EffectSchema.optionalKey(contextWindowsSchema),
   fastNotEnabled: EffectSchema.optionalKey(EffectSchema.Boolean),
   credentialMissing: EffectSchema.optionalKey(EffectSchema.Boolean),
@@ -169,14 +166,6 @@ export const modelsAnswerSchema = EffectSchema.Struct({
 });
 
 export type ModelsAnswer = typeof modelsAnswerSchema.Type;
-
-export const modelChoiceSchema = EffectSchema.Struct({
-  model: choiceText,
-  effort: choiceText,
-  contextWindow: EffectSchema.optionalKey(contextWindowSchema),
-});
-
-export type ModelChoice = typeof modelChoiceSchema.Type;
 
 export const agentDefaultWriteSchema = EffectSchema.Struct({
   agent: modelChoiceSchema,

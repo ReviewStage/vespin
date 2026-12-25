@@ -2,7 +2,7 @@ import { pathToFileURL } from "node:url";
 import { NodeRuntime, NodeServices } from "@effect/platform-node";
 import { sqlClientOverUrl } from "@repo/database/core/sql-client";
 import { PROVIDER_KEY_KIND } from "@repo/features/provider-key-wire";
-import { writeHostDevice } from "@repo/host/daemon";
+import { writeHostDevice } from "@repo/host/host-device-record";
 import { demoDatabaseUrl } from "@repo/service/demo/demo-database";
 import {
   DEMO_HOST,

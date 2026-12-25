@@ -46,7 +46,7 @@ import {
   callerAgent,
   orStoreRefusal,
 } from "../agents/agent-tools.js";
-import { agentAnswerReach, sharedAbroad } from "../agents/answer-reach.js";
+import { agentViewer, sharedAbroad } from "../agents/answer-reach.js";
 import type { InboxSandboxDoor } from "../agents/coder-host/inbox-image.js";
 import { MANAGER_SAID, writeManagerSaid } from "../agents/coder-host/manager-chat-row.js";
 import { chatAttachmentOf, storeSandboxMediaFile } from "../agents/coder-host/show-media.js";
@@ -664,7 +664,7 @@ export function runSendSlackMessage(
         agent.userId,
         agent.organizationId,
         written,
-        sharedAbroad(agentAnswerReach(agent)),
+        sharedAbroad(agentViewer(agent)),
       );
 
       const uploads = [...files.success.map((file) => file.upload), ...pages];

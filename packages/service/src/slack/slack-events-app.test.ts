@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { createHmac, randomBytes, randomUUID } from "node:crypto";
 import { it } from "@effect/vitest";
 import { Database } from "@repo/database/core/query";
+import { memberDb } from "@repo/database/core/scoped-db";
 import {
   createAgent,
   readAgentOfConversation,
@@ -1104,7 +1105,7 @@ it.layer(SUITE)("our Slack route", (it) => {
             }),
           );
 
-        const answers = Effect.map(readInboxItem(owner, item.id), (stored) =>
+        const answers = Effect.map(readInboxItem(yield* memberDb(owner), item.id), (stored) =>
           Option.getOrThrow(stored).item.thread?.flatMap((message) =>
             message.answers === undefined ? [] : [message.answers.choices],
           ),
@@ -1511,7 +1512,7 @@ it.layer(SUITE)("our Slack route", (it) => {
         const month = askButton(item.id, askId, { choice: "A month" });
 
         const askStatus = Effect.map(
-          readInboxItem(owner, item.id),
+          readInboxItem(yield* memberDb(owner), item.id),
           (stored) => Option.getOrThrow(stored).item.thread?.find((m) => m.ask)?.ask?.status,
         );
 
@@ -1579,7 +1580,7 @@ it.layer(SUITE)("our Slack route", (it) => {
           ).pipe(Effect.andThen(kept.run), Effect.andThen(kept.run));
         };
 
-        const answered = Effect.map(readInboxItem(owner, item.id), (stored) =>
+        const answered = Effect.map(readInboxItem(yield* memberDb(owner), item.id), (stored) =>
           Option.getOrThrow(stored).item.thread?.flatMap((m) =>
             m.answers === undefined ? [] : [m.answers],
           ),
@@ -1611,10 +1612,12 @@ it.layer(SUITE)("our Slack route", (it) => {
           keptNone.layer,
         ).pipe(Effect.andThen(keptNone.run), Effect.andThen(keptNone.run));
 
-        const noneAnswers = Effect.map(readInboxItem(none.owner, none.item.id), (stored) =>
-          Option.getOrThrow(stored).item.thread?.flatMap((m) =>
-            m.answers === undefined ? [] : [{ reply: m.answers.reply, steps: m.answers.steps }],
-          ),
+        const noneAnswers = Effect.map(
+          readInboxItem(yield* memberDb(none.owner), none.item.id),
+          (stored) =>
+            Option.getOrThrow(stored).item.thread?.flatMap((m) =>
+              m.answers === undefined ? [] : [{ reply: m.answers.reply, steps: m.answers.steps }],
+            ),
         );
 
         assert.deepEqual(yield* noneAnswers, [{ reply: INBOX_REPLY.NOT_DONE, steps: [] }]);
@@ -1670,7 +1673,7 @@ it.layer(SUITE)("our Slack route", (it) => {
           ).pipe(Effect.andThen(kept.run), Effect.andThen(kept.run));
         };
 
-        const answered = Effect.map(readInboxItem(owner, item.id), (stored) =>
+        const answered = Effect.map(readInboxItem(yield* memberDb(owner), item.id), (stored) =>
           Option.getOrThrow(stored).item.thread?.flatMap((m) =>
             m.answers === undefined ? [] : [{ reply: m.answers.reply, values: m.answers.values }],
           ),
@@ -1787,7 +1790,11 @@ it.layer(SUITE)("our Slack route", (it) => {
 
         assert.equal(startedAgent?.repository, "Acme/Relay");
         assert.deepEqual(others, []);
-        const made = Option.getOrThrow(yield* readTask(owner, startedAgent?.taskId ?? ""));
+
+        const made = Option.getOrThrow(
+          yield* readTask(yield* memberDb(owner), startedAgent?.taskId ?? ""),
+        );
+
         assert.deepEqual(
           {
             name: made.task.name,
@@ -2371,7 +2378,7 @@ it.layer(SUITE)("our Slack route", (it) => {
           .where(and(eq(inboxMessage.agentId, manager.id), isNotNull(inboxMessage.answers)));
 
         const editedBefore = calls.length;
-        yield* editInboxMessage(owner, {
+        yield* editInboxMessage(yield* memberDb(owner), {
           agentId: manager.id,
           messageId: answerRow?.id ?? "",
           text: "Team, for now.",
@@ -2813,7 +2820,9 @@ it.layer(SUITE)("our Slack route", (it) => {
           .from(inboxItem)
           .where(eq(inboxItem.agentId, agentId));
 
-        const answered = Option.getOrThrow(yield* readInboxItem(owner, asked?.id ?? ""));
+        const answered = Option.getOrThrow(
+          yield* readInboxItem(yield* memberDb(owner), asked?.id ?? ""),
+        );
 
         assert.deepEqual(
           answered.item.thread?.flatMap((message) =>
@@ -2824,7 +2833,7 @@ it.layer(SUITE)("our Slack route", (it) => {
 
         const hunterAnswer = answered.item.thread?.find((message) => message.answers !== undefined);
 
-        const ownerEdit = yield* editInboxMessage(owner, {
+        const ownerEdit = yield* editInboxMessage(yield* memberDb(owner), {
           agentId,
           messageId: hunterAnswer?.id ?? "",
           text: "Owner's words",
@@ -3483,7 +3492,7 @@ it.layer(SUITE)("our Slack route", (it) => {
 
         const memberReply = (id: string, text: string) =>
           Effect.gen(function* () {
-            yield* writeManagerChatMessage(owner, {
+            yield* writeManagerChatMessage(yield* memberDb(owner), {
               agentId: manager.id,
               id,
               clientKey: randomUUID(),

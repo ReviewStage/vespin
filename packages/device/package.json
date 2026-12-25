@@ -1,0 +1,36 @@
+{
+  "name": "@repo/device",
+  "version": "0.24.0",
+  "private": true,
+  "type": "module",
+  "description": "What runs on a member's own machine: the host daemon, its VMs and local agents, and the commands and host the desktop app runs there",
+  "exports": {
+    "./concerns": "./src/device-concerns.js",
+    "./daemon": "./src/daemon/index.js",
+    "./node": "./src/node/index.js",
+    "./smolvm": "./src/node/smolvm/smolvm-client.js"
+  },
+  "scripts": {
+    "generate:smolvm-api": "tsx scripts/generate-smolvm-api.ts",
+    "test:vitest": "tu-select-js vitest",
+    "typecheck": "tsc --project tsconfig.json"
+  },
+  "dependencies": {
+    "@effect/platform-node": "catalog:",
+    "@repo/agent-runner": "workspace:*",
+    "@repo/features": "workspace:*",
+    "@repo/gateway": "workspace:*",
+    "@repo/host": "workspace:*",
+    "@repo/runtime": "workspace:*",
+    "@repo/settings": "workspace:*",
+    "@repo/wire": "workspace:*",
+    "effect": "catalog:"
+  },
+  "devDependencies": {
+    "@cursor/sdk": "1.4.0",
+    "@effect/vitest": "catalog:",
+    "@types/node": "catalog:",
+    "typescript": "catalog:",
+    "vitest": "catalog:"
+  }
+}

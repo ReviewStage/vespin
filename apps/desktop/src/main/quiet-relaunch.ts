@@ -1,6 +1,6 @@
 import fs from "node:fs";
 import path from "node:path";
-import { jsonStateFile } from "@repo/host/node";
+import { jsonStateFile } from "@repo/device/node";
 import { text, wholeNumber } from "@repo/wire";
 
 const QUIET_RELAUNCH_FILE = "quiet-relaunch.json";

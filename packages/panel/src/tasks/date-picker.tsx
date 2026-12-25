@@ -36,8 +36,8 @@ import {
   SearchableMenu,
   SettingsRow,
   Stack,
-  TEXT_FIELD_TYPE,
   TextField,
+  TimePicker,
   useMinute,
 } from "@repo/ui";
 import { inputProblem } from "@repo/ui/reported-failure";
@@ -319,27 +319,6 @@ function dayWords(moment: DateWallMoment): string {
   return dateLabel({ start: moment.day });
 }
 
-function TimeField({
-  label,
-  time,
-  onChange,
-}: {
-  label: string;
-  time: string | undefined;
-  onChange: (time: string) => void;
-}): React.JSX.Element {
-  return (
-    <TextField
-      type={TEXT_FIELD_TYPE.TIME}
-      label={label}
-      value={time ?? ""}
-      onChange={(next) => {
-        if (next !== "") onChange(next);
-      }}
-    />
-  );
-}
-
 function openingWall(
   date: DateSpan | undefined,
   zone: string,
@@ -493,12 +472,15 @@ function DatePickerPanel({
   );
 
   const timeField = (which: DateEnd, moment: DateWallMoment) => (
-    <TimeField
-      label={
+    <TimePicker
+      size="sm"
+      aria-label={
         single ? WORDS.MOMENT_TIME : which === DATE_END.START ? WORDS.START_TIME : WORDS.END_TIME
       }
-      time={moment.time}
+      value={moment.time ?? DEFAULT_TIME.START}
       onChange={(time) => {
+        if (time === null) return;
+
         const wall =
           which === DATE_END.START
             ? { start: { ...start, time }, end }
@@ -513,7 +495,7 @@ function DatePickerPanel({
     <Popover
       open
       anchor={anchor}
-      width={POPOVER_WIDTH.NARROW}
+      width={POPOVER_WIDTH.REGULAR}
       unstyled={page === DATE_PICKER_PAGE.ZONE}
       title={page === DATE_PICKER_PAGE.ZONE ? undefined : (moment?.title ?? WORDS.TITLE)}
       aria-label={page === DATE_PICKER_PAGE.ZONE ? WORDS.ZONE : undefined}
