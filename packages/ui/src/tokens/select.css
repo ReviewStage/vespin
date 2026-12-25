@@ -1,7 +1,7 @@
 :root {
   --ui-select-ink: light-dark(rgba(0, 0, 0, 0.88), rgba(255, 255, 255, 0.9));
   --ui-select-title: light-dark(rgba(0, 0, 0, 0.88), rgba(255, 255, 255, 0.92));
-  --ui-select-subtle: light-dark(rgba(0, 0, 0, 0.45), rgba(255, 255, 255, 0.46));
+  --ui-select-subtle: var(--ui-color-text-muted);
   --ui-select-faint: light-dark(rgba(0, 0, 0, 0.3), rgba(255, 255, 255, 0.3));
   --ui-select-icon: light-dark(rgba(0, 0, 0, 0.447), rgba(255, 255, 255, 0.5));
   --ui-select-surface: light-dark(#ffffff, #1c1c1e);
