@@ -30,48 +30,46 @@ export function ProfileMenu({
 
   return (
     <section className="ui-pm">
-      <div className="ui-pm__card">
-        <header className="ui-pm__user">
-          <span className="ui-pm__avatar">
-            <ReplayPrivate>{avatar}</ReplayPrivate>
-          </span>
-          <span className="ui-pm__who">
-            <span className="ui-pm__name" dir="auto">
-              <ReplayPrivate>{name}</ReplayPrivate>
-            </span>
-            {email === undefined ? null : (
-              <OneLine className="ui-pm__email" end={ONE_LINE_END.ELLIPSIS} words={email}>
-                <ReplayPrivate>{email}</ReplayPrivate>
-              </OneLine>
-            )}
-          </span>
-        </header>
+      <header className="ui-pm__user">
+        <span className="ui-pm__avatar">
+          <ReplayPrivate>{avatar}</ReplayPrivate>
+        </span>
+        <span className="ui-pm__who">
+          <OneLine className="ui-pm__name" end={ONE_LINE_END.ELLIPSIS} words={name}>
+            <ReplayPrivate>{name}</ReplayPrivate>
+          </OneLine>
+          {email === undefined ? null : (
+            <OneLine className="ui-pm__email" end={ONE_LINE_END.ELLIPSIS} words={email}>
+              <ReplayPrivate>{email}</ReplayPrivate>
+            </OneLine>
+          )}
+        </span>
+      </header>
 
-        <div
-          {...roving}
-          id={id}
-          className="ui-pm__items"
-          role="menu"
-          aria-label="Account"
-          onKeyDown={(event) => void roving.onKeyDown(event)}
-        >
-          {items.map((item) => (
-            <button
-              key={item.id}
-              type="button"
-              role="menuitem"
-              className="ui-pm__item"
-              {...rovingItem()}
-              onClick={item.onSelect}
-            >
-              <span className="ui-pm__icon">{item.icon}</span>
-              <OneLine className="ui-pm__label" end={ONE_LINE_END.ELLIPSIS}>
-                {item.label}
-              </OneLine>
-              {item.hint === undefined ? null : <span className="ui-pm__hint">{item.hint}</span>}
-            </button>
-          ))}
-        </div>
+      <div
+        {...roving}
+        id={id}
+        className="ui-pm__items"
+        role="menu"
+        aria-label="Account"
+        onKeyDown={(event) => void roving.onKeyDown(event)}
+      >
+        {items.map((item) => (
+          <button
+            key={item.id}
+            type="button"
+            role="menuitem"
+            className="ui-pm__item"
+            {...rovingItem()}
+            onClick={item.onSelect}
+          >
+            <span className="ui-pm__icon">{item.icon}</span>
+            <OneLine className="ui-pm__label" end={ONE_LINE_END.ELLIPSIS}>
+              {item.label}
+            </OneLine>
+            {item.hint === undefined ? null : <span className="ui-pm__hint">{item.hint}</span>}
+          </button>
+        ))}
       </div>
     </section>
   );

@@ -219,15 +219,14 @@
 }
 
 [data-ui-profile] {
-  --ui-color-profile-menu-card: light-dark(#ffffff, #232326);
-  --ui-color-profile-menu-line: light-dark(#e5e5e5, rgba(255, 255, 255, 0.08));
-  --ui-color-profile-menu-text: light-dark(#404040, #c4c4c4);
-  --ui-color-profile-menu-icon: light-dark(#737373, #8f8f8f);
-  --ui-color-profile-menu-hover: light-dark(#f5f5f5, #2a2a2d);
-  --ui-color-profile-menu-active: light-dark(#efefef, #313135);
-  --ui-color-profile-menu-tray: light-dark(#f0f0f0, #161618);
-  --ui-shadow-profile-menu-card: 0 1px 2px light-dark(rgba(0, 0, 0, 0.06), rgba(0, 0, 0, 0.4));
-  --ui-profile-menu-label-size: 14px;
-  --ui-profile-menu-card-radius: 16px;
-  --ui-profile-menu-tray-radius: calc(var(--ui-profile-menu-card-radius) + var(--ui-space-6));
+  --ui-profile-menu-width: 260px;
+  --ui-profile-menu-list-max: 320px;
+  --ui-profile-menu-hairline: 0.5px;
+  --ui-profile-menu-icon-stroke: 1.1px;
+  --ui-profile-menu-label-size: 13px;
+  --ui-profile-menu-email-size: 12px;
+  --ui-shadow-profile-menu:
+    0 0 0 var(--ui-profile-menu-hairline) light-dark(rgba(0, 0, 0, 0.08), rgba(255, 255, 255, 0.1)),
+    0 12px 28px -10px light-dark(rgba(0, 0, 0, 0.16), transparent),
+    0 1px 2px light-dark(rgba(0, 0, 0, 0.05), rgba(0, 0, 0, 0.4));
 }

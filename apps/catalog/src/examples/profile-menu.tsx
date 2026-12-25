@@ -36,7 +36,7 @@ const ITEMS: readonly ProfileMenuItem[] = [
 const ADA = {
   name: "Ada Lovelace",
   email: "ada.lovelace@analytical-engine.example",
-  avatar: <Avatar id="ada" name="Ada Lovelace" size={AVATAR_SIZE.IDENTITY} decorative />,
+  avatar: <Avatar id="ada" name="Ada Lovelace" size={AVATAR_SIZE.CARD} decorative />,
   items: ITEMS,
 } as const;
 

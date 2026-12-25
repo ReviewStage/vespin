@@ -73,7 +73,6 @@ export const ACTOR_SIZE = {
   ROW: "row",
   ACCOUNT: "account",
   CARD: "card",
-  IDENTITY: "identity",
   PAGE: "page",
 } as const;
 
@@ -86,7 +85,6 @@ const ACTOR_PIXELS = {
   [ACTOR_SIZE.ROW]: 20,
   [ACTOR_SIZE.ACCOUNT]: 26,
   [ACTOR_SIZE.CARD]: 32,
-  [ACTOR_SIZE.IDENTITY]: 42,
   [ACTOR_SIZE.PAGE]: 48,
 } as const satisfies Record<ActorSize, number>;
 
@@ -109,7 +107,6 @@ const FOR_OF_SIZE = {
   [ACTOR_SIZE.ROW]: "-right-actor-for-x -bottom-actor-for-y scale-80",
   [ACTOR_SIZE.ACCOUNT]: "-right-actor-for-x -bottom-actor-for-y scale-80",
   [ACTOR_SIZE.CARD]: "-right-actor-for-near -bottom-actor-for-near scale-100",
-  [ACTOR_SIZE.IDENTITY]: "-right-actor-for-near -bottom-actor-for-near scale-100",
   [ACTOR_SIZE.PAGE]: "-right-actor-for-near -bottom-actor-for-near scale-100",
 } as const satisfies Record<ActorSize, string>;
 
@@ -149,7 +146,6 @@ const MANAGER_FACE_OF_SIZE = {
   [ACTOR_SIZE.ROW]: MANAGER_FACE_SIZE.ROW,
   [ACTOR_SIZE.ACCOUNT]: MANAGER_FACE_SIZE.ROW,
   [ACTOR_SIZE.CARD]: MANAGER_FACE_SIZE.MESSAGE,
-  [ACTOR_SIZE.IDENTITY]: MANAGER_FACE_SIZE.MESSAGE,
   [ACTOR_SIZE.PAGE]: MANAGER_FACE_SIZE.MESSAGE,
 } as const satisfies Record<ActorSize, ManagerFaceSize>;
 
@@ -160,7 +156,6 @@ const AVATAR_OF_SIZE = {
   [ACTOR_SIZE.ROW]: AVATAR_SIZE.ROW,
   [ACTOR_SIZE.ACCOUNT]: AVATAR_SIZE.ACCOUNT,
   [ACTOR_SIZE.CARD]: AVATAR_SIZE.CARD,
-  [ACTOR_SIZE.IDENTITY]: AVATAR_SIZE.IDENTITY,
   [ACTOR_SIZE.PAGE]: AVATAR_SIZE.PAGE,
 } as const satisfies Record<ActorSize, AvatarSize>;
 

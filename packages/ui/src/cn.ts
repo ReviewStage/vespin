@@ -29,7 +29,6 @@ const FEEDBACK_DISPLAY = {
     "avatar-card",
     "avatar-glyph",
     "avatar-glyph-share",
-    "avatar-identity",
     "avatar-inline",
     "avatar-mark",
     "avatar-masthead",

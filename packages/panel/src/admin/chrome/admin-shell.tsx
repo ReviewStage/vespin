@@ -68,7 +68,7 @@ function AccountFoot({
           menu={menu.drawn}
           name={accountLabel(account)}
           email={account.email}
-          avatar={<AccountAvatar account={account} size={AVATAR_SIZE.IDENTITY} />}
+          avatar={<AccountAvatar account={account} size={AVATAR_SIZE.CARD} />}
           items={[
             { id: "sign-out", label: VERB.SIGN_OUT, icon: <LogOutIcon />, onSelect: onSignOut },
           ]}

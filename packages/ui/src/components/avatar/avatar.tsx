@@ -22,7 +22,6 @@ export const AVATAR_SIZE = {
   ROW: "row",
   ACCOUNT: "account",
   CARD: "card",
-  IDENTITY: "identity",
   PAGE: "page",
   MASTHEAD: "masthead",
   PORTRAIT: "portrait",
@@ -55,8 +54,6 @@ const SIZE_CLASS: Record<AvatarSize, string> = {
   [AVATAR_SIZE.ACCOUNT]:
     "size-avatar-account text-[length:calc(var(--spacing-avatar-account)*0.5)]",
   [AVATAR_SIZE.CARD]: "size-avatar-card text-[length:calc(var(--spacing-avatar-card)*0.5)]",
-  [AVATAR_SIZE.IDENTITY]:
-    "size-avatar-identity text-[length:calc(var(--spacing-avatar-identity)*0.5)]",
   [AVATAR_SIZE.PAGE]: "size-avatar-page text-[length:calc(var(--spacing-avatar-page)*0.5)]",
   [AVATAR_SIZE.MASTHEAD]:
     "size-avatar-masthead text-[length:calc(var(--spacing-avatar-masthead)*0.5)]",
@@ -72,7 +69,6 @@ const BOX_CLASS: Record<AvatarSize, string> = {
   [AVATAR_SIZE.ROW]: "size-avatar-row",
   [AVATAR_SIZE.ACCOUNT]: "size-avatar-account",
   [AVATAR_SIZE.CARD]: "size-avatar-card",
-  [AVATAR_SIZE.IDENTITY]: "size-avatar-identity",
   [AVATAR_SIZE.PAGE]: "size-avatar-page",
   [AVATAR_SIZE.MASTHEAD]: "size-avatar-masthead",
   [AVATAR_SIZE.PORTRAIT]: "size-avatar-portrait",

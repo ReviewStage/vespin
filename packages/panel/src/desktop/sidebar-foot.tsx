@@ -283,7 +283,7 @@ function AccountMenu({
           menu={drawn}
           name={signedIn ? (account.name ?? account.email) : NOT_SIGNED_IN}
           email={signedIn && account.name !== undefined ? account.email : undefined}
-          avatar={<AccountAvatar account={account} size={ACTOR_SIZE.IDENTITY} />}
+          avatar={<AccountAvatar account={account} size={ACTOR_SIZE.CARD} />}
           items={profileMenuItems(groups)}
           onClose={close}
         />
