@@ -1,3 +1,4 @@
+import { runAsSystem } from "@repo/database/core/scoped-db";
 import { causeKind } from "@repo/runtime/effect";
 import { Cause, Clock, Context, type Duration, Effect } from "effect";
 import { SqlClient } from "effect/sql";
@@ -13,6 +14,7 @@ export const outsideTransaction = <A, E, R>(effect: Effect.Effect<A, E, R>) =>
   );
 
 interface InProcessDelivery<R> {
+  readonly job: string;
   readonly consume: (deliveryCount: number) => Effect.Effect<unknown, unknown, R>;
   readonly delay: Duration.Duration;
   readonly until: number;
@@ -21,6 +23,7 @@ interface InProcessDelivery<R> {
 }
 
 export const deliveredInProcess = <R>({
+  job,
   consume,
   delay,
   until,
@@ -48,4 +51,4 @@ export const deliveredInProcess = <R>({
 
       if ((yield* Clock.currentTimeMillis) >= until) return;
     }
-  }).pipe(outsideTransaction, Effect.forkDetach, Effect.asVoid);
+  }).pipe(runAsSystem(job), outsideTransaction, Effect.forkDetach, Effect.asVoid);

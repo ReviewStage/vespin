@@ -8,7 +8,6 @@ import { agentPortsContract } from "./agent-ports.js";
 import { agentPullRequestsContract } from "./agent-pull-requests.js";
 import { agentViewersContract } from "./agent-viewers.js";
 import { agentsContract } from "./agents.js";
-import { automationsContract } from "./automations.js";
 import { billingContract } from "./billing.js";
 import { composerDraftsContract } from "./composer-drafts.js";
 import { customMcpServersContract } from "./custom-mcp-servers.js";
@@ -22,7 +21,6 @@ import { hostsContract } from "./hosts.js";
 import { inboxContract } from "./inbox.js";
 import { installedSkillsContract } from "./installed-skills.js";
 import { integrationsContract } from "./integrations.js";
-import { laterContract } from "./later.js";
 import { linkPreviewsContract } from "./link-previews.js";
 import { liveContract } from "./live.js";
 import { liveActivitiesContract } from "./live-activities.js";
@@ -32,6 +30,7 @@ import { mcpClientsContract } from "./mcp-clients.js";
 import { mediaCommentsContract } from "./media-comments.js";
 import { messagesContract } from "./messages.js";
 import { modelsContract } from "./models.js";
+import { operationsContract } from "./operations.js";
 import { pageCommentsContract } from "./page-comments.js";
 import { pullRequestChaptersContract } from "./pull-request-chapters.js";
 import { pullRequestsContract } from "./pull-requests.js";
@@ -61,7 +60,7 @@ export { AGENT_PORTS_FORWARDING, type AgentPortsForwarding } from "./agent-ports
 
 export { AGENT_START_STATUS } from "./agents.js";
 
-export { bodyCap, getBodyCap, isNavigable, navigable } from "./base.js";
+export { bodyCap, declaredProcedure, getBodyCap, isNavigable, navigable } from "./base.js";
 
 export { HOSTED_ERRORS } from "./errors.js";
 
@@ -69,11 +68,13 @@ export { GITHUB_REPOSITORY_TREE_RECURSIVE } from "./github.js";
 
 export { integrationStatusesReadSchema } from "./integrations.js";
 
+export { hostedOperations } from "./operations.js";
+
 export { TASK_FILE_QUERY_FLAG } from "./task-files.js";
 
 export { TASK_START_STATUS } from "./tasks.js";
 
-export type HostedContract = {
+export type HostedContract = typeof operationsContract & {
   account: typeof accountContract;
   admin: typeof adminContract;
   agentBrowserTabs: typeof agentBrowserTabsContract;
@@ -85,7 +86,6 @@ export type HostedContract = {
   agentPullRequests: typeof agentPullRequestsContract;
   agentViewers: typeof agentViewersContract;
   agents: typeof agentsContract;
-  automations: typeof automationsContract;
   billing: typeof billingContract;
   composerDrafts: typeof composerDraftsContract;
   customMcpServers: typeof customMcpServersContract;
@@ -120,7 +120,6 @@ export type HostedContract = {
   taskFiles: typeof taskFilesContract;
   taskFollowers: typeof taskFollowersContract;
   taskSections: typeof taskSectionsContract;
-  later: typeof laterContract;
   sent: typeof sentContract;
   voice: typeof voiceContract;
   workspaceEnvironment: typeof workspaceEnvironmentContract;
@@ -146,7 +145,6 @@ export const hostedContract: HostedContract = {
   agentPullRequests: agentPullRequestsContract,
   agentViewers: agentViewersContract,
   agents: agentsContract,
-  automations: automationsContract,
   billing: billingContract,
   composerDrafts: composerDraftsContract,
   customMcpServers: customMcpServersContract,
@@ -169,7 +167,6 @@ export const hostedContract: HostedContract = {
   messages: messagesContract,
   models: modelsContract,
   descriptionComments: descriptionCommentsContract,
-  tasks: tasksContract,
   pullRequestChapters: pullRequestChaptersContract,
   pullRequests: pullRequestsContract,
   pushDevices: pushDevicesContract,
@@ -181,7 +178,6 @@ export const hostedContract: HostedContract = {
   taskFiles: taskFilesContract,
   taskFollowers: taskFollowersContract,
   taskSections: taskSectionsContract,
-  later: laterContract,
   sent: sentContract,
   voice: voiceContract,
   workspaceEnvironment: workspaceEnvironmentContract,
@@ -193,4 +189,6 @@ export const hostedContract: HostedContract = {
   workspaceSentry: workspaceSentryContract,
   workspaceSlackBot: workspaceSlackBotContract,
   workspaces: workspacesContract,
+  ...operationsContract,
+  tasks: { ...tasksContract, ...operationsContract.tasks },
 };

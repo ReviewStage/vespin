@@ -1,4 +1,5 @@
 import type { DatabaseServices, StoreFailure } from "@repo/database/core/query";
+import type { MemberDatabase } from "@repo/database/core/scoped-db";
 import {
   addTaskBlock,
   lockTasksForBlocks,
@@ -41,7 +42,7 @@ function blockPairOf(taskId: string, otherId: string, kind: TaskRelationKind): T
 }
 
 const parentWritten = (
-  userId: string,
+  db: MemberDatabase,
   childId: string,
   parentTaskId: string | null,
 ): Effect.Effect<
@@ -50,17 +51,17 @@ const parentWritten = (
   DatabaseServices
 > =>
   Effect.map(
-    setTaskParent(userId, childId, parentTaskId),
+    setTaskParent(db, childId, parentTaskId),
     Option.map(({ txid }) => (txid === undefined ? {} : { txid })),
   );
 
-const parentCleared = (userId: string, childId: string, parentTaskId: string): Written =>
-  Effect.flatMap(readTaskHeader(userId, childId), (header) => {
+const parentCleared = (db: MemberDatabase, childId: string, parentTaskId: string): Written =>
+  Effect.flatMap(readTaskHeader(db, childId), (header) => {
     if (Option.isNone(header)) return Effect.succeed(Option.none());
 
     if (header.value.parentTaskId !== parentTaskId) return Effect.succeed(Option.some({}));
 
-    return Effect.catchTags(parentWritten(userId, childId, null), {
+    return Effect.catchTags(parentWritten(db, childId, null), {
       TaskParentUnreached: Effect.die,
       TaskParentRepositoryDiffers: Effect.die,
       TaskParentCycle: Effect.die,
@@ -68,7 +69,7 @@ const parentCleared = (userId: string, childId: string, parentTaskId: string): W
   });
 
 function relationTakenAway(
-  userId: string,
+  db: MemberDatabase,
   taskId: string,
   otherId: string,
   kind: TaskRelationKind,
@@ -76,16 +77,16 @@ function relationTakenAway(
   switch (kind) {
     case TASK_RELATION_KIND.BLOCKED_BY:
     case TASK_RELATION_KIND.BLOCKS:
-      return removeTaskBlock(userId, blockPairOf(taskId, otherId, kind));
+      return removeTaskBlock(db, blockPairOf(taskId, otherId, kind));
     case TASK_RELATION_KIND.SUB_TASK:
-      return parentCleared(userId, otherId, taskId);
+      return parentCleared(db, otherId, taskId);
     case TASK_RELATION_KIND.PARENT:
-      return parentCleared(userId, taskId, otherId);
+      return parentCleared(db, taskId, otherId);
   }
 }
 
 function relationAdded(
-  userId: string,
+  db: MemberDatabase,
   taskId: string,
   otherId: string,
   kind: TaskRelationKind,
@@ -97,16 +98,16 @@ function relationAdded(
   switch (kind) {
     case TASK_RELATION_KIND.BLOCKED_BY:
     case TASK_RELATION_KIND.BLOCKS:
-      return addTaskBlock(userId, blockPairOf(taskId, otherId, kind));
+      return addTaskBlock(db, blockPairOf(taskId, otherId, kind));
     case TASK_RELATION_KIND.SUB_TASK:
-      return parentWritten(userId, otherId, taskId);
+      return parentWritten(db, otherId, taskId);
     case TASK_RELATION_KIND.PARENT:
-      return parentWritten(userId, taskId, otherId);
+      return parentWritten(db, taskId, otherId);
   }
 }
 
 export function moveTaskRelation(
-  userId: string,
+  db: MemberDatabase,
   taskId: string,
   change: TaskRelationChangeRequest,
 ): Effect.Effect<
@@ -121,13 +122,13 @@ export function moveTaskRelation(
   return Effect.flatMap(SqlClient.SqlClient, (client) =>
     client.withTransaction(
       Effect.gen(function* () {
-        const reached = yield* lockTasksForBlocks(userId, [taskId, otherId]);
+        const reached = yield* lockTasksForBlocks(db, [taskId, otherId]);
 
         if (reached !== 2) return Option.none();
-        const removed = yield* relationTakenAway(userId, taskId, otherId, change.from);
+        const removed = yield* relationTakenAway(db, taskId, otherId, change.from);
 
         if (Option.isNone(removed)) return Option.none();
-        const added = yield* relationAdded(userId, taskId, otherId, change.to);
+        const added = yield* relationAdded(db, taskId, otherId, change.to);
 
         if (Option.isNone(added)) return Option.none();
         const txid = added.value.txid ?? removed.value.txid;

@@ -5,6 +5,7 @@ import {
   type RunnerEnd,
 } from "@repo/agent-runner/protocol";
 import type { DatabaseServices, StoreFailure } from "@repo/database/core/query";
+import type { ScopedDatabase } from "@repo/database/core/scoped-db";
 import {
   RUNNER_LOST_DETAIL,
   RUNNER_REPLACED_DETAIL,
@@ -13,6 +14,8 @@ import {
 import { agentPlaceOf } from "@repo/database/models/agent-place";
 import {
   type Agent,
+  type AgentWithoutText,
+  readAgentBriefSizeOfConversation,
   readAgentOfConversation,
   readAgentRouting,
   recordAgentCompaction,
@@ -32,7 +35,7 @@ import {
   setPlanUsageWindows,
 } from "@repo/database/models/provider-key-store";
 import { acceptRunnerLine } from "@repo/database/models/runner-line-store";
-import { progressTurns, queuedTurnOf, supersededTurnsOf } from "@repo/database/models/turn-state";
+import { progressTurns, queuedTurnOf, supersededTurns } from "@repo/database/models/turn-state";
 import {
   type ConversationTarget,
   type PausedAgentTurn,
@@ -49,6 +52,7 @@ import {
 import { CONVERSATION_RUNTIME, type ConversationRuntime } from "@repo/database/storage-vocabulary";
 import { AGENT_PAYER, type AgentMachineKind, type AgentPayer } from "@repo/features/agent-wire";
 import { MODEL_PROVIDER } from "@repo/features/models-wire";
+import { PRODUCT_NAME } from "@repo/features/product-name";
 import {
   PROVIDER_KEY_KIND,
   PROVIDER_KEY_PROVIDER,
@@ -62,6 +66,10 @@ import {
   HTTP_METHOD,
   isRecord,
   isWireArray,
+  RUNNER_PROTOCOL,
+  type RunnerHandshake,
+  RunnerHandshakeSchema,
+  type RunnerProtocolRefusal,
   type SandboxProviderKey,
   type UnparsedWireValue,
   WireValueSchema,
@@ -74,6 +82,7 @@ import {
   Effect,
   ErrorReporter,
   Layer,
+  Metric,
   Option,
   Predicate,
   Result,
@@ -122,7 +131,7 @@ import { turnRetried } from "../coder-host/steer.js";
 import { CODER_TOOL_SET } from "../coder-host/tool-set.js";
 import { queuedTurnRepublished } from "../coder-host/turn-delivery.js";
 import { compactNativeTurnHanded, landNativeTurnHandedValue } from "../coder-host/turn-message.js";
-import { runsInSandbox } from "../machine/in-sandbox.js";
+import { runsInSandbox, type SandboxedAgent } from "../machine/in-sandbox.js";
 import { touchRunningTurnSandbox } from "../sandbox-use.js";
 import { admitRunnerRequest, runnerTokenDigest } from "../workspace-mcp/bearer.js";
 import {
@@ -154,7 +163,31 @@ const MAX_BODY_BYTES = RUNNER_EVENTS_MAX_BYTES;
 
 const BYTES_PER_TOKEN = 4;
 
+const RUNNER_ATTACHES = Metric.counter("app.runner.attaches", {
+  description: "Launches whose first events landed, by whether their runner sent a handshake",
+  incremental: true,
+});
+
+const HANDSHAKE_SENT = { YES: "sent", NO: "missing" } as const;
+
+const countAttach = (handshake: RunnerHandshake | undefined) =>
+  Metric.update(
+    Metric.withAttributes(RUNNER_ATTACHES, {
+      handshake: handshake === undefined ? HANDSHAKE_SENT.NO : HANDSHAKE_SENT.YES,
+    }),
+    1,
+  );
+
+function protocolRefusal(protocol: number, agent: SandboxedAgent): string {
+  const fix = runsInSandbox(agent)
+    ? "Rebuild the sandbox image"
+    : `Update ${PRODUCT_NAME} on this agent's device`;
+
+  return `This agent's runner speaks protocol ${protocol}, and ${PRODUCT_NAME} speaks protocol ${RUNNER_PROTOCOL}. ${fix}, then send a message to try again.`;
+}
+
 const RunnerEventBatchSchema = Schema.Struct({
+  handshake: Schema.optionalKey(RunnerHandshakeSchema),
   events: Schema.Array(
     Schema.Struct({
       sequence: Schema.Number.check(Schema.isInt(), Schema.isGreaterThanOrEqualTo(0)),
@@ -176,8 +209,8 @@ function storable(batch: RunnerEventBatch): RunnerEventBatch {
   };
 }
 
-function estimatedTokens(json: string): number {
-  return Math.ceil(new TextEncoder().encode(json).byteLength / BYTES_PER_TOKEN);
+function estimatedTokens(jsonBytes: number): number {
+  return Math.ceil(jsonBytes / BYTES_PER_TOKEN);
 }
 
 type PostingHarness = Exclude<ConversationRuntime, typeof CONVERSATION_RUNTIME.RETIRED>;
@@ -190,6 +223,7 @@ function harnessReadAs(runtime: ConversationRuntime | undefined): PostingHarness
 
 interface Posting {
   readonly target: ConversationTarget;
+  readonly db: ScopedDatabase;
   readonly agentId: string;
   readonly workspaceId: string;
   readonly model: string;
@@ -197,7 +231,7 @@ interface Posting {
   readonly reasoningEffort: string;
   readonly writer: StoreWriter;
   readonly read: NativeReader;
-  readonly brief: string;
+  readonly briefJsonBytes: number;
   readonly machine: AgentMachineKind | undefined;
   readonly sandboxProvider: SandboxProviderKey | null | undefined;
   readonly deviceId: string | null | undefined;
@@ -276,10 +310,10 @@ export interface RunnerEventsOptions<R = never> {
   ) => Effect.Effect<void, never, DatabaseServices | SandboxRegistry>;
   readonly title?: (
     target: ConversationTarget,
-    agent: Agent,
+    agent: AgentWithoutText,
   ) => Effect.Effect<void, never, DatabaseServices | R>;
   readonly turnStarted?: (
-    agent: Agent,
+    agent: AgentWithoutText,
   ) => Effect.Effect<void, never, DatabaseServices | SandboxRegistry | HttpClient.HttpClient | R>;
 }
 
@@ -517,7 +551,7 @@ function landWrite(
         ...write.usage,
         systemPromptTokens: 0,
         toolDefinitionTokens: 0,
-        briefTokens: estimatedTokens(JSON.stringify(applying.brief)),
+        briefTokens: estimatedTokens(applying.briefJsonBytes),
         at: now,
       });
     case NATIVE_WRITE.FAILED:
@@ -636,7 +670,7 @@ function supersededDropped(
 ) {
   return Effect.gen(function* () {
     const { conversationId } = applying.target;
-    const found = yield* supersededTurnsOf(conversationId, launch);
+    const found = yield* supersededTurns(applying.db, launch);
 
     if (found.length === 0) return state;
     const retrying = state.turn?.retrying === true ? state.turn.id : undefined;
@@ -855,6 +889,10 @@ function applyBatch(applying: Applying, batch: RunnerEventBatch, held: NativePro
 
     yield* landWrites(applying, writes, now);
     const last = events.at(-1)?.sequence;
+    const attached = last !== undefined && state.attachedLaunch !== launch;
+
+    if (attached) state = { ...state, attachedLaunch: launch };
+
     const ends = runnerEndsOf(batch, held.sequence);
 
     if (ends.length === 0 && turnProgressed(events.length, state)) {
@@ -890,6 +928,7 @@ function applyBatch(applying: Applying, batch: RunnerEventBatch, held: NativePro
           : [],
       ),
       keepsAlive,
+      attached,
     };
 
     return sequence === null || (last === undefined && !keepsAlive)
@@ -928,6 +967,7 @@ function landedNothing(sequence: number | null): BatchResult {
     retried: [],
     carriedOn: [],
     keepsAlive: false,
+    attached: false,
   };
 }
 
@@ -1003,6 +1043,7 @@ function joined(before: Landed, after: Landed): Landed {
       retried: [...before.result.retried, ...after.result.retried],
       carriedOn: [...before.result.carriedOn, ...after.result.carriedOn],
       keepsAlive: before.result.keepsAlive || after.result.keepsAlive,
+      attached: before.result.attached || after.result.attached,
     },
     started: [...before.started, ...after.started],
     settled: [...before.settled, ...after.settled],
@@ -1157,12 +1198,12 @@ const runnerEventsEndpoint = /* @__PURE__ */ Effect.fn("web/runnerEventsEndpoint
   }
 
   const request = yield* Effect.orDie(HttpServerRequest.toWeb(incoming));
-  const { bearer, runner } = yield* admitRunnerRequest(request);
+  const { bearer, runner, db } = yield* admitRunnerRequest(request);
   const { target } = runner;
   yield* Effect.annotateLogsScoped({ userId: target.userId });
 
   const agent = yield* hostedStoreOrUnavailable(
-    readAgentOfConversation(target.userId, target.conversationId),
+    readAgentBriefSizeOfConversation(db, target.conversationId),
   );
 
   if (Option.isNone(agent)) return yield* Effect.fail(HOSTED_REFUSAL.INVALID_TOKEN);
@@ -1194,10 +1235,32 @@ const runnerEventsEndpoint = /* @__PURE__ */ Effect.fn("web/runnerEventsEndpoint
     return yield* Effect.fail(HOSTED_REFUSAL.INVALID_REQUEST);
   }
 
+  const { handshake, events } = batch.value;
+
+  if (handshake !== undefined && events.length === 0) {
+    yield* Effect.annotateCurrentSpan({
+      runnerProtocol: handshake.protocol,
+      harnessVersion: handshake.harnessVersion,
+    });
+
+    if (handshake.protocol !== RUNNER_PROTOCOL) {
+      const refusal: RunnerProtocolRefusal = {
+        protocolRefused: protocolRefusal(handshake.protocol, agent.value),
+      };
+
+      yield* Effect.logWarning(
+        `runner-events: a runner was refused: it speaks protocol ${handshake.protocol}`,
+      ).pipe(Effect.annotateLogs(refusedFor));
+
+      return hostedJsonResponse(HOSTED_HTTP_STATUS.UPGRADE_REQUIRED, refusal);
+    }
+  }
+
   const writer = yield* storeWriter({ tools: CODER_TOOL_SET });
 
   const posting: Posting = {
     target,
+    db,
     agentId: agent.value.id,
     workspaceId: agent.value.organizationId,
     model: agent.value.model,
@@ -1205,11 +1268,19 @@ const runnerEventsEndpoint = /* @__PURE__ */ Effect.fn("web/runnerEventsEndpoint
     reasoningEffort: agent.value.effort,
     writer,
     read: reader,
-    brief: agent.value.prompt ?? agent.value.descriptionSnapshot ?? "",
+    briefJsonBytes: agent.value.briefJsonBytes,
     machine: agent.value.machine,
     sandboxProvider: agent.value.sandboxProvider,
     deviceId: agent.value.deviceId,
   };
+
+  const restored = runnerEventsOf(batch.value, null, RUNNER_EVENT.CONNECTION_RESTORED).length > 0;
+
+  const carrying = restored
+    ? yield* hostedStoreOrUnavailable(readAgentOfConversation(target.userId, target.conversationId))
+    : Option.none<Agent>();
+
+  if (restored && Option.isNone(carrying)) return yield* Effect.fail(HOSTED_REFUSAL.INVALID_TOKEN);
 
   const landed = yield* hostedStoreOrUnavailable(
     landBatch(posting, storable(batch.value), runnerTokenDigest(bearer), runner.launch),
@@ -1217,6 +1288,8 @@ const runnerEventsEndpoint = /* @__PURE__ */ Effect.fn("web/runnerEventsEndpoint
 
   if (Option.isNone(landed)) return yield* Effect.fail(HOSTED_REFUSAL.INVALID_TOKEN);
   const { started, settled, queued, paused, payer, result: applied } = landed.value;
+
+  if (applied.attached) yield* countAttach(handshake);
 
   const starting = yield* Effect.serviceOption(StartedTurnListener);
 
@@ -1281,23 +1354,25 @@ const runnerEventsEndpoint = /* @__PURE__ */ Effect.fn("web/runnerEventsEndpoint
     );
   }
 
-  for (const { turnId, lostSequence } of applied.carriedOn) {
-    yield* afterResponse(
-      "a reconnected turn's carry-on",
-      carriedOn(
-        routedSessions,
-        agent.value,
-        turnId,
-        CARRY_ON_REASON.CONNECTION_LOST,
-        lostSequence,
-      ).pipe(
-        Effect.annotateLogs({
-          agentId: agent.value.id,
-          conversationId: target.conversationId,
+  if (Option.isSome(carrying)) {
+    for (const { turnId, lostSequence } of applied.carriedOn) {
+      yield* afterResponse(
+        "a reconnected turn's carry-on",
+        carriedOn(
+          routedSessions,
+          carrying.value,
           turnId,
-        }),
-      ),
-    );
+          CARRY_ON_REASON.CONNECTION_LOST,
+          lostSequence,
+        ).pipe(
+          Effect.annotateLogs({
+            agentId: agent.value.id,
+            conversationId: target.conversationId,
+            turnId,
+          }),
+        ),
+      );
+    }
   }
 
   if (title !== undefined && (applied.turns.started || applied.turns.ended)) {

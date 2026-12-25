@@ -1,8 +1,14 @@
 import { Effect, Exit, Scope } from "effect";
 import { TestClock } from "effect/testing";
-import { earlyDisk, opfsDisk } from "../../../../apps/web/src/app/web-kept-collections.js";
-import { storeFreeFor, webLocalStore } from "../../../../apps/web/src/app/web-local-store.js";
 import { DEVICE_KEPT_KINDS } from "../../../../packages/host/src/sync-switches.js";
+import {
+  earlyDisk,
+  opfsDisk,
+} from "../../../../packages/host/src/web-store/web-kept-collections.js";
+import {
+  storeFreeFor,
+  webLocalStore,
+} from "../../../../packages/host/src/web-store/web-local-store.js";
 import { HOUSEKEEPING, housekeepingOf } from "./housekeeping.js";
 import { type Counts, filled, type Relaunched, relaunched } from "./launch.js";
 import { sqlCalls, TIMED_RAW } from "./timed-disk.js";

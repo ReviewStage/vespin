@@ -3,6 +3,7 @@ import { randomUUID } from "node:crypto";
 import { expect, it } from "@effect/vitest";
 import { CONNECTION_LOST_DETAIL, connectionLostFailure } from "@repo/agent-runner/protocol";
 import { Database } from "@repo/database/core/query";
+import { memberDb } from "@repo/database/core/scoped-db";
 import { LATER_SUBJECT } from "@repo/database/later-vocabulary";
 import { writeAccountPreferences } from "@repo/database/models/account-store";
 import { markAgentRead } from "@repo/database/models/agent-chat-reads";
@@ -25,7 +26,6 @@ import {
   registerPushDevice,
   setPushDeviceNotify,
 } from "@repo/database/models/push-device-store";
-import { createTask } from "@repo/database/models/task-store";
 import { markThreadRead } from "@repo/database/models/thread-reads";
 import {
   type SettledAgentTurn,
@@ -38,6 +38,7 @@ import { inboxMessage } from "@repo/database/schemas/inbox-message";
 import { messages, turns } from "@repo/database/schemas/storage";
 import { CONVERSATION_RUNTIME, MESSAGE_SENDER } from "@repo/database/storage-vocabulary";
 import {
+  createTask,
   getTestDB,
   openInboxItem,
   openManagerAgent,
@@ -138,7 +139,7 @@ const chatMessageOf = (userId: string, agentId: string, text = "Cut the **releas
   Effect.gen(function* () {
     const chatId = randomUUID();
 
-    const written = yield* writeManagerChatMessage(userId, {
+    const written = yield* writeManagerChatMessage(yield* memberDb(userId), {
       agentId,
       id: chatId,
       clientKey: randomUUID(),
