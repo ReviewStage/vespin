@@ -1,6 +1,27 @@
 import { randomUUID } from "node:crypto";
-import { Data, Duration, Effect, Option, Result, Schema } from "effect";
-import { type Approvals, cutInput, holdAsk } from "./approvals.js";
+import {
+  Data,
+  Deferred,
+  Duration,
+  Effect,
+  Option,
+  Queue,
+  Ref,
+  Result,
+  Schema,
+  type Scope,
+  Struct,
+} from "effect";
+import {
+  type Approvals,
+  cutInput,
+  denyForMessage,
+  denyWaiting,
+  holdAsk,
+  openApprovals,
+  settleAsk,
+} from "./approvals.js";
+import { CheckoutSnapshots } from "./checkout-snapshot.js";
 import {
   type JsonRpcChild,
   type JsonRpcCommand,
@@ -8,17 +29,44 @@ import {
   JsonRpcRequestFailed,
   spawnJsonRpc,
 } from "./json-rpc.js";
-import type { Outgoing } from "./launch-loop.js";
+import type { LaunchContext, LaunchOutcome } from "./launch.js";
+import {
+  awaitCancel,
+  cancelUnanswered,
+  controlLoop,
+  ended,
+  forwardLines,
+  INSTRUCTIONS_OPENING,
+  LOOP_SIGNAL,
+  type Heard as LoopHeard,
+  merged,
+  monotonicMillis,
+  type Outgoing,
+  outgoingOf,
+  watchSilence,
+  wentSilent,
+  withInstructions,
+} from "./launch-loop.js";
 import {
   ACP_SESSION_UPDATE,
+  ACP_UPDATE,
   type AcpNotification,
   APPROVAL_BY,
   APPROVAL_DECISION,
   type ApprovalBy,
   type ApprovalDecision,
+  type CheckoutSnapshot,
+  INPUT_LINE,
+  type InputLine,
+  InputLineSchema,
+  RUNNER_CONTROL,
+  RUNNER_END,
   RUNNER_EVENT,
   type RunnerApprovalRequested,
+  type RunnerMessage,
+  type TurnFilesSummary,
 } from "./protocol.js";
+import { RUNNER_SPAN } from "./trace.js";
 
 const ACP = {
   INITIALIZE: "initialize",
@@ -67,6 +115,14 @@ const OPTION_KINDS_OF: Record<OptionChoice, readonly OptionKind[]> = {
 
 const CANCELED_OUTCOME = { outcome: { outcome: "cancelled" } } as const;
 
+const decodeLine = Schema.decodeUnknownOption(Schema.fromJsonString(InputLineSchema));
+
+const CALL_UNDER_WAY: ReadonlySet<string> = new Set(["pending", "in_progress"]);
+
+const COMMAND_KIND = "execute";
+
+const STOP_CANCELED = "cancelled";
+
 const REQUEST_TIMEOUT = {
   OPEN: Duration.minutes(2),
   DEFAULT: Duration.seconds(30),
@@ -106,7 +162,7 @@ const ConfigOptionSchema = Schema.Struct({
   ),
 });
 
-export const AcpUsageSchema = Schema.Struct({
+const AcpUsageSchema = Schema.Struct({
   inputTokens: Schema.optionalKey(Schema.NullOr(Schema.Finite)),
   outputTokens: Schema.optionalKey(Schema.NullOr(Schema.Finite)),
   cachedReadTokens: Schema.optionalKey(Schema.NullOr(Schema.Finite)),
@@ -115,7 +171,7 @@ export const AcpUsageSchema = Schema.Struct({
   totalTokens: Schema.optionalKey(Schema.NullOr(Schema.Finite)),
 });
 
-export type AcpUsage = typeof AcpUsageSchema.Type;
+type AcpUsage = typeof AcpUsageSchema.Type;
 
 const PromptResultSchema = Schema.Struct({
   stopReason: Schema.String,
@@ -146,6 +202,19 @@ const SessionUpdateSchema = Schema.Struct({
   params: Schema.Struct({ sessionId: Schema.String, update: Schema.Json }),
 });
 
+const HeardUpdateSchema = Schema.Struct({
+  sessionUpdate: Schema.String,
+  toolCallId: Schema.optionalKey(Schema.String),
+  kind: Schema.optionalKey(Schema.NullOr(Schema.String)),
+  status: Schema.optionalKey(Schema.NullOr(Schema.String)),
+  content: Schema.optionalKey(Schema.Unknown),
+});
+
+const ChunkTextSchema = Schema.Struct({ text: Schema.String });
+
+const decodeHeardUpdate = Schema.decodeUnknownOption(HeardUpdateSchema);
+const decodeChunkText = Schema.decodeUnknownOption(ChunkTextSchema);
+
 const decodeInitialize = Schema.decodeUnknownOption(InitializeResultSchema);
 const decodeSessionOpened = Schema.decodeUnknownOption(SessionOpenedSchema);
 const decodeSessionConfig = Schema.decodeUnknownOption(SessionConfigSchema);
@@ -161,17 +230,58 @@ interface ConfigOption {
   readonly values: readonly string[];
 }
 
-export interface AcpPermissions {
-  readonly approvals: Approvals;
+interface AcpPermissions {
   readonly allowed: (call: AcpToolCall) => boolean;
   readonly allowForAgent: (call: AcpToolCall) => void;
 }
 
-interface AcpHarness {
+interface AcpModel {
+  readonly model: string;
+  readonly effort: string;
+}
+
+interface AcpPromptEnd {
+  readonly sessionId: string;
+  readonly stopReason: string;
+  readonly usage: AcpUsage | undefined;
+  readonly compact: boolean;
+}
+
+interface AcpConfig {
+  readonly cwd: string;
+  readonly agentId?: string | undefined;
+  readonly session?: string | undefined;
+  readonly model: string;
+  readonly effort: string;
+  readonly instructions?: string | undefined;
+  readonly firstSequence: number;
+  readonly warm?: boolean | undefined;
+  readonly warmForMs?: number | undefined;
+}
+
+export interface AcpHarness {
   readonly name: string;
   readonly command: JsonRpcCommand;
   readonly authMethod: string | undefined;
+  readonly mcpServers: readonly Schema.Json[];
   readonly permissions: AcpPermissions;
+  readonly efforts: readonly string[];
+  readonly compactCommand: string;
+  readonly silence: { readonly afterMs: number; readonly detail: string };
+  readonly sessionLostDetail: string;
+  readonly sessionReady: () => Effect.Effect<void, AcpFailed>;
+  readonly applyMode: (session: AcpSession) => Effect.Effect<void, AcpFailed>;
+  readonly applyModel: (session: AcpSession, chosen: AcpModel) => Effect.Effect<void, AcpFailed>;
+  readonly rewriteUpdate: (update: Schema.Json) => Effect.Effect<Schema.Json>;
+  readonly refusedSteer: (failure: AcpFailed) => boolean;
+  readonly errorSaid: (said: string) => string | undefined;
+  readonly afterPrompt: (failed: boolean) => Effect.Effect<void>;
+  readonly sessionMessage: (session: AcpSession, chosen: AcpModel) => RunnerMessage;
+  readonly promptEndedMessage: (end: AcpPromptEnd) => RunnerMessage;
+}
+
+interface AcpListener {
+  readonly approvals: Approvals;
   readonly onUpdate: (notification: AcpNotification) => Effect.Effect<void>;
   readonly onExit: (detail: string) => Effect.Effect<void>;
 }
@@ -203,6 +313,101 @@ export interface AcpSession {
 
 interface AcpAgent {
   readonly openSession: (request: SessionRequest) => Effect.Effect<AcpSession, AcpFailed>;
+}
+
+interface Heard extends LoopHeard {
+  readonly commands: Set<string>;
+  said: string;
+}
+
+interface Prompt {
+  readonly heard: Heard;
+  readonly compact: boolean;
+  readonly steered: Steered | undefined;
+  answered: boolean;
+}
+
+interface Steered {
+  readonly prompt: Prompt;
+  readonly outgoing: Outgoing;
+}
+
+interface Superseded {
+  readonly stopReason: string | undefined;
+  readonly usage: AcpUsage | undefined;
+}
+
+const SIGNAL = {
+  ...LOOP_SIGNAL,
+  PROMPT_ENDED: "prompt_ended",
+  CANCEL_UNANSWERED: "cancel_unanswered",
+  PROMPT_SILENT: "prompt_silent",
+  EXITED: "exited",
+  CUT_OFF: "cut_off",
+} as const;
+
+type Signal =
+  | { readonly kind: typeof SIGNAL.LINE; readonly text: string }
+  | { readonly kind: typeof SIGNAL.INPUT_CLOSED }
+  | {
+      readonly kind: typeof SIGNAL.PROMPT_ENDED;
+      readonly prompt: Prompt;
+      readonly stopReason: string | undefined;
+      readonly usage: AcpUsage | undefined;
+      readonly error: string | undefined;
+      readonly refused: boolean;
+    }
+  | { readonly kind: typeof SIGNAL.CANCEL_UNANSWERED; readonly prompt: Prompt }
+  | { readonly kind: typeof SIGNAL.PROMPT_SILENT; readonly prompt: Prompt }
+  | { readonly kind: typeof SIGNAL.EXITED; readonly why: string }
+  | { readonly kind: typeof SIGNAL.CUT_OFF; readonly why: string };
+
+const LAUNCH_STATE = {
+  IDLE: "idle",
+  PROMPT: "prompt",
+} as const;
+
+type LaunchState =
+  | { readonly kind: typeof LAUNCH_STATE.IDLE; readonly warm: boolean }
+  | {
+      readonly kind: typeof LAUNCH_STATE.PROMPT;
+      readonly prompt: Prompt;
+      readonly stopping: boolean;
+    };
+
+const IDLE: LaunchState = { kind: LAUNCH_STATE.IDLE, warm: false };
+
+interface Hearing {
+  readonly context: LaunchContext<AcpConfig>;
+  readonly rewriteUpdate: AcpHarness["rewriteUpdate"];
+  posting: boolean;
+  replayedMember: boolean;
+  replayedInstructions: boolean;
+  heard: Heard | undefined;
+}
+
+interface AcpLaunch {
+  readonly harness: AcpHarness;
+  readonly hearing: Hearing;
+  readonly context: LaunchContext<AcpConfig>;
+  readonly signals: Queue.Queue<Signal>;
+  readonly session: AcpSession;
+  readonly approvals: Approvals;
+  state: LaunchState;
+  waiting: Outgoing[];
+  compactNext: Outgoing | undefined;
+  superseded: Superseded | undefined;
+  inputClosed: boolean;
+  model: string;
+  effort: string;
+  applied: AcpModel | undefined;
+  instructionsDue: boolean;
+  conversed: boolean;
+  readonly accepted: Set<string>;
+  open: boolean;
+  readonly snapshot: (lineId: string) => Effect.Effect<CheckoutSnapshot | undefined>;
+  opening: string | undefined;
+  readonly filesSince: (from: string) => Effect.Effect<TurnFilesSummary | undefined>;
 }
 
 function configOptionsOf(result: Schema.Json): readonly ConfigOption[] | undefined {
@@ -243,7 +448,8 @@ function selected(
 }
 
 function answerPermission(
-  { approvals, allowed, allowForAgent }: AcpPermissions,
+  approvals: Approvals,
+  { allowed, allowForAgent }: AcpPermissions,
   params: Schema.Json | undefined,
 ): Effect.Effect<Schema.Json, JsonRpcRequestFailed> {
   const request = decodeRequestPermission(params);
@@ -286,7 +492,8 @@ function answerPermission(
 }
 
 function takeNotification(
-  { name, onUpdate }: AcpHarness,
+  name: string,
+  onUpdate: AcpListener["onUpdate"],
   method: string,
   message: Schema.Json,
 ): Effect.Effect<void> {
@@ -454,14 +661,15 @@ const openSession = Effect.fn("agent-runner/acp/openSession")(function* (
   return yield* failedAs(`${name} could not load the session`)(loaded.failure);
 });
 
-export const connectAcp = Effect.fn("agent-runner/connectAcp")(function* (harness: AcpHarness) {
-  const { name, command, authMethod, permissions, onExit } = harness;
-
+const connectAcp = Effect.fn("agent-runner/acp/connect")(function* (
+  { name, command, authMethod, permissions }: AcpHarness,
+  { approvals, onUpdate, onExit }: AcpListener,
+) {
   const child = yield* spawnJsonRpc({ name, versioned: true }, command, {
-    onNotification: (method, message) => takeNotification(harness, method, message),
+    onNotification: (method, message) => takeNotification(name, onUpdate, method, message),
     onRequest: (request) =>
       request.method === ACP.REQUEST_PERMISSION
-        ? answerPermission(permissions, request.params)
+        ? answerPermission(approvals, permissions, request.params)
         : undefined,
     onExit: (stderrTail) => onExit(exitedDetailOf(name, stderrTail)),
   }).pipe(Effect.mapError(({ detail }) => new AcpFailed({ detail })));
@@ -497,4 +705,740 @@ export const connectAcp = Effect.fn("agent-runner/connectAcp")(function* (harnes
   return {
     openSession: (request) => openSession(name, child, capabilities, request),
   } satisfies AcpAgent;
+});
+
+const accepted = Effect.fn("agent-runner/acp/accepted")(function* (
+  launch: AcpLaunch,
+  lines: readonly string[],
+  snapshot: CheckoutSnapshot | undefined,
+) {
+  for (const uuid of lines) {
+    if (launch.accepted.has(uuid)) continue;
+    launch.accepted.add(uuid);
+    const opening = uuid === lines[0] ? snapshot : undefined;
+    yield* launch.context.sink.emit({
+      type: RUNNER_EVENT.ACCEPTED,
+      uuid,
+      ...(opening === undefined ? undefined : { snapshot: opening }),
+    });
+  }
+});
+
+function hear(heard: Heard, update: Schema.Json, now: number) {
+  heard.at = now;
+  const read = decodeHeardUpdate(update);
+
+  if (Option.isNone(read)) return;
+  const { sessionUpdate, toolCallId, kind, status, content } = read.value;
+
+  if (
+    sessionUpdate === ACP_UPDATE.AGENT_MESSAGE_CHUNK ||
+    sessionUpdate === ACP_UPDATE.AGENT_THOUGHT_CHUNK
+  ) {
+    for (const call of heard.calls) if (!heard.commands.has(call)) heard.calls.delete(call);
+  }
+
+  if (sessionUpdate === ACP_UPDATE.AGENT_MESSAGE_CHUNK) {
+    heard.said += Option.match(decodeChunkText(content), {
+      onSome: ({ text }) => text,
+      onNone: () => "",
+    });
+  }
+
+  const isCall =
+    sessionUpdate === ACP_UPDATE.TOOL_CALL || sessionUpdate === ACP_UPDATE.TOOL_CALL_UPDATE;
+
+  if (!isCall || toolCallId === undefined) return;
+
+  if (kind === COMMAND_KIND) heard.commands.add(toolCallId);
+
+  if (status === undefined || status === null) return;
+
+  if (CALL_UNDER_WAY.has(status)) heard.calls.add(toolCallId);
+  else heard.calls.delete(toolCallId);
+}
+
+function takeUpdate(seen: Hearing, notification: AcpNotification): Effect.Effect<void> {
+  const heard = decodeHeardUpdate(notification.params.update);
+
+  if (!seen.posting) {
+    if (Option.isSome(heard) && heard.value.sessionUpdate === ACP_UPDATE.USER_MESSAGE_CHUNK) {
+      seen.replayedMember = true;
+
+      const text = Option.match(decodeChunkText(heard.value.content), {
+        onSome: (chunk) => chunk.text,
+        onNone: () => "",
+      });
+
+      if (text.startsWith(INSTRUCTIONS_OPENING)) {
+        const current = withInstructions(seen.context.config.instructions ?? "", "");
+        seen.replayedInstructions = text.startsWith(current);
+      }
+    }
+
+    return Effect.void;
+  }
+
+  return Effect.gen(function* () {
+    if (seen.heard !== undefined)
+      hear(seen.heard, notification.params.update, yield* monotonicMillis);
+    const { sessionId, update: told } = notification.params;
+
+    yield* seen.context.sink.emit({
+      ...notification,
+      params: { sessionId, update: yield* seen.rewriteUpdate(told) },
+    });
+  });
+}
+
+function isApplied({ applied, model, effort }: AcpLaunch): boolean {
+  return applied !== undefined && applied.model === model && applied.effort === effort;
+}
+
+const applyModel = Effect.fn("agent-runner/acp/applyModel")(function* (launch: AcpLaunch) {
+  if (isApplied(launch)) return;
+  const chosen = { model: launch.model, effort: launch.effort };
+  yield* launch.harness.applyModel(launch.session, chosen);
+  launch.applied = chosen;
+});
+
+const follow = Effect.fn("agent-runner/acp/follow")(function* (
+  launch: AcpLaunch,
+  prompt: Prompt,
+  message: Pick<Outgoing, "text" | "images">,
+) {
+  const { session, context, signals } = launch;
+
+  const answered = session.prompt(message).pipe(
+    Effect.match({
+      onSuccess: ({ stopReason, usage }): Signal => ({
+        kind: SIGNAL.PROMPT_ENDED,
+        prompt,
+        stopReason,
+        usage,
+        error: undefined,
+        refused: false,
+      }),
+      onFailure: (failure): Signal => ({
+        kind: SIGNAL.PROMPT_ENDED,
+        prompt,
+        stopReason: undefined,
+        usage: undefined,
+        error: failure.detail,
+        refused: launch.harness.refusedSteer(failure),
+      }),
+    }),
+    Effect.flatMap((signal) => Effect.andThen(context.trace.settled, Queue.offer(signals, signal))),
+  );
+
+  const silent = watchSilence(
+    prompt.heard,
+    launch.harness.silence.afterMs,
+    launch.signals,
+    { kind: SIGNAL.PROMPT_SILENT, prompt },
+    `the ${launch.harness.name} prompt`,
+  );
+
+  yield* context.trace.prompted;
+  yield* Effect.forkScoped(Effect.andThen(Effect.forkChild(silent), answered), {
+    startImmediately: true,
+  });
+});
+
+const sendPrompt = Effect.fn("agent-runner/acp/sendPrompt")(function* (
+  launch: AcpLaunch,
+  messages: readonly Outgoing[],
+  compact: boolean,
+) {
+  const outgoing = merged(messages);
+  yield* applyModel(launch);
+  const first = outgoing.lines[0];
+
+  const snapshot =
+    compact || launch.open || first === undefined ? undefined : yield* launch.snapshot(first);
+
+  if (!compact && !launch.open && launch.opening === undefined) launch.opening = snapshot?.commit;
+
+  if (!compact) launch.open = true;
+  yield* accepted(launch, outgoing.lines, snapshot);
+
+  const instructions = launch.instructionsDue ? (launch.context.config.instructions ?? "") : "";
+
+  const text = compact
+    ? launch.harness.compactCommand
+    : instructions.length > 0
+      ? withInstructions(instructions, outgoing.text)
+      : outgoing.text;
+
+  launch.instructionsDue = compact;
+  launch.conversed = true;
+  launch.superseded = undefined;
+
+  const heard: Heard = {
+    at: yield* monotonicMillis,
+    calls: new Set(),
+    commands: new Set(),
+    said: "",
+  };
+
+  const prompt: Prompt = { heard, compact, steered: undefined, answered: false };
+  launch.hearing.heard = prompt.heard;
+  launch.state = { kind: LAUNCH_STATE.PROMPT, prompt, stopping: false };
+  yield* follow(launch, prompt, { text, images: outgoing.images });
+});
+
+const steer = Effect.fn("agent-runner/acp/steer")(function* (
+  launch: AcpLaunch,
+  running: Prompt,
+  outgoing: Outgoing,
+) {
+  yield* accepted(launch, outgoing.lines, undefined);
+  running.heard.said = "";
+
+  const prompt: Prompt = {
+    heard: running.heard,
+    compact: false,
+    steered: { prompt: running, outgoing },
+    answered: false,
+  };
+
+  launch.state = { kind: LAUNCH_STATE.PROMPT, prompt, stopping: false };
+  yield* follow(launch, prompt, outgoing);
+});
+
+function steerable(launch: AcpLaunch, running: Prompt, asked: boolean): boolean {
+  const unsettledSteer = running.steered !== undefined && !running.steered.prompt.answered;
+
+  const modelStands = isApplied(launch);
+
+  return (
+    !asked && !running.compact && !unsettledSteer && modelStands && launch.waiting.length === 0
+  );
+}
+
+const startCompact = Effect.fn("agent-runner/acp/startCompact")(function* (
+  launch: AcpLaunch,
+  outgoing: Outgoing,
+) {
+  if (!launch.conversed) {
+    yield* accepted(launch, outgoing.lines, undefined);
+
+    return yield* turnOver(launch);
+  }
+
+  yield* sendPrompt(launch, [outgoing], true);
+
+  return undefined;
+});
+
+const cancel = Effect.fn("agent-runner/acp/cancel")(function* (launch: AcpLaunch, prompt: Prompt) {
+  yield* denyWaiting(launch.approvals, APPROVAL_BY.ABORTED);
+  yield* launch.session.cancel;
+  yield* awaitCancel(launch.signals, { kind: SIGNAL.CANCEL_UNANSWERED, prompt });
+});
+
+const takeMessage = Effect.fn("agent-runner/acp/takeMessage")(function* (
+  launch: AcpLaunch,
+  line: Extract<InputLine, { type: typeof INPUT_LINE.MESSAGE }>,
+) {
+  yield* launch.context.trace.taken;
+  const asked = (yield* Ref.get(launch.approvals.waiting)).size > 0;
+  yield* denyForMessage(launch.approvals, line.content);
+  const outgoing = outgoingOf(line.uuid ?? randomUUID(), line.content);
+
+  if (launch.session.lost) {
+    const opening = line.uuid === undefined ? undefined : yield* launch.snapshot(line.uuid);
+    yield* accepted(launch, outgoing.lines, opening);
+
+    return ended(RUNNER_END.FAILED, launch.harness.sessionLostDetail);
+  }
+
+  const { state } = launch;
+
+  if (line.compact === true) {
+    if (state.kind === LAUNCH_STATE.IDLE) return yield* startCompact(launch, outgoing);
+    const asked = launch.compactNext;
+    launch.compactNext = asked === undefined ? outgoing : merged([asked, outgoing]);
+
+    return undefined;
+  }
+
+  if (state.kind === LAUNCH_STATE.IDLE) {
+    yield* sendPrompt(launch, [outgoing], false);
+
+    return undefined;
+  }
+
+  if (!state.stopping && steerable(launch, state.prompt, asked)) {
+    yield* steer(launch, state.prompt, outgoing);
+
+    return undefined;
+  }
+
+  launch.waiting.push(outgoing);
+
+  return undefined;
+});
+
+const takeStop = Effect.fn("agent-runner/acp/takeStop")(function* (
+  launch: AcpLaunch,
+  line: Extract<InputLine, { type: typeof INPUT_LINE.STOP }>,
+) {
+  if (line.launch !== undefined && line.launch !== launch.context.config.firstSequence) {
+    yield* Effect.logWarning("agent-runner: skipped a stop for another launch");
+
+    return undefined;
+  }
+
+  const { state } = launch;
+
+  if (state.kind !== LAUNCH_STATE.PROMPT) return ended(RUNNER_END.STOPPED);
+  launch.state = { ...state, stopping: true };
+  yield* cancel(launch, state.prompt);
+
+  return undefined;
+});
+
+const takeRetire = Effect.fn("agent-runner/acp/takeRetire")(function* (launch: AcpLaunch) {
+  const { state } = launch;
+
+  if (state.kind === LAUNCH_STATE.IDLE && state.warm && launch.waiting.length === 0) {
+    return ended(RUNNER_END.IDLED);
+  }
+
+  yield* Effect.logWarning("agent-runner: skipped a retire for a launch at work");
+
+  return undefined;
+});
+
+const takeModel = Effect.fn("agent-runner/acp/takeModel")(function* (
+  launch: AcpLaunch,
+  line: Extract<InputLine, { type: typeof INPUT_LINE.MODEL }>,
+) {
+  if (line.model !== undefined) launch.model = line.model;
+
+  if (line.effort === undefined) return;
+
+  if (launch.harness.efforts.includes(line.effort)) launch.effort = line.effort;
+  else
+    yield* Effect.logWarning(
+      `agent-runner: skipped an effort ${launch.harness.name} does not take`,
+    );
+});
+
+const takeLine = Effect.fn("agent-runner/acp/takeLine")(function* (
+  launch: AcpLaunch,
+  text: string,
+) {
+  const line = decodeLine(text);
+
+  if (Option.isNone(line)) {
+    yield* Effect.logWarning("agent-runner: skipped a stdin line it could not read");
+
+    return undefined;
+  }
+
+  const value = line.value;
+
+  switch (value.type) {
+    case INPUT_LINE.MESSAGE:
+      return yield* takeMessage(launch, value);
+    case INPUT_LINE.STOP:
+      return yield* takeStop(launch, value);
+    case INPUT_LINE.RETIRE:
+      return yield* takeRetire(launch);
+    case INPUT_LINE.WARM:
+      return undefined;
+    case INPUT_LINE.APPROVAL: {
+      const { requestId, decision, message } = value;
+
+      if (!(yield* settleAsk(launch.approvals, requestId, decision, APPROVAL_BY.MEMBER, message))) {
+        yield* Effect.logWarning("agent-runner: skipped an approval for no waiting call");
+      }
+
+      return undefined;
+    }
+
+    case INPUT_LINE.MODEL:
+      yield* takeModel(launch, value);
+
+      return undefined;
+  }
+});
+
+const settle = Effect.fn("agent-runner/acp/settle")(function* (launch: AcpLaunch) {
+  if (launch.waiting.length > 0) {
+    const waiting = launch.waiting;
+    launch.waiting = [];
+    yield* sendPrompt(launch, waiting, false);
+
+    return undefined;
+  }
+
+  launch.open = false;
+  const compact = launch.compactNext;
+
+  if (compact !== undefined) {
+    launch.compactNext = undefined;
+
+    return yield* startCompact(launch, compact);
+  }
+
+  return yield* turnOver(launch);
+});
+
+const turnOver = Effect.fn("agent-runner/acp/turnOver")(function* (launch: AcpLaunch) {
+  if (launch.context.config.warm !== true || launch.inputClosed) {
+    return ended(RUNNER_END.TURN_ENDED);
+  }
+
+  launch.state = { kind: LAUNCH_STATE.IDLE, warm: true };
+  const files = yield* turnFilesOf(launch);
+  yield* launch.context.sink.emit({
+    type: RUNNER_EVENT.IDLE,
+    ...(files === undefined ? undefined : { files }),
+  });
+
+  return undefined;
+});
+
+function turnFilesOf(launch: AcpLaunch): Effect.Effect<TurnFilesSummary | undefined> {
+  const from = launch.opening;
+  launch.opening = undefined;
+
+  return from === undefined ? Effect.succeed(undefined) : launch.filesSince(from);
+}
+
+const announceEnded = Effect.fn("agent-runner/acp/announceEnded")(function* (
+  launch: AcpLaunch,
+  prompt: Prompt,
+  stopReason: string | undefined,
+  usage: AcpUsage | undefined,
+) {
+  const superseded = launch.superseded;
+  launch.superseded = undefined;
+  const reason = stopReason ?? superseded?.stopReason;
+  const total = usageAdded(superseded?.usage, usage);
+
+  if (reason === undefined) return;
+
+  yield* launch.context.sink.emit(
+    launch.harness.promptEndedMessage({
+      sessionId: launch.session.id,
+      stopReason: reason,
+      usage: total,
+      compact: prompt.compact,
+    }),
+  );
+});
+
+const takePromptEnded = Effect.fn("agent-runner/acp/takePromptEnded")(function* (
+  launch: AcpLaunch,
+  signal: Extract<Signal, { kind: typeof SIGNAL.PROMPT_ENDED }>,
+) {
+  const { state } = launch;
+  const { prompt } = signal;
+  prompt.answered = true;
+
+  if (state.kind !== LAUNCH_STATE.PROMPT || state.prompt !== prompt) {
+    launch.superseded = {
+      stopReason: signal.stopReason,
+      usage: usageAdded(launch.superseded?.usage, signal.usage),
+    };
+
+    return undefined;
+  }
+
+  const { steered } = prompt;
+  const refusedSteer = signal.refused && steered !== undefined;
+
+  if (refusedSteer) {
+    launch.waiting.unshift(steered.outgoing);
+    yield* denyWaiting(
+      launch.approvals,
+      APPROVAL_BY.MESSAGE,
+      steered.outgoing.text === "" ? undefined : steered.outgoing.text,
+    );
+
+    if (!steered.prompt.answered) {
+      launch.state = { ...state, prompt: steered.prompt };
+
+      if (state.stopping) {
+        yield* awaitCancel(launch.signals, {
+          kind: SIGNAL.CANCEL_UNANSWERED,
+          prompt: steered.prompt,
+        });
+      }
+
+      return undefined;
+    }
+  }
+
+  launch.state = IDLE;
+  launch.hearing.heard = undefined;
+  const stopReason = refusedSteer ? launch.superseded?.stopReason : signal.stopReason;
+  yield* announceEnded(
+    launch,
+    prompt,
+    refusedSteer ? undefined : signal.stopReason,
+    refusedSteer ? undefined : signal.usage,
+  );
+
+  if (state.stopping) {
+    const waiting = launch.waiting;
+    launch.waiting = [];
+
+    if (waiting.length === 0) return ended(RUNNER_END.STOPPED);
+    yield* sendPrompt(launch, waiting, false);
+
+    return undefined;
+  }
+
+  const error = refusedSteer
+    ? undefined
+    : (signal.error ??
+      (stopReason === STOP_CANCELED ? undefined : launch.harness.errorSaid(prompt.heard.said)));
+
+  yield* launch.harness.afterPrompt(error !== undefined);
+
+  if (error !== undefined) return ended(RUNNER_END.FAILED, error);
+
+  if (stopReason === STOP_CANCELED) {
+    return ended(RUNNER_END.FAILED, `${launch.harness.name} canceled the turn`);
+  }
+
+  return yield* settle(launch);
+});
+
+const USAGE_FIELDS = Struct.keys(AcpUsageSchema.fields);
+
+function usageAdded(
+  before: AcpUsage | undefined,
+  after: AcpUsage | undefined,
+): AcpUsage | undefined {
+  if (before === undefined || after === undefined) return after ?? before;
+
+  return Object.fromEntries(
+    USAGE_FIELDS.flatMap((field) => {
+      const [earlier, later] = [before[field] ?? undefined, after[field] ?? undefined];
+
+      return earlier === undefined && later === undefined
+        ? []
+        : [[field, (earlier ?? 0) + (later ?? 0)]];
+    }),
+  );
+}
+
+function turnOf(launch: AcpLaunch, prompt: Prompt) {
+  const { state } = launch;
+  const current = state.kind === LAUNCH_STATE.PROMPT && state.prompt === prompt;
+
+  return { current, stopping: current && state.stopping };
+}
+
+function takeSignal(
+  launch: AcpLaunch,
+  signal: Signal,
+): Effect.Effect<LaunchOutcome | undefined, AcpFailed, Scope.Scope> {
+  switch (signal.kind) {
+    case SIGNAL.LINE:
+      return takeLine(launch, signal.text);
+    case SIGNAL.INPUT_CLOSED: {
+      launch.inputClosed = true;
+
+      const idle =
+        launch.state.kind === LAUNCH_STATE.IDLE &&
+        launch.waiting.length === 0 &&
+        launch.compactNext === undefined;
+
+      return Effect.succeed(idle ? ended(RUNNER_END.INPUT_CLOSED) : undefined);
+    }
+
+    case SIGNAL.PROMPT_ENDED:
+      return takePromptEnded(launch, signal);
+    case SIGNAL.CANCEL_UNANSWERED:
+      return Effect.succeed(cancelUnanswered(turnOf(launch, signal.prompt)));
+    case SIGNAL.PROMPT_SILENT:
+      return Effect.succeed(
+        wentSilent(turnOf(launch, signal.prompt), launch.harness.silence.detail),
+      );
+
+    case SIGNAL.EXITED:
+    case SIGNAL.CUT_OFF:
+      return Effect.succeed(ended(RUNNER_END.FAILED, signal.why));
+  }
+}
+
+const openLaunch = Effect.fn("agent-runner/acp/openLaunch")(function* <R>(
+  context: LaunchContext<AcpConfig>,
+  approvals: Approvals,
+  prepare: Effect.Effect<AcpHarness, AcpFailed, R>,
+) {
+  const { config } = context;
+  const snapshots = yield* CheckoutSnapshots;
+  const signals = yield* Queue.unbounded<Signal>();
+  const stopped = yield* Deferred.make<string>();
+  yield* context.cutOff.pipe(
+    Effect.tap((why) => Deferred.succeed(stopped, why)),
+    Effect.flatMap((why) => Queue.offer(signals, { kind: SIGNAL.CUT_OFF, why })),
+    Effect.forkScoped,
+  );
+
+  const failStopped = Effect.flatMap(Deferred.await(stopped), (detail) =>
+    Effect.fail(new AcpFailed({ detail })),
+  );
+
+  const unlessStopped = Effect.flatMap(Deferred.isDone(stopped), (done) =>
+    done ? failStopped : Effect.void,
+  );
+
+  const { harness, hearing, session } = yield* context.trace.step(
+    RUNNER_SPAN.CLI,
+    Effect.gen(function* () {
+      const harness = yield* prepare;
+
+      const hearing: Hearing = {
+        context,
+        rewriteUpdate: harness.rewriteUpdate,
+        posting: false,
+        replayedMember: false,
+        replayedInstructions: false,
+        heard: undefined,
+      };
+
+      const agent = yield* connectAcp(harness, {
+        approvals,
+        onUpdate: (notification) => takeUpdate(hearing, notification),
+        onExit: (why) =>
+          Deferred.succeed(stopped, why).pipe(
+            Effect.andThen(Queue.offer(signals, { kind: SIGNAL.EXITED, why })),
+          ),
+      });
+
+      yield* unlessStopped;
+
+      const session = yield* Effect.raceFirst(
+        Effect.tap(
+          agent.openSession({
+            cwd: config.cwd,
+            mcpServers: harness.mcpServers,
+            session: config.session,
+          }),
+          harness.sessionReady,
+        ),
+        failStopped,
+      );
+
+      yield* unlessStopped;
+
+      return { harness, hearing, session };
+    }),
+  );
+
+  const launch: AcpLaunch = {
+    harness,
+    hearing,
+    context,
+    signals,
+    session,
+    approvals,
+    state: { kind: LAUNCH_STATE.IDLE, warm: config.warm === true },
+    waiting: [],
+    compactNext: undefined,
+    superseded: undefined,
+    inputClosed: false,
+    model: config.model,
+    effort: config.effort,
+    applied: undefined,
+    instructionsDue: session.made || !hearing.replayedInstructions,
+    conversed: !session.made && hearing.replayedMember,
+    accepted: new Set(),
+    open: false,
+    snapshot: (lineId) =>
+      config.agentId === undefined
+        ? Effect.succeed(undefined)
+        : snapshots.take(config.cwd, config.agentId, lineId),
+    opening: undefined,
+    filesSince: (from) => snapshots.summarize(config.cwd, from),
+  };
+
+  yield* harness.applyMode(session);
+  yield* applyModel(launch);
+  hearing.posting = true;
+
+  if (!session.lost) {
+    yield* context.sink.emit(
+      harness.sessionMessage(session, { model: config.model, effort: config.effort }),
+    );
+  }
+
+  yield* forwardLines(context, signals);
+
+  return launch;
+});
+
+const control = Effect.fn("agent-runner/acp/control")(
+  function* (launch: AcpLaunch) {
+    return yield* controlLoop({
+      signals: launch.signals,
+      config: launch.context.config,
+      warm: () => launch.state.kind === LAUNCH_STATE.IDLE && launch.state.warm,
+      take: (signal: Signal) => takeSignal(launch, signal),
+    });
+  },
+  Effect.catch((error) => Effect.succeed(ended(RUNNER_END.FAILED, error.detail))),
+);
+
+function promptAnswered(launch: AcpLaunch, prompt: Prompt): Effect.Effect<void> {
+  return Queue.take(launch.signals).pipe(
+    Effect.repeat({
+      until: (signal) =>
+        (signal.kind === SIGNAL.PROMPT_ENDED && signal.prompt === prompt) ||
+        signal.kind === SIGNAL.EXITED,
+    }),
+    Effect.flatMap((signal) =>
+      signal.kind === SIGNAL.PROMPT_ENDED
+        ? announceEnded(launch, prompt, signal.stopReason, signal.usage)
+        : Effect.void,
+    ),
+  );
+}
+
+const closeLaunch = Effect.fn("agent-runner/acp/closeLaunch")(function* (
+  launch: AcpLaunch,
+  outcome: LaunchOutcome,
+) {
+  const { state } = launch;
+
+  if (state.kind === LAUNCH_STATE.PROMPT) {
+    yield* denyWaiting(launch.approvals, APPROVAL_BY.ENDED);
+    yield* launch.session.cancel;
+    yield* promptAnswered(launch, state.prompt).pipe(
+      Effect.timeoutOption(Duration.millis(RUNNER_CONTROL.ANSWER_MS)),
+    );
+  }
+
+  const files = yield* turnFilesOf(launch);
+
+  return files === undefined ? outcome : { ...outcome, files };
+});
+
+export const runAcp = Effect.fn("agent-runner/runAcp")(function* <R>(
+  context: LaunchContext<AcpConfig>,
+  prepare: Effect.Effect<AcpHarness, AcpFailed, R>,
+) {
+  const approvals = yield* openApprovals(context.sink);
+
+  const outcome = yield* Effect.gen(function* () {
+    const opened = yield* openLaunch(context, approvals, prepare).pipe(Effect.result);
+
+    if (Result.isFailure(opened)) return ended(RUNNER_END.FAILED, opened.failure.detail);
+    const done = yield* control(opened.success);
+
+    return yield* closeLaunch(opened.success, done);
+  });
+
+  yield* denyWaiting(approvals, APPROVAL_BY.ENDED);
+
+  return outcome;
 });
