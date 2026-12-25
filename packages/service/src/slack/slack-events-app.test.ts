@@ -39,7 +39,7 @@ import { agentTable } from "@repo/database/schemas/agent";
 import { organization, user } from "@repo/database/schemas/auth";
 import { inboxItem } from "@repo/database/schemas/inbox";
 import { chatColumns, inboxMessage } from "@repo/database/schemas/inbox-message";
-import { slackAgentThread } from "@repo/database/schemas/slack-installation";
+import { slackAgentThread, slackHeardMessage } from "@repo/database/schemas/slack-installation";
 import { messages } from "@repo/database/schemas/storage";
 import {
   CONVERSATION_RUNTIME,
@@ -2699,7 +2699,7 @@ it.layer(SUITE)("our Slack route", (it) => {
   });
 
   it.effect(
-    "an edit in Slack of a message a Manager heard rewrites its chat copy, marked edited",
+    "an edit in Slack of a message a Manager heard rewrites its chat copy, marked edited, and one the shared bot hears does not reach it",
     () => {
       const calls: SlackCall[] = [];
 
@@ -2757,6 +2757,22 @@ it.layer(SUITE)("our Slack route", (it) => {
             { text: "Pricing ships Friday.", edited: false },
             { text: "is pricing still on track for Friday?", edited: true },
           ],
+        );
+
+        yield* (yield* Database)
+          .update(slackHeardMessage)
+          .set({ chatId: null })
+          .where(eq(slackHeardMessage.agentId, manager.id));
+        const before = yield* conversationWords(manager.conversationId);
+        yield* answer(
+          bot,
+          slackEdit(slackUserId, { ...reply, before: "on track?", after: "on track for Monday?" }),
+        );
+
+        assert.deepEqual(
+          yield* conversationWords(manager.conversationId),
+          before,
+          "the shared bot hands a Manager no edit",
         );
       });
     },
