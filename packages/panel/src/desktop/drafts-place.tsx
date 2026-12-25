@@ -13,6 +13,7 @@ import { FAILURE_SURFACE } from "@repo/features/shown-failure";
 import { isManager } from "@repo/features/workspace-managers-model";
 import { ACT_KIND } from "@repo/host/acts";
 import type { AppInboxItems } from "@repo/host/app-state";
+import { inboxItemAt } from "@repo/host/app-state-reads";
 import { heldValue } from "@repo/host/held-read";
 import {
   CHOICE_BAR_LOOK,
@@ -55,7 +56,7 @@ import { useDraftsTab } from "../workspace-routes.js";
 import { useShellPlaces } from "./desktop-shell.js";
 import { DraftCard, SentCard } from "./draft-cards.js";
 import { PhoneHead } from "./phone-head.js";
-import { draftItemOf, findInboxItem, useWorkspaceDrafts } from "./workspace-drafts.js";
+import { draftItemOf, useWorkspaceDrafts } from "./workspace-drafts.js";
 
 const WORDS = DRAFTS_SENT_WORDS;
 
@@ -210,7 +211,7 @@ function useDraftEditor(
     const current = () => round === opening.current;
 
     if (place.kind === DRAFT_PLACE.INBOX) {
-      const item = findInboxItem(inboxItems, place);
+      const item = inboxItemAt(inboxItems, place);
 
       if (item !== undefined && openManagerAsk(item)) return;
       const agent = agents.get(place.agentId);

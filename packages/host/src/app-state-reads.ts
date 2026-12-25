@@ -15,7 +15,7 @@ import {
 } from "@repo/features/inbox-list-model";
 import { inboxInOrder } from "@repo/features/inbox-live";
 import { INBOX_SEARCH_PLACE, type InboxSearchPlace } from "@repo/features/inbox-service-search";
-import type { InboxItem } from "@repo/features/inbox-wire";
+import { INBOX_STATUS, type InboxItem } from "@repo/features/inbox-wire";
 import type { IntegrationStatusesAnswer } from "@repo/features/integration-live";
 import { LIVE_READ } from "@repo/features/live-wire";
 import { chatAsksByMessage } from "@repo/features/manager-chat-ask";
@@ -754,6 +754,43 @@ export type InboxItemsOf<Item> = {
 
 type OrderedItem = Pick<InboxItem, "id" | "status" | "updatedAt">;
 
+export function inboxItemsIn(items: AppInboxItems | undefined): readonly InboxItem[] {
+  if (items === undefined) return [];
+
+  return [
+    ...Object.values(items[INBOX_SCOPE_KIND.TASK]),
+    ...Object.values(items.agents ?? {}),
+  ].flat();
+}
+
+export interface InboxItemPlace {
+  readonly itemId: string;
+  readonly agentId?: string | undefined;
+  readonly taskId: string | null;
+}
+
+export function inboxItemAt(
+  items: AppInboxItems | undefined,
+  { itemId, agentId, taskId }: InboxItemPlace,
+): InboxItem | undefined {
+  const onAgent = agentId === undefined ? undefined : items?.agents?.[agentId];
+  const list = taskId === null ? onAgent : items?.[INBOX_SCOPE_KIND.TASK][taskId];
+  const isIt = (item: InboxItem) => item.id === itemId;
+
+  return list?.find(isIt) ?? inboxItemsIn(items).find(isIt);
+}
+
+export function openThreadAskIn(
+  items: AppInboxItems | undefined,
+  agentId: string,
+  thread: string,
+): InboxItem | undefined {
+  return inboxItemsIn(items).find(
+    (item) =>
+      item.agentId === agentId && item.chatThread === thread && item.status === INBOX_STATUS.OPEN,
+  );
+}
+
 const olderById = new WeakMap<AppInboxItems, ReadonlyMap<string, InboxItem>>();
 
 export function inboxOlderItem(
@@ -764,12 +801,7 @@ export function inboxOlderItem(
   let byId = olderById.get(older);
 
   if (byId === undefined) {
-    const lists = [
-      ...Object.values(older[INBOX_SCOPE_KIND.TASK]),
-      ...Object.values(older.agents ?? {}),
-    ];
-
-    byId = new Map(lists.flatMap((items) => items.map((item) => [item.id, item] as const)));
+    byId = new Map(inboxItemsIn(older).map((item) => [item.id, item] as const));
     olderById.set(older, byId);
   }
 
