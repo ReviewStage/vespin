@@ -73,12 +73,17 @@ afterEach(() => {
 
 function mountLine(
   message: ManagerChatLiveMessage,
-  { app, connected }: { app: SlackManagerAppRowState; connected: boolean },
+  {
+    app,
+    connected,
+    saved = true,
+  }: { app: SlackManagerAppRowState; connected: boolean; saved?: boolean },
 ) {
   const connect = vi.fn(() => Promise.resolve(undefined));
+  const install = vi.fn(() => Promise.resolve({}));
 
   const reads = {
-    [ACT_KIND.SLACK_CONFIG_TOKEN_READ]: vi.fn(() => Promise.resolve({ saved: true })),
+    [ACT_KIND.SLACK_CONFIG_TOKEN_READ]: vi.fn(() => Promise.resolve({ saved })),
     [ACT_KIND.SLACK_MANAGER_APP_LIST]: vi.fn(() =>
       Promise.resolve({
         managers: [{ agentId: MANAGER.id, title: "Release manager", state: app }],
@@ -87,7 +92,11 @@ function mountLine(
     [ACT_KIND.SLACK_MEMBER_TOKEN_READ]: vi.fn(() => Promise.resolve({ connected })),
   };
 
-  fakeActPort({ ...reads, [ACT_KIND.SLACK_MEMBER_TOKEN_CONNECT]: connect });
+  fakeActPort({
+    ...reads,
+    [ACT_KIND.SLACK_MEMBER_TOKEN_CONNECT]: connect,
+    [ACT_KIND.SLACK_MANAGER_APP_INSTALL_URL]: install,
+  });
   handState(
     {},
     {
@@ -123,7 +132,7 @@ function mountLine(
     ),
   );
 
-  return { container, connect, reads };
+  return { container, connect, install };
 }
 
 async function pressConnect(container: HTMLElement): Promise<void> {
@@ -139,17 +148,28 @@ async function pressConnect(container: HTMLElement): Promise<void> {
 
 const { NONE, INSTALLED } = SLACK_MANAGER_APP_ROW_STATE;
 
-test("a Manager's unsent message offers its Slack setup in place", async () => {
-  const { container } = mountLine(BY_MANAGER, { app: NONE, connected: true });
+test("Connect under a Manager's message installs its Slack app with no dialog", async () => {
+  const { container, install } = mountLine(BY_MANAGER, { app: NONE, connected: true });
 
   await pressConnect(container);
 
-  expect(container.textContent).toContain(
-    "Not sent to Slack. Connect Release manager so it can post there.",
-  );
-  expect(document.querySelector("dialog, [role=dialog]")?.textContent).toContain(
-    "Connect Release manager to Slack",
-  );
+  expect(container.textContent).toContain("Not sent to Slack");
+  await vi.waitFor(() => expect(install).toHaveBeenCalledOnce());
+  expect(document.querySelector("dialog, [role=dialog]")).toBeNull();
+});
+
+test("Connect asks for missing Slack tokens first, and installs only after them", async () => {
+  const { container, install } = mountLine(BY_MANAGER, {
+    app: NONE,
+    connected: true,
+    saved: false,
+  });
+
+  await settleQueries();
+  await pressConnect(container);
+
+  expect(document.querySelector("dialog, [role=dialog]")?.textContent).toContain("Access token");
+  expect(install).not.toHaveBeenCalled();
 });
 
 test("a member's unsent reply opens Your Slack from its line", async () => {

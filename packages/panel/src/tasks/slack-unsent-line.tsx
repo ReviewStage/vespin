@@ -1,3 +1,4 @@
+import { INTEGRATION_PROVIDER } from "@repo/features/integration-wire";
 import {
   type ManagerChatLiveMessage,
   SLACK_UNSENT,
@@ -10,6 +11,8 @@ import {
   Dialog,
   ErrorLine,
   Inline,
+  PROVIDER_MARK_SIZE,
+  ProviderMark,
   SettingsSection,
   TEXT_ELEMENT,
   TEXT_TONE,
@@ -17,21 +20,22 @@ import {
   Text,
 } from "@repo/ui";
 import type { ShownError } from "@repo/ui/reported-failure";
-import { ReplayPrivate } from "@repo/ui/session-replay-marks";
 import { useQuery } from "@tanstack/react-query";
 import { type ReactNode, useState } from "react";
 import { refusedShown } from "../failure-report.js";
 import { workspaceIntegrationsQuery } from "../live-reads.js";
-import { ManagerSlackSetupRow, useManagerSlackSetup } from "../settings/manager-slack-app-row.js";
+import {
+  ManagerSlackSetupRow,
+  SLACK_ASK_TO_CONNECT,
+  useManagerSlackSetup,
+} from "../settings/manager-slack-app-row.js";
 import { replayMaskedError } from "../settings/marks.js";
 import { useSlackMemberConnect } from "../settings/slack-member-token-row.js";
 import { ConnectButton } from "../settings/workspace-integrations.js";
 import { useTaskListCollections, useTaskListRow } from "../task-list-collections.js";
 
 const WORDS = {
-  MANAGER_LEAD: "Not sent to Slack. Connect ",
-  MANAGER_REST: " so it can post there.",
-  MEMBER: "Not sent to Slack. Connect to reply there as you.",
+  UNSENT: "Not sent to Slack",
   OPENING: "Opening Slack",
   TITLE: (name: string) => `Connect ${name} to Slack`,
   CLOSE: "Close",
@@ -41,25 +45,26 @@ function UnsentLine({
   running,
   error,
   onConnect,
-  children,
 }: {
   running: boolean;
   error?: ShownError | undefined;
-  onConnect: () => void;
-  children: ReactNode;
+  onConnect: (() => void) | undefined;
 }): React.JSX.Element {
   return (
     <>
       <Inline>
+        <ProviderMark provider={INTEGRATION_PROVIDER.SLACK} size={PROVIDER_MARK_SIZE.CAPTION} />
         <Text as={TEXT_ELEMENT.SPAN} variant={TEXT_VARIANT.CAPTION} tone={TEXT_TONE.MUTED}>
-          {children}
+          {onConnect === undefined ? `${WORDS.UNSENT}. ${SLACK_ASK_TO_CONNECT}` : WORDS.UNSENT}
         </Text>
-        <ConnectButton
-          size={BUTTON_SIZE.COMPACT}
-          running={running}
-          busyLabel={WORDS.OPENING}
-          onConnect={onConnect}
-        />
+        {onConnect === undefined ? null : (
+          <ConnectButton
+            size={BUTTON_SIZE.COMPACT}
+            running={running}
+            busyLabel={WORDS.OPENING}
+            onConnect={onConnect}
+          />
+        )}
       </Inline>
       <ErrorLine error={error} />
     </>
@@ -76,35 +81,54 @@ function ManagerUnsentLine({
   name: string;
 }): ReactNode {
   const setup = useManagerSlackSetup(workspaceId, agentId);
-  const [open, setOpen] = useState(false);
+  const [asked, setAsked] = useState(false);
+  const { slack, workspaceMissing, connectingWorkspace, installing } = setup;
 
-  if (setup.slack?.configured !== true || setup.standing === undefined || setup.installed) {
-    return null;
-  }
+  if (slack?.configured !== true || setup.standing === undefined || setup.installed) return null;
+
+  const needsTyping =
+    !workspaceMissing &&
+    (setup.tokensMissing || setup.tokenRefusal !== undefined || setup.nameRefused);
+
+  const typing = asked && needsTyping;
+
+  const error = workspaceMissing
+    ? refusedShown(connectingWorkspace.refusal, FAILURE_SURFACE.WORKSPACE_SLACK_BOT)
+    : refusedShown(
+        needsTyping ? undefined : setup.problem,
+        FAILURE_SURFACE.WORKSPACE_SLACK_MANAGER_APP,
+        {
+          agentId,
+        },
+      );
+
+  const connect = () => {
+    setAsked(true);
+    setup.connect();
+  };
+
+  const tokensSaved = () => {
+    setup.tokensSaved();
+    setup.install(undefined);
+  };
 
   return (
     <>
       <UnsentLine
-        running={false}
-        onConnect={() => {
-          setup.begin();
-          setOpen(true);
-        }}
-      >
-        {WORDS.MANAGER_LEAD}
-        <ReplayPrivate>{name}</ReplayPrivate>
-        {WORDS.MANAGER_REST}
-      </UnsentLine>
+        running={connectingWorkspace.running || installing.isPending}
+        error={replayMaskedError(error)}
+        onConnect={workspaceMissing && !setup.manages ? undefined : connect}
+      />
       <Dialog
-        open={open}
+        open={typing}
         size={DIALOG_SIZE.WIDE}
         title={WORDS.TITLE(name)}
         titleReplayMasked
         closeLabel={WORDS.CLOSE}
-        onDismiss={() => setOpen(false)}
+        onDismiss={() => setAsked(false)}
       >
         <SettingsSection>
-          <ManagerSlackSetupRow setup={setup} />
+          <ManagerSlackSetupRow setup={{ ...setup, tokensSaved }} />
         </SettingsSection>
       </Dialog>
     </>
@@ -124,9 +148,7 @@ function MemberUnsentLine({ workspaceId }: { workspaceId: string }): ReactNode {
         refusedShown(opening.refusal, FAILURE_SURFACE.WORKSPACE_SLACK_MEMBER_TOKEN),
       )}
       onConnect={connect}
-    >
-      {WORDS.MEMBER}
-    </UnsentLine>
+    />
   );
 }
 

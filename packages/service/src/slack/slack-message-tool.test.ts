@@ -992,6 +992,43 @@ const slackWithPrivateChannel: SlackWebApi = (method, args) => {
 
 it.layer(getTestDB())("the shared Slack bot's private channels", (it) => {
   it.effect(
+    "a Manager's own app joins a public channel to post there, as no other agent does",
+    () =>
+      Effect.gen(function* () {
+        const joined: unknown[] = [];
+
+        const slack: SlackWebApi = (method, args) => {
+          if (method !== "conversations.join") return slackWithPrivateChannel(method, args);
+          joined.push(args.channel);
+
+          return Effect.succeed({ ok: true });
+        };
+
+        const sent = (kind: AgentKind) =>
+          Effect.flatMap(openAgent(kind), (agent) =>
+            runSendSlackMessage(
+              { caller: { kind: AGENT_CALLER.AGENT, agent }, clientKey: randomUUID() },
+              unparsedWire({ text: "0.24 is out.", channel: "feedback" }),
+              recordingSandbox(memoryBlobStore(), mp4Bytes(4, 3)),
+            ),
+          ).pipe(
+            Effect.provideService(SlackBot, slackBotOver(slack)),
+            Effect.provide(memoryBlobStore().layer),
+          );
+
+        expect(yield* sent(AGENT_KIND.CODER)).toMatchObject({
+          status: ACTION_RESULT_STATUS.REJECTED,
+          reason: SLACK_REACH_REFUSAL.NOT_IN_CHANNEL,
+        });
+        expect(joined).toEqual([]);
+        expect(yield* sent(AGENT_KIND.MANAGER)).toMatchObject({
+          status: ACTION_RESULT_STATUS.ACCEPTED,
+        });
+        expect(joined).toEqual([UNJOINED_CHANNEL]);
+      }),
+  );
+
+  it.effect(
     "an agent lists every public channel, joined or not, and no private one, and a private one is not read",
     () =>
       Effect.gen(function* () {

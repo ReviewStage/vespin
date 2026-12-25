@@ -55,6 +55,8 @@ import {
 } from "./slack-config-token.js";
 import { type Connect, ConnectButton, useSlackConnect } from "./workspace-integrations.js";
 
+export const SLACK_ASK_TO_CONNECT = "An owner or admin needs to connect Slack to this workspace.";
+
 const WORDS = {
   ...SLACK_MANAGER_APP_WORDS,
   SLACK: "Slack",
@@ -71,7 +73,6 @@ const WORDS = {
   INSTALL_FAILED: "Slack could not be opened to install the app. Try again.",
   HANDLE: "Slack handle",
   HANDLE_HINT: "The name it goes by in Slack. Pick it before you create the app.",
-  ASK_TO_CONNECT: "An owner or admin needs to connect Slack to this workspace.",
 } as const;
 
 const INSTALL_POLL_MS = 2_000;
@@ -199,7 +200,7 @@ function ConnectSlackRow({
     <SettingsRow
       leading={SLACK_MARK}
       label={WORDS.SLACK}
-      description={manages ? undefined : WORDS.ASK_TO_CONNECT}
+      description={manages ? undefined : SLACK_ASK_TO_CONNECT}
       error={replayMaskedError(
         refusedShown(installing.refusal, FAILURE_SURFACE.WORKSPACE_SLACK_BOT),
       )}
@@ -345,13 +346,20 @@ export function useManagerSlackSetup(workspaceId: string, agentId: string) {
     installing.mutate(handle);
   };
 
-  const begin = () => {
-    setOwnAppAsked(agentId);
+  const unmade = standing?.state === SLACK_MANAGER_APP_ROW_STATE.NONE;
+  const workspaceMissing = unmade && slack?.team === undefined;
+  const tokensMissing = unmade && slackConfigTokenMissing(tokenRead.data);
 
-    if (standing?.state === SLACK_MANAGER_APP_ROW_STATE.CREATED) install(undefined);
-    else if (slack !== undefined && slack.team === undefined && manages) {
-      connectingWorkspace.connect();
-    }
+  const nameRefused =
+    problem !== undefined && installing.data?.failure === SLACK_MANAGER_APP_FAILURE.NAME_REFUSED;
+
+  const askOwnApp = () => setOwnAppAsked(agentId);
+
+  const connect = () => {
+    askOwnApp();
+
+    if (workspaceMissing) connectingWorkspace.connect();
+    else if (!tokensMissing) install(undefined);
   };
 
   return {
@@ -363,12 +371,16 @@ export function useManagerSlackSetup(workspaceId: string, agentId: string) {
     manages,
     connectingWorkspace,
     ownAppAsked: ownAppAsked === agentId,
-    tokensMissing: slackConfigTokenMissing(tokenRead.data),
+    unmade,
+    workspaceMissing,
+    tokensMissing,
     tokenRefusal,
+    nameRefused,
     tokensSaved: () => settle(undefined, undefined),
     installing,
     install,
-    begin,
+    askOwnApp,
+    connect,
     problem,
     clearProblem: () => setProblem(undefined),
     read,
@@ -394,7 +406,7 @@ export function ManagerSlackSetupRow({
   setup: ManagerSlackSetup;
 }): React.JSX.Element | null {
   const { workspaceId, agentId, slack, standing, installed, installing, problem, read } = setup;
-  const { tokenRefusal, install, clearProblem } = setup;
+  const { unmade, tokenRefusal, nameRefused, install, clearProblem } = setup;
   const [typed, setTyped] = useState<string>();
   const openLink = useOpenLink();
   const failed = readFailed(read);
@@ -410,21 +422,17 @@ export function ManagerSlackSetupRow({
 
   if (!failed && standing === undefined) return null;
 
-  const unmade = standing?.state === SLACK_MANAGER_APP_ROW_STATE.NONE;
-
   if (unmade && slack === undefined) return null;
 
-  if (unmade && slack?.team === undefined) {
+  if (setup.workspaceMissing) {
     return <ConnectSlackRow manages={setup.manages} installing={setup.connectingWorkspace} />;
   }
 
-  if (unmade && !setup.ownAppAsked) return <OwnAppRow onOwnApp={setup.begin} />;
-
-  const tokenMissing = unmade && setup.tokensMissing;
+  if (unmade && !setup.ownAppAsked) return <OwnAppRow onOwnApp={setup.askOwnApp} />;
 
   const team = slack?.team;
 
-  if (team !== undefined && (tokenMissing || tokenRefusal !== undefined)) {
+  if (team !== undefined && (setup.tokensMissing || tokenRefusal !== undefined)) {
     return (
       <TokenRow
         workspaceId={workspaceId}
@@ -439,9 +447,6 @@ export function ManagerSlackSetupRow({
   const prefilled = standing?.defaultHandle ?? standing?.title ?? "";
   const handle = typed ?? prefilled.slice(0, SLACK_MANAGER_HANDLE_MAX_CHARS);
   const clash = unmade ? clashingChannel(read.data, handle) : undefined;
-
-  const nameRefused =
-    problem !== undefined && installing.data?.failure === SLACK_MANAGER_APP_FAILURE.NAME_REFUSED;
 
   const change = (next: string) => {
     setTyped(next);

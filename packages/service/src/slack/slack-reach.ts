@@ -113,7 +113,12 @@ export const reachChannel = Effect.fn("web/reachSlackChannel")(function* (
   if (Option.isNone(listed)) return Result.fail(SLACK_REACH_REFUSAL.UNREACHABLE);
   const channel = slackChannelNamed(listed.value, named);
 
-  if (channel === undefined || !channel.member)
+  const joins = use === SLACK_USE.POST && reach.ownApp && channel?.private === false;
+
+  const inChannel =
+    channel !== undefined && (channel.member || (joins && (yield* reach.bot.join(channel.id))));
+
+  if (!inChannel)
     return Result.fail(
       reach.ownApp
         ? SLACK_REACH_REFUSAL.MANAGER_NOT_IN_CHANNEL

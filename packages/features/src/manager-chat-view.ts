@@ -32,6 +32,7 @@ export const CHAT_THREAD_WORDS = {
   READING: "Loading the thread",
   FAILED: "Couldn't load the thread.",
   SLACK: "Slack",
+  MIRRORS_TO_SLACK: "Mirrors to Slack",
   SLACK_TITLE: "Slack thread",
   DRAFT: "1 draft",
   UNREAD: "Unread",
