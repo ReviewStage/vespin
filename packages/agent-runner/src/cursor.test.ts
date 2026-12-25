@@ -10,6 +10,7 @@ import {
   type CursorConfig,
   INPUT_LINE,
   type InputLine,
+  PERMISSION_MODE,
   RUNNER_CONTROL,
   RUNNER_END,
   RUNNER_ENV,
@@ -24,7 +25,12 @@ import { runAgent } from "./runner.js";
 import { fakeAppServer } from "./testing/fake-app-server.js";
 import { fakeCheckoutSnapshots } from "./testing/fake-checkout-snapshots.js";
 import { fakeClaudeCode } from "./testing/fake-claude-code.js";
-import { type FakeRun, fakeCursor } from "./testing/fake-cursor.js";
+import {
+  type FakeRun,
+  fakeCursor,
+  recordedCursorSession,
+  sentToCursor,
+} from "./testing/fake-cursor.js";
 import { fakeProbe } from "./testing/fake-probe.js";
 import { type Answer, makeFakeService } from "./testing/fake-service.js";
 
@@ -242,6 +248,66 @@ function fakeTranscripts(held: readonly unknown[] = [], refused = 0) {
 
   return appended;
 }
+
+const RECORDED_SESSION = "agent-00000000-0000-4000-8000-000000000001";
+
+const RECORDED_AGENT = {
+  type: "agent",
+  agent: {
+    agentId: RECORDED_SESSION,
+    cwd: "/workspace/repository",
+    status: "idle",
+    createdAt: 0,
+    updatedAt: 0,
+  },
+};
+
+it.effect.each([
+  {
+    recorded: "fresh",
+    said: "What is the readme titled?",
+    uuid: "00000000-0000-4000-8000-000000000002",
+    permissionMode: PERMISSION_MODE.AUTO,
+    held: [],
+  },
+  {
+    recorded: "resumed",
+    said: "What was its heading?",
+    uuid: "00000000-0000-4000-8000-000000000004",
+    permissionMode: PERMISSION_MODE.FULL_ACCESS,
+    held: [RECORDED_AGENT],
+  },
+])(
+  "sends the SDK what a recorded Cursor session sent it, and posts that session's events as they were recorded: $recorded",
+  ({ recorded, said, uuid, permissionMode, held }) =>
+    Effect.gen(function* () {
+      fakeTranscripts(held);
+      const { script, sent, posted } = recordedCursorSession(recorded);
+      const service = fakeService(RUNNER_EVENT.IDLE);
+      const { cursor, write, run } = yield* launch([script], service);
+      const { agentId: _unsnapshotted, ...config } = CONFIG;
+
+      yield* write({
+        ...config,
+        cwd: "/workspace/repository",
+        session: RECORDED_SESSION,
+        model: { id: "grok-4.7", params: [{ id: "reasoning_effort", value: "low" }] },
+        transcriptsUrl: TRANSCRIPTS_URL,
+        permissionMode,
+        warm: true,
+      });
+      yield* write(message(said, uuid));
+      yield* service.seen;
+      yield* write({ type: INPUT_LINE.RETIRE });
+
+      assert.equal(yield* Fiber.join(run), RUNNER_END.IDLED);
+      assert.deepEqual(sentToCursor(cursor), sent);
+      assert.deepEqual(
+        service.applied,
+        posted.map((event, index) => ({ sequence: FIRST_SEQUENCE + index, message: event })),
+      );
+    }),
+);
 
 it.effect.each([
   { place: "in a sandbox", env: ENV },
