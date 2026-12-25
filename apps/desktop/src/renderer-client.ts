@@ -1,5 +1,3 @@
-import { ROLLOUT, type Rollouts } from "@repo/features/rollouts";
-
 export const RENDERER_CLIENT = {
   GLOBAL: "rendererClient",
   CHANNEL: "app:service-port",
@@ -14,12 +12,10 @@ export interface RendererClient {
 }
 
 export function rendererClientAtLaunch(config: {
-  readonly rollouts: Rollouts;
+  readonly enabled: boolean;
   readonly hostedServiceBaseUrl: string;
 }): RendererClient | undefined {
-  return config.rollouts[ROLLOUT.DESKTOP_RENDERER_CLIENT]
-    ? { serviceBaseUrl: config.hostedServiceBaseUrl }
-    : undefined;
+  return config.enabled ? { serviceBaseUrl: config.hostedServiceBaseUrl } : undefined;
 }
 
 export function rendererClientArguments(client: RendererClient | undefined): string[] {

@@ -1,9 +1,12 @@
+import { init } from "@posthog/electron/main";
 import { signedInAccountId } from "@repo/credentials/snapshot";
 import { keptNotificationsAnswer } from "@repo/device/node";
 import { PRODUCT_EVENT, productSessionCountBucket } from "@repo/features/analytics";
 import { CLI_RELEASE } from "@repo/features/cli-release";
+import { FEATURE_FLAG } from "@repo/features/feature-flags";
 import { workingAgentCount } from "@repo/features/tasks-view";
 import { AgentNoticeDoors, type AgentNotices } from "@repo/host/agent-notices";
+import { sharesUsageData } from "@repo/host/app-state";
 import {
   AppStateStore,
   createOperatorClient,
@@ -43,11 +46,11 @@ import type { NotificationsStatus } from "@repo/settings/settings-controls";
 import { Context, Effect, Layer, Stream, SubscriptionRef } from "effect";
 import { app, BrowserWindow, net, systemPreferences, type WebContents } from "electron";
 import type { RendererClient } from "../../renderer-client";
+import { flagEnabledAtLaunch, followAccountInPostHog, openPostHog } from "../feature-flags";
 import { registerDesktopIpc } from "../ipc/register-desktop-ipc";
 import { moveToApplications } from "../move-to-applications";
 import { takeQuietRelaunch } from "../quiet-relaunch";
 import { rendererClientLaunch } from "../renderer-client-launch";
-import { keepRollouts } from "../rollouts";
 import { createElectronUpdaterEngine } from "../update-installer";
 import { advertiseHandoff, type Handoff, handoff } from "../window/handoff";
 import { type MenuOffers, menuOffers } from "../window/menu-offers";
@@ -174,8 +177,13 @@ export function composeDesktop(
         report: config.report,
       });
 
+      const posthog = yield* openPostHog(config, init);
+
       const { client: rendererClient, heldBy: switchHeldBy } = yield* rendererClientLaunch(
-        config,
+        {
+          enabled: flagEnabledAtLaunch(posthog, FEATURE_FLAG.DESKTOP_RENDERER_CLIENT, config),
+          hostedServiceBaseUrl: config.hostedServiceBaseUrl,
+        },
         host.queuedWrites,
       );
 
@@ -204,6 +212,20 @@ export function composeDesktop(
 
       yield* followAccountInReports(state);
       yield* followUsageDataInReports(state);
+
+      if (posthog !== undefined) {
+        yield* Effect.forkScoped(
+          followAccountInPostHog(
+            posthog,
+            config,
+            Stream.map(state.changes, (document) => ({
+              accountId: signedInAccountId(document.account),
+              sharing: sharesUsageData(document),
+            })),
+          ),
+        );
+      }
+
       const native = createNativeNode({ config, state });
 
       const operator = yield* createOperatorClient({
@@ -323,13 +345,6 @@ export function composeDesktop(
           regained: operator.host.tasksRegained(),
           report: config.report,
         });
-        yield* Effect.forkScoped(
-          keepRollouts(
-            config,
-            Stream.map(state.changes, ({ account }) => signedInAccountId(account)),
-            host.readRollouts,
-          ),
-        );
       }
 
       const updates = yield* createUpdateServiceHost({

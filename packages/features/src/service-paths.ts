@@ -7,7 +7,6 @@ export const HOSTED_SERVICE_PATH = {
   ACCOUNT_FEEDBACK: "/api/account/feedback",
   ACCOUNT_PREFERENCES: "/api/account/preferences",
   ACCOUNT_ACCESS: "/api/account/access",
-  ACCOUNT_ROLLOUTS: "/api/account/rollouts",
   ACCOUNT_PROVIDER_KEYS: "/api/account/provider-keys",
   ACCOUNT_SOUNDS: "/api/account/sounds",
   ACCOUNT_SOUND_CHOICE: "/api/account/sounds/choice",

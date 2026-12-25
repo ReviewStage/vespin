@@ -15,6 +15,10 @@ import { afterEach, expect, test, vi } from "vitest";
 import { sessionReplay } from "./session-replay.js";
 import { ManagerChatIntro, ManagerInstructionsProvider } from "./tasks/manager-chat-intro.js";
 
+vi.hoisted(() => {
+  globalThis.fetch = async () => new Response("{}", { status: 200 });
+});
+
 const stops: (() => void)[] = [];
 
 afterEach(() => {
@@ -116,7 +120,6 @@ function typeInto(selector: string, words: string): void {
 
 test("a recording shows every word but those under the private mark, in code, typed, or left out", async () => {
   vi.useFakeTimers();
-  vi.stubGlobal("fetch", () => Promise.resolve(new Response("{}", { status: 200 })));
   drawPage();
 
   const { apply: applyReplay } = sessionReplay({

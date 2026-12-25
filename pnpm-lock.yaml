@@ -567,6 +567,9 @@ importers:
       '@fontsource-variable/geist-mono':
         specifier: 'catalog:'
         version: 5.3.1
+      '@posthog/electron':
+        specifier: 0.2.1
+        version: 0.2.1(@types/react@19.2.18)(electron@43.8.9)(preact-render-to-string@6.6.5)(react@19.2.8)
       '@repo/brand':
         specifier: workspace:*
         version: link:../../packages/brand
@@ -1903,6 +1906,9 @@ importers:
       pg:
         specifier: 'catalog:'
         version: 8.23.1
+      posthog-node:
+        specifier: 6.13.5
+        version: 6.13.5(@opentelemetry/api@1.9.1)
       request-filtering-agent:
         specifier: 3.3.2
         version: 3.3.2
@@ -5045,6 +5051,9 @@ packages:
   '@polka/url@1.0.0-next.29':
     resolution: {integrity: sha512-wwQAWhWSuHaag8c4q/KN/vCoeOJYshAIvMQwD4GpSb3OiZklFfvAgmj0VCBBImRpuF/aFgIRzllXlVX93Jevww==}
 
+  '@posthog/browser-common@0.16.19':
+    resolution: {integrity: sha512-8xPcP87fhasNOA3Vn5PE6G16bqEXUHVCierRpYbiyoMnOpRUH7N/AejrggucFK+VyKqJ9HJGUjqW0IEP+Y28Ew==}
+
   '@posthog/browser-common@0.5.2':
     resolution: {integrity: sha512-8GvfEshFdeKIccuy3kpp6mDBxawQtRamMYRCwzy1r1ixLKQVLAGs3afhOf6r75yp59ZQBi5mtXQgUJ2Jz8eHuw==}
 
@@ -5053,6 +5062,22 @@ packages:
 
   '@posthog/core@1.74.0':
     resolution: {integrity: sha512-QQpSwEfm7rV/ZLx+/u73T42FBfzGsbqH6A5KixApnWm6qFvfssSSTHq9kCM87s5FsYUw0R02NllrWsCrSqPLcQ==}
+
+  '@posthog/core@1.74.5':
+    resolution: {integrity: sha512-B7tID2oO24Vk/+dhlDCx+JFOuDyWXynmkCroeH8XK5We/ONJrQxE7yniGHhpNtq/S+iIHSd7WI0RqYrFqvDkeg==}
+
+  '@posthog/electron@0.2.1':
+    resolution: {integrity: sha512-EzCEOo1sUjEwY4FQRMqzHI9AsWH7PZUsQfpiGFbXBXE8DuFujFfgw+GAWHbTCBfKLmoa8jo9fjM7LMpnUjJPHQ==}
+    engines: {node: '>=22.22.0'}
+    peerDependencies:
+      '@types/react': '>=18.0.0'
+      electron: '>=41'
+      react: '>=18.0.0'
+    peerDependenciesMeta:
+      '@types/react':
+        optional: true
+      react:
+        optional: true
 
   '@posthog/react-native-plugin@3.0.2':
     resolution: {integrity: sha512-2q37PyNBAegE1xjta/pcZEXLG9l0OiEzEmmYunsZkVL7yQAAHcV4qV2g+IKkgaIXIJ2+ZDroc9eVzjSIYFGDQw==}
@@ -10828,6 +10853,21 @@ packages:
   posthog-js@1.418.17:
     resolution: {integrity: sha512-CP5CxuMcEcJtX4RkBfcwMvrt3jsvyu1UWm2nKCqnlhQp/ejrlz6JADT9vCwq+IZjhC9n4WPiPvmyj//ZrBYZHA==}
 
+  posthog-node@6.13.5:
+    resolution: {integrity: sha512-wb8SLgs8wsRqWTh54F8HSce87xPDq9yw89ieMsjR69gNW9ABE8TYbD8QKvO8poNNxWlQwFHK+sjElk6x9XpJNA==}
+    engines: {node: '>=22.22.0'}
+    peerDependencies:
+      '@opentelemetry/api': ^1.2.0
+      '@react-email/render': ^2.1.0
+      rxjs: ^7.0.0
+    peerDependenciesMeta:
+      '@opentelemetry/api':
+        optional: true
+      '@react-email/render':
+        optional: true
+      rxjs:
+        optional: true
+
   posthog-react-native@5.4.5:
     resolution: {integrity: sha512-kvcYQVcQXcXWgXn/e2wg6p34Y2Z04sZ4WGW2xocRBMda3wRl8KD8Zmo+Ay3o6/IKIwEELBp7A6CJrwz91YkNKQ==}
     hasBin: true
@@ -14983,9 +15023,19 @@ snapshots:
 
   '@polka/url@1.0.0-next.29': {}
 
+  '@posthog/browser-common@0.16.19(preact-render-to-string@6.6.5)':
+    dependencies:
+      '@posthog/core': 1.74.5
+      '@posthog/types': 1.430.2
+      dompurify: 3.5.1
+      fflate: 0.4.9
+      preact: 10.29.8(preact-render-to-string@6.6.5)
+    transitivePeerDependencies:
+      - preact-render-to-string
+
   '@posthog/browser-common@0.5.2':
     dependencies:
-      '@posthog/core': 1.74.0
+      '@posthog/core': 1.74.5
       '@posthog/types': 1.430.2
 
   '@posthog/core@1.71.5':
@@ -14995,6 +15045,21 @@ snapshots:
   '@posthog/core@1.74.0':
     dependencies:
       '@posthog/types': 1.430.2
+
+  '@posthog/core@1.74.5':
+    dependencies:
+      '@posthog/types': 1.430.2
+
+  '@posthog/electron@0.2.1(@types/react@19.2.18)(electron@43.8.9)(preact-render-to-string@6.6.5)(react@19.2.8)':
+    dependencies:
+      '@posthog/browser-common': 0.16.19(preact-render-to-string@6.6.5)
+      '@posthog/core': 1.74.0
+      electron: 43.8.9
+    optionalDependencies:
+      '@types/react': 19.2.18
+      react: 19.2.8
+    transitivePeerDependencies:
+      - preact-render-to-string
 
   '@posthog/react-native-plugin@3.0.2(react-native@0.88.1)(react@19.3.0)':
     dependencies:
@@ -21403,6 +21468,12 @@ snapshots:
       web-vitals-soft-navs: web-vitals@6.0.0
     transitivePeerDependencies:
       - preact-render-to-string
+
+  posthog-node@6.13.5(@opentelemetry/api@1.9.1):
+    dependencies:
+      '@posthog/core': 1.74.5
+    optionalDependencies:
+      '@opentelemetry/api': 1.9.1
 
   posthog-react-native@5.4.5(@posthog/react-native-plugin@3.0.2)(expo-application@58.1.2)(expo-file-system@58.0.13)(expo-localization@58.0.5)(expo-updates@58.0.21)(metro@0.87.3)(react-native-safe-area-context@5.11.1)(react-native@0.88.1)(react@19.3.0):
     dependencies:

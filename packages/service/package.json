@@ -216,6 +216,7 @@
     "minisearch": "7.3.0",
     "parse5": "8.1.1",
     "pg": "catalog:",
+    "posthog-node": "6.13.5",
     "request-filtering-agent": "3.3.2",
     "undici": "8.14.1",
     "ws": "catalog:",
