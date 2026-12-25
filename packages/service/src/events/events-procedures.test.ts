@@ -121,6 +121,7 @@ it.effect("an unsigned caller is refused before its batch is read", () =>
       yield* bytes(request({ body: '{"events":"none"}' }), RECORDING, posthog.layer),
       invalidToken,
     );
+    assert.deepEqual(yield* bytes(request(), noHostedEnvironment, posthog.layer), invalidToken);
     assert.equal(posthog.forwarded.length, 0);
   }),
 );
