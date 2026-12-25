@@ -33,6 +33,11 @@ import {
 } from "@repo/features/manager-chat-view";
 import { encodeMention, MENTION_KIND, mayNameChip } from "@repo/features/mention-link";
 import { MESSAGE_PREVIEW_BOUNDS, type MessagePreview } from "@repo/features/message-preview-wire";
+import {
+  type MessageReactionShown,
+  type MessageReactor,
+  reactionCountOf,
+} from "@repo/features/message-reactions";
 import { providerOf } from "@repo/features/model-label";
 import type { CatalogModel, ModelChoice } from "@repo/features/models-wire";
 import { readReplyButtonLink } from "@repo/features/reply-button-wire";
@@ -238,7 +243,6 @@ import { fileChip, linkChip, type MentionDoors } from "./mention-chip.js";
 import { usePersonDoor, usePreviewPerson } from "./message-author.js";
 import { MessageLinkCard, type QuoteAuthor } from "./message-link-card.js";
 import { isMessageLink } from "./message-preview-read.js";
-import type { MessageReactionShown, MessageReactor } from "./message-reactions.js";
 import { ModelLabel } from "./model-label.js";
 import { ServerCard } from "./server-card.js";
 import { useNamedEmoji } from "./slack-emoji-read.js";
@@ -1812,16 +1816,6 @@ function SentCall({
       </ToolContent>
     </Tool>
   );
-}
-
-function reactionCountOf({ kind, emoji, reactors }: MessageReactionShown) {
-  return {
-    kind,
-    emoji,
-    count: reactors.length,
-    reacted: false,
-    by: reactors.map(({ name }) => name),
-  };
 }
 
 function ReactorRef({ reactor }: { reactor: MessageReactor }): ReactNode {

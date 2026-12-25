@@ -1,5 +1,9 @@
 import { AGENT_TOOL } from "@repo/features/agent-tools";
-import { AGENT_BRIEF, type AgentTranscriptMessage } from "@repo/features/agent-wire";
+import {
+  AGENT_BRIEF,
+  type AgentMessageReaction,
+  type AgentTranscriptMessage,
+} from "@repo/features/agent-wire";
 import { SETTLED_SAID } from "@repo/features/inbox-list-model";
 import {
   INBOX_ASK,
@@ -16,9 +20,10 @@ import {
   type ManagerChatThreadSummary,
 } from "@repo/features/manager-chat-live";
 import { managerChatView } from "@repo/features/manager-chat-view";
+import { messageReactionsOf } from "@repo/features/message-reactions";
 import { MODEL_PROVIDER } from "@repo/features/models-wire";
 import { PILL_KIND, PILL_RUN, typedPillRuns, typedRunsMarkdown } from "@repo/features/pill-words";
-import { MESSAGE_ROLE } from "@repo/wire";
+import { MESSAGE_CHANNEL, MESSAGE_ROLE, type WireRecord } from "@repo/wire";
 import { USAGE_LIMIT_AGENT, USAGE_LIMIT_PART } from "@repo/wire/ui-messages";
 import { describe, expect, it } from "vitest";
 import {
@@ -1032,19 +1037,39 @@ describe("a persistent agent's working line", () => {
 });
 
 describe("a reaction's row", () => {
-  const reactionItem = (name: string) =>
+  const LINE_ID = "9a3f1c52-7f0e-4a75-9d8b-2f1f6f0c7e11";
+  const READER_AGENT = "3c9d2e10-5b7a-4f68-8e21-0a1b2c3d4e5f";
+
+  const received: AgentTranscriptMessage = {
+    id: "row-received",
+    clientId: LINE_ID,
+    role: MESSAGE_ROLE.USER,
+    parts: [{ type: "text", text: "The digest is out." }],
+    metadata: { channel: MESSAGE_CHANNEL.AGENT_MESSAGE },
+    sentBy: { name: "Release manager", agent: true, agentId: MANAGER_ID },
+    sentAt: 30_000,
+  };
+
+  const callOf = (
+    tool: string,
+    input: WireRecord,
+    output: WireRecord,
+    before: readonly AgentTranscriptMessage[] = [],
+    given: readonly AgentMessageReaction[] = [],
+  ) =>
     transcriptItems(
       [
+        ...before,
         {
           id: "turn-1",
           role: MESSAGE_ROLE.ASSISTANT,
           parts: [
             {
-              type: "tool-react_to_agent",
+              type: `tool-${tool}`,
               toolCallId: "call-1",
               state: "output-available",
-              input: { agentId: MANAGER_ID, name },
-              output: { status: "accepted" },
+              input,
+              output,
             },
           ],
           startedAt: 60_000,
@@ -1057,8 +1082,20 @@ describe("a reaction's row", () => {
         toggles: NO_TOGGLES,
         now: 180_000,
         pullRequests: [],
+        agentId: READER_AGENT,
+        messageReactions: messageReactionsOf(given),
+        placeAddress: (place) => linkOf(place, "stage"),
       },
-    ).find((item) => item.kind === TRANSCRIPT_ITEM.CALL);
+    );
+
+  const reactionItem = (
+    name: string,
+    output: WireRecord = { status: "accepted" },
+    before: readonly AgentTranscriptMessage[] = [],
+  ) =>
+    callOf("react_to_agent", { agentId: MANAGER_ID, name }, output, before).find(
+      (item) => item.kind === TRANSCRIPT_ITEM.CALL,
+    );
 
   it("carries the emoji it names, and the name only where no emoji has it", () => {
     expect(reactionItem("tada")).toMatchObject({
@@ -1068,6 +1105,60 @@ describe("a reaction's row", () => {
     expect(reactionItem("party-parrot")).toMatchObject({
       emoji: undefined,
       line: { verb: "Reacted to the agent's message:", subject: "party-parrot" },
+    });
+  });
+
+  it("names and links the message it reacted to, and its agent where the answer names no message", () => {
+    expect(
+      reactionItem("thumbsup", { status: "accepted", messageId: LINE_ID }, [received]),
+    ).toMatchObject({
+      line: { verb: "Reacted to" },
+      chip: "Message from Release manager",
+      called: { agentId: MANAGER_ID },
+      message: `https://vespin.dev/stage/agent/${READER_AGENT}/message/row-received`,
+    });
+    expect(reactionItem("thumbsup", { status: "accepted", messageId: LINE_ID })).toMatchObject({
+      line: { verb: "Reacted to" },
+      chip: "Message",
+      message: undefined,
+    });
+    expect(reactionItem("thumbsup", { status: "accepted" }, [received])).toMatchObject({
+      line: { verb: "Reacted to a message from" },
+      chip: "Release manager",
+      agent: `https://vespin.dev/stage/agent/${MANAGER_ID}`,
+    });
+  });
+
+  it("shows a reaction under the message on both the receiver's and the sender's side", () => {
+    const reaction = {
+      messageId: LINE_ID,
+      kind: "thumbsup",
+      emoji: "👍",
+      agentId: MANAGER_ID,
+      name: "Release manager",
+    };
+
+    const shown = [
+      {
+        kind: "thumbsup",
+        emoji: "👍",
+        reactors: [expect.objectContaining({ agentId: MANAGER_ID })],
+      },
+    ];
+
+    const items = callOf(
+      "message_agent",
+      { agentId: MANAGER_ID, text: "On to the next." },
+      { status: "accepted", messageId: LINE_ID },
+      [received],
+      [reaction],
+    );
+
+    expect(items.find((item) => item.kind === TRANSCRIPT_ITEM.SAID)).toMatchObject({
+      given: shown,
+    });
+    expect(items.find((item) => item.kind === TRANSCRIPT_ITEM.CALL)).toMatchObject({
+      given: shown,
     });
   });
 });
