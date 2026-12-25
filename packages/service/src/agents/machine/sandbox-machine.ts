@@ -178,6 +178,7 @@ import {
   type MachinePlace,
   type MachineRunning,
   PHONE_COPY,
+  type RepositorySetup,
   RUNNER_ABSENCE,
   RUNNER_RECORD,
   type RunnerAbsence,
@@ -306,10 +307,14 @@ const CHECKOUT_AWAIT_STOP = { ON_FAILURE: "on-failure", ON_LANDING: "on-landing"
 
 type CheckoutAwaitStop = (typeof CHECKOUT_AWAIT_STOP)[keyof typeof CHECKOUT_AWAIT_STOP];
 
-function checkoutAwaited(script: string, stop: CheckoutAwaitStop): string {
+function checkoutAwaited(
+  script: string,
+  stop: CheckoutAwaitStop,
+  gitPath: string = CHECKOUT_GIT_PATH,
+): string {
   return [
     "waited=0",
-    `until [ -e ${CHECKOUT_GIT_PATH} ]; do`,
+    `until [ -e ${gitPath} ]; do`,
     ...(stop === CHECKOUT_AWAIT_STOP.ON_FAILURE
       ? [`  if [ -e ${CHECKOUT_FAILED_PATH} ]; then exit 1; fi`]
       : []),
@@ -460,31 +465,61 @@ function readyScript(uploaded: boolean): string {
 
 const SETUP_EXIT_MARK = "vespin-setup-exit";
 
-const SETUP_FILE = {
-  INSTALL: "/tmp/vespin-setup/install.sh",
-  REPOSITORY: "/tmp/vespin-setup/setup.sh",
-} as const;
+const SETUP_FOLDER = "/tmp/vespin-setup";
+
+const INSTALL_FILE = `${SETUP_FOLDER}/install.sh`;
 
 const SETUP_RAN_MARK = `${DRIVE_STATE_FOLDER}/setup-ran`;
 
-function setupRunScript(preserved: readonly string[]): string {
-  const installed = sudoCommand(["-n"], preserved, [
-    "bash",
-    "-e",
-    "-o",
-    "pipefail",
-    SETUP_FILE.INSTALL,
-  ])
+const { SETUP_LOG } = REPOSITORY_SANDBOX_CONTRACT.PATH;
+
+function setupFileOf(index: number): string {
+  return `${SETUP_FOLDER}/setup-${index}.sh`;
+}
+
+function setupRanMarkOf({ repository, folder }: RepositorySetup): string {
+  return folder === CODER.CHECKOUT_PATH
+    ? SETUP_RAN_MARK
+    : `${SETUP_RAN_MARK}-${workspaceFolderOf(repository).replace("/", "+")}`;
+}
+
+function repositorySetupLines(setup: RepositorySetup, index: number): readonly string[] {
+  const mark = shellQuoted(setupRanMarkOf(setup));
+  const folder = shellQuoted(setup.folder);
+
+  return [
+    `if [ "$installed" -eq 0 ] && [ ! -e ${mark} ]; then`,
+    `  echo ${shellQuoted(`--- setup script ${setup.repository}`)} >> ${SETUP_LOG}`,
+    "  ran=0",
+    "  (",
+    checkoutAwaited(
+      `cd ${folder} && exec bash -e -o pipefail ${setupFileOf(index)}`,
+      CHECKOUT_AWAIT_STOP.ON_LANDING,
+      `${folder}/.git`,
+    ),
+    `  ) >> ${SETUP_LOG} 2>&1 || ran=$?`,
+    `  echo "${SETUP_EXIT_MARK} ${index} $ran" >&2`,
+    `  if [ "$ran" -eq 0 ]; then mkdir -p ${DRIVE_STATE_FOLDER} && : > ${mark}; else status=$ran; fi`,
+    "fi",
+  ];
+}
+
+function setupRunScript(
+  repositories: readonly RepositorySetup[],
+  preserved: readonly string[],
+): string {
+  const install = sudoCommand(["-n"], preserved, ["bash", "-e", "-o", "pipefail", INSTALL_FILE])
     .map(shellQuoted)
     .join(" ");
 
   return [
     GROUP_WRITES,
-    `: > ${REPOSITORY_SANDBOX_CONTRACT.PATH.SETUP_LOG}`,
-    "status=0",
-    `if [ -f ${SETUP_FILE.INSTALL} ]; then echo "--- install script" >> ${REPOSITORY_SANDBOX_CONTRACT.PATH.SETUP_LOG}; (cd ${REPOSITORY_SANDBOX_CONTRACT.PATH.WORKSPACE} && ${installed}) >> ${REPOSITORY_SANDBOX_CONTRACT.PATH.SETUP_LOG} 2>&1 || status=$?; echo "${SETUP_EXIT_MARK} ${CLOUD_SETUP_SCRIPT.INSTALL} $status" >&2; fi`,
-    `if [ "$status" -eq 0 ] && [ -f ${SETUP_FILE.REPOSITORY} ] && [ ! -e ${SETUP_RAN_MARK} ]; then echo "--- setup script" >> ${REPOSITORY_SANDBOX_CONTRACT.PATH.SETUP_LOG}; bash -e -o pipefail ${SETUP_FILE.REPOSITORY} >> ${REPOSITORY_SANDBOX_CONTRACT.PATH.SETUP_LOG} 2>&1 || status=$?; echo "${SETUP_EXIT_MARK} ${CLOUD_SETUP_SCRIPT.SETUP} $status" >&2; if [ "$status" -eq 0 ]; then mkdir -p ${DRIVE_STATE_FOLDER} && : > ${SETUP_RAN_MARK}; fi; fi`,
-    `echo "--- exit $status" >> ${REPOSITORY_SANDBOX_CONTRACT.PATH.SETUP_LOG}`,
+    `: > ${SETUP_LOG}`,
+    "installed=0",
+    `if [ -f ${INSTALL_FILE} ]; then echo "--- install script" >> ${SETUP_LOG}; (cd ${REPOSITORY_SANDBOX_CONTRACT.PATH.WORKSPACE} && ${install}) >> ${SETUP_LOG} 2>&1 || installed=$?; echo "${SETUP_EXIT_MARK} ${CLOUD_SETUP_SCRIPT.INSTALL} $installed" >&2; fi`,
+    "status=$installed",
+    ...repositories.flatMap(repositorySetupLines),
+    `echo "--- exit $status" >> ${SETUP_LOG}`,
     'exit "$status"',
   ].join("\n");
 }
@@ -492,18 +527,33 @@ function setupRunScript(preserved: readonly string[]): string {
 const SETUP_RECORD_WAIT = Duration.minutes(3);
 
 const SETUP_EXIT_LINE = new RegExp(
-  `${SETUP_EXIT_MARK} (${CLOUD_SETUP_SCRIPT.INSTALL}|${CLOUD_SETUP_SCRIPT.SETUP}) (\\d+)\\b`,
+  `${SETUP_EXIT_MARK} (${CLOUD_SETUP_SCRIPT.INSTALL}|\\d+) (\\d+)\\b`,
   "gu",
 );
 
+interface SetupExit {
+  readonly script: CloudSetupScript;
+  readonly repository: string | null;
+  readonly exitCode: number;
+}
+
 function setupExits(
   stderr: string,
-): readonly { readonly script: CloudSetupScript; readonly exitCode: number }[] {
-  return [...stderr.matchAll(SETUP_EXIT_LINE)].flatMap(([, script, exit]) =>
-    script === CLOUD_SETUP_SCRIPT.INSTALL || script === CLOUD_SETUP_SCRIPT.SETUP
-      ? [{ script, exitCode: Number(exit) }]
-      : [],
-  );
+  repositories: readonly RepositorySetup[],
+): readonly SetupExit[] {
+  return [...stderr.matchAll(SETUP_EXIT_LINE)].flatMap(([, ran, exit]): readonly SetupExit[] => {
+    const exitCode = Number(exit);
+
+    if (ran === CLOUD_SETUP_SCRIPT.INSTALL) {
+      return [{ script: CLOUD_SETUP_SCRIPT.INSTALL, repository: null, exitCode }];
+    }
+
+    const repository = repositories[Number(ran)]?.repository;
+
+    return repository === undefined
+      ? []
+      : [{ script: CLOUD_SETUP_SCRIPT.SETUP, repository, exitCode }];
+  });
 }
 
 const workspaceVcpusOf = (
@@ -653,8 +703,11 @@ function setupFilesOf(setup: SandboxSetup | undefined): readonly SandboxFile[] {
   const encoder = new TextEncoder();
 
   return [
-    { path: SETUP_FILE.INSTALL, script: setup?.install },
-    { path: SETUP_FILE.REPOSITORY, script: setup?.repository },
+    { path: INSTALL_FILE, script: setup?.install },
+    ...(setup?.repositories ?? []).map(({ script }, index) => ({
+      path: setupFileOf(index),
+      script,
+    })),
   ].flatMap(({ path, script }) =>
     script === undefined ? [] : [{ path, contents: encoder.encode(script), mode: 0o644 }],
   );
@@ -1318,6 +1371,7 @@ function machineOver(
     opened: SandboxRunning,
     commandId: string,
     ranAt: Date,
+    repositories: readonly RepositorySetup[],
     secrets: readonly string[],
   ) =>
     Effect.gen(function* () {
@@ -1333,8 +1387,10 @@ function machineOver(
 
           const stderr = yield* api.commandStderrTail(opened, commandId, secrets);
 
-          yield* Effect.forEach(setupExits(stderr ?? ""), ({ script, exitCode }) =>
-            scriptRanIn(agent, script, exitCode, ranAt),
+          yield* Effect.forEach(
+            setupExits(stderr ?? "", repositories),
+            ({ script, repository, exitCode }) =>
+              scriptRanIn(agent, script, repository, exitCode, ranAt),
           );
         }).pipe(
           Effect.catch((failure) =>
@@ -1364,20 +1420,22 @@ function machineOver(
 
       if (landed === undefined) yield* api.writeFiles(opened, setupFilesOf(setup));
 
+      const script = setupRunScript(setup.repositories, Object.keys(held));
+
       const commandId = yield* api.start(opened, {
         command: "bash",
         args: [
           "-c",
           landed?.awaitsCheckout === true
-            ? checkoutAwaited(setupRunScript(Object.keys(held)), CHECKOUT_AWAIT_STOP.ON_FAILURE)
-            : setupRunScript(Object.keys(held)),
+            ? checkoutAwaited(script, CHECKOUT_AWAIT_STOP.ON_FAILURE)
+            : script,
         ],
         cwd: CODER.CHECKOUT_PATH,
         env: environment,
         user: AGENT_USER,
       });
 
-      yield* recordedSetup(agent, opened, commandId, ranAt, secrets);
+      yield* recordedSetup(agent, opened, commandId, ranAt, setup.repositories, secrets);
     }).pipe(
       Effect.catch((failure) =>
         Effect.logWarning(`A sandbox's cloud setup did not start: ${failure._tag}`),

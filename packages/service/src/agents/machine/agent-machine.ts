@@ -157,9 +157,15 @@ export class LaunchRefused extends Data.TaggedError("LaunchRefused")<{
   readonly runtimeRefusal?: RuntimeRefusal | undefined;
 }> {}
 
+export interface RepositorySetup {
+  readonly repository: string;
+  readonly folder: string;
+  readonly script: string;
+}
+
 export interface SandboxSetup {
   readonly install?: string | undefined;
-  readonly repository?: string | undefined;
+  readonly repositories: readonly RepositorySetup[];
   readonly environment: Readonly<Record<string, string>>;
 }
 
