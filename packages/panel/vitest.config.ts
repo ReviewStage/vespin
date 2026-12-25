@@ -24,7 +24,7 @@ export default defineConfig({
       "../wire/src/testing/file-time-cap.ts",
       "../wire/src/testing/duplicate-keys.ts",
       "../ui/src/testing/resize-observer.ts",
-      "../ui/src/testing/match-media.ts",
+      "src/testing/match-media.ts",
       "src/testing/range-layout.ts",
     ],
     css: { include: [PANEL_STYLESHEETS] },
