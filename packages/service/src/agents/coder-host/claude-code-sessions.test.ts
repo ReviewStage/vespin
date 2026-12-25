@@ -110,6 +110,7 @@ import {
   MEMORY_CALL,
   MEMORY_PROVIDER,
   MEMORY_SNAPSHOT_STATUS,
+  type MemorySnapshotStatus,
   memorySandbox,
   memorySandboxEntry,
   sandboxRegistryOver,
@@ -236,7 +237,7 @@ import {
   sandboxStoppedIfUnheld,
 } from "./runner-sessions.js";
 import { NativeAgentSessions, routedSessions, TURN_HANDOVER } from "./runtime-sessions.js";
-import { putAwayIdleSandboxes } from "./sandbox-put-away.js";
+import { putAwayIdleSandboxes, putAwayIdleSandboxesOfEachProvider } from "./sandbox-put-away.js";
 import { settledTurnListener } from "./settled-turns.js";
 import { agentFailureOf, HOST_VM_AWAY_DETAIL } from "./status.js";
 import { CODER_TOOL_SET } from "./tool-set.js";
@@ -3949,6 +3950,179 @@ it.layer(SUITE)("a coding agent's sessions on Claude Code", (it) => {
           [true],
         );
         assert.ok((config.warmForMs ?? 0) > Duration.toMillis(Duration.hours(24)));
+      }),
+  );
+
+  const TEMP_RUN = {
+    PACKED: "temp-packed",
+    THAWED: "temp-thawed",
+    UNPACKED: "temp-unpacked",
+  } as const;
+
+  const pausedADay = Effect.gen(function* () {
+    const placed = runnerSandboxApi({
+      pauses: true,
+      pauseKeepsMemory: true,
+      snapshotKeepsSource: true,
+      snapshotsPending: true,
+    });
+
+    const sandboxes = onTwoProviders(runnerSandboxApi(), placed, {
+      ...memorySandboxEntry(SANDBOX_PROVIDER.INSTABOX, placed.memory, true),
+      pausedSavedAfter: Duration.days(1),
+      sessionOf: (_instance, info) => String(info.createdAt.getTime()),
+    });
+
+    const { userId, agent } = yield* openAgent;
+    yield* placedOn(agent.id, SANDBOX_PROVIDER.INSTABOX);
+
+    const sessions = yield* sessionsFor(userId, { next: 0 }).pipe(
+      Effect.provide(services(placed, sandboxes)),
+    );
+
+    const opened = yield* deliveredOpen(
+      sessions,
+      yield* writtenLine(agent, "Fix the invitations."),
+    );
+
+    assert.ok(opened.outcome === SESSION_SEND_OUTCOME.ACCEPTED);
+    const { sessionId } = opened;
+    yield* runnerTook(agent.id);
+    yield* openTurnsEnded(agent);
+
+    yield* runnerIdled({
+      target: { userId, conversationId: agent.conversationId },
+      sessionId,
+      sequence: 1,
+    }).pipe(Effect.provide(services(placed, sandboxes)));
+
+    const swept = Effect.gen(function* () {
+      const after = keptAfterResponse();
+      const now = yield* Clock.currentTimeMillis;
+      yield* Effect.andThen(putAwayIdleSandboxesOfEachProvider(now), after.run).pipe(
+        Effect.provide(Layer.merge(services(placed, sandboxes), after.layer)),
+      );
+    });
+
+    const messaged = Effect.gen(function* () {
+      const sent = yield* sessions.send(sessionId, yield* writtenLine(agent, "Now the emails."));
+      assert.equal(sent.outcome, SESSION_SEND_OUTCOME.ACCEPTED);
+      yield* sessions.deliverTurn(sessionId, agent.conversationId);
+    });
+
+    const snapshotNow = (status: MemorySnapshotStatus) =>
+      Effect.sync(() => {
+        const taken = placed.memory.state.snapshots.at(-1);
+        assert.ok(taken !== undefined);
+        taken.status = status;
+
+        return taken.id;
+      });
+
+    const standing = () =>
+      placed.sandboxes.map(({ deleted, status }) => (deleted ? "gone" : status));
+
+    const alive = () =>
+      placed.memory.state.commands
+        .filter((command) => command.detached && command.exit === null)
+        .map((command) => command.name);
+
+    const tempRuns = () =>
+      placed.runs.flatMap(({ args }) =>
+        Object.values(TEMP_RUN).filter((mark) => args.includes(mark)),
+      );
+
+    yield* TestClock.adjust(Duration.hours(23));
+    yield* swept;
+    assert.deepEqual([standing(), tempRuns()], [[SANDBOX_STATUS.STOPPED], []]);
+    yield* TestClock.adjust(Duration.hours(2));
+
+    return { agent, placed, sandboxes, swept, messaged, snapshotNow, standing, alive, tempRuns };
+  });
+
+  it.effect(
+    "a sandbox paused a day is saved, deleted once its snapshot is ready, and made again from it for the next message, and its release deletes the snapshot",
+    () =>
+      Effect.gen(function* () {
+        const at = yield* pausedADay;
+        yield* at.swept;
+        yield* TestClock.adjust(Duration.minutes(7));
+        yield* at.swept;
+        const whileSaving = at.standing();
+        const saved = yield* at.snapshotNow(MEMORY_SNAPSHOT_STATUS.READY);
+        yield* at.swept;
+        const onceSaved = { standing: at.standing(), alive: at.alive() };
+
+        yield* at.messaged;
+
+        assert.deepEqual(
+          {
+            whileSaving,
+            onceSaved,
+            restored: at.standing(),
+            from: at.placed.sandboxes.map((each) => each.sourceSnapshotId).at(-1),
+            alive: at.alive(),
+            tempRuns: at.tempRuns(),
+          },
+          {
+            whileSaving: [SANDBOX_STATUS.RUNNING],
+            onceSaved: { standing: ["gone"], alive: [] },
+            restored: ["gone", SANDBOX_STATUS.RUNNING],
+            from: saved,
+            alive: [at.placed.sandboxes.at(-1)?.name],
+            tempRuns: [TEMP_RUN.PACKED, TEMP_RUN.UNPACKED],
+          },
+        );
+
+        yield* idledAndReleased(at.agent).pipe(Effect.provide(at.sandboxes));
+        assert.deepEqual(at.standing(), ["gone", "gone"]);
+        assert.ok(at.placed.goneSnapshots.has(saved));
+      }),
+  );
+
+  it.effect(
+    "an agent messaged while its paused sandbox is being saved runs on that sandbox, which no later sweep deletes",
+    () =>
+      Effect.gen(function* () {
+        const at = yield* pausedADay;
+        yield* at.swept;
+        yield* at.messaged;
+        yield* at.snapshotNow(MEMORY_SNAPSHOT_STATUS.READY);
+        yield* TestClock.adjust(Duration.minutes(7));
+        yield* at.swept;
+
+        assert.deepEqual(
+          { standing: at.standing(), alive: at.alive(), tempRuns: at.tempRuns() },
+          {
+            standing: [SANDBOX_STATUS.RUNNING],
+            alive: [at.placed.sandboxes[0]?.name],
+            tempRuns: [TEMP_RUN.PACKED, TEMP_RUN.THAWED],
+          },
+        );
+      }),
+  );
+
+  it.effect(
+    "a sandbox whose save fails is paused again and kept, and is not tried again for a day",
+    () =>
+      Effect.gen(function* () {
+        const at = yield* pausedADay;
+        yield* at.swept;
+        const failed = yield* at.snapshotNow(MEMORY_SNAPSHOT_STATUS.FAILED);
+        yield* TestClock.adjust(Duration.minutes(7));
+        yield* at.swept;
+        yield* TestClock.adjust(Duration.hours(23));
+        yield* at.swept;
+        const kept = { standing: at.standing(), tempRuns: at.tempRuns() };
+        yield* TestClock.adjust(Duration.hours(2));
+        yield* at.swept;
+
+        assert.deepEqual(kept, {
+          standing: [SANDBOX_STATUS.STOPPED],
+          tempRuns: [TEMP_RUN.PACKED, TEMP_RUN.THAWED],
+        });
+        assert.ok(at.placed.goneSnapshots.has(failed));
+        assert.deepEqual(at.tempRuns(), [TEMP_RUN.PACKED, TEMP_RUN.THAWED, TEMP_RUN.PACKED]);
       }),
   );
 

@@ -1,9 +1,11 @@
 import { shellQuoted } from "@repo/features/shell-quote";
 import type { CommandAsk, CommandRun, SandboxFile } from "@repo/sandbox";
+import { SANDBOX_TEMP } from "@repo/sandbox";
 import { Duration, Effect } from "effect";
 import { AGENT_USER_SUDO, SUDO_PRESERVE_ENV } from "../agent-user-command.js";
 import { REPOSITORY_SANDBOX_CONTRACT } from "../repository-sandbox-contract.js";
 import { REPOSITORY_SHELL_BOUNDS } from "../repository-shell.js";
+import { SERVICE_TEMP } from "../sandbox-temp-names.js";
 import { LAUNCH_STEP, type LaunchStep, launchStepLogged, STEP_OUTCOME } from "./launch-steps.js";
 import { HOST_NAMED_HANDOVER_BOUND } from "./sandbox-checkout.js";
 
@@ -27,7 +29,7 @@ const BOOT_STAGES: readonly BootStage[] = Object.values(BOOT_STAGE);
 
 const BOOT_MARK = { MS: "VESPIN_BOOT_MS", FAIL: "VESPIN_BOOT_FAIL" } as const;
 
-const BOOT_FOLDER_PREFIX = "/tmp/.vespin-boot-";
+const BOOT_FOLDER_PREFIX = `${SANDBOX_TEMP.FOLDER}/${SERVICE_TEMP.BOOT_PREFIX}`;
 
 const BOOTSTRAP_MODE = 0o700;
 

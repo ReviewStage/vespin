@@ -21,6 +21,7 @@ import {
   agentSandboxStillDeletePending,
   deletePendingAgentSandboxes,
   idleAgentSandboxes,
+  pausedAgentSandboxesUnused,
   recordAgentSandboxDeleted,
   recordAgentSandboxOpen,
   recordAgentSandboxPutAway,
@@ -32,6 +33,7 @@ import {
   markSessionSnapshotTaking,
   openedSessionSandbox,
   recordSessionInstanceDeleted,
+  recordSessionSandboxPaused,
   recordSessionSnapshot,
   sessionSandboxOf,
   sessionSnapshotTakingOf,
@@ -425,6 +427,63 @@ it.layer(getTestDB())("a session's sandbox instance", (it) => {
         assert.deepEqual(unbounded, [old, resumed, idle]);
       }),
   );
+
+  it.effect(
+    "reads as paused and unused only the deployment's own sandboxes paused since their last use and before the bound, each under its own agent's member",
+    () =>
+      Effect.gen(function* () {
+        const usedAt = "2026-12-02T11:00:00Z";
+        const pausedAt = new Date("2026-12-02T11:10:00Z");
+
+        const pausedAs = (sandbox: { sandboxName: string; sessionId: string }, at = pausedAt) =>
+          Effect.as(
+            recordSessionSandboxPaused(sandbox.sessionId, sandbox.sandboxName, at),
+            sandbox,
+          );
+
+        const unused = yield* opened(usedAt);
+        yield* pausedAs(unused);
+        const another = yield* opened(usedAt);
+        yield* pausedAs(another, new Date("2026-12-02T11:20:00Z"));
+
+        yield* pausedAs(yield* opened(usedAt, PREVIEW_HOME));
+        yield* pausedAs(yield* opened(usedAt, { provider: OTHER_PROVIDER, namespace: "" }));
+        yield* pausedAs(yield* opened(usedAt), new Date("2026-12-03T12:00:01Z"));
+        yield* opened(usedAt);
+
+        const usedSince = yield* opened(usedAt);
+        yield* pausedAs(usedSince);
+        yield* recordAgentSandboxUse({
+          sandboxName: usedSince.sandboxName,
+          at: new Date("2026-12-02T11:30:00Z"),
+          writtenBefore: new Date("2026-12-02T11:30:00Z"),
+        });
+
+        const saving = yield* opened(usedAt);
+        yield* pausedAs(saving);
+        yield* markSessionSnapshotTaking(
+          { sessionId: saving.sessionId, source: randomUUID() },
+          saving.sandboxName,
+          new Date("2026-12-04T11:59:00Z"),
+        );
+
+        const saved = yield* opened(usedAt);
+        yield* recordSessionSnapshot(saved.sessionId, saved.sandboxName, {
+          id: "snap_saved",
+          at: pausedAt,
+          expiresAt: undefined,
+        });
+        yield* recordAgentSandboxDeleted(FIXTURE_HOME, saved.sandboxName, pausedAt);
+
+        const read = (limit: number) =>
+          pausedAgentSandboxesUnused(FIXTURE_HOME, new Date("2026-12-03T12:00:00Z"), limit);
+
+        assert.notEqual(unused.userId, another.userId);
+        assert.deepEqual(yield* read(10), [unused, another]);
+        assert.deepEqual(yield* read(1), [unused]);
+      }),
+  );
+
   it.effect(
     "reads as waiting on its delete a put-away sandbox unused since, until its delete is recorded",
     () =>

@@ -1,5 +1,9 @@
 import { INPUT_LINE, type InputLine, type RunnerEnd } from "@repo/agent-runner/protocol";
 import {
+  forgetAgentRunnerRecord,
+  readAgentRunnerRecord,
+} from "@repo/database/models/agent-runner-record";
+import {
   agentSandboxBeatsOf,
   agentSandboxHeld,
   agentSandboxHolds,
@@ -371,6 +375,24 @@ export const sandboxPutAwayClaimed = Effect.fn("web/sandboxPutAwayClaimed")(func
   const machine = yield* deploymentLifecycle;
 
   return yield* stoppedHolding(machine, unheld, undefined, unheld.sandboxName);
+});
+
+export const pausedRunnerRetired = Effect.fn("web/pausedRunnerRetired")(function* (
+  paused: UnheldSandbox & { readonly sandboxName: string },
+) {
+  const { userId, agentId, sessionId, sandboxName } = paused;
+  const record = Option.getOrUndefined(yield* readAgentRunnerRecord(userId, sessionId));
+
+  const retired = yield* runnerRetiredIfIdle(userId, agentId, IDLE_RUNNER_TOKEN.CLEARED, (heldBy) =>
+    stopDeclined(sandboxName, heldBy),
+  );
+
+  if (Option.isNone(retired)) return Option.none<string | undefined>();
+
+  if (record?.sandboxName !== sandboxName) return Option.some(undefined);
+  yield* forgetAgentRunnerRecord(userId, sessionId, sandboxName);
+
+  return Option.some(record.commandId ?? undefined);
 });
 
 const settledStopped = (sessionId: string) =>

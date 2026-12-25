@@ -547,6 +547,14 @@ const IdleSandboxSchema = Schema.Struct({
 
 export type IdleAgentSandbox = typeof IdleSandboxSchema.Type;
 
+const unfinishedTurnsOf = (db: DatabaseClient, conversationId: SQLWrapper) =>
+  db
+    .select({ id: turns.id })
+    .from(turns)
+    .where(
+      and(eq(turns.conversationId, conversationId), inArray(turns.status, [...TURN_UNFINISHED])),
+    );
+
 const findIdle = SqlSchema.findAll({
   Request: Schema.Struct({
     provider: Schema.String,
@@ -591,20 +599,55 @@ const findIdle = SqlSchema.findAll({
               isNull(agentSessionSandboxTable.snapshotAt),
               lt(agentSessionSandboxTable.snapshotAt, agentSandboxTable.usedAt),
             ),
-            notExists(
-              db
-                .select({ id: turns.id })
-                .from(turns)
-                .where(
-                  and(
-                    eq(turns.conversationId, agentTable.conversationId),
-                    inArray(turns.status, [...TURN_UNFINISHED]),
-                  ),
-                ),
-            ),
+            notExists(unfinishedTurnsOf(db, agentTable.conversationId)),
           ),
         )
         .orderBy(asc(agentSandboxTable.usedAt))
+        .limit(limit),
+    ),
+});
+
+const findPausedUnused = SqlSchema.findAll({
+  Request: Schema.Struct({
+    provider: Schema.String,
+    namespace: Schema.String,
+    unusedSince: Schema.Date,
+    limit: Schema.Int,
+  }),
+  Result: IdleSandboxSchema,
+  execute: ({ provider, namespace, unusedSince, limit }) =>
+    Database.use((db) =>
+      db
+        .select({
+          sandboxName: agentSandboxTable.sandboxName,
+          agentId: agentSandboxTable.agentId,
+          userId: agentTable.userId,
+          sessionId: agentSessionSandboxTable.sessionId,
+        })
+        .from(agentSandboxTable)
+        .innerJoin(agentTable, eq(agentTable.id, agentSandboxTable.agentId))
+        .innerJoin(
+          agentSessionSandboxTable,
+          and(
+            eq(agentSessionSandboxTable.agentId, agentSandboxTable.agentId),
+            eq(agentSessionSandboxTable.instanceId, agentSandboxTable.sandboxName),
+            eq(agentSessionSandboxTable.provider, provider),
+            eq(agentSessionSandboxTable.namespace, namespace),
+          ),
+        )
+        .where(
+          and(
+            eq(agentSandboxTable.state, AGENT_SANDBOX_STATE.LIVE),
+            isNull(agentSandboxTable.bootingSince),
+            isNull(agentSandboxTable.deletePendingSince),
+            isNull(agentSessionSandboxTable.instanceDeletedAt),
+            isNull(agentSessionSandboxTable.takingSource),
+            lte(agentSessionSandboxTable.snapshotAt, unusedSince),
+            gte(agentSessionSandboxTable.snapshotAt, agentSandboxTable.usedAt),
+            notExists(unfinishedTurnsOf(db, agentTable.conversationId)),
+          ),
+        )
+        .orderBy(asc(agentSessionSandboxTable.snapshotAt))
         .limit(limit),
     ),
 });
@@ -915,4 +958,12 @@ export function idleAgentSandboxes(
   providers: readonly SandboxProviderKey[],
 ): SandboxUseEffect<readonly IdleAgentSandbox[]> {
   return findIdle({ ...home, usedBy, usedAfter, limit, providers });
+}
+
+export function pausedAgentSandboxesUnused(
+  home: SandboxHome,
+  unusedSince: Date,
+  limit: number,
+): SandboxUseEffect<readonly IdleAgentSandbox[]> {
+  return findPausedUnused({ ...home, unusedSince, limit });
 }

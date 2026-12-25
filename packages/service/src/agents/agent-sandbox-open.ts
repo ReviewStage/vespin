@@ -108,6 +108,7 @@ import {
   onSessionSandbox,
 } from "./sandbox-placement.js";
 import { claimPooledSandbox } from "./sandbox-pool.js";
+import { tempDropped, tempPacked, tempThawed, tempUnpacked } from "./sandbox-temp-archive.js";
 import {
   recordedSandboxOpen,
   recordedSandboxReplaced,
@@ -472,6 +473,7 @@ const pausedSourceReserved = (api: SandboxService, sessionId: string) =>
         { sessionId, source: reserved },
         recorded.name,
         yield* DateTime.nowAsDate,
+        true,
       );
 
       return marked ? { id, reserved } : undefined;
@@ -734,7 +736,7 @@ const opener = (
 
   const open = (recorded: string | undefined, label = mintedSandboxName()) =>
     Effect.gen(function* () {
-      yield* takingSettledBeforeOpen(api, of);
+      const saving = yield* takingSettledBeforeOpen(api, of);
       const stored = yield* recordedIn(homeOf(api), of.sessionId);
       const saved = stored?.savedAs ?? of.savedAs;
       yield* Ref.set(savedUsed, saved);
@@ -785,6 +787,14 @@ const opener = (
             Effect.gen(function* () {
               const answered = yield* providerAnswered(api, got);
 
+              if (saving !== undefined && !got.created) {
+                yield* idleSaveAbandoned(api, saving, got.sandbox);
+              }
+
+              if (got.created && snapshotId !== undefined && api.pausedSavedAfter !== undefined) {
+                yield* tempSettled(api, of, got.sandbox, snapshotId, saved !== undefined);
+              }
+
               if (known !== undefined && saved !== undefined) yield* ownDriveReleased(api, known);
 
               return {
@@ -805,6 +815,39 @@ const opener = (
   return { open, stepAnnotations };
 };
 
+const tempSettled = (
+  api: SandboxService,
+  of: AgentSandboxOf,
+  made: OpenedSandbox,
+  snapshotId: string,
+  own: boolean,
+) =>
+  Effect.gen(function* () {
+    if (own) {
+      return yield* tempUnpacked(api, made).pipe(launchStepTimed(LAUNCH_STEP.TEMP_UNPACKED));
+    }
+
+    const started = yield* agentStartSnapshotOf(of.agentId, api.namespace).pipe(
+      Effect.mapError(() => new SandboxUnavailable({ retryable: true, detail: INSTANCE_UNREAD })),
+    );
+
+    if (Option.isSome(started) && started.value.snapshotId === snapshotId) {
+      yield* tempDropped(api, made);
+    }
+  }).pipe(
+    Effect.onError(() =>
+      api
+        .delete(made.name)
+        .pipe(
+          Effect.catch((failure) =>
+            Effect.logWarning(
+              `a sandbox whose /tmp was not settled was not deleted: ${failure._tag}`,
+            ),
+          ),
+        ),
+    ),
+  );
+
 const isPausing = (api: SandboxService) =>
   api.putAway.pipe(
     Effect.map((putAway) => putAway === PUT_AWAY.PAUSE),
@@ -820,7 +863,9 @@ export const pausedResumed = (api: SandboxService, sessionId: string) =>
       if (yield* snapshotTakingStands(api, sessionId)) return undefined;
       const recorded = yield* recordedIn(homeOf(api), sessionId);
 
-      if (recorded === undefined || recorded.savedAs !== undefined) return undefined;
+      if (recorded === undefined || recorded.deleted) return undefined;
+
+      if (yield* agentSandboxStillDeletePending(recorded.name)) return undefined;
       const id = providerIdOf(api, recorded.name);
 
       if (id === undefined) return undefined;
@@ -1452,15 +1497,185 @@ const savedAndDeleted = (
     ),
   );
 
-const takingSettledBeforeOpen = (api: SandboxService, of: AgentSandboxOf) =>
+const idleSaveUndone = (api: SandboxService, place: SandboxRunning) =>
+  Effect.andThen(tempThawed(api, place), credentialsUnsealed(api, place));
+
+const idleSnapshotReleased = (api: SandboxService, snapshotId: string) =>
+  Effect.gen(function* () {
+    const now = yield* Clock.currentTimeMillis;
+
+    yield* deferSnapshotRelease({
+      provider: api.provider,
+      namespace: api.namespace,
+      snapshotId,
+      dueAt: new Date(now + Duration.toMillis(SNAPSHOT_TAKING_LIMIT)),
+    });
+  }).pipe(
+    Effect.catch((failure) =>
+      Effect.logWarning(`an abandoned save's snapshot was not set aside: ${failure._tag}`),
+    ),
+  );
+
+interface IdleSave extends PutAwayTaking {
+  readonly snapshotId: string | undefined;
+}
+
+const idleSaveAbandoned = (api: SandboxService, saving: IdleSave, place: SandboxRunning) =>
+  Effect.gen(function* () {
+    const abandoned = yield* forgetSessionSnapshotTaking(saving).pipe(
+      Effect.mapError(() => new SandboxUnavailable({ retryable: true, detail: SNAPSHOT_UNMARKED })),
+    );
+
+    if (!abandoned) return yield* new SandboxEnding({});
+    yield* Effect.logInfo("an idle sandbox's save was abandoned: its agent is used again");
+
+    if (saving.snapshotId !== undefined) yield* idleSnapshotReleased(api, saving.snapshotId);
+    yield* idleSaveUndone(api, place);
+  });
+
+const idleSavePausedAgain = (api: SandboxService, taking: PutAwayTaking) =>
+  withSessionClaim(
+    taking.sessionId,
+    Effect.gen(function* () {
+      const listed = yield* listedById(api, taking.sandboxName);
+      const running = listed === undefined ? undefined : servingSession(listedState(listed));
+
+      if (running !== undefined) {
+        yield* idleSaveUndone(api, { name: taking.sandboxName, running });
+      }
+
+      if (!(yield* forgetSessionSnapshotTaking(taking))) return;
+
+      if (running !== undefined) yield* api.pause({ name: taking.sandboxName, running });
+      yield* recordedSessionSandboxPaused(taking.sessionId, taking.sandboxName);
+    }),
+    Duration.zero,
+  ).pipe(Effect.mapError(sandboxErrorOfClaimed));
+
+const pausedReservedForSave = <E, R>(
+  api: SandboxService,
+  sandbox: PausedSandbox,
+  stillUnused: Effect.Effect<boolean, E, R>,
+) =>
+  withSessionClaim(
+    sandbox.sessionId,
+    Effect.gen(function* () {
+      const recorded = yield* recordedIn(homeOf(api), sandbox.sessionId);
+
+      if (recorded?.name !== sandbox.sandboxName || recorded.deleted) return undefined;
+
+      if (!(yield* stillUnused)) return undefined;
+
+      if ((yield* api.get(sandbox.sandboxName)) === undefined) {
+        yield* recordedSessionSandboxPaused(sandbox.sessionId, sandbox.sandboxName);
+
+        return undefined;
+      }
+
+      const reserved = randomUUID();
+
+      const marked = yield* reserveSessionSnapshotTakingClaimed(
+        { sessionId: sandbox.sessionId, source: reserved },
+        sandbox.sandboxName,
+        yield* DateTime.nowAsDate,
+        false,
+      );
+
+      return marked ? reserved : undefined;
+    }),
+    Duration.zero,
+  );
+
+const undoneIfAbandoned = (
+  api: SandboxService,
+  place: SandboxRunning,
+  taking: PutAwayTaking,
+  reserved: string,
+  started: Ref.Ref<string | undefined>,
+) =>
+  Effect.gen(function* () {
+    const standing = yield* sessionSnapshotTakingOf(taking.sessionId, homeOf(api));
+
+    const saving = Option.exists(standing, ({ takingSource }) =>
+      [reserved, taking.source].includes(takingSource),
+    );
+
+    if (saving) return;
+    const snapshotId = yield* Ref.get(started);
+
+    if (snapshotId !== undefined) yield* idleSnapshotReleased(api, snapshotId);
+    yield* idleSaveUndone(api, place);
+  }).pipe(
+    Effect.catch((failure) =>
+      Effect.logWarning(`an abandoned save was not undone: ${failure._tag}`),
+    ),
+  );
+
+export interface PausedSandbox {
+  readonly sandboxName: string;
+  readonly agentId: string;
+  readonly sessionId: string;
+}
+
+export const pausedSandboxSaveStarted = <E, R>(
+  api: SandboxService,
+  sandbox: PausedSandbox,
+  runnerCommand: string | undefined,
+  stillUnused: Effect.Effect<boolean, E, R>,
+) =>
+  Effect.gen(function* () {
+    const reserved = yield* pausedReservedForSave(api, sandbox, stillUnused);
+
+    if (reserved === undefined) return false;
+    const place = yield* api.resume(sandbox.sandboxName);
+
+    if (place === undefined) return false;
+
+    const taking: PutAwayTaking = {
+      sessionId: sandbox.sessionId,
+      sandboxName: sandbox.sandboxName,
+      agentId: sandbox.agentId,
+      source: yield* api.snapshotSource(place),
+      since: yield* DateTime.nowAsDate,
+      keepsSource: false,
+    };
+
+    const started = yield* Ref.make<string | undefined>(undefined);
+
+    return yield* Effect.gen(function* () {
+      if (runnerCommand !== undefined) yield* Effect.ignore(api.kill(place, runnerCommand));
+      yield* tempPacked(api, place);
+
+      if (!(yield* reservationPromoted(taking, reserved))) return false;
+      yield* credentialsCleared(api, place);
+      const { id } = yield* api.snapshotStarted(place, taking.source);
+      yield* Ref.set(started, id);
+      yield* takingIdRecorded(taking, id);
+
+      return true;
+    }).pipe(Effect.ensuring(undoneIfAbandoned(api, place, taking, reserved, started)));
+  }).pipe(Effect.withSpan("web/pausedSandboxSaveStarted"));
+
+const takingSettledBeforeOpen = (
+  api: SandboxService,
+  of: AgentSandboxOf,
+): Effect.Effect<IdleSave | undefined, SandboxError, DatabaseServices | SandboxRegistry> =>
   Effect.gen(function* () {
     const standing = yield* sessionSnapshotTakingOf(of.sessionId, homeOf(api)).pipe(
       Effect.mapError(() => new SandboxUnavailable({ retryable: true, detail: INSTANCE_UNREAD })),
     );
 
-    if (Option.isNone(standing)) return;
+    if (Option.isNone(standing)) return undefined;
 
     const taking = standingTaking(of, standing.value);
+
+    if (
+      api.pausedSavedAfter !== undefined &&
+      !taking.keepsSource &&
+      (yield* listedById(api, taking.sandboxName)) !== undefined
+    ) {
+      return { ...taking, snapshotId: standing.value.takingSnapshotId ?? undefined };
+    }
 
     const progress = yield* standingProgress(api, taking, standing.value);
     const stale = isTakingStale(taking.since, yield* Clock.currentTimeMillis);
@@ -1481,6 +1696,8 @@ const takingSettledBeforeOpen = (api: SandboxService, of: AgentSandboxOf) =>
         ? takenRecorded(api, taking, snapshot, replacedReleased)
         : takenRecordedAndDeleted(api, taking, snapshot);
     });
+
+    return undefined;
   });
 
 export const putAwaySandbox = (
@@ -1548,6 +1765,20 @@ export const putAwayResumed = (
     const taking = standingTaking(standing, standing);
 
     const progress = yield* standingProgress(api, taking, standing);
+
+    if (
+      api.pausedSavedAfter !== undefined &&
+      !taking.keepsSource &&
+      (progress.status === SNAPSHOT_PROGRESS.FAILED || progress.status === SNAPSHOT_PROGRESS.NONE)
+    ) {
+      yield* idleSavePausedAgain(api, taking);
+
+      if (progress.status === SNAPSHOT_PROGRESS.FAILED && progress.snapshotId !== undefined) {
+        yield* deletedSnapshotOrLogged(api, progress.snapshotId);
+      }
+
+      return true;
+    }
 
     if (!taking.keepsSource) {
       return yield* progressSettled(api, taking, progress, (taken) =>

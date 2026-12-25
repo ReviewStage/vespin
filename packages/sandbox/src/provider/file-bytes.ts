@@ -4,9 +4,10 @@ import { createGzip } from "node:zlib";
 import type { CommandResult, ProviderInstance } from "computesdk";
 import { pack } from "tar-stream";
 import type { SandboxFileBytes } from "../compute-sandbox.js";
+import { SANDBOX_TEMP } from "../sandbox-temp.js";
 import type { SandboxFile } from "../vocabulary.js";
 
-const UPLOAD_TEMP_PREFIX = "/tmp/.vespin-files-";
+const UPLOAD_TEMP_PREFIX = `${SANDBOX_TEMP.FOLDER}/${SANDBOX_TEMP.UPLOAD_PREFIX}`;
 
 const ARCHIVE_SUFFIX = ".tgz.b64";
 

@@ -1317,9 +1317,10 @@ export function reserveSessionSnapshotTakingClaimed(
   taking: SessionSnapshotTaking,
   instanceId: string,
   since: Date,
+  keepsSource: boolean,
 ): SessionSandboxEffect<boolean> {
   return Effect.map(
-    markTaking({ ...taking, instanceId, since, keepsSource: true }),
+    markTaking({ ...taking, instanceId, since, keepsSource }),
     (marked) => marked.length > 0,
   );
 }

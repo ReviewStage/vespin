@@ -48,6 +48,7 @@ import {
   type CommandAsk,
   type OpenedSandbox,
   SANDBOX_GIT_CREDENTIAL,
+  SANDBOX_TEMP,
   Sandbox,
   type SandboxFile,
   type SandboxPlanLimit,
@@ -150,6 +151,7 @@ import {
   sessionPlacedSandbox,
 } from "../sandbox-placement.js";
 import { SANDBOX_STATE_FOLDER } from "../sandbox-state-folder.js";
+import { SERVICE_TEMP } from "../sandbox-temp-names.js";
 import {
   recordedBootStep,
   recordedSandboxBooted,
@@ -272,7 +274,7 @@ const HOST_VM_LAYOUT: MachineLayout = {
 
 const RUNNER_SCRIPT = `${RUNNER_DIRECTORY}/${RUNNER_UNIT.BUNDLE}`;
 
-const RUNNER_UPLOAD = "/tmp/agent-runner";
+const RUNNER_UPLOAD = `${SANDBOX_TEMP.FOLDER}/${SERVICE_TEMP.RUNNER_UPLOAD}`;
 
 const RUNNER_UPLOAD_MODE = 0o644;
 
@@ -459,8 +461,8 @@ function readyScript(uploaded: boolean): string {
 const SETUP_EXIT_MARK = "vespin-setup-exit";
 
 const SETUP_FILE = {
-  INSTALL: "/tmp/vespin-setup/install.sh",
-  REPOSITORY: "/tmp/vespin-setup/setup.sh",
+  INSTALL: `${SANDBOX_TEMP.FOLDER}/${SERVICE_TEMP.SETUP}/install.sh`,
+  REPOSITORY: `${SANDBOX_TEMP.FOLDER}/${SERVICE_TEMP.SETUP}/setup.sh`,
 } as const;
 
 const SETUP_RAN_MARK = `${DRIVE_STATE_FOLDER}/setup-ran`;
@@ -794,9 +796,9 @@ function keptOf(found: FoundPlace): KeptPlace {
 
 const AGENT_HOME = `/home/${AGENT_USER}`;
 
-const HOME_STAGING_FOLDER = "/tmp";
+const HOME_STAGING_FOLDER = SANDBOX_TEMP.FOLDER;
 
-const HOME_STAGING_PREFIX = "vespin-home-";
+const HOME_STAGING_PREFIX = SERVICE_TEMP.HOME_PREFIX;
 
 const HOME_STAGING_STALE_MINUTES = 10;
 
