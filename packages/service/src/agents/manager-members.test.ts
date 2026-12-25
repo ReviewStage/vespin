@@ -1,19 +1,24 @@
 import { expect, it } from "@effect/vitest";
 import { Database } from "@repo/database/core/query";
+import { memberDb } from "@repo/database/core/scoped-db";
 import { createAutomation } from "@repo/database/models/automation-store";
 import { queryManagerChat } from "@repo/database/models/manager-chat-messages";
+import { addTaskBlock } from "@repo/database/models/task-block-store";
 import { agentTable } from "@repo/database/schemas/agent";
 import { user } from "@repo/database/schemas/auth";
 import { automation } from "@repo/database/schemas/automation";
 import { inboxItem } from "@repo/database/schemas/inbox";
+import { inboxMessage } from "@repo/database/schemas/inbox-message";
 import { turns } from "@repo/database/schemas/storage";
 import {
+  createTask,
   getTestDB,
   joinManager,
   joinWorkspace,
   openAccount,
   openManagerAgent,
   openPrivateManager,
+  openTaskAgent,
   openWorkspace,
   WORKSPACE_ROLE,
 } from "@repo/database/testing";
@@ -23,7 +28,7 @@ import {
   AUTOMATION_TARGET,
   AUTOMATION_TRIGGER,
 } from "@repo/features/automation-wire";
-import { INBOX_STATUS, INBOX_WIRE_VERSION } from "@repo/features/inbox-wire";
+import { INBOX_MESSAGE_AUTHOR, INBOX_STATUS, INBOX_WIRE_VERSION } from "@repo/features/inbox-wire";
 import { memorySandbox } from "@repo/sandbox/testing";
 import { TURN_ORIGIN, TURN_STATUS } from "@repo/wire";
 import { noNetwork } from "@repo/wire/testing";
@@ -32,7 +37,7 @@ import { Effect, Layer, Option } from "effect";
 import { SqlClient } from "effect/sql";
 import { workspaceMemberRemove } from "../accounts/workspace-member-operations.js";
 import { HOSTED_REFUSAL } from "../http/http-effect.js";
-import { WAITS_ON } from "../inbox/inbox-store.js";
+import { memberOpenAsks, WAITS_ON } from "../inbox/inbox-store.js";
 import { CONNECTOR_ASKED_NOTHING, integrationConnectOf } from "../testing/integration-connect.js";
 import { LOCAL_AGENT_ENVIRONMENT } from "../testing/local-agent.js";
 import {
@@ -214,6 +219,76 @@ it.layer(services)("a private Manager's members", (it) => {
     }),
   );
 
+  it.effect("an open ask never names a private task it blocks to someone who can't open it", () =>
+    Effect.gen(function* () {
+      const { admin, starter, workspace } = yield* openTeam;
+      const manager = yield* openManagerAgent(starter, workspace);
+      const open = yield* createTask(starter, { organizationId: workspace, name: "Open" });
+
+      const hidden = yield* createTask(starter, {
+        organizationId: workspace,
+        name: "Hidden",
+        managerAgentId: manager.id,
+      });
+
+      yield* addTaskBlock(yield* memberDb(starter), {
+        blockedTaskId: hidden.id,
+        blockerTaskId: open.id,
+      });
+      const agentId = yield* openTaskAgent(starter, workspace, open.id);
+
+      const db = yield* Database;
+
+      const [item] = yield* db
+        .insert(inboxItem)
+        .values({
+          userId: starter,
+          organizationId: workspace,
+          taskId: open.id,
+          agentId,
+          addresseeId: admin,
+          key: "ship",
+          revision: 1,
+          version: INBOX_WIRE_VERSION,
+          title: "Ship it?",
+          needsReply: true,
+          status: INBOX_STATUS.OPEN,
+          postedAt: new Date(0),
+          updatedAt: new Date(0),
+        })
+        .returning({ id: inboxItem.id });
+
+      const itemId = item?.id ?? "";
+
+      const [ask] = yield* db
+        .insert(inboxMessage)
+        .values({
+          itemId,
+          author: INBOX_MESSAGE_AUTHOR.AGENT,
+
+          text: "Ship it?",
+          createdAt: new Date(0),
+        })
+        .returning({ id: inboxMessage.id });
+
+      yield* db
+        .update(inboxItem)
+        .set({ openAskMessageId: ask?.id ?? null })
+        .where(eq(inboxItem.id, itemId));
+
+      const named = (userId: string) =>
+        Effect.map(
+          Effect.flatMap(memberDb(userId), (db) => memberOpenAsks(db, workspace)),
+          (asks) => asks.map(({ blocks }) => blocks.map(({ name }) => name)),
+        );
+
+      expect(yield* named(admin)).toEqual([["Hidden"]]);
+      yield* managerMadePrivateAsked(starter, manager.id);
+      expect(yield* named(admin)).toEqual([[]]);
+      expect(yield* named(starter)).toEqual([["Hidden"]]);
+    }),
+  );
+
   it.effect("only its owner hands it over, to someone on its list", () =>
     Effect.gen(function* () {
       const { admin, starter, teammate, workspace } = yield* openTeam;
@@ -248,7 +323,7 @@ it.layer(services)("a private Manager's members", (it) => {
       expect((yield* listManagerMembersAsked(teammate, manager.id)).members).toEqual([
         { userId: teammate, owner: true },
       ]);
-      const said = yield* queryManagerChat(teammate, manager.id, { limit: 10 });
+      const said = yield* queryManagerChat(yield* memberDb(teammate), manager.id, { limit: 10 });
       expect(said.map(({ text }) => text)).toEqual([
         "Ada left, so Grace now owns this Manager, and it runs on their subscriptions and API keys.",
       ]);

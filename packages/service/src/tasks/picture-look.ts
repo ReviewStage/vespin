@@ -1,4 +1,5 @@
 import type { DatabaseServices, StoreFailure } from "@repo/database/core/query";
+import { memberDb } from "@repo/database/core/scoped-db";
 import type { AttachmentBody } from "@repo/database/models/attachment-body";
 import { readDescriptionAttachment } from "@repo/database/models/description-attachments";
 import { AGENT_TOOL } from "@repo/features/agent-tools";
@@ -212,7 +213,9 @@ export function runLookAtThreadPicture(
   const none = pictureNotLooked(PICTURE_LOOK_REFUSAL.NO_THREAD_PICTURE);
 
   return unavailableOnFailure(
-    readInboxAttachment(userId, named.itemId, named.attachmentId).pipe(
+    Effect.flatMap(memberDb(userId), (db) =>
+      readInboxAttachment(db, named.itemId, named.attachmentId),
+    ).pipe(
       Effect.flatMap(
         (file): Effect.Effect<PictureLookResult, BlobStoreFailure> =>
           Option.isSome(file) && isPictureMediaType(file.value.contentType)

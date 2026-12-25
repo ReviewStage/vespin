@@ -3,6 +3,7 @@ import { createHash, randomUUID } from "node:crypto";
 import { it } from "@effect/vitest";
 import { Database, type DatabaseServices } from "@repo/database/core/query";
 import { readAgent } from "@repo/database/models/agent-store";
+import { listAutomations } from "@repo/database/models/automation-store";
 import {
   linkIntegrationInstallation,
   markIntegrationInstallationDeleted,
@@ -17,12 +18,14 @@ import {
   automation as automationTable,
 } from "@repo/database/schemas/automation";
 import { personalWorkspace } from "@repo/database/schemas/personal-workspace";
-import { turns } from "@repo/database/schemas/storage";
+import { messages, turns } from "@repo/database/schemas/storage";
+import { MESSAGE_SENDER } from "@repo/database/storage-vocabulary";
 import {
   getTestDB,
   joinWorkspace,
   leaveWorkspace,
   openChiefOfStaff,
+  openRunningTurn,
   openWorkspace,
   startTask,
 } from "@repo/database/testing";
@@ -32,8 +35,9 @@ import { AGENT_FAILURE, AGENT_STATUS } from "@repo/features/agent-wire";
 import {
   AUTOMATION_RUNS_READ,
   AUTOMATIONS_READ,
+  type AutomationsLiveRows,
   automationRunsOfLiveRows,
-  automationsOfLiveRows,
+  automationSummaryOf,
 } from "@repo/features/automation-live";
 import { SCHEDULE_PRESET } from "@repo/features/automation-schedule";
 import {
@@ -54,6 +58,7 @@ import {
   automationWorkspaceRunsAnswerSchema,
   GITHUB_TRIGGER_EVENT,
 } from "@repo/features/automation-wire";
+import { orderedLiveRows } from "@repo/features/live-read";
 import { AGENT_DEFAULT_CHOICE, MODEL_PROVIDER } from "@repo/features/models-wire";
 import {
   LINEAR_TRIGGER_EVENT,
@@ -63,6 +68,8 @@ import {
 } from "@repo/features/trigger-catalog";
 import { WORKSPACE_ROLE } from "@repo/features/workspace-wire";
 import {
+  MESSAGE_CHANNEL,
+  MESSAGE_ROLE,
   TURN_ORIGIN,
   TURN_STATUS,
   type TurnStatus,
@@ -70,6 +77,7 @@ import {
   type WireBoundaryInput,
 } from "@repo/wire";
 import { readEither } from "@repo/wire/effect";
+import { sentLineId } from "@repo/wire/host-ids";
 import { eq } from "drizzle-orm";
 import { Clock, type Context, Effect, Layer, Option, Redacted, Result, Schema } from "effect";
 import type * as HttpClient from "effect/http/HttpClient";
@@ -106,6 +114,7 @@ import { hostedFetchAsClient } from "../testing/hosted-client.js";
 import { harnessFor, openedOnBoot, scriptedHarnessLayer } from "../testing/native-harness-fake.js";
 import { LinearApp, linearAppService } from "../triggers/linear/linear-app-config.js";
 import { SentryApp, sentryAppService } from "../triggers/sentry/sentry-app-config.js";
+import { summaryOf } from "./automation-writes.js";
 import { automationsProcedures } from "./automations-procedures.js";
 
 const automationRunPath = (automationId: string): string => `${automationPath(automationId)}/run`;
@@ -337,6 +346,18 @@ const pausedByAnOlderBuild = (id: string) =>
       .set({ enabled: false, nextRunAt: null })
       .where(eq(automationTable.id, id)),
   );
+
+const encodeList = Schema.encodeSync(automationListAnswerSchema);
+
+const newestFirst = (rows: AutomationsLiveRows["automations"]) =>
+  orderedLiveRows(AUTOMATIONS_READ.parts.automations, rows);
+
+const listedApart = (userId: string, organizationId?: string) =>
+  Effect.gen(function* () {
+    const listed = yield* listAutomations(userId, { organizationId });
+
+    return { automations: yield* Effect.forEach(listed, (each) => summaryOf(userId, each)) };
+  });
 
 const TRIGGERS = [
   {
@@ -860,7 +881,11 @@ it.layer(getTestDB())("the automation routes", (it) => {
             ),
           );
 
-          assert.deepEqual(automationsOfLiveRows(rows, now, ORIGIN), held.automations);
+          assert.deepEqual(
+            newestFirst(rows.automations).map((row) => automationSummaryOf(row, now)),
+            held.automations,
+          );
+          assert.deepEqual(held, yield* listedApart(reader, plan.workspaceId));
         }
 
         const statements = Option.getOrThrow(
@@ -982,7 +1007,7 @@ it.layer(getTestDB())("the automation routes", (it) => {
         );
 
         assert.deepEqual(
-          automationsOfLiveRows(teammateListRows, now, ORIGIN),
+          newestFirst(teammateListRows.automations).map((row) => automationSummaryOf(row, now)),
           teammateHttpList.automations,
         );
         assert.deepEqual(automationRunsOfLiveRows(teammateRunsRows, now), teammateHttpRuns.runs);
@@ -992,6 +1017,128 @@ it.layer(getTestDB())("the automation routes", (it) => {
           null,
         );
         assert.equal(teammateHttpRuns.runs[0]?.agent ?? null, null);
+      }),
+  );
+
+  it.effect(
+    "the served list answers a first load, and each change after it, as the list read apart and the live rows do",
+    () =>
+      Effect.gen(function* () {
+        const { owner, other, task, ask } = yield* openAccounts;
+        const sql = yield* SqlClient.SqlClient;
+        const listPath = `${HOSTED_SERVICE_PATH.AUTOMATIONS}?workspaceId=${task.workspaceId}`;
+
+        const agreed = (count: number) =>
+          Effect.gen(function* () {
+            for (const reader of [owner, other]) {
+              const first = yield* ask(listPath, reader);
+              const everywhere = yield* ask(HOSTED_SERVICE_PATH.AUTOMATIONS, reader);
+              const apart = yield* listedApart(reader, task.workspaceId);
+
+              const { automations } = Option.getOrThrow(
+                automationsRead.statements({ userId: reader, workspaceId: task.workspaceId }),
+              );
+
+              const rows = yield* Schema.decodeUnknownEffect(AUTOMATIONS_READ.rows)({
+                automations: yield* sql.unsafe(automations.sql, automations.params),
+              });
+
+              const now = yield* Clock.currentTimeMillis;
+
+              const live = newestFirst(rows.automations).map((row) =>
+                automationSummaryOf(row, now),
+              );
+
+              assert.equal(first.status, HOSTED_HTTP_STATUS.OK);
+              assert.equal(JSON.stringify(first.body), JSON.stringify(encodeList(apart)));
+              assert.equal(
+                JSON.stringify(everywhere.body),
+                JSON.stringify(encodeList(yield* listedApart(reader))),
+              );
+              assert.deepEqual(live, apart.automations);
+              assert.equal(live.length, reader === owner ? count : 0);
+            }
+          });
+
+        const made = (name: string) =>
+          Effect.map(
+            ask(HOSTED_SERVICE_PATH.AUTOMATIONS, owner, {
+              method: "POST",
+              body: { ...weekdays(task.workspaceId), name },
+            }),
+            (answer) =>
+              readAnswer(automationAnswerSchema, HOSTED_HTTP_STATUS.CREATED, answer).automation.id,
+          );
+
+        const change = (id: string, body: { readonly name: string; readonly enabled: boolean }) =>
+          Effect.map(ask(automationPath(id), owner, { method: "PATCH", body }), ({ status }) =>
+            assert.equal(status, HOSTED_HTTP_STATUS.OK),
+          );
+
+        yield* agreed(0);
+        const first = yield* made("First");
+        yield* agreed(1);
+        const second = yield* made("Second");
+        yield* agreed(2);
+        yield* change(first, { name: "Renamed", enabled: false });
+        yield* agreed(2);
+
+        const ran = yield* ask(automationRunPath(second), owner, {
+          method: "POST",
+          body: { idempotencyKey: randomUUID() },
+        });
+
+        const { run } = readAnswer(automationRunAnswerSchema, HOSTED_HTTP_STATUS.CREATED, ran);
+        yield* agreed(2);
+
+        const removed = yield* ask(automationPath(first), owner, { method: "DELETE" });
+        assert.equal(removed.status, HOSTED_HTTP_STATUS.OK);
+        yield* agreed(1);
+
+        const agent = Option.getOrThrow(yield* readAgent(owner, run.agent?.id ?? ""));
+        const on = { userId: owner, conversationId: agent.conversationId };
+
+        const [settled] = yield* Database.use((db) =>
+          db
+            .insert(turns)
+            .values({
+              ...on,
+              origin: TURN_ORIGIN.TYPED,
+              status: TURN_STATUS.SETTLED,
+              queuedAt: new Date(0),
+              settledAt: new Date(0),
+            })
+            .returning({ id: turns.id }),
+        );
+
+        yield* Database.use((db) =>
+          db.insert(messages).values({
+            ...on,
+            seq: 100_000,
+            turnId: settled?.id ?? null,
+            clientId: sentLineId(run.id),
+            role: MESSAGE_ROLE.USER,
+            parts: [{ type: "text", text: PROMPT }],
+            metadata: { channel: MESSAGE_CHANNEL.AUTOMATION },
+            placedAt: new Date(0),
+            finishedAt: new Date(0),
+            sender: MESSAGE_SENDER.AUTOMATION,
+            senderName: "Second",
+          }),
+        );
+        yield* openRunningTurn(on, [{ member: owner }]);
+
+        const [rested] = readAnswer(
+          automationListAnswerSchema,
+          HOSTED_HTTP_STATUS.OK,
+          yield* ask(listPath, owner),
+        ).automations;
+
+        assert.equal(
+          rested?.lastRun?.agent?.status,
+          AGENT_STATUS.COMPLETED,
+          "a later chat turn is not the run's",
+        );
       }),
   );
 

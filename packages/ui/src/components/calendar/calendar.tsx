@@ -1,4 +1,13 @@
-import { type FocusEvent, type KeyboardEvent, useEffect, useId, useRef, useState } from "react";
+import {
+  type FocusEvent,
+  type KeyboardEvent,
+  type ReactNode,
+  type RefObject,
+  useEffect,
+  useId,
+  useRef,
+  useState,
+} from "react";
 import { DAYS_PER_WEEK } from "../../activity-calendar.js";
 import { cn } from "../../cn.js";
 import { BackIcon, ForwardIcon } from "../../icons/lucide-glyphs.js";
@@ -6,20 +15,23 @@ import {
   CALENDAR,
   CALENDAR_CAPTION,
   CALENDAR_CAPTION_LABEL,
+  CALENDAR_CAPTION_WORDS,
   CALENDAR_DAY,
   CALENDAR_DAY_BUTTON,
   CALENDAR_DAY_FACE,
   CALENDAR_DAY_INK,
   CALENDAR_MONTH_GRID,
-  CALENDAR_NAV,
   CALENDAR_PLACE,
   CALENDAR_RANGE,
+  CALENDAR_STEP,
   CALENDAR_TODAY,
+  CALENDAR_TURN,
   CALENDAR_WEEKDAY,
+  CALENDAR_WEEKS,
   type CalendarPlace,
+  type CalendarTurn,
 } from "../../shadcn/calendar.js";
 import { ANNOUNCE, useAnnounce } from "../announcer/announcer.js";
-import { BUTTON_SIZE, IconButton } from "../button/button.js";
 import { Tooltip } from "../tooltip/hint.js";
 
 const WEEKS_SHOWN = 6;
@@ -87,6 +99,11 @@ function spelled(day: string, options: Intl.DateTimeFormatOptions): string {
   return dateOf(day).toLocaleDateString(LOCALE, { ...options, timeZone: "UTC" });
 }
 
+interface ShownMonth {
+  readonly month: string;
+  readonly turn: CalendarTurn;
+}
+
 interface DrawnWeek {
   readonly row: number;
   readonly days: readonly (string | undefined)[];
@@ -144,15 +161,15 @@ function restingDay(
   month: string,
   start: string | undefined,
   today: string,
+  earliest: string,
   latest: string,
 ): string {
-  if (start !== undefined && monthOf(start) === month) return start;
+  const resting = [start, today].find((day) => day !== undefined && monthOf(day) === month);
+  const day = resting ?? `${month}-01`;
 
-  if (monthOf(latest) === month && latest < today) return latest;
+  if (day < earliest && monthOf(earliest) === month) return earliest;
 
-  if (monthOf(today) === month) return today;
-
-  return `${month}-01`;
+  return day > latest && monthOf(latest) === month ? latest : day;
 }
 
 function dayFace(picked: boolean, off: boolean): string {
@@ -161,12 +178,36 @@ function dayFace(picked: boolean, off: boolean): string {
   return off ? CALENDAR_DAY_FACE.OFF : CALENDAR_DAY_FACE.OPEN;
 }
 
-function dayInk(place: CalendarPlace | undefined, today: boolean, outside: boolean): string {
-  if (place !== undefined && place !== CALENDAR_PLACE.BETWEEN) return CALENDAR_DAY_INK.PICKED;
+function dayInk(picked: boolean, quiet: boolean): string {
+  if (picked) return CALENDAR_DAY_INK.PICKED;
 
-  if (today) return CALENDAR_DAY_INK.TODAY;
+  return quiet ? CALENDAR_DAY_INK.QUIET : CALENDAR_DAY_INK.OWN;
+}
 
-  return outside ? CALENDAR_DAY_INK.OUTSIDE : CALENDAR_DAY_INK.OWN;
+function MonthStep({
+  icon,
+  label,
+  off,
+  onStep,
+}: {
+  icon: ReactNode;
+  label: string;
+  off: boolean;
+  onStep: () => void;
+}): React.JSX.Element {
+  return (
+    <Tooltip label={label} fixedCopy>
+      <button
+        type="button"
+        className={cn("ui-calendar-step", CALENDAR_STEP)}
+        aria-label={label}
+        aria-disabled={off ? true : undefined}
+        onClick={off ? undefined : onStep}
+      >
+        {icon}
+      </button>
+    </Tooltip>
+  );
 }
 
 const WEEKDAYS = Array.from({ length: DAYS_PER_WEEK }, (_, slot) => {
@@ -184,7 +225,9 @@ export function Calendar({
   today,
   start,
   end,
+  earliest = FIRST_DAY,
   latest = LAST_DAY,
+  focusRef,
   onPick,
   onShowMonth,
 }: {
@@ -192,19 +235,27 @@ export function Calendar({
   today: string;
   start?: string | undefined;
   end?: string | undefined;
+  earliest?: string | undefined;
   latest?: string | undefined;
+  focusRef?: RefObject<HTMLButtonElement | null> | undefined;
   onPick: (day: string) => void;
   onShowMonth: (month: string) => void;
 }): React.JSX.Element {
   const titleId = `${useId()}title`;
   const grid = useRef<HTMLTableElement>(null);
   const following = useRef<string | undefined>(undefined);
+  const [shown, setShown] = useState<ShownMonth>({ month, turn: CALENDAR_TURN.NEXT });
+
+  if (shown.month !== month) {
+    setShown({ month, turn: month > shown.month ? CALENDAR_TURN.NEXT : CALENDAR_TURN.PREVIOUS });
+  }
+
   const [moved, setMoved] = useState<string | undefined>(undefined);
 
   const focusDay =
     moved !== undefined && monthOf(moved) === month
       ? moved
-      : restingDay(month, start, today, latest);
+      : restingDay(month, start, today, earliest, latest);
 
   const ranged = start !== undefined && end !== undefined && end !== start;
   const first = `${month}-01`;
@@ -250,7 +301,7 @@ export function Calendar({
     if (target === undefined) return;
     event.preventDefault();
 
-    if (!onCalendar(target) || target > latest) return;
+    if (!onCalendar(target) || target < earliest || target > latest) return;
     following.current = target;
     setMoved(target);
 
@@ -267,29 +318,23 @@ export function Calendar({
   return (
     <div className={cn("ui-calendar", CALENDAR)}>
       <div className={cn("ui-calendar-head", CALENDAR_CAPTION)}>
+        <MonthStep
+          icon={<BackIcon />}
+          label="Previous month"
+          off={month <= monthOf(earliest)}
+          onStep={() => showMonth(-1)}
+        />
         <span className={cn("ui-calendar-title", CALENDAR_CAPTION_LABEL)} id={titleId}>
-          {caption}
+          <span key={month} className={CALENDAR_CAPTION_WORDS}>
+            {caption}
+          </span>
         </span>
-        <span className={cn("ui-calendar-steps", CALENDAR_NAV)}>
-          <Tooltip label="Previous month" fixedCopy>
-            <IconButton
-              icon={<BackIcon />}
-              label="Previous month"
-              size={BUTTON_SIZE.COMPACT}
-              disabled={month <= monthOf(FIRST_DAY)}
-              onClick={() => showMonth(-1)}
-            />
-          </Tooltip>
-          <Tooltip label="Next month" fixedCopy>
-            <IconButton
-              icon={<ForwardIcon />}
-              label="Next month"
-              size={BUTTON_SIZE.COMPACT}
-              disabled={month >= monthOf(latest)}
-              onClick={() => showMonth(1)}
-            />
-          </Tooltip>
-        </span>
+        <MonthStep
+          icon={<ForwardIcon />}
+          label="Next month"
+          off={month >= monthOf(latest)}
+          onStep={() => showMonth(1)}
+        />
       </div>
       <table
         ref={grid}
@@ -315,7 +360,7 @@ export function Calendar({
             ))}
           </tr>
         </thead>
-        <tbody>
+        <tbody key={month} className={CALENDAR_WEEKS[shown.turn]}>
           {weeksOf(month).map((week) => (
             <tr key={week.row}>
               {week.days.map((day, slot) => {
@@ -324,7 +369,7 @@ export function Calendar({
                 const isToday = day === today;
                 const outside = monthOf(day) !== month;
                 const picked = place !== undefined && place !== CALENDAR_PLACE.BETWEEN;
-                const off = day > latest;
+                const off = day < earliest || day > latest;
 
                 return (
                   // biome-ignore lint/a11y/useAriaPropsSupportedByRole: inside a grid a cell is a gridcell, which takes aria-selected; the rule reads it as a plain table's cell.
@@ -339,12 +384,13 @@ export function Calendar({
                     data-place={place}
                   >
                     <button
+                      ref={day === focusDay ? focusRef : undefined}
                       type="button"
                       className={cn(
                         "ui-calendar-day",
                         CALENDAR_DAY_BUTTON,
                         dayFace(picked, off),
-                        dayInk(place, isToday, outside),
+                        dayInk(picked, off || outside),
                         isToday && CALENDAR_TODAY,
                       )}
                       tabIndex={day === focusDay ? 0 : -1}

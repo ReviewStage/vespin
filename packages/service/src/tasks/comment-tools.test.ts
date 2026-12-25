@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { expect, it } from "@effect/vitest";
 import { Database } from "@repo/database/core/query";
+import { memberDb } from "@repo/database/core/scoped-db";
 import {
   DESCRIPTION_COMMENT_OUTCOME,
   type DescriptionCommentOutcome,
@@ -16,9 +17,10 @@ import { startDescriptionCommentThread } from "@repo/database/models/description
 import { startMediaCommentThread } from "@repo/database/models/media-comments";
 import { startPageCommentThread } from "@repo/database/models/page-comments";
 import { writePage } from "@repo/database/models/task-pages";
-import { createTask, saveDescriptionText } from "@repo/database/models/task-store";
+import { saveDescriptionText } from "@repo/database/models/task-store";
 import { user } from "@repo/database/schemas/auth";
 import {
+  createTask,
   getTestDB,
   joinWorkspace,
   openAgentConversation,
@@ -82,7 +84,7 @@ const openThreadedTask = Effect.gen(function* () {
   const workspace = yield* openWorkspace(owner);
   yield* joinWorkspace(workspace, teammate);
   const { id: taskId } = yield* createTask(owner, { organizationId: workspace, name: "Invites" });
-  yield* saveDescriptionText(owner, taskId, DESCRIPTION_TEXT);
+  yield* saveDescriptionText(yield* memberDb(owner), taskId, DESCRIPTION_TEXT);
   const from = DESCRIPTION_TEXT.indexOf(WORDS);
 
   const started = yield* startDescriptionCommentThread(
@@ -681,7 +683,11 @@ it.layer(Layer.merge(getTestDB(), UNREACHED))("the comment tools", (it) => {
         );
 
         yield* withdrawCommentThreadAsk(thread.id, clientKey);
-        const withdrawn = Option.getOrThrow(yield* readCommentThread(teammate, thread.id));
+
+        const withdrawn = Option.getOrThrow(
+          yield* readCommentThread(yield* memberDb(teammate), thread.id),
+        );
+
         const kinds = (read: DescriptionCommentThread) => read.entries.map((entry) => entry.kind);
 
         expect(kinds(asked)).toEqual([
@@ -769,7 +775,10 @@ it.layer(Layer.merge(getTestDB(), UNREACHED))("the comment tools", (it) => {
         });
 
         const threads = yield* Effect.forEach([held.id, threadOf(outcome).id], (id) =>
-          Effect.map(readCommentThread(owner, id), Option.getOrThrow),
+          Effect.map(
+            Effect.flatMap(memberDb(owner), (db) => readCommentThread(db, id)),
+            Option.getOrThrow,
+          ),
         );
 
         expect(answered).toMatchObject({

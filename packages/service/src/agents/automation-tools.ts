@@ -84,12 +84,12 @@ import {
   orStoreRefusal,
 } from "./agent-tools.js";
 import {
-  answerReachOf,
   onPrivateSide,
   PUBLIC_READ_ONLY,
   privateToAnother,
   publicOrOwnAgentIds,
   seesSide,
+  viewerOf,
   writesAgent,
   writesSide,
 } from "./answer-reach.js";
@@ -799,14 +799,14 @@ const landingNamed = (
     );
   }
 
-  const reach = answerReachOf(caller);
+  const viewer = viewerOf(caller);
 
   return Effect.map(workspaceAgent(userId, workspaceId, agentId, caller?.id), (found) => {
-    if (Option.isNone(found) || privateToAnother(reach, found.value)) {
+    if (Option.isNone(found) || privateToAnother(viewer, found.value)) {
       return Result.fail(AUTOMATION_TOOL_REFUSAL.NO_AGENT);
     }
 
-    if (!writesAgent(reach, found.value)) return Result.fail(PUBLIC_READ_ONLY);
+    if (!writesAgent(viewer, found.value)) return Result.fail(PUBLIC_READ_ONLY);
 
     return Result.succeed({
       target: { kind: AUTOMATION_TARGET.SAME_AGENT, agentId: found.value.id },
@@ -822,13 +822,13 @@ function sideOf({ privateManagerId }: Automation) {
 const answerableAutomations = (caller: Agent | undefined, automations: readonly Automation[]) =>
   Effect.map(
     publicOrOwnAgentIds(
-      answerReachOf(caller),
+      viewerOf(caller),
       automations.flatMap(({ targetAgentId }) => (targetAgentId === null ? [] : [targetAgentId])),
     ),
     (reached) =>
       automations.filter(
         (each) =>
-          seesSide(answerReachOf(caller), sideOf(each)) &&
+          seesSide(viewerOf(caller), sideOf(each)) &&
           (each.targetAgentId === null || reached.has(each.targetAgentId)),
       ),
   );
@@ -859,7 +859,7 @@ const writableAutomation = (
   Effect.map(workspaceAutomation(userId, workspaceId, id, caller), (found) => {
     if (Option.isNone(found)) return Result.fail(AUTOMATION_TOOL_REFUSAL.NO_AUTOMATION);
 
-    return writesSide(answerReachOf(caller), sideOf(found.value))
+    return writesSide(viewerOf(caller), sideOf(found.value))
       ? Result.succeed(found.value)
       : Result.fail(PUBLIC_READ_ONLY);
   });

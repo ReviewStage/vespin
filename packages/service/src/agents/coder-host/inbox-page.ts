@@ -1,3 +1,4 @@
+import type { MemberDatabase } from "@repo/database/core/scoped-db";
 import { ownFailedAutomationRuns } from "@repo/database/models/automation-store";
 import { type SyncTopic, TOPIC } from "@repo/database/sync/notification";
 import type { AccountFailedRun, AccountInboxAnswer } from "@repo/features/account-inbox-wire";
@@ -64,56 +65,56 @@ function failedRunStamps(runs: readonly AccountFailedRun[]): readonly InboxCurso
 }
 
 export function agentInboxPast(
-  userId: string,
+  db: MemberDatabase,
   agentId: string,
   after: string,
 ): InboxStoreEffect<InboxAnswer> {
   return heldUntilMoved(
-    memberAgentInboxStamps(userId, agentId),
+    memberAgentInboxStamps(db, agentId),
     after,
     [[TOPIC.AGENT, agentId]],
     CODER.MESSAGES_POLL,
   ).pipe(
-    Effect.andThen(memberAgentInboxItems(userId, agentId)),
+    Effect.andThen(memberAgentInboxItems(db, agentId)),
     Effect.map((items) => ({ items, cursor: cursorOf(itemStamps(items)) })),
   );
 }
 
 export function taskInboxPast(
-  userId: string,
+  db: MemberDatabase,
   taskId: string,
   after: string,
 ): InboxStoreEffect<InboxAnswer> {
   return heldUntilMoved(
-    taskInboxStamps(userId, taskId),
+    taskInboxStamps(db, taskId),
     after,
     [[TOPIC.TASK, taskId]],
     CODER.MESSAGES_POLL,
   ).pipe(
-    Effect.andThen(taskInboxItems(userId, taskId)),
+    Effect.andThen(taskInboxItems(db, taskId)),
     Effect.map((items) => ({ items, cursor: cursorOf(itemStamps(items)) })),
   );
 }
 
-function accountStamps(userId: string): InboxStoreEffect<readonly InboxCursorStamp[]> {
+function accountStamps(db: MemberDatabase): InboxStoreEffect<readonly InboxCursorStamp[]> {
   return Effect.gen(function* () {
-    const items = yield* accountWaitingStamps(userId);
-    const runs = failedRunStamps(yield* failedRunsOf(userId));
+    const items = yield* accountWaitingStamps(db);
+    const runs = failedRunStamps(yield* failedRunsOf(db.userId));
 
     return [...items, ...runs];
   });
 }
 
 export function accountInboxPast(
-  userId: string,
+  db: MemberDatabase,
   after: string,
 ): InboxStoreEffect<AccountInboxAnswer> {
   const read = Effect.gen(function* () {
     const readAt = yield* Clock.currentTimeMillis;
-    const cursor = cursorOf(yield* accountStamps(userId));
-    const rows = yield* accountWaitingItems(userId);
-    const tasks = yield* accountInboxTasks(userId);
-    const failedRuns = yield* failedRunsOf(userId);
+    const cursor = cursorOf(yield* accountStamps(db));
+    const rows = yield* accountWaitingItems(db);
+    const tasks = yield* accountInboxTasks(db);
+    const failedRuns = yield* failedRunsOf(db.userId);
     const items = rows.map(({ status: _status, ...entry }) => entry);
 
     return {
@@ -128,9 +129,9 @@ export function accountInboxPast(
   });
 
   return heldUntilMoved(
-    accountStamps(userId),
+    accountStamps(db),
     after,
-    [[TOPIC.ACCOUNT, userId]],
+    [[TOPIC.ACCOUNT, db.userId]],
     CODER.ACCOUNT_INBOX_POLL,
   ).pipe(Effect.andThen(read));
 }

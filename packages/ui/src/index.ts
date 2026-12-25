@@ -148,6 +148,8 @@ export * from "./components/corner-count/corner-count.js";
 
 export * from "./components/count-figure/count-figure.js";
 
+export * from "./components/date-picker/date-picker.js";
+
 export * from "./components/date-range-picker/date-range-picker.js";
 
 export * from "./components/detail-page/detail-page.js";
@@ -326,6 +328,8 @@ export * from "./components/new-above/new-above.js";
 
 export * from "./components/note-line/note-line.js";
 
+export * from "./components/number-input/number-input.js";
+
 export * from "./components/one-line/one-line.js";
 
 export * from "./components/option-media/option-media.js";
@@ -440,6 +444,8 @@ export * from "./components/searchable-menu/searchable-menu.js";
 
 export * from "./components/secret-field/secret-field.js";
 
+export * from "./components/select/select.js";
+
 export * from "./components/selection/selection-bar.js";
 
 export * from "./components/selection/selection-menu.js";
@@ -447,6 +453,8 @@ export * from "./components/selection/selection-menu.js";
 export * from "./components/selection/selection-region.js";
 
 export * from "./components/selection/selection-toolbar.js";
+
+export * from "./components/separator/separator.js";
 
 export * from "./components/session-line/session-line.js";
 
@@ -518,6 +526,8 @@ export * from "./components/task-row/task-row.js";
 
 export * from "./components/text/text.js";
 
+export { TextAreaFrame } from "./components/text-area/text-area.js";
+
 export * from "./components/text-button/text-button.js";
 
 export * from "./components/text-field/text-field.js";
@@ -535,6 +545,8 @@ export * from "./components/tile-column/tile-column.js";
 export * from "./components/time/time.js";
 
 export * from "./components/time/time-clock.js";
+
+export * from "./components/time-picker/time-picker.js";
 
 export * from "./components/timeline/timeline.js";
 

@@ -122,6 +122,7 @@ const NativeProjectionSchema = Schema.Struct({
   keptAliveAt: Schema.optionalKey(Schema.Number),
   warm: Schema.optionalKey(Schema.Boolean),
   warmLaunch: Schema.optionalKey(Schema.Number),
+  attachedLaunch: Schema.optionalKey(Schema.Number),
 });
 
 export type NativeProjection = typeof NativeProjectionSchema.Type;

@@ -1,5 +1,6 @@
 import { randomUUID } from "node:crypto";
 import type { DatabaseServices } from "@repo/database/core/query";
+import { memberDb } from "@repo/database/core/scoped-db";
 import { storeWriter } from "@repo/database/models/writer";
 import { INBOX_REPLY, setupSettleRefusal } from "@repo/features/inbox-wire";
 import type { ModelProvider } from "@repo/features/models-wire";
@@ -29,13 +30,15 @@ const settledAsks = /* @__PURE__ */ Effect.fnUntraced(function* (
   yield* Effect.forEach(
     open,
     ({ itemId, askId }) =>
-      answeredAsMember(writer, userId, itemId, {
-        text: "",
-        clientKey: randomUUID(),
-        attachments: [],
-        answers: { ask: askId, reply: INBOX_REPLY.DONE },
-        refusalOf: setupSettleRefusal,
-      }).pipe(
+      Effect.flatMap(memberDb(userId), (db) =>
+        answeredAsMember(writer, db, itemId, {
+          text: "",
+          clientKey: randomUUID(),
+          attachments: [],
+          answers: { ask: askId, reply: INBOX_REPLY.DONE },
+          refusalOf: setupSettleRefusal,
+        }),
+      ).pipe(
         Effect.catch((refusal) =>
           Effect.logWarning("a setup card was not settled", { refusal: refusal.error }),
         ),

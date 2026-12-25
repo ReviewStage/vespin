@@ -1,3 +1,5 @@
+import type { Database } from "@repo/database/core/query";
+import { runAsSystem } from "@repo/database/core/scoped-db";
 import type { WireValue } from "@repo/wire";
 import { handleCallback } from "@vercel/queue";
 import { Cause, type Context, Data, Duration, Effect, Exit } from "effect";
@@ -17,14 +19,18 @@ function secondsOf(wait: Duration.Duration): number {
 }
 
 export function queueConsumer<R>(
-  services: Context.Context<R>,
-  consume: (message: WireValue, deliveryCount: number) => Effect.Effect<QueueAnswer, unknown, R>,
+  services: Context.Context<R | Database>,
+  job: string,
+  consume: (
+    message: WireValue,
+    deliveryCount: number,
+  ) => Effect.Effect<QueueAnswer, unknown, R | Database>,
   failedAgain?: Duration.Duration,
 ): (request: Request) => Promise<Response> {
   return handleCallback<WireValue>(
     async (message, metadata) => {
       const exit = await Effect.runPromiseExitWith(services)(
-        consume(message, metadata.deliveryCount),
+        consume(message, metadata.deliveryCount).pipe(runAsSystem(job)),
       );
 
       if (Exit.isFailure(exit)) throw Cause.squash(exit.cause);

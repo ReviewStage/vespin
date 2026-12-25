@@ -22,14 +22,9 @@ import {
 import { openWorkspaceEnvironmentNamingSecrets } from "@repo/database/models/workspace-environment-store";
 import { isWireString, type WireValue } from "@repo/wire";
 import { Clock, Effect, Option, type Redacted, Result, Schema } from "effect";
-import {
-  cronCallRefusal,
-  errorResponse,
-  HOSTED_API_ERROR,
-  HOSTED_HTTP_STATUS,
-  jsonResponse,
-} from "../http/http.js";
-import { TRANSCRIPT_SECRET_SCRUB } from "./maintenance-bounds.js";
+import { errorResponse, HOSTED_API_ERROR, HOSTED_HTTP_STATUS, jsonResponse } from "../http/http.js";
+import { cronCall } from "./cron-call.js";
+import { CRON_JOB, TRANSCRIPT_SECRET_SCRUB } from "./maintenance-bounds.js";
 
 export const SCRUB_MODE = {
   DRY_RUN: "dry-run",
@@ -469,53 +464,57 @@ export const handleTranscriptSecretScrub = /* @__PURE__ */ Effect.fn(
 ): Effect.fn.Return<Response, never, DatabaseServices> {
   const { request } = options;
 
-  const refused = cronCallRefusal(request, "POST", options.cronSecret);
+  return yield* cronCall(
+    request,
+    "POST",
+    options.cronSecret,
+    CRON_JOB.TRANSCRIPT_SECRET_SCRUB,
+    Effect.gen(function* () {
+      const ring = parseKeyRing(options.keys);
 
-  if (refused !== undefined) return refused;
+      if (Result.isFailure(ring)) {
+        return errorResponse(HOSTED_HTTP_STATUS.SERVICE_UNAVAILABLE, HOSTED_API_ERROR.UNAVAILABLE);
+      }
 
-  const ring = parseKeyRing(options.keys);
+      const mode =
+        new URL(request.url).searchParams.get(TRANSCRIPT_SECRET_SCRUB.WRITE_PARAMETER) ===
+        TRANSCRIPT_SECRET_SCRUB.WRITE_VALUE
+          ? SCRUB_MODE.WRITE
+          : SCRUB_MODE.DRY_RUN;
 
-  if (Result.isFailure(ring)) {
-    return errorResponse(HOSTED_HTTP_STATUS.SERVICE_UNAVAILABLE, HOSTED_API_ERROR.UNAVAILABLE);
-  }
+      const sent = yield* Effect.promise(() => request.text().catch(() => undefined));
+      const asked = sent?.trim() ?? "";
 
-  const mode =
-    new URL(request.url).searchParams.get(TRANSCRIPT_SECRET_SCRUB.WRITE_PARAMETER) ===
-    TRANSCRIPT_SECRET_SCRUB.WRITE_VALUE
-      ? SCRUB_MODE.WRITE
-      : SCRUB_MODE.DRY_RUN;
+      const from =
+        asked === "" || asked.length > TRANSCRIPT_SECRET_SCRUB.MAX_CURSOR_CHARS
+          ? Option.none()
+          : decodeScrubCursor(asked);
 
-  const sent = yield* Effect.promise(() => request.text().catch(() => undefined));
-  const asked = sent?.trim() ?? "";
+      if (asked !== "" && (Option.isNone(from) || from.value.mode !== mode)) {
+        return errorResponse(HOSTED_HTTP_STATUS.BAD_REQUEST, HOSTED_API_ERROR.INVALID_REQUEST);
+      }
 
-  const from =
-    asked === "" || asked.length > TRANSCRIPT_SECRET_SCRUB.MAX_CURSOR_CHARS
-      ? Option.none()
-      : decodeScrubCursor(asked);
-
-  if (asked !== "" && (Option.isNone(from) || from.value.mode !== mode)) {
-    return errorResponse(HOSTED_HTTP_STATUS.BAD_REQUEST, HOSTED_API_ERROR.INVALID_REQUEST);
-  }
-
-  return yield* scrubTranscriptSecrets(
-    ring.success,
-    mode,
-    Option.getOrUndefined(from),
-    BOUNDS,
-  ).pipe(
-    Effect.map((step) =>
-      step.done
-        ? jsonResponse(HOSTED_HTTP_STATUS.OK, step.report)
-        : jsonResponse(HOSTED_HTTP_STATUS.ACCEPTED, {
-            mode,
-            workspacesLeft: step.workspacesLeft,
-            cursor: step.cursor,
-          }),
-    ),
-    Effect.catchCause(() =>
-      Effect.succeed(
-        errorResponse(HOSTED_HTTP_STATUS.INTERNAL_ERROR, HOSTED_API_ERROR.UNAVAILABLE),
-      ),
-    ),
+      return yield* scrubTranscriptSecrets(
+        ring.success,
+        mode,
+        Option.getOrUndefined(from),
+        BOUNDS,
+      ).pipe(
+        Effect.map((step) =>
+          step.done
+            ? jsonResponse(HOSTED_HTTP_STATUS.OK, step.report)
+            : jsonResponse(HOSTED_HTTP_STATUS.ACCEPTED, {
+                mode,
+                workspacesLeft: step.workspacesLeft,
+                cursor: step.cursor,
+              }),
+        ),
+        Effect.catchCause(() =>
+          Effect.succeed(
+            errorResponse(HOSTED_HTTP_STATUS.INTERNAL_ERROR, HOSTED_API_ERROR.UNAVAILABLE),
+          ),
+        ),
+      );
+    }),
   );
 });

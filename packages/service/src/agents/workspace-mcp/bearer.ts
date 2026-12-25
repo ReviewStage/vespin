@@ -1,9 +1,11 @@
 import { createHash } from "node:crypto";
-import type { DatabaseServices } from "@repo/database/core/query";
+import { Database, type DatabaseServices } from "@repo/database/core/query";
+import { type ScopedDatabase, scopedDb } from "@repo/database/core/scoped-db";
 import {
   type AgentStoreEffect,
   readRunnerTokenConversation,
 } from "@repo/database/models/agent-store";
+import { Viewer } from "@repo/wire";
 import { Effect, Option } from "effect";
 import {
   HOSTED_REFUSAL,
@@ -62,6 +64,8 @@ export function admitRunnerBearer(bearer: string): AgentStoreEffect<Option.Optio
 export interface AdmittedRunnerRequest {
   readonly bearer: string;
   readonly runner: AdmittedRunner;
+  readonly viewer: Viewer;
+  readonly db: ScopedDatabase;
 }
 
 export function admitRunnerRequest(
@@ -81,6 +85,9 @@ export function admitRunnerRequest(
       return yield* Effect.fail(HOSTED_REFUSAL.INVALID_TOKEN);
     }
 
-    return { bearer, runner: admitted.value };
+    const runner = admitted.value;
+    const viewer = Viewer.cases.Runner.make(runner.target);
+
+    return { bearer, runner, viewer, db: scopedDb(yield* Database).for(viewer) };
   });
 }

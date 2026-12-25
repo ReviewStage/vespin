@@ -410,6 +410,7 @@
     "./billing-refusal-wire": "./src/billing-refusal-wire.js",
     "./billing-wire": "./src/billing-wire.js",
     "./repository-reach-wire": "./src/repository-reach-wire.js",
+    "./rollouts": "./src/rollouts.js",
     "./run-actions-model": "./src/run-actions-model.js",
     "./terminal-view": "./src/terminal-view.js",
     "./terminal-wire": "./src/terminal-wire.js",
@@ -547,6 +548,7 @@
   },
   "types": "./src/index.ts",
   "scripts": {
+    "contract:shape": "tsx scripts/contract-shape.ts",
     "emoji:data": "tsx scripts/emoji-data.ts",
     "fetched-reads": "tsx scripts/fetched-reads.ts",
     "smoke": "pnpm --filter @repo/agent-runner build && tsx scripts/runner-fits.ts",

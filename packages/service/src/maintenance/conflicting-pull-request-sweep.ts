@@ -1,3 +1,4 @@
+import { memberDb } from "@repo/database/core/scoped-db";
 import { hasRepository, readAgent } from "@repo/database/models/agent-store";
 import {
   openManagedPullRequestCandidates,
@@ -129,7 +130,10 @@ const readRepository = (group: RepositoryCandidates) =>
 const told = (conflicting: ConflictingPullRequest) =>
   Effect.gen(function* () {
     const { candidate } = conflicting;
-    const visible = yield* readTaskHeaders(candidate.managerUserId, [candidate.taskId]);
+
+    const visible = yield* readTaskHeaders(yield* memberDb(candidate.managerUserId), [
+      candidate.taskId,
+    ]);
 
     if (!visible.has(candidate.taskId)) return false;
     const manager = yield* readAgent(candidate.managerUserId, candidate.managerAgentId);
