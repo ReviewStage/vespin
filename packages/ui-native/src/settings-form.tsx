@@ -788,6 +788,7 @@ export type PickOption = {
   readonly symbol?: Glyph | undefined;
   readonly mark?: ReactNode | undefined;
   readonly lead?: ChoiceMark | undefined;
+  readonly act?: string | undefined;
   readonly disabled?: boolean | undefined;
 };
 

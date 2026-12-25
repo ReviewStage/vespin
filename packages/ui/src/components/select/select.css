@@ -210,6 +210,12 @@
     color: var(--ui-select-subtle);
   }
 
+  .ui-select__act {
+    flex: none;
+    font-size: var(--ui-select-text-option-hint);
+    color: var(--ui-select-subtle);
+  }
+
   .ui-select__check {
     display: inline-flex;
     flex: none;
