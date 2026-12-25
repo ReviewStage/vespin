@@ -20,7 +20,7 @@ env:
 - takeScreenshot: machine-chip-message
 - longPressOn:
     text: ".*builds the invite screens.*"
-    point: "10%, 50%"
+    point: "10%, 35%"
 - extendedWaitUntil:
     visible: "Open Charles.*'s page"
     timeout: 10000
@@ -49,7 +49,7 @@ env:
     text: ".*signs them.*"
     point: "10%, 50%"
 - extendedWaitUntil:
-    visible: "Machines"
+    visible: "Your machines"
     timeout: 10000
 - takeScreenshot: machine-chip-tapped
 - launchApp:
