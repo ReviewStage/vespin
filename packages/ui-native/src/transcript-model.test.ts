@@ -1,6 +1,7 @@
 import { AGENT_TOOL } from "@repo/features/agent-tools";
 import {
   AGENT_BRIEF,
+  AGENT_SENDER,
   type AgentMessageReaction,
   type AgentTranscriptMessage,
 } from "@repo/features/agent-wire";
@@ -1033,6 +1034,36 @@ describe("a persistent agent's working line", () => {
 
   it("still reads ∞ Sleeping once a member steers the sleeping agent", () => {
     expect(workingLine({ startedAt: 60_000 }, steered)?.words).toBe("∞ Sleeping");
+  });
+});
+
+describe("a message Vespin sent into an agent's transcript", () => {
+  it("is marked as the app's own, so its byline wears the Vespin mark", () => {
+    const items = transcriptItems(
+      [
+        {
+          id: "line-1",
+          role: MESSAGE_ROLE.USER,
+          parts: [{ type: "text", text: "Pull request #131 conflicts with main." }],
+          metadata: { channel: MESSAGE_CHANNEL.APP },
+          sentBy: { name: "Vespin", kind: AGENT_SENDER.APP },
+          sentAt: 1_000,
+        },
+      ],
+      {
+        writing: false,
+        readerId: TEAMMATE.userId,
+        toggles: NO_TOGGLES,
+        now: 2_000,
+        pullRequests: [],
+      },
+    );
+
+    expect(items.find((item) => item.kind === TRANSCRIPT_ITEM.SAID)).toMatchObject({
+      sender: "Vespin",
+      app: true,
+      head: { lead: "woke up" },
+    });
   });
 });
 

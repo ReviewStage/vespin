@@ -110,6 +110,7 @@ import { MEDIA_BOUNDS } from "./media-frame.js";
 import { MessageMadeChips, type WorkspaceStepOf } from "./message-made-chips.js";
 import {
   AgentFace,
+  AppFace,
   MESSAGE_SEAT,
   type MessageFaces,
   MessageRow,
@@ -1391,17 +1392,7 @@ function OriginFrom({
   );
 }
 
-function LineHead({
-  head,
-  sender,
-  senderAddress,
-  drawing,
-}: {
-  readonly head: SaidHead;
-  readonly sender: string | undefined;
-  readonly senderAddress: string | undefined;
-  readonly drawing: RowDrawing;
-}) {
+function LineSubject({ head, drawing }: { readonly head: SaidHead; readonly drawing: RowDrawing }) {
   const colors = useColors();
   const glyph = useScaledSize(MARK_SIZE.CHEVRON);
   const { thread, address, subject } = head;
@@ -1417,10 +1408,7 @@ function LineHead({
         : () => drawing.onOpenLink(address);
 
   return (
-    <View style={styles.lineHead}>
-      {sender === undefined ? null : (
-        <SenderName name={sender} address={senderAddress} onOpenLink={drawing.onOpenLink} />
-      )}
+    <>
       <Text style={{ fontSize: ROLE_SIZE.ROW_LINE, color: colors.TEXT_MUTED }}>{head.lead}</Text>
       {subject === undefined ? null : (
         <Press
@@ -1455,6 +1443,27 @@ function LineHead({
           </Text>
         </Press>
       )}
+    </>
+  );
+}
+
+function LineHead({
+  head,
+  sender,
+  senderAddress,
+  drawing,
+}: {
+  readonly head: SaidHead;
+  readonly sender: string | undefined;
+  readonly senderAddress: string | undefined;
+  readonly drawing: RowDrawing;
+}) {
+  return (
+    <View style={styles.lineHead}>
+      {sender === undefined ? null : (
+        <SenderName name={sender} address={senderAddress} onOpenLink={drawing.onOpenLink} />
+      )}
+      <LineSubject head={head} drawing={drawing} />
     </View>
   );
 }
@@ -2245,16 +2254,21 @@ function BubbleSaid({ item, drawing }: { readonly item: SaidItem; readonly drawi
           address={item.senderAddress}
           stamp={item.stamp}
           via={item.via}
+          subject={
+            named === undefined || item.head === undefined ? undefined : (
+              <LineSubject head={item.head} drawing={drawing} />
+            )
+          }
           onOpenLink={drawing.onOpenLink}
         />
       ) : null}
       {item.from === undefined ? null : (
         <OriginFrom parts={item.from} onOpenLink={drawing.onOpenLink} />
       )}
-      {item.head === undefined ? null : (
+      {item.head === undefined || named !== undefined ? null : (
         <LineHead
           head={item.head}
-          sender={named === undefined ? item.sender : undefined}
+          sender={item.sender}
           senderAddress={item.senderAddress}
           drawing={drawing}
         />
@@ -2338,12 +2352,17 @@ function LineSaid({ item, drawing }: { readonly item: SaidItem; readonly drawing
         opens={opens}
         stamp={item.stamp}
         via={item.via}
+        subject={
+          opens && item.received && item.head !== undefined ? (
+            <LineSubject head={item.head} drawing={drawing} />
+          ) : undefined
+        }
         onOpenLink={drawing.onOpenLink}
       >
         {item.from === undefined ? null : (
           <OriginFrom parts={item.from} onOpenLink={drawing.onOpenLink} />
         )}
-        {item.head === undefined ? null : (
+        {item.head === undefined || (opens && item.received) ? null : (
           <LineHead
             head={item.head}
             sender={opens ? undefined : item.sender}
@@ -2403,6 +2422,8 @@ function SaidFace({
   readonly size: number;
 }) {
   const agent = item.received ? item.agent : undefined;
+
+  if (item.app === true) return <AppFace size={size} />;
 
   if (agent === undefined) {
     return (

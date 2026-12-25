@@ -72,9 +72,11 @@ const styles = StyleSheet.create({
     alignItems: "baseline",
     columnGap: GLYPH_GAP.ROW,
   },
+  oneLine: { flexWrap: "nowrap", alignItems: "center" },
   stackedHead: { alignItems: "flex-start" },
   name: { flexShrink: 1, fontWeight: "800" },
   sender: { flexShrink: 1 },
+  subjectSender: { flexShrink: 0, maxWidth: "45%" },
   time: { fontSize: ROLE_SIZE.STAMP },
 });
 
@@ -255,6 +257,20 @@ export function AgentFace({
   );
 }
 
+export function AppFace({ size }: { readonly size: number }) {
+  const colors = useColors();
+
+  return (
+    <SymbolView
+      name={glyphSymbol(GLYPH.PRODUCT)}
+      size={size}
+      tintColor={colors.TEXT}
+      style={{ width: size, height: size }}
+      accessibilityElementsHidden
+    />
+  );
+}
+
 export function SenderPress({
   name,
   address,
@@ -314,6 +330,7 @@ export function MessageRow({
   stamp,
   mark,
   via,
+  subject,
   onOpenLink,
   reminded,
   settled,
@@ -330,6 +347,7 @@ export function MessageRow({
   readonly stamp?: string | undefined;
   readonly mark?: ReactNode | undefined;
   readonly via?: WriteVia | undefined;
+  readonly subject?: ReactNode | undefined;
   readonly reminded?: MessageReminded | undefined;
   readonly children: ReactNode;
 }) {
@@ -349,17 +367,25 @@ export function MessageRow({
       </View>
       <View style={styles.body}>
         {opens ? (
-          <View style={stacked ? styles.stackedHead : styles.head}>
-            <SenderPress name={name} address={address} onOpenLink={onOpenLink}>
-              <Text
-                accessibilityRole="header"
-                numberOfLines={stacked ? undefined : 1}
-                style={[styles.name, { fontSize: ROLE_SIZE.WRITER, color: colors.TEXT }]}
-              >
-                {name}
-              </Text>
-            </SenderPress>
+          <View
+            style={[
+              stacked ? styles.stackedHead : styles.head,
+              subject === undefined || stacked ? null : styles.oneLine,
+            ]}
+          >
+            <View style={subject === undefined || stacked ? styles.sender : styles.subjectSender}>
+              <SenderPress name={name} address={address} onOpenLink={onOpenLink}>
+                <Text
+                  accessibilityRole="header"
+                  numberOfLines={stacked ? undefined : 1}
+                  style={[styles.name, { fontSize: ROLE_SIZE.WRITER, color: colors.TEXT }]}
+                >
+                  {name}
+                </Text>
+              </SenderPress>
+            </View>
             {via === undefined ? null : <NativeViaMark via={via} />}
+            {subject}
             {settled === undefined ? null : (
               <Text style={{ fontSize: ROLE_SIZE.WRITER, color: colors.TEXT_MUTED }}>
                 {SETTLED_DID[settled]}
