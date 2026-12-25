@@ -31,7 +31,9 @@ env:
       BESIDE: ${FLOATING_TABS}
 - assertVisible: "Interrupted when the agent stopped answering.*"
 - assertNotVisible: "From Vespin: your previous turn.*"
-- assertVisible: "woke up"
+- assertVisible:
+    text: "woke up"
+    rightOf: "Vespin"
 - assertVisible: "5m wakeup"
 - waitForAnimationToEnd:
     timeout: 5000
