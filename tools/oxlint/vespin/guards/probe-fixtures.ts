@@ -9,6 +9,7 @@ const RUNNER_FIXTURES = [
   "packages/agent-runner/src/testing/app-server.jsonl",
   "packages/agent-runner/src/testing/claude-code.jsonl",
   "packages/agent-runner/src/testing/codex.jsonl",
+  "packages/agent-runner/src/testing/cursor.jsonl",
 ];
 
 type FindLeaks = (text: string, secrets: readonly never[]) => readonly string[];

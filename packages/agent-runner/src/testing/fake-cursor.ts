@@ -1,3 +1,4 @@
+import { readFileSync } from "node:fs";
 import type {
   AgentOptions,
   InteractionUpdate,
@@ -9,7 +10,7 @@ import type {
   SendOptions,
   SteerAckOutcome,
 } from "@cursor/sdk";
-import { Effect, Layer } from "effect";
+import { Effect, Layer, Predicate, Schema } from "effect";
 import { type CursorAgentHandle, type CursorRun, CursorSdk } from "../cursor-sdk.js";
 
 interface FakeDelta {
@@ -41,6 +42,64 @@ interface CursorRecord {
   readonly summaries: number[];
   readonly environment: Record<string, string>;
   closed: boolean;
+}
+
+const RecordedLineSchema = Schema.Struct({
+  phase: Schema.String,
+  direction: Schema.Literals(["client", "server", "runner"]),
+  message: Schema.Record(Schema.String, Schema.Json),
+});
+
+const decodeRecordedLine = Schema.decodeUnknownSync(Schema.fromJsonString(RecordedLineSchema));
+
+function isStreamed(message: unknown): message is SDKMessage | FakeDelta {
+  return Predicate.hasProperty(message, "type") || Predicate.hasProperty(message, "delta");
+}
+
+export function recordedCursorSession(phase: string) {
+  const recorded = readFileSync(new URL("./cursor.jsonl", import.meta.url), "utf8")
+    .split("\n")
+    .filter((text) => text !== "")
+    .map((text) => decodeRecordedLine(text))
+    .filter((line) => line.phase === phase);
+
+  return {
+    script: {
+      messages: recorded.flatMap(({ direction, message }) =>
+        direction === "server" && isStreamed(message) ? [message] : [],
+      ),
+    } satisfies FakeRun,
+    sent: recorded.flatMap(({ direction, message }) => (direction === "client" ? [message] : [])),
+    posted: recorded.flatMap(({ direction, message }) =>
+      direction === "runner" || (direction === "server" && Predicate.hasProperty(message, "type"))
+        ? [message]
+        : [],
+    ),
+  };
+}
+
+function withoutHandles({ apiKey: _apiKey, local, ...options }: AgentOptions) {
+  const { store: _store, ...kept } = local ?? {};
+
+  return { ...options, local: kept };
+}
+
+export function sentToCursor(record: CursorRecord): readonly Schema.Json[] {
+  const calls = [
+    ...record.created.map((options) => ({ call: "create", options: withoutHandles(options) })),
+    ...record.resumed.map(({ agentId, options }) => ({
+      call: "resume",
+      agentId,
+      options: withoutHandles(options),
+    })),
+    ...record.sent.map(({ message, options: { model, local } }) => ({
+      call: "send",
+      message,
+      options: { model, local },
+    })),
+  ];
+
+  return JSON.parse(JSON.stringify(calls));
 }
 
 function fakeBlobOf(run: number, bytes?: number) {
