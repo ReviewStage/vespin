@@ -20,9 +20,10 @@ import {
   type UserMessageMetadata,
   type WireBoundaryInput,
 } from "@repo/wire";
-import { HTTP_STATUS, jsonResponse, recordingHttpClient } from "@repo/wire/testing";
+import { HTTP_STATUS, jsonResponse } from "@repo/wire/testing";
 import { eq } from "drizzle-orm";
 import { Cause, type Context, Effect, Layer, Logger, Option, Schema } from "effect";
+import { FetchHttpClient } from "effect/http";
 import { expect } from "vitest";
 import { HostedEnvironment } from "../environment.js";
 import { HOSTED_API_ERROR, HOSTED_HTTP_STATUS } from "../http/http.js";
@@ -137,7 +138,11 @@ const openAgent = (ownerId: string, workspaceId: string, said = CALL_HELD) =>
   });
 
 const LiveRequestSchema = Schema.Struct({
-  session: Schema.Struct({ model: Schema.String, input: Schema.Unknown }),
+  session: Schema.Struct({
+    model: Schema.String,
+    input: Schema.Unknown,
+    delegation: Schema.Unknown,
+  }),
 });
 
 const decodeLiveRequest = Schema.decodeUnknownSync(LiveRequestSchema);
@@ -150,13 +155,20 @@ const openRouter = (
   const sessionModels: string[] = [];
   const sessions: (typeof LiveRequestSchema.Type)["session"][] = [];
 
-  const model = recordingHttpClient(async (request) => {
-    const sent = decodeLiveRequest(JSON.parse(await new Response(request.init.body).text()));
+  const calls: { readonly pathname: string; readonly authorization: string | null }[] = [];
+
+  const openAi: typeof fetch = async (input, init) => {
+    const request = new Request(input, init);
+    calls.push({
+      pathname: new URL(request.url).pathname,
+      authorization: request.headers.get("authorization"),
+    });
+    const sent = decodeLiveRequest(await request.json());
     sessionModels.push(sent.session.model);
     sessions.push(sent.session);
 
     return liveResponse(live);
-  });
+  };
 
   const logged: string[] = [];
   const published: VoiceCallLeaseMessage[] = [];
@@ -186,12 +198,12 @@ const openRouter = (
                     })
                   : Effect.fail(new VoiceCallLeaseNotPublished({ reason: "refused" })),
             }),
-            model.layer,
+            Layer.succeed(FetchHttpClient.Fetch, openAi),
             Logger.layer([recorder]),
           ),
         ),
       );
-      // SAFETY: the voice procedures yield the database, the clock, the environment, the queue, and OpenAI's HTTP client alone, which the context above holds.
+      // SAFETY: the voice procedures yield the database, the clock, the environment, the queue, and the fetch OpenAI's SDK calls alone, which the context above holds.
 
       const webServices = services as Context.Context<WebServices>;
 
@@ -215,7 +227,7 @@ const openRouter = (
   const open = (userId: string, agentId: string) =>
     ask(userId, "/api/voice/session", { agentId, voice: LIVE_VOICE.CEDAR, sdp: OFFER });
 
-  return { open, calls: model.requests, sessionModels, sessions, published, logged };
+  return { open, calls, sessionModels, sessions, published, logged };
 };
 
 const refusal = (status: number, error: string) => ({ status, body: { error } });
@@ -308,6 +320,9 @@ it.layer(getTestDB())("the voice routes", (it) => {
 
         expect(router.calls.map((call) => call.pathname)).toEqual(["/v1/live/sessions"]);
         expect(router.sessionModels).toEqual(["gpt-live-1.2"]);
+        expect(router.sessions.map((session) => session.delegation)).toEqual([
+          { type: "client", acknowledgement_delay_ms: 800 },
+        ]);
         expect(answered).toEqual(
           refusal(HOSTED_HTTP_STATUS.SERVICE_UNAVAILABLE, HOSTED_API_ERROR.UNAVAILABLE),
         );

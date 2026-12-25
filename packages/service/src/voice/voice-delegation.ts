@@ -2,8 +2,9 @@ import { VOICE_SPEAKER, type VoiceSpeaker } from "@repo/features/agent-wire";
 import { EXCESS_KEYS, unparsedWire, type WireValue } from "@repo/wire";
 import { readEither } from "@repo/wire/effect";
 import { Result, Schema, Stream } from "effect";
+import type { CommentaryAppendEvent, ThinkingAppendEvent } from "openai/resources/live/live";
 import { LIVE_SIDEBAND_EVENT } from "./live-sideband.js";
-import { bytesOf } from "./voice-instructions.js";
+import { fittedTo } from "./voice-tokens.js";
 
 const LIVE_SERVER_EVENT = {
   INPUT_TRANSCRIPT_DELTA: LIVE_SIDEBAND_EVENT.INPUT_TRANSCRIPT_DELTA,
@@ -18,9 +19,12 @@ const LIVE_CLIENT_EVENT = {
   COMMENTARY_APPEND: LIVE_SIDEBAND_EVENT.COMMENTARY_APPEND,
 } as const;
 
-const LIVE_APPEND_MAX_BYTES = 500;
+const LIVE_APPEND_MAX_TOKENS = 500;
 
-const REPLY_MAX_APPENDS = 4;
+const ACKNOWLEDGED = "";
+
+const NOTHING_HEARD =
+  "Nothing was transcribed for this request yet, so it was not passed to the agent.";
 
 const HANDOFF_LABEL = {
   DEVELOPER: "The developer said:",
@@ -59,11 +63,7 @@ export const VOICE_OUTPUT = {
   TELL: "tell",
 } as const;
 
-interface LiveAppend {
-  readonly type: (typeof LIVE_CLIENT_EVENT)[keyof typeof LIVE_CLIENT_EVENT];
-  readonly delegation_id: string | null;
-  readonly content: string;
-}
+type LiveAppend = ThinkingAppendEvent | CommentaryAppendEvent;
 
 export type VoiceOutput =
   | {
@@ -175,71 +175,15 @@ type ReadInput =
   | { readonly from: typeof VOICE_INPUT.LIVE; readonly event: LiveServerEvent }
   | Exclude<VoiceInput, { readonly from: typeof VOICE_INPUT.LIVE }>;
 
-const SENTENCES = new Intl.Segmenter("en", { granularity: "sentence" });
-
-const WORDS = new Intl.Segmenter("en", { granularity: "word" });
-
-const ELLIPSIS = "…";
-
-function prefixWithin(pieces: Iterable<string>, maxBytes: number): string {
-  let kept = "";
-
-  for (const piece of pieces) {
-    if (bytesOf(kept + piece) > maxBytes) break;
-    kept += piece;
-  }
-
-  return kept;
-}
-
-function segmentsOf(segmenter: Intl.Segmenter, text: string): Iterable<string> {
-  return Array.from(segmenter.segment(text), ({ segment }) => segment);
-}
-
-function cutWithin(sentence: string, maxBytes: number): string {
-  const room = maxBytes - bytesOf(ELLIPSIS);
-  const words = prefixWithin(segmentsOf(WORDS, sentence.trim()), room);
-  const cut = words === "" ? prefixWithin(sentence.trim(), room) : words;
-
-  return `${cut.trimEnd()}${ELLIPSIS}`;
-}
-
-function piecesWithin(text: string, maxBytes: number, maxPieces: number): readonly string[] {
-  const pieces: string[] = [];
-  let piece = "";
-
-  for (const sentence of segmentsOf(SENTENCES, text.trim())) {
-    if (bytesOf(piece + sentence) <= maxBytes) {
-      piece += sentence;
-      continue;
-    }
-
-    if (piece !== "") pieces.push(piece.trimEnd());
-    piece = sentence;
-
-    if (bytesOf(sentence) > maxBytes) {
-      pieces.push(cutWithin(sentence, maxBytes));
-      piece = "";
-    }
-
-    if (pieces.length >= maxPieces) break;
-  }
-
-  if (piece.trim() !== "") pieces.push(piece.trimEnd());
-
-  return pieces.slice(0, maxPieces);
-}
-
-function tell(
-  type: LiveAppend["type"],
-  delegationId: string | null,
-  content: string,
-  maxAppends = 1,
-): readonly VoiceOutput[] {
-  return piecesWithin(content, LIVE_APPEND_MAX_BYTES, maxAppends).map((piece) => ({
+function tell(type: LiveAppend["type"], delegationId: string | null, content: string): VoiceOutput {
+  return {
     kind: VOICE_OUTPUT.TELL,
-    event: { type, delegation_id: delegationId, content: piece },
-  }));
+    event: {
+      type,
+      delegation_id: delegationId,
+      content: fittedTo(content, LIVE_APPEND_MAX_TOKENS),
+    },
+  };
 }
 
 type Step = readonly [VoiceState, readonly VoiceOutput[]];
@@ -390,10 +334,9 @@ function heardFragment(state: VoiceState, delta: TranscriptDelta): Step {
 }
 
 function handoffText(said: string, described: string): string {
-  if (described === "") return said;
-  const voice = `${HANDOFF_LABEL.VOICE} ${described}`;
-
-  return said === "" ? voice : `${HANDOFF_LABEL.DEVELOPER} ${said}\n\n${voice}`;
+  return described === ""
+    ? said
+    : `${HANDOFF_LABEL.DEVELOPER} ${said}\n\n${HANDOFF_LABEL.VOICE} ${described}`;
 }
 
 function delegated(state: VoiceState, delegationId: string): Step {
@@ -407,36 +350,32 @@ function delegated(state: VoiceState, delegationId: string): Step {
 
   const lines = closed.heard.filter((line) => line.recorded !== "");
   const said = lines.map((line) => line.recorded).join(" ");
+
+  const acknowledged = (content: string) =>
+    tell(LIVE_CLIENT_EVENT.THINKING_APPEND, delegationId, content);
+
+  if (said === "") return [closed, [acknowledged(NOTHING_HEARD)]];
+
   const described = closed.described.map((line) => line.recorded).join(" ");
-  const text = handoffText(said, described.trim());
 
-  if (text === "") {
-    return [
-      closed,
-      tell(
-        LIVE_CLIENT_EVENT.THINKING_APPEND,
-        delegationId,
-        "Nothing was transcribed for this request yet, so it was not passed to the agent.",
-      ),
-    ];
-  }
+  const message = {
+    text: handoffText(said, described.trim()),
+    delegationId,
+    lines: lines.map((line) => line.id),
+  };
 
-  const message = { text, delegationId, lines: lines.map((line) => line.id) };
   const taken = { ...closed, heard: [], described: [] };
 
   if (state.working) {
     return [
       taken,
-      [
-        { kind: VOICE_OUTPUT.QUEUE, ...message },
-        ...tell(LIVE_CLIENT_EVENT.THINKING_APPEND, delegationId, workingLine(state.step)),
-      ],
+      [acknowledged(workingLine(state.step)), { kind: VOICE_OUTPUT.QUEUE, ...message }],
     ];
   }
 
   return [
     { ...taken, working: true, answering: delegationId },
-    [{ kind: VOICE_OUTPUT.SEND, ...message }],
+    [acknowledged(ACKNOWLEDGED), { kind: VOICE_OUTPUT.SEND, ...message }],
   ];
 }
 
@@ -461,10 +400,7 @@ function followedAgent(state: VoiceState, event: AgentTurnEvent): Step {
     case AGENT_TURN.PROGRESS:
       return [{ ...state, step: event.step }, []];
     case AGENT_TURN.REPLY:
-      return [
-        state,
-        tell(LIVE_CLIENT_EVENT.COMMENTARY_APPEND, state.answering, event.text, REPLY_MAX_APPENDS),
-      ];
+      return [state, [tell(LIVE_CLIENT_EVENT.COMMENTARY_APPEND, state.answering, event.text)]];
     case AGENT_TURN.ENDED:
       return [{ ...state, working: false, answering: null, step: null }, []];
   }
