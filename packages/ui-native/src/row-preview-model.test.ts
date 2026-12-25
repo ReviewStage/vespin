@@ -369,6 +369,18 @@ describe("pull request preview opener", () => {
   });
 });
 
+describe("suggestion faces", () => {
+  it("draws a Slack person's own picture in the @ menu, and none from an unknown host", () => {
+    const pictured = (picture: string) =>
+      suggestionMark(GLYPH.PERSON, { kind: CHIP_MARK.FACE, name: "Ada", picture }, PREVIEW_LOOK);
+
+    expect(pictured("https://avatars.slack-edge.com/ada_72.png")).toMatchObject({
+      picture: expect.stringMatching(/^https:\/\/avatars\.slack-edge\.com\/ada_72\.png/),
+    });
+    expect(pictured("https://pictures.example.com/ada.png")).toMatchObject({ picture: undefined });
+  });
+});
+
 describe("previewTree hover card layout", () => {
   it("matches desktop hover cards across task, agent, manager, thread, and pull request previews", () => {
     const task = previewTree(

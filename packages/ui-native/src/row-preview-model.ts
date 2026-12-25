@@ -1,4 +1,4 @@
-import { accountPictureAt, pinnedPictureUrl } from "@repo/features/account-picture";
+import { accountPictureAt, pinnedPictureUrl, slackAvatarUrl } from "@repo/features/account-picture";
 import {
   AGENT_STATUS,
   type AgentPullRequest,
@@ -869,7 +869,7 @@ function face(
   look: PreviewLook,
   corner: number = size / 2,
 ): PreviewNode {
-  const pinned = pinnedPictureUrl(picture);
+  const pinned = pinnedPictureUrl(picture) ?? slackAvatarUrl(picture);
 
   return {
     kind: PREVIEW_NODE.FACE,
