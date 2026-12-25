@@ -21,7 +21,7 @@ export function ProgressTracker({ title, steps }: ProgressTrackerProps) {
   const progress = total ? count / total : 0;
 
   return (
-    <div className="ui-progress" data-complete={count === total || undefined}>
+    <div className="ui-progress">
       <div className="ui-progress__head">
         <h3 className="ui-progress__title" dir="auto" title={title}>
           {title}
