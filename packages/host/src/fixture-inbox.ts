@@ -1782,11 +1782,14 @@ const NOTICES_AGENT = fixtureNoticesAgent(
 
 const USAGE_LIMIT_AGENT_AGO = 6 * HOUR;
 
-const USAGE_LIMIT_AGENT = fixtureUsageLimitAgent({
-  ...agentOn(AGENT.ROUNDING, TASK.ROUNDING, "", AGENT_STATUS.COMPLETED, USAGE_LIMIT_AGENT_AGO),
-  model: CODEX_MODEL,
-  runtime: AGENT_RUNTIME.CODEX,
-});
+const USAGE_LIMIT_AGENT = fixtureUsageLimitAgent(
+  {
+    ...agentOn(AGENT.ROUNDING, TASK.ROUNDING, "", AGENT_STATUS.RUNNING, USAGE_LIMIT_AGENT_AGO),
+    model: CODEX_MODEL,
+    runtime: AGENT_RUNTIME.CODEX,
+  },
+  LANDED,
+);
 
 const THINKING_AGENT_AGO = 2 * DAY;
 

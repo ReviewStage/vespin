@@ -1391,6 +1391,7 @@ function useManagerChatBox({
         {
           running,
           sending,
+          holdDocked: true,
         },
       ),
     [chat?.messages, threadPage, sending, transcript.messages, running],

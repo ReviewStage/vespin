@@ -1,30 +1,14 @@
-import {
-  RESET_CREDIT_WORDS,
-  usageLimitLine,
-  usageLimitTitle,
-} from "@repo/features/usage-limit-words";
+import { usageLimitLine, usageLimitTitle } from "@repo/features/usage-limit-words";
 import type { UsageLimitNotice as Notice } from "@repo/wire/ui-messages";
 import { ICON_SIZE } from "../../icons/icon-size.js";
 import { GLYPH } from "../../icons/icons.js";
 import { GLYPH_INK, GlyphSlot } from "../glyph-slot/glyph-slot.js";
 import { CHAT_RUN, CHAT_SIDE, ChatBubble } from "../message/chat-bubble.js";
 import { TEXT_ELEMENT, TEXT_TONE, TEXT_VARIANT, Text } from "../text/text.js";
-import { TEXT_BUTTON_LINES, TextButton } from "../text-button/text-button.js";
 import { useMinute } from "../time/time-clock.js";
 import { Tooltip } from "../tooltip/hint.js";
 
-export interface UsageLimitReset {
-  readonly use: () => void;
-  readonly busy: boolean;
-}
-
-export function UsageLimitNotice({
-  notice,
-  reset,
-}: {
-  notice: Notice;
-  reset?: UsageLimitReset | undefined;
-}): React.JSX.Element {
+export function UsageLimitNotice({ notice }: { notice: Notice }): React.JSX.Element {
   const { said, next, names } = usageLimitLine(notice, useMinute());
 
   return (
@@ -42,20 +26,6 @@ export function UsageLimitNotice({
           <Tooltip label={names}>
             <span>{`${said} ${next}`}</span>
           </Tooltip>
-          {reset === undefined ? null : (
-            <>
-              {" "}
-              {reset.busy ? (
-                RESET_CREDIT_WORDS.RUNNING
-              ) : (
-                <span className="text-foreground">
-                  <TextButton lines={TEXT_BUTTON_LINES.WHOLE} onClick={reset.use}>
-                    {RESET_CREDIT_WORDS.VERB}
-                  </TextButton>
-                </span>
-              )}
-            </>
-          )}
         </Text>
       </div>
       <span aria-hidden className="@container min-w-0 flex-1">

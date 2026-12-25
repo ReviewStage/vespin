@@ -564,13 +564,13 @@ describe("a message another agent sent into an agent's transcript", () => {
 });
 
 describe("a usage limit in an agent's transcript", () => {
-  const noticeFor = (part: AgentTranscriptMessage["parts"][number]) =>
+  const itemsOf = (parts: AgentTranscriptMessage["parts"]) =>
     transcriptItems(
       [
         {
           id: "turn-1",
           role: MESSAGE_ROLE.ASSISTANT,
-          parts: [part],
+          parts,
           startedAt: 1_000,
           finishedAt: 2_000,
         },
@@ -582,7 +582,10 @@ describe("a usage limit in an agent's transcript", () => {
         now: 2_000,
         pullRequests: [],
       },
-    ).find((item) => item.kind === TRANSCRIPT_ITEM.NOTICE)?.notice;
+    );
+
+  const noticeFor = (part: AgentTranscriptMessage["parts"][number]) =>
+    itemsOf([part]).find((item) => item.kind === TRANSCRIPT_ITEM.NOTICE)?.notice;
 
   it("is the agent's own line whether it carried on or stopped, and a worker's own words where a worker stopped", () => {
     const stopped = { agent: USAGE_LIMIT_AGENT.CLAUDE, resetsAt: null };
@@ -611,6 +614,24 @@ describe("a usage limit in an agent's transcript", () => {
         output: { usageLimit: stopped },
       }),
     ).toEqual({ kind: TRANSCRIPT_NOTICE.WORKER_LIMIT, words: "Claude usage limit reached" });
+  });
+
+  it("draws no foot under a turn that holds only its notice", () => {
+    const limit = {
+      type: USAGE_LIMIT_PART,
+      data: { agent: USAGE_LIMIT_AGENT.CLAUDE, resetsAt: null },
+    };
+
+    const kinds = (parts: AgentTranscriptMessage["parts"]) =>
+      itemsOf(parts).map((item) => item.kind);
+
+    expect(kinds([limit])).toEqual([TRANSCRIPT_ITEM.NOTICE]);
+    expect(kinds([limit, { type: "text", text: "Done." }])).toEqual([
+      TRANSCRIPT_ITEM.NOTICE,
+      TRANSCRIPT_ITEM.RULE,
+      TRANSCRIPT_ITEM.WORDS,
+      TRANSCRIPT_ITEM.FOOT,
+    ]);
   });
 });
 
