@@ -7,7 +7,7 @@ A shell in React, drawn by SwiftUI through `@expo/ui`. Its logic lives in
 | Command | What it does |
 | --- | --- |
 | `pnpm ios -- --device "iPhone 18 Pro"` | Build a Debug app, install it, and start Metro |
-| `xcrun simctl launch booted dev.vespin.ios -fixture inbox` | Open it on fixtures, reading no server. `-agent <id>`, `-refuseWrites true`, and `-holdNotices true` go after it |
+| `xcrun simctl launch booted dev.vespin.ios -fixture inbox` | Open it on fixtures, reading no server. `-agent <id>` and `-refuseWrites true` go after it |
 | `xcrun simctl launch booted dev.vespin.ios -authServer stub` | Open it signed out |
 | `scripts/simulator-build.sh` | Build a Release app for the simulator, named on its last line |
 | `scripts/simulator-bundle.sh <base .app> <output .app>` | Put this checkout's JavaScript into an app already built: a minute, not thirty |
@@ -18,16 +18,14 @@ A shell in React, drawn by SwiftUI through `@expo/ui`. Its logic lives in
 ## Where it runs
 
 - A cloud sandbox has no Xcode. Ask the workspace's Mac queue agent for
-  screenshots and recordings. Never use another cloud device service, and never
-  dispatch `ios-simulators.yml` from an agent.
+  screenshots and recordings. Never use another cloud device service.
 - On the developer's Mac: one build at a time, `rm -rf ios` once it is shot,
   `xcrun simctl shutdown all` when done, and touch nothing outside the checkout.
 - The Mac needs CocoaPods, which refuses a shell whose locale is not UTF-8, and
   Maestro (`brew trust mobile-dev-inc/tap` first).
 - Build against the iPhone 18 Pro, the iPhone Duo, and the iPad Pro 11-inch
   (M5). Nothing unfolds the Duo from a command, so check that layout on the iPad.
-- A pull request merges on Linux checks alone. Read a nightly run with
-  `gh run download <run id> --pattern 'mobile-screenshots-*'`.
+- A pull request merges on Linux checks alone.
 
 ## Building a screen
 
