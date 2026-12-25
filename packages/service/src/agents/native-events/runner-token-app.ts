@@ -1,12 +1,16 @@
 import { RUNNER_TOKEN_QUERY, type RunnerTokenAnswer } from "@repo/agent-runner/protocol";
 import type { DatabaseServices } from "@repo/database/core/query";
-import { readAgentHeaderOfConversation, readAgentRouting } from "@repo/database/models/agent-store";
+import {
+  readAgentHeaderOfConversation,
+  readAgentRouting,
+  touchAgentRunnerLaunchedAt,
+} from "@repo/database/models/agent-store";
 import { parseKeyRing } from "@repo/database/models/provider-key-seal";
 import { CONVERSATION_RUNTIME } from "@repo/database/storage-vocabulary";
 import { HOSTED_SERVICE_PATH } from "@repo/features";
 import { AGENT_PAYER } from "@repo/features/agent-wire";
 import { HTTP_METHOD } from "@repo/wire";
-import { Duration, Effect, Layer, Option, Redacted, Result } from "effect";
+import { DateTime, Duration, Effect, Layer, Option, Redacted, Result } from "effect";
 import type { HttpClient } from "effect/http";
 import { HttpRouter, HttpServerRequest, type HttpServerResponse } from "effect/http";
 import {
@@ -61,7 +65,8 @@ const runnerTokenEndpoint = /* @__PURE__ */ Effect.fn("web/runnerTokenEndpoint")
   }
 
   const request = yield* Effect.orDie(HttpServerRequest.toWeb(incoming));
-  const { target } = (yield* admitRunnerRequest(request)).runner;
+  const { db, runner } = yield* admitRunnerRequest(request);
+  const { target, launch } = runner;
 
   const agent = yield* hostedStoreOrUnavailable(
     readAgentHeaderOfConversation(target.userId, target.conversationId),
@@ -91,6 +96,7 @@ const runnerTokenEndpoint = /* @__PURE__ */ Effect.fn("web/runnerTokenEndpoint")
   }
 
   const renew = new URL(request.url).searchParams.has(RUNNER_TOKEN_QUERY.RENEW);
+  const fetchedAt = yield* DateTime.nowAsDate;
 
   const access = yield* hostedStoreOrUnavailable(
     refreshChatGptAccess(
@@ -105,6 +111,10 @@ const runnerTokenEndpoint = /* @__PURE__ */ Effect.fn("web/runnerTokenEndpoint")
   if (access.outcome !== CHATGPT_ACCESS.READY) {
     return yield* Effect.fail(REFUSAL_OF_ACCESS[access.outcome]);
   }
+
+  yield* hostedStoreOrUnavailable(
+    touchAgentRunnerLaunchedAt(db, agent.value.id, launch, fetchedAt),
+  );
 
   const { chatgptAccountId } = access.plan;
 
