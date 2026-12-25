@@ -2226,8 +2226,12 @@ const memberReply = (
     Effect.gen(function* () {
       const standing = Option.getOrUndefined(
         taskId === undefined
-          ? yield* readCommentThread(writer.userId, asked.thread, workspaceId)
-          : yield* readDescriptionCommentThread(writer.userId, taskId, asked.thread),
+          ? yield* readCommentThread(yield* memberDb(writer.userId), asked.thread, workspaceId)
+          : yield* readDescriptionCommentThread(
+              yield* memberDb(writer.userId),
+              taskId,
+              asked.thread,
+            ),
       );
 
       if (standing?.status === DESCRIPTION_COMMENT_STATUS.RESOLVED) {

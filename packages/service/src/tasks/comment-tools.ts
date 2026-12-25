@@ -1,5 +1,6 @@
 import { randomUUID } from "node:crypto";
 import type { DatabaseServices } from "@repo/database/core/query";
+import { memberDb } from "@repo/database/core/scoped-db";
 import type { DescriptionCommentWriterRef } from "@repo/database/models/comment-thread-rows";
 import {
   DESCRIPTION_COMMENT_OUTCOME,
@@ -290,8 +291,12 @@ export function runCommentTool(
   const threadOf = (thread: string) =>
     Effect.map(
       taskId === undefined
-        ? readCommentThread(writer.userId, thread, workspaceId)
-        : readDescriptionCommentThread(writer.userId, taskId, thread),
+        ? Effect.flatMap(memberDb(writer.userId), (db) =>
+            readCommentThread(db, thread, workspaceId),
+          )
+        : Effect.flatMap(memberDb(writer.userId), (db) =>
+            readDescriptionCommentThread(db, taskId, thread),
+          ),
       Option.getOrUndefined,
     );
 
@@ -305,8 +310,9 @@ export function runCommentTool(
   const threadShut = (thread: string) =>
     viewer === undefined || taskId !== undefined
       ? Effect.succeed(undefined)
-      : Effect.flatMap(readCommentThreadHolder(writer.userId, thread), (held) =>
-          heldAway(held, SIDE_USE.WRITE, COMMENT_TOOL_REFUSAL.NO_THREAD_SEEN),
+      : Effect.flatMap(
+          Effect.flatMap(memberDb(writer.userId), (db) => readCommentThreadHolder(db, thread)),
+          (held) => heldAway(held, SIDE_USE.WRITE, COMMENT_TOOL_REFUSAL.NO_THREAD_SEEN),
         );
 
   const threadsSeen = (threads: readonly DescriptionCommentThread[]) =>
@@ -314,8 +320,9 @@ export function runCommentTool(
       ? Effect.succeed(threads)
       : Effect.filter(threads, ({ id }) =>
           Effect.map(
-            Effect.flatMap(readCommentThreadHolder(writer.userId, id), (held) =>
-              heldAway(held, SIDE_USE.READ, COMMENT_TOOL_REFUSAL.NO_THREAD_SEEN),
+            Effect.flatMap(
+              Effect.flatMap(memberDb(writer.userId), (db) => readCommentThreadHolder(db, id)),
+              (held) => heldAway(held, SIDE_USE.READ, COMMENT_TOOL_REFUSAL.NO_THREAD_SEEN),
             ),
             (hidden) => hidden === undefined,
           ),
@@ -337,7 +344,11 @@ export function runCommentTool(
 
         if (taskId === undefined) {
           if (page !== undefined) {
-            const threads = yield* readPageCommentThreads(writer.userId, page, workspaceId);
+            const threads = yield* readPageCommentThreads(
+              yield* memberDb(writer.userId),
+              page,
+              workspaceId,
+            );
 
             if (Option.isNone(threads)) return commentToolRejected(COMMENT_TOOL_REFUSAL.NO_PAGE);
 
@@ -347,7 +358,12 @@ export function runCommentTool(
           if (media === undefined) return commentToolRejected(COMMENT_TOOL_REFUSAL.NO_SUBJECT);
 
           if (!isUuid(media)) return commentToolRejected(COMMENT_TOOL_REFUSAL.SHORT_MEDIA);
-          const threads = yield* readMediaCopiesCommentThreads(writer.userId, media, workspaceId);
+
+          const threads = yield* readMediaCopiesCommentThreads(
+            yield* memberDb(writer.userId),
+            media,
+            workspaceId,
+          );
 
           if (Option.isNone(threads)) return commentToolRejected(COMMENT_TOOL_REFUSAL.NO_MEDIA);
 
@@ -361,7 +377,11 @@ export function runCommentTool(
               ? { mediaId: media }
               : undefined;
 
-        const threads = yield* readDescriptionCommentThreads(writer.userId, taskId, subject);
+        const threads = yield* readDescriptionCommentThreads(
+          yield* memberDb(writer.userId),
+          taskId,
+          subject,
+        );
 
         if (Option.isNone(threads)) return commentToolRejected(COMMENT_TOOL_REFUSAL.NO_TASK);
 

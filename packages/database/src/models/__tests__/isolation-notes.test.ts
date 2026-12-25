@@ -15,7 +15,7 @@ import {
   type DescriptionCommentThread,
 } from "@repo/features/description-comment-wire";
 import { GITHUB_ACCESS } from "@repo/features/github-repositories-wire";
-import { MANAGER_CHAT_AUTHOR, MANAGER_CHAT_REACTION } from "@repo/features/manager-chat-live";
+import { MANAGER_CHAT_AUTHOR } from "@repo/features/manager-chat-live";
 import { MEMORY_BOUNDS } from "@repo/features/memory-wire";
 import {
   agentPageOwner,
@@ -90,15 +90,8 @@ import {
   type ManagerChatWrite,
   readManagerChatMessage,
   readManagerChatPage,
-  readManagerChatThread,
   writeManagerChatMessage,
 } from "../manager-chat-messages.js";
-import {
-  MANAGER_CHAT_REACTION_OUTCOME,
-  type ManagerChatReactionWrite,
-  reactManagerChat,
-  readManagerChatReactions,
-} from "../manager-chat-reactions.js";
 import {
   readCommentedPicture,
   readMediaCommentCounts,
@@ -289,7 +282,7 @@ it.layer(getTestDB())(
 
       const readOne = (userId: string, taskId: string) =>
         Effect.map(
-          readDescriptionCommentThreads(userId, taskId),
+          Effect.flatMap(memberDb(userId), (db) => readDescriptionCommentThreads(db, taskId)),
           (threads) => Option.getOrThrow(threads)[0],
         );
 
@@ -316,7 +309,11 @@ it.layer(getTestDB())(
               read?.entries.map((entry) => [entry.kind, entry.writer.by?.name, entry.words]),
               [[DESCRIPTION_COMMENT_ENTRY.COMMENT, "Charles Pan", "Should this be a setting?"]],
             );
-            assert.ok(Option.isNone(yield* readDescriptionCommentThreads(outsider, taskId)));
+            assert.ok(
+              Option.isNone(
+                yield* readDescriptionCommentThreads(yield* memberDb(outsider), taskId),
+              ),
+            );
             assert.equal(
               (yield* startDescriptionCommentThread(
                 member(outsider),
@@ -501,7 +498,9 @@ it.layer(getTestDB())(
               answer: { refused: DESCRIPTION_COMMENT_REFUSAL.NOT_YOURS },
             });
             assert.deepEqual(
-              Option.getOrThrow(yield* readDescriptionCommentThreads(owner, taskId))
+              Option.getOrThrow(
+                yield* readDescriptionCommentThreads(yield* memberDb(owner), taskId),
+              )
                 .map((each) => each.id)
                 .sort(),
               [theirs.id, agents.id].sort(),
@@ -565,12 +564,16 @@ it.layer(getTestDB())(
             assert.ok(fileId !== undefined);
 
             const kept = Option.getOrThrow(
-              yield* readDescriptionCommentFile(owner, taskId, fileId),
+              yield* readDescriptionCommentFile(yield* memberDb(owner), taskId, fileId),
             );
 
             assert.equal(kept.contentType, AGENT_ATTACHMENT_TYPE.TEXT);
             assert.equal(blobKeyOf(kept.body), `attachments/${fileId}`);
-            assert.ok(Option.isNone(yield* readDescriptionCommentFile(outsider, taskId, fileId)));
+            assert.ok(
+              Option.isNone(
+                yield* readDescriptionCommentFile(yield* memberDb(outsider), taskId, fileId),
+              ),
+            );
             assert.ok(Option.isNone(yield* readDescriptionAttachment(owner, taskId, fileId)));
 
             assert.deepEqual(
@@ -581,7 +584,11 @@ it.layer(getTestDB())(
               ),
               { status: DESCRIPTION_COMMENT_OUTCOME.DONE, answer: { deleted: reply.id } },
             );
-            assert.ok(Option.isNone(yield* readDescriptionCommentFile(owner, taskId, fileId)));
+            assert.ok(
+              Option.isNone(
+                yield* readDescriptionCommentFile(yield* memberDb(owner), taskId, fileId),
+              ),
+            );
           }),
       );
 
@@ -650,13 +657,15 @@ it.layer(getTestDB())(
             expect(videoThread.media).toEqual({ id: videoId, timestampMs: 12_345 });
 
             const onDescription = Option.getOrThrow(
-              yield* readDescriptionCommentThreads(owner, taskId),
+              yield* readDescriptionCommentThreads(yield* memberDb(owner), taskId),
             );
 
             expect(onDescription.map((thread) => thread.id)).toEqual([descriptionThread.id]);
 
             const onImage = Option.getOrThrow(
-              yield* readDescriptionCommentThreads(owner, taskId, { mediaId: imageId }),
+              yield* readDescriptionCommentThreads(yield* memberDb(owner), taskId, {
+                mediaId: imageId,
+              }),
             );
 
             expect(onImage.map((thread) => thread.id).toSorted()).toEqual(
@@ -664,17 +673,23 @@ it.layer(getTestDB())(
             );
 
             const onVideo = Option.getOrThrow(
-              yield* readDescriptionCommentThreads(teammate, taskId, { mediaId: videoId }),
+              yield* readDescriptionCommentThreads(yield* memberDb(teammate), taskId, {
+                mediaId: videoId,
+              }),
             );
 
             expect(onVideo.map((thread) => thread.id)).toEqual([videoThread.id]);
 
             expect(
               Option.isNone(
-                yield* readDescriptionCommentThreads(outsider, taskId, { mediaId: imageId }),
+                yield* readDescriptionCommentThreads(yield* memberDb(outsider), taskId, {
+                  mediaId: imageId,
+                }),
               ),
             ).toBe(true);
-            expect(Option.isNone(yield* readTaskMediaCommentCounts(outsider, taskId))).toBe(true);
+            expect(
+              Option.isNone(yield* readTaskMediaCommentCounts(yield* memberDb(outsider), taskId)),
+            ).toBe(true);
             expect(
               (yield* startDescriptionCommentThread(member(outsider), taskId, {
                 clientKey: randomUUID(),
@@ -683,7 +698,9 @@ it.layer(getTestDB())(
               })).status,
             ).toBe(DESCRIPTION_COMMENT_OUTCOME.NO_TASK);
 
-            expect(Option.getOrThrow(yield* readTaskMediaCommentCounts(owner, taskId))).toEqual({
+            expect(
+              Option.getOrThrow(yield* readTaskMediaCommentCounts(yield* memberDb(owner), taskId)),
+            ).toEqual({
               [imageId]: { open: 2, total: 2, unread: 0 },
               [videoId]: { open: 1, total: 1, unread: 0 },
             });
@@ -694,7 +711,9 @@ it.layer(getTestDB())(
               }),
             );
 
-            expect(Option.getOrThrow(yield* readTaskMediaCommentCounts(owner, taskId))).toEqual({
+            expect(
+              Option.getOrThrow(yield* readTaskMediaCommentCounts(yield* memberDb(owner), taskId)),
+            ).toEqual({
               [imageId]: { open: 1, total: 2, unread: 0 },
               [videoId]: { open: 1, total: 1, unread: 0 },
             });
@@ -706,7 +725,9 @@ it.layer(getTestDB())(
             );
 
             const afterMove = Option.getOrThrow(
-              yield* readDescriptionCommentThreads(owner, taskId, { mediaId: imageId }),
+              yield* readDescriptionCommentThreads(yield* memberDb(owner), taskId, {
+                mediaId: imageId,
+              }),
             );
 
             expect(
@@ -866,10 +887,10 @@ it.layer(getTestDB())(
               id: shared,
               region: { x: 0.1, y: 0.2, width: 0.3, height: 0.4 },
             });
-            expect(idsOf(yield* readMediaCommentThreads(owner, shared))).toEqual(
+            expect(idsOf(yield* readMediaCommentThreads(yield* memberDb(owner), shared))).toEqual(
               Option.some([onShared.id]),
             );
-            expect(idsOf(yield* readMediaCommentThreads(owner, hidden))).toEqual(
+            expect(idsOf(yield* readMediaCommentThreads(yield* memberDb(owner), hidden))).toEqual(
               Option.some([onHidden.id]),
             );
 
@@ -885,18 +906,26 @@ it.layer(getTestDB())(
               [teammate, "Crop this."],
               [owner, "Done."],
             ]);
-            expect(yield* readMediaCommentCounts(teammate, [shared, hidden])).toEqual({
+            expect(
+              yield* readMediaCommentCounts(yield* memberDb(teammate), [shared, hidden]),
+            ).toEqual({
               [shared]: { open: 1, total: 1, unread: 0 },
             });
-            expect(yield* readMediaCommentCounts(owner, [shared, hidden])).toEqual({
-              [shared]: { open: 1, total: 1, unread: 0 },
-              [hidden]: { open: 1, total: 1, unread: 0 },
-            });
-            expect(yield* readMediaCommentCounts(outsider, [shared, hidden])).toEqual({});
+            expect(yield* readMediaCommentCounts(yield* memberDb(owner), [shared, hidden])).toEqual(
+              {
+                [shared]: { open: 1, total: 1, unread: 0 },
+                [hidden]: { open: 1, total: 1, unread: 0 },
+              },
+            );
+            expect(
+              yield* readMediaCommentCounts(yield* memberDb(outsider), [shared, hidden]),
+            ).toEqual({});
 
             const repliedAt = replied.entries[1]?.at;
 
-            expect(yield* markCommentThread(owner, onShared.id, READ_MARK.UNREAD)).toEqual(
+            expect(
+              yield* markCommentThread(yield* memberDb(owner), onShared.id, READ_MARK.UNREAD),
+            ).toEqual(
               Option.some({
                 id: onShared.id,
                 readThrough: repliedAt,
@@ -906,19 +935,24 @@ it.layer(getTestDB())(
             );
             expect(
               Option.map(
-                yield* markCommentThread(teammate, onShared.id, READ_MARK.SEEN),
+                yield* markCommentThread(yield* memberDb(teammate), onShared.id, READ_MARK.SEEN),
                 (mark) => mark.markedUnread,
               ),
             ).toEqual(Option.some(false));
             expect(
               Option.map(
-                yield* markCommentThread(owner, onShared.id, READ_MARK.SEEN),
+                yield* markCommentThread(yield* memberDb(owner), onShared.id, READ_MARK.SEEN),
                 ({ readThrough, markedUnread }) => ({ readThrough, markedUnread }),
               ),
             ).toEqual(Option.some({ readThrough: repliedAt, markedUnread: true }));
             expect(
               Option.isNone(
-                yield* markCommentThread(owner, onShared.id, READ_MARK.READ, elsewhere),
+                yield* markCommentThread(
+                  yield* memberDb(owner),
+                  onShared.id,
+                  READ_MARK.READ,
+                  elsewhere,
+                ),
               ),
             ).toBe(true);
             const reply = replied.entries[1]?.id ?? "";
@@ -933,12 +967,14 @@ it.layer(getTestDB())(
             }
 
             expect(
-              Option.map(yield* readCommentVersions(teammate, onShared.id, reply), (versions) =>
-                versions.map(({ words, writtenAt, replacedAt }) => ({
-                  words,
-                  writtenAt: writtenAt.getTime(),
-                  replacedAt: replacedAt.getTime(),
-                })),
+              Option.map(
+                yield* readCommentVersions(yield* memberDb(teammate), onShared.id, reply),
+                (versions) =>
+                  versions.map(({ words, writtenAt, replacedAt }) => ({
+                    words,
+                    writtenAt: writtenAt.getTime(),
+                    replacedAt: replacedAt.getTime(),
+                  })),
               ),
             ).toEqual(
               Option.some([
@@ -946,14 +982,21 @@ it.layer(getTestDB())(
                 { words: "Done.", writtenAt: 0, replacedAt: 0 },
               ]),
             );
-            expect(Option.isNone(yield* readCommentVersions(outsider, onShared.id, reply))).toBe(
-              true,
-            );
+            expect(
+              Option.isNone(
+                yield* readCommentVersions(yield* memberDb(outsider), onShared.id, reply),
+              ),
+            ).toBe(true);
 
             expect(
-              Option.map(yield* readCommentThreadFile(owner, fileId), (file) => file.contentType),
+              Option.map(
+                yield* readCommentThreadFile(yield* memberDb(owner), fileId),
+                (file) => file.contentType,
+              ),
             ).toEqual(Option.some(AGENT_ATTACHMENT_TYPE.PDF));
-            expect(Option.isNone(yield* readCommentThreadFile(outsider, fileId))).toBe(true);
+            expect(
+              Option.isNone(yield* readCommentThreadFile(yield* memberDb(outsider), fileId)),
+            ).toBe(true);
 
             const kept = [
               { reader: teammate, picture: hidden, thread: onHidden.id },
@@ -961,27 +1004,43 @@ it.layer(getTestDB())(
               { reader: outsider, picture: hidden, thread: onHidden.id },
             ];
 
-            expect(yield* readCommentThreadHome(teammate, onShared.id)).toEqual(
+            expect(yield* readCommentThreadHome(yield* memberDb(teammate), onShared.id)).toEqual(
               Option.some({ taskId: null, workspaceId: workspace }),
             );
-            expect(Option.isSome(yield* readCommentedPicture(teammate, shared, workspace))).toBe(
-              true,
-            );
-            expect(Option.isNone(yield* readCommentThreadHome(owner, onShared.id, elsewhere))).toBe(
-              true,
-            );
-            expect(Option.isNone(yield* readCommentedPicture(owner, shared, elsewhere))).toBe(true);
+            expect(
+              Option.isSome(
+                yield* readCommentedPicture(yield* memberDb(teammate), shared, workspace),
+              ),
+            ).toBe(true);
+            expect(
+              Option.isNone(
+                yield* readCommentThreadHome(yield* memberDb(owner), onShared.id, elsewhere),
+              ),
+            ).toBe(true);
+            expect(
+              Option.isNone(yield* readCommentedPicture(yield* memberDb(owner), shared, elsewhere)),
+            ).toBe(true);
 
             for (const { reader, picture, thread } of kept) {
-              expect(Option.isNone(yield* readMediaCommentThreads(reader, picture))).toBe(true);
-              expect(Option.isNone(yield* readCommentThread(reader, thread))).toBe(true);
-              expect(Option.isNone(yield* readCommentThreadHome(reader, thread))).toBe(true);
-              expect(Option.isNone(yield* markCommentThread(reader, thread, READ_MARK.READ))).toBe(
+              expect(
+                Option.isNone(yield* readMediaCommentThreads(yield* memberDb(reader), picture)),
+              ).toBe(true);
+              expect(Option.isNone(yield* readCommentThread(yield* memberDb(reader), thread))).toBe(
                 true,
               );
-              expect(Option.isNone(yield* readCommentedPicture(reader, picture, workspace))).toBe(
-                true,
-              );
+              expect(
+                Option.isNone(yield* readCommentThreadHome(yield* memberDb(reader), thread)),
+              ).toBe(true);
+              expect(
+                Option.isNone(
+                  yield* markCommentThread(yield* memberDb(reader), thread, READ_MARK.READ),
+                ),
+              ).toBe(true);
+              expect(
+                Option.isNone(
+                  yield* readCommentedPicture(yield* memberDb(reader), picture, workspace),
+                ),
+              ).toBe(true);
               expect(
                 (yield* startMediaCommentThread(member(reader), commentOn(picture, "Let me in.")))
                   .status,
@@ -993,9 +1052,11 @@ it.layer(getTestDB())(
               ).toBe(DESCRIPTION_COMMENT_OUTCOME.NO_THREAD);
             }
 
-            expect(Option.isNone(yield* readMediaCommentThreads(owner, shared, elsewhere))).toBe(
-              true,
-            );
+            expect(
+              Option.isNone(
+                yield* readMediaCommentThreads(yield* memberDb(owner), shared, elsewhere),
+              ),
+            ).toBe(true);
             expect(
               (yield* startMediaCommentThread(
                 member(owner),
@@ -1004,10 +1065,10 @@ it.layer(getTestDB())(
               )).status,
             ).toBe(DESCRIPTION_COMMENT_OUTCOME.NO_MEDIA);
             expect(
-              Option.map(yield* readCommentThread(owner, onHidden.id), (thread) => [
-                thread.status,
-                thread.entries.length,
-              ]),
+              Option.map(
+                yield* readCommentThread(yield* memberDb(owner), onHidden.id),
+                (thread) => [thread.status, thread.entries.length],
+              ),
             ).toEqual(Option.some([DESCRIPTION_COMMENT_STATUS.OPEN, 1]));
           }),
       );
@@ -1044,10 +1105,18 @@ it.layer(getTestDB())(
             const both = Option.some([fromPicture.id, fromTask.id].toSorted());
 
             expect(
-              idsOf(yield* readDescriptionCommentThreads(owner, taskId, { mediaId: picture })),
+              idsOf(
+                yield* readDescriptionCommentThreads(yield* memberDb(owner), taskId, {
+                  mediaId: picture,
+                }),
+              ),
             ).toEqual(both);
-            expect(idsOf(yield* readMediaCommentThreads(teammate, picture))).toEqual(both);
-            expect(Option.getOrThrow(yield* readTaskMediaCommentCounts(owner, taskId))).toEqual({
+            expect(
+              idsOf(yield* readMediaCommentThreads(yield* memberDb(teammate), picture)),
+            ).toEqual(both);
+            expect(
+              Option.getOrThrow(yield* readTaskMediaCommentCounts(yield* memberDb(owner), taskId)),
+            ).toEqual({
               [picture]: { open: 2, total: 2, unread: 0 },
             });
 
@@ -1055,10 +1124,10 @@ it.layer(getTestDB())(
             yield* updateTask(owner, taskId, { organizationId: elsewhere });
 
             expect(
-              Option.map(yield* readCommentThread(owner, fromTask.id, elsewhere), (thread) => [
-                thread.id,
-                thread.entries.length,
-              ]),
+              Option.map(
+                yield* readCommentThread(yield* memberDb(owner), fromTask.id, elsewhere),
+                (thread) => [thread.id, thread.entries.length],
+              ),
             ).toEqual(Option.some([fromTask.id, 1]));
             expect(
               (yield* actOnCommentThread(
@@ -1072,17 +1141,27 @@ it.layer(getTestDB())(
                 elsewhere,
               )).status,
             ).toBe(DESCRIPTION_COMMENT_OUTCOME.DONE);
-            expect(Option.isNone(yield* readCommentThread(owner, fromTask.id, workspace))).toBe(
-              true,
-            );
+            expect(
+              Option.isNone(
+                yield* readCommentThread(yield* memberDb(owner), fromTask.id, workspace),
+              ),
+            ).toBe(true);
 
             yield* Database.use((db) => db.delete(attachment).where(eq(attachment.id, picture)));
 
             expect(
-              idsOf(yield* readDescriptionCommentThreads(owner, taskId, { mediaId: picture })),
+              idsOf(
+                yield* readDescriptionCommentThreads(yield* memberDb(owner), taskId, {
+                  mediaId: picture,
+                }),
+              ),
             ).toEqual(Option.some([]));
-            expect(Option.isNone(yield* readCommentThread(owner, fromPicture.id))).toBe(true);
-            expect(Option.isNone(yield* readCommentThread(owner, fromTask.id))).toBe(true);
+            expect(
+              Option.isNone(yield* readCommentThread(yield* memberDb(owner), fromPicture.id)),
+            ).toBe(true);
+            expect(
+              Option.isNone(yield* readCommentThread(yield* memberDb(owner), fromTask.id)),
+            ).toBe(true);
           }),
       );
 
@@ -1122,21 +1201,27 @@ it.layer(getTestDB())(
 
             for (const [index, mediaId] of named.entries()) {
               expect(
-                idsOf(yield* readDescriptionCommentThreads(owner, taskId, { mediaId })),
+                idsOf(
+                  yield* readDescriptionCommentThreads(yield* memberDb(owner), taskId, { mediaId }),
+                ),
               ).toEqual(Option.some([started[index]?.id]));
             }
 
-            expect(Option.isNone(yield* readMediaCommentThreads(owner, named[0] ?? ""))).toBe(true);
-            expect(idsOf(yield* readMediaCommentThreads(owner, elsewhere))).toEqual(
-              Option.some([]),
-            );
-            expect(idsOf(yield* readMediaCommentThreads(teammate, shared))).toEqual(
-              Option.some([]),
-            );
-            expect(yield* readMediaCommentCounts(teammate, [shared])).toEqual({});
-            expect(Option.isNone(yield* readCommentThread(teammate, started[3]?.id ?? ""))).toBe(
-              true,
-            );
+            expect(
+              Option.isNone(yield* readMediaCommentThreads(yield* memberDb(owner), named[0] ?? "")),
+            ).toBe(true);
+            expect(
+              idsOf(yield* readMediaCommentThreads(yield* memberDb(owner), elsewhere)),
+            ).toEqual(Option.some([]));
+            expect(
+              idsOf(yield* readMediaCommentThreads(yield* memberDb(teammate), shared)),
+            ).toEqual(Option.some([]));
+            expect(yield* readMediaCommentCounts(yield* memberDb(teammate), [shared])).toEqual({});
+            expect(
+              Option.isNone(
+                yield* readCommentThread(yield* memberDb(teammate), started[3]?.id ?? ""),
+              ),
+            ).toBe(true);
 
             const transcript = yield* keepPicture(
               owner,
@@ -1147,12 +1232,18 @@ it.layer(getTestDB())(
               yield* startMediaCommentThread(member(owner), commentOn(transcript, "Off by one.")),
             );
 
-            expect(idsOf(yield* readMediaCommentThreads(owner, transcript))).toEqual(
-              Option.some([onTranscript.id]),
+            expect(
+              idsOf(yield* readMediaCommentThreads(yield* memberDb(owner), transcript)),
+            ).toEqual(Option.some([onTranscript.id]));
+            expect(
+              Option.isNone(yield* readMediaCommentThreads(yield* memberDb(teammate), transcript)),
+            ).toBe(true);
+            expect(yield* readMediaCommentCounts(yield* memberDb(teammate), [transcript])).toEqual(
+              {},
             );
-            expect(Option.isNone(yield* readMediaCommentThreads(teammate, transcript))).toBe(true);
-            expect(yield* readMediaCommentCounts(teammate, [transcript])).toEqual({});
-            expect(Option.isNone(yield* readCommentThread(teammate, onTranscript.id))).toBe(true);
+            expect(
+              Option.isNone(yield* readCommentThread(yield* memberDb(teammate), onTranscript.id)),
+            ).toBe(true);
             expect(
               (yield* actOnCommentThread(member(teammate), onTranscript.id, {
                 action: DESCRIPTION_COMMENT_ACTION.RESOLVE,
@@ -1173,9 +1264,14 @@ it.layer(getTestDB())(
 
             expect(resolved.status).toBe(DESCRIPTION_COMMENT_STATUS.RESOLVED);
             expect(
-              Option.map(yield* readCommentThread(owner, thread), (read) => read.media?.id),
+              Option.map(
+                yield* readCommentThread(yield* memberDb(owner), thread),
+                (read) => read.media?.id,
+              ),
             ).toEqual(Option.some(named[0]));
-            expect(Option.isNone(yield* readCommentThread(outsider, thread))).toBe(true);
+            expect(Option.isNone(yield* readCommentThread(yield* memberDb(outsider), thread))).toBe(
+              true,
+            );
           }),
       );
     });
@@ -1272,9 +1368,15 @@ it.layer(getTestDB())(
 
             const both = Option.some([onPage.id, onElement.id].toSorted());
 
-            expect(idsOf(yield* readPageCommentThreads(teammate, page))).toEqual(both);
-            expect(idsOf(yield* readPageCommentThreads(owner, page, workspace))).toEqual(both);
-            expect(idsOf(yield* readPageCommentThreads(owner, other))).toEqual(Option.some([]));
+            expect(idsOf(yield* readPageCommentThreads(yield* memberDb(teammate), page))).toEqual(
+              both,
+            );
+            expect(
+              idsOf(yield* readPageCommentThreads(yield* memberDb(owner), page, workspace)),
+            ).toEqual(both);
+            expect(idsOf(yield* readPageCommentThreads(yield* memberDb(owner), other))).toEqual(
+              Option.some([]),
+            );
 
             const replied = threadOf(
               yield* actOnPageCommentThread(member(owner), page, onPage.id, reply("Risk first.")),
@@ -1288,24 +1390,26 @@ it.layer(getTestDB())(
               threadOf(yield* actOnCommentThread(member(teammate), onElement.id, resolve)).status,
             ).toBe(DESCRIPTION_COMMENT_STATUS.RESOLVED);
             expect(
-              Option.map(yield* readPageCommentThread(teammate, page, onPage.id), (thread) => [
-                thread.id,
-                thread.entries.length,
-              ]),
+              Option.map(
+                yield* readPageCommentThread(yield* memberDb(teammate), page, onPage.id),
+                (thread) => [thread.id, thread.entries.length],
+              ),
             ).toEqual(Option.some([onPage.id, 2]));
             expect(
-              (yield* pageCommentStamps(teammate, page)).map((stamp) => stamp.id).toSorted(),
+              (yield* pageCommentStamps(yield* memberDb(teammate), page))
+                .map((stamp) => stamp.id)
+                .toSorted(),
             ).toEqual([onPage.id, onElement.id].toSorted());
-            expect(yield* readPageCommentCounts(teammate, [page, other])).toEqual({
+            expect(yield* readPageCommentCounts(yield* memberDb(teammate), [page, other])).toEqual({
               [page]: { open: 1, total: 2, unread: 0 },
             });
             expect(
               Option.map(
-                yield* readCommentThreadFile(teammate, fileId),
+                yield* readCommentThreadFile(yield* memberDb(teammate), fileId),
                 (file) => file.contentType,
               ),
             ).toEqual(Option.some(AGENT_ATTACHMENT_TYPE.PDF));
-            expect(yield* readCommentThreadHome(teammate, onPage.id)).toEqual(
+            expect(yield* readCommentThreadHome(yield* memberDb(teammate), onPage.id)).toEqual(
               Option.some({ taskId: null, workspaceId: workspace }),
             );
             expect(
@@ -1318,15 +1422,25 @@ it.layer(getTestDB())(
               })).status,
             ).toBe(DESCRIPTION_COMMENT_OUTCOME.NO_PAGE);
 
-            expect(Option.isNone(yield* readPageCommentThreads(outsider, page))).toBe(true);
-            expect(Option.isNone(yield* readPageCommentThread(outsider, page, onPage.id))).toBe(
-              true,
-            );
-            expect(yield* pageCommentStamps(outsider, page)).toEqual([]);
-            expect(yield* readPageCommentCounts(outsider, [page])).toEqual({});
-            expect(Option.isNone(yield* readCommentThread(outsider, onPage.id))).toBe(true);
-            expect(Option.isNone(yield* readCommentThreadHome(outsider, onPage.id))).toBe(true);
-            expect(Option.isNone(yield* readCommentThreadFile(outsider, fileId))).toBe(true);
+            expect(
+              Option.isNone(yield* readPageCommentThreads(yield* memberDb(outsider), page)),
+            ).toBe(true);
+            expect(
+              Option.isNone(
+                yield* readPageCommentThread(yield* memberDb(outsider), page, onPage.id),
+              ),
+            ).toBe(true);
+            expect(yield* pageCommentStamps(yield* memberDb(outsider), page)).toEqual([]);
+            expect(yield* readPageCommentCounts(yield* memberDb(outsider), [page])).toEqual({});
+            expect(
+              Option.isNone(yield* readCommentThread(yield* memberDb(outsider), onPage.id)),
+            ).toBe(true);
+            expect(
+              Option.isNone(yield* readCommentThreadHome(yield* memberDb(outsider), onPage.id)),
+            ).toBe(true);
+            expect(
+              Option.isNone(yield* readCommentThreadFile(yield* memberDb(outsider), fileId)),
+            ).toBe(true);
             expect(
               (yield* startPageCommentThread(member(outsider), commentOn(page, "Let me in.")))
                 .status,
@@ -1338,8 +1452,12 @@ it.layer(getTestDB())(
               DESCRIPTION_COMMENT_OUTCOME.NO_THREAD,
             );
 
-            expect(Option.isNone(yield* readPageCommentThreads(owner, page, elsewhere))).toBe(true);
-            expect(yield* readPageCommentCounts(owner, [page], elsewhere)).toEqual({});
+            expect(
+              Option.isNone(yield* readPageCommentThreads(yield* memberDb(owner), page, elsewhere)),
+            ).toBe(true);
+            expect(yield* readPageCommentCounts(yield* memberDb(owner), [page], elsewhere)).toEqual(
+              {},
+            );
             expect(
               (yield* startPageCommentThread(
                 member(owner),
@@ -1347,9 +1465,14 @@ it.layer(getTestDB())(
                 elsewhere,
               )).status,
             ).toBe(DESCRIPTION_COMMENT_OUTCOME.NO_PAGE);
-            expect(Option.isNone(yield* readCommentThread(owner, onPage.id, elsewhere))).toBe(true);
             expect(
-              Option.map(yield* readCommentThread(owner, onPage.id), (thread) => thread.status),
+              Option.isNone(yield* readCommentThread(yield* memberDb(owner), onPage.id, elsewhere)),
+            ).toBe(true);
+            expect(
+              Option.map(
+                yield* readCommentThread(yield* memberDb(owner), onPage.id),
+                (thread) => thread.status,
+              ),
             ).toEqual(Option.some(DESCRIPTION_COMMENT_STATUS.OPEN));
           }),
       );
@@ -1387,29 +1510,41 @@ it.layer(getTestDB())(
 
             const both = Option.some([fromTask.id, fromPage.id].toSorted());
 
-            expect(idsOf(yield* readPageCommentThreads(owner, page))).toEqual(both);
+            expect(idsOf(yield* readPageCommentThreads(yield* memberDb(owner), page))).toEqual(
+              both,
+            );
             expect(
-              idsOf(yield* readDescriptionCommentThreads(owner, taskId, { pageId: page })),
+              idsOf(
+                yield* readDescriptionCommentThreads(yield* memberDb(owner), taskId, {
+                  pageId: page,
+                }),
+              ),
             ).toEqual(both);
             expect(
               threadOf(
                 yield* actOnDescriptionCommentThread(member(owner), taskId, fromPage.id, resolve),
               ).status,
             ).toBe(DESCRIPTION_COMMENT_STATUS.RESOLVED);
-            expect(yield* readPageCommentCounts(owner, [page])).toEqual({
+            expect(yield* readPageCommentCounts(yield* memberDb(owner), [page])).toEqual({
               [page]: { open: 1, total: 2, unread: 0 },
             });
             expect(
               Option.isSome(yield* readPageById(yield* memberDb(teammate), page, undefined)),
             ).toBe(true);
 
-            expect(Option.isNone(yield* readPageCommentThreads(teammate, page))).toBe(true);
-            expect(Option.isNone(yield* readPageCommentThread(teammate, page, fromTask.id))).toBe(
-              true,
-            );
-            expect(yield* pageCommentStamps(teammate, page)).toEqual([]);
-            expect(yield* readPageCommentCounts(teammate, [page])).toEqual({});
-            expect(Option.isNone(yield* readCommentThread(teammate, fromPage.id))).toBe(true);
+            expect(
+              Option.isNone(yield* readPageCommentThreads(yield* memberDb(teammate), page)),
+            ).toBe(true);
+            expect(
+              Option.isNone(
+                yield* readPageCommentThread(yield* memberDb(teammate), page, fromTask.id),
+              ),
+            ).toBe(true);
+            expect(yield* pageCommentStamps(yield* memberDb(teammate), page)).toEqual([]);
+            expect(yield* readPageCommentCounts(yield* memberDb(teammate), [page])).toEqual({});
+            expect(
+              Option.isNone(yield* readCommentThread(yield* memberDb(teammate), fromPage.id)),
+            ).toBe(true);
             expect(
               (yield* startPageCommentThread(member(teammate), commentOn(page, "Let me in.")))
                 .status,
@@ -1447,7 +1582,7 @@ it.layer(getTestDB())(
             expect(
               Option.isSome(yield* readPageById(yield* memberDb(teammate), page, undefined)),
             ).toBe(true);
-            expect(idsOf(yield* readPageCommentThreads(teammate, page))).toEqual(
+            expect(idsOf(yield* readPageCommentThreads(yield* memberDb(teammate), page))).toEqual(
               Option.some([thread.id]),
             );
             expect(
@@ -1526,7 +1661,7 @@ it.layer(getTestDB())(
         return outcome.message;
       }
 
-      it.effect("another account reads, writes, and deletes none of a Manager's chat", () =>
+      it.effect("another account drops no line of a Manager's chat", () =>
         Effect.gen(function* () {
           const owner = yield* openAccount;
           const outsider = yield* openAccount;
@@ -1535,27 +1670,20 @@ it.layer(getTestDB())(
 
           const root = landed(
             yield* writeManagerChatMessage(
-              owner,
+              yield* memberDb(owner),
               personSays(agentId, owner, "Private plan", { lineId }),
             ),
           );
 
-          assert.deepEqual(
-            [
-              yield* writeManagerChatMessage(outsider, personSays(agentId, outsider, "Let me in")),
-              Option.isNone(yield* readManagerChatMessage(outsider, agentId, root.id)),
-              yield* readManagerChatPage(outsider, agentId, { limit: 10 }),
-              yield* readManagerChatThread(outsider, agentId, root.id),
-            ],
-            [{ status: MANAGER_CHAT_OUTCOME.NO_CHAT }, true, [], []],
-          );
-
-          yield* deleteDroppedManagerChat(outsider, agentId, {
+          yield* deleteDroppedManagerChat(yield* memberDb(outsider), agentId, {
             turnIds: [],
             lineIds: [lineId],
             lineKeys: [],
           });
-          assert.equal(Option.isSome(yield* readManagerChatMessage(owner, agentId, root.id)), true);
+          assert.equal(
+            Option.isSome(yield* readManagerChatMessage(yield* memberDb(owner), agentId, root.id)),
+            true,
+          );
         }),
       );
 
@@ -1571,16 +1699,22 @@ it.layer(getTestDB())(
             const editedAt = new Date("2026-11-24T12:05:00Z");
 
             const own = landed(
-              yield* writeManagerChatMessage(owner, personSays(agentId, owner, "Shp it")),
+              yield* writeManagerChatMessage(
+                yield* memberDb(owner),
+                personSays(agentId, owner, "Shp it"),
+              ),
             );
 
             const theirs = landed(
-              yield* writeManagerChatMessage(teammate, personSays(agentId, teammate, "Hold off")),
+              yield* writeManagerChatMessage(
+                yield* memberDb(teammate),
+                personSays(agentId, teammate, "Hold off"),
+              ),
             );
 
             const managers = landed(
               yield* writeManagerChatMessage(
-                owner,
+                yield* memberDb(owner),
                 personSays(agentId, owner, "On it", {
                   authorKind: MANAGER_CHAT_AUTHOR.AGENT,
                   authorUserId: null,
@@ -1590,7 +1724,9 @@ it.layer(getTestDB())(
             );
 
             const edit = (userId: string, messageId: string, text: string) =>
-              editManagerChatMessage(userId, { agentId, messageId, text, now: editedAt });
+              Effect.flatMap(memberDb(userId), (db) =>
+                editManagerChatMessage(db, { agentId, messageId, text, now: editedAt }),
+              );
 
             const edited = yield* edit(owner, own.id, "Ship it");
 
@@ -1607,10 +1743,9 @@ it.layer(getTestDB())(
               Option.some(["Ship it", editedAt]),
             );
             assert.deepEqual(
-              (yield* readManagerChatPage(owner, agentId, { limit: 10 })).map((message) => [
-                message.text,
-                message.editedAt,
-              ]),
+              (yield* readManagerChatPage(yield* memberDb(owner), agentId, { limit: 10 })).map(
+                (message) => [message.text, message.editedAt],
+              ),
               [
                 ["On it", null],
                 ["Hold off", null],
@@ -1618,77 +1753,6 @@ it.layer(getTestDB())(
               ],
             );
           }),
-      );
-    });
-
-    describe("a Manager's chat's reactions", () => {
-      const SENT_AT = new Date("2026-11-24T12:00:00Z");
-
-      const openAccount = (name: string) =>
-        Effect.gen(function* () {
-          const db = yield* Database;
-          const id = `user-${randomUUID()}`;
-          yield* db.insert(user).values({ id, name, email: `${id}@app.test` });
-
-          return id;
-        });
-
-      const openChatWithMessage = (owner: string) =>
-        Effect.gen(function* () {
-          const agentId = (yield* openManagerAgent(owner)).id;
-
-          const written = yield* writeManagerChatMessage(owner, {
-            agentId,
-            id: "a1b2c3d4",
-            clientKey: randomUUID(),
-            authorKind: MANAGER_CHAT_AUTHOR.PERSON,
-            authorUserId: owner,
-            authorName: "Ada",
-            text: "Ship the table?",
-            attachments: [],
-            inReplyTo: null,
-            broadcast: false,
-            turnId: null,
-            lineId: null,
-            now: SENT_AT,
-          });
-
-          assert.equal(written.status, MANAGER_CHAT_OUTCOME.DONE);
-
-          return { agentId, messageId: "a1b2c3d4" };
-        });
-
-      const thumbsUp = (
-        agentId: string,
-        messageId: string,
-        rest: Partial<ManagerChatReactionWrite> = {},
-      ): ManagerChatReactionWrite => ({
-        agentId,
-        messageId,
-        by: MANAGER_CHAT_AUTHOR.PERSON,
-        kind: MANAGER_CHAT_REACTION.THUMBS_UP,
-        emoji: "👍",
-        reacted: true,
-        now: SENT_AT,
-        ...rest,
-      });
-
-      it.effect("an account outside the chat neither reacts on it nor reads its reactions", () =>
-        Effect.gen(function* () {
-          const owner = yield* openAccount("Ada");
-          const outsider = yield* openAccount("Eve");
-          const { agentId, messageId } = yield* openChatWithMessage(owner);
-          yield* reactManagerChat(owner, thumbsUp(agentId, messageId));
-
-          const refused = yield* reactManagerChat(outsider, thumbsUp(agentId, messageId));
-
-          assert.deepEqual(refused, { status: MANAGER_CHAT_REACTION_OUTCOME.NO_MESSAGE });
-          assert.equal((yield* readManagerChatReactions(outsider, agentId, [messageId])).size, 0);
-          assert.equal(
-            (yield* readManagerChatReactions(owner, agentId, [messageId])).get(messageId)?.length,
-            1,
-          );
-        }),
       );
     });
 

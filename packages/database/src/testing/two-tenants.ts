@@ -417,21 +417,23 @@ const seedManager = ({ mark, userId, teammateId, workspaceId, now }: TenantPlace
     const replyId = randomUUID();
 
     const said = (id: string, inReplyTo: string | null) =>
-      writeManagerChatMessage(userId, {
-        agentId: manager.id,
-        id,
-        clientKey: randomUUID(),
-        authorKind: MANAGER_CHAT_AUTHOR.PERSON,
-        authorUserId: userId,
-        authorName: `${mark} owner`,
-        text: `${mark} ${TENANT_SEARCH_WORD} message`,
-        attachments: [],
-        inReplyTo,
-        broadcast: false,
-        turnId: null,
-        lineId: null,
-        now,
-      });
+      Effect.flatMap(memberDb(userId), (db) =>
+        writeManagerChatMessage(db, {
+          agentId: manager.id,
+          id,
+          clientKey: randomUUID(),
+          authorKind: MANAGER_CHAT_AUTHOR.PERSON,
+          authorUserId: userId,
+          authorName: `${mark} owner`,
+          text: `${mark} ${TENANT_SEARCH_WORD} message`,
+          attachments: [],
+          inReplyTo,
+          broadcast: false,
+          turnId: null,
+          lineId: null,
+          now,
+        }),
+      );
 
     yield* said(chatId, null);
     yield* said(replyId, chatId);
@@ -488,21 +490,23 @@ const seedPrivateManager = ({ mark, userId, workspaceId, now }: TenantPlace) =>
     const chatId = `${mark}-private-root`;
 
     const said = (id: string, inReplyTo: string | null) =>
-      writeManagerChatMessage(userId, {
-        agentId: manager.id,
-        id,
-        clientKey: randomUUID(),
-        authorKind: MANAGER_CHAT_AUTHOR.PERSON,
-        authorUserId: userId,
-        authorName: `${mark} owner`,
-        text: `${mark} ${TENANT_SEARCH_WORD} ${PRIVATE_MANAGER_WORD}`,
-        attachments: [],
-        inReplyTo,
-        broadcast: false,
-        turnId: null,
-        lineId: null,
-        now,
-      });
+      Effect.flatMap(memberDb(userId), (db) =>
+        writeManagerChatMessage(db, {
+          agentId: manager.id,
+          id,
+          clientKey: randomUUID(),
+          authorKind: MANAGER_CHAT_AUTHOR.PERSON,
+          authorUserId: userId,
+          authorName: `${mark} owner`,
+          text: `${mark} ${TENANT_SEARCH_WORD} ${PRIVATE_MANAGER_WORD}`,
+          attachments: [],
+          inReplyTo,
+          broadcast: false,
+          turnId: null,
+          lineId: null,
+          now,
+        }),
+      );
 
     yield* said(chatId, null);
     yield* said(`${mark}-private-reply`, chatId);

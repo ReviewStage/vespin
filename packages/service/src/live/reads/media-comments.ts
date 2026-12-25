@@ -1,5 +1,6 @@
 import { liveKeysIn, liveStatementOf } from "@repo/database/core/live-statement";
 import { queryBuilder } from "@repo/database/core/query";
+import { memberDb } from "@repo/database/core/scoped-db";
 import { readCommentPicture } from "@repo/database/models/media-comments";
 import { descriptionComment, descriptionCommentThread } from "@repo/database/schemas/attachment";
 import { type SyncTopic, TOPIC } from "@repo/database/sync/notification";
@@ -78,17 +79,20 @@ function withheldOf(params: MediaCommentsParams, moved: SyncMoved) {
 }
 
 function mediaCommentsTopics({ userId, id }: MediaCommentsParams) {
-  return Effect.map(readCommentPicture(userId, id), (picture): readonly SyncTopic[] => [
-    [TOPIC.ATTACHMENT, id],
-    [TOPIC.ACCOUNT, userId],
-    ...Option.match(picture, {
-      onNone: (): readonly SyncTopic[] => [],
-      onSome: ({ taskId, agentId }): readonly SyncTopic[] => [
-        ...(taskId === null ? [] : [[TOPIC.TASK, taskId] as const]),
-        ...(agentId === null ? [] : [[TOPIC.AGENT, agentId] as const]),
-      ],
-    }),
-  ]);
+  return Effect.map(
+    Effect.flatMap(memberDb(userId), (db) => readCommentPicture(db, id)),
+    (picture): readonly SyncTopic[] => [
+      [TOPIC.ATTACHMENT, id],
+      [TOPIC.ACCOUNT, userId],
+      ...Option.match(picture, {
+        onNone: (): readonly SyncTopic[] => [],
+        onSome: ({ taskId, agentId }): readonly SyncTopic[] => [
+          ...(taskId === null ? [] : [[TOPIC.TASK, taskId] as const]),
+          ...(agentId === null ? [] : [[TOPIC.AGENT, agentId] as const]),
+        ],
+      }),
+    ],
+  );
 }
 
 export const mediaCommentsRead = bindLiveRead(MEDIA_COMMENTS_READ, {

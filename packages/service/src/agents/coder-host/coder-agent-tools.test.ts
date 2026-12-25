@@ -3320,7 +3320,9 @@ test("show_page from a Manager stands the page on the Manager with no chat row, 
   );
 
   const chat = await database.run(
-    queryManagerChat(owner, managerId, { from: { manager: true }, limit: 10 }),
+    Effect.flatMap(memberDb(owner), (db) =>
+      queryManagerChat(db, managerId, { from: { manager: true }, limit: 10 }),
+    ),
   );
 
   assert.deepEqual(chat, []);
@@ -3365,7 +3367,9 @@ test("show_page from a Manager stands the page on the Manager with no chat row, 
   );
 
   const chatAfterUpdate = await database.run(
-    queryManagerChat(owner, managerId, { from: { manager: true }, limit: 10 }),
+    Effect.flatMap(memberDb(owner), (db) =>
+      queryManagerChat(db, managerId, { from: { manager: true }, limit: 10 }),
+    ),
   );
 
   assert.deepEqual(chatAfterUpdate, []);
@@ -3407,7 +3411,11 @@ test("show_media from a Manager keeps the picture and answers its id with no cha
   expect([shown.status, shown.message_id]).toEqual([ACTION_RESULT_STATUS.ACCEPTED, undefined]);
 
   const chatOf = () =>
-    database.run(queryManagerChat(owner, managerId, { from: { manager: true }, limit: 10 }));
+    database.run(
+      Effect.flatMap(memberDb(owner), (db) =>
+        queryManagerChat(db, managerId, { from: { manager: true }, limit: 10 }),
+      ),
+    );
 
   expect(await chatOf()).toEqual([]);
 

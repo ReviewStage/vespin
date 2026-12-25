@@ -781,7 +781,7 @@ function seedAnswer(
 
     const answered = yield* clock.ago(
       answer.ago,
-      answerInboxAsk(answer.by.id, itemId, {
+      answerInboxAsk(yield* memberDb(answer.by.id), itemId, {
         answers: { ask: askId, reply: INBOX_REPLY.CHOSE, choices: [...answer.choices] },
         text: answer.text,
         clientKey: key(),
@@ -826,7 +826,12 @@ function seedThread(thread: DemoThread, poster: InboxAgent, clock: SeedClock, ke
 
     for (const reply of thread.replies) {
       const message = { text: reply.text, clientKey: key() };
-      const replied = yield* clock.ago(reply.ago, postInboxMessage(reply.by.id, item.id, message));
+
+      const replied = yield* clock.ago(
+        reply.ago,
+        postInboxMessage(yield* memberDb(reply.by.id), item.id, message),
+      );
+
       yield* written(`a reply on ${thread.title}`, replied);
     }
 
@@ -835,7 +840,7 @@ function seedThread(thread: DemoThread, poster: InboxAgent, clock: SeedClock, ke
 
     const nodded = yield* clock.ago(
       ago,
-      acknowledgeInboxItem(by.id, item.id, item.revision, key()),
+      acknowledgeInboxItem(yield* memberDb(by.id), item.id, item.revision, key()),
     );
 
     yield* written(`the nod on ${thread.title}`, nodded);
@@ -857,7 +862,7 @@ function seedThreads(agents: ReadonlyMap<DemoAgent, Agent>, clock: SeedClock, ke
     for (const opened of DEMO_MEMBER_THREADS) {
       const started = yield* clock.ago(
         opened.ago,
-        startInboxThread(opened.by.id, yield* posterOf(opened.agent), {
+        startInboxThread(yield* memberDb(opened.by.id), yield* posterOf(opened.agent), {
           title: opened.title,
           text: opened.text,
           clientKey: key(),

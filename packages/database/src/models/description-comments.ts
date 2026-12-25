@@ -17,7 +17,9 @@ import { sectionAt } from "@repo/features/description-sections";
 import { and, eq, isNotNull, sql } from "drizzle-orm";
 import { DateTime, Effect, Option, Schema } from "effect";
 import { SqlSchema } from "effect/sql";
+import { MemberDatabaseSchema } from "../core/member-database.js";
 import { Database } from "../core/query.js";
+import { type MemberDatabase, memberDb } from "../core/scoped-db.js";
 import { attachment, descriptionComment, descriptionCommentThread } from "../schemas/attachment.js";
 import { commentThreadRead } from "../schemas/comment-thread-read.js";
 import { task } from "../schemas/task.js";
@@ -52,7 +54,6 @@ import {
 import { pictureOnTask, placedOnMedia } from "./media-comments.js";
 import { placedOnPage } from "./page-comments.js";
 import type { TaskStoreEffect } from "./task-store.js";
-import { taskReachableBy } from "./workspace-store.js";
 
 export type DescriptionCommentSubject = { readonly pageId: string } | { readonly mediaId: string };
 
@@ -66,46 +67,39 @@ function subjectFilterOf(subject?: DescriptionCommentSubject): SubjectFilter {
 
 const findStamps = SqlSchema.findAll({
   Request: Schema.Struct({
-    userId: Schema.String,
+    db: MemberDatabaseSchema,
     taskId: Schema.String,
     subject: SubjectSchema,
   }),
   Result: StampRowSchema,
-  execute: ({ userId, taskId, subject }) =>
-    Database.use((db) =>
-      db
-        .select(STAMP_COLUMNS)
-        .from(descriptionCommentThread)
-        .innerJoin(task, eq(task.id, descriptionCommentThread.taskId))
-        .where(
-          and(
-            eq(descriptionCommentThread.taskId, taskId),
-            ...onSubject(subject),
-            taskReachableBy(userId),
-          ),
-        ),
-    ),
+  execute: ({ db, taskId, subject }) =>
+    db
+      .selectTasks(
+        STAMP_COLUMNS,
+        and(eq(descriptionCommentThread.taskId, taskId), ...onSubject(subject)),
+      )
+      .innerJoin(descriptionCommentThread, eq(task.id, descriptionCommentThread.taskId)),
 });
 
 const findMediaCommentCounts = SqlSchema.findAll({
-  Request: Schema.Struct({ userId: Schema.String, taskId: Schema.String }),
+  Request: Schema.Struct({ db: MemberDatabaseSchema, taskId: Schema.String }),
   Result: Schema.Struct({
     mediaId: Schema.String,
     open: Schema.Number,
     total: Schema.Number,
     unread: Schema.Number,
   }),
-  execute: ({ userId, taskId }) =>
-    Database.use((db) =>
-      db
+  execute: ({ db, taskId }) =>
+    Database.use((store) =>
+      store
         .select({
           mediaId: sql<string>`${descriptionCommentThread.mediaId}`,
           open: sql<number>`count(*) filter (where ${descriptionCommentThread.status} = ${DESCRIPTION_COMMENT_STATUS.OPEN})::int`,
           total: sql<number>`count(*)::int`,
-          unread: sql<number>`count(*) filter (where ${openUnreadFor(userId)})::int`,
+          unread: sql<number>`count(*) filter (where ${openUnreadFor(db.userId)})::int`,
         })
         .from(descriptionCommentThread)
-        .leftJoin(commentThreadRead, readerMarkOn(userId))
+        .leftJoin(commentThreadRead, readerMarkOn(db.userId))
         .where(
           and(
             eq(descriptionCommentThread.taskId, taskId),
@@ -118,7 +112,7 @@ const findMediaCommentCounts = SqlSchema.findAll({
 
 const findCommentFile = SqlSchema.findOneOption({
   Request: Schema.Struct({
-    userId: Schema.String,
+    db: MemberDatabaseSchema,
     taskId: Schema.String,
     attachmentId: Schema.String,
   }),
@@ -126,77 +120,73 @@ const findCommentFile = SqlSchema.findOneOption({
     contentType: Schema.Literals(Object.values(AGENT_ATTACHMENT_TYPE)),
     ...attachmentBodyFields,
   }),
-  execute: ({ userId, taskId, attachmentId }) =>
-    Database.use((db) =>
-      db
-        .select({
+  execute: ({ db, taskId, attachmentId }) =>
+    db
+      .selectTasks(
+        {
           contentType: attachment.contentType,
           blobKey: attachment.blobKey,
-        })
-        .from(attachment)
-        .innerJoin(task, eq(task.id, attachment.taskId))
-        .where(
-          and(
-            eq(attachment.taskId, taskId),
-            eq(attachment.id, attachmentId),
-            isNotNull(attachment.descriptionCommentId),
-            taskReachableBy(userId),
-          ),
+        },
+        and(
+          eq(attachment.taskId, taskId),
+          eq(attachment.id, attachmentId),
+          isNotNull(attachment.descriptionCommentId),
         ),
-    ),
+      )
+      .innerJoin(attachment, eq(task.id, attachment.taskId)),
 });
 
 export function readDescriptionCommentThreads(
-  userId: string,
+  db: MemberDatabase,
   taskId: string,
   subject?: DescriptionCommentSubject,
 ): TaskStoreEffect<Option.Option<readonly DescriptionCommentThread[]>> {
   return Effect.gen(function* () {
-    const reached = yield* findReachableTask({ userId, taskId });
+    const reached = yield* findReachableTask({ db, taskId });
 
     if (Option.isNone(reached)) return Option.none();
 
     return Option.some(
-      yield* threadsOf({ taskId }, { subject: subjectFilterOf(subject), readerId: userId }),
+      yield* threadsOf({ taskId }, { subject: subjectFilterOf(subject), readerId: db.userId }),
     );
   });
 }
 
 export function readTaskMediaCommentCounts(
-  userId: string,
+  db: MemberDatabase,
   taskId: string,
 ): TaskStoreEffect<Option.Option<Readonly<Record<string, DescriptionCommentMediaCount>>>> {
   return Effect.gen(function* () {
-    const reached = yield* findReachableTask({ userId, taskId });
+    const reached = yield* findReachableTask({ db, taskId });
 
     if (Option.isNone(reached)) return Option.none();
-    const rows = yield* findMediaCommentCounts({ userId, taskId });
+    const rows = yield* findMediaCommentCounts({ db, taskId });
 
     return Option.some(countsBy(rows, (row) => row.mediaId));
   });
 }
 
 export function readDescriptionCommentThread(
-  userId: string,
+  db: MemberDatabase,
   taskId: string,
   threadId: string,
 ): TaskStoreEffect<Option.Option<DescriptionCommentThread>> {
   return Effect.gen(function* () {
-    const reached = yield* findReachableTask({ userId, taskId });
+    const reached = yield* findReachableTask({ db, taskId });
 
     if (Option.isNone(reached)) return Option.none();
-    const [thread] = yield* threadsOf({ taskId }, { ids: [threadId], readerId: userId });
+    const [thread] = yield* threadsOf({ taskId }, { ids: [threadId], readerId: db.userId });
 
     return Option.fromNullishOr(thread);
   });
 }
 
 export function descriptionCommentStamps(
-  userId: string,
+  db: MemberDatabase,
   taskId: string,
   subject?: DescriptionCommentSubject,
 ): TaskStoreEffect<readonly DescriptionCommentStamp[]> {
-  return Effect.map(findStamps({ userId, taskId, subject: subjectFilterOf(subject) }), (rows) =>
+  return Effect.map(findStamps({ db, taskId, subject: subjectFilterOf(subject) }), (rows) =>
     rows.map(stampOf),
   );
 }
@@ -227,7 +217,7 @@ export function startDescriptionCommentThread(
 ): TaskStoreEffect<DescriptionCommentOutcome> {
   return inTransaction(
     Effect.gen(function* () {
-      const locked = yield* lockOpenDescriptionText({ userId: writer.userId, taskId });
+      const locked = yield* lockOpenDescriptionText({ db: yield* memberDb(writer.userId), taskId });
 
       if (Option.isNone(locked)) return { status: DESCRIPTION_COMMENT_OUTCOME.NO_TASK } as const;
       const { text, organizationId: workspaceId } = locked.value;
@@ -244,7 +234,11 @@ export function startDescriptionCommentThread(
       if ("media" in request) {
         return yield* threadStarted(place, writer, request, {
           subject: { pageId: null, mediaId: request.media.id },
-          attachmentId: yield* pictureOnTask(writer.userId, request.media.id, taskId),
+          attachmentId: yield* pictureOnTask(
+            yield* memberDb(writer.userId),
+            request.media.id,
+            taskId,
+          ),
           placing: Effect.succeed(placedOnMedia(request)),
         });
       }
@@ -266,7 +260,7 @@ export function actOnDescriptionCommentThread(
 ): TaskStoreEffect<DescriptionCommentOutcome> {
   return inTransaction(
     Effect.gen(function* () {
-      const locked = yield* lockOpenDescriptionText({ userId: writer.userId, taskId });
+      const locked = yield* lockOpenDescriptionText({ db: yield* memberDb(writer.userId), taskId });
 
       if (Option.isNone(locked)) return { status: DESCRIPTION_COMMENT_OUTCOME.NO_TASK } as const;
       const { organizationId: workspaceId } = locked.value;
@@ -306,7 +300,7 @@ export function withdrawDescriptionCommentAsk(
 }
 
 export function readDescriptionCommentFile(
-  userId: string,
+  db: MemberDatabase,
   taskId: string,
   attachmentId: string,
 ): TaskStoreEffect<
@@ -316,7 +310,7 @@ export function readDescriptionCommentFile(
   }>
 > {
   return Effect.map(
-    findCommentFile({ userId, taskId, attachmentId }),
+    findCommentFile({ db, taskId, attachmentId }),
     Option.map(({ contentType, ...row }) => ({ contentType, body: attachmentBodyOf(row) })),
   );
 }

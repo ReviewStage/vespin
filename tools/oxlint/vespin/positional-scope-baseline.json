@@ -269,18 +269,9 @@
     "markSessionBroken",
     "readSessionEntryOfUuid"
   ],
-  "packages/database/src/models/comment-task-reach.ts": ["taskReached"],
   "packages/database/src/models/comment-thread-reads.ts": [
     "commentThreadMarked",
     "commentThreadWritten"
-  ],
-  "packages/database/src/models/comment-threads.ts": [
-    "markCommentThread",
-    "readCommentThread",
-    "readCommentThreadFile",
-    "readCommentThreadHolder",
-    "readCommentThreadHome",
-    "readCommentVersions"
   ],
   "packages/database/src/models/composer-drafts.ts": [
     "deleteComposerDraft",
@@ -300,13 +291,6 @@
   "packages/database/src/models/description-attachments.ts": [
     "readDescriptionAttachment",
     "readServedDescriptionAttachment"
-  ],
-  "packages/database/src/models/description-comments.ts": [
-    "descriptionCommentStamps",
-    "readDescriptionCommentFile",
-    "readDescriptionCommentThread",
-    "readDescriptionCommentThreads",
-    "readTaskMediaCommentCounts"
   ],
   "packages/database/src/models/device-agent-store.ts": [
     "answerDeviceAgentRequest",
@@ -487,9 +471,6 @@
     "claimThreadReplySuggestion",
     "deleteDroppedManagerChat",
     "deleteOwnManagerChatThread",
-    "deleteRewoundManagerChat",
-    "editManagerChatMessage",
-    "growManagerChatLine",
     "queryManagerChat",
     "readManagerChatMessage",
     "readManagerChatMessageByKey",
@@ -499,8 +480,7 @@
     "readManagerChatThread",
     "readPictureChatThread",
     "readRunningTurnCallThread",
-    "settleManagerChatLines",
-    "writeManagerChatMessage"
+    "settleManagerChatLines"
   ],
   "packages/database/src/models/manager-chat-pins.ts": [
     "pinManagerChat",
@@ -523,14 +503,6 @@
     "makeManagerPublic",
     "managersOwnedBy",
     "removeManagerMember"
-  ],
-  "packages/database/src/models/media-comments.ts": [
-    "pictureOnTask",
-    "readCommentPicture",
-    "readCommentedPicture",
-    "readMediaCommentCounts",
-    "readMediaCommentThreads",
-    "readMediaCopiesCommentThreads"
   ],
   "packages/database/src/models/memory-recall-store.ts": ["logMemoryRecalls", "tallyMemoryRecalls"],
   "packages/database/src/models/memory-store.ts": [
@@ -584,13 +556,6 @@
     "agentWorksFor",
     "readAgentOriginsUngated",
     "readSubjectOrigins"
-  ],
-  "packages/database/src/models/page-comments.ts": [
-    "pageCommentStamps",
-    "pageReached",
-    "readPageCommentCounts",
-    "readPageCommentThread",
-    "readPageCommentThreads"
   ],
   "packages/database/src/models/presence-store.ts": [
     "readLastActive",

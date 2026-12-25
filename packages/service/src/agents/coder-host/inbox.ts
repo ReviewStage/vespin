@@ -1590,14 +1590,17 @@ export function readThread(
 
   return orUnavailable(
     Effect.gen(function* () {
-      const home = yield* readInboxItemHome(agent.userId, threadId);
+      const home = yield* readInboxItemHome(yield* memberDb(agent.userId), threadId);
 
       if (Option.isNone(home) || home.value.workspaceId !== agent.organizationId) {
         return inboxRejected(INBOX_REFUSAL.NO_THREAD);
       }
 
       const [stored, page] = yield* Effect.all(
-        [readInboxItem(agent.userId, threadId), inboxThreadPage(agent.userId, threadId, before)],
+        [
+          readInboxItem(yield* memberDb(agent.userId), threadId),
+          inboxThreadPage(yield* memberDb(agent.userId), threadId, before),
+        ],
         { concurrency: 2 },
       );
 
