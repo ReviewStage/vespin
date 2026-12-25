@@ -48,7 +48,12 @@ function glidePill(
   timing: KeyframeAnimationOptions,
 ): Animation[] {
   const shed = Math.max(0, -grown);
-  const cap = pill.offsetHeight / 2 - 1;
+  const radius = Number.parseFloat(getComputedStyle(pill).borderTopRightRadius);
+
+  const cap = Math.max(
+    0,
+    (Number.isFinite(radius) && radius > 0 ? radius : pill.offsetHeight / 2) - 1,
+  );
 
   const cut = (short: number): Keyframe => ({
     clipPath: `inset(${-SHADOW_ROOM}px ${shed + cap + short}px ${-SHADOW_ROOM}px ${-SHADOW_ROOM}px)`,

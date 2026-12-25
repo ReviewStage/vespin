@@ -9,7 +9,7 @@
     color: var(--ui-color-text-soft);
     font-size: var(--ui-thinking-loader-font);
     font-weight: var(--ui-thinking-loader-weight);
-    line-height: 1;
+    line-height: var(--ui-thinking-loader-leading);
     letter-spacing: var(--ui-thinking-loader-tracking);
     max-width: 100%;
     min-width: 0;
@@ -20,18 +20,22 @@
   .ui-thinking-loader[data-size="sm"] {
     --ui-thinking-loader-height: var(--ui-thinking-loader-small-height);
     --ui-thinking-loader-font: var(--ui-thinking-loader-small-font);
+    --ui-thinking-loader-leading: var(--ui-thinking-loader-small-leading);
     --ui-thinking-loader-icon: var(--ui-thinking-loader-small-icon);
     --ui-thinking-loader-gap: var(--ui-thinking-loader-small-gap);
     --ui-thinking-loader-inset: var(--ui-thinking-loader-small-inset);
+    --ui-thinking-loader-radius: var(--ui-thinking-loader-small-radius);
   }
 
   .ui-thinking-loader[data-variant="plain"] {
+    height: auto;
     padding: 0;
   }
 
   .ui-thinking-loader[data-variant="pill"] {
     position: relative;
     isolation: isolate;
+    border-radius: var(--ui-thinking-loader-radius);
   }
 
   .ui-thinking-loader[data-variant="pill"]::before,
@@ -40,7 +44,7 @@
     position: absolute;
     z-index: -1;
     inset: 0;
-    border-radius: var(--ui-radius-full);
+    border-radius: var(--ui-thinking-loader-radius);
     background: var(--ui-color-surface);
     box-shadow: var(--ui-thinking-loader-shadow);
   }
@@ -51,7 +55,7 @@
 
   .ui-thinking-loader[data-variant="pill"]::after {
     opacity: 0;
-    clip-path: inset(-4px -4px -4px calc(100% - var(--ui-thinking-loader-height) / 2));
+    clip-path: inset(-4px -4px -4px calc(100% - var(--ui-thinking-loader-radius)));
   }
 
   .ui-thinking-loader__icon {
@@ -59,7 +63,7 @@
     flex: none;
     width: var(--ui-thinking-loader-icon);
     height: var(--ui-thinking-loader-icon);
-    color: var(--ui-color-text);
+    color: var(--ui-color-accent);
   }
 
   .ui-thinking-loader__icon svg {
@@ -75,7 +79,7 @@
 
   .ui-thinking-loader__spinner line {
     stroke: currentColor;
-    stroke-width: 1.6;
+    stroke-width: 1.1;
     stroke-linecap: round;
     opacity: 0.6;
   }
@@ -85,7 +89,7 @@
     transform: scale(0.6);
     fill: none;
     stroke: currentColor;
-    stroke-width: 1.8;
+    stroke-width: 1.2;
     stroke-linecap: round;
     stroke-linejoin: round;
   }
@@ -114,7 +118,7 @@
     position: relative;
     display: block;
     min-width: 0;
-    height: 1.3em;
+    height: var(--ui-thinking-loader-leading);
     clip-path: inset(0);
   }
 
@@ -122,7 +126,7 @@
     position: relative;
     display: block;
     overflow: hidden;
-    line-height: 1.3em;
+    line-height: var(--ui-thinking-loader-leading);
     white-space: nowrap;
   }
 
@@ -143,13 +147,13 @@
 
   .ui-thinking-loader__end {
     flex: none;
-    line-height: 1.3em;
+    line-height: var(--ui-thinking-loader-leading);
     white-space: pre;
   }
 
   @container style(--ui-loop-motion: running) {
     .ui-thinking-loader__spinner line {
-      opacity: 0.18;
+      opacity: 0.2;
       animation: ui-thinking-loader-ray 800ms linear infinite;
       animation-play-state: var(--ui-loop-motion);
     }
@@ -170,7 +174,7 @@
         100% 0 / 300% 100% no-repeat;
       -webkit-background-clip: text;
       background-clip: text;
-      animation: ui-thinking-loader-sweep 1.8s linear infinite;
+      animation: ui-thinking-loader-sweep 1.6s linear infinite;
       animation-play-state: var(--ui-loop-motion);
       pointer-events: none;
     }
@@ -182,7 +186,7 @@
     }
 
     100% {
-      opacity: 0.18;
+      opacity: 0.2;
     }
   }
 
