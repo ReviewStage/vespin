@@ -1564,6 +1564,9 @@ const idleSavePausedAgain = (api: SandboxService, taking: PutAwayTaking) =>
   withSessionClaim(
     taking.sessionId,
     Effect.gen(function* () {
+      const standing = yield* sessionSnapshotTakingOf(taking.sessionId, homeOf(api));
+
+      if (!Option.exists(standing, ({ takingSource }) => takingSource === taking.source)) return;
       const listed = yield* listedById(api, taking.sandboxName);
       const running = listed === undefined ? undefined : servingSession(listedState(listed));
 

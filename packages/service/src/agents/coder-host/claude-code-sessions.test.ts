@@ -4161,6 +4161,33 @@ it.layer(SUITE)("a coding agent's sessions on Claude Code", (it) => {
       }),
   );
 
+  it.effect("a sandbox opened as the sweep finds its save failed is left running", () =>
+    Effect.gen(function* () {
+      const at = yield* pausedADay;
+      const context = yield* Effect.context<DatabaseServices | SandboxRegistry>();
+      const opening = Effect.provide(at.openedElsewhere, context);
+      yield* at.swept;
+      yield* at.snapshotNow(MEMORY_SNAPSHOT_STATUS.FAILED);
+      yield* TestClock.adjust(Duration.minutes(7));
+
+      yield* at.sweptOver(
+        registrySlowed((api) => ({
+          ...api,
+          snapshotProgress: (name, taking) =>
+            Effect.tap(api.snapshotProgress(name, taking), () => Effect.ignore(opening)),
+        })),
+      );
+
+      assert.deepEqual(
+        { standing: at.standing(), tempRuns: at.tempRuns() },
+        {
+          standing: [SANDBOX_STATUS.RUNNING],
+          tempRuns: [TEMP_RUN.PACKED, TEMP_RUN.THAWED],
+        },
+      );
+    }),
+  );
+
   it.effect(
     "a sandbox that cannot be paused after its save failed is paused by the next sweep",
     () =>
