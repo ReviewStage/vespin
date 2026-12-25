@@ -1,3 +1,3 @@
 import { provesAgentTools } from "../../testing/write-isolation.js";
 
-provesAgentTools(1, 3);
+provesAgentTools(1, 7);
