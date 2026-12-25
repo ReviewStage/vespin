@@ -128,7 +128,6 @@ export const LIVE_READ = {
   ACCOUNT_PREFERENCES: "accountPreferences",
   VIEW_CHOICES: "viewChoices",
   LATER: "later",
-  COMPOSER_DRAFTS: "composerDrafts",
   ALLOWED_COMMANDS: "allowedCommands",
   AGENT_ORIGINS: "agentOrigins",
   AGENT_FOLLOWERS: "agentFollowers",

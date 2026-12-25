@@ -1,14 +1,11 @@
 import type { AgentMessageParams, SendingMessage } from "./agent-view.js";
 import type { MessageAttachment } from "./agent-wire.js";
 
-type RefusedLine = Pick<
-  SendingMessage,
-  "clientKey" | "text" | "rewinds" | "comment" | "clearsDraft" | "refused"
->;
+type RefusedLine = Pick<SendingMessage, "clientKey" | "text" | "rewinds" | "comment" | "refused">;
 
 export type RetriedMessage = Pick<
   AgentMessageParams,
-  "clientKey" | "text" | "attachments" | "comment" | "clearsDraft" | "rewinds"
+  "clientKey" | "text" | "attachments" | "comment" | "rewinds"
 > & {
   readonly steers: boolean;
 };
@@ -25,7 +22,6 @@ export function retryOfLine(
     ...(line.attachments.length === 0 ? undefined : { attachments: line.attachments }),
     steers: line.rewinds === undefined && running,
     ...(line.comment === undefined ? undefined : { comment: line.comment }),
-    ...(line.clearsDraft === undefined ? undefined : { clearsDraft: line.clearsDraft }),
     ...(line.rewinds === undefined || rewindLanded
       ? undefined
       : { rewinds: { messageId: line.rewinds } }),

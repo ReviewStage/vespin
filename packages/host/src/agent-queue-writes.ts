@@ -26,7 +26,6 @@ import {
   messageCommentSchema,
   QUEUE_CHANGE,
 } from "@repo/features/agent-wire";
-import { composerDraftClearSchema } from "@repo/features/composer-draft-clear";
 import { WRITE_UNTAKEN, writeUntakenOf } from "@repo/features/keyed-write";
 import {
   type EntityPool,
@@ -340,7 +339,6 @@ const keptRefusedSchema = Schema.Struct({
   restoresFiles: Schema.optionalKey(Schema.Boolean),
   taskId: Schema.optionalKey(Schema.String),
   comment: Schema.optionalKey(messageCommentSchema),
-  clearsDraft: Schema.optionalKey(composerDraftClearSchema),
   refused: agentAgentAnswerSchema,
 });
 
@@ -367,7 +365,6 @@ function keptOf(
     ...(message.rewinds === undefined ? undefined : { rewinds: message.rewinds }),
     ...(message.taskId === undefined ? undefined : { taskId: message.taskId }),
     ...(message.comment === undefined ? undefined : { comment: message.comment }),
-    ...(message.clearsDraft === undefined ? undefined : { clearsDraft: message.clearsDraft }),
     refused,
   };
 }

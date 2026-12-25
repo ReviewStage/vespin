@@ -612,7 +612,7 @@ export const accountViewChoiceSync = defineSyncTable(accountViewChoice, {
   log: LOG.EVERY,
 });
 
-export const composerDraftSync = defineSyncTable(composerDraft, {
+const composerDraftSync = defineSyncTable(composerDraft, {
   topics: [{ kind: TOPIC.ACCOUNT, column: composerDraft.userId }],
   log: LOG.EVERY,
 });

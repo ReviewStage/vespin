@@ -9,7 +9,6 @@ import {
   AUTOMATION_SCOPE,
   AUTOMATION_TRIGGER,
 } from "@repo/features/automation-wire";
-import { COMPOSER_DRAFT_PLACE } from "@repo/features/composer-draft-wire";
 import { DESCRIPTION_COMMENT_ACTOR } from "@repo/features/description-comment-wire";
 import { DEVICE_ARCH, DEVICE_PLATFORM } from "@repo/features/device-agent-wire";
 import { GITHUB_ACCESS } from "@repo/features/github-repositories-wire";
@@ -43,7 +42,6 @@ import {
   settleAutomationRun,
 } from "../models/automation-store.js";
 import { DESCRIPTION_COMMENT_OUTCOME } from "../models/comment-thread-writes.js";
-import { upsertComposerDraft } from "../models/composer-drafts.js";
 import { startDescriptionCommentThread } from "../models/description-comments.js";
 import { registerDevice } from "../models/device-store.js";
 import { enrollOwnDevice } from "../models/host-store.js";
@@ -618,14 +616,6 @@ const seedInbox = (
     if (started.status !== DESCRIPTION_COMMENT_OUTCOME.DONE) {
       return yield* Effect.die("the picture's comment was not written");
     }
-
-    yield* upsertComposerDraft(userId, {
-      organizationId: workspaceId,
-      placeKey: `${COMPOSER_DRAFT_PLACE.INBOX}:${itemId}`,
-      place: { kind: COMPOSER_DRAFT_PLACE.INBOX, taskId, agentId, itemId },
-      text: `${mark} draft`,
-      updatedAt: now,
-    });
 
     return { itemId, pictureId: picture.id };
   });

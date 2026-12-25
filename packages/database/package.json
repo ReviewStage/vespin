@@ -60,7 +60,6 @@
     "./models/base-drive-repositories": "./src/models/base-drive-repositories.js",
     "./models/base-snapshots": "./src/models/base-snapshots.js",
     "./models/columns": "./src/models/columns.js",
-    "./models/composer-drafts": "./src/models/composer-drafts.js",
     "./models/conversation-pictures": "./src/models/conversation-pictures.js",
     "./models/github-approval-request-store": "./src/models/github-approval-request-store.js",
     "./models/github-connection-store": "./src/models/github-connection-store.js",

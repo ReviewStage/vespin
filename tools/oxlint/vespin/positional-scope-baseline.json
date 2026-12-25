@@ -272,11 +272,6 @@
     "commentThreadMarked",
     "commentThreadWritten"
   ],
-  "packages/database/src/models/composer-drafts.ts": [
-    "deleteComposerDraft",
-    "readComposerDraftFile",
-    "upsertComposerDraft"
-  ],
   "packages/database/src/models/conversation-usage.ts": ["conversationUsageOf"],
   "packages/database/src/models/custom-mcp-server-store.ts": [
     "beginCustomMcpSignIn",

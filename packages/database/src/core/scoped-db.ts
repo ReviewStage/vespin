@@ -10,7 +10,6 @@ import { agentBrowserTab } from "../schemas/agent-browser-tab.js";
 import { agentFollower } from "../schemas/agent-follower.js";
 import { invitation, member, organization, user } from "../schemas/auth.js";
 import { automation } from "../schemas/automation.js";
-import { composerDraft } from "../schemas/composer-draft.js";
 import { descriptionRevision } from "../schemas/description-revision.js";
 import { deviceAgentRequest } from "../schemas/device-agent.js";
 import { githubInstallation } from "../schemas/github-installation.js";
@@ -425,17 +424,6 @@ function workspaceQueries(viewer: Viewer) {
               selfScope(viewer, installedSkill.ownerUserId),
               workspaceScope(viewer, installedSkill.organizationId),
             ),
-            where,
-          ),
-        ),
-    selectComposerDrafts: <F extends SelectedFields>(fields: F, where?: SQL) =>
-      queryBuilder
-        .select(fields)
-        .from(composerDraft)
-        .where(
-          and(
-            selfScope(viewer, composerDraft.userId),
-            workspaceScope(viewer, composerDraft.organizationId),
             where,
           ),
         ),
