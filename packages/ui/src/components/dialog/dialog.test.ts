@@ -13,6 +13,7 @@ import {
   DIALOG_VEIL,
   Dialog,
   type DialogHandle,
+  type DialogSize,
   nextRowOrHead,
 } from "./dialog.js";
 import { DIALOG_TONE, DialogActions } from "./dialog-actions.js";
@@ -239,6 +240,58 @@ test("a press dragged out of the card leaves it open, and one on the dimmed wind
   expect(holds(opener)).toBe(true);
 });
 
+test("an alert dialog stands through a press on the dimmed window, and Escape still puts it away", () => {
+  const dismissed = vi.fn();
+  draw(
+    createElement(Dialog, {
+      open: true,
+      role: DIALOG_ROLE.ALERT_DIALOG,
+      title: "Delete the key?",
+      onDismiss: dismissed,
+      children: "Agents stop using it at once.",
+    }),
+  );
+  const dialog = card(DIALOG_ROLE.ALERT_DIALOG) ?? expect.fail("the dialog opens");
+  const backdrop = dialog.parentElement ?? expect.fail("no dimmed window");
+  press(backdrop, backdrop);
+  expect(dismissed).not.toHaveBeenCalled();
+  expect(dialog.dataset.nudge).toBe("true");
+  key("Escape");
+  expect(dismissed).toHaveBeenCalledTimes(1);
+});
+
+test("the root says a dialog that is a phone's sheet stands until the last one goes, so toasts keep under it", () => {
+  const drawn = (sizes: readonly DialogSize[]) =>
+    createElement(
+      "div",
+      null,
+      sizes.map((size) =>
+        createElement(Dialog, {
+          key: size,
+          open: true,
+          size,
+          title: size,
+          onDismiss: () => undefined,
+          children: "Words",
+        }),
+      ),
+    );
+
+  const root = createRoot(document.body.appendChild(document.createElement("div")));
+  roots.push(root);
+
+  const said = (...sizes: DialogSize[]) => {
+    act(() => root.render(drawn(sizes)));
+
+    return document.documentElement.hasAttribute("data-dialog-sheet");
+  };
+
+  expect(said(DIALOG_SIZE.COMPOSER)).toBe(false);
+  expect(said(DIALOG_SIZE.CONFIRM, DIALOG_SIZE.WIDE)).toBe(true);
+  expect(said(DIALOG_SIZE.WIDE)).toBe(true);
+  expect(said()).toBe(false);
+});
+
 test("a card the window's size is put away by a press on its veil, and not by one on what the veil holds", () => {
   let dismissed = 0;
   draw(
@@ -246,6 +299,7 @@ test("a card the window's size is put away by a press on its veil, and not by on
       open: true,
       size: DIALOG_SIZE.WINDOW,
       title: "shot.png",
+      subtitle: "Taken today",
       onDismiss: () => {
         dismissed += 1;
       },
@@ -256,6 +310,8 @@ test("a card the window's size is put away by a press on its veil, and not by on
       ),
     }),
   );
+  expect(card()?.hasAttribute("aria-describedby")).toBe(false);
+  expect(card()?.classList).toContain("data-[expanding=true]:animate-none");
   const veil = document.querySelector("[data-testid=veil]") ?? expect.fail("the veil stands");
   const picture = veil.querySelector("img") ?? expect.fail("the picture stands");
   press(picture, picture);
@@ -322,7 +378,7 @@ test("a question that must be answered is an alert dialog, named by its title an
   expect(described && document.getElementById(described)?.textContent).toBe("It goes for good.");
 });
 
-test("a dialog given a title and actions is named by its title, and what it holds comes before its tool and then its answers, Tab wrapping from the last answer", () => {
+test("a dialog given a title and actions is named by its title, and its close button and what it holds come before its tool and then its answers, Tab wrapping from the last answer", () => {
   const field = createRef<HTMLTextAreaElement>();
   draw(
     createElement(Dialog, {
@@ -347,10 +403,10 @@ test("a dialog given a title and actions is named by its title, and what it hold
     (control) => control.textContent || control.getAttribute("aria-label"),
   );
 
-  expect(controls).toEqual(["Feedback", "Attach", "Cancel", "Send"]);
+  expect(controls).toEqual(["Close", "Feedback", "Attach", "Cancel", "Send"]);
   button("Send").focus();
   key("Tab");
-  expect(holds(field.current)).toBe(true);
+  expect(document.activeElement?.getAttribute("aria-label")).toBe("Close");
 });
 
 function ChordOwner({

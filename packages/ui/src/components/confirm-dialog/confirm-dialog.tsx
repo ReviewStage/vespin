@@ -19,7 +19,7 @@ import {
   type DialogOther,
   type DialogTone,
 } from "../dialog/dialog-actions.js";
-import { DIALOG_ANSWERS, useDialogFoot } from "../dialog/dialog-foot.js";
+import { useDialogFoot } from "../dialog/dialog-foot.js";
 import { ErrorLine } from "../error-line/error-line.js";
 import { FormField } from "../form-field/form-field.js";
 import { TEXT_VARIANT, Text } from "../text/text.js";
@@ -64,7 +64,6 @@ export function useConfirmDialog(
   return held;
 }
 
-const BODY = "m-0 text-body text-muted-foreground wrap-anywhere";
 const GATE = "font-mono text-foreground wrap-anywhere";
 
 interface ActState {
@@ -101,7 +100,6 @@ function ConfirmCard({
   const actButton = useRef<HTMLButtonElement | null>(null);
   const gateField = useRef<HTMLInputElement | null>(null);
   const [typed, setTyped] = useState("");
-  const bodyId = useId();
   const locked = gate !== undefined && typed !== gate;
 
   const dismiss = () => {
@@ -124,7 +122,11 @@ function ConfirmCard({
       open={open}
       role={DIALOG_ROLE.ALERT_DIALOG}
       title={question.title}
-      describedBy={question.body ? bodyId : undefined}
+      subtitle={
+        question.body ? (
+          <ReplayWords masked={question.bodyReplayMasked}>{question.body}</ReplayWords>
+        ) : undefined
+      }
       titleReplayMasked={question.titleReplayMasked}
       busy={settling}
       refused={rejection !== undefined && !acting}
@@ -132,6 +134,7 @@ function ConfirmCard({
       onDismiss={dismiss}
       restoreTo={restoreTo}
       onKeyDown={fieldKey}
+      bare={children == null && gate === undefined && rejection === undefined}
       actions={
         <DialogActions
           onCancel={dismiss}
@@ -164,11 +167,6 @@ function ConfirmCard({
         />
       }
     >
-      {question.body ? (
-        <p id={bodyId} className={BODY}>
-          <ReplayWords masked={question.bodyReplayMasked}>{question.body}</ReplayWords>
-        </p>
-      ) : null}
       <ReplayPrivate>{children}</ReplayPrivate>
       {gate === undefined ? null : (
         <FormField
@@ -269,8 +267,8 @@ export function ConfirmDialog({
   );
 }
 
-const FOOT_QUESTION = "flex min-w-0 flex-1 items-center gap-dialog-action-gap";
-const FOOT_WORDS = "flex min-w-0 flex-1 flex-col";
+const FOOT_QUESTION = "contents";
+const FOOT_WORDS = "flex min-w-0 flex-1 flex-col ps-ui-4";
 
 export function ConfirmConsequences({ lines }: { lines: readonly string[] }): React.JSX.Element {
   return (
@@ -336,28 +334,26 @@ export function FootQuestion({
           <ReplayWords masked={question.titleReplayMasked}>{question.title}</ReplayWords>
         </Text>
         {question.body ? (
-          <p id={bodyId} className={BODY}>
+          <p id={bodyId} className="ui-dlg__desc">
             <ReplayWords masked={question.bodyReplayMasked}>{question.body}</ReplayWords>
           </p>
         ) : null}
         <ErrorLine error={refused ? confirm.rejection : undefined} />
       </div>
-      <div className={DIALOG_ANSWERS}>
-        <DialogActions
-          onCancel={withdraw}
-          cancelRef={cancel}
-          act={{
-            verb: question.verb,
-            verbReplayMasked: question.verbReplayMasked,
-            tone: LOSS_TONE[question.loss],
-            onPress: () => confirm.run(),
-            running: question.running,
-            busy: acting,
-            landed,
-            onShown: answer.onShown,
-          }}
-        />
-      </div>
+      <DialogActions
+        onCancel={withdraw}
+        cancelRef={cancel}
+        act={{
+          verb: question.verb,
+          verbReplayMasked: question.verbReplayMasked,
+          tone: LOSS_TONE[question.loss],
+          onPress: () => confirm.run(),
+          running: question.running,
+          busy: acting,
+          landed,
+          onShown: answer.onShown,
+        }}
+      />
     </div>,
     foot.slot,
   );

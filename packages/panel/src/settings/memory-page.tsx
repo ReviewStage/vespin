@@ -575,7 +575,6 @@ function MemoryCard({
   onExited: () => void;
 }): React.JSX.Element {
   const dialog = useRef<DialogHandle>(null);
-  const titleId = useId();
   const body = useRef<HTMLDivElement>(null);
 
   const field = useMemo(
@@ -608,16 +607,13 @@ function MemoryCard({
     <Dialog
       open={open}
       size={DIALOG_SIZE.COMPOSER}
-      labelledBy={titleId}
+      title={title}
       ref={dialog}
       initialFocus={field}
       onDismiss={onDismiss}
       onExited={onExited}
     >
       <div className="memory-card flex min-h-0 flex-col gap-block-gap" ref={body}>
-        <Text variant={TEXT_VARIANT.DIALOG} as={TEXT_ELEMENT.H2} id={titleId}>
-          {title}
-        </Text>
         <ReplayPrivate>
           <MessageBox
             box={box}

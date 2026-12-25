@@ -217,3 +217,33 @@
   --ui-row-current-fill: var(--ui-color-surface);
   --ui-row-current-edge: 0 0 0 1px var(--ui-color-border), var(--ui-shadow-card);
 }
+
+[data-ui-profile] {
+  --ui-dlg-scrim: light-dark(rgba(0, 0, 0, 0.16), rgba(0, 0, 0, 0.5));
+  --ui-dlg-surface: light-dark(#ffffff, #1b1b1e);
+  --ui-dlg-strong: light-dark(#000000, #ffffff);
+  --ui-dlg-ink: light-dark(rgba(0, 0, 0, 0.88), rgba(255, 255, 255, 0.9));
+  --ui-dlg-text: light-dark(rgba(0, 0, 0, 0.61), rgba(255, 255, 255, 0.62));
+  --ui-dlg-icon: light-dark(rgba(0, 0, 0, 0.45), rgba(255, 255, 255, 0.46));
+  --ui-dlg-line: light-dark(rgba(0, 0, 0, 0.07), rgba(255, 255, 255, 0.08));
+  --ui-dlg-wash: light-dark(rgba(0, 0, 0, 0.04), rgba(255, 255, 255, 0.06));
+  --ui-dlg-shadow:
+    0 0 0 0.5px light-dark(rgba(0, 0, 0, 0.1), rgba(255, 255, 255, 0.14)),
+    0 24px 48px -12px light-dark(rgba(0, 0, 0, 0.22), rgba(0, 0, 0, 0.6)),
+    0 4px 12px -4px light-dark(rgba(0, 0, 0, 0.06), transparent);
+  --ui-dlg-btn: light-dark(#ffffff, #232326);
+  --ui-dlg-btn-shadow:
+    0 0 0 0.5px light-dark(rgba(0, 0, 0, 0.06), rgba(255, 255, 255, 0.12)),
+    0 1px 1px -1px light-dark(rgba(0, 0, 0, 0.1), transparent),
+    0 1px 2px 0 light-dark(rgba(0, 0, 0, 0.05), rgba(0, 0, 0, 0.4));
+  --ui-dlg-btn-shadow-hover:
+    0 0 0 0.5px light-dark(rgba(0, 0, 0, 0.1), rgba(255, 255, 255, 0.18)),
+    0 1px 1px -1px light-dark(rgba(0, 0, 0, 0.12), transparent),
+    0 1px 3px 0 light-dark(rgba(0, 0, 0, 0.07), rgba(0, 0, 0, 0.45));
+  --ui-dlg-solid: light-dark(rgba(0, 0, 0, 0.88), rgba(255, 255, 255, 0.9));
+  --ui-dlg-solid-hover: color-mix(in srgb, var(--ui-dlg-solid) 91%, transparent);
+  --ui-dlg-on-solid: light-dark(#fcfcfc, #161618);
+  --ui-dlg-danger: light-dark(#c4320a, #ff8a7a);
+  --ui-dlg-danger-bg: light-dark(rgba(240, 68, 56, 0.08), rgba(255, 107, 95, 0.14));
+  --ui-dlg-danger-bg-hover: light-dark(rgba(240, 68, 56, 0.13), rgba(255, 107, 95, 0.2));
+}

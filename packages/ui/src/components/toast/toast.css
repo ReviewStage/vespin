@@ -23,6 +23,12 @@
     );
   }
 
+  @media (max-width: 520px) {
+    :root[data-ui-room="narrow"][data-dialog-sheet] .ui-toast-stack {
+      --ui-z-toast: calc(var(--ui-z-dialog) - 1);
+    }
+  }
+
   .ui-toast {
     --ui-toast-peek: var(--ui-space-8);
     --ui-toast-scale: calc(1 - var(--toast-index, 0) * 0.05);
