@@ -2068,7 +2068,7 @@ const findAgentsOnBranches = findRows({
             unarchivedWhere(unarchivedOnly),
           ),
         )
-        .orderBy(desc(agentTable.createdAt), asc(agentTable.id))
+        .orderBy(desc(agentTable.createdAt), asc(agentTable.id), asc(agentRepository.position))
         .limit(limit),
     ),
 });
