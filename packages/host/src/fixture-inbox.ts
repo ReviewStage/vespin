@@ -147,7 +147,7 @@ import type { LinkPreviewView } from "@repo/features/link-preview-view";
 import { LINK_PREVIEW_REFUSAL } from "@repo/features/link-preview-wire";
 import { LIVE_READ } from "@repo/features/live-wire";
 import type { MachineAskLine } from "@repo/features/machine-ask-live";
-import type { MachineUsage } from "@repo/features/machine-command-wire";
+import { MACHINE_COMMAND_MODE, type MachineUsage } from "@repo/features/machine-command-wire";
 import type { MachineLine } from "@repo/features/machine-live";
 import {
   chatEditPressed,
@@ -2373,6 +2373,8 @@ const CHARLES_MACHINE: WorkspaceMachine = {
     { id: AGENT.FLAKE_CHECK, name: RELEASE_FLAKE_CHECK.title, taskId: FLAKE_CHECK_AGENT.taskId },
   ],
   usage: { cpu: 93, memory: 58 },
+  commandMode: MACHINE_COMMAND_MODE.ASK,
+  computerUse: true,
 };
 
 const DEAN_MACHINES: readonly WorkspaceMachine[] = HOSTS.flatMap((host) =>
@@ -5149,6 +5151,23 @@ function pullRequestChipsAsked(message: InboxMessage): InboxMessage {
   };
 }
 
+function messagesLaid(
+  item: InboxItem,
+  messages: readonly { readonly before: string; readonly message: InboxMessage }[],
+): InboxItem {
+  const thread = item.thread ?? [];
+
+  const laid = thread.flatMap((each) => {
+    const placed = messages.find(({ before }) => before === each.id);
+
+    return placed === undefined || thread.some(({ id }) => id === placed.message.id)
+      ? [each]
+      : [placed.message, each];
+  });
+
+  return laid.length === thread.length ? item : { ...item, thread: laid };
+}
+
 function pullRequestChipsLaid(item: InboxItem): InboxItem {
   const thread = item.thread ?? [];
 
@@ -5161,15 +5180,29 @@ function pullRequestChipsLaid(item: InboxItem): InboxItem {
     };
   }
 
-  const laid = thread.flatMap((each) => {
-    const placed = PULL_REQUEST_CHIPS_LAID.find(({ before }) => before === each.id);
+  return messagesLaid(item, PULL_REQUEST_CHIPS_LAID);
+}
 
-    return placed === undefined || thread.some(({ id }) => id === placed.message.id)
-      ? [each]
-      : [placed.message, each];
-  });
+const MACHINE_CHIPS_LAID = [
+  {
+    before: fixtureId(117),
+    message: agentSaid(
+      119,
+      23 * MINUTE + MINUTE / 2,
+      [
+        `[@${CHARLES_MACHINE.name}](mention://machine/${CHARLES_MACHINE.id}) builds the invite screens.`,
+        ...DEAN_MACHINES.map(
+          ({ id, name, online }) =>
+            `[@${name}](mention://machine/${id}) ${online ? "signs them" : "is away until Monday"}.`,
+        ),
+        "[@Nov 24, 2026](mention://date/2026-11-24) is the next build.",
+      ].join("\n\n"),
+    ),
+  },
+];
 
-  return laid.length === thread.length ? item : { ...item, thread: laid };
+export function machineChipsAppState(state: AppStateSnapshot, on: boolean): AppStateSnapshot {
+  return on ? feedItemsChanged(state, (item) => messagesLaid(item, MACHINE_CHIPS_LAID)) : state;
 }
 
 const PULL_REQUEST_CHIPS_REPLY: ManagerChatLiveMessage = {
