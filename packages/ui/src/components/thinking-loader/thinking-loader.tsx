@@ -8,7 +8,7 @@ import {
   useState,
 } from "react";
 import { MOTION_TOKEN, tokenTiming } from "../../motion-timing.js";
-import { ONE_LINE_END, OneLine } from "../one-line/one-line.js";
+import { OneLine } from "../one-line/one-line.js";
 
 export type ThinkingLoaderProps = {
   phases?: readonly string[];
@@ -233,17 +233,18 @@ export function ThinkingLoader({
         )}
         <span
           key={shown.key}
-          className={[
-            "ui-thinking-loader__label",
-            shown.key > 0 && "ui-thinking-loader__label--in",
-            !done && "ui-thinking-loader__shine",
-          ]
-            .filter(Boolean)
-            .join(" ")}
-          data-text={shown.text}
+          className={
+            shown.key > 0
+              ? "ui-thinking-loader__label ui-thinking-loader__label--in"
+              : "ui-thinking-loader__label"
+          }
           dir="auto"
         >
-          <OneLine end={ONE_LINE_END.ELLIPSIS}>{shown.text}</OneLine>
+          <OneLine words={shown.text}>
+            <span className={done ? undefined : "ui-thinking-loader__shine"} data-text={shown.text}>
+              {shown.text}
+            </span>
+          </OneLine>
         </span>
       </span>
       {end === undefined ? null : (

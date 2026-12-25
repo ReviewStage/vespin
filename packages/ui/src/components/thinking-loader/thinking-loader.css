@@ -130,6 +130,11 @@
     white-space: nowrap;
   }
 
+  .ui-thinking-loader__shine {
+    position: relative;
+    display: inline-block;
+  }
+
   .ui-thinking-loader[data-done] .ui-thinking-loader__label {
     color: var(--ui-color-text);
   }
@@ -162,8 +167,6 @@
       content: attr(data-text) / "";
       position: absolute;
       inset: 0;
-      overflow: hidden;
-      text-overflow: ellipsis;
       white-space: nowrap;
       color: transparent;
       background:
