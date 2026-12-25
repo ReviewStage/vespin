@@ -1070,6 +1070,8 @@ it.layer(getTestDB(), { timeout: "2 minutes", excludeTestServices: true })(`a re
         const session = JSON.parse(talk.out.split("\n")[0] ?? "{}").session_id;
         const bearer = (yield* exec(box, "root", "tr '\\0' '\\n' < /proc/$(pgrep -u agent -f '^node .*agent-runner.mjs' | tail -1)/environ | grep '^APP_RUNNER_TOKEN=' | cut -d= -f2-")).out;
         say("bearer-read", bearer.length > 10);
+        const secretEnv = (yield* exec(box, "root", "tr '\\0' '\\n' < /proc/$(pgrep -u agent -f '^node .*agent-runner.mjs' | tail -1)/environ | grep -E '^[A-Z_]*(TOKEN|KEY|SECRET|PASSWORD|AUTH)[A-Z_]*=.{12,}'")).out.split("\n").filter((l) => l.includes("="));
+        say("secret variables of the runner", secretEnv.map((l) => l.split("=")[0]));
         const before = yield* manifest(box, "before");
         compared(before, yield* manifest(box, "before-again"));
         yield* at.idled;
@@ -1082,7 +1084,7 @@ it.layer(getTestDB(), { timeout: "2 minutes", excludeTestServices: true })(`a re
         assert.ok(saved);
         say("source after settle", ((yield* service.get(box)) as any)?.status ?? "gone");
         const raw = (yield* service.create({ label: `idle-save-raw-${randomUUID().slice(0, 8)}`, from: { snapshotId: saved }, tags: {}, vcpus: 4, env: {} })) as any;
-        const needles = [marker, PLAN_TOKEN, bearer];
+        const needles = [...new Set([marker, PLAN_TOKEN, bearer, ...secretEnv.map((l) => l.slice(l.indexOf("=") + 1))])];
         yield* service.writeFiles(raw, [{ path: "/dev/shm/needles", contents: new TextEncoder().encode(`${needles.join("\n")}\n`), mode: 0o600 }]);
         say("needles", yield* exec(raw.name, "root", "wc -l < /dev/shm/needles"));
         const scan = yield* exec(raw.name, "root", script("scan"), [], Duration.minutes(6));
