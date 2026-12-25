@@ -1,15 +1,16 @@
 @layer components {
   .ui-lm {
-    --ui-lm-h: 28px;
-    --ui-lm-g: 56px;
-    --ui-lm-row-gap: 20px;
-    --ui-lm-fade: min(14%, 120px);
+    --ui-lm-h: var(--ui-space-24);
+    --ui-lm-gap: calc(var(--ui-space-48) + var(--ui-space-8));
+    --ui-lm-g: var(--ui-lm-gap);
+    --ui-lm-row-gap: var(--ui-space-24);
+    --ui-lm-fade: min(20%, calc(var(--ui-space-96) + var(--ui-space-64) + var(--ui-space-8)));
     --ui-lm-muted: var(--ui-color-logo-muted);
     --ui-lm-ink: var(--ui-color-text);
     --ui-lm-label: var(--ui-color-text-soft);
-    --ui-lm-dim: 0.75;
+    --ui-lm-dim: 0.6;
     --ui-lm-focus: var(--ui-color-focus-ring);
-    --ui-lm-ease: var(--ui-motion-pane);
+    --ui-lm-ease: var(--ui-motion-roll);
     container-type: inline-size;
     display: grid;
     gap: var(--ui-lm-row-gap);
@@ -21,8 +22,8 @@
   @container (max-width: 520px) {
     .ui-lm__row,
     .ui-lm__wrap {
-      --ui-lm-h: 22px;
-      --ui-lm-g: calc(56px * 0.62);
+      --ui-lm-h: var(--ui-space-20);
+      --ui-lm-g: calc(var(--ui-lm-gap) * 0.62);
     }
   }
 
@@ -35,18 +36,22 @@
     -webkit-mask-image: linear-gradient(
       90deg,
       transparent,
-      #000 var(--ui-lm-fade),
-      #000 calc(100% - var(--ui-lm-fade)),
+      color-mix(in srgb, black 35%, transparent) calc(var(--ui-lm-fade) * 0.4),
+      black var(--ui-lm-fade),
+      black calc(100% - var(--ui-lm-fade)),
+      color-mix(in srgb, black 35%, transparent) calc(100% - var(--ui-lm-fade) * 0.4),
       transparent
     );
     mask-image: linear-gradient(
       90deg,
       transparent,
-      #000 var(--ui-lm-fade),
-      #000 calc(100% - var(--ui-lm-fade)),
+      color-mix(in srgb, black 35%, transparent) calc(var(--ui-lm-fade) * 0.4),
+      black var(--ui-lm-fade),
+      black calc(100% - var(--ui-lm-fade)),
+      color-mix(in srgb, black 35%, transparent) calc(100% - var(--ui-lm-fade) * 0.4),
       transparent
     );
-    padding-block: 6px;
+    padding-block: var(--ui-space-8);
   }
   .ui-lm__row[data-dragging] {
     cursor: grabbing;
@@ -75,27 +80,26 @@
   .ui-lm__link {
     display: flex;
     align-items: center;
-    gap: calc(var(--ui-lm-h) * 0.32);
-    border-radius: var(--ui-radius-8);
+    gap: calc(var(--ui-lm-h) * 0.36);
+    border-radius: var(--ui-radius-6);
     color: var(--ui-lm-muted);
     text-decoration: none;
     transition:
-      color var(--ui-duration-fast) var(--ui-lm-ease),
-      opacity var(--ui-duration-fast) var(--ui-lm-ease),
-      filter var(--ui-duration-fast) var(--ui-lm-ease);
+      color var(--ui-duration-pane) var(--ui-lm-ease),
+      opacity var(--ui-duration-pane) var(--ui-lm-ease);
     -webkit-user-drag: none;
   }
   .ui-lm[data-labels="below"] .ui-lm__link {
     flex-direction: column;
-    gap: 8px;
+    gap: var(--ui-space-8);
   }
   .ui-lm:focus-visible {
-    outline: 2px solid var(--ui-lm-focus);
-    outline-offset: -2px;
+    outline: var(--ui-space-2) solid var(--ui-lm-focus);
+    outline-offset: calc(var(--ui-space-2) * -1);
   }
   .ui-lm__link:focus-visible {
-    outline: 2px solid var(--ui-lm-focus);
-    outline-offset: 2px;
+    outline: var(--ui-space-2) solid var(--ui-lm-focus);
+    outline-offset: var(--ui-space-2);
   }
 
   .ui-lm__mark {
@@ -103,7 +107,7 @@
     align-items: center;
     justify-content: center;
     height: var(--ui-lm-h);
-    transition: color var(--ui-duration-fast) var(--ui-lm-ease);
+    transition: color var(--ui-duration-pane) var(--ui-lm-ease);
   }
   .ui-lm__mark > svg,
   .ui-lm__mark > img {
@@ -113,12 +117,18 @@
     max-width: calc(var(--ui-lm-h) * 5);
     pointer-events: none;
   }
+  .ui-lm__mark path {
+    transition: fill var(--ui-duration-pane) var(--ui-lm-ease);
+  }
   .ui-lm__name {
-    font-size: calc(var(--ui-lm-h) * 0.68);
-    font-weight: var(--ui-weight-semibold);
-    letter-spacing: -0.025em;
-    line-height: 1.15;
+    max-width: calc(var(--ui-lm-h) * 9);
+    overflow: hidden;
+    font-size: calc(var(--ui-lm-h) * 0.66);
+    font-weight: var(--ui-weight-medium);
+    letter-spacing: var(--ui-type-title-tracking);
+    line-height: 1.2;
     white-space: nowrap;
+    text-overflow: ellipsis;
   }
   .ui-lm__tile {
     display: flex;
@@ -126,16 +136,21 @@
     justify-content: center;
     width: var(--ui-lm-h);
     height: var(--ui-lm-h);
-    border-radius: calc(var(--ui-lm-h) * 0.26);
-    background: color-mix(in srgb, currentColor 14%, transparent);
+    border-radius: var(--ui-radius-6);
+    background: var(--ui-color-surface);
+    box-shadow:
+      0 0 0 0.5px var(--ui-color-border),
+      var(--ui-shadow-card);
+    color: var(--ui-color-text-muted);
     font-size: calc(var(--ui-lm-h) * 0.5);
-    font-weight: var(--ui-weight-semibold);
+    font-weight: var(--ui-weight-medium);
     line-height: 1;
   }
   .ui-lm[data-labels="below"] .ui-lm__name {
     font-size: var(--ui-type-caption-size);
-    font-weight: var(--ui-weight-medium);
+    font-weight: var(--ui-type-caption-weight);
     letter-spacing: 0;
+    line-height: var(--ui-type-caption-leading);
     color: var(--ui-lm-label);
   }
   .ui-lm__sr {
@@ -150,10 +165,10 @@
 
   .ui-lm[data-grayscale] .ui-lm__mark > img {
     filter: grayscale(1);
-    opacity: 0.6;
+    opacity: 0.5;
     transition:
-      filter var(--ui-duration-fast) var(--ui-lm-ease),
-      opacity var(--ui-duration-fast) var(--ui-lm-ease);
+      filter var(--ui-duration-pane) var(--ui-lm-ease),
+      opacity var(--ui-duration-pane) var(--ui-lm-ease);
   }
   .ui-lm[data-grayscale] .ui-lm__mark > svg {
     color: inherit;
@@ -186,7 +201,7 @@
       filter: none;
       opacity: 1;
     }
-    .ui-lm:not([data-grayscale]) .ui-lm__set:hover .ui-lm__link:not(:hover) {
+    .ui-lm:not([data-grayscale]) .ui-lm__set:has(.ui-lm__link:hover) .ui-lm__link:not(:hover) {
       opacity: var(--ui-lm-dim);
     }
     .ui-lm[data-grayscale] .ui-lm__row[data-dragging] .ui-lm__link {
@@ -201,20 +216,22 @@
     flex-wrap: wrap;
     justify-content: center;
     row-gap: calc(var(--ui-lm-g) * 0.5);
-    padding-inline: 8px;
+    padding: var(--ui-space-8) var(--ui-space-16);
   }
   .ui-lm__wrap .ui-lm__item {
     margin-inline: calc(var(--ui-lm-g) * 0.5);
   }
 
-  @media (hover: none) and (pointer: coarse) {
+  @media (pointer: coarse) {
     a.ui-lm__link {
-      min-height: 40px;
+      min-height: calc(var(--ui-space-40) + var(--ui-space-4));
+      padding-inline: var(--ui-space-4);
     }
   }
   @media (prefers-reduced-motion: reduce) {
     .ui-lm__link,
     .ui-lm__mark,
+    .ui-lm__mark path,
     .ui-lm__mark > img {
       transition: none;
     }
