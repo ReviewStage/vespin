@@ -1,16 +1,21 @@
 @layer components {
   .ui-progress {
+    container-type: inline-size;
     box-sizing: border-box;
     width: 100%;
-    max-width: 360px;
-    padding: 22px 16px 14px;
+    max-width: 340px;
+    padding: 14px 6px 6px;
     background: var(--ui-progress-card);
-    border: 1px solid var(--ui-progress-line);
     border-radius: var(--ui-progress-radius);
     box-shadow: var(--ui-progress-shadow);
     font-family: var(--ui-font-sans);
+    font-size: var(--ui-progress-label-size);
+    font-weight: var(--ui-weight-regular);
+    line-height: 20px;
     color: var(--ui-progress-ink);
+    text-align: left;
     -webkit-font-smoothing: antialiased;
+    animation: ui-progress-in var(--ui-progress-enter-duration) var(--ui-progress-ease) both;
   }
   .ui-progress *,
   .ui-progress *::before,
@@ -23,31 +28,36 @@
     align-items: baseline;
     justify-content: space-between;
     gap: 12px;
-    padding: 0 6px;
+    padding: 0 10px;
   }
   .ui-progress__title {
     margin: 0;
     min-width: 0;
-    overflow-wrap: anywhere;
+    overflow: hidden;
+    white-space: nowrap;
+    mask-image: linear-gradient(to left, transparent, #000 var(--ui-label-fade));
+    color: var(--ui-progress-strong);
     font-size: var(--ui-progress-title-size);
     font-weight: var(--ui-weight-medium);
-    letter-spacing: -0.01em;
+    line-height: 24px;
   }
   .ui-progress__count {
     font-size: var(--ui-progress-count-size);
+    line-height: 16px;
     color: var(--ui-progress-muted);
     font-variant-numeric: tabular-nums;
     white-space: nowrap;
   }
   .ui-progress__digit {
     display: inline-block;
+    color: var(--ui-progress-ink);
     animation: ui-progress-roll var(--ui-progress-pop-duration) var(--ui-progress-ease);
   }
 
   .ui-progress__bar {
     position: relative;
-    height: 8px;
-    margin: 16px 6px 12px;
+    height: 4px;
+    margin: 10px 10px 8px;
     border-radius: var(--ui-radius-full);
     background: var(--ui-progress-track);
     overflow: hidden;
@@ -56,7 +66,7 @@
     position: absolute;
     inset: 0;
     border-radius: inherit;
-    background: var(--ui-progress-ink);
+    background: var(--ui-progress-accent);
     transform-origin: 0 50%;
     overflow: hidden;
     transition: transform var(--ui-progress-fill-duration) var(--ui-progress-ease);
@@ -73,13 +83,10 @@
   .ui-progress__list {
     display: grid;
     grid-template-columns: minmax(0, 1fr);
-    gap: 2px;
+    gap: 0;
     margin: 0;
     padding: 0;
     list-style: none;
-  }
-  .ui-progress {
-    animation: ui-progress-in var(--ui-progress-enter-duration) var(--ui-progress-ease) both;
   }
   .ui-progress__list > li {
     position: relative;
@@ -89,20 +96,20 @@
   .ui-progress__step {
     display: flex;
     align-items: center;
-    gap: 12px;
+    gap: 10px;
     width: 100%;
     margin: 0;
-    padding: 9px 6px;
+    padding: 6px 10px;
     border: 0;
-    border-radius: var(--ui-radius-12);
+    border-radius: var(--ui-progress-step-radius);
     background: transparent;
     font: inherit;
     font-size: var(--ui-progress-label-size);
-    line-height: 1.45;
+    line-height: 20px;
     color: inherit;
     text-align: left;
     cursor: var(--ui-cursor-press);
-    transition: background-color var(--ui-progress-hover-duration);
+    transition: background-color var(--ui-progress-hover-duration) var(--ui-progress-ease-out);
   }
   .ui-progress__step[aria-disabled="false"]:hover {
     background: var(--ui-progress-hover);
@@ -118,21 +125,21 @@
     display: grid;
     grid-template-columns: minmax(0, 1fr);
     place-items: center;
-    width: 20px;
-    height: 20px;
-    border: 1.5px solid var(--ui-progress-ring);
+    width: 16px;
+    height: 16px;
     border-radius: var(--ui-radius-full);
     background: transparent;
+    box-shadow: inset 0 0 0 1px var(--ui-progress-ring);
     transition:
       background-color var(--ui-progress-ring-duration) var(--ui-progress-ease),
-      border-color var(--ui-progress-ring-duration) var(--ui-progress-ease);
+      box-shadow var(--ui-progress-ring-duration) var(--ui-progress-ease);
   }
   .ui-progress__check svg {
-    width: 14px;
-    height: 14px;
+    width: 12px;
+    height: 12px;
     fill: none;
-    stroke: var(--ui-progress-tick);
-    stroke-width: 2.4;
+    stroke: var(--ui-progress-on-accent);
+    stroke-width: 2.2;
     stroke-linecap: round;
     stroke-linejoin: round;
     stroke-dasharray: 1;
@@ -140,8 +147,8 @@
     transition: stroke-dashoffset var(--ui-progress-untick-duration) var(--ui-progress-ease-in);
   }
   .ui-progress__step[data-checked="true"] .ui-progress__check {
-    background: var(--ui-progress-ink);
-    border-color: var(--ui-progress-ink);
+    background: var(--ui-progress-accent);
+    box-shadow: inset 0 0 0 1px transparent;
     animation: ui-progress-pop var(--ui-progress-pop-duration) var(--ui-progress-ease);
   }
   .ui-progress__step[data-checked="true"] .ui-progress__check svg {
@@ -159,14 +166,15 @@
     transition: color var(--ui-progress-fade-duration);
   }
   .ui-progress__label > span {
-    background: linear-gradient(currentColor, currentColor) 0 58% / 0% 1.5px no-repeat;
+    background:
+      linear-gradient(var(--ui-progress-faint), var(--ui-progress-faint)) 0 60% / 0% 1px no-repeat;
     transition: background-size var(--ui-progress-unstrike-duration) var(--ui-progress-ease);
   }
   .ui-progress__step[data-checked="true"] .ui-progress__label {
     color: var(--ui-progress-muted);
   }
   .ui-progress__step[data-checked="true"] .ui-progress__label > span {
-    background-size: 100% 1.5px;
+    background-size: 100% 1px;
     transition: background-size var(--ui-progress-strike-duration) var(--ui-progress-ease)
       var(--ui-progress-strike-delay);
   }
@@ -176,12 +184,11 @@
     display: grid;
     grid-template-columns: minmax(0, 1fr);
     place-items: center;
-    width: 18px;
-    height: 18px;
-    transition: opacity var(--ui-progress-fade-duration);
-  }
-  .ui-progress__icon {
+    width: 16px;
+    height: 16px;
     overflow: hidden;
+    color: var(--ui-progress-icon);
+    transition: opacity var(--ui-progress-fade-duration);
   }
   .ui-progress__icon > :is(svg, img) {
     width: 100%;
@@ -192,12 +199,37 @@
     opacity: 0.45;
   }
 
+  @media (pointer: coarse) {
+    .ui-progress__step {
+      padding-top: 10px;
+      padding-bottom: 10px;
+    }
+  }
+
+  @container (max-width: 300px) {
+    .ui-progress__head {
+      padding: 0 8px;
+    }
+    .ui-progress__bar {
+      margin-left: 8px;
+      margin-right: 8px;
+    }
+    .ui-progress__step {
+      padding-left: 8px;
+      padding-right: 8px;
+    }
+    .ui-progress__detail {
+      padding-left: 34px;
+      padding-right: 8px;
+    }
+  }
+
   @keyframes ui-progress-pop {
     0% {
       transform: scale(0.9);
     }
     60% {
-      transform: scale(1.06);
+      transform: scale(1.08);
     }
     100% {
       transform: scale(1);
@@ -238,9 +270,9 @@
   }
 
   .ui-progress__detail {
-    padding: 0 6px 9px 38px;
+    padding: 0 10px 6px 36px;
     font-size: var(--ui-progress-count-size);
-    line-height: 1.45;
+    line-height: 16px;
     color: var(--ui-progress-muted);
   }
 
@@ -270,7 +302,8 @@
   }
   .ui-struck-words[data-struck="true"] {
     color: var(--ui-progress-muted);
-    background: linear-gradient(currentColor, currentColor) 0 58% / 100% 1.5px no-repeat;
+    background:
+      linear-gradient(var(--ui-progress-faint), var(--ui-progress-faint)) 0 60% / 100% 1px no-repeat;
   }
   .ui-struck-words[data-arrival="check"] {
     animation: ui-words-strike var(--ui-progress-strike-duration) var(--ui-progress-ease)
@@ -289,7 +322,7 @@
   }
   @keyframes ui-words-strike {
     from {
-      background-size: 0% 1.5px;
+      background-size: 0% 1px;
     }
   }
 }

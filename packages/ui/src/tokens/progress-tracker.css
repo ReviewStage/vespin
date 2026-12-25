@@ -1,26 +1,32 @@
 :root {
-  --ui-progress-card: light-dark(#ffffff, #232326);
-  --ui-progress-line: light-dark(#e5e5e5, rgba(255, 255, 255, 0.08));
-  --ui-progress-ink: light-dark(#171717, #ededed);
-  --ui-progress-muted: light-dark(#a3a3a3, #8f8f8f);
-  --ui-progress-ring: light-dark(#8f8f8f, #6b6b70);
-  --ui-progress-focus: light-dark(rgba(0, 96, 226, 0.7), rgba(77, 141, 255, 0.8));
-  --ui-progress-track: light-dark(#f0f0f0, rgba(255, 255, 255, 0.1));
-  --ui-progress-hover: light-dark(#f7f7f7, #2a2a2d);
-  --ui-progress-tick: light-dark(#ffffff, #121213);
-  --ui-progress-shine: light-dark(rgba(255, 255, 255, 0.28), rgba(255, 255, 255, 0.7));
+  --ui-progress-card: var(--ui-color-surface);
+  --ui-progress-strong: var(--ui-color-ink);
+  --ui-progress-ink: var(--ui-color-text);
+  --ui-progress-muted: var(--ui-color-text-muted);
+  --ui-progress-faint: color-mix(in srgb, var(--ui-color-ink) 28%, transparent);
+  --ui-progress-icon: var(--ui-color-text-muted);
+  --ui-progress-ring: var(--ui-color-border-strong);
+  --ui-progress-track: color-mix(in srgb, var(--ui-color-ink) 7%, transparent);
+  --ui-progress-hover: var(--ui-color-fill-hover);
+  --ui-progress-accent: var(--ui-color-accent);
+  --ui-progress-on-accent: var(--ui-color-on-accent);
+  --ui-progress-tick: var(--ui-color-ink-inverse);
+  --ui-progress-shine: light-dark(rgba(255, 255, 255, 0.82), #ffffff);
+  --ui-progress-focus: var(--ui-color-focus-ring);
   --ui-progress-shadow:
-    0 1px 2px light-dark(rgba(0, 0, 0, 0.03), rgba(0, 0, 0, 0.4)),
-    0 8px 24px light-dark(rgba(0, 0, 0, 0.035), rgba(0, 0, 0, 0.35));
-  --ui-progress-radius: 20px;
-  --ui-progress-title-size: 16px;
-  --ui-progress-count-size: 14px;
-  --ui-progress-label-size: 15px;
+    0 0 0 0.5px light-dark(rgba(0, 0, 0, 0.06), rgba(255, 255, 255, 0.1)),
+    0 1px 1px -1px light-dark(rgba(0, 0, 0, 0.1), transparent),
+    0 1px 2px 0 light-dark(rgba(0, 0, 0, 0.05), rgba(0, 0, 0, 0.4));
+  --ui-progress-radius: var(--ui-radius-10);
+  --ui-progress-step-radius: var(--ui-radius-6);
+  --ui-progress-title-size: 15px;
+  --ui-progress-count-size: 12px;
+  --ui-progress-label-size: 13px;
   --ui-progress-ease: cubic-bezier(0.22, 1, 0.36, 1);
   --ui-progress-ease-in: ease-in;
   --ui-progress-ease-out: ease-out;
+  --ui-progress-hover-duration: 90ms;
   --ui-progress-untick-duration: 120ms;
-  --ui-progress-hover-duration: 160ms;
   --ui-progress-tick-delay: 160ms;
   --ui-progress-row-delay: 180ms;
   --ui-progress-row-step: 90ms;
@@ -39,8 +45,8 @@
 
 @media (prefers-reduced-motion: reduce) {
   :root {
-    --ui-progress-untick-duration: 1ms;
     --ui-progress-hover-duration: 1ms;
+    --ui-progress-untick-duration: 1ms;
     --ui-progress-tick-delay: 0ms;
     --ui-progress-row-delay: 0ms;
     --ui-progress-row-step: 0ms;
