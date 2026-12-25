@@ -93,11 +93,7 @@ export function TaskBox({
 }): React.JSX.Element {
   return (
     <span className={TASK_BOX_CLASS}>
-      <Checkbox
-        aria-label={label}
-        checked={write.asked ?? checked}
-        onChange={(event) => write.run(event.target.checked)}
-      />
+      <Checkbox label={label} checked={write.asked ?? checked} onChange={write.run} />
     </span>
   );
 }
@@ -115,7 +111,7 @@ function readTaskBox({
   return (
     <span className={TASK_BOX_CLASS}>
       <Checkbox
-        aria-label={item?.label ?? "Task"}
+        label={item?.label ?? "Task"}
         checked={props.checked === true}
         readOnly
         onChange={() => undefined}
@@ -132,12 +128,7 @@ export function taskInput(drawBox: MarkdownTaskBox): NonNullable<Components["inp
     const at = item?.at;
 
     return item === undefined || at === undefined ? (
-      <Checkbox
-        aria-label="Task"
-        checked={props.checked === true}
-        disabled
-        onChange={() => undefined}
-      />
+      <Checkbox label="Task" checked={props.checked === true} disabled onChange={() => undefined} />
     ) : (
       <Fragment key={String(props.checked === true)}>
         {drawBox({ at, label: item.label, checked: props.checked === true })}

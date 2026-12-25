@@ -147,6 +147,17 @@ export const INPUT_IDS = new Map<string, readonly Source[]>([
   ["live.device", [DEVICES]],
   ["agents.rewind.messageId", [["messages", "id"]]],
   ["agents.turnChanges.messageId", [["messages", "id"]]],
+  ["agentTools.automationId", [["automation", "id"]]],
+  ["agentTools.pageId", [PAGES]],
+  ["agentTools.memoryId", [MEMORIES]],
+  ["agentTools.subTaskIds", [TASKS]],
+  ["agentTools.skills.id", [["installed_skill", "id"]]],
+  ["agentTools.post_pull_request_evidence.id", [PICTURES]],
+  ["agentTools.post_pull_request_evidence.before_id", [PICTURES]],
+  ["agentTools.workspace_setup.id", [RUN_ACTIONS, MCP_SERVERS]],
+  ["agentTools.inbox_read_thread.threadId", [ITEMS, CHATS]],
+  ["agentTools.inbox_withdraw_ask.key", [["inbox_item", "key"]]],
+  ["agentTools.message_id", [CHATS]],
 ]);
 
 const ID_OF_NOTHING = "0f0e0d0c-0b0a-4908-8706-050403020103";
@@ -215,6 +226,11 @@ export const INPUT_VALUES = new Map<string, readonly WireValue[]>([
   ["wait", []],
   ["cursor", []],
 
+  ["agentTools.inbox_read_thread.before", []],
+  ["agentTools.chat_react.name", ["thumbsup"]],
+  ["agentTools.react_to_agent.name", ["thumbsup"]],
+  ["agentTools.oldest", []],
+  ["agentTools.latest", []],
   ["live.page", []],
   ["live.query", ["flimbrook"]],
   ["bytes", ["d29yZHM="]],

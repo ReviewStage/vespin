@@ -1,3 +1,4 @@
+import { memberDb } from "@repo/database/core/scoped-db";
 import { TOPIC } from "@repo/database/sync/notification";
 import { INBOX_THREAD_READ } from "@repo/features/inbox-live";
 import { isUuid } from "@repo/wire";
@@ -31,7 +32,10 @@ export const inboxThreadRead = bindLiveRead(INBOX_THREAD_READ, {
       if (before === "") return { pageKeys: "", pageOlder: "" };
 
       if (!isUuid(before)) return yield* Effect.fail(HOSTED_REFUSAL.INVALID_REQUEST);
-      const page = yield* hostedStoreOrUnavailable(inboxThreadOlderPage(userId, id, before));
+
+      const page = yield* hostedStoreOrUnavailable(
+        inboxThreadOlderPage(yield* memberDb(userId), id, before),
+      );
 
       return { pageKeys: encodeKeys(page.keys), pageOlder: page.older ? OLDER : "" };
     }),

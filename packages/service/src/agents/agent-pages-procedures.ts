@@ -1,4 +1,4 @@
-import { listPages, readPageVersion } from "@repo/database/models/task-pages";
+import { readPageVersion } from "@repo/database/models/task-pages";
 import { agentPageOwner } from "@repo/features/page-wire";
 import { Effect, Option } from "effect";
 import {
@@ -7,6 +7,7 @@ import {
   pathUuid,
   type UserIdResolver,
 } from "../http/http-effect.js";
+import { agentPagesServed } from "../live/reads/pages.js";
 import { accountMiddleware, hosted } from "../orpc/base.js";
 import { pageFrameAnswer, pageVersionOf } from "../pages/page-frame.js";
 
@@ -19,11 +20,9 @@ export function agentPagesProcedures(seams: AgentPagesProcedureSeams) {
 
   return {
     list: member.list.effect(function* ({ input, context }) {
-      const owner = agentPageOwner(yield* pathUuid(input.id));
+      const asked = { userId: context.userId, input: yield* pathUuid(input.id) };
 
-      return {
-        pages: yield* hostedStoreOrUnavailable(listPages(context.db, owner)),
-      };
+      return { pages: yield* hostedStoreOrUnavailable(agentPagesServed.read(asked)) };
     }),
     version: member.version.effect(function* ({ input, context }) {
       const owner = agentPageOwner(yield* pathUuid(input.id));

@@ -87,7 +87,7 @@ import { searchMessages } from "../message-search.js";
 import { removeWorkspaceMember } from "../organization-store.js";
 import { addTaskBlock } from "../task-block-store.js";
 import { listTaskFollowers } from "../task-follower-store.js";
-import { listPages, readPageById, writePage } from "../task-pages.js";
+import { readPageById, writePage } from "../task-pages.js";
 import { listTaskOutlines, listTasks, readTask, setTaskParent } from "../task-store.js";
 import { itemVisibleTo, visibleManagerIds } from "../workspace-store.js";
 
@@ -1009,21 +1009,19 @@ it.layer(getTestDB())(
                     yield* readPageById(yield* memberDb(userId), onManager.id, undefined),
                   ),
                   Option.isSome(yield* readPageById(yield* memberDb(userId), onTask.id, undefined)),
-                  (yield* listPages(yield* memberDb(userId), atManager)).length,
-                  (yield* listPages(yield* memberDb(userId), atTask)).length,
                 ];
               });
 
-            for (const userId of members) expect(yield* reads(userId)).toEqual([true, true, 1, 1]);
+            for (const userId of members) expect(yield* reads(userId)).toEqual([true, true]);
 
             for (const userId of others) {
-              expect(yield* reads(userId)).toEqual([false, false, 0, 0]);
+              expect(yield* reads(userId)).toEqual([false, false]);
             }
 
             yield* deleteAgent(creator, manager.id, removed);
 
             for (const userId of [...members, ...others]) {
-              expect(yield* reads(userId)).toEqual([false, false, 0, 0]);
+              expect(yield* reads(userId)).toEqual([false, false]);
             }
 
             const kept = yield* db

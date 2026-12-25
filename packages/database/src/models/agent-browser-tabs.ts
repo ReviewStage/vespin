@@ -11,9 +11,8 @@ import { SqlSchema } from "effect/sql";
 import { Database, type DatabaseServices, type StoreFailure } from "../core/query.js";
 import { agentTable } from "../schemas/agent.js";
 import { agentBrowserTab } from "../schemas/agent-browser-tab.js";
-import { task } from "../schemas/task.js";
 import { InstantColumnSchema } from "./columns.js";
-import { agentVisibleTo, reachableTask } from "./workspace-store.js";
+import { agentVisibleTo } from "./workspace-store.js";
 
 type BrowserTabEffect<A> = Effect.Effect<A, StoreFailure, DatabaseServices>;
 
@@ -142,27 +141,6 @@ const findReachedTabs = SqlSchema.findAll({
   }),
   Result: ReachedTabSchema,
   execute: ({ userId, place, tabId }) => reachedTabs(userId, place, tabId),
-});
-
-const findReachableTask = SqlSchema.findAll({
-  Request: Schema.Struct({ userId: Schema.String, taskId: Schema.String }),
-  Result: Schema.Struct({ id: Schema.String }),
-  execute: ({ userId, taskId }) =>
-    Database.use((db) =>
-      db.select({ id: task.id }).from(task).where(reachableTask(userId, taskId)),
-    ),
-});
-
-const findReachableAgent = SqlSchema.findAll({
-  Request: Schema.Struct({ userId: Schema.String, agentId: Schema.String }),
-  Result: Schema.Struct({ id: Schema.String }),
-  execute: ({ userId, agentId }) =>
-    Database.use((db) =>
-      db
-        .select({ id: agentTable.id })
-        .from(agentTable)
-        .where(and(eq(agentTable.id, agentId), agentVisibleTo(userId))),
-    ),
 });
 
 const findAgentTabs = SqlSchema.findAll({
@@ -390,23 +368,6 @@ export function browserTabDriver(
   if (tab.heldUntil.getTime() <= now.getTime()) return null;
 
   return { userId: tab.driverUserId, heldUntil: tab.heldUntil };
-}
-
-export function listBrowserTabs(
-  userId: string,
-  place: BrowserTabsPlace,
-): BrowserTabEffect<Option.Option<readonly ReachedBrowserTab[]>> {
-  return Effect.gen(function* () {
-    const reached =
-      "taskId" in place
-        ? yield* findReachableTask({ userId, taskId: place.taskId })
-        : yield* findReachableAgent({ userId, agentId: place.agentId });
-
-    if (reached.length === 0) return Option.none();
-    const rows = yield* findReachedTabs({ userId, place });
-
-    return Option.some(rows.map(reachedOf));
-  });
 }
 
 export function readBrowserTab(

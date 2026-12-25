@@ -683,7 +683,11 @@ it.layer(Layer.merge(getTestDB(), UNREACHED))("the comment tools", (it) => {
         );
 
         yield* withdrawCommentThreadAsk(thread.id, clientKey);
-        const withdrawn = Option.getOrThrow(yield* readCommentThread(teammate, thread.id));
+
+        const withdrawn = Option.getOrThrow(
+          yield* readCommentThread(yield* memberDb(teammate), thread.id),
+        );
+
         const kinds = (read: DescriptionCommentThread) => read.entries.map((entry) => entry.kind);
 
         expect(kinds(asked)).toEqual([
@@ -771,7 +775,10 @@ it.layer(Layer.merge(getTestDB(), UNREACHED))("the comment tools", (it) => {
         });
 
         const threads = yield* Effect.forEach([held.id, threadOf(outcome).id], (id) =>
-          Effect.map(readCommentThread(owner, id), Option.getOrThrow),
+          Effect.map(
+            Effect.flatMap(memberDb(owner), (db) => readCommentThread(db, id)),
+            Option.getOrThrow,
+          ),
         );
 
         expect(answered).toMatchObject({

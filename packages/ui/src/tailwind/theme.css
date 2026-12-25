@@ -98,6 +98,8 @@
   --font-body: var(--ui-font-sans);
   --text-title: var(--ui-type-title-size);
   --text-title--line-height: var(--ui-type-title-leading);
+  --text-figure: var(--ui-type-figure-size);
+  --text-figure--line-height: var(--ui-type-figure-leading);
   --leading-body: var(--ui-type-body-leading);
   --text-body-size: var(--ui-type-body-size);
   --text-touch: max(16px, 1em);
@@ -274,7 +276,7 @@
   --spacing-tasks-list-row: calc(var(--ui-control-height) + var(--ui-task-row-block));
   --spacing-task-row-draft: calc(var(--ui-row-inset) - 1px);
   --spacing-tasks-list-maker: 16ch;
-  --spacing-select-box: var(--ui-check-size);
+  --spacing-select-box: 14px;
   --spacing-select-gutter: calc(
     var(--ui-row-inset) +
     var(--spacing-select-box) +
@@ -481,7 +483,10 @@
   --font-weight-section: var(--ui-type-section-weight);
   --font-weight-emphasis: var(--ui-type-emphasis-weight);
   --font-weight-title: var(--ui-type-title-weight);
+  --font-weight-figure: var(--ui-type-figure-weight);
   --tracking-title: var(--ui-type-title-tracking);
+  --tracking-figure: var(--ui-type-figure-tracking);
+  --leading-figure: var(--ui-type-figure-leading);
   --animate-menu-leave: ui-menu-leave var(--ui-duration-exit) var(--ui-motion-exit) forwards;
   --z-index-menu: var(--ui-z-menu);
   --z-index-menu-over-dialog: calc(var(--ui-z-dialog) + 1);
@@ -507,6 +512,10 @@
   --color-banner-strip: color-mix(in srgb, var(--ui-tone-ink) 9%, var(--ui-color-ground));
   --color-banner-strip-edge: color-mix(in srgb, var(--ui-tone-ink) 30%, var(--ui-color-border));
   --color-tone-tint: var(--ui-tone-tint);
+  --color-tone-wash: light-dark(
+    color-mix(in srgb, var(--ui-tone-ink) 7%, transparent),
+    var(--ui-tone-tint)
+  );
   --spacing-banner-strip-block: var(--ui-space-2);
   --spacing-button-prominent: calc(var(--ui-space-32) + var(--ui-space-4));
   --spacing-button-prominent-inset: var(--ui-space-16);
@@ -718,6 +727,7 @@
   --color-choice-thumb: var(--ui-color-thumb);
   --color-tone-ink: var(--ui-tone-ink);
 
+  --radius-choice-box: var(--ui-space-4);
   --text-caption-inline: var(--ui-type-caption-size);
 
   --text-toolbar-title: var(--ui-type-toolbar-title-size);

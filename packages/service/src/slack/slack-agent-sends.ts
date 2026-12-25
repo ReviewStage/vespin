@@ -478,7 +478,7 @@ const replyAnswers = Effect.fnUntraced(function* (
   itemId: string,
   attachments: readonly AgentAttachment[],
 ) {
-  const stored = yield* hostedStoreOrUnavailable(readInboxItem(userId, itemId));
+  const stored = yield* hostedStoreOrUnavailable(readInboxItem(yield* memberDb(userId), itemId));
 
   if (Option.isNone(stored)) return undefined;
   const { item } = stored.value;
@@ -516,14 +516,19 @@ const answerChatAskByReply = Effect.fnUntraced(function* (
 
   if (answers === undefined) return false;
 
-  return yield* messageAsMember(storeWriter({ tools: CODER_TOOL_SET }), userId, itemId.value, {
-    text: addressed.text,
-    clientKey: addressed.messageKey,
-    attachments,
-    answers,
-    heardFrom,
-    inSlack: true,
-  }).pipe(
+  return yield* messageAsMember(
+    storeWriter({ tools: CODER_TOOL_SET }),
+    yield* memberDb(userId),
+    itemId.value,
+    {
+      text: addressed.text,
+      clientKey: addressed.messageKey,
+      attachments,
+      answers,
+      heardFrom,
+      inSlack: true,
+    },
+  ).pipe(
     Effect.as(true),
     Effect.catchIf(
       (refusal) => refusal.error === HOSTED_REFUSAL.INVALID_REQUEST.error,

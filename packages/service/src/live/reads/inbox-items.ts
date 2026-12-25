@@ -1,5 +1,6 @@
 import { liveKeysIn, liveStatementOf } from "@repo/database/core/live-statement";
 import { queryBuilder } from "@repo/database/core/query";
+import { memberDb } from "@repo/database/core/scoped-db";
 import { agentReadableBy } from "@repo/database/models/workspace-store";
 import { agentTable } from "@repo/database/schemas/agent";
 import { inboxItem } from "@repo/database/schemas/inbox";
@@ -88,7 +89,7 @@ export function itemsWindowFor(request: Request, userId: string, settledFrom: st
 
     const settledSince =
       settledFrom === ""
-        ? String(yield* hostedStoreOrUnavailable(accountSettledFrom(userId)))
+        ? String(yield* hostedStoreOrUnavailable(accountSettledFrom(yield* memberDb(userId))))
         : settledFrom;
 
     return { settledSince, recent: INBOX_RECENT.SERVED };

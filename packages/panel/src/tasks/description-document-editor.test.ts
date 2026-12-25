@@ -328,13 +328,13 @@ test("a press while a tick is out waits its turn, and both land, the second over
   const { container, render } = mount();
   render({ ...DOCUMENT_TASK, description: { body, assumptions: [] } }, door);
   await settle();
-  const boxes = [...container.querySelectorAll<HTMLInputElement>('input[type="checkbox"]')];
+  const boxes = [...container.querySelectorAll<HTMLElement>('[role="checkbox"]')];
   assert.deepEqual(
     boxes.map((box) => box.getAttribute("aria-label")),
     ["One", "Upload screenshot"],
   );
 
-  const ticked = () => boxes.map((box) => box.checked);
+  const ticked = () => boxes.map((box) => box.getAttribute("aria-checked") === "true");
   act(() => {
     for (const box of boxes) box.click();
   });

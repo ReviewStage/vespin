@@ -3,6 +3,7 @@ import { randomUUID } from "node:crypto";
 import { posix } from "node:path";
 import { it } from "@effect/vitest";
 import { Database } from "@repo/database/core/query";
+import { memberDb } from "@repo/database/core/scoped-db";
 import { type Agent, createAgent } from "@repo/database/models/agent-store";
 import { createAutomation, recordAutomationRun } from "@repo/database/models/automation-store";
 import {
@@ -291,7 +292,7 @@ const mirroredSlackThread = (manager: Agent) =>
       origin: SLACK_THREAD_ORIGIN.START,
     });
 
-    const root = yield* writeManagerChatMessage(manager.userId, {
+    const root = yield* writeManagerChatMessage(yield* memberDb(manager.userId), {
       agentId: manager.id,
       id: MIRRORED_ROOT,
       clientKey: randomUUID(),
@@ -436,7 +437,11 @@ it.layer(Layer.merge(getTestDB(), blobs.layer))("chat_send's pictures", (it) => 
       ).pipe(Effect.provideService(SlackBot, NO_SLACK));
 
       assert.equal(posted.status, ACTION_RESULT_STATUS.ACCEPTED, JSON.stringify(posted));
-      const [line] = yield* readManagerChatPage(manager.userId, manager.id, { limit: 10 });
+
+      const [line] = yield* readManagerChatPage(yield* memberDb(manager.userId), manager.id, {
+        limit: 10,
+      });
+
       assert.equal(line?.text, "Before.\n\n\n\nAfter.");
 
       assert.deepEqual(
@@ -585,7 +590,11 @@ it.layer(Layer.merge(getTestDB(), blobs.layer))("chat_send's pictures", (it) => 
       ).pipe(Effect.provideService(SlackBot, NO_SLACK), Effect.provide(store.layer));
 
       assert.equal(posted.status, ACTION_RESULT_STATUS.ACCEPTED, JSON.stringify(posted));
-      const chat = yield* readManagerChatPage(manager.userId, manager.id, { limit: 10 });
+
+      const chat = yield* readManagerChatPage(yield* memberDb(manager.userId), manager.id, {
+        limit: 10,
+      });
+
       assert.deepEqual(
         chat.map((line) => line.attachments.length),
         [1],
@@ -610,7 +619,9 @@ it.layer(Layer.merge(getTestDB(), blobs.layer))("chat_send's pictures", (it) => 
           status: ACTION_RESULT_STATUS.REJECTED,
           reason: `Not sent: a picture names a file that could not be read from your sandbox: ${SCREENSHOT_PATH}`,
         });
-        expect(yield* readManagerChatPage(manager.userId, manager.id, { limit: 10 })).toEqual([]);
+        expect(
+          yield* readManagerChatPage(yield* memberDb(manager.userId), manager.id, { limit: 10 }),
+        ).toEqual([]);
       }),
   );
 
@@ -662,7 +673,9 @@ it.layer(Layer.merge(getTestDB(), blobs.layer))("chat_send's pictures", (it) => 
         expect(posted.status, JSON.stringify(posted)).toBe(ACTION_RESULT_STATUS.REJECTED);
         expect(String(posted.reason)).toContain("1a2b3c4d");
         expect(String(posted.reason)).toContain("5e6f7a8b");
-        expect(yield* readManagerChatPage(manager.userId, manager.id, { limit: 10 })).toEqual([]);
+        expect(
+          yield* readManagerChatPage(yield* memberDb(manager.userId), manager.id, { limit: 10 }),
+        ).toEqual([]);
       }),
   );
 
@@ -704,7 +717,10 @@ it.layer(Layer.merge(getTestDB(), blobs.layer))("chat_send's pictures", (it) => 
           reason: "Not sent: the message could not be kept just now. The call may be made again.",
         });
 
-        const chat = yield* readManagerChatPage(manager.userId, manager.id, { limit: 10 });
+        const chat = yield* readManagerChatPage(yield* memberDb(manager.userId), manager.id, {
+          limit: 10,
+        });
+
         assert.deepEqual(chat, []);
         const uploaded = store.presigned.map((each) => each.pathname);
 
@@ -797,12 +813,18 @@ it.layer(Layer.merge(getTestDB(), blobs.layer))("chat_send's embeds that do not 
         expect(short.reason).toBe(
           `Not sent: a picture names an id cut short; write a picture's whole id, 36 characters such as 0b9f6c1e-3d2a-4c5b-8e7f-a1b2c3d4e5f6, as ${AGENT_TOOL.SHOW_MEDIA} answered it, never a prefix of it: ${prefix}`,
         );
-        expect(yield* readManagerChatPage(manager.userId, manager.id, { limit: 10 })).toEqual([]);
+        expect(
+          yield* readManagerChatPage(yield* memberDb(manager.userId), manager.id, { limit: 10 }),
+        ).toEqual([]);
 
         const whole = yield* sentWith(manager, `Home.\n\n![Home, dark](${id} "Home, dark")`);
 
         expect(whole.status).toBe(ACTION_RESULT_STATUS.ACCEPTED);
-        const [line] = yield* readManagerChatPage(manager.userId, manager.id, { limit: 10 });
+
+        const [line] = yield* readManagerChatPage(yield* memberDb(manager.userId), manager.id, {
+          limit: 10,
+        });
+
         expect(line?.text).toBe("Home.");
         expect(line?.attachments.map((file) => file.mediaType)).toEqual([
           CONVERSATION_MEDIA_TYPE.PNG,
@@ -821,7 +843,11 @@ it.layer(Layer.merge(getTestDB(), blobs.layer))("chat_send's embeds that do not 
       );
 
       expect(sent.status).toBe(ACTION_RESULT_STATUS.ACCEPTED);
-      const [line] = yield* readManagerChatPage(manager.userId, manager.id, { limit: 10 });
+
+      const [line] = yield* readManagerChatPage(yield* memberDb(manager.userId), manager.id, {
+        limit: 10,
+      });
+
       expect(line?.attachments.length).toBe(1);
     }),
   );
@@ -836,7 +862,9 @@ it.layer(Layer.merge(getTestDB(), blobs.layer))("chat_send's embeds that do not 
       expect(sent.status).toBe(ACTION_RESULT_STATUS.REJECTED);
       expect(String(sent.reason)).toMatch(/^Not sent: a picture names no picture you may read: /u);
       expect(String(sent.reason)).toContain(unknown);
-      expect(yield* readManagerChatPage(manager.userId, manager.id, { limit: 10 })).toEqual([]);
+      expect(
+        yield* readManagerChatPage(yield* memberDb(manager.userId), manager.id, { limit: 10 }),
+      ).toEqual([]);
     }),
   );
 
@@ -854,7 +882,9 @@ it.layer(Layer.merge(getTestDB(), blobs.layer))("chat_send's embeds that do not 
         /^Not sent: a picture names a picture by id larger than /u,
       );
       expect(String(sent.reason)).toContain(large);
-      expect(yield* readManagerChatPage(manager.userId, manager.id, { limit: 10 })).toEqual([]);
+      expect(
+        yield* readManagerChatPage(yield* memberDb(manager.userId), manager.id, { limit: 10 }),
+      ).toEqual([]);
     }),
   );
 
@@ -885,7 +915,9 @@ it.layer(Layer.merge(getTestDB(), blobs.layer))("chat_send's embeds that do not 
         expect(pdf.reason).toBe(
           `Not sent: a picture names a PDF, which a chat message does not draw; draw a picture of it instead: ${SCREENSHOT_PATH}`,
         );
-        expect(yield* readManagerChatPage(manager.userId, manager.id, { limit: 10 })).toEqual([]);
+        expect(
+          yield* readManagerChatPage(yield* memberDb(manager.userId), manager.id, { limit: 10 }),
+        ).toEqual([]);
       }),
   );
 
@@ -907,7 +939,11 @@ it.layer(Layer.merge(getTestDB(), blobs.layer))("chat_send's embeds that do not 
         const theirs = yield* sentWith(manager, "Home.\n\n![Home](https://example.com/home.png)");
 
         expect(theirs.status).toBe(ACTION_RESULT_STATUS.ACCEPTED);
-        const [line] = yield* readManagerChatPage(manager.userId, manager.id, { limit: 10 });
+
+        const [line] = yield* readManagerChatPage(yield* memberDb(manager.userId), manager.id, {
+          limit: 10,
+        });
+
         expect(line?.text).toBe("Home.\n\n![Home](https://example.com/home.png)");
       }),
   );
@@ -938,7 +974,9 @@ it.layer(Layer.merge(getTestDB(), blobs.layer))("chat_send's embeds that do not 
           new RegExp(`^- a picture names no picture you may read: .*: ${unknown}$`, "u"),
         ),
       ]);
-      expect(yield* readManagerChatPage(manager.userId, manager.id, { limit: 10 })).toEqual([]);
+      expect(
+        yield* readManagerChatPage(yield* memberDb(manager.userId), manager.id, { limit: 10 }),
+      ).toEqual([]);
     }),
   );
 
@@ -959,7 +997,9 @@ it.layer(Layer.merge(getTestDB(), blobs.layer))("chat_send's embeds that do not 
         expect(String(sent.reason)).toMatch(/^Not sent: a picture embed does not close, /u);
         expect(String(sent.reason)).toContain(String.raw`as \" or use single quotes`);
         expect(String(sent.reason).endsWith(`: ${broken}`)).toBe(true);
-        expect(yield* readManagerChatPage(manager.userId, manager.id, { limit: 10 })).toEqual([]);
+        expect(
+          yield* readManagerChatPage(yield* memberDb(manager.userId), manager.id, { limit: 10 }),
+        ).toEqual([]);
       }),
   );
 });
@@ -991,7 +1031,9 @@ it.layer(Layer.merge(getTestDB(), blobs.layer))("chat_edit's embeds", (it) => {
           `Home, fixed.\n\n![Home, dark](${id} "Home, dark")`,
         );
 
-        const [line] = yield* readManagerChatPage(manager.userId, manager.id, { limit: 10 });
+        const [line] = yield* readManagerChatPage(yield* memberDb(manager.userId), manager.id, {
+          limit: 10,
+        });
 
         expect({
           status: edited.status,
@@ -1016,7 +1058,9 @@ it.layer(Layer.merge(getTestDB(), blobs.layer))("chat_edit's embeds", (it) => {
           sandboxHolding(pngBytes(5, 3)),
         );
 
-        const [line] = yield* readManagerChatPage(manager.userId, manager.id, { limit: 10 });
+        const [line] = yield* readManagerChatPage(yield* memberDb(manager.userId), manager.id, {
+          limit: 10,
+        });
 
         expect({
           status: edited.status,
@@ -1041,7 +1085,9 @@ it.layer(Layer.merge(getTestDB(), blobs.layer))("chat_edit's embeds", (it) => {
           `Home, fixed.\n\n${broken}`,
         );
 
-        const [line] = yield* readManagerChatPage(manager.userId, manager.id, { limit: 10 });
+        const [line] = yield* readManagerChatPage(yield* memberDb(manager.userId), manager.id, {
+          limit: 10,
+        });
 
         expect({
           status: edited.status,
@@ -1140,10 +1186,9 @@ it.layer(Layer.merge(getTestDB(), blobs.layer))("chat_send's asks", (it) => {
         });
 
         const intents = new Map(
-          (yield* readManagerChatPage(manager.userId, manager.id, { limit: 10 })).map((line) => [
-            line.id,
-            line.intent,
-          ]),
+          (yield* readManagerChatPage(yield* memberDb(manager.userId), manager.id, {
+            limit: 10,
+          })).map((line) => [line.id, line.intent]),
         );
 
         expect(
@@ -1172,7 +1217,11 @@ it.layer(Layer.merge(getTestDB(), blobs.layer))("chat_send's asks", (it) => {
         });
 
         expect(posted.status, JSON.stringify(posted)).toBe(ACTION_RESULT_STATUS.ACCEPTED);
-        const [line] = yield* readManagerChatPage(manager.userId, manager.id, { limit: 10 });
+
+        const [line] = yield* readManagerChatPage(yield* memberDb(manager.userId), manager.id, {
+          limit: 10,
+        });
+
         expect(line?.attachments.length).toBe(1);
 
         const item = Option.getOrThrow(
@@ -1210,7 +1259,9 @@ it.layer(Layer.merge(getTestDB(), blobs.layer))("chat_send's asks", (it) => {
         expect(String(posted.reason)).not.toContain(
           `${(AGENT_BOUNDS.MAX_IMAGE_BYTES / 1_000_000).toFixed(1)} MB`,
         );
-        expect(yield* readManagerChatPage(manager.userId, manager.id, { limit: 10 })).toEqual([]);
+        expect(
+          yield* readManagerChatPage(yield* memberDb(manager.userId), manager.id, { limit: 10 }),
+        ).toEqual([]);
       }),
   );
 
@@ -1260,7 +1311,10 @@ it.layer(Layer.merge(getTestDB(), blobs.layer))("chat_send's asks", (it) => {
           `Not posted: an option's media names a Vespin address that is no picture you may embed; embed the picture by its sandbox path or its ${AGENT_TOOL.SHOW_MEDIA} id instead: ${address}`,
         );
 
-        const lines = yield* readManagerChatPage(manager.userId, manager.id, { limit: 10 });
+        const lines = yield* readManagerChatPage(yield* memberDb(manager.userId), manager.id, {
+          limit: 10,
+        });
+
         expect(lines.map((line) => line.id)).toEqual([first.message_id]);
       }),
   );
@@ -1310,7 +1364,9 @@ it.layer(Layer.merge(getTestDB(), blobs.layer))("chat_send's asks", (it) => {
       expect(String(posted.reason)).toMatch(
         new RegExp(`Not posted: an option's media names an id cut short; .*: ${prefix}$`, "u"),
       );
-      expect(yield* readManagerChatPage(manager.userId, manager.id, { limit: 10 })).toEqual([]);
+      expect(
+        yield* readManagerChatPage(yield* memberDb(manager.userId), manager.id, { limit: 10 }),
+      ).toEqual([]);
     }),
   );
 
@@ -1385,7 +1441,11 @@ it.layer(Layer.merge(getTestDB(), blobs.layer))("chat_send's asks", (it) => {
         assert.equal(beside.status, ACTION_RESULT_STATUS.REJECTED, JSON.stringify(beside));
         assert.match(String(beside.reason), /Which queue sends the invitation emails\?/u);
         assert.match(String(beside.reason), new RegExp(queueKey, "u"));
-        const chat = yield* readManagerChatPage(manager.userId, manager.id, { limit: 10 });
+
+        const chat = yield* readManagerChatPage(yield* memberDb(manager.userId), manager.id, {
+          limit: 10,
+        });
+
         assert.equal(chat.length, 1, "the refused ask wrote no chat line");
         const standing = yield* agentInboxItemOfKey(poster, queueKey);
         assert.equal(Option.getOrThrow(standing).status, INBOX_STATUS.OPEN);
@@ -1445,7 +1505,8 @@ it.layer(Layer.merge(getTestDB(), blobs.layer))("chat_send's asks", (it) => {
         expect(replacing.replacedBy).toEqual(byAgain);
         expect(last.replacedBy).toBeUndefined();
 
-        const listedFor = (readerId: string) => memberAgentInboxItems(readerId, manager.id);
+        const listedFor = (readerId: string) =>
+          Effect.flatMap(memberDb(readerId), (db) => memberAgentInboxItems(db, manager.id));
 
         const listed = yield* listedFor(manager.userId);
         expect(listed.find((item) => item.id === replaced.id)?.replacedBy).toEqual(byFolded);
@@ -1654,8 +1715,11 @@ it.layer(Layer.merge(getTestDB(), blobs.layer))("a voice call's chat thread", (i
         );
 
         const lines = yield* Effect.forEach(spoken, (line) =>
-          Effect.map(readManagerChatMessageByKey(manager.userId, manager.id, line.key), (read) =>
-            Option.getOrThrow(read),
+          Effect.map(
+            Effect.flatMap(memberDb(manager.userId), (db) =>
+              readManagerChatMessageByKey(db, manager.id, line.key),
+            ),
+            (read) => Option.getOrThrow(read),
           ),
         );
 
@@ -1680,7 +1744,11 @@ it.layer(Layer.merge(getTestDB(), blobs.layer))("a voice call's chat thread", (i
         const firstAsk = yield* asked(manager, { text: "Which queue?", ask: QUEUE_ASK });
         const secondAsk = yield* asked(manager, { text: "Which region?", ask: REGION_ASK });
         const stranger = yield* openGithubUser();
-        const strangerReads = yield* readRunningTurnCallThread(stranger, manager.id);
+
+        const strangerReads = yield* readRunningTurnCallThread(
+          yield* memberDb(stranger),
+          manager.id,
+        );
 
         const typedTurn = yield* openRunningTurn(target, []);
         yield* Database.use((db) =>

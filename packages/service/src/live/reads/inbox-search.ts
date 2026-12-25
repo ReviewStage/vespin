@@ -1,5 +1,6 @@
 import { liveKeysBound } from "@repo/database/core/live-statement";
 import { queryBuilder } from "@repo/database/core/query";
+import { memberDb } from "@repo/database/core/scoped-db";
 import { inboxItem } from "@repo/database/schemas/inbox";
 import { TOPIC } from "@repo/database/sync/notification";
 import { INBOX_SEARCH_QUERY_MAX_CHARS, INBOX_SEARCH_READ } from "@repo/features/inbox-live";
@@ -35,7 +36,9 @@ export const inboxSearchRead = bindLiveRead(INBOX_SEARCH_READ, {
       return yield* Effect.fail(HOSTED_REFUSAL.INVALID_REQUEST);
     }
 
-    const found = yield* hostedStoreOrUnavailable(findInboxSearchHits(userId, query));
+    const found = yield* hostedStoreOrUnavailable(
+      findInboxSearchHits(yield* memberDb(userId), query),
+    );
 
     return { found: Schema.encodeSync(FoundSchema)(found) };
   }),

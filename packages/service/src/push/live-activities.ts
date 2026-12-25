@@ -1,4 +1,5 @@
 import type { DatabaseServices, StoreFailure } from "@repo/database/core/query";
+import { memberDb } from "@repo/database/core/scoped-db";
 import { readAgent } from "@repo/database/models/agent-store";
 import { armDueCheck, DUE_CHECK_KIND } from "@repo/database/models/due-checks";
 import {
@@ -232,7 +233,7 @@ function shownStateOf(
 
     const state = {
       running: running.length,
-      waiting: yield* inboxWaitingCount(userId, now),
+      waiting: yield* inboxWaitingCount(yield* memberDb(userId), now),
       agents: running.length === 0 ? [] : yield* listedAgents(userId, running),
       ...(yield* managerRowsOf(userId, running)),
     };
