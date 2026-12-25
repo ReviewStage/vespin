@@ -4,6 +4,7 @@ import { tmpdir } from "node:os";
 import { delimiter, dirname, join } from "node:path";
 import { GOAL_ASK, type GoalAsk, goalAskOf } from "@repo/wire/ui-messages";
 import {
+  type Cause,
   Data,
   Duration,
   Effect,
@@ -16,10 +17,11 @@ import {
   Result,
   Schema,
   Scope,
+  Stream,
 } from "effect";
 import * as HttpClient from "effect/http/HttpClient";
 import type { ChildProcessSpawner } from "effect/process";
-import { type AppServer, type AppServerListener, spawnAppServer } from "./app-server.js";
+import { type AppServer, type AppServerListener, spawnAppServer } from "../app-server.js";
 import {
   type Approvals,
   cutInput,
@@ -28,8 +30,8 @@ import {
   holdAsk,
   openApprovals,
   settleAsk,
-} from "./approvals.js";
-import { CheckoutSnapshots } from "./checkout-snapshot.js";
+} from "../approvals.js";
+import { CheckoutSnapshots } from "../checkout-snapshot.js";
 import {
   decodeGoalAnswer,
   GOAL_OBJECTIVE_MAX,
@@ -40,8 +42,8 @@ import {
   goalRuns,
   newerGoal,
   sameGoal,
-} from "./codex-goals.js";
-import { CODEX_BUNDLED_MODELS_JSON } from "./codex-protocol/bundled-models.js";
+} from "../codex-goals.js";
+import { CODEX_BUNDLED_MODELS_JSON } from "../codex-protocol/bundled-models.js";
 import type {
   ApprovalsReviewer,
   AskForApproval,
@@ -54,15 +56,16 @@ import type {
   ThreadStartParams,
   TurnStatus,
   UserInput,
-} from "./codex-protocol/index.js";
+} from "../codex-protocol/index.js";
 import {
   mirrorRollout,
   openRolloutMirror,
   type RolloutMirror,
   restoreRollouts,
-} from "./codex-rollout.js";
-import { askPlanTokens, type CodexTokenFailed } from "./codex-token.js";
-import { JsonRpcError, type JsonRpcRequest, JsonRpcRequestFailed } from "./json-rpc.js";
+} from "../codex-rollout.js";
+import { askPlanTokens, type CodexTokenFailed } from "../codex-token.js";
+import type { EventSink } from "../events.js";
+import { JsonRpcError, type JsonRpcRequest, JsonRpcRequestFailed } from "../json-rpc.js";
 import {
   handsGateway,
   installedSkillsPath,
@@ -71,16 +74,16 @@ import {
   runsOnHost,
   toolEnvOf,
   withheldExcept,
-} from "./launch.js";
+} from "../launch.js";
 import {
   controlLoop,
   ended,
   forwardLines,
   LOOP_SIGNAL,
   resolveContentBlocks,
-} from "./launch-loop.js";
-import { MCP_STARTUP, type McpServer, mcpServersOf } from "./mcp-servers.js";
-import { codexMemoryWatch } from "./out-of-memory.js";
+} from "../launch-loop.js";
+import { MCP_STARTUP, type McpServer, mcpServersOf } from "../mcp-servers.js";
+import { codexMemoryWatch } from "../out-of-memory.js";
 import {
   APPROVAL_BY,
   APPROVAL_DECISION,
@@ -107,8 +110,9 @@ import {
   RUNNER_ENV,
   RUNNER_EVENT,
   type RunnerApprovalRequested,
+  type RunnerMessage,
   type TurnFilesSummary,
-} from "./protocol.js";
+} from "../protocol.js";
 import {
   awaitProvider,
   codexConnectionLost,
@@ -116,9 +120,22 @@ import {
   type ProviderProbe,
   probeTargetOf,
   providerTargetOf,
-} from "./reconnect.js";
-import { RUNNER_SPAN } from "./trace.js";
-import { transcriptStore } from "./transcripts.js";
+} from "../reconnect.js";
+import { RUNNER_SPAN } from "../trace.js";
+import { transcriptStore } from "../transcripts.js";
+import {
+  HARNESS_OPENING,
+  type HarnessAdapter,
+  type HarnessLaunch,
+  type HarnessSession,
+} from "./harness-adapter.js";
+
+type AdaptedConfig = Omit<CodexConfig, "threadId" | "fork" | "rewindBefore">;
+
+interface SessionContext extends HarnessLaunch<AdaptedConfig> {
+  readonly lines: LaunchContext<AdaptedConfig>["lines"];
+  readonly sink: Pick<EventSink, "emit">;
+}
 
 const CHATGPT_PROVIDER = {
   ID: "openai_chatgpt_plan",
@@ -477,7 +494,7 @@ function mcpServers(servers: readonly McpServer[]): (readonly [string, string])[
 }
 
 function appServerArgs(
-  config: CodexConfig,
+  config: AdaptedConfig,
   auth: CodexAuth,
   permissions: CodexPermissions,
   toolEnv: Readonly<Record<string, string>>,
@@ -538,7 +555,7 @@ function userInput(content: readonly ResolvedContentBlock[]): UserInput[] {
 }
 
 interface CodexLaunch {
-  readonly context: LaunchContext<CodexConfig>;
+  readonly context: SessionContext;
   readonly signals: Queue.Queue<Signal>;
   server: AppServer;
   serverScope: Scope.Closeable;
@@ -583,7 +600,7 @@ function turnTierOf(launch: Pick<CodexLaunch, "auth" | "tier">): ServiceTier | n
 }
 
 interface ThreadSeen {
-  readonly context: LaunchContext<CodexConfig>;
+  readonly context: SessionContext;
   readonly signals: Queue.Queue<Signal>;
   readonly approvals: Approvals;
   readonly asks: boolean;
@@ -593,12 +610,12 @@ interface ThreadSeen {
 
 const planTokens = (
   tokenUrl: string,
-  { bearer, sink }: Pick<LaunchContext<CodexConfig>, "bearer" | "sink">,
+  { bearer, withhold }: Pick<SessionContext, "bearer" | "withhold">,
   renew: boolean,
 ): Effect.Effect<ChatgptAuthTokensRefreshResponse, CodexTokenFailed, HttpClient.HttpClient> =>
   Effect.map(
     askPlanTokens(tokenUrl, bearer, renew).pipe(
-      Effect.tap(({ accessToken }) => sink.withhold(Redacted.make(accessToken))),
+      Effect.tap(({ accessToken }) => withhold(Redacted.make(accessToken))),
     ),
     // SAFETY: the workspace goes to app-server as the service named it; where it named none, app-server refuses the request.
     (answer) => ({ ...answer, chatgptPlanType: null }) as ChatgptAuthTokensRefreshResponse,
@@ -831,11 +848,9 @@ const openAppServer = Effect.fn("agent-runner/openAppServer")(function* (
     CodexLaunch,
     "context" | "signals" | "model" | "auth" | "heard" | "permissions" | "approvals"
   >,
-  threadId: string | undefined,
-  fork: boolean,
   rollouts: Effect.Effect<boolean>,
 ) {
-  const { config, env } = launch.context;
+  const { config, env, opening } = launch.context;
   const { auth } = launch;
   const serverScope = yield* Scope.make();
   const client = yield* HttpClient.HttpClient;
@@ -856,7 +871,7 @@ const openAppServer = Effect.fn("agent-runner/openAppServer")(function* (
     signals: launch.signals,
     approvals: launch.approvals,
     asks: permissions !== FULL_ACCESS,
-    threadId: fork ? undefined : threadId,
+    threadId: opening.kind === HARNESS_OPENING.RESUME ? opening.session : undefined,
     heard: launch.heard,
   };
 
@@ -926,16 +941,20 @@ const openAppServer = Effect.fn("agent-runner/openAppServer")(function* (
       server.request(METHOD.THREAD_FORK, { ...thread, threadId: forkedId, excludeTurns: true });
 
     const { answer, forked } =
-      threadId === undefined
+      opening.kind === HARNESS_OPENING.FRESH
         ? { answer: yield* server.request(METHOD.THREAD_START, thread), forked: false }
-        : fork
-          ? { answer: yield* forking(threadId), forked: true }
+        : opening.kind === HARNESS_OPENING.FORK
+          ? { answer: yield* forking(opening.session), forked: true }
           : yield* server
-              .request(METHOD.THREAD_RESUME, { ...thread, threadId, excludeTurns: true })
+              .request(METHOD.THREAD_RESUME, {
+                ...thread,
+                threadId: opening.session,
+                excludeTurns: true,
+              })
               .pipe(
                 Effect.map((resumed) => ({ answer: resumed, forked: false })),
                 Effect.catchIf(providerMismatch, () =>
-                  Effect.map(forking(threadId), (forkedAnswer) => ({
+                  Effect.map(forking(opening.session), (forkedAnswer) => ({
                     answer: forkedAnswer,
                     forked: true,
                   })),
@@ -1592,15 +1611,13 @@ function takeSignal(
   }
 }
 
-function onApiKey(context: LaunchContext<CodexConfig>): boolean {
+function onApiKey(context: SessionContext): boolean {
   const key = context.env[RUNNER_ENV.OPENAI_API_KEY];
 
   return key !== undefined && key !== "";
 }
 
-const authOf = Effect.fn("agent-runner/codexAuthOf")(function* (
-  context: LaunchContext<CodexConfig>,
-) {
+const authOf = Effect.fn("agent-runner/codexAuthOf")(function* (context: SessionContext) {
   if (onApiKey(context)) {
     const baseUrl = handsGateway(context.env)
       ? context.env[GATEWAY_ENV.OPENAI_BASE_URL]
@@ -1649,17 +1666,13 @@ function pathWithCodexTools(executable: string, path: string | undefined): strin
   return path === undefined || path === "" ? tools : `${tools}${delimiter}${path}`;
 }
 
-export const runCodex = Effect.fn("agent-runner/runCodex")(function* (
-  context: LaunchContext<CodexConfig>,
+const runCodex = Effect.fn("agent-runner/runCodex")(function* (
+  context: SessionContext,
+  signals: Queue.Queue<Signal>,
 ) {
-  const { config } = context;
+  const { config, opening } = context;
   const snapshots = yield* CheckoutSnapshots;
   const auth = yield* authOf(context);
-  const signals = yield* Queue.unbounded<Signal>();
-  yield* context.cutOff.pipe(
-    Effect.flatMap((why) => Queue.offer(signals, { kind: SIGNAL.CUT_OFF, why })),
-    Effect.forkScoped,
-  );
   const codexHome = codexHomeOf(context.env);
 
   const store =
@@ -1671,9 +1684,9 @@ export const runCodex = Effect.fn("agent-runner/runCodex")(function* (
         };
 
   const restoring = yield* (
-    store === undefined || config.threadId === undefined
+    store === undefined || opening.kind === HARNESS_OPENING.FRESH
       ? Effect.void
-      : restoreRollouts(store.store, store.codexHome, config.threadId)
+      : restoreRollouts(store.store, store.codexHome, opening.session)
   ).pipe(
     Effect.as(true),
     Effect.orElseSucceed(() => false),
@@ -1687,8 +1700,6 @@ export const runCodex = Effect.fn("agent-runner/runCodex")(function* (
 
   const opened = yield* openAppServer(
     { context, signals, model: config.model, auth, heard, permissions, approvals },
-    config.threadId,
-    config.fork === true,
     Fiber.join(restoring),
   ).pipe(Effect.result);
 
@@ -1706,8 +1717,8 @@ export const runCodex = Effect.fn("agent-runner/runCodex")(function* (
   const { path, forked, ...server } = opened.success;
 
   const reverting =
-    config.threadId !== undefined && config.rewindBefore !== undefined
-      ? revertedBefore(server.server, server.threadId, config.rewindBefore).pipe(
+    opening.kind !== HARNESS_OPENING.FRESH && opening.rewindBefore !== undefined
+      ? revertedBefore(server.server, server.threadId, opening.rewindBefore).pipe(
           Effect.catch((error) =>
             Effect.as(
               Effect.logWarning(`agent-runner: the thread was not rewound: ${error.method}`),
@@ -1718,7 +1729,7 @@ export const runCodex = Effect.fn("agent-runner/runCodex")(function* (
       : Effect.succeed(undefined);
 
   const segment = yield* reverting;
-  const resumed = config.threadId !== undefined && !forked;
+  const resumed = opening.kind !== HARNESS_OPENING.FRESH && !forked;
 
   if (store !== undefined && path !== undefined && segment !== undefined && !resumed) {
     const forked = yield* openRolloutMirror(
@@ -1804,3 +1815,38 @@ export const runCodex = Effect.fn("agent-runner/runCodex")(function* (
 
   return files === undefined ? outcome : { ...outcome, files };
 });
+
+const launchCodex = Effect.fn("agent-runner/launchCodex")(function* (
+  launch: HarnessLaunch<AdaptedConfig>,
+) {
+  const lines = yield* Queue.unbounded<string, Cause.Done>();
+  const events = yield* Queue.unbounded<RunnerMessage, Cause.Done>();
+  const signals = yield* Queue.unbounded<Signal>();
+
+  const sink: Pick<EventSink, "emit"> = {
+    emit: (message) => Effect.asVoid(Queue.offer(events, message)),
+  };
+
+  const running = yield* runCodex({ ...launch, lines, sink }, signals).pipe(
+    Effect.tap(() => Queue.end(events)),
+    Effect.forkScoped,
+  );
+
+  return {
+    send: (line) => Effect.asVoid(Queue.offer(lines, line)),
+    closeInput: Effect.asVoid(Queue.end(lines)),
+    events: Stream.fromQueue(events),
+    stop: (why) => Effect.asVoid(Queue.offer(signals, { kind: SIGNAL.CUT_OFF, why })),
+    outcome: Fiber.join(running),
+  } satisfies HarnessSession;
+});
+
+export const codexAdapter: HarnessAdapter<
+  AdaptedConfig,
+  | ChildProcessSpawner.ChildProcessSpawner
+  | CheckoutSnapshots
+  | HttpClient.HttpClient
+  | ProviderProbe
+> = {
+  launch: launchCodex,
+};
