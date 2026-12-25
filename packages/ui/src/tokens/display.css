@@ -28,6 +28,9 @@
 
   --ui-display-reveal-duration: 700ms;
   --ui-display-reveal-stagger: 40ms;
+  --ui-display-reveal-lead-delay: 180ms;
+  --ui-display-reveal-actions-delay: 280ms;
+  --ui-display-reveal-stage-delay: 380ms;
   --ui-display-reveal-motion: cubic-bezier(0.2, 0.7, 0.2, 1);
   --ui-display-reveal-rise: 0.35em;
   --ui-display-reveal-block-rise: 16px;
