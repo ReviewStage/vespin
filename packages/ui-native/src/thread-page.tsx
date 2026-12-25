@@ -1300,7 +1300,6 @@ function ThreadRunViews({
   drawing,
   asking,
   replies,
-  earlier,
   older,
   root,
   newFrom,
@@ -1312,7 +1311,6 @@ function ThreadRunViews({
   readonly drawing: ThreadDrawing;
   readonly asking: ThreadAsking | undefined;
   readonly replies: ThreadPageProps["replies"];
-  readonly earlier?: FeedCardEarlier | undefined;
   readonly older: ThreadOlderLine | undefined;
   readonly root: string | undefined;
   readonly newFrom: string | undefined;
@@ -1320,8 +1318,6 @@ function ThreadRunViews({
   readonly onAskFrame: ((frame: AskFrame) => void) | undefined;
   readonly onOlderStanding: (shown: boolean) => void;
 }) {
-  const showsEarlier = hasEarlierReplies(earlier);
-
   return runs.map((run) => {
     const first = run[0];
 
@@ -1342,18 +1338,10 @@ function ThreadRunViews({
           ))}
         </ThreadRun>
         {asks ? <AskInThread card={asking.card} onFrame={onAskFrame} /> : null}
-        {showsEarlier && first.id === root ? (
-          <HStack modifiers={[padding({ horizontal: SPACE.S4 })]}>
-            <EarlierRepliesRow earlier={earlier} />
-          </HStack>
-        ) : null}
-        {!showsEarlier &&
-        replies !== undefined &&
-        replies.count > 0 &&
-        first.id === replies.root ? (
+        {replies !== undefined && replies.count > 0 && first.id === replies.root ? (
           <RepliesRule count={replies.count} onPress={replies.onPress} />
         ) : null}
-        {!showsEarlier && older?.words !== undefined && first.id === root ? (
+        {older?.words !== undefined && first.id === root ? (
           <OlderLine
             words={older.words}
             failed={older.failed}
@@ -1739,13 +1727,14 @@ export function CatchUpCard(props: CatchUpCardProps) {
 
   const reduceMotion = useReduceMotion();
 
-  const root =
-    replies?.root ?? (older === undefined && earlier === undefined ? undefined : messages[0]?.id);
-
+  const root = replies?.root ?? (older === undefined ? undefined : messages[0]?.id);
   const olderFrom = older?.from;
   const askingId = asking?.messageId;
-
-  const [opening] = useState(() => at ?? (newFrom === undefined ? undefined : THREAD_NEW));
+  const dividedFrom = newFrom === messages[0]?.id ? undefined : newFrom;
+  const [opensAtNew] = useState(newFrom !== undefined);
+  const [opening] = useState(() => at ?? (dividedFrom === undefined ? undefined : THREAD_NEW));
+  const [openedFrom, setOpenedFrom] = useState<string | undefined>(undefined);
+  const showsEarlier = useRef(false);
   const position = useNativeState<string | null>(null);
 
   const runs = useMemo(
@@ -1753,10 +1742,10 @@ export function CatchUpCard(props: CatchUpCardProps) {
       threadRuns(
         messages,
         root,
-        [olderFrom, newFrom, opening].filter((lead) => lead !== undefined),
+        [olderFrom, newFrom, opening, openedFrom].filter((lead) => lead !== undefined),
         askingId,
       ),
-    [messages, root, olderFrom, newFrom, opening, askingId],
+    [messages, root, olderFrom, newFrom, opening, openedFrom, askingId],
   );
 
   const shown = useDeferredValue(
@@ -1782,6 +1771,20 @@ export function CatchUpCard(props: CatchUpCardProps) {
     return () => cancelAnimationFrame(frame);
   }, [opening, position]);
 
+  useEffect(() => {
+    if (!showsEarlier.current) return;
+    const lastEarlier = shown[shown.findIndex((run) => run[0]?.id === openedFrom) - 1]?.[0]?.id;
+
+    if (lastEarlier === undefined) return;
+
+    const frame = requestAnimationFrame(() => {
+      showsEarlier.current = false;
+      position.value = lastEarlier;
+    });
+
+    return () => cancelAnimationFrame(frame);
+  }, [shown, openedFrom, position]);
+
   const reported = useMemo(
     () =>
       scrollPosition(position, {
@@ -1798,7 +1801,10 @@ export function CatchUpCard(props: CatchUpCardProps) {
           bar={SCROLL_BAR.APART}
           modifiers={[
             scrollDismissesKeyboard("interactively"),
-            defaultScrollAnchorForRole(opening === undefined ? "bottom" : "top", "initialOffset"),
+            defaultScrollAnchorForRole(
+              opening === undefined && !opensAtNew ? "bottom" : "top",
+              "initialOffset",
+            ),
             defaultScrollAnchorForRole("bottom", "sizeChanges"),
             defaultScrollAnchorForRole("top", "alignment"),
             reported,
@@ -1818,15 +1824,28 @@ export function CatchUpCard(props: CatchUpCardProps) {
             {(openingEvents ?? []).map((event) => (
               <EventLine key={event.key} event={event} now={drawing.now} />
             ))}
+            {hasEarlierReplies(earlier) ? (
+              <HStack modifiers={[padding({ horizontal: SPACE.S4 })]}>
+                <EarlierRepliesRow
+                  earlier={{
+                    ...earlier,
+                    onOpen: () => {
+                      showsEarlier.current = true;
+                      setOpenedFrom(messages[0]?.id);
+                      earlier.onOpen();
+                    },
+                  }}
+                />
+              </HStack>
+            ) : null}
             <ThreadRunViews
               runs={shown}
               drawing={drawing}
               asking={undefined}
               replies={undefined}
-              earlier={earlier}
               older={older}
               root={root}
-              newFrom={newFrom}
+              newFrom={dividedFrom}
               onAskRun={undefined}
               onAskFrame={undefined}
               onOlderStanding={showOlder}

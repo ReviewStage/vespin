@@ -15,6 +15,7 @@ import {
   type FeedAgent,
   type FeedEntry,
   feedOrder,
+  inboxLineMessage,
 } from "./inbox-feed-model.js";
 import {
   AGENT_THREADS_WAITING_WORDS,
@@ -29,13 +30,12 @@ import {
   answerWords,
   INBOX_ASK,
   INBOX_FIELD,
-  INBOX_MESSAGE_AUTHOR,
   type InboxItem,
   type InboxMessage,
-  inboxThreadRunStart,
   openAskOf,
   recommendedLabels,
 } from "./inbox-wire.js";
+import { cardNewLineOf, splittingReadThrough } from "./new-line-model.js";
 import { UNSENT_SEND_KIND, type UnsentSendsSummary } from "./unsent-sends.js";
 import { countWords } from "./words.js";
 
@@ -113,14 +113,6 @@ export type CatchUpSend =
 
 type AnswerAsk = Extract<InboxKnownAsk, { type: typeof INBOX_ASK.ANSWER }>;
 
-function readersOwn(message: InboxMessage, readerId: string | undefined): boolean {
-  return (
-    readerId !== undefined &&
-    message.author === INBOX_MESSAGE_AUTHOR.MEMBER &&
-    message.member?.userId === readerId
-  );
-}
-
 function touched(draft: InboxDraft): boolean {
   return (
     draft.note.trim() !== "" ||
@@ -154,21 +146,29 @@ function recommendedValues(ask: AnswerAsk, draft: InboxDraft): InboxDraft {
   }, draft);
 }
 
-export function catchUpNewFrom(
-  item: Pick<InboxItem, "thread" | "unread" | "readThrough">,
+export interface CatchUpFold {
+  readonly from: string | undefined;
+  readonly newFrom: string | undefined;
+}
+
+export function catchUpFold(
+  { thread = [], unread, readThrough }: Pick<InboxItem, "thread" | "unread" | "readThrough">,
   readerId: string | undefined,
-): string | undefined {
-  if (item.unread !== true) return undefined;
-  const { readThrough } = item;
-  const thread = item.thread ?? [];
+  held?: string | undefined,
+): CatchUpFold {
+  const lines = thread.map((message) => inboxLineMessage(message, readerId));
+  const [root, ...replies] = lines;
 
-  const first = thread.find(
-    (message) =>
-      (readThrough === undefined || message.createdAt > readThrough) &&
-      !readersOwn(message, readerId),
-  );
+  const newFrom = cardNewLineOf({
+    root,
+    replies,
+    unread: unread === true,
+    readThrough: readThrough === undefined ? null : splittingReadThrough(lines, readThrough),
+  })?.id;
 
-  return first === undefined || first === inboxThreadRunStart(thread) ? undefined : first.id;
+  const starts = new Set([newFrom ?? lines.at(-1)?.id, openAskOf(thread)?.message.id, held]);
+
+  return { from: lines.find((line) => starts.has(line.id))?.id, newFrom };
 }
 
 function waitsOnReader(row: InboxRow, readerId: string | undefined, now: number): boolean {

@@ -9,9 +9,9 @@ import {
   catchUpDeck,
   catchUpDelivery,
   catchUpDraft,
+  catchUpFold,
   catchUpLeave,
   catchUpLeftWords,
-  catchUpNewFrom,
   catchUpOpenAsks,
   catchUpPressGate,
   catchUpRun,
@@ -23,7 +23,7 @@ import {
 import { DRAFTS_AND_SENT_WORDS } from "@repo/features/drafts-sent-model";
 import { inboxRowOf } from "@repo/features/inbox-digest";
 import type { InboxDraft } from "@repo/features/inbox-draft";
-import { agentFeedEntries, inboxLineMessage } from "@repo/features/inbox-feed-model";
+import { agentFeedEntries, earlierMessagesWords } from "@repo/features/inbox-feed-model";
 import {
   holderRepository,
   INBOX_READ_MARK,
@@ -35,7 +35,6 @@ import { iosAppRouteOf } from "@repo/features/ios-app-links";
 import { type ChatAskPlace, inboxThreadHref } from "@repo/features/ios-chat-ask-route";
 import type { LaterSubject } from "@repo/features/later-wire";
 import { LINK_DESTINATION, linkOf } from "@repo/features/link-grammar";
-import { cardNewLineOf, splittingReadThrough } from "@repo/features/new-line-model";
 import { selectAccountId } from "@repo/host/app-state-reads";
 import { APP_COMMAND, APP_SHORTCUTS } from "@repo/settings/shortcuts";
 import {
@@ -52,7 +51,6 @@ import {
   EmptyState,
   FacesAtRest,
   type FeedCardEarlier,
-  feedCardSlice,
   GLYPH,
   glyphSymbol,
   Screen,
@@ -219,6 +217,7 @@ function DeckThreadCard({
   const [own, setOwn] = useState(false);
   const [told, setTold] = useState(false);
   const [earlierOpen, setEarlierOpen] = useState(false);
+  const [shownFrom, setShownFrom] = useState<string | undefined>(undefined);
   const [composerFocused, setComposerFocused] = useState(false);
   const [dictating, setDictating] = useState(false);
   const [sentDraft, setSentDraft] = useState<InboxDraft | undefined>(undefined);
@@ -276,64 +275,28 @@ function DeckThreadCard({
   const sending = catchUpSend(messages, sentDraft ?? draft);
   const refusal = told && sending.kind === CATCH_UP_SEND.BLOCKED ? sending.words : undefined;
 
-  const [rootMessage, ...replyMessages] = messages;
-  const lineRoot = rootMessage === undefined ? undefined : inboxLineMessage(rootMessage, readerId);
-  const lineReplies = replyMessages.map((each) => inboxLineMessage(each, readerId));
+  const fold = catchUpFold(item, readerId, shownFrom);
 
-  const freshLine = cardNewLineOf({
-    root: lineRoot,
-    replies: lineReplies,
-    unread: isUnread(item),
-    readThrough:
-      item.readThrough === undefined
-        ? null
-        : splittingReadThrough(
-            lineRoot === undefined ? lineReplies : [lineRoot, ...lineReplies],
-            item.readThrough,
-          ),
-  });
+  if (listed.reading !== true && fold.from !== shownFrom) setShownFrom(fold.from);
 
-  const slice = feedCardSlice({
-    key: id,
-    ready: true,
-    root: lineRoot,
-    replies: replyMessages,
-    lineOf: (each) => inboxLineMessage(each, readerId),
-    lineNow: freshLine,
-    openAskId: openAskOf(messages)?.message.id,
-    earlierOpen,
-  });
+  const hiddenIds = new Set(
+    earlierOpen
+      ? []
+      : messages
+          .slice(
+            0,
+            messages.findIndex((each) => each.id === fold.from),
+          )
+          .map((each) => each.id),
+  );
 
-  const hiddenIds = new Set(replyMessages.slice(0, slice.skipped).map((each) => each.id));
+  const shownMessages = thread.messages.filter((message) => !hiddenIds.has(message.id));
+  const hidden = thread.messages.length - shownMessages.length;
+  const folded = hidden > 0;
 
-  const shownMessages =
-    hiddenIds.size === 0
-      ? thread.messages
-      : thread.messages.filter((message) => !hiddenIds.has(message.id));
-
-  const { older } = thread;
-
-  const earlier: FeedCardEarlier | undefined =
-    slice.skipped > 0
-      ? { count: slice.skipped, onOpen: () => setEarlierOpen(true) }
-      : older.load !== undefined || older.loading || older.failed
-        ? {
-            count: 1,
-            busy: older.loading,
-            failed: older.failed,
-            onOpen: () => {
-              setEarlierOpen(true);
-
-              if (older.failed) older.retry();
-              else older.load?.();
-            },
-          }
-        : undefined;
-
-  const freshNewFrom = catchUpNewFrom(item, readerId);
-
-  const newFrom =
-    freshNewFrom !== undefined && !hiddenIds.has(freshNewFrom) ? freshNewFrom : undefined;
+  const earlier: FeedCardEarlier | undefined = folded
+    ? { count: hidden, words: earlierMessagesWords(hidden), onOpen: () => setEarlierOpen(true) }
+    : undefined;
 
   if (thread.messages.length === 0) return null;
 
@@ -479,12 +442,12 @@ function DeckThreadCard({
         <CatchUpFace>
           <CatchUpCard
             title={thread.title}
-            opening={thread.opening}
+            opening={folded ? undefined : thread.opening}
             messages={shownMessages}
             replies={thread.replies}
             earlier={earlier}
-            newFrom={newFrom}
-            older={olderLine(thread.older, thread.carried)}
+            newFrom={fold.newFrom}
+            older={folded ? undefined : olderLine(thread.older, thread.carried)}
             foot={
               <DeckComposer
                 id={id}

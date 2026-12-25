@@ -435,6 +435,54 @@ tags: [inbox]
     timeout: 5000
 - takeScreenshot: catch-up-long-press-reactions
 
+- launchApp:
+    clearState: true
+    arguments:
+      fixture: inbox
+- extendedWaitUntil:
+    visible: "Chief of Staff|Weekly digest email"
+    timeout: 30000
+- runFlow:
+    file: subflows/open-link.yaml
+    env:
+      LINK: "vespin://inbox/catch-up?item=81e2a425-6d9f-4ab7-92df-000000000005"
+- extendedWaitUntil:
+    visible: "8 earlier messages"
+    timeout: 30000
+- waitForAnimationToEnd:
+    timeout: 5000
+- assertVisible: "Shipped. A withdrawn link.*"
+- assertVisible: ".*runs long on a phone.*"
+- assertNotVisible: "Good. Ship it like that."
+- assertNotVisible: "The expired-invite page needs words.*"
+- assertNotVisible: "New"
+- takeScreenshot: catch-up-new-messages
+- tapOn: "8 earlier messages"
+- extendedWaitUntil:
+    visible: "Good. Ship it like that."
+    timeout: 10000
+- waitForAnimationToEnd:
+    timeout: 5000
+- assertVisible: "New"
+- assertVisible: "Shipped. A withdrawn link.*"
+- assertNotVisible: "8 earlier messages"
+- takeScreenshot: catch-up-earlier-messages
+- swipe:
+    start: 50%, 30%
+    end: 50%, 70%
+- waitForAnimationToEnd:
+    timeout: 5000
+- assertVisible: "Withdrawn reads the same as used.*"
+- swipe:
+    start: 70%, 45%
+    end: 5%, 45%
+- extendedWaitUntil:
+    visible:
+      text: "Undo"
+      above:
+        id: "catch-up-deck"
+    timeout: 10000
+
 - runFlow:
     when:
       true: ${FLOATING_TABS != 'true'}

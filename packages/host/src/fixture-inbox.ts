@@ -904,47 +904,59 @@ const INVITES_ITEMS: readonly InboxItem[] = [
     ],
     { unread: true },
   ),
-  item(5, AGENT.INVITES, "expired-copy", "What the expired invite page says", [
-    agentSaid(
-      105,
-      2 * DAY,
-      "The expired-invite page needs words. Should it name who sent the invite?",
-      { type: INBOX_ASK.DECIDE, options: [{ label: "Name them" }, { label: "Don't" }], ...OPEN },
-    ),
-    adaSaid(106, 2 * DAY - 20 * MINUTE, "", {
-      ask: fixtureId(105),
-      reply: INBOX_REPLY.CHOSE,
-      choices: ["Name them"],
-    }),
-    agentSaid(
-      107,
-      2 * DAY - 30 * MINUTE,
-      'Done: "Maya\'s invite to Acme has expired." Should it offer to ask Maya for a new one?',
-    ),
-    adaSaid(
-      108,
-      DAY + 6 * HOUR,
-      "Yes, but only while Maya is still a member. Otherwise just say it expired.",
-    ),
-    agentSaid(
-      109,
-      DAY + 5 * HOUR,
-      'Makes sense. A removed sender reads as "This invite has expired" with no button.',
-    ),
-    adaSaid(110, DAY + 2 * HOUR, "And a withdrawn invite?"),
-    agentSaid(
-      111,
-      DAY + HOUR,
-      'Withdrawn reads the same as used: "This invite is no longer valid." Nothing names who withdrew it.',
-    ),
-    adaSaid(112, 5 * HOUR, "Good. Ship it like that."),
-    agentSaid(
-      113,
-      4 * HOUR,
-      "Last one: the button's label. I have **Ask Maya for a new invite**, which runs long on a phone.",
-      { type: INBOX_ASK.ANSWER, ...OPEN },
-    ),
-  ]),
+  item(
+    5,
+    AGENT.INVITES,
+    "expired-copy",
+    "What the expired invite page says",
+    [
+      agentSaid(
+        105,
+        2 * DAY,
+        "The expired-invite page needs words. Should it name who sent the invite?",
+        { type: INBOX_ASK.DECIDE, options: [{ label: "Name them" }, { label: "Don't" }], ...OPEN },
+      ),
+      adaSaid(106, 2 * DAY - 20 * MINUTE, "", {
+        ask: fixtureId(105),
+        reply: INBOX_REPLY.CHOSE,
+        choices: ["Name them"],
+      }),
+      agentSaid(
+        107,
+        2 * DAY - 30 * MINUTE,
+        'Done: "Maya\'s invite to Acme has expired." Should it offer to ask Maya for a new one?',
+      ),
+      adaSaid(
+        108,
+        DAY + 6 * HOUR,
+        "Yes, but only while Maya is still a member. Otherwise just say it expired.",
+      ),
+      agentSaid(
+        109,
+        DAY + 5 * HOUR,
+        'Makes sense. A removed sender reads as "This invite has expired" with no button.',
+      ),
+      adaSaid(110, DAY + 2 * HOUR, "And a withdrawn invite?"),
+      agentSaid(
+        111,
+        DAY + HOUR,
+        'Withdrawn reads the same as used: "This invite is no longer valid." Nothing names who withdrew it.',
+      ),
+      adaSaid(112, 5 * HOUR, "Good. Ship it like that."),
+      agentSaid(
+        119,
+        4 * HOUR + 10 * MINUTE,
+        "Shipped. A withdrawn link and a used one now open the same page.",
+      ),
+      agentSaid(
+        113,
+        4 * HOUR,
+        "Last one: the button's label. I have **Ask Maya for a new invite**, which runs long on a phone.",
+        { type: INBOX_ASK.ANSWER, ...OPEN },
+      ),
+    ],
+    { unread: true, readThrough: LANDED - 5 * HOUR },
+  ),
   item(
     10,
     AGENT.INVITES,

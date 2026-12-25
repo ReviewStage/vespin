@@ -9,8 +9,8 @@ import {
   catchUpDelivery,
   catchUpDeliveryWords,
   catchUpDraft,
+  catchUpFold,
   catchUpLeave,
-  catchUpNewFrom,
   catchUpPressGate,
   catchUpRun,
   catchUpSend,
@@ -26,7 +26,6 @@ import type { InboxKnownAsk } from "./inbox-list-model.js";
 import {
   INBOX_ASK,
   INBOX_ASK_STATUS,
-  INBOX_BOUNDS,
   INBOX_FIELD,
   INBOX_MESSAGE_AUTHOR,
   INBOX_REPLY,
@@ -49,25 +48,55 @@ const said = (id: string, createdAt: number, userId?: string): InboxMessage =>
         createdAt,
       };
 
-describe("catchUpNewFrom", () => {
-  const thread = [said("asked", 10), said("mine", 30, READER), said("answered", 40)];
+describe("catchUpFold", () => {
+  const thread = [
+    said("opened", 10),
+    said("mine", 20, READER),
+    said("answered", 30),
+    said("followed", 40),
+  ];
 
-  it("marks the first message after the read mark that the reader did not write", () => {
-    expect(catchUpNewFrom({ thread, unread: true, readThrough: 20 }, READER)).toBe("answered");
+  it("starts the card at the first new message, leaving out the first of the thread", () => {
+    expect(catchUpFold({ thread, unread: true, readThrough: 20 }, READER)).toEqual({
+      from: "answered",
+      newFrom: "answered",
+    });
   });
 
-  it("marks nothing on a thread already read", () => {
-    expect(catchUpNewFrom({ thread, unread: false, readThrough: 20 }, READER)).toBeUndefined();
+  it("starts a thread nobody has read at its first message", () => {
+    const unread = [said("opened", 10), said("followed", 20)];
+
+    expect(catchUpFold({ thread: unread, unread: true }, READER)).toEqual({
+      from: "opened",
+      newFrom: "opened",
+    });
   });
 
-  it("marks nothing where the first unread may lie in the messages left out before the newest", () => {
-    const newest = Array.from({ length: INBOX_BOUNDS.MAX_MESSAGES_READ }, (_, at) =>
-      said(`newest-${at}`, 100 + at),
+  it("starts a read thread at its newest message", () => {
+    expect(catchUpFold({ thread, unread: false, readThrough: 40 }, READER)).toEqual({
+      from: "followed",
+      newFrom: undefined,
+    });
+  });
+
+  it("keeps the open ask on the card where it was read before the new messages", () => {
+    const asked: InboxMessage = {
+      ...said("asked", 25),
+      ask: { type: INBOX_ASK.ANSWER, status: INBOX_ASK_STATUS.OPEN },
+    };
+
+    const held = [said("opened", 10), asked, said("followed", 40)];
+
+    expect(catchUpFold({ thread: held, unread: true, readThrough: 30 }, READER)).toEqual({
+      from: "asked",
+      newFrom: "followed",
+    });
+  });
+
+  it("folds nothing already on the card once the thread is read", () => {
+    expect(catchUpFold({ thread, unread: false, readThrough: 40 }, READER, "answered").from).toBe(
+      "answered",
     );
-
-    const long = [said("opened", 0), ...newest];
-
-    expect(catchUpNewFrom({ thread: long, unread: true, readThrough: 50 }, READER)).toBeUndefined();
   });
 });
 
