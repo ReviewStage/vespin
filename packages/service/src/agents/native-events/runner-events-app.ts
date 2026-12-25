@@ -590,6 +590,9 @@ function landWrite(
       );
     case NATIVE_WRITE.PLAN_STATUS: {
       const ownKey = applying.payer === AGENT_PAYER.API_KEY;
+
+      if (ownKey && write.status === PROVIDER_KEY_STATUS.INVALID) return Effect.void;
+
       const { subscriptionId } = applying;
 
       const row = ownKey

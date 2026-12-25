@@ -498,7 +498,7 @@ it.layer(getTestDB())("the provider keys route", (it) => {
   );
 
   it.effect(
-    "a key its provider answers with a bare 403 is still kept: OpenAI and Gemini say it is invalid, Anthropic and Cursor leave it unverified",
+    "a key its provider refuses is rejected as invalid, counted, never logged, and nothing is kept, while a bare 403 from Anthropic leaves the key unverified",
     () =>
       Effect.gen(function* () {
         const googleKey = `${"AIza"}${"0".repeat(31)}rfsd`;
@@ -506,32 +506,46 @@ it.layer(getTestDB())("the provider keys route", (it) => {
         const refusing: ProviderAnswers = new Map([
           [KEY.ANTHROPIC, HTTP_STATUS.FORBIDDEN],
           [KEY.OPENAI, HTTP_STATUS.FORBIDDEN],
-          [KEY.CURSOR, HTTP_STATUS.FORBIDDEN],
+          [KEY.CURSOR, HTTP_STATUS.UNAUTHORIZED],
           [googleKey, HTTP_STATUS.FORBIDDEN],
         ]);
 
-        const { owner, ask, checks } = yield* openAccounts({
+        const { owner, ask, checks, logged } = yield* openAccounts({
           ring: KEK.ONE,
           provider: refusing,
           fast: new Map([[KEY.ANTHROPIC, jsonResponse({}, HTTP_STATUS.FORBIDDEN)]]),
         });
 
-        const saves = [
-          [PROVIDER_KEY_PROVIDER.ANTHROPIC, KEY.ANTHROPIC, PROVIDER_KEY_STATUS.UNVERIFIED],
-          [PROVIDER_KEY_PROVIDER.OPENAI, KEY.OPENAI, PROVIDER_KEY_STATUS.INVALID],
-          [PROVIDER_KEY_PROVIDER.CURSOR, KEY.CURSOR, PROVIDER_KEY_STATUS.UNVERIFIED],
-          [PROVIDER_KEY_PROVIDER.GOOGLE, googleKey, PROVIDER_KEY_STATUS.INVALID],
+        const unnamed = keysOf(
+          yield* ask(save(owner, PROVIDER_KEY_PROVIDER.ANTHROPIC, KEY.ANTHROPIC)),
+        );
+
+        assert.equal(unnamed.rejected, undefined);
+        assert.deepEqual(
+          unnamed.keys.map((kept) => kept.status),
+          [PROVIDER_KEY_STATUS.UNVERIFIED],
+        );
+
+        const refusedSaves = [
+          [PROVIDER_KEY_PROVIDER.OPENAI, KEY.OPENAI],
+          [PROVIDER_KEY_PROVIDER.CURSOR, KEY.CURSOR],
+          [PROVIDER_KEY_PROVIDER.GOOGLE, googleKey],
         ] as const;
 
-        for (const [provider, key, stands] of saves) {
-          const saved = keysOf(yield* ask(save(owner, provider, key)));
+        for (const [provider, key] of refusedSaves) {
+          const answered = keysOf(yield* ask(save(owner, provider, key)));
 
-          assert.equal(saved.rejected, undefined, provider);
           assert.deepEqual(
-            saved.keys.filter((kept) => kept.provider === provider).map((kept) => kept.status),
-            [stands],
+            answered,
+            { ...unnamed, rejected: PROVIDER_KEY_REJECTION.INVALID },
             provider,
           );
+          assert.deepEqual(countedRejections(owner).at(-1), {
+            provider,
+            kind: PROVIDER_KEY_KIND.API_KEY,
+            rejection: PROVIDER_KEY_REJECTION.INVALID,
+          });
+          assert.ok(logged.every((line) => !line.includes(key)));
         }
 
         assert.deepEqual(
@@ -543,18 +557,6 @@ it.layer(getTestDB())("the provider keys route", (it) => {
   );
 
   it.effect.each([
-    {
-      status: 401,
-      type: "authentication_error",
-      message: "invalid x-api-key",
-      stands: PROVIDER_KEY_STATUS.INVALID,
-    },
-    {
-      status: 403,
-      type: "permission_error",
-      message: "Your API key does not have permission to use the specified resource.",
-      stands: PROVIDER_KEY_STATUS.INVALID,
-    },
     {
       status: 402,
       type: "billing_error",
@@ -594,6 +596,29 @@ it.layer(getTestDB())("the provider keys route", (it) => {
           [stands],
         );
       }),
+  );
+
+  it.effect("a refused replacement leaves the saved key as it stood", () =>
+    Effect.gen(function* () {
+      const replacement = "sk-proj-refused-key-00000000000000000refd";
+      const { owner, ask } = yield* openAccounts({ ring: KEK.ONE });
+      const saved = keysOf(yield* ask(save(owner, PROVIDER_KEY_PROVIDER.OPENAI, KEY.OPENAI)));
+
+      const answered = keysOf(
+        yield* ask(
+          request(owner, {
+            method: "PUT",
+            body: {
+              provider: PROVIDER_KEY_PROVIDER.OPENAI,
+              key: replacement,
+              subscriptionId: saved.keys[0]?.id ?? "",
+            },
+          }),
+        ),
+      );
+
+      assert.deepEqual(answered, { ...saved, rejected: PROVIDER_KEY_REJECTION.INVALID });
+    }),
   );
 
   it.effect(

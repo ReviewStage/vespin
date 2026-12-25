@@ -60,11 +60,10 @@ import {
 import { createRateBrake } from "../http/rate-brake.js";
 import { settleProviderKeyAsks } from "../inbox/setup-asks.js";
 import { accountMiddleware, hosted, keyRingMiddleware } from "../orpc/base.js";
-import { cursorPlanRequired } from "../providers/cursor-models.js";
 import {
-  checkProviderKey,
   providerKeyHint,
   spelledForOther,
+  validateProviderApiKey,
 } from "../providers/provider-key-check.js";
 import {
   chatGptSigningKeys,
@@ -459,10 +458,15 @@ export function providerKeysProcedures(seams: ProviderKeysProcedureSeams) {
         });
       }
 
-      const planRequired =
-        provider === PROVIDER_KEY_PROVIDER.CURSOR && (yield* cursorPlanRequired(key));
+      const checked = baseUrl === null ? yield* validateProviderApiKey(provider, key) : {};
 
-      const checked = baseUrl === null ? yield* checkProviderKey(provider, key) : {};
+      if (checked.refused === PROVIDER_KEY_STATUS.INVALID) {
+        return yield* rejectedKey(reader, {
+          provider,
+          kind,
+          rejection: PROVIDER_KEY_REJECTION.INVALID,
+        });
+      }
 
       const sealed = sealProviderKey(ring, { userId, provider, kind }, key);
       const now = yield* DateTime.nowAsDate;
@@ -482,7 +486,7 @@ export function providerKeysProcedures(seams: ProviderKeysProcedureSeams) {
               ? undefined
               : { subscriptionId: input.subscriptionId }),
             baseUrl,
-            status: planRequired ? PROVIDER_KEY_STATUS.INELIGIBLE : checked.refused,
+            status: checked.refused,
           },
         }),
       );

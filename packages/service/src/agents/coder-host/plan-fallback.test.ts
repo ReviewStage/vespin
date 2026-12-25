@@ -768,7 +768,7 @@ const GOOGLE_REFUSALS = [
     code: "permission_denied",
     detail:
       '{"error":{"code":"permission_denied","message":"Your API key lacks permission for this resource, or your project is restricted or requires verification or billing changes."}}',
-    stored: [PROVIDER_KEY_STATUS.INVALID, undefined],
+    stored: [PROVIDER_KEY_STATUS.UNVERIFIED, undefined],
   },
 ] as const;
 
