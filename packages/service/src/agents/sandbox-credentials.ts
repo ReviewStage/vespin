@@ -71,21 +71,31 @@ export const credentialsCleared = (api: SandboxService, place: SandboxRunning) =
     { discard: true },
   );
 
-const sealLiftLogged = (api: SandboxService, place: SandboxRunning, ask: CommandAsk) =>
-  api.run(place, ask).pipe(
-    Effect.flatMap((ran) =>
-      ran.exitCode === 0
-        ? Effect.void
-        : Effect.logWarning(
+const sealLifted = (api: SandboxService, place: SandboxRunning, ask: CommandAsk) =>
+  Effect.flatMap(api.run(place, ask), (ran) =>
+    ran.exitCode === 0
+      ? Effect.void
+      : Effect.andThen(
+          Effect.logWarning(
             `${SEAL_NOT_LIFTED}: exit ${ran.exitCode}, stderr: ${scrubbedOutput(ran.stderr).slice(-CLEAR_STDERR_CHARS)}`,
           ),
-    ),
-    Effect.catch((failure) => Effect.logWarning(`${SEAL_NOT_LIFTED}: ${failure._tag}`)),
+          Effect.fail(new SandboxUnavailable({ retryable: true, detail: SEAL_NOT_LIFTED })),
+        ),
+  );
+
+export const credentialsUnsealedOrFailed = (api: SandboxService, place: SandboxRunning) =>
+  Effect.forEach(
+    inBothHomes(SEAL_LIFTED, SEAL_LIFT_MARK, []),
+    (ask) => sealLifted(api, place, ask),
+    { discard: true },
   );
 
 export const credentialsUnsealed = (api: SandboxService, place: SandboxRunning) =>
   Effect.forEach(
     inBothHomes(SEAL_LIFTED, SEAL_LIFT_MARK, []),
-    (ask) => sealLiftLogged(api, place, ask),
+    (ask) =>
+      sealLifted(api, place, ask).pipe(
+        Effect.catch((failure) => Effect.logWarning(`${SEAL_NOT_LIFTED}: ${failure._tag}`)),
+      ),
     { discard: true },
   );

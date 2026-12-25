@@ -394,11 +394,7 @@ export const pausedRunnerRetired = <A, E, R>(
         const own = record?.sandboxName === sandboxName ? record : undefined;
         const done = yield* killed(own?.commandId ?? undefined);
 
-        if (done !== undefined && own !== undefined) {
-          yield* forgetAgentRunnerRecord(userId, sessionId, sandboxName);
-        }
-
-        return done;
+        return done === undefined ? undefined : { done, own };
       }),
     (retired, exit) =>
       Option.isNone(retired) ||
@@ -409,7 +405,15 @@ export const pausedRunnerRetired = <A, E, R>(
             Effect.tapError(logStoreFailure),
             Effect.ignore,
           ),
-  ).pipe(Effect.withSpan("web/pausedRunnerRetired"));
+  ).pipe(
+    Effect.tap((retired) =>
+      retired?.own === undefined
+        ? Effect.void
+        : forgetAgentRunnerRecord(userId, sessionId, sandboxName),
+    ),
+    Effect.map((retired) => retired?.done),
+    Effect.withSpan("web/pausedRunnerRetired"),
+  );
 };
 
 const settledStopped = (sessionId: string) =>

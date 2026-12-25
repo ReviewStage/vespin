@@ -34,7 +34,11 @@ const TEMP_MARK = {
   THAW: "temp-thawed",
 } as const;
 
-const BOUND = { ARCHIVE: Duration.minutes(3), DROP: Duration.seconds(30) } as const;
+const BOUND = {
+  PACK: Duration.seconds(90),
+  UNPACK: Duration.minutes(3),
+  DROP: Duration.seconds(30),
+} as const;
 
 const FAILED = {
   [TEMP_MARK.PACK]: "the sandbox's /tmp could not be packed",
@@ -102,12 +106,12 @@ export const tempPacked = (api: SandboxService, place: SandboxRunning) =>
     place,
     TEMP_MARK.PACK,
     PACK_SCRIPT,
-    BOUND.ARCHIVE,
+    BOUND.PACK,
     NOT_THE_AGENTS.map((name) => `--exclude=./${name}`),
   );
 
 export const tempUnpacked = (api: SandboxService, place: SandboxRunning) =>
-  ranAsRoot(api, place, TEMP_MARK.UNPACK, UNPACK_SCRIPT, BOUND.ARCHIVE);
+  ranAsRoot(api, place, TEMP_MARK.UNPACK, UNPACK_SCRIPT, BOUND.UNPACK);
 
 export const tempDropped = (api: SandboxService, place: SandboxRunning) =>
   ranAsRoot(api, place, TEMP_MARK.DROP, DROP_SCRIPT, BOUND.DROP);
