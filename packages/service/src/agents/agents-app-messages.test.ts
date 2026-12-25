@@ -2432,7 +2432,7 @@ it.layer(SUITE)("messaging a coding agent", (it) => {
             text,
             blocks?.includes("(edited)"),
           ]),
-          [["C0001", "1700000000.000200", "[Picture 1] Send the invites Monday.", false]],
+          [["C0001", "1700000000.000200", "Send the invites Monday.", false]],
         );
       }),
   );
