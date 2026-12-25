@@ -29,6 +29,7 @@ import {
   Inline,
   type MetricChange,
   RetryButton,
+  RollingNumber,
   SETTINGS_SECTION_FRAME,
   SettingsBlock,
   SettingsSection,
@@ -36,7 +37,7 @@ import {
 import { TREND_DIRECTION, trendDirection } from "@repo/ui/admin-format";
 import { ReplayPrivate } from "@repo/ui/session-replay-marks";
 import { useQuery } from "@tanstack/react-query";
-import { type ReactNode, useState } from "react";
+import { type ReactNode, useRef, useState } from "react";
 import { billingActivityQuery, billingTokensQuery } from "../billing.js";
 import { ReadFailed } from "./marks.js";
 import { SECTION, settingsSectionHead } from "./settings-sections.js";
@@ -95,7 +96,7 @@ const WORDS = {
   TOKENS_READ_FAILED: "Couldn't load usage.",
   NO_INPUT: "No input tokens",
   UNKNOWN: "—",
-  against: (days: number) => `vs prior ${days} days`,
+  against: (days: number) => `vs ${days} days before`,
   cached: (cached: number, input: number) =>
     `${formatCompact(cached)} of ${formatCompact(input)} input tokens`,
 } as const;
@@ -262,25 +263,29 @@ const OVERVIEW_METRICS: readonly OverviewMetric[] = [
   },
 ];
 
-function changeWords(
+interface WordsAround {
+  readonly before: string;
+  readonly after: string;
+}
+
+function wordsAround(
   { format, formatMove }: OverviewMetric,
   recent: number | null | undefined,
   prior: number | null | undefined,
-): string {
-  const value = format(recent ?? null);
-
-  if (recent === undefined || recent === null || prior === undefined || prior === null) {
-    return value;
-  }
+): WordsAround {
+  if (recent == null || prior == null) return { before: "", after: "" };
 
   const direction = trendDirection({ recent, prior });
 
-  if (direction === TREND_DIRECTION.FLAT) return `Flat at ${value}`;
+  if (direction === TREND_DIRECTION.FLAT) return { before: "Flat at ", after: "" };
 
   const move = formatMove(recent, prior);
   const way = direction === TREND_DIRECTION.UP ? "Up" : "Down";
 
-  return `${way}${move === undefined ? "" : ` ${move}`} to ${value} from ${format(prior)}`;
+  return {
+    before: `${way}${move === undefined ? "" : ` ${move}`} to `,
+    after: ` from ${format(prior)}`,
+  };
 }
 
 function changeTone(
@@ -322,13 +327,21 @@ function metricChange(metric: OverviewMetric, overview: Overview | undefined): M
     metric.ofActivity && providerFiltered ? WORDS.ALL_PROVIDERS_SCOPE : undefined,
   ].filter((note) => note !== undefined);
 
+  const value = metric.format(recent ?? null);
+  const { before: lead, after } = wordsAround(metric, recent, prior);
+  const rest = notes.length === 0 ? after : `${after}\n${notes.join(" · ")}`;
+
   return {
     label,
     hint,
-    change: [
-      changeWords(metric, recent, prior),
-      ...(notes.length === 0 ? [] : [notes.join(" · ")]),
-    ].join("\n"),
+    change: (
+      <>
+        {lead}
+        {recent == null ? value : <RollingNumber value={recent} text={value} />}
+        {rest}
+      </>
+    ),
+    changeTitle: `${lead}${value}${rest}`,
     tone: changeTone(metric, recent, prior),
     direction: changeDirection(recent, prior),
     action:
@@ -346,6 +359,14 @@ function comparisonWords({ range, figures }: PriorFigures): string {
     : WORDS.against(rangeLength(range));
 }
 
+function useLastSettled(overview: Overview | undefined): Overview | undefined {
+  const last = useRef(overview);
+
+  if (overview !== undefined) last.current = overview;
+
+  return last.current;
+}
+
 function OverviewSummary({
   range,
   overview,
@@ -353,18 +374,23 @@ function OverviewSummary({
   range: DayRange;
   overview: Overview | undefined;
 }): React.JSX.Element {
+  const shown = useLastSettled(overview);
+
   return (
-    <ReplayPrivate>
-      <ChangeSummary
-        className="max-w-none"
-        period={
-          overview === undefined
-            ? WORDS.against(rangeLength(range))
-            : comparisonWords(overview.prior)
-        }
-        changes={OVERVIEW_METRICS.map((metric) => metricChange(metric, overview))}
-      />
-    </ReplayPrivate>
+    <div
+      className="transition-opacity aria-busy:opacity-disabled"
+      aria-busy={overview === undefined && shown !== undefined}
+    >
+      <ReplayPrivate>
+        <ChangeSummary
+          className="max-w-none"
+          period={
+            shown === undefined ? WORDS.against(rangeLength(range)) : comparisonWords(shown.prior)
+          }
+          changes={OVERVIEW_METRICS.map((metric) => metricChange(metric, shown))}
+        />
+      </ReplayPrivate>
+    </div>
   );
 }
 

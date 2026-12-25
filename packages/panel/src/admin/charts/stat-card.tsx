@@ -75,7 +75,11 @@ export function MetricCard({
         </Text>
         <Stack gap={GAP.TIGHT}>
           {children}
-          {hint === undefined ? null : <Text tone={TEXT_TONE.MUTED}>{hint}</Text>}
+          {hint === undefined ? null : (
+            <Text as={TEXT_ELEMENT.DIV} tone={TEXT_TONE.MUTED}>
+              {hint}
+            </Text>
+          )}
         </Stack>
       </Stack>
     </MetricFrame>

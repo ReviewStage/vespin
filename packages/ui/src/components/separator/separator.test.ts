@@ -6,6 +6,7 @@ import { expect, test } from "vitest";
 import { DocumentRule } from "../document-rule/document-rule.js";
 import { FormatToolbar } from "../format-toolbar/format-toolbar.js";
 import { LabeledRule } from "../labeled-rule/labeled-rule.js";
+import { SEPARATOR_ORIENTATION, Separator } from "./separator.js";
 
 function drawn(element: React.JSX.Element): Element[] {
   const host = document.createElement("div");
@@ -14,21 +15,40 @@ function drawn(element: React.JSX.Element): Element[] {
   return [...host.querySelectorAll("hr, [role=separator]")];
 }
 
-test("each rule is a separator that says which way it runs, and takes no focus", () => {
-  const document = drawn(createElement(DocumentRule));
-  const labeled = drawn(createElement(LabeledRule, null, "Today"));
+test("purely visual separators default to role=none and opt into role=separator when decorative is false", () => {
+  const defaultSep = drawn(createElement(Separator));
+
+  const semanticVertical = drawn(
+    createElement(Separator, {
+      orientation: SEPARATOR_ORIENTATION.VERTICAL,
+      decorative: false,
+    }),
+  );
+
+  const defaultDoc = drawn(createElement(DocumentRule));
+  const semanticDoc = drawn(createElement(DocumentRule, { decorative: false }));
   const toolbar = drawn(createElement(FormatToolbar, { marks: [], onMark: () => {} }));
+  const labeled = drawn(createElement(LabeledRule, null, "Today"));
 
-  const ways = (rules: Element[]) => rules.map((rule) => rule.getAttribute("aria-orientation"));
-
-  expect(ways(document)).toEqual(["horizontal"]);
-  expect(ways(labeled)).toEqual(["horizontal"]);
-  expect(ways(toolbar)).toEqual(["vertical"]);
-
-  for (const rule of [...document, ...labeled, ...toolbar]) {
+  for (const rule of [...defaultSep, ...defaultDoc, ...toolbar]) {
+    expect(rule.getAttribute("role")).toBe("none");
+    expect(rule.hasAttribute("aria-orientation")).toBe(false);
     expect(rule.hasAttribute("aria-hidden")).toBe(false);
     expect(rule.hasAttribute("tabindex")).toBe(false);
   }
+
+  expect(
+    semanticVertical.map((rule) => [
+      rule.getAttribute("role"),
+      rule.getAttribute("aria-orientation"),
+    ]),
+  ).toEqual([["separator", "vertical"]]);
+  expect(
+    semanticDoc.map((rule) => [rule.getAttribute("role"), rule.getAttribute("aria-orientation")]),
+  ).toEqual([["separator", "horizontal"]]);
+  expect(
+    labeled.map((rule) => [rule.getAttribute("role"), rule.getAttribute("aria-orientation")]),
+  ).toEqual([["separator", "horizontal"]]);
 });
 
 test("a labeled rule is named by its label", () => {

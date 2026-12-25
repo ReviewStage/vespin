@@ -64,6 +64,19 @@ afterEach(() => {
   document.body.innerHTML = "";
 });
 
+function wordsRead(container: HTMLElement): string {
+  const copy = document.createElement("div");
+  copy.innerHTML = container.innerHTML;
+
+  for (const drawn of copy.querySelectorAll('[aria-hidden="true"]')) drawn.remove();
+
+  return copy.textContent;
+}
+
+function sentence(mark: Element): string {
+  return mark.parentElement === null ? "" : wordsRead(mark.parentElement);
+}
+
 function tokensAnswer(
   from: string,
   to: string,
@@ -423,7 +436,7 @@ test("filters Overview, caption, and Breakdown by provider and resets empty filt
   await vi.waitFor(() => {
     expect(container.textContent).toContain("10K");
     expect(container.querySelector('button[aria-label="Provider: OpenAI"]')).not.toBeNull();
-    expect(container.textContent).toContain("15\nAll providers");
+    expect(wordsRead(container)).toContain("15\nAll providers");
     expect(container.textContent).toContain("GPT 6 Astra");
     expect(container.textContent).not.toContain("Opus 5.5");
   });
@@ -653,17 +666,17 @@ test("compares each figure with the days before, in its own unit from a zero bas
 
   await vi.waitFor(() => {
     expect(container.textContent).toContain("~$1.20");
-    expect(container.textContent).toContain("vs prior 30 days");
-    expect(container.textContent).toContain("Up to ~$1.20 from ~$0.00");
-    expect(container.textContent).toContain("Up to 5 h from 0 h");
-    expect(container.textContent).toContain("Down 25% to 15 from 20");
+    expect(wordsRead(container)).toContain("vs 30 days before");
+    expect(wordsRead(container)).toContain("Up to ~$1.20 from ~$0.00");
+    expect(wordsRead(container)).toContain("Up to 5 h from 0 h");
+    expect(wordsRead(container)).toContain("Down 25% to 15 from 20");
   });
 
   const risen = [...container.querySelectorAll('[data-tone="good"]')];
-  expect(risen.map((mark) => mark.parentElement?.textContent)).toEqual(["Up 40% to 7 from 5"]);
+  expect(risen.map((mark) => sentence(mark))).toEqual(["Up 40% to 7 from 5"]);
 
   const neutralUp = [...container.querySelectorAll('[data-tone="neutral"][data-direction="up"]')];
-  expect(neutralUp.map((mark) => mark.parentElement?.textContent)).toEqual([
+  expect(neutralUp.map((mark) => sentence(mark))).toEqual([
     "Up to 60K from 0",
     "Up to ~$1.20 from ~$0.00",
     "Up to 5 h from 0 h",
@@ -677,22 +690,18 @@ test("compares each figure with the days before, in its own unit from a zero bas
     ...container.querySelectorAll('[data-tone="neutral"][data-direction="down"]'),
   ];
 
-  expect(neutralDown.map((mark) => mark.parentElement?.textContent)).toEqual([
-    "Down 25% to 15 from 20",
-  ]);
+  expect(neutralDown.map((mark) => sentence(mark))).toEqual(["Down 25% to 15 from 20"]);
   expect(neutralDown[0]?.querySelector("path")?.getAttribute("d")).toBe("M6 2.5v7M3 6.5l3 3 3-3");
 
   const neutralFlat = [
     ...container.querySelectorAll('[data-tone="neutral"][data-direction="flat"]'),
   ];
 
-  expect(neutralFlat.map((mark) => mark.parentElement?.textContent)).toEqual([
-    "50%\n24K of 48K input tokens",
-  ]);
+  expect(neutralFlat.map((mark) => sentence(mark))).toEqual(["50%\n24K of 48K input tokens"]);
   expect(neutralFlat[0]?.querySelector("path")?.getAttribute("d")).toBe("M3 6h6");
 
   expect(container.textContent).not.toContain("1,200,000");
-  expect(container.textContent).not.toContain("+300");
+  expect(wordsRead(container)).not.toContain("+300");
 });
 
 test("an unread activity figure is retried from its own row", async () => {
@@ -742,24 +751,31 @@ test("an unread activity figure is retried from its own row", async () => {
 
   act(() => retry?.click());
 
-  await vi.waitFor(() => expect(container.textContent).toContain("Pull requests merged7"));
+  await vi.waitFor(() => expect(wordsRead(container)).toContain("Pull requests merged7"));
 });
 
-test("switching between members does not flash a false empty state while loading", async () => {
-  let resolveTheo: ((answer: FakeActAnswer) => void) | undefined;
+test("switching between members holds the last figures, busy, and flashes no false empty state while loading", async () => {
+  let answerTheo: () => void = () => undefined;
+  let theoAsked = false;
+
+  const theoHeld = new Promise<void>((resolve) => {
+    answerTheo = resolve;
+  });
 
   fakeActs({
     act: (request: AnyAct): Promise<FakeActAnswer> => {
       if (request.kind === ACT_KIND.WORKSPACE_BILLING_TOKENS) {
         const { from = "2026-11-01", to = "2026-11-30", userId } = request.payload;
 
+        const answer = { status: FAKE_ANSWER.DONE, value: tokensAnswer(from, to, userId) } as const;
+
         if (userId === "user-theo") {
-          return new Promise<FakeActAnswer>((resolve) => {
-            resolveTheo = resolve;
-          });
+          theoAsked = true;
+
+          return theoHeld.then(() => answer);
         }
 
-        return Promise.resolve({ status: FAKE_ANSWER.DONE, value: tokensAnswer(from, to, userId) });
+        return Promise.resolve(answer);
       }
 
       if (request.kind === ACT_KIND.WORKSPACE_BILLING_ACTIVITY) {
@@ -828,21 +844,20 @@ test("switching between members does not flash a false empty state while loading
   act(() => theoOption?.click());
 
   await vi.waitFor(() => {
-    expect(resolveTheo).toBeDefined();
+    expect(theoAsked).toBe(true);
   });
 
   expect(container.textContent).not.toContain("No usage for Theo Lindqvist");
+  expect(container.querySelector('[aria-busy="true"]')?.textContent).toContain("50K");
 
-  act(() =>
-    resolveTheo?.({
-      status: FAKE_ANSWER.DONE,
-      value: tokensAnswer("2026-11-01", "2026-11-30", "user-theo"),
-    }),
-  );
+  act(() => answerTheo());
 
   await vi.waitFor(() => {
     expect(container.textContent).toContain("GPT 6 Astra");
+    expect(container.querySelector('[aria-busy="true"]')).toBeNull();
   });
+  expect(container.textContent).toContain("10K");
+  expect(container.textContent).not.toContain("50K");
 });
 
 test("formatUsdTick distinguishes cent-scale values from zero", () => {

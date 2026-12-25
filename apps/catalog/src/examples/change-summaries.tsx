@@ -2,7 +2,7 @@ import { ChangeSummary, type MetricChange, RetryButton } from "@repo/ui";
 import type { Example } from "../example";
 import { CatalogSection } from "../section";
 
-const PERIOD = "vs prior 30 days";
+const PERIOD = "vs 30 days before";
 
 const CHANGES: readonly MetricChange[] = [
   { label: "Tokens", change: "Up 20% to 80.3M from 67M", direction: "up" },

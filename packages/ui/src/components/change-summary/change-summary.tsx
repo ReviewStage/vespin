@@ -5,7 +5,8 @@ import { Skeleton } from "../skeleton/skeleton.js";
 export type MetricChange = {
   label: string;
   hint?: string | undefined;
-  change: string | undefined;
+  change: ReactNode;
+  changeTitle?: string | undefined;
   tone?: "good" | "bad" | "neutral" | undefined;
   direction?: "up" | "down" | "flat" | undefined;
   action?: ReactNode;
@@ -34,65 +35,63 @@ export function ChangeSummary({
 }: ChangeSummaryProps): React.JSX.Element {
   return (
     <section className={["ui-cs", className].filter(Boolean).join(" ")} aria-label={title}>
-      <header className="ui-cs__head">
-        <span className="ui-cs__title">
-          <span className="ui-cs__icon">{icon ?? <ChangesIcon />}</span>
-          <span className="ui-cs__title-text" dir="auto" title={title}>
-            {title}
+      <EdgeClip layout={EDGE_CLIP_LAYOUT.BLOCK}>
+        <header className="ui-cs__head">
+          <span className="ui-cs__title">
+            <span className="ui-cs__icon">{icon ?? <ChangesIcon />}</span>
+            <span className="ui-cs__title-text" dir="auto" title={title}>
+              {title}
+            </span>
           </span>
-        </span>
-        {period && (
-          <span className="ui-cs__period" dir="auto" title={period}>
-            {period}
-          </span>
-        )}
-      </header>
-      {changes.length > 0 && (
-        <div className="ui-cs__card">
-          <EdgeClip layout={EDGE_CLIP_LAYOUT.BLOCK}>
-            <dl className="ui-cs__rows">
-              {changes.map((c, i) => {
-                const tone = c.tone === "good" || c.tone === "bad" ? c.tone : "neutral";
-                const direction = c.direction ?? DEFAULT_DIRECTION[tone];
+          {period && (
+            <span className="ui-cs__period" dir="auto" title={period}>
+              {period}
+            </span>
+          )}
+        </header>
+        {changes.length > 0 && (
+          <dl className="ui-cs__rows">
+            {changes.map((c, i) => {
+              const tone = c.tone === "good" || c.tone === "bad" ? c.tone : "neutral";
+              const direction = c.direction ?? DEFAULT_DIRECTION[tone];
 
-                return (
-                  <div
-                    key={c.label}
-                    className="ui-cs__row"
-                    style={{ animationDelay: `${120 + Math.min(i, 12) * 70}ms` }}
-                  >
-                    <dt className="ui-cs__label" dir="auto" title={c.hint ?? c.label}>
-                      {c.label}
-                    </dt>
-                    <dd className="ui-cs__change">
-                      <span
-                        className="ui-cs__trend"
-                        data-tone={tone}
-                        data-direction={direction}
-                        aria-hidden="true"
-                      >
-                        {direction === "flat" ? (
-                          <DashIcon />
-                        ) : (
-                          <ArrowIcon down={direction === "down"} />
-                        )}
-                      </span>
-                      {c.change === undefined ? (
-                        <ChangeSkeleton />
+              return (
+                <div
+                  key={c.label}
+                  className="ui-cs__row"
+                  style={{ animationDelay: `${120 + Math.min(i, 12) * 70}ms` }}
+                >
+                  <dt className="ui-cs__label" dir="auto" title={c.hint ?? c.label}>
+                    {c.label}
+                  </dt>
+                  <dd className="ui-cs__change">
+                    <span
+                      className="ui-cs__trend"
+                      data-tone={tone}
+                      data-direction={direction}
+                      aria-hidden="true"
+                    >
+                      {direction === "flat" ? (
+                        <DashIcon />
                       ) : (
-                        <span className="ui-cs__text" dir="auto" title={c.change}>
-                          {c.change}
-                        </span>
+                        <ArrowIcon down={direction === "down"} />
                       )}
-                      {c.action}
-                    </dd>
-                  </div>
-                );
-              })}
-            </dl>
-          </EdgeClip>
-        </div>
-      )}
+                    </span>
+                    {c.change === undefined ? (
+                      <ChangeSkeleton />
+                    ) : (
+                      <span className="ui-cs__text" dir="auto" title={c.changeTitle}>
+                        {c.change}
+                      </span>
+                    )}
+                    {c.action}
+                  </dd>
+                </div>
+              );
+            })}
+          </dl>
+        )}
+      </EdgeClip>
     </section>
   );
 }
@@ -106,7 +105,7 @@ const ChangesIcon = () => (
     height="16"
     fill="none"
     stroke="currentColor"
-    strokeWidth="1.5"
+    strokeWidth="1.1"
     strokeLinecap="round"
     aria-hidden="true"
   >
@@ -121,7 +120,7 @@ const ArrowIcon = ({ down }: { down?: boolean }) => (
     height="12"
     fill="none"
     stroke="currentColor"
-    strokeWidth="1.6"
+    strokeWidth="1.25"
     strokeLinecap="round"
     strokeLinejoin="round"
     aria-hidden="true"
@@ -137,7 +136,7 @@ const DashIcon = () => (
     height="12"
     fill="none"
     stroke="currentColor"
-    strokeWidth="1.6"
+    strokeWidth="1.25"
     strokeLinecap="round"
     aria-hidden="true"
   >
