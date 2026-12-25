@@ -1732,6 +1732,17 @@ export class HostedAgentClient {
     );
   }
 
+  resetSandbox(agentId: string): Effect.Effect<AgentAgentAnswer, never, HttpClient.HttpClient> {
+    return Effect.map(
+      hostedCall(
+        this.#hosted.agents.sandboxReset,
+        { id: agentId },
+        { as: AGENT_NOT_FOUND_RENAMES, deadline: HOSTED_DEADLINE.START },
+      ),
+      unansweredBare,
+    );
+  }
+
   boot(agentId: string): Effect.Effect<AgentAgentAnswer, never, HttpClient.HttpClient> {
     return Effect.map(
       hostedCall(this.#hosted.agents.boot, { id: agentId }, { as: AGENT_NOT_FOUND_RENAMES }),

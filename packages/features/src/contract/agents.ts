@@ -449,6 +449,17 @@ export const agentsContract = {
     .meta(openapi({ method: HTTP_METHOD.POST, path: `${AGENT_PATH}/sandbox/resume` }))
     .input(idParams)
     .output(EffectSchema.flip(sandboxResumedAnswerSchema)),
+  sandboxReset: declaredProcedure
+    .errors(
+      refuses(
+        HOSTED_API_ERROR.NOT_FOUND,
+        HOSTED_API_ERROR.AGENT_NOT_READY,
+        HOSTED_API_ERROR.INVALID_REQUEST,
+      ),
+    )
+    .meta(openapi({ method: HTTP_METHOD.POST, path: `${AGENT_PATH}/sandbox/reset` }))
+    .input(idParams)
+    .output(EffectSchema.flip(agentAnswerSchema)),
   terminals: sandboxProcedure
     .meta(openapi({ method: HTTP_METHOD.GET, path: TERMINALS_PATH }))
     .input(idParams)

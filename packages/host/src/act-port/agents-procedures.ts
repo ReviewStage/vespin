@@ -28,6 +28,7 @@ type NotedAgentAct =
   | "AGENTS_STOP"
   | "AGENTS_REWIND"
   | "AGENTS_CLEAR"
+  | "AGENTS_RESET_SANDBOX"
   | "AGENTS_ARCHIVE"
   | "AGENTS_PIN";
 
@@ -132,6 +133,13 @@ export function agentProcedures(dependencies: AgentProceduresDependencies) {
     }) {
       return yield* notedAgent(declaredAnswer(AGENT_ACTS.AGENTS_CLEAR, acts.AGENTS_CLEAR, input));
     }),
+    [AGENT_ACT_KIND.AGENTS_RESET_SANDBOX]: actPort[AGENT_ACT_KIND.AGENTS_RESET_SANDBOX].effect(
+      function* ({ input }) {
+        return yield* notedAgent(
+          declaredAnswer(AGENT_ACTS.AGENTS_RESET_SANDBOX, acts.AGENTS_RESET_SANDBOX, input),
+        );
+      },
+    ),
     [AGENT_ACT_KIND.AGENTS_ARCHIVE]: actPort[AGENT_ACT_KIND.AGENTS_ARCHIVE].effect(function* ({
       input,
     }) {

@@ -7271,6 +7271,13 @@ const ANSWERS: StagedAnswers = {
 
     return { agent: { ...held, status: AGENT_STATUS.STARTING } };
   },
+  [ACT_KIND.AGENTS_RESET_SANDBOX]: ({ agentId }) => {
+    const held = stagedAgent(agentId);
+
+    if (held === undefined) return { failure: AGENT_CALL_FAILURE.NOT_FOUND };
+
+    return { agent: held };
+  },
   [ACT_KIND.AGENTS_CREATE_MANAGER]: ({ name, model, effort }) => ({
     agent: {
       ...MANAGER,

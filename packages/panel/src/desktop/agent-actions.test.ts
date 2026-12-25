@@ -3,13 +3,16 @@
 import assert from "node:assert/strict";
 import {
   AGENT_KIND,
+  AGENT_MACHINE,
   AGENT_STATUS,
   type AgentSummary,
   MANAGER_ROLE,
 } from "@repo/features/agent-wire";
+import { ACT_KIND } from "@repo/host/acts";
 import { act, createElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeAll, test } from "vitest";
+import { fakeActPort } from "../testing/app-bridge.js";
 import { withQueryClient } from "../testing/copy-feedback.js";
 import { agentsControl } from "../testing/tasks-control.js";
 import type { MenuEntry } from "./action-menu.js";
@@ -90,4 +93,36 @@ test("a Chief of Staff is offered no rename, archive or delete, but may change i
   assert.ok(!dialog.includes("Permanently delete"), dialog);
   assert.ok(!dialog.includes("Archive"), dialog);
   assert.equal(document.body.querySelector('[aria-description="Rename"]'), null);
+});
+
+test("a cloud agent's sandbox is reset once confirmed, and a device or archived agent is offered no reset", async () => {
+  const reset: string[] = [];
+  fakeActPort({
+    [ACT_KIND.AGENTS_RESET_SANDBOX]: ({ agentId }) => {
+      reset.push(agentId);
+
+      return Promise.resolve({ agent: CHIEF });
+    },
+  });
+  const cloud = drawnActions(CHIEF);
+  const { resetSandbox } = cloud().doors;
+  assert.ok(resetSandbox);
+  act(() => resetSandbox.onSelect());
+  assert.deepEqual(reset, []);
+  const dialog = document.body.querySelector('[role="alertdialog"], [role="dialog"]');
+  assert.ok(dialog);
+  assert.ok(dialog.textContent?.includes("The chat is kept"), dialog.textContent ?? "");
+
+  const confirm = [...dialog.querySelectorAll("button")].find(
+    (button) => button.textContent === "Reset sandbox",
+  );
+
+  assert.ok(confirm);
+  await act(async () => confirm.click());
+  assert.deepEqual(reset, [CHIEF.id]);
+
+  const onDevice = drawnActions({ ...CHIEF, machine: AGENT_MACHINE.DEVICE });
+  assert.equal(onDevice().doors.resetSandbox, undefined);
+  const archived = drawnActions({ ...CHIEF, archivedAt: 2 });
+  assert.equal(archived().doors.resetSandbox, undefined);
 });

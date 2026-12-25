@@ -446,6 +446,7 @@ export type AgentClient = Pick<
   | "stop"
   | "rewind"
   | "clear"
+  | "resetSandbox"
   | "warm"
   | "runAction"
   | "stopRunAction"
@@ -2435,6 +2436,7 @@ function composed(
     AGENTS_STOP: ({ agentId }) => asked(client.stop(agentId)),
     AGENTS_REWIND: declaredWrite(dependencies.pool, rewound),
     AGENTS_CLEAR: ({ agentId }) => asked(client.clear(agentId)),
+    AGENTS_RESET_SANDBOX: ({ agentId }) => asked(client.resetSandbox(agentId)),
     AGENTS_BOOT: ({ agentId }) => asked(client.boot(agentId)),
     AGENTS_WARM: ({ agentId, chat, holder }) =>
       asked(
