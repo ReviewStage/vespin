@@ -128,7 +128,7 @@ import {
   PathTitle,
 } from "./split-view.js";
 import { Text } from "./text.js";
-import { newestRuns, threadRuns } from "./thread-group-model.js";
+import { newestRuns, newLineFrom, threadRuns } from "./thread-group-model.js";
 import {
   fromEndOf,
   openedPin,
@@ -1730,11 +1730,12 @@ export function CatchUpCard(props: CatchUpCardProps) {
   const root = replies?.root ?? (older === undefined ? undefined : messages[0]?.id);
   const olderFrom = older?.from;
   const askingId = asking?.messageId;
-  const dividedFrom = newFrom === messages[0]?.id ? undefined : newFrom;
+  const dividedFrom = newLineFrom(messages, newFrom, older?.words !== undefined);
   const [opensAtNew] = useState(newFrom !== undefined);
   const [opening] = useState(() => at ?? (dividedFrom === undefined ? undefined : THREAD_NEW));
   const [openedFrom, setOpenedFrom] = useState<string | undefined>(undefined);
   const showsEarlier = useRef(false);
+  const lastEarlier = messages[messages.findIndex(({ id }) => id === openedFrom) - 1]?.id;
   const position = useNativeState<string | null>(null);
 
   const runs = useMemo(
@@ -1742,10 +1743,10 @@ export function CatchUpCard(props: CatchUpCardProps) {
       threadRuns(
         messages,
         root,
-        [olderFrom, newFrom, opening, openedFrom].filter((lead) => lead !== undefined),
+        [olderFrom, newFrom, opening, lastEarlier, openedFrom].filter((lead) => lead !== undefined),
         askingId,
       ),
-    [messages, root, olderFrom, newFrom, opening, openedFrom, askingId],
+    [messages, root, olderFrom, newFrom, opening, lastEarlier, openedFrom, askingId],
   );
 
   const shown = useDeferredValue(
@@ -1772,10 +1773,9 @@ export function CatchUpCard(props: CatchUpCardProps) {
   }, [opening, position]);
 
   useEffect(() => {
-    if (!showsEarlier.current) return;
-    const lastEarlier = shown[shown.findIndex((run) => run[0]?.id === openedFrom) - 1]?.[0]?.id;
+    if (!showsEarlier.current || lastEarlier === undefined) return;
 
-    if (lastEarlier === undefined) return;
+    if (!shown.some((run) => run[0]?.id === lastEarlier)) return;
 
     const frame = requestAnimationFrame(() => {
       showsEarlier.current = false;
@@ -1783,7 +1783,7 @@ export function CatchUpCard(props: CatchUpCardProps) {
     });
 
     return () => cancelAnimationFrame(frame);
-  }, [shown, openedFrom, position]);
+  }, [shown, lastEarlier, position]);
 
   const reported = useMemo(
     () =>
