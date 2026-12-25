@@ -197,6 +197,7 @@ export const MANAGER_EXCLUSIONS = {
     writeTimeZone: INTERNAL,
     providerKeys: SECRET,
     saveProviderKey: SECRET,
+    copyProviderKeys: SECRET,
     setProviderKeyForAgents: SECRET,
     useResetCredit: SECRET,
     refreshPlanUsage: SECRET,

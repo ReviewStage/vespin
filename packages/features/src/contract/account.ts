@@ -47,6 +47,7 @@ import {
   providerKeyResetCreditRequestSchema,
   providerKeySaveRequestSchema,
   providerKeysAnswerSchema,
+  providerKeysCopyRequestSchema,
   providerKeysRequestSchema,
   subscriptionIdSchema,
   subscriptionLabelRequestSchema,
@@ -132,6 +133,12 @@ export const accountContract = {
     .meta(bodyCap(PROVIDER_KEY_BODY_BYTES))
     .meta(openapi({ method: HTTP_METHOD.PUT, path: HOSTED_SERVICE_PATH.ACCOUNT_PROVIDER_KEYS }))
     .input(exactInput(providerKeySaveRequestSchema))
+    .output(EffectSchema.flip(providerKeysAnswerSchema)),
+  copyProviderKeys: declaredProcedure
+    .meta(
+      openapi({ method: HTTP_METHOD.POST, path: HOSTED_SERVICE_PATH.ACCOUNT_PROVIDER_KEYS_COPY }),
+    )
+    .input(exactInput(providerKeysCopyRequestSchema))
     .output(EffectSchema.flip(providerKeysAnswerSchema)),
   setProviderKeyForAgents: declaredProcedure
     .meta(openapi({ method: HTTP_METHOD.PATCH, path: HOSTED_SERVICE_PATH.ACCOUNT_PROVIDER_KEYS }))

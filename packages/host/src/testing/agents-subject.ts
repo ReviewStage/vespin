@@ -988,6 +988,12 @@ function fakeService() {
 
         return { keys: [KEPT] };
       }),
+    copyProviderKeys: (copy) =>
+      Effect.sync(() => {
+        asked.push(`copy:${copy.sourceWorkspaceId}:${copy.workspaceId}`);
+
+        return { keys: [KEPT] };
+      }),
     removeProviderKey: (removal) =>
       Effect.sync(() => {
         asked.push(`remove:${removal.provider}`);

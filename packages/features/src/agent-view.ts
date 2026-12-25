@@ -96,6 +96,7 @@ import {
   providerKeyKindSchema,
   providerKeyResetCreditRequestSchema,
   providerKeySaveInWorkspaceSchema,
+  providerKeysCopyRequestSchema,
   subscriptionIdSchema,
   subscriptionLabelRequestSchema,
   subscriptionOrderRequestSchema,
@@ -489,6 +490,10 @@ export type GeminiPlanPollAnswerView = typeof geminiPlanPollAnswerViewSchema.Typ
 export const providerKeySaveParamsSchema = providerKeySaveInWorkspaceSchema;
 
 export type ProviderKeySaveParams = typeof providerKeySaveParamsSchema.Type;
+
+export const providerKeysCopyParamsSchema = providerKeysCopyRequestSchema;
+
+export type ProviderKeysCopyParams = typeof providerKeysCopyParamsSchema.Type;
 
 export const providerKeyRemoveParamsSchema = EffectSchema.Struct({
   provider: EffectSchema.Literals(Object.values(PROVIDER_KEY_PROVIDER)),
