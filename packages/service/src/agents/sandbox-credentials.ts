@@ -43,15 +43,17 @@ const JOURNAL_FOLDER = { DISK: "/var/log/journal", MEMORY: "/run/log/journal" } 
 
 const SUDO_LOG_CLEAR_SCRIPT = [
   "set -u",
-  "disk=$1 memory=$2",
-  "names='*'",
+  "disk=$1 names='*'",
   "if systemctl is-active --quiet systemd-journald 2>/dev/null; then",
   "  journalctl --relinquish-var && journalctl --rotate || exit 1",
   "  names='*@*'",
   "fi",
-  'old() { find "$disk" "$memory" -type f \\( -path "$disk/*" -o -name "$names" \\) "$@" 2>/dev/null; }',
-  "old -exec shred -n 0 -z -u -- {} +",
-  '[ -z "$(old)" ]',
+  'old() { find "$folder" -type f \\( -path "$disk/*" -o -name "$names" \\) "$@"; }',
+  'for folder in "$@"; do',
+  '  [ -e "$folder" ] || continue',
+  "  old -exec shred -n 0 -z -u -- {} +",
+  '  left=$(old) && [ -z "$left" ] || exit 1',
+  "done",
 ].join("\n");
 
 const SUDO_LOG_CLEAR: CommandAsk = {
@@ -101,7 +103,7 @@ export const sudoLogCleared = (api: SandboxService, place: SandboxRunning) =>
 
 export const credentialsCleared = (api: SandboxService, place: SandboxRunning) =>
   Effect.forEach(
-    [...inBothHomes(CLEAR_SCRIPT, CREDENTIALS_CLEAR_MARK, CREDENTIAL_FILES), SUDO_LOG_CLEAR],
+    [SUDO_LOG_CLEAR, ...inBothHomes(CLEAR_SCRIPT, CREDENTIALS_CLEAR_MARK, CREDENTIAL_FILES)],
     (ask) => clearedBy(api, place, ask),
     { discard: true },
   );

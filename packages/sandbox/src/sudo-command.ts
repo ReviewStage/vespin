@@ -1,6 +1,6 @@
 const KEPT_PREFIX = "VESPIN_KEPT_";
 
-const ENV_KEY = new RegExp(`^(?!${KEPT_PREFIX})[A-Za-z_][A-Za-z0-9_]*$`, "u");
+const ENV_KEY = new RegExp(`^(?!${KEPT_PREFIX}|_vespin_)[A-Za-z_][A-Za-z0-9_]*$`, "u");
 
 const KEEPING = [
   '_vespin_kept=",$1,"; shift',
@@ -32,6 +32,7 @@ export function sudoCommand(
 
   return [
     "bash",
+    "-p",
     "-c",
     KEEPING,
     "sudo",

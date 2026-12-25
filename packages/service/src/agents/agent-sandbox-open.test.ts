@@ -595,8 +595,10 @@ it.layer(getTestDB())("an agent's sandbox put away at the end of its turn", (it)
     }),
   );
 
-  for (const journald of ["running", "stopped"] as const) {
-    it.effect(`leaves no sudo log for its snapshot with journald ${journald}`, (t) =>
+  for (const journald of ["running", "stopped", "stopped and its folders unreadable"] as const) {
+    const unreadable = journald.endsWith("unreadable");
+
+    it.effect(`takes no snapshot with sudo's log in it, with journald ${journald}`, (t) =>
       Effect.gen(function* () {
         const { sessionId, name } = yield* openRecordedSandbox;
         const root = yield* Effect.promise(() => temporaryDirectory(t, "sudo-log-"));
@@ -610,6 +612,7 @@ it.layer(getTestDB())("an agent's sandbox put away at the end of its turn", (it)
           for (const [tool, script] of Object.entries({
             systemctl: `exit ${active}`,
             journalctl: `[ "$1" != --rotate ] || { cd '${folders[1]}' && mv system.journal system@1.journal && echo new > system.journal; }`,
+            ...(unreadable ? { find: "exit 1" } : undefined),
             shred: 'while [ "$1" != -- ]; do shift; done; shift; rm -- "$@"',
           })) {
             await writeFile(join(bin, tool), `#!/bin/sh\n${script}\n`, { mode: 0o755 });
@@ -626,12 +629,20 @@ it.layer(getTestDB())("an agent's sandbox put away at the end of its turn", (it)
 
             return run("bash", [...args.slice(args.indexOf("-c"), mark + 1), ...folders], {
               env: { ...process.env, PATH: `${bin}:${process.env.PATH ?? ""}` },
-            }).then(({ stdout, stderr }) => ({ exitCode: 0, stdout, stderr }));
+            }).then(
+              ({ stdout, stderr }) => ({ exitCode: 0, stdout, stderr }),
+              () => ({ exitCode: 1, stdout: "", stderr: "" }),
+            );
           },
         });
 
         sandboxes.stand({ name });
-        yield* putAway(sandboxes, sessionId, name);
+        const put = yield* Effect.exit(putAway(sandboxes, sessionId, name));
+
+        assert.equal(Exit.isSuccess(put), !unreadable);
+        assert.equal(sandboxes.state.snapshots.length, unreadable ? 0 : 1);
+
+        if (unreadable) return;
 
         const left = yield* Effect.promise(() =>
           Promise.all(
