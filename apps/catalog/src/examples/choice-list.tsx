@@ -384,19 +384,15 @@ function ChoiceLists(): React.JSX.Element {
               readOnly
               onChange={() => undefined}
             />
-            <Checkbox label="Select all" checked={false} readOnly onChange={() => undefined} />
-            <Checkbox
-              label="Open the repository's settings, then add the secret."
-              checked={false}
-              readOnly
-              onChange={() => undefined}
-            />
-            <Checkbox
-              label="Rerun the failed check."
-              checked={false}
-              readOnly
-              onChange={() => undefined}
-            />
+            <Checkbox checked={false} readOnly onChange={() => undefined}>
+              Select all
+            </Checkbox>
+            <Checkbox checked={false} readOnly onChange={() => undefined}>
+              Open the repository's settings, then add the secret.
+            </Checkbox>
+            <Checkbox checked={false} readOnly onChange={() => undefined}>
+              Rerun the failed check.
+            </Checkbox>
           </Stack>
         </SteppedBack>
       </CatalogSection>
@@ -434,13 +430,16 @@ function SelectAllSteps(): React.JSX.Element {
   return (
     <Stack gap={GAP.CONTROL}>
       <Checkbox
-        label="Select all"
         checked={all}
-        indeterminate={ticked.size > 0 && !all}
+        mixed={ticked.size > 0 && !all}
         onChange={() => setTicked(all ? new Set() : new Set(SETUP_STEPS.keys()))}
-      />
+      >
+        Select all
+      </Checkbox>
       {SETUP_STEPS.map((step, at) => (
-        <Checkbox key={step} label={step} checked={ticked.has(at)} onChange={() => flip(at)} />
+        <Checkbox key={step} checked={ticked.has(at)} onChange={() => flip(at)}>
+          {step}
+        </Checkbox>
       ))}
     </Stack>
   );

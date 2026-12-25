@@ -12,13 +12,14 @@ function ReadableControlsExample(): React.JSX.Element {
       <Stack gap={GAP.CONTROL}>
         <ReadableControls>
           <Checkbox
-            label="Open the pull request when the checks pass"
             checked={checked}
-            onChange={(event) => {
-              setChecked(event.target.checked);
+            onChange={(next) => {
+              setChecked(next);
               setToggles((count) => count + 1);
             }}
-          />
+          >
+            Open the pull request when the checks pass
+          </Checkbox>
         </ReadableControls>
         <Text>Toggled {toggles} times.</Text>
       </Stack>
