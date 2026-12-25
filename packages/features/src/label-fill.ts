@@ -1,4 +1,4 @@
-export const PROVIDER_COLOR = /^#?([0-9a-f]{6})$/iu;
+const PROVIDER_COLOR = /^#?([0-9a-f]{6})$/iu;
 
 const LIGHT_FILL = 0.453;
 

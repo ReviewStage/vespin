@@ -36,10 +36,6 @@ const FEEDBACK_DISPLAY = {
     "avatar-portrait",
     "avatar-row",
     "avatar-stack",
-    "badge-block",
-    "badge-glyph",
-    "badge-inline",
-    "badge-swatch",
     "banner-card",
     "banner-card-start",
     "banner-disc",
@@ -99,7 +95,6 @@ const FEEDBACK_DISPLAY = {
   radius: [
     "avatar-square",
     "avatar-tile",
-    "badge",
     "breadcrumb",
     "card",
     "card-raised",

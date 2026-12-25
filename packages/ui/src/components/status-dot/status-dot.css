@@ -23,12 +23,4 @@
     border-radius: var(--ui-radius-full);
     background: var(--ui-tone-ink);
   }
-
-  .ui-status-words-dot {
-    flex: none;
-    width: var(--ui-space-6);
-    height: var(--ui-space-6);
-    border-radius: var(--ui-radius-full);
-    background: var(--ui-tone-ink);
-  }
 }

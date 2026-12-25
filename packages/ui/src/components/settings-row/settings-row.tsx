@@ -71,8 +71,6 @@ export interface SettingsRowControl {
   readonly "aria-invalid": true | undefined;
 }
 
-const ADORNED_TITLE_CLASS = "[&>.ui-badge:not([data-fill])]:flex-none";
-
 const LINE_CLASS = {
   WRAPPING: "ui-settings-row-line ui-settings-row-main flex flex-wrap items-center",
   PLAIN: "ui-settings-row-line ui-settings-row-main flex items-center",
@@ -208,7 +206,7 @@ export function SettingsRow({
         ) : null}
         <ItemContent>
           {said(adornment) ? (
-            <ItemTitle className={ADORNED_TITLE_CLASS}>
+            <ItemTitle>
               {name}
               {adornment}
             </ItemTitle>

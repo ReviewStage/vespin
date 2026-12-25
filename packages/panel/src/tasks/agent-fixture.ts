@@ -27,6 +27,7 @@ import {
   type AgentBrowserTab,
   BROWSER_TABS_PLACE,
 } from "@repo/features/agent-browser-tab-wire";
+import { SANDBOX_STATE } from "@repo/features/agent-sandbox-wire";
 import { AGENT_CALL_FAILURE, type AgentPullRequestAnswerView } from "@repo/features/agent-view";
 import {
   AGENT_AUTHOR,
@@ -135,6 +136,11 @@ function agentSummary(running = false, held = false): AgentSummary {
         ...summary,
         status: AGENT_STATUS.RUNNING,
         runStartedAt: PICTURE_COMMENTS_ASKED_AT,
+        sandbox: {
+          state: SANDBOX_STATE.RUNNING,
+          stateAt: PICTURE_COMMENTS_ASKED_AT,
+          runsUntil: Date.now() + 60 * MINUTE,
+        },
         runtime: AGENT_RUNTIME.CLAUDE_CODE,
         permissionMode: AGENT_PERMISSION_MODE.ASK,
         pendingApprovals: [PICTURE_COMMENTS_APPROVAL],
