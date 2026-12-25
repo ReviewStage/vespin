@@ -27,10 +27,11 @@ Open **Settings › MCP and CLI**, choose your agent under **Connect an app** in
     It opens your browser to sign in. If it doesn't, run `codex mcp login vespin`.
   </Tab>
   <Tab title="Grok Build">
-    Click **Open in Grok Build** in Settings, then sign in to vespin from Grok Build's MCP settings. To add it by hand, put this in `~/.cursor/mcp.json`:
+    Click **Open in Grok Build** in Settings, then sign in to vespin from that app's MCP settings. To add it by hand, put this in `~/.cursor/mcp.json`:
     ```json
     { "mcpServers": { "vespin": { "url": "https://vespin.dev/api/mcp" } } }
     ```
+    Grok Build was called Cursor until November 2026, so its config folder and the `vespin mcp install cursor` command still use that name.
   </Tab>
   <Tab title="VS Code">
     ```sh
@@ -46,7 +47,7 @@ Open **Settings › MCP and CLI**, choose your agent under **Connect an app** in
   </Tab>
 </Tabs>
 
-Any other agent that supports remote MCP servers connects the same way: give it the server URL and sign in. With the [CLI](/cli), `vespin mcp install cursor` or `vespin mcp install vscode` runs the first step for you. Grok Build was named Cursor, and its command and config folder keep that name.
+Any other agent that supports remote MCP servers connects the same way: give it the server URL and sign in. With the [CLI](/cli), `vespin mcp install cursor` or `vespin mcp install vscode` runs the first step for you.
 
 ## Install the Vespin plugin
 
