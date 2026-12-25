@@ -1577,6 +1577,7 @@ final class PictureViewerController: UIPageViewController, UIPageViewControllerD
 
   private func jump(to index: Int) {
     guard entries.indices.contains(index), shown?.index != index else { return }
+    sharing?.cancel()
     let direction: UIPageViewController.NavigationDirection = index > (shown?.index ?? 0) ? .forward : .reverse
     setViewControllers([page(index)], direction: direction, animated: false)
     name(index)
@@ -1589,7 +1590,6 @@ final class PictureViewerController: UIPageViewController, UIPageViewControllerD
     titlePill.isHidden = entry.title.isEmpty && subtitle == nil
     captionLabel.text = entry.caption
     captionBox.isHidden = entry.caption == nil || barsHidden
-    sharing?.cancel()
     follow((shown as? VideoPage)?.player)
   }
 
@@ -1663,6 +1663,7 @@ final class PictureViewerController: UIPageViewController, UIPageViewControllerD
   func pageViewController(_ pageViewController: UIPageViewController, didFinishAnimating finished: Bool, previousViewControllers: [UIViewController], transitionCompleted completed: Bool) {
     shown?.setChromeHidden(barsHidden)
     if completed, let at = shown?.index {
+      sharing?.cancel()
       name(at)
       scrubber?.select(at, animated: true, notify: false)
     }

@@ -31,6 +31,8 @@ env:
     visible:
       id: "picture-viewer-video"
     timeout: 10000
+- tapOn:
+    id: "picture-viewer-play"
 - waitForAnimationToEnd:
     timeout: 5000
 - assertVisible:
