@@ -381,13 +381,55 @@ func drawItemMark(_ mark: ItemMark, textStart: CGFloat, baseline: CGFloat, font:
   }
 }
 
+private let codeFillKey = NSAttributedString.Key("VespinCodeFill")
+
+private enum CodeFill {
+  static let across: CGFloat = 2
+  static let over: CGFloat = 0.22
+  static let under: CGFloat = 0.25
+  static let corner: CGFloat = 0.3
+}
+
 final class ItemMarkFragment: NSTextLayoutFragment {
   override var renderingSurfaceBounds: CGRect {
     let gutter = CGRect(x: -layoutFragmentFrame.minX, y: 0, width: layoutFragmentFrame.maxX, height: layoutFragmentFrame.height)
+      .insetBy(dx: -CodeFill.across, dy: 0)
     return super.renderingSurfaceBounds.union(gutter)
   }
 
+  private func drawCodeFills(at point: CGPoint, in context: CGContext) {
+    for line in textLineFragments {
+      let words = line.attributedString.string as NSString
+
+      line.attributedString.enumerateAttribute(codeFillKey, in: line.characterRange) { value, range, _ in
+        guard let color = value as? UIColor,
+          let font = line.attributedString.attribute(.font, at: range.location, effectiveRange: nil) as? UIFont
+        else { return }
+        var end = NSMaxRange(range)
+        while end > range.location, [0x20, 0x0A].contains(words.character(at: end - 1)) { end -= 1 }
+        guard end > range.location else { return }
+
+        let from = line.locationForCharacter(at: range.location).x
+        let to = line.locationForCharacter(at: end).x
+        let baseline = line.typographicBounds.minY + line.glyphOrigin.y
+        let top = baseline - font.capHeight - font.pointSize * CodeFill.over
+        let bottom = baseline + font.pointSize * CodeFill.under
+        let box = CGRect(
+          x: point.x + line.typographicBounds.minX + min(from, to) - CodeFill.across,
+          y: point.y + top,
+          width: abs(to - from) + CodeFill.across * 2,
+          height: bottom - top
+        )
+        color.setFill()
+        UIBezierPath(roundedRect: box, cornerRadius: font.pointSize * CodeFill.corner).fill()
+      }
+    }
+  }
+
   override func draw(at point: CGPoint, in context: CGContext) {
+    UIGraphicsPushContext(context)
+    drawCodeFills(at: point, in: context)
+    UIGraphicsPopContext()
     super.draw(at: point, in: context)
     guard let paragraph = textElement as? NSTextParagraph, let line = textLineFragments.first else { return }
     let text = paragraph.attributedString
@@ -1697,7 +1739,11 @@ final class DocumentFieldView: ExpoView, UITextViewDelegate, UIGestureRecognizer
     ]
 
     if looks.contains(.strike) { attributes[.strikethroughStyle] = NSUnderlineStyle.single.rawValue }
-    if looks.contains(.code) || kind == .code { attributes[.backgroundColor] = look.pillFill }
+    if kind == .code {
+      attributes[.backgroundColor] = look.pillFill
+    } else if looks.contains(.code) {
+      attributes[codeFillKey] = look.pillFill
+    }
     if let link {
       attributes[linkKey] = link
       attributes[.underlineStyle] = NSUnderlineStyle.single.rawValue
@@ -1716,7 +1762,7 @@ final class DocumentFieldView: ExpoView, UITextViewDelegate, UIGestureRecognizer
     let bold = looks.contains(.strong) || heading == 1 || heading == 2
 
     if looks.contains(.code) || kind == .code {
-      return .monospacedSystemFont(ofSize: base.pointSize * 0.92, weight: bold ? .semibold : .regular)
+      return .monospacedSystemFont(ofSize: base.pointSize * 0.88, weight: bold ? .semibold : .regular)
     }
 
     var traits = base.fontDescriptor.symbolicTraits
@@ -2151,6 +2197,7 @@ final class DocumentFieldView: ExpoView, UITextViewDelegate, UIGestureRecognizer
       storage.removeAttribute(.strikethroughStyle, range: piece)
       storage.removeAttribute(.underlineStyle, range: piece)
       storage.removeAttribute(.backgroundColor, range: piece)
+      storage.removeAttribute(codeFillKey, range: piece)
       storage.removeAttribute(linkKey, range: piece)
       storage.addAttributes(wordAttributes(facts?.drawnKind ?? .paragraph, facts?.level, marks, link), range: piece)
     }

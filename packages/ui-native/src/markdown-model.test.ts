@@ -1,6 +1,7 @@
 import { ENTITY_KIND } from "@repo/features/entity-kind";
 import { describe, expect, it } from "vitest";
 import {
+  heardLine,
   lineLinkCard,
   MARKDOWN_BLOCK,
   MARKDOWN_RUN,
@@ -31,6 +32,16 @@ describe("lineLinkCard", () => {
     ["a person", "[@Grace Hopper](https://vespin.dev/personal/person/user-grace)"],
   ])("keeps %s in the line", (_, words) => {
     expect(cardOf(words)).toBeUndefined();
+  });
+});
+
+describe("heardLine", () => {
+  it("reads inline code as written, on one line", () => {
+    const [block] = markdownBlocks("Run `git push\n--force` now", READING);
+
+    expect(block?.kind === MARKDOWN_BLOCK.PARAGRAPH && heardLine(block.runs)).toBe(
+      "Run git push --force now",
+    );
   });
 });
 

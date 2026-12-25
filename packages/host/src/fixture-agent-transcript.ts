@@ -857,7 +857,7 @@ const LONG_ANSWERS = [
   "The monthly statement, the revenue report, and the customer export. All three read `total.ts`, so they move together.",
   "Yes. Totals are computed on read from the stored millicents, so nothing stored changes; only what a report shows does.",
   "A customer may see a total one cent lower where a half cent used to round up. No balance changes, since balances are kept unrounded.",
-  "All 412 ledger tests pass, with six new cases for half-cents at each boundary.",
+  "All 412 ledger tests pass, with six new cases for half-cents at each boundary. Run `pnpm test` for all of them, or `pnpm test --filter ledger -- --reporter verbose` to read each case. The new cases call `roundHalfEvenToCents`, which stands in `packages/ledger/src/rounding/round-half-even.ts`.",
 ] as const;
 
 export function fixtureLongTranscript(

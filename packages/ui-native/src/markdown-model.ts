@@ -562,7 +562,7 @@ function runsOf(node: PhrasingContent, marks: WordMarks, reader: Reader): Markdo
       return [
         {
           kind: MARKDOWN_RUN.CODE,
-          text: node.value,
+          text: node.value.replace(SOFT_BREAK, " "),
           marked: markedOver(node, reader.reading.marked ?? []),
         },
       ];
@@ -1251,10 +1251,14 @@ function heardRun(run: MarkdownRun, hearing: LineHearing): string {
   }
 }
 
-function holdsChip(run: MarkdownRun): boolean {
-  if (run.kind === MARKDOWN_RUN.LINK) return run.runs.some(holdsChip);
+function needsHearing(run: MarkdownRun): boolean {
+  if (run.kind === MARKDOWN_RUN.LINK) return run.runs.some(needsHearing);
 
-  return run.kind === MARKDOWN_RUN.CHIP || run.kind === MARKDOWN_RUN.PICTURE;
+  return (
+    run.kind === MARKDOWN_RUN.CHIP ||
+    run.kind === MARKDOWN_RUN.PICTURE ||
+    run.kind === MARKDOWN_RUN.CODE
+  );
 }
 
 const LINK_CARD_KINDS: ReadonlySet<EntityKind> = new Set([
@@ -1298,7 +1302,7 @@ export function heardLine(
 ): string | undefined {
   const hearing = { chip: chipHeard };
 
-  return runs.some(holdsChip) ? runs.map((run) => heardRun(run, hearing)).join("") : undefined;
+  return runs.some(needsHearing) ? runs.map((run) => heardRun(run, hearing)).join("") : undefined;
 }
 
 export function lineWords(runs: readonly MarkdownRun[]): string {
