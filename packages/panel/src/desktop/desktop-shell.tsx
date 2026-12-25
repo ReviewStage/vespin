@@ -71,7 +71,7 @@ import { DRAFTS_AND_SENT_WORDS, SEARCH_WORDS } from "../history-titles.js";
 import { KeptPoolProvider } from "../kept-pool.js";
 import { NewWorkspaceSteps } from "../onboarding/new-workspace-steps.js";
 import { SetupSteps, useSetupGate } from "../onboarding/setup-steps.js";
-import { leaveWindowSpan, PANEL_SPAN } from "../panel-spans.js";
+import { leaveWindowSpan, notePlacePage, PANEL_SPAN, PRESS_PAGE } from "../panel-spans.js";
 import {
   useAdminDoor,
   useAutomationsDoor,
@@ -670,7 +670,7 @@ function KeptPage({
   );
 }
 
-const KEPT_PAGES = 3;
+const KEPT_PAGES = 8;
 
 const KEPT_PAGE = {
   TASK: "task",
@@ -836,6 +836,21 @@ function usePaintedPlace(shown: KeptPlace | undefined): KeptPlace | undefined {
   return painted;
 }
 
+function useNotedPage(shown: KeptPlace | undefined, kept: PagesKept): void {
+  const last = useRef<KeptPlace | undefined>(undefined);
+  const standing = useRef<readonly KeptPlace[]>([]);
+
+  useLayoutEffect(() => {
+    if (shown !== undefined && !samePlace(last.current, shown)) {
+      const held = standing.current.some((place) => samePlace(place, shown));
+      notePlacePage(held ? PRESS_PAGE.HELD : PRESS_PAGE.COLD);
+    }
+
+    last.current = shown;
+    standing.current = kept.places();
+  });
+}
+
 function usePressedWhileBehind(
   active: KeptPlace | undefined,
   behind: boolean,
@@ -859,6 +874,7 @@ function KeptPages(): React.JSX.Element {
   const [kept] = useState(() => new PagesKept());
   kept.readBy(tasks.me);
   const { active, shown, settled } = useKeptPlaces(tasks, kept);
+  useNotedPage(shown, kept);
   const painted = usePaintedPlace(shown);
   const revealed = active !== undefined && samePlace(shown, active);
   const caughtUp = active !== undefined && settled && samePlace(painted, active);
