@@ -566,6 +566,8 @@ export * from "./components/tooltip/tooltip.js";
 
 export * from "./components/transcript-rail/transcript-rail.js";
 
+export * from "./components/tray-card/tray-card.js";
+
 export * from "./components/trend-badge/trend-badge.js";
 
 export * from "./components/turn-end/turn-end.js";

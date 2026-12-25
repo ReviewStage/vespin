@@ -51,10 +51,10 @@
   --ui-color-switch-track: light-dark(rgba(0, 0, 0, 0.14), rgba(255, 255, 255, 0.09));
   --ui-color-switch-thumb: light-dark(#fff, rgba(255, 255, 255, 0.95));
   --ui-color-thumb: light-dark(#fff, rgba(255, 255, 255, 0.13));
-  --ui-color-tooltip: #0a0a0a;
-  --ui-color-tooltip-edge: rgba(255, 255, 255, 0.1);
-  --ui-color-tooltip-text: rgba(255, 255, 255, 0.95);
-  --ui-color-tooltip-chord: rgba(255, 255, 255, 0.5);
+  --ui-color-tooltip: light-dark(rgba(24, 24, 27, 0.92), rgba(250, 250, 250, 0.94));
+  --ui-color-tooltip-edge: light-dark(rgba(255, 255, 255, 0.1), rgba(0, 0, 0, 0.08));
+  --ui-color-tooltip-text: light-dark(#fcfcfc, #111113);
+  --ui-color-tooltip-chord: light-dark(rgba(255, 255, 255, 0.6), rgba(0, 0, 0, 0.5));
 
   --ui-color-veil: rgba(0, 0, 0, 0.56);
   --ui-color-on-veil: #fff;
@@ -116,10 +116,10 @@
   --ui-color-switch-track: rgba(0, 0, 0, 0.14);
   --ui-color-switch-thumb: #fff;
   --ui-color-thumb: oklch(1 0 0);
-  --ui-color-tooltip: #0a0a0a;
+  --ui-color-tooltip: rgba(24, 24, 27, 0.92);
   --ui-color-tooltip-edge: rgba(255, 255, 255, 0.1);
-  --ui-color-tooltip-text: rgba(255, 255, 255, 0.95);
-  --ui-color-tooltip-chord: rgba(255, 255, 255, 0.5);
+  --ui-color-tooltip-text: #fcfcfc;
+  --ui-color-tooltip-chord: rgba(255, 255, 255, 0.6);
 
   --ui-color-veil: rgba(0, 0, 0, 0.56);
   --ui-color-on-veil: #fff;
@@ -177,10 +177,10 @@
   --ui-color-switch-track: rgba(255, 255, 255, 0.09);
   --ui-color-switch-thumb: rgba(255, 255, 255, 0.95);
   --ui-color-thumb: rgba(255, 255, 255, 0.13);
-  --ui-color-tooltip: #0a0a0a;
-  --ui-color-tooltip-edge: rgba(255, 255, 255, 0.1);
-  --ui-color-tooltip-text: rgba(255, 255, 255, 0.95);
-  --ui-color-tooltip-chord: rgba(255, 255, 255, 0.5);
+  --ui-color-tooltip: rgba(250, 250, 250, 0.94);
+  --ui-color-tooltip-edge: rgba(0, 0, 0, 0.08);
+  --ui-color-tooltip-text: #111113;
+  --ui-color-tooltip-chord: rgba(0, 0, 0, 0.5);
 
   --ui-color-veil: rgba(0, 0, 0, 0.56);
   --ui-color-on-veil: #fff;
