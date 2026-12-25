@@ -291,7 +291,7 @@
     box-shadow: var(--ui-dlg-btn-shadow-hover);
   }
 
-  .ui-dlg__foot .ui-button:is([data-variant="primary"], [data-variant="ink"]) {
+  .ui-dlg__foot .ui-button[data-variant="ink"] {
     --ui-button-edge: transparent;
     --ui-button-fill: var(--ui-dlg-solid);
     --ui-button-ink: var(--ui-dlg-on-solid);
@@ -301,11 +301,7 @@
     filter: none;
   }
 
-  .ui-dlg__foot
-    .ui-button:is([data-variant="primary"], [data-variant="ink"]):hover:not(
-      :disabled,
-      [aria-disabled="true"]
-    ) {
+  .ui-dlg__foot .ui-button[data-variant="ink"]:hover:not(:disabled, [aria-disabled="true"]) {
     --ui-button-fill: var(--ui-dlg-solid-hover);
     box-shadow: none;
     filter: none;
