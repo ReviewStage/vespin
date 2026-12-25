@@ -70,7 +70,6 @@
     "./testing/app-state": "./src/testing/app-state.js",
     "./testing/copy-feedback": "./src/testing/copy-feedback.js",
     "./testing/match-media": "./src/testing/match-media.js",
-    "./testing/tailwind.css": "./src/testing/tailwind.css",
     "./toast": "./src/toast.js",
     "./update-toast": "./src/update-toast.js",
     "./use-app-state": "./src/use-app-state.js"
@@ -139,7 +138,6 @@
     "ai": "catalog:",
     "fake-indexeddb": "6.2.9",
     "jsdom": "catalog:",
-    "tailwindcss": "catalog:",
     "typescript": "catalog:",
     "vitest": "catalog:"
   }

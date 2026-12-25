@@ -228,7 +228,6 @@
     "@types/pg": "catalog:",
     "@types/ws": "catalog:",
     "bottleneck": "catalog:",
-    "jsdom": "catalog:",
     "react": "catalog:",
     "typescript": "catalog:",
     "vitest": "catalog:",
