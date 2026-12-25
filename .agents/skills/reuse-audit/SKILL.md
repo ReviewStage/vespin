@@ -42,7 +42,9 @@ out whether the difference is deliberate or a bug, and say which in the PR.
 
 - Make one small, focused consolidation per PR. Move every caller and delete the
   old copies in that PR, and check no open PR already does it.
-- Keep behavior the same, and keep or move the tests that cover it.
-- With no visible change, merge on green.
+- Keep behavior the same, and keep or move the tests that cover it. Then, with no
+  visible change, merge on green.
+- Where copies had drifted and a caller's behavior changes, list each change in
+  the PR and wait for approval before merging.
 - With a visible change, show before and after screenshots on fixture data
   (`pnpm see`), and wait for approval before merging.
