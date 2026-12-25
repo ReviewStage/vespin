@@ -19,12 +19,15 @@ const SEPARATOR_ROOM = {
 
 export function Separator({
   orientation = SEPARATOR_ORIENTATION.HORIZONTAL,
+  decorative = true,
 }: {
   orientation?: SeparatorOrientation | undefined;
+  decorative?: boolean | undefined;
 }): React.JSX.Element {
   return (
     <hr
-      aria-orientation={orientation}
+      role={decorative ? "none" : "separator"}
+      aria-orientation={decorative ? undefined : orientation}
       className={`ui-separator flex-none ${SEPARATOR_ROOM[orientation]} ${SEPARATOR_LINE[orientation]}`}
     />
   );
