@@ -1,5 +1,6 @@
 import { claudeProjectKey, RUNNER_TRANSCRIPTS } from "@repo/agent-runner/protocol";
 import type { DatabaseServices } from "@repo/database/core/query";
+import { memberDb } from "@repo/database/core/scoped-db";
 import {
   AGENT_PLACE,
   type AgentMachinePlace,
@@ -316,7 +317,9 @@ export const madeInPlace = Effect.fnUntraced(function* (
     return yield* hostedStoreOrUnavailable(isWorkspaceMember(userId, place.workspaceId));
   }
 
-  return Option.isSome(yield* hostedStoreOrUnavailable(readTaskWorkspace(userId, place.taskId)));
+  return Option.isSome(
+    yield* hostedStoreOrUnavailable(readTaskWorkspace(yield* memberDb(userId), place.taskId)),
+  );
 });
 
 export const startedFromBefore = /* @__PURE__ */ Effect.fnUntraced(function* (
@@ -415,7 +418,10 @@ const sourceWorkOf = (
 const placeRepository = (userId: string, place: StartWhere) =>
   Effect.gen(function* () {
     if (place.taskId === null) return place.repository;
-    const task = yield* hostedStoreOrUnavailable(readTaskHeader(userId, place.taskId));
+
+    const task = yield* hostedStoreOrUnavailable(
+      readTaskHeader(yield* memberDb(userId), place.taskId),
+    );
 
     return Option.isSome(task) ? task.value.repository : null;
   });

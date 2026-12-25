@@ -1,3 +1,4 @@
+import { memberDb } from "@repo/database/core/scoped-db";
 import { readAgent } from "@repo/database/models/agent-store";
 import {
   claimedStallEscalation,
@@ -78,7 +79,7 @@ function escalationText(stall: UnansweredStall, ownerName: string): string {
 const told = (message: QuietTaskMessage) =>
   Effect.gen(function* () {
     const agent = yield* readAgent(message.userId, message.agentId);
-    const reachable = yield* readTaskHeader(message.userId, message.taskId);
+    const reachable = yield* readTaskHeader(yield* memberDb(message.userId), message.taskId);
 
     if (Option.isNone(agent) || Option.isNone(reachable)) return false;
 

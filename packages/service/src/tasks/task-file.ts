@@ -1,4 +1,5 @@
 import type { DatabaseServices } from "@repo/database/core/query";
+import type { MemberDatabase } from "@repo/database/core/scoped-db";
 import { readTaskHeader, type TaskStoreFailure } from "@repo/database/models/task-store";
 import { commitShaSchema } from "@repo/features/link-grammar";
 import {
@@ -44,7 +45,7 @@ function reachRefusal(failure: GitHubWorkspaceReadFailure): Effect.Effect<TaskFi
 }
 
 export function readTaskFile(
-  userId: string,
+  db: MemberDatabase,
   taskId: string,
   request: TaskFileRequest,
 ): Effect.Effect<
@@ -53,7 +54,7 @@ export function readTaskFile(
   DatabaseServices | HttpClient.HttpClient | GitHubApp
 > {
   return Effect.gen(function* () {
-    const stored = yield* readTaskHeader(userId, taskId);
+    const stored = yield* readTaskHeader(db, taskId);
 
     if (Option.isNone(stored)) return Option.none();
     const repository = stored.value.repository;
@@ -61,7 +62,7 @@ export function readTaskFile(
     if (repository === null) return Option.some(refused(TASK_FILE_REFUSAL.NO_REPOSITORY));
 
     return Option.some(
-      yield* readRepositoryFileWindow(stored.value.workspaceId, repository, userId, request),
+      yield* readRepositoryFileWindow(stored.value.workspaceId, repository, db.userId, request),
     );
   });
 }

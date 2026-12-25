@@ -4,11 +4,11 @@ import {
   type AgentFollowerIsOwner,
   type AgentFollowersWritten,
   followAgent,
-  listAgentFollowers,
   setAgentFollowerMachines,
   unfollowAgent,
 } from "@repo/database/models/agent-follower-store";
 import type { AgentFollowersAnswer, AgentFollowerWire } from "@repo/features/agent-followers-wire";
+import { Viewer } from "@repo/wire";
 import { Effect, Option, Result } from "effect";
 import {
   HOSTED_REFUSAL,
@@ -16,6 +16,8 @@ import {
   hostedStoreOrUnavailable,
 } from "../http/http-effect.js";
 import { logStoreFailure } from "../http/store-failure.js";
+import { admitted, LIVE_SCOPE } from "../live/live-scope.js";
+import { agentFollowersServed } from "../live/reads/agent-followers.js";
 
 type FollowingEffect = Effect.Effect<AgentFollowersAnswer, HostedRefusal, DatabaseServices>;
 
@@ -57,14 +59,16 @@ function ownerRefused(
 }
 
 export function listAgentFollowersAsked(userId: string, agentId: string): FollowingEffect {
-  return Effect.flatMap(
-    hostedStoreOrUnavailable(listAgentFollowers(userId, agentId)),
-    (followers) =>
-      answerOf(
-        agentId,
-        Option.map(followers, (listed) => ({ followers: listed })),
-      ),
-  );
+  return Effect.gen(function* () {
+    const viewer = Viewer.cases.Member.make({ userId });
+    yield* admitted(LIVE_SCOPE.UNTASKED_AGENT.reached(viewer, agentId));
+
+    const followers = yield* hostedStoreOrUnavailable(
+      agentFollowersServed.read({ userId, input: agentId }),
+    );
+
+    return { agentId, followers };
+  });
 }
 
 export function followAgentAsked(userId: string, agentId: string): FollowingEffect {

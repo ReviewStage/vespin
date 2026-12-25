@@ -135,12 +135,6 @@ const findLaterRowOfMessage = SqlSchema.findOneOption({
     selectLaterRows(and(eq(laterItem.messageId, messageId), laterReachedBy(userId))),
 });
 
-const findLaterRows = SqlSchema.findAll({
-  Request: Schema.Struct({ userId: Schema.String }),
-  Result: LaterRowSchema,
-  execute: ({ userId }) => selectLaterRows(laterReachedBy(userId)),
-});
-
 export function readLaterRow(
   userId: string,
   id: string,
@@ -164,10 +158,6 @@ export function readLaterRowOf(
   subject: StoredSubject,
 ): LaterStoreEffect<Option.Option<LaterRow>> {
   return LATER_ROW_OF_SUBJECT[subject.kind](userId, subject);
-}
-
-export function readLaterRows(userId: string): LaterStoreEffect<readonly LaterRow[]> {
-  return findLaterRows({ userId });
 }
 
 const findReachedMessage = SqlSchema.findOneOption({

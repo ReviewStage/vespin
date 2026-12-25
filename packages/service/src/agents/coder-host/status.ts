@@ -366,13 +366,6 @@ export function agentRunStartedAt(
   return (turn === undefined ? standing.createdAt : (turn.startedAt ?? turn.queuedAt)).getTime();
 }
 
-export function agentActivityAt(
-  lastSettledAt: Date | undefined,
-  standing: Pick<AgentStanding, "createdAt">,
-): number {
-  return Math.max(standing.createdAt.getTime(), lastSettledAt?.getTime() ?? 0);
-}
-
 const NO_MACS: ReadonlyMap<string, Device> = new Map();
 
 function macOf(

@@ -1,4 +1,5 @@
 import type { DatabaseServices, StoreFailure } from "@repo/database/core/query";
+import { type MemberDatabase, memberDb } from "@repo/database/core/scoped-db";
 import {
   followTask,
   listTasksFollowersNamed,
@@ -7,7 +8,6 @@ import {
   type TaskFollowersWritten,
   unfollowTask,
 } from "@repo/database/models/task-follower-store";
-import { readTaskHeader } from "@repo/database/models/task-store";
 import type { TaskFollowersAnswer } from "@repo/features/task-wire";
 import type { TaskMachinesAnswer } from "@repo/features/workspace-tools-wire";
 import type { TaskFollowerWire } from "@repo/wire";
@@ -45,18 +45,10 @@ function answerOf(
   return Effect.succeed(txid === undefined ? answer : { ...answer, txid });
 }
 
-const reachedFor = Effect.fnUntraced(function* (userId: string, taskId: string) {
-  const header = yield* hostedStoreOrUnavailable(readTaskHeader(userId, taskId));
-
-  if (Option.isNone(header)) return yield* Effect.fail(HOSTED_REFUSAL.NOT_FOUND);
-});
-
-export function followTaskAsked(userId: string, taskId: string): FollowingEffect {
+export function followTaskAsked(db: MemberDatabase, taskId: string): FollowingEffect {
   return Effect.gen(function* () {
-    yield* reachedFor(userId, taskId);
-
     const written = yield* hostedStoreOrUnavailable(
-      followTask(userId, { taskId, followerId: userId, machines: false }),
+      followTask(db, { taskId, followerId: db.userId, machines: false }),
     );
 
     return yield* answerOf(taskId, written);
@@ -64,35 +56,31 @@ export function followTaskAsked(userId: string, taskId: string): FollowingEffect
 }
 
 export function addTaskFollowerAsked(
-  userId: string,
+  db: MemberDatabase,
   taskId: string,
   followerId: string,
 ): FollowingEffect {
   return Effect.gen(function* () {
-    yield* reachedFor(userId, taskId);
-
     const written = yield* hostedStoreOrUnavailable(
-      followTask(userId, { taskId, followerId, machines: false }),
+      followTask(db, { taskId, followerId, machines: false }),
     );
 
     return yield* answerOf(taskId, written);
   });
 }
 
-export function unfollowTaskAsked(userId: string, taskId: string): FollowingEffect {
-  return removeTaskFollowerAsked(userId, taskId, userId);
+export function unfollowTaskAsked(db: MemberDatabase, taskId: string): FollowingEffect {
+  return removeTaskFollowerAsked(db, taskId, db.userId);
 }
 
 export function removeTaskFollowerAsked(
-  userId: string,
+  db: MemberDatabase,
   taskId: string,
   followerId: string,
 ): FollowingEffect {
   return Effect.gen(function* () {
-    yield* reachedFor(userId, taskId);
-
     const unfollowed = yield* hostedStoreOrUnavailable(
-      unfollowTask(userId, taskId, followerId).pipe(
+      unfollowTask(db, taskId, followerId).pipe(
         Effect.map((written) => Result.succeed(written)),
         Effect.catchTag("TaskFollowerIsAssignee", (refused) =>
           Effect.succeed(Result.fail(refused)),
@@ -107,13 +95,12 @@ export function removeTaskFollowerAsked(
 }
 
 export function setFollowerMachinesAsked(
-  userId: string,
+  db: MemberDatabase,
   taskId: string,
   machines: boolean,
 ): FollowingEffect {
   return Effect.gen(function* () {
-    yield* reachedFor(userId, taskId);
-    const written = yield* hostedStoreOrUnavailable(setFollowerMachines(userId, taskId, machines));
+    const written = yield* hostedStoreOrUnavailable(setFollowerMachines(db, taskId, machines));
 
     return yield* answerOf(taskId, written);
   });
@@ -127,7 +114,9 @@ export function followAsMessaged(
 
   if (taskId === null) return followAgentAsMessaged(userId, agent.id);
 
-  return followTask(userId, { taskId, followerId: userId, machines: true }).pipe(
+  return Effect.flatMap(memberDb(userId), (db) =>
+    followTask(db, { taskId, followerId: userId, machines: true }),
+  ).pipe(
     Effect.tapError(logStoreFailure),
     Effect.orElseSucceed(() => Option.none()),
     Effect.asVoid,
@@ -143,7 +132,7 @@ export function followerReadingsOf(
   DatabaseServices
 > {
   return Effect.gen(function* () {
-    const named = yield* listTasksFollowersNamed(userId, taskIds);
+    const named = yield* listTasksFollowersNamed(yield* memberDb(userId), taskIds);
 
     return new Map(
       [...named].map(([taskId, followers]) => [
@@ -160,15 +149,16 @@ export function followerReadingsOf(
 }
 
 export function followerMachinesAsked(
-  userId: string,
+  db: MemberDatabase,
   taskId: string,
 ): Effect.Effect<TaskMachinesAnswer, HostedRefusal, DatabaseServices> {
   return Effect.gen(function* () {
-    yield* reachedFor(userId, taskId);
-    const machines = yield* hostedStoreOrUnavailable(followerMachinesOf(userId, taskId));
+    const machines = yield* hostedStoreOrUnavailable(followerMachinesOf(db, taskId));
+
+    if (Option.isNone(machines)) return yield* Effect.fail(HOSTED_REFUSAL.NOT_FOUND);
 
     return {
-      machines: machines.map(({ id, name, owner, online, lets }) => ({
+      machines: machines.value.map(({ id, name, owner, online, lets }) => ({
         id,
         name,
         owner,

@@ -6,9 +6,12 @@
   "description": "The vocabulary every side speaks and the Schema tooling it is declared with: JSON, action results, turns, message metadata, UI message parts, app-setting ids",
   "exports": {
     ".": "./src/index.js",
+    "./agents": "./src/agents/index.js",
     "./app-settings": "./src/app-settings/index.js",
+    "./automations": "./src/automations/index.js",
     "./effect": "./src/effect/index.js",
     "./host-ids": "./src/host-ids.js",
+    "./later": "./src/later/index.js",
     "./operation": "./src/operation/index.js",
     "./testing": "./src/testing/index.js",
     "./well-formed": "./src/well-formed.js",

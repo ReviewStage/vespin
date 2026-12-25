@@ -12,6 +12,7 @@ import {
 import { COMPOSER_DRAFT_PLACE } from "@repo/features/composer-draft-wire";
 import { DESCRIPTION_COMMENT_ACTOR } from "@repo/features/description-comment-wire";
 import { DEVICE_ARCH, DEVICE_PLATFORM } from "@repo/features/device-agent-wire";
+import { GITHUB_ACCESS } from "@repo/features/github-repositories-wire";
 import { INBOX_STATUS } from "@repo/features/inbox-wire";
 import { INSTALLED_SKILL_SCOPE, INSTALLED_SKILL_SOURCE } from "@repo/features/installed-skill-wire";
 import { INTEGRATION_PROVIDER, INTEGRATION_STATUS } from "@repo/features/integration-wire";
@@ -29,6 +30,7 @@ import { eq } from "drizzle-orm";
 import { DateTime, Effect, Option } from "effect";
 import { SqlClient } from "effect/sql";
 import { Database, type DatabaseServices } from "../core/query.js";
+import { memberDb } from "../core/scoped-db.js";
 import { addSound } from "../models/account-sounds.js";
 import { writeAccountPreferences } from "../models/account-store.js";
 import { writeViewChoice } from "../models/account-view-choices.js";
@@ -43,6 +45,7 @@ import {
 import { DESCRIPTION_COMMENT_OUTCOME } from "../models/comment-thread-writes.js";
 import { upsertComposerDraft } from "../models/composer-drafts.js";
 import { startDescriptionCommentThread } from "../models/description-comments.js";
+import { registerDevice } from "../models/device-store.js";
 import { enrollOwnDevice } from "../models/host-store.js";
 import { installSkill } from "../models/installed-skill-store.js";
 import { linkIntegrationInstallation } from "../models/integration-installation-store.js";
@@ -60,7 +63,6 @@ import { linkSlackInstallation } from "../models/slack-installation-store.js";
 import { syncStanding } from "../models/sync-log.js";
 import { writePage } from "../models/task-pages.js";
 import { writeTaskSections } from "../models/task-section-store.js";
-import { createTask } from "../models/task-store.js";
 import {
   setInstallScript,
   setRepositorySetup,
@@ -82,13 +84,17 @@ import {
   INBOX_ATTACHMENT_KIND,
   INVITATION_STATUS,
 } from "../storage-vocabulary.js";
-import { openInboxItem, openManagerAgent } from "./task-agents.js";
+import { DEVICE_LAYOUT } from "./devices.js";
+import { openInboxItem, openManagerAgent, openPrivateManager } from "./task-agents.js";
+import { createTask } from "./tasks.js";
 import { openRunningTurn } from "./turns.js";
 import { joinWorkspace, openWorkspace, WORKSPACE_ROLE } from "./workspaces.js";
 
 const TWO_TENANTS = { ONE: "tenantone", TWO: "tenanttwo" } as const;
 
 export const TENANT_SEARCH_WORD = "flimbrook";
+
+export const PRIVATE_MANAGER_WORD = "quillhaven";
 
 export const TENANT_PULL_REQUEST = 7;
 
@@ -146,6 +152,13 @@ const seedAccount = ({ mark, userId, workspaceId, now }: TenantPlace) =>
       version: "0.5.0",
       secretHash: `${mark} secret`,
       machine: { name: `${mark} box`, platform: DEVICE_PLATFORM.LINUX, arch: DEVICE_ARCH.X64 },
+    });
+    yield* registerDevice(userId, {
+      ...DEVICE_LAYOUT,
+      id: deviceId,
+      name: `${mark} box`,
+      platform: DEVICE_PLATFORM.LINUX,
+      arch: DEVICE_ARCH.X64,
     });
     yield* queueMachineCommand(userId, {
       id: randomUUID(),
@@ -244,8 +257,8 @@ const seedWorkspace = ({ mark, userId, workspaceId, repository, now }: TenantPla
       organizationId: workspaceId,
       name: `${mark.toUpperCase()}_TOKEN`,
       keyVersion: 1,
-      sealedDataKey: mark,
-      sealedValue: mark,
+      sealedDataKey: `${mark} sealed key`,
+      sealedValue: `${mark} sealed value`,
       secret: true,
       createdBy: userId,
       updatedBy: userId,
@@ -283,15 +296,19 @@ const seedTask = ({ mark, userId, workspaceId, repository, now }: TenantPlace) =
       .where(eq(task.id, settled.id));
     yield* db.insert(taskBlock).values({ blockerTaskId: settled.id, blockedTaskId: taskId });
 
-    yield* setRepositoryPin(userId, repository, true);
+    yield* setRepositoryPin(yield* memberDb(userId), repository, true);
     const sectionId = randomUUID();
-    yield* writeTaskSections(userId, {
+    yield* writeTaskSections(yield* memberDb(userId), {
       kind: TASK_SECTION_WRITE.CREATE,
       id: sectionId,
       workspaceId,
       title: `${mark} section`,
     });
-    yield* writeTaskSections(userId, { kind: TASK_SECTION_WRITE.PLACE, taskId, sectionId });
+    yield* writeTaskSections(yield* memberDb(userId), {
+      kind: TASK_SECTION_WRITE.PLACE,
+      taskId,
+      sectionId,
+    });
 
     const started = yield* createAgent(userId, {
       ...MODEL,
@@ -346,6 +363,47 @@ const seedTask = ({ mark, userId, workspaceId, repository, now }: TenantPlace) =
     return { taskId, settledTaskId: settled.id, agentId: agent.id, taskPageId: page.id };
   });
 
+const seedClosedTask = ({ mark, userId, workspaceId, repository, now }: TenantPlace) =>
+  Effect.gen(function* () {
+    const db = yield* Database;
+
+    const { id: closedTaskId } = yield* createTask(userId, {
+      organizationId: workspaceId,
+      name: `${mark} closed task`,
+      repository,
+    });
+
+    yield* db
+      .update(task)
+      .set({ githubAccess: GITHUB_ACCESS.TOKEN })
+      .where(eq(task.id, closedTaskId));
+
+    const [file] = yield* db
+      .insert(attachment)
+      .values({
+        organizationId: workspaceId,
+        taskId: closedTaskId,
+        contentType: "image/png",
+        blobKey: `attachments/${mark}-closed`,
+        byteCount: 3,
+        createdAt: now,
+      })
+      .returning({ id: attachment.id });
+
+    if (file === undefined) return yield* Effect.die("the task's file was not written");
+
+    const started = yield* startMediaCommentThread(
+      { actor: DESCRIPTION_COMMENT_ACTOR.MEMBER, userId },
+      { clientKey: randomUUID(), media: { id: file.id }, words: `${mark} closed comment` },
+    );
+
+    if (started.status !== DESCRIPTION_COMMENT_OUTCOME.DONE) {
+      return yield* Effect.die("the task file's comment was not written");
+    }
+
+    return { closedTaskId, closedFileId: file.id };
+  });
+
 const seedManager = ({ mark, userId, teammateId, workspaceId, now }: TenantPlace) =>
   Effect.gen(function* () {
     const db = yield* Database;
@@ -355,31 +413,34 @@ const seedManager = ({ mark, userId, teammateId, workspaceId, now }: TenantPlace
       .set({ title: `${mark} manager` })
       .where(eq(agentTable.id, manager.id));
     yield* followAgent(userId, { agentId: manager.id, followerId: teammateId, machines: false });
-    const chatId = `${mark}-root`;
+    const chatId = randomUUID();
+    const replyId = randomUUID();
 
     const said = (id: string, inReplyTo: string | null) =>
-      writeManagerChatMessage(userId, {
-        agentId: manager.id,
-        id,
-        clientKey: randomUUID(),
-        authorKind: MANAGER_CHAT_AUTHOR.PERSON,
-        authorUserId: userId,
-        authorName: `${mark} owner`,
-        text: `${mark} ${TENANT_SEARCH_WORD} message`,
-        attachments: [],
-        inReplyTo,
-        broadcast: false,
-        turnId: null,
-        lineId: null,
-        now,
-      });
+      Effect.flatMap(memberDb(userId), (db) =>
+        writeManagerChatMessage(db, {
+          agentId: manager.id,
+          id,
+          clientKey: randomUUID(),
+          authorKind: MANAGER_CHAT_AUTHOR.PERSON,
+          authorUserId: userId,
+          authorName: `${mark} owner`,
+          text: `${mark} ${TENANT_SEARCH_WORD} message`,
+          attachments: [],
+          inReplyTo,
+          broadcast: false,
+          turnId: null,
+          lineId: null,
+          now,
+        }),
+      );
 
     yield* said(chatId, null);
-    yield* said(`${mark}-reply`, chatId);
+    yield* said(replyId, chatId);
     yield* db
       .update(inboxMessage)
       .set({ suggestion: `${mark} suggestion` })
-      .where(eq(inboxMessage.chatId, `${mark}-reply`));
+      .where(eq(inboxMessage.chatId, replyId));
     yield* pinManagerChat(userId, {
       agentId: manager.id,
       messageId: chatId,
@@ -416,6 +477,52 @@ const seedManager = ({ mark, userId, teammateId, workspaceId, now }: TenantPlace
     );
 
     return { managerId: manager.id, chatId, agentPageId: page.id };
+  });
+
+const seedPrivateManager = ({ mark, userId, workspaceId, now }: TenantPlace) =>
+  Effect.gen(function* () {
+    const db = yield* Database;
+    const manager = yield* openPrivateManager(userId, workspaceId);
+    yield* db
+      .update(agentTable)
+      .set({ title: `${mark} ${PRIVATE_MANAGER_WORD} manager` })
+      .where(eq(agentTable.id, manager.id));
+    const chatId = `${mark}-private-root`;
+
+    const said = (id: string, inReplyTo: string | null) =>
+      Effect.flatMap(memberDb(userId), (db) =>
+        writeManagerChatMessage(db, {
+          agentId: manager.id,
+          id,
+          clientKey: randomUUID(),
+          authorKind: MANAGER_CHAT_AUTHOR.PERSON,
+          authorUserId: userId,
+          authorName: `${mark} owner`,
+          text: `${mark} ${TENANT_SEARCH_WORD} ${PRIVATE_MANAGER_WORD}`,
+          attachments: [],
+          inReplyTo,
+          broadcast: false,
+          turnId: null,
+          lineId: null,
+          now,
+        }),
+      );
+
+    yield* said(chatId, null);
+    yield* said(`${mark}-private-reply`, chatId);
+    yield* db
+      .update(inboxMessage)
+      .set({ suggestion: `${mark} ${PRIVATE_MANAGER_WORD}` })
+      .where(eq(inboxMessage.chatId, `${mark}-private-reply`));
+    yield* pinManagerChat(userId, {
+      agentId: manager.id,
+      messageId: chatId,
+      by: MANAGER_CHAT_AUTHOR.PERSON,
+      pinned: true,
+      now,
+    });
+
+    return { privateManagerId: manager.id, privateChatId: chatId };
   });
 
 const seedAutomation = ({ mark, userId, workspaceId, now }: TenantPlace) =>
@@ -533,11 +640,15 @@ export interface TestTenant {
   readonly deviceId: string;
   readonly taskId: string;
   readonly settledTaskId: string;
+  readonly closedTaskId: string;
+  readonly closedFileId: string;
   readonly agentId: string;
   readonly taskPageId: string;
   readonly managerId: string;
   readonly chatId: string;
   readonly agentPageId: string;
+  readonly privateManagerId: string;
+  readonly privateChatId: string;
   readonly automationId: string;
   readonly itemId: string;
   readonly pictureId: string;
@@ -557,10 +668,12 @@ const openTenant = (mark: string) =>
     yield* seedWorkspace(place);
     const work = yield* seedTask(place);
     const chat = yield* seedManager(place);
+    const kept = yield* seedPrivateManager(place);
     const automation = yield* seedAutomation(place);
     const inbox = yield* seedInbox(place, work);
+    const closed = yield* seedClosedTask(place);
 
-    return { ...place, ...account, ...work, ...chat, ...automation, ...inbox };
+    return { ...place, ...account, ...work, ...chat, ...kept, ...automation, ...inbox, ...closed };
   });
 
 const NAMES_ONE = new RegExp(

@@ -13,6 +13,7 @@ import { DEVICE_LAYOUT, joinWorkspace, openAgentOnOwnTask } from "@repo/database
 import { GITHUB_INSTALL_STATUS, HOSTED_SERVICE_PATH } from "@repo/features";
 import { DEVICE_CAPABILITY } from "@repo/features/device-agent-wire";
 import { INTEGRATION_PROVIDER } from "@repo/features/integration-wire";
+import { orderedLiveParts } from "@repo/features/live-read";
 import { SOCIAL_PROVIDER } from "@repo/features/sign-in-provider";
 import {
   invitationOfferAnswerSchema,
@@ -21,10 +22,7 @@ import {
   workspaceInvitationsAnswerSchema,
   workspaceInviteBatchAnswerSchema,
 } from "@repo/features/workspace-invitation-wire";
-import {
-  WORKSPACE_INVITATIONS_READ,
-  workspaceInvitationsOfLiveRows,
-} from "@repo/features/workspace-live";
+import { pendingInvitationsOf, WORKSPACE_INVITATIONS_READ } from "@repo/features/workspace-live";
 import {
   WORKSPACE_ROLE,
   type Workspace,
@@ -1855,8 +1853,11 @@ const liveInvitationsOf = (readerId: string, workspaceId: string, now: number) =
       invitations: sql.unsafe(statement.sql, [...statement.params]),
     });
 
-    return workspaceInvitationsOfLiveRows(
-      yield* Schema.decodeUnknownEffect(WORKSPACE_INVITATIONS_READ.rows)(rows),
+    return pendingInvitationsOf(
+      orderedLiveParts(
+        WORKSPACE_INVITATIONS_READ,
+        yield* Schema.decodeUnknownEffect(WORKSPACE_INVITATIONS_READ.rows)(rows),
+      ),
       ORIGIN,
       now,
     );
