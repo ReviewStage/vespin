@@ -62,6 +62,7 @@ import {
   BUTTON_SIZE,
   BUTTON_VARIANT,
   Button,
+  CHOICE_FLOW,
   CHOICE_LOOK,
   CHOICE_SELECT,
   Checkbox,
@@ -89,9 +90,6 @@ import {
   TEXT_VARIANT,
   Text,
   TextField,
-  TOGGLE_GROUP_TYPE,
-  TOGGLE_GROUP_VARIANT,
-  ToggleGroup,
   useKeptShown,
   type WordsDrawer,
   whileKeptShown,
@@ -362,20 +360,21 @@ function InboxFormField({
         <div {...fieldFrame(field, readOnly)}>
           <FormField label={field.label} optional={optionalField(field)}>
             {(control) => (
-              <ToggleGroup
-                type={TOGGLE_GROUP_TYPE.SINGLE}
-                variant={TOGGLE_GROUP_VARIANT.BUTTONS}
-                aria-labelledby={control.labelId}
-                aria-describedby={control["aria-describedby"]}
-                items={(field.options ?? []).map((option) => ({
+              <ChoiceList
+                legend={field.label}
+                describedBy={control["aria-describedby"]}
+                required={control["aria-required"]}
+                options={(field.options ?? []).map((option) => ({
                   value: option,
                   label: option,
                   badge: field.recommended === option ? RECOMMENDED : undefined,
                 }))}
-                value={(field.options ?? []).find((option) => option === value)}
+                value={(field.options ?? []).filter((option) => option === value)}
+                look={CHOICE_LOOK.MARKED}
+                clearable
                 disabled={disabled}
                 readOnly={readOnly}
-                onChange={set}
+                onChange={(picked) => set(picked[0])}
               />
             )}
           </FormField>
@@ -386,20 +385,22 @@ function InboxFormField({
         <div {...fieldFrame(field, readOnly)}>
           <FormField label={field.label} optional={optionalField(field)}>
             {(control) => (
-              <ToggleGroup
-                type={TOGGLE_GROUP_TYPE.SINGLE}
-                variant={TOGGLE_GROUP_VARIANT.BUTTONS}
-                aria-labelledby={control.labelId}
-                aria-describedby={control["aria-describedby"]}
-                items={Object.values(BOOLEAN_ANSWER).map((answer) => ({
+              <ChoiceList
+                legend={field.label}
+                describedBy={control["aria-describedby"]}
+                required={control["aria-required"]}
+                options={Object.values(BOOLEAN_ANSWER).map((answer) => ({
                   value: answer,
                   label: answer,
                   badge: field.recommended === answer ? RECOMMENDED : undefined,
                 }))}
-                value={isWireBoolean(value) ? answerOfBoolean(value) : undefined}
+                value={isWireBoolean(value) ? [answerOfBoolean(value)] : []}
+                look={CHOICE_LOOK.MARKED}
+                flow={CHOICE_FLOW.ACROSS}
+                clearable
                 disabled={disabled}
                 readOnly={readOnly}
-                onChange={(picked) =>
+                onChange={([picked]) =>
                   set(picked === undefined ? undefined : booleanOfAnswer(picked))
                 }
               />

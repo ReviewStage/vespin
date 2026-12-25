@@ -27,12 +27,16 @@ afterEach(() => {
   document.body.replaceChildren();
 });
 
-function Toolbar(): React.JSX.Element {
+function Toolbar({ direction }: { direction?: "ltr" | "rtl" | undefined }): React.JSX.Element {
   const roving = useRovingKeys<HTMLDivElement>({ orientation: ROVING_ORIENTATION.HORIZONTAL });
 
   return createElement(
     "div",
-    { ...roving, "aria-label": "Format" },
+    {
+      ...roving,
+      "aria-label": "Format",
+      style: direction === undefined ? undefined : { direction },
+    },
     TOOLS.map((tool) =>
       createElement(
         "button",
@@ -53,12 +57,12 @@ function Toolbar(): React.JSX.Element {
   );
 }
 
-function draw(): Record<(typeof TOOLS)[number], HTMLButtonElement> {
+function draw(direction?: "ltr" | "rtl"): Record<(typeof TOOLS)[number], HTMLButtonElement> {
   const container = document.createElement("div");
   document.body.append(container);
   const root = createRoot(container);
   roots.push(root);
-  act(() => root.render(createElement(Toolbar)));
+  act(() => root.render(createElement(Toolbar, { direction })));
   const [bold, italic, link] = [...container.querySelectorAll("button")];
 
   if (bold === undefined || italic === undefined || link === undefined) throw new Error("No tools");
@@ -85,6 +89,20 @@ test("a row of items walks with ← and →, wrapping, and leaves ↑ and ↓ al
   key("ArrowRight");
   expect(document.activeElement).toBe(tools.Bold);
   expect([tools.Bold, tools.Italic, tools.Link].map((tool) => tool.tabIndex)).toEqual([0, -1, -1]);
+});
+
+test("in RTL, ← moves forward and → moves backward", () => {
+  const tools = draw("rtl");
+  act(() => tools.Bold.focus());
+  key("ArrowLeft");
+  expect(document.activeElement).toBe(tools.Italic);
+  key("ArrowLeft");
+  expect(document.activeElement).toBe(tools.Link);
+  key("ArrowRight");
+  expect(document.activeElement).toBe(tools.Italic);
+  key("ArrowLeft");
+  key("ArrowLeft");
+  expect(document.activeElement).toBe(tools.Bold);
 });
 
 test("an item whose own handler takes a key keeps the focus", () => {

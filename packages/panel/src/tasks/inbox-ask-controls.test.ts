@@ -307,3 +307,83 @@ test("an answered to-do folds its steps behind a ticked tally above the member's
   act(() => root.unmount());
   page.remove();
 });
+
+test("select and boolean fields in an answer ask render as radio groups and preserve required", async () => {
+  const page = document.createElement("div");
+  document.body.append(page);
+  const root = createRoot(page);
+
+  function HeldForm(): React.JSX.Element {
+    const [draft, setDraft] = useState<InboxDraft>(EMPTY_INBOX_DRAFT);
+
+    return createElement(AskControls, {
+      ask: {
+        type: INBOX_ASK.ANSWER,
+        fields: [
+          {
+            type: INBOX_FIELD.SELECT,
+            label: "Rollout window",
+            options: ["Immediate", "Next maintenance window"],
+            required: true,
+          },
+          {
+            type: INBOX_FIELD.BOOLEAN,
+            label: "Notify customers",
+            required: true,
+          },
+        ],
+      },
+      title: undefined,
+      numbered: false,
+      doors: {
+        draft,
+        disabled: false,
+        onDraft: setDraft,
+        text: {
+          self: undefined,
+          agent: undefined,
+          skills: undefined,
+          keywords: [],
+          onEnter: () => {},
+        },
+      },
+    });
+  }
+
+  await act(async () =>
+    root.render(
+      createElement(
+        QueryClientProvider,
+        { client: new QueryClient() },
+        createElement(TaskListCollectionsProvider, {
+          collections: taskListFollowing().collections,
+          children: createElement(OpenLinkProvider, { value: () => {} }, createElement(HeldForm)),
+        }),
+      ),
+    ),
+  );
+
+  const groups = [...page.querySelectorAll<HTMLElement>('[role="radiogroup"]')];
+  expect(groups).toHaveLength(2);
+  expect(groups.map((group) => group.getAttribute("aria-required"))).toEqual(["true", "true"]);
+
+  const radios = [...page.querySelectorAll<HTMLElement>('[role="radio"]')];
+  expect(radios.map((radio) => radio.textContent)).toEqual([
+    "Immediate",
+    "Next maintenance window",
+    "Yes",
+    "No",
+  ]);
+
+  await act(async () => radios[1]?.click());
+  await act(async () => radios[2]?.click());
+  expect(radios.map((radio) => radio.getAttribute("aria-checked"))).toEqual([
+    "false",
+    "true",
+    "true",
+    "false",
+  ]);
+
+  act(() => root.unmount());
+  page.remove();
+});

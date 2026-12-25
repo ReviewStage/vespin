@@ -91,6 +91,14 @@ function current(item: HTMLElement): boolean {
   return CURRENT_VALUES.some((value) => item.getAttribute("aria-current") === value);
 }
 
+function directedKey(key: string, element: HTMLElement): string {
+  if (key !== "ArrowLeft" && key !== "ArrowRight") return key;
+
+  if (getComputedStyle(element).direction !== "rtl") return key;
+
+  return key === "ArrowLeft" ? "ArrowRight" : "ArrowLeft";
+}
+
 function itemAt(box: HTMLElement, target: EventTarget): HTMLElement | undefined {
   if (!(target instanceof HTMLElement) || !target.hasAttribute(ITEM_ATTRIBUTE)) return undefined;
 
@@ -274,10 +282,11 @@ export function useRovingKeys<T extends HTMLElement>({
       if (item === undefined && !onBox) return false;
       const open = itemsOf(box).filter(available);
       const at = item === undefined ? -1 : open.indexOf(item);
-      const to = rovingStep(event.key, orientation, at, open.length);
+      const key = directedKey(event.key, box);
+      const to = rovingStep(key, orientation, at, open.length);
 
       if (to === undefined) return false;
-      const reached = reachOf(event.key, orientation, at);
+      const reached = reachOf(key, orientation, at);
 
       if (reached !== undefined && reaching.current?.(item, reached) === true) {
         event.preventDefault();
@@ -325,7 +334,14 @@ export function useRovingColumns<T extends HTMLElement>(): RovingColumns<T> {
       return column === undefined || !itemsOf(column).some(available);
     };
 
-    const to = rovingStep(event.key, ROVING_ORIENTATION.HORIZONTAL, at, columns.length, empty);
+    const to = rovingStep(
+      directedKey(event.key, event.currentTarget),
+      ROVING_ORIENTATION.HORIZONTAL,
+      at,
+      columns.length,
+      empty,
+    );
+
     const column = to === undefined || to === at ? undefined : columns[to];
 
     if (column === undefined) return false;

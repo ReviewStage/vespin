@@ -177,6 +177,8 @@
 
   .ui-toggle-group-label {
     min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
   }
 
   .ui-toggle-group-badge {
