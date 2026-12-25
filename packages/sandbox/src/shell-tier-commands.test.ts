@@ -42,7 +42,7 @@ const SUDO_LOGGING = [
   'while [ "$1" != -- ]; do',
   '  case "$1" in',
   '    --preserve-env=*) for name in $(tr , " " <<< "${1#*=}"); do echo "ENV=$name=${!name}"; done >> "$(dirname "$0")/sudo.log" ;;',
-  "    -E) unset ENV ;;",
+  "    -E) for name in $(compgen -e); do case $name=${!name} in ENV=* | *'=()'*) unset $name ;; esac; done ;;",
   "  esac",
   "  shift",
   "done",
@@ -133,9 +133,14 @@ it.effect(
 
       const id = yield* service.start(opened, {
         command: "sh",
-        args: ["-c", 'printf "%s|%s" "$TOKEN" "$ENV" >&2'],
+        args: ["-c", 'printf "%s|%s|%s" "$TOKEN" "$ENV" "$CALLED" >&2'],
         cwd: root,
-        env: { PATH: `${root}:${process.env.PATH ?? ""}`, TOKEN: SECRET, ENV: "production" },
+        env: {
+          PATH: `${root}:${process.env.PATH ?? ""}`,
+          TOKEN: SECRET,
+          ENV: "production",
+          CALLED: "() empty",
+        },
         sudo: true,
       });
 
@@ -144,7 +149,7 @@ it.effect(
       expect({
         taken: yield* service.commandStderrTail(opened, id),
         logged: readFileSync(join(root, "sudo.log"), "utf8").includes(SECRET),
-      }).toEqual({ taken: `${SECRET}|production`, logged: false });
+      }).toEqual({ taken: `${SECRET}|production|() empty`, logged: false });
     }),
 );
 

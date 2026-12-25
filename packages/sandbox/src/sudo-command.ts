@@ -5,7 +5,7 @@ const KEPT_PREFIX = "VESPIN_KEPT_";
 const KEEPING = [
   '_vespin_kept=",$1,"; shift',
   "for _vespin_name in $(compgen -e); do",
-  `  case "$_vespin_kept" in *",$_vespin_name,"*) export "${KEPT_PREFIX}$_vespin_name=\${!_vespin_name}" ;; esac`,
+  `  case "$_vespin_kept" in *",$_vespin_name,"*) export "${KEPT_PREFIX}$_vespin_name=:\${!_vespin_name}" ;; esac`,
   '  case "$_vespin_name" in PATH | TERM | LANG | LC_*) ;; *) unset -v "$_vespin_name" 2> /dev/null ;; esac',
   "done",
   'exec sudo "$@"',
@@ -13,7 +13,7 @@ const KEEPING = [
 
 const KEPT = [
   `for _vespin_name in $(compgen -e ${KEPT_PREFIX}); do`,
-  `  export "\${_vespin_name#${KEPT_PREFIX}}=\${!_vespin_name}"`,
+  `  export "\${_vespin_name#${KEPT_PREFIX}}=\${!_vespin_name:1}"`,
   '  unset -v "$_vespin_name"',
   "done",
   'exec "$@"',
