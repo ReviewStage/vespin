@@ -52,7 +52,7 @@ function agentTaskReached(viewer: Viewer): SQL | undefined {
 
   return Viewer.match(viewer, {
     Member: throughItsTask,
-    Agent: throughItsTask,
+    Agent: ({ agentId }) => or(eq(agentTable.id, agentId), throughItsTask()),
     Runner: ownRow,
     Device: ownRow,
     Webhook: throughItsTask,
