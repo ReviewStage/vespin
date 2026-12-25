@@ -135,9 +135,14 @@ const askOfNewItem = (userId: string, workspaceId: string, agentId: string) =>
     return { itemId, messageId: ask?.id ?? assert.fail("the ask was not written") };
   });
 
-const chatMessageOf = (userId: string, agentId: string, text = "Cut the **release** at noon.") =>
+const chatMessageOf = (
+  userId: string,
+  agentId: string,
+  text = "Cut the **release** at noon.",
+  inReplyTo: string | null = null,
+) =>
   Effect.gen(function* () {
-    const chatId = randomUUID();
+    const chatId = randomUUID().slice(0, 8);
 
     const written = yield* writeManagerChatMessage(yield* memberDb(userId), {
       agentId,
@@ -148,7 +153,7 @@ const chatMessageOf = (userId: string, agentId: string, text = "Cut the **releas
       authorUserId: null,
       text,
       attachments: [],
-      inReplyTo: null,
+      inReplyTo,
       broadcast: false,
       turnId: null,
       lineId: null,
@@ -410,6 +415,68 @@ it.layer(getTestDB())("a held phone alert", (it) => {
 });
 
 it.layer(getTestDB())("a thread's phone alert", (it) => {
+  it.effect("names a Manager ask's place in its chat, thread root included", () => {
+    const sender = recordingApnsSender();
+
+    return Effect.gen(function* () {
+      const userId = yield* memberAwayPhone;
+      const workspaceId = yield* openWorkspace(userId);
+      const manager = yield* openManagerAgent(userId, workspaceId);
+      const root = yield* chatMessageOf(userId, manager.id);
+      const reply = yield* chatMessageOf(userId, manager.id, "Now?", root.chatId);
+
+      const post = (key: string) =>
+        pushThreadPost({
+          item: {
+            id: randomUUID(),
+            agentId: manager.id,
+            key,
+            revision: 1,
+            version: INBOX_WIRE_VERSION,
+            title: "Now?",
+            needsReply: false,
+            status: INBOX_STATUS.OPEN,
+            waitsOn: { userId, name: "Test User" },
+            thread: [
+              {
+                id: randomUUID(),
+                author: INBOX_MESSAGE_AUTHOR.AGENT,
+                text: "Now?",
+                createdAt: 1,
+                ask: { type: INBOX_ASK.ANSWER, status: INBOX_ASK_STATUS.OPEN },
+              },
+            ],
+            postedAt: 1,
+            updatedAt: 1,
+          },
+          asked: true,
+          taskId: randomUUID(),
+          workspaceId,
+        });
+
+      yield* post(root.chatId);
+      yield* post(reply.chatId);
+      yield* post("deadbeef");
+
+      yield* noticeManagerSaid(manager, {
+        messageId: reply.chatId,
+        to: userId,
+        text: "Now?",
+        needsYou: false,
+      });
+
+      expect(sender.sent.map(({ payload }) => [payload.chatId, payload.threadRoot])).toEqual([
+        [root.chatId, undefined],
+        [reply.chatId, root.chatId],
+        [undefined, undefined],
+        [reply.chatId, root.chatId],
+      ]);
+    }).pipe(
+      Effect.provide(dueCheckListener),
+      Effect.provide(Layer.mergeAll(sender.layer, noNetwork, memorySandbox().layer)),
+    );
+  });
+
   it.effect("names the workspace the thread stands in", () => {
     const sender = recordingApnsSender();
 

@@ -12,7 +12,9 @@ import type { ManagerChatReactionPress } from "@repo/features/manager-chat-live"
 import {
   anchoredThreadRead,
   rootOfThreadRead,
+  THREAD_LANDING,
   threadGapsOf,
+  threadLandingOf,
   threadMessagesOf,
   withThreadReplies,
 } from "@repo/features/manager-chat-thread-read";
@@ -601,20 +603,20 @@ export function ManagerThread({
   const chipPullRequests = useChipPullRequests(shown?.taskId ?? undefined);
   const [reveal, setReveal] = useState<TranscriptReveal | undefined>(undefined);
 
-  useEffect(() => {
-    if (message === undefined || reveal !== undefined || !ready) return;
+  const threadLive = threadHeld.standing === HELD_STANDING.LIVE;
 
-    if (rows.some((item) => item.place.row === message))
-      setReveal({ messageId: message, serial: 1 });
-  }, [message, reveal, ready, rows]);
+  const landing =
+    message === undefined || reveal !== undefined
+      ? undefined
+      : threadLandingOf(
+          rows.some((item) => item.place.row === message),
+          threadLive ? threadRead : undefined,
+        );
 
-  const seekAt =
-    ready &&
-    message !== undefined &&
-    reveal === undefined &&
-    !rows.some((item) => item.place.row === message)
-      ? (threadRead?.gaps?.[0]?.above ?? threadRead?.before)
-      : undefined;
+  if (message !== undefined && landing?.kind === THREAD_LANDING.REVEAL)
+    setReveal({ messageId: message, serial: 1 });
+
+  const seekAt = landing?.kind === THREAD_LANDING.SEEK ? landing.before : undefined;
 
   const readGap = threadGaps.onRead;
   useEffect(() => {
@@ -757,8 +759,6 @@ export function ManagerThread({
     () => ({ mark: agentTitleMark({ face: managerFace, working: false }) }),
     [managerFace],
   );
-
-  const threadLive = threadHeld.standing === HELD_STANDING.LIVE;
 
   const failed = threadFailed && !ready;
   const gone = threadLive && rootLine === undefined;

@@ -9,6 +9,7 @@ import {
   chatAskPlaceOf,
   chatAskRoute,
   chatMessageThreadRoute,
+  heldCatchUpRoute,
   heldRouteOnTab,
   inboxItemOfRoute,
   listedChatRoot,
@@ -152,16 +153,27 @@ export function heldMessageRoute(route: string, state: AppStateSnapshot | undefi
 export function useHeldRoute(): (route: string) => string {
   const client = useQueryClient();
   const routeOf = useChatAskRoute();
+  const stored = useInboxRowsSource();
 
   return useCallback(
     (route) => {
+      const state = client.getQueryData(appStateQuery.queryKey);
+
+      const catchUp = heldCatchUpRoute(
+        route,
+        (askId) =>
+          stored.row(askId) !== undefined ||
+          (state !== undefined && heldItem(state, askId) !== undefined),
+      );
+
+      if (catchUp !== undefined) return catchUp;
       const itemId = inboxItemOfRoute(route);
 
       if (itemId !== undefined) return routeOf(itemId, CHAT_ASK_FOCUS.MESSAGE) ?? route;
 
-      return heldMessageRoute(route, client.getQueryData(appStateQuery.queryKey));
+      return heldMessageRoute(route, state);
     },
-    [client, routeOf],
+    [client, routeOf, stored],
   );
 }
 

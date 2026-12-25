@@ -1,6 +1,12 @@
 import { describe, expect, it } from "vitest";
 import { MANAGER_CHAT_AUTHOR, type ManagerChatLiveMessage } from "./manager-chat-live.js";
-import { cardThreadOf, openedEarlierOf, threadLineMessage } from "./manager-chat-thread-read.js";
+import {
+  cardThreadOf,
+  openedEarlierOf,
+  THREAD_LANDING,
+  threadLandingOf,
+  threadLineMessage,
+} from "./manager-chat-thread-read.js";
 import type { ManagerThreadView } from "./manager-threads-live.js";
 
 const MANAGER = "manager-1";
@@ -92,5 +98,19 @@ describe("openedEarlierOf", () => {
       [REPLY.id, MANAGER],
       [later.id, MANAGER],
     ]);
+  });
+});
+
+describe("threadLandingOf", () => {
+  it("reveals a message as soon as it is drawn, before the thread's read lands", () => {
+    expect(threadLandingOf(true, undefined)).toEqual({ kind: THREAD_LANDING.REVEAL });
+  });
+
+  it("seeks a message in older replies only once the thread's read is live", () => {
+    expect(threadLandingOf(false, undefined)).toBeUndefined();
+    expect(threadLandingOf(false, { before: 12 })).toEqual({
+      kind: THREAD_LANDING.SEEK,
+      before: 12,
+    });
   });
 });
