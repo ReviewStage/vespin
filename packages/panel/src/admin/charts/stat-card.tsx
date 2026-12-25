@@ -1,7 +1,4 @@
 import {
-  CARD_PADDING,
-  CARD_SHADOW,
-  Card,
   GAP,
   Inline,
   RetryButton,
@@ -14,11 +11,14 @@ import {
   TEXT_TONE,
   TEXT_VARIANT,
   Text,
+  TrayCard,
 } from "@repo/ui";
 import { Fragment } from "react";
 
 const METRIC_CARD_GROUPED =
-  "shadow-[1px_0_0_var(--ui-color-border),0_1px_0_var(--ui-color-border)] px-(--ui-card-inset) py-(--ui-card-inset-compact) @min-[720px]/admin-section:flex-1 @min-[720px]/admin-section:basis-36";
+  "shadow-[1px_0_0_var(--ui-color-border),0_1px_0_var(--ui-color-border)] p-(--ui-space-16) @min-[720px]/admin-section:flex-1 @min-[720px]/admin-section:basis-36";
+
+const TRAY_UNPADDED = "[--ui-crd-pad:0px]";
 
 const METRIC_CARD_GRID = "px-(--ui-space-20) pt-(--ui-space-20) pb-(--ui-space-16)";
 
@@ -45,9 +45,9 @@ function MetricFrame({
 }): React.JSX.Element {
   if (grid) {
     return (
-      <Card padding={CARD_PADDING.NONE} shadow={CARD_SHADOW.SOFT} title={title}>
+      <TrayCard className={TRAY_UNPADDED} title={title}>
         <div className={METRIC_CARD_GRID}>{children}</div>
-      </Card>
+      </TrayCard>
     );
   }
 
@@ -56,9 +56,7 @@ function MetricFrame({
       {children}
     </div>
   ) : (
-    <Card padding={CARD_PADDING.COMPACT} title={title}>
-      {children}
-    </Card>
+    <TrayCard title={title}>{children}</TrayCard>
   );
 }
 
@@ -225,13 +223,23 @@ const STAT_CELL = "flex-1";
 
 const STAT_PAIR = `flex flex-1 basis-88 flex-wrap ${CARD_GAP}`;
 
+const STAT_STRIP = "overflow-clip rounded-(--ui-crd-radius)";
+
+function StatStrip({ children }: { children: React.ReactNode }): React.JSX.Element {
+  return (
+    <TrayCard className={TRAY_UNPADDED}>
+      <div className={STAT_STRIP}>{children}</div>
+    </TrayCard>
+  );
+}
+
 function StatGroup({ children }: { children: React.ReactNode }): React.JSX.Element {
   return (
-    <Card padding={CARD_PADDING.FLUSH}>
+    <StatStrip>
       <div className="flex flex-col gap-px @min-[720px]/admin-section:flex-row @min-[720px]/admin-section:flex-wrap">
         {children}
       </div>
-    </Card>
+    </StatStrip>
   );
 }
 
