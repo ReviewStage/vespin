@@ -1,5 +1,6 @@
 import type { DatabaseServices, StoreFailure } from "@repo/database/core/query";
-import { type Agent, fillAgentTitle } from "@repo/database/models/agent-store";
+import { memberDb } from "@repo/database/core/scoped-db";
+import { type AgentWithoutText, fillAgentTitle } from "@repo/database/models/agent-store";
 import {
   listMessagesPast,
   listRecentMessages,
@@ -346,7 +347,7 @@ function titleOfConversation(
   });
 }
 
-function autoTaskStandingName(agent: Agent): string | undefined {
+function autoTaskStandingName(agent: AgentWithoutText): string | undefined {
   const taskName = agent.automationOrigin?.taskName;
 
   if (taskName === undefined || agent.automationRunId === null || agent.taskId === null) {
@@ -358,7 +359,7 @@ function autoTaskStandingName(agent: Agent): string | undefined {
 
 function titledWithTask(
   userId: string,
-  agent: Agent,
+  agent: AgentWithoutText,
   title: string,
 ): Effect.Effect<boolean, StoreFailure, DatabaseServices> {
   const written = Effect.gen(function* () {
@@ -368,9 +369,9 @@ function titledWithTask(
       const standing = autoTaskStandingName(agent);
 
       if (standing !== undefined) {
-        yield* retitleTaskIf(userId, agent.taskId, standing, title);
+        yield* retitleTaskIf(yield* memberDb(userId), agent.taskId, standing, title);
       } else {
-        yield* nameUntitledTask(userId, agent.taskId, title);
+        yield* nameUntitledTask(yield* memberDb(userId), agent.taskId, title);
       }
     }
 
@@ -392,7 +393,7 @@ export function titleInboxThread(
 export function titleAgent(
   model: LanguageModel | undefined,
   target: ConversationTarget,
-  agent: Agent,
+  agent: AgentWithoutText,
 ): Effect.Effect<void, StoreFailure, DatabaseServices> {
   return Effect.gen(function* () {
     if (agent.title !== null) return;

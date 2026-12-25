@@ -1,4 +1,5 @@
 import type { DatabaseServices } from "@repo/database/core/query";
+import { runAsSystem } from "@repo/database/core/scoped-db";
 import {
   recordStripeCustomer,
   setStripeCustomerBlocked,
@@ -21,6 +22,7 @@ import {
   parseJsonBytes,
   readBodyBytesEffect,
 } from "../http/http-effect.js";
+import { webhookJob } from "../intake/webhook-ingress.js";
 import { ANY_METHOD, type WebRoutes } from "../route.js";
 import { hmacVerifier } from "../triggers/trigger-source.js";
 import { BillingEnvironment, type BillingEnvironmentValues } from "./billing-environment.js";
@@ -36,6 +38,8 @@ import { workspaceContract } from "./workspace-contract.js";
 export const STRIPE_WEBHOOK_PATH = "/api/billing/stripe-webhook";
 
 const MAXIMUM_DELIVERY_BYTES = 1024 * 1024;
+
+const SOURCE = "stripe";
 
 const SIGNATURE_HEADER = "stripe-signature";
 
@@ -92,7 +96,8 @@ function signatureParts(header: string): readonly (readonly [string, string | un
   });
 }
 
-const signatureHolds = hmacVerifier({
+const signedViewer = hmacVerifier({
+  source: SOURCE,
   header: SIGNATURE_HEADER,
   encoding: "hex",
   digests: (header) =>
@@ -233,7 +238,9 @@ const deliveryEndpoint = /* @__PURE__ */ Effect.fn("web/stripeWebhookEndpoint")(
 
     const now = yield* Clock.currentTimeMillis;
 
-    if (!signatureHolds(request, body, environment.stripeWebhookSecret, now)) {
+    const viewer = signedViewer(request, body, environment.stripeWebhookSecret, now);
+
+    if (viewer === undefined) {
       return yield* Effect.fail(HOSTED_REFUSAL.INVALID_TOKEN);
     }
 
@@ -275,7 +282,11 @@ export function stripeWebhookApp(): WebRoutes<
   BillingEnvironment | DatabaseServices | HttpClient.HttpClient
 > {
   return Layer.mergeAll(
-    HttpRouter.add(ANY_METHOD, STRIPE_WEBHOOK_PATH, hostedRefusing(deliveryEndpoint())),
+    HttpRouter.add(
+      ANY_METHOD,
+      STRIPE_WEBHOOK_PATH,
+      hostedRefusing(deliveryEndpoint().pipe(runAsSystem(webhookJob(SOURCE)))),
+    ),
     hostedNotFoundRoute,
   );
 }

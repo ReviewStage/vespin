@@ -30,6 +30,13 @@
   "packages/credentials": ["@repo/features", "@repo/runtime"],
   "packages/database": ["@repo/agent-runner", "@repo/features", "@repo/runtime", "@repo/settings"],
   "packages/demo": ["@repo/features"],
+  "packages/device": [
+    "@repo/features",
+    "@repo/gateway",
+    "@repo/host",
+    "@repo/runtime",
+    "@repo/settings"
+  ],
   "packages/features": ["@repo/agent-runner", "@repo/runtime"],
   "packages/host": [
     "@repo/credentials",

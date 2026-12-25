@@ -1,5 +1,6 @@
 import { createHash, randomBytes, randomUUID } from "node:crypto";
 import type { DatabaseServices } from "@repo/database/core/query";
+import { memberDb } from "@repo/database/core/scoped-db";
 import type { Agent } from "@repo/database/models/agent-store";
 import {
   type ManagerChatMessage,
@@ -49,7 +50,9 @@ const threadRootOf = /* @__PURE__ */ Effect.fnUntraced(function* (
 ) {
   if (named === undefined) return null;
 
-  const parent = yield* hostedStoreOrUnavailable(readManagerChatMessage(userId, agentId, named));
+  const parent = yield* hostedStoreOrUnavailable(
+    readManagerChatMessage(yield* memberDb(userId), agentId, named),
+  );
 
   if (Option.isNone(parent)) return yield* Effect.fail(HOSTED_REFUSAL.INVALID_REQUEST);
 
@@ -216,7 +219,7 @@ export function inboxReplyChat(
 ): Effect.Effect<SteerChat | undefined, never, DatabaseServices> {
   if (agent.kind !== AGENT_KIND.MANAGER) return Effect.succeed(undefined);
 
-  return readManagerChatMessage(userId, agent.id, key).pipe(
+  return Effect.flatMap(memberDb(userId), (db) => readManagerChatMessage(db, agent.id, key)).pipe(
     Effect.map(
       Option.match({
         onNone: () => undefined,
@@ -240,7 +243,9 @@ export function spokenLineChat(
 ): Effect.Effect<SteerChat | undefined, never, DatabaseServices> {
   if (agent.kind !== AGENT_KIND.MANAGER || lineKey === undefined) return Effect.succeed(undefined);
 
-  return readManagerChatMessageByKey(userId, agent.id, lineKey).pipe(
+  return Effect.flatMap(memberDb(userId), (db) =>
+    readManagerChatMessageByKey(db, agent.id, lineKey),
+  ).pipe(
     Effect.map(
       Option.match({
         onNone: () => undefined,
@@ -259,7 +264,9 @@ export function withdrawChatOf(
   agent: { readonly userId: string; readonly agentId: string },
   key: string,
 ): Effect.Effect<WithdrawChat | undefined, never, DatabaseServices> {
-  return readManagerChatMessage(agent.userId, agent.agentId, key).pipe(
+  return Effect.flatMap(memberDb(agent.userId), (db) =>
+    readManagerChatMessage(db, agent.agentId, key),
+  ).pipe(
     Effect.map((asked) =>
       Option.isSome(asked) && asked.value.authorKind === MANAGER_CHAT_AUTHOR.AGENT
         ? {

@@ -4,10 +4,10 @@ import { it } from "@effect/vitest";
 import { Database } from "@repo/database/core/query";
 import { DESCRIPTION_REVISION } from "@repo/database/models/description-revisions";
 import { writePage } from "@repo/database/models/task-pages";
-import { createTask } from "@repo/database/models/task-store";
 import { setAppRepositoriesChecked } from "@repo/database/models/workspace-repositories";
 import { user } from "@repo/database/schemas/auth";
 import {
+  createTask,
   fakeWorkspaceSeams,
   getTestDB,
   joinWorkspace,

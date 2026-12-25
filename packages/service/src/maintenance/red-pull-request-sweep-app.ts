@@ -1,4 +1,5 @@
 import { type DatabaseServices, inTransaction } from "@repo/database/core/query";
+import { memberDb } from "@repo/database/core/scoped-db";
 import { hasRepository, readAgent } from "@repo/database/models/agent-store";
 import {
   claimedRedPullRequestNotice,
@@ -31,6 +32,7 @@ import {
 import type { WebRoutes } from "../route.js";
 import { sweptConflictingPullRequests } from "./conflicting-pull-request-sweep.js";
 import {
+  CRON_JOB,
   MAINTENANCE_RED_PULL_REQUESTS_PATH,
   RED_PULL_REQUEST_SWEEP,
 } from "./maintenance-bounds.js";
@@ -104,9 +106,11 @@ const readThroughAny = (group: readonly RedPullRequestCandidate[]) =>
 
 const visibleToManager = (batch: ManagerRedPullRequests) =>
   Effect.map(
-    readTaskHeaders(
-      batch.managerUserId,
-      batch.pullRequests.map((red) => red.taskId),
+    Effect.flatMap(memberDb(batch.managerUserId), (db) =>
+      readTaskHeaders(
+        db,
+        batch.pullRequests.map((red) => red.taskId),
+      ),
     ),
     (visible) => batch.pullRequests.filter((red) => visible.has(red.taskId)),
   );
@@ -240,5 +244,7 @@ const sweptRedPullRequests = /* @__PURE__ */ Effect.fn("web/sweptRedPullRequests
 export function redPullRequestSweepApp(): WebRoutes<
   DatabaseServices | HostedEnvironment | HttpClient.HttpClient | GitHubApp | SandboxRegistry
 > {
-  return scheduledCallApp(MAINTENANCE_RED_PULL_REQUESTS_PATH, () => sweptRedPullRequests());
+  return scheduledCallApp(MAINTENANCE_RED_PULL_REQUESTS_PATH, CRON_JOB.RED_PULL_REQUESTS, () =>
+    sweptRedPullRequests(),
+  );
 }

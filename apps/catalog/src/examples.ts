@@ -48,6 +48,7 @@ import { COUNT_FIGURES_EXAMPLE } from "./examples/count-figures";
 import { COUNT_PARTS_EXAMPLE } from "./examples/count-parts";
 import { DAILY_BARS_EXAMPLE } from "./examples/daily-bars";
 import { DATA_TABLE_EXAMPLE } from "./examples/data-table";
+import { DATE_PICKER_EXAMPLE } from "./examples/date-picker";
 import { DATE_RANGE_PICKER_EXAMPLE } from "./examples/date-range-picker";
 import { DECISION_INBOX_EXAMPLE } from "./examples/decision-inbox";
 import { DETAIL_PAGE_EXAMPLE } from "./examples/detail-page";
@@ -152,6 +153,7 @@ import { SEARCH_MATCHES_EXAMPLE } from "./examples/search-matches";
 import { SEARCHABLE_MENU_EXAMPLE } from "./examples/searchable-menu";
 import { SECRET_FIELDS_EXAMPLE } from "./examples/secret-fields";
 import { SELECTION_EXAMPLE } from "./examples/selection";
+import { SELECTS_EXAMPLE } from "./examples/selects";
 import { SETTINGS_DIALOG_EXAMPLE } from "./examples/settings-dialog";
 import { SETTINGS_ORDERED_ROWS_EXAMPLE } from "./examples/settings-ordered-rows";
 import { SETTINGS_PAGE_EXAMPLE } from "./examples/settings-page";
@@ -220,8 +222,10 @@ export const EXAMPLES: readonly Example[] = [
   BUTTONS_EXAMPLE,
   READABLE_CONTROLS_EXAMPLE,
   CALENDAR_EXAMPLE,
+  DATE_PICKER_EXAMPLE,
   DATE_RANGE_PICKER_EXAMPLE,
   CALL_CONTROLS_EXAMPLE,
+  SELECTS_EXAMPLE,
   SHARE_PICKER_EXAMPLE,
   LENGTH_COUNTERS_EXAMPLE,
   CARDS_EXAMPLE,
