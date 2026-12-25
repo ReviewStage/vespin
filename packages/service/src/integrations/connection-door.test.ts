@@ -263,11 +263,13 @@ function postHogAnswer(bearer: string): CallToolResult {
       };
 }
 
-const postHogServer = (methods: string[]) =>
+const postHogServer = (methods: string[], callRefused?: () => Response) =>
   fakeHttpClientLayer(async (url, init) => {
     const bearer = new Headers(init.headers).get("authorization") ?? "";
 
     if (init.method === "POST") methods.push(decodeRpc(String(init.body)).method);
+
+    if (callRefused !== undefined && methods.at(-1) === "tools/call") return callRefused();
 
     const server = new Server(
       { name: "posthog-fake", version: "1.0.0" },
@@ -737,6 +739,40 @@ it.layer(SUITE)("the integrations' door", (it) => {
         const oneSession = ["initialize", "notifications/initialized", "tools/list", "tools/call"];
         assert.deepEqual(methods, [...oneSession, ...oneSession]);
       }),
+  );
+
+  it.effect("a rate-limited call tells the agent how long to wait", () =>
+    Effect.gen(function* () {
+      const member = yield* memberWith(POSTHOG);
+
+      const limited = () =>
+        new Response("slow down", { status: 429, headers: { "retry-after": "30" } });
+
+      const called = yield* callConnectionTool(
+        member.admitted,
+        POSTHOG,
+        "organization-get",
+        {},
+      ).pipe(
+        Effect.provide(
+          Layer.mergeAll(
+            NO_GITHUB,
+            LOCAL_AGENT_ENVIRONMENT,
+            POSTHOG_REFRESHING_CONNECT,
+            postHogServer([], limited),
+          ),
+        ),
+      );
+
+      assert.deepEqual(
+        called,
+        Result.fail({
+          status: "rejected",
+          error:
+            'Failed to call a tool of "posthog": the service rate limited the call (HTTP 429); wait 30s before retrying.',
+        }),
+      );
+    }),
   );
 
   it.effect.each([

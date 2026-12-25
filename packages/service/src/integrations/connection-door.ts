@@ -41,6 +41,7 @@ import {
   bearerCredential,
   callMcpTool,
   confirmationAnswered,
+  failureWords,
   listMcpToolSchemas,
   MCP_DIALECT,
   MCP_TOOLS_FAILURE,
@@ -266,9 +267,7 @@ function sessionFailed(connectionName: string, doing: string, failure: McpToolsF
     return `Authorization failed for "${connectionName}": the service refused the connection's credential.`;
   }
 
-  const said = failure.serverMessage === undefined ? "" : `: ${failure.serverMessage}`;
-
-  return `Failed to ${doing} "${connectionName}": the service was ${failure.reason}${said}.`;
+  return `Failed to ${doing} "${connectionName}": the service ${failureWords(failure)}.`;
 }
 
 export function connectionInstructions(
