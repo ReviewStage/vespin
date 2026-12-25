@@ -820,6 +820,10 @@ it.layer(getTestDB())("the provider keys route", (it) => {
           ofAnswer(yield* ask(save(owner, PROVIDER_KEY_PROVIDER.OPENAI, "sk-short"))),
           invalid,
         );
+        assert.deepEqual(
+          ofAnswer(yield* ask(save(owner, PROVIDER_KEY_PROVIDER.XAI, KEY.OPENAI))),
+          invalid,
+        );
         assert.deepEqual(ofAnswer(yield* ask(remove(owner, "mistral"))), invalid);
         assert.deepEqual(
           ofAnswer(yield* ask(request(undefined))),

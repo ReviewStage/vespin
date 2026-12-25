@@ -5,7 +5,7 @@ import {
   type AutomationTrigger,
   GITHUB_TRIGGER_EVENT,
 } from "@repo/features/automation-wire";
-import { MODEL_PROVIDER } from "@repo/features/models-wire";
+import { MODEL_PROVIDERS } from "@repo/features/models-wire";
 import { SENTRY_TRIGGER_EVENT, TRIGGER_PROVIDER } from "@repo/features/trigger-catalog";
 import * as ui from "@repo/ui";
 import {
@@ -85,7 +85,7 @@ function Artwork(): React.JSX.Element {
       </CatalogSection>
       <CatalogSection id="artwork-harness-marks" title="Harness marks">
         <ul className="catalog-tiles">
-          {Object.values(MODEL_PROVIDER).map((provider) => (
+          {MODEL_PROVIDERS.map((provider) => (
             <li key={provider} className="catalog-tile">
               <span className="catalog-glyph">
                 <HarnessMark provider={provider} />

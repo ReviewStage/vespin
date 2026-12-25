@@ -36,6 +36,7 @@ export const PREVIEW_API_KEY_ENVIRONMENT = {
   [PROVIDER_KEY_PROVIDER.OPENAI]: "PREVIEW_OPENAI_API_KEY",
   [PROVIDER_KEY_PROVIDER.CURSOR]: "PREVIEW_CURSOR_API_KEY",
   [PROVIDER_KEY_PROVIDER.GOOGLE]: "PREVIEW_GOOGLE_API_KEY",
+  [PROVIDER_KEY_PROVIDER.XAI]: "PREVIEW_XAI_API_KEY",
 } as const satisfies Record<ProviderKeyProvider, string>;
 
 export type PreviewApiKeys = Readonly<Partial<Record<ProviderKeyProvider, Redacted.Redacted>>>;
@@ -158,6 +159,9 @@ export const hostedEnvironment = Layer.effect(
         ),
         [PROVIDER_KEY_PROVIDER.GOOGLE]: Config.option(
           Config.Redacted(PREVIEW_API_KEY_ENVIRONMENT[PROVIDER_KEY_PROVIDER.GOOGLE]),
+        ),
+        [PROVIDER_KEY_PROVIDER.XAI]: Config.option(
+          Config.Redacted(PREVIEW_API_KEY_ENVIRONMENT[PROVIDER_KEY_PROVIDER.XAI]),
         ),
       }),
     }),

@@ -365,6 +365,10 @@ export function providerKeysProcedures(seams: ProviderKeysProcedureSeams) {
       const kind = input.kind ?? PROVIDER_KEY_KIND.API_KEY;
       const key = Redacted.make(input.key);
 
+      if (provider === PROVIDER_KEY_PROVIDER.XAI) {
+        return yield* Effect.fail(HOSTED_REFUSAL.INVALID_REQUEST);
+      }
+
       const written = yield* writtenBaseUrl({ ...input, kind });
 
       const baseUrl =

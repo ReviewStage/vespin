@@ -5,7 +5,7 @@ import {
   optionalReadingUnknown,
 } from "@repo/wire";
 import { Schema as EffectSchema, Option, Predicate, SchemaTransformation } from "effect";
-import { MODEL_PROVIDER } from "./models-wire.js";
+import { MODEL_PROVIDER, type OfferedProvider } from "./models-wire.js";
 import { countedNumber, wireUuidSchema } from "./service-wire.js";
 import { workspaceIdSchema } from "./task-wire.js";
 
@@ -339,7 +339,7 @@ export type PastedKeyKind =
   | typeof PROVIDER_KEY_KIND.CLAUDE_SETUP_TOKEN;
 
 export interface DetectedPastedKey {
-  readonly provider: ProviderKeyProvider;
+  readonly provider: OfferedProvider;
   readonly kind: PastedKeyKind;
 }
 
@@ -869,6 +869,7 @@ export const PLAN_NAME = {
   [PROVIDER_KEY_PROVIDER.OPENAI]: "Codex plan",
   [PROVIDER_KEY_PROVIDER.CURSOR]: "Cursor plan",
   [PROVIDER_KEY_PROVIDER.GOOGLE]: "Google AI plan",
+  [PROVIDER_KEY_PROVIDER.XAI]: "Grok plan",
 } as const satisfies Record<ProviderKeyProvider, string>;
 
 export interface NamedPlan {

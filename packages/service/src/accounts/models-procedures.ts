@@ -1,6 +1,6 @@
 import { presentedClient } from "@repo/features/client-identity";
 import {
-  accountFastOffer,
+  accountOffer,
   macOffers,
   markedRunnable,
   teammateMacOffers,
@@ -24,8 +24,8 @@ export function modelsProcedures(seams: ModelsProcedureSeams) {
       const read = yield* (yield* ModelCatalog).read;
       const workspaceId = yield* keysWorkspaceOf(context.userId, input?.workspaceId);
 
-      const fastOffer = yield* hostedStoreOrUnavailable(
-        accountFastOffer(context.userId, workspaceId),
+      const accountOffered = yield* hostedStoreOrUnavailable(
+        accountOffer(context.userId, workspaceId),
       );
 
       const cursorModels = yield* (yield* CursorModelCatalog).forAccount(
@@ -34,7 +34,7 @@ export function modelsProcedures(seams: ModelsProcedureSeams) {
       );
 
       const offered = offeredForClient(
-        withCursorModels(offeredToAccount(read, fastOffer), cursorModels),
+        withCursorModels(offeredToAccount(read, accountOffered), cursorModels),
         presentedClient(context.request.headers)?.apiVersion,
       );
 

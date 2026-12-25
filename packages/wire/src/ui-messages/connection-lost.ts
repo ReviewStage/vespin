@@ -7,6 +7,7 @@ export const CONNECTION_LOST_PROVIDER = {
   OPENAI: "OpenAI",
   CURSOR: "Cursor",
   GOOGLE: "Google",
+  XAI: "xAI",
 } as const;
 
 export type ConnectionLostProvider =

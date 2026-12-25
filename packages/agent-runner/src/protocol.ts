@@ -182,6 +182,7 @@ export const RUNNER_HARNESS = {
   CODEX: "codex",
   CURSOR: "cursor",
   GEMINI: "gemini",
+  GROK_BUILD: "grok_build",
 } as const;
 
 export type Harness = (typeof RUNNER_HARNESS)[keyof typeof RUNNER_HARNESS];
