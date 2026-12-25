@@ -1719,7 +1719,7 @@ it.layer(SUITE)("messaging a coding agent", (it) => {
               managerThreadsRead.statements({
                 userId,
                 before: "",
-                claims: MANAGER_THREADS_CLAIMS.UNSERVED,
+                claims: MANAGER_THREADS_CLAIMS.PINS,
               }),
             );
 

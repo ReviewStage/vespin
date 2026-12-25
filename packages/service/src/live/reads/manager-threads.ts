@@ -70,8 +70,6 @@ import { lostReachWhere } from "./task-reach.js";
 
 const SEQ = /^\d{1,15}$/u;
 
-const RELEASED_THREADS_PAGE = 50;
-
 const UNPINNED_TABLE = alias(inboxMessage, "unpinned_message");
 
 const STILL_PINNED_TABLE = alias(inboxMessage, "still_pinned_message");
@@ -85,29 +83,9 @@ function beforeOf(before: string): SQL | undefined {
 function claimsFor(request: Request): string {
   const client = presentedClient(request.headers);
 
-  if (client === undefined || client.apiVersion < MANAGER_THREADS_CLAIMS.API_VERSION) {
-    return MANAGER_THREADS_CLAIMS.UNSERVED;
-  }
-
-  if (client.apiVersion >= MANAGER_THREADS_CLAIMS.PINS_API_VERSION) {
-    return MANAGER_THREADS_CLAIMS.PINS;
-  }
-
-  return client.apiVersion >= MANAGER_THREADS_CLAIMS.ASKS_API_VERSION
-    ? MANAGER_THREADS_CLAIMS.ASKS
-    : MANAGER_THREADS_CLAIMS.LOADED;
-}
-
-function pinsServed(claims: string): boolean {
-  return claims === MANAGER_THREADS_CLAIMS.PINS;
-}
-
-function asksServed(claims: string): boolean {
-  return claims === MANAGER_THREADS_CLAIMS.ASKS || pinsServed(claims);
-}
-
-function claimsServed(claims: string): boolean {
-  return claims === MANAGER_THREADS_CLAIMS.LOADED || asksServed(claims);
+  return client !== undefined && client.apiVersion >= MANAGER_THREADS_CLAIMS.PINS_API_VERSION
+    ? MANAGER_THREADS_CLAIMS.PINS
+    : MANAGER_THREADS_CLAIMS.ASKS;
 }
 
 function claimsReader(userId: string, claims: string): SQL {
@@ -115,34 +93,26 @@ function claimsReader(userId: string, claims: string): SQL {
     or(
       THREAD_MENTIONS_UNREAD,
       sql`${threadReminderFor(userId).remindAt} is not null`,
-      asksServed(claims) ? threadAsksReader(userId) : undefined,
-      pinsServed(claims) ? THREAD_PINNED : undefined,
+      threadAsksReader(userId),
+      claims === MANAGER_THREADS_CLAIMS.PINS ? THREAD_PINNED : undefined,
     ) ?? sql`false`
   );
 }
 
-function threadsShown(claims: string): number {
-  return claimsServed(claims) ? MANAGER_THREADS_PAGE : RELEASED_THREADS_PAGE;
-}
-
-function newestOf(userId: string, before: string, claims: string) {
+function newestOf(userId: string, before: string) {
   return threadsMemberIsIn(
     userId,
     { agentId: THREAD_ROOT.agentId, rootId: THREAD_ROOT.id },
     { before: beforeOf(before) },
   )
     .orderBy(desc(THREAD_LATEST_SEQ), THREAD_ROOT.agentId, THREAD_ROOT.id)
-    .limit(threadsShown(claims) + 1);
-}
-
-function claimsLoaded(before: string, claims: string): boolean {
-  return claimsServed(claims) && before === "";
+    .limit(MANAGER_THREADS_PAGE + 1);
 }
 
 function pageOf(userId: string, before: string, claims: string): SQL {
-  const newest = sql`${newestOf(userId, before, claims)}`;
+  const newest = sql`${newestOf(userId, before)}`;
 
-  if (!claimsLoaded(before, claims)) return newest;
+  if (before !== "") return newest;
 
   const claimed = threadsMemberIsIn(
     userId,
@@ -154,7 +124,7 @@ function pageOf(userId: string, before: string, claims: string): SQL {
 }
 
 function claimedBeside(userId: string, before: string, claims: string): SQL | undefined {
-  if (!claimsLoaded(before, claims)) return undefined;
+  if (before !== "") return undefined;
 
   return sql`(${THREAD_ROOT.agentId}, ${THREAD_ROOT.id}) in (${pageOf(userId, before, claims)})`;
 }
@@ -200,7 +170,7 @@ function threadsStatement(userId: string, before: string, claims: string) {
         before: claimed ?? beforeOf(before),
       }).orderBy(desc(THREAD_LATEST_SEQ), THREAD_ROOT.agentId, THREAD_ROOT.id);
 
-      return ownOrder(claimed === undefined ? threads.limit(threadsShown(claims) + 1) : threads);
+      return ownOrder(claimed === undefined ? threads.limit(MANAGER_THREADS_PAGE + 1) : threads);
     },
   );
 }
@@ -427,7 +397,7 @@ function threadRowsParts(userId: string, before: string, claims: string) {
     threads: threadRowsStatement(
       userId,
       claimed ?? beforeOf(before),
-      claimed === undefined ? threadsShown(claims) : undefined,
+      claimed === undefined ? MANAGER_THREADS_PAGE : undefined,
     ),
     messages: threadMessagesStatement(userId, shown),
     files: threadFilesStatement(shown),
@@ -438,9 +408,7 @@ function threadRowsDelta(userId: string, before: string, claims: string, moved: 
   const replied = and(beforeOf(before), repliedThreadsOf(moved));
   const touched = and(beforeOf(before), or(repliedThreadsOf(moved), markedThreadsOf(moved)));
 
-  const drawn = claimsLoaded(before, claims)
-    ? or(replied, and(touched, claimsReader(userId, claims)))
-    : replied;
+  const drawn = before === "" ? or(replied, and(touched, claimsReader(userId, claims))) : replied;
 
   const shown = shownIn(userId, sql`${memberThreadsOf(userId, drawn)}`);
 

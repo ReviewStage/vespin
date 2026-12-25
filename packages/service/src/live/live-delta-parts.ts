@@ -8,7 +8,12 @@ import {
 } from "@repo/database/models/sync-log";
 import { TOPIC } from "@repo/database/sync/notification";
 import type { AnyLiveRead, LiveReadParams } from "@repo/features/live-read";
-import { LIVE_FIRST_PAGE, LIVE_POLL_URL, type SealedLiveQueryWire } from "@repo/features/live-wire";
+import {
+  LIVE_FIRST_PAGE,
+  LIVE_POLL_URL,
+  LIVE_READ_HOLD,
+  type SealedLiveQueryWire,
+} from "@repo/features/live-wire";
 import { Clock, Effect, Record as EffectRecord, Option, Predicate } from "effect";
 import { SqlClient } from "effect/sql";
 import { heldOrStanding } from "../http/held-read.js";
@@ -23,7 +28,6 @@ import { LIVE_ANSWER_ATTRIBUTE, WHOLE_REASON, type WholeReason } from "./answer-
 import { pageParents, pageTokenOf } from "./live-pages.js";
 import {
   LIVE_POLL_HOLD,
-  LiveHold,
   PARTS_READ,
   type PartsRead,
   partsReadOf,
@@ -311,7 +315,7 @@ const deltaParts = /* @__PURE__ */ Effect.fnUntraced(function* <Read extends Any
           moved,
           topics,
           query.look ?? LIVE_POLL_HOLD.WATCHED_LOOK,
-          yield* LiveHold,
+          LIVE_READ_HOLD,
         )).read;
 
   if (standing.because !== undefined) {

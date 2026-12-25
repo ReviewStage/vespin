@@ -157,7 +157,6 @@ function lastRunOf(
   runs: readonly WorkspaceScriptRun[],
   script: CloudSetupScript,
   repository: string | null,
-  admitTaskless: boolean,
 ): LastRun {
   const run = runs.find(
     (each) => each.script === script && each.repository === (repository?.toLowerCase() ?? null),
@@ -165,8 +164,6 @@ function lastRunOf(
 
   if (run === undefined) return {};
   const { agent } = run;
-
-  if (agent.taskId === null && !admitTaskless) return {};
 
   return {
     lastRun: {
@@ -180,7 +177,6 @@ function lastRunOf(
 const setupAnswer = Effect.fn("web/workspaceSandboxSetupAnswer")(function* (
   workspaceId: string,
   userId: string,
-  admitTaskless = true,
 ): Effect.fn.Return<WorkspaceSandboxSetupAnswer, HostedRefusal, DatabaseServices> {
   const [install, scripts, runActions, runs] = yield* hostedStoreOrUnavailable(
     Effect.all([
@@ -197,7 +193,7 @@ const setupAnswer = Effect.fn("web/workspaceSandboxSetupAnswer")(function* (
       repository: row.repository,
       script: row.script,
       updatedAt: row.updatedAt.getTime(),
-      ...lastRunOf(runs, CLOUD_SETUP_SCRIPT.SETUP, row.repository, admitTaskless),
+      ...lastRunOf(runs, CLOUD_SETUP_SCRIPT.SETUP, row.repository),
     }));
 
   return {
@@ -206,7 +202,7 @@ const setupAnswer = Effect.fn("web/workspaceSandboxSetupAnswer")(function* (
       onSome: (row) => ({
         script: row.script,
         updatedAt: row.updatedAt.getTime(),
-        ...lastRunOf(runs, CLOUD_SETUP_SCRIPT.INSTALL, null, admitTaskless),
+        ...lastRunOf(runs, CLOUD_SETUP_SCRIPT.INSTALL, null),
       }),
     }),
     setups,
@@ -218,18 +214,16 @@ const setupAnswer = Effect.fn("web/workspaceSandboxSetupAnswer")(function* (
 export const readSandboxSetup = Effect.fn("web/readSandboxSetup")(function* (
   userId: string,
   workspaceId: string,
-  admitTaskless = true,
 ): Effect.fn.Return<WorkspaceSandboxSetupAnswer, HostedRefusal, DatabaseServices> {
   const workspace = yield* answeredWorkspace(userId, workspaceId);
 
-  return yield* setupAnswer(workspace.id, userId, admitTaskless);
+  return yield* setupAnswer(workspace.id, userId);
 });
 
 export const saveInstallScript = Effect.fn("web/saveInstallScript")(function* (
   userId: string,
   workspaceId: string,
   script: string,
-  admitTaskless = true,
 ): Effect.fn.Return<WorkspaceSandboxSetupAnswer, HostedRefusal, DatabaseServices> {
   const workspace = yield* managedWorkspace(userId, workspaceId);
   const now = yield* DateTime.nowAsDate;
@@ -239,7 +233,7 @@ export const saveInstallScript = Effect.fn("web/saveInstallScript")(function* (
       : setInstallScript(workspace.id, script, now),
   );
 
-  return yield* setupAnswer(workspace.id, userId, admitTaskless);
+  return yield* setupAnswer(workspace.id, userId);
 });
 
 export const saveRepositorySetup = Effect.fn("web/saveRepositorySetup")(function* (
@@ -247,7 +241,6 @@ export const saveRepositorySetup = Effect.fn("web/saveRepositorySetup")(function
   workspaceId: string,
   repository: string,
   script: string,
-  admitTaskless = true,
 ): Effect.fn.Return<WorkspaceSandboxSetupAnswer, HostedRefusal, DatabaseServices> {
   const workspace = yield* managedWorkspace(userId, workspaceId);
   const now = yield* DateTime.nowAsDate;
@@ -257,7 +250,7 @@ export const saveRepositorySetup = Effect.fn("web/saveRepositorySetup")(function
       : setRepositorySetup(workspace.id, repository, REPOSITORY_SCRIPT_KIND.SETUP, script, now),
   );
 
-  return yield* setupAnswer(workspace.id, userId, admitTaskless);
+  return yield* setupAnswer(workspace.id, userId);
 });
 
 export const saveRunActions = Effect.fn("web/saveRunActions")(function* (
@@ -265,20 +258,18 @@ export const saveRunActions = Effect.fn("web/saveRunActions")(function* (
   workspaceId: string,
   repository: string,
   actions: readonly RunActionPut[],
-  admitTaskless = true,
 ): Effect.fn.Return<WorkspaceSandboxSetupAnswer, HostedRefusal, DatabaseServices> {
   const workspace = yield* managedWorkspace(userId, workspaceId);
   const now = yield* DateTime.nowAsDate;
   yield* hostedStoreOrUnavailable(setRunActions(workspace.id, repository, actions, now));
 
-  return yield* setupAnswer(workspace.id, userId, admitTaskless);
+  return yield* setupAnswer(workspace.id, userId);
 });
 
 export const editRunAction = Effect.fn("web/editRunAction")(function* (
   userId: string,
   workspaceId: string,
   edit: WorkspaceRunActionEdit,
-  admitTaskless = true,
 ): Effect.fn.Return<WorkspaceRunActionEditAnswer, HostedRefusal, DatabaseServices> {
   const workspace = yield* managedWorkspace(userId, workspaceId);
   const now = yield* DateTime.nowAsDate;
@@ -308,7 +299,7 @@ export const editRunAction = Effect.fn("web/editRunAction")(function* (
 
   if (Result.isFailure(written)) return yield* Effect.fail(written.failure);
   const actionId = at === undefined ? undefined : written.success[at];
-  const setup = yield* setupAnswer(workspace.id, userId, admitTaskless);
+  const setup = yield* setupAnswer(workspace.id, userId);
 
   return actionId === undefined ? setup : { ...setup, actionId };
 });
