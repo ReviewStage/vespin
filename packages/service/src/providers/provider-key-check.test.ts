@@ -1,5 +1,6 @@
 import { it } from "@effect/vitest";
 import {
+  FAST_ACCESS,
   PROVIDER_KEY_PROVIDER,
   PROVIDER_KEY_STATUS,
   type ProviderKeyProvider,
@@ -8,7 +9,7 @@ import { jsonResponse, recordingHttpClient } from "@repo/wire/testing";
 import { Effect, Fiber, Redacted } from "effect";
 import { TestClock } from "effect/testing";
 import { describe, expect } from "vitest";
-import { checkProviderKey } from "./provider-key-check.js";
+import { validateProviderApiKey } from "./provider-key-check.js";
 
 const KEY = "test-key-0000000000000000000000000000abcd";
 
@@ -19,7 +20,7 @@ const checked = (provider: ProviderKeyProvider, respond: () => Response | Promis
 
   return {
     requests: client.requests,
-    check: checkProviderKey(provider, Redacted.make(KEY)).pipe(Effect.provide(client.layer)),
+    check: validateProviderApiKey(provider, Redacted.make(KEY)).pipe(Effect.provide(client.layer)),
   };
 };
 
@@ -42,9 +43,15 @@ const scopeMissing = {
   },
 };
 
+const anthropicError = (type: string, message: string) => ({
+  type: "error",
+  error: { type, message },
+});
+
 describe.each([
   {
     provider: PROVIDER_KEY_PROVIDER.OPENAI,
+    method: "GET",
     url: "https://api.openai.com/v1/models",
     header: "authorization",
     sent: `Bearer ${KEY}`,
@@ -60,6 +67,7 @@ describe.each([
   },
   {
     provider: PROVIDER_KEY_PROVIDER.GOOGLE,
+    method: "GET",
     url: "https://generativelanguage.googleapis.com/v1beta/models",
     header: "x-goog-api-key",
     sent: KEY,
@@ -78,7 +86,67 @@ describe.each([
       { said: "an outage", status: 503, body: {}, reads: {} },
     ],
   },
-])("checking a key with $provider", ({ provider, url, header, sent, answers }) => {
+  {
+    provider: PROVIDER_KEY_PROVIDER.CURSOR,
+    method: "GET",
+    url: "https://api.cursor.com/v1/models",
+    header: "authorization",
+    sent: `Bearer ${KEY}`,
+    answers: [
+      { said: "a model list", status: 200, body: { items: [] }, reads: {} },
+      { said: "a wrong key", status: 401, body: {}, reads: INVALID },
+      {
+        said: "an account without the API",
+        status: 403,
+        body: { error: { code: "feature_unavailable", message: "Not available." } },
+        reads: {},
+      },
+      {
+        said: "a free plan",
+        status: 403,
+        body: { error: { code: "plan_required", message: "Please upgrade to Pro." } },
+        reads: { refused: PROVIDER_KEY_STATUS.INELIGIBLE },
+      },
+      { said: "an outage", status: 503, body: {}, reads: {} },
+    ],
+  },
+  {
+    provider: PROVIDER_KEY_PROVIDER.ANTHROPIC,
+    method: "POST",
+    url: "https://api.anthropic.com/v1/messages",
+    header: "x-api-key",
+    sent: KEY,
+    answers: [
+      { said: "a message", status: 200, body: {}, reads: { fastAccess: FAST_ACCESS.ENABLED } },
+      {
+        said: "no fast mode",
+        status: 429,
+        body: anthropicError("rate_limit_error", "This exceeds your rate limit of 0 fast mode"),
+        reads: { fastAccess: FAST_ACCESS.NOT_ENABLED },
+      },
+      {
+        said: "a wrong key",
+        status: 401,
+        body: anthropicError("authentication_error", "invalid x-api-key"),
+        reads: INVALID,
+      },
+      {
+        said: "a key without permission",
+        status: 403,
+        body: anthropicError("permission_error", "Your API key does not have permission."),
+        reads: INVALID,
+      },
+      { said: "a 403 that names no key error", status: 403, body: {}, reads: {} },
+      {
+        said: "spent credit",
+        status: 400,
+        body: anthropicError("invalid_request_error", "Your credit balance is too low"),
+        reads: { refused: PROVIDER_KEY_STATUS.QUOTA_EXCEEDED },
+      },
+      { said: "an outage", status: 503, body: {}, reads: {} },
+    ],
+  },
+])("checking a key with $provider", ({ provider, method, url, header, sent, answers }) => {
   it.effect.each(answers)("reads $status, $said", ({ status, body, reads }) =>
     Effect.gen(function* () {
       const { check, requests } = checked(provider, () => jsonResponse(body, status));
@@ -86,7 +154,7 @@ describe.each([
       expect(yield* check).toEqual(reads);
       expect(
         requests.map((request) => [request.method, request.url, request.headers.get(header)]),
-      ).toEqual([["GET", url, sent]]);
+      ).toEqual([[method, url, sent]]);
     }),
   );
 
