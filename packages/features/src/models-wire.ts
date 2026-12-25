@@ -32,7 +32,7 @@ export const XAI_API_VERSION = 38;
 
 export const NO_EFFORT = "default";
 
-export const PERSISTENT_EFFORT = { EFFORT: "persistent", API_VERSION: 29 } as const;
+export const PERSISTENT_EFFORT = { EFFORT: "persistent" } as const;
 
 const DEFAULT_EFFORT = "medium";
 

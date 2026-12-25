@@ -28,8 +28,6 @@ export const LIVE_SIGNED_OUT = { failure: "signed-out" } as const;
 
 export const LIVE_READ_HOLD = Duration.seconds(55);
 
-export const LIVE_READ_HOLD_API_VERSION = 35;
-
 const LIVE_SOCKET_PATH = "/api/live/socket";
 
 export const LIVE_SOCKET = {
@@ -221,12 +219,9 @@ export const SEARCH_LIVE_BOUNDS = {
 export const ACCOUNT_INBOX_ITEMS = {
   SINCE: "since",
   HELD_ON: ["stamps"],
-  SETTLED_WINDOW_MILLIS: 30 * 24 * 60 * 60 * 1000,
 } as const;
 
 export const INBOX_RECENT = {
-  API_VERSION: 23,
-  SERVED: "1",
   SETTLED_COUNT: 25,
   SETTLED_FROM: "settledFrom",
 } as const;

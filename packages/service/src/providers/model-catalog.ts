@@ -1,5 +1,4 @@
 import { CONTEXT_WINDOW } from "@repo/features/agent-wire";
-import { withoutPersistent } from "@repo/features/model-effort";
 import {
   type CatalogModel,
   MODEL_PROVIDER,
@@ -8,7 +7,6 @@ import {
   type ModelProvider,
   type ModelSpeed,
   modelSpeedOf,
-  PERSISTENT_EFFORT,
   standardModelIdOf,
   successorChoiceOf,
   XAI_API_VERSION,
@@ -153,10 +151,7 @@ export function offeredForClient<Model extends CatalogModel>(
   offered: readonly Model[],
   apiVersion: number | undefined,
 ): readonly Model[] {
-  const read = apiVersion ?? 0;
-  const known = read >= XAI_API_VERSION ? offered : withoutXai(offered);
-
-  return read >= PERSISTENT_EFFORT.API_VERSION ? known : withoutPersistent(known);
+  return apiVersion !== undefined && apiVersion >= XAI_API_VERSION ? offered : withoutXai(offered);
 }
 
 export function currentChoiceOf(

@@ -198,7 +198,7 @@ const threadsAsked = (reader: string, claims: string) =>
       messages: yield* runLive(statements.messages),
     });
 
-    return { ...managerThreadsPageOf(rows), answered: rows.threads.length };
+    return managerThreadsPageOf(rows);
   });
 
 const threadsOf = (reader: string) =>
@@ -207,7 +207,7 @@ const threadsOf = (reader: string) =>
       managerThreadsRead.statements({
         userId: reader,
         before: "",
-        claims: MANAGER_THREADS_CLAIMS.LOADED,
+        claims: MANAGER_THREADS_CLAIMS.PINS,
       }),
     );
 
@@ -238,7 +238,7 @@ const topicsOf = (reader: string) =>
     const looked = managerThreadsRead.topics({
       userId: reader,
       before: "",
-      claims: MANAGER_THREADS_CLAIMS.LOADED,
+      claims: MANAGER_THREADS_CLAIMS.PINS,
     });
 
     return Effect.isEffect(looked) ? yield* looked : looked;
@@ -504,83 +504,74 @@ it.layer(getTestDB())("the Manager chat threads a member is in", (it) => {
     }),
   );
 
-  it.effect(
-    "answers a current client a first page of 25 threads and a released one the 50 it counts on to page",
-    () =>
-      Effect.gen(function* () {
-        const owner = yield* openAccount("Dean Stratakos");
-        const workspace = yield* openWorkspace(owner);
-        const manager = yield* openManager(owner, workspace);
+  it.effect("answers a first page of 25 threads", () =>
+    Effect.gen(function* () {
+      const owner = yield* openAccount("Dean Stratakos");
+      const workspace = yield* openWorkspace(owner);
+      const manager = yield* openManager(owner, workspace);
 
-        for (const minutes of Array.from({ length: 55 }, (_, index) => index)) {
-          const root = yield* say(owner, manager, `Thread ${minutes}`, minutes);
-          yield* say(owner, manager, "Reply", minutes, root);
-        }
+      for (const minutes of Array.from({ length: 55 }, (_, index) => index)) {
+        const root = yield* say(owner, manager, `Thread ${minutes}`, minutes);
+        yield* say(owner, manager, "Reply", minutes, root);
+      }
 
-        const current = yield* threadsAsked(owner, MANAGER_THREADS_CLAIMS.LOADED);
-        const released = yield* threadsAsked(owner, "");
+      const current = yield* threadsAsked(owner, MANAGER_THREADS_CLAIMS.PINS);
 
-        assert.equal(current.threads.length, 25);
-        assert.equal(current.before, current.threads.at(-1)?.latestSeq);
-        assert.equal(released.answered, 51);
-      }),
+      assert.equal(current.threads.length, 25);
+      assert.equal(current.before, current.threads.at(-1)?.latestSeq);
+    }),
+  );
+
+  it.effect("loads a thread that mentions a member past the first page", () =>
+    Effect.gen(function* () {
+      const owner = yield* openAccount("Dean Stratakos");
+      const reader = yield* openAccount("Charles Pan");
+      const workspace = yield* openWorkspace(owner);
+      yield* joinWorkspace(workspace, reader);
+      const manager = yield* openManager(owner, workspace);
+      const mention = `[@Charles Pan](https://vespin.dev/stage/person/${reader})`;
+      const mentioned = yield* say(reader, manager, "Ready to ship?", 0);
+      yield* say(owner, manager, `Waiting on CI ${mention}`, 0, mentioned);
+
+      for (const minutes of Array.from({ length: 55 }, (_, index) => index + 1)) {
+        const root = yield* say(reader, manager, `Thread ${minutes}`, minutes);
+        yield* say(owner, manager, "Reply", minutes, root);
+      }
+
+      const current = yield* threadsAsked(reader, MANAGER_THREADS_CLAIMS.PINS);
+
+      assert.equal(current.threads.length, 26);
+      assert.equal(current.threads.at(-1)?.root.id, mentioned);
+      assert.equal(current.before, current.threads.at(-2)?.latestSeq);
+
+      const markedElsewhere: SyncMoved = {
+        keys: (table) => (table === threadReadSync ? [mentioned] : []),
+        topics: () => [],
+        named: () => [],
+      };
+
+      const { delta } = managerThreadRowsRead;
+      assert.ok(delta !== undefined, "the rows read answers deltas");
+
+      const moved = Option.getOrThrow(
+        delta.statements(
+          { userId: reader, before: "", claims: MANAGER_THREADS_CLAIMS.PINS },
+          markedElsewhere,
+        ),
+      );
+
+      const laid = yield* Schema.decodeUnknownEffect(MANAGER_THREAD_ROWS_READ.rows)({
+        threads: yield* runLive(moved.threads),
+        messages: yield* runLive(moved.messages),
+        files: [],
+      });
+
+      assert.ok(laid.messages.some((message) => message.chatId === mentioned));
+    }),
   );
 
   it.effect(
-    "loads a thread that mentions a member past the first page to a current client, and leaves it to a released one's scrolling",
-    () =>
-      Effect.gen(function* () {
-        const owner = yield* openAccount("Dean Stratakos");
-        const reader = yield* openAccount("Charles Pan");
-        const workspace = yield* openWorkspace(owner);
-        yield* joinWorkspace(workspace, reader);
-        const manager = yield* openManager(owner, workspace);
-        const mention = `[@Charles Pan](https://vespin.dev/stage/person/${reader})`;
-        const mentioned = yield* say(reader, manager, "Ready to ship?", 0);
-        yield* say(owner, manager, `Waiting on CI ${mention}`, 0, mentioned);
-
-        for (const minutes of Array.from({ length: 55 }, (_, index) => index + 1)) {
-          const root = yield* say(reader, manager, `Thread ${minutes}`, minutes);
-          yield* say(owner, manager, "Reply", minutes, root);
-        }
-
-        const current = yield* threadsAsked(reader, MANAGER_THREADS_CLAIMS.LOADED);
-        const released = yield* threadsAsked(reader, MANAGER_THREADS_CLAIMS.UNSERVED);
-
-        assert.equal(current.threads.length, 26);
-        assert.equal(current.threads.at(-1)?.root.id, mentioned);
-        assert.equal(current.before, current.threads.at(-2)?.latestSeq);
-        assert.equal(released.answered, 51);
-        assert.ok(!released.threads.some((thread) => thread.root.id === mentioned));
-
-        const markedElsewhere: SyncMoved = {
-          keys: (table) => (table === threadReadSync ? [mentioned] : []),
-          topics: () => [],
-          named: () => [],
-        };
-
-        const { delta } = managerThreadRowsRead;
-        assert.ok(delta !== undefined, "the rows read answers deltas");
-
-        const moved = Option.getOrThrow(
-          delta.statements(
-            { userId: reader, before: "", claims: MANAGER_THREADS_CLAIMS.LOADED },
-            markedElsewhere,
-          ),
-        );
-
-        const laid = yield* Schema.decodeUnknownEffect(MANAGER_THREAD_ROWS_READ.rows)({
-          threads: yield* runLive(moved.threads),
-          messages: yield* runLive(moved.messages),
-          files: [],
-        });
-
-        assert.ok(laid.messages.some((message) => message.chatId === mentioned));
-      }),
-  );
-
-  it.effect(
-    "loads a thread holding a member's open ask past the first page to a client that reads ask claims, and leaves it to an older client's scrolling",
+    "loads a thread holding a member's open ask past the first page until it is handed back",
     () =>
       Effect.gen(function* () {
         const owner = yield* openAccount("Dean Stratakos");
@@ -599,7 +590,6 @@ it.layer(getTestDB())("the Manager chat threads a member is in", (it) => {
         }
 
         const current = yield* threadsAsked(reader, MANAGER_THREADS_CLAIMS.ASKS);
-        const loaded = yield* threadsAsked(reader, MANAGER_THREADS_CLAIMS.LOADED);
         const claiming = current.threads.find((thread) => thread.rootId === asked);
 
         assert.equal(current.threads.length, 26);
@@ -607,8 +597,6 @@ it.layer(getTestDB())("the Manager chat threads a member is in", (it) => {
         assert.equal(current.before, current.threads.at(-2)?.latestSeq);
         assert.ok(claiming?.asksReader);
         assert.ok(claiming?.replies.some((reply) => reply.id === ask));
-        assert.equal(loaded.threads.length, 25);
-        assert.ok(!loaded.threads.some((thread) => thread.rootId === asked));
 
         const db = yield* Database;
         yield* db.update(inboxItem).set({ memberWroteLast: true }).where(eq(inboxItem.id, item));

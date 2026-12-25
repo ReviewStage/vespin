@@ -13,7 +13,7 @@ import {
 import { instantParam } from "../../sync/live-param.js";
 import { bindLiveRead } from "../live-read-binding.js";
 import { LIVE_SCOPE } from "../live-scope.js";
-import { itemsReaderOf, itemsWindowFor, recentClient, settledFromAdmitted } from "./inbox-items.js";
+import { itemsReaderOf, settledFromAdmitted } from "./inbox-items.js";
 import { INBOX_THREAD_TABLES } from "./scope-inbox.js";
 import { inboxHoldersStatements, TASK_LIST_READS } from "./task-list-statements.js";
 
@@ -64,35 +64,27 @@ export const inboxOlderRead = bindLiveRead(INBOX_OLDER_READ, {
       ...inboxHoldersStatements(reader.userId, accountOlderItemsKeyed(reader, keys, workspaceId)),
     };
   },
-  serve: (
-    { userId, before, workspaceId, [INBOX_RECENT.SETTLED_FROM]: settledFrom },
-    _query,
-    request,
-  ) =>
+  serve: ({ userId, before, workspaceId, [INBOX_RECENT.SETTLED_FROM]: settledFrom }) =>
     Effect.gen(function* () {
       const past = pastOf(before);
 
       if (Option.isNone(past)) return yield* Effect.fail(HOSTED_REFUSAL.INVALID_REQUEST);
+
+      if (settledFrom === "") return yield* Effect.fail(HOSTED_REFUSAL.INVALID_REQUEST);
       yield* settledFromAdmitted(settledFrom);
-
-      if (recentClient(request) && settledFrom === "") {
-        return yield* Effect.fail(HOSTED_REFUSAL.INVALID_REQUEST);
-      }
-
-      const window = yield* itemsWindowFor(request, userId, settledFrom);
 
       const reached = LIVE_SCOPE.ITEMS.reached(Viewer.cases.Member.make({ userId }));
 
       const page = yield* hostedStoreOrUnavailable(
         accountOlderItemsPage(
-          itemsReaderOf({ userId, ...window }, reached),
+          itemsReaderOf({ userId, settledSince: settledFrom }, reached),
           past.value,
           namedWorkspace(workspaceId),
         ),
       );
 
       return {
-        ...window,
+        settledSince: settledFrom,
         pageKeys: encodeKeys(page.keys),
         pageNext: page.end === undefined ? "" : encodePast(page.end),
       };

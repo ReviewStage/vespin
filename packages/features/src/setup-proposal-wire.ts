@@ -32,8 +32,6 @@ const managerProposalSchema = EffectSchema.Struct({
 
 const setupProposalSchema = EffectSchema.Union([automationProposalSchema, managerProposalSchema]);
 
-export const PRIVATE_PROPOSAL_API_VERSION = 33;
-
 export type SetupProposal = typeof setupProposalSchema.Type;
 
 export type AutomationProposal = typeof automationProposalSchema.Type;

@@ -126,35 +126,29 @@ it.layer(getTestDB())("an edit of one run action", (it) => {
       }),
   );
 
-  it.effect(
-    "reads the setup when a script's last run came from an agent on no task, and omits that run when taskless runs are not admitted",
-    () =>
-      Effect.gen(function* () {
-        const owner = yield* signedUp;
-        const workspaceId = yield* openWorkspace(owner);
-        yield* saveInstallScript(owner, workspaceId, "apt-get update");
-        const manager = yield* openManagerAgent(owner, workspaceId);
-        const ranAt = new Date("2026-12-11T22:55:00Z");
+  it.effect("reads the setup when a script's last run came from an agent on no task", () =>
+    Effect.gen(function* () {
+      const owner = yield* signedUp;
+      const workspaceId = yield* openWorkspace(owner);
+      yield* saveInstallScript(owner, workspaceId, "apt-get update");
+      const manager = yield* openManagerAgent(owner, workspaceId);
+      const ranAt = new Date("2026-12-11T22:55:00Z");
 
-        yield* recordScriptRun({
-          organizationId: workspaceId,
-          script: CLOUD_SETUP_SCRIPT.INSTALL,
-          repository: null,
-          agentId: manager.id,
-          exitCode: 0,
-          ranAt,
-        });
+      yield* recordScriptRun({
+        organizationId: workspaceId,
+        script: CLOUD_SETUP_SCRIPT.INSTALL,
+        repository: null,
+        agentId: manager.id,
+        exitCode: 0,
+        ranAt,
+      });
 
-        const withTaskless = yield* readSandboxSetup(owner, workspaceId);
-        expect(withTaskless.install?.lastRun).toEqual({
-          ranAt: ranAt.getTime(),
-          exitCode: 0,
-          agent: { id: manager.id, taskId: null, name: "Opus 5.5" },
-        });
-
-        const withoutTaskless = yield* readSandboxSetup(owner, workspaceId, false);
-        expect(withoutTaskless.install?.script).toBe("apt-get update");
-        expect(withoutTaskless.install?.lastRun).toBeUndefined();
-      }),
+      const setup = yield* readSandboxSetup(owner, workspaceId);
+      expect(setup.install?.lastRun).toEqual({
+        ranAt: ranAt.getTime(),
+        exitCode: 0,
+        agent: { id: manager.id, taskId: null, name: "Opus 5.5" },
+      });
+    }),
   );
 });

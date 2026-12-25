@@ -164,7 +164,7 @@ it.layer(getTestDB())("the account's older inbox items", (it) => {
         const teammate = yield* openUser;
         const outsider = yield* openUser;
         const now = yield* Clock.currentTimeMillis;
-        const longAgo = new Date(now - ACCOUNT_INBOX_ITEMS.SETTLED_WINDOW_MILLIS - DAY);
+        const longAgo = new Date(now - 2 * DAY);
 
         const shared = yield* openAgent(owner);
         yield* joinWorkspace(shared.workspaceId, teammate);

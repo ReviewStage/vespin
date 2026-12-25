@@ -54,7 +54,7 @@
   },
   "hosted-api-versions": {
     "counts": "constants naming a hosted API version, HOSTED_API_VERSION and HOSTED_API_FLOOR among them",
-    "count": 10,
+    "count": 6,
     "direction": "fall",
     "files": ["{apps,packages}/**/*.{ts,tsx}"],
     "except": ["**/*.test.*"],
