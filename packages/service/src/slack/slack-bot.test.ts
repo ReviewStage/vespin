@@ -151,7 +151,7 @@ const saveWorkspaceBot = (organizationId: string, token: string, scopes: readonl
 
 it.layer(getTestDB())("the Slack bot", (it) => {
   it.effect(
-    "sends a Manager's message only on its own app's token, under that app's name with the Manager's face, and not at all before that app is installed",
+    "sends a Manager's message only on its own app's token, under that app's name with the Manager's face, and not at all before that app is installed, while the shared bot names no face",
     () => {
       const bearers: (string | undefined)[] = [];
       const bodies: URLSearchParams[] = [];
@@ -160,7 +160,7 @@ it.layer(getTestDB())("the Slack bot", (it) => {
         const owner = yield* openAccount(`${randomUUID()}@app.test`);
         const workspace = yield* openConnectedWorkspace(owner);
         yield* joinWorkspace(workspace, owner);
-        yield* saveWorkspaceBot(workspace, "xoxb-shared", ["chat:write", "chat:write.customize"]);
+        yield* saveWorkspaceBot(workspace, "xoxb-shared", ["chat:write"]);
         const opened = yield* openManagerAgent(owner, workspace);
         const manager = { ...opened, face: { character: "cat", color: "blue" } as const };
         const ring = Result.getOrThrow(parseKeyRing(Redacted.make(RING_VARIABLE)));
@@ -175,7 +175,7 @@ it.layer(getTestDB())("the Slack bot", (it) => {
           createdByUserId: owner,
         });
 
-        const { forAgent } = yield* SlackBot;
+        const { forAgent, forWorkspace } = yield* SlackBot;
         const unconnected = yield* forAgent(manager);
         assert.deepEqual(yield* unconnected.reply("C0001", "1.0", CONTENT), Option.none());
 
@@ -193,10 +193,20 @@ it.layer(getTestDB())("the Slack bot", (it) => {
         const hidden = yield* forAgent({ ...manager, isPrivate: true });
         yield* hidden.reply("C0001", "1.0", CONTENT);
 
-        assert.deepEqual(bearers, ["Bearer xoxb-manager", "Bearer xoxb-manager"]);
+        const shared = yield* forWorkspace(workspace);
+        yield* shared.reply("C0001", "1.0", CONTENT);
+
+        assert.deepEqual(bearers, [
+          "Bearer xoxb-manager",
+          "Bearer xoxb-manager",
+          "Bearer xoxb-shared",
+        ]);
         assert.deepEqual(
-          bodies.slice(0, 1).map((body) => [body.get("username"), body.get("icon_url")]),
-          [[null, "https://app.test/api/slack/manager-face?character=cat&color=blue&v=4"]],
+          [bodies[0], bodies[2]].map((body) => [body?.get("username"), body?.get("icon_url")]),
+          [
+            [null, "https://app.test/api/slack/manager-face?character=cat&color=blue&v=4"],
+            [null, null],
+          ],
         );
       }).pipe(Effect.provide(recordingSlack(bearers, bodies)));
     },
