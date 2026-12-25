@@ -41,10 +41,10 @@ const SUDO_LOG_CLEAR_MARK = "sudo-log-cleared";
 
 const SUDO_LOG_CLEAR_SCRIPT = [
   "set -u",
-  "[ -d /var/log/journal ] || exit 0",
-  "if systemctl is-active --quiet systemd-journald 2>/dev/null; then journalctl --relinquish-var || exit 1; fi",
-  "find /var/log/journal -type f -exec shred -n 0 -z -u -- {} + || exit 1",
-  '[ -z "$(find /var/log/journal -type f)" ]',
+  "if systemctl is-active --quiet systemd-journald 2>/dev/null; then journalctl --relinquish-var && journalctl --rotate || exit 1; fi",
+  "old() { find /var/log/journal /run/log/journal -type f \\( -path '/var/*' -o -name '*@*' \\) \"$@\" 2>/dev/null; }",
+  "old -exec shred -n 0 -z -u -- {} +",
+  '[ -z "$(old)" ]',
 ].join("\n");
 
 const SUDO_LOG_CLEAR: CommandAsk = {
