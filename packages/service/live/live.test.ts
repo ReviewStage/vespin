@@ -1178,7 +1178,7 @@ it.layer(getTestDB(), { timeout: "2 minutes", excludeTestServices: true })(`a re
           say(`${key}: snapshots when the seal is off`, yield* Effect.forEach([...mine.snapshots], status));
           say(`${key}: credential written`, yield* exec(box, "agent", "ls ~/.config/vespin/credentials-sealed 2>&1; mkdir -p ~/.config/gh; echo not-a-real-token > ~/.config/gh/hosts.yml; ps -eo user:12,stat | awk '$1==\"agent\"' | sort | uniq -c"));
         });
-        const pausedAgain = Effect.gen(function* () { yield* swept(DAY); say("paused again", ((yield* service.get(box)) as any)?.status); });
+        const pausedAgain = Effect.gen(function* () { yield* swept(Duration.hours(1)); say("paused again", ((yield* service.get(box)) as any)?.status); });
         const first = yield* Effect.forkDetach(opened("open first"));
         yield* Effect.sleep("150 millis");
         yield* swept(DAY);
@@ -1199,6 +1199,7 @@ it.layer(getTestDB(), { timeout: "2 minutes", excludeTestServices: true })(`a re
         });
         yield* swept(DAY);
         beforeStart.run = Effect.void;
+        if (opening === undefined) throw new Error("the save never reached its start");
         yield* Fiber.join(opening);
         yield* pausedAgain;
         yield* swept(DAY);
@@ -1220,7 +1221,7 @@ it.layer(getTestDB(), { timeout: "2 minutes", excludeTestServices: true })(`a re
         yield* settled(at);
         const kept = (yield* at.row)?.snapshot as string;
         const raw = (yield* service.create({ label: `idle-save-raw-${randomUUID().slice(0, 8)}`, from: { snapshotId: kept }, tags: {}, vcpus: 4, env: {} })) as any;
-        say("the kept snapshot's credential files", yield* exec(raw.name, "root", "ls /home/agent/.config/gh/hosts.yml 2>&1; grep -rlF not-a-real-token /home /data /etc /root /var 2>/dev/null | wc -l; ls /home/agent/.config/vespin/"));
+        say("the kept snapshot's credential files", yield* exec(raw.name, "root", "ls /home/agent/.config/gh/hosts.yml 2>&1; find / /data -xdev -type f -print0 | xargs -0 -P 4 -n 400 grep -laF not-a-real-token 2>/dev/null | wc -l; ls /home/agent/.config/vespin/"));
       }),
       archived: Effect.gen(function* () {
         const about = (key: string, box: string) => Effect.gen(function* () { const got = (yield* service.get(box)) as any; say(key, got === undefined ? "gone" : { status: got.status, endsInMs: got.endsBy === undefined ? null : got.endsBy - Date.now() }); });
