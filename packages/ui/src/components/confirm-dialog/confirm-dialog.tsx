@@ -268,7 +268,7 @@ export function ConfirmDialog({
 }
 
 const FOOT_QUESTION = "contents";
-const FOOT_WORDS = "flex min-w-0 flex-1 flex-col ps-ui-16";
+const FOOT_WORDS = "flex min-w-0 flex-1 flex-col ps-ui-4";
 
 export function ConfirmConsequences({ lines }: { lines: readonly string[] }): React.JSX.Element {
   return (

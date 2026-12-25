@@ -674,21 +674,19 @@ export function Dialog({
               data-alert={role === DIALOG_ROLE.ALERT_DIALOG}
               data-dropping={dropping}
             >
-              <div className="ui-dlg__card">
-                {title !== undefined && (
-                  <DialogHead
-                    titleId={titleId}
-                    subtitleId={subtitleId}
-                    title={title}
-                    subtitle={subtitle}
-                    closeLabel={closeLabel}
-                    titleReplayMasked={titleReplayMasked}
-                    onClose={dismiss}
-                  />
-                )}
-                <div className="ui-dlg__body" data-bare={bare} inert={asking}>
-                  {body}
-                </div>
+              {title !== undefined && (
+                <DialogHead
+                  titleId={titleId}
+                  subtitleId={subtitleId}
+                  title={title}
+                  subtitle={subtitle}
+                  closeLabel={closeLabel}
+                  titleReplayMasked={titleReplayMasked}
+                  onClose={dismiss}
+                />
+              )}
+              <div className="ui-dlg__body" data-bare={bare} inert={asking}>
+                {body}
               </div>
               {footer}
             </DialogPrimitive.Popup>
