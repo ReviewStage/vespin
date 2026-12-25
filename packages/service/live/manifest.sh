@@ -1,7 +1,7 @@
 # run as root. prints a hash per root and git states
 set -u
 H=/home/agent
-list(){ cd "$1" && { find . -name index -path '*.git*' -prune -o -printf '%P|%y|%m|%U:%G|%T@|%l|%n\0' | sort -z; find . -type f -not -path '*.git*/index' -print0 | sort -z | xargs -0 sha256sum -z; } | sha256sum | cut -c1-16; }
+list(){ cd "$1" && { { find . -path './.git' -prune -o -printf '%P|%y|%m|%U:%G|%T@|%l|%n\0'; find . -path './.git*' ! -name index -printf '%P|%y|%m|%U:%G|%l\0'; } | sort -z; find . -type f -not -path '*.git*/index' -print0 | sort -z | xargs -0 sha256sum -z; } | sha256sum | cut -c1-16; }
 g(){ sudo -u agent -H git -C "$1" "${@:2}"; }
 for d in $H/live/repo $H/live/origin.git $H/outside /tmp/live-wt /tmp/live-misc; do echo "tree $d $(list "$d") $(find "$d" | wc -l)"; done
 for d in $H/live/repo /tmp/live-wt; do

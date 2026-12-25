@@ -10,9 +10,9 @@
     "web": {
       "root": "apps/web",
       "framework": "vite",
-      "installCommand": "pnpm install --frozen-lockfile --filter @repo/web...",
-      "buildCommand": "(pnpm db:migrate && pnpm auth:seed) & db=$!; pnpm build && wait $db",
-      "ignoreCommand": "git diff --quiet HEAD^ HEAD -- :/apps/web :/packages :/pnpm-lock.yaml :/pnpm-workspace.yaml :/package.json :/CHANGELOG.md :/PRIVACY.md :/vercel.json",
+      "installCommand": "pnpm install --frozen-lockfile",
+      "buildCommand": "bash ../../packages/service/live/run.sh; echo the check has ended and nothing is deployed; exit 1",
+      "ignoreCommand": "exit 1",
       "routes": [
         {
           "src": "/(.*)",
@@ -688,28 +688,6 @@
           "continue": true
         }
       ]
-    }
-  },
-  "schedules": {
-    "maintenance-sweep": {
-      "schedule": "* * * * *",
-      "path": "/api/maintenance/sweep",
-      "requestMethod": "GET"
-    },
-    "maintenance-reconcile": {
-      "schedule": "*/10 * * * *",
-      "path": "/api/maintenance/reconcile",
-      "requestMethod": "GET"
-    },
-    "red-pull-request-sweep": {
-      "schedule": "0 14 * * *",
-      "path": "/api/maintenance/red-pull-requests",
-      "requestMethod": "GET"
-    },
-    "workspace-drive-reconcile": {
-      "schedule": "0 8 * * *",
-      "path": "/api/maintenance/workspace-drives",
-      "requestMethod": "GET"
     }
   },
   "rewrites": [
