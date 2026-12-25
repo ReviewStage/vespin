@@ -1,44 +1,71 @@
 :root {
-  --ui-tool-call-size: 13.5px;
-  --ui-tool-call-name-size: 12.5px;
+  --ui-tool-call-size: 13px;
+  --ui-tool-call-leading: 20px;
+  --ui-tool-call-name-size: 12px;
+  --ui-tool-call-name-leading: 16px;
+  --ui-tool-call-label-size: 10px;
   --ui-tool-call-code-size: 12px;
   --ui-tool-call-error-size: 13px;
-  --ui-tool-call-tile-radius: 7px;
+  --ui-tool-call-head-height: 44px;
+  --ui-tool-call-radius: var(--ui-radius-10);
+  --ui-tool-call-code-radius: var(--ui-radius-8);
+  --ui-tool-call-fade-radius: 7.5px;
+  --ui-tool-call-button-radius: var(--ui-radius-6);
+  --ui-tool-call-group-radius: var(--ui-radius-8);
   --ui-tool-call-ease: cubic-bezier(0.22, 1, 0.36, 1);
+  --ui-tool-call-pop-ease: cubic-bezier(0.34, 1.56, 0.64, 1);
   --ui-tool-call-hover-duration: 160ms;
   --ui-tool-call-fade-duration: 200ms;
+  --ui-tool-call-opacity-duration: 240ms;
   --ui-tool-call-morph-duration: 320ms;
   --ui-tool-call-enter-duration: 360ms;
   --ui-tool-call-pop-duration: 420ms;
-  --ui-tool-call-draw-delay: 80ms;
+  --ui-tool-call-ok-pop-duration: 460ms;
+  --ui-tool-call-draw-delay: 160ms;
+}
+
+@media (pointer: coarse) {
+  :root {
+    --ui-tool-call-head-height: 52px;
+  }
 }
 
 @media (prefers-reduced-motion: reduce) {
   :root {
     --ui-tool-call-hover-duration: 1ms;
     --ui-tool-call-fade-duration: 1ms;
+    --ui-tool-call-opacity-duration: 1ms;
     --ui-tool-call-morph-duration: 1ms;
     --ui-tool-call-enter-duration: 1ms;
     --ui-tool-call-pop-duration: 1ms;
+    --ui-tool-call-ok-pop-duration: 1ms;
     --ui-tool-call-draw-delay: 0ms;
   }
 }
 
 [data-ui-profile] {
-  --ui-tool-call-text: light-dark(#6b6b6b, #a1a1a1);
-  --ui-tool-call-muted: light-dark(#6b6b6b, #8a8a8a);
-  --ui-tool-call-bg: light-dark(#ffffff, #161618);
-  --ui-tool-call-line: light-dark(#e7e7e7, rgba(255, 255, 255, 0.1));
-  --ui-tool-call-hover: light-dark(#fafafa, rgba(255, 255, 255, 0.035));
-  --ui-tool-call-tile: light-dark(#f5f5f5, #1d1d20);
-  --ui-tool-call-code: light-dark(#fafafa, #1d1d20);
-  --ui-tool-call-red: light-dark(#c4320a, #ff8a7a);
-  --ui-tool-call-red-bg: light-dark(rgba(240, 68, 56, 0.06), rgba(255, 107, 95, 0.08));
-  --ui-tool-call-red-line: light-dark(rgba(240, 68, 56, 0.16), rgba(255, 107, 95, 0.2));
-  --ui-tool-call-str: light-dark(#0a7c6e, #4fc3b4);
-  --ui-tool-call-num: light-dark(#b05c00, #f2a15c);
-  --ui-tool-call-lit: light-dark(#8a35d6, #cfaef5);
-  --ui-tool-call-shine: light-dark(rgba(255, 255, 255, 0.82), rgba(255, 255, 255, 0.95));
+  --ui-tool-call-bg: light-dark(#ffffff, #1c1c1e);
+  --ui-tool-call-strong: var(--ui-color-ink);
+  --ui-tool-call-ink: light-dark(rgba(0, 0, 0, 0.88), rgba(255, 255, 255, 0.9));
+  --ui-tool-call-text: light-dark(rgba(0, 0, 0, 0.61), rgba(255, 255, 255, 0.62));
+  --ui-tool-call-muted: light-dark(rgba(0, 0, 0, 0.45), rgba(255, 255, 255, 0.46));
+  --ui-tool-call-faint: light-dark(rgba(0, 0, 0, 0.27), rgba(255, 255, 255, 0.3));
+  --ui-tool-call-icon: light-dark(rgba(0, 0, 0, 0.447), rgba(255, 255, 255, 0.5));
+  --ui-tool-call-line: light-dark(rgba(0, 0, 0, 0.06), rgba(255, 255, 255, 0.08));
+  --ui-tool-call-wash: light-dark(rgba(0, 0, 0, 0.03), rgba(255, 255, 255, 0.04));
+  --ui-tool-call-wash-big: light-dark(rgba(0, 0, 0, 0.015), rgba(255, 255, 255, 0.025));
+  --ui-tool-call-code: light-dark(#fafafa, #212123);
+  --ui-tool-call-accent: var(--ui-color-working);
+  --ui-tool-call-on-badge: #ffffff;
+  --ui-tool-call-red: light-dark(#f04438, #ff8a7a);
+  --ui-tool-call-red-bg: light-dark(rgba(240, 68, 56, 0.04), rgba(255, 107, 95, 0.07));
+  --ui-tool-call-red-line: light-dark(rgba(240, 68, 56, 0.14), rgba(255, 107, 95, 0.18));
+  --ui-tool-call-str: light-dark(rgba(20, 179, 240, 0.9), #5cc6ee);
+  --ui-tool-call-num: light-dark(#b25e00, #f2a15c);
+  --ui-tool-call-lit: light-dark(#a651f0, #cfaff5);
+  --ui-tool-call-shine: light-dark(rgba(255, 255, 255, 0.82), #ffffff);
   --ui-tool-call-shadow:
-    inset 0 0 0 1px var(--ui-tool-call-line), 0 1px 2px light-dark(rgba(0, 0, 0, 0.04), transparent);
+    0 0 0 0.5px light-dark(rgba(0, 0, 0, 0.06), rgba(255, 255, 255, 0.1)),
+    0 1px 1px -1px light-dark(rgba(0, 0, 0, 0.1), transparent),
+    0 1px 2px 0 light-dark(rgba(0, 0, 0, 0.05), rgba(0, 0, 0, 0.4));
 }

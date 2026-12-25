@@ -130,7 +130,8 @@ export function ToolCallCard({
         {status === TOOL_CALL_STATUS.RUNNING && <Spinner />}
         {status === TOOL_CALL_STATUS.SUCCESS && (
           <svg className="ui-tcl__ok" viewBox="0 0 16 16" aria-hidden="true">
-            <path d="M3.5 8.4 6.6 11.3 12.5 4.9" pathLength={1} />
+            <circle cx="8" cy="8" r="7" />
+            <path d="M5.1 8.2 7.1 10.1 10.9 6" pathLength={1} />
           </svg>
         )}
         {status === TOOL_CALL_STATUS.ERROR && <ErrorIcon />}
@@ -482,8 +483,8 @@ function CopyButton({
       }
     >
       <svg className="ui-tcl__copy-icon" viewBox="0 0 16 16" aria-hidden="true">
-        <rect x="5.25" y="5.25" width="8" height="8" rx="2" />
-        <path d="M10.75 5.25v-1a1.5 1.5 0 0 0-1.5-1.5h-4.5a2 2 0 0 0-2 2v4.5a1.5 1.5 0 0 0 1.5 1.5h1" />
+        <rect x="5.5" y="5.5" width="8.5" height="8.5" rx="2" />
+        <path d="M10.5 3.75v-.25A1.5 1.5 0 0 0 9 2H3.5A1.5 1.5 0 0 0 2 3.5V9a1.5 1.5 0 0 0 1.5 1.5h.25" />
       </svg>
       <svg className="ui-tcl__copy-done" viewBox="0 0 16 16" aria-hidden="true">
         <path d="M3.5 8.4 6.6 11.3 12.5 4.9" pathLength={1} />
@@ -500,8 +501,8 @@ function Spinner(): React.JSX.Element {
       role="img"
       aria-label={glyphStateWords(GLYPH_STATE.WORKING, false)}
     >
-      <circle cx="8" cy="8" r="5.75" />
-      <path d="M8 2.25a5.75 5.75 0 0 1 5.75 5.75" />
+      <circle cx="8" cy="8" r="6" />
+      <path d="M8 2a6 6 0 0 1 6 6" />
     </svg>
   );
 }
@@ -509,16 +510,16 @@ function Spinner(): React.JSX.Element {
 function ErrorIcon(): React.JSX.Element {
   return (
     <svg className="ui-tcl__err" viewBox="0 0 16 16" aria-hidden="true">
-      <circle cx="8" cy="8" r="6" />
-      <path d="M8 5v3.4M8 10.9v.1" />
+      <circle cx="8" cy="8" r="7" />
+      <path d="M8 4.9v3.5M8 10.9v.1" />
     </svg>
   );
 }
 
 function Chevron(): React.JSX.Element {
   return (
-    <svg className="ui-tcl__chevron" viewBox="0 0 16 16" aria-hidden="true">
-      <path d="M4.5 6.25 8 9.75l3.5-3.5" />
+    <svg className="ui-tcl__chevron" viewBox="0 0 12 12" aria-hidden="true">
+      <path d="M3.5 5.25 6 7.75l2.5-2.5" />
     </svg>
   );
 }

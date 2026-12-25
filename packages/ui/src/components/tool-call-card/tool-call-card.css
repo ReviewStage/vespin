@@ -2,12 +2,13 @@
   .ui-tcl,
   .ui-tcl-group {
     box-sizing: border-box;
+    container-type: inline-size;
     min-width: 0;
-    color: var(--ui-tool-call-text);
+    color: var(--ui-tool-call-ink);
     font-family: var(--ui-font-sans);
     font-size: var(--ui-tool-call-size);
-    line-height: 1.4;
-    letter-spacing: -0.006em;
+    line-height: var(--ui-tool-call-leading);
+    font-weight: var(--ui-weight-regular);
   }
   .ui-tcl *,
   .ui-tcl-group * {
@@ -16,7 +17,7 @@
 
   .ui-tcl {
     position: relative;
-    border-radius: var(--ui-radius-12);
+    border-radius: var(--ui-tool-call-radius);
     background: var(--ui-tool-call-bg);
     box-shadow: var(--ui-tool-call-shadow);
   }
@@ -27,9 +28,9 @@
     align-items: center;
     gap: 10px;
     width: 100%;
-    min-height: 44px;
-    padding: 8px 10px 8px 9px;
-    border-radius: var(--ui-radius-12);
+    min-height: var(--ui-tool-call-head-height);
+    padding: 0 14px;
+    border-radius: var(--ui-tool-call-radius);
     user-select: none;
     cursor: var(--ui-cursor-press);
     transition: background-color var(--ui-tool-call-hover-duration);
@@ -38,7 +39,7 @@
     cursor: inherit;
   }
   .ui-tcl[data-open] .ui-tcl__head {
-    border-radius: var(--ui-radius-12) var(--ui-radius-12) 0 0;
+    border-radius: var(--ui-tool-call-radius) var(--ui-tool-call-radius) 0 0;
   }
   .ui-tcl__head:focus-visible,
   .ui-tcl-group__head:focus-visible,
@@ -49,18 +50,21 @@
   }
   @media (hover: hover) {
     .ui-tcl__head:not([data-still]):hover {
-      background: var(--ui-tool-call-hover);
+      background: var(--ui-tool-call-wash-big);
+    }
+    .ui-tcl__head:not([data-still]):hover .ui-tcl__chevron {
+      stroke: var(--ui-tool-call-ink);
     }
     .ui-tcl-group__head:hover {
-      background: var(--ui-tool-call-hover);
-      color: var(--ui-color-text);
+      background: var(--ui-tool-call-wash);
+      color: var(--ui-tool-call-ink);
     }
     .ui-tcl__copy:hover {
-      background: var(--ui-tool-call-hover);
-      color: var(--ui-color-text);
+      background: var(--ui-tool-call-wash-big);
+      color: var(--ui-tool-call-ink);
     }
     .ui-tcl__more:hover {
-      color: var(--ui-color-text);
+      color: var(--ui-tool-call-ink);
     }
   }
 
@@ -69,16 +73,13 @@
     grid-template-columns: minmax(0, 1fr);
     place-items: center;
     flex: none;
-    width: 26px;
-    height: 26px;
-    border-radius: var(--ui-tool-call-tile-radius);
-    background: var(--ui-tool-call-tile);
-    box-shadow: inset 0 0 0 1px var(--ui-tool-call-line);
-    color: var(--ui-color-text);
+    width: 16px;
+    height: 16px;
+    color: var(--ui-tool-call-icon);
   }
   .ui-tcl__icon > :is(svg, img) {
-    width: 14px;
-    height: 14px;
+    width: 16px;
+    height: 16px;
   }
 
   .ui-tcl__main {
@@ -92,7 +93,7 @@
     flex: 0 1 auto;
     max-width: 55%;
     overflow: hidden;
-    color: var(--ui-color-text);
+    color: var(--ui-tool-call-strong);
     font-family: var(--ui-font-mono);
     font-size: var(--ui-tool-call-name-size);
     font-weight: var(--ui-weight-medium);
@@ -122,7 +123,7 @@
     white-space: nowrap;
   }
   .ui-tcl__summary:only-child {
-    color: var(--ui-color-text);
+    color: var(--ui-tool-call-strong);
   }
 
   .ui-tcl__status {
@@ -132,12 +133,14 @@
     flex: none;
     color: var(--ui-tool-call-muted);
     font-size: var(--ui-tool-call-name-size);
+    line-height: var(--ui-tool-call-name-leading);
     font-variant-numeric: tabular-nums;
     white-space: nowrap;
     animation: ui-tcl-in var(--ui-tool-call-enter-duration) var(--ui-tool-call-ease) backwards;
   }
   .ui-tcl[data-status="error"] .ui-tcl__status {
     color: var(--ui-tool-call-red);
+    font-weight: var(--ui-weight-medium);
   }
   .ui-tcl__status > svg {
     width: 14px;
@@ -148,12 +151,11 @@
     stroke-linejoin: round;
   }
   .ui-tcl__spinner circle {
-    stroke: currentColor;
+    stroke: var(--ui-tool-call-line);
     stroke-width: 1.6;
-    opacity: 0.22;
   }
   .ui-tcl__spinner path {
-    stroke: var(--ui-color-text);
+    stroke: var(--ui-tool-call-accent);
     stroke-width: 1.6;
   }
   .ui-tcl__spinner {
@@ -161,29 +163,40 @@
     animation-play-state: var(--ui-loop-motion);
   }
   .ui-tcl__ok {
-    stroke: var(--ui-color-text);
-    stroke-width: 1.8;
+    animation: ui-tcl-pop var(--ui-tool-call-ok-pop-duration) var(--ui-tool-call-pop-ease) both;
+  }
+  .ui-tcl__ok circle {
+    fill: var(--ui-tool-call-accent);
   }
   .ui-tcl__ok path {
+    stroke: var(--ui-tool-call-on-badge);
+    stroke-width: 1.5;
     stroke-dasharray: 1;
     stroke-dashoffset: 1;
     animation: ui-tcl-draw var(--ui-tool-call-enter-duration) var(--ui-tool-call-ease)
       var(--ui-tool-call-draw-delay) forwards;
   }
-  .ui-tcl__err {
-    stroke: var(--ui-tool-call-red);
-    stroke-width: 1.5;
+  .ui-tcl__err circle {
+    fill: var(--ui-tool-call-red);
+  }
+  .ui-tcl__err path {
+    stroke: var(--ui-tool-call-on-badge);
+    stroke-width: 1.6;
+    stroke-linecap: round;
   }
 
   .ui-tcl__chevron {
     flex: none;
-    width: 14px;
-    height: 14px;
+    width: 12px;
+    height: 12px;
     fill: none;
-    stroke: var(--ui-tool-call-muted);
-    stroke-width: 1.5;
+    stroke: var(--ui-tool-call-icon);
+    stroke-width: 1.2;
     stroke-linecap: round;
     stroke-linejoin: round;
+    transition:
+      transform var(--ui-tool-call-enter-duration) var(--ui-tool-call-ease),
+      stroke var(--ui-tool-call-hover-duration);
   }
   .ui-tcl[data-open] .ui-tcl__chevron,
   .ui-tcl-group[data-open] > .ui-tcl-group__head .ui-tcl__chevron {
@@ -193,14 +206,14 @@
   .ui-tcl__sections {
     display: grid;
     grid-template-columns: minmax(0, 1fr);
-    gap: 12px;
-    padding: 12px;
-    border-top: 1px solid var(--ui-tool-call-line);
+    gap: 14px;
+    padding: 12px 14px 14px;
+    border-top: 0.5px solid var(--ui-tool-call-line);
   }
 
   .ui-tcl__foot {
-    padding: 12px;
-    border-top: 1px solid var(--ui-tool-call-line);
+    padding: 12px 14px;
+    border-top: 0.5px solid var(--ui-tool-call-line);
   }
 
   .ui-tcl__section {
@@ -213,17 +226,21 @@
     align-items: center;
     justify-content: space-between;
     gap: 8px;
-    min-height: 24px;
+    min-height: 28px;
   }
   .ui-tcl__label {
     color: var(--ui-tool-call-muted);
-    font-size: var(--ui-tool-call-code-size);
+    font-size: var(--ui-tool-call-label-size);
+    line-height: var(--ui-tool-call-name-leading);
     font-weight: var(--ui-weight-medium);
+    letter-spacing: 0.5px;
+    text-transform: uppercase;
   }
   .ui-tcl__pending {
     margin: 0;
     color: var(--ui-tool-call-muted);
     font-size: var(--ui-tool-call-name-size);
+    line-height: var(--ui-tool-call-name-leading);
   }
 
   .ui-tcl__copy {
@@ -232,10 +249,12 @@
     display: grid;
     grid-template-columns: minmax(0, 1fr);
     place-items: center;
-    width: 24px;
-    height: 24px;
-    border-radius: var(--ui-radius-6);
-    color: var(--ui-tool-call-muted);
+    width: 28px;
+    height: 28px;
+    border-radius: var(--ui-tool-call-button-radius);
+    background: var(--ui-tool-call-bg);
+    box-shadow: var(--ui-tool-call-shadow);
+    color: var(--ui-tool-call-icon);
     user-select: none;
     cursor: var(--ui-cursor-press);
     transition:
@@ -244,8 +263,8 @@
   }
   .ui-tcl__copy svg {
     position: absolute;
-    width: 14px;
-    height: 14px;
+    width: 16px;
+    height: 16px;
     fill: none;
     stroke: currentColor;
     stroke-width: 1.4;
@@ -256,6 +275,10 @@
       transform var(--ui-tool-call-morph-duration) var(--ui-tool-call-ease),
       filter var(--ui-tool-call-fade-duration);
   }
+  .ui-tcl__copy-icon rect {
+    fill: currentColor;
+    stroke: none;
+  }
   .ui-tcl__copy-done {
     opacity: 0;
     transform: scale(0.6);
@@ -263,7 +286,7 @@
     stroke-width: 1.7;
   }
   .ui-tcl__copy[data-copied] {
-    color: var(--ui-color-text);
+    color: var(--ui-tool-call-accent);
   }
   .ui-tcl__copy[data-copied] .ui-tcl__copy-icon {
     opacity: 0;
@@ -281,13 +304,13 @@
     margin: 0;
     padding: 10px 12px;
     overflow: hidden;
-    border-radius: var(--ui-radius-8);
+    border-radius: var(--ui-tool-call-code-radius);
     background: var(--ui-tool-call-code);
-    box-shadow: inset 0 0 0 1px var(--ui-tool-call-line);
+    box-shadow: inset 0 0 0 0.5px var(--ui-tool-call-line);
     color: var(--ui-tool-call-muted);
     font-family: var(--ui-font-mono);
     font-size: var(--ui-tool-call-code-size);
-    line-height: 1.6;
+    line-height: var(--ui-tool-call-leading);
     white-space: pre-wrap;
     overflow-wrap: anywhere;
     tab-size: 2;
@@ -299,13 +322,14 @@
   .ui-tcl__code::after {
     content: "";
     position: absolute;
-    left: 1px;
-    right: 1px;
-    bottom: 1px;
+    left: 0.5px;
+    right: 0.5px;
+    bottom: 0.5px;
     height: 56px;
-    border-radius: 0 0 var(--ui-tool-call-tile-radius) var(--ui-tool-call-tile-radius);
+    border-radius: 0 0 var(--ui-tool-call-fade-radius) var(--ui-tool-call-fade-radius);
     background: linear-gradient(to bottom, transparent, var(--ui-tool-call-code));
     opacity: 0;
+    transition: opacity var(--ui-tool-call-opacity-duration);
     pointer-events: none;
   }
   .ui-tcl__code[data-capped]::after {
@@ -316,7 +340,7 @@
     overscroll-behavior: contain;
   }
   .ui-tcl__t-key {
-    color: var(--ui-color-text);
+    color: var(--ui-tool-call-ink);
   }
   .ui-tcl__t-str {
     color: var(--ui-tool-call-str);
@@ -345,9 +369,10 @@
     justify-self: start;
     padding: 2px 4px;
     margin-left: -4px;
-    border-radius: var(--ui-radius-6);
+    border-radius: var(--ui-tool-call-button-radius);
     color: var(--ui-tool-call-text);
     font-size: var(--ui-tool-call-name-size);
+    line-height: var(--ui-tool-call-name-leading);
     font-weight: var(--ui-weight-medium);
     cursor: var(--ui-cursor-press);
     transition: color var(--ui-tool-call-hover-duration);
@@ -355,18 +380,20 @@
 
   .ui-tcl__error {
     display: flex;
-    align-items: flex-start;
+    align-items: center;
     gap: 8px;
-    padding: 9px 10px 9px 11px;
-    border-radius: var(--ui-radius-8);
+    min-height: 44px;
+    padding: 8px 8px 8px 12px;
+    border-radius: var(--ui-tool-call-code-radius);
     background: var(--ui-tool-call-red-bg);
-    box-shadow: inset 0 0 0 1px var(--ui-tool-call-red-line);
+    box-shadow: inset 0 0 0 0.5px var(--ui-tool-call-red-line);
   }
   .ui-tcl__error > .ui-tcl__err {
     flex: none;
-    width: 14px;
-    height: 14px;
-    margin-top: 2px;
+    align-self: flex-start;
+    width: 16px;
+    height: 16px;
+    margin-top: 6px;
     fill: none;
     stroke-linecap: round;
   }
@@ -380,21 +407,26 @@
     white-space: pre-line;
     color: var(--ui-tool-call-red);
     font-size: var(--ui-tool-call-error-size);
-    line-height: 1.45;
+    line-height: var(--ui-tool-call-leading);
     overflow-wrap: anywhere;
+  }
+  .ui-tcl-group {
+    display: grid;
   }
   .ui-tcl-group__head {
     all: unset;
     box-sizing: border-box;
     display: flex;
     align-items: center;
-    gap: 9px;
+    gap: 8px;
+    justify-self: start;
     width: fit-content;
     max-width: 100%;
-    min-height: 36px;
-    padding: 4px 10px 4px 5px;
-    border-radius: var(--ui-radius-10);
-    color: var(--ui-tool-call-text);
+    min-height: 32px;
+    margin-left: -6px;
+    padding: 4px 10px 4px 6px;
+    border-radius: var(--ui-tool-call-group-radius);
+    color: var(--ui-tool-call-ink);
     user-select: none;
     cursor: var(--ui-cursor-press);
     transition:
@@ -404,27 +436,27 @@
   .ui-tcl-group__stack {
     display: flex;
     flex: none;
+    padding: 0.5px;
   }
   .ui-tcl-group__stack .ui-tcl__icon {
-    width: 24px;
-    height: 24px;
-    border-radius: var(--ui-tool-call-tile-radius);
-    box-shadow:
-      inset 0 0 0 1px var(--ui-tool-call-line),
-      0 0 0 2px var(--ui-color-ground);
+    width: 22px;
+    height: 22px;
+    border-radius: var(--ui-tool-call-button-radius);
+    background: var(--ui-tool-call-bg);
+    box-shadow: var(--ui-tool-call-shadow);
     animation: ui-tcl-pop var(--ui-tool-call-pop-duration) var(--ui-tool-call-ease) both;
   }
   .ui-tcl-group__stack .ui-tcl__icon + .ui-tcl__icon {
-    margin-left: -5px;
+    margin-left: -4px;
   }
   .ui-tcl-group__stack .ui-tcl__icon > :is(svg, img) {
-    width: 13px;
-    height: 13px;
+    width: 12px;
+    height: 12px;
   }
   .ui-tcl-group__title {
     display: flex;
     align-items: baseline;
-    gap: 5px;
+    gap: 6px;
     min-width: 0;
     white-space: nowrap;
     animation: ui-tcl-in var(--ui-tool-call-enter-duration) var(--ui-tool-call-ease) backwards;
@@ -436,20 +468,23 @@
     color: inherit;
     font-weight: var(--ui-weight-medium);
   }
+  .ui-tcl-group__label.ui-tcl__shine {
+    color: var(--ui-tool-call-muted);
+  }
   .ui-tcl-group__failed {
     flex: none;
     color: var(--ui-tool-call-red);
   }
   .ui-tcl-group__time {
     flex: none;
-    color: var(--ui-tool-call-muted);
+    color: var(--ui-tool-call-faint);
     font-variant-numeric: tabular-nums;
   }
   .ui-tcl-group__list {
     display: grid;
     grid-template-columns: minmax(0, 1fr);
     gap: 8px;
-    padding-top: 8px;
+    padding: 6px 0 2px;
   }
 
   .ui-tcl__shine::after {
@@ -509,9 +544,22 @@
     }
   }
 
+  @container (max-width: 360px) {
+    .ui-tcl__head {
+      gap: 8px;
+      padding: 0 12px;
+    }
+    .ui-tcl__sections {
+      padding: 12px;
+    }
+  }
+
   @media (prefers-reduced-motion: reduce) {
     .ui-tcl__shine::after {
       display: none;
+    }
+    .ui-tcl__ok path {
+      stroke-dashoffset: 0;
     }
   }
 }
