@@ -1,7 +1,8 @@
-import { and, asc, eq, inArray, type SQL, sql } from "drizzle-orm";
-import { Schema } from "effect";
-import { SqlSchema } from "effect/sql";
-import { Database, queryBuilder } from "../core/query.js";
+import { sameRepository } from "@repo/wire";
+import { and, asc, eq, sql } from "drizzle-orm";
+import { Effect, Option, Schema } from "effect";
+import { SqlClient, SqlSchema } from "effect/sql";
+import { Database } from "../core/query.js";
 import { findRows } from "../core/rows.js";
 import { agentTable, type StoredPullRequest } from "../schemas/agent.js";
 import { agentRepository } from "../schemas/agent-repository.js";
@@ -47,34 +48,62 @@ export function readAgentRepositories(
   return findAgentRepositories({ userId, agentId });
 }
 
-function extraOf(userId: string, agentId: string, repository: string): SQL | undefined {
-  return and(
-    eq(agentRepository.agentId, agentId),
-    eq(sql`lower(${agentRepository.repository})`, repository.toLowerCase()),
-    inArray(
-      agentRepository.agentId,
-      queryBuilder
-        .select({ id: agentTable.id })
-        .from(agentTable)
-        .where(and(eq(agentTable.id, agentId), agentReachableBy(userId))),
-    ),
-  );
+export function besideOwn(
+  own: string | null,
+  repositories: readonly AgentRepositoryEntry[],
+): readonly AgentRepositoryEntry[] {
+  return repositories.filter((each) => !sameRepository(each.repository, own));
 }
 
-const ExtraKeySchema = Schema.Struct({
-  userId: Schema.String,
-  agentId: Schema.String,
-  repository: Schema.String,
+const POSITION = { OWN: 0 } as const;
+
+const lockReachableAgent = SqlSchema.findOneOption({
+  Request: Schema.Struct({ userId: Schema.String, agentId: Schema.String }),
+  Result: Schema.Struct({ id: Schema.String }),
+  execute: ({ userId, agentId }) =>
+    Database.use((db) =>
+      db
+        .select({ id: agentTable.id })
+        .from(agentTable)
+        .where(and(eq(agentTable.id, agentId), agentReachableBy(userId)))
+        .for("update", { of: agentTable }),
+    ),
 });
 
-const updateExtraHead = SqlSchema.void({
-  Request: Schema.Struct({ ...ExtraKeySchema.fields, headBranch: Schema.String }),
-  execute: ({ userId, agentId, repository, headBranch }) =>
+const HeadSchema = Schema.Struct({
+  agentId: Schema.String,
+  repository: Schema.String,
+  headBranch: Schema.String,
+});
+
+const updateHead = SqlSchema.findAll({
+  Request: HeadSchema,
+  Result: Schema.Struct({ position: Schema.Int }),
+  execute: ({ agentId, repository, headBranch }) =>
     Database.use((db) =>
       db
         .update(agentRepository)
         .set({ headBranch })
-        .where(extraOf(userId, agentId, repository)),
+        .where(
+          and(
+            eq(agentRepository.agentId, agentId),
+            eq(sql`lower(${agentRepository.repository})`, repository.toLowerCase()),
+          ),
+        )
+        .returning({ position: agentRepository.position }),
+    ),
+});
+
+const insertHead = SqlSchema.void({
+  Request: HeadSchema,
+  execute: ({ agentId, repository, headBranch }) =>
+    Database.use((db) =>
+      db.insert(agentRepository).values({
+        agentId,
+        position: sql`(select coalesce(max(position), ${POSITION.OWN}::int) + 1 from agent_repository where agent_id = ${agentId})`,
+        repository,
+        headBranch,
+      }),
     ),
 });
 
@@ -84,5 +113,14 @@ export function recordAgentRepositoryHead(
   repository: string,
   headBranch: string,
 ): AgentStoreEffect<void> {
-  return updateExtraHead({ userId, agentId, repository, headBranch });
+  return Effect.flatMap(SqlClient.SqlClient, (client) =>
+    client.withTransaction(
+      Effect.gen(function* () {
+        if (Option.isNone(yield* lockReachableAgent({ userId, agentId }))) return;
+        const head = { agentId, repository, headBranch };
+
+        if ((yield* updateHead(head)).length === 0) yield* insertHead(head);
+      }),
+    ),
+  );
 }

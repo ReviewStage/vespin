@@ -6,7 +6,7 @@ import {
   type AgentMachinePlace,
   agentPlaceOf,
 } from "@repo/database/models/agent-place";
-import { readAgentRepositories } from "@repo/database/models/agent-repositories";
+import { besideOwn, readAgentRepositories } from "@repo/database/models/agent-repositories";
 import {
   type Agent,
   listPublishedAgentsById,
@@ -465,7 +465,12 @@ export const startFromOf = /* @__PURE__ */ Effect.fnUntraced(function* (
   const forksDrive = forksDriveOn(runsOn ?? inheritedPlaceOf(userId, source));
   const work = yield* sourceWorkOf(userId, source, repository, forked, idempotencyKey, forksDrive);
   const inPullRequest = !forked && (yield* goesOnInPullRequest(userId, source, published));
-  const [, ...extras] = yield* hostedStoreOrUnavailable(readAgentRepositories(userId, source.id));
+
+  const extras = besideOwn(
+    source.repository,
+    yield* hostedStoreOrUnavailable(readAgentRepositories(userId, source.id)),
+  );
+
   const edited = yield* transcript.edited;
 
   return {

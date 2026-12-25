@@ -549,13 +549,12 @@ const CATALOG = [
   ),
   served(OPEN_PULL_REQUEST_TOOL, (admitted, input) => runAgentOpenPullRequest(admitted, input), {
     ...CODER_LOADED,
-    gates: [TOOL_GATE.REPOSITORY],
     variant: (open) => openPullRequestToolOf(open.has(TOOL_GATE.PRIVATE_MANAGER)),
   }),
   served(
     PULL_REQUEST_EVIDENCE_TOOL,
     (admitted, input, { sandbox }) => runAgentPostPullRequestEvidence(admitted, input, sandbox),
-    { ...CODER_LOADED, gates: [TOOL_GATE.REPOSITORY] },
+    CODER_LOADED,
   ),
   served(
     EDIT_DESCRIPTION_TOOL,

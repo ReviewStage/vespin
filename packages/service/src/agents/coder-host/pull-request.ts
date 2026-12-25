@@ -1,14 +1,9 @@
 import type { DatabaseServices } from "@repo/database/core/query";
-import {
-  type AgentRepositoryEntry,
-  readAgentRepositories,
-  recordAgentRepositoryHead,
-} from "@repo/database/models/agent-repositories";
+import { recordAgentRepositoryHead } from "@repo/database/models/agent-repositories";
 import {
   type Agent,
   recordAgentAuthor,
   updateAgentBranch,
-  type WithRepository,
 } from "@repo/database/models/agent-store";
 import type { ConversationTarget } from "@repo/database/models/writer";
 import { AGENT_TOOL } from "@repo/features/agent-tools";
@@ -23,6 +18,7 @@ import {
   ACTION_RESULT_STATUS,
   EXCESS_KEYS,
   repositoryParts,
+  sameRepository,
   type UnparsedWireValue,
 } from "@repo/wire";
 import { describeWire, readEither } from "@repo/wire/effect";
@@ -35,7 +31,14 @@ import {
 import { GitHubApp, type GitHubBearer, githubRead } from "../../github/github-app.js";
 import { logStoreFailure } from "../../http/store-failure.js";
 import type { SlackBot } from "../../slack/slack-bot.js";
-import { agentRepositoryToken, agentRequesters, type CheckoutServices } from "./checkout.js";
+import { CODER_REFUSAL } from "./bounds.js";
+import {
+  agentRepositoryToken,
+  agentRequesters,
+  type CheckoutRefused,
+  type CheckoutServices,
+  readAuthor,
+} from "./checkout.js";
 import { agentPublished } from "./published.js";
 import {
   type ClosingReference,
@@ -71,7 +74,7 @@ const openPullRequestInputSchema = Schema.Struct({
   ),
   repository: describeWire(
     githubRepositoryFullNameSchema,
-    "The repository to open it in, as owner/name: your own, which your own values in your instructions name, or another you work in beside it.",
+    "The repository to open it in, as owner/name: your own, which your own values in your instructions name, or another your workspace connects.",
   ),
 });
 
@@ -124,21 +127,16 @@ const PULL_REQUEST_REFUSAL = {
     "Not opened: GitHub refused the developer's own GitHub token on this repository. Tell them.",
 } as const;
 
-export function listedRepositories(repositories: readonly AgentRepositoryEntry[]): string {
-  return repositories.map((each) => `\`${each.repository}\``).join(", ");
-}
+const UNREADABLE_REFUSAL =
+  `Not opened: the call needs head, title, body, repository, base, and draft, the title at most ${PULL_REQUEST_BOUNDS.MAX_TITLE_CHARS} characters, ` +
+  "repository one your workspace connects, as owner/name, and base the branch it merges into: " +
+  "the branch your own values name, else the repository's default branch, or the parent's branch for a stacked pull request, " +
+  "and draft false to open it ready for review or true to open it as a draft.";
 
-function unreadableRefusal(repositories: readonly AgentRepositoryEntry[]): string {
-  return (
-    `Not opened: the call needs head, title, body, repository, base, and draft, the title at most ${PULL_REQUEST_BOUNDS.MAX_TITLE_CHARS} characters, ` +
-    `repository one you work in: ${listedRepositories(repositories)}, and base the branch it merges into: ` +
-    "the branch your own values name, else the repository's default branch, or the parent's branch for a stacked pull request, " +
-    "and draft false to open it ready for review or true to open it as a draft."
-  );
-}
-
-function repositoryRefusal(repositories: readonly AgentRepositoryEntry[]): string {
-  return `Not opened: name the repository to open it in as repository, one you work in: ${listedRepositories(repositories)}.`;
+export function unreachedWords(failure: CheckoutRefused, repository: string): string {
+  return failure.reason === CODER_REFUSAL.NOT_REACHABLE
+    ? `your workspace connects no GitHub repository \`${repository}\` it can write to. Name one it connects, as owner/name.`
+    : failure.reason;
 }
 
 export const PULL_REQUEST_UNAVAILABLE = PULL_REQUEST_REFUSAL.UNAVAILABLE;
@@ -259,7 +257,14 @@ const attemptAsDeveloper = /* @__PURE__ */ Effect.fn("web/openPullRequestAsDevel
   fullName: string,
   pullRequest: PullRequestAsked,
 ): Effect.fn.Return<Attempt | undefined, never, CheckoutServices> {
-  if (agent.author !== AGENT_AUTHOR.DEVELOPER) return undefined;
+  const author =
+    agent.author ??
+    (yield* readAuthor(agent, fullName).pipe(
+      Effect.tapError(logStoreFailure),
+      Effect.orElseSucceed(() => undefined),
+    ));
+
+  if (author !== AGENT_AUTHOR.DEVELOPER) return undefined;
   const app = yield* GitHubApp;
   const requesters = yield* Effect.option(Effect.tapError(agentRequesters(agent), logStoreFailure));
 
@@ -315,13 +320,15 @@ function answerOf(
 
 const attemptOpening = /* @__PURE__ */ Effect.fn("web/attemptPullRequestOpening")(function* (
   target: ConversationTarget,
-  agent: WithRepository<Agent>,
+  agent: Agent,
   input: OpenPullRequestInput,
-  extra: AgentRepositoryEntry | undefined,
 ): Effect.fn.Return<PullRequestToolResult, never, CheckoutServices | DatabaseServices | SlackBot> {
-  const minted = yield* Effect.result(agentRepositoryToken(target, agent, extra?.repository));
+  const minted = yield* Effect.result(agentRepositoryToken(target, agent, input.repository));
 
-  if (Result.isFailure(minted)) return pullRequestRejected(`Not opened: ${minted.failure.reason}`);
+  if (Result.isFailure(minted)) {
+    return pullRequestRejected(`Not opened: ${unreachedWords(minted.failure, input.repository)}`);
+  }
+
   const { bearer, fullName, access } = minted.success;
   const closed = yield* Effect.result(closedOpenPullRequest(bearer, fullName, input.body));
 
@@ -377,18 +384,17 @@ const attemptOpening = /* @__PURE__ */ Effect.fn("web/attemptPullRequestOpening"
 const recordOpened = (
   target: ConversationTarget,
   agent: Agent,
-  head: string,
-  extra: AgentRepositoryEntry | undefined,
+  { head, repository }: OpenPullRequestInput,
 ) =>
   Effect.gen(function* () {
-    if (extra === undefined) {
+    if (sameRepository(repository, agent.repository)) {
       yield* updateAgentBranch(target.userId, agent.id, head);
       yield* agentPublished(target.userId, { ...agent, branch: head });
 
       return;
     }
 
-    yield* recordAgentRepositoryHead(target.userId, agent.id, extra.repository, head);
+    yield* recordAgentRepositoryHead(target.userId, agent.id, repository, head);
     yield* agentPublished(target.userId, agent);
   }).pipe(
     Effect.catch((failure) =>
@@ -398,41 +404,18 @@ const recordOpened = (
     ),
   );
 
-export function chosenExtra(
-  named: string,
-  repositories: readonly AgentRepositoryEntry[],
-): Result.Result<AgentRepositoryEntry | undefined, string> {
-  const [own, ...extras] = repositories;
-  const lowered = named.toLowerCase();
-
-  if (own === undefined || own.repository.toLowerCase() === lowered)
-    return Result.succeed(undefined);
-  const extra = extras.find((each) => each.repository.toLowerCase() === lowered);
-
-  return extra === undefined ? Result.fail(repositoryRefusal(repositories)) : Result.succeed(extra);
-}
-
 export const openPullRequest = /* @__PURE__ */ Effect.fn("web/openPullRequest")(function* (
   target: ConversationTarget,
-  agent: WithRepository<Agent>,
+  agent: Agent,
   input: UnparsedWireValue,
 ): Effect.fn.Return<PullRequestToolResult, never, CheckoutServices | DatabaseServices | SlackBot> {
-  const repositories = yield* Effect.result(
-    Effect.tapError(readAgentRepositories(target.userId, agent.id), logStoreFailure),
-  );
-
-  if (Result.isFailure(repositories)) return pullRequestRejected(PULL_REQUEST_REFUSAL.UNAVAILABLE);
   const read = readInput(input);
 
-  if (Result.isFailure(read)) return pullRequestRejected(unreadableRefusal(repositories.success));
-  const chosen = chosenExtra(read.success.repository, repositories.success);
-
-  if (Result.isFailure(chosen)) return pullRequestRejected(chosen.failure);
-  const extra = chosen.success;
-  const result = yield* attemptOpening(target, agent, read.success, extra);
+  if (Result.isFailure(read)) return pullRequestRejected(UNREADABLE_REFUSAL);
+  const result = yield* attemptOpening(target, agent, read.success);
 
   if (result.status === ACTION_RESULT_STATUS.ACCEPTED) {
-    yield* recordOpened(target, agent, read.success.head, extra);
+    yield* recordOpened(target, agent, read.success);
     yield* recordServerEvent(
       SERVER_EVENT.PULL_REQUEST_CREATE,
       { userId: target.userId, workspaceId: agent.organizationId },
