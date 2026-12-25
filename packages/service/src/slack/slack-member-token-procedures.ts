@@ -6,6 +6,7 @@ import {
   slackMemberTokenSaved,
   workspaceSlackInstallation,
 } from "@repo/database/models/slack-installation-store";
+import { hostedOperations } from "@repo/features/contract";
 import type { SlackMemberTokenAnswer } from "@repo/features/slack-member-token-wire";
 import { Effect, Option } from "effect";
 import { SqlClient } from "effect/sql";
@@ -15,7 +16,8 @@ import {
   hostedStoreOrUnavailable,
   type UserIdResolver,
 } from "../http/http-effect.js";
-import { accountMiddleware, hosted, keyRingMiddleware } from "../orpc/base.js";
+import { accountMiddleware, hosted, hostedKeyRing } from "../orpc/base.js";
+import { handle } from "../orpc/handle.js";
 import { SLACK_MEMBER_SCOPES, SlackApp } from "./slack-app.js";
 import { SlackBot } from "./slack-bot.js";
 import {
@@ -29,15 +31,13 @@ export interface SlackMemberTokenProcedureSeams {
 }
 
 export function slackMemberTokenProcedures(seams: SlackMemberTokenProcedureSeams) {
-  const held = hosted.slackMemberToken.use(accountMiddleware(seams.resolveUserId));
+  const resource = hosted.slackMemberToken.use(accountMiddleware(seams.resolveUserId));
 
-  return {
-    read: held.read.effect(function* ({ context, input }) {
-      const { id: organizationId } = yield* answeredWorkspace(context.userId, input.workspaceId);
+  return resource.router({
+    read: handle(hostedOperations["slackMemberToken.read"], function* ({ input, userId }) {
+      const { id: organizationId } = yield* answeredWorkspace(userId, input.workspaceId);
 
-      const saved = yield* hostedStoreOrUnavailable(
-        slackMemberTokenSaved(organizationId, context.userId),
-      );
+      const saved = yield* hostedStoreOrUnavailable(slackMemberTokenSaved(organizationId, userId));
 
       if (saved) return { connected: true } satisfies SlackMemberTokenAnswer;
       const slack = yield* Effect.serviceOption(SlackBot);
@@ -45,7 +45,7 @@ export function slackMemberTokenProcedures(seams: SlackMemberTokenProcedureSeams
       if (Option.isNone(slack)) return { connected: false } satisfies SlackMemberTokenAnswer;
 
       const borrowable = yield* hostedStoreOrUnavailable(
-        slack.value.voiceBorrowable(organizationId, context.userId),
+        slack.value.voiceBorrowable(organizationId, userId),
       );
 
       return (
@@ -53,60 +53,63 @@ export function slackMemberTokenProcedures(seams: SlackMemberTokenProcedureSeams
       ) satisfies SlackMemberTokenAnswer;
     }),
 
-    connect: held.connect.effect(function* ({ context, input }) {
-      const workspace = yield* answeredWorkspace(context.userId, input.workspaceId);
+    connect: handle(
+      hostedOperations["slackMemberToken.connect"],
+      function* ({ input, userId, request }) {
+        const workspace = yield* answeredWorkspace(userId, input.workspaceId);
 
-      const installation = yield* hostedStoreOrUnavailable(
-        workspaceSlackInstallation(workspace.id),
-      );
+        const installation = yield* hostedStoreOrUnavailable(
+          workspaceSlackInstallation(workspace.id),
+        );
 
-      if (Option.isNone(installation)) return yield* Effect.fail(HOSTED_REFUSAL.NOT_FOUND);
+        if (Option.isNone(installation)) return yield* Effect.fail(HOSTED_REFUSAL.NOT_FOUND);
 
-      const settings = yield* (yield* SlackApp).settings.pipe(
-        Effect.mapError(() => HOSTED_REFUSAL.UNAVAILABLE),
-      );
+        const settings = yield* (yield* SlackApp).settings.pipe(
+          Effect.mapError(() => HOSTED_REFUSAL.UNAVAILABLE),
+        );
 
-      const state = yield* hostedStoreOrUnavailable(
-        openIntegrationInstallIntent(
-          INSTALL_INTENT_PROVIDER.SLACK_MEMBER,
-          context.userId,
-          workspace.id,
-        ),
-      );
+        const state = yield* hostedStoreOrUnavailable(
+          openIntegrationInstallIntent(INSTALL_INTENT_PROVIDER.SLACK_MEMBER, userId, workspace.id),
+        );
 
-      const { origin } = new URL(context.request.url);
+        const { origin } = new URL(request.url);
 
-      return {
-        url: slackMemberAuthorizeUrl(
-          settings.clientId,
-          SLACK_MEMBER_SCOPES,
-          installation.value.teamId,
-          state,
-          slackInstallCallback(origin),
-        ),
-      };
-    }),
+        return {
+          url: slackMemberAuthorizeUrl(
+            settings.clientId,
+            SLACK_MEMBER_SCOPES,
+            installation.value.teamId,
+            state,
+            slackInstallCallback(origin),
+          ),
+        };
+      },
+    ),
 
-    disconnect: held.disconnect.use(keyRingMiddleware).effect(function* ({ context, input }) {
-      const { id: organizationId } = yield* answeredWorkspace(context.userId, input.workspaceId);
+    disconnect: handle(
+      hostedOperations["slackMemberToken.disconnect"],
+      function* ({ input, userId }) {
+        const ring = yield* hostedKeyRing;
+        const { id: organizationId } = yield* answeredWorkspace(userId, input.workspaceId);
 
-      const sql = yield* SqlClient.SqlClient;
+        const sql = yield* SqlClient.SqlClient;
 
-      const detached = Effect.gen(function* () {
-        const held = yield* heldSlackMemberToken(context.ring, organizationId, context.userId);
+        const detached = Effect.gen(function* () {
+          const held = yield* heldSlackMemberToken(ring, organizationId, userId);
 
-        if (Option.isSome(held)) {
-          yield* removeSlackMemberToken(organizationId, context.userId, held.value.grant);
-        }
+          if (Option.isSome(held)) {
+            yield* removeSlackMemberToken(organizationId, userId, held.value.grant);
+          }
 
-        return held;
-      });
+          return held;
+        });
 
-      const token = yield* hostedStoreOrUnavailable(sql.withTransaction(detached));
+        const token = yield* hostedStoreOrUnavailable(sql.withTransaction(detached));
 
-      if (Option.isSome(token)) yield* revokeSlackToken(token.value.token);
+        if (Option.isSome(token)) yield* revokeSlackToken(token.value.token);
 
-      return { connected: false } satisfies SlackMemberTokenAnswer;
-    }),
-  };
+        return { connected: false } satisfies SlackMemberTokenAnswer;
+      },
+    ),
+  });
 }

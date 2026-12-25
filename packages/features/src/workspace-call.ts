@@ -4,7 +4,6 @@ import { operationsContract } from "./contract/operations.js";
 import { workspaceGithubContract } from "./contract/workspace-github.js";
 import { workspaceLinearContract } from "./contract/workspace-linear.js";
 import { workspaceSentryContract } from "./contract/workspace-sentry.js";
-import { workspaceSlackBotContract } from "./contract/workspace-slack-bot.js";
 import { failureSetOf } from "./hosted-failure.js";
 import { HOSTED_API_ERROR } from "./service-wire.js";
 
@@ -26,7 +25,7 @@ const WORKSPACE_CALLS = {
   workspaceGithub: workspaceGithubContract,
   workspaceLinear: workspaceLinearContract,
   workspaceSentry: workspaceSentryContract,
-  workspaceSlackBot: workspaceSlackBotContract,
+  workspaceSlackBot: operationsContract.workspaceSlackBot,
   tokenRepositories: githubContract.tokenRepositories,
   setTokenRepositories: githubContract.setTokenRepositories,
   setAppRepositories: githubContract.setAppRepositories,
