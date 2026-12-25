@@ -95,7 +95,7 @@ import { eq } from "drizzle-orm";
 import { Array as Arr, Clock, Duration, Effect, Layer, Option, Result, Schema } from "effect";
 import { SqlClient } from "effect/sql";
 import { TestClock } from "effect/testing";
-import { expect, vi } from "vitest";
+import { expect } from "vitest";
 import { HOSTED_HTTP_STATUS } from "../http/http.js";
 import { postInboxThread } from "../inbox/inbox-store.js";
 import {
@@ -152,8 +152,6 @@ const TRANSCRIPT_ANSWER = Schema.Struct({
 });
 
 const SUITE = Layer.merge(getTestDB(), memorySandbox().layer);
-
-const FIXTURE_AUTH_SECRET = "fixture-auth-secret-of-thirty-two-characters";
 
 it.layer(SUITE)("messaging a coding agent", (it) => {
   it.effect(
@@ -345,7 +343,6 @@ it.layer(SUITE)("messaging a coding agent", (it) => {
     "a member's video lands in storage once by a presigned PUT and reaches the agent as a stored file beside a picture sent inline as before",
     () =>
       Effect.gen(function* () {
-        vi.stubEnv("BETTER_AUTH_SECRET", FIXTURE_AUTH_SECRET);
         const agentSessions = fakeAgentSessions();
 
         const { owner, agent, ask, blobs } = yield* messagedAgent(agentSessions, {
@@ -414,7 +411,6 @@ it.layer(SUITE)("messaging a coding agent", (it) => {
     "four uploaded screenshots past the 3 MB inline cap send once by reference, deliver as file-backed vision blocks, and refuse another user's token, animated GIFs, or oversized images",
     () =>
       Effect.gen(function* () {
-        vi.stubEnv("BETTER_AUTH_SECRET", FIXTURE_AUTH_SECRET);
         const agentSessions = fakeAgentSessions();
 
         const { owner, other, task, agent, ask, blobs } = yield* messagedAgent(agentSessions, {
@@ -659,7 +655,6 @@ it.layer(SUITE)("messaging a coding agent", (it) => {
     "a member's upload gone from storage or past its landing window is refused, and the agent is handed nothing",
     () =>
       Effect.gen(function* () {
-        vi.stubEnv("BETTER_AUTH_SECRET", FIXTURE_AUTH_SECRET);
         const agentSessions = fakeAgentSessions();
 
         const { owner, agent, ask, blobs } = yield* messagedAgent(agentSessions, {
@@ -720,7 +715,6 @@ it.layer(SUITE)("messaging a coding agent", (it) => {
     "a start hands its first turn a member's uploaded video in the order attached, and one whose upload is gone is refused with nothing handed",
     () =>
       Effect.gen(function* () {
-        vi.stubEnv("BETTER_AUTH_SECRET", FIXTURE_AUTH_SECRET);
         const agentSessions = fakeAgentSessions();
         const { owner, task, ask, blobs } = yield* openTask({ agentSessions });
         const video = new Uint8Array(5_000_000);

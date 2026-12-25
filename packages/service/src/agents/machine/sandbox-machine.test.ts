@@ -38,7 +38,7 @@ import {
 } from "@repo/sandbox/testing";
 import { eq, sql } from "drizzle-orm";
 import { Brand, Context, Effect, Layer, Logger, Option, Redacted, Result } from "effect";
-import { expect, vi } from "vitest";
+import { expect } from "vitest";
 import { HostedEnvironment } from "../../environment.js";
 import {
   BLOB_STORE_FAILURE,
@@ -557,7 +557,7 @@ it.effect("starts no runner for a launch whose readying failed", () =>
   ),
 );
 
-const BOX_DEPLOYMENT = { ORIGIN: "https://app.test", SECRET: "box-secret-fixture" } as const;
+const BOX_DEPLOYMENT = { ORIGIN: "https://app.test" } as const;
 
 const BOX_ENVIRONMENT = Layer.succeed(HostedEnvironment, {
   ...noHostedEnvironment,
@@ -568,8 +568,6 @@ it.effect(
   "a ComputeSDK launch writes and runs nothing for GitHub, and its runner starts with git pushes sent through the service's proxy and reads asking the service for a read-only token, both under tokens naming its box",
   () =>
     Effect.gen(function* () {
-      vi.stubEnv("BETTER_AUTH_SECRET", BOX_DEPLOYMENT.SECRET);
-
       const { sandboxes, userId, agentId, session, standing, context } =
         yield* forkStanding(undefined);
 
@@ -638,7 +636,6 @@ it.effect(
         inArgs: false,
       });
     }).pipe(
-      Effect.ensuring(Effect.sync(() => vi.unstubAllEnvs())),
       Effect.provide(
         Layer.mergeAll(
           getTestDB(),

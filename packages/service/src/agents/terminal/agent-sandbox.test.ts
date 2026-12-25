@@ -32,7 +32,7 @@ import { MEMORY_PROVIDER, memorySandbox, sandboxRegistryOver } from "@repo/sandb
 import { temporaryDirectory } from "@repo/wire/testing";
 import { DateTime, Effect, Layer, Option, Redacted, Result } from "effect";
 import { SqlClient } from "effect/sql";
-import { type TestContext, vi } from "vitest";
+import type { TestContext } from "vitest";
 import { HostedEnvironment } from "../../environment.js";
 import { fixtureAgentImage } from "../../testing/agent-image-fake.js";
 import { noHostedEnvironment } from "../../testing/hosted-environment.js";
@@ -313,7 +313,7 @@ const seededSetupRoot = (t: TestContext) =>
     return root;
   });
 
-const DEPLOYMENT = { ORIGIN: "https://app.test", SECRET: "terminal-secret-fixture" } as const;
+const DEPLOYMENT = { ORIGIN: "https://app.test" } as const;
 
 const DEPLOYMENT_ENVIRONMENT = Layer.succeed(HostedEnvironment, {
   ...noHostedEnvironment,
@@ -333,7 +333,6 @@ it.layer(getTestDB())("a coding agent's sandbox", (it) => {
     "the terminal's gh is signed in with the token, its git asks the service with a token naming this session's box, and the retired token files are gone",
     (t) =>
       Effect.gen(function* () {
-        vi.stubEnv("BETTER_AUTH_SECRET", DEPLOYMENT.SECRET);
         const root = yield* seededSetupRoot(t);
 
         const api = standing(
@@ -400,7 +399,7 @@ it.layer(getTestDB())("a coding agent's sandbox", (it) => {
           helpers.stdout,
           /^\ncache --timeout=\d+\n!sh ~\/\.config\/vespin\/git-credential\n$/u,
         );
-      }).pipe(Effect.ensuring(Effect.sync(() => vi.unstubAllEnvs()))),
+      }),
   );
 
   it.effect(
