@@ -121,14 +121,11 @@
     transition: fill var(--ui-duration-pane) var(--ui-lm-ease);
   }
   .ui-lm__name {
-    max-width: calc(var(--ui-lm-h) * 9);
-    overflow: hidden;
     font-size: calc(var(--ui-lm-h) * 0.66);
     font-weight: var(--ui-weight-medium);
     letter-spacing: var(--ui-type-title-tracking);
     line-height: 1.2;
     white-space: nowrap;
-    text-overflow: ellipsis;
   }
   .ui-lm__tile {
     display: flex;
@@ -201,7 +198,7 @@
       filter: none;
       opacity: 1;
     }
-    .ui-lm:not([data-grayscale]) .ui-lm__set:has(.ui-lm__link:hover) .ui-lm__link:not(:hover) {
+    .ui-lm:not([data-grayscale]) .ui-lm__set:hover .ui-lm__link:not(:hover) {
       opacity: var(--ui-lm-dim);
     }
     .ui-lm[data-grayscale] .ui-lm__row[data-dragging] .ui-lm__link {
