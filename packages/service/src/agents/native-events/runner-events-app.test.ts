@@ -1510,6 +1510,7 @@ it.layer(SUITE)("the runner events route, on Codex", (it) => {
           yield* memberDb(agent.userId),
           agent.agentId,
           RECORDED_LAUNCH,
+          new Date(3_000),
         );
 
         const resetsAt = Date.UTC(2026, 9, 22, 9);
@@ -1565,6 +1566,78 @@ it.layer(SUITE)("the runner events route, on Codex", (it) => {
             new Date(resetsAt).toISOString(),
             [{ usedPercent: 100, windowMins: 300, resetsAt }],
           ],
+        ]);
+      }),
+  );
+
+  it.effect(
+    "a Gemini runner launched before a plan is reconnected cannot overwrite the reconnected plan's usage windows",
+    () =>
+      Effect.gen(function* () {
+        const post = yield* standing;
+        yield* TestClock.setTime(1_000);
+        const agent = yield* agentOn(HARNESS.GEMINI, ["Find the queue."]);
+
+        const plan = yield* saveProviderKey({
+          userId: agent.userId,
+          workspaceId: agent.workspaceId,
+          provider: PROVIDER_KEY_PROVIDER.GOOGLE,
+          kind: PROVIDER_KEY_KIND.GEMINI_PLAN,
+          sealed: {
+            keyVersion: 1,
+            sealedDataKey: "sealed-data-key",
+            sealedKey: "sealed-old-plan",
+          },
+          hint: "Google AI",
+          fastAccess: null,
+          now: new Date(500),
+        });
+
+        yield* agentPaidBy(agent.agentId, AGENT_PAYER.GEMINI_SUBSCRIPTION, plan);
+
+        yield* TestClock.setTime(2_000);
+        yield* saveProviderKey({
+          userId: agent.userId,
+          workspaceId: agent.workspaceId,
+          provider: PROVIDER_KEY_PROVIDER.GOOGLE,
+          kind: PROVIDER_KEY_KIND.GEMINI_PLAN,
+          sealed: {
+            keyVersion: 1,
+            sealedDataKey: "sealed-data-key",
+            sealedKey: "sealed-new-plan",
+          },
+          hint: "Google AI",
+          fastAccess: null,
+          now: new Date(2_000),
+          placement: { subscriptionId: plan },
+        });
+
+        yield* TestClock.setTime(3_000);
+        yield* post(
+          agent.bearer,
+          (
+            [
+              { type: RUNNER_EVENT.ACCEPTED, uuid: agent.lineId },
+              {
+                type: GEMINI_EVENT.QUOTA,
+                windows: [{ usedPercent: 100, windowMins: 300, model: "Gemini" }],
+                failed: false,
+              },
+            ] satisfies readonly WireValue[]
+          ).map(
+            // SAFETY: each message above is one the Gemini runner emits, written in its JSON shape.
+            (message, sequence) => ({ sequence, message }) as RunnerEvent,
+          ),
+        );
+
+        const rows = yield* listProviderKeyRows(
+          agent.userId,
+          agent.workspaceId,
+          PROVIDER_KEY_KIND.GEMINI_PLAN,
+        );
+
+        expect(rows.map((row) => [row.sealedKey, row.usageWindows])).toEqual([
+          ["sealed-new-plan", null],
         ]);
       }),
   );

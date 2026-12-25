@@ -10,7 +10,7 @@ import { CONVERSATION_RUNTIME } from "@repo/database/storage-vocabulary";
 import { HOSTED_SERVICE_PATH } from "@repo/features";
 import { AGENT_PAYER } from "@repo/features/agent-wire";
 import { HTTP_METHOD } from "@repo/wire";
-import { Duration, Effect, Layer, Option, Redacted, Result } from "effect";
+import { DateTime, Duration, Effect, Layer, Option, Redacted, Result } from "effect";
 import type { HttpClient } from "effect/http";
 import { HttpRouter, HttpServerRequest, type HttpServerResponse } from "effect/http";
 import {
@@ -96,6 +96,7 @@ const runnerTokenEndpoint = /* @__PURE__ */ Effect.fn("web/runnerTokenEndpoint")
   }
 
   const renew = new URL(request.url).searchParams.has(RUNNER_TOKEN_QUERY.RENEW);
+  const fetchedAt = yield* DateTime.nowAsDate;
 
   const access = yield* hostedStoreOrUnavailable(
     refreshChatGptAccess(
@@ -111,7 +112,9 @@ const runnerTokenEndpoint = /* @__PURE__ */ Effect.fn("web/runnerTokenEndpoint")
     return yield* Effect.fail(REFUSAL_OF_ACCESS[access.outcome]);
   }
 
-  yield* hostedStoreOrUnavailable(touchAgentRunnerLaunchedAt(db, agent.value.id, launch));
+  yield* hostedStoreOrUnavailable(
+    touchAgentRunnerLaunchedAt(db, agent.value.id, launch, fetchedAt),
+  );
 
   const { chatgptAccountId } = access.plan;
 

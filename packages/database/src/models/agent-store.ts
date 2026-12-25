@@ -3881,10 +3881,9 @@ export function touchAgentRunnerLaunchedAt(
   db: ScopedDatabase,
   id: string,
   launch: number,
+  launchedAt: Date,
 ): AgentStoreEffect<void> {
-  return Effect.flatMap(DateTime.nowAsDate, (launchedAt) =>
-    updateAgentRunnerLaunchedAt(db)({ agentId: id, launch, launchedAt }),
-  );
+  return updateAgentRunnerLaunchedAt(db)({ agentId: id, launch, launchedAt });
 }
 
 export function restoreAgentRunnerToken(
