@@ -36,6 +36,7 @@ import {
   agentSourceSchema,
   agentSummarySchema,
   CONTEXT_WINDOW,
+  closedToSome,
   fromMessageSchema,
   type ListedAgent,
   MANAGER_ROLE,
@@ -729,9 +730,7 @@ function agentSummaryOf(
       : undefined),
     ...(row.kind === AGENT_KIND.MANAGER && row.notice != null ? { notice: row.notice } : undefined),
     ...(row.kind === AGENT_KIND.MANAGER && managerRole !== undefined ? { managerRole } : undefined),
-    ...(row.isPrivate === true || managerRole === MANAGER_ROLE.CHIEF_OF_STAFF
-      ? { isPrivate: true }
-      : undefined),
+    ...(closedToSome(row) ? { isPrivate: true } : undefined),
     ...(row.machine === AGENT_MACHINE.DEVICE
       ? { machine: AGENT_MACHINE.DEVICE }
       : { sandboxVcpus: row.sandboxVcpus ?? SANDBOX_SIZE.VCPUS }),

@@ -1,4 +1,5 @@
 import { HOSTED_API_ERROR } from "@repo/features";
+import { closedToSome } from "@repo/features/agent-wire";
 import { CLI_EXIT } from "@repo/features/cli-exit";
 import { HOSTED_DEADLINE } from "@repo/features/hosted-link";
 import { agentServerNamed } from "@repo/features/integration-wire";
@@ -75,7 +76,7 @@ const managerAccess = Effect.fnUntraced(function* (id: string) {
     workspaceId: agent.workspaceId,
   });
 
-  return { people: members, everyone: agent.isPrivate !== true };
+  return { people: members, everyone: !closedToSome(agent) };
 });
 
 function shownAs(people: readonly WorkspaceMember[], userId: string): string {

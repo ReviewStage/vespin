@@ -2,7 +2,13 @@ import { TURN_STATUS, type TurnStatus } from "@repo/wire";
 import { describe, expect, it } from "vitest";
 import { BOOT_PHASE } from "./agent-boot.js";
 import { offersStop, queuedMayGoNow, turnUnderWay, usageHoldOf } from "./agent-status.js";
-import { AGENT_BRIEF, AGENT_KIND, AGENT_STATUS, MANAGER_ROLE } from "./agent-wire.js";
+import {
+  AGENT_BRIEF,
+  AGENT_KIND,
+  AGENT_STATUS,
+  listedAgentOfPage,
+  MANAGER_ROLE,
+} from "./agent-wire.js";
 import { listedAgentOf, type TaskListLiveRows } from "./task-list-live.js";
 
 describe("offersStop and turnUnderWay", () => {
@@ -108,5 +114,9 @@ describe("a listed agent whose turn waits out a usage limit", () => {
 
     expect(listedAgentOf(chief, false, undefined).isPrivate).toBe(true);
     expect(listedAgentOf(manager, false, undefined).isPrivate).toBeUndefined();
+
+    const { isPrivate: _, ...listed } = listedAgentOf(chief, false, undefined);
+    const page = { ...listed, automationId: null, repositories: [] };
+    expect(listedAgentOfPage(page).isPrivate).toBe(true);
   });
 });
