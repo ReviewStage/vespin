@@ -102,7 +102,7 @@ export function DecisionActions({
 
 export function DecisionDone({ children }: { children: ReactNode }): React.JSX.Element {
   return (
-    <span className="ui-di__done">
+    <span className="ui-di__done" role="status">
       <DoneIcon />
       <span dir="auto">{children}</span>
     </span>

@@ -363,6 +363,7 @@ test("an answered ask says what was picked and folds its options behind that lin
 
   const fold = page.querySelector("summary");
   expect(fold?.textContent).toBe("Any admin");
+  expect(fold?.querySelector('[role="status"]')?.textContent).toBe("Any admin");
   expect(page.querySelector('[role="radio"]')).toBeNull();
 
   await act(async () => fold?.click());
