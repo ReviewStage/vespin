@@ -472,7 +472,7 @@ tags: [inbox]
     end: 50%, 70%
 - waitForAnimationToEnd:
     timeout: 5000
-- assertVisible: "Withdrawn reads the same as used.*"
+- assertVisible: "The expired-invite page needs words.*"
 - swipe:
     start: 70%, 45%
     end: 5%, 45%
