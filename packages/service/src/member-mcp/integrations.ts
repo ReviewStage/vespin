@@ -1,3 +1,4 @@
+import { memberDb } from "@repo/database/core/scoped-db";
 import { MEMBER_MCP_TOOL } from "@repo/features/member-mcp-tool";
 import { Effect } from "effect";
 import { agentToolRejected } from "../agents/agent-tools.js";
@@ -178,7 +179,10 @@ export const revokeMcpClientAsMember = (clientId: string) =>
   });
 
 export const readSentryAsMember = (userId: string, workspaceId: string) =>
-  accepted(readWorkspaceSentry(userId, workspaceId), MEMBER_INTEGRATION_REFUSAL.NO_WORKSPACE);
+  accepted(
+    Effect.flatMap(memberDb(userId), (db) => readWorkspaceSentry(db, workspaceId)),
+    MEMBER_INTEGRATION_REFUSAL.NO_WORKSPACE,
+  );
 
 export const disconnectSentryAsMember = (
   userId: string,
@@ -187,7 +191,9 @@ export const disconnectSentryAsMember = (
 ) =>
   accepted(
     Effect.map(
-      disconnectWorkspaceSentry(userId, workspaceId, installationId),
+      Effect.flatMap(memberDb(userId), (db) =>
+        disconnectWorkspaceSentry(db, workspaceId, installationId),
+      ),
       ({ configured, installations }) => ({ configured, installations }),
     ),
     MEMBER_INTEGRATION_REFUSAL.NO_INSTALLATION,

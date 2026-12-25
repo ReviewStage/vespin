@@ -21,36 +21,36 @@ export function billingProcedures(seams: BillingProcedureSeams) {
   const signedIn = hosted.billing.use(accountMiddleware(seams.resolveUserId));
 
   return signedIn.router({
-    status: handle(hostedOperations["billing.status"], function* ({ input, userId }) {
-      return yield* billingStatus(userId, input.workspaceId);
+    status: handle(hostedOperations["billing.status"], function* ({ input, db }) {
+      return yield* billingStatus(db, input.workspaceId);
     }),
 
-    members: handle(hostedOperations["billing.members"], function* ({ input, userId }) {
-      return yield* billingMemberUsage(userId, input.workspaceId);
+    members: handle(hostedOperations["billing.members"], function* ({ input, db }) {
+      return yield* billingMemberUsage(db, input.workspaceId);
     }),
 
-    daily: handle(hostedOperations["billing.daily"], function* ({ input, userId }) {
-      return yield* billingDailyUsage(userId, input.workspaceId, input.month);
+    daily: handle(hostedOperations["billing.daily"], function* ({ input, db }) {
+      return yield* billingDailyUsage(db, input.workspaceId, input.month);
     }),
 
-    breakdown: handle(hostedOperations["billing.breakdown"], function* ({ input, userId }) {
-      return yield* billingBreakdown(userId, input.workspaceId, input.month);
+    breakdown: handle(hostedOperations["billing.breakdown"], function* ({ input, db }) {
+      return yield* billingBreakdown(db, input.workspaceId, input.month);
     }),
 
-    tokens: handle(hostedOperations["billing.tokens"], function* ({ input, userId }) {
-      return yield* billingTokens(userId, input.workspaceId, input);
+    tokens: handle(hostedOperations["billing.tokens"], function* ({ input, db }) {
+      return yield* billingTokens(db, input.workspaceId, input);
     }),
 
-    activity: handle(hostedOperations["billing.activity"], function* ({ input, userId }) {
-      return yield* billingActivity(userId, input.workspaceId, input);
+    activity: handle(hostedOperations["billing.activity"], function* ({ input, db }) {
+      return yield* billingActivity(db, input.workspaceId, input);
     }),
 
-    setup: handle(hostedOperations["billing.setup"], function* ({ input, userId }) {
-      return yield* billingSetup(userId, input.workspaceId);
+    setup: handle(hostedOperations["billing.setup"], function* ({ input, db }) {
+      return yield* billingSetup(db, input.workspaceId);
     }),
 
-    portal: handle(hostedOperations["billing.portal"], function* ({ input, userId }) {
-      return yield* billingPortal(userId, input.workspaceId);
+    portal: handle(hostedOperations["billing.portal"], function* ({ input, db }) {
+      return yield* billingPortal(db, input.workspaceId);
     }),
   });
 }

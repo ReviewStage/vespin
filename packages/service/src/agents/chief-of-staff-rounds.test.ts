@@ -43,10 +43,10 @@ const memberWithRounds = (on = true) =>
   Effect.gen(function* () {
     const userId = yield* openAccount;
     const workspaceId = yield* openWorkspace(userId);
-    yield* writeAccountTimeZone(userId, "America/New_York");
+    yield* writeAccountTimeZone(yield* memberDb(userId), "America/New_York");
 
     if (on) {
-      yield* writeAccountPreferences(userId, {
+      yield* writeAccountPreferences(yield* memberDb(userId), {
         experiments: { [EXPERIMENT.CHIEF_OF_STAFF_ROUNDS]: true },
       });
     }

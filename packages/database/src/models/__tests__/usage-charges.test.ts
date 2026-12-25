@@ -10,7 +10,13 @@ import { expect } from "vitest";
 import { Database } from "../../core/query.js";
 import { agentTable } from "../../schemas/agent.js";
 import { user } from "../../schemas/auth.js";
-import { getTestDB, openAgentOnOwnTask, openWorkspace } from "../../testing/index.js";
+import {
+  getTestDB,
+  openAgentOnOwnTask,
+  openWorkspace,
+  WORKSPACE_ROLE,
+  workspaceDb,
+} from "../../testing/index.js";
 import { USAGE_KIND } from "../../usage-vocabulary.js";
 import { recordSandboxOwner } from "../sandbox-owners.js";
 import {
@@ -155,7 +161,13 @@ it.layer(getTestDB())("the usage ledger", (it) => {
         ]);
 
         assert.deepEqual(
-          new Set(yield* workspaceMonthDayTotals(acme, NOVEMBER, null)),
+          new Set(
+            yield* workspaceMonthDayTotals(
+              yield* workspaceDb(ada, acme, WORKSPACE_ROLE.OWNER),
+              NOVEMBER,
+              null,
+            ),
+          ),
           new Set([
             { day: "2026-11-02", userId: ada, amountMicroUsd: 1_500 },
             { day: "2026-11-02", userId: grace, amountMicroUsd: 300 },
@@ -163,18 +175,26 @@ it.layer(getTestDB())("the usage ledger", (it) => {
             { day: "2026-11-03", userId: null, amountMicroUsd: 70 },
           ]),
         );
-        assert.deepEqual(yield* workspaceMonthDayTotals(acme, NOVEMBER, grace), [
-          { day: "2026-11-02", userId: grace, amountMicroUsd: 300 },
-        ]);
         assert.deepEqual(
-          yield* earliestWorkspaceUsage(acme, null),
+          yield* workspaceMonthDayTotals(
+            yield* workspaceDb(ada, acme, WORKSPACE_ROLE.OWNER),
+            NOVEMBER,
+            grace,
+          ),
+          [{ day: "2026-11-02", userId: grace, amountMicroUsd: 300 }],
+        );
+        assert.deepEqual(
+          yield* earliestWorkspaceUsage(yield* workspaceDb(ada, acme, WORKSPACE_ROLE.OWNER), null),
           new Date("2026-09-30T23:59:59Z"),
         );
         assert.deepEqual(
-          yield* earliestWorkspaceUsage(acme, ada),
+          yield* earliestWorkspaceUsage(yield* workspaceDb(ada, acme, WORKSPACE_ROLE.OWNER), ada),
           new Date("2026-11-02T00:00:00Z"),
         );
-        assert.equal(yield* earliestWorkspaceUsage(globex, ada), undefined);
+        assert.equal(
+          yield* earliestWorkspaceUsage(yield* workspaceDb(ada, globex, WORKSPACE_ROLE.OWNER), ada),
+          undefined,
+        );
       }),
   );
 
@@ -232,30 +252,43 @@ it.layer(getTestDB())("the usage ledger", (it) => {
           .set({ organizationId: globex })
           .where(eq(agentTable.id, moved));
 
-        assert.deepEqual(yield* workspaceMonthRepositoryTotals(acme, NOVEMBER, null), [
-          { repository: "acme/api", amountMicroUsd: 1_500, sessions: 2, billedMinutes: 5 },
-          { repository: "acme/web", amountMicroUsd: 300, sessions: 1, billedMinutes: 7 },
-          { repository: null, amountMicroUsd: 100, sessions: 2, billedMinutes: 5 },
-        ]);
         assert.deepEqual(
-          (yield* workspaceMonthTopAgents(acme, NOVEMBER, null)).map((row) => [
-            row.agentId,
-            row.userId,
-            row.amountMicroUsd,
-          ]),
+          yield* workspaceMonthRepositoryTotals(
+            yield* workspaceDb(ada, acme, WORKSPACE_ROLE.OWNER),
+            NOVEMBER,
+            null,
+          ),
+          [
+            { repository: "acme/api", amountMicroUsd: 1_500, sessions: 2, billedMinutes: 5 },
+            { repository: "acme/web", amountMicroUsd: 300, sessions: 1, billedMinutes: 7 },
+            { repository: null, amountMicroUsd: 100, sessions: 2, billedMinutes: 5 },
+          ],
+        );
+        assert.deepEqual(
+          (yield* workspaceMonthTopAgents(
+            yield* workspaceDb(ada, acme, WORKSPACE_ROLE.OWNER),
+            NOVEMBER,
+            null,
+          )).map((row) => [row.agentId, row.userId, row.amountMicroUsd]),
           [
             [api, ada, 1_500],
             [web, grace, 300],
           ],
         );
         assert.deepEqual(
-          (yield* workspaceMonthTopAgents(acme, NOVEMBER, grace)).map((row) => row.agentId),
+          (yield* workspaceMonthTopAgents(
+            yield* workspaceDb(ada, acme, WORKSPACE_ROLE.OWNER),
+            NOVEMBER,
+            grace,
+          )).map((row) => row.agentId),
           [web],
         );
         assert.deepEqual(
-          (yield* workspaceMonthRepositoryTotals(acme, NOVEMBER, grace)).map(
-            (row) => row.repository,
-          ),
+          (yield* workspaceMonthRepositoryTotals(
+            yield* workspaceDb(ada, acme, WORKSPACE_ROLE.OWNER),
+            NOVEMBER,
+            grace,
+          )).map((row) => row.repository),
           ["acme/web"],
         );
       }),
@@ -395,7 +428,12 @@ it.layer(getTestDB())("the usage ledger", (it) => {
         const from = new Date("2026-11-10T00:00:00Z");
         const to = new Date("2026-11-12T00:00:00Z");
 
-        const all = yield* workspaceRangeSandboxDayTotals(acme, from, to, null);
+        const all = yield* workspaceRangeSandboxDayTotals(
+          yield* workspaceDb(ada, acme, WORKSPACE_ROLE.OWNER),
+          from,
+          to,
+          null,
+        );
 
         expect(new Set(all)).toEqual(
           new Set([
@@ -426,7 +464,14 @@ it.layer(getTestDB())("the usage ledger", (it) => {
           ]),
         );
 
-        expect(yield* workspaceRangeSandboxDayTotals(acme, from, to, grace)).toEqual([
+        expect(
+          yield* workspaceRangeSandboxDayTotals(
+            yield* workspaceDb(ada, acme, WORKSPACE_ROLE.OWNER),
+            from,
+            to,
+            grace,
+          ),
+        ).toEqual([
           {
             day: "2026-11-11",
             userId: grace,
@@ -435,7 +480,14 @@ it.layer(getTestDB())("the usage ledger", (it) => {
           },
         ]);
 
-        expect(yield* workspaceRangeSandboxDayTotals(globex, from, to, null)).toEqual([
+        expect(
+          yield* workspaceRangeSandboxDayTotals(
+            yield* workspaceDb(ada, globex, WORKSPACE_ROLE.OWNER),
+            from,
+            to,
+            null,
+          ),
+        ).toEqual([
           {
             day: "2026-11-10",
             userId: ada,

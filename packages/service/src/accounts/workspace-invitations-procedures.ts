@@ -31,33 +31,30 @@ export function workspaceInvitationsProcedures(seams: WorkspaceInvitationsProced
   const session = hosted.workspaceInvitations.use(sessionMiddleware(seams.resolveSessionUserId));
 
   const handlers = {
-    list: handle(
-      hostedOperations["workspaceInvitations.list"],
-      function* ({ input, userId, request }) {
-        return yield* workspaceInvitationsRead(
-          userId,
-          input[WORKSPACE_INVITATIONS_QUERY.WORKSPACE_ID],
-          originOf(request),
-        );
-      },
-    ),
+    list: handle(hostedOperations["workspaceInvitations.list"], function* ({ input, db, request }) {
+      return yield* workspaceInvitationsRead(
+        db,
+        input[WORKSPACE_INVITATIONS_QUERY.WORKSPACE_ID],
+        originOf(request),
+      );
+    }),
     invite: handle(
       hostedOperations["workspaceInvitations.invite"],
-      function* ({ input, userId, request }) {
-        return yield* workspaceInvite(userId, input, originOf(request));
+      function* ({ input, db, request }) {
+        return yield* workspaceInvite(db, input, originOf(request));
       },
     ),
     inviteBatch: handle(
       hostedOperations["workspaceInvitations.inviteBatch"],
-      function* ({ input, userId, request }) {
-        return yield* workspaceInviteBatch(userId, input, originOf(request));
+      function* ({ input, db, request }) {
+        return yield* workspaceInviteBatch(db, input, originOf(request));
       },
     ),
     cancel: handle(
       hostedOperations["workspaceInvitations.cancel"],
-      function* ({ input, userId, request }) {
+      function* ({ input, db, request }) {
         return yield* workspaceInvitationCancel(
-          userId,
+          db,
           input.workspaceId,
           input.invitationId,
           originOf(request),

@@ -18,27 +18,24 @@ export function viewChoicesProcedures(seams: ViewChoicesProcedureSeams) {
   const signedIn = hostedPart.use(accountMiddleware(seams.resolveUserId));
 
   return signedIn.router({
-    writeViewChoice: handle(
-      hostedOperations["account.writeViewChoice"],
-      function* ({ input, userId }) {
-        const { id, key, workspaceId } = input;
+    writeViewChoice: handle(hostedOperations["account.writeViewChoice"], function* ({ input, db }) {
+      const { id, key, workspaceId } = input;
 
-        if (!viewChoicePlaced(key, workspaceId)) {
-          return yield* Effect.fail(HOSTED_REFUSAL.INVALID_REQUEST);
-        }
+      if (!viewChoicePlaced(key, workspaceId)) {
+        return yield* Effect.fail(HOSTED_REFUSAL.INVALID_REQUEST);
+      }
 
-        const value = input.value === null ? null : viewChoiceStored(key, input.value);
+      const value = input.value === null ? null : viewChoiceStored(key, input.value);
 
-        if (value === undefined) return yield* Effect.fail(HOSTED_REFUSAL.INVALID_REQUEST);
+      if (value === undefined) return yield* Effect.fail(HOSTED_REFUSAL.INVALID_REQUEST);
 
-        const written = yield* hostedStoreOrUnavailable(
-          writeViewChoice(userId, { id, key, organizationId: workspaceId, value }),
-        );
+      const written = yield* hostedStoreOrUnavailable(
+        writeViewChoice(db, { id, key, organizationId: workspaceId, value }),
+      );
 
-        if (Option.isNone(written)) return yield* Effect.fail(HOSTED_REFUSAL.NOT_FOUND);
+      if (Option.isNone(written)) return yield* Effect.fail(HOSTED_REFUSAL.NOT_FOUND);
 
-        return written.value;
-      },
-    ),
+      return written.value;
+    }),
   });
 }

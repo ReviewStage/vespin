@@ -438,7 +438,10 @@ it.layer(getTestDB())("a coding agent's turn message", (it) => {
 
   const heldNow = (agent: Agent) =>
     Effect.gen(function* () {
-      const preferences = yield* readMemberPreferences(agent.userId, agent.organizationId);
+      const preferences = yield* readMemberPreferences(
+        yield* memberDb(agent.userId),
+        agent.organizationId,
+      );
 
       const held: PromptHeld = {
         rules: yield* pinnedMemoriesOf(agent),
@@ -482,7 +485,7 @@ it.layer(getTestDB())("a coding agent's turn message", (it) => {
         const opening = yield* typed({}, true, yield* heldNow(agent));
         expect(opening.text ?? "").not.toContain(STYLE_CHANGED);
 
-        yield* writeMemberPreferences(userId, agent.organizationId, {
+        yield* writeMemberPreferences(yield* memberDb(userId), agent.organizationId, {
           workingStyle: WORKING_STYLE.BALANCED,
         });
 
@@ -574,9 +577,11 @@ it.layer(getTestDB())("a coding agent's turn message", (it) => {
     {
       name: "a working style",
       change: (agent: Agent) =>
-        writeMemberPreferences(agent.userId, agent.organizationId, {
-          workingStyle: WORKING_STYLE.BALANCED,
-        }),
+        Effect.flatMap(memberDb(agent.userId), (db) =>
+          writeMemberPreferences(db, agent.organizationId, {
+            workingStyle: WORKING_STYLE.BALANCED,
+          }),
+        ),
       told: [expect.stringContaining(BALANCED_LINE)],
     },
   ];

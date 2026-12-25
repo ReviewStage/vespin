@@ -1179,10 +1179,12 @@ it.layer(getTestDB())("the developer's inbox", (it) => {
 
         const write = (workspaceId: string) =>
           run(
-            writeOwnPreferences(accountProcedureSeams(), owner, {
-              workspaceId,
-              workingStyle: WORKING_STYLE.AUTONOMOUS,
-            }),
+            Effect.flatMap(memberDb(owner), (db) =>
+              writeOwnPreferences(accountProcedureSeams(), db, {
+                workspaceId,
+                workingStyle: WORKING_STYLE.AUTONOMOUS,
+              }),
+            ),
           );
 
         yield* write(yield* openWorkspace(owner));
@@ -2249,7 +2251,7 @@ it.layer(getTestDB())("the developer's inbox", (it) => {
       const delivered = yield* close(id, sent);
       yield* agentPaidBy(agent.id, AGENT_PAYER.API_KEY, null);
       yield* removeProviderKey(
-        owner,
+        yield* memberDb(owner),
         task.workspaceId,
         PROVIDER_KEY_PROVIDER.ANTHROPIC,
         PROVIDER_KEY_KIND.API_KEY,

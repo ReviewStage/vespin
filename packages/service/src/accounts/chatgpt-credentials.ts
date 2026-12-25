@@ -1,4 +1,5 @@
 import { createPublicKey, verify } from "node:crypto";
+import { memberDb } from "@repo/database/core/scoped-db";
 import {
   type KeyRing,
   openProviderKey,
@@ -305,7 +306,7 @@ export const dropRetiredChatGptCredentials = /* @__PURE__ */ Effect.fnUntraced(f
     Effect.fnUntraced(function* (locked) {
       if (Option.isNone(locked) || !retiredChatGptRow(ring, userId, locked.value)) return false;
       yield* removeProviderKey(
-        userId,
+        yield* memberDb(userId),
         workspaceId,
         OWNER_KIND.provider,
         OWNER_KIND.kind,
@@ -590,7 +591,13 @@ export const refreshChatGptAccess = /* @__PURE__ */ Effect.fnUntraced(function* 
       if (credentials === undefined) return { outcome: CHATGPT_ACCESS.UNREADABLE };
 
       if (credentials === RETIRED) {
-        yield* removeProviderKey(userId, workspaceId, OWNER_KIND.provider, OWNER_KIND.kind, row.id);
+        yield* removeProviderKey(
+          yield* memberDb(userId),
+          workspaceId,
+          OWNER_KIND.provider,
+          OWNER_KIND.kind,
+          row.id,
+        );
 
         return { outcome: CHATGPT_ACCESS.NONE };
       }
@@ -732,7 +739,7 @@ export const removeChatGptCredentials = /* @__PURE__ */ Effect.fnUntraced(functi
           : credentials === RETIRED || (yield* revokeSession(credentials));
 
       yield* removeProviderKey(
-        userId,
+        yield* memberDb(userId),
         workspaceId,
         OWNER_KIND.provider,
         OWNER_KIND.kind,

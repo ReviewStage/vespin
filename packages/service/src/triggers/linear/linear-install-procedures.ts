@@ -1,4 +1,5 @@
 import type { DatabaseServices } from "@repo/database/core/query";
+import type { MemberDatabase } from "@repo/database/core/scoped-db";
 import { INTEGRATION_INSTALLATION_STATUS } from "@repo/database/integration-vocabulary";
 import {
   markIntegrationInstallationDeleted,
@@ -7,8 +8,9 @@ import {
 } from "@repo/database/models/integration-installation-store";
 import type { WorkspaceLinear } from "@repo/features/linear-install-wire";
 import { TRIGGER_PROVIDER } from "@repo/features/trigger-catalog";
+import { WORKSPACE_ROLE } from "@repo/features/workspace-wire";
 import { Effect, Option, Result } from "effect";
-import { answeredWorkspace, managedWorkspace } from "../../accounts/workspace-access.js";
+import { workspaceAs } from "../../accounts/workspace-access.js";
 import {
   HOSTED_REFUSAL,
   type HostedRefusal,
@@ -46,7 +48,7 @@ const workspaceLinear = Effect.fn("web/workspaceLinear")(function* (
 });
 
 const disconnectWorkspaceLinear = Effect.fn("web/disconnectWorkspaceLinear")(function* (
-  userId: string,
+  db: MemberDatabase,
   workspaceId: string,
   organizationId: string,
 ): Effect.fn.Return<
@@ -54,7 +56,7 @@ const disconnectWorkspaceLinear = Effect.fn("web/disconnectWorkspaceLinear")(fun
   HostedRefusal,
   DatabaseServices | LinearApp
 > {
-  const workspace = yield* managedWorkspace(userId, workspaceId);
+  const { workspace } = yield* workspaceAs(db, workspaceId, WORKSPACE_ROLE.ADMIN);
   const before = yield* workspaceLinear(workspace.id);
 
   if (!before.organizations.some((one) => one.organizationId === organizationId)) {
@@ -78,7 +80,7 @@ export function linearInstallProcedures(seams: LinearInstallProcedureSeams) {
 
   return {
     install: resource.install.effect(function* ({ input, context }) {
-      const workspace = yield* managedWorkspace(context.userId, input.workspaceId);
+      const { workspace } = yield* workspaceAs(context.db, input.workspaceId, WORKSPACE_ROLE.ADMIN);
 
       const settings = yield* Effect.flatMap(LinearApp, (app) =>
         app.workspaceSettings(workspace.id).pipe(Effect.mapError(() => HOSTED_REFUSAL.UNAVAILABLE)),
@@ -93,16 +95,16 @@ export function linearInstallProcedures(seams: LinearInstallProcedureSeams) {
       return { url: linearAuthorizeUrl(settings.clientId, state, linearInstallCallback(origin)) };
     }),
     installations: resource.installations.effect(function* ({ input, context }) {
-      const workspace = yield* answeredWorkspace(context.userId, input.workspaceId);
+      const { workspace } = yield* workspaceAs(
+        context.db,
+        input.workspaceId,
+        WORKSPACE_ROLE.MEMBER,
+      );
 
       return yield* workspaceLinear(workspace.id);
     }),
     disconnect: resource.disconnect.effect(function* ({ input, context }) {
-      return yield* disconnectWorkspaceLinear(
-        context.userId,
-        input.workspaceId,
-        input.organizationId,
-      );
+      return yield* disconnectWorkspaceLinear(context.db, input.workspaceId, input.organizationId);
     }),
   };
 }

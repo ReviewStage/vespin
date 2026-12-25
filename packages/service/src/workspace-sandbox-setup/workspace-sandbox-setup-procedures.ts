@@ -19,44 +19,39 @@ export function workspaceSandboxSetupProcedures(seams: WorkspaceSandboxSetupProc
   const signedIn = hosted.workspaceSandboxSetup.use(accountMiddleware(seams.resolveUserId));
 
   return signedIn.router({
-    read: handle(hostedOperations["workspaceSandboxSetup.read"], function* ({ input, userId }) {
-      return yield* readSandboxSetup(userId, input.workspaceId);
+    read: handle(hostedOperations["workspaceSandboxSetup.read"], function* ({ input, db }) {
+      return yield* readSandboxSetup(db, input.workspaceId);
     }),
 
     putInstall: handle(
       hostedOperations["workspaceSandboxSetup.putInstall"],
-      function* ({ input, userId }) {
-        return yield* saveInstallScript(userId, input.workspaceId, input.script);
+      function* ({ input, db }) {
+        return yield* saveInstallScript(db, input.workspaceId, input.script);
       },
     ),
 
     putRepository: handle(
       hostedOperations["workspaceSandboxSetup.putRepository"],
-      function* ({ input, userId }) {
+      function* ({ input, db }) {
         if (input.kind === REPOSITORY_SCRIPT_KIND.ARCHIVE) {
-          return yield* readSandboxSetup(userId, input.workspaceId);
+          return yield* readSandboxSetup(db, input.workspaceId);
         }
 
-        return yield* saveRepositorySetup(
-          userId,
-          input.workspaceId,
-          input.repository,
-          input.script,
-        );
+        return yield* saveRepositorySetup(db, input.workspaceId, input.repository, input.script);
       },
     ),
 
     putRunActions: handle(
       hostedOperations["workspaceSandboxSetup.putRunActions"],
-      function* ({ input, userId }) {
-        return yield* saveRunActions(userId, input.workspaceId, input.repository, input.actions);
+      function* ({ input, db }) {
+        return yield* saveRunActions(db, input.workspaceId, input.repository, input.actions);
       },
     ),
 
     editRunAction: handle(
       hostedOperations["workspaceSandboxSetup.editRunAction"],
-      function* ({ input, userId }) {
-        return yield* editRunAction(userId, input.workspaceId, input);
+      function* ({ input, db }) {
+        return yield* editRunAction(db, input.workspaceId, input);
       },
     ),
   });

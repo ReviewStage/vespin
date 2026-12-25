@@ -1,3 +1,4 @@
+import { type MemberDatabase, memberDb } from "@repo/database/core/scoped-db";
 import { MEMBER_MCP_TOOL } from "@repo/features/member-mcp-tool";
 import { Effect } from "effect";
 import { listAgentEnvironment } from "../agents/agent-environment.js";
@@ -54,12 +55,12 @@ const SERVERS_REFUSAL: ManagerRefusalWords = {
 
 const managerAsMember = <A extends object, R>(
   words: ManagerRefusalWords,
-  work: (userId: string) => Effect.Effect<A, HostedRefusal, R>,
+  work: (db: MemberDatabase) => Effect.Effect<A, HostedRefusal, R>,
 ) =>
   Effect.gen(function* () {
     const { userId } = yield* AdmittedMember;
 
-    return yield* work(userId).pipe(
+    return yield* work(yield* memberDb(userId)).pipe(
       Effect.map((answer) => ({ status: ACTION_RESULT_STATUS.ACCEPTED, ...answer })),
       Effect.catch(({ error }) =>
         Effect.succeed(
@@ -76,28 +77,26 @@ const managerAsMember = <A extends object, R>(
   });
 
 export const listManagerMembersAsMember = (agentId: string) =>
-  managerAsMember(READ_REFUSAL, (userId) => listManagerMembersAsked(userId, agentId));
+  managerAsMember(READ_REFUSAL, (db) => listManagerMembersAsked(db, agentId));
 
 export const addManagerMemberAsMember = (agentId: string, addedId: string) =>
-  managerAsMember(ADD_REFUSAL, (userId) => addManagerMemberAsked(userId, agentId, addedId));
+  managerAsMember(ADD_REFUSAL, (db) => addManagerMemberAsked(db, agentId, addedId));
 
 export const removeManagerMemberAsMember = (agentId: string, removedId: string) =>
-  managerAsMember(REMOVE_REFUSAL, (userId) => removeManagerMemberAsked(userId, agentId, removedId));
+  managerAsMember(REMOVE_REFUSAL, (db) => removeManagerMemberAsked(db, agentId, removedId));
 
 export const managerMadePrivateAsMember = (agentId: string) =>
-  managerAsMember(MAKE_PRIVATE_REFUSAL, (userId) => managerMadePrivateAsked(userId, agentId));
+  managerAsMember(MAKE_PRIVATE_REFUSAL, (db) => managerMadePrivateAsked(db, agentId));
 
 export const listManagerServersAsMember = (agentId: string) =>
-  managerAsMember(READ_REFUSAL, (userId) => managerServersAsked(userId, agentId));
+  managerAsMember(READ_REFUSAL, (db) => managerServersAsked(db, agentId));
 
 export const setManagerServersAsMember = (agentId: string, allowedServers: readonly string[]) =>
-  managerAsMember(SERVERS_REFUSAL, (userId) =>
-    managerServersAllowed(userId, agentId, allowedServers),
-  );
+  managerAsMember(SERVERS_REFUSAL, (db) => managerServersAllowed(db, agentId, allowedServers));
 
 export const listManagerVariablesAsMember = (agentId: string) =>
-  managerAsMember(READ_REFUSAL, (userId) =>
-    Effect.map(listAgentEnvironment(undefined, userId, agentId), ({ variables }) => ({
+  managerAsMember(READ_REFUSAL, (db) =>
+    Effect.map(listAgentEnvironment(undefined, db.userId, agentId), ({ variables }) => ({
       agentId,
       variables: variables.map(({ value: _value, ...variable }) => variable),
     })),

@@ -4,6 +4,7 @@ import { and, asc, desc, eq, gte, inArray, isNull, lt, min, sql, sum } from "dri
 import { Array as Arr, Effect, Schema } from "effect";
 import { SqlSchema } from "effect/sql";
 import { Database } from "../core/query.js";
+import type { WorkspaceDatabase } from "../core/scoped-db.js";
 import { literal } from "../schemas/_helpers.js";
 import { agentTable } from "../schemas/agent.js";
 import { agentRepository } from "../schemas/agent-repository.js";
@@ -418,43 +419,46 @@ export function workspaceMonthMemberTotals(
 }
 
 export function workspaceMonthDayTotals(
-  organizationId: string,
+  db: WorkspaceDatabase,
   instant: Date,
   member: string | null,
 ): AgentStoreEffect<readonly UsageDayTotal[]> {
-  return findDayTotals({ organizationId, member, ...utcMonthOf(instant) });
+  return findDayTotals({ organizationId: db.workspace.id, member, ...utcMonthOf(instant) });
 }
 
 export function workspaceRangeSandboxDayTotals(
-  organizationId: string,
+  db: WorkspaceDatabase,
   from: Date,
   to: Date,
   member: string | null,
 ): AgentStoreEffect<readonly UsageSandboxDayTotal[]> {
-  return findSandboxDayTotals({ organizationId, from, to, member });
+  return findSandboxDayTotals({ organizationId: db.workspace.id, from, to, member });
 }
 
 export function workspaceMonthRepositoryTotals(
-  organizationId: string,
+  db: WorkspaceDatabase,
   instant: Date,
   member: string | null,
 ): AgentStoreEffect<readonly UsageRepositoryTotal[]> {
-  return findRepositoryTotals({ organizationId, member, ...utcMonthOf(instant) });
+  return findRepositoryTotals({ organizationId: db.workspace.id, member, ...utcMonthOf(instant) });
 }
 
 export function workspaceMonthTopAgents(
-  organizationId: string,
+  db: WorkspaceDatabase,
   instant: Date,
   member: string | null,
 ): AgentStoreEffect<readonly UsageAgentTotal[]> {
-  return findAgentTotals({ organizationId, member, ...utcMonthOf(instant) });
+  return findAgentTotals({ organizationId: db.workspace.id, member, ...utcMonthOf(instant) });
 }
 
 export function earliestWorkspaceUsage(
-  organizationId: string,
+  db: WorkspaceDatabase,
   member: string | null,
 ): AgentStoreEffect<Date | undefined> {
-  return Effect.map(findEarliest({ organizationId, member }), (rows) => rows[0]?.occurredAt);
+  return Effect.map(
+    findEarliest({ organizationId: db.workspace.id, member }),
+    (rows) => rows[0]?.occurredAt,
+  );
 }
 
 export function unsentUsageChargesOf(

@@ -8,6 +8,7 @@ import { and, eq, isNull, type SQL } from "drizzle-orm";
 import { DateTime, Effect, Option, Schema } from "effect";
 import { SqlClient, SqlSchema } from "effect/sql";
 import { Database, type DatabaseServices, type StoreFailure } from "../core/query.js";
+import type { MemberDatabase } from "../core/scoped-db.js";
 import { TXID_RETURNING, TxidRowSchema } from "../core/txid.js";
 import { accountViewChoice } from "../schemas/account-view-choice.js";
 import { isWorkspaceMember } from "./workspace-store.js";
@@ -78,9 +79,11 @@ const deleteChoice = SqlSchema.findOneOption({
 });
 
 export function writeViewChoice(
-  userId: string,
+  db: MemberDatabase,
   choice: ViewChoiceToKeep,
 ): ViewChoiceEffect<Option.Option<ViewChoiceWritten>> {
+  const { userId } = db;
+
   const { id, key, organizationId, value } = choice;
   const place = { userId, key, organizationId };
 

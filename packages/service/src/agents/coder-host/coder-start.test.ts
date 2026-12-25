@@ -476,7 +476,7 @@ it.layer(SUITE)("an agent started on a prompt", (it) => {
       Effect.gen(function* () {
         const { owner, workspaceId } = yield* openConnectedWorkspace;
         const { agentSessions } = fakeAgentSessions();
-        yield* writeMemberPreferences(owner, workspaceId, {
+        yield* writeMemberPreferences(yield* memberDb(owner), workspaceId, {
           agentPermissionMode: AGENT_PERMISSION_MODE.ASK,
         });
 
@@ -897,7 +897,7 @@ it.layer(SUITE)("an agent started on a prompt", (it) => {
         const openedBefore = opened.length;
         const keySaved = yield* startedOn({ machine: AGENT_MACHINE.DEVICE, deviceId: studio });
         yield* removeProviderKey(
-          owner,
+          yield* memberDb(owner),
           workspaceId,
           PROVIDER_KEY_PROVIDER.ANTHROPIC,
           PROVIDER_KEY_KIND.API_KEY,
@@ -1084,7 +1084,7 @@ it.layer(SUITE)("an agent started on a prompt", (it) => {
       Effect.gen(function* () {
         const owner = yield* openGithubUser();
         const workspaceId = yield* openWorkspace(owner);
-        yield* writeMemberPreferences(owner, workspaceId, {
+        yield* writeMemberPreferences(yield* memberDb(owner), workspaceId, {
           agent: { model: ULTRAFAST, effort: "medium" },
         });
         yield* connectAgentApiKeys(owner, { providers: [PROVIDER_KEY_PROVIDER.OPENAI] });

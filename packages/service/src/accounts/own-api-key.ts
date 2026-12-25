@@ -1,3 +1,4 @@
+import { memberDb } from "@repo/database/core/scoped-db";
 import { readAccountAccess } from "@repo/database/models/account-store";
 import {
   openProviderKey,
@@ -39,7 +40,9 @@ export function previewKeysOf(
 
   if (Object.keys(keys).length === 0) return Effect.succeed(keys);
 
-  return Effect.map(readAccountAccess(userId), (access) => (isAdminRole(access.role) ? keys : {}));
+  return Effect.map(Effect.flatMap(memberDb(userId), readAccountAccess), (access) =>
+    isAdminRole(access.role) ? keys : {},
+  );
 }
 
 export const GATEWAY_UNREACHED = "gateway-unreached";

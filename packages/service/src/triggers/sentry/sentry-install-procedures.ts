@@ -1,7 +1,8 @@
 import { openIntegrationInstallIntent } from "@repo/database/models/integration-installation-store";
 import { TRIGGER_PROVIDER } from "@repo/features/trigger-catalog";
+import { WORKSPACE_ROLE } from "@repo/features/workspace-wire";
 import { Effect } from "effect";
-import { managedWorkspace } from "../../accounts/workspace-access.js";
+import { workspaceAs } from "../../accounts/workspace-access.js";
 import {
   HOSTED_REFUSAL,
   hostedStoreOrUnavailable,
@@ -39,7 +40,7 @@ export function sentryInstallProcedures(seams: SentryInstallProcedureSeams) {
 
   return {
     install: resource.install.effect(function* ({ input, context }) {
-      const workspace = yield* managedWorkspace(context.userId, input.workspaceId);
+      const { workspace } = yield* workspaceAs(context.db, input.workspaceId, WORKSPACE_ROLE.ADMIN);
       const settings = yield* settingsOrUnavailable(workspace.id);
 
       const state = yield* hostedStoreOrUnavailable(
@@ -49,14 +50,10 @@ export function sentryInstallProcedures(seams: SentryInstallProcedureSeams) {
       return { url: installUrl(settings, state) };
     }),
     installations: resource.installations.effect(function* ({ input, context }) {
-      return yield* readWorkspaceSentry(context.userId, input.workspaceId);
+      return yield* readWorkspaceSentry(context.db, input.workspaceId);
     }),
     disconnect: resource.disconnect.effect(function* ({ input, context }) {
-      return yield* disconnectWorkspaceSentry(
-        context.userId,
-        input.workspaceId,
-        input.installationId,
-      );
+      return yield* disconnectWorkspaceSentry(context.db, input.workspaceId, input.installationId);
     }),
   };
 }

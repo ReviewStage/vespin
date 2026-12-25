@@ -4,6 +4,7 @@ import { and, countDistinct, eq, gte, isNotNull, lt, or, sql } from "drizzle-orm
 import { Schema } from "effect";
 import { SqlSchema } from "effect/sql";
 import { Database } from "../core/query.js";
+import type { WorkspaceDatabase } from "../core/scoped-db.js";
 import { literal } from "../schemas/_helpers.js";
 import { agentTable } from "../schemas/agent.js";
 import { conversations, turns } from "../schemas/storage.js";
@@ -122,10 +123,10 @@ const findTokenTotals = SqlSchema.findAll({
 });
 
 export function workspaceTokenTotals(
-  organizationId: string,
+  db: WorkspaceDatabase,
   from: Date,
   to: Date,
   member: string | null,
 ): AgentStoreEffect<readonly WorkspaceTokenTotal[]> {
-  return findTokenTotals({ organizationId, member, from, to });
+  return findTokenTotals({ organizationId: db.workspace.id, member, from, to });
 }

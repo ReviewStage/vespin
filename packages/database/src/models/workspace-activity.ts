@@ -3,6 +3,7 @@ import { and, count, eq, gte, lt, min, sql } from "drizzle-orm";
 import { Effect, Schema } from "effect";
 import { SqlSchema } from "effect/sql";
 import { Database } from "../core/query.js";
+import type { WorkspaceDatabase } from "../core/scoped-db.js";
 import { agentTable } from "../schemas/agent.js";
 import { agentPullRequest } from "../schemas/agent-pull-request.js";
 import { agentRepository } from "../schemas/agent-repository.js";
@@ -144,38 +145,38 @@ const findEarliest = SqlSchema.findAll({
 });
 
 export function workspaceAgentsStarted(
-  organizationId: string,
+  db: WorkspaceDatabase,
   from: Date,
   to: Date,
   member: string | null,
 ): AgentStoreEffect<readonly WorkspaceAgentsStarted[]> {
-  return findStarted({ organizationId, member, from, to });
+  return findStarted({ organizationId: db.workspace.id, member, from, to });
 }
 
 export function workspaceMergedPullRequests(
-  organizationId: string,
+  db: WorkspaceDatabase,
   from: Date,
   to: Date,
   member: string | null,
 ): AgentStoreEffect<readonly WorkspaceMergedPullRequest[]> {
-  return findMerged({ organizationId, member, from, to });
+  return findMerged({ organizationId: db.workspace.id, member, from, to });
 }
 
 export function workspaceAgentsStartedByDay(
-  organizationId: string,
+  db: WorkspaceDatabase,
   from: Date,
   to: Date,
   member: string | null,
 ): AgentStoreEffect<readonly WorkspaceAgentsStartedDay[]> {
-  return findStartedByDay({ organizationId, from, to, member });
+  return findStartedByDay({ organizationId: db.workspace.id, from, to, member });
 }
 
 export function earliestWorkspaceAgent(
-  organizationId: string,
+  db: WorkspaceDatabase,
   member: string | null,
 ): AgentStoreEffect<Date | undefined> {
   return Effect.map(
-    findEarliest({ organizationId, member }),
+    findEarliest({ organizationId: db.workspace.id, member }),
     (rows) => rows[0]?.earliest ?? undefined,
   );
 }
