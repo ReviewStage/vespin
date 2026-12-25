@@ -37,7 +37,9 @@ type InputArguments<Entry extends Operation> = Entry extends {
 type OperationArguments<Entry extends Operation> = Entry extends {
   readonly kind: typeof OPERATION_KIND.MUTATION;
 }
-  ? [...InputArguments<Entry>, sent?: OperationSent]
+  ? Entry extends { readonly input: undefined }
+    ? [input?: undefined, sent?: OperationSent]
+    : [...InputArguments<Entry>, sent?: OperationSent]
   : InputArguments<Entry>;
 
 type OperationClient<Table extends OperationTable, Failure, Requirements> = {
