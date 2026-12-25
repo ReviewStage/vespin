@@ -11,7 +11,7 @@ import {
   queueAgentMessage,
 } from "@repo/database/models/agent-queue-store";
 import { readAgent } from "@repo/database/models/agent-store";
-import { listComposerDrafts, upsertComposerDraft } from "@repo/database/models/composer-drafts";
+import { upsertComposerDraft } from "@repo/database/models/composer-drafts";
 import { listLaterItems } from "@repo/database/models/later-items";
 import {
   readManagerChatPage,
@@ -102,6 +102,7 @@ import { TestClock } from "effect/testing";
 import { expect, vi } from "vitest";
 import { HOSTED_HTTP_STATUS } from "../http/http.js";
 import { postInboxThread } from "../inbox/inbox-store.js";
+import { listComposerDrafts } from "../live/reads/composer-drafts.js";
 import { managerThreadsRead } from "../live/reads/manager-threads.js";
 import type { SlackWebApi } from "../slack/slack-bot.js";
 import { CLIENT_UPLOAD_LANDING_SECONDS } from "../storage/client-uploads.js";

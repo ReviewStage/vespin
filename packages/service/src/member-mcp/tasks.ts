@@ -1,5 +1,4 @@
 import { memberDb } from "@repo/database/core/scoped-db";
-import { listWorkspaces } from "@repo/database/models/workspace-store";
 import { cliTaskRefOf } from "@repo/features/cli-task-ref";
 import { descriptionNotesSchema } from "@repo/features/description-notes";
 import { MEMBER_MCP_TOOL } from "@repo/features/member-mcp-tool";
@@ -34,6 +33,7 @@ import {
 } from "../agents/task-tools.js";
 import { ACTION_RESULT_STATUS, HOSTED_API_ERROR, wireUuidSchema } from "../core.js";
 import type { HostedRefusal } from "../http/http-effect.js";
+import { listWorkspaces } from "../live/reads/workspaces.js";
 import { deleteTaskOfStoppedAgents } from "../tasks/task-delete.js";
 import { readAcrossWorkspaces } from "./across-workspaces.js";
 import { AdmittedMember } from "./admission.js";

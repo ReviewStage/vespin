@@ -1,15 +1,12 @@
 import { randomUUID } from "node:crypto";
 import type { ToolAnnotations } from "@modelcontextprotocol/server";
 import type { DatabaseServices, StoreFailure } from "@repo/database/core/query";
-import { memberDb } from "@repo/database/core/scoped-db";
 import { taskIdOfNumber } from "@repo/database/models/task-number-store";
-import { readTaskWorkspace } from "@repo/database/models/task-store";
-import { listWorkspaces } from "@repo/database/models/workspace-store";
 import { storeWriter } from "@repo/database/models/writer";
 import { cliTaskRefOf } from "@repo/features/cli-task-ref";
 import { MEMBER_MCP_TOOL, type MemberMcpToolName } from "@repo/features/member-mcp-tool";
 import { type TaskKeyParts, taskKeyPrefix } from "@repo/features/workspace-key";
-import { WORKSPACE_BOUNDS, type Workspace, workspaceOfSlug } from "@repo/features/workspace-wire";
+import { WORKSPACE_BOUNDS, type Workspace } from "@repo/features/workspace-wire";
 import type { SandboxRegistry } from "@repo/sandbox";
 import type { WorkspaceExperiment } from "@repo/settings";
 import { describeWire, type StandardSchemaWithJson } from "@repo/wire/effect";
@@ -39,6 +36,7 @@ import { HostedEnvironment } from "../environment.js";
 import type { GitHubApp } from "../github/github-app.js";
 import type { PullRequestLinks } from "../github/pull-request-links.js";
 import type { IntegrationConnect } from "../integrations/integration-connect.js";
+import { listWorkspaces } from "../live/reads/workspaces.js";
 import type { PageLinks } from "../pages/page-links.js";
 import type { ModelCatalog } from "../providers/model-catalog.js";
 import type { SlackApp } from "../slack/slack-app.js";
@@ -48,6 +46,7 @@ import type { SentryApp } from "../triggers/sentry/sentry-app-config.js";
 import { ACROSS_WORKSPACES_BOUNDS } from "./across-workspaces.js";
 import { AdmittedMember, type AdmittedMemberValues } from "./admission.js";
 import { listedSchemaOf } from "./listed-schema.js";
+import { type WorkspaceOfRow, workspaceNamed, workspaceOfTask } from "./member-scope.js";
 
 export type MemberMcpServices =
   | SandboxRegistry
@@ -85,16 +84,6 @@ export interface MemberMcpTool<Input extends MemberMcpToolInput = MemberMcpToolI
 
 export const READ_ONLY: ToolAnnotations = { readOnlyHint: true };
 
-export const MEMBER_WORKSPACE_REFUSAL = {
-  NONE: "Not run: the member belongs to no workspace yet.",
-  UNKNOWN: (choices: string) =>
-    `Not run: the member belongs to no workspace of that slug; name one of theirs in workspace ` +
-    `by the slug ${MEMBER_MCP_TOOL.LIST_WORKSPACES} answered: ${choices}.`,
-  MISSING: (mode: string) =>
-    `Not run: ${mode} names its workspace, so pass workspace by the slug ` +
-    `${MEMBER_MCP_TOOL.LIST_WORKSPACES} answered.`,
-} as const;
-
 export function memberMcpTool<Input extends MemberMcpToolInput>(
   tool: Omit<MemberMcpTool<Input>, "inputSchema">,
 ): MemberMcpTool<Input> {
@@ -112,24 +101,13 @@ export function memberCaller(member: AdmittedMemberValues, workspaceId: string):
   };
 }
 
-export const listedWorkspace = (userId: string, slug: string) =>
-  Effect.map(listWorkspaces(userId), (workspaces): Result.Result<string, string> => {
-    if (workspaces.length === 0) return Result.fail(MEMBER_WORKSPACE_REFUSAL.NONE);
-    const named = workspaceOfSlug(workspaces, slug);
-    const choices = workspaces.map((one) => `${one.slug ?? one.id} (${one.name})`).join(", ");
-
-    return named === undefined
-      ? Result.fail(MEMBER_WORKSPACE_REFUSAL.UNKNOWN(choices))
-      : Result.succeed(named.id);
-  });
-
 export const inListedWorkspace = <A, E, R>(
   slug: string,
   run: (member: AdmittedMemberValues, workspaceId: string) => Effect.Effect<A, E, R>,
 ) =>
   Effect.gen(function* () {
     const member = yield* AdmittedMember;
-    const workspace = yield* listedWorkspace(member.userId, slug);
+    const workspace = yield* workspaceNamed(member, slug);
 
     if (Result.isFailure(workspace)) return agentToolRejected(workspace.failure);
 
@@ -146,14 +124,14 @@ export const asMemberInWorkspace = (
   run: (userId: string, workspaceId: string) => Effect.Effect<object, never, MemberMcpServices>,
 ) => inListedWorkspace(slug, (member, workspaceId) => run(member.userId, workspaceId));
 
-export const readAsMember = <R, RRead, A extends object = WireRecord>(
-  workspaceOf: (userId: string) => Effect.Effect<Option.Option<string>, StoreFailure, R>,
+export const readAsMember = <RRead, A extends object = WireRecord>(
+  workspaceOf: WorkspaceOfRow,
   refusal: string | WireRecord,
   read: (call: AgentReadCall) => Effect.Effect<A, never, RRead>,
 ) =>
   Effect.gen(function* () {
     const member = yield* AdmittedMember;
-    const workspace = yield* workspaceOf(member.userId);
+    const workspace = yield* workspaceOf(member.db);
 
     if (Option.isNone(workspace)) {
       return Predicate.isString(refusal) ? agentToolRejected(refusal) : refusal;
@@ -189,7 +167,11 @@ const TASK_KEY_REFUSAL = {
 const workspaceKeyChoice = (one: Workspace) =>
   `${one.slug ?? one.id} (${one.name}): ${taskKeyPrefix(one.name)}-`;
 
-const keyedTaskId = (userId: string, key: TaskKeyParts, words: MemberTaskWords) =>
+const keyedTaskId = (
+  { userId, db }: AdmittedMemberValues,
+  key: TaskKeyParts,
+  words: MemberTaskWords,
+) =>
   Effect.gen(function* () {
     if (key.prefix === undefined) return Result.fail(TASK_KEY_REFUSAL.NUMBER_ALONE(words.opening));
     const prefix = key.prefix.toLocaleUpperCase();
@@ -204,7 +186,7 @@ const keyedTaskId = (userId: string, key: TaskKeyParts, words: MemberTaskWords) 
 
     const found = yield* Effect.forEach(keyed, (one) =>
       Effect.map(
-        Effect.flatMap(memberDb(userId), (db) => taskIdOfNumber(db, one.id, key.number)),
+        taskIdOfNumber(db, one.id, key.number),
         Option.map((taskId) => ({ one, taskId })),
       ),
     );
@@ -225,8 +207,13 @@ const keyedTaskId = (userId: string, key: TaskKeyParts, words: MemberTaskWords) 
     return Result.succeed(only.taskId);
   });
 
-const memberTaskOf = (userId: string, named: MemberTaskNamed, words: MemberTaskWords) =>
+const memberTaskOf = (
+  member: AdmittedMemberValues,
+  named: MemberTaskNamed,
+  words: MemberTaskWords,
+) =>
   Effect.gen(function* () {
+    const { userId, db } = member;
     const ref = cliTaskRefOf(named.taskId);
 
     if (ref === undefined) {
@@ -238,7 +225,7 @@ const memberTaskOf = (userId: string, named: MemberTaskNamed, words: MemberTaskW
     const listed =
       named.workspace === undefined
         ? Result.succeed(undefined)
-        : yield* listedWorkspace(userId, named.workspace);
+        : yield* workspaceNamed(member, named.workspace);
 
     if (Result.isFailure(listed)) return Result.fail(listed.failure);
 
@@ -246,7 +233,7 @@ const memberTaskOf = (userId: string, named: MemberTaskNamed, words: MemberTaskW
       "id" in ref
         ? Result.succeed(ref.id)
         : listed.success === undefined
-          ? yield* keyedTaskId(userId, ref, words)
+          ? yield* keyedTaskId(member, ref, words)
           : yield* taskIdOfInput(
               userId,
               listed.success,
@@ -255,7 +242,7 @@ const memberTaskOf = (userId: string, named: MemberTaskNamed, words: MemberTaskW
             );
 
     if (Result.isFailure(taskId)) return Result.fail(taskId.failure);
-    const holding = yield* readTaskWorkspace(yield* memberDb(userId), taskId.success);
+    const holding = yield* workspaceOfTask(taskId.success)(db);
 
     if (
       Option.isNone(holding) ||
@@ -274,7 +261,7 @@ export const onMemberTask = <E, R>(
 ) =>
   Effect.gen(function* () {
     const member = yield* AdmittedMember;
-    const task = yield* memberTaskOf(member.userId, named, words);
+    const task = yield* memberTaskOf(member, named, words);
 
     if (Result.isFailure(task)) return agentToolRejected(task.failure);
 
@@ -364,8 +351,8 @@ export const listWriteAsMember = <R>(
   write: (call: AgentCall) => Effect.Effect<WireRecord, never, R>,
 ) => listAsMember(slug, (read) => Effect.flatMap(memberWriteCall(read), write));
 
-export const writeAsMember = <R, RWrite>(
-  workspaceOf: (userId: string) => Effect.Effect<Option.Option<string>, StoreFailure, R>,
+export const writeAsMember = <RWrite>(
+  workspaceOf: WorkspaceOfRow,
   refusal: string | WireRecord,
   write: (call: AgentCall) => Effect.Effect<WireRecord, never, RWrite>,
 ) => readAsMember(workspaceOf, refusal, (read) => Effect.flatMap(memberWriteCall(read), write));

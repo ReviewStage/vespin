@@ -199,6 +199,22 @@ const keptOpened = (
     );
   });
 
+export const queuedWritesKept = (
+  backend: LocalStoreBackendSeam,
+  accountId: string,
+): Effect.Effect<number | undefined> =>
+  Effect.scoped(
+    Effect.flatMap(
+      backend.open(accountId, KEEPS_EVERY_KIND),
+      ({ queues }) => queues?.outbox.restored ?? Effect.succeed([]),
+    ),
+  ).pipe(
+    Effect.map((queued) => queued.length),
+    Effect.catch((failure) =>
+      Effect.as(reported(LOCAL_DATABASE_REPORT.OUTBOX_UNREAD, failure), undefined),
+    ),
+  );
+
 export const localCopy = Effect.fn("host/localCopy")(function* (backend: LocalStoreBackendSeam) {
   const { keepsInbox } = backend;
   let opened: Opened | undefined;

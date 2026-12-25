@@ -175,7 +175,6 @@
     "readNativeRunStanding",
     "readNewestAgentPlace",
     "readVisibleAgent",
-    "readVisibleAgentHome",
     "readVisibleAgentWorkspace",
     "recordAgentAuthor",
     "recordAgentCompaction",
@@ -287,7 +286,6 @@
   ],
   "packages/database/src/models/composer-drafts.ts": [
     "deleteComposerDraft",
-    "listComposerDrafts",
     "readComposerDraftFile",
     "upsertComposerDraft"
   ],
@@ -433,7 +431,6 @@
   "packages/database/src/models/invitation-store.ts": [
     "cancelWorkspaceInvitation",
     "isWorkspaceMemberAddress",
-    "listWorkspaceInvitations",
     "pendingWorkspaceInvitations",
     "workspaceMemberAddresses"
   ],
@@ -811,7 +808,6 @@
     "isWorkspaceMember",
     "itemReachableBy",
     "itemVisibleTo",
-    "listWorkspaces",
     "memberOfManager",
     "memberWorkspaceIds",
     "pageReadableBy",

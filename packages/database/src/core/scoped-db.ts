@@ -1,24 +1,36 @@
 import { AGENT_KIND } from "@repo/features/agent-wire";
+import { AUTOMATION_SCOPE } from "@repo/features/automation-wire";
 import { Viewer } from "@repo/wire";
-import { and, eq, exists, isNull, or, type SQL } from "drizzle-orm";
+import { and, eq, exists, inArray, isNotNull, isNull, notInArray, or, type SQL } from "drizzle-orm";
 import type { PgUpdateSetSource, SelectedFields } from "drizzle-orm/pg-core";
 import { Effect } from "effect";
+import { SERVED_EXPERIMENT_ROWS } from "../models/workspace-experiment-store.js";
 import { agentTable } from "../schemas/agent.js";
-import { organization } from "../schemas/auth.js";
+import { invitation, member, organization, user } from "../schemas/auth.js";
 import { automation } from "../schemas/automation.js";
+import { composerDraft } from "../schemas/composer-draft.js";
 import { descriptionRevision } from "../schemas/description-revision.js";
 import { deviceAgentRequest } from "../schemas/device-agent.js";
+import { githubInstallation } from "../schemas/github-installation.js";
 import { inboxItem } from "../schemas/inbox.js";
 import { inboxMessage } from "../schemas/inbox-message.js";
+import { installedSkill } from "../schemas/installed-skill.js";
+import { laterItem } from "../schemas/later-item.js";
+import { memory } from "../schemas/memory.js";
 import { conversations, turns } from "../schemas/storage.js";
 import { task } from "../schemas/task.js";
+import { taskPageVersion } from "../schemas/task-page.js";
+import { taskSection } from "../schemas/task-section.js";
 import { voiceCallTable } from "../schemas/voice-call.js";
+import { workspaceEnvironmentVariable } from "../schemas/workspace-environment-variable.js";
 import { Database, type DatabaseClient, queryBuilder } from "./query.js";
 import {
   agentScope,
   automationScope,
   deviceRequestScope,
   itemScope,
+  pageScope,
+  selfScope,
   taskScope,
   workspaceScope,
 } from "./scope.js";
@@ -101,7 +113,7 @@ function scopedReads(db: DatabaseClient, viewer: Viewer) {
       db
         .select(fields)
         .from(agentTable)
-        .where(and(agentScope(viewer), where)),
+        .where(and(agentScope(viewer), agentTaskReached(viewer), where)),
     selectInboxItems: <F extends SelectedFields>(fields: F, where?: SQL) =>
       db
         .select(fields)
@@ -135,6 +147,32 @@ function scopedReads(db: DatabaseClient, viewer: Viewer) {
   };
 }
 
+function scopedCollectionReads(db: DatabaseClient, viewer: Viewer) {
+  return {
+    selectAutomations: <F extends SelectedFields>(fields: F, where?: SQL) =>
+      db
+        .select(fields)
+        .from(automation)
+        .where(and(automationScope(viewer), where)),
+    selectPages: <F extends SelectedFields>(fields: F, where?: SQL) =>
+      db
+        .select(fields)
+        .from(taskPageVersion)
+        .where(and(pageScope(viewer), where)),
+    selectTaskSections: <F extends SelectedFields>(fields: F, where?: SQL) =>
+      db
+        .select(fields)
+        .from(taskSection)
+        .where(
+          and(
+            selfScope(viewer, taskSection.userId),
+            workspaceScope(viewer, taskSection.organizationId),
+            where,
+          ),
+        ),
+  };
+}
+
 function scopedWrites(db: DatabaseClient, viewer: Viewer) {
   return {
     updateDeviceRequests: (set: PgUpdateSetSource<typeof deviceAgentRequest>, where?: SQL) =>
@@ -151,7 +189,9 @@ function scopedWrites(db: DatabaseClient, viewer: Viewer) {
   };
 }
 
-export type ScopedDatabase = ReturnType<typeof scopedReads> & ReturnType<typeof scopedWrites>;
+export type ScopedDatabase = ReturnType<typeof scopedReads> &
+  ReturnType<typeof scopedCollectionReads> &
+  ReturnType<typeof scopedWrites>;
 
 export interface MemberDatabase extends ScopedDatabase {
   readonly userId: string;
@@ -168,6 +208,7 @@ function unscopedFor(db: DatabaseClient, job: string): SystemDatabase {
 export function scopedDb(db: DatabaseClient) {
   const scoped = (viewer: Viewer): ScopedDatabase => ({
     ...scopedReads(db, viewer),
+    ...scopedCollectionReads(db, viewer),
     ...scopedWrites(db, viewer),
   });
 
@@ -192,7 +233,77 @@ export function runAsSystem(job: string) {
     );
 }
 
-export function scopedQueries(viewer: Viewer) {
+function formerOf(organizationId: string): SQL | undefined {
+  const tasks = queryBuilder
+    .select({ id: task.id })
+    .from(task)
+    .where(eq(task.organizationId, organizationId));
+
+  return and(
+    or(
+      inArray(
+        user.id,
+        queryBuilder
+          .select({ id: task.userId })
+          .from(task)
+          .where(eq(task.organizationId, organizationId)),
+      ),
+      inArray(
+        user.id,
+        queryBuilder
+          .select({ id: task.assigneeId })
+          .from(task)
+          .where(and(eq(task.organizationId, organizationId), isNotNull(task.assigneeId))),
+      ),
+      inArray(
+        user.id,
+        queryBuilder
+          .select({ id: agentTable.userId })
+          .from(agentTable)
+          .where(eq(agentTable.organizationId, organizationId)),
+      ),
+      inArray(
+        user.id,
+        queryBuilder
+          .select({ id: automation.userId })
+          .from(automation)
+          .where(
+            and(
+              eq(automation.organizationId, organizationId),
+              eq(automation.scope, AUTOMATION_SCOPE.WORKSPACE),
+            ),
+          ),
+      ),
+      inArray(
+        user.id,
+        queryBuilder
+          .select({ id: descriptionRevision.userId })
+          .from(descriptionRevision)
+          .where(
+            and(inArray(descriptionRevision.taskId, tasks), isNotNull(descriptionRevision.userId)),
+          ),
+      ),
+      inArray(
+        user.id,
+        queryBuilder
+          .select({ id: inboxItem.answeredBy })
+          .from(inboxItem)
+          .where(
+            and(eq(inboxItem.organizationId, organizationId), isNotNull(inboxItem.answeredBy)),
+          ),
+      ),
+    ),
+    notInArray(
+      user.id,
+      queryBuilder
+        .select({ id: member.userId })
+        .from(member)
+        .where(eq(member.organizationId, organizationId)),
+    ),
+  );
+}
+
+function workQueries(viewer: Viewer) {
   return {
     selectAutomations: <F extends SelectedFields>(fields: F, where?: SQL) =>
       queryBuilder
@@ -217,8 +328,96 @@ export function scopedQueries(viewer: Viewer) {
   };
 }
 
+function workspaceQueries(viewer: Viewer) {
+  return {
+    selectMemberships: <F extends SelectedFields>(fields: F, where?: SQL) =>
+      queryBuilder
+        .select(fields)
+        .from(member)
+        .where(and(selfScope(viewer, member.userId), where)),
+    selectMembers: <F extends SelectedFields>(fields: F, organizationId: string, where?: SQL) =>
+      queryBuilder
+        .select(fields)
+        .from(member)
+        .where(
+          and(
+            eq(member.organizationId, organizationId),
+            workspaceScope(viewer, organizationId),
+            where,
+          ),
+        ),
+    selectFormerMembers: <F extends SelectedFields>(
+      fields: F,
+      organizationId: string,
+      where?: SQL,
+    ) =>
+      queryBuilder
+        .select(fields)
+        .from(user)
+        .where(and(formerOf(organizationId), workspaceScope(viewer, organizationId), where)),
+    selectInvitations: <F extends SelectedFields>(fields: F, where?: SQL) =>
+      queryBuilder
+        .select(fields)
+        .from(invitation)
+        .where(and(workspaceScope(viewer, invitation.organizationId), where)),
+    selectGitHubInstallations: <F extends SelectedFields>(fields: F, where?: SQL) =>
+      queryBuilder
+        .select(fields)
+        .from(githubInstallation)
+        .where(and(workspaceScope(viewer, githubInstallation.organizationId), where)),
+    selectWorkspaceExperiments: <F extends SelectedFields>(fields: F, where?: SQL) =>
+      queryBuilder
+        .select(fields)
+        .from(SERVED_EXPERIMENT_ROWS)
+        .where(and(workspaceScope(viewer, SERVED_EXPERIMENT_ROWS.organizationId), where)),
+    selectWorkspaceVariables: <F extends SelectedFields>(fields: F, where?: SQL) =>
+      queryBuilder
+        .select(fields)
+        .from(workspaceEnvironmentVariable)
+        .where(and(workspaceScope(viewer, workspaceEnvironmentVariable.organizationId), where)),
+    selectMemories: <F extends SelectedFields>(fields: F, where?: SQL) =>
+      queryBuilder
+        .select(fields)
+        .from(memory)
+        .where(and(workspaceScope(viewer, memory.organizationId), where)),
+    selectInstalledSkills: <F extends SelectedFields>(fields: F, where?: SQL) =>
+      queryBuilder
+        .select(fields)
+        .from(installedSkill)
+        .where(
+          and(
+            or(
+              selfScope(viewer, installedSkill.ownerUserId),
+              workspaceScope(viewer, installedSkill.organizationId),
+            ),
+            where,
+          ),
+        ),
+    selectComposerDrafts: <F extends SelectedFields>(fields: F, where?: SQL) =>
+      queryBuilder
+        .select(fields)
+        .from(composerDraft)
+        .where(
+          and(
+            selfScope(viewer, composerDraft.userId),
+            workspaceScope(viewer, composerDraft.organizationId),
+            where,
+          ),
+        ),
+    selectLaterItems: <F extends SelectedFields>(fields: F, where?: SQL) =>
+      queryBuilder
+        .select(fields)
+        .from(laterItem)
+        .where(and(selfScope(viewer, laterItem.userId), where)),
+  };
+}
+
+export type ScopedQueries = ReturnType<typeof workQueries> & ReturnType<typeof workspaceQueries>;
+
+export function scopedQueries(viewer: Viewer): ScopedQueries {
+  return { ...workQueries(viewer), ...workspaceQueries(viewer) };
+}
+
 export function memberQueries(userId: string): ScopedQueries {
   return scopedQueries(Viewer.cases.Member.make({ userId }));
 }
-
-export type ScopedQueries = ReturnType<typeof scopedQueries>;

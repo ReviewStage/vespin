@@ -18,6 +18,7 @@ import type { WebServices } from "../runtime.js";
 import type { LiveReadName, LiveTopics, SyncMoved } from "../sync/live-query.js";
 import type { LivePage } from "./live-pages.js";
 import {
+  type BesideOf,
   bindLiveRead,
   type ScopedDeltaBinding,
   type ScopedLiveReadBinding,
@@ -27,16 +28,19 @@ import {
   WHOLE_ON_MOVE,
 } from "./live-read-binding.js";
 
-type Query = AnsweredOnce & {
-  readonly kind: typeof OPERATION_KIND.QUERY;
-  readonly input: Schema.Codec<unknown, unknown>;
-};
+type Query = AnsweredOnce & { readonly kind: typeof OPERATION_KIND.QUERY };
+
+type InputOf<Entry extends Query> = Entry extends {
+  readonly input: Schema.Codec<infer Input, unknown>;
+}
+  ? Input
+  : undefined;
 
 type ServedRead = AnyLiveRead & { readonly name: LiveReadName };
 
-export interface ServeAsked<Entry extends Query> {
+export interface ReadArgs<Input> {
   readonly userId: string;
-  readonly input: Entry["input"]["Type"];
+  readonly input: Input;
 }
 
 interface ServePart {
@@ -44,8 +48,8 @@ interface ServePart {
   readonly page?: LivePage;
 }
 
-interface ServeArgs<Entry extends Query, Read extends ServedRead>
-  extends ServeAsked<Entry>,
+export interface ServeArgs<Input, Read extends AnyLiveRead = AnyLiveRead>
+  extends ReadArgs<Input>,
     ServePart {
   readonly served: ServedParams<Read>;
 }
@@ -54,31 +58,59 @@ type ServedStatements<Read extends ServedRead> = {
   readonly [Part in keyof Read["parts"]]: Option.Option<LiveStatement>;
 };
 
-type ServedSelect<Entry extends Query, Read extends ServedRead> = (
+type ServedSelect<Input, Read extends ServedRead> = (
   db: ScopedQueries,
-  args: ServeArgs<Entry, Read>,
+  args: ReadArgs<Input> & ServePart & { readonly served: NoInfer<ServedParams<Read>> },
 ) => (ordered: boolean) => ServedStatements<Read>;
 
-type ServedDelta<Read extends ServedRead> = Omit<
-  ScopedDeltaBinding<Read, SQL>,
-  "statements" | "page"
-> & { readonly page?: Omit<ScopedPageBinding<Read, SQL>, "statements"> };
+type ServedValues<Read extends ServedRead> = [keyof ServedParams<Read>] extends [never]
+  ? { readonly serves?: undefined }
+  : { readonly serves: (now: number) => ServedParams<Read> };
 
-interface ServeBinding<Entry extends Query, Read extends ServedRead, Topics extends LiveTopics>
-  extends Omit<ScopedLiveReadBinding<Read, Topics>, "statements" | "delta" | "cursor" | "serve"> {
-  readonly delta?: ServedDelta<Read> | typeof WHOLE_ON_MOVE;
-  input(params: LiveReadParams<Read>): Entry["input"]["Type"];
-  serves(now: number): ServedParams<Read>;
+type BesideArgs<Read extends ServedRead> = [keyof Read["beside"]] extends [never]
+  ? readonly []
+  : readonly [beside: BesideOf<Read>];
+
+type ServedDelta<Read extends ServedRead, Reached> = Omit<
+  ScopedDeltaBinding<Read, Reached>,
+  "statements" | "page"
+> & { readonly page?: Omit<ScopedPageBinding<Read, Reached>, "statements"> };
+
+type SelectBinding<Input, Read extends ServedRead, Topics extends LiveTopics, Reached> = Omit<
+  ScopedLiveReadBinding<Read, Topics, Reached>,
+  "statements" | "delta" | "cursor" | "serve"
+> & {
+  readonly serves?: ((now: number) => ServedParams<Read>) | undefined;
+  readonly delta?: ServedDelta<Read, Reached> | typeof WHOLE_ON_MOVE;
+  input(params: LiveReadParams<Read>): Input;
+};
+
+type RowsBinding<
+  Input,
+  Output,
+  Read extends ServedRead,
+  Topics extends LiveTopics,
+  Reached,
+> = SelectBinding<Input, Read, Topics, Reached> & {
+  answer(rows: Read["rows"]["Type"], now: number, ...beside: BesideArgs<Read>): Output;
+};
+
+type QueryBinding<
+  Entry extends Query,
+  Read extends ServedRead,
+  Topics extends LiveTopics,
+  Reached,
+> = SelectBinding<InputOf<Entry>, Read, Topics, Reached> & {
   asked?(
-    input: Entry["input"]["Type"],
+    input: InputOf<Entry>,
     userId: string,
-  ): Effect.Effect<Entry["input"]["Type"], HostedRefusal, WebServices>;
+  ): Effect.Effect<InputOf<Entry>, HostedRefusal, WebServices>;
   answer(
     rows: Read["rows"]["Type"],
     now: number,
     db: ScopedDatabase,
   ): Effect.Effect<Entry["output"]["Type"], StoreFailure, DatabaseServices>;
-}
+};
 
 const rowsOf = /* @__PURE__ */ Effect.fnUntraced(function* <Read extends ServedRead>(
   read: Read,
@@ -109,55 +141,10 @@ const rowsOf = /* @__PURE__ */ Effect.fnUntraced(function* <Read extends ServedR
   return parts as Read["rows"]["Type"];
 });
 
-export function serve<Entry extends Query, Read extends ServedRead, Topics extends LiveTopics>(
-  query: Entry,
-  read: Read,
-  select: ServedSelect<Entry, Read>,
-  { input: inputOf, serves, asked, answer, delta, ...binding }: ServeBinding<Entry, Read, Topics>,
-) {
-  const user = viewerParam(read);
-
-  const heldBy = (viewer: Viewer, { userId, input }: ServeAsked<Entry>) =>
-    Effect.gen(function* () {
-      const now = yield* Clock.currentTimeMillis;
-      const served = serves(now);
-
-      const rows = yield* rowsOf(
-        read,
-        select(scopedQueries(viewer), { userId, input, served })(true),
-      );
-
-      return yield* answer(rows, now, scopedDb(yield* Database).for(viewer));
-    });
-
-  const live = (params: LiveReadParams<Read>, part: ServePart) => {
-    const userId = params[user];
-    const db = scopedQueries(Viewer.cases.Member.make({ userId }));
-
-    return select(db, { userId, input: inputOf(params), served: params, ...part })(false);
-  };
-
-  return {
-    first: handle(query, function* ({ input, userId, viewer }) {
-      const checked = asked === undefined ? input : yield* asked(input, userId);
-
-      return yield* hostedStoreOrUnavailable(heldBy(viewer, { userId, input: checked }));
-    }),
-    read: (args: ServeAsked<Entry>) =>
-      heldBy(Viewer.cases.Member.make({ userId: args.userId }), args),
-    live: bindLiveRead(read, {
-      ...binding,
-      serve: () => Effect.map(Clock.currentTimeMillis, serves),
-      statements: (params) => live(params, {}),
-      ...(delta === undefined ? undefined : { delta: servedDelta(delta, live) }),
-    }),
-  };
-}
-
-function servedDelta<Read extends ServedRead>(
-  delta: ServedDelta<Read> | typeof WHOLE_ON_MOVE,
+function servedDelta<Read extends ServedRead, Reached>(
+  delta: ServedDelta<Read, Reached> | typeof WHOLE_ON_MOVE,
   live: (params: LiveReadParams<Read>, part: ServePart) => ServedStatements<Read>,
-): ScopedDeltaBinding<Read, SQL> | typeof WHOLE_ON_MOVE {
+): ScopedDeltaBinding<Read, Reached> | typeof WHOLE_ON_MOVE {
   if ("wholeOnMove" in delta) return WHOLE_ON_MOVE;
   const { page, ...narrowed } = delta;
 
@@ -167,5 +154,98 @@ function servedDelta<Read extends ServedRead>(
     ...(page === undefined
       ? undefined
       : { page: { ...page, statements: (params, at) => live(params, { page: at }) } }),
+  };
+}
+
+function boundSelect<Input, Read extends ServedRead, Topics extends LiveTopics, Reached>(
+  read: Read,
+  select: ServedSelect<Input, Read>,
+  { input: inputOf, serves, delta, ...binding }: SelectBinding<Input, Read, Topics, Reached>,
+) {
+  const user = viewerParam(read);
+
+  // SAFETY: `ServedValues` holds a read that serves a param to `serves`; the rest serve none.
+  const servedAt = (now: number) => (serves?.(now) ?? {}) as ServedParams<Read>;
+
+  const live = (params: LiveReadParams<Read>, part: ServePart) => {
+    const userId = params[user];
+    const db = scopedQueries(Viewer.cases.Member.make({ userId }));
+
+    return select(db, { userId, input: inputOf(params), served: params, ...part })(false);
+  };
+
+  return {
+    rows: Effect.fnUntraced(function* (viewer: Viewer, { userId, input }: ReadArgs<Input>) {
+      const served = servedAt(yield* Clock.currentTimeMillis);
+
+      return yield* rowsOf(read, select(scopedQueries(viewer), { userId, input, served })(true));
+    }),
+    live: bindLiveRead(read, {
+      ...binding,
+      statements: (params: LiveReadParams<Read>) => live(params, {}),
+      ...(serves === undefined
+        ? undefined
+        : { serve: () => Effect.map(Clock.currentTimeMillis, servedAt) }),
+      ...(delta === undefined ? undefined : { delta: servedDelta(delta, live) }),
+    }),
+  };
+}
+
+export function serveRows<
+  Input,
+  Output,
+  Read extends ServedRead,
+  Topics extends LiveTopics,
+  Reached = SQL,
+>(
+  read: Read,
+  select: ServedSelect<Input, Read>,
+  binding: RowsBinding<Input, Output, Read, Topics, Reached> & ServedValues<Read>,
+) {
+  const { answer, ...selected }: RowsBinding<Input, Output, Read, Topics, Reached> = binding;
+  const bound = boundSelect(read, select, selected);
+
+  return {
+    read: Effect.fnUntraced(function* (args: ReadArgs<Input>, ...beside: BesideArgs<Read>) {
+      const rows = yield* bound.rows(Viewer.cases.Member.make({ userId: args.userId }), args);
+
+      return answer(rows, yield* Clock.currentTimeMillis, ...beside);
+    }),
+    live: bound.live,
+  };
+}
+
+export function serve<
+  Entry extends Query,
+  Read extends ServedRead,
+  Topics extends LiveTopics,
+  Reached = SQL,
+>(
+  query: Entry,
+  read: Read,
+  select: ServedSelect<InputOf<Entry>, Read>,
+  binding: QueryBinding<Entry, Read, Topics, Reached> & ServedValues<Read>,
+) {
+  const { asked, answer, ...selected }: QueryBinding<Entry, Read, Topics, Reached> = binding;
+  const bound = boundSelect(read, select, selected);
+
+  const heldBy = Effect.fnUntraced(function* (viewer: Viewer, args: ReadArgs<InputOf<Entry>>) {
+    const rows = yield* bound.rows(viewer, args);
+    const db = scopedDb(yield* Database).for(viewer);
+
+    return yield* answer(rows, yield* Clock.currentTimeMillis, db);
+  });
+
+  return {
+    first: handle(query, function* ({ input: decoded, userId, viewer }) {
+      // SAFETY: the procedure decodes its input by the query's own schema.
+      const input = decoded as InputOf<Entry>;
+      const checked = asked === undefined ? input : yield* asked(input, userId);
+
+      return yield* hostedStoreOrUnavailable(heldBy(viewer, { userId, input: checked }));
+    }),
+    read: (args: ReadArgs<InputOf<Entry>>) =>
+      heldBy(Viewer.cases.Member.make({ userId: args.userId }), args),
+    live: bound.live,
   };
 }

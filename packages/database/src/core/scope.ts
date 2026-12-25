@@ -5,6 +5,7 @@ import { alias } from "drizzle-orm/pg-core";
 import { attachmentReadableBy } from "../models/attachment-reach.js";
 import { automationReachedBy } from "../models/automation-store.js";
 import {
+  type AgentReachColumns,
   agentReachableBy,
   itemVisibleTo,
   pageReadableBy,
@@ -161,6 +162,14 @@ export function agentScope(viewer: Viewer): SQL {
         and(eq(agentTable.conversationId, conversationId), agentReachableBy(userId)),
       device: ({ userId }) => and(eq(agentTable.userId, userId), agentReachableBy(userId)),
     },
+  );
+}
+
+export function joinedAgentScope(viewer: Viewer, agent: AgentReachColumns): SQL {
+  return scopeOf(
+    viewer,
+    (userId) => agentReachableBy(userId, agent),
+    () => REACHES_NOTHING,
   );
 }
 

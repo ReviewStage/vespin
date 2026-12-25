@@ -109,7 +109,6 @@ export const taskHistoryServed = serve(
       [TOPIC.ACCOUNT, userId],
     ],
     input: ({ id }) => ({ id }),
-    serves: () => ({}),
     asked: (input) => Effect.map(pathUuid(input.id), (id) => ({ ...input, id })),
     answer: (rows) => Effect.succeed(revisionsOf(rows)),
     delta: {
