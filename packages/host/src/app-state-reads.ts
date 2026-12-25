@@ -763,6 +763,24 @@ export function inboxItemsIn(items: AppInboxItems | undefined): readonly InboxIt
   ].flat();
 }
 
+function findInboxItem(
+  items: AppInboxItems | undefined,
+  isIt: (item: InboxItem) => boolean,
+): InboxItem | undefined {
+  if (items === undefined) return undefined;
+
+  for (const list of [
+    ...Object.values(items[INBOX_SCOPE_KIND.TASK]),
+    ...Object.values(items.agents ?? {}),
+  ]) {
+    const found = list.find(isIt);
+
+    if (found !== undefined) return found;
+  }
+
+  return undefined;
+}
+
 export interface InboxItemPlace {
   readonly itemId: string;
   readonly agentId?: string | undefined;
@@ -777,7 +795,7 @@ export function inboxItemAt(
   const list = taskId === null ? onAgent : items?.[INBOX_SCOPE_KIND.TASK][taskId];
   const isIt = (item: InboxItem) => item.id === itemId;
 
-  return list?.find(isIt) ?? inboxItemsIn(items).find(isIt);
+  return list?.find(isIt) ?? findInboxItem(items, isIt);
 }
 
 export function openThreadAskIn(
@@ -785,7 +803,8 @@ export function openThreadAskIn(
   agentId: string,
   thread: string,
 ): InboxItem | undefined {
-  return inboxItemsIn(items).find(
+  return findInboxItem(
+    items,
     (item) =>
       item.agentId === agentId && item.chatThread === thread && item.status === INBOX_STATUS.OPEN,
   );
