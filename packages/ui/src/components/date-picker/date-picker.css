@@ -315,21 +315,6 @@
     transform: scale(0.94);
   }
 
-  .ui-dpk__day[data-outside] {
-    color: var(--ui-dpk-subtle);
-  }
-  .ui-dpk__day[aria-disabled] {
-    color: var(--ui-dpk-faint);
-    cursor: default;
-  }
-
-  .ui-dpk .ui-dpk__day {
-    outline-offset: var(--ui-focus-ring-inset);
-  }
-  .ui-dpk .ui-dpk__day[data-chosen] {
-    outline-offset: var(--ui-focus-ring-outset);
-  }
-
   .ui-dpk__day[aria-current="date"] {
     color: var(--ui-dpk-today);
     font-weight: var(--ui-weight-medium);
@@ -344,6 +329,21 @@
     margin-left: calc(-1 * var(--ui-space-2));
     border-radius: var(--ui-radius-full);
     background: currentColor;
+  }
+
+  .ui-dpk__day[data-outside] {
+    color: var(--ui-dpk-subtle);
+  }
+  .ui-dpk__day[aria-disabled] {
+    color: var(--ui-dpk-faint);
+    cursor: default;
+  }
+
+  .ui-dpk .ui-dpk__day {
+    outline-offset: var(--ui-focus-ring-inset);
+  }
+  .ui-dpk .ui-dpk__day[data-chosen] {
+    outline-offset: var(--ui-focus-ring-outset);
   }
 
   .ui-dpk__day[data-chosen] {
