@@ -55,7 +55,7 @@ const styles = StyleSheet.create({
   },
   oneLine: { flexWrap: "nowrap", alignSelf: "stretch" },
   sender: { flexShrink: 1 },
-  subjectSender: { flexShrink: 0, maxWidth: "45%" },
+  subjectSender: { flexShrink: 0 },
   stackedHead: { flexDirection: "column", alignItems: "flex-start" },
   name: { flexShrink: 1, fontWeight: "600" },
   time: { fontSize: ROLE_SIZE.TIME },

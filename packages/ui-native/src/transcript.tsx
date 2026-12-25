@@ -2226,6 +2226,7 @@ function bubbleWordsWidth(column: number): number {
 function BubbleSaid({ item, drawing }: { readonly item: SaidItem; readonly drawing: RowDrawing }) {
   const opens = !item.joinsAbove;
   const named = opens && item.received ? item.sender : undefined;
+  const subject = item.app === true && named !== undefined ? item.head : undefined;
   const words = item.drawn ?? item.words;
 
   return (
@@ -2255,9 +2256,7 @@ function BubbleSaid({ item, drawing }: { readonly item: SaidItem; readonly drawi
           stamp={item.stamp}
           via={item.via}
           subject={
-            named === undefined || item.head === undefined ? undefined : (
-              <LineSubject head={item.head} drawing={drawing} />
-            )
+            subject === undefined ? undefined : <LineSubject head={subject} drawing={drawing} />
           }
           onOpenLink={drawing.onOpenLink}
         />
@@ -2265,10 +2264,10 @@ function BubbleSaid({ item, drawing }: { readonly item: SaidItem; readonly drawi
       {item.from === undefined ? null : (
         <OriginFrom parts={item.from} onOpenLink={drawing.onOpenLink} />
       )}
-      {item.head === undefined || named !== undefined ? null : (
+      {item.head === undefined || subject !== undefined ? null : (
         <LineHead
           head={item.head}
-          sender={item.sender}
+          sender={named === undefined ? item.sender : undefined}
           senderAddress={item.senderAddress}
           drawing={drawing}
         />
@@ -2332,6 +2331,7 @@ function LineSaid({ item, drawing }: { readonly item: SaidItem; readonly drawing
 
   const name = item.received ? item.sender : SENT_BY_YOU;
   const opens = name !== undefined && !item.joinsAbove;
+  const subject = item.app === true && opens ? item.head : undefined;
   const userId = item.received ? item.by : undefined;
   const width = rowWidth(drawing.column) - MESSAGE_SEAT;
 
@@ -2353,16 +2353,14 @@ function LineSaid({ item, drawing }: { readonly item: SaidItem; readonly drawing
         stamp={item.stamp}
         via={item.via}
         subject={
-          opens && item.received && item.head !== undefined ? (
-            <LineSubject head={item.head} drawing={drawing} />
-          ) : undefined
+          subject === undefined ? undefined : <LineSubject head={subject} drawing={drawing} />
         }
         onOpenLink={drawing.onOpenLink}
       >
         {item.from === undefined ? null : (
           <OriginFrom parts={item.from} onOpenLink={drawing.onOpenLink} />
         )}
-        {item.head === undefined || (opens && item.received) ? null : (
+        {item.head === undefined || subject !== undefined ? null : (
           <LineHead
             head={item.head}
             sender={opens ? undefined : item.sender}

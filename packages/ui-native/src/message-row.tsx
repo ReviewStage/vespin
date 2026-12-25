@@ -76,7 +76,7 @@ const styles = StyleSheet.create({
   stackedHead: { alignItems: "flex-start" },
   name: { flexShrink: 1, fontWeight: "800" },
   sender: { flexShrink: 1 },
-  subjectSender: { flexShrink: 0, maxWidth: "45%" },
+  subjectSender: { flexShrink: 0 },
   time: { fontSize: ROLE_SIZE.STAMP },
 });
 
