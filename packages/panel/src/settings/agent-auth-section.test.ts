@@ -99,6 +99,17 @@ const otherWorkspaces = [
   },
 ];
 
+async function unfold(container: HTMLElement, name: string): Promise<void> {
+  const fold = await vi.waitFor(() =>
+    requireElement(
+      container.querySelector<HTMLButtonElement>(`button[aria-label="${name} plans and keys"]`),
+      `${name}'s fold`,
+    ),
+  );
+
+  act(() => fold.click());
+}
+
 async function openCursorSettings() {
   handState(
     {},
@@ -632,6 +643,8 @@ test("a Codex plan takes a usage cap from its menu, and Enter saves the one type
     ),
   );
 
+  await unfold(container, "Codex");
+
   const more = await vi.waitFor(() =>
     requireElement(
       container.querySelector<HTMLButtonElement>('button[aria-label="Codex plan actions"]'),
@@ -741,6 +754,90 @@ test("choosing Disconnect again after canceling removes the credential chosen la
   );
 });
 
+test("a folded provider says what is stopped or broken, and its fix opens on the credential's own row", async () => {
+  const now = Date.now();
+
+  fakeActs({
+    act: () => Promise.resolve({ status: FAKE_ANSWER.DONE, value: undefined }),
+  });
+  handState(
+    {},
+    {
+      account: signedInAs(ACCOUNT).account,
+      [LIVE_READ.PROVIDER_KEYS]: {
+        [ACCOUNT.id]: inShown({
+          rows: {
+            keys: [
+              {
+                provider: PROVIDER_KEY_PROVIDER.ANTHROPIC,
+                id: "bad-key",
+                position: 1,
+                label: "Spare",
+                hint: "…wxyz",
+                addedAt: 2,
+                status: PROVIDER_KEY_STATUS.INVALID,
+                statusAt: 1,
+              },
+            ],
+            subscriptions: [
+              {
+                provider: PROVIDER_KEY_PROVIDER.ANTHROPIC,
+                kind: PROVIDER_KEY_KIND.CLAUDE_SETUP_TOKEN,
+                id: "team-plan",
+                position: 0,
+                label: "Team",
+                hint: "…41d0",
+                addedAt: 1,
+                status: PROVIDER_KEY_STATUS.VERIFIED,
+                statusAt: 1,
+                stopAtPercent: 80,
+                usageWindows: [{ usedPercent: 86, windowMins: 300, resetsAt: now + 3_600_000 }],
+                usageHeardAt: now,
+              },
+            ],
+          },
+        }),
+      },
+    },
+  );
+
+  const container = document.createElement("div");
+  document.body.append(container);
+  const root = createRoot(container);
+  roots.push(root);
+  act(() =>
+    root.render(
+      withQueryClient(inShownWorkspace(createElement(AgentAuthSection, { signedIn: true }))),
+    ),
+  );
+
+  await vi.waitFor(() => expect(container.textContent).toContain("Team · Stopped at 80%"));
+  expect(container.textContent).toContain("Spare · ");
+  expect(container.querySelector('ol[aria-label="Claude"] li')).toBeNull();
+
+  const fix = requireElement(
+    [...container.querySelectorAll("button")].find((each) => each.textContent === "Replace key"),
+    "Replace key",
+  );
+
+  act(() => fix.click());
+
+  const rows = requireElement(
+    container.querySelector<HTMLElement>('ol[aria-label="Claude"]'),
+    "Claude's credentials",
+  );
+
+  expect(rows.textContent).toContain("86%");
+  expect(container.querySelectorAll('input[type="password"]')).toHaveLength(1);
+  expect(rows.querySelector('li:last-child input[type="password"]')).not.toBeNull();
+
+  await unfold(container, "Claude");
+  expect(container.querySelector('input[type="password"]')).toBeNull();
+  await unfold(container, "Claude");
+  expect(container.querySelector('ol[aria-label="Claude"] li')).not.toBeNull();
+  expect(container.querySelector('input[type="password"]')).toBeNull();
+});
+
 test("a refused key removal closes the question and shows its toast", async () => {
   const removal = Promise.withResolvers<FakeActAnswer>();
   const sent: AnyAct[] = [];
@@ -795,6 +892,8 @@ test("a refused key removal closes the question and shows its toast", async () =
       ),
     ),
   );
+
+  await unfold(container, "Grok Build");
 
   const menu = await vi.waitFor(() =>
     requireElement(

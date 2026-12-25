@@ -29,7 +29,6 @@ import {
 import type { ProviderKeySaveParams } from "@repo/features/agent-view";
 import { PRODUCT_SURFACE_EVENT } from "@repo/features/analytics";
 import { gatewayBaseUrlOf } from "@repo/features/gateway-base-url";
-import { MODEL_PROVIDER } from "@repo/features/models-wire";
 import {
   apiKeyName,
   CREDENTIAL_SAVE_KIND,
@@ -45,6 +44,7 @@ import {
   type ProviderKeySummary,
   type ProviderKeysAnswer,
   planNamesOf,
+  planStopped,
   readsPlanUsage,
   SUBSCRIPTION_LABEL_MAX_CHARS,
   type SubscriptionKeySummary,
@@ -73,16 +73,12 @@ import {
   type DialogQuestion,
   FormField,
   GAP,
-  type Gap,
   HarnessMark,
-  MARK_PROVIDER,
   MoreButton,
   moreLabel,
   OutsideLink,
   PROGRESS_TONE,
-  PROVIDER_MARK_SIZE,
   type ProgressTone,
-  ProviderMark,
   RenamableName,
   SETTINGS_ORDER_HANDLE,
   SETTINGS_ROW_CONTROLS,
@@ -159,7 +155,6 @@ const CHATGPT_USAGE_URL = "https://chatgpt.com/settings/usage";
 type SettingsProvider = CredentialProvider;
 
 interface Harness extends HarnessInfo {
-  readonly rowMark: React.JSX.Element;
   readonly createKeyIn: string;
   readonly anchor: string;
 }
@@ -168,37 +163,21 @@ const HARNESS = {
   [PROVIDER_KEY_PROVIDER.ANTHROPIC]: {
     ...HARNESS_INFO[PROVIDER_KEY_PROVIDER.ANTHROPIC],
     createKeyIn: "Create a key in the ",
-    rowMark: <ProviderMark provider={MARK_PROVIDER.CLAUDE} size={PROVIDER_MARK_SIZE.ROW} />,
     anchor: SETTINGS_SECTION.CLAUDE,
   },
   [PROVIDER_KEY_PROVIDER.OPENAI]: {
     ...HARNESS_INFO[PROVIDER_KEY_PROVIDER.OPENAI],
     createKeyIn: "Create a key in the ",
-    rowMark: (
-      <SettingsRowMark>
-        <HarnessMark provider={MODEL_PROVIDER.OPENAI} />
-      </SettingsRowMark>
-    ),
     anchor: SETTINGS_SECTION.CODEX,
   },
   [PROVIDER_KEY_PROVIDER.CURSOR]: {
     ...HARNESS_INFO[PROVIDER_KEY_PROVIDER.CURSOR],
     createKeyIn: "Create a key in ",
-    rowMark: (
-      <SettingsRowMark>
-        <HarnessMark provider={MODEL_PROVIDER.CURSOR} />
-      </SettingsRowMark>
-    ),
     anchor: SETTINGS_SECTION.CURSOR,
   },
   [PROVIDER_KEY_PROVIDER.GOOGLE]: {
     ...HARNESS_INFO[PROVIDER_KEY_PROVIDER.GOOGLE],
     createKeyIn: "Create a key in ",
-    rowMark: (
-      <SettingsRowMark>
-        <HarnessMark provider={MODEL_PROVIDER.GOOGLE} />
-      </SettingsRowMark>
-    ),
     anchor: SETTINGS_SECTION.GEMINI,
   },
 } as const satisfies Record<SettingsProvider, Harness>;
@@ -1143,7 +1122,6 @@ function PlanRow({
   renames: RenameWrite;
   onUnconfirmed: (unconfirmed: boolean) => void;
 }): React.JSX.Element {
-  const harness = HARNESS[provider];
   const acts = PLAN_ACTS[provider];
   const removal = usePlanRemoval(provider, plan, onUnconfirmed);
   const door = useRef<HTMLButtonElement | null>(null);
@@ -1184,7 +1162,6 @@ function PlanRow({
   return (
     <>
       <SettingsRow
-        leading={harness.rowMark}
         label={
           <RenamableName
             value={rename.asked ?? name}
@@ -1297,7 +1274,6 @@ function KeyRow({
   onClose: () => void;
   renames: RenameWrite;
 }): React.JSX.Element {
-  const harness = HARNESS[provider];
   const removal = useKeyRemoval(provider, apiKey);
   const door = useRef<HTMLButtonElement | null>(null);
   const name = apiKeyName(apiKey);
@@ -1318,7 +1294,6 @@ function KeyRow({
   return (
     <>
       <SettingsRow
-        leading={harness.rowMark}
         label={
           <RenamableName
             value={rename.asked ?? name}
@@ -1411,14 +1386,22 @@ function credentialProblem(
   return keepsPlan(provider) ? planProblemWords(provider, credential.plan, now) : undefined;
 }
 
+function credentialHold(credential: Credential, now: number): string | undefined {
+  return "plan" in credential && planStopped(credential.plan, now)
+    ? planStopWords(credential.plan, now)
+    : undefined;
+}
+
 function FoldedLine({
   provider,
   plans,
   keys,
   credentials,
   names,
+  shown,
 }: {
   provider: SettingsProvider;
+  shown: boolean;
   plans: readonly SubscriptionKeySummary[];
   keys: readonly ProviderKeySummary[];
   credentials: readonly Credential[];
@@ -1426,23 +1409,32 @@ function FoldedLine({
 }): React.JSX.Element {
   const now = useMinute();
   const several = credentials.length > 1;
+  const line = credentialsLine(provider, plans, keys);
+
+  if (shown)
+    return (
+      <>
+        {line}, {WORDS.USED_IN_ORDER}
+      </>
+    );
 
   return (
     <>
-      {credentialsLine(provider, plans, keys)}
+      {line}
       {credentials.map((credential) => {
         const problem = credentialProblem(provider, credential, now);
+        const words = problem ?? credentialHold(credential, now);
 
-        if (problem === undefined) return null;
+        if (words === undefined) return null;
 
         return (
           <State
             key={credential.id}
-            ok={false}
+            ok={problem === undefined}
             block
             subject={several ? credentialName(provider, credential, names) : undefined}
           >
-            {problem}
+            {words}
           </State>
         );
       })}
@@ -1595,16 +1587,16 @@ function HarnessCredentials({
   open,
   onOpen,
   onClose,
-  aligned,
+  alignWith,
   copying,
-  folds,
+  detailed,
   joined,
 }: {
   provider: SettingsProvider;
   answer: AppProviderKeyList;
-  aligned: PageAlignment;
+  alignWith: readonly UsageMeterRow[];
   copying: CopyConnections;
-  folds: boolean;
+  detailed: boolean;
   joined: boolean;
   open: HarnessSteps | undefined;
   onOpen: (steps: HarnessSteps) => void;
@@ -1624,13 +1616,15 @@ function HarnessCredentials({
   const names = planNamesOf(provider, plans);
   const planProvider = keepsPlan(provider) ? provider : undefined;
   const adding = open === undefined || open.steps === STEPS.REPLACE ? undefined : open.steps;
-  const folded = folds && credentials.length > 0;
+  const connected = credentials.length > 0;
+  const [unfolded, setUnfolded] = useState(false);
+  const shown = detailed && connected && unfolded;
 
-  const available = folds
-    ? (answer.availableConnections ?? []).filter((item) => item.provider === provider)
-    : [];
+  const available = detailed
+    ? []
+    : (answer.availableConnections ?? []).filter((item) => item.provider === provider);
 
-  const action = folds && answer.availableConnections?.length ? "Add new" : WORDS.ADD;
+  const action = !detailed && answer.availableConnections?.length ? "Add new" : WORDS.ADD;
 
   const planNames = planNamesOf(
     provider,
@@ -1645,15 +1639,14 @@ function HarnessCredentials({
     removing !== undefined && credentials.some((each) => each.id === removing.credential.id);
 
   const openedId = open !== undefined && "subscriptionId" in open ? open.subscriptionId : undefined;
-  const replacingId = folded ? openedId : undefined;
+  const replacingId = detailed ? undefined : openedId;
 
   const replacing =
     replacingId === undefined
       ? undefined
       : credentials.find((credential) => credential.id === replacingId);
 
-  const replacedAway =
-    folds && openedId !== undefined && !credentials.some((each) => each.id === openedId);
+  const replacedAway = openedId !== undefined && !credentials.some((each) => each.id === openedId);
 
   useEffect(() => {
     if (replacedAway) onClose();
@@ -1680,130 +1673,201 @@ function HarnessCredentials({
     onOpen({ steps });
   };
 
-  return (
-    <SettingsSection
-      anchor={harness.anchor}
-      frame={joined ? SETTINGS_SECTION_FRAME.NONE : SETTINGS_SECTION_FRAME.CARD}
-    >
-      <SettingsRow
-        leading={
-          <SettingsRowMark>
-            <HarnessMark provider={harness.mark} />
-          </SettingsRowMark>
-        }
-        label={harness.name}
-        {...(folded
-          ? {
-              adornment: harnessReady(answer, provider) ? (
-                <SettingsConnectedMark note={WORDS.ACCEPTED} />
-              ) : undefined,
-              description: (
+  const fold = (next: boolean) => {
+    setUnfolded(next);
+
+    if (!next && openedId !== undefined) onClose();
+  };
+
+  const head = (chevron?: ReactNode) => (
+    <SettingsRow
+      leading={
+        <SettingsRowMark>
+          <HarnessMark provider={harness.mark} />
+        </SettingsRowMark>
+      }
+      label={harness.name}
+      {...(connected
+        ? {
+            adornment: harnessReady(answer, provider) ? (
+              <SettingsConnectedMark note={WORDS.ACCEPTED} />
+            ) : undefined,
+            description:
+              shown && credentials.length === 1 ? undefined : (
                 <FoldedLine
                   provider={provider}
                   plans={plans}
                   keys={keys}
                   credentials={order.ordered}
                   names={names}
+                  shown={shown}
                 />
               ),
-              end:
-                open === undefined
-                  ? () => (
-                      <FoldedMenu
-                        provider={provider}
-                        credentials={order.ordered}
-                        names={names}
-                        sending={sending}
-                        door={addPress}
-                        onOpen={openSteps}
-                        onRemove={(credential) =>
-                          setRemoving((last) => ({
-                            credential,
-                            opening: (last?.opening ?? 0) + 1,
-                          }))
-                        }
-                      />
-                    )
-                  : undefined,
-            }
-          : undefined)}
-        controls={SETTINGS_ROW_CONTROLS.BESIDE_UNTIL_NARROW}
-        below={
-          replacing !== undefined
-            ? () =>
-                "key" in replacing ? (
-                  <CredentialConnectForm
-                    kind={keyPaste(provider, replacing.key)}
-                    held
-                    onKept={close(STEPS.REPLACE)}
-                    onEscape={close(STEPS.REPLACE)}
+            end: () => (
+              <>
+                {adding === undefined && replacing === undefined ? (
+                  <FoldedMenu
+                    provider={provider}
+                    credentials={order.ordered}
+                    names={names}
+                    sending={sending}
+                    door={addPress}
+                    onOpen={openSteps}
+                    onRemove={(credential) =>
+                      setRemoving((last) => ({
+                        credential,
+                        opening: (last?.opening ?? 0) + 1,
+                      }))
+                    }
                   />
-                ) : planProvider === undefined ? null : (
-                  <PlanSteps
-                    provider={planProvider}
-                    placement={{ subscriptionId: replacing.id }}
-                    held
-                    onDone={close(STEPS.REPLACE)}
-                  />
-                )
-            : adding === STEPS.ADD && planProvider !== undefined
+                ) : null}
+                {chevron}
+              </>
+            ),
+          }
+        : undefined)}
+      controls={SETTINGS_ROW_CONTROLS.BESIDE_UNTIL_NARROW}
+      below={
+        replacing !== undefined
+          ? () =>
+              "key" in replacing ? (
+                <CredentialConnectForm
+                  kind={keyPaste(provider, replacing.key)}
+                  held
+                  onKept={close(STEPS.REPLACE)}
+                  onEscape={close(STEPS.REPLACE)}
+                />
+              ) : planProvider === undefined ? null : (
+                <PlanSteps
+                  provider={planProvider}
+                  placement={{ subscriptionId: replacing.id }}
+                  held
+                  onDone={close(STEPS.REPLACE)}
+                />
+              )
+          : adding === STEPS.ADD && planProvider !== undefined
+            ? () => (
+                <PlanSteps
+                  provider={planProvider}
+                  placement={ADD_PLAN}
+                  held={false}
+                  onDone={close(STEPS.ADD)}
+                />
+              )
+            : adding === STEPS.KEY
               ? () => (
-                  <PlanSteps
-                    provider={planProvider}
-                    placement={ADD_PLAN}
+                  <CredentialConnectForm
+                    kind={keyPaste(provider)}
                     held={false}
-                    onDone={close(STEPS.ADD)}
+                    onKept={close(STEPS.KEY)}
+                    onEscape={close(STEPS.KEY)}
                   />
                 )
-              : adding === STEPS.KEY
+              : adding === STEPS.ENDPOINT
                 ? () => (
                     <CredentialConnectForm
-                      kind={keyPaste(provider)}
+                      kind={endpointPaste(provider)}
                       held={false}
-                      onKept={close(STEPS.KEY)}
-                      onEscape={close(STEPS.KEY)}
+                      onKept={close(STEPS.ENDPOINT)}
+                      onEscape={close(STEPS.ENDPOINT)}
                     />
                   )
-                : adding === STEPS.ENDPOINT
+                : unconfirmed
                   ? () => (
-                      <CredentialConnectForm
-                        kind={endpointPaste(provider)}
-                        held={false}
-                        onKept={close(STEPS.ENDPOINT)}
-                        onEscape={close(STEPS.ENDPOINT)}
-                      />
+                      <Text variant={TEXT_VARIANT.CAPTION} tone={TEXT_TONE.MUTED}>
+                        {WORDS.REVOCATION_UNCONFIRMED}
+                      </Text>
                     )
-                  : unconfirmed
-                    ? () => (
-                        <Text variant={TEXT_VARIANT.CAPTION} tone={TEXT_TONE.MUTED}>
-                          {WORDS.REVOCATION_UNCONFIRMED}
-                        </Text>
-                      )
-                    : undefined
-        }
-      >
-        {() =>
-          adding !== undefined ? (
-            <CancelPress onCancel={close(adding)} />
-          ) : replacing !== undefined ? (
-            <CancelPress onCancel={close(STEPS.REPLACE)} />
-          ) : folded ? (
-            <FoldedFix
-              provider={provider}
-              credentials={order.ordered}
-              onOpen={(subscriptionId) => {
-                handBack.current = undefined;
-                onOpen({ steps: STEPS.REPLACE, subscriptionId });
-              }}
-              onAddKey={() => openSteps(STEPS.KEY)}
-            />
-          ) : planProvider === undefined ? (
-            <AddKeyPress action={action} provider={provider} press={addPress} onOpen={openSteps} />
-          ) : (
-            <AddPress action={action} provider={planProvider} press={addPress} onOpen={openSteps} />
-          )
-        }
-      </SettingsRow>
+                  : undefined
+      }
+    >
+      {() =>
+        adding !== undefined ? (
+          <CancelPress onCancel={close(adding)} />
+        ) : replacing !== undefined ? (
+          <CancelPress onCancel={close(STEPS.REPLACE)} />
+        ) : shown ? null : connected ? (
+          <FoldedFix
+            provider={provider}
+            credentials={order.ordered}
+            onOpen={(subscriptionId) => {
+              handBack.current = undefined;
+              setUnfolded(true);
+              onOpen({ steps: STEPS.REPLACE, subscriptionId });
+            }}
+            onAddKey={() => openSteps(STEPS.KEY)}
+          />
+        ) : planProvider === undefined ? (
+          <AddKeyPress action={action} provider={provider} press={addPress} onOpen={openSteps} />
+        ) : (
+          <AddPress action={action} provider={planProvider} press={addPress} onOpen={openSteps} />
+        )
+      }
+    </SettingsRow>
+  );
+
+  const credentialRows = (
+    <SettingsOrderedRows
+      label={harness.name}
+      onPointerDown={drag}
+      gutter
+      rows={(shown ? order.ordered : []).map((credential) => {
+        const rowOpen =
+          open !== undefined && "subscriptionId" in open && open.subscriptionId === credential.id
+            ? open.steps
+            : undefined;
+
+        const onRowOpen = (steps: typeof STEPS.REPLACE) =>
+          onOpen({ steps, subscriptionId: credential.id });
+
+        return {
+          key: credential.id,
+          row:
+            "key" in credential ? (
+              <KeyRow
+                provider={provider}
+                apiKey={credential.key}
+                open={rowOpen}
+                onOpen={onRowOpen}
+                onClose={onClose}
+                renames={renames}
+              />
+            ) : planProvider === undefined ? null : (
+              <PlanRow
+                provider={planProvider}
+                plan={credential.plan}
+                name={names.get(credential.id) ?? HARNESS_PLAN[planProvider].planName}
+                open={rowOpen}
+                onOpen={onRowOpen}
+                onAddKey={() => openSteps(STEPS.KEY)}
+                onClose={onClose}
+                renames={renames}
+                onUnconfirmed={setUnconfirmed}
+                alignWith={alignWith}
+              />
+            ),
+        };
+      })}
+    />
+  );
+
+  return (
+    <SettingsSection
+      anchor={harness.anchor}
+      frame={joined ? SETTINGS_SECTION_FRAME.NONE : SETTINGS_SECTION_FRAME.CARD}
+    >
+      {detailed ? (
+        <SettingsRowsFold
+          label={`${harness.name} plans and keys`}
+          room={false}
+          open={shown}
+          onOpenChange={fold}
+          head={head}
+          rows={connected ? credentialRows : undefined}
+        />
+      ) : (
+        head()
+      )}
       {available.length === 0 ? null : (
         <SettingsOrderedRows
           label={`Available ${harness.name} connections`}
@@ -1821,7 +1885,6 @@ function HarnessCredentials({
               key: connection.id,
               row: (
                 <SettingsRow
-                  leading={harness.rowMark}
                   label={name}
                   description={detail === undefined ? undefined : <State ok>{detail}</State>}
                   controls={SETTINGS_ROW_CONTROLS.BESIDE_UNTIL_NARROW}
@@ -1848,52 +1911,6 @@ function HarnessCredentials({
           plan={removing.credential.plan}
           held={removingHeld}
           onUnconfirmed={setUnconfirmed}
-        />
-      )}
-      {folded || order.ordered.length === 0 ? null : (
-        <SettingsOrderedRows
-          label={harness.name}
-          onPointerDown={drag}
-          gutter={aligned.gutter}
-          rows={order.ordered.map((credential) => {
-            const rowOpen =
-              open !== undefined &&
-              "subscriptionId" in open &&
-              open.subscriptionId === credential.id
-                ? open.steps
-                : undefined;
-
-            const onRowOpen = (steps: typeof STEPS.REPLACE) =>
-              onOpen({ steps, subscriptionId: credential.id });
-
-            return {
-              key: credential.id,
-              row:
-                "key" in credential ? (
-                  <KeyRow
-                    provider={provider}
-                    apiKey={credential.key}
-                    open={rowOpen}
-                    onOpen={onRowOpen}
-                    onClose={onClose}
-                    renames={renames}
-                  />
-                ) : planProvider === undefined ? null : (
-                  <PlanRow
-                    provider={planProvider}
-                    plan={credential.plan}
-                    name={names.get(credential.id) ?? HARNESS_PLAN[planProvider].planName}
-                    open={rowOpen}
-                    onOpen={onRowOpen}
-                    onAddKey={() => openSteps(STEPS.KEY)}
-                    onClose={onClose}
-                    renames={renames}
-                    onUnconfirmed={setUnconfirmed}
-                    alignWith={aligned.meters}
-                  />
-                ),
-            };
-          })}
         />
       )}
       {order.refused === undefined ? null : (
@@ -1944,33 +1961,13 @@ function useCredentials({
   };
 }
 
-interface PageAlignment {
-  readonly gutter: boolean;
-  readonly meters: readonly UsageMeterRow[];
-}
-
-function pageAlignment(
-  answer: ProviderKeysAnswer,
-  harnesses: readonly SettingsProvider[],
-  now: number,
-): PageAlignment {
-  return {
-    gutter: harnesses.some(
-      (provider) => plansOf(answer, provider).length + keysOf(answer, provider).length > 1,
-    ),
-    meters: (answer.subscriptions ?? []).flatMap((plan) => planUsageMeters(plan, now)?.rows ?? []),
-  };
-}
-
 function CredentialLists({
   signedIn,
-  gap,
-  folds,
+  detailed,
   onConnected,
 }: {
   signedIn: boolean;
-  gap: Gap;
-  folds: boolean;
+  detailed: boolean;
   onConnected?: ((connected: boolean) => void) | undefined;
 }): React.JSX.Element {
   const { answer, workspaceId, readFailed, readError, retry } = useCredentials({
@@ -2011,8 +2008,13 @@ function CredentialLists({
     );
   }
 
-  const aligned = pageAlignment(answer, HARNESSES_DRAWN, Date.now());
-  const sources = folds ? [] : connectionSources(answer);
+  const now = Date.now();
+
+  const alignWith = (answer.subscriptions ?? []).flatMap(
+    (plan) => planUsageMeters(plan, now)?.rows ?? [],
+  );
+
+  const sources = detailed ? connectionSources(answer) : [];
   const joined = open?.joined ?? sources.length > 0;
 
   const rows = HARNESSES_DRAWN.map((provider) => (
@@ -2023,9 +2025,9 @@ function CredentialLists({
       open={open?.provider === provider ? open : undefined}
       onOpen={(steps) => setOpen({ ...steps, provider, joined })}
       onClose={() => setOpen(undefined)}
-      aligned={aligned}
+      alignWith={alignWith}
       copying={copying}
-      folds={folds}
+      detailed={detailed}
       joined={joined}
     />
   ));
@@ -2037,7 +2039,7 @@ function CredentialLists({
   return (
     <KeysWorkspaceProvider value={workspaceId}>
       <ReplayPrivate>
-        <Stack gap={joined ? GAP.BLOCK : gap}>
+        <Stack gap={joined ? GAP.BLOCK : GAP.SECTION}>
           {joined ? (
             <SettingsSection>
               {cards}
@@ -2059,7 +2061,7 @@ function CredentialLists({
 }
 
 export function AgentAuthSection({ signedIn }: { signedIn: boolean }): React.JSX.Element {
-  return <CredentialLists signedIn={signedIn} gap={GAP.PAGE} folds={false} />;
+  return <CredentialLists signedIn={signedIn} detailed />;
 }
 
 export function AgentConnectSection({
@@ -2067,5 +2069,5 @@ export function AgentConnectSection({
 }: {
   onConnected?: (connected: boolean) => void;
 }): React.JSX.Element {
-  return <CredentialLists signedIn gap={GAP.SECTION} folds onConnected={onConnected} />;
+  return <CredentialLists signedIn detailed={false} onConnected={onConnected} />;
 }

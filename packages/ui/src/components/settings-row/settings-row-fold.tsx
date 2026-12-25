@@ -96,18 +96,29 @@ export function SettingsRowsFold({
   rows,
   room = true,
   opened,
+  open: held,
+  onOpenChange,
 }: {
   label: string;
   head: (chevron: ReactNode) => ReactNode;
   rows?: ReactNode;
   room?: boolean | undefined;
   opened?: number | undefined;
+  open?: boolean | undefined;
+  onOpenChange?: ((open: boolean) => void) | undefined;
 }): React.JSX.Element {
-  const [open, setOpen] = useState(false);
+  const [kept, setKept] = useState(false);
+  const open = held ?? kept;
+
+  const setOpen = (next: boolean) => {
+    setKept(next);
+    onOpenChange?.(next);
+  };
+
   const { state } = useDisclosureFold(false, { open, onOpenChange: setOpen });
   const folds = rows !== undefined && rows !== null && rows !== false;
   useEffect(() => {
-    if (opened !== undefined) setOpen(true);
+    if (opened !== undefined) setKept(true);
   }, [opened]);
 
   return (
