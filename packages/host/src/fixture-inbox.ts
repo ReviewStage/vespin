@@ -1071,7 +1071,13 @@ const DIGEST_ITEMS: readonly InboxItem[] = [
         type: INBOX_ASK.DO,
         steps: [
           `Open the task ${linkOf({ kind: LINK_DESTINATION.TASK, taskId: "42" }, FIXTURE_WORKSPACE_SLUG)} for the provider's login, then add \`relay.example.com\` on its **Domains** page.`,
-          "Add the three DNS records it shows at your registrar.",
+          [
+            "Add the three DNS records it shows at your registrar.",
+            "```bash",
+            "dig +short TXT relay.example.com _dmarc.relay.example.com",
+            "```",
+            "`dig` prints each record once your registrar serves it.",
+          ].join("\n"),
           "Press **Verify** once they've spread, which can take an hour.",
         ],
         ...OPEN,
