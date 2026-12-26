@@ -15,7 +15,7 @@ env:
 - waitForAnimationToEnd:
     timeout: 5000
 - takeScreenshot: spawn-trail-chat
-- tapOn: "Started 3 tasks.*"
+- tapOn: "Started 7 tasks, 3 PRs"
 - extendedWaitUntil:
     visible: "Show .* more"
     timeout: 5000
