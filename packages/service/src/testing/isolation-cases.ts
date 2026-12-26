@@ -140,7 +140,7 @@ export const INPUTS_NO_SCHEMA_SAYS = new Map<
   ],
   [
     "agentTools.chat_send",
-    ({ chatId }) => ({ text: "words", thread_ts: chatId, fromMessage: "none" }),
+    ({ chatId }) => ({ text: "words", thread_ts: chatId, intent: "quiet", fromMessage: "none" }),
   ],
   [
     "agentTools.look_at_picture",
