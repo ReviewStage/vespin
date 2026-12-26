@@ -3,7 +3,7 @@ import { Sandbox as VercelSandbox } from "@vercel/sandbox";
 import { Effect, Fiber } from "effect";
 import { TestClock } from "effect/testing";
 import { afterEach, vi } from "vitest";
-import { BOX_NAME, runningBox } from "../testing/running-vercel-box.js";
+import { BOX_NAME, runningBox } from "../provider/running-vercel-box.js";
 import { SandboxSessions } from "./sessions.js";
 import { vercelSandboxSessionsLayer } from "./vercel-sessions.js";
 

@@ -40,9 +40,8 @@ export function servedFile(dist: string, asked: string): string | undefined {
   const file = path.join(dist, asked);
 
   if (!existsSync(file) || !statSync(file).isFile()) return undefined;
-  const real = realpathSync(file);
 
-  return real.startsWith(`${realpathSync(dist)}${path.sep}`) ? real : undefined;
+  return realpathSync(file).startsWith(`${realpathSync(dist)}${path.sep}`) ? file : undefined;
 }
 
 export function percentile(numbers: readonly number[], fraction: number): number {

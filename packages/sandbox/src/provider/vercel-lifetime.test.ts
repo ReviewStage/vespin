@@ -2,12 +2,7 @@ import { vercel } from "@computesdk/vercel";
 import { Session, Sandbox as VercelSandbox } from "@vercel/sandbox";
 import { Duration } from "effect";
 import { afterEach, expect, it, vi } from "vitest";
-import {
-  BOX_AT,
-  BOX_NAME,
-  BOX_SESSION_TIMEOUT,
-  runningBox,
-} from "../testing/running-vercel-box.js";
+import { BOX_AT, BOX_NAME, BOX_SESSION_TIMEOUT, runningBox } from "./running-vercel-box.js";
 import { vercelEndsByOf } from "./states.js";
 
 afterEach(() => {
