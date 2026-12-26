@@ -1,5 +1,9 @@
 import type { ManagerFace as ManagerFaceValue } from "@repo/features/manager-face";
-import { MANAGER_CHAT_INTRO, managerChatIntro } from "@repo/features/manager-greeting";
+import {
+  CHIEF_OF_STAFF_CHAT_INTRO,
+  MANAGER_CHAT_INTRO,
+  managerChatIntro,
+} from "@repo/features/manager-greeting";
 import { dayRuleText } from "@repo/features/time-format";
 import {
   BUTTON_SIZE,
@@ -36,9 +40,13 @@ export function ManagerInstructionsProvider({
 export function ManagerChatIntro({
   name,
   face,
+  chief = false,
+  setup,
 }: {
   name: string;
   face: ManagerFaceValue | undefined;
+  chief?: boolean;
+  setup?: ReactNode;
 }): React.JSX.Element {
   const onEdit = useContext(ManagerInstructionsContext);
 
@@ -53,9 +61,14 @@ export function ManagerChatIntro({
         <ReplayPrivate>{name}</ReplayPrivate>
       </Text>
       <Text tone={TEXT_TONE.MUTED}>
-        <ReplayPrivate>{managerChatIntro(name)}</ReplayPrivate>
+        {chief ? (
+          CHIEF_OF_STAFF_CHAT_INTRO
+        ) : (
+          <ReplayPrivate>{managerChatIntro(name)}</ReplayPrivate>
+        )}
       </Text>
-      {onEdit === undefined ? null : (
+      {setup === undefined ? null : <div className="mt-block-gap w-full">{setup}</div>}
+      {onEdit === undefined || setup !== undefined ? null : (
         <span className="mt-item-gap flex">
           <Button
             variant={BUTTON_VARIANT.OUTLINE}

@@ -1,7 +1,7 @@
 import { AGENT_MACHINE, type AgentSummary } from "@repo/features/agent-wire";
 import { ENTITY_KIND } from "@repo/features/entity-kind";
 import type { CatalogModel } from "@repo/features/models-wire";
-import { EVERY_WORKSPACE } from "@repo/host/app-state";
+import { HELD_STANDING, heldValue } from "@repo/host/held-read";
 import {
   BANNER_LOOK,
   CircleCheckIcon,
@@ -18,13 +18,12 @@ import {
 } from "@repo/ui";
 import { GLYPH } from "@repo/ui/icons";
 import { ReplayPrivate } from "@repo/ui/session-replay-marks";
-import { useQuery } from "@tanstack/react-query";
 import { type ReactNode, useMemo } from "react";
 import { useDraftWriter } from "../composer-drafts.js";
 import { EntityGlyph } from "../entities/entity-glyph.js";
-import { repositoryListsQuery } from "../live-reads.js";
+import { repositoryListsQuery, useHeld } from "../live-reads.js";
+import { useMemberDirectory } from "../member-directory.js";
 import { usePhoneRoom } from "../stage-room.js";
-import { useTaskListCollections, useTaskListRowAs } from "../task-list-collections.js";
 import type { ConnectFailure } from "./agent-model.js";
 import { askChiefComposer } from "./chief-composer.js";
 import { agentLeftOf } from "./chief-setup.js";
@@ -58,6 +57,7 @@ const ASK_GLYPH = {
 
 export interface ChiefStart {
   readonly shown: ChiefStartShown;
+  readonly reading: boolean;
   readonly written: boolean;
   readonly unpaid: ConnectFailure | undefined;
   readonly models: readonly CatalogModel[] | undefined;
@@ -67,20 +67,18 @@ export interface ChiefStart {
 }
 
 export function useChiefStart(
-  agent: Pick<AgentSummary, "id" | "model" | "machine">,
+  agent: Pick<AgentSummary, "model" | "machine">,
   models: readonly CatalogModel[] | undefined,
+  modelsFailed: boolean,
   written: boolean,
   hears: boolean,
 ): ChiefStart {
-  const collections = useTaskListCollections();
-  const workspaceId = useTaskListRowAs(collections.agents, agent.id, (row) => row?.workspaceId);
+  const { workspaceId } = useMemberDirectory();
   const chooser = useRepositoryChooser(hears ? workspaceId : undefined);
   const mend = useRepositoryMend(chooser);
 
-  const listed = useQuery({
-    ...repositoryListsQuery(chooser.scope ?? EVERY_WORKSPACE),
-    enabled: hears && chooser.scope !== undefined,
-  }).data;
+  const repositoryLists = useHeld(repositoryListsQuery(hears ? chooser.scope : undefined));
+  const listed = heldValue(repositoryLists);
 
   const unpaid = agentLeftOf(agent, models);
 
@@ -98,17 +96,20 @@ export function useChiefStart(
 
   const repositoryLeft = listed === undefined ? undefined : mend !== undefined;
 
+  const modelsUnread = models === undefined && agent.machine !== AGENT_MACHINE.DEVICE;
+
   const state = {
-    agentLeft:
-      models === undefined && agent.machine !== AGENT_MACHINE.DEVICE
-        ? undefined
-        : unpaid !== undefined,
+    agentLeft: modelsUnread ? undefined : unpaid !== undefined,
     repositoryLeft,
     written,
   };
 
   return {
     shown: hears ? chiefStartShown(state) : CHIEF_START_SHOWN.NONE,
+    reading:
+      hears &&
+      ((modelsUnread && !modelsFailed) ||
+        (chooser.scope !== undefined && repositoryLists.standing === HELD_STANDING.NEVER)),
     written,
     unpaid,
     models,
@@ -245,7 +246,7 @@ function Checklist({
 
 function StartCard({ title, children }: { title: string; children: ReactNode }): React.JSX.Element {
   return (
-    <div className="ms-channel-text max-w-channel-card">
+    <div className="max-w-channel-card">
       <NoticeCard look={BANNER_LOOK.CARD} tone={STATUS_TONE.WORKING} title={title}>
         <div className="flex min-w-0 flex-col pt-control-gap">{children}</div>
       </NoticeCard>

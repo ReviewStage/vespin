@@ -27,7 +27,7 @@ import {
 } from "@repo/features/provider-key-wire";
 import { memorySandbox } from "@repo/sandbox/testing";
 import { noNetwork } from "@repo/wire/testing";
-import { Duration, Effect, Fiber, Layer, Option, Result } from "effect";
+import { Deferred, Duration, Effect, Fiber, Layer, Option, Result } from "effect";
 import { TestClock } from "effect/testing";
 import { sealGeminiPlan } from "../accounts/gemini-plan-credential.js";
 import {
@@ -38,12 +38,17 @@ import { AGENT_KEY_RING, connectAgentApiKeys } from "../testing/agent-credential
 import { LOCAL_AGENT_ENVIRONMENT } from "../testing/local-agent.js";
 import { chiefOfStaffEnsured, resolvedChiefOfStaffCheckInPrompt } from "./chief-of-staff.js";
 import { CHECK_IN_LEARNING_LINES } from "./chief-of-staff-check-in.js";
+import { NativeAgentSessions } from "./coder-host/runtime-sessions.js";
 
-const REFUSING_CADENCE = {
-  keep: () => Effect.fail(new AutomationCadenceUnavailable({ operation: "keep", code: "refused" })),
+const refusingCadence = (asked: Deferred.Deferred<void>) => ({
+  keep: () =>
+    Effect.andThen(
+      Deferred.succeed(asked, undefined),
+      Effect.fail(new AutomationCadenceUnavailable({ operation: "keep", code: "refused" })),
+    ),
   forget: () => Effect.void,
   publish: () => Effect.void,
-};
+});
 
 const madeChief = Effect.gen(function* () {
   const userId = yield* openAccount;
@@ -99,30 +104,47 @@ const services = Layer.mergeAll(
 );
 
 it.layer(services)("a new Chief of Staff", (it) => {
-  it.effect("wakes itself on weekdays at 9:00 in its owner's time zone", () =>
-    Effect.gen(function* () {
-      const { userId, workspaceId } = yield* madeChief;
+  it.effect(
+    "starts no turn when made, and wakes itself on weekdays at 9:00 in its owner's time zone",
+    () =>
+      Effect.gen(function* () {
+        const { userId, workspaceId } = yield* madeChief;
+        yield* connectAgentApiKeys(userId, { providers: [PROVIDER_KEY_PROVIDER.ANTHROPIC] });
+        const reached: string[] = [];
 
-      yield* chiefOfStaffEnsured({ userId, workspaceId });
+        yield* chiefOfStaffEnsured({ userId, workspaceId }).pipe(
+          Effect.provideService(NativeAgentSessions, {
+            sessions: (_runtime, account) => {
+              reached.push(account);
 
-      const [checkIn, ...others] = yield* listAutomations(yield* memberDb(userId), {
-        organizationId: workspaceId,
-      });
+              return Option.none();
+            },
+          }),
+        );
 
-      assert.ok(checkIn !== undefined);
-      assert.equal(others.length, 0);
-      assert.deepEqual(checkIn.trigger, {
-        kind: "schedule",
-        cron: "0 9 * * 1-5",
-        timezone: "America/New_York",
-      });
-      assert.equal(checkIn.enabled, true);
-      assert.equal(checkIn.targetKind, AUTOMATION_TARGET.SAME_AGENT);
-      assert.ok(checkIn.targetAgentId !== null);
+        const [checkIn, ...others] = yield* listAutomations(yield* memberDb(userId), {
+          organizationId: workspaceId,
+        });
 
-      const chief = yield* readAgent(userId, checkIn.targetAgentId);
-      assert.equal(Option.getOrThrow(chief).managerRole, MANAGER_ROLE.CHIEF_OF_STAFF);
-    }),
+        assert.ok(checkIn !== undefined);
+        assert.equal(others.length, 0);
+        assert.deepEqual(checkIn.trigger, {
+          kind: "schedule",
+          cron: "0 9 * * 1-5",
+          timezone: "America/New_York",
+        });
+        assert.equal(checkIn.enabled, true);
+        assert.equal(checkIn.targetKind, AUTOMATION_TARGET.SAME_AGENT);
+        assert.ok(checkIn.targetAgentId !== null);
+
+        const chief = Option.getOrThrow(yield* readAgent(userId, checkIn.targetAgentId));
+        assert.equal(chief.managerRole, MANAGER_ROLE.CHIEF_OF_STAFF);
+        assert.deepEqual(
+          reached,
+          [],
+          "its chat opens on the client's welcome, so no turn writes one",
+        );
+      }),
   );
 
   it.effect(
@@ -131,12 +153,15 @@ it.layer(services)("a new Chief of Staff", (it) => {
       Effect.gen(function* () {
         const { userId, workspaceId } = yield* madeChief;
 
+        const asked = yield* Deferred.make<void>();
+
         const ensuring = yield* Effect.forkChild(
           chiefOfStaffEnsured({ userId, workspaceId }).pipe(
-            Effect.provideService(AutomationCadence, REFUSING_CADENCE),
+            Effect.provideService(AutomationCadence, refusingCadence(asked)),
           ),
         );
 
+        yield* Deferred.await(asked);
         yield* TestClock.adjust(Duration.minutes(1));
         yield* Fiber.join(ensuring);
 
