@@ -139,42 +139,14 @@ function failedFromRefused(
   entry: RefusedSendInput,
   refusedWhy: (failure: AgentCallFailure) => string,
 ): UnsentSend {
-  const failed: UndeliveredFailure = {
-    failure: entry.failure,
-    ...(entry.cause === undefined ? undefined : { cause: entry.cause }),
-  };
-
-  const why = refusedWhy(entry.failure);
-
-  if (entry.kind === UNSENT_SEND_KIND.CHAT_SEND) {
-    return {
-      kind: UNSENT_SEND_KIND.CHAT_SEND,
-      key: entry.key,
-      state: UNSENT_SEND_STATE.FAILED,
-      agentId: entry.agentId,
-      text: entry.text,
-      ...(entry.threadRoot === undefined ? undefined : { threadRoot: entry.threadRoot }),
-      ...(entry.broadcast === undefined ? undefined : { broadcast: entry.broadcast }),
-      at: entry.at,
-      why,
-      failed,
-    };
-  }
-
   return {
-    kind: UNSENT_SEND_KIND.INBOX_MESSAGE,
-    key: entry.key,
+    ...queuedSendOf(entry),
     state: UNSENT_SEND_STATE.FAILED,
-    itemId: entry.itemId,
-    taskId: entry.taskId,
-    text: entry.text,
-    ...(entry.answers === undefined ? undefined : { answers: entry.answers }),
-    ...(entry.revision === undefined ? undefined : { revision: entry.revision }),
-    files: entry.attachments?.length ?? 0,
-    filesLost: false,
-    at: entry.at,
-    why,
-    failed,
+    why: refusedWhy(entry.failure),
+    failed: {
+      failure: entry.failure,
+      ...(entry.cause === undefined ? undefined : { cause: entry.cause }),
+    },
   };
 }
 

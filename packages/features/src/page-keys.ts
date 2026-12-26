@@ -34,15 +34,7 @@ export const pageKeySchema = EffectSchema.Struct({
 
 export type PageKeyPress = typeof pageKeySchema.Type;
 
-export interface PageKeyInput {
-  readonly key: string;
-  readonly code: string;
-  readonly altKey: boolean;
-  readonly ctrlKey: boolean;
-  readonly metaKey: boolean;
-  readonly shiftKey: boolean;
-  readonly repeat: boolean;
-}
+export type PageKeyInput = Omit<PageKeyPress, "type">;
 
 export function isForwardablePageKey(event: PageKeyInput): boolean {
   if (MODIFIER_KEY_SET.has(event.key)) return false;

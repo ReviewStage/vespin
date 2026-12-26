@@ -152,18 +152,24 @@ export function sentPlaceTitle(sent: SentRow): string | undefined {
   return sent.threadRoot === null ? undefined : DRAFTS_SENT_WORDS.THREAD;
 }
 
+function pickLines({
+  choices = [],
+  values = [],
+  steps = [],
+}: Partial<DraftPicks>): readonly string[] {
+  return [
+    ...choices,
+    ...values
+      .map(({ label, value }) => `${label}: ${String(value).trim()}`)
+      .filter((line) => !line.endsWith(": ")),
+    ...(steps.length > 0 ? [`${steps.length} checked`] : []),
+  ];
+}
+
 function answersPreviewText(answers: InboxAnswers | null | undefined, separator = " · "): string {
   if (answers === undefined || answers === null) return "";
 
-  const parts = [
-    ...(answers.choices ?? []),
-    ...(answers.values ?? [])
-      .map(({ label, value }) => `${label}: ${String(value).trim()}`)
-      .filter((line) => !line.endsWith(": ")),
-    ...((answers.steps?.length ?? 0) > 0 ? [`${answers.steps?.length} checked`] : []),
-  ];
-
-  return parts.join(separator);
+  return pickLines(answers).join(separator);
 }
 
 export function sentPreviewText(sent: SentRow): string {
@@ -260,11 +266,7 @@ export function draftPlaceTitle(
 
 export function draftPickSummary(draft: DraftPicks): readonly string[] {
   return [
-    ...draft.choices,
-    ...draft.values
-      .map(({ label, value }) => `${label}: ${String(value).trim()}`)
-      .filter((line) => !line.endsWith(": ")),
-    ...((draft.steps?.length ?? 0) > 0 ? [`${draft.steps?.length} checked`] : []),
+    ...pickLines(draft),
     ...(draft.press !== undefined && draft.choices.length === 0 ? [draft.press] : []),
   ];
 }

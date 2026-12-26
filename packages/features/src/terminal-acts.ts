@@ -1,26 +1,17 @@
 import { Schema as EffectSchema } from "effect";
-import {
-  TERMINAL_CONNECTION,
-  type TerminalRefusal as TerminalViewRefusal,
-  terminalShellParamsSchema,
-  TERMINAL_FLOW as VIEW_FLOW,
-} from "./terminal-view.js";
+import { TERMINAL_CONNECTION, TERMINAL_FLOW, terminalShellParamsSchema } from "./terminal-view.js";
 
 export {
   TERMINAL_CONNECTION,
+  TERMINAL_FLOW,
   TERMINAL_REFUSAL,
   type TerminalConnection,
+  type TerminalRefusal,
   terminalAgentParamsSchema,
   terminalResumedActAnswerSchema,
   terminalShellParamsSchema,
   terminalsActAnswerSchema,
 } from "./terminal-view.js";
-
-/** @public */
-export const TERMINAL_FLOW = VIEW_FLOW;
-
-/** @public */
-export type TerminalRefusal = TerminalViewRefusal;
 
 export const TERMINAL_PORT_CHANNEL = "terminal:port";
 

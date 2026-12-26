@@ -1,4 +1,4 @@
-import { type MatchRange, searchTokens } from "./search-tokens.js";
+import { type MatchRange, mergedRanges, searchTokens } from "./search-tokens.js";
 import { namesTaskKey } from "./workspace-key.js";
 
 export const SEARCH_TIER = {
@@ -42,20 +42,6 @@ export interface SearchHit {
   readonly score: number;
   readonly label: readonly MatchRange[];
   readonly lines: readonly (readonly MatchRange[])[];
-}
-
-function merged(ranges: readonly MatchRange[]): readonly MatchRange[] {
-  const sorted = [...ranges].sort((a, b) => a.start - b.start || a.end - b.end);
-  const out: MatchRange[] = [];
-
-  for (const range of sorted) {
-    const last = out.at(-1);
-
-    if (last !== undefined && range.start <= last.end) last.end = Math.max(last.end, range.end);
-    else out.push({ ...range });
-  }
-
-  return out;
 }
 
 function startsWord(text: string, at: number): boolean {
@@ -130,8 +116,8 @@ function hitOf(tier: SearchTier, closeness: number, ranges: readonly MatchRange[
   return {
     tier,
     score: TIER_RANK[tier] + Math.min(closeness, 1) * CLOSENESS_CEILING,
-    label: merged(label),
-    lines: lines.map(merged),
+    label: mergedRanges(label),
+    lines: lines.map(mergedRanges),
   };
 }
 
@@ -267,5 +253,5 @@ export function hitRangesIn(
     }
   }
 
-  return merged(found);
+  return mergedRanges(found);
 }

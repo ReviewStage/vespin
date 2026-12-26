@@ -157,23 +157,26 @@ function spansOf(body: string): SentSpan[] {
   return spans;
 }
 
-async function sentSpans(traced: () => void): Promise<SentSpan[]> {
-  const sent: SentSpan[] = [];
+async function sentBodies(
+  options: Pick<
+    Sentry.ClientOptions,
+    "beforeSend" | "beforeSendSpan" | "ignoreSpans" | "tracesSampleRate"
+  > & { readonly integrations: Sentry.ClientOptions["integrations"] },
+  run: () => void,
+): Promise<string[]> {
+  const bodies: string[] = [];
 
   const client = new FixtureClient({
+    ...options,
     dsn: FIXTURE_SENTRY_DSN,
-    integrations: [Sentry.spanStreamingIntegration({ flushOnSegmentEnd: false })],
     stackParser: Sentry.createStackParser(),
-    tracesSampleRate: 1,
-    ignoreSpans: SPANS_NAMING_ACCESS_TOKENS,
-    beforeSendSpan: Sentry.withStreamedSpan(spanWithoutAccessTokens),
     transport: (transportOptions: Sentry.BaseTransportOptions) =>
       Sentry.createTransport(transportOptions, (request) => {
         const body = Predicate.isString(request.body)
           ? request.body
           : new TextDecoder().decode(request.body);
 
-        sent.push(...spansOf(body));
+        bodies.push(body);
 
         return Promise.resolve({});
       }),
@@ -181,10 +184,24 @@ async function sentSpans(traced: () => void): Promise<SentSpan[]> {
 
   Sentry.setCurrentClient(client);
   client.init();
-  traced();
+  run();
   await client.close(1_000);
 
-  return sent;
+  return bodies;
+}
+
+async function sentSpans(traced: () => void): Promise<SentSpan[]> {
+  const bodies = await sentBodies(
+    {
+      integrations: [Sentry.spanStreamingIntegration({ flushOnSegmentEnd: false })],
+      tracesSampleRate: 1,
+      ignoreSpans: SPANS_NAMING_ACCESS_TOKENS,
+      beforeSendSpan: Sentry.withStreamedSpan(spanWithoutAccessTokens),
+    },
+    traced,
+  );
+
+  return bodies.flatMap(spansOf);
 }
 
 function sentText(spans: readonly SentSpan[]): string {
@@ -377,37 +394,6 @@ test("a span carrying no address and no token is sent as it was", async () => {
   );
 });
 
-async function sentEnvelopes(
-  beforeSend: NonNullable<Sentry.ClientOptions["beforeSend"]>,
-  capture: () => void,
-): Promise<string[]> {
-  const envelopes: string[] = [];
-
-  const client = new FixtureClient({
-    dsn: FIXTURE_SENTRY_DSN,
-    integrations: [],
-    stackParser: Sentry.createStackParser(),
-    beforeSend,
-    transport: (transportOptions: Sentry.BaseTransportOptions) =>
-      Sentry.createTransport(transportOptions, (request) => {
-        const body = Predicate.isString(request.body)
-          ? request.body
-          : new TextDecoder().decode(request.body);
-
-        envelopes.push(body);
-
-        return Promise.resolve({});
-      }),
-  });
-
-  Sentry.setCurrentClient(client);
-  client.init();
-  capture();
-  await client.close(1_000);
-
-  return envelopes;
-}
-
 const MINIDUMP_ATTACHMENT: Sentry.Attachment = {
   attachmentType: "event.minidump",
   filename: "foreign-child.dmp",
@@ -415,8 +401,11 @@ const MINIDUMP_ATTACHMENT: Sentry.Attachment = {
 };
 
 test("a minidump from an unknown non-Electron child process is dropped before sending", async () => {
-  const envelopes = await sentEnvelopes(
-    (event, hint) => withoutForeignMinidump(eventWithoutAccessTokens(event), hint),
+  const envelopes = await sentBodies(
+    {
+      integrations: [],
+      beforeSend: (event, hint) => withoutForeignMinidump(eventWithoutAccessTokens(event), hint),
+    },
     () => {
       Sentry.captureEvent(
         {
@@ -445,8 +434,11 @@ test("a minidump with an empty electron context and no process_type or details i
 });
 
 test("minidumps from Electron processes and renderer-gone events are kept", async () => {
-  const envelopes = await sentEnvelopes(
-    (event, hint) => withoutForeignMinidump(eventWithoutAccessTokens(event), hint),
+  const envelopes = await sentBodies(
+    {
+      integrations: [],
+      beforeSend: (event, hint) => withoutForeignMinidump(eventWithoutAccessTokens(event), hint),
+    },
     () => {
       Sentry.captureEvent(
         {

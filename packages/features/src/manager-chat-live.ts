@@ -343,22 +343,7 @@ type ManagerChatLiveRow = LiveRowOf<typeof MESSAGES>;
 type ManagerChatMessageRow = Omit<ManagerChatLiveRow, ThreadLists> &
   Partial<Pick<ManagerChatLiveRow, ThreadLists>>;
 
-type ManagerChatReplier = (
-  | { readonly kind: typeof MANAGER_CHAT_AUTHOR.AGENT; readonly name: string }
-  | {
-      readonly kind: typeof MANAGER_CHAT_AUTHOR.PERSON;
-      readonly userId: string | null;
-      readonly name: string;
-      readonly picture?: string;
-    }
-) & { readonly firstAt: number };
-
-export interface ManagerChatThreadSummary {
-  readonly count: number;
-  readonly lastAt: number | null;
-  readonly repliers: readonly ManagerChatReplier[];
-  readonly asked: readonly string[];
-}
+export type ManagerChatThreadSummary = typeof managerChatThreadSummarySchema.Type;
 
 export type ManagerChatLiveMessage = Omit<
   ManagerChatLiveRow,
@@ -443,13 +428,10 @@ export const managerChatThreadViewSchema = EffectSchema.Struct({
   root: EffectSchema.optionalKey(managerChatLiveMessageSchema),
 });
 
-export function managerChatThreadPageOf(
-  rows: typeof MANAGER_CHAT_THREAD_READ.rows.Type,
-): ManagerChatThreadView {
+function pageViewOf(rows: typeof MANAGER_CHAT_READ.rows.Type, length: number): ManagerChatPageView {
   const ordered = orderedLiveRows(MESSAGES, rows.messages);
-  const messages = ordered.slice(0, MANAGER_CHAT_THREAD_PAGE).map(managerChatMessageOf);
+  const messages = ordered.slice(0, length).map(managerChatMessageOf);
   const oldest = messages.at(-1);
-  const root = rows.root?.[0];
 
   const asks =
     rows.askItems === undefined
@@ -462,10 +444,18 @@ export function managerChatThreadPageOf(
 
   return {
     messages,
-    ...(ordered.length > MANAGER_CHAT_THREAD_PAGE && oldest !== undefined
-      ? { before: oldest.seq }
-      : undefined),
+    ...(ordered.length > length && oldest !== undefined ? { before: oldest.seq } : undefined),
     ...(asks === undefined ? undefined : { asks }),
+  };
+}
+
+export function managerChatThreadPageOf(
+  rows: typeof MANAGER_CHAT_THREAD_READ.rows.Type,
+): ManagerChatThreadView {
+  const root = rows.root?.[0];
+
+  return {
+    ...pageViewOf(rows, MANAGER_CHAT_THREAD_PAGE),
     ...(root === undefined ? undefined : { root: managerChatMessageOf(root) }),
   };
 }
@@ -528,7 +518,7 @@ function threadSummaryOf({
   | undefined {
   if (replyCount === undefined || replyCount === null) return undefined;
 
-  const repliers = (replierKinds ?? []).map((kind, at): ManagerChatReplier => {
+  const repliers = (replierKinds ?? []).map((kind, at): typeof managerChatReplierSchema.Type => {
     const name = replierNames?.[at] ?? "";
     const firstAt = replierFirstAts?.[at] ?? 0;
     const picture = replierPictures?.[at] ?? undefined;
@@ -743,23 +733,8 @@ export function managerChatPageOf(
   rows: typeof MANAGER_CHAT_READ.rows.Type,
   paging?: ManagerChatPaging,
 ): ManagerChatPageView {
-  const ordered = orderedLiveRows(MESSAGES, rows.messages);
-  const length = paging === MANAGER_CHAT_PAGING.TOP ? MANAGER_CHAT_TOP_PAGE : MANAGER_CHAT_PAGE;
-  const messages = ordered.slice(0, length).map(managerChatMessageOf);
-  const oldest = messages.at(-1);
-
-  const asks =
-    rows.askItems === undefined
-      ? undefined
-      : inboxOfLiveRows({
-          items: rows.askItems,
-          messages: rows.askMessages ?? [],
-          files: rows.askFiles ?? [],
-        });
-
-  return {
-    messages,
-    ...(ordered.length > length && oldest !== undefined ? { before: oldest.seq } : undefined),
-    ...(asks === undefined ? undefined : { asks }),
-  };
+  return pageViewOf(
+    rows,
+    paging === MANAGER_CHAT_PAGING.TOP ? MANAGER_CHAT_TOP_PAGE : MANAGER_CHAT_PAGE,
+  );
 }

@@ -7,7 +7,7 @@ import type {
   GitHubRepositoryPullRequestAnswer,
   IssueState,
 } from "./github-repositories-wire.js";
-import { issueAddressOf, pullRequestAddressOf } from "./link-grammar.js";
+import { GITHUB_PAGE, issueAddressOf, pullRequestAddressOf } from "./link-grammar.js";
 import {
   PULL_REQUEST_MARK_QUEUED,
   pullRequestMarkLabel,
@@ -101,12 +101,8 @@ const ISSUE_WORDS = {
   "not-planned": "Not planned",
 } as const satisfies Record<IssueState, string>;
 
-const GITHUB_PAGE = { PULL_REQUEST: "pull-request", ISSUE: "issue" } as const;
-
-type GitHubPage = (typeof GITHUB_PAGE)[keyof typeof GITHUB_PAGE];
-
 export interface GitHubPageAsked {
-  readonly page: GitHubPage;
+  readonly page: typeof GITHUB_PAGE.PULL_REQUEST | typeof GITHUB_PAGE.ISSUE;
   readonly repository: string;
   readonly number: number;
 }

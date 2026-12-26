@@ -125,11 +125,7 @@ const reviewerSchema = EffectSchema.Struct({
 
 export type PullRequestReviewerRef = typeof reviewerSchema.Type;
 
-const threadIdSchema = EffectSchema.NonEmptyString.check(
-  EffectSchema.isMaxLength(PULL_REQUEST_WRITE_BOUNDS.MAX_NODE_ID_CHARS),
-);
-
-const subjectIdSchema = EffectSchema.NonEmptyString.check(
+const nodeIdSchema = EffectSchema.NonEmptyString.check(
   EffectSchema.isMaxLength(PULL_REQUEST_WRITE_BOUNDS.MAX_NODE_ID_CHARS),
 );
 
@@ -138,10 +134,6 @@ const filePathSchema = EffectSchema.NonEmptyString.check(
 );
 
 const replyBodySchema = reviewBodySchema.check(EffectSchema.isPattern(/\S/u));
-
-const reviewCommentIdSchema = EffectSchema.NonEmptyString.check(
-  EffectSchema.isMaxLength(PULL_REQUEST_WRITE_BOUNDS.MAX_NODE_ID_CHARS),
-);
 
 const mergeFields = {
   action: EffectSchema.Literal(PULL_REQUEST_ACTION.MERGE),
@@ -198,16 +190,16 @@ const actionRequestSchemaOf = <Merge extends EffectSchema.Top>(merge: Merge) =>
     }),
     EffectSchema.Struct({
       action: EffectSchema.Literal(PULL_REQUEST_ACTION.REPLY_TO_THREAD),
-      threadId: threadIdSchema,
+      threadId: nodeIdSchema,
       body: replyBodySchema,
     }),
     EffectSchema.Struct({
       action: EffectSchema.Literal(PULL_REQUEST_ACTION.RESOLVE_THREAD),
-      threadId: threadIdSchema,
+      threadId: nodeIdSchema,
     }),
     EffectSchema.Struct({
       action: EffectSchema.Literal(PULL_REQUEST_ACTION.UNRESOLVE_THREAD),
-      threadId: threadIdSchema,
+      threadId: nodeIdSchema,
     }),
     EffectSchema.Struct({
       action: EffectSchema.Literal(PULL_REQUEST_ACTION.COMMENT),
@@ -218,15 +210,13 @@ const actionRequestSchemaOf = <Merge extends EffectSchema.Top>(merge: Merge) =>
         PULL_REQUEST_ACTION.ADD_REACTION,
         PULL_REQUEST_ACTION.REMOVE_REACTION,
       ]),
-      subject: subjectIdSchema,
+      subject: nodeIdSchema,
       content: EffectSchema.Literals(Object.values(REACTION)),
     }),
     EffectSchema.Struct({
       action: EffectSchema.Literal(PULL_REQUEST_ACTION.ADD_REVIEW_COMMENT),
       mode: EffectSchema.Literals(Object.values(REVIEW_COMMENT_MODE)),
-      path: EffectSchema.NonEmptyString.check(
-        EffectSchema.isMaxLength(PULL_REQUEST_WRITE_BOUNDS.MAX_PATH_CHARS),
-      ),
+      path: filePathSchema,
       line: fileLineSchema,
       side: reviewCommentSideSchema,
       startLine: EffectSchema.optionalKey(fileLineSchema),
@@ -237,12 +227,12 @@ const actionRequestSchemaOf = <Merge extends EffectSchema.Top>(merge: Merge) =>
     EffectSchema.Struct({ action: EffectSchema.Literal(PULL_REQUEST_ACTION.DISCARD_REVIEW) }),
     EffectSchema.Struct({
       action: EffectSchema.Literal(PULL_REQUEST_ACTION.EDIT_REVIEW_COMMENT),
-      commentId: reviewCommentIdSchema,
+      commentId: nodeIdSchema,
       body: replyBodySchema,
     }),
     EffectSchema.Struct({
       action: EffectSchema.Literal(PULL_REQUEST_ACTION.DELETE_REVIEW_COMMENT),
-      commentId: reviewCommentIdSchema,
+      commentId: nodeIdSchema,
     }),
     EffectSchema.Struct({
       action: EffectSchema.Literal(PULL_REQUEST_ACTION.MARK_FILE_VIEWED),
@@ -254,7 +244,7 @@ const actionRequestSchemaOf = <Merge extends EffectSchema.Top>(merge: Merge) =>
     }),
     EffectSchema.Struct({
       action: EffectSchema.Literal(PULL_REQUEST_ACTION.TICK_TASK),
-      subject: subjectIdSchema,
+      subject: nodeIdSchema,
       index: EffectSchema.Int.check(
         EffectSchema.isGreaterThanOrEqualTo(0),
         EffectSchema.isLessThan(PULL_REQUEST_WRITE_BOUNDS.MAX_TASK_ITEMS),

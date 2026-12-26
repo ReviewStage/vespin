@@ -59,9 +59,19 @@ export function lineInFence(text: string, at: number): boolean {
   return false;
 }
 
+function longestTicks(text: string): number {
+  return Math.max(0, ...[...text.matchAll(BACKTICKS)].map(([run]) => run.length));
+}
+
+export function codeSpan(text: string): string {
+  const fence = "`".repeat(longestTicks(text) + 1);
+  const pad = text.startsWith("`") || text.endsWith("`") ? " " : "";
+
+  return `${fence}${pad}${text}${pad}${fence}`;
+}
+
 export function fencedBlock(words: string, info: string): string {
-  const longest = Math.max(0, ...[...words.matchAll(BACKTICKS)].map(([run]) => run.length));
-  const fence = "`".repeat(Math.max(FENCE_LEAST, longest + 1));
+  const fence = "`".repeat(Math.max(FENCE_LEAST, longestTicks(words) + 1));
 
   return `${fence}${info}\n${words}\n${fence}`;
 }

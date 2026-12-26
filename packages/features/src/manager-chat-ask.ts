@@ -712,14 +712,27 @@ export function feedThreadLines<
   });
 }
 
-export type ChatThreadReplier =
-  | { readonly kind: typeof MANAGER_CHAT_AUTHOR.AGENT; readonly name: string }
-  | {
-      readonly kind: typeof MANAGER_CHAT_AUTHOR.PERSON;
-      readonly userId: string | null;
-      readonly name: string;
-      readonly picture?: string;
-    };
+type WithoutFirstAt<Replier> = Replier extends unknown ? Omit<Replier, "firstAt"> : never;
+
+export type ChatThreadReplier = WithoutFirstAt<ManagerChatThreadSummary["repliers"][number]>;
+
+export function distinctRepliers(
+  repliers: readonly ChatThreadReplier[],
+): readonly ChatThreadReplier[] {
+  const seen = new Set<string>();
+
+  return repliers.filter((replier) => {
+    const who =
+      replier.kind === MANAGER_CHAT_AUTHOR.AGENT
+        ? MANAGER_CHAT_AUTHOR.AGENT
+        : (replier.userId ?? replier.name);
+
+    if (seen.has(who)) return false;
+    seen.add(who);
+
+    return true;
+  });
+}
 
 export interface ChatThreadReplies {
   readonly count: number;
@@ -808,28 +821,10 @@ export function chatThreadReplies<
 
   const times = lines.map(chatThreadLineAt);
 
-  const seen = new Set<string>();
-  const repliers: ChatThreadReplier[] = [];
-
-  for (const line of lines) {
-    const replier = replierOf(line);
-
-    if (replier === undefined) continue;
-
-    const who =
-      replier.kind === MANAGER_CHAT_AUTHOR.AGENT
-        ? MANAGER_CHAT_AUTHOR.AGENT
-        : (replier.userId ?? replier.name);
-
-    if (seen.has(who)) continue;
-    seen.add(who);
-    repliers.push(replier);
-  }
-
   return {
     count: lines.length,
     lastAt: times.length === 0 ? undefined : Math.max(...times),
-    repliers,
+    repliers: distinctRepliers(lines.map(replierOf).filter((replier) => replier !== undefined)),
   };
 }
 
@@ -861,26 +856,12 @@ export function chatThreadSummaryReplies<Item extends Pick<InboxItem, "key">>(
     }),
   ].toSorted((one, other) => one.at - other.at);
 
-  const seen = new Set<string>();
-  const repliers: ChatThreadReplier[] = [];
-
-  for (const { replier } of firsts) {
-    const who =
-      replier.kind === MANAGER_CHAT_AUTHOR.AGENT
-        ? MANAGER_CHAT_AUTHOR.AGENT
-        : (replier.userId ?? replier.name);
-
-    if (seen.has(who)) continue;
-    seen.add(who);
-    repliers.push(replier);
-  }
-
   const latest = [...(summary.lastAt === null ? [] : [summary.lastAt]), ...times];
 
   return {
     count: summary.count + lines.length,
     lastAt: latest.length === 0 ? undefined : Math.max(...latest),
-    repliers,
+    repliers: distinctRepliers(firsts.map(({ replier }) => replier)),
   };
 }
 
