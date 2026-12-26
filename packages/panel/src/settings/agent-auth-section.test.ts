@@ -719,6 +719,7 @@ test("a Gemini plan refreshes its usage from its menu and offers no usage cap", 
     addedAt: 1,
     status: PROVIDER_KEY_STATUS.VERIFIED,
     statusAt: 1,
+    usageHeardAt: 1,
   };
 
   cleanups.push(forgetToasts);
