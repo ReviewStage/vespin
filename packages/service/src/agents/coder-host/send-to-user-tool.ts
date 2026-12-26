@@ -83,7 +83,7 @@ import {
   FROM_MESSAGE_INPUT,
 } from "../agent-tools.js";
 import { SANDBOX_DOOR_MAX_BYTES } from "../workspace-mcp/sandbox-door.js";
-import { causeOfChatAsk } from "./from-message.js";
+import { causeOfChatAsk, threadOfCause } from "./from-message.js";
 import {
   askWords,
   bodyFiles,
@@ -130,7 +130,7 @@ const SEND_TO_USER_INPUT = Schema.Struct({
   thread_ts: Schema.optionalKey(
     describeWire(
       Schema.Trim.check(Schema.isNonEmpty(), Schema.isMaxLength(SEND_TO_USER_ID_CHARS)),
-      "The parent message's id, to make this message a reply in its thread.",
+      "The parent message's id, to make this message a reply in its thread; left out, it replies in the thread of the member message it is for.",
     ),
   ),
   intent: Schema.optionalKey(
@@ -162,7 +162,9 @@ const readInput = Schema.decodeUnknownResult(SEND_TO_USER_INPUT);
 const CHAT_EMBEDS: EmbedTerms = { lead: "Not sent:", pdf: false };
 
 const CHAT_THREAD_WORDS =
-  "Reply in threads: set thread_ts to the parent message id when answering or following up; omit it only for a new topic.";
+  "Reply in threads: answering or following up on a member's top-level message <id> takes thread_ts <id>, and one in a thread takes that thread's id. " +
+  "Without thread_ts, a message goes in the thread of the member message fromMessage names, or of the only one behind your turn; " +
+  'for a new topic, leave thread_ts out and pass fromMessage "none".';
 
 const SLACK_THREAD_WORDS =
   " Mirrored Slack threads deliver Slack replies here and mirror your thread_ts replies back under your name, " +
@@ -544,20 +546,28 @@ export function runSendToUser(
 
   if (Result.isFailure(read)) return Effect.succeed(agentToolRejected(read.failure));
 
-  return sentToUser(call, read.success, input, sandbox);
+  return sentToUser(call, { ...read.success, threadFromCause: true }, input, sandbox);
 }
 
 export type ChatSend = Omit<typeof SEND_TO_USER_INPUT.Type, "ask"> & {
   readonly ask?: InboxAskPosted | undefined;
+  readonly threadFromCause?: boolean;
 };
 
-const callThreadOf = (manager: Agent, poster: ThreadPoster, asking: boolean) =>
+const defaultThreadOf = (manager: Agent, poster: ThreadPoster, send: ChatSend) =>
   Effect.gen(function* () {
     const root = yield* readRunningTurnCallThread(yield* memberDb(manager.userId), manager.id);
 
-    if (Option.isNone(root)) return undefined;
+    if (Option.isNone(root)) {
+      return send.threadFromCause === true
+        ? yield* threadOfCause(manager, send.fromMessage)
+        : undefined;
+    }
 
-    if (asking && (yield* openAskStanding(poster, root.value, undefined)) !== undefined) {
+    if (
+      send.ask !== undefined &&
+      (yield* openAskStanding(poster, root.value, undefined)) !== undefined
+    ) {
       return undefined;
     }
 
@@ -589,7 +599,7 @@ export function sentToUser(
   const poster = posterOf(manager);
 
   return Effect.gen(function* () {
-    const placed = threadTs ?? (yield* callThreadOf(manager, poster, ask !== undefined));
+    const placed = threadTs ?? (yield* defaultThreadOf(manager, poster, send));
 
     const said = {
       clientKey: call.clientKey,
@@ -615,9 +625,9 @@ export function sentToUser(
       : false;
 
     const standing =
-      ask === undefined || threadTs === undefined || askedBefore
+      ask === undefined || placed === undefined || askedBefore
         ? undefined
-        : yield* openAskStanding(poster, threadTs, replaces);
+        : yield* openAskStanding(poster, placed, replaces);
 
     if (standing !== undefined) {
       return agentToolRejected(SEND_TO_USER_REFUSAL.ASK_REFUSED(standing));
