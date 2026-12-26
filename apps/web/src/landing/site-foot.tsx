@@ -1,7 +1,13 @@
+import {
+  TEXT_ELEMENT,
+  TEXT_FONT,
+  TEXT_TONE,
+  TEXT_VARIANT,
+  Text,
+  TextLink,
+  type TextLinkCurrent,
+} from "@repo/ui";
 import type { ReactNode } from "react";
-import { TEXT_ELEMENT, TEXT_FONT, TEXT_TONE, Text } from "../text/text.js";
-import { TEXT_VARIANT } from "../text/text-role.js";
-import { TextLink, type TextLinkCurrent } from "../text-link/text-link.js";
 
 export type SiteFootLink = {
   readonly label: string;

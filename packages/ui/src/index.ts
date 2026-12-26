@@ -250,12 +250,6 @@ export * from "./components/kept-pane/kept-pane.js";
 
 export * from "./components/labeled-rule/labeled-rule.js";
 
-export * from "./components/landing/landing-page.js";
-
-export * from "./components/landing/lost-page.js";
-
-export * from "./components/landing/site-foot.js";
-
 export * from "./components/later-row/later-row.js";
 
 export * from "./components/layout/layout.js";
@@ -395,8 +389,6 @@ export * from "./components/progress-ring/progress-ring.js";
 export * from "./components/prose/prose.js";
 
 export * from "./components/provider-button/provider-button.js";
-
-export * from "./components/public-page/public-page.js";
 
 export * from "./components/quiet-words/quiet-words.js";
 

@@ -18,6 +18,9 @@
       "path": "../../packages/agent-runner"
     },
     {
+      "path": "../../packages/brand"
+    },
+    {
       "path": "../../packages/credentials"
     },
     {

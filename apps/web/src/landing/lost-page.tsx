@@ -1,6 +1,6 @@
 import type { ReactNode } from "react";
-import { LandingDotWords } from "./landing-wordmark.js";
-import { SiteFrame, SiteRule } from "./site-frame.js";
+import { LandingDotWords } from "./landing-wordmark";
+import { SiteFrame, SiteRule } from "./site-frame";
 
 export function LostPage({
   bar,

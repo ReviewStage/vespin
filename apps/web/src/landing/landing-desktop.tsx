@@ -11,22 +11,18 @@ import { MODEL_PROVIDER, type ModelProvider } from "@repo/features/models-wire";
 import { PRODUCT_NAME } from "@repo/features/product-name";
 import { STATUS_TONE } from "@repo/features/status-tone";
 import { APP_COMMAND, APP_SHORTCUTS } from "@repo/settings/shortcuts";
-import { createContext, type ReactNode, useContext } from "react";
-import { ChevronDownIcon, InboxIcon } from "../../icons/icons.js";
 import {
   ArrowLeftIcon,
   ArrowRightIcon,
+  AVATAR_OUTLINE,
+  AVATAR_SIZE,
+  Avatar,
+  type AvatarSize,
   CommentsIcon,
   EllipsisIcon,
   GearIcon,
-  PlusIcon,
-  SidebarIcon,
-} from "../../icons/lucide-glyphs.js";
-import { HarnessMark } from "../../marks/harness-mark.js";
-import { ProductMark } from "../../marks/product-mark.js";
-import { AVATAR_OUTLINE, AVATAR_SIZE, Avatar, type AvatarSize } from "../avatar/avatar.js";
-import { IconButton } from "../button/button.js";
-import {
+  HarnessMark,
+  IconButton,
   LIST_DENSITY,
   LIST_ROW_CURRENT,
   LIST_ROW_INK,
@@ -34,28 +30,32 @@ import {
   ListRow,
   type ListRowFold,
   type ListRowNest,
-} from "../list-row/list-row.js";
-import {
-  MANAGER_FACE_SIZE,
-  ManagerFace,
-  type ManagerFaceSize,
-} from "../manager-face/manager-face.js";
-import { NAV_CURRENT, NAV_ITEM_VARIANT, NavItem } from "../nav-item/nav-item.js";
-import { RowCount } from "../row-count/row-count.js";
-import { PrivateMark } from "../row-mark/row-mark.js";
-import { Shortcut } from "../shortcut/shortcut.js";
-import { SidebarAccountRow, SidebarFoot, SidebarPlaces, SidebarRule } from "../sidebar/sidebar.js";
-import {
+  NAV_CURRENT,
+  NAV_ITEM_VARIANT,
+  NavItem,
+  PlusIcon,
+  PrivateMark,
+  ProductMark,
+  RowCount,
+  Shortcut,
+  SidebarAccountRow,
+  SidebarFoot,
+  SidebarIcon,
+  SidebarPlaces,
+  SidebarRule,
   TileColumn,
   TileColumnAction,
   TileColumnItem,
   TileColumnList,
+  Time,
+  TitleSearch,
+  WorkingMark,
   WorkspaceTilePress,
-} from "../tile-column/tile-column.js";
-import { Time } from "../time/time.js";
-import { TitleSearch } from "../title-search/title-search.js";
-import { WorkingMark } from "../working-mark/working-mark.js";
-import { MINUTE, STORY_NOW, still } from "./landing-story.js";
+} from "@repo/ui";
+import { ChevronDownIcon, InboxIcon } from "@repo/ui/icons";
+import { MANAGER_FACE_SIZE, ManagerFace, type ManagerFaceSize } from "@repo/ui/manager-face";
+import { createContext, type ReactNode, useContext } from "react";
+import { MINUTE, STORY_NOW, still } from "./landing-story";
 
 export const DESKTOP_PLACE = {
   INBOX: "inbox",

@@ -1,6 +1,7 @@
 import { bayerAt } from "@repo/brand";
+import { fitCanvas } from "@repo/ui/fit-canvas";
 import { useEffect, useRef } from "react";
-import { fitCanvas, paintLoop } from "./landing-paint.js";
+import { paintLoop } from "./landing-paint";
 
 export const LANDING_FIELD = {
   FLOW: "flow",
