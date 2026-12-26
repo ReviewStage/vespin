@@ -2,7 +2,6 @@ import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { AGENT_KIND, MANAGER_ROLE } from "@repo/features/agent-wire";
 import {
-  INBOX_APPROVAL_OPTION,
   INBOX_ASK,
   INBOX_ASK_STATUS,
   INBOX_MESSAGE_AUTHOR,
@@ -186,7 +185,7 @@ export const openInboxItem = (
 
     const ask = {
       type: INBOX_ASK.DECIDE,
-      options: [{ label: INBOX_APPROVAL_OPTION.APPROVE }, { label: INBOX_APPROVAL_OPTION.DECLINE }],
+      options: [{ label: "Approve" }, { label: "Decline" }],
       status: INBOX_ASK_STATUS.OPEN,
     } as const;
 

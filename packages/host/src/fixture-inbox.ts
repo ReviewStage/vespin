@@ -100,7 +100,6 @@ import { inboxRowOf } from "@repo/features/inbox-digest";
 import { inboxLineKind } from "@repo/features/inbox-list-model";
 import type { InboxSearchPlace } from "@repo/features/inbox-service-search";
 import {
-  INBOX_APPROVAL_OPTION,
   INBOX_ASK,
   INBOX_ASK_STATUS,
   INBOX_FIELD,
@@ -814,11 +813,8 @@ const INVITES_ITEMS: readonly InboxItem[] = [
       "The migration adds `state` to `memberships`, defaulting every row to `active`. It's safe to rerun, and preview holds no real members.",
       {
         type: INBOX_ASK.DECIDE,
-        options: [
-          { label: INBOX_APPROVAL_OPTION.APPROVE },
-          { label: INBOX_APPROVAL_OPTION.DECLINE },
-        ],
-        recommended: INBOX_APPROVAL_OPTION.APPROVE,
+        options: [{ label: "Approve" }, { label: "Decline" }],
+        recommended: "Approve",
         ...OPEN,
       },
     ),

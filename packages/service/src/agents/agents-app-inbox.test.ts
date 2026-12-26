@@ -78,7 +78,6 @@ import {
 import { CLIENT_HEADER, CLIENT_PLATFORM, HOSTED_API_VERSION } from "@repo/features/client-identity";
 import { CUSTOM_MCP_AUTH, CUSTOM_MCP_STATUS } from "@repo/features/custom-mcp-wire";
 import {
-  INBOX_APPROVAL_OPTION,
   INBOX_ASK,
   INBOX_ASK_STATUS,
   INBOX_IMAGE_TYPE,
@@ -2028,10 +2027,7 @@ it.layer(getTestDB())("the developer's inbox", (it) => {
             body: "![The landing page](shots/landing.png)",
             ask: {
               type: INBOX_ASK.DECIDE,
-              options: [
-                { label: INBOX_APPROVAL_OPTION.APPROVE },
-                { label: INBOX_APPROVAL_OPTION.DECLINE },
-              ],
+              options: [{ label: "Approve" }, { label: "Decline" }],
             },
           },
           [
