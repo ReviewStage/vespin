@@ -55,6 +55,7 @@ import {
 } from "@expo/ui/swift-ui/modifiers";
 import {
   EMOJI_SKIN_TONES,
+  type EmojiGroup,
   type EmojiSkinTone,
   retonedEmoji,
   tonedEmojiGroups,
@@ -727,13 +728,13 @@ export function useManagerFaceDraft({
     setDraftFace((current) => withFaceColor(current, nextColor));
   }, []);
 
-  const handleChooseTone = (next: EmojiSkinTone) => {
+  const handleChooseTone = (loaded: readonly EmojiGroup[], next: EmojiSkinTone) => {
     buzz(BUZZ.SELECTION);
     skinTone.choose(next);
     setDraftFace((current) =>
-      current.emoji === undefined || emoji === undefined
+      current.emoji === undefined
         ? current
-        : { ...current, emoji: retonedEmoji(emoji, emojiPresentation(current.emoji), next) },
+        : { ...current, emoji: retonedEmoji(loaded, emojiPresentation(current.emoji), next) },
     );
   };
 
@@ -802,8 +803,8 @@ export function useManagerFaceDraft({
         >
           <HStack spacing={SPACE.S2}>
             <SearchBar key={session} query={query} onQuery={setQuery} />
-            {searching || tab === FACE_TAB.EMOJI ? (
-              <SkinToneMenu tone={tone} onTone={handleChooseTone} />
+            {emoji !== undefined && (searching || tab === FACE_TAB.EMOJI) ? (
+              <SkinToneMenu tone={tone} onTone={(next) => handleChooseTone(emoji, next)} />
             ) : null}
           </HStack>
           {searching ? null : <TabSwitcher tab={tab} onTab={setTab} />}
