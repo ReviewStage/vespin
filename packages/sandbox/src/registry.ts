@@ -20,6 +20,7 @@ import {
   computeSandbox,
   type SandboxEndsByReader,
   type SandboxFileBytes,
+  type SandboxFinder,
   type SandboxSessionReader,
   type SandboxSnapshotExpiry,
   type SandboxVcpusReader,
@@ -86,6 +87,7 @@ export interface SandboxProviderEntry extends SandboxEntryTerms {
   readonly commands?: NativeCommands;
   readonly sessionOf?: SandboxSessionReader;
   readonly endsByOf?: SandboxEndsByReader;
+  readonly found?: SandboxFinder;
   readonly snapshotCreated?: SnapshotCreatedReader;
   readonly snapshotSourceOf?: SnapshotSourceReader;
   readonly snapshotProgressOf?: SnapshotProgressReader;
@@ -155,6 +157,7 @@ function openedOver(
     vcpus: entry.vcpus,
     sessionOf: entry.sessionOf,
     endsByOf: entry.endsByOf,
+    found: entry.found,
     snapshotCreated: entry.snapshotCreated,
     vcpusOf: entry.vcpusOf,
     files: entry.files,

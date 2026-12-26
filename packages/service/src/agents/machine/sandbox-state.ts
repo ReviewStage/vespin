@@ -129,6 +129,14 @@ export function hasEnded(state: SandboxState): boolean {
   );
 }
 
+export function isAwaitingResume(state: SandboxState): boolean {
+  return state.kind === SANDBOX_KNOWN.UP ? state.starting : hasEnded(state) || isStopping(state);
+}
+
+function isStopping(state: SandboxState): boolean {
+  return state.kind === SANDBOX_KNOWN.DOWN && state.cause === DOWN_CAUSE.STOPPING;
+}
+
 export function isGone(state: SandboxState): boolean {
   return state.kind === SANDBOX_KNOWN.DOWN && state.cause === DOWN_CAUSE.GONE;
 }

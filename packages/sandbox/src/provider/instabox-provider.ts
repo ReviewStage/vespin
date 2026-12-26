@@ -33,7 +33,6 @@ import {
   SandboxLeftBehind,
   SandboxNameTaken,
   SandboxPlanLimit,
-  type SandboxStatus,
   type SandboxTarget,
   SandboxUnavailable,
   SandboxUnsupported,
@@ -41,6 +40,7 @@ import {
   sandboxNameOf,
   UP_STATUSES,
 } from "../vocabulary.js";
+import { INSTABOX_DEPARTED_STATES, INSTABOX_STATUS_OF_STATE } from "./instabox-states.js";
 import type { SandboxProvider } from "./sandbox-provider.js";
 
 const API_URL = "https://api.instabox.sh";
@@ -90,26 +90,7 @@ const PLAN_CODES: ReadonlySet<string> = new Set([
   "template_not_allowed",
 ]);
 
-const STATE = {
-  RUNNING: "running",
-  SUSPENDED: "suspended",
-  DELETING: "deleting",
-  DELETED: "deleted",
-} as const;
-
-const STATUS_OF_STATE: ReadonlyMap<string, SandboxStatus> = new Map([
-  ["creating", SANDBOX_STATUS.STARTING],
-  ["starting", SANDBOX_STATUS.STARTING],
-  ["resuming", SANDBOX_STATUS.STARTING],
-  [STATE.RUNNING, SANDBOX_STATUS.RUNNING],
-  ["stopping", SANDBOX_STATUS.STOPPING],
-  ["suspending", SANDBOX_STATUS.STOPPING],
-  ["stopped", SANDBOX_STATUS.STOPPED],
-  [STATE.SUSPENDED, SANDBOX_STATUS.STOPPED],
-  ["error", SANDBOX_STATUS.FAILED],
-]);
-
-const DEPARTED_STATES: ReadonlySet<string> = new Set([STATE.DELETING, STATE.DELETED]);
+const SUSPENDED_STATE = "suspended";
 
 const OPERATION_STATE = { SUCCEEDED: "succeeded", FAILED: "failed" } as const;
 
@@ -314,7 +295,7 @@ const failedAs =
   <A, R>(effect: Effect.Effect<A, InstaboxRefused, R>): Effect.Effect<A, SandboxError, R> =>
     Effect.mapError(effect, (refusal) => errorOf(call, refusal));
 
-const statusOf = ({ state }: Machine) => STATUS_OF_STATE.get(state);
+const statusOf = ({ state }: Machine) => INSTABOX_STATUS_OF_STATE.get(state);
 
 const isUp = (machine: Machine) => UP_STATUSES.has(statusOf(machine));
 
@@ -443,7 +424,7 @@ export function instaboxProvider({
     Effect.flatMap(
       sent(HttpClientRequest.get(machinePath(name)), bodyAs(MachineSchema)),
       (machine) =>
-        DEPARTED_STATES.has(machine.state)
+        INSTABOX_DEPARTED_STATES.has(machine.state)
           ? Effect.fail(goneAs("the sandbox is being deleted"))
           : Effect.succeed(machine),
     );
@@ -600,7 +581,7 @@ export function instaboxProvider({
       if (isUp(machine)) return openedOf(machine);
 
       if (statusOf(machine) === SANDBOX_STATUS.FAILED) return undefined;
-      const action = machine.state === STATE.SUSPENDED ? "/resume" : "/start";
+      const action = machine.state === SUSPENDED_STATE ? "/resume" : "/start";
       yield* operated(() => posted(machinePath(machine.id, action)));
       const awake = yield* machineOf(machine.id);
       yield* keptAwake(awake);
