@@ -113,6 +113,13 @@ const readQuota = Schema.decodeUnknownOption(
   }),
 );
 
+const readModels = Schema.decodeUnknownOption(
+  Schema.Struct({
+    type: Schema.Literal(GEMINI_EVENT.MODELS),
+    models: Schema.NonEmptyArray(Schema.String),
+  }),
+);
+
 const readQuotaWindow = Schema.decodeUnknownOption(QuotaWindowSchema);
 
 const readFailedEnd = Schema.decodeUnknownOption(
@@ -357,6 +364,12 @@ export function geminiMoments(message: WireValue, held: NativeHeld): readonly Na
   const quota = readQuota(message);
 
   if (Option.isSome(quota)) return quotaMoments(quota.value.windows, quota.value.failed === true);
+  const offered = readModels(message);
+
+  if (Option.isSome(offered)) {
+    return [{ kind: NATIVE_MOMENT.PLAN_MODELS_READ, models: offered.value.models }];
+  }
+
   const opened = readSessionOpened(message);
 
   if (Option.isSome(opened)) return inSession(opened.value.sessionId, held, []);

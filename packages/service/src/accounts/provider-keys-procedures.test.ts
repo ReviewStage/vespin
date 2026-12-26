@@ -1341,6 +1341,7 @@ it.layer(getTestDB())("the provider keys route", (it) => {
             stopAtPercent: 80,
             usageWindows,
             usageHeardAt: now,
+            offeredModels: ["offered-model"],
           })
           .where(
             and(
@@ -1454,6 +1455,7 @@ it.layer(getTestDB())("the provider keys route", (it) => {
             );
 
             expect(matchingSource).toBeDefined();
+            expect(targetRow.offeredModels).toEqual(matchingSource?.offeredModels);
             expect(targetRow.sealedKey).not.toBe(matchingSource?.sealedKey);
             expect(targetRow.sealedDataKey).not.toBe(matchingSource?.sealedDataKey);
 

@@ -17,6 +17,7 @@ import {
   listProviderKeyRows,
   saveProviderKey,
   saveWorkspaceProviderKey,
+  setPlanOfferedModels,
   setPlanStatus,
   setPlanUsage,
   setSubscriptionStopAt,
@@ -29,6 +30,7 @@ import {
   DEVICE_LAYOUT,
   deviceDb,
   getTestDB,
+  openAccount,
   openWorkspace,
   startTask,
   WORKSPACE_ROLE,
@@ -807,6 +809,95 @@ it.layer(SUITE)("a turn its plan's limit cuts short", (it) => {
         );
       }),
   );
+
+  it.effect(
+    "a model a Google AI plan doesn't offer is paid by the next key, and one it offers by the plan",
+    () =>
+      Effect.gen(function* () {
+        const run = yield* accountWith(CONVERSATION_RUNTIME.GEMINI, false, FALLBACK.API_KEY);
+        const { userId, workspaceId } = run;
+
+        const [plan] = yield* listProviderKeyRows(
+          userId,
+          workspaceId,
+          PROVIDER_KEY_KIND.GEMINI_PLAN,
+        );
+
+        assert.ok(plan !== undefined);
+
+        const payerOf = (model: string) =>
+          nextTurnPayerOf(
+            userId,
+            workspaceId,
+            MODEL_PROVIDER.GOOGLE,
+            KEY_REACH.CLOUD,
+            API_KEY_LOOKUP.ACCOUNT_THEN_WORKSPACE,
+            model,
+          ).pipe(
+            Effect.provideService(HostedEnvironment, RIG_ENVIRONMENT),
+            Effect.provide(recordingHttpClient(() => jsonResponse({})).layer),
+            Effect.map((turn) => turn.payer),
+          );
+
+        const unread = yield* payerOf("google/gemini-4-neon");
+        yield* setPlanOfferedModels({
+          userId,
+          provider: PROVIDER_KEY_PROVIDER.GOOGLE,
+          kind: PROVIDER_KEY_KIND.GEMINI_PLAN,
+          models: ["gemini-helium", "gemini-4-hydrogen"],
+          savedBy: plan.createdAt,
+          subscriptionId: plan.id,
+        });
+
+        assert.deepEqual(
+          [
+            unread,
+            yield* payerOf("google/gemini-4-neon"),
+            yield* payerOf("google/gemini-4-hydrogen"),
+          ],
+          [AGENT_PAYER.GEMINI_SUBSCRIPTION, AGENT_PAYER.API_KEY, AGENT_PAYER.GEMINI_SUBSCRIPTION],
+        );
+      }),
+  );
+
+  it.effect(
+    "a model no Google AI plan offers, with no key to pay, is tried on the plan by its id, so the launch refreshes its models",
+    () =>
+      Effect.gen(function* () {
+        const userId = yield* openAccount;
+        const workspaceId = yield* openWorkspace(userId);
+        yield* HARNESS[CONVERSATION_RUNTIME.GEMINI].savePlan(userId, workspaceId, false);
+        const kind = PROVIDER_KEY_KIND.GEMINI_PLAN;
+        const [plan] = yield* listProviderKeyRows(userId, workspaceId, kind);
+        assert.ok(plan !== undefined);
+
+        yield* setPlanOfferedModels({
+          userId,
+          provider: PROVIDER_KEY_PROVIDER.GOOGLE,
+          kind,
+          models: ["gemini-4-hydrogen"],
+          savedBy: plan.createdAt,
+          subscriptionId: plan.id,
+        });
+
+        const turn = yield* nextTurnPayerOf(
+          userId,
+          workspaceId,
+          MODEL_PROVIDER.GOOGLE,
+          KEY_REACH.CLOUD,
+          API_KEY_LOOKUP.ACCOUNT_THEN_WORKSPACE,
+          "google/gemini-4-neon",
+        ).pipe(
+          Effect.provideService(HostedEnvironment, RIG_ENVIRONMENT),
+          Effect.provide(recordingHttpClient(() => jsonResponse({})).layer),
+        );
+
+        assert.deepEqual(turn, {
+          payer: AGENT_PAYER.GEMINI_SUBSCRIPTION,
+          subscriptionId: plan.id,
+        });
+      }),
+  );
 });
 
 const REFUSED_AT = Date.UTC(2026, 11, 3, 15, 40);
@@ -1350,6 +1441,7 @@ it.layer(SUITE)("a limit on an Anthropic account with a gateway key", (it) => {
             MODEL_PROVIDER.ANTHROPIC,
             limited,
             API_KEY_LOOKUP.ACCOUNT_THEN_WORKSPACE,
+            HARNESS[CONVERSATION_RUNTIME.CLAUDE_CODE].model,
           ).pipe(Effect.provideService(HostedEnvironment, RIG_ENVIRONMENT));
 
         yield* savedGateway("http://192.168.1.20:8317");
@@ -1617,6 +1709,7 @@ it.layer(SUITE)("an admin's agent on a Preview", (it) => {
           organizationId: workspaceId,
           deviceId: null,
           machine: AGENT_MACHINE.VERCEL,
+          model: HARNESS[CONVERSATION_RUNTIME.CLAUDE_CODE].model,
         };
 
         const paidOn = (environment: typeof RIG_ENVIRONMENT) =>
@@ -1762,6 +1855,7 @@ const paidOnDeployment = (
       organizationId: workspaceId,
       deviceId: null,
       machine: AGENT_MACHINE.VERCEL,
+      model: HARNESS[harness].model,
     };
 
     const choice = yield* Effect.result(

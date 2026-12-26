@@ -30,6 +30,7 @@ import {
   withNativeProjection,
 } from "@repo/database/models/native-projection-store";
 import {
+  setPlanOfferedModels,
   setPlanStatus,
   setPlanUsage,
   setPlanUsageWindows,
@@ -667,6 +668,22 @@ function landWrite(
         credentialSavedBy(applying.launchedAt, undefined, now),
       );
     }
+
+    case NATIVE_WRITE.PLAN_MODELS_READ: {
+      const { subscriptionId } = applying;
+      const row = applying.payer === undefined ? undefined : PLAN_ROW[applying.payer];
+
+      if (row === undefined || subscriptionId === undefined) return Effect.void;
+
+      return setPlanOfferedModels({
+        userId: target.userId,
+        provider: row.provider,
+        kind: row.kind,
+        models: write.models,
+        savedBy: credentialSavedBy(applying.launchedAt, undefined, now),
+        subscriptionId,
+      });
+    }
   }
 }
 
@@ -814,6 +831,7 @@ function roomAfterLimitOf(applying: Applying, loginResetsAt: number | undefined)
       provider,
       applying.subscriptionId,
       lookup,
+      applying.model,
     );
 
     if (moved !== undefined) return { moved } satisfies AfterLimit;
@@ -825,6 +843,7 @@ function roomAfterLimitOf(applying: Applying, loginResetsAt: number | undefined)
         provider,
         applying.subscriptionId,
         lookup,
+        applying.model,
       ),
     } satisfies AfterLimit;
   });

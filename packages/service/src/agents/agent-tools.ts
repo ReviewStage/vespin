@@ -1868,6 +1868,13 @@ function unrunnableRefusal(
   offered: readonly OfferedModel[],
   lead = "Not started",
 ): string {
+  if (model.credentials?.includes(PROVIDER_KEY_KIND.GEMINI_PLAN) === true) {
+    return (
+      `${lead}: ${model.name} is not offered by the Gemini plan that pays for your ` +
+      `${harnessNameOf(model.provider)} agents. ${offeredChoicesWords(offered)}`
+    );
+  }
+
   const runs = (model.credentials ?? [])
     .map((kind) => credentialWords(model.provider, kind))
     .join(" or ");
@@ -3724,7 +3731,7 @@ const modelsListed = (
         name: modelLabel(model.id, offered),
         efforts: [...model.efforts],
         contextWindows: contextWindowsListed(model.contextWindows),
-        payers: [...modelPayerKinds(model, payers.get(model.provider) ?? [])],
+        payers: [...modelPayerKinds(model, payers.get(model.provider))],
       })),
       default: {
         model: defaultChoice.model,

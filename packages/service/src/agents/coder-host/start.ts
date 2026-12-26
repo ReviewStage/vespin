@@ -169,7 +169,7 @@ import {
   macProvidersOf,
   markedRunnable,
   modelRuntimeOf,
-  type PayerKind,
+  type ProviderPayers,
   placedRuntimeChoice,
   providerPayerKinds,
 } from "./agent-runtime-choice.js";
@@ -274,7 +274,7 @@ export const accountModelPayers = /* @__PURE__ */ Effect.fnUntraced(function* (
 ): Effect.fn.Return<
   {
     readonly choices: AccountModelChoices;
-    readonly payers: ReadonlyMap<ModelProvider, readonly PayerKind[]>;
+    readonly payers: ReadonlyMap<ModelProvider, ProviderPayers>;
   },
   HostedRefusal,
   DatabaseServices | ModelCatalog
