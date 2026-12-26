@@ -137,7 +137,7 @@ import { renameWrite } from "../rename-write.js";
 import { ResetCreditCard, useResetCreditOffer } from "../reset-credit.js";
 import { useOpenLink } from "../tasks/use-open-link.js";
 import { useWorkingToast } from "../toast.js";
-import { SettingsRowUsage, type UsageMeterRow } from "../usage-meters.js";
+import { SettingsRowUsage, SettingsRowUsageSkeleton, type UsageMeterRow } from "../usage-meters.js";
 import { useAnnounceShown } from "../use-announce-shown.js";
 import { selectWorkspaces, useAppStateSlice } from "../use-app-state.js";
 import {
@@ -240,6 +240,14 @@ interface PlanLine {
   readonly ok: boolean;
   readonly usage?: PlanUsageMeters;
   readonly meter?: { readonly value: number; readonly tone: ProgressTone };
+}
+
+function usageNeverRead(plan: SubscriptionKeySummary): boolean {
+  return (
+    plan.usageHeardAt === undefined &&
+    plan.status !== PROVIDER_KEY_STATUS.LIMIT_REACHED &&
+    standing(plan)
+  );
 }
 
 function planLine(provider: PlanProvider, plan: SubscriptionKeySummary, now: number): PlanLine {
@@ -1184,6 +1192,17 @@ function PlanRow({
   };
 
   const readsUsage = readsPlanUsage(plan.kind);
+  const usageUnread = readsUsage && usageNeverRead(plan);
+  const readsFirstUsage = usageUnread && plan.sending !== true;
+
+  const usagePending =
+    usageUnread && (plan.sending === true || refresh.isIdle || refresh.isPending);
+
+  const { mutate: readUsage } = refresh;
+
+  useEffect(() => {
+    if (readsFirstUsage) readUsage({ subscriptionId: plan.id, workspaceId });
+  }, [readsFirstUsage, readUsage, plan.id, plan.addedAt, workspaceId]);
 
   const own: MenuEntry[] = [
     ...(readsUsage
@@ -1224,6 +1243,8 @@ function PlanRow({
                 heard={line.usage.updated}
                 alignWith={alignWith}
               />
+            ) : usagePending ? (
+              <SettingsRowUsageSkeleton alignWith={alignWith} />
             ) : line.meter === undefined ? null : (
               <SettingsRowMeter value={line.meter.value} tone={line.meter.tone} />
             )}

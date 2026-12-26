@@ -832,6 +832,91 @@ test("a connected provider in Settings keeps its usage in view and holds other w
   expect(document.querySelector('[role=menuitem][aria-label="Spare, Personal"]')).not.toBeNull();
 });
 
+test("a plan whose usage was never read holds its place with a skeleton until the read is heard or ends without one", async () => {
+  const plan = (id: string, position: number) => ({
+    provider: PROVIDER_KEY_PROVIDER.ANTHROPIC,
+    kind: PROVIDER_KEY_KIND.CLAUDE_SETUP_TOKEN,
+    id,
+    position,
+    label: id,
+    hint: "",
+    addedAt: 1,
+    status: PROVIDER_KEY_STATUS.UNVERIFIED,
+    statusAt: 1,
+  });
+
+  const heard = plan("Heard", 0);
+  const failed = plan("Failed", 1);
+
+  const down = { ...plan("Down", 2), status: PROVIDER_KEY_STATUS.INVALID };
+
+  const reads = new Map([
+    [heard.id, Promise.withResolvers<FakeActAnswer>()],
+    [failed.id, Promise.withResolvers<FakeActAnswer>()],
+  ]);
+
+  const asked: string[] = [];
+
+  fakeActs({
+    act: (request: AnyAct): Promise<FakeActAnswer> => {
+      if (request.kind !== ACT_KIND.PROVIDER_KEYS_REFRESH_USAGE)
+        return Promise.resolve({ status: FAKE_ANSWER.DONE, value: undefined });
+
+      const { subscriptionId } = request.payload;
+      asked.push(subscriptionId);
+
+      return (
+        reads.get(subscriptionId)?.promise ??
+        Promise.reject(new Error(`Unexpected usage read of ${subscriptionId}`))
+      );
+    },
+  });
+
+  const state = (subscriptions: NonNullable<ProviderKeysAnswer["subscriptions"]>) => ({
+    account: signedInAs(ACCOUNT).account,
+    [LIVE_READ.PROVIDER_KEYS]: {
+      [ACCOUNT.id]: inShown({ rows: { keys: [], subscriptions } }),
+    },
+  });
+
+  handState({}, state([heard, failed, down]));
+
+  const container = document.createElement("div");
+  document.body.append(container);
+  const root = createRoot(container);
+  roots.push(root);
+  act(() =>
+    root.render(
+      withQueryClient(inShownWorkspace(createElement(AgentAuthSection, { signedIn: true }))),
+    ),
+  );
+
+  const pending = () => container.querySelectorAll('[aria-busy="true"]');
+
+  await vi.waitFor(() => expect(pending()).toHaveLength(2));
+  expect(asked.toSorted()).toEqual([failed.id, heard.id]);
+
+  await act(async () => reads.get(failed.id)?.reject(new Error("unread")));
+  await vi.waitFor(() => expect(pending()).toHaveLength(1));
+
+  const answer = {
+    keys: [],
+    subscriptions: [
+      { ...heard, usageWindows: [{ usedPercent: 38, windowMins: 300 }], usageHeardAt: Date.now() },
+      failed,
+      down,
+    ],
+  };
+
+  await act(async () => {
+    writeExperiments({}, state(answer.subscriptions));
+    reads.get(heard.id)?.resolve({ status: FAKE_ANSWER.DONE, value: answer });
+  });
+  await vi.waitFor(() => expect(container.textContent).toContain("38%"));
+  expect(pending()).toHaveLength(0);
+  expect(asked).toHaveLength(2);
+});
+
 test("a refused key removal closes the question and shows its toast", async () => {
   const removal = Promise.withResolvers<FakeActAnswer>();
   const sent: AnyAct[] = [];
