@@ -14,8 +14,10 @@ import {
 } from "@repo/ui";
 import { GLYPH } from "@repo/ui/icons";
 import { useRef, useState } from "react";
+import { AskMachine } from "./ask-machine.js";
 import { AskNoteField, useAskNote } from "./ask-note.js";
 import { AskTimeLeft } from "./ask-time-left.js";
+import type { NamedMachine } from "./tasks/on-machine.js";
 
 const TITLE = "Run on this Mac?";
 
@@ -53,7 +55,7 @@ export function CommandAsk({
   noteMaxLength,
   onExited,
   copy,
-  machineName,
+  machine,
 }: {
   open: boolean;
   command: string;
@@ -64,7 +66,7 @@ export function CommandAsk({
   noteMaxLength: number;
   onExited?: (() => void) | undefined;
   copy: (text: string) => Promise<void>;
-  machineName?: string | undefined;
+  machine?: NamedMachine | undefined;
 }): React.JSX.Element {
   const deny = useRef<HTMLButtonElement | null>(null);
   const note = useAskNote();
@@ -77,8 +79,16 @@ export function CommandAsk({
       open={open}
       role={DIALOG_ROLE.ALERT_DIALOG}
       size={DIALOG_SIZE.WIDE}
-      title={machineName === undefined ? TITLE : `Run on ${machineName}?`}
-      titleReplayMasked={machineName !== undefined}
+      title={
+        machine === undefined ? (
+          TITLE
+        ) : (
+          <>
+            Run on <AskMachine machine={machine} />?
+          </>
+        )
+      }
+      titleReplayMasked={machine !== undefined}
       subtitle={SUBTITLE}
       initialFocus={deny}
       onDismiss={() => onDeny(undefined)}
@@ -113,7 +123,7 @@ export function CommandAsk({
       <ChoiceList
         legend="How often to allow"
         look={CHOICE_LOOK.MARKED}
-        options={scopeOptions(machineName)}
+        options={scopeOptions(machine?.name)}
         value={scope}
         onChange={setScope}
       />

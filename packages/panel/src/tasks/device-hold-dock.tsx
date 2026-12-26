@@ -3,7 +3,7 @@ import { BANNER_LOOK, Banner, BUTTON_SIZE, BUTTON_VARIANT, Button, STATUS_TONE }
 import { GLYPH } from "@repo/ui/icons";
 import { ReplayPrivate } from "@repo/ui/session-replay-marks";
 import { COMPOSER_DOCK_CLASS } from "./agent-composer.js";
-import { OnMachine } from "./transcript-blocks.js";
+import { OnMachine } from "./on-machine.js";
 
 const UNNAMED_DEVICE = "Mac";
 

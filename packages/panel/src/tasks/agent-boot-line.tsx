@@ -19,7 +19,7 @@ import { useMutation } from "@tanstack/react-query";
 import type { ComponentProps, ReactNode } from "react";
 import { pressMutation } from "../act-mutations.js";
 import { useAnnounceShown } from "../use-announce-shown.js";
-import { OnMachine } from "./transcript-blocks.js";
+import { OnMachine } from "./on-machine.js";
 import { WorkingLine } from "./working-time.js";
 
 export const BOOT_LINE = {

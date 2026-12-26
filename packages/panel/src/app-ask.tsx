@@ -16,8 +16,10 @@ import {
   Text,
 } from "@repo/ui";
 import { useRef, useState } from "react";
+import { AskMachine } from "./ask-machine.js";
 import { AskNoteField, useAskNote } from "./ask-note.js";
 import { AskTimeLeft } from "./ask-time-left.js";
+import type { NamedMachine } from "./tasks/on-machine.js";
 
 const SUBTITLE = "An agent wants to see and control an app.";
 
@@ -56,7 +58,7 @@ export function AppAsk({
   expiresAt,
   noteMaxLength,
   onExited,
-  machineName,
+  machine,
 }: {
   open: boolean;
   app: AskedApp;
@@ -66,7 +68,7 @@ export function AppAsk({
   expiresAt: number;
   noteMaxLength: number;
   onExited?: (() => void) | undefined;
-  machineName?: string | undefined;
+  machine?: NamedMachine | undefined;
 }): React.JSX.Element {
   const deny = useRef<HTMLButtonElement | null>(null);
   const note = useAskNote();
@@ -81,11 +83,15 @@ export function AppAsk({
       size={DIALOG_SIZE.WIDE}
       title={`Let agents use ${app.name}?`}
       subtitle={
-        machineName === undefined
-          ? SUBTITLE
-          : `An agent wants to see and control an app on ${machineName}.`
+        machine === undefined ? (
+          SUBTITLE
+        ) : (
+          <>
+            An agent wants to see and control an app on <AskMachine machine={machine} />.
+          </>
+        )
       }
-      subtitleReplayMasked={machineName !== undefined}
+      subtitleReplayMasked={machine !== undefined}
       initialFocus={deny}
       onDismiss={() => onDeny(undefined)}
       onExited={onExited}

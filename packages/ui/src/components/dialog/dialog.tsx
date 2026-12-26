@@ -66,8 +66,8 @@ export type DialogSize = (typeof DIALOG_SIZE)[keyof typeof DIALOG_SIZE];
 
 type DialogName =
   | {
-      title: string;
-      subtitle?: string | undefined;
+      title: ReactNode;
+      subtitle?: ReactNode;
       closeLabel?: string | undefined;
       labelledBy?: undefined;
     }
@@ -111,7 +111,7 @@ const CARD_LOOK = [
 ].join(" ");
 
 const MIDDLE =
-  "flex min-h-0 flex-1 flex-col gap-[inherit] overflow-x-hidden overflow-y-auto overscroll-contain [--ui-focus-ring-offset:var(--ui-focus-ring-inset)] data-[size=media]:contents data-[size=window]:contents data-[size=sheet]:contents data-[size=sections]:contents data-[size=history]:contents data-[size=composer]:overflow-visible data-[size=page-sheet]:justify-end data-[size=page-sheet]:overflow-visible data-[size=split]:flex-[0_1_auto] data-[size=split]:h-dialog-split-height data-[size=split]:overflow-hidden data-[size=split]:-mx-px data-[size=split]:px-px room-narrow:data-[size=split]:flex-1 room-narrow:data-[size=split]:h-auto room-narrow:data-[size=split]:overflow-y-auto";
+  "-m-ring-reach flex min-h-0 flex-1 flex-col gap-[inherit] p-ring-reach overflow-x-hidden overflow-y-auto overscroll-contain [--ui-focus-ring-offset:var(--ui-focus-ring-inset)] data-[size=media]:contents data-[size=window]:contents data-[size=sheet]:contents data-[size=sections]:contents data-[size=history]:contents data-[size=composer]:overflow-visible data-[size=page-sheet]:justify-end data-[size=page-sheet]:overflow-visible data-[size=split]:flex-[0_1_auto] data-[size=split]:h-dialog-split-height data-[size=split]:overflow-hidden data-[size=split]:-mx-px data-[size=split]:my-0 data-[size=split]:px-px data-[size=split]:py-0 room-narrow:data-[size=split]:flex-1 room-narrow:data-[size=split]:h-auto room-narrow:data-[size=split]:overflow-y-auto";
 
 const COLUMNS =
   "ui-dialog-columns grid min-h-0 flex-1 grid-cols-dialog-split grid-rows-[minmax(0,1fr)] gap-section-gap room-narrow:flex-none room-narrow:grid-cols-1 room-narrow:grid-rows-none";
@@ -171,8 +171,8 @@ function DialogHead({
 }: {
   titleId: string;
   subtitleId: string;
-  title: string;
-  subtitle: string | undefined;
+  title: ReactNode;
+  subtitle: ReactNode;
   closeLabel: string | undefined;
   titleReplayMasked: boolean;
   subtitleReplayMasked: boolean;
@@ -213,7 +213,7 @@ function PageSheetHead({
   onClose,
 }: {
   titleId: string;
-  title: string;
+  title: ReactNode;
   closeLabel: string | undefined;
   titleReplayMasked: boolean;
   onClose: () => void;
