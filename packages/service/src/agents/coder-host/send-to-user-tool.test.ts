@@ -1691,9 +1691,9 @@ it.layer(Layer.merge(getTestDB(), blobs.layer))("chat_send's asks", (it) => {
       }),
   );
 
-  it.effect(
-    "an ask in a thread one member started goes to the member whose reply there is the turn's only cause",
-    () =>
+  it.effect.each([{ via: "directly" }, { via: "through a worker's relay" }])(
+    "an ask in a thread one member started goes to the member whose reply there is the turn's only cause, $via",
+    ({ via }) =>
       Effect.gen(function* () {
         const manager = yield* openManager;
         const replier = yield* openGithubUser();
@@ -1701,9 +1701,26 @@ it.layer(Layer.merge(getTestDB(), blobs.layer))("chat_send's asks", (it) => {
         const target = { userId: manager.userId, conversationId: manager.conversationId };
         const rootId = "a1a1a1a1";
         const replyId = "b2b2b2b2";
+        const relayed = via !== "directly";
         yield* takeChatLine(manager, { member: manager.userId, chatId: rootId, turnId: null });
         const turnId = yield* openRunningTurn(target, []);
-        yield* takeChatLine(manager, { member: replier, chatId: replyId, turnId });
+        yield* takeChatLine(manager, {
+          member: replier,
+          chatId: replyId,
+          turnId: relayed ? null : turnId,
+        });
+
+        if (relayed) {
+          const worker = yield* openAgentOnOwnTask(manager.userId, manager.organizationId);
+
+          const originId = yield* recordOrigin({
+            source: { kind: ORIGIN_KIND.MEMBER_MESSAGE, managerId: manager.id, chatId: replyId },
+            requesterUserId: replier,
+          });
+
+          yield* takeRelayedLine(target, { sender: worker, turnId, origins: [originId] });
+        }
+
         yield* Database.use((db) =>
           db
             .update(inboxMessage)
