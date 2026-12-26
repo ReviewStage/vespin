@@ -26,9 +26,11 @@ export const pullRequestChangesRead = (
     const commits = yield* readCommits(bearer, subject.repository, whole, files.files);
 
     return {
+      repository: subject.repository,
       url: pullRequest.url,
       ...commits,
       ...files,
+      files: files.files.map((file) => ({ ...file, repository: subject.repository })),
       ...people,
       ...(subject.author === null ? undefined : { writtenAs: subject.author }),
     };

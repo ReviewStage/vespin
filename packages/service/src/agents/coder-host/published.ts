@@ -160,7 +160,7 @@ function nothing(agent: Agent): Published {
   };
 }
 
-const repositoryPullRequestReach = /* @__PURE__ */ Effect.fnUntraced(function* (
+export const repositoryPullRequestReach = /* @__PURE__ */ Effect.fnUntraced(function* (
   userId: string,
   agent: Agent,
   repository: string,

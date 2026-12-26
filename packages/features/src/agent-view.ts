@@ -1174,7 +1174,7 @@ export const managerChatThreadParamsSchema = EffectSchema.Struct({
   root: EffectSchema.NonEmptyString,
 });
 
-export const agentPageAnswerViewSchema = answerView(agentsContract.read);
+export const agentPageAnswerViewSchema = EffectSchema.toType(answerView(agentsContract.read));
 
 export type AgentPageAnswerView = typeof agentPageAnswerViewSchema.Type;
 

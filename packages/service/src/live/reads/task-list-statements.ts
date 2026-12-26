@@ -2,6 +2,7 @@ import { queryBuilder } from "@repo/database/core/query";
 import { joinedAgentScope } from "@repo/database/core/scope";
 import { memberQueries, type ScopedQueries } from "@repo/database/core/scoped-db";
 import { milestonesOfAgent } from "@repo/database/models/agent-milestones";
+import { REPOSITORIES_OF_AGENT } from "@repo/database/models/agent-repositories";
 import { sandboxRecordedFor } from "@repo/database/models/agent-sandboxes";
 import {
   AGENT_BRIEF_OF_ROW,
@@ -303,6 +304,7 @@ export function agentsStatement(
         isPrivate: MANAGER_IS_PRIVATE,
         brief: AGENT_BRIEF_OF_ROW,
         repository: PRIMARY_REPOSITORY,
+        repositories: REPOSITORIES_OF_AGENT,
         sandboxVcpus: SANDBOX_VCPUS_OF_AGENT,
         starterId: agentTable.userId,
         starterName: outerJoined(starter.name),

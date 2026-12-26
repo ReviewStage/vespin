@@ -1897,13 +1897,15 @@ const updateAgentPublishedReadForgotten = SqlSchema.void({
 
 const PULL_REQUESTS_NEWEST_FIRST = sql`order by ${agentPullRequest.createdAt} desc, ${agentPullRequest.number} desc`;
 
+const LISTED_PULL_REQUEST = sql`${agentPullRequest.pullRequest} || jsonb_build_object('repository', ${agentPullRequest.repository})`;
+
 const PULL_REQUESTS_OF_AGENT = sql<
   readonly AgentPullRequest[]
->`(select coalesce(jsonb_agg(${agentPullRequest.pullRequest} ${PULL_REQUESTS_NEWEST_FIRST}), '[]'::jsonb) from ${agentPullRequest} where ${agentPullRequest.agentId} = ${agentTable.id})`;
+>`(select coalesce(jsonb_agg(${LISTED_PULL_REQUEST} ${PULL_REQUESTS_NEWEST_FIRST}), '[]'::jsonb) from ${agentPullRequest} where ${agentPullRequest.agentId} = ${agentTable.id})`;
 
 export const PULL_REQUEST_ARRAY_OF_AGENT = sql<
   readonly AgentPullRequest[]
->`array(select ${agentPullRequest.pullRequest} from ${agentPullRequest} where ${agentPullRequest.agentId} = ${agentTable.id} ${PULL_REQUESTS_NEWEST_FIRST})`;
+>`array(select ${LISTED_PULL_REQUEST} from ${agentPullRequest} where ${agentPullRequest.agentId} = ${agentTable.id} ${PULL_REQUESTS_NEWEST_FIRST})`;
 
 export function pullRequestOfBranch(
   agentId: SQLWrapper,

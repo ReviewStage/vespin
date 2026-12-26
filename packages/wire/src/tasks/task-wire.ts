@@ -12,7 +12,11 @@ import { CHECK_SUMMARY, PULL_REQUEST_STATE } from "../agents/pull-request-state.
 import { countedNumber } from "../counted-number.js";
 import { githubRepositoryFullNameSchema } from "../github-repository.js";
 import { WireValueSchema } from "../json.js";
-import { literalsReadingUnknown, optionalReadingUnknown } from "../lenient-read.js";
+import {
+  literalsReadingUnknown,
+  nullWhereAbsent,
+  optionalReadingUnknown,
+} from "../lenient-read.js";
 import { memberRefSchema } from "../member-ref.js";
 import { pinPositionSchema } from "../pin-position.js";
 import { taskFollowerSchema } from "../task-follower.js";
@@ -416,7 +420,7 @@ const taskSummaryFields = {
   name: trimmedText(TASK_BOUNDS.MAX_NAME_CHARS),
   createdAt: countedNumber,
   updatedAt: countedNumber,
-  repository: repositoryChoiceSchema,
+  repository: nullWhereAbsent(repositoryChoiceSchema),
   pinnedAt: EffectSchema.optionalKey(countedNumber),
   pinPosition: EffectSchema.optionalKey(EffectSchema.String),
   readThrough: EffectSchema.optionalKey(countedNumber),
