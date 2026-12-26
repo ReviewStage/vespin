@@ -1,6 +1,5 @@
 // @vitest-environment jsdom
 
-import { ALWAYS_ALLOW } from "@repo/features/agent-approval-model";
 import {
   AGENT_PERMISSION_MODE,
   APPROVAL_ANSWER,
@@ -13,14 +12,18 @@ import {
   type AgentSummary,
 } from "@repo/features/agent-wire";
 import { REPLAY_PRIVATE } from "@repo/ui/session-replay-marks";
-import { act, createElement } from "react";
+import { act, createElement, type ReactNode } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, expect, test } from "vitest";
 import { withQueryClient } from "../testing/copy-feedback.js";
 import { agentsControl } from "../testing/tasks-control.js";
-import type { AgentModeControl } from "./agent-approvals.js";
+import {
+  type AgentModeControl,
+  ApprovalsProvider,
+  type ApprovalView,
+  useCallHeld,
+} from "./agent-approvals.js";
 import { useAgentBox } from "./agent-box.js";
-import { ApprovalConfirmation } from "./approval-actions.js";
 
 const roots: Root[] = [];
 
@@ -68,22 +71,48 @@ test("a Manager's composer offers no permission mode, even one stored asking, wh
   expect(coder?.mode).toBe(AGENT_PERMISSION_MODE.ASK);
 });
 
-test("a waiting approval is a named card that masks what the agent wrote and answers on a press", () => {
+function HeldCallProbe(): ReactNode {
+  const held = useCallHeld("call");
+
+  return createElement("div", null, held?.status, held?.confirmation);
+}
+
+test("a waiting approval is a named card that masks what the agent wrote, answers on a press, and goes once answered", () => {
   const answers: ApprovalAnswer[] = [];
+
+  const ask: ApprovalView = {
+    approval: {
+      id: "3f1c2b4a-5d6e-4f70-8a9b-0c1d2e3f4a5b",
+      toolUseId: "call",
+      toolName: "Bash",
+      title: "Run a command",
+      description: "Runs Ada's tests",
+      input: { command: "ada-cli test" },
+      askedAt: 1,
+      commandPrefix: ["ada-cli"],
+    },
+    answering: undefined,
+    settled: undefined,
+    error: undefined,
+    onAnswer: (answer) => answers.push(answer),
+  };
+
   const root = createRoot(document.body.appendChild(document.createElement("div")));
   roots.push(root);
-  act(() =>
-    root.render(
-      createElement(ApprovalConfirmation, {
-        about: "Runs Ada's tests",
-        command: "ada-cli *",
-        offer: ALWAYS_ALLOW.AGENT,
-        note: () => "Why not?",
-        onAnswer: (answer) => answers.push(answer),
-      }),
-    ),
-  );
 
+  const draw = (view: ApprovalView) =>
+    act(() =>
+      root.render(
+        withQueryClient(
+          createElement(ApprovalsProvider, {
+            asks: [view],
+            children: createElement(HeldCallProbe),
+          }),
+        ),
+      ),
+    );
+
+  draw(ask);
   const card = document.querySelector("section");
   const name = document.getElementById(card?.getAttribute("aria-labelledby") ?? "");
   expect(name?.textContent).toBe("Waiting for approval");
@@ -99,10 +128,15 @@ test("a waiting approval is a named card that masks what the agent wrote and ans
   act(() => buttons[1]?.click());
   expect(answers).toEqual([APPROVAL_ANSWER.ALLOW, APPROVAL_ANSWER.ALLOW_FOR_AGENT]);
 
-  for (const masked of document.querySelectorAll(`.${REPLAY_PRIVATE}`)) masked.remove();
-  expect(document.body.textContent).not.toMatch(/ada/iu);
+  const recorded = document.body.cloneNode(true);
 
-  act(() => buttons[0]?.click());
-  expect(card?.textContent).toContain("Why not?");
-  expect(card?.querySelector("button")).toBeNull();
+  if (!(recorded instanceof HTMLElement)) throw new Error("The body cloned as no element.");
+  expect(recorded.textContent).toContain("Runs Ada's tests");
+
+  for (const masked of recorded.querySelectorAll(`.${REPLAY_PRIVATE}`)) masked.remove();
+  expect(recorded.textContent).not.toMatch(/ada/iu);
+
+  draw({ ...ask, settled: "Allowed" });
+  expect(document.querySelector("section")).toBeNull();
+  expect(document.body.textContent).toBe("Allowed");
 });
