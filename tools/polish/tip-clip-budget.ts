@@ -7,15 +7,6 @@ import type { TipRecipe } from "./tip-recipes.ts";
 
 export const TIP_CLIPS_DIR = path.join(REPOSITORY_ROOT, "artifacts", "tip-clips");
 
-export const TIP_CLIPS_LEGACY_DIR = path.join(
-  REPOSITORY_ROOT,
-  "packages",
-  "panel",
-  "src",
-  "tips",
-  "clips",
-);
-
 export const TIP_CLIP = {
   WIDTH: 480,
   HEIGHT: 300,
@@ -104,19 +95,10 @@ export function tipClipManifestProblems(
   recipes: readonly TipRecipe[],
   clips: Readonly<Partial<Record<string, ThemedTipClip>>>,
   cdnPrefix: string,
-  legacyDir: string,
 ): readonly string[] {
   const problems = recipeProblems(recipes);
   const escapedPrefix = escapeRegExp(cdnPrefix);
   const expected = new Set<string>();
-
-  if (existsSync(legacyDir)) {
-    for (const file of readdirSync(legacyDir)) {
-      problems.push(
-        `${path.relative(REPOSITORY_ROOT, path.join(legacyDir, file))} must not be committed; upload tip clips with \`pnpm tips:clips --upload\``,
-      );
-    }
-  }
 
   for (const recipe of recipes) {
     expected.add(recipe.id);

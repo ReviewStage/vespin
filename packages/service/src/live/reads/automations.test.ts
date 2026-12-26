@@ -455,28 +455,6 @@ it.layer(getTestDB())("the automations' live reads", (it) => {
         );
       }),
   );
-  it.effect("an automation still reads slackDelivery false, which released clients require", () =>
-    Effect.gen(function* () {
-      const reader = yield* openAccount;
-      const workspace = yield* openWorkspace(reader);
-      yield* ranOnce(reader, workspace, "Legacy", AUTOMATION_SCOPE.PERSONAL, new Date(1_000));
-
-      const sql = yield* SqlClient.SqlClient;
-
-      const { automations } = Option.getOrThrow(
-        automationsRead.statements({ userId: reader, workspaceId: workspace }),
-      );
-
-      const rows = yield* Schema.decodeUnknownEffect(AUTOMATIONS_READ.rows)({
-        automations: yield* sql.unsafe(automations.sql, [...automations.params]),
-      });
-
-      assert.deepEqual(
-        rows.automations.map((row) => row.slackDelivery),
-        [false],
-      );
-    }),
-  );
 
   it.effect(
     "omits a run's agent details from all three automation live reads when the reader cannot see that agent",

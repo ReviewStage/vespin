@@ -51,9 +51,7 @@ describe("tipClipProblems", () => {
 });
 
 describe("tipClipManifestProblems", () => {
-  test("passes a valid CDN manifest with no committed binaries", async (t) => {
-    const legacyDir = path.join(await temporaryDirectory(t, "tip-clips-legacy"), "absent");
-
+  test("passes a valid CDN manifest", () => {
     expect(
       tipClipManifestProblems(
         [RECIPE],
@@ -70,15 +68,11 @@ describe("tipClipManifestProblems", () => {
           },
         },
         CDN_PREFIX,
-        legacyDir,
       ),
     ).toEqual([]);
   });
 
-  test("flags committed binaries, invalid CDN URLs, and stray manifest entries", async (t) => {
-    const legacyDir = await temporaryDirectory(t, "tip-clips-legacy");
-    write(legacyDir, "sample.light.mp4", 1);
-
+  test("flags invalid CDN URLs and stray manifest entries", () => {
     const problems = tipClipManifestProblems(
       [RECIPE],
       {
@@ -104,12 +98,10 @@ describe("tipClipManifestProblems", () => {
         },
       },
       CDN_PREFIX,
-      legacyDir,
     );
 
-    expect(problems).toHaveLength(3);
-    expect(problems[0]).toContain("sample.light.mp4 must not be committed");
-    expect(problems[1]).toContain('tip "sample" (light) src is not a content-hashed CDN URL');
-    expect(problems[2]).toContain('tip "gone" in packages/panel/src/tips/tip-clips.ts');
+    expect(problems).toHaveLength(2);
+    expect(problems[0]).toContain('tip "sample" (light) src is not a content-hashed CDN URL');
+    expect(problems[1]).toContain('tip "gone" in packages/panel/src/tips/tip-clips.ts');
   });
 });

@@ -484,7 +484,6 @@ const { values } = parseArgs({
   options: {
     build: { type: "string", multiple: true },
     scene: { type: "string", multiple: true },
-    setup: { type: "string", multiple: true },
     once: { type: "string", multiple: true },
     before: { type: "string", multiple: true },
     press: { type: "string", multiple: true },
@@ -527,13 +526,6 @@ const builds = values.build.map((flag) => {
 
   return { label, base: value };
 });
-
-if (values.setup !== undefined) {
-  say(
-    "--setup is gone: --once runs a script once as the page stands, --before runs one before every step.",
-  );
-  process.exit(1);
-}
 
 const onces = byLabel(values.once, "once");
 const befores = byLabel(values.before, "before");
