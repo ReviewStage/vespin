@@ -46,6 +46,8 @@ const DockInset = createContext<number | undefined>(undefined);
 
 const DockMeasure = createContext<((room: number) => void) | undefined>(undefined);
 
+const DockBarMeasure = createContext<((height: number) => void) | undefined>(undefined);
+
 const ABOVE_GAP = SPACE.S2;
 
 export const BAR_EDGE = SPACE_OFF_GRID.S0_5;
@@ -259,6 +261,8 @@ export function GlassBar({
   readonly motion?: readonly ModifierConfig[];
   readonly heads?: boolean;
 }) {
+  const measureBar = useContext(DockBarMeasure);
+
   const glass = [
     frame({ maxWidth: Number.POSITIVE_INFINITY, alignment: "leading" }),
     padding({ all: BAR_EDGE }),
@@ -280,7 +284,14 @@ export function GlassBar({
     );
 
   const bar = (
-    <VStack alignment="leading" spacing={0} modifiers={[padding({ horizontal: BAR_MARGIN })]}>
+    <VStack
+      alignment="leading"
+      spacing={0}
+      modifiers={[
+        padding({ horizontal: BAR_MARGIN }),
+        ...(measureBar === undefined ? [] : [onGeometryChange(({ height }) => measureBar(height))]),
+      ]}
+    >
       {alone ? (
         row
       ) : (
@@ -340,6 +351,7 @@ function DockColumn({
 export function GlassDock({ children, bar }: DockProps) {
   const [overlap, setOverlap] = useState(0);
   const [inset, setInset] = useState<number | undefined>(undefined);
+  const [barHeight, setBarHeight] = useState(0);
   const hasBar = bar !== null && bar !== undefined && bar !== false && bar !== true;
   const kind = isValidElement(bar) ? bar.type : undefined;
 
@@ -362,6 +374,7 @@ export function GlassDock({ children, bar }: DockProps) {
     <DockLatestProvider>
       <KeyboardDockArea
         style={styles.dock}
+        dismissPadding={barHeight === 0 ? 0 : barHeight + SPACE_OFF_GRID.S2_5}
         onOverlap={(event) => {
           setOverlap(event.nativeEvent.overlap);
           setInset(event.nativeEvent.inset);
@@ -374,7 +387,9 @@ export function GlassDock({ children, bar }: DockProps) {
         </DockKeyboard>
         <View style={styles.docked} collapsable={false}>
           <DockInset value={inset}>
-            <DockColumn bar={bar} onRoom={measure} />
+            <DockBarMeasure value={setBarHeight}>
+              <DockColumn bar={bar} onRoom={measure} />
+            </DockBarMeasure>
           </DockInset>
         </View>
       </KeyboardDockArea>
