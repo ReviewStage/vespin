@@ -28,6 +28,7 @@ type Difference = typeof DifferenceSchema.Type;
 
 const ParitySchema = Schema.Struct({
   generated: Schema.Record(Schema.String, DifferenceSchema),
+  needsMoreOperations: Schema.Record(Schema.String, Schema.Array(Schema.String)),
   handWritten: Schema.Struct({
     drivesAMachine: Schema.Array(Schema.String),
     sharesAnOperation: Schema.Record(Schema.String, Schema.String),
@@ -124,15 +125,24 @@ describe("the agent tools generated from the operation table", () => {
     );
 
     if (UPDATE_FIXTURES) {
-      await writeFile(
-        PARITY_FILE,
-        `${JSON.stringify({ generated, handWritten: recorded.handWritten }, undefined, 2)}\n`,
-      );
+      await writeFile(PARITY_FILE, `${JSON.stringify({ ...recorded, generated }, undefined, 2)}\n`);
 
       return;
     }
 
     expect(generated).toEqual(recorded.generated);
+  });
+
+  it("name the further operations a generated tool's work needs", async () => {
+    const { needsMoreOperations } = readParity(await readFile(PARITY_FILE, "utf8"));
+    const operations = new Set<string>(Object.keys(hostedOperations));
+
+    expect(Object.keys(needsMoreOperations).filter((tool) => !GENERATED.has(tool))).toEqual([]);
+    expect(
+      Object.values(needsMoreOperations)
+        .flat()
+        .filter((name) => !operations.has(name)),
+    ).toEqual([]);
   });
 
   it("leave every other served tool listed once as hand-written", async () => {

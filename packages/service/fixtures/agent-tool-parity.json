@@ -561,6 +561,27 @@
       ]
     }
   },
+  "needsMoreOperations": {
+    "inbox_list_threads": [
+      "inbox.task"
+    ],
+    "read_page": [
+      "taskFiles.newestPage"
+    ],
+    "read_agent": [
+      "messages.agent"
+    ],
+    "update_task": [
+      "tasks.relation",
+      "taskSections.write"
+    ],
+    "save_automation": [
+      "automations.change"
+    ],
+    "edit_sandbox_setup": [
+      "workspaceSandboxSetup.putInstall"
+    ]
+  },
   "handWritten": {
     "drivesAMachine": [
       "look_at_picture",
