@@ -22,7 +22,6 @@ import { font } from "./font.js";
 import { BAR_GLASS } from "./glass-bar.js";
 import { InlineHost } from "./inline-host.js";
 import { useRowInset } from "./layout-margin.js";
-import { AGENT_TILE_LOOK } from "./mark-look.js";
 import { AgentTile } from "./marks.js";
 import { replayPrivate } from "./replay-private.js";
 import { Text } from "./text.js";
@@ -121,14 +120,7 @@ export function RecipientField(props: RecipientFieldProps) {
           {picked === undefined ? null : (
             <Chip
               label={picked.name}
-              mark={
-                <AgentTile
-                  face={picked.face}
-                  harness={picked.harness}
-                  size={MARK_SIZE.LEAD}
-                  look={AGENT_TILE_LOOK.BARE}
-                />
-              }
+              mark={<AgentTile face={picked.face} harness={picked.harness} size={MARK_SIZE.LEAD} />}
               onPress={onUnpick}
             />
           )}

@@ -161,6 +161,21 @@ const PREVIEW_LOOK: PreviewLook = {
 };
 
 describe("suggestionMark and nativePillLook", () => {
+  it("draws an agent's mark with nothing behind it", () => {
+    expect(
+      suggestionMark(
+        GLYPH.AGENT,
+        { kind: CHIP_MARK.HARNESS, harness: MODEL_PROVIDER.ANTHROPIC },
+        PREVIEW_LOOK,
+      ),
+    ).toEqual({
+      kind: "tile",
+      size: expect.any(Number),
+      ink: PREVIEW_LOOK.colors.TEXT,
+      mark: { asset: HARNESS_MARK_ASSET[MODEL_PROVIDER.ANTHROPIC], side: expect.any(Number) },
+    });
+  });
+
   it.each([
     [true, STATUS_TONE.COMPLETE],
     [false, STATUS_TONE.NEUTRAL],

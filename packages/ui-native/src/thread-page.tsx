@@ -101,7 +101,6 @@ import {
   PictureSetProvider,
 } from "./held-menu.js";
 import { HostedRoom, HostedViews } from "./hosted-views.js";
-import { AGENT_TILE_LOOK } from "./mark-look.js";
 import {
   MARKDOWN_LOOK,
   Markdown,
@@ -638,7 +637,6 @@ function WriterFace({
       face={writer.manager?.face}
       working={writer.manager?.working}
       size={size}
-      look={AGENT_TILE_LOOK.BARE}
     />
   ) : (
     <Avatar name={writer.name} id={writer.id} picture={writer.picture} size={size} />

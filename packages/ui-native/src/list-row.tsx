@@ -93,7 +93,6 @@ import {
 } from "./interactions.js";
 import { KIND_BADGE_HEARD, KindBadge, type KindBadgeKind } from "./kind-badge.js";
 import { type RowInset, useRowInset } from "./layout-margin.js";
-import { AGENT_TILE_LOOK } from "./mark-look.js";
 import {
   AgentTile,
   Avatar,
@@ -1255,14 +1254,7 @@ function LeadMark({ lead }: { readonly lead: RowLead }) {
 
   if (lead.agent === undefined) return <TaskStatusMark status={lead.status} />;
 
-  return (
-    <AgentTile
-      harness={lead.agent.harness}
-      face={lead.agent.face}
-      size={leadWidth}
-      look={AGENT_TILE_LOOK.BARE}
-    />
-  );
+  return <AgentTile harness={lead.agent.harness} face={lead.agent.face} size={leadWidth} />;
 }
 
 function GroupedLineGlyph({
@@ -1969,7 +1961,6 @@ export function TaskRow(props: TaskRowProps) {
               face={props.agent.face}
               size={lead}
               working={props.agent.working}
-              look={AGENT_TILE_LOOK.BARE}
             />
           )
         }
