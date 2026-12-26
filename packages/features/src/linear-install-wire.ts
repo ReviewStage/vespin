@@ -1,6 +1,5 @@
 export {
   type WorkspaceLinear,
-  type WorkspaceLinearOrganization,
   workspaceLinearAnswerSchema,
   workspaceLinearDisconnectRequestSchema,
   workspaceLinearRequestSchema,

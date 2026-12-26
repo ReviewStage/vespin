@@ -28,8 +28,6 @@ const workspaceSentryInstallationSchema = EffectSchema.Struct({
   account: EffectSchema.optionalKey(EffectSchema.String),
 });
 
-export type WorkspaceSentryInstallation = typeof workspaceSentryInstallationSchema.Type;
-
 export const workspaceSentryAnswerSchema = EffectSchema.Struct({
   configured: EffectSchema.Boolean,
   installations: EffectSchema.Array(workspaceSentryInstallationSchema),
