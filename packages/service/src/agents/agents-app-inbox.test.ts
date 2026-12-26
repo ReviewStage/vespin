@@ -28,7 +28,9 @@ import {
   writeManagerChatMessage,
 } from "@repo/database/models/manager-chat-messages";
 import { listManagerMembers } from "@repo/database/models/manager-member-store";
-import { removeProviderKey } from "@repo/database/models/provider-key-store";
+import { linkOrigins, recordOrigin } from "@repo/database/models/origins";
+import { parseKeyRing, sealProviderKey } from "@repo/database/models/provider-key-seal";
+import { removeProviderKey, saveProviderKey } from "@repo/database/models/provider-key-store";
 import { claimRuntimeSession } from "@repo/database/models/recorded-session";
 import {
   claimSlackThreadChatRoot,
@@ -39,10 +41,13 @@ import {
 import { saveDescriptionText } from "@repo/database/models/task-store";
 import { readAccountNames } from "@repo/database/models/workspace-store";
 import { storeWriter } from "@repo/database/models/writer";
+import { ORIGIN_KIND, ORIGIN_LINK_HOW, ORIGIN_SUBJECT } from "@repo/database/origin-vocabulary";
+import { accountProviderKey } from "@repo/database/schemas/account-provider-key";
 import { agentTable } from "@repo/database/schemas/agent";
 import { member, organization } from "@repo/database/schemas/auth";
 import { inboxItem } from "@repo/database/schemas/inbox";
 import { inboxMessage } from "@repo/database/schemas/inbox-message";
+import { turns } from "@repo/database/schemas/storage";
 import { SLACK_THREAD_ORIGIN } from "@repo/database/storage-vocabulary";
 import {
   DEVICE_LAYOUT,
@@ -50,8 +55,11 @@ import {
   joinWorkspace,
   madeChiefOfStaffInPlace,
   madeManagerInPlace,
+  openRunningTurn,
   openWorkspace,
   startTask,
+  type TestLineSender,
+  takeChatLine,
   updateTask,
 } from "@repo/database/testing";
 import { HOSTED_API_ERROR, HOSTED_SERVICE_PATH } from "@repo/features";
@@ -104,7 +112,11 @@ import { INTEGRATION_PROVIDER } from "@repo/features/integration-wire";
 import { MACHINE_COMMAND_MODE } from "@repo/features/machine-command-wire";
 import { MANAGER_CHAT_AUTHOR, managerChatEditAnswerSchema } from "@repo/features/manager-chat-live";
 import { AGENT_DEFAULT_CHOICE } from "@repo/features/models-wire";
-import { PROVIDER_KEY_KIND, PROVIDER_KEY_PROVIDER } from "@repo/features/provider-key-wire";
+import {
+  PROVIDER_KEY_KIND,
+  PROVIDER_KEY_PROVIDER,
+  PROVIDER_KEY_STATUS,
+} from "@repo/features/provider-key-wire";
 import { READ_MARK } from "@repo/features/read-mark";
 import {
   PROPOSAL_SETUP_KEY,
@@ -115,10 +127,16 @@ import {
 import { TASK_STATUS } from "@repo/features/task-wire";
 import { SETUP_RESULT } from "@repo/features/tool-call-model";
 import { WORKSPACE_ROLE } from "@repo/features/workspace-wire";
-import { APP_SETTING_SCHEMA, EXPERIMENT, SOUND_WHEN, WORKING_STYLE } from "@repo/settings";
+import {
+  APP_SETTING_SCHEMA,
+  EXPERIMENT,
+  SETTING_TIER,
+  SOUND_WHEN,
+  WORKING_STYLE,
+} from "@repo/settings";
 import { EXPERIMENT_ANCHOR, SETTINGS_SEARCH_ROW } from "@repo/settings/settings-anchors";
-import { THREAD_LINE_EVENT, type WireBoundaryInput, type WireValue } from "@repo/wire";
-import { noNetwork } from "@repo/wire/testing";
+import { THREAD_LINE_EVENT, TURN_STATUS, type WireBoundaryInput, type WireValue } from "@repo/wire";
+import { HTTP_STATUS, noNetwork, recordingHttpClient } from "@repo/wire/testing";
 import { and, eq } from "drizzle-orm";
 import {
   Cause,
@@ -129,6 +147,7 @@ import {
   Effect,
   Layer,
   Option,
+  Redacted,
   Result,
   Schema,
 } from "effect";
@@ -158,6 +177,7 @@ import {
 import { listIntegrationToolsAsMember } from "../member-mcp/integrations.js";
 import type { WebServices } from "../runtime.js";
 import { SlackBot, SlackBotFailure, type SlackWebApi, slackBotOver } from "../slack/slack-bot.js";
+import { AGENT_KEY_RING } from "../testing/agent-credentials.js";
 import { agentPaidBy } from "../testing/agent-payer.js";
 import {
   ACCOUNT_INBOX,
@@ -186,6 +206,7 @@ import {
   userTexts,
 } from "../testing/agents-app-support.js";
 import { openedPagePolicy, SANDBOXED_PAGE } from "../testing/content-policy.js";
+import { openGithubUser } from "../testing/github-app-fake.js";
 import {
   CONNECTOR_ASKED_NOTHING,
   firstIntegrationAccount,
@@ -213,6 +234,14 @@ const readSetting = Schema.decodeUnknownSync(
   Schema.Struct({
     setting: Schema.Struct({
       value: Schema.optionalKey(Schema.Union([Schema.String, Schema.Number, Schema.Boolean])),
+    }),
+  }),
+);
+
+const readPlans = Schema.decodeUnknownSync(
+  Schema.Struct({
+    setting: Schema.Struct({
+      value: Schema.Array(Schema.Record(Schema.String, Schema.Unknown)),
     }),
   }),
 );
@@ -3028,6 +3057,224 @@ it.layer(getTestDB())("the developer's inbox", (it) => {
         [SETUP_RESULT.CANT, SETUP_RESULT.CANT],
       );
     }),
+  );
+
+  it.effect(
+    "plan usage answers a Manager and a coding agent the member's own plans, refreshed where it can be, and nothing of their credentials",
+    () =>
+      Effect.gen(function* () {
+        const inbox = yield* openInbox();
+        const { owner } = inbox;
+        const agent = Option.getOrThrow(yield* readAgent(owner, inbox.agent.id));
+        const workspaceId = agent.organizationId;
+        const db = yield* Database;
+        const other = yield* openGithubUser();
+        yield* joinWorkspace(workspaceId, other);
+        const ring = Result.getOrThrow(parseKeyRing(AGENT_KEY_RING));
+        const now = yield* Clock.currentTimeMillis;
+        const resetsAt = now + Duration.toMillis(Duration.hours(2));
+        const heardAt = new Date(now - Duration.toMillis(Duration.hours(1)));
+
+        const savePlan = (userId: string, label: string, forAgents = true) =>
+          Effect.gen(function* () {
+            const provider = PROVIDER_KEY_PROVIDER.ANTHROPIC;
+            const kind = PROVIDER_KEY_KIND.CLAUDE_SETUP_TOKEN;
+            const key = Redacted.make(`sk-ant-oat01-${label}-secret`);
+            yield* saveProviderKey({
+              userId,
+              workspaceId,
+              provider,
+              kind,
+              sealed: sealProviderKey(ring, { userId, provider, kind }, key),
+              hint: `hint-of-${label}`,
+              fastAccess: null,
+              now: heardAt,
+              placement: { add: true, label },
+            });
+            yield* db
+              .update(accountProviderKey)
+              .set({
+                accountEmail: `${label}@plans.test`,
+                forAgents,
+                usageWindows: [{ usedPercent: 40, windowMins: 300, resetsAt }],
+                usageHeardAt: heardAt,
+                stopAtPercent: 80,
+                resetCredits: { count: 2, credits: [{ id: `credit-of-${label}` }] },
+              })
+              .where(
+                and(eq(accountProviderKey.userId, userId), eq(accountProviderKey.label, label)),
+              );
+          });
+
+        yield* savePlan(owner, "answered");
+        yield* savePlan(owner, "unreachable");
+        yield* savePlan(owner, "withheld", false);
+        yield* savePlan(other, "theirs");
+
+        const network = recordingHttpClient((request) =>
+          request.authorization?.includes("-unreachable-") === false
+            ? new Response("{}", {
+                status: HTTP_STATUS.OK,
+                headers: {
+                  "anthropic-ratelimit-unified-5h-utilization": "0.5",
+                  "anthropic-ratelimit-unified-5h-reset": String(resetsAt / 1000),
+                },
+              })
+            : new Response("", { status: HTTP_STATUS.SERVER_ERROR }),
+        );
+
+        const settings = (caller: Agent, input: WireBoundaryInput) =>
+          inbox.run(
+            runSettings(managerCall(caller), unparsedWire(input), () =>
+              assert.fail("the sandbox was opened"),
+            ).pipe(Effect.provide([OFFERED_EVERY_ACCOUNT, network.layer])),
+          );
+
+        const key = SETTINGS_SEARCH_ROW.PLAN_USAGE;
+        const row = { key, label: "Plan usage", page: "Agents", tier: SETTING_TIER.NEVER };
+        const got = yield* settings(agent, { action: "get", key });
+        const { value } = readPlans(got).setting;
+
+        const plan = (label: string, usedPercent: number, usageHeardAt: number) => ({
+          provider: PROVIDER_KEY_PROVIDER.ANTHROPIC,
+          kind: PROVIDER_KEY_KIND.CLAUDE_SETUP_TOKEN,
+          label,
+          accountEmail: `${label}@plans.test`,
+          status: PROVIDER_KEY_STATUS.VERIFIED,
+          forAgents: true,
+          stopAtPercent: 80,
+          usageWindows: [
+            { usedPercent, windowMins: 300, resetsAt: new Date(resetsAt).toISOString() },
+          ],
+          usageHeardAt: new Date(usageHeardAt).toISOString(),
+          resetCredits: 2,
+        });
+
+        expect(
+          value.filter((each) => each.kind === PROVIDER_KEY_KIND.CLAUDE_SETUP_TOKEN),
+        ).toStrictEqual([
+          plan("answered", 50, now),
+          { ...plan("unreachable", 40, heardAt.getTime()), status: PROVIDER_KEY_STATUS.UNVERIFIED },
+          {
+            ...plan("withheld", 40, heardAt.getTime()),
+            status: PROVIDER_KEY_STATUS.UNVERIFIED,
+            forAgents: false,
+          },
+        ]);
+
+        const said = JSON.stringify(got);
+
+        const rows = yield* db
+          .select()
+          .from(accountProviderKey)
+          .where(eq(accountProviderKey.organizationId, workspaceId));
+
+        const secrets = rows.flatMap((each) => [each.sealedKey, each.sealedDataKey, each.hint]);
+        expect(secrets.filter((secret) => said.includes(secret))).toEqual([]);
+        expect(said).not.toMatch(/sealed|keyVersion|hint|secret|credit-of-|theirs/u);
+
+        assert.deepEqual(yield* settings(agent, { action: "list" }), {
+          status: ACTION_RESULT_STATUS.ACCEPTED,
+          settings: [row],
+        });
+
+        const refused = yield* settings(agent, { action: "get", key: "soundWhen" });
+        assert.equal(refused.status, ACTION_RESULT_STATUS.REJECTED);
+        const unset = yield* settings(agent, { action: "set", key: "soundWhen", value: "always" });
+        assert.equal(unset.status, ACTION_RESULT_STATUS.REJECTED);
+
+        yield* madeManagerInPlace(agent.id);
+        const manager = Option.getOrThrow(yield* readAgent(owner, agent.id));
+        assert.deepEqual(
+          readPlans(yield* settings(manager, { action: "get", key })).setting.value,
+          value,
+        );
+        expect(yield* settings(manager, { action: "list" })).toMatchObject({
+          settings: expect.arrayContaining([row, expect.objectContaining({ key: "soundWhen" })]),
+        });
+
+        const seenIn = (caller: Agent, askers: readonly TestLineSender[]) =>
+          Effect.gen(function* () {
+            yield* db
+              .update(turns)
+              .set({ status: TURN_STATUS.SETTLED, startedAt: new Date(0), queuedAt: new Date(0) })
+              .where(eq(turns.conversationId, caller.conversationId));
+            yield* openRunningTurn(
+              { userId: caller.userId, conversationId: caller.conversationId },
+              askers,
+            );
+            const answered = yield* settings(caller, { action: "get", key });
+
+            return answered.status === ACTION_RESULT_STATUS.ACCEPTED
+              ? readPlans(answered).setting.value.flatMap((each) => each.label ?? [])
+              : answered.status;
+          });
+
+        const theirs = { member: other };
+        const own = { member: owner };
+
+        for (const caller of [agent, manager]) {
+          expect({
+            teammate: yield* seenIn(caller, [theirs]),
+            owner: yield* seenIn(caller, [own, own]),
+            joined: yield* seenIn(caller, [own, theirs]),
+            slackGuest: yield* seenIn(caller, [{ slack: "Hunter" }]),
+            nobody: yield* seenIn(caller, []),
+          }).toEqual({
+            teammate: ["theirs"],
+            owner: ["answered", "unreachable", "withheld"],
+            joined: ACTION_RESULT_STATUS.REJECTED,
+            slackGuest: ACTION_RESULT_STATUS.REJECTED,
+            nobody: ["answered", "unreachable", "withheld"],
+          });
+        }
+
+        const seenWithNextQueued = (asker: readonly TestLineSender[]) =>
+          Effect.gen(function* () {
+            yield* seenIn(manager, asker);
+
+            const next = yield* openRunningTurn(
+              { userId: manager.userId, conversationId: manager.conversationId },
+              [theirs],
+            );
+
+            yield* db
+              .update(turns)
+              .set({ status: TURN_STATUS.QUEUED, startedAt: null })
+              .where(eq(turns.id, next));
+
+            return (yield* settings(manager, { action: "get", key })).status;
+          });
+
+        expect([
+          yield* seenWithNextQueued([own]),
+          yield* seenWithNextQueued([]),
+          yield* seenWithNextQueued([theirs]),
+        ]).toEqual([
+          ACTION_RESULT_STATUS.REJECTED,
+          ACTION_RESULT_STATUS.REJECTED,
+          ACTION_RESULT_STATUS.ACCEPTED,
+        ]);
+
+        yield* takeChatLine(manager, { member: other, chatId: "a1a1a1a1", turnId: null });
+
+        const asked = yield* recordOrigin({
+          source: { kind: ORIGIN_KIND.MEMBER_MESSAGE, managerId: manager.id, chatId: "a1a1a1a1" },
+          requesterUserId: other,
+        });
+
+        yield* linkOrigins({ kind: ORIGIN_SUBJECT.AGENT, agentId: agent.id }, [
+          { originId: asked, how: ORIGIN_LINK_HOW.INHERITED },
+        ]);
+        expect(yield* seenIn(agent, [{ agent: manager.id }])).toEqual(["theirs"]);
+
+        for (const caller of [agent, manager]) {
+          const set = yield* settings(caller, { action: "set", key, value: true });
+          assert.equal(set.status, ACTION_RESULT_STATUS.REJECTED);
+          assert.equal(readSetup(set).setup.kind, SETUP_RESULT.CANT);
+          expect(set).toMatchObject({ reason: expect.stringContaining("Settings › Agents") });
+        }
+      }),
   );
 
   it.effect(

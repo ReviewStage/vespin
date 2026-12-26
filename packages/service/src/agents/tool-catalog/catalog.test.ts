@@ -15,7 +15,7 @@ import { emitJsonSchema } from "@repo/wire/effect";
 import { Effect, Option, Predicate, Schema } from "effect";
 import { SqlClient } from "effect/sql";
 import { describe, expect, it } from "vitest";
-import { loadsFirst, offeredTools, offers, TOOL_CATALOG } from "./catalog.js";
+import { listedTool, loadsFirst, offeredTools, offers, TOOL_CATALOG } from "./catalog.js";
 import { type AgentStanding, standingOfAgent, TOOL_GATE, type ToolGate } from "./gates.js";
 
 const NOT_RE2 = /\(\?(?:[=!]|<[=!]|>)|\\[1-9]|\\k</u;
@@ -234,6 +234,18 @@ describe("offeredTools", () => {
         expect(offers(standingWith([TOOL_GATE.MANAGER, ...own]), name)).toBe(false);
       }
     }
+  });
+
+  it("offers settings to a coding agent as the plan usage it reads, and to a Manager whole", () => {
+    const settings = TOOL_CATALOG.get(AGENT_TOOL.SETTINGS) ?? assert.fail("settings is served");
+    const coder = standingWith([]);
+    const manager = standingWith([TOOL_GATE.MANAGER]);
+
+    expect(offers(coder, AGENT_TOOL.SETTINGS)).toBe(true);
+    expect(offers(manager, AGENT_TOOL.SETTINGS)).toBe(true);
+    expect(offers(standingWith([TOOL_GATE.PRIVATE_MANAGER]), AGENT_TOOL.SETTINGS)).toBe(false);
+    expect(listedTool(settings, coder).description).toMatch(/^Read the member's plan usage\./u);
+    expect(listedTool(settings, manager).description).toMatch(/^Read and change the member's/u);
   });
 
   it("keeps every tool that posts to a Slack place it picks or changes the workspace's settings from a private Manager's side", () => {

@@ -11,7 +11,7 @@ import {
   type TurnLine,
 } from "@repo/database/models/from-message";
 import { readManagerChatMessage } from "@repo/database/models/manager-chat-messages";
-import { latestTurnOf } from "@repo/database/models/message-reads";
+import { latestTurnOf, openTurnIdsOf, turnPeopleOf } from "@repo/database/models/message-reads";
 import {
   linkOrigins,
   type NewOrigin,
@@ -19,6 +19,7 @@ import {
   readAgentOriginsUngated,
   recordOrigin,
 } from "@repo/database/models/origins";
+import { turnAsker } from "@repo/database/models/turn-asker";
 import { ORIGIN_KIND, ORIGIN_LINK_HOW, type OriginLinkHow } from "@repo/database/origin-vocabulary";
 import { AGENT_KIND, FROM_MESSAGE_HOW, type FromMessage } from "@repo/features/agent-wire";
 import { MANAGER_CHAT_AUTHOR } from "@repo/features/manager-chat-live";
@@ -99,6 +100,49 @@ const carriedOrInheritedOf = (agent: TurnHolder): CauseEffect<readonly CauseOrig
     return carried.length > 0
       ? carried.map(carriedAs(ORIGIN_LINK_HOW.INHERITED))
       : yield* inheritedOf(agent);
+  });
+
+function requestersOf(
+  origins: readonly Pick<CauseOrigin, "said" | "requesterUserId">[],
+): readonly (string | null)[] {
+  return origins.flatMap(({ said, requesterUserId }) =>
+    said === null && requesterUserId == null ? [] : [requesterUserId ?? null],
+  );
+}
+
+const askersOfTurn = (agent: Agent, turnId: string): CauseEffect<readonly (string | null)[]> =>
+  Effect.gen(function* () {
+    const { userId, conversationId } = agent;
+    const people = yield* turnPeopleOf({ userId, conversationId }, turnId);
+
+    const carried = yield* findTurnCarriedOrigins(
+      { userId, agentId: agent.id, conversationId },
+      turnId,
+    );
+
+    const said = [...people, ...requestersOf(carried)];
+
+    if (said.length > 0) return said;
+
+    const born = agent.kind === AGENT_KIND.MANAGER ? [] : requestersOf(yield* inheritedOf(agent));
+
+    return born.length > 0 ? born : [yield* turnAsker({ userId, conversationId })];
+  });
+
+export const soleAskerOf = (agent: Agent): CauseEffect<Option.Option<string>> =>
+  Effect.gen(function* () {
+    const { userId, conversationId } = agent;
+    const turnIds = yield* openTurnIdsOf({ userId, conversationId });
+
+    if (turnIds.length === 0) return Option.some(userId);
+
+    const askers = new Set(
+      (yield* Effect.forEach(turnIds, (turnId) => askersOfTurn(agent, turnId))).flat(),
+    );
+
+    const [only] = askers;
+
+    return askers.size === 1 ? Option.fromNullishOr(only) : Option.none();
   });
 
 const initiativeOf = (manager: Agent) =>

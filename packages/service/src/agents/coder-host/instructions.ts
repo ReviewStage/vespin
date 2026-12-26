@@ -96,7 +96,7 @@ function unconnectedLines(
   const names = andList(unconnected.map((provider) => INTEGRATION_NAME[provider]));
   const said = `The developer hasn't connected these integrations, so you have no tools for them: ${names}.`;
 
-  if (offers(standing, AGENT_TOOL.SETTINGS)) {
+  if (standing.open.has(TOOL_GATE.MANAGER) && offers(standing, AGENT_TOOL.SETTINGS)) {
     return [
       `${said} Only when one blocks what the developer asked for, or they ask to connect it, offer its Connect card with \`${AGENT_TOOL.SETTINGS}({ action: "set", key: "<provider>" })\`, such as \`key: "${first}"\`, and offer at most one a turn unless they asked to connect several. Where one would only help, or they asked you to report missing access or to work with what you have, name it in your reply instead. Never apologize or hand the developer manual steps.`,
     ];
