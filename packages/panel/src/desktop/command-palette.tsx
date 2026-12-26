@@ -16,9 +16,7 @@ import {
   MESSAGE_HIT_WORDS,
   type MessageHitOpening,
   messageHitMarks,
-  messageHitPlaceHeading,
-  messageHitPlaceName,
-  messageHitPlaces,
+  messageHitWhere,
   messageHitWho,
   type OpenedMessageHit,
   openedMessageHits,
@@ -162,7 +160,7 @@ import {
 } from "../command-items.js";
 import { selectDemoRun } from "../demo-run.js";
 import { EntityGlyph } from "../entities/entity-glyph.js";
-import { MessageHitAuthorIcon, MessageHitIcon } from "../entities/message-hit-icon.js";
+import { MessageHitAuthorIcon, MessageHitTitle } from "../entities/message-hit-icon.js";
 import { unreadShown } from "../failure-report.js";
 import { type InboxView, useInboxView } from "../inbox-route.js";
 import { type CopyLink, inSidePanel } from "../links-at-hand.js";
@@ -503,7 +501,13 @@ interface PaletteRow {
   loose?: boolean | undefined;
   onChoose: () => void;
   replayMasked?: boolean | undefined;
-  snippet?: { readonly text: string; readonly ranges: readonly MatchRange[] } | undefined;
+  snippet?:
+    | {
+        readonly title: React.ReactNode;
+        readonly text: string;
+        readonly ranges: readonly MatchRange[];
+      }
+    | undefined;
 }
 
 type RowWords = Pick<PaletteRow, "label" | "terms" | "taskKey" | "keywords" | "loose">;
@@ -514,13 +518,10 @@ interface UndrawnRow {
   readonly draw: () => PaletteRow;
 }
 
-const SEE_ALL_GROUP = "see-all-messages";
-
 interface DrawnSection {
   readonly id: string;
   readonly counted: PaletteSectionId;
   readonly label?: string | undefined;
-  readonly labelMasked?: boolean | undefined;
   readonly rows: readonly PaletteRow[];
   readonly note?: ReactNode;
   readonly act?: CommandGroup["act"];
@@ -1183,20 +1184,25 @@ function inboxRow(
 function messageRow(
   { hit, opening }: OpenedMessageHit,
   seams: {
-    readonly grouped: boolean;
     readonly workspaceName: string | undefined;
     readonly now: number;
     readonly open: (opening: MessageHitOpening) => void;
   },
 ): PaletteRow {
-  const label = seams.grouped ? messageHitWho(hit) : messageHitPlaceName(hit, seams.workspaceName);
+  const label = [messageHitWho(hit), messageHitWhere(hit, seams.workspaceName)]
+    .filter((words) => words !== undefined)
+    .join(" · ");
 
   return {
     replayMasked: true,
-    icon: seams.grouped ? <MessageHitAuthorIcon hit={hit} /> : <MessageHitIcon hit={hit} />,
+    icon: <MessageHitAuthorIcon hit={hit} />,
     label,
     terms: [label],
-    snippet: { text: hit.snippet, ranges: messageHitMarks(hit) },
+    snippet: {
+      title: <MessageHitTitle hit={hit} workspaceName={seams.workspaceName} />,
+      text: hit.snippet,
+      ranges: messageHitMarks(hit),
+    },
     endMark: <Time at={hit.at} now={seams.now} hint={false} />,
     onChoose: () => seams.open(opening),
   };
@@ -1610,7 +1616,7 @@ function snippetItem(
 ): CommandItem {
   return {
     id,
-    label: row.label,
+    label: snippet.title,
     icon: row.replayMasked === true ? <ReplayPrivate>{row.icon}</ReplayPrivate> : row.icon,
     detail: <Highlighted text={snippet.text} ranges={snippet.ranges} />,
     detailUnder: true,
@@ -2276,8 +2282,8 @@ const PaletteBody = memo(function PaletteBody({
 
   const workspaceName = tasks.workspace?.name;
 
-  const messageRowOf = (opened: OpenedMessageHit, grouped: boolean) =>
-    messageRow(opened, { grouped, workspaceName, now, open: openMessageHit });
+  const messageRowOf = (opened: OpenedMessageHit) =>
+    messageRow(opened, { workspaceName, now, open: openMessageHit });
 
   const openFile = (path: string) =>
     onTasks(() => {
@@ -2418,47 +2424,20 @@ const PaletteBody = memo(function PaletteBody({
   const messageSections = (): readonly DrawnSection[] => {
     const notice = messagesAsked ? messagesNotice(messageSearch) : undefined;
 
-    if (filter === PALETTE_FILTER.ALL) {
-      const hits = messageHits
-        .slice(0, KIND_ROWS.ALL_MESSAGES)
-        .map((opened) => messageRowOf(opened, false));
+    const hits =
+      filter === PALETTE_FILTER.ALL ? messageHits.slice(0, KIND_ROWS.ALL_MESSAGES) : messageHits;
 
-      const rows = hits.length === 0 ? hits : [...hits, seeAllRow()];
+    const rows = hits.length === 0 ? [] : [...hits.map(messageRowOf), seeAllRow()];
 
-      return rows.length === 0 && notice === undefined
-        ? []
-        : [
-            kindSection({
-              kind: PALETTE_FILTER.MESSAGES,
-              rows,
-              notice:
-                rows.length > 0 && notice?.kind === PALETTE_NOTICE.READING ? undefined : notice,
-            }),
-          ];
-    }
-
-    const places = messageHitPlaces(messageHits);
-
-    if (places.length === 0) {
-      return notice === undefined
-        ? []
-        : [kindSection({ kind: PALETTE_FILTER.MESSAGES, rows: [], notice })];
-    }
-
-    return [
-      ...places.map((place, at) => ({
-        id: place.placeId,
-        counted: PALETTE_FILTER.MESSAGES,
-        label: messageHitPlaceHeading(place, workspaceName),
-        labelMasked: true,
-        rows: place.hits.map((opened) => messageRowOf(opened, true)),
-        note:
-          at === 0 && notice?.kind === PALETTE_NOTICE.FAILED
-            ? noteOf({ kind: PALETTE_FILTER.MESSAGES, rows: [], notice })
-            : undefined,
-      })),
-      { id: SEE_ALL_GROUP, counted: PALETTE_FILTER.MESSAGES, rows: [seeAllRow()] },
-    ];
+    return rows.length === 0 && notice === undefined
+      ? []
+      : [
+          kindSection({
+            kind: PALETTE_FILTER.MESSAGES,
+            rows,
+            notice: rows.length > 0 && notice?.kind === PALETTE_NOTICE.READING ? undefined : notice,
+          }),
+        ];
   };
 
   const rank = (): readonly CommandGroup[] => {
