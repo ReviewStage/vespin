@@ -223,7 +223,6 @@ export const automationsServed = serve(
         taskName: LIVE_NO_TASK,
         taskRepository: LIVE_NO_TASK,
         mine: sql<boolean>`${eq(automation.userId, userId)}`,
-        slackDelivery: sql<boolean>`false`,
       },
       instants: { nextRunAt, createdAt, updatedAt },
     };
