@@ -51,20 +51,22 @@ const CODEX_PLAN: SubscriptionKeySummary = {
 
 let root: Root | undefined;
 
-beforeEach(() => {
-  fakeAppPlatform(QUIET_PANEL);
-  installScrollIntoView();
+function holdPlans(...subscriptions: readonly SubscriptionKeySummary[]): void {
   writeAppState(
     stateWith(
       {},
       {
         account: signedInAs(ACCOUNT).account,
-        [LIVE_READ.PROVIDER_KEYS]: {
-          [ACCOUNT.id]: inShown({ rows: { keys: [], subscriptions: [CLAUDE_PLAN, CODEX_PLAN] } }),
-        },
+        [LIVE_READ.PROVIDER_KEYS]: { [ACCOUNT.id]: inShown({ rows: { keys: [], subscriptions } }) },
       },
     ),
   );
+}
+
+beforeEach(() => {
+  fakeAppPlatform(QUIET_PANEL);
+  installScrollIntoView();
+  holdPlans(CLAUDE_PLAN, CODEX_PLAN);
 });
 
 afterEach(() => {
@@ -133,4 +135,13 @@ test("a Mac's sign-in still pays once another provider's model is picked", () =>
   const menu = openedOn("anthropic/claude-opus-5.6", AGENT_PAYER.MAC_SIGN_IN);
 
   expect(menu.words).toContain("Your Mac's sign-in");
+});
+
+test("a plan stopped at the member's cap is passed over for the next one that can pay", () => {
+  const stopped = { ...CLAUDE_PLAN, id: "plan-stopped", label: "Claude Team", stopAtPercent: 10 };
+  holdPlans(stopped, { ...CLAUDE_PLAN, position: 1 }, CODEX_PLAN);
+
+  const menu = openedOn("anthropic/claude-opus-5.6", AGENT_PAYER.CHATGPT_SUBSCRIPTION);
+
+  expect(menu.words).toContain("Your Claude plan (Claude Max)");
 });

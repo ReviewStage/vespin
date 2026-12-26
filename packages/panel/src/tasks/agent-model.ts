@@ -67,6 +67,7 @@ import {
   PROVIDER_KEY_KIND,
   PROVIDER_KEY_STATUS,
   type ProviderKeyKind,
+  planStopped,
   type SubscriptionKeySummary,
 } from "@repo/features/provider-key-wire";
 import { pullRequestMarkLabel, pullRequestMarkState } from "@repo/features/pull-request-model";
@@ -125,8 +126,9 @@ export function payerPlanOf(
           .toSorted((a, b) => a.position - b.position)
           .find(
             (one) =>
-              one.status === PROVIDER_KEY_STATUS.VERIFIED ||
-              one.status === PROVIDER_KEY_STATUS.UNVERIFIED,
+              (one.status === PROVIDER_KEY_STATUS.VERIFIED ||
+                one.status === PROVIDER_KEY_STATUS.UNVERIFIED) &&
+              !planStopped(one, Date.now()),
           )
       : undefined;
 }
