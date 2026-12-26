@@ -1,6 +1,7 @@
 import type { DatabaseServices } from "@repo/database/core/query";
 import {
   agentBootAwaitsImage,
+  agentBootAwaitsStart,
   agentBootRunnerUp,
   beginAgentBoot,
   failAgentBoot,
@@ -13,7 +14,7 @@ import type { HandedFile } from "@repo/database/models/attached-file-parts";
 import { claimRuntimeSession } from "@repo/database/models/recorded-session";
 import { BOOT_FAILURE, type BootFailure } from "@repo/features/agent-boot";
 import type { SandboxRegistry } from "@repo/sandbox";
-import { DateTime, Effect, Option } from "effect";
+import { DateTime, Effect, Option, Predicate } from "effect";
 import type { HttpClient } from "effect/http";
 import { afterResponse } from "../../http/after-response.js";
 import { HOSTED_REFUSAL, hostedStoreOrUnavailable } from "../../http/http-effect.js";
@@ -23,13 +24,16 @@ import {
   type MachineBoot,
   type MachineUp,
   SESSION_SEND_OUTCOME,
+  type StartLimited,
 } from "../sessions/agent-sessions.js";
-import { agentLogIds } from "./agent-log.js";
+import { agentFailureSaid, agentLogIds } from "./agent-log.js";
 import { queueAtTouch } from "./agent-queue.js";
 import { type FailedBoot, reportBootFailureToStarter } from "./boot-failure-report.js";
 import { outsideTransaction } from "./outside-transaction.js";
 import { bootRetriedByItself, FIRST_BOOT_ATTEMPT } from "./runner-failure.js";
 import { type QueueSessions, routedSessions } from "./runtime-sessions.js";
+
+const START_LIMITED = "SandboxStartLimited";
 
 export interface FirstLine {
   readonly id: string;
@@ -111,9 +115,24 @@ const bootFailed = (
     if (Option.isSome(failed)) yield* bootFailureReported(agent, { attempt, failure }, sessionsFor);
   });
 
+const startAwaited = (
+  agent: Agent,
+  { retryAfterSeconds, said }: StartLimited,
+  attempt: number,
+  sessionsFor: QueueSessions,
+) =>
+  Effect.gen(function* () {
+    const startAt = DateTime.add(yield* DateTime.now, { seconds: retryAfterSeconds });
+
+    if (yield* agentBootAwaitsStart({ agentId: agent.id, attempt }, DateTime.toDate(startAt)))
+      return;
+    yield* agentFailureSaid(said, START_LIMITED, true);
+    yield* bootFailed(agent, BOOT_FAILURE.SANDBOX_REFUSED, attempt, sessionsFor);
+  });
+
 const machineCameUp = (
   agent: Agent,
-  up: Effect.Effect<BootFailure | MachineUp>,
+  up: Effect.Effect<BootFailure | MachineUp | StartLimited>,
   attempt: number,
   sessionsFor: QueueSessions,
 ) =>
@@ -121,6 +140,8 @@ const machineCameUp = (
     "an agent's first launch's machine",
     Effect.gen(function* () {
       const came = yield* up;
+
+      if (!Predicate.isString(came)) return yield* startAwaited(agent, came, attempt, sessionsFor);
 
       if (came === MACHINE_UP.AWAITS_HOST) return;
 
@@ -149,7 +170,7 @@ const machineBootedUnder = (agent: Agent, attempt: number, sessionsFor: QueueSes
     yield* machineCameUp(agent, boot.up, attempt, sessionsFor);
   });
 
-export const imageAskedAgain = (
+export const bootAskedAgain = (
   agent: Agent,
   attempt: number,
   sessionsFor: QueueSessions = routedSessions,
@@ -161,7 +182,7 @@ export const imageAskedAgain = (
     const reach = yield* Effect.context<HttpClient.HttpClient | SandboxRegistry>();
 
     yield* afterResponse(
-      "a boot that waited for its image",
+      "a boot that waited for its image or a sandbox start",
       outsideTransaction(
         machineBootedUnder(agent, attempt, sessionsFor).pipe(
           Effect.annotateLogs(agentLogIds(agent)),

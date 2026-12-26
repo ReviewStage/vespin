@@ -1,7 +1,7 @@
 import { createHash } from "node:crypto";
 import { assert, it } from "@effect/vitest";
 import { SANDBOX_PROVIDER } from "@repo/wire";
-import { Duration, Effect, Option, Schema } from "effect";
+import { Duration, Effect, Option, Predicate, Schema } from "effect";
 import { afterEach, vi } from "vitest";
 import { sandboxRegistry } from "../registry.js";
 import { cloudSandboxEntries } from "./cloud-sandbox-entries.js";
@@ -232,5 +232,42 @@ it.effect("a box never pauses for idleness, one made before that setting include
     const resumed = yield* sandbox.resume(MACHINE_ID);
 
     assert.equal(resumed?.name, MACHINE_ID);
+  }),
+);
+
+it.effect("a refused start says how long Instabox asked to wait", () =>
+  Effect.gen(function* () {
+    vi.stubEnv("INSTABOX_API_KEY", "fixture-key");
+    vi.spyOn(globalThis, "fetch").mockImplementation(async (input, init) => {
+      const url = new URL(input instanceof Request ? input.url : String(input));
+
+      return url.pathname === "/v1/machines"
+        ? answered(
+            429,
+            JSON.stringify({
+              error: {
+                code: "rate_limited",
+                message: "sandbox start limit reached",
+                retryable: true,
+                retryAfterSeconds: 31,
+              },
+            }),
+          )
+        : hostedInstabox(url, init);
+    });
+
+    const registry = yield* sandboxRegistry(yield* cloudSandboxEntries, {
+      deploymentDefault: SANDBOX_PROVIDER.VERCEL,
+      unextendedCap: Duration.minutes(5),
+    });
+
+    const sandbox = yield* registry.cloud(SANDBOX_PROVIDER.INSTABOX);
+    const failure = yield* Effect.flip(sandbox.create(CREATE_ASK));
+
+    assert.ok(Predicate.isTagged(failure, "SandboxUnavailable"));
+    assert.deepEqual(
+      { retryable: failure.retryable, retryAfterSeconds: failure.retryAfterSeconds },
+      { retryable: true, retryAfterSeconds: 31 },
+    );
   }),
 );

@@ -61,6 +61,15 @@ const insertBuilding = SqlSchema.findOneOption({
     ),
 });
 
+const insertReady = SqlSchema.void({
+  Request: Schema.Struct({
+    ...PoolSchema.fields,
+    sandboxName: Schema.String,
+    createdAt: Schema.Date,
+  }),
+  execute: (row) => Database.use((db) => db.insert(sandboxPoolTable).values(row)),
+});
+
 const markReady = SqlSchema.findOneOption({
   Request: Schema.Struct({ id: Schema.String, sandboxName: Schema.String }),
   Result: Schema.Struct({ id: Schema.String }),
@@ -129,6 +138,14 @@ export function beginSandboxInPool(
 
 export function readySandboxInPool(id: string, sandboxName: string): PoolEffect<boolean> {
   return Effect.map(markReady({ id, sandboxName }), Option.isSome);
+}
+
+export function returnSandboxToPool(
+  pool: SandboxPool,
+  sandboxName: string,
+  now: Date,
+): PoolEffect<void> {
+  return insertReady({ ...pool, sandboxName, createdAt: now });
 }
 
 export function dropSandboxInPool(id: string): PoolEffect<void> {

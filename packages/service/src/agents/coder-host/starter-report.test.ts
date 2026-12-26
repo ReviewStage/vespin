@@ -32,7 +32,7 @@ import { endedAt } from "../../testing/agent-turns.js";
 import { githubReaching } from "../../testing/github-app-fake.js";
 import { recordingSessions } from "../../testing/recording-sessions.js";
 import { MACHINE_UP, SESSION_SEND_OUTCOME } from "../sessions/agent-sessions.js";
-import { bootFailureReported, imageAskedAgain, startBoot } from "./boot.js";
+import { bootAskedAgain, bootFailureReported, startBoot } from "./boot.js";
 import { agentBootChecks } from "./reconcile.js";
 import { reportToStarter } from "./starter-report.js";
 
@@ -390,7 +390,7 @@ it.layer(SUITE)("a started agent's failed boot handed to its starter", (it) => {
 
       const checks = agentBootChecks(
         (failed, boot) => bootFailureReported(failed, boot, sessionsFor),
-        (waiting, attempt) => imageAskedAgain(waiting, attempt, sessionsFor),
+        (waiting, attempt) => bootAskedAgain(waiting, attempt, sessionsFor),
       );
 
       yield* TestClock.setTime(agent.createdAt.getTime());
@@ -417,6 +417,79 @@ it.layer(SUITE)("a started agent's failed boot handed to its starter", (it) => {
       expect(booted).toBe(downloads + 1);
       expect(Option.getOrThrow(yield* agentBootOf(agent.id)).phase).toBe(BOOT_PHASE.STARTING);
       expect(agentSessions.sent).toEqual([]);
+    }),
+  );
+
+  it.effect.each([
+    { name: "boots once the limit lifts", limitedFor: 2, boots: 3, failure: undefined, told: 0 },
+    {
+      name: "fails once, at the boot's own deadline, if the limit never lifts",
+      limitedFor: Number.POSITIVE_INFINITY,
+      boots: 10,
+      failure: BOOT_FAILURE.SANDBOX_REFUSED,
+      told: 1,
+    },
+  ])("a rate-limited boot $name", ({ limitedFor, boots, failure, told }) =>
+    Effect.gen(function* () {
+      const agentSessions = recordingSessions();
+      const { member, agent } = yield* openStarted();
+      let booted = 0;
+
+      const sessions = {
+        ...agentSessions.sessions,
+        boot: () =>
+          Effect.sync(() => {
+            booted += 1;
+
+            return {
+              outcome: SESSION_SEND_OUTCOME.ACCEPTED,
+              sessionId: `wrun_${randomUUID()}`,
+              up: Effect.succeed(
+                booted > limitedFor
+                  ? MACHINE_UP.AWAITS_HOST
+                  : { retryAfterSeconds: 60, said: "the start limit is reached" },
+              ),
+            } as const;
+          }),
+      };
+
+      const sessionsFor = () => Effect.succeed(sessions);
+
+      const checks = agentBootChecks(
+        (failed, boot) => bootFailureReported(failed, boot, sessionsFor),
+        (waiting, attempt) => bootAskedAgain(waiting, attempt, sessionsFor),
+      );
+
+      yield* TestClock.setTime(agent.createdAt.getTime());
+      yield* startBoot(sessions, agent, {
+        id: randomUUID(),
+        sendKey: randomUUID(),
+        text: "Record the starter.",
+        attachments: [],
+        line: { sender: { kind: MESSAGE_SENDER.MEMBER, userId: member } },
+      }).pipe(Effect.provide(githubReaching([]).layer));
+
+      yield* TestClock.adjust(Duration.seconds(59));
+      yield* checks
+        .handle(agent.id, yield* Clock.currentTimeMillis)
+        .pipe(Effect.provide(githubReaching([]).layer));
+      expect(booted).toBe(1);
+      yield* TestClock.adjust(Duration.seconds(1));
+
+      for (let minute = 1; minute < boots; minute += 1) {
+        yield* checks
+          .handle(agent.id, yield* Clock.currentTimeMillis)
+          .pipe(Effect.provide(githubReaching([]).layer));
+        yield* TestClock.adjust(Duration.minutes(1));
+      }
+
+      const boot = Option.getOrThrow(yield* agentBootOf(agent.id));
+      expect({ booted, attempt: boot.attempt, failure: boot.failure }).toEqual({
+        booted: boots,
+        attempt: 1,
+        failure,
+      });
+      expect(agentSessions.sent).toHaveLength(told);
     }),
   );
 
