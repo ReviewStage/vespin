@@ -1,4 +1,8 @@
-import { type Agent, readAgent } from "@repo/database/models/agent-store";
+import {
+  type Agent,
+  readAgent,
+  readVisibleAgentWorkspace,
+} from "@repo/database/models/agent-store";
 import { armDueCheck, DUE_CHECK_KIND } from "@repo/database/models/due-checks";
 import { Duration, Effect, Option, Schema } from "effect";
 import {
@@ -13,7 +17,7 @@ import {
   pullRequestQueueStanding,
   type QueueStanding,
 } from "./pull-request-merging.js";
-import { agentWorkspace, repositoryMember } from "./workspace-repository.js";
+import { repositoryMember } from "./workspace-repository.js";
 
 const UNQUEUED_PULL_REQUEST = {
   RECHECK_AFTER: Duration.minutes(3),
@@ -74,7 +78,7 @@ const REFUSED_FAILURES = [
 
 const agentWriteToken = (pull: UnqueuedPullRequest, agent: Agent) =>
   Effect.gen(function* () {
-    const workspace = yield* agentWorkspace(pull.userId, agent);
+    const workspace = yield* readVisibleAgentWorkspace(pull.userId, agent.id);
 
     if (Option.isNone(workspace)) return Option.none();
     const app = yield* GitHubApp;

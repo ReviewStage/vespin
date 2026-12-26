@@ -18,17 +18,7 @@ import {
   PROVIDER_KEY_STATUS,
   planLimitResetsAt,
 } from "@repo/features/provider-key-wire";
-import {
-  DateTime,
-  Duration,
-  Effect,
-  Option,
-  Redacted,
-  Result,
-  Schedule,
-  Schema,
-  SchemaTransformation,
-} from "effect";
+import { DateTime, Duration, Effect, Option, Redacted, Result, Schedule, Schema } from "effect";
 import * as HttpClient from "effect/http/HttpClient";
 import * as HttpClientRequest from "effect/http/HttpClientRequest";
 
@@ -106,35 +96,11 @@ const CodexRefreshAnswerSchema = Schema.Struct({
   expires_in: Schema.optionalKey(Schema.Number.check(Schema.isGreaterThan(0))),
 });
 
-const OAUTH_ERROR_CODE_PLACES = [
-  Schema.Struct({ error: Schema.String }).pipe(
-    Schema.decodeTo(
-      Schema.String,
-      SchemaTransformation.transform({
-        decode: (read) => read.error,
-        encode: (code) => ({ error: code }),
-      }),
-    ),
-  ),
-  Schema.Struct({ error: Schema.Struct({ code: Schema.String }) }).pipe(
-    Schema.decodeTo(
-      Schema.String,
-      SchemaTransformation.transform({
-        decode: (read) => read.error.code,
-        encode: (code) => ({ error: { code } }),
-      }),
-    ),
-  ),
-  Schema.Struct({ code: Schema.String }).pipe(
-    Schema.decodeTo(
-      Schema.String,
-      SchemaTransformation.transform({
-        decode: (read) => read.code,
-        encode: (code) => ({ code }),
-      }),
-    ),
-  ),
-] as const;
+const OAuthErrorSchema = Schema.Struct({ error: Schema.String });
+
+const OAuthErrorCodeSchema = Schema.Struct({ error: Schema.Struct({ code: Schema.String }) });
+
+const OAuthCodeSchema = Schema.Struct({ code: Schema.String });
 
 const DiscoverySchema = Schema.Struct({ revocation_endpoint: Schema.String });
 
@@ -348,12 +314,6 @@ export function sealCodexDeviceCredentials(
   return { sealed, hint: CHATGPT_HINT };
 }
 
-export const CHATGPT_ID_TOKEN = {
-  VERIFIED: "verified",
-  UNVERIFIED: "unverified",
-  UNREACHABLE: "unreachable",
-} as const;
-
 export interface ChatGptSigningKeys {
   held: { readonly keys: readonly SigningKey[]; readonly readAt: number } | undefined;
 }
@@ -418,25 +378,15 @@ function jwtPart(token: string, index: number): string | undefined {
   return part === undefined ? undefined : Buffer.from(part, "base64url").toString("utf8");
 }
 
-type IdTokenClaims = typeof IdTokenClaimsJson.Type;
-
-type IdTokenCheck =
-  | { readonly verdict: typeof CHATGPT_ID_TOKEN.VERIFIED; readonly claims: IdTokenClaims }
-  | {
-      readonly verdict: typeof CHATGPT_ID_TOKEN.UNVERIFIED | typeof CHATGPT_ID_TOKEN.UNREACHABLE;
-    };
-
-const checkIdToken = /* @__PURE__ */ Effect.fnUntraced(function* (
+export const verifyCodexDeviceIdToken = /* @__PURE__ */ Effect.fnUntraced(function* (
   idToken: string,
-  clientId: string,
   cache: ChatGptSigningKeys,
 ) {
-  const unverified: IdTokenCheck = { verdict: CHATGPT_ID_TOKEN.UNVERIFIED };
   const header = Schema.decodeUnknownOption(IdTokenHeaderJson)(jwtPart(idToken, 0));
   const claims = Schema.decodeUnknownOption(IdTokenClaimsJson)(jwtPart(idToken, 1));
 
   if (Option.isNone(header) || Option.isNone(claims) || header.value.alg !== "RS256") {
-    return unverified;
+    return undefined;
   }
 
   const { kid } = header.value;
@@ -453,47 +403,31 @@ const checkIdToken = /* @__PURE__ */ Effect.fnUntraced(function* (
   if (keys === undefined) {
     const read = yield* readSigningKeys();
 
-    if (Option.isNone(read)) {
-      const unreachable: IdTokenCheck = { verdict: CHATGPT_ID_TOKEN.UNREACHABLE };
-
-      return unreachable;
-    }
-
+    if (Option.isNone(read)) return undefined;
     cache.held = { keys: read.value, readAt: now };
     keys = read.value;
   }
 
   const key = keys.find((one) => one.kid === kid);
 
-  if (key === undefined || !signedBy(idToken, key)) return unverified;
-  const { iss, aud, exp } = claims.value;
+  if (key === undefined || !signedBy(idToken, key)) return undefined;
+  const { iss, aud, exp, sub, email } = claims.value;
 
   const unexpired =
     Duration.toMillis(Duration.seconds(exp)) + Duration.toMillis(ID_TOKEN_LEEWAY) > now;
 
-  if (iss !== CHATGPT_OAUTH.ISSUER || ![aud].flat().includes(clientId) || !unexpired) {
-    return unverified;
+  if (
+    iss !== CHATGPT_OAUTH.ISSUER ||
+    ![aud].flat().includes(CODEX_DEVICE_OAUTH.CLIENT_ID) ||
+    !unexpired
+  ) {
+    return undefined;
   }
 
-  const verified: IdTokenCheck = { verdict: CHATGPT_ID_TOKEN.VERIFIED, claims: claims.value };
-
-  return verified;
-});
-
-export const verifyCodexDeviceIdToken = /* @__PURE__ */ Effect.fnUntraced(function* (
-  idToken: string,
-  cache: ChatGptSigningKeys,
-) {
-  const checked = yield* checkIdToken(idToken, CODEX_DEVICE_OAUTH.CLIENT_ID, cache);
-
-  if (checked.verdict !== CHATGPT_ID_TOKEN.VERIFIED) return checked;
-  const auth = checked.claims[CODEX_DEVICE_OAUTH.AUTH_CLAIM];
-
   return {
-    verdict: checked.verdict,
-    accountId: checked.claims.sub,
-    email: checked.claims.email,
-    chatgptAccountId: auth?.chatgpt_account_id,
+    accountId: sub,
+    email,
+    chatgptAccountId: claims.value[CODEX_DEVICE_OAUTH.AUTH_CLAIM]?.chatgpt_account_id,
   };
 });
 
@@ -630,9 +564,11 @@ export const refreshChatGptAccess = /* @__PURE__ */ Effect.fnUntraced(function* 
       const { status, body } = answered.value;
 
       if (status !== HTTP_STATUS.OK) {
-        const codes = OAUTH_ERROR_CODE_PLACES.map((place) =>
-          Option.getOrUndefined(Schema.decodeUnknownOption(place)(body)),
-        );
+        const codes = [
+          Option.getOrUndefined(Schema.decodeUnknownOption(OAuthErrorSchema)(body))?.error,
+          Option.getOrUndefined(Schema.decodeUnknownOption(OAuthErrorCodeSchema)(body))?.error.code,
+          Option.getOrUndefined(Schema.decodeUnknownOption(OAuthCodeSchema)(body))?.code,
+        ];
 
         if (refreshTokenIsDead(status, codes)) {
           yield* setProviderKeyStatus(

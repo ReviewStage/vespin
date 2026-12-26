@@ -22,6 +22,7 @@ import { AGENT_ATTACHMENT_TYPE } from "@repo/features/agent-wire";
 import { fileMarker, fileMarkers } from "@repo/features/file-marker";
 import {
   INBOX_MESSAGE_AUTHOR,
+  type InboxItem,
   inboxAnswersSchema,
   inboxReadAskSchema,
 } from "@repo/features/inbox-wire";
@@ -49,7 +50,6 @@ import {
   slackFailureWords,
 } from "./slack-bot.js";
 import {
-  type ChatAsk,
   type ChatAskPlace,
   chatAnswerBlocks,
   chatAskBlocks,
@@ -323,7 +323,7 @@ function chatMessagePlace(manager: Agent, messageId: string) {
 interface ChatReplyDrawing {
   readonly edited: boolean;
   readonly sharedAt?: number | undefined;
-  readonly foreseen?: ((chatAsk: ChatAsk) => ChatAsk) | undefined;
+  readonly foreseen?: ((item: InboxItem) => InboxItem) | undefined;
 }
 
 const AS_POSTED: ChatReplyDrawing = { edited: false };
@@ -365,7 +365,7 @@ function chatReplyContent(
       "manager" in author
         ? Option.match(yield* chatAskOf(manager, author.messageId), {
             onNone: () => [],
-            onSome: (chatAsk) => chatAskBlocks(drawn.foreseen?.(chatAsk) ?? chatAsk, place),
+            onSome: (item) => chatAskBlocks(drawn.foreseen?.(item) ?? item, place),
           })
         : [];
 
@@ -795,7 +795,7 @@ export function editChatAnswerInSlack(
 
 export function redrawChatAskInSlack(
   itemId: string,
-  foreseen?: (chatAsk: ChatAsk) => ChatAsk,
+  foreseen?: (item: InboxItem) => InboxItem,
 ): Effect.Effect<void, never, DatabaseServices> {
   return Effect.gen(function* () {
     const slack = yield* Effect.serviceOption(SlackBot);

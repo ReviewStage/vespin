@@ -3,6 +3,7 @@ import type { DatabaseServices, StoreFailure } from "@repo/database/core/query";
 import type { Agent } from "@repo/database/models/agent-store";
 import { postableMedia, type StoredAttachment } from "@repo/database/models/attachment-body";
 import {
+  keepConversationPictures,
   type PictureToKeep,
   readConversationPictureMarks,
 } from "@repo/database/models/conversation-pictures";
@@ -47,7 +48,6 @@ import { workspaceStepOf } from "../agents/written-mentions.js";
 import { ACTION_RESULT_STATUS, type UnparsedWireValue } from "../core.js";
 import { logStoreFailure } from "../http/store-failure.js";
 import { withSharedPageLinks } from "../pages/page-share-links.js";
-import { keepStoredPictures } from "../storage/attachment-keeps.js";
 import { copyAttachment, withAttachmentUploads } from "../storage/attachment-uploads.js";
 import {
   type BurnedVideo,
@@ -491,7 +491,7 @@ const keptFiles = (
 
     if (pictures.length === 0) return [];
     const target = { userId: agent.userId, conversationId: agent.conversationId };
-    const kept = yield* keepStoredPictures(target, pictures);
+    const kept = yield* keepConversationPictures(target, pictures);
 
     if (Option.isSome(kept)) return kept.value;
     yield* Effect.logWarning("A Slack message's files were not kept: the transcript is full.");

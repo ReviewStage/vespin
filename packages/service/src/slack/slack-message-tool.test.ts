@@ -5,6 +5,7 @@ import { expect, it } from "@effect/vitest";
 import { Database } from "@repo/database/core/query";
 import { memberDb } from "@repo/database/core/scoped-db";
 import { type Agent, createAgent } from "@repo/database/models/agent-store";
+import { keepConversationPictures } from "@repo/database/models/conversation-pictures";
 import { managerChatIdsOf, readManagerChatPage } from "@repo/database/models/manager-chat-messages";
 import {
   linkSlackInstallation,
@@ -37,7 +38,6 @@ import { AGENT_CALLER } from "../agents/agent-tools.js";
 import type { InboxSandboxDoor } from "../agents/coder-host/inbox-image.js";
 import { REPOSITORY_SANDBOX_CONTRACT } from "../agents/repository-sandbox-contract.js";
 import { ACTION_RESULT_STATUS, unparsedWire } from "../core.js";
-import { keepStoredPictures } from "../storage/attachment-keeps.js";
 import { connectAgentApiKeys } from "../testing/agent-credentials.js";
 import { type MemoryBlobStore, memoryBlobStore } from "../testing/blob-store-fake.js";
 import { slackFileTransferFake } from "../testing/slack-file-transfer-fake.js";
@@ -343,20 +343,23 @@ it.layer(getTestDB())("send_slack_message's files", (it) => {
           read: () => Effect.die("Slack's files were read"),
         };
 
-        yield* keepStoredPictures({ userId: agent.userId, conversationId: agent.conversationId }, [
-          {
-            stored: {
-              id: randomUUID(),
-              blobKey: "existing/raw.webm",
-              byteCount: rawWebm.byteLength,
+        yield* keepConversationPictures(
+          { userId: agent.userId, conversationId: agent.conversationId },
+          [
+            {
+              stored: {
+                id: randomUUID(),
+                blobKey: "existing/raw.webm",
+                byteCount: rawWebm.byteLength,
+              },
+              sha256: sha256Hex(rawWebm),
+              contentType: CONVERSATION_MEDIA_TYPE.WEBM,
+              width: 16,
+              height: 12,
+              marks,
             },
-            sha256: sha256Hex(rawWebm),
-            contentType: CONVERSATION_MEDIA_TYPE.WEBM,
-            width: 16,
-            height: 12,
-            marks,
-          },
-        ]);
+          ],
+        );
 
         let burnedCalledWith: readonly RecordingMark[] = [];
 
@@ -731,7 +734,7 @@ const keptRecording = (
     const blobKey = `kept/${randomUUID()}.webm`;
     store.objects.set(blobKey, { bytes, contentType: CONVERSATION_MEDIA_TYPE.WEBM, etag: '"1"' });
 
-    const kept = yield* keepStoredPictures(
+    const kept = yield* keepConversationPictures(
       { userId: worker.userId, conversationId: worker.conversationId },
       [
         {

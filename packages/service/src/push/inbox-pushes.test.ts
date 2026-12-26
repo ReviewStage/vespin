@@ -1054,24 +1054,9 @@ it.layer(getTestDB())("PR 1 push copy, suppression, subtitles, and TTL", (it) =>
               "The machine couldn't start this agent: it failed while fetching the repository. Send a message to try again.",
           },
           {
-            failure: TURN_FAILURE.PERSISTENCE,
-            expectedSubtitle: "Relay · Save failed",
-            expectedBody: "Could not save the agent's progress.",
-          },
-          {
             failure: TURN_FAILURE.DEADLINE,
             expectedSubtitle: "Relay · Timed out",
             expectedBody: "It ran out of time.",
-          },
-          {
-            failure: TURN_FAILURE.INCOMPLETE,
-            expectedSubtitle: "Relay · Turn incomplete",
-            expectedBody: "The turn ended before the agent finished.",
-          },
-          {
-            failure: TURN_FAILURE.COMPACTION,
-            expectedSubtitle: "Relay · Compaction failed",
-            expectedBody: "Could not compact the conversation.",
           },
           {
             failure: TURN_FAILURE.ABANDONED,

@@ -278,7 +278,7 @@ export const sendToAgent = Effect.fnUntraced(function* (
       {
         text:
           chat === undefined
-            ? followUpPrompt(addressed, permalink, earlierLines)
+            ? followUpPrompt(addressed, permalink)
             : managerFollowUpPrompt(
                 addressed,
                 permalink,

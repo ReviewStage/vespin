@@ -444,7 +444,6 @@ type Decision =
   | {
       readonly kind: typeof DECISION.HELD;
       readonly reason: AutomationRunReason;
-      readonly automation: Automation;
     }
   | {
       readonly kind: typeof DECISION.REFUSED;
@@ -454,7 +453,7 @@ type Decision =
   | { readonly kind: typeof DECISION.CLAIMED; readonly automation: Automation }
   | { readonly kind: typeof DECISION.TAKEN };
 
-const decide = (automationId: string, run: ActedRun, bypassPause = false) =>
+const decide = (automationId: string, run: ActedRun, bypassPause: boolean) =>
   withAutomationLocked(
     automationId,
     Effect.gen(function* () {
@@ -496,7 +495,7 @@ const decide = (automationId: string, run: ActedRun, bypassPause = false) =>
         });
 
         return settled
-          ? ({ kind: DECISION.HELD, reason: held, automation } satisfies Decision)
+          ? ({ kind: DECISION.HELD, reason: held } satisfies Decision)
           : ({ kind: DECISION.TAKEN } satisfies Decision);
       }
 
@@ -685,22 +684,16 @@ const startClaimed = Effect.fnUntraced(function* (
   return yield* startRunAgent(sessionsFor, automation, run, Option.some(held));
 });
 
-const outcomeOf = Effect.fnUntraced(function* (
+export const actOnAutomationRun = /* @__PURE__ */ Effect.fn("web/actOnAutomationRun")(function* (
   sessionsFor: SessionsForAccount,
   run: ActedRun,
-  bypassPause = false,
-) {
-  const decision = yield* decide(run.automationId, run, bypassPause);
+  options?: { readonly bypassPause?: boolean | undefined },
+): Effect.fn.Return<AutomationRunOutcome | undefined, unknown, StartServices> {
+  const decision = yield* decide(run.automationId, run, options?.bypassPause === true);
 
   switch (decision.kind) {
     case DECISION.HELD:
-      return {
-        outcome: {
-          status: AUTOMATION_RUN_STATUS.SKIPPED,
-          reason: decision.reason,
-        } satisfies AutomationRunOutcome,
-        automation: decision.automation,
-      };
+      return { status: AUTOMATION_RUN_STATUS.SKIPPED, reason: decision.reason };
     case DECISION.REFUSED:
       if (decision.reason === AUTOMATION_RUN_REASON.CREATOR_LEFT) {
         yield* leaverAutomationsPaused(
@@ -712,13 +705,7 @@ const outcomeOf = Effect.fnUntraced(function* (
         yield* automationRunFailed(run.id);
       }
 
-      return {
-        outcome: {
-          status: AUTOMATION_RUN_STATUS.FAILED,
-          reason: decision.reason,
-        } satisfies AutomationRunOutcome,
-        automation: decision.automation,
-      };
+      return { status: AUTOMATION_RUN_STATUS.FAILED, reason: decision.reason };
     case DECISION.TAKEN:
       return undefined;
     case DECISION.CLAIMED: {
@@ -734,19 +721,9 @@ const outcomeOf = Effect.fnUntraced(function* (
         );
       }
 
-      return { outcome, automation: decision.automation };
+      return outcome;
     }
   }
-});
-
-export const actOnAutomationRun = /* @__PURE__ */ Effect.fn("web/actOnAutomationRun")(function* (
-  sessionsFor: SessionsForAccount,
-  run: ActedRun,
-  options?: { readonly bypassPause?: boolean | undefined },
-): Effect.fn.Return<AutomationRunOutcome | undefined, unknown, StartServices> {
-  const acted = yield* outcomeOf(sessionsFor, run, options?.bypassPause === true);
-
-  return acted?.outcome;
 });
 
 export const executeAutomationRun = /* @__PURE__ */ Effect.fn("web/executeAutomationRun")(

@@ -85,7 +85,6 @@ export function integrationConnectOver(
 
             return Effect.succeed({
               token: Redacted.make(`token_${subject}`),
-              expiresAt: Infinity,
               ...(accountName !== undefined ? { accountName } : undefined),
             });
           },

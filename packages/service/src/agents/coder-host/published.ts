@@ -18,6 +18,7 @@ import {
   type KeptPublished,
   readAgentKeptPublished,
   readAgentPublished,
+  readVisibleAgentWorkspace,
   recordAgentPublishedRead,
   type WithRepository,
 } from "@repo/database/models/agent-store";
@@ -54,7 +55,7 @@ import {
   pullRequestByNumber,
   pullRequestOfBranch,
 } from "../../github/pull-requests.js";
-import { agentWorkspace, repositoryMember } from "../../github/workspace-repository.js";
+import { repositoryMember } from "../../github/workspace-repository.js";
 import { CODER } from "./bounds.js";
 import { causeCarriedBy, inheritedAll, linkCause } from "./from-message.js";
 
@@ -164,7 +165,7 @@ export const repositoryPullRequestReach = /* @__PURE__ */ Effect.fnUntraced(func
   agent: Agent,
   repository: string,
 ): Effect.fn.Return<GitHubRepositoryToken, PublishedReadFailure, PublishedServices> {
-  const workspace = yield* agentWorkspace(userId, agent);
+  const workspace = yield* readVisibleAgentWorkspace(userId, agent.id);
   const app = yield* GitHubApp;
   const member = yield* repositoryMember(agent, repository);
 

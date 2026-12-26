@@ -1,5 +1,5 @@
 import { PgClient, type PgConnection, PgPool } from "@effect/sql-pg";
-import { Effect, type Scope, Stream } from "effect";
+import { Effect, type Scope } from "effect";
 import type * as Reactivity from "effect/reactivity/Reactivity";
 import * as SqlClient from "effect/sql/SqlClient";
 import type { Connection } from "effect/sql/SqlConnection";
@@ -7,9 +7,10 @@ import { SqlError, UnknownError } from "effect/sql/SqlError";
 import * as Statement from "effect/sql/Statement";
 import { watchedCheckouts } from "./pool-checkout.js";
 
-type Rows = <A extends object>(rows: ReadonlyArray<A>) => ReadonlyArray<A>;
-
-const DEFAULT_MAX_CONNECTIONS = 10;
+type WatchedPoolConfig = Pick<
+  PgClient.PgPoolConfig,
+  "url" | "stream" | "minConnections" | "idleTimeout" | "connectTimeout" | "maxMessageSize"
+> & { readonly maxConnections: number };
 
 const CHANNEL_NAME_BYTES = 63;
 
@@ -19,27 +20,13 @@ function connectionOver(session: PgConnection.PgConnection): Connection {
   const rows = (sql: string, params: ReadonlyArray<unknown>, prepare = true) =>
     Effect.map(session.query(sql, params, prepare), (result) => result.rows);
 
-  const transformed = (
-    read: Effect.Effect<ReadonlyArray<PgConnection.Row>, SqlError>,
-    transformRows: Rows | undefined,
-  ) => (transformRows === undefined ? read : Effect.map(read, transformRows));
-
   return {
-    execute: (sql, params, transformRows) => transformed(rows(sql, params), transformRows),
+    execute: (sql, params) => rows(sql, params),
     executeRaw: (sql, params) => session.query(sql, params),
     executeValues: (sql, params) => session.queryValues(sql, params),
     executeValuesUnprepared: (sql, params) => session.queryValues(sql, params, false),
-    executeUnprepared: (sql, params, transformRows) =>
-      transformed(rows(sql, params, false), transformRows),
-    executeStream: (sql, params, transformRows) =>
-      transformRows === undefined
-        ? session.stream(sql, params)
-        : Stream.mapArray(
-            session.stream(sql, params),
-            (chunk) =>
-              // SAFETY: a transform maps each row to a row, so a non-empty chunk stays non-empty.
-              transformRows(chunk) as typeof chunk,
-          ),
+    executeUnprepared: (sql, params) => rows(sql, params, false),
+    executeStream: (sql, params) => session.stream(sql, params),
   };
 }
 
@@ -59,29 +46,20 @@ function committed(connection: Connection): Effect.Effect<void, SqlError> {
 }
 
 export const watchedPgClient = Effect.fnUntraced(function* (
-  options: PgClient.PgPoolConfig,
+  options: WatchedPoolConfig,
 ): Effect.fn.Return<PgClient.PgClient, SqlError, Scope.Scope | Reactivity.Reactivity> {
   const pool = yield* PgPool.make(options);
 
   const spanAttributes: ReadonlyArray<readonly [string, unknown]> = [
-    ...Object.entries(options.spanAttributes ?? {}),
     ["db.system.name", "postgresql"],
-    ["db.namespace", options.database ?? options.username ?? "postgres"],
+    ["db.namespace", "postgres"],
   ];
 
-  const watched = watchedCheckouts(
-    options.maxConnections ?? DEFAULT_MAX_CONNECTIONS,
-    Statement.spanName(spanAttributes),
-  );
+  const watched = watchedCheckouts(options.maxConnections, Statement.spanName(spanAttributes));
 
   const get = watched(pool.get);
   const reserve = Effect.flatMap(get, (connection) => connection.pin);
   const acquirer = Effect.map(get, connectionOver);
-
-  const transformRows =
-    options.transformResultNames === undefined
-      ? undefined
-      : Statement.defaultTransforms(options.transformResultNames, options.transformJson).array;
 
   const client = yield* SqlClient.make({
     acquirer,
@@ -90,9 +68,8 @@ export const watchedPgClient = Effect.fnUntraced(function* (
     prepareTransactionControls: true,
     commit: committed,
     releaseSavepoint: (name) => `RELEASE SAVEPOINT ${name}`,
-    compiler: PgClient.makeCompiler(options.transformQueryNames, options.transformJson),
+    compiler: PgClient.makeCompiler(),
     spanAttributes,
-    transformRows,
   });
 
   return Object.assign(client, {

@@ -5,6 +5,7 @@ import { readAccountPreferences } from "@repo/database/models/account-store";
 import {
   type Agent,
   hasRepository,
+  readVisibleAgentWorkspace,
   settleAgentAuthor,
   type WithRepository,
 } from "@repo/database/models/agent-store";
@@ -35,11 +36,7 @@ import {
 } from "../../github/github-app.js";
 import { installationsOfWorkspace } from "../../github/github-installations.js";
 import { GITHUB_API_FAILURE_TAGS } from "../../github/github-refusal.js";
-import {
-  memberTokenRepositories,
-  repositoryMember,
-  agentWorkspace as workspaceOfAgent,
-} from "../../github/workspace-repository.js";
+import { memberTokenRepositories, repositoryMember } from "../../github/workspace-repository.js";
 import {
   GIT_CREDENTIAL_ACCESS,
   type GitCredentialAccess,
@@ -71,10 +68,6 @@ export type CheckoutServices = DatabaseServices | HttpClient.HttpClient | GitHub
 
 function refusedBy(): CheckoutRefused {
   return new CheckoutRefused({ reason: CODER_REFUSAL.GITHUB_UNAVAILABLE });
-}
-
-function agentWorkspace(target: ConversationTarget, agent: Agent) {
-  return workspaceOfAgent(target.userId, agent);
 }
 
 function identityOf(user: GitHubUser): CheckoutIdentity {
@@ -292,7 +285,7 @@ export const agentRepositoryToken = /* @__PURE__ */ Effect.fn("web/agentReposito
     if (asked === null) return yield* new CheckoutRefused({ reason: CODER_REFUSAL.NO_REPOSITORY });
 
     const reached = yield* Effect.gen(function* () {
-      const workspace = yield* agentWorkspace(target, agent);
+      const workspace = yield* readVisibleAgentWorkspace(target.userId, agent.id);
 
       if (Option.isNone(workspace)) return Option.none();
 
@@ -501,7 +494,9 @@ export const agentRepositoryRead = /* @__PURE__ */ Effect.fn("web/agentRepositor
   target: ConversationTarget,
   agent: WithRepository<Agent>,
 ): Effect.fn.Return<AgentRepositoryRead, CheckoutRefused, CheckoutServices> {
-  const workspace = yield* agentWorkspace(target, agent).pipe(Effect.mapError(refusedBy));
+  const workspace = yield* readVisibleAgentWorkspace(target.userId, agent.id).pipe(
+    Effect.mapError(refusedBy),
+  );
 
   if (Option.isNone(workspace))
     return yield* new CheckoutRefused({ reason: CODER_REFUSAL.NOT_REACHABLE });

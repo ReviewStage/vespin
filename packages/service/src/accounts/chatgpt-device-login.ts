@@ -22,7 +22,6 @@ import {
 import { HTTP_STATUS } from "@repo/wire";
 import { DateTime, Duration, Effect, Option, Predicate, Redacted, Result, Schema } from "effect";
 import {
-  CHATGPT_ID_TOKEN,
   type ChatGptSigningKeys,
   CODEX_DEVICE_OAUTH,
   codexAccessExpiryOf,
@@ -34,7 +33,7 @@ import { providerKeyRejected } from "./provider-key-rejected.js";
 
 const DEVICE_CODE_LIFETIME = Duration.minutes(15);
 
-const POLL_INTERVAL_SECONDS = { DEFAULT: 5, MIN: 1 } as const;
+const DEFAULT_POLL_SECONDS = 5;
 
 const PENDING_STATUSES: ReadonlySet<number> = new Set([
   HTTP_STATUS.FORBIDDEN,
@@ -78,11 +77,9 @@ interface ChatGptDevicePoll {
 function intervalOf(interval: string | number | undefined): number {
   const seconds = Predicate.isString(interval) ? Number(interval.trim()) : interval;
 
-  if (seconds === undefined || !Number.isInteger(seconds) || seconds <= 0) {
-    return POLL_INTERVAL_SECONDS.DEFAULT;
-  }
-
-  return Math.max(seconds, POLL_INTERVAL_SECONDS.MIN);
+  return seconds === undefined || !Number.isInteger(seconds) || seconds <= 0
+    ? DEFAULT_POLL_SECONDS
+    : seconds;
 }
 
 const succeeded = (status: number) =>
@@ -148,7 +145,7 @@ const exchangeCode = /* @__PURE__ */ Effect.fnUntraced(function* (
   if (Option.isNone(tokens)) return undefined;
   const checked = yield* verifyCodexDeviceIdToken(tokens.value.id_token, cache);
 
-  if (checked.verdict !== CHATGPT_ID_TOKEN.VERIFIED) return undefined;
+  if (checked === undefined) return undefined;
   const now = yield* DateTime.nowAsDate;
 
   const accessExpiresAt = codexAccessExpiryOf(
