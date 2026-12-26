@@ -104,7 +104,6 @@ import {
   MirrorPlatform,
   PlatformMemoryWarnings,
   Reporter,
-  ShutdownSignal,
   TerminalSocket,
   ThisMacHost,
   type ThisMacHostSeam,
@@ -187,7 +186,6 @@ type HostAssemblyRequirements =
   | Reporter
   | Environment
   | AppIdentity
-  | ShutdownSignal
   | AccountSource
   | FileSystem.FileSystem
   | Path.Path
@@ -337,7 +335,6 @@ export function hostAssemblyLayer<const Chosen extends HostPlatformConcern>(
     const kernel = yield* HostKernelTag;
     const identity = yield* AppIdentity;
     const hostService = yield* HostService;
-    const shutdownSignal = yield* ShutdownSignal;
     const { report } = yield* Reporter;
     const localDriver = yield* Effect.serviceOption(LocalDatabaseDriver);
     const localBackend = yield* Effect.serviceOption(LocalStoreBackend);
@@ -1259,12 +1256,6 @@ export function hostAssemblyLayer<const Chosen extends HostPlatformConcern>(
     const running = (name: HostConcern) => !isPlatformConcern(name) || platform.has(name);
 
     const bootstrapMethods: GatewayMethodTable = {
-      [GATEWAY_METHOD.SHUTDOWN]: () =>
-        Effect.sync(() => {
-          shutdownSignal.notify?.();
-
-          return { accepted: true };
-        }),
       [GATEWAY_METHOD.CLIENT_BOOTSTRAP]: () =>
         Effect.gen(function* () {
           const snapshot = yield* Effect.orDie(settings.store.snapshot());

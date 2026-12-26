@@ -75,7 +75,6 @@ export {
   SecretCipher,
   ServiceOrigin,
   SettingsChangedElsewhere,
-  ShutdownSignal,
   SignInConsent,
   StateRoot,
   TerminalSocket,

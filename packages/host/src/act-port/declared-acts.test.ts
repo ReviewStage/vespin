@@ -36,8 +36,6 @@ const KEPT = {
 const REFUSAL = {
   [ACCOUNT_ASK_ACT_KIND.PROVIDER_KEYS_SAVE]: "Couldn't save your API key on this system.",
   [ACCOUNT_ASK_ACT_KIND.PROVIDER_KEYS_REMOVE]: "Couldn't remove your API key on this system.",
-  [ACCOUNT_ASK_ACT_KIND.PROVIDER_KEYS_FOR_AGENTS]:
-    "Couldn't change your plan's default on this system.",
   [ACCOUNT_ASK_ACT_KIND.CHATGPT_DEVICE_START]: "Couldn't start connecting Codex on this system.",
   [ACCOUNT_ASK_ACT_KIND.CHATGPT_DEVICE_WAIT]: "Couldn't wait for Codex on this system.",
   [ACCOUNT_ASK_ACT_KIND.CHATGPT_DEVICE_CANCEL]: "Couldn't stop connecting Codex on this system.",
@@ -62,15 +60,6 @@ const ASKS: readonly {
     payload: {
       provider: PROVIDER_KEY_PROVIDER.OPENAI,
       kind: PROVIDER_KEY_KIND.CHATGPT_OAUTH,
-      workspaceId: KEYS_IN,
-    },
-  },
-  {
-    kind: ACCOUNT_ASK_ACT_KIND.PROVIDER_KEYS_FOR_AGENTS,
-    payload: {
-      provider: PROVIDER_KEY_PROVIDER.ANTHROPIC,
-      kind: PROVIDER_KEY_KIND.CLAUDE_SETUP_TOKEN,
-      forAgents: false,
       workspaceId: KEYS_IN,
     },
   },

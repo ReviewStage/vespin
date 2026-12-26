@@ -52,7 +52,6 @@ import {
   reporterLayer,
   ServiceOrigin,
   SettingsChangedElsewhere,
-  ShutdownSignal,
   StateRoot,
   TerminalSocket,
 } from "@repo/host/effect";
@@ -247,7 +246,6 @@ function seamLayers(
     Layer.succeed(IdSource, { create: () => crypto.randomUUID() }),
     Layer.succeed(ExternalOpener, { open: async (url, _landing, press) => tabs.open(url, press) }),
     reporterLayer(report),
-    Layer.succeed(ShutdownSignal, { notify: undefined }),
     Layer.succeed(ServiceOrigin, location.origin),
     Layer.succeed(TerminalSocket, openTerminalSocketFromPage),
     Layer.succeed(SettingsChangedElsewhere, filesChangedElsewhere(storage)),

@@ -165,8 +165,6 @@ const PUBLISHED = {
 
 export const PROVIDER_KEY = "sk-ant-api03-synthetic-0000000000000000wxyz";
 
-const ADDED_COMMAND_ID = "4d2e6f8a-1b3c-4d5e-8f7a-9b0c1d2e3f4a";
-
 export const GITHUB_TOKEN = "synthetic-classic-token-0000000000wxyz";
 
 export const SAVED_TOKEN: GitHubTokenSummary = {
@@ -313,7 +311,6 @@ function fakeService() {
   let saveAnswer: MemorySaveAnswerView = { failure: AGENT_CALL_FAILURE.UNANSWERED };
   let saveGate: Effect.Effect<void> = Effect.void;
   let messageGate: Effect.Effect<void> = Effect.void;
-  let commandAddGate: Effect.Effect<void> = Effect.void;
 
   const scopeLive = (poll: boolean | undefined, after: string | undefined) =>
     Effect.suspend((): Effect.Effect<unknown> => {
@@ -786,7 +783,6 @@ function fakeService() {
 
         return { keys: [] };
       }),
-    setProviderKeyForAgents: unasked,
     useResetCredit: () => Effect.succeed({ failure: AGENT_CALL_FAILURE.UNANSWERED }),
     refreshPlanUsage: () => Effect.succeed({ failure: AGENT_CALL_FAILURE.UNANSWERED }),
     renameSubscription: unasked,
@@ -818,16 +814,6 @@ function fakeService() {
         return { token: null };
       }),
     readAllowedCommands: () => Effect.succeed({ commands: [] }),
-    addAllowedCommand: (prefix) =>
-      Effect.andThen(
-        Effect.sync(() => asked.push(`add-command:${prefix.join(" ")}`)),
-        Effect.as(commandAddGate, {
-          commands: [{ id: ADDED_COMMAND_ID, prefix, agentId: null, addedAt: NOW }],
-        }),
-      ),
-    editAllowedCommand: () => Effect.succeed({ commands: [] }),
-    removeAllowedCommand: () => Effect.succeed({ commands: [] }),
-
     forgetMemory: unasked,
     saveMemory: (save) =>
       Effect.andThen(
@@ -844,7 +830,6 @@ function fakeService() {
     removeSlackConfigToken: () => Effect.succeed({ saved: false }),
     listSlackManagerApps: () => Effect.succeed({ managers: [] }),
     listSent: () => Effect.succeed({ messages: [] }),
-    createSlackManagerApp: () => Effect.succeed({ app: null, failure: "token_missing" }),
     slackManagerAppInstallUrl: () =>
       Effect.succeed({ url: "https://slack.com/oauth/v2/authorize" }),
     renameSlackManagerApp: () => Effect.succeed({ handle: null, failure: "token_missing" }),
@@ -1132,9 +1117,6 @@ function fakeService() {
     answerSaves: (answer: MemorySaveAnswerView, gate: Effect.Effect<void> = Effect.void) => {
       saveAnswer = answer;
       saveGate = gate;
-    },
-    holdCommandAdds: (gate: Effect.Effect<void>) => {
-      commandAddGate = gate;
     },
     answerKeys: (keys: readonly ProviderKeySummary[], models: readonly CatalogModel[]) => {
       keptKeys = keys;
@@ -1576,7 +1558,6 @@ export function subject(
       models: () => toldLive(LIVE_READ.MODELS),
       providerKeys: () => toldLive(LIVE_READ.PROVIDER_KEYS),
       githubToken: () => toldLive(LIVE_READ.GITHUB_TOKEN),
-      allowedCommands: () => toldLive(LIVE_READ.ALLOWED_COMMANDS),
       memories: () => toldLive(LIVE_READ.MEMORIES),
       later: () => toldLive(LIVE_READ.LATER),
       told: () => toldLive(LIVE_READ.HOLDER_INBOX),

@@ -1,6 +1,4 @@
 import type {
-  AllowedCommandsWriteAnswerView,
-  AllowedCommandWriteParams,
   GitHubTokenAnswerView,
   GitHubTokenSaveParams,
   ProviderKeyRemoveParams,
@@ -9,8 +7,6 @@ import type {
   SubscriptionLabelParams,
   SubscriptionOrderParams,
 } from "@repo/features/agent-view";
-import { samePrefix } from "@repo/features/allowed-command-model";
-import type { AllowedCommand } from "@repo/features/allowed-command-wire";
 import { GITHUB_TOKEN_STATUS, pastedTokenHint } from "@repo/features/github-token-wire";
 import type { McpClientsView } from "@repo/features/mcp-client-view";
 import type { McpClientsAnswer } from "@repo/features/mcp-client-wire";
@@ -50,8 +46,6 @@ export const GITHUB_TOKEN_KIND = fetchedKind<AppGitHubToken>();
 export const MCP_CLIENTS_KIND = fetchedKind<McpClientsAnswer>();
 
 const TOKEN_KEY = "token";
-
-const COMMANDS_KEY = "commands";
 
 export interface AskedAs<Input> {
   readonly input: Input;
@@ -383,56 +377,6 @@ export function githubTokenRemoved(
     keys: () => [TOKEN_KEY],
     change: () => () => ({ token: null }),
     send: () => Effect.map(send(), tokenAnswered),
-  };
-}
-
-function commandAdded(
-  commands: readonly AppSending<AllowedCommand>[],
-  prefix: readonly string[],
-  id: string,
-  at: number,
-): readonly AppSending<AllowedCommand>[] {
-  return commands.some((each) => samePrefix(each.prefix, prefix))
-    ? commands
-    : [...commands, { id, prefix, agentId: null, addedAt: at, sending: true }];
-}
-
-function commandsOver(
-  write: AllowedCommandWriteParams,
-  made: MadeNow,
-): FetchedChange<AppAllowedCommandList> {
-  const id = made.createId();
-  const at = made.now();
-
-  return ({ commands }) => {
-    if ("add" in write) return { commands: commandAdded(commands, write.add, id, at) };
-
-    if ("remove" in write) {
-      return { commands: commands.filter((each) => !samePrefix(each.prefix, write.remove)) };
-    }
-
-    return commands.some((each) => samePrefix(each.prefix, write.edit))
-      ? {
-          commands: commands.map((each) =>
-            samePrefix(each.prefix, write.edit) ? { ...each, prefix: write.to } : each,
-          ),
-        }
-      : { commands: commandAdded(commands, write.to, id, at) };
-  };
-}
-
-export function allowedCommandWritten(
-  send: (write: AllowedCommandWriteParams) => Effect.Effect<AllowedCommandsWriteAnswerView>,
-  made: MadeNow,
-): FetchedWrite<AppAllowedCommandList, AllowedCommandWriteParams, AllowedCommandsWriteAnswerView> {
-  return {
-    kind: ALLOWED_COMMANDS_KIND,
-    keys: () => [COMMANDS_KEY],
-    change: (write) => commandsOver(write, made),
-    send: (write) =>
-      Effect.map(send(write), (answer) =>
-        "failure" in answer ? { refused: answer } : { answer, txid: undefined },
-      ),
   };
 }
 

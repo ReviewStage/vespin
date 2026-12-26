@@ -2,7 +2,6 @@ import { LIVED_IN_PEOPLE } from "@repo/demo/people";
 import {
   type AgentChangedFile,
   type AgentOverviewPullRequest,
-  type AgentPullRequest,
   CHANGED_FILE_STATUS,
   CHECK_STATE,
   CHECK_SUMMARY,
@@ -50,7 +49,6 @@ import {
   type PullRequestActionRequest,
   REACTION,
 } from "@repo/features/pull-request-write-wire";
-import type { ListedTasksView } from "@repo/features/tasks-view";
 import type { AppRepositoryPullRequestHeld, AppStateSnapshot } from "./app-state.js";
 import { FIXTURE_IDS } from "./fixture-stage.js";
 
@@ -70,13 +68,13 @@ const REVIEW_BOT: GitHubPerson = { login: "relay-review[bot]", bot: true };
 
 const MEMBER: GitHubPerson = { login: "dana", bot: false };
 
-export const FIXTURE_PULL_REQUEST = {
+const FIXTURE_PULL_REQUEST = {
   READY: 128,
   FAILING: 127,
   QUEUED: 126,
 } as const;
 
-export const PULL_REQUEST_MOVE = {
+const PULL_REQUEST_MOVE = {
   MERGED: "merged",
   DEQUEUED: "dequeued",
   QUEUED: "queued",
@@ -86,7 +84,7 @@ export const PULL_REQUEST_MOVE = {
   DRAFTED: "drafted",
 } as const;
 
-export type PullRequestMove = (typeof PULL_REQUEST_MOVE)[keyof typeof PULL_REQUEST_MOVE];
+type PullRequestMove = (typeof PULL_REQUEST_MOVE)[keyof typeof PULL_REQUEST_MOVE];
 
 export interface PullRequestMoved {
   readonly move?: PullRequestMove | undefined;
@@ -815,58 +813,6 @@ export function pullRequestPartsAppState(
           ]),
         ),
     ),
-  };
-}
-
-const LISTED_STATE: Partial<Record<PullRequestMove, AgentPullRequest["state"]>> = {
-  [PULL_REQUEST_MOVE.MERGED]: PULL_REQUEST_STATE.MERGED,
-  [PULL_REQUEST_MOVE.CLOSED]: PULL_REQUEST_STATE.CLOSED,
-  [PULL_REQUEST_MOVE.REOPENED]: PULL_REQUEST_STATE.OPEN,
-  [PULL_REQUEST_MOVE.READY]: PULL_REQUEST_STATE.OPEN,
-  [PULL_REQUEST_MOVE.DRAFTED]: PULL_REQUEST_STATE.DRAFT,
-};
-
-function listedMoved<Listed extends Pick<AgentPullRequest, "number" | "title" | "state">>(
-  listed: Listed,
-  moves: PullRequestMoves,
-): Listed {
-  const changes = moves.get(listed.number);
-
-  if (changes === undefined) return listed;
-  const state = changes.move === undefined ? undefined : LISTED_STATE[changes.move];
-
-  return {
-    ...listed,
-    ...(state === undefined ? undefined : { state }),
-    ...(changes.title === undefined ? undefined : { title: changes.title }),
-  };
-}
-
-export function pullRequestMovesTasksView(
-  list: ListedTasksView,
-  moves: PullRequestMoves,
-): ListedTasksView {
-  if (moves.size === 0) return list;
-  const { taskPullRequests, agentPullRequests } = list;
-
-  return {
-    ...list,
-    ...(taskPullRequests === undefined
-      ? undefined
-      : {
-          taskPullRequests: taskPullRequests.map((each) => ({
-            ...each,
-            pullRequests: each.pullRequests.map((listed) => listedMoved(listed, moves)),
-          })),
-        }),
-    ...(agentPullRequests === undefined
-      ? undefined
-      : {
-          agentPullRequests: agentPullRequests.map((each) => ({
-            ...each,
-            pullRequest: listedMoved(each.pullRequest, moves),
-          })),
-        }),
   };
 }
 

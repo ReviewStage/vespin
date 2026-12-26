@@ -1,5 +1,4 @@
 import {
-  type CommandPrefix,
   HTTP_METHOD,
   literalsReadingUnknown,
   type UnparsedWireValue,
@@ -66,7 +65,6 @@ import {
   type AgentWorkspaceListParams,
   type AgentWorkspaceToolsAnswerView,
   type AllowedCommandsAnswerView,
-  type AllowedCommandsWriteAnswerView,
   type AttachmentUploadAnswerView,
   type ChaptersProviderAnswer,
   type ChatGptDeviceLoginParams,
@@ -106,7 +104,6 @@ import {
   type MemorySaveParams,
   type MessagePreviewAnswerView,
   type PlanUsageRefreshParams,
-  type ProviderKeyForAgentsParams,
   type ProviderKeyRemoveParams,
   type ProviderKeyResetCreditParams,
   type ProviderKeySaveParams,
@@ -123,7 +120,6 @@ import {
   type SlackConfigTokenAnswerView,
   type SlackConfigTokenParams,
   type SlackConfigTokenSaveParams,
-  type SlackManagerAppCreateAnswerView,
   type SlackManagerAppCreateParams,
   type SlackManagerAppInstallUrlAnswerView,
   type SlackManagerAppListAnswerView,
@@ -182,11 +178,6 @@ import {
   type RefusedDevice,
   TRANSCRIPT_PARTS_QUERY,
 } from "./agent-wire.js";
-import {
-  ALLOWED_COMMAND_QUERY,
-  allowedCommandAddRequestSchema,
-  allowedCommandEditRequestSchema,
-} from "./allowed-command-wire.js";
 import type { BillingRefusal } from "./billing-refusal-wire.js";
 import {
   CHAPTERS_MODEL,
@@ -284,7 +275,6 @@ import {
   type ModelApiProvider,
   PROVIDER_KEY_QUERY,
   planUsageRefreshRequestSchema,
-  providerKeyForAgentsRequestSchema,
   providerKeyResetCreditRequestSchema,
   providerKeySaveRequestSchema,
   providerKeysCopyRequestSchema,
@@ -631,31 +621,6 @@ export class HostedAgentClient {
     return hostedCall(this.#hosted.account.allowedCommands, undefined);
   }
 
-  addAllowedCommand(
-    prefix: CommandPrefix,
-  ): Effect.Effect<AllowedCommandsWriteAnswerView, never, HttpClient.HttpClient> {
-    return admittedCall(allowedCommandAddRequestSchema, { prefix }, (admitted) =>
-      hostedCall(this.#hosted.account.addAllowedCommand, admitted),
-    );
-  }
-
-  editAllowedCommand(
-    id: string,
-    prefix: CommandPrefix,
-  ): Effect.Effect<AllowedCommandsWriteAnswerView, never, HttpClient.HttpClient> {
-    return admittedCall(allowedCommandEditRequestSchema, { id, prefix }, (admitted) =>
-      hostedCall(this.#hosted.account.editAllowedCommand, admitted),
-    );
-  }
-
-  removeAllowedCommand(
-    id: string,
-  ): Effect.Effect<AllowedCommandsWriteAnswerView, never, HttpClient.HttpClient> {
-    return hostedCall(this.#hosted.account.removeAllowedCommand, {
-      query: { [ALLOWED_COMMAND_QUERY.ID]: id },
-    });
-  }
-
   readSound(
     params: SoundIdParams,
   ): Effect.Effect<SoundClipAnswerView, never, HttpClient.HttpClient> {
@@ -800,14 +765,6 @@ export class HostedAgentClient {
   ): Effect.Effect<GeminiPlanPollAnswerView, never, HttpClient.HttpClient> {
     return admittedCall(geminiPlanLoginRequestSchema, params, (admitted) =>
       hostedCall(this.#hosted.account.cancelGeminiPlanLogin, admitted),
-    );
-  }
-
-  setProviderKeyForAgents(
-    params: ProviderKeyForAgentsParams,
-  ): Effect.Effect<ProviderKeysAnswerView, never, HttpClient.HttpClient> {
-    return admittedCall(providerKeyForAgentsRequestSchema, params, (admitted) =>
-      hostedCall(this.#hosted.account.setProviderKeyForAgents, admitted),
     );
   }
 
@@ -1049,14 +1006,6 @@ export class HostedAgentClient {
       hostedCall(this.#hosted.sent.list, {
         [SENT_QUERY.WORKSPACE_ID]: admitted.workspaceId,
       }),
-    );
-  }
-
-  createSlackManagerApp(
-    params: SlackManagerAppCreateParams,
-  ): Effect.Effect<SlackManagerAppCreateAnswerView, never, HttpClient.HttpClient> {
-    return admittedCall(slackManagerAppCreateRequestSchema, params, (admitted) =>
-      hostedCall(this.#hosted.slackManagerApp.create, admitted),
     );
   }
 

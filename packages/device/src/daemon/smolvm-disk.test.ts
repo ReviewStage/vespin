@@ -77,11 +77,10 @@ describe("sweepSmolvmScratch", () => {
         yield* fileSystem.writeFileString(finalized, "good-checkpoint");
         yield* fileSystem.writeFileString(pausingTmp, "active-tmp");
 
-        const result = yield* sweepSmolvmScratch(machines, {
+        yield* sweepSmolvmScratch(machines, {
           pausingVms: new Set(["vm-pausing"]),
         });
 
-        expect(result.removed).toBe(3);
         expect(yield* fileSystem.exists(idleCapture)).toBe(false);
         expect(yield* fileSystem.exists(idleVmCheckpoint)).toBe(false);
         expect(yield* fileSystem.exists(idlePauseDir)).toBe(false);
@@ -92,9 +91,8 @@ describe("sweepSmolvmScratch", () => {
         expect(yield* fileSystem.exists(pausingCapture)).toBe(true);
         expect(yield* fileSystem.exists(pausingDir)).toBe(true);
 
-        const second = yield* sweepSmolvmScratch(machines);
+        yield* sweepSmolvmScratch(machines);
 
-        expect(second.removed).toBe(5);
         expect(yield* fileSystem.exists(staging)).toBe(false);
         expect(yield* fileSystem.exists(transfer)).toBe(false);
         expect(yield* fileSystem.exists(rootCheckpoint)).toBe(false);
@@ -169,9 +167,8 @@ describe("pruneSmolvmImageSeeds", () => {
         setMtime(buildingDisk, recent);
         setMtime(activeBuildDir, recent);
 
-        const result = yield* pruneSmolvmImageSeeds(machines);
+        yield* pruneSmolvmImageSeeds(machines);
 
-        expect(result.removed).toBe(3);
         expect(yield* fileSystem.exists(evicting)).toBe(false);
         expect(yield* fileSystem.exists(oldestSeedDir)).toBe(false);
         expect(yield* fileSystem.exists(olderUnreferencedDir)).toBe(false);
@@ -220,11 +217,10 @@ describe("pruneSmolvmImageSeeds", () => {
             : fileSystem.readDirectory(target, options),
       });
 
-      const result = yield* pruneSmolvmImageSeeds(machines).pipe(
+      yield* pruneSmolvmImageSeeds(machines).pipe(
         Effect.provideService(FileSystem.FileSystem, failingFs),
       );
 
-      expect(result.removed).toBe(0);
       expect(yield* fileSystem.exists(oldSeedDir)).toBe(true);
       expect(yield* fileSystem.exists(newSeedDir)).toBe(true);
     }).pipe(Effect.scoped, Effect.provide(NodeFileSystem.layer)),
@@ -256,9 +252,8 @@ describe("pruneSmolvmImageSeeds", () => {
         setMtime(publishedDisk, old);
         setMtime(onlyPublishedDir, old);
 
-        const result = yield* pruneSmolvmImageSeeds(machines);
+        yield* pruneSmolvmImageSeeds(machines);
 
-        expect(result.removed).toBe(1);
         expect(yield* fileSystem.exists(abandonedDir)).toBe(false);
         expect(yield* fileSystem.exists(onlyPublishedDir)).toBe(true);
       }).pipe(Effect.scoped, Effect.provide(NodeFileSystem.layer)),

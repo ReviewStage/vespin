@@ -1,24 +1,20 @@
 import type { HostedAgentClient } from "@repo/features";
-import {
-  ALLOWED_COMMANDS_WRITE_FAILURE,
-  type AllowedCommandsWriteAnswerView,
-  type AllowedCommandWriteParams,
-  type ChatGptDevicePollAnswerView,
-  type ChatGptDeviceStartAnswerView,
-  type GeminiPlanPollAnswerView,
-  type GeminiPlanStartAnswerView,
-  type GitHubTokenAnswerView,
-  type GitHubTokenSaveParams,
-  type MemorySaveParams,
-  type ProviderKeyRemoveParams,
-  type ProviderKeySaveParams,
-  type ProviderKeysAnswerView,
-  type SoundAddParams,
-  type SubscriptionLabelParams,
-  type SubscriptionOrderParams,
+import type {
+  ChatGptDevicePollAnswerView,
+  ChatGptDeviceStartAnswerView,
+  GeminiPlanPollAnswerView,
+  GeminiPlanStartAnswerView,
+  GitHubTokenAnswerView,
+  GitHubTokenSaveParams,
+  MemorySaveParams,
+  ProviderKeyRemoveParams,
+  ProviderKeySaveParams,
+  ProviderKeysAnswerView,
+  SoundAddParams,
+  SubscriptionLabelParams,
+  SubscriptionOrderParams,
 } from "@repo/features/agent-view";
 import { MAC_PRESENCE } from "@repo/features/agent-wire";
-import { samePrefix } from "@repo/features/allowed-command-model";
 import { allowedCommandsAnswerSchema } from "@repo/features/allowed-command-wire";
 import { looksLikeCredential } from "@repo/features/credential-shape";
 import { type FailureFacts, GATE_CLOSED_BY } from "@repo/features/failure-facts";
@@ -39,7 +35,7 @@ import {
   NOT_KEPT,
   type WriteDeclaration,
 } from "@repo/sync";
-import { Clock, Duration, Effect, Option, Schedule, Schema, type Scope, Semaphore } from "effect";
+import { Clock, Duration, Effect, Option, Schedule, Schema, type Scope } from "effect";
 import * as HttpClient from "effect/http/HttpClient";
 import {
   type AccountGateDependencies,
@@ -101,7 +97,6 @@ import {
 import { keptProviderKeys } from "./provider-keys-follow.js";
 import {
   ALLOWED_COMMANDS_KIND,
-  allowedCommandWritten,
   GITHUB_TOKEN_KIND,
   githubTokenRemoved,
   githubTokenSaved,
@@ -132,7 +127,6 @@ export type AccountAsksClient = Pick<
   | "saveProviderKey"
   | "copyProviderKeys"
   | "removeProviderKey"
-  | "setProviderKeyForAgents"
   | "useResetCredit"
   | "refreshPlanUsage"
   | "renameSubscription"
@@ -147,9 +141,6 @@ export type AccountAsksClient = Pick<
   | "cancelGeminiPlanLogin"
   | "readGitHubToken"
   | "readAllowedCommands"
-  | "addAllowedCommand"
-  | "editAllowedCommand"
-  | "removeAllowedCommand"
   | "saveGitHubToken"
   | "removeGitHubToken"
   | "readSlackConfigToken"
@@ -157,7 +148,6 @@ export type AccountAsksClient = Pick<
   | "removeSlackConfigToken"
   | "listSlackManagerApps"
   | "listSent"
-  | "createSlackManagerApp"
   | "slackManagerAppInstallUrl"
   | "renameSlackManagerApp"
   | "readSlackMemberToken"
@@ -546,7 +536,7 @@ function fetchedReads(
 
 function writesAnswered(
   dependencies: AccountAsksDependencies,
-  { keys, token, commands }: Pick<FetchedReads, "keys" | "token" | "commands">,
+  { keys, token }: Pick<FetchedReads, "keys" | "token">,
 ) {
   const keysAnswered = (userId: string, workspaceId: string, answer: ProviderKeysAnswer) =>
     Effect.andThen(
@@ -555,17 +545,6 @@ function writesAnswered(
     );
 
   return {
-    commandsWritten: (sentFor: string | undefined, answer: AllowedCommandsWriteAnswerView) =>
-      Effect.as(
-        Effect.suspend(() => {
-          const userId = dependencies.accountId();
-
-          return userId === undefined || userId !== sentFor || "failure" in answer
-            ? Effect.void
-            : commands.answered(userId, { commands: answer.commands });
-        }),
-        answer,
-      ),
     keysWritten: <Params extends { readonly workspaceId: string }>(
       params: Params,
       write: (sent: Params) => Effect.Effect<ProviderKeysAnswerView>,
@@ -612,46 +591,6 @@ function writesAnswered(
 }
 
 const SIGNED_OUT_SINCE = gateClosed(GATE_CLOSED_BY.NO_ACCOUNT);
-
-const COMMANDS_UNANSWERED: AllowedCommandsWriteAnswerView = {
-  failure: ALLOWED_COMMANDS_WRITE_FAILURE.UNANSWERED,
-};
-
-function allowedCommandWrite(
-  { client, accountId }: Pick<AccountAsksDependencies, "client" | "accountId">,
-  asked: Asked,
-  write: AllowedCommandWriteParams,
-  sentFor: string | undefined,
-): Effect.Effect<AllowedCommandsWriteAnswerView> {
-  const forSender = (call: () => Effect.Effect<AllowedCommandsWriteAnswerView>) =>
-    Effect.suspend(() =>
-      sentFor !== undefined && accountId() === sentFor
-        ? call()
-        : Effect.succeed(COMMANDS_UNANSWERED),
-    );
-
-  if ("add" in write) return forSender(() => asked(client.addAllowedCommand(write.add)));
-
-  const named = "edit" in write ? write.edit : write.remove;
-
-  return Effect.flatMap(
-    forSender(() => asked(client.readAllowedCommands())),
-    (answer) => {
-      if ("failure" in answer) return Effect.succeed(answer);
-      const kept = answer.commands.find((each) => samePrefix(each.prefix, named));
-
-      if ("edit" in write) {
-        return kept === undefined
-          ? forSender(() => asked(client.addAllowedCommand(write.to)))
-          : forSender(() => asked(client.editAllowedCommand(kept.id, write.to)));
-      }
-
-      return kept === undefined
-        ? Effect.succeed(answer)
-        : forSender(() => asked(client.removeAllowedCommand(kept.id)));
-    },
-  );
-}
 
 function atOnce(dependencies: Pick<AccountAsksDependencies, "pool" | "accountId">) {
   return <Row extends object, Change, Input, Answer>(
@@ -713,14 +652,10 @@ function actsOf(
     laterHold,
   }: LiveFollows,
   fetched: FetchedReads,
-  commandsInTurn: <A>(write: Effect.Effect<A>) => Effect.Effect<A>,
 ): AccountAsksActs {
   const { client, pool } = dependencies;
 
-  const { keysWritten, deviceAnswered, tokenWritten, commandsWritten } = writesAnswered(
-    dependencies,
-    fetched,
-  );
+  const { keysWritten, deviceAnswered, tokenWritten } = writesAnswered(dependencies, fetched);
 
   const instantly = atOnce(dependencies);
   const loginsIn = new Map<string, string>();
@@ -771,25 +706,12 @@ function actsOf(
   const soundAdd = (add: SoundAddParams) =>
     Effect.suspend(() => soundAddNow({ add, drawnId: dependencies.kernel.createId() }));
 
-  const commandWrite = (write: AllowedCommandWriteParams) =>
-    Effect.suspend(() => {
-      const sentFor = dependencies.accountId();
-
-      return commandsInTurn(
-        Effect.flatMap(allowedCommandWrite(dependencies, asked, write, sentFor), (answer) =>
-          commandsWritten(sentFor, answer),
-        ),
-      );
-    });
-
   return {
     PROVIDER_KEYS_SAVE: (save) =>
       "sourceWorkspaceId" in save
         ? keysWritten(save, (sent) => asked(client.copyProviderKeys(sent)))
         : savePastedKey(save),
     PROVIDER_KEYS_REMOVE: instantly(providerKeyRemoved(keyRemove), SIGNED_OUT_SINCE),
-    PROVIDER_KEYS_FOR_AGENTS: (change) =>
-      keysWritten(change, (sent) => asked(client.setProviderKeyForAgents(sent))),
     PROVIDER_KEYS_USE_RESET_CREDIT: (spend) =>
       keysWritten(spend, (sent) => asked(spendResetCredit(sent))),
     PROVIDER_KEYS_REFRESH_USAGE: (refresh) =>
@@ -845,10 +767,6 @@ function actsOf(
       SIGNED_OUT_SINCE,
     ),
     GITHUB_TOKEN_REMOVE: instantly(githubTokenRemoved(tokenRemove), SIGNED_OUT_SINCE),
-    ALLOWED_COMMANDS_WRITE: instantly(
-      allowedCommandWritten(commandWrite, dependencies.kernel),
-      SIGNED_OUT_SINCE,
-    ),
     MEMORIES_FORGET: declaredWrite(
       pool,
       memoryForget((forget) => asked(client.forgetMemory(forget))),
@@ -863,7 +781,6 @@ function actsOf(
     SLACK_CONFIG_TOKEN_REMOVE: (removal) => asked(client.removeSlackConfigToken(removal)),
     SENT_LIST: (read) => asked(client.listSent(read)),
     SLACK_MANAGER_APP_LIST: (read) => asked(client.listSlackManagerApps(read)),
-    SLACK_MANAGER_APP_CREATE: (creation) => asked(client.createSlackManagerApp(creation)),
     SLACK_MANAGER_APP_INSTALL_URL: (install) => asked(client.slackManagerAppInstallUrl(install)),
     SLACK_MANAGER_APP_RENAME: (rename) => asked(client.renameSlackManagerApp(rename)),
     SLACK_MEMBER_TOKEN_READ: (read) => asked(client.readSlackMemberToken(read)),
@@ -1001,13 +918,7 @@ export function composeAccountAsks(
 
     return {
       methods: {},
-      acts: actsOf(
-        dependencies,
-        asked,
-        follows,
-        fetched,
-        (yield* Semaphore.make(1)).withPermits(1),
-      ),
+      acts: actsOf(dependencies, asked, follows, fetched),
       lifetime: Effect.void,
       laid: viewChoicesHold.open,
       open: Effect.gen(function* () {

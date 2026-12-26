@@ -28,7 +28,6 @@ import {
   RunMode,
   reporterLayer,
   ServiceOrigin,
-  ShutdownSignal,
   StateRoot,
 } from "../../../packages/host/src/effect/seams.js";
 import { FirstDrawn } from "../../../packages/host/src/first-drawn.js";
@@ -152,7 +151,6 @@ export const firstSync = ({ origin, stateRoot, platform, replica, size }: Placem
       Layer.succeed(IdSource, { create: () => crypto.randomUUID() }),
       Layer.succeed(ExternalOpener, { open: async () => undefined }),
       reporterLayer(() => undefined),
-      Layer.succeed(ShutdownSignal, { notify: undefined }),
       Layer.succeed(ServiceOrigin, origin),
       fixedAccountSource({
         account: {

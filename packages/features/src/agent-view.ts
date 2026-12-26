@@ -1,4 +1,4 @@
-import { CommandPrefixSchema, literalsReadingUnknown, optionalReadingUnknown } from "@repo/wire";
+import { literalsReadingUnknown, optionalReadingUnknown } from "@repo/wire";
 import { Schema as EffectSchema } from "effect";
 import { accountInboxAnswerSchema } from "./account-inbox-wire.js";
 import {
@@ -43,7 +43,6 @@ import {
   inboxAcknowledgeRequestSchema,
   inboxCloseRequestSchema,
   inboxHandOffRequestSchema,
-  inboxItemSchema,
   inboxMessageRequestSchema,
   inboxMessageSchema,
   inboxReadAllRequestSchema,
@@ -78,7 +77,6 @@ import {
   modelApiProviderSchema,
   PROVIDER_KEY_PROVIDER,
   planUsageRefreshRequestSchema,
-  providerKeyForAgentsRequestSchema,
   providerKeyKindSchema,
   providerKeyResetCreditRequestSchema,
   providerKeySaveInWorkspaceSchema,
@@ -504,10 +502,6 @@ export const providerKeyRemoveParamsSchema = EffectSchema.Struct({
 
 export type ProviderKeyRemoveParams = typeof providerKeyRemoveParamsSchema.Type;
 
-export const providerKeyForAgentsParamsSchema = inWorkspace(providerKeyForAgentsRequestSchema);
-
-export type ProviderKeyForAgentsParams = typeof providerKeyForAgentsParamsSchema.Type;
-
 export const providerKeyResetCreditParamsSchema = inWorkspace(providerKeyResetCreditRequestSchema);
 
 export type ProviderKeyResetCreditParams = typeof providerKeyResetCreditParamsSchema.Type;
@@ -587,12 +581,6 @@ export type SlackManagerAppListAnswerView = typeof slackManagerAppListAnswerView
 export const slackManagerAppListParamsSchema = slackManagerAppListRequestSchema;
 
 export type SlackManagerAppListParams = typeof slackManagerAppListParamsSchema.Type;
-
-export const slackManagerAppCreateAnswerViewSchema = answerView(
-  operationsContract.slackManagerApp.create,
-);
-
-export type SlackManagerAppCreateAnswerView = typeof slackManagerAppCreateAnswerViewSchema.Type;
 
 export const slackManagerAppInstallUrlAnswerViewSchema = answerView(
   operationsContract.slackManagerApp.installUrl,
@@ -687,22 +675,6 @@ export type MemorySaveAnswerView = typeof memorySaveAnswerViewSchema.Type;
 const allowedCommandsAnswerViewSchema = answerView(accountContract.allowedCommands);
 
 export type AllowedCommandsAnswerView = typeof allowedCommandsAnswerViewSchema.Type;
-
-export const allowedCommandWriteParamsSchema = EffectSchema.Union([
-  EffectSchema.Struct({ add: CommandPrefixSchema }),
-  EffectSchema.Struct({ edit: CommandPrefixSchema, to: CommandPrefixSchema }),
-  EffectSchema.Struct({ remove: CommandPrefixSchema }),
-]);
-
-export type AllowedCommandWriteParams = typeof allowedCommandWriteParamsSchema.Type;
-
-export const ALLOWED_COMMANDS_WRITE_FAILURE = failureSetOf({
-  addAllowedCommand: accountContract.addAllowedCommand,
-});
-
-export const allowedCommandsWriteAnswerViewSchema = answerView(accountContract.addAllowedCommand);
-
-export type AllowedCommandsWriteAnswerView = typeof allowedCommandsWriteAnswerViewSchema.Type;
 
 export const agentDefaultWriteParamsSchema = modelChoiceSchema;
 
@@ -1381,15 +1353,6 @@ export const agentInboxItemHomeParamsSchema = EffectSchema.Struct({
 export const agentInboxItemHomeViewSchema = answerView(inboxContract.home);
 
 export type AgentInboxItemHomeView = typeof agentInboxItemHomeViewSchema.Type;
-
-export const agentInboxKeptThreadParamsSchema = EffectSchema.Struct({
-  itemId: EffectSchema.NonEmptyString,
-});
-
-export const agentInboxKeptThreadAnswerSchema = EffectSchema.Union([
-  EffectSchema.Struct({ failure: EffectSchema.Literal(AGENT_CALL_FAILURE.UNANSWERED) }),
-  EffectSchema.Struct({ item: EffectSchema.optionalKey(inboxItemSchema) }),
-]);
 
 export const agentInboxReadStateParamsSchema = EffectSchema.Struct({
   itemId: EffectSchema.NonEmptyString,
