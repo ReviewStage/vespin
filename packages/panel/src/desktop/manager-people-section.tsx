@@ -15,7 +15,7 @@ import { actorName, personActor } from "@repo/ui/actor-model";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { pressMutation } from "../act-mutations.js";
 import { agentFollowersQuery, machinesQuery, useLiveRead } from "../live-reads.js";
-import { useWorkspaceDirectory } from "../member-directory.js";
+import { type Directory, useWorkspaceDirectory } from "../member-directory.js";
 import { memberRows } from "../member-rows.js";
 import { ReadFailed } from "../settings/marks.js";
 import { SwitchRow } from "../settings/switch-row.js";
@@ -57,15 +57,10 @@ function useManagerFollowers(agentId: string, workspaceId: string | undefined) {
 
 type FollowerWrites = ReturnType<typeof useManagerFollowers>;
 
-export function useWorkspacePerson(
+export function directoryPerson(
+  { members, former, readerId }: Pick<Directory, "members" | "former" | "readerId">,
   userId: string,
-  workspaceId: string | undefined,
-  readerId: string | undefined,
 ) {
-  const { members, former } = useWorkspaceDirectory(
-    workspaceId === undefined ? undefined : { id: workspaceId },
-  );
-
   const found = members?.find((member) => member.userId === userId);
   const name = found?.name;
 
@@ -82,6 +77,18 @@ export function useWorkspacePerson(
     email: found?.email,
     you: userId === readerId,
   };
+}
+
+export function useWorkspacePerson(
+  userId: string,
+  workspaceId: string | undefined,
+  readerId: string | undefined,
+) {
+  const { members, former } = useWorkspaceDirectory(
+    workspaceId === undefined ? undefined : { id: workspaceId },
+  );
+
+  return directoryPerson({ members, former, readerId }, userId);
 }
 
 export function useAddablePeople(

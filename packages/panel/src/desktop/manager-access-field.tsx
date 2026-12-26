@@ -1,81 +1,94 @@
-import { MANAGER_SHARING_WORDS, type ManagerAccess } from "@repo/features/manager-members-view";
+import {
+  MANAGER_SHARING_WORDS,
+  managerEveryoneWords,
+  managerSharedToggled,
+} from "@repo/features/manager-members-view";
+import { FOLLOWING_WORDS } from "@repo/features/task-followers-model";
 import type { Workspace } from "@repo/features/workspace-wire";
-import { FormField, SETTINGS_SECTION_FRAME, SettingsSection } from "@repo/ui";
-import { useWorkspaceDirectory } from "../member-directory.js";
-import { AddPeople, EveryoneRow, PersonAccessRow } from "./manager-access-rows.js";
-import { useWorkspacePerson } from "./manager-people-section.js";
+import { type FieldChip, FormField, PickChipsField } from "@repo/ui";
+import { ACTOR_SIZE, ActorMark } from "../actor-ref.js";
+import { memberReadNote } from "../member-rows.js";
+import { directoryPerson, useAddablePeople } from "./manager-people-section.js";
+import { TILE_SIZE, WorkspaceTile } from "./workspace-tile.js";
 
-function Person({
-  userId,
-  workspaceId,
-  readerId,
-  onRemove,
-}: {
-  userId: string;
-  workspaceId: string;
-  readerId: string | undefined;
-  onRemove?: (() => void) | undefined;
-}): React.JSX.Element {
-  return (
-    <PersonAccessRow
-      person={useWorkspacePerson(userId, workspaceId, readerId)}
-      owner={userId === readerId}
-      actions={
-        onRemove === undefined
-          ? []
-          : [{ label: MANAGER_SHARING_WORDS.REMOVE, danger: true, onSelect: onRemove }]
-      }
-    />
-  );
-}
+const WORDS = MANAGER_SHARING_WORDS;
+
+const EVERYONE = "everyone";
 
 export function ManagerAccessField({
-  access,
+  value,
   onChange,
   workspace,
+  disabled,
 }: {
-  access: ManagerAccess;
-  onChange: (next: ManagerAccess) => void;
+  value: readonly string[] | undefined;
+  onChange: (next: readonly string[] | undefined) => void;
   workspace: Workspace;
+  disabled: boolean;
 }): React.JSX.Element {
-  const { readerId, members } = useWorkspaceDirectory({ id: workspace.id });
-  const named = access.people.filter((userId) => userId !== readerId);
-  const listed = readerId === undefined ? named : [readerId, ...named];
+  const { directory, rows } = useAddablePeople(
+    (value ?? []).map((userId) => ({ userId })),
+    workspace.id,
+  );
+
+  const { readerId } = directory;
+  const everyone = managerEveryoneWords(workspace.name);
+
+  const personChip = (userId: string): FieldChip => {
+    const { actor, name, you } = directoryPerson(directory, userId);
+
+    return {
+      id: userId,
+      words: you ? FOLLOWING_WORDS.YOU : name,
+      mark: <ActorMark actor={actor} size={ACTOR_SIZE.STACK} />,
+      fixed: you,
+    };
+  };
+
+  const chips: readonly FieldChip[] =
+    value === undefined
+      ? [
+          {
+            id: EVERYONE,
+            words: everyone,
+            mark: <WorkspaceTile workspace={workspace} size={TILE_SIZE.NESTED} />,
+          },
+        ]
+      : [
+          ...(readerId === undefined ? [] : [readerId]),
+          ...value.filter((userId) => userId !== readerId),
+        ].map(personChip);
+
+  const people = rows.filter((row) => row.id !== readerId);
 
   return (
-    <FormField label={MANAGER_SHARING_WORDS.HEAD}>
-      {() => (
-        <SettingsSection frame={SETTINGS_SECTION_FRAME.NONE}>
-          <AddPeople
-            workspace={workspace}
-            taken={listed.map((userId) => ({ userId }))}
-            everyoneListed={access.everyone}
-            onAdd={(userId) => onChange({ ...access, people: [...named, userId] })}
-            onAddEveryone={() => onChange({ ...access, everyone: true })}
-          />
-          <SettingsSection>
-            {access.everyone ? (
-              <EveryoneRow
-                workspace={workspace}
-                people={members?.length}
-                onRemove={() => onChange({ ...access, everyone: false })}
-              />
-            ) : null}
-            {listed.map((userId) => (
-              <Person
-                key={userId}
-                userId={userId}
-                workspaceId={workspace.id}
-                readerId={readerId}
-                onRemove={
-                  userId === readerId
-                    ? undefined
-                    : () => onChange({ ...access, people: named.filter((each) => each !== userId) })
-                }
-              />
-            ))}
-          </SettingsSection>
-        </SettingsSection>
+    <FormField label={WORDS.ACCESS}>
+      {(control) => (
+        <PickChipsField
+          field={control}
+          label={WORDS.ADD}
+          chips={chips}
+          disabled={disabled}
+          rows={
+            value === undefined
+              ? people
+              : [
+                  {
+                    id: EVERYONE,
+                    label: everyone,
+                    icon: <WorkspaceTile workspace={workspace} size={TILE_SIZE.INLINE} />,
+                    replayMasked: true,
+                  },
+                  ...people,
+                ]
+          }
+          noMatch={FOLLOWING_WORDS.NO_MATCH}
+          note={memberReadNote(directory)}
+          onOpen={directory.refused ? directory.retry : undefined}
+          onPick={(id) => onChange(id === EVERYONE ? undefined : managerSharedToggled(value, id))}
+          onRemove={(id) => onChange(id === EVERYONE ? [] : managerSharedToggled(value, id))}
+          replayUnmasked
+        />
       )}
     </FormField>
   );

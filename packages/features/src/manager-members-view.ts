@@ -43,24 +43,13 @@ export type ManagerServersAnswerView = typeof managerServersAnswerViewSchema.Typ
 
 export type ManagerMemberWire = ManagerMembersAnswer["members"][number];
 
-export interface ManagerAccess {
-  readonly everyone: boolean;
-  readonly people: readonly string[];
-}
+export function managerSharedToggled(
+  privateTo: readonly string[] | undefined,
+  userId: string,
+): readonly string[] {
+  const people = privateTo ?? [];
 
-export const EVERYONE_ACCESS: ManagerAccess = { everyone: true, people: [] };
-
-export function managerAccessAsked(privateTo: readonly string[] | undefined): ManagerAccess {
-  return privateTo === undefined ? EVERYONE_ACCESS : { everyone: false, people: privateTo };
-}
-
-export function managerAccessSent({ everyone, people }: ManagerAccess): {
-  readonly create: { readonly privateTo?: readonly string[] };
-  readonly addAfter: readonly string[];
-} {
-  return everyone
-    ? { create: {}, addAfter: people }
-    : { create: { privateTo: people }, addAfter: [] };
+  return people.includes(userId) ? people.filter((each) => each !== userId) : [...people, userId];
 }
 
 export const MANAGER_MEMBERS_WORDS = {
@@ -77,6 +66,7 @@ export const MANAGER_MEMBERS_WORDS = {
 
 export const MANAGER_SHARING_WORDS = {
   HEAD: "Sharing",
+  ACCESS: "Access",
   ADD: "Add people",
   REMOVE: "Remove access",
   HAND_OVER: "Hand over",

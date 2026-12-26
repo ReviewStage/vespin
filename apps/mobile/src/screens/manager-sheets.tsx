@@ -8,11 +8,10 @@ import {
   MANAGER_MEMBERS_WORDS,
   MANAGER_SHARING_WORDS,
   MANAGER_VISIBILITY_WORDS,
-  type ManagerAccess,
-  managerAccessAsked,
   managerEveryoneWords,
   managerMadePrivateLine,
   managerNotMadePrivateNote,
+  managerSharedToggled,
 } from "@repo/features/manager-members-view";
 import { agentName } from "@repo/features/model-label";
 import type { ManagerProposal } from "@repo/features/setup-proposal-wire";
@@ -220,32 +219,27 @@ function FaceRow({
   );
 }
 
-function SharingSection({
-  access,
+function AccessSection({
+  value,
   onChange,
   workspace,
 }: {
-  readonly access: ManagerAccess;
-  readonly onChange: (next: ManagerAccess) => void;
+  readonly value: readonly string[] | undefined;
+  readonly onChange: (next: readonly string[] | undefined) => void;
   readonly workspace: Workspace;
 }) {
   const members = useListedMembers(workspace.id);
   const held = useHeldMembers(workspace.id);
   const pictureOf = useMemberPictures(workspace.id);
   const reader = members.filter(({ you }) => you).map(({ userId }) => userId);
-  const { everyone, people } = access;
 
   const pick = (id: string) => {
-    if (id === EVERYONE) onChange({ everyone: !everyone, people });
-    else
-      onChange({
-        everyone,
-        people: people.includes(id) ? people.filter((each) => each !== id) : [...people, id],
-      });
+    if (id !== EVERYONE) onChange(managerSharedToggled(value, id));
+    else onChange(value === undefined ? [] : undefined);
   };
 
   return (
-    <ListSection title={MANAGER_SHARING_WORDS.HEAD}>
+    <ListSection title={MANAGER_SHARING_WORDS.ACCESS}>
       <PickRows
         options={[
           {
@@ -256,24 +250,24 @@ function SharingSection({
           ...members.map(({ userId, name, you }) => ({
             id: userId,
             label: name,
-            hint: you ? `${MANAGER_MEMBERS_WORDS.OWNER} · ${FOLLOWING_WORDS.YOU}` : undefined,
+            hint: you ? FOLLOWING_WORDS.YOU : undefined,
             mark: (
               <Avatar name={name} id={userId} picture={pictureOf(userId)} size={MARK_SIZE.FACE} />
             ),
             disabled: you,
           })),
         ]}
-        picked={[...(everyone ? [EVERYONE] : []), ...reader, ...people]}
+        picked={value === undefined ? [EVERYONE] : [...reader, ...value]}
         onPick={pick}
       />
       {held.members !== undefined ? null : held.failed ? (
         <FailedReadRow
-          label={MANAGER_SHARING_WORDS.UNREAD}
+          label={MANAGER_MEMBERS_WORDS.UNREAD}
           act={TRY_AGAIN_WORDS}
           onPress={held.retry}
         />
       ) : (
-        <LoadingRow words={MANAGER_SHARING_WORDS.READING} />
+        <LoadingRow words={MANAGER_MEMBERS_WORDS.READING} />
       )}
     </ListSection>
   );
@@ -346,7 +340,7 @@ function NewManagerForm({
   const [runsOn, setRunsOn] = useState(asked === undefined ? CLOUD : runsOnPicked(asked.runsOn));
   const [face, setFace] = useState<ManagerFace | undefined>(asked?.face);
   const [facePicking, setFacePicking] = useState(false);
-  const [access, setAccess] = useState(() => managerAccessAsked(asked?.privateTo));
+  const [privateTo, setPrivateTo] = useState<readonly string[] | undefined>(asked?.privateTo);
 
   const chosen = picks ?? (repositories.picked === undefined ? [] : [repositories.picked]);
 
@@ -381,7 +375,7 @@ function NewManagerForm({
         face,
         instructions: asked?.instructions,
         proposal: proposed?.subject,
-        access,
+        privateTo,
       }).then((made) => {
         if ("refused" in made) return made.refused;
 
@@ -429,10 +423,10 @@ function NewManagerForm({
             <FaceRow face={face} onPress={() => setFacePicking(true)} />
           </ListSection>
           {workspace === undefined ? null : (
-            <SharingSection
-              access={access}
+            <AccessSection
+              value={privateTo}
               onChange={(next) => {
-                setAccess(next);
+                setPrivateTo(next);
                 changed();
               }}
               workspace={workspace}

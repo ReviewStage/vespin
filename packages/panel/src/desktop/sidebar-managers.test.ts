@@ -308,7 +308,7 @@ test("a New Manager row stands last under the Chief of Staff's tree, open or fol
   expect(dialogNames()).toContain("New Manager");
 });
 
-test("a new Manager shared with everyone and a person is created, then the person is added by name", async () => {
+test("a new Manager's access starts at everyone, narrows to the reader and who they pick, and is sent with the create", async () => {
   const sent: AnyAct[] = [];
 
   const managers = await drawSidebar(
@@ -324,12 +324,7 @@ test("a new Manager shared with everyone and a person is created, then the perso
       },
     },
     (request) => {
-      if (
-        request.kind === ACT_KIND.AGENTS_CREATE_MANAGER ||
-        request.kind === ACT_KIND.AGENTS_ADD_MEMBER
-      ) {
-        sent.push(request);
-      }
+      sent.push(request);
 
       return request.kind === ACT_KIND.AGENTS_CREATE_MANAGER
         ? Promise.resolve({ status: FAKE_ANSWER.DONE, value: { agent: RELEASE } })
@@ -342,23 +337,29 @@ test("a new Manager shared with everyone and a person is created, then the perso
   if (row === undefined) throw new Error("No New Manager row.");
   await click(row);
 
-  const actions = (name: string) =>
-    document.querySelector<HTMLElement>(`[aria-label="${name} actions"]`);
-
-  const search = () => document.querySelector<HTMLInputElement>('input[placeholder="Add people"]');
   const everyone = "Everyone at Acme";
+  const search = () => document.querySelector<HTMLInputElement>('input[placeholder="Add people"]');
 
-  await pickPerson(search(), RAJ.name);
-  const removal = actions(everyone);
+  const access = () =>
+    [...document.querySelectorAll(".ui-tag__chip")].map((chip) => chip.getAttribute("title"));
 
-  if (removal === null) throw new Error("Everyone is not on the list.");
-  await click(removal);
-  await click(menuItem("Remove access"));
-  expect(actions(everyone)).toBeNull();
-  expect(actions(RAJ.name)).not.toBeNull();
+  const removal = (name: string) => {
+    const button = document.querySelector<HTMLElement>(`button[aria-label="Remove ${name}"]`);
+
+    if (button === null) throw new Error(`${name} can't be removed.`);
+
+    return button;
+  };
+
+  expect(access()).toEqual([everyone]);
+  await click(removal(everyone));
+  expect(access()).toEqual(["You"]);
+  expect(document.querySelector('button[aria-label="Remove You"]')).toBeNull();
 
   await pickPerson(search(), everyone);
-  expect(actions(everyone)).not.toBeNull();
+  expect(access()).toEqual([everyone]);
+  await pickPerson(search(), RAJ.name);
+  expect(access()).toEqual(["You", RAJ.name]);
 
   const template = document.querySelector<HTMLElement>(`button[data-value="backend"]`);
 
@@ -372,12 +373,15 @@ test("a new Manager shared with everyone and a person is created, then the perso
   if (create === undefined) throw new Error("No Create button.");
   await click(create);
 
-  await vi.waitFor(() => expect(sent).toHaveLength(2));
-  expect(sent[0]?.payload).not.toHaveProperty("privateTo");
-  expect(sent[1]).toMatchObject({
-    kind: ACT_KIND.AGENTS_ADD_MEMBER,
-    payload: { agentId: RELEASE.id, userId: RAJ.userId },
-  });
+  await vi.waitFor(() =>
+    expect(sent).toContainEqual(
+      expect.objectContaining({
+        kind: ACT_KIND.AGENTS_CREATE_MANAGER,
+        payload: expect.objectContaining({ privateTo: [RAJ.userId] }),
+      }),
+    ),
+  );
+  expect(sent.map((each) => each.kind)).not.toContain(ACT_KIND.AGENTS_ADD_MEMBER);
 });
 
 test("once a Manager exists, the Managers group keeps its head with New Manager and View options", async () => {
