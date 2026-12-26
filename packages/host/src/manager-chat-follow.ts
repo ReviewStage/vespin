@@ -16,7 +16,7 @@ import {
 } from "@repo/features/agent-view";
 import type { FailureFacts } from "@repo/features/failure-facts";
 import type { InboxItem } from "@repo/features/inbox-wire";
-import { type LIVE_READ, LIVE_SIGNED_OUT } from "@repo/features/live-wire";
+import type { LIVE_READ } from "@repo/features/live-wire";
 import {
   MANAGER_CHAT_PAGING,
   MANAGER_CHAT_READ,
@@ -74,7 +74,7 @@ import {
 } from "./held-kept.js";
 import { type HeldAnswers, type HeldRows, type HeldSlice, heldSlice } from "./live-collection.js";
 import type { SealedRead } from "./live-follow.js";
-import { olderRefused, pushLive, sealedOrGone } from "./live-push.js";
+import { accountSeal, olderRefused, pushLive, signedOutGone } from "./live-push.js";
 import type { LiveReadUnanswered } from "./live-read-follow.js";
 
 type ChatPart = "messages";
@@ -479,20 +479,16 @@ function followChat(
     chat: ManagerChatPageView & Pick<AppManagerChat, "gaps">,
   ) => AppManagerChat,
 ): Effect.Effect<void> {
-  const userId = dependencies.accountId();
-  const stands = () => dependencies.gate() && dependencies.accountId() === userId;
-
   let refused = false;
 
   return pushLive({
-    seal: (poll, after) =>
-      dependencies.gate() && userId !== undefined
-        ? Effect.map(dependencies.seal({ agentId, userId }, poll, after), (sealed) => {
-            refused = "failure" in sealed && sealed.failure === AGENT_CALL_FAILURE.NOT_FOUND;
+    seal: accountSeal(dependencies, (userId, poll, after) =>
+      Effect.map(dependencies.seal({ agentId, userId }, poll, after), (sealed) => {
+        refused = "failure" in sealed && sealed.failure === AGENT_CALL_FAILURE.NOT_FOUND;
 
-            return sealedOrGone(sealed, stands());
-          })
-        : Effect.succeed({ ...LIVE_SIGNED_OUT, gone: true }),
+        return sealed;
+      }),
+    ),
     rows: MANAGER_CHAT_READ.rows,
     decode: pageOfRows,
     publish: (page, cause) =>
@@ -536,23 +532,23 @@ function followThread(
   answers: HeldAnswers<AppManagerChatThread>,
   landed: (page: ManagerChatThreadView) => void,
 ): Effect.Effect<void> {
-  const userId = dependencies.accountId();
-  const stands = () => dependencies.gate() && dependencies.accountId() === userId;
   const seal = dependencies.sealThread;
   let refused = false;
 
   return pushLive({
-    seal: (poll, after) =>
-      dependencies.gate() && userId !== undefined && seal !== undefined
-        ? Effect.map(
-            seal({ agentId: key.agentId, root: key.root, userId }, poll, after),
-            (sealed) => {
-              refused = "failure" in sealed && sealed.failure === AGENT_CALL_FAILURE.NOT_FOUND;
+    seal:
+      seal === undefined
+        ? signedOutGone
+        : accountSeal(dependencies, (userId, poll, after) =>
+            Effect.map(
+              seal({ agentId: key.agentId, root: key.root, userId }, poll, after),
+              (sealed) => {
+                refused = "failure" in sealed && sealed.failure === AGENT_CALL_FAILURE.NOT_FOUND;
 
-              return sealedOrGone(sealed, stands());
-            },
-          )
-        : Effect.succeed({ ...LIVE_SIGNED_OUT, gone: true }),
+                return sealed;
+              },
+            ),
+          ),
     rows: MANAGER_CHAT_THREAD_READ.rows,
     decode: (rows) => Option.map(decodeThreadPage(rows), managerChatThreadPageOf),
     publish: (page, cause) =>
@@ -576,20 +572,20 @@ function followPins(
   agentId: string,
   answers: HeldAnswers<AppManagerChatPins>,
 ): Effect.Effect<void> {
-  const userId = dependencies.accountId();
-  const stands = () => dependencies.gate() && dependencies.accountId() === userId;
   const seal = dependencies.sealPins;
   let refused = false;
 
   return pushLive({
-    seal: (poll, after) =>
-      dependencies.gate() && userId !== undefined && seal !== undefined
-        ? Effect.map(seal(agentId, userId, poll, after), (sealed) => {
-            refused = "failure" in sealed && sealed.failure === AGENT_CALL_FAILURE.NOT_FOUND;
+    seal:
+      seal === undefined
+        ? signedOutGone
+        : accountSeal(dependencies, (userId, poll, after) =>
+            Effect.map(seal(agentId, userId, poll, after), (sealed) => {
+              refused = "failure" in sealed && sealed.failure === AGENT_CALL_FAILURE.NOT_FOUND;
 
-            return sealedOrGone(sealed, stands());
-          })
-        : Effect.succeed({ ...LIVE_SIGNED_OUT, gone: true }),
+              return sealed;
+            }),
+          ),
     rows: MANAGER_CHAT_PINS_READ.rows,
     decode: (rows) =>
       Option.map(decodePins(rows), (pins) => ({ threads: managerChatPinsOf(pins).threads })),
