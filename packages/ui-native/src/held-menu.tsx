@@ -16,6 +16,7 @@ import { useBoldText, useScaledSize } from "./accessibility.js";
 import type { TitleMark } from "./bar-title-model.js";
 import { ContextMenu } from "./context-menu.js";
 import { GLYPH, type Glyph, glyphSymbol } from "./glyph.js";
+import { glyphBox } from "./glyph-box-model.js";
 import { heldMenuFrame } from "./held-menu-model.js";
 import {
   KEEP_ACT,
@@ -528,13 +529,21 @@ export function TurnActs({
           accessibilityLabel={act.label}
           style={styles.act}
         >
-          <SymbolView name={glyphSymbol(act.symbol)} size={size} tintColor={colors.TEXT_MUTED} />
+          <SymbolView
+            name={glyphSymbol(act.symbol)}
+            size={glyphBox(act.symbol, size)}
+            tintColor={colors.TEXT_MUTED}
+          />
         </Press>
       ))}
       {more.length === 0 ? null : (
         <MenuButton label={MESSAGE_ACT_WORDS.MORE} groups={[more.map(heldItem)]}>
           <View style={styles.act}>
-            <SymbolView name={glyphSymbol(GLYPH.MORE)} size={size} tintColor={colors.TEXT_MUTED} />
+            <SymbolView
+              name={glyphSymbol(GLYPH.MORE)}
+              size={glyphBox(GLYPH.MORE, size)}
+              tintColor={colors.TEXT_MUTED}
+            />
           </View>
         </MenuButton>
       )}

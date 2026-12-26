@@ -7,6 +7,7 @@ import { BUTTON_LOOK } from "./button.js";
 import { useCardStyle } from "./card.js";
 import { ContextMenu } from "./context-menu.js";
 import { glyphSymbol } from "./glyph.js";
+import { glyphBox } from "./glyph-box-model.js";
 import { PULL_REQUEST_LOOK } from "./inbox-line-model.js";
 import { LINE_SIGN, lineCount, lineCountInk } from "./line-counts.js";
 import { lineCountsHeard } from "./line-counts-model.js";
@@ -73,7 +74,7 @@ export function PullRequestCard({
     <>
       <SymbolView
         name={glyphSymbol(look.symbol)}
-        size={size}
+        size={glyphBox(look.symbol, size)}
         tintColor={toneColor(colors, look.tone)}
         accessibilityElementsHidden
       />

@@ -3,9 +3,10 @@ import { StyleSheet, Text } from "react-native";
 import { useBoldText, useSizeScale } from "./accessibility.js";
 import { BUTTON_LOOK } from "./button.js";
 import { type Glyph, glyphSymbol } from "./glyph.js";
+import { glyphBox } from "./glyph-box-model.js";
 import { useTextRamp } from "./native-text.js";
 import { Press } from "./press.js";
-import { type BrandColors, useColors } from "./tokens/colors.js";
+import { type BarScheme, type BrandColors, useBarScheme, useColors } from "./tokens/colors.js";
 import {
   CARD_SIZE,
   GLYPH_GAP,
@@ -22,7 +23,7 @@ export type NativeButtonLook = Exclude<
   typeof BUTTON_LOOK.GLASS | typeof BUTTON_LOOK.GLASS_PROMINENT
 >;
 
-const BORDERED_FILL_ALPHA = "26";
+const BORDERED_FILL_ALPHA = { light: "26", dark: "40" } as const;
 
 const DISABLED_OPACITY = 0.4;
 
@@ -46,14 +47,14 @@ const styles = StyleSheet.create({
   boldLabel: { fontWeight: "600" },
 });
 
-function buttonFace(look: NativeButtonLook, colors: BrandColors) {
+function buttonFace(look: NativeButtonLook, colors: BrandColors, scheme: BarScheme) {
   switch (look) {
     case BUTTON_LOOK.PROMINENT:
       return { ink: colors.ON_ACCENT, box: [styles.padded, { backgroundColor: colors.ACCENT }] };
     case BUTTON_LOOK.BORDERED:
       return {
         ink: colors.TEXT,
-        box: [styles.padded, { backgroundColor: `${colors.TEXT}${BORDERED_FILL_ALPHA}` }],
+        box: [styles.padded, { backgroundColor: `${colors.TEXT}${BORDERED_FILL_ALPHA[scheme]}` }],
       };
     case BUTTON_LOOK.OUTLINED:
       return {
@@ -89,7 +90,7 @@ export function NativeButton({
   const ramp = useTextRamp();
   const bold = useBoldText();
   const glyph = MARK_SIZE.FORM_GLYPH * useSizeScale();
-  const { ink, box } = buttonFace(look, colors);
+  const { ink, box } = buttonFace(look, colors, useBarScheme());
 
   return (
     <Press
@@ -103,7 +104,7 @@ export function NativeButton({
       {symbol === undefined ? null : (
         <SymbolView
           name={glyphSymbol(symbol)}
-          size={glyph}
+          size={glyphBox(symbol, glyph)}
           tintColor={ink}
           accessibilityElementsHidden
         />

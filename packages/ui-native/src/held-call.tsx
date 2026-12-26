@@ -18,6 +18,7 @@ import { AskNote } from "./ask-note.js";
 import { BUTTON_LOOK, Button } from "./button.js";
 import { font } from "./font.js";
 import { GLYPH, glyphImage, glyphSymbol } from "./glyph.js";
+import { glyphBox } from "./glyph-box-model.js";
 import { NativeButton } from "./native-button.js";
 import { NativeText } from "./native-text.js";
 import { askForWords, WORDS_KIND } from "./system-asks.js";
@@ -189,7 +190,11 @@ function NativeNote({ words }: { readonly words: string }) {
 
   return (
     <View style={styles.note} accessible accessibilityLabel={words}>
-      <SymbolView name={glyphSymbol(GLYPH.FAILED)} size={size} tintColor={colors.ATTENTION} />
+      <SymbolView
+        name={glyphSymbol(GLYPH.FAILED)}
+        size={glyphBox(GLYPH.FAILED, size)}
+        tintColor={colors.ATTENTION}
+      />
       <NativeText style={[styles.line, styles.noteWords, { color: colors.TEXT_MUTED }]}>
         {words}
       </NativeText>

@@ -12,6 +12,7 @@ import { SymbolView } from "expo-symbols";
 import { StyleSheet, View } from "react-native";
 import { font } from "./font.js";
 import { GLYPH, glyphImage, glyphSymbol } from "./glyph.js";
+import { glyphBox } from "./glyph-box-model.js";
 import { actContent } from "./glyph-label.js";
 import { MenuButton } from "./menu-button.js";
 import { NativeText } from "./native-text.js";
@@ -119,7 +120,7 @@ export function NativeUndeliveredMark({ line }: { readonly line: UndeliveredLine
     <View style={styles.label}>
       <SymbolView
         name={glyphSymbol(GLYPH.FAILED)}
-        size={MARK_SIZE.INLINE_GLYPH}
+        size={glyphBox(GLYPH.FAILED, MARK_SIZE.INLINE_GLYPH)}
         tintColor={colors.DANGER}
         accessibilityElementsHidden
       />
