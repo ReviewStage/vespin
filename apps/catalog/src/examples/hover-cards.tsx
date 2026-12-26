@@ -1,5 +1,3 @@
-import { PULL_REQUEST_STATE } from "@repo/features/agent-wire";
-import { TASK_STATUS, type TaskStatus } from "@repo/features/task-wire";
 import {
   AVATAR_SIZE,
   Avatar,
@@ -24,18 +22,14 @@ import {
   Inline,
   PinIcon,
   ProgressCount,
-  PULL_REQUEST_GLYPH,
   STATUS_TONE,
-  TaskStatusMark,
   TooltipCard,
   UserIcon,
 } from "@repo/ui";
-import { CornerLeftUpIcon, GLYPH, HandIcon, OctagonMinusIcon } from "@repo/ui/icons";
+import { CornerLeftUpIcon, GitMergeIcon, GLYPH, HandIcon, OctagonMinusIcon } from "@repo/ui/icons";
 import { type ReactNode, useEffect, useId, useRef, useState } from "react";
 import type { Example } from "../example";
 import { CatalogSection } from "../section";
-
-const MergedGlyph = PULL_REQUEST_GLYPH[PULL_REQUEST_STATE.MERGED];
 
 const copyToClipboard = (text: string): Promise<void> => navigator.clipboard.writeText(text);
 
@@ -63,17 +57,16 @@ const CATALOG_AGENTS = [
 ] as const;
 
 const CATALOG_SUB_TASKS = [
-  { name: "Write the invitation email", key: "ACME-43", status: TASK_STATUS.DONE },
-  { name: "Expire invitations after a week", key: "ACME-44", status: TASK_STATUS.IN_PROGRESS },
-  { name: "Let a sender send it again", key: "ACME-45", status: TASK_STATUS.TODO },
-  { name: "Count accepted invitations", key: "ACME-46", status: TASK_STATUS.TODO },
-  { name: "Document the invite API", key: "ACME-47", status: TASK_STATUS.BACKLOG },
+  { name: "Write the invitation email", key: "ACME-43" },
+  { name: "Expire invitations after a week", key: "ACME-44" },
+  { name: "Let a sender send it again", key: "ACME-45" },
+  { name: "Count accepted invitations", key: "ACME-46" },
+  { name: "Document the invite API", key: "ACME-47" },
 ] as const;
 
 interface CatalogRelated {
   readonly name: string;
   readonly key: string;
-  readonly status: TaskStatus;
 }
 
 function CatalogRelation({
@@ -94,7 +87,7 @@ function CatalogRelation({
         {tasks.map((each) => (
           <li key={each.key}>
             <HoverCardRow
-              glyph={<TaskStatusMark status={each.status} />}
+              glyph={<GLYPH.TASK />}
               label={each.name}
               end={each.key}
               onPress={() => undefined}
@@ -211,7 +204,7 @@ function HoverCards(): React.JSX.Element {
             card={
               <HoverCard>
                 <HoverCardHead
-                  glyph={<MergedGlyph />}
+                  glyph={<GitMergeIcon />}
                   name="Expire invitations after a week"
                   sub="acme/relay#42 · 2w ago"
                   corner="Merged"
@@ -299,7 +292,7 @@ function HoverCards(): React.JSX.Element {
             card={
               <HoverCard>
                 <HoverCardHead
-                  glyph={<TaskStatusMark status={TASK_STATUS.IN_PROGRESS} />}
+                  glyph={<GLYPH.TASK />}
                   name="Invite flow"
                   sub="ACME-42 · acme/relay · 3h"
                 />
@@ -307,7 +300,7 @@ function HoverCards(): React.JSX.Element {
                 <CatalogRelation
                   glyph={<CornerLeftUpIcon aria-hidden="true" />}
                   words="Parent"
-                  tasks={[{ name: "Ship invitations", key: "ACME-1", status: TASK_STATUS.TODO }]}
+                  tasks={[{ name: "Ship invitations", key: "ACME-1" }]}
                 />
                 <HoverCardRule />
                 <CatalogRelation
@@ -324,7 +317,6 @@ function HoverCards(): React.JSX.Element {
                     {
                       name: "Pick a mail provider",
                       key: "ACME-12",
-                      status: TASK_STATUS.IN_PROGRESS,
                     },
                   ]}
                 />
@@ -332,9 +324,7 @@ function HoverCards(): React.JSX.Element {
                 <CatalogRelation
                   glyph={<HandIcon aria-hidden="true" />}
                   words="Blocks"
-                  tasks={[
-                    { name: "Announce invitations", key: "ACME-50", status: TASK_STATUS.TODO },
-                  ]}
+                  tasks={[{ name: "Announce invitations", key: "ACME-50" }]}
                 />
               </HoverCard>
             }

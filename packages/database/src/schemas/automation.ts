@@ -61,7 +61,6 @@ export const automation = pgTable(
       onDelete: "cascade",
     }),
     archiveSuccessful: boolean("archive_successful").notNull().default(false),
-    slackDelivery: boolean("slack_delivery").notNull().default(false),
     preset: text("preset"),
     runsOnMachine: text("runs_on_machine").$type<AgentMachineKind>(),
     runsOnDeviceId: uuid("runs_on_device_id"),
@@ -102,7 +101,6 @@ export const automationRun = pgTable(
     claimedAt: timestamptz("claimed_at"),
     taskId: uuid("task_id").references(() => task.id, { onDelete: "set null" }),
     archiveSettledAt: timestamptz("archive_settled_at"),
-    slackDeliveredAt: timestamptz("slack_delivered_at"),
     retryOf: uuid("retry_of").references((): AnyPgColumn => automationRun.id, {
       onDelete: "set null",
     }),

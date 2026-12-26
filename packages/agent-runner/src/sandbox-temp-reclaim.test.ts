@@ -44,7 +44,7 @@ function agedDirectory(folder: string, name: string, ageMillis: number): string 
 }
 
 describe("reclaimSandboxTemps", () => {
-  it("removes stale git temporary pack files and keeps packs, folders, and fresh temporaries", async (t) => {
+  it("removes stale git temporary pack files and keeps packs, folders, symlinks, and fresh temporaries", async (t) => {
     const checkout = await temporaryDirectory(t, "vespin-git-temp-");
     const pack = join(checkout, ".git", "objects", "pack");
     const abandoned = agedFile(pack, "tmp_pack_Ab12Cd", STALE_AGE);
@@ -52,14 +52,16 @@ describe("reclaimSandboxTemps", () => {
     const fetching = agedFile(pack, "tmp_pack_Ef34Gh", FRESH_AGE);
     const kept = agedFile(pack, "pack-0123abcd.pack", STALE_AGE);
     const folder = agedDirectory(pack, "tmp_folder", STALE_AGE);
+    const link = join(pack, "tmp_link");
+    symlinkSync(kept, link);
+    const staleAt = (NOW - STALE_AGE) / 1000;
+    lutimesSync(link, staleAt, staleAt);
 
-    expect(reclaimSandboxTemps({ checkout }, NOW)).toEqual(
-      expect.arrayContaining([abandoned, abandonedIndex]),
-    );
+    reclaimSandboxTemps({ checkout }, NOW);
 
     expect(
-      [abandoned, abandonedIndex, fetching, kept, folder].map((path) => existsSync(path)),
-    ).toEqual([false, false, true, true, true]);
+      [abandoned, abandonedIndex, fetching, kept, folder, link].map((path) => existsSync(path)),
+    ).toEqual([false, false, true, true, true, true]);
   });
 
   it("prunes stale entries from Claude disposable folders while preserving fresh entries, symlink targets, and session state", async (t) => {
@@ -97,11 +99,7 @@ describe("reclaimSandboxTemps", () => {
     const staleAt = (NOW - STALE_AGE) / 1000;
     lutimesSync(debugLink, staleAt, staleAt);
 
-    const removed = reclaimSandboxTemps({ checkout, home }, NOW);
-
-    expect(removed).toEqual(
-      expect.arrayContaining([staleDebug, staleHistory, activeStaleFile, staleSnapshot, debugLink]),
-    );
+    reclaimSandboxTemps({ checkout, home }, NOW);
 
     expect(
       [
@@ -140,9 +138,7 @@ describe("reclaimSandboxTemps", () => {
     const shared = agedDirectory(temp, "shared", STALE_AGE);
     const unrelated = agedFile(temp, "other-tool.tmp", STALE_AGE);
 
-    const removed = reclaimSandboxTemps({ checkout, temp }, NOW);
-
-    expect(removed).toEqual(expect.arrayContaining([staleAgy, staleCodex, staleGif, staleCmp]));
+    reclaimSandboxTemps({ checkout, temp }, NOW);
 
     expect(
       [
@@ -173,9 +169,7 @@ describe("reclaimSandboxTemps", () => {
     symlinkSync(preservedTarget, resumeLink);
     const otherTemp = agedDirectory(temp, "other-resume-dir", FRESH_AGE);
 
-    const removed = reclaimSandboxTemps({ checkout, temp }, NOW);
-
-    expect(removed).toEqual(expect.arrayContaining([staleResume, freshResume, resumeLink]));
+    reclaimSandboxTemps({ checkout, temp }, NOW);
 
     expect(
       [staleResume, freshResume, resumeLink, preservedTarget, otherTemp].map((path) =>
@@ -187,6 +181,6 @@ describe("reclaimSandboxTemps", () => {
   it("does nothing when folders do not exist or are omitted", async (t) => {
     const checkout = await temporaryDirectory(t, "vespin-none-");
 
-    expect(reclaimSandboxTemps({ checkout, home: "", temp: "" }, NOW)).toEqual([]);
+    expect(() => reclaimSandboxTemps({ checkout, home: "", temp: "" }, NOW)).not.toThrow();
   });
 });

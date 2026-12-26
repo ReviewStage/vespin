@@ -17,7 +17,6 @@ import { and, asc, count, desc, eq, inArray, type SQL, sql } from "drizzle-orm";
 import { Effect, Schema } from "effect";
 import { SqlSchema } from "effect/sql";
 import { DAY_MS } from "../core.js";
-import { isAdminRole } from "./admin-access.js";
 import { meaningfulActions } from "./admin-activity-queries.js";
 import { ADMIN_DAY_ACCOUNTS_LIMIT, type AdminDaySource } from "./admin-day.js";
 import { readAdminDayHostedSource } from "./admin-day-hosted-queries.js";
@@ -28,6 +27,7 @@ import {
   ACCOUNT_FACE_FIELDS,
   AdminMetricsScopeSchema,
   AggregateColumnSchema,
+  accountFace,
   keptByScope,
 } from "./admin-queries.js";
 
@@ -109,11 +109,7 @@ const readDayActivity = /* @__PURE__ */ Effect.fn("web/readAdminDayActivity")(fu
     },
     activeDevelopers: accountRows[0]?.activeAccounts ?? 0,
     accounts: accountRows.map((row) => ({
-      id: row.id,
-      name: row.name,
-      email: row.email,
-      image: row.image,
-      admin: isAdminRole(row.role),
+      ...accountFace(row),
       counts: {
         [DAY_ACCOUNT_COUNT.TASKS_CREATED]: row[DAY_ACCOUNT_COUNT.TASKS_CREATED],
         [DAY_ACCOUNT_COUNT.DESCRIPTION_REVISIONS]: row[DAY_ACCOUNT_COUNT.DESCRIPTION_REVISIONS],

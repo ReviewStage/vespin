@@ -5,6 +5,8 @@ import {
   unparsedWire,
 } from "@repo/wire";
 import { readEither } from "@repo/wire/effect";
+import { GITHUB_REPOSITORY_TREE_RECURSIVE } from "@repo/wire/github";
+import { TASK_FILE_QUERY_FLAG } from "@repo/wire/task-files";
 import { Effect, Result } from "effect";
 import type * as HttpClient from "effect/http/HttpClient";
 import {
@@ -17,8 +19,6 @@ import {
 import { startRefusedAs } from "./agent-client.js";
 import type { AgentAgentAnswer } from "./agent-view.js";
 import type { LocalAgentRefusal } from "./agent-wire.js";
-import { GITHUB_REPOSITORY_TREE_RECURSIVE } from "./contract/github.js";
-import { TASK_FILE_QUERY_FLAG } from "./contract/task-files.js";
 import {
   DESCRIPTION_ATTACHMENT_REFUSAL,
   descriptionAttachmentTypeSchema,
@@ -115,7 +115,6 @@ import {
   type ParentCallFailure,
   PICTURE_KEEP_FAILURE,
   type RelationCallFailure,
-  type RepositoryCallFailure,
   type RepositoryListFailure,
   type StartCallFailure,
   TASK_BLOCK_RENAMES,
@@ -178,7 +177,6 @@ function succeeded<Answer>(answer: Answer) {
 const START_NAMED = [
   TASK_CALL_FAILURE.REPOSITORY_NOT_REACHABLE,
   TASK_CALL_FAILURE.NOT_FOUND,
-  TASK_PARENT_FAILURE.REPOSITORY_DIFFERS,
   TASK_PARENT_FAILURE.HELD,
 ] as const;
 
@@ -511,25 +509,6 @@ export class HostedTaskClient {
         workspaceId === undefined ? {} : { workspaceId },
       ),
       (listed) => ("failure" in listed ? failedAs(listed, []) : succeeded(listed)),
-    );
-  }
-
-  setRepository(
-    taskId: string,
-    repository: string | null,
-  ): Effect.Effect<
-    TaskCallResult<TaskWritten, RepositoryCallFailure>,
-    never,
-    HttpClient.HttpClient
-  > {
-    return Effect.map(
-      admittedCall(taskUpdateRequestSchema, { repository }, (admitted) =>
-        this.#update(taskId, admitted),
-      ),
-      (changed) =>
-        "failure" in changed
-          ? failedAs(changed, [TASK_CALL_FAILURE.REPOSITORY_NOT_REACHABLE])
-          : succeeded(changed),
     );
   }
 

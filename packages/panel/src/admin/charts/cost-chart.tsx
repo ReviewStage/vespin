@@ -1,6 +1,7 @@
 import { type AdminCostDay, COST_SOURCE, type CostSource } from "@repo/features/admin-cost-wire";
 import { formatCompact } from "@repo/features/number-format";
 import { PRODUCT_NAME } from "@repo/features/product-name";
+import { formatTooltipDay } from "@repo/features/time-format";
 import type { ChartConfig } from "@repo/ui/chart";
 import { DailyBars } from "@repo/ui/daily-bars";
 import { seriesHasNoData } from "@repo/ui/daily-series";
@@ -70,6 +71,7 @@ export function CostChart({
   return (
     <ChartFrame title={COST_TITLE} legend={<CostLegend />}>
       <DailyBars
+        dayText={formatTooltipDay}
         config={COST_CHART}
         data={data}
         series={SOURCES.map((source) => ({ key: source, fill: COST_CHART[source].color }))}

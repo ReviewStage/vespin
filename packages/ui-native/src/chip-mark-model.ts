@@ -79,6 +79,9 @@ export interface ChipMarksHeld {
     userId: string,
   ) => { readonly name: string; readonly picture: string | undefined } | undefined;
   readonly workspace: (slug: string) => SwitcherWorkspace | undefined;
+  readonly machine: (
+    machineId: string,
+  ) => Pick<WorkspaceMachine, "platform" | "online"> | undefined;
   readonly macAppIcon: (app: string, machine: string | undefined) => PictureRef | undefined;
 }
 
@@ -104,7 +107,9 @@ export function automationChipMark(
   };
 }
 
-export function machineChipMark(machine: Pick<WorkspaceMachine, "platform" | "online">): ChipMark {
+export function machineChipMark(
+  machine: Pick<WorkspaceMachine, "platform" | "online">,
+): Extract<ChipMark, { readonly kind: typeof CHIP_MARK.MACHINE }> {
   return {
     kind: CHIP_MARK.MACHINE,
     glyph: runsOnGlyph({ cloud: false, platform: machine.platform }),
@@ -149,6 +154,16 @@ export function chipMarkOf(entity: Entity, held: ChipMarksHeld): ChipMark | unde
       return "server" in entity
         ? undefined
         : { kind: CHIP_MARK.PROVIDER, provider: entity.provider };
+    case ENTITY_KIND.MACHINE: {
+      const machine = held.machine(entity.machineId);
+
+      return machine === undefined ? undefined : machineChipMark(machine);
+    }
+
+    case ENTITY_KIND.SLACK_USER:
+      return entity.avatar === undefined
+        ? { kind: CHIP_MARK.PROVIDER, provider: INTEGRATION_PROVIDER.SLACK }
+        : { kind: CHIP_MARK.FACE, name: "", picture: entity.avatar };
     case ENTITY_KIND.SLACK_USERGROUP:
       return { kind: CHIP_MARK.PROVIDER, provider: INTEGRATION_PROVIDER.SLACK };
     case ENTITY_KIND.APP:

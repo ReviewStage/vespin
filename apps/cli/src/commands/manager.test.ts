@@ -86,6 +86,8 @@ interface Sent {
 
 const PAYROLL_PATH = `/api/agents/${PAYROLL.id}`;
 
+const BILLING_PATH = `/api/agents/${MANAGER.id}`;
+
 const REWIND_PATH = `${PAYROLL_PATH}/rewind`;
 
 const PAYROLL_MEMBERS = {
@@ -94,6 +96,7 @@ const PAYROLL_MEMBERS = {
     { userId: ADA.userId, owner: true },
     { userId: LIN.userId, owner: false },
   ],
+  taskCount: 2,
 };
 
 function answerOf(path: string, workspaceId: string | null): Response {
@@ -106,6 +109,21 @@ function answerOf(path: string, workspaceId: string | null): Response {
           workspaceId: PAYROLL_WORKSPACE_ID,
           repository: null,
         },
+      });
+    case BILLING_PATH:
+      return Response.json({
+        agent: {
+          ...MANAGER,
+          automationId: null,
+          workspaceId: PAYROLL_WORKSPACE_ID,
+          repository: null,
+        },
+      });
+    case `${BILLING_PATH}/members`:
+      return Response.json({
+        agentId: MANAGER.id,
+        members: [{ userId: ADA.userId, owner: true }],
+        taskCount: 0,
       });
     case REWIND_PATH:
       return Response.json({ agent: PAYROLL });
@@ -358,6 +376,7 @@ it.effect.each([
 
 const PAYROLL_PEOPLE = {
   agentId: PAYROLL.id,
+  everyone: false,
   members: [
     { userId: ADA.userId, name: ADA.name, email: ADA.email, owner: true },
     { userId: LIN.userId, name: LIN.name, email: LIN.email, owner: false },
@@ -446,6 +465,26 @@ it.effect.each([
     const refused = yield* Effect.flip(runVespin(["manager", ...args]));
 
     expect(refused).toMatchObject({ exit: CLI_EXIT.USAGE });
+  }),
+);
+
+it.effect("deleting a private Manager says how many tasks open to everyone", () =>
+  Effect.gen(function* () {
+    const refused = yield* Effect.flip(runVespin(["agent", "delete", PAYROLL.id]));
+
+    expect(refused).toMatchObject({
+      message: expect.stringContaining("Its 2 tasks will be visible to everyone in the workspace."),
+    });
+  }),
+);
+
+it.effect("manager members lists everyone in the workspace on a Manager open to them", () =>
+  Effect.gen(function* () {
+    const shown = yield* runVespin(["manager", "members", MANAGER.id], true);
+    expect(shown.printed).toMatch(/everyone +member +Everyone in the workspace/u);
+
+    const json = yield* runVespin(["manager", "members", MANAGER.id]);
+    expect(json.printed).toContain('"everyone": true');
   }),
 );
 

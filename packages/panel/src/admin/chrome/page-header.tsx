@@ -1,4 +1,5 @@
 import { loadingWords } from "@repo/features/words";
+import { APP_COMMAND, commandKeys } from "@repo/settings/shortcuts";
 import {
   AVATAR_SIZE,
   Avatar,
@@ -102,6 +103,7 @@ function AdminToolbar({
               label={section.label}
               place={section.label.toLowerCase()}
               onBack={() => frame.back({ kind: back.tab })}
+              keys={commandKeys(APP_COMMAND.BACK)}
             />
           )
         }

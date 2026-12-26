@@ -17,7 +17,7 @@ import {
 } from "@repo/sync";
 import { Effect, Schema, type Scope } from "effect";
 import { type AppHosts, type AppHostsHeld, NO_KEYS_HELD } from "./app-state.js";
-import { type HeldKeeping, type HeldKeptStore, keptHeld } from "./held-kept.js";
+import { type HeldKeeping, type HeldKeptStore, keptAsIs } from "./held-kept.js";
 import { type HeldSlice, heldSlice } from "./live-collection.js";
 import { followLiveRead, type LiveReadUnanswered } from "./live-read-follow.js";
 
@@ -42,14 +42,12 @@ const keptHostsSchema = Schema.Struct({
 });
 
 function keptHosts(store: HeldKeptStore | undefined): HeldKeeping<string, AppHostsHeld> {
-  return keptHeld(store, {
+  return keptAsIs(store, {
     read: "hosts",
     version: 1,
     entries: 1,
     keyOf: (userId: string) => userId,
     schema: keptHostsSchema,
-    keptOf: (held: AppHostsHeld) => held,
-    rowsOf: (kept): AppHostsHeld => kept,
   });
 }
 

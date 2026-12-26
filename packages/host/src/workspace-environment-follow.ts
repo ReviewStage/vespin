@@ -22,7 +22,7 @@ import {
   type WriteDeclaration,
   type Written,
 } from "@repo/sync";
-import { Effect, MutableHashMap, Option, Schema, type Scope, type Types } from "effect";
+import { Effect, Schema, type Scope, type Types } from "effect";
 import {
   type AppWorkspaceEnvironment,
   type AppWorkspaceVariable,
@@ -35,6 +35,7 @@ import {
   type HeldAnswers,
   type HeldSlice,
   heldSlice,
+  standings,
 } from "./live-collection.js";
 import {
   firstRead,
@@ -314,28 +315,16 @@ export function workspaceEnvironmentReads(
   dependencies: WorkspaceEnvironmentDependencies,
 ): Effect.Effect<WorkspaceEnvironmentReads, never, Scope.Scope> {
   return Effect.gen(function* () {
-    const standing = MutableHashMap.empty<string, Standing>();
-
-    const stand = (workspaceId: string) => (follow: Standing) =>
-      Effect.acquireRelease(
-        Effect.sync(() => MutableHashMap.set(standing, workspaceId, follow)),
-        () =>
-          Effect.sync(() => {
-            if (Option.getOrUndefined(MutableHashMap.get(standing, workspaceId)) === follow) {
-              MutableHashMap.remove(standing, workspaceId);
-            }
-          }),
-      );
+    const standing = standings<Standing>();
 
     const answeredNow = (workspaceId: string, name: string) =>
       Effect.sync(() => {
-        const follow = Option.getOrUndefined(MutableHashMap.get(standing, workspaceId));
+        const follow = standing.get(workspaceId);
 
         return variablesOf(follow?.synced() ?? []).find((variable) => variable.name === name);
       });
 
-    const answersNow = (workspaceId: string) =>
-      Option.getOrUndefined(MutableHashMap.get(standing, workspaceId))?.answers() ?? 0;
+    const answersNow = (workspaceId: string) => standing.get(workspaceId)?.answers() ?? 0;
 
     const held = yield* heldSlice<typeof LIVE_READ.WORKSPACE_ENVIRONMENT, string>({
       empty: NO_KEYS_HELD,
@@ -343,13 +332,13 @@ export function workspaceEnvironmentReads(
       gate: dependencies.gate,
       tell: dependencies.tell,
       follow: (workspaceId, answers) =>
-        followEnvironment(dependencies, workspaceId, answers, stand(workspaceId)),
+        followEnvironment(dependencies, workspaceId, answers, standing.stand(workspaceId)),
       kept: keptWhile(keptEnvironment(dependencies.held), dependencies.reachesWorkspace),
     });
 
     const carried = (workspaceId: string, until: (rows: readonly EnvironmentRow[]) => boolean) =>
       Effect.suspend(() => {
-        const follow = Option.getOrUndefined(MutableHashMap.get(standing, workspaceId));
+        const follow = standing.get(workspaceId);
 
         return follow === undefined
           ? Effect.void

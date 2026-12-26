@@ -22,19 +22,13 @@ import {
   SettingsRowValue,
   SettingsSection,
 } from "@repo/ui";
-import {
-  ACTOR_KIND,
-  type Actor,
-  APP_ACTOR,
-  memberActor,
-  SOMEONE_REASON,
-} from "@repo/ui/actor-model";
 import { ReplayPrivate } from "@repo/ui/session-replay-marks";
 import { rejectionWords, useAsyncAction } from "@repo/ui/use-async-action";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { Fragment, useEffect, useState } from "react";
 import { askAct } from "../act.js";
 import { actMutation } from "../act-mutations.js";
+import { ACTOR_KIND, type Actor, APP_ACTOR, memberActor, SOMEONE_REASON } from "../actor-model.js";
 import { ACTOR_SIZE, ActorMark, actorMarkWidth, PersonName } from "../actor-ref.js";
 import { dollarsOf, useBillingUsage } from "../billing.js";
 import { refusedShown } from "../failure-report.js";

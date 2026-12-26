@@ -96,16 +96,12 @@ function answerWrites(ask: SectionAsk, title: string, icon: TaskSectionIcon | un
   return [made, ...(ask.after?.(made.id) ?? [])];
 }
 
-function movesInto(count: number, name?: string): ReactNode {
-  if (count === 1 && name !== undefined) {
-    return (
-      <>
-        “<ReplayPrivate>{name}</ReplayPrivate>” moves into it
-      </>
-    );
-  }
-
-  return `${count} tasks move into it`;
+function movesInto(name: string): ReactNode {
+  return (
+    <>
+      “<ReplayPrivate>{name}</ReplayPrivate>” moves into it
+    </>
+  );
 }
 
 function movedNote(count: number, title: string | null): string {
@@ -389,7 +385,7 @@ export function moveToSectionEntry(
     ...commandHead(PANEL_COMMAND.MOVE_TO_SECTION),
     items: [
       ...sections,
-      newSectionAction(() => dialogs.askNew(workspaceId, put, movesInto(1, name))),
+      newSectionAction(() => dialogs.askNew(workspaceId, put, movesInto(name))),
       ...remove,
     ],
   };

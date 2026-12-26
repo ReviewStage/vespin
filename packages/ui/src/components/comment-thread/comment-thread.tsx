@@ -4,7 +4,6 @@ import { drawsSomething } from "../../said.js";
 import { AVATAR_OUTLINE, AVATAR_SIZE, Avatar } from "../avatar/avatar.js";
 import type { CommentAuthor } from "../comment/comment.js";
 import { TEXT_ELEMENT, TEXT_VARIANT, Text } from "../text/text.js";
-import { TIME_LOOK, Time } from "../time/time.js";
 import { VisuallyHidden } from "../visually-hidden/visually-hidden.js";
 
 type Attributes = Omit<HTMLAttributes<HTMLElement>, "children" | "className" | "style" | "title">;
@@ -69,8 +68,7 @@ export function CommentThreadMessage({
   author,
   nameRef,
   status,
-  at,
-  now,
+  time,
   edited,
   unread,
   trailing,
@@ -81,8 +79,7 @@ export function CommentThreadMessage({
   author: CommentAuthor;
   nameRef?: ReactNode;
   status?: ReactNode;
-  at?: number | undefined;
-  now?: number | undefined;
+  time?: ReactNode;
   edited?: ReactNode;
   unread?: string | undefined;
   trailing?: ReactNode;
@@ -122,11 +119,7 @@ export function CommentThreadMessage({
           </span>
         )}
         <span className="ui-ct__end">
-          {at === undefined ? null : (
-            <span className="ui-ct__time">
-              <Time at={at} now={now} look={TIME_LOOK.AGO} />
-            </span>
-          )}
+          {drawsSomething(time) ? <span className="ui-ct__time">{time}</span> : null}
           {drawsSomething(trailing) ? (
             <span className="ui-ct__trailing" data-open={trailingOpen}>
               {trailing}
@@ -145,13 +138,11 @@ export function CommentThreadMessage({
 
 export function CommentThreadStatus({
   icon,
-  at,
-  now,
+  time,
   children,
 }: {
   icon?: ReactNode;
-  at: number;
-  now: number;
+  time: ReactNode;
   children: ReactNode;
 }): React.JSX.Element {
   return (
@@ -168,9 +159,7 @@ export function CommentThreadStatus({
           <span className="ui-ct__status-text">{children}</span>
         </span>
         <span className="ui-ct__end">
-          <span className="ui-ct__time">
-            <Time at={at} now={now} look={TIME_LOOK.AGO} />
-          </span>
+          <span className="ui-ct__time">{time}</span>
         </span>
       </div>
     </article>

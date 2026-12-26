@@ -7,7 +7,7 @@ import {
   foregroundStyle,
 } from "@expo/ui/swift-ui/modifiers";
 import { isAudioType, isVideoType } from "@repo/features/conversation-picture-wire";
-import { stepsTallyWords, unnamedStep, unpickedAskWords } from "@repo/features/inbox-ask-words";
+import { stepsTallyWords, unpickedAskWords } from "@repo/features/inbox-ask-words";
 import {
   allStepsTicked,
   fieldValueOf,
@@ -15,7 +15,6 @@ import {
   picksNone,
 } from "@repo/features/inbox-draft";
 import type { InboxDoAsk, InboxKnownAsk } from "@repo/features/inbox-list-model";
-import { stepParts } from "@repo/features/inbox-step-parts";
 import {
   INBOX_ASK,
   INBOX_BOUNDS,
@@ -42,7 +41,6 @@ import {
   type AnswerField,
   type AnswerFieldKind,
   AnswerFields,
-  type AskStep,
   StepList,
 } from "./ask-card.js";
 import { CHOICE_LIST_LOOK, type Choice, ChoiceList, type ChoiceListLook } from "./choice-list.js";
@@ -140,12 +138,6 @@ export function cardChoice(option: InboxOption, doors: OptionMediaDoors): Choice
   return { label: option.label, detail: option.detail, media };
 }
 
-export function stepOf(step: string, at: number): AskStep {
-  const { say, fences } = stepParts(step);
-
-  return { words: say === "" ? unnamedStep(at) : say, code: fences.map((fence) => fence.code) };
-}
-
 export function cardFields(
   fields: readonly InboxField[],
   draft: InboxDraft,
@@ -165,8 +157,8 @@ export function cardFields(
   });
 }
 
-function doSteps(ask: InboxDoAsk, title: string): readonly AskStep[] {
-  return ask.steps.length === 0 ? [{ words: title, code: [] }] : ask.steps.map(stepOf);
+export function doSteps(ask: InboxDoAsk, title: string): readonly string[] {
+  return ask.steps.length === 0 ? [title] : ask.steps;
 }
 
 const OPEN_HEARD = { OPEN: "Expanded", FOLDED: "Collapsed" } as const;

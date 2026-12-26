@@ -77,14 +77,11 @@ describe("redPullRequestsByManager", () => {
     ).toEqual([]);
   });
 
-  it("batches per Manager and names a pull request two agents share once", () => {
-    const shared = candidate(7, "manager-1");
-
+  it("batches per Manager", () => {
     expect(
       told([
         read(candidate(1, "manager-2"), [failedAt("test", 30)]),
-        read(shared, [failedAt("test", 30)]),
-        read({ ...shared, agentId: "agent-other", repository: "ACME/api" }, [failedAt("test", 30)]),
+        read(candidate(7, "manager-1"), [failedAt("test", 30)]),
       ]),
     ).toEqual([
       ["manager-2", [1]],

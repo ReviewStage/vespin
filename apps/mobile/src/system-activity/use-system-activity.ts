@@ -44,7 +44,7 @@ export function useScreenActivity(
   );
 }
 
-function useContinuedActivities(signedIn: boolean): void {
+export function useSystemActivity(signedIn: boolean): void {
   const router = useRouter();
   const onTab = useOnTabHeld();
   const [waiting, setWaiting] = useState<readonly ContinuedActivity[]>(NONE);
@@ -66,8 +66,4 @@ function useContinuedActivities(signedIn: boolean): void {
       else if (openableLinkOf(continued.link) === OPENABLE_LINK.WEB) openInSafari(continued.link);
     }
   }, [signedIn, waiting, router, onTab]);
-}
-
-export function useSystemActivity(signedIn: boolean): void {
-  useContinuedActivities(signedIn);
 }

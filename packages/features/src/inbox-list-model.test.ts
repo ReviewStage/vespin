@@ -2,16 +2,19 @@ import assert from "node:assert/strict";
 import { expect, test } from "vitest";
 import { inboxRowOf } from "./inbox-digest.js";
 import {
+  ANSWER_TONE,
   agentThreadsLine,
   INBOX_EVENT_WORDS,
   inboxPreviewMarkdown,
   inboxThreadEventsShown,
   nodOnOpen,
+  sentStamp,
 } from "./inbox-list-model.js";
 import {
   INBOX_ASK,
   INBOX_ASK_STATUS,
   INBOX_MESSAGE_AUTHOR,
+  INBOX_REPLY,
   INBOX_STATUS,
   type InboxItem,
   type InboxMessage,
@@ -210,4 +213,15 @@ test("an agent's Inbox chip counts its waiting threads from the attention rows b
   expect(agentThreadsLine({ attending: [], posted: [settled] }, agentId, READER, 3)?.waiting).toBe(
     0,
   );
+});
+
+test("either pick of a two-option decide stamps the same tone", () => {
+  const options = [{ label: "Monday" }, { label: "Friday" }];
+  const ask = { type: INBOX_ASK.DECIDE, options, status: INBOX_ASK_STATUS.ANSWERED } as const;
+
+  const tones = options.map(
+    ({ label }) => sentStamp({ ask: "ask", reply: INBOX_REPLY.CHOSE, choices: [label] }, ask).tone,
+  );
+
+  assert.deepEqual(tones, [ANSWER_TONE.AHEAD, ANSWER_TONE.AHEAD]);
 });

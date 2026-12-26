@@ -65,7 +65,6 @@ tags: [tasks]
     visible:
       id: "quick-add-field"
     timeout: 5000
-- assertNotVisible: "Describe the task"
 - inputText: "Invite reminder email"
 - assertVisible: "Invite email copy"
 - waitForAnimationToEnd

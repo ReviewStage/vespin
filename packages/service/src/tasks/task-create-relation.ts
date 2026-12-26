@@ -21,16 +21,10 @@ import {
   type TaskIdTaken,
   type TaskManagerRefused,
   type TaskParentCycle,
-  TaskParentRepositoryDiffers,
   type TaskParentUnreached,
   type TaskStartCommitted,
 } from "@repo/database/models/task-store";
 import { ORIGIN_SUBJECT } from "@repo/database/origin-vocabulary";
-import {
-  GITHUB_ACCESS,
-  type GitHubAccess,
-  sameTreeRepository,
-} from "@repo/features/github-repositories-wire";
 import {
   TASK_CREATE_RELATION_KIND,
   type TaskBlockRelation,
@@ -38,7 +32,6 @@ import {
   taskStartDefaults,
 } from "@repo/features/task-wire";
 import { Data, Effect, Option } from "effect";
-import type { HttpClient } from "effect/http";
 import { SqlClient } from "effect/sql";
 import { taskActivityReported } from "../accounts/onboarding-events.js";
 import { linkCause, type WorkCause } from "../agents/coder-host/from-message.js";
@@ -48,8 +41,6 @@ import {
   SERVER_EVENT,
   type SERVER_TASK_SOURCE,
 } from "../events/server-events.js";
-import type { GitHubApp } from "../github/github-app.js";
-import { workspaceRepository } from "../github/workspace-repository.js";
 import type { HostedRefusal } from "../http/http-effect.js";
 import { taskParentOf } from "./task-parent.js";
 
@@ -61,19 +52,15 @@ export type TaskCreateRelationRefused =
   | TaskRelationUnreached
   | TaskParentHeld
   | TaskParentUnreached
-  | TaskParentRepositoryDiffers
   | TaskParentCycle
   | TaskBlockSelf
   | TaskBlockAcrossWorkspaces
   | TaskBlockCycle;
 
-export type TaskCreateRelationAsked =
-  | {
-      readonly kind: typeof TASK_CREATE_RELATION_KIND.PARENT_OF;
-      readonly taskId: string;
-      readonly repository: string | null;
-    }
-  | { readonly kind: TaskBlockRelation; readonly taskId: string };
+export interface TaskCreateRelationAsked {
+  readonly kind: typeof TASK_CREATE_RELATION_KIND.PARENT_OF | TaskBlockRelation;
+  readonly taskId: string;
+}
 
 function blockPairOf(taskId: string, otherId: string, kind: TaskBlockRelation): TaskBlockPair {
   return kind === TASK_CREATE_RELATION_KIND.BLOCKED_BY
@@ -85,10 +72,9 @@ const relationAsked = /* @__PURE__ */ Effect.fnUntraced(function* (
   db: MemberDatabase,
   workspaceId: string,
   relation: TaskCreateRelation,
-  repositoryAsked: string | null | undefined,
 ): Effect.fn.Return<
   TaskCreateRelationAsked | undefined,
-  TaskRelationUnreached | TaskParentRepositoryDiffers | StoreFailure,
+  TaskRelationUnreached | StoreFailure,
   DatabaseServices
 > {
   const { kind, taskId } = relation;
@@ -100,36 +86,24 @@ const relationAsked = /* @__PURE__ */ Effect.fnUntraced(function* (
     return yield* new TaskRelationUnreached();
   }
 
-  if (kind !== TASK_CREATE_RELATION_KIND.PARENT_OF) return { kind, taskId };
-  const { repository } = header.value;
-
-  if (repositoryAsked !== undefined && !sameTreeRepository(repositoryAsked, repository)) {
-    return yield* new TaskParentRepositoryDiffers({ repository });
-  }
-
-  return { kind, taskId, repository };
+  return { kind, taskId };
 });
 
 const relationsAsked = /* @__PURE__ */ Effect.fnUntraced(function* (
   db: MemberDatabase,
   workspaceId: string,
   relations: readonly TaskCreateRelation[],
-  repositoryAsked: string | null | undefined,
 ): Effect.fn.Return<
   readonly TaskCreateRelationAsked[],
-  TaskRelationUnreached | TaskParentRepositoryDiffers | StoreFailure,
+  TaskRelationUnreached | StoreFailure,
   DatabaseServices
 > {
   const confirmed: TaskCreateRelationAsked[] = [];
-  let repository = repositoryAsked;
 
   for (const relation of relations) {
-    const asked = yield* relationAsked(db, workspaceId, relation, repository);
+    const asked = yield* relationAsked(db, workspaceId, relation);
 
-    if (asked === undefined) continue;
-
-    if (asked.kind === TASK_CREATE_RELATION_KIND.PARENT_OF) repository = asked.repository;
-    confirmed.push(asked);
+    if (asked !== undefined) confirmed.push(asked);
   }
 
   return confirmed;
@@ -141,11 +115,7 @@ const parentTaken = (
   otherId: string,
 ): Effect.Effect<
   Option.Option<void>,
-  | StoreFailure
-  | TaskParentHeld
-  | TaskParentUnreached
-  | TaskParentRepositoryDiffers
-  | TaskParentCycle,
+  StoreFailure | TaskParentHeld | TaskParentUnreached | TaskParentCycle,
   DatabaseServices
 > =>
   Effect.gen(function* () {
@@ -251,18 +221,12 @@ export type TaskCreateAsked = Omit<
   "repository" | "githubAccess" | "assigneeId" | "managerAgentId"
 > & {
   readonly id?: string;
-  readonly repository?: string | null;
   readonly assigneeId?: string | null;
   readonly managerAgentId?: string | null;
   readonly relations: readonly TaskCreateRelation[];
   readonly writer?: RevisionWriter;
   readonly cause?: WorkCause;
 };
-
-export interface TaskCreated extends TaskStartCommitted {
-  readonly repository: string | null;
-  readonly githubAccess: GitHubAccess;
-}
 
 type ServerTaskSource = (typeof SERVER_TASK_SOURCE)[keyof typeof SERVER_TASK_SOURCE];
 
@@ -282,21 +246,20 @@ export const createTaskAsked = /* @__PURE__ */ Effect.fnUntraced(function* (
   asked: TaskCreateAsked,
   source: ServerTaskSource,
 ): Effect.fn.Return<
-  TaskCreated,
+  TaskStartCommitted,
   | StoreFailure
   | HostedRefusal
   | TaskAssigneeNotMember
   | TaskManagerRefused
   | TaskIdTaken
   | TaskCreateRelationRefused,
-  GitHubApp | HttpClient.HttpClient | DatabaseServices
+  DatabaseServices
 > {
   const {
     relations,
     writer,
     cause,
     organizationId,
-    repository,
     assigneeId: assigneeAsked,
     managerAgentId: managerAsked,
     ...fields
@@ -307,44 +270,18 @@ export const createTaskAsked = /* @__PURE__ */ Effect.fnUntraced(function* (
     relations.find((relation) => relation.kind === TASK_CREATE_RELATION_KIND.SUB_TASK_OF)?.taskId;
 
   const parent =
-    parentTaskId === undefined
-      ? undefined
-      : yield* taskParentOf(db, organizationId, parentTaskId, repository);
+    parentTaskId === undefined ? undefined : yield* taskParentOf(db, organizationId, parentTaskId);
 
-  const beside = yield* relationsAsked(
-    db,
-    organizationId,
-    relations,
-    parent === undefined ? repository : parent.repository,
+  const beside = yield* relationsAsked(db, organizationId, relations);
+
+  const { assigneeId, managerAgentId, inheritedManagerAgentId } = taskStartDefaults(
+    { assigneeId: assigneeAsked, managerAgentId: managerAsked },
+    parent,
   );
-
-  const childOf = beside.find((each) => each.kind === TASK_CREATE_RELATION_KIND.PARENT_OF);
-
-  const {
-    repository: named,
-    assigneeId,
-    managerAgentId,
-    inheritedManagerAgentId,
-  } = taskStartDefaults(
-    { repository, assigneeId: assigneeAsked, managerAgentId: managerAsked },
-    {
-      parent,
-      child: childOf?.kind === TASK_CREATE_RELATION_KIND.PARENT_OF ? childOf : undefined,
-    },
-  );
-
-  const reached =
-    named === null
-      ? { repository: null, githubAccess: GITHUB_ACCESS.APP }
-      : yield* Effect.map(workspaceRepository(organizationId, named, db.userId), (each) => ({
-          repository: each.repository.fullName,
-          githubAccess: each.access,
-        }));
 
   const started = {
     ...fields,
     organizationId,
-    ...reached,
     ...(assigneeId === null ? undefined : { assigneeId }),
     ...(managerAgentId === null ? undefined : { managerAgentId }),
     ...(inheritedManagerAgentId === null ? undefined : { inheritedManagerAgentId }),
@@ -391,5 +328,5 @@ export const createTaskAsked = /* @__PURE__ */ Effect.fnUntraced(function* (
 
   if (created.made) yield* taskCreateReported(db.userId, organizationId, source);
 
-  return { ...created, ...reached };
+  return created;
 });

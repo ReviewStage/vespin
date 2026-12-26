@@ -38,7 +38,6 @@ onFlowComplete:
           env:
             TAB: Tasks
       - assertVisible: "Pinned"
-      - assertNotVisible: "No task selected"
       - takeScreenshot: portrait-tasks
       - runFlow:
           file: subflows/open-row.yaml
@@ -167,5 +166,4 @@ onFlowComplete:
           visible: "Runs.*"
           timeout: 20000
       - assertNotVisible: "Hide Sidebar"
-      - assertNotVisible: "No automation selected"
       - takeScreenshot: portrait-automations

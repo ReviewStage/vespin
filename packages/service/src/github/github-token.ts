@@ -1,4 +1,5 @@
 import type { DatabaseServices } from "@repo/database/core/query";
+import { memberDb } from "@repo/database/core/scoped-db";
 import { readGitHubTokenRow, setGitHubTokenStatus } from "@repo/database/models/github-token-store";
 import { openGitHubToken, parseKeyRing } from "@repo/database/models/provider-key-seal";
 import type { TaskStoreEffect, TaskStoreFailure } from "@repo/database/models/task-store";
@@ -10,30 +11,15 @@ import {
   type MemberTokenAbsence,
 } from "@repo/github";
 import { DateTime, Effect, type Redacted, Result } from "effect";
-import { HostedEnvironment } from "../environment.js";
 
-export interface MemberGitHubToken {
+interface MemberGitHubToken {
   readonly token: Redacted.Redacted<string>;
   readonly githubUserId: string;
   readonly githubLogin: string;
   readonly markInvalid: TaskStoreEffect<void>;
 }
 
-export function memberGitHubToken(
-  userId: string,
-): Effect.Effect<
-  Result.Result<MemberGitHubToken, MemberTokenAbsence>,
-  TaskStoreFailure,
-  DatabaseServices | HostedEnvironment
-> {
-  return Effect.gen(function* () {
-    const environment = yield* HostedEnvironment;
-
-    return yield* openMemberGitHubToken(environment.providerKeyEncryptionKeys, userId);
-  });
-}
-
-function openMemberGitHubToken(
+export function openMemberGitHubToken(
   configured: Redacted.Redacted | undefined,
   userId: string,
 ): Effect.Effect<
@@ -42,7 +28,8 @@ function openMemberGitHubToken(
   DatabaseServices
 > {
   return Effect.gen(function* () {
-    const row = yield* readGitHubTokenRow(userId);
+    const db = yield* memberDb(userId);
+    const row = yield* readGitHubTokenRow(db);
 
     if (row === undefined) return Result.fail(MEMBER_TOKEN_ABSENCE.NONE);
 
@@ -63,7 +50,7 @@ function openMemberGitHubToken(
       githubUserId: row.githubUserId,
       githubLogin: row.githubLogin,
       markInvalid: Effect.flatMap(DateTime.nowAsDate, (now) =>
-        setGitHubTokenStatus(userId, row.sealedToken, GITHUB_TOKEN_STATUS.INVALID, now),
+        setGitHubTokenStatus(db, row.sealedToken, GITHUB_TOKEN_STATUS.INVALID, now),
       ),
     });
   });

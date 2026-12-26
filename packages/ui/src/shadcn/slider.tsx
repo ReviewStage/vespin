@@ -1,36 +1,19 @@
 import { Slider as SliderPrimitive } from "@base-ui/react/slider";
-import { Array as Arr } from "effect";
 import { cn } from "../cn.js";
 
 function Slider({
   className,
-  defaultValue,
-  value,
-  min = 0,
-  max = 100,
   thumbLabel,
   thumbValueText,
   ...props
-}: SliderPrimitive.Root.Props & {
+}: SliderPrimitive.Root.Props<number> & {
   thumbLabel?: string | undefined;
   thumbValueText?: string | undefined;
 }) {
-  const _values = Arr.isArray(value)
-    ? value
-    : Arr.isArray(defaultValue)
-      ? defaultValue
-      : value !== undefined
-        ? [value]
-        : [min, max];
-
   return (
     <SliderPrimitive.Root
       className={cn("data-horizontal:w-full data-vertical:h-full", className)}
       data-slot="slider"
-      defaultValue={defaultValue}
-      value={value}
-      min={min}
-      max={max}
       thumbAlignment="edge"
       {...props}
     >
@@ -44,15 +27,12 @@ function Slider({
             className="bg-switch-on select-none data-horizontal:h-full data-vertical:w-full"
           />
         </SliderPrimitive.Track>
-        {Array.from({ length: _values.length }, (_, index) => (
-          <SliderPrimitive.Thumb
-            data-slot="slider-thumb"
-            key={index}
-            getAriaLabel={thumbLabel === undefined ? undefined : () => thumbLabel}
-            getAriaValueText={thumbValueText === undefined ? undefined : () => thumbValueText}
-            className="relative block size-4 shrink-0 rounded-ui-full bg-switch-thumb shadow-switch-thumb transition-transform duration-(--ui-duration-fast) ease-spring-fast select-none after:absolute after:-inset-2 cursor-press active:scale-[0.85] disabled:pointer-events-none disabled:opacity-disabled"
-          />
-        ))}
+        <SliderPrimitive.Thumb
+          data-slot="slider-thumb"
+          getAriaLabel={thumbLabel === undefined ? undefined : () => thumbLabel}
+          getAriaValueText={thumbValueText === undefined ? undefined : () => thumbValueText}
+          className="relative block size-4 shrink-0 rounded-ui-full bg-switch-thumb shadow-switch-thumb transition-transform duration-(--ui-duration-fast) ease-spring-fast select-none after:absolute after:-inset-2 cursor-press active:scale-[0.85] disabled:pointer-events-none disabled:opacity-disabled"
+        />
       </SliderPrimitive.Control>
     </SliderPrimitive.Root>
   );

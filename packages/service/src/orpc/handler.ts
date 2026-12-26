@@ -231,44 +231,37 @@ export function hostedFetch(router: HostedRouter, resolveUserId: UserIdResolver)
 
   const matcher = new OpenAPIMatcher(router);
 
-  const servedUnderAnotherMethod = async (request: Request): Promise<boolean> => {
+  const matchedIn = async (request: Request, method = request.method) => {
     const { pathname } = new URL(request.url);
 
-    if (!isHttpPath(pathname)) return false;
+    return isHttpPath(pathname) ? matcher.match(method, pathname, undefined) : undefined;
+  };
 
+  const servedUnderAnotherMethod = async (request: Request): Promise<boolean> => {
     for (const method of PROCEDURE_METHODS) {
       if (method === request.method) continue;
 
-      if ((await matcher.match(method, pathname, undefined)) !== undefined) return true;
+      if ((await matchedIn(request, method)) !== undefined) return true;
     }
 
     return false;
   };
 
   const refusedUnnamed = async (request: Request): Promise<boolean> => {
-    const { pathname } = new URL(request.url);
-
-    if (!isHttpPath(pathname)) return false;
-    const found = await matcher.match(request.method, pathname, undefined);
+    const found = await matchedIn(request);
 
     return found !== undefined && !servedUnnamed(found, request);
   };
 
   const refusedBelowFloor = async (request: Request): Promise<boolean> => {
-    const { pathname } = new URL(request.url);
-
-    if (!isHttpPath(pathname)) return true;
-    const found = await matcher.match(request.method, pathname, undefined);
+    const found = await matchedIn(request);
 
     return found === undefined || !servedBelowFloor(found);
   };
 
   const queuedWrite = async (request: Request): Promise<boolean> => {
     if (request.headers.has(IDEMPOTENCY_KEY.HEADER)) return true;
-    const { pathname } = new URL(request.url);
-
-    if (!isHttpPath(pathname)) return false;
-    const found = await matcher.match(request.method, pathname, undefined);
+    const found = await matchedIn(request);
 
     return found !== undefined && headerlessQueuedWrite(found);
   };

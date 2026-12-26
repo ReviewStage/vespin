@@ -15,7 +15,7 @@ import { ENTITY_KIND } from "@repo/features/entity-kind";
 import { FAILURE_SURFACE } from "@repo/features/shown-failure";
 import { loadingWords } from "@repo/features/words";
 import { ACT_KIND } from "@repo/host/acts";
-import { SHORTCUT_KEY, type ShortcutChord } from "@repo/settings/shortcuts";
+import { SHORTCUT_KEY, type ShortcutChord, shortcutKeys } from "@repo/settings/shortcuts";
 import {
   ANNOUNCE,
   BUTTON_VARIANT,
@@ -284,7 +284,7 @@ function McpServerDialog({
             running: CUSTOM_MCP_WORDS.CONNECTING,
             busy,
             disabled: ready === undefined,
-            chord: SAVE_CHORD,
+            keys: shortcutKeys(SAVE_CHORD),
             onPress: save,
           }}
         />

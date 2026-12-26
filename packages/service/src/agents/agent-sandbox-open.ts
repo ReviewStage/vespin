@@ -88,6 +88,7 @@ import {
 import { LAUNCH_STEP, launchStepTimed } from "./machine/launch-steps.js";
 import {
   hasEnded,
+  isAwaitingResume,
   isGone,
   listedState,
   PROVIDER_ANSWER,
@@ -1031,9 +1032,6 @@ const savedWorkForgotten = (sessionId: string, savedAs: string, gone: SnapshotGo
     ),
   );
 
-const openedFromSaved = (of: AgentSandboxOf, snapshot: AgentSnapshotSource, savedAs: string) =>
-  createdFrom(of, { ...snapshot, snapshotId: savedAs });
-
 const savedSandboxRunning = (
   sessionId: string,
   standing: AgentSandbox,
@@ -1041,11 +1039,11 @@ const savedSandboxRunning = (
   Effect.gen(function* () {
     const of = yield* reopenedOf(sessionId, standing);
 
-    if (of.snapshot === undefined || of.savedAs === undefined) {
+    if (of.snapshot === undefined) {
       return yield* new SandboxUnavailable({ detail: SAVED_SANDBOX_MOVED });
     }
 
-    const { sandbox } = yield* openedFromSaved(of, of.snapshot, of.savedAs);
+    const { sandbox } = yield* createdFrom(of, of.snapshot);
 
     return { name: sandbox.name, running: sandbox.running };
   });
@@ -1068,7 +1066,7 @@ export const recordedSandboxRunning = (
 
     if (running !== undefined) return running;
 
-    if (!hasEnded(sandbox.state)) return undefined;
+    if (!isAwaitingResume(sandbox.state)) return undefined;
 
     if (yield* isPutAway(sessionId, sandbox)) return yield* savedSandboxRunning(sessionId, sandbox);
     const resumed = yield* pausedResumed(api, sessionId);
@@ -1084,7 +1082,7 @@ const openedOnce = (
   SandboxError,
   AgentImage | SandboxRegistry | DatabaseServices
 > => {
-  const { snapshot, savedAs } = of;
+  const { snapshot } = of;
 
   if (snapshot === undefined) {
     if (keepsNoSnapshots(of)) return createdFrom(of, OWN_IMAGE);
@@ -1101,7 +1099,7 @@ const openedOnce = (
     );
   }
 
-  return savedAs === undefined ? createdFrom(of, snapshot) : openedFromSaved(of, snapshot, savedAs);
+  return createdFrom(of, snapshot);
 };
 
 const openedWhenImageReady = (of: AgentSandboxOf, published: Ref.Ref<boolean>) =>

@@ -1,13 +1,15 @@
 import {
   CLAUDE_CODE_TOOL,
   CLAUDE_CODE_UNRECORDED_TOOL,
-  MCP_SERVER,
   mcpToolPrefix,
 } from "@repo/agent-runner/protocol";
+import { WORKSPACE_MCP_SERVER_NAMES } from "@repo/wire";
 import { AGENT_DELEGATE_TOOL, AGENT_MESSAGE_TOOL, AGENT_TODOS_TOOL } from "./agent-wire.js";
 import { DESCRIPTION_COMMENT_TOOL } from "./description-comment-wire.js";
 import { INBOX_TOOL } from "./inbox-wire.js";
 import { SHOW_PAGE_TOOL_NAME } from "./page-wire.js";
+
+export { WORKSPACE_MCP_SERVER_NAMES };
 
 export const AGENT_TOOL = {
   LOOK_AT_PICTURE: "look_at_picture",
@@ -190,12 +192,6 @@ export function isShowMediaTool(tool: string): boolean {
 export { CLAUDE_CODE_TOOL, CLAUDE_CODE_UNRECORDED_TOOL };
 
 export const UNKNOWN_TOOL = "unknown_tool";
-
-export const WORKSPACE_MCP_SERVER_NAMES: ReadonlySet<string> = new Set([
-  MCP_SERVER,
-  "workspace",
-  "luke",
-]);
 
 export const WORKSPACE_MCP_WATCHED_META = "vespin.dev/watched";
 

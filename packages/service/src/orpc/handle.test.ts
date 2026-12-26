@@ -1,11 +1,9 @@
 import assert from "node:assert/strict";
-import { randomUUID } from "node:crypto";
 import { it } from "@effect/vitest";
 import { implement } from "@orpc/server";
 import { Database } from "@repo/database/core/query";
-import { user } from "@repo/database/schemas/auth";
 import { task } from "@repo/database/schemas/task";
-import { getTestDB, startTask } from "@repo/database/testing";
+import { getTestDB, openAccount, startTask } from "@repo/database/testing";
 import { declaredProcedure, HOSTED_ERRORS } from "@repo/features/contract";
 import { HTTP_METHOD, Viewer, type WireRecord } from "@repo/wire";
 import {
@@ -85,19 +83,10 @@ const asked = (userId: string, method: string, path: string, body?: WireRecord) 
     return { status: response.status, answer: yield* Effect.promise(() => response.json()) };
   });
 
-const openUser = Effect.gen(function* () {
-  const userId = `user-${randomUUID()}`;
-  yield* Database.use((db) =>
-    db.insert(user).values({ id: userId, name: "Test User", email: `${userId}@app.test` }),
-  );
-
-  return userId;
-});
-
 it.layer(getTestDB())("a table entry's handler", (it) => {
   it.effect("is handed the caller as its viewer", () =>
     Effect.gen(function* () {
-      const userId = yield* openUser;
+      const userId = yield* openAccount;
 
       assert.deepEqual(yield* asked(userId, HTTP_METHOD.GET, "/fixture/viewer"), {
         status: HOSTED_HTTP_STATUS.OK,
@@ -108,7 +97,7 @@ it.layer(getTestDB())("a table entry's handler", (it) => {
 
   it.effect("reads through its viewer's rows alone, its input decoded and its output encoded", () =>
     Effect.gen(function* () {
-      const [owner, outsider] = [yield* openUser, yield* openUser];
+      const [owner, outsider] = [yield* openAccount, yield* openAccount];
       const { id } = yield* startTask(owner, { name: "Release" });
       const after = "2026-12-24T00:00:00.000Z";
       const path = `/fixture/tasks/${id}`;

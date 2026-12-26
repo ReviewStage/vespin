@@ -52,10 +52,9 @@ const loggedIfFailed = (
 export const recordedSandboxOpen = (
   agentId: string,
   sandboxName: string,
-  fresh = false,
 ): Effect.Effect<void, never, DatabaseServices> =>
   loggedIfFailed(
-    Effect.flatMap(usedNow(sandboxName), (use) => recordAgentSandboxOpen(agentId, use, fresh)),
+    Effect.flatMap(usedNow(sandboxName), (use) => recordAgentSandboxOpen(agentId, use)),
   );
 
 export const recordedSandboxUse = (
@@ -228,16 +227,6 @@ export const recordedSandboxBeat = (
     }
 
     yield* beatUnwrittenLogged(sandboxName, beat, now);
-  });
-
-export const touchedHeldSandbox = (
-  sandboxName: string,
-  beat: AgentSandboxBeat,
-): Effect.Effect<void, never, DatabaseServices | Sandbox> =>
-  Effect.gen(function* () {
-    const now = yield* Clock.currentTimeMillis;
-    yield* loggedIfFailed(Effect.asVoid(recordAgentSandboxBeat(sandboxName, beat, new Date(now))));
-    yield* touchAgentSandbox(sandboxName);
   });
 
 export const recordedSandboxBeatReleased = (

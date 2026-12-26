@@ -1,54 +1,38 @@
 import { harnessNameOf } from "@repo/features/agent-runtime-models";
-import { FAILURE_REASON } from "@repo/features/failure-remedy";
 import { type CatalogModel, MODEL_PROVIDERS, type ModelProvider } from "@repo/features/models-wire";
+import { heldValue } from "@repo/host/held-read";
+import { agentKeyLink } from "@repo/settings/settings-views";
 import {
   BANNER_LOOK,
   BUTTON_SIZE,
   BUTTON_VARIANT,
   Button,
-  type ButtonSize,
-  HarnessMark,
-  LIST_VARIANT,
-  List,
-  ListRow,
+  CARD_LOOK,
+  CARD_PADDING,
+  CARD_SHADOW,
+  Card,
   NoticeCard,
   PlugIcon,
 } from "@repo/ui";
+import { useProviderKeys } from "../account-choices.js";
+import { HarnessMark } from "../harness-mark.js";
+import { useOpenSettings } from "../open-settings.js";
+import {
+  ConnectionSource,
+  connectionSources,
+  useCopyConnections,
+} from "../settings/carry-over-connections.js";
 import type { ConnectFailure } from "./agent-model.js";
-import { useRepositoryRemedy } from "./repository-remedy.js";
 
-export const NOTICE_LOOK = {
-  INSET: "inset",
-  CHAT: "chat",
-} as const;
+const NONE_TITLE = "Connect an agent to start";
 
-export type NoticeLook = (typeof NOTICE_LOOK)[keyof typeof NOTICE_LOOK];
-
-const CONNECT_AGENT_COPY = {
-  [NOTICE_LOOK.INSET]: {
-    NONE_TITLE: "Connect an agent to start",
-    OTHER_DETAIL: "Connect it, or choose another model below.",
-  },
-  [NOTICE_LOOK.CHAT]: {
-    NONE_TITLE: "Connect an agent so your Chief of Staff can work",
-    OTHER_DETAIL: "Send waits until it's connected.",
-  },
-} as const satisfies Record<NoticeLook, Record<string, string>>;
-
-function unpaidTitle(provider: ModelProvider, look: NoticeLook): string {
-  const harness = harnessNameOf(provider);
-
-  return look === NOTICE_LOOK.CHAT
-    ? `Connect ${harness} so your Chief of Staff can work`
-    : `Connect ${harness} to run this model`;
-}
+const OTHER_DETAIL = "Connect it, or choose another model below.";
 
 export interface ConnectAgent {
   readonly title: string;
-  readonly line: string | undefined;
   readonly offered: readonly ModelProvider[];
   readonly connect: (provider: ModelProvider | undefined) => void;
-  readonly actions: (size: ButtonSize) => React.JSX.Element[];
+  readonly actions: () => React.JSX.Element[];
 }
 
 export const CONNECT_AN_AGENT = "Connect an agent";
@@ -56,24 +40,25 @@ export const CONNECT_AN_AGENT = "Connect an agent";
 export function useConnectAgent(
   models: readonly CatalogModel[],
   unpaid: ConnectFailure,
-  look: NoticeLook = NOTICE_LOOK.INSET,
+  workspaceId?: string,
 ): ConnectAgent {
-  const copy = CONNECT_AGENT_COPY[look];
-  const remedy = useRepositoryRemedy();
+  const openSettings = useOpenSettings();
   const anyPaid = models.some((model) => model.credentialMissing !== true);
 
   const offered = anyPaid
     ? [unpaid.provider]
     : [...MODEL_PROVIDERS.filter((provider) => provider !== unpaid.provider), unpaid.provider];
 
-  const connect = (provider: ModelProvider | undefined) =>
-    remedy({ reason: FAILURE_REASON.CONNECT_AGENTS, text: unpaid.text, provider })?.();
+  const connect = (provider: ModelProvider | undefined) => {
+    const link = agentKeyLink(provider);
+    openSettings(workspaceId === undefined ? link : { ...link, workspaceId });
+  };
 
-  const actions = (size: ButtonSize) =>
+  const actions = () =>
     offered.map((provider) => (
       <Button
         key={provider}
-        size={size}
+        size={BUTTON_SIZE.CONTROL}
         variant={BUTTON_VARIANT.OUTLINE}
         icon={<HarnessMark provider={provider} />}
         onClick={() => connect(provider)}
@@ -83,8 +68,7 @@ export function useConnectAgent(
     ));
 
   return {
-    title: anyPaid ? unpaidTitle(unpaid.provider, look) : copy.NONE_TITLE,
-    line: anyPaid ? copy.OTHER_DETAIL : undefined,
+    title: anyPaid ? `Connect ${harnessNameOf(unpaid.provider)} to run this model` : NONE_TITLE,
     offered,
     connect,
     actions,
@@ -92,36 +76,33 @@ export function useConnectAgent(
 }
 
 export function ConnectAgentBanner({
+  workspaceId,
   models,
   unpaid,
-  look = NOTICE_LOOK.INSET,
 }: {
+  workspaceId: string | undefined;
   models: readonly CatalogModel[];
   unpaid: ConnectFailure;
-  look?: NoticeLook | undefined;
 }): React.JSX.Element {
-  const agent = useConnectAgent(models, unpaid, look);
-  const { title, line } = agent;
+  const agent = useConnectAgent(models, unpaid, workspaceId);
+  const anyPaid = models.some((model) => model.credentialMissing !== true);
+  const keys = useProviderKeys(anyPaid ? undefined : workspaceId);
+  const sources = anyPaid ? [] : connectionSources(heldValue(keys.held));
 
-  const actions = (size: ButtonSize) =>
-    agent.offered.length > 1 ? (
-      <Button size={size} variant={BUTTON_VARIANT.OUTLINE} onClick={() => agent.connect(undefined)}>
-        Connect agent
-      </Button>
-    ) : (
-      agent.actions(size)
-    );
+  const source =
+    sources.find((workspace) => workspace.providers.includes(unpaid.provider)) ?? sources[0];
 
-  if (look === NOTICE_LOOK.CHAT) {
+  const copying = useCopyConnections(workspaceId);
+
+  if (source !== undefined) {
     return (
-      <List label={title} variant={LIST_VARIANT.CARD} fingerTall>
-        <ListRow
-          leading={<PlugIcon />}
-          title={title}
-          description={line}
-          actions={actions(BUTTON_SIZE.COMPACT)}
+      <Card look={CARD_LOOK.OUTLINE} padding={CARD_PADDING.FLUSH} shadow={CARD_SHADOW.NONE}>
+        <ConnectionSource
+          source={source}
+          {...copying}
+          onConnect={() => agent.connect(unpaid.provider)}
         />
-      </List>
+      </Card>
     );
   }
 
@@ -129,9 +110,21 @@ export function ConnectAgentBanner({
     <NoticeCard
       look={BANNER_LOOK.INSET}
       glyph={<PlugIcon />}
-      actions={actions(BUTTON_SIZE.CONTROL)}
-      title={title}
-      line={line}
+      actions={
+        agent.offered.length > 1 ? (
+          <Button
+            size={BUTTON_SIZE.CONTROL}
+            variant={BUTTON_VARIANT.OUTLINE}
+            onClick={() => agent.connect(undefined)}
+          >
+            Connect agent
+          </Button>
+        ) : (
+          agent.actions()
+        )
+      }
+      title={agent.title}
+      line={anyPaid ? OTHER_DETAIL : undefined}
     />
   );
 }

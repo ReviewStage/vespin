@@ -8,6 +8,7 @@ import {
   agentSnapshotScript,
   agentWorktreeScript,
   cloneFolder,
+  isWorktreeOf,
   repositoryReachedScript,
   worktreesRoot,
 } from "../node/open-on-mac.js";
@@ -70,6 +71,7 @@ export function hostPlatform(options: HostPlatformOptions): LocalAgentPlatformSe
       DEVICE_CAPABILITY.UPLOAD_FILE,
       DEVICE_CAPABILITY.FETCH_FILE,
       DEVICE_CAPABILITY.FILE_IMAGES,
+      DEVICE_CAPABILITY.REPOSITORY_WORKTREES,
     ],
     deviceArch: options.arch,
     worktreeScript: ({ home, repository, worktree, agentId, branch }) =>
@@ -81,6 +83,7 @@ export function hostPlatform(options: HostPlatformOptions): LocalAgentPlatformSe
         branch,
       }),
     snapshotScript: agentSnapshotScript,
+    isWorktreeOf,
     repositoryReachedScript: (repository) => repositoryReachedScript({ repository }),
     freshFile: freshFileWritten,
   };

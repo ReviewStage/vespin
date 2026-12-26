@@ -1,6 +1,6 @@
 import { Schema as EffectSchema } from "effect";
 import { agentVariablesSaveRequestSchema } from "./agent-environment-wire.js";
-import { agentEnvironmentContract } from "./contract/agent-environment.js";
+import { operationsContract } from "./contract/operations.js";
 import { answerView, failureSetOf } from "./hosted-failure.js";
 import { workspaceVariableNameSchema } from "./workspace-environment-wire.js";
 
@@ -18,9 +18,11 @@ export const agentVariableDeleteParamsSchema = EffectSchema.Struct({
   name: workspaceVariableNameSchema,
 });
 
-export const AGENT_ENVIRONMENT_FAILURE = failureSetOf(agentEnvironmentContract);
+export const AGENT_ENVIRONMENT_FAILURE = failureSetOf(operationsContract.agentEnvironment);
 
-export const agentEnvironmentAnswerViewSchema = answerView(agentEnvironmentContract.list);
+export const agentEnvironmentAnswerViewSchema = answerView(
+  operationsContract.agentEnvironment.list,
+);
 
 export type AgentEnvironmentAnswerView = typeof agentEnvironmentAnswerViewSchema.Type;
 

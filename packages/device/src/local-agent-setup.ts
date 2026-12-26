@@ -7,7 +7,7 @@ const SETUP_FAILURE = {
   CLAUDE_CODE: "Claude Code couldn't be downloaded or didn't pass its check",
   CODEX: "Codex couldn't be downloaded or didn't pass its check",
   GH: "GitHub's CLI couldn't be downloaded or didn't pass its check",
-  CURSOR: "Cursor's SDK couldn't be downloaded or didn't pass its check",
+  CURSOR: "Grok Build's SDK couldn't be downloaded or didn't pass its check",
 } as const;
 
 export interface AgentCliPins {

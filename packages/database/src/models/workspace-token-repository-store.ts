@@ -1,12 +1,14 @@
 import { and, asc, desc, eq, inArray, not, or, type SQL, sql } from "drizzle-orm";
 import { Effect, Option, Schema } from "effect";
 import { SqlSchema } from "effect/sql";
+import { MemberDatabaseSchema } from "../core/member-database.js";
 import { Database, inTransaction } from "../core/query.js";
 import { findRows } from "../core/rows.js";
+import type { MemberDatabase } from "../core/scoped-db.js";
 import { workspaceTokenRepository } from "../schemas/workspace-token-repository.js";
 import type { TaskStoreEffect } from "./task-store.js";
 import { mirrorWorkspaceRepositories } from "./workspace-repositories.js";
-import { workspaceReachableBy } from "./workspace-store.js";
+import { reachesWorkspace, workspaceReachableBy } from "./workspace-store.js";
 
 export interface WorkspaceTokenRepositoryRow {
   readonly repository: string;
@@ -30,48 +32,36 @@ const ADDER_STANDS = workspaceReachableBy(
   workspaceTokenRepository.organizationId,
 );
 
-const PlaceSchema = Schema.Struct({ userId: Schema.String, organizationId: Schema.String });
+const PlaceSchema = Schema.Struct({ db: MemberDatabaseSchema, organizationId: Schema.String });
 
 const KeySchema = Schema.Struct({ ...PlaceSchema.fields, repository: Schema.String });
 
 const findRepositoryRows = findRows({
   Request: PlaceSchema,
   execute: (place) =>
-    Database.use((db) =>
-      db
-        .select({
+    place.db
+      .selectTokenRepositories(
+        {
           repository: workspaceTokenRepository.repository,
           addedByUserId: workspaceTokenRepository.addedByUserId,
           addedAt: workspaceTokenRepository.addedAt,
-        })
-        .from(workspaceTokenRepository)
-        .where(
-          and(
-            eq(workspaceTokenRepository.organizationId, place.organizationId),
-            workspaceReachableBy(place.userId, workspaceTokenRepository.organizationId),
-            ADDER_STANDS,
-          ),
-        )
-        .orderBy(desc(workspaceTokenRepository.addedAt), asc(workspaceTokenRepository.repository)),
-    ),
+        },
+        and(eq(workspaceTokenRepository.organizationId, place.organizationId), ADDER_STANDS),
+      )
+      .orderBy(desc(workspaceTokenRepository.addedAt), asc(workspaceTokenRepository.repository)),
 });
 
 const findAdder = SqlSchema.findOneOption({
   Request: KeySchema,
   Result: Schema.Struct({ addedByUserId: Schema.String }),
   execute: (key) =>
-    Database.use((db) =>
-      db
-        .select({ addedByUserId: workspaceTokenRepository.addedByUserId })
-        .from(workspaceTokenRepository)
-        .where(
-          and(
-            eq(workspaceTokenRepository.organizationId, key.organizationId),
-            namedRepository(key.repository),
-            workspaceReachableBy(key.userId, workspaceTokenRepository.organizationId),
-            ADDER_STANDS,
-          ),
-        ),
+    key.db.selectTokenRepositories(
+      { addedByUserId: workspaceTokenRepository.addedByUserId },
+      and(
+        eq(workspaceTokenRepository.organizationId, key.organizationId),
+        namedRepository(key.repository),
+        ADDER_STANDS,
+      ),
     ),
 });
 
@@ -107,7 +97,7 @@ const insertRows = SqlSchema.void({
           write.repositories.map((repository) => ({
             organizationId: write.organizationId,
             repository,
-            addedByUserId: write.userId,
+            addedByUserId: write.db.userId,
             addedAt: write.now,
           })),
         )
@@ -121,31 +111,26 @@ const deleteRows = SqlSchema.void({
     rows: Schema.Array(Schema.Struct({ repository: Schema.String, addedByUserId: Schema.String })),
   }),
   execute: (key) =>
-    Database.use((db) =>
-      db
-        .delete(workspaceTokenRepository)
-        .where(
-          and(
-            eq(workspaceTokenRepository.organizationId, key.organizationId),
-            or(
-              ...key.rows.map((row) =>
-                and(
-                  namedRepository(row.repository),
-                  eq(workspaceTokenRepository.addedByUserId, row.addedByUserId),
-                ),
-              ),
+    key.db.deleteTokenRepositories(
+      sql`${and(
+        eq(workspaceTokenRepository.organizationId, key.organizationId),
+        or(
+          ...key.rows.map((row) =>
+            and(
+              namedRepository(row.repository),
+              eq(workspaceTokenRepository.addedByUserId, row.addedByUserId),
             ),
-            workspaceReachableBy(key.userId, workspaceTokenRepository.organizationId),
           ),
         ),
+      )}`,
     ),
 });
 
 export function listWorkspaceTokenRepositories(
-  userId: string,
-  organizationId: string,
+  db: MemberDatabase,
+  workspaceId: string,
 ): TaskStoreEffect<readonly WorkspaceTokenRepositoryRow[]> {
-  return Effect.map(findRepositoryRows({ userId, organizationId }), (rows) =>
+  return Effect.map(findRepositoryRows({ db, organizationId: workspaceId }), (rows) =>
     rows.map((row) => ({
       repository: row.repository,
       addedByUserId: row.addedByUserId,
@@ -155,8 +140,8 @@ export function listWorkspaceTokenRepositories(
 }
 
 export function addWorkspaceTokenRepositories(
-  userId: string,
-  organizationId: string,
+  db: MemberDatabase,
+  workspaceId: string,
   repositories: readonly string[],
   now: Date,
 ): TaskStoreEffect<void> {
@@ -164,36 +149,37 @@ export function addWorkspaceTokenRepositories(
 
   return inTransaction(
     Effect.gen(function* () {
-      yield* deleteLeftRows({ organizationId, repositories });
-      yield* insertRows({ userId, organizationId, repositories, now });
-      yield* mirrorWorkspaceRepositories(organizationId, repositories);
+      if (!(yield* reachesWorkspace(db, workspaceId))) return;
+      yield* deleteLeftRows({ organizationId: workspaceId, repositories });
+      yield* insertRows({ db, organizationId: workspaceId, repositories, now });
+      yield* mirrorWorkspaceRepositories(workspaceId, repositories);
     }),
   );
 }
 
 export function workspaceTokenRepositoryAdder(
-  userId: string,
-  organizationId: string,
+  db: MemberDatabase,
+  workspaceId: string,
   repository: string,
 ): TaskStoreEffect<Option.Option<string>> {
   return Effect.map(
-    findAdder({ userId, organizationId, repository }),
+    findAdder({ db, organizationId: workspaceId, repository }),
     Option.map((row) => row.addedByUserId),
   );
 }
 
 export function removeWorkspaceTokenRepositories(
-  userId: string,
-  organizationId: string,
+  db: MemberDatabase,
+  workspaceId: string,
   rows: readonly Pick<WorkspaceTokenRepositoryRow, "repository" | "addedByUserId">[],
 ): TaskStoreEffect<void> {
   if (rows.length === 0) return Effect.void;
 
   return inTransaction(
     Effect.gen(function* () {
-      yield* deleteRows({ userId, organizationId, rows });
+      yield* deleteRows({ db, organizationId: workspaceId, rows });
       yield* mirrorWorkspaceRepositories(
-        organizationId,
+        workspaceId,
         rows.map((row) => row.repository),
       );
     }),

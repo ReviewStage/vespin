@@ -21,7 +21,8 @@ import { WORKSPACES_READ } from "../../../packages/features/src/workspace-live.j
 import { WORKSPACE_ROLE } from "../../../packages/features/src/workspace-wire.js";
 import type { AgentRow } from "../../../packages/host/src/task-list-rows.js";
 import type { WireRecord } from "../../../packages/wire/src/index.js";
-import { seedRows } from "../host-seed.js";
+import { checked } from "../answer-check.js";
+import { seedRows, uuid } from "../host-seed.js";
 import { ACCOUNT, type AccountSize } from "./account.js";
 
 export interface ServiceOptions {
@@ -62,12 +63,6 @@ const now = Date.now();
 
 type Parts = Readonly<Record<string, readonly WireRecord[]>>;
 
-function uuid(kind: number, index: number): string {
-  const hex = (kind * 1_000_000 + index).toString(16).padStart(12, "0");
-
-  return `5eed${kind.toString(16).padStart(4, "0")}-0000-4000-8000-${hex}`;
-}
-
 interface Beside {
   readonly taskWorkspaces?: readonly string[];
   readonly liveSince?: number;
@@ -99,27 +94,8 @@ function answer(read: AnyLiveRead, parts: Parts, beside: Beside, standing?: Stan
   );
 }
 
-function checked(read: AnyLiveRead, body: string, parts: Parts): void {
-  // SAFETY: an answer's decode holds each part's rows as an array, which the read's own answer schema confirms.
-  const back = Schema.decodeUnknownSync(read.answer)(JSON.parse(body)) as {
-    readonly queries: Readonly<Record<string, { readonly rows?: readonly WireRecord[] }>>;
-  };
-
-  const carried = Object.fromEntries(
-    Object.entries(back.queries).map(([part, query]) => [part, query.rows ?? []]),
-  );
-
-  // SAFETY: a read's rows decode holds each part as an array of its rows, which its own rows schema confirms.
-  const rows = Schema.decodeUnknownSync(read.rows as Schema.Codec<unknown, unknown>)(
-    carried,
-  ) as Parts;
-
-  for (const [part, written] of Object.entries(parts)) {
-    if (rows[part]?.length !== written.length) {
-      throw new Error(`${read.name}'s ${part} lost rows: ${rows[part]?.length}/${written.length}`);
-    }
-  }
-}
+const rowCounts = (parts: Parts) =>
+  Object.fromEntries(Object.entries(parts).map(([part, rows]) => [part, rows.length]));
 
 function pagesOf(read: AnyLiveRead, pages: readonly Parts[], beside: Beside): readonly string[] {
   return pages.map((parts, index) => {
@@ -130,7 +106,7 @@ function pagesOf(read: AnyLiveRead, pages: readonly Parts[], beside: Beside): re
       ...(last ? { snapshot: `${STOOD_AT}:${STOOD_AT}:` } : undefined),
     });
 
-    checked(read, body, parts);
+    checked(read, body, rowCounts(parts));
 
     return body;
   });
@@ -280,7 +256,7 @@ const paged = new Map<string, readonly string[]>([
 
 const workspacesBody = answer(WORKSPACES_READ, workspaces, {});
 
-checked(WORKSPACES_READ, workspacesBody, workspaces);
+checked(WORKSPACES_READ, workspacesBody, rowCounts(workspaces));
 
 function fileOf(asked: string): string | undefined {
   if (dist === undefined) return undefined;

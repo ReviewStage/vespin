@@ -74,14 +74,7 @@ import {
   selectInboxStarts,
   selectRefusedMessageSends,
 } from "@repo/host/app-state-reads";
-import {
-  BUZZ,
-  buzz,
-  type HeldValue,
-  heldValue,
-  SHAKE_UNDO_ACTION,
-  useHeldValue,
-} from "@repo/ui-native";
+import { BUZZ, buzz, type HeldValue, SHAKE_UNDO_ACTION, useHeldValue } from "@repo/ui-native";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Predicate } from "effect";
 import { randomUUID } from "expo-crypto";
@@ -92,8 +85,9 @@ import { replyLetGo, replyPressed } from "../reply-drawn.js";
 import { registerShakeUndo } from "../shake-undo/shake-undo.js";
 import { donateManagerSuggestion } from "../share-suggestion.js";
 import { heldPictureOf } from "../use-attached-pictures.js";
+import { useOnSignOut } from "../use-on-sign-out.js";
 import { useWrite } from "../use-write.js";
-import { samePictures, threadAskOf } from "./ask-draft.js";
+import { threadAskOf } from "./ask-draft.js";
 import {
   type AskPlace,
   answerHeldOf,
@@ -103,7 +97,6 @@ import {
   type InboxAnswer,
   inboxAnswerOf,
   inboxSends,
-  NO_ANSWER,
   ownAnswerHeld,
   placeThreadAsks,
   settleDraft,
@@ -179,8 +172,6 @@ function pressedDraft(
     ? withChoice(ask, EMPTY_INBOX_DRAFT, press.option)
     : undefined;
 }
-
-const NO_THREAD = heldValue(NO_ANSWER);
 
 function sameInboxPicks(one: InboxDraft, other: InboxDraft): boolean {
   return (
@@ -290,12 +281,7 @@ export function clearInboxDrafts(): void {
 }
 
 export function useInboxDraftsSignOut(signedIn: boolean): void {
-  const wasSignedIn = useRef(signedIn);
-
-  useEffect(() => {
-    if (wasSignedIn.current && !signedIn) clearInboxDrafts();
-    wasSignedIn.current = signedIn;
-  }, [signedIn]);
+  useOnSignOut(signedIn, clearInboxDrafts);
 }
 
 function useReader(): InboxReader | undefined {
@@ -561,8 +547,6 @@ export interface ThreadAnswer {
   readonly sendPick: (answer: InboxDraft) => boolean;
   readonly resolve: () => void;
   readonly acknowledge: () => void;
-  readonly asNew: boolean;
-  readonly setAsNew: (asNew: boolean) => void;
   readonly sendTyped: (typed: string) => boolean;
   readonly retryUndelivered: (key: string) => void;
   readonly editUndelivered: (key: string) => void;
@@ -593,7 +577,6 @@ export function useThreadAnswer(
 
   const holding = useMemo(() => heldOf(item), [item]);
   const note = useHeldValue(holding, (held) => held.note);
-  const asNew = useHeldValue(holding, (held) => held.asNew === true);
   const nodding = useHeldValue(holding, (held) => held.nodding);
   const notified = useHeldValue(holding, (held) => held.pressed);
   const sendingNow = useHeldValue(holding, (held) => held.sending);
@@ -762,9 +745,7 @@ export function useThreadAnswer(
   const sendAnswer = (answer: InboxDraft) => sendDraft(answer, false);
 
   const sendPick = (answer: InboxDraft) => {
-    const held = heldOf(item).read();
-
-    return sendAnswer(answerWithBox(answer, held.draft, held.asNew === true));
+    return sendAnswer(answerWithBox(answer, heldOf(item).read().draft));
   };
 
   const resolve = () => {
@@ -861,18 +842,12 @@ export function useThreadAnswer(
     if (opening.nods) nod(true);
   }, [itemId, item.revision, readerId, glance, settlesOnOpen]);
 
-  const setAsNew = useCallback(
-    (on: boolean) => hold(item, (was) => ({ ...was, asNew: on, note: undefined })),
-    [item],
-  );
-
   const startUnder = (text: string, attachments: readonly AgentAttachment[], key: string) => {
     if (startUnderWay(itemId)) return;
 
     hold(item, (was) => ({
       ...was,
       note: undefined,
-      started: { key, words: text, attachments },
       startOut: key,
     }));
     void sendInboxStart(
@@ -899,41 +874,15 @@ export function useThreadAnswer(
             return { ...was, sending };
           });
 
-          if (startedId === undefined || heldOf(item).read().started?.key !== key) return;
+          if (startedId === undefined) return;
           donateThreadManager();
-          hold(item, ({ started: _sent, ...was }) => was);
           onStarted?.(startedId);
         },
       },
     );
   };
 
-  const start = (sending: InboxDraft): boolean => {
-    const text = sending.note.trim();
-
-    if (text === "" || startUnderWay(itemId)) return false;
-    const { attachments } = sending;
-    const before = heldOf(item).read().started;
-
-    const key =
-      before?.words === text && samePictures(before.attachments, attachments)
-        ? before.key
-        : randomUUID();
-
-    settleDraft(
-      heldOf(item),
-      draftPlace,
-      (was) => ({ ...was, draft: { ...was.draft, note: "", attachments: [] }, asNew: false }),
-      item.revision,
-    );
-
-    startUnder(text, attachments, key);
-
-    return true;
-  };
-
   const nodsOn = (held: InboxDraft) =>
-    !asNew &&
     nodding === undefined &&
     awaitsNod(inboxRowOf(item)) &&
     (glance || !settlesOnOpen) &&
@@ -942,8 +891,6 @@ export function useThreadAnswer(
   const sendTyped = (typed: string): boolean => {
     const now = heldOf(item).read();
     const sending = { ...now.draft, note: typed };
-
-    if (now.asNew === true) return start(sending);
 
     if (nodsOn(sending)) {
       acknowledge();
@@ -979,7 +926,7 @@ export function useThreadAnswer(
   const editUndelivered = (key: string) => {
     const line = undeliveredLine(key);
 
-    if (line === undefined) return;
+    if (line === undefined || line.startsThread === true) return;
     const went = undeliveredDraft(thread, line);
     holdDraft(heldOf(item), draftPlace, (was, revision) => {
       const draft = undeliveredTakenBack(was.draft, went);
@@ -989,9 +936,7 @@ export function useThreadAnswer(
           ...was,
           draft,
           note: undefined,
-          ...(line.startsThread === true
-            ? { asNew: true, started: { key, words: line.text, attachments: line.attachments } }
-            : { edited: { key, words: sentReplyWords(line) } }),
+          edited: { key, words: sentReplyWords(line) },
         },
         revision: draftRevision(item, was.draft, draft, revision),
       };
@@ -1032,20 +977,11 @@ export function useThreadAnswer(
     sendPick,
     resolve,
     acknowledge,
-    asNew,
-    setAsNew,
     sendTyped,
     retryUndelivered,
     editUndelivered,
     deleteUndelivered,
   };
-}
-
-export function useStartsAsNew(itemId: string | undefined): boolean {
-  return useHeldValue(
-    itemId === undefined ? NO_THREAD : ownAnswerHeld(itemId),
-    (held) => held.asNew === true,
-  );
 }
 
 export function useStoredThreadDraft(item: InboxItem): InboxDraft {

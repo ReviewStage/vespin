@@ -7,11 +7,15 @@ import {
   type KeyRing,
   openGitHubToken,
   openProviderKey,
+  openWorkspaceProviderKey,
   PROVIDER_KEY_UNREADABLE,
   parseKeyRing,
+  rewrapWorkspaceProviderKey,
   type SealOwner,
   sealGitHubToken,
   sealProviderKey,
+  sealWorkspaceProviderKey,
+  type WorkspaceSealOwner,
 } from "../provider-key-seal.js";
 
 const KEK = {
@@ -105,5 +109,52 @@ test("a GitHub token's seal opens for its member alone, and no provider key's se
       sealedToken: providerSealed.sealedKey,
     }),
     Result.fail(PROVIDER_KEY_UNREADABLE),
+  );
+});
+
+test("a workspace key's seal opens for its workspace and provider alone, rewraps cleanly, and never crosses with an account seal", () => {
+  const one = ring(`1:${KEK.ONE}`);
+  const two = ring(`2:${KEK.TWO},1:${KEK.ONE}`);
+
+  const workspaceOwner: WorkspaceSealOwner = {
+    organizationId: "org-alpha",
+    provider: PROVIDER_KEY_PROVIDER.ANTHROPIC,
+  };
+
+  const sealed = sealWorkspaceProviderKey(one, workspaceOwner, PROVIDER_KEY);
+  const accountSealed = sealProviderKey(one, OWNER, PROVIDER_KEY);
+
+  assert.equal(
+    opened(openWorkspaceProviderKey(one, workspaceOwner, sealed)),
+    Redacted.value(PROVIDER_KEY),
+  );
+  assert.deepEqual(
+    openWorkspaceProviderKey(one, { ...workspaceOwner, organizationId: "org-beta" }, sealed),
+    Result.fail(PROVIDER_KEY_UNREADABLE),
+  );
+  assert.deepEqual(
+    openWorkspaceProviderKey(
+      one,
+      { ...workspaceOwner, provider: PROVIDER_KEY_PROVIDER.OPENAI },
+      sealed,
+    ),
+    Result.fail(PROVIDER_KEY_UNREADABLE),
+  );
+  assert.deepEqual(
+    openWorkspaceProviderKey(one, workspaceOwner, accountSealed),
+    Result.fail(PROVIDER_KEY_UNREADABLE),
+  );
+  assert.deepEqual(openProviderKey(one, OWNER, sealed), Result.fail(PROVIDER_KEY_UNREADABLE));
+
+  const rewrapped = rewrapWorkspaceProviderKey(two, workspaceOwner, sealed);
+
+  if (Result.isFailure(rewrapped)) {
+    return assert.fail(`did not rewrap: ${rewrapped.failure}`);
+  }
+
+  assert.equal(rewrapped.success.keyVersion, 2);
+  assert.equal(
+    opened(openWorkspaceProviderKey(ring(`2:${KEK.TWO}`), workspaceOwner, rewrapped.success)),
+    Redacted.value(PROVIDER_KEY),
   );
 });

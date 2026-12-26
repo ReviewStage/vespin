@@ -17,10 +17,9 @@ import { memorySandbox } from "@repo/sandbox/testing";
 import type { WireBoundaryInput } from "@repo/wire";
 import { noNetwork } from "@repo/wire/testing";
 import { Clock, type Context, Effect, Layer, Option, Schema } from "effect";
-import { type HttpClient, HttpRouter } from "effect/http";
+import { HttpRouter } from "effect/http";
 import { SqlClient } from "effect/sql";
 import { vi } from "vitest";
-import type { GitHubApp } from "../github/github-app.js";
 import { HOSTED_HTTP_STATUS } from "../http/http.js";
 import { cookieOriginGuard } from "../http/origin-guard.js";
 import type { WebServices } from "../runtime.js";
@@ -38,7 +37,6 @@ import {
   renameIntegrationConnection,
 } from "./integration-store.js";
 import {
-  type IntegrationsAppSeams,
   type IntegrationsRouteSeams,
   integrationsApp,
   mintIntegrationState,
@@ -46,7 +44,6 @@ import {
 import { integrationsProcedures } from "./integrations-procedures.js";
 
 const ORIGIN = "https://app.test";
-const GITHUB = INTEGRATION_PROVIDER.GITHUB;
 const SLACK = INTEGRATION_PROVIDER.SLACK;
 const SLACK_CONNECTOR = { SLACK_CONNECTOR_UID: "oauth/slack" } as const;
 const NOTION = INTEGRATION_PROVIDER.NOTION;
@@ -66,7 +63,6 @@ interface Sent {
   readonly cookieOf?: string;
   readonly origin?: string;
   readonly body?: string;
-  readonly contentLength?: number;
 }
 
 function statusIn(body: WireBoundaryInput, provider: IntegrationProvider): string {
@@ -85,15 +81,7 @@ const openAccount = (email: string) =>
 
 const standing = (
   variables: Readonly<Record<string, string>>,
-  githubApp: Layer.Layer<GitHubApp, never, HttpClient.HttpClient> = fixtureGitHubApp(undefined),
-  network: Layer.Layer<HttpClient.HttpClient> = noNetwork,
-  connect: {
-    readonly declines?: boolean;
-    readonly names?: (subject: string) => string | undefined;
-    readonly grantsOnce?: boolean;
-    readonly unreachable?: boolean;
-  } = {},
-  seams: Partial<IntegrationsAppSeams> = {},
+  connect: { readonly unreachable?: boolean } = {},
 ) =>
   Effect.gen(function* () {
     const clock = yield* Clock.Clock;
@@ -105,7 +93,7 @@ const standing = (
       Layer.succeed(Database, yield* Database),
       Layer.succeed(Clock.Clock, clock),
       integrationConnectOver(variables, connect),
-      Layer.provideMerge(githubApp, network),
+      Layer.provideMerge(fixtureGitHubApp(undefined), noNetwork),
       memorySandbox().layer,
     );
 
@@ -134,7 +122,6 @@ const standing = (
         return `subject-${minted}-${subjects}`;
       },
       now: () => clock.currentTimeMillisUnsafe(),
-      ...seams,
     };
 
     const app = HttpRouter.toWebHandler(
@@ -179,10 +166,6 @@ const standing = (
 
         if (init.body !== undefined) headers.set("content-type", "application/json");
 
-        if (init.contentLength !== undefined) {
-          headers.set("content-length", String(init.contentLength));
-        }
-
         const request = new Request(new URL(path, ORIGIN), {
           method: init.method ?? "GET",
           headers,
@@ -216,26 +199,6 @@ const standing = (
             text: yield* Effect.promise(() => response.text()),
           };
         }),
-      githubStatus: (userId: string) =>
-        Effect.map(
-          ask(HOSTED_SERVICE_PATH.ACCOUNT_INTEGRATIONS, { userId }),
-          // SAFETY: a statuses answer is a record of every provider's word.
-          ({ body }) => (body as { integrations: Record<string, string> }).integrations[GITHUB],
-        ),
-      disconnectGithub: (userId: string) =>
-        ask(`/api/account/integrations/${GITHUB}/disconnect`, { method: "POST", userId }),
-      githubTools: (userId: string) =>
-        Effect.map(
-          ask(`/api/account/integrations/${GITHUB}/tools`, { userId }),
-          // SAFETY: a tools answer is a list of named tools.
-          ({ body }) => (body as { tools: { name: string }[] }).tools.map((tool) => tool.name),
-        ),
-      cancelSlack: (userId: string) =>
-        Effect.map(
-          ask(`/api/account/integrations/${SLACK}/cancel`, { method: "POST", userId }),
-          // SAFETY: a cancel answers the one provider's word.
-          ({ body }) => (body as { status: string }).status,
-        ),
       connectSlack: (userId: string) =>
         ask(`/api/account/integrations/${SLACK}/connect`, { method: "POST", userId }),
     };
@@ -355,7 +318,7 @@ it.layer(getTestDB())("the integrations an account is offered", (it) => {
     "a sign-in Vercel Connect could not begin is ended, so it neither stays pending nor settles later",
     () =>
       Effect.gen(function* () {
-        const group = yield* standing(SLACK_CONNECTOR, undefined, undefined, { unreachable: true });
+        const group = yield* standing(SLACK_CONNECTOR, { unreachable: true });
         const owner = yield* openAccount("cy@unreachable-connect.example");
         const begun = yield* group.connectSlack(owner);
         // SAFETY: a connect answers the address the client opens.

@@ -6,6 +6,7 @@ import {
   type SchemaPath,
   type SchemaRead,
   type SchemaRefusal,
+  TURN_UNFINISHED,
   unparsedWire,
   type WireBoundaryInput,
   WireValueSchema,
@@ -42,6 +43,7 @@ import { DateTime, Effect, Option, Schema } from "effect";
 import { SqlSchema } from "effect/sql";
 import {
   Database,
+  type DatabaseClient,
   type DatabaseServices,
   MessagesUnreadable,
   queryBuilder,
@@ -65,6 +67,7 @@ import {
 } from "./columns.js";
 import { claimExpiredBefore } from "./dispatch-claim.js";
 import { HANDED_SWITCH_KEY } from "./handed-switch.js";
+import type { ConversationTarget } from "./writer.js";
 
 const MessageRoleSchema = Schema.Literals(Object.values(MESSAGE_ROLE));
 
@@ -243,6 +246,22 @@ function readSelected(
   });
 }
 
+interface OwnConversation {
+  readonly conversationId: string;
+  readonly userId: string;
+}
+
+const ownMessages = (
+  db: DatabaseClient,
+  { conversationId, userId }: OwnConversation,
+  ...where: readonly SQL[]
+) =>
+  db
+    .select(MESSAGE_FIELDS)
+    .from(messages)
+    .innerJoin(conversations, MESSAGE_CONVERSATION_STANDS)
+    .where(and(eq(messages.conversationId, conversationId), eq(messages.userId, userId), ...where));
+
 const findRecentMessages = findRows({
   Request: Schema.Struct({
     conversationId: Schema.String,
@@ -252,18 +271,12 @@ const findRecentMessages = findRows({
   decode: MESSAGE_ROW_DECODERS,
   execute: (options) =>
     Database.use((db) =>
-      db
-        .select(MESSAGE_FIELDS)
-        .from(messages)
-        .innerJoin(conversations, MESSAGE_CONVERSATION_STANDS)
-        .where(
-          and(
-            eq(messages.conversationId, options.conversationId),
-            eq(messages.userId, options.userId),
-            isNotNull(messages.finishedAt),
-            inArray(messages.role, [MESSAGE_ROLE.USER, MESSAGE_ROLE.ASSISTANT]),
-          ),
-        )
+      ownMessages(
+        db,
+        options,
+        isNotNull(messages.finishedAt),
+        inArray(messages.role, [MESSAGE_ROLE.USER, MESSAGE_ROLE.ASSISTANT]),
+      )
         .orderBy(desc(messages.seq))
         .limit(options.limit),
     ),
@@ -333,17 +346,7 @@ const findMessagesBefore = findRows({
   decode: MESSAGE_ROW_DECODERS,
   execute: (options) =>
     Database.use((db) =>
-      db
-        .select(MESSAGE_FIELDS)
-        .from(messages)
-        .innerJoin(conversations, MESSAGE_CONVERSATION_STANDS)
-        .where(
-          and(
-            eq(messages.conversationId, options.conversationId),
-            eq(messages.userId, options.userId),
-            lt(messages.seq, options.before),
-          ),
-        )
+      ownMessages(db, options, lt(messages.seq, options.before))
         .orderBy(desc(messages.seq))
         .limit(options.limit),
     ),
@@ -377,17 +380,7 @@ const findMessagesFrom = findRows({
   decode: MESSAGE_ROW_DECODERS,
   execute: (options) =>
     Database.use((db) =>
-      db
-        .select(MESSAGE_FIELDS)
-        .from(messages)
-        .innerJoin(conversations, MESSAGE_CONVERSATION_STANDS)
-        .where(
-          and(
-            eq(messages.conversationId, options.conversationId),
-            eq(messages.userId, options.userId),
-            gte(messages.seq, options.from),
-          ),
-        )
+      ownMessages(db, options, gte(messages.seq, options.from))
         .orderBy(asc(messages.seq))
         .limit(options.limit),
     ),
@@ -597,17 +590,7 @@ const findCallLines = findRows({
   decode: MESSAGE_ROW_DECODERS,
   execute: (options) =>
     Database.use((db) =>
-      db
-        .select(MESSAGE_FIELDS)
-        .from(messages)
-        .innerJoin(conversations, MESSAGE_CONVERSATION_STANDS)
-        .where(
-          and(
-            eq(messages.conversationId, options.conversationId),
-            eq(messages.userId, options.userId),
-            sql`${messages.metadata} ->> 'voice_session_id' = ${options.callId}`,
-          ),
-        )
+      ownMessages(db, options, sql`${messages.metadata} ->> 'voice_session_id' = ${options.callId}`)
         .orderBy(desc(messages.seq))
         .limit(options.limit),
     ),
@@ -623,37 +606,6 @@ export function listCallLines(
     findCallLines({ conversationId, userId, callId, limit: MAXIMUM_READ_PAGE }),
     (selected) => readSelected(selected.toReversed(), tools),
   );
-}
-
-const findHighestSeq = SqlSchema.findAll({
-  Request: Schema.Struct({ conversationId: Schema.String, userId: Schema.String }),
-  Result: Schema.Struct({ seq: Schema.Number }),
-  execute: (options) =>
-    Database.use((db) =>
-      db
-        .select({ seq: sql<number>`coalesce(max(${messages.seq}), 0)`.mapWith(Number) })
-        .from(messages)
-        .where(
-          and(
-            eq(messages.conversationId, options.conversationId),
-            eq(messages.userId, options.userId),
-          ),
-        ),
-    ),
-});
-
-export function messageCursorNow(
-  userId: string,
-  conversationId: string,
-): Effect.Effect<MessageCursor, StoreFailure, DatabaseServices> {
-  return Effect.gen(function* () {
-    const standing = yield* findJournalRevision({ conversationId, userId });
-
-    if (Option.isNone(standing)) return { seq: 0, revision: 0 };
-    const [highest] = yield* findHighestSeq({ conversationId, userId });
-
-    return { seq: highest?.seq ?? 0, revision: standing.value.journalRevision };
-  });
 }
 
 export interface MessageStanding {
@@ -674,7 +626,7 @@ const findMessageStanding = SqlSchema.findOneOption({
         .select({
           seq: sql<number>`(
             select coalesce(max(${messages.seq}), 0) from ${messages}
-            where ${and(eq(messages.conversationId, conversations.id), eq(messages.userId, options.userId))}
+            where ${eq(messages.conversationId, conversations.id)}
           )`,
           revision: conversations.journalRevision,
           rewound: conversations.rewoundRevision,
@@ -705,27 +657,20 @@ export function messageStandingNow(
   );
 }
 
-function partsTail(tail: number) {
-  return sql`(select coalesce(jsonb_agg(tail.part order by tail.place), '[]'::jsonb) from jsonb_array_elements(${messages.parts}) with ordinality as tail(part, place) where tail.place > jsonb_array_length(${messages.parts}) - ${tail})`.mapWith(
-    messages.parts,
-  );
+export function messageCursorNow(
+  userId: string,
+  conversationId: string,
+): Effect.Effect<MessageCursor, StoreFailure, DatabaseServices> {
+  return Effect.map(messageStandingNow(userId, conversationId), ({ cursor }) => cursor);
 }
 
 const findNewestJournalOf = findRows({
-  Request: Schema.Struct({
-    conversationIds: Schema.Array(Schema.String),
-    tailParts: Schema.optional(Schema.Int),
-  }),
+  Request: Schema.Struct({ conversationIds: Schema.Array(Schema.String) }),
   decode: MESSAGE_ROW_DECODERS,
-  execute: ({ conversationIds, tailParts }) =>
+  execute: ({ conversationIds }) =>
     Database.use((db) =>
       db
-        .selectDistinctOn(
-          [messages.conversationId],
-          tailParts === undefined
-            ? MESSAGE_FIELDS
-            : { ...MESSAGE_FIELDS, parts: partsTail(tailParts) },
-        )
+        .selectDistinctOn([messages.conversationId], MESSAGE_FIELDS)
         .from(messages)
         .innerJoin(conversations, MESSAGE_CONVERSATION_STANDS)
         .where(
@@ -741,22 +686,19 @@ const findNewestJournalOf = findRows({
 export function newestJournalsOfReached(
   conversationIds: readonly string[],
   tools: ToolSet,
-  tailParts?: number,
 ): Effect.Effect<ReadonlyMap<string, StoredMessageRecord>, StoreFailure, DatabaseServices> {
   if (conversationIds.length === 0) return Effect.succeed(new Map());
 
-  return Effect.flatMap(
-    findNewestJournalOf({ conversationIds, ...optionalField("tailParts", tailParts) }),
-    (selected) =>
-      Effect.map(
-        Effect.forEach(selected, (row) => readSelected([row], tools)),
-        (reads) =>
-          new Map(
-            reads
-              .flatMap((read) => (read.ok ? read.value : []))
-              .map((record) => [record.conversationId, record]),
-          ),
-      ),
+  return Effect.flatMap(findNewestJournalOf({ conversationIds }), (selected) =>
+    Effect.map(
+      Effect.forEach(selected, (row) => readSelected([row], tools)),
+      (reads) =>
+        new Map(
+          reads
+            .flatMap((read) => (read.ok ? read.value : []))
+            .map((record) => [record.conversationId, record]),
+        ),
+    ),
   );
 }
 
@@ -916,11 +858,14 @@ const findTurnSenders = SqlSchema.findAll({
     userId: Schema.String,
     turnId: Schema.String,
   }),
-  Result: Schema.Struct({ sender: Schema.String }),
+  Result: Schema.Struct({ sender: Schema.String, senderUserId: Schema.NullOr(Schema.String) }),
   execute: ({ conversationId, userId, turnId }) =>
     Database.use((db) =>
       db
-        .selectDistinct({ sender: sql<string>`${messages.sender}` })
+        .selectDistinct({
+          sender: sql<string>`${messages.sender}`,
+          senderUserId: messages.senderUserId,
+        })
         .from(messages)
         .where(
           and(
@@ -942,6 +887,55 @@ export function turnSendersOf(
   return Effect.map(
     findTurnSenders({ userId, conversationId, turnId }),
     (rows) => new Set(rows.map((row) => row.sender)),
+  );
+}
+
+const findOpenTurns = SqlSchema.findAll({
+  Request: Schema.Struct({ userId: Schema.String, conversationId: Schema.String }),
+  Result: Schema.Struct({ id: Schema.String }),
+  execute: ({ userId, conversationId }) =>
+    Database.use((db) => {
+      const own = and(eq(turns.userId, userId), eq(turns.conversationId, conversationId));
+
+      const newestStarted = db
+        .select({ id: turns.id })
+        .from(turns)
+        .where(and(own, isNotNull(turns.startedAt)))
+        .orderBy(desc(turns.startedAt), desc(turns.queuedAt))
+        .limit(1);
+
+      return db
+        .select({ id: turns.id })
+        .from(turns)
+        .where(
+          and(
+            own,
+            or(inArray(turns.status, [...TURN_UNFINISHED]), inArray(turns.id, newestStarted)),
+          ),
+        );
+    }),
+});
+
+export function openTurnIdsOf(
+  target: ConversationTarget,
+): Effect.Effect<readonly string[], StoreFailure, DatabaseServices> {
+  return Effect.map(findOpenTurns(target), (rows) => rows.map((row) => row.id));
+}
+
+export function turnPeopleOf(
+  target: ConversationTarget,
+  turnId: string,
+): Effect.Effect<ReadonlySet<string | null>, StoreFailure, DatabaseServices> {
+  return Effect.map(
+    findTurnSenders({ ...target, turnId }),
+    (rows) =>
+      new Set(
+        rows
+          .filter(
+            (row) => row.sender === MESSAGE_SENDER.MEMBER || row.sender === MESSAGE_SENDER.SLACK,
+          )
+          .map((row) => row.senderUserId),
+      ),
   );
 }
 

@@ -21,27 +21,21 @@ import {
 } from "@repo/features/origin-trail-model";
 import type { RepositoryPullRequestParams } from "@repo/features/pull-request-view";
 import type { TaskSummary } from "@repo/features/task-wire";
-import {
-  FACTS_LOOK,
-  Fact,
-  Facts,
-  MessageQuoteCard,
-  SlackThreadMark,
-  TIME_LOOK,
-  Time,
-  useMinute,
-} from "@repo/ui";
+import { TIME_LOOK } from "@repo/features/time-look";
+import { FACTS_LOOK, Fact, Facts, MessageQuoteCard, useMinute } from "@repo/ui";
 import { ReplayPrivate } from "@repo/ui/session-replay-marks";
 import { samePullRequestAddress } from "@repo/ui/tab-strip-model";
 import { useLiveQuery } from "@tanstack/react-db";
 import { type ReactNode, useCallback, useMemo, useRef, useSyncExternalStore } from "react";
 import { ACTOR_SIZE, ActorRef } from "../actor-ref.js";
 import { useCreator } from "../member-directory.js";
+import { SlackThreadMark } from "../slack-thread.js";
 import {
   useAgentsPending,
   useTaskListCollections,
   useTaskListRow,
 } from "../task-list-collections.js";
+import { Time } from "../time.js";
 import { chatFileChips } from "./chat-file-chips.js";
 import { linkChip, type MentionDoors } from "./mention-chip.js";
 import { usePersonDoor, usePreviewPerson } from "./message-author.js";
@@ -242,12 +236,7 @@ function PullRequestOriginSection({
   const held = useOriginTrail(openerId);
 
   return held === undefined ? null : (
-    <OriginTrailSection
-      trail={held.trail}
-      workspaceId={held.workspaceId}
-      endedAt={openedAt}
-      endedWords={ORIGIN_WORDS.OPENED}
-    />
+    <OriginTrailSection trail={held.trail} workspaceId={held.workspaceId} endedAt={openedAt} />
   );
 }
 
@@ -406,7 +395,7 @@ function OriginMessageCard({
           )
         }
         name={name}
-        at={message.createdAt}
+        time={<Time at={message.createdAt} look={TIME_LOOK.DAY} />}
         source={
           <>
             <Words>
@@ -485,13 +474,11 @@ function OriginLead({ root, chip }: { root: OriginRoot | undefined; chip: Chip }
 interface OriginLineProps {
   readonly trail: OriginTrail;
   readonly endedAt: number | undefined;
-  readonly endedWords: string;
 }
 
 function OriginBody({
   trail,
   endedAt,
-  endedWords,
   chips,
   from,
   message,
@@ -521,7 +508,7 @@ function OriginBody({
               <OriginStep step={step} chip={chips.chip} />
             </span>
           ))}
-          <Words>{endedWords}</Words>
+          <Words>{ORIGIN_WORDS.OPENED}</Words>
           {endedAt === undefined ? null : (
             <>
               <span aria-hidden="true">·</span>
@@ -546,11 +533,10 @@ function OriginTrailSection({
   trail,
   workspaceId,
   endedAt,
-  endedWords,
 }: OriginLineProps & { workspaceId: string }): React.JSX.Element {
   const chips = useChips(workspaceId);
   const { root } = trail;
-  const line = { trail, endedAt, endedWords, chips };
+  const line = { trail, endedAt, chips };
 
   return root?.kind === ORIGIN_ROOT.MESSAGE ? (
     <MessageOriginBody {...line} from={root.from} />

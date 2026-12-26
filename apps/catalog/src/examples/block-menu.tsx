@@ -1,4 +1,10 @@
-import { WRITING_BLOCK, WRITING_INSERT } from "@repo/settings/shortcuts";
+import {
+  WRITING_BLOCK,
+  WRITING_INSERT,
+  type WritingBlock,
+  type WritingInsert,
+  writingChoice,
+} from "@repo/settings/shortcuts";
 import {
   BLOCK_MENU_GROUP,
   BlockMenu,
@@ -10,11 +16,17 @@ import {
   Inline,
   TableIcon,
   UserIcon,
-  writingRow,
+  WritingGlyph,
 } from "@repo/ui";
 import { useId, useState } from "react";
 import type { Example } from "../example";
 import { CatalogSection } from "../section";
+
+function writingRow(block: WritingBlock | WritingInsert): BlockMenuRow {
+  const { action, label, markdown, keys } = writingChoice(block);
+
+  return { id: action, label, icon: <WritingGlyph action={action} />, markdown, keys };
+}
 
 const DIAGRAM: BlockMenuRow = {
   id: "diagram",

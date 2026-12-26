@@ -1,4 +1,5 @@
-import type { Schema } from "effect";
+import { Schema } from "effect";
+import type { AdminError } from "../admin/admin-error.js";
 import type { HostedApiError } from "../hosted-api-error.js";
 import type { HttpMethod } from "../json.js";
 
@@ -29,6 +30,10 @@ type OperationStructure = (typeof OPERATION_STRUCTURE)[keyof typeof OPERATION_ST
 
 type OperationSchema = Schema.Codec<unknown, unknown>;
 
+export const UNDECLARED_OUTPUT = Schema.Unknown.annotate({
+  description: "An answer its contract does not describe",
+});
+
 interface Exposure {
   readonly description: string;
 }
@@ -55,13 +60,14 @@ interface OperationDeclaration {
   readonly since: number;
   readonly method: HttpMethod;
   readonly path: `/${string}`;
-  readonly input: OperationSchema;
+  readonly input: OperationSchema | undefined;
   readonly output: OperationSchema;
   readonly inputStructure?: OperationStructure;
   readonly outputStructure?: OperationStructure;
   readonly successStatus?: number;
   readonly bodyCapBytes?: number;
-  readonly refuses?: readonly HostedApiError[];
+  readonly navigable?: true;
+  readonly refuses?: readonly (HostedApiError | AdminError)[];
   readonly expose?: OperationExposure;
 }
 
@@ -80,6 +86,13 @@ export type AnsweredOnce = Operation & {
 
 export function isAnsweredOnce(operation: Operation): operation is AnsweredOnce {
   return operation.kind !== OPERATION_KIND.STREAM;
+}
+
+export function servedSince(
+  operation: Pick<Operation, "since">,
+  clientVersion: number | undefined,
+): boolean {
+  return clientVersion !== undefined && clientVersion >= operation.since;
 }
 
 export function query<const Declaration extends QueryDeclaration>(declaration: Declaration) {

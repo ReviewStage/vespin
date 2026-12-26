@@ -33,10 +33,17 @@ const CASES: readonly (readonly [string, Turn | undefined, AgentFailure | undefi
   ],
   [
     "a failure neither settled nor the model's",
-    { status: TURN_STATUS.FAILED, failure: TURN_FAILURE.PERSISTENCE, failureDetail: null },
+    { status: TURN_STATUS.FAILED, failure: "persistence", failureDetail: null },
     AGENT_FAILURE.OTHER,
   ],
   ["the model's failure with no detail", modelFailed(null), AGENT_FAILURE.MODEL],
+  [
+    "a host from before the Grok Build rename saying it is signed out",
+    modelFailed(
+      "Cursor isn't signed in on this Mac. Run vespin-host cursor-login in Terminal there and approve the sign-in in your browser, then send a message.",
+    ),
+    AGENT_FAILURE.MACHINE_SIGN_IN,
+  ],
   [
     "a refusal past the window",
     modelFailed("400: prompt is too long: 2 > 1"),

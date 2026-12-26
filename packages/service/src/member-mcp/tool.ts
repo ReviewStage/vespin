@@ -8,7 +8,6 @@ import { MEMBER_MCP_TOOL, type MemberMcpToolName } from "@repo/features/member-m
 import { type TaskKeyParts, taskKeyPrefix } from "@repo/features/workspace-key";
 import { WORKSPACE_BOUNDS, type Workspace } from "@repo/features/workspace-wire";
 import type { SandboxRegistry } from "@repo/sandbox";
-import type { WorkspaceExperiment } from "@repo/settings";
 import { describeWire, type StandardSchemaWithJson } from "@repo/wire/effect";
 import { Array as Arr, Effect, Option, Predicate, Result, Schema } from "effect";
 import type { HttpClient } from "effect/http";
@@ -78,7 +77,6 @@ export interface MemberMcpTool<Input extends MemberMcpToolInput = MemberMcpToolI
   readonly annotations: ToolAnnotations;
   readonly inputSchema: StandardSchemaWithJson<Input>;
   run(input: Input["Type"]): Effect.Effect<MemberMcpToolResult, StoreFailure, MemberMcpServices>;
-  readonly experiment?: WorkspaceExperiment;
   readonly needsPreviewLinks?: true;
 }
 

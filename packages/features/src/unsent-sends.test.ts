@@ -8,7 +8,7 @@ import {
 } from "./inbox-undelivered.js";
 import { INBOX_REPLY } from "./inbox-wire.js";
 import {
-  EMPTY_UNSENT_SENDS,
+  type RefusedSendInput,
   UNSENT_SEND_KIND,
   UNSENT_SEND_STATE,
   unsentSendsOf,
@@ -16,16 +16,10 @@ import {
 
 const ASK_ID = "8b3a2f10-4c5d-4e6f-8a9b-0c1d2e3f4a5b";
 
-const whyOf = (failure: string) => `refused:${failure}`;
+const whyOf = ({ failure }: RefusedSendInput) => `refused:${failure}`;
 
 describe("unsentSendsOf", () => {
-  it("returns EMPTY_UNSENT_SENDS when there are no queued, refused, or undelivered sends", () => {
-    expect(unsentSendsOf({ queued: [], refused: [], undelivered: [], refusedWhy: whyOf })).toBe(
-      EMPTY_UNSENT_SENDS,
-    );
-  });
-
-  it("distinguishes queued sends from failed sends and counts Catch up answers separately", () => {
+  it("distinguishes queued sends from failed sends", () => {
     const summary = unsentSendsOf({
       queued: [
         {
@@ -78,11 +72,7 @@ describe("unsentSendsOf", () => {
       refusedWhy: whyOf,
     });
 
-    expect(summary.queuedCount).toBe(3);
-    expect(summary.failedCount).toBe(2);
     expect(summary.totalCount).toBe(5);
-    expect(summary.queuedInboxCount).toBe(2);
-    expect(summary.queuedCatchUpCount).toBe(1);
     expect(summary.queued.map((send) => [send.key, send.state])).toEqual([
       ["queued-chat", UNSENT_SEND_STATE.QUEUED],
       ["queued-catch-up", UNSENT_SEND_STATE.QUEUED],

@@ -26,25 +26,23 @@ import { useOwnTab } from "../tab-route.js";
 import { useListRead } from "./use-list-read.js";
 
 interface TileOpens {
-  readonly catchUp: (() => void) | undefined;
+  readonly catchUp: () => void;
   readonly drafts: () => void;
   readonly automations: () => void;
   readonly tasks: () => void;
 }
 
-function tileShown(tile: HomeTile, opens: TileOpens): HomeTileShown | undefined {
+function tileShown(tile: HomeTile, opens: TileOpens): HomeTileShown {
   switch (tile.kind) {
     case HOME_TILE.CATCH_UP:
-      return opens.catchUp === undefined
-        ? undefined
-        : {
-            key: tile.kind,
-            glyph: GLYPH.CATCH_UP,
-            label: CATCH_UP_WORDS.TITLE,
-            count: tile.count,
-            accent: tile.count !== undefined && tile.count > 0,
-            onPress: opens.catchUp,
-          };
+      return {
+        key: tile.kind,
+        glyph: GLYPH.CATCH_UP,
+        label: CATCH_UP_WORDS.TITLE,
+        count: tile.count,
+        accent: tile.count !== undefined && tile.count > 0,
+        onPress: opens.catchUp,
+      };
     case HOME_TILE.DRAFTS:
       return {
         key: tile.kind,
@@ -105,12 +103,7 @@ export function useHomeTiles(workspaceId: string | undefined): readonly HomeTile
       router.push(own === undefined ? iosRouteOnTab(route, undefined) : `/(${own})${route}`);
 
     return {
-      catchUp: () =>
-        router.push(
-          own === undefined
-            ? iosRouteOnTab(IOS_CATCH_UP_ROUTE, undefined)
-            : `/(${own})${IOS_CATCH_UP_ROUTE}`,
-        ),
+      catchUp: () => pushOnOwn(IOS_CATCH_UP_ROUTE),
       drafts: () => pushOnOwn(DRAFTS_ROUTE),
       automations: () => pushOnOwn(AUTOMATIONS_ROUTE),
       tasks: () => pushOnOwn(SPLIT_TAB.TASKS),
@@ -126,10 +119,6 @@ export function useHomeTiles(workspaceId: string | undefined): readonly HomeTile
       unsent: unsent.totalCount,
       automations,
       tasks: openTasks,
-    }).flatMap((tile) => {
-      const shown = tileShown(tile, opens);
-
-      return shown === undefined ? [] : [shown];
-    });
+    }).map((tile) => tileShown(tile, opens));
   }, [opens, catchUp, drafts, unsent.totalCount, automations, openCount, tasksRead]);
 }

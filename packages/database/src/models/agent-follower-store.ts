@@ -2,6 +2,7 @@ import { MANAGER_ROLE } from "@repo/features/agent-wire";
 import { and, asc, eq, exists, isNull, ne, sql } from "drizzle-orm";
 import { Data, DateTime, Effect, Option, Schema } from "effect";
 import { SqlSchema } from "effect/sql";
+import { MemberDatabaseSchema } from "../core/member-database.js";
 import {
   Database,
   type DatabaseServices,
@@ -10,11 +11,12 @@ import {
   type StoreFailure,
 } from "../core/query.js";
 import { findRowOption, findRows, type RowOf } from "../core/rows.js";
+import type { MemberDatabase } from "../core/scoped-db.js";
 import { CURRENT_TXID, TxidRowSchema } from "../core/txid.js";
 import { agentTable } from "../schemas/agent.js";
 import { agentFollower } from "../schemas/agent-follower.js";
 import { member } from "../schemas/auth.js";
-import { agentReadableBy, agentVisibleTo } from "./workspace-store.js";
+import { agentReadableBy } from "./workspace-store.js";
 
 export type AgentFollowerEffect<A, E = never> = Effect.Effect<
   A,
@@ -51,20 +53,19 @@ function memberOfAgentWorkspace(
 }
 
 const findReachableAgent = findRowOption({
-  Request: KeySchema,
-  execute: ({ agentId, userId }) =>
-    Database.use((db) =>
-      db
-        .select({
+  Request: Schema.Struct({ db: MemberDatabaseSchema, agentId: Schema.String }),
+  execute: ({ db, agentId }) =>
+    db
+      .selectAgents(
+        {
           id: agentTable.id,
           ownerId: agentTable.userId,
           ownerIsMember: sql<boolean>`${memberOfAgentWorkspace(agentTable.userId)}`,
           managerRole: agentTable.managerRole,
-        })
-        .from(agentTable)
-        .where(and(eq(agentTable.id, agentId), isNull(agentTable.taskId), agentVisibleTo(userId)))
-        .limit(1),
-    ),
+        },
+        and(eq(agentTable.id, agentId), isNull(agentTable.taskId)),
+      )
+      .limit(1),
 });
 
 const findFollowerMembership = SqlSchema.findOneOption({
@@ -180,14 +181,14 @@ function writtenOf(
 }
 
 export function followAgent(
-  userId: string,
+  db: MemberDatabase,
   write: { readonly agentId: string; readonly followerId: string; readonly machines: boolean },
 ): AgentFollowerEffect<Option.Option<AgentFollowersWritten>> {
   const { agentId, followerId, machines } = write;
 
   return inTransaction(
     Effect.gen(function* () {
-      const reached = yield* findReachableAgent({ agentId, userId });
+      const reached = yield* findReachableAgent({ db, agentId });
 
       if (Option.isNone(reached) || reached.value.managerRole === MANAGER_ROLE.CHIEF_OF_STAFF) {
         return Option.none();
@@ -210,13 +211,13 @@ export function followAgent(
 }
 
 export function unfollowAgent(
-  userId: string,
+  db: MemberDatabase,
   agentId: string,
-  followerId: string = userId,
+  followerId: string = db.userId,
 ): AgentFollowerEffect<Option.Option<AgentFollowersWritten>, AgentFollowerIsOwner> {
   return inTransaction(
     Effect.gen(function* () {
-      const reached = yield* findReachableAgent({ agentId, userId });
+      const reached = yield* findReachableAgent({ db, agentId });
 
       if (Option.isNone(reached)) return Option.none();
 
@@ -229,21 +230,21 @@ export function unfollowAgent(
 }
 
 export function setAgentFollowerMachines(
-  userId: string,
+  db: MemberDatabase,
   agentId: string,
   machines: boolean,
 ): AgentFollowerEffect<Option.Option<AgentFollowersWritten>, AgentFollowerIsOwner> {
   return inTransaction(
     Effect.gen(function* () {
-      const reached = yield* findReachableAgent({ agentId, userId });
+      const reached = yield* findReachableAgent({ db, agentId });
 
       if (Option.isNone(reached)) return Option.none();
 
-      if (reached.value.ownerId === userId) return yield* new AgentFollowerIsOwner();
-      const written = yield* updateMachines({ agentId, userId, machines });
+      if (reached.value.ownerId === db.userId) return yield* new AgentFollowerIsOwner();
+      const written = yield* updateMachines({ agentId, userId: db.userId, machines });
       const after = yield* writtenOf(reached.value, written);
 
-      if (!after.followers.some((follower) => follower.userId === userId)) return Option.none();
+      if (!after.followers.some((follower) => follower.userId === db.userId)) return Option.none();
 
       return Option.some(after);
     }),

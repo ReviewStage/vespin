@@ -1,11 +1,9 @@
 import {
-  BarAction,
   BarItem,
   BarItems,
   EllipsisIcon,
   FolderIcon,
   GearIcon,
-  PlusIcon,
   SearchIcon,
   STATUS_TONE,
 } from "@repo/ui";
@@ -19,7 +17,6 @@ type Place = (typeof PLACE)[keyof typeof PLACE];
 
 function Bar(): React.JSX.Element {
   const [place, setPlace] = useState<Place>(PLACE.INBOX);
-  const [open, setOpen] = useState(false);
 
   return (
     <nav aria-label="Places" style={{ display: "flex", maxWidth: 360 }}>
@@ -38,9 +35,6 @@ function Bar(): React.JSX.Element {
         onPress={() => setPlace(PLACE.TASKS)}
       >
         Tasks
-      </BarItem>
-      <BarItem icon={<EllipsisIcon />} expanded={open} onPress={() => setOpen(!open)}>
-        More
       </BarItem>
     </nav>
   );
@@ -75,7 +69,6 @@ function FloatingBar(): React.JSX.Element {
           More
         </BarItem>
       </BarItems>
-      <BarAction icon={<PlusIcon />} label="New task" onPress={() => setAsked(asked + 1)} />
     </nav>
   );
 }
@@ -85,13 +78,13 @@ function BarItemsExample(): React.JSX.Element {
     <>
       <CatalogSection
         id="bar-item-places"
-        title="Places in a bar, one shown, two counting what waits (128 is drawn 99+), More opening a drawer"
+        title="Places in a bar, one shown, two counting what waits (128 is drawn 99+)"
       >
         <Bar />
       </CatalogSection>
       <CatalogSection
         id="bar-item-floating"
-        title="A phone's floating bar: places in one pill, the one shown on the selection's fill, one drawn short and named in full, beside a round action"
+        title="A phone's floating bar: places in one pill, the one shown on the selection's fill, one drawn short and named in full"
       >
         <FloatingBar />
       </CatalogSection>

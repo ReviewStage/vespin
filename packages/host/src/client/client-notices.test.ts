@@ -1,27 +1,13 @@
 import { expect, it } from "@effect/vitest";
 import { APP_SETTING_DEFAULTS, NO_EXPERIMENTS, SOUND_WHEN } from "@repo/settings";
 import type { CompletionSound } from "@repo/wire/app-settings";
-import { Context, Duration, Effect, Stream } from "effect";
+import { Duration, Effect, Stream } from "effect";
 import { TestClock } from "effect/testing";
 import { type AgentNotice, AgentNoticeDoors, NOTICE_KIND } from "../agent-notices.js";
-import { runModeFor } from "../run-mode.js";
-import { AppStateStore, initialAppState } from "./app-state-store.js";
+import { testAppState } from "../testing/app-state.js";
 import { linkClientNotices } from "./client-notices.js";
 
 const ASK_WAITED = Duration.seconds(10);
-
-const RUN = {
-  launch: {
-    captureOutput: undefined,
-    profile: "idle",
-    captureMode: false,
-    fixtureMode: false,
-  },
-  runMode: runModeFor({ capture: false, fixture: false }),
-  appVersion: "1.2.3",
-  packaged: true,
-  platform: "darwin",
-} as const;
 
 const NO_FOLLOWS = {
   AGENTS_MANAGER_THREADS_FOLLOW: { hold: () => Effect.void, retry: () => Effect.void },
@@ -35,7 +21,7 @@ const askedWith = (turnNotifications: boolean) =>
     Effect.gen(function* () {
       const posted: AgentNotice[] = [];
       const chimed: CompletionSound[] = [];
-      const state = new AppStateStore(initialAppState(RUN, true, []), Context.empty());
+      const state = testAppState();
       state.update({
         settings: {
           stored: { ...APP_SETTING_DEFAULTS, soundWhen: SOUND_WHEN.BACKGROUND, turnNotifications },
@@ -107,7 +93,7 @@ it.effect(
           }),
       );
 
-      const state = new AppStateStore(initialAppState(RUN, true, []), Context.empty());
+      const state = testAppState();
 
       const notifies = (turnNotifications: boolean) =>
         Effect.andThen(

@@ -506,25 +506,20 @@ function FileViewBar({
   more,
   tree,
 }: {
-  history?: FileHistory | undefined;
+  history: FileHistory;
   lead?: ReactNode;
   menu: ReactNode;
   more?: PaneBarMenu | undefined;
   tree?: PaneToggles | undefined;
 }): React.JSX.Element {
-  const crumbs = history !== undefined;
-
   return (
     <PaneBar
       middle={
-        crumbs ? (
-          <BreadcrumbBar>
-            <HistoryButtons history={history} />
-            {lead}
-          </BreadcrumbBar>
-        ) : null
+        <BreadcrumbBar>
+          <HistoryButtons history={history} />
+          {lead}
+        </BreadcrumbBar>
       }
-      detail={crumbs ? undefined : lead}
       actions={menu}
       menu={more}
       end={tree === undefined ? undefined : <TreeToggle toggles={tree} />}

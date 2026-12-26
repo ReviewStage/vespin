@@ -22,7 +22,7 @@ import {
   type LongPressGroup,
   ROW_ACTION_TONE,
   ROW_TEST_ID,
-  type RowActs,
+  type RowAction,
   RowFrame,
   type RowHeard,
   RowTime,
@@ -48,7 +48,7 @@ export interface DraftsSentAgentLook {
   readonly face: ManagerFace | undefined;
 }
 
-export type DraftRowProps = RowActs & {
+export type DraftRowProps = {
   readonly id: string;
   readonly place: string;
   readonly context?: string | undefined;
@@ -56,24 +56,24 @@ export type DraftRowProps = RowActs & {
   readonly picks?: readonly string[] | undefined;
   readonly attachmentCount?: number | undefined;
   readonly agent?: DraftsSentAgentLook | undefined;
-  readonly onEdit?: (() => void) | undefined;
-  readonly onOpenAgent?: (() => void) | undefined;
-  readonly onDelete?: (() => void) | undefined;
+  readonly onEdit: () => void;
+  readonly onOpenAgent: () => void;
+  readonly onDelete: () => void;
 };
 
-export type SentMessageRowProps = RowActs & {
+export type SentMessageRowProps = {
   readonly id: string;
   readonly place: string;
   readonly context?: string | undefined;
   readonly body: string;
   readonly sentAt: number;
   readonly agent?: DraftsSentAgentLook | undefined;
-  readonly onOpen?: (() => void) | undefined;
-  readonly onCopy?: (() => void) | undefined;
-  readonly onOpenAgent?: (() => void) | undefined;
+  readonly onOpen: () => void;
+  readonly onCopy: () => void;
+  readonly onOpenAgent: () => void;
 };
 
-export type UnsentMessageRowProps = RowActs & {
+export type UnsentMessageRowProps = {
   readonly id: string;
   readonly state: UnsentSendState;
   readonly place: string;
@@ -85,7 +85,7 @@ export type UnsentMessageRowProps = RowActs & {
   readonly attachmentCount?: number | undefined;
   readonly agent?: DraftsSentAgentLook | undefined;
   readonly retrying?: boolean | undefined;
-  readonly onOpen?: (() => void) | undefined;
+  readonly onOpen: () => void;
   readonly onRetry?: (() => void) | undefined;
   readonly onDiscard?: (() => void) | undefined;
   readonly onOpenAgent?: (() => void) | undefined;
@@ -240,73 +240,35 @@ function draftHeard(props: DraftRowProps): RowHeard {
   };
 }
 
-function draftMenu(props: DraftRowProps): readonly LongPressGroup[] | undefined {
-  if (props.menu !== undefined) return props.menu;
-
-  const primary = [
-    ...(props.onEdit === undefined
-      ? []
-      : [
-          {
-            label: DRAFTS_SENT_WORDS.EDIT,
-            symbol: GLYPH.EDIT,
-            tone: ROW_ACTION_TONE.NEUTRAL,
-            onPress: props.onEdit,
-          },
-        ]),
-    ...(props.onOpenAgent === undefined
-      ? []
-      : [
-          {
-            label: DRAFTS_SENT_WORDS.OPEN_AGENT,
-            symbol: GLYPH.OPEN,
-            tone: ROW_ACTION_TONE.NEUTRAL,
-            onPress: props.onOpenAgent,
-          },
-        ]),
-  ];
-
-  const destructive =
-    props.onDelete === undefined
-      ? []
-      : [
-          {
-            label: DRAFTS_SENT_WORDS.DELETE,
-            symbol: GLYPH.DELETE,
-            tone: ROW_ACTION_TONE.DESTRUCTIVE,
-            onPress: props.onDelete,
-          },
-        ];
-
-  const groups: LongPressGroup[] = [
-    ...(primary.length > 0 ? [primary] : []),
-    ...(destructive.length > 0 ? [destructive] : []),
-  ];
-
-  return groups.length > 0 ? groups : undefined;
-}
-
 export function DraftRow(props: DraftRowProps) {
-  const trailingActions =
-    props.trailingActions ??
-    (props.onDelete === undefined
-      ? undefined
-      : [
-          {
-            label: DRAFTS_SENT_WORDS.DELETE,
-            symbol: GLYPH.DELETE,
-            tone: ROW_ACTION_TONE.DESTRUCTIVE,
-            onPress: props.onDelete,
-          },
-        ]);
+  const primary: LongPressGroup = [
+    {
+      label: DRAFTS_SENT_WORDS.EDIT,
+      symbol: GLYPH.EDIT,
+      tone: ROW_ACTION_TONE.NEUTRAL,
+      onPress: props.onEdit,
+    },
+    {
+      label: DRAFTS_SENT_WORDS.OPEN_AGENT,
+      symbol: GLYPH.OPEN,
+      tone: ROW_ACTION_TONE.NEUTRAL,
+      onPress: props.onOpenAgent,
+    },
+  ];
+
+  const remove: RowAction = {
+    label: DRAFTS_SENT_WORDS.DELETE,
+    symbol: GLYPH.DELETE,
+    tone: ROW_ACTION_TONE.DESTRUCTIVE,
+    onPress: props.onDelete,
+  };
 
   return (
     <RowFrame
-      {...props}
       id={props.id}
       testId={ROW_TEST_ID.DRAFT}
-      menu={draftMenu(props)}
-      trailingActions={trailingActions}
+      menu={[primary, [remove]]}
+      trailingActions={[remove]}
       row={
         <MessageListRowBody
           place={props.place}
@@ -318,7 +280,7 @@ export function DraftRow(props: DraftRowProps) {
           end={<DraftEnd />}
         />
       }
-      heard={props.heard ?? draftHeard(props)}
+      heard={draftHeard(props)}
       vertical={ROW_INSET.ACTIVITY_VERTICAL}
       rule={false}
     />
@@ -334,43 +296,33 @@ function sentHeard(props: SentMessageRowProps, now: number): RowHeard {
   };
 }
 
-function sentMenu(props: SentMessageRowProps): readonly LongPressGroup[] | undefined {
-  if (props.menu !== undefined) return props.menu;
-
-  const actions = [
-    ...(props.onOpen === undefined
-      ? []
-      : [
-          {
-            label: DRAFTS_SENT_WORDS.OPEN,
-            symbol: GLYPH.OPEN,
-            tone: ROW_ACTION_TONE.NEUTRAL,
-            onPress: props.onOpen,
-          },
-        ]),
-    ...(props.onCopy === undefined || props.body.trim() === ""
-      ? []
-      : [
-          {
-            label: DRAFTS_SENT_WORDS.COPY,
-            symbol: GLYPH.COPY,
-            tone: ROW_ACTION_TONE.NEUTRAL,
-            onPress: props.onCopy,
-          },
-        ]),
-    ...(props.onOpenAgent === undefined
-      ? []
-      : [
-          {
-            label: DRAFTS_SENT_WORDS.OPEN_AGENT,
-            symbol: GLYPH.AGENT,
-            tone: ROW_ACTION_TONE.NEUTRAL,
-            onPress: props.onOpenAgent,
-          },
-        ]),
+function sentMenu(props: SentMessageRowProps): readonly LongPressGroup[] {
+  return [
+    [
+      {
+        label: DRAFTS_SENT_WORDS.OPEN,
+        symbol: GLYPH.OPEN,
+        tone: ROW_ACTION_TONE.NEUTRAL,
+        onPress: props.onOpen,
+      },
+      ...(props.body.trim() === ""
+        ? []
+        : [
+            {
+              label: DRAFTS_SENT_WORDS.COPY,
+              symbol: GLYPH.COPY,
+              tone: ROW_ACTION_TONE.NEUTRAL,
+              onPress: props.onCopy,
+            },
+          ]),
+      {
+        label: DRAFTS_SENT_WORDS.OPEN_AGENT,
+        symbol: GLYPH.AGENT,
+        tone: ROW_ACTION_TONE.NEUTRAL,
+        onPress: props.onOpenAgent,
+      },
+    ],
   ];
-
-  return actions.length > 0 ? [actions] : undefined;
 }
 
 export function SentMessageRow(props: SentMessageRowProps) {
@@ -378,7 +330,6 @@ export function SentMessageRow(props: SentMessageRowProps) {
 
   return (
     <RowFrame
-      {...props}
       id={props.id}
       testId={ROW_TEST_ID.SENT}
       menu={sentMenu(props)}
@@ -391,7 +342,7 @@ export function SentMessageRow(props: SentMessageRowProps) {
           end={<RowTime at={props.sentAt} />}
         />
       }
-      heard={props.heard ?? sentHeard(props, now)}
+      heard={sentHeard(props, now)}
       vertical={ROW_INSET.ACTIVITY_VERTICAL}
       rule={false}
     />
@@ -407,10 +358,8 @@ function unsentHeard(props: UnsentMessageRowProps, now: number): RowHeard {
   };
 }
 
-function unsentMenu(props: UnsentMessageRowProps): readonly LongPressGroup[] | undefined {
-  if (props.menu !== undefined) return props.menu;
-
-  const primary = [
+function unsentPrimary(props: UnsentMessageRowProps): LongPressGroup {
+  return [
     ...(props.onRetry === undefined || props.retrying === true
       ? []
       : [
@@ -421,16 +370,12 @@ function unsentMenu(props: UnsentMessageRowProps): readonly LongPressGroup[] | u
             onPress: props.onRetry,
           },
         ]),
-    ...(props.onOpen === undefined
-      ? []
-      : [
-          {
-            label: DRAFTS_SENT_WORDS.OPEN,
-            symbol: GLYPH.OPEN,
-            tone: ROW_ACTION_TONE.NEUTRAL,
-            onPress: props.onOpen,
-          },
-        ]),
+    {
+      label: DRAFTS_SENT_WORDS.OPEN,
+      symbol: GLYPH.OPEN,
+      tone: ROW_ACTION_TONE.NEUTRAL,
+      onPress: props.onOpen,
+    },
     ...(props.onOpenAgent === undefined
       ? []
       : [
@@ -442,8 +387,13 @@ function unsentMenu(props: UnsentMessageRowProps): readonly LongPressGroup[] | u
           },
         ]),
   ];
+}
 
-  const destructive =
+export function UnsentMessageRow(props: UnsentMessageRowProps) {
+  const now = useMinute();
+  const failed = props.state === UNSENT_SEND_STATE.FAILED;
+
+  const removes: readonly RowAction[] =
     props.onDiscard === undefined || props.retrying === true
       ? []
       : [
@@ -455,38 +405,12 @@ function unsentMenu(props: UnsentMessageRowProps): readonly LongPressGroup[] | u
           },
         ];
 
-  const groups: LongPressGroup[] = [
-    ...(primary.length > 0 ? [primary] : []),
-    ...(destructive.length > 0 ? [destructive] : []),
-  ];
-
-  return groups.length > 0 ? groups : undefined;
-}
-
-export function UnsentMessageRow(props: UnsentMessageRowProps) {
-  const now = useMinute();
-  const failed = props.state === UNSENT_SEND_STATE.FAILED;
-
-  const trailingActions =
-    props.trailingActions ??
-    (props.onDiscard === undefined || props.retrying === true
-      ? undefined
-      : [
-          {
-            label: UNDELIVERED_WORDS.DELETE,
-            symbol: GLYPH.DELETE,
-            tone: ROW_ACTION_TONE.DESTRUCTIVE,
-            onPress: props.onDiscard,
-          },
-        ]);
-
   return (
     <RowFrame
-      {...props}
       id={props.id}
       testId={ROW_TEST_ID.UNSENT}
-      menu={unsentMenu(props)}
-      trailingActions={trailingActions}
+      menu={removes.length === 0 ? [unsentPrimary(props)] : [unsentPrimary(props), removes]}
+      trailingActions={removes}
       row={
         <MessageListRowBody
           place={props.place}
@@ -503,7 +427,7 @@ export function UnsentMessageRow(props: UnsentMessageRowProps) {
           }
         />
       }
-      heard={props.heard ?? unsentHeard(props, now)}
+      heard={unsentHeard(props, now)}
       vertical={ROW_INSET.ACTIVITY_VERTICAL}
       rule={false}
     />

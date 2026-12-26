@@ -218,19 +218,11 @@ export function messageHitPlaces(hits: readonly OpenedMessageHit[]): readonly Me
 
 export const MESSAGE_HIT_WORDS = {
   MESSAGES: "Messages",
-  THREAD: "thread",
   TITLE: "Title",
   DESCRIPTION: "Description",
   READING: "Searching messages…",
   FAILED: "Messages could not be searched.",
 } as const;
-
-const PLACE_WORD = {
-  [MESSAGE_SEARCH_KIND.MANAGER_CHAT]: "Manager chat",
-  [MESSAGE_SEARCH_KIND.MANAGER_THREAD]: "Manager chat",
-  [MESSAGE_SEARCH_KIND.INBOX_THREAD]: "Inbox",
-  [MESSAGE_SEARCH_KIND.TASK]: "Task",
-} as const satisfies Record<MessageSearchKind, string>;
 
 export function messageHitPlaceName(
   hit: MessageSearchHit,
@@ -247,16 +239,6 @@ export function messageHitPlaceName(
   return `${taskKey(workspaceName, hit.taskNumber)} ${hit.placeName}`;
 }
 
-export function messageHitPlaceHeading(
-  place: MessageHitPlace,
-  workspaceName: string | undefined,
-): string {
-  const first = place.hits[0]?.hit;
-  const name = first === undefined ? "" : messageHitPlaceName(first, workspaceName);
-
-  return `${PLACE_WORD[place.kind]} · ${name}`;
-}
-
 function fieldWord(hit: MessageSearchHit): string | undefined {
   if (hit.field === MESSAGE_SEARCH_FIELD.TITLE) return MESSAGE_HIT_WORDS.TITLE;
 
@@ -264,11 +246,46 @@ function fieldWord(hit: MessageSearchHit): string | undefined {
 }
 
 export function messageHitWho(hit: MessageSearchHit): string {
-  const who = hit.authorName ?? fieldWord(hit) ?? hit.placeName;
+  return hit.authorName ?? fieldWord(hit) ?? hit.placeName;
+}
 
-  return hit.kind === MESSAGE_SEARCH_KIND.MANAGER_THREAD
-    ? `${who} · ${MESSAGE_HIT_WORDS.THREAD}`
-    : who;
+export function messageHitWhere(
+  hit: MessageSearchHit,
+  workspaceName: string | undefined,
+): string | undefined {
+  if (hit.kind === MESSAGE_SEARCH_KIND.TASK && hit.field === MESSAGE_SEARCH_FIELD.TITLE) {
+    return hit.taskNumber === null || workspaceName === undefined
+      ? undefined
+      : taskKey(workspaceName, hit.taskNumber);
+  }
+
+  return hit.placeName === messageHitWho(hit) ? undefined : messageHitPlaceName(hit, workspaceName);
+}
+
+const SNIPPET_LEAD_CHARS = 40;
+
+const SNIPPET_CUT = "… ";
+
+export interface ShownSnippet {
+  readonly snippet: string;
+  readonly marks: readonly MatchRange[];
+}
+
+export function messageHitSnippet(hit: MessageSearchHit): ShownSnippet {
+  const { snippet } = hit;
+  const marks = messageHitMarks(hit);
+  const first = marks[0]?.start ?? 0;
+
+  if (first <= SNIPPET_LEAD_CHARS) return { snippet, marks };
+
+  const space = snippet.indexOf(" ", first - SNIPPET_LEAD_CHARS);
+  const from = space === -1 || space >= first ? first : space + 1;
+  const moved = SNIPPET_CUT.length - from;
+
+  return {
+    snippet: `${SNIPPET_CUT}${snippet.slice(from)}`,
+    marks: marks.map(({ start, end }) => ({ start: start + moved, end: end + moved })),
+  };
 }
 
 export function messageHitMarks(hit: MessageSearchHit): readonly MatchRange[] {

@@ -33,23 +33,10 @@ export interface HeldOrder<V, P, L> {
   readonly placesOf: (drawn: L, held: ReadonlyMap<string, P>) => ReadonlyMap<string, P>;
 }
 
-export interface PointerHold {
-  readonly over: React.RefObject<boolean>;
-  readonly heldBack: React.RefObject<boolean>;
-  readonly onPointerEnter: () => void;
-  readonly onPointerLeave: () => void;
-}
-
-export function useHeldOrder<V, P, L>(
-  view: V,
-  shown: boolean,
-  order: HeldOrder<V, P, L>,
-  pointer?: PointerHold,
-): L {
+export function useHeldOrder<V, P, L>(view: V, shown: boolean, order: HeldOrder<V, P, L>): L {
   const held = useRef<Held<V, P, L> | undefined>(undefined);
   const made = useRef<Drawn<P, L> | undefined>(undefined);
-  const holding = shown && (pointer === undefined || pointer.over.current);
-  const last = holding ? held.current : undefined;
+  const last = shown ? held.current : undefined;
   const places = last !== undefined && order.sameOrder(last.view, view) ? last.places : NO_PLACES;
   const kept = made.current;
 
@@ -67,8 +54,6 @@ export function useHeldOrder<V, P, L>(
     held.current = shown
       ? { view, places: samePlaces(places, now) ? places : now, from: whole ? drawn : undefined }
       : undefined;
-
-    if (pointer !== undefined) pointer.heldBack.current = places.size > 0;
 
     return () => {
       held.current = undefined;

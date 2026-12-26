@@ -2,6 +2,7 @@ import { ServiceReach, type ServiceReachState } from "@repo/features";
 import { ForegroundClock } from "@repo/runtime/effect";
 import { Effect, Layer, type Scope, Stream, SubscriptionRef } from "effect";
 import { type AppState, networkConnected } from "../app-state.js";
+import { defectReported } from "../defect-reported.js";
 import type { AppStateStore } from "./app-state-store.js";
 
 export const serviceReachLayer: Layer.Layer<ServiceReach> = Layer.effect(
@@ -31,34 +32,27 @@ export const linkNetworkWatch = /* @__PURE__ */ Effect.fn("client/linkNetworkWat
   const reach = yield* ServiceReach;
 
   const moved = (change: (before: AppState["network"]) => AppState["network"]) =>
-    Effect.catchDefect(
-      Effect.withErrorReporting(
-        Effect.suspend(() => {
-          const before = state.snapshot().network;
-          const after = change(before);
+    defectReported(
+      Effect.suspend(() => {
+        const before = state.snapshot().network;
+        const after = change(before);
 
-          if (
-            after.online === before.online &&
-            after.reachable === before.reachable &&
-            after.updateNeeded === before.updateNeeded
-          ) {
-            return Effect.void;
-          }
+        if (
+          after.online === before.online &&
+          after.reachable === before.reachable &&
+          after.updateNeeded === before.updateNeeded
+        ) {
+          return Effect.void;
+        }
 
-          state.update({ network: after });
+        state.update({ network: after });
 
-          return networkConnected(after) && !networkConnected(before)
-            ? Effect.asVoid(Effect.forkIn(regained, scope))
-            : Effect.void;
-        }),
-        { defectsOnly: true },
-      ),
-      (defect) =>
-        Effect.sync(() =>
-          report(
-            `the network watch could not note a change: ${defect instanceof Error ? defect.message : String(defect)}`,
-          ),
-        ),
+        return networkConnected(after) && !networkConnected(before)
+          ? Effect.asVoid(Effect.forkIn(regained, scope))
+          : Effect.void;
+      }),
+      "the network watch could not note a change",
+      report,
     );
 
   yield* Effect.forkScoped(

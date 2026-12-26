@@ -50,7 +50,6 @@ import {
   rotationEffect,
   scrollContentBackground,
   scrollDismissesKeyboard,
-  scrollEdgeEffectStyle,
   tint,
 } from "@expo/ui/swift-ui/modifiers";
 import { searchTokens } from "@repo/features/search-tokens";
@@ -79,7 +78,7 @@ import { type FieldMenu, FilterChip, type ListScopes, ScopeControl, TextMenu } f
 import { FadingScroll } from "./fading-scroll.js";
 import { FoldCaret } from "./fold-caret.js";
 import { font } from "./font.js";
-import { useDockKeyboard, useDockRoom } from "./glass-bar.js";
+import { useDockRoom } from "./glass-bar.js";
 import { GLYPH, type Glyph, glyphImage, type MarkLook } from "./glyph.js";
 import { actContent } from "./glyph-label.js";
 import {
@@ -89,6 +88,7 @@ import {
   holdsPlace,
   rowHeard,
   rowMinHeight,
+  softTopEdge,
   stackScrollEdge,
 } from "./interactions.js";
 import { useRowInset } from "./layout-margin.js";
@@ -215,6 +215,7 @@ type RowListProps = {
   readonly onChooseStart?: ((ids: readonly string[]) => void) | undefined;
   readonly holdsRows?: boolean | undefined;
   readonly barStands?: boolean | undefined;
+  readonly headersPin?: boolean | undefined;
   readonly newAbove?:
     | {
         readonly keys: readonly string[];
@@ -277,7 +278,7 @@ function EmptyRow({ children }: { readonly children: ReactNode }) {
 }
 
 function DockEndRoom() {
-  const room = useDockRoom() + useDockKeyboard();
+  const room = useDockRoom();
 
   if (room === 0) return null;
 
@@ -459,6 +460,7 @@ export function RowList({
   onChooseStart,
   holdsRows = false,
   barStands = false,
+  headersPin = false,
   newAbove,
   children,
 }: RowListProps) {
@@ -566,7 +568,7 @@ export function RowList({
         scrollDismissesKeyboard("interactively"),
         floatingFieldRoom(),
         stackScrollEdge({ inline: barStands }),
-        ...(barStands ? [scrollEdgeEffectStyle("hard", "top")] : []),
+        ...(headersPin ? [] : [softTopEdge()]),
         ...(holds ? [holdsPlace()] : []),
         ...(newAbove === undefined ? [] : [landed.scroll]),
         ...(onRefresh === undefined || choosing !== undefined ? [] : [refreshable(onRefresh)]),
@@ -745,6 +747,7 @@ type ListSectionProps = {
   readonly footer?: string | undefined;
   readonly footerTone?: FooterTone | undefined;
   readonly footerLink?: FooterLink | undefined;
+  readonly footerAct?: SectionWordsAct | undefined;
   readonly onDropLink?: ((url: string) => void) | undefined;
   readonly progress?: SectionProgress | undefined;
   readonly add?: SectionAdd | undefined;
@@ -1095,6 +1098,7 @@ function SectionAddRoom() {
 export const FOOTER_TONE = {
   NOTE: "note",
   FAILURE: "failure",
+  DANGER: "danger",
   READ_FAILED: "read-failed",
 } as const;
 
@@ -1113,20 +1117,48 @@ export function SectionFooter({
   words,
   tone,
   link,
+  act,
 }: {
   readonly words: string;
   readonly tone: FooterTone;
   readonly link?: FooterLink | undefined;
+  readonly act?: SectionWordsAct | undefined;
 }) {
   const colors = useColors();
   const reached = useServiceReached();
   const offline = tone === FOOTER_TONE.READ_FAILED && !reached;
   const failure = tone === FOOTER_TONE.FAILURE || (tone === FOOTER_TONE.READ_FAILED && reached);
-  useAnnounced(failure ? words : undefined, true);
+  const danger = tone === FOOTER_TONE.DANGER;
+  useAnnounced(failure || danger ? words : undefined, true);
 
   if (offline) return <Text>{OFFLINE_READ.title}</Text>;
 
   if (failure) return <ProblemLine text={words} />;
+
+  if (danger) {
+    const said = <Text modifiers={[foregroundStyle(colors.DANGER)]}>{words}</Text>;
+
+    if (act === undefined) return said;
+
+    return (
+      <HStack spacing={SPACE.S2} alignment="firstTextBaseline">
+        {said}
+        <Button
+          onPress={act.onPress}
+          modifiers={[buttonStyle("borderless"), accessibilityLabel(act.heard)]}
+        >
+          <Text
+            modifiers={[
+              font({ textStyle: TYPE_ROLE.ROW_LINE, weight: "semibold" }),
+              foregroundStyle(colors.ACCENT_TEXT),
+            ]}
+          >
+            {act.label}
+          </Text>
+        </Button>
+      </HStack>
+    );
+  }
 
   if (link === undefined) return <Text>{words}</Text>;
 
@@ -1260,6 +1292,7 @@ export function ListSection({
   footer,
   footerTone = FOOTER_TONE.NOTE,
   footerLink,
+  footerAct,
   onDropLink,
   add,
   options,
@@ -1450,6 +1483,25 @@ export function ListSection({
       </VStack>
     );
 
+  const partRow =
+    header !== undefined ||
+    !plainList ||
+    !parted ||
+    sectionLook !== SECTION_LOOK.GROUP ? undefined : (
+      <VStack
+        spacing={0}
+        modifiers={[
+          edges,
+          padding({ top: LAYOUT_SIZE.SECTION_PART.UNHEADED_GAP }),
+          listRowBackground("clear"),
+          listRowSeparator("hidden"),
+          accessibilityHidden(true),
+        ]}
+      >
+        <Divider modifiers={[overlay({ color: colors.CHIP_EDGE })]} />
+      </VStack>
+    );
+
   const grounded =
     headRow !== undefined ? undefined : header === undefined || !plainList ? (
       header
@@ -1464,7 +1516,7 @@ export function ListSection({
 
   const footerWords =
     footer === undefined ? undefined : (
-      <SectionFooter words={footer} tone={footerTone} link={footerLink} />
+      <SectionFooter words={footer} tone={footerTone} link={footerLink} act={footerAct} />
     );
 
   const expansion =
@@ -1491,6 +1543,7 @@ export function ListSection({
           })}
     >
       {headRow}
+      {partRow}
       {folds && folded ? [] : children}
     </Section>
   );

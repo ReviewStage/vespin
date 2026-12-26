@@ -18,16 +18,15 @@
   .ui-fld__head {
     display: flex;
     align-items: baseline;
-    gap: 6px;
+    gap: var(--ui-space-6);
     min-width: 0;
-    padding: 0 2px;
   }
 
   .ui-fld__label {
     min-width: 0;
     font-size: var(--ui-fld-label-size);
     font-weight: var(--ui-fld-label-weight);
-    color: var(--ui-fld-ink);
+    color: var(--ui-fld-title);
     overflow-wrap: anywhere;
     cursor: default;
   }
@@ -49,10 +48,9 @@
   .ui-fld__foot {
     display: flex;
     align-items: flex-start;
-    gap: 12px;
+    gap: var(--ui-space-12);
     min-width: 0;
     min-height: var(--ui-fld-message-leading);
-    padding: 0 2px;
   }
 
   .ui-fld__message {

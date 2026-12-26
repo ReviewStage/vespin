@@ -2,14 +2,15 @@ import assert from "node:assert/strict";
 import { createHmac, randomUUID } from "node:crypto";
 import { expect, it } from "@effect/vitest";
 import { Database, type DatabaseServices } from "@repo/database/core/query";
+import { memberDb } from "@repo/database/core/scoped-db";
 import { beginAgentBoot } from "@repo/database/models/agent-boot-store";
 import { agentQueueNow } from "@repo/database/models/agent-queue-store";
 import { recordAgentRepositoryHead } from "@repo/database/models/agent-repositories";
 import {
   type Agent,
-  archiveAgent,
+  archiveAgentCommitted,
   createAgent,
-  listPublishedAgents,
+  listPublishedAgentsById,
   updateAgentBranch,
 } from "@repo/database/models/agent-store";
 import { agentWakeupBooked, bookAgentWakeup } from "@repo/database/models/agent-wakeups";
@@ -440,11 +441,7 @@ const openAgent = (pull: PullRequestFixture, number = 41) =>
       AgentPullRequest | null | undefined,
       unknown,
       DatabaseServices
-    > =>
-      Effect.map(
-        listPublishedAgents(owner, [task.id]),
-        (agents) => agents.find((each) => each.agent.id === agent.id)?.published,
-      );
+    > => Effect.map(listPublishedAgentsById(owner, [agent.id]), ([found]) => found?.published);
 
     return { github, kept, ref, owner, agent, task, installation };
   });
@@ -560,7 +557,7 @@ it.layer(SUITE)("the GitHub App's webhook", (it) => {
       });
 
       const automation = Option.getOrThrow(
-        yield* createAutomation(owner, {
+        yield* createAutomation(yield* memberDb(owner), {
           organizationId: task.workspaceId,
           repositories: [RELAY_FULL_NAME],
           name: "Triage issues",
@@ -593,7 +590,7 @@ it.layer(SUITE)("the GitHub App's webhook", (it) => {
         [(yield* send()).status, (yield* send()).status],
         [HOSTED_HTTP_STATUS.OK, HOSTED_HTTP_STATUS.OK],
       );
-      assert.equal((yield* listAutomationRuns(owner, automation.id)).length, 1);
+      assert.equal((yield* listAutomationRuns(yield* memberDb(owner), automation.id)).length, 1);
     }),
   );
 
@@ -1428,9 +1425,12 @@ it.layer(SUITE)("the GitHub App's webhook", (it) => {
       );
     }),
   );
-  it.effect(
-    "waits for the head's real CI before telling the agent every check finished, then tells it once",
-    () =>
+  it.effect.each([
+    { of: "in the repository", inRepository: true },
+    { of: "in no repository", inRepository: false },
+  ])(
+    "waits for the head's real CI before telling the agent $of every check finished, then tells it once",
+    ({ inRepository }) =>
       Effect.gen(function* () {
         const reviewers = [
           { name: "CodeRabbit", status: "completed", conclusion: "neutral" },
@@ -1456,6 +1456,12 @@ it.layer(SUITE)("the GitHub App's webhook", (it) => {
         const now = yield* Clock.currentTimeMillis;
         yield* beginAgentBoot(agent.id, new Date(now), undefined);
         yield* answer(github, SECRET, delivery("pull_request", pullRequestDelivery("opened", ref)));
+
+        if (!inRepository) {
+          yield* Database.use((db) =>
+            db.update(agentTable).set({ repository: null }).where(eq(agentTable.id, agent.id)),
+          );
+        }
 
         const wake = yield* checksCompletedWakeOf(
           "check_run",
@@ -1945,7 +1951,7 @@ it.layer(SUITE)("the GitHub App's webhook", (it) => {
         );
         const manager = yield* openManagerAgent(owner, task.workspaceId);
         yield* updateTask(owner, task.id, { managerAgentId: manager.id });
-        yield* archiveAgent(owner, agent.id, true);
+        yield* archiveAgentCommitted(yield* memberDb(owner), agent.id, true);
         const now = yield* Clock.currentTimeMillis;
 
         const failWake = yield* agentWakeOf(
@@ -2030,7 +2036,7 @@ it.layer(SUITE)("the GitHub App's webhook", (it) => {
         );
         const manager = yield* openManagerAgent(owner, task.workspaceId);
         yield* updateTask(owner, task.id, { managerAgentId: manager.id });
-        yield* archiveAgent(owner, agent.id, true);
+        yield* archiveAgentCommitted(yield* memberDb(owner), agent.id, true);
         const now = yield* Clock.currentTimeMillis;
 
         const failWake = yield* agentWakeOf(
@@ -2435,7 +2441,7 @@ it.layer(SUITE)("the GitHub App's webhook", (it) => {
         );
         expect(recorded).toHaveLength(1);
         recorded.length = 0;
-        yield* archiveAgent(owner, extraAgent.id, true);
+        yield* archiveAgentCommitted(yield* memberDb(owner), extraAgent.id, true);
         yield* sendRecorded(
           github,
           delivery(
@@ -2496,7 +2502,7 @@ it.layer(SUITE)("the GitHub App's webhook", (it) => {
         expect(recorded).toHaveLength(1);
         recorded.length = 0;
 
-        yield* archiveAgent(owner, agent.id, true);
+        yield* archiveAgentCommitted(yield* memberDb(owner), agent.id, true);
 
         yield* sendRecorded(
           github,

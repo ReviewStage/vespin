@@ -1,3 +1,4 @@
+import { APP_COMMAND, commandKeys } from "@repo/settings/shortcuts";
 import {
   BACK_BUTTON_LOOK,
   BackButton,
@@ -21,14 +22,28 @@ function BackButtons(): React.JSX.Element {
     <>
       <CatalogSection id="back-button-header" title="In a bar">
         <Toolbar
-          lead={<BackButton label="Inbox" place="inbox" onBack={stay} />}
+          lead={
+            <BackButton
+              label="Inbox"
+              place="inbox"
+              onBack={stay}
+              keys={commandKeys(APP_COMMAND.BACK)}
+            />
+          }
           title="Nightly triage"
         />
       </CatalogSection>
       <CatalogSection id="back-button-folded" title="In a bar that folds its words">
         <div className="catalog-folded">
           <Toolbar
-            lead={<BackButton label="Inbox" place="Inbox" onBack={stay} />}
+            lead={
+              <BackButton
+                label="Inbox"
+                place="Inbox"
+                onBack={stay}
+                keys={commandKeys(APP_COMMAND.BACK)}
+              />
+            }
             title="New thread"
             actions={
               <Button variant={BUTTON_VARIANT.QUIET} onClick={stay}>
@@ -46,6 +61,7 @@ function BackButtons(): React.JSX.Element {
               label="Messages"
               place="messages"
               onBack={stay}
+              keys={commandKeys(APP_COMMAND.BACK)}
             />
           }
           title="Thread"
@@ -59,6 +75,7 @@ function BackButtons(): React.JSX.Element {
             label="All versions"
             place="all versions"
             onBack={stay}
+            keys={commandKeys(APP_COMMAND.BACK)}
           />
           <NavItem current={NAV_CURRENT.PAGE}>Today, 9:41 AM</NavItem>
           <NavItem>Yesterday, 4:12 PM</NavItem>

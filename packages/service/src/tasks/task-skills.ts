@@ -1,5 +1,5 @@
 import type { DatabaseServices } from "@repo/database/core/query";
-import type { MemberDatabase } from "@repo/database/core/scoped-db";
+import { type MemberDatabase, memberDb } from "@repo/database/core/scoped-db";
 import {
   type InstalledSkill,
   listInstalledSkills,
@@ -95,7 +95,7 @@ export function readTaskSkills(
     return Option.some(
       yield* readWorkspaceSkills(
         stored.value.workspaceId,
-        stored.value.repository,
+        stored.value.homeRepository,
         db.userId,
         installed,
       ),
@@ -126,7 +126,10 @@ export function readWorkspaceSkills(
           );
 
     if ("refusal" in read) return read;
-    const offered = installed ? yield* listInstalledSkills(member, workspaceId) : [];
+
+    const offered = installed
+      ? yield* listInstalledSkills(yield* memberDb(member), workspaceId)
+      : [];
 
     return {
       skills: {

@@ -2,6 +2,7 @@ import { and, eq, sql } from "drizzle-orm";
 import { Effect, Option, Schema } from "effect";
 import { SqlSchema } from "effect/sql";
 import { Database } from "../core/query.js";
+import type { MemberDatabase } from "../core/scoped-db.js";
 import { member } from "../schemas/auth.js";
 import { githubApprovalRequest } from "../schemas/github-approval-request.js";
 import { managingRole, type WorkspaceStoreEffect } from "./workspace-store.js";
@@ -53,11 +54,14 @@ const deleteRequest = SqlSchema.void({
 });
 
 export function recordGitHubApprovalRequest(
-  userId: string,
-  organizationId: string,
+  db: MemberDatabase,
+  workspaceId: string,
   now: Date,
 ): WorkspaceStoreEffect<boolean> {
-  return Effect.map(upsertRequest({ userId, organizationId, now }), Option.isSome);
+  return Effect.map(
+    upsertRequest({ userId: db.userId, organizationId: workspaceId, now }),
+    Option.isSome,
+  );
 }
 
 export function clearGitHubApprovalRequest(organizationId: string): WorkspaceStoreEffect<void> {

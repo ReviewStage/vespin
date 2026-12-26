@@ -2,6 +2,7 @@ import { queryBuilder } from "@repo/database/core/query";
 import { joinedAgentScope } from "@repo/database/core/scope";
 import { memberQueries, type ScopedQueries } from "@repo/database/core/scoped-db";
 import { milestonesOfAgent } from "@repo/database/models/agent-milestones";
+import { REPOSITORIES_OF_AGENT } from "@repo/database/models/agent-repositories";
 import { sandboxRecordedFor } from "@repo/database/models/agent-sandboxes";
 import {
   AGENT_BRIEF_OF_ROW,
@@ -11,6 +12,8 @@ import {
 } from "@repo/database/models/agent-store";
 import { fromMessageReachedBy } from "@repo/database/models/from-message";
 import { HANDED_SWITCH_KEY } from "@repo/database/models/handed-switch";
+import { AGENT_HOME_REPOSITORY, TASK_HOME_REPOSITORY } from "@repo/database/models/home-repository";
+import { lastMessagedByReaderAt, lastSettledTurnAt } from "@repo/database/models/message-reads";
 import { agentWorksForSeenBy } from "@repo/database/models/origins";
 import { taskMadeByRun } from "@repo/database/models/run-tasks";
 import { taskBlockedFor, taskBlockIdsFor } from "@repo/database/models/task-block-store";
@@ -81,12 +84,7 @@ import { alias } from "drizzle-orm/pg-core";
 import { Duration } from "effect";
 import { failureWordOf } from "../../agents/coder-host/status.js";
 import { UNCHOSEN_SANDBOX_VCPUS } from "../../agents/sandbox-home.js";
-import {
-  lastSettledAtIn,
-  latestTurnOf,
-  readerMessagedAtIn,
-  sessionEndedOf,
-} from "../agent-standing.js";
+import { latestTurnOf, sessionEndedOf } from "../agent-standing.js";
 import { liveRowsStatement, outerJoined } from "../live-read-binding.js";
 import { TASK_ADMISSION_TABLES } from "./task-reach.js";
 
@@ -157,7 +155,7 @@ export function tasksStatement(db: ScopedQueries, userId: string, narrowed?: SQL
         archivedAt: sql<null>`null::bigint`,
         workspaceId: task.organizationId,
         name: task.name,
-        repository: task.repository,
+        repository: TASK_HOME_REPOSITORY,
         ownerId: sql<string>`coalesce(${task.userId}, ${NO_TASK_OWNER})`,
         ownerName: outerJoined(user.name),
         assigneeId: task.assigneeId,
@@ -301,7 +299,9 @@ export function agentsStatement(
         managerRole: agentTable.managerRole,
         isPrivate: MANAGER_IS_PRIVATE,
         brief: AGENT_BRIEF_OF_ROW,
-        repository: agentTable.repository,
+        repository: AGENT_HOME_REPOSITORY,
+        repositories: REPOSITORIES_OF_AGENT,
+        cwd: agentTable.cwd,
         sandboxVcpus: SANDBOX_VCPUS_OF_AGENT,
         starterId: agentTable.userId,
         starterName: outerJoined(starter.name),
@@ -336,6 +336,7 @@ export function agentsStatement(
         waitsOnDevice: sql<boolean | null>`${latest.waitsOnDevice}`,
         sandboxOpen: sql<boolean>`${conversations.runtimeSessionId} is not null`,
         permissionMode: agentTable.permissionMode,
+        credentialSource: agentTable.credentialSource,
         pendingApprovals: PENDING_APPROVALS_OF_AGENT,
         sandboxState: SANDBOX_STATE_OF_AGENT,
         bootPhase: sql<WireBootPhase | null>`case when ${agentBootTable.phase} = ${BOOT_PHASE.BUILDING} then ${BOOT_PHASE.STARTING} else ${agentBootTable.phase} end`,
@@ -350,7 +351,7 @@ export function agentsStatement(
         pinnedAt: outerJoined(agentPin.pinnedAt),
         readThrough: sql<Date>`coalesce(${agentRead.readThrough}, ${agentTable.createdAt})`,
         saidAt: agentTable.saidAt,
-        messagedAt: readerMessagedAtIn(agentTable.conversationId, userId),
+        messagedAt: lastMessagedByReaderAt(agentTable.conversationId, userId),
         createdAt: agentTable.createdAt,
         cancelRequestedAt: latest.cancelRequestedAt,
         queuedAt: outerJoined(latest.queuedAt),
@@ -359,7 +360,7 @@ export function agentsStatement(
         leaseUntil: latest.leaseUntil,
         waitsUntil: latest.waitsUntil,
         awaitingLineAt: sql<Date | null>`null::timestamptz`,
-        lastSettledAt: lastSettledAtIn(agentTable.conversationId),
+        lastSettledAt: lastSettledTurnAt(agentTable.conversationId),
         sandboxStateAt: SANDBOX_STATE_AT_OF_AGENT,
       },
     },

@@ -11,12 +11,6 @@ import { FAKE_ANSWER, fakeActs } from "./testing/app-bridge.js";
 import { handState } from "./testing/app-state.js";
 import { drawAppWindow, letAppWindowGo } from "./testing/app-window.js";
 
-declare global {
-  var IS_REACT_ACT_ENVIRONMENT: boolean | undefined;
-}
-
-globalThis.IS_REACT_ACT_ENVIRONMENT = true;
-
 test("a tab that starts on an agent's page lands the page's code", async () => {
   const router = createPanelRouter(createMemoryHistory(), new QueryClient());
 

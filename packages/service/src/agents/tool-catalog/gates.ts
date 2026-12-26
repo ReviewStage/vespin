@@ -2,7 +2,7 @@ import type { DatabaseServices } from "@repo/database/core/query";
 import {
   type Agent,
   type AgentStoreEffect,
-  hasRepository,
+  hasHomeRepository,
   readAgent,
   readAgentOfConversation,
 } from "@repo/database/models/agent-store";
@@ -15,7 +15,6 @@ import { Effect, Option } from "effect";
 import { logStoreFailure } from "../../http/store-failure.js";
 import { PageLinks } from "../../pages/page-links.js";
 import { SLACK_REACH_REFUSAL } from "../../slack/slack-reach.js";
-import { onPrivateSide } from "../answer-reach.js";
 import { CODER_REFUSAL } from "../coder-host/bounds.js";
 import { runsInSandbox, runsOnHostVm } from "../machine/in-sandbox.js";
 import type { AdmittedConversation } from "../sessions/admitted-conversation.js";
@@ -63,7 +62,7 @@ export const GATES: Readonly<Record<ToolGate, Gate>> = {
     refusal: "Not run: you work on no task, and this tool works only for an agent on one.",
   },
   [TOOL_GATE.REPOSITORY]: {
-    opens: (agent) => hasRepository(agent),
+    opens: (agent) => hasHomeRepository(agent),
     refusal: CODER_REFUSAL.NO_REPOSITORY,
   },
   [TOOL_GATE.SANDBOX]: {
@@ -97,7 +96,7 @@ export const GATES: Readonly<Record<ToolGate, Gate>> = {
     refusal: "Not shared: this deployment has no preview links.",
   },
   [TOOL_GATE.PRIVATE_MANAGER]: {
-    opens: (agent) => onPrivateSide(agent),
+    opens: (agent) => agent.privateManagerId !== null,
     refusal: "Not run: only a private Manager and the agents on its tasks have this tool.",
   },
 };

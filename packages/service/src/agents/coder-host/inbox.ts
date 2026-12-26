@@ -101,7 +101,7 @@ import type { BlobStoreFailure } from "../../storage/blob-store.js";
 import { type AgentViewer, agentViewer, answerableAgentIds } from "../answer-reach.js";
 import { placeholderLinksWords } from "../link-rule.js";
 import { taskIdOfInput } from "../task-ref.js";
-import type { WorkCause } from "./from-message.js";
+import { causeRequesterOf, type WorkCause } from "./from-message.js";
 import {
   type InboxSandboxDoor,
   type SandboxImageRefusals,
@@ -142,7 +142,7 @@ export function askWords(words: string): string {
     `never duplicate option media in ${words} — link a comparison page by mention instead; ` +
     `media options auto-add "${NONE_OF_THESE}" (never add it; arrives as "Chose ${NONE_OF_THESE.toLowerCase()}."); ` +
     "for a single-step go-ahead use two options like Approve / Request changes), " +
-    "do (manual action only they can take, e.g. GitHub setting, adding a secret, manual test; steps give exact instructions with fenced commands after stating where to run them), " +
+    "do (manual action only they can take, e.g. GitHub setting, adding a secret, manual test; at least one step, steps giving exact instructions with fenced commands after stating where to run them), " +
     "or answer (typed fields by label with required if mandatory — text for one exact value like an ID/name/price, never an opinion/pick; number; " +
     "select with concrete action options like Count it / Set it aside, not Yes/No, plus recommended; " +
     "boolean for true yes/no only, never named alternatives which belong in select, with recommended Yes/No — " +
@@ -347,7 +347,7 @@ export const INBOX_REFUSAL = {
   UNREADABLE_POST:
     "Not posted: the post does not read. key is a lowercase slug of letters, digits, dots, dashes, and underscores; " +
     `body is Markdown of at most ${INBOX_BOUNDS.MAX_MESSAGE_CHARS} characters; title is one line of at most ${INBOX_BOUNDS.MAX_TITLE_CHARS}; ` +
-    `ask is decide with two to ${INBOX_BOUNDS.MAX_OPTIONS} options, do with at most ${INBOX_BOUNDS.MAX_STEPS} steps, ` +
+    `ask is decide with two to ${INBOX_BOUNDS.MAX_OPTIONS} options, do with one to ${INBOX_BOUNDS.MAX_STEPS} steps, ` +
     `or answer with one to ${INBOX_BOUNDS.MAX_FIELDS} fields or none, each {type, label, required} with type text, number, select, or boolean, ` +
     `a select also naming two to ${INBOX_BOUNDS.MAX_OPTIONS} options and perhaps the one it recommends, a boolean perhaps recommending Yes or No, and no other type taking options or recommended; ` +
     "an option's media is {path, caption}, {page, version} with the version show_page answered, or {url, label}.",
@@ -1213,13 +1213,21 @@ function membersPlace(
   return Effect.gen(function* () {
     const viewer = yield* selfViewer(agent);
 
-    if (Option.isNone(viewer) || !viewer.value.side.onPrivateSide) return place;
+    if (Option.isNone(viewer)) return place;
     const { privateManagerId } = viewer.value.side;
 
-    return privateManagerId !== null && (yield* isManagerMember(addresseeId, privateManagerId))
+    return privateManagerId === null || (yield* isManagerMember(addresseeId, privateManagerId))
       ? place
       : Result.fail(INBOX_REFUSAL.NOT_MANAGER_MEMBER);
   });
+}
+
+export function chatAddressee(agent: ThreadPoster, cause: WorkCause | undefined) {
+  const requester = cause === undefined ? undefined : Option.getOrNull(causeRequesterOf(cause));
+
+  return requester == null
+    ? askAddressee({ userId: agent.userId, conversationId: agent.conversationId })
+    : Effect.succeed(requester);
 }
 
 function placeNamed(
@@ -1259,15 +1267,16 @@ function placeNamed(
       if (agent.taskId !== null)
         return Effect.succeed(Result.fail(INBOX_REFUSAL.NO_ADDRESSEE_NAMED));
 
-      const target = { userId: agent.userId, conversationId: agent.conversationId };
-
-      return Effect.map(askAddressee(target), (addresseeId) => Result.succeed({ addresseeId }));
+      return Effect.map(chatAddressee(agent, post.cause), (addresseeId) =>
+        Result.succeed({ addresseeId }),
+      );
     },
   );
 }
 
 type UnkeyedPost = Omit<InboxThreadPostInput, "key" | "ask"> & {
   readonly ask?: InboxAskPosted | undefined;
+  readonly cause?: WorkCause | undefined;
 };
 
 function postRefusal(input: UnparsedWireValue, post: UnkeyedPost): string | undefined {
@@ -1309,7 +1318,7 @@ function placedPost(
   return placeOf(agent, post, key);
 }
 
-function readiedPost(
+export function readiedPost(
   agent: ThreadPoster,
   post: UnkeyedPost,
   place: ThreadPlace,
@@ -1355,13 +1364,11 @@ function postReady(
   key: string,
   ready: ReadyPost,
   onChatRow = false,
-  cause?: WorkCause,
 ): Effect.Effect<InboxWriteResult, StoreFailure | BlobStoreFailure, DatabaseServices> {
   return Effect.gen(function* () {
     const thread = {
       ...threadPost({ ...ready.post, key }, ready.place, ready.options),
       onChatRow,
-      ...(cause === undefined ? undefined : { cause }),
     };
 
     const posted = yield* postInboxThreadWithReplaced(
@@ -1436,26 +1443,11 @@ export function placeChatAsk(agent: ThreadPoster, input: UnparsedWireValue, post
   return placedPost(agent, input, post, undefined);
 }
 
-export function readyChatAsk(
-  agent: ThreadPoster,
-  post: UnkeyedPost,
-  place: ThreadPlace,
-  named: BodyFiles,
-  sandbox: InboxSandboxDoor,
-) {
-  return readiedPost(agent, post, place, named, sandbox);
-}
-
-export function postChatAsk(
-  agent: ThreadPoster,
-  messageId: string,
-  ready: ReadyPost,
-  cause?: WorkCause,
-) {
+export function postChatAsk(agent: ThreadPoster, messageId: string, ready: ReadyPost) {
   return Effect.flatMap(agentInboxItemOfKey(agent, messageId), (standing) =>
     Option.isSome(standing)
       ? written(agent, standing.value)
-      : postReady(agent, messageId, ready, true, cause),
+      : postReady(agent, messageId, ready, true),
   );
 }
 

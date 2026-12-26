@@ -17,7 +17,7 @@ import {
   isUndefined,
   not,
 } from "@tanstack/db";
-import { Effect, type Scope } from "effect";
+import { Effect, Order, type Scope } from "effect";
 import { listedOf, type QueryCollection } from "./drawn-rows.js";
 import { heldOrder, mergedInOrder } from "./held-order.js";
 import { keyedListLog } from "./list-moves.js";
@@ -65,9 +65,7 @@ function newestFirst(
   one: { readonly createdAt: number; readonly id: string },
   other: { readonly createdAt: number; readonly id: string },
 ): number {
-  if (one.createdAt !== other.createdAt) return other.createdAt - one.createdAt;
-
-  return one.id > other.id ? -1 : one.id < other.id ? 1 : 0;
+  return other.createdAt - one.createdAt || Order.String(other.id, one.id);
 }
 
 export function apartPlans(): ApartPlans {

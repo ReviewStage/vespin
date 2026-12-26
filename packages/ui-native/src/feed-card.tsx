@@ -27,7 +27,6 @@ import {
   refreshable,
   scrollContentBackground,
   scrollDismissesKeyboard,
-  scrollEdgeEffectStyle,
 } from "@expo/ui/swift-ui/modifiers";
 import { standsInView } from "@repo/features/feed-view-dwell";
 import { INBOX_FEED_WORDS } from "@repo/features/inbox-feed-model";
@@ -80,10 +79,9 @@ import { GLYPH, type Glyph } from "./glyph.js";
 import { GlyphImage } from "./glyph-label.js";
 import { PictureOriginProvider, PictureSetProvider } from "./held-menu.js";
 import { HostedRoom, HostedViews } from "./hosted-views.js";
-import { holdsPlace, keepsFieldInView, stackScrollEdge } from "./interactions.js";
+import { holdsPlace, keepsFieldInView, softTopEdge, stackScrollEdge } from "./interactions.js";
 import { useRowInset } from "./layout-margin.js";
 import { RowTime, useRowSwipes } from "./list-row.js";
-import { AGENT_TILE_LOOK } from "./mark-look.js";
 import {
   AgentTile,
   FailedMark,
@@ -716,7 +714,7 @@ export function FeedList<Entry>({
               background(colors.GROUND),
               scrollDismissesKeyboard("interactively"),
               stackScrollEdge({ inline: true }),
-              scrollEdgeEffectStyle("hard", "top"),
+              softTopEdge(),
               holdsPlace(
                 shown
                   ? {
@@ -787,9 +785,7 @@ function PlaceMark({ mark }: { readonly mark: FeedPlaceMark }) {
 
   if (mark.status !== undefined) return <TaskStatusMark status={mark.status} />;
 
-  return (
-    <AgentTile face={mark.face} harness={mark.harness} size={size} look={AGENT_TILE_LOOK.BARE} />
-  );
+  return <AgentTile face={mark.face} harness={mark.harness} size={size} />;
 }
 
 function FeedContext({
@@ -1631,12 +1627,7 @@ export function FeedNotice({
   return (
     <FeedSummary
       face={
-        <AgentTile
-          face={agent.face}
-          harness={agent.harness}
-          size={LAYOUT_SIZE.INBOX_ROW.FACE}
-          look={AGENT_TILE_LOOK.BARE}
-        />
+        <AgentTile face={agent.face} harness={agent.harness} size={LAYOUT_SIZE.INBOX_ROW.FACE} />
       }
       title={title}
       at={at}

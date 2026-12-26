@@ -9,6 +9,7 @@ import {
   agentSync,
   githubPersonalTokenSync,
   githubRepositoryReadSync,
+  managerEveryoneSync,
   managerMemberSync,
   memberSync,
   taskSync,
@@ -21,6 +22,7 @@ export const TASK_ADMISSION_TABLES = [
   memberSync,
   githubPersonalTokenSync,
   githubRepositoryReadSync,
+  managerEveryoneSync,
   managerMemberSync,
 ];
 

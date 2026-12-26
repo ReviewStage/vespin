@@ -1,8 +1,8 @@
 import type { AdminReliabilityDay } from "@repo/features/admin-answer-wire";
 import { formatPercent } from "@repo/features/number-format";
 import { PRODUCT_NAME } from "@repo/features/product-name";
-import { formatDayTick } from "@repo/features/time-format";
-import { formatTooltipDay, RATE_PLACES } from "@repo/ui/admin-format";
+import { formatDayTick, formatTooltipDay } from "@repo/features/time-format";
+import { RATE_PLACES } from "@repo/ui/admin-format";
 import {
   type ChartConfig,
   ChartContainer,

@@ -8,26 +8,20 @@ import {
   nextRowOrHead,
   type SelectionAct,
   selectionMenu,
-  useConfirmDialog,
 } from "@repo/ui";
-import { ACTION_RESULT_STATUS, type ActionResult } from "@repo/wire";
 import { useMutation } from "@tanstack/react-query";
 import { type Store, useCreateStore, useSelector } from "@tanstack/react-store";
 import { Predicate } from "effect";
 import { useCallback, useEffect, useId, useMemo, useRef, useState } from "react";
 import { useAppCommand } from "../app-commands.js";
 import { commandHead, PANEL_COMMAND } from "../command-items.js";
-import { useConfirmAct } from "../confirm-act.js";
-import { confirmFailure } from "../failure-report.js";
-import { useRefusalToast } from "../settings/instant-writes.js";
+import { firstRefusal, useConfirmAtOnce } from "../confirm-act.js";
 import { useSteadyDrawRead } from "../steady-door.js";
 import { type TaskListRows, useTaskListRows } from "../task-list-collections.js";
 import { useTasksDelete } from "../tasks/task-delete.js";
 import { type StandingWrites, useStandingWrites } from "../tasks/use-standing-writes.js";
 import type { TasksControl } from "../tasks/use-tasks-tab.js";
 import { sharedStatus, statusSubmenu } from "./standing-submenus.js";
-
-const ACCEPTED: ActionResult = { status: ACTION_RESULT_STATUS.ACCEPTED };
 
 export interface ChosenRows {
   readonly count: number;
@@ -152,28 +146,17 @@ export function useTasksSelection(
   const [doomed, setDoomed] = useState<readonly string[]>([]);
 
   const deleting = useMutation(useTasksDelete());
-  const deleteRefusalToast = useRefusalToast(FAILURE_SURFACE.TASK_DELETE);
 
-  const firstRefused = (answers: readonly ActionResult[]): ActionResult =>
-    answers.find((answer) => answer.status !== ACTION_RESULT_STATUS.ACCEPTED) ?? ACCEPTED;
-
-  const deletionAct = useConfirmAct(
-    deleting,
+  const deletion = useConfirmAtOnce(
     {
       send: async () => {
         onClear();
 
-        return firstRefused(await deleting.mutateAsync(doomed));
+        return firstRefusal(await deleting.mutateAsync(doomed));
       },
-      answered: firstRefused,
     },
-    { answered: (sent) => sent ?? ACCEPTED, said: deleteRefusalToast },
+    { surface: FAILURE_SURFACE.TASK_DELETE, subject: doomed.length > 0, surfaceOpen: tasks.shown },
   );
-
-  const deletion = useConfirmDialog(deletionAct, confirmFailure(FAILURE_SURFACE.TASK_DELETE), {
-    subject: doomed.length > 0,
-    surfaceOpen: tasks.shown,
-  });
 
   const acts = selectionActs(rows, [...selected], {
     standing,

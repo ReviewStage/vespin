@@ -1,4 +1,3 @@
-import { signedInAccountId } from "@repo/credentials/snapshot";
 import {
   AGENT_PORTS_WORDS,
   type HostedPorts,
@@ -12,6 +11,7 @@ import {
 import { AGENT_MACHINE } from "@repo/features/agent-wire";
 import type { AgentSharedPortAnswerView } from "@repo/features/port-forward-acts";
 import { ACT_KIND } from "@repo/host/acts";
+import { selectAccountId } from "@repo/host/app-state-reads";
 import { BUZZ, buzz } from "@repo/ui-native";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { setStringAsync } from "expo-clipboard";
@@ -36,10 +36,7 @@ export function useAgentSharedPort(agentId: string): SharedPort | undefined {
   const acts = useHostActs();
   const hasPorts = useAgentHasPorts(agentId);
 
-  const { data: accountId } = useQuery({
-    ...appStateQuery,
-    select: (state) => signedInAccountId(state.account),
-  });
+  const { data: accountId } = useQuery({ ...appStateQuery, select: selectAccountId });
 
   const { data: linked } = useQuery({
     queryKey: [QUERY_ROOT.SHARED, accountId, agentId],
@@ -91,10 +88,7 @@ export function useAgentPorts(agentId: string): AgentPorts {
   const queue = useRef<Promise<void>>(Promise.resolve());
   const newest = useRef(0);
 
-  const { data: accountId } = useQuery({
-    ...appStateQuery,
-    select: (state) => signedInAccountId(state.account),
-  });
+  const { data: accountId } = useQuery({ ...appStateQuery, select: selectAccountId });
 
   const sharedKey = [QUERY_ROOT.SHARED, accountId, agentId];
 

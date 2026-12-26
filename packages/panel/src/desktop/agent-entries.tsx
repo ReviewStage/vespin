@@ -1,6 +1,6 @@
 import type { AgentSummary } from "@repo/features/agent-wire";
-import type { EditReader } from "@repo/ui/actor-model";
 import { agentTab, sameTab } from "@repo/ui/tab-strip-model";
+import type { EditReader } from "../actor-model.js";
 import { agentSummaryEnd } from "../tasks/agent-menu-row.js";
 import { agentName } from "../tasks/agent-model.js";
 import { agentCardReading } from "../tasks/agent-ref.js";

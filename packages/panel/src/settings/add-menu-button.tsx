@@ -1,3 +1,4 @@
+import { ROW_SEARCH } from "@repo/features/search-score";
 import {
   BUTTON_VARIANT,
   Button,
@@ -64,6 +65,7 @@ export function AddMenuButton({
       </Button>
       {drawn.mounted ? (
         <SearchableMenu
+          search={ROW_SEARCH}
           leaving={drawn.leaving}
           ref={drawn.ref}
           id={menuId}

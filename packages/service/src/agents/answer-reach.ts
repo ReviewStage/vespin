@@ -2,9 +2,7 @@ import { Database, type DatabaseServices, type StoreFailure } from "@repo/databa
 import { memberDb, scopedDb } from "@repo/database/core/scoped-db";
 import { type Agent, readChosenIdHolder } from "@repo/database/models/agent-store";
 import {
-  AGENT_IS_PRIVATE,
   AGENT_PRIVATE_MANAGER_ID,
-  TASK_IS_PRIVATE,
   TASK_PRIVATE_MANAGER_ID,
 } from "@repo/database/models/workspace-store";
 import { agentTable } from "@repo/database/schemas/agent";
@@ -18,16 +16,15 @@ import { Effect, Option } from "effect";
 
 export type AgentViewer = typeof Viewer.cases.Agent.Type;
 
-interface PrivateStanding {
-  readonly isPrivate: boolean;
-  readonly privateManagerId: string | null;
-}
+type ManagerId = string | null;
 
 export const PUBLIC_READ_ONLY =
   "Not done: you work for a private Manager, which reads public agents, tasks, and automations but changes, starts, and messages none.";
 
-export function onPrivateSide(agent: Pick<Agent, "isPrivate" | "managerRole">): boolean {
-  return agent.isPrivate && agent.managerRole !== MANAGER_ROLE.CHIEF_OF_STAFF;
+type Opened = Pick<Agent, "id" | "managerRole" | "privateManagerId">;
+
+function openedBy(agent: Opened): ManagerId {
+  return agent.managerRole === MANAGER_ROLE.CHIEF_OF_STAFF ? agent.id : agent.privateManagerId;
 }
 
 function tokenRepository({ githubAccess, userId, repository }: Agent) {
@@ -46,7 +43,6 @@ export function agentViewer(agent: Agent): AgentViewer {
     side: {
       soleReader: isChief ? agent.userId : null,
       seesPrivate: isChief,
-      onPrivateSide: onPrivateSide(agent),
       privateManagerId: agent.privateManagerId,
     },
   });
@@ -58,45 +54,31 @@ export function viewerOf(agent: Agent | undefined): AgentViewer | undefined {
 
 export const viewerDb = (viewer: Viewer) => Effect.map(Database, (db) => scopedDb(db).for(viewer));
 
-function sharesSide({ side }: AgentViewer, row: PrivateStanding): boolean {
-  return row.privateManagerId !== null && row.privateManagerId === side.privateManagerId;
-}
-
-function admitsPrivate(viewer: AgentViewer, row: PrivateStanding): boolean {
-  return viewer.side.seesPrivate || sharesSide(viewer, row);
-}
-
-export function seesSide(viewer: AgentViewer | undefined, row: PrivateStanding): boolean {
-  return viewer === undefined || !row.isPrivate || admitsPrivate(viewer, row);
+export function readsUnder(viewer: AgentViewer | undefined, managerId: ManagerId): boolean {
+  return managerId === null || writesUnder(viewer, managerId);
 }
 
 export function sharedAbroad(viewer: AgentViewer): AgentViewer {
   return { ...viewer, side: { ...viewer.side, seesPrivate: false } };
 }
 
-export function writesSide(viewer: AgentViewer | undefined, row: PrivateStanding): boolean {
-  if (viewer === undefined) return true;
-
-  if (viewer.side.onPrivateSide) return sharesSide(viewer, row);
-
-  return !row.isPrivate || viewer.side.seesPrivate;
+export function writesUnder(viewer: AgentViewer | undefined, managerId: ManagerId): boolean {
+  return (
+    viewer === undefined || viewer.side.seesPrivate || managerId === viewer.side.privateManagerId
+  );
 }
 
-export function writesAgent(
-  viewer: AgentViewer | undefined,
-  agent: Pick<Agent, "id" | "isPrivate" | "privateManagerId">,
-): boolean {
-  return agent.id === viewer?.agentId || writesSide(viewer, agent);
+export function writesAgent(viewer: AgentViewer | undefined, agent: Opened): boolean {
+  return agent.id === viewer?.agentId || writesUnder(viewer, openedBy(agent));
 }
 
 export function privateToAnother(
   viewer: AgentViewer | undefined,
-  agent: Pick<Agent, "id" | "taskId" | "isPrivate" | "privateManagerId">,
+  agent: Opened & Pick<Agent, "taskId">,
 ): boolean {
   return (
     viewer !== undefined &&
-    agent.isPrivate &&
-    !admitsPrivate(viewer, agent) &&
+    !readsUnder(viewer, openedBy(agent)) &&
     agent.id !== viewer.agentId &&
     (agent.taskId === null || agent.taskId !== viewer.scope.taskId)
   );
@@ -115,35 +97,33 @@ function heldByOwn(viewer: AgentViewer, { taskId, agentId }: HeldBy): boolean {
   return taskId === null ? agentId === viewer.agentId : taskId === viewer.scope.taskId;
 }
 
-const holderStanding = (userId: string, { taskId, agentId }: HeldBy) =>
+const holderOpenedBy = (userId: string, { taskId, agentId }: HeldBy) =>
   Effect.gen(function* () {
     const db = yield* memberDb(userId);
 
-    const taskStanding = (id: string) =>
+    const taskOpenedBy = (id: string) =>
       Effect.map(
-        db.selectTasks(
-          { isPrivate: TASK_IS_PRIVATE, privateManagerId: TASK_PRIVATE_MANAGER_ID },
-          eq(task.id, id),
-        ),
-        ([standing]): PrivateStanding | undefined => standing,
+        db.selectTasks({ managerId: TASK_PRIVATE_MANAGER_ID }, eq(task.id, id)),
+        ([row]) => row?.managerId,
       );
 
-    if (taskId !== null) return yield* taskStanding(taskId);
+    if (taskId !== null) return yield* taskOpenedBy(taskId);
 
-    if (agentId === null) return { isPrivate: false, privateManagerId: null };
+    if (agentId === null) return null;
 
     const [holder] = yield* db.selectAgents(
       {
+        id: agentTable.id,
         taskId: agentTable.taskId,
-        isPrivate: AGENT_IS_PRIVATE,
+        managerRole: agentTable.managerRole,
         privateManagerId: AGENT_PRIVATE_MANAGER_ID,
       },
       eq(agentTable.id, agentId),
     );
 
-    if (holder === undefined || holder.taskId === null) return holder;
+    if (holder === undefined) return undefined;
 
-    return (yield* taskStanding(holder.taskId)) === undefined ? undefined : holder;
+    return holder.taskId === null ? openedBy(holder) : yield* taskOpenedBy(holder.taskId);
   });
 
 export const holderRefusal = (
@@ -154,10 +134,10 @@ export const holderRefusal = (
 ): Effect.Effect<string | undefined, StoreFailure, DatabaseServices> => {
   if (viewer === undefined || heldByOwn(viewer, held)) return Effect.succeed(undefined);
 
-  return Effect.map(holderStanding(viewer.userId, held), (standing) => {
-    if (standing === undefined || !seesSide(viewer, standing)) return hidden;
+  return Effect.map(holderOpenedBy(viewer.userId, held), (managerId) => {
+    if (managerId === undefined || !readsUnder(viewer, managerId)) return hidden;
 
-    return use === SIDE_USE.READ || writesSide(viewer, standing) ? undefined : PUBLIC_READ_ONLY;
+    return use === SIDE_USE.READ || writesUnder(viewer, managerId) ? undefined : PUBLIC_READ_ONLY;
   });
 };
 

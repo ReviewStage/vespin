@@ -8,7 +8,7 @@ import { jsonResponse, recordingHttpClient } from "@repo/wire/testing";
 import { Effect, Fiber, Redacted } from "effect";
 import { TestClock } from "effect/testing";
 import { describe, expect } from "vitest";
-import { checkProviderKey } from "./provider-key-check.js";
+import { type ProviderKeyChecked, validateProviderApiKey } from "./provider-key-check.js";
 
 const KEY = "test-key-0000000000000000000000000000abcd";
 
@@ -19,7 +19,7 @@ const checked = (provider: ProviderKeyProvider, respond: () => Response | Promis
 
   return {
     requests: client.requests,
-    check: checkProviderKey(provider, Redacted.make(KEY)).pipe(Effect.provide(client.layer)),
+    check: validateProviderApiKey(provider, Redacted.make(KEY)).pipe(Effect.provide(client.layer)),
   };
 };
 
@@ -42,7 +42,25 @@ const scopeMissing = {
   },
 };
 
-describe.each([
+const anthropicError = (type: string, message: string) => ({
+  type: "error",
+  error: { type, message, details: { error_code: type } },
+});
+
+interface ProviderAnswers {
+  readonly provider: ProviderKeyProvider;
+  readonly url: string;
+  readonly header: string;
+  readonly sent: string;
+  readonly answers: readonly {
+    readonly said: string;
+    readonly status: number;
+    readonly body: Parameters<typeof jsonResponse>[0];
+    readonly reads: ProviderKeyChecked;
+  }[];
+}
+
+describe.each<ProviderAnswers>([
   {
     provider: PROVIDER_KEY_PROVIDER.OPENAI,
     url: "https://api.openai.com/v1/models",
@@ -74,6 +92,53 @@ describe.each([
       },
       { said: "no credential", status: 401, body: {}, reads: INVALID },
       { said: "a refusal", status: 403, body: { error: { message: "Leaked" } }, reads: INVALID },
+      { said: "a rate limit", status: 429, body: {}, reads: {} },
+      { said: "an outage", status: 503, body: {}, reads: {} },
+    ],
+  },
+  {
+    provider: PROVIDER_KEY_PROVIDER.CURSOR,
+    url: "https://api.cursor.com/v1/models",
+    header: "authorization",
+    sent: `Bearer ${KEY}`,
+    answers: [
+      { said: "a model list", status: 200, body: { items: [] }, reads: {} },
+      { said: "a wrong key", status: 401, body: {}, reads: INVALID },
+      {
+        said: "an account without the API",
+        status: 403,
+        body: { error: { code: "feature_unavailable", message: "Not available." } },
+        reads: {},
+      },
+      {
+        said: "a free plan",
+        status: 403,
+        body: { error: { code: "plan_required", message: "Please upgrade to Pro." } },
+        reads: { refused: PROVIDER_KEY_STATUS.INELIGIBLE },
+      },
+      { said: "an outage", status: 503, body: {}, reads: {} },
+    ],
+  },
+  {
+    provider: PROVIDER_KEY_PROVIDER.ANTHROPIC,
+    url: "https://api.anthropic.com/v1/models",
+    header: "x-api-key",
+    sent: KEY,
+    answers: [
+      { said: "a model list", status: 200, body: { data: [] }, reads: {} },
+      {
+        said: "a wrong key",
+        status: 401,
+        body: anthropicError("authentication_error", "invalid x-api-key"),
+        reads: INVALID,
+      },
+      {
+        said: "a key without permission",
+        status: 403,
+        body: anthropicError("permission_error", "Your API key does not have permission."),
+        reads: INVALID,
+      },
+      { said: "a 403 that names no key error", status: 403, body: {}, reads: {} },
       { said: "a rate limit", status: 429, body: {}, reads: {} },
       { said: "an outage", status: 503, body: {}, reads: {} },
     ],

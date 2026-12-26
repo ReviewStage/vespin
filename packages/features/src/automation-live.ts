@@ -25,15 +25,7 @@ import {
   automationTriggerReadSchema,
 } from "./automation-wire.js";
 import { refuses } from "./contract/base.js";
-import {
-  LIVE_MODE,
-  LIVE_PARAM,
-  type LiveReadAnswer,
-  liveRead,
-  liveRows,
-  ORDER,
-  orderedLiveRows,
-} from "./live-read.js";
+import { LIVE_MODE, LIVE_PARAM, liveRead, liveRows, ORDER, orderedLiveRows } from "./live-read.js";
 import { LIVE_READ, LIVE_USER_QUERY } from "./live-wire.js";
 import { automationWebhookPath, HOSTED_SERVICE_PATH } from "./service-paths.js";
 import { countedNumber, HOSTED_API_ERROR } from "./service-wire.js";
@@ -94,7 +86,6 @@ const automationLiveRowSchema = EffectSchema.Struct({
   targetKind: literalsReadingUnknown(Object.values(AUTOMATION_TARGET), AUTOMATION_TARGET.NEW_AGENT),
   targetAgentId: EffectSchema.NullOr(EffectSchema.String),
   archiveSuccessful: EffectSchema.Boolean,
-  slackDelivery: EffectSchema.optionalKey(EffectSchema.Boolean),
   preset: EffectSchema.NullOr(EffectSchema.String),
   runsOnMachine: EffectSchema.optionalKey(EffectSchema.NullOr(EffectSchema.String)),
   runsOnDeviceId: EffectSchema.optionalKey(EffectSchema.NullOr(EffectSchema.String)),
@@ -157,8 +148,6 @@ export const AUTOMATION_RUNS_READ = liveRead({
   parts: { runs: liveRows({ row: runLiveRowSchema, key: "id", order: LATEST_FIRED }) },
   refuses: refuses(HOSTED_API_ERROR.NOT_FOUND),
 });
-
-export type AutomationRunsLiveAnswer = LiveReadAnswer<typeof AUTOMATION_RUNS_READ>;
 
 export type AutomationsLiveRows = typeof AUTOMATIONS_READ.rows.Type;
 

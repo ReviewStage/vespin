@@ -6,7 +6,11 @@ import { BUTTON_SIZE, BUTTON_VARIANT, Button } from "../button/button.js";
 import { CHIP_LOOK, CHIP_SIZE, ChipName, StaticChip } from "../chip/chip.js";
 import { CODE_CARD_TITLE, CodeCard } from "../code-card/code-card.js";
 import { OneLine } from "../one-line/one-line.js";
-import { RepositoryCard, RepositoryPicture } from "../repository/repository.js";
+import {
+  RepositoryCard,
+  RepositoryPicture,
+  type RepositoryPictures,
+} from "../repository/repository.js";
 import { TEXT_ELEMENT, TEXT_TONE, Text } from "../text/text.js";
 import { TEXT_VARIANT } from "../text/text-role.js";
 import { Tooltip } from "../tooltip/hint.js";
@@ -51,7 +55,7 @@ export function SetupRepositoryChip({
   pictures,
 }: {
   repository: string;
-  pictures: boolean;
+  pictures: RepositoryPictures;
 }): React.JSX.Element {
   return (
     <Tooltip

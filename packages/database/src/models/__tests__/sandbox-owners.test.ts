@@ -2,12 +2,12 @@ import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { it } from "@effect/vitest";
 import { eq } from "drizzle-orm";
-import { Effect, Option } from "effect";
+import { Effect } from "effect";
 import { Database } from "../../core/query.js";
 import { agentTable } from "../../schemas/agent.js";
 import { user } from "../../schemas/auth.js";
 import { getTestDB, openAgentOnOwnTask, openWorkspace } from "../../testing/index.js";
-import { recordSandboxOwner, sandboxOwner, seedBuildersSince } from "../sandbox-owners.js";
+import { recordSandboxOwner, sandboxOwnersNamed, seedBuildersSince } from "../sandbox-owners.js";
 
 const FIRST = new Date("2026-11-15T12:00:00Z");
 const LATER = new Date("2026-11-15T13:00:00Z");
@@ -32,8 +32,8 @@ it.layer(getTestDB())("a sandbox's owner", (it) => {
       yield* recordSandboxOwner({ ...first, organizationId: globex, createdAt: LATER });
 
       assert.deepEqual(
-        yield* sandboxOwner(sandboxName),
-        Option.some({ ...first, createdAt: FIRST }),
+        yield* sandboxOwnersNamed([sandboxName]),
+        new Map([[sandboxName, { ...first, createdAt: FIRST }]]),
       );
     }),
   );
@@ -58,7 +58,7 @@ it.layer(getTestDB())("a sandbox's owner", (it) => {
         db.delete(agentTable).where(eq(agentTable.id, agentId)),
       );
 
-      assert.deepEqual(yield* sandboxOwner(sandboxName), Option.some(record));
+      assert.deepEqual(yield* sandboxOwnersNamed([sandboxName]), new Map([[sandboxName, record]]));
     }),
   );
 

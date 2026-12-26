@@ -1,4 +1,3 @@
-import { GLYPH_STATE, GLYPH_STATE_WORDS } from "@repo/features/glyph-state";
 import type { ComponentPropsWithRef, ReactNode } from "react";
 import { GLYPH, HammerIcon, OctagonMinusIcon, PencilLineIcon } from "../../icons/icons.js";
 
@@ -27,6 +26,8 @@ export const DRAFT_WORD = "Draft";
 export const DEVELOPER_WORD = "Developer";
 
 export const PRIVATE_WORD = "Private";
+
+const FAILED_WORD = "Failed";
 
 const NOT_DELIVERED_WORDS = "Not delivered";
 
@@ -62,7 +63,7 @@ export function FailedMark(anchor: MarkAnchor): React.JSX.Element {
     <RowMark
       {...anchor}
       kind={ROW_MARK.FAILED}
-      label={GLYPH_STATE_WORDS[GLYPH_STATE.FAILED]}
+      label={FAILED_WORD}
       glyph={<GLYPH.FAILED aria-hidden="true" />}
     />
   );

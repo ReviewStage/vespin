@@ -1,5 +1,7 @@
-import { SHOW_LESS_WORDS, SHOW_MORE_WORDS } from "@repo/features/words";
+import { SHOW_LESS } from "../../action-words.js";
 import { TEXT_BUTTON_TONE, TextButton } from "../text-button/text-button.js";
+
+const SHOW_MORE = "Show more";
 
 export function WordsFold({
   folded,
@@ -18,7 +20,7 @@ export function WordsFold({
         aria-controls={controls}
         onClick={onToggle}
       >
-        {folded ? SHOW_MORE_WORDS : SHOW_LESS_WORDS}
+        {folded ? SHOW_MORE : SHOW_LESS}
       </TextButton>
     </span>
   );

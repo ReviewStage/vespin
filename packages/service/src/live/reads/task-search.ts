@@ -1,5 +1,6 @@
 import { queryBuilder } from "@repo/database/core/query";
 import { memberQueries } from "@repo/database/core/scoped-db";
+import { containing } from "@repo/database/models/agent-store";
 import { agentTable } from "@repo/database/schemas/agent";
 import { task } from "@repo/database/schemas/task";
 import { TASK_SEARCH_LIMIT, TASK_SEARCH_READ } from "@repo/features/task-list-live";
@@ -9,10 +10,6 @@ import { readerAndWorkspaceTopics } from "../../sync/reader-topics.js";
 import { bindLiveRead } from "../live-read-binding.js";
 import { LIVE_SCOPE } from "../live-scope.js";
 import { agentsStatement, TASK_LIST_READS, tasksStatement } from "./task-list-statements.js";
-
-function containing(word: string): string {
-  return `%${word.replace(/[\\%_]/gu, (special) => `\\${special}`)}%`;
-}
 
 function wordsOf(query: string): readonly string[] {
   return query.trim().split(/\s+/u).filter(Boolean);

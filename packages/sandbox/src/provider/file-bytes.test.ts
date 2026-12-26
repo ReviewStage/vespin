@@ -12,7 +12,7 @@ import { dirname, join, resolve } from "node:path";
 import { it } from "@effect/vitest";
 import { temporaryDirectory } from "@repo/wire/testing";
 import { type CommandResult, defineProvider, type RunCommandOptions } from "computesdk";
-import { Effect, Exit } from "effect";
+import { Effect } from "effect";
 import { expect, type TestContext } from "vitest";
 import { computeSandbox } from "../compute-sandbox.js";
 import { SandboxUnavailable } from "../vocabulary.js";
@@ -253,13 +253,9 @@ it.effect(
         const target = join(root, "cut.bin");
         writeFileSync(target, patternedBytes(100_000));
 
-        const outcome = yield* Effect.exit(service.readFile(opened, target, 1024 * 1024));
+        const outcome = yield* Effect.flip(service.readFile(opened, target, 1024 * 1024));
 
-        expect(
-          Exit.isFailure(outcome) &&
-            outcome.cause.reasons[0]?._tag === "Fail" &&
-            outcome.cause.reasons[0].error instanceof SandboxUnavailable,
-        ).toBe(true);
+        expect(outcome).toBeInstanceOf(SandboxUnavailable);
       }
     }),
 );
@@ -341,9 +337,8 @@ it.effect(
       expect(yield* service.readFile(opened, missing, 128)).toBeUndefined();
       expect(yield* service.readFile(opened, missing, 0)).toBeUndefined();
 
-      const dirExit = yield* Effect.exit(service.readFile(opened, root, 128));
-      expect(Exit.isFailure(dirExit)).toBe(true);
-      expect(Exit.isFailure(dirExit) && dirExit.cause.reasons[0]?._tag === "Fail").toBe(true);
+      const dirExit = yield* Effect.flip(service.readFile(opened, root, 128));
+      expect(dirExit).toBeInstanceOf(SandboxUnavailable);
 
       if (process.getuid?.() !== 0) {
         const lockedDir = join(root, "locked");
@@ -356,13 +351,8 @@ it.effect(
           chmodSync(lockedDir, 0o700);
         });
 
-        const deniedExit = yield* Effect.exit(service.readFile(opened, insideLocked, 128));
-        expect(Exit.isFailure(deniedExit)).toBe(true);
-        expect(
-          Exit.isFailure(deniedExit) &&
-            deniedExit.cause.reasons[0]?._tag === "Fail" &&
-            deniedExit.cause.reasons[0].error instanceof SandboxUnavailable,
-        ).toBe(true);
+        const deniedExit = yield* Effect.flip(service.readFile(opened, insideLocked, 128));
+        expect(deniedExit).toBeInstanceOf(SandboxUnavailable);
       }
     }),
 );
@@ -381,14 +371,9 @@ it.effect("fails when the base64 encoder fails instead of returning partial byte
     const target = join(root, "sample.txt");
     writeFileSync(target, "hello world");
 
-    const outcome = yield* Effect.exit(service.readFile(opened, target, 64));
+    const outcome = yield* Effect.flip(service.readFile(opened, target, 64));
 
-    expect(Exit.isFailure(outcome)).toBe(true);
-    expect(
-      Exit.isFailure(outcome) &&
-        outcome.cause.reasons[0]?._tag === "Fail" &&
-        outcome.cause.reasons[0].error instanceof SandboxUnavailable,
-    ).toBe(true);
+    expect(outcome).toBeInstanceOf(SandboxUnavailable);
   }),
 );
 
@@ -398,20 +383,15 @@ it.effect("removes the staged archive when extraction fails", (context) =>
     const opened = yield* service.create(CREATE_ASK);
     const encoder = new TextEncoder();
 
-    const outcome = yield* Effect.exit(
+    const outcome = yield* Effect.flip(
       service.writeFiles(opened, [
         { path: join(root, "fail.txt"), contents: encoder.encode("data"), mode: 0o644 },
       ]),
     );
 
-    expect(Exit.isFailure(outcome)).toBe(true);
     expect(recorded.writes).toHaveLength(1);
     expect(existsSync(stagedArchive(recorded))).toBe(false);
-    expect(
-      Exit.isFailure(outcome) &&
-        outcome.cause.reasons[0]?._tag === "Fail" &&
-        outcome.cause.reasons[0].error instanceof SandboxUnavailable,
-    ).toBe(true);
+    expect(outcome).toBeInstanceOf(SandboxUnavailable);
   }),
 );
 
@@ -424,20 +404,15 @@ it.effect("removes the staged archive when upload rejects after writing", (conte
     const opened = yield* service.create(CREATE_ASK);
     const encoder = new TextEncoder();
 
-    const outcome = yield* Effect.exit(
+    const outcome = yield* Effect.flip(
       service.writeFiles(opened, [
         { path: join(root, "fail-upload.txt"), contents: encoder.encode("data"), mode: 0o644 },
       ]),
     );
 
-    expect(Exit.isFailure(outcome)).toBe(true);
     expect(recorded.writes).toHaveLength(1);
     expect(existsSync(stagedArchive(recorded))).toBe(false);
-    expect(
-      Exit.isFailure(outcome) &&
-        outcome.cause.reasons[0]?._tag === "Fail" &&
-        outcome.cause.reasons[0].error instanceof SandboxUnavailable,
-    ).toBe(true);
+    expect(outcome).toBeInstanceOf(SandboxUnavailable);
   }),
 );
 

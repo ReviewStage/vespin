@@ -5,7 +5,7 @@ import { AGENT_RUNTIME, type AgentRuntime } from "@repo/features/agent-wire";
 import { HARNESS_SPEC } from "@repo/features/harness-spec";
 import { formatCompact, formatCount, formatPercent, formatUsd } from "@repo/features/number-format";
 import { readFailedWords } from "@repo/features/words";
-import { Card, QuietWords, TEXT_TONE, Text } from "@repo/ui";
+import { QuietWords, TEXT_TONE, Text, TrayCard } from "@repo/ui";
 import {
   createDataTableColumnHelper,
   DATA_TABLE_COLUMN_KIND,
@@ -13,21 +13,15 @@ import {
   DataTable,
   DataTableSkeleton,
 } from "@repo/ui/data-table";
-import { adminAgentsQuery, useAdminRead, useAdminSignOut } from "../admin-queries.js";
-import {
-  type AdminRosterChoice,
-  type AdminScreenShell,
-  type AdminWindowChoice,
-  adminReadView,
-} from "../admin-read-view.js";
+import { adminAgentsQuery, useAdminRead } from "../admin-queries.js";
+import type { AdminRosterChoice, AdminScreenShell, AdminWindowChoice } from "../admin-read-view.js";
 import { AGENT_FAILURES_SERIES, agentFailureRows } from "../charts/agent-failures.js";
 import { BreakdownChart, BreakdownChartSkeleton } from "../charts/breakdown-chart.js";
 import { CHART_PAIR_EVEN } from "../charts/chart-frame.js";
 import { AdminSection, STAT_LAYOUT, StatCards, type StatSpec } from "../charts/stat-card.js";
+import { AdminReadPage } from "../chrome/admin-read-page.js";
 import { AdminViewOptions, windowWords } from "../chrome/controls.js";
 import { PageNote } from "../chrome/notes.js";
-import { AdminPage } from "../chrome/page-header.js";
-import { PageSkeleton } from "../chrome/page-skeleton.js";
 import { reliabilityWindow, windowedReadQuery } from "../routing.js";
 
 const AGENTS_ERROR = readFailedWords("agents");
@@ -216,11 +210,11 @@ function AgentsSections({ read }: { read: AgentsRead | undefined }): React.JSX.E
     return (
       <AdminSection>
         <PageNote>{AGENTS_NOTE}</PageNote>
-        <Card>
+        <TrayCard>
           <Text tone={TEXT_TONE.MUTED}>
             The database did not answer its probe, so no agent run could be counted.
           </Text>
-        </Card>
+        </TrayCard>
       </AdminSection>
     );
   }
@@ -293,8 +287,6 @@ export function AgentsScreen({
   const shownWindow = reliabilityWindow(windowDays);
   const query = windowedReadQuery(hideAdmins, shownWindow);
   const { read, gate } = useAdminRead((reads) => adminAgentsQuery(reads, query));
-  const withdraw = useAdminSignOut(onSignOut);
-  const signOut = () => withdraw.mutate();
 
   const controls = (
     <AdminViewOptions
@@ -306,29 +298,18 @@ export function AgentsScreen({
     />
   );
 
-  return adminReadView({
-    read,
-    gate,
-    email: account?.email,
-    onSignOut: signOut,
-    failure: AGENTS_ERROR,
-    loading: () =>
-      frame(
-        <PageSkeleton title="Agents" note={windowWords(shownWindow)} controls={controls}>
-          <AgentsSections read={undefined} />
-        </PageSkeleton>,
-      ),
-    failed: (error) =>
-      frame(
-        <AdminPage title="Agents" note={windowWords(shownWindow)} controls={controls}>
-          {error}
-        </AdminPage>,
-      ),
-    ready: (data, refreshed) =>
-      frame(
-        <AdminPage title="Agents" note={windowWords(shownWindow)} controls={controls}>
-          {refreshed(<AgentsSections read={data} />)}
-        </AdminPage>,
-      ),
-  });
+  return (
+    <AdminReadPage
+      read={read}
+      gate={gate}
+      failure={AGENTS_ERROR}
+      title="Agents"
+      note={windowWords(shownWindow)}
+      controls={controls}
+      account={account}
+      onSignOut={onSignOut}
+      frame={frame}
+      sections={(data) => <AgentsSections read={data} />}
+    />
+  );
 }

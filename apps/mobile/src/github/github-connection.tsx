@@ -94,16 +94,6 @@ export function GitHubPageRow({ workspaceId }: { readonly workspaceId: string })
   );
 }
 
-export function GitHubSection({
-  workspaceId,
-  footer,
-}: {
-  readonly workspaceId: string;
-  readonly footer?: string | undefined;
-}) {
-  return <GitHubSetupSection workspaceId={workspaceId} footer={footer} />;
-}
-
 function HeldElsewhereSections({ workspaceId }: { readonly workspaceId: string }) {
   const { data: workspaces = [] } = useQuery({ ...appStateQuery, select: selectWorkspaces });
 
@@ -118,12 +108,12 @@ function HeldElsewhereSections({ workspaceId }: { readonly workspaceId: string }
   });
 }
 
-function GitHubSetupSection({
+export function GitHubSection({
   workspaceId,
   footer,
 }: {
   readonly workspaceId: string;
-  readonly footer: string | undefined;
+  readonly footer?: string | undefined;
 }) {
   const { repositories, install, opening, refusal } = useGitHubConnection(workspaceId);
   const { listed, read, failed, retry } = repositories;
