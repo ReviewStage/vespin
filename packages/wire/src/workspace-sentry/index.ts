@@ -4,7 +4,6 @@ export { WORKSPACE_SENTRY_PATH } from "./paths.js";
 
 export {
   type WorkspaceSentry,
-  type WorkspaceSentryInstallation,
   workspaceSentryAnswerSchema,
   workspaceSentryDisconnectRequestSchema,
   workspaceSentryRequestSchema,

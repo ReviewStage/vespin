@@ -1,19 +1,11 @@
 import { AGENT_KIND, type AgentSummary } from "@repo/features/agent-wire";
 import { FAILURE_SURFACE } from "@repo/features/shown-failure";
 import { deleteAgentWords, type TasksOpened } from "@repo/features/tasks-model";
-import {
-  CONFIRM_LOSS,
-  ConfirmDialog,
-  type DialogQuestion,
-  nextRowOrHead,
-  useConfirmDialog,
-} from "@repo/ui";
+import { CONFIRM_LOSS, ConfirmDialog, type DialogQuestion, nextRowOrHead } from "@repo/ui";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 import { commandAction, PANEL_COMMAND } from "../command-items.js";
-import { ANSWER_ACCEPTED, useConfirmAct } from "../confirm-act.js";
-import { confirmFailure } from "../failure-report.js";
-import { useRefusalToast } from "../settings/instant-writes.js";
+import { useConfirmAtOnce } from "../confirm-act.js";
 import { SHORTCUT_SUBJECT, shortcutSubject } from "../shortcut-target.js";
 import { agentName } from "../tasks/agent-model.js";
 import type { AgentsControl } from "../tasks/use-agents.js";
@@ -50,10 +42,8 @@ export function useAgentDelete(
   const { shown, onDeleted } = input;
 
   const deleting = useMutation(agents.deleteAgent);
-  const refusalToast = useRefusalToast(FAILURE_SURFACE.AGENT_DELETE, { agentId: agent.id });
 
-  const confirmAct = useConfirmAct(
-    deleting,
+  const confirm = useConfirmAtOnce(
     {
       send: () => {
         onDeleted?.();
@@ -61,13 +51,7 @@ export function useAgentDelete(
         return deleting.mutateAsync(agent.id);
       },
     },
-    { answered: (sent) => sent ?? ANSWER_ACCEPTED, said: refusalToast },
-  );
-
-  const confirm = useConfirmDialog(
-    confirmAct,
-    confirmFailure(FAILURE_SURFACE.AGENT_DELETE, { agentId: agent.id }),
-    { surfaceOpen: shown },
+    { surface: FAILURE_SURFACE.AGENT_DELETE, about: { agentId: agent.id }, surfaceOpen: shown },
   );
 
   const client = useQueryClient();
