@@ -1,5 +1,3 @@
-import type { InboxFields } from "@repo/features/inbox-digest";
-import { hasReminder } from "@repo/features/inbox-list-model";
 import {
   REMIND_TIMES,
   REMIND_WORDS,
@@ -39,16 +37,9 @@ type UseRemindResult = {
   readonly removeDue: (on: ReminderTarget) => RowAction;
 };
 
-type ChatThreadReminder = {
-  readonly agentId: string;
-  readonly rootId: string;
-  readonly remindAt: number | undefined;
-  readonly asks: readonly InboxFields[];
-};
-
 type ReminderTarget = {
   readonly itemIds: readonly string[];
-  readonly thread?: ChatThreadReminder | undefined;
+  readonly thread?: { readonly agentId: string; readonly rootId: string } | undefined;
 };
 
 type Held = {
@@ -171,51 +162,6 @@ export function useRemind(): UseRemindResult {
   const acts = useHostActs();
   const write = useWrite();
 
-  const threadSender = useCallback(
-    ({ agentId, rootId, asks }: ChatThreadReminder, messageId?: string) => {
-      const reminded = asks.filter(hasReminder);
-      const on = messageId === undefined ? undefined : { messageId };
-
-      return (until: number | null) => {
-        const clear = () => {
-          if (reminded.length > 0)
-            remindMany(
-              reminded.map((item) => item.id),
-              null,
-            );
-        };
-
-        let putBack = false;
-        clear();
-
-        void write(
-          () =>
-            acts[ACT_KIND.AGENTS_REMIND_THREAD]({
-              agentId,
-              thread: rootId,
-              until,
-              ...(until === null ? undefined : on),
-            }),
-          {
-            refused: (answer) => ("failure" in answer ? REMIND_REFUSED : undefined),
-            retry: true,
-            subject: { kind: WRITE_SUBJECT.THREAD_REMINDER, id: rootId },
-            done: () => {
-              if (putBack) clear();
-              putBack = false;
-            },
-          },
-        ).then((went) => {
-          if (went || reminded.length === 0) return;
-          putBack = true;
-
-          for (const item of reminded) remind(item.id, item.remindAt ?? null, item.remindMessageId);
-        });
-      };
-    },
-    [acts, write, remind, remindMany],
-  );
-
   const removeDue = useCallback(
     (on: ReminderTarget): RowAction => ({
       label: REMIND_WORDS.REMOVE,
@@ -223,7 +169,22 @@ export function useRemind(): UseRemindResult {
       symbol: GLYPH.INBOX,
       tone: ROW_ACTION_TONE.NEUTRAL,
       onPress: () => {
-        if (on.thread !== undefined) threadSender({ ...on.thread, asks: [] })(null);
+        const { thread } = on;
+
+        if (thread !== undefined)
+          void write(
+            () =>
+              acts[ACT_KIND.AGENTS_REMIND_THREAD]({
+                agentId: thread.agentId,
+                thread: thread.rootId,
+                until: null,
+              }),
+            {
+              refused: (answer) => ("failure" in answer ? REMIND_REFUSED : undefined),
+              retry: true,
+              subject: { kind: WRITE_SUBJECT.THREAD_REMINDER, id: thread.rootId },
+            },
+          );
 
         const [only] = on.itemIds;
 
@@ -231,7 +192,7 @@ export function useRemind(): UseRemindResult {
         else if (on.itemIds.length > 1) remindMany(on.itemIds, null);
       },
     }),
-    [remind, remindMany, threadSender],
+    [acts, write, remind, remindMany],
   );
 
   return { removeDue };

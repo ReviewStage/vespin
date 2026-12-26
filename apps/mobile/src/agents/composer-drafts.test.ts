@@ -21,7 +21,7 @@ import {
 } from "./composer-drafts.js";
 
 it("opens the next account's composers empty after the last account signs out", () => {
-  const draft = { words: "Ship it once CI is green", laidFor: undefined };
+  const draft = { words: "Ship it once CI is green" };
 
   followDraftsAccount(true);
   keepDraft("agent-a", undefined, draft);
@@ -50,8 +50,8 @@ it("opens the next account's composers empty after the last account signs out", 
 
 it("lists local agent and thread drafts until each is deleted or sent, emptying an open box on delete", () => {
   followDraftsAccount(true);
-  keepDraft("agent-c", undefined, { words: "Check metrics", laidFor: undefined });
-  keepDraft("manager-c", "thread-1", { words: "Follow up on deploy", laidFor: undefined });
+  keepDraft("agent-c", undefined, { words: "Check metrics" });
+  keepDraft("manager-c", "thread-1", { words: "Follow up on deploy" });
 
   const listed = localAgentDrafts().map((d) => [d.placeKey, d.text]);
   expect(listed).toEqual([
@@ -79,7 +79,7 @@ it("lists local agent and thread drafts until each is deleted or sent, emptying 
 
 it("holds a thread ask's picks beside the thread's words as one draft, gone with a send", () => {
   followDraftsAccount(true);
-  keepDraft("manager-f", "thread-1", { words: "Ship it Friday", laidFor: undefined });
+  keepDraft("manager-f", "thread-1", { words: "Ship it Friday" });
   keepPicks("manager-f", "thread-1", {
     picks: { choices: ["Friday"], values: [] },
     revision: 2,
@@ -114,7 +114,7 @@ it("holds a thread ask's picks beside the thread's words as one draft, gone with
 
 it("opens a thread's ask box on its kept picks only while the ask stands open at their revision", () => {
   followDraftsAccount(true);
-  keepDraft("manager-h", "thread-1", { words: "Ship it", laidFor: undefined });
+  keepDraft("manager-h", "thread-1", { words: "Ship it" });
   keepPicks("manager-h", "thread-1", { picks: { choices: ["Friday"], values: [] }, revision: 1 });
 
   expect(standingPicks("manager-h", "thread-1", { status: INBOX_STATUS.OPEN, revision: 2 })).toBe(
@@ -133,7 +133,7 @@ it("opens a thread's ask box on its kept picks only while the ask stands open at
 
 it("lets a thread's picks go once no ask in the thread stands open at their revision, keeping its words", () => {
   followDraftsAccount(true);
-  keepDraft("manager-g", "thread-1", { words: "Ship it", laidFor: undefined });
+  keepDraft("manager-g", "thread-1", { words: "Ship it" });
   keepPicks("manager-g", "thread-1", { picks: { choices: ["Friday"], values: [] }, revision: 2 });
 
   const asked = { agentId: "manager-g", chatThread: "thread-1", revision: 2 };
@@ -152,14 +152,14 @@ it("lets a thread's picks go once no ask in the thread stands open at their revi
 
 it("keeps the drafted agents unchanged while typing, so a drafts count isn't redrawn per keystroke", () => {
   followDraftsAccount(true);
-  keepDraft("agent-e", undefined, { words: "S", laidFor: undefined });
+  keepDraft("agent-e", undefined, { words: "S" });
   const drafting = localDraftAgents();
 
-  keepDraft("agent-e", undefined, { words: "Sh", laidFor: undefined });
-  keepDraft("agent-e", undefined, { words: "Ship", laidFor: undefined });
+  keepDraft("agent-e", undefined, { words: "Sh" });
+  keepDraft("agent-e", undefined, { words: "Ship" });
   expect(localDraftAgents()).toBe(drafting);
 
-  keepDraft("manager-e", "thread-1", { words: "Follow up", laidFor: undefined });
+  keepDraft("manager-e", "thread-1", { words: "Follow up" });
   expect([...localDraftAgents()]).toEqual(["agent-e", "manager-e"]);
 
   discardAgentDraft("agent-e", undefined);
@@ -223,9 +223,9 @@ it("restores a draft's words, picks, pictures, and time after a relaunch, keeps 
   keepOn(device);
 
   const file = { name: "Picture 1", mediaType: "image/png", data: "iVBORw0KGgo=" } as const;
-  keepDraft("agent-e", undefined, { words: "Ship", laidFor: undefined });
-  keepDraft("agent-e", undefined, { words: "Ship it", laidFor: undefined });
-  keepDraft("manager-e", "thread-e", { words: "Like this [Picture 1] ", laidFor: undefined });
+  keepDraft("agent-e", undefined, { words: "Ship" });
+  keepDraft("agent-e", undefined, { words: "Ship it" });
+  keepDraft("manager-e", "thread-e", { words: "Like this [Picture 1] " });
   keepPictures("manager-e", "thread-e", [{ id: "picture-e", file }]);
   keepPicks("manager-e", "thread-e", { picks: { choices: ["Friday"], values: [] }, revision: 2 });
   const before = localAgentDrafts();
@@ -256,7 +256,7 @@ it("forgets the drafts kept on the device when the account signs out", () => {
   const device = deviceInMemory();
   keepOn(device);
 
-  keepDraft("agent-f", undefined, { words: "Like this [Picture 1] ", laidFor: undefined });
+  keepDraft("agent-f", undefined, { words: "Like this [Picture 1] " });
   keepPictures("agent-f", undefined, [
     { id: "picture-f", file: { name: "Picture 1", mediaType: "image/png", data: "iVBORw0KGgo=" } },
   ]);
