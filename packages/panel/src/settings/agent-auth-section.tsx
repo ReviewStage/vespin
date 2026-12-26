@@ -102,7 +102,6 @@ import {
   SettingsRowMeter,
   type SettingsRowSkeletonLayout,
   SettingsRowStateLine,
-  SettingsRowUsage,
   SettingsSection,
   SettingsSectionsSkeleton,
   Stack,
@@ -113,7 +112,6 @@ import {
   Text,
   TextField,
   Tooltip,
-  type UsageMeterRow,
   useConfirmDialog,
   useMenu,
   useMinute,
@@ -139,6 +137,7 @@ import { renameWrite } from "../rename-write.js";
 import { ResetCreditCard, useResetCreditOffer } from "../reset-credit.js";
 import { useOpenLink } from "../tasks/use-open-link.js";
 import { useWorkingToast } from "../toast.js";
+import { SettingsRowUsage, type UsageMeterRow } from "../usage-meters.js";
 import { useAnnounceShown } from "../use-announce-shown.js";
 import { selectWorkspaces, useAppStateSlice } from "../use-app-state.js";
 import {
@@ -236,21 +235,6 @@ const KEY_REMOVE_REFUSED: ActionResult = {
   reason: WORDS.DELETE_KEY_FAILED,
 };
 
-const PLAN_DISCONNECT = {
-  [PROVIDER_KEY_PROVIDER.ANTHROPIC]: {
-    ...PLAN_DISCONNECT_WORDS[PROVIDER_KEY_PROVIDER.ANTHROPIC],
-    loss: CONFIRM_LOSS.IRREVERSIBLE,
-  },
-  [PROVIDER_KEY_PROVIDER.OPENAI]: {
-    ...PLAN_DISCONNECT_WORDS[PROVIDER_KEY_PROVIDER.OPENAI],
-    loss: CONFIRM_LOSS.IRREVERSIBLE,
-  },
-  [PROVIDER_KEY_PROVIDER.GOOGLE]: {
-    ...PLAN_DISCONNECT_WORDS[PROVIDER_KEY_PROVIDER.GOOGLE],
-    loss: CONFIRM_LOSS.IRREVERSIBLE,
-  },
-} as const satisfies Record<PlanProvider, DialogQuestion>;
-
 interface PlanLine {
   readonly words?: string;
   readonly ok: boolean;
@@ -283,10 +267,6 @@ function planLine(provider: PlanProvider, plan: SubscriptionKeySummary, now: num
   return { words: planDownWords(provider, plan), ok: false };
 }
 
-function keyRemovalQuestion(provider: SettingsProvider): DialogQuestion {
-  return { ...keyRemovalWords(provider), loss: CONFIRM_LOSS.IRREVERSIBLE };
-}
-
 function State({
   ok,
   block = false,
@@ -316,9 +296,15 @@ function RemovalQuestion({
   question,
 }: {
   confirm: DialogConfirm;
-  question: DialogQuestion;
+  question: Omit<DialogQuestion, "loss">;
 }): React.JSX.Element {
-  return <ConfirmDialog open confirm={confirm} question={{ ...question }} />;
+  return (
+    <ConfirmDialog
+      open
+      confirm={confirm}
+      question={{ ...question, loss: CONFIRM_LOSS.IRREVERSIBLE }}
+    />
+  );
 }
 
 function CredentialMenu({
@@ -1323,7 +1309,7 @@ function PlanRow({
           )
         }
       </SettingsRow>
-      <RemovalQuestion confirm={removal} question={PLAN_DISCONNECT[provider]} />
+      <RemovalQuestion confirm={removal} question={PLAN_DISCONNECT_WORDS[provider]} />
       {offer?.dialog}
       {readsUsage ? stop.dialog : null}
     </>
@@ -1430,7 +1416,7 @@ function KeyRow({
           )
         }
       </SettingsRow>
-      <RemovalQuestion confirm={removal} question={keyRemovalQuestion(provider)} />
+      <RemovalQuestion confirm={removal} question={keyRemovalWords(provider)} />
     </>
   );
 }
@@ -1617,7 +1603,7 @@ function PlanRemoval({
     askedFromStart: true,
   });
 
-  return <RemovalQuestion confirm={removal} question={PLAN_DISCONNECT[provider]} />;
+  return <RemovalQuestion confirm={removal} question={PLAN_DISCONNECT_WORDS[provider]} />;
 }
 
 function KeyRemoval({
@@ -1634,7 +1620,7 @@ function KeyRemoval({
     askedFromStart: true,
   });
 
-  return <RemovalQuestion confirm={removal} question={keyRemovalQuestion(provider)} />;
+  return <RemovalQuestion confirm={removal} question={keyRemovalWords(provider)} />;
 }
 
 function HarnessCredentials({
@@ -2156,9 +2142,7 @@ function WorkspaceKeyRow({
           )
         }
       </SettingsRow>
-      {manages ? (
-        <RemovalQuestion confirm={removal} question={keyRemovalQuestion(provider)} />
-      ) : null}
+      {manages ? <RemovalQuestion confirm={removal} question={keyRemovalWords(provider)} /> : null}
     </>
   );
 }

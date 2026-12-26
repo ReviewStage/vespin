@@ -30,7 +30,6 @@ type DataMarks = { [mark: `data-${string}`]: string | undefined };
 export function NoteLine({
   look = NOTE_LINE_LOOK.CENTERED,
   status = false,
-  fill = false,
   selectable = false,
   glyph,
   children,
@@ -39,7 +38,6 @@ export function NoteLine({
   DataMarks & {
     look?: NoteLineLook;
     status?: boolean;
-    fill?: boolean;
     selectable?: boolean;
     glyph?: ReactNode;
     children: ReactNode;
@@ -49,7 +47,6 @@ export function NoteLine({
       {...props}
       className="ui-note-line"
       data-look={look}
-      data-fill={fill ? "" : undefined}
       data-selectable={selectable ? "" : undefined}
       role={status ? "status" : undefined}
     >

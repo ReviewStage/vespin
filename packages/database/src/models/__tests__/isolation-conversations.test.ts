@@ -352,12 +352,7 @@ it.layer(getTestDB())(
           Effect.map((stored) => stored.map((row) => row.entry)),
         );
 
-      const paged = (
-        userId: string,
-        conversationId: string,
-        key: typeof MAIN | typeof SUBAGENT,
-        options: { readonly fromLatestCompaction?: boolean } = {},
-      ) =>
+      const paged = (userId: string, conversationId: string, key: typeof MAIN | typeof SUBAGENT) =>
         Effect.gen(function* () {
           const pages: Array<ReadonlyArray<unknown>> = [];
           let after: number | null = null;
@@ -368,7 +363,6 @@ it.layer(getTestDB())(
               conversationId,
               key,
               after,
-              options,
             );
 
             pages.push(page.entries.map((row) => row.entry));
@@ -799,7 +793,6 @@ it.layer(getTestDB())(
         role: typeof MESSAGE_ROLE.USER | typeof MESSAGE_ROLE.ASSISTANT,
         turnId: string | null,
         at: number,
-        takenAfterStep: number | null = null,
       ) =>
         Effect.gen(function* () {
           const db = yield* Database;
@@ -814,7 +807,6 @@ it.layer(getTestDB())(
             parts: [{ type: "text", text: `row ${seq}` }],
             placedAt: new Date(at),
             createdAt: new Date(at),
-            takenAfterStep,
           });
 
           return id;
@@ -823,52 +815,33 @@ it.layer(getTestDB())(
       const threeLines = (target: Target) =>
         Effect.gen(function* () {
           const first = yield* turnAt(target, 1_000);
-          const firstLine = yield* rowAt(target, 1, MESSAGE_ROLE.USER, first, 1_000);
+          yield* rowAt(target, 1, MESSAGE_ROLE.USER, first, 1_000);
           yield* rowAt(target, 2, MESSAGE_ROLE.ASSISTANT, first, 1_001);
           const second = yield* turnAt(target, 2_000);
           const secondLine = yield* rowAt(target, 3, MESSAGE_ROLE.USER, second, 2_000);
-          const answer = yield* rowAt(target, 4, MESSAGE_ROLE.ASSISTANT, second, 2_001);
+          yield* rowAt(target, 4, MESSAGE_ROLE.ASSISTANT, second, 2_001);
           yield* rowAt(target, 5, MESSAGE_ROLE.USER, null, 3_000);
 
-          return { first, firstLine, second, secondLine, answer };
+          return secondLine;
         });
 
-      const standing = (target: Target) =>
-        Effect.gen(function* () {
-          const db = yield* Database;
-
-          const rows = yield* db
-            .select({ seq: messages.seq })
-            .from(messages)
-            .where(eq(messages.conversationId, target.conversationId))
-            .orderBy(asc(messages.seq));
-
-          const turnRows = yield* db
-            .select({ id: turns.id, status: turns.status })
-            .from(turns)
-            .where(eq(turns.conversationId, target.conversationId));
-
-          const [conversation] = yield* db
-            .select({
-              journalRevision: conversations.journalRevision,
-              rewoundRevision: conversations.rewoundRevision,
-            })
-            .from(conversations)
-            .where(eq(conversations.id, target.conversationId));
-
-          return {
-            seqs: rows.map((row) => row.seq),
-            turns: turnRows.map((row) => row.id),
-            statuses: turnRows.map((row) => row.status),
-            conversation,
-          };
-        });
+      const seqsOf = (target: Target) =>
+        Effect.map(
+          Database.use((db) =>
+            db
+              .select({ seq: messages.seq })
+              .from(messages)
+              .where(eq(messages.conversationId, target.conversationId))
+              .orderBy(asc(messages.seq)),
+          ),
+          (rows) => rows.map((row) => row.seq),
+        );
 
       it.effect("never cuts another account's conversation", () =>
         Effect.gen(function* () {
           const target = yield* openConversation;
           const stranger = yield* openConversation;
-          const { secondLine } = yield* threeLines(target);
+          const secondLine = yield* threeLines(target);
 
           const refused = yield* rewindConversation(
             { userId: stranger.userId, conversationId: target.conversationId },
@@ -876,25 +849,17 @@ it.layer(getTestDB())(
           );
 
           assert.deepEqual(refused, Result.fail(REWIND_REFUSAL.NOT_FOUND));
-          assert.deepEqual((yield* standing(target)).seqs, [1, 2, 3, 4, 5]);
+          assert.deepEqual(yield* seqsOf(target), [1, 2, 3, 4, 5]);
         }),
       );
     });
 
     describe("a conversation's reader", () => {
-      const openConversation = (userId: string, parentConversationId?: string) =>
+      const openConversation = (userId: string) =>
         Effect.gen(function* () {
           const db = yield* Database;
           const id = randomUUID();
-          yield* db.insert(conversations).values({
-            id,
-            userId,
-            kind:
-              parentConversationId === undefined
-                ? CONVERSATION_KIND.OBSERVED
-                : CONVERSATION_KIND.CHILD,
-            ...(parentConversationId === undefined ? undefined : { parentConversationId }),
-          });
+          yield* db.insert(conversations).values({ id, userId, kind: CONVERSATION_KIND.OBSERVED });
 
           return id;
         });

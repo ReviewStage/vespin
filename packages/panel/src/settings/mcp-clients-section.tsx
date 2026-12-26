@@ -118,18 +118,12 @@ const CONNECT_STEP: Readonly<Record<ConnectAgent, ConnectStep>> = {
   },
 };
 
-const CLIENT_SKELETON_ROWS = 1;
-
 const SECTIONS_SKELETON: readonly SettingsSectionSkeletonLayout[] = [
   {
     headed: true,
     rows: [
       { described: false, controls: [SETTINGS_SKELETON_CONTROL.BUTTON] },
-      ...Array.from({ length: CLIENT_SKELETON_ROWS }, () => ({
-        described: false,
-        controls: [],
-        end: [SETTINGS_SKELETON_CONTROL.MORE],
-      })),
+      { described: false, controls: [], end: [SETTINGS_SKELETON_CONTROL.MORE] },
     ],
   },
 ];

@@ -235,9 +235,9 @@ export function Disclosure({
   if (!framed) return inCard(skin, fold);
 
   return (
-    <Frame look={skin} lead={lead} actions={actions} fill={fill}>
+    <DisclosureFrame look={skin} lead={lead} actions={actions} fill={fill}>
       {fold}
-    </Frame>
+    </DisclosureFrame>
   );
 }
 
@@ -364,7 +364,7 @@ export function pressOnBareGround(event: MouseEvent<HTMLElement>): boolean {
   return own === null || !cell.contains(own);
 }
 
-function Frame({
+export function DisclosureFrame({
   look,
   lead,
   actions,
@@ -405,26 +405,6 @@ function Frame({
         </div>
       )}
     </div>,
-  );
-}
-
-export function DisclosureFrame({
-  lead,
-  actions,
-  fill,
-  onPointerDown,
-  children,
-}: {
-  lead?: ReactNode;
-  actions?: ReactNode;
-  fill?: DisclosureFill;
-  onPointerDown?: ((event: PointerEvent<HTMLElement>) => void) | undefined;
-  children: ReactNode;
-}): React.JSX.Element {
-  return (
-    <Frame lead={lead} actions={actions} fill={fill} onPointerDown={onPointerDown}>
-      {children}
-    </Frame>
   );
 }
 

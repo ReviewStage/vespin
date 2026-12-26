@@ -21,22 +21,14 @@ import {
 } from "@repo/features/origin-trail-model";
 import type { RepositoryPullRequestParams } from "@repo/features/pull-request-view";
 import type { TaskSummary } from "@repo/features/task-wire";
-import {
-  FACTS_LOOK,
-  Fact,
-  Facts,
-  MessageQuoteCard,
-  SlackThreadMark,
-  TIME_LOOK,
-  Time,
-  useMinute,
-} from "@repo/ui";
+import { FACTS_LOOK, Fact, Facts, MessageQuoteCard, TIME_LOOK, Time, useMinute } from "@repo/ui";
 import { ReplayPrivate } from "@repo/ui/session-replay-marks";
 import { samePullRequestAddress } from "@repo/ui/tab-strip-model";
 import { useLiveQuery } from "@tanstack/react-db";
 import { type ReactNode, useCallback, useMemo, useRef, useSyncExternalStore } from "react";
 import { ACTOR_SIZE, ActorRef } from "../actor-ref.js";
 import { useCreator } from "../member-directory.js";
+import { SlackThreadMark } from "../slack-thread.js";
 import {
   useAgentsPending,
   useTaskListCollections,

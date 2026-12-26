@@ -3,14 +3,12 @@ import {
   AVATAR_OUTLINE,
   Badge,
   BUTTON_SIZE,
-  COMMENT_ELEMENT,
   COMMENT_PIN_LOOK,
   Comment,
   CommentPin,
   CommentQuote,
   EditedMark,
   GAP,
-  LAYOUT_ELEMENT,
   MediaCommentSurface,
   MediaCommentThumb,
   MoreButton,
@@ -35,9 +33,8 @@ function Comments(): React.JSX.Element {
     <>
       <CatalogSection id="comment-thread" title="A thread">
         <div className="catalog-frame">
-          <Stack as={LAYOUT_ELEMENT.UL} gap={GAP.BLOCK}>
+          <Stack gap={GAP.BLOCK}>
             <Comment
-              as={COMMENT_ELEMENT.LI}
               author={{ name: "Ada Lovelace", id: "user-ada", picture: PICTURE }}
               at={now - 3 * 60 * MINUTE}
               now={now}
@@ -46,7 +43,6 @@ function Comments(): React.JSX.Element {
               Can the retry wait for the queue to drain first?
             </Comment>
             <Comment
-              as={COMMENT_ELEMENT.LI}
               author={{
                 name: "Fix the flaky spec",
                 id: "agent-flaky",
@@ -63,7 +59,6 @@ function Comments(): React.JSX.Element {
               Yes. It waits on the drain now, and the spec passed ten runs in a row.
             </Comment>
             <Comment
-              as={COMMENT_ELEMENT.LI}
               author={{ name: "Grace Hopper", id: "user-grace" }}
               at={now - 5 * MINUTE}
               now={now}
@@ -71,7 +66,6 @@ function Comments(): React.JSX.Element {
               Nice, merging once CI is green.
             </Comment>
             <Comment
-              as={COMMENT_ELEMENT.LI}
               author={{ name: "Ada Lovelace", id: "user-ada", picture: PICTURE }}
               said="resolved this"
               at={now - 2 * MINUTE}

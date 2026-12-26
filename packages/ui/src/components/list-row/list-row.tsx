@@ -891,7 +891,6 @@ export function ListRow({
 
         if (choosable && selecting.press(selectKey, event)) return;
 
-        if (!choosable) selecting?.passOver(event);
         onPress(event);
       }}
       onKeyDown={folds.onKeyDown}

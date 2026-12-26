@@ -1,5 +1,6 @@
 import { CODE_ROW } from "@repo/features/code-fence";
 import {
+  BlockCardHeader,
   CODE_CARD_TITLE,
   CodeCard,
   CodeCardHeader,
@@ -176,6 +177,17 @@ function CodeCards(): React.JSX.Element {
       </CatalogSection>
       <CatalogSection id="code-card-header-picker" title="The header alone, its language a press">
         <PickedLanguage />
+      </CatalogSection>
+      <CatalogSection
+        id="code-card-header-actions"
+        title="The header alone, with the caller's actions"
+      >
+        <BlockCardHeader
+          glyph={<ScrollTextIcon />}
+          title="Draft"
+          titleIs={CODE_CARD_TITLE.WORDS}
+          actions={<TextButton onClick={() => {}}>Copy</TextButton>}
+        />
       </CatalogSection>
       <CatalogSection
         id="setup-change-card"

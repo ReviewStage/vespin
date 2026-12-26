@@ -504,13 +504,7 @@ function AssigneeHeard({ actor }: { actor: Actor }): React.JSX.Element {
   return <VisuallyHidden>{`(assigned to ${actorName(actor)}${left})`}</VisuallyHidden>;
 }
 
-export function AssigneeFaceMark({
-  face,
-  heard = true,
-}: {
-  face: AssigneeFace;
-  heard?: boolean;
-}): React.JSX.Element {
+export function AssigneeFaceMark({ face }: { face: AssigneeFace }): React.JSX.Element {
   return (
     <>
       {face.assignee === undefined ? (
@@ -518,7 +512,7 @@ export function AssigneeFaceMark({
       ) : (
         <ActorMark actor={face.assignee} size={ACTOR_SIZE.MARK} />
       )}
-      {heard ? <AssigneeFaceHeard face={face} /> : null}
+      <AssigneeFaceHeard face={face} />
     </>
   );
 }
@@ -727,11 +721,9 @@ export function automationRunActor(run: AutomationRunSummary, name: string): Act
 export function AutomationCard({
   automation,
   workspaceName,
-  onOpen,
 }: {
   automation: AutomationSummary;
   workspaceName: string | undefined;
-  onOpen?: (() => void) | undefined;
 }): React.JSX.Element {
   const now = useMinute();
   const actor = automationActor(automation);
@@ -743,7 +735,6 @@ export function AutomationCard({
       <ActorHead
         actor={actor}
         sub={`${automationTriggerText(automation.trigger, automation.repositories ?? [], now)}, ${automationOwnerFor(automationOwner(automation), workspaceName, automation.mine === true)}`}
-        onOpen={onOpen}
       />
       {nextWords === undefined ? null : <HoverCardNote>{nextWords}</HoverCardNote>}
       {lastRun === null ? null : (

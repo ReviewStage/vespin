@@ -10,13 +10,22 @@ import {
   draftCopy,
   readDraft,
 } from "@repo/features/draft-text";
+import {
+  BlockCardHeader,
+  CARD_CORNER,
+  CARD_ELEMENT,
+  CARD_LOOK,
+  CARD_PADDING,
+  Card,
+  CODE_CARD_TITLE,
+  CopyButton,
+  DraftIcon,
+  MARK_PROVIDER,
+  MailIcon,
+  PROSE_CLASS,
+  ProviderMark,
+} from "@repo/ui";
 import { type ReactNode, useMemo } from "react";
-import { DraftIcon, MailIcon } from "../../icons/lucide-glyphs.js";
-import { MARK_PROVIDER, ProviderMark } from "../../marks/provider-mark.js";
-import { CARD_CORNER, CARD_ELEMENT, CARD_LOOK, CARD_PADDING, Card } from "../card/card.js";
-import { BlockCardHeader, CODE_CARD_TITLE } from "../code-card/block-card-header.js";
-import { CopyButton } from "../copy-button/copy-button.js";
-import { PROSE_CLASS } from "../prose/prose.js";
 
 const TITLE = DRAFT_WORDS.TITLE;
 

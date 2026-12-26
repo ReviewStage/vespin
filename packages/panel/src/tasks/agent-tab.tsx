@@ -2865,7 +2865,7 @@ function AgentTranscriptView({
   }
 
   return (
-    <ConversationEmptyState wide>
+    <ConversationEmptyState>
       {
         <>
           {ended === undefined ? (

@@ -5,7 +5,7 @@ import { Database } from "@repo/database/core/query";
 import { memberDb } from "@repo/database/core/scoped-db";
 import { agentSandboxRelease, recordAgentSandboxOpen } from "@repo/database/models/agent-sandboxes";
 import {
-  archiveAgent,
+  archiveAgentCommitted,
   createAgent,
   lineSendersOf,
   readAgent,
@@ -488,7 +488,7 @@ it.layer(SUITE)("an automation's runs", (it) => {
           "the turn that takes the run's line comes from the run",
         );
 
-        yield* archiveAgent(yield* memberDb(owner), first, true);
+        yield* archiveAgentCommitted(yield* memberDb(owner), first, true);
         const replacing = yield* runNow(same);
         const replaced = yield* agentOfRun(agentSessions, replacing);
         assert.notEqual(replaced, first);
@@ -763,11 +763,11 @@ it.layer(SUITE)("an automation's runs", (it) => {
         const archivedSince = yield* openedAgent("archived-since-sandbox");
         const unarchived = yield* openedAgent("unarchived-sandbox");
 
-        yield* archiveAgent(yield* memberDb(owner), archivedLong, true);
-        yield* archiveAgent(yield* memberDb(owner), unarchived, true);
-        yield* archiveAgent(yield* memberDb(owner), unarchived, false);
+        yield* archiveAgentCommitted(yield* memberDb(owner), archivedLong, true);
+        yield* archiveAgentCommitted(yield* memberDb(owner), unarchived, true);
+        yield* archiveAgentCommitted(yield* memberDb(owner), unarchived, false);
         yield* TestClock.adjust("59 minutes");
-        yield* archiveAgent(yield* memberDb(owner), archivedSince, true);
+        yield* archiveAgentCommitted(yield* memberDb(owner), archivedSince, true);
         yield* TestClock.adjust("1 minute");
         yield* releaseUnusedSandboxes(yield* Clock.currentTimeMillis);
 

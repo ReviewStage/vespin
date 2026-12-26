@@ -85,7 +85,6 @@ import {
   NewMessagesRule,
   newMessagesStandingOf,
   PlaceholderScope,
-  SlackThreadMark,
   STATUS_TONE,
   ThreadRule,
   TIME_LOOK,
@@ -125,6 +124,7 @@ import { managerChatThreadQuery, managerThreadsQuery, useHeld } from "../live-re
 import { chatSlackAuthor, useMemberDirectory, usePerson } from "../member-directory.js";
 import { keepHeldUpload, keepPictureRead } from "../picture-query.js";
 import { QUERY_ROOT } from "../query-keys.js";
+import { SlackThreadMark } from "../slack-thread.js";
 import { usePhoneRoom } from "../stage-room.js";
 import { useSteadyDoor } from "../steady-door.js";
 import { useToast } from "../toast.js";

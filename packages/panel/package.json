@@ -30,6 +30,7 @@
     "./demo-invite": "./src/demo-invite.js",
     "./demo-run": "./src/demo-run.js",
     "./entities/entity-glyph": "./src/entities/entity-glyph.js",
+    "./feed-card": "./src/feed-card.js",
     "./failure-report": "./src/failure-report.js",
     "./last-sign-in": "./src/last-sign-in.js",
     "./live-reads": "./src/live-reads.js",

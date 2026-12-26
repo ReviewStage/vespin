@@ -16,13 +16,11 @@ export function UsageChart({
   trend,
   label,
   generatedAt,
-  onOpenDay,
 }: {
   daily: readonly AdminDailyUsage[];
   trend: AdminTrend;
   label: string;
   generatedAt: number;
-  onOpenDay?: (day: string) => void;
 }): React.JSX.Element {
   if (seriesHasNoData(daily.map((point) => point.calls))) {
     return (
@@ -42,7 +40,6 @@ export function UsageChart({
         height={USAGE_PLOT_HEIGHT}
         radius={barTopRadius()}
         generatedAt={generatedAt}
-        onOpenDay={onOpenDay}
       />
     </ChartFrame>
   );

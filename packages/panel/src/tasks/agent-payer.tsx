@@ -2,15 +2,7 @@ import { signedInAccountId } from "@repo/credentials/snapshot";
 import { AGENT_PAYER, type AgentPayer, type AgentUsage } from "@repo/features/agent-wire";
 import type { ModelProvider } from "@repo/features/models-wire";
 import type { SubscriptionKeySummary } from "@repo/features/provider-key-wire";
-import {
-  GLYPH_INK,
-  GlyphSlot,
-  HarnessMark,
-  type MenuLastLine,
-  OutsideLink,
-  USAGE_METERS_WIDTH,
-  UsageMeters,
-} from "@repo/ui";
+import { GLYPH_INK, GlyphSlot, HarnessMark, type MenuLastLine, OutsideLink } from "@repo/ui";
 import type { Actor } from "@repo/ui/actor-model";
 import { ICON_SIZE, KeyRoundIcon, LaptopIcon } from "@repo/ui/icons";
 import { ReplayPrivate } from "@repo/ui/session-replay-marks";
@@ -19,6 +11,7 @@ import { usePreferencesWorkspace } from "../account-choices.js";
 import { ActorLine, ActorRef } from "../actor-ref.js";
 import { providerKeysQuery } from "../live-reads.js";
 import { planUsageMeters } from "../plan-usage.js";
+import { USAGE_METERS_WIDTH, UsageMeters } from "../usage-meters.js";
 import { selectAccount, useAppStateSlice } from "../use-app-state.js";
 import {
   agentPayerParts,

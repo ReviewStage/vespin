@@ -188,10 +188,6 @@ export function routedPlace(address: string): Place {
   return { kind: ROUTED_KIND, address };
 }
 
-function searchOf(address: string): URLSearchParams {
-  return new URL(address, "https://panel.invalid").searchParams;
-}
-
 export function pathOf(address: string): string {
   return new URL(address, "https://panel.invalid").pathname;
 }
@@ -581,7 +577,7 @@ export function useStepReach(input: {
   const reachable = (to: Place) => {
     const matches = matchesAt(router, to.address);
 
-    return routedStepStands(matches, searchOf(to.address), access, thereOf(matches, to.task));
+    return routedStepStands(matches, access, thereOf(matches, to.task));
   };
 
   const workspaceOf = (to: Place) => {
@@ -671,11 +667,7 @@ export function useStepNames(input: {
       managerStep: to.manager,
     };
 
-    return stepPlaceOf(matches, access, to.task)?.named(
-      placeParamsOf(matches),
-      searchOf(to.address),
-      naming,
-    );
+    return stepPlaceOf(matches, access, to.task)?.named(placeParamsOf(matches), naming);
   };
 
   const { typedNames, activeTaskId, agents, pages } = tasks;

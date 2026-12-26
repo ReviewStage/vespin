@@ -248,7 +248,6 @@ const TASK_SURFACES = {
     "bubble",
     "transcript-gutter",
     "tool-chip",
-    "conversation-empty",
     "conversation-empty-wide",
     "conversation-older",
     "file-tree",

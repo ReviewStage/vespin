@@ -3,7 +3,7 @@ import { randomUUID } from "node:crypto";
 import { it } from "@effect/vitest";
 import { Database } from "@repo/database/core/query";
 import { memberDb } from "@repo/database/core/scoped-db";
-import { archiveAgent } from "@repo/database/models/agent-store";
+import { archiveAgentCommitted } from "@repo/database/models/agent-store";
 import { agentTable } from "@repo/database/schemas/agent";
 import { organization, user } from "@repo/database/schemas/auth";
 import { conversations } from "@repo/database/schemas/storage";
@@ -135,7 +135,7 @@ it.layer(getTestDB())("a shared port's preview host", (it) => {
         const task = yield* startTask(member, { name: "Teammate invitations" });
         const agentId = yield* openTaskAgent(member, task.workspaceId, task.id);
         const other = yield* openTaskAgent(member, task.workspaceId, task.id);
-        yield* archiveAgent(yield* memberDb(member), agentId, true);
+        yield* archiveAgentCommitted(yield* memberDb(member), agentId, true);
 
         const [workspace] = yield* (yield* Database)
           .select({ slug: organization.slug })

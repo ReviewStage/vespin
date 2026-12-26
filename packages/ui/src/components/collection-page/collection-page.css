@@ -1,20 +1,5 @@
 @layer components {
-  .ui-collection-page {
-    --ui-collection-page-width: var(--ui-page-measure);
-    --ui-collection-page-inset: var(--ui-page-inset);
-  }
-
-  [data-ui-profile="web"] .ui-collection-page {
-    --ui-collection-page-width: var(--ui-wide-measure);
-  }
-
-  @container (width < 480px) {
-    .ui-collection-page > * {
-      --ui-collection-page-inset: var(--ui-page-inset-narrow);
-    }
-  }
-
-  .ui-collection-page[data-frame="toolbar"] > * {
+  .ui-collection-page > * {
     --ui-collection-page-width: 100%;
     --ui-collection-page-inset: calc(var(--ui-space-12) + var(--ui-row-inset));
   }

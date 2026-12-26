@@ -5,7 +5,7 @@ import {
   type WritingAction,
   type WritingShortcut,
 } from "@repo/settings/shortcuts";
-import type { ReactNode, Ref } from "react";
+import type { ReactNode } from "react";
 import { type ComboboxGroup, ComboboxList } from "../combobox/combobox.js";
 import { MENU_SURFACE_INSET, MenuSurface } from "../menu/menu-surface.js";
 import { Shortcut } from "../shortcut/shortcut.js";
@@ -77,20 +77,18 @@ export function BlockMenu({
   active,
   onActiveChange,
   onChoose,
-  ref,
 }: {
   id: string;
   groups: readonly BlockMenuGroup[];
   active: number;
   onActiveChange: (active: number) => void;
   onChoose: (row: BlockMenuRow) => void;
-  ref?: Ref<HTMLDivElement> | undefined;
 }): React.JSX.Element {
   const shown = groups.filter((group) => group.rows.length > 0);
   const rows = shown.flatMap((group) => group.rows);
 
   return (
-    <MenuSurface ref={ref} className="ui-block-menu" inset={MENU_SURFACE_INSET.NONE}>
+    <MenuSurface className="ui-block-menu" inset={MENU_SURFACE_INSET.NONE}>
       <ComboboxList
         id={id}
         label={BLOCK_MENU_LABEL}

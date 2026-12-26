@@ -57,7 +57,6 @@ import { DIALOGS_EXAMPLE } from "./examples/dialogs";
 import { DISCLOSURES_EXAMPLE } from "./examples/disclosures";
 import { DOCKED_TRAYS_EXAMPLE } from "./examples/docked-trays";
 import { DOCUMENT_OUTLINE_EXAMPLE } from "./examples/document-outline";
-import { DRAFT_CARDS_EXAMPLE } from "./examples/draft-cards";
 import { DRAWER_SWIPES_EXAMPLE } from "./examples/drawer-swipes";
 import { DROP_OVERLAYS_EXAMPLE } from "./examples/drop-overlays";
 import { DROP_SLOTS_EXAMPLE } from "./examples/drop-slots";
@@ -69,7 +68,6 @@ import { ERROR_LINES_EXAMPLE } from "./examples/error-lines";
 import { ERROR_STATES_EXAMPLE } from "./examples/error-states";
 import { EVENT_NOTES_EXAMPLE } from "./examples/event-notes";
 import { FACTS_EXAMPLE } from "./examples/facts";
-import { FEED_CARDS_EXAMPLE } from "./examples/feed-cards";
 import { FILE_PICKERS_EXAMPLE } from "./examples/file-picker";
 import { FILE_TEXT_EXAMPLE } from "./examples/file-text";
 import { FOLD_MOTION_EXAMPLE } from "./examples/fold-motion";
@@ -153,7 +151,6 @@ import { SETTINGS_ORDERED_ROWS_EXAMPLE } from "./examples/settings-ordered-rows"
 import { SETTINGS_PAGE_EXAMPLE } from "./examples/settings-page";
 import { SETTINGS_ROW_EXAMPLE } from "./examples/settings-row";
 import { SETTINGS_SECTION_EXAMPLE } from "./examples/settings-section";
-import { SETUP_CARDS_EXAMPLE } from "./examples/setup-cards";
 import { SHARE_PICKER_EXAMPLE } from "./examples/share-picker";
 import { SHORTCUTS_EXAMPLE } from "./examples/shortcuts";
 import { SHOW_MORE_ROWS_EXAMPLE } from "./examples/show-more-rows";
@@ -252,7 +249,6 @@ export const EXAMPLES: readonly Example[] = [
   DISCLOSURES_EXAMPLE,
   DOCKED_TRAYS_EXAMPLE,
   DOCUMENT_OUTLINE_EXAMPLE,
-  DRAFT_CARDS_EXAMPLE,
   DRAWER_SWIPES_EXAMPLE,
   DROP_OVERLAYS_EXAMPLE,
   DROP_SLOTS_EXAMPLE,
@@ -347,7 +343,6 @@ export const EXAMPLES: readonly Example[] = [
   STEPS_EXAMPLE,
   LOADING_INDICATORS_EXAMPLE,
   MAC_DOWNLOAD_LINK_EXAMPLE,
-  SETUP_CARDS_EXAMPLE,
   SPLIT_BARS_EXAMPLE,
   SPLIT_BUTTONS_EXAMPLE,
   SKELETONS_EXAMPLE,
@@ -369,7 +364,6 @@ export const EXAMPLES: readonly Example[] = [
   ZOOM_IMAGES_EXAMPLE,
   MESSAGES_EXAMPLE,
   MESSAGE_QUOTES_EXAMPLE,
-  FEED_CARDS_EXAMPLE,
   NEW_ABOVE_EXAMPLE,
   VOICE_CALLS_EXAMPLE,
   WINDOW_FRAME_EXAMPLE,

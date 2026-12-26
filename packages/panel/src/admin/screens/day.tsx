@@ -134,50 +134,6 @@ function dayAccountColumns(onOpen: (id: string) => void): DataTableColumns<Admin
   ]);
 }
 
-function ActiveAccountsTable({
-  accounts,
-  onOpen,
-}: {
-  accounts: readonly AdminDayActiveAccount[];
-  onOpen: (id: string) => void;
-}): React.JSX.Element {
-  const activeColumns = useMemo(() => activeAccountColumns(onOpen), [onOpen]);
-
-  return (
-    <DataTable
-      label="Accounts active this day"
-      columns={activeColumns}
-      rows={accounts}
-      getRowId={(row) => row.id}
-      empty="No tasks, description revisions, or agents recorded on this day."
-      minWidth={DATA_TABLE_MIN_WIDTH.MEDIUM}
-      onRowPress={(row) => onOpen(row.id)}
-    />
-  );
-}
-
-function DayAccountsTable({
-  accounts,
-  onOpen,
-}: {
-  accounts: readonly AdminDayAccount[];
-  onOpen: (id: string) => void;
-}): React.JSX.Element {
-  const dayColumns = useMemo(() => dayAccountColumns(onOpen), [onOpen]);
-
-  return (
-    <DataTable
-      label="Hosted-tier accounts this day"
-      columns={dayColumns}
-      rows={accounts}
-      getRowId={(row) => row.id}
-      empty="No hosted-tier calls recorded on this day."
-      minWidth={DATA_TABLE_MIN_WIDTH.NARROW}
-      onRowPress={(row) => onOpen(row.id)}
-    />
-  );
-}
-
 function DaySections({
   day,
   detail,
@@ -208,7 +164,15 @@ function DaySections({
           />
         ) : (
           <>
-            <ActiveAccountsTable accounts={detail.activity.accounts} onOpen={onOpenAccount} />
+            <DataTable
+              label="Accounts active this day"
+              columns={activeColumns}
+              rows={detail.activity.accounts}
+              getRowId={(row) => row.id}
+              empty="No tasks, description revisions, or agents recorded on this day."
+              minWidth={DATA_TABLE_MIN_WIDTH.MEDIUM}
+              onRowPress={(row) => onOpenAccount(row.id)}
+            />
             {detail.activity.accounts.length > 0 ? (
               <DayActivityNote
                 truncatedTo={
@@ -238,7 +202,15 @@ function DaySections({
           />
         ) : (
           <>
-            <DayAccountsTable accounts={detail.accounts} onOpen={onOpenAccount} />
+            <DataTable
+              label="Hosted-tier accounts this day"
+              columns={dayColumns}
+              rows={detail.accounts}
+              getRowId={(row) => row.id}
+              empty="No hosted-tier calls recorded on this day."
+              minWidth={DATA_TABLE_MIN_WIDTH.NARROW}
+              onRowPress={(row) => onOpenAccount(row.id)}
+            />
             {detail.accounts.length > 0 ? (
               <DayNote
                 truncatedTo={

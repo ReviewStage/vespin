@@ -1,9 +1,10 @@
 // @vitest-environment jsdom
 
+import { SettingsRow } from "@repo/ui";
 import { act, createElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, expect, test, vi } from "vitest";
-import { SettingsRow, SettingsRowUsage } from "./settings-row.js";
+import { SettingsRowUsage } from "./usage-meters.js";
 
 declare global {
   var IS_REACT_ACT_ENVIRONMENT: boolean | undefined;

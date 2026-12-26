@@ -23,7 +23,7 @@ type HeadedByPage = {
   label?: never;
 };
 
-type HeadedByToolbar = {
+export type HeadedByToolbar = {
   frame: typeof PAGE_FRAME.TOOLBAR;
   toolbar?: ReactNode;
   label: string;

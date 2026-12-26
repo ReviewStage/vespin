@@ -1,14 +1,4 @@
-import { Predicate } from "effect";
-import type {
-  ComponentType,
-  FocusEventHandler,
-  MouseEvent,
-  PointerEventHandler,
-  ReactElement,
-  ReactNode,
-  Ref,
-} from "react";
-import { useCallback, useRef } from "react";
+import type { MouseEvent, ReactNode, Ref } from "react";
 import { cn } from "../../cn.js";
 import { ChevronDownIcon } from "../../icons/lucide-glyphs.js";
 import {
@@ -26,21 +16,6 @@ export const SPLIT_BUTTON_WIDTH = {
 } as const;
 
 export type SplitButtonWidth = (typeof SPLIT_BUTTON_WIDTH)[keyof typeof SPLIT_BUTTON_WIDTH];
-
-interface SplitButtonHintProps {
-  "aria-describedby"?: string | undefined;
-  "aria-keyshortcuts"?: string | undefined;
-  onPointerEnter?: PointerEventHandler<HTMLElement> | undefined;
-  onPointerLeave?: PointerEventHandler<HTMLElement> | undefined;
-  onPointerDown?: PointerEventHandler<HTMLElement> | undefined;
-  onFocus?: FocusEventHandler<HTMLElement> | undefined;
-  onBlur?: FocusEventHandler<HTMLElement> | undefined;
-}
-
-export type SplitButtonHint = ComponentType<{
-  label: string | undefined;
-  children: ReactElement<SplitButtonHintProps>;
-}>;
 
 export interface SplitButtonMenu {
   label: string;
@@ -88,10 +63,8 @@ export function SplitButton({
   busy,
   busyLabel,
   succeeded,
-  hint: Hint = Tooltip,
   hintLabel,
   menu,
-  onMainPress,
 }: BusyProps & {
   variant?: ButtonVariant | undefined;
   icon?: ReactNode;
@@ -101,25 +74,10 @@ export function SplitButton({
   disabled?: boolean | undefined;
   width?: SplitButtonWidth | undefined;
   succeeded?: boolean | undefined;
-  hint?: SplitButtonHint | undefined;
   hintLabel?: string | undefined;
   menu: SplitButtonMenu;
-  onMainPress?: ((event: MouseEvent<HTMLElement>) => void) | undefined;
 }): React.JSX.Element {
   const { label: menuLabel, ...trigger } = menu;
-  const chevron = useRef<HTMLButtonElement | null>(null);
-  const { ref: triggerRef, ...triggerProps } = trigger;
-
-  const chevronRef = useCallback(
-    (element: HTMLButtonElement | null) => {
-      chevron.current = element;
-
-      if (Predicate.isFunction(triggerRef)) triggerRef(element);
-      else if (triggerRef !== undefined && triggerRef !== null) triggerRef.current = element;
-    },
-    [triggerRef],
-  );
-
   const busyProps = { busy: busy === true, busyLabel: busyLabel ?? "", succeeded };
 
   const main = (
@@ -144,26 +102,15 @@ export function SplitButton({
         FILLED.has(variant) && SPLIT_FILLED_RULE,
       )}
       data-variant={variant}
-      onClickCapture={
-        onMainPress === undefined
-          ? undefined
-          : (event) => {
-              const target = event.target;
-
-              if (!(target instanceof Node && chevron.current?.contains(target)))
-                onMainPress(event);
-            }
-      }
     >
-      <Hint label={hintLabel}>{main}</Hint>
+      <Tooltip label={hintLabel}>{main}</Tooltip>
       <IconButton
         variant={variant}
         icon={<ChevronDownIcon />}
         label={menuLabel}
         disabled={disabled}
         focusableWhenDisabled
-        {...triggerProps}
-        ref={chevronRef}
+        {...trigger}
       />
     </span>
   );

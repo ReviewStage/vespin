@@ -1,10 +1,17 @@
+import {
+  BUTTON_SIZE,
+  BUTTON_VARIANT,
+  GLYPH_INK,
+  GlyphSlot,
+  IconButton,
+  LIST_VARIANT,
+  List,
+  ListRow,
+} from "@repo/ui";
+import { GLYPH } from "@repo/ui/icons";
 import type { ReactNode } from "react";
-import { GLYPH } from "../../icons/icons.js";
-import { BUTTON_SIZE, BUTTON_VARIANT, IconButton } from "../button/button.js";
-import { GLYPH_INK, GlyphSlot } from "../glyph-slot/glyph-slot.js";
-import { LIST_VARIANT, List, ListRow } from "../list-row/list-row.js";
 
-export const SETUP_CARD_WORDS = {
+const SETUP_CARD_WORDS = {
   SETTINGS: "Open in Settings",
   DISMISS: "Not now",
   DONE: "Done",

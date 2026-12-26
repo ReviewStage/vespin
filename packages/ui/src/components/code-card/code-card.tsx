@@ -16,6 +16,7 @@ import {
 } from "./block-card-header.js";
 
 export {
+  BlockCardHeader,
   CODE_CARD_TITLE,
   type CodeCardTitle,
   type CodeCardTitlePicker,

@@ -71,7 +71,7 @@ import {
   automationRunPayload,
   createAutomation,
   createAutomationCommitted,
-  deleteAutomation,
+  deleteAutomationCommitted,
   githubAutomationsOn,
   integrationAutomationsOn,
   listAutomationRuns,
@@ -80,7 +80,6 @@ import {
   readAutomation,
   recordAutomationRun,
   takeOverAutomationCommitted,
-  updateAutomation,
   updateAutomationCommitted,
 } from "../automation-store.js";
 import { chiefsOfStaffServing, ensureChiefOfStaff } from "../chief-of-staff.js";
@@ -146,7 +145,7 @@ import {
 } from "../workspace-drive-repositories.js";
 import {
   listWorkspaceVariables,
-  openWorkspaceEnvironment,
+  openWorkspaceEnvironmentNamingSecrets,
   removeWorkspaceVariable,
   setWorkspaceVariables,
 } from "../workspace-environment-store.js";
@@ -383,11 +382,17 @@ it.layer(getTestDB())(
           yield* set(theirs, "SECRET", "theirs", AT);
 
           assert.deepEqual(yield* listWorkspaceVariables(mine.workspace.id), []);
-          assert.deepEqual(yield* openWorkspaceEnvironment(ring, mine.workspace.id), {});
+          assert.deepEqual(
+            (yield* openWorkspaceEnvironmentNamingSecrets(ring, mine.workspace.id)).environment,
+            {},
+          );
           assert.equal(yield* removeWorkspaceVariable(mine, "SECRET"), false);
-          assert.deepEqual(yield* openWorkspaceEnvironment(ring, theirs.workspace.id), {
-            SECRET: "theirs",
-          });
+          assert.deepEqual(
+            (yield* openWorkspaceEnvironmentNamingSecrets(ring, theirs.workspace.id)).environment,
+            {
+              SECRET: "theirs",
+            },
+          );
         }),
       );
 
@@ -412,9 +417,12 @@ it.layer(getTestDB())(
             );
             yield* set(mine, "KEPT", "kept", AT);
 
-            assert.deepEqual(yield* openWorkspaceEnvironment(ring, mine.workspace.id), {
-              KEPT: "kept",
-            });
+            assert.deepEqual(
+              (yield* openWorkspaceEnvironmentNamingSecrets(ring, mine.workspace.id)).environment,
+              {
+                KEPT: "kept",
+              },
+            );
           }),
       );
     });
@@ -1451,13 +1459,18 @@ it.layer(getTestDB())(
                 Option.none(),
               );
               assert.deepEqual(
-                yield* updateAutomation(yield* memberDb(other), made.id, { enabled: false }),
+                yield* updateAutomationCommitted(yield* memberDb(other), made.id, {
+                  enabled: false,
+                }),
                 Option.none(),
               );
-              assert.equal(yield* deleteAutomation(yield* memberDb(other), made.id), false);
+              assert.equal(
+                Option.isSome(yield* deleteAutomationCommitted(yield* memberDb(other), made.id)),
+                false,
+              );
 
-              const paused = Option.getOrThrow(
-                yield* updateAutomation(yield* memberDb(owner), made.id, {
+              const { automation: paused } = Option.getOrThrow(
+                yield* updateAutomationCommitted(yield* memberDb(owner), made.id, {
                   enabled: false,
                   trigger: { kind: AUTOMATION_TRIGGER.WEBHOOK },
                 }),
@@ -1472,7 +1485,10 @@ it.layer(getTestDB())(
               assert.deepEqual(paused.trigger, { kind: AUTOMATION_TRIGGER.WEBHOOK });
               assert.equal(paused.name, made.name, "a field the change leaves out stands");
 
-              assert.equal(yield* deleteAutomation(yield* memberDb(owner), made.id), true);
+              assert.equal(
+                Option.isSome(yield* deleteAutomationCommitted(yield* memberDb(owner), made.id)),
+                true,
+              );
               assert.deepEqual(
                 yield* readAutomation(yield* memberDb(owner), made.id),
                 Option.none(),
@@ -1494,8 +1510,13 @@ it.layer(getTestDB())(
 
               const changed = (changes: AutomationChanges) =>
                 Effect.map(
-                  Effect.flatMap(memberDb(owner), (db) => updateAutomation(db, made.id, changes)),
-                  Option.map(({ targetKind, targetAgentId }) => ({ targetKind, targetAgentId })),
+                  Effect.flatMap(memberDb(owner), (db) =>
+                    updateAutomationCommitted(db, made.id, changes),
+                  ),
+                  Option.map(({ automation: { targetKind, targetAgentId } }) => ({
+                    targetKind,
+                    targetAgentId,
+                  })),
                 );
 
               const onAgent = { targetKind: AUTOMATION_TARGET.SAME_AGENT, targetAgentId: agentId };
@@ -1550,10 +1571,15 @@ it.layer(getTestDB())(
                 Option.none(),
               );
               assert.deepEqual(
-                yield* updateAutomation(yield* memberDb(owner), made.id, { enabled: false }),
+                yield* updateAutomationCommitted(yield* memberDb(owner), made.id, {
+                  enabled: false,
+                }),
                 Option.none(),
               );
-              assert.equal(yield* deleteAutomation(yield* memberDb(owner), made.id), false);
+              assert.equal(
+                Option.isSome(yield* deleteAutomationCommitted(yield* memberDb(owner), made.id)),
+                false,
+              );
               assert.deepEqual(yield* listAutomationRuns(yield* memberDb(owner), made.id), []);
               assert.deepEqual(
                 yield* automationRunPayload(yield* memberDb(owner), made.id, recorded.id),
@@ -1599,7 +1625,9 @@ it.layer(getTestDB())(
                 yield* createAutomation(yield* memberDb(owner), onWorkspace(ours)),
               );
 
-              yield* updateAutomation(yield* memberDb(owner), paused.id, { enabled: false });
+              yield* updateAutomationCommitted(yield* memberDb(owner), paused.id, {
+                enabled: false,
+              });
 
               const elsewhere = Option.getOrThrow(
                 yield* createAutomation(yield* memberDb(other), onWorkspace(theirs)),

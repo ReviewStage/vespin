@@ -459,7 +459,6 @@ export const startFromSlack = Effect.fnUntraced(function* (
     agentId,
     userId,
     origin: SLACK_THREAD_ORIGIN.START,
-    startTs: addressed.ts,
   });
 });
 

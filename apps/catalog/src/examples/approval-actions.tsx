@@ -1,4 +1,13 @@
-import { APPROVAL_ACTION, APPROVAL_COMMAND_PLACE, ApprovalActions, GAP, Stack } from "@repo/ui";
+import {
+  APPROVAL_ACTION,
+  ApprovalActions,
+  Button,
+  DENY_NOTE_WORDS,
+  type DenyNoteDoors,
+  GAP,
+  Inline,
+  Stack,
+} from "@repo/ui";
 import { useState } from "react";
 import type { Example } from "../example";
 import { CatalogSection } from "../section";
@@ -9,6 +18,15 @@ const GIVEN = {
   [APPROVAL_ACTION.DENY]: "Denied",
 } as const;
 
+function denyNote({ onDeny, onCancel }: DenyNoteDoors): React.JSX.Element {
+  return (
+    <Inline>
+      <Button onClick={() => onDeny(undefined)}>{DENY_NOTE_WORDS.DENY}</Button>
+      <Button onClick={onCancel}>{DENY_NOTE_WORDS.CANCEL}</Button>
+    </Inline>
+  );
+}
+
 function Answerable(): React.JSX.Element {
   const [given, setGiven] = useState<string | undefined>(undefined);
 
@@ -16,7 +34,7 @@ function Answerable(): React.JSX.Element {
 
   return (
     <ApprovalActions
-      noteMaxLength={4_000}
+      note={denyNote}
       onAnswer={(action, message) =>
         setGiven(message === undefined ? GIVEN[action] : `${GIVEN[action]}: ${message}`)
       }
@@ -31,18 +49,15 @@ function ApprovalActionsExample(): React.JSX.Element {
         <Answerable />
       </CatalogSection>
       <CatalogSection id="approval-actions-command" title="Always allow naming its command">
-        <Stack gap={GAP.BLOCK}>
-          <ApprovalActions command="pnpm test *" onAnswer={() => undefined} />
-          <ApprovalActions
-            command="pnpm test *"
-            commandPlace={APPROVAL_COMMAND_PLACE.UNDER}
-            onAnswer={() => undefined}
-          />
-        </Stack>
+        <ApprovalActions note={denyNote} command="pnpm test *" onAnswer={() => undefined} />
       </CatalogSection>
       <CatalogSection id="approval-actions-answering" title="An answer out">
         <Stack gap={GAP.BLOCK}>
-          <ApprovalActions answering={APPROVAL_ACTION.ALLOW} onAnswer={() => undefined} />
+          <ApprovalActions
+            note={denyNote}
+            answering={APPROVAL_ACTION.ALLOW}
+            onAnswer={() => undefined}
+          />
         </Stack>
       </CatalogSection>
     </>

@@ -6,7 +6,7 @@ import { Database } from "@repo/database/core/query";
 import { memberDb } from "@repo/database/core/scoped-db";
 import {
   type Agent,
-  archiveAgent,
+  archiveAgentCommitted,
   createAgent,
   readAgent,
 } from "@repo/database/models/agent-store";
@@ -516,7 +516,7 @@ it.layer(getTestDB())("a coding agent's instructions", (it) => {
         yield* named(ben, both, "qa", "");
         yield* joinManager(both.id, ada);
         const archived = yield* openManagerAgent(ada, workspaceId);
-        yield* archiveAgent(yield* memberDb(ada), archived.id, true);
+        yield* archiveAgentCommitted(yield* memberDb(ada), archived.id, true);
         const elsewhere = yield* openManagerAgent(ada);
 
         const adasChief = yield* openChiefOfStaff(ada, workspaceId);

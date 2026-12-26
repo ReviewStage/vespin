@@ -10,7 +10,6 @@ import {
 } from "@repo/database/models/agent-queue-store";
 import { type Agent, readAgent } from "@repo/database/models/agent-store";
 import {
-  type AutomationRunOutcome,
   attachRunAgent,
   automationRunsOn,
   claimAutomationRun,
@@ -790,14 +789,6 @@ it.layer(getTestDB())("the developer's inbox", (it) => {
           );
         });
 
-        const runSettled = (outcome: AutomationRunOutcome) =>
-          Effect.gen(function* () {
-            const next = yield* fired;
-            yield* settleAutomationRun(next.id, outcome);
-
-            return next;
-          });
-
         const claimed = yield* fired;
         assert.equal(yield* claimAutomationRun(claimed.id), true);
         assert.deepEqual(
@@ -819,7 +810,8 @@ it.layer(getTestDB())("the developer's inbox", (it) => {
           "deleting the later run's agent leaves the failure cleared",
         );
 
-        const again = yield* runSettled({
+        const again = yield* fired;
+        yield* settleAutomationRun(again.id, {
           status: AUTOMATION_RUN_STATUS.FAILED,
           reason: AUTOMATION_RUN_REASON.REPOSITORY_UNREACHABLE,
         });
@@ -831,10 +823,9 @@ it.layer(getTestDB())("the developer's inbox", (it) => {
 
         const overtaken = yield* fired;
 
-        const newer = yield* runSettled({
-          status: AUTOMATION_RUN_STATUS.STARTED,
-          agentId: agent.id,
-        });
+        const newer = yield* fired;
+        assert.equal(yield* claimAutomationRun(newer.id), true);
+        assert.equal(yield* attachRunAgent(newer.id, agent.id), true);
 
         yield* TestClock.adjust("1 minute");
 

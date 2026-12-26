@@ -12,7 +12,7 @@ import { Database } from "@repo/database/core/query";
 import { memberDb } from "@repo/database/core/scoped-db";
 import {
   type Agent,
-  archiveAgent,
+  archiveAgentCommitted,
   createAgent,
   latestTurnOf,
   readAgentRouting,
@@ -803,7 +803,7 @@ it.layer(SUITE)("a coding agent's sessions on Gemini", (it) => {
         assert.ok(Result.isSuccess(taken));
         yield* turnsSettled(agent.conversationId);
 
-        yield* archiveAgent(yield* memberDb(userId), agent.id, true);
+        yield* archiveAgentCommitted(yield* memberDb(userId), agent.id, true);
         assert.equal(yield* discardedOrLogged(agent), true);
 
         const waitingDiscard = yield* deviceAgentLinesWaiting(yield* deviceDb(userId, deviceId));
@@ -828,7 +828,7 @@ it.layer(SUITE)("a coding agent's sessions on Gemini", (it) => {
           ),
         );
 
-        yield* archiveAgent(yield* memberDb(userId), agent.id, false);
+        yield* archiveAgentCommitted(yield* memberDb(userId), agent.id, false);
 
         const sent = yield* sessions.send(
           opened.sessionId,
