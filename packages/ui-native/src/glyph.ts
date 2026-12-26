@@ -239,8 +239,6 @@ export const GLYPH = {
   REMOVE_FROM_SECTION: system("folder.badge.minus"),
   MANAGER: catalogLucide("BriefcaseBusiness"),
   CHANGE_ICON: catalogLucide("FaceSlightlySmilingPlus"),
-  KEEP_AT_TOP: catalogLucide("ArrowUpToLine"),
-  STOP_KEEPING_AT_TOP: catalogLucide("ArrowDownFromLine"),
   NEW_THREAD: lucide(LUCIDE_SYMBOL.MESSAGE_SQUARE_PLUS),
   NEW_FILE: lucide(LUCIDE_SYMBOL.FILE_PLUS),
   NEW_ISSUE: lucide(LUCIDE_SYMBOL.CIRCLE_PLUS),

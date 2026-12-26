@@ -1,7 +1,6 @@
 import { ENTITY_KIND } from "@repo/features/entity-kind";
 import { NEEDS_YOU } from "@repo/features/inbox-list-model";
 import type { SettledPages } from "@repo/features/settled-paging";
-import { NO_REPOSITORY, repositoryLabel } from "@repo/features/task-list-model";
 import {
   MANAGER_WORDS,
   NO_ASSIGNEE_WORDS,
@@ -51,9 +50,6 @@ import {
   IconButton,
   MENU_DETAIL,
   MENU_ITEM_MARK,
-  NoRepositoryGlyph,
-  RepositoryPicture,
-  type RepositoryPictures,
   ShowMoreRow,
   TextButton,
   Tooltip,
@@ -76,7 +72,6 @@ import {
 } from "@repo/ui/icons";
 import { ReplayPrivate } from "@repo/ui/session-replay-marks";
 import type { VirtualRowMeasurements } from "@repo/ui/virtual-rows";
-import { repositoryParts } from "@repo/wire";
 import type { Store } from "@tanstack/react-store";
 import { Fragment, type ReactNode, useMemo } from "react";
 import {
@@ -149,7 +144,6 @@ const FIELD_WORDS = {
   [TASKS_FILTER_FIELD.CREATOR]: "Creator",
   [TASKS_FILTER_FIELD.FOLLOWER]: "Followed by",
   [TASKS_FILTER_FIELD.MADE_BY]: "Made by",
-  [TASKS_FILTER_FIELD.REPOSITORY]: "Repository",
 } as const satisfies Record<TasksFilterField, string>;
 
 const FIELD_ICON = {
@@ -160,7 +154,6 @@ const FIELD_ICON = {
   [TASKS_FILTER_FIELD.CREATOR]: <UserIcon />,
   [TASKS_FILTER_FIELD.FOLLOWER]: <GLYPH.SHOW />,
   [TASKS_FILTER_FIELD.MADE_BY]: <UserPenIcon />,
-  [TASKS_FILTER_FIELD.REPOSITORY]: <GLYPH.REPOSITORY />,
 } as const satisfies Record<TasksFilterField, React.JSX.Element>;
 
 const MAKER_WORDS = {
@@ -176,7 +169,6 @@ const MAKER_ICON = {
 const GROUPING_ICON = {
   [TASKS_GROUPING.STATUS]: <GLYPH.STATUS />,
   [TASKS_GROUPING.PRIORITY]: <SignalHighIcon />,
-  [TASKS_GROUPING.REPOSITORY]: <GLYPH.REPOSITORY />,
   [TASKS_GROUPING.ASSIGNEE]: <UserCheckIcon />,
   [TASKS_GROUPING.MANAGER]: <GLYPH.MANAGER />,
   [TASKS_GROUPING.CREATOR]: <UserIcon />,
@@ -324,7 +316,6 @@ function fieldValues(
   filter: TasksFilter,
   reader: ReturnType<typeof useMemberDirectory>,
   managers: GroupedManagers,
-  pictures: RepositoryPictures,
 ): readonly FieldValue[] {
   const held = new Set<string | null>([
     ...valueCounts(tasks, field).keys(),
@@ -405,33 +396,10 @@ function fieldValues(
         words: MAKER_WORDS[maker],
         icon: MAKER_ICON[maker],
       }));
-    case TASKS_FILTER_FIELD.REPOSITORY:
-      return [
-        ...[...held]
-          .filter((repository): repository is string => repository !== null)
-          .sort(
-            (a, b) =>
-              repositoryParts(a).repo.localeCompare(repositoryParts(b).repo) || a.localeCompare(b),
-          )
-          .map((repository) => ({
-            value: repository,
-            words: repositoryLabel(
-              repository,
-              [...held].map((each) => ({ repository: each })),
-            ),
-            label: repositoryParts(repository).repo,
-            detail: repositoryParts(repository).owner || undefined,
-            icon: <RepositoryPicture repository={repository} pictures={pictures} />,
-          })),
-        ...(held.has(null)
-          ? [{ value: null, words: NO_REPOSITORY, icon: <NoRepositoryGlyph /> }]
-          : []),
-      ];
   }
 }
 
 const SEARCH_MEMBERS = "Search members";
-const SEARCH_REPOSITORIES = "Search repositories";
 
 const PERSON_FIELDS: readonly TasksFilterField[] = [
   TASKS_FILTER_FIELD.ASSIGNEE,
@@ -449,12 +417,8 @@ const PERSON_GROUPINGS: readonly TasksGrouping[] = [
   TASKS_GROUPING.CREATOR,
 ];
 
-function namesData(field: TasksFilterField): boolean {
-  return PERSON_FIELDS.includes(field) || field === TASKS_FILTER_FIELD.REPOSITORY;
-}
-
 function masksValues(field: TasksFilterField): boolean {
-  return namesData(field) || field === TASKS_FILTER_FIELD.MANAGER;
+  return PERSON_FIELDS.includes(field) || field === TASKS_FILTER_FIELD.MANAGER;
 }
 
 function offeredFields(shared: boolean): readonly TasksFilterField[] {
@@ -472,13 +436,12 @@ function filterEntries(
   shared: boolean,
   reader: ReturnType<typeof useMemberDirectory>,
   managers: GroupedManagers,
-  pictures: RepositoryPictures,
 ): MenuEntry[][] {
   const fields: MenuEntry[] = offeredFields(shared).map((field) => {
     const kept = filterValues(filter, field);
     const head = { label: FIELD_WORDS[field], icon: FIELD_ICON[field] };
 
-    const values = fieldValues(field, tasks, filter, reader, managers, pictures).map(
+    const values = fieldValues(field, tasks, filter, reader, managers).map(
       ({ value, words, label, icon, detail, card }): MenuAction => ({
         key: value ?? undefined,
         label: label ?? words,
@@ -497,15 +460,13 @@ function filterEntries(
       }),
     );
 
-    if (namesData(field)) {
-      const person = PERSON_FIELDS.includes(field);
-
+    if (PERSON_FIELDS.includes(field)) {
       return actionSearchPanel(head, {
         label: FIELD_WORDS[field],
-        placeholder: person ? SEARCH_MEMBERS : SEARCH_REPOSITORIES,
-        noMatch: noMatchWords(person ? TERM.MEMBER : TERM.REPOSITORY),
+        placeholder: SEARCH_MEMBERS,
+        noMatch: noMatchWords(TERM.MEMBER),
         actions: values,
-        note: person ? memberReadNote(reader) : undefined,
+        note: memberReadNote(reader),
       });
     }
 
@@ -532,7 +493,6 @@ export function TasksFilterButton({
   onFilter,
   shared,
   asked,
-  pictures,
   managers,
 }: {
   shown: boolean;
@@ -542,7 +502,6 @@ export function TasksFilterButton({
   onFilter: (filter: TasksFilter) => void;
   shared: boolean;
   asked?: { readonly ask: MenuAsk | undefined } | undefined;
-  pictures: RepositoryPictures;
 }): React.JSX.Element {
   const menu = useMenu(shown);
   useAskedMenu(menu.show, asked?.ask);
@@ -567,7 +526,7 @@ export function TasksFilterButton({
         <ActionMenu
           label={FILTER}
           menu={menu.drawn}
-          groups={filterEntries(tasks, filter, onFilter, shared, reader, managers, pictures)}
+          groups={filterEntries(tasks, filter, onFilter, shared, reader, managers)}
           onClose={menu.close}
         />
       )}
@@ -618,7 +577,7 @@ function filterLineEntries(
   const chips = fields.map((field) => {
     const kept = filterValues(filter, field);
 
-    const values = fieldValues(field, tasks, filter, reader, managers, undefined)
+    const values = fieldValues(field, tasks, filter, reader, managers)
       .filter((each) => kept.includes(each.value))
       .map((each) => ({
         value: each.value,

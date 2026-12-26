@@ -1,12 +1,16 @@
+import type { WireValue } from "@repo/wire";
+import { Option } from "effect";
 import { describe, expect, it } from "vitest";
+import { DEFAULT_LIST_DISPLAY, filteredFields, keptTasksDisplay } from "./tasks-page-model.js";
 import {
   NO_VIEW_CHOICE_BOOK,
   VIEW_CHOICE_MOVE_UP,
   viewChoiceChosen,
   viewChoiceMoveUp,
   viewChoiceMoveUpAnswered,
+  viewChoiceOf,
 } from "./view-choice-live.js";
-import { VIEW_CHOICE_KEY } from "./view-choice-wire.js";
+import { VIEW_CHOICE_KEY, type ViewChoiceKey, viewChoiceStored } from "./view-choice-wire.js";
 
 const KEY = VIEW_CHOICE_KEY.SIDEBAR_FOLDED_GROUPS;
 const ROWS = [{ id: "row-1", key: KEY, workspaceId: null, value: ["a"] }];
@@ -40,5 +44,45 @@ describe("viewChoiceMoveUp", () => {
     expect(viewChoiceMoveUp("me", KEY, "ws-1", { ...state, unkept: false })).toBe(
       VIEW_CHOICE_MOVE_UP.FORGET,
     );
+  });
+});
+
+describe("a view kept by repository", () => {
+  const kept = (key: ViewChoiceKey, value: WireValue) => [
+    { id: "row-1", key, workspaceId: null, value },
+  ];
+
+  it("is still stored for the released clients that send it", () => {
+    const sidebar = {
+      grouping: "repository",
+      assignedTo: { kind: "anyone" },
+      finishedSubTasks: true,
+    };
+
+    expect(viewChoiceStored(VIEW_CHOICE_KEY.SIDEBAR_TASK_VIEW, sidebar)).toEqual(sidebar);
+
+    for (const [key, value] of [
+      [VIEW_CHOICE_KEY.TASKS_LIST_DISPLAY, { grouping: "repository" }],
+      [VIEW_CHOICE_KEY.TASKS_FILTER, { repository: ["acme/web"] }],
+    ] as const) {
+      expect(viewChoiceStored(key, value)).toEqual(value);
+    }
+  });
+
+  it("groups by the default and filters by nothing, its other choices kept", () => {
+    const LIST = VIEW_CHOICE_KEY.TASKS_LIST_DISPLAY;
+    const rows = kept(LIST, { grouping: "repository", order: "name" });
+    const display = Option.getOrThrow(viewChoiceOf(rows, LIST, null));
+
+    expect(keptTasksDisplay(display, DEFAULT_LIST_DISPLAY)).toEqual({
+      ...DEFAULT_LIST_DISPLAY,
+      order: "name",
+    });
+
+    const FILTER = VIEW_CHOICE_KEY.TASKS_FILTER;
+    const filters = kept(FILTER, { repository: ["acme/web"], priority: ["high"] });
+    const filter = Option.getOrThrow(viewChoiceOf(filters, FILTER, null));
+
+    expect(filteredFields(filter)).toEqual(["priority"]);
   });
 });

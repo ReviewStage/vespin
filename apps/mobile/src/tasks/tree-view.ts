@@ -4,7 +4,7 @@ import {
   keptTreeViewMoved,
   keptTreeViewsSchema,
 } from "@repo/features/task-tree-model";
-import { VIEW_CHOICE_KEY } from "@repo/features/view-choice-wire";
+import { SIDEBAR_TASK_GROUPING, VIEW_CHOICE_KEY } from "@repo/features/view-choice-wire";
 import { useHeldValue } from "@repo/ui-native";
 import { Option } from "effect";
 import { useEffect, useMemo } from "react";
@@ -51,9 +51,11 @@ function useKeptViewMovedUp(
     }
 
     tried.add(workspaceId);
-    void choose(keptTreeViewMoved(kept)).then((keptThere) => {
-      if (keptThere) forgetKept(workspaceId);
-    });
+    void choose({ ...keptTreeViewMoved(kept), grouping: SIDEBAR_TASK_GROUPING.NONE }).then(
+      (keptThere) => {
+        if (keptThere) forgetKept(workspaceId);
+      },
+    );
   }, [answered, kept, workspaceId, unkept, choose]);
 }
 
@@ -71,7 +73,7 @@ export function useTreeView(workspaceId: string | undefined): TreeViewControl {
       ready,
       known,
       change: (part: Partial<TaskListView>) => {
-        if (ready) void choose({ ...view, ...part });
+        if (ready) void choose({ ...view, ...part, grouping: SIDEBAR_TASK_GROUPING.NONE });
       },
     }),
     [view, ready, known, workspaceId],
