@@ -7,7 +7,13 @@
   "exports": {
     ".": "./src/index.js",
     "./account": "./src/account/index.js",
+    "./agent-browser-tabs": "./src/agent-browser-tabs/index.js",
+    "./agent-environment": "./src/agent-environment/index.js",
+    "./agent-followers": "./src/agent-followers/index.js",
+    "./agent-pages": "./src/agent-pages/index.js",
+    "./agent-ports": "./src/agent-ports/index.js",
     "./agent-pull-requests": "./src/agent-pull-requests/index.js",
+    "./agent-viewers": "./src/agent-viewers/index.js",
     "./agents": "./src/agents/index.js",
     "./app-settings": "./src/app-settings/index.js",
     "./automations": "./src/automations/index.js",

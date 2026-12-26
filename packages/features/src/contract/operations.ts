@@ -1,5 +1,11 @@
 import { accountOperations } from "@repo/wire/account";
+import { agentBrowserTabOperations } from "@repo/wire/agent-browser-tabs";
+import { agentEnvironmentOperations } from "@repo/wire/agent-environment";
+import { agentFollowerOperations } from "@repo/wire/agent-followers";
+import { agentPageOperations } from "@repo/wire/agent-pages";
+import { agentPortOperations } from "@repo/wire/agent-ports";
 import { agentPullRequestOperations } from "@repo/wire/agent-pull-requests";
+import { agentViewerOperations } from "@repo/wire/agent-viewers";
 import { automationOperations } from "@repo/wire/automations";
 import { billingOperations } from "@repo/wire/billing";
 import { eventOperations } from "@repo/wire/events";
@@ -9,7 +15,12 @@ import { laterOperations } from "@repo/wire/later";
 import { liveActivityOperations } from "@repo/wire/live-activities";
 import { managerMemberOperations } from "@repo/wire/manager-members";
 import { modelOperations } from "@repo/wire/models";
-import { defineOperations, type OperationContract, toContract } from "@repo/wire/operation";
+import {
+  defineOperations,
+  type OperationContract,
+  type OperationTable,
+  toContract,
+} from "@repo/wire/operation";
 import { pullRequestChapterOperations } from "@repo/wire/pull-request-chapters";
 import { pullRequestOperations } from "@repo/wire/pull-requests";
 import { pushDeviceOperations } from "@repo/wire/push-devices";
@@ -32,7 +43,48 @@ import { workspaceOperations } from "@repo/wire/workspaces";
 import { declaredProcedure } from "./base.js";
 import { HOSTED_ERRORS } from "./errors.js";
 
-export const hostedOperations = defineOperations([
+type HostedOperations = OperationTable<
+  readonly [
+    ...typeof automationOperations,
+    ...typeof laterOperations,
+    ...typeof taskOperations,
+    ...typeof taskFileOperations,
+    ...typeof taskFollowerOperations,
+    ...typeof taskSectionOperations,
+    ...typeof repositoryPinOperations,
+    ...typeof workspaceOperations,
+    ...typeof workspaceInvitationOperations,
+    ...typeof workspaceEnvironmentOperations,
+    ...typeof workspaceSandboxSetupOperations,
+    ...typeof workspaceSandboxSizeOperations,
+    ...typeof managerMemberOperations,
+    ...typeof slackConfigTokenOperations,
+    ...typeof slackManagerAppOperations,
+    ...typeof slackMemberTokenOperations,
+    ...typeof workspaceSlackBotOperations,
+    ...typeof accountOperations,
+    ...typeof billingOperations,
+    ...typeof modelOperations,
+    ...typeof supportAccessOperations,
+    ...typeof pushDeviceOperations,
+    ...typeof liveActivityOperations,
+    ...typeof eventOperations,
+    ...typeof githubOperations,
+    ...typeof githubTokenOperations,
+    ...typeof workspaceGithubOperations,
+    ...typeof pullRequestOperations,
+    ...typeof pullRequestChapterOperations,
+    ...typeof agentPullRequestOperations,
+    ...typeof agentBrowserTabOperations,
+    ...typeof agentEnvironmentOperations,
+    ...typeof agentFollowerOperations,
+    ...typeof agentPageOperations,
+    ...typeof agentPortOperations,
+    ...typeof agentViewerOperations,
+  ]
+>;
+
+export const hostedOperations: HostedOperations = defineOperations([
   ...automationOperations,
   ...laterOperations,
   ...taskOperations,
@@ -63,6 +115,12 @@ export const hostedOperations = defineOperations([
   ...pullRequestOperations,
   ...pullRequestChapterOperations,
   ...agentPullRequestOperations,
+  ...agentBrowserTabOperations,
+  ...agentEnvironmentOperations,
+  ...agentFollowerOperations,
+  ...agentPageOperations,
+  ...agentPortOperations,
+  ...agentViewerOperations,
 ]);
 
 type DeclaredRefusals = (typeof declaredProcedure)["~orpc"]["errorMap"];

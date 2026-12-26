@@ -5,7 +5,6 @@ import { browserTabsPlaceSchema } from "./agent-browser-tab-wire.js";
 import { agentAtWork } from "./agent-status.js";
 import { agentAgentAnswerSchema } from "./agent-view.js";
 import { type ListedAgent, listedAgentSchema, localAgentRefusalSchema } from "./agent-wire.js";
-import { agentBrowserTabsContract } from "./contract/agent-browser-tabs.js";
 import { descriptionCommentsContract } from "./contract/description-comments.js";
 import { mediaCommentsContract } from "./contract/media-comments.js";
 import { operationsContract } from "./contract/operations.js";
@@ -612,9 +611,12 @@ export const BROWSER_TAB_RENAMES = {
   [HOSTED_API_ERROR.UPSTREAM_ERROR]: "unreachable",
 } as const;
 
-export const BROWSER_TAB_OPEN_FAILURE = failureSetOf(agentBrowserTabsContract.agentOpen, {
-  as: BROWSER_TAB_RENAMES,
-});
+export const BROWSER_TAB_OPEN_FAILURE = failureSetOf(
+  operationsContract.agentBrowserTabs.agentOpen,
+  {
+    as: BROWSER_TAB_RENAMES,
+  },
+);
 
 export type BrowserTabOpenFailure =
   (typeof BROWSER_TAB_OPEN_FAILURE)[keyof typeof BROWSER_TAB_OPEN_FAILURE];
@@ -626,9 +628,12 @@ export const tasksBrowserTabOpenParamsSchema = EffectSchema.Struct({
 
 export type TasksBrowserTabOpenParams = typeof tasksBrowserTabOpenParamsSchema.Type;
 
-export const tasksBrowserTabOpenAnswerSchema = answerView(agentBrowserTabsContract.agentOpen, {
-  as: BROWSER_TAB_RENAMES,
-});
+export const tasksBrowserTabOpenAnswerSchema = answerView(
+  operationsContract.agentBrowserTabs.agentOpen,
+  {
+    as: BROWSER_TAB_RENAMES,
+  },
+);
 
 export type TasksBrowserTabOpenAnswer = typeof tasksBrowserTabOpenAnswerSchema.Type;
 
