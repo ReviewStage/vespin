@@ -454,7 +454,7 @@ export function pastedKeyRejectionWords(
 
 const planLoginWords = (company: string, name: string) =>
   ({
-    STARTING: `Starting ${company} sign in. This may take a few seconds.`,
+    STARTING: `Starting ${company} sign in. This can take up to a minute.`,
     SIGN_IN: `Sign in with ${company}`,
     CODE: "Code",
     SENDING: "Signing in",

@@ -120,4 +120,37 @@ describe.each(PROVIDERS)("$provider", ({ provider, link }) => {
       for (const { payload } of sent) expect(payload).toMatchObject({ provider });
     },
   );
+
+  test("a sign-in whose sandbox starts slowly says so, then draws its link once it is printed", async () => {
+    const printed = Promise.withResolvers<FakeActAnswer>();
+    fakeActs({
+      act: ({ kind }) =>
+        kind === ACT_KIND.PLAN_LOGIN_START
+          ? Promise.resolve({ status: FAKE_ANSWER.DONE, value: LOGIN })
+          : printed.promise,
+    });
+    act(() =>
+      root.render(
+        withQueryClient(
+          createElement(
+            KeysWorkspaceProvider,
+            { value: SHOWN_WORKSPACE },
+            createElement(PlanLogin, { provider, landing: {}, onDone: vi.fn() }),
+          ),
+        ),
+      ),
+    );
+
+    await act(() =>
+      vi.waitFor(() => expect(document.body.textContent).toContain("up to a minute")),
+    );
+    expect(document.querySelector("input")).toBeNull();
+
+    printed.resolve({
+      status: FAKE_ANSWER.DONE,
+      value: { outcome: PLAN_LOGIN.AWAITING_CODE, loginUrl: LOGIN_URL },
+    });
+    await codeField();
+    expect(document.querySelector(`a[href="${LOGIN_URL}"]`)?.textContent).toBe(link);
+  });
 });
