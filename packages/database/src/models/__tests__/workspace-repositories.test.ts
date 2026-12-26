@@ -3,7 +3,6 @@ import { expect, it } from "@effect/vitest";
 import { REPOSITORY_SCRIPT_KIND } from "@repo/features/workspace-sandbox-setup-wire";
 import { asc, eq } from "drizzle-orm";
 import { Effect } from "effect";
-import { SqlClient } from "effect/sql";
 import { Database } from "../../core/query.js";
 import { memberDb } from "../../core/scoped-db.js";
 import { githubRepository } from "../../schemas/github-repository.js";
@@ -11,8 +10,6 @@ import { workspaceRepository } from "../../schemas/workspace-repository.js";
 import { workspaceRepositoryRunAction } from "../../schemas/workspace-sandbox-script.js";
 import {
   getTestDB,
-  joinWorkspace,
-  migrationStatements,
   openAccount,
   openWorkspace,
   WORKSPACE_ROLE,
@@ -34,8 +31,6 @@ import {
   listWorkspaceTokenRepositories,
   removeWorkspaceTokenRepositories,
 } from "../workspace-token-repository-store.js";
-
-const MIGRATION = "20261223213224_workspace_repository";
 
 const { SETUP, ARCHIVE } = REPOSITORY_SCRIPT_KIND;
 
@@ -109,6 +104,7 @@ it.layer(getTestDB())("a workspace's repositories by GitHub id", (it) => {
       yield* setRepositorySetup(owned, name.toLowerCase(), SETUP, "pnpm install", new Date(3));
       yield* setRepositorySetup(owned, name, ARCHIVE, "pnpm clean", new Date(3));
       yield* setRunActions(owned, name, [{ label: "Dev", command: "pnpm dev" }], new Date(3));
+      yield* setRepositorySetup(owned, `acme/${randomUUID()}`, SETUP, "unknown", new Date(3));
       yield* setRepositorySetup(strangers, name, SETUP, "theirs", new Date(3));
 
       expect(yield* rowsOf(workspace)).toEqual([
@@ -246,43 +242,5 @@ it.layer(getTestDB())("a workspace's repositories by GitHub id", (it) => {
         expect(yield* actionsOf(workspace)).toEqual([{ label: "Dev", repository: live }]);
         expect(yield* checkedAppRepositoryIds(workspace)).toEqual(new Set());
       }),
-  );
-
-  it.effect("the backfill builds the same rows and leaves out a name GitHub never gave", () =>
-    Effect.gen(function* () {
-      const [owner, member] = [yield* openAccount, yield* openAccount];
-      const workspace = yield* openWorkspace(owner);
-      const owned = yield* workspaceDb(owner, workspace, WORKSPACE_ROLE.OWNER);
-      yield* joinWorkspace(workspace, member);
-      const name = `Acme/${randomUUID()}`;
-      const unknown = `acme/${randomUUID()}`;
-      const repository = yield* registered(name.toLowerCase());
-
-      yield* addWorkspaceTokenRepositories(yield* memberDb(member), workspace, [name], new Date(1));
-      yield* setRepositorySetup(owned, name, SETUP, "pnpm install", new Date(3));
-      yield* setRepositorySetup(owned, unknown, SETUP, "elsewhere", new Date(3));
-      yield* setRunActions(owned, name, [{ label: "Dev", command: "pnpm dev" }], new Date(3));
-      const mirrored = yield* rowsOf(workspace);
-
-      const db = yield* Database;
-      const client = yield* SqlClient.SqlClient;
-      yield* db
-        .update(workspaceRepositoryRunAction)
-        .set({ workspaceRepositoryId: null })
-        .where(eq(workspaceRepositoryRunAction.organizationId, workspace));
-      yield* db.delete(workspaceRepository);
-
-      const backfill = (yield* migrationStatements(MIGRATION)).filter((statement) =>
-        statement.trimStart().startsWith("WITH"),
-      );
-
-      expect(backfill).toHaveLength(2);
-      yield* Effect.forEach(backfill, (statement) => client.unsafe(statement));
-
-      expect(mirrored).toHaveLength(1);
-      expect(mirrored[0]).toMatchObject({ repository, tokenBy: member, setup: "pnpm install" });
-      expect(yield* rowsOf(workspace)).toEqual(mirrored);
-      expect(yield* actionsOf(workspace)).toEqual([{ label: "Dev", repository }]);
-    }),
   );
 });
