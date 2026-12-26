@@ -8,12 +8,17 @@ import { agentPullRequestOperations } from "@repo/wire/agent-pull-requests";
 import { agentViewerOperations } from "@repo/wire/agent-viewers";
 import { automationOperations } from "@repo/wire/automations";
 import { billingOperations } from "@repo/wire/billing";
+import { customMcpServerOperations } from "@repo/wire/custom-mcp-servers";
 import { eventOperations } from "@repo/wire/events";
 import { githubOperations } from "@repo/wire/github";
 import { githubTokenOperations } from "@repo/wire/github-token";
+import { installedSkillOperations } from "@repo/wire/installed-skills";
+import { integrationOperations } from "@repo/wire/integrations";
 import { laterOperations } from "@repo/wire/later";
+import { linkPreviewOperations } from "@repo/wire/link-previews";
 import { liveActivityOperations } from "@repo/wire/live-activities";
 import { managerMemberOperations } from "@repo/wire/manager-members";
+import { mcpClientOperations } from "@repo/wire/mcp-clients";
 import { modelOperations } from "@repo/wire/models";
 import {
   defineOperations,
@@ -36,8 +41,10 @@ import { taskOperations } from "@repo/wire/tasks";
 import { workspaceEnvironmentOperations } from "@repo/wire/workspace-environment";
 import { workspaceGithubOperations } from "@repo/wire/workspace-github";
 import { workspaceInvitationOperations } from "@repo/wire/workspace-invitations";
+import { workspaceLinearOperations } from "@repo/wire/workspace-linear";
 import { workspaceSandboxSetupOperations } from "@repo/wire/workspace-sandbox-setup";
 import { workspaceSandboxSizeOperations } from "@repo/wire/workspace-sandbox-size";
+import { workspaceSentryOperations } from "@repo/wire/workspace-sentry";
 import { workspaceSlackBotOperations } from "@repo/wire/workspace-slack-bot";
 import { workspaceOperations } from "@repo/wire/workspaces";
 import { declaredProcedure } from "./base.js";
@@ -81,6 +88,13 @@ type HostedOperations = OperationTable<
     ...typeof agentPageOperations,
     ...typeof agentPortOperations,
     ...typeof agentViewerOperations,
+    ...typeof integrationOperations,
+    ...typeof customMcpServerOperations,
+    ...typeof mcpClientOperations,
+    ...typeof installedSkillOperations,
+    ...typeof workspaceLinearOperations,
+    ...typeof workspaceSentryOperations,
+    ...typeof linkPreviewOperations,
   ]
 >;
 
@@ -121,6 +135,13 @@ export const hostedOperations: HostedOperations = defineOperations([
   ...agentPageOperations,
   ...agentPortOperations,
   ...agentViewerOperations,
+  ...integrationOperations,
+  ...customMcpServerOperations,
+  ...mcpClientOperations,
+  ...installedSkillOperations,
+  ...workspaceLinearOperations,
+  ...workspaceSentryOperations,
+  ...linkPreviewOperations,
 ]);
 
 type DeclaredRefusals = (typeof declaredProcedure)["~orpc"]["errorMap"];

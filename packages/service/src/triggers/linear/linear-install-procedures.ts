@@ -6,6 +6,7 @@ import {
   openIntegrationInstallIntent,
   workspaceIntegrationInstallations,
 } from "@repo/database/models/integration-installation-store";
+import { hostedOperations } from "@repo/features/contract";
 import type { WorkspaceLinear } from "@repo/features/linear-install-wire";
 import { TRIGGER_PROVIDER } from "@repo/features/trigger-catalog";
 import { WORKSPACE_ROLE } from "@repo/features/workspace-wire";
@@ -18,6 +19,7 @@ import {
   type UserIdResolver,
 } from "../../http/http-effect.js";
 import { accountMiddleware, hosted } from "../../orpc/base.js";
+import { handle } from "../../orpc/handle.js";
 import { LinearApp } from "./linear-app-config.js";
 import { linearAuthorizeUrl, linearInstallCallback } from "./linear-install-app.js";
 
@@ -79,33 +81,37 @@ const disconnectWorkspaceLinear = Effect.fn("web/disconnectWorkspaceLinear")(fun
 export function linearInstallProcedures(seams: LinearInstallProcedureSeams) {
   const resource = hosted.workspaceLinear.use(accountMiddleware(seams.resolveUserId));
 
-  return {
-    install: resource.install.effect(function* ({ input, context }) {
-      const { workspace } = yield* workspaceAs(context.db, input.workspaceId, WORKSPACE_ROLE.ADMIN);
+  return resource.router({
+    install: handle(
+      hostedOperations["workspaceLinear.install"],
+      function* ({ input, db, request }) {
+        const { workspace } = yield* workspaceAs(db, input.workspaceId, WORKSPACE_ROLE.ADMIN);
 
-      const settings = yield* Effect.flatMap(LinearApp, (app) =>
-        app.workspaceSettings(workspace.id).pipe(Effect.mapError(() => HOSTED_REFUSAL.UNAVAILABLE)),
-      );
+        const settings = yield* Effect.flatMap(LinearApp, (app) =>
+          app
+            .workspaceSettings(workspace.id)
+            .pipe(Effect.mapError(() => HOSTED_REFUSAL.UNAVAILABLE)),
+        );
 
-      const state = yield* hostedStoreOrUnavailable(
-        openIntegrationInstallIntent(context.db, TRIGGER_PROVIDER.LINEAR, workspace.id),
-      );
+        const state = yield* hostedStoreOrUnavailable(
+          openIntegrationInstallIntent(db, TRIGGER_PROVIDER.LINEAR, workspace.id),
+        );
 
-      const { origin } = new URL(context.request.url);
+        const { origin } = new URL(request.url);
 
-      return { url: linearAuthorizeUrl(settings.clientId, state, linearInstallCallback(origin)) };
+        return { url: linearAuthorizeUrl(settings.clientId, state, linearInstallCallback(origin)) };
+      },
+    ),
+    installations: handle(
+      hostedOperations["workspaceLinear.installations"],
+      function* ({ input, db }) {
+        const { workspace } = yield* workspaceAs(db, input.workspaceId, WORKSPACE_ROLE.MEMBER);
+
+        return yield* workspaceLinear(db, workspace.id);
+      },
+    ),
+    disconnect: handle(hostedOperations["workspaceLinear.disconnect"], function* ({ input, db }) {
+      return yield* disconnectWorkspaceLinear(db, input.workspaceId, input.organizationId);
     }),
-    installations: resource.installations.effect(function* ({ input, context }) {
-      const { workspace } = yield* workspaceAs(
-        context.db,
-        input.workspaceId,
-        WORKSPACE_ROLE.MEMBER,
-      );
-
-      return yield* workspaceLinear(context.db, workspace.id);
-    }),
-    disconnect: resource.disconnect.effect(function* ({ input, context }) {
-      return yield* disconnectWorkspaceLinear(context.db, input.workspaceId, input.organizationId);
-    }),
-  };
+  });
 }

@@ -1,4 +1,5 @@
 import { openIntegrationInstallIntent } from "@repo/database/models/integration-installation-store";
+import { hostedOperations } from "@repo/features/contract";
 import { TRIGGER_PROVIDER } from "@repo/features/trigger-catalog";
 import { WORKSPACE_ROLE } from "@repo/features/workspace-wire";
 import { Effect } from "effect";
@@ -9,6 +10,7 @@ import {
   type UserIdResolver,
 } from "../../http/http-effect.js";
 import { accountMiddleware, hosted } from "../../orpc/base.js";
+import { handle } from "../../orpc/handle.js";
 import { SentryApp, type SentryAppSettings } from "./sentry-app-config.js";
 import { SENTRY_ORIGIN } from "./sentry-install-app.js";
 import { disconnectWorkspaceSentry, readWorkspaceSentry } from "./sentry-installations.js";
@@ -38,22 +40,25 @@ function installUrl(settings: SentryAppSettings, state: string): string {
 export function sentryInstallProcedures(seams: SentryInstallProcedureSeams) {
   const resource = hosted.workspaceSentry.use(accountMiddleware(seams.resolveUserId));
 
-  return {
-    install: resource.install.effect(function* ({ input, context }) {
-      const { workspace } = yield* workspaceAs(context.db, input.workspaceId, WORKSPACE_ROLE.ADMIN);
+  return resource.router({
+    install: handle(hostedOperations["workspaceSentry.install"], function* ({ input, db }) {
+      const { workspace } = yield* workspaceAs(db, input.workspaceId, WORKSPACE_ROLE.ADMIN);
       const settings = yield* settingsOrUnavailable(workspace.id);
 
       const state = yield* hostedStoreOrUnavailable(
-        openIntegrationInstallIntent(context.db, TRIGGER_PROVIDER.SENTRY, workspace.id),
+        openIntegrationInstallIntent(db, TRIGGER_PROVIDER.SENTRY, workspace.id),
       );
 
       return { url: installUrl(settings, state) };
     }),
-    installations: resource.installations.effect(function* ({ input, context }) {
-      return yield* readWorkspaceSentry(context.db, input.workspaceId);
+    installations: handle(
+      hostedOperations["workspaceSentry.installations"],
+      function* ({ input, db }) {
+        return yield* readWorkspaceSentry(db, input.workspaceId);
+      },
+    ),
+    disconnect: handle(hostedOperations["workspaceSentry.disconnect"], function* ({ input, db }) {
+      return yield* disconnectWorkspaceSentry(db, input.workspaceId, input.installationId);
     }),
-    disconnect: resource.disconnect.effect(function* ({ input, context }) {
-      return yield* disconnectWorkspaceSentry(context.db, input.workspaceId, input.installationId);
-    }),
-  };
+  });
 }

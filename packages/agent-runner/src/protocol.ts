@@ -66,7 +66,7 @@ export const INSTALLED_SKILLS = {
   PLUGIN: "workspace",
 } as const;
 
-export const MCP_SERVER = "team";
+export { MCP_SERVER } from "@repo/wire";
 
 const MCP_TOOL_NAME = { LEAD: "mcp__", SEPARATOR: "__" } as const;
 
