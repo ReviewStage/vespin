@@ -4,7 +4,6 @@ import { INTEGRATION_ROW_STATUS } from "@repo/database/integration-vocabulary";
 import {
   readAgentHeaderOfConversation,
   readAgentOfConversation,
-  takeAgentMentionedServers,
 } from "@repo/database/models/agent-store";
 import { listConnectedCustomMcpServers } from "@repo/database/models/custom-mcp-server-store";
 import { readServersOverAgent } from "@repo/database/models/manager-member-store";
@@ -35,7 +34,6 @@ import {
   readIntegrationConnections,
 } from "../../integrations/integration-store.js";
 import type { AdmittedConversation } from "../sessions/admitted-conversation.js";
-import { CONNECTION_POLICY, type ConnectionPolicy } from "./role.js";
 
 export interface HandedConnection {
   readonly provider: IntegrationProvider;
@@ -49,36 +47,13 @@ export interface HandedCustomServer {
   readonly url: string;
 }
 
-export type ServerStanding =
-  | {
-      readonly on: true;
-      readonly account: string;
-      readonly connections: readonly HandedConnection[];
-      readonly customServers: readonly HandedCustomServer[];
-      readonly unconnected: readonly IntegrationProvider[];
-    }
-  | { readonly on: false };
-
-const SERVERS_OFF: ServerStanding = { on: false };
-
-function takenMentions(
-  policy: ConnectionPolicy,
-  userId: string,
-  conversationId: string,
-): Effect.Effect<readonly string[], never, DatabaseServices> {
-  if (policy !== CONNECTION_POLICY.AGENT_SWITCHES_AND_MENTIONS) return Effect.succeed([]);
-
-  return takeAgentMentionedServers(userId, conversationId).pipe(
-    Effect.catchCause((cause) =>
-      Effect.as(
-        Effect.logWarning(
-          `the turn took no mentioned server, its mentions unread: ${causeKind(cause)}`,
-        ),
-        [],
-      ),
-    ),
-  );
+export interface HandedServers {
+  readonly connections: readonly HandedConnection[];
+  readonly customServers: readonly HandedCustomServer[];
+  readonly unconnected: readonly IntegrationProvider[];
 }
+
+const NO_SERVERS: HandedServers = { connections: [], customServers: [], unconnected: [] };
 
 function handedRow(row: IntegrationConnectionRow): boolean {
   return (
@@ -193,15 +168,14 @@ export const everyServerNameOf = Effect.fnUntraced(function* (
 
 export function turnServers(
   admitted: AdmittedConversation,
-  policy: ConnectionPolicy,
   turnMentions: readonly string[] = [],
-): Effect.Effect<ServerStanding, never, DatabaseServices | IntegrationConnect | GitHubApp> {
+): Effect.Effect<HandedServers, never, DatabaseServices | IntegrationConnect | GitHubApp> {
   return Effect.gen(function* () {
     const { caller } = admitted;
     const { userId, conversationId } = admitted.target;
     const agent = yield* readAgentOfConversation(userId, conversationId);
 
-    if (Option.isNone(agent)) return SERVERS_OFF;
+    if (Option.isNone(agent)) return NO_SERVERS;
 
     const { privateManagerId } = agent.value;
 
@@ -211,18 +185,8 @@ export function turnServers(
       (provider) => !handed.some((each) => each.provider === provider),
     );
 
-    if (policy === CONNECTION_POLICY.ALWAYS_ON) {
-      return {
-        on: true,
-        account: userId,
-        connections: handed,
-        customServers: [],
-        unconnected,
-      } as const;
-    }
-
     if (privateManagerId !== null && !(yield* isManagerMember(caller, privateManagerId))) {
-      return SERVERS_OFF;
+      return NO_SERVERS;
     }
 
     const allowance = yield* readServersOverAgent(caller, agent.value);
@@ -231,29 +195,26 @@ export function turnServers(
       Option.isNone(allowance) || allowance.value.includes(connectionName);
 
     const { disabledServers } = agent.value;
-    const mentioned = [...turnMentions, ...(yield* takenMentions(policy, userId, conversationId))];
 
     const switchedOn = ({ connectionName }: { readonly connectionName: string }) =>
-      !disabledServers.includes(connectionName) || mentioned.includes(connectionName);
+      !disabledServers.includes(connectionName) || turnMentions.includes(connectionName);
 
     const custom = yield* listConnectedCustomMcpServers(yield* memberDb(caller));
 
     return {
-      on: true,
-      account: userId,
       connections: handed.filter((each) => switchedOn(each) && allowed(each.connectionName)),
       customServers: custom
         .map((row) => ({ connectionName: row.name, url: row.url }))
         .filter((each) => switchedOn(each) && allowed(each.connectionName)),
       unconnected: unconnected.filter((provider) => allowed(provider)),
-    } as const;
+    };
   }).pipe(
     Effect.catchCause((cause) =>
       Effect.as(
         Effect.logWarning(
           `the turn was handed no server, its standing unread: ${causeKind(cause)}`,
         ),
-        SERVERS_OFF,
+        NO_SERVERS,
       ),
     ),
   );

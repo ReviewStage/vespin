@@ -1,5 +1,4 @@
 import { CLIENT_PLATFORM, layerNamedOnService } from "@repo/features/client-identity";
-import type { LinkPlatform } from "@repo/features/link-open";
 import type { DuplicateGatewayMethod, DuplicateHostAct, HostTag } from "@repo/host/effect";
 import { startMarkdownForLanding } from "@repo/panel/markdown-landing";
 import { createBrowserHistory, type RouterHistory } from "@tanstack/react-router";
@@ -23,8 +22,6 @@ import {
 
 export interface WebAppOptions {
   readonly httpClient?: Layer.Layer<HttpClient.HttpClient>;
-  readonly linkPlatform?: LinkPlatform;
-  readonly openMacApp?: (appLink: string) => void;
   readonly sentry?: WebSentryBuild;
   readonly history?: RouterHistory;
   readonly fixture?: WebFixture;
@@ -57,19 +54,15 @@ function panelAfterHost(history: RouterHistory, sentry: WebSentryReports): Promi
   }).finally(() => document.removeEventListener("visibilitychange", noteHidden));
 }
 
-export interface WebApp {
-  readonly close: () => Promise<void>;
-}
-
 export async function mountWebApp(
   rootElement: HTMLElement,
   options: WebAppOptions = {},
-): Promise<WebApp | undefined> {
+): Promise<void> {
   const loadedAt = location.href;
   const tabHistory = options.history ?? createBrowserHistory();
   const fixture = options.fixture ?? developmentFixture(location.search);
   const loadedFresh = browserLoadedFresh(tabHistory.location);
-  const linkPlatform = options.linkPlatform ?? browserLinkPlatform();
+  const linkPlatform = browserLinkPlatform();
   const sentry = startWebSentry(options.sentry ?? webSentryBuild());
   const httpClient = options.httpClient ?? TAB_HTTP_CLIENT;
 
@@ -95,7 +88,6 @@ export async function mountWebApp(
   );
 
   let panel: WebPanel | undefined;
-  let drawn: () => void;
 
   try {
     panel = await panelAfterHost(tabHistory, sentry);
@@ -103,7 +95,7 @@ export async function mountWebApp(
     const standing = await hostStanding;
 
     if ("error" in standing) throw standing.error;
-    drawn = panel.drawn(rootElement, await panel.followed(standing.web));
+    panel.drawn(rootElement, await panel.followed(standing.web));
   } catch (error) {
     console.error(
       "The tab's panel could not load, or its host could not stand or its state be read; its panel is not drawn.",
@@ -118,10 +110,8 @@ export async function mountWebApp(
       (cause: Error) => console.error("The tab's reload state could not load either.", cause),
     );
 
-    return undefined;
+    return;
   }
-
-  const shown = panel;
 
   if (fixture === undefined) {
     runtime.runFork(
@@ -131,7 +121,7 @@ export async function mountWebApp(
             address: loadedAt,
             fresh: loadedFresh,
             platform: linkPlatform,
-            open: options.openMacApp ?? ((appLink) => location.assign(appLink)),
+            open: (appLink) => location.assign(appLink),
           },
           location.origin,
         ),
@@ -143,13 +133,4 @@ export async function mountWebApp(
       ),
     );
   }
-
-  return {
-    close: async () => {
-      drawn();
-      shown.uninstall();
-      tabHistory.destroy();
-      await runtime.dispose();
-    },
-  };
 }

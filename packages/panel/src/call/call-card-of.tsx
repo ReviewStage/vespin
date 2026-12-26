@@ -1,7 +1,7 @@
 import type { StandingCall } from "@repo/features/voice-wire";
 import type { CallAgent, CallCard } from "@repo/ui";
-import { ACTOR_KIND, ACTOR_STATE } from "@repo/ui/actor-model";
 import type { ComponentProps } from "react";
+import { ACTOR_KIND, ACTOR_STATE } from "../actor-model.js";
 import { ActorMark } from "../actor-ref.js";
 
 export interface CallCardPresses {

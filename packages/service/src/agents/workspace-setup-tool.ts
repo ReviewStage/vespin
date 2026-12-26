@@ -21,11 +21,7 @@ import {
   type WorkspaceSetupKey,
   type WorkspaceSetupSubject,
 } from "@repo/features/workspace-setup-wire";
-import {
-  WORKSPACE_ROLE,
-  workspaceMemberRoleSchema,
-  workspacePhotoSetRequestSchema,
-} from "@repo/features/workspace-wire";
+import { WORKSPACE_ROLE, workspacePhotoSetRequestSchema } from "@repo/features/workspace-wire";
 import type { SandboxRegistry } from "@repo/sandbox";
 import { SETTINGS_PAGE } from "@repo/settings";
 import { SETTINGS_SEARCH_ROW } from "@repo/settings/settings-anchors";
@@ -198,8 +194,6 @@ function titled(words: string): string {
 
 const isPhoto = Schema.is(workspacePhotoSetRequestSchema.fields.photo);
 
-const isAssignable = Schema.is(workspaceMemberRoleSchema.fields.role);
-
 interface Reach {
   readonly db: MemberDatabase;
   readonly workspaceId: string;
@@ -277,7 +271,7 @@ const memberCard = Effect.fnUntraced(function* (
 
   if (id === undefined) return SETUP_REFUSAL.NEEDS("id");
 
-  if (!removing && (role === undefined || !isAssignable(role))) return SETUP_REFUSAL.NEEDS("role");
+  if (!removing && role === undefined) return SETUP_REFUSAL.NEEDS("role");
   const workspace = yield* managed(reach);
   const { members } = yield* workspaceMembersRead(reach.db, reach.workspaceId);
   const member = members.find((each) => each.userId === id);

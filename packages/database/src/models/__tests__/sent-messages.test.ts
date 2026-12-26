@@ -85,8 +85,9 @@ const sayToAgent = (userId: string, conversationId: string, text: string, now: D
   });
 
 const wordsOf = (userId: string, workspaceId: string) =>
-  Effect.map(listSentMessages(userId, workspaceId, LISTED), (sent) =>
-    sent.map((each) => [each.place, each.text]),
+  Effect.map(
+    Effect.flatMap(memberDb(userId), (db) => listSentMessages(db, workspaceId, LISTED)),
+    (sent) => sent.map((each) => [each.place, each.text]),
   );
 
 it.layer(getTestDB())("a member's sent messages", (it) => {
@@ -219,7 +220,7 @@ it.layer(getTestDB())("a member's sent messages", (it) => {
         senderUserId: owner,
       });
 
-      const listed = yield* listSentMessages(owner, workspaceId, LISTED);
+      const listed = yield* listSentMessages(yield* memberDb(owner), workspaceId, LISTED);
 
       assert.deepEqual(
         listed.map(({ place, answers: gotAnswers, files }) => ({
@@ -319,7 +320,7 @@ it.layer(getTestDB())("a member's sent messages", (it) => {
           },
         ]);
 
-        const listed = yield* listSentMessages(owner, workspaceId, LISTED);
+        const listed = yield* listSentMessages(yield* memberDb(owner), workspaceId, LISTED);
 
         assert.deepEqual(
           listed.map(({ itemId, threadRoot }) => ({ itemId, threadRoot })),

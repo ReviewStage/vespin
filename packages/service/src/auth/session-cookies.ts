@@ -12,12 +12,6 @@ export class SessionCookies extends Context.Service<SessionCookies, { readonly k
   "SessionCookies",
 ) {}
 
-export function withoutSessionCookies<Services>(
-  services: Context.Context<Services>,
-): Context.Context<Exclude<Services, SessionCookies>> {
-  return Context.omit(SessionCookies)(services);
-}
-
 export function droppedLateSessionCookies(kept: string[], elapsedMs: number): number {
   if (elapsedMs <= SESSION_COOKIE_FRESH_MS) return 0;
 

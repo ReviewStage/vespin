@@ -36,7 +36,6 @@ interface Keyed {
 export interface MailPicked<Item extends Keyed> {
   readonly at: number;
   readonly current: Item | undefined;
-  readonly pick: MailPick;
 }
 
 function pickAt(items: readonly Keyed[], at: number): MailPick | undefined {
@@ -52,11 +51,7 @@ export function mailPicked<Item extends Keyed>(
   const at = pick.key === undefined ? -1 : items.findIndex((item) => item.key === pick.key);
   const current = items[at];
 
-  if (current === undefined) {
-    return { at: -1, current: undefined, pick: pick.key === undefined ? pick : MAIL_START };
-  }
-
-  return { at, current, pick };
+  return { at, current };
 }
 
 export function mailPickOf<Item extends Keyed>(

@@ -6,8 +6,9 @@ import {
 import { heldValue, useHeldValue } from "@repo/ui-native";
 import { Option, Schema } from "effect";
 import { useFocusEffect } from "expo-router";
-import { useCallback, useEffect, useRef } from "react";
+import { useCallback } from "react";
 import { Settings } from "react-native";
+import { useOnSignOut } from "../use-on-sign-out.js";
 
 const RECENT_KEY = "searchRecent";
 
@@ -47,11 +48,5 @@ export function useNoteOpened(opened: RecentOpened | undefined): void {
 }
 
 export function useRecentOpenedSignOut(signedIn: boolean): void {
-  const wasSignedIn = useRef(signedIn);
-
-  useEffect(() => {
-    if (wasSignedIn.current && !signedIn) forgetRecentOpened();
-
-    wasSignedIn.current = signedIn;
-  }, [signedIn]);
+  useOnSignOut(signedIn, forgetRecentOpened);
 }

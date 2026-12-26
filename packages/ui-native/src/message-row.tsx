@@ -1,9 +1,9 @@
+import { identityLetter } from "@repo/brand/identity";
 import { accountPictureAt, pinnedPictureUrl, slackAvatarUrl } from "@repo/features/account-picture";
 import { emojiPresentation } from "@repo/features/emoji-wire";
 import { SETTLED_DID, type SettledSaid } from "@repo/features/inbox-list-model";
 import type { ManagerFace as ManagerFaceValue } from "@repo/features/manager-face";
 import type { ModelProvider } from "@repo/features/models-wire";
-import { identityLetter } from "@repo/features/workspace-tile";
 import type { WriteVia } from "@repo/features/write-via";
 import { Image } from "expo-image";
 import { SymbolView } from "expo-symbols";

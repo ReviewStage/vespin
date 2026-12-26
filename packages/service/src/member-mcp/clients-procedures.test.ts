@@ -3,11 +3,12 @@ import { it } from "@effect/vitest";
 import type { DatabaseServices } from "@repo/database/core/query";
 import { HOSTED_SERVICE_PATH } from "@repo/features";
 import type { WireBoundaryInput } from "@repo/wire";
-import { type Context, Effect, Option, Schema } from "effect";
+import { type Context, Effect, Schema } from "effect";
 import { afterEach, vi } from "vitest";
 import { AUTH_BASE_PATH } from "../auth/auth-policy.js";
 import { HOSTED_HTTP_STATUS } from "../http/http.js";
 import type { WebServices } from "../runtime.js";
+import { sessionOfBearer } from "../testing/bearer-session.js";
 import { hostedFetchAsClient } from "../testing/hosted-client.js";
 import {
   allowConsent,
@@ -49,10 +50,7 @@ afterEach(() => {
 function resource(services: Context.Context<DatabaseServices>) {
   const handle = hostedFetchAsClient({
     mcpClients: mcpClientsProcedures({
-      resolveUserId: (incoming) =>
-        Effect.succeed(
-          Option.fromNullishOr(incoming.headers.get("authorization")?.replace(/^Bearer /u, "")),
-        ),
+      resolveUserId: sessionOfBearer,
       memberMcpServerUrl: RESOURCE,
     }),
   });

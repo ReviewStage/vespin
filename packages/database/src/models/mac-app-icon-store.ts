@@ -25,14 +25,15 @@ const KeySchema = Schema.Struct({ userId: Schema.String, app: Schema.String });
 
 const StandingSchema = Schema.Literals(Object.values(MAC_APP_ICON_STANDING));
 
+const IconRowSchema = Schema.Struct({
+  ...KeySchema.fields,
+  standing: StandingSchema,
+  iconPng: Schema.NullOr(Schema.String),
+  now: Schema.Date,
+});
+
 const upsertIcon = SqlSchema.void({
-  Request: Schema.Struct({
-    userId: Schema.String,
-    app: Schema.String,
-    standing: StandingSchema,
-    iconPng: Schema.NullOr(Schema.String),
-    now: Schema.Date,
-  }),
+  Request: IconRowSchema,
   execute: ({ userId, app, standing, iconPng, now }) =>
     Database.use((db) =>
       db
@@ -46,13 +47,7 @@ const upsertIcon = SqlSchema.void({
 });
 
 const insertIconIfNone = SqlSchema.void({
-  Request: Schema.Struct({
-    userId: Schema.String,
-    app: Schema.String,
-    standing: StandingSchema,
-    iconPng: Schema.NullOr(Schema.String),
-    now: Schema.Date,
-  }),
+  Request: IconRowSchema,
   execute: ({ userId, app, standing, iconPng, now }) =>
     Database.use((db) =>
       db
@@ -64,12 +59,8 @@ const insertIconIfNone = SqlSchema.void({
 
 const updateIconIfRead = SqlSchema.void({
   Request: Schema.Struct({
-    userId: Schema.String,
-    app: Schema.String,
-    standing: StandingSchema,
-    iconPng: Schema.NullOr(Schema.String),
+    ...IconRowSchema.fields,
     readAt: Schema.Date,
-    now: Schema.Date,
   }),
   execute: ({ userId, app, standing, iconPng, readAt, now }) =>
     Database.use((db) =>
@@ -106,36 +97,38 @@ const findIcon = SqlSchema.findOneOption({
     ),
 });
 
+interface MacAppIconToKeep {
+  readonly standing: MacAppIconStanding;
+  readonly iconPng?: string;
+}
+
+function iconRowOf(
+  userId: string,
+  app: string,
+  { standing, iconPng }: MacAppIconToKeep,
+  now: Date,
+) {
+  const drawn = standing === MAC_APP_ICON_STANDING.DRAWN ? (iconPng ?? null) : null;
+
+  return { userId, app, standing, iconPng: drawn, now };
+}
+
 export function keepMacAppIcon(
   userId: string,
   app: string,
-  kept: { readonly standing: MacAppIconStanding; readonly iconPng?: string },
+  kept: MacAppIconToKeep,
 ): IconEffect<void> {
-  return Effect.flatMap(DateTime.nowAsDate, (now) =>
-    upsertIcon({
-      userId,
-      app,
-      standing: kept.standing,
-      iconPng: kept.standing === MAC_APP_ICON_STANDING.DRAWN ? (kept.iconPng ?? null) : null,
-      now,
-    }),
-  );
+  return Effect.flatMap(DateTime.nowAsDate, (now) => upsertIcon(iconRowOf(userId, app, kept, now)));
 }
 
 export function keepMacAppIconUnlessMoved(
   userId: string,
   app: string,
-  kept: { readonly standing: MacAppIconStanding; readonly iconPng?: string },
+  kept: MacAppIconToKeep,
   found: Date | undefined,
 ): IconEffect<void> {
   return Effect.flatMap(DateTime.nowAsDate, (now) => {
-    const row = {
-      userId,
-      app,
-      standing: kept.standing,
-      iconPng: kept.standing === MAC_APP_ICON_STANDING.DRAWN ? (kept.iconPng ?? null) : null,
-      now,
-    };
+    const row = iconRowOf(userId, app, kept, now);
 
     return found === undefined
       ? insertIconIfNone(row)

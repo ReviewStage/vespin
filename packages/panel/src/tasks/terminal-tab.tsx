@@ -1,6 +1,6 @@
 import { FAILURE_SURFACE } from "@repo/features/shown-failure";
 import { countWords } from "@repo/features/words";
-import { SHORTCUT_KEY } from "@repo/settings/shortcuts";
+import { SHORTCUT_KEY, shortcutKeys } from "@repo/settings/shortcuts";
 import {
   ANNOUNCE,
   ERROR_STATE_PLACEMENT,
@@ -152,7 +152,7 @@ function StateBar({
           <TextButton tone={TEXT_BUTTON_TONE.ACCENT} onClick={() => onAction(action.kind)}>
             {action.label}
             <Shortcut
-              chord={{ key: SHORTCUT_KEY.ENTER, bare: true }}
+              keys={shortcutKeys({ key: SHORTCUT_KEY.ENTER, bare: true })}
               className="ms-tight-gap [--ui-shortcut-ink:currentColor]"
             />
           </TextButton>

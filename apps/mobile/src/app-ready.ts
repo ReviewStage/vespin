@@ -32,7 +32,7 @@ import { appStateQuery } from "./host/app-state-query.js";
 import { type HostCount, useHostCount } from "./host/host-provider.js";
 import { launchBusyAccount } from "./host/launch-arguments.js";
 import { forgetInboxKept, inboxKeptStore, inboxThreadsKept } from "./inbox/inbox-threads-kept.js";
-import { INSTALLED_BUILD_NUMBER } from "./installed-build.js";
+import { APP_BUILD, INSTALLED_BUILD_NUMBER } from "./installed-build.js";
 import { type LaunchLongTask, launchLongTasksWithin } from "./launch-load.js";
 import {
   hearLaunchPhases,
@@ -328,7 +328,7 @@ function countReady(count: HostCount, ready: ReadyAt): void {
     ...(threads === undefined ? undefined : { inbox_threads: productThreadCount(threads) }),
     ...(keptStore === undefined ? undefined : { kept_store: keptStore }),
     ...(stood === undefined ? undefined : { standing_seconds: productLaunchSeconds(stood) }),
-    ...(BUILD_NUMBER === undefined ? undefined : { app_build: BUILD_NUMBER }),
+    ...APP_BUILD,
     first_rows: firstRows,
     ready_after: after,
     ...marks,
@@ -593,7 +593,7 @@ export function useAppNotReadyCount(signedIn: boolean): void {
         ...stages,
         ...(activeAt === undefined ? undefined : { active_seconds: activeAt }),
         deliveries: productSessionCountBucket(launchDelivered()),
-        ...(BUILD_NUMBER === undefined ? undefined : { app_build: BUILD_NUMBER }),
+        ...APP_BUILD,
         ready_after: launchLeftFront() ? PRODUCT_READY_AFTER.FRONT : PRODUCT_READY_AFTER.LAUNCH,
         inbox_read: inboxReadOf(state),
         tasks_read: tasksReadOf(state),

@@ -11,11 +11,17 @@ import type {
 } from "@orpc/contract";
 import { openapi } from "@orpc/openapi";
 import { Schema, Struct } from "effect";
+import type { AdminError } from "../admin/admin-error.js";
 import type { HostedApiError } from "../hosted-api-error.js";
 import { bodyCap } from "./body-cap.js";
 import type { OperationTable } from "./define-operations.js";
 import { type Navigable, navigableMeta } from "./navigable.js";
-import { type AnsweredOnce, isAnsweredOnce, type Operation } from "./operation.js";
+import {
+  type AnsweredOnce,
+  isAnsweredOnce,
+  type Operation,
+  UNDECLARED_OUTPUT,
+} from "./operation.js";
 
 export type OperationInput<Entry extends Operation> = Entry extends {
   readonly input: Schema.Codec<infer Type, infer Encoded>;
@@ -23,10 +29,10 @@ export type OperationInput<Entry extends Operation> = Entry extends {
   ? StandardSchema<Encoded, Type>
   : InitialInputSchema;
 
-export type HostedErrorMap = Readonly<Record<HostedApiError, ErrorMapItem>>;
+export type HostedErrorMap = Readonly<Record<HostedApiError | AdminError, ErrorMapItem>>;
 
 type RefusedBy<Entry extends Operation> = Entry extends {
-  readonly refuses: readonly (infer Slug extends HostedApiError)[];
+  readonly refuses: readonly (infer Slug extends keyof HostedErrorMap)[];
 }
   ? Slug
   : never;
@@ -92,7 +98,10 @@ export function toProcedure<
   const navigated = operation.navigable === true ? capped.meta(navigableMeta(true)) : capped;
   const answering = navigated.output(Schema.flip(output));
 
-  const procedure: AnyProcedureContract = input === undefined ? answering : answering.input(input);
+  const undeclared: AnyProcedureContract = input === undefined ? navigated : navigated.input(input);
+  const declared: AnyProcedureContract = input === undefined ? answering : answering.input(input);
+
+  const procedure = output === UNDECLARED_OUTPUT ? undeclared : declared;
 
   // SAFETY: the procedure holds the entry's own schemas, its output flipped to be encoded, and the refusals it names.
   return procedure as OperationProcedure<Entry, Errors, Refusals>;

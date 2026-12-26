@@ -224,6 +224,14 @@ export function ChoiceList(props: ChoiceListProps) {
     none === undefined &&
     choices.every((choice) => fitsButton(choice, repository ?? null));
 
+  const pressOf = (label: string) =>
+    onChange === undefined
+      ? undefined
+      : () => {
+          buzz(BUZZ.SELECTION);
+          onChange(nextPicked(picked, label, multiple));
+        };
+
   return (
     <VStack alignment="leading" spacing={SPACE.S2}>
       {title === undefined ? null : (
@@ -243,13 +251,7 @@ export function ChoiceList(props: ChoiceListProps) {
             label: choice.label,
             recommended: recommended.includes(choice.label),
             picked: picked.includes(choice.label),
-            onPress:
-              onChange === undefined
-                ? undefined
-                : () => {
-                    buzz(BUZZ.SELECTION);
-                    onChange(nextPicked(picked, choice.label, multiple));
-                  },
+            onPress: pressOf(choice.label),
           }))}
         />
       ) : (
@@ -261,14 +263,7 @@ export function ChoiceList(props: ChoiceListProps) {
                   choice={choice}
                   picked={picked.includes(choice.label)}
                   recommended={recommended.includes(choice.label)}
-                  onPress={
-                    onChange === undefined
-                      ? undefined
-                      : () => {
-                          buzz(BUZZ.SELECTION);
-                          onChange(nextPicked(picked, choice.label, multiple));
-                        }
-                  }
+                  onPress={pressOf(choice.label)}
                   repository={repository}
                   onOpenLink={onOpenLink}
                 />

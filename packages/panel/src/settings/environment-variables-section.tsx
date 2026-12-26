@@ -8,6 +8,7 @@ import {
   variableDeleteTitle,
 } from "@repo/features/cloud-environment-words";
 import { FAILURE_SURFACE } from "@repo/features/shown-failure";
+import { TIME_LOOK } from "@repo/features/time-look";
 import { loadingWords } from "@repo/features/words";
 import {
   WORKSPACE_ENVIRONMENT_BOUNDS,
@@ -67,15 +68,12 @@ import {
   Text,
   TextArea,
   TextField,
-  TIME_LOOK,
-  Time,
   Tooltip,
   TrashIcon,
   useConfirmDialog,
   useFilePicker,
   useMenu,
 } from "@repo/ui";
-import { ACTOR_KIND, type Actor, personActor } from "@repo/ui/actor-model";
 import {
   ArrowDownAZIcon,
   CalendarPlusIcon,
@@ -91,17 +89,19 @@ import { Schema } from "effect";
 import { useRef, useState } from "react";
 import { actFailureWords } from "../act.js";
 import { actMutation } from "../act-mutations.js";
+import { ACTOR_KIND, type Actor, personActor } from "../actor-model.js";
 import { ActorLine, ActorRef } from "../actor-ref.js";
-import { useConfirmAct } from "../confirm-act.js";
+import { ANSWER_ACCEPTED, useConfirmAct } from "../confirm-act.js";
 import { copyThroughShell } from "../copy-feedback.js";
 import { ActionMenu, type MenuAction } from "../desktop/action-menu.js";
 import { useFormDialog } from "../desktop/use-form-dialog.js";
 import { confirmFailure } from "../failure-report.js";
 import { useLiveRead, workspaceEnvironmentQuery } from "../live-reads.js";
 import { MemberDirectory, useMemberDirectory } from "../member-directory.js";
+import { Time } from "../time.js";
 import { showToast } from "../toast.js";
 import { parseDotenv } from "./dotenv.js";
-import { DRAWN_AT_ONCE, rejectedWith, useRefusalToast } from "./instant-writes.js";
+import { rejectedWith, useRefusalToast } from "./instant-writes.js";
 import { ReadFailed, replayMaskedError } from "./marks.js";
 import { MenuRow } from "./menu-row.js";
 import {
@@ -120,8 +120,6 @@ export const VARIABLE_ROW_SKELETON: SettingsRowSkeletonLayout = {
 };
 
 const isVariableName = Schema.is(workspaceVariableNameSchema);
-
-const ACCEPTED: ActionResult = { status: ACTION_RESULT_STATUS.ACCEPTED };
 
 const WORDS = {
   NAMED_TWICE: "This name is used twice.",
@@ -228,7 +226,7 @@ function useWorkspaceVariablesWrites(workspaceId: string): VariablesWrites {
   ): Promise<ActionResult> => {
     void sent().then(landed, (refused: Error) => refusal(rejectedWith(actFailureWords(refused))));
 
-    return Promise.resolve(DRAWN_AT_ONCE);
+    return Promise.resolve(ANSWER_ACCEPTED);
   };
 
   return {
@@ -381,7 +379,7 @@ function VariableRow({
   const sealing = useMutation({
     mutationFn: () =>
       value === undefined
-        ? Promise.resolve(ACCEPTED)
+        ? Promise.resolve(ANSWER_ACCEPTED)
         : writes.save({ secret: true, variables: [{ name, value }] }, () => onWritten([name])),
   });
 

@@ -1618,6 +1618,7 @@ function TasksTree({ listing, hold, look, search, selected, onSelect, onRefresh 
   return (
     <RowList
       look={look}
+      headersPin
       selected={selected}
       onSelect={open}
       onRefresh={onRefresh}

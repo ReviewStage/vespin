@@ -1,5 +1,5 @@
 import { holderTask, type InboxAnyHolder } from "@repo/features/inbox-list-model";
-import { MANAGER_FACE_SIZE, ManagerFace } from "@repo/ui/manager-face";
+import { MANAGER_FACE_SIZE, ManagerFace } from "../manager-face/manager-face.js";
 import { AgentGlyph, PlanGlyph } from "../tasks/tab-look.js";
 
 export function HolderGlyph({ holder }: { holder: InboxAnyHolder }): React.JSX.Element {

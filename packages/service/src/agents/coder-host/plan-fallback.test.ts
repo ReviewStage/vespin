@@ -113,10 +113,10 @@ import {
   subscriptionStanding,
   unconnectedProviders,
 } from "./agent-runtime-choice.js";
-import { claudeCodeSessions } from "./claude-code-sessions.js";
-import { codexSessions } from "./codex-sessions.js";
-import { geminiSessions } from "./gemini-sessions.js";
-import type { RunnerSessionsOptions } from "./runner-sessions.js";
+import { claudeCodeAdapter } from "./claude-code-sessions.js";
+import { codexAdapter } from "./codex-sessions.js";
+import { geminiAdapter } from "./gemini-sessions.js";
+import { type RunnerSessionsOptions, runnerSessions } from "./runner-sessions.js";
 import { failedCallRefusal, NativeAgentSessions } from "./runtime-sessions.js";
 import { agentFailureOf } from "./status.js";
 
@@ -494,10 +494,10 @@ const accountWith = (harness: Harness, onMac: boolean, fallback: Fallback) =>
 
     const built =
       harness === CONVERSATION_RUNTIME.CODEX
-        ? codexSessions(options)
+        ? runnerSessions(codexAdapter(options), options)
         : harness === CONVERSATION_RUNTIME.GEMINI
-          ? geminiSessions(options)
-          : claudeCodeSessions(options);
+          ? runnerSessions(geminiAdapter(options), options)
+          : runnerSessions(claudeCodeAdapter(options), options);
 
     const environment = Layer.succeed(HostedEnvironment, RIG_ENVIRONMENT);
 

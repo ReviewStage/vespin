@@ -1,6 +1,5 @@
-import { PermissionCoachLayer } from "@repo/ui";
-
 import { selectPermissionCoach, useAppStateSlice } from "../use-app-state.js";
+import { PermissionCoachLayer } from "./permission-coach.js";
 
 export function PermissionCoachOverlay(): React.JSX.Element | null {
   const coach = useAppStateSlice(selectPermissionCoach);

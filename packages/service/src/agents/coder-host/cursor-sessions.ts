@@ -17,18 +17,11 @@ import {
   type MachineLayout,
   type RunnerCredential,
 } from "../machine/agent-machine.js";
-import type { SessionTurn } from "../sessions/agent-sessions.js";
 import { apiKeyLaunch } from "./api-key-launch.js";
 import type { LaunchAdapter } from "./harness-adapter.js";
 import { HARNESS_COMMANDS } from "./harness-commands.js";
 import { launchModeOn } from "./permission-mode.js";
-import {
-  type LaunchConfig,
-  type RunnerServices,
-  type RunnerSessionsOptions,
-  runnerSessions,
-} from "./runner-sessions.js";
-import type { NativeSessions } from "./runtime-sessions.js";
+import type { LaunchConfig, RunnerSessionsOptions } from "./runner-sessions.js";
 
 function apiKeyCredential(key: Redacted.Redacted<string>): RunnerCredential {
   return { variable: RUNNER_ENV.CURSOR_API_KEY, value: key };
@@ -117,8 +110,3 @@ export function cursorAdapter(options: RunnerSessionsOptions): LaunchAdapter {
     ...HARNESS_COMMANDS[RUNNER_HARNESS.CURSOR],
   };
 }
-
-export const cursorSessions = <Turn extends SessionTurn = SessionTurn>(
-  options: RunnerSessionsOptions,
-): Effect.Effect<NativeSessions<Turn>, never, RunnerServices> =>
-  runnerSessions<Turn>(cursorAdapter(options), options);

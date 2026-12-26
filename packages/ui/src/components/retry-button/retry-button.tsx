@@ -1,4 +1,4 @@
-import { VERB } from "@repo/features/words";
+import { TRY_AGAIN } from "../../action-words.js";
 import { RetryIcon } from "../../icons/lucide-glyphs.js";
 import { FoldingButton } from "../folding-button/folding-button.js";
 
@@ -13,7 +13,7 @@ export function RetryButton({
 }): React.JSX.Element {
   return (
     <FoldingButton
-      label={VERB.TRY_AGAIN}
+      label={TRY_AGAIN}
       name={name}
       icon={<RetryIcon />}
       turns

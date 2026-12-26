@@ -34,7 +34,6 @@ import {
   presentationBackground,
   presentationDetents,
   presentationDragIndicator,
-  resizable,
   scrollDismissesKeyboard,
   scrollPosition,
   scrollTargetLayout,
@@ -48,16 +47,15 @@ import { type ListScopes, ScopeControl } from "./button.js";
 import { font } from "./font.js";
 import { GLYPH, type Glyph, glyphImage } from "./glyph.js";
 import { GlyphImage } from "./glyph-label.js";
+import { GridGroupHeading } from "./grid-group-heading.js";
 import { BUZZ, buzz } from "./haptics.js";
 import { headerMenu } from "./interactions.js";
-import { MANAGER_FACE_EDGE_WIDTH, MANAGER_FACE_EMOJI_SCALE } from "./manager-face-look.js";
 import { replayPrivate } from "./replay-private.js";
 import { MENU_ICON, MENU_NODE, type MenuNode } from "./row-menu-model.js";
 import { SCROLL_BAR, Scroll } from "./scroll.js";
 import { Text } from "./text.js";
 import { ElevatedGround, useColors } from "./tokens/colors.js";
 import { MARK_SIZE, RADIUS, SPACE, SPACE_OFF_GRID } from "./tokens/space.js";
-import { TYPE_ROLE } from "./tokens/type.js";
 
 const GRID_COLUMNS = 8;
 
@@ -94,13 +92,11 @@ const GRID_ROW = {
 } as const;
 
 export const ICON_PICKER_LOOK = {
-  PICTURE: "picture",
   GLYPH: "glyph",
   EMOJI: "emoji",
 } as const;
 
 type IconPickerLook =
-  | { readonly kind: typeof ICON_PICKER_LOOK.PICTURE; readonly asset: string }
   | {
       readonly kind: typeof ICON_PICKER_LOOK.GLYPH;
       readonly glyph: Glyph;
@@ -109,8 +105,6 @@ type IconPickerLook =
   | {
       readonly kind: typeof ICON_PICKER_LOOK.EMOJI;
       readonly emoji: string;
-      readonly disc?: string | undefined;
-      readonly edge?: string | undefined;
     };
 
 export type IconPickerChoice = {
@@ -162,14 +156,6 @@ type GridRow = { readonly group: string } & (
 type PickChoice = (group: string, key: string) => void;
 
 function ChoiceFace({ look, side }: { readonly look: IconPickerLook; readonly side: number }) {
-  if (look.kind === ICON_PICKER_LOOK.PICTURE)
-    return (
-      <Image
-        assetName={look.asset}
-        modifiers={[resizable(), frame({ width: side, height: side })]}
-      />
-    );
-
   if (look.kind === ICON_PICKER_LOOK.GLYPH)
     return (
       <Image
@@ -179,24 +165,9 @@ function ChoiceFace({ look, side }: { readonly look: IconPickerLook; readonly si
       />
     );
 
-  const scale = look.disc === undefined ? BARE_EMOJI_SCALE : MANAGER_FACE_EMOJI_SCALE;
-
   return (
     <ZStack modifiers={[frame({ width: side, height: side })]}>
-      {look.disc === undefined ? null : <Circle modifiers={[foregroundStyle(look.disc)]} />}
-      {look.disc === undefined || look.edge === undefined ? null : (
-        <Circle
-          modifiers={[
-            strokeBorder({
-              content: look.edge,
-              // oxlint-disable-next-line anti-slop/no-shape-in-symbol-names -- @expo/ui names this parameter `shape`.
-              shape: "circle",
-              style: { lineWidth: MANAGER_FACE_EDGE_WIDTH },
-            }),
-          ]}
-        />
-      )}
-      <Text modifiers={[font({ size: side * scale })]}>{look.emoji}</Text>
+      <Text modifiers={[font({ size: side * BARE_EMOJI_SCALE })]}>{look.emoji}</Text>
     </ZStack>
   );
 }
@@ -278,25 +249,6 @@ function nameRows(rows: readonly GridRow[]): ReadonlyMap<string, string> {
   return places;
 }
 
-function GroupName({ name }: { readonly name: string }) {
-  const colors = useColors();
-
-  return (
-    <HStack modifiers={[padding({ top: SPACE.S4, bottom: SPACE.S1 })]}>
-      <Text
-        modifiers={[
-          font({ textStyle: TYPE_ROLE.GROUP_HEADER, weight: "semibold" }),
-          foregroundStyle(colors.TEXT_MUTED),
-          accessibilityAddTraits(["isHeader"]),
-        ]}
-      >
-        {name}
-      </Text>
-      <Spacer />
-    </HStack>
-  );
-}
-
 function NameBand({ name }: { readonly name: string }) {
   const colors = useColors();
 
@@ -309,7 +261,7 @@ function NameBand({ name }: { readonly name: string }) {
         accessibilityHidden(true),
       ]}
     >
-      <GroupName name={name} />
+      <GridGroupHeading top={SPACE.S4} name={name} />
     </VStack>
   );
 }
@@ -323,7 +275,7 @@ function GridRowView({
   readonly columns: number;
   readonly onPick: PickChoice;
 }) {
-  if (row.kind === GRID_ROW.NAME) return <GroupName name={row.name} />;
+  if (row.kind === GRID_ROW.NAME) return <GridGroupHeading top={SPACE.S4} name={row.name} />;
 
   const lacking = columns - row.choices.length;
 

@@ -17,6 +17,7 @@ import {
   launchStubsAuthServer,
 } from "../host/launch-arguments.js";
 import { registeredPushDevice, useFixtureRun, usePushDeviceKey } from "../push-device.js";
+import { useOnSignOut } from "../use-on-sign-out.js";
 import { type KeptPhone, liveActivityModule } from "./live-activity-module.js";
 
 const FIXTURE_TURN_AGES = { REFRESH: 94_000, ACTIVITIES: 612_000, INVITES: 8_000 } as const;
@@ -138,6 +139,13 @@ function useActivityTokens(): UseActivityTokensResult {
   return { start, activity, ends, told };
 }
 
+function endLiveActivities(): void {
+  liveActivityModule.keepPhone(null);
+  liveActivityModule
+    .endAll()
+    .catch((cause: unknown) => console.error("The Live Activity was not ended.", cause));
+}
+
 export function useLiveActivity(signedIn: boolean): void {
   const acts = useHostActs();
   const fixture = useFixtureRun();
@@ -242,17 +250,7 @@ export function useLiveActivity(signedIn: boolean): void {
       );
     }
   }, [acts, phone, activity, ends, told, retries]);
-  const wasSignedIn = useRef(false);
-  useEffect(() => {
-    if (wasSignedIn.current && !signedIn) {
-      liveActivityModule.keepPhone(null);
-      liveActivityModule
-        .endAll()
-        .catch((cause: unknown) => console.error("The Live Activity was not ended.", cause));
-    }
-
-    wasSignedIn.current = signedIn;
-  }, [signedIn]);
+  useOnSignOut(signedIn, endLiveActivities);
   useEffect(() => {
     if (!fixture) return;
 

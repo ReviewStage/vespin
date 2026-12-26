@@ -368,11 +368,13 @@ function answersSetup(message: InboxMessage, thread: readonly InboxMessage[]): b
   );
 }
 
-function laidThreadLines<Message extends ChatLaidMessage, Item extends Pick<InboxItem, "key">>(
+export function chatThreadLinesWithQuiet<
+  Message extends ChatLaidMessage,
+  Item extends Pick<InboxItem, "key">,
+>(
   messages: readonly Message[],
   asks: readonly ChatThreadAsk<Item>[],
-  held: readonly ChatTwinRow[],
-  withQuiet: boolean,
+  held: readonly ChatTwinRow[] = messages,
 ): readonly ChatThreadLineWithQuiet<Message, Item>[] {
   const at = new Map(messages.map((message, index) => [message.id, index] as const));
   const twins = chatTwinsOf(held);
@@ -424,7 +426,7 @@ function laidThreadLines<Message extends ChatLaidMessage, Item extends Pick<Inbo
               ],
       );
 
-      const quieted = (withQuiet ? (quiet ?? []) : []).flatMap(
+      const quieted = (quiet ?? []).flatMap(
         (event): LaidLine<ChatThreadLineWithQuiet<Message, Item>>[] =>
           (event.note !== undefined && drawnNotes.has(event.note.id)) ||
           (event.noteChatId !== undefined && at.has(event.noteChatId))
@@ -473,20 +475,9 @@ export function chatThreadLines<
   asks: readonly ChatThreadAsk<Item>[],
   held: readonly ChatTwinRow[] = messages,
 ): readonly ChatThreadLine<Message, Item>[] {
-  return laidThreadLines(messages, asks, held, false).filter(
+  return chatThreadLinesWithQuiet(messages, asks, held).filter(
     (line): line is ChatThreadLine<Message, Item> => !isQuietLine(line),
   );
-}
-
-export function chatThreadLinesWithQuiet<
-  Message extends ChatLaidMessage,
-  Item extends Pick<InboxItem, "key">,
->(
-  messages: readonly Message[],
-  asks: readonly ChatThreadAsk<Item>[],
-  held: readonly ChatTwinRow[] = messages,
-): readonly ChatThreadLineWithQuiet<Message, Item>[] {
-  return laidThreadLines(messages, asks, held, true);
 }
 
 export interface MergedChatThreadAsk {
@@ -721,14 +712,27 @@ export function feedThreadLines<
   });
 }
 
-export type ChatThreadReplier =
-  | { readonly kind: typeof MANAGER_CHAT_AUTHOR.AGENT; readonly name: string }
-  | {
-      readonly kind: typeof MANAGER_CHAT_AUTHOR.PERSON;
-      readonly userId: string | null;
-      readonly name: string;
-      readonly picture?: string;
-    };
+type WithoutFirstAt<Replier> = Replier extends unknown ? Omit<Replier, "firstAt"> : never;
+
+export type ChatThreadReplier = WithoutFirstAt<ManagerChatThreadSummary["repliers"][number]>;
+
+export function distinctRepliers(
+  repliers: readonly ChatThreadReplier[],
+): readonly ChatThreadReplier[] {
+  const seen = new Set<string>();
+
+  return repliers.filter((replier) => {
+    const who =
+      replier.kind === MANAGER_CHAT_AUTHOR.AGENT
+        ? MANAGER_CHAT_AUTHOR.AGENT
+        : (replier.userId ?? replier.name);
+
+    if (seen.has(who)) return false;
+    seen.add(who);
+
+    return true;
+  });
+}
 
 export interface ChatThreadReplies {
   readonly count: number;
@@ -817,28 +821,10 @@ export function chatThreadReplies<
 
   const times = lines.map(chatThreadLineAt);
 
-  const seen = new Set<string>();
-  const repliers: ChatThreadReplier[] = [];
-
-  for (const line of lines) {
-    const replier = replierOf(line);
-
-    if (replier === undefined) continue;
-
-    const who =
-      replier.kind === MANAGER_CHAT_AUTHOR.AGENT
-        ? MANAGER_CHAT_AUTHOR.AGENT
-        : (replier.userId ?? replier.name);
-
-    if (seen.has(who)) continue;
-    seen.add(who);
-    repliers.push(replier);
-  }
-
   return {
     count: lines.length,
     lastAt: times.length === 0 ? undefined : Math.max(...times),
-    repliers,
+    repliers: distinctRepliers(lines.map(replierOf).filter((replier) => replier !== undefined)),
   };
 }
 
@@ -870,26 +856,12 @@ export function chatThreadSummaryReplies<Item extends Pick<InboxItem, "key">>(
     }),
   ].toSorted((one, other) => one.at - other.at);
 
-  const seen = new Set<string>();
-  const repliers: ChatThreadReplier[] = [];
-
-  for (const { replier } of firsts) {
-    const who =
-      replier.kind === MANAGER_CHAT_AUTHOR.AGENT
-        ? MANAGER_CHAT_AUTHOR.AGENT
-        : (replier.userId ?? replier.name);
-
-    if (seen.has(who)) continue;
-    seen.add(who);
-    repliers.push(replier);
-  }
-
   const latest = [...(summary.lastAt === null ? [] : [summary.lastAt]), ...times];
 
   return {
     count: summary.count + lines.length,
     lastAt: latest.length === 0 ? undefined : Math.max(...latest),
-    repliers,
+    repliers: distinctRepliers(firsts.map(({ replier }) => replier)),
   };
 }
 
@@ -921,17 +893,6 @@ export function chatAskOf(item: InboxItem, readerId: string | undefined): ChatAs
     : { kind: CHAT_ASK.OTHER, item, ask, waitsOn };
 }
 
-function latestAskHeld(
-  row: InboxRow,
-  kept: readonly InboxMessage[] | undefined,
-  held: (thread: readonly InboxMessage[]) => ReadonlyMap<string, InboxKnownAsk>,
-): InboxKnownAsk | undefined {
-  const thread = inboxRowThread(row.digest, kept);
-  const asked = thread.findLast((message) => message.ask !== undefined);
-
-  return asked === undefined ? undefined : held(thread).get(asked.id);
-}
-
 export const CHAT_ASK_SURFACE = {
   CHAT: "chat",
   THREAD: "thread",
@@ -944,9 +905,11 @@ export function chatSetAsideAsk(
   kept: readonly InboxMessage[] | undefined,
   surface: ChatAskSurface,
 ): InboxKnownAsk | undefined {
-  return surface === CHAT_ASK_SURFACE.THREAD
-    ? latestAskHeld(row, kept, inboxSetAsideAsks)
-    : undefined;
+  if (surface !== CHAT_ASK_SURFACE.THREAD) return undefined;
+  const thread = inboxRowThread(row.digest, kept);
+  const asked = thread.findLast((message) => message.ask !== undefined);
+
+  return asked === undefined ? undefined : inboxSetAsideAsks(thread).get(asked.id);
 }
 
 export interface ChatAskSeed {

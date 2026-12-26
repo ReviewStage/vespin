@@ -1,4 +1,3 @@
-import { TASK_STATUS } from "@repo/features/task-wire";
 import {
   AlertIcon,
   BoardIcon,
@@ -12,12 +11,12 @@ import {
   TabCard,
   TabCards,
   Tabs,
-  TaskStatusMark,
   TEXT_TONE,
   TerminalIcon,
   Text,
   UserIcon,
 } from "@repo/ui";
+import { GLYPH } from "@repo/ui/icons";
 import { useState } from "react";
 import type { Example } from "../example";
 import { CatalogSection } from "../section";
@@ -36,7 +35,7 @@ interface SampleTab {
 const SAMPLE_TABS: readonly SampleTab[] = [
   {
     id: "task",
-    icon: <TaskStatusMark status={TASK_STATUS.IN_PROGRESS} />,
+    icon: <GLYPH.TASK />,
     label: "Refresh tokens before they expire",
     anchored: true,
   },

@@ -264,6 +264,39 @@ const opened = (file: string, budgetBytes: number) =>
     (database) => Effect.promise(() => database.close()),
   );
 
+const storeAt = (file: string) =>
+  Effect.acquireRelease(
+    Effect.promise(() => keptSqliteStore(nodeSqlitePrimitives(file), { budgetBytes: UNBOUNDED })),
+    (store) => Effect.promise(() => store.close()),
+  );
+
+const countingStore = (file: string) =>
+  Effect.gen(function* () {
+    const read = { rows: 0 };
+    const primitives = nodeSqlitePrimitives(file);
+
+    const store = yield* Effect.acquireRelease(
+      Effect.promise(() =>
+        keptSqliteStore(
+          {
+            ...primitives,
+            all: async (sql, params) => {
+              const rows = await primitives.all(sql, params);
+
+              read.rows += rows.filter((row) => "value" in row).length;
+
+              return rows;
+            },
+          },
+          { budgetBytes: UNBOUNDED },
+        ),
+      ),
+      (made) => Effect.promise(() => made.close()),
+    );
+
+    return { store, primitives, read };
+  });
+
 const keptCount = (file: string, budgetBytes: number, kind: StoredKind) =>
   Effect.scoped(
     Effect.gen(function* () {
@@ -436,27 +469,7 @@ it.effect(
   () =>
     Effect.gen(function* () {
       const file = join(yield* temporaryDirectoryScoped("kept-sqlite-"), "collections.sqlite");
-      const read = { rows: 0 };
-      const primitives = nodeSqlitePrimitives(file);
-
-      const store = yield* Effect.acquireRelease(
-        Effect.promise(() =>
-          keptSqliteStore(
-            {
-              ...primitives,
-              all: async (sql, params) => {
-                const rows = await primitives.all(sql, params);
-
-                read.rows += rows.filter((row) => "value" in row).length;
-
-                return rows;
-              },
-            },
-            { budgetBytes: UNBOUNDED },
-          ),
-        ),
-        (opened) => Effect.promise(() => opened.close()),
-      );
+      const { store, read } = yield* countingStore(file);
 
       const database = keptCollectionsOver(store);
       const answers = [];
@@ -510,12 +523,7 @@ it.effect(
     Effect.gen(function* () {
       const file = join(yield* temporaryDirectoryScoped("kept-sqlite-"), "collections.sqlite");
 
-      const store = yield* Effect.acquireRelease(
-        Effect.promise(() =>
-          keptSqliteStore(nodeSqlitePrimitives(file), { budgetBytes: UNBOUNDED }),
-        ),
-        (opened) => Effect.promise(() => opened.close()),
-      );
+      const store = yield* storeAt(file);
 
       const kind = { name: "turns-mixed", version: 1 };
 
@@ -608,27 +616,7 @@ it.effect(
   () =>
     Effect.gen(function* () {
       const file = join(yield* temporaryDirectoryScoped("kept-sqlite-"), "collections.sqlite");
-      const read = { rows: 0 };
-      const primitives = nodeSqlitePrimitives(file);
-
-      const store = yield* Effect.acquireRelease(
-        Effect.promise(() =>
-          keptSqliteStore(
-            {
-              ...primitives,
-              all: async (sql, params) => {
-                const rows = await primitives.all(sql, params);
-
-                read.rows += rows.filter((row) => "value" in row).length;
-
-                return rows;
-              },
-            },
-            { budgetBytes: UNBOUNDED },
-          ),
-        ),
-        (opened) => Effect.promise(() => opened.close()),
-      );
+      const { store, primitives, read } = yield* countingStore(file);
 
       const kind = { name: "owned", version: 1 };
 
@@ -727,14 +715,7 @@ it.effect("a reopened store creates again a persisted index missing from its fil
     const created = (rows: ReadonlyMap<string, Row>) =>
       Effect.scoped(
         Effect.gen(function* () {
-          const database = yield* Effect.acquireRelease(
-            Effect.promise(async () =>
-              keptCollectionsOver(
-                await keptSqliteStore(nodeSqlitePrimitives(file), { budgetBytes: UNBOUNDED }),
-              ),
-            ),
-            (opened) => Effect.promise(() => opened.close()),
-          );
+          const database = yield* opened(file, UNBOUNDED);
 
           const synced = yield* syncedCollection((row: Row) => row.id, database.keep(kind));
 
@@ -773,12 +754,6 @@ it.effect("a reopened store creates again a persisted index missing from its fil
 
 const DRAWN: StoredKind = { name: "drawn", version: 1 };
 const LATER: StoredKind = { name: "later", version: 1 };
-
-const storeAt = (file: string) =>
-  Effect.acquireRelease(
-    Effect.promise(() => keptSqliteStore(nodeSqlitePrimitives(file), { budgetBytes: UNBOUNDED })),
-    (store) => Effect.promise(() => store.close()),
-  );
 
 const drawnFrom = (store: KeptSqliteStore, kind: StoredKind, rows?: ReadonlyMap<string, Row>) =>
   Effect.gen(function* () {

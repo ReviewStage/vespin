@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { expect, it } from "@effect/vitest";
 import { Database } from "@repo/database/core/query";
+import { memberDb } from "@repo/database/core/scoped-db";
 import {
   attachRunAgent,
   claimAutomationRun,
@@ -13,11 +14,12 @@ import {
 import { linkOrigins, recordOrigin } from "@repo/database/models/origins";
 import { ORIGIN_KIND, ORIGIN_LINK_HOW, ORIGIN_SUBJECT } from "@repo/database/origin-vocabulary";
 import { agentTable } from "@repo/database/schemas/agent";
-import { member, organization, user } from "@repo/database/schemas/auth";
+import { member, organization } from "@repo/database/schemas/auth";
 import { messages, turns } from "@repo/database/schemas/storage";
 import { MESSAGE_SENDER } from "@repo/database/storage-vocabulary";
 import {
   getTestDB,
+  openAccount,
   openAgentOnOwnTask,
   openChiefOfStaff,
   openManagerAgent,
@@ -62,14 +64,6 @@ import { carryOnKey } from "../../agents/coder-host/carry-on.js";
 import { TURN_FAILURE } from "../../core.js";
 import { automationRunsRead, automationsRead, automationWorkspaceRunsRead } from "./automations.js";
 
-const openAccount = Effect.gen(function* () {
-  const db = yield* Database;
-  const id = `user-${randomUUID()}`;
-  yield* db.insert(user).values({ id, name: "Test User", email: `${id}@app.test` });
-
-  return id;
-});
-
 const openWorkspace = (...members: readonly string[]) =>
   Effect.gen(function* () {
     const db = yield* Database;
@@ -97,7 +91,7 @@ const ranOnce = (
 ) =>
   Effect.gen(function* () {
     const made = Option.getOrThrow(
-      yield* createAutomation(userId, {
+      yield* createAutomation(yield* memberDb(userId), {
         organizationId,
         repositories: ["acme/api"],
         name,
@@ -124,7 +118,7 @@ interface Conversing {
 
 let seq = 0;
 
-const settledTurn = (on: Conversing) =>
+const endedTurn = (on: Conversing, ended: Pick<typeof turns.$inferInsert, "status" | "failure">) =>
   Effect.gen(function* () {
     const at = new Date(0);
 
@@ -134,7 +128,7 @@ const settledTurn = (on: Conversing) =>
         .values({
           ...on,
           origin: TURN_ORIGIN.TYPED,
-          status: TURN_STATUS.SETTLED,
+          ...ended,
           queuedAt: at,
           startedAt: at,
           settledAt: at,
@@ -146,30 +140,11 @@ const settledTurn = (on: Conversing) =>
 
     return turn.id;
   });
+
+const settledTurn = (on: Conversing) => endedTurn(on, { status: TURN_STATUS.SETTLED });
 
 const failedTurn = (on: Conversing) =>
-  Effect.gen(function* () {
-    const at = new Date(0);
-
-    const [turn] = yield* Database.use((db) =>
-      db
-        .insert(turns)
-        .values({
-          ...on,
-          origin: TURN_ORIGIN.TYPED,
-          status: TURN_STATUS.FAILED,
-          failure: TURN_FAILURE.RUNNER_LOST,
-          queuedAt: at,
-          startedAt: at,
-          settledAt: at,
-        })
-        .returning({ id: turns.id }),
-    );
-
-    if (turn === undefined) return yield* Effect.die("the turn was not written");
-
-    return turn.id;
-  });
+  endedTurn(on, { status: TURN_STATUS.FAILED, failure: TURN_FAILURE.RUNNER_LOST });
 
 const sentCarryOnLine = (on: Conversing, cutOffTurnId: string, turnId: string) =>
   Effect.gen(function* () {
@@ -220,7 +195,7 @@ const runHandedToManager = Effect.gen(function* () {
   const manager = yield* openManagerAgent(reader, workspace);
 
   const made = Option.getOrThrow(
-    yield* createAutomation(reader, {
+    yield* createAutomation(yield* memberDb(reader), {
       organizationId: workspace,
       name: "Inbox sweep",
       trigger: { kind: AUTOMATION_TRIGGER.SCHEDULE, cron: "0 9 * * *", timezone: "UTC" },
@@ -514,7 +489,7 @@ it.layer(getTestDB())("the automations' live reads", (it) => {
         const chief = yield* openChiefOfStaff(owner, workspace);
 
         const made = Option.getOrThrow(
-          yield* createAutomation(owner, {
+          yield* createAutomation(yield* memberDb(owner), {
             organizationId: workspace,
             repositories: ["acme/api"],
             name: "Private brief",
@@ -598,7 +573,7 @@ it.layer(getTestDB())("the automations' live reads", (it) => {
       const manager = yield* openManagerAgent(reader, workspace);
 
       const made = Option.getOrThrow(
-        yield* createAutomation(reader, {
+        yield* createAutomation(yield* memberDb(reader), {
           organizationId: workspace,
           name: "Inbox sweep",
           trigger: { kind: AUTOMATION_TRIGGER.SCHEDULE, cron: "0 9 * * *", timezone: "UTC" },
@@ -641,13 +616,18 @@ it.layer(getTestDB())("the automations' live reads", (it) => {
           listRows.automations.map((row) => automationSummaryOf(row, 5_000))[0]?.lastRun,
           automationWorkspaceRunsOfLiveRows(workspaceRows, 5_000)[0],
           automationRunsOfLiveRows(runRows, 5_000)[0],
-          (yield* listAutomationRuns(reader, made.id))[0],
+          (yield* listAutomationRuns(yield* memberDb(reader), made.id))[0],
         ];
 
         return reads.map((read) => ({ status: read?.status, settled: read?.settledAt !== null }));
       });
 
-      const daily = dailyAutomationRuns(reader, made.id, new Date(0), new Date(86_400_000));
+      const daily = dailyAutomationRuns(
+        yield* memberDb(reader),
+        made.id,
+        new Date(0),
+        new Date(86_400_000),
+      );
 
       const adminTotal = Effect.gen(function* () {
         const { daily: counted } = yield* readAdminReliabilitySource({

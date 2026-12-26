@@ -7,9 +7,7 @@ import {
 import { useCallback, useEffect, useRef, useState } from "react";
 import { AppState } from "react-native";
 import { useHostCount } from "./host/host-provider.js";
-import { INSTALLED_BUILD_NUMBER } from "./installed-build.js";
-
-const BUILD_NUMBER = INSTALLED_BUILD_NUMBER;
+import { APP_BUILD } from "./installed-build.js";
 
 let pageShownBefore = false;
 
@@ -36,7 +34,7 @@ export function usePageShownCount(versionNamed: boolean, read: boolean): () => v
       shown_ms: productOpenMilliseconds(performance.now() - renderedAt),
       page_version: versionNamed ? PRODUCT_PAGE_VERSION.NAMED : PRODUCT_PAGE_VERSION.NEWEST,
       open_order: order,
-      ...(BUILD_NUMBER === undefined ? undefined : { app_build: BUILD_NUMBER }),
+      ...APP_BUILD,
     });
   }, [count, renderedAt, versionNamed]);
 }

@@ -18,7 +18,7 @@ import {
 } from "@repo/database/models/agent-browser-tabs";
 import { followAgent, unfollowAgent } from "@repo/database/models/agent-follower-store";
 import { reactAgentMessage } from "@repo/database/models/agent-message-reactions";
-import { createAgent, renameAgent } from "@repo/database/models/agent-store";
+import { createAgent, renameAgentCommitted } from "@repo/database/models/agent-store";
 import {
   DESCRIPTION_COMMENT_OUTCOME,
   type DescriptionCommentOutcome,
@@ -1660,7 +1660,7 @@ it.layer(getTestDB())("an agent transcript's live read", (it) => {
         });
 
         const { agent } = Option.getOrThrow(started);
-        yield* renameAgent(yield* memberDb(owner), agent.id, "Invite flow");
+        yield* renameAgentCommitted(yield* memberDb(owner), agent.id, "Invite flow");
 
         const headOf = (asked: ReturnType<typeof askTranscript>) =>
           Effect.map(
@@ -2595,8 +2595,18 @@ it.layer(getTestDB())("a workspace's memories' live read", (it) => {
         yield* joinWorkspace(workspaceId, keeper);
         yield* joinWorkspace(workspaceId, teammate);
         const elsewhere = yield* openWorkspace(outsider);
-        yield* rememberMemory(workspaceId, keeper, "Deployments go out from main.", undefined);
-        yield* rememberMemory(elsewhere, outsider, "Pricing lives in billing.", undefined);
+        yield* rememberMemory(
+          yield* memberDb(keeper),
+          workspaceId,
+          "Deployments go out from main.",
+          undefined,
+        );
+        yield* rememberMemory(
+          yield* memberDb(outsider),
+          elsewhere,
+          "Pricing lives in billing.",
+          undefined,
+        );
 
         const read = (bearer: string, workspace: string) =>
           Effect.gen(function* () {
@@ -3391,7 +3401,7 @@ it.layer(getTestDB())("the task list's live read in delta mode", (it) => {
         assert.ok(past !== undefined);
 
         const elis = yield* openChiefOfStaff(eli, workspaceId);
-        yield* renameAgent(yield* memberDb(eli), elis.id, "Eli's own");
+        yield* renameAgentCommitted(yield* memberDb(eli), elis.id, "Eli's own");
         yield* startTurn(dana, danas.id);
         yield* startTurn(eli, elis.id);
         const moved = yield* askTasks(dana, past);
@@ -6119,7 +6129,7 @@ it.layer(getTestDB())("the messages read", (it) => {
         const claimedPast = claimed.messages.sync?.next;
         assert.ok(claimedPast !== undefined);
 
-        yield* renameAgent(yield* memberDb(dana), agentId, "Release Manager");
+        yield* renameAgentCommitted(yield* memberDb(dana), agentId, "Release Manager");
         const renamed = yield* askMovedMessages(dana, query, claimedPast);
         assert.deepEqual(chatRowOf(renamed.messages, root).reactorNames, ["Release Manager"]);
       }),

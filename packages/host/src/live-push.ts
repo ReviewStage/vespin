@@ -6,17 +6,15 @@ import {
   firstRead,
   LiveBroken,
   type LiveFailure,
-  liveRows,
+  liveAnswers,
   reportingDecoder,
   resealWait,
   type SealedRead,
   waitOrRegained,
 } from "./live-follow.js";
+import type { LiveReadUnanswered } from "./live-read-follow.js";
 
-export function pushedFailure(
-  failed: { readonly failure: string; readonly cause?: FailureFacts },
-  stands: boolean,
-): LiveFailure {
+function pushedFailure(failed: LiveReadUnanswered, stands: boolean): LiveFailure {
   const { failure, cause } = failed;
   const signedOut = failure === LIVE_SIGNED_OUT.failure;
 
@@ -24,6 +22,51 @@ export function pushedFailure(
   const gone = signedOut || failure === AGENT_CALL_FAILURE.NOT_FOUND;
 
   return cause === undefined ? { failure, gone } : { failure, cause, gone };
+}
+
+export function sealedOrGone<Part extends string>(
+  sealed: SealedRead<Part> | LiveReadUnanswered,
+  stands: boolean,
+): SealedRead<Part> | LiveFailure {
+  return "failure" in sealed ? pushedFailure(sealed, stands) : sealed;
+}
+
+interface LiveAccount {
+  readonly accountId: () => string | undefined;
+  readonly gate: () => boolean;
+}
+
+export const signedOutGone = (): Effect.Effect<LiveFailure> =>
+  Effect.succeed({ ...LIVE_SIGNED_OUT, gone: true });
+
+function unanswered<Answer extends object>(
+  sealed: Answer,
+): sealed is Extract<Answer, LiveReadUnanswered> {
+  return "failure" in sealed;
+}
+
+export function accountSeal<Answer extends object>(
+  account: LiveAccount,
+  seal: (userId: string, poll: boolean, after?: string) => Effect.Effect<Answer>,
+): (poll: boolean, after?: string) => Effect.Effect<Answer | LiveFailure> {
+  const userId = account.accountId();
+  const stands = () => account.gate() && account.accountId() === userId;
+
+  return (poll, after) =>
+    account.gate() && userId !== undefined
+      ? Effect.map(seal(userId, poll, after), (sealed) =>
+          unanswered(sealed) ? pushedFailure(sealed, stands()) : sealed,
+        )
+      : signedOutGone();
+}
+
+export function olderRefused(failure: string) {
+  return {
+    failure:
+      failure === AGENT_CALL_FAILURE.NOT_FOUND
+        ? AGENT_CALL_FAILURE.NOT_FOUND
+        : AGENT_CALL_FAILURE.UNANSWERED,
+  };
 }
 
 export interface LivePushDependencies<Part extends string, Value> {
@@ -57,7 +100,7 @@ export function pushLive<Part extends string, Value>(
 
     let published = false;
 
-    const rows = liveRows({ poll: (after) => dependencies.seal(true, after) }, sealed);
+    const rows = liveAnswers({ poll: (after) => dependencies.seal(true, after) }, sealed);
 
     yield* Stream.runForEach(rows, (read) =>
       Effect.andThen(

@@ -16,8 +16,6 @@ import { MACHINE_COMMAND_STATUS } from "./machine-command.js";
 const HOLD_MS = 60_000;
 
 const STANDING = {
-  sandboxSessionId: "session-1",
-  started: false,
   display: ":78",
   environment: {},
   electronFlags: [],

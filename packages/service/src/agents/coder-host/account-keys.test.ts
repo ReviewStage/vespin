@@ -63,6 +63,28 @@ interface Account {
   readonly workspaceId: string;
 }
 
+const savedKey = (
+  { userId, workspaceId }: Account,
+  provider: ProviderKeyProvider,
+  key: string,
+  options: Partial<Pick<Parameters<typeof saveProviderKey>[0], "kind" | "placement">> = {},
+) => {
+  const ring = Result.getOrThrow(parseKeyRing(Redacted.make(RING.HELD)));
+  const owner = { userId, provider, kind: options.kind ?? PROVIDER_KEY_KIND.API_KEY };
+
+  return database.run(
+    saveProviderKey({
+      ...options,
+      ...owner,
+      workspaceId,
+      sealed: sealProviderKey(ring, owner, Redacted.make(key)),
+      hint: "…test",
+      fastAccess: null,
+      now: new Date(0),
+    }),
+  );
+};
+
 async function accountWithKeys(
   saved: Partial<Record<ProviderKeyProvider, string>>,
   role: string = USER_ROLE.USER,
@@ -72,32 +94,10 @@ async function accountWithKeys(
   await database.run(
     Database.use((db) => db.update(user).set({ role }).where(eq(user.id, userId))),
   );
-  const ring = parseKeyRing(Redacted.make(RING.HELD));
-
-  if (Result.isFailure(ring)) return assert.fail("not a ring");
 
   for (const [named, key] of Object.entries(saved)) {
     // SAFETY: the entries are the record's own, keyed by the providers above.
-    const providerId = named as ProviderKeyProvider;
-
-    const sealed = sealProviderKey(
-      ring.success,
-      { userId, provider: providerId, kind: PROVIDER_KEY_KIND.API_KEY },
-      Redacted.make(key),
-    );
-
-    await database.run(
-      saveProviderKey({
-        userId,
-        workspaceId,
-        provider: providerId,
-        kind: PROVIDER_KEY_KIND.API_KEY,
-        sealed,
-        hint: "sk-…test",
-        fastAccess: null,
-        now: new Date(0),
-      }),
-    );
+    await savedKey({ userId, workspaceId }, named as ProviderKeyProvider, key);
   }
 
   return { userId, workspaceId };
@@ -132,28 +132,11 @@ async function ownKey(
 async function accountWithSetupToken(): Promise<Account> {
   const userId = await database.createUser();
   const workspaceId = await database.run(openWorkspace(userId));
-  const ring = parseKeyRing(Redacted.make(RING.HELD));
-
-  if (Result.isFailure(ring)) return assert.fail("not a ring");
-
-  const owner = {
-    userId,
-    provider: PROVIDER_KEY_PROVIDER.ANTHROPIC,
-    kind: PROVIDER_KEY_KIND.CLAUDE_SETUP_TOKEN,
-  };
-
-  const token = "sk-ant-oat01-account-setup-token-1111";
-  await database.run(
-    saveProviderKey({
-      userId,
-      workspaceId,
-      provider: owner.provider,
-      kind: owner.kind,
-      sealed: sealProviderKey(ring.success, owner, Redacted.make(token)),
-      hint: "sk-ant-…1111",
-      fastAccess: null,
-      now: new Date(0),
-    }),
+  await savedKey(
+    { userId, workspaceId },
+    PROVIDER_KEY_PROVIDER.ANTHROPIC,
+    "sk-ant-oat01-account-setup-token-1111",
+    { kind: PROVIDER_KEY_KIND.CLAUDE_SETUP_TOKEN },
   );
 
   return { userId, workspaceId };
@@ -229,9 +212,6 @@ test("a Preview's stand-in key reaches an admin's cloud agent ahead of any key o
 test("a call straight to a provider, such as dictation, a chapter, or a replay's summary, never spends a key saved for a gateway, and takes the account's plain key past it", async () => {
   const userId = await database.createUser();
   const workspaceId = await database.run(openWorkspace(userId));
-  const ring = parseKeyRing(Redacted.make(RING.HELD));
-
-  if (Result.isFailure(ring)) return assert.fail("not a ring");
 
   const saved = [
     [PROVIDER_KEY_PROVIDER.ANTHROPIC, "gateway-token-anthropic", { baseUrl: "https://gw.test" }],
@@ -240,21 +220,7 @@ test("a call straight to a provider, such as dictation, a chapter, or a replay's
   ] as const;
 
   for (const [provider, key, placement] of saved) {
-    const owner = { userId, provider, kind: PROVIDER_KEY_KIND.API_KEY };
-
-    await database.run(
-      saveProviderKey({
-        userId,
-        workspaceId,
-        provider,
-        kind: owner.kind,
-        sealed: sealProviderKey(ring.success, owner, Redacted.make(key)),
-        hint: "…test",
-        fastAccess: null,
-        now: new Date(0),
-        placement,
-      }),
-    );
+    await savedKey({ userId, workspaceId }, provider, key, { placement });
   }
 
   const dictation = await database.run(

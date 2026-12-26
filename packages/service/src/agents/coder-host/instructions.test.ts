@@ -2,11 +2,10 @@ import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { it } from "@effect/vitest";
 import { RUNNER_HARNESS } from "@repo/agent-runner/protocol";
-import { Database } from "@repo/database/core/query";
 import { memberDb } from "@repo/database/core/scoped-db";
 import {
   type Agent,
-  archiveAgent,
+  archiveAgentCommitted,
   createAgent,
   readAgent,
 } from "@repo/database/models/agent-store";
@@ -17,7 +16,6 @@ import {
   rememberMemory,
   WORKSPACE_MEMORIES,
 } from "@repo/database/models/memory-store";
-import { user } from "@repo/database/schemas/auth";
 import { CONVERSATION_RUNTIME } from "@repo/database/storage-vocabulary";
 import {
   DEVICE_LAYOUT,
@@ -52,8 +50,6 @@ import { managerRosterOf } from "./manager-roster.js";
 import { pinnedMemoriesOf } from "./pinned-memory-lines.js";
 
 const ON_THE_MAC = "You run straight on the developer's own machine";
-
-const NEVER_ASK_FOR_A_TOKEN = "Never ask anyone for a GitHub token";
 
 const cloudCoderInstructions = (
   repository: string | null,
@@ -99,10 +95,7 @@ const cloudCoderInstructions = (
 
 const instructionsOn = (onHostVm: boolean, folder?: string, cwd = folder) =>
   Effect.gen(function* () {
-    const userId = `user-${randomUUID()}`;
-    yield* Effect.flatMap(Database, (db) =>
-      db.insert(user).values({ id: userId, name: "Test User", email: `${userId}@app.test` }),
-    );
+    const userId = yield* openAccount;
     const task = yield* startTask(userId, { name: "Invitations" });
     const deviceId = randomUUID();
 
@@ -165,15 +158,6 @@ it.layer(getTestDB())("a coding agent's instructions", (it) => {
   );
 
   it.effect(
-    "a cloud agent in no repository is not told it holds no GitHub credential, since all cloud agents use workspace-wide GitHub tokens",
-    () =>
-      Effect.gen(function* () {
-        expect(yield* cloudCoderInstructions(null)).not.toContain(NEVER_ASK_FOR_A_TOKEN);
-        expect(yield* cloudCoderInstructions("acme/relay")).not.toContain(NEVER_ASK_FOR_A_TOKEN);
-      }),
-  );
-
-  it.effect(
     "an agent in a sandbox is told the folder each of its repositories is in, and to run git there where its shell starts above them",
     () =>
       Effect.gen(function* () {
@@ -202,6 +186,36 @@ it.layer(getTestDB())("a coding agent's instructions", (it) => {
         expect(among).toContain("cut your branch from the branch named for it above");
         expect(among).toContain("Bash starts in `/workspace`, which is no repository itself");
         expect(alone + among).not.toContain("/workspace/repository");
+      }),
+  );
+
+  it.effect(
+    "an agent in no repository is told every repository's folder, how to open a pull request, and how to work",
+    () =>
+      Effect.gen(function* () {
+        const own = yield* cloudCoderInstructions("Acme/Relay", "main", "/workspace");
+
+        const none = yield* cloudCoderInstructions(null, undefined, "/workspace", [
+          "Acme/Relay",
+          "Acme/Api",
+        ]);
+
+        expect(none).toContain("`Acme/Relay` at `/workspace/acme/relay` on `release`");
+        expect(none).toContain("`Acme/Api` at `/workspace/acme/api`");
+
+        for (const line of [
+          AGENT_TOOL.OPEN_PULL_REQUEST,
+          AGENT_TOOL.POST_PULL_REQUEST_EVIDENCE,
+          "never merge or arm auto-merge",
+        ]) {
+          expect(own).toContain(line);
+          expect(none).toContain(line);
+        }
+
+        expect(none).toContain(
+          "with `base` naming the branch named for that repository above, or its default branch where none is named",
+        );
+        expect(none).not.toContain("null");
       }),
   );
 
@@ -486,7 +500,7 @@ it.layer(getTestDB())("a coding agent's instructions", (it) => {
         yield* named(ben, both, "qa", "");
         yield* joinManager(both.id, ada);
         const archived = yield* openManagerAgent(ada, workspaceId);
-        yield* archiveAgent(yield* memberDb(ada), archived.id, true);
+        yield* archiveAgentCommitted(yield* memberDb(ada), archived.id, true);
         const elsewhere = yield* openManagerAgent(ada);
 
         const adasChief = yield* openChiefOfStaff(ada, workspaceId);
@@ -587,10 +601,7 @@ it.layer(getTestDB())("a coding agent's instructions", (it) => {
     "coding agent instructions include the matching working style merge line for each style",
     () =>
       Effect.gen(function* () {
-        const userId = `user-${randomUUID()}`;
-        yield* Effect.flatMap(Database, (db) =>
-          db.insert(user).values({ id: userId, name: "Test User", email: `${userId}@app.test` }),
-        );
+        const userId = yield* openAccount;
         const task = yield* startTask(userId, { name: "Working style" });
 
         const started = yield* createAgent(userId, {
@@ -701,8 +712,8 @@ it.layer(getTestDB())("a coding agent's instructions", (it) => {
             yield* TestClock.adjust("1 second");
 
             const kept = yield* rememberMemory(
+              yield* memberDb(userId),
               workspaceId,
-              userId,
               text,
               replaces,
               undefined,
@@ -736,8 +747,8 @@ it.layer(getTestDB())("a coding agent's instructions", (it) => {
         }
 
         const over = yield* rememberMemory(
+          yield* memberDb(userId),
           workspaceId,
-          userId,
           "One more pinned memory.",
           undefined,
           undefined,

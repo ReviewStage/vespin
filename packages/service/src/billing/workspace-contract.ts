@@ -1,3 +1,4 @@
+import { utcMonthOf } from "@repo/database/models/usage-charges";
 import {
   recordMetronomeContract,
   recordMetronomeCustomer,
@@ -6,10 +7,6 @@ import {
 import { Effect } from "effect";
 import type { MetronomeAccount } from "./billing-environment.js";
 import { createMetronomeContract, createMetronomeCustomer } from "./metronome.js";
-
-function utcMonthStart(instant: Date): Date {
-  return new Date(Date.UTC(instant.getUTCFullYear(), instant.getUTCMonth(), 1));
-}
 
 export const workspaceContract = Effect.fn("web/workspaceContract")(function* (
   account: MetronomeAccount,
@@ -31,7 +28,7 @@ export const workspaceContract = Effect.fn("web/workspaceContract")(function* (
   const contractId = yield* createMetronomeContract(account, {
     organizationId,
     customerId,
-    startingAt: utcMonthStart(startingIn),
+    startingAt: utcMonthOf(startingIn).from,
   });
 
   yield* recordMetronomeContract(organizationId, contractId);

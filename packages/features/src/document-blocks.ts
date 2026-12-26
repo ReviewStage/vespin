@@ -1,4 +1,5 @@
 import type { Nodes, PhrasingContent, RootContent } from "mdast";
+import { codeSpan, fencedBlock } from "./markdown-fence.js";
 import { keptMarkdownTree } from "./markdown-tree.js";
 import { PILL_RUN, type Pill, pillRuns } from "./pill-words.js";
 import { TASK_ITEM_BOX } from "./task-item-box.js";
@@ -447,14 +448,6 @@ function escaped(text: string): string {
     .join("\n");
 }
 
-function codeSpan(text: string): string {
-  const longest = Math.max(0, ...(text.match(/`+/gu) ?? []).map((run) => run.length));
-  const fence = "`".repeat(longest + 1);
-  const pad = text.startsWith("`") || text.endsWith("`") ? " " : "";
-
-  return `${fence}${pad}${text}${pad}${fence}`;
-}
-
 function bareRun(run: InlineRun, code: boolean): string {
   if (run.kind === INLINE_RUN.PILL) return run.pill.markdown;
 
@@ -564,13 +557,6 @@ function printList(block: BlockContent, printed: readonly string[]): string {
     .join("\n");
 }
 
-function printCode(language: string, text: string): string {
-  const longest = Math.max(2, ...(text.match(/`+/gu) ?? []).map((run) => run.length));
-  const fence = "`".repeat(longest + 1);
-
-  return `${fence}${language}\n${text}\n${fence}`;
-}
-
 function printBlock(block: BlockContent): string {
   const lines = block.lines.map((line) => printRuns(line.runs));
 
@@ -593,13 +579,13 @@ function printBlock(block: BlockContent): string {
         )
         .join("\n>\n");
     case BLOCK_KIND.CODE:
-      return printCode(
-        block.language,
+      return fencedBlock(
         block.lines
           .flatMap((line) =>
             line.runs.map((run) => (run.kind === INLINE_RUN.WORDS ? run.text : "")),
           )
           .join(""),
+        block.language,
       );
     case BLOCK_KIND.RULE:
       return "---";
@@ -633,13 +619,4 @@ export function writtenPieces(
 
     return ending === CRLF ? printed.replaceAll("\n", CRLF) : printed;
   });
-}
-
-export function writtenDocument(
-  markdown: string,
-  edited: readonly EditedBlock[],
-  files: ReadonlySet<string> = new Set(),
-  read: readonly DocumentBlock[] = documentBlocks(markdown, files),
-): string {
-  return writtenPieces(markdown, edited, files, read).join("");
 }

@@ -1,0 +1,41 @@
+import { INBOX_MESSAGE_AUTHOR } from "@repo/features/inbox-wire";
+import type { MessageRow } from "@repo/features/messages-live";
+
+export function messageRow(id: string, seq: number, fields: Partial<MessageRow> = {}): MessageRow {
+  return {
+    id,
+    itemId: null,
+    agentId: "manager-a",
+    chatId: `chat-${id}`,
+    seq,
+    clientKey: null,
+    author: INBOX_MESSAGE_AUTHOR.AGENT,
+    userId: null,
+    name: "Release manager",
+    text: `message ${id}`,
+    ask: null,
+    answers: null,
+    addresseeId: null,
+    addresseeName: null,
+    attachments: [],
+    threadRoot: null,
+    broadcast: false,
+    turnId: null,
+    lineId: null,
+    growing: false,
+    createdAt: seq,
+    editedAt: null,
+    reactionKinds: [],
+    reactionCounts: [],
+    reactionsReacted: [],
+    reactionEmoji: [],
+    reactorKinds: [],
+    reactorNames: [],
+    reactorUserIds: [],
+    pinnedAt: null,
+    pinnedByName: null,
+    thread: null,
+    slackMirrored: false,
+    ...fields,
+  };
+}

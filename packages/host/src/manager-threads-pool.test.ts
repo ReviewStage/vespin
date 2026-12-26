@@ -2,15 +2,13 @@ import assert from "node:assert/strict";
 import { join } from "node:path";
 import { NodeFileSystem } from "@effect/platform-node";
 import { it } from "@effect/vitest";
-import { INBOX_MESSAGE_AUTHOR } from "@repo/features/inbox-wire";
 import { LIVE_POLL_URL, LIVE_SIGNED_OUT, type SealedLiveQueryWire } from "@repo/features/live-wire";
 import { MANAGER_THREADS_PAGE } from "@repo/features/manager-threads-live";
 import { MANAGER_THREAD_ROWS_READ, type MessageRow } from "@repo/features/messages-live";
 import { temporaryDirectoryScoped } from "@repo/runtime/testing";
-import { type CollectionsStore, entityPool, rowOf } from "@repo/sync";
-import { nodeKeptCollections } from "@repo/sync/testing";
+import { rowOf } from "@repo/sync";
 import { createLiveQueryCollection } from "@tanstack/db";
-import { Duration, Effect, Exit, Fiber, Option, Queue, Schema, Scope } from "effect";
+import { Duration, Effect, Fiber, Option, Queue, Schema, Scope } from "effect";
 import { TestClock } from "effect/testing";
 import {
   type DrawnManagerThread,
@@ -22,6 +20,8 @@ import {
 } from "./manager-threads-pool.js";
 import { MESSAGE, messagesPool, type PooledMessage } from "./messages-pool.js";
 import { OLDER_PAGE } from "./pool-rows.js";
+import { messageRow } from "./testing/message-row.js";
+import { poolOn } from "./testing/pool-on-disk.js";
 
 const AGENT = "manager-a";
 
@@ -50,44 +50,6 @@ function thread(root: string, latestSeq: number): ThreadRow {
     markedUnread: false,
     remindAt: null,
     remindThrough: null,
-  };
-}
-
-function message(id: string, seq: number): MessageRow {
-  return {
-    id,
-    itemId: null,
-    agentId: AGENT,
-    chatId: `chat-${id}`,
-    seq,
-    clientKey: null,
-    author: INBOX_MESSAGE_AUTHOR.AGENT,
-    userId: null,
-    name: "Release manager",
-    text: `message ${id}`,
-    ask: null,
-    answers: null,
-    addresseeId: null,
-    addresseeName: null,
-    attachments: [],
-    threadRoot: null,
-    broadcast: false,
-    turnId: null,
-    lineId: null,
-    growing: false,
-    createdAt: seq,
-    editedAt: null,
-    reactionKinds: [],
-    reactionCounts: [],
-    reactionsReacted: [],
-    reactionEmoji: [],
-    reactorKinds: [],
-    reactorNames: [],
-    reactorUserIds: [],
-    pinnedAt: null,
-    pinnedByName: null,
-    thread: null,
-    slackMirrored: false,
   };
 }
 
@@ -129,7 +91,7 @@ function answerOf(said: Said): ManagerThreadsAnswer {
       threads: query(encodeThreads(said.threads), said.threadsGone),
       messages: query(
         encodeMessages(
-          said.messages ?? said.threads.map((row) => message(row.rootMessageId, row.rootSeq)),
+          said.messages ?? said.threads.map((row) => messageRow(row.rootMessageId, row.rootSeq)),
         ),
         said.messagesGone,
       ),
@@ -140,24 +102,7 @@ function answerOf(said: Said): ManagerThreadsAnswer {
 
 function opened(file: string) {
   return Effect.gen(function* () {
-    const database = nodeKeptCollections(file);
-    const scope = yield* Scope.make();
-
-    yield* Scope.addFinalizer(
-      scope,
-      Effect.promise(() => database.close()),
-    );
-
-    const collections: CollectionsStore = { keep: database.keep, scope, heldRows: undefined };
-
-    const pool = yield* Scope.provide(scope)(
-      entityPool({
-        mintKey: () => "key",
-        replayedForMs: Number.POSITIVE_INFINITY,
-        replayRefused: Effect.void,
-        store: { collections: () => collections },
-      }),
-    );
+    const { pool, scope, close } = yield* poolOn(file);
 
     const asked = yield* Queue.unbounded<ManagerThreadsSeal>();
     const waiting = yield* Queue.unbounded<ManagerThreadsAnswer | typeof GONE>();
@@ -258,23 +203,7 @@ function opened(file: string) {
       return rows;
     });
 
-    const messageIds = Effect.gen(function* () {
-      const collection = yield* pool.collection(MESSAGE);
-
-      const query = createLiveQueryCollection({
-        query: (q) => q.from({ message: collection }),
-        startSync: true,
-        gcTime: 0,
-      });
-
-      yield* Effect.promise(() => query.preload());
-
-      const ids = query.toArray.map((row) => rowOf<PooledMessage, object>(row).id).toSorted();
-
-      yield* Effect.promise(() => query.cleanup());
-
-      return ids;
-    });
+    const messageIds = Effect.map(messageRows, (rows) => rows.map(({ id }) => id).toSorted());
 
     return {
       threads,
@@ -288,7 +217,7 @@ function opened(file: string) {
       drawnWhere,
       drawnNext,
       messageIds,
-      close: Scope.close(scope, Exit.void),
+      close,
     };
   });
 }
@@ -303,7 +232,7 @@ it.effect(
       assert.equal(
         (yield* held.answered({
           threads: [thread("one", 1), thread("two", 2)],
-          messages: [message("one", 1), message("two", 2)],
+          messages: [messageRow("one", 1), messageRow("two", 2)],
           next: "10",
         })).sync,
         "",
@@ -326,8 +255,12 @@ it.effect(
     }),
 );
 
+function threadsSaid(rows: readonly DrawnManagerThread[]) {
+  return rows.map((row) => [row.root.id, ...row.replies.map((laid) => laid.id)].join()).join("|");
+}
+
 function reply(id: string, seq: number, root: string): MessageRow {
-  return { ...message(id, seq), chatId: `chat-${id}`, threadRoot: `chat-${root}` };
+  return { ...messageRow(id, seq), chatId: `chat-${id}`, threadRoot: `chat-${root}` };
 }
 
 it.effect(
@@ -337,19 +270,16 @@ it.effect(
       const file = join(yield* folder, "pool.sqlite");
       const held = yield* opened(file);
 
-      const threadsSaid = (rows: readonly DrawnManagerThread[]) =>
-        rows.map((row) => [row.root.id, ...row.replies.map((laid) => laid.id)].join()).join("|");
-
       yield* held.answered({
         threads: [
           { ...thread("one", 3), shownIds: ["r2"] },
           { ...thread("two", 6), shownIds: ["s2", "s-unheld"] },
         ],
         messages: [
-          message("one", 1),
+          messageRow("one", 1),
           reply("r1", 2, "one"),
           reply("r2", 3, "one"),
-          message("two", 4),
+          messageRow("two", 4),
           reply("s1", 5, "two"),
           reply("s2", 6, "two"),
         ],
@@ -384,12 +314,9 @@ it.effect(
       const file = join(yield* folder, "pool.sqlite");
       const first = yield* opened(file);
 
-      const threadsSaid = (rows: readonly DrawnManagerThread[]) =>
-        rows.map((row) => [row.root.id, ...row.replies.map((laid) => laid.id)].join()).join("|");
-
       yield* first.answered({
         threads: [{ ...thread("two", 3), shownIds: ["s2", "s-unheld"] }],
-        messages: [message("two", 1), reply("s1", 2, "two"), reply("s2", 3, "two")],
+        messages: [messageRow("two", 1), reply("s1", 2, "two"), reply("s2", 3, "two")],
         next: "10",
       });
       yield* first.drawnWhere((rows) => threadsSaid(rows) === "two,s1,s2");
@@ -414,19 +341,16 @@ it.effect("two Managers' threads under one chat id each draw their own replies o
     const held = yield* opened(file);
     const other = "manager-b";
 
-    const threadsSaid = (rows: readonly DrawnManagerThread[]) =>
-      rows.map((row) => [row.root.id, ...row.replies.map((laid) => laid.id)].join()).join("|");
-
     yield* held.answered({
       threads: [
         { ...thread("a", 2), rootId: "chat-shared" },
         { ...thread("b", 4), agentId: other, rootId: "chat-shared", shownIds: ["b1"] },
       ],
       messages: [
-        { ...message("a", 1), chatId: "chat-shared" },
-        { ...message("a1", 2), threadRoot: "chat-shared" },
-        { ...message("b", 3), agentId: other, chatId: "chat-shared" },
-        { ...message("b1", 4), agentId: other, threadRoot: "chat-shared" },
+        { ...messageRow("a", 1), chatId: "chat-shared" },
+        { ...messageRow("a1", 2), threadRoot: "chat-shared" },
+        { ...messageRow("b", 3), agentId: other, chatId: "chat-shared" },
+        { ...messageRow("b1", 4), agentId: other, threadRoot: "chat-shared" },
       ],
       next: "10",
     });
@@ -453,7 +377,7 @@ it.effect("a list reopened longer than one load's part draws every thread's repl
         ...whole.map((root, at) => thread(root, 2 * (whole.length - at))),
       ],
       messages: roots.flatMap((root, at) => [
-        message(root, 2 * at + 1),
+        messageRow(root, 2 * at + 1),
         reply(`${root}-reply`, 2 * at + 2, root),
       ]),
       next: "10",
@@ -480,12 +404,9 @@ it.effect(
       const file = join(yield* folder, "pool.sqlite");
       const held = yield* opened(file);
 
-      const threadsSaid = (rows: readonly DrawnManagerThread[]) =>
-        rows.map((row) => [row.root.id, ...row.replies.map((laid) => laid.id)].join()).join("|");
-
       yield* held.answered({
         threads: [thread("one", 3), thread("lost", 2)],
-        messages: [reply("r2", 3, "one"), message("one", 1), reply("r1", 2, "one")],
+        messages: [reply("r2", 3, "one"), messageRow("one", 1), reply("r1", 2, "one")],
         next: "10",
       });
       yield* held.drawnWhere((rows) => threadsSaid(rows) === "one,r1,r2");
@@ -550,7 +471,7 @@ it.effect(
       yield* first.answered({
         threads: kept,
         messages: kept.flatMap((row) => [
-          message(row.rootMessageId, row.latestSeq - 1),
+          messageRow(row.rootMessageId, row.latestSeq - 1),
           reply(`${row.rootMessageId}-reply`, row.latestSeq, row.rootMessageId),
         ]),
         next: "10",
@@ -643,7 +564,7 @@ it.effect(
 
       yield* held.answered({
         threads: [other],
-        messages: [{ ...message("b", 5), agentId: "manager-b", chatId: "chat-a" }],
+        messages: [{ ...messageRow("b", 5), agentId: "manager-b", chatId: "chat-a" }],
         next: "11",
         past: "10",
       });
@@ -801,14 +722,14 @@ it.effect(
       });
 
       yield* held.messages.lay({
-        messages: [{ ...message("one", 1), text: "newer" }],
+        messages: [{ ...messageRow("one", 1), text: "newer" }],
         files: [attached("first")],
         goneMessages: [],
         goneFiles: [],
         at: 20n,
       });
       yield* held.messages.lay({
-        messages: [{ ...message("one", 1), text: "older" }],
+        messages: [{ ...messageRow("one", 1), text: "older" }],
         files: [attached("first")],
         goneMessages: [],
         goneFiles: [],

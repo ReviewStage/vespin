@@ -1,5 +1,5 @@
 import { type FailureFacts, refusedFacts } from "@repo/features/failure-facts";
-import { type LIVE_READ, LIVE_SIGNED_OUT } from "@repo/features/live-wire";
+import type { LIVE_READ } from "@repo/features/live-wire";
 import {
   type ChaptersGenerator,
   type PullRequestChaptersLiveAnswer,
@@ -13,9 +13,9 @@ import {
 } from "@repo/features/pull-request-chapters-wire";
 import { Effect, Option, type Scope } from "effect";
 import { type AppRepositoryPullRequestHeld, NO_KEYS_HELD } from "./app-state.js";
-import { type HeldKeeping, type HeldKeptStore, keptHeld } from "./held-kept.js";
+import { type HeldKeeping, type HeldKeptStore, keptAsIs } from "./held-kept.js";
 import { type HeldAnswers, type HeldSlice, heldSlice } from "./live-collection.js";
-import { pushedFailure, pushLive } from "./live-push.js";
+import { accountSeal, pushLive } from "./live-push.js";
 import {
   deniedFailure,
   KEPT_PULL_REQUEST_READ,
@@ -46,14 +46,12 @@ const KEPT_CHAPTERS = 20;
 function keptChapters(
   store: HeldKeptStore | undefined,
 ): HeldKeeping<RepositoryPullRequestKey, PullRequestChaptersAnswer> {
-  return keptHeld(store, {
+  return keptAsIs(store, {
     read: KEPT_PULL_REQUEST_READ.CHAPTERS,
     version: 1,
     entries: KEPT_CHAPTERS,
     keyOf: keptKeyOf,
     schema: pullRequestChaptersAnswerSchema,
-    keptOf: (answer: PullRequestChaptersAnswer) => answer,
-    rowsOf: (answer): PullRequestChaptersAnswer => answer,
   });
 }
 
@@ -62,8 +60,6 @@ function followChapters(
   key: RepositoryPullRequestKey,
   answers: HeldAnswers<PullRequestChaptersAnswer>,
 ): Effect.Effect<void> {
-  const userId = dependencies.accountId();
-  const stands = () => dependencies.gate() && dependencies.accountId() === userId;
   let rows: readonly unknown[] | undefined;
   let generator: ChaptersGenerator | undefined;
   let denial: FailureFacts | undefined;
@@ -79,33 +75,32 @@ function followChapters(
   };
 
   return pushLive({
-    seal: (poll, after) =>
-      dependencies.gate() && userId !== undefined
-        ? dependencies.seal(key, poll, userId, after).pipe(
-            Effect.tap((sealed) => {
-              const denied = deniedFailure(sealed);
-              denial = denied === undefined ? undefined : refusedFacts(denied, undefined);
+    seal: accountSeal(dependencies, (userId, poll, after) =>
+      dependencies.seal(key, poll, userId, after).pipe(
+        Effect.tap((sealed) => {
+          const denied = deniedFailure(sealed);
+          denial = denied === undefined ? undefined : refusedFacts(denied, undefined);
 
-              return denied === undefined || dependencies.refusals === undefined
-                ? Effect.void
-                : dependencies.refusals.refuse(key, denied);
-            }),
-            Effect.map((sealed) => {
-              if ("failure" in sealed) {
-                if (denial !== undefined) answers.refused(denial);
+          return denied === undefined || dependencies.refusals === undefined
+            ? Effect.void
+            : dependencies.refusals.refuse(key, denied);
+        }),
+        Effect.map((sealed) => {
+          if ("failure" in sealed) {
+            if (denial !== undefined) answers.refused(denial);
 
-                return pushedFailure(sealed, stands());
-              }
+            return sealed;
+          }
 
-              if (generator === undefined || !sameGenerator(sealed, generator)) {
-                generator = sealed;
-                draw();
-              }
+          if (generator === undefined || !sameGenerator(sealed, generator)) {
+            generator = sealed;
+            draw();
+          }
 
-              return sealed;
-            }),
-          )
-        : Effect.succeed({ ...LIVE_SIGNED_OUT, gone: true }),
+          return sealed;
+        }),
+      ),
+    ),
     rows: REPOSITORY_PULL_REQUEST_CHAPTERS_READ.rows,
     decode: (parts) => Option.some(parts.chapters),
     publish: (chapters, cause) =>

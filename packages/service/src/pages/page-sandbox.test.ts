@@ -1,14 +1,13 @@
 import assert from "node:assert/strict";
-import { randomUUID } from "node:crypto";
 import { it } from "@effect/vitest";
 import { Database, type DatabaseServices } from "@repo/database/core/query";
 import { writePage } from "@repo/database/models/task-pages";
-import { user } from "@repo/database/schemas/auth";
 import {
   deleteTask,
   getTestDB,
   joinWorkspace,
   leaveWorkspace,
+  openAccount,
   openManagerAgent,
   openTaskAgent,
   openWorkspace,
@@ -28,6 +27,7 @@ import { HOSTED_API_ERROR, HOSTED_HTTP_STATUS } from "../http/http.js";
 import { hostedFetch } from "../orpc/handler.js";
 import type { WebServices } from "../runtime.js";
 import { taskFilesProcedures } from "../tasks/task-files-procedures.js";
+import { sessionOfBearer } from "../testing/bearer-session.js";
 import { PAGE_LINK_ROUTE, PageLinks, type PageSandbox } from "./page-links.js";
 import { pageSandboxApp } from "./page-sandbox-app.js";
 import { withSharedPageLinks } from "./page-share-links.js";
@@ -48,15 +48,6 @@ type Load = (typeof LOAD)[keyof typeof LOAD];
 
 const loadHeaders = (load: Load): Record<string, string> =>
   load === LOAD.UNNAMED ? {} : { "sec-fetch-dest": load };
-
-const openAccount = Effect.gen(function* () {
-  const id = `user-${randomUUID()}`;
-  yield* Database.use((db) =>
-    db.insert(user).values({ id, name: "Test User", email: `${id}@app.test` }),
-  );
-
-  return id;
-});
 
 const pageOnTask = Effect.gen(function* () {
   const starter = yield* openAccount;
@@ -93,17 +84,12 @@ const standing = (sandbox: PageSandbox | undefined) =>
       Effect.provide(services),
     )) as Context.Context<WebServices>;
 
-    const resolveUserId = (incoming: Request) =>
-      Effect.succeed(
-        Option.fromNullishOr(incoming.headers.get("authorization")?.replace("Bearer ", "")),
-      );
-
     const procedures = hostedFetch(
       {
-        agentPages: agentPagesProcedures({ resolveUserId }),
-        taskFiles: taskFilesProcedures({ resolveUserId }),
+        agentPages: agentPagesProcedures({ resolveUserId: sessionOfBearer }),
+        taskFiles: taskFilesProcedures({ resolveUserId: sessionOfBearer }),
       },
-      resolveUserId,
+      sessionOfBearer,
     );
 
     const frame = (userId: string, path: string, load: Load = LOAD.FRAME) =>

@@ -617,6 +617,7 @@ final class DiffView: ExpoView, UICollectionViewDataSource, UICollectionViewDele
     list.isDirectionalLockEnabled = true
     list.alwaysBounceVertical = true
     list.contentInsetAdjustmentBehavior = .automatic
+    list.topEdgeEffect.style = .soft
     addSubview(list)
   }
 

@@ -18,13 +18,13 @@ const WorkspaceSeedSchema = Schema.Struct({
 
 export type WorkspaceSeed = typeof WorkspaceSeedSchema.Type;
 
-export interface BuiltWorkspaceSeed {
-  readonly provider: string;
-  readonly namespace: string;
-  readonly baseSnapshotId: string;
-  readonly snapshotId: string;
-  readonly builtAt: Date;
-}
+const SEED_COLUMNS = {
+  provider: workspaceSeedTable.provider,
+  namespace: workspaceSeedTable.namespace,
+  baseSnapshotId: workspaceSeedTable.baseSnapshotId,
+  snapshotId: workspaceSeedTable.snapshotId,
+  builtAt: workspaceSeedTable.builtAt,
+};
 
 const findSeed = SqlSchema.findOneOption({
   Request: Schema.Struct({
@@ -36,13 +36,7 @@ const findSeed = SqlSchema.findOneOption({
   execute: ({ organizationId, provider, namespace }) =>
     Database.use((db) =>
       db
-        .select({
-          provider: workspaceSeedTable.provider,
-          namespace: workspaceSeedTable.namespace,
-          baseSnapshotId: workspaceSeedTable.baseSnapshotId,
-          snapshotId: workspaceSeedTable.snapshotId,
-          builtAt: workspaceSeedTable.builtAt,
-        })
+        .select(SEED_COLUMNS)
         .from(workspaceSeedTable)
         .where(
           and(
@@ -57,11 +51,8 @@ const findSeed = SqlSchema.findOneOption({
 const upsertSeed = SqlSchema.void({
   Request: Schema.Struct({
     organizationId: Schema.String,
+    ...WorkspaceSeedSchema.fields,
     provider: Schema.NonEmptyString,
-    namespace: Schema.String,
-    baseSnapshotId: Schema.String,
-    snapshotId: Schema.String,
-    builtAt: Schema.Date,
   }),
   execute: (seed) =>
     Database.use((db) =>
@@ -89,13 +80,7 @@ const findSeeds = SqlSchema.findAll({
   execute: ({ organizationId, namespace }) =>
     Database.use((db) =>
       db
-        .select({
-          provider: workspaceSeedTable.provider,
-          namespace: workspaceSeedTable.namespace,
-          baseSnapshotId: workspaceSeedTable.baseSnapshotId,
-          snapshotId: workspaceSeedTable.snapshotId,
-          builtAt: workspaceSeedTable.builtAt,
-        })
+        .select(SEED_COLUMNS)
         .from(workspaceSeedTable)
         .where(
           and(
@@ -132,11 +117,7 @@ const findSeedsForHome = findRows({
       db
         .select({
           organizationId: workspaceSeedTable.organizationId,
-          provider: workspaceSeedTable.provider,
-          namespace: workspaceSeedTable.namespace,
-          baseSnapshotId: workspaceSeedTable.baseSnapshotId,
-          snapshotId: workspaceSeedTable.snapshotId,
-          builtAt: workspaceSeedTable.builtAt,
+          ...SEED_COLUMNS,
         })
         .from(workspaceSeedTable)
         .where(
@@ -164,7 +145,7 @@ export function workspaceSeedsIn(
 
 export function recordWorkspaceSeed(
   organizationId: string,
-  seed: BuiltWorkspaceSeed,
+  seed: WorkspaceSeed,
 ): WorkspaceSeedEffect<void> {
   return upsertSeed({ organizationId, ...seed });
 }

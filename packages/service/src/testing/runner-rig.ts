@@ -185,7 +185,6 @@ export const writtenLine = (agent: Agent, text: string, memberId?: string) =>
 
     return {
       conversationId: agent.conversationId,
-      turn: "typed" as const,
       message: text,
       lineId: sentLineId(clientKey),
     };

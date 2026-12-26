@@ -3,6 +3,7 @@ import { memberWorkspaceIds, personalWorkspaceOf } from "@repo/database/models/w
 import type { productEventsAnswerSchema } from "@repo/features/analytics";
 import { Clock, Effect, Option } from "effect";
 import type * as HttpClient from "effect/http/HttpClient";
+import { readAccountPerson } from "../accounts/account-person.js";
 import {
   PRODUCT_EVENT_MAXIMUM_AGE_MS,
   PRODUCT_PLATFORM,
@@ -55,9 +56,6 @@ export interface EventsOptions {
   projectApiKey: string;
   host?: string;
   deployment?: string | undefined;
-  readPerson?: (
-    userId: string,
-  ) => Effect.Effect<PosthogPerson | undefined, StoreFailure, DatabaseServices>;
 }
 
 function batchWorkspaceOf(
@@ -149,9 +147,9 @@ export function recordEvents(
 
     if (options.host !== undefined) upstream.host = options.host;
 
-    const read = options.readPerson
-      ? yield* Effect.option(options.readPerson(userId).pipe(Effect.tapError(logStoreFailure)))
-      : Option.none<PosthogPerson | undefined>();
+    const read = yield* Effect.option(
+      readAccountPerson(userId).pipe(Effect.tapError(logStoreFailure)),
+    );
 
     if (Option.isSome(read) && read.value === undefined) {
       return yield* Effect.fail(HOSTED_REFUSAL.INVALID_TOKEN);

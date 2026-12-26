@@ -1,13 +1,10 @@
 import assert from "node:assert/strict";
 import { it } from "@effect/vitest";
-import { MACHINE_COMMAND_CALL_FAILURE, MACHINE_COMMAND_NOT_CLAIMED } from "@repo/features";
+import { MACHINE_COMMAND_NOT_CLAIMED } from "@repo/features";
 import { DEVICE_ARCH, DEVICE_PLATFORM } from "@repo/features/device-agent-wire";
-import { LIVE_POLL_URL, LIVE_SIGNED_OUT } from "@repo/features/live-wire";
-import { MACHINE_ASKS_READ, type MachineAsksLiveAnswer } from "@repo/features/machine-ask-live";
-import type { MachineAskDecision, MachineAskRequest } from "@repo/features/machine-ask-wire";
+import { LIVE_POLL_URL } from "@repo/features/live-wire";
 import type { MachineCommandsLiveAnswer } from "@repo/features/machine-command-live";
 import {
-  type AllowedAppLook,
   COMPUTER_ACTION,
   type ComputerApp,
   MACHINE_COMMAND_KIND,
@@ -17,7 +14,6 @@ import {
   type MachineCommandKind,
   type MachineCommandMode,
   type MachineCommandResult,
-  type MachineDeviceJoinRequest,
   type MachineDeviceSettings,
   type MachineUsage,
   machineCommandKindsRead,
@@ -120,96 +116,19 @@ function scriptedHelper(apps: readonly ComputerApp[], permissions = GRANTED) {
   return { helper, asked };
 }
 
-const LOST_CALL = { failure: MACHINE_COMMAND_CALL_FAILURE.UNANSWERED } as const;
-
-const STANDS = {} satisfies { readonly answer?: never };
-
 const HOLD_LOOK = Duration.seconds(1);
 
 const settled = Effect.repeat(Effect.yieldNow, { times: 200 });
 
-function scriptedService(
-  options: {
-    readonly signedOut?: boolean;
-    readonly unreadClaims?: boolean;
-    readonly unansweredClaims?: number;
-    readonly duringClaim?: Effect.Effect<void>;
-    readonly deviceSettings?: MachineDeviceSettings;
-    readonly recordingUnsent?: boolean;
-    readonly askPostUnanswered?: boolean;
-    readonly askPostTakes?: Duration.Input;
-  } = {},
-) {
-  let unanswered = options.unansweredClaims ?? 0;
+const unasked = () => Effect.die("this suite asks no such call");
+
+function scriptedService(options: { readonly unreadClaims?: boolean } = {}) {
   const waiting: (MachineCommand & { readonly queuedAt: number })[] = [];
   let version = 0;
   const reads: { readonly userId: string; readonly kinds: readonly MachineCommandKind[] }[] = [];
-  const claims: string[] = [];
   const beats: (readonly MachineCommandKind[])[] = [];
   const usages: (MachineUsage | undefined)[] = [];
-  const named: { readonly by: string; readonly device: string | undefined }[] = [];
-  const joins: MachineDeviceJoinRequest[] = [];
-  const savedSettings: MachineDeviceSettings[] = [];
-  const postedLooks: (readonly AllowedAppLook[])[] = [];
   const settledResults = new Map<string, MachineCommandResult>();
-  const postedRecordings = new Map<string, string>();
-
-  const asks = new Map<
-    string,
-    MachineAskRequest & { decision?: MachineAskDecision; note?: string; lapsed?: boolean }
-  >();
-
-  let asksVersion = 0;
-
-  const standingOf = (ask: { decision?: MachineAskDecision; note?: string }) => {
-    if (ask.decision === undefined) return undefined;
-
-    return ask.note === undefined
-      ? { decision: ask.decision }
-      : { decision: ask.decision, note: ask.note };
-  };
-
-  const answerAsk = (id: string, decision: MachineAskDecision, note?: string) => {
-    const ask = asks.get(id);
-
-    if (ask === undefined) return undefined;
-
-    if (ask.decision === undefined) {
-      ask.decision = decision;
-
-      if (note !== undefined) ask.note = note;
-      asksVersion += 1;
-    }
-
-    return standingOf(ask);
-  };
-
-  const asksRead = (rows: boolean): MachineAsksLiveAnswer => ({
-    url: LIVE_POLL_URL,
-    queries: {
-      asks: {
-        capability: "",
-        queryFingerprint: "",
-        expiresAt: NOW,
-        digest: String(asksVersion),
-        ...(rows
-          ? {
-              rows: [...asks].map(([id, ask]) => ({
-                id,
-                deviceId: ask.deviceId,
-                agentId: null,
-                subject: ask.subject,
-                askedAt: NOW,
-                expiresAt: NOW,
-                lapsed: ask.lapsed === true,
-                decision: ask.decision ?? null,
-                note: ask.note ?? null,
-              })),
-            }
-          : undefined),
-      },
-    },
-  });
 
   const kept = new Map<string, MachineDeviceSettings>();
   let machinesVersion = 0;
@@ -275,23 +194,11 @@ function scriptedService(
     // SAFETY: the Mac's commands and the account's machines are the live reads the client is asked for, each answering the script's rows.
     liveRead: (<Read>(
       _read: Read,
-      {
-        userId,
-        kinds,
-        device,
-      }: { readonly userId: string; readonly kinds?: string; readonly device?: string },
+      { userId, kinds }: { readonly userId: string; readonly kinds?: string },
       poll?: { readonly after?: string | undefined },
     ) =>
       Effect.gen(function* () {
         const after = poll?.after;
-
-        if (_read === MACHINE_ASKS_READ) {
-          for (let held = 0; after === String(asksVersion) && held < 25; held += 1) {
-            yield* Effect.sleep(HOLD_LOOK);
-          }
-
-          return asksRead(after !== String(asksVersion));
-        }
 
         if (_read === MACHINES_READ) {
           for (let held = 0; after === String(machinesVersion) && held < 25; held += 1) {
@@ -302,9 +209,6 @@ function scriptedService(
         }
 
         reads.push({ userId, kinds: machineCommandKindsRead(kinds) });
-        named.push({ by: "read", device });
-
-        if (options.signedOut === true) return LIVE_SIGNED_OUT;
 
         for (let held = 0; after === String(version) && held < 25; held += 1) {
           yield* Effect.sleep(HOLD_LOOK);
@@ -312,35 +216,22 @@ function scriptedService(
 
         return answer(after !== String(version));
       })) as MachineCommandClient["liveRead"],
-    claim: (id, device) =>
-      Effect.andThen(
-        options.duringClaim ?? Effect.void,
-        Effect.sync(() => {
-          claims.push(id);
-          named.push({ by: "claim", device });
+    claim: (id) =>
+      Effect.sync(() => {
+        const at = waiting.findIndex((command) => command.id === id);
 
-          if (unanswered > 0) {
-            unanswered -= 1;
+        if (at < 0) return MACHINE_COMMAND_NOT_CLAIMED;
+        const [claimed] = waiting.splice(at, 1);
+        version += 1;
 
-            return { failure: MACHINE_COMMAND_CALL_FAILURE.UNANSWERED };
-          }
+        if (claimed === undefined) return MACHINE_COMMAND_NOT_CLAIMED;
+        const { queuedAt: _queuedAt, ...command } = claimed;
 
-          const at = waiting.findIndex((command) => command.id === id);
-
-          if (at < 0) return MACHINE_COMMAND_NOT_CLAIMED;
-          const [claimed] = waiting.splice(at, 1);
-          version += 1;
-
-          if (claimed === undefined) return MACHINE_COMMAND_NOT_CLAIMED;
-          const { queuedAt: _queuedAt, ...command } = claimed;
-
-          return { command: options.unreadClaims === true ? null : command };
-        }),
-      ),
+        return { command: options.unreadClaims === true ? null : command };
+      }),
     listening: (kinds, device, usage) =>
       Effect.sync(() => {
         beats.push(kinds);
-        named.push({ by: "presence", device });
 
         if (device !== undefined) usages.push(usage);
 
@@ -348,93 +239,31 @@ function scriptedService(
       }),
     join: (request) =>
       Effect.sync(() => {
-        joins.push(request);
-        const settings = options.deviceSettings ?? request.settings;
-        keep(request.deviceId, settings);
+        keep(request.deviceId, request.settings);
 
-        return { settings };
+        return { settings: request.settings };
       }),
-    saveDeviceSettings: (deviceId, settings) =>
-      Effect.sync(() => {
-        savedSettings.push(settings);
-        keep(deviceId, settings);
-
-        return { saved: true } as const;
-      }),
-    saveDeviceAppLooks: (_deviceId, looks) =>
-      Effect.sync(() => {
-        postedLooks.push(looks);
-
-        return { saved: true } as const;
-      }),
+    saveDeviceSettings: unasked,
+    saveDeviceAppLooks: unasked,
     settle: (id, result) =>
       Effect.sync(() => {
         settledResults.set(id, result);
 
         return { settled: true } as const;
       }),
-    postAsk: (request) =>
-      Effect.andThen(
-        Effect.sleep(options.askPostTakes ?? 0),
-        Effect.sync(() => {
-          if (options.askPostUnanswered === true) return LOST_CALL;
-          asks.set(request.id, { ...request });
-          asksVersion += 1;
-
-          return STANDS;
-        }),
-      ),
-    lapseAsk: (id) =>
-      Effect.sync(() => {
-        const ask = asks.get(id);
-        const answer = ask === undefined ? undefined : standingOf(ask);
-
-        if (ask !== undefined && answer === undefined) {
-          ask.lapsed = true;
-          asksVersion += 1;
-        }
-
-        return answer === undefined ? {} : { answer };
-      }),
-    closeAsk: (id) =>
-      Effect.sync(() => {
-        asks.delete(id);
-        asksVersion += 1;
-
-        return { closed: true } as const;
-      }),
-    answerAsk: ({ id, decision, note }) =>
-      Effect.sync(
-        () => answerAsk(id, decision, note) ?? { failure: MACHINE_COMMAND_CALL_FAILURE.NOT_FOUND },
-      ),
-    postRecording: (id, mp4) =>
-      Effect.sync(() => {
-        if (options.recordingUnsent === true)
-          return { failure: MACHINE_COMMAND_CALL_FAILURE.UNANSWERED };
-        assert.equal(settledResults.has(id), false, "the video goes up before the result");
-        postedRecordings.set(id, mp4);
-
-        return { kept: true } as const;
-      }),
+    postAsk: unasked,
+    lapseAsk: unasked,
+    closeAsk: unasked,
+    answerAsk: unasked,
+    postRecording: unasked,
   };
 
   return {
     client,
     reads,
-    claims,
     beats,
     usages,
-    named,
-    joins,
-    savedSettings,
-    postedLooks,
     settledResults,
-    postedRecordings,
-    asks,
-    answerElsewhere: (id: string, decision: MachineAskDecision, note?: string) =>
-      Effect.sync(() => answerAsk(id, decision, note)),
-    changeElsewhere: (deviceId: string, settings: MachineDeviceSettings) =>
-      Effect.sync(() => keep(deviceId, settings)),
     queue: (command: MachineCommand, queuedAt: number) => {
       waiting.push({ ...command, queuedAt });
       version += 1;
@@ -459,7 +288,6 @@ interface Gate {
   mode: MachineCommandMode;
   signedIn: boolean;
   account?: string;
-  saveFails?: boolean;
   computer?: {
     helper: ComputerUseHelperSeam;
     enabled: boolean;
@@ -468,11 +296,8 @@ interface Gate {
   device?: {
     id: string;
     apps: string[];
-    applyFails?: number;
     usage?: Effect.Effect<MachineUsage | undefined>;
   };
-  turnEnded?: (agentId: string) => Effect.Effect<void>;
-  agentName?: (agentId: string) => string | undefined;
 }
 
 const subject = (
@@ -480,11 +305,7 @@ const subject = (
   spawner: ReturnType<typeof scriptedSpawner>,
   gate: Gate,
 ) => {
-  type ToldAsk =
-    | { readonly id: string; readonly command: string }
-    | { readonly id: string; readonly app: string };
-
-  const told: ToldAsk[][] = [];
+  const told: { readonly id: string; readonly command: string }[][] = [];
   const written: MachineCommandMode[] = [];
   const reported: string[] = [];
   const devices: (string | undefined)[] = [];
@@ -497,15 +318,11 @@ const subject = (
     if (kind !== GATEWAY_EVENT.MACHINE_COMMAND_ASKS_CHANGED || !isRecord(payload)) return;
     const asks = isWireArray(payload.asks) ? payload.asks : [];
     told.push(
-      asks.flatMap((ask): ToldAsk[] => {
-        if (!isRecord(ask) || !Predicate.isString(ask.id)) return [];
-
-        if (Predicate.isString(ask.command)) return [{ id: ask.id, command: ask.command }];
-
-        return isRecord(ask.app) && Predicate.isString(ask.app.name)
-          ? [{ id: ask.id, app: ask.app.name }]
-          : [];
-      }),
+      asks.flatMap((ask) =>
+        isRecord(ask) && Predicate.isString(ask.id) && Predicate.isString(ask.command)
+          ? [{ id: ask.id, command: ask.command }]
+          : [],
+      ),
     );
   };
 
@@ -519,7 +336,6 @@ const subject = (
       mode: Effect.sync(() => gate.mode),
       changed: Effect.map(PubSub.subscribe(moves), Stream.fromSubscription),
       allowAlways: Effect.sync(() => {
-        if (gate.saveFails === true) return false;
         written.push(MACHINE_COMMAND_MODE.ALWAYS);
         gate.mode = MACHINE_COMMAND_MODE.ALWAYS;
 
@@ -528,10 +344,6 @@ const subject = (
       client: service.client,
       focus: yield* windowFocus,
     };
-
-    if (gate.turnEnded !== undefined) dependencies.turnEnded = gate.turnEnded;
-
-    if (gate.agentName !== undefined) dependencies.agentName = gate.agentName;
 
     if (gate.computer !== undefined) {
       dependencies.computer = {
@@ -563,13 +375,6 @@ const subject = (
         })),
         applySettings: (settings: MachineDeviceSettings) =>
           Effect.sync(() => {
-            if ((gate.device?.applyFails ?? 0) > 0) {
-              if (gate.device !== undefined)
-                gate.device.applyFails = (gate.device.applyFails ?? 0) - 1;
-
-              return false;
-            }
-
             if (gate.device !== undefined) gate.device.apps = [...settings.alwaysAllowedApps];
             gate.mode = settings.commandMode;
 

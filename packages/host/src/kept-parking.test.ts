@@ -9,6 +9,7 @@ import {
   entityPool,
   ephemeral,
   NOT_KEPT,
+  type RowCollection,
   type StoredKind,
   syncedCollection,
 } from "@repo/sync";
@@ -192,57 +193,44 @@ const everyThread = [...recent, ...older];
 
 const ids = (rows: readonly { readonly id: string }[]) => rows.map(({ id }) => id).sort();
 
-function seeded(file: string, rows: readonly PlacedInboxRow[]) {
-  return Effect.gen(function* () {
-    const database = nodeKeptCollections(file);
-    const scope = yield* Scope.make();
-    yield* Scope.addFinalizer(
-      scope,
-      Effect.promise(() => database.close()),
-    );
-
-    const synced = yield* Scope.provide(scope)(
-      syncedCollection(INBOX_THREAD.key, database.keep(INBOX_STORED)),
-    );
-
-    synced.replace(new Map(rows.map((each) => [each.id, each])));
-    yield* synced.accepted();
-    yield* Scope.close(scope, Exit.void);
-  });
-}
-
-function keptIdsIn(file: string) {
-  return Effect.gen(function* () {
-    const database = nodeKeptCollections(file);
-    const scope = yield* Scope.make();
-    yield* Scope.addFinalizer(
-      scope,
-      Effect.promise(() => database.close()),
-    );
-
-    const synced = yield* Scope.provide(scope)(
-      syncedCollection(INBOX_THREAD.key, database.keep(INBOX_STORED)),
-    );
-
-    const found = yield* Effect.promise(async () => {
-      const query = createLiveQueryCollection({
-        query: (q) => q.from({ row: synced.collection }),
-        startSync: true,
-        gcTime: 0,
-      });
-
-      await query.preload();
-      const read = ids(query.toArray);
-      await query.cleanup();
-
-      return read;
+function idsOf(collection: RowCollection<PlacedInboxRow, string>) {
+  return Effect.promise(async () => {
+    const query = createLiveQueryCollection({
+      query: (q) => q.from({ row: collection }),
+      startSync: true,
+      gcTime: 0,
     });
 
-    yield* Scope.close(scope, Exit.void);
+    await query.preload();
+    const found = ids(query.toArray);
+    await query.cleanup();
 
     return found;
   });
 }
+
+function keptIn(file: string) {
+  return Effect.gen(function* () {
+    const database = yield* Effect.acquireRelease(
+      Effect.sync(() => nodeKeptCollections(file)),
+      (opened) => Effect.promise(() => opened.close()),
+    );
+
+    return yield* syncedCollection(INBOX_THREAD.key, database.keep(INBOX_STORED));
+  });
+}
+
+const seeded = (file: string, rows: readonly PlacedInboxRow[]) =>
+  Effect.scoped(
+    Effect.flatMap(keptIn(file), (synced) => {
+      synced.replace(new Map(rows.map((each) => [each.id, each])));
+
+      return synced.accepted();
+    }),
+  );
+
+const keptIdsIn = (file: string) =>
+  Effect.scoped(Effect.flatMap(keptIn(file), ({ collection }) => idsOf(collection)));
 
 const turned = Effect.promise(() => new Promise<void>((resolve) => setImmediate(resolve)));
 
@@ -323,21 +311,7 @@ function deviceOpened(root: string, rows: readonly PlacedInboxRow[], now: () => 
 const device = Layer.mergeAll(NodeFileSystem.layer, NodePath.layer);
 
 function keptIds(pool: EntityPool) {
-  return Effect.flatMap(pool.collection(INBOX_THREAD), (collection) =>
-    Effect.promise(async () => {
-      const query = createLiveQueryCollection({
-        query: (q) => q.from({ row: collection }),
-        startSync: true,
-        gcTime: 0,
-      });
-
-      await query.preload();
-      const found = ids(query.toArray);
-      await query.cleanup();
-
-      return found;
-    }),
-  );
+  return Effect.flatMap(pool.collection(INBOX_THREAD), idsOf);
 }
 
 const inboxRead = {

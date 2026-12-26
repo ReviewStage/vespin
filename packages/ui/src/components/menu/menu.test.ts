@@ -3,10 +3,10 @@
 import assert from "node:assert/strict";
 import { MOTION_DELAY_MS } from "@repo/brand";
 import { act, createElement, Fragment, useState } from "react";
-import { createRoot, type Root } from "react-dom/client";
-import { afterEach, beforeAll, expect, test, vi } from "vitest";
+import { afterEach, expect, test, vi } from "vitest";
 import { REPLAY_PRIVATE } from "../../session-replay-marks.js";
 import { holdExits } from "../../testing/held-exits.js";
+import { mount, mountRoot } from "../../testing/mount.js";
 import { IconButton } from "../button/button.js";
 import { IconPickerChoice } from "../icon-picker/icon-picker.js";
 import { Tooltip } from "../tooltip/hint.js";
@@ -22,23 +22,11 @@ import {
   useMenu,
 } from "./menu.js";
 
-declare global {
-  var IS_REACT_ACT_ENVIRONMENT: boolean | undefined;
-}
-
-const roots: Root[] = [];
-
-beforeAll(() => {
-  globalThis.IS_REACT_ACT_ENVIRONMENT = true;
-});
-
 afterEach(() => {
   vi.useRealTimers();
   vi.unstubAllGlobals();
   vi.restoreAllMocks();
 
-  for (const root of roots.splice(0)) act(() => root.unmount());
-  document.body.replaceChildren();
   document.documentElement.removeAttribute("data-ui-room");
 });
 
@@ -124,14 +112,6 @@ function serversPanel(): HTMLElement | null {
 
 function searching(): boolean {
   return document.activeElement?.getAttribute("aria-label") === "Search servers";
-}
-
-function mount(element: React.ReactElement): void {
-  const container = document.createElement("div");
-  document.body.append(container);
-  const root = createRoot(container);
-  roots.push(root);
-  act(() => root.render(element));
 }
 
 function button(name: string): HTMLButtonElement {
@@ -361,8 +341,6 @@ test.each([
 ])(
   "in $layout, a group whose actions name a section stands under that heading, and the arrows walk past it",
   ({ phone }) => {
-    vi.stubGlobal("ResizeObserver", StandInResizeObserver);
-
     if (phone) inPhoneLayout();
 
     const chosen: Chosen = [];
@@ -949,10 +927,10 @@ function GroupBy({ chosen }: { chosen: string }): React.JSX.Element {
 }
 
 test("a submenu standing open checks what its owner holds now, though the owner draws it again after it opened", () => {
-  mount(createElement(GroupBy, { chosen: "Repository" }));
+  const { root } = mountRoot(createElement(GroupBy, { chosen: "Repository" }));
   press(button("More"));
   press(button("Group by"));
-  act(() => roots.at(-1)?.render(createElement(GroupBy, { chosen: "None" })));
+  act(() => root.render(createElement(GroupBy, { chosen: "None" })));
 
   const checked = [...(openMenu("Group by")?.querySelectorAll('[aria-checked="true"]') ?? [])].map(
     (item) => item.textContent,
@@ -984,7 +962,6 @@ test("a value that stays leaves its menu and submenu standing as it is chosen, w
 });
 
 test("a phone's sheet keeps its title, which may name a person, out of session replay while its actions show there", () => {
-  vi.stubGlobal("ResizeObserver", StandInResizeObserver);
   inPhoneLayout();
   mount(createElement(Harness, { groups: taskGroups([]) }));
   press(button("More"));
@@ -1004,7 +981,6 @@ test.each([
   "in $layout, actions naming one row stand in one group named by it, each an item named by its label that the arrows walk in turn, one that stays leaves the menu standing, and one that dims itself as it is chosen hands the keys to the menu's first item",
   ({ phone }) => {
     if (phone) {
-      vi.stubGlobal("ResizeObserver", StandInResizeObserver);
       inPhoneLayout();
     }
 
@@ -1058,6 +1034,11 @@ test.each([
     expect(chosen).toEqual(["Actual size"]);
     expect(openMenu()).not.toBeNull();
     expect(focused()).toBe("Rename");
+    expect(
+      [...row.querySelectorAll('[role="menuitem"]')].map((item) =>
+        item.matches(':disabled, [aria-disabled="true"]'),
+      ),
+    ).toEqual([false, true, false]);
   },
 );
 
@@ -1097,10 +1078,6 @@ test("the menu key or Shift-F10 on a row opens its menu under it on the first it
 });
 
 function mountSteered(chosen: Chosen) {
-  const container = document.body.appendChild(document.createElement("div"));
-  const root = createRoot(container);
-  roots.push(root);
-
   const steered = (id: string, extra: { expanded?: boolean } = {}) => ({
     id,
     highlighted: id === "effort",
@@ -1108,32 +1085,30 @@ function mountSteered(chosen: Chosen) {
     ...extra,
   });
 
-  act(() =>
-    root.render(
-      createElement(
-        Fragment,
-        null,
-        createElement(MenuItem, {
-          action: { label: "Effort", hint: "High", opens: true, onSelect: () => undefined },
-          steered: steered("effort", { expanded: true }),
-          onChoose: () => chosen.push("effort"),
-        }),
-        createElement(MenuItem, {
-          action: {
-            label: "Fast",
-            checked: false,
-            mark: MENU_ITEM_MARK.SWITCH,
-            onSelect: () => undefined,
-          },
-          steered: steered("fast"),
-          onChoose: () => chosen.push("fast"),
-        }),
-        createElement(MenuItem, {
-          action: { label: "Long context", disabled: true, onSelect: () => undefined },
-          steered: steered("long"),
-          onChoose: () => chosen.push("long"),
-        }),
-      ),
+  mount(
+    createElement(
+      Fragment,
+      null,
+      createElement(MenuItem, {
+        action: { label: "Effort", hint: "High", opens: true, onSelect: () => undefined },
+        steered: steered("effort", { expanded: true }),
+        onChoose: () => chosen.push("effort"),
+      }),
+      createElement(MenuItem, {
+        action: {
+          label: "Fast",
+          checked: false,
+          mark: MENU_ITEM_MARK.SWITCH,
+          onSelect: () => undefined,
+        },
+        steered: steered("fast"),
+        onChoose: () => chosen.push("fast"),
+      }),
+      createElement(MenuItem, {
+        action: { label: "Long context", disabled: true, onSelect: () => undefined },
+        steered: steered("long"),
+        onChoose: () => chosen.push("long"),
+      }),
     ),
   );
 
@@ -1189,9 +1164,9 @@ const HELD_MS = 2000;
 function heldRow() {
   vi.useFakeTimers();
   const opened: string[] = [];
-  mount(createElement(HeldRow, { opened }));
+  const { root } = mountRoot(createElement(HeldRow, { opened }));
 
-  return { row: button("Row"), opened };
+  return { root, row: button("Row"), opened };
 }
 
 function pointer(type: string, pointerType: string, x: number, y: number): PointerEvent {
@@ -1404,10 +1379,9 @@ test("a click or tap on the row a right-click opened the menu from closes it, an
 });
 
 test("a row taken away while a touch is held on it leaves no hold behind to open its menu later", () => {
-  const { row } = heldRow();
+  const { root, row } = heldRow();
   down(row, "touch");
-
-  for (const root of roots.splice(0)) act(() => root.unmount());
+  act(() => root.unmount());
   expect(vi.getTimerCount()).toBe(0);
   wait(HELD_MS);
   expect(openMenu()).toBeNull();
@@ -1587,11 +1561,6 @@ function inPhoneLayout(): void {
   document.documentElement.setAttribute("data-ui-room", "narrow");
 }
 
-class StandInResizeObserver {
-  observe(): void {}
-  disconnect(): void {}
-}
-
 function sheet(): HTMLElement | null {
   return document.querySelector<HTMLElement>('[role="dialog"]');
 }
@@ -1616,7 +1585,6 @@ test("in a phone's layout the menu rises as a sheet, a dialog named by the menu 
 });
 
 test("in a sheet a submenu opens in its place with a way back, which lands on its row again, and a choice in it acts and puts the sheet away", () => {
-  vi.stubGlobal("ResizeObserver", StandInResizeObserver);
   inPhoneLayout();
   const chosen: Chosen = [];
   mount(createElement(Harness, { groups: viewGroups(chosen) }));
@@ -1639,7 +1607,6 @@ test("in a sheet a submenu opens in its place with a way back, which lands on it
 });
 
 test("in a sheet a panel opens in its place with its field taking the keyboard, and its way back lands on its row again", () => {
-  vi.stubGlobal("ResizeObserver", StandInResizeObserver);
   inPhoneLayout();
   mount(createElement(Harness, { groups: plusGroups([]) }));
   press(button("More"));
@@ -1668,7 +1635,6 @@ function pageGroups(chosen: Chosen): readonly (readonly MenuEntry[])[] {
 }
 
 test("a page opens in a sheet's place and its own submenu in its place in turn, each way back going up one page; a floating menu draws the page's items where it stands", () => {
-  vi.stubGlobal("ResizeObserver", StandInResizeObserver);
   const chosen: Chosen = [];
   mount(createElement(Harness, { groups: pageGroups(chosen) }));
   const more = button("More");
@@ -1756,7 +1722,6 @@ test("a sheet put away sinks out before it goes, held until its sink has played"
 });
 
 test("in a sheet a submenu's value that stays reads and toggles as its owner now draws it, keeping focus", () => {
-  vi.stubGlobal("ResizeObserver", StandInResizeObserver);
   inPhoneLayout();
   mount(createElement(FilterHarness));
   press(button("More"));
@@ -1841,52 +1806,4 @@ test("an on-hover hint keeps both the resting count and the hover shortcut on th
   expect(tasks?.querySelector('.ui-menu-item-hint[data-shown="on-hover"]')).not.toBeNull();
   expect(tasks?.querySelector(".ui-menu-item-hint-rest")).toBeNull();
   expect(tasks?.querySelector(".ui-menu-item-hint-hover")?.textContent).toBe("⇧⌘B");
-});
-
-test("a row of steps draws as one group named for the row, each step named for its act and dimmed at its bound, and a step acts while the menu stays open", () => {
-  const chosen: Chosen = [];
-
-  const step = (label: string, extra: { detail?: string; disabled?: boolean } = {}) => ({
-    ...action(label, chosen, extra),
-    ...extra,
-    row: "Version",
-    stays: true,
-  });
-
-  mount(
-    createElement(Harness, {
-      groups: [
-        [
-          step("Earlier version"),
-          step("Latest version", { detail: "2/2", disabled: true }),
-          step("Later version", { disabled: true }),
-        ],
-        [action("Copy link", chosen)],
-      ],
-    }),
-  );
-  press(button("More"));
-
-  const row =
-    openMenu()?.querySelector<HTMLElement>('[role="group"][aria-label="Version"]') ??
-    expect.fail("the row is drawn");
-
-  const steps = [...row.querySelectorAll<HTMLElement>('[role="menuitem"]')];
-
-  expect(steps.map((each) => each.getAttribute("aria-label"))).toEqual([
-    "Earlier version",
-    "Latest version, 2/2",
-    "Later version",
-  ]);
-  expect(steps.map((each) => each.getAttribute("aria-disabled") === "true")).toEqual([
-    false,
-    true,
-    true,
-  ]);
-  expect(steps[1]?.textContent).toBe("2/2");
-
-  press(steps[0] ?? expect.fail("the earlier step is drawn"));
-
-  expect(chosen).toEqual(["Earlier version"]);
-  expect(openMenu()).not.toBeNull();
 });

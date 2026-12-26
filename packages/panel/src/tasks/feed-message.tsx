@@ -28,30 +28,25 @@ import type { ManagerFace as ManagerFaceValue } from "@repo/features/manager-fac
 import type { MessageFileChip } from "@repo/features/message-files";
 import type { CatalogModel } from "@repo/features/models-wire";
 import { SENT_PLACE, type SentRow } from "@repo/features/sent-wire";
+import { TIME_LOOK } from "@repo/features/time-look";
 import type { WriteVia } from "@repo/features/write-via";
 import { ACT_KIND } from "@repo/host/acts";
-import {
-  ChannelMessage,
-  type EditHistory,
-  type LaterMark,
-  MetaReasonWords,
-  STATUS_TONE,
-  TIME_LOOK,
-  Time,
-} from "@repo/ui";
-import { ACTOR_KIND, ACTOR_STATE, type Actor } from "@repo/ui/actor-model";
-import { MANAGER_FACE_SIZE, ManagerFace } from "@repo/ui/manager-face";
+import { MetaReasonWords, STATUS_TONE } from "@repo/ui";
 import { type ComponentProps, type ReactNode, useCallback, useMemo } from "react";
 import { askAct } from "../act.js";
+import { ACTOR_KIND, ACTOR_STATE, type Actor } from "../actor-model.js";
 import { ACTOR_SIZE, ActorMark, ActorRef } from "../actor-ref.js";
 import { viaMarkOf } from "../app-marks.js";
+import { MANAGER_FACE_SIZE, ManagerFace } from "../manager-face/manager-face.js";
 import { namedCloser, useMemberDirectory, usePerson } from "../member-directory.js";
+import { Time } from "../time.js";
 import {
   type AgentPictureDoor,
   AgentPicturesProvider,
   useAgentPictureDoor,
 } from "./agent-pictures.js";
 import { AgentActorRef, type AgentSubject } from "./agent-ref.js";
+import { ChannelMessage } from "./channel-message.js";
 import { useChatEditHistory } from "./chat-edit-history.js";
 import {
   type ChatMarks,
@@ -61,6 +56,7 @@ import {
 } from "./chat-message-actions.js";
 import { ChatMessageBody } from "./chat-message-body.js";
 import type { ChatRowActions } from "./chat-row-actions.js";
+import type { EditHistory } from "./edit-history.js";
 import { filesByName } from "./file-chips.js";
 import { FoldedAsk, ThreadAnswer } from "./inbox-ask-controls.js";
 import { MessageWords, useMessageFiles } from "./inbox-message.js";
@@ -70,6 +66,7 @@ import { chatPinnedBy } from "./manager-chat-pins.js";
 import { type ChatReactingAgent, ChatReactions } from "./manager-chat-reactions.js";
 import { itemLaterSubject, type MessageLater, useMessageLaters } from "./message-later.js";
 import type { RawOffer } from "./raw-text-dialog.js";
+import type { LaterMark } from "./reminder-mark.js";
 import { ReplacementAsk } from "./replacement-ask.js";
 import { REPLY_SCOPE } from "./reply-to-selection.js";
 import { SentMessage, type SentMessageBody } from "./skill-chip.js";

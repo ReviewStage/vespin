@@ -181,10 +181,6 @@ export function useNumberedPlace(): (place: LinkDestination, workspace: string) 
   return (place, workspace) => numberedPlaceIn(workspaces, tasks, place, workspace);
 }
 
-export function useWordsWorkspaceId(where: ChipWhere): string | undefined {
-  return useWordsWorkspace(where)?.id;
-}
-
 function useStandingAt(
   workspace: Workspace | undefined,
   address: string | undefined,

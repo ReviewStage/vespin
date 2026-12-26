@@ -4,15 +4,9 @@ import {
   githubApprovalPending,
 } from "@repo/features/github-held-elsewhere";
 import { INTEGRATION_NAME, INTEGRATION_PROVIDER } from "@repo/features/integration-wire";
-import type {
-  WorkspaceLinear,
-  WorkspaceLinearOrganization,
-} from "@repo/features/linear-install-wire";
+import type { WorkspaceLinear } from "@repo/features/linear-install-wire";
 import { PRODUCT_NAME } from "@repo/features/product-name";
-import type {
-  WorkspaceSentry,
-  WorkspaceSentryInstallation,
-} from "@repo/features/sentry-install-wire";
+import type { WorkspaceSentry } from "@repo/features/sentry-install-wire";
 import { FAILURE_SURFACE, type FailureSurface } from "@repo/features/shown-failure";
 import { noneYetWords, TERM } from "@repo/features/words";
 import { linearReachable, type WorkspaceSlack } from "@repo/features/workspace-integrations-live";
@@ -35,20 +29,19 @@ import {
   SettingsRow,
   SettingsRowMark,
   SettingsSection,
-  useConfirmDialog,
 } from "@repo/ui";
 import { ExternalLinkIcon } from "@repo/ui/icons";
 import { ReplayPrivate } from "@repo/ui/session-replay-marks";
 import { rejectionWords, useAsyncAction } from "@repo/ui/use-async-action";
 import { useMutation } from "@tanstack/react-query";
 import { type ReactNode, useState } from "react";
+import type { ActVariables } from "../act.js";
 import { actMutation } from "../act-mutations.js";
-import { ANSWER_ACCEPTED, refusedWith, useConfirmAct } from "../confirm-act.js";
-import { confirmFailure, refusedShown } from "../failure-report.js";
+import { ANSWER_ACCEPTED, refusedWith, useConfirmAtOnce } from "../confirm-act.js";
+import { refusedShown } from "../failure-report.js";
 import { useLiveRead, workspaceIntegrationsQuery } from "../live-reads.js";
 import { HeldElsewhereNotices } from "../onboarding/setup-github.js";
 import { GitHubRepositoriesEditor, useEditsRepositories } from "./github-repositories-editor.js";
-import { useRefusalToast } from "./instant-writes.js";
 import { ReadFailed, replayMaskedError } from "./marks.js";
 import { SECTION as SECTION_HEAD, settingsSectionHead } from "./settings-sections.js";
 import { SlackConfigTokensSection } from "./slack-config-token.js";
@@ -271,17 +264,6 @@ function GitHubPage({ workspace }: { workspace: Workspace }): React.JSX.Element 
   );
 }
 
-function useIntegrationsRead(workspace: Workspace) {
-  const { held, retry } = useLiveRead(workspaceIntegrationsQuery(workspace.id));
-
-  return {
-    data: heldValue(held),
-    failed: held.standing === HELD_STANDING.NEVER_FAILED,
-    error: held,
-    retry,
-  };
-}
-
 export function useSlackConnect(workspaceId: string) {
   const { mutateAsync } = useMutation(actMutation(ACT_KIND.WORKSPACE_SLACK_BOT_INSTALL));
 
@@ -333,28 +315,33 @@ function SlackLinkRow({
   );
 }
 
-function SlackDisconnect({ workspace }: { workspace: Workspace }): React.JSX.Element {
-  const { mutateAsync: sendWorkspaceSlackBotDisconnect, ...slackLeaving } = useMutation(
-    actMutation(ACT_KIND.WORKSPACE_SLACK_BOT_DISCONNECT),
-  );
+type DisconnectKind =
+  | typeof ACT_KIND.WORKSPACE_SLACK_BOT_DISCONNECT
+  | typeof ACT_KIND.WORKSPACE_SENTRY_DISCONNECT
+  | typeof ACT_KIND.WORKSPACE_LINEAR_DISCONNECT;
 
-  const workspaceId = workspace.id;
+interface DisconnectWords {
+  readonly title: string;
+  readonly body: string;
+  readonly verb: string;
+}
 
-  const disconnectRefusalToast = useRefusalToast(FAILURE_SURFACE.WORKSPACE_SLACK_BOT_DISCONNECT);
+function ServiceDisconnect<Kind extends DisconnectKind>({
+  kind,
+  variables,
+  surface,
+  words,
+}: {
+  kind: Kind;
+  variables: ActVariables<Kind>;
+  surface: FailureSurface;
+  words: DisconnectWords;
+}): React.JSX.Element {
+  const { mutateAsync: sendDisconnect } = useMutation(actMutation(kind));
 
-  const disconnectAct = useConfirmAct(
-    slackLeaving,
-    {
-      send: () => sendWorkspaceSlackBotDisconnect({ workspaceId }),
-      answered: () => ANSWER_ACCEPTED,
-      failed: refusedWith,
-    },
-    { answered: () => ANSWER_ACCEPTED, said: disconnectRefusalToast },
-  );
-
-  const disconnect = useConfirmDialog(
-    disconnectAct,
-    confirmFailure(FAILURE_SURFACE.WORKSPACE_SLACK_BOT_DISCONNECT),
+  const disconnect = useConfirmAtOnce(
+    { send: () => sendDisconnect(variables), failed: refusedWith },
+    { surface, answered: () => ANSWER_ACCEPTED },
   );
 
   return (
@@ -371,10 +358,10 @@ function SlackDisconnect({ workspace }: { workspace: Workspace }): React.JSX.Ele
         open
         confirm={disconnect}
         question={{
-          title: `Disconnect the Slack bot from ${workspace.name}?`,
+          title: words.title,
           titleReplayMasked: true,
-          body: `${PRODUCT_NAME} stops messaging this workspace's members in Slack. The bot stays installed in Slack until a Slack admin removes it.`,
-          verb: "Disconnect Slack bot",
+          body: words.body,
+          verb: words.verb,
           running: DISCONNECT.RUNNING,
           loss: CONFIRM_LOSS.AFFECTS_OTHERS,
         }}
@@ -409,7 +396,20 @@ function SlackPage({
           leading={MARK[INTEGRATION_PROVIDER.SLACK]}
           label={INTEGRATION_NAME[INTEGRATION_PROVIDER.SLACK]}
         >
-          {() => (manages ? <SlackDisconnect workspace={workspace} /> : null)}
+          {() =>
+            manages ? (
+              <ServiceDisconnect
+                kind={ACT_KIND.WORKSPACE_SLACK_BOT_DISCONNECT}
+                variables={{ workspaceId: workspace.id }}
+                surface={FAILURE_SURFACE.WORKSPACE_SLACK_BOT_DISCONNECT}
+                words={{
+                  title: `Disconnect the Slack bot from ${workspace.name}?`,
+                  body: `${PRODUCT_NAME} stops messaging this workspace's members in Slack. The bot stays installed in Slack until a Slack admin removes it.`,
+                  verb: "Disconnect Slack bot",
+                }}
+              />
+            ) : null
+          }
         </SettingsRow>
       </SettingsSection>
       <SlackConfigTokensSection workspace={workspace} teamName={team.name} />
@@ -466,63 +466,6 @@ function SentryLinkRow({
   );
 }
 
-function SentryDisconnect({
-  workspace,
-  installation,
-}: {
-  workspace: Workspace;
-  installation: WorkspaceSentryInstallation;
-}): React.JSX.Element {
-  const { mutateAsync: sendWorkspaceSentryDisconnect, ...sentryLeaving } = useMutation(
-    actMutation(ACT_KIND.WORKSPACE_SENTRY_DISCONNECT),
-  );
-
-  const workspaceId = workspace.id;
-
-  const disconnectRefusalToast = useRefusalToast(FAILURE_SURFACE.WORKSPACE_SENTRY_DISCONNECT);
-
-  const disconnectAct = useConfirmAct(
-    sentryLeaving,
-    {
-      send: () =>
-        sendWorkspaceSentryDisconnect({ workspaceId, installationId: installation.installationId }),
-      answered: () => ANSWER_ACCEPTED,
-      failed: refusedWith,
-    },
-    { answered: () => ANSWER_ACCEPTED, said: disconnectRefusalToast },
-  );
-
-  const disconnect = useConfirmDialog(
-    disconnectAct,
-    confirmFailure(FAILURE_SURFACE.WORKSPACE_SENTRY_DISCONNECT),
-  );
-
-  return (
-    <>
-      <Button
-        variant={BUTTON_VARIANT.DANGER_OUTLINE}
-        busy={disconnect.busy}
-        busyLabel={DISCONNECT.RUNNING}
-        onClick={disconnect.ask}
-      >
-        {DISCONNECT.PRESS}
-      </Button>
-      <ConfirmDialog
-        open
-        confirm={disconnect}
-        question={{
-          title: `Disconnect Sentry from ${workspace.name}?`,
-          titleReplayMasked: true,
-          body: `Its alerts and new issues stop triggering this workspace's automations. Uninstall ${PRODUCT_NAME} in Sentry's settings to remove it there too.`,
-          verb: "Disconnect Sentry",
-          running: DISCONNECT.RUNNING,
-          loss: CONFIRM_LOSS.AFFECTS_OTHERS,
-        }}
-      />
-    </>
-  );
-}
-
 function SentryPage({
   workspace,
   sentry,
@@ -555,7 +498,21 @@ function SentryPage({
           }
         >
           {() =>
-            manages ? <SentryDisconnect workspace={workspace} installation={installation} /> : null
+            manages ? (
+              <ServiceDisconnect
+                kind={ACT_KIND.WORKSPACE_SENTRY_DISCONNECT}
+                variables={{
+                  workspaceId: workspace.id,
+                  installationId: installation.installationId,
+                }}
+                surface={FAILURE_SURFACE.WORKSPACE_SENTRY_DISCONNECT}
+                words={{
+                  title: `Disconnect Sentry from ${workspace.name}?`,
+                  body: `Its alerts and new issues stop triggering this workspace's automations. Uninstall ${PRODUCT_NAME} in Sentry's settings to remove it there too.`,
+                  verb: "Disconnect Sentry",
+                }}
+              />
+            ) : null
           }
         </SettingsRow>
       ))}
@@ -612,63 +569,6 @@ function LinearLinkRow({
   );
 }
 
-function LinearDisconnect({
-  workspace,
-  organization,
-}: {
-  workspace: Workspace;
-  organization: WorkspaceLinearOrganization;
-}): React.JSX.Element {
-  const { mutateAsync: sendWorkspaceLinearDisconnect, ...linearLeaving } = useMutation(
-    actMutation(ACT_KIND.WORKSPACE_LINEAR_DISCONNECT),
-  );
-
-  const workspaceId = workspace.id;
-
-  const disconnectRefusalToast = useRefusalToast(FAILURE_SURFACE.WORKSPACE_LINEAR_DISCONNECT);
-
-  const disconnectAct = useConfirmAct(
-    linearLeaving,
-    {
-      send: () =>
-        sendWorkspaceLinearDisconnect({ workspaceId, organizationId: organization.organizationId }),
-      answered: () => ANSWER_ACCEPTED,
-      failed: refusedWith,
-    },
-    { answered: () => ANSWER_ACCEPTED, said: disconnectRefusalToast },
-  );
-
-  const disconnect = useConfirmDialog(
-    disconnectAct,
-    confirmFailure(FAILURE_SURFACE.WORKSPACE_LINEAR_DISCONNECT),
-  );
-
-  return (
-    <>
-      <Button
-        variant={BUTTON_VARIANT.DANGER_OUTLINE}
-        busy={disconnect.busy}
-        busyLabel={DISCONNECT.RUNNING}
-        onClick={disconnect.ask}
-      >
-        {DISCONNECT.PRESS}
-      </Button>
-      <ConfirmDialog
-        open
-        confirm={disconnect}
-        question={{
-          title: `Disconnect Linear from ${workspace.name}?`,
-          titleReplayMasked: true,
-          body: `Its issues and comments stop triggering this workspace's automations. Uninstall ${PRODUCT_NAME} in Linear's settings to remove it there too.`,
-          verb: "Disconnect Linear",
-          running: DISCONNECT.RUNNING,
-          loss: CONFIRM_LOSS.AFFECTS_OTHERS,
-        }}
-      />
-    </>
-  );
-}
-
 function LinearPage({
   workspace,
   linear,
@@ -702,7 +602,21 @@ function LinearPage({
           description="Its issues and comments start this workspace's automations"
         >
           {() =>
-            manages ? <LinearDisconnect workspace={workspace} organization={organization} /> : null
+            manages ? (
+              <ServiceDisconnect
+                kind={ACT_KIND.WORKSPACE_LINEAR_DISCONNECT}
+                variables={{
+                  workspaceId: workspace.id,
+                  organizationId: organization.organizationId,
+                }}
+                surface={FAILURE_SURFACE.WORKSPACE_LINEAR_DISCONNECT}
+                words={{
+                  title: `Disconnect Linear from ${workspace.name}?`,
+                  body: `Its issues and comments stop triggering this workspace's automations. Uninstall ${PRODUCT_NAME} in Linear's settings to remove it there too.`,
+                  verb: "Disconnect Linear",
+                }}
+              />
+            ) : null
           }
         </SettingsRow>
       ))}
@@ -737,20 +651,16 @@ function IntegrationsRead({
     sentry: WorkspaceSentry;
   }) => React.JSX.Element | null;
 }): React.JSX.Element | null {
-  const read = useIntegrationsRead(workspace);
+  const { held, retry } = useLiveRead(workspaceIntegrationsQuery(workspace.id));
+  const integrations = heldValue(held);
 
-  if (read.data === undefined) {
-    return read.failed ? (
-      <ReadFailed
-        line={failedLine}
-        surface={failedSurface}
-        error={read.error}
-        onRetry={read.retry}
-      />
+  if (integrations === undefined) {
+    return held.standing === HELD_STANDING.NEVER_FAILED ? (
+      <ReadFailed line={failedLine} surface={failedSurface} error={held} onRetry={retry} />
     ) : null;
   }
 
-  return children(read.data);
+  return children(integrations);
 }
 
 export function WorkspaceConnectionRows({

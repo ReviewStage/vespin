@@ -9,9 +9,9 @@ import {
   setupPlacesJson,
   setupSteps,
 } from "@repo/settings";
+import { heldValue, useHeldValue } from "@repo/ui-native/held-value";
 import { useQuery } from "@tanstack/react-query";
 import { Option, Schema } from "effect";
-import { useSyncExternalStore } from "react";
 import { appStateQuery } from "../host/app-state-query.js";
 
 export interface SetupPlaceStorage {
@@ -45,44 +45,32 @@ export interface SetupPlaceStore {
 }
 
 export function createSetupPlaceStore(storage: SetupPlaceStorage): SetupPlaceStore {
-  const listeners = new Set<() => void>();
-  let current: StoredPlaces = Option.getOrElse(decodePlaces(storage.read()), () => ({}));
+  const held = heldValue<StoredPlaces>(Option.getOrElse(decodePlaces(storage.read()), () => ({})));
 
-  const notify = () => {
-    for (const listener of listeners) listener();
-  };
+  const { read, subscribe } = held;
 
   const persist = (next: StoredPlaces) => {
-    current = next;
     storage.write(Object.keys(next).length === 0 ? null : encodePlaces(next));
-    notify();
+    held.set(next);
   };
 
-  const read = () => current;
-
   const get = (accountId: string | undefined) =>
-    accountId === undefined ? undefined : current[accountId];
+    accountId === undefined ? undefined : read()[accountId];
 
   const set = (accountId: string, place: SetupPlace) => {
-    persist({ ...current, [accountId]: place });
+    persist({ ...read(), [accountId]: place });
   };
 
   const forget = (accountId: string) => {
+    const current = read();
+
     if (!(accountId in current)) return;
     const { [accountId]: _done, ...rest } = current;
     persist(rest);
   };
 
-  const subscribe = (listener: () => void) => {
-    listeners.add(listener);
-
-    return () => {
-      listeners.delete(listener);
-    };
-  };
-
   function useStoredPlace(accountId: string | undefined): SetupPlace | undefined {
-    const places = useSyncExternalStore(subscribe, read);
+    const places = useHeldValue(held);
 
     return accountId === undefined ? undefined : places[accountId];
   }

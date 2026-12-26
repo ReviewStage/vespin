@@ -11,7 +11,7 @@ import { AppState } from "react-native";
 import { appStateQuery } from "./host/app-state-query.js";
 import { useHostCount } from "./host/host-provider.js";
 import { launchBusyAccount } from "./host/launch-arguments.js";
-import { INSTALLED_BUILD_NUMBER } from "./installed-build.js";
+import { APP_BUILD } from "./installed-build.js";
 import { sinceLaunch } from "./launch-phases.js";
 import { launchBeganAway } from "./launch-state.js";
 import { RIG_FILE, writeRigFile } from "./rig-files.js";
@@ -21,8 +21,6 @@ const LOAD_WINDOW_MS = 180_000;
 const LAUNCH_ZERO = performance.now() - (sinceLaunch() ?? 0);
 
 const WINDOW_END = LAUNCH_ZERO + LOAD_WINDOW_MS;
-
-const BUILD_NUMBER = INSTALLED_BUILD_NUMBER;
 
 const held = { count: 0, ms: 0 };
 
@@ -83,7 +81,7 @@ export function useLaunchLoadCount(): void {
         cold_reads: productLoadCount(cold?.count ?? 0),
         cold_read_ms: productLoadMilliseconds(cold?.drawMs ?? 0),
         load_window: window,
-        ...(BUILD_NUMBER === undefined ? undefined : { app_build: BUILD_NUMBER }),
+        ...APP_BUILD,
       };
 
       count(PRODUCT_SURFACE_EVENT.LAUNCH_LOAD, load);

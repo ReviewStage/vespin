@@ -1,4 +1,3 @@
-import { signedInAccountId } from "@repo/credentials/snapshot";
 import type { DescriptionEditRequest } from "@repo/features/description-edit";
 import {
   DOCUMENT_EDITOR_STATE,
@@ -17,6 +16,7 @@ import { TASK_BOUNDS } from "@repo/features/task-wire";
 import type { TasksEditAnswer } from "@repo/features/tasks-view";
 import { ACT_UNREACHED_WORDS } from "@repo/features/words";
 import { ACT_KIND } from "@repo/host/acts";
+import { selectAccountId } from "@repo/host/app-state-reads";
 import { alertFailure, askToChoose, BUZZ, type Buzz, buzz } from "@repo/ui-native";
 import { useQuery } from "@tanstack/react-query";
 import { setStringAsync } from "expo-clipboard";
@@ -107,10 +107,7 @@ export function useDescriptionSave({
     [],
   );
 
-  const { data: readerId } = useQuery({
-    ...appStateQuery,
-    select: (state) => signedInAccountId(state.account),
-  });
+  const { data: readerId } = useQuery({ ...appStateQuery, select: selectAccountId });
 
   const conflict =
     editor.state.kind === DOCUMENT_EDITOR_STATE.CONFLICT

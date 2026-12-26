@@ -110,15 +110,6 @@ function hasBakedWrapper(bakedPath: string): boolean {
   }
 }
 
-function prependPath(directory: string, path: string | undefined): string {
-  if (path === undefined || path === "") return directory;
-  const entries = path.split(delimiter);
-
-  if (entries[0] === directory) return path;
-
-  return `${directory}${delimiter}${path}`;
-}
-
 export function ensureGhWrapperPath(
   env: Readonly<Record<string, string | undefined>>,
   bakedPath: string = BAKED_GH_WRAPPER,
@@ -161,5 +152,5 @@ export function ensureGhWrapperPath(
     return undefined;
   }
 
-  return prependPath(binDir, env.PATH);
+  return [binDir, env.PATH].filter(Boolean).join(delimiter);
 }

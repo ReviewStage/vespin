@@ -345,10 +345,7 @@ function cutAt(maxPages: number) {
 }
 
 function momentOf(spelled: string | null | undefined): number | undefined {
-  if (spelled == null) return undefined;
-  const at = Date.parse(spelled);
-
-  return Number.isNaN(at) ? undefined : at;
+  return timeOf(spelled) ?? undefined;
 }
 
 function commentCountOf(record: typeof PullRequestSchema.Type): number | undefined {
@@ -905,14 +902,13 @@ function commentsOf(reviews: typeof ReviewsSchema.Type): readonly GitHubReviewCo
       const words = review.body?.trim() ?? "";
 
       if (review.user === null || state === undefined || words === "") return [];
-      const at = Date.parse(review.submitted_at ?? "");
 
       return [
         {
           account: accountOf(review.user),
           state,
           excerpt: excerptOf(words),
-          at: Number.isNaN(at) ? 0 : at,
+          at: timeOf(review.submitted_at) ?? 0,
         },
       ];
     })
@@ -1519,30 +1515,16 @@ const GRAPHQL_PENDING = "PENDING";
 
 const GHOST: GitHubAccount = { id: 10_137, login: "ghost", bot: false, avatarUrl: undefined };
 
-const GRAPHQL_REACTION_CONTENT = {
-  THUMBS_UP: "THUMBS_UP",
-  THUMBS_DOWN: "THUMBS_DOWN",
-  LAUGH: "LAUGH",
-  HOORAY: "HOORAY",
-  CONFUSED: "CONFUSED",
-  HEART: "HEART",
-  ROCKET: "ROCKET",
-  EYES: "EYES",
-} as const;
-
-type GraphqlReactionContent =
-  (typeof GRAPHQL_REACTION_CONTENT)[keyof typeof GRAPHQL_REACTION_CONTENT];
-
 export const GRAPHQL_REACTION_OF = {
-  [REACTION.THUMBS_UP]: GRAPHQL_REACTION_CONTENT.THUMBS_UP,
-  [REACTION.THUMBS_DOWN]: GRAPHQL_REACTION_CONTENT.THUMBS_DOWN,
-  [REACTION.LAUGH]: GRAPHQL_REACTION_CONTENT.LAUGH,
-  [REACTION.HOORAY]: GRAPHQL_REACTION_CONTENT.HOORAY,
-  [REACTION.CONFUSED]: GRAPHQL_REACTION_CONTENT.CONFUSED,
-  [REACTION.HEART]: GRAPHQL_REACTION_CONTENT.HEART,
-  [REACTION.ROCKET]: GRAPHQL_REACTION_CONTENT.ROCKET,
-  [REACTION.EYES]: GRAPHQL_REACTION_CONTENT.EYES,
-} as const satisfies Record<Reaction, GraphqlReactionContent>;
+  [REACTION.THUMBS_UP]: "THUMBS_UP",
+  [REACTION.THUMBS_DOWN]: "THUMBS_DOWN",
+  [REACTION.LAUGH]: "LAUGH",
+  [REACTION.HOORAY]: "HOORAY",
+  [REACTION.CONFUSED]: "CONFUSED",
+  [REACTION.HEART]: "HEART",
+  [REACTION.ROCKET]: "ROCKET",
+  [REACTION.EYES]: "EYES",
+} as const satisfies Record<Reaction, string>;
 
 const GRAPHQL_REACTION = new Map<string, Reaction>(
   Object.values(REACTION).map((reaction) => [GRAPHQL_REACTION_OF[reaction], reaction]),
@@ -2736,14 +2718,7 @@ const ViewerPendingAnswerSchema = Schema.Struct({
                             body: Schema.String,
                             bodyHTML: Schema.optionalKey(Schema.NullOr(Schema.String)),
                             createdAt: Schema.String,
-                            author: Schema.NullOr(
-                              Schema.Struct({
-                                __typename: Schema.String,
-                                login: Schema.String,
-                                avatarUrl: Schema.optionalKey(Schema.String),
-                                databaseId: Schema.optionalKey(Schema.NullOr(Schema.Number)),
-                              }),
-                            ),
+                            author: Schema.NullOr(GraphActorSchema),
                             pullRequestReview: Schema.NullOr(Schema.Struct({ id: Schema.String })),
                           }),
                         ),
@@ -2764,26 +2739,20 @@ type PendingAnswerPull = NonNullable<
   NonNullable<typeof ViewerPendingAnswerSchema.Type.repository>["pullRequest"]
 >;
 
-const SIDE_OF_GRAPHQL = { LEFT: DIFF_SIDE.LEFT, RIGHT: DIFF_SIDE.RIGHT } as const satisfies Record<
-  "LEFT" | "RIGHT",
-  DiffSide
->;
-
-const PENDING_STATE = "PENDING";
-
 function pendingCommentsOf(pull: PendingAnswerPull, reviewId: string): GitHubPendingComment[] {
   const drafts = (pull.reviewThreads?.nodes ?? []).flatMap((thread) => {
     if (thread === null) return [];
-    const side = SIDE_OF_GRAPHQL[thread.diffSide];
-    const startSide = thread.startDiffSide === null ? null : SIDE_OF_GRAPHQL[thread.startDiffSide];
+    const side = sideOf(thread.diffSide);
+    const startSide = thread.startDiffSide === null ? null : sideOf(thread.startDiffSide);
     const oneLine = thread.startLine === thread.line && (startSide === null || startSide === side);
 
     const published = [...(thread.opening?.nodes ?? []), ...thread.comments.nodes].some(
-      (each) => each !== null && each.state !== PENDING_STATE,
+      (each) => each !== null && each.state !== GRAPHQL_PENDING,
     );
 
     return thread.comments.nodes.flatMap((comment) => {
-      if (comment?.state !== PENDING_STATE || comment.pullRequestReview?.id !== reviewId) return [];
+      if (comment?.state !== GRAPHQL_PENDING || comment.pullRequestReview?.id !== reviewId)
+        return [];
       const author = comment.author;
 
       const account: GitHubAccount = {

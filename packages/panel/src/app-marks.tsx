@@ -8,9 +8,11 @@ import {
   type WriteVia,
   writeViaApp,
 } from "@repo/features/write-via";
-import { HarnessMark, MARK_PROVIDER, ProviderMark, ViaMark } from "@repo/ui";
+import { MARK_PROVIDER, ProviderMark } from "@repo/ui";
 import { GLYPH } from "@repo/ui/icons";
 import { EntityGlyph } from "./entities/entity-glyph.js";
+import { HarnessMark } from "./harness-mark.js";
+import { ViaMark } from "./tasks/via-mark.js";
 
 const APP_MARK: Readonly<Record<ConnectAgent, React.JSX.Element>> = {
   [CONNECT_AGENT.CLAUDE_CODE]: <HarnessMark provider={MODEL_PROVIDER.ANTHROPIC} />,

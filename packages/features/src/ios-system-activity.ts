@@ -9,6 +9,7 @@ import {
 } from "./inbox-list-model.js";
 import { iosAppRouteOf, iosPullRequestRoute } from "./ios-app-links.js";
 import {
+  agentPlace,
   LINK_DESTINATION,
   type LinkDestination,
   linkOf,
@@ -53,12 +54,6 @@ export interface ContinuedActivity {
 interface SpotlightChanges {
   readonly index: readonly SpotlightItem[];
   readonly remove: readonly string[];
-}
-
-function agentPlace(agentId: string, taskId: string | undefined): LinkDestination {
-  return taskId === undefined
-    ? { kind: LINK_DESTINATION.AGENT, agentId }
-    : { kind: LINK_DESTINATION.AGENT, taskId: taskId, agentId };
 }
 
 export function threadActivity(

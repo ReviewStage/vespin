@@ -64,7 +64,7 @@ export const GITHUB_SETUP_MODE = {
 
 type GitHubSetupMode = (typeof GITHUB_SETUP_MODE)[keyof typeof GITHUB_SETUP_MODE];
 
-export const GH_LOGIN_FAILED_EXIT = 3;
+const GH_LOGIN_FAILED_EXIT = 3;
 
 const HELPER_KEY = `credential.https://${GITHUB_HOST}.helper`;
 
@@ -116,7 +116,7 @@ export interface BoxHelper {
   readonly token: Redacted.Redacted<string>;
 }
 
-export interface GitHubCredentialSetup {
+interface GitHubCredentialSetup {
   readonly files: readonly GitHubCredentialFile[];
   readonly mode: GitHubSetupMode;
 }
@@ -233,7 +233,11 @@ function configEnv(entries: readonly (readonly [string, string])[]): Record<stri
   ]);
 }
 
-export function boxRunnerEnv(helper: BoxHelper, proxyToken: Redacted.Redacted<string>) {
+export function boxRunnerEnv(
+  helper: BoxHelper,
+  proxyToken: Redacted.Redacted<string>,
+  proxied: readonly string[] = [],
+) {
   const proxy = new URL(GIT_PROXY_PATH, helper.url).href;
 
   return {
@@ -246,6 +250,10 @@ export function boxRunnerEnv(helper: BoxHelper, proxyToken: Redacted.Redacted<st
       [HTTP_PATH_KEY, "true"],
       ["push.negotiate", "true"],
       [`http.${proxy}.postBuffer`, String(PROXY_POST_BUFFER_BYTES)],
+      ...proxied.map(
+        (repository) =>
+          [`url.${proxy}${repository}.insteadOf`, `${GITHUB_ORIGIN}${repository}`] as const,
+      ),
     ]),
     [RUNNER_ENV.GIT_CREDENTIAL_URL]: helper.url,
     [RUNNER_ENV.GIT_CREDENTIAL_TOKEN]: Redacted.value(helper.token),

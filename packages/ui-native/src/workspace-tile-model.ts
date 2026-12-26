@@ -1,4 +1,4 @@
-import { identityHue } from "@repo/features/workspace-tile";
+import { identityHue } from "@repo/brand/identity";
 import { IDENTITY_HUE } from "./tokens/identity-hues.js";
 
 export function tileHue(id: string, dark: boolean): string {

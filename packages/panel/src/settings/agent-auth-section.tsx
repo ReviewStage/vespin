@@ -61,6 +61,7 @@ import type { Workspace } from "@repo/features/workspace-wire";
 import { ACT_KIND } from "@repo/host/acts";
 import type { AppProviderKeyList, AppSending } from "@repo/host/app-state";
 import { HELD_STANDING, heldValue } from "@repo/host/held-read";
+import { searchAnchorProps } from "@repo/settings/settings-anchors";
 import { SETTINGS_SECTION } from "@repo/settings/settings-views";
 import {
   ANNOUNCE,
@@ -78,7 +79,6 @@ import {
   FormField,
   GAP,
   type Gap,
-  HarnessMark,
   MARK_PROVIDER,
   MoreButton,
   moreLabel,
@@ -102,7 +102,6 @@ import {
   SettingsRowMeter,
   type SettingsRowSkeletonLayout,
   SettingsRowStateLine,
-  SettingsRowUsage,
   SettingsSection,
   SettingsSectionsSkeleton,
   Stack,
@@ -113,8 +112,6 @@ import {
   Text,
   TextField,
   Tooltip,
-  type UsageMeterRow,
-  useConfirmDialog,
   useMenu,
   useMinute,
 } from "@repo/ui";
@@ -129,16 +126,18 @@ import { type ReactNode, useEffect, useRef, useState } from "react";
 import { usePreferencesWorkspace, useProviderKeys } from "../account-choices.js";
 import { actMutation } from "../act-mutations.js";
 import { appPlatform } from "../app-platform.js";
-import { ANSWER_ACCEPTED, useConfirmAct } from "../confirm-act.js";
+import { ANSWER_ACCEPTED, useConfirmAtOnce } from "../confirm-act.js";
 import { copyThroughShell } from "../copy-feedback.js";
 import { ActionMenu, type MenuAction, type MenuEntry } from "../desktop/action-menu.js";
 import { useRowDrag } from "../desktop/use-row-drag.js";
-import { confirmFailure, refusalCause, refusedShown } from "../failure-report.js";
+import { refusalCause, refusedShown } from "../failure-report.js";
+import { HarnessMark } from "../harness-mark.js";
 import { type PlanUsageMeters, planUsageMeters } from "../plan-usage.js";
 import { renameWrite } from "../rename-write.js";
 import { ResetCreditCard, useResetCreditOffer } from "../reset-credit.js";
 import { useOpenLink } from "../tasks/use-open-link.js";
 import { useWorkingToast } from "../toast.js";
+import { SettingsRowUsage, type UsageMeterRow } from "../usage-meters.js";
 import { useAnnounceShown } from "../use-announce-shown.js";
 import { selectWorkspaces, useAppStateSlice } from "../use-app-state.js";
 import {
@@ -236,21 +235,6 @@ const KEY_REMOVE_REFUSED: ActionResult = {
   reason: WORDS.DELETE_KEY_FAILED,
 };
 
-const PLAN_DISCONNECT = {
-  [PROVIDER_KEY_PROVIDER.ANTHROPIC]: {
-    ...PLAN_DISCONNECT_WORDS[PROVIDER_KEY_PROVIDER.ANTHROPIC],
-    loss: CONFIRM_LOSS.IRREVERSIBLE,
-  },
-  [PROVIDER_KEY_PROVIDER.OPENAI]: {
-    ...PLAN_DISCONNECT_WORDS[PROVIDER_KEY_PROVIDER.OPENAI],
-    loss: CONFIRM_LOSS.IRREVERSIBLE,
-  },
-  [PROVIDER_KEY_PROVIDER.GOOGLE]: {
-    ...PLAN_DISCONNECT_WORDS[PROVIDER_KEY_PROVIDER.GOOGLE],
-    loss: CONFIRM_LOSS.IRREVERSIBLE,
-  },
-} as const satisfies Record<PlanProvider, DialogQuestion>;
-
 interface PlanLine {
   readonly words?: string;
   readonly ok: boolean;
@@ -283,10 +267,6 @@ function planLine(provider: PlanProvider, plan: SubscriptionKeySummary, now: num
   return { words: planDownWords(provider, plan), ok: false };
 }
 
-function keyRemovalQuestion(provider: SettingsProvider): DialogQuestion {
-  return { ...keyRemovalWords(provider), loss: CONFIRM_LOSS.IRREVERSIBLE };
-}
-
 function State({
   ok,
   block = false,
@@ -316,9 +296,15 @@ function RemovalQuestion({
   question,
 }: {
   confirm: DialogConfirm;
-  question: DialogQuestion;
+  question: Omit<DialogQuestion, "loss">;
 }): React.JSX.Element {
-  return <ConfirmDialog open confirm={confirm} question={{ ...question }} />;
+  return (
+    <ConfirmDialog
+      open
+      confirm={confirm}
+      question={{ ...question, loss: CONFIRM_LOSS.IRREVERSIBLE }}
+    />
+  );
 }
 
 function CredentialMenu({
@@ -774,20 +760,18 @@ function usePlanRemoval(
   );
 
   const refused = PLAN_DISCONNECT_REFUSED[provider];
-  const refusalToast = useRefusalToast(FAILURE_SURFACE.AGENT_KEY_REMOVE);
   const workspaceId = useKeysWorkspace();
 
   const answered = (answer: NonNullable<typeof removing.data>): ActionResult =>
     "failure" in answer ? refused : ANSWER_ACCEPTED;
 
-  const removalAct = useConfirmAct(
-    removing,
+  return useConfirmAtOnce(
     {
       send: () => sendRemoval({ provider, kind: plan.kind, subscriptionId: plan.id, workspaceId }),
-      answered,
       failed: () => refused,
     },
     {
+      surface: FAILURE_SURFACE.AGENT_KEY_REMOVE,
       answered: (sent) => {
         if (sent === undefined) return refused;
 
@@ -795,14 +779,8 @@ function usePlanRemoval(
 
         return answered(sent);
       },
-      said: refusalToast,
+      ...surroundings,
     },
-  );
-
-  return useConfirmDialog(
-    removalAct,
-    confirmFailure(FAILURE_SURFACE.AGENT_KEY_REMOVE),
-    surroundings,
   );
 }
 
@@ -817,14 +795,12 @@ function useKeyRemoval(
   );
 
   const keyId = key.id;
-  const refusalToast = useRefusalToast(FAILURE_SURFACE.AGENT_KEY_REMOVE);
   const workspaceId = useKeysWorkspace();
 
   const answered = (answer: NonNullable<typeof removing.data>): ActionResult =>
     "failure" in answer ? KEY_REMOVE_REFUSED : ANSWER_ACCEPTED;
 
-  const removalAct = useConfirmAct(
-    removing,
+  return useConfirmAtOnce(
     {
       send: () =>
         sendRemoval({
@@ -833,19 +809,13 @@ function useKeyRemoval(
           ...(scope === undefined ? undefined : { scope }),
           ...(keyId === undefined ? undefined : { subscriptionId: keyId }),
         }),
-      answered,
       failed: () => KEY_REMOVE_REFUSED,
     },
     {
+      surface: FAILURE_SURFACE.AGENT_KEY_REMOVE,
       answered: (sent) => (sent === undefined ? KEY_REMOVE_REFUSED : answered(sent)),
-      said: refusalToast,
+      ...surroundings,
     },
-  );
-
-  return useConfirmDialog(
-    removalAct,
-    confirmFailure(FAILURE_SURFACE.AGENT_KEY_REMOVE),
-    surroundings,
   );
 }
 
@@ -1323,7 +1293,7 @@ function PlanRow({
           )
         }
       </SettingsRow>
-      <RemovalQuestion confirm={removal} question={PLAN_DISCONNECT[provider]} />
+      <RemovalQuestion confirm={removal} question={PLAN_DISCONNECT_WORDS[provider]} />
       {offer?.dialog}
       {readsUsage ? stop.dialog : null}
     </>
@@ -1430,7 +1400,7 @@ function KeyRow({
           )
         }
       </SettingsRow>
-      <RemovalQuestion confirm={removal} question={keyRemovalQuestion(provider)} />
+      <RemovalQuestion confirm={removal} question={keyRemovalWords(provider)} />
     </>
   );
 }
@@ -1617,7 +1587,7 @@ function PlanRemoval({
     askedFromStart: true,
   });
 
-  return <RemovalQuestion confirm={removal} question={PLAN_DISCONNECT[provider]} />;
+  return <RemovalQuestion confirm={removal} question={PLAN_DISCONNECT_WORDS[provider]} />;
 }
 
 function KeyRemoval({
@@ -1634,7 +1604,7 @@ function KeyRemoval({
     askedFromStart: true,
   });
 
-  return <RemovalQuestion confirm={removal} question={keyRemovalQuestion(provider)} />;
+  return <RemovalQuestion confirm={removal} question={keyRemovalWords(provider)} />;
 }
 
 function HarnessCredentials({
@@ -1719,7 +1689,7 @@ function HarnessCredentials({
   };
 
   return (
-    <SettingsSection anchor={harness.anchor}>
+    <SettingsSection anchor={searchAnchorProps(harness.anchor)}>
       <SettingsRow
         leading={
           <SettingsRowMark>
@@ -2156,9 +2126,7 @@ function WorkspaceKeyRow({
           )
         }
       </SettingsRow>
-      {manages ? (
-        <RemovalQuestion confirm={removal} question={keyRemovalQuestion(provider)} />
-      ) : null}
+      {manages ? <RemovalQuestion confirm={removal} question={keyRemovalWords(provider)} /> : null}
     </>
   );
 }

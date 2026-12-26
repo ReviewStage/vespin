@@ -3,7 +3,7 @@ import { it } from "@effect/vitest";
 import { Database } from "@repo/database/core/query";
 import { memberDb } from "@repo/database/core/scoped-db";
 import {
-  archiveAgent,
+  archiveAgentCommitted,
   readAgent,
   recordAgentNativeSession,
 } from "@repo/database/models/agent-store";
@@ -115,7 +115,7 @@ it.layer(getTestDB())("an archived agent's host VMs", (it) => {
       const standing = yield* hostVmAgent(yield* openHost(userId));
 
       standingOn(onHost, [...archived.vms, ...standing.vms]);
-      yield* archiveAgent(yield* memberDb(userId), archived.id, true);
+      yield* archiveAgentCommitted(yield* memberDb(userId), archived.id, true);
 
       yield* Effect.forEach([archived, standing], hostVmsDeletedOrLogged).pipe(
         Effect.provideService(SandboxRegistry, sandbox),
@@ -145,7 +145,7 @@ it.layer(getTestDB())("an archived agent's host VMs", (it) => {
       const archived = yield* hostVmAgent(yield* openHost(userId), 2);
 
       standingOn(onHost, archived.vms);
-      yield* archiveAgent(yield* memberDb(userId), archived.id, true);
+      yield* archiveAgentCommitted(yield* memberDb(userId), archived.id, true);
       yield* hostVmsDeletedOrLogged(archived).pipe(Effect.provideService(SandboxRegistry, sandbox));
 
       assert.deepEqual(
@@ -321,8 +321,8 @@ it.layer(getTestDB())("an archived agent's host VMs", (it) => {
           ],
         );
 
-        yield* archiveAgent(yield* memberDb(userId), diskOnly.id, true);
-        yield* archiveAgent(yield* memberDb(userId), stored.id, true);
+        yield* archiveAgentCommitted(yield* memberDb(userId), diskOnly.id, true);
+        yield* archiveAgentCommitted(yield* memberDb(userId), stored.id, true);
         assert.equal(yield* discardedOrLogged(diskOnly), true);
         assert.equal(yield* discardedOrLogged(stored), true);
 

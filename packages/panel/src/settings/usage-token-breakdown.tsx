@@ -19,7 +19,7 @@ import {
   CHOICE_BAR_SIZE,
   ChoiceBar,
   GAP,
-  HarnessMark,
+  type RepositoryPictures,
   RepositoryRowMark,
   SETTINGS_ROW_MARK_WIDTH,
   SETTINGS_SKELETON_CONTROL,
@@ -42,6 +42,7 @@ import { useQuery } from "@tanstack/react-query";
 import { type ReactNode, useState } from "react";
 import { billingActivityQuery } from "../billing.js";
 import { EntityGlyph } from "../entities/entity-glyph.js";
+import { HarnessMark } from "../harness-mark.js";
 import { useRepositoryPictures } from "../repository-pictures.js";
 import { linkChip } from "../tasks/mention-chip.js";
 import { useMentionDoors } from "../tasks/task-mentions.js";
@@ -128,7 +129,7 @@ interface ShareLine {
 interface Named {
   readonly workspaceStep: string;
   readonly nameOf: ((userId: string) => string) | undefined;
-  readonly pictures: boolean;
+  readonly pictures: RepositoryPictures;
 }
 
 function tokensOf(counts: TokenCounts): number {
@@ -237,7 +238,7 @@ function modelLines(rows: readonly TokenRow[]): readonly ShareLine[] {
 function repositoryLines(
   answer: BillingTokensAnswer,
   activity: BillingActivityAnswer | undefined,
-  pictures: boolean,
+  pictures: RepositoryPictures,
 ): readonly ShareLine[] {
   const counts = new Map(activity?.repositories.map((row) => [row.repository, row]));
 

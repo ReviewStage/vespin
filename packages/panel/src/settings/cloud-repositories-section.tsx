@@ -8,6 +8,7 @@ import {
   GlyphSlot,
   OneLine,
   RepositoryPicture,
+  type RepositoryPictures,
   SETTINGS_ROW_INDENT,
   SettingsLinkRow,
   SettingsRow,
@@ -50,7 +51,7 @@ function RepositoryRow({
   onOpen,
 }: {
   repository: CloudRepository;
-  pictures: boolean;
+  pictures: RepositoryPictures;
   onOpen: OpenRepository | undefined;
 }): React.JSX.Element {
   const sub = isRepositorySubPage(repository.repository) ? repository.repository : undefined;
@@ -86,7 +87,7 @@ function OwnerRows({
   onOpen,
 }: {
   owner: CloudRepositoryOwner;
-  pictures: boolean;
+  pictures: RepositoryPictures;
   onOpen: OpenRepository | undefined;
 }): React.JSX.Element {
   const [all, setAll] = useState(false);

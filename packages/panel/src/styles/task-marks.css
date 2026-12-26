@@ -1,0 +1,46 @@
+@layer components {
+  .ui-task-mark {
+    flex: none;
+    width: 1em;
+    height: 1em;
+  }
+
+  .ui-task-mark-line {
+    fill: none;
+    stroke: currentColor;
+    stroke-width: 1.5;
+  }
+
+  .ui-task-mark-fill {
+    fill: currentColor;
+  }
+
+  .ui-task-mark-cut {
+    fill: none;
+    stroke: var(--ui-color-ground);
+    stroke-width: 1.5;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+  }
+
+  .ui-task-status-mark {
+    color: var(--ui-tone-ink);
+  }
+
+  .ui-task-priority-mark {
+    color: var(--ui-color-text-muted);
+  }
+
+  .ui-task-priority-mark [data-lit="false"] {
+    opacity: 0.25;
+  }
+
+  .ui-task-priority-mark[data-priority="urgent"] {
+    color: var(--ui-color-attention-fill);
+  }
+
+  .ui-task-priority-mark[data-priority="urgent"] .ui-task-mark-cut {
+    stroke: var(--ui-color-on-attention);
+    stroke-width: 1.6;
+  }
+}

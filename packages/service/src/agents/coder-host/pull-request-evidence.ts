@@ -50,7 +50,7 @@ import {
   PublicBlobStore,
   type PublicBlobStoreValues,
 } from "../../storage/blob-store.js";
-import type { RenderedComparison } from "../machine/agent-machine.js";
+import type { SessionMachine } from "../machine/agent-machine.js";
 import {
   formatComparisonEvidenceBlock,
   formatRecordingEvidenceBlock,
@@ -281,6 +281,24 @@ function slugOf(caption: string): string {
   return slug === "" ? "picture" : slug;
 }
 
+function postedMedia(
+  index: number,
+  caption: string,
+  bytes: Uint8Array,
+  contentType: string,
+  extension: string,
+): PostedMedia {
+  const slug = slugOf(caption);
+  const hash = sha256Hex(bytes).slice(0, EVIDENCE_BOUNDS.NAME_HASH_CHARS);
+
+  return {
+    bytes,
+    contentType,
+    name: `${index + 1}-${slug}-${hash}.${extension}`,
+    blobName: `${slug}.${hash}.${extension}`,
+  };
+}
+
 function unmarked(text: string): string {
   let rest = text.replace(/\s*\n\s*/gu, " ");
 
@@ -384,62 +402,45 @@ function withEvidence(body: string, section: string): string {
     : footed;
 }
 
+const renderedOr = <Rendered>(
+  door: InboxSandboxDoor | undefined,
+  render: (sandbox: Awaited<ReturnType<InboxSandboxDoor>>) => Promise<Rendered | undefined>,
+  warning: string,
+): Effect.Effect<Rendered | undefined> =>
+  door === undefined
+    ? Effect.succeed(undefined)
+    : Effect.tryPromise(async () => render(await door())).pipe(
+        Effect.tapError(() => Effect.logWarning(warning)),
+        Effect.catch(() => Effect.succeed(undefined)),
+      );
+
 const renderedGifOf = (
   door: InboxSandboxDoor | undefined,
-  bytes: Uint8Array,
-  extension: string,
-  marks: readonly RecordingMark[],
-): Effect.Effect<Uint8Array | undefined> => {
-  if (door === undefined) return Effect.succeed(undefined);
+  options: Parameters<SessionMachine["renderRecordingGif"]>[0],
+) =>
+  renderedOr(
+    door,
+    async (sandbox) => {
+      const gif = await sandbox.renderRecordingGif?.(options);
 
-  return Effect.tryPromise(async () => {
-    const sandbox = await door();
-    const render = sandbox.renderRecordingGif;
-
-    if (render === undefined) return undefined;
-    const gif = await render({ bytes, extension, marks });
-
-    return gif !== null && gif.byteLength > 0 ? gif : undefined;
-  }).pipe(
-    Effect.tapError(() =>
-      Effect.logWarning(
-        "A pull request recording's animated GIF was not rendered; using fallback.",
-      ),
-    ),
-    Effect.catch(() => Effect.succeed(undefined)),
+      return gif && gif.byteLength > 0 ? gif : undefined;
+    },
+    "A pull request recording's animated GIF was not rendered; using fallback.",
   );
-};
 
 const renderedComparisonOf = (
   door: InboxSandboxDoor | undefined,
-  options: {
-    readonly beforeBytes: Uint8Array;
-    readonly beforeExtension: string;
-    readonly beforeMarks: readonly RecordingMark[];
-    readonly afterBytes: Uint8Array;
-    readonly afterExtension: string;
-    readonly afterMarks: readonly RecordingMark[];
-    readonly beforeLabel?: string | undefined;
-    readonly afterLabel?: string | undefined;
-  },
-): Effect.Effect<RenderedComparison | undefined> => {
-  if (door === undefined) return Effect.succeed(undefined);
+  options: Parameters<SessionMachine["renderComparison"]>[0],
+) =>
+  renderedOr(
+    door,
+    async (sandbox) => {
+      const rendered = await sandbox.renderComparison?.(options);
 
-  return Effect.tryPromise(async () => {
-    const sandbox = await door();
-    const render = sandbox.renderComparison;
-
-    if (render === undefined) return undefined;
-    const rendered = await render(options);
-
-    return rendered !== null && rendered.video.byteLength > 0 ? rendered : undefined;
-  }).pipe(
-    Effect.tapError(() =>
-      Effect.logWarning("A pull request comparison recording was not rendered; using fallback."),
-    ),
-    Effect.catch(() => Effect.succeed(undefined)),
+      return rendered && rendered.video.byteLength > 0 ? rendered : undefined;
+    },
+    "A pull request comparison recording was not rendered; using fallback.",
   );
-};
 
 const postedBytes = (posted: PostableMedia) =>
   attachmentBytes({ kind: ATTACHMENT_BODY.STORED, blobKey: posted.blobKey });
@@ -517,46 +518,24 @@ const postedFiles = /* @__PURE__ */ Effect.fn("web/evidencePostedFiles")(functio
 
       if (rendered !== undefined) {
         const { video, preview } = rendered;
-        const slug = slugOf(each.caption);
-        const named = `${index + 1}-${slug}`;
-        const videoHash = sha256Hex(video).slice(0, EVIDENCE_BOUNDS.NAME_HASH_CHARS);
-
-        const previewHash =
-          preview === undefined
-            ? undefined
-            : sha256Hex(preview).slice(0, EVIDENCE_BOUNDS.NAME_HASH_CHARS);
 
         files.push({
-          bytes: video,
-          contentType: CONVERSATION_MEDIA_TYPE.MP4,
-          name: `${named}-${videoHash}.mp4`,
-          blobName: `${slug}.${videoHash}.mp4`,
+          ...postedMedia(index, each.caption, video, CONVERSATION_MEDIA_TYPE.MP4, "mp4"),
           drawn: DRAWN.RECORDING,
           caption: each.caption,
           place,
           marks,
           comparison,
           preview:
-            preview === undefined || previewHash === undefined
+            preview === undefined
               ? undefined
-              : {
-                  bytes: preview,
-                  contentType: GIF_MEDIA_TYPE,
-                  name: `${named}-${previewHash}.gif`,
-                  blobName: `${slug}.${previewHash}.gif`,
-                },
+              : postedMedia(index, each.caption, preview, GIF_MEDIA_TYPE, "gif"),
         });
         continue;
       }
 
-      const fallbackSlug = slugOf(each.caption);
-      const fallbackHash = sha256Hex(bytes.value).slice(0, EVIDENCE_BOUNDS.NAME_HASH_CHARS);
-
       files.push({
-        bytes: bytes.value,
-        contentType: type,
-        name: `${index + 1}-${fallbackSlug}-${fallbackHash}.${extension}`,
-        blobName: `${fallbackSlug}.${fallbackHash}.${extension}`,
+        ...postedMedia(index, each.caption, bytes.value, type, extension),
         drawn: DRAWN.RECORDING,
         caption: each.caption,
         place,
@@ -567,17 +546,15 @@ const postedFiles = /* @__PURE__ */ Effect.fn("web/evidencePostedFiles")(functio
     }
 
     if (isVideo) {
-      const gif = yield* renderedGifOf(sandbox, bytes.value, extension, marks ?? []);
+      const gif = yield* renderedGifOf(sandbox, {
+        bytes: bytes.value,
+        extension,
+        marks: marks ?? [],
+      });
 
       if (gif !== undefined) {
-        const slug = slugOf(each.caption);
-        const hash = sha256Hex(gif).slice(0, EVIDENCE_BOUNDS.NAME_HASH_CHARS);
-
         files.push({
-          bytes: gif,
-          contentType: GIF_MEDIA_TYPE,
-          name: `${index + 1}-${slug}-${hash}.gif`,
-          blobName: `${slug}.${hash}.gif`,
+          ...postedMedia(index, each.caption, gif, GIF_MEDIA_TYPE, "gif"),
           drawn: DRAWN.RECORDING_GIF,
           caption: each.caption,
           place,
@@ -587,14 +564,8 @@ const postedFiles = /* @__PURE__ */ Effect.fn("web/evidencePostedFiles")(functio
       }
     }
 
-    const slug = slugOf(each.caption);
-    const hash = sha256Hex(bytes.value).slice(0, EVIDENCE_BOUNDS.NAME_HASH_CHARS);
-
     files.push({
-      bytes: bytes.value,
-      contentType: type,
-      name: `${index + 1}-${slug}-${hash}.${extension}`,
-      blobName: `${slug}.${hash}.${extension}`,
+      ...postedMedia(index, each.caption, bytes.value, type, extension),
       drawn: isVideo ? DRAWN.RECORDING : DRAWN.STILL,
       caption: each.caption,
       place,

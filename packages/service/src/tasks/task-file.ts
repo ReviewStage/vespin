@@ -4,6 +4,7 @@ import { readTaskHeader, type TaskStoreFailure } from "@repo/database/models/tas
 import { commitShaSchema } from "@repo/features/link-grammar";
 import {
   isSecretFile,
+  TASK_FILE_BOUNDS,
   TASK_FILE_REFUSAL,
   type TaskFileAnswer,
   type TaskFileRefusal,
@@ -19,20 +20,11 @@ import {
 } from "../github/github-app.js";
 import { logGitHubReadFailure, logWorkspaceReadFailure } from "../github/github-refusal.js";
 import { readBranchHead, readRepositoryFile } from "../github/repository-file.js";
-import {
-  fileLines,
-  holdsNul,
-  SHOWN_FILE_REFUSAL,
-  type ShownFileRefusal,
-  shownFileRefusal,
-  shownLine,
-} from "./shown-file.js";
 
-const FILE_REFUSAL_OF = {
-  [SHOWN_FILE_REFUSAL.SECRET]: TASK_FILE_REFUSAL.SECRET,
-  [SHOWN_FILE_REFUSAL.MISSING]: TASK_FILE_REFUSAL.MISSING,
-  [SHOWN_FILE_REFUSAL.NOT_TEXT]: TASK_FILE_REFUSAL.NOT_TEXT,
-} as const satisfies Record<ShownFileRefusal, TaskFileRefusal>;
+const SHOWN_FILE_BOUNDS = {
+  MAX_FILE_BYTES: 1024 * 1024,
+  TEXT_PROBE_BYTES: 8192,
+} as const;
 
 export type TaskFileRefused = Extract<TaskFileAnswer, { readonly refusal: TaskFileRefusal }>;
 
@@ -140,23 +132,24 @@ const readWindow = /* @__PURE__ */ Effect.fn("web/taskFileWindow")(function* (
     markRefusedToken(access),
   );
 
-  const content = file.regular ? file.content : undefined;
-
-  const refusal = shownFileRefusal({
-    path: request.path,
-    regular: file.regular,
-    bytes: file.regular ? file.bytes : 0,
-    binary: content === undefined || holdsNul(content),
-  });
-
-  if (refusal === SHOWN_FILE_REFUSAL.MISSING && !file.regular && file.notFound) {
-    return { refusal: TASK_FILE_REFUSAL.MISSING, branch } satisfies TaskFileAnswer;
+  if (!file.regular) {
+    return file.notFound
+      ? ({ refusal: TASK_FILE_REFUSAL.MISSING, branch } satisfies TaskFileAnswer)
+      : refused(TASK_FILE_REFUSAL.MISSING);
   }
 
-  if (refusal !== undefined) return refused(FILE_REFUSAL_OF[refusal]);
+  const { content } = file;
+
+  if (
+    content === undefined ||
+    file.bytes > SHOWN_FILE_BOUNDS.MAX_FILE_BYTES ||
+    content.subarray(0, SHOWN_FILE_BOUNDS.TEXT_PROBE_BYTES).includes(0)
+  ) {
+    return refused(TASK_FILE_REFUSAL.NOT_TEXT);
+  }
 
   if (request.raw === true) {
-    const raw = content === undefined ? undefined : rawText(content);
+    const raw = rawText(content);
 
     if (raw === undefined) return refused(TASK_FILE_REFUSAL.NOT_TEXT);
 
@@ -165,8 +158,11 @@ const readWindow = /* @__PURE__ */ Effect.fn("web/taskFileWindow")(function* (
     } satisfies TaskFileAnswer;
   }
 
-  const all = fileLines(new TextDecoder().decode(content));
-  const lines = all.slice(request.firstLine - 1, request.lastLine).map(shownLine);
+  const all = new TextDecoder().decode(content).split(/\r?\n/u);
+
+  const lines = all
+    .slice(request.firstLine - 1, request.lastLine)
+    .map((line) => line.slice(0, TASK_FILE_BOUNDS.MAX_LINE_CHARS));
 
   const window = {
     path: request.path,

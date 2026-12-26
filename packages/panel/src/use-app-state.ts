@@ -61,7 +61,6 @@ export {
   selectSharesUsageData,
   selectShownInboxViews,
   selectSignedIn,
-  selectStoredExperimentChoices,
   selectSyncApplied,
   selectTasks,
   selectVoiceCall,

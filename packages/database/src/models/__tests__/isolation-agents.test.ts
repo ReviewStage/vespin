@@ -13,6 +13,7 @@ import {
 } from "@repo/features/agent-wire";
 import { ROUNDS_MODE } from "@repo/features/chief-of-staff-rounds";
 import { GITHUB_ACCESS } from "@repo/features/github-repositories-wire";
+import { GITHUB_TOKEN_STATUS } from "@repo/features/github-token-wire";
 import { RUN_EVENT, RUN_TURN_ORIGIN, TURN_TRIGGER } from "@repo/features/turn-run";
 import { sessionKey } from "@repo/runtime/vocabulary";
 import { TURN_STATUS } from "@repo/wire";
@@ -27,6 +28,7 @@ import { agentApproval } from "../../schemas/agent-approval.js";
 import { agentPin } from "../../schemas/agent-pin.js";
 import { agentRepository } from "../../schemas/agent-repository.js";
 import { member, organization, user } from "../../schemas/auth.js";
+import { githubPersonalToken } from "../../schemas/github-personal-token.js";
 import { conversations, turns } from "../../schemas/storage.js";
 import { task } from "../../schemas/task.js";
 import {
@@ -69,7 +71,7 @@ import { adoptedSessionSandbox } from "../agent-session-sandboxes.js";
 import {
   type Agent,
   ARCHIVED_AGENTS,
-  archiveAgent,
+  archiveAgentCommitted,
   createAgent,
   deleteAgent,
   listPublishedAgentsById,
@@ -78,7 +80,7 @@ import {
   managerInstructionsOf,
   type NewAgent,
   type NewAgentRepository,
-  pinAgent,
+  pinAgentCommitted,
   readAgent,
   readAgentHeaderOfConversation,
   readAgentOfConversation,
@@ -104,6 +106,8 @@ import {
   writeRoundState,
 } from "../chief-of-staff-rounds.js";
 import { registerDevice } from "../device-store.js";
+import { recordRepositoryReads, unaskedTokenRepositories } from "../github-repository-reads.js";
+import { openToEveryone } from "../manager-everyone-store.js";
 import { stampMessaged } from "../presence-store.js";
 import { releaseConversationWaitedTurns } from "../turn-state.js";
 import {
@@ -112,6 +116,7 @@ import {
   listStandingVoiceCalls,
   readVoiceCall,
 } from "../voice-calls.js";
+import { addWorkspaceTokenRepositories } from "../workspace-token-repository-store.js";
 import { type ConversationTarget, storeWriter } from "../writer.js";
 
 const FIXTURE_PROVIDER = "fixture-provider";
@@ -120,26 +125,6 @@ it.layer(getTestDB())(
   "an agent and its conversation, which no account outside its reach reads or writes",
   (it) => {
     describe("the coding-agent store", () => {
-      const openConversation = (
-        userId: string,
-        kind: (typeof CONVERSATION_KIND)[keyof typeof CONVERSATION_KIND],
-        parentConversationId?: string,
-        createdAt?: Date,
-      ) =>
-        Effect.gen(function* () {
-          const db = yield* Database;
-          const id = randomUUID();
-          yield* db.insert(conversations).values({
-            id,
-            userId,
-            kind,
-            ...(parentConversationId === undefined ? undefined : { parentConversationId }),
-            ...(createdAt === undefined ? undefined : { createdAt }),
-          });
-
-          return id;
-        });
-
       const openWorkspace = (userId: string) =>
         Effect.gen(function* () {
           const db = yield* Database;
@@ -175,7 +160,10 @@ it.layer(getTestDB())(
         Effect.gen(function* () {
           const db = yield* Database;
           const id = randomUUID();
-          const conversationId = yield* openConversation(userId, CONVERSATION_KIND.AGENT);
+          const conversationId = randomUUID();
+          yield* db
+            .insert(conversations)
+            .values({ id: conversationId, userId, kind: CONVERSATION_KIND.AGENT });
 
           const taskId =
             patch.taskId ?? (yield* createTask(userId, { organizationId, name: "Flaky tests" })).id;
@@ -204,6 +192,8 @@ it.layer(getTestDB())(
             idempotencyKey: randomUUID(),
             ...(patch.createdAt === undefined ? undefined : { createdAt: patch.createdAt }),
           });
+
+          if (patch.kind === AGENT_KIND.MANAGER) yield* openToEveryone(id);
 
           return { agentId: id, conversationId, taskId };
         });
@@ -316,7 +306,7 @@ it.layer(getTestDB())(
               yield* openWorkspace(outsider);
               const first = yield* workspaceAgent(starter, workspace);
               const second = yield* workspaceAgent(starter, workspace);
-              yield* archiveAgent(yield* memberDb(starter), second.agentId, true);
+              yield* archiveAgentCommitted(yield* memberDb(starter), second.agentId, true);
 
               const read = yield* listPublishedAgentsById(teammate, [
                 first.agentId,
@@ -883,7 +873,7 @@ it.layer(getTestDB())(
               const workspace = yield* openWorkspace(starter);
               yield* joinWorkspace(workspace, teammate);
               const { agentId, conversationId } = yield* workspaceAgent(starter, workspace);
-              yield* pinAgent(yield* memberDb(starter), agentId, true);
+              yield* pinAgentCommitted(yield* memberDb(starter), agentId, true);
               const retired: string[][] = [];
 
               const guard = (stopped: boolean) => ({
@@ -1458,6 +1448,74 @@ it.layer(getTestDB())(
         }),
       );
 
+      it.effect(
+        "none of its own, keep a teammate out until they read every connected repository only a member's token reaches",
+        () =>
+          Effect.gen(function* () {
+            const owner = yield* openAccount;
+            const teammate = yield* openAccount;
+            const workspace = yield* openWorkspace(owner);
+            yield* joinWorkspace(workspace, teammate);
+            const { id: manager } = yield* openManagerAgent(owner, workspace);
+
+            const agents = {
+              manager,
+              first: yield* startedIn(owner, workspace, "acme/api", [{ repository: "acme/web" }]),
+              none: yield* startedIn(owner, workspace, null),
+            };
+
+            const seenBy = (userId: string) =>
+              Effect.all({
+                manager: Effect.map(readVisibleAgent(userId, agents.manager), Option.isSome),
+                first: Effect.map(readVisibleAgent(userId, agents.first), Option.isSome),
+                none: Effect.map(readVisibleAgent(userId, agents.none), Option.isSome),
+              });
+
+            const all = { manager: true, first: true, none: true };
+            const guarded = { ...all, none: false };
+            const now = new Date();
+            const ownerDb = yield* memberDb(owner);
+            const teammateDb = yield* memberDb(teammate);
+
+            const reads = (repository: string) =>
+              recordRepositoryReads(teammateDb, "sealed", [{ repository, readable: true }], now);
+
+            assert.deepEqual(yield* seenBy(teammate), all);
+            yield* addWorkspaceTokenRepositories(
+              ownerDb,
+              workspace,
+              ["acme/Secret", "acme/vault"],
+              now,
+            );
+            assert.deepEqual(yield* seenBy(owner), all);
+            assert.deepEqual(yield* seenBy(teammate), guarded);
+            assert.deepEqual([...(yield* unaskedTokenRepositories(teammateDb, now))].sort(), [
+              "acme/secret",
+              "acme/vault",
+            ]);
+
+            yield* Database.use((db) =>
+              db.insert(githubPersonalToken).values({
+                userId: teammate,
+                keyVersion: 1,
+                sealedDataKey: "sealed",
+                sealedToken: "sealed",
+                hint: "hint",
+                githubUserId: "1",
+                githubLogin: "teammate",
+                status: GITHUB_TOKEN_STATUS.VERIFIED,
+                statusAt: now,
+                createdAt: now,
+              }),
+            );
+            yield* reads("acme/secret");
+            assert.deepEqual(yield* seenBy(teammate), guarded);
+
+            yield* reads("acme/vault");
+            assert.deepEqual(yield* seenBy(teammate), all);
+          }),
+      );
+
       it.effect("hold the first at position 0, from its start or from the backfill", () =>
         Effect.gen(function* () {
           const client = yield* SqlClient.SqlClient;
@@ -1665,9 +1723,8 @@ it.layer(getTestDB())(
 
         const agentId = Option.getOrThrow(started).agent.id;
 
-        const call = yield* insertVoiceCall({
+        const call = yield* insertVoiceCall(yield* memberDb(callerId), {
           liveSessionId: `live-${randomUUID()}`,
-          callerId,
           agentId,
           voice: "marin",
           startedAt: STARTED_AT,
@@ -1683,14 +1740,14 @@ it.layer(getTestDB())(
           const other = yield* openAccount;
 
           assert.equal(Option.isNone(yield* readVoiceCall(other, call.id)), true);
-          assert.equal(yield* deleteVoiceCall(other, call.id), false);
+          assert.equal(yield* deleteVoiceCall(yield* memberDb(other), call.id), false);
 
           const read = Option.getOrThrow(yield* readVoiceCall(callerId, call.id));
           assert.equal(read.agentId, call.agentId);
           assert.equal(read.leaseEpoch, 1);
           assert.equal(read.toldSeq, null);
 
-          assert.equal(yield* deleteVoiceCall(callerId, call.id), true);
+          assert.equal(yield* deleteVoiceCall(yield* memberDb(callerId), call.id), true);
           assert.equal(Option.isNone(yield* readVoiceCall(callerId, call.id)), true);
         }),
       );
@@ -1710,7 +1767,7 @@ it.layer(getTestDB())(
 
             assert.deepEqual(yield* listStandingVoiceCalls(outsider, call.agentId), []);
 
-            yield* deleteVoiceCall(callerId, call.id);
+            yield* deleteVoiceCall(yield* memberDb(callerId), call.id);
             assert.deepEqual(yield* listStandingVoiceCalls(teammate, call.agentId), []);
           }),
       );

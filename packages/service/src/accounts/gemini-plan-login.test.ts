@@ -4,8 +4,8 @@ import { it } from "@effect/vitest";
 import { Database, type DatabaseServices } from "@repo/database/core/query";
 import { openProviderKey } from "@repo/database/models/provider-key-seal";
 import { listProviderKeyRows } from "@repo/database/models/provider-key-store";
-import { member, organization, user } from "@repo/database/schemas/auth";
-import { getTestDB, openWorkspace } from "@repo/database/testing";
+import { member, organization } from "@repo/database/schemas/auth";
+import { getTestDB, openAccount, openWorkspace } from "@repo/database/testing";
 import {
   GEMINI_PLAN_LOGIN,
   PROVIDER_KEY_KIND,
@@ -28,7 +28,6 @@ import {
   Fiber,
   Layer,
   Logger,
-  Option,
   Predicate,
   Redacted,
   Result,
@@ -41,6 +40,7 @@ import { deploymentSandboxLayer } from "../agents/deployment-sandboxes.js";
 import { HostedEnvironment, type HostedEnvironmentValues } from "../environment.js";
 import { recordingProductAnalytics, SERVER_EVENT } from "../events/server-events.js";
 import { keptAfterResponse } from "../http/after-response.js";
+import { sessionOfBearer } from "../testing/bearer-session.js";
 import { noHostedEnvironment } from "../testing/hosted-environment.js";
 import { hostedAnswer } from "../testing/hosted-route.js";
 import { providerKeysProcedures } from "./provider-keys-procedures.js";
@@ -149,11 +149,7 @@ const openAccounts = (
 ) =>
   Effect.gen(function* () {
     const db = yield* Database;
-    const [owner, other] = [`user-${randomUUID()}`, `user-${randomUUID()}`];
-
-    for (const id of [owner, other]) {
-      yield* db.insert(user).values({ id, name: "Test User", email: `${id}@app.test` });
-    }
+    const [owner, other] = [yield* openAccount, yield* openAccount];
 
     const workspace = `org-${randomUUID()}`;
     yield* db
@@ -177,10 +173,7 @@ const openAccounts = (
     const logged: string[] = [];
 
     const procedures = providerKeysProcedures({
-      resolveUserId: (incoming) =>
-        Effect.succeed(
-          Option.fromNullishOr(incoming.headers.get("authorization")?.replace(/^Bearer /u, "")),
-        ),
+      resolveUserId: sessionOfBearer,
       agentBase,
     });
 

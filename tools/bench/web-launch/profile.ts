@@ -272,7 +272,7 @@ function tableOf(
   ];
 }
 
-function reportOf(title: string, tally: Tally, inclusive: boolean): string[] {
+function reportOf(title: string, tally: Tally): string[] {
   const per = Math.max(1, tally.profiles);
 
   return [
@@ -280,8 +280,8 @@ function reportOf(title: string, tally: Tally, inclusive: boolean): string[] {
     `# ${title}: ${tally.profiles} launches, window ${(tally.window / per).toFixed(1)} ms, busy ${(tally.busy / per).toFixed(1)} ms, idle ${(tally.idle / per).toFixed(1)} ms`,
     ...tableOf("by kind of code (self)", tally.categories, per),
     ...tableOf("self", tally.self, per),
-    ...(inclusive ? tableOf("inclusive", tally.inclusive, per, TOP * 2) : []),
-    ...(inclusive ? tableOf("self, by the nearest frame of our own", tally.owned, per) : []),
+    ...tableOf("inclusive", tally.inclusive, per, TOP * 2),
+    ...tableOf("self, by the nearest frame of our own", tally.owned, per),
   ];
 }
 
@@ -305,9 +305,7 @@ export function profileReport(dir: string, label: string, dist: string, root: st
         readFileSync(`${stem}.worker${worker}.cpuprofile`, "utf8"),
       );
 
-      const before = workers.profiles;
       tallied(workers, workerProfile, pageProfile.startTime, launch, frameOf);
-      workers.profiles = before === 0 ? 1 : before + (worker === 0 ? 1 : 0);
       workers.window = page.window;
     }
   }
@@ -315,7 +313,7 @@ export function profileReport(dir: string, label: string, dist: string, root: st
   workers.profiles = page.profiles;
 
   return [
-    ...reportOf("the page's main thread", page, true),
-    ...reportOf("the OPFS workers, together", workers, true),
+    ...reportOf("the page's main thread", page),
+    ...reportOf("the OPFS workers, together", workers),
   ].join("\n");
 }

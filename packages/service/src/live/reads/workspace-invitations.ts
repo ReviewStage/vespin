@@ -14,7 +14,7 @@ import { type ServeArgs, serveRows } from "../serve.js";
 
 const INVITATION_PENDING = "pending";
 
-function managedBy(readerId: string, workspaceId: string) {
+export function managedBy(readerId: string, workspaceId: string) {
   return exists(
     queryBuilder
       .select({ one: member.id })

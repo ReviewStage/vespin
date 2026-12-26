@@ -1,22 +1,19 @@
 import { RUN_PROFILE, type RunProfile } from "../../packages/host/src/app-state.ts";
-import type { FixtureStage } from "../../packages/host/src/fixture-stage.ts";
 
 export interface TipFocus {
   readonly width: number;
-  readonly left?: number;
-  readonly top?: number;
+  readonly left: number;
+  readonly top: number;
 }
 
 export interface TipRecipe {
   readonly id: string;
   readonly profile: RunProfile;
-  readonly stage?: FixtureStage;
   readonly setup?: readonly string[];
   readonly steps: readonly string[];
   readonly crop: string;
-  readonly focus?: TipFocus;
+  readonly focus: TipFocus;
   readonly seconds: number;
-  readonly sidebar?: true;
 }
 
 export const TIP_RECIPES: readonly TipRecipe[] = [
@@ -92,3 +89,16 @@ export const TIP_RECIPES: readonly TipRecipe[] = [
     seconds: 6,
   },
 ];
+
+export function recipesNamed(ids: readonly string[]): readonly TipRecipe[] {
+  if (ids.length === 0) return TIP_RECIPES;
+  const unknown = ids.filter((id) => !TIP_RECIPES.some((recipe) => recipe.id === id));
+
+  if (unknown.length > 0) {
+    throw new Error(
+      `Unknown tip: ${unknown.join(", ")} (expected ${TIP_RECIPES.map((recipe) => recipe.id).join(", ")})`,
+    );
+  }
+
+  return TIP_RECIPES.filter((recipe) => ids.includes(recipe.id));
+}

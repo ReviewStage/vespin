@@ -15,6 +15,7 @@ import {
 } from "@repo/features/task-wire";
 import { renamedTasks, type TaskNames } from "@repo/features/tasks-model";
 import { priorityOf, statusOf } from "@repo/features/tasks-page-model";
+import { TIME_LOOK } from "@repo/features/time-look";
 import type { Workspace } from "@repo/features/workspace-wire";
 import { ACT_KIND } from "@repo/host/acts";
 import {
@@ -30,20 +31,14 @@ import {
   HoverCardRule,
   linesCount,
   ProgressCount,
-  TASK_AGENTS_MARK_SIZE,
-  TaskAgentsMark,
-  type TaskAgentsMarkSize,
-  TaskPriorityMark,
-  TaskStatusMark,
-  TIME_LOOK,
-  Time,
   Tooltip,
 } from "@repo/ui";
-import { ACTOR_KIND, type Actor, actorName, SOMEONE_REASON } from "@repo/ui/actor-model";
 import { eq, useLiveQuery } from "@tanstack/react-db";
 import { Fragment, useEffect } from "react";
 import { tellAct } from "../act.js";
+import { ACTOR_KIND, type Actor, actorName, SOMEONE_REASON } from "../actor-model.js";
 import { ACTOR_SIZE, ActorMark, ActorRef, actorCard, UnassignedMark } from "../actor-ref.js";
+import { TaskPriorityMark, TaskStatusMark } from "../entities/task-marks.js";
 import { useCreator, useMemberDirectory, usePerson } from "../member-directory.js";
 import { useActorDoor } from "../person-door.js";
 import {
@@ -63,7 +58,13 @@ import { useOpenLink } from "../tasks/use-open-link.js";
 import { type TaskMadeBy, useTaskMaker } from "../tasks/use-task-origin.js";
 import { useTaskPullRequests, useTaskWork } from "../tasks/use-task-work.js";
 import type { TasksControl } from "../tasks/use-tasks-tab.js";
+import { Time } from "../time.js";
 import { strandedHome } from "./move-task-dialog.js";
+import {
+  TASK_AGENTS_MARK_SIZE,
+  TaskAgentsMark,
+  type TaskAgentsMarkSize,
+} from "./task-agents-mark.js";
 import { WorkspaceRef } from "./workspace-ref.js";
 
 export const SIDEBAR_ROW_TIME =

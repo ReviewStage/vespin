@@ -29,7 +29,8 @@ import { forgetRetiredSettings } from "../retired-settings.js";
 import { notePick } from "../row-picks.js";
 import { AppSidebarPane } from "../screens/app-sidebar-pane.js";
 import { AgentListProvider } from "../screens/dms-screens.js";
-import { PlaceListColumn, PlacesHeldProvider } from "../screens/place-columns.js";
+import { PlaceListColumn } from "../screens/place-columns.js";
+import { SearchWordsProvider } from "../screens/search-screens.js";
 import { ServiceReachedByPhone } from "../service-reached.js";
 import { useAppSidebar } from "../sidebar-shown.js";
 import { holdSplash } from "../splash.js";
@@ -102,9 +103,9 @@ function AppLayout() {
 
   return (
     <SectionIconAsking>
-      <PlacesHeldProvider>
+      <SearchWordsProvider>
         <AppSplitView placesStand={placesStand} />
-      </PlacesHeldProvider>
+      </SearchWordsProvider>
     </SectionIconAsking>
   );
 }

@@ -7,6 +7,7 @@ import {
   type StoredAttachment,
 } from "@repo/database/models/attachment-body";
 import {
+  keepConversationPictures,
   type PictureToKeep,
   readConversationPicture,
 } from "@repo/database/models/conversation-pictures";
@@ -14,7 +15,6 @@ import {
   readManagerChatMessageByKey,
   readRunningTurnCallThread,
 } from "@repo/database/models/manager-chat-messages";
-import { askAddressee } from "@repo/database/models/turn-asker";
 import type { ConversationTarget } from "@repo/database/models/writer";
 import { AGENT_TOOL } from "@repo/features/agent-tools";
 import { AGENT_KIND } from "@repo/features/agent-wire";
@@ -69,7 +69,7 @@ import {
 import type { SlackBot, SlackUpload } from "../../slack/slack-bot.js";
 import { managerWordsNamed, postChatReplyToSlack } from "../../slack/slack-chat-mirror.js";
 import { attachmentBytes } from "../../storage/attachment-bytes.js";
-import { keepStoredPictures, pictureToKeep } from "../../storage/attachment-keeps.js";
+import { pictureToKeep } from "../../storage/attachment-keeps.js";
 import {
   type AttachmentUploads,
   copyAttachment,
@@ -87,12 +87,13 @@ import { causeOfChatAsk } from "./from-message.js";
 import {
   askWords,
   bodyFiles,
+  chatAddressee,
   type EmbedTerms,
   openAskStanding,
   pictureWords,
   placeChatAsk,
   postChatAsk,
-  readyChatAsk,
+  readiedPost,
   type ThreadPoster,
 } from "./inbox.js";
 import type { InboxSandboxDoor } from "./inbox-image.js";
@@ -336,7 +337,7 @@ function chatAttachmentsOf(
     const alts = altsOf(text);
     const befores = drawn.flatMap((each) => (each.pair === undefined ? [] : [each.pair.before]));
 
-    const kept = yield* keepStoredPictures(target, [
+    const kept = yield* keepConversationPictures(target, [
       ...drawn.map((each) => each.picture),
       ...befores,
     ]);
@@ -622,14 +623,19 @@ export function sentToUser(
       return agentToolRejected(SEND_TO_USER_REFUSAL.ASK_REFUSED(standing));
     }
 
-    const askCause =
-      ask === undefined || askedBefore
-        ? undefined
-        : yield* causeOfChatAsk(manager, { threadTs, fromMessage });
+    const noticed =
+      intent !== undefined && NOTICED_INTENTS.has(intent) && Option.isNone(sentBefore);
 
-    if (askCause !== undefined && Result.isFailure(askCause)) {
-      return agentToolRejected(SEND_TO_USER_REFUSAL.ASK_REFUSED(askCause.failure));
+    const resolved =
+      (ask !== undefined && !askedBefore) || noticed
+        ? yield* causeOfChatAsk(manager, { threadTs, fromMessage })
+        : undefined;
+
+    if (ask !== undefined && resolved !== undefined && Result.isFailure(resolved)) {
+      return agentToolRejected(SEND_TO_USER_REFUSAL.ASK_REFUSED(resolved.failure));
     }
+
+    const cause = resolved === undefined ? undefined : Result.getOrUndefined(resolved);
 
     const post =
       ask === undefined
@@ -638,6 +644,7 @@ export function sentToUser(
             title: title ?? titleOf(text),
             body: text,
             ask,
+            cause,
             ...(to === undefined ? undefined : { to }),
           };
 
@@ -657,7 +664,7 @@ export function sentToUser(
     const asked =
       post === undefined || place === undefined
         ? undefined
-        : yield* readyChatAsk(poster, post, place.success, named.success, sandbox);
+        : yield* readiedPost(poster, post, place.success, named.success, sandbox);
 
     if (asked !== undefined && Result.isFailure(asked)) {
       return agentToolRejected(SEND_TO_USER_REFUSAL.ASK_REFUSED(asked.failure));
@@ -684,8 +691,7 @@ export function sentToUser(
     const attachments = pictures.map((each) => placedAttachment(each, cut.places));
     const words = cut.text;
 
-    const noticeTo =
-      intent !== undefined && NOTICED_INTENTS.has(intent) ? yield* askAddressee(target) : undefined;
+    const noticeTo = noticed ? yield* chatAddressee(poster, cause) : undefined;
 
     const written = yield* writeManagerSaid(manager, { ...said, text: words, attachments });
 
@@ -714,14 +720,7 @@ export function sentToUser(
     };
 
     const posted =
-      asked === undefined
-        ? undefined
-        : yield* postChatAsk(
-            poster,
-            written.id,
-            asked.success,
-            askCause === undefined ? undefined : askCause.success,
-          );
+      asked === undefined ? undefined : yield* postChatAsk(poster, written.id, asked.success);
 
     const inSlack =
       written.threadRoot !== null &&

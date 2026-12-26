@@ -6,8 +6,39 @@ export interface Disclosure {
   readonly ref: (element: HTMLElement | null) => void;
 }
 
-export function runningMotions(element: HTMLElement): Animation[] {
+function runningMotions(element: HTMLElement): Animation[] {
   return "getAnimations" in element ? element.getAnimations() : [];
+}
+
+export function whenMotionsEnd(
+  element: HTMLElement | null,
+  done: () => void,
+): (() => void) | undefined {
+  const motions = element === null ? [] : runningMotions(element);
+
+  if (motions.length === 0) {
+    done();
+
+    return undefined;
+  }
+
+  let current = true;
+  const left = new Set(motions);
+
+  for (const motion of motions) {
+    const ended = () => {
+      left.delete(motion);
+
+      if (current && left.size === 0) done();
+    };
+
+    motion.addEventListener("finish", ended, { once: true });
+    motion.addEventListener("cancel", ended, { once: true });
+  }
+
+  return () => {
+    current = false;
+  };
 }
 
 export function useDisclosure(open: boolean, onGone?: () => void): Disclosure {
@@ -28,36 +59,11 @@ export function useDisclosure(open: boolean, onGone?: () => void): Disclosure {
 
   useLayoutEffect(() => {
     if (!leaving) return undefined;
-    const exits = held.current === null ? [] : runningMotions(held.current);
 
-    const leave = () => {
+    return whenMotionsEnd(held.current, () => {
       setLeaving(false);
       gone.current?.();
-    };
-
-    if (exits.length === 0) {
-      leave();
-
-      return undefined;
-    }
-
-    let current = true;
-    const left = new Set(exits);
-
-    for (const exit of exits) {
-      const ended = () => {
-        left.delete(exit);
-
-        if (current && left.size === 0) leave();
-      };
-
-      exit.addEventListener("finish", ended, { once: true });
-      exit.addEventListener("cancel", ended, { once: true });
-    }
-
-    return () => {
-      current = false;
-    };
+    });
   }, [leaving]);
 
   return { mounted: open || leaving, leaving, ref };

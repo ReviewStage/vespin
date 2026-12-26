@@ -124,8 +124,6 @@ export const OBSERVATION_SOURCE = {
   RECALLED_NOTES: "recalled_notes",
 } as const;
 
-export type ObservationSource = (typeof OBSERVATION_SOURCE)[keyof typeof OBSERVATION_SOURCE];
-
 const ObservationSourceSchema = EffectSchema.Literals(Object.values(OBSERVATION_SOURCE));
 
 const trimmedText = EffectSchema.Trim.check(EffectSchema.isNonEmpty());
@@ -219,8 +217,6 @@ const SUGGESTION_LINE_METADATA = EffectSchema.Struct({
   suggested_by: SUGGESTED_BY,
 });
 
-export type SuggestionLineMetadata = EffectSchema.Schema.Type<typeof SUGGESTION_LINE_METADATA>;
-
 const START_LINE_STRUCT = EffectSchema.Struct({
   channel: EffectSchema.Literal(MESSAGE_CHANNEL.START),
   brief: EffectSchema.Literals(Object.values(START_LINE_BRIEF)),
@@ -228,7 +224,7 @@ const START_LINE_STRUCT = EffectSchema.Struct({
   suggested_by: EffectSchema.optional(SUGGESTED_BY),
 });
 
-export type StartLineMetadata = EffectSchema.Schema.Type<typeof START_LINE_STRUCT>;
+type StartLineMetadata = EffectSchema.Schema.Type<typeof START_LINE_STRUCT>;
 
 const START_LINE_METADATA = START_LINE_STRUCT.check(
   EffectSchema.makeFilter(
@@ -375,12 +371,10 @@ export function isFailingConclusion(conclusion: string): boolean {
   return FAILING_CHECK_CONCLUSIONS.has(conclusion);
 }
 
-export const COMPACTION_METADATA = EffectSchema.Struct({
+const COMPACTION_METADATA = EffectSchema.Struct({
   first_kept_message_id: identifier,
   tokens_before: EffectSchema.optional(nonNegativeInteger),
 });
-
-export type CompactionMetadata = EffectSchema.Schema.Type<typeof COMPACTION_METADATA>;
 
 const ASSISTANT_MESSAGE_STRUCT = EffectSchema.Struct({
   author: EffectSchema.Literals([MESSAGE_AUTHOR.MODEL, MESSAGE_AUTHOR.VOICE_MODEL]),

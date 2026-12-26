@@ -10,10 +10,13 @@ import {
   type MessagePreview,
   previewPictureFiles,
 } from "@repo/features/message-preview-wire";
+import { TIME_LOOK } from "@repo/features/time-look";
 import { MessageQuoteCard, MessageQuoteCardSkeleton } from "@repo/ui";
 import type { ReactNode } from "react";
+import { WorkspaceRef } from "../desktop/workspace-ref.js";
+import { Time } from "../time.js";
 import { useCardMessageWords } from "./chip-cards-place.js";
-import { ElsewhereMark, LinkDirectory, useElsewhere } from "./link-workspace.js";
+import { LinkDirectory, useElsewhere } from "./link-workspace.js";
 import { LINKED_PREVIEW, useLinkedPreview } from "./message-preview-read.js";
 import { useOpenLink } from "./use-open-link.js";
 
@@ -87,7 +90,7 @@ function sourceLine(
 
   return (
     <>
-      <ElsewhereMark workspace={elsewhere} />
+      <WorkspaceRef workspace={elsewhere} />
       <span aria-hidden="true">{MESSAGE_SOURCE_WORDS.WITHIN}</span>
       {place}
     </>
@@ -118,7 +121,7 @@ function LinkedQuote({
     <MessageQuoteCard
       face={author.face ?? drawing.face(preview.authorAgentId ?? linked.agentId, preview)}
       name={preview.authorName}
-      at={preview.at}
+      time={<Time at={preview.at} look={TIME_LOOK.DAY} />}
       source={sourceLine(target, linked, preview, drawing.chip, elsewhere)}
       words={preview.text}
       onOpen={() => openLink(target)}

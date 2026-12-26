@@ -1,42 +1,23 @@
 import type { DatabaseServices } from "@repo/database/core/query";
-import {
-  INSTALLATION_LINK,
-  linkIntegrationInstallation,
-  spendIntegrationInstallIntent,
-} from "@repo/database/models/integration-installation-store";
-import { workspaceOf } from "@repo/database/models/workspace-store";
 import { HOSTED_SERVICE_PATH } from "@repo/features";
 import {
   INTEGRATION_LANDING_STATUS,
-  INTEGRATION_PROVIDER,
   type IntegrationLandingStatus,
-  integrationLandingPath,
 } from "@repo/features/integration-wire";
 import { TRIGGER_PROVIDER } from "@repo/features/trigger-catalog";
-import { managesWorkspace } from "@repo/features/workspace-role";
 import { isLowercaseUuid } from "@repo/wire";
-import { Duration, Effect, Layer, Option, Redacted, Result, Schema } from "effect";
+import { Effect, Option, Redacted, Result, Schema } from "effect";
+import { type HttpClient, HttpClientRequest } from "effect/http";
+import type { InstallCallbackSeams } from "../../auth/install-initiator.js";
+import type { HostedRefusal } from "../../http/http-effect.js";
+import type { WebRoutes } from "../../route.js";
 import {
-  HttpClient,
-  HttpClientRequest,
-  HttpClientResponse,
-  HttpRouter,
-  HttpServerRequest,
-  HttpServerResponse,
-} from "effect/http";
-import {
-  INTEGRATION_REFUSED_LANDING,
-  type InstallCallbackSeams,
-  refusedInitiatorLanding,
-  signedInAs,
-} from "../../auth/install-initiator.js";
-import { HOSTED_HTTP_STATUS } from "../../http/http.js";
-import {
-  type HostedRefusal,
-  hostedNotFoundRoute,
-  hostedStoreOrUnavailable,
-} from "../../http/http-effect.js";
-import { ANY_METHOD, type WebRoutes } from "../../route.js";
+  installInitiator,
+  linkedInstallLanding,
+  type ProofFailure,
+  proofCall,
+  triggerInstallApp,
+} from "../trigger-install-landing.js";
 import { SentryApp, type SentryAppSettings } from "./sentry-app-config.js";
 
 export const SENTRY_ORIGIN = "https://sentry.io";
@@ -49,71 +30,20 @@ const INSTALLED_QUERY = {
 
 const GRANT_CODE = /^[A-Za-z0-9_-]{1,128}$/u;
 
-const SEE_OTHER = 303;
-
-const SENTRY_CALL_DEADLINE = Duration.seconds(10);
-
-const SENTRY = INTEGRATION_PROVIDER.SENTRY;
-
 const AuthorizationAnswer = Schema.Struct({ token: Schema.String });
 
 const VerifiedAnswer = Schema.Struct({
   organization: Schema.optionalKey(Schema.Struct({ slug: Schema.optionalKey(Schema.String) })),
 });
 
-const SENTRY_PROOF_FAILURE = {
-  REFUSED: "refused",
-  UNANSWERED: "unanswered",
-} as const;
-
-type SentryProofFailure = (typeof SENTRY_PROOF_FAILURE)[keyof typeof SENTRY_PROOF_FAILURE];
-
-const LANDED_ON_PROOF_FAILURE = {
-  [SENTRY_PROOF_FAILURE.REFUSED]: INTEGRATION_LANDING_STATUS.NOT_COMPLETED,
-  [SENTRY_PROOF_FAILURE.UNANSWERED]: INTEGRATION_LANDING_STATUS.UNAVAILABLE,
-} as const satisfies Readonly<Record<SentryProofFailure, IntegrationLandingStatus>>;
-
-const requestOf = Effect.flatMap(HttpServerRequest.HttpServerRequest, (incoming) =>
-  Effect.orDie(HttpServerRequest.toWeb(incoming)),
-);
-
-function sentryCall<A>(
-  request: HttpClientRequest.HttpClientRequest,
-  schema: Schema.Codec<A, unknown>,
-): Effect.Effect<A, SentryProofFailure, HttpClient.HttpClient> {
-  return Effect.flatMap(HttpClient.HttpClient, (client) =>
-    client.execute(request).pipe(
-      Effect.mapError(() => SENTRY_PROOF_FAILURE.UNANSWERED),
-      Effect.flatMap((response) => {
-        if (response.status >= HOSTED_HTTP_STATUS.INTERNAL_ERROR) {
-          return Effect.fail(SENTRY_PROOF_FAILURE.UNANSWERED);
-        }
-
-        if (response.status < 200 || response.status >= 300) {
-          return Effect.fail(SENTRY_PROOF_FAILURE.REFUSED);
-        }
-
-        return HttpClientResponse.schemaBodyJson(schema)(response).pipe(
-          Effect.mapError(() => SENTRY_PROOF_FAILURE.REFUSED),
-        );
-      }),
-      Effect.scoped,
-      Effect.timeoutOrElse({
-        duration: SENTRY_CALL_DEADLINE,
-        orElse: () => Effect.fail(SENTRY_PROOF_FAILURE.UNANSWERED),
-      }),
-    ),
-  );
-}
-
 const proveInstallation = Effect.fn("web/sentryProveInstallation")(function* (
   settings: SentryAppSettings,
   installationId: string,
   code: string,
-): Effect.fn.Return<Option.Option<string>, SentryProofFailure, HttpClient.HttpClient> {
+): Effect.fn.Return<Option.Option<string>, ProofFailure, HttpClient.HttpClient> {
   const installation = `${SENTRY_ORIGIN}/api/0/sentry-app-installations/${installationId}/`;
 
-  const authorized = yield* sentryCall(
+  const authorized = yield* proofCall(
     HttpClientRequest.post(`${installation}authorizations/`).pipe(
       HttpClientRequest.acceptJson,
       HttpClientRequest.bodyJsonUnsafe({
@@ -126,7 +56,7 @@ const proveInstallation = Effect.fn("web/sentryProveInstallation")(function* (
     AuthorizationAnswer,
   );
 
-  const verified = yield* sentryCall(
+  const verified = yield* proofCall(
     HttpClientRequest.put(installation).pipe(
       HttpClientRequest.bearerToken(authorized.token),
       HttpClientRequest.acceptJson,
@@ -147,25 +77,15 @@ const installedLanding = Effect.fn("web/sentryInstalledLanding")(function* (
   DatabaseServices | SentryApp | HttpClient.HttpClient
 > {
   const query = new URL(request.url).searchParams;
-  const state = query.get(INSTALLED_QUERY.STATE);
 
-  if (state === null) return INTEGRATION_LANDING_STATUS.EXPIRED;
-
-  const intent = yield* hostedStoreOrUnavailable(
-    spendIntegrationInstallIntent(TRIGGER_PROVIDER.SENTRY, state),
+  const initiator = yield* installInitiator(
+    seams,
+    request,
+    TRIGGER_PROVIDER.SENTRY,
+    query.get(INSTALLED_QUERY.STATE),
   );
 
-  if (Option.isNone(intent)) return INTEGRATION_LANDING_STATUS.EXPIRED;
-  const { userId, organizationId } = intent.value;
-  const workspace = yield* hostedStoreOrUnavailable(workspaceOf(userId, organizationId));
-
-  if (
-    Option.isNone(workspace) ||
-    !managesWorkspace(workspace.value) ||
-    Option.isNone(yield* signedInAs(seams, request, userId))
-  ) {
-    return yield* refusedInitiatorLanding(seams, request, userId, INTEGRATION_REFUSED_LANDING);
-  }
+  if (Result.isFailure(initiator)) return initiator.failure;
 
   const code = query.get(INSTALLED_QUERY.CODE);
   const installationId = query.get(INSTALLED_QUERY.INSTALLATION_ID);
@@ -180,53 +100,29 @@ const installedLanding = Effect.fn("web/sentryInstalledLanding")(function* (
   }
 
   const app = yield* SentryApp;
-  const settings = yield* Effect.result(app.workspaceSettings(organizationId));
+  const settings = yield* Effect.result(app.workspaceSettings(initiator.success.organizationId));
 
   if (Result.isFailure(settings)) return INTEGRATION_LANDING_STATUS.UNAVAILABLE;
-  const proven = yield* Effect.result(proveInstallation(settings.success, installationId, code));
 
-  if (Result.isFailure(proven)) {
-    yield* Effect.logWarning("Sentry did not prove an installation", proven.failure);
-
-    return LANDED_ON_PROOF_FAILURE[proven.failure];
-  }
-
-  const linked = yield* hostedStoreOrUnavailable(
-    linkIntegrationInstallation({
-      provider: TRIGGER_PROVIDER.SENTRY,
+  return yield* linkedInstallLanding(
+    TRIGGER_PROVIDER.SENTRY,
+    initiator.success,
+    Effect.map(proveInstallation(settings.success, installationId, code), (accountLabel) => ({
       externalId: installationId,
-      organizationId,
-      userId,
-      ...Option.match(proven.success, {
+      ...Option.match(accountLabel, {
         onNone: () => ({}),
-        onSome: (accountLabel) => ({ accountLabel }),
+        onSome: (label) => ({ accountLabel: label }),
       }),
-    }),
+    })),
   );
-
-  return linked === INSTALLATION_LINK.LINKED
-    ? INTEGRATION_LANDING_STATUS.CONNECTED
-    : INTEGRATION_LANDING_STATUS.ALREADY_CONNECTED;
 });
-
-const installedEndpoint = (seams: InstallCallbackSeams) =>
-  Effect.gen(function* () {
-    const request = yield* requestOf;
-
-    const status = yield* installedLanding(seams, request).pipe(
-      Effect.catch(() => Effect.succeed(INTEGRATION_LANDING_STATUS.UNAVAILABLE)),
-    );
-
-    return HttpServerResponse.redirect(integrationLandingPath(SENTRY, status), {
-      status: SEE_OTHER,
-    });
-  });
 
 export function sentryInstallApp(
   seams: InstallCallbackSeams,
 ): WebRoutes<DatabaseServices | SentryApp | HttpClient.HttpClient> {
-  return Layer.mergeAll(
-    HttpRouter.add(ANY_METHOD, HOSTED_SERVICE_PATH.SENTRY_INSTALLED, installedEndpoint(seams)),
-    hostedNotFoundRoute,
+  return triggerInstallApp(
+    TRIGGER_PROVIDER.SENTRY,
+    HOSTED_SERVICE_PATH.SENTRY_INSTALLED,
+    (request) => installedLanding(seams, request),
   );
 }

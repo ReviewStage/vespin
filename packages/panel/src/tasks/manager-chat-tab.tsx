@@ -74,24 +74,13 @@ import { unreadThroughOf } from "@repo/features/read-mark";
 import { FAILURE_CONDITION, FAILURE_SURFACE } from "@repo/features/shown-failure";
 import { SURFACE_KIND } from "@repo/features/surface-open";
 import { dayText, sameDay } from "@repo/features/time-format";
+import { TIME_LOOK } from "@repo/features/time-look";
 import { isChiefOfStaff } from "@repo/features/workspace-managers-model";
 import { writeViaOf } from "@repo/features/write-via";
 import { ACT_KIND } from "@repo/host/acts";
 import type { ManagerChatGap } from "@repo/host/app-state";
 import { HELD_STANDING, heldValue } from "@repo/host/held-read";
-import {
-  ChannelMessage,
-  EmptyState,
-  NewMessagesRule,
-  newMessagesStandingOf,
-  PlaceholderScope,
-  SlackThreadMark,
-  STATUS_TONE,
-  ThreadRule,
-  TIME_LOOK,
-  Time,
-} from "@repo/ui";
-import { ACTOR_KIND, ACTOR_STATE, type Actor } from "@repo/ui/actor-model";
+import { EmptyState, STATUS_TONE } from "@repo/ui";
 import {
   CONVERSATION_ALIGN,
   Conversation,
@@ -116,6 +105,7 @@ import {
 } from "react";
 import type { AgentActAnswer } from "../act.js";
 import { actMutation } from "../act-mutations.js";
+import { ACTOR_KIND, ACTOR_STATE, type Actor } from "../actor-model.js";
 import { ACTOR_SIZE, ActorMark, ActorRef } from "../actor-ref.js";
 import { viaMarkOf } from "../app-marks.js";
 import { selectDemoRun } from "../demo-run.js";
@@ -124,9 +114,12 @@ import { useFindOpen } from "../find-in-tab.js";
 import { managerChatThreadQuery, managerThreadsQuery, useHeld } from "../live-reads.js";
 import { chatSlackAuthor, useMemberDirectory, usePerson } from "../member-directory.js";
 import { keepHeldUpload, keepPictureRead } from "../picture-query.js";
+import { PlaceholderScope } from "../placeholder-scope.js";
 import { QUERY_ROOT } from "../query-keys.js";
+import { SlackThreadMark } from "../slack-thread.js";
 import { usePhoneRoom } from "../stage-room.js";
 import { useSteadyDoor } from "../steady-door.js";
+import { Time } from "../time.js";
 import { useToast } from "../toast.js";
 import { useAppStateSlice } from "../use-app-state.js";
 import { type FindRow, useVirtualFind } from "../virtual-find.js";
@@ -156,10 +149,15 @@ import {
   workingLineWords,
 } from "./agent-model.js";
 import { AgentPicturesProvider, useAgentPictureDoor } from "./agent-pictures.js";
-import type { DelegationDoors } from "./agent-tab.js";
-import { LOG_ROW_CLASS, ToolCallView, TurnWorkRows } from "./agent-tab.js";
+import { type DelegationDoors, LOG_ROW_CLASS, ToolCallView, TurnWorkRows } from "./agent-tab.js";
 import { AgentTabFoot, AgentTabFrame } from "./agent-tab-frame.js";
 import { ManagerChatSkeleton, ManagerThreadSkeleton } from "./agent-tab-skeleton.js";
+import {
+  ChannelMessage,
+  NewMessagesRule,
+  newMessagesStandingOf,
+  ThreadRule,
+} from "./channel-message.js";
 import { useChatEditHistory } from "./chat-edit-history.js";
 import { useMessageActions } from "./chat-message-actions.js";
 import { ChatMessageBody } from "./chat-message-body.js";

@@ -12,12 +12,6 @@ import { settleQueries, withQueryClient } from "../testing/copy-feedback.js";
 import { listedAgent } from "../testing/tasks-control.js";
 import { MessageMadeChips } from "./message-made-chips.js";
 
-declare global {
-  var IS_REACT_ACT_ENVIRONMENT: boolean | undefined;
-}
-
-globalThis.IS_REACT_ACT_ENVIRONMENT = true;
-
 const WORKSPACE_ID = "workspace-stage";
 const TASK_ID = "task-digest";
 const AGENT_ID = "agent-docs";
@@ -25,8 +19,6 @@ const PULL_URL = "https://github.com/ada/relay/pull/128";
 
 const TASK_NAMES = {
   [TASK_ID]: "Weekly digest email",
-  "task-one": "Audit log export",
-  "task-two": "Webhook retries",
   "task-1": "First sweep task",
   "task-2": "Second sweep task",
   "task-3": "Third sweep task",
@@ -146,24 +138,6 @@ test("folds a single started agent to its singular count and expands on click", 
 
   expect(toggle?.getAttribute("aria-expanded")).toBe("true");
   expect(drawn.textContent).toContain("Docs manager");
-});
-
-test("folds two started items to plural counts and expands on click", async () => {
-  const drawn = await mount([taskThing("task-one"), taskThing("task-two")]);
-  const toggle = drawn.querySelector("button");
-
-  expect(toggle?.textContent?.trim()).toBe("2 tasks");
-  expect(toggle?.getAttribute("aria-expanded")).toBe("false");
-  expect(drawn.textContent).not.toContain("Audit log export");
-  expect(drawn.textContent).not.toContain("Webhook retries");
-
-  await act(async () => {
-    toggle?.click();
-  });
-
-  expect(toggle?.getAttribute("aria-expanded")).toBe("true");
-  expect(drawn.textContent).toContain("Audit log export");
-  expect(drawn.textContent).toContain("Webhook retries");
 });
 
 test("folds three started items of mixed kinds and expands to show all pills", async () => {

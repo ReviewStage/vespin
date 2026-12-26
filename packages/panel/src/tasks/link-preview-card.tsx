@@ -10,7 +10,6 @@ import {
   HoverCardRow,
   HoverCardSkeleton,
   PageThumb,
-  Time,
   useMinute,
 } from "@repo/ui";
 import { GLYPH } from "@repo/ui/icons";
@@ -20,6 +19,7 @@ import { queryOptions, useQuery } from "@tanstack/react-query";
 import type { ReactNode } from "react";
 import { askAct } from "../act.js";
 import { QUERY_ROOT } from "../query-keys.js";
+import { Time } from "../time.js";
 
 const PREVIEW_KEPT_MS = {
   PREVIEW: 10 * 60_000,

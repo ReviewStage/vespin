@@ -10,7 +10,7 @@ import {
   type InboxMessage,
 } from "./inbox-wire.js";
 import { LINK_DESTINATION, linkOf } from "./link-grammar.js";
-import { pageAskRowOf } from "./page-ask.js";
+import { pageAskOf, pageAskRowOf } from "./page-ask.js";
 
 const READER = "reader-1";
 const TASK_ID = "33333333-3333-4333-8333-333333333333";
@@ -24,8 +24,8 @@ const MESSAGE_B = "b4444444-4444-4444-8444-444444444444";
 const pageLink = (pageId: string) =>
   linkOf({ kind: LINK_DESTINATION.PAGE, taskId: TASK_ID, pageId }, "stage");
 
-function rowOf(id: string, message: InboxMessage, overrides: Partial<InboxItem> = {}) {
-  return inboxRowOf({
+function itemOf(id: string, message: InboxMessage, overrides: Partial<InboxItem> = {}): InboxItem {
+  return {
     id,
     agentId: AGENT_ID,
     key: `key-${id}`,
@@ -39,7 +39,11 @@ function rowOf(id: string, message: InboxMessage, overrides: Partial<InboxItem> 
     updatedAt: 1_000,
     thread: [message],
     ...overrides,
-  });
+  };
+}
+
+function rowOf(...asked: Parameters<typeof itemOf>) {
+  return inboxRowOf(itemOf(...asked));
 }
 
 function askMessage(id: string, text: string): InboxMessage {
@@ -87,4 +91,12 @@ describe("pageAskRowOf", () => {
       pageAskRowOf({ rows: [settled, forOther], pageId: PAGE_ID, readerId: READER }),
     ).toBeUndefined();
   });
+});
+
+test("pageAskOf keeps the copy still asking when a later copy of the same item is closed", () => {
+  const message = askMessage(MESSAGE_A, `See ${pageLink(PAGE_ID)}.`);
+  const open = itemOf(ITEM_A, message);
+  const closed = itemOf(ITEM_A, message, { status: INBOX_STATUS.CLOSED });
+
+  expect(pageAskOf({ items: [open, closed], pageId: PAGE_ID, readerId: READER })).toBe(open);
 });

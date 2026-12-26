@@ -3,7 +3,6 @@ import {
   type ConnectStep,
   connectStepFromSearch,
   failedLinkAddress,
-  LINK_FAILED,
   linkErrorWords,
 } from "@repo/features/connect-github-step";
 import { browserRefusal } from "@repo/features/contract/browser-client";
@@ -21,24 +20,16 @@ import {
   landingWords,
 } from "@repo/features/landing-outcome";
 import { SOCIAL_PROVIDER } from "@repo/features/sign-in-provider";
-import {
-  AuthMark,
-  AuthPage,
-  MARK_PROVIDER,
-  SIGN_IN_UNFINISHED,
-  SocialSignInCard,
-  TEXT_LINK_LOOK,
-  TextLink,
-} from "@repo/ui";
+import { AuthMark } from "@repo/panel/auth-page/auth-mark";
+import { AuthPage, MARK_PROVIDER, TEXT_LINK_LOOK, TextLink } from "@repo/ui";
 import { useMutation } from "@tanstack/react-query";
 import { createAuthClient } from "better-auth/react";
 import { useEffect, useRef, useState } from "react";
 import { landingDescription, useConnectReturn } from "./connect-return";
-import { useSocialSignIn } from "./sign-in-choices";
+import { SignInCard } from "./sign-in-choices";
 import { browserClient } from "./web-browser-client";
 import "./styles.css";
 import { PRODUCT_NAME } from "@repo/features/product-name";
-import { UNREPORTED } from "@repo/ui/reported-failure";
 import { mountPrerenderedPage } from "./mount-page";
 
 const authClient = createAuthClient();
@@ -109,7 +100,7 @@ async function connect(intent: string): Promise<View> {
   if (linked.error) {
     return said(
       LANDING_OUTCOME.NOT_COMPLETED,
-      `${asSentence(linkErrorWords(LINK_FAILED.CONNECT, linked.error.code, linked.error.message))} ${RELOAD}`,
+      `${asSentence(linkErrorWords(linked.error.code, linked.error.message))} ${RELOAD}`,
     );
   }
 
@@ -120,7 +111,7 @@ function settledView(step: ConnectStep): View | undefined {
   if (step.kind === CONNECT_STEP.DONE) return said(LANDING_OUTCOME.CONNECTED);
 
   if (step.kind === CONNECT_STEP.FAILED) {
-    return said(LANDING_OUTCOME.NOT_COMPLETED, linkErrorWords(LINK_FAILED.CONNECT, step.code));
+    return said(LANDING_OUTCOME.NOT_COMPLETED, linkErrorWords(step.code));
   }
 
   if (step.kind === CONNECT_STEP.NOTHING) return said(LANDING_OUTCOME.NOTHING_TO_CONNECT);
@@ -149,7 +140,6 @@ function ConnectGitHub(): React.JSX.Element {
   const session = authClient.useSession();
   const started = useRef(false);
   const connecting = useMutation({ mutationFn: connect });
-  const signInChoices = useSocialSignIn(authClient);
   const view = viewOf(step, session.isPending || Boolean(session.data), connecting);
   const ended = view.kind === VIEW.SAID ? view.words : undefined;
 
@@ -167,20 +157,7 @@ function ConnectGitHub(): React.JSX.Element {
   }, [step, session.isPending, session.data, connecting.mutate]);
 
   if (view.kind === VIEW.SIGN_IN) {
-    return (
-      <SocialSignInCard
-        title={view.title}
-        description={view.body}
-        error={
-          signInChoices.failed
-            ? { words: SIGN_IN_UNFINISHED, failure: UNREPORTED.NO_REPORTER }
-            : undefined
-        }
-        lastUsed={signInChoices.lastUsed}
-        pending={signInChoices.pending}
-        onPress={signInChoices.begin}
-      />
-    );
+    return <SignInCard client={authClient} title={view.title} body={view.body} />;
   }
 
   const retry = step.kind === CONNECT_STEP.FAILED ? step.retry : undefined;

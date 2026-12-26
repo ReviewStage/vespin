@@ -20,10 +20,10 @@ export const CDP_METHOD = {
   CLEAR_DEVICE_METRICS: "Emulation.clearDeviceMetricsOverride",
 } as const;
 
-const read = <S extends Schema.ConstraintDecoder<unknown>>(schema: S) =>
+export const cdpReader = <S extends Schema.ConstraintDecoder<unknown>>(schema: S) =>
   readEither(schema, { excess: EXCESS_KEYS.DROP });
 
-export const readFrame = read(
+export const readFrame = cdpReader(
   Schema.Struct({
     data: Schema.String,
     sessionId: Schema.Number,
@@ -31,7 +31,7 @@ export const readFrame = read(
   }),
 );
 
-export const readTargetInfo = read(
+export const readTargetInfo = cdpReader(
   Schema.Struct({
     targetInfo: Schema.Struct({
       targetId: Schema.String,
@@ -41,15 +41,15 @@ export const readTargetInfo = read(
   }),
 );
 
-export const readTargetId = read(Schema.Struct({ targetId: Schema.String }));
+export const readTargetId = cdpReader(Schema.Struct({ targetId: Schema.String }));
 
-export const readFrameId = read(Schema.Struct({ frameId: Schema.String }));
+export const readFrameId = cdpReader(Schema.Struct({ frameId: Schema.String }));
 
-export const readSessionId = read(Schema.Struct({ sessionId: Schema.String }));
+export const readSessionId = cdpReader(Schema.Struct({ sessionId: Schema.String }));
 
-export const readDesktopWindows = read(Schema.Struct({ empty: Schema.Boolean }));
+export const readDesktopWindows = cdpReader(Schema.Struct({ empty: Schema.Boolean }));
 
-export const readHistory = read(
+export const readHistory = cdpReader(
   Schema.Struct({
     currentIndex: Schema.Number,
     entries: Schema.Array(Schema.Struct({ id: Schema.Number })),

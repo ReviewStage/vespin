@@ -2,23 +2,14 @@ import { LANDING_TONE, type LandingTone } from "@repo/features/landing-outcome";
 import { APP_HOME_LINK, IOS_APP_HOME_LINK } from "@repo/features/link-home";
 import { LINK_PLATFORM, type LinkPlatform, OPEN_IN_APP } from "@repo/features/link-open";
 import {
-  INVITATION_OFFER_QUERY,
   INVITATION_OFFER_REFUSAL,
   type InvitationAcceptQuery,
   invitationAcceptQuery,
   type WorkspaceInvitation,
 } from "@repo/features/workspace-invitation-wire";
+import { AuthMark, AuthWorkspaceMark } from "@repo/panel/auth-page/auth-mark";
 import { QUERY_ROOT } from "@repo/panel/query-keys";
-import {
-  AuthMark,
-  AuthPage,
-  AuthWorkspaceMark,
-  BUTTON_VARIANT,
-  Button,
-  ButtonLink,
-  SIGN_IN_UNFINISHED,
-  SocialSignInCard,
-} from "@repo/ui";
+import { AuthPage, BUTTON_VARIANT, Button, ButtonLink } from "@repo/ui";
 import { queryOptions, skipToken, useMutation, useQuery } from "@tanstack/react-query";
 import { organizationClient } from "better-auth/client/plugins";
 import { createAuthClient } from "better-auth/react";
@@ -27,12 +18,11 @@ import { captureSiteEvent, INVITATION_WAY, SITE_EVENT, startSiteAnalytics } from
 import { browserLinkPlatform } from "./link-platform";
 import { OPEN_APP } from "./open-app";
 import { SiteDownload, WEB_APP_URL } from "./SiteChrome";
-import { useSocialSignIn } from "./sign-in-choices";
+import { SignInCard } from "./sign-in-choices";
 import { browserClient } from "./web-browser-client";
 import "./styles.css";
 import { PRODUCT_NAME } from "@repo/features/product-name";
 import { INVITED_ROLE_WORDS } from "@repo/features/workspace-settings-words";
-import { UNREPORTED } from "@repo/ui/reported-failure";
 import { mountPrerenderedPage } from "./mount-page";
 
 const authClient = createAuthClient({ plugins: [organizationClient()] });
@@ -58,7 +48,6 @@ type View =
       readonly kind: typeof VIEW.SIGN_IN;
       readonly title: string;
       readonly body: string;
-      readonly footnote?: string;
     }
   | {
       readonly kind: typeof VIEW.SAID;
@@ -99,10 +88,8 @@ function said(title: string, body: string, tone?: LandingTone): View {
   return { kind: VIEW.SAID, title, body, tone };
 }
 
-function signIn(title: string, body: string, footnote?: string): View {
-  return footnote === undefined
-    ? { kind: VIEW.SIGN_IN, title, body }
-    : { kind: VIEW.SIGN_IN, title, body, footnote };
+function signIn(title: string, body: string): View {
+  return { kind: VIEW.SIGN_IN, title, body };
 }
 
 function inWorkspace(title: string, workspace: JoinedWorkspace): View {
@@ -164,7 +151,7 @@ function invitationOfferQuery(
     queryFn:
       id === undefined || signedIn === undefined
         ? skipToken
-        : () => browserClient.workspaceInvitations.offer({ [INVITATION_OFFER_QUERY.ID]: id }),
+        : () => browserClient.workspaceInvitations.offer({ id }),
     staleTime: Infinity,
     retry: false,
   });
@@ -350,30 +337,6 @@ function WaysIn({ platform }: { platform: LinkPlatform }): React.JSX.Element {
   );
 }
 
-function SignInCard({
-  title,
-  body,
-  footnote,
-}: {
-  title: string;
-  body: string;
-  footnote: string | undefined;
-}): React.JSX.Element {
-  const { pending, failed, lastUsed, begin } = useSocialSignIn(authClient);
-
-  return (
-    <SocialSignInCard
-      title={title}
-      description={body}
-      footnote={footnote}
-      lastUsed={lastUsed}
-      pending={pending}
-      error={failed ? { words: SIGN_IN_UNFINISHED, failure: UNREPORTED.NO_REPORTER } : undefined}
-      onPress={begin}
-    />
-  );
-}
-
 function AcceptInvitation(): React.JSX.Element {
   const [query] = useState(() => invitationAcceptQuery(window.location.search));
   const [platform] = useState(browserLinkPlatform);
@@ -399,7 +362,7 @@ function AcceptInvitation(): React.JSX.Element {
   };
 
   if (view.kind === VIEW.SIGN_IN) {
-    return <SignInCard title={view.title} body={view.body} footnote={view.footnote} />;
+    return <SignInCard client={authClient} title={view.title} body={view.body} />;
   }
 
   return (

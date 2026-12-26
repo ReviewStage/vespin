@@ -675,10 +675,6 @@
   --text-icon-picker--line-height: 1;
   --spacing-icon-picker-category-rule: 2px;
   --grid-template-columns-suggestion-cards: repeat(auto-fill, minmax(240px, 1fr));
-  --grid-template-columns-suggestion-cards-three: repeat(
-    auto-fill,
-    minmax(max(min(160px, 100%), calc((100% - 2 * var(--ui-block-gap)) / 3)), 1fr)
-  );
   --grid-template-columns-section-icons: repeat(10, minmax(0, 1fr));
   --color-actor-tile: color-mix(in srgb, var(--ui-color-ink) 10%, var(--ui-color-ground));
   --color-actor-stack-ground: var(--actor-stack-ground, var(--ui-color-ground));
@@ -779,7 +775,6 @@
   --grid-template-columns-list-row: [leading-start] auto [leading-end text-start] minmax(0, 1fr)
     [text-end end-start] minmax(0, auto) [end-end acts-start] auto [acts-end more-start] auto
     [more-end];
-  --spacing-list-row-lead: calc(18ch + var(--ui-type-caption-size) + var(--ui-space-2));
   --text-tag-size: var(--ui-type-tag-size);
   --radius-inherit: inherit;
   --spacing-item-gap: var(--ui-item-gap);
@@ -925,7 +920,6 @@
   --spacing-chat-bubble-narrow: 66%;
   --spacing-transcript-gutter: var(--transcript-gutter);
   --spacing-tool-chip: var(--ui-tool-chip-width);
-  --spacing-conversation-empty: 280px;
   --spacing-conversation-empty-wide: 560px;
   --spacing-conversation-older: calc(100% - var(--ui-space-32));
   --spacing-conversation-scroll: calc(var(--ui-space-6) + var(--conversation-over-end, 0px));

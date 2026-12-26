@@ -1,5 +1,4 @@
 import { HOSTED_API_ERROR } from "@repo/features";
-import { CLI_EXIT } from "@repo/features/cli-exit";
 import { HOSTED_DEADLINE } from "@repo/features/hosted-link";
 import {
   type InstalledSkillPreview,
@@ -10,7 +9,7 @@ import { INSTALLED_SKILL_SCOPE, INSTALLED_SKILL_SOURCE } from "@repo/features/in
 import { PRODUCT_NAME } from "@repo/features/product-name";
 import { Effect, Option } from "effect";
 import { Argument, Command, Flag } from "effect/cli";
-import { answer, CommandFailed, columns, confirmOrYes, note, readInput } from "../output.js";
+import { answer, columns, confirmOrYes, note, readInput, usage } from "../output.js";
 import { askService, session } from "../session.js";
 import { resolveWorkspace } from "../workspace.js";
 
@@ -74,9 +73,8 @@ function resolveSkill(workspaceId: string, named: string) {
 
     if (only !== undefined && others.length === 0) return only;
 
-    return yield* new CommandFailed({
-      exit: CLI_EXIT.USAGE,
-      message: [
+    return yield* usage(
+      [
         only === undefined
           ? `${named} is none of the skills installed here.`
           : `${named} names several skills; name one by id.`,
@@ -84,7 +82,7 @@ function resolveSkill(workspaceId: string, named: string) {
           ? ["No skills are installed here; add one with vespin skills install."]
           : ["Skills:", ...columns(skills.map((skill) => [`  ${skill.id}`, skill.name]))]),
       ].join("\n"),
-    });
+    );
   });
 }
 
@@ -255,11 +253,9 @@ const installCommand = Command.make(
       );
 
       if (preview.kind === SKILL_PASTE_KIND.UNSUPPORTED) {
-        return yield* new CommandFailed({
-          exit: CLI_EXIT.USAGE,
-          message:
-            "That is neither a GitHub repository, a link to one of its folders, an `npx skills add` line, nor a skill's text.",
-        });
+        return yield* usage(
+          "That is neither a GitHub repository, a link to one of its folders, an `npx skills add` line, nor a skill's text.",
+        );
       }
 
       const install = installAsked(preview, asked);
@@ -271,7 +267,7 @@ const installCommand = Command.make(
       for (const line of previewLines(preview, install.chosen)) yield* note(line);
 
       if (install.chosen.length === 0) {
-        return yield* new CommandFailed({ exit: CLI_EXIT.USAGE, message: install.missing });
+        return yield* usage(install.missing);
       }
 
       yield* confirmOrYes(

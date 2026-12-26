@@ -22,6 +22,7 @@ import { member } from "../schemas/auth.js";
 import { githubPersonalToken } from "../schemas/github-personal-token.js";
 import { githubRepositoryRead } from "../schemas/github-repository-read.js";
 import { task } from "../schemas/task.js";
+import { workspaceTokenRepository } from "../schemas/workspace-token-repository.js";
 import { JOINS_PRIMARY_REPOSITORY } from "./primary-repository.js";
 import type { TaskStoreEffect } from "./task-store.js";
 
@@ -85,6 +86,26 @@ const findUnaskedAgentRepositories = findRows({
     ),
 });
 
+const findUnaskedConnectedRepositories = findRows({
+  Request: UNASKED_REQUEST,
+  execute: ({ userId, since }) =>
+    Database.use((db) =>
+      db
+        .selectDistinct({ repository: sql<string>`lower(${workspaceTokenRepository.repository})` })
+        .from(member)
+        .innerJoin(
+          workspaceTokenRepository,
+          eq(workspaceTokenRepository.organizationId, member.organizationId),
+        )
+        .where(
+          and(
+            eq(member.userId, userId),
+            notExists(askedSince(userId, workspaceTokenRepository.repository, since)),
+          ),
+        ),
+    ),
+});
+
 const upsertRead = SqlSchema.void({
   Request: Schema.Struct({
     userId: Schema.String,
@@ -135,7 +156,9 @@ export function unaskedTokenRepositories(
     const tasks = yield* findUnaskedTaskRepositories({ userId, since });
     const agents = yield* findUnaskedAgentRepositories({ userId, since });
 
-    return [...new Set([...tasks, ...agents].map((row) => row.repository))];
+    const connected = yield* findUnaskedConnectedRepositories({ userId, since });
+
+    return [...new Set([...tasks, ...agents, ...connected].map((row) => row.repository))];
   });
 }
 

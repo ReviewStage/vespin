@@ -33,7 +33,7 @@ const LOOPBACK_HOST = "127.0.0.1";
 
 const EPHEMERAL_PORT = 0;
 
-const DEFAULT_TIMEOUT_MS = 180_000;
+const TIMEOUT_MS = 180_000;
 
 const ARRIVAL_GRACE_MS = 1_000;
 
@@ -75,7 +75,6 @@ type TripPhase = (typeof TRIP_PHASE)[keyof typeof TRIP_PHASE];
 interface Trip<Grant> {
   phase: TripPhase;
   arrived: boolean;
-  page: string | undefined;
   settled: Deferred.Deferred<LoopbackConsentOutcome<Grant>>;
 }
 
@@ -113,26 +112,21 @@ const serveConsent = /* @__PURE__ */ Effect.fnUntraced(function* (
     never,
     HttpServerRequest.HttpServerRequest | Scope.Scope
   >,
-  ports: readonly number[],
   onRequest: () => void,
 ): Effect.fn.Return<number | undefined, never, Scope.Scope> {
-  for (const port of ports) {
-    const node = yield* Effect.sync(() => createServer());
+  const node = yield* Effect.sync(() => createServer());
 
-    const bound = yield* Effect.result(
-      NodeHttpServer.make(() => node, { port, host: LOOPBACK_HOST }),
-    );
+  const bound = yield* Effect.result(
+    NodeHttpServer.make(() => node, { port: EPHEMERAL_PORT, host: LOOPBACK_HOST }),
+  );
 
-    if (Result.isFailure(bound)) continue;
-    const server = bound.success;
-    yield* Effect.provideService(HttpServer.serveEffect(app), HttpServer.HttpServer, server);
-    yield* Effect.sync(() => node.on("request", onRequest));
-    yield* Effect.addFinalizer(() => Effect.sync(() => node.closeAllConnections()));
+  if (Result.isFailure(bound)) return undefined;
+  const server = bound.success;
+  yield* Effect.provideService(HttpServer.serveEffect(app), HttpServer.HttpServer, server);
+  yield* Effect.sync(() => node.on("request", onRequest));
+  yield* Effect.addFinalizer(() => Effect.sync(() => node.closeAllConnections()));
 
-    return NetAddress.isInetAddress(server.address) ? server.address.port : undefined;
-  }
-
-  return undefined;
+  return NetAddress.isInetAddress(server.address) ? server.address.port : undefined;
 });
 
 export function loopbackConsent<Grant extends object>(
@@ -167,7 +161,6 @@ export function loopbackConsent<Grant extends object>(
     const trip: Trip<Grant> = {
       phase: TRIP_PHASE.PREPARING,
       arrived: false,
-      page: undefined,
       settled: yield* Deferred.make<LoopbackConsentOutcome<Grant>>(),
     };
 
@@ -202,7 +195,6 @@ export function loopbackConsent<Grant extends object>(
           state,
           redirectUri,
           codeVerifier,
-          clientId: parameter(parameters, "client_id"),
         });
       }
 
@@ -231,7 +223,7 @@ export function loopbackConsent<Grant extends object>(
       return yield* callback(HttpServerRequest.searchParamsFromURL(url.value));
     });
 
-    const port = yield* serveConsent(app, options.ports ?? [EPHEMERAL_PORT], () => {
+    const port = yield* serveConsent(app, () => {
       trip.arrived = true;
     });
 
@@ -255,8 +247,6 @@ export function loopbackConsent<Grant extends object>(
       codeChallenge: challenge.success,
     });
 
-    trip.page = authorizationUrl;
-
     if (isWithdrawn(trip)) return { reason: LOOPBACK_CONSENT_CANCELED };
     trip.phase = TRIP_PHASE.WAITING;
 
@@ -269,7 +259,7 @@ export function loopbackConsent<Grant extends object>(
     }
 
     yield* Effect.forkScoped(
-      Effect.sleep(Duration.millis(options.timeoutMs ?? DEFAULT_TIMEOUT_MS)).pipe(
+      Effect.sleep(Duration.millis(TIMEOUT_MS)).pipe(
         Effect.andThen(
           Effect.gen(function* () {
             while (trip.arrived && trip.phase !== TRIP_PHASE.CLAIMED) {
@@ -315,12 +305,6 @@ export function loopbackConsent<Grant extends object>(
     signInEffect,
     cancel(): void {
       if (current) withdraw(current);
-    },
-    reopen(): void {
-      const page = current?.page;
-
-      if (page === undefined) return;
-      void Promise.resolve(options.openExternal(page)).catch(() => undefined);
     },
   };
 }

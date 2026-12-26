@@ -1,11 +1,10 @@
 import { PRODUCT_NAME } from "@repo/features/product-name";
-import { APP_COMMAND, APP_SHORTCUTS } from "@repo/settings/shortcuts";
+import { APP_COMMAND, commandKeys } from "@repo/settings/shortcuts";
 import {
   CHIP_LOOK,
   CHIP_SIZE,
   Chip,
   ChipName,
-  commandKeyshortcuts,
   GAP,
   IconButton,
   INLINE_REF_LOOK,
@@ -27,6 +26,7 @@ import {
   ListHead,
   ListHeads,
   ListRow,
+  type ListVariant,
   type MenuEntry,
   MoreButton,
   PencilIcon,
@@ -77,11 +77,11 @@ const AUTOMATIONS = [
   { id: "review", name: "Code review", trigger: "When a pull request is opened", next: "On event" },
 ] as const;
 
-function Automations(): React.JSX.Element {
+function Automations({ variant }: { variant: ListVariant }): React.JSX.Element {
   const [on, setOn] = useState<Record<string, boolean>>({ sweep: true, review: false });
 
   return (
-    <List label="Automations" variant={LIST_VARIANT.CARD}>
+    <List label="Automations" variant={variant}>
       {AUTOMATIONS.map((automation) => (
         <ListRow
           key={automation.id}
@@ -99,34 +99,6 @@ function Automations(): React.JSX.Element {
         />
       ))}
     </List>
-  );
-}
-
-function HeadedAutomations(): React.JSX.Element {
-  const [on, setOn] = useState<Record<string, boolean>>({ sweep: true, review: false });
-
-  return (
-    <>
-      <ListHeads title="Name" acts={LIST_HEADS_ACTS.SWITCH} meta={<ListHead>Next run</ListHead>} />
-      <List label="Automations">
-        {AUTOMATIONS.map((automation) => (
-          <ListRow
-            key={automation.id}
-            title={automation.name}
-            description={automation.trigger}
-            meta={on[automation.id] === true ? automation.next : "Off"}
-            onPress={() => undefined}
-            actions={
-              <Switch
-                checked={on[automation.id] === true}
-                label={`Turn on ${automation.name}`}
-                onChange={(checked) => setOn((all) => ({ ...all, [automation.id]: checked }))}
-              />
-            }
-          />
-        ))}
-      </List>
-    </>
   );
 }
 
@@ -318,7 +290,12 @@ function ListRows(): React.JSX.Element {
       </CatalogSection>
       <CatalogSection id="list-row-heads" title="Heads over the rows' columns">
         <div className="catalog-column">
-          <HeadedAutomations />
+          <ListHeads
+            title="Name"
+            acts={LIST_HEADS_ACTS.SWITCH}
+            meta={<ListHead>Next run</ListHead>}
+          />
+          <Automations variant={LIST_VARIANT.PLAIN} />
         </div>
       </CatalogSection>
       <CatalogSection id="list-row-meta-presses" title="Metadata that opens on its own press">
@@ -456,8 +433,8 @@ function ListRows(): React.JSX.Element {
               meta="4d"
               ink={LIST_ROW_INK.SIDEBAR}
               shortcut={{
-                chord: <Shortcut chord={APP_SHORTCUTS[APP_COMMAND.HOME].chord} />,
-                keys: commandKeyshortcuts(APP_COMMAND.HOME),
+                chord: <Shortcut keys={commandKeys(APP_COMMAND.HOME)} />,
+                keys: commandKeys(APP_COMMAND.HOME).aria,
               }}
               onPress={() => undefined}
               menu={{ thing: "Agent", groups: [[{ label: "Mark as unread", onSelect: ignore }]] }}
@@ -632,7 +609,7 @@ function ListRows(): React.JSX.Element {
       </CatalogSection>
       <CatalogSection id="list-row-card" title="Rows in a card">
         <div className="catalog-column">
-          <Automations />
+          <Automations variant={LIST_VARIANT.CARD} />
         </div>
       </CatalogSection>
       <CatalogSection id="list-row-finger" title="A finger's height on a coarse pointer">

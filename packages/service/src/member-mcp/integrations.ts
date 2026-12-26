@@ -75,12 +75,10 @@ const namedAccount = (provider: string, connection: string) =>
   requestedAccount({ params: { provider }, query: { connection } });
 
 export const listIntegrationsAsMember = (owner: IntegrationOwner) =>
-  Effect.gen(function* () {
-    return yield* accepted(
-      statusesAnswer(integrationAccountSeams(), INTEGRATION_READS.unnamed, owner, true),
-      MEMBER_INTEGRATION_REFUSAL.NO_ACCOUNT,
-    );
-  });
+  accepted(
+    statusesAnswer(integrationAccountSeams(), INTEGRATION_READS.unnamed, owner, true),
+    MEMBER_INTEGRATION_REFUSAL.NO_ACCOUNT,
+  );
 
 export interface IntegrationConnectAsked {
   readonly provider: string;
@@ -112,17 +110,16 @@ export const listIntegrationToolsAsMember = (
   provider: string,
   connection: string,
 ) =>
-  Effect.gen(function* () {
-    const work = Effect.flatMap(namedAccount(provider, connection), (asked) =>
-      toolsAnswer(integrationAccountSeams(), INTEGRATION_READS.tools, owner, asked),
-    );
-
-    return yield* accepted(
-      Effect.map(work, (answer) => ({ connection, ...answer })),
-      MEMBER_INTEGRATION_REFUSAL.NO_ACCOUNT,
-      MEMBER_INTEGRATION_REFUSAL.TOOLS_UNAVAILABLE,
-    );
-  });
+  accepted(
+    namedAccount(provider, connection).pipe(
+      Effect.flatMap((asked) =>
+        toolsAnswer(integrationAccountSeams(), INTEGRATION_READS.tools, owner, asked),
+      ),
+      Effect.map((answer) => ({ connection, ...answer })),
+    ),
+    MEMBER_INTEGRATION_REFUSAL.NO_ACCOUNT,
+    MEMBER_INTEGRATION_REFUSAL.TOOLS_UNAVAILABLE,
+  );
 
 export const renameIntegrationAsMember = (
   owner: IntegrationOwner,
@@ -130,33 +127,27 @@ export const renameIntegrationAsMember = (
   connection: string,
   label: string,
 ) =>
-  Effect.gen(function* () {
-    const work = Effect.flatMap(namedAccount(provider, connection), (asked) =>
-      renameAccount(integrationAccountSeams(), owner, asked, label),
-    );
-
-    return yield* accepted(
-      Effect.map(work, ({ account }) => ({ account })),
-      MEMBER_INTEGRATION_REFUSAL.NO_ACCOUNT,
-    );
-  });
+  accepted(
+    namedAccount(provider, connection).pipe(
+      Effect.flatMap((asked) => renameAccount(integrationAccountSeams(), owner, asked, label)),
+      Effect.map(({ account }) => ({ account })),
+    ),
+    MEMBER_INTEGRATION_REFUSAL.NO_ACCOUNT,
+  );
 
 export const disconnectIntegrationAsMember = (
   owner: IntegrationOwner,
   provider: string,
   connection: string,
 ) =>
-  Effect.gen(function* () {
-    const work = Effect.flatMap(namedAccount(provider, connection), (asked) =>
-      disconnectAccount(integrationAccountSeams(), owner, asked),
-    );
-
-    return yield* accepted(
-      Effect.map(work, (answer) => ({ connection, standing: answer.status })),
-      MEMBER_INTEGRATION_REFUSAL.NO_ACCOUNT,
-      MEMBER_INTEGRATION_REFUSAL.UNAVAILABLE,
-    );
-  });
+  accepted(
+    namedAccount(provider, connection).pipe(
+      Effect.flatMap((asked) => disconnectAccount(integrationAccountSeams(), owner, asked)),
+      Effect.map((answer) => ({ connection, standing: answer.status })),
+    ),
+    MEMBER_INTEGRATION_REFUSAL.NO_ACCOUNT,
+    MEMBER_INTEGRATION_REFUSAL.UNAVAILABLE,
+  );
 
 export const listMcpClientsAsMember = () =>
   Effect.gen(function* () {

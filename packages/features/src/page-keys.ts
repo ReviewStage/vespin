@@ -18,8 +18,6 @@ const EDITING_KEY_SET: ReadonlySet<string> = new Set(EDITING_KEYS);
 
 const ARROW_KEY_SET: ReadonlySet<string> = new Set(ARROW_KEYS);
 
-const TYPING_CHORD_KEY_SET: ReadonlySet<string> = new Set(TYPING_CHORD_KEYS);
-
 export const pageKeySchema = EffectSchema.Struct({
   type: EffectSchema.Literal(PAGE_KEYS_TYPE),
   key: EffectSchema.String.check(
@@ -36,17 +34,9 @@ export const pageKeySchema = EffectSchema.Struct({
 
 export type PageKeyPress = typeof pageKeySchema.Type;
 
-export interface PageKeyInput {
-  readonly key: string;
-  readonly code: string;
-  readonly altKey: boolean;
-  readonly ctrlKey: boolean;
-  readonly metaKey: boolean;
-  readonly shiftKey: boolean;
-  readonly repeat: boolean;
-}
+export type PageKeyInput = Omit<PageKeyPress, "type">;
 
-export function isForwardablePageKey(event: PageKeyInput, typing = false): boolean {
+export function isForwardablePageKey(event: PageKeyInput): boolean {
   if (MODIFIER_KEY_SET.has(event.key)) return false;
 
   if (event.key === "Escape") {
@@ -65,13 +55,7 @@ export function isForwardablePageKey(event: PageKeyInput, typing = false): boole
     if (event.shiftKey && lower === "z") return false;
   }
 
-  if (!event.altKey) {
-    if (!event.shiftKey && ARROW_KEY_SET.has(event.key)) return false;
-
-    if (typing && TYPING_CHORD_KEY_SET.has(event.key)) return false;
-  }
-
-  return true;
+  return event.altKey || event.shiftKey || !ARROW_KEY_SET.has(event.key);
 }
 
 export const PAGE_KEYS_SCRIPT = `(() => {

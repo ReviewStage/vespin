@@ -1,4 +1,4 @@
-import { APP_COMMAND, APP_SHORTCUTS } from "@repo/settings/shortcuts";
+import { APP_COMMAND, commandKeys } from "@repo/settings/shortcuts";
 import {
   AVATAR_SIZE,
   Avatar,
@@ -51,7 +51,7 @@ function Searches(): React.JSX.Element {
     <div style={{ display: "grid", gap: 12 }}>
       <div style={{ width: 576 }}>
         <TitleSearch
-          shortcut={<Shortcut chord={APP_SHORTCUTS[APP_COMMAND.COMMAND_PALETTE].chord} />}
+          shortcut={<Shortcut keys={commandKeys(APP_COMMAND.COMMAND_PALETTE)} />}
           onPress={() => setAsked(asked + 1)}
         >
           Search Relay
@@ -59,7 +59,7 @@ function Searches(): React.JSX.Element {
       </div>
       <div style={{ width: 200 }}>
         <TitleSearch
-          shortcut={<Shortcut chord={APP_SHORTCUTS[APP_COMMAND.COMMAND_PALETTE].chord} />}
+          shortcut={<Shortcut keys={commandKeys(APP_COMMAND.COMMAND_PALETTE)} />}
           onPress={() => setAsked(asked + 1)}
         >
           Search a workspace with a long name

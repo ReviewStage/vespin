@@ -46,12 +46,7 @@ const ring = Result.getOrThrow(parseKeyRing(Redacted.make(RING)));
 const CLIENT_BASIC = `Basic ${btoa(`${CLIENT_ID}:${CLIENT_SECRET}`)}`;
 
 const procedures = slackManagerAppProcedures({
-  resolveUserId: (incoming) =>
-    Effect.succeed(
-      Option.fromNullishOr(
-        incoming.headers.get("authorization")?.replace(/^Bearer /u, "") || undefined,
-      ),
-    ),
+  resolveUserId: sessionOfBearer,
 });
 
 interface ManifestUpdate {

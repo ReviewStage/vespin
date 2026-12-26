@@ -93,7 +93,6 @@
     "instanceSnapshotOf"
   ],
   "packages/database/src/models/agent-store.ts": [
-    "archiveAgent",
     "archiveAgentCommitted",
     "archiveUnmovedAgent",
     "createAgent",
@@ -109,7 +108,6 @@
     "listVisibleAgentsByIdPrefix",
     "listWorkspaceAgentLines",
     "listWorkspaceAgents",
-    "pinAgent",
     "pinAgentCommitted",
     "pullRequestOfBranch",
     "readAgent",
@@ -134,7 +132,6 @@
     "recordAgentRunnerToken",
     "recordAgentStep",
     "recordConversationRuntime",
-    "renameAgent",
     "renameAgentCommitted",
     "reserveTurnDescriptionNotes",
     "restoreAgentRunnerToken",
@@ -168,31 +165,16 @@
     "adoptAutomationAgent",
     "attachRunAgent",
     "automationReachedBy",
-    "automationRunByKey",
-    "automationRunPayload",
-    "createAutomation",
-    "createAutomationCommitted",
     "currentAutomationRun",
-    "dailyAutomationRuns",
-    "deleteAutomation",
-    "deleteAutomationCommitted",
     "failStartedRun",
     "failedRunToldTo",
     "idlePausedAutomations",
     "integrationAutomationListens",
     "integrationAutomationsOn",
-    "listAutomationRuns",
-    "listAutomationRunsBefore",
-    "listAutomations",
-    "listWorkspaceRunsBefore",
     "ownFailedAutomationRuns",
     "pauseAutomationsOfLeaver",
-    "readAutomation",
     "runArchivableAgentsOf",
     "startedRunNeverCompleted",
-    "takeOverAutomationCommitted",
-    "updateAutomation",
-    "updateAutomationCommitted",
     "workspaceScheduledAutomations"
   ],
   "packages/database/src/models/base-drive-repositories.ts": ["workspaceDriveOwner"],
@@ -282,15 +264,10 @@
   "packages/database/src/models/inbox-message-versions.ts": ["readInboxMessageVersions"],
   "packages/database/src/models/installed-skill-store.ts": ["manageableBy", "offeredIn"],
   "packages/database/src/models/later-items.ts": [
-    "completeLaterItem",
     "listLaterItems",
     "nextLaterReminder",
-    "putLaterItem",
     "readNotifiedLaterItem",
-    "remindLaterItem",
-    "removeLaterItem",
-    "takeDueLaterItems",
-    "uncompleteLaterItem"
+    "takeDueLaterItems"
   ],
   "packages/database/src/models/live-activity-store.ts": [
     "claimLiveActivityStart",
@@ -346,15 +323,7 @@
     "managersOwnedBy"
   ],
   "packages/database/src/models/memory-recall-store.ts": ["logMemoryRecalls", "tallyMemoryRecalls"],
-  "packages/database/src/models/memory-store.ts": [
-    "countMemoriesIn",
-    "forgetMemory",
-    "listMemories",
-    "listPinnedMemories",
-    "matchMemories",
-    "readMemorySources",
-    "rememberMemory"
-  ],
+  "packages/database/src/models/memory-store.ts": ["listPinnedMemories"],
   "packages/database/src/models/message-previews.ts": ["readLinkedAgentLine", "readLinkedMessage"],
   "packages/database/src/models/message-quotes.ts": [
     "deleteChatThreadsQuotes",
@@ -442,7 +411,6 @@
     "withdrawSandboxRequest",
     "withdrawWaitingSandboxRequests"
   ],
-  "packages/database/src/models/sent-messages.ts": ["listSentMessages"],
   "packages/database/src/models/slack-installation-store.ts": [
     "claimSlackThreadTurn",
     "currentSlackThread",
@@ -507,7 +475,6 @@
   ],
   "packages/database/src/models/workspace-environment-store.ts": [
     "listWorkspaceVariables",
-    "openWorkspaceEnvironment",
     "openWorkspaceEnvironmentNamingSecrets"
   ],
   "packages/database/src/models/workspace-experiment-store.ts": [

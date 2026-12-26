@@ -15,7 +15,6 @@ import {
 
 export const TASK_WINDOW = {
   OPEN: "open",
-  UNSETTLED: "unsettled",
   IDS: "ids",
   NUMBERS: "numbers",
   PAGE: "page",
@@ -23,17 +22,11 @@ export const TASK_WINDOW = {
   ABOUT_AGENT: "about-agent",
   FROM_MANAGER: "from-manager",
   RECENT: "recent",
-  LIVE: "live",
   WORKSPACE: "workspace",
 } as const;
 
 export type TaskWindow =
   | { readonly kind: typeof TASK_WINDOW.OPEN; readonly workspaceId: string | undefined }
-  | {
-      readonly kind: typeof TASK_WINDOW.UNSETTLED;
-      readonly workspaceId: string;
-      readonly ids: readonly string[];
-    }
   | { readonly kind: typeof TASK_WINDOW.IDS; readonly ids: readonly string[] }
   | { readonly kind: typeof TASK_WINDOW.NUMBERS; readonly numbers: readonly number[] }
   | {
@@ -53,11 +46,6 @@ export type TaskWindow =
     }
   | { readonly kind: typeof TASK_WINDOW.FROM_MANAGER; readonly agentId: string }
   | { readonly kind: typeof TASK_WINDOW.RECENT; readonly since: number }
-  | {
-      readonly kind: typeof TASK_WINDOW.LIVE;
-      readonly workspaceId: string | undefined;
-      readonly since: number;
-    }
   | { readonly kind: typeof TASK_WINDOW.WORKSPACE; readonly workspaceId: string | undefined };
 
 export const AGENT_WINDOW = {
@@ -134,13 +122,6 @@ export function taskWindowWhere(
         inWorkspace(window.workspaceId, (id) => eq(task.workspaceId, id)),
         or(taskOpen(task), not(isUndefined(task.pinnedAt))),
       );
-    case TASK_WINDOW.UNSETTLED:
-      return and(
-        eq(task.workspaceId, window.workspaceId),
-        window.ids.length === 0
-          ? taskOpen(task)
-          : or(inArray(task.id, [...window.ids]), taskOpen(task)),
-      );
     case TASK_WINDOW.IDS:
       return inArray(task.id, [...window.ids]);
     case TASK_WINDOW.NUMBERS:
@@ -169,11 +150,6 @@ export function taskWindowWhere(
       return eq(task.fromMessage?.agentId, window.agentId);
     case TASK_WINDOW.RECENT:
       return or(gte(task.createdAt, window.since), taskOpen(task));
-    case TASK_WINDOW.LIVE:
-      return and(
-        inWorkspace(window.workspaceId, (id) => eq(task.workspaceId, id)),
-        or(taskOpen(task), not(isUndefined(task.pinnedAt)), gte(task.updatedAt, window.since)),
-      );
     case TASK_WINDOW.WORKSPACE:
       return inWorkspace(window.workspaceId, (id) => eq(task.workspaceId, id));
   }

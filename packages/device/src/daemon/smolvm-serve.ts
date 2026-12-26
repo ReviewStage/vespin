@@ -216,7 +216,7 @@ export function smolvmServeUnit(input: SmolvmServeUnitInput): SmolvmServeUnit {
       };
 }
 
-const exited = (command: string, args: readonly string[]) =>
+export const exited = (command: string, args: readonly string[]) =>
   Effect.scoped(
     Effect.flatMap(
       ChildProcess.make(command, [...args], {
@@ -255,7 +255,7 @@ const printed = (command: string, args: readonly string[]) =>
     ),
   );
 
-const ran = (command: string, args: readonly string[]) =>
+export const ran = (command: string, args: readonly string[]) =>
   Effect.flatMap(exited(command, args), ([code, stderr]) =>
     code === 0
       ? Effect.void

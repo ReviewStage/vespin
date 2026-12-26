@@ -14,6 +14,7 @@ import { type AccessibilityActionEvent, StyleSheet, type TextStyle, View } from 
 import { COPY_BAR_PADDING, CopyPress } from "./copy-press.js";
 import { GLYPH, type Glyph, glyphSymbol } from "./glyph.js";
 import { useKeeping } from "./held-menu.js";
+import { INLINE_CODE_SCALE } from "./inline-code-model.js";
 import { NativeText as Text } from "./native-text.js";
 import { type BrandColors, useColors } from "./tokens/colors.js";
 import { MARK_SIZE, RADIUS_OFF_GRID, SPACE_OFF_GRID } from "./tokens/space.js";
@@ -29,7 +30,7 @@ const MARK_LOOK = {
   [DRAFT_MARK.BOLD]: { fontWeight: "600" },
   [DRAFT_MARK.ITALIC]: { fontStyle: "italic" },
   [DRAFT_MARK.STRIKE]: { textDecorationLine: "line-through" },
-  [DRAFT_MARK.CODE]: { fontFamily: MONOSPACE_FONT, fontSize: ROLE_SIZE.ROW_LINE },
+  [DRAFT_MARK.CODE]: { fontFamily: MONOSPACE_FONT, fontSize: PROSE_SIZE * INLINE_CODE_SCALE },
 } as const satisfies Record<DraftMark, TextStyle>;
 
 const styles = StyleSheet.create({

@@ -1,5 +1,5 @@
 import { readdirSync } from "node:fs";
-
+import { Predicate } from "effect";
 import { parse } from "yaml";
 
 import { type RepositoryGuard, readText } from "./guard.ts";
@@ -34,9 +34,7 @@ const RUNNER_INPUT = /runs?[-_]?on|runner/iu;
 const MATRIX_KEY = /^\$\{\{\s*matrix\.([A-Za-z0-9_-]+)\s*\}\}$/u;
 
 function entriesOf(value: unknown): Record<string, unknown> {
-  return value !== null && typeof value === "object" && !Array.isArray(value)
-    ? (value as Record<string, unknown>)
-    : {};
+  return Predicate.isObject(value) ? value : {};
 }
 
 function matrixValues(job: Record<string, unknown>, key: string): readonly unknown[] {

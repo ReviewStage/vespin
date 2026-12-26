@@ -1,4 +1,5 @@
 import { defineRule } from "@oxlint/plugins";
+import { moduleName } from "../shared/jsx.ts";
 import { isSpecifierOf, TYPESCRIPT_SOURCE } from "../shared/repository-path.ts";
 
 const APP_STATE_MODULES = ["use-app-state.js", "use-app-state", "@repo/panel/use-app-state"];
@@ -36,7 +37,7 @@ export const appStateThroughSliceRule = defineRule({
         for (const specifier of node.specifiers) {
           if (specifier.type !== "ImportSpecifier") continue;
           const imported = specifier.imported;
-          const name = imported.type === "Identifier" ? imported.name : imported.value;
+          const name = moduleName(imported);
 
           if (name === APP_STATE_QUERY) documents.add(specifier.local.name);
         }

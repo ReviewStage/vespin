@@ -1,5 +1,4 @@
 import type { DialogRoot } from "@base-ui/react/dialog";
-import { shortcutMatches } from "@repo/settings/shortcuts";
 import {
   type ReactNode,
   type Ref,
@@ -31,7 +30,7 @@ import {
 } from "../card/card.js";
 import { EdgeClip } from "../edge-clip/edge-clip.js";
 import { TEXT_ELEMENT, TEXT_TONE, TEXT_VARIANT, Text } from "../text/text.js";
-import { closesCard } from "./close-chord.js";
+import { useClosesCard } from "./close-chord.js";
 import {
   DIALOG_ANSWERS,
   DIALOG_FOOT,
@@ -167,6 +166,7 @@ function DialogHead({
   subtitle,
   closeLabel,
   titleReplayMasked,
+  subtitleReplayMasked,
   onClose,
 }: {
   titleId: string;
@@ -175,6 +175,7 @@ function DialogHead({
   subtitle: string | undefined;
   closeLabel: string | undefined;
   titleReplayMasked: boolean;
+  subtitleReplayMasked: boolean;
   onClose: () => void;
 }): React.JSX.Element {
   const words = (
@@ -191,7 +192,7 @@ function DialogHead({
         {words}
         {subtitle === undefined ? null : (
           <Text id={subtitleId} variant={TEXT_VARIANT.CAPTION} tone={TEXT_TONE.MUTED}>
-            {subtitle}
+            <ReplayWords masked={subtitleReplayMasked}>{subtitle}</ReplayWords>
           </Text>
         )}
       </div>
@@ -256,6 +257,7 @@ export type DialogProps = DialogName & {
   size?: DialogSize | undefined;
   describedBy?: string | undefined;
   titleReplayMasked?: boolean | undefined;
+  subtitleReplayMasked?: boolean | undefined;
   busy?: boolean | undefined;
   refused?: boolean | undefined;
   holding?: boolean | undefined;
@@ -446,6 +448,7 @@ export function Dialog({
   labelledBy,
   describedBy,
   titleReplayMasked = false,
+  subtitleReplayMasked = false,
   busy = false,
   refused = false,
   holding = false,
@@ -462,6 +465,7 @@ export function Dialog({
   expand,
   children,
 }: DialogProps): React.JSX.Element | null {
+  const closesCard = useClosesCard();
   const card = useRef<HTMLDivElement | null>(null);
   const pressedOn = useRef<EventTarget | null>(null);
   const [drawn, setDrawn] = useState(false);
@@ -563,12 +567,7 @@ export function Dialog({
     if (event.key === "Escape") return;
     const chorded = chordAct.current;
 
-    if (
-      chorded !== undefined &&
-      !still &&
-      !event.defaultPrevented &&
-      shortcutMatches(chorded.chord, event)
-    ) {
+    if (chorded !== undefined && !still && !event.defaultPrevented && chorded.keys.matches(event)) {
       event.preventDefault();
       chorded.press();
 
@@ -638,6 +637,7 @@ export function Dialog({
             subtitle={subtitle}
             closeLabel={closeLabel}
             titleReplayMasked={titleReplayMasked}
+            subtitleReplayMasked={subtitleReplayMasked}
             onClose={dismiss}
           />
         )}

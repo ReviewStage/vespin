@@ -2,18 +2,16 @@ import { FOLLOWING_WORDS } from "@repo/features/task-followers-model";
 import type { TaskSummary } from "@repo/features/task-wire";
 import { loadingWords, readFailedWords } from "@repo/features/words";
 import {
-  BAR_TITLE,
   EmptyState,
   GLYPH,
-  glyphSymbol,
   ListSection,
   PersonPickRows,
   Screen,
   SettingsForm,
-  useColors,
 } from "@repo/ui-native";
-import { Stack, useRouter } from "expo-router";
+import { useRouter } from "expo-router";
 import { useCallback, useRef } from "react";
+import { SheetBar } from "../sheet-bar.js";
 import { useHandedTask, useHandTask } from "../tasks/handed-task.js";
 import { useTaskLive } from "../tasks/task-live.js";
 import { useFollowerOffer } from "../tasks/use-follower-offer.js";
@@ -21,7 +19,6 @@ import { useTaskOverview } from "../tasks/use-tasks.js";
 import { TaskMissing } from "./task-missing.js";
 
 const WORDS = {
-  CANCEL: "Cancel",
   MEMBERS: "Members",
   READING: loadingWords("the members"),
   READ_FAILED: readFailedWords("the members"),
@@ -45,7 +42,6 @@ export function useAddFollowerDoor(): (task: TaskSummary) => void {
 
 export function AddFollowerScreen({ taskId }: { readonly taskId: string }) {
   const router = useRouter();
-  const colors = useColors();
   const handed = useHandedTask(taskId);
   const read = useTaskOverview(taskId)?.task;
   const live = useTaskLive(taskId);
@@ -61,29 +57,7 @@ export function AddFollowerScreen({ taskId }: { readonly taskId: string }) {
     router.back();
   };
 
-  const bar = (
-    <>
-      <Stack.Screen
-        options={{
-          headerShown: true,
-          title: FOLLOWING_WORDS.ADD_FOLLOWER,
-          headerTintColor: colors.TEXT,
-          headerTitleStyle: { ...BAR_TITLE.SCREEN, color: colors.TEXT },
-          headerShadowVisible: false,
-          contentStyle: { backgroundColor: colors.GROUPED },
-        }}
-      />
-      <Stack.Toolbar placement="left">
-        <Stack.Toolbar.Button
-          icon={glyphSymbol(GLYPH.CLOSE)}
-          accessibilityLabel={WORDS.CANCEL}
-          onPress={() => router.back()}
-        >
-          {WORDS.CANCEL}
-        </Stack.Toolbar.Button>
-      </Stack.Toolbar>
-    </>
-  );
+  const bar = <SheetBar title={FOLLOWING_WORDS.ADD_FOLLOWER} onCancel={() => router.back()} />;
 
   const { people, failed } = offer;
 

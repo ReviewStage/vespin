@@ -1,8 +1,6 @@
 import type { SyncTopic } from "@repo/database/sync/notification";
 import { Context, type Duration, Effect, Option, type Scope } from "effect";
 
-export const NO_TOPICS: readonly SyncTopic[] = [];
-
 const NO_TXIDS: readonly string[] = [];
 
 export interface SyncWatch {

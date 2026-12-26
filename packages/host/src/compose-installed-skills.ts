@@ -36,15 +36,7 @@ import type { WindowFocus } from "./window-focus.js";
 
 type InstalledSkillsClient = Pick<
   HostedInstalledSkillClient,
-  | "liveRead"
-  | "read"
-  | "draft"
-  | "create"
-  | "update"
-  | "preview"
-  | "install"
-  | "importFolder"
-  | "remove"
+  "liveRead" | "read" | "draft" | "create" | "update" | "preview" | "install" | "remove"
 >;
 
 export interface InstalledSkillsDependencies {
@@ -208,7 +200,6 @@ function composed(
           "failure" in view ? Effect.void : contents.wake((key) => key.skillId === update.skillId),
       ),
     INSTALLED_SKILLS_INSTALL: (install) => drawnMade(asked(client.install(install))),
-    INSTALLED_SKILLS_IMPORT: (folder) => drawnMade(asked(client.importFolder(folder))),
     INSTALLED_SKILLS_REMOVE: declaredWrite(
       pool,
       skillRemoved((removal) => asked(client.remove(removal.skillId))),

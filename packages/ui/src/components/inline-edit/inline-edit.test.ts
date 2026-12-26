@@ -1,42 +1,12 @@
 // @vitest-environment jsdom
 
 import assert from "node:assert/strict";
-import {
-  act,
-  createElement,
-  createRef,
-  type ReactElement,
-  type RefObject,
-  useRef,
-  useState,
-} from "react";
-import { createRoot, type Root } from "react-dom/client";
-import { afterEach, test } from "vitest";
+import { act, createElement, createRef, type RefObject, useRef, useState } from "react";
+import { test } from "vitest";
+import { mount } from "../../testing/mount.js";
 import { IconButton } from "../button/button.js";
 import { IconPickerChoice } from "../icon-picker/icon-picker.js";
 import { InlineEdit, type InlineEditEnd, type InlineEditHandle } from "./inline-edit.js";
-
-declare global {
-  var IS_REACT_ACT_ENVIRONMENT: boolean | undefined;
-}
-
-globalThis.IS_REACT_ACT_ENVIRONMENT = true;
-
-const roots: Root[] = [];
-
-afterEach(() => {
-  for (const root of roots.splice(0)) act(() => root.unmount());
-  document.body.replaceChildren();
-});
-
-function render(element: ReactElement): HTMLElement {
-  const container = document.body.appendChild(document.createElement("div"));
-  const root = createRoot(container);
-  roots.push(root);
-  act(() => root.render(element));
-
-  return container;
-}
 
 function type(field: HTMLInputElement, value: string): void {
   const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")?.set;
@@ -120,11 +90,11 @@ function opened(container: HTMLElement): HTMLInputElement {
 }
 
 test("shows the words as they stand, or what the caller draws, until it edits them", () => {
-  const plain = render(createElement(Renamed, { start: "Ship the beta", ends: [] }));
+  const plain = mount(createElement(Renamed, { start: "Ship the beta", ends: [] }));
   assert.match(plain.textContent ?? "", /Ship the beta/);
   assert.equal(field(plain), null);
 
-  const drawn = render(
+  const drawn = mount(
     createElement(
       InlineEdit,
       { value: "Ship the beta", label: "Task name", editing: false, onEnd: () => undefined },
@@ -136,7 +106,7 @@ test("shows the words as they stand, or what the caller draws, until it edits th
 });
 
 test("opens a field over the words, focused with all of them selected", () => {
-  const container = render(createElement(Renamed, { start: "Ship the beta", ends: [] }));
+  const container = mount(createElement(Renamed, { start: "Ship the beta", ends: [] }));
   const input = rename(container);
   assert.equal(document.activeElement, input);
   assert.equal(input.value, "Ship the beta");
@@ -147,7 +117,7 @@ test("opens a field over the words, focused with all of them selected", () => {
 
 test("Return keeps what was typed, trimmed, and says a key ended it", () => {
   const ends: InlineEditEnd[] = [];
-  const container = render(createElement(Renamed, { start: "Ship the beta", ends }));
+  const container = mount(createElement(Renamed, { start: "Ship the beta", ends }));
   type(rename(container), "  Ship the launch ");
   press(opened(container), { key: "Enter" });
   assert.deepEqual(ends, [{ value: "Ship the launch", byKey: true }]);
@@ -157,7 +127,7 @@ test("Return keeps what was typed, trimmed, and says a key ended it", () => {
 
 test("Escape keeps the words it opened on and goes no further than the field", () => {
   const ends: InlineEditEnd[] = [];
-  const container = render(createElement(Renamed, { start: "Ship the beta", ends }));
+  const container = mount(createElement(Renamed, { start: "Ship the beta", ends }));
   type(rename(container), "Ship the launch");
   const heard = press(opened(container), { key: "Escape" });
   assert.equal(heard, false);
@@ -167,7 +137,7 @@ test("Escape keeps the words it opened on and goes no further than the field", (
 
 test("the focus leaving keeps what was typed, and no key ended it", () => {
   const ends: InlineEditEnd[] = [];
-  const container = render(createElement(Renamed, { start: "Ship the beta", ends }));
+  const container = mount(createElement(Renamed, { start: "Ship the beta", ends }));
   type(rename(container), "Ship the launch");
   blur(opened(container));
   assert.deepEqual(ends, [{ value: "Ship the launch", byKey: false }]);
@@ -175,7 +145,7 @@ test("the focus leaving keeps what was typed, and no key ended it", () => {
 
 test("words left empty or unchanged change nothing", () => {
   const ends: InlineEditEnd[] = [];
-  const container = render(createElement(Renamed, { start: "Ship the beta", ends }));
+  const container = mount(createElement(Renamed, { start: "Ship the beta", ends }));
   type(rename(container), "   ");
   press(opened(container), { key: "Enter" });
   type(rename(container), " Ship the beta ");
@@ -189,7 +159,7 @@ test("words left empty or unchanged change nothing", () => {
 
 test("an input method's Return and Escape end nothing, and its Escape goes no further", () => {
   const ends: InlineEditEnd[] = [];
-  const container = render(createElement(Renamed, { start: "Ship the beta", ends }));
+  const container = mount(createElement(Renamed, { start: "Ship the beta", ends }));
   const input = rename(container);
   type(input, "出荷");
   press(input, { key: "Enter", isComposing: true });
@@ -204,7 +174,7 @@ test("an input method's Return and Escape end nothing, and its Escape goes no fu
 
 test("an edit ends once, whichever end comes first", () => {
   const ends: InlineEditEnd[] = [];
-  const container = render(createElement(Renamed, { start: "Ship the beta", ends, stays: true }));
+  const container = mount(createElement(Renamed, { start: "Ship the beta", ends, stays: true }));
   const input = rename(container);
   type(input, "Ship the launch");
   press(input, { key: "Escape" });
@@ -262,7 +232,7 @@ function EditedBeside({
 test("the focus going into the edit's own boxes, or a flyout floated from one, ends nothing, and leaving a box for elsewhere ends it", async () => {
   const ends: InlineEditEnd[] = [];
   const handle = createRef<InlineEditHandle>();
-  const container = render(createElement(EditedBeside, { ends, handle }));
+  const container = mount(createElement(EditedBeside, { ends, handle }));
   const cat = container.querySelector<HTMLButtonElement>('button[aria-label="Cat"]');
   assert.ok(cat);
   assert.equal(document.activeElement, handle.current?.field());
@@ -290,7 +260,7 @@ test("the focus going into the edit's own boxes, or a flyout floated from one, e
 test("while a layer stands the focus leaving ends nothing, and leave ends the edit once the focus stands outside", () => {
   const ends: InlineEditEnd[] = [];
   const handle = createRef<InlineEditHandle>();
-  render(createElement(EditedBeside, { ends, handle, holding: true }));
+  mount(createElement(EditedBeside, { ends, handle, holding: true }));
   act(() => handle.current?.field()?.blur());
 
   assert.deepEqual(ends, []);

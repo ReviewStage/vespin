@@ -2,8 +2,13 @@ import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { it } from "@effect/vitest";
 import { Database } from "@repo/database/core/query";
-import { user } from "@repo/database/schemas/auth";
-import { getTestDB, joinWorkspace, leaveWorkspace, openWorkspace } from "@repo/database/testing";
+import {
+  getTestDB,
+  joinWorkspace,
+  leaveWorkspace,
+  openAccount,
+  openWorkspace,
+} from "@repo/database/testing";
 import { HOSTED_SERVICE_PATH } from "@repo/features";
 import { VIEW_CHOICES_READ } from "@repo/features/view-choice-live";
 import { VIEW_CHOICE_KEY } from "@repo/features/view-choice-wire";
@@ -13,6 +18,7 @@ import { Clock, Effect, Layer, Option, Schema } from "effect";
 import { SqlClient } from "effect/sql";
 import { HOSTED_HTTP_STATUS } from "../http/http.js";
 import { viewChoicesRead } from "../live/reads/view-choices.js";
+import { sessionOfBearer } from "../testing/bearer-session.js";
 import { hostedAnswer } from "../testing/hosted-route.js";
 import { viewChoicesProcedures } from "./view-choices-procedures.js";
 
@@ -20,17 +26,7 @@ const ORIGIN = "https://app.test";
 const KEY = VIEW_CHOICE_KEY.MANAGER_SORT;
 
 const openTeam = Effect.gen(function* () {
-  const db = yield* Database;
-
-  const [owner, teammate, outsider] = [
-    `user-${randomUUID()}`,
-    `user-${randomUUID()}`,
-    `user-${randomUUID()}`,
-  ];
-
-  for (const id of [owner, teammate, outsider]) {
-    yield* db.insert(user).values({ id, name: "Test User", email: `${id}@app.test` });
-  }
+  const [owner, teammate, outsider] = [yield* openAccount, yield* openAccount, yield* openAccount];
 
   const workspaceId = yield* openWorkspace(owner);
   yield* joinWorkspace(workspaceId, teammate);
@@ -39,10 +35,7 @@ const openTeam = Effect.gen(function* () {
 });
 
 const procedures = viewChoicesProcedures({
-  resolveUserId: (incoming) =>
-    Effect.succeed(
-      Option.fromNullishOr(incoming.headers.get("authorization")?.replace("Bearer ", "")),
-    ),
+  resolveUserId: sessionOfBearer,
 });
 
 const write = (userId: string, choice: WireRecord) =>

@@ -121,7 +121,6 @@ interface PillFieldProps {
   readonly bareHighlight?: NativeBareHighlight | undefined;
   readonly bareOffer?: BareMentionOffer | undefined;
   readonly onFocusChange?: ((focused: boolean) => void) | undefined;
-  readonly onHeight?: ((height: number) => void) | undefined;
   readonly offer?: FieldOffer | undefined;
   readonly keySurface?: ProductKeySurface | undefined;
   readonly testID?: string | undefined;
@@ -146,7 +145,6 @@ export function PillField({
   bareHighlight,
   bareOffer,
   onFocusChange,
-  onHeight,
   offer,
   keySurface,
   testID,
@@ -331,8 +329,7 @@ export function PillField({
           reading.then((uris) => ({ uris, unreadable: Math.max(0, pasted - uris.length) })),
         );
       }}
-      onHeight={({ nativeEvent }) => {
-        onHeight?.(nativeEvent.height);
+      onHeight={() => {
         laidOut.current = true;
         focusFirst();
       }}

@@ -52,3 +52,17 @@ export function shrunkBaseline(counts: ReadonlyMap<string, number>, baseline: Ba
   }
   return shrunk;
 }
+
+export function grownBaselineEntries(
+  current: Baseline,
+  before: Baseline,
+  counted: string,
+  remedy: string,
+): readonly string[] {
+  return Object.entries(current).flatMap(([file, count]) => {
+    const held = before[file] ?? 0;
+    return count > held
+      ? [`${file} is allowed ${count} ${counted} where the base allowed ${held}; ${remedy}`]
+      : [];
+  });
+}

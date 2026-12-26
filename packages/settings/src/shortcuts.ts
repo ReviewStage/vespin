@@ -218,28 +218,18 @@ const MODIFIER_GLYPHS = ["⌃", "⌥", "⇧", "⌘"] as const;
 
 const MODIFIER_GLYPH = {
   Control: "⌃",
-  Ctrl: "⌃",
   Alt: "⌥",
-  Option: "⌥",
   Shift: "⇧",
   Command: "⌘",
-  Cmd: "⌘",
-  CommandOrControl: "⌘",
-  CmdOrCtrl: "⌘",
 } as const satisfies Record<string, (typeof MODIFIER_GLYPHS)[number]>;
 
 const MODIFIER_WORDS = ["Ctrl", "Alt", "Shift"] as const;
 
 const MODIFIER_WORD = {
   Control: "Ctrl",
-  Ctrl: "Ctrl",
   Alt: "Alt",
-  Option: "Alt",
   Shift: "Shift",
   Command: "Ctrl",
-  Cmd: "Ctrl",
-  CommandOrControl: "Ctrl",
-  CmdOrCtrl: "Ctrl",
 } as const satisfies Record<keyof typeof MODIFIER_GLYPH, (typeof MODIFIER_WORDS)[number]>;
 
 const MODIFIER_SPELLING = {
@@ -1155,6 +1145,47 @@ export const WRITING_ACTIONS_LISTED: readonly WritingAction[] = WRITING_ACTIONS.
   return shortcut.chord !== undefined || shortcut.markdown !== undefined;
 });
 
+const TURN_INTO_BLOCKS = [
+  [WRITING_BLOCK.TEXT, WRITING_BLOCK.HEADING_1, WRITING_BLOCK.HEADING_2, WRITING_BLOCK.HEADING_3],
+  [WRITING_BLOCK.BULLETED_LIST, WRITING_BLOCK.NUMBERED_LIST, WRITING_BLOCK.TODO_LIST],
+  [WRITING_BLOCK.QUOTE, WRITING_BLOCK.CODE_BLOCK],
+] as const satisfies readonly (readonly WritingBlock[])[];
+
+const LOOK_MARKS = [
+  WRITING_MARK.BOLD,
+  WRITING_MARK.ITALIC,
+  WRITING_MARK.STRIKE,
+  WRITING_MARK.CODE,
+] as const satisfies readonly WritingMark[];
+
+export interface WritingChoice<Action extends WritingAction = WritingAction> {
+  readonly action: Action;
+  readonly label: string;
+  readonly markdown: string | undefined;
+  readonly keys: ShortcutKeys | undefined;
+}
+
+export function writingChoice<Action extends WritingAction>(action: Action): WritingChoice<Action> {
+  const { label, markdown, chord }: WritingShortcut = WRITING_SHORTCUTS[action];
+
+  return { action, label, markdown, keys: shortcutKeys(chord) };
+}
+
+export function turnIntoChoices(): readonly (readonly WritingChoice<WritingBlock>[])[] {
+  return TURN_INTO_BLOCKS.map((group) => group.map((block) => writingChoice<WritingBlock>(block)));
+}
+
+export function markChoices(): readonly WritingChoice<WritingMark>[] {
+  return LOOK_MARKS.map((mark) => writingChoice<WritingMark>(mark));
+}
+
+export function linkChoice(): WritingChoice<WritingMark> {
+  return {
+    ...writingChoice<WritingMark>(WRITING_MARK.LINK),
+    keys: shortcutKeys(IN_CONTEXT_SHORTCUTS[IN_CONTEXT_KEY.LINK].chord),
+  };
+}
+
 const APP_COMMANDS: readonly AppCommand[] = Object.values(APP_COMMAND);
 
 function isMenuCommand(command: AppCommand): command is MenuCommand {
@@ -1239,9 +1270,11 @@ export function shortcutAccelerator(shortcut: ShortcutChord): string {
 export function installCommandKey(key: CommandKey): () => void {
   const before = commandKey;
   commandKey = key;
+  resolvedKeys = new WeakMap();
 
   return () => {
     commandKey = before;
+    resolvedKeys = new WeakMap();
   };
 }
 
@@ -1259,9 +1292,11 @@ export function shortcutGlyphs(accelerator: string): readonly string[] {
 export function installBrowserChords(browser: boolean): () => void {
   const before = inBrowser;
   inBrowser = browser;
+  resolvedKeys = new WeakMap();
 
   return () => {
     inBrowser = before;
+    resolvedKeys = new WeakMap();
   };
 }
 
@@ -1336,6 +1371,51 @@ export function shortcutMatches(shortcut: ShortcutChord, event: ShortcutKeyPress
   const pressed = event.key.toLowerCase();
 
   return pressed === chord.key.key.toLowerCase() || pressed === chord.key.unshifted;
+}
+
+export interface ShortcutKeys {
+  readonly glyphs: readonly string[];
+  readonly worded: boolean;
+  readonly aria: string;
+  readonly matches: (event: ShortcutKeyPress) => boolean;
+}
+
+let resolvedKeys = new WeakMap<ShortcutChord, ShortcutKeys>();
+
+export function acceleratorKeys(accelerator: string): Pick<ShortcutKeys, "glyphs" | "worded"> {
+  return {
+    glyphs: shortcutGlyphs(accelerator),
+    worded: commandKey === COMMAND_KEY.CONTROL,
+  };
+}
+
+export function shortcutKeys(chord: ShortcutChord): ShortcutKeys;
+
+export function shortcutKeys(chord: ShortcutChord | undefined): ShortcutKeys | undefined;
+
+export function shortcutKeys(chord: ShortcutChord | undefined): ShortcutKeys | undefined {
+  if (chord === undefined) return undefined;
+  const held = resolvedKeys.get(chord);
+
+  if (held !== undefined) return held;
+
+  const keys: ShortcutKeys = {
+    ...acceleratorKeys(shortcutAccelerator(chord)),
+    aria: shortcutAria(chord),
+    matches: (event) => shortcutMatches(chord, event),
+  };
+
+  resolvedKeys.set(chord, keys);
+
+  return keys;
+}
+
+export function commandKeys(command: KeyedCommand): ShortcutKeys;
+
+export function commandKeys(command: KeyedCommand | undefined): ShortcutKeys | undefined;
+
+export function commandKeys(command: KeyedCommand | undefined): ShortcutKeys | undefined {
+  return command === undefined ? undefined : shortcutKeys(APP_SHORTCUTS[command].chord);
 }
 
 export function commandForKey(

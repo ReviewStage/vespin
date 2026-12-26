@@ -17,12 +17,6 @@ import {
   VisuallyHidden,
 } from "@repo/ui";
 import {
-  openThread,
-  PENDING_THREAD,
-  type PendingThread,
-  useDescriptionCommentsControl as useDescriptionCommentsControlOrUndefined,
-} from "@repo/ui/description-comments";
-import {
   createContext,
   type ReactNode,
   type RefObject,
@@ -35,6 +29,12 @@ import {
 } from "react";
 import { type DescriptionCommentPlace, DRAFT_PLACE } from "../composer-drafts.js";
 import type { DescriptionEditorHandle, EditorSpan } from "../description-editor/contract.js";
+import {
+  openThread,
+  PENDING_THREAD,
+  type PendingThread,
+  useDescriptionCommentsControl as useDescriptionCommentsControlOrUndefined,
+} from "./description-comments-control.js";
 
 export const COMMENTS_FILTER = { OPEN: "open", UNREAD: "unread", RESOLVED: "resolved" } as const;
 

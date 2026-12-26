@@ -66,7 +66,6 @@ import {
   desc,
   eq,
   exists,
-  gt,
   ilike,
   inArray,
   isNotNull,
@@ -128,7 +127,7 @@ import {
   switchPendingSql,
 } from "./handed-switch.js";
 import { settleAgentInboxItems } from "./inbox-settle.js";
-import { closeToEveryone, openToEveryone } from "./manager-everyone-store.js";
+import { openToEveryone } from "./manager-everyone-store.js";
 import { pickManagerFace } from "./manager-faces.js";
 import {
   type LatestTurn,
@@ -198,6 +197,10 @@ export function hasRepository<A extends { readonly repository: string | null }>(
   agent: A,
 ): agent is WithRepository<A> {
   return agent.repository !== null;
+}
+
+export function worksAcrossWorkspace(agent: Pick<Agent, "kind" | "repository">): boolean {
+  return agent.kind !== AGENT_KIND.MANAGER && agent.repository === null;
 }
 
 export type AgentBriefText =
@@ -1282,28 +1285,17 @@ const findRunnerTokenConversation = SqlSchema.findOneOption({
     ),
 });
 
-const findNativeAgentConversations = SqlSchema.findAll({
-  Request: Schema.Struct({ agentIds: Schema.Array(Schema.String) }),
-  Result: Schema.Struct({
-    agentId: Schema.String,
-    conversationId: Schema.String,
-    userId: Schema.String,
-  }),
-  execute: ({ agentIds }) =>
+const findNativeAgentConversation = SqlSchema.findOneOption({
+  Request: Schema.String,
+  Result: Schema.Struct({ conversationId: Schema.String }),
+  execute: (agentId) =>
     Database.use((db) =>
       db
-        .select({
-          agentId: agentTable.id,
-          conversationId: conversations.id,
-          userId: agentTable.userId,
-        })
+        .select({ conversationId: conversations.id })
         .from(agentTable)
         .innerJoin(conversations, eq(conversations.id, agentTable.conversationId))
         .where(
-          and(
-            inArray(agentTable.id, [...agentIds]),
-            inArray(conversations.runtime, [...NATIVE_RUNTIMES]),
-          ),
+          and(eq(agentTable.id, agentId), inArray(conversations.runtime, [...NATIVE_RUNTIMES])),
         ),
     ),
 });
@@ -1897,13 +1889,15 @@ const updateAgentPublishedReadForgotten = SqlSchema.void({
 
 const PULL_REQUESTS_NEWEST_FIRST = sql`order by ${agentPullRequest.createdAt} desc, ${agentPullRequest.number} desc`;
 
+const LISTED_PULL_REQUEST = sql`${agentPullRequest.pullRequest} || jsonb_build_object('repository', ${agentPullRequest.repository})`;
+
 const PULL_REQUESTS_OF_AGENT = sql<
   readonly AgentPullRequest[]
->`(select coalesce(jsonb_agg(${agentPullRequest.pullRequest} ${PULL_REQUESTS_NEWEST_FIRST}), '[]'::jsonb) from ${agentPullRequest} where ${agentPullRequest.agentId} = ${agentTable.id})`;
+>`(select coalesce(jsonb_agg(${LISTED_PULL_REQUEST} ${PULL_REQUESTS_NEWEST_FIRST}), '[]'::jsonb) from ${agentPullRequest} where ${agentPullRequest.agentId} = ${agentTable.id})`;
 
 export const PULL_REQUEST_ARRAY_OF_AGENT = sql<
   readonly AgentPullRequest[]
->`array(select ${agentPullRequest.pullRequest} from ${agentPullRequest} where ${agentPullRequest.agentId} = ${agentTable.id} ${PULL_REQUESTS_NEWEST_FIRST})`;
+>`array(select ${LISTED_PULL_REQUEST} from ${agentPullRequest} where ${agentPullRequest.agentId} = ${agentTable.id} ${PULL_REQUESTS_NEWEST_FIRST})`;
 
 export function pullRequestOfBranch(
   agentId: SQLWrapper,
@@ -2681,7 +2675,6 @@ export function createAgent(
 
         if (isPrivate) {
           yield* insertManagerMembers({ agentId: row.id, ownerId: userId, memberIds, now });
-          yield* closeToEveryone(row.id);
         } else if (row.kind === AGENT_KIND.MANAGER) {
           yield* openToEveryone(row.id);
         }
@@ -3399,21 +3392,9 @@ export function settleTurnDescriptionNotes(
   return releaseTurnNotes({ userId, turnId, released: requested - saved });
 }
 
-export function renameAgent(
-  db: MemberDatabase,
-  agentId: string,
-  title: string | null,
-): AgentStoreEffect<Option.Option<Agent>> {
-  return Effect.map(renameAgentCommitted(db, agentId, title), Option.map(agentOf));
-}
-
 export interface AgentCommitted {
   readonly agent: Agent;
   readonly txid?: string;
-}
-
-function agentOf({ agent }: AgentCommitted): Agent {
-  return agent;
 }
 
 export function renameAgentCommitted(
@@ -3425,15 +3406,6 @@ export function renameAgentCommitted(
     updateAgentTitle({ db, agentId, title }),
     Option.map(({ txid, ...agent }) => ({ agent, txid })),
   );
-}
-
-export function archiveAgent(
-  db: MemberDatabase,
-  agentId: string,
-  archived: boolean,
-  archivedBy: StoredArchive = { by: AGENT_ARCHIVER.MEMBER, userId: db.userId },
-): AgentStoreEffect<Option.Option<Agent>> {
-  return Effect.map(archiveAgentCommitted(db, agentId, archived, archivedBy), Option.map(agentOf));
 }
 
 export interface AgentArchiveCommitted extends AgentCommitted {
@@ -3503,20 +3475,18 @@ const lockAgentConversation = SqlSchema.findOneOption({
     ),
 });
 
-const unarchiveIfStamped = SqlSchema.findAll({
+const unarchiveIfStamped = SqlSchema.void({
   Request: Schema.Struct({
     userId: Schema.String,
     agentId: Schema.String,
     archivedAt: Schema.Date,
   }),
-  Result: IdRowSchema,
   execute: ({ userId, agentId, archivedAt }) =>
     Database.use((db) =>
       db
         .update(agentTable)
         .set({ archivedAt: null, archivedBy: null })
-        .where(and(reachableAgent(userId, agentId), eq(agentTable.archivedAt, archivedAt)))
-        .returning({ id: agentTable.id }),
+        .where(and(reachableAgent(userId, agentId), eq(agentTable.archivedAt, archivedAt))),
     ),
 });
 
@@ -3524,25 +3494,8 @@ export function unarchiveAgentFrom(
   userId: string,
   agentId: string,
   archivedAt: Date,
-): AgentStoreEffect<boolean> {
-  return Effect.flatMap(SqlClient.SqlClient, (client) =>
-    client.withTransaction(
-      Effect.gen(function* () {
-        const rows = yield* unarchiveIfStamped({ userId, agentId, archivedAt });
-
-        return rows.length > 0;
-      }),
-    ),
-  );
-}
-
-export function pinAgent(
-  db: MemberDatabase,
-  agentId: string,
-  pinned: boolean,
-  position?: string,
-): AgentStoreEffect<Option.Option<Agent>> {
-  return Effect.map(pinAgentCommitted(db, agentId, pinned, position), Option.map(agentOf));
+): AgentStoreEffect<void> {
+  return unarchiveIfStamped({ userId, agentId, archivedAt });
 }
 
 export function pinAgentCommitted(
@@ -3837,50 +3790,23 @@ export function readRunnerTokenConversation(
   });
 }
 
-function endedAtOf(
-  newest: Option.Option<{ readonly status: string; readonly settledAt: Date | null }>,
-): Date | null {
-  const ended = Option.filter(newest, (turn) =>
-    TURN_TERMINAL.some((status) => status === turn.status),
-  );
-
-  return Option.isSome(ended) ? (ended.value.settledAt ?? new Date(0)) : null;
-}
-
 export interface NativeRunStanding {
   readonly conversationId: string;
-  readonly userId: string;
-  readonly endedAt: Date | null;
+  readonly ended: boolean;
 }
 
 export function readNativeRunStanding(
   agentId: string,
 ): AgentStoreEffect<Option.Option<NativeRunStanding>> {
-  return Effect.map(readNativeRunStandings([agentId]), (standings) =>
-    Option.fromUndefinedOr(standings.get(agentId)),
-  );
-}
-
-function readNativeRunStandings(
-  agentIds: readonly string[],
-): AgentStoreEffect<ReadonlyMap<string, NativeRunStanding>> {
   return Effect.gen(function* () {
-    const ids = agentIds.filter(isUuid);
+    const found = isUuid(agentId) ? yield* findNativeAgentConversation(agentId) : Option.none();
 
-    if (ids.length === 0) return new Map();
-    const found = yield* findNativeAgentConversations({ agentIds: ids });
-    const newest = yield* latestTurnsOfReached(found.map((row) => row.conversationId));
+    if (Option.isNone(found)) return Option.none();
+    const { conversationId } = found.value;
+    const newest = yield* latestTurnOfReached(conversationId);
+    const ended = TURN_TERMINAL.some((status) => status === newest?.status);
 
-    return new Map(
-      found.map(({ agentId, conversationId, userId }): [string, NativeRunStanding] => [
-        agentId,
-        {
-          conversationId,
-          userId,
-          endedAt: endedAtOf(Option.fromUndefinedOr(newest.get(conversationId))),
-        },
-      ]),
-    );
+    return Option.some({ conversationId, ended });
   });
 }
 
@@ -4277,44 +4203,6 @@ export function delegationTitlesOf(
     userId: parent.userId,
     parentConversationId: parent.conversationId,
   });
-}
-
-const findUntitledDelegations = SqlSchema.findAll({
-  Request: Schema.Struct({
-    userId: Schema.String,
-    parentConversationId: Schema.String,
-    since: Schema.Date,
-  }),
-  Result: Schema.Struct({ childConversationId: Schema.String }),
-  execute: ({ userId, parentConversationId, since }) =>
-    Database.use((db) =>
-      db
-        .select({ childConversationId: agentDelegationTable.childConversationId })
-        .from(agentDelegationTable)
-        .innerJoin(conversations, eq(conversations.id, agentDelegationTable.childConversationId))
-        .where(
-          and(
-            eq(conversations.userId, userId),
-            eq(conversations.parentConversationId, parentConversationId),
-            isNull(conversations.title),
-            gt(conversations.createdAt, since),
-          ),
-        ),
-    ),
-});
-
-export function untitledDelegationsSince(
-  parent: ConversationTarget,
-  since: Date,
-): AgentStoreEffect<ReadonlySet<string>> {
-  return Effect.map(
-    findUntitledDelegations({
-      userId: parent.userId,
-      parentConversationId: parent.conversationId,
-      since,
-    }),
-    (rows) => new Set(rows.map((row) => row.childConversationId)),
-  );
 }
 
 export const RUNNING_TURN_STATUSES: ReadonlySet<string> = new Set(TURN_UNFINISHED);

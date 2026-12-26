@@ -40,6 +40,7 @@ import {
   closedToSome,
   fromMessageSchema,
   type ListedAgent,
+  listedAgentSchema,
   MANAGER_ROLE,
   managerNoticeSchema,
   NATIVE_AGENT_RUNTIMES,
@@ -159,7 +160,8 @@ const agentLiveRowSchema = EffectSchema.Struct({
     literalsReadingUnknown(Object.values(AGENT_KIND), AGENT_KIND.CODER),
   ),
   brief: literalsReadingUnknown(Object.values(AGENT_BRIEF), AGENT_BRIEF.PROMPT),
-  repository: EffectSchema.NullOr(EffectSchema.String),
+  repository: listedAgentSchema.fields.repository,
+  repositories: listedAgentSchema.fields.repositories,
   sandboxVcpus: EffectSchema.optionalKey(countedNumber),
   starterId: EffectSchema.String,
   starterName: EffectSchema.NullOr(EffectSchema.String),
@@ -790,6 +792,7 @@ export function listedAgentOf(
     ...(row.markedUnread === true ? { markedUnread: true as const } : undefined),
     workspaceId: row.workspaceId,
     repository: row.repository,
+    ...(row.repositories === undefined ? undefined : { repositories: row.repositories }),
     ...(settledAt === null ? undefined : { settledAt }),
     ...(row.messagedAt === undefined || row.messagedAt === null
       ? undefined

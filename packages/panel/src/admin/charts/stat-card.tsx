@@ -356,7 +356,7 @@ export function AdminSection({
   title?: React.ReactNode;
   caption?: React.ReactNode;
   action?: React.ReactNode;
-  anchor?: string | undefined;
+  anchor?: Readonly<Record<string, string>> | undefined;
   children: React.ReactNode;
 }): React.JSX.Element {
   return (

@@ -1,8 +1,13 @@
 import { and, asc, eq, sql } from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
 import { Effect, Redacted, Result, Schema } from "effect";
-import { SqlClient, SqlSchema } from "effect/sql";
-import { Database, type DatabaseServices, type StoreFailure } from "../core/query.js";
+import { SqlSchema } from "effect/sql";
+import {
+  Database,
+  type DatabaseServices,
+  inTransaction,
+  type StoreFailure,
+} from "../core/query.js";
 import { findRows, type RowOf } from "../core/rows.js";
 import type { ManagedWorkspaceDatabase, MemberDatabase } from "../core/scoped-db.js";
 import { user } from "../schemas/auth.js";
@@ -193,21 +198,19 @@ export function setWorkspaceVariables(
   secret: boolean | undefined,
   now: Date,
 ): EnvironmentEffect<void> {
-  return Effect.flatMap(SqlClient.SqlClient, (client) =>
-    client.withTransaction(
-      Effect.forEach(
-        variables,
-        ({ name, sealed }) =>
-          upsertRow({
-            organizationId: db.workspace.id,
-            name,
-            ...sealed,
-            secret,
-            by: db.userId,
-            now,
-          }),
-        { discard: true },
-      ),
+  return inTransaction(
+    Effect.forEach(
+      variables,
+      ({ name, sealed }) =>
+        upsertRow({
+          organizationId: db.workspace.id,
+          name,
+          ...sealed,
+          secret,
+          by: db.userId,
+          now,
+        }),
+      { discard: true },
     ),
   );
 }
@@ -285,9 +288,3 @@ export const openWorkspaceEnvironmentNamingSecrets = /* @__PURE__ */ Effect.fnUn
 
   return { environment, secrets, unopened };
 });
-
-export const openWorkspaceEnvironment = (ring: KeyRing, organizationId: string) =>
-  Effect.map(
-    openWorkspaceEnvironmentNamingSecrets(ring, organizationId),
-    (opened) => opened.environment,
-  );

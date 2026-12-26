@@ -5,10 +5,6 @@ export const COMPOSER_DRAFT_PLACE = {
   INBOX: "inbox",
 } as const;
 
-export const COMPOSER_DRAFT_BOUNDS = {
-  MAX_PLACE_KEY_CHARS: 256,
-} as const;
-
 const agentDraftPlaceSchema = EffectSchema.Struct({
   kind: EffectSchema.Literal(COMPOSER_DRAFT_PLACE.AGENT),
   taskId: EffectSchema.NullOr(EffectSchema.String),

@@ -9,7 +9,7 @@ import { liveRowsInSlices } from "@repo/features/live-read";
 import { type TaskSummary, taskSummarySchema } from "@repo/features/task-wire";
 import { failureKind, reportUnexpected } from "@repo/runtime/effect";
 import { type EntityPool, type HeldRows, rowOf } from "@repo/sync";
-import { createLiveQueryCollection, inArray } from "@tanstack/db";
+import { inArray, queryOnce } from "@tanstack/db";
 import { Effect, Option, Schema, type Scope } from "effect";
 import type { SettledPins } from "./account-items-follow.js";
 import type { AppInboxItems, AppInboxRead } from "./app-state.js";
@@ -41,7 +41,7 @@ import {
   type TxWait,
 } from "./live-follow.js";
 
-const KEPT_HOLDERS = 250;
+export const KEPT_HOLDERS = 250;
 
 export const ACCOUNT_ITEMS_PAGES: PagedRows<AccountInboxItemsLiveRows> = {
   keysOf: (rows) => [...rows.stamps, ...rows.items].map((row) => row.id),
@@ -53,9 +53,9 @@ export const ACCOUNT_ITEMS_PAGES: PagedRows<AccountInboxItemsLiveRows> = {
   }),
 };
 
-const NO_ITEMS: AppInboxItems = { [INBOX_SCOPE_KIND.TASK]: {} };
+export const NO_ITEMS: AppInboxItems = { [INBOX_SCOPE_KIND.TASK]: {} };
 
-const INBOX_ITEMS_ROWS = liveRowsInSlices(INBOX_ITEMS_READ);
+export const INBOX_ITEMS_ROWS = liveRowsInSlices(INBOX_ITEMS_READ);
 
 const storedCursorSchema = Schema.Struct({
   at: Schema.optionalKey(Schema.String),
@@ -67,7 +67,7 @@ type StoredCursor = typeof storedCursorSchema.Type;
 
 const decodeCursor = Schema.decodeUnknownOption(storedCursorSchema);
 
-const decodeHolder = Schema.decodeUnknownOption(taskSummarySchema);
+export const decodeHolder = Schema.decodeUnknownOption(taskSummarySchema);
 
 interface Holders {
   readonly summaries: ReadonlyMap<string, TaskSummary>;
@@ -183,21 +183,11 @@ function droppedThreads(
 ): Effect.Effect<readonly PlacedInboxItem[]> {
   return Effect.flatMap(pool.collection(INBOX_THREAD), (collection) =>
     Effect.promise(async () => {
-      const kept = createLiveQueryCollection({
-        query: (q) => q.from({ thread: collection }),
-        startSync: true,
-        gcTime: 0,
-      });
+      const kept = await queryOnce((q) => q.from({ thread: collection }));
 
-      try {
-        await kept.preload();
-
-        return kept.toArray.flatMap((row) =>
-          live.has(row.id) ? [] : [placedItem(threadItemOf(row), row.taskId)],
-        );
-      } finally {
-        await kept.cleanup();
-      }
+      return kept.flatMap((row) =>
+        live.has(row.id) ? [] : [placedItem(threadItemOf(row), row.taskId)],
+      );
     }),
   );
 }
@@ -210,23 +200,14 @@ function threadMessageIds(
 
   return Effect.flatMap(pool.collection(INBOX_MESSAGE), (collection) =>
     Effect.promise(async () => {
-      const kept = createLiveQueryCollection({
-        query: (q) =>
-          q
-            .from({ message: collection })
-            .where(({ message }) => inArray(message.threadId, [...threadIds]))
-            .select(({ message }) => ({ id: message.id })),
-        startSync: true,
-        gcTime: 0,
-      });
+      const kept = await queryOnce((q) =>
+        q
+          .from({ message: collection })
+          .where(({ message }) => inArray(message.threadId, [...threadIds]))
+          .select(({ message }) => ({ id: message.id })),
+      );
 
-      try {
-        await kept.preload();
-
-        return new Set(kept.toArray.map((row) => row.id));
-      } finally {
-        await kept.cleanup();
-      }
+      return new Set(kept.map((row) => row.id));
     }),
   );
 }
@@ -239,31 +220,23 @@ function keptThreads(
 
   return Effect.flatMap(pool.collection(INBOX_MESSAGE), (collection) =>
     Effect.promise(async () => {
-      const kept = createLiveQueryCollection({
-        query: (q) =>
-          q
-            .from({ message: collection })
-            .where(({ message }) => inArray(message.threadId, [...threadIds])),
-        startSync: true,
-        gcTime: 0,
-      });
+      const kept = await queryOnce((q) =>
+        q
+          .from({ message: collection })
+          .where(({ message }) => inArray(message.threadId, [...threadIds])),
+      );
 
-      try {
-        await kept.preload();
-        const threads = new Map<string, ThreadMessage[]>();
+      const threads = new Map<string, ThreadMessage[]>();
 
-        for (const stored of kept.toArray) {
-          const row = rowOf<ThreadMessage, object>(stored);
-          const thread = threads.get(row.threadId);
+      for (const stored of kept) {
+        const row = rowOf<ThreadMessage, object>(stored);
+        const thread = threads.get(row.threadId);
 
-          if (thread === undefined) threads.set(row.threadId, [row]);
-          else thread.push(row);
-        }
-
-        return new Map([...threads].map(([id, rows]) => [id, threadOfRows(rows)] as const));
-      } finally {
-        await kept.cleanup();
+        if (thread === undefined) threads.set(row.threadId, [row]);
+        else thread.push(row);
       }
+
+      return new Map([...threads].map(([id, rows]) => [id, threadOfRows(rows)] as const));
     }),
   );
 }
@@ -383,12 +356,12 @@ export function followStoredItems(
           : yield* goneThreads(pool, standing.gone);
 
         if (whole) {
-          yield* messages.answer([...earlier.messages, ...carried]);
           yield* wordsWritten(follow.words.replaced([...earlier.words, ...said]));
+          yield* messages.answer([...earlier.messages, ...carried]);
         } else {
           const gone = yield* movedMessages(pool, keys, carried, standing.gone);
-          yield* messages.answer(carried, { gone });
           yield* wordsWritten(follow.words.rewritten([...keys, ...standing.gone], said));
+          yield* messages.answer(carried, { gone });
         }
 
         yield* whole

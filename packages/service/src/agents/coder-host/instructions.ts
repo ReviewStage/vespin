@@ -1,7 +1,7 @@
 import { SHARED_FILES_DIRECTORY } from "@repo/agent-runner/pins";
 import { type Harness, RUNNER_HARNESS } from "@repo/agent-runner/protocol";
 import { type AgentRepositoryEntry, besideOwn } from "@repo/database/models/agent-repositories";
-import { type Agent, agentBriefOf } from "@repo/database/models/agent-store";
+import { type Agent, agentBriefOf, worksAcrossWorkspace } from "@repo/database/models/agent-store";
 import { AGENT_TOOL, TOOL_GATEWAY } from "@repo/features/agent-tools";
 import {
   AGENT_BRIEF,
@@ -37,6 +37,7 @@ import {
   copyFailedMarkOf,
   ownFolderOf,
   repositoryFolderOf,
+  workspaceRootOf,
 } from "../repository-folder.js";
 import { REPOSITORY_SANDBOX_CONTRACT } from "../repository-sandbox-contract.js";
 import { offers } from "../tool-catalog/catalog.js";
@@ -160,14 +161,60 @@ interface PlacedRepository {
   readonly baseBranch: string | null;
 }
 
+const READS_GUIDE =
+  "read its `AGENTS.md` or `CLAUDE.md` before you work in it, since neither is loaded for you";
+
+const NAMED_BRANCH =
+  "the branch named for that repository above, or its default branch where none is named";
+
+const namesBranch = (repositories: readonly PlacedRepository[]) =>
+  repositories.some((each) => each.baseBranch !== null);
+
+function acrossLines(
+  machine: CoderMachine,
+  root: string | null,
+  repositories: readonly PlacedRepository[],
+  shell: string,
+): readonly string[] {
+  const { cwd } = machine;
+  const from = namesBranch(repositories) ? NAMED_BRANCH : "that repository's default branch";
+  const cuts = `Cut your branch from ${from}, and open your pull request against it.`;
+
+  if (root === null) {
+    return [
+      `Your folder is \`${cwd}\`; ${shell} starts there. It holds none of your workspace's repositories: clone each one you work in there, on this machine's own GitHub sign-in. ${cuts}`,
+    ];
+  }
+
+  const named = repositories.map(
+    (each) =>
+      `\`${each.repository}\` at \`${each.folder}\`${each.baseBranch === null ? "" : ` on \`${each.baseBranch}\``}`,
+  );
+
+  return [
+    ...(named.length === 0
+      ? []
+      : [
+          `You work across every GitHub repository your workspace connects: ${andList(named)}. None is yours above the others: work in whichever the task is about.`,
+        ]),
+    cwd === root
+      ? `${shell} starts in \`${cwd}\`, which is no repository itself: run \`git\` and \`gh\` in a repository's own folder, and ${READS_GUIDE}. ${cuts}`
+      : `${shell} starts in \`${cwd}\`. ${cuts}`,
+    machine.local ? macRepositoriesLine(root) : WORKSPACE_REPOSITORIES_LINE,
+  ];
+}
+
 function repositoryLines(
   machine: CoderMachine,
   repository: string | null,
   extras: readonly PlacedRepository[],
+  across: string | null | undefined,
   branch: string,
   shell: string,
 ): readonly string[] {
   const { cwd, checkoutPath } = machine;
+
+  if (across !== undefined) return acrossLines(machine, across, extras, shell);
 
   if (repository === null) {
     return [`You work in no repository. Your folder is \`${cwd}\`; ${shell} starts there.`];
@@ -185,7 +232,7 @@ function repositoryLines(
   return [
     `${own}.`,
     ...others,
-    `${shell} starts in \`${cwd}\`, which is no repository itself: run \`git\` and \`gh\` in a repository's own folder, and read its \`AGENTS.md\` or \`CLAUDE.md\` before you work in it, since neither is loaded for you. In a repository other than \`${repository}\`, cut your branch from the branch named for it above, or its default branch where none is named, and open your pull request against that.`,
+    `${shell} starts in \`${cwd}\`, which is no repository itself: run \`git\` and \`gh\` in a repository's own folder, and ${READS_GUIDE}. In a repository other than \`${repository}\`, cut your branch from the branch named for it above, or its default branch where none is named, and open your pull request against that.`,
     machine.local ? macRepositoriesLine(cwd) : WORKSPACE_REPOSITORIES_LINE,
   ];
 }
@@ -294,11 +341,17 @@ function publishLines(
   posts: boolean,
   workingStyle: WorkingStyle | undefined,
   branchSlug: string,
+  branchPerRepository: boolean,
 ): string[] {
-  const from = startBranch === null ? "the default branch" : `\`${startBranch}\``;
+  const from = branchPerRepository
+    ? NAMED_BRANCH
+    : startBranch === null
+      ? "the default branch"
+      : `\`${startBranch}\``;
 
-  const base =
-    startBranch === null
+  const base = branchPerRepository
+    ? ` with \`base\` naming ${NAMED_BRANCH}, and \`draft: false\``
+    : startBranch === null
       ? " with `base` naming the default branch, which `gh api repos/{owner}/{repo} --jq .default_branch` answers, and `draft: false`"
       : ` with \`base: "${startBranch}"\` and \`draft: false\``;
 
@@ -331,14 +384,17 @@ function namingLines(
   ownTask: OwnTask | undefined,
   workspace: string,
   posts: boolean,
+  across: boolean,
 ): string[] {
   const home = `${LINK_ORIGIN}/${workspace}`;
   const item = posts ? " `/inbox/<item-id>`," : "";
 
+  const fileIn = repository ?? (across ? "<owner>/<name>" : null);
+
   const file =
-    repository === null
+    fileIn === null
       ? ""
-      : ` a file \`[@store.ts](https://github.com/${repository}/blob/HEAD/<path>)\`,`;
+      : ` a file \`[@store.ts](https://github.com/${fileIn}/blob/HEAD/<path>)\`,`;
 
   const pullRequest = `a pull request \`[@#42 Fix the refresh](https://github.com/${repository ?? EXAMPLE_REPOSITORY}/pull/42)\``;
 
@@ -397,6 +453,7 @@ interface CoderInstructionsInput {
   readonly harness?: Harness;
   readonly machine?: CoderMachine;
   readonly extras?: readonly PlacedRepository[];
+  readonly across?: string | null | undefined;
   readonly workspace?: string | undefined;
   readonly wakesOff?: readonly GitHubWake[] | undefined;
   readonly workingStyle?: WorkingStyle;
@@ -415,6 +472,7 @@ export function coderInstructions(input: CoderInstructionsInput): string {
     harness = RUNNER_HARNESS.CLAUDE_CODE,
     machine = SANDBOX_MACHINE,
     extras = [],
+    across,
     workspace = EXAMPLE_WORKSPACE,
     wakesOff = [],
     workingStyle = WORKING_STYLE_DEFAULT,
@@ -422,7 +480,8 @@ export function coderInstructions(input: CoderInstructionsInput): string {
 
   const describes = ownTask !== undefined && offers(standing, EDIT_DESCRIPTION_TOOL.name);
   const chats = offers(standing, AGENT_TOOL.SEND_TO_USER);
-  const publishes = !chats && repository !== null && offers(standing, AGENT_TOOL.OPEN_PULL_REQUEST);
+  const works = repository !== null || across !== undefined;
+  const publishes = !chats && works && offers(standing, AGENT_TOOL.OPEN_PULL_REQUEST);
   const posts = offers(standing, INBOX_TOOLS.POST.name);
   const asks = chats && asksInChat(standing);
   const showsPages = offers(standing, AGENT_TOOL.SHOW_PAGE);
@@ -441,12 +500,12 @@ export function coderInstructions(input: CoderInstructionsInput): string {
       : [
           `You are working inside ${PRODUCT_NAME}, where the developer works through a task with coding agents. Your job is to ${BRIEF_JOB[brief]}.`,
         ]),
-    ...repositoryLines(machine, repository, extras, branch, shell),
+    ...repositoryLines(machine, repository, extras, across, branch, shell),
     ownLine(ownTask, own, repository, startBranch, workspace, chats),
-    ...machineLines(machine, repository !== null),
+    ...machineLines(machine, works),
     ...checkoutCopyLines(machine, repository, startBranch),
     ...(posts && !chats ? [UNCLEAR_LINE] : []),
-    ...(privateSide ? privateLines(repository !== null) : []),
+    ...(privateSide ? privateLines(works) : []),
     ...(publishes
       ? publishLines(
           authorship,
@@ -456,6 +515,7 @@ export function coderInstructions(input: CoderInstructionsInput): string {
           posts && !chats,
           chats ? undefined : workingStyle,
           privateSide ? `update-${own.id.slice(0, 8)}` : "<slug>",
+          across !== undefined && namesBranch(extras),
         )
       : []),
     ...(showsPages
@@ -491,7 +551,7 @@ export function coderInstructions(input: CoderInstructionsInput): string {
           closed: !memberToken && wakesOff.includes(GITHUB_WAKE.CLOSED),
           dequeued: !memberToken && wakesOff.includes(GITHUB_WAKE.DEQUEUED),
         })),
-    ...namingLines(repository, ownTask, workspace, posts || asks),
+    ...namingLines(repository, ownTask, workspace, posts || asks, across !== undefined),
   ];
 
   return lines.join("\n");
@@ -639,17 +699,19 @@ export function agentCoderInstructions(agent: Agent, context: AgentInstructionsC
   return rules === undefined ? told : `${told}\n\n${rules}`;
 }
 
-function extraFolderOf(
+function rootOf(
   agent: Agent,
   place: AgentInstructionsContext["place"],
-  repository: string,
-): string | undefined {
-  if (runsInSandbox(agent)) return repositoryFolderOf(agent, repository);
+  repositories: readonly AgentRepositoryEntry[],
+): string | null {
+  if (runsInSandbox(agent)) return REPOSITORY_SANDBOX_CONTRACT.PATH.WORKSPACE;
 
-  if (place === undefined || agent.cwd === null || agent.repository === null) return undefined;
-  const folder = place.checkoutPath.slice(0, -`/${agent.repository}`.length);
+  if (place === undefined || agent.cwd === null) return null;
 
-  return deviceAgentRepositoryPath(folder, repository);
+  return workspaceRootOf(
+    place.checkoutPath,
+    agent.repository === null ? repositories.map((each) => each.repository) : [agent.repository],
+  );
 }
 
 function agentRoleInstructions(agent: Agent, context: AgentInstructionsContext): string {
@@ -670,6 +732,8 @@ function agentRoleInstructions(agent: Agent, context: AgentInstructionsContext):
         };
 
   const workingStyle = context.workingStyle ?? WORKING_STYLE_DEFAULT;
+  const repositories = context.repositories ?? [];
+  const root = rootOf(agent, context.place, repositories);
 
   const coder = coderInstructions({
     repository: agent.kind === AGENT_KIND.MANAGER ? null : agent.repository,
@@ -693,13 +757,20 @@ function agentRoleInstructions(agent: Agent, context: AgentInstructionsContext):
       checkoutPath: context.place?.checkoutPath ?? ownFolderOf(agent),
       sharedFiles: context.place?.sharedFiles ?? SANDBOX_MACHINE.sharedFiles,
     },
-    extras: besideOwn(agent.repository, context.repositories ?? []).flatMap((each) => {
-      const folder = extraFolderOf(agent, context.place, each.repository);
-
-      return folder === undefined
+    across: worksAcrossWorkspace(agent) ? root : undefined,
+    extras: besideOwn(agent.repository, repositories).flatMap((each) =>
+      root === null
         ? []
-        : [{ repository: each.repository, folder, baseBranch: each.baseBranch }];
-    }),
+        : [
+            {
+              repository: each.repository,
+              folder: runsInSandbox(agent)
+                ? repositoryFolderOf(agent, each.repository)
+                : deviceAgentRepositoryPath(root, each.repository),
+              baseBranch: each.baseBranch,
+            },
+          ],
+    ),
     workspace: context.workspace,
     wakesOff: context.wakesOff,
     workingStyle,

@@ -1,24 +1,20 @@
 export {
   ACTION_RESULT_STATUS,
   type ActionResult,
-  type ActionResultStatus,
   actionRefused,
   UNKNOWN_ACTION_STATUS,
-  type UnknownActionResult,
 } from "./action-result.js";
 
 export { COMMAND_PREFIX, type CommandPrefix, CommandPrefixSchema } from "./command-prefix.js";
 
 export { commitShaSchema } from "./commit-sha.js";
 
-export { countedNumber, LATEST_INSTANT } from "./counted-number.js";
+export { countedNumber } from "./counted-number.js";
 
 export { emojiSchema, MAX_EMOJI_UNITS } from "./emoji.js";
 
 export {
   GITHUB_HOST,
-  GITHUB_REPOSITORY_GRAMMAR,
-  GITHUB_REPOSITORY_MAX_CHARS,
   GITHUB_SSO_URL_PATTERN,
   githubRepositoryFullNameSchema,
   isGithubHost,
@@ -26,8 +22,6 @@ export {
   repositoryParts,
   sameRepository,
 } from "./github-repository.js";
-
-export { glyphSchema } from "./glyph.js";
 
 export { HOSTED_API_ERROR, type HostedApiError } from "./hosted-api-error.js";
 
@@ -66,12 +60,12 @@ export {
   literalsOrNullReadingUnknown,
   literalsReadingUnknown,
   optionalReadingUnknown,
-  type ReadMark,
-  type ReadSetPath,
   readingUnknownAs,
   readMark,
   strictReadSets,
 } from "./lenient-read.js";
+
+export { MCP_SERVER, WORKSPACE_MCP_SERVER_NAMES } from "./mcp-server.js";
 
 export { memberRefSchema } from "./member-ref.js";
 
@@ -104,7 +98,6 @@ export {
 
 export {
   EXCESS_KEYS,
-  type ExcessKeys,
   type JsonSchemaNode,
   SCHEMA_REFUSAL,
   type SchemaPath,
@@ -121,7 +114,6 @@ export { cutMiddle, cutText, isMiddleCut } from "./text-cut.js";
 export { boundedText, filledText, trimmedText } from "./text-schema.js";
 
 export {
-  TURN_OPEN,
   TURN_ORIGIN,
   TURN_STATUS,
   TURN_TERMINAL,
@@ -144,9 +136,7 @@ export {
   type CarryOnLineMetadata,
   type CarryOnReason,
   COMMENT_LINE_BOUNDS,
-  COMPACTION_METADATA,
   type CommentLineMetadata,
-  type CompactionMetadata,
   GITHUB_CHECK_CONCLUSION,
   GITHUB_LINE_BOUNDS,
   GITHUB_LINE_EVENT,
@@ -160,15 +150,12 @@ export {
   type MessageRole,
   MessageRoleSchema,
   OBSERVATION_SOURCE,
-  type ObservationSource,
   SLACK_LINE_BOUNDS,
   type SlackLineMetadata,
   type SpokenAskMetadata,
   START_LINE_BRIEF,
-  type StartLineMetadata,
   type StoredMessageMetadata,
   type SuggestedBy,
-  type SuggestionLineMetadata,
   THREAD_LINE_EVENT,
   type ThreadLineMetadata,
   type TypedAskMetadata,
@@ -186,8 +173,8 @@ export {
 
 export { valueKind } from "./value-kind.js";
 
-export { Viewer, viewerUserId } from "./viewer.js";
+export { Viewer } from "./viewer.js";
 
-export { chosenIdSchema, isWireUuid, WIRE_UUID_LENGTH, wireUuidSchema } from "./wire-uuid.js";
+export { isWireUuid, WIRE_UUID_LENGTH, wireUuidSchema } from "./wire-uuid.js";
 
-export { type WriteVia, writeViaSchema } from "./write-via.js";
+export type { WriteVia } from "./write-via.js";

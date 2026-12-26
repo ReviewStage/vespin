@@ -113,20 +113,6 @@ import {
   useDisclosureState,
 } from "@repo/ui";
 import {
-  ACTOR_KIND,
-  ACTOR_STATE,
-  type Actor,
-  actorName,
-  slackPersonActor,
-} from "@repo/ui/actor-model";
-import {
-  githubRedress,
-  INLINE_PICTURE,
-  inlinePictures,
-  pictureFor,
-  wholeRendering,
-} from "@repo/ui/github-html";
-import {
   AlarmClockCheckIcon,
   AlarmClockOffIcon,
   AppWindowMacIcon,
@@ -171,7 +157,6 @@ import {
   UnlinkIcon,
   WrenchIcon,
 } from "@repo/ui/icons";
-import { MANAGER_FACE_SIZE, ManagerFace } from "@repo/ui/manager-face";
 import {
   MARKDOWN_STEP,
   type MarkdownComponents,
@@ -197,6 +182,13 @@ import {
   useMemo,
   useState,
 } from "react";
+import {
+  ACTOR_KIND,
+  ACTOR_STATE,
+  type Actor,
+  actorName,
+  slackPersonActor,
+} from "../actor-model.js";
 import { ACTOR_SIZE, ActorGlyph, ActorMark, ActorRef } from "../actor-ref.js";
 import { FoldBody } from "../ai-elements/fold.js";
 import { MessageResponse } from "../ai-elements/message.js";
@@ -222,7 +214,15 @@ import {
 import { useDrawnDark } from "../drawn-dark.js";
 import { EntityGlyph } from "../entities/entity-glyph.js";
 import { FIND_DETAIL, FindDetailFolds } from "../find-in-tab.js";
+import {
+  githubRedress,
+  INLINE_PICTURE,
+  inlinePictures,
+  pictureFor,
+  wholeRendering,
+} from "../github-html.js";
 import { useThisMac } from "../machine-name.js";
+import { MANAGER_FACE_SIZE, ManagerFace } from "../manager-face/manager-face.js";
 import { OUTSIDE_GLYPH_CLASS } from "../picture-block.js";
 import { StateGlyph } from "../state-glyph.js";
 import { TextLink } from "../text-link.js";

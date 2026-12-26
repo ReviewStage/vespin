@@ -1,4 +1,3 @@
-import { openableLinkOf } from "@repo/features/link-grammar";
 import { linkAddressOf } from "./link-address.js";
 
 export interface ContextMenuProps {
@@ -57,12 +56,16 @@ interface PressedPoint {
 
 const PRESSED_AT = new WeakMap<Element, PressedPoint>();
 
-function linkInside(target: EventTarget, carrier: Element): boolean {
+function linkInside(
+  target: EventTarget,
+  carrier: Element,
+  opensLink: (href: string) => boolean,
+): boolean {
   for (let at = target instanceof Element ? target : null; at !== null && at !== carrier; ) {
     const href =
       at instanceof HTMLAnchorElement && at.hasAttribute("href") ? at.href : linkAddressOf(at);
 
-    if (href !== undefined) return openableLinkOf(href) !== undefined;
+    if (href !== undefined) return opensLink(href);
     at = at.parentElement;
   }
 
@@ -104,6 +107,7 @@ function keyed(event: React.MouseEvent): boolean {
 
 export function yieldingToInner(
   contextMenu: ContextMenuProps | undefined,
+  opensLink: (href: string) => boolean,
 ): ContextMenuProps | undefined {
   if (contextMenu === undefined) return undefined;
 
@@ -117,7 +121,8 @@ export function yieldingToInner(
 
       if (event.defaultPrevented || onSelection) return;
 
-      if (linkInside(event.target, carrier) || mediaInside(event.target, carrier)) return;
+      if (linkInside(event.target, carrier, opensLink) || mediaInside(event.target, carrier))
+        return;
       contextMenu.onContextMenu(event);
     },
     onPointerDown: (event) => {
@@ -125,7 +130,11 @@ export function yieldingToInner(
       const selected = selectedAt(event.clientX, event.clientY);
       PRESSED_AT.set(carrier, { x: event.clientX, y: event.clientY, selected });
 
-      if (selected || linkInside(event.target, carrier) || mediaInside(event.target, carrier)) {
+      if (
+        selected ||
+        linkInside(event.target, carrier, opensLink) ||
+        mediaInside(event.target, carrier)
+      ) {
         return;
       }
 

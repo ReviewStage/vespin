@@ -15,7 +15,6 @@ import {
   type DueCheckHandler,
   dueCheckMoved,
 } from "../due-checks/due-check-handler.js";
-import { type LateCatches, lateAmong } from "../maintenance/late-catch.js";
 import { ATTACHMENT_BLOB_PURGE } from "../maintenance/maintenance-bounds.js";
 import { BLOB_STORE_FAILURE, BlobStore, type BlobStoreFailure } from "./blob-store.js";
 
@@ -23,7 +22,7 @@ const isUnconfigured = (failure: BlobStoreFailure) =>
   failure.reason === BLOB_STORE_FAILURE.UNCONFIGURED;
 
 export const purgeAttachmentBlobs = /* @__PURE__ */ Effect.fn("storage/purgeAttachmentBlobs")(
-  function* (late?: LateCatches) {
+  function* () {
     const store = yield* BlobStore;
     const now = yield* Clock.currentTimeMillis;
     yield* releaseUnnamedSessionBlobs(
@@ -44,12 +43,6 @@ export const purgeAttachmentBlobs = /* @__PURE__ */ Effect.fn("storage/purgeAtta
 
       if (!deleted) break;
       yield* dropAttachmentBlobTombstones(batch);
-      late?.add(
-        lateAmong(
-          batch.map((tombstone) => Number(tombstone.version) / 1000),
-          now,
-        ),
-      );
       purged += batch.length;
     }
 

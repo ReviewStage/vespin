@@ -1,9 +1,7 @@
 import assert from "node:assert/strict";
-import { randomUUID } from "node:crypto";
 import { expect, it } from "@effect/vitest";
 import { Database } from "@repo/database/core/query";
-import { user } from "@repo/database/schemas/auth";
-import { getTestDB, openWorkspace } from "@repo/database/testing";
+import { getTestDB, openAccount, openWorkspace } from "@repo/database/testing";
 import { AGENT_PERMISSION_MODE } from "@repo/features/agent-approval-wire";
 import { LINK_OPEN } from "@repo/features/link-open";
 import { type CatalogModel, MODEL_PROVIDER } from "@repo/features/models-wire";
@@ -35,7 +33,7 @@ import { HOSTED_HTTP_STATUS } from "../http/http.js";
 import { modelCatalogOf } from "../providers/model-catalog.js";
 import { connectAgentApiKeys } from "../testing/agent-credentials.js";
 import { noHostedEnvironment } from "../testing/hosted-environment.js";
-import { hostedAnswer } from "../testing/hosted-route.js";
+import { type Answer, hostedAnswer } from "../testing/hosted-route.js";
 import { CONNECTOR_ASKED_NOTHING, integrationConnectOf } from "../testing/integration-connect.js";
 import { accountProcedures } from "./account-procedures.js";
 import { accountProcedureSeams } from "./account-seams.js";
@@ -61,18 +59,8 @@ const SOL: CatalogModel = {
 
 const ANALYTICS = recordingProductAnalytics();
 
-interface Answer {
-  readonly status: number;
-  readonly body: WireBoundaryInput;
-}
-
 const openAccounts = Effect.gen(function* () {
-  const db = yield* Database;
-  const [owner, other] = [`user-${randomUUID()}`, `user-${randomUUID()}`];
-
-  for (const id of [owner, other]) {
-    yield* db.insert(user).values({ id, name: "Test User", email: `${id}@app.test` });
-  }
+  const [owner, other] = [yield* openAccount, yield* openAccount];
 
   const bearers = new Map([
     [`Bearer ${owner}`, owner],
@@ -145,19 +133,12 @@ function partOf(answered: Answer, part: string): UnparsedWireValue {
   return body[part];
 }
 
-const RELEASED_GRADUATED = {
-  cursor: true,
-  "inbox-feed": true,
-  skills: true,
-  tips: true,
-} as const;
-
 it.layer(getTestDB())("the preferences snapshot's experiments part", (it) => {
   it.effect("answers the bearer's own account's choices and no other's", () =>
     Effect.gen(function* () {
       const { owner, other, ask } = yield* openAccounts;
       yield* ask(request(owner, { experiments: { [EXPERIMENT.SUGGESTED_REPLIES]: true } }));
-      assert.deepEqual(partOf(yield* ask(request(other)), "experiments"), RELEASED_GRADUATED);
+      assert.deepEqual(partOf(yield* ask(request(other)), "experiments"), {});
     }),
   );
 });
@@ -215,6 +196,13 @@ it.layer(getTestDB())("a default agent on a fast model", (it) => {
         );
 
       assert.deepEqual(yield* saved(home), { ...agent, model: OPUS.id });
+      const refused = yield* ask(request(owner, { workspaceId: second, agent }));
+      assert.equal(refused.status, HOSTED_HTTP_STATUS.BAD_REQUEST);
+
+      yield* connectAgentApiKeys(owner, {
+        workspaceId: second,
+        anthropicFast: FAST_ACCESS.ENABLED,
+      });
       assert.deepEqual(yield* saved(second), agent);
     }),
   );

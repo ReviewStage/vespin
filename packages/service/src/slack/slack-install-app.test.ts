@@ -1,5 +1,4 @@
 import assert from "node:assert/strict";
-import { randomUUID } from "node:crypto";
 import { it } from "@effect/vitest";
 import { Database } from "@repo/database/core/query";
 import { memberDb } from "@repo/database/core/scoped-db";
@@ -10,14 +9,7 @@ import {
   slackMemberTokenSaved,
   workspaceSlackInstallation,
 } from "@repo/database/models/slack-installation-store";
-import { user } from "@repo/database/schemas/auth";
-import {
-  getTestDB,
-  joinWorkspace,
-  leaveWorkspace,
-  openWorkspace,
-  WORKSPACE_ROLE,
-} from "@repo/database/testing";
+import { getTestDB, joinWorkspace, leaveWorkspace, WORKSPACE_ROLE } from "@repo/database/testing";
 import { HOSTED_API_ERROR, HOSTED_SERVICE_PATH } from "@repo/features";
 import {
   INTEGRATION_LANDING_STATUS,
@@ -36,6 +28,7 @@ import type { WebServices } from "../runtime.js";
 import { sessionOfBearer, signedInHeaders } from "../testing/bearer-session.js";
 import { hostedFetchAsClient } from "../testing/hosted-client.js";
 import { noHostedEnvironment } from "../testing/hosted-environment.js";
+import { installTeam } from "../testing/install-harness.js";
 import { SlackApp, type SlackAppSettings, slackAppService } from "./slack-app.js";
 import { slackBotProcedures } from "./slack-bot-procedures.js";
 import { slackInstallApp } from "./slack-install-app.js";
@@ -65,30 +58,6 @@ const OTHER_TEAM_CODE = "1111.2222.eeee";
 const MEMBER_TOKEN = "xoxp-test-token";
 
 const CLIENT_BASIC = `Basic ${btoa(`${SETTINGS.clientId}:${Redacted.value(SETTINGS.clientSecret)}`)}`;
-
-const openAccount = Effect.gen(function* () {
-  const db = yield* Database;
-  const userId = `user-${randomUUID()}`;
-  yield* db.insert(user).values({ id: userId, name: "Test User", email: emailOf(userId) });
-
-  return userId;
-});
-
-function emailOf(userId: string): string {
-  return `${userId}@app.test`;
-}
-
-const team = Effect.gen(function* () {
-  const owner = yield* openAccount;
-  const admin = yield* openAccount;
-  const member = yield* openAccount;
-  const stranger = yield* openAccount;
-  const workspaceId = yield* openWorkspace(owner);
-  yield* joinWorkspace(workspaceId, admin, WORKSPACE_ROLE.ADMIN);
-  yield* joinWorkspace(workspaceId, member, WORKSPACE_ROLE.MEMBER);
-
-  return { owner, admin, member, stranger, workspaceId };
-});
 
 interface SlackCall {
   readonly method: string;
@@ -186,14 +155,9 @@ const standing = (settings: SlackAppSettings | undefined) =>
     yield* Effect.addFinalizer(() => Effect.promise(() => app.dispose()));
     const context = yield* Effect.context<never>().pipe(Effect.provide(services));
 
-    const resolveUserId = (incoming: Request) =>
-      Effect.succeed(
-        Option.fromNullishOr(incoming.headers.get("authorization")?.replace("Bearer ", "")),
-      );
-
     const procedures = hostedFetchAsClient({
-      workspaceSlackBot: slackBotProcedures({ resolveUserId }),
-      slackMemberToken: slackMemberTokenProcedures({ resolveUserId }),
+      workspaceSlackBot: slackBotProcedures({ resolveUserId: sessionOfBearer }),
+      slackMemberToken: slackMemberTokenProcedures({ resolveUserId: sessionOfBearer }),
     });
 
     // SAFETY: the install yields the database, the Slack app, and the HTTP client alone, which is all a test provides of the web runtime's services.
@@ -263,7 +227,7 @@ it.layer(getTestDB())("Add to Slack", (it) => {
       Effect.gen(function* () {
         const group = yield* standing(SETTINGS);
         const unconfigured = yield* standing(undefined);
-        const { admin, member, stranger, workspaceId } = yield* team;
+        const { admin, member, stranger, workspaceId } = yield* installTeam;
 
         const refused = yield* group.install(member, workspaceId);
         const unknown = yield* group.install(stranger, workspaceId);
@@ -281,7 +245,7 @@ it.layer(getTestDB())("Add to Slack", (it) => {
   it.effect("a state spends once, so one replayed, made up, or canceled installs nothing", () =>
     Effect.gen(function* () {
       const group = yield* standing(SETTINGS);
-      const { admin, workspaceId } = yield* team;
+      const { admin, workspaceId } = yield* installTeam;
 
       const canceled = (yield* group.install(admin, workspaceId)).state ?? assert.fail("no state");
       const cancel = yield* group.returned({ error: "access_denied", state: canceled }, admin);
@@ -301,7 +265,7 @@ it.layer(getTestDB())("Add to Slack", (it) => {
   it.effect("a browser not signed in as the admin who began the install installs nothing", () =>
     Effect.gen(function* () {
       const group = yield* standing(SETTINGS);
-      const { member, admin, workspaceId } = yield* team;
+      const { member, admin, workspaceId } = yield* installTeam;
 
       const state = (yield* group.install(admin, workspaceId)).state ?? assert.fail("no state");
       const landing = yield* group.returned({ code: CODE, state }, member);
@@ -315,7 +279,7 @@ it.layer(getTestDB())("Add to Slack", (it) => {
   it.effect("an admin who lost the role while Slack was open installs nothing", () =>
     Effect.gen(function* () {
       const group = yield* standing(SETTINGS);
-      const { admin, workspaceId } = yield* team;
+      const { admin, workspaceId } = yield* installTeam;
 
       const state = (yield* group.install(admin, workspaceId)).state ?? assert.fail("no state");
       yield* leaveWorkspace(workspaceId, admin);
@@ -331,7 +295,7 @@ it.layer(getTestDB())("Add to Slack", (it) => {
   it.effect("installing links the admin who installed to their own Slack account", () =>
     Effect.gen(function* () {
       const group = yield* standing(SETTINGS);
-      const { admin, member, workspaceId } = yield* team;
+      const { admin, member, workspaceId } = yield* installTeam;
 
       const state = (yield* group.install(admin, workspaceId)).state ?? assert.fail("no state");
       const landing = yield* group.returned({ code: CODE, state }, admin);
@@ -347,7 +311,7 @@ it.layer(getTestDB())("Add to Slack", (it) => {
     () =>
       Effect.gen(function* () {
         const group = yield* standing(SETTINGS);
-        const { owner, member, stranger, workspaceId } = yield* team;
+        const { owner, member, stranger, workspaceId } = yield* installTeam;
 
         assert.deepEqual(
           (yield* group.connect(member, workspaceId)).body,

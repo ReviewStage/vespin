@@ -76,7 +76,6 @@ function HeardSplit({ onDone }: { onDone: (what: string) => void }): React.JSX.E
       busy
       busyLabel="Starting"
       onClick={() => onDone("Started")}
-      onMainPress={() => onDone("Heard a press of Start")}
       menu={{ label: "Choose a model to start with", ...menu.trigger() }}
     >
       Start

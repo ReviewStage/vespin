@@ -1,4 +1,8 @@
-import { LINK_DESTINATION, pullRequestAddressOf } from "@repo/features/link-grammar";
+import {
+  inboxItemPlace,
+  LINK_DESTINATION,
+  pullRequestAddressOf,
+} from "@repo/features/link-grammar";
 import {
   MADE_KIND,
   MADE_LEAD_WORDS,
@@ -120,11 +124,11 @@ function MadeChip({
 
       return (
         <PlaceLinkChip
-          place={
-            thing.taskId === null
-              ? { kind: LINK_DESTINATION.INBOX_ITEM, agentId: thing.agentId, itemId: thing.itemId }
-              : { kind: LINK_DESTINATION.INBOX_ITEM, taskId: thing.taskId, itemId: thing.itemId }
-          }
+          place={inboxItemPlace({
+            itemId: thing.itemId,
+            taskId: thing.taskId,
+            agentId: thing.agentId,
+          })}
           workspace={workspace}
           fallback={thing.title}
           onOpenLink={onOpenLink}

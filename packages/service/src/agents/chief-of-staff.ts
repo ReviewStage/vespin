@@ -51,7 +51,6 @@ import { chiefOfStaffRoundArmed } from "./chief-of-staff-round-clock.js";
 import { unconnectedProviders } from "./coder-host/agent-runtime-choice.js";
 import { introduceMadeManager } from "./coder-host/manager-intro.js";
 import { NativeAgentSessions, routedSessions } from "./coder-host/runtime-sessions.js";
-import type { TypedTurn } from "./sessions/agent-sessions.js";
 
 const MAKE_RETRY = {
   TIMES: 3,
@@ -169,7 +168,9 @@ const checkInMade = /* @__PURE__ */ Effect.fnUntraced(function* (
   const timezone = yield* checkInZone(userId, now);
   const trigger = { kind: AUTOMATION_TRIGGER.SCHEDULE, cron: CHECK_IN.CRON, timezone };
 
-  const made = yield* createAutomationCommitted(userId, {
+  const db = yield* memberDb(userId);
+
+  const made = yield* createAutomationCommitted(db, {
     organizationId: workspaceId,
     repositories: [],
     name: CHECK_IN.NAME,
@@ -194,7 +195,7 @@ const checkInMade = /* @__PURE__ */ Effect.fnUntraced(function* (
         Effect.logWarning(
           `Chief of Staff's check-in paused, its schedule not kept: ${failure.code ?? "unreachable"}`,
         ),
-        updateAutomationCommitted(userId, automation.id, { enabled: false, nextRunAt: null }),
+        updateAutomationCommitted(db, automation.id, { enabled: false, nextRunAt: null }),
       ),
     ),
   );
@@ -215,7 +216,7 @@ export function chiefOfStaffEnsured(
             catchAllButInterrupt(checkInMade(membership, made.value), (cause) =>
               Effect.logWarning(`Chief of Staff's check-in not made: ${causeKind(cause)}`),
             ).pipe(Effect.andThen(chiefOfStaffRoundArmed(userId, made.value))),
-            introduceMadeManager(routedSessions<TypedTurn>(userId), made.value, userId),
+            introduceMadeManager(routedSessions(userId), made.value, userId),
           ),
     ),
     (cause) => Effect.logWarning(`Chief of Staff not made: ${causeKind(cause)}`),

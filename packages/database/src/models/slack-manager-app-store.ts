@@ -1,4 +1,4 @@
-import { AGENT_KIND, MANAGER_ROLE, type ManagerRole } from "@repo/features/agent-wire";
+import { AGENT_KIND, MANAGER_ROLE } from "@repo/features/agent-wire";
 import { and, asc, eq, exists, isNull, type SQL, sql } from "drizzle-orm";
 import { DateTime, Effect, Option, type Redacted, Result, Schema } from "effect";
 import { SqlSchema } from "effect/sql";
@@ -40,17 +40,6 @@ interface SlackManagerBot {
   readonly botUserId: string;
   readonly botId: string;
   readonly scopes: readonly string[];
-}
-
-export interface SlackManagerAppStanding {
-  readonly agentId: string;
-  readonly userId: string;
-  readonly title: string | null;
-  readonly managerRole: ManagerRole | null;
-  readonly state: SlackManagerAppState | null;
-  readonly handle: string | null;
-  readonly appId: string | null;
-  readonly teamId: string | null;
 }
 
 export interface SlackManagerApp extends SlackManagerAppOwner {
@@ -208,18 +197,22 @@ const findOfAgent = findRowOption({
     ),
 });
 
+const StandingSchema = Schema.Struct({
+  agentId: Schema.String,
+  userId: Schema.String,
+  title: Schema.NullOr(Schema.String),
+  managerRole: Schema.NullOr(Schema.Literals(Object.values(MANAGER_ROLE))),
+  state: Schema.NullOr(Schema.Literals(Object.values(SLACK_MANAGER_APP_STATE))),
+  handle: Schema.NullOr(Schema.String),
+  appId: Schema.NullOr(Schema.String),
+  teamId: Schema.NullOr(Schema.String),
+});
+
+export type SlackManagerAppStanding = typeof StandingSchema.Type;
+
 const findStandings = SqlSchema.findAll({
   Request: Schema.Struct({ userId: Schema.String, organizationId: Schema.String }),
-  Result: Schema.Struct({
-    agentId: Schema.String,
-    userId: Schema.String,
-    title: Schema.NullOr(Schema.String),
-    managerRole: Schema.NullOr(Schema.Literals(Object.values(MANAGER_ROLE))),
-    state: Schema.NullOr(Schema.Literals(Object.values(SLACK_MANAGER_APP_STATE))),
-    handle: Schema.NullOr(Schema.String),
-    appId: Schema.NullOr(Schema.String),
-    teamId: Schema.NullOr(Schema.String),
-  }),
+  Result: StandingSchema,
   execute: ({ userId, organizationId }) =>
     Database.use((db) =>
       db

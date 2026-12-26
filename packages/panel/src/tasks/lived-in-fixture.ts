@@ -35,7 +35,7 @@ import {
   OWN_TRANSCRIPT,
   RUN_PROFILE,
 } from "@repo/host/app-state";
-import type { PortActKind, PortActPayload, PortActResult } from "@repo/host/contract";
+import type { PortActCall, PortActKind, PortActPayload, PortActResult } from "@repo/host/contract";
 import {
   agentActAnswer,
   agentAppState,
@@ -447,9 +447,11 @@ export function livedInActAnswer(
 
   if (staged !== undefined) return staged;
 
-  if (kind === ACT_KIND.AGENTS_WORKSPACE_LIST) {
-    // SAFETY: the act port pairs each kind with its own payload, and the kind is a workspace list's.
-    const { words } = payload as PortActPayload<typeof ACT_KIND.AGENTS_WORKSPACE_LIST>;
+  // SAFETY: the act port pairs each kind with its own payload, so the pair is one act call.
+  const act = { kind, payload } as PortActCall;
+
+  if (act.kind === ACT_KIND.AGENTS_WORKSPACE_LIST) {
+    const { words } = act.payload;
     const sought = (words ?? "").toLowerCase();
 
     return {
@@ -461,38 +463,32 @@ export function livedInActAnswer(
     };
   }
 
-  if (kind === ACT_KIND.TASKS_SELECT) {
-    // SAFETY: a select carries the task it names (`TASKS_SELECT`'s input).
-    chosen = { taskId: (payload as PortActPayload<typeof ACT_KIND.TASKS_SELECT>).taskId };
+  if (act.kind === ACT_KIND.TASKS_SELECT) {
+    chosen = { taskId: act.payload.taskId };
     revision += 1;
     fixtureMoved();
 
     return { answer: true };
   }
 
-  if (kind === ACT_KIND.TASKS_MARK_READ) return { answer: true };
+  if (act.kind === ACT_KIND.TASKS_MARK_READ) return { answer: true };
 
-  if (kind === ACT_KIND.AGENTS_PICTURE) {
-    // SAFETY: the act port pairs each kind with its own payload, and the kind is a picture read's.
-    const { pictureId } = payload as PortActPayload<typeof ACT_KIND.AGENTS_PICTURE>;
+  if (act.kind === ACT_KIND.AGENTS_PICTURE) {
+    const { pictureId } = act.payload;
     const picture = playedPicture(pictureId);
 
     return picture === undefined ? undefined : { answer: picture };
   }
 
-  if (kind === ACT_KIND.AGENTS_INBOX_ATTACHMENT) {
-    // SAFETY: the act port pairs each kind with its own payload, and the kind is an Inbox file read's.
-    const { attachmentId } = payload as PortActPayload<typeof ACT_KIND.AGENTS_INBOX_ATTACHMENT>;
+  if (act.kind === ACT_KIND.AGENTS_INBOX_ATTACHMENT) {
+    const { attachmentId } = act.payload;
     const file = playedPicture(attachmentId);
 
     return file === undefined ? undefined : { answer: file };
   }
 
-  if (kind === ACT_KIND.AGENTS_CHAT_SEND) {
-    // SAFETY: the act port pairs each kind with its own payload, and the kind is a chat send's.
-    const { agentId, clientKey, text, threadRoot } = payload as PortActPayload<
-      typeof ACT_KIND.AGENTS_CHAT_SEND
-    >;
+  if (act.kind === ACT_KIND.AGENTS_CHAT_SEND) {
+    const { agentId, clientKey, text, threadRoot } = act.payload;
 
     const agent = LIVED_IN_AGENTS.find((each) => each.id === agentId);
 
@@ -502,7 +498,7 @@ export function livedInActAnswer(
     return { answer: { agent, messageId: clientKey } };
   }
 
-  if (kind === ACT_KIND.TASKS_CLOSE) {
+  if (act.kind === ACT_KIND.TASKS_CLOSE) {
     chosen = { taskId: undefined };
     revision += 1;
     fixtureMoved();
@@ -510,9 +506,8 @@ export function livedInActAnswer(
     return { answer: undefined };
   }
 
-  if (kind === ACT_KIND.AGENTS_INBOX_CLOSE) {
-    // SAFETY: the act port pairs each kind with its own payload, and the kind is a close's.
-    const { itemId } = payload as PortActPayload<typeof ACT_KIND.AGENTS_INBOX_CLOSE>;
+  if (act.kind === ACT_KIND.AGENTS_INBOX_CLOSE) {
+    const { itemId } = act.payload;
     const held = heldItem(itemId);
 
     return held === undefined
@@ -520,9 +515,8 @@ export function livedInActAnswer(
       : { answer: { item: settle(closedNow(held, LIVED_IN_ME_REF, Date.now())), taken: true } };
   }
 
-  if (kind === ACT_KIND.AGENTS_INBOX_ANSWER) {
-    // SAFETY: as above, the kind is an answer's.
-    const { itemId } = payload as PortActPayload<typeof ACT_KIND.AGENTS_INBOX_ANSWER>;
+  if (act.kind === ACT_KIND.AGENTS_INBOX_ANSWER) {
+    const { itemId } = act.payload;
     const held = heldItem(itemId);
 
     if (held === undefined) return undefined;
@@ -533,11 +527,8 @@ export function livedInActAnswer(
     return { answer: { item, taken: true } };
   }
 
-  if (kind === ACT_KIND.AGENTS_INBOX_MESSAGE) {
-    // SAFETY: as above, the kind is an Inbox reply's.
-    const { itemId, clientKey, text, answers, revision } = payload as PortActPayload<
-      typeof ACT_KIND.AGENTS_INBOX_MESSAGE
-    >;
+  if (act.kind === ACT_KIND.AGENTS_INBOX_MESSAGE) {
+    const { itemId, clientKey, text, answers, revision } = act.payload;
 
     const held = heldItem(itemId);
 
@@ -560,9 +551,8 @@ export function livedInActAnswer(
     return { answer: { item } };
   }
 
-  if (kind === ACT_KIND.AGENTS_INBOX_TAKE_BACK) {
-    // SAFETY: as above, the kind is a take-back's.
-    const { itemId } = payload as PortActPayload<typeof ACT_KIND.AGENTS_INBOX_TAKE_BACK>;
+  if (act.kind === ACT_KIND.AGENTS_INBOX_TAKE_BACK) {
+    const { itemId } = act.payload;
     const held = SETTLED.get(itemId);
 
     return held === undefined

@@ -2,7 +2,6 @@ export {
   DESCRIPTION_COMMENT_BOUNDS,
   type DescriptionCommentAnchors,
   descriptionCommentAnchorsSchema,
-  descriptionCommentSpanSchema,
 } from "./description-comment-anchors.js";
 
 export {
@@ -10,7 +9,6 @@ export {
   type DescriptionEditAnswer,
   type DescriptionEditConflict,
   type DescriptionEditRequest,
-  type DescriptionEditValue,
   descriptionEditAnswerSchema,
   descriptionEditConflictSchema,
   descriptionEditRequestSchema,

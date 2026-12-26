@@ -3,7 +3,7 @@ import {
   workspaceSharedWords,
   workspaceTileWords,
 } from "@repo/features/workspace-tile";
-import { APP_COMMAND, APP_SHORTCUTS } from "@repo/settings/shortcuts";
+import { APP_COMMAND, commandKeys, shortcutKeys } from "@repo/settings/shortcuts";
 import {
   CORNER_DOT_PLACE,
   CORNER_DOT_TONE,
@@ -55,7 +55,7 @@ const TitleBarSearch = memo(function TitleBarSearch({
 }): React.JSX.Element {
   return (
     <TitleSearch
-      shortcut={<Shortcut chord={APP_SHORTCUTS[APP_COMMAND.COMMAND_PALETTE].chord} />}
+      shortcut={<Shortcut keys={commandKeys(APP_COMMAND.COMMAND_PALETTE)} />}
       onPress={openPalette}
     >
       {searchWords(workspaceName)}
@@ -120,7 +120,7 @@ export const WorkspaceColumn = memo(function WorkspaceColumn({
 
             return (
               <TileColumnItem key={workspace.id}>
-                <Tooltip label={workspace.name} chord={chords[index]}>
+                <Tooltip label={workspace.name} keys={shortcutKeys(chords[index])}>
                   <WorkspaceTilePress
                     label={workspaceTileWords(workspace.name, shared, count)}
                     current={workspace.id === listed}

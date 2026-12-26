@@ -36,6 +36,7 @@ import {
 import { LINK_DESTINATION, linkOf } from "@repo/features/link-grammar";
 import { PRODUCT_NAME } from "@repo/features/product-name";
 import { SETUP_CARD_WORDS, setupAskCard, setupThreadCard } from "@repo/features/setup-card-model";
+import { escapeHtmlText } from "@repo/features/text-escape";
 import { settingPlaceOf } from "@repo/settings/setting-tiers";
 import { settingsViewNamed } from "@repo/settings/settings-views";
 import { and, desc, eq, sql } from "drizzle-orm";
@@ -123,10 +124,6 @@ export interface SlackPresser {
 export interface SlackAnswerer {
   readonly userId: string;
   readonly heardFrom: HeardFrom | undefined;
-}
-
-export interface ChatAsk {
-  readonly item: InboxItem;
 }
 
 export interface ChatAskPlace {
@@ -420,7 +417,7 @@ function askControls(
         text: {
           type: "mrkdwn",
           text: slackClipped(
-            words === undefined ? head : `${head}\n${slackLiteral(words)}`,
+            words === undefined ? head : `${head}\n${escapeHtmlText(words)}`,
             DETAIL_CHARS,
           ),
         },
@@ -461,7 +458,7 @@ function askControls(
   };
 }
 
-const findItemPlace = SqlSchema.findOneOption({
+export const itemWorkspace = SqlSchema.findOneOption({
   Request: Schema.String,
   Result: Schema.Struct({ agentId: Schema.String, organizationId: Schema.String }),
   execute: (itemId) =>
@@ -472,16 +469,6 @@ const findItemPlace = SqlSchema.findOneOption({
         .where(eq(inboxItem.id, itemId)),
     ),
 });
-
-export function itemWorkspace(
-  itemId: string,
-): Effect.Effect<
-  Option.Option<{ readonly agentId: string; readonly organizationId: string }>,
-  StoreFailure,
-  DatabaseServices
-> {
-  return findItemPlace(itemId);
-}
 
 const findOpenChatAskInThread = SqlSchema.findOneOption({
   Request: Schema.Struct({
@@ -537,12 +524,8 @@ function teammateHeard(teammate: NonNullable<SlackPresser["teammate"]>): HeardFr
   };
 }
 
-function slackLiteral(text: string): string {
-  return text.replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;");
-}
-
 function slackMrkdwnLiteral(text: string): string {
-  return slackLiteral(text).replace(MRKDWN_MARKUP, (mark) => `${ZERO_WIDTH}${mark}${ZERO_WIDTH}`);
+  return escapeHtmlText(text).replace(MRKDWN_MARKUP, (mark) => `${ZERO_WIDTH}${mark}${ZERO_WIDTH}`);
 }
 
 function mrkdwnSection(text: string): SlackBlock {
@@ -588,7 +571,7 @@ function detailOf(detail: string | undefined): string | undefined {
 
 function contextBlock(line: string | undefined, link: string | undefined): readonly SlackBlock[] {
   const opener = link === undefined ? [] : [`<${link}|Open in ${PRODUCT_NAME}>`];
-  const parts = [...(line === undefined ? [] : [slackLiteral(line)]), ...opener];
+  const parts = [...(line === undefined ? [] : [escapeHtmlText(line)]), ...opener];
 
   return parts.length === 0
     ? []
@@ -755,19 +738,11 @@ export function openChatAskInSlackThread(
 export function chatAskOf(
   manager: { readonly userId: string; readonly id: string },
   messageId: string,
-): Effect.Effect<Option.Option<ChatAsk>, StoreFailure, DatabaseServices> {
-  return Effect.gen(function* () {
-    const found = yield* agentInboxItemOfKey(
-      { userId: manager.userId, agentId: manager.id },
-      messageId,
-    );
-
-    const asked = Option.isSome(found) ? askMessageOf(found.value) : undefined;
-
-    if (Option.isNone(found) || asked === undefined) return Option.none();
-
-    return Option.some({ item: found.value });
-  });
+): Effect.Effect<Option.Option<InboxItem>, StoreFailure, DatabaseServices> {
+  return Effect.map(
+    agentInboxItemOfKey({ userId: manager.userId, agentId: manager.id }, messageId),
+    Option.filter((item) => askMessageOf(item) !== undefined),
+  );
 }
 
 export function chatAskSettled(
@@ -776,20 +751,18 @@ export function chatAskSettled(
 ): Effect.Effect<boolean, StoreFailure, DatabaseServices> {
   return Effect.map(
     chatAskOf(manager, messageId),
-    Option.exists(({ item }) => askMessageOf(item)?.ask?.status !== INBOX_ASK_STATUS.OPEN),
+    Option.exists((item) => askMessageOf(item)?.ask?.status !== INBOX_ASK_STATUS.OPEN),
   );
 }
 
-export function answeredAhead(askId: string): (chatAsk: ChatAsk) => ChatAsk {
-  return ({ item }) => ({
-    item: {
-      ...item,
-      thread: (item.thread ?? []).map((message) =>
-        message.id === askId && message.ask?.status === INBOX_ASK_STATUS.OPEN
-          ? { ...message, ask: { ...message.ask, status: INBOX_ASK_STATUS.ANSWERED } }
-          : message,
-      ),
-    },
+export function answeredAhead(askId: string): (item: InboxItem) => InboxItem {
+  return (item) => ({
+    ...item,
+    thread: (item.thread ?? []).map((message) =>
+      message.id === askId && message.ask?.status === INBOX_ASK_STATUS.OPEN
+        ? { ...message, ask: { ...message.ask, status: INBOX_ASK_STATUS.ANSWERED } }
+        : message,
+    ),
   });
 }
 
@@ -803,8 +776,7 @@ function answeredLine(item: InboxItem): string {
   return setupAskCard(setup.ask, setup.reply).title;
 }
 
-export function chatAskBlocks(chatAsk: ChatAsk, place: ChatAskPlace): readonly SlackBlock[] {
-  const { item } = chatAsk;
+export function chatAskBlocks(item: InboxItem, place: ChatAskPlace): readonly SlackBlock[] {
   const { link, workspace } = place;
   const asked = askMessageOf(item);
 

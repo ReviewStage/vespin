@@ -1,18 +1,17 @@
-import { randomUUID } from "node:crypto";
 import { it } from "@effect/vitest";
 import { Database } from "@repo/database/core/query";
-import { user } from "@repo/database/schemas/auth";
-import { getTestDB, openAgentOnOwnTask, openWorkspace } from "@repo/database/testing";
+import { getTestDB, openAccount, openAgentOnOwnTask, openWorkspace } from "@repo/database/testing";
 import { MODEL_PROVIDER, modelsAnswerSchema } from "@repo/features/models-wire";
 import { PROVIDER_KEY_PROVIDER } from "@repo/features/provider-key-wire";
 import { unparsedWire } from "@repo/wire";
 import { readEither } from "@repo/wire/effect";
-import { Clock, Effect, Layer, Option, Result } from "effect";
+import { Clock, Effect, Layer, Result } from "effect";
 import { SqlClient } from "effect/sql";
 import { expect } from "vitest";
 import { HostedEnvironment } from "../environment.js";
 import { modelCatalogOf, type OfferedModel } from "../providers/model-catalog.js";
 import { AGENT_KEY_RING, connectAgentApiKeys } from "../testing/agent-credentials.js";
+import { sessionOfBearer } from "../testing/bearer-session.js";
 import { hostedAnswer } from "../testing/hosted-route.js";
 import { RIG_ENVIRONMENT } from "../testing/runner-rig.js";
 import { modelsProcedures } from "./models-procedures.js";
@@ -46,11 +45,7 @@ it.layer(getTestDB())("the models route", (it) => {
     () =>
       Effect.gen(function* () {
         const db = yield* Database;
-        const [owner, outsider] = [`user-${randomUUID()}`, `user-${randomUUID()}`];
-
-        for (const id of [owner, outsider]) {
-          yield* db.insert(user).values({ id, name: "Test User", email: `${id}@app.test` });
-        }
+        const [owner, outsider] = [yield* openAccount, yield* openAccount];
 
         const keyed = yield* openWorkspace(owner);
         yield* connectAgentApiKeys(owner, { providers: [PROVIDER_KEY_PROVIDER.ANTHROPIC] });
@@ -59,12 +54,7 @@ it.layer(getTestDB())("the models route", (it) => {
         yield* openWorkspace(outsider);
 
         const procedures = modelsProcedures({
-          resolveUserId: (incoming) =>
-            Effect.succeed(
-              Option.fromNullishOr(
-                incoming.headers.get("authorization")?.replace("Bearer ", "") ?? undefined,
-              ),
-            ),
+          resolveUserId: sessionOfBearer,
         });
 
         const services = Layer.mergeAll(

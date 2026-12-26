@@ -18,6 +18,7 @@ import {
   type KeptPublished,
   readAgentKeptPublished,
   readAgentPublished,
+  readVisibleAgentWorkspace,
   recordAgentPublishedRead,
   type WithRepository,
 } from "@repo/database/models/agent-store";
@@ -30,7 +31,6 @@ import {
   pullRequestAuthorOf,
 } from "@repo/features/agent-wire";
 import { failureKind } from "@repo/runtime/effect";
-import { sameRepository } from "@repo/wire";
 import { Clock, Data, Duration, Effect, Option, Predicate } from "effect";
 import type * as HttpClient from "effect/http/HttpClient";
 import { SqlClient } from "effect/sql";
@@ -55,7 +55,7 @@ import {
   pullRequestByNumber,
   pullRequestOfBranch,
 } from "../../github/pull-requests.js";
-import { agentMember, agentWorkspace } from "../../github/workspace-repository.js";
+import { repositoryMember } from "../../github/workspace-repository.js";
 import { CODER } from "./bounds.js";
 import { causeCarriedBy, inheritedAll, linkCause } from "./from-message.js";
 
@@ -151,30 +151,27 @@ function firstSeenEnd(
   return seen ? undefined : found.state;
 }
 
-function nothing(agent: Agent): Published {
+function unpublished(repository: string | null, branch: string | null = null): Published {
   return {
-    answer: { repository: agent.repository, branch: null, pullRequest: null },
+    answer: { repository, branch, pullRequest: null },
     stored: null,
     failedChecks: [],
     ended: undefined,
   };
 }
 
-const repositoryPullRequestReach = /* @__PURE__ */ Effect.fnUntraced(function* (
+export const repositoryPullRequestReach = /* @__PURE__ */ Effect.fnUntraced(function* (
   userId: string,
   agent: Agent,
   repository: string,
 ): Effect.fn.Return<GitHubRepositoryToken, PublishedReadFailure, PublishedServices> {
-  const workspace = yield* agentWorkspace(userId, agent);
+  const workspace = yield* readVisibleAgentWorkspace(userId, agent.id);
   const app = yield* GitHubApp;
+  const member = yield* repositoryMember(agent, repository);
 
   const reached = Option.isNone(workspace)
     ? Option.none()
-    : yield* app.repositoryPullRequestToken(
-        workspace.value,
-        repository,
-        sameRepository(repository, agent.repository) ? agentMember(agent) : undefined,
-      );
+    : yield* app.repositoryPullRequestToken(workspace.value, repository, member);
 
   if (Option.isNone(reached)) {
     return yield* new RepositoryNotReachable({ repository });
@@ -183,22 +180,19 @@ const repositoryPullRequestReach = /* @__PURE__ */ Effect.fnUntraced(function* (
   return reached.value;
 });
 
-export const agentPullRequestReach = (
-  userId: string,
-  agent: WithRepository<Agent>,
-  repository: string = agent.repository,
-) => repositoryPullRequestReach(userId, agent, repository);
+export const agentPullRequestReach = (userId: string, agent: WithRepository<Agent>) =>
+  repositoryPullRequestReach(userId, agent, agent.repository);
 
 const publishedOnGitHub = /* @__PURE__ */ Effect.fnUntraced(function* (
   userId: string,
   agent: Agent,
 ): Effect.fn.Return<Published, PublishedReadFailure, PublishedServices> {
-  if (agent.branch === null) return nothing(agent);
+  if (agent.branch === null) return unpublished(agent.repository);
 
-  if (!hasRepository(agent)) return nothing(agent);
+  if (!hasRepository(agent)) return unpublished(agent.repository);
   const reached = yield* agentPullRequestReach(userId, agent);
 
-  if (agent.branch === reached.repository.defaultBranch) return nothing(agent);
+  if (agent.branch === reached.repository.defaultBranch) return unpublished(agent.repository);
   const { bearer } = reached;
   const ofBranch = yield* pullRequestOfBranch(bearer, agent.repository, agent.branch);
 
@@ -210,14 +204,7 @@ const publishedOnGitHub = /* @__PURE__ */ Effect.fnUntraced(function* (
 
   const pushed = yield* branchStands(bearer, agent.repository, agent.branch);
 
-  return pushed
-    ? {
-        answer: { repository: agent.repository, branch: agent.branch, pullRequest: null },
-        stored: null,
-        failedChecks: [],
-        ended: undefined,
-      }
-    : nothing(agent);
+  return unpublished(agent.repository, pushed ? agent.branch : null);
 });
 
 interface LinkedRead {
@@ -402,12 +389,7 @@ const extraPublishedOnGitHub = /* @__PURE__ */ Effect.fnUntraced(function* (
   agent: Agent,
   extra: AgentRepositoryEntry & { readonly headBranch: string },
 ): Effect.fn.Return<Published, PublishedReadFailure, PublishedServices> {
-  const none: Published = {
-    answer: { repository: extra.repository, branch: null, pullRequest: null },
-    stored: null,
-    failedChecks: [],
-    ended: undefined,
-  };
+  const none = unpublished(extra.repository);
 
   const reached = yield* repositoryPullRequestReach(userId, agent, extra.repository);
 
@@ -471,11 +453,11 @@ export const agentPullRequestOfNumber = /* @__PURE__ */ Effect.fn("web/agentPull
     agent: Agent,
     number: number,
   ): Effect.fn.Return<AgentPullRequestAnswer, PublishedReadFailure, PublishedServices> {
-    if (!hasRepository(agent)) return nothing(agent).answer;
+    if (!hasRepository(agent)) return unpublished(agent.repository).answer;
     const { bearer } = yield* agentPullRequestReach(userId, agent);
     const found = yield* pullRequestOfNumber(bearer, agent.repository, number);
 
-    if (Option.isNone(found)) return nothing(agent).answer;
+    if (Option.isNone(found)) return unpublished(agent.repository).answer;
 
     return { repository: agent.repository, ...found.value };
   },

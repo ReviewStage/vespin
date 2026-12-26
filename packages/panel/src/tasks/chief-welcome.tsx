@@ -38,7 +38,7 @@ import {
   chiefStartShown,
   firstTaskAsk,
 } from "./chief-welcome-model.js";
-import { NOTICE_LOOK, useConnectAgent } from "./connect-agent-banner.js";
+import { useConnectAgent } from "./connect-agent-banner.js";
 import {
   type RepositoryMend,
   RepositoryMendDetail,
@@ -163,6 +163,8 @@ function Asks({
   );
 }
 
+const CONNECT_FIRST = "Send waits until it's connected.";
+
 function AgentStep({
   models,
   unpaid,
@@ -170,13 +172,13 @@ function AgentStep({
   models: readonly CatalogModel[];
   unpaid: ConnectFailure;
 }): React.JSX.Element {
-  const connect = useConnectAgent(models, unpaid, NOTICE_LOOK.CHAT);
+  const connect = useConnectAgent(models, unpaid);
 
   return (
     <ListRow
       leading={<EntityGlyph kind={ENTITY_KIND.AGENT} />}
       title={CHIEF_START.AGENT}
-      description={connect.line}
+      description={connect.offered.length === 1 ? CONNECT_FIRST : undefined}
       chevron
       onPress={() => connect.connect(connect.offered.length === 1 ? connect.offered[0] : undefined)}
     />

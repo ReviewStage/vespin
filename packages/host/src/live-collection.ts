@@ -117,8 +117,6 @@ export function drawnPerTick(
 export interface AnsweredCollection<Row extends object, Key extends string> {
   readonly collection: RowCollection<Row, Key>;
   readonly answer: (rows: readonly Row[]) => readonly Key[];
-  readonly confirmRow: (key: Key, fields: (row: Row) => Partial<Row>) => void;
-  readonly confirmGone: (key: Key) => void;
 }
 
 export function answeredCollection<Row extends object, Key extends string>(options: {
@@ -126,25 +124,37 @@ export function answeredCollection<Row extends object, Key extends string>(optio
 }): Effect.Effect<AnsweredCollection<Row, Key>, never, Scope.Scope> {
   return Effect.gen(function* () {
     const synced = yield* syncedCollection(options.getKey);
-    const { collection, held, take } = synced;
+    const { collection, take } = synced;
 
     return {
       collection,
       answer: (rows: readonly Row[]) =>
         take(new Map(rows.map((row) => [options.getKey(row), row]))),
-      confirmRow: (key: Key, fields: (row: Row) => Partial<Row>) => {
-        const row = held().get(key);
-
-        if (row !== undefined) take(new Map(held()).set(key, { ...row, ...fields(row) }));
-      },
-      confirmGone: (key: Key) => {
-        if (!held().has(key)) return;
-        const next = new Map(held());
-        next.delete(key);
-        take(next);
-      },
     };
   });
+}
+
+export interface Standings<Value> {
+  readonly get: (key: string) => Value | undefined;
+  readonly stand: (key: string) => (value: Value) => Effect.Effect<void, never, Scope.Scope>;
+}
+
+export function standings<Value>(): Standings<Value> {
+  const held = new Map<string, Value>();
+
+  return {
+    get: (key) => held.get(key),
+    stand: (key) => (value) =>
+      Effect.acquireRelease(
+        Effect.sync(() => {
+          held.set(key, value);
+        }),
+        () =>
+          Effect.sync(() => {
+            if (held.get(key) === value) held.delete(key);
+          }),
+      ),
+  };
 }
 
 export interface CarriedWaits<Row> {

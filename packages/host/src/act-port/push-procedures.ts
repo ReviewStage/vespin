@@ -122,14 +122,10 @@ export class WindowPushes<Sender = unknown> {
     return true;
   }
 
-  pushState(sender: Sender, document: AppStateSnapshot, taskList: TaskListParts): boolean {
-    const streams = this.#windows.get(sender);
-
-    if (streams === undefined) return false;
-
-    for (const stream of streams) offerDocument(stream, { document, taskList });
-
-    return true;
+  pushState(sender: Sender, document: AppStateSnapshot, taskList: TaskListParts): void {
+    for (const stream of this.#windows.get(sender) ?? []) {
+      offerDocument(stream, { document, taskList });
+    }
   }
 
   readWhole(sender: Sender, document: AppStateSnapshot, taskList: TaskListParts): TaskListPaged {
@@ -162,10 +158,6 @@ export class WindowPushes<Sender = unknown> {
 
       if (!held) mark(stream);
     }
-  }
-
-  listening(sender: Sender): boolean {
-    return this.#windows.has(sender);
   }
 
   stream(sender: Sender, signal: AbortSignal | undefined): AsyncIteratorObject<PushEvent> {

@@ -24,8 +24,8 @@ import {
   typedCommand,
 } from "@repo/features/slash-command";
 import type { ShortcutChord } from "@repo/settings/shortcuts";
+import { shortcutKeys } from "@repo/settings/shortcuts";
 import { type ComposerNote, type ComposerRefusal, NOTE_LINE_LOOK, NoteLine } from "@repo/ui";
-import { type Actor, actorName } from "@repo/ui/actor-model";
 import { GLYPH } from "@repo/ui/icons";
 import { absurd } from "effect";
 import {
@@ -37,6 +37,7 @@ import {
   useRef,
   useState,
 } from "react";
+import { type Actor, actorName } from "../actor-model.js";
 import { uploadedAttachment } from "../attachment-upload.js";
 import { useConnected } from "../connection.js";
 import type { MenuEntry } from "../desktop/action-menu.js";
@@ -691,7 +692,7 @@ export function AgentComposer({
                   words: undefined,
                   reason: CONNECT_AN_AGENT,
                 },
-          chord: wording?.chord,
+          keys: shortcutKeys(wording?.chord),
           onHold: queues || steersQueued ? () => sendOtherWay(queuesNow === true) : undefined,
           empty,
           held: sendHeld,

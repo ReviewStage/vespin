@@ -8,7 +8,6 @@ import {
   accountWideWrite,
   WORKSPACE_PREFERENCE_KEYS,
 } from "@repo/database/models/account-store";
-import { homeWorkspaceOf } from "@repo/database/models/home-workspace";
 import type { TaskStoreFailure } from "@repo/database/models/task-store";
 import type { accountPreferencesWriteSchema } from "@repo/features/account-wire";
 import { contextWindowSchema } from "@repo/features/agent-wire";
@@ -21,14 +20,13 @@ import {
   accountPreferencesParts,
   DIFF_DISPLAY_FIELDS,
   experimentChoicesFrom,
-  GRADUATED_ACCOUNT_EXPERIMENTS_ON,
   introsSeenAnswered,
   NO_EXPERIMENTS,
-  type OnboardingSurvey,
   onboardingSurveyFrom,
   onboardingSurveyHasAnswer,
   onboardingSurveyStored,
   ownPreferenceFromWire,
+  sameSurveyAnswers,
   seenIdsUnion,
 } from "@repo/settings";
 import { isPreferenceSettingKey } from "@repo/settings/setting-tiers";
@@ -167,7 +165,7 @@ function snapshotAnswer(
     ),
     agent,
     chaptersModel: row?.chaptersModel ?? CHAPTERS_MODEL_DEFAULT,
-    experiments: { ...(row?.experiments ?? NO_EXPERIMENTS), ...GRADUATED_ACCOUNT_EXPERIMENTS_ON },
+    experiments: row?.experiments ?? NO_EXPERIMENTS,
     ...(updatedAt === undefined ? undefined : { updatedAt: updatedAt.getTime() }),
   };
 }
@@ -181,9 +179,7 @@ const acceptedAgentChoice = /* @__PURE__ */ Effect.fnUntraced(function* (
   const read = readModelChoice(value);
 
   if (Result.isFailure(read)) return yield* Effect.fail(HOSTED_REFUSAL.INVALID_REQUEST);
-  const home = yield* hostedStoreOrUnavailable(homeWorkspaceOf(db.userId));
 
-  if (home === undefined) return yield* Effect.fail(HOSTED_REFUSAL.NOT_FOUND);
   const fastOffer = yield* hostedStoreOrUnavailable(seams.accountFastOffer(db.userId, workspaceId));
 
   const catalog = yield* (yield* ModelCatalog).read;
@@ -193,14 +189,14 @@ const acceptedAgentChoice = /* @__PURE__ */ Effect.fnUntraced(function* (
   const cursorPicked = providerModelOf(read.success.model)?.provider === MODEL_PROVIDER.CURSOR;
 
   const cursorModels = cursorPicked
-    ? yield* (yield* CursorModelCatalog).forAccount(db.userId, home)
+    ? yield* (yield* CursorModelCatalog).forAccount(db.userId, workspaceId)
     : [];
 
   const listed = withoutPersistent(
     withCursorModels(offeredToAccount(catalog, fastOffer), cursorModels),
   );
 
-  const offered = yield* hostedStoreOrUnavailable(markedRunnable(db.userId, home, listed));
+  const offered = yield* hostedStoreOrUnavailable(markedRunnable(db.userId, workspaceId, listed));
   const validated = validateModelChoice(offered, currentChoiceOf(listed, read.success));
 
   if (Result.isFailure(validated)) return yield* Effect.fail(HOSTED_REFUSAL.INVALID_REQUEST);
@@ -208,7 +204,7 @@ const acceptedAgentChoice = /* @__PURE__ */ Effect.fnUntraced(function* (
   const standing = yield* snapshotAgent(db, workspaceId, row);
 
   if (accepted.model === standing.model) return accepted;
-  const unconnected = yield* hostedStoreOrUnavailable(unconnectedProviders(db.userId, home));
+  const unconnected = yield* hostedStoreOrUnavailable(unconnectedProviders(db.userId, workspaceId));
   const provider = providerModelOf(accepted.model)?.provider;
 
   if (provider !== undefined && unconnected.has(provider)) {
@@ -217,10 +213,6 @@ const acceptedAgentChoice = /* @__PURE__ */ Effect.fnUntraced(function* (
 
   return accepted;
 });
-
-function sameSurvey(one: OnboardingSurvey | undefined, other: OnboardingSurvey): boolean {
-  return one !== undefined && onboardingSurveyStored(one) === onboardingSurveyStored(other);
-}
 
 export const readOwnPreferences = /* @__PURE__ */ Effect.fnUntraced(function* (
   seams: AccountPreferenceSeams,
@@ -357,7 +349,7 @@ export const writeOwnPreferences = /* @__PURE__ */ Effect.fnUntraced(function* (
   if (
     answered !== undefined &&
     onboardingSurveyHasAnswer(answered) &&
-    !sameSurvey(keptBefore, answered)
+    !sameSurveyAnswers(keptBefore, answered)
   ) {
     yield* onboardingSurveyAnswered(db.userId, answered);
   }

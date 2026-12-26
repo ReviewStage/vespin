@@ -1,15 +1,15 @@
+import { identityLetter } from "@repo/brand/identity";
 import { accountPictureAt, pinnedPictureUrl, slackAvatarUrl } from "@repo/features/account-picture";
 import { FIRING_MARK } from "@repo/features/automation-firing-mark";
 import { ENTITY_KIND, type EntityOf } from "@repo/features/entity-kind";
 import { isPictureName } from "@repo/features/file-marker";
 import { PILL_KIND, type Pill } from "@repo/features/pill-words";
-import { identityLetter } from "@repo/features/workspace-tile";
 import { Predicate } from "effect";
 import { CHIP_MARK, type ChipMarkOf } from "./chip-mark-model.js";
 import { chipStanding } from "./chip-standing-model.js";
 import { ENTITY_GLYPH } from "./entity-glyph.js";
 import { firingLook } from "./firing-look.js";
-import { GLYPH, type Glyph } from "./glyph.js";
+import { GLYPH } from "./glyph.js";
 import { INTEGRATION_MARK_ASSET, LINK_SITE_MARK_ASSET } from "./integration-marks.js";
 import type { LinkStandingOf } from "./link-standings.js";
 import {
@@ -34,25 +34,11 @@ import { tileHue } from "./workspace-tile-model.js";
 
 const FACE_PICTURE_PX = 64;
 
-interface PillLook {
+interface PillLook extends Omit<NativePill, "markdown" | "tint" | "dot"> {
   readonly tone?: StatusTone | undefined;
   readonly dotTone?: StatusTone | undefined;
   readonly tintLight?: string | undefined;
   readonly tintDark?: string | undefined;
-  readonly words: string;
-  readonly glyph: Glyph | string;
-  readonly heard: string;
-  readonly thumbnail?: string | undefined;
-  readonly emoji?: string | undefined;
-  readonly emojiFill?: string | undefined;
-  readonly emojiFillDark?: string | undefined;
-  readonly emojiEdge?: string | undefined;
-  readonly faceLetter?: string | undefined;
-  readonly faceHue?: string | undefined;
-  readonly faceHueDark?: string | undefined;
-  readonly faceInk?: string | undefined;
-  readonly facePicture?: string | undefined;
-  readonly faceRound?: boolean | undefined;
 }
 
 const LINK_GLYPH = GLYPH.GLOBE;

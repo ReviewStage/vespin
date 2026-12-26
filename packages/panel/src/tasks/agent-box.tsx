@@ -8,8 +8,8 @@ import {
   type AgentSwitchReach,
 } from "@repo/features/agent-wire";
 import type { CatalogModel } from "@repo/features/models-wire";
-import type { Actor } from "@repo/ui/actor-model";
 import { type ReactNode, useCallback, useMemo } from "react";
+import type { Actor } from "../actor-model.js";
 import { usePerson } from "../member-directory.js";
 import { STEADY_DOORS, useSteadyDoors } from "../steady-door.js";
 import { useTaskListCollections, useTaskListRow } from "../task-list-collections.js";

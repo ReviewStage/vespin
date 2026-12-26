@@ -25,9 +25,15 @@ import {
 } from "@repo/features/pull-request-chapters-shown";
 import type { ChaptersRunsOn } from "@repo/features/pull-request-chapters-wire";
 import { FAILURE_SURFACE } from "@repo/features/shown-failure";
+import { TIME_LOOK } from "@repo/features/time-look";
 import { ACT_KIND } from "@repo/host/acts";
 import { SETTINGS_VIEW } from "@repo/settings/settings-views";
-import { CHAPTERS_KEY, CHAPTERS_SHORTCUTS, chaptersKeyFor } from "@repo/settings/shortcuts";
+import {
+  CHAPTERS_KEY,
+  CHAPTERS_SHORTCUTS,
+  chaptersKeyFor,
+  shortcutKeys,
+} from "@repo/settings/shortcuts";
 import {
   BUTTON_VARIANT,
   Button,
@@ -45,7 +51,6 @@ import {
   FILL_FLOW,
   Fill,
   GAP,
-  HarnessMark,
   HoverCard,
   HoverCardHead,
   HoverCardNote,
@@ -89,8 +94,6 @@ import {
   TEXT_TONE,
   TEXT_VARIANT,
   Text,
-  TIME_LOOK,
-  Time,
   Tooltip,
   useMenu,
   VisuallyHidden,
@@ -105,8 +108,10 @@ import type { ActResult } from "../act.js";
 import { actMutation } from "../act-mutations.js";
 import { ActionMenu } from "../desktop/action-menu.js";
 import { failureShown, unreadShown } from "../failure-report.js";
+import { HarnessMark } from "../harness-mark.js";
 import { SettingsPageLink } from "../open-settings.js";
 import { refusalToast } from "../settings/row-write.js";
+import { Time } from "../time.js";
 import {
   AgentChangesTab,
   type ChangesBarHost,
@@ -862,7 +867,7 @@ function ChaptersReading({
                 {marks === undefined ? null : (
                   <Tooltip
                     label={done ? CHAPTERS_WORDS.UNMARK_VIEWED : CHAPTERS_WORDS.MARK_VIEWED}
-                    chord={CHAPTERS_SHORTCUTS[CHAPTERS_KEY.MARK_CHAPTER_VIEWED].chord}
+                    keys={shortcutKeys(CHAPTERS_SHORTCUTS[CHAPTERS_KEY.MARK_CHAPTER_VIEWED].chord)}
                     fixedCopy
                   >
                     <span className="chapter-viewed me-control-gap flex items-center whitespace-nowrap text-caption-inline text-muted-foreground tabular-nums">
@@ -878,13 +883,13 @@ function ChaptersReading({
                   previous={{
                     label: CHAPTERS_WORDS.PREVIOUS,
                     hint: CHAPTERS_WORDS.stepTo(CHAPTERS_WORDS.PREVIOUS, previous),
-                    chord: CHAPTERS_SHORTCUTS[CHAPTERS_KEY.PREVIOUS_CHAPTER].chord,
+                    keys: shortcutKeys(CHAPTERS_SHORTCUTS[CHAPTERS_KEY.PREVIOUS_CHAPTER].chord),
                     onStep: previous === undefined ? undefined : () => step(-1),
                   }}
                   next={{
                     label: CHAPTERS_WORDS.NEXT,
                     hint: CHAPTERS_WORDS.stepTo(CHAPTERS_WORDS.NEXT, next),
-                    chord: CHAPTERS_SHORTCUTS[CHAPTERS_KEY.NEXT_CHAPTER].chord,
+                    keys: shortcutKeys(CHAPTERS_SHORTCUTS[CHAPTERS_KEY.NEXT_CHAPTER].chord),
                     onStep: next === undefined ? undefined : () => step(1),
                   }}
                 />

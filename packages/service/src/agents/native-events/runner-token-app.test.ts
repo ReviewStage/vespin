@@ -8,9 +8,8 @@ import { registerDevice } from "@repo/database/models/device-store";
 import { type KeyRing, parseKeyRing } from "@repo/database/models/provider-key-seal";
 import { listProviderKeyRows, saveProviderKey } from "@repo/database/models/provider-key-store";
 import { agentTable } from "@repo/database/schemas/agent";
-import { user } from "@repo/database/schemas/auth";
 import { CONVERSATION_RUNTIME, type ConversationRuntime } from "@repo/database/storage-vocabulary";
-import { DEVICE_LAYOUT, getTestDB, startTask } from "@repo/database/testing";
+import { DEVICE_LAYOUT, getTestDB, openAccount, startTask } from "@repo/database/testing";
 import {
   AGENT_MACHINE,
   AGENT_PAYER,
@@ -125,9 +124,7 @@ const agentOn = (
   sandboxProvider?: SandboxProviderKey,
 ) =>
   Effect.gen(function* () {
-    const db = yield* Database;
-    const userId = `user-${randomUUID()}`;
-    yield* db.insert(user).values({ id: userId, name: "Test User", email: `${userId}@app.test` });
+    const userId = yield* openAccount;
     const task = yield* startTask(userId, { name: "Teammate invitations" });
     const deviceId = randomUUID();
 

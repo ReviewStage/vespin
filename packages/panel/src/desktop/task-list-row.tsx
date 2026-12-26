@@ -32,11 +32,6 @@ import {
   RepositoryName,
   RowHint,
   RowHintOptions,
-  TASK_AGENTS_MARK_SIZE,
-  TASK_ROW_CELL,
-  TaskRow,
-  type TaskRowCell,
-  Time,
   VisuallyHidden,
 } from "@repo/ui";
 import { FIND_SKIP_ATTRIBUTE } from "@repo/ui/find-skip";
@@ -57,6 +52,7 @@ import { useDescriptionDraft } from "../tasks/use-description-draft.js";
 import { useOpenLink } from "../tasks/use-open-link.js";
 import { useMarkedUnread } from "../tasks/use-task-looks.js";
 import { useTaskPullRequests } from "../tasks/use-task-work.js";
+import { Time } from "../time.js";
 import { useAnnounceShown } from "../use-announce-shown.js";
 import { useRefocusAfterEdit } from "../use-refocus-after-edit.js";
 import { type MenuEntry, rowMenu } from "./action-menu.js";
@@ -66,7 +62,9 @@ import {
   type TaskRowTab,
   useTaskMenuItems,
 } from "./task-actions.js";
+import { TASK_AGENTS_MARK_SIZE } from "./task-agents-mark.js";
 import { TaskRowStatus } from "./task-card.js";
+import { TASK_ROW_CELL, TaskRow, type TaskRowCell } from "./task-row.js";
 import { AssigneeChip, PriorityChip, StatusChip, taskSubject } from "./task-row-parts.js";
 import { type ChosenRows, chosenRowMenu } from "./tasks-selection.js";
 

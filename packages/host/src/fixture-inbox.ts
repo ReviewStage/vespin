@@ -199,7 +199,9 @@ import {
   type MessageSearchWireFilters,
   messageSearchFiltersSchema,
 } from "@repo/features/message-search-query";
+import { modelLabel } from "@repo/features/model-label";
 import {
+  AGENT_FALLBACK_CHOICE,
   MODEL_PROVIDER,
   MODEL_SPEED,
   MODEL_SPEED_SUFFIX,
@@ -400,15 +402,10 @@ import { threadMarkChange } from "./manager-threads-follow.js";
 export { FIXTURE_RECORDING_ID } from "./fixture-agent-transcript.js";
 
 export {
-  FIXTURE_PULL_REQUEST,
   type PostedComments,
-  PULL_REQUEST_MOVE,
-  type PullRequestMove,
-  type PullRequestMoved,
   type PullRequestMoves,
   postedCommentOf,
   pullRequestMovedBy,
-  pullRequestMovesTasksView,
   pullRequestPartsAppState,
   type ThreadResolves,
   threadResolveOf,
@@ -498,8 +495,6 @@ const AGENT = {
   RELAY_CHIEF_OF_STAFF: "f9fabc9d-debf-4b7f-8c2a-6f708192a3b4",
 } as const;
 
-export const FIXTURE_AGENT_IDS = AGENT;
-
 const MANAGER_ASKED = {
   INVITES: "e0f5a612",
   DIGEST: "3f6a1c84",
@@ -517,7 +512,7 @@ function fromManagerChat(chatId: string): NonNullable<TaskSummary["fromMessage"]
   };
 }
 
-const MODEL = "anthropic/claude-opus-5.5";
+const MODEL = AGENT_FALLBACK_CHOICE[MODEL_PROVIDER.ANTHROPIC].model;
 
 const CODEX_MODEL = "openai/gpt-6.1-sol";
 
@@ -3514,7 +3509,7 @@ const INVITES_TRANSCRIPT = withQueued(
   fixtureAgentTranscript(INVITES_STARTED, DEAN, {
     id: AGENT.INVITES,
     title: "Build teammate invitations",
-    model: "anthropic/claude-opus-5.6",
+    model: MODEL,
   }),
 );
 
@@ -4797,13 +4792,13 @@ const MODELS: ModelsAnswer = {
   models: [
     {
       id: MODEL,
-      name: "Claude Opus 5.5",
+      name: `Claude ${modelLabel(MODEL)}`,
       provider: MODEL_PROVIDER.ANTHROPIC,
       efforts: ["low", "medium", "high", "xhigh", "max"],
     },
     {
       id: `${MODEL}${MODEL_SPEED_SUFFIX[MODEL_SPEED.FAST]}`,
-      name: "Claude Opus 5.5 Fast",
+      name: `Claude ${modelLabel(MODEL)} Fast`,
       provider: MODEL_PROVIDER.ANTHROPIC,
       efforts: ["low", "medium", "high", "xhigh", "max"],
     },
@@ -5571,38 +5566,6 @@ export function laterAppState(state: AppStateSnapshot, kept: KeptLater): AppStat
   if (accountId === undefined || held[accountId]?.rows === kept) return state;
 
   return { ...state, [LIVE_READ.LATER]: { ...held, [accountId]: { rows: kept } } };
-}
-
-const LANDED_WORDS =
-  "The digest is ready to send. Should it go out at 9 AM, or wait for the weekly rollup?";
-
-function landedThread(n: number): InboxItem {
-  return item(5000 + n, AGENT.DIGEST, `landed-${n}`, `Thread posted just now ${n + 1}`, [
-    agentSaid(9000 + n, -(n + 1) * MINUTE, LANDED_WORDS, { type: INBOX_ASK.ANSWER, ...OPEN }),
-  ]);
-}
-
-export function landedThreadsAppState(state: AppStateSnapshot, count: number): AppStateSnapshot {
-  const read = state[LIVE_READ.INBOX_ITEMS];
-  const { rows } = read;
-
-  if (count === 0 || rows === undefined) return state;
-  const tasks = rows[INBOX_SCOPE_KIND.TASK];
-  const landed = Array.from({ length: count }, (_, n) => landedThread(count - 1 - n));
-
-  return {
-    ...state,
-    [LIVE_READ.INBOX_ITEMS]: {
-      ...read,
-      rows: {
-        ...rows,
-        [INBOX_SCOPE_KIND.TASK]: {
-          ...tasks,
-          [TASK.DIGEST]: [...landed, ...(tasks[TASK.DIGEST] ?? [])],
-        },
-      },
-    },
-  };
 }
 
 export interface ThreadReminder {

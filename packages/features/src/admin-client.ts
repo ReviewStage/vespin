@@ -10,11 +10,11 @@ import {
   sendInSession,
 } from "./account-call.js";
 import {
+  ADMIN_QUERY,
   ADMIN_READ_PATH,
   ADMIN_REFUSED,
   ADMIN_ROUTE_PATH,
   ADMIN_UNANSWERED,
-  ADMIN_USER_ID_PARAM,
   type AdminReadAnswer,
   type AdminReadParams,
   adminRefusedOf,
@@ -97,7 +97,7 @@ export class HostedAdminClient {
     return Effect.gen(function* () {
       const answer = yield* send({
         method: favorite ? HTTP_METHOD.PUT : HTTP_METHOD.DELETE,
-        path: withQuery(ADMIN_ROUTE_PATH.FAVORITE, { [ADMIN_USER_ID_PARAM]: id }),
+        path: withQuery(ADMIN_ROUTE_PATH.FAVORITE, { [ADMIN_QUERY.USER_ID]: id }),
       });
 
       if (!callAnswered(answer) || !answer.response.ok) return false;

@@ -258,8 +258,6 @@ type InboxImage = { readonly contentType: ConversationMediaType } & FileContent;
 
 export type StoredInboxImage = InboxImage & { readonly stored: StoredAttachment };
 
-export type InboxNamedImage = InboxImage & { readonly name: string };
-
 interface MessageFile {
   readonly name: string;
   readonly contentType: InboxFileType;
@@ -5620,26 +5618,22 @@ export function replyInboxItem(
   agent: Pick<InboxAgent, "userId" | "agentId">,
   key: string,
   text: string,
-  pictures: readonly InboxNamedImage[] = [],
-): InboxFileWriteEffect<Option.Option<InboxItem>> {
-  return withAttachmentUploads(
-    Effect.gen(function* () {
-      const found = yield* findAgentItem({ ...agent, key });
+): InboxStoreEffect<Option.Option<InboxItem>> {
+  return Effect.gen(function* () {
+    const found = yield* findAgentItem({ ...agent, key });
 
-      if (Option.isNone(found)) return Option.none();
-      const files = yield* Effect.forEach(pictures, messageFileOf);
+    if (Option.isNone(found)) return Option.none();
 
-      const written = yield* writeInboxMessage(
-        agent.userId,
-        found.value.id,
-        { author: INBOX_MESSAGE_AUTHOR.AGENT, addresseeId: null },
-        text,
-        files,
-      );
+    const written = yield* writeInboxMessage(
+      agent.userId,
+      found.value.id,
+      { author: INBOX_MESSAGE_AUTHOR.AGENT, addresseeId: null },
+      text,
+      [],
+    );
 
-      return Option.map(written, (each) => each.item);
-    }),
-  );
+    return Option.map(written, (each) => each.item);
+  });
 }
 
 export function withdrawInboxMessage(

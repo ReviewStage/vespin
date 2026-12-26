@@ -1,6 +1,11 @@
 import type { DatabaseServices } from "@repo/database/core/query";
 import type { MemberDatabase } from "@repo/database/core/scoped-db";
-import { type Agent, hasRepository, readReachedAgent } from "@repo/database/models/agent-store";
+import {
+  type Agent,
+  hasRepository,
+  readReachedAgent,
+  worksAcrossWorkspace,
+} from "@repo/database/models/agent-store";
 import { standingSessionsOf } from "@repo/database/models/recorded-session";
 import { SANDBOX_STATE } from "@repo/features/terminal-wire";
 import type { SandboxError } from "@repo/sandbox";
@@ -17,7 +22,6 @@ import { AgentSandbox, SHELL_REFUSAL, type ShellRefusal } from "./agent-sandbox.
 
 interface ReachedAgentSession {
   readonly sessionId: string | undefined;
-  readonly machine: Agent["machine"];
   readonly agent: Agent;
 }
 
@@ -35,7 +39,6 @@ export const reachedAgentSession = /* @__PURE__ */ Effect.fnUntraced(function* (
 
   return {
     sessionId: session?.sessionId,
-    machine: agent.machine,
     agent,
   };
 });
@@ -46,14 +49,10 @@ export const reachedShellSession = /* @__PURE__ */ Effect.fnUntraced(function* (
 ): Effect.fn.Return<ReachedAgentSession, HostedRefusal, DatabaseServices> {
   const reached = yield* reachedAgentSession(db, id);
 
-  if (hostsNoShell(reached.agent)) return yield* Effect.fail(HOSTED_REFUSAL.NOT_FOUND);
+  if (runsOnHostVm(reached.agent)) return yield* Effect.fail(HOSTED_REFUSAL.NOT_FOUND);
 
   return reached;
 });
-
-function hostsNoShell(agent: Agent): boolean {
-  return runsOnHostVm(agent);
-}
 
 export function relayReachedAgent(db: MemberDatabase, agentId: string) {
   return Effect.gen(function* () {
@@ -62,7 +61,7 @@ export function relayReachedAgent(db: MemberDatabase, agentId: string) {
     if (Option.isNone(found) || found.value.archivedAt !== null) return Option.none();
     const agent = found.value;
 
-    if (!hasRepository(agent)) return Option.none();
+    if (!hasRepository(agent) && !worksAcrossWorkspace(agent)) return Option.none();
     const [session] = yield* standingSessionsOf(agent.userId, [agent.conversationId]);
 
     return Option.some({ agent, sessionId: session?.sessionId });

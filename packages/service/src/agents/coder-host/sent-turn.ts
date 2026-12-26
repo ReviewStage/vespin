@@ -207,7 +207,12 @@ const rebuiltInstructions = (userId: string, agent: Agent, harness: SentTurnHarn
           agent,
           harness,
           sandboxLayoutOf(agent),
-          Effect.succeed({ authorship: undefined, unconnected: [], connections: [] }),
+          Effect.succeed({
+            authorship: undefined,
+            unconnected: [],
+            connections: [],
+            repositories: [],
+          }),
         ),
         (launched) => launched.text,
       );

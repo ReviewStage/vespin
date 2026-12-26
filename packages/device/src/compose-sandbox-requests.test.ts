@@ -200,8 +200,7 @@ interface FakeSmolvmOptions {
   readonly startedOnResume?: string;
   readonly execDeletesFailed?: boolean;
   readonly resumesHeld?: number;
-  readonly pausesFailed?: boolean;
-  readonly goneOn?: "start" | "resume" | "pause" | "stop";
+  readonly goneOn?: "start" | "resume" | "stop";
   readonly hostMemoryAvailableMb?: number;
   readonly capacityHeld?: () => void;
 }
@@ -378,10 +377,6 @@ const lifecycleMoved = (vm: FakeVm, name: string, action: string) => {
   const pauseStands =
     state === SMOLVM_MACHINE_STATE.PAUSED || state === SMOLVM_MACHINE_STATE.PAUSING;
 
-  if (action === "pause" && (state === SMOLVM_MACHINE_STATE.RUNNING || pauseStands)) {
-    vm.machines.set(name, SMOLVM_MACHINE_STATE.PAUSED);
-  }
-
   if (action === "resume" && pauseStands) booted(vm, name);
 };
 
@@ -529,10 +524,6 @@ const fakeSmolvm = (socket: string, vm: FakeVm, options: FakeSmolvmOptions = {})
           return missing();
         }
 
-        if (action === "pause" && options.pausesFailed === true) {
-          return answer(500, { error: "pause capture failed", code: "INTERNAL" });
-        }
-
         const refusal = lifecycleRefusal(vm, decoded, action);
 
         if (refusal !== undefined) return answer(409, refusal);
@@ -630,6 +621,8 @@ interface HostCapacity {
   readonly memoryMib: number;
 }
 
+const ROOMY_DISK: DiskFreeBytes = () => Effect.succeed(1024 ** 4);
+
 const ROOMY_MAC: HostCapacity = { cpus: 16, memoryMib: 65536 };
 
 interface AnsweringOptions extends FakeSmolvmOptions {
@@ -694,8 +687,8 @@ const answeringAll = (
       decider: ENV_KEPT_DECIDER,
       seeds: folder,
       image: options.image ?? IMAGE_READY,
-      machines: options.machines,
-      diskFreeBytes: options.diskFreeBytes,
+      machines: options.machines ?? folder,
+      diskFreeBytes: options.diskFreeBytes ?? ROOMY_DISK,
       arch: DEVICE_ARCH.ARM64,
       capacity: options.capacity ?? ROOMY_MAC,
       serve: Stream.make({ state: SMOLVM_SERVE_STATE.ANSWERING, restarted: false }),
@@ -775,6 +768,16 @@ const CREATE_ARGS = {
   tags: {},
   branchable: false,
 } satisfies ClaimedSandboxRequest["args"];
+
+const STARTED_CAT = {
+  kind: SANDBOX_REQUEST_KIND.START_COMMAND,
+  args: { commandId: COMMAND_ID, command: ["cat"], user: "agent", env: {} },
+};
+
+const stdinWrite = (writeId: string, line: string) => ({
+  kind: SANDBOX_REQUEST_KIND.WRITE_STDIN,
+  args: { commandId: COMMAND_ID, writeId, data: Buffer.from(line).toString("base64") },
+});
 
 const hosting = (queued: readonly Queued[], options: HostingOptions = {}) =>
   Effect.gen(function* () {
@@ -863,6 +866,8 @@ const hosting = (queued: readonly Queued[], options: HostingOptions = {}) =>
       decider: ENV_KEPT_DECIDER,
       seeds: folder,
       image: options.image ?? IMAGE_READY,
+      machines: folder,
+      diskFreeBytes: ROOMY_DISK,
       arch: DEVICE_ARCH.ARM64,
       capacity: ROOMY_MAC,
       serve:
@@ -1212,13 +1217,7 @@ describe("composeSandboxRequests", () => {
       const machines = new Map<string, FakeMachineState>();
 
       const { outcome } = yield* answering(machines, SANDBOX_REQUEST_KIND.CREATE, {
-        image: DIGEST,
-        vcpus: 4,
-        memoryMib: 8192,
-        user: "agent",
-        homeFolders: [],
-        tags: {},
-        branchable: false,
+        ...CREATE_ARGS,
         seed: { base: "ws-acme-g3.qcow2", mountPath: "/seed" },
       });
 
@@ -1238,16 +1237,7 @@ describe("composeSandboxRequests", () => {
           [
             {
               kind: SANDBOX_REQUEST_KIND.CREATE,
-              args: {
-                image: DIGEST,
-                vcpus: 4,
-                memoryMib: 8192,
-                user: "agent",
-                homeFolders: [],
-                tags: {},
-                branchable: false,
-                seed: { base: SANDBOX_SEED.EMPTY_BASE, mountPath: "/seed" },
-              },
+              args: { ...CREATE_ARGS, seed: { base: SANDBOX_SEED.EMPTY_BASE, mountPath: "/seed" } },
             },
           ],
           undefined,
@@ -1264,14 +1254,8 @@ describe("composeSandboxRequests", () => {
       const machines = new Map<string, FakeMachineState>();
 
       const { outcome } = yield* answering(machines, SANDBOX_REQUEST_KIND.CREATE, {
-        image: DIGEST,
-        vcpus: 4,
-        memoryMib: 8192,
-        user: "agent",
-        homeFolders: [],
-        tags: {},
+        ...CREATE_ARGS,
         source: "source-acme",
-        branchable: false,
       });
 
       expect(outcome).toEqual({ outcome: SANDBOX_OUTCOME.UNSUPPORTED });
@@ -1644,8 +1628,7 @@ describe("composeSandboxRequests", () => {
         [
           {
             id: REQUEST_ID,
-            kind: SANDBOX_REQUEST_KIND.START_COMMAND,
-            args: { commandId: COMMAND_ID, command: ["cat"], user: "agent", env: {} },
+            ...STARTED_CAT,
           },
         ],
         { standing: "running" },
@@ -1661,12 +1644,7 @@ describe("composeSandboxRequests", () => {
         },
         {
           id: THIRD_REQUEST_ID,
-          kind: SANDBOX_REQUEST_KIND.WRITE_STDIN,
-          args: {
-            commandId: COMMAND_ID,
-            writeId: WRITE_ID,
-            data: Buffer.from("{}\n").toString("base64"),
-          },
+          ...stdinWrite(WRITE_ID, "{}\n"),
         },
       );
 
@@ -2032,21 +2010,13 @@ describe("composeSandboxRequests", () => {
     Effect.gen(function* () {
       const vm = fakeVm();
 
-      const write = (writeId: string, line: string) => ({
-        kind: SANDBOX_REQUEST_KIND.WRITE_STDIN,
-        args: { commandId: COMMAND_ID, writeId, data: Buffer.from(line).toString("base64") },
-      });
-
       const { outcomes } = yield* answeringAll(
         vm,
         [
-          {
-            kind: SANDBOX_REQUEST_KIND.START_COMMAND,
-            args: { commandId: COMMAND_ID, command: ["cat"], user: "agent", env: {} },
-          },
-          write(WRITE_ID, "{}\n"),
-          write(WRITE_ID, "{}\n"),
-          write(NEXT_WRITE_ID, "[]\n"),
+          STARTED_CAT,
+          stdinWrite(WRITE_ID, "{}\n"),
+          stdinWrite(WRITE_ID, "{}\n"),
+          stdinWrite(NEXT_WRITE_ID, "[]\n"),
         ],
         "running",
       );
@@ -2064,21 +2034,13 @@ describe("composeSandboxRequests", () => {
     Effect.gen(function* () {
       const vm = fakeVm();
 
-      const write = (writeId: string, line: string) => ({
-        kind: SANDBOX_REQUEST_KIND.WRITE_STDIN,
-        args: { commandId: COMMAND_ID, writeId, data: Buffer.from(line).toString("base64") },
-      });
-
       const { outcomes } = yield* answeringAll(
         vm,
         [
-          {
-            kind: SANDBOX_REQUEST_KIND.START_COMMAND,
-            args: { commandId: COMMAND_ID, command: ["cat"], user: "agent", env: {} },
-          },
-          write(WRITE_ID, "{}\n"),
-          write(NEXT_WRITE_ID, "[]\n"),
-          write(LAST_WRITE_ID, "1\n"),
+          STARTED_CAT,
+          stdinWrite(WRITE_ID, "{}\n"),
+          stdinWrite(NEXT_WRITE_ID, "[]\n"),
+          stdinWrite(LAST_WRITE_ID, "1\n"),
         ],
         "running",
         { stdinReplyLostAt: 2 },
@@ -2100,21 +2062,13 @@ describe("composeSandboxRequests", () => {
       Effect.gen(function* () {
         const vm = fakeVm();
 
-        const write = (writeId: string, line: string) => ({
-          kind: SANDBOX_REQUEST_KIND.WRITE_STDIN,
-          args: { commandId: COMMAND_ID, writeId, data: Buffer.from(line).toString("base64") },
-        });
-
         const { outcomes } = yield* answeringAll(
           vm,
           [
-            {
-              kind: SANDBOX_REQUEST_KIND.START_COMMAND,
-              args: { commandId: COMMAND_ID, command: ["cat"], user: "agent", env: {} },
-            },
-            write(WRITE_ID, "{}\n"),
-            write(NEXT_WRITE_ID, "untaken\n"),
-            write(LAST_WRITE_ID, "1\n"),
+            STARTED_CAT,
+            stdinWrite(WRITE_ID, "{}\n"),
+            stdinWrite(NEXT_WRITE_ID, "untaken\n"),
+            stdinWrite(LAST_WRITE_ID, "1\n"),
           ],
           "running",
           { stdinUntaken: "untaken\n" },

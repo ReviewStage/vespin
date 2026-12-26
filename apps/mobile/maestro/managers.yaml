@@ -277,28 +277,7 @@ env:
     visible: "Model.*"
     timeout: 10000
 - waitForAnimationToEnd
-- takeScreenshot: managers-title-menu
-- tapOn: "Change face…"
-- extendedWaitUntil:
-    visible: "Speech bubble"
-    timeout: 10000
-- assertVisible: "Recent"
-- waitForAnimationToEnd:
-    timeout: 5000
-- takeScreenshot: managers-page-face
-- tapOn: "Pink cat"
-- tapOn:
-    id: "manager-face-save"
-- extendedWaitUntil:
-    notVisible: "Speech bubble"
-    timeout: 5000
-- tapOn:
-    id: "agent-title-menu"
-- extendedWaitUntil:
-    visible: "Settings…"
-    timeout: 10000
-- waitForAnimationToEnd:
-    timeout: 5000
+- assertNotVisible: "Change face…"
 - takeScreenshot: managers-title-menu
 - tapOn: "Settings…"
 - extendedWaitUntil:
@@ -313,6 +292,7 @@ env:
 - extendedWaitUntil:
     visible: "Speech bubble"
     timeout: 10000
+- assertVisible: "Recent"
 - waitForAnimationToEnd:
     timeout: 5000
 - takeScreenshot: managers-face-picker

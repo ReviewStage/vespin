@@ -56,7 +56,10 @@ import { recordSandboxOwner } from "@repo/database/models/sandbox-owners";
 import { dueSandboxReleaseTombstones } from "@repo/database/models/sandbox-release-tombstones";
 import { withSessionClaim } from "@repo/database/models/session-claims";
 import { turnsWaitingOnDevice } from "@repo/database/models/turn-state";
-import { setInstallScript } from "@repo/database/models/workspace-sandbox-script-store";
+import {
+  setInstallScript,
+  setRepositorySetup,
+} from "@repo/database/models/workspace-sandbox-script-store";
 import { recordWorkspaceSeed, workspaceSeedOf } from "@repo/database/models/workspace-seeds";
 import { type QueuedAgentTurn, storeWriter } from "@repo/database/models/writer";
 import { agentTable } from "@repo/database/schemas/agent";
@@ -74,6 +77,7 @@ import {
   getTestDB,
   joinManager,
   joinWorkspace,
+  madeManagerInPlace,
   openAccount,
   openPrivateManager,
   openWorkspace,
@@ -106,6 +110,7 @@ import { PROVIDER_KEY_KIND, PROVIDER_KEY_PROVIDER } from "@repo/features/provide
 import { SANDBOX_REQUEST_KIND, SANDBOX_VM_STATE } from "@repo/features/sandbox-request-wire";
 import { TASK_STATUS } from "@repo/features/task-wire";
 import { TURN_DEADLINE } from "@repo/features/turn-deadline";
+import { REPOSITORY_SCRIPT_KIND } from "@repo/features/workspace-sandbox-setup-wire";
 import {
   ImageNotReady,
   SANDBOX_LEASE_TTL,
@@ -215,7 +220,6 @@ import { claimedDeviceAgentLine } from "../device-agent.js";
 import { agentMachinesLayer } from "../machine/agent-machines.js";
 import { hostSandboxOf, hostVmSandbox } from "../machine/host-sandbox.js";
 import type { SandboxRunner } from "../machine/sandbox-checkout.js";
-import { sandboxMachineLayer } from "../machine/sandbox-machine.js";
 import { removeManagerMemberAsked } from "../manager-members.js";
 import { REPOSITORY_SANDBOX_CONTRACT } from "../repository-sandbox-contract.js";
 import { REPOSITORY_REFUSAL } from "../repository-shell.js";
@@ -242,7 +246,7 @@ import { AgentImage } from "./agent-image.js";
 import { startBoot } from "./boot.js";
 import { CODER, HANDOVER_REFUSAL } from "./bounds.js";
 import { hostWriteCarriedOn } from "./carry-on.js";
-import { claudeCodeSessions } from "./claude-code-sessions.js";
+import { claudeCodeAdapter } from "./claude-code-sessions.js";
 import { reconciledBeforeWrite } from "./reconcile.js";
 import { FIRST_BOOT_ATTEMPT } from "./runner-failure.js";
 import {
@@ -250,6 +254,7 @@ import {
   type RunnerSessionsOptions,
   runnerEnded,
   runnerIdled,
+  runnerSessions,
   sandboxStoppedIfUnheld,
 } from "./runner-sessions.js";
 import { NativeAgentSessions, routedSessions, TURN_HANDOVER } from "./runtime-sessions.js";
@@ -306,7 +311,7 @@ function machineOver<E, R>(
   http: Layer.Layer<HttpClient.HttpClient | Sandbox, E, R>,
   run = rootRunner,
 ) {
-  return sandboxMachineLayer({ run }).pipe(Layer.provide(http));
+  return agentMachinesLayer({ run }).pipe(Layer.provide(http));
 }
 
 function bootstrapScript(api: ReturnType<typeof runnerSandboxApi>): string {
@@ -408,12 +413,11 @@ function sessionsFor(
     nextSequence: () => Effect.sync(() => sequence.next),
   };
 
-  return claudeCodeSessions(options);
+  return runnerSessions(claudeCodeAdapter(options), options);
 }
 
 const message = (agent: Agent, text: string, lineId?: string, spoken = false) => ({
   conversationId: agent.conversationId,
-  turn: "typed" as const,
   message: text,
   ...(spoken ? { spoken } : undefined),
   ...(lineId === undefined ? undefined : { lineId }),
@@ -792,9 +796,8 @@ const idledAs = (kind: AgentKind, fromMember: boolean) =>
   Effect.gen(function* () {
     const api = runnerSandboxApi();
     const { userId, agent } = yield* openAgent;
-    yield* Database.use((db) =>
-      db.update(agentTable).set({ kind }).where(eq(agentTable.id, agent.id)),
-    );
+
+    if (kind === AGENT_KIND.MANAGER) yield* madeManagerInPlace(agent.id);
     const sessions = yield* sessionsFor(userId, { next: 0 }).pipe(Effect.provide(services(api)));
     const sent = yield* writtenLine(agent, "Look over what changed today.");
     const opened = yield* deliveredOpen(sessions, sent);
@@ -1499,6 +1502,83 @@ it.layer(SUITE)("a coding agent's sessions on Claude Code", (it) => {
           api.memory.state.sent.some((line) => line.includes(token)),
           false,
         );
+      }),
+  );
+
+  it.effect.each([
+    { repository: RELAY_FULL_NAME, listed: true, runs: [RELAY_FULL_NAME, "Acme/Api"] },
+    { repository: null, listed: true, runs: [RELAY_FULL_NAME, "Acme/Api"] },
+    { repository: RELAY_FULL_NAME, listed: false, runs: [RELAY_FULL_NAME] },
+  ])(
+    "an agent in $repository runs the setup of every repository its workspace connects, and of none it does not, and its own alone where GitHub lists none ($listed)",
+    ({ repository, listed, runs }) =>
+      Effect.gen(function* () {
+        const api = runnerSandboxApi();
+        const relay = relayInstallation();
+
+        const installation = {
+          ...relay,
+          repositories: [...relay.repositories, { owner: "Acme", name: "Api" }],
+        };
+
+        const { agent, sessions } = yield* repositoryAgent(
+          api,
+          installation,
+          false,
+          savePlan,
+          Layer.succeed(AgentRepositoryCopies, {
+            inBackground: true,
+            started: () => Effect.succeed(true),
+          }),
+          api.sandboxLayer,
+          githubReaching([installation], undefined, {}, (sent) =>
+            !listed && new URL(sent.url).pathname === "/installation/repositories"
+              ? new Response("down", { status: 502 })
+              : undefined,
+          ),
+        );
+
+        yield* Database.use((db) =>
+          db
+            .update(agentTable)
+            .set({ repository, cwd: "/workspace" })
+            .where(eq(agentTable.id, agent.id)),
+        );
+
+        if (repository === null) {
+          yield* Database.use((db) =>
+            db.execute(sql`delete from agent_repository where agent_id = ${agent.id}`),
+          );
+        }
+
+        const managed = yield* workspaceDb(
+          agent.userId,
+          agent.organizationId,
+          WORKSPACE_ROLE.OWNER,
+        );
+
+        for (const name of [RELAY_FULL_NAME, "Acme/Api", "Acme/Gone"]) {
+          yield* setRepositorySetup(
+            managed,
+            name,
+            REPOSITORY_SCRIPT_KIND.SETUP,
+            `echo ${name}`,
+            new Date(0),
+          );
+        }
+
+        const opened = yield* deliveredOpen(sessions, yield* writtenLine(agent, "Look around."));
+        assert.ok(opened.outcome === SESSION_SEND_OUTCOME.ACCEPTED);
+
+        const scripts = api.memory.state.files
+          .filter(({ file }) => file.path.startsWith("/tmp/vespin-setup/setup-"))
+          .map(({ file }) => new TextDecoder().decode(file.contents));
+
+        const ran = [RELAY_FULL_NAME, "Acme/Api", "Acme/Gone"].filter((name) =>
+          scripts.some((script) => script.includes(`echo ${name}`)),
+        );
+
+        assert.deepEqual(ran, runs);
       }),
   );
 
@@ -2476,7 +2556,7 @@ it.layer(SUITE)("a coding agent's sessions on Claude Code", (it) => {
         assert.notEqual(handed, TURN_HANDOVER.FAILED);
 
         const fetched = api.runs.flatMap((run) => {
-          const url = run.env["VESPIN_FETCH_URL"];
+          const url = run.env.VESPIN_FETCH_URL;
 
           return url === undefined || !run.args.includes(carried.path)
             ? []
@@ -2680,7 +2760,7 @@ it.layer(SUITE)("a coding agent's sessions on Claude Code", (it) => {
         );
 
         assert.equal(fetched.length, 1);
-        const url = new URL(fetched[0]?.env["VESPIN_FETCH_URL"] ?? "");
+        const url = new URL(fetched[0]?.env.VESPIN_FETCH_URL ?? "");
 
         assert.deepEqual(
           [url.pathname, url.searchParams.get("operation")],
@@ -2761,11 +2841,11 @@ it.layer(SUITE)("a coding agent's sessions on Claude Code", (it) => {
         const handed = yield* sessions.deliverTurn(opened.sessionId, agent.conversationId);
         expect(handed).not.toBe(TURN_HANDOVER.FAILED);
 
-        const fetches = api.runs.filter((run) => run.env["VESPIN_FETCH_URL"] !== undefined);
+        const fetches = api.runs.filter((run) => run.env.VESPIN_FETCH_URL !== undefined);
         expect(fetches).toHaveLength(3);
 
         for (const run of fetches) {
-          const url = new URL(run.env["VESPIN_FETCH_URL"] ?? "");
+          const url = new URL(run.env.VESPIN_FETCH_URL ?? "");
           expect(url.pathname.startsWith("/sandbox-fetches/")).toBe(true);
           expect(url.searchParams.get("operation")).toBe(BLOB_STORE_OPERATION.PRESIGN_GET);
           expect(api.runs.every((each) => each.args.every((arg) => !arg.includes(url.host)))).toBe(
@@ -3318,12 +3398,7 @@ it.layer(SUITE)("a coding agent's sessions on Claude Code", (it) => {
           github,
         );
 
-        yield* Database.use((db) =>
-          db
-            .update(agentTable)
-            .set({ kind: AGENT_KIND.MANAGER, repository: null })
-            .where(eq(agentTable.id, agent.id)),
-        );
+        yield* madeManagerInPlace(agent.id, { repository: null });
 
         yield* Effect.exit(deliveredOpen(sessions, yield* writtenLine(agent, "Triage the inbox.")));
 
@@ -3427,7 +3502,7 @@ it.layer(SUITE)("a coding agent's sessions on Claude Code", (it) => {
   );
 
   it.effect(
-    "a new repository agent with no seed, on a deployment that copies in the background, starts its runner without cloning and leaves its checkout and commit identity to that copy",
+    "a new repository agent with no seed, on a deployment that copies in the background, starts its runner without cloning, its commit identity on the whole sandbox, and leaves its checkout and that checkout's identity to that copy",
     () =>
       Effect.gen(function* () {
         const api = runnerSandboxApi();
@@ -3453,7 +3528,9 @@ it.layer(SUITE)("a coding agent's sessions on Claude Code", (it) => {
 
         expect({
           cloned: api.runs.some(isClone),
-          identitySetNow: api.runs.some((run) => handsIdentity(run.env)),
+          identitySetAtBoot: api.runs
+            .filter((run) => handsIdentity(run.env))
+            .map((run) => run.args.some((arg) => arg.endsWith("/bootstrap.sh"))),
           identityAwaitsCheckout: api.commands.some(
             (command) =>
               handsIdentity(command.env) &&
@@ -3463,7 +3540,7 @@ it.layer(SUITE)("a coding agent's sessions on Claude Code", (it) => {
           asked,
         }).toEqual({
           cloned: false,
-          identitySetNow: false,
+          identitySetAtBoot: [true],
           identityAwaitsCheckout: true,
           asked: [agent.id],
         });
@@ -4871,8 +4948,8 @@ it.layer(SUITE)("a coding agent's sessions on Claude Code", (it) => {
         const api = runnerSandboxApi();
         const { userId, agent } = yield* openAgent;
         yield* rememberMemory(
+          yield* memberDb(userId),
           agent.organizationId,
-          userId,
           "Use pnpm, never npm.",
           undefined,
           undefined,

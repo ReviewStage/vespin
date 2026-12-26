@@ -51,6 +51,7 @@ import { fixtureAgentImage } from "../../testing/agent-image-fake.js";
 import { memoryBlobStore } from "../../testing/blob-store-fake.js";
 import {
   connectWorkspaceGitHub,
+  GITHUB_FIXTURE_BOT,
   githubReaching,
   type InstallationFixture,
   NO_GITHUB,
@@ -1352,6 +1353,13 @@ it.effect(
           "/tmp/vespin-setup/setup-0.sh",
         ]),
       );
+      expect(
+        files.some(({ file }) => {
+          const boot = new TextDecoder().decode(file.contents);
+
+          return boot.includes("own=--global") && boot.includes(GITHUB_FIXTURE_BOT.login);
+        }),
+      ).toBe(true);
       expect(runner?.ask.env?.SECRET).toBe(BOOT_SECRET);
       expect(elsewhere).not.toContain(BOOT_SECRET);
       expect(logged).toEqual(

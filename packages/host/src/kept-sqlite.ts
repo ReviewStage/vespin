@@ -6,6 +6,7 @@ import {
   SingleProcessCoordinator,
   type SQLiteDriver,
 } from "@tanstack/db-sqlite-persistence-core";
+import { type CacheGenerations, generationDropped } from "./cache-generations.js";
 import type { KeptCollectionsDatabase, KeptStoreSize } from "./local-database.js";
 
 const MEBIBYTE = 1024 * 1024;
@@ -65,11 +66,6 @@ const SHRINK_STEP_BYTES = 256 * 1024;
 interface OpenedRow {
   readonly name: string;
 }
-
-type Generations = Pick<
-  PersistenceAdapter,
-  "claimCacheGeneration" | "rotateCacheGeneration" | "releaseCacheGenerationClaim"
->;
 
 function bound(params: readonly unknown[]): readonly SqliteValue[] {
   // SAFETY: the persistence binds text, numbers, and null alone, its rows and metadata being JSON text.
@@ -200,18 +196,9 @@ async function shrunk(driver: SQLiteDriver): Promise<void> {
   }
 }
 
-async function dropped(generations: Generations, name: string): Promise<void> {
-  const claim = await generations.claimCacheGeneration?.(name);
-
-  if (claim === undefined) return;
-  const rotated = await generations.rotateCacheGeneration?.(name, claim.claimId);
-
-  if (rotated !== undefined) await generations.releaseCacheGenerationClaim?.(rotated.claimId);
-}
-
 async function evictedOverBudget(
   driver: SQLiteDriver,
-  generations: Generations,
+  generations: CacheGenerations,
   budgetBytes: number,
 ): Promise<number> {
   const oldestFirst = await driver.query<OpenedRow>("SELECT name FROM kind_opened ORDER BY at");
@@ -219,7 +206,7 @@ async function evictedOverBudget(
 
   for (const { name } of oldestFirst) {
     if ((await usedBytes(driver)) <= budgetBytes) break;
-    await dropped(generations, name);
+    await generationDropped(generations, name);
     await driver.run("DELETE FROM kind_opened WHERE name = ?", [name]);
     evictedKinds += 1;
   }
@@ -234,7 +221,7 @@ async function madeFresh(driver: SQLiteDriver, sizes: KeptSqliteSizes): Promise<
 
 async function prepared(
   driver: SQLiteDriver,
-  generations: Generations,
+  generations: CacheGenerations,
   sizes: KeptSqliteSizes,
 ): Promise<number> {
   const [pages] = await driver.query<SizeRow>("PRAGMA page_count");

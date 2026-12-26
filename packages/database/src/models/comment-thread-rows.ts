@@ -1,3 +1,4 @@
+import { commentThreadPlace } from "@repo/features/description-comment-model";
 import {
   DESCRIPTION_COMMENT_ACTOR,
   DESCRIPTION_COMMENT_ENTRY,
@@ -311,36 +312,11 @@ export function threadOf(
   entries: readonly EntryRow[],
   files: readonly FileRow[] = [],
 ): DescriptionCommentThread {
-  const anchor =
-    row.anchorFrom === null || row.anchorTo === null
-      ? undefined
-      : { anchor: { from: row.anchorFrom, to: row.anchorTo } };
-
-  const element = row.pageElement === null ? undefined : { element: row.pageElement };
-
-  const page =
-    row.pageId === null || row.pageVersion === null
-      ? undefined
-      : { page: { id: row.pageId, version: row.pageVersion, ...element } };
-
-  const media =
-    row.mediaId === null
-      ? undefined
-      : {
-          media: {
-            id: row.mediaId,
-            ...(row.mediaRegion === null ? undefined : { region: row.mediaRegion }),
-            ...(row.mediaTimestampMs === null ? undefined : { timestampMs: row.mediaTimestampMs }),
-          },
-        };
-
   return {
     id: row.id,
     scope: row.scope,
     quote: row.quote,
-    ...anchor,
-    ...page,
-    ...media,
+    ...commentThreadPlace(row),
     section: row.section,
     status: row.status,
     entries: entries.flatMap((entry) => (entry.threadId === row.id ? [entryOf(entry, files)] : [])),

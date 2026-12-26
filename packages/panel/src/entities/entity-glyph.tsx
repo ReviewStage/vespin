@@ -1,7 +1,8 @@
 import { ENTITY_KIND, type EntityKind } from "@repo/features/entity-kind";
 import type { TaskStatus } from "@repo/features/task-wire";
-import { AppIcon, ProductMark, TaskStatusMark } from "@repo/ui";
+import { AppIcon, ProductMark } from "@repo/ui";
 import { GLYPH } from "@repo/ui/icons";
+import { TaskStatusMark } from "./task-marks.js";
 
 const ENTITY_GLYPH: Readonly<Record<EntityKind, () => React.JSX.Element>> = {
   [ENTITY_KIND.PLAN]: GLYPH.TASK,

@@ -25,8 +25,8 @@ import {
   pullRequestMarkState,
   REVIEW_WORDS,
 } from "@repo/features/pull-request-model";
+import { TIME_LOOK } from "@repo/features/time-look";
 import {
-  CheckGlyph,
   GAP,
   HOVER_CARD_ROW_LOOK,
   HoverCard,
@@ -35,15 +35,15 @@ import {
   HoverCardRow,
   HoverCardRule,
   Inline,
-  TIME_LOOK,
-  Time,
   useMinute,
 } from "@repo/ui";
 import { ACTOR_SIZE, ActorMark, ActorRef, PROVENANCE_VERB, ProvenanceRow } from "../actor-ref.js";
 import { usePullRequestTabAsked } from "../desktop/pages-on-demand.js";
+import { Time } from "../time.js";
 import { pullRequestNumberLabel } from "./agent-model.js";
-import { LinesChanged } from "./agent-published.js";
 import { AgentActorRef, type AgentSubject } from "./agent-ref.js";
+import { CheckGlyph } from "./check-glyph.js";
+import { LinesChanged } from "./lines-changed.js";
 import { PullRequestBranches } from "./pull-request-branches.js";
 import { PullRequestLabels } from "./pull-request-labels.js";
 import { PullRequestMark } from "./pull-request-mark.js";
@@ -147,24 +147,11 @@ function BranchRow({
   );
 }
 
-export function OpenedByRow({
-  opener,
-  when,
-}: {
-  opener: GitHubPerson;
-  when?: StandingPullRequest["when"];
-}): React.JSX.Element {
+export function OpenedByRow({ opener }: { opener: GitHubPerson }): React.JSX.Element {
   const actor = useNamer()(opener);
   const now = useMinute();
 
-  return (
-    <ProvenanceRow
-      verb={PROVENANCE_VERB.OPENED}
-      actor={actor}
-      at={when?.moment === PULL_REQUEST_MOMENT.OPENED ? when.at : undefined}
-      now={now}
-    />
-  );
+  return <ProvenanceRow verb={PROVENANCE_VERB.OPENED} actor={actor} now={now} />;
 }
 
 function OpenedFoot({
@@ -255,9 +242,6 @@ export function PullRequestCard({
   pullRequest: CardedPullRequest;
   place: { readonly taskId: string | null; readonly workspaceId?: string | undefined };
   lines?: StandingPullRequest["lines"];
-  when?: StandingPullRequest["when"];
-  branches?: StandingPullRequest["branches"];
-  labels?: StandingPullRequest["labels"] | undefined;
   opener?: GitHubPerson | undefined;
   agent?: PullRequestAgent | undefined;
   reviewers?: readonly PullRequestReviewer[] | undefined;
@@ -266,9 +250,9 @@ export function PullRequestCard({
   const standing = usePlaceStanding(place, pullRequest.url);
   const read = standing?.pullRequest;
   const lines = given.lines ?? read?.lines;
-  const when = given.when ?? read?.when;
-  const branches = given.branches ?? read?.branches;
-  const labels = given.labels ?? read?.labels ?? [];
+  const when = read?.when;
+  const branches = read?.branches;
+  const labels = read?.labels ?? [];
   const opener = given.opener ?? standing?.opener;
   const listed = reviewers ?? [];
 

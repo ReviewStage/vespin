@@ -14,7 +14,7 @@ import {
 } from "@repo/features/task-sections-model";
 import { HELD_STANDING } from "@repo/host/held-read";
 import type { UpdateControl } from "@repo/settings/settings-controls";
-import { APP_COMMAND } from "@repo/settings/shortcuts";
+import { APP_COMMAND, commandKeys } from "@repo/settings/shortcuts";
 import {
   ArrowLeftIcon,
   ArrowRightIcon,
@@ -33,7 +33,6 @@ import {
   NoteLine,
   opensMenu,
   PanePin,
-  PlaceholderScope,
   RESIZE_EDGE_SIDE,
   ResizeEdge,
   type ResizeEdgeHandle,
@@ -70,6 +69,7 @@ import {
   PANEL_SPAN,
   PANEL_SPAN_ATTRIBUTE,
 } from "../panel-spans.js";
+import { PlaceholderScope } from "../placeholder-scope.js";
 import {
   type AdminDoor,
   type AutomationsDoor,
@@ -275,7 +275,7 @@ function HistoryButton({
         if (menu.open === undefined) openList();
       }}
     >
-      <Tooltip label={label} command={command} fixedCopy>
+      <Tooltip label={label} keys={commandKeys(command)} fixedCopy>
         <IconButton
           ref={button}
           icon={icon}

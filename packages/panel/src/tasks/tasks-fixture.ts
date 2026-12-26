@@ -238,8 +238,7 @@ function historyActAnswer(
 
     if (page.taskId !== FIXTURE_TASK_ID) return undefined;
 
-    // SAFETY: a page of revisions is what this kind answers.
-    return { answer: historyPage(page.before) as PortActResult<PortActKind> };
+    return { answer: historyPage(page.before) };
   }
 
   if (kind !== ACT_KIND.TASKS_REVISION) return undefined;
@@ -250,8 +249,7 @@ function historyActAnswer(
   const at = FIXTURE_HISTORY.findIndex(({ line }) => line.seq === seq);
 
   if (at === -1) {
-    // SAFETY: an unanswered failure is what this kind answers for a revision it does not hold.
-    return { answer: { failure: TASK_CALL_FAILURE.UNANSWERED } as PortActResult<PortActKind> };
+    return { answer: { failure: TASK_CALL_FAILURE.UNANSWERED } };
   }
 
   const revision = {
@@ -260,8 +258,7 @@ function historyActAnswer(
     previous: FIXTURE_HISTORY[at + 1]?.description ?? null,
   };
 
-  // SAFETY: a revision is what this kind answers.
-  return { answer: { revision } as PortActResult<PortActKind> };
+  return { answer: { revision } };
 }
 
 const FIXTURE_OTHER_TASKS: readonly TaskSummary[] = [

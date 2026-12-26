@@ -13,7 +13,7 @@ import { LIST_VARIANT, List, ListRow, ProviderMark, RowHint, RowHintOptions } fr
 import type { ReactNode } from "react";
 import { EntityGlyph } from "../entities/entity-glyph.js";
 import { pullRequestStateWord } from "./agent-model.js";
-import { LinesChanged, PUBLISHED_META_CLASS } from "./agent-published.js";
+import { LinesChanged, PUBLISHED_META_CLASS } from "./lines-changed.js";
 import { LONE_LINK, type LoneLink, loneLinkOf } from "./lone-link.js";
 import { githubName, MentionChipCard } from "./mention-chip.js";
 import { PullRequestMark } from "./pull-request-mark.js";
@@ -212,7 +212,6 @@ export function LoneLinkCard({
 
     case LONE_LINK.PAGE:
       return <PageCards page={lone} target={target} words={words} />;
-    case LONE_LINK.CODE:
     case undefined:
       return fallback;
   }

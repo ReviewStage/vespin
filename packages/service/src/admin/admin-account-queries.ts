@@ -359,14 +359,7 @@ const withStandings = Effect.fnUntraced(function* (
   const turns = yield* latestTurnsOfReached(conversations);
 
   const standing = (row: AgentRow): AdminAccountAgentSource => ({
-    id: row.id,
-    createdAt: row.createdAt,
-    repository: row.repository,
-    model: row.model,
-    effort: row.effort,
-    contextWindow: row.contextWindow,
-    pullRequestState: row.pullRequestState,
-    brief: row.brief,
+    ...row,
     turn: turns.get(row.conversationId),
     boot: row.boot ?? undefined,
   });

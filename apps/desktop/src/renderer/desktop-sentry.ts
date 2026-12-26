@@ -16,11 +16,7 @@ export interface DesktopSentry {
   readonly reportShownFailure: ShownFailureReporter;
 }
 
-export interface DesktopSentryReports {
-  readonly reportBlankWindow: (error: Error, why: BlankWindow) => void;
-  readonly recordSpan: PanelSpanRecorder;
-  readonly traceSend: SendTracer;
-  readonly reportShownFailure: ShownFailureReporter;
+export interface DesktopSentryReports extends DesktopSentry {
   readonly load: () => void;
   readonly settled: Promise<void>;
 }

@@ -2,6 +2,7 @@ import {
   createModifier,
   createModifierWithEventListener,
   type ModifierConfig,
+  scrollEdgeEffectStyle,
 } from "@expo/ui/swift-ui/modifiers";
 import { flow, Option, Schema } from "effect";
 import type { TitleMark } from "./bar-title-model.js";
@@ -152,6 +153,10 @@ export function stackScrollEdge({
   readonly inline?: boolean;
 } = {}): ModifierConfig {
   return createModifier(MODIFIER.STACK_SCROLL_EDGE, { inline });
+}
+
+export function softTopEdge(): ModifierConfig {
+  return scrollEdgeEffectStyle("soft", "top");
 }
 
 export function sideMargins(length: number): ModifierConfig {

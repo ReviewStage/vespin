@@ -5,7 +5,7 @@ import type { AppStateDelivery, AppStateSnapshot } from "@repo/host/app-state";
 import { QueryClient, useQuery } from "@tanstack/react-query";
 import { act, createElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
-import { afterEach, beforeAll, expect, test, vi } from "vitest";
+import { afterEach, expect, test, vi } from "vitest";
 import { fakeAppBridge } from "./testing/app-bridge.js";
 import { deliveryOf, signedInAs, stateWith } from "./testing/app-state.js";
 import {
@@ -16,15 +16,7 @@ import {
 } from "./testing/copy-feedback.js";
 import { appStateQuery, drawAhead, followAppState, useAppStateSlice } from "./use-app-state.js";
 
-declare global {
-  var IS_REACT_ACT_ENVIRONMENT: boolean | undefined;
-}
-
 let root: Root | undefined;
-
-beforeAll(() => {
-  globalThis.IS_REACT_ACT_ENVIRONMENT = true;
-});
 
 afterEach(() => {
   act(() => root?.unmount());

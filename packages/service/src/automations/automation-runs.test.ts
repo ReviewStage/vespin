@@ -5,7 +5,7 @@ import { Database } from "@repo/database/core/query";
 import { memberDb } from "@repo/database/core/scoped-db";
 import { agentSandboxRelease, recordAgentSandboxOpen } from "@repo/database/models/agent-sandboxes";
 import {
-  archiveAgent,
+  archiveAgentCommitted,
   createAgent,
   lineSendersOf,
   readAgent,
@@ -44,7 +44,7 @@ import {
 } from "@repo/database/testing";
 import { BOOT_PHASE } from "@repo/features/agent-boot";
 import { STARTING_GRACE_MILLIS } from "@repo/features/agent-status";
-import { AGENT_KIND, type AgentRunsOnRequest } from "@repo/features/agent-wire";
+import { AGENT_KIND } from "@repo/features/agent-wire";
 import {
   AUTOMATION_ACTION,
   AUTOMATION_DEFAULT_GUARDS,
@@ -55,11 +55,9 @@ import {
   AUTOMATION_TARGET,
   AUTOMATION_TRIGGER,
   type AutomationGuards,
-  type AutomationTrigger,
   GITHUB_TRIGGER_EVENT,
 } from "@repo/features/automation-wire";
 import { GITHUB_ACCESS } from "@repo/features/github-repositories-wire";
-import type { IntegrationProvider } from "@repo/features/integration-wire";
 import { AGENT_DEFAULT_CHOICE, MODEL_PROVIDER } from "@repo/features/models-wire";
 import { memorySandbox } from "@repo/sandbox/testing";
 import { TURN_STATUS } from "@repo/wire";
@@ -180,22 +178,14 @@ const services = Layer.mergeAll(
 );
 
 const openAutomation = (
-  options: {
-    readonly repository?: string | null;
-    readonly guards?: AutomationGuards;
-    readonly archiveSuccessful?: boolean;
-    readonly disabledServers?: readonly IntegrationProvider[];
-    readonly prompt?: string;
-    readonly trigger?: AutomationTrigger;
-    readonly runsOn?: AgentRunsOnRequest;
-  } = {},
+  options: { readonly guards?: AutomationGuards; readonly archiveSuccessful?: boolean } = {},
 ) =>
   Effect.gen(function* () {
     const owner = yield* openGithubUser();
 
     const task = yield* startTask(owner, {
       name: "Flaky tests",
-      repository: options.repository === undefined ? `${RELAY.owner}/${RELAY.name}` : null,
+      repository: `${RELAY.owner}/${RELAY.name}`,
     });
 
     yield* connectAgentApiKeys(owner);
@@ -205,28 +195,24 @@ const openAutomation = (
     yield* connectWorkspaceGitHub(task.workspaceId, installation);
     const now = yield* Clock.currentTimeMillis;
 
-    const made = yield* createAutomation(owner, {
+    const made = yield* createAutomation(yield* memberDb(owner), {
       organizationId: task.workspaceId,
       repositories: task.repository === null ? [] : [task.repository],
       name: "Flaky-test sweep",
-      trigger: options.trigger ?? {
+      trigger: {
         kind: AUTOMATION_TRIGGER.SCHEDULE,
         cron: "0 9 * * 1-5",
         timezone: "UTC",
       },
       action: {
         kind: AUTOMATION_ACTION.AGENT,
-        prompt: options.prompt ?? PROMPT,
+        prompt: PROMPT,
         choice: { model: SOL, effort: "low" },
-        ...(options.disabledServers === undefined
-          ? undefined
-          : { disabledServers: options.disabledServers }),
       },
       guards: options.guards ?? AUTOMATION_DEFAULT_GUARDS,
       nextRunAt: new Date(now - 60_000),
       webhookSecretHash: null,
       archiveSuccessful: options.archiveSuccessful ?? false,
-      ...(options.runsOn === undefined ? undefined : { runsOn: options.runsOn }),
     });
 
     return { owner, automation: Option.getOrThrow(made), now, workspaceId: task.workspaceId };
@@ -488,7 +474,7 @@ it.layer(SUITE)("an automation's runs", (it) => {
           "the turn that takes the run's line comes from the run",
         );
 
-        yield* archiveAgent(yield* memberDb(owner), first, true);
+        yield* archiveAgentCommitted(yield* memberDb(owner), first, true);
         const replacing = yield* runNow(same);
         const replaced = yield* agentOfRun(agentSessions, replacing);
         assert.notEqual(replaced, first);
@@ -500,7 +486,7 @@ it.layer(SUITE)("an automation's runs", (it) => {
           "the automation keeps the fresh agent",
         );
 
-        const kept = (yield* listAutomationRuns(owner, automation.id)).find(
+        const kept = (yield* listAutomationRuns(yield* memberDb(owner), automation.id)).find(
           (each) => each.id === replacing.id,
         );
 
@@ -763,11 +749,11 @@ it.layer(SUITE)("an automation's runs", (it) => {
         const archivedSince = yield* openedAgent("archived-since-sandbox");
         const unarchived = yield* openedAgent("unarchived-sandbox");
 
-        yield* archiveAgent(yield* memberDb(owner), archivedLong, true);
-        yield* archiveAgent(yield* memberDb(owner), unarchived, true);
-        yield* archiveAgent(yield* memberDb(owner), unarchived, false);
+        yield* archiveAgentCommitted(yield* memberDb(owner), archivedLong, true);
+        yield* archiveAgentCommitted(yield* memberDb(owner), unarchived, true);
+        yield* archiveAgentCommitted(yield* memberDb(owner), unarchived, false);
         yield* TestClock.adjust("59 minutes");
-        yield* archiveAgent(yield* memberDb(owner), archivedSince, true);
+        yield* archiveAgentCommitted(yield* memberDb(owner), archivedSince, true);
         yield* TestClock.adjust("1 minute");
         yield* releaseUnusedSandboxes(yield* Clock.currentTimeMillis);
 

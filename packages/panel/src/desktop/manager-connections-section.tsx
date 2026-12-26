@@ -25,7 +25,6 @@ import {
   SettingsRowsSkeleton,
   SettingsSection,
 } from "@repo/ui";
-import { actorName } from "@repo/ui/actor-model";
 import { ReplayPrivate } from "@repo/ui/session-replay-marks";
 import {
   queryOptions,
@@ -36,6 +35,7 @@ import {
 } from "@tanstack/react-query";
 import { askAct, toastFailure, unreachedAs } from "../act.js";
 import { pressMutation } from "../act-mutations.js";
+import { actorName } from "../actor-model.js";
 import { ActorRef } from "../actor-ref.js";
 import { EntityGlyph } from "../entities/entity-glyph.js";
 import { useIntegrationStatuses } from "../integration-statuses.js";

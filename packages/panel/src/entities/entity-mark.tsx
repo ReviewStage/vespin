@@ -13,19 +13,12 @@ import { MANAGER_CHAT_AUTHOR } from "@repo/features/manager-chat-live";
 import type { MessagePreview } from "@repo/features/message-preview-wire";
 import { workspaceOfSlug } from "@repo/features/workspace-wire";
 import { AppIcon, ProviderMark } from "@repo/ui";
-import {
-  ACTOR_KIND,
-  ACTOR_STATE,
-  type Actor,
-  APP_ACTOR,
-  SOMEONE_REASON,
-} from "@repo/ui/actor-model";
-import { MANAGER_FACE_SIZE, ManagerFace } from "@repo/ui/manager-face";
-
 import type { ReactNode } from "react";
+import { ACTOR_KIND, ACTOR_STATE, type Actor, APP_ACTOR, SOMEONE_REASON } from "../actor-model.js";
 import { ACTOR_SIZE, ActorGlyph, ActorMark, automationActor } from "../actor-ref.js";
 import { useAutomation } from "../automation-directory.js";
 import { TILE_SIZE, WorkspaceTile } from "../desktop/workspace-tile.js";
+import { MANAGER_FACE_SIZE, ManagerFace } from "../manager-face/manager-face.js";
 import { usePerson } from "../member-directory.js";
 import { providerOf } from "../tasks/agent-model.js";
 import { useComputerApps } from "../tasks/agent-pictures.js";

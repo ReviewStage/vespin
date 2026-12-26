@@ -1,11 +1,6 @@
 import assert from "node:assert/strict";
 import {
   CALL_FAULT,
-  type FollowersWritten,
-  GITHUB_CONNECTION_CALL_FAILURE,
-  type GitHubRepositoriesAnswer,
-  type GitHubRepositoryIssueAnswer,
-  type GitHubRepositoryPullRequestAnswer,
   type TaskCallResult,
   type TaskStarted,
   type TaskWritten,
@@ -13,36 +8,22 @@ import {
   type WorkspaceCallResult,
 } from "@repo/features";
 import type { BillingDailyUsageAnswer, BillingStatusAnswer } from "@repo/features/billing-wire";
-import { AGENT_BROWSER_TABS_READ, TASK_BROWSER_TABS_READ } from "@repo/features/browser-tabs-live";
 import {
   MEDIA_COMMENTS_READ,
   PAGE_COMMENTS_READ,
   TASK_COMMENTS_READ,
 } from "@repo/features/description-comment-live";
-import {
-  DESCRIPTION_COMMENT_ACTOR,
-  DESCRIPTION_COMMENT_ENTRY,
-  DESCRIPTION_COMMENT_STATUS,
-  type DescriptionCommentThread,
-} from "@repo/features/description-comment-wire";
 import { applyDocumentEdit, type DescriptionEditAnswer } from "@repo/features/description-edit";
 import { FAILURE_FACT, type FailureFacts } from "@repo/features/failure-facts";
-import type { GitHubConnection } from "@repo/features/github-connection-wire";
 import { WRITE_UNTAKEN, type WriteUntaken } from "@repo/features/keyed-write";
-import { LINK_PREVIEW_UNANSWERED } from "@repo/features/link-preview-view";
 import {
   LIVE_POLL_URL,
   LIVE_READ,
-  LIVE_SIGNED_OUT,
+  type LIVE_SIGNED_OUT,
   type LiveRead,
   type SealedLiveQueryWire,
 } from "@repo/features/live-wire";
-import { MANAGER_FACE_CHARACTER, MANAGER_FACE_COLOR } from "@repo/features/manager-face";
-import type { PageVersion } from "@repo/features/page-wire";
-import { PICTURE_TYPE, type PictureType } from "@repo/features/picture-wire";
-import type { WorkspaceSentry } from "@repo/features/sentry-install-wire";
 import { SIDEBAR_READ } from "@repo/features/sidebar-live";
-import type { WorkspaceSlackBot } from "@repo/features/slack-bot-wire";
 import { TASK_HISTORY_READ } from "@repo/features/task-history-live";
 import {
   PERSON_PAGE_AGENTS,
@@ -57,35 +38,22 @@ import {
 } from "@repo/features/task-list-live";
 import { AGENT_PAGES_READ, TASK_PAGES_READ } from "@repo/features/task-pages-live";
 import { TASK_RECORD_READ } from "@repo/features/task-record-live";
-import type {
-  TaskSections,
-  TaskSectionsWritten,
-  TaskSectionWrite,
-} from "@repo/features/task-section-wire";
 import {
   DESCRIPTION_ACTOR,
   type DescriptionRevisionAnswer,
   type DescriptionRevisionsAnswer,
-  type RepositoryPin,
-  type RepositoryPinsWritten,
   TASK_PRIORITY,
   TASK_STATUS,
   type Task,
-  type TaskAgentsSummary,
   type TaskCreateRequest,
   type TaskFileAnswer,
   type TaskFileRequest,
-  type TaskSkillsAnswer,
   type TaskTreeAnswer,
 } from "@repo/features/task-wire";
 import {
-  BROWSER_TAB_OPEN_FAILURE,
-  type FollowerCallFailure,
   type HeldTask,
   type ListedTasksView,
   listedTasksViewSchema,
-  type ParentCallFailure,
-  PICTURE_KEEP_FAILURE,
   type RepositoryCallFailure,
   TASK_CALL_FAILURE,
   type TaskCallFailure,
@@ -95,29 +63,17 @@ import {
 import { WORKSPACE_ENVIRONMENT_READ } from "@repo/features/workspace-environment-live";
 import type { WorkspaceEnvironmentAnswer } from "@repo/features/workspace-environment-wire";
 import { WORKSPACE_INTEGRATIONS_READ } from "@repo/features/workspace-integrations-live";
-import type { WorkspaceInvitation } from "@repo/features/workspace-invitation-wire";
-import {
-  WORKSPACE_INVITATIONS_READ,
-  WORKSPACE_MEMBERS_READ,
-  WORKSPACES_READ,
-} from "@repo/features/workspace-live";
+import { WORKSPACES_READ } from "@repo/features/workspace-live";
 import { WORKSPACE_SANDBOX_MOVED_READ } from "@repo/features/workspace-sandbox-moved-live";
 import type { WorkspaceSandboxSetupAnswer } from "@repo/features/workspace-sandbox-setup-wire";
 import {
   WORKSPACE_ROLE,
   type Workspace,
   type WorkspaceMachinesAnswer,
-  type WorkspaceMember,
-  type WorkspacePhotoType,
 } from "@repo/features/workspace-wire";
-import {
-  GATEWAY_CLIENT_ROLE,
-  GATEWAY_EVENT,
-  type GatewayEventKind,
-  type GatewayMethod,
-} from "@repo/gateway";
+import { GATEWAY_EVENT, type GatewayEventKind, type GatewayMethod } from "@repo/gateway";
 import { type EntityPool, entityPool } from "@repo/sync";
-import type { TaskFollowerWire, WireBoundaryInput, WireRecord, WireValue } from "@repo/wire";
+import type { WireBoundaryInput, WireRecord, WireValue } from "@repo/wire";
 import { readEither } from "@repo/wire/effect";
 import { noNetwork } from "@repo/wire/testing";
 import { Data, Deferred, Duration, Effect, FiberMap, Predicate, Result, type Scope } from "effect";
@@ -171,26 +127,15 @@ export function task(id: string, name: string, body: string, updatedAt: number):
 
 const MARKED_AT = 5_000;
 
-const FAKE_MANAGER = {
-  name: "Rollout",
-  face: { character: MANAGER_FACE_CHARACTER.CAT, color: MANAGER_FACE_COLOR.TEAL },
-} as const;
-
 export interface FakeService extends TasksClient, WorkspacesClient {
   listLive: (userId: string | undefined, sync: string | undefined) => Effect.Effect<unknown>;
   tasks: Task[];
-  threads: Record<string, DescriptionCommentThread[]>;
   commentCalls: string[];
   commentAnswer: TasksCommentAnswer | undefined;
   commentMarkAnswer: TasksCommentMarkAnswer | undefined;
-  commentGate: Deferred.Deferred<void> | undefined;
   commentLives: Record<string, PolledLive<CommentPart, typeof NOT_FOUND_LIVE>>;
   mediaCommentLives: Record<string, PolledLive<CommentPart, typeof NOT_FOUND_LIVE>>;
   pageCommentLives: Record<string, PolledLive<CommentPart, typeof NOT_FOUND_LIVE>>;
-  agents: Record<string, TaskAgentsSummary>;
-  liveListReads: number;
-  liveSince: number | undefined;
-  deleteFails: boolean;
   taskRowsFail: boolean;
   syncAsks: FollowedAsk[];
   cursorRefused: boolean;
@@ -201,94 +146,37 @@ export interface FakeService extends TasksClient, WorkspacesClient {
   taskRowsAnswered: Map<string, Effect.Effect<void>>;
   taskRowAgents: AgentRow[];
   personHiddenAgents: number;
-  deleteAnswered: Effect.Effect<void>;
   createAnswer: TaskCallResult<TaskStarted, RepositoryCallFailure>;
   createKeys: (string | undefined)[];
   createRequests: TaskCreateRequest[];
-  repositoriesAnswer: TaskCallResult<GitHubRepositoriesAnswer, typeof TASK_CALL_FAILURE.UNANSWERED>;
-  repositoryUnreachable: boolean;
   readonly reads: string[];
   recordLives: Record<string, PolledLive<RecordPart, typeof NOT_FOUND_LIVE>>;
   opensUnanswered: number;
   pageLives: Record<string, PolledLive<"pages", typeof NOT_FOUND_LIVE>>;
-  browserTabLives: Record<string, PolledLive<"tabs", typeof NOT_FOUND_LIVE>>;
   historyLives: Record<string, PolledLive<"revisions", HistoryRefusal>>;
   files: Record<string, TaskFileAnswer>;
   folders: Record<string, TaskTreeAnswer>;
-  skills: Record<string, TaskSkillsAnswer>;
-  places: Record<
-    string,
-    Record<
-      string,
-      {
-        files: Record<string, TaskFileAnswer>;
-        folders: Record<string, TaskTreeAnswer>;
-        skills: TaskSkillsAnswer;
-      }
-    >
-  >;
-  pullRequests: Record<string, Record<string, Map<number, GitHubRepositoryPullRequestAnswer>>>;
-  pullRequestQuota: number | undefined;
   sandboxSetup: WorkspaceSandboxSetupAnswer | undefined;
   machines: WorkspaceMachinesAnswer | undefined;
   billing: BillingStatusAnswer | undefined;
   billingUsage: BillingDailyUsageAnswer | undefined;
   installScriptAnswered: Effect.Effect<void>;
-  pullRequestGate: Deferred.Deferred<void> | undefined;
-  issues: Record<string, Record<string, Map<number, GitHubRepositoryIssueAnswer>>>;
-  history: DescriptionRevisionsAnswer | undefined;
   olderHistory: Record<number, DescriptionRevisionsAnswer>;
   revisions: Record<number, DescriptionRevisionAnswer["revision"]>;
-  pages: PageVersion[];
-  pictures: Map<string, Map<string, { contentType: PictureType; base64: string }>>;
   editAnswer: DescriptionEditAnswer | undefined;
-  editTxid: string | undefined;
   editUntaken: Exclude<EditFailure, typeof TASK_CALL_FAILURE.NOT_FOUND> | undefined;
   editKeys: (string | undefined)[];
   editCause: FailureFacts;
   editAnswered: Effect.Effect<void>;
-  pins: RepositoryPin[];
-  pinsFail: boolean;
-  pinTxid: string | undefined;
   markTxid: string | undefined;
-  markFails: boolean;
   markUntaken: WriteUntaken | undefined;
   markKeys: (string | undefined)[];
-  repositoryTxid: string | undefined;
-  markAnswered: Effect.Effect<void>;
-  pinAnswered: Effect.Effect<void>;
-  sections: TaskSections | undefined;
-  sectionWrites: TaskSectionWrite[];
-  sectionRefused: TaskSectionWrite["kind"] | undefined;
   renameUntaken: WriteUntaken | undefined;
-  writeGate: Deferred.Deferred<void> | undefined;
   renameKeys: (string | undefined)[];
-  sectionAnswered: Effect.Effect<void>;
   memberships: Workspace[];
-  installUrl: string;
-  workspacesFail: boolean;
-  workspacesSignedOut: boolean;
-  renamedAgain: string | undefined;
-  renameAnswered: Effect.Effect<void>;
-  experimentAnswered: Effect.Effect<void>;
-  roleAnswered: Effect.Effect<void>;
-  slugTaken: string | undefined;
-  slugAnswered: Effect.Effect<void>;
-  followMisses: boolean;
   readonly live: {
     readonly workspaces: PolledLive<"workspaces" | "installations" | "experiments">;
     readonly sidebar: PolledLive<"sections" | "entries" | "agentEntries" | "pins">;
-    readonly people: PolledLive<
-      "members" | "former",
-      { readonly failure: typeof WORKSPACE_CALL_FAILURE.NOT_FOUND }
-    >;
-    readonly invitations: PolledLive<"invitations">;
-    readonly integrations: PolledLive<
-      | "linearOrganizations"
-      | "sentryInstallations"
-      | "slackInstallation"
-      | "slackChannelRepositories"
-    >;
     readonly environment: PolledLive<"variables">;
     readonly list: PolledLive<
       "tasks" | "agents" | "issues",
@@ -298,22 +186,12 @@ export interface FakeService extends TasksClient, WorkspacesClient {
       }
     >;
   };
-  members: Record<string, WorkspaceMember[]>;
-  invitations: Record<string, WorkspaceInvitation[]>;
-  photos: Record<string, { contentType: WorkspacePhotoType; base64: string }>;
-  photosUnanswered: number;
   notPermitted: boolean;
-  sentryAnswer: WorkspaceCallResult<WorkspaceSentry>;
-  slackBotAnswer: WorkspaceCallResult<WorkspaceSlackBot>;
-  integrationsGate: Effect.Effect<void>;
   environmentConfigs: readonly { readonly name: string; readonly value: string }[];
   environmentGate: Effect.Effect<void>;
   variablesSaved: WorkspaceCallResult<WorkspaceEnvironmentAnswer>;
   variablesAnswered: Effect.Effect<void>;
   variableDeleted: WorkspaceCallResult<WorkspaceEnvironmentAnswer>;
-  connection: GitHubConnection | undefined;
-  githubGate: Effect.Effect<void>;
-  connectPages: string[];
 }
 
 export const PERSONAL: Workspace = {
@@ -358,27 +236,6 @@ export type HistoryRefusal =
 
 const UNANSWERED_LIVE = { failure: TASK_CALL_FAILURE.UNANSWERED } as const;
 
-const INVITATIONS_ORIGIN = "https://app.test";
-
-function sidebarLiveRows(sections: TaskSections | undefined, pins: readonly RepositoryPin[]) {
-  return {
-    sections: (sections?.sections ?? []).map((section) => ({
-      ...section,
-      icon: section.icon ?? null,
-      position: section.position ?? null,
-    })),
-    entries: (sections?.entries ?? []).map((entry) => ({
-      ...entry,
-      position: entry.position ?? null,
-    })),
-    agentEntries: (sections?.agentEntries ?? []).map((entry) => ({
-      ...entry,
-      position: entry.position ?? null,
-    })),
-    pins,
-  };
-}
-
 function workspacesLiveRows(workspaces: readonly Workspace[]) {
   return {
     workspaces: workspaces.map((each) => ({
@@ -409,8 +266,6 @@ function workspacesLiveRows(workspaces: readonly Workspace[]) {
     ),
   };
 }
-
-const INSTALL_URL = "https://github.com/apps/luke/installations/new?state=intent-1";
 
 const UNANSWERED_WORKSPACE = { ok: false, failure: WORKSPACE_CALL_FAILURE.UNANSWERED } as const;
 
@@ -532,7 +387,7 @@ function listBySyncId<
   };
 }
 
-const READER_ID = "user-dana";
+const unasked = () => Effect.die("this suite asks no such call");
 
 export function fakeService(tasks: Task[]): FakeService {
   let memberships: Workspace[] = [PERSONAL];
@@ -540,7 +395,6 @@ export function fakeService(tasks: Task[]): FakeService {
   const setsAt = new Map<string, Map<string, ListAt>>();
   let setsVersion = 0;
   let setsMoved = Deferred.makeUnsafe<void>();
-  let followMisses = false;
 
   const setAt = (read: string, id: string): ListAt => {
     const ofRead = setsAt.get(read) ?? new Map<string, ListAt>();
@@ -614,28 +468,6 @@ export function fakeService(tasks: Task[]): FakeService {
       };
     });
 
-  const followersWrite = (
-    taskId: string,
-    change: (followers: readonly TaskFollowerWire[]) => readonly TaskFollowerWire[],
-  ) =>
-    Effect.sync((): TaskCallResult<FollowersWritten, FollowerCallFailure> => {
-      const found = service.tasks.find((candidate) => candidate.id === taskId);
-
-      if (found === undefined) return { ok: false, failure: TASK_CALL_FAILURE.NOT_FOUND };
-      const followers = change(found.followers ?? []);
-      service.tasks = service.tasks.map((candidate) =>
-        candidate.id === taskId ? { ...candidate, followers } : candidate,
-      );
-
-      return { ok: true, answer: { followers } };
-    });
-
-  const writeGated = <Answer>(answer: () => Answer) =>
-    Effect.andThen(
-      service.writeGate === undefined ? Effect.void : Deferred.await(service.writeGate),
-      Effect.sync(answer),
-    );
-
   const live: FakeService["live"] = {
     workspaces: polledLive<"workspaces" | "installations" | "experiments">(
       ["workspaces", "installations", "experiments"],
@@ -643,24 +475,13 @@ export function fakeService(tasks: Task[]): FakeService {
     ),
     sidebar: polledLive<"sections" | "entries" | "agentEntries" | "pins">(
       ["sections", "entries", "agentEntries", "pins"],
-      () => sidebarLiveRows(service.sections, service.pins),
+      () => ({
+        sections: [],
+        entries: [],
+        agentEntries: [],
+        pins: [],
+      }),
     ),
-    people: polledLive<
-      "members" | "former",
-      { readonly failure: typeof WORKSPACE_CALL_FAILURE.NOT_FOUND }
-    >(["members", "former"]),
-    invitations: polledLive<"invitations">(["invitations"]),
-    integrations: polledLive<
-      | "linearOrganizations"
-      | "sentryInstallations"
-      | "slackInstallation"
-      | "slackChannelRepositories"
-    >([
-      "linearOrganizations",
-      "sentryInstallations",
-      "slackInstallation",
-      "slackChannelRepositories",
-    ]),
     environment: polledLive<"variables">(["variables"]),
     list: polledLive<
       "tasks" | "agents" | "issues",
@@ -701,72 +522,19 @@ export function fakeService(tasks: Task[]): FakeService {
     if (name === TASK_PAGES_READ.name || name === AGENT_PAGES_READ.name)
       return ask(service.pageLives[params.id]);
 
-    if (name === TASK_BROWSER_TABS_READ.name || name === AGENT_BROWSER_TABS_READ.name)
-      return ask(service.browserTabLives[params.id]);
-
     return undefined;
   };
 
   const service: FakeService = {
     tasks,
-    threads: {},
     commentCalls: [],
     commentAnswer: undefined,
     commentMarkAnswer: undefined,
-    commentGate: undefined,
     commentLives: {},
     mediaCommentLives: {},
     pageCommentLives: {},
-    startComment: (taskId, start) =>
-      Effect.sync(() => {
-        if ("page" in start) throw new Error("the fake holds no page's threads");
-
-        if ("media" in start) throw new Error("the fake holds no media's threads");
-        service.commentCalls.push(`start:${taskId}:${start.quote}`);
-
-        const thread: DescriptionCommentThread = {
-          id: start.id ?? "0f9b5f6e-6a8e-4c51-9a0e-2c1f2f0b7a11",
-          scope: start.scope,
-          quote: start.quote,
-          anchor: start.anchor,
-          section: "Goal",
-          status: DESCRIPTION_COMMENT_STATUS.OPEN,
-          entries: [
-            {
-              id: "5f2b0c1e-8d3a-4c7b-9e6f-1a2b3c4d5e6f",
-              kind: DESCRIPTION_COMMENT_ENTRY.COMMENT,
-              writer: {
-                actor: DESCRIPTION_COMMENT_ACTOR.MEMBER,
-                by: { userId: "u1", name: "Dean" },
-              },
-              words: start.words,
-              at: 1,
-            },
-          ],
-          createdAt: 1,
-          updatedAt: 1,
-          revision: 1,
-        };
-
-        service.threads[taskId] = [...(service.threads[taskId] ?? []), thread];
-
-        return { thread };
-      }),
-    actOnComment: (taskId, threadId, action) =>
-      Effect.andThen(
-        Effect.suspend(() =>
-          service.commentGate === undefined ? Effect.void : Deferred.await(service.commentGate),
-        ),
-        Effect.sync(() => {
-          service.commentCalls.push(`act:${taskId}:${threadId}:${action.action}`);
-
-          return service.commentAnswer ?? { deleted: threadId };
-        }),
-      ),
-    agents: {},
-    liveListReads: 0,
-    liveSince: undefined,
-    deleteFails: false,
+    startComment: unasked,
+    actOnComment: unasked,
     taskRowsFail: false,
     syncAsks: [],
     cursorRefused: false,
@@ -781,54 +549,30 @@ export function fakeService(tasks: Task[]): FakeService {
     taskRowsAnswered: new Map(),
     taskRowAgents: [],
     personHiddenAgents: 0,
-    deleteAnswered: Effect.void,
     createAnswer: { ok: false, failure: TASK_CALL_FAILURE.UNANSWERED },
     createKeys: [],
     createRequests: [],
-    repositoriesAnswer: { ok: false, failure: TASK_CALL_FAILURE.UNANSWERED },
-    repositoryUnreachable: false,
     reads: [],
     recordLives: {},
     opensUnanswered: 0,
     pageLives: {},
-    browserTabLives: {},
     historyLives: {},
     files: {},
     folders: {},
-    skills: {},
-    places: {},
-    pullRequests: {},
-    pullRequestQuota: undefined,
     sandboxSetup: undefined,
     machines: undefined,
     billing: undefined,
     billingUsage: undefined,
     installScriptAnswered: Effect.void,
-    pullRequestGate: undefined,
-    issues: {},
-    history: undefined,
     olderHistory: {},
     revisions: {},
-    find: () => Effect.succeed({ ok: false, failure: TASK_CALL_FAILURE.NOT_FOUND } as const),
+    find: unasked,
     readRevisions: (_taskId, before) =>
-      Effect.sync(() => (before === undefined ? service.history : service.olderHistory[before])),
+      Effect.sync(() => (before === undefined ? undefined : service.olderHistory[before])),
     readRevision: (_taskId, seq) => Effect.sync(() => service.revisions[seq]),
-    pages: [],
-    pictures: new Map(),
-    keepPicture: (taskId, picture) =>
-      Effect.sync(() => {
-        const held = service.pictures.get(taskId) ?? new Map();
-        service.pictures.set(taskId, held);
-
-        if (held.size >= 2) return { failure: PICTURE_KEEP_FAILURE.TOO_MANY };
-        const id = `kept-${held.size + 1}`;
-        const [, base64 = ""] = picture.split(",");
-        held.set(id, { contentType: PICTURE_TYPE.PNG, base64 });
-
-        return { id };
-      }),
-    startMediaComment: () => Effect.succeed({ failure: TASK_CALL_FAILURE.UNANSWERED }),
-    startPageComment: () => Effect.succeed({ failure: TASK_CALL_FAILURE.UNANSWERED }),
+    keepPicture: unasked,
+    startMediaComment: unasked,
+    startPageComment: unasked,
     actOnThread: (threadId, action) =>
       Effect.sync(() => {
         service.commentCalls.push(`act:${threadId}:${action.action}`);
@@ -841,30 +585,12 @@ export function fakeService(tasks: Task[]): FakeService {
 
         return service.commentMarkAnswer ?? { failure: TASK_CALL_FAILURE.UNANSWERED };
       }),
-    commentVersions: () => Effect.succeed({ versions: [] }),
-    mediaCommentCounts: () => Effect.succeed({ counts: {} }),
-    readCommentFile: () => Effect.succeed({ failure: TASK_CALL_FAILURE.NOT_FOUND }),
-    readPicture: (taskId, attachmentId) =>
-      Effect.sync(
-        () =>
-          service.pictures.get(taskId)?.get(attachmentId) ?? {
-            failure: TASK_CALL_FAILURE.NOT_FOUND,
-          },
-      ),
-    readPageVersion: (_taskId, pageId, version) =>
-      Effect.sync(() =>
-        service.pages.find((page) => page.id === pageId && page.version === version),
-      ),
-    readNewestPage: (_place, pageId) =>
-      Effect.sync(() =>
-        service.pages
-          .filter((page) => page.id === pageId)
-          .reduce<PageVersion | undefined>(
-            (newest, page) =>
-              newest === undefined || page.version > newest.version ? page : newest,
-            undefined,
-          ),
-      ),
+    commentVersions: unasked,
+    mediaCommentCounts: unasked,
+    readCommentFile: unasked,
+    readPicture: unasked,
+    readPageVersion: unasked,
+    readNewestPage: unasked,
     restore: (taskId, seq, key) =>
       Effect.sync(() => {
         service.editKeys.push(key);
@@ -898,27 +624,14 @@ export function fakeService(tasks: Task[]): FakeService {
         return { ok: true, answer: { task: restored, txid: `txid-${seq}` } } as const;
       }),
     editAnswer: undefined,
-    editTxid: undefined,
     editUntaken: undefined,
     editKeys: [],
     editCause: { _tag: FAILURE_FACT.HOSTED_UNANSWERED, fault: CALL_FAULT.NETWORK },
-    pins: [],
-    pinsFail: false,
-    pinTxid: undefined,
     markTxid: undefined,
-    markFails: false,
     markUntaken: undefined,
     markKeys: [],
-    repositoryTxid: undefined,
-    markAnswered: Effect.void,
-    pinAnswered: Effect.void,
-    sections: undefined,
-    sectionWrites: [],
-    sectionRefused: undefined,
     renameUntaken: undefined,
-    writeGate: undefined,
     renameKeys: [],
-    sectionAnswered: Effect.void,
     editAnswered: Effect.void,
     get memberships() {
       return memberships;
@@ -926,89 +639,30 @@ export function fakeService(tasks: Task[]): FakeService {
     set memberships(next) {
       memberships = next;
 
-      if (!followMisses) live.workspaces.move();
-    },
-    get followMisses() {
-      return followMisses;
-    },
-    set followMisses(next) {
-      followMisses = next;
+      live.workspaces.move();
     },
     live,
-    installUrl: INSTALL_URL,
-    workspacesFail: false,
-    workspacesSignedOut: false,
-    renamedAgain: undefined,
-    renameAnswered: Effect.void,
-    experimentAnswered: Effect.void,
-    roleAnswered: Effect.void,
-    slugTaken: undefined,
-    slugAnswered: Effect.void,
-    members: {},
-    invitations: {},
-    photos: {},
-    photosUnanswered: 0,
     notPermitted: false,
-    sentryAnswer: UNANSWERED_WORKSPACE,
-    slackBotAnswer: UNANSWERED_WORKSPACE,
-    integrationsGate: Effect.void,
     environmentConfigs: [],
     environmentGate: Effect.void,
     variablesSaved: UNANSWERED_WORKSPACE,
     variablesAnswered: Effect.void,
     variableDeleted: UNANSWERED_WORKSPACE,
-    connection: { connected: false, login: null },
-    githubGate: Effect.void,
-    connectPages: [],
     github: {
-      status: () =>
-        Effect.suspend(() => {
-          const read = service.connection;
-
-          return Effect.map(service.githubGate, () =>
-            read === undefined ? { failure: GITHUB_CONNECTION_CALL_FAILURE.UNANSWERED } : read,
-          );
-        }),
-      connect: () =>
-        Effect.sync(() => {
-          const url = `https://vespin.dev/connect-github.html?intent=intent-${service.connectPages.length + 1}`;
-          service.connectPages.push(url);
-
-          return { url };
-        }),
-      disconnect: () =>
-        Effect.sync(() => {
-          service.reads.push("github-disconnect");
-
-          if (service.notPermitted) {
-            return { failure: GITHUB_CONNECTION_CALL_FAILURE.NOT_PERMITTED };
-          }
-
-          service.connection = { connected: false, login: null };
-
-          return service.connection;
-        }),
+      status: () => Effect.succeed({ connected: false, login: null }),
+      connect: unasked,
+      disconnect: unasked,
     },
     admin: {
-      read: (params) =>
-        Effect.sync(() => {
-          service.reads.push(`admin:${params.procedure}`);
-
-          return { answer: { procedure: params.procedure, query: params.query } };
-        }),
-      favorite: (id, favorite) =>
-        Effect.sync(() => {
-          service.reads.push(`admin-favorite:${id}:${favorite}`);
-
-          return true;
-        }),
+      read: unasked,
+      favorite: unasked,
     },
     workspaces: {
-      tokenRepositories: () => Effect.succeed(UNANSWERED_WORKSPACE),
-      setTokenRepositories: () => Effect.succeed(UNANSWERED_WORKSPACE),
-      setAppRepositories: () => Effect.succeed(UNANSWERED_WORKSPACE),
-      environment: () => Effect.succeed(UNANSWERED_WORKSPACE),
-      putVariable: () => Effect.succeed(UNANSWERED_WORKSPACE),
+      tokenRepositories: unasked,
+      setTokenRepositories: unasked,
+      setAppRepositories: unasked,
+      environment: unasked,
+      putVariable: unasked,
       saveVariables: () => Effect.as(service.variablesAnswered, service.variablesSaved),
       deleteVariable: () =>
         Effect.andThen(
@@ -1034,28 +688,28 @@ export function fakeService(tasks: Task[]): FakeService {
             service.notPermitted ? NOT_PERMITTED_WORKSPACE : UNANSWERED_WORKSPACE,
           ),
         ),
-      putRepositorySetup: () => Effect.succeed(UNANSWERED_WORKSPACE),
-      putRunActions: () => Effect.succeed(UNANSWERED_WORKSPACE),
-      sandboxSize: () => Effect.succeed(UNANSWERED_WORKSPACE),
-      putSandboxSize: () => Effect.succeed(UNANSWERED_WORKSPACE),
+      putRepositorySetup: unasked,
+      putRunActions: unasked,
+      sandboxSize: unasked,
+      putSandboxSize: unasked,
       billingStatus: () =>
         Effect.sync(() =>
           service.billing === undefined
             ? UNANSWERED_WORKSPACE
             : ({ ok: true, answer: service.billing } as const),
         ),
-      billingMembers: () => Effect.succeed(UNANSWERED_WORKSPACE),
+      billingMembers: unasked,
       billingDaily: () =>
         Effect.sync(() =>
           service.billingUsage === undefined
             ? UNANSWERED_WORKSPACE
             : ({ ok: true, answer: service.billingUsage } as const),
         ),
-      billingBreakdown: () => Effect.succeed(UNANSWERED_WORKSPACE),
-      billingTokens: () => Effect.succeed(UNANSWERED_WORKSPACE),
-      billingActivity: () => Effect.succeed(UNANSWERED_WORKSPACE),
-      billingSetup: () => Effect.succeed(UNANSWERED_WORKSPACE),
-      billingPortal: () => Effect.succeed(UNANSWERED_WORKSPACE),
+      billingBreakdown: unasked,
+      billingTokens: unasked,
+      billingActivity: unasked,
+      billingSetup: unasked,
+      billingPortal: unasked,
       // SAFETY: each declared read answers its own script's rows, as its declaration's answer.
       liveRead: ((
         read: { readonly name: string },
@@ -1068,52 +722,14 @@ export function fakeService(tasks: Task[]): FakeService {
           const workspaceId = params.workspaceId ?? "";
 
           switch (read.name) {
-            case WORKSPACE_INVITATIONS_READ.name:
-              if (!polled) service.reads.push(`invitations-live:${workspaceId}`);
-
-              if (service.notPermitted) {
-                return Effect.succeed({ failure: WORKSPACE_CALL_FAILURE.NOT_PERMITTED });
-              }
-
-              return Effect.map(asked(live.invitations, polled, after), (answer) => ({
-                ...answer,
-                origin: INVITATIONS_ORIGIN,
-              }));
-            case WORKSPACE_MEMBERS_READ.name:
-              if (!polled) service.reads.push(`people-live:${workspaceId}`);
-
-              if (service.workspacesFail) {
-                return Effect.succeed({ failure: WORKSPACE_CALL_FAILURE.UNANSWERED });
-              }
-
-              return service.members[workspaceId] === undefined
-                ? Effect.succeed({ failure: WORKSPACE_CALL_FAILURE.NOT_FOUND })
-                : asked(live.people, polled, after);
             case WORKSPACES_READ.name:
               if (!polled) service.reads.push("workspaces-live");
 
-              if (service.workspacesFail) {
-                return Effect.succeed({ failure: WORKSPACE_CALL_FAILURE.UNANSWERED });
-              }
-
-              if (service.workspacesSignedOut) return Effect.succeed(LIVE_SIGNED_OUT);
-
-              return Effect.map(asked(live.workspaces, polled, after), (answer) =>
-                service.workspacesSignedOut ? LIVE_SIGNED_OUT : answer,
-              );
+              return asked(live.workspaces, polled, after);
             case WORKSPACE_INTEGRATIONS_READ.name:
               if (!polled) service.reads.push(`integrations-live:${workspaceId}`);
 
-              if (service.notPermitted) {
-                return Effect.succeed({ failure: WORKSPACE_CALL_FAILURE.NOT_PERMITTED });
-              }
-
-              return Effect.map(asked(live.integrations, polled, after), (answer) => ({
-                ...answer,
-                linearConfigured: true,
-                sentryConfigured: true,
-                slackConfigured: true,
-              }));
+              return Effect.succeed({ failure: WORKSPACE_CALL_FAILURE.NOT_PERMITTED });
             case WORKSPACE_SANDBOX_MOVED_READ.name:
               return Effect.succeed({ failure: WORKSPACE_CALL_FAILURE.NOT_FOUND });
             case WORKSPACE_ENVIRONMENT_READ.name:
@@ -1143,311 +759,34 @@ export function fakeService(tasks: Task[]): FakeService {
 
           return { ok: true, answer: RELAY } as const;
         }),
-      rename: (workspaceId, name) =>
-        Effect.sync(() => {
-          service.reads.push(`rename:${workspaceId}:${name}`);
-
-          if (service.notPermitted) return NOT_PERMITTED_WORKSPACE;
-          const renamed = service.memberships.find((each) => each.id === workspaceId);
-
-          if (renamed === undefined) return UNANSWERED_WORKSPACE;
-          const now = { ...renamed, name };
-          const again = service.renamedAgain;
-          service.memberships = service.memberships.map((each) =>
-            each.id !== workspaceId ? each : again === undefined ? now : { ...now, name: again },
-          );
-
-          return { ok: true, answer: now } as const;
-        }).pipe(Effect.tap(() => service.renameAnswered)),
-      setExperiment: (workspaceId, experiment, on) =>
-        Effect.sync(() => {
-          service.reads.push(`experimentSet:${workspaceId}:${experiment}:${on}`);
-
-          if (service.notPermitted) return NOT_PERMITTED_WORKSPACE;
-          const found = service.memberships.find((each) => each.id === workspaceId);
-
-          if (found === undefined) return UNANSWERED_WORKSPACE;
-
-          const chosen = {
-            experiment,
-            on,
-            changedBy: { id: "user-dana", name: "Dana" },
-            changedAt: 5,
-          };
-
-          const now = { ...found, experiments: [chosen] };
-          service.memberships = service.memberships.map((each) =>
-            each.id === workspaceId ? now : each,
-          );
-
-          return { ok: true, answer: now } as const;
-        }).pipe(Effect.tap(() => service.experimentAnswered)),
-      setPullRequestFooter: () => Effect.succeed(UNANSWERED_WORKSPACE),
-      setSlug: (workspaceId, slug) =>
-        Effect.sync(() => {
-          service.reads.push(`slugSet:${workspaceId}:${slug}`);
-
-          return slug === service.slugTaken
-            ? ({ ok: false, failure: WORKSPACE_CALL_FAILURE.SLUG_TAKEN } as const)
-            : UNANSWERED_WORKSPACE;
-        }).pipe(Effect.tap(() => service.slugAnswered)),
-      setPhoto: (workspaceId, photo) =>
-        Effect.sync(() => {
-          service.reads.push(`photoSet:${workspaceId}:${photo ?? "none"}`);
-
-          if (service.notPermitted) return NOT_PERMITTED_WORKSPACE;
-          const found = service.memberships.find((each) => each.id === workspaceId);
-
-          if (found === undefined) return UNANSWERED_WORKSPACE;
-          const { photoVersion: _replaced, ...rest } = found;
-          const now = photo === null ? rest : { ...rest, photoVersion: photo };
-          service.memberships = service.memberships.map((each) =>
-            each.id === workspaceId ? now : each,
-          );
-
-          return { ok: true, answer: now } as const;
-        }),
-      githubConnect: (workspaceId) =>
-        Effect.sync(() => {
-          service.reads.push(`connect:${workspaceId}`);
-
-          return service.notPermitted
-            ? NOT_PERMITTED_WORKSPACE
-            : ({ ok: true, answer: service.installUrl } as const);
-        }),
-      githubDisconnect: (workspaceId) =>
-        Effect.sync(() => {
-          service.reads.push(`disconnect:${workspaceId}`);
-
-          if (service.notPermitted) return NOT_PERMITTED_WORKSPACE;
-          const disconnected = service.memberships.find((each) => each.id === workspaceId);
-
-          if (disconnected === undefined) return UNANSWERED_WORKSPACE;
-          const now = { ...disconnected, github: null, githubInstallations: [] };
-          service.memberships = service.memberships.map((each) =>
-            each.id === workspaceId ? now : each,
-          );
-
-          return { ok: true, answer: now } as const;
-        }),
-      githubMove: (workspaceId, sourceWorkspaceId) =>
-        Effect.sync(() => {
-          service.reads.push(`move:${sourceWorkspaceId}->${workspaceId}`);
-
-          if (service.notPermitted) return NOT_PERMITTED_WORKSPACE;
-          const source = service.memberships.find((each) => each.id === sourceWorkspaceId);
-          const target = service.memberships.find((each) => each.id === workspaceId);
-
-          if (source === undefined || target === undefined) return UNANSWERED_WORKSPACE;
-
-          const moved = {
-            ...target,
-            github: source.github,
-            githubInstallations: [
-              ...(target.githubInstallations ?? []),
-              ...(source.githubInstallations ?? []),
-            ],
-          };
-
-          service.memberships = service.memberships.map((each) =>
-            each.id === sourceWorkspaceId
-              ? { ...each, github: null, githubInstallations: [] }
-              : each.id === workspaceId
-                ? moved
-                : each,
-          );
-
-          return { ok: true, answer: workspaceId } as const;
-        }),
-      linearInstall: () => Effect.succeed(UNANSWERED_WORKSPACE),
-      linearDisconnect: () => Effect.succeed(UNANSWERED_WORKSPACE),
-      sentryInstall: () => Effect.succeed(UNANSWERED_WORKSPACE),
-      sentryDisconnect: (workspaceId, installationId) =>
-        Effect.suspend(() => {
-          service.reads.push(`sentry-disconnect:${workspaceId}:${installationId}`);
-
-          return Effect.as(service.integrationsGate, service.sentryAnswer);
-        }),
-      slackBot: (workspaceId) =>
-        Effect.sync(() => {
-          service.reads.push(`slack-bot:${workspaceId}`);
-
-          return service.slackBotAnswer;
-        }),
-      slackBotInstall: () => Effect.succeed(UNANSWERED_WORKSPACE),
-      slackChannels: () => Effect.succeed(UNANSWERED_WORKSPACE),
-      slackBotDisconnect: (workspaceId) =>
-        Effect.suspend(() => {
-          service.reads.push(`slack-bot-disconnect:${workspaceId}`);
-
-          return Effect.as(service.integrationsGate, service.slackBotAnswer);
-        }),
-      photo: (workspaceId) =>
-        Effect.sync(() => {
-          service.reads.push(`photo:${workspaceId}`);
-          const photo = service.photos[workspaceId];
-
-          if (service.photosUnanswered > 0) {
-            service.photosUnanswered -= 1;
-
-            return UNANSWERED_WORKSPACE;
-          }
-
-          return photo === undefined
-            ? ({ ok: false, failure: WORKSPACE_CALL_FAILURE.NOT_FOUND } as const)
-            : ({ ok: true, answer: photo } as const);
-        }),
-      removeMember: (workspaceId, userId) =>
-        Effect.sync(() => {
-          service.reads.push(`remove:${workspaceId}:${userId}`);
-
-          if (service.notPermitted) return NOT_PERMITTED_WORKSPACE;
-
-          const remaining = (service.members[workspaceId] ?? []).filter(
-            (member) => member.userId !== userId,
-          );
-
-          service.members[workspaceId] = remaining;
-
-          return { ok: true, answer: remaining } as const;
-        }),
-      changeRole: (workspaceId, userId, role) =>
-        Effect.sync(() => {
-          service.reads.push(`role:${workspaceId}:${userId}:${role}`);
-
-          if (service.notPermitted) return NOT_PERMITTED_WORKSPACE;
-
-          const given =
-            role === WORKSPACE_ROLE.ADMIN ? WORKSPACE_ROLE.ADMIN : WORKSPACE_ROLE.MEMBER;
-
-          const changed = (service.members[workspaceId] ?? []).map((member) =>
-            member.userId === userId ? { ...member, role: given } : member,
-          );
-
-          service.members[workspaceId] = changed;
-
-          return { ok: true, answer: changed } as const;
-        }).pipe(Effect.tap(() => service.roleAnswered)),
-      transfer: (workspaceId, userId) =>
-        Effect.sync(() => {
-          service.reads.push(`transfer:${workspaceId}:${userId}`);
-
-          if (service.notPermitted) return NOT_PERMITTED_WORKSPACE;
-
-          const handedOver = (service.members[workspaceId] ?? []).map((member) => ({
-            ...member,
-            role:
-              member.userId === userId
-                ? WORKSPACE_ROLE.OWNER
-                : member.role === WORKSPACE_ROLE.OWNER
-                  ? WORKSPACE_ROLE.ADMIN
-                  : member.role,
-          }));
-
-          service.members[workspaceId] = handedOver;
-          service.memberships = service.memberships.map((each) =>
-            each.id === workspaceId ? { ...each, role: WORKSPACE_ROLE.ADMIN } : each,
-          );
-
-          return { ok: true, answer: handedOver } as const;
-        }),
-      invite: (workspaceId, email, role) =>
-        Effect.sync(() => {
-          service.reads.push(`invite:${workspaceId}:${email}`);
-
-          if (service.notPermitted) return NOT_PERMITTED_WORKSPACE;
-
-          const made: WorkspaceInvitation = {
-            id: `inv-${email}`,
-            email,
-            role: role === WORKSPACE_ROLE.ADMIN ? WORKSPACE_ROLE.ADMIN : WORKSPACE_ROLE.MEMBER,
-            expiresAt: "2026-10-16T12:00:00.000Z",
-            acceptUrl: `https://vespin.dev/accept-invitation.html?id=inv-${email}`,
-          };
-
-          service.invitations[workspaceId] = [...(service.invitations[workspaceId] ?? []), made];
-
-          return { ok: true, answer: made } as const;
-        }),
-      inviteBatch: (workspaceId, emails, role) =>
-        Effect.sync(() => {
-          service.reads.push(`inviteBatch:${workspaceId}:${emails.join(",")}`);
-
-          if (service.notPermitted) return NOT_PERMITTED_WORKSPACE;
-
-          const invitations: WorkspaceInvitation[] = emails.map((email) => ({
-            id: `inv-${email}`,
-            email,
-            role: role === WORKSPACE_ROLE.ADMIN ? WORKSPACE_ROLE.ADMIN : WORKSPACE_ROLE.MEMBER,
-            expiresAt: "2026-10-16T12:00:00.000Z",
-            acceptUrl: `https://vespin.dev/accept-invitation.html?id=inv-${email}`,
-          }));
-
-          service.invitations[workspaceId] = [
-            ...(service.invitations[workspaceId] ?? []),
-            ...invitations,
-          ];
-
-          return { ok: true, answer: { invitations, refused: [] } } as const;
-        }),
-      cancelInvitation: (workspaceId, invitationId) =>
-        Effect.sync(() => {
-          service.reads.push(`cancel:${workspaceId}:${invitationId}`);
-
-          const pending = (service.invitations[workspaceId] ?? []).filter(
-            (one) => one.id !== invitationId,
-          );
-
-          service.invitations[workspaceId] = pending;
-
-          return { ok: true, answer: pending } as const;
-        }),
-      leave: (workspaceId) =>
-        Effect.sync(() => {
-          service.reads.push(`leave:${workspaceId}`);
-
-          if (service.notPermitted) return NOT_PERMITTED_WORKSPACE;
-          service.memberships = service.memberships.filter((each) => each.id !== workspaceId);
-
-          return { ok: true, answer: workspaceId } as const;
-        }),
-      delete: (workspaceId) =>
-        Effect.sync(() => {
-          service.reads.push(`delete:${workspaceId}`);
-
-          if (service.notPermitted) return NOT_PERMITTED_WORKSPACE;
-          service.memberships = service.memberships.filter((each) => each.id !== workspaceId);
-
-          return { ok: true, answer: workspaceId } as const;
-        }),
+      rename: unasked,
+      setExperiment: unasked,
+      setPullRequestFooter: unasked,
+      setSlug: unasked,
+      setPhoto: unasked,
+      githubConnect: unasked,
+      githubDisconnect: unasked,
+      githubMove: unasked,
+      linearInstall: unasked,
+      linearDisconnect: unasked,
+      sentryInstall: unasked,
+      sentryDisconnect: unasked,
+      slackBot: unasked,
+      slackBotInstall: unasked,
+      slackChannels: unasked,
+      slackBotDisconnect: unasked,
+      photo: unasked,
+      removeMember: unasked,
+      changeRole: unasked,
+      transfer: unasked,
+      invite: unasked,
+      inviteBatch: unasked,
+      cancelInvitation: unasked,
+      leave: unasked,
+      delete: unasked,
     },
-    pinRepository: (repository, pinned) =>
-      Effect.andThen(
-        Effect.sync((): TaskCallResult<RepositoryPinsWritten, WriteUntaken> => {
-          if (service.pinsFail) return { ok: false, failure: WRITE_UNTAKEN.REFUSED };
-          const others = service.pins.filter((pin) => pin.repository !== repository);
-          const standing = service.pins.find((pin) => pin.repository === repository);
-          service.pins = pinned
-            ? [standing ?? { repository, pinnedAt: MARKED_AT + service.pins.length }, ...others]
-            : others;
-          const txid = service.pinTxid;
-
-          return {
-            ok: true,
-            answer: { pins: service.pins, ...(txid === undefined ? undefined : { txid }) },
-          };
-        }),
-        (answer) => Effect.as(service.pinAnswered, answer),
-      ),
-    writeTaskSection: (write) =>
-      Effect.sync((): TaskCallResult<TaskSectionsWritten, WriteUntaken> => {
-        service.sectionWrites.push(write);
-        const { sections } = service;
-
-        return write.kind === service.sectionRefused || sections === undefined
-          ? { ok: false, failure: WRITE_UNTAKEN.REFUSED }
-          : { ok: true, answer: sections };
-      }).pipe(Effect.tap(() => service.sectionAnswered)),
+    pinRepository: unasked,
+    writeTaskSection: unasked,
     edit: (taskId, edit, key) =>
       Effect.sync((): TaskCallResult<DescriptionEditAnswer, EditFailure> => {
         service.editKeys.push(key);
@@ -1477,54 +816,20 @@ export function fakeService(tasks: Task[]): FakeService {
         service.tasks = service.tasks.map((candidate) =>
           candidate.id === taskId ? edited : candidate,
         );
-        const txid = service.editTxid;
 
-        return {
-          ok: true,
-          answer: { task: edited, ...(txid === undefined ? undefined : { txid }) },
-        };
+        return { ok: true, answer: { task: edited } };
       }).pipe(Effect.tap(() => service.editAnswered)),
     readFile: (_taskId, window) =>
       Effect.sync(() => answeredTo(service.files[window.path], window)),
     readTree: (_taskId, folder) => Effect.sync(() => service.folders[folder.path]),
-    readSkills: (taskId) =>
-      Effect.sync(() => {
-        service.reads.push(`skills:${taskId}`);
-
-        return service.skills[taskId];
-      }),
-    linkPreview: () => Effect.succeed(LINK_PREVIEW_UNANSWERED),
-    readRepositoryFile: (place, window) =>
-      Effect.sync(() =>
-        answeredTo(
-          service.places[place.workspaceId]?.[place.repository]?.files[window.path],
-          window,
-        ),
-      ),
-    readRepositoryTree: (place, folder) =>
-      Effect.sync(
-        () => service.places[place.workspaceId]?.[place.repository]?.folders[folder.path],
-      ),
-    readRepositorySkills: (place) =>
-      Effect.sync(() =>
-        place.repository === undefined
-          ? undefined
-          : service.places[place.workspaceId]?.[place.repository]?.skills,
-      ),
-    readRepositoryPullRequest: (place, number) =>
-      Effect.gen(function* () {
-        if (service.pullRequestGate !== undefined) yield* Deferred.await(service.pullRequestGate);
-
-        if (service.pullRequestQuota !== undefined) {
-          if (service.pullRequestQuota === 0) return undefined;
-          service.pullRequestQuota -= 1;
-        }
-
-        return service.pullRequests[place.workspaceId]?.[place.repository]?.get(number);
-      }),
-    readRepositoryIssue: (place, number) =>
-      Effect.sync(() => service.issues[place.workspaceId]?.[place.repository]?.get(number)),
-    openBrowserTab: () => Effect.succeed({ failure: BROWSER_TAB_OPEN_FAILURE.UNANSWERED }),
+    readSkills: unasked,
+    linkPreview: unasked,
+    readRepositoryFile: unasked,
+    readRepositoryTree: unasked,
+    readRepositorySkills: unasked,
+    readRepositoryPullRequest: () => Effect.undefined,
+    readRepositoryIssue: () => Effect.undefined,
+    openBrowserTab: unasked,
     // SAFETY: the stand-in answers each declared read in the shape its declaration names.
     liveRead: ((
       read: { readonly name: string },
@@ -1765,21 +1070,16 @@ export function fakeService(tasks: Task[]): FakeService {
       Effect.suspend((): Effect.Effect<unknown> => {
         if (sync === undefined) return Effect.succeed(live.list.first());
 
-        const beside = () =>
-          service.liveSince === undefined ? undefined : { liveSince: service.liveSince };
-
-        if (sync === "") service.liveListReads += 1;
-
         if (sync === "" || !listAt.has(sync)) {
           const whole = live.list.first();
 
           return Effect.succeed(
-            "failure" in whole ? whole : { ...listBySyncId(whole, undefined, listAt), ...beside() },
+            "failure" in whole ? whole : listBySyncId(whole, undefined, listAt),
           );
         }
 
         return Effect.map(live.list.poll(sync), (answer) =>
-          "failure" in answer ? answer : { ...listBySyncId(answer, sync, listAt), ...beside() },
+          "failure" in answer ? answer : listBySyncId(answer, sync, listAt),
         );
       }),
     open: (taskId) =>
@@ -1805,82 +1105,19 @@ export function fakeService(tasks: Task[]): FakeService {
 
         return service.createAnswer;
       }),
-    repositories: (workspaceId) =>
-      Effect.sync(() => {
-        service.reads.push(
-          workspaceId === undefined ? "repositories" : `repositories:${workspaceId}`,
-        );
-
-        return service.repositoriesAnswer;
-      }),
-    setRepository: (taskId, repository) =>
-      Effect.sync((): TaskCallResult<TaskWritten, RepositoryCallFailure> => {
-        if (service.repositoryUnreachable) {
-          return { ok: false, failure: TASK_CALL_FAILURE.REPOSITORY_NOT_REACHABLE };
-        }
-
-        const found = service.tasks.find((candidate) => candidate.id === taskId);
-
-        if (found === undefined) return { ok: false, failure: TASK_CALL_FAILURE.UNANSWERED };
-        const changed = { ...found, repository };
-        service.tasks = service.tasks.map((candidate) =>
-          candidate.id === taskId ? changed : candidate,
-        );
-        const txid = service.repositoryTxid;
-
-        return {
-          ok: true,
-          answer: { task: changed, ...(txid === undefined ? undefined : { txid }) },
-        };
-      }),
-    move: (taskId, workspaceId) =>
-      writeGated((): TaskCallResult<TaskWritten, TaskCallFailure> => {
-        const found = service.tasks.find((candidate) => candidate.id === taskId);
-
-        if (found === undefined) return { ok: false, failure: TASK_CALL_FAILURE.NOT_FOUND };
-        const moved = { ...found, workspaceId };
-        service.tasks = service.tasks.map((candidate) =>
-          candidate.id === taskId ? moved : candidate,
-        );
-
-        return { ok: true, answer: { task: moved } };
-      }),
-    block: () => Effect.die("no block write in this suite"),
-    follow: (taskId) =>
-      followersWrite(taskId, (followers) =>
-        followers.some((each) => each.userId === READER_ID)
-          ? followers
-          : [...followers, { userId: READER_ID, assignee: false, machines: false }],
-      ),
-    unfollow: (taskId) =>
-      followersWrite(taskId, (followers) => followers.filter((each) => each.userId !== READER_ID)),
-    followerMachines: () => Effect.die("no follower's machines read in this suite"),
-    setFollowerMachines: (taskId, machines) =>
-      followersWrite(taskId, (followers) =>
-        followers.map((each) => (each.userId === READER_ID ? { ...each, machines } : each)),
-      ),
-    addFollower: (taskId, userId) =>
-      followersWrite(taskId, (followers) =>
-        followers.some((each) => each.userId === userId)
-          ? followers
-          : [...followers, { userId, assignee: false, machines: false }],
-      ),
-    removeFollower: (taskId, userId) =>
-      followersWrite(taskId, (followers) => followers.filter((each) => each.userId !== userId)),
-    setParent: (taskId, { parentTaskId }) =>
-      Effect.sync((): TaskCallResult<TaskWritten, ParentCallFailure> => {
-        const found = service.tasks.find((candidate) => candidate.id === taskId);
-
-        if (found === undefined) return { ok: false, failure: TASK_CALL_FAILURE.NOT_FOUND };
-        const { parentTaskId: _standingParent, ...rest } = found;
-        const parented = parentTaskId === null ? rest : { ...rest, parentTaskId };
-        service.tasks = service.tasks.map((candidate) =>
-          candidate.id === taskId ? parented : candidate,
-        );
-
-        return { ok: true, answer: { task: parented } };
-      }),
-    changeRelation: () => Effect.die("no relation change in this suite"),
+    repositories: () =>
+      Effect.succeed({ ok: false, failure: TASK_CALL_FAILURE.UNANSWERED } as const),
+    setRepository: unasked,
+    move: () => Effect.never,
+    block: unasked,
+    follow: unasked,
+    unfollow: unasked,
+    followerMachines: unasked,
+    setFollowerMachines: unasked,
+    addFollower: unasked,
+    removeFollower: unasked,
+    setParent: unasked,
+    changeRelation: unasked,
     rename: (taskId, { name }, key) =>
       Effect.sync((): TaskCallResult<TaskWritten, WriteUntaken> => {
         service.renameKeys.push(key);
@@ -1903,35 +1140,7 @@ export function fakeService(tasks: Task[]): FakeService {
 
         return { ok: true, answer: { task: renamed } };
       }),
-    setStanding: (taskId, { assigneeId, managerAgentId, ...standing }) =>
-      writeGated((): TaskCallResult<TaskWritten, WriteUntaken> => {
-        const found = service.tasks.find((candidate) => candidate.id === taskId);
-
-        if (found === undefined) return { ok: false, failure: WRITE_UNTAKEN.REFUSED };
-        const { assignee: _standingAssignee, ...rest } = found;
-
-        const assigned =
-          assigneeId === undefined
-            ? { ...found, ...standing }
-            : assigneeId === null
-              ? { ...rest, ...standing }
-              : { ...rest, ...standing, assignee: { userId: assigneeId, name: "Ada Lovelace" } };
-
-        const { manager: _standingManager, ...unmanaged } = assigned;
-
-        const changed =
-          managerAgentId === undefined
-            ? assigned
-            : managerAgentId === null
-              ? unmanaged
-              : { ...unmanaged, manager: { ...FAKE_MANAGER, agentId: managerAgentId } };
-
-        service.tasks = service.tasks.map((candidate) =>
-          candidate.id === taskId ? changed : candidate,
-        );
-
-        return { ok: true, answer: { task: changed } };
-      }),
+    setStanding: () => Effect.never,
     mark: (taskId, { pinned }, key) =>
       Effect.sync((): TaskCallResult<TaskWritten, WriteUntaken> => {
         service.markKeys.push(key);
@@ -1939,7 +1148,7 @@ export function fakeService(tasks: Task[]): FakeService {
         if (service.markUntaken !== undefined) return { ok: false, failure: service.markUntaken };
         const found = service.tasks.find((candidate) => candidate.id === taskId);
 
-        if (found === undefined || service.markFails) {
+        if (found === undefined) {
           return { ok: false, failure: WRITE_UNTAKEN.REFUSED };
         }
 
@@ -1960,20 +1169,17 @@ export function fakeService(tasks: Task[]): FakeService {
           ok: true,
           answer: { task: marked, ...(txid === undefined ? undefined : { txid }) },
         };
-      }).pipe(Effect.tap(() => service.markAnswered)),
+      }),
     delete: (taskId) =>
       Effect.sync(() => {
-        if (service.deleteFails) return undefined;
         service.tasks = service.tasks.filter((candidate) => candidate.id !== taskId);
 
         return {};
-      }).pipe(Effect.tap(() => service.deleteAnswered)),
+      }),
   };
 
   return service;
 }
-
-const context = { client: { clientId: "desktop", role: GATEWAY_CLIENT_ROLE.OPERATOR } };
 
 const nextPoll = (settled: Effect.Effect<void>) =>
   Effect.andThen(settled, Effect.andThen(TestClock.adjust(Duration.millis(500)), settled));
@@ -1982,10 +1188,8 @@ export function subject(
   service: FakeService,
   options: {
     signedIn?: boolean;
-    sendsNetwork?: boolean;
     accountId?: () => string | undefined;
     pool?: EntityPool;
-    modelsMoved?: Effect.Effect<void>;
     held?: HeldKeptStore;
     drafts?: DraftStore;
     syncs?: boolean;
@@ -1994,12 +1198,6 @@ export function subject(
   return Effect.gen(function* () {
     const pushed: [GatewayEventKind | LiveRead, WireValue][] = [];
     const told: ListedTasksView[] = [];
-    const events: { readonly kind: string; readonly payload: WireValue }[] = [];
-
-    const waiters: {
-      wanted: (view: ListedTasksView) => boolean;
-      seen: Deferred.Deferred<ListedTasksView>;
-    }[] = [];
 
     const focus = yield* windowFocus;
     const kept = yield* keptContent(KEPT_CONTENT_CHARACTERS);
@@ -2008,7 +1206,7 @@ export function subject(
     const account = { capabilitiesActive: () => options.signedIn ?? true };
 
     const kernel = {
-      runMode: { sendsNetwork: options.sendsNetwork ?? true },
+      runMode: { sendsNetwork: true },
       now: () => 0,
       createId: () => INVITES,
       emit: recordingEmit((kind, payload) => {
@@ -2016,14 +1214,12 @@ export function subject(
           // SAFETY: a live follow's slice is told as its name and the slice whole (`liveTold`).
           const { read, held } = payload as { read: LiveRead; held: WireValue };
           pushed.push([read, held]);
-          events.push({ kind: read, payload: held });
 
           return;
         }
 
         if (kind !== GATEWAY_EVENT.TASKS_CHANGED) {
           pushed.push([kind, payload]);
-          events.push({ kind, payload });
 
           return;
         }
@@ -2031,11 +1227,6 @@ export function subject(
         const read = readEither(listedTasksViewSchema)(payload);
         assert.ok(Result.isSuccess(read), "the planning event carries a view");
         told.push(read.success);
-
-        for (const waiter of waiters) {
-          if (waiter.wanted(read.success))
-            Deferred.doneUnsafe(waiter.seen, Effect.succeed(read.success));
-        }
       }),
     };
 
@@ -2067,7 +1258,7 @@ export function subject(
       focus,
       pool,
       githubMoved: Effect.void,
-      modelsMoved: options.modelsMoved ?? Effect.void,
+      modelsMoved: Effect.void,
       recordProductEvent: () => undefined,
       tasks: tasks.workspaces,
       held: options.held,
@@ -2103,7 +1294,7 @@ export function subject(
       assert.ok(handler, `no handler for ${name}`);
 
       // SAFETY: a Gateway method is called with a record, as its overload takes.
-      return Effect.orDie(handler(params as WireRecord, context));
+      return Effect.orDie(handler(params as WireRecord));
     }
 
     const windowHolds = yield* FiberMap.make<WindowHold>();
@@ -2160,21 +1351,6 @@ export function subject(
 
     const last = () => told.at(-1);
 
-    const viewWhere = (wanted: (view: ListedTasksView) => boolean) =>
-      Effect.gen(function* () {
-        const seen = yield* Deferred.make<ListedTasksView>();
-        waiters.push({ wanted, seen });
-
-        return yield* Deferred.await(seen);
-      });
-
-    const viewLands = (wanted: (view: ListedTasksView) => boolean) =>
-      Effect.map(Deferred.make<ListedTasksView>(), (seen) => {
-        waiters.push({ wanted, seen });
-
-        return Deferred.await(seen);
-      });
-
     const settled = Effect.gen(function* () {
       for (let tick = 0; tick < 200; tick += 1) yield* Effect.yieldNow;
     });
@@ -2219,10 +1395,7 @@ export function subject(
       retry,
       told,
       pushed,
-      events,
       last,
-      viewWhere,
-      viewLands,
       listed,
       settled,
       openTask,

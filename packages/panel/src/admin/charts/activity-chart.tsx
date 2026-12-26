@@ -1,5 +1,6 @@
 import type { AdminOverview } from "@repo/features/admin-answer-wire";
 import { ACTIVITY_FEATURE, type ActivityFeature } from "@repo/features/admin-overview-vocabulary";
+import { formatTooltipDay } from "@repo/features/time-format";
 import type { ChartConfig } from "@repo/ui/chart";
 import { DailyBars } from "@repo/ui/daily-bars";
 import { seriesHasNoData } from "@repo/ui/daily-series";
@@ -92,6 +93,7 @@ export function ActivityChart({
       legend={<ActivityLegend />}
     >
       <DailyBars
+        dayText={formatTooltipDay}
         config={ACTIVITY_CHART}
         data={daily}
         series={FEATURES.map((feature) => ({ key: feature, fill: ACTIVITY_CHART[feature].color }))}

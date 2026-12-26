@@ -12,7 +12,6 @@ import {
 } from "@repo/settings";
 import { isRecord, type UnparsedWireValue, unparsedWire, type WireBoundaryInput } from "@repo/wire";
 import { Effect, type Layer } from "effect";
-import * as FetchHttpClient from "effect/http/FetchHttpClient";
 import type * as HttpClient from "effect/http/HttpClient";
 
 export interface AccountPreferencesAnswer {
@@ -23,8 +22,7 @@ export interface AccountPreferencesAnswer {
 interface AccountPreferencesClientOptions {
   credential: CallCredential;
   serviceBaseUrl: string;
-  httpClient?: Layer.Layer<HttpClient.HttpClient>;
-  requestTimeoutMs?: number;
+  httpClient: Layer.Layer<HttpClient.HttpClient>;
 }
 
 function accountPreferencesAnswerFromWire(
@@ -56,9 +54,8 @@ export class AccountPreferencesClient {
     this.#hosted = hostedClient({
       baseUrl: options.serviceBaseUrl,
       credential: options.credential,
-      requestTimeoutMs: options.requestTimeoutMs,
     });
-    this.#client = options.httpClient ?? FetchHttpClient.layer;
+    this.#client = options.httpClient;
   }
 
   readPreferences(

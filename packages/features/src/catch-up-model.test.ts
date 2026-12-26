@@ -4,6 +4,7 @@ import {
   CATCH_UP_LEFT,
   CATCH_UP_SEND,
   CATCH_UP_WORDS,
+  catchUpAsks,
   catchUpBack,
   catchUpChat,
   catchUpDeck,
@@ -12,6 +13,7 @@ import {
   catchUpDraft,
   catchUpFold,
   catchUpLeave,
+  catchUpOpenAsks,
   catchUpPressGate,
   catchUpRun,
   catchUpSend,
@@ -373,6 +375,62 @@ describe("catchUpDeck", () => {
       remaining: 3,
       later: 0,
     });
+  });
+
+  it("drops an ask brought back from Later once its agent withdraws it", () => {
+    const NOW = 100;
+    const ask = { type: INBOX_ASK.DECIDE, options: [{ label: "Fix it" }, { label: "Wait" }] };
+
+    const putOff: InboxItem = {
+      id: "first",
+      agentId: "manager-1",
+      key: "first",
+      revision: 1,
+      version: 1,
+      title: "first",
+      needsReply: true,
+      status: INBOX_STATUS.OPEN,
+      startedBy: { userId: READER, name: "Dana" },
+      thread: [{ ...said("asked", 1), ask: { ...ask, status: INBOX_ASK_STATUS.OPEN } }],
+      postedAt: 1,
+      updatedAt: 1,
+      remindAt: NOW + 1,
+    };
+
+    const withdrawn: InboxItem = {
+      ...putOff,
+      status: INBOX_STATUS.CLOSED,
+      closedReason: "Folded into other work.",
+      settledAt: 2,
+      updatedAt: 3,
+      thread: [
+        { ...said("asked", 1), ask: { ...ask, status: INBOX_ASK_STATUS.WITHDRAWN } },
+        said("reason", 2),
+        said("follow-up", 3),
+      ],
+    };
+
+    const undone = catchUpUndo(catchUpLeave(catchUpRun(["first"]), "first", CATCH_UP_LEFT.LATER));
+
+    const deckOf = (item: InboxItem) => {
+      const entries = inboxFeedEntries({
+        groups: [{ holder: undefined, items: [inboxRowOf(item)] }],
+        threads: [],
+        agents: [],
+        readerId: READER,
+        now: NOW,
+      });
+
+      return catchUpDeck(
+        undone,
+        new Set(catchUpAsks(entries, READER, NOW)),
+        new Set(["first"]),
+        new Set(catchUpOpenAsks(entries, READER)),
+      );
+    };
+
+    expect(deckOf(putOff)).toMatchObject({ front: "first", remaining: 1 });
+    expect(deckOf(withdrawn)).toMatchObject({ front: undefined, remaining: 0 });
   });
 
   it("undoes multiple consecutive skips in reverse order until the stack is empty", () => {

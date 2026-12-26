@@ -1,4 +1,3 @@
-import { CLI_EXIT } from "@repo/features/cli-exit";
 import {
   TASK_SECTION_ICON_COLOR,
   TASK_SECTION_ICON_KIND,
@@ -13,7 +12,7 @@ import type {
 } from "@repo/features/workspace-sandbox-setup-wire";
 import { Effect, Option } from "effect";
 import { Argument, Command, Flag } from "effect/cli";
-import { answer, CommandFailed, columns } from "../output.js";
+import { answer, columns, usage } from "../output.js";
 import { askService, session } from "../session.js";
 import { resolveWorkspace } from "../workspace.js";
 
@@ -49,9 +48,6 @@ const actionFlags = {
     Flag.withDescription("Its place in the list, from 0; past the end is the last"),
   ),
 };
-
-const usage = (message: string) =>
-  Effect.fail(new CommandFailed({ exit: CLI_EXIT.USAGE, message }));
 
 const iconOf = Effect.fnUntraced(function* (
   emoji: Option.Option<string>,

@@ -9,7 +9,6 @@ export {
   type StandardSchemaWithJson,
   standardSchemaOf,
   verbatimJsonSchema,
-  wireKeys,
   wireRefusal,
 } from "./json-schema.js";
 

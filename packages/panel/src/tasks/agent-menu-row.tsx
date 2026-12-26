@@ -1,7 +1,7 @@
 import type { AgentPullRequest, AgentSummary } from "@repo/features/agent-wire";
 import { isManager } from "@repo/features/workspace-managers-model";
 import type { MenuRow } from "@repo/ui";
-import { ACTOR_KIND, type EditReader, teammateCreator } from "@repo/ui/actor-model";
+import { ACTOR_KIND, type EditReader, teammateCreator } from "../actor-model.js";
 import { ACTOR_SIZE, ActorMark } from "../actor-ref.js";
 import { useMemberDirectory } from "../member-directory.js";
 import { agentName } from "./agent-model.js";

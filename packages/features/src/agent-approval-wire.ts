@@ -21,5 +21,4 @@ export {
   approvalSettledDataSchema,
   CONNECTION_CHOICE,
   PERMISSION_MODE_APPLIES,
-  permissionModeAppliesSchema,
 } from "@repo/wire/agents";

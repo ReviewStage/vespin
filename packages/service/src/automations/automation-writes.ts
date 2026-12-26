@@ -1,8 +1,6 @@
-import { createHash, randomBytes } from "node:crypto";
 import type { DatabaseServices, StoreFailure } from "@repo/database/core/query";
-import { type MemberDatabase, memberDb } from "@repo/database/core/scoped-db";
-import { INTEGRATION_INSTALLATION_STATUS } from "@repo/database/integration-vocabulary";
-import { readVisibleAgent } from "@repo/database/models/agent-store";
+import type { MemberDatabase } from "@repo/database/core/scoped-db";
+import { readReachedAgent } from "@repo/database/models/agent-store";
 import {
   type Automation,
   type AutomationChanges,
@@ -18,10 +16,9 @@ import {
   takeOverAutomationCommitted,
   updateAutomationCommitted,
 } from "@repo/database/models/automation-store";
-import { workspaceIntegrationInstallations } from "@repo/database/models/integration-installation-store";
 import { recordOrigin } from "@repo/database/models/origins";
 import { reachedSlackInstallation } from "@repo/database/models/slack-installation-store";
-import { isWorkspaceMember, personalWorkspaceOf } from "@repo/database/models/workspace-store";
+import { personalWorkspaceOf, reachesWorkspace } from "@repo/database/models/workspace-store";
 import { ORIGIN_KIND } from "@repo/database/origin-vocabulary";
 import { AGENT_STATUS, type AgentRunsOnRequest } from "@repo/features/agent-wire";
 import { handedOnRuns } from "@repo/features/automation-live";
@@ -53,6 +50,7 @@ import {
   statusOfStanding,
 } from "../agents/coder-host/status.js";
 import { standingsOf } from "../agents/coder-host/stop.js";
+import { mintHostSecret } from "../auth/device-secret.js";
 import {
   recordServerEvent,
   SERVER_AUTOMATION_CHANGE_ACTION,
@@ -70,6 +68,7 @@ import {
 import type { ModelCatalog } from "../providers/model-catalog.js";
 import type { SlackBot } from "../slack/slack-bot.js";
 import { joinTriggerChannels, type SlackChannelStanding } from "../slack/slack-channels.js";
+import { activeInstallations } from "../triggers/integration-installations.js";
 import { LinearApp } from "../triggers/linear/linear-app-config.js";
 import { SentryApp } from "../triggers/sentry/sentry-app-config.js";
 import {
@@ -78,19 +77,6 @@ import {
   schedulesForgotten,
 } from "./automation-cadence.js";
 import { executeAutomationRun, type SessionsForAccount } from "./automation-runs.js";
-
-const WEBHOOK_SECRET_BYTES = 32;
-
-interface WebhookSecret {
-  readonly secret: string;
-  readonly hash: string;
-}
-
-function mintWebhookSecret(): WebhookSecret {
-  const secret = randomBytes(WEBHOOK_SECRET_BYTES).toString("base64url");
-
-  return { secret, hash: createHash("sha256").update(secret).digest("hex") };
-}
 
 const firstDue = /* @__PURE__ */ Effect.fnUntraced(function* (
   trigger: AutomationTrigger,
@@ -108,12 +94,12 @@ const firstDue = /* @__PURE__ */ Effect.fnUntraced(function* (
 });
 
 const checkedAction = /* @__PURE__ */ Effect.fnUntraced(function* (
-  userId: string,
+  db: MemberDatabase,
   workspaceId: string,
   action: AutomationAction,
 ): Effect.fn.Return<AutomationAction, HostedRefusal, DatabaseServices | ModelCatalog> {
   if (action.choice === undefined) return action;
-  yield* acceptedAgentChoice(userId, workspaceId, action.choice).pipe(
+  yield* acceptedAgentChoice(db.userId, workspaceId, action.choice).pipe(
     Effect.catchTag("ModelChoiceRefused", () => Effect.fail(HOSTED_REFUSAL.INVALID_REQUEST)),
   );
 
@@ -173,7 +159,7 @@ function runSummaryOf(
 }
 
 export const runSummaries = /* @__PURE__ */ Effect.fnUntraced(function* (
-  readerId: string,
+  db: MemberDatabase,
   runs: readonly AutomationRunInHistory[],
 ): Effect.fn.Return<readonly AutomationRunSummary[], HostedRefusal, DatabaseServices> {
   const agents = runs.flatMap(({ agentId, agentConversationId }) =>
@@ -191,15 +177,15 @@ export const runSummaries = /* @__PURE__ */ Effect.fnUntraced(function* (
 
   const handedOn = handedOnRuns(runs);
 
-  return runs.map((run) => runSummaryOf(run, standingOf, now, readerId, handedOn.has(run.id)));
+  return runs.map((run) => runSummaryOf(run, standingOf, now, db.userId, handedOn.has(run.id)));
 });
 
 export const summaryOf = /* @__PURE__ */ Effect.fnUntraced(function* (
-  userId: string,
+  db: MemberDatabase,
   automation: Automation,
 ): Effect.fn.Return<AutomationSummary, HostedRefusal, DatabaseServices> {
-  const newest = yield* hostedStoreOrUnavailable(listAutomationRuns(userId, automation.id, 1));
-  const [lastRun] = yield* runSummaries(userId, newest);
+  const newest = yield* hostedStoreOrUnavailable(listAutomationRuns(db, automation.id, 1));
+  const [lastRun] = yield* runSummaries(db, newest);
 
   return {
     id: automation.id,
@@ -226,18 +212,18 @@ export const summaryOf = /* @__PURE__ */ Effect.fnUntraced(function* (
     archiveSuccessful: automation.archiveSuccessful,
     preset: automation.preset,
     runsOn: automationRunsOn(automation),
-    mine: automation.userId === userId,
+    mine: automation.userId === db.userId,
     creatorId: automation.userId,
   };
 });
 
 const checkedTarget = /* @__PURE__ */ Effect.fnUntraced(function* (
-  userId: string,
+  db: MemberDatabase,
   organizationId: string,
   target: AutomationTarget,
 ): Effect.fn.Return<AutomationTarget, HostedRefusal, DatabaseServices> {
   if (target.kind === AUTOMATION_TARGET.NEW_AGENT || target.agentId === null) return target;
-  const agent = yield* hostedStoreOrUnavailable(readVisibleAgent(userId, target.agentId));
+  const agent = yield* hostedStoreOrUnavailable(readReachedAgent(db, target.agentId));
 
   if (Option.isNone(agent) || agent.value.organizationId !== organizationId) {
     return yield* Effect.fail(HOSTED_REFUSAL.INVALID_REQUEST);
@@ -247,12 +233,12 @@ const checkedTarget = /* @__PURE__ */ Effect.fnUntraced(function* (
 });
 
 const checkedScope = /* @__PURE__ */ Effect.fnUntraced(function* (
-  userId: string,
+  db: MemberDatabase,
   organizationId: string,
   scope: AutomationScope,
 ): Effect.fn.Return<AutomationScope, HostedRefusal, DatabaseServices> {
   if (scope === AUTOMATION_SCOPE.PERSONAL) return scope;
-  const personal = yield* hostedStoreOrUnavailable(personalWorkspaceOf(userId));
+  const personal = yield* hostedStoreOrUnavailable(personalWorkspaceOf(db.userId));
 
   if (Option.isSome(personal) && personal.value === organizationId) {
     return yield* Effect.fail(HOSTED_REFUSAL.INVALID_REQUEST);
@@ -278,13 +264,9 @@ const triggerConfigured = /* @__PURE__ */ Effect.fnUntraced(function* (
     case TRIGGER_PROVIDER.SLACK:
       return true;
     case TRIGGER_PROVIDER.SENTRY:
-      return Result.isSuccess(
-        yield* Effect.result((yield* SentryApp).workspaceSettings(organizationId)),
-      );
+      return yield* (yield* SentryApp).configured(organizationId);
     case TRIGGER_PROVIDER.LINEAR:
-      return Result.isSuccess(
-        yield* Effect.result((yield* LinearApp).workspaceSettings(organizationId)),
-      );
+      return yield* (yield* LinearApp).configured(organizationId);
   }
 });
 
@@ -299,13 +281,7 @@ const triggerConnected = /* @__PURE__ */ Effect.fnUntraced(function* (
     );
   }
 
-  const installations = yield* hostedStoreOrUnavailable(
-    workspaceIntegrationInstallations(db, organizationId),
-  );
-
-  return installations.some(
-    (row) => row.provider === provider && row.status === INTEGRATION_INSTALLATION_STATUS.ACTIVE,
-  );
+  return (yield* activeInstallations(db, organizationId, provider)).length > 0;
 });
 
 const checkTriggerIntegration = /* @__PURE__ */ Effect.fnUntraced(function* (
@@ -349,14 +325,14 @@ interface Standing {
 }
 
 const standingOf = /* @__PURE__ */ Effect.fnUntraced(function* (
-  userId: string,
+  db: MemberDatabase,
   made: typeof automationCreateRequestSchema.Type,
 ): Effect.fn.Return<Standing, HostedRefusal, DatabaseServices | GitHubApp | HttpClient.HttpClient> {
   if (made.taskId !== undefined || made.workspaceId === undefined) {
     return yield* Effect.fail(HOSTED_REFUSAL.INVALID_REQUEST);
   }
 
-  const member = yield* hostedStoreOrUnavailable(isWorkspaceMember(userId, made.workspaceId));
+  const member = yield* hostedStoreOrUnavailable(reachesWorkspace(db, made.workspaceId));
 
   if (made.repositories === undefined) return yield* Effect.fail(HOSTED_REFUSAL.INVALID_REQUEST);
 
@@ -367,7 +343,7 @@ const standingOf = /* @__PURE__ */ Effect.fnUntraced(function* (
 });
 
 const changesOf = /* @__PURE__ */ Effect.fnUntraced(function* (
-  userId: string,
+  db: MemberDatabase,
   standing: Automation,
   asked: typeof automationChangeRequestSchema.Type,
 ): Effect.fn.Return<
@@ -396,12 +372,7 @@ const changesOf = /* @__PURE__ */ Effect.fnUntraced(function* (
     newTrigger !== undefined || (asked.enabled !== undefined && asked.enabled !== standing.enabled);
 
   const due = yield* firstDue(trigger, now, reschedules && enabled);
-  yield* checkTriggerIntegration(
-    yield* memberDb(userId),
-    standing.organizationId,
-    trigger,
-    standing.trigger,
-  );
+  yield* checkTriggerIntegration(db, standing.organizationId, trigger, standing.trigger);
 
   const kept =
     asked.action === undefined ||
@@ -411,7 +382,7 @@ const changesOf = /* @__PURE__ */ Effect.fnUntraced(function* (
       : { ...asked.action, disabledServers: standing.action.disabledServers };
 
   const action =
-    kept === undefined ? undefined : yield* checkedAction(userId, standing.organizationId, kept);
+    kept === undefined ? undefined : yield* checkedAction(db, standing.organizationId, kept);
 
   const becameWebhook =
     newTrigger?.kind === AUTOMATION_TRIGGER.WEBHOOK &&
@@ -422,19 +393,19 @@ const changesOf = /* @__PURE__ */ Effect.fnUntraced(function* (
   }
 
   const webhook =
-    becameWebhook && asked.webhookSecretHash === undefined ? mintWebhookSecret() : undefined;
+    becameWebhook && asked.webhookSecretHash === undefined ? mintHostSecret("") : undefined;
 
   const secretHash = asked.webhookSecretHash ?? webhook?.hash;
 
   const scope =
     asked.scope === undefined
       ? undefined
-      : yield* checkedScope(userId, standing.organizationId, asked.scope);
+      : yield* checkedScope(db, standing.organizationId, asked.scope);
 
   const target =
     asked.target === undefined
       ? undefined
-      : yield* checkedTarget(userId, standing.organizationId, asked.target);
+      : yield* checkedTarget(db, standing.organizationId, asked.target);
 
   yield* checkTriggerRepositories(trigger, asked.repositories ?? standing.repositories);
 
@@ -480,24 +451,24 @@ export interface AutomationWritten {
 }
 
 export const checkedAutomationCreate = /* @__PURE__ */ Effect.fnUntraced(function* (
-  userId: string,
+  db: MemberDatabase,
   made: typeof automationCreateRequestSchema.Type,
 ) {
   const now = yield* Clock.currentTimeMillis;
   const nextRunAt = yield* firstDue(made.trigger, now, true);
-  const standing = yield* standingOf(userId, made);
-  yield* checkTriggerIntegration(yield* memberDb(userId), standing.organizationId, made.trigger);
-  const action = yield* checkedAction(userId, standing.organizationId, made.action);
+  const standing = yield* standingOf(db, made);
+  yield* checkTriggerIntegration(db, standing.organizationId, made.trigger);
+  const action = yield* checkedAction(db, standing.organizationId, made.action);
   yield* checkTriggerRepositories(made.trigger, standing.repositories);
 
   const scope = yield* checkedScope(
-    userId,
+    db,
     standing.organizationId,
     made.scope ?? AUTOMATION_SCOPE.PERSONAL,
   );
 
   const target = yield* checkedTarget(
-    userId,
+    db,
     standing.organizationId,
     made.target ?? { kind: AUTOMATION_TARGET.NEW_AGENT },
   );
@@ -506,24 +477,20 @@ export const checkedAutomationCreate = /* @__PURE__ */ Effect.fnUntraced(functio
 });
 
 export const createAutomationAs = /* @__PURE__ */ Effect.fnUntraced(function* (
-  userId: string,
+  db: MemberDatabase,
   made: typeof automationCreateRequestSchema.Type,
   source: ServerAutomationSource,
   runsOn: AgentRunsOnRequest | null,
   privateManagerId: string | null,
 ): Effect.fn.Return<AutomationWritten, HostedRefusal, AutomationWriteServices> {
-  const { nextRunAt, action, standing, scope, target } = yield* checkedAutomationCreate(
-    userId,
-    made,
-  );
+  const { nextRunAt, action, standing, scope, target } = yield* checkedAutomationCreate(db, made);
 
-  const webhook =
-    made.trigger.kind === AUTOMATION_TRIGGER.WEBHOOK ? mintWebhookSecret() : undefined;
+  const webhook = made.trigger.kind === AUTOMATION_TRIGGER.WEBHOOK ? mintHostSecret("") : undefined;
 
   const { id } = made;
 
   const created = yield* hostedStoreOrUnavailable(
-    createAutomationCommitted(userId, {
+    createAutomationCommitted(db, {
       ...(id === undefined ? undefined : { id }),
       organizationId: standing.organizationId,
       repositories: standing.repositories,
@@ -548,14 +515,12 @@ export const createAutomationAs = /* @__PURE__ */ Effect.fnUntraced(function* (
     if (id === undefined) return yield* Effect.fail(HOSTED_REFUSAL.NOT_FOUND);
 
     const held = yield* ownRowOfClientId(
-      hostedStoreOrUnavailable(readAutomation(userId, id)),
-      (automation) => automation.userId === userId,
+      hostedStoreOrUnavailable(readAutomation(db, id)),
+      (automation) => automation.userId === db.userId,
     );
 
     if (Option.isNone(held)) {
-      const member = yield* hostedStoreOrUnavailable(
-        isWorkspaceMember(userId, standing.organizationId),
-      );
+      const member = yield* hostedStoreOrUnavailable(reachesWorkspace(db, standing.organizationId));
 
       return yield* Effect.fail(member ? HOSTED_REFUSAL.ID_TAKEN : HOSTED_REFUSAL.NOT_FOUND);
     }
@@ -563,7 +528,7 @@ export const createAutomationAs = /* @__PURE__ */ Effect.fnUntraced(function* (
     yield* cadenceOrUnavailable(cadence.keep(held.value));
 
     return {
-      automation: yield* summaryOf(userId, held.value),
+      automation: yield* summaryOf(db, held.value),
       webhookSecret: undefined,
       txid: undefined,
       slackChannels: yield* joinTriggerChannels(held.value.organizationId, held.value.trigger),
@@ -573,7 +538,7 @@ export const createAutomationAs = /* @__PURE__ */ Effect.fnUntraced(function* (
   yield* cadenceOrUnavailable(cadence.keep(created.value.automation));
   yield* recordServerEvent(
     SERVER_EVENT.AUTOMATION_CREATE,
-    { userId, workspaceId: standing.organizationId },
+    { userId: db.userId, workspaceId: standing.organizationId },
     {
       trigger_kind: made.trigger.kind,
       source,
@@ -581,7 +546,7 @@ export const createAutomationAs = /* @__PURE__ */ Effect.fnUntraced(function* (
   );
 
   return {
-    automation: yield* summaryOf(userId, created.value.automation),
+    automation: yield* summaryOf(db, created.value.automation),
     webhookSecret: webhook?.secret,
     txid: created.value.txid,
     slackChannels: yield* joinTriggerChannels(standing.organizationId, made.trigger),
@@ -589,41 +554,41 @@ export const createAutomationAs = /* @__PURE__ */ Effect.fnUntraced(function* (
 });
 
 const takenOverAs = /* @__PURE__ */ Effect.fnUntraced(function* (
-  userId: string,
+  db: MemberDatabase,
   standing: Automation,
   asked: typeof automationChangeRequestSchema.Type,
   source: ServerAutomationSource,
 ) {
   if (Object.keys(asked).length > 1) return yield* Effect.fail(HOSTED_REFUSAL.INVALID_REQUEST);
-  const written = yield* hostedStoreOrUnavailable(takeOverAutomationCommitted(userId, standing.id));
+  const written = yield* hostedStoreOrUnavailable(takeOverAutomationCommitted(db, standing.id));
 
   if (Option.isNone(written)) return yield* Effect.fail(HOSTED_REFUSAL.NOT_PERMITTED);
   yield* cadenceOrUnavailable((yield* AutomationCadence).keep(written.value.automation));
   yield* recordServerEvent(
     SERVER_EVENT.AUTOMATION_CHANGE,
-    { userId, workspaceId: standing.organizationId },
+    { userId: db.userId, workspaceId: standing.organizationId },
     { action: SERVER_AUTOMATION_CHANGE_ACTION.EDIT, source },
   );
 
   return {
-    automation: yield* summaryOf(userId, written.value.automation),
+    automation: yield* summaryOf(db, written.value.automation),
     webhookSecret: undefined,
     txid: written.value.txid,
   };
 });
 
 export const changeAutomationAs = /* @__PURE__ */ Effect.fnUntraced(function* (
-  userId: string,
+  db: MemberDatabase,
   standing: Automation,
   asked: typeof automationChangeRequestSchema.Type,
   source: ServerAutomationSource,
   runsOn: AgentRunsOnRequest | undefined,
 ): Effect.fn.Return<AutomationWritten, HostedRefusal, AutomationWriteServices> {
-  if (asked.takeOver === true) return yield* takenOverAs(userId, standing, asked, source);
-  const { changes, webhookSecret } = yield* changesOf(userId, standing, asked);
+  if (asked.takeOver === true) return yield* takenOverAs(db, standing, asked, source);
+  const { changes, webhookSecret } = yield* changesOf(db, standing, asked);
 
   const written = yield* hostedStoreOrUnavailable(
-    updateAutomationCommitted(userId, standing.id, {
+    updateAutomationCommitted(db, standing.id, {
       ...changes,
       ...(runsOn === undefined ? undefined : { runsOn }),
     }),
@@ -633,12 +598,12 @@ export const changeAutomationAs = /* @__PURE__ */ Effect.fnUntraced(function* (
   yield* cadenceOrUnavailable((yield* AutomationCadence).keep(written.value.automation));
   yield* recordServerEvent(
     SERVER_EVENT.AUTOMATION_CHANGE,
-    { userId, workspaceId: standing.organizationId },
+    { userId: db.userId, workspaceId: standing.organizationId },
     { action: SERVER_AUTOMATION_CHANGE_ACTION.EDIT, source },
   );
 
   return {
-    automation: yield* summaryOf(userId, written.value.automation),
+    automation: yield* summaryOf(db, written.value.automation),
     webhookSecret,
     txid: written.value.txid,
     slackChannels:
@@ -649,17 +614,17 @@ export const changeAutomationAs = /* @__PURE__ */ Effect.fnUntraced(function* (
 });
 
 export const removeAutomationAs = /* @__PURE__ */ Effect.fnUntraced(function* (
-  userId: string,
+  db: MemberDatabase,
   standing: Automation,
   source: ServerAutomationSource,
 ): Effect.fn.Return<string, HostedRefusal, DatabaseServices> {
-  const deleted = yield* hostedStoreOrUnavailable(deleteAutomationCommitted(userId, standing.id));
+  const deleted = yield* hostedStoreOrUnavailable(deleteAutomationCommitted(db, standing.id));
 
   if (Option.isNone(deleted)) return yield* Effect.fail(HOSTED_REFUSAL.NOT_PERMITTED);
   yield* schedulesForgotten([standing]);
   yield* recordServerEvent(
     SERVER_EVENT.AUTOMATION_CHANGE,
-    { userId, workspaceId: standing.organizationId },
+    { userId: db.userId, workspaceId: standing.organizationId },
     { action: SERVER_AUTOMATION_CHANGE_ACTION.DELETE, source },
   );
 
@@ -687,7 +652,7 @@ export interface RunAutomationNowInput {
 }
 
 const resolvedWebhookBody = Effect.fnUntraced(function* (
-  userId: string,
+  db: MemberDatabase,
   automation: Automation,
   input: RunAutomationNowInput | undefined,
 ): Effect.fn.Return<string | undefined, HostedRefusal, DatabaseServices> {
@@ -717,7 +682,7 @@ const resolvedWebhookBody = Effect.fnUntraced(function* (
   if (replayRunId === undefined) return undefined;
 
   const found = yield* hostedStoreOrUnavailable(
-    automationRunPayload(userId, automation.id, replayRunId),
+    automationRunPayload(db, automation.id, replayRunId),
   );
 
   if (Option.isNone(found)) return yield* Effect.fail(HOSTED_REFUSAL.NOT_FOUND);
@@ -728,7 +693,7 @@ const resolvedWebhookBody = Effect.fnUntraced(function* (
 });
 
 export const runAutomationNowAs = /* @__PURE__ */ Effect.fnUntraced(function* (
-  userId: string,
+  db: MemberDatabase,
   automation: Automation,
   key: string,
   sessionsFor: SessionsForAccount,
@@ -740,7 +705,7 @@ export const runAutomationNowAs = /* @__PURE__ */ Effect.fnUntraced(function* (
   HostedRefusal,
   DatabaseServices | ModelCatalog | GitHubApp | HttpClient.HttpClient | SandboxRegistry
 > {
-  const webhookBody = yield* resolvedWebhookBody(userId, automation, input);
+  const webhookBody = yield* resolvedWebhookBody(db, automation, input);
   const firedAt = yield* DateTime.nowAsDate;
 
   const recorded = yield* hostedStoreOrUnavailable(
@@ -749,7 +714,7 @@ export const runAutomationNowAs = /* @__PURE__ */ Effect.fnUntraced(function* (
       webhookBody === undefined
         ? {
             dedupeKey: key,
-            firing: { kind: AUTOMATION_FIRING.MANUAL, userId },
+            firing: { kind: AUTOMATION_FIRING.MANUAL, userId: db.userId },
             firedAt,
           }
         : {
@@ -773,10 +738,10 @@ export const runAutomationNowAs = /* @__PURE__ */ Effect.fnUntraced(function* (
     yield* executeAutomationRun(sessionsFor, recorded.value, { bypassPause: true });
   }
 
-  const run = yield* hostedStoreOrUnavailable(automationRunByKey(userId, automation.id, key));
+  const run = yield* hostedStoreOrUnavailable(automationRunByKey(db, automation.id, key));
 
   if (Option.isNone(run)) return yield* Effect.fail(HOSTED_REFUSAL.NOT_FOUND);
-  const [summary] = yield* runSummaries(userId, [run.value]);
+  const [summary] = yield* runSummaries(db, [run.value]);
 
   if (summary === undefined) return yield* Effect.fail(HOSTED_REFUSAL.NOT_FOUND);
 

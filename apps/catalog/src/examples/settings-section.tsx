@@ -11,13 +11,10 @@ import {
   SettingsEmpty,
   SettingsLine,
   SettingsRow,
-  type SettingsRowControl,
-  type SettingsRowDensity,
   type SettingsRowSkeletonLayout,
   SettingsRowsSkeleton,
   SettingsSection,
   SettingsSectionsSkeleton,
-  Switch,
   TextArea,
 } from "@repo/ui";
 import { GLYPH } from "@repo/ui/icons";
@@ -25,6 +22,7 @@ import { useState } from "react";
 import { CATALOG_FAILURE } from "../catalog-failure";
 import type { Example } from "../example";
 import { CatalogSection } from "../section";
+import { SwitchRow } from "./held-switch";
 
 const KEY_ROW: SettingsRowSkeletonLayout = {
   described: false,
@@ -42,36 +40,6 @@ const MEMBER_ROW: SettingsRowSkeletonLayout = {
 const EVERY_CONTROL: readonly SettingsRowSkeletonLayout[] = Object.values(
   SETTINGS_SKELETON_CONTROL,
 ).map((control) => ({ described: true, controls: [control] }));
-
-function HeldSwitch({ label, control }: { label: string; control: SettingsRowControl }) {
-  const [on, setOn] = useState(true);
-
-  return (
-    <Switch
-      checked={on}
-      label={label}
-      describedBy={control["aria-describedby"]}
-      aria-invalid={control["aria-invalid"]}
-      onChange={setOn}
-    />
-  );
-}
-
-function SwitchRow({
-  label,
-  description,
-  density,
-}: {
-  label: string;
-  description?: string;
-  density?: SettingsRowDensity;
-}) {
-  return (
-    <SettingsRow label={label} description={description} density={density}>
-      {(control) => <HeldSwitch label={label} control={control} />}
-    </SettingsRow>
-  );
-}
 
 function HeldTextArea() {
   const [text, setText] = useState("");

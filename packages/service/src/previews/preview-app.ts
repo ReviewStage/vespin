@@ -503,6 +503,17 @@ export interface PreviewProxySeams {
   >;
 }
 
+const onSandbox = <A>(
+  seams: PreviewProxySeams,
+  call: (agent: AgentSandboxService) => Effect.Effect<A, SandboxError | PortProxyRefused>,
+) =>
+  Effect.provide(
+    Effect.gen(function* () {
+      return yield* sandboxOrUpstream(call(yield* AgentSandbox));
+    }),
+    seams.sandbox,
+  );
+
 const proxyEndpoint = (seams: PreviewProxySeams) =>
   Effect.gen(function* () {
     const request = yield* webRequest;
@@ -535,16 +546,6 @@ const proxyEndpoint = (seams: PreviewProxySeams) =>
 
     if (sessionId === undefined) return yield* noPreviewFor(request, PREVIEW_PAGE_CAUSE.NO_SESSION);
 
-    const onSandbox = <A>(
-      call: (agent: AgentSandboxService) => Effect.Effect<A, SandboxError | PortProxyRefused>,
-    ) =>
-      Effect.provide(
-        Effect.gen(function* () {
-          return yield* sandboxOrUpstream(call(yield* AgentSandbox));
-        }),
-        seams.sandbox,
-      );
-
     const status = asked.split("?")[0] === PREVIEW_LINK.STATUS_PATH;
 
     const unready = (preview: PreviewUnready) =>
@@ -557,14 +558,14 @@ const proxyEndpoint = (seams: PreviewProxySeams) =>
         if (preview.state === SANDBOX_STATE.STOPPED) {
           yield* afterResponse(
             "a preview woke its agent's sandbox",
-            Effect.ignore(onSandbox((agent) => agent.resume(sessionId))),
+            Effect.ignore(onSandbox(seams, (agent) => agent.resume(sessionId))),
           );
         }
 
         return status ? statusAnswer(false) : wakingPage(request);
       });
 
-    const preview = yield* onSandbox((agent) => agent.preview(sessionId));
+    const preview = yield* onSandbox(seams, (agent) => agent.preview(sessionId));
 
     if (preview.kind !== PREVIEW_STANDING.READY) return yield* unready(preview);
     const target = new URL(asked, preview.proxy.url);
@@ -582,7 +583,9 @@ const proxyEndpoint = (seams: PreviewProxySeams) =>
     if (!(answered instanceof Response)) {
       const stale = answered === RELAY_MISS.STALE;
 
-      return yield* unready(yield* onSandbox((agent) => agent.revivePreview(sessionId, stale)));
+      return yield* unready(
+        yield* onSandbox(seams, (agent) => agent.revivePreview(sessionId, stale)),
+      );
     }
 
     if (status) return statusAnswer(serverAnswers(answered));
@@ -607,12 +610,7 @@ const upstreamOf = (seams: PreviewProxySeams, name: PreviewName, member: Preview
 
     if (sessionId === undefined) return { status: HOSTED_HTTP_STATUS.NOT_FOUND };
 
-    const preview = yield* Effect.provide(
-      Effect.gen(function* () {
-        return yield* sandboxOrUpstream((yield* AgentSandbox).preview(sessionId));
-      }),
-      seams.sandbox,
-    );
+    const preview = yield* onSandbox(seams, (agent) => agent.preview(sessionId));
 
     if (preview.kind === PREVIEW_STANDING.READY) {
       return { url: preview.proxy.url, headers: portProxyHeaders(preview.proxy, preview.port) };

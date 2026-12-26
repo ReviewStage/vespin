@@ -908,7 +908,7 @@ function nativeIdentityHuesTs() {
 // the IDENTITY table in brand-palette.mjs and re-run it.
 //
 // The six hues a workspace's letter stands on, by the hue
-// @repo/features/workspace-tile's identityHue reads off its id, in the light
+// @repo/brand/identity's identityHue reads off its id, in the light
 // theme and the dark: the same values @repo/ui's identity.css names
 // --ui-color-identity-1 through -6.
 

@@ -213,7 +213,12 @@ const seedWorkspace = ({ mark, userId, workspaceId, repository, now }: TenantPla
     yield* setInstallScript(owned, `echo ${mark}`, now);
     yield* setRepositorySetup(owned, repository, REPOSITORY_SCRIPT_KIND.SETUP, `echo ${mark}`, now);
     yield* setRunActions(owned, repository, [{ label: mark, command: `echo ${mark}` }], now);
-    yield* rememberMemory(workspaceId, userId, `${mark} ships from main.`, undefined);
+    yield* rememberMemory(
+      yield* memberDb(userId),
+      workspaceId,
+      `${mark} ships from main.`,
+      undefined,
+    );
     yield* installSkill(yield* memberDb(userId), {
       owner: { scope: INSTALLED_SKILL_SCOPE.WORKSPACE, organizationId: workspaceId },
       name: `${mark}-notes`,
@@ -478,8 +483,8 @@ const seedManager = ({ mark, userId, teammateId, workspaceId, now }: TenantPlace
     }
 
     yield* rememberMemory(
+      yield* memberDb(userId),
       workspaceId,
-      userId,
       `${mark} managers report daily.`,
       undefined,
       undefined,
@@ -538,7 +543,7 @@ const seedPrivateManager = ({ mark, userId, workspaceId, now }: TenantPlace) =>
 const seedAutomation = ({ mark, userId, workspaceId, now }: TenantPlace) =>
   Effect.gen(function* () {
     const made = Option.getOrThrow(
-      yield* createAutomation(userId, {
+      yield* createAutomation(yield* memberDb(userId), {
         organizationId: workspaceId,
         name: `${mark} sweep`,
         trigger: { kind: AUTOMATION_TRIGGER.SCHEDULE, cron: "0 9 * * *", timezone: "UTC" },
@@ -600,7 +605,11 @@ const seedInbox = (
       .returning({ id: inboxMessage.id });
 
     if (message === undefined) return yield* Effect.die("the item holds no message");
-    yield* putLaterItem(userId, { kind: LATER_SUBJECT.MESSAGE, messageId: message.id }, null);
+    yield* putLaterItem(
+      yield* memberDb(userId),
+      { kind: LATER_SUBJECT.MESSAGE, messageId: message.id },
+      null,
+    );
 
     const [picture] = yield* db
       .insert(attachment)

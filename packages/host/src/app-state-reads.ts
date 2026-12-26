@@ -316,7 +316,7 @@ export const selectDeveloperMode = (state: AppStateSnapshot): boolean =>
 export const selectWorkspaceOrder = (state: AppStateSnapshot): string | undefined =>
   state.settings?.stored.workspaceOrder;
 
-export const selectStoredExperimentChoices = (state: AppState): ExperimentChoices =>
+const selectStoredExperimentChoices = (state: AppState): ExperimentChoices =>
   state.settings?.experiments ?? NO_EXPERIMENTS;
 
 const selectExperimentChoices = memoizedSelect(
@@ -354,21 +354,22 @@ export function supportAccessStanding(
   };
 }
 
-const experimentSelects = new Map<AccountExperiment, (state: AppState) => boolean>();
+function keyedSelect<Key, State>(
+  selectOf: (key: Key) => (state: State) => boolean,
+): (key: Key) => (state: State) => boolean {
+  const selects = new Map<Key, (state: State) => boolean>();
 
-const syncAppliedSelects = new Map<SyncSwitch, (state: AppState) => boolean>();
+  return (key) => {
+    const held = selects.get(key) ?? selectOf(key);
+    selects.set(key, held);
 
-export function selectSyncApplied(family: SyncSwitch): (state: AppState) => boolean {
-  const held = syncAppliedSelects.get(family);
-
-  if (held !== undefined) return held;
-
-  const select = (state: AppState): boolean => state.syncApplied.includes(family);
-
-  syncAppliedSelects.set(family, select);
-
-  return select;
+    return held;
+  };
 }
+
+export const selectSyncApplied = keyedSelect(
+  (family: SyncSwitch) => (state: AppState) => state.syncApplied.includes(family),
+);
 
 export type ItemMarked = ReadonlyMap<string, ManagerChatLiveMessage>;
 
@@ -408,50 +409,23 @@ export function selectAccountId(state: AppStateSnapshot): string | undefined {
   return signedInAccountId(state.account);
 }
 
-export function selectExperiment(experiment: AccountExperiment): (state: AppState) => boolean {
-  const held = experimentSelects.get(experiment);
+export const selectExperiment = keyedSelect(
+  (experiment: AccountExperiment) => (state: AppState) =>
+    experimentOn(selectExperimentChoices(state), experiment),
+);
 
-  if (held !== undefined) return held;
-
-  const select = (state: AppState): boolean =>
-    experimentOn(selectExperimentChoices(state), experiment);
-
-  experimentSelects.set(experiment, select);
-
-  return select;
-}
-
-const switchSelects = new Map<AccountExperiment, (state: AppState) => boolean>();
-
-export function selectExperimentSwitch(
-  experiment: AccountExperiment,
-): (state: AppState) => boolean {
-  const held = switchSelects.get(experiment);
-
-  if (held !== undefined) return held;
-
-  const select = (state: AppState): boolean =>
-    experimentSwitchOn(selectExperimentChoices(state), experiment);
-
-  switchSelects.set(experiment, select);
-
-  return select;
-}
+export const selectExperimentSwitch = keyedSelect(
+  (experiment: AccountExperiment) => (state: AppState) =>
+    experimentSwitchOn(selectExperimentChoices(state), experiment),
+);
 
 export const selectShownInboxViews = (state: AppState): readonly InboxView[] =>
   shownInboxViews(selectExperimentChoices(state));
 
-const capabilitySelects = new Map<HostCapability, (state: AppStateSnapshot) => boolean>();
-
-export function selectCapability(capability: HostCapability): (state: AppStateSnapshot) => boolean {
-  const held = capabilitySelects.get(capability);
-
-  if (held !== undefined) return held;
-  const select = (state: AppStateSnapshot): boolean => state.run.capabilities.includes(capability);
-  capabilitySelects.set(capability, select);
-
-  return select;
-}
+export const selectCapability = keyedSelect(
+  (capability: HostCapability) => (state: AppStateSnapshot) =>
+    state.run.capabilities.includes(capability),
+);
 
 export function memoizedSelect<
   Inputs extends unknown[],
@@ -522,8 +496,7 @@ export function shareAppState<T>(held: T, next: T, depth = 0): T {
   const before = held as ReadonlyRecord<string, unknown>;
   // SAFETY: both are plain arrays or plain objects, each read by its own keys.
   const after = next as ReadonlyRecord<string, unknown>;
-  // SAFETY: where `array` holds, both are plain arrays.
-  const heldSize = array ? (held as readonly unknown[]).length : Object.keys(before).length;
+  const heldSize = array ? held.length : Object.keys(before).length;
   const nextKeys = array ? undefined : Object.keys(after);
   // SAFETY: `nextKeys` is absent only where `array` holds, so `next` is a plain array.
   const nextSize = nextKeys?.length ?? (next as readonly unknown[]).length;
@@ -550,8 +523,7 @@ export function shareAppState<T>(held: T, next: T, depth = 0): T {
     const unplaced = heldItem !== nextItem && array && id === undefined && isObject(nextItem);
 
     if (unplaced) {
-      // SAFETY: `unplaced` holds only where `array` does, so `held` is a plain array.
-      members ??= new Set(held as readonly unknown[]);
+      members ??= new Set(held);
     }
 
     const known = heldItem === nextItem || (unplaced && members?.has(nextItem) === true);
@@ -569,8 +541,7 @@ export function shareAppState<T>(held: T, next: T, depth = 0): T {
   }
 
   if (keptHeld === heldSize && nextSize === heldSize) {
-    // SAFETY: every part of `held` was kept as the same part of `next`, and they are as many, so `held` is `next` in another node.
-    return held as T;
+    return held;
   }
 
   if (keptNext === nextSize) return next;

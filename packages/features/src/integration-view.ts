@@ -1,10 +1,11 @@
 import { Schema as EffectSchema } from "effect";
-import { integrationsContract } from "./contract/integrations.js";
+import { operationsContract } from "./contract/operations.js";
 import { failureFactsSchema } from "./failure-facts.js";
 import { answerView, failureSetOf } from "./hosted-failure.js";
 import {
   INTEGRATION_LABEL_MAX,
   integrationConnectionNameSchema,
+  integrationConnectionOf,
   integrationProviderSchema,
 } from "./integration-wire.js";
 import { HOSTED_API_ERROR } from "./service-wire.js";
@@ -14,7 +15,7 @@ export const INTEGRATION_RENAMES = {
 } as const;
 
 export const INTEGRATION_CALL_FAILURE = {
-  ...failureSetOf(integrationsContract, { as: INTEGRATION_RENAMES }),
+  ...failureSetOf(operationsContract.integrations, { as: INTEGRATION_RENAMES }),
   NOT_OPENED: "not-opened",
 } as const;
 
@@ -27,6 +28,16 @@ export const integrationProviderParamsSchema = EffectSchema.Struct({
 
 export type IntegrationProviderParams = typeof integrationProviderParamsSchema.Type;
 
+type IntegrationServer = Pick<IntegrationProviderParams, "provider" | "connection">;
+
+export function integrationServerOf(name: string): IntegrationServer | undefined {
+  const provider = integrationConnectionOf(name)?.provider;
+
+  if (provider === undefined) return undefined;
+
+  return name === provider ? { provider } : { provider, connection: name };
+}
+
 export const integrationRenameParamsSchema = EffectSchema.Struct({
   provider: integrationProviderSchema,
   connection: integrationConnectionNameSchema,
@@ -36,13 +47,13 @@ export const integrationRenameParamsSchema = EffectSchema.Struct({
 
 export type IntegrationRenameParams = typeof integrationRenameParamsSchema.Type;
 
-export const integrationStatusViewSchema = answerView(integrationsContract.disconnect, {
+export const integrationStatusViewSchema = answerView(operationsContract.integrations.disconnect, {
   as: INTEGRATION_RENAMES,
 });
 
 export type IntegrationStatusView = typeof integrationStatusViewSchema.Type;
 
-const integrationToolsViewSchema = answerView(integrationsContract.tools, {
+const integrationToolsViewSchema = answerView(operationsContract.integrations.tools, {
   as: INTEGRATION_RENAMES,
 });
 
@@ -61,7 +72,7 @@ export const integrationConnectViewSchema = EffectSchema.Union([
 
 export type IntegrationConnectView = typeof integrationConnectViewSchema.Type;
 
-export const integrationAccountViewSchema = answerView(integrationsContract.rename, {
+export const integrationAccountViewSchema = answerView(operationsContract.integrations.rename, {
   as: INTEGRATION_RENAMES,
 });
 

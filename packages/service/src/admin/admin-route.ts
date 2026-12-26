@@ -140,7 +140,7 @@ export function hostedAdminSeams(api: AdminSessionApi): AdminProcedureSeams {
       Effect.map(
         Effect.all(
           [
-            readAdminUserSource({ userId, now, windowDays }),
+            readAdminUserSource({ userId, now }),
             readAdminAccountSource({ userId, now, windowDays }),
             readAdminAccountSandboxUsage(userId, now),
           ],

@@ -38,6 +38,18 @@ export const workspaceInvitationOperations = [
     input: invitationsQuerySchema,
     output: workspaceInvitationsAnswerSchema,
     refuses: [HOSTED_API_ERROR.NOT_FOUND, HOSTED_API_ERROR.NOT_PERMITTED],
+    expose: {
+      cli: {
+        command: ["workspace", "invitations"],
+        description: "List the workspace's pending invitations (owners and admins)",
+        flagByInput: {},
+      },
+      memberTool: {
+        name: "list_workspace_invitations",
+        description:
+          "List the pending invitations of a workspace the member you act for owns or is an admin of, as its Settings › Members page shows them, soonest to expire first: each with its id, the address it was sent to, the role it offers, when it expires, and its accept link, which only the invited address's account accepts.",
+      },
+    },
   }),
   mutation({
     name: "workspaceInvitations.invite",
@@ -54,6 +66,21 @@ export const workspaceInvitationOperations = [
       HOSTED_API_ERROR.NOT_PERMITTED,
       HOSTED_API_ERROR.ALREADY_INVITED,
     ],
+    expose: {
+      cli: {
+        command: ["workspace", "invite"],
+        description: "Invite an address to the workspace, emailed where the service sends mail",
+        flagByInput: {
+          email: { name: "email", description: "The address to invite" },
+          role: { name: "role", description: "member, or admin, which only the owner may offer" },
+        },
+      },
+      memberTool: {
+        name: "invite_to_workspace",
+        description:
+          "Invite an address to a workspace the member you act for owns or is an admin of, as its Settings › Members page would: the owner may invite an admin, and an owner or an admin a member. The invitation is emailed to the address where the deployment sends mail, and expires in 48 hours. Only the invited address's account accepts it.",
+      },
+    },
   }),
   mutation({
     name: "workspaceInvitations.inviteBatch",
@@ -77,6 +104,23 @@ export const workspaceInvitationOperations = [
     output: workspaceInvitationsAnswerSchema,
     bodyCapBytes: BODY_BYTES,
     refuses: [HOSTED_API_ERROR.NOT_FOUND, HOSTED_API_ERROR.NOT_PERMITTED],
+    expose: {
+      cli: {
+        command: ["workspace", "uninvite"],
+        description: "Cancel a pending invitation, so its accept link stops working",
+        flagByInput: {
+          invitationId: {
+            name: "invitation",
+            description: "The invitation, by its id as invitations prints it",
+          },
+        },
+      },
+      memberTool: {
+        name: "cancel_workspace_invitation",
+        description:
+          "Cancel a pending invitation to a workspace the member you act for owns or is an admin of, as its Settings › Members page would, so its accept link stops working.",
+      },
+    },
   }),
   query({
     name: "workspaceInvitations.offer",

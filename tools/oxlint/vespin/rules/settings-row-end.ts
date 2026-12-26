@@ -1,7 +1,7 @@
 import type { ESTree } from "@oxlint/plugins";
 import { defineRule } from "@oxlint/plugins";
 
-import { attributeName, isNode } from "../shared/jsx.ts";
+import { attributeName, childNodesOf } from "../shared/jsx.ts";
 import { JSX_SOURCE } from "../shared/press-guard.ts";
 import { repositoryPathOf } from "../shared/repository-path.ts";
 import {
@@ -23,13 +23,7 @@ function endPressesIn(node: Node, found: ESTree.JSXOpeningElement[]): void {
     const tag = tagOf(node);
     if (tag !== undefined && END_PRESSES.has(tag)) found.push(node);
   }
-  for (const [key, child] of Object.entries(node)) {
-    if (key === "parent") continue;
-    const children = Array.isArray(child) ? child : [child];
-    for (const each of children) {
-      if (isNode(each)) endPressesIn(each, found);
-    }
-  }
+  for (const child of childNodesOf(node)) endPressesIn(child, found);
 }
 
 function menuRowControls(element: ESTree.JSXOpeningElement): readonly Node[] {
@@ -63,8 +57,6 @@ export const settingsRowEndRule = defineRule({
     },
   },
   createOnce(context) {
-    let watched = false;
-
     function report(within: Node, row: string): void {
       const found: ESTree.JSXOpeningElement[] = [];
       endPressesIn(within, found);
@@ -80,8 +72,7 @@ export const settingsRowEndRule = defineRule({
     return {
       before() {
         const file = repositoryPathOf(context.filename);
-        watched = JSX_SOURCE.test(file) && !isTestFile(file);
-        return watched;
+        return JSX_SOURCE.test(file) && !isTestFile(file);
       },
       JSXElement(node) {
         const tag = tagOf(node.openingElement);

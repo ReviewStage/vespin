@@ -1,3 +1,4 @@
+import { ROW_SEARCH } from "@repo/features/search-score";
 import {
   AVATAR_SIZE,
   Avatar,
@@ -70,6 +71,7 @@ function WithMoveTo(): React.JSX.Element {
         heading: "Move to",
         rows: PLACES,
         value: "cloud",
+        search: ROW_SEARCH,
         noMatch: "No places",
         onPick: () => undefined,
       }}
@@ -140,6 +142,7 @@ function Followers(): React.JSX.Element {
         })),
         checked: following,
         placeholder: "Add or remove followers",
+        search: ROW_SEARCH,
         noMatch: "No one matches",
         onPick: toggle,
         foot: [
@@ -180,6 +183,7 @@ function FilterChip(): React.JSX.Element {
         rows: SENDERS,
         value: from,
         placeholder: "From",
+        search: ROW_SEARCH,
         noMatch: "No one matches",
         onPick: setFrom,
       }}

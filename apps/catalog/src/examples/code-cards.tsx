@@ -1,5 +1,6 @@
 import { CODE_ROW } from "@repo/features/code-fence";
 import {
+  BlockCardHeader,
   CODE_CARD_TITLE,
   CodeCard,
   CodeCardHeader,
@@ -178,13 +179,24 @@ function CodeCards(): React.JSX.Element {
         <PickedLanguage />
       </CatalogSection>
       <CatalogSection
+        id="code-card-header-actions"
+        title="The header alone, with the caller's actions"
+      >
+        <BlockCardHeader
+          glyph={<ScrollTextIcon />}
+          title="Draft"
+          titleIs={CODE_CARD_TITLE.WORDS}
+          actions={<TextButton onClick={() => {}}>Copy</TextButton>}
+        />
+      </CatalogSection>
+      <CatalogSection
         id="setup-change-card"
         title="A cloud setup change, its script's diff and a way into Settings"
       >
         <SetupChangeCard
           glyph={<ScrollTextIcon />}
           title="Setup script"
-          chip={<SetupRepositoryChip repository="acme/relay" pictures={false} />}
+          chip={<SetupRepositoryChip repository="acme/relay" pictures={undefined} />}
           body={<SetupChangeBody>{SHORT}</SetupChangeBody>}
           copied={SHORT}
           onSettings={() => {}}

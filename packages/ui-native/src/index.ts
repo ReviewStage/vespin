@@ -375,7 +375,6 @@ export {
   ROW_ACTION_TONE,
   type RowAction,
   type RowActionTone,
-  RowDisclosure,
   type RowFold,
   type RowSubmenu,
   type RowSwipe,
@@ -609,7 +608,6 @@ export {
   runActionLead,
   sectionChoice,
   statusChoice,
-  taskChoice,
   taskLead,
   unassignedChoice,
 } from "./row-menu-model.js";
@@ -740,10 +738,7 @@ export {
 export { StackSideInset, useStackSideInset } from "./stack-side-inset.js";
 
 export {
-  type ChipMenu,
-  type ChipMenuGroup,
   ConversationStartPage,
-  MENU_CHIP_LOOK,
   MenuChip,
 } from "./start-page.js";
 
@@ -767,10 +762,7 @@ export {
 } from "./swipe-card.js";
 
 export {
-  decideSwipeAxis,
-  SWIPE_AXIS_DECISION,
   SWIPE_AXIS_LOCK,
-  type SwipeAxisDecision,
   type SwipeAxisLock,
   type SwipeCardGestureState,
   swipeCardDragEnabled,

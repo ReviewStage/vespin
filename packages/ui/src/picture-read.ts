@@ -1,4 +1,3 @@
-import { FAILURE_CONDITION } from "@repo/features/shown-failure";
 import { type QueryKey, type UseQueryOptions, useQuery } from "@tanstack/react-query";
 import type { ReportedFailure } from "./reported-failure.js";
 
@@ -23,13 +22,15 @@ export type PictureState =
     };
 
 export interface PictureUnread {
-  readonly code: typeof FAILURE_CONDITION.UNREAD;
+  readonly code: typeof UNREAD;
   readonly cause: Error;
 }
 
 export type PictureAnswer =
   | { readonly contentType: string; readonly base64: string }
   | { readonly failure: string; readonly cause?: unknown };
+
+const UNREAD = "unread";
 
 const NOT_FOUND_FAILURE = "not-found";
 
@@ -38,7 +39,7 @@ const READING: PictureState = { kind: PICTURE_STATE.READING };
 const unreads = new WeakMap<Error, PictureUnread>();
 
 function unreadOf(error: Error): PictureUnread {
-  const unread = unreads.get(error) ?? { code: FAILURE_CONDITION.UNREAD, cause: error };
+  const unread = unreads.get(error) ?? { code: UNREAD, cause: error };
   unreads.set(error, unread);
 
   return unread;

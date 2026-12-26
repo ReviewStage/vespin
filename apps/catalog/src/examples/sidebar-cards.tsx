@@ -1,4 +1,4 @@
-import { APP_COMMAND, APP_SHORTCUTS } from "@repo/settings/shortcuts";
+import { APP_COMMAND, commandKeys } from "@repo/settings/shortcuts";
 import {
   BUTTON_VARIANT,
   Button,
@@ -75,7 +75,7 @@ function Cards(): React.JSX.Element {
         label="Tip"
         title={
           <>
-            Press <Shortcut chord={APP_SHORTCUTS[APP_COMMAND.COMMAND_PALETTE].chord} /> to jump
+            Press <Shortcut keys={commandKeys(APP_COMMAND.COMMAND_PALETTE)} /> to jump
           </>
         }
         line="Open any task, agent, or setting from one box."

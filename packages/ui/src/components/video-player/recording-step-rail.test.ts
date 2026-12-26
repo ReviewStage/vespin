@@ -1,60 +1,66 @@
 // @vitest-environment jsdom
 
 import { act, createElement, createRef } from "react";
-import { createRoot, type Root } from "react-dom/client";
-import { afterEach, expect, test } from "vitest";
-import { chapterSegments, RECORDING_MARK_KIND, type RecordingMark } from "./recording-marks.js";
+import { expect, test } from "vitest";
+import { mount } from "../../testing/mount.js";
+import {
+  chapterSegments,
+  RECORDING_MARK_KIND,
+  type RecordingMarkGroup,
+} from "./recording-marks.js";
 import { RECORDING_STEP_RAIL_VIEW, RecordingStepRail } from "./recording-step-rail.js";
 import { VideoPlayer, type VideoPlayerHandle } from "./video-player.js";
 
-declare global {
-  var IS_REACT_ACT_ENVIRONMENT: boolean | undefined;
-}
+const { CHAPTER, STEP } = RECORDING_MARK_KIND;
 
-globalThis.IS_REACT_ACT_ENVIRONMENT = true;
-
-const roots: Root[] = [];
-
-afterEach(() => {
-  for (const root of roots.splice(0)) act(() => root.unmount());
-  document.body.replaceChildren();
-});
-
-const FLAT_MARKS: readonly RecordingMark[] = [
-  { kind: RECORDING_MARK_KIND.STEP, text: "Open settings", timeMs: 0 },
+const FLAT_GROUPS: readonly RecordingMarkGroup[] = [
   {
-    kind: RECORDING_MARK_KIND.STEP,
-    text: "Switch to annual plan",
-    timeMs: 6_000,
-    note: "20% discount shown",
+    key: "steps",
+    chapter: undefined,
+    steps: [
+      { index: 0, step: { kind: STEP, text: "Open settings", timeMs: 0 } },
+      {
+        index: 1,
+        step: {
+          kind: STEP,
+          text: "Switch to annual plan",
+          timeMs: 6_000,
+          note: "20% discount shown",
+        },
+      },
+      { index: 2, step: { kind: STEP, text: "Confirm payment", timeMs: 14_000 } },
+      { index: 3, step: { kind: STEP, text: "Verify invoice banner", timeMs: 22_000 } },
+    ],
   },
-  { kind: RECORDING_MARK_KIND.STEP, text: "Confirm payment", timeMs: 14_000 },
-  { kind: RECORDING_MARK_KIND.STEP, text: "Verify invoice banner", timeMs: 22_000 },
 ];
 
-const CHAPTERED_MARKS: readonly RecordingMark[] = [
-  { kind: RECORDING_MARK_KIND.CHAPTER, title: "Sign in", timeMs: 0 },
-  { kind: RECORDING_MARK_KIND.STEP, text: "Open sign-in page", timeMs: 0 },
-  { kind: RECORDING_MARK_KIND.STEP, text: "Submit credentials", timeMs: 5_000 },
-  { kind: RECORDING_MARK_KIND.CHAPTER, title: "Create task", timeMs: 18_000 },
-  { kind: RECORDING_MARK_KIND.STEP, text: "Open dialog", timeMs: 18_000 },
-  { kind: RECORDING_MARK_KIND.STEP, text: "Save task", timeMs: 25_000, note: "Starts agent" },
+const CHAPTERED_GROUPS: readonly RecordingMarkGroup[] = [
+  {
+    key: "sign-in",
+    chapter: { kind: CHAPTER, title: "Sign in", timeMs: 0 },
+    steps: [
+      { index: 0, step: { kind: STEP, text: "Open sign-in page", timeMs: 0 } },
+      { index: 1, step: { kind: STEP, text: "Submit credentials", timeMs: 5_000 } },
+    ],
+  },
+  {
+    key: "create-task",
+    chapter: { kind: CHAPTER, title: "Create task", timeMs: 18_000 },
+    steps: [
+      { index: 2, step: { kind: STEP, text: "Open dialog", timeMs: 18_000 } },
+      {
+        index: 3,
+        step: { kind: STEP, text: "Save task", timeMs: 25_000, note: "Starts agent" },
+      },
+    ],
+  },
 ];
-
-function mount(element: React.JSX.Element): HTMLDivElement {
-  const container = document.body.appendChild(document.createElement("div"));
-  const root = createRoot(container);
-  roots.push(root);
-  act(() => root.render(element));
-
-  return container;
-}
 
 test("chapterSegments computes ordered second ranges and playhead labels", () => {
   const segments = chapterSegments(
     [
-      { kind: RECORDING_MARK_KIND.CHAPTER, title: "Second", timeMs: 18_000 },
-      { kind: RECORDING_MARK_KIND.CHAPTER, title: "First", timeMs: 0 },
+      { kind: CHAPTER, title: "Second", timeMs: 18_000 },
+      { kind: CHAPTER, title: "First", timeMs: 0 },
     ],
     60_000,
   );
@@ -66,20 +72,16 @@ test("chapterSegments computes ordered second ranges and playhead labels", () =>
   expect(chapterSegments([], 60_000)).toEqual([]);
 
   expect(
-    chapterSegments(
-      [{ kind: RECORDING_MARK_KIND.CHAPTER, title: "First", timeMs: 1_200 }],
-      60_000,
-      [500],
-    ),
+    chapterSegments([{ kind: CHAPTER, title: "First", timeMs: 1_200 }], 60_000, [500]),
   ).toEqual([{ label: "First", start: 0, end: 60, valueText: "0:00", note: "1 comment" }]);
 });
 
 test("chapterSegments names the comments whose time falls inside each chapter", () => {
   const segments = chapterSegments(
     [
-      { kind: RECORDING_MARK_KIND.CHAPTER, title: "First", timeMs: 0 },
-      { kind: RECORDING_MARK_KIND.CHAPTER, title: "Second", timeMs: 18_000 },
-      { kind: RECORDING_MARK_KIND.CHAPTER, title: "Third", timeMs: 50_000 },
+      { kind: CHAPTER, title: "First", timeMs: 0 },
+      { kind: CHAPTER, title: "Second", timeMs: 18_000 },
+      { kind: CHAPTER, title: "Third", timeMs: 50_000 },
     ],
     60_000,
     [17_999, 18_000, 40_000, 0],
@@ -93,7 +95,7 @@ test("RecordingStepRail renders flat steps, marks the active step, and seeks on 
 
   const container = mount(
     createElement(RecordingStepRail, {
-      marks: FLAT_MARKS,
+      groups: FLAT_GROUPS,
       currentTimeMs: 7_500,
       onSeek: (timeMs) => sought.push(timeMs),
     }),
@@ -119,7 +121,7 @@ test("RecordingStepRail renders collapsible chapter headings that fold their ste
 
   const container = mount(
     createElement(RecordingStepRail, {
-      marks: CHAPTERED_MARKS,
+      groups: CHAPTERED_GROUPS,
       currentTimeMs: 20_000,
       onSeek: (timeMs) => sought.push(timeMs),
     }),
@@ -152,7 +154,7 @@ test("RecordingStepRail renders collapsible chapter headings that fold their ste
 test("RecordingStepRail counts the comments inside each chapter on its heading", () => {
   const container = mount(
     createElement(RecordingStepRail, {
-      marks: CHAPTERED_MARKS,
+      groups: CHAPTERED_GROUPS,
       currentTimeMs: 0,
       onSeek: () => undefined,
       commentTimesMs: [21_000, 4_000, 30_000],
@@ -171,7 +173,7 @@ test("RecordingStepRail collapsed view renders MarkStrip and expands on press", 
 
   const container = mount(
     createElement(RecordingStepRail, {
-      marks: FLAT_MARKS,
+      groups: FLAT_GROUPS,
       currentTimeMs: 6_000,
       view: RECORDING_STEP_RAIL_VIEW.COLLAPSED,
       onSeek: () => undefined,
@@ -201,6 +203,7 @@ test("VideoPlayer preserves a seek requested before loadedmetadata", () => {
       ref: player,
       dataUrl: "data:video/mp4;base64,AAAA",
       label: "Before metadata",
+      hasSound: () => false,
       onTimeChange: (timeMs) => times.push(timeMs),
     }),
   );

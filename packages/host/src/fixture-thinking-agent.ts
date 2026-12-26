@@ -1,7 +1,6 @@
 import { AGENT_TOOL } from "@repo/features/agent-tools";
 import { AGENT_CALL_FAILURE, type AgentPartView } from "@repo/features/agent-view";
 import {
-  AGENT_SENDER,
   AGENT_STATUS,
   type AgentSummary,
   type AgentTranscriptMessage,
@@ -9,6 +8,7 @@ import {
 } from "@repo/features/agent-wire";
 import { MESSAGE_ROLE } from "@repo/wire";
 import type { AppTranscript } from "./app-state.js";
+import { said } from "./fixture-notices-agent.js";
 
 const MINUTE = 60_000;
 
@@ -50,13 +50,7 @@ export function fixtureThinkingTranscript(
   reader: { readonly userId: string; readonly name: string },
 ): AppTranscript {
   const messages: readonly AgentTranscriptMessage[] = [
-    {
-      id: MESSAGE.ASK,
-      role: MESSAGE_ROLE.USER,
-      parts: [{ type: "text", text: "Why did nine invites expire?" }],
-      sentAt: startedAt,
-      sentBy: { kind: AGENT_SENDER.MEMBER, userId: reader.userId, name: reader.name },
-    },
+    said(MESSAGE.ASK, startedAt, "Why did nine invites expire?", reader),
     {
       id: MESSAGE.TURN,
       role: MESSAGE_ROLE.ASSISTANT,

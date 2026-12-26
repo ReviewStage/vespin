@@ -13,14 +13,10 @@ export interface FakeCloudRoute {
   readonly status?: number;
 }
 
-const FAKE_FAILURE_STATUS = HTTP_STATUS.SERVER_ERROR;
-
 export interface FakeCloudApi {
   readonly layer: Layer.Layer<HttpClient.HttpClient>;
   requests(): readonly RecordedRequest[];
   credentials(): readonly string[];
-  fail(status?: number): void;
-  heal(): void;
 }
 
 const AUTHORIZATION_SCHEME_PREFIX = "Bearer ";
@@ -30,8 +26,6 @@ function routeKey(method: string, pathname: string): string {
 }
 
 export function fakeCloudApi(routes: Readonly<Record<string, FakeCloudRoute>>): FakeCloudApi {
-  let failureStatus: number | undefined;
-
   const recording = recordingHttpClient((request) => {
     const key = routeKey(request.method, request.pathname);
     const route = routes[key];
@@ -39,8 +33,6 @@ export function fakeCloudApi(routes: Readonly<Record<string, FakeCloudRoute>>): 
     if (route === undefined) {
       throw new Error(`the fake cloud API has no route for ${key}`);
     }
-
-    if (failureStatus !== undefined) return jsonResponse({}, failureStatus);
 
     return jsonResponse(route.answer(request), route.status ?? HTTP_STATUS.OK);
   });
@@ -57,11 +49,5 @@ export function fakeCloudApi(routes: Readonly<Record<string, FakeCloudRoute>>): 
             ? value.slice(AUTHORIZATION_SCHEME_PREFIX.length)
             : value,
         ),
-    fail: (status = FAKE_FAILURE_STATUS) => {
-      failureStatus = status;
-    },
-    heal: () => {
-      failureStatus = undefined;
-    },
   };
 }

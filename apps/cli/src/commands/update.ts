@@ -14,7 +14,7 @@ import {
   installKind,
   UPDATE_COMMAND,
 } from "../install.js";
-import { answer, CommandFailed, note } from "../output.js";
+import { answer, CommandFailed, note, usage } from "../output.js";
 import { serviceOrigin } from "../session.js";
 import { VERSION } from "./version.js";
 
@@ -28,10 +28,9 @@ const installScript = Effect.fnUntraced(function* (origin: string) {
   const url = `${origin}${HOST_WIRE.INSTALL_SCRIPT_PATH}`;
 
   if (new URL(origin).protocol !== SCRIPT_PROTOCOL) {
-    return yield* new CommandFailed({
-      exit: CLI_EXIT.USAGE,
-      message: `${PRODUCT_NAME} CLI updates only from an https:// service, not ${origin}.`,
-    });
+    return yield* usage(
+      `${PRODUCT_NAME} CLI updates only from an https:// service, not ${origin}.`,
+    );
   }
 
   const unreachable = new CommandFailed({

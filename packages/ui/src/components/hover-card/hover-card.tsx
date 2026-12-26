@@ -1,4 +1,3 @@
-import { loadingWords } from "@repo/features/words";
 import type { HTMLAttributes, ReactNode } from "react";
 import { REPLAY_PRIVATE } from "../../session-replay-marks.js";
 import type { StatusTone } from "../../status-tone.js";
@@ -58,7 +57,7 @@ const FIGURE =
 const SCROLL = "ui-hover-card-scroll -mx-2 flex max-h-hover-card-list flex-col";
 const SCROLL_BODY = "ui-hover-card-scroll-body px-2";
 
-const CARD_READING = loadingWords("the details");
+const CARD_READING = "Loading the details";
 
 const SUB_WIDTH = "50%";
 

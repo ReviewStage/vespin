@@ -156,10 +156,6 @@ export function Stack({
       className: layoutClass("ui-stack flex-col", gap, align, justify, inset, className),
       role: listRole(Element),
       noValidate: browserUnchecked(Element),
-      "data-gap": gap,
-      "data-align": align,
-      "data-justify": justify,
-      "data-inset": inset === INSET.NONE ? undefined : inset,
     },
     children,
   );
@@ -196,13 +192,7 @@ export function Inline({
       ),
       role: listRole(Element),
       noValidate: browserUnchecked(Element),
-      "data-gap": gap,
-      "data-align": align,
-      "data-justify": justify,
-      "data-wrap": wrap,
-      "data-grow": grow ? "" : undefined,
       "data-grow-first": growFirst ? "" : undefined,
-      "data-inset": inset === INSET.NONE ? undefined : inset,
     },
     children,
   );
@@ -250,8 +240,6 @@ export function Fill({
         clip && "overflow-clip",
         className,
       ),
-      "data-flow": flow,
-      "data-clip": clip ? "true" : undefined,
     },
     children,
   );

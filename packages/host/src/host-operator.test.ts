@@ -1,5 +1,5 @@
 import { ACCOUNT_STATUS, type AccountSnapshot } from "@repo/credentials/snapshot";
-import { GATEWAY_CLIENT_ROLE, GATEWAY_EVENT, GATEWAY_METHOD, gatewayHost } from "@repo/gateway";
+import { GATEWAY_EVENT, GATEWAY_METHOD, gatewayHost } from "@repo/gateway";
 import type { WireValue } from "@repo/wire";
 import { Effect, Option } from "effect";
 import { expect, it } from "vitest";
@@ -12,7 +12,6 @@ function operatorOver(account: WireValue) {
 
   const gateway = gatewayHost({
     methods: { [GATEWAY_METHOD.ACCOUNT_SNAPSHOT]: () => Effect.succeed({ account }) },
-    client: { clientId: "operator", role: GATEWAY_CLIENT_ROLE.OPERATOR },
   });
 
   const operator = createHostOperator({

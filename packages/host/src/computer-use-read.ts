@@ -3,7 +3,7 @@ import { Effect, Option, Schema, type Scope } from "effect";
 import { type AppHeldById, NO_KEYS_HELD } from "./app-state.js";
 import type { ComputerUseStatus } from "./contract/index.js";
 import { type HeldFetch, heldFetch } from "./held-fetch.js";
-import { type HeldKeptStore, keptHeld } from "./held-kept.js";
+import { type HeldKeptStore, keptAsIs } from "./held-kept.js";
 import type { ActRefused } from "./host-acts.js";
 import type { WindowFocus } from "./window-focus.js";
 
@@ -27,14 +27,12 @@ export function computerUseRead(
   const { held: store, accountId } = dependencies;
 
   return heldFetch<typeof LIVE_READ.COMPUTER_USE_STATUS, string>({
-    kept: keptHeld(store, {
+    kept: keptAsIs(store, {
       read: "computer-use-status",
       version: 1,
       entries: KEPT_ACCOUNTS,
       keyOf: (userId: string) => userId,
       schema: computerUseStatusSchema,
-      keptOf: (status: ComputerUseStatus) => status,
-      rowsOf: (status): ComputerUseStatus => status,
     }),
     empty: NO_KEYS_HELD,
     path: (userId) => [userId],

@@ -12,7 +12,6 @@ import type { HeldPicture } from "../use-attached-pictures.js";
 
 export interface UnsentDraft {
   readonly words: string;
-  readonly laidFor: string | undefined;
 }
 
 const unsentWords = new Map<string, UnsentDraft>();
@@ -477,7 +476,7 @@ export function restoreKeptDraft(place: AgentDraftPlace, kept: KeptDraftWords): 
     holdPicks(agentId, thread, { picks, revision });
   }
 
-  if (text !== "") keepDraftInternal(agentId, thread, { words: text, laidFor: undefined }, false);
+  if (text !== "") keepDraftInternal(agentId, thread, { words: text }, false);
   draftsChanged();
   tellBox(agentId, thread, text);
 }
@@ -502,7 +501,7 @@ export function restoreKeptPictures(
   );
 
   if (existing?.words === words) return;
-  keepDraftInternal(agentId, thread, { words, laidFor: existing?.laidFor }, false);
+  keepDraftInternal(agentId, thread, { words }, false);
   tellBox(agentId, thread, words);
 }
 

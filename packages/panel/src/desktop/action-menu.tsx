@@ -2,6 +2,7 @@ import {
   APP_SHORTCUTS,
   type KeyedCommand,
   type ShortcutChord,
+  shortcutKeys,
   shortcutMatches,
 } from "@repo/settings/shortcuts";
 import {
@@ -53,7 +54,10 @@ export interface MenuEnds {
 type KeyedByResult = { hint: React.ReactNode; pressedBy: MenuKeyMatch };
 
 function keyedBy(chord: ShortcutChord): KeyedByResult {
-  return { hint: <Shortcut chord={chord} />, pressedBy: (event) => shortcutMatches(chord, event) };
+  return {
+    hint: <Shortcut keys={shortcutKeys(chord)} />,
+    pressedBy: (event) => shortcutMatches(chord, event),
+  };
 }
 
 export function actingCommand(entry: {

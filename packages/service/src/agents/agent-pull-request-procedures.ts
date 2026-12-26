@@ -90,16 +90,13 @@ export interface AgentPullRequestProcedureSeams {
   resolveUserId: UserIdResolver;
 }
 
-const numberNamed = (number: string | undefined) =>
-  pullRequestNumberOf(number === undefined ? [] : [number]);
-
 const reachedAndAsked = /* @__PURE__ */ Effect.fnUntraced(function* (
   db: MemberDatabase,
   id: string,
   named: string | undefined,
 ) {
   const { agent } = yield* reachedAgentById(db, id);
-  const number = yield* numberNamed(named);
+  const number = yield* pullRequestNumberOf(named);
   const { pullRequest } = yield* askedPublished(db.userId, agent, number);
 
   return { agent, pullRequest };
@@ -345,6 +342,10 @@ export function actionWrite(
   request: PullRequestActionRequest,
 ): (pullRequest: MemberPullRequest) => Effect.Effect<void, GitHubWriteFailure> {
   return ({ bearer, repository, number }) => {
+    if (request.action === PULL_REQUEST_ACTION.MERGE && request.bypass === true) {
+      return mergePullRequestPastRules(bearer, repository, number, request.method, request.headSha);
+    }
+
     switch (request.action) {
       case PULL_REQUEST_ACTION.REQUEST_REVIEW:
       case PULL_REQUEST_ACTION.REMOVE_REVIEW_REQUEST:
@@ -363,20 +364,6 @@ export function actionWrite(
           number,
           request.label,
           request.action === PULL_REQUEST_ACTION.ADD_LABEL,
-        );
-      case PULL_REQUEST_ACTION.MERGE:
-        if (request.bypass === true) {
-          return mergePullRequestPastRules(
-            bearer,
-            repository,
-            number,
-            request.method,
-            request.headSha,
-          );
-        }
-
-        return Effect.flatMap(pullRequestNodeId(bearer, repository, number), (id) =>
-          writeOf(request, bearer, id),
         );
       default:
         return Effect.flatMap(pullRequestNodeId(bearer, repository, number), (id) =>
@@ -472,14 +459,14 @@ export function agentPullRequestProcedures(seams: AgentPullRequestProcedureSeams
       hostedOperations["agentPullRequests.pullRequest"],
       function* ({ input, userId, db }) {
         const { agent } = yield* reachedAgentById(db, input.id);
-        const number = yield* numberNamed(input.number);
+        const number = yield* pullRequestNumberOf(input.number);
 
         return yield* askedPublished(userId, agent, number);
       },
     ),
     action: handle(hostedOperations["agentPullRequests.action"], function* ({ input, userId, db }) {
       const { agent } = yield* reachedAgentById(db, input.params.id);
-      const number = yield* numberNamed(input.query?.number);
+      const number = yield* pullRequestNumberOf(input.query?.number);
 
       return yield* agentPullRequestAction(userId, agent, number, input.body);
     }),

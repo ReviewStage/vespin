@@ -20,12 +20,9 @@ import {
   BUTTON_VARIANT,
   Button,
   type ButtonSize,
-  MacDownloadLink,
   NoticeCard,
-  SetupCard,
   STATUS_TONE,
 } from "@repo/ui";
-import { personActor } from "@repo/ui/actor-model";
 import { GLYPH } from "@repo/ui/icons";
 import { ReplayPrivate } from "@repo/ui/session-replay-marks";
 import { rejectionWords, useAsyncAction } from "@repo/ui/use-async-action";
@@ -34,12 +31,15 @@ import { useMutation, useQuery } from "@tanstack/react-query";
 import { type ReactNode, useContext, useRef, useState } from "react";
 import { type ActResult, askAct, toastActFailure, toastFailure } from "../act.js";
 import { sendMutation } from "../act-mutations.js";
+import { personActor } from "../actor-model.js";
 import { ACTOR_SIZE, ActorMark, ActorRef } from "../actor-ref.js";
 import { browserOnMac } from "../app-platform.js";
 import { LINK_COPY, useCopyToast } from "../copy-feedback.js";
 import { machinesQuery, workspaceToolsQuery } from "../live-reads.js";
+import { MacDownloadLink } from "../mac-download-link.js";
 import { useThisMac } from "../machine-name.js";
 import { useMemberDirectory } from "../member-directory.js";
+import { SetupCard } from "../setup-card.js";
 import { selectAccount, useAppStateSlice } from "../use-app-state.js";
 import { TranscriptAgent } from "./transcript-agent.js";
 import { OnMachine } from "./transcript-blocks.js";
@@ -282,28 +282,6 @@ function useOwnMac(
   return mac === undefined ? undefined : { id: mac.id, name: mac.name, owner };
 }
 
-function ConnectRow({
-  leading,
-  title,
-  description,
-  actions,
-}: {
-  leading: ReactNode;
-  title: ReactNode;
-  description?: ReactNode;
-  actions?: ReactNode;
-}): ReactNode {
-  return (
-    <SetupCard
-      label={MAC_CONNECT_WORDS.LABEL}
-      leading={leading}
-      title={title}
-      description={description}
-      actions={actions}
-    />
-  );
-}
-
 function MacConnectCard({
   owner,
   refused,
@@ -326,7 +304,8 @@ function MacConnectCard({
     const person = personActor(owner, members, readerId, former);
 
     return (
-      <ConnectRow
+      <SetupCard
+        label={MAC_CONNECT_WORDS.LABEL}
         leading={<GLYPH.DESKTOP />}
         title={
           <>
@@ -346,7 +325,8 @@ function MacConnectCard({
 
   if (mac !== undefined) {
     return (
-      <ConnectRow
+      <SetupCard
+        label={MAC_CONNECT_WORDS.LABEL}
         leading={<MachineGlyph machine={{ online: true }} />}
         title={
           <>
@@ -375,7 +355,8 @@ function MacConnectCard({
   const onMac = browserOnMac();
 
   return (
-    <ConnectRow
+    <SetupCard
+      label={MAC_CONNECT_WORDS.LABEL}
       leading={<GLYPH.DESKTOP />}
       title={
         <>

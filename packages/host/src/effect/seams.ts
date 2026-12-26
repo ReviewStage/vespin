@@ -155,7 +155,7 @@ export class SignInConsent extends Context.Service<SignInConsent, SignInConsentS
   "@repo/host/SignInConsent",
 ) {}
 
-export interface LocalAgentRunner {
+interface LocalAgentRunner {
   readonly agentId: string;
   readonly folder: string;
   readonly checkout: string;
@@ -353,14 +353,6 @@ export const reporterLayer = (report: HostReporter["report"]): Layer.Layer<Repor
     ]),
   );
 
-export interface ShutdownSignalSeam {
-  readonly notify: (() => void) | undefined;
-}
-
-export class ShutdownSignal extends Context.Service<ShutdownSignal, ShutdownSignalSeam>()(
-  "@repo/host/ShutdownSignal",
-) {}
-
 export type HostSeamTags =
   | StateRoot
   | RunMode
@@ -368,5 +360,4 @@ export type HostSeamTags =
   | Environment
   | IdSource
   | ExternalOpener
-  | Reporter
-  | ShutdownSignal;
+  | Reporter;

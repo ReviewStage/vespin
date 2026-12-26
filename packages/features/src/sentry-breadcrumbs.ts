@@ -47,6 +47,12 @@ const MINIDUMP = {
 
 const STARTING_ADDRESS_ATTRIBUTES = ["url.full", "http.url", "url"] as const;
 
+const ELEMENT_WORDS = /\[(?:aria-label|name|title|alt)=".*$/su;
+
+function elementWithoutWords(element: string): string {
+  return element.replace(ELEMENT_WORDS, "");
+}
+
 function namesAccessToken(texts: readonly unknown[]): boolean {
   return texts.some(
     (text) =>
@@ -60,7 +66,9 @@ function attributeWithoutAccessToken([name, value]: [string, unknown]): [string,
   if (Arr.isArray(value))
     return [name, value.map((item) => (namesAccessToken([item]) ? REDACTED : item))];
 
-  return [name, namesAccessToken([value]) ? REDACTED : value];
+  if (namesAccessToken([value])) return [name, REDACTED];
+
+  return [name, Predicate.isString(value) ? elementWithoutWords(value) : value];
 }
 
 const SCHEME_SEPARATOR = "://";
@@ -112,7 +120,11 @@ function carriesAccessToken(breadcrumb: BreadcrumbText): boolean {
 }
 
 export function withoutAccessTokens<Crumb extends BreadcrumbText>(breadcrumb: Crumb): Crumb | null {
-  return carriesAccessToken(breadcrumb) ? null : breadcrumb;
+  if (carriesAccessToken(breadcrumb)) return null;
+
+  return breadcrumb.message === undefined
+    ? breadcrumb
+    : { ...breadcrumb, message: elementWithoutWords(breadcrumb.message) };
 }
 
 export function eventWithoutAccessTokens<Event extends EventText>(event: Event): Event | null {

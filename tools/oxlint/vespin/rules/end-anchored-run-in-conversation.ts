@@ -1,4 +1,5 @@
 import { defineRule } from "@oxlint/plugins";
+import { moduleName } from "../shared/jsx.ts";
 
 import { repositoryPathOf, TYPESCRIPT_SOURCE } from "../shared/repository-path.ts";
 
@@ -17,7 +18,7 @@ export const endAnchoredRunInConversationRule = defineRule({
     },
     messages: {
       endAnchor:
-        "A run anchored to its end is a log: draw it through `@repo/ui/conversation`'s `ConversationRows`, which keeps it at its end until the reader scrolls away (`@repo/ui/end-anchor`).",
+        "A run anchored to its end is a log: draw it through `@repo/ui/conversation`'s `ConversationRows`, which keeps it at its end until the reader scrolls away.",
     },
   },
   createOnce(context) {
@@ -31,7 +32,7 @@ export const endAnchoredRunInConversationRule = defineRule({
       },
       ImportSpecifier(node) {
         const { imported, local } = node;
-        const name = imported.type === "Identifier" ? imported.name : imported.value;
+        const name = moduleName(imported);
         if (name === ANCHORS) anchors.add(local.name);
       },
       MemberExpression(node) {

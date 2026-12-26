@@ -1,9 +1,9 @@
-import { spawnSync } from "node:child_process";
 import { existsSync } from "node:fs";
 import path, { matchesGlob } from "node:path";
 
 import { Schema } from "effect";
 
+import { gitFiles } from "../shared/git-files.ts";
 import { baseCommit, fileAt } from "./base-file.ts";
 import { type RepositoryGuard, readText } from "./guard.ts";
 
@@ -29,18 +29,6 @@ type Budget = Budgets[string];
 
 const readBudgets = Schema.decodeUnknownSync(Schema.fromJsonString(BudgetsSchema));
 
-function trackedFiles(root: string): readonly string[] {
-  const listed = spawnSync("git", ["ls-files", "-z"], {
-    cwd: root,
-    encoding: "utf8",
-    maxBuffer: 64 * 1024 * 1024,
-  });
-  if (listed.status !== 0) throw new Error(`git ls-files failed: ${listed.stderr}`);
-  return listed.stdout
-    .split("\0")
-    .filter((file) => file !== "" && existsSync(path.join(root, file)));
-}
-
 function counted(
   root: string,
   tracked: readonly string[],
@@ -64,7 +52,7 @@ function wrongWay({ direction }: Budget, from: number, to: number): boolean {
 }
 
 export function budgetProblems(root: string, budgets: Budgets, before: Budgets): readonly string[] {
-  const tracked = trackedFiles(root);
+  const tracked = gitFiles(root).filter((file) => existsSync(path.join(root, file)));
   return Object.entries(budgets).flatMap(([name, budget]) => {
     const problems: string[] = [];
     const held = counted(root, tracked, budget);

@@ -1,18 +1,11 @@
 import path from "node:path";
-import { fileURLToPath } from "node:url";
 
 import { RuleTester } from "oxlint/plugins-dev";
 import { describe, it } from "vitest";
 
+import { REPOSITORY_ROOT } from "../shared/repository-path.ts";
 import { githubThroughModuleRule } from "./github-through-module.ts";
 
-const REPOSITORY_ROOT = path.resolve(
-  path.dirname(fileURLToPath(import.meta.url)),
-  "..",
-  "..",
-  "..",
-  "..",
-);
 const SERVICE_FILE = path.join(REPOSITORY_ROOT, "packages/service/src/github/example.ts");
 const MODULE_FILE = path.join(REPOSITORY_ROOT, "packages/github/src/example.ts");
 const MEMBER_TOKENS_FILE = path.join(

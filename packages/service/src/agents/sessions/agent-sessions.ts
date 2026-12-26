@@ -1,25 +1,6 @@
 import type { BootFailure } from "@repo/features/agent-boot";
 import type { UserContent } from "ai";
 import { type Effect, Schema as EffectSchema } from "effect";
-import { RUN_TURN_ORIGIN, type RunTurnOrigin, TURN_TRIGGER, type TurnTrigger } from "../../core.js";
-
-export const SESSION_TURN = {
-  TYPED: "typed",
-} as const;
-
-export type SessionTurn = (typeof SESSION_TURN)[keyof typeof SESSION_TURN];
-
-export const SESSION_TURN_KIND = {
-  [SESSION_TURN.TYPED]: {
-    origin: RUN_TURN_ORIGIN.TYPED,
-    trigger: TURN_TRIGGER.ASK,
-  },
-} as const satisfies Record<
-  SessionTurn,
-  { readonly origin: RunTurnOrigin; readonly trigger: TurnTrigger }
->;
-
-export type TypedTurn = typeof SESSION_TURN.TYPED;
 
 export const SESSION_SEND_OUTCOME = {
   ACCEPTED: "accepted",
@@ -114,9 +95,8 @@ type SessionReset =
       readonly runtimeRefusal?: RuntimeRefusal;
     };
 
-export interface SessionMessage<Turn extends SessionTurn = SessionTurn> {
+export interface SessionMessage {
   readonly conversationId: string;
-  readonly turn: Turn;
   readonly spoken?: boolean;
   readonly message: string | UserContent;
   readonly timeZone?: string;
@@ -139,10 +119,10 @@ export type MachineBoot =
       readonly up: Effect.Effect<BootFailure | MachineUp>;
     };
 
-export interface AgentSessions<Turn extends SessionTurn = SessionTurn> {
+export interface AgentSessions {
   readonly boot: (conversationId: string, attempt: number) => Effect.Effect<MachineBoot>;
-  readonly open: (message: SessionMessage<Turn>) => Effect.Effect<SessionOpened>;
-  readonly send: (sessionId: string, message: SessionMessage<Turn>) => Effect.Effect<SessionSent>;
+  readonly open: (message: SessionMessage) => Effect.Effect<SessionOpened>;
+  readonly send: (sessionId: string, message: SessionMessage) => Effect.Effect<SessionSent>;
   cancel(sessionId: string, turnId: string): Effect.Effect<SessionCanceled>;
   reset(sessionId: string): Effect.Effect<SessionReset>;
 }

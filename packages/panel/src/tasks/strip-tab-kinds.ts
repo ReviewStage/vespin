@@ -68,8 +68,6 @@ export interface TabNames {
 
 export interface TabKnown {
   readonly plan?: PlanStanding | undefined;
-  readonly agent?: Omit<Extract<TabSubject, { kind: typeof TAB_KIND.AGENT }>, "kind"> | undefined;
-  readonly pullRequest?: Extract<TabSubject, { kind: typeof TAB_KIND.CHANGES }>["pullRequest"];
 }
 
 export interface TaskDraws {
@@ -153,11 +151,7 @@ const STRIP_TAB_KINDS = {
   [STRIP_TAB_KIND.AGENT]: {
     title: (tab, names) => names.agent(tab.agent),
     untitled: () => TAB_WORDS.AGENT,
-    look: (_tab, known) => ({
-      kind: TAB_KIND.AGENT,
-      name: known.agent?.name,
-      agent: known.agent?.agent,
-    }),
+    look: () => ({ kind: TAB_KIND.AGENT, name: undefined, agent: undefined }),
     surface: surfaceOf(PRODUCT_SURFACE.AGENT),
     link: NO_LINK,
     drawsAgain: (tab, draws) =>
@@ -249,7 +243,7 @@ const STRIP_TAB_KINDS = {
   [STRIP_TAB_KIND.CHANGES]: {
     title: (tab, names) => names.pullRequest(tab),
     untitled: () => TAB_WORDS.PULL_REQUEST,
-    look: (_tab, known) => ({ kind: TAB_KIND.CHANGES, pullRequest: known.pullRequest }),
+    look: () => ({ kind: TAB_KIND.CHANGES }),
     surface: surfaceOf(PRODUCT_SURFACE.PULL_REQUEST),
     link: NO_LINK,
     drawsAgain: ALWAYS,

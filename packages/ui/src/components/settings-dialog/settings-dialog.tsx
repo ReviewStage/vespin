@@ -2,7 +2,7 @@ import { type ReactNode, useId, useLayoutEffect, useRef, useState } from "react"
 import { GLYPH } from "../../icons/glyph-registry.js";
 import { ForwardIcon } from "../../icons/lucide-glyphs.js";
 import { ReplayWords } from "../../session-replay-marks.js";
-import { BackButton, NO_BACK_KEY } from "../back-button/back-button.js";
+import { BackButton } from "../back-button/back-button.js";
 import { IconButton } from "../button/button.js";
 import { DIALOG_SIZE, Dialog, type DialogHandle } from "../dialog/dialog.js";
 import { GAP, LAYOUT_ELEMENT, Stack } from "../layout/layout.js";
@@ -26,9 +26,7 @@ export interface SettingsDialogProps<Id extends string> {
   sections: readonly SettingsDialogSection<Id>[];
   current: Id;
   onChoose: (id: Id) => void;
-  closeLabel?: string | undefined;
   onDismiss: () => void;
-  onExited?: (() => void) | undefined;
   children: ReactNode;
 }
 
@@ -86,9 +84,7 @@ export function SettingsDialog<Id extends string>({
   sections,
   current,
   onChoose,
-  closeLabel = CLOSE,
   onDismiss,
-  onExited,
   children,
 }: SettingsDialogProps<Id>): React.JSX.Element {
   const dialog = useRef<DialogHandle>(null);
@@ -102,11 +98,7 @@ export function SettingsDialog<Id extends string>({
   const shown = sections.find((section) => section.id === current);
 
   const close = (
-    <IconButton
-      icon={<GLYPH.CLOSE />}
-      label={closeLabel}
-      onClick={() => dialog.current?.dismiss()}
-    />
+    <IconButton icon={<GLYPH.CLOSE />} label={CLOSE} onClick={() => dialog.current?.dismiss()} />
   );
 
   return (
@@ -116,7 +108,6 @@ export function SettingsDialog<Id extends string>({
       size={DIALOG_SIZE.SECTIONS}
       labelledBy={titleId}
       onDismiss={onDismiss}
-      onExited={onExited}
     >
       <div className={ROOM} data-listed={listed}>
         <div className={LIST_BAR}>
@@ -140,7 +131,7 @@ export function SettingsDialog<Id extends string>({
                 <BackButton
                   label={title}
                   place={title}
-                  command={NO_BACK_KEY}
+                  keys={undefined}
                   onBack={() => setListed(true)}
                 />
               </ReplayWords>

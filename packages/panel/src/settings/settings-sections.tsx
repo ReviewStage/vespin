@@ -6,7 +6,7 @@ import { managesWorkspace } from "@repo/features/workspace-role";
 import type { Workspace } from "@repo/features/workspace-wire";
 import { SETTING_SECTION } from "@repo/settings";
 import { EXPERIMENTAL_WORDS } from "@repo/settings/experimental-page";
-import { SETTINGS_SEARCH_ROW } from "@repo/settings/settings-anchors";
+import { SETTINGS_SEARCH_ROW, searchAnchorProps } from "@repo/settings/settings-anchors";
 import {
   PREFERENCES_SECTION_HEAD,
   SETTINGS_SECTION,
@@ -488,7 +488,7 @@ type HeadArguments<Key extends SettingsSectionKey> = Sections[Key] extends {
 
 export interface SettingsSectionHeadProps {
   readonly title: ReactNode;
-  readonly anchor?: string;
+  readonly anchor?: ReturnType<typeof searchAnchorProps>;
 }
 
 const NO_NAMING: SectionNaming = {};
@@ -524,7 +524,10 @@ export function settingsSectionHead(
 
   if (section.found !== SECTION_FOUND.HEAD) return { title: section.head ?? naming.group };
 
-  return { title: drawnWords(headWords(section, naming.workspace)), anchor: key };
+  return {
+    title: drawnWords(headWords(section, naming.workspace)),
+    anchor: searchAnchorProps(key),
+  };
 }
 
 export function settingsSectionEntries(input: SettingsSearchInput): readonly SettingsSearchEntry[] {

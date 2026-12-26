@@ -10,11 +10,12 @@ import {
   recordStripeCustomer,
 } from "@repo/database/models/workspace-billing";
 import { agentTable } from "@repo/database/schemas/agent";
-import { user } from "@repo/database/schemas/auth";
 import { turns } from "@repo/database/schemas/storage";
 import {
   getTestDB,
   joinWorkspace,
+  madeManagerInPlace,
+  openAccount,
   openAgentConversation,
   openAgentOnOwnTask,
   openedPullRequest,
@@ -91,14 +92,6 @@ function environment(live: boolean): Layer.Layer<BillingEnvironment> {
 
   return Layer.succeed(BillingEnvironment, values);
 }
-
-const openAccount = Effect.gen(function* () {
-  const db = yield* Database;
-  const id = `user-${randomUUID()}`;
-  yield* db.insert(user).values({ id, name: "Test User", email: `${id}@app.test` });
-
-  return id;
-});
 
 function sessionCharge(
   organizationId: string,
@@ -715,7 +708,6 @@ it.layer(getTestDB())("a workspace's billing", (it) => {
     () =>
       Effect.gen(function* () {
         yield* TestClock.setTime(Date.parse("2026-11-20T00:00:00Z"));
-        const db = yield* Database;
         const [owner, member] = [yield* openAccount, yield* openAccount];
         const acme = yield* openWorkspace(owner);
         yield* joinWorkspace(acme, member, WORKSPACE_ROLE.MEMBER);
@@ -723,10 +715,7 @@ it.layer(getTestDB())("a workspace's billing", (it) => {
         const managerAgent = yield* openAgentOnOwnTask(owner, acme);
         const memberAgent = yield* openAgentOnOwnTask(member, acme);
 
-        yield* db
-          .update(agentTable)
-          .set({ kind: AGENT_KIND.MANAGER })
-          .where(eq(agentTable.id, managerAgent));
+        yield* madeManagerInPlace(managerAgent);
 
         const recordSandbox = Effect.fnUntraced(function* (
           userId: string,

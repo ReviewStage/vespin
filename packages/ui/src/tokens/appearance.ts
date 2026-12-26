@@ -1,4 +1,4 @@
-import { isTheme, THEME, type Theme } from "@repo/settings";
+import { isTheme, THEME, type Theme } from "./theme.js";
 
 const MACHINE_DARK = "(prefers-color-scheme: dark)";
 

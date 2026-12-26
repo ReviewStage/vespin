@@ -1,23 +1,18 @@
 import { browserRefOf } from "@repo/features/browser-agent-actions";
 import { BROWSER_PICK_BOUNDS, type BrowserLiveBox } from "@repo/features/browser-live-wire";
-import { readEither } from "@repo/wire/effect";
 import { Effect, Result, Schema } from "effect";
-import type { CdpCommand, CdpSession } from "../agents/browser/browser-cdp.js";
-import { EXCESS_KEYS, type UnparsedWireValue } from "../core.js";
+import type { CdpCommand } from "../agents/browser/browser-cdp.js";
+import type { UnparsedWireValue } from "../core.js";
+import { cdpReader } from "./cdp-messages.js";
+import type { PixelPoint } from "./geometry.js";
+import type { LiveTarget } from "./view.js";
 
 const PICK_CROP = { MARGIN: 24, MAX_SIDE: 1_024, QUALITY: 0.75, SHOT_QUALITY: 90 } as const;
 
 const PICK_WORLD = "vespin-pick";
 
-export interface PickTarget {
-  readonly cdp: CdpSession;
-  readonly sessionId: string;
+export interface PickTarget extends LiveTarget {
   readonly frameId: string;
-}
-
-export interface PagePoint {
-  readonly x: number;
-  readonly y: number;
 }
 
 export interface Inspected {
@@ -36,18 +31,15 @@ export interface Picked {
   readonly crop: string;
 }
 
-const read = <S extends Schema.ConstraintDecoder<unknown>>(schema: S) =>
-  readEither(schema, { excess: EXCESS_KEYS.DROP });
-
-const readHit = read(
+const readHit = cdpReader(
   Schema.Struct({ backendNodeId: Schema.Number, frameId: Schema.optional(Schema.String) }),
 );
 
-const readBoxModel = read(
+const readBoxModel = cdpReader(
   Schema.Struct({ model: Schema.Struct({ border: Schema.Array(Schema.Number) }) }),
 );
 
-const readDescribed = read(
+const readDescribed = cdpReader(
   Schema.Struct({
     node: Schema.Struct({
       localName: Schema.String,
@@ -56,12 +48,16 @@ const readDescribed = read(
   }),
 );
 
-const readWorld = read(Schema.Struct({ executionContextId: Schema.Number }));
-const readResolved = read(Schema.Struct({ object: Schema.Struct({ objectId: Schema.String }) }));
-const readCaptured = read(Schema.Struct({ data: Schema.String }));
-const readCropped = read(Schema.Struct({ result: Schema.Struct({ value: Schema.String }) }));
+const readWorld = cdpReader(Schema.Struct({ executionContextId: Schema.Number }));
 
-const readDescription = read(
+const readResolved = cdpReader(
+  Schema.Struct({ object: Schema.Struct({ objectId: Schema.String }) }),
+);
+
+const readCaptured = cdpReader(Schema.Struct({ data: Schema.String }));
+const readCropped = cdpReader(Schema.Struct({ result: Schema.Struct({ value: Schema.String }) }));
+
+const readDescription = cdpReader(
   Schema.Struct({
     result: Schema.Struct({
       value: Schema.Struct({
@@ -81,7 +77,7 @@ const readDescription = read(
 
 const AxValueSchema = Schema.optional(Schema.Struct({ value: Schema.optional(Schema.String) }));
 
-const readAxTree = read(
+const readAxTree = cdpReader(
   Schema.Struct({
     nodes: Schema.Array(Schema.Struct({ role: AxValueSchema, name: AxValueSchema })),
   }),
@@ -181,7 +177,7 @@ function ask<A>(
 
 function hitAt(
   target: PickTarget,
-  point: PagePoint,
+  point: PixelPoint,
 ): Effect.Effect<
   { readonly backendNodeId: number; readonly frameId?: string | undefined } | undefined
 > {
@@ -217,7 +213,7 @@ function labelOf(localName: string, attributes: readonly string[], box: BrowserL
 
 export function inspectAt(
   target: PickTarget,
-  point: PagePoint,
+  point: PixelPoint,
 ): Effect.Effect<Inspected | undefined> {
   return Effect.gen(function* () {
     const backendNodeId = (yield* hitAt(target, point))?.backendNodeId;
@@ -290,7 +286,7 @@ function roleOf(
   });
 }
 
-export function pickAt(target: PickTarget, point: PagePoint): Effect.Effect<Picked | undefined> {
+export function pickAt(target: PickTarget, point: PixelPoint): Effect.Effect<Picked | undefined> {
   return Effect.gen(function* () {
     const hit = yield* hitAt(target, point);
 

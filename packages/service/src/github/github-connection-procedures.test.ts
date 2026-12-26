@@ -1,14 +1,12 @@
 import assert from "node:assert/strict";
 import { it } from "@effect/vitest";
 import { Database, type DatabaseServices } from "@repo/database/core/query";
-import { account } from "@repo/database/schemas/auth";
 import { openMigratedPglite, sqlClientOverPglite } from "@repo/database/testing";
 import { GITHUB_CONNECT_CLAIM, GITHUB_CONNECT_PAGE } from "@repo/features/github-connection-wire";
 import type { WireBoundaryInput } from "@repo/wire";
 import { betterAuth } from "better-auth";
 import { makeSignature } from "better-auth/crypto";
 import { bearer } from "better-auth/plugins";
-import { eq } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
 import { type Context, Duration, Effect, Layer, Option } from "effect";
 import { SqlClient } from "effect/sql";
@@ -24,7 +22,9 @@ import {
 import type { WireValue } from "../core.js";
 import { HOSTED_API_ERROR, HOSTED_HTTP_STATUS } from "../http/http.js";
 import type { WebServices } from "../runtime.js";
+import { sessionOfBearer } from "../testing/bearer-session.js";
 import { hostedFetchAsClient } from "../testing/hosted-client.js";
+import type { Answer } from "../testing/hosted-route.js";
 import { githubProcedures } from "./github-procedures.js";
 import { type GitHubUnlink, githubUnlink } from "./github-unlink.js";
 
@@ -89,11 +89,6 @@ class Browser {
   get cookie(): string {
     return [...this.#cookies].map(([name, value]) => `${name}=${value}`).join("; ");
   }
-}
-
-interface Answer {
-  readonly status: number;
-  readonly body: WireBoundaryInput;
 }
 
 const openService = Effect.gen(function* () {
@@ -209,10 +204,7 @@ const openService = Effect.gen(function* () {
 
       const handle = hostedFetchAsClient({
         github: githubProcedures({
-          resolveUserId: (incoming) =>
-            Effect.succeed(
-              Option.fromNullishOr(incoming.headers.get("authorization")?.replace(/^Bearer /u, "")),
-            ),
+          resolveUserId: sessionOfBearer,
           resolveSessionUserId: (incoming) =>
             Effect.tryPromise(async () => {
               const session = await auth.api.getSession({ headers: incoming.headers });
@@ -254,19 +246,6 @@ const openService = Effect.gen(function* () {
 
   const connection = (bearer: string) => ask("/api/github/connection", { method: "GET", bearer });
 
-  const revokeTokens = (userId: string) =>
-    Database.use((db) =>
-      db
-        .update(account)
-        .set({
-          accessToken: null,
-          refreshToken: null,
-          accessTokenExpiresAt: null,
-          refreshTokenExpiresAt: null,
-        })
-        .where(eq(account.userId, userId)),
-    ).pipe(Effect.provide(database));
-
   const providers = (browser: Browser) =>
     Effect.gen(function* () {
       const listed = yield* toAuth(browser, "/list-accounts");
@@ -283,7 +262,6 @@ const openService = Effect.gen(function* () {
     linkGitHub,
     ask,
     connection,
-    revokeTokens,
     sessionBearerOf,
     providers,
   };
@@ -361,10 +339,7 @@ it.effect(
         connected: false,
         login: null,
       });
-      const listed = yield* service.toAuth(ada.browser, "/list-accounts");
-      // SAFETY: Better Auth answers the account list as JSON.
-      const accounts = (yield* Effect.promise(() => listed.json())) as { providerId: string }[];
-      assert.deepEqual(accounts.map((row) => row.providerId).sort(), ["credential", "github"]);
+      assert.deepEqual(yield* service.providers(ada.browser), ["credential", "github"]);
     }),
 );
 

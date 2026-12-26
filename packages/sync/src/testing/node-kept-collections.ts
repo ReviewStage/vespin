@@ -81,6 +81,8 @@ export interface NodeKeptCollections {
 
 export function nodeKeptCollections(file: string): NodeKeptCollections {
   const database = new DatabaseSync(file);
+  database.exec("PRAGMA journal_mode = WAL");
+  database.exec("PRAGMA synchronous = NORMAL");
 
   const persistence = {
     adapter: createSQLiteCorePersistenceAdapter({ driver: nodeDriver(database) }),

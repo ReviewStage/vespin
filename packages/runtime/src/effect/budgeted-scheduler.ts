@@ -4,25 +4,7 @@ const BUDGET_MS = 8;
 
 const GAP_MS = 1;
 
-export interface BudgetedSchedulerSeams {
-  readonly now: () => number;
-  readonly microtask: (task: () => void) => void;
-  readonly macrotask: (task: () => void) => () => void;
-}
-
-const PLATFORM_SEAMS: BudgetedSchedulerSeams = {
-  now: () => performance.now(),
-  microtask: (task) => queueMicrotask(task),
-  macrotask: (task) => {
-    const timer = setTimeout(task, 0);
-
-    return () => clearTimeout(timer);
-  },
-};
-
-export function budgetedScheduler(
-  seams: BudgetedSchedulerSeams = PLATFORM_SEAMS,
-): Scheduler.Scheduler {
+export function budgetedScheduler(): Scheduler.Scheduler {
   let stretchStartedAt = Number.NEGATIVE_INFINITY;
   let lastRanAt = Number.NEGATIVE_INFINITY;
   let running = 0;
@@ -34,24 +16,26 @@ export function budgetedScheduler(
       task();
     } finally {
       running -= 1;
-      lastRanAt = seams.now();
+      lastRanAt = performance.now();
     }
   };
 
   const dispatch = (task: () => void): (() => void) => {
-    const now = seams.now();
+    const now = performance.now();
 
     if (running === 0 && now - lastRanAt >= GAP_MS) stretchStartedAt = now;
 
     if (now - stretchStartedAt >= BUDGET_MS) {
-      return seams.macrotask(() => {
-        stretchStartedAt = seams.now();
+      const timer = setTimeout(() => {
+        stretchStartedAt = performance.now();
         run(task);
-      });
+      }, 0);
+
+      return () => clearTimeout(timer);
     }
 
     let canceled = false;
-    seams.microtask(() => {
+    queueMicrotask(() => {
       if (!canceled) run(task);
     });
 

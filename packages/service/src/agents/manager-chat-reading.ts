@@ -26,12 +26,8 @@ import {
 } from "@repo/features/manager-chat-reading-wire";
 import { agentName } from "@repo/features/model-label";
 import { Effect, Option } from "effect";
-import {
-  type ChatAnswer,
-  memberAgentInboxItemsOfKeys,
-  readChatAnswers,
-} from "../inbox/inbox-store.js";
-import { chatAnswerWords } from "./coder-host/manager-chat-line.js";
+import { memberAgentInboxItemsOfKeys, readChatAnswers } from "../inbox/inbox-store.js";
+import { chatAnswerOf, chatAnswerWords } from "./coder-host/manager-chat-line.js";
 
 export const MANAGER_CHAT_READING_REFUSAL = {
   NO_MANAGER: "no-manager",
@@ -83,15 +79,6 @@ function shownAsk(item: InboxItem, userId: string): NonNullable<ManagerChatReadi
     ...(latest?.ask === undefined ? undefined : { ask: latest.ask }),
     ...(open === undefined ? shownAnswer(thread) : undefined),
   };
-}
-
-function answerOf(
-  message: ManagerChatMessage,
-  answers: ReadonlyMap<string, ChatAnswer>,
-): string | undefined {
-  const answer = message.inboxMessageId === null ? undefined : answers.get(message.inboxMessageId);
-
-  return answer === undefined ? undefined : chatAnswerWords(answer.ask, answer.answers);
 }
 
 function isWordless(message: ManagerChatMessage, answer: string | undefined): boolean {
@@ -157,7 +144,7 @@ const shownMessages = (context: ReadingContext, messages: readonly ManagerChatMe
     ),
     ({ replies, answers, asks }) =>
       messages.flatMap((message) => {
-        const answer = answerOf(message, answers);
+        const answer = chatAnswerOf(message, answers);
 
         return isWordless(message, answer)
           ? []

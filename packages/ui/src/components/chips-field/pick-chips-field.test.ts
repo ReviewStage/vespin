@@ -2,24 +2,16 @@
 
 import { act, createElement, useState } from "react";
 import { createRoot } from "react-dom/client";
-import { afterEach, beforeEach, expect, test, vi } from "vitest";
+import { afterEach, beforeEach, expect, test } from "vitest";
 import { type FieldChip, PickChipsField } from "../../index.js";
-
-class StandInResizeObserver {
-  observe(): void {}
-  unobserve(): void {}
-  disconnect(): void {}
-}
+import { STAND_IN_ROW_SEARCH } from "../../testing/row-search.js";
 
 beforeEach(() => {
-  vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
-  vi.stubGlobal("ResizeObserver", StandInResizeObserver);
   Element.prototype.scrollIntoView ??= () => undefined;
 });
 
 afterEach(() => {
   document.body.replaceChildren();
-  vi.unstubAllGlobals();
 });
 
 const PEOPLE = [
@@ -35,6 +27,7 @@ test("focus alone keeps the list shut, typing and Enter add a chip, Backspace tw
 
     return createElement(PickChipsField, {
       label: "Add people",
+      search: STAND_IN_ROW_SEARCH,
       noMatch: "No match",
       chips,
       rows: PEOPLE.filter(({ id }) => !chips.some((chip) => chip.id === id)),

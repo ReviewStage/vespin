@@ -36,6 +36,7 @@ import type { HttpClient } from "effect/http";
 import { SqlClient } from "effect/sql";
 import { HostedEnvironment, type HostedEnvironmentValues } from "../environment.js";
 import { HOSTED_API_ERROR, HOSTED_HTTP_STATUS } from "../http/http.js";
+import { sessionOfBearer } from "../testing/bearer-session.js";
 import { noHostedEnvironment } from "../testing/hosted-environment.js";
 import { hostedAnswer } from "../testing/hosted-route.js";
 import { SlackBot, type SlackWebApi, slackBotOver } from "./slack-bot.js";
@@ -60,12 +61,7 @@ const ENVIRONMENT: HostedEnvironmentValues = {
 const ring = Result.getOrThrow(parseKeyRing(Redacted.make(RING)));
 
 const procedures = slackManagerAppProcedures({
-  resolveUserId: (incoming) =>
-    Effect.succeed(
-      Option.fromNullishOr(
-        incoming.headers.get("authorization")?.replace(/^Bearer /u, "") || undefined,
-      ),
-    ),
+  resolveUserId: sessionOfBearer,
 });
 
 interface Heard {
@@ -225,12 +221,12 @@ const openManagerWithToken = (
       slack,
     );
 
-    const create = (handle?: string, byUserId = userId) =>
+    const post = (path: string, handle: string | undefined, byUserId: string) =>
       Effect.gen(function* () {
         const response = yield* hostedAnswer(
           { slackManagerApp: procedures },
           services,
-          new Request(new URL("/api/workspaces/slack-manager-app/create", ORIGIN), {
+          new Request(new URL(`/api/workspaces/slack-manager-app/${path}`, ORIGIN), {
             method: "POST",
             headers: { authorization: `Bearer ${byUserId}`, "content-type": "application/json" },
             body: JSON.stringify({ workspaceId, agentId: agent.id, handle }),
@@ -240,35 +236,13 @@ const openManagerWithToken = (
         return { status: response.status, text: yield* Effect.promise(() => response.text()) };
       });
 
-    const install = (handle: string) =>
-      Effect.gen(function* () {
-        const response = yield* hostedAnswer(
-          { slackManagerApp: procedures },
-          services,
-          new Request(new URL("/api/workspaces/slack-manager-app/install-url", ORIGIN), {
-            method: "POST",
-            headers: { authorization: `Bearer ${userId}`, "content-type": "application/json" },
-            body: JSON.stringify({ workspaceId, agentId: agent.id, handle }),
-          }),
-        );
+    const create = (handle?: string, byUserId = userId) => post("create", handle, byUserId);
 
-        return JSON.parse(yield* Effect.promise(() => response.text()));
-      });
+    const install = (handle: string) =>
+      Effect.map(post("install-url", handle, userId), ({ text }) => JSON.parse(text));
 
     const rename = (handle: string, byUserId = userId) =>
-      Effect.gen(function* () {
-        const response = yield* hostedAnswer(
-          { slackManagerApp: procedures },
-          services,
-          new Request(new URL("/api/workspaces/slack-manager-app/rename", ORIGIN), {
-            method: "POST",
-            headers: { authorization: `Bearer ${byUserId}`, "content-type": "application/json" },
-            body: JSON.stringify({ workspaceId, agentId: agent.id, handle }),
-          }),
-        );
-
-        return JSON.parse(yield* Effect.promise(() => response.text()));
-      });
+      Effect.map(post("rename", handle, byUserId), ({ text }) => JSON.parse(text));
 
     const installed = (appId: string) =>
       installSlackManagerApp(ring, {

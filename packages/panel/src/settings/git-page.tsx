@@ -9,7 +9,7 @@ import {
   type SettingsRowsInput,
 } from "@repo/settings";
 import { SettingsSection } from "@repo/ui";
-import { ACTOR_KIND, type Actor, accountActor } from "@repo/ui/actor-model";
+import { ACTOR_KIND, type Actor, accountActor } from "../actor-model.js";
 import { ActorStack } from "../actor-ref.js";
 import { GitHubWakesRow } from "./github-wakes-row.js";
 import { SchemaSettingRows } from "./schema-rows.js";

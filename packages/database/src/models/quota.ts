@@ -2,6 +2,7 @@ import { sql } from "drizzle-orm";
 import { type Effect, Schema } from "effect";
 import { SqlSchema } from "effect/sql";
 import { Database, type DatabaseServices, type StoreFailure } from "../core/query.js";
+import type { MemberDatabase } from "../core/scoped-db.js";
 import { hostedUsage } from "../schemas/usage.js";
 
 export function utcDayKey(now: number): string {
@@ -33,16 +34,11 @@ const spendDictationUsage = SqlSchema.void({
     ),
 });
 
-export function spendDictationMeter(input: {
-  readonly userId: string;
-  readonly seconds: number;
-  readonly now: number;
-}): Effect.Effect<void, StoreFailure, DatabaseServices> {
-  return spendDictationUsage({
-    userId: input.userId,
-    day: utcDayKey(input.now),
-    seconds: input.seconds,
-  });
+export function spendDictationMeter(
+  db: MemberDatabase,
+  { seconds, now }: { readonly seconds: number; readonly now: number },
+): Effect.Effect<void, StoreFailure, DatabaseServices> {
+  return spendDictationUsage({ userId: db.userId, day: utcDayKey(now), seconds });
 }
 
 const VoiceUsageWriteSchema = Schema.Struct({

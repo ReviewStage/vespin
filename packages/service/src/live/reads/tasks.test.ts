@@ -6,12 +6,14 @@ import { Database } from "@repo/database/core/query";
 import { memberDb } from "@repo/database/core/scoped-db";
 import { beginAgentBoot, failAgentBoot } from "@repo/database/models/agent-boot-store";
 import { stampManagerNotice } from "@repo/database/models/agent-chat-reads";
+import { recordAgentPullRequests } from "@repo/database/models/agent-pull-requests";
+import { recordAgentRepositoryHead } from "@repo/database/models/agent-repositories";
 import {
-  archiveAgent,
+  archiveAgentCommitted,
   createAgent,
   listAgents,
   type NewAgent,
-  pinAgent,
+  pinAgentCommitted,
   renameAgentCommitted,
 } from "@repo/database/models/agent-store";
 import { createAutomation, recordAutomationRun } from "@repo/database/models/automation-store";
@@ -353,6 +355,7 @@ const worksForOf = (userId: string, workspaceId: string, personId: string) =>
 const summaryOf = ({
   workspaceId: _workspaceId,
   repository: _repository,
+  repositories: _repositories,
   settledAt: _settledAt,
   milestones: _milestones,
   worksFor: _worksFor,
@@ -482,7 +485,7 @@ it.layer(getTestDB())("the plan list's live statements", (it) => {
         yield* joinWorkspace(plan.workspaceId, teammate);
         const agent = yield* openAgent(owner, { taskId: plan.id }, 60_000);
 
-        yield* pinAgent(yield* memberDb(teammate), agent.id, true, "a1");
+        yield* pinAgentCommitted(yield* memberDb(teammate), agent.id, true, "a1");
 
         const pinsOf = (reader: string) =>
           Effect.map(liveRowsOf(reader), (rows) =>
@@ -575,7 +578,7 @@ it.layer(getTestDB())("the plan list's live statements", (it) => {
 
       if (pin === "teammate") yield* updateTask(teammate, plan.id, { pinned: true });
 
-      if (pin === "agent") yield* pinAgent(yield* memberDb(reader), agent.id, true, "a1");
+      if (pin === "agent") yield* pinAgentCommitted(yield* memberDb(reader), agent.id, true, "a1");
 
       const since = NOW - 24 * 60 * 60_000;
       yield* db
@@ -628,7 +631,7 @@ it.layer(getTestDB())("the plan list's live statements", (it) => {
         yield* lineOf(messaged, 2, "And the other one.", null);
         const archived = yield* openAgent(owner, { taskId: plan.id }, 90 * 60_000);
         yield* turnOf(archived, TURN_STATUS.FAILED, 80 * 60_000, { settled: true });
-        yield* archiveAgent(yield* memberDb(owner), archived.id, true);
+        yield* archiveAgentCommitted(yield* memberDb(owner), archived.id, true);
         const unanswered = yield* openAgent(owner, { taskId: plan.id }, 45 * 60_000);
 
         const answered = yield* turnOf(unanswered, TURN_STATUS.SETTLED, 44 * 60_000, {
@@ -653,7 +656,7 @@ it.layer(getTestDB())("the plan list's live statements", (it) => {
         const retried = yield* openAgent(owner, { taskId: shelved.id }, 20 * 60_000);
         yield* turnOf(retried, TURN_STATUS.FAILED, 15 * 60_000, { settled: true });
         const retry = yield* openAgent(owner, { taskId: shelved.id }, 10 * 60_000);
-        yield* archiveAgent(yield* memberDb(owner), retry.id, true);
+        yield* archiveAgentCommitted(yield* memberDb(owner), retry.id, true);
         const limited = yield* openAgent(owner, { taskId: shelved.id }, 5 * 60_000);
         yield* turnOf(limited, TURN_STATUS.FAILED, 4 * 60_000, {
           settled: true,
@@ -898,6 +901,20 @@ it.layer(getTestDB())("the plan list's live statements", (it) => {
         assert.deepEqual(yield* taskRowsOf(teammate, plan.id), whole);
         assert.deepEqual(yield* taskRowsOf(teammate, second.id), whole);
         assert.deepEqual(yield* taskRowsOf(outsider, plan.id), { plans: [], agents: [] });
+
+        const web = { repository: "acme/web", headBranch: "invite-page" };
+        yield* recordAgentRepositoryHead(owner, first.id, web.repository, web.headBranch);
+        yield* recordAgentPullRequests(yield* memberDb(owner), first.id, [
+          { ...web, pullRequest: PUBLISHED, failedChecks: [] },
+        ]);
+
+        const listed = (yield* liveRowsOf(teammate)).agents.find(({ id }) => id === first.id);
+        assert.equal(listed?.repository, "acme/relay");
+        assert.deepEqual(listed?.repositories, [
+          { repository: "acme/relay", baseBranch: null, headBranch: null },
+          { ...web, baseBranch: null },
+        ]);
+        assert.deepEqual(listed?.pullRequests, [{ ...PUBLISHED, repository: web.repository }]);
         assert.deepEqual(yield* taskRowsOf(outsider, first.id), { plans: [], agents: [] });
       }),
   );
@@ -1400,7 +1417,7 @@ it.layer(getTestDB())("the plan list's live statements", (it) => {
       const workspaceId = yield* openWorkspace(owner);
 
       const automation = Option.getOrThrow(
-        yield* createAutomation(owner, {
+        yield* createAutomation(yield* memberDb(owner), {
           organizationId: workspaceId,
           repositories: ["acme/relay"],
           name: "Nightly triage",

@@ -14,6 +14,7 @@ import {
   filesChangedKeyFor,
   type ShortcutChord,
   shortcutAria,
+  shortcutKeys,
 } from "@repo/settings/shortcuts";
 import {
   BUTTON_SIZE,
@@ -47,10 +48,10 @@ import {
 } from "react";
 import { coarsePointerNow } from "../coarse-pointer.js";
 import { useCopyToast } from "../copy-feedback.js";
-import { LinesChanged } from "./agent-published.js";
 import type { DiffListDoor } from "./diff-list.js";
 import { PATH_COPY_WORDS } from "./file-menu.js";
 import { FileTypeIcon } from "./file-type-icon.js";
+import { LinesChanged } from "./lines-changed.js";
 
 export const FOLD_CHORD = {
   ONE: FILES_CHANGED_SHORTCUTS[FILES_CHANGED_KEY.TOGGLE_FILE].chord,
@@ -496,7 +497,7 @@ export function FileHead({
     chord?: ShortcutChord,
   ) =>
     near ? (
-      <Tooltip label={hint} chord={chord}>
+      <Tooltip label={hint} keys={shortcutKeys(chord)}>
         {part}
       </Tooltip>
     ) : (

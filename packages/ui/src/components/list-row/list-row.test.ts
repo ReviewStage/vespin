@@ -10,8 +10,9 @@ import {
   useRef,
   useState,
 } from "react";
-import { createRoot, type Root } from "react-dom/client";
-import { afterEach, beforeEach, expect, test, vi } from "vitest";
+import { afterEach, expect, test, vi } from "vitest";
+import { mount } from "../../testing/mount.js";
+import { relayout } from "../../testing/resize-observer.js";
 import { IconButton } from "../button/button.js";
 import { INLINE_REF_LOOK, InlineRef } from "../inline-ref/inline-ref.js";
 import { OneLine } from "../one-line/one-line.js";
@@ -34,12 +35,6 @@ import {
 } from "./list-row.js";
 import type { ListRowHint } from "./list-row-hint.js";
 
-declare global {
-  var IS_REACT_ACT_ENVIRONMENT: boolean | undefined;
-}
-
-globalThis.IS_REACT_ACT_ENVIRONMENT = true;
-
 const MEMBERS = [
   { id: "ada", name: "Ada Lovelace", role: "Owner" },
   { id: "grace", name: "Grace Hopper", role: "Admin" },
@@ -47,28 +42,9 @@ const MEMBERS = [
 
 const ignore = () => undefined;
 
-const roots: Root[] = [];
-
-beforeEach(() => {
-  standInResizeObserver();
-});
-
 afterEach(() => {
-  for (const root of roots.splice(0)) act(() => root.unmount());
-  document.body.replaceChildren();
-  vi.unstubAllGlobals();
   vi.restoreAllMocks();
 });
-
-function draw(element: React.ReactElement): HTMLElement {
-  const container = document.createElement("div");
-  document.body.append(container);
-  const root = createRoot(container);
-  roots.push(root);
-  act(() => root.render(element));
-
-  return container;
-}
 
 function glyph(): React.ReactElement {
   return createElement("svg");
@@ -168,7 +144,7 @@ function Unavailable({ names }: { names: readonly string[] }): React.JSX.Element
 }
 
 test("a row's press and its acts are separate buttons in its item, neither inside the other", () => {
-  const container = draw(createElement(Members));
+  const container = mount(createElement(Members));
   const buttons = [...container.querySelectorAll("button")];
   expect(buttons.length).toBe(4);
 
@@ -192,7 +168,7 @@ test("a chip or link in a pressing row's title, description, or foot is drawn bu
       onPress: () => heard.push(label),
     });
 
-  const container = draw(
+  const container = mount(
     createElement(List, {
       label: "Threads",
       children: createElement(ListRow, {
@@ -226,14 +202,14 @@ test("a chip or link in a pressing row's title, description, or foot is drawn bu
 });
 
 test("a row's acts are a group named by its title, so a reader hears which row's they are", () => {
-  const container = draw(createElement(Members));
+  const container = mount(createElement(Members));
   const group = button(container, "More for grace").closest('[role="group"]');
   const named = document.getElementById(group?.getAttribute("aria-labelledby") ?? "");
   expect(named?.textContent).toBe("Grace Hopper");
 });
 
 test("pressing an act does not press its row, and pressing a row opens it", () => {
-  const container = draw(createElement(Members));
+  const container = mount(createElement(Members));
   press(button(container, "More for ada"));
   press(button(container, "Grace Hoppergrace@example.comAdmin"));
   expect(container.querySelector("output")?.textContent).toBe("more ada,open grace");
@@ -242,7 +218,7 @@ test("pressing an act does not press its row, and pressing a row opens it", () =
 test("metadata holding a press of its own stands beside the row's press: its control answers alone, and a press elsewhere on it opens the row", () => {
   const heard: string[] = [];
 
-  const container = draw(
+  const container = mount(
     createElement(List, {
       label: "Automations",
       children: createElement(ListRow, {
@@ -276,7 +252,7 @@ test("metadata holding a press of its own stands beside the row's press: its con
 });
 
 test("the open row is announced as current, and only it", () => {
-  const container = draw(createElement(Members));
+  const container = mount(createElement(Members));
   const ada = button(container, "Ada Lovelaceada@example.comOwner");
   expect(ada.getAttribute("aria-current")).toBeNull();
   press(ada);
@@ -285,7 +261,7 @@ test("the open row is announced as current, and only it", () => {
 });
 
 test("a row that opens from a key says the key on its press, its drawn chord hidden from a reader", () => {
-  const container = draw(
+  const container = mount(
     createElement(List, {
       label: "Managers",
       children: createElement(ListRow, {
@@ -302,7 +278,7 @@ test("a row that opens from a key says the key on its press, its drawn chord hid
 });
 
 test("a row reads as its words, title first, its leading mark hidden from a reader", () => {
-  const container = draw(createElement(Members));
+  const container = mount(createElement(Members));
   const row = button(container, "Ada Lovelaceada@example.comOwner");
   expect(row.querySelector("svg")?.closest('[aria-hidden="true"]')).not.toBeNull();
   expect([row.getAttribute("aria-label"), row.getAttribute("aria-labelledby")]).toEqual([
@@ -312,7 +288,7 @@ test("a row reads as its words, title first, its leading mark hidden from a read
 });
 
 test("a row whose metadata ends its title's line reads it after the title and before the line under it, as a mail app's row is read", () => {
-  const container = draw(
+  const container = mount(
     createElement(List, {
       label: "Members",
       children: createElement(ListRow, {
@@ -328,32 +304,8 @@ test("a row whose metadata ends its title's line reads it after the title and be
   expect(button(container, "Ada LovelaceOwnerada@example.com")).toBeTruthy();
 });
 
-test("a row's lead stands on the line under its title, before the description's words, its glyph hidden from a reader and its whole name read though it is drawn cut short", () => {
-  const container = draw(
-    createElement(List, {
-      label: "Threads",
-      children: createElement(ListRow, {
-        title: "Retry the webhook?",
-        description: "Choice · 2 options",
-        lead: { icon: glyph(), label: "Billing usage alerts for every workspace" },
-        meta: "2h",
-        metaAt: LIST_ROW_META.TITLE,
-        onPress: () => undefined,
-      }),
-    }),
-  );
-
-  const row = button(
-    container,
-    "Retry the webhook?2hBilling usage alerts for every workspaceChoice · 2 options",
-  );
-
-  const lead = row.querySelector(".ui-list-row-lead");
-  expect(lead?.querySelector("svg")?.closest('[aria-hidden="true"]')).not.toBeNull();
-});
-
 test("a row's lead may stand on a line of its own over its title, read first with the time at its end, then the title, then the description", () => {
-  const container = draw(
+  const container = mount(
     createElement(List, {
       label: "Threads",
       children: createElement(ListRow, {
@@ -378,7 +330,7 @@ test("a row's lead may stand on a line of its own over its title, read first wit
 });
 
 test("a row's lead may lead its description in plain words, read before the description after a middle dot", () => {
-  const container = draw(
+  const container = mount(
     createElement(List, {
       label: "Runs",
       children: createElement(ListRow, {
@@ -398,7 +350,7 @@ test("a row's lead may lead its description in plain words, read before the desc
 });
 
 test("a row whose lead stands on a line of its own draws it with no description under it", () => {
-  const container = draw(
+  const container = mount(
     createElement(List, {
       label: "Threads",
       children: createElement(ListRow, {
@@ -414,7 +366,7 @@ test("a row whose lead stands on a line of its own draws it with no description 
 });
 
 test("Tab meets the list's one row, then each row's acts, the other rows left to the arrows", () => {
-  const container = draw(createElement(Members));
+  const container = mount(createElement(Members));
 
   const order = [
     "Ada Lovelaceada@example.comOwner",
@@ -428,7 +380,7 @@ test("Tab meets the list's one row, then each row's acts, the other rows left to
 });
 
 test("Tab enters a list once, at its first row, and comes back to the row it left", () => {
-  const container = draw(walked(["Inbox", "Tasks", "Board"]));
+  const container = mount(walked(["Inbox", "Tasks", "Board"]));
   expect(tabStops(container)).toEqual([button(container, "Inbox")]);
   act(() => button(container, "Inbox").focus());
   key("ArrowDown");
@@ -437,7 +389,7 @@ test("Tab enters a list once, at its first row, and comes back to the row it lef
 });
 
 test("↑↓ step between rows, Home and End go to the first and the last", () => {
-  const container = draw(walked(["Inbox", "Tasks", "Board", "Automations"]));
+  const container = mount(walked(["Inbox", "Tasks", "Board", "Automations"]));
   act(() => button(container, "Inbox").focus());
 
   const visited = ["ArrowDown", "ArrowDown", "ArrowUp", "End", "Home"].map((name) => {
@@ -452,7 +404,7 @@ test("↑↓ step between rows, Home and End go to the first and the last", () =
 test("an arrow steps to a row and says its key, and a row focused and pressed is no step", () => {
   const stepped: string[] = [];
 
-  const container = draw(
+  const container = mount(
     createElement(List, {
       label: "Threads",
       onStepTo: (placeKey: string) => stepped.push(placeKey),
@@ -472,7 +424,7 @@ test("an arrow steps to a row and says its key, and a row focused and pressed is
 });
 
 test("the arrows wrap from the last row to the first and back", () => {
-  const container = draw(walked(["Inbox", "Tasks", "Board"]));
+  const container = mount(walked(["Inbox", "Tasks", "Board"]));
   act(() => button(container, "Board").focus());
   key("ArrowDown");
   expect(document.activeElement).toBe(button(container, "Inbox"));
@@ -481,7 +433,7 @@ test("the arrows wrap from the last row to the first and back", () => {
 });
 
 test("an unavailable row is stepped over and is never the Tab stop", () => {
-  const container = draw(walked(["Inbox", "Tasks", "Board", "Automations"], ["Inbox", "Board"]));
+  const container = mount(walked(["Inbox", "Tasks", "Board", "Automations"], ["Inbox", "Board"]));
   expect(tabStops(container)).toEqual([button(container, "Tasks")]);
   act(() => button(container, "Tasks").focus());
   key("ArrowDown");
@@ -493,7 +445,7 @@ test("an unavailable row is stepped over and is never the Tab stop", () => {
 });
 
 test("the Tab stop moves on when its row turns unavailable", async () => {
-  const container = draw(createElement(Unavailable, { names: ["Inbox", "Tasks", "Board"] }));
+  const container = mount(createElement(Unavailable, { names: ["Inbox", "Tasks", "Board"] }));
   expect(tabStops(container)).toEqual([button(container, "Inbox")]);
   await act(async () => button(container, "Turn off Inbox").click());
   expect(tabStops(container)).toEqual([button(container, "Tasks")]);
@@ -502,7 +454,7 @@ test("the Tab stop moves on when its row turns unavailable", async () => {
 test("an arrow held with ⌘, ⌥, Ctrl, or ⇧ is left to the app's own shortcut", () => {
   const heard: string[] = [];
 
-  const container = draw(
+  const container = mount(
     createElement(
       "div",
       { onKeyDown: (event: React.KeyboardEvent) => heard.push(String(event.defaultPrevented)) },
@@ -521,7 +473,7 @@ test("an arrow held with ⌘, ⌥, Ctrl, or ⇧ is left to the app's own shortcu
 });
 
 test("a row that says its own Tab stop is left out of the arrows' walk", () => {
-  const container = draw(
+  const container = mount(
     createElement(List, {
       label: "Tools",
       children: ["create_issue", "list_issues"].map((name) =>
@@ -559,7 +511,7 @@ function Rail(): React.JSX.Element {
 }
 
 test("lists that join the walk of a box around them are one Tab stop the arrows walk from list to list", () => {
-  const container = draw(createElement(Rail));
+  const container = mount(createElement(Rail));
   expect(tabStops(container)).toEqual([button(container, "Inbox")]);
   act(() => button(container, "Tasks").focus());
   key("ArrowDown");
@@ -572,7 +524,7 @@ test("lists that join the walk of a box around them are one Tab stop the arrows 
 });
 
 test("a row that opens nothing is no control, its acts still are", () => {
-  const container = draw(
+  const container = mount(
     createElement(List, {
       label: "Runs",
       children: createElement(ListRow, {
@@ -590,7 +542,7 @@ test("a row that opens nothing is no control, its acts still are", () => {
 });
 
 test("a row that opens nothing is still announced as current", () => {
-  const container = draw(
+  const container = mount(
     createElement(List, {
       label: "Runs",
       children: createElement(ListRow, {
@@ -607,7 +559,7 @@ test("a row that opens nothing is still announced as current", () => {
 test("focus is handed back to a row's press through its ref", () => {
   let row: HTMLElement | null = null;
 
-  const container = draw(
+  const container = mount(
     createElement(List, {
       label: "Members",
       children: createElement(ListRow, {
@@ -627,7 +579,7 @@ test("focus is handed back to a row's press through its ref", () => {
 test("a row that opens nothing hands its item to its ref", () => {
   let row: HTMLElement | null = null;
 
-  const container = draw(
+  const container = mount(
     createElement(List, {
       label: "Members",
       children: createElement(ListRow, {
@@ -684,7 +636,7 @@ function Folding(): React.JSX.Element {
 }
 
 test("a row's fold is a control beside its press, saying whether its rows stand open, pressed without opening the row, and moved by → and ← on the row", () => {
-  const container = draw(createElement(Folding));
+  const container = mount(createElement(Folding));
   const fold = button(container, "Child tasks of Parent");
   expect(fold.closest("button")?.parentElement?.closest("button")).toBeNull();
   expect(fold.getAttribute("aria-expanded")).toBe("false");
@@ -699,7 +651,7 @@ test("a row's fold is a control beside its press, saying whether its rows stand 
 });
 
 test("an Option-press of a row's fold, or Option with → and ← on the row, folds every row like it rather than this one alone", () => {
-  const container = draw(createElement(Folding));
+  const container = mount(createElement(Folding));
   const fold = button(container, "Child tasks of Parent");
   act(() => {
     fold.dispatchEvent(new MouseEvent("click", { bubbles: true, cancelable: true, altKey: true }));
@@ -724,7 +676,7 @@ test("a nested row is read at its level and its place among the rows under the s
       onPress: ignore,
     });
 
-  const container = draw(
+  const container = mount(
     createElement(List, {
       label: "Tasks",
       children: [
@@ -750,7 +702,7 @@ test("a nested row is read at its level and its place among the rows under the s
 });
 
 test("a row current as the page shown beside the list is announced as the page", () => {
-  const container = draw(
+  const container = mount(
     createElement(List, {
       label: "Inbox items",
       children: createElement(ListRow, {
@@ -778,7 +730,7 @@ const SayingHint: ListRowHint = ({ label, children }) => {
 test("the app's hint hung from a row's press raises its words while the press holds the keyboard, and the press still opens the row", () => {
   const heard: string[] = [];
 
-  const container = draw(
+  const container = mount(
     createElement(List, {
       label: "Inbox items",
       children: createElement(ListRow, {
@@ -799,7 +751,7 @@ test("the app's hint hung from a row's press raises its words while the press ho
 });
 
 test("a row that opens nothing still hangs the app's hint, raised as the keyboard reaches its words", () => {
-  const container = draw(
+  const container = mount(
     createElement(List, {
       label: "Goal",
       children: createElement(ListRow, {
@@ -819,7 +771,7 @@ test("a row that opens nothing still hangs the app's hint, raised as the keyboar
 test("a row that keeps focus, pressed with the pointer, leaves the focus on the field and is pressed", () => {
   const pressed: string[] = [];
 
-  const container = draw(
+  const container = mount(
     createElement(
       "div",
       null,
@@ -869,7 +821,7 @@ test("a row out of the tab order is skipped by Tab, yet takes the focus handed t
   const pressed: string[] = [];
   let handed: HTMLElement | null = null;
 
-  const container = draw(
+  const container = mount(
     createElement(List, {
       label: "Tools",
       children: createElement(ListRow, {
@@ -894,7 +846,7 @@ test("a row out of the tab order is skipped by Tab, yet takes the focus handed t
 test("an unavailable row refuses its press and takes no focus", () => {
   const pressed: string[] = [];
 
-  const container = draw(
+  const container = mount(
     createElement(List, {
       label: "Tasks",
       children: createElement(ListRow, {
@@ -913,7 +865,7 @@ test("an unavailable row refuses its press and takes no focus", () => {
 });
 
 test("a field driving the list names a row by its id, which finds that row's words", () => {
-  const container = draw(
+  const container = mount(
     createElement(
       "div",
       null,
@@ -933,7 +885,7 @@ test("a field driving the list names a row by its id, which finds that row's wor
 });
 
 test("a row's chevron says nothing to a reader, so the row still reads as its words", () => {
-  const container = draw(
+  const container = mount(
     createElement(List, {
       label: "Tools",
       children: createElement(ListRow, {
@@ -949,35 +901,10 @@ test("a row's chevron says nothing to a reader, so the row still reads as its wo
   expect(row.querySelector("svg")?.closest('[aria-hidden="true"]')).not.toBeNull();
 });
 
-function standInResizeObserver(): () => void {
-  const watching = new Set<(entries: readonly ResizeObserverEntry[]) => void>();
-  vi.stubGlobal(
-    "ResizeObserver",
-    class {
-      readonly #callback: (entries: readonly ResizeObserverEntry[]) => void;
-      constructor(callback: (entries: readonly ResizeObserverEntry[]) => void) {
-        this.#callback = callback;
-      }
-      observe(): void {
-        watching.add(this.#callback);
-      }
-      unobserve(): void {}
-      disconnect(): void {
-        watching.delete(this.#callback);
-      }
-    },
-  );
-
-  return () => {
-    for (const callback of [...watching]) callback([]);
-  };
-}
-
 test("acts shown only on hover are still met by Tab after their row, and pressed without it", () => {
-  standInResizeObserver();
   const heard: string[] = [];
 
-  const container = draw(
+  const container = mount(
     createElement(List, {
       label: "Shells",
       children: createElement(ListRow, {
@@ -1001,12 +928,11 @@ test("acts shown only on hover are still met by Tab after their row, and pressed
 });
 
 test("a row's title says whether it is cut short, whenever its box resizes", () => {
-  const resized = standInResizeObserver();
   let width = 120;
   vi.spyOn(HTMLElement.prototype, "scrollWidth", "get").mockImplementation(() => width);
   vi.spyOn(HTMLElement.prototype, "clientWidth", "get").mockReturnValue(200);
 
-  const container = draw(
+  const container = mount(
     createElement(List, {
       label: "Pull requests",
       children: createElement(ListRow, {
@@ -1017,15 +943,14 @@ test("a row's title says whether it is cut short, whenever its box resizes", () 
   );
 
   const title = container.querySelector(".ui-list-row-title");
-  act(() => resized());
+  act(() => relayout());
   expect(title?.getAttribute("data-overflow")).toBe("false");
   width = 320;
-  act(() => resized());
+  act(() => relayout());
   expect(title?.getAttribute("data-overflow")).toBe("true");
 });
 
 test("a title whose own one-line fades its words is not also cut short by the row, so it fades once", () => {
-  const resized = standInResizeObserver();
   vi.spyOn(HTMLElement.prototype, "scrollWidth", "get").mockImplementation(function (
     this: HTMLElement,
   ) {
@@ -1035,7 +960,7 @@ test("a title whose own one-line fades its words is not also cut short by the ro
   vi.spyOn(HTMLElement.prototype, "offsetWidth", "get").mockReturnValue(200);
   const name = "Find why the rounding test flakes on the nightly run";
 
-  const container = draw(
+  const container = mount(
     createElement(List, {
       label: "Agents",
       children: createElement(ListRow, {
@@ -1045,7 +970,7 @@ test("a title whose own one-line fades its words is not also cut short by the ro
     }),
   );
 
-  act(() => resized());
+  act(() => relayout());
   expect(container.querySelector(".ui-one-line")?.getAttribute("data-overflow")).toBe("true");
   expect(container.querySelector(".ui-list-row-title")?.getAttribute("data-overflow")).toBe(
     "false",
@@ -1053,11 +978,10 @@ test("a title whose own one-line fades its words is not also cut short by the ro
 });
 
 test("a regular row's description says it is cut short once its words run past its box", () => {
-  const resized = standInResizeObserver();
   vi.spyOn(HTMLElement.prototype, "scrollWidth", "get").mockReturnValue(320);
   vi.spyOn(HTMLElement.prototype, "clientWidth", "get").mockReturnValue(200);
 
-  const container = draw(
+  const container = mount(
     createElement(List, {
       label: "Inbox",
       children: createElement(ListRow, {
@@ -1068,7 +992,7 @@ test("a regular row's description says it is cut short once its words run past i
     }),
   );
 
-  act(() => resized());
+  act(() => relayout());
   const description = container.querySelector(".ui-list-row-description");
   expect(description?.getAttribute("data-overflow")).toBe("true");
 });
@@ -1077,7 +1001,7 @@ test("a row a run draws stands where the run places it, at the top level and nes
   const keys = ["first", "nested", "last"];
   const scroller = createRef<HTMLDivElement>();
 
-  const container = draw(
+  const container = mount(
     createElement(
       "div",
       { ref: scroller },
@@ -1127,7 +1051,7 @@ test("a row its run's caller draws again with new words under the same key shows
     );
   }
 
-  const container = draw(createElement(Streaming));
+  const container = mount(createElement(Streaming));
   expect(button(container, "The agent is")).toBeDefined();
 
   act(() => write("The agent is writing"));
@@ -1222,7 +1146,7 @@ function drawTwoRuns(
     );
   }
 
-  const container = draw(createElement(Runs));
+  const container = mount(createElement(Runs));
 
   const drawn = (name: string) =>
     [...container.querySelectorAll(`.${name} li`)].map((row) => row.textContent);
@@ -1250,8 +1174,6 @@ test("a run left above the view in its first frame draws its rows once a later s
 });
 
 test("a run left below the view in its first frame draws every row the view grows over, with no scroll", () => {
-  const resized = standInResizeObserver();
-
   const { drawn, view } = drawTwoRuns(nameRows("above", 20), nameRows("below", 20), {
     top: 0,
     height: 400,
@@ -1262,7 +1184,7 @@ test("a run left below the view in its first frame draws every row the view grow
   view.height = 1000;
   let inFrame: (string | null)[] = [];
   act(() => {
-    resized();
+    relayout();
     inFrame = drawn("run-below");
   });
 
@@ -1301,7 +1223,6 @@ test("a run left below the view in its first frame draws its row in the next fra
 });
 
 test("a run left below the view in its first frame says it is at its end once the view grows over its end, with no scroll", () => {
-  const resized = standInResizeObserver();
   const ends: boolean[] = [];
 
   const { drawn, view } = drawTwoRuns(
@@ -1315,7 +1236,7 @@ test("a run left below the view in its first frame says it is at its end once th
   expect(drawn("run-below")).toEqual([]);
 
   view.height = 1100;
-  act(() => resized());
+  act(() => relayout());
 
   expect(ends.at(-1)).toBe(true);
 });

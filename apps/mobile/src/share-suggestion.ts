@@ -4,16 +4,7 @@ import {
   managerSuggestionSeedsOf,
   type ShareDestinations,
 } from "@repo/features/ios-share-wire";
-import type { ManagerFace } from "@repo/features/manager-face";
 import { systemActivityModule } from "./system-activity/system-activity-module.js";
-
-export interface ManagerSuggestionInput {
-  readonly workspaceId: string;
-  readonly agentId: string;
-  readonly name: string;
-  readonly face?: ManagerFace | undefined;
-  readonly at?: number | undefined;
-}
 
 const donatedAt = new Map<string, number>();
 const inFlight = new Set<string>();
@@ -44,7 +35,9 @@ async function runDonation(
   }
 }
 
-export function donateManagerSuggestion(input: ManagerSuggestionInput): void {
+export function donateManagerSuggestion(
+  input: Parameters<typeof managerSuggestionDonationOf>[0],
+): void {
   const donation = managerSuggestionDonationOf(input);
   const runGeneration = generation;
   inFlight.add(donation.conversationId);

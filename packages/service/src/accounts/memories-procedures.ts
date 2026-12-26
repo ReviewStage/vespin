@@ -66,34 +66,34 @@ export function memoriesProcedures(seams: MemoriesProcedureSeams) {
   const signedIn = hostedPart.use(accountMiddleware(seams.resolveUserId));
 
   return signedIn.router({
-    memories: handle(hostedOperations["account.memories"], function* ({ input, userId }) {
+    memories: handle(hostedOperations["account.memories"], function* ({ input, db }) {
       return yield* memoriesAnswer(
         yield* hostedStoreOrUnavailable(
-          readWorkspaceMemories(userId, input.workspaceId, scopeOf(input.managerId)),
+          readWorkspaceMemories(db, input.workspaceId, scopeOf(input.managerId)),
         ),
       );
     }),
 
-    forgetMemory: handle(hostedOperations["account.forgetMemory"], function* ({ input, userId }) {
+    forgetMemory: handle(hostedOperations["account.forgetMemory"], function* ({ input, db }) {
       const { workspaceId, id, managerId } = input.query;
 
       const answer = yield* hostedStoreOrUnavailable(
-        forgetWorkspaceMemory(userId, workspaceId, id, scopeOf(managerId)),
+        forgetWorkspaceMemory(db, workspaceId, id, scopeOf(managerId)),
       );
 
       const answered = yield* memoriesAnswer(answer);
-      yield* recordServerEvent(SERVER_EVENT.MEMORY_FORGET, { userId, workspaceId }, {});
+      yield* recordServerEvent(SERVER_EVENT.MEMORY_FORGET, { userId: db.userId, workspaceId }, {});
 
       return answered;
     }),
 
-    saveMemory: handle(hostedOperations["account.saveMemory"], function* ({ input, userId }) {
+    saveMemory: handle(hostedOperations["account.saveMemory"], function* ({ input, db }) {
       const { id, workspaceId, text, replaces, managerId, pinned } = input;
 
       return yield* saveAnswer(
         yield* hostedStoreOrUnavailable(
           saveWorkspaceMemory(
-            userId,
+            db,
             workspaceId,
             text,
             replaces,
@@ -106,19 +106,16 @@ export function memoriesProcedures(seams: MemoriesProcedureSeams) {
       );
     }),
 
-    searchMemories: handle(
-      hostedOperations["account.searchMemories"],
-      function* ({ input, userId }) {
-        const answer = yield* hostedStoreOrUnavailable(
-          searchWorkspaceMemories(userId, input.workspaceId, input.query),
-        );
+    searchMemories: handle(hostedOperations["account.searchMemories"], function* ({ input, db }) {
+      const answer = yield* hostedStoreOrUnavailable(
+        searchWorkspaceMemories(db, input.workspaceId, input.query),
+      );
 
-        if (answer.kind === WORKSPACE_MEMORY.NOT_MEMBER) {
-          return yield* Effect.fail(HOSTED_REFUSAL.NOT_FOUND);
-        }
+      if (answer.kind === WORKSPACE_MEMORY.NOT_MEMBER) {
+        return yield* Effect.fail(HOSTED_REFUSAL.NOT_FOUND);
+      }
 
-        return { memories: answer.memories, total: answer.total };
-      },
-    ),
+      return { memories: answer.memories, total: answer.total };
+    }),
   });
 }

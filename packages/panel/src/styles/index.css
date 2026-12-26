@@ -1,6 +1,12 @@
 @import "@repo/ui/tokens.css";
 @import "./base.css";
 @import "@repo/ui/styles.css";
+@import "./harness-mark.css";
+@import "./task-marks.css";
+@import "./task-row.css";
+@import "./session-line.css";
+@import "./permission-coach.css";
+@import "./manager-face.css";
 @import "./tasks.css";
 @import "./attachment-viewer.css";
 @import "./shell.css";

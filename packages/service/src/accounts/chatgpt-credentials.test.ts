@@ -1,11 +1,8 @@
 import assert from "node:assert/strict";
-import { randomUUID } from "node:crypto";
 import { it } from "@effect/vitest";
-import { Database } from "@repo/database/core/query";
 import { type KeyRing, parseKeyRing } from "@repo/database/models/provider-key-seal";
 import { listProviderKeyRows, saveProviderKey } from "@repo/database/models/provider-key-store";
-import { user } from "@repo/database/schemas/auth";
-import { getTestDB, openWorkspace } from "@repo/database/testing";
+import { getTestDB, openAccount, openWorkspace } from "@repo/database/testing";
 import {
   PROVIDER_KEY_KIND,
   PROVIDER_KEY_PROVIDER,
@@ -102,12 +99,7 @@ function fakeAuthorizationServer(initialRefresh: string) {
 }
 
 const openAccounts = Effect.gen(function* () {
-  const db = yield* Database;
-  const [owner, other] = [`user-${randomUUID()}`, `user-${randomUUID()}`];
-
-  for (const id of [owner, other]) {
-    yield* db.insert(user).values({ id, name: "Test User", email: `${id}@app.test` });
-  }
+  const [owner, other] = [yield* openAccount, yield* openAccount];
 
   return {
     owner,

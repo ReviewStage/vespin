@@ -53,21 +53,12 @@ import {
   MENU_ITEM_MARK,
   NoRepositoryGlyph,
   RepositoryPicture,
+  type RepositoryPictures,
   ShowMoreRow,
-  TaskPriorityMark,
-  TaskStatusMark,
   TextButton,
   Tooltip,
   useMenu,
 } from "@repo/ui";
-import {
-  type Actor,
-  actorName,
-  creatorActor,
-  DELETED_ACCOUNT_ACTOR,
-  memberActor,
-  personActor,
-} from "@repo/ui/actor-model";
 import {
   ArrowDownAZIcon,
   CalendarPlusIcon,
@@ -88,9 +79,18 @@ import type { VirtualRowMeasurements } from "@repo/ui/virtual-rows";
 import { repositoryParts } from "@repo/wire";
 import type { Store } from "@tanstack/react-store";
 import { Fragment, type ReactNode, useMemo } from "react";
+import {
+  type Actor,
+  actorName,
+  creatorActor,
+  DELETED_ACCOUNT_ACTOR,
+  memberActor,
+  personActor,
+} from "../actor-model.js";
 import { ACTOR_SIZE, ActorMark, actorCard, UnassignedMark } from "../actor-ref.js";
 import { commandHead, PANEL_COMMAND } from "../command-items.js";
 import { EntityGlyph } from "../entities/entity-glyph.js";
+import { TaskPriorityMark, TaskStatusMark } from "../entities/task-marks.js";
 import { useMemberDirectory } from "../member-directory.js";
 import { memberReadNote, memberRows } from "../member-rows.js";
 import { ManagerMark } from "../tasks/task-standing.js";
@@ -324,7 +324,7 @@ function fieldValues(
   filter: TasksFilter,
   reader: ReturnType<typeof useMemberDirectory>,
   managers: GroupedManagers,
-  pictures: boolean,
+  pictures: RepositoryPictures,
 ): readonly FieldValue[] {
   const held = new Set<string | null>([
     ...valueCounts(tasks, field).keys(),
@@ -472,7 +472,7 @@ function filterEntries(
   shared: boolean,
   reader: ReturnType<typeof useMemberDirectory>,
   managers: GroupedManagers,
-  pictures: boolean,
+  pictures: RepositoryPictures,
 ): MenuEntry[][] {
   const fields: MenuEntry[] = offeredFields(shared).map((field) => {
     const kept = filterValues(filter, field);
@@ -542,7 +542,7 @@ export function TasksFilterButton({
   onFilter: (filter: TasksFilter) => void;
   shared: boolean;
   asked?: { readonly ask: MenuAsk | undefined } | undefined;
-  pictures: boolean;
+  pictures: RepositoryPictures;
 }): React.JSX.Element {
   const menu = useMenu(shown);
   useAskedMenu(menu.show, asked?.ask);
@@ -618,7 +618,7 @@ function filterLineEntries(
   const chips = fields.map((field) => {
     const kept = filterValues(filter, field);
 
-    const values = fieldValues(field, tasks, filter, reader, managers, false)
+    const values = fieldValues(field, tasks, filter, reader, managers, undefined)
       .filter((each) => kept.includes(each.value))
       .map((each) => ({
         value: each.value,

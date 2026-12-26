@@ -1,9 +1,9 @@
+import { ALERT_KIND, type AlertKind } from "@repo/brand/markdown-alert";
 import {
   AGENT_PERMISSION_MODE,
   type AgentPermissionMode,
 } from "@repo/features/agent-approval-wire";
 import { DEVICE_PLATFORM, type DevicePlatform } from "@repo/features/device-agent-wire";
-import { ALERT_KIND, type AlertKind } from "@repo/features/markdown-alert";
 import { glyphKey } from "@repo/features/section-icon-model";
 import {
   knownTaskSectionIcon,

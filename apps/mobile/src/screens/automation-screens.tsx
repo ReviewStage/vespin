@@ -363,6 +363,7 @@ function AutomationsList({
     <>
       <RowList
         look={LIST_LOOK.PLAIN}
+        headersPin
         scopes={tabs}
         scopesMenu={menu}
         searched={search}

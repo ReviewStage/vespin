@@ -7,9 +7,8 @@ import {
   type MessageHitOpening,
   type MessageHitPlace,
   messageHitMarks,
-  messageHitPlaceHeading,
   messageHitPlaces,
-  messageHitWho,
+  type OpenedMessageHit,
   openedMessageHits,
 } from "@repo/features/message-search-model";
 import {
@@ -21,9 +20,10 @@ import {
   type MessageSearchSort,
   messageSearchAsked,
 } from "@repo/features/message-search-query";
+import { ROW_SEARCH } from "@repo/features/search-score";
 import { FAILURE_SURFACE } from "@repo/features/shown-failure";
 import { taskKey } from "@repo/features/workspace-key";
-import { APP_COMMAND, APP_SHORTCUTS } from "@repo/settings/shortcuts";
+import { APP_COMMAND, commandKeys } from "@repo/settings/shortcuts";
 import {
   CHIP_POPOVER_LOOK,
   CHOICE_BAR_LOOK,
@@ -34,15 +34,14 @@ import {
   CollectionPage,
   type CollectionState,
   ContextLines,
-  commandKeyshortcuts,
   DateRangeChip,
   type DateRangePreset,
   EmptyState,
   ERROR_STATE_PLACEMENT,
   ErrorState,
   LIST_INSET,
+  LIST_ROW_META,
   List,
-  ListGroupHead,
   ListRow,
   type MenuRow,
   PAGE_FRAME,
@@ -50,24 +49,22 @@ import {
   Shortcut,
   SKELETON_KIND,
   Skeleton,
-  Time,
   Toolbar,
   useMinute,
   usePageScroll,
 } from "@repo/ui";
-import { memberActor } from "@repo/ui/actor-model";
 import { GLYPH } from "@repo/ui/icons";
-import { ReplayPrivate } from "@repo/ui/session-replay-marks";
 import type { VirtualRowMeasurements, VirtualRowPlace } from "@repo/ui/virtual-rows";
 import { useSelector } from "@tanstack/react-store";
 import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { memberActor } from "../actor-model.js";
 import { ACTOR_SIZE, ActorMark } from "../actor-ref.js";
 import { FOCUSED_OFFER, useAppCommand } from "../app-commands.js";
 import { EntityGlyph } from "../entities/entity-glyph.js";
 import {
   MessageHitAuthorIcon,
-  MessageHitIcon,
   MessageHitTaskGlyph,
+  MessageHitTitle,
   MessageSearchAgentGlyph,
 } from "../entities/message-hit-icon.js";
 import { unreadShown } from "../failure-report.js";
@@ -78,16 +75,13 @@ import { SHELL_ROOM, type ShellRoom } from "../shell-room.js";
 import { useOpenMessageHit } from "../tasks/message-hit-open.js";
 import { keptForSort, keptForTyping } from "../tasks/message-search-kept.js";
 import {
-  MESSAGE_SEARCH_ROW,
   MESSAGE_SEARCH_VIEW_WORDS,
   type MessageSearchChips,
-  type MessageSearchRow,
   messageSearchChips,
   messageSearchFromPick,
   messageSearchFromWords,
   messageSearchInPick,
   messageSearchInWords,
-  messageSearchRows,
   messageSearchWhenRange,
   messageSearchWhenWords,
   withMessageSearchFrom,
@@ -97,6 +91,7 @@ import {
 import { useMessageSearch } from "../tasks/use-message-search.js";
 import type { TasksControl } from "../tasks/use-tasks-tab.js";
 import { useManagerChoices } from "../tasks/workspace-managers.js";
+import { Time } from "../time.js";
 import { useShellPlaces } from "./desktop-shell.js";
 import { PhoneHead } from "./phone-head.js";
 
@@ -277,6 +272,7 @@ function FromChip({
         rows: picks.rows,
         value: chipValue(chips.from, chips.fromPick, picks.filters),
         placeholder: WORDS.FROM,
+        search: ROW_SEARCH,
         noMatch: WORDS.NO_MATCH,
         onPick: (id) => onTyped(withMessageSearchFrom(typed, picks.filters.get(id))),
       }}
@@ -377,6 +373,7 @@ function InChip({
         rows: picks.rows,
         value: chipValue(chips.in, chips.inPick, picks.filters),
         placeholder: WORDS.IN,
+        search: ROW_SEARCH,
         noMatch: WORDS.NO_MATCH,
         onPick: (id) => onTyped(withMessageSearchIn(typed, picks.filters.get(id))),
       }}
@@ -444,8 +441,8 @@ function SearchFilters({
         label={WORDS.FIELD}
         value={typed}
         placeholder={WORDS.PLACEHOLDER}
-        keyShortcuts={commandKeyshortcuts(APP_COMMAND.FIND)}
-        shortcut={<Shortcut chord={APP_SHORTCUTS[APP_COMMAND.FIND].chord} />}
+        keyShortcuts={commandKeys(APP_COMMAND.FIND).aria}
+        shortcut={<Shortcut keys={commandKeys(APP_COMMAND.FIND)} />}
         onChange={onTyped}
         onClear={() => onTyped("")}
       />
@@ -483,47 +480,27 @@ function SearchHead({
   );
 }
 
-function PlaceIcon({ place }: { place: MessageHitPlace }): React.JSX.Element {
-  const [first] = place.hits;
-
-  return first === undefined ? (
-    <EntityGlyph kind={ENTITY_KIND.MESSAGE} />
-  ) : (
-    <MessageHitIcon hit={first.hit} />
-  );
-}
-
 function HitRow({
-  row,
+  opened,
   place,
   now,
   workspaceName,
   onOpen,
 }: {
-  row: MessageSearchRow;
+  opened: OpenedMessageHit;
   place: VirtualRowPlace;
   now: number;
   workspaceName: string | undefined;
   onOpen: (opening: MessageHitOpening) => void;
 }): React.JSX.Element {
-  if (row.kind === MESSAGE_SEARCH_ROW.PLACE) {
-    return (
-      <ListGroupHead
-        place={place}
-        leading={<PlaceIcon place={row.place} />}
-        label={<ReplayPrivate>{messageHitPlaceHeading(row.place, workspaceName)}</ReplayPrivate>}
-      />
-    );
-  }
-
-  const { hit, opening } = row.opened;
+  const { hit, opening } = opened;
 
   return (
     <ListRow
       place={place}
-      placeKey={row.key}
+      placeKey={hit.id}
       leading={<MessageHitAuthorIcon hit={hit} />}
-      title={messageHitWho(hit)}
+      title={<MessageHitTitle hit={hit} workspaceName={workspaceName} />}
       titleReplayMasked
       description={
         <ContextLines before={hit.context?.before} after={hit.context?.after}>
@@ -533,19 +510,20 @@ function HitRow({
       descriptionReplayMasked
       descriptionWraps
       meta={<Time at={hit.at} now={now} hint={false} />}
+      metaAt={LIST_ROW_META.TITLE}
       onPress={() => onOpen(opening)}
     />
   );
 }
 
 function SearchRows({
-  rows,
+  hits,
   workspaceName,
   measurements,
   onMeasurements,
   onOpen,
 }: {
-  rows: readonly MessageSearchRow[];
+  hits: readonly OpenedMessageHit[];
   workspaceName: string | undefined;
   measurements: VirtualRowMeasurements | undefined;
   onMeasurements: (measured: VirtualRowMeasurements) => void;
@@ -553,7 +531,7 @@ function SearchRows({
 }): React.JSX.Element {
   const { scroller, shiftedBy } = usePageScroll();
   const now = useMinute();
-  const keys = useMemo(() => rows.map((row) => row.key), [rows]);
+  const keys = useMemo(() => hits.map(({ hit }) => hit.id), [hits]);
 
   return (
     <List
@@ -567,11 +545,11 @@ function SearchRows({
         measurements,
         onMeasurements,
         row: (index, place) => {
-          const row = rows[index];
+          const opened = hits[index];
 
-          return row === undefined ? null : (
+          return opened === undefined ? null : (
             <HitRow
-              row={row}
+              opened={opened}
               place={place}
               now={now}
               workspaceName={workspaceName}
@@ -603,13 +581,13 @@ function SearchRowsSkeleton(): React.JSX.Element {
 function searchState(
   asked: boolean,
   read: ReturnType<typeof useMessageSearch>,
-  rows: readonly MessageSearchRow[],
+  hits: readonly OpenedMessageHit[],
 ): CollectionState {
   if (!asked) return COLLECTION_STATE.EMPTY;
 
   if (read.failed) return COLLECTION_STATE.ERROR;
 
-  if (rows.length > 0) return COLLECTION_STATE.READY;
+  if (hits.length > 0) return COLLECTION_STATE.READY;
 
   return read.reading ? COLLECTION_STATE.LOADING : COLLECTION_STATE.EMPTY;
 }
@@ -631,9 +609,8 @@ function SearchPage({
   const read = useMessageSearch(typed, workspaceId, tasks.signedIn, sort);
   const hits = useMemo(() => openedMessageHits(read.hits), [read.hits]);
   const places = useMemo(() => messageHitPlaces(hits), [hits]);
-  const rows = useMemo(() => messageSearchRows(places), [places]);
   const asked = messageSearchAsked(typed, readerZone()) !== undefined;
-  const state = searchState(asked, read, rows);
+  const state = searchState(asked, read, hits);
   const open = useOpenMessageHit(tasks);
   const scroll = useRef<HTMLDivElement | null>(null);
   const restored = useRef(opening.top === 0);
@@ -730,7 +707,7 @@ function SearchPage({
       }
     >
       <SearchRows
-        rows={rows}
+        hits={hits}
         workspaceName={tasks.workspace?.name}
         measurements={opening.measurements}
         onMeasurements={onMeasurements}

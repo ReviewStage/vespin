@@ -23,7 +23,7 @@ import {
 import { KeptPane } from "@repo/ui";
 import { act, createElement, Fragment } from "react";
 import { createRoot, type Root } from "react-dom/client";
-import { afterEach, beforeAll, expect, test, vi } from "vitest";
+import { afterEach, expect, test, vi } from "vitest";
 import { LiveReadSubscription } from "../live-reads.js";
 import type { PanelSpan } from "../panel-spans.js";
 import { installSurfaceOpenRecorder } from "../surface-open-span.js";
@@ -35,11 +35,8 @@ import {
   withQueryClient,
   writeAppState,
 } from "../testing/copy-feedback.js";
+import { messageRow } from "../testing/manager-threads.js";
 import { type ThreadRows, useMessagesOpenSpan, useThreadRows } from "./thread-rows.js";
-
-declare global {
-  var IS_REACT_ACT_ENVIRONMENT: boolean | undefined;
-}
 
 type Message = PoolKindRows[typeof POOL_KIND.MESSAGE];
 
@@ -48,44 +45,7 @@ const MANAGER = "manager-release";
 const document = signedInAs({ id: "user-dana", email: "dana@example.com", name: "Dana" });
 
 function message(id: string, seq: number, fields: Partial<Message> = {}): Message {
-  return {
-    id,
-    itemId: null,
-    agentId: MANAGER,
-    chatId: `chat-${id}`,
-    seq,
-    clientKey: `key-${id}`,
-    author: INBOX_MESSAGE_AUTHOR.AGENT,
-    userId: null,
-    name: "Release manager",
-    text: `message ${id}`,
-    ask: null,
-    answers: null,
-    addresseeId: null,
-    addresseeName: null,
-    attachments: [],
-    threadRoot: null,
-    broadcast: false,
-    turnId: null,
-    lineId: null,
-    growing: false,
-    createdAt: 1_800_000_000_000 + seq,
-    editedAt: null,
-    reactionKinds: [],
-    reactionCounts: [],
-    reactionsReacted: [],
-    reactionEmoji: [],
-    reactorKinds: [],
-    reactorNames: [],
-    reactorUserIds: [],
-    pinnedAt: null,
-    pinnedByName: null,
-    thread: null,
-    slackMirrored: false,
-    files: [],
-    topLevel: true,
-    ...fields,
-  };
+  return { ...messageRow(id, seq), agentId: MANAGER, ...fields };
 }
 
 const ASKED = message("m1", 1, { text: "Cut the release?" });
@@ -138,10 +98,6 @@ const REFUSED = message("local-refused", UNSEQUENCED, {
 type ChatOlder = { readonly agentId: string; readonly before: number };
 
 let root: Root | undefined;
-
-beforeAll(() => {
-  globalThis.IS_REACT_ACT_ENVIRONMENT = true;
-});
 
 afterEach(() => {
   act(() => root?.unmount());
