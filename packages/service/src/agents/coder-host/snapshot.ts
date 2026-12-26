@@ -26,7 +26,7 @@ import type { BoxClaims } from "../sandbox-git-credential-token.js";
 import { sessionPlacedSandbox } from "../sandbox-placement.js";
 import { workedRepositories } from "../worked-repositories.js";
 import { CODER } from "./bounds.js";
-import { agentRepositoryToken, type CheckoutRefused, repositoryCredentialOf } from "./checkout.js";
+import { agentRepositoryToken, type CheckoutRefused, cloneCredentialOf } from "./checkout.js";
 
 export const SNAPSHOT = {
   TIMEOUT: Duration.seconds(30),
@@ -284,7 +284,7 @@ const pushEnv = Effect.fnUntraced(function* (
 
   const minted = yield* agentRepositoryToken(target, source, repository);
 
-  return githubCommandEnv(repositoryCredentialOf(minted));
+  return githubCommandEnv([yield* cloneCredentialOf(minted, undefined)]);
 });
 
 const TAKEN_UP = { CONTINUED: "continued", FORKED: "forked" } as const;

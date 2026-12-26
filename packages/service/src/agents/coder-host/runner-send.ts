@@ -12,13 +12,13 @@ import {
   runnerLineWaitingSince,
 } from "@repo/database/models/runner-line-store";
 import { turnStarted } from "@repo/database/models/turn-standing";
-import type { ConversationTarget } from "@repo/database/models/writer";
 import { AGENT_MACHINE } from "@repo/features/agent-wire";
 import { HARNESS_SPEC } from "@repo/features/harness-spec";
 import { SandboxUnavailable } from "@repo/sandbox";
 import { Clock, Duration, Effect, Exit, Option } from "effect";
 import { SERVER_HANDOFF_PATH } from "../../events/server-events.js";
 import { afterResponse } from "../../http/after-response.js";
+import { withProxiedRepositories } from "../box-git-env.js";
 import type { FoundPlace, MachineLayout, MachinePlace } from "../machine/agent-machine.js";
 import { SESSION_SEND_OUTCOME, type SessionMessage } from "../sessions/agent-sessions.js";
 import { agentLogIds, keptFailureWords, runningLogId } from "./agent-log.js";
@@ -97,15 +97,14 @@ const signInRenewed = (ctx: RunnerContext, agent: Agent, place: MachinePlace) =>
     if (files.length > 0) yield* ctx.machine.writeHomeFiles(place, files);
   });
 
-const renewCredential = (
-  ctx: RunnerContext,
-  target: ConversationTarget,
-  agent: Agent,
-  place: MachinePlace,
-) =>
+const renewCredential = (ctx: RunnerContext, agent: Agent, place: MachinePlace) =>
   ctx.machine.writeGitHubCredentials(
     place,
-    agentGitHubCredentials(agent, agentGitHubCredential(target, agent)),
+    withProxiedRepositories(
+      place,
+      agent,
+      agentGitHubCredentials(agent, agentGitHubCredential(agent)),
+    ),
   );
 
 function pastWarmWindow(turnRunning: boolean, lastEndedAt: Date | undefined, now: number) {
@@ -159,8 +158,6 @@ const sendHolding = (
     if (standing !== undefined && standing.agentId !== agent.id) {
       return { outcome: SESSION_SEND_OUTCOME.RETIRED } as const;
     }
-
-    const target = { userId: ctx.userId, conversationId: agent.conversationId };
 
     const accepted = {
       outcome: SESSION_SEND_OUTCOME.ACCEPTED,
@@ -308,7 +305,7 @@ const sendHolding = (
         if (!reads) yield* opened.taken;
         yield* afterResponse(
           `A ${HARNESS_SPEC[ctx.harness.harness].name} runner's credential renewal`,
-          renewCredential(ctx, target, agent, runnerPlace).pipe(
+          renewCredential(ctx, agent, runnerPlace).pipe(
             Effect.catch((failure) =>
               Effect.logWarning(
                 `A ${HARNESS_SPEC[ctx.harness.harness].name} runner's credential was not renewed: ${keptFailureWords(failureWords(failure))}`,

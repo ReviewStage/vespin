@@ -53,6 +53,7 @@ import {
   agentGitHubCredentials,
   agentRepositoryRead,
   cloneAgentRepository,
+  cloneCredentialOf,
   finishCheckoutWith,
   identityOn,
   openWorkingFolder,
@@ -173,7 +174,9 @@ const checkOut = (
   sandbox: ReturnType<typeof sandboxDouble>,
 ) =>
   Effect.tap(agentRepositoryRead(target, agent), (read) =>
-    cloneAgentRepository(agent, sandbox, read),
+    Effect.flatMap(cloneCredentialOf(read, undefined), (credential) =>
+      cloneAgentRepository(agent, sandbox, read, credential),
+    ),
   );
 
 const finish = (
@@ -361,18 +364,13 @@ it.layer(getTestDB())("a coding agent's checkout", (it) => {
 
         const repoLessAgent = Option.getOrThrow(repoLessStarted).agent;
 
-        const repoLessTarget = {
-          userId: repoTarget.userId,
-          conversationId: repoLessAgent.conversationId,
-        };
-
         const github = githubReaching([installation]);
 
         const [repoRead, repoWrite, repoLessRead, repoLessWrite] = yield* Effect.all([
-          agentGitHubCredential(repoTarget, repoAgent, GIT_CREDENTIAL_ACCESS.READ),
-          agentGitHubCredential(repoTarget, repoAgent, GIT_CREDENTIAL_ACCESS.WRITE),
-          agentGitHubCredential(repoLessTarget, repoLessAgent, GIT_CREDENTIAL_ACCESS.READ),
-          agentGitHubCredential(repoLessTarget, repoLessAgent, GIT_CREDENTIAL_ACCESS.WRITE),
+          agentGitHubCredential(repoAgent, GIT_CREDENTIAL_ACCESS.READ),
+          agentGitHubCredential(repoAgent, GIT_CREDENTIAL_ACCESS.WRITE),
+          agentGitHubCredential(repoLessAgent, GIT_CREDENTIAL_ACCESS.READ),
+          agentGitHubCredential(repoLessAgent, GIT_CREDENTIAL_ACCESS.WRITE),
           Effect.andThen(
             setAppRepositoriesChecked(
               yield* memberDb(repoTarget.userId),
@@ -387,7 +385,7 @@ it.layer(getTestDB())("a coding agent's checkout", (it) => {
               false,
               new Date(1),
             ),
-            agentGitHubCredential(repoLessTarget, repoLessAgent, GIT_CREDENTIAL_ACCESS.READ),
+            agentGitHubCredential(repoLessAgent, GIT_CREDENTIAL_ACCESS.READ),
           ),
         ]).pipe(Effect.provide(github.layer));
 
@@ -416,7 +414,7 @@ it.layer(getTestDB())("a coding agent's checkout", (it) => {
   );
 
   it.effect(
-    "agentGitHubCredential picks the matching installation in a multi-installation workspace and preserves member PAT handling",
+    "agentGitHubCredential picks the matching installation in a multi-installation workspace and never answers the member's own token, which only the git proxy is minted",
     () =>
       Effect.gen(function* () {
         const first: InstallationFixture = {
@@ -456,11 +454,9 @@ it.layer(getTestDB())("a coding agent's checkout", (it) => {
         });
 
         const betaAgent = Option.getOrThrow(started).agent;
-        const betaTarget = { userId: owner, conversationId: betaAgent.conversationId };
         const multiGithub = githubReaching([first, second]);
 
         const betaCredential = yield* agentGitHubCredential(
-          betaTarget,
           betaAgent,
           GIT_CREDENTIAL_ACCESS.WRITE,
         ).pipe(Effect.provide(multiGithub.layer));
@@ -472,7 +468,7 @@ it.layer(getTestDB())("a coding agent's checkout", (it) => {
 
         const everyOwner = yield* agentGitHubCredentials(
           betaAgent,
-          agentGitHubCredential(betaTarget, betaAgent),
+          agentGitHubCredential(betaAgent),
         ).pipe(Effect.provide(multiGithub.layer));
 
         expect(everyOwner.map((each) => each.fullName)).toEqual(["Beta", "Acme"]);
@@ -520,17 +516,20 @@ it.layer(getTestDB())("a coding agent's checkout", (it) => {
           return undefined;
         });
 
-        const patCredential = yield* agentGitHubCredential(
-          patTarget,
-          patAgent,
-          GIT_CREDENTIAL_ACCESS.WRITE,
-        ).pipe(Effect.provide(patGithub.layer));
+        const pat = yield* Effect.all({
+          intoTheBox: agentGitHubCredential(patAgent),
+          proxied: proxiedGitHubCredential(
+            patTarget,
+            patAgent,
+            RELAY_FULL_NAME,
+            GIT_CREDENTIAL_ACCESS.WRITE,
+          ),
+        }).pipe(Effect.provide(patGithub.layer));
 
-        expect(patCredential?.access.kind).toBe(GITHUB_ACCESS.TOKEN);
-        expect(patCredential?.fullName).toBe(RELAY_FULL_NAME);
-        expect(patCredential === undefined ? undefined : Redacted.value(patCredential.token)).toBe(
-          GITHUB_FIXTURE_MEMBER.TOKEN,
-        );
+        expect({
+          intoTheBox: pat.intoTheBox,
+          proxied: pat.proxied && Redacted.value(pat.proxied.token),
+        }).toEqual({ intoTheBox: undefined, proxied: GITHUB_FIXTURE_MEMBER.TOKEN });
       }),
   );
 
@@ -575,14 +574,19 @@ it.layer(getTestDB())("a coding agent's checkout", (it) => {
         });
 
         const held = yield* Effect.all({
-          proxied: proxiedGitHubCredential(target, agent, RELAY_FULL_NAME),
-          intoTheBox: agentGitHubCredential(
+          proxied: proxiedGitHubCredential(
             target,
             agent,
-            GIT_CREDENTIAL_ACCESS.READ,
             RELAY_FULL_NAME,
+            GIT_CREDENTIAL_ACCESS.WRITE,
           ),
-          outside: proxiedGitHubCredential(target, agent, "Outside/Secret"),
+          intoTheBox: agentGitHubCredential(agent, GIT_CREDENTIAL_ACCESS.READ, RELAY_FULL_NAME),
+          outside: proxiedGitHubCredential(
+            target,
+            agent,
+            "Outside/Secret",
+            GIT_CREDENTIAL_ACCESS.READ,
+          ),
           identity: workspaceIdentity(target, agent),
         }).pipe(Effect.provide(github.layer));
 

@@ -138,7 +138,7 @@ it.effect(
       yield* cloneRepository(
         localSandbox(root, env),
         { fullName: REPOSITORY, defaultBranch: "main", folder: "/workspace/repository" },
-        Redacted.make("token"),
+        { token: Redacted.make("token"), fullName: REPOSITORY, access: { kind: "app" } },
       );
 
       const checkout = join(root, "repository");
@@ -188,9 +188,8 @@ it.effect(
         {
           fullName: REPOSITORY,
           defaultBranch: "main",
-          bearer: { token: Redacted.make("token") },
-          access: { kind: "app" },
         },
+        { token: Redacted.make("token"), fullName: REPOSITORY, access: { kind: "app" } },
       );
 
       const checkout = join(root, "repository");
@@ -280,9 +279,8 @@ it.effect(
           {
             fullName: REPOSITORY,
             defaultBranch: "main",
-            bearer: { token: Redacted.make("token") },
-            access: { kind: "app" },
           },
+          { token: Redacted.make("token"), fullName: REPOSITORY, access: { kind: "app" } },
         ),
       );
 
@@ -305,7 +303,7 @@ it.effect(
       yield* cloneRepository(
         localSandbox(root, env),
         { fullName: REPOSITORY, defaultBranch: "main", folder: "/workspace/repository" },
-        Redacted.make("token"),
+        { token: Redacted.make("token"), fullName: REPOSITORY, access: { kind: "app" } },
       );
 
       const after = yield* Effect.promise(() => stat(checkout));

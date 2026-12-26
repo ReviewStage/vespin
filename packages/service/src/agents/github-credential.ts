@@ -116,77 +116,145 @@ export interface BoxHelper {
   readonly token: Redacted.Redacted<string>;
 }
 
+export interface AppCredential extends RepositoryCredential {
+  readonly access: Extract<GitHubTokenAccess, { readonly kind: typeof GITHUB_ACCESS.APP }>;
+}
+
+export interface GitProxy {
+  readonly url: string;
+  readonly token: Redacted.Redacted<string>;
+}
+
+export interface ProxiedRepository {
+  readonly fullName: string;
+  readonly proxy: GitProxy;
+}
+
+export type SandboxCredential = AppCredential | ProxiedRepository;
+
+function isProxied(credential: SandboxCredential): credential is ProxiedRepository {
+  return "proxy" in credential;
+}
+
+function isApp(credential: SandboxCredential): credential is AppCredential {
+  return !isProxied(credential);
+}
+
+export function appCredentialOf({
+  token,
+  fullName,
+  access,
+}: RepositoryCredential): AppCredential | undefined {
+  return access.kind === GITHUB_ACCESS.APP ? { token, fullName, access } : undefined;
+}
+
+export function sandboxCredentialOf(
+  credential: RepositoryCredential,
+  proxy: GitProxy | undefined,
+): SandboxCredential | undefined {
+  const { fullName } = credential;
+
+  return appCredentialOf(credential) ?? (proxy === undefined ? undefined : { fullName, proxy });
+}
+
 interface GitHubCredentialSetup {
   readonly files: readonly GitHubCredentialFile[];
   readonly mode: GitHubSetupMode;
 }
 
-interface HeaderScope {
+interface ConfigSection {
+  readonly name: "http" | "url";
   readonly url: string;
-  readonly header: string;
+  readonly values: readonly (readonly [string, string])[];
 }
 
-function gitUsername(access: GitHubTokenAccess): string {
-  return access.kind === GITHUB_ACCESS.TOKEN ? access.githubLogin : APP_USERNAME;
+function headerSection(url: string, header: string): ConfigSection {
+  return {
+    name: "http",
+    url,
+    values: [
+      ["extraheader", ""],
+      ["extraheader", header],
+    ],
+  };
 }
 
-function gitHeader({ token, access }: RepositoryCredential): string {
-  const basic = Buffer.from(`${gitUsername(access)}:${Redacted.value(token)}`).toString("base64");
+function gitHeader({ token }: AppCredential): string {
+  const basic = Buffer.from(`${APP_USERNAME}:${Redacted.value(token)}`).toString("base64");
 
   return `Authorization: Basic ${basic}`;
 }
 
-function repositoryUrl(fullName: string): string {
-  return `${GITHUB_ORIGIN}${fullName}.git`;
+function proxySections({ fullName, proxy }: ProxiedRepository): readonly ConfigSection[] {
+  const header = headerSection(proxy.url, `Authorization: Bearer ${Redacted.value(proxy.token)}`);
+
+  return [
+    {
+      ...header,
+      values: [...header.values, ["postBuffer", String(PROXY_POST_BUFFER_BYTES)]],
+    },
+    {
+      name: "url",
+      url: `${proxy.url}${fullName}`,
+      values: [["insteadOf", `${GITHUB_ORIGIN}${fullName}`]],
+    },
+  ];
 }
 
-function heldToRepository(credential: RepositoryCredential): HeaderScope {
-  return { url: repositoryUrl(credential.fullName), header: gitHeader(credential) };
+function keptOnGitHub({ fullName }: AppCredential): ConfigSection {
+  const url = `${GITHUB_ORIGIN}${fullName}.git`;
+
+  return { name: "url", url, values: [["insteadOf", url]] };
 }
 
-function heldToOwner(credential: RepositoryCredential): HeaderScope {
+function heldToRepository(credential: SandboxCredential): readonly ConfigSection[] {
+  return isProxied(credential)
+    ? proxySections(credential)
+    : [headerSection(`${GITHUB_ORIGIN}${credential.fullName}.git`, gitHeader(credential))];
+}
+
+function heldToOwner(credential: AppCredential): ConfigSection {
   const [owner] = credential.fullName.split("/");
 
-  return { url: `${GITHUB_ORIGIN}${owner}/`, header: gitHeader(credential) };
+  return headerSection(`${GITHUB_ORIGIN}${owner}/`, gitHeader(credential));
 }
 
-function agentScope(credential: RepositoryCredential): HeaderScope {
-  return credential.access.kind === GITHUB_ACCESS.TOKEN
-    ? heldToRepository(credential)
-    : { url: GITHUB_ORIGIN, header: gitHeader(credential) };
+function heldToGitHub(credential: AppCredential): ConfigSection {
+  return headerSection(GITHUB_ORIGIN, gitHeader(credential));
 }
 
-function gitConfigEnv(scopes: readonly HeaderScope[]): Record<string, string> {
-  const entries = scopes.flatMap(({ url, header }) => {
-    const key = `http.${url}.extraheader`;
-
-    return [
-      [key, ""],
-      [key, header],
-    ] as const;
-  });
-
-  return configEnv(entries);
+function sectionsEnv(sections: readonly ConfigSection[]): Record<string, string> {
+  return configEnv(
+    sections.flatMap(({ name, url, values }) =>
+      values.map(([key, value]) => [`${name}.${url}.${key}`, value] as const),
+    ),
+  );
 }
 
-export function cloneCommandEnv(
-  credentials: readonly RepositoryCredential[],
-): Record<string, string> {
-  return gitConfigEnv(credentials.map(heldToRepository));
+export function cloneCommandEnv(credential: SandboxCredential): Record<string, string> {
+  return sectionsEnv(heldToRepository(credential));
 }
 
-function configFile(scopes: readonly HeaderScope[]): Redacted.Redacted<string> {
+function configFile(sections: readonly ConfigSection[]): Redacted.Redacted<string> {
   return Redacted.make(
-    scopes
-      .map(({ url, header }) => `[http "${url}"]\n\textraheader =\n\textraheader = ${header}\n`)
+    sections
+      .map(({ name, url, values }) =>
+        [
+          `[${name} "${url}"]\n`,
+          ...values.map(([key, value]) => `\t${key} =${value === "" ? "" : ` ${value}`}\n`),
+        ].join(""),
+      )
       .join(""),
   );
 }
 
 export function cloneConfigFile(
-  credentials: readonly RepositoryCredential[],
+  credentials: readonly SandboxCredential[],
 ): Redacted.Redacted<string> {
-  return configFile(credentials.map(heldToRepository));
+  return configFile([
+    ...credentials.flatMap(heldToRepository),
+    ...credentials.flatMap((each) => (isApp(each) ? [keptOnGitHub(each)] : [])),
+  ]);
 }
 
 export function includedConfigEnv(path: string) {
@@ -197,10 +265,15 @@ export function includedConfigEnv(path: string) {
   };
 }
 
-export function githubCommandEnv(credential: RepositoryCredential) {
+export function githubCommandEnv(credentials: readonly SandboxCredential[]) {
+  const app = credentials.find(isApp);
+
   return {
-    ...gitConfigEnv([agentScope(credential)]),
-    [GH_TOKEN_ENV]: Redacted.value(credential.token),
+    ...sectionsEnv([
+      ...(app === undefined ? [] : [heldToGitHub(app)]),
+      ...credentials.filter(isProxied).flatMap(proxySections),
+    ]),
+    ...(app === undefined ? undefined : { [GH_TOKEN_ENV]: Redacted.value(app.token) }),
   };
 }
 
@@ -233,26 +306,28 @@ function configEnv(entries: readonly (readonly [string, string])[]): Record<stri
   ]);
 }
 
+export function gitProxyUrl(origin: string): string {
+  return new URL(GIT_PROXY_PATH, origin).href;
+}
+
 export function boxRunnerEnv(
   helper: BoxHelper,
-  proxyToken: Redacted.Redacted<string>,
-  proxied: readonly string[] = [],
+  proxy: GitProxy,
+  proxied: readonly ProxiedRepository[] = [],
 ) {
-  const proxy = new URL(GIT_PROXY_PATH, helper.url).href;
-
   return {
     ...configEnv([
-      [`url.${proxy}.pushInsteadOf`, GITHUB_ORIGIN],
-      [`http.${proxy}.extraHeader`, `Authorization: Bearer ${Redacted.value(proxyToken)}`],
+      [`url.${proxy.url}.pushInsteadOf`, GITHUB_ORIGIN],
+      [`http.${proxy.url}.extraHeader`, `Authorization: Bearer ${Redacted.value(proxy.token)}`],
       [HELPER_KEY, ""],
       [HELPER_KEY, `cache --timeout=${READ_CACHE_SECONDS}`],
       [HELPER_KEY, readHelperCommand(helper.url)],
       [HTTP_PATH_KEY, "true"],
       ["push.negotiate", "true"],
-      [`http.${proxy}.postBuffer`, String(PROXY_POST_BUFFER_BYTES)],
+      [`http.${proxy.url}.postBuffer`, String(PROXY_POST_BUFFER_BYTES)],
       ...proxied.map(
-        (repository) =>
-          [`url.${proxy}${repository}.insteadOf`, `${GITHUB_ORIGIN}${repository}`] as const,
+        ({ fullName }) =>
+          [`url.${proxy.url}${fullName}.insteadOf`, `${GITHUB_ORIGIN}${fullName}`] as const,
       ),
     ]),
     [RUNNER_ENV.GIT_CREDENTIAL_URL]: helper.url,
@@ -278,7 +353,7 @@ function removed(path: string): GitHubCredentialFile {
 }
 
 export function githubCredentialSetup(
-  credential: RepositoryCredential | undefined,
+  credential: AppCredential | undefined,
   helper: BoxHelper | undefined,
 ): GitHubCredentialSetup {
   const retired = RETIRED_HOME_FILES.map(removed);
@@ -322,30 +397,27 @@ export function githubCredentialSetup(
 }
 
 export function githubHeaderFiles(
-  credentials: readonly RepositoryCredential[],
+  credentials: readonly SandboxCredential[],
 ): readonly GitHubCredentialFile[] {
-  const [first, ...others] = credentials;
-
-  if (first === undefined) return RETIRED_HOME_FILES.map(removed);
+  if (credentials.length === 0) return RETIRED_HOME_FILES.map(removed);
+  const [first, ...others] = credentials.filter(isApp);
 
   return [
-    { path: HEADER_HOME_FILE.TOKEN, contents: Redacted.make(Redacted.value(first.token)) },
+    {
+      path: HEADER_HOME_FILE.TOKEN,
+      contents: first === undefined ? undefined : Redacted.make(Redacted.value(first.token)),
+    },
     {
       path: HEADER_HOME_FILE.GIT_CONFIG,
-      contents: configFile([agentScope(first), ...others.map(heldToOwner)]),
+      contents: configFile([
+        ...(first === undefined ? [] : [heldToGitHub(first)]),
+        ...others.map(heldToOwner),
+        ...credentials.filter(isProxied).flatMap(proxySections),
+      ]),
     },
   ];
 }
 
-export function githubCredentialAnswer(
-  credential: RepositoryCredential,
-  path: string | undefined,
-): string | undefined {
-  if (credential.access.kind === GITHUB_ACCESS.TOKEN) {
-    const held = `${credential.fullName}.git`.toLowerCase();
-
-    if (path?.toLowerCase() !== held) return undefined;
-  }
-
-  return `username=${gitUsername(credential.access)}\npassword=${Redacted.value(credential.token)}\n`;
+export function githubCredentialAnswer({ token }: AppCredential): string {
+  return `username=${APP_USERNAME}\npassword=${Redacted.value(token)}\n`;
 }

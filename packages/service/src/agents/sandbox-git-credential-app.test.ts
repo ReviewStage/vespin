@@ -13,7 +13,6 @@ import {
   openWorkspace,
 } from "@repo/database/testing";
 import { AGENT_KIND } from "@repo/features/agent-wire";
-import { GITHUB_ACCESS } from "@repo/features/github-repositories-wire";
 import { MEMORY_PROVIDER, memorySandbox } from "@repo/sandbox/testing";
 import { Clock, ConfigProvider, Duration, Effect, Layer, Option, Redacted } from "effect";
 import { HttpRouter } from "effect/http";
@@ -30,7 +29,6 @@ import {
   GIT_CREDENTIAL_ACCESS,
   type GitCredentialAccess,
   gitCredentialUrl,
-  githubCredentialAnswer,
 } from "./github-credential.js";
 import { gitCredentialApp } from "./sandbox-git-credential-app.js";
 import {
@@ -278,25 +276,3 @@ it.layer(getTestDB())("a sandbox's git credential helper asking the service", (i
     ),
   );
 });
-
-it.effect("a member's own token answers git only for its agent's repository", () =>
-  Effect.sync(() => {
-    const credential = {
-      token: Redacted.make("ghp_member_fixture"),
-      fullName: "Acme/Relay",
-      access: {
-        kind: GITHUB_ACCESS.TOKEN,
-        githubLogin: "octo-member",
-        githubUserId: "4242",
-        markInvalid: Effect.void,
-      },
-    };
-
-    assert.deepEqual(
-      ["acme/relay.git", "Acme/Other.git", undefined].map((path) =>
-        githubCredentialAnswer(credential, path),
-      ),
-      ["username=octo-member\npassword=ghp_member_fixture\n", undefined, undefined],
-    );
-  }),
-);
