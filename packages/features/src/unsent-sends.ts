@@ -1,4 +1,4 @@
-import type { AgentCallFailure } from "./agent-view.js";
+import type { RefusedCall } from "./agent-refusal-words.js";
 import type { FailureFacts } from "./failure-facts.js";
 import { filesLost, type UndeliveredFailure, type UndeliveredReply } from "./inbox-undelivered.js";
 import type { InboxAnswers } from "./inbox-wire.js";
@@ -39,10 +39,10 @@ interface QueuedChatSendInput {
 
 type QueuedSendInput = QueuedInboxSendInput | QueuedChatSendInput;
 
-type RefusedSendInput = QueuedSendInput & {
-  readonly failure: AgentCallFailure;
-  readonly cause?: FailureFacts | undefined;
-};
+export type RefusedSendInput = QueuedSendInput &
+  RefusedCall & {
+    readonly cause?: FailureFacts | undefined;
+  };
 
 interface UnsentSendBase {
   readonly key: string;
@@ -77,7 +77,7 @@ export interface UnsentSendsInput {
   readonly queued: readonly QueuedSendInput[];
   readonly refused?: readonly RefusedSendInput[] | undefined;
   readonly undelivered?: readonly UndeliveredReply[] | undefined;
-  readonly refusedWhy: (failure: AgentCallFailure) => string;
+  readonly refusedWhy: (send: RefusedSendInput) => string;
 }
 
 export interface UnsentSendsSummary {
@@ -137,12 +137,12 @@ function failedFromUndelivered(reply: UndeliveredReply): UnsentInboxSend {
 
 function failedFromRefused(
   entry: RefusedSendInput,
-  refusedWhy: (failure: AgentCallFailure) => string,
+  refusedWhy: (send: RefusedSendInput) => string,
 ): UnsentSend {
   return {
     ...queuedSendOf(entry),
     state: UNSENT_SEND_STATE.FAILED,
-    why: refusedWhy(entry.failure),
+    why: refusedWhy(entry),
     failed: {
       failure: entry.failure,
       ...(entry.cause === undefined ? undefined : { cause: entry.cause }),

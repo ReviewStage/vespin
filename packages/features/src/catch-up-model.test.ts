@@ -1075,7 +1075,7 @@ describe("catchUpDelivery and catchUpTally offline status", () => {
           why: "No answer came back",
         },
       ],
-      refusedWhy: (failure) => failure,
+      refusedWhy: ({ failure }) => failure,
     });
 
     expect(catchUpDelivery(new Set(["item-1", "item-2", "item-3"]), summary)).toEqual({
@@ -1101,7 +1101,7 @@ describe("catchUpDelivery and catchUpTally offline status", () => {
           why: "No answer came back",
         },
       ],
-      refusedWhy: (failure) => failure,
+      refusedWhy: ({ failure }) => failure,
     });
 
     const delivery = catchUpDelivery(new Set(["item-current"]), summary);
