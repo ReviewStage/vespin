@@ -47,7 +47,7 @@ const MINIDUMP = {
 
 const STARTING_ADDRESS_ATTRIBUTES = ["url.full", "http.url", "url"] as const;
 
-const ELEMENT_WORDS = /\[(?:aria-label|name|title|alt)=".*?"\](?=\[| > |$)/gsu;
+const ELEMENT_WORDS = /\[(?:aria-label|name|title|alt)=".*$/su;
 
 function elementWithoutWords(element: string): string {
   return element.replace(ELEMENT_WORDS, "");

@@ -62,10 +62,10 @@ test("a breadcrumb carrying no token is kept as it was", () => {
   assert.equal(withoutAccessTokens(breadcrumb), breadcrumb);
 });
 
-const PRESSED_ELEMENT = `ul.rows[aria-label="Launch > plan"] > button.w-[10px][aria-label="Open "Fix [urgent] bug""][type="button"][title="Fix it"] > img.face[alt="Quarterly
-roadmap"]`;
+const PRESSED_ELEMENT = `ul.rows > button.w-[10px][type="button"][aria-label="Fix ["draft"] > Quarterly
+roadmap"][title="Open"]`;
 
-const PRESSED_ELEMENT_SENT = `ul.rows > button.w-[10px][type="button"] > img.face`;
+const PRESSED_ELEMENT_SENT = `ul.rows > button.w-[10px][type="button"]`;
 
 test("a pressed element's breadcrumb names the element without the words it shows", () => {
   const breadcrumb = { category: "ui.click", message: PRESSED_ELEMENT };
