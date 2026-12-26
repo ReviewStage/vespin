@@ -563,7 +563,7 @@ importers:
         version: 5.3.1
       '@posthog/electron':
         specifier: 0.2.1
-        version: 0.2.1(@types/react@19.2.18)(electron@43.8.9)(preact-render-to-string@6.6.5)(react@19.2.8)
+        version: 0.2.1(@types/react@19.2.18)(electron@43.8.9)(preact-render-to-string@6.8.4)(react@19.2.8)
       '@repo/brand':
         specifier: workspace:*
         version: link:../../packages/brand
@@ -15013,19 +15013,19 @@ snapshots:
 
   '@polka/url@1.0.0-next.29': {}
 
-  '@posthog/browser-common@0.16.19(preact-render-to-string@6.6.5)':
+  '@posthog/browser-common@0.16.19(preact-render-to-string@6.8.4)':
     dependencies:
       '@posthog/core': 1.74.5
       '@posthog/types': 1.430.2
       dompurify: 3.5.1
       fflate: 0.4.9
-      preact: 10.29.8(preact-render-to-string@6.6.5)
+      preact: 10.29.8(preact-render-to-string@6.8.4)
     transitivePeerDependencies:
       - preact-render-to-string
 
   '@posthog/browser-common@0.5.2':
     dependencies:
-      '@posthog/core': 1.74.5
+      '@posthog/core': 1.74.0
       '@posthog/types': 1.430.2
 
   '@posthog/core@1.71.5':
@@ -15040,9 +15040,9 @@ snapshots:
     dependencies:
       '@posthog/types': 1.430.2
 
-  '@posthog/electron@0.2.1(@types/react@19.2.18)(electron@43.8.9)(preact-render-to-string@6.6.5)(react@19.2.8)':
+  '@posthog/electron@0.2.1(@types/react@19.2.18)(electron@43.8.9)(preact-render-to-string@6.8.4)(react@19.2.8)':
     dependencies:
-      '@posthog/browser-common': 0.16.19(preact-render-to-string@6.6.5)
+      '@posthog/browser-common': 0.16.19(preact-render-to-string@6.8.4)
       '@posthog/core': 1.74.0
       electron: 43.8.9
     optionalDependencies:

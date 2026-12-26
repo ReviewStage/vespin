@@ -12,11 +12,10 @@ import {
   newAgentServersOffFrom,
   newAgentServersOffJsonOf,
 } from "@repo/settings";
-import { Clock, Effect, Predicate, Redacted } from "effect";
+import { Clock, Effect, Predicate } from "effect";
 import { isAdminRole } from "../admin/admin-access.js";
 import { idleCheckInsResumed } from "../agents/idle-check-ins.js";
 import { standingSupportAccess } from "../auth/auth-policy.js";
-import { HostedEnvironment } from "../environment.js";
 import {
   HOSTED_REFUSAL,
   hostedStoreOrUnavailable,
