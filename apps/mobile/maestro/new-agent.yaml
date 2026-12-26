@@ -82,7 +82,7 @@ tags: [agents]
 - assertVisible: "Take Photo or Video"
 - assertVisible: "Photo Library"
 - assertVisible: "Choose Files"
-- assertVisible: "Machine"
+- assertNotVisible: "Machine"
 - waitForAnimationToEnd
 - takeScreenshot: new-agent-add
 - runFlow:
@@ -90,6 +90,18 @@ tags: [agents]
     env:
       POINT: "50%, 40%"
 - assertNotVisible: "Photo Library"
+- tapOn:
+    id: "new-agent-machine"
+- assertVisible: "Machine"
+- assertVisible: "Dean's MacBook Pro"
+- waitForAnimationToEnd
+- takeScreenshot: new-agent-machine-menu
+- tapOn: "Dean's MacBook Pro"
+- waitForAnimationToEnd
+- assertVisible:
+    id: "new-agent-machine"
+    text: "Dean's MacBook Pro"
+- takeScreenshot: new-agent-machine-picked
 - tapOn: "Send"
 - extendedWaitUntil:
     notVisible: "Ask to make changes"

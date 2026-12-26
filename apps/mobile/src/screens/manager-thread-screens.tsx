@@ -114,7 +114,6 @@ import { useInboxThread } from "../inbox/use-inbox.js";
 import { useItemMarks } from "../inbox/use-item-marks.js";
 import { useInboxItemSeen } from "../inbox/use-item-seen.js";
 import { useManagerThreads } from "../inbox/use-manager-threads.js";
-import { useStartsAsNew } from "../inbox/use-thread-answer.js";
 import { useNewestNote } from "../newest-note.js";
 import { useOpenDrawnCount } from "../open-drawn.js";
 import { openInSafari, useOpenLink } from "../open-link.js";
@@ -254,7 +253,6 @@ function ManagerThreadComposerArea({
   editMessage,
   undeliveredActs,
   ask,
-  managerName,
   askInThread,
   onUnarchive,
 }: {
@@ -267,7 +265,6 @@ function ManagerThreadComposerArea({
   readonly editMessage: RefObject<AgentComposer["editMessage"] | undefined>;
   readonly undeliveredActs: RefObject<UndeliveredActs | undefined>;
   readonly ask: ReturnType<typeof useChatThreadAsk>["ask"];
-  readonly managerName: string;
   readonly askInThread: boolean;
   readonly onUnarchive: (() => Promise<boolean>) | undefined;
 }) {
@@ -287,14 +284,7 @@ function ManagerThreadComposerArea({
     return <ChatThreadComposer composer={composer} note={undefined} onUnarchive={onUnarchive} />;
   }
 
-  return (
-    <InboxItemBox
-      listed={ask.listed}
-      readerId={ask.readerId}
-      agentName={managerName}
-      askInThread={askInThread}
-    />
-  );
+  return <InboxItemBox listed={ask.listed} readerId={ask.readerId} askInThread={askInThread} />;
 }
 
 export function ManagerThread({
@@ -732,13 +722,9 @@ export function ManagerThread({
 
   const { ask } = useChatThreadAsk(id, threadMessages);
   const askHead = ask === undefined ? undefined : threadAskHead(ask.listed.item);
-  const askAsNew = useStartsAsNew(ask?.listed.item.id);
 
   const askInThread =
-    ask !== undefined &&
-    !askAsNew &&
-    chatFaces !== undefined &&
-    drawnMessages.includes(ask.messageId);
+    ask !== undefined && chatFaces !== undefined && drawnMessages.includes(ask.messageId);
 
   const transcriptAsking =
     !askInThread || askHead === undefined ? undefined : { messageId: ask.messageId, head: askHead };
@@ -793,7 +779,6 @@ export function ManagerThread({
             editMessage={editMessage}
             undeliveredActs={undeliveredActs}
             ask={ask}
-            managerName={managerName}
             askInThread={transcriptAsking !== undefined}
             onUnarchive={onUnarchive}
           />
