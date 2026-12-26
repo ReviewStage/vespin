@@ -258,6 +258,34 @@ export function causeOfChatAsk(
   });
 }
 
+function chatIdOfCause(manager: Agent, cause: TurnCause): string | undefined {
+  if (cause.kind === TURN_CAUSE.LINE) return cause.chatId;
+
+  if (cause.kind !== TURN_CAUSE.CARRIED) return undefined;
+  const said = cause.origins[0]?.said;
+
+  return said?.managerId === manager.id ? said.chatId : undefined;
+}
+
+export function threadOfCause(
+  manager: Agent,
+  named: string | undefined,
+): CauseEffect<string | undefined> {
+  return Effect.gen(function* () {
+    const chatId = chatIdOfCause(manager, yield* turnCauseOf(manager, named));
+
+    if (chatId === undefined) return undefined;
+
+    const message = yield* readManagerChatMessage(
+      yield* memberDb(manager.userId),
+      manager.id,
+      chatId,
+    );
+
+    return Option.getOrUndefined(Option.map(message, (each) => each.threadRoot ?? each.id));
+  });
+}
+
 export function causeCarriedBy(sender: Agent): CauseEffect<WorkCause> {
   if (sender.kind !== AGENT_KIND.MANAGER) {
     return Effect.map(carriedOrInheritedOf(sender), (origins) => ({ origins }));
