@@ -113,6 +113,7 @@ EOF
 
 desktop_session() {
   local xvfb wm taskbar held=1 deadline
+  # Without -noreset, Xvfb resets as xdpyinfo leaves and can drop openbox's connection.
   Xvfb ":$desktop_display" -screen 0 640x480x24 -nolisten tcp -noreset > desktop-xvfb.log 2>&1 &
   xvfb=$!
   deadline=$((SECONDS + 30))
