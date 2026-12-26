@@ -17,6 +17,7 @@ import {
   Tooltip,
   useMinute,
 } from "@repo/ui";
+import { ReplayPrivate } from "@repo/ui/session-replay-marks";
 import { useId, useRef, useState } from "react";
 import type { Actor } from "../actor-model.js";
 import type { AgentSpender } from "./agent-box.js";
@@ -141,7 +142,7 @@ function ContextBody({
       {paid?.cost === undefined ? null : (
         <Facts ruled>
           <Fact label={spending.spender?.manager === true ? MANAGER_COST : AGENT_COST}>
-            {paid.cost}
+            <ReplayPrivate>{paid.cost}</ReplayPrivate>
           </Fact>
         </Facts>
       )}

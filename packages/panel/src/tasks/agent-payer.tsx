@@ -166,7 +166,9 @@ export function PayerLimits({
         </span>
       </p>
       {meters === undefined ? null : (
-        <UsageMeters rows={meters.rows} heard={meters.heard} width={USAGE_METERS_WIDTH.FILL} />
+        <ReplayPrivate>
+          <UsageMeters rows={meters.rows} heard={meters.heard} width={USAGE_METERS_WIDTH.FILL} />
+        </ReplayPrivate>
       )}
     </div>
   );

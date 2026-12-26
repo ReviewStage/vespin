@@ -142,4 +142,10 @@ test("a thread's reply box, which offers no model, opens Usage on who pays, then
   expect(container.querySelector('[role="dialog"]')?.textContent).toMatch(
     /^Usage.*Your Claude plan.*Context 42% full.*This Manager's cost\$12\.40 at API prices$/u,
   );
+
+  const masked = [...container.querySelectorAll('[role="dialog"] .ph-mask')].map(
+    (each) => each.textContent,
+  );
+
+  expect(masked).toEqual(["Your Claude plan", "$12.40 at API prices"]);
 });
