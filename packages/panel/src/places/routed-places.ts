@@ -104,7 +104,7 @@ export interface PlaceDeclaration {
   readonly routes: readonly PanelRouteId[];
   readonly claims: (params: PlaceParams, access: RouteAccess) => boolean;
   readonly gate: (params: PlaceParams, access: RouteAccess) => boolean;
-  readonly stillThere: (params: PlaceParams, search: URLSearchParams, there: PlaceThere) => boolean;
+  readonly stillThere: (params: PlaceParams, there: PlaceThere) => boolean;
   readonly binding: PlaceBinding;
   readonly overThePlan: boolean;
   readonly inTaskPlace: boolean;
@@ -114,11 +114,7 @@ export interface PlaceDeclaration {
     under: () => StepTitle | undefined,
     views: RoutedViews,
   ) => StepTitle | undefined;
-  readonly named: (
-    params: PlaceParams,
-    search: URLSearchParams,
-    naming: PlaceNaming,
-  ) => NamedStep | undefined;
+  readonly named: (params: PlaceParams, naming: PlaceNaming) => NamedStep | undefined;
   readonly links: (held: PlaceLinks) => readonly LinkAtHand[];
   readonly narrowBack: NarrowBack | undefined;
   readonly surfaces: (params: PlaceParams, shown: PlaceShown) => readonly OpenSurface[];
@@ -377,7 +373,7 @@ export const ROUTED_PLACE = {
     routes: ["/places/$workspace/automation-pages"],
     claims: everyAddress,
     gate: workspaceGate,
-    stillThere: (params, _search, there) =>
+    stillThere: (params, there) =>
       params.automationId === undefined || there.automationStands(params.automationId),
     binding: PLACE_BINDING.KEPT,
     overThePlan: true,
@@ -418,7 +414,7 @@ export const ROUTED_PLACE = {
     routes: ["/version-history"],
     claims: everyAddress,
     gate: everyAddress,
-    stillThere: (_params, _search, there) =>
+    stillThere: (_params, there) =>
       there.historyTask === undefined || there.taskStands(there.historyTask),
     binding: PLACE_BINDING.KEPT,
     overThePlan: false,
@@ -430,7 +426,7 @@ export const ROUTED_PLACE = {
 
       return name === undefined ? undefined : { label: name, detail: VERSION_HISTORY_WORDS };
     },
-    named: (_params, _search, { historyTask }) =>
+    named: (_params, { historyTask }) =>
       historyTask === undefined
         ? undefined
         : { kind: NAMED_STEP.VERSION_HISTORY, taskId: historyTask },
@@ -446,14 +442,14 @@ export const ROUTED_PLACE = {
     routes: ["/places/$workspace/agent/$agentId/"],
     claims: everyAddress,
     gate: workspaceGate,
-    stillThere: (params, _search, there) =>
+    stillThere: (params, there) =>
       params.agentId !== undefined && there.agentOnNoTask(params.agentId),
     binding: PLACE_BINDING.KEPT,
     overThePlan: true,
     inTaskPlace: true,
     listedOnly: true,
     title: (tasks, under) => (tasks.agentView.agentId === undefined ? under() : { label: "Agent" }),
-    named: (params, _search, { managerStep }) =>
+    named: (params, { managerStep }) =>
       params.agentId === undefined || managerStep === undefined
         ? undefined
         : { kind: NAMED_STEP.MANAGER, agentId: params.agentId, step: managerStep },
@@ -470,7 +466,7 @@ export const ROUTED_PLACE = {
     routes: ["/places/$workspace/task/$taskId"],
     claims: everyAddress,
     gate: everyAddress,
-    stillThere: (_params, _search, { taskStep, taskStands, columnStands }) =>
+    stillThere: (_params, { taskStep, taskStands, columnStands }) =>
       taskStep === undefined ||
       (taskStands(taskStep.taskId) && columnStands(taskStep.taskId, taskStep.column)),
     binding: PLACE_BINDING.TASK,
@@ -478,7 +474,7 @@ export const ROUTED_PLACE = {
     inTaskPlace: false,
     listedOnly: true,
     title: (_tasks, under) => under(),
-    named: (_params, _search, { taskStep }) => {
+    named: (_params, { taskStep }) => {
       if (taskStep === undefined) return undefined;
       const side = taskStep.side ?? openPanelTab(taskStep.panel);
 
@@ -544,7 +540,7 @@ export const ROUTED_PLACE = {
 
       return { label: INBOX_WORDS, detail };
     },
-    named: (params, search, { itemTask }) => {
+    named: (params, { itemTask }) => {
       const holder = params.itemId === undefined ? undefined : itemTask(params.itemId);
 
       return { kind: NAMED_STEP.INBOX, taskId: holder, itemId: params.itemId };
@@ -646,7 +642,6 @@ export function stepWorkspaceOf(
 
 export function routedStepStands(
   matches: readonly RouteMatchSeen[],
-  search: URLSearchParams,
   access: RouteAccess,
   there: PlaceThere,
 ): boolean {
@@ -655,7 +650,7 @@ export function routedStepStands(
   if (place === undefined) return true;
   const params = placeParamsOf(matches);
 
-  if (!place.gate(params, access) || !place.stillThere(params, search, there)) return false;
+  if (!place.gate(params, access) || !place.stillThere(params, there)) return false;
 
   return (
     !place.listedOnly ||

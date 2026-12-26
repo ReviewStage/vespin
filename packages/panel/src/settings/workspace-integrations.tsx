@@ -271,17 +271,6 @@ function GitHubPage({ workspace }: { workspace: Workspace }): React.JSX.Element 
   );
 }
 
-function useIntegrationsRead(workspace: Workspace) {
-  const { held, retry } = useLiveRead(workspaceIntegrationsQuery(workspace.id));
-
-  return {
-    data: heldValue(held),
-    failed: held.standing === HELD_STANDING.NEVER_FAILED,
-    error: held,
-    retry,
-  };
-}
-
 export function useSlackConnect(workspaceId: string) {
   const { mutateAsync } = useMutation(actMutation(ACT_KIND.WORKSPACE_SLACK_BOT_INSTALL));
 
@@ -737,20 +726,16 @@ function IntegrationsRead({
     sentry: WorkspaceSentry;
   }) => React.JSX.Element | null;
 }): React.JSX.Element | null {
-  const read = useIntegrationsRead(workspace);
+  const { held, retry } = useLiveRead(workspaceIntegrationsQuery(workspace.id));
+  const integrations = heldValue(held);
 
-  if (read.data === undefined) {
-    return read.failed ? (
-      <ReadFailed
-        line={failedLine}
-        surface={failedSurface}
-        error={read.error}
-        onRetry={read.retry}
-      />
+  if (integrations === undefined) {
+    return held.standing === HELD_STANDING.NEVER_FAILED ? (
+      <ReadFailed line={failedLine} surface={failedSurface} error={held} onRetry={retry} />
     ) : null;
   }
 
-  return children(read.data);
+  return children(integrations);
 }
 
 export function WorkspaceConnectionRows({

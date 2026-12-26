@@ -7,7 +7,6 @@ import { BUTTON_VARIANT, Button, SettingsRow } from "@repo/ui";
 import { ReplayPrivate } from "@repo/ui/session-replay-marks";
 import { rejectionWords, useAsyncAction } from "@repo/ui/use-async-action";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { useEffect } from "react";
 import { askAct } from "../act.js";
 import { actMutation } from "../act-mutations.js";
 import { refusedShown } from "../failure-report.js";
@@ -66,19 +65,6 @@ export function useSlackMemberConnect(workspaceId: string) {
   const connected = connectedOf(read.data);
   const throughAgents = throughAgentsOf(read.data);
   const failed = readFailed(read);
-
-  useEffect(() => {
-    const refetchOnFocus = () => {
-      void client.invalidateQueries(
-        { queryKey: slackMemberTokenQuery(workspaceId, accountId).queryKey },
-        { cancelRefetch: false },
-      );
-    };
-
-    window.addEventListener("focus", refetchOnFocus);
-
-    return () => window.removeEventListener("focus", refetchOnFocus);
-  }, [client, workspaceId, accountId]);
 
   const opening = useAsyncAction(rejectionWords);
 

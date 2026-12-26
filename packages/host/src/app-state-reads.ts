@@ -316,7 +316,7 @@ export const selectDeveloperMode = (state: AppStateSnapshot): boolean =>
 export const selectWorkspaceOrder = (state: AppStateSnapshot): string | undefined =>
   state.settings?.stored.workspaceOrder;
 
-export const selectStoredExperimentChoices = (state: AppState): ExperimentChoices =>
+const selectStoredExperimentChoices = (state: AppState): ExperimentChoices =>
   state.settings?.experiments ?? NO_EXPERIMENTS;
 
 const selectExperimentChoices = memoizedSelect(

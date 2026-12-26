@@ -1,5 +1,5 @@
 import { ACT_KIND } from "@repo/host/acts";
-import { isMachineShellAsk, type MachineCommandAsk } from "@repo/host/app-state";
+import { isMachineShellAsk } from "@repo/host/app-state";
 import {
   MACHINE_COMMAND_DECISION,
   MACHINE_COMMAND_NOTE_MAX_CHARS,
@@ -12,16 +12,12 @@ import { copyThroughShell } from "./copy-feedback.js";
 import { selectMachineCommands, useAppStateSlice } from "./use-app-state.js";
 import { useHeldThroughExit } from "./use-held-through-exit.js";
 
-function firstAsk(asks: readonly MachineCommandAsk[] | undefined): MachineCommandAsk | undefined {
-  return asks?.[0];
-}
-
 function iconAddress(iconPng: string | undefined): string | undefined {
   return iconPng === undefined ? undefined : `data:image/png;base64,${iconPng}`;
 }
 
 export function MachineCommandAskDialog(): React.JSX.Element | null {
-  const waiting = firstAsk(useAppStateSlice(selectMachineCommands)?.asks);
+  const waiting = useAppStateSlice(selectMachineCommands)?.asks[0];
 
   const { mutate: answerAsk } = useMutation(pressMutation(ACT_KIND.MACHINE_COMMAND_ANSWER));
   const { held: ask, onExited } = useHeldThroughExit(waiting);

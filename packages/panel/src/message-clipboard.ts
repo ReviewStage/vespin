@@ -147,7 +147,6 @@ function plainOf(node: Nodes): string {
     case "break":
       return NEWLINE;
     case "image":
-    case "imageReference":
       return node.alt ?? "";
     case "footnoteReference":
       return `[${node.identifier}]`;

@@ -2,13 +2,6 @@ import { canUseWASM, type HighlighterTypes } from "@pierre/diffs";
 import { WorkerPoolManager } from "@pierre/diffs/worker";
 import type { DiffLook } from "./contract.js";
 
-const HIGHLIGHT_MODE = {
-  POOL: "pool",
-  MAIN_THREAD: "main-thread",
-} as const;
-
-type HighlightMode = (typeof HIGHLIGHT_MODE)[keyof typeof HIGHLIGHT_MODE];
-
 const HIGHLIGHTER = {
   HIGHLIGHTS: "highlights",
   SHIKI_JS: "shiki-js",
@@ -22,7 +15,6 @@ const MAIN_THREAD_MAX_CHARACTERS = 100_000;
 
 export interface Highlighting {
   readonly pool: WorkerPoolManager | undefined;
-  readonly settled: Promise<HighlightMode>;
   readonly follow: (drawn: DiffLook) => Promise<void>;
 }
 
@@ -46,7 +38,6 @@ export function startHighlighting(
   if (startWorker === undefined) {
     return {
       pool: undefined,
-      settled: Promise.resolve(HIGHLIGHT_MODE.MAIN_THREAD),
       follow: () => Promise.resolve(),
     };
   }
@@ -67,13 +58,8 @@ export function startHighlighting(
     },
   );
 
-  const settled = pool.initialize().then(
-    () => (pool.isWorkingPool() ? HIGHLIGHT_MODE.POOL : HIGHLIGHT_MODE.MAIN_THREAD),
-    () => HIGHLIGHT_MODE.MAIN_THREAD,
-  );
-
   const follow = (next: DiffLook) =>
     pool.setRenderOptions(poolRenderOptions(next, maxLineDiffLength)).catch(() => undefined);
 
-  return { pool, settled, follow };
+  return { pool, follow };
 }

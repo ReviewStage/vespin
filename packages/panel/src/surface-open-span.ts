@@ -88,8 +88,6 @@ function pressLeading(now: number): number | undefined {
 }
 
 function listenInputs(): () => void {
-  if (typeof document === "undefined") return () => undefined;
-
   const heard = (event: Event) => {
     if (event instanceof MouseEvent && event.detail === 0) return;
     const input = event.timeStamp;
@@ -121,12 +119,9 @@ export function installSurfaceOpenRecorder(
   const standing: SurfaceOpenRecorder = { record, platform };
   installed = standing;
 
-  const stopListening =
-    typeof document === "undefined"
-      ? () => undefined
-      : listenRowPresses((timeStamp) => {
-          lastPressAt = timeStamp;
-        });
+  const stopListening = listenRowPresses((timeStamp) => {
+    lastPressAt = timeStamp;
+  });
 
   const stopInputs = listenInputs();
 

@@ -235,11 +235,9 @@ export function GitHubTokenPaste({
 export function GitHubTokenDialog({
   open,
   onClose,
-  onExited,
 }: {
   open: boolean;
   onClose: () => void;
-  onExited: () => void;
 }): React.JSX.Element {
   const save = useGitHubTokenSave();
   const field = useRef<HTMLInputElement | null>(null);
@@ -271,7 +269,6 @@ export function GitHubTokenDialog({
       onDismiss={() => {
         if (!saving) onClose();
       }}
-      onExited={onExited}
       actions={<DialogActions busy={saving} onCancel={onClose} />}
     >
       <GitHubTokenPaste field={field} onSave={saveHeld} />

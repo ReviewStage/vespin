@@ -123,7 +123,6 @@ interface VersionSubject {
   readonly versions: DescriptionHistoryControl;
   readonly title: string | undefined;
   readonly agents: readonly Pick<AgentSummary, "id" | "model">[];
-  readonly summary: (line: DescriptionRevisionLine) => string;
   readonly onShowSource: ((source: RevisionSource) => void) | undefined;
   readonly workspace: Pick<Workspace, "id" | "memberCount"> | undefined;
   readonly task?: MentionedTask | undefined;
@@ -635,20 +634,9 @@ function taskVersionSubject(
     versions: tasks.history,
     title: task?.name,
     agents: agents ?? [],
-    summary: revisionSummary,
     onShowSource:
       boundFor === undefined ? undefined : (source) => tasks.onShowSource(boundFor, source),
   };
-}
-
-export function DesktopVersionHistory(
-  props: ComponentProps<typeof DesktopVersionHistoryBody>,
-): React.JSX.Element {
-  return (
-    <PlaceholderScope surfaces={HISTORY_SURFACES}>
-      <DesktopVersionHistoryBody {...props} />
-    </PlaceholderScope>
-  );
 }
 
 function DesktopVersionHistoryBody({
@@ -659,7 +647,6 @@ function DesktopVersionHistoryBody({
   account,
   onExit,
   onRestored,
-  exitPlace,
 }: {
   sidebar: SidebarCollapse;
   room: ShellRoom;
@@ -668,7 +655,6 @@ function DesktopVersionHistoryBody({
   account: AccountSnapshot;
   onExit: () => void;
   onRestored: () => void;
-  exitPlace?: string | undefined;
 }): React.JSX.Element {
   const now = useMinute();
   const { versions, agents } = subject;
@@ -815,7 +801,7 @@ function DesktopVersionHistoryBody({
   const hidden = hiddenColumns(split.columns, versions.listed);
   const screen = useScreenRef(useNarrowFocus(split.columns, versions.listed), split.ref);
   const narrow = room === SHELL_ROOM.NARROW;
-  const exitPlaceName = exitPlace ?? backPlaceOf(history, subject.title ?? "description");
+  const exitPlaceName = backPlaceOf(history, subject.title ?? "description");
 
   return (
     <div
@@ -928,7 +914,7 @@ function DesktopVersionHistoryBody({
                           onRestore={restoreOf(line)}
                           links={versionLinks(line.seq)}
                           openInTab={versionInTab(line.seq)}
-                          summary={subject.summary(line)}
+                          summary={revisionSummary(line)}
                         />
                       );
                     }}
@@ -1032,10 +1018,14 @@ function DesktopVersionHistoryBody({
 export function TaskVersionHistory({
   tasks,
   ...view
-}: Omit<Parameters<typeof DesktopVersionHistory>[0], "subject"> & {
+}: Omit<ComponentProps<typeof DesktopVersionHistoryBody>, "subject"> & {
   tasks: TasksControl;
 }): React.JSX.Element {
   const { agents } = useTaskAgents(tasks.agents);
 
-  return <DesktopVersionHistory {...view} subject={taskVersionSubject(tasks, agents)} />;
+  return (
+    <PlaceholderScope surfaces={HISTORY_SURFACES}>
+      <DesktopVersionHistoryBody {...view} subject={taskVersionSubject(tasks, agents)} />
+    </PlaceholderScope>
+  );
 }

@@ -73,33 +73,13 @@ export interface PhoneHeadSlots {
   corners?: ToolbarCorners | undefined;
 }
 
-export function phoneBar({
-  place,
-  start,
-  title,
-  titleStart,
-  titleEnd,
-  titleEdit,
-  titleReplayMasked,
-  pickUp,
-  tag,
-  end,
-  corners,
-}: PhoneHeadSlots): ToolbarProps {
+export function phoneBar({ start, end, ...slots }: PhoneHeadSlots): ToolbarProps {
   return {
+    ...slots,
     look: TOOLBAR_LOOK.PHONE,
-    corners,
-    place,
     start: TOOLBAR_INSET.COLUMN,
     end: TOOLBAR_INSET.COLUMN,
     lead: start,
-    title,
-    titleStart,
-    titleEnd,
-    titleEdit,
-    titleReplayMasked,
-    pickUp,
-    tag,
     actions: end,
   };
 }

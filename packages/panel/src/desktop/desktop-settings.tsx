@@ -85,15 +85,6 @@ export interface SettingsStep {
   readonly onList: () => void;
 }
 
-function pageDescription(view: SettingsView): ReactNode {
-  switch (view) {
-    case SETTINGS_VIEW.CONNECTED_ACCOUNTS:
-      return <>Apps your agents can use.</>;
-    default:
-      return undefined;
-  }
-}
-
 const PAGE_ACTIONS = "Settings page actions";
 
 function SettingsPageRow({
@@ -426,7 +417,11 @@ export function DesktopSettings({
           subject={sub ?? settings.view}
           title={title}
           titleReplayMasked={masked}
-          description={sub === undefined ? pageDescription(settings.view) : undefined}
+          description={
+            sub === undefined && settings.view === SETTINGS_VIEW.CONNECTED_ACCOUNTS
+              ? "Apps your agents can use."
+              : undefined
+          }
           lead={
             sub !== undefined && onSubChange !== undefined ? (
               <PageBack view={settings.view} onBack={() => onSubChange(undefined)} />
