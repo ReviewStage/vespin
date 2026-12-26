@@ -142,7 +142,7 @@ export function askWords(words: string): string {
     `never duplicate option media in ${words} — link a comparison page by mention instead; ` +
     `media options auto-add "${NONE_OF_THESE}" (never add it; arrives as "Chose ${NONE_OF_THESE.toLowerCase()}."); ` +
     "for a single-step go-ahead use two options like Approve / Request changes), " +
-    "do (manual action only they can take, e.g. GitHub setting, adding a secret, manual test; steps give exact instructions with fenced commands after stating where to run them), " +
+    "do (manual action only they can take, e.g. GitHub setting, adding a secret, manual test; at least one step, steps giving exact instructions with fenced commands after stating where to run them), " +
     "or answer (typed fields by label with required if mandatory — text for one exact value like an ID/name/price, never an opinion/pick; number; " +
     "select with concrete action options like Count it / Set it aside, not Yes/No, plus recommended; " +
     "boolean for true yes/no only, never named alternatives which belong in select, with recommended Yes/No — " +
@@ -347,7 +347,7 @@ export const INBOX_REFUSAL = {
   UNREADABLE_POST:
     "Not posted: the post does not read. key is a lowercase slug of letters, digits, dots, dashes, and underscores; " +
     `body is Markdown of at most ${INBOX_BOUNDS.MAX_MESSAGE_CHARS} characters; title is one line of at most ${INBOX_BOUNDS.MAX_TITLE_CHARS}; ` +
-    `ask is decide with two to ${INBOX_BOUNDS.MAX_OPTIONS} options, do with at most ${INBOX_BOUNDS.MAX_STEPS} steps, ` +
+    `ask is decide with two to ${INBOX_BOUNDS.MAX_OPTIONS} options, do with one to ${INBOX_BOUNDS.MAX_STEPS} steps, ` +
     `or answer with one to ${INBOX_BOUNDS.MAX_FIELDS} fields or none, each {type, label, required} with type text, number, select, or boolean, ` +
     `a select also naming two to ${INBOX_BOUNDS.MAX_OPTIONS} options and perhaps the one it recommends, a boolean perhaps recommending Yes or No, and no other type taking options or recommended; ` +
     "an option's media is {path, caption}, {page, version} with the version show_page answered, or {url, label}.",
