@@ -146,7 +146,7 @@ export const madeManagerInPlace = (
   agentId: string,
   values: Pick<
     Partial<typeof agentTable.$inferInsert>,
-    "repository" | "sandboxProvider" | "taskId"
+    "permissionMode" | "repository" | "sandboxProvider" | "taskId"
   > = {},
 ) =>
   Effect.gen(function* () {

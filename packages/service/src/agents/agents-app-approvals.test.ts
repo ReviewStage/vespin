@@ -5,10 +5,9 @@ import { PERMISSION_MODE, RUNNER_HARNESS } from "@repo/agent-runner/protocol";
 import { Database } from "@repo/database/core/query";
 import { recordApprovalAsked } from "@repo/database/models/agent-approvals";
 import { readAgent } from "@repo/database/models/agent-store";
-import { agentTable } from "@repo/database/schemas/agent";
 import { conversations } from "@repo/database/schemas/storage";
 import { CONVERSATION_RUNTIME } from "@repo/database/storage-vocabulary";
-import { getTestDB, pendingApprovalsOf } from "@repo/database/testing";
+import { getTestDB, madeManagerInPlace, pendingApprovalsOf } from "@repo/database/testing";
 import { HOSTED_API_ERROR } from "@repo/features";
 import {
   AGENT_PERMISSION_MODE,
@@ -17,7 +16,7 @@ import {
   approvalAnswerAnswerSchema,
   PERMISSION_MODE_APPLIES,
 } from "@repo/features/agent-approval-wire";
-import { AGENT_KIND, agentAnswerSchema } from "@repo/features/agent-wire";
+import { agentAnswerSchema } from "@repo/features/agent-wire";
 import { NO_EFFORT } from "@repo/features/models-wire";
 import { memorySandbox } from "@repo/sandbox/testing";
 import { eq } from "drizzle-orm";
@@ -116,16 +115,10 @@ it.layer(SUITE)("an agent's permission mode and its asks", (it) => {
         const started = yield* messagedAgent(fakeAgentSessions(), undefined);
         const { agent, ask, owner } = started;
 
-        yield* Database.use((db) =>
-          db
-            .update(agentTable)
-            .set({
-              kind: AGENT_KIND.MANAGER,
-              taskId: null,
-              permissionMode: AGENT_PERMISSION_MODE.ASK,
-            })
-            .where(eq(agentTable.id, agent.id)),
-        );
+        yield* madeManagerInPlace(agent.id, {
+          taskId: null,
+          permissionMode: AGENT_PERMISSION_MODE.ASK,
+        });
 
         const storedAsking = yield* launchModeOn(
           Option.getOrThrow(yield* readAgent(owner, agent.id)),
