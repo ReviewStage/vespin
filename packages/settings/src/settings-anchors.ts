@@ -28,6 +28,7 @@ export const SETTINGS_SEARCH_ROW = {
   AGENT_MODEL: "agent-model",
   AGENT_EFFORT: "agent-effort",
   AGENT_FAST: "agent-fast",
+  PLAN_USAGE: "plan-usage",
   API_KEY_ANTHROPIC: "api-key-anthropic",
   API_KEY_OPENAI: "api-key-openai",
   API_KEY_CURSOR: "api-key-cursor",
@@ -120,6 +121,12 @@ export const ANCHORED_SETTING = {
     label: "Fast mode",
     page: SETTINGS_PAGE.AGENTS,
     tier: SETTING_TIER.ASK,
+  },
+  [SETTINGS_SEARCH_ROW.PLAN_USAGE]: {
+    label: "Plan usage",
+    page: SETTINGS_PAGE.AGENTS,
+    tier: SETTING_TIER.NEVER,
+    anchor: SETTINGS_SEARCH_ROW.API_KEY_ANTHROPIC,
   },
   [SETTINGS_SEARCH_ROW.ENVIRONMENT_VARIABLES]: {
     label: "Cloud environment variables",

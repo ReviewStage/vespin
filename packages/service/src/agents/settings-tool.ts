@@ -1,5 +1,7 @@
 import { memberDb } from "@repo/database/core/scoped-db";
+import type { Agent } from "@repo/database/models/agent-store";
 import { AGENT_TOOL } from "@repo/features/agent-tools";
+import { AGENT_KIND } from "@repo/features/agent-wire";
 import {
   INBOX_ASK,
   INBOX_BOUNDS,
@@ -34,11 +36,13 @@ import {
   type TieredSetting,
   tieredSettingOf,
 } from "@repo/settings/setting-tiers";
+import { SETTINGS_SEARCH_ROW } from "@repo/settings/settings-anchors";
 import { SETTINGS_PAGE_TITLE } from "@repo/settings/settings-views";
 import { ACTION_RESULT_STATUS, type UnparsedWireValue, unparsedWire } from "@repo/wire";
 import { describeWire } from "@repo/wire/effect";
 import { Effect, Result, Schema } from "effect";
 import { isAgentDefaultKey } from "../accounts/agent-default-setting.js";
+import { planUsageRead } from "../accounts/plan-usage-setting.js";
 import {
   roleRefusal,
   type SettingReach,
@@ -103,6 +107,12 @@ const SETTINGS_INPUT = Schema.Struct({
 
 const readInput = Schema.decodeUnknownResult(SETTINGS_INPUT);
 
+const PLAN_USAGE_WORDS =
+  `get ${SETTINGS_SEARCH_ROW.PLAN_USAGE} answers each plan and key the member connected in this ` +
+  "workspace: its status, whether agents may use it, the percent used of each window (300 " +
+  "minutes is the 5-hour one, 10080 the 7-day one) with when it resets, the percent they stop " +
+  "it at, and its reset credits. usageHeardAt says how old the numbers are. It is read-only.";
+
 export const SETTINGS_TOOL = {
   name: AGENT_TOOL.SETTINGS,
   description:
@@ -116,9 +126,19 @@ export const SETTINGS_TOOL = {
     "setting only when they ask for it, or right after a call failed for lack of it. Offer a " +
     "Connect card only when the missing integration blocks what they asked for, or they ask " +
     "to connect it, and at most one a turn unless they asked for several; name access that " +
-    "would merely help in plain words instead.",
+    `would merely help in plain words instead. ${PLAN_USAGE_WORDS}`,
   inputSchema: SETTINGS_INPUT,
 } as const;
+
+const CODER_SETTINGS_TOOL = {
+  name: AGENT_TOOL.SETTINGS,
+  description: `Read the member's plan usage. ${PLAN_USAGE_WORDS} Only a Manager reads or changes any other setting.`,
+  inputSchema: SETTINGS_INPUT,
+} as const;
+
+export function settingsToolOf(manager: boolean) {
+  return manager ? SETTINGS_TOOL : CODER_SETTINGS_TOOL;
+}
 
 const SETTINGS_REFUSAL = {
   UNREADABLE: "Not run: the input could not be read; check it against the tool's schema.",
@@ -128,6 +148,7 @@ const SETTINGS_REFUSAL = {
   UNNAMED_REASON:
     "Not posted: a reason names the integration, as Slack shows the reason without the card's title.",
   NO_MANAGER: "Not run: only a Manager changes settings.",
+  CODER_KEY: `Not run: a coding agent reads only ${SETTINGS_SEARCH_ROW.PLAN_USAGE}; only a Manager reads or changes other settings.`,
   UNAVAILABLE: "Not run: the setting could not be reached just now. The call may be made again.",
 } as const;
 
@@ -148,6 +169,10 @@ function cantHere(setting: TieredSetting, reason: string) {
     reason,
     setup: { kind: SETUP_RESULT.CANT, key: setting.key, title: setting.label, reason },
   };
+}
+
+function reachedBy(agent: Agent, setting: TieredSetting): boolean {
+  return agent.kind === AGENT_KIND.MANAGER || setting.key === SETTINGS_SEARCH_ROW.PLAN_USAGE;
 }
 
 function whereItLives(setting: TieredSetting): string {
@@ -427,6 +452,13 @@ const runGet = /* @__PURE__ */ Effect.fnUntraced(function* (
   reach: SettingReach,
   setting: TieredSetting,
 ) {
+  if (setting.key === SETTINGS_SEARCH_ROW.PLAN_USAGE) {
+    return {
+      status: ACTION_RESULT_STATUS.ACCEPTED,
+      setting: { ...settingRow(setting), value: yield* planUsageRead(reach) },
+    };
+  }
+
   const value = yield* settingRead(reach, setting);
   const choices = yield* settingChoices(reach, setting);
 
@@ -442,18 +474,20 @@ const runGet = /* @__PURE__ */ Effect.fnUntraced(function* (
 
 export function runSettings(call: AgentCall, input: UnparsedWireValue, sandbox: InboxSandboxDoor) {
   const read = readInput(input);
-  const manager = callerAgent(call.caller);
+  const agent = callerAgent(call.caller);
 
   if (Result.isFailure(read)) return Effect.succeed(agentToolRejected(SETTINGS_REFUSAL.UNREADABLE));
 
-  if (manager === undefined) return Effect.succeed(agentToolRejected(SETTINGS_REFUSAL.NO_MANAGER));
+  if (agent === undefined) return Effect.succeed(agentToolRejected(SETTINGS_REFUSAL.NO_MANAGER));
   const { action, key, value, reason } = read.success;
 
   if (action === SETTINGS_ACTION.LIST) {
     return Effect.catch(
-      Effect.map(offeredSettings(manager.userId), (offered) => ({
+      Effect.map(offeredSettings(agent.userId), (offered) => ({
         status: ACTION_RESULT_STATUS.ACCEPTED,
-        settings: TIERED_SETTINGS.filter(offered).map(settingRow),
+        settings: TIERED_SETTINGS.filter(
+          (setting) => reachedBy(agent, setting) && offered(setting),
+        ).map(settingRow),
       })),
       () => Effect.succeed(agentToolRejected(SETTINGS_REFUSAL.UNAVAILABLE)),
     );
@@ -464,13 +498,17 @@ export function runSettings(call: AgentCall, input: UnparsedWireValue, sandbox: 
 
   if (setting === undefined) return Effect.succeed(agentToolRejected(SETTINGS_REFUSAL.UNKNOWN));
 
+  if (!reachedBy(agent, setting)) {
+    return Effect.succeed(agentToolRejected(SETTINGS_REFUSAL.CODER_KEY));
+  }
+
   const answered = Effect.gen(function* () {
     const reach = {
-      db: yield* memberDb(manager.userId),
-      workspaceId: manager.organizationId,
+      db: yield* memberDb(agent.userId),
+      workspaceId: agent.organizationId,
     };
 
-    const offered = yield* offeredSettings(manager.userId);
+    const offered = yield* offeredSettings(agent.userId);
 
     if (!offered(setting)) {
       return cantHere(setting, `${setting.label} is not offered to this account.`);
