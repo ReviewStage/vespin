@@ -128,6 +128,12 @@ tester.run("no-await-before-nav", noAwaitBeforeNavRule, {
       errors: waits,
     },
     {
+      name: "beside another component whose press has the same name",
+      code: `${screen("const open = () => router.push(to);")}\n${screen("const open = async () => { await markRead(id); router.push(to); };")}`,
+      filename: MOBILE_FILE,
+      errors: waits,
+    },
+    {
       name: "the answer is only recorded",
       code: screen(
         "const open = async () => { const saved = await save(); track(saved); router.push(to); };",

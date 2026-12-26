@@ -13,8 +13,36 @@ export interface PressFollower {
   readonly pressReaches: (element: ESTree.JSXOpeningElement) => boolean;
 }
 
+interface Held {
+  readonly value: Node;
+  readonly scope: Node;
+}
+
+function scopeOf(value: Node): Node {
+  let node = value;
+
+  while (node.parent) {
+    node = node.parent;
+
+    if (node.type === "BlockStatement") return node;
+  }
+
+  return node;
+}
+
+function encloses(scope: Node, node: Node): boolean {
+  return scope.range[0] <= node.range[0] && node.range[1] <= scope.range[1];
+}
+
 export function pressFollower(isSought: (node: Node) => boolean): PressFollower {
-  const held = new Map<string, Node | null>();
+  const held = new Map<string, Held[]>();
+
+  function valueSeenFrom(node: Extract<Node, { type: "Identifier" }>): Node | undefined {
+    const seen = (held.get(node.name) ?? []).filter(({ scope }) => encloses(scope, node));
+    const inner = seen.filter(({ scope }) => seen.every((other) => encloses(other.scope, scope)));
+
+    return inner.length === 1 ? inner[0]?.value : undefined;
+  }
 
   function runs(node: Node, depth: number): boolean {
     if (!isFunction(node) && isSought(node)) return true;
@@ -42,7 +70,7 @@ export function pressFollower(isSought: (node: Node) => boolean): PressFollower 
       case "LogicalExpression":
         return reaches(node.left, depth) || reaches(node.right, depth);
       case "Identifier":
-        return depth < FOLLOW_DEPTH && reaches(held.get(node.name), depth + 1);
+        return depth < FOLLOW_DEPTH && reaches(valueSeenFrom(node), depth + 1);
       case "CallExpression": {
         const name = calleeName(node.callee);
         return name !== undefined && HANDLER_HOOKS.has(name) && reaches(node.arguments[0], depth);
@@ -54,7 +82,7 @@ export function pressFollower(isSought: (node: Node) => boolean): PressFollower 
 
   return {
     hold(name, value) {
-      held.set(name, held.has(name) ? null : value);
+      held.set(name, [...(held.get(name) ?? []), { value, scope: scopeOf(value) }]);
     },
     reaches(handler) {
       return reaches(handler, 0);
