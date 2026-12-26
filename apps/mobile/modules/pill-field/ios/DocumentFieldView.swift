@@ -899,6 +899,7 @@ final class DocumentFieldView: ExpoView, UITextViewDelegate, UIGestureRecognizer
     endMark.isHidden = true
     textView.backgroundColor = .clear
     textView.contentInsetAdjustmentBehavior = .always
+    textView.topEdgeEffect.style = .soft
     textView.textContainer.lineFragmentPadding = 0
     textView.allowsEditingTextAttributes = false
     textView.adjustsFontForContentSizeCategory = true

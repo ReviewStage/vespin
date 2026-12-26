@@ -256,10 +256,14 @@ final class KeyboardDockView: ExpoView {
     findEdge()
   }
 
-  private func findEdge() {
-    guard let bar = mounted.last, mounted.count > 1 else { return }
+  private var pages: ArraySlice<UIView> {
+    mounted.count > 1 ? mounted.dropLast() : mounted[...]
+  }
 
-    guard let scroller = mounted.dropLast().lazy.compactMap({ firstScrollView(in: $0) }).first else {
+  private func findEdge() {
+    let bar = mounted.count > 1 ? mounted.last : nil
+
+    guard let scroller = pages.lazy.compactMap({ firstScrollView(in: $0) }).first else {
       lookAgainSoon()
       return
     }
@@ -268,7 +272,7 @@ final class KeyboardDockView: ExpoView {
     edge.edge = .bottom
     edge.scrollView = scroller
     scroller.topEdgeEffect.style = .soft
-    if bottomEdge {
+    if bottomEdge, let bar {
       scroller.bottomEdgeEffect.style = .soft
       bar.addInteraction(edge)
     }
@@ -281,11 +285,10 @@ final class KeyboardDockView: ExpoView {
   }
 
   private func edgeStands() -> Bool {
-    guard let bar = mounted.last, mounted.count > 1, let held = edge.scrollView, held.window != nil else {
-      return false
-    }
+    guard let held = edge.scrollView, held.window != nil else { return false }
+    let bar = mounted.count > 1 ? mounted.last : nil
 
-    return (!bottomEdge || edge.view === bar) && mounted.dropLast().contains(where: { held.isDescendant(of: $0) })
+    return edge.view === (bottomEdge ? bar : nil) && pages.contains(where: { held.isDescendant(of: $0) })
   }
 
   private func keepEdge() {
@@ -297,7 +300,6 @@ final class KeyboardDockView: ExpoView {
   private func letEdgeGo() {
     guard let held = edge.scrollView else { return }
     held.bottomEdgeEffect.style = .automatic
-    held.topEdgeEffect.style = .automatic
     edge.view?.removeInteraction(edge)
     edge.scrollView = nil
     looksLeft = edgeLooks

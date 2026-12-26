@@ -150,6 +150,7 @@ export function PullRequestChaptersScreen() {
       <Screen>
         <RowList
           look={LIST_LOOK.PLAIN}
+          headersPin
           empty={emptyOf(shown, () => void chapters.retry(), chapters.generate)}
           onRefresh={chapters.retry}
           onSelect={(row) => {
