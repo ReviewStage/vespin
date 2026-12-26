@@ -1008,7 +1008,7 @@ function AddPress({
       : []),
   ];
 
-  const carried: MenuEntry[] = connectable.map(({ connection, name, detail }) => ({
+  const carried: MenuEntry[] = connectable.map(({ connection, name }) => ({
     key: connection.id,
     label: name,
     section: "From other workspaces",
@@ -1019,7 +1019,7 @@ function AddPress({
         </ReplayPrivate>
       </span>
     ),
-    detail: [connectionOrigin(connection), detail].filter((part) => part !== undefined).join(" · "),
+    markWords: connectionOrigin(connection),
     replayMasked: true,
     disabled: copying.copyingFrom !== undefined,
     onSelect: () => copying.copyOne(connection),

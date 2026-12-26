@@ -192,7 +192,7 @@ test("a connection chosen from Settings' Add menu is copied alone and keeps a ke
   expect(container.textContent).not.toContain("Add all");
 
   expect(container.textContent).not.toContain("Builds");
-  await chooseAdd(container, "Codex", "BuildsPPersonal · API key · …1234");
+  await chooseAdd(container, "Codex", "BuildsP");
   expect(sent).toEqual([
     expect.objectContaining({
       payload: expect.objectContaining({
@@ -813,7 +813,7 @@ test("a connected provider in Settings keeps its usage in view and holds other w
   await vi.waitFor(() =>
     expect(
       [...document.querySelectorAll("[role=menuitem]")].map((item) => item.textContent),
-    ).toEqual(["Claude plan", "API key", "Custom endpoint", "SparePPersonal · API key · …1234"]),
+    ).toEqual(["Claude plan", "API key", "Custom endpoint", "SpareP"]),
   );
   expect(
     [
@@ -821,7 +821,8 @@ test("a connected provider in Settings keeps its usage in view and holds other w
         '[role=group][aria-label="From other workspaces"] [role=menuitem]',
       ),
     ].map((item) => item.textContent),
-  ).toEqual(["SparePPersonal · API key · …1234"]);
+  ).toEqual(["SpareP"]);
+  expect(document.querySelector('[role=menuitem][aria-label="Spare, Personal"]')).not.toBeNull();
 });
 
 test("a refused key removal closes the question and shows its toast", async () => {
