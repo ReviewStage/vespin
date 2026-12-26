@@ -168,7 +168,7 @@ export function useAgentBox(id: string, agent: FollowedAgent | undefined): Agent
   const harness = pick.model === undefined ? undefined : providerOf(pick.model);
 
   const chip =
-    chosenModel === undefined || harness === undefined || openModels === undefined ? undefined : (
+    chosenModel === undefined || openModels === undefined ? undefined : (
       <MenuChip label={chosenModel} harness={harness} onOpen={openModels} testId={MODEL_CHIP_ID} />
     );
 

@@ -66,7 +66,7 @@ function TitleField({ words, onWords, onAdd, onClose, maxLength }: TitleFieldPro
 
     if (drawn === null) return;
     void drawn.focus().finally(() => setRefocusing(false));
-  }, [added]);
+  }, [added, field]);
 
   const submit = () => {
     const name = words.trim();

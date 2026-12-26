@@ -76,11 +76,11 @@ export function RecipientField(props: RecipientFieldProps) {
   useEffect(() => {
     if (!holding && heldPick.current) void field.current?.focus();
     heldPick.current = holding;
-  }, [holding]);
+  }, [holding, field]);
 
   useEffect(() => {
     if (autoFocus) void field.current?.focus();
-  }, [autoFocus]);
+  }, [autoFocus, field]);
 
   const onText = (next: string) => {
     if (!holds.current) onTyped(next);
