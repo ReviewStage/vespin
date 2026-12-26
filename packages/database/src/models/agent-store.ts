@@ -126,6 +126,7 @@ import {
   pendingSwitchSql,
   switchPendingSql,
 } from "./handed-switch.js";
+import { AGENT_HOME_BRANCH, AGENT_HOME_REPOSITORY } from "./home-repository.js";
 import { settleAgentInboxItems } from "./inbox-settle.js";
 import { openToEveryone } from "./manager-everyone-store.js";
 import { pickManagerFace } from "./manager-faces.js";
@@ -197,6 +198,16 @@ export function hasRepository<A extends { readonly repository: string | null }>(
   agent: A,
 ): agent is WithRepository<A> {
   return agent.repository !== null;
+}
+
+export type WithHomeRepository<A extends { readonly homeRepository: string | null }> = A & {
+  readonly homeRepository: string;
+};
+
+export function hasHomeRepository<A extends { readonly homeRepository: string | null }>(
+  agent: A,
+): agent is WithHomeRepository<A> {
+  return agent.homeRepository !== null;
 }
 
 export function worksAcrossWorkspace(agent: Pick<Agent, "kind" | "repository">): boolean {
@@ -301,6 +312,8 @@ const AGENT_COLUMNS = {
   descriptionSnapshot: agentTable.descriptionSnapshot,
   prompt: agentTable.prompt,
   repository: PRIMARY_REPOSITORY,
+  homeRepository: AGENT_HOME_REPOSITORY,
+  homeBranch: AGENT_HOME_BRANCH,
   branch: PRIMARY_HEAD_BRANCH,
   startBranch: PRIMARY_BASE_BRANCH,
   cwd: agentTable.cwd,
@@ -1611,7 +1624,7 @@ function agentNamed(query: string): SQL | undefined {
 
       return or(
         ilike(AGENT_SHOWN_NAME, pattern),
-        ilike(PRIMARY_REPOSITORY, pattern),
+        ilike(AGENT_HOME_REPOSITORY, pattern),
         and(eq(agentTable.kind, AGENT_KIND.MANAGER), ilike(agentTable.instructions, pattern)),
         ofTemplatesHolding(word),
         exists(
@@ -1763,7 +1776,7 @@ function ofWorkspace(request: typeof WorkspaceAgentsSchema.Type) {
     except === null ? undefined : ne(agentTable.id, except),
     repository === null
       ? undefined
-      : eq(sql`lower(${PRIMARY_REPOSITORY})`, repository.toLowerCase()),
+      : eq(sql`lower(${AGENT_HOME_REPOSITORY})`, repository.toLowerCase()),
   );
 }
 
@@ -1909,8 +1922,8 @@ export function pullRequestOfBranch(
 
 export const PULL_REQUEST_OF_AGENT_BRANCH = /* @__PURE__ */ pullRequestOfBranch(
   agentTable.id,
-  PRIMARY_REPOSITORY,
-  PRIMARY_HEAD_BRANCH,
+  AGENT_HOME_REPOSITORY,
+  AGENT_HOME_BRANCH,
 );
 
 const findAgentPublished = SqlSchema.findOneOption({

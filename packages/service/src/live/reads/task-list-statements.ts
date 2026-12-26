@@ -12,9 +12,9 @@ import {
 } from "@repo/database/models/agent-store";
 import { fromMessageReachedBy } from "@repo/database/models/from-message";
 import { HANDED_SWITCH_KEY } from "@repo/database/models/handed-switch";
+import { AGENT_HOME_REPOSITORY, TASK_HOME_REPOSITORY } from "@repo/database/models/home-repository";
 import { lastMessagedByReaderAt, lastSettledTurnAt } from "@repo/database/models/message-reads";
 import { agentWorksForSeenBy } from "@repo/database/models/origins";
-import { PRIMARY_REPOSITORY } from "@repo/database/models/primary-repository";
 import { taskMadeByRun } from "@repo/database/models/run-tasks";
 import { taskBlockedFor, taskBlockIdsFor } from "@repo/database/models/task-block-store";
 import { MANAGER_IS_PRIVATE, taskReadableBy } from "@repo/database/models/workspace-store";
@@ -155,7 +155,7 @@ export function tasksStatement(db: ScopedQueries, userId: string, narrowed?: SQL
         archivedAt: sql<null>`null::bigint`,
         workspaceId: task.organizationId,
         name: task.name,
-        repository: task.repository,
+        repository: TASK_HOME_REPOSITORY,
         ownerId: sql<string>`coalesce(${task.userId}, ${NO_TASK_OWNER})`,
         ownerName: outerJoined(user.name),
         assigneeId: task.assigneeId,
@@ -299,8 +299,9 @@ export function agentsStatement(
         managerRole: agentTable.managerRole,
         isPrivate: MANAGER_IS_PRIVATE,
         brief: AGENT_BRIEF_OF_ROW,
-        repository: PRIMARY_REPOSITORY,
+        repository: AGENT_HOME_REPOSITORY,
         repositories: REPOSITORIES_OF_AGENT,
+        cwd: agentTable.cwd,
         sandboxVcpus: SANDBOX_VCPUS_OF_AGENT,
         starterId: agentTable.userId,
         starterName: outerJoined(starter.name),

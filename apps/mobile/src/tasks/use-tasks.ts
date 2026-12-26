@@ -73,7 +73,6 @@ import {
   PRIORITY_FAILED_NOTE,
   RENAME_FAILED_NOTE,
   REPOSITORY_PIN_FAILED_NOTES,
-  repositoryChangeFailureNote,
   type StopAgentsWords,
   settleFailedNote,
   TASK_MARK,
@@ -120,7 +119,7 @@ import { useLiveFollow } from "../host/live-follow.js";
 import { useInboxWaiting } from "../inbox/inbox-groups.js";
 import { logRefused } from "../log-refused.js";
 import { type ListedMember, useListedMembers, useMemberPictures } from "../member-pictures.js";
-import { useMenuPhotos, useMenuRepositoryPictures } from "../menu-photos.js";
+import { useMenuPhotos } from "../menu-photos.js";
 import { registerShakeUndo } from "../shake-undo/shake-undo.js";
 import { useOnScreen } from "../use-on-screen.js";
 import { useWrite, WRITE_SUBJECT } from "../use-write.js";
@@ -146,7 +145,6 @@ import { useTreeView } from "./tree-view.js";
 import { useFollowWrite } from "./use-following.js";
 import { useHeldTasksNamed } from "./use-found-task.js";
 import { type TaskRelationWrites, useTaskRelationWrites } from "./use-relations.js";
-import { useWorkspaceRepositories } from "./use-start.js";
 
 const NO_TASK_IDS: readonly string[] = [];
 
@@ -274,9 +272,6 @@ export interface TaskPlacing {
   readonly sectionOf: (taskId: string) => string | undefined;
   readonly moveToSection: (taskId: string, sectionId: string | null) => void;
   readonly placeStarted: (taskId: string, sectionId: string) => void;
-  readonly repositories: readonly string[];
-  readonly repositoryPictureOf: (repository: string) => MenuPhotoFile | undefined;
-  readonly setRepository: (taskId: string, repository: string | null) => void;
   readonly renameSection: (section: TaskSection, title: string) => void;
   readonly deleteSection: (section: TaskSection) => void;
   readonly setSectionIcon: (section: TaskSection, icon: TaskSectionIcon | null) => void;
@@ -301,9 +296,6 @@ export function useTaskPlacing(workspaceId: string | undefined): TaskPlacing {
   const drawnPins = useDrawnRepositoryPins(readPins);
 
   const pinnedRepositories = useMemo(() => drawnPins.map((pin) => pin.repository), [drawnPins]);
-
-  const { listed } = useWorkspaceRepositories(workspaceId);
-  const repositoryPictureOf = useMenuRepositoryPictures(listed);
 
   const current = useRef(state);
   useEffect(() => {
@@ -403,25 +395,12 @@ export function useTaskPlacing(workspaceId: string | undefined): TaskPlacing {
       });
     };
 
-    const setRepository = (taskId: string, repository: string | null) => {
-      void write(() => acts[ACT_KIND.TASKS_SET_REPOSITORY]({ taskId, repository }), {
-        refused: (answer) =>
-          "failure" in answer ? repositoryChangeFailureNote(answer.failure) : undefined,
-        retry: true,
-        subject: { kind: WRITE_SUBJECT.TASK_REPOSITORY, id: taskId },
-        went: BUZZ.SUCCESS,
-      });
-    };
-
     return {
       sections: workspaceId === undefined ? [] : workspaceSections(state, workspaceId),
       sectionOf: (taskId: string) => sectionOfTask(state, taskId),
       moveToSection: (taskId: string, sectionId: string | null) =>
         move(taskId, sectionId, BUZZ.SUCCESS),
       placeStarted: (taskId: string, sectionId: string) => move(taskId, sectionId, undefined),
-      repositories: listed,
-      repositoryPictureOf,
-      setRepository,
       renameSection,
       deleteSection,
       setSectionIcon,
@@ -433,7 +412,7 @@ export function useTaskPlacing(workspaceId: string | undefined): TaskPlacing {
       pinnedRepositories,
       pinRepository,
     };
-  }, [acts, write, state, workspaceId, listed, repositoryPictureOf, pinnedRepositories]);
+  }, [acts, write, state, workspaceId, pinnedRepositories]);
 }
 
 export interface TasksListing {

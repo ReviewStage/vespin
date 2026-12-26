@@ -1,11 +1,12 @@
 import assert from "node:assert/strict";
-import { type ChildProcess, execFile, spawn } from "node:child_process";
+import { type ChildProcess, execFile, execFileSync, spawn } from "node:child_process";
 import { randomBytes } from "node:crypto";
-import { writeFileSync } from "node:fs";
+import { cpSync, mkdirSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { createServer as createHttpServer } from "node:http";
 import { type AddressInfo, createServer, type Server } from "node:net";
 import { join } from "node:path";
 import { it } from "@effect/vitest";
+import { MIRROR_FRAME, mirrorFrameSchema } from "@repo/features/sandbox-mirror-wire";
 import { TUNNEL_KIND } from "@repo/features/sandbox-tunnel-wire";
 import { temporaryDirectory } from "@repo/wire/testing";
 import { Effect, Predicate, Schema } from "effect";
@@ -63,7 +64,7 @@ const answers = async (port: number): Promise<void> => {
   assert.fail(`the tunnel bridge never answered on ${port}`);
 };
 
-const runningBridge = (t: TestContext) =>
+const runningBridge = (t: TestContext, root?: string) =>
   Effect.gen(function* () {
     const directory = yield* Effect.promise(() => temporaryDirectory(t, "tunnel-bridge-"));
     const script = join(directory, "tunnel-bridge.cjs");
@@ -75,7 +76,7 @@ const runningBridge = (t: TestContext) =>
         (): ChildProcess =>
           spawn(
             process.execPath,
-            [script, TUNNEL_BRIDGE.MODE.SERVE, String(port), directory, "fixture-mark"],
+            [script, TUNNEL_BRIDGE.MODE.SERVE, String(port), root ?? directory, "fixture-mark"],
             { stdio: "ignore" },
           ),
       ),
@@ -147,6 +148,95 @@ it.effect("the tunnel bridge carries a channel's bytes to the forwarded port and
       });
 
       assert.ok(echoed.equals(sent));
+    }),
+  ),
+);
+
+const readMirrored = Schema.decodeUnknownSync(
+  Schema.fromJsonString(Schema.toEncoded(mirrorFrameSchema)),
+);
+
+const mirrorSaid = (frame: string) =>
+  readMirrored(Buffer.from(readDataFrame(frame).data, "base64").toString("utf8"));
+
+function clonedRepository(origin: string, folder: string): void {
+  const git = (cwd: string, ...args: string[]) =>
+    execFileSync("git", ["-c", "user.name=Ada", "-c", "user.email=ada@example.com", ...args], {
+      cwd,
+      stdio: "ignore",
+    });
+
+  mkdirSync(origin, { recursive: true });
+  git(origin, "init", "--quiet", "--initial-branch=main");
+  writeFileSync(join(origin, "readme.md"), origin);
+  git(origin, "add", "readme.md");
+  git(origin, "commit", "--quiet", "-m", "First");
+  mkdirSync(join(folder, ".."), { recursive: true });
+  git(origin, "clone", "--quiet", origin, folder);
+}
+
+it.effect("a workspace's mirror tells each repository apart, one that lands later included", (t) =>
+  Effect.scoped(
+    Effect.gen(function* () {
+      const home = yield* Effect.promise(() => temporaryDirectory(t, "tunnel-bridge-workspace-"));
+      const root = join(home, "workspace");
+      clonedRepository(join(home, "origin-api"), join(root, "acme", "api"));
+      clonedRepository(join(home, "origin-web"), join(root, "acme", "web.copying"));
+      mkdirSync(join(root, "acme", "empty", ".git"), { recursive: true });
+      const bridge = yield* runningBridge(t, root);
+      const path = tunnelBridgePath({ kind: TUNNEL_KIND.MIRROR, workspace: true });
+      const { socket, said } = yield* opened(`ws://127.0.0.1:${bridge}${path}`);
+      const next = Effect.map(Effect.promise(said), mirrorSaid);
+
+      assert.equal(yield* Effect.promise(said), JSON.stringify({ bridge: "ready" }));
+      socket.send(JSON.stringify({ type: "open", channel: 0 }));
+
+      const told = [yield* next, yield* next, yield* next];
+      assert.deepEqual(
+        told.map((frame) => [frame.type, "repository" in frame ? frame.repository : undefined]),
+        [
+          [MIRROR_FRAME.HEADER, "acme/api"],
+          [MIRROR_FRAME.MANIFEST, "acme/api"],
+          [MIRROR_FRAME.WORKSPACE, undefined],
+        ],
+      );
+
+      const request = { type: MIRROR_FRAME.REQUEST, repository: "acme/api", paths: ["readme.md"] };
+      const data = Buffer.from(JSON.stringify(request)).toString("base64");
+      socket.send(JSON.stringify({ type: "data", channel: 0, data }));
+      const file = yield* next;
+      assert.ok(file.type === MIRROR_FRAME.FILE);
+      assert.equal(file.repository, "acme/api");
+      assert.equal(Buffer.from(file.bytes, "base64").toString("utf8"), join(home, "origin-api"));
+
+      renameSync(join(root, "acme", "web.copying"), join(root, "acme", "web"));
+      const landed = yield* next;
+      assert.ok(landed.type === MIRROR_FRAME.HEADER);
+      assert.equal(landed.repository, "acme/web");
+      assert.equal((yield* next).type, MIRROR_FRAME.MANIFEST);
+
+      clonedRepository(join(home, "origin-dot"), join(root, "acme", ".github"));
+      const dotted = yield* next;
+      assert.ok(dotted.type === MIRROR_FRAME.HEADER);
+      assert.equal(dotted.repository, "acme/.github");
+      assert.equal((yield* next).type, MIRROR_FRAME.MANIFEST);
+
+      clonedRepository(join(home, "origin-late"), join(home, "late"));
+      cpSync(join(home, "late", ".git"), join(root, "acme", "empty", ".git"), { recursive: true });
+      const filled = yield* next;
+      assert.ok(filled.type === MIRROR_FRAME.HEADER);
+      assert.equal(filled.repository, "acme/empty");
+      assert.equal((yield* next).type, MIRROR_FRAME.MANIFEST);
+
+      rmSync(join(root, "acme", "web"), { recursive: true });
+      yield* Effect.promise(() => new Promise((done) => setTimeout(done, 1_500)));
+      writeFileSync(join(root, "acme", "api", "after.md"), "still mirrored");
+      let after = yield* next;
+
+      while (after.type === MIRROR_FRAME.DELETE) after = yield* next;
+      assert.ok(after.type === MIRROR_FRAME.FILE);
+      assert.equal(after.repository, "acme/api");
+      assert.equal(after.path, "after.md");
     }),
   ),
 );

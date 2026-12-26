@@ -1469,7 +1469,6 @@ function taskCommandRows(
           },
         ]
       : []),
-    { item: PANEL_COMMAND.CHANGE_REPOSITORY, run: () => tasks.onChangeRepository(task.id) },
   ];
 
   return commands.map(({ item, run }) => {

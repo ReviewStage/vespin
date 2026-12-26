@@ -2482,7 +2482,10 @@ test("create_task makes a task in the caller's workspace for the member the agen
   );
 
   assert.ok(isRecord(bare.task), JSON.stringify(bare));
-  assert.equal(bare.task.repository, null);
+  assert.equal(bare.task.repository, "Acme/Relay");
+  const keep = { taskId: bare.task.id, repository: "Acme/Relay" };
+  assert.equal((await call(AGENT_TOOL.UPDATE_TASK, keep, "call-keep")).already, false);
+  assert.equal((await call(AGENT_TOOL.UPDATE_TASK, keep, "call-kept")).already, true);
   assert.deepEqual(
     await call(
       AGENT_TOOL.CREATE_TASK,
@@ -5532,6 +5535,24 @@ test("a Chief of Staff hands work to its member's private and shared Managers al
     status: ACTION_RESULT_STATUS.REJECTED,
     reason: MESSAGE_AGENT_REFUSAL.NO_AGENT,
   });
+});
+
+test("a Chief of Staff renames itself through update_agent and stays one, but never a teammate's", async () => {
+  const { workspaceId, agents, alice, caller } = await openSides();
+  const chief = await managerOn(alice, workspaceId, MANAGER_ROLE.CHIEF_OF_STAFF);
+  const theirs = await managerOn(agents.teammates.userId, workspaceId, MANAGER_ROLE.CHIEF_OF_STAFF);
+  const deputy = await caller(chief);
+  const agentId = await idOfAgent(chief);
+
+  const renamed = await deputy(AGENT_TOOL.UPDATE_AGENT, { agentId, title: "Friday" });
+  expect(renamed.status, JSON.stringify(renamed)).toBe(ACTION_RESULT_STATUS.ACCEPTED);
+
+  const after = Option.getOrThrow(await database.run(readAgent(alice, agentId)));
+  expect([after.title, after.managerRole]).toEqual(["Friday", MANAGER_ROLE.CHIEF_OF_STAFF]);
+
+  expect(
+    await deputy(AGENT_TOOL.UPDATE_AGENT, { agentId: await idOfAgent(theirs), title: "Taken" }),
+  ).toEqual({ status: ACTION_RESULT_STATUS.REJECTED, reason: AGENT_TOOL_REFUSAL.NO_AGENT });
 });
 
 test("list_tasks, read_task, read_page, and update_task's blocks never name a task its starter reached on their own GitHub token to an agent whose transcript every teammate reads, while an agent on it reads it and its repository's other tasks", async () => {

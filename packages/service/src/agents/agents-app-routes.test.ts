@@ -36,6 +36,7 @@ import {
   agentPageAnswerSchema,
   agentPartAnswerSchema,
   LOCAL_AGENT_REFUSAL,
+  MANAGER_ROLE,
   PART_CUT_FIELD,
   TRANSCRIPT_PARTS_QUERY,
   VOICE_SPEAKER,
@@ -704,6 +705,37 @@ it.layer(getTestDB())("the coding-agent routes", (it) => {
         expect(yield* said(hidden.id)).toBe(true);
         expect(yield* said(shared.id)).toBeUndefined();
         expect(yield* said(chief.id)).toBeUndefined();
+      }),
+  );
+
+  it.effect(
+    "a member renames their own Chief of Staff, which stays one, while a teammate can neither read nor rename it",
+    () =>
+      Effect.gen(function* () {
+        const { owner, other, task, ask } = yield* messagedAgent(fakeAgentSessions(), {
+          running: false,
+        });
+
+        yield* joinWorkspace(task.workspaceId, other);
+        const chief = yield* openChiefOfStaff(owner, task.workspaceId);
+
+        const renamed = (as: string, title: string) =>
+          ask(request(AGENT, as, { method: "PATCH", id: chief.id, body: { title } }));
+
+        const missing = refusal(HOSTED_HTTP_STATUS.NOT_FOUND, HOSTED_API_ERROR.NOT_FOUND);
+        const taken = yield* renamed(owner, "Friday");
+
+        assert.equal(taken.status, HOSTED_HTTP_STATUS.OK, JSON.stringify(taken.body));
+        assert.deepEqual(yield* renamed(other, "Taken"), missing);
+        assert.deepEqual(yield* ask(request(AGENT, other, { id: chief.id })), missing);
+
+        const { agent } = readAnswer(
+          agentPageAnswerSchema,
+          HOSTED_HTTP_STATUS.OK,
+          yield* ask(request(AGENT, owner, { id: chief.id })),
+        );
+
+        assert.deepEqual([agent.title, agent.managerRole], ["Friday", MANAGER_ROLE.CHIEF_OF_STAFF]);
       }),
   );
 

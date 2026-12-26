@@ -251,7 +251,7 @@ export interface AgentActions {
   readonly doors: AgentDoors;
   readonly subject: ShortcutSubject;
   readonly openInTab: (() => void) | undefined;
-  readonly rename: InlineRename | undefined;
+  readonly rename: InlineRename;
   readonly face: AgentFaceEdit | undefined;
   readonly dialog: React.JSX.Element;
 }
@@ -340,7 +340,6 @@ export function useAgentActions(
   const deletion = useAgentDelete(agent, agents, { shown, onDeleted });
   const manager = agent.kind === AGENT_KIND.MANAGER;
   const lasting = isChiefOfStaff(agent);
-  const renamable = !lasting;
   const deleting = lasting ? undefined : deletion.action;
 
   const archiving = lasting
@@ -352,7 +351,7 @@ export function useAgentActions(
   const settings = useManagerSettingsDialog(
     agent,
     agents,
-    { renamable, archive: archiving, archiving: archive.reading, deletion: deleting },
+    { archive: archiving, archiving: archive.reading, deletion: deleting },
     shown,
   );
 
@@ -367,6 +366,7 @@ export function useAgentActions(
   const listed = useTaskListRow(useTaskListCollections().agents, agent.id);
   const named = useAppStateSlice(selectCapability(HOST_CAPABILITY.REPOSITORY_FOLDERS)) === true;
   const repository = named ? listed?.repository : undefined;
+  const cwd = named ? listed?.cwd : undefined;
   const onThisMac = thisMac?.deviceId !== undefined && agent.mac?.deviceId === thisMac.deviceId;
 
   const terminal =
@@ -375,6 +375,7 @@ export function useAgentActions(
           openMacTerminal({
             agentId: agent.id,
             ...(repository != null && { repository }),
+            ...(cwd !== undefined && { cwd }),
           })
       : undefined;
 
@@ -403,7 +404,7 @@ export function useAgentActions(
     },
   };
 
-  const editsFace = manager && renamable && faceIn === FACE_IN.EDITOR;
+  const editsFace = manager && faceIn === FACE_IN.EDITOR;
 
   const face: AgentFaceEdit | undefined = editsFace
     ? {
@@ -422,7 +423,7 @@ export function useAgentActions(
   return {
     doors: {
       onCopy: copied(read),
-      onRename: renamable ? renamed.begin : undefined,
+      onRename: renamed.begin,
       changeFace: !manager
         ? undefined
         : editsFace
@@ -466,7 +467,7 @@ export function useAgentActions(
     },
     subject,
     openInTab,
-    rename: renamable ? renamed : undefined,
+    rename: renamed,
     face,
     dialog: (
       <>

@@ -4,7 +4,8 @@ export { FORWARD_PORT } from "@repo/wire/agent-ports";
 
 export const SANDBOX_TUNNEL = {
   PATH: "/api/terminal/tunnels",
-  QUERY: { AGENT: "agent", KIND: "kind", PORT: "port" },
+  QUERY: { AGENT: "agent", KIND: "kind", PORT: "port", WORKSPACE: "workspace" },
+  WORKSPACE: "1",
 } as const;
 
 export const TUNNEL_KIND = {
