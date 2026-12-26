@@ -47,8 +47,9 @@ node tools/bench/bench.ts \
 below, are the two Managers with a chat.
 
 A press that opens what the app holds must draw it in under 100 ms. `--budget`
-reads the `surface.open` measure the app takes, to the first frame that draws
-the newest rows, not to older ones shown while newer load:
+reads the `surface.open` measure the app takes. A transcript, chat or thread is
+timed to its newest rows; a task to the first copy drawn, though a kept one may
+still be refreshing:
 
 ```sh
 CHATS=':is([data-row-key^="d7d8fa7b"], [data-row-key^="81e2a425"]):not([data-current]) .ui-list-row-main'
