@@ -55,6 +55,7 @@ import {
   GITHUB_TRIGGER_EVENT,
 } from "@repo/features/automation-wire";
 import { DEVICE_CAPABILITY } from "@repo/features/device-agent-wire";
+import { GITHUB_ACCESS } from "@repo/features/github-repositories-wire";
 import { AGENT_DEFAULT_CHOICE, MODEL_PROVIDER } from "@repo/features/models-wire";
 import { SOCIAL_PROVIDER } from "@repo/features/sign-in-provider";
 import { TASK_LIST_READ } from "@repo/features/task-list-live";
@@ -2402,7 +2403,13 @@ it.layer(SUITE)("the GitHub App's webhook", (it) => {
           descriptionSnapshot: "# Extra repo\n",
           prompt: null,
           repository: RELAY_FULL_NAME,
-          extraRepositories: [{ repository: extraRepo.full_name, baseBranch: "main" }],
+          extraRepositories: [
+            {
+              repository: extraRepo.full_name,
+              baseBranch: "main",
+              githubAccess: GITHUB_ACCESS.APP,
+            },
+          ],
           runtime: CONVERSATION_RUNTIME.CLAUDE_CODE,
           payer: AGENT_PAYER.API_KEY,
         });
@@ -2411,7 +2418,13 @@ it.layer(SUITE)("the GitHub App's webhook", (it) => {
           assert.fail("the start made no extra agent"),
         ).agent;
 
-        yield* recordAgentRepositoryHead(owner, extraAgent.id, extraRepo.full_name, extraBranch);
+        yield* recordAgentRepositoryHead(
+          owner,
+          extraAgent.id,
+          extraRepo.full_name,
+          extraBranch,
+          GITHUB_ACCESS.APP,
+        );
         yield* sendRecorded(
           github,
           delivery("check_suite", checkSuitePayload(extraRepo, extraBranch, 501)),

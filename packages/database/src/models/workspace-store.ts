@@ -25,6 +25,7 @@ import {
   isNotNull,
   isNull,
   ne,
+  not,
   notExists,
   type SQL,
   type SQLWrapper,
@@ -44,6 +45,7 @@ import { findRowOption, findRows, type RowOf } from "../core/rows.js";
 import type { ScopedDatabase } from "../core/scoped-db.js";
 import { GITHUB_INSTALLATION_STATUS } from "../github-installation-vocabulary.js";
 import { agentTable } from "../schemas/agent.js";
+import { agentRepository } from "../schemas/agent-repository.js";
 import { invitation, member, organization, user } from "../schemas/auth.js";
 import { githubApprovalRequest } from "../schemas/github-approval-request.js";
 import { githubInstallation } from "../schemas/github-installation.js";
@@ -58,7 +60,7 @@ import { task } from "../schemas/task.js";
 import { taskPageVersion } from "../schemas/task-page.js";
 import { workspaceFormerSlug } from "../schemas/workspace-former-slug.js";
 import { INVITATION_STATUS } from "../storage-vocabulary.js";
-import { PRIMARY_REPOSITORY, primaryRepositoryOf } from "./primary-repository.js";
+import { PRIMARY_REPOSITORY } from "./primary-repository.js";
 import { SERVED_EXPERIMENT_ROWS } from "./workspace-experiment-store.js";
 import {
   PERSONAL_WORKSPACE_METADATA,
@@ -645,14 +647,8 @@ export function workspaceReachableBy(
   return memberOfWorkspace(userId, organizationId);
 }
 
-interface GitHubReachedColumns {
-  readonly access: SQLWrapper;
-  readonly owner: SQLWrapper;
-  readonly repository: SQLWrapper;
-}
-
-function seenThroughGitHub(userId: string, row: GitHubReachedColumns): SQL {
-  const readsRepository = exists(
+function readsOnToken(userId: string, repository: SQLWrapper): SQL {
+  return exists(
     queryBuilder
       .select({ one: githubRepositoryRead.userId })
       .from(githubRepositoryRead)
@@ -660,21 +656,36 @@ function seenThroughGitHub(userId: string, row: GitHubReachedColumns): SQL {
       .where(
         and(
           eq(githubRepositoryRead.userId, userId),
-          eq(githubRepositoryRead.repository, sql`lower(${row.repository})`),
+          eq(githubRepositoryRead.repository, sql`lower(${repository})`),
           eq(githubRepositoryRead.readable, true),
           eq(githubPersonalToken.status, GITHUB_TOKEN_STATUS.VERIFIED),
         ),
       ),
   );
+}
 
-  return sql`(${eq(row.access, GITHUB_ACCESS.APP)} or ${eq(row.owner, userId)} or ${readsRepository})`;
+export function everyTokenRepositoryOf(
+  agent: Pick<AgentReachColumns, "id">,
+  reaches: (repository: SQLWrapper) => SQL,
+): SQL {
+  return notExists(
+    queryBuilder
+      .select({ one: agentRepository.agentId })
+      .from(agentRepository)
+      .where(
+        and(
+          eq(agentRepository.agentId, agent.id),
+          eq(agentRepository.githubAccess, GITHUB_ACCESS.TOKEN),
+          not(reaches(agentRepository.repository)),
+        ),
+      ),
+  );
 }
 
 export interface AgentReachColumns {
   readonly id: SQLWrapper;
   readonly taskId: SQLWrapper;
   readonly kind: SQLWrapper;
-  readonly githubAccess: SQLWrapper;
   readonly userId: SQLWrapper;
   readonly organizationId: SQLWrapper;
   readonly managerRole: SQLWrapper;
@@ -682,11 +693,9 @@ export interface AgentReachColumns {
 }
 
 function agentSeenThroughGitHubBy(userId: string, agent: AgentReachColumns = agentTable): SQL {
-  return seenThroughGitHub(userId, {
-    access: agent.githubAccess,
-    owner: agent.userId,
-    repository: primaryRepositoryOf(agent),
-  });
+  const readsEach = everyTokenRepositoryOf(agent, (repository) => readsOnToken(userId, repository));
+
+  return sql`(${eq(agent.userId, userId)} or ${readsEach})`;
 }
 
 export function memberOfManager(userId: string | SQLWrapper, managerId: SQLWrapper): SQL {
@@ -808,11 +817,7 @@ function agentTaskReachedBy(userId: string): SQL {
 }
 
 function taskSeenBy(userId: string): SQL {
-  return seenThroughGitHub(userId, {
-    access: task.githubAccess,
-    owner: task.userId,
-    repository: task.repository,
-  });
+  return sql`(${eq(task.githubAccess, GITHUB_ACCESS.APP)} or ${eq(task.userId, userId)} or ${readsOnToken(userId, task.repository)})`;
 }
 
 function taskReachedThrough(userId: string, membership: SQL): SQL {

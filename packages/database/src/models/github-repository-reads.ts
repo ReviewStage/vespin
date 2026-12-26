@@ -22,7 +22,6 @@ import { member } from "../schemas/auth.js";
 import { githubPersonalToken } from "../schemas/github-personal-token.js";
 import { githubRepositoryRead } from "../schemas/github-repository-read.js";
 import { task } from "../schemas/task.js";
-import { JOINS_PRIMARY_REPOSITORY } from "./primary-repository.js";
 import type { TaskStoreEffect } from "./task-store.js";
 
 export interface RepositoryRead {
@@ -73,11 +72,11 @@ const findUnaskedAgentRepositories = findRows({
         .selectDistinct({ repository: sql<string>`lower(${agentRepository.repository})` })
         .from(member)
         .innerJoin(agentTable, eq(agentTable.organizationId, member.organizationId))
-        .innerJoin(agentRepository, JOINS_PRIMARY_REPOSITORY)
+        .innerJoin(agentRepository, eq(agentRepository.agentId, agentTable.id))
         .where(
           and(
             eq(member.userId, userId),
-            eq(agentTable.githubAccess, GITHUB_ACCESS.TOKEN),
+            eq(agentRepository.githubAccess, GITHUB_ACCESS.TOKEN),
             ne(agentTable.userId, userId),
             notExists(askedSince(userId, agentRepository.repository, since)),
           ),

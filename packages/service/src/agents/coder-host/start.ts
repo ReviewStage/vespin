@@ -18,6 +18,7 @@ import {
   type AgentStarted,
   createAgent,
   discardAgent,
+  type NewAgentRepository,
   readAgentByKey,
   readChosenIdHolder,
   readNewestAgentPlace,
@@ -80,7 +81,7 @@ import {
 } from "@repo/features/agent-wire";
 import { descriptionMarkdown } from "@repo/features/description-markdown";
 import type { DeviceVmsUnavailable } from "@repo/features/device-agent-wire";
-import type { GitHubAccess } from "@repo/features/github-repositories-wire";
+import { GITHUB_ACCESS, type GitHubAccess } from "@repo/features/github-repositories-wire";
 import { HARNESS_SPEC, harnessOfProvider } from "@repo/features/harness-spec";
 import type { ManagerFace } from "@repo/features/manager-face";
 import type { ManagerTemplate } from "@repo/features/manager-templates";
@@ -1062,7 +1063,7 @@ const extrasReached = Effect.fnUntraced(function* (
   landing: StartLanding,
   member: string | undefined,
 ): Effect.fn.Return<
-  readonly { readonly repository: string }[],
+  readonly NewAgentRepository[],
   HostedRefusal,
   DatabaseServices | HttpClient.HttpClient | GitHubApp
 > {
@@ -1079,7 +1080,10 @@ const extrasReached = Effect.fnUntraced(function* (
 
   if (Result.isFailure(set)) return yield* Effect.fail(HOSTED_REFUSAL.REPOSITORY_NOT_REACHABLE);
 
-  return set.success.slice(1).map((reached) => ({ repository: reached.fullName }));
+  return set.success.slice(1).map((reached) => ({
+    repository: reached.fullName,
+    githubAccess: GITHUB_ACCESS.APP,
+  }));
 });
 
 export const startAgent = /* @__PURE__ */ Effect.fn("web/startAgent")(function* (

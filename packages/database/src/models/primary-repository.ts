@@ -15,7 +15,7 @@ function ofPrimary(column: PgColumn, agent: AgentRow): SQL<string | null> {
   >`(select ${column} from ${agentRepository} where ${agentRepository.agentId} = ${agent.id} and ${agentRepository.position} = ${sql.raw(String(PRIMARY_POSITION))})`;
 }
 
-export function primaryRepositoryOf(agent: AgentRow): SQL<string | null> {
+function primaryRepositoryOf(agent: AgentRow): SQL<string | null> {
   return ofPrimary(agentRepository.repository, agent);
 }
 

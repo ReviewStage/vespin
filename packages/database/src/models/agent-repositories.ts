@@ -1,4 +1,5 @@
 import type { AgentRepository } from "@repo/features/agent-wire";
+import { GITHUB_ACCESS, type GitHubAccess } from "@repo/features/github-repositories-wire";
 import { sameRepository } from "@repo/wire";
 import { and, asc, eq, sql } from "drizzle-orm";
 import { Effect, Option, Schema } from "effect";
@@ -80,6 +81,11 @@ const HeadSchema = Schema.Struct({
   headBranch: Schema.String,
 });
 
+const NewHeadSchema = Schema.Struct({
+  ...HeadSchema.fields,
+  githubAccess: Schema.Literals(Object.values(GITHUB_ACCESS)),
+});
+
 const updateHead = SqlSchema.findAll({
   Request: HeadSchema,
   Result: Schema.Struct({ position: Schema.Int }),
@@ -99,14 +105,15 @@ const updateHead = SqlSchema.findAll({
 });
 
 const insertHead = SqlSchema.void({
-  Request: HeadSchema,
-  execute: ({ agentId, repository, headBranch }) =>
+  Request: NewHeadSchema,
+  execute: ({ agentId, repository, headBranch, githubAccess }) =>
     Database.use((db) =>
       db.insert(agentRepository).values({
         agentId,
         position: sql`(select coalesce(max(position), ${POSITION.OWN}::int) + 1 from agent_repository where agent_id = ${agentId})`,
         repository,
         headBranch,
+        githubAccess,
       }),
     ),
 });
@@ -116,6 +123,7 @@ export function recordAgentRepositoryHead(
   agentId: string,
   repository: string,
   headBranch: string,
+  githubAccess: GitHubAccess,
 ): AgentStoreEffect<void> {
   return Effect.flatMap(SqlClient.SqlClient, (client) =>
     client.withTransaction(
@@ -123,7 +131,9 @@ export function recordAgentRepositoryHead(
         if (Option.isNone(yield* lockReachableAgent({ userId, agentId }))) return;
         const head = { agentId, repository, headBranch };
 
-        if ((yield* updateHead(head)).length === 0) yield* insertHead(head);
+        if ((yield* updateHead(head)).length === 0) {
+          yield* insertHead({ ...head, githubAccess });
+        }
       }),
     ),
   );
