@@ -1,16 +1,13 @@
 import assert from "node:assert/strict";
-import { verify } from "node:crypto";
 import { it } from "@effect/vitest";
 import { getTestDB, openWorkspace } from "@repo/database/testing";
 import { GITHUB_ACCESS } from "@repo/features/github-repositories-wire";
 import { REPOSITORY_UNREACHED } from "@repo/features/repository-reach-wire";
 import { Effect, Option, Redacted, Result } from "effect";
-import { afterEach, beforeEach, expect, vi } from "vitest";
-import { AUTH_SECRET_ENVIRONMENT, GITHUB_APP_ENVIRONMENT } from "../auth/auth-deployment.js";
+import { expect } from "vitest";
 import {
   connectWorkspaceGitHub,
   fixtureGitHubApp,
-  GITHUB_APP_PUBLIC_KEY,
   GITHUB_APP_SETTINGS,
   GITHUB_APP_WITH_TOKENS,
   GITHUB_FIXTURE,
@@ -28,37 +25,6 @@ import {
 import { GitHubApp } from "./github-app.js";
 
 const { APP_ID } = GITHUB_FIXTURE;
-
-function readJwt(jwt: string) {
-  const [header, payload, signature] = jwt.split(".");
-  assert.ok(header && payload && signature);
-
-  const signed = verify(
-    "RSA-SHA256",
-    Buffer.from(`${header}.${payload}`),
-    GITHUB_APP_PUBLIC_KEY,
-    Buffer.from(signature, "base64url"),
-  );
-
-  return {
-    signed,
-    header: JSON.parse(Buffer.from(header, "base64url").toString()),
-    payload: JSON.parse(Buffer.from(payload, "base64url").toString()),
-  };
-}
-
-const ENVIRONMENT_NAMES = [
-  ...Object.values(GITHUB_APP_ENVIRONMENT),
-  AUTH_SECRET_ENVIRONMENT.SESSION_SECRET,
-];
-
-beforeEach(() => {
-  for (const name of ENVIRONMENT_NAMES) vi.stubEnv(name, undefined);
-});
-
-afterEach(() => {
-  vi.unstubAllEnvs();
-});
 
 const relayInstallation = (id: number): InstallationFixture => ({
   id,
@@ -127,10 +93,8 @@ it.layer(getTestDB())("a workspace's repositories through its installation", (it
           repositories: ["relay"],
           permissions: { contents: "read" },
         });
-        assert.equal(
-          readJwt((mint.headers.get("authorization") ?? "").slice("Bearer ".length)).payload.iss,
-          APP_ID,
-        );
+        const claims = (mint.headers.get("authorization") ?? "").split(".")[1] ?? "";
+        assert.equal(JSON.parse(Buffer.from(claims, "base64url").toString()).iss, APP_ID);
       }).pipe(Effect.provide(overNoGitHub(fixtureGitHubApp(GITHUB_APP_SETTINGS)))),
   );
 

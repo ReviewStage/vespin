@@ -99,12 +99,7 @@ const signInRoute = (userId: string) =>
 const standing = Effect.gen(function* () {
   const route = yield* previewRoute();
 
-  return (
-    userId: string,
-    agentId: string,
-    pageLoad = true,
-    name: PreviewName = { kind: PREVIEW_NAME_KIND.AGENT, agentId },
-  ) =>
+  return (userId: string, agentId: string, name: PreviewName) =>
     Effect.gen(function* () {
       const cookie = mintPreviewSession(
         SANDBOX,
@@ -118,7 +113,7 @@ const standing = Effect.gen(function* () {
         new Request(address, {
           headers: {
             cookie: `${PREVIEW_LINK.COOKIE}=${cookie}`,
-            ...(pageLoad && { "sec-fetch-mode": "navigate" }),
+            "sec-fetch-mode": "navigate",
           },
         }),
       );
@@ -145,8 +140,8 @@ it.layer(getTestDB())("a shared port's preview host", (it) => {
         const name = previewNameOf(workspace?.slug ?? "", task.number ?? 0, agentId);
         assert.equal(name.kind, PREVIEW_NAME_KIND.TASK);
 
-        const own = yield* visit(member, agentId, true, name);
-        const another = yield* visit(member, other, true, name);
+        const own = yield* visit(member, agentId, name);
+        const another = yield* visit(member, other, name);
 
         assert.equal(own.status, HOSTED_HTTP_STATUS.CONFLICT);
         assert.equal(another.status, HOSTED_HTTP_STATUS.FOUND);
