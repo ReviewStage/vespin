@@ -59,53 +59,52 @@ export function MessageBeside({
   );
 }
 
-export type MessageActionProps = {
-  label: string;
-  tooltip?: boolean | string;
-  card?: ReactNode;
-  pressed?: boolean | undefined;
-  disabled?: boolean | undefined;
-  onClick: () => void;
-  children: ReactNode;
-};
+export { MessageActions } from "@repo/ui";
 
-export function MessageAction({
-  label,
-  tooltip = false,
-  card,
-  pressed,
-  disabled,
-  onClick,
-  children,
-}: MessageActionProps): ReactNode {
-  const button = (
-    <IconButton
-      icon={children}
-      label={label}
-      size={BUTTON_SIZE.COMPACT}
-      pressed={pressed}
-      disabled={disabled}
-      focusableWhenDisabled={disabled}
-      onClick={onClick}
-    />
-  );
+export type MessageActionProps =
+  | {
+      label: string;
+      tooltip?: string | undefined;
+      pressed?: boolean | undefined;
+      disabled?: boolean | undefined;
+      onClick: () => void;
+      children: ReactNode;
+    }
+  | { render: ReactNode };
 
-  if (card !== undefined) {
-    return (
-      <HeldMessageAction>
-        <Tooltip label={label} card={card}>
-          {button}
-        </Tooltip>
-      </HeldMessageAction>
-    );
-  }
+export function MessageAction(props: MessageActionProps): ReactNode {
+  if ("render" in props) return <HeldMessageAction>{props.render}</HeldMessageAction>;
 
-  if (tooltip === false) return <HeldMessageAction>{button}</HeldMessageAction>;
+  const { label, tooltip = label, pressed, disabled, onClick, children } = props;
 
   return (
     <HeldMessageAction>
-      <Tooltip label={tooltip === true ? label : tooltip}>{button}</Tooltip>
+      <Tooltip label={tooltip}>
+        <IconButton
+          icon={children}
+          label={label}
+          size={BUTTON_SIZE.COMPACT}
+          pressed={pressed}
+          disabled={disabled}
+          focusableWhenDisabled={disabled}
+          onClick={onClick}
+        />
+      </Tooltip>
     </HeldMessageAction>
+  );
+}
+
+export type MessageToolbarProps = HTMLAttributes<HTMLDivElement>;
+
+export function MessageToolbar({ className, ...props }: MessageToolbarProps): ReactNode {
+  return (
+    <div
+      className={cn(
+        "mt-tight-gap flex w-full items-center justify-between gap-tight-gap *:min-w-0",
+        className,
+      )}
+      {...props}
+    />
   );
 }
 
