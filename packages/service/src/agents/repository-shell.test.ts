@@ -9,7 +9,7 @@ import {
   checkoutDiffEnv,
 } from "@repo/agent-runner/checkout-diff";
 import { temporaryDirectory } from "@repo/wire/testing";
-import { Effect, Exit, Redacted } from "effect";
+import { Effect, Exit } from "effect";
 import { expect } from "vitest";
 import { agentBootCheckout, cloneAgentRepository } from "./coder-host/checkout.js";
 import { REPOSITORY_SANDBOX_CONTRACT } from "./repository-sandbox-contract.js";
@@ -138,7 +138,7 @@ it.effect(
       yield* cloneRepository(
         localSandbox(root, env),
         { fullName: REPOSITORY, defaultBranch: "main", folder: "/workspace/repository" },
-        Redacted.make("token"),
+        [],
       );
 
       const checkout = join(root, "repository");
@@ -188,9 +188,8 @@ it.effect(
         {
           fullName: REPOSITORY,
           defaultBranch: "main",
-          bearer: { token: Redacted.make("token") },
-          access: { kind: "app" },
         },
+        [],
       );
 
       const checkout = join(root, "repository");
@@ -280,9 +279,8 @@ it.effect(
           {
             fullName: REPOSITORY,
             defaultBranch: "main",
-            bearer: { token: Redacted.make("token") },
-            access: { kind: "app" },
           },
+          [],
         ),
       );
 
@@ -305,7 +303,7 @@ it.effect(
       yield* cloneRepository(
         localSandbox(root, env),
         { fullName: REPOSITORY, defaultBranch: "main", folder: "/workspace/repository" },
-        Redacted.make("token"),
+        [],
       );
 
       const after = yield* Effect.promise(() => stat(checkout));

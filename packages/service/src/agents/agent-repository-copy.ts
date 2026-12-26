@@ -13,6 +13,7 @@ import { agentMember } from "../github/workspace-repository.js";
 import { afterResponse } from "../http/after-response.js";
 import { recordedSandboxName } from "./agent-sandbox-open.js";
 import { agentUserCommand } from "./agent-user-command.js";
+import { boxCredentials } from "./box-git-env.js";
 import { runsInCloudSandbox } from "./machine/in-sandbox.js";
 import {
   COPY_HELD,
@@ -30,6 +31,7 @@ import {
 } from "./repository-copies.js";
 import { copyFailedMarkOf, ownFolderOf } from "./repository-folder.js";
 import { inWorkspace, REPOSITORY_SANDBOX_CONTRACT } from "./repository-sandbox-contract.js";
+import type { BoxClaims } from "./sandbox-git-credential-token.js";
 import { sessionPlacedSandbox } from "./sandbox-placement.js";
 import { touchAgentSandbox } from "./sandbox-use.js";
 import { savedSetups } from "./worked-repositories.js";
@@ -208,16 +210,25 @@ const copiesNeverStarted = (agentId: string, userId: string, sessionId: string) 
     ),
   );
 
-const mintedFor = (workspaceId: string, repositories: readonly ConnectedRepository[]) =>
-  Effect.map(credentialsOf(workspaceId, repositories), ({ reached, unreached }) => ({
-    credentials: reached.map(({ token }) => ({
-      token: token.bearer.token,
-      fullName: token.repository.fullName,
-      access: token.access,
-    })),
-    reached,
-    unreached,
-  }));
+const mintedFor = (
+  claims: BoxClaims,
+  workspaceId: string,
+  repositories: readonly ConnectedRepository[],
+) =>
+  Effect.gen(function* () {
+    const { reached, unreached } = yield* credentialsOf(workspaceId, repositories);
+
+    const credentials = yield* boxCredentials(
+      claims,
+      reached.map(({ token }) => ({
+        token: token.bearer.token,
+        fullName: token.repository.fullName,
+        access: token.access,
+      })),
+    );
+
+    return { credentials, reached, unreached };
+  });
 
 const copyHeld = (sessionId: string) =>
   Effect.gen(function* () {
@@ -292,7 +303,11 @@ const copyStartedIn = Effect.fn("web/copyStartedIn")(function* (
     }),
   ];
 
-  const { credentials, reached, unreached } = yield* mintedFor(workspaceId, missing);
+  const { credentials, reached, unreached } = yield* mintedFor(
+    { session: sessionId, ...place },
+    workspaceId,
+    missing,
+  );
 
   const ownReached = reached.find(({ each }) => each === ownEntry);
 
@@ -419,7 +434,11 @@ export const agentCopyPolled = Effect.fn("web/agentCopyPolled")(function* (copy:
   const agent = due ? yield* readAgent(copy.userId, copy.agentId) : Option.none();
 
   const minted = Option.isSome(agent)
-    ? yield* mintedFor(agent.value.organizationId, copy.copies)
+    ? yield* mintedFor(
+        { session: copy.sessionId, ...place },
+        agent.value.organizationId,
+        copy.copies,
+      )
     : undefined;
 
   const renewed = minted !== undefined && minted.unreached.length === 0;

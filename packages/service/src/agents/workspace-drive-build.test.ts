@@ -59,6 +59,7 @@ import {
   type InstallationFixture,
   openGithubUser,
 } from "../testing/github-app-fake.js";
+import { LOCAL_AGENT_ENVIRONMENT } from "../testing/local-agent.js";
 import { AgentImage, type AgentSnapshotSource } from "./coder-host/agent-image.js";
 import { seedStanding } from "./workspace-drive.js";
 import {
@@ -78,7 +79,7 @@ const RELAY = "acme/relay";
 
 const MONOLITH = "acme/monolith";
 
-const IMAGE = Layer.succeed(AgentImage, fixtureAgentImage());
+const IMAGE = Layer.merge(Layer.succeed(AgentImage, fixtureAgentImage()), LOCAL_AGENT_ENVIRONMENT);
 
 const PRODUCTION_HOME = { provider: MEMORY_PROVIDER, namespace: "" };
 
@@ -125,11 +126,14 @@ function baseOf(vcpus: number | undefined): AgentSnapshotSource {
   return { snapshotId };
 }
 
-const SIZED_IMAGE = Layer.succeed(AgentImage, {
-  ...fixtureAgentImage(),
-  base: (vcpus) => Effect.succeed(baseOf(vcpus)),
-  fromBase: (vcpus) => (create) => create(baseOf(vcpus)),
-});
+const SIZED_IMAGE = Layer.merge(
+  Layer.succeed(AgentImage, {
+    ...fixtureAgentImage(),
+    base: (vcpus) => Effect.succeed(baseOf(vcpus)),
+    fromBase: (vcpus) => (create) => create(baseOf(vcpus)),
+  }),
+  LOCAL_AGENT_ENVIRONMENT,
+);
 
 const CLEAR_REFUSED = { UNELEVATED: "unelevated", ALWAYS: "always" } as const;
 
