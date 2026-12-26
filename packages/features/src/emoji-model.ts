@@ -47,7 +47,6 @@ const UNICODE_CATEGORY = new Map<string, EmojiCategory>([
 ]);
 
 export const EMOJI_SKIN_TONE = {
-  DEFAULT: "default",
   LIGHT: "light",
   MEDIUM_LIGHT: "medium-light",
   MEDIUM: "medium",
@@ -57,22 +56,20 @@ export const EMOJI_SKIN_TONE = {
 
 export type EmojiSkinTone = (typeof EMOJI_SKIN_TONE)[keyof typeof EMOJI_SKIN_TONE];
 
-export interface EmojiSkinToneChoice {
-  readonly tone: EmojiSkinTone;
+const SKIN_TONE_NAME = {
+  [EMOJI_SKIN_TONE.LIGHT]: "Light skin tone",
+  [EMOJI_SKIN_TONE.MEDIUM_LIGHT]: "Medium-light skin tone",
+  [EMOJI_SKIN_TONE.MEDIUM]: "Medium skin tone",
+  [EMOJI_SKIN_TONE.MEDIUM_DARK]: "Medium-dark skin tone",
+  [EMOJI_SKIN_TONE.DARK]: "Dark skin tone",
+} as const satisfies Record<EmojiSkinTone, string>;
+
+export interface EmojiVariant {
+  readonly emoji: string;
   readonly name: string;
-  readonly hand: string;
 }
 
-export const EMOJI_SKIN_TONES: readonly EmojiSkinToneChoice[] = [
-  { tone: EMOJI_SKIN_TONE.DEFAULT, name: "Default skin tone", hand: "✋" },
-  { tone: EMOJI_SKIN_TONE.LIGHT, name: "Light skin tone", hand: "✋🏻" },
-  { tone: EMOJI_SKIN_TONE.MEDIUM_LIGHT, name: "Medium-light skin tone", hand: "✋🏼" },
-  { tone: EMOJI_SKIN_TONE.MEDIUM, name: "Medium skin tone", hand: "✋🏽" },
-  { tone: EMOJI_SKIN_TONE.MEDIUM_DARK, name: "Medium-dark skin tone", hand: "✋🏾" },
-  { tone: EMOJI_SKIN_TONE.DARK, name: "Dark skin tone", hand: "✋🏿" },
-];
-
-export type EmojiTones = Readonly<Record<Exclude<EmojiSkinTone, "default">, string>>;
+export type EmojiTones = Readonly<Record<EmojiSkinTone, string>>;
 
 export interface EmojiDataEmoji {
   readonly emoji: string;
@@ -168,36 +165,26 @@ export function emojiGroups(groups: readonly EmojiDataGroup[]): EmojiGroup[] {
   return drawn;
 }
 
-function tonedChoice(choice: EmojiChoice, tone: EmojiSkinTone): string {
-  return tone === EMOJI_SKIN_TONE.DEFAULT ? choice.emoji : (choice.tones?.[tone] ?? choice.emoji);
+export function emojiVariants({
+  emoji,
+  tones,
+}: Pick<EmojiChoice, "emoji" | "tones">): EmojiVariant[] {
+  if (tones === undefined) return [];
+
+  return [
+    { emoji, name: "Default skin tone" },
+    ...Object.values(EMOJI_SKIN_TONE).map((tone) => ({
+      emoji: tones[tone],
+      name: SKIN_TONE_NAME[tone],
+    })),
+  ];
 }
 
-export function tonedEmojiGroups(
-  groups: readonly EmojiGroup[],
-  tone: EmojiSkinTone,
-): readonly EmojiGroup[] {
-  if (tone === EMOJI_SKIN_TONE.DEFAULT) return groups;
-
-  return groups.map((group) => ({
-    ...group,
-    emojis: group.emojis.map((one) => ({ ...one, emoji: tonedChoice(one, tone) })),
-  }));
-}
-
-export function retonedEmoji(
-  groups: readonly EmojiGroup[],
-  emoji: string,
-  tone: EmojiSkinTone,
-): string {
-  for (const choice of groups.flatMap((group) => group.emojis)) {
-    if (choice.tones === undefined) continue;
-
-    if (choice.emoji === emoji || Object.values(choice.tones).includes(emoji)) {
-      return tonedChoice(choice, tone);
-    }
-  }
-
-  return emoji;
+export function wearsEmoji(
+  choice: Pick<EmojiChoice, "emoji" | "tones">,
+  worn: string | undefined,
+): worn is string {
+  return choice.emoji === worn || emojiVariants(choice).some((one) => one.emoji === worn);
 }
 
 export function findEmoji(groups: readonly EmojiGroup[], query: string): readonly EmojiChoice[] {

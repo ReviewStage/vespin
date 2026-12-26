@@ -1,5 +1,11 @@
-import type { EmojiGroup } from "@repo/features/emoji-model";
-import { findEmoji } from "@repo/features/emoji-model";
+import {
+  type EmojiChoice,
+  type EmojiGroup,
+  type EmojiVariant,
+  emojiVariants,
+  findEmoji,
+  wearsEmoji,
+} from "@repo/features/emoji-model";
 import { emojiPresentation, emojiSchema } from "@repo/features/emoji-wire";
 import {
   glyphManagerFace,
@@ -74,6 +80,7 @@ export type FaceCell = {
   readonly face: ManagerFace;
   readonly disc: boolean;
   readonly picked: boolean;
+  readonly variants?: readonly EmojiVariant[] | undefined;
 };
 
 export type FaceGroup = {
@@ -153,10 +160,16 @@ function characterCell(character: ManagerFaceCharacter, state: FacePickerState):
   return cell({ character, color: state.color }, state.standing, false);
 }
 
-function emojiCell(emoji: string, state: FacePickerState): FaceCell {
-  const face = emojiFace(emoji, state.color, state.standing);
+function emojiCell(one: Pick<EmojiChoice, "emoji" | "tones">, state: FacePickerState): FaceCell {
+  const standing = state.standing?.emoji;
+  const worn = standing === undefined ? undefined : emojiPresentation(standing);
+  const face = emojiFace(wearsEmoji(one, worn) ? worn : one.emoji, state.color, state.standing);
 
-  return cell(face, state.standing, sameLook(state.standing, face));
+  return {
+    ...cell(face, state.standing, sameLook(state.standing, face)),
+    key: one.emoji,
+    variants: emojiVariants(one),
+  };
 }
 
 function glyphCell(glyph: string, state: FacePickerState): FaceCell {
@@ -172,11 +185,16 @@ function charactersFound(tokens: readonly string[]): readonly ManagerFaceCharact
 function foundGroups(state: FacePickerState): readonly FaceGroup[] {
   const tokens = searchTokens(state.query);
   const typed = state.query.trim();
-  const typedOne = isEmoji(typed) ? [typed] : [];
 
-  const named = findEmoji(state.emoji ?? [], state.query)
-    .map((one) => one.emoji)
-    .filter((one) => emojiPresentation(one) !== emojiPresentation(typed));
+  const listed = (state.emoji ?? [])
+    .flatMap((group) => group.emojis)
+    .find((one) => one.emoji === emojiPresentation(typed));
+
+  const typedOne = isEmoji(typed) ? [listed ?? { emoji: typed }] : [];
+
+  const named = findEmoji(state.emoji ?? [], state.query).filter(
+    (one) => emojiPresentation(one.emoji) !== emojiPresentation(typed),
+  );
 
   const characters = charactersFound(tokens).map((one) => characterCell(one, state));
   const icons = findGlyphs(state.glyphs, state.query).map((one) => glyphCell(one.glyph, state));
@@ -225,7 +243,7 @@ export function faceGroups(state: FacePickerState): readonly FaceGroup[] {
     const categories = (state.emoji ?? []).map((group) => ({
       key: group.name,
       name: group.name,
-      cells: group.emojis.map((one) => emojiCell(one.emoji, state)),
+      cells: group.emojis.map((one) => emojiCell(one, state)),
     }));
 
     return [
@@ -267,6 +285,10 @@ export function openingFace(standing: ManagerFace | undefined): ManagerFace {
   if (standing === undefined) return { character: MANAGER_FACE_CHARACTER.GHOST, color };
 
   return { ...standing, color };
+}
+
+export function withFaceEmoji(face: ManagerFace, emoji: string): ManagerFace {
+  return { ...face, emoji };
 }
 
 export function withFaceColor(face: ManagerFace, color: ManagerFaceColor): ManagerFace {

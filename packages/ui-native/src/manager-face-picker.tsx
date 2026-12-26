@@ -6,9 +6,9 @@ import {
   HStack,
   Image,
   LazyVStack,
-  Menu,
   NavigationStack,
   Picker,
+  Popover,
   Spacer,
   Button as SwiftUIButton,
   TextField,
@@ -25,7 +25,6 @@ import {
   accessibilityHidden,
   accessibilityIdentifier,
   accessibilityLabel,
-  accessibilityValue,
   autocorrectionDisabled,
   background,
   buttonStyle,
@@ -34,8 +33,6 @@ import {
   frame,
   labelsHidden,
   lineLimit,
-  menuIndicator,
-  menuStyle,
   navigationBarTitleDisplayMode,
   navigationTitle,
   opacity,
@@ -53,13 +50,6 @@ import {
   textInputAutocapitalization,
   tint,
 } from "@expo/ui/swift-ui/modifiers";
-import {
-  EMOJI_SKIN_TONES,
-  type EmojiGroup,
-  type EmojiSkinTone,
-  retonedEmoji,
-  tonedEmojiGroups,
-} from "@repo/features/emoji-model";
 import { emojiPresentation } from "@repo/features/emoji-wire";
 import {
   MANAGER_FACE_CHARACTER,
@@ -103,6 +93,7 @@ import {
   openingTab,
   swatchRows,
   withFaceColor,
+  withFaceEmoji,
 } from "./manager-face-picker-model.js";
 import { MANAGER_FACE_SEAT, ManagerFace as ManagerFaceMark } from "./marks.js";
 import { replayPrivate } from "./replay-private.js";
@@ -145,7 +136,6 @@ const WORDS = {
   SEARCH: "Search characters, icons, emoji",
   CLEAR_SEARCH: "Clear search",
   TABS: "Faces",
-  SKIN_TONE: "Skin tone",
   CANCEL: "Cancel",
   DONE: "Done",
   NONE: "No faces match.",
@@ -155,7 +145,6 @@ const WORDS = {
 const TEST_ID = {
   SEARCH_FIELD: "manager-face-search",
   SEARCH_CLEAR: "manager-face-search-clear",
-  SKIN_TONE: "manager-face-skin-tone",
   CANCEL: "manager-face-cancel",
   SAVE: "manager-face-save",
 } as const;
@@ -170,15 +159,9 @@ type GridRow = { readonly group: string } & (
   | { readonly kind: typeof GRID_ROW.CHOICES; readonly cells: readonly FaceCell[] }
 );
 
-export type ManagerFaceSkinTone = {
-  readonly value: EmojiSkinTone;
-  readonly choose: (tone: EmojiSkinTone) => void;
-};
-
 export type ManagerFaceSheetProps = {
   readonly face: ManagerFace | undefined;
   readonly recent: readonly ManagerFace[];
-  readonly skinTone: ManagerFaceSkinTone;
   readonly presented: boolean;
   readonly onDismiss: () => void;
   readonly onPick: (face: ManagerFace) => void;
@@ -440,55 +423,6 @@ function SearchBar({
   );
 }
 
-function SkinToneMenu({
-  tone,
-  onTone,
-}: {
-  readonly tone: EmojiSkinTone;
-  readonly onTone: (tone: EmojiSkinTone) => void;
-}) {
-  const side = useScaledSize(CHOICE_SIDE);
-  const chosen = EMOJI_SKIN_TONES.find((each) => each.tone === tone);
-
-  const picker = useHeldSelection<string>(tone, (picked) => {
-    const next = EMOJI_SKIN_TONES.find((each) => each.tone === picked)?.tone;
-
-    if (next !== undefined) onTone(next);
-  });
-
-  return (
-    <Menu
-      label={
-        <Text
-          modifiers={[
-            font({ size: side * BARE_EMOJI_SCALE }),
-            fixedSize(),
-            frame({ minWidth: PRESS_SIZE, minHeight: PRESS_SIZE }),
-          ]}
-        >
-          {chosen?.hand ?? ""}
-        </Text>
-      }
-      modifiers={[
-        menuStyle("button"),
-        buttonStyle("plain"),
-        menuIndicator("hidden"),
-        accessibilityLabel(WORDS.SKIN_TONE),
-        accessibilityValue(chosen?.name ?? ""),
-        accessibilityIdentifier(TEST_ID.SKIN_TONE),
-      ]}
-    >
-      <Picker<string> label={WORDS.SKIN_TONE} {...picker} modifiers={[pickerStyle("inline")]}>
-        {EMOJI_SKIN_TONES.map((each) => (
-          <Text key={each.tone} modifiers={[tag(each.tone)]}>
-            {`${each.hand} ${each.name}`}
-          </Text>
-        ))}
-      </Picker>
-    </Menu>
-  );
-}
-
 function FaceChoiceGraphic({
   cell,
   side,
@@ -548,22 +482,98 @@ function FaceChoiceGraphic({
   );
 }
 
+function FaceChoiceMark({
+  cell,
+  side,
+  dark,
+  ring,
+  text,
+}: {
+  readonly cell: FaceCell;
+  readonly side: number;
+  readonly dark: boolean;
+  readonly ring: string;
+  readonly text: string;
+}) {
+  const ringed = side + RINGED_ROOM;
+
+  return (
+    <ZStack
+      modifiers={[
+        frame({ width: ringed, height: ringed }),
+        strokeBorder({
+          content: cell.picked ? ring : CLEAR,
+          // oxlint-disable-next-line anti-slop/no-shape-in-symbol-names -- @expo/ui names this parameter `shape`.
+          shape: "circle",
+          style: { lineWidth: RING_WIDTH },
+        }),
+      ]}
+    >
+      <FaceChoiceGraphic cell={cell} side={side} dark={dark} text={text} />
+    </ZStack>
+  );
+}
+
+function SkinToneChoices({
+  cell,
+  onChoose,
+}: {
+  readonly cell: FaceCell;
+  readonly onChoose: (emoji: string) => void;
+}) {
+  const colors = useColors();
+  const dark = useColorScheme() === "dark";
+  const side = useScaledSize(CHOICE_SIDE);
+
+  return (
+    <HStack spacing={0} modifiers={[padding({ all: SPACE.S2 })]}>
+      {cell.variants?.map((one) => {
+        const picked = cell.picked && one.emoji === cell.face.emoji;
+
+        return (
+          <SwiftUIButton
+            key={one.emoji}
+            onPress={() => onChoose(one.emoji)}
+            modifiers={[
+              buttonStyle("plain"),
+              accessibilityLabel(one.name),
+              ...(picked ? [accessibilityAddTraits(["isSelected"])] : []),
+            ]}
+          >
+            <FaceChoiceMark
+              cell={{ ...cell, face: withFaceEmoji(cell.face, one.emoji), disc: false, picked }}
+              side={side}
+              dark={dark}
+              ring={colors.ACCENT}
+              text={colors.TEXT}
+            />
+          </SwiftUIButton>
+        );
+      })}
+    </HStack>
+  );
+}
+
 const FaceChoiceCell = memo(function FaceChoiceCell({
   cell,
   onSelect,
 }: {
   readonly cell: FaceCell;
-  readonly onSelect: (cell: FaceCell) => void;
+  readonly onSelect: (face: ManagerFace) => void;
 }) {
   const colors = useColors();
   const dark = useColorScheme() === "dark";
   const side = useScaledSize(CHOICE_SIDE);
-  const ringed = side + RINGED_ROOM;
   const label = cell.picked ? managerFaceName(cell.face) : cell.label;
+  const [choosing, setChoosing] = useState(false);
+  const toned = cell.variants !== undefined && cell.variants.length > 0;
 
-  return (
+  const button = (
     <SwiftUIButton
-      onPress={() => onSelect(cell)}
+      onPress={() => {
+        if (toned) setChoosing(true);
+        else onSelect(cell.face);
+      }}
       modifiers={[
         buttonStyle("plain"),
         frame({ maxWidth: Number.POSITIVE_INFINITY }),
@@ -571,20 +581,27 @@ const FaceChoiceCell = memo(function FaceChoiceCell({
         ...(cell.picked ? [accessibilityAddTraits(["isSelected"])] : []),
       ]}
     >
-      <ZStack
-        modifiers={[
-          frame({ width: ringed, height: ringed }),
-          strokeBorder({
-            content: cell.picked ? colors.ACCENT : CLEAR,
-            // oxlint-disable-next-line anti-slop/no-shape-in-symbol-names -- @expo/ui names this parameter `shape`.
-            shape: "circle",
-            style: { lineWidth: RING_WIDTH },
-          }),
-        ]}
-      >
-        <FaceChoiceGraphic cell={cell} side={side} dark={dark} text={colors.TEXT} />
-      </ZStack>
+      <FaceChoiceMark cell={cell} side={side} dark={dark} ring={colors.ACCENT} text={colors.TEXT} />
     </SwiftUIButton>
+  );
+
+  if (!toned) return button;
+
+  return (
+    <Popover isPresented={choosing} onIsPresentedChange={setChoosing}>
+      <Popover.Trigger>{button}</Popover.Trigger>
+      <Popover.Content>
+        {choosing ? (
+          <SkinToneChoices
+            cell={cell}
+            onChoose={(emoji) => {
+              setChoosing(false);
+              onSelect(withFaceEmoji(cell.face, emoji));
+            }}
+          />
+        ) : null}
+      </Popover.Content>
+    </Popover>
   );
 });
 
@@ -595,7 +612,7 @@ function GridRowItem({
 }: {
   readonly row: GridRow;
   readonly columns: number;
-  readonly onSelect: (cell: FaceCell) => void;
+  readonly onSelect: (face: ManagerFace) => void;
 }) {
   if (row.kind === GRID_ROW.NAME) return <GridGroupHeading top={SPACE.S3} name={row.name} />;
 
@@ -663,7 +680,6 @@ export type ManagerFaceDraft = {
 export function useManagerFaceDraft({
   face,
   recent,
-  skinTone,
   presented,
   onDismiss,
   onPick,
@@ -697,13 +713,6 @@ export function useManagerFaceDraft({
   const searching = query.trim() !== "";
   const emoji = useEmoji(presented && (searching || tab === FACE_TAB.EMOJI));
 
-  const tone = skinTone.value;
-
-  const toned = useMemo(
-    () => (emoji === undefined ? undefined : tonedEmojiGroups(emoji, tone)),
-    [emoji, tone],
-  );
-
   const groups = useMemo(
     () =>
       faceGroups({
@@ -713,9 +722,9 @@ export function useManagerFaceDraft({
         recent,
         standing: draftFace,
         glyphs: readGlyphs(),
-        emoji: toned,
+        emoji,
       }),
-    [tab, query, color, recent, draftFace, toned],
+    [tab, query, color, recent, draftFace, emoji],
   );
 
   const rowSide = useScaledSize(CHOICE_SIDE) + RINGED_ROOM;
@@ -728,20 +737,10 @@ export function useManagerFaceDraft({
     setDraftFace((current) => withFaceColor(current, nextColor));
   }, []);
 
-  const handleChooseTone = (loaded: readonly EmojiGroup[], next: EmojiSkinTone) => {
+  const handleSelectCell = useCallback((picked: ManagerFace) => {
     buzz(BUZZ.SELECTION);
-    skinTone.choose(next);
-    setDraftFace((current) =>
-      current.emoji === undefined
-        ? current
-        : { ...current, emoji: retonedEmoji(loaded, emojiPresentation(current.emoji), next) },
-    );
-  };
-
-  const handleSelectCell = useCallback((cell: FaceCell) => {
-    buzz(BUZZ.SELECTION);
-    setDraftFace(cell.face);
-    setColor(openingColor(cell.face));
+    setDraftFace(picked);
+    setColor(openingColor(picked));
   }, []);
 
   const drawRow = useCallback(
@@ -801,12 +800,7 @@ export function useManagerFaceDraft({
             ),
           ]}
         >
-          <HStack spacing={SPACE.S2}>
-            <SearchBar key={session} query={query} onQuery={setQuery} />
-            {emoji !== undefined && (searching || tab === FACE_TAB.EMOJI) ? (
-              <SkinToneMenu tone={tone} onTone={(next) => handleChooseTone(emoji, next)} />
-            ) : null}
-          </HStack>
+          <SearchBar key={session} query={query} onQuery={setQuery} />
           {searching ? null : <TabSwitcher tab={tab} onTab={setTab} />}
           {groups.length === 0 ? (
             <Text

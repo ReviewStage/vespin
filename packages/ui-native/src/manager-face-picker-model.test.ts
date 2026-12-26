@@ -1,9 +1,4 @@
-import {
-  EMOJI_SKIN_TONE,
-  type EmojiGroup,
-  emojiGroups,
-  tonedEmojiGroups,
-} from "@repo/features/emoji-model";
+import { type EmojiGroup, emojiGroups } from "@repo/features/emoji-model";
 import {
   MANAGER_FACE_CHARACTER,
   MANAGER_FACE_COLOR,
@@ -186,25 +181,21 @@ describe("manager-face-picker-model", () => {
     expect(groups[1]?.name).toBe("Smileys & People");
   });
 
-  it("rings a skin-toned face among emoji in its tone", () => {
-    const hands = emojiGroups([
+  it("offers a hand's skin tones and rings it in the tone the face wears", () => {
+    const tones = {
+      light: "👋🏻",
+      "medium-light": "👋🏼",
+      medium: "👋🏽",
+      "medium-dark": "👋🏾",
+      dark: "👋🏿",
+    };
+
+    const emoji = emojiGroups([
       {
         name: "People & Body",
         emojis: [
-          {
-            emoji: "👋",
-            name: "waving hand",
-            version: 1,
-            keywords: [],
-            shortcodes: ["wave"],
-            tones: {
-              light: "👋🏻",
-              "medium-light": "👋🏼",
-              medium: "👋🏽",
-              "medium-dark": "👋🏾",
-              dark: "👋🏿",
-            },
-          },
+          { emoji: "👋", name: "waving hand", version: 1, keywords: [], shortcodes: [], tones },
+          { emoji: "🧠", name: "brain", version: 5, keywords: [], shortcodes: [] },
         ],
       },
     ]);
@@ -220,10 +211,17 @@ describe("manager-face-picker-model", () => {
         emoji: "👋🏽",
       },
       glyphs: [],
-      emoji: tonedEmojiGroups(hands, EMOJI_SKIN_TONE.MEDIUM),
+      emoji,
     });
 
-    expect(group?.cells).toMatchObject([{ face: { emoji: "👋🏽" }, picked: true }]);
+    expect(group?.cells).toMatchObject([
+      { key: "👋", face: { emoji: "👋🏽" }, picked: true },
+      { key: "🧠", face: { emoji: "🧠" }, picked: false, variants: [] },
+    ]);
+    expect(group?.cells[0]?.variants?.map((one) => one.emoji)).toEqual([
+      "👋",
+      ...Object.values(tones),
+    ]);
   });
 
   it("normalizes opening face and updates color live", () => {

@@ -3,7 +3,6 @@ import { VIEW_CHOICE_BOUNDS, VIEW_CHOICE_KEY, type ViewChoiceKey } from "@repo/w
 import { Option, Schema } from "effect";
 import { AUTOMATIONS_ORDER } from "./automation-list-model.js";
 import { AUTOMATION_LIST_GROUP } from "./automation-wire.js";
-import { EMOJI_SKIN_TONE } from "./emoji-model.js";
 import { INBOX_RUNS, INBOX_SHOW, INBOX_WHOSE } from "./inbox-list-model.js";
 import { managerFaceSchema } from "./manager-face.js";
 import { mergeMethodSchema } from "./pull-request-write-wire.js";
@@ -291,11 +290,6 @@ export const VIEW_CHOICE = {
     VIEW_CHOICE_KEY.RECENT_MANAGER_FACES,
     VIEW_CHOICE_SCOPE.ACCOUNT,
     listOf(managerFaceSchema, VIEW_CHOICE_LIST_BOUNDS.RECENT),
-  ),
-  [VIEW_CHOICE_KEY.EMOJI_SKIN_TONE]: viewChoice(
-    VIEW_CHOICE_KEY.EMOJI_SKIN_TONE,
-    VIEW_CHOICE_SCOPE.ACCOUNT,
-    Schema.Literals(Object.values(EMOJI_SKIN_TONE)),
   ),
 } as const satisfies { readonly [Key in ViewChoiceKey]: ViewChoice<ViewChoiceSchema> };
 

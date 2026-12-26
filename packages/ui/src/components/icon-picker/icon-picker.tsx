@@ -52,11 +52,6 @@ const BAND_INSET = {
   [ICON_PICKER_HEIGHT.HUG]: "[&>.ui-icon-picker-categories]:px-0",
 } as const satisfies Record<IconPickerHeight, string>;
 
-const BESIDE_WIDTH = {
-  [ICON_PICKER_HEIGHT.FIXED]: "w-choice-segment",
-  [ICON_PICKER_HEIGHT.HUG]: "w-choice-segment-compact",
-} as const satisfies Record<IconPickerHeight, string>;
-
 const CHOICES_INSET = {
   [ICON_PICKER_HEIGHT.FIXED]: "p-card-inset-snug pt-control-gap",
   [ICON_PICKER_HEIGHT.HUG]: "p-0 pt-control-gap",
@@ -125,7 +120,6 @@ export interface IconPickerFlyout {
   readonly content: ReactNode;
   readonly onClose: () => void;
   readonly columns?: 5 | 6 | undefined;
-  readonly refocuses?: boolean | undefined;
 }
 
 const standingFlyouts: { readonly popup: HTMLElement; readonly choice: HTMLElement }[] = [];
@@ -260,7 +254,7 @@ function ChoiceFlyout({
         layer={layerAround(choice.current)}
         aria-label={flyout.label}
         initialFocus={start}
-        finalFocus={() => (escaped.current || flyout.refocuses === true ? choice.current : false)}
+        finalFocus={() => (escaped.current ? choice.current : false)}
       >
         <div
           ref={stand}
@@ -309,7 +303,9 @@ export function IconPickerChoice({
         aria-haspopup={popup ? "dialog" : undefined}
         onClick={onPress}
       />
-      {flyout === undefined ? null : <ChoiceFlyout choice={button} flyout={flyout} />}
+      {flyout === undefined ? null : (
+        <ChoiceFlyout key={flyout.label} choice={button} flyout={flyout} />
+      )}
     </>
   );
 }
@@ -356,7 +352,6 @@ export function IconPicker({
   query,
   onQuery,
   bar,
-  beside,
   legend,
   panel,
   height = ICON_PICKER_HEIGHT.FIXED,
@@ -367,7 +362,6 @@ export function IconPicker({
   query: string;
   onQuery: (query: string) => void;
   bar?: ReactNode;
-  beside?: ReactNode;
   legend: string;
   panel?: { readonly id: string; readonly labelledBy: string } | undefined;
   height?: IconPickerHeight | undefined;
@@ -422,14 +416,7 @@ export function IconPicker({
               />
             )}
           </search>
-          {beside === undefined ? (
-            bar
-          ) : (
-            <div className="ui-icon-picker-bar flex items-center justify-between gap-control-gap">
-              {bar}
-              <div className={`flex-none ${BESIDE_WIDTH[height]}`}>{beside}</div>
-            </div>
-          )}
+          {bar}
         </div>
         <div ref={setBand} className={`ui-icon-picker-band ${BAND_INSET[height]}`} />
         <fieldset
