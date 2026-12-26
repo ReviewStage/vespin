@@ -9,7 +9,8 @@ import { getBodyCap, type HostedContract, isNavigable } from "@repo/features/con
 import { HOST_WIRE } from "@repo/features/host-wire";
 import { FUNCTION_BODY_LIMIT_BYTES } from "@repo/features/request-body-limit";
 import { HTTP_METHOD } from "@repo/wire";
-import { Clock, Context, Effect, Option } from "effect";
+import { isMutation } from "@repo/wire/operation";
+import { Clock, Context, Effect, Metric, Option } from "effect";
 import { answeredWithSessionCookies, SessionCookies } from "../auth/session-cookies.js";
 import { recordServerEvent, SERVER_EVENT } from "../events/server-events.js";
 import { afterResponse } from "../http/after-response.js";
@@ -130,6 +131,37 @@ const bodyCapInterceptor: StandardHandlerInterceptor<HostedContext> = ({
   return next();
 };
 
+const MUTATIONS_ANSWERED = Metric.counter("app.mutation.answered", {
+  description: "Mutations answered, by whether the request carried an idempotency key",
+  incremental: true,
+});
+
+const mutationKeyInterceptor: StandardHandlerInterceptor<HostedContext> = async ({
+  next,
+  procedure,
+  context,
+}) => {
+  const answered = await next();
+
+  if (isMutation(procedure)) {
+    const { headers } = context.request;
+    const client = presentedClient(headers);
+
+    Effect.runSyncWith(context["effect/context"])(
+      Metric.update(
+        Metric.withAttributes(MUTATIONS_ANSWERED, {
+          keyed: String(headers.has(IDEMPOTENCY_KEY.HEADER)),
+          client: client?.platform ?? "unnamed",
+          client_version: client?.version ?? "unnamed",
+        }),
+        1,
+      ),
+    );
+  }
+
+  return answered;
+};
+
 interface MatchedProcedure {
   readonly path: readonly string[];
   readonly procedure: AnyProcedure;
@@ -225,7 +257,7 @@ export function hostedFetch(router: HostedRouter, resolveUserId: UserIdResolver)
   const handler = new OpenAPIHandler<HostedContext>(router, {
     errorStatusMap: HOSTED_ERROR_STATUS,
     customErrorResponseBodyEncoder: encodeHostedError,
-    interceptors: [bodyCapInterceptor],
+    interceptors: [bodyCapInterceptor, mutationKeyInterceptor],
     plugins: [new ResponseHeadersHandlerPlugin()],
   });
 

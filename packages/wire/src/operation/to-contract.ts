@@ -15,10 +15,12 @@ import type { AdminError } from "../admin/admin-error.js";
 import type { HostedApiError } from "../hosted-api-error.js";
 import { bodyCap } from "./body-cap.js";
 import type { OperationTable } from "./define-operations.js";
+import { mutationMeta } from "./mutation-meta.js";
 import { type Navigable, navigableMeta } from "./navigable.js";
 import {
   type AnsweredOnce,
   isAnsweredOnce,
+  OPERATION_KIND,
   type Operation,
   UNDECLARED_OUTPUT,
 } from "./operation.js";
@@ -96,9 +98,13 @@ export function toProcedure<
 
   const capped = bodyCapBytes === undefined ? routed : routed.meta(bodyCap(bodyCapBytes));
   const navigated = operation.navigable === true ? capped.meta(navigableMeta(true)) : capped;
-  const answering = navigated.output(Schema.flip(output));
 
-  const undeclared: AnyProcedureContract = input === undefined ? navigated : navigated.input(input);
+  const marked =
+    operation.kind === OPERATION_KIND.MUTATION ? navigated.meta(mutationMeta(true)) : navigated;
+
+  const answering = marked.output(Schema.flip(output));
+
+  const undeclared: AnyProcedureContract = input === undefined ? marked : marked.input(input);
   const declared: AnyProcedureContract = input === undefined ? answering : answering.input(input);
 
   const procedure = output === UNDECLARED_OUTPUT ? undeclared : declared;

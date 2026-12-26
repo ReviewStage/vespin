@@ -13,16 +13,19 @@ import { implement } from "@orpc/server";
 import { HOSTED_API_ERROR, IDEMPOTENCY_KEY } from "@repo/features";
 import {
   bodyCap,
+  declaredProcedure,
   HOSTED_ERRORS,
   hostedContract,
   isNavigable,
   navigable,
 } from "@repo/features/contract";
 import { HTTP_METHOD } from "@repo/wire";
-import { Context, Effect, Layer, Predicate, Schema, SchemaTransformation } from "effect";
+import { mutation, OPERATION_SCOPE, toProcedure } from "@repo/wire/operation";
+import { Context, Effect, Layer, Metric, Predicate, Schema, SchemaTransformation } from "effect";
 import { recordingProductAnalytics, SERVER_EVENT } from "../events/server-events.js";
 import { HOSTED_HTTP_STATUS } from "../http/http.js";
 import type { WebServices } from "../runtime.js";
+import { hostedFetchAsClient } from "../testing/hosted-client.js";
 import type { HostedContext } from "./base.js";
 import { hostedFetch } from "./handler.js";
 
@@ -186,6 +189,61 @@ it.effect(
       );
 
       assert.equal(unnamed.status, HOSTED_HTTP_STATUS.NOT_FOUND);
+    }),
+);
+
+const renamedOperation = mutation({
+  name: "notes.rename",
+  scope: OPERATION_SCOPE.TASK,
+  since: 36,
+  method: HTTP_METHOD.PATCH,
+  path: "/api/test/notes",
+  input: itemSchema,
+  output: itemSchema,
+});
+
+const notes = implement({
+  rename: toProcedure(renamedOperation, declaredProcedure, HOSTED_ERRORS),
+}).$context<HostedContext>();
+
+it.effect(
+  "a mutation that claims no receipt is answered alike with a key and without, and counted by which it carried",
+  () =>
+    Effect.gen(function* () {
+      // SAFETY: the test procedures yield no service, so the test's own context stands in for the web runtime's.
+      const services = (yield* Effect.context<never>()) as Context.Context<WebServices>;
+
+      const handle = hostedFetchAsClient(
+        notes.router({ rename: notes.rename.handler(({ input }) => input) }),
+      );
+
+      const renamed = (headers: Record<string, string>) =>
+        Effect.promise(async () => {
+          const answer = await handle(
+            new Request(new URL("/api/test/notes", ORIGIN), {
+              method: HTTP_METHOD.PATCH,
+              headers: { "content-type": "application/json", ...headers },
+              body: JSON.stringify({ name: "Triage" }),
+            }),
+            services,
+          );
+
+          return [answer.status, await answer.json()];
+        });
+
+      const key = { [IDEMPOTENCY_KEY.HEADER]: "0199b1f0-0000-7000-8000-000000000001" };
+      const answered = [HOSTED_HTTP_STATUS.OK, { name: "Triage" }];
+      assert.deepEqual(yield* renamed(key), answered);
+      assert.deepEqual(yield* renamed(key), answered);
+      assert.deepEqual(yield* renamed({}), answered);
+
+      const counted = (yield* Metric.snapshot).flatMap((metric) =>
+        metric.id === "app.mutation.answered" && metric.type === "Counter"
+          ? [[metric.attributes?.keyed, Number(metric.state.count)]]
+          : [],
+      );
+
+      assert.deepEqual(Object.fromEntries(counted), { true: 2, false: 1 });
     }),
 );
 
