@@ -101,8 +101,7 @@ tags: [agents, messages]
     visible: "Not delivered.*"
     timeout: 5000
 - tapOn:
-    containsChild:
-      text: "Not delivered"
+    id: "undelivered-mark"
 - assertVisible: "Try again"
 - assertVisible: "Edit"
 - assertVisible: "Copy message"
