@@ -12,12 +12,6 @@ import { settleQueries, withQueryClient } from "../testing/copy-feedback.js";
 import { listedAgent } from "../testing/tasks-control.js";
 import { MessageMadeChips } from "./message-made-chips.js";
 
-declare global {
-  var IS_REACT_ACT_ENVIRONMENT: boolean | undefined;
-}
-
-globalThis.IS_REACT_ACT_ENVIRONMENT = true;
-
 const WORKSPACE_ID = "workspace-stage";
 const TASK_ID = "task-digest";
 const AGENT_ID = "agent-docs";

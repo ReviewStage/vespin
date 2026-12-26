@@ -6,12 +6,6 @@ import { createRoot } from "react-dom/client";
 import { afterEach, expect, test, vi } from "vitest";
 import { ConnectionLostNotice } from "./connection-lost-notice.js";
 
-declare global {
-  var IS_REACT_ACT_ENVIRONMENT: boolean | undefined;
-}
-
-globalThis.IS_REACT_ACT_ENVIRONMENT = true;
-
 const OPENED_AT = Date.UTC(2026, 11, 7, 12, 0, 0);
 
 const MINUTE_MS = 60_000;

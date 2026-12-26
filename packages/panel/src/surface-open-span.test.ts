@@ -12,7 +12,7 @@ import {
 import { KeptPane, PlaceholderScope, Skeleton, SPINNER_MEANS, Spinner } from "@repo/ui";
 import { act, createElement, Fragment, type ReactNode } from "react";
 import { createRoot, type Root } from "react-dom/client";
-import { afterEach, beforeAll, test, vi } from "vitest";
+import { afterEach, test, vi } from "vitest";
 import type { PanelSpan } from "./panel-spans.js";
 import {
   beginSurfaceOpen,
@@ -20,10 +20,6 @@ import {
   installSurfaceOpenRecorder,
   noteSurfaceNavigation,
 } from "./surface-open-span.js";
-
-declare global {
-  var IS_REACT_ACT_ENVIRONMENT: boolean | undefined;
-}
 
 const PRESSED_AT = 1_000_000;
 
@@ -56,10 +52,6 @@ let uninstall: (() => void) | undefined;
 let root: Root | undefined;
 
 let clock = PRESSED_AT;
-
-beforeAll(() => {
-  globalThis.IS_REACT_ACT_ENVIRONMENT = true;
-});
 
 afterEach(() => {
   act(() => root?.unmount());

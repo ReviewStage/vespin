@@ -4,12 +4,8 @@ import { useConfirmDialog } from "@repo/ui";
 import { neverBusyAct } from "@repo/ui/confirm-state";
 import { act, createElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
-import { afterEach, beforeAll, expect, test } from "vitest";
+import { afterEach, expect, test } from "vitest";
 import { type FormDialog, useFormDialog } from "./use-form-dialog.js";
-
-declare global {
-  var IS_REACT_ACT_ENVIRONMENT: boolean | undefined;
-}
 
 const NO_FAILURE = {
   shown: () => undefined,
@@ -22,10 +18,6 @@ let root: Root | undefined;
 let form: FormDialog | undefined;
 
 let ask: (() => void) | undefined;
-
-beforeAll(() => {
-  globalThis.IS_REACT_ACT_ENVIRONMENT = true;
-});
 
 afterEach(() => {
   act(() => root?.unmount());

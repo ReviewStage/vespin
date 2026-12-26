@@ -1,24 +1,11 @@
 // @vitest-environment jsdom
 
 import { act, createElement, createRef } from "react";
-import { createRoot, type Root } from "react-dom/client";
-import { afterEach, expect, test } from "vitest";
+import { expect, test } from "vitest";
+import { mount } from "../../testing/mount.js";
 import { chapterSegments, RECORDING_MARK_KIND, type RecordingMark } from "./recording-marks.js";
 import { RECORDING_STEP_RAIL_VIEW, RecordingStepRail } from "./recording-step-rail.js";
 import { VideoPlayer, type VideoPlayerHandle } from "./video-player.js";
-
-declare global {
-  var IS_REACT_ACT_ENVIRONMENT: boolean | undefined;
-}
-
-globalThis.IS_REACT_ACT_ENVIRONMENT = true;
-
-const roots: Root[] = [];
-
-afterEach(() => {
-  for (const root of roots.splice(0)) act(() => root.unmount());
-  document.body.replaceChildren();
-});
 
 const FLAT_MARKS: readonly RecordingMark[] = [
   { kind: RECORDING_MARK_KIND.STEP, text: "Open settings", timeMs: 0 },
@@ -40,15 +27,6 @@ const CHAPTERED_MARKS: readonly RecordingMark[] = [
   { kind: RECORDING_MARK_KIND.STEP, text: "Open dialog", timeMs: 18_000 },
   { kind: RECORDING_MARK_KIND.STEP, text: "Save task", timeMs: 25_000, note: "Starts agent" },
 ];
-
-function mount(element: React.JSX.Element): HTMLDivElement {
-  const container = document.body.appendChild(document.createElement("div"));
-  const root = createRoot(container);
-  roots.push(root);
-  act(() => root.render(element));
-
-  return container;
-}
 
 test("chapterSegments computes ordered second ranges and playhead labels", () => {
   const segments = chapterSegments(

@@ -1,8 +1,8 @@
 // @vitest-environment jsdom
 
 import { act, createElement, useState } from "react";
-import { createRoot, type Root } from "react-dom/client";
-import { afterEach, expect, test } from "vitest";
+import { expect, test } from "vitest";
+import { mount } from "../../testing/mount.js";
 import { SettingsSection } from "../settings-section/settings-section.js";
 import {
   PERMISSION_STANDING,
@@ -10,29 +10,6 @@ import {
   PermissionRow,
   type PermissionStanding,
 } from "./permission-row.js";
-
-declare global {
-  var IS_REACT_ACT_ENVIRONMENT: boolean | undefined;
-}
-
-globalThis.IS_REACT_ACT_ENVIRONMENT = true;
-
-const roots: Root[] = [];
-
-afterEach(() => {
-  for (const root of roots.splice(0)) act(() => root.unmount());
-  document.body.replaceChildren();
-});
-
-function mount(element: React.ReactElement): HTMLElement {
-  const host = document.createElement("div");
-  document.body.append(host);
-  const root = createRoot(host);
-  roots.push(root);
-  act(() => root.render(element));
-
-  return host;
-}
 
 function row(standing: PermissionStanding, onGrant: () => void): React.JSX.Element {
   return createElement(PermissionRow, {

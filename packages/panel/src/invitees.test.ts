@@ -19,12 +19,6 @@ import { withQueryClient } from "./testing/copy-feedback.js";
 import { installScrollIntoView } from "./testing/scroll-into-view.js";
 import { toastManager } from "./toast.js";
 
-declare global {
-  var IS_REACT_ACT_ENVIRONMENT: boolean | undefined;
-}
-
-globalThis.IS_REACT_ACT_ENVIRONMENT = true;
-
 const WORKSPACE_ID = "ws-batch-test";
 
 let root: Root | undefined;

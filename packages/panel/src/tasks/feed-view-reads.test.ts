@@ -3,12 +3,8 @@
 import assert from "node:assert/strict";
 import { act, createElement, type ReactNode, useRef } from "react";
 import { createRoot } from "react-dom/client";
-import { afterEach, beforeAll, test, vi } from "vitest";
+import { afterEach, test, vi } from "vitest";
 import { FeedViewReadsProvider, useFeedViewReads, useViewedCard } from "./feed-view-reads.js";
-
-declare global {
-  var IS_REACT_ACT_ENVIRONMENT: boolean | undefined;
-}
 
 const FEED_HEIGHT = 400;
 
@@ -79,10 +75,6 @@ function Feed({ onView }: { onView: (key: string) => void }): ReactNode {
     createElement(FeedViewReadsProvider, { value: reads }, createElement(Card, { id: "tall" })),
   );
 }
-
-beforeAll(() => {
-  globalThis.IS_REACT_ACT_ENVIRONMENT = true;
-});
 
 afterEach(() => {
   vi.useRealTimers();

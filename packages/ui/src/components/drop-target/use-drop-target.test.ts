@@ -1,8 +1,8 @@
 // @vitest-environment jsdom
 
 import { act, createElement, type ReactNode } from "react";
-import { createRoot, type Root } from "react-dom/client";
-import { afterEach, expect, test } from "vitest";
+import { expect, test } from "vitest";
+import { mount } from "../../testing/mount.js";
 import {
   DROP_PAYLOAD,
   type DropPayload,
@@ -10,19 +10,6 @@ import {
   useDropTarget,
   useStrayDropGuard,
 } from "./use-drop-target.js";
-
-declare global {
-  var IS_REACT_ACT_ENVIRONMENT: boolean | undefined;
-}
-
-globalThis.IS_REACT_ACT_ENVIRONMENT = true;
-
-const roots: Root[] = [];
-
-afterEach(() => {
-  for (const root of roots.splice(0)) act(() => root.unmount());
-  document.body.replaceChildren();
-});
 
 interface Carried {
   readonly files?: readonly File[];
@@ -80,15 +67,6 @@ function makePane(took: Map<string, Dropped>) {
       children,
     );
   };
-}
-
-function mount(node: ReactNode): HTMLElement {
-  const host = document.body.appendChild(document.createElement("div"));
-  const root = createRoot(host);
-  roots.push(root);
-  act(() => root.render(node));
-
-  return host;
 }
 
 function pane(host: HTMLElement, name: string): HTMLElement {

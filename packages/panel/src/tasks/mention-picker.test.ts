@@ -16,12 +16,6 @@ import {
 } from "./mention-picker.js";
 import { mentionableAgent } from "./task-mentions.js";
 
-declare global {
-  var IS_REACT_ACT_ENVIRONMENT: boolean | undefined;
-}
-
-globalThis.IS_REACT_ACT_ENVIRONMENT = true;
-
 const TASK_ID = "5d1c8e2a-4b7f-4a9e-8c3d-2f6a1b0e9d7c";
 
 const AT_TYPED = { start: 0, query: "", rect: { left: 0, top: 0, bottom: 0 } };

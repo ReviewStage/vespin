@@ -18,12 +18,6 @@ import {
 import { loadMarkdown } from "./markdown-load.js";
 import { forgetMarkdownTrees } from "./markdown-trees.js";
 
-declare global {
-  var IS_REACT_ACT_ENVIRONMENT: boolean | undefined;
-}
-
-globalThis.IS_REACT_ACT_ENVIRONMENT = true;
-
 const roots: Root[] = [];
 
 beforeAll(() => loadMarkdown());

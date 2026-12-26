@@ -11,16 +11,12 @@ import { SYNC_FAMILY } from "@repo/features/sync-families";
 import { HELD_STANDING, type HeldStanding } from "@repo/host/held-read";
 import { act, createElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
-import { afterEach, beforeAll, test, vi } from "vitest";
+import { afterEach, test, vi } from "vitest";
 import type { PanelSpan } from "../panel-spans.js";
 import { installSurfaceOpenRecorder } from "../surface-open-span.js";
 import { signedInAs } from "../testing/app-state.js";
 import { testQueryClientNow, withQueryClient, writeAppState } from "../testing/copy-feedback.js";
 import { type PersonDrawn, usePersonOpenSpan } from "./use-person-open-span.js";
-
-declare global {
-  var IS_REACT_ACT_ENVIRONMENT: boolean | undefined;
-}
 
 const ACCOUNT = { id: "user-dana", email: "dana@example.com", name: "Dana" };
 
@@ -49,10 +45,6 @@ const page = (userId: string, standing: HeldStanding = NEVER, rows = 0): PersonD
 let root: Root | undefined;
 
 let uninstall: (() => void) | undefined;
-
-beforeAll(() => {
-  globalThis.IS_REACT_ACT_ENVIRONMENT = true;
-});
 
 afterEach(() => {
   act(() => root?.unmount());

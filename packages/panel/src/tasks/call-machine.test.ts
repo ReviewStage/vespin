@@ -15,12 +15,6 @@ import { useCallRoute } from "./agent-machines.js";
 import { ToolCallView } from "./agent-tab.js";
 import { CallPlaceProvider } from "./transcript-blocks.js";
 
-declare global {
-  var IS_REACT_ACT_ENVIRONMENT: boolean | undefined;
-}
-
-globalThis.IS_REACT_ACT_ENVIRONMENT = true;
-
 const AGENT = "8c1a6a4f-3d2e-4d8b-8b66-6f4c7a2e3b21";
 const OWNER = { userId: "user-ada", name: "Ada Park" };
 const TEAMMATE = { userId: "user-grace", name: "Grace Lee" };

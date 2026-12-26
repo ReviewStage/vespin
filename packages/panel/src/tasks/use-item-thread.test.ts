@@ -17,7 +17,7 @@ import { ACT_KIND } from "@repo/host/acts";
 import { POOL_INDEX, POOL_KIND, type PoolKindRows, UNSEQUENCED } from "@repo/host/pool-rows";
 import { act, createElement, Fragment } from "react";
 import { createRoot, type Root } from "react-dom/client";
-import { afterEach, beforeAll, test, vi } from "vitest";
+import { afterEach, test, vi } from "vitest";
 import { LiveReadSubscription } from "../live-reads.js";
 import { fakeActPort, heldUntilClosed } from "../testing/app-bridge.js";
 import { signedInAs } from "../testing/app-state.js";
@@ -30,10 +30,6 @@ import {
 import { messageRow } from "../testing/manager-threads.js";
 import { AskResolvedMessage, HeldItemMessage, PooledAskAnswer } from "./feed-message.js";
 import { useItemThread } from "./use-item-thread.js";
-
-declare global {
-  var IS_REACT_ACT_ENVIRONMENT: boolean | undefined;
-}
 
 const CODER = "7d0c6f4e-1f43-4b8e-9a51-2f8a0c9d3e11";
 
@@ -194,10 +190,6 @@ const OLD_ANSWER = {
 const NO_PICTURES = { read: () => Promise.reject(new Error("no pictures here")) };
 
 let root: Root | undefined;
-
-beforeAll(() => {
-  globalThis.IS_REACT_ACT_ENVIRONMENT = true;
-});
 
 afterEach(() => {
   act(() => root?.unmount());

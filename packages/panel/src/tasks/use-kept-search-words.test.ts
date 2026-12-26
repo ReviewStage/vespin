@@ -15,7 +15,7 @@ import { ACT_KIND } from "@repo/host/acts";
 import type { AppStateSnapshot } from "@repo/host/app-state";
 import { act, createElement, Fragment } from "react";
 import { createRoot, type Root } from "react-dom/client";
-import { afterEach, beforeAll, test, vi } from "vitest";
+import { afterEach, test, vi } from "vitest";
 import { fakeActPort } from "../testing/app-bridge.js";
 import { signedInAs } from "../testing/app-state.js";
 import {
@@ -29,10 +29,6 @@ import {
   searchWordsOf,
   useKeptSearchWords,
 } from "./use-kept-search-words.js";
-
-declare global {
-  var IS_REACT_ACT_ENVIRONMENT: boolean | undefined;
-}
 
 const ACCOUNT = { id: "user-dana", email: "dana@example.com", name: "Dana" };
 
@@ -68,10 +64,6 @@ const KEPT = thread(
 const WHOLE = thread("a1b2c3d4-0000-4000-8000-000000000002", "Retries", "A pager retry waits.");
 
 let root: Root | undefined;
-
-beforeAll(() => {
-  globalThis.IS_REACT_ACT_ENVIRONMENT = true;
-});
 
 afterEach(() => {
   act(() => root?.unmount());

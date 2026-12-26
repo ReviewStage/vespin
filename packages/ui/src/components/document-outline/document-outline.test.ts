@@ -12,12 +12,6 @@ import {
   outlineMarkGroupsOf,
 } from "./document-outline.js";
 
-declare global {
-  var IS_REACT_ACT_ENVIRONMENT: boolean | undefined;
-}
-
-globalThis.IS_REACT_ACT_ENVIRONMENT = true;
-
 const HEADINGS: readonly OutlineHeading[] = [
   { key: "goal", words: "Goal", level: 2 },
   { key: "approach", words: "Approach", level: 2 },

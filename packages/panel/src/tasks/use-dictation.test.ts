@@ -12,12 +12,6 @@ import { handState } from "../testing/app-state.js";
 import { settleQueries, withQueryClient } from "../testing/copy-feedback.js";
 import { type DictationControl, useDictating, useDictation } from "./use-dictation.js";
 
-declare global {
-  var IS_REACT_ACT_ENVIRONMENT: boolean | undefined;
-}
-
-globalThis.IS_REACT_ACT_ENVIRONMENT = true;
-
 const NO_KEYWORDS: readonly string[] = [];
 
 const microphone = { live: false };
