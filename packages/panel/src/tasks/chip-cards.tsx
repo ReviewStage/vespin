@@ -58,10 +58,10 @@ import {
   useAutomation,
   useAutomationsLanded,
 } from "../automation-directory.js";
+import { WorkspaceRef } from "../desktop/workspace-ref.js";
 import {
   heldTaskQuery,
   managerChatQuery,
-  managerChatThreadQuery,
   pagesQuery,
   transcriptQuery,
   useHeld,
@@ -80,7 +80,6 @@ import { chatFileChips } from "./chat-file-chips.js";
 import { chatMessageBodyText } from "./chat-message-summary.js";
 import { ChipCardsContext, type TaskFocus } from "./chip-cards-place.js";
 import {
-  ElsewhereMark,
   LinkDirectory,
   useElsewhere,
   useLinkWorkspace,
@@ -500,24 +499,11 @@ function foundInCachedThreads(
   return undefined;
 }
 
-function useFoundMessage(
-  agentId: string,
-  messageId: string,
-  seat: MessageSeat | undefined,
-  threadRoot?: string | undefined,
-): Found {
+function useFoundMessage(agentId: string, messageId: string, seat: MessageSeat | undefined): Found {
   const client = useQueryClient();
   const manager = seat?.agent.kind === AGENT_KIND.MANAGER;
 
-  const chat = useHeld(
-    managerChatQuery(
-      seat !== undefined && manager && threadRoot === undefined ? agentId : undefined,
-    ),
-  );
-
-  const thread = useHeld(
-    managerChatThreadQuery(agentId, seat !== undefined && manager ? threadRoot : undefined),
-  );
+  const chat = useHeld(managerChatQuery(seat !== undefined && manager ? agentId : undefined));
 
   const transcript = useHeld(
     transcriptQuery(
@@ -528,10 +514,6 @@ function useFoundMessage(
   if (seat === undefined) return FOUND.ABSENT;
 
   if (manager) {
-    if (threadRoot !== undefined) {
-      return foundIn(thread, (held) => foundInThread(held, messageId, seat));
-    }
-
     const fromChat = foundIn(chat, (held) => foundInPage(held, messageId, seat));
 
     if (fromChat !== FOUND.ABSENT && fromChat !== FOUND.READING) return fromChat;
@@ -625,7 +607,7 @@ function MessageCard({
         actor={found.sender}
         onOpen={openSender}
         sub={elsewhere === undefined ? undefined : time}
-        corner={elsewhere === undefined ? time : <ElsewhereMark workspace={elsewhere} />}
+        corner={elsewhere === undefined ? time : <WorkspaceRef workspace={elsewhere} />}
       />
       {drawWords !== undefined && saysAnything(found) ? (
         <HoverCardNote blocks>
@@ -661,7 +643,6 @@ interface MessageChipCardProps {
   agentId: string;
   messageId: string;
   workspace: string;
-  threadRoot?: string | undefined;
   reading: ReactNode;
   fallback: ReactNode;
 }
@@ -679,7 +660,6 @@ export function MessageChipCard(props: MessageChipCardProps): ReactNode {
 function LinkedMessageCard({
   agentId,
   messageId,
-  threadRoot,
   reading,
   fallback,
   elsewhere,
@@ -694,7 +674,7 @@ function LinkedMessageCard({
 
   const seat = agent === undefined ? undefined : { agent, agentName, directory, readerId };
 
-  const found = useFoundMessage(agentId, messageId, seat, threadRoot);
+  const found = useFoundMessage(agentId, messageId, seat);
   const resolved = found !== FOUND.READING && found !== FOUND.ABSENT && agent !== undefined;
   const preview = useChipPreview({ agentId, messageId }, !resolved);
 

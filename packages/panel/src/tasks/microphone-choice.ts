@@ -23,13 +23,9 @@ function preferredBuiltInLabel(route: MicrophoneRoute | undefined): string | und
 }
 
 function microphoneConstraints(
-  route: MicrophoneRoute | undefined,
+  label: string,
   devices: readonly EnumeratedMicrophone[],
 ): MediaTrackConstraints {
-  const label = preferredBuiltInLabel(route);
-
-  if (!label) return { ...MICROPHONE_PROCESSING };
-
   const device = devices.find(
     (candidate) =>
       candidate.kind === "audioinput" &&
@@ -52,10 +48,10 @@ export async function openPreferredMicrophone(opener: MicrophoneOpener): Promise
   let audio: MediaTrackConstraints = { ...MICROPHONE_PROCESSING };
 
   try {
-    const route = await opener.route();
+    const label = preferredBuiltInLabel(await opener.route());
 
-    if (preferredBuiltInLabel(route)) {
-      audio = microphoneConstraints(route, await opener.enumerate());
+    if (label) {
+      audio = microphoneConstraints(label, await opener.enumerate());
     }
   } catch {
     audio = { ...MICROPHONE_PROCESSING };

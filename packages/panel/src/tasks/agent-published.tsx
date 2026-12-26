@@ -205,10 +205,6 @@ function PublishedRow({
   );
 }
 
-function dockedPlaces(docked: DockedPullRequest, doors: PublishedDoors, onGitHub: boolean) {
-  return pullRequestPlaces(docked.pullRequest.url, onGitHub, doors);
-}
-
 function PublishedSegment({
   docked,
   roomy,
@@ -219,7 +215,7 @@ function PublishedSegment({
   doors: PublishedDoors;
 }): ReactNode {
   const { pullRequest, branch } = docked;
-  const places = dockedPlaces(docked, doors, usePullRequestsOnGitHub());
+  const places = pullRequestPlaces(pullRequest.url, usePullRequestsOnGitHub(), doors);
   usePullRequestTabAsked(places.inApp);
   const copyLink = useGitHubLinkCopy();
   const actions = branchActions(branch, doors, pullRequest.url, places.other, copyLink);
@@ -282,7 +278,7 @@ export function PublishedBar({
               icon: <PullRequestMark pullRequest={each.pullRequest} />,
               detail: pullRequestMarkLabel(each.pullRequest),
               detailPlace: MENU_DETAIL.BESIDE,
-              onSelect: dockedPlaces(each, doors, onGitHub).press,
+              onSelect: pullRequestPlaces(each.pullRequest.url, onGitHub, doors).press,
             })),
         }}
       />

@@ -12,7 +12,7 @@ import { chatFileChips } from "./chat-file-chips.js";
 import { CommentLineHead } from "./line-cards.js";
 import { LONE_LINK, loneLinkOf } from "./lone-link.js";
 import { LoneLinkCard } from "./lone-link-card.js";
-import { QuoteHolderOf } from "./message-preview-read.js";
+import { QuoteHolder } from "./message-preview-read.js";
 import { SentMessage, type SentMessageBody } from "./skill-chip.js";
 import { TranscriptWords } from "./transcript-blocks.js";
 
@@ -69,11 +69,11 @@ export function ChatMessageBody({
   children: (body: SentMessageBody) => ReactNode;
 }): ReactNode {
   return (
-    <QuoteHolderOf holder={{ agentId, messageId: message.id }}>
+    <QuoteHolder value={{ agentId, messageId: message.id }}>
       <ChatMessageBodyOf agentId={agentId} message={message}>
         {children}
       </ChatMessageBodyOf>
-    </QuoteHolderOf>
+    </QuoteHolder>
   );
 }
 

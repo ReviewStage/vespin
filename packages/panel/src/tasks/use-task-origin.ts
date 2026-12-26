@@ -10,6 +10,7 @@ import { agentActorState, providerOf } from "./agent-model.js";
 
 interface ListedAgent {
   readonly id: string;
+  readonly taskId: string | null;
   readonly title: string | null;
   readonly model: string;
   readonly status: AgentStatus;
@@ -17,25 +18,19 @@ interface ListedAgent {
   readonly face?: ManagerFace | undefined;
 }
 
-function originAgentOf(
-  agent: ListedAgent,
-  taskId: string | null,
-  taskNames: ReadonlyMap<string, string>,
-): OriginAgent {
-  const taskName = taskId === null ? undefined : taskNames.get(taskId);
+function originAgentOf(agent: ListedAgent, taskName: string | undefined): OriginAgent {
+  const { taskId } = agent;
 
   return {
     name: agentName(agent),
     provider: providerOf(agent.model),
     state: agentActorState(agent.status),
     ...(agent.face === undefined ? undefined : { face: agent.face }),
-    ...(taskId === null || taskId === undefined ? undefined : { taskId }),
+    ...(taskId === null ? undefined : { taskId }),
     ...(taskName === undefined ? undefined : { taskName }),
     ...(agent.automationName === undefined ? undefined : { automationName: agent.automationName }),
   };
 }
-
-const NO_TASK_NAMES: ReadonlyMap<string, string> = new Map();
 
 function useOriginAgent(agentId: string | undefined): OriginAgent | undefined {
   const { tasks, agents } = useTaskListCollections();
@@ -43,14 +38,7 @@ function useOriginAgent(agentId: string | undefined): OriginAgent | undefined {
   const task = useTaskListRow(tasks, agent?.taskId ?? undefined);
 
   return useMemo(
-    () =>
-      agent === undefined
-        ? undefined
-        : originAgentOf(
-            agent,
-            agent.taskId,
-            task === undefined ? NO_TASK_NAMES : new Map([[task.id, task.name]]),
-          ),
+    () => (agent === undefined ? undefined : originAgentOf(agent, task?.name)),
     [agent, task],
   );
 }
@@ -87,7 +75,10 @@ export function useTaskOrigin(asked: boolean): (task: OriginTask) => Actor | und
     const names = new Map(listedTasks.map((task) => [task.id, task.name]));
 
     return new Map(
-      listedAgents.map((agent) => [agent.id, originAgentOf(agent, agent.taskId, names)]),
+      listedAgents.map((agent) => [
+        agent.id,
+        originAgentOf(agent, agent.taskId === null ? undefined : names.get(agent.taskId)),
+      ]),
     );
   }, [listedAgents, listedTasks]);
 

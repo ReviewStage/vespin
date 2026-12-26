@@ -460,11 +460,7 @@ function heldCallOf(ask: ApprovalView): HeldCall {
   };
 }
 
-interface TranscriptAsks {
-  readonly asks: readonly ApprovalView[];
-}
-
-const ApprovalsContext = createContext<TranscriptAsks | undefined>(undefined);
+const ApprovalsContext = createContext<readonly ApprovalView[] | undefined>(undefined);
 
 export function ApprovalsProvider({
   asks,
@@ -473,13 +469,11 @@ export function ApprovalsProvider({
   asks: readonly ApprovalView[];
   children: ReactNode;
 }): React.JSX.Element {
-  const value = useMemo(() => ({ asks }), [asks]);
-
-  return <ApprovalsContext value={value}>{children}</ApprovalsContext>;
+  return <ApprovalsContext value={asks}>{children}</ApprovalsContext>;
 }
 
 export function useCallHeld(callId: string): HeldCall | undefined {
-  const asks = useContext(ApprovalsContext)?.asks;
+  const asks = useContext(ApprovalsContext);
 
   const ask = asks?.find(
     (each) => each.approval.toolUseId === callId && each.approval.subagentId === undefined,

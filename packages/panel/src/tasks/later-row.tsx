@@ -30,7 +30,7 @@ const LATER_ROW_WORDS = {
 
 const PLACE_PART = " · ";
 
-export type LaterKnownSubject = Extract<LaterRowValue["subject"], { kind: LaterSubjectKind }>;
+type LaterKnownSubject = Extract<LaterRowValue["subject"], { kind: LaterSubjectKind }>;
 
 type SubjectOf<Kind extends LaterSubjectKind> = Extract<LaterKnownSubject, { kind: Kind }>;
 

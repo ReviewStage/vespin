@@ -22,21 +22,13 @@ import { MESSAGE_MENU_CHORD } from "./message-menu-chords.js";
 import { useNamer } from "./pull-request-people.js";
 import { noop, useThreadWriting } from "./pull-request-thread-actions.js";
 import { PullRequestWriteNote, usePullRequestWrites } from "./pull-request-writes.js";
-import { ReplyForm, type ReplyFormWords } from "./reply-form.js";
+import { ReplyForm } from "./reply-form.js";
 
 export const PENDING_WORDS = {
   PENDING: PENDING_WORD,
   EDIT: "Edit",
   DELETE: "Delete",
 } as const;
-
-const EDIT_WORDS: ReplyFormWords = {
-  field: "Pending comment",
-  placeholder: "Edit comment",
-  cancel: "Cancel",
-  send: "Save",
-  sending: "Saving",
-};
 
 const DELETE_QUESTION: DialogQuestion = {
   title: "Delete this pending comment?",
@@ -131,7 +123,6 @@ export function usePendingActs(
       <div className="flex min-w-0 flex-col gap-item-gap">
         {editing && writing !== undefined ? (
           <ReplyForm
-            words={EDIT_WORDS}
             start={writing.edits.of(draft.id) ?? draft.body}
             busy={out !== undefined}
             sending={out === PULL_REQUEST_ACTION.EDIT_REVIEW_COMMENT}

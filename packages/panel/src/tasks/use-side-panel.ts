@@ -1330,30 +1330,6 @@ function withFileInPlace(
   }));
 }
 
-function currentTasks(tasks: SessionSidePanel["tasks"]): HeldState["tasks"] {
-  return Object.fromEntries(
-    Object.entries(tasks ?? {}).map(
-      ([task, { opened, closed, recent, order, changes, viewedAt, owners, panel }]) => [
-        task,
-        {
-          opened,
-          closed,
-          ...(owners === undefined ? undefined : { owners }),
-          ...(panel === undefined ? undefined : { panel }),
-          ...(recent === undefined ? undefined : { recent }),
-          ...(order === undefined ? undefined : { order }),
-          ...(changes === undefined ? undefined : { changes }),
-          ...(viewedAt === undefined
-            ? undefined
-            : {
-                viewedAt,
-              }),
-        },
-      ],
-    ),
-  );
-}
-
 function heldPin(pin: KeptPin): PinnedTab[] {
   const { tab } = pin;
 
@@ -1399,27 +1375,9 @@ function settled(state: SessionSidePanel): HeldState {
     locals: [],
     openedCloudBrowsers: state.openedCloudBrowsers ?? [],
     pullRequestViews: NO_PULL_REQUESTS_KEPT,
-    tasks: currentTasks(state.tasks),
+    tasks: state.tasks ?? {},
     pins: pins.flatMap(heldPin).toSorted((a, b) => b.at - a.at),
   };
-}
-
-function stagesOpened(
-  tab: NonNullable<StagedSidePanel["tab"]>,
-): tab is FileStripTab | PageStripTab | TerminalStripTab | CloudBrowserStripTab {
-  if (Predicate.isString(tab)) return false;
-
-  switch (tab.kind) {
-    case STRIP_TAB_KIND.FILE:
-    case STRIP_TAB_KIND.PAGE:
-    case STRIP_TAB_KIND.TERMINAL:
-    case STRIP_TAB_KIND.CLOUD_BROWSER:
-      return true;
-    case STRIP_TAB_KIND.CHANGES:
-      return false;
-    default:
-      return absurd(tab);
-  }
 }
 
 function stagedHeld(staged: StagedSidePanel): HeldState {
@@ -1432,10 +1390,7 @@ function stagedHeld(staged: StagedSidePanel): HeldState {
     ...kept
   } = staged;
 
-  const opened = tab !== undefined && stagesOpened(tab);
-  const held = settled(opened ? kept : { ...kept, tab });
-
-  return { ...held, ...(opened ? { tab } : undefined), files, pages, terminals, pullRequestViews };
+  return { ...settled(kept), tab, files, pages, terminals, pullRequestViews };
 }
 
 function keptChoice(tab: SidePanelTab): tab is FixedSidePanelTab | ChangesStripTab {

@@ -32,12 +32,7 @@ import {
 } from "@repo/ui/tab-strip-model";
 import { useCallback, useMemo, useRef, useState } from "react";
 import { useLaterPicker } from "./inbox-remind.js";
-import {
-  type LaterKnownRow,
-  type LaterKnownSubject,
-  LaterRow,
-  LaterRowSkeleton,
-} from "./later-row.js";
+import { type LaterKnownRow, LaterRow, LaterRowSkeleton } from "./later-row.js";
 import { type LaterDoors, laterTimed, useLaterHeld, useLaterWrites } from "./message-later.js";
 
 const LATER_SKELETON_ROWS = [
@@ -58,28 +53,6 @@ export interface LaterOpenDoors {
   readonly onAgent: (agentId: string) => void;
   readonly onPlace: ((place: LinkDestination) => void) | undefined;
 }
-
-type SubjectOf<Kind extends LaterSubjectKind> = Extract<LaterKnownSubject, { kind: Kind }>;
-
-const LATER_OPEN = {
-  [LATER_SUBJECT.MESSAGE]: (
-    subject: SubjectOf<typeof LATER_SUBJECT.MESSAGE>,
-    doors: LaterOpenDoors,
-  ) => {
-    const { itemId, agentId, threadRoot } = subject;
-    const place = laterMessagePlace(subject);
-    const inboxHere = itemId !== null && (doors.listed(itemId) || doors.onPlace === undefined);
-
-    if (agentId === null) return;
-
-    if (inboxHere) doors.onThread(inboxThreadTab(itemId, agentId));
-    else if (itemId === null && threadRoot !== null) doors.onThread(threadTab(threadRoot, agentId));
-    else if (place !== undefined && doors.onPlace !== undefined) doors.onPlace(place);
-    else doors.onAgent(agentId);
-  },
-} as const satisfies {
-  readonly [Kind in LaterSubjectKind]: (subject: SubjectOf<Kind>, doors: LaterOpenDoors) => void;
-};
 
 function known(row: LaterLiveRow): row is LaterLiveRow & LaterKnownRow {
   return KNOWN_KINDS.has(row.subject.kind);
@@ -166,7 +139,18 @@ function LaterSectionRows({
 }
 
 export function laterOpener(doors: LaterOpenDoors): LaterOpen {
-  return (row) => LATER_OPEN[row.subject.kind](row.subject, doors);
+  return ({ subject }) => {
+    const { itemId, agentId, threadRoot } = subject;
+    const place = laterMessagePlace(subject);
+    const inboxHere = itemId !== null && (doors.listed(itemId) || doors.onPlace === undefined);
+
+    if (agentId === null) return;
+
+    if (inboxHere) doors.onThread(inboxThreadTab(itemId, agentId));
+    else if (itemId === null && threadRoot !== null) doors.onThread(threadTab(threadRoot, agentId));
+    else if (place !== undefined && doors.onPlace !== undefined) doors.onPlace(place);
+    else doors.onAgent(agentId);
+  };
 }
 
 export function useLaterOverdue(): number {

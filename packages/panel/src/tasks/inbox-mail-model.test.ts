@@ -67,10 +67,10 @@ describe("mailPicked", () => {
 
   it("opens nothing once the picked thread leaves the list", () => {
     const pick = mailPickOf(threads("a", "b", "c"), "b") ?? MAIL_START;
-    const { current, pick: after } = mailPicked(threads("new", "a", "c"), pick);
+    const { current, at } = mailPicked(threads("new", "a", "c"), pick);
 
     expect(current).toBeUndefined();
-    expect(after).toEqual(MAIL_START);
+    expect(at).toBe(-1);
   });
 
   it("picks nothing in an empty Inbox", () => {

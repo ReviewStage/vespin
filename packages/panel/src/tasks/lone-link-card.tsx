@@ -212,7 +212,6 @@ export function LoneLinkCard({
 
     case LONE_LINK.PAGE:
       return <PageCards page={lone} target={target} words={words} />;
-    case LONE_LINK.CODE:
     case undefined:
       return fallback;
   }
