@@ -268,3 +268,39 @@ export function commentThreadPlace(
         }),
   };
 }
+
+export type HomedCommentThread = DescriptionCommentThread & { readonly taskId?: string };
+
+export interface CommentThreadHome {
+  readonly taskId?: string | undefined;
+  readonly pageId?: string | undefined;
+  readonly mediaId?: string | undefined;
+}
+
+export function ownsCommentThread(home: CommentThreadHome, thread: HomedCommentThread): boolean {
+  if (home.pageId === undefined && home.mediaId !== undefined) {
+    return thread.page === undefined && thread.media?.id === home.mediaId;
+  }
+
+  return (
+    thread.taskId === home.taskId &&
+    thread.page?.id === home.pageId &&
+    thread.media?.id === home.mediaId
+  );
+}
+
+export function oldestCommentThreadFirst(
+  left: HomedCommentThread,
+  right: HomedCommentThread,
+): -1 | 0 | 1 {
+  if (left.createdAt !== right.createdAt) return left.createdAt < right.createdAt ? -1 : 1;
+
+  return left.id < right.id ? -1 : left.id > right.id ? 1 : 0;
+}
+
+export function drawnCommentThread({
+  taskId: _taskId,
+  ...thread
+}: HomedCommentThread): DescriptionCommentThread {
+  return thread;
+}

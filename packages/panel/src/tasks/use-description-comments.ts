@@ -1,3 +1,8 @@
+import {
+  drawnCommentThread,
+  oldestCommentThreadFirst,
+  ownsCommentThread,
+} from "@repo/features/description-comment-model";
 import { COMMENT_NOTE, commentRefusalNote } from "@repo/features/description-comment-notes";
 import {
   DESCRIPTION_COMMENT_ACTION,
@@ -61,34 +66,16 @@ interface DrawnComments {
   readonly retry: () => void;
 }
 
-function oldestFirst(left: StoredThread, right: StoredThread): number {
-  if (left.createdAt !== right.createdAt) return left.createdAt - right.createdAt;
-
-  return left.id < right.id ? -1 : left.id > right.id ? 1 : 0;
-}
-
-function ownsThread(subject: CommentSubject, row: StoredThread): boolean {
-  if (subject.pageId === undefined && subject.mediaId !== undefined) {
-    return row.page === undefined && row.media?.id === subject.mediaId;
-  }
-
-  return (
-    row.taskId === subject.taskId &&
-    row.page?.id === subject.pageId &&
-    row.media?.id === subject.mediaId
-  );
-}
-
 function storedThreads(
   rows: readonly StoredThread[],
   subject: CommentSubject | undefined,
 ): readonly DescriptionCommentThread[] | undefined {
   if (subject === undefined) return undefined;
-  const own = rows.filter((row) => ownsThread(subject, row));
+  const own = rows.filter((row) => ownsCommentThread(subject, row));
 
   if (own.length === 0) return undefined;
 
-  return [...own].sort(oldestFirst).map(({ taskId: _taskId, ...thread }) => thread);
+  return [...own].sort(oldestCommentThreadFirst).map(drawnCommentThread);
 }
 
 function useDrawnComments(subject: CommentSubject | undefined): DrawnComments {

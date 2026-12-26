@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import {
   commentRecipients,
   commentThreadPlace,
+  ownsCommentThread,
   threadLookSends,
   threadUnread,
   unreadOpenThreads,
@@ -225,5 +226,24 @@ describe("commentThreadPlace", () => {
       page: { id: "page", version: 2, element: "h1" },
       media: { id: "shot", region, timestampMs: 1_500 },
     });
+  });
+});
+
+describe("ownsCommentThread", () => {
+  const onMedia = { ...THREAD, media: { id: "shot" } };
+
+  it("gives a media subject the media's threads outside a page, whatever their task", () => {
+    expect(ownsCommentThread({ mediaId: "shot" }, { ...onMedia, taskId: "task" })).toBe(true);
+    expect(
+      ownsCommentThread({ mediaId: "shot" }, { ...onMedia, page: { id: "page", version: 1 } }),
+    ).toBe(false);
+  });
+
+  it("gives a task subject only the task's threads on no page or media", () => {
+    const home = { taskId: "task" };
+
+    expect(ownsCommentThread(home, { ...THREAD, taskId: "task" })).toBe(true);
+    expect(ownsCommentThread(home, { ...THREAD, taskId: "other" })).toBe(false);
+    expect(ownsCommentThread(home, { ...onMedia, taskId: "task" })).toBe(false);
   });
 });
