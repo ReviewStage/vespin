@@ -104,6 +104,7 @@ import {
   writeRoundState,
 } from "../chief-of-staff-rounds.js";
 import { registerDevice } from "../device-store.js";
+import { openToEveryone } from "../manager-everyone-store.js";
 import { stampMessaged } from "../presence-store.js";
 import { releaseConversationWaitedTurns } from "../turn-state.js";
 import {
@@ -204,6 +205,8 @@ it.layer(getTestDB())(
             idempotencyKey: randomUUID(),
             ...(patch.createdAt === undefined ? undefined : { createdAt: patch.createdAt }),
           });
+
+          if (patch.kind === AGENT_KIND.MANAGER) yield* openToEveryone(id);
 
           return { agentId: id, conversationId, taskId };
         });

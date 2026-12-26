@@ -127,7 +127,7 @@ import {
   switchPendingSql,
 } from "./handed-switch.js";
 import { settleAgentInboxItems } from "./inbox-settle.js";
-import { closeToEveryone, openToEveryone } from "./manager-everyone-store.js";
+import { openToEveryone } from "./manager-everyone-store.js";
 import { pickManagerFace } from "./manager-faces.js";
 import {
   type LatestTurn,
@@ -2679,7 +2679,6 @@ export function createAgent(
 
         if (isPrivate) {
           yield* insertManagerMembers({ agentId: row.id, ownerId: userId, memberIds, now });
-          yield* closeToEveryone(row.id);
         } else if (row.kind === AGENT_KIND.MANAGER) {
           yield* openToEveryone(row.id);
         }

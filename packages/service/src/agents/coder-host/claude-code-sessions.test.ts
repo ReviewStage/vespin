@@ -74,6 +74,7 @@ import {
   getTestDB,
   joinManager,
   joinWorkspace,
+  madeManagerInPlace,
   openAccount,
   openPrivateManager,
   openWorkspace,
@@ -792,9 +793,8 @@ const idledAs = (kind: AgentKind, fromMember: boolean) =>
   Effect.gen(function* () {
     const api = runnerSandboxApi();
     const { userId, agent } = yield* openAgent;
-    yield* Database.use((db) =>
-      db.update(agentTable).set({ kind }).where(eq(agentTable.id, agent.id)),
-    );
+
+    if (kind === AGENT_KIND.MANAGER) yield* madeManagerInPlace(agent.id);
     const sessions = yield* sessionsFor(userId, { next: 0 }).pipe(Effect.provide(services(api)));
     const sent = yield* writtenLine(agent, "Look over what changed today.");
     const opened = yield* deliveredOpen(sessions, sent);
@@ -2472,7 +2472,7 @@ it.layer(SUITE)("a coding agent's sessions on Claude Code", (it) => {
         assert.notEqual(handed, TURN_HANDOVER.FAILED);
 
         const fetched = api.runs.flatMap((run) => {
-          const url = run.env["VESPIN_FETCH_URL"];
+          const url = run.env.VESPIN_FETCH_URL;
 
           return url === undefined || !run.args.includes(carried.path)
             ? []
@@ -2676,7 +2676,7 @@ it.layer(SUITE)("a coding agent's sessions on Claude Code", (it) => {
         );
 
         assert.equal(fetched.length, 1);
-        const url = new URL(fetched[0]?.env["VESPIN_FETCH_URL"] ?? "");
+        const url = new URL(fetched[0]?.env.VESPIN_FETCH_URL ?? "");
 
         assert.deepEqual(
           [url.pathname, url.searchParams.get("operation")],
@@ -2757,11 +2757,11 @@ it.layer(SUITE)("a coding agent's sessions on Claude Code", (it) => {
         const handed = yield* sessions.deliverTurn(opened.sessionId, agent.conversationId);
         expect(handed).not.toBe(TURN_HANDOVER.FAILED);
 
-        const fetches = api.runs.filter((run) => run.env["VESPIN_FETCH_URL"] !== undefined);
+        const fetches = api.runs.filter((run) => run.env.VESPIN_FETCH_URL !== undefined);
         expect(fetches).toHaveLength(3);
 
         for (const run of fetches) {
-          const url = new URL(run.env["VESPIN_FETCH_URL"] ?? "");
+          const url = new URL(run.env.VESPIN_FETCH_URL ?? "");
           expect(url.pathname.startsWith("/sandbox-fetches/")).toBe(true);
           expect(url.searchParams.get("operation")).toBe(BLOB_STORE_OPERATION.PRESIGN_GET);
           expect(api.runs.every((each) => each.args.every((arg) => !arg.includes(url.host)))).toBe(
@@ -3314,12 +3314,7 @@ it.layer(SUITE)("a coding agent's sessions on Claude Code", (it) => {
           github,
         );
 
-        yield* Database.use((db) =>
-          db
-            .update(agentTable)
-            .set({ kind: AGENT_KIND.MANAGER, repository: null })
-            .where(eq(agentTable.id, agent.id)),
-        );
+        yield* madeManagerInPlace(agent.id, { repository: null });
 
         yield* Effect.exit(deliveredOpen(sessions, yield* writtenLine(agent, "Triage the inbox.")));
 

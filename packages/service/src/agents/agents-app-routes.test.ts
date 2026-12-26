@@ -7,7 +7,6 @@ import { ensureChiefOfStaff } from "@repo/database/models/chief-of-staff";
 import { registerDevice } from "@repo/database/models/device-store";
 import { childConversationId } from "@repo/database/models/ids";
 import { storeWriter } from "@repo/database/models/writer";
-import { agentTable } from "@repo/database/schemas/agent";
 import { descriptionRevision } from "@repo/database/schemas/description-revision";
 import { conversations, messages } from "@repo/database/schemas/storage";
 import { CONVERSATION_KIND, CONVERSATION_RUNTIME } from "@repo/database/storage-vocabulary";
@@ -15,6 +14,7 @@ import {
   DEVICE_LAYOUT,
   getTestDB,
   joinWorkspace,
+  madeManagerInPlace,
   openChiefOfStaff,
   openManagerAgent,
   openPrivateManager,
@@ -25,7 +25,6 @@ import { HOSTED_API_ERROR, HOSTED_SERVICE_PATH } from "@repo/features";
 import { AGENT_PERMISSION_MODE } from "@repo/features/agent-approval-wire";
 import {
   AGENT_BOUNDS,
-  AGENT_KIND,
   AGENT_MACHINE,
   AGENT_STATUS,
   type AgentTranscriptMessage,
@@ -669,10 +668,7 @@ it.layer(getTestDB())("the coding-agent routes", (it) => {
         yield* joinWorkspace(task.workspaceId, other);
         const refused = yield* written("Triage billing bugs first.");
 
-        yield* (yield* Database)
-          .update(agentTable)
-          .set({ kind: AGENT_KIND.MANAGER, taskId: null })
-          .where(eq(agentTable.id, agent.id));
+        yield* madeManagerInPlace(agent.id, { taskId: null });
 
         const taken = yield* written("  Triage billing bugs first.\n");
         const instructed = yield* read;
