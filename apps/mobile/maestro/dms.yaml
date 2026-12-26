@@ -35,19 +35,6 @@ env:
       - waitForAnimationToEnd
       - assertNotVisible: "Cache workspace logos at the edge"
       - takeScreenshot: dms-list
-      - runFlow:
-          file: subflows/row-menu.yaml
-          env:
-            ROW: "Chief of Staff"
-            ITEM: "Collapse all"
-      - assertVisible: "New Manager"
-      - assertVisible: "Sort by"
-      - assertVisible: "Expand all"
-      - assertNotVisible: "Archive"
-      - assertNotVisible: "Permanently delete"
-      - takeScreenshot: dms-chief-menu
-      - runFlow:
-          file: subflows/dismiss.yaml
       - tapOn: "Agents of Release manager"
       - extendedWaitUntil:
           visible: "Cache workspace logos at the edge"
@@ -119,3 +106,20 @@ env:
           timeout: 15000
       - waitForAnimationToEnd
       - takeScreenshot: dms-opened
+      - tapOn:
+          id: "BackButton"
+      - extendedWaitUntil:
+          visible: "Docs manager"
+          timeout: 10000
+      - waitForAnimationToEnd
+      - runFlow:
+          file: subflows/row-menu.yaml
+          env:
+            ROW: "Chief of Staff"
+            ITEM: "Collapse all"
+      - assertVisible: "New Manager"
+      - assertVisible: "Sort by"
+      - assertVisible: "Expand all"
+      - assertNotVisible: "Archive"
+      - assertNotVisible: "Permanently delete"
+      - takeScreenshot: dms-chief-menu
