@@ -7,7 +7,7 @@ import {
 import { SYNC_FAMILY, type SyncSwitch } from "@repo/features/sync-families";
 import type { AppStateSnapshot } from "@repo/host/app-state";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { act, createElement, useEffect } from "react";
+import { act, createElement, useEffect, useState } from "react";
 import { create } from "react-test-renderer";
 import { afterEach, expect, it, vi } from "vitest";
 import { appStateQuery } from "./host/app-state-query.js";
@@ -31,7 +31,7 @@ it.each<{ readonly applied: readonly SyncSwitch[]; readonly switched: boolean }>
   { applied: [SYNC_FAMILY.TRANSCRIPTS.switch], switched: true },
   { applied: [SYNC_FAMILY.TASKS.switch], switched: false },
 ])(
-  "an open records whether the host applied its surface's own sync switch (applied: $applied)",
+  "an open records whether the host had applied its surface's own sync switch when it drew (applied: $applied)",
   async ({ applied, switched }) => {
     vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
     vi.stubGlobal("requestAnimationFrame", (frame: FrameRequestCallback) => {
@@ -48,17 +48,33 @@ it.each<{ readonly applied: readonly SyncSwitch[]; readonly switched: boolean }>
     const client = new QueryClient();
 
     // SAFETY: the hook reads only the applied switches of the document.
-    client.setQueryData(appStateQuery.queryKey, { syncApplied: applied } as AppStateSnapshot);
+    const applies = (syncApplied: readonly SyncSwitch[]) =>
+      client.setQueryData(appStateQuery.queryKey, { syncApplied } as AppStateSnapshot);
+
+    applies([]);
+    let draws: () => void = () => {};
 
     function Surface() {
-      const drawn = useSurfaceOpenSpan("agent-1", HELD, TIMED, DRAW, record);
+      const [draw, setDraw] = useState<typeof DRAW | undefined>(undefined);
+      const drawn = useSurfaceOpenSpan("agent-1", HELD, TIMED, draw, record);
       useEffect(drawn, [drawn]);
+      useEffect(() => {
+        draws = () => setDraw(DRAW);
+      }, []);
 
       return null;
     }
 
     await act(async () => {
       create(createElement(QueryClientProvider, { client }, createElement(Surface)));
+    });
+
+    await act(async () => {
+      applies(applied);
+    });
+
+    await act(async () => {
+      draws();
     });
 
     expect(recorded.map((open) => open[SURFACE_OPEN_ATTRIBUTE.SWITCH])).toEqual([switched]);

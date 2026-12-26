@@ -18,7 +18,8 @@ import { lastPressInBetween, lastTouchBetween } from "./taps.js";
 const LED_WITHIN_MS = 10_000;
 
 interface SurfaceOpening {
-  readonly start: SurfaceOpenStart;
+  readonly start: Omit<SurfaceOpenStart, "switched">;
+  readonly sync: SyncSwitch;
   readonly startedAt: number;
   readonly cold: boolean;
 }
@@ -112,30 +113,31 @@ export function useSurfaceOpenSpan(
       start: {
         family,
         kind,
-        switched: applied.includes(sync),
         ...snapshot.held,
         visited: wasVisited(kind, snapshot.of),
       },
+      sync,
       startedAt: snapshot.startedAt,
       cold: isCold(kind),
     });
-  }, [timed, opening, snapshot, applied]);
+  }, [timed, opening, snapshot]);
 
   useEffect(() => {
     if (opening === undefined || ended.current === opening || drawn === undefined) return;
 
     if (draw === undefined || !draw.newest) return;
     ended.current = opening;
+    const start = { ...opening.start, switched: applied.includes(opening.sync) };
 
     const end = (endedAt: number) =>
       record(
         epochOf(opening.startedAt),
         epochOf(endedAt),
-        surfaceOpenAttributes(opening.start, {
+        surfaceOpenAttributes(start, {
           rows: draw.rows,
           cold: opening.cold,
           platform: SURFACE_PLATFORM.IOS,
-          placeholder: placeholderDrawnWithin(opening.start.kind, opening.startedAt, endedAt),
+          placeholder: placeholderDrawnWithin(start.kind, opening.startedAt, endedAt),
         }),
       );
 
@@ -146,7 +148,7 @@ export function useSurfaceOpenSpan(
     }
 
     requestAnimationFrame(() => end(performance.now()));
-  }, [opening, drawn, draw, record]);
+  }, [opening, drawn, draw, record, applied]);
 
   return useCallback(() => {
     setDrawn((was) => was ?? { at: performance.now(), newest: drawNow.current?.newest === true });
