@@ -5,6 +5,7 @@
   "packages/panel/src/styles/base.css": 2,
   "packages/panel/src/styles/desktop.css": 26,
   "packages/panel/src/styles/shell.css": 1,
+  "packages/panel/src/styles/task-row.css": 5,
   "packages/panel/src/styles/tasks.css": 24,
   "packages/ui/src/components/attachment-chip/attachment-chip.tsx": 1,
   "packages/ui/src/components/breadcrumbs/breadcrumbs.css": 6,
@@ -26,7 +27,6 @@
   "packages/ui/src/components/settings-page/settings-page.css": 3,
   "packages/ui/src/components/settings-row/settings-row.css": 7,
   "packages/ui/src/components/settings-section/settings-section.css": 3,
-  "packages/ui/src/components/task-row/task-row.css": 5,
   "packages/ui/src/components/toast/toast.tsx": 1,
   "packages/ui/src/components/toolbar/toolbar.css": 3
 }

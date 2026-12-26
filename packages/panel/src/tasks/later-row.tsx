@@ -7,15 +7,23 @@ import {
   type LaterSubjectKind,
 } from "@repo/features/later-wire";
 import { LATER_WORDS } from "@repo/features/later-words";
+import {
+  LATER_MARK,
+  LaterMarkShown,
+  LIST_ROW_META,
+  LIST_ROW_TITLE_LINES,
+  ListRow,
+  type MenuAction,
+  type MenuEntry,
+  ReminderDue,
+  Skeleton,
+  TIME_LOOK,
+  Time,
+} from "@repo/ui";
+import { GLYPH } from "@repo/ui/icons";
 import { type ReactNode, useCallback, useRef } from "react";
-import { GLYPH } from "../../icons/icons.js";
-import { LIST_ROW_META, LIST_ROW_TITLE_LINES, ListRow } from "../list-row/list-row.js";
-import type { MenuAction, MenuEntry } from "../menu/menu.js";
-import { LATER_MARK, LaterMarkShown, ReminderDue } from "../message/reminder-mark.js";
-import { Skeleton } from "../skeleton/skeleton.js";
-import { TIME_LOOK, Time } from "../time/time.js";
 
-export const LATER_ROW_WORDS = {
+const LATER_ROW_WORDS = {
   THING: "Later item",
   OPEN: "Open",
 } as const;

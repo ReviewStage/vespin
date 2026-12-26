@@ -12,9 +12,7 @@ import {
   taskAgentsStatus,
 } from "@repo/features/task-agents-model";
 import type { TaskAgentsSummary, TaskPullRequestLine } from "@repo/features/task-wire";
-import { PULL_REQUEST_GLYPH } from "../../marks/pull-request-glyph.js";
-import { FailedMark } from "../row-mark/row-mark.js";
-import { WorkingMark } from "../working-mark/working-mark.js";
+import { FailedMark, PULL_REQUEST_GLYPH, WorkingMark } from "@repo/ui";
 
 export const TASK_AGENTS_MARK_SIZE = {
   SMALL: "small",

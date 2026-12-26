@@ -8,7 +8,12 @@ import {
   useListSelection,
 } from "./list-selection.js";
 
-export { PLAIN_PRESS, type PlainPress, selectionRun } from "./list-selection.js";
+export {
+  type ListSelection,
+  PLAIN_PRESS,
+  type PlainPress,
+  selectionRun,
+} from "./list-selection.js";
 
 export function SelectionRegion({
   id,

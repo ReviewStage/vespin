@@ -250,8 +250,6 @@ export * from "./components/kept-pane/kept-pane.js";
 
 export * from "./components/labeled-rule/labeled-rule.js";
 
-export * from "./components/later-row/later-row.js";
-
 export * from "./components/layout/layout.js";
 
 export * from "./components/length-counter/length-counter.js";
@@ -263,6 +261,8 @@ export * from "./components/link-field/link-field.js";
 export * from "./components/list-row/list-row.js";
 
 export * from "./components/list-row/list-row-hint.js";
+
+export * from "./components/list-row/row-fold.js";
 
 export * from "./components/mac-app-card/mac-app-card.js";
 
@@ -507,10 +507,6 @@ export * from "./components/switch/switch.js";
 export * from "./components/tab-notice/tab-notice.js";
 
 export * from "./components/tabs/tabs.js";
-
-export * from "./components/task-agents-mark/task-agents-mark.js";
-
-export * from "./components/task-row/task-row.js";
 
 export * from "./components/text/text.js";
 

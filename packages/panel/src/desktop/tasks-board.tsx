@@ -81,7 +81,6 @@ import {
   SelectionRegion,
   Stack,
   selectionRun,
-  TASK_AGENTS_MARK_SIZE,
   TaskPriorityMark,
   TaskStatusMark,
   TEXT_ELEMENT,
@@ -155,6 +154,7 @@ import {
   useTaskMenuItems,
   useTaskRowTab,
 } from "./task-actions.js";
+import { TASK_AGENTS_MARK_SIZE } from "./task-agents-mark.js";
 import { TaskRowStatus } from "./task-card.js";
 import {
   AssigneeChip,

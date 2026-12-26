@@ -1,22 +1,9 @@
-import {
-  CHECK_SUMMARY,
-  PULL_REQUEST_STATE,
-  type PullRequestState,
-} from "@repo/features/agent-wire";
-import {
-  TASK_PRIORITY,
-  TASK_STATUS,
-  type TaskAgentsSummary,
-  type TaskPullRequestLine,
-} from "@repo/features/task-wire";
+import { TASK_PRIORITY, TASK_STATUS } from "@repo/features/task-wire";
 import {
   AttentionMark,
   FailedMark,
   GAP,
   Inline,
-  TASK_AGENTS_MARK_SIZE,
-  TaskAgentsMark,
-  type TaskAgentsMarkSize,
   TaskPriorityMark,
   TaskStatusMark,
   TEXT_VARIANT,
@@ -24,60 +11,6 @@ import {
 } from "@repo/ui";
 import type { Example } from "../example";
 import { CatalogSection } from "../section";
-
-type AgentsResult = {
-  readonly summary: TaskAgentsSummary;
-  readonly pullRequests: readonly TaskPullRequestLine[];
-};
-
-function agents(
-  counts: Partial<Pick<TaskAgentsSummary, "working" | "failed">>,
-  state?: PullRequestState,
-  queued?: true,
-): AgentsResult {
-  const pullRequests =
-    state === undefined
-      ? []
-      : [
-          {
-            number: 42,
-            title: "Sample",
-            state,
-            checks: CHECK_SUMMARY.NONE,
-            additions: 1,
-            deletions: 1,
-            ...(queued === undefined ? undefined : { queued }),
-          },
-        ];
-
-  return {
-    summary: { total: 1, working: 0, pullRequestTotal: pullRequests.length, ...counts },
-    pullRequests,
-  };
-}
-
-const AGENTS_STATUSES = [
-  ["failed", agents({ failed: 1 })],
-  ["working", agents({ working: 1 })],
-  ["open", agents({}, PULL_REQUEST_STATE.OPEN)],
-  ["queued", agents({}, PULL_REQUEST_STATE.OPEN, true)],
-  ["draft", agents({}, PULL_REQUEST_STATE.DRAFT)],
-  ["merged", agents({}, PULL_REQUEST_STATE.MERGED)],
-  ["closed", agents({}, PULL_REQUEST_STATE.CLOSED)],
-] as const;
-
-function TaskAgentsMarks({ size }: { size: TaskAgentsMarkSize }): React.JSX.Element {
-  return (
-    <Inline gap={GAP.SECTION}>
-      {AGENTS_STATUSES.map(([words, { summary, pullRequests }]) => (
-        <Inline key={words} gap={GAP.CONTROL}>
-          <TaskAgentsMark agents={summary} pullRequests={pullRequests} size={size} />
-          <Text variant={TEXT_VARIANT.CAPTION}>{words}</Text>
-        </Inline>
-      ))}
-    </Inline>
-  );
-}
 
 function TaskMarks(): React.JSX.Element {
   return (
@@ -113,15 +46,6 @@ function TaskMarks(): React.JSX.Element {
             <Text variant={TEXT_VARIANT.CAPTION}>failed</Text>
           </Inline>
         </Inline>
-      </CatalogSection>
-      <CatalogSection id="task-agents-mark" title="How a task's agents stand, in a sidebar row">
-        <TaskAgentsMarks size={TASK_AGENTS_MARK_SIZE.SMALL} />
-      </CatalogSection>
-      <CatalogSection
-        id="task-agents-mark-medium"
-        title="How a task's agents stand, on the Tasks page"
-      >
-        <TaskAgentsMarks size={TASK_AGENTS_MARK_SIZE.MEDIUM} />
       </CatalogSection>
     </>
   );

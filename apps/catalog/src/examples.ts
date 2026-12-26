@@ -87,7 +87,6 @@ import { INLINE_REFS_EXAMPLE } from "./examples/inline-refs";
 import { INTRO_CARDS_EXAMPLE } from "./examples/intro-cards";
 import { KEEP_FOCUS_EXAMPLE } from "./examples/keep-focus";
 import { LABELED_RULE_EXAMPLE } from "./examples/labeled-rule";
-import { LATER_ROWS_EXAMPLE } from "./examples/later-rows";
 import { LAYOUT_EXAMPLE } from "./examples/layout";
 import { LENGTH_COUNTERS_EXAMPLE } from "./examples/length-counters";
 import { LINE_BUTTONS_EXAMPLE } from "./examples/line-buttons";
@@ -105,7 +104,6 @@ import { MESSAGES_EXAMPLE } from "./examples/messages";
 import { MORE_BUTTONS_EXAMPLE } from "./examples/more-buttons";
 import { NAME_VALUE_ROWS_EXAMPLE } from "./examples/name-value-rows";
 import { NAV_ITEMS_EXAMPLE } from "./examples/nav-items";
-import { NESTED_ROWS_EXAMPLE } from "./examples/nested-rows";
 import { NEW_ABOVE_EXAMPLE } from "./examples/new-above";
 import { NOTE_LINES_EXAMPLE } from "./examples/note-lines";
 import { ONE_LINE_EXAMPLE } from "./examples/one-line";
@@ -174,7 +172,6 @@ import { SWITCHES_EXAMPLE } from "./examples/switches";
 import { TAB_NOTICES_EXAMPLE } from "./examples/tab-notices";
 import { TABS_EXAMPLE } from "./examples/tabs";
 import { TASK_MARKS_EXAMPLE } from "./examples/task-marks";
-import { TASK_ROWS_EXAMPLE } from "./examples/task-rows";
 import { TEXT_BUTTONS_EXAMPLE } from "./examples/text-buttons";
 import { TEXT_FIELDS_EXAMPLE } from "./examples/text-fields";
 import { TEXT_LINKS_EXAMPLE } from "./examples/text-links";
@@ -206,7 +203,6 @@ export const EXAMPLES: readonly Example[] = [
   AVATARS_EXAMPLE,
   REPOSITORIES_EXAMPLE,
   TASK_MARKS_EXAMPLE,
-  TASK_ROWS_EXAMPLE,
   BACK_BUTTONS_EXAMPLE,
   BADGES_EXAMPLE,
   COUNT_PARTS_EXAMPLE,
@@ -295,7 +291,6 @@ export const EXAMPLES: readonly Example[] = [
   TABS_EXAMPLE,
   TAB_NOTICES_EXAMPLE,
   LIST_ROW_EXAMPLE,
-  LATER_ROWS_EXAMPLE,
   SHOW_MORE_ROWS_EXAMPLE,
   EVENT_NOTES_EXAMPLE,
   SIDEBAR_PARTS_EXAMPLE,
@@ -371,7 +366,6 @@ export const EXAMPLES: readonly Example[] = [
   SIDE_SPLITS_EXAMPLE,
   REVEALS_EXAMPLE,
   FOLD_MOTION_EXAMPLE,
-  NESTED_ROWS_EXAMPLE,
   ZOOM_IMAGES_EXAMPLE,
   MESSAGES_EXAMPLE,
   MESSAGE_QUOTES_EXAMPLE,

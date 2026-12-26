@@ -16,10 +16,9 @@ import {
   useId,
   useMemo,
   useRef,
-  useState,
 } from "react";
 import { cssCustomProperties } from "../../css.js";
-import { ChevronRightIcon, FoldChevronIcon } from "../../icons/lucide-glyphs.js";
+import { ChevronRightIcon } from "../../icons/lucide-glyphs.js";
 import { middleOpensTab, preventFocusMove } from "../../middle-press.js";
 import { said } from "../../said.js";
 import { REPLAY_PRIVATE, ReplayWords } from "../../session-replay-marks.js";
@@ -60,6 +59,7 @@ import {
 } from "../virtual-rows/virtual-rows.js";
 import { VisuallyHidden } from "../visually-hidden/visually-hidden.js";
 import type { ListRowHint } from "./list-row-hint.js";
+import { type ListRowFold, useRowFold } from "./row-fold.js";
 
 export type { ListRowMenu } from "../row-menu/row-menu.js";
 
@@ -120,18 +120,6 @@ export type ListRowLeadAt = (typeof LIST_ROW_LEAD)[keyof typeof LIST_ROW_LEAD];
 export interface ListRowLead {
   readonly icon: ReactNode;
   readonly label: ReactNode;
-}
-
-export interface ListRowFold {
-  readonly open: boolean;
-  readonly onOpenChange: (open: boolean) => void;
-  readonly onOpenAll?: ((open: boolean) => void) | undefined;
-  readonly label: string;
-}
-
-function foldAsked(fold: ListRowFold, open: boolean, every: boolean): void {
-  if (every && fold.onOpenAll !== undefined) fold.onOpenAll(open);
-  else fold.onOpenChange(open);
 }
 
 export interface ListRowShortcut {
@@ -269,13 +257,7 @@ function framed(variant: ListVariant, list: React.JSX.Element): React.JSX.Elemen
 const ROW_CLASS =
   "ui-list-row group/list-row grid min-w-0 grid-cols-list-row items-center ms-list-row-nest font-sans text-foreground [transition:transform_var(--ui-duration-fast)_var(--ui-spring-fast),--ui-list-row-hover_var(--ui-duration-hover)_var(--ui-motion-exit),opacity_var(--ui-duration-quick)_var(--ui-motion-exit)]";
 
-const FOLD_CLASS =
-  "ui-list-row-fold col-[leading] row-1 z-1 grid min-h-control-icon min-w-control-icon cursor-press place-items-center rounded-control border-0 bg-transparent p-0 text-muted-foreground";
-
-const FOLD_KEY_OPENS: ReadonlyMap<string, boolean> = new Map([
-  ["ArrowRight", true],
-  ["ArrowLeft", false],
-]);
+const FOLD_PLACE = "ui-list-row-fold col-[leading] row-1 min-h-control-icon min-w-control-icon";
 
 const MAIN_CLASS =
   "ui-list-row-main col-[leading-start/end-end] row-1 m-0 grid min-w-0 grid-cols-subgrid items-center border-0 bg-transparent text-start text-inherit [font:inherit]";
@@ -708,16 +690,7 @@ export function ListRow({
   const metaId = useId();
   const describedId = useId();
 
-  const foldKeys = (event: KeyboardEvent<HTMLElement>) => {
-    if (fold === undefined) return;
-    const asked = FOLD_KEY_OPENS.get(event.key);
-
-    const every = event.altKey && fold.onOpenAll !== undefined;
-
-    if (asked === undefined || (asked === fold.open && !every)) return;
-    event.preventDefault();
-    foldAsked(fold, asked, every);
-  };
+  const folds = useRowFold(fold);
 
   const named = plainWords(title);
 
@@ -726,8 +699,6 @@ export function ListRow({
     (named === undefined
       ? undefined
       : { mark: leading, name: named, detail: plainWords(description) ?? plainWords(lead?.label) });
-
-  const [foldHeld, setFoldHeld] = useState(false);
 
   const rowMenu = useRowMenu(menu === undefined ? undefined : { ...menu, subject }, {
     disabled,
@@ -928,7 +899,7 @@ export function ListRow({
         if (!choosable) selecting?.passOver(event);
         onPress(event);
       }}
-      onKeyDown={foldKeys}
+      onKeyDown={folds.onKeyDown}
     >
       {face}
     </button>
@@ -936,21 +907,7 @@ export function ListRow({
 
   const row = (
     <>
-      {fold === undefined ? null : (
-        <button
-          type="button"
-          className={FOLD_CLASS}
-          aria-label={fold.label}
-          aria-expanded={fold.open}
-          onClick={(event) => foldAsked(fold, !fold.open, event.altKey)}
-          onFocus={(event) => setFoldHeld(event.currentTarget.matches(":focus-visible"))}
-          onBlur={() => setFoldHeld(false)}
-        >
-          <span className="ui-disclosure-turn" data-open={fold.open}>
-            <FoldChevronIcon />
-          </span>
-        </button>
-      )}
+      {folds.toggle(FOLD_PLACE)}
       {press === undefined ? (
         hint === undefined ? (
           <div className={mainClass} aria-current={current}>
@@ -1053,7 +1010,7 @@ export function ListRow({
         data-acts={said(actions) || chord !== null ? "true" : undefined}
         data-more={moreDrawn ? "true" : undefined}
         data-fold={fold === undefined ? undefined : "true"}
-        data-fold-held={foldHeld ? "true" : undefined}
+        data-fold-held={folds.held ? "true" : undefined}
         data-end={end === null ? undefined : "true"}
         data-end-apart={apart ? "true" : undefined}
         data-attachments={said(attachments) ? "true" : undefined}
