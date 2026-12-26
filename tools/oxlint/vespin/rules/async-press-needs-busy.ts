@@ -1,10 +1,8 @@
 import type { ESTree } from "@oxlint/plugins";
 import { defineRule } from "@oxlint/plugins";
 
-import { baselineProblems } from "../shared/baseline.ts";
 import {
   ACT_CALLS,
-  BUSY_BASELINE,
   BUSY_BUTTONS,
   BUSY_PROP,
   HANDLER_HOOKS,
@@ -25,14 +23,11 @@ export const asyncPressNeedsBusyRule = defineRule({
   meta: {
     type: "problem",
     docs: {
-      description:
-        "Disallow a @repo/ui button with an async press and no `busy`, from a baseline that only shrinks.",
+      description: "Disallow a @repo/ui button with an async press and no `busy`.",
     },
     messages: {
       noBusy:
         "`<{{tag}}>`'s press is async and the button passes no `busy`. Pass `busy` and `busyLabel` (`useAsyncAction`'s `running` is the `busy`) so a slow answer shows it is working.",
-      staleBaseline:
-        "This file holds {{found}} such button(s), {{says}} (tools/oxlint/vespin/busy-baseline.json; delete the row at 0).",
     },
   },
   createOnce(context) {
@@ -131,23 +126,11 @@ export const asyncPressNeedsBusyRule = defineRule({
       JSXOpeningElement(node) {
         if (node.name.type === "JSXIdentifier" && kinds.has(node.name.name)) buttons.push(node);
       },
-      "Program:exit"(program) {
-        const found = buttons.filter((button) => !hasBusy(button) && pressesAsync(button));
-        const allowed = BUSY_BASELINE[file];
-        const baseline = allowed === undefined ? {} : { [file]: allowed };
-        for (const problem of baselineProblems(new Map([[file, found.length]]), baseline, true)) {
-          if (!problem.grew) {
-            context.report({
-              node: program,
-              messageId: "staleBaseline",
-              data: { found: String(found.length), says: problem.says },
-            });
-            continue;
-          }
-          for (const button of found.slice(allowed ?? 0)) {
-            const tag = button.name.type === "JSXIdentifier" ? button.name.name : "Button";
-            context.report({ node: button.name, messageId: "noBusy", data: { tag } });
-          }
+      "Program:exit"() {
+        for (const button of buttons) {
+          if (hasBusy(button) || !pressesAsync(button)) continue;
+          const tag = button.name.type === "JSXIdentifier" ? button.name.name : "Button";
+          context.report({ node: button.name, messageId: "noBusy", data: { tag } });
         }
       },
     };

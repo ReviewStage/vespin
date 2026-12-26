@@ -1,22 +1,19 @@
 import { RUN_PROFILE, type RunProfile } from "../../packages/host/src/app-state.ts";
-import type { FixtureStage } from "../../packages/host/src/fixture-stage.ts";
 
 export interface TipFocus {
   readonly width: number;
-  readonly left?: number;
-  readonly top?: number;
+  readonly left: number;
+  readonly top: number;
 }
 
 export interface TipRecipe {
   readonly id: string;
   readonly profile: RunProfile;
-  readonly stage?: FixtureStage;
   readonly setup?: readonly string[];
   readonly steps: readonly string[];
   readonly crop: string;
-  readonly focus?: TipFocus;
+  readonly focus: TipFocus;
   readonly seconds: number;
-  readonly sidebar?: true;
 }
 
 export const TIP_RECIPES: readonly TipRecipe[] = [

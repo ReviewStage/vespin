@@ -1,10 +1,8 @@
 export {
   ACTION_RESULT_STATUS,
   type ActionResult,
-  type ActionResultStatus,
   actionRefused,
   UNKNOWN_ACTION_STATUS,
-  type UnknownActionResult,
 } from "./action-result.js";
 
 export { COMMAND_PREFIX, type CommandPrefix, CommandPrefixSchema } from "./command-prefix.js";
@@ -149,7 +147,6 @@ export {
   COMMENT_LINE_BOUNDS,
   COMPACTION_METADATA,
   type CommentLineMetadata,
-  type CompactionMetadata,
   GITHUB_CHECK_CONCLUSION,
   GITHUB_LINE_BOUNDS,
   GITHUB_LINE_EVENT,
@@ -163,7 +160,6 @@ export {
   type MessageRole,
   MessageRoleSchema,
   OBSERVATION_SOURCE,
-  type ObservationSource,
   SLACK_LINE_BOUNDS,
   type SlackLineMetadata,
   type SpokenAskMetadata,
@@ -171,7 +167,6 @@ export {
   type StartLineMetadata,
   type StoredMessageMetadata,
   type SuggestedBy,
-  type SuggestionLineMetadata,
   THREAD_LINE_EVENT,
   type ThreadLineMetadata,
   type TypedAskMetadata,
@@ -189,7 +184,7 @@ export {
 
 export { valueKind } from "./value-kind.js";
 
-export { Viewer, viewerUserId } from "./viewer.js";
+export { Viewer } from "./viewer.js";
 
 export { chosenIdSchema, isWireUuid, WIRE_UUID_LENGTH, wireUuidSchema } from "./wire-uuid.js";
 

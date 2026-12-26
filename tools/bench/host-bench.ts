@@ -13,7 +13,6 @@ interface Build {
 interface StepSummary {
   readonly median: number;
   readonly p95: number;
-  readonly mean: number;
 }
 
 interface Measured {
