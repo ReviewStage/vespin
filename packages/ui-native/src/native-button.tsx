@@ -1,6 +1,6 @@
 import { SymbolView } from "expo-symbols";
 import { StyleSheet, Text } from "react-native";
-import { useSizeScale } from "./accessibility.js";
+import { useBoldText, useSizeScale } from "./accessibility.js";
 import { BUTTON_LOOK } from "./button.js";
 import { type Glyph, glyphSymbol } from "./glyph.js";
 import { useTextRamp } from "./native-text.js";
@@ -43,6 +43,7 @@ const styles = StyleSheet.create({
   padded: { paddingHorizontal: SPACE.S3, paddingVertical: SPACE_OFF_GRID.S1_5 },
   disabled: { opacity: DISABLED_OPACITY },
   label: { flexShrink: 1, fontSize: TEXT_SIZE.BODY, textAlign: "center" },
+  boldLabel: { fontWeight: "600" },
 });
 
 function buttonFace(look: NativeButtonLook, colors: BrandColors) {
@@ -86,6 +87,7 @@ export function NativeButton({
 }) {
   const colors = useColors();
   const ramp = useTextRamp();
+  const bold = useBoldText();
   const glyph = MARK_SIZE.FORM_GLYPH * useSizeScale();
   const { ink, box } = buttonFace(look, colors);
 
@@ -106,7 +108,10 @@ export function NativeButton({
           accessibilityElementsHidden
         />
       )}
-      <Text dynamicTypeRamp={ramp} style={[styles.label, { color: ink }]}>
+      <Text
+        dynamicTypeRamp={ramp}
+        style={[styles.label, bold ? styles.boldLabel : undefined, { color: ink }]}
+      >
         {label}
       </Text>
     </Press>

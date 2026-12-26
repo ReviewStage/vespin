@@ -62,38 +62,49 @@ export function PullRequestCard({
   const words = number === undefined ? title : `#${number} ${title}`;
   const counted = additions !== undefined && deletions !== undefined;
 
+  const drawn = {
+    testID: PULL_REQUEST_CARD_ID,
+    accessibilityLabel: words,
+    accessibilityValue: counted ? { text: lineCountsHeard(additions, deletions) } : undefined,
+    style: [...cardStyle, styles.card],
+  };
+
+  const content = (
+    <>
+      <SymbolView
+        name={glyphSymbol(look.symbol)}
+        size={size}
+        tintColor={toneColor(colors, look.tone)}
+        accessibilityElementsHidden
+      />
+      <Text numberOfLines={1} style={[styles.title, { color: colors.TEXT }]}>
+        {words}
+      </Text>
+      {counted ? (
+        <View style={styles.counts}>
+          <Text style={[styles.count, { color: lineCountInk(colors, CHANGES_COUNT.ADDED) }]}>
+            {lineCount(LINE_SIGN.ADDED, additions)}
+          </Text>
+          <Text style={[styles.count, { color: lineCountInk(colors, CHANGES_COUNT.REMOVED) }]}>
+            {lineCount(LINE_SIGN.REMOVED, deletions)}
+          </Text>
+        </View>
+      ) : null}
+    </>
+  );
+
   return (
     <View style={styles.stack}>
       <ContextMenu groups={menu} corner={CARD_SIZE.RADIUS}>
-        <Press
-          testID={PULL_REQUEST_CARD_ID}
-          disabled={onOpen === undefined}
-          onPress={onOpen}
-          accessibilityRole={onOpen === undefined ? "text" : "button"}
-          accessibilityLabel={words}
-          accessibilityValue={counted ? { text: lineCountsHeard(additions, deletions) } : undefined}
-          style={[...cardStyle, styles.card]}
-        >
-          <SymbolView
-            name={glyphSymbol(look.symbol)}
-            size={size}
-            tintColor={toneColor(colors, look.tone)}
-            accessibilityElementsHidden
-          />
-          <Text numberOfLines={1} style={[styles.title, { color: colors.TEXT }]}>
-            {words}
-          </Text>
-          {counted ? (
-            <View style={styles.counts}>
-              <Text style={[styles.count, { color: lineCountInk(colors, CHANGES_COUNT.ADDED) }]}>
-                {lineCount(LINE_SIGN.ADDED, additions)}
-              </Text>
-              <Text style={[styles.count, { color: lineCountInk(colors, CHANGES_COUNT.REMOVED) }]}>
-                {lineCount(LINE_SIGN.REMOVED, deletions)}
-              </Text>
-            </View>
-          ) : null}
-        </Press>
+        {onOpen === undefined ? (
+          <View accessible {...drawn}>
+            {content}
+          </View>
+        ) : (
+          <Press onPress={onOpen} accessibilityRole="button" {...drawn}>
+            {content}
+          </Press>
+        )}
       </ContextMenu>
       {acts.length === 0 ? null : (
         <View style={styles.acts}>
