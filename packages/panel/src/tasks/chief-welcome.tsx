@@ -22,8 +22,8 @@ import { type ReactNode, useMemo } from "react";
 import { useDraftWriter } from "../composer-drafts.js";
 import { EntityGlyph } from "../entities/entity-glyph.js";
 import { repositoryListsQuery, useHeld } from "../live-reads.js";
+import { useMemberDirectory } from "../member-directory.js";
 import { usePhoneRoom } from "../stage-room.js";
-import { useTaskListCollections, useTaskListRowAs } from "../task-list-collections.js";
 import type { ConnectFailure } from "./agent-model.js";
 import { askChiefComposer } from "./chief-composer.js";
 import { agentLeftOf } from "./chief-setup.js";
@@ -67,14 +67,13 @@ export interface ChiefStart {
 }
 
 export function useChiefStart(
-  agent: Pick<AgentSummary, "id" | "model" | "machine">,
+  agent: Pick<AgentSummary, "model" | "machine">,
   models: readonly CatalogModel[] | undefined,
   modelsFailed: boolean,
   written: boolean,
   hears: boolean,
 ): ChiefStart {
-  const collections = useTaskListCollections();
-  const workspaceId = useTaskListRowAs(collections.agents, agent.id, (row) => row?.workspaceId);
+  const { workspaceId } = useMemberDirectory();
   const chooser = useRepositoryChooser(hears ? workspaceId : undefined);
   const mend = useRepositoryMend(chooser);
 
