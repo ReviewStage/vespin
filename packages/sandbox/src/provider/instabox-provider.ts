@@ -58,6 +58,7 @@ const HTTP = {
   PAYMENT_REQUIRED: 402,
   FORBIDDEN: 403,
   CONFLICT: 409,
+  TOO_MANY_REQUESTS: 429,
 } as const;
 
 const BRIEFLY_DOWN_STATUSES: ReadonlySet<number> = new Set([502, 503, 504]);
@@ -74,6 +75,8 @@ const CODE = {
 
 const GONE_CODES: ReadonlySet<string> = new Set([CODE.NOT_FOUND, CODE.NOT_RUNNING]);
 
+const QUOTA_EXCEEDED = "quota_exceeded";
+
 const PLAN_CODES: ReadonlySet<string> = new Set([
   "card_required",
   "concurrency_limit",
@@ -81,7 +84,7 @@ const PLAN_CODES: ReadonlySet<string> = new Set([
   "early_allowance_ended",
   "payment_failed",
   "payment_method_required",
-  "quota_exceeded",
+  QUOTA_EXCEEDED,
   "spec_not_allowed",
   "spend_limit_reached",
   "subscription_required",
@@ -143,6 +146,7 @@ const RefusalSchema = Schema.Struct({
   code: Schema.String,
   message: Schema.optionalKey(Schema.NullOr(Schema.String)),
   retryable: Schema.optionalKey(Schema.NullOr(Schema.Boolean)),
+  retryAfterSeconds: Schema.optionalKey(Schema.NullOr(Schema.Number)),
 });
 
 const envelopeOf = Schema.decodeUnknownOption(
@@ -192,6 +196,7 @@ class InstaboxRefused extends Data.TaggedError("InstaboxRefused")<{
   readonly status?: number;
   readonly code: string;
   readonly retryable: boolean;
+  readonly retryAfterSeconds?: number;
   readonly detail: string;
 }> {}
 
@@ -202,13 +207,19 @@ export interface InstaboxProviderConfig {
 }
 
 function refusedBy(
-  { code, message, retryable }: typeof RefusalSchema.Type,
+  { code, message, retryable, retryAfterSeconds }: typeof RefusalSchema.Type,
   status?: number,
 ): InstaboxRefused {
+  const isRateLimited = status === HTTP.TOO_MANY_REQUESTS;
+  const isPlanLimited = PLAN_CODES.has(code);
+
   return new InstaboxRefused({
     ...(status === undefined ? undefined : { status }),
     code,
-    retryable: retryable ?? false,
+    retryable: (isRateLimited && !isPlanLimited) || (retryable ?? false),
+    ...(isRateLimited && retryAfterSeconds != null && retryAfterSeconds > 0
+      ? { retryAfterSeconds }
+      : undefined),
     detail: redactedDetail(scrubbedOutput(message ?? code)),
   });
 }
@@ -219,7 +230,7 @@ function refusedAnswer(status: number, body: string): InstaboxRefused {
       new InstaboxRefused({
         status,
         code: CODE.UNNAMED,
-        retryable: BRIEFLY_DOWN_STATUSES.has(status),
+        retryable: status === HTTP.TOO_MANY_REQUESTS || BRIEFLY_DOWN_STATUSES.has(status),
         detail: `Instabox answered ${status}`,
       }),
     onSome: ({ error }) => refusedBy(error, status),
@@ -256,11 +267,14 @@ const isBrieflyDown = ({ status, code }: InstaboxRefused) =>
   code === CODE.UNREACHABLE || (status !== undefined && BRIEFLY_DOWN_STATUSES.has(status));
 
 function errorOf(call: SandboxCall, refusal: InstaboxRefused): SandboxError {
-  const { status, code, retryable, detail } = refusal;
+  const { status, code, retryable, retryAfterSeconds, detail } = refusal;
 
   if (isGone(refusal)) return new SandboxGone({ call });
 
-  if (!retryable && (PLAN_CODES.has(code) || status === HTTP.PAYMENT_REQUIRED)) {
+  if (
+    code === QUOTA_EXCEEDED ||
+    (!retryable && (PLAN_CODES.has(code) || status === HTTP.PAYMENT_REQUIRED))
+  ) {
     return new SandboxPlanLimit({ call, code, detail });
   }
 
@@ -268,7 +282,12 @@ function errorOf(call: SandboxCall, refusal: InstaboxRefused): SandboxError {
     return new SandboxCredentialRefused({ call, detail });
   }
 
-  return new SandboxUnavailable({ call, ...(retryable ? { retryable } : undefined), detail });
+  return new SandboxUnavailable({
+    call,
+    ...(retryable ? { retryable } : undefined),
+    ...(retryAfterSeconds === undefined ? undefined : { retryAfterSeconds }),
+    detail,
+  });
 }
 
 function createErrorOf(refusal: InstaboxRefused, { from }: SandboxCreate): SandboxError {
