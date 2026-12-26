@@ -1,0 +1,14 @@
+diff --git a/ios/Toolbar/RouterToolbarHostView.swift b/ios/Toolbar/RouterToolbarHostView.swift
+index b10810d4207786561e53aa93e77cfa0adb2d8d3f..dccb38d80b47db2f925f56d0b26f614be52a2df3 100644
+--- a/ios/Toolbar/RouterToolbarHostView.swift
++++ b/ios/Toolbar/RouterToolbarHostView.swift
+@@ -53,6 +53,9 @@ class RouterToolbarHostView: RouterViewWithLogger, LinkPreviewMenuUpdatable {
+     DispatchQueue.main.async { [weak self] in
+       guard let self = self else { return }
+       self.hasPendingToolbarUpdate = false
++      // Vespin: a host out of the window has cleared its screen's items, and didMoveToWindow sets them again as it
++      // comes back. Setting them in between left them on a covered screen after React had removed them.
++      guard self.window != nil else { return }
+       self.performToolbarUpdate()
+     }
+   }
