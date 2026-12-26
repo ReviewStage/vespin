@@ -2954,7 +2954,7 @@ function changesStand(stored: StoredTask, changes: TaskChanges): boolean {
 
   return (
     (changes.name === undefined || changes.name === task.name) &&
-    (changes.repository === undefined || changes.repository === task.repository) &&
+    (changes.repository === undefined || changes.repository === stored.repository) &&
     (changes.githubAccess === undefined || changes.githubAccess === stored.githubAccess) &&
     (changes.pinned === undefined || changes.pinned === (task.pinnedAt !== undefined)) &&
     (changes.status === undefined || changes.status === task.status) &&

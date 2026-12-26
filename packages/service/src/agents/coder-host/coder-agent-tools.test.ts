@@ -2483,6 +2483,9 @@ test("create_task makes a task in the caller's workspace for the member the agen
 
   assert.ok(isRecord(bare.task), JSON.stringify(bare));
   assert.equal(bare.task.repository, "Acme/Relay");
+  const keep = { taskId: bare.task.id, repository: "Acme/Relay" };
+  assert.equal((await call(AGENT_TOOL.UPDATE_TASK, keep, "call-keep")).already, false);
+  assert.equal((await call(AGENT_TOOL.UPDATE_TASK, keep, "call-kept")).already, true);
   assert.deepEqual(
     await call(
       AGENT_TOOL.CREATE_TASK,
