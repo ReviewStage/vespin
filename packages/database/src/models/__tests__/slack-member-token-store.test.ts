@@ -35,7 +35,13 @@ const openSlackWorkspace = (teamId: string) =>
   Effect.gen(function* () {
     const userId = yield* openAccount;
     const organizationId = yield* openWorkspace(userId);
-    yield* linkSlackInstallation({ organizationId, teamId, teamName: "Team", userId });
+    yield* linkSlackInstallation({
+      organizationId,
+      teamId,
+      teamName: "Team",
+      teamUrl: "https://team.slack.com/",
+      userId,
+    });
 
     return { userId, organizationId, teamId };
   });

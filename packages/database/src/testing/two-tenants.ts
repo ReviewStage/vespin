@@ -247,6 +247,7 @@ const seedWorkspace = ({ mark, userId, workspaceId, repository, now }: TenantPla
       organizationId: workspaceId,
       teamId: `${mark}-team`,
       teamName: mark,
+      teamUrl: "https://team.slack.com/",
       userId,
     });
     yield* db.insert(invitation).values({

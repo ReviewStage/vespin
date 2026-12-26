@@ -258,6 +258,7 @@ const mirroredSlackThread = (manager: Agent) =>
       organizationId: manager.organizationId,
       teamId: "T0001",
       teamName: "Team",
+      teamUrl: "https://team.slack.com/",
       userId: manager.userId,
     });
     yield* recordSlackAgentThread({

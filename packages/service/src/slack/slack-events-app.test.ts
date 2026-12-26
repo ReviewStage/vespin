@@ -572,6 +572,7 @@ const openAppOf = Effect.fnUntraced(function* <E, R>(
     organizationId: workspaceId,
     teamId: "T0001",
     teamName: "Team",
+    teamUrl: "https://team.slack.com/",
     userId: owner,
   });
 
@@ -734,6 +735,7 @@ const openThreadAgent = (threadTs: string) =>
       organizationId: task.workspaceId,
       teamId: "T0001",
       teamName: "Team",
+      teamUrl: "https://team.slack.com/",
       userId: owner,
     });
     yield* recordSlackAgentThread({
@@ -786,6 +788,7 @@ it.layer(SUITE)("our Slack route", (it) => {
           organizationId,
           teamId: "T0001",
           teamName: "Team",
+          teamUrl: "https://team.slack.com/",
           userId: owner,
         });
 
@@ -1440,6 +1443,7 @@ it.layer(SUITE)("our Slack route", (it) => {
         organizationId: workspaceId,
         teamId: "T0001",
         teamName: "Team",
+        teamUrl: "https://team.slack.com/",
         userId: owner,
       });
 
@@ -1689,6 +1693,7 @@ it.layer(SUITE)("our Slack route", (it) => {
           organizationId: task.workspaceId,
           teamId: "T0001",
           teamName: "Team",
+          teamUrl: "https://team.slack.com/",
           userId: owner,
         });
         yield* connectWorkspaceGitHub(task.workspaceId, RELAY_INSTALLATION);
@@ -1831,6 +1836,7 @@ it.layer(SUITE)("our Slack route", (it) => {
           organizationId: workspaceId,
           teamId: "T0001",
           teamName: "Team",
+          teamUrl: "https://team.slack.com/",
           userId: owner,
         });
         const manager = yield* openManagerAgent(owner, workspaceId);
@@ -2050,6 +2056,7 @@ it.layer(SUITE)("our Slack route", (it) => {
           organizationId: workspaceId,
           teamId: "T0001",
           teamName: "Team",
+          teamUrl: "https://team.slack.com/",
           userId: owner,
         });
         const manager = { ...(yield* openManagerAgent(owner, workspaceId)), title: "Pricing" };
@@ -2357,6 +2364,7 @@ it.layer(SUITE)("our Slack route", (it) => {
           organizationId: task.workspaceId,
           teamId: "T0001",
           teamName: "Team",
+          teamUrl: "https://team.slack.com/",
           userId: owner,
         });
         const manager = yield* openManagerAgent(owner, task.workspaceId);
@@ -2666,6 +2674,7 @@ it.layer(SUITE)("our Slack route", (it) => {
         organizationId: workspaceId,
         teamId: "T0001",
         teamName: "Team",
+        teamUrl: "https://team.slack.com/",
         userId: owner,
       });
       const manager = yield* openManagerAgent(owner, workspaceId);
@@ -2735,6 +2744,7 @@ it.layer(SUITE)("our Slack route", (it) => {
           organizationId: task.workspaceId,
           teamId: "T0001",
           teamName: "Team",
+          teamUrl: "https://team.slack.com/",
           userId: owner,
         });
         const manager = yield* openManagerAgent(owner, task.workspaceId);
@@ -2890,6 +2900,7 @@ it.layer(SUITE)("our Slack route", (it) => {
           organizationId: task.workspaceId,
           teamId: "T0001",
           teamName: "Team",
+          teamUrl: "https://team.slack.com/",
           userId: owner,
         });
 
@@ -2899,6 +2910,7 @@ it.layer(SUITE)("our Slack route", (it) => {
           organizationId: otherTask.workspaceId,
           teamId: "T_OTHER",
           teamName: "Other",
+          teamUrl: "https://team.slack.com/",
           userId: outsider,
         });
 
@@ -3084,6 +3096,7 @@ it.layer(SUITE)("our Slack route", (it) => {
           organizationId: task.workspaceId,
           teamId: "T0001",
           teamName: "Team",
+          teamUrl: "https://team.slack.com/",
           userId: owner,
         });
         const manager = yield* openManagerAgent(owner, task.workspaceId);
@@ -3274,6 +3287,7 @@ it.layer(SUITE)("our Slack route", (it) => {
           organizationId,
           teamId: "T0001",
           teamName: "Team",
+          teamUrl: "https://team.slack.com/",
           userId: owner,
         });
         const manager = yield* openManagerAgent(owner, organizationId);

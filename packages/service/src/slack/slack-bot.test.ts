@@ -108,7 +108,13 @@ const openConnectedWorkspace = (userId: string) =>
       slug: `workspace-${id}`,
       createdAt: yield* DateTime.nowAsDate,
     });
-    yield* linkSlackInstallation({ organizationId: id, teamId: "T0001", teamName: "Team", userId });
+    yield* linkSlackInstallation({
+      organizationId: id,
+      teamId: "T0001",
+      teamName: "Team",
+      teamUrl: "https://team.slack.com/",
+      userId,
+    });
 
     return id;
   });
@@ -358,6 +364,7 @@ it.layer(getTestDB())("the Slack bot", (it) => {
           organizationId: workspace,
           teamId: "T0001",
           teamName: "Team",
+          teamUrl: "https://team.slack.com/",
           userId: owner,
         });
         const before = yield* readSlackBot(yield* memberDb(owner), workspace);
@@ -402,6 +409,7 @@ it.layer(getTestDB())("the Slack bot", (it) => {
         organizationId: workspace,
         teamId: "T0001",
         teamName: "Team",
+        teamUrl: "https://team.slack.com/",
         userId: owner,
       });
       const before = yield* readSlackBot(yield* memberDb(owner), workspace);
