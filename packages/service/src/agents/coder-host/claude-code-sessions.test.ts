@@ -3382,6 +3382,7 @@ it.layer(SUITE)("a coding agent's sessions on Claude Code", (it) => {
       Effect.gen(function* () {
         const { manager, published, steered, reported, handed, delivered } =
           yield* gatheringManager;
+
         const { agent: worker } = yield* openAgent;
         const before = yield* handed;
 
