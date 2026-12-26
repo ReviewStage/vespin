@@ -1,10 +1,10 @@
 // @vitest-environment jsdom
 
-import { Activity, act, createElement, Profiler, type ReactNode } from "react";
+import { Activity, act, createElement, Profiler, type ReactNode, useRef } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, expect, test } from "vitest";
-import { PaneDropScope, usePaneDrop, useTakesPaneDrops } from "./drop-pane.js";
-import type { HandedDrop } from "./handed-drops.js";
+import { PaneDropScope, PaneHandedDrops, usePaneDrop, useTakesPaneDrops } from "./drop-pane.js";
+import { type HandedDrop, handDrop } from "./handed-drops.js";
 
 const roots: Root[] = [];
 
@@ -108,5 +108,36 @@ test("a kept pane shown again draws nothing anew, and still hands drops to its c
 
   dropFile(section, new File(["x"], "shot.png", { type: "image/png" }));
 
+  expect(took).toEqual(["composer:shot.png"]);
+});
+
+function HandedPane({ to, children }: { readonly to: string; readonly children: ReactNode }) {
+  const pane = usePaneDrop();
+  const reach = useRef<HTMLDivElement>(null);
+
+  return createElement(
+    "div",
+    { ref: reach },
+    createElement(PaneHandedDrops, { to, pane, reach }),
+    createElement(PaneDropScope, { pane, children }),
+  );
+}
+
+test("a drop handed to a hidden pane reaches its composer once the pane is shown again", () => {
+  const took: string[] = [];
+  const root = createRoot(document.body.appendChild(document.createElement("div")));
+  roots.push(root);
+  const composer = createElement(Taker, { take: takerNamed("composer", took) });
+  const pane = createElement(HandedPane, { to: "card", children: composer });
+
+  const show = (mode: "visible" | "hidden") =>
+    act(() => root.render(createElement(Activity, { mode, children: pane })));
+
+  show("visible");
+  show("hidden");
+  act(() => void handDrop("card", { files: [new File(["x"], "shot.png")], words: undefined }));
+  expect(took).toEqual([]);
+
+  show("visible");
   expect(took).toEqual(["composer:shot.png"]);
 });
