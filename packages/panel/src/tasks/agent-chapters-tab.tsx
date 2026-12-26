@@ -1,3 +1,4 @@
+import { apiKeyWords } from "@repo/features/agent-payer-model";
 import type { AgentChangedFile } from "@repo/features/agent-wire";
 import { CHANGES_WORDS } from "@repo/features/changed-files";
 import { chaptersProviderOf } from "@repo/features/chapters-model-choice";
@@ -121,7 +122,6 @@ import {
   type FileReveal,
   type LineComments,
 } from "./agent-changes-tab.js";
-import { apiKeyWords } from "./agent-model.js";
 import { typingInto } from "./changes-list.js";
 import {
   chapterMarks,

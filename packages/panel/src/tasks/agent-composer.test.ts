@@ -1,8 +1,9 @@
 // @vitest-environment jsdom
 
-import { AGENT_STATUS } from "@repo/features/agent-wire";
+import { AGENT_PAYER, AGENT_STATUS } from "@repo/features/agent-wire";
+import { MODEL_PROVIDER } from "@repo/features/models-wire";
 import { Effect } from "effect";
-import { act, createElement, useState } from "react";
+import { act, type ComponentProps, createElement, useState } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeAll, beforeEach, expect, test } from "vitest";
 import { fakeAppPlatform, QUIET_PANEL } from "../testing/app-platform.js";
@@ -55,7 +56,7 @@ function heldWords(): BoxWords & { readonly set: (words: string) => void } {
   };
 }
 
-function Composer(): React.JSX.Element {
+function Composer(props: Partial<ComponentProps<typeof AgentComposer>>): React.JSX.Element {
   const [words] = useState(heldWords);
 
   const composer: AgentComposerControl = {
@@ -87,6 +88,7 @@ function Composer(): React.JSX.Element {
     followsUp: true,
     skills: undefined,
     suggestion: SUGGESTION,
+    ...props,
   });
 }
 
@@ -110,4 +112,40 @@ test("the suggested reply comes back once the words typed over it are cleared", 
     editor?.commands.clearContent(true);
   });
   expect(ghostText(container)).toBe(SUGGESTION.text);
+});
+
+test("a thread's reply box, which offers no model, opens Usage on who pays, then context, then the Manager's cost", () => {
+  const container = document.createElement("div");
+  document.body.append(container);
+  root = createRoot(container);
+  act(() =>
+    root?.render(
+      withQueryClient(
+        createElement(Composer, {
+          payer: AGENT_PAYER.CLAUDE_SUBSCRIPTION,
+          usage: { inputTokens: 1, outputTokens: 1, costUsd: 12.4 },
+          spender: { provider: MODEL_PROVIDER.ANTHROPIC, runtime: undefined, manager: true },
+          context: {
+            windowTokens: 200_000,
+            compactionThresholdTokens: 160_000,
+            inputTokens: 84_000,
+            outputTokens: 1_240,
+            estimated: { systemPromptTokens: 9_800, toolDefinitionTokens: 21_300 },
+            measuredAt: 0,
+          },
+        }),
+      ),
+    ),
+  );
+  act(() => container.querySelector<HTMLButtonElement>('button[aria-label="Usage"]')?.click());
+
+  expect(container.querySelector('[role="dialog"]')?.textContent).toMatch(
+    /^Usage.*Your Claude plan.*Context 42% full.*This Manager's cost\$12\.40 at API prices$/u,
+  );
+
+  const masked = [...container.querySelectorAll('[role="dialog"] .ph-mask')].map(
+    (each) => each.textContent,
+  );
+
+  expect(masked).toEqual(["Your Claude plan", "$12.40 at API prices"]);
 });

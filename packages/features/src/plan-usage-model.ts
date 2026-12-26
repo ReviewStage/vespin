@@ -1,7 +1,13 @@
-import type { PlanUsage, SubscriptionKeySummary } from "@repo/features/provider-key-wire";
-import { agoText } from "@repo/features/time-format";
-import { PROGRESS_TONE } from "@repo/ui";
-import type { UsageMeterRow } from "./usage-meters.js";
+import type { PlanUsage, SubscriptionKeySummary } from "./provider-key-wire.js";
+import { agoText } from "./time-format.js";
+
+export interface PlanUsageRow {
+  readonly label: string;
+  readonly usedPercent: number;
+  readonly resetsAt?: number | undefined;
+  readonly full?: boolean | undefined;
+  readonly stopAtPercent?: number | undefined;
+}
 
 const MINUTES = { HOUR: 60, DAY: 24 * 60, WEEK: 7 * 24 * 60 } as const;
 
@@ -39,21 +45,20 @@ function resetOf(window: PlanUsage): number | undefined {
     : resetsAt;
 }
 
-function windowRow(window: PlanUsage, stopAtPercent: number | undefined): UsageMeterRow {
+function windowRow(window: PlanUsage, stopAtPercent: number | undefined): PlanUsageRow {
   const stopsAt = window.model === undefined ? stopAtPercent : undefined;
-  const full = Math.min(stopsAt ?? FULL_PERCENT, FULL_PERCENT);
 
   return {
     label: windowLabel(window),
     usedPercent: window.usedPercent,
     resetsAt: resetOf(window),
-    tone: window.usedPercent >= full ? PROGRESS_TONE.ATTENTION : PROGRESS_TONE.WORKING,
+    full: window.usedPercent >= Math.min(stopsAt ?? FULL_PERCENT, FULL_PERCENT),
     stopAtPercent: stopsAt,
   };
 }
 
 export interface PlanUsageMeters {
-  readonly rows: readonly UsageMeterRow[];
+  readonly rows: readonly PlanUsageRow[];
   readonly updated?: string;
   readonly heard?: string;
 }

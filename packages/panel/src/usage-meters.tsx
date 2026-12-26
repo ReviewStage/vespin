@@ -1,3 +1,4 @@
+import type { PlanUsageRow } from "@repo/features/plan-usage-model";
 import { untilText } from "@repo/features/time-format";
 import { TIME_LOOK } from "@repo/features/time-look";
 import { loadingWords } from "@repo/features/words";
@@ -7,20 +8,11 @@ import {
   PROGRESS_TONE,
   PROGRESS_WIDTH,
   Progress,
-  type ProgressTone,
   Skeleton,
   SkeletonRegion,
   useMinute,
 } from "@repo/ui";
 import { Time } from "./time.js";
-
-export interface UsageMeterRow {
-  readonly label: string;
-  readonly usedPercent: number;
-  readonly resetsAt?: number | undefined;
-  readonly tone?: ProgressTone | undefined;
-  readonly stopAtPercent?: number | undefined;
-}
 
 export const USAGE_METERS_WIDTH = {
   METER: "meter",
@@ -69,7 +61,7 @@ function Cell({
   );
 }
 
-function columnWords(rows: readonly UsageMeterRow[], now: number) {
+function columnWords(rows: readonly PlanUsageRow[], now: number) {
   const unique = (words: readonly string[]) => [...new Set(words)];
 
   return {
@@ -87,10 +79,10 @@ export function UsageMeters({
   width = USAGE_METERS_WIDTH.METER,
   alignWith = rows,
 }: {
-  rows: readonly UsageMeterRow[];
+  rows: readonly PlanUsageRow[];
   heard?: string | undefined;
   width?: UsageMetersWidth | undefined;
-  alignWith?: readonly UsageMeterRow[] | undefined;
+  alignWith?: readonly PlanUsageRow[] | undefined;
 }): React.JSX.Element {
   const { grid, bar } = WIDTHS[width];
   const now = useMinute();
@@ -104,7 +96,7 @@ export function UsageMeters({
             <Cell words={row.label} sizes={sizes.labels} className="text-muted-foreground" />
             <Progress
               value={row.usedPercent}
-              tone={row.tone ?? PROGRESS_TONE.WORKING}
+              tone={row.full === true ? PROGRESS_TONE.ATTENTION : PROGRESS_TONE.WORKING}
               width={bar}
               size={PROGRESS_SIZE.THIN}
               mark={row.stopAtPercent}
@@ -142,9 +134,9 @@ export function SettingsRowUsage({
   heard,
   alignWith,
 }: {
-  rows: readonly UsageMeterRow[];
+  rows: readonly PlanUsageRow[];
   heard?: string | undefined;
-  alignWith?: readonly UsageMeterRow[] | undefined;
+  alignWith?: readonly PlanUsageRow[] | undefined;
 }): React.JSX.Element {
   return (
     <span className="ui-settings-row-usage mt-ui-6 block">
@@ -180,7 +172,7 @@ function HeldPlace({
 export function SettingsRowUsageSkeleton({
   alignWith,
 }: {
-  alignWith: readonly UsageMeterRow[];
+  alignWith: readonly PlanUsageRow[];
 }): React.JSX.Element {
   const now = useMinute();
 

@@ -1,4 +1,5 @@
-import type { AgentBrief, AgentContext } from "@repo/features/agent-wire";
+import { agentPayerParts, paidByOf } from "@repo/features/agent-payer-model";
+import type { AgentBrief, AgentContext, AgentPayer, AgentUsage } from "@repo/features/agent-wire";
 import {
   AnchoredPopover,
   Fact,
@@ -11,12 +12,15 @@ import {
   PROGRESS_RING_TONE,
   ProgressRing,
   type ProgressRingTone,
+  Separator,
   Stack,
   Tooltip,
   useMinute,
 } from "@repo/ui";
 import { ReplayPrivate } from "@repo/ui/session-replay-marks";
-import { type ReactNode, useId, useRef, useState } from "react";
+import { useId, useRef, useState } from "react";
+import type { Actor } from "../actor-model.js";
+import type { AgentSpender } from "./agent-box.js";
 import {
   CONTEXT_LEVEL,
   CONTEXT_PART,
@@ -32,8 +36,25 @@ import {
   rowCount,
   rowWidth,
 } from "./agent-context-model.js";
+import { PayerLimits, usePayerPlan } from "./agent-payer.js";
 
-const CONTEXT_LABEL = "Context usage";
+export const USAGE_LABEL = "Usage";
+
+const MANAGER_COST = "This Manager's cost";
+
+const AGENT_COST = "This agent's cost";
+
+export interface AgentUsageRead {
+  readonly usage: AgentUsage | undefined;
+  readonly payer: AgentPayer | undefined;
+  readonly payerSubscriptionId: string | undefined;
+  readonly context: AgentContext | undefined;
+}
+
+export interface AgentSpending extends Omit<AgentUsageRead, "context"> {
+  readonly spender: AgentSpender | undefined;
+  readonly owner: Actor | undefined;
+}
 
 const LEVEL_TONE = {
   [CONTEXT_LEVEL.ROOM]: PROGRESS_RING_TONE.MUTED,
@@ -55,17 +76,33 @@ export function ContextRingIcon({ context }: { context: AgentContext }): React.J
 function ContextBody({
   context,
   brief,
-  payer,
+  spending,
 }: {
   context: AgentContext;
   brief: AgentBrief | undefined;
-  payer: ReactNode;
+  spending: AgentSpending;
 }): React.JSX.Element {
   const now = useMinute();
   const rows = contextRows(context, brief);
+  const { usage, payer, payerSubscriptionId, spender, owner } = spending;
+  const paying = paidByOf(payer, usage, spender?.runtime);
+  const unread = (payer ?? usage?.payer) === undefined;
+  const paidFrom = usePayerPlan(paying, payerSubscriptionId, unread, owner);
+  const paid = agentPayerParts(paying, spender?.provider, usage?.costUsd, paidFrom?.words);
 
   return (
     <>
+      {paid === undefined ? null : (
+        <>
+          <PayerLimits
+            parts={paid}
+            provider={spender?.provider}
+            owner={owner}
+            plan={paidFrom?.plan}
+          />
+          <Separator />
+        </>
+      )}
       <p className="m-0 flex justify-between gap-control-gap tabular-nums">
         <span className="font-ui-semibold">{contextFullLine(context)}</span>
         <span className="text-muted-foreground">{contextTotalLine(context)}</span>
@@ -102,10 +139,12 @@ function ContextBody({
           </Fact>
         ))}
       </Facts>
-      {payer === undefined ? null : (
-        <p className="m-0 flex min-w-0 items-center text-caption-inline text-muted-foreground">
-          <ReplayPrivate>{payer}</ReplayPrivate>
-        </p>
+      {paid?.cost === undefined ? null : (
+        <Facts ruled>
+          <Fact label={spending.spender?.manager === true ? MANAGER_COST : AGENT_COST}>
+            <ReplayPrivate>{paid.cost}</ReplayPrivate>
+          </Fact>
+        </Facts>
       )}
     </>
   );
@@ -116,7 +155,7 @@ function ContextPopover({
   id,
   context,
   brief,
-  payer,
+  spending,
   onClose,
   onLeave,
 }: {
@@ -124,7 +163,7 @@ function ContextPopover({
   id: string;
   context: AgentContext;
   brief: AgentBrief | undefined;
-  payer: ReactNode;
+  spending: AgentSpending;
   onClose: () => void;
   onLeave: (left: EventTarget | null) => void;
 }): React.JSX.Element {
@@ -132,13 +171,13 @@ function ContextPopover({
     <PopoverPanel
       open={open}
       id={id}
-      title={CONTEXT_LABEL}
+      title={USAGE_LABEL}
       replayUnmasked
       closeLabel="Close"
       onDismiss={onClose}
       onLeave={onLeave}
     >
-      <ContextBody context={context} brief={brief} payer={payer} />
+      <ContextBody context={context} brief={brief} spending={spending} />
     </PopoverPanel>
   );
 }
@@ -146,13 +185,13 @@ function ContextPopover({
 export function AgentContextRing({
   context,
   brief,
-  payer,
+  spending,
   open: heldOpen,
   onOpenChange,
 }: {
   context: AgentContext | undefined;
   brief: AgentBrief | undefined;
-  payer?: ReactNode;
+  spending: AgentSpending;
   open?: boolean | undefined;
   onOpenChange?: ((open: boolean) => void) | undefined;
 }): React.JSX.Element | null {
@@ -177,7 +216,7 @@ export function AgentContextRing({
           <IconButton
             ref={trigger}
             icon={<ContextRingIcon context={context} />}
-            label={CONTEXT_LABEL}
+            label={USAGE_LABEL}
             aria-haspopup="dialog"
             aria-expanded={open}
             aria-controls={open ? popoverId : undefined}
@@ -191,7 +230,7 @@ export function AgentContextRing({
           id={popoverId}
           context={context}
           brief={brief}
-          payer={payer}
+          spending={spending}
           onClose={close}
           onLeave={(left) => {
             if (!(left instanceof Node && root.current?.contains(left))) setOpen(false);
