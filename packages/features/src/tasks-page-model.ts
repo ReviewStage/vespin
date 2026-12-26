@@ -100,7 +100,6 @@ export const TASK_PROPERTY = {
   KEY: "key",
   STATUS: "status",
   WAITING: "waiting",
-  REPOSITORY: "repository",
   ASSIGNEE: "assignee",
   CREATOR: "creator",
   AGENTS: "agents",
@@ -181,16 +180,19 @@ export interface TasksDisplay {
   readonly properties: readonly TaskProperty[];
 }
 
-export const RETIRED_REPOSITORY_GROUPING = "repository";
+export const RETIRED_REPOSITORY = "repository";
 
-export type KeptTasksDisplay = Partial<Omit<TasksDisplay, "grouping">> & {
-  readonly grouping?: TasksGrouping | typeof RETIRED_REPOSITORY_GROUPING;
-  readonly offered?: readonly TaskProperty[];
+type KeptTaskProperty = TaskProperty | typeof RETIRED_REPOSITORY;
+
+export type KeptTasksDisplay = Partial<Omit<TasksDisplay, "grouping" | "properties">> & {
+  readonly grouping?: TasksGrouping | typeof RETIRED_REPOSITORY;
+  readonly properties?: readonly KeptTaskProperty[];
+  readonly offered?: readonly KeptTaskProperty[];
 };
 
 function withPropertiesOffered(
-  properties: readonly TaskProperty[],
-  offered: readonly TaskProperty[],
+  properties: readonly KeptTaskProperty[],
+  offered: readonly KeptTaskProperty[],
   initial: readonly TaskProperty[],
 ): readonly TaskProperty[] {
   return TASK_PROPERTY_ORDER.filter((property) =>
@@ -204,7 +206,7 @@ export function keptTasksDisplay(kept: KeptTasksDisplay, initial: TasksDisplay):
   return {
     ...initial,
     ...rest,
-    grouping: grouping === RETIRED_REPOSITORY_GROUPING ? initial.grouping : grouping,
+    grouping: grouping === RETIRED_REPOSITORY ? initial.grouping : grouping,
     properties:
       properties === undefined
         ? initial.properties
@@ -226,7 +228,6 @@ export const LIST_FOLD_ORDER: readonly ListColumn[] = [
   TASK_PROPERTY.CREATOR,
   TASK_PROPERTY.AGENTS,
   LIST_COLUMN.SUB_TASKS,
-  TASK_PROPERTY.REPOSITORY,
   TASK_PROPERTY.KEY,
   TASK_PROPERTY.WAITING,
 ];
@@ -236,7 +237,6 @@ const LIST_COLUMN_ROOM = {
   [TASK_PROPERTY.KEY]: 72,
   [TASK_PROPERTY.STATUS]: 32,
   [TASK_PROPERTY.WAITING]: 36,
-  [TASK_PROPERTY.REPOSITORY]: 160,
   [TASK_PROPERTY.ASSIGNEE]: 32,
   [TASK_PROPERTY.CREATOR]: 140,
   [TASK_PROPERTY.AGENTS]: 100,

@@ -9,14 +9,11 @@ import { OneLine } from "../one-line/one-line.js";
 import { SCROLL_SIZE, ScrollArea } from "../scroll-area/scroll-area.js";
 import type { MenuRow } from "../searchable-menu/searchable-menu.js";
 import { SettingsRowMark } from "../settings-row/settings-row.js";
-import { Tooltip } from "../tooltip/hint.js";
 import {
   VIRTUAL_ROWS_ANCHOR,
   type VirtualRowPlace,
   VirtualRows,
 } from "../virtual-rows/virtual-rows.js";
-
-const NO_REPOSITORY = "No repository";
 
 export type RepositoryPictures = ((repository: string) => string) | undefined;
 
@@ -79,39 +76,19 @@ export function RepositoryRowMark({
   );
 }
 
-export function RepositoryName({
+function RepositoryName({
   repository,
-  label,
   pictures,
 }: {
-  repository: string | null;
-  label?: string | undefined;
+  repository: string;
   pictures: RepositoryPictures;
 }): React.JSX.Element {
-  const words = repository === null ? NO_REPOSITORY : (label ?? drawnParts(repository).name);
-
   return (
     <span className="ui-repository-name inline-flex min-w-0 items-center gap-icon-gap">
       <GlyphSlot ink={GLYPH_INK.INHERIT} size={ICON_SIZE.MEDIUM}>
-        {repository === null ? (
-          <NoRepositoryGlyph />
-        ) : (
-          <RepositoryPicture repository={repository} pictures={pictures} />
-        )}
+        <RepositoryPicture repository={repository} pictures={pictures} />
       </GlyphSlot>
-      <OneLine
-        hint={
-          repository === null
-            ? undefined
-            : (line, clipped) => (
-                <Tooltip label={clipped || words !== repository ? repository : undefined}>
-                  {line}
-                </Tooltip>
-              )
-        }
-      >
-        {words}
-      </OneLine>
+      <OneLine>{repository}</OneLine>
     </span>
   );
 }
@@ -195,7 +172,7 @@ function RepositoryLine({
       {...place}
       className="ui-repository-line flex h-ui-24 min-w-0 items-center gap-icon-gap text-body"
     >
-      <RepositoryName repository={entry.repository} label={entry.repository} pictures={pictures} />
+      <RepositoryName repository={entry.repository} pictures={pictures} />
       {entry.token === true ? <Badge>{TOKEN_LABEL}</Badge> : null}
     </li>
   );

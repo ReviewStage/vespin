@@ -67,14 +67,21 @@ describe("a view kept by repository", () => {
     expect(viewChoiceStored(VIEW_CHOICE_KEY.SIDEBAR_TASK_VIEW, sidebar)).toEqual(sidebar);
 
     for (const [key, value] of [
-      [VIEW_CHOICE_KEY.TASKS_LIST_DISPLAY, { grouping: "repository" }],
+      [
+        VIEW_CHOICE_KEY.TASKS_LIST_DISPLAY,
+        {
+          grouping: "repository",
+          properties: ["status", "repository"],
+          offered: ["status", "repository"],
+        },
+      ],
       [VIEW_CHOICE_KEY.TASKS_FILTER, { repository: ["acme/web"] }],
     ] as const) {
       expect(viewChoiceStored(key, value)).toEqual(value);
     }
   });
 
-  it("groups by the default and filters by nothing, its other choices kept", () => {
+  it("groups by the default, filters by nothing, and shows no repository, its other choices kept", () => {
     const LIST = VIEW_CHOICE_KEY.TASKS_LIST_DISPLAY;
     const rows = kept(LIST, { grouping: "repository", order: "name" });
     const display = Option.getOrThrow(viewChoiceOf(rows, LIST, null));
@@ -83,6 +90,11 @@ describe("a view kept by repository", () => {
       ...DEFAULT_LIST_DISPLAY,
       order: "name",
     });
+
+    const chosen = kept(LIST, { properties: ["status", "repository"] });
+    const shown = Option.getOrThrow(viewChoiceOf(chosen, LIST, null));
+
+    expect(keptTasksDisplay(shown, DEFAULT_LIST_DISPLAY).properties).toEqual(["status"]);
 
     const FILTER = VIEW_CHOICE_KEY.TASKS_FILTER;
     const filters = kept(FILTER, { repository: ["acme/web"], priority: ["high"] });
