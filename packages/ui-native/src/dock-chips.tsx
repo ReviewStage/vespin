@@ -21,7 +21,7 @@ import { useScaledSize } from "./accessibility.js";
 import { type DockAsk, useDockAsk, useDockLatest } from "./dock-latest.js";
 import { FadingScroll } from "./fading-scroll.js";
 import { font } from "./font.js";
-import { BAR_MARGIN, DECK_BAR_MARGIN, DockedRow } from "./glass-bar.js";
+import { BAR_MARGIN, DECK_BAR_MARGIN, DockedRow, keepEmptyRowRoom } from "./glass-bar.js";
 import { GLYPH, type Glyph, glyphImage, type MarkLook } from "./glyph.js";
 import { BUZZ, buzz } from "./haptics.js";
 import { NewItemsPill } from "./new-above.js";
@@ -267,3 +267,5 @@ export function useDockAbove(above: ReactNode | undefined): ReactNode | undefine
 export function LatestFoot() {
   return <DockedRow>{useDockAbove(undefined)}</DockedRow>;
 }
+
+keepEmptyRowRoom(LatestFoot);
