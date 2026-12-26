@@ -75,7 +75,6 @@ import { FAILURE_CONDITION, FAILURE_SURFACE } from "@repo/features/shown-failure
 import { SURFACE_KIND } from "@repo/features/surface-open";
 import { dayText, sameDay } from "@repo/features/time-format";
 import { TIME_LOOK } from "@repo/features/time-look";
-import { isChiefOfStaff } from "@repo/features/workspace-managers-model";
 import { writeViaOf } from "@repo/features/write-via";
 import { ACT_KIND } from "@repo/host/acts";
 import type { ManagerChatGap } from "@repo/host/app-state";
@@ -1950,10 +1949,7 @@ function ManagerChatTabBody({
     );
 
   const drawRow = (row: ChatRow): ReactNode => {
-    if (row.kind === CHAT_ROW.INTRO)
-      return (
-        <ManagerChatIntro name={name} replayMasked={!isChiefOfStaff(agent)} face={agent.face} />
-      );
+    if (row.kind === CHAT_ROW.INTRO) return <ManagerChatIntro name={name} face={agent.face} />;
 
     if (row.kind === CHAT_ROW.DAY) return <ChatDayRule at={row.at} />;
 
