@@ -61,6 +61,15 @@ describe("messageSchema", () => {
     expect(writeMessage(readMessage(sent))).toEqual(sent);
   });
 
+  it("keeps a message whose only part is of a type a newer service added", () => {
+    const read = Schema.decodeUnknownSync(operations["thread.messages"].output);
+    const newer = { ...MESSAGE, parts: [{ type: "hologram", url: "x" }] };
+
+    expect(read({ messages: [newer] }).messages.map(({ parts }) => parts)).toEqual([
+      [{ type: MESSAGE_PART.UNKNOWN }],
+    ]);
+  });
+
   it("refuses a message with no part", () => {
     expect(() => readMessage({ ...MESSAGE, parts: [] })).toThrow();
   });

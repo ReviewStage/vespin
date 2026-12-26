@@ -76,6 +76,7 @@ export const MESSAGE_PART = {
   ANSWERS: "answers",
   EVENT: "event",
   STORED: "stored",
+  UNKNOWN: "unknown",
 } as const;
 
 const messageFileSchema = EffectSchema.Struct({
@@ -85,40 +86,44 @@ const messageFileSchema = EffectSchema.Struct({
   byteCount: EffectSchema.optionalKey(countedNumber),
 });
 
-const messagePartSchema = EffectSchema.Union([
-  EffectSchema.Struct({
-    type: EffectSchema.Literal(MESSAGE_PART.TEXT),
-    text: EffectSchema.String,
-  }),
-  EffectSchema.Struct({
-    type: EffectSchema.Literal(MESSAGE_PART.FILE),
-    file: messageFileSchema,
-  }),
-  EffectSchema.Struct({
-    type: EffectSchema.Literal(MESSAGE_PART.ASK),
-    itemId: EffectSchema.optionalKey(wireUuidSchema),
-    ask: inboxReadAskSchema,
-  }),
-  EffectSchema.Struct({
-    type: EffectSchema.Literal(MESSAGE_PART.ANSWERS),
-    answers: inboxAnswersSchema,
-  }),
-  EffectSchema.Struct({
-    type: EffectSchema.Literal(MESSAGE_PART.EVENT),
-    event: itemKind(
-      EffectSchema.Literals([
-        DESCRIPTION_COMMENT_ENTRY.ASKED,
-        DESCRIPTION_COMMENT_ENTRY.RESOLVED,
-        DESCRIPTION_COMMENT_ENTRY.REOPENED,
-      ]),
-    ),
-    askedAgentId: EffectSchema.optionalKey(wireUuidSchema),
-  }),
-  EffectSchema.Struct({
-    type: EffectSchema.Literal(MESSAGE_PART.STORED),
-    part: storedObjectSchema,
-  }),
-]);
+const messagePartSchema = readingUnknownAs(
+  EffectSchema.Union([
+    EffectSchema.Struct({
+      type: EffectSchema.Literal(MESSAGE_PART.TEXT),
+      text: EffectSchema.String,
+    }),
+    EffectSchema.Struct({
+      type: EffectSchema.Literal(MESSAGE_PART.FILE),
+      file: messageFileSchema,
+    }),
+    EffectSchema.Struct({
+      type: EffectSchema.Literal(MESSAGE_PART.ASK),
+      itemId: EffectSchema.optionalKey(wireUuidSchema),
+      ask: inboxReadAskSchema,
+    }),
+    EffectSchema.Struct({
+      type: EffectSchema.Literal(MESSAGE_PART.ANSWERS),
+      answers: inboxAnswersSchema,
+    }),
+    EffectSchema.Struct({
+      type: EffectSchema.Literal(MESSAGE_PART.EVENT),
+      event: itemKind(
+        EffectSchema.Literals([
+          DESCRIPTION_COMMENT_ENTRY.ASKED,
+          DESCRIPTION_COMMENT_ENTRY.RESOLVED,
+          DESCRIPTION_COMMENT_ENTRY.REOPENED,
+        ]),
+      ),
+      askedAgentId: EffectSchema.optionalKey(wireUuidSchema),
+    }),
+    EffectSchema.Struct({
+      type: EffectSchema.Literal(MESSAGE_PART.STORED),
+      part: storedObjectSchema,
+    }),
+    EffectSchema.Struct({ type: EffectSchema.Literal(MESSAGE_PART.UNKNOWN) }),
+  ]),
+  { type: MESSAGE_PART.UNKNOWN },
+);
 
 const messageReactionSchema = EffectSchema.Struct({
   kind: managerChatReactionKindSchema,
@@ -136,7 +141,7 @@ export const messageSchema = EffectSchema.Struct({
   author: threadAuthorSchema,
   via: EffectSchema.optionalKey(writeViaSchema),
   addressedTo: EffectSchema.optionalKey(memberRefSchema),
-  parts: arrayReadingKnown(messagePartSchema).check(EffectSchema.isMinLength(1)),
+  parts: EffectSchema.Array(messagePartSchema).check(EffectSchema.isMinLength(1)),
   metadata: EffectSchema.optionalKey(storedObjectSchema),
   turnId: EffectSchema.optionalKey(wireUuidSchema),
   broadcast: EffectSchema.optionalKey(EffectSchema.Boolean),
