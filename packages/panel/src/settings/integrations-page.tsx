@@ -201,7 +201,9 @@ function IntegrationRows({
           />
         </SettingsSection>
       ) : null}
-      {rows.length === 0 ? <SettingsEmpty>{PAGE_LINE.NONE_OFFERED}</SettingsEmpty> : null}
+      {rows.length === 0 && !yourSlackShown ? (
+        <SettingsEmpty>{PAGE_LINE.NONE_OFFERED}</SettingsEmpty>
+      ) : null}
       {rows.length > 0 && found.length === 0 && !yourSlackShown ? (
         <NoMatchNote query={query} />
       ) : null}
