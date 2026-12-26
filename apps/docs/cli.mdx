@@ -53,10 +53,10 @@ If none of these applies, the command lists your workspaces and exits with code 
 
 ## Work from a repository
 
-`vespin task create` reads the repository from the folder's `origin`. Pass `-R owner/name` to pick another.
+Run `vespin task create` in a clone of a GitHub repository, or pass `-R owner/name`. The command needs a repository to run, but the task doesn't keep it: its agents work across every repository the workspace connects.
 
 ```sh
-# Create a task here, with an agent on it
+# Create a task with an agent on it
 echo "Fix the login redirect" | vespin task create "Login redirect" --prompt -
 
 # Stream the agent's turn, or block until it ends
@@ -70,7 +70,7 @@ echo "Also cover the signup page" | vespin agent send <agent> -F -
 vespin agent checkout <agent>
 ```
 
-`--prompt` and `-F` take a file path, or `-` to read stdin, never the text itself. `agent checkout` needs the agent's branch pushed and a clean working tree.
+`--prompt` and `-F` take a file path, or `-` to read stdin, never the text itself. `agent checkout` needs the agent's branch pushed and a clean working tree. If the agent opened pull requests in several repositories, it fetches the branch from the first one, so run it in a clone of that repository.
 
 A task can be named by its id, its number, or its key, such as `ACME-42`.
 
