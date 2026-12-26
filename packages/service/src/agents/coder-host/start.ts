@@ -146,7 +146,7 @@ import {
   signInRefusalOf,
   validateModelChoice,
 } from "../../providers/model-catalog.js";
-import { runsInCloudSandbox, runsInSandbox, type SandboxedAgent } from "../machine/in-sandbox.js";
+import { runsInSandbox, type SandboxedAgent } from "../machine/in-sandbox.js";
 import { mentionedServers } from "../mentioned-context.js";
 import { readMentioned } from "../mentioned-reads.js";
 import { startingCwd } from "../repository-folder.js";
@@ -1024,7 +1024,7 @@ const startedAsOf = Effect.fnUntraced(function* (
   );
 });
 
-const cloudCwdOf = Effect.fnUntraced(function* (
+const sandboxCwdOf = Effect.fnUntraced(function* (
   userId: string,
   landing: StartLanding,
   source: Agent | undefined,
@@ -1193,8 +1193,8 @@ export const startAgent = /* @__PURE__ */ Effect.fn("web/startAgent")(function* 
   if (placed.machine === AGENT_MACHINE.VERCEL) yield* cloudStartGate(userId, landing.workspaceId);
 
   const cwd =
-    runsInCloudSandbox(placed) && ask.kind !== AGENT_KIND.MANAGER
-      ? yield* cloudCwdOf(userId, landing, rules.source)
+    runsInSandbox(placed) && ask.kind !== AGENT_KIND.MANAGER
+      ? yield* sandboxCwdOf(userId, landing, rules.source)
       : undefined;
 
   const creating = createAgent(userId, {

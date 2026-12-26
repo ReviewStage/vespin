@@ -60,7 +60,9 @@ function under(root: string, path: string): string {
 }
 
 function placedArgs(root: string, args: readonly string[]): string[] {
-  return args.map((arg) => (arg.startsWith("/") ? under(root, arg) : arg));
+  return args.map((arg) =>
+    arg.startsWith("/") ? under(root, arg) : arg.replaceAll("/seed/", `${under(root, "/seed")}/`),
+  );
 }
 
 async function agentOwned(root: string): Promise<ReadonlySet<string>> {
@@ -281,6 +283,63 @@ it.effect(
           readFile(join(root, "workspace", "acme", "kept", "mark"), "utf8"),
         ),
       ).toBe("untouched");
+    }),
+);
+
+it.effect(
+  "a copy takes a repository the seed beside the workspace holds from there, brought up to its branch on origin",
+  (t) =>
+    Effect.gen(function* () {
+      const root = yield* Effect.promise(() => temporaryDirectory(t, "copies-"));
+      const url = yield* bareRepository(root, "relay");
+      const held = join(root, "seed", "acme", "relay");
+      const landed = join(root, "workspace", "acme", "relay");
+      const source = join(root, "sources", "relay");
+      const bare = join(root, "remotes", "relay.git");
+
+      yield* Effect.promise(async () => {
+        await mkdir(join(root, "workspace"), { recursive: true });
+        await run("git", ["clone", "--quiet", "--single-branch", url, held]);
+        await run("git", ["-C", held, "config", "fixture.from", "seed"]);
+        await run("git", ["-C", source, "checkout", "--quiet", "-b", "release"]);
+        await writeFile(join(source, "README.md"), "released\n");
+        await run("git", [
+          "-C",
+          source,
+          "-c",
+          "user.name=Fixture",
+          "-c",
+          "user.email=fixture@example.com",
+          "commit",
+          "--quiet",
+          "-am",
+          "second",
+        ]);
+        await run("git", ["-C", source, "push", "--quiet", bare, "release"]);
+      });
+
+      const sandbox = localSandbox(root);
+      const copies: readonly RepositoryCopy[] = [{ folder: "acme/relay", url, branch: "release" }];
+      yield* copiesStarted(sandbox.api, sandbox.target, "run-1", copies, [], COPY_HELD.KEEP);
+      yield* sandbox.ended;
+      const progress = yield* copyProgress(sandbox.api, sandbox.target, "run-1");
+
+      const read = (...args: string[]) =>
+        Effect.promise(async () => (await run("git", ["-C", landed, ...args])).stdout.trim());
+
+      expect({
+        outcomes: progress.outcomes.map(({ outcome }) => outcome),
+        from: yield* read("config", "fixture.from"),
+        branch: yield* read("rev-parse", "--abbrev-ref", "HEAD"),
+        status: yield* read("status", "--porcelain"),
+        readme: yield* Effect.promise(() => readFile(join(landed, "README.md"), "utf8")),
+      }).toEqual({
+        outcomes: [COPY_OUTCOME.LANDED],
+        from: "seed",
+        branch: "release",
+        status: "",
+        readme: "released\n",
+      });
     }),
 );
 

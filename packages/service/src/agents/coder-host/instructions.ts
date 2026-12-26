@@ -675,7 +675,7 @@ function agentRoleInstructions(agent: Agent, context: AgentInstructionsContext):
       checkoutPath: context.place?.checkoutPath ?? ownFolderOf(agent),
       sharedFiles: context.place?.sharedFiles ?? SANDBOX_MACHINE.sharedFiles,
     },
-    extras: runsInCloudSandbox(agent)
+    extras: runsInSandbox(agent)
       ? besideOwn(agent.repository, context.repositories ?? []).map((each) => ({
           repository: each.repository,
           folder: repositoryFolderOf(agent, each.repository),
