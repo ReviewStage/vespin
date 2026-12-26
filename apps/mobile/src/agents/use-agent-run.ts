@@ -104,7 +104,7 @@ export function useAgentRun(agentId: string | undefined): readonly OfferedRunGro
       : runActionGroups({
           lists: setup?.runActions,
           own,
-          others: [...(agent?.repositories ?? []).map((each) => each.repository), ...connected],
+          connected,
           place: RUN_ACTION_PLACE.CLOUD,
         });
 

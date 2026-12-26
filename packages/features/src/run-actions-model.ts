@@ -61,17 +61,20 @@ export function runActionsBeside(
 export function runActionGroups(input: {
   readonly lists: readonly RepositoryRunActions[] | undefined;
   readonly own: string;
-  readonly others: readonly string[];
+  readonly connected: readonly string[];
   readonly place: RunActionPlace;
 }): readonly RunActionGroup[] {
-  const { lists = [], own, others, place } = input;
+  const { lists = [], own, connected, place } = input;
 
-  const listed = (repository: string) =>
-    lists.find((each) => sameRepository(each.repository, repository));
+  const ownLists = lists.filter((each) => sameRepository(each.repository, own));
 
-  const found = new Set([own, ...others].flatMap((repository) => listed(repository) ?? []));
+  const connectedLists = lists.filter(
+    (each) =>
+      !ownLists.includes(each) &&
+      connected.some((repository) => sameRepository(repository, each.repository)),
+  );
 
-  const groups = [...found].flatMap(({ repository, actions }) => {
+  const groups = [...ownLists, ...connectedLists].flatMap(({ repository, actions }) => {
     const [first, ...rest] = runActionsIn(actions, place);
 
     return first === undefined

@@ -17,7 +17,7 @@ import {
   type RunActionPlace,
 } from "@repo/features/workspace-sandbox-setup-wire";
 import { ACT_KIND } from "@repo/host/acts";
-import { heldValue } from "@repo/host/held-read";
+import { HELD_STANDING, heldValue } from "@repo/host/held-read";
 import { HOST_CAPABILITY } from "@repo/settings";
 import { SETTINGS_VIEW } from "@repo/settings/settings-views";
 import { APP_COMMAND } from "@repo/settings/shortcuts";
@@ -74,16 +74,12 @@ function useRepositoryRunActions(agentId: string, reached: boolean, runsIn: RunA
   const beside =
     own !== null && (named || runsIn === RUN_ACTION_PLACE.CLOUD) && runActionsBeside(lists, own);
 
-  const connected = heldValue(
-    useHeld(repositoryListsQuery(beside ? workspaceId : undefined)),
-  )?.repositories;
+  const listing = useHeld(repositoryListsQuery(beside ? workspaceId : undefined));
+  const listed = heldValue(listing)?.repositories;
+  const connected = beside ? (listed ?? []).map((each) => each.fullName) : [];
 
-  const others = beside
-    ? [
-        ...(place?.repositories ?? []).map((each) => each.repository),
-        ...(connected ?? []).map((each) => each.fullName),
-      ]
-    : [];
+  const listingSettled =
+    !beside || listed !== undefined || listing.standing === HELD_STANDING.NEVER_FAILED;
 
   return {
     place,
@@ -91,8 +87,8 @@ function useRepositoryRunActions(agentId: string, reached: boolean, runsIn: RunA
     groups:
       workspaceId === undefined || own === null
         ? NO_GROUPS
-        : runActionGroups({ lists, own, others, place: runsIn }),
-    read: setup !== undefined,
+        : runActionGroups({ lists, own, connected, place: runsIn }),
+    read: setup !== undefined && listingSettled,
   };
 }
 
@@ -100,11 +96,10 @@ function useRunPlace(agentId: string) {
   const listed = useTaskListRow(useTaskListCollections().agents, agentId);
   const workspaceId = listed?.workspaceId;
   const repository = listed?.repository;
-  const repositories = listed?.repositories;
 
   return useMemo(
-    () => (workspaceId === undefined ? undefined : { workspaceId, repository, repositories }),
-    [workspaceId, repository, repositories],
+    () => (workspaceId === undefined ? undefined : { workspaceId, repository }),
+    [workspaceId, repository],
   );
 }
 

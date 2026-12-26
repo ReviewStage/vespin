@@ -34,8 +34,8 @@ test("run actions stand under each connected repository, the agent's own first, 
     list("other/web", RUN_ACTION_AVAILABILITY.BOTH),
   ];
 
-  const labels = (own: string, others: readonly string[]) =>
-    runActionGroups({ lists, own, others, place: RUN_ACTION_PLACE.CLOUD }).map((group) => [
+  const labels = (own: string, connected: readonly string[]) =>
+    runActionGroups({ lists, own, connected, place: RUN_ACTION_PLACE.CLOUD }).map((group) => [
       group.repository,
       group.label,
     ]);
