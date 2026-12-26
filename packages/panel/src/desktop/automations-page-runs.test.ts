@@ -170,6 +170,19 @@ test("a new secret, asked for first, is shown once on the page that asked, and i
   assert.ok(!(page.ownerDocument.body.innerHTML ?? "").includes(ROTATED_SECRET));
 });
 
+test("pressing a suggestion opens a new automation filled from its preset", async () => {
+  const page = mountPages({ kind: AUTOMATIONS_PAGE.LIST });
+  await settle();
+
+  act(() => button("Memory digest").click());
+  await settle();
+
+  expect(page.querySelector<HTMLInputElement>("input[aria-label='Automation name']")?.value).toBe(
+    "Memory digest",
+  );
+  assert.ok(button("Create automation"));
+});
+
 test("an automation whose runs land on the Chief of Staff names it in the Manager column", async () => {
   const chief: ListedAgent = {
     id: "5e6f7a8b-9c0d-4e1f-8a2b-3c4d5e6f7a8b",

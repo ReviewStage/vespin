@@ -62,14 +62,12 @@ import {
   EmptyState,
   ERROR_STATE_PLACEMENT,
   ErrorState,
+  GroupHeader,
   NOT_FOUND_THING,
   NotFound,
   PAGE_FRAME,
   ProviderMark,
   STATUS_TONE,
-  SuggestionCard,
-  SuggestionCards,
-  type SuggestionNeeds,
   TOOLBAR_INSET,
   Toolbar,
   type ToolbarProps,
@@ -90,6 +88,7 @@ import { Schema } from "effect";
 import { PlusIcon } from "lucide-react";
 import { Fragment, useMemo, useState } from "react";
 import { actMutation } from "../act-mutations.js";
+import { Suggestion, Suggestions } from "../ai-elements/suggestion.js";
 import { useAutomationsOpen, useAutomationsPlace } from "../automations-route.js";
 import { useCoarsePointer } from "../coarse-pointer.js";
 import { commandHead, PANEL_COMMAND } from "../command-items.js";
@@ -459,7 +458,7 @@ const SUGGESTIONS: readonly {
 ];
 
 interface SuggestionStanding {
-  readonly needs?: SuggestionNeeds;
+  readonly needs?: string;
   readonly asks?: boolean;
 }
 
@@ -473,11 +472,10 @@ function sentryNeeds(
 
   if (read.installations.length > 0) return {};
   const manages = workspace !== undefined && managesWorkspace(workspace);
-  const mark = <ProviderMark provider={INTEGRATION_PROVIDER.SENTRY} />;
 
   return manages
-    ? { needs: { mark, words: AUTOMATION_SUGGESTION_WORDS.CONNECT_SENTRY } }
-    : { needs: { mark, words: AUTOMATION_SUGGESTION_WORDS.ASK_SENTRY }, asks: true };
+    ? { needs: AUTOMATION_SUGGESTION_WORDS.CONNECT_SENTRY }
+    : { needs: AUTOMATION_SUGGESTION_WORDS.ASK_SENTRY, asks: true };
 }
 
 function SuggestedAutomations({
@@ -499,7 +497,7 @@ function SuggestedAutomations({
     ),
   );
 
-  const cards = SUGGESTIONS.flatMap(({ preset, glyph, integration }) => {
+  const offered = SUGGESTIONS.flatMap(({ preset, glyph, integration }) => {
     if (taken.has(preset)) return [];
 
     const standing: SuggestionStanding | undefined =
@@ -514,24 +512,29 @@ function SuggestedAutomations({
     };
 
     return [
-      <SuggestionCard
-        key={preset}
-        glyph={glyph}
-        name={filled.name}
-        detail={filled.description}
-        needs={standing.needs}
-        disabled={workspace === undefined || standing.asks === true}
-        onPress={press}
-      />,
+      <Tooltip key={preset} label={filled.description} fixedCopy>
+        <Suggestion
+          icon={glyph}
+          suggestion={filled.name}
+          badge={standing.needs}
+          disabled={workspace === undefined || standing.asks === true}
+          onClick={press}
+        />
+      </Tooltip>,
     ];
   });
 
-  if (cards.length === 0) return null;
+  if (offered.length === 0) return null;
 
   return (
-    <div className="automation-suggestions mt-page-section-gap">
-      <SuggestionCards title={AUTOMATION_SUGGESTION_WORDS.SUGGESTED}>{cards}</SuggestionCards>
-    </div>
+    <section
+      className="automation-suggestions mt-page-section-gap"
+      aria-label={AUTOMATION_SUGGESTION_WORDS.SUGGESTED}
+    >
+      <GroupHeader label={AUTOMATION_SUGGESTION_WORDS.SUGGESTED}>
+        <Suggestions>{offered}</Suggestions>
+      </GroupHeader>
+    </section>
   );
 }
 
