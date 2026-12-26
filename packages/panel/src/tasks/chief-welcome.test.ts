@@ -12,6 +12,7 @@ const REPOSITORIES = ["ada/relay", "ada/ledger"];
 
 const START: ChiefStart = {
   shown: CHIEF_START_SHOWN.ASKS,
+  reading: false,
   written: false,
   unpaid: undefined,
   models: [],
