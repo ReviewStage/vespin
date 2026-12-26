@@ -1,6 +1,12 @@
 import { describe, expect, it } from "vitest";
 import { MANAGER_CHAT_AUTHOR, type ManagerChatLiveMessage } from "./manager-chat-live.js";
-import { cardThreadOf, openedEarlierOf, threadLineMessage } from "./manager-chat-thread-read.js";
+import {
+  cardThreadOf,
+  openedEarlierOf,
+  THREAD_ASK_SEAT,
+  threadAskSeat,
+  threadLineMessage,
+} from "./manager-chat-thread-read.js";
 import type { ManagerThreadView } from "./manager-threads-live.js";
 
 const MANAGER = "manager-1";
@@ -71,6 +77,39 @@ describe("cardThreadOf", () => {
     const drawn = cardThreadOf(CARD, [settling, teammate, manager, ROOT], undefined);
 
     expect(drawn.replies.map(({ id }) => id)).toEqual([manager.id, teammate.id]);
+  });
+});
+
+describe("threadAskSeat", () => {
+  const asked = said(3, { threadRoot: ROOT.id });
+  const later = said(4, { threadRoot: ROOT.id });
+
+  const opening = {
+    askedAt: asked.createdAt,
+    drawn: false,
+    read: undefined,
+    failed: false,
+    seeking: false,
+  };
+
+  it("holds an opening thread's ask out of the composer until its message is read", () => {
+    expect(threadAskSeat(opening)).toBe(THREAD_ASK_SEAT.READING);
+
+    expect(threadAskSeat({ ...opening, read: { root: ROOT, messages: [REPLY] } })).toBe(
+      THREAD_ASK_SEAT.READING,
+    );
+
+    expect(
+      threadAskSeat({ ...opening, drawn: true, read: { root: ROOT, messages: [asked, REPLY] } }),
+    ).toBe(THREAD_ASK_SEAT.THREAD);
+  });
+
+  it("docks an ask the thread cannot draw, once it failed or read past it into a gap", () => {
+    const past = { ...opening, read: { root: ROOT, messages: [later], before: later.seq } };
+
+    expect(threadAskSeat({ ...opening, failed: true })).toBe(THREAD_ASK_SEAT.COMPOSER);
+    expect(threadAskSeat(past)).toBe(THREAD_ASK_SEAT.COMPOSER);
+    expect(threadAskSeat({ ...past, seeking: true })).toBe(THREAD_ASK_SEAT.READING);
   });
 });
 

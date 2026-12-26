@@ -12,6 +12,8 @@ import type { ManagerChatReactionPress } from "@repo/features/manager-chat-live"
 import {
   anchoredThreadRead,
   rootOfThreadRead,
+  THREAD_ASK_SEAT,
+  threadAskSeat,
   threadGapsOf,
   threadMessagesOf,
   withThreadReplies,
@@ -731,11 +733,25 @@ export function ManagerThread({
   const { ask } = useChatThreadAsk(id, threadMessages);
   const askHead = ask === undefined ? undefined : threadAskHead(ask.listed.item);
 
-  const askInThread =
-    ask !== undefined && chatFaces !== undefined && drawnMessages.includes(ask.messageId);
+  const seat =
+    ask === undefined
+      ? undefined
+      : threadAskSeat({
+          askedAt: ask.listed.item.postedAt,
+          drawn: chatFaces !== undefined && drawnMessages.includes(ask.messageId),
+          read: threadRead,
+          failed: threadFailed,
+          seeking:
+            chatFaces === undefined ||
+            (seekAt !== undefined &&
+              message === ask.messageId &&
+              threadGaps.standing(seekAt) !== GAP_STANDING.FAILED),
+        });
 
   const transcriptAsking =
-    !askInThread || askHead === undefined ? undefined : { messageId: ask.messageId, head: askHead };
+    ask === undefined || askHead === undefined || seat !== THREAD_ASK_SEAT.THREAD
+      ? undefined
+      : { messageId: ask.messageId, head: askHead };
 
   const composedAskId = transcriptAsking?.messageId;
   const drawnChatAsk = askDrawing.chatAsk;
@@ -787,7 +803,7 @@ export function ManagerThread({
             editMessage={editMessage}
             undeliveredActs={undeliveredActs}
             ask={ask}
-            askInThread={transcriptAsking !== undefined}
+            askInThread={seat !== THREAD_ASK_SEAT.COMPOSER}
             onUnarchive={onUnarchive}
           />
         }

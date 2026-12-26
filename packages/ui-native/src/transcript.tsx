@@ -175,7 +175,7 @@ import {
 } from "./transcript-model.js";
 import { NoticeRow, type UsageLimitReset } from "./transcript-notice.js";
 import { REVEAL_POSITION, useTranscriptScroll } from "./transcript-scroll.js";
-import { ANCHOR_REACH, SCROLL_EVENT } from "./transcript-scroll-model.js";
+import { ANCHOR_REACH, rowInView, SCROLL_EVENT } from "./transcript-scroll-model.js";
 import { TurnEndLine } from "./turn-end-line.js";
 import { type UndeliveredLine, UndeliveredMark } from "./undelivered-mark.js";
 import { Video } from "./video.js";
@@ -3234,26 +3234,34 @@ export function AgentTranscript({
     if (at === undefined || at < 0) return undefined;
 
     const layout = list.current?.getLayout(at);
+    const last = list.current?.getLayout(itemsNow.current.length - 1);
     const first = list.current?.getFirstItemOffset();
     const window = list.current?.getWindowSize().height;
 
-    return layout === undefined || first === undefined || window === undefined
+    return layout === undefined || last === undefined || first === undefined || window === undefined
       ? undefined
-      : { at, bottom: layout.y + first + layout.height, height: layout.height, window };
+      : {
+          at,
+          bottom: layout.y + first + layout.height,
+          end: last.y + first + last.height,
+          height: layout.height,
+          window,
+        };
   }, []);
 
   const lookForAsk = useCallback(() => {
     const bounds = askBounds();
-    const below = bounds === undefined ? undefined : bounds.bottom - scrolledTo.current;
 
     setAskShown(
-      askIndexNow.current === undefined ||
-        (bounds !== undefined &&
-          below !== undefined &&
-          below > ASK_SEEN_REACH &&
-          below < bounds.window - footNow.current + ASK_SEEN_REACH),
+      bounds === undefined ||
+        rowInView(
+          bounds,
+          { height: bounds.window, foot: footNow.current },
+          isFollowingEnd() ? undefined : scrolledTo.current,
+          ASK_SEEN_REACH,
+        ),
     );
-  }, [askBounds, scrolledTo]);
+  }, [askBounds, isFollowingEnd, scrolledTo]);
 
   useOwnSend(items, sending, toLatest);
 
@@ -3306,6 +3314,11 @@ export function AgentTranscript({
   }, [askingId, items, lookForAsk]);
 
   const onContentSize = useCallback(() => {
+    keepPlace();
+    lookForAsk();
+  }, [keepPlace, lookForAsk]);
+
+  const onLoad = useCallback(() => {
     keepPlace();
     setPlaced(hasRows);
     lookForAsk();
@@ -3478,6 +3491,7 @@ export function AgentTranscript({
                     onScroll={onScroll}
                     onScrollBeginDrag={onScrollBegin}
                     onContentSizeChange={onContentSize}
+                    onLoad={onLoad}
                     onScrollEndDrag={onDragEnd}
                     onMomentumScrollEnd={(event) => {
                       onScrollSettled(event);
