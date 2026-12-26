@@ -1,6 +1,6 @@
-import { spawnSync } from "node:child_process";
 import path from "node:path";
 
+import { gitFiles } from "../shared/git-files.ts";
 import { type RepositoryGuard, readJson, record, texts } from "./guard.ts";
 import { readModule, resolveRelative } from "./module-graph.ts";
 
@@ -107,15 +107,6 @@ const WORKSPACE_MANIFEST =
 
 type PackageDoors = ReadonlyMap<string, string>;
 
-function trackedFiles(root: string, patterns: readonly string[]): readonly string[] {
-  const listed = spawnSync("git", ["ls-files", "-z", "--", ...patterns], {
-    cwd: root,
-    encoding: "utf8",
-  });
-  if (listed.status !== 0) throw new Error(`git ls-files failed: ${listed.stderr}`);
-  return listed.stdout.split("\0").filter((file) => file !== "");
-}
-
 function exportTarget(value: unknown): string | undefined {
   if (typeof value === "string") return value;
   if (value === null || typeof value !== "object") return undefined;
@@ -164,8 +155,10 @@ export function importGraph(
 }
 
 function repositoryGraph(root: string): ImportGraph {
-  const files = trackedFiles(root, SOURCE_PATTERNS).filter((file) => !DECLARATION.test(file));
-  const manifests = trackedFiles(root, ["*package.json"]).filter((file) =>
+  const files = gitFiles(root, ["--", ...SOURCE_PATTERNS]).filter(
+    (file) => !DECLARATION.test(file),
+  );
+  const manifests = gitFiles(root, ["--", "*package.json"]).filter((file) =>
     WORKSPACE_MANIFEST.test(file),
   );
   return importGraph(root, files, packageDoors(root, manifests));

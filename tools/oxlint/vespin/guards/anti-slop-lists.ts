@@ -20,7 +20,7 @@ interface NamedList {
 }
 
 async function antiSlopListProblems(root: string): Promise<readonly string[]> {
-  const lucide = { name: "lucide-baseline.json", paths: [...LUCIDE_BASELINE.keys()] };
+  const lucide = { name: "lucide-baseline.json", paths: Object.keys(LUCIDE_BASELINE) };
   const keptBaseline = {
     name: "kept-storage-baseline.json",
     paths: Object.keys(KEPT_STORAGE_BASELINE),

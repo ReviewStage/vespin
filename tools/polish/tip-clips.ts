@@ -31,7 +31,7 @@ import {
   tipClipFile,
   tipClipProblems,
 } from "./tip-clip-budget.ts";
-import { TIP_RECIPES, type TipFocus, type TipRecipe } from "./tip-recipes.ts";
+import { recipesNamed, TIP_RECIPES, type TipFocus, type TipRecipe } from "./tip-recipes.ts";
 import { uploadTipClips } from "./upload-tip-clips.ts";
 import { WIDE_FRAME } from "./viewport.ts";
 
@@ -59,18 +59,11 @@ const FFMPEG_MISSING = `ffmpeg with libx264 and libwebp is needed to cut tip cli
 const BROWSER_MISSING =
   "Chromium for Playwright is missing: run `pnpm --dir apps/web exec playwright install chromium`";
 
-interface Crop {
-  readonly x: number;
-  readonly y: number;
-  readonly width: number;
-  readonly height: number;
-}
-
 interface Take {
   readonly video: string;
   readonly startSeconds: number;
   readonly posterSeconds: number;
-  readonly crop: Crop;
+  readonly crop: Box;
 }
 
 function say(line: string): void {
@@ -117,7 +110,7 @@ function cropFor(
   box: Box,
   frame: { readonly width: number; readonly height: number },
   focus: TipFocus,
-): Crop {
+): Box {
   const width = even(Math.min(focus.width, frame.width));
   const height = even(width / ASPECT);
   const x = Math.min(Math.max(0, Math.round(box.x + focus.left)), frame.width - width);
@@ -226,7 +219,7 @@ async function record(
   }
 }
 
-function cropFilter(crop: Crop): string {
+function cropFilter(crop: Box): string {
   return `crop=${crop.width}:${crop.height}:${crop.x}:${crop.y},scale=${TIP_CLIP.WIDTH}:${TIP_CLIP.HEIGHT}:flags=lanczos`;
 }
 
@@ -329,19 +322,6 @@ function cut(take: Take, recipe: TipRecipe, theme: Theme, workDir: string): read
   );
 
   return [video, poster];
-}
-
-function recipesNamed(ids: readonly string[]): readonly TipRecipe[] {
-  if (ids.length === 0) return TIP_RECIPES;
-  const unknown = ids.filter((id) => !TIP_RECIPES.some((recipe) => recipe.id === id));
-
-  if (unknown.length > 0) {
-    throw new Error(
-      `Unknown tip: ${unknown.join(", ")} (expected ${TIP_RECIPES.map((recipe) => recipe.id).join(", ")})`,
-    );
-  }
-
-  return TIP_RECIPES.filter((recipe) => ids.includes(recipe.id));
 }
 
 async function main(): Promise<void> {

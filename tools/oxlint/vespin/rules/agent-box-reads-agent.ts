@@ -1,4 +1,5 @@
 import { defineRule } from "@oxlint/plugins";
+import { moduleName } from "../shared/jsx.ts";
 
 import { repositoryPathOf, TYPESCRIPT_SOURCE } from "../shared/repository-path.ts";
 import { isTestOrSupportFile } from "../shared/test-guard.ts";
@@ -40,10 +41,7 @@ export const agentBoxReadsAgentRule = defineRule({
         const source = node.source.value;
         for (const specifier of node.specifiers) {
           if (specifier.type !== "ImportSpecifier") continue;
-          const name =
-            specifier.imported.type === "Identifier"
-              ? specifier.imported.name
-              : String(specifier.imported.value);
+          const name = moduleName(specifier.imported);
           const from = AGENT_READS.get(name);
           if (from === undefined || !(source === `./${from}` || source.endsWith(`/${from}`))) {
             continue;

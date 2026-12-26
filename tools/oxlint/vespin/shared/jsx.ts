@@ -1,7 +1,14 @@
 import type { ESTree } from "@oxlint/plugins";
 
-export function isNode(value: unknown): value is ESTree.Node {
+function isNode(value: unknown): value is ESTree.Node {
   return typeof value === "object" && value !== null && "type" in value;
+}
+
+export function childNodesOf(node: ESTree.Node): readonly ESTree.Node[] {
+  return Object.entries(node).flatMap(([key, child]) => {
+    if (key === "parent") return [];
+    return (Array.isArray(child) ? child : [child]).filter(isNode);
+  });
 }
 
 export function isFunction(node: ESTree.Node): boolean {
@@ -10,6 +17,10 @@ export function isFunction(node: ESTree.Node): boolean {
     node.type === "FunctionExpression" ||
     node.type === "FunctionDeclaration"
   );
+}
+
+export function moduleName(name: ESTree.ModuleExportName): string {
+  return name.type === "Identifier" ? name.name : String(name.value);
 }
 
 export function calleeName(callee: ESTree.Node): string | undefined {

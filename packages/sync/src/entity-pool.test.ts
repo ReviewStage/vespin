@@ -30,6 +30,12 @@ type Row = typeof rowSchema.Type;
 
 const ROW = fieldKind((row: Row) => row.id);
 
+const ENDLESS = {
+  mintKey: () => "key-1",
+  replayedForMs: Number.POSITIVE_INFINITY,
+  replayRefused: Effect.void,
+};
+
 const settled = Effect.repeat(Effect.yieldNow, { times: 20 });
 
 function standing(pool: EntityPool, adopts = false) {
@@ -1000,55 +1006,6 @@ it.effect(
     }).pipe(Effect.scoped),
 );
 
-it.effect("a coalesced write's callers both hear the one answer its send gets", () =>
-  Effect.gen(function* () {
-    const reachable = { now: false };
-    const sent: string[] = [];
-
-    const rename: WriteDeclaration<Row, FieldChange<Row>, string, string> = {
-      kind: ROW,
-      keys: () => ["1"],
-      change: (name) => () => ({ name }),
-      send: (name) =>
-        Effect.sync(() => {
-          sent.push(name);
-
-          return reachable.now
-            ? { answer: `renamed ${name}`, txid: undefined }
-            : { refused: "not renamed", unanswered: true as const };
-        }),
-      queue: {
-        name: "rename",
-        input: Schema.String,
-        queued: () => "waits",
-        holds: () => true,
-        coalesced: (queued, next) => `${queued} + ${next}`,
-      },
-    };
-
-    const pool = yield* entityPool({
-      mintKey: () => "key-1",
-      replayRefused: Effect.void,
-      replayedForMs: Number.POSITIVE_INFINITY,
-    });
-
-    const list = yield* standing(pool);
-    yield* list.rows.answer([{ id: "1", name: "Triage", runs: 0 }]);
-    const first = yield* Effect.forkChild(pool.write(rename, "first"));
-    yield* settled;
-    const second = yield* Effect.forkChild(pool.write(rename, "second"));
-    yield* settled;
-    reachable.now = true;
-    yield* pool.resend;
-
-    assert.deepEqual(
-      [yield* Fiber.join(first), yield* Fiber.join(second)],
-      ["renamed first + second", "renamed first + second"],
-    );
-    assert.deepEqual(sent, ["first", "first + second"]);
-  }).pipe(Effect.scoped),
-);
-
 it.effect(
   "a write whose declaration declines to join one already sent queues as its own, and the writes after it join it until it is sent",
   () =>
@@ -1153,9 +1110,7 @@ it.effect(
       };
 
       const pool = yield* entityPool({
-        mintKey: () => "key-1",
-        replayRefused: Effect.void,
-        replayedForMs: Number.POSITIVE_INFINITY,
+        ...ENDLESS,
         store,
       });
 
@@ -1181,11 +1136,7 @@ it.effect(
     Effect.gen(function* () {
       const rename = coalescingRename({ now: false }, []);
 
-      const pool = yield* entityPool({
-        mintKey: () => "key-1",
-        replayRefused: Effect.void,
-        replayedForMs: Number.POSITIVE_INFINITY,
-      });
+      const pool = yield* entityPool(ENDLESS);
 
       const list = yield* standing(pool);
       yield* list.rows.answer([{ id: "1", name: "Triage", runs: 0 }]);
@@ -1246,9 +1197,7 @@ it.effect.each(OUTBOX_CASES)(
       };
 
       const pool = yield* entityPool({
-        mintKey: () => "key-1",
-        replayedForMs: Number.POSITIVE_INFINITY,
-        replayRefused: Effect.void,
+        ...ENDLESS,
         store,
       });
 
@@ -1558,11 +1507,7 @@ it.effect(
 
 it.effect("a coalesced write redraws its change beside it from the input it now carries", () =>
   Effect.gen(function* () {
-    const pool = yield* entityPool({
-      mintKey: () => "key-1",
-      replayRefused: Effect.void,
-      replayedForMs: Number.POSITIVE_INFINITY,
-    });
+    const pool = yield* entityPool(ENDLESS);
 
     const list = yield* standing(pool);
 
@@ -1671,9 +1616,7 @@ const TRIAGE: Row = { id: "1", name: "Triage", runs: 0 };
 
 function resettable(forget: Effect.Effect<void> = Effect.void) {
   return entityPool({
-    mintKey: () => "key-1",
-    replayedForMs: Number.POSITIVE_INFINITY,
-    replayRefused: Effect.void,
+    ...ENDLESS,
     store: { forget },
   });
 }

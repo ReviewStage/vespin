@@ -7,7 +7,7 @@ import {
   isStoreModule,
   WRITE_METHODS,
 } from "../shared/archive-write-guard.ts";
-import { keyName } from "../shared/jsx.ts";
+import { keyName, moduleName } from "../shared/jsx.ts";
 import { repositoryPathOf, TYPESCRIPT_SOURCE } from "../shared/repository-path.ts";
 import { isTestOrSupportFile } from "../shared/test-guard.ts";
 
@@ -39,10 +39,7 @@ export const archiveThroughAgentChangeRule = defineRule({
         const source = node.source.value;
         for (const specifier of node.specifiers) {
           if (specifier.type !== "ImportSpecifier") continue;
-          const writer =
-            specifier.imported.type === "Identifier"
-              ? specifier.imported.name
-              : String(specifier.imported.value);
+          const writer = moduleName(specifier.imported);
           const store = ARCHIVE_WRITERS.get(writer);
           if (store === undefined || !isStoreModule(source, store)) continue;
           context.report({ node: specifier, messageId: "writerOutside", data: { writer } });

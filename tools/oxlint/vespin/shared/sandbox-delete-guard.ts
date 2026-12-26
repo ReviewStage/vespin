@@ -1,10 +1,6 @@
-import { readFileSync } from "node:fs";
-import path from "node:path";
-import { fileURLToPath } from "node:url";
-
 import { Schema } from "effect";
 
-const PLUGIN_DIRECTORY = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
+import { readPluginFile } from "./repository-path.ts";
 
 const NonEmpty = Schema.NonEmptyString;
 
@@ -16,7 +12,7 @@ const SandboxDeletesFileSchema = Schema.Struct({
 const SANDBOX_DELETES_FILE = Schema.decodeUnknownSync(
   Schema.fromJsonString(SandboxDeletesFileSchema),
   { onExcessProperty: "error" },
-)(readFileSync(path.join(PLUGIN_DIRECTORY, "sandbox-deletes.json"), "utf8"));
+)(readPluginFile("sandbox-deletes.json"));
 
 export const DELETE_HELPERS: ReadonlySet<string> = new Set(SANDBOX_DELETES_FILE.helpers);
 
