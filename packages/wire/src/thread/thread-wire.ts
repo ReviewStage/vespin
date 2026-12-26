@@ -11,6 +11,7 @@ import {
   descriptionCommentThreadSchema,
 } from "../description-comments/description-comments-wire.js";
 import {
+  INBOX_REPLY,
   inboxAnswerFileSchema,
   inboxAnswersSchema,
   inboxReadAskSchema,
@@ -247,17 +248,24 @@ export const threadMessagesAnswerSchema = EffectSchema.Struct({
   nextCursor: EffectSchema.optionalKey(EffectSchema.String),
 });
 
+const writtenAnswersSchema = EffectSchema.Struct({
+  ...inboxAnswersSchema.fields,
+  reply: EffectSchema.Literals(Object.values(INBOX_REPLY)),
+});
+
 export const threadPostRequestSchema = EffectSchema.Struct({
   id: EffectSchema.optionalKey(chosenIdSchema),
   clientKey: trimmedText(AGENT_BOUNDS.MAX_KEY_CHARS),
   parentMessageId: EffectSchema.optionalKey(wireUuidSchema),
   text: messageWordsSchema,
   attachments: EffectSchema.optionalKey(messageAttachmentsSchema),
-  answers: EffectSchema.optionalKey(inboxAnswersSchema),
+  answers: EffectSchema.optionalKey(writtenAnswersSchema),
   broadcast: EffectSchema.optionalKey(EffectSchema.Boolean),
 }).check(
   EffectSchema.makeFilter(
-    ({ text, attachments, answers }) => hasWordsOrFiles(text, attachments) || answers !== undefined,
+    ({ id, clientKey, text, attachments, answers }) =>
+      (hasWordsOrFiles(text, attachments) || answers !== undefined) &&
+      (id === undefined || id === clientKey),
   ),
 );
 
@@ -269,7 +277,7 @@ export const threadEditRequestSchema = EffectSchema.Struct({
     ),
   ),
   attachments: EffectSchema.optionalKey(messageAttachmentsSchema),
-  answers: EffectSchema.optionalKey(inboxAnswersSchema),
+  answers: EffectSchema.optionalKey(writtenAnswersSchema),
 }).check(
   EffectSchema.makeFilter(
     ({ text, keep = [], attachments, answers }) =>

@@ -1,5 +1,6 @@
 import { Schema } from "effect";
 import { describe, expect, it } from "vitest";
+import { INBOX_REPLY } from "../inbox/index.js";
 import { strictReadSets } from "../lenient-read.js";
 import { defineOperations } from "../operation/index.js";
 import {
@@ -109,6 +110,31 @@ describe("threadOperations", () => {
     expect(
       post({ params: { id: ID }, body: { clientKey: "key-1", text: "Ship it" } }).body.text,
     ).toBe("Ship it");
+  });
+
+  it("refuses a post whose chosen id is not its retry key", () => {
+    const post = Schema.decodeUnknownSync(operations["threads.post"].input);
+    const body = { id: ID, text: "Ship it" };
+
+    expect(() => post({ params: { id: ID }, body: { ...body, clientKey: "key-1" } })).toThrow();
+    expect(post({ params: { id: ID }, body: { ...body, clientKey: ID } }).body.id).toBe(ID);
+  });
+
+  it("refuses a post or an edit whose answers reply with an unknown word", () => {
+    const post = Schema.decodeUnknownSync(operations["threads.post"].input);
+    const edit = Schema.decodeUnknownSync(operations["threads.edit"].input);
+    const answering = (reply: string) => ({ text: "", answers: { ask: ID, reply } });
+
+    const posting = (reply: string) =>
+      post({ params: { id: ID }, body: { clientKey: "key-1", ...answering(reply) } });
+
+    const editing = (reply: string) =>
+      edit({ params: { id: ID, message: ID }, body: answering(reply) });
+
+    expect(posting(INBOX_REPLY.ANSWERED).body.answers?.reply).toBe(INBOX_REPLY.ANSWERED);
+    expect(editing(INBOX_REPLY.ANSWERED).body.answers?.reply).toBe(INBOX_REPLY.ANSWERED);
+    expect(() => posting("shrugged")).toThrow();
+    expect(() => editing("shrugged")).toThrow();
   });
 
   it("answers no closed set an older client would refuse", () => {
