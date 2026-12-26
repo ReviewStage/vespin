@@ -68,7 +68,13 @@ static void VespinFillCode(
                                  }
 
                                  NSRange glyphs = [manager glyphRangeForCharacterRange:part actualCharacterRange:nil];
-                                 CGRect bounds = [manager boundingRectForGlyphRange:glyphs inTextContainer:container];
+                                 __block CGRect bounds = CGRectNull;
+                                 [manager enumerateEnclosingRectsForGlyphRange:glyphs
+                                                      withinSelectedGlyphRange:NSMakeRange(NSNotFound, 0)
+                                                               inTextContainer:container
+                                                                    usingBlock:^(CGRect rect, __unused BOOL *end) {
+                                                                      bounds = CGRectUnion(bounds, rect);
+                                                                    }];
                                  BOOL padsStart = [words characterAtIndex:part.location] == VespinCodePad;
                                  BOOL padsEnd = [words characterAtIndex:NSMaxRange(part) - 1] == VespinCodePad;
                                  CGFloat left = MAX(0, CGRectGetMinX(bounds) - (padsStart ? 0 : VespinCodeAcross));
