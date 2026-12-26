@@ -1,6 +1,5 @@
 import { hostedOperations } from "@repo/features/contract";
 import { Effect, Redacted } from "effect";
-import { readAccountPerson } from "../accounts/account-person.js";
 import { text as trimmedText, type UnparsedWireValue } from "../core.js";
 import { HostedEnvironment } from "../environment.js";
 import { HOSTED_REFUSAL, type UserIdResolver } from "../http/http-effect.js";
@@ -26,7 +25,6 @@ const recordingConfigured = Effect.gen(function* () {
   const recording: EventsOptions = {
     projectApiKey,
     deployment: environment.deployment,
-    readPerson: readAccountPerson,
   };
 
   if (environment.posthogIngestHost) recording.host = environment.posthogIngestHost;

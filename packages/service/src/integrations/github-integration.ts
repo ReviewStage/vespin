@@ -1,12 +1,8 @@
 import type { DatabaseServices } from "@repo/database/core/query";
 import { INTEGRATION_STATUS, type IntegrationStatus } from "@repo/features/integration-wire";
-import { Clock, Effect, Predicate, Result } from "effect";
+import { Effect, Predicate, Result } from "effect";
 import type { HttpClient } from "effect/http";
-import {
-  GitHubApp,
-  type GitHubUserReadFailure,
-  USER_TOKEN_REFRESH_MARGIN_MS,
-} from "../github/github-app.js";
+import { GitHubApp, type GitHubUserReadFailure } from "../github/github-app.js";
 import type { IntegrationToken } from "./integration-connect.js";
 
 export const GITHUB_GRANT_REFUSAL = {
@@ -43,12 +39,8 @@ export const githubSignInGrant = /* @__PURE__ */ Effect.fnUntraced(function* (
   const read = yield* Effect.result((yield* GitHubApp).userToken(userId));
 
   if (Result.isFailure(read)) return Result.fail(refusalOf(read.failure));
-  const now = yield* Clock.currentTimeMillis;
 
-  return Result.succeed({
-    token: read.success.token,
-    expiresAt: now + USER_TOKEN_REFRESH_MARGIN_MS,
-  });
+  return Result.succeed({ token: read.success.token });
 });
 
 export function githubIntegrationStatus(

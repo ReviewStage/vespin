@@ -125,10 +125,6 @@ export interface SlackAnswerer {
   readonly heardFrom: HeardFrom | undefined;
 }
 
-export interface ChatAsk {
-  readonly item: InboxItem;
-}
-
 export interface ChatAskPlace {
   readonly link: string | undefined;
   readonly workspace: string | undefined;
@@ -461,7 +457,7 @@ function askControls(
   };
 }
 
-const findItemPlace = SqlSchema.findOneOption({
+export const itemWorkspace = SqlSchema.findOneOption({
   Request: Schema.String,
   Result: Schema.Struct({ agentId: Schema.String, organizationId: Schema.String }),
   execute: (itemId) =>
@@ -472,16 +468,6 @@ const findItemPlace = SqlSchema.findOneOption({
         .where(eq(inboxItem.id, itemId)),
     ),
 });
-
-export function itemWorkspace(
-  itemId: string,
-): Effect.Effect<
-  Option.Option<{ readonly agentId: string; readonly organizationId: string }>,
-  StoreFailure,
-  DatabaseServices
-> {
-  return findItemPlace(itemId);
-}
 
 const findOpenChatAskInThread = SqlSchema.findOneOption({
   Request: Schema.Struct({
@@ -755,19 +741,11 @@ export function openChatAskInSlackThread(
 export function chatAskOf(
   manager: { readonly userId: string; readonly id: string },
   messageId: string,
-): Effect.Effect<Option.Option<ChatAsk>, StoreFailure, DatabaseServices> {
-  return Effect.gen(function* () {
-    const found = yield* agentInboxItemOfKey(
-      { userId: manager.userId, agentId: manager.id },
-      messageId,
-    );
-
-    const asked = Option.isSome(found) ? askMessageOf(found.value) : undefined;
-
-    if (Option.isNone(found) || asked === undefined) return Option.none();
-
-    return Option.some({ item: found.value });
-  });
+): Effect.Effect<Option.Option<InboxItem>, StoreFailure, DatabaseServices> {
+  return Effect.map(
+    agentInboxItemOfKey({ userId: manager.userId, agentId: manager.id }, messageId),
+    Option.filter((item) => askMessageOf(item) !== undefined),
+  );
 }
 
 export function chatAskSettled(
@@ -776,20 +754,18 @@ export function chatAskSettled(
 ): Effect.Effect<boolean, StoreFailure, DatabaseServices> {
   return Effect.map(
     chatAskOf(manager, messageId),
-    Option.exists(({ item }) => askMessageOf(item)?.ask?.status !== INBOX_ASK_STATUS.OPEN),
+    Option.exists((item) => askMessageOf(item)?.ask?.status !== INBOX_ASK_STATUS.OPEN),
   );
 }
 
-export function answeredAhead(askId: string): (chatAsk: ChatAsk) => ChatAsk {
-  return ({ item }) => ({
-    item: {
-      ...item,
-      thread: (item.thread ?? []).map((message) =>
-        message.id === askId && message.ask?.status === INBOX_ASK_STATUS.OPEN
-          ? { ...message, ask: { ...message.ask, status: INBOX_ASK_STATUS.ANSWERED } }
-          : message,
-      ),
-    },
+export function answeredAhead(askId: string): (item: InboxItem) => InboxItem {
+  return (item) => ({
+    ...item,
+    thread: (item.thread ?? []).map((message) =>
+      message.id === askId && message.ask?.status === INBOX_ASK_STATUS.OPEN
+        ? { ...message, ask: { ...message.ask, status: INBOX_ASK_STATUS.ANSWERED } }
+        : message,
+    ),
   });
 }
 
@@ -803,8 +779,7 @@ function answeredLine(item: InboxItem): string {
   return setupAskCard(setup.ask, setup.reply).title;
 }
 
-export function chatAskBlocks(chatAsk: ChatAsk, place: ChatAskPlace): readonly SlackBlock[] {
-  const { item } = chatAsk;
+export function chatAskBlocks(item: InboxItem, place: ChatAskPlace): readonly SlackBlock[] {
   const { link, workspace } = place;
   const asked = askMessageOf(item);
 

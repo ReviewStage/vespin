@@ -11,12 +11,6 @@ const LOOPBACK_NAMES = new Set(["localhost", "::1", "[::1]"]);
 
 const LOOPBACK_IPV4_NETWORK = "127";
 
-interface GuardedVariables {
-  readonly vercel: readonly string[];
-  readonly url: string | undefined;
-  readonly unpooled: string | undefined;
-}
-
 function loopbackHost(host: string): boolean {
   const named = host.toLowerCase();
 
@@ -43,12 +37,18 @@ function onLoopback(connectionString: string): boolean {
   return hosts !== undefined && hosts.length > 0 && hosts.every(loopbackHost);
 }
 
-function refusalOf({ vercel, url, unpooled }: GuardedVariables): string | undefined {
+export function localServerRefusal(
+  variables: Readonly<Record<string, string | undefined>>,
+): string | undefined {
+  const vercel = Object.keys(variables).filter(
+    (name) => name.startsWith(VERCEL_PREFIX) && variables[name] !== undefined,
+  );
+
   if (vercel.length > 0) {
-    return `${[...vercel].sort().join(", ")} set: the local server never runs beside a Vercel deployment's variables`;
+    return `${vercel.sort().join(", ")} set: the local server never runs beside a Vercel deployment's variables`;
   }
 
-  const pooled = url?.trim();
+  const pooled = variables[DATABASE_VARIABLE.URL]?.trim();
 
   if (pooled === undefined || pooled === "") {
     return `${DATABASE_VARIABLE.URL} is not set: the local server serves a database on this machine`;
@@ -56,22 +56,13 @@ function refusalOf({ vercel, url, unpooled }: GuardedVariables): string | undefi
 
   const remote = [
     { name: DATABASE_VARIABLE.URL, value: pooled },
-    { name: DATABASE_VARIABLE.UNPOOLED_URL, value: unpooled?.trim() },
+    {
+      name: DATABASE_VARIABLE.UNPOOLED_URL,
+      value: variables[DATABASE_VARIABLE.UNPOOLED_URL]?.trim(),
+    },
   ].filter(({ value }) => value !== undefined && value !== "" && !onLoopback(value));
 
   return remote.length === 0
     ? undefined
     : `${remote.map(({ name }) => name).join(", ")} names a host off this machine's loopback: the local server serves a database on this machine`;
-}
-
-export function localServerRefusal(
-  variables: Readonly<Record<string, string | undefined>>,
-): string | undefined {
-  return refusalOf({
-    vercel: Object.keys(variables).filter(
-      (name) => name.startsWith(VERCEL_PREFIX) && variables[name] !== undefined,
-    ),
-    url: variables[DATABASE_VARIABLE.URL],
-    unpooled: variables[DATABASE_VARIABLE.UNPOOLED_URL],
-  });
 }

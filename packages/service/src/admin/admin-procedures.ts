@@ -2,15 +2,15 @@ import "@orpc/experimental-effect/extensions/effect";
 import type { InferSchemaOutput } from "@orpc/contract";
 import { implement } from "@orpc/server";
 import type { DatabaseServices } from "@repo/database/core/query";
+import type { AdminCatalog } from "@repo/features/admin-catalog-wire";
 import { declaredProcedure, HOSTED_ERRORS, hostedOperations } from "@repo/features/contract";
 import { type AnsweredOnce, type OperationInput, toProcedure } from "@repo/wire/operation";
-import type { Effect } from "effect";
+import { Clock, Effect } from "effect";
 import { type HostedContext, hosted } from "../orpc/base.js";
 import type { ModelCatalog } from "../providers/model-catalog.js";
 import type { WebServices } from "../runtime.js";
 import type { AdminViewer } from "./admin-access.js";
 import { type AdminBillingOptions, handleAdminBilling } from "./admin-billing.js";
-import { type AdminCatalogOptions, handleAdminCatalog } from "./admin-catalog.js";
 import { type AdminCostOptions, handleAdminCost } from "./admin-cost.js";
 import { type AdminDayOptions, handleAdminDay } from "./admin-day.js";
 import { type AdminFavoriteOptions, handleAdminFavorite } from "./admin-favorite.js";
@@ -24,7 +24,7 @@ import { type AdminCaller, type AdminViewerResolver, adminGateMiddleware } from 
 
 export interface AdminProcedureSeams {
   resolveViewer: AdminViewerResolver;
-  readCatalog: AdminCatalogOptions["readCatalog"];
+  readCatalog: (now: number) => Effect.Effect<AdminCatalog>;
   readMetrics: AdminMetricsOptions["readMetrics"];
   readCost: AdminCostOptions<DatabaseServices | ModelCatalog>["readCost"];
   readBilling: AdminBillingOptions["readBilling"];
@@ -62,7 +62,7 @@ export function adminProcedures(seams: AdminProcedureSeams) {
       return yield* handleAdminBilling({ query: input, readBilling: seams.readBilling });
     }),
     catalog: handleAdmin(hostedOperations["admin.catalog"], function* () {
-      return yield* handleAdminCatalog({ readCatalog: seams.readCatalog });
+      return yield* Effect.flatMap(Clock.currentTimeMillis, seams.readCatalog);
     }),
     cost: handleAdmin(hostedOperations["admin.cost"], function* ({ input }) {
       return yield* handleAdminCost({ query: input, readCost: seams.readCost });

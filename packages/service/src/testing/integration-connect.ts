@@ -62,8 +62,7 @@ export function integrationConnectOver(
           ...connector,
           authorize: () =>
             unreachable ? Effect.fail(UNAVAILABLE) : Effect.succeed({ url: GRANTING_SIGN_IN_URL }),
-          token: (subject) =>
-            Effect.succeed({ token: Redacted.make(`token_${subject}`), expiresAt: Infinity }),
+          token: (subject) => Effect.succeed({ token: Redacted.make(`token_${subject}`) }),
           revoke: () => Effect.void,
         }
       : connector;

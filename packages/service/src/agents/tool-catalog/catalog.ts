@@ -38,7 +38,6 @@ import {
 import { CODER_SHOW_PAGE_TOOL, showPageToolOf } from "../../tasks/page-tool.js";
 import {
   LOOK_AT_PICTURE_TOOL,
-  lookNamedOnly,
   PICTURE_LOOK_STATUS,
   pictureNotLooked,
 } from "../../tasks/picture-look.js";
@@ -349,7 +348,7 @@ function lookedPictureContent(result: WorkspaceMcpToolResult): readonly McpConte
     return [LOOKED_TEXT, { type: "image", data: result.image, mimeType: result.mediaType }];
   }
 
-  return [{ type: "text", text: JSON.stringify(lookNamedOnly(unparsedWire(result))) }];
+  return [{ type: "text", text: JSON.stringify(result) }];
 }
 
 function browserContent(result: WorkspaceMcpToolResult): readonly McpContent[] {

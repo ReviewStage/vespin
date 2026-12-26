@@ -66,7 +66,6 @@ const hostSocket = Effect.gen(function* () {
     frames: Stream.fromQueue(inbound),
     send: (frame) => ("text" in frame ? Effect.asVoid(Queue.offer(sent, frame.text)) : Effect.void),
     close: () => Queue.end(inbound),
-    isOpen: Effect.succeed(true),
   };
 
   return {

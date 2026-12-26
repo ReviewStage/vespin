@@ -1,4 +1,5 @@
 import { createHash } from "node:crypto";
+import { integrationAutomationListens } from "@repo/database/models/automation-store";
 import {
   slackTeamWorkspaces,
   workspaceSlackInstallation,
@@ -12,7 +13,7 @@ import {
 import { causeKind } from "@repo/runtime/effect";
 import { Clock, Effect, Exit, Option } from "effect";
 import { cadenceOrUnavailable } from "../automations/automation-cadence.js";
-import { integrationEventHeard, queueIntegrationEvent } from "../triggers/trigger-queue.js";
+import { queueIntegrationEvent } from "../triggers/trigger-queue.js";
 import { boundedSummary, type NormalizedEvent } from "../triggers/trigger-source.js";
 import {
   SlackBot,
@@ -180,9 +181,9 @@ const fireInWorkspace = Effect.fnUntraced(function* (
   post: SlackPost,
   firedAt: number,
 ) {
-  const heard = yield* integrationEventHeard(
-    TRIGGER_PROVIDER.SLACK,
+  const heard = yield* integrationAutomationListens(
     organizationId,
+    TRIGGER_PROVIDER.SLACK,
     SLACK_TRIGGER_EVENT.MESSAGE_POSTED,
   );
 

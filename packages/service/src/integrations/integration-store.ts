@@ -46,22 +46,6 @@ export interface IntegrationAccountKey {
 
 const { PENDING, CONNECTED, EXPIRED } = INTEGRATION_ROW_STATUS;
 
-const INTEGRATION_ROW_MOVES: Readonly<
-  Record<IntegrationRowStatus, readonly IntegrationRowStatus[]>
-> = {
-  [PENDING]: [CONNECTED],
-  [CONNECTED]: [CONNECTED, EXPIRED],
-  [EXPIRED]: [CONNECTED],
-};
-
-function movesTo(to: IntegrationRowStatus) {
-  const from = Object.values(INTEGRATION_ROW_STATUS).filter((status) =>
-    INTEGRATION_ROW_MOVES[status].includes(to),
-  );
-
-  return inArray(integrationConnection.status, from);
-}
-
 const IntegrationRowSchema = Schema.Struct({
   id: Schema.String,
   organizationId: Schema.String,
@@ -353,7 +337,7 @@ const updateConnected = SqlSchema.findAll({
           toolsListedAt: null,
           updatedAt: at,
         })
-        .where(and(ofAccount(account), eq(integrationConnection.state, state), movesTo(CONNECTED)))
+        .where(and(ofAccount(account), eq(integrationConnection.state, state)))
         .returning({ userId: integrationConnection.userId }),
     ),
 });
@@ -462,7 +446,7 @@ const updateExpired = SqlSchema.void({
       db
         .update(integrationConnection)
         .set({ status: EXPIRED, updatedAt: at })
-        .where(and(ofAccount(account), movesTo(EXPIRED))),
+        .where(and(ofAccount(account), eq(integrationConnection.status, CONNECTED))),
     ),
 });
 

@@ -18,17 +18,7 @@ import {
   PROVIDER_KEY_STATUS,
   planLimitResetsAt,
 } from "@repo/features/provider-key-wire";
-import {
-  DateTime,
-  Duration,
-  Effect,
-  Option,
-  Redacted,
-  Result,
-  Schedule,
-  Schema,
-  SchemaTransformation,
-} from "effect";
+import { DateTime, Duration, Effect, Option, Redacted, Result, Schedule, Schema } from "effect";
 import * as HttpClient from "effect/http/HttpClient";
 import * as HttpClientRequest from "effect/http/HttpClientRequest";
 
@@ -106,35 +96,11 @@ const CodexRefreshAnswerSchema = Schema.Struct({
   expires_in: Schema.optionalKey(Schema.Number.check(Schema.isGreaterThan(0))),
 });
 
-const OAUTH_ERROR_CODE_PLACES = [
-  Schema.Struct({ error: Schema.String }).pipe(
-    Schema.decodeTo(
-      Schema.String,
-      SchemaTransformation.transform({
-        decode: (read) => read.error,
-        encode: (code) => ({ error: code }),
-      }),
-    ),
-  ),
-  Schema.Struct({ error: Schema.Struct({ code: Schema.String }) }).pipe(
-    Schema.decodeTo(
-      Schema.String,
-      SchemaTransformation.transform({
-        decode: (read) => read.error.code,
-        encode: (code) => ({ error: { code } }),
-      }),
-    ),
-  ),
-  Schema.Struct({ code: Schema.String }).pipe(
-    Schema.decodeTo(
-      Schema.String,
-      SchemaTransformation.transform({
-        decode: (read) => read.code,
-        encode: (code) => ({ code }),
-      }),
-    ),
-  ),
-] as const;
+const OAuthErrorSchema = Schema.Struct({ error: Schema.String });
+
+const OAuthErrorCodeSchema = Schema.Struct({ error: Schema.Struct({ code: Schema.String }) });
+
+const OAuthCodeSchema = Schema.Struct({ code: Schema.String });
 
 const DiscoverySchema = Schema.Struct({ revocation_endpoint: Schema.String });
 
@@ -630,9 +596,11 @@ export const refreshChatGptAccess = /* @__PURE__ */ Effect.fnUntraced(function* 
       const { status, body } = answered.value;
 
       if (status !== HTTP_STATUS.OK) {
-        const codes = OAUTH_ERROR_CODE_PLACES.map((place) =>
-          Option.getOrUndefined(Schema.decodeUnknownOption(place)(body)),
-        );
+        const codes = [
+          Option.getOrUndefined(Schema.decodeUnknownOption(OAuthErrorSchema)(body))?.error,
+          Option.getOrUndefined(Schema.decodeUnknownOption(OAuthErrorCodeSchema)(body))?.error.code,
+          Option.getOrUndefined(Schema.decodeUnknownOption(OAuthCodeSchema)(body))?.code,
+        ];
 
         if (refreshTokenIsDead(status, codes)) {
           yield* setProviderKeyStatus(

@@ -1,24 +1,9 @@
-import {
-  integrationAutomationListens,
-  integrationAutomationsOn,
-} from "@repo/database/models/automation-store";
+import { integrationAutomationsOn } from "@repo/database/models/automation-store";
 import { AUTOMATION_FIRING, AUTOMATION_TRIGGER } from "@repo/features/automation-wire";
-import {
-  type TriggerEvent,
-  type TriggerProvider,
-  triggerEventFilters,
-} from "@repo/features/trigger-catalog";
+import { type TriggerProvider, triggerEventFilters } from "@repo/features/trigger-catalog";
 import { Effect } from "effect";
 import { AutomationCadence } from "../automations/automation-cadence.js";
 import { integrationFiltersMatch, type NormalizedEvent } from "./trigger-source.js";
-
-export function integrationEventHeard(
-  provider: TriggerProvider,
-  organizationId: string,
-  event: TriggerEvent,
-) {
-  return integrationAutomationListens(organizationId, provider, event);
-}
 
 export const queueIntegrationEvent = Effect.fnUntraced(function* (
   provider: TriggerProvider,

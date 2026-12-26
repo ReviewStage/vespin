@@ -25,7 +25,7 @@ import { fixtureGitHubApp, GITHUB_APP_SETTINGS } from "../testing/github-app-fak
 import { noHostedEnvironment } from "../testing/hosted-environment.js";
 import { hostedAnswer } from "../testing/hosted-route.js";
 import { recordingSentry } from "../testing/sentry-transport.js";
-import { memberGitHubToken } from "./github-token.js";
+import { openMemberGitHubToken } from "./github-token.js";
 import { githubTokenProcedures } from "./github-token-procedures.js";
 
 const ORIGIN = "https://app.test";
@@ -167,9 +167,7 @@ it.layer(getTestDB())("the GitHub token procedures", (it) => {
           "a save is counted once, a read none",
         );
 
-        const opened = yield* memberGitHubToken(owner).pipe(
-          Effect.provideService(HostedEnvironment, ENVIRONMENT),
-        );
+        const opened = yield* openMemberGitHubToken(ENVIRONMENT.providerKeyEncryptionKeys, owner);
 
         const rows = yield* db
           .select()
@@ -221,18 +219,14 @@ it.layer(getTestDB())("the GitHub token procedures", (it) => {
 
         yield* opened.success.markInvalid;
 
-        const afterUse = yield* memberGitHubToken(owner).pipe(
-          Effect.provideService(HostedEnvironment, ENVIRONMENT),
-        );
+        const afterUse = yield* openMemberGitHubToken(ENVIRONMENT.providerKeyEncryptionKeys, owner);
 
         assert.deepEqual(afterUse, Result.fail(MEMBER_TOKEN_ABSENCE.INVALID));
         assert.equal(answerOf(yield* ask(owner)).token?.status, GITHUB_TOKEN_STATUS.INVALID);
 
         assert.deepEqual(answerOf(yield* ask(owner, "DELETE")), { token: null });
 
-        const removed = yield* memberGitHubToken(owner).pipe(
-          Effect.provideService(HostedEnvironment, ENVIRONMENT),
-        );
+        const removed = yield* openMemberGitHubToken(ENVIRONMENT.providerKeyEncryptionKeys, owner);
 
         assert.deepEqual(removed, Result.fail(MEMBER_TOKEN_ABSENCE.NONE));
       }),

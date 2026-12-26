@@ -1,11 +1,6 @@
 import type { DatabaseServices, StoreFailure } from "@repo/database/core/query";
 import { memberDb } from "@repo/database/core/scoped-db";
-import {
-  type Agent,
-  readAgent,
-  readVisibleAgentWorkspace,
-  worksAcrossWorkspace,
-} from "@repo/database/models/agent-store";
+import { type Agent, readAgent, worksAcrossWorkspace } from "@repo/database/models/agent-store";
 import { listWorkspaceTokenRepositories } from "@repo/database/models/workspace-token-repository-store";
 import { GITHUB_ACCESS } from "@repo/features/github-repositories-wire";
 import { automationRun } from "@repo/features/model-label";
@@ -21,13 +16,6 @@ import {
 import { GitHubApp, type ReachedRepository } from "./github-app.js";
 import { memberWorkspaceOnOwner } from "./github-installations.js";
 import { githubReachOrRefusal, logWorkspaceReadFailure } from "./github-refusal.js";
-
-export function agentWorkspace(
-  userId: string,
-  agent: Pick<Agent, "id">,
-): Effect.Effect<Option.Option<string>, StoreFailure, DatabaseServices> {
-  return readVisibleAgentWorkspace(userId, agent.id);
-}
 
 export function ownAgentWorkspace(
   userId: string,
