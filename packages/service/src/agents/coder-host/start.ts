@@ -11,6 +11,7 @@ import {
   type AgentMachinePlace,
   agentPlaceOf,
 } from "@repo/database/models/agent-place";
+import type { AgentRepositoryEntry } from "@repo/database/models/agent-repositories";
 import {
   type Agent,
   type AgentIdTaken,
@@ -18,6 +19,7 @@ import {
   type AgentStarted,
   createAgent,
   discardAgent,
+  type NewAgentRepository,
   readAgentByKey,
   readChosenIdHolder,
   readNewestAgentPlace,
@@ -39,6 +41,7 @@ import {
   type StoredTask,
 } from "@repo/database/models/task-store";
 import { isWorkspaceMember, readAccountName } from "@repo/database/models/workspace-store";
+import { listWorkspaceTokenRepositories } from "@repo/database/models/workspace-token-repository-store";
 import {
   automationLineMetadata,
   type ConversationTarget,
@@ -80,7 +83,7 @@ import {
 } from "@repo/features/agent-wire";
 import { descriptionMarkdown } from "@repo/features/description-markdown";
 import type { DeviceVmsUnavailable } from "@repo/features/device-agent-wire";
-import type { GitHubAccess } from "@repo/features/github-repositories-wire";
+import { GITHUB_ACCESS, type GitHubAccess } from "@repo/features/github-repositories-wire";
 import { HARNESS_SPEC, harnessOfProvider } from "@repo/features/harness-spec";
 import type { ManagerFace } from "@repo/features/manager-face";
 import type { ManagerTemplate } from "@repo/features/manager-templates";
@@ -104,6 +107,7 @@ import {
   type SandboxProviderKey,
   type SlackLineMetadata,
   START_LINE_BRIEF,
+  sameRepository,
 } from "@repo/wire";
 import { Cause, Effect, Option, Predicate, Result } from "effect";
 import type * as HttpClient from "effect/http/HttpClient";
@@ -234,8 +238,8 @@ export type StartAsk = StartPlace & {
   readonly carried?: SlackLineMetadata | undefined;
   readonly summaryModel?: SummaryModelOf | undefined;
   readonly serverWords?: string | undefined;
-  readonly branch?: string | undefined;
-  readonly reached?: StartReach | undefined;
+  readonly repository?: string | null | undefined;
+  readonly base?: StartBase | undefined;
   readonly landed?: StoredTask | undefined;
   readonly runsOn?: AgentRunsOnRequest | undefined;
   readonly permissionMode?: AgentPermissionMode | undefined;
@@ -247,9 +251,9 @@ export type KeptFiles = (
   target: ConversationTarget,
 ) => Effect.Effect<readonly HandedFile[], HostedRefusal, DatabaseServices>;
 
-export interface StartReach {
-  readonly repository: string;
-  readonly access: GitHubAccess;
+interface StartBase {
+  readonly repository?: string | undefined;
+  readonly branch: string;
 }
 
 export type StartServices =
@@ -434,7 +438,7 @@ const acceptedChoiceRead = /* @__PURE__ */ Effect.fnUntraced(function* (
 interface StartLanding {
   readonly workspaceId: string;
   readonly repository: string | null;
-  readonly extraRepositories: readonly string[];
+  readonly taskRepository: string | null;
   readonly task: Task | undefined;
   readonly mover: string | undefined;
   readonly place: AgentPlace;
@@ -492,10 +496,10 @@ const confirmedBranch = Effect.fnUntraced(function* (
   if (head === undefined) return yield* Effect.fail(HOSTED_REFUSAL.BRANCH_NOT_FOUND);
 });
 
-const startBranchOf = Effect.fnUntraced(function* (
+const inheritedBranchOf = Effect.fnUntraced(function* (
   userId: string,
   ask: StartAsk,
-  inherited: string | null,
+  branch: string | null,
   landing: StartLanding,
   member: string | undefined,
 ): Effect.fn.Return<
@@ -503,21 +507,12 @@ const startBranchOf = Effect.fnUntraced(function* (
   HostedRefusal,
   DatabaseServices | HttpClient.HttpClient | GitHubApp
 > {
-  if (ask.branch !== undefined && landing.repository === null) {
-    return yield* Effect.fail(HOSTED_REFUSAL.NO_REPOSITORY);
-  }
-
-  const branch = ask.branch ?? inherited ?? undefined;
-
-  if (branch === undefined || landing.repository === null) return undefined;
+  if (branch === null || landing.repository === null) return undefined;
   const made = yield* hostedStoreOrUnavailable(readAgentByKey(userId, ask.idempotencyKey));
 
   if (Option.isSome(made)) return branch;
-  const confirmed = confirmedBranch(landing.workspaceId, landing.repository, member, branch);
 
-  if (ask.branch !== undefined) return yield* Effect.as(confirmed, branch);
-
-  return yield* confirmed.pipe(
+  return yield* confirmedBranch(landing.workspaceId, landing.repository, member, branch).pipe(
     Effect.as<string | undefined>(branch),
     Effect.catch((refusal) =>
       refusal.error === HOSTED_REFUSAL.BRANCH_NOT_FOUND.error
@@ -546,10 +541,11 @@ const handedOf = Effect.fnUntraced(function* (
 const tasklessLandingOf = Effect.fnUntraced(function* (
   userId: string,
   place: StartPlace & WorkspaceWhere,
+  repository: string | null,
   fitter: ReplayFitter | undefined,
   noteFiles: NoteFiles | undefined,
 ): Effect.fn.Return<StartLanding, HostedRefusal, DatabaseServices> {
-  const { workspaceId, repository } = place;
+  const { workspaceId } = place;
 
   if (!(yield* hostedStoreOrUnavailable(isWorkspaceMember(userId, workspaceId)))) {
     return yield* Effect.fail(HOSTED_REFUSAL.NOT_FOUND);
@@ -558,7 +554,7 @@ const tasklessLandingOf = Effect.fnUntraced(function* (
   const landed = {
     workspaceId,
     repository,
-    extraRepositories: place.extraRepositories ?? [],
+    taskRepository: null,
     task: undefined,
     mover: undefined,
   };
@@ -601,11 +597,15 @@ const startWorkspaceOf = Effect.fnUntraced(function* (
 const landingOf = Effect.fnUntraced(function* (
   userId: string,
   place: StartPlace,
+  repository: string | null,
   fitter: ReplayFitter | undefined,
   noteFiles: NoteFiles | undefined,
   landed: StoredTask | undefined,
 ): Effect.fn.Return<StartLanding, HostedRefusal, DatabaseServices> {
-  if (place.taskId === null) return yield* tasklessLandingOf(userId, place, fitter, noteFiles);
+  if (place.taskId === null) {
+    return yield* tasklessLandingOf(userId, place, repository, fitter, noteFiles);
+  }
+
   const brief = fitter === undefined ? place.prompt : fitter.prompt;
 
   const read =
@@ -614,7 +614,8 @@ const landingOf = Effect.fnUntraced(function* (
       : yield* hostedStoreOrUnavailable(readTask(yield* memberDb(userId), place.taskId));
 
   if (Option.isNone(read)) return yield* Effect.fail(HOSTED_REFUSAL.NOT_FOUND);
-  const { task, ownerId, repository } = read.value;
+  const { task, ownerId } = read.value;
+  const taskRepository = task.repository ?? null;
   const mover = ownerId === userId ? userId : undefined;
 
   if (place.blank === true) {
@@ -622,7 +623,7 @@ const landingOf = Effect.fnUntraced(function* (
       startedFrom: undefined,
       workspaceId: task.workspaceId,
       repository,
-      extraRepositories: [],
+      taskRepository,
       task,
       mover,
       place: { taskId: place.taskId, descriptionSnapshot: null, prompt: null },
@@ -638,7 +639,7 @@ const landingOf = Effect.fnUntraced(function* (
     startedFrom: handed.startedFrom,
     workspaceId: task.workspaceId,
     repository,
-    extraRepositories: [],
+    taskRepository,
     task,
     mover,
     place:
@@ -1050,28 +1051,81 @@ const startingCwdOf = Effect.fnUntraced(function* (
   return startingCwd(repository, connected, Option.getOrUndefined(macFolder));
 });
 
-const extrasReached = Effect.fnUntraced(function* (
+interface NamedBase {
+  readonly repository: string;
+  readonly branch: string;
+}
+
+const baseNamed = (
+  base: StartBase | undefined,
+  { taskRepository }: StartLanding,
+): Effect.Effect<NamedBase | undefined, HostedRefusal> => {
+  if (base === undefined) return Effect.succeed(undefined);
+  const repository = base.repository ?? taskRepository;
+
+  return repository === null
+    ? Effect.fail(HOSTED_REFUSAL.NO_REPOSITORY)
+    : Effect.succeed({ repository, branch: base.branch });
+};
+
+const baseReached = Effect.fnUntraced(function* (
+  { repository: named, branch }: NamedBase,
   landing: StartLanding,
   member: string | undefined,
 ): Effect.fn.Return<
-  readonly { readonly repository: string }[],
+  NewAgentRepository,
   HostedRefusal,
   DatabaseServices | HttpClient.HttpClient | GitHubApp
 > {
-  const { repository, extraRepositories, workspaceId } = landing;
+  const { workspaceId, mover } = landing;
+  const { repository, access } = yield* workspaceRepository(workspaceId, named, member, mover);
 
-  if (extraRepositories.length === 0) return [];
+  if (access === GITHUB_ACCESS.TOKEN) {
+    const escapesTranscriptCheck = landing.repository !== null;
 
-  if (repository === null) return yield* Effect.fail(HOSTED_REFUSAL.NO_REPOSITORY);
-  const app = yield* GitHubApp;
+    const listed =
+      member === undefined
+        ? []
+        : yield* hostedStoreOrUnavailable(
+            listWorkspaceTokenRepositories(yield* memberDb(member), workspaceId),
+          );
 
-  const set = yield* githubReachOrRefusal(
-    app.repositorySetReach(workspaceId, [repository, ...extraRepositories], member),
+    const agentReads = listed.some((each) => sameRepository(each.repository, repository.fullName));
+
+    if (escapesTranscriptCheck || !agentReads) {
+      return yield* Effect.fail(HOSTED_REFUSAL.REPOSITORY_NOT_REACHABLE);
+    }
+  }
+
+  yield* confirmedBranch(workspaceId, repository.fullName, member, branch);
+
+  return { repository: repository.fullName, baseBranch: branch };
+});
+
+const inheritedBases = Effect.fnUntraced(function* (
+  extras: readonly AgentRepositoryEntry[],
+  landing: StartLanding,
+  member: string | undefined,
+): Effect.fn.Return<
+  readonly NewAgentRepository[],
+  HostedRefusal,
+  DatabaseServices | HttpClient.HttpClient | GitHubApp
+> {
+  const kept = yield* Effect.forEach(extras, ({ repository, baseBranch }) =>
+    baseBranch === null
+      ? Effect.succeed([])
+      : baseReached({ repository, branch: baseBranch }, landing, member).pipe(
+          Effect.map((base) => [base]),
+          Effect.catch((refusal) =>
+            refusal.error === HOSTED_REFUSAL.BRANCH_NOT_FOUND.error ||
+            refusal.error === HOSTED_REFUSAL.REPOSITORY_NOT_REACHABLE.error
+              ? Effect.succeed([])
+              : Effect.fail(refusal),
+          ),
+        ),
   );
 
-  if (Result.isFailure(set)) return yield* Effect.fail(HOSTED_REFUSAL.REPOSITORY_NOT_REACHABLE);
-
-  return set.success.slice(1).map((reached) => ({ repository: reached.fullName }));
+  return kept.flat();
 });
 
 export const startAgent = /* @__PURE__ */ Effect.fn("web/startAgent")(function* (
@@ -1090,9 +1144,7 @@ export const startAgent = /* @__PURE__ */ Effect.fn("web/startAgent")(function* 
   }
 
   if (startedAs !== userId) {
-    const { reached: _reached, ...asOwner } = ask;
-
-    return yield* startAgent(agentSessions, startedAs, { ...asOwner, forTeammate: true });
+    return yield* startAgent(agentSessions, startedAs, { ...ask, forTeammate: true });
   }
 
   const held = ask.id === undefined ? Option.none() : yield* startedUnderId(userId, ask.id, ask);
@@ -1117,13 +1169,15 @@ export const startAgent = /* @__PURE__ */ Effect.fn("web/startAgent")(function* 
   const inherited: Inherited = { from: taken.from, rules };
   const workspaceId = yield* startWorkspaceOf(userId, ask, ask.landed);
 
+  const repository = rules.source?.repository ?? ask.repository ?? null;
+
   const { read, landing } = yield* landedInheriting(
     userId,
     ask,
     inherited,
     acceptedChoiceRead(userId, workspaceId, rules.choice, true),
     modelRuntimeOf,
-    (fitter, noteFiles) => landingOf(userId, ask, fitter, noteFiles, ask.landed),
+    (fitter, noteFiles) => landingOf(userId, ask, repository, fitter, noteFiles, ask.landed),
   );
 
   const { keys, permissionMode } = read;
@@ -1136,13 +1190,36 @@ export const startAgent = /* @__PURE__ */ Effect.fn("web/startAgent")(function* 
   > =
     landing.repository === null
       ? Effect.succeed(undefined)
-      : ask.reached !== undefined && ask.reached.repository === landing.repository
-        ? Effect.succeed(ask.reached)
-        : workspaceRepository(landing.workspaceId, landing.repository, member, landing.mover);
+      : workspaceRepository(landing.workspaceId, landing.repository, member, landing.mover);
 
-  const extras = extrasReached(landing, member);
+  const named = yield* baseNamed(ask.base, landing);
 
-  const branchOf = startBranchOf(userId, ask, rules.branch, landing, member);
+  const ownBranch =
+    named !== undefined && sameRepository(named.repository, landing.repository)
+      ? named.branch
+      : undefined;
+
+  const replayed =
+    named !== undefined &&
+    Option.isSome(yield* hostedStoreOrUnavailable(readAgentByKey(userId, ask.idempotencyKey)));
+
+  const base =
+    named === undefined
+      ? inheritedBases(taken.from?.told.extras ?? [], landing, member)
+      : ownBranch === undefined && !replayed
+        ? Effect.map(baseReached(named, landing, member), (reached) => [reached])
+        : Effect.succeed([]);
+
+  const branchOf =
+    ownBranch === undefined || landing.repository === null
+      ? inheritedBranchOf(userId, ask, rules.branch, landing, member)
+      : Effect.as(
+          replayed
+            ? Effect.void
+            : confirmedBranch(landing.workspaceId, landing.repository, member, ownBranch),
+          ownBranch,
+        );
+
   const brief = landing.place;
   const { words, serverWords } = rules.mentionWords(brief.prompt);
   const { attachments } = rules;
@@ -1161,7 +1238,7 @@ export const startAgent = /* @__PURE__ */ Effect.fn("web/startAgent")(function* 
         );
 
   const [[[reached, branch], extraRepositories]] = yield* bothInOrder(
-    bothInOrder(bothInOrder(reach, branchOf), extras),
+    bothInOrder(bothInOrder(reach, branchOf), base),
     mentions,
   );
 
@@ -1454,9 +1531,9 @@ export const startRequestedAgent = /* @__PURE__ */ Effect.fnUntraced(function* (
   where: StartWhere,
   request: AgentStartRequest,
   summaryModel?: SummaryModelOf,
-  reached?: StartReach,
   landed?: StoredTask,
   startedFor?: Agent,
+  repository?: string,
 ): Effect.fn.Return<RequestedStart, HostedRefusal, StartServices> {
   const asked = request.note === "" ? undefined : request.note;
   const note = startedFor === undefined ? asked : managersAgentNote(startedFor, asked);
@@ -1489,11 +1566,10 @@ export const startRequestedAgent = /* @__PURE__ */ Effect.fnUntraced(function* (
     note,
     blank: request.blank,
     runsOn: request.runsOn,
-    branch: request.branch,
+    base: request.branch === undefined ? undefined : { repository, branch: request.branch },
     title: request.title,
     permissionMode: request.permissionMode,
     summaryModel,
-    reached,
     landed,
     startedFor,
   }).pipe(Effect.catchTag("ModelChoiceRefused", () => Effect.fail(HOSTED_REFUSAL.INVALID_REQUEST)));

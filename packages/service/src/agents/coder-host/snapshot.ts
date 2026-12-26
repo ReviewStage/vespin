@@ -180,7 +180,6 @@ export type SourceCopyServices =
 export const copySourceWork = /* @__PURE__ */ Effect.fn("web/copySourceWork")(function* (
   userId: string,
   source: Agent,
-  repository: string | null,
   forked: boolean,
   idempotencyKey: string,
 ): Effect.fn.Return<SnapshotOutcome, never, SourceCopyServices> {
@@ -191,9 +190,7 @@ export const copySourceWork = /* @__PURE__ */ Effect.fn("web/copySourceWork")(fu
       return missed;
     }
 
-    if (!hasRepository(source) || repository?.toLowerCase() !== source.repository.toLowerCase()) {
-      return missed;
-    }
+    if (!hasRepository(source)) return missed;
 
     const [session] = yield* standingSessionsOf(source.userId, [source.conversationId]);
 

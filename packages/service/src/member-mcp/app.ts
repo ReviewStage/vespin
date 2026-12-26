@@ -130,6 +130,11 @@ const renamedToolAnswer = /* @__PURE__ */ Effect.fn("web/memberMcpRenamedTool")(
 
 const MCP_NAME_HEADER = "mcp-name";
 
+const TASK_WRITES: ReadonlySet<string> = new Set([
+  MEMBER_MCP_TOOL.CREATE_TASK,
+  MEMBER_MCP_TOOL.UPDATE_TASK,
+]);
+
 const aliasedCallSchema = Schema.Struct({
   method: Schema.Literal("tools/call"),
   params: Schema.Struct({ name: Schema.String }),
@@ -148,20 +153,21 @@ const servedRequest = /* @__PURE__ */ Effect.fn("web/memberMcpAliasedTool")(func
   const call = Schema.decodeUnknownOption(aliasedCallSchema)(body);
 
   if (Option.isNone(call) || !isRecord(body) || !isRecord(body.params)) return request;
-  const aliased = ALIASED_MEMBER_MCP_TOOL.get(call.value.params.name);
+  const { name } = call.value.params;
+  const aliased = ALIASED_MEMBER_MCP_TOOL.get(name);
+  const sent = isRecord(body.params.arguments) ? body.params.arguments : {};
+  const namesRepository = TASK_WRITES.has(name) && "repository" in sent;
 
-  if (aliased === undefined) return request;
-  const { tool: served } = aliased;
+  if (aliased === undefined && !namesRepository) return request;
+  const served = aliased?.tool ?? name;
   const headers = new Headers(request.headers);
   headers.delete("content-length");
 
   if (headers.has(MCP_NAME_HEADER)) headers.set(MCP_NAME_HEADER, served);
-  const given = isRecord(body.params.arguments) ? body.params.arguments : {};
+  const { repository: _ignored, ...withoutRepository } = sent;
+  const kept = namesRepository ? withoutRepository : sent;
 
-  const params =
-    aliased.arguments === undefined
-      ? { ...body.params, name: served }
-      : { ...body.params, name: served, arguments: { ...given, ...aliased.arguments } };
+  const params = { ...body.params, name: served, arguments: { ...kept, ...aliased?.arguments } };
 
   return new Request(request.url, {
     method: request.method,

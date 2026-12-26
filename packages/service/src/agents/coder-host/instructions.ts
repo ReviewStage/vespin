@@ -590,7 +590,7 @@ function chiefOfStaffLines(place: ManagerPlace): readonly string[] {
 }
 
 function startWorkLines(place: ManagerPlace): readonly string[] {
-  const start = `make a task with \`${AGENT_TOOL.CREATE_TASK}\`: named, assigned to whoever asked, in the right repository, then start an agent on it with \`${AGENT_TOOL.START_AGENT}\`.`;
+  const start = `make a task with \`${AGENT_TOOL.CREATE_TASK}\`: named, assigned to whoever asked, then start an agent on it with \`${AGENT_TOOL.START_AGENT}\`.`;
 
   if (place.role !== MANAGER_ROLE.CHIEF_OF_STAFF) return [`To start work, first ${start}`];
   const roster = place.roster ?? [];

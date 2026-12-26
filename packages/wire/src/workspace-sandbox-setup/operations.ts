@@ -93,7 +93,7 @@ export const workspaceSandboxSetupOperations = [
       agentTool: {
         name: "edit_sandbox_setup",
         description:
-          "Save the workspace's install script or your repository's setup script, as an owner or an admin would in Settings › Cloud environment, for the member who started you; it is refused where they are neither. The script replaces the one that stood whole, so read it first with read_sandbox_setup; an empty script removes it. Sandboxes already running keep what they ran; each new one runs what is saved. Answers `accepted` with the setup as it then stands, or `rejected` and why.",
+          "Save the workspace's install script or a repository's setup script, as an owner or an admin would in Settings › Cloud environment, for the member who started you; it is refused where they are neither. The script replaces the one that stood whole, so read it first with read_sandbox_setup; an empty script removes it. Sandboxes already running keep what they ran; each new one runs what is saved. Answers `accepted` with the setup as it then stands, or `rejected` and why.",
       },
       cli: {
         command: ["setup", "edit"],
@@ -143,7 +143,7 @@ export const workspaceSandboxSetupOperations = [
       agentTool: {
         name: "edit_run_action",
         description:
-          "Add, change, move, or remove one of your repository's run actions, as an owner or an admin would in Settings › Cloud environment, for the member who started you; it is refused where they are neither. A run action is a command a member runs from the Run menu of the repository's cloud agents, such as its dev server, each only when pressed. The service edits the list as it stands, and an action keeps its id as it changes. Answers `accepted` with the setup as it then stands, or `rejected` and why.",
+          "Add, change, move, or remove one of a repository's run actions, as an owner or an admin would in Settings › Cloud environment, for the member who started you; it is refused where they are neither. A run action is a command a member runs from the Run menu of the repository's cloud agents, such as its dev server, each only when pressed. The service edits the list as it stands, and an action keeps its id as it changes. Answers `accepted` with the setup as it then stands, or `rejected` and why.",
       },
       cli: {
         command: ["setup", "actions", "edit"],

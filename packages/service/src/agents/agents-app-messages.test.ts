@@ -1120,7 +1120,7 @@ it.layer(SUITE)("messaging a coding agent", (it) => {
         yield* Database.use((db) =>
           db
             .update(agentTable)
-            .set({ branch: "luke/invite-links" })
+            .set({ repository: RELAY_FULL_NAME, branch: "luke/invite-links" })
             .where(eq(agentTable.id, agent.id)),
         );
         const ended = yield* page();

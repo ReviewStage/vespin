@@ -248,6 +248,18 @@ describe("offeredTools", () => {
     expect(listedTool(settings, manager).description).toMatch(/^Read and change the member's/u);
   });
 
+  it("offers the cloud setup tools to an agent in a sandbox with no repository of its own", () => {
+    const standing = standingWith([TOOL_GATE.SANDBOX, TOOL_GATE.SETUP_MANAGER]);
+
+    for (const name of [
+      AGENT_TOOL.READ_SANDBOX_SETUP,
+      AGENT_TOOL.EDIT_SANDBOX_SETUP,
+      AGENT_TOOL.EDIT_RUN_ACTION,
+    ]) {
+      expect(offers(standing, name)).toBe(true);
+    }
+  });
+
   it("keeps every tool that posts to a Slack place it picks or changes the workspace's settings from a private Manager's side", () => {
     const open = GATES.filter((gate) => gate !== TOOL_GATE.PRIVATE_MANAGER);
     const everywhere = standingWith([TOOL_GATE.PRIVATE_MANAGER, ...open]);

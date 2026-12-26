@@ -3442,8 +3442,7 @@ const UPDATE_SLACK_BOT_TOOL = memberMcpTool({
   name: MEMBER_MCP_TOOL.UPDATE_SLACK_BOT,
   description:
     "Set the member's own notifications from the workspace's own Slack bot, as its Settings do. " +
-    "An agent started from Slack works in the repository its message names, else the member's " +
-    "last one. Connecting and disconnecting the bot is not done here, and the bot is added " +
+    "Connecting and disconnecting the bot is not done here, and the bot is added " +
     "to a channel from Slack with /invite. A refusal changes nothing unless it says the change " +
     "is not confirmed.",
   input: UpdateSlackBotInputSchema,

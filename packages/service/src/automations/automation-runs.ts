@@ -630,6 +630,7 @@ const startRunAgent = Effect.fnUntraced(function* (
   const start = yield* Effect.result(
     startAgent(sessionsFor(automation.userId), automation.userId, {
       ...where,
+      repository,
       ...(runsOn === null ? undefined : { runsOn }),
       idempotencyKey: run.id,
       choice: automation.action.choice,

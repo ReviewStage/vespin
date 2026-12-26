@@ -158,9 +158,6 @@ const DEVICE_START_FAILED_NOTE =
 const RELATION_START_FAILED_NOTE =
   "That workspace or task is gone, or you're no longer a member of the workspace.";
 
-const TREE_REPOSITORY_START_FAILED_NOTE =
-  "A task works in its tree's repository, so the two must share one.";
-
 const PARENT_HELD_START_FAILED_NOTE = "That task already has a parent. Choose another relation.";
 
 export function startFailureNote(failure: StartCallFailure): string {
@@ -169,8 +166,6 @@ export function startFailureNote(failure: StartCallFailure): string {
       return RELATION_START_FAILED_NOTE;
     case TASK_CALL_FAILURE.LOCAL_AGENT_REFUSED:
       return DEVICE_START_FAILED_NOTE;
-    case TASK_PARENT_FAILURE.REPOSITORY_DIFFERS:
-      return TREE_REPOSITORY_START_FAILED_NOTE;
     case TASK_PARENT_FAILURE.HELD:
       return PARENT_HELD_START_FAILED_NOTE;
     default:

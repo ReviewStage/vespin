@@ -2888,17 +2888,15 @@ export const composeTasks = /* @__PURE__ */ Effect.fn("host/composeTasks")(funct
 
     const parent = listedTask(parentTaskId);
 
-    const defaults = taskStartDefaults(request, {
-      parent:
-        parent === undefined
-          ? undefined
-          : {
-              repository: parent.repository,
-              assigneeId: parent.assignee?.userId ?? null,
-              managerAgentId: parent.manager?.agentId ?? null,
-            },
-      child: listedTask(related(TASK_CREATE_RELATION_KIND.PARENT_OF).at(0)),
-    });
+    const defaults = taskStartDefaults(
+      request,
+      parent === undefined
+        ? undefined
+        : {
+            assigneeId: parent.assignee?.userId ?? null,
+            managerAgentId: parent.manager?.agentId ?? null,
+          },
+    );
 
     const { status, assigneeId } = defaults;
     const managerAgentId = defaults.managerAgentId ?? defaults.inheritedManagerAgentId;
@@ -2908,7 +2906,7 @@ export const composeTasks = /* @__PURE__ */ Effect.fn("host/composeTasks")(funct
       id: request.id,
       workspaceId,
       name: defaults.name,
-      repository: defaults.repository,
+      repository: null,
       ownerId,
       ownerName: listedName(ownerId) ?? null,
       assigneeId,

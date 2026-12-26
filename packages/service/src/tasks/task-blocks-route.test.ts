@@ -159,7 +159,7 @@ const parentOf = (userId: string, taskId: string) =>
 
 it.layer(getTestDB())("a member's parent and relations on a task", (it) => {
   it.effect(
-    "a parent is set and cleared on the task the path names, and refused by name under which the task would descend from itself, in another repository, or out of reach",
+    "a parent is set and cleared on the task the path names, and refused by name under which the task would descend from itself or out of reach, a parent in another repository taken",
     () =>
       Effect.gen(function* () {
         const owner = yield* openTokenMember();
@@ -196,12 +196,12 @@ it.layer(getTestDB())("a member's parent and relations on a task", (it) => {
           status: 409,
           body: { error: HOSTED_API_ERROR.TASK_PARENT_CYCLE },
         });
-        assert.deepEqual(differs, {
-          status: 409,
-          body: { error: HOSTED_API_ERROR.CHILD_REPOSITORY_LOCKED },
-        });
+        assert.equal(differs.body.task.parentTaskId, apart);
         assert.deepEqual(byStranger, { status: 404, body: { error: HOSTED_API_ERROR.NOT_FOUND } });
-        assert.deepEqual([yield* parentOf(owner, leaf), yield* parentOf(owner, top)], [top, null]);
+        assert.deepEqual(
+          [yield* parentOf(owner, leaf), yield* parentOf(owner, top)],
+          [apart, null],
+        );
 
         const cleared = yield* parent(leaf, "Bearer owner", null);
 
