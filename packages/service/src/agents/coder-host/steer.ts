@@ -126,6 +126,7 @@ export interface SteerLine {
   readonly chat?: SteerChat | undefined;
   readonly handedFor?: string | undefined;
   readonly pressedBy?: string | undefined;
+  readonly waitsOutLimit?: true | undefined;
 }
 
 export interface SteerChat {
@@ -655,7 +656,6 @@ export const steerAgentWritten = /* @__PURE__ */ Effect.fn("web/steerAgent")(fun
 
   const services = yield* Effect.context<DatabaseServices>();
   const keepsRefused = line.sender.kind === MESSAGE_SENDER.MEMBER || line.pressedBy !== undefined;
-  const waitsOutLimit = line.sender.kind === MESSAGE_SENDER.AGENT && !keepsRefused;
 
   const servers =
     reviewers || !sentByOwner(userId, agent, line.sender)
@@ -677,7 +677,7 @@ export const steerAgentWritten = /* @__PURE__ */ Effect.fn("web/steerAgent")(fun
     Effect.map(
       (taken): LineDispatched =>
         taken ||
-        (waitsOutLimit && outcome.waitsForReset) ||
+        (line.waitsOutLimit === true && outcome.waitsForReset) ||
         (outcome.waitsOnDevice && LINE_WAITS_ON_DEVICE) ||
         (keepsRefused ? (outcome.kept ?? false) : false),
     ),

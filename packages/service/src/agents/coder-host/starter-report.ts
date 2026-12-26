@@ -160,6 +160,7 @@ const toldStarter = (
       ...line,
       sender: agentLineSender(agent),
       metadata: { channel: MESSAGE_CHANNEL.AGENT_MESSAGE },
+      waitsOutLimit: true,
     }),
   );
 

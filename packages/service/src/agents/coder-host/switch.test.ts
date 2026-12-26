@@ -641,7 +641,7 @@ it.layer(SUITE)("an agent switched to another provider's harness", (it) => {
     { name: "whose turn waits out the limit", idle: false },
     { name: "idle between turns", idle: true },
   ])(
-    "a capped agent $name keeps other agents' messages in one waiting turn until a switch",
+    "a capped agent $name refuses an agent's message but keeps starter notices in one waiting turn until a switch",
     (row) =>
       Effect.gen(function* () {
         const { userId, agent } = yield* accountWith({
@@ -673,10 +673,8 @@ it.layer(SUITE)("an agent switched to another provider's harness", (it) => {
           );
         }
 
-        const notices = ["The first worker is paused.", "The second worker is paused."];
-
-        for (const text of notices) {
-          const outcome = yield* Effect.flatMap(routedSessions(userId), (sessions) =>
+        const messaged = (text: string, waitsOutLimit?: true) =>
+          Effect.flatMap(routedSessions(userId), (sessions) =>
             steerAgentWritten(sessions, storeWriter({ tools: CODER_TOOL_SET }), userId, agent, {
               text,
               clientKey: randomUUID(),
@@ -686,10 +684,17 @@ it.layer(SUITE)("an agent switched to another provider's harness", (it) => {
                 name: "Worker",
                 model: CLAUDE,
               },
+              waitsOutLimit,
             }),
           ).pipe(Effect.provide(harnesses.reached));
 
-          assert.equal(outcome.outcome, STEER_OUTCOME.SENT);
+        const refused = yield* Effect.flip(messaged("Which model are you on?"));
+        assert.equal(refused.error, HOSTED_API_ERROR.AGENT_PLAN_LIMIT_REACHED);
+
+        const notices = ["The first worker is paused.", "The second worker is paused."];
+
+        for (const text of notices) {
+          assert.equal((yield* messaged(text, true)).outcome, STEER_OUTCOME.SENT);
           yield* harnesses.claude.deliverTurn(opened.sessionId, agent.conversationId);
         }
 
