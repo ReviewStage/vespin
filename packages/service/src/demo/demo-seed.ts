@@ -23,7 +23,6 @@ import {
   saveDescriptionText,
   type TaskAssigneeNotMember,
   type TaskManagerRefused,
-  type TaskTreeRepositoryLocked,
   updateTaskCommitted,
 } from "@repo/database/models/task-store";
 import { type WorkspaceSeams, workspaceSeams } from "@repo/database/models/workspace-seams";
@@ -163,7 +162,6 @@ type DemoSeedEffect<A> = Effect.Effect<
   | StoreFailure
   | TaskAssigneeNotMember
   | TaskManagerRefused
-  | TaskTreeRepositoryLocked
   | TaskBlockSelf
   | TaskBlockAcrossWorkspaces
   | TaskBlockCycle

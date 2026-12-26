@@ -300,13 +300,13 @@ tags: [inbox]
     element: "Select none"
     direction: DOWN
     timeout: 10000
-- assertVisible: ".*your registrar\\., ticked"
+- assertVisible: ".*your registrar\\..*, ticked"
 - waitForAnimationToEnd:
     timeout: 5000
 - takeScreenshot: catch-up-do-all
 - tapOn: "Select none"
 - assertVisible: "Select all"
-- assertNotVisible: ".*your registrar\\., ticked"
+- assertNotVisible: ".*your registrar\\..*, ticked"
 - waitForAnimationToEnd:
     timeout: 5000
 - takeScreenshot: catch-up-do-none

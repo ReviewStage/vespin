@@ -13,6 +13,7 @@ import {
   DESCRIPTION_HISTORY_BOUNDS,
   type DescriptionRevisionLine,
 } from "@repo/features/task-wire";
+import type { HeldTask } from "@repo/features/tasks-view";
 import { type EntityPool, ephemeral, NOT_KEPT } from "@repo/sync";
 import { Duration, Effect, Fiber, Queue } from "effect";
 import { TestClock } from "effect/testing";
@@ -20,7 +21,7 @@ import { vi } from "vitest";
 import type { AppPoolRows } from "./app-state.js";
 import { COMMENT_THREAD, type CommentThreadRow } from "./description-comment-reads.js";
 import { descriptionDrafts } from "./description-drafts.js";
-import { NOT_STORED } from "./held-kept.js";
+import { type HeldKept, NOT_STORED } from "./held-kept.js";
 import {
   INBOX_CHANGE,
   INBOX_THREAD,
@@ -373,6 +374,42 @@ it.effect("a task's description kept on one launch draws by its task at the next
 
     assert.deepEqual(yield* drawn((rows) => rows.length > 0), [kept]);
   }),
+);
+
+it.effect(
+  "a description saved to the stored rows leaves no older copy to read once they drop",
+  () =>
+    Effect.gen(function* () {
+      const at = yield* folder;
+
+      const older = task(
+        "7b0f5f3e-2c1d-4c7a-9a55-5e3b6f1d2a10",
+        "Invites",
+        "Links are single use.",
+        2,
+      );
+
+      const beside = new Map<string, HeldTask>([[older.id, { task: older }]]);
+
+      const store: HeldKept<string, HeldTask> = {
+        loaded: (taskId) => Effect.sync(() => beside.get(taskId)),
+        keep: (taskId, held) => Effect.sync(() => void beside.set(taskId, held)),
+        forget: (taskId) => Effect.sync(() => void beside.delete(taskId)),
+      };
+
+      const before = yield* poolOn(join(at, "pool.sqlite"));
+      const descriptions = yield* pooledDescriptions(before.pool, store);
+      const newer = task("7b0f5f3e-2c1d-4c7a-9a55-5e3b6f1d2a10", "Invites", "Links last a day.", 3);
+      yield* descriptions.keep(newer.id, { task: newer });
+      assert.deepEqual(yield* descriptions.loaded(newer.id), { task: newer });
+      yield* before.close;
+
+      const { pool, close } = yield* poolOn(join(at, "dropped.sqlite"));
+      yield* Effect.addFinalizer(() => close);
+      const dropped = yield* pooledDescriptions(pool, store);
+
+      assert.equal(yield* dropped.loaded(newer.id), undefined);
+    }),
 );
 
 it.effect("a task's kept description stops drawing once the task's own read finds it gone", () =>

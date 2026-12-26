@@ -6,6 +6,7 @@
   "description": "The runner in a coding agent's sandbox: Claude Code through the Agent SDK or Codex through its app-server, Vespin's messages pulled from Vespin over HTTPS (on stdin on a Mac), the harness's messages out to Vespin",
   "exports": {
     "./agy-install": "./src/agy-install.js",
+    "./agy-usage-windows": "./src/agy-usage-windows.js",
     "./approvals": "./src/approvals.js",
     "./checkout-diff": "./src/checkout-diff.js",
     "./pins": "./src/pins.js",

@@ -31,6 +31,7 @@ const macRunActionParamsSchema = EffectSchema.Struct({
   agentId: terminalShellParamsSchema.fields.agentId,
   actionId: terminalShellParamsSchema.fields.agentId,
   repository: EffectSchema.optionalKey(githubRepositoryFullNameSchema),
+  own: EffectSchema.optionalKey(EffectSchema.Boolean),
   title: EffectSchema.String.check(
     EffectSchema.isMinLength(1),
     EffectSchema.isMaxLength(WORKSPACE_SANDBOX_SETUP_BOUNDS.MAX_RUN_ACTION_LABEL_CHARS),

@@ -1,9 +1,16 @@
 import {
   EMOJI_CATEGORY,
   type EmojiCategory,
+  type EmojiChoice,
   type EmojiGroup,
+  type EmojiToneOf,
+  type EmojiVariant,
   emojiGroups,
+  emojiInKeptTone,
+  emojiVariants,
   findEmoji,
+  wearsEmoji,
+  withTypedTone,
 } from "@repo/features/emoji-model";
 import { emojiSchema } from "@repo/features/emoji-wire";
 import { loadingWords, noMatchWords } from "@repo/features/words";
@@ -11,6 +18,8 @@ import {
   IconPickerCategories,
   type IconPickerCategory,
   IconPickerChoice,
+  IconPickerColors,
+  type IconPickerFlyout,
   IconPickerGroup,
   NOTE_LINE_LOOK,
   NoteLine,
@@ -52,6 +61,8 @@ function categoryOf(group: EmojiGroup): IconPickerCategory {
   };
 }
 
+const NO_TONES: EmojiToneOf = new Map();
+
 const isOneEmoji = Schema.is(emojiSchema);
 
 const emojiQuery = queryOptions({
@@ -66,10 +77,7 @@ const emojiQuery = queryOptions({
   retry: false,
 });
 
-interface EmojiOne {
-  readonly emoji: string;
-  readonly name: string;
-}
+type EmojiOne = Pick<EmojiChoice, "emoji" | "name" | "tones">;
 
 export interface IconPickerEmojiBeside {
   readonly found: ((stop: boolean) => ReactNode) | undefined;
@@ -79,7 +87,8 @@ export interface IconPickerEmojiBeside {
 
 export interface IconPickerEmojiColors {
   readonly chosen: (emoji: string) => ReactNode;
-  readonly colors: (emoji: string) => ReactNode;
+  readonly colors: (emoji: string, worn: string | undefined) => ReactNode;
+  readonly onVariant: (emoji: string, variant: EmojiVariant) => void;
   readonly onClose: () => void;
 }
 
@@ -119,53 +128,104 @@ interface EmojiPress {
   readonly onEmoji: (emoji: string) => void;
   readonly colors: IconPickerEmojiColors | undefined;
   readonly opened: string | undefined;
+  readonly variant: string | undefined;
+  readonly tones: EmojiToneOf;
+}
+
+function emojiFlyout(
+  one: EmojiOne,
+  worn: string | undefined,
+  drawn: string,
+  colors: IconPickerEmojiColors,
+): IconPickerFlyout {
+  const variants = emojiVariants(one);
+
+  return {
+    label: `${one.name} color`,
+    lead:
+      variants.length === 0 ? undefined : (
+        <IconPickerColors
+          colors={variants.map((each) => ({ value: each, label: each.name }))}
+          starts={variants.find((each) => each.emoji === drawn)}
+          face={(each) => (each === undefined ? null : <EmojiFace emoji={each.emoji} />)}
+          onColor={(each) => {
+            if (each !== undefined) colors.onVariant(one.emoji, each);
+          }}
+        />
+      ),
+    content: colors.colors(drawn, worn),
+    onClose: colors.onClose,
+  };
 }
 
 const EmojiCell = memo(function EmojiCell({
-  emoji,
-  label,
-  pressed,
+  one,
+  worn,
+  kept,
   stop,
   open,
+  variant,
   onEmoji,
   colors,
 }: {
-  emoji: string;
-  label: string;
-  pressed: boolean;
+  one: EmojiOne;
+  worn: string | undefined;
+  kept: string;
   stop: boolean;
   open: boolean;
+  variant: string | undefined;
   onEmoji: (emoji: string) => void;
   colors: IconPickerEmojiColors | undefined;
 }): React.JSX.Element {
+  const pressed = worn !== undefined;
+
   if (colors === undefined) {
     return (
       <IconPickerEmojiChoice
-        emoji={emoji}
-        label={label}
+        emoji={one.emoji}
+        label={one.name}
         pressed={pressed}
         stop={stop}
-        onPress={() => onEmoji(emoji)}
+        onPress={() => onEmoji(one.emoji)}
       />
     );
   }
 
   return (
     <IconPickerChoice
-      label={label}
+      label={one.name}
       pressed={pressed}
       stop={stop}
-      face={pressed ? colors.chosen(emoji) : <EmojiFace emoji={emoji} />}
+      face={pressed ? colors.chosen(worn) : <EmojiFace emoji={kept} />}
       popup
-      flyout={
-        open
-          ? { label: `${label} color`, content: colors.colors(emoji), onClose: colors.onClose }
-          : undefined
-      }
-      onPress={() => onEmoji(emoji)}
+      flyout={open ? emojiFlyout(one, worn, variant ?? worn ?? kept, colors) : undefined}
+      onPress={() => onEmoji(one.emoji)}
     />
   );
 });
+
+function emojiCell(
+  one: EmojiOne,
+  chosen: string | undefined,
+  stop: boolean,
+  press: EmojiPress,
+): React.JSX.Element {
+  const open = one.emoji === press.opened;
+
+  return (
+    <EmojiCell
+      key={one.emoji}
+      one={one}
+      worn={wearsEmoji(one, chosen) ? chosen : undefined}
+      kept={emojiInKeptTone(one, press.tones)}
+      stop={stop}
+      open={open}
+      variant={open ? press.variant : undefined}
+      onEmoji={press.onEmoji}
+      colors={press.colors}
+    />
+  );
+}
 
 interface EmojiLoaded {
   readonly groups: readonly EmojiGroup[] | undefined;
@@ -198,7 +258,7 @@ function EmojiGroups({
     ) : null;
 
   const all = groups.flatMap((group) => group.emojis);
-  const stop = all.find((one) => one.emoji === chosen) ?? all[0];
+  const stop = all.find((one) => wearsEmoji(one, chosen)) ?? all[0];
 
   const boxes = useRef<(HTMLElement | null)[]>([]);
   boxes.current.length = groups.length;
@@ -227,18 +287,7 @@ function EmojiGroups({
             boxes.current[at] = box;
           }}
         >
-          {group.emojis.map((one) => (
-            <EmojiCell
-              key={one.emoji}
-              emoji={one.emoji}
-              label={one.name}
-              pressed={one.emoji === chosen}
-              stop={one === stop}
-              open={one.emoji === press.opened}
-              onEmoji={press.onEmoji}
-              colors={press.colors}
-            />
-          ))}
+          {group.emojis.map((one) => emojiCell(one, chosen, one === stop, press))}
         </IconPickerGroup>
       ))}
       {note}
@@ -260,7 +309,15 @@ function FoundEmoji({
   beside: IconPickerEmojiBeside | undefined;
 }): React.JSX.Element {
   const typed = query.trim();
-  const typedOne: readonly EmojiOne[] = isOneEmoji(typed) ? [{ emoji: typed, name: typed }] : [];
+
+  const listed = loaded.groups
+    ?.flatMap((group) => group.emojis)
+    .find((one) => (press.colors === undefined ? one.emoji === typed : wearsEmoji(one, typed)));
+
+  const typedOne: readonly EmojiOne[] = isOneEmoji(typed)
+    ? [listed ?? { emoji: typed, name: typed }]
+    : [];
+
   const found = loaded.groups === undefined ? [] : findEmoji(loaded.groups, query);
   const named = found.filter((one) => one.emoji !== typed);
   const besideFound = beside?.found;
@@ -275,24 +332,18 @@ function FoundEmoji({
 
   const firstEmoji = typedOne.length > 0;
 
-  const choice = (one: EmojiOne, stop: boolean) => (
-    <EmojiCell
-      key={one.emoji}
-      emoji={one.emoji}
-      label={one.name}
-      pressed={one.emoji === chosen}
-      stop={stop}
-      open={one.emoji === press.opened}
-      onEmoji={press.onEmoji}
-      colors={press.colors}
-    />
-  );
+  const choice = (one: EmojiOne, stop: boolean) => emojiCell(one, chosen, stop, press);
 
   return (
     <>
       {firstEmoji ? (
         <IconPickerGroup name={TYPED_EMOJI}>
-          {typedOne.map((one) => choice(one, true))}
+          {typedOne.map((one) =>
+            emojiCell(one, chosen, true, {
+              ...press,
+              tones: withTypedTone(one, typed, press.tones),
+            }),
+          )}
         </IconPickerGroup>
       ) : null}
       {besideFound?.(!firstEmoji)}
@@ -316,6 +367,8 @@ export const IconPickerEmoji = memo(function IconPickerEmoji({
   beside,
   colors,
   opened,
+  variant,
+  tones = NO_TONES,
   lead,
 }: {
   groups: readonly EmojiGroup[] | undefined;
@@ -326,10 +379,12 @@ export const IconPickerEmoji = memo(function IconPickerEmoji({
   beside?: IconPickerEmojiBeside | undefined;
   colors?: IconPickerEmojiColors | undefined;
   opened?: string | undefined;
+  variant?: string | undefined;
+  tones?: EmojiToneOf | undefined;
   lead?: EmojiGroup | undefined;
 }): React.JSX.Element {
   const loaded = { groups, failed };
-  const press = { onEmoji, colors, opened };
+  const press = { onEmoji, colors, opened, variant, tones };
 
   if (query.trim() === "") {
     return <EmojiGroups loaded={loaded} lead={lead} chosen={chosen} press={press} />;

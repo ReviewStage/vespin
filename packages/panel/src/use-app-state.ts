@@ -49,6 +49,7 @@ export {
   selectManagerChat,
   selectManagerChatAsks,
   selectManagerChatThread,
+  selectMessageSlice,
   selectMirrors,
   selectNetwork,
   selectNotifications,

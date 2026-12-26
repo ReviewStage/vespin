@@ -140,35 +140,33 @@ Creates a task you own, with a description to start from where given, and no age
 | --- | --- | --- |
 | `workspace` | string, required | The workspace's slug. (1 to 48 characters) |
 | `name` | string, required | The task's name, as the developer would name it in the sidebar: 2–4 plain words that make sense on their own, such as "Mail unread dots", never a commit-style line, a pull request title, or a ticket key. (1 to 200 characters) |
-| `repository` | string or null | The GitHub repository its agents work in, as owner/name, which the workspace's GitHub installation must reach, or null for none; required, but left out where you give a parentTaskId or subTaskIds, whose repository it takes. (up to 140 characters) |
 | `brief` | string | The developer's own words about the task, which Vespin is handed when they open a call on it; their words where they gave them, left out otherwise. (up to 16000 characters) |
 | `description` | string | The description's body to start it with, as Markdown under its sections' ## headings, without the # title, which the task's name is; an agent started on it with no prompt is handed it. Left out, it starts empty. (up to 200000 characters) |
 | `status` | `backlog` \| `todo` \| `in-progress` \| `done` \| `canceled`, required | Where the task stands: todo for work to start, backlog for work filed for later. |
 | `priority` | `none` \| `urgent` \| `high` \| `medium` \| `low` | How much the task matters; none for a task no one has weighed yet. |
 | `assignee` | string or null | The member the task is assigned to, who is on it now, by their mention link as list_tasks or another read names them, `[@Name](https://vespin.dev/<workspace>/person/<id>)`, or its address alone; a member of the task's workspace. null for no one. (1 to 2000 characters) |
 | `manager` | string or null | The Manager the task is under, apart from its assignee, by its id as list_agents answers it, or its agent mention link as list_tasks or list_agents names it, `[@Name](https://vespin.dev/<workspace>/agent/<id>)`, or its address alone; an unarchived Manager of the task's workspace. null for none. (1 to 2000 characters) |
-| `parentTaskId` | string | The task to make it a child of, by the id list_tasks answered or its key, such as ACME-42: a task of your workspace, whose repository it works in. Left out, it stands at the top. (1 to 64 characters) |
-| `subTaskIds` | array of string | Its sub-tasks (the tasks it is the parent of), each by the id list_tasks answered or its key, such as ACME-42, each a task of your workspace with no parent yet, working in one repository with it, which it takes, so leave repository out. Left out, it has none. (up to 50 items) |
+| `parentTaskId` | string | The task to make it a child of, by the id list_tasks answered or its key, such as ACME-42: a task of your workspace. Left out, it stands at the top. (1 to 64 characters) |
+| `subTaskIds` | array of string | Its sub-tasks (the tasks it is the parent of), each by the id list_tasks answered or its key, such as ACME-42, each a task of your workspace with no parent yet. Left out, it has none. (up to 50 items) |
 | `blockedBy` | array of string | Its blocked-by (the tasks it waits on), each by the id list_tasks answered or its key, such as ACME-42, each a task of your workspace, such as a sibling whose work comes first. Left out, it waits on none. (up to 50 items) |
 | `blocks` | array of string | Its blocks (the tasks that wait on it), each by the id list_tasks answered or its key, such as ACME-42, each a task of your workspace. Left out, none waits on it. (up to 50 items) |
 
 ### update_task
 
-Changes a task's name, repository, status, priority, assignee, Manager, pin, section, parent, or blocks. Marking it done or canceled withdraws its open asks and archives its agents: idle ones at once, and working ones as their turns end. Moving it off done or canceled brings those agents back, but their asks stay withdrawn.
+Changes a task's name, status, priority, assignee, Manager, pin, section, parent, or blocks. Marking it done or canceled withdraws its open asks and archives its agents: idle ones at once, and working ones as their turns end. Moving it off done or canceled brings those agents back, but their asks stay withdrawn.
 
 | Input | Type | Description |
 | --- | --- | --- |
 | `workspace` | string | The slug of the workspace that must hold the task; optional. (1 to 48 characters) |
 | `taskId` | string, required | The task, by its id as list_tasks or list_agents answered it, or by its key, such as ACME-42. (1 to 64 characters) |
 | `name` | string | Its new name, as the sidebar shows it, which its description's heading follows: 2–4 plain words that make sense on their own, such as "Mail unread dots", never a commit-style line, a pull request title, or a ticket key. (1 to 200 characters) |
-| `repository` | string or null | The GitHub repository its agents work in, as owner/name, which the workspace's GitHub installation must reach; null for none. (up to 140 characters) |
 | `pinned` | boolean | true to pin it in the member's sidebar, false to unpin it; their pin alone, no other member's. |
 | `status` | `backlog` \| `todo` \| `in-progress` \| `done` \| `canceled` | Where the task now stands. |
 | `priority` | `none` \| `urgent` \| `high` \| `medium` \| `low` | How much the task matters; none for a task no one has weighed yet. |
 | `assignee` | string or null | The member the task is assigned to, who is on it now, by their mention link as list_tasks or another read names them, `[@Name](https://vespin.dev/<workspace>/person/<id>)`, or its address alone; a member of the task's workspace. null for no one. (1 to 2000 characters) |
 | `manager` | string or null | The Manager the task is under, apart from its assignee, by its id as list_agents answers it, or its agent mention link as list_tasks or list_agents names it, `[@Name](https://vespin.dev/<workspace>/agent/<id>)`, or its address alone; an unarchived Manager of the task's workspace. null for none. (1 to 2000 characters) |
 | `sectionId` | string or null | The sidebar section the member keeps it in, by the id list_tasks or create_section answered; it leaves the section it stood in and lands at the top of this one. null takes it out of its section, back under Tasks. (1 to 36 characters) |
-| `parentTaskId` | string or null | The task to make it a child of, by the id list_tasks answered or its key, such as ACME-42: a task of your workspace working in the same repository, and neither this task nor one of its sub-tasks; where its agents run stays its own. null takes it out from under its parent, to stand at the top. (1 to 64 characters) |
+| `parentTaskId` | string or null | The task to make it a child of, by the id list_tasks answered or its key, such as ACME-42: a task of your workspace, and neither this task nor one of its sub-tasks; where its agents run stays its own. null takes it out from under its parent, to stand at the top. (1 to 64 characters) |
 | `blockedBy` | object | Its blocked-by (the tasks it waits on), changed: tasks of your workspace to add and to take away, each by the id list_tasks answered or its key, such as ACME-42. |
 | `blocks` | object | Its blocks (the tasks that wait on it), changed: tasks of your workspace to add and to take away, each by the id list_tasks answered or its key, such as ACME-42. |
 
@@ -334,6 +332,7 @@ The agent's pull request: its state, checks, reviewers, and changed files, or on
 | --- | --- | --- |
 | `agentId` | string, required | The agent's id, as list_agents answered it. (1 to 36 characters) |
 | `path` | string | One file the pull request changes, by its path from the repository's root as files names it, to read its patch as well; leave it out to list the files alone. (1 to 4096 characters) |
+| `repository` | string | With path, the repository the file is in, as owner/name, where it is one of otherPullRequests; leave it out for the repository the answer names first. (1 to 140 characters) |
 
 ### start_agent
 
@@ -346,12 +345,13 @@ Starts an agent on a task, on the task's description itself or on a prompt given
 | `prompt` | string | What the agent should do, typed to it as its first message; the developer's words where they named the job. Leave it out to start the agent on the task's description itself. (1 to 64000 characters) |
 | `note` | string | Everything else the agent should hear as it starts (what to start with, what to watch out for, what to leave alone), handed to it after the description or the prompt in the same first message; leave it out where there is nothing beyond the description. (1 to 64000 characters) |
 | `title` | string | The agent's title from the start, how the developer sees it named: 2–4 plain words saying what it works on, such as "Mail unread dots", never only its role, and never a commit-style line, a pull request title, or a ticket key; leave it out to have it named from what it is told. (1 to 80 characters) |
-| `branch` | string | The branch of the task's repository to clone the agent's checkout at and cut its own branch from, such as the repository's default branch or the head branch of a pull request it builds on; it must already be on GitHub. Required on a task with a repository, except with from; leave it out for a task with no repository or a start from another agent. (1 to 255 characters) |
+| `repository` | string | The repository to start from another branch than its default, as owner/name, one the workspace reaches; given with branch or not at all. (up to 140 characters) |
+| `branch` | string | The branch of repository to clone it at and cut the agent's own branch from, such as the head branch of a pull request it builds on; it must already be on GitHub. Given with repository or not at all: leave both out to start each repository on its default branch, or with from. (1 to 255 characters) |
 | `model` | string | The model to run on, by its catalog id (such as anthropic/claude-opus-5.6), as list_models lists it. Leave it and effort out to run on the member's default model and effort, or with from on the model of the agent it starts from. (1 to 200 characters) |
 | `effort` | string | The reasoning effort, as the model lists it (such as high); given with the model or not at all. (1 to 200 characters) |
 | `permissionMode` | `full_access` \| `ask` \| `auto`, required | How the agent's tool calls are answered: full_access runs every one unasked, ask asks a member before a file edit or a shell command, and auto leaves each to the harness's own review, which asks where it cannot decide. A Grok Build model takes auto or full_access, and another mode on it is refused. Every start names it, one with from included. |
 | `runsOn` | object | Where the agent runs: &#123;"machine":"vercel"&#125; for the cloud, &#123;"machine":"device","device":"&lt;name&gt;"&#125; for one of the member's own devices (a Mac or a host) by its name, or a teammate's Mac by its name or its owner's, as "Ada's MacBook Pro", or &#123;"machine":"device","deviceId":"&lt;id&gt;"&#125; by its id; it must be online, and a name matching none of those devices, or several, is refused with them listed. An agent started on a teammate's Mac is theirs. list_machines lists each place with the runsOn to pass. Every start names it but one with from, which runs where the agent it starts from runs unless it names another place, which moves it there. |
-| `from` | object | Another agent of your workspace to take over from, on its own task: the new agent is handed its brief, its transcript (with Vespin's summary of the steps that do not fit), and a copy of its work, runs on its model unless you name one, and hears the note after them; it takes no prompt and no branch. mode continue continues the agent, which is archived unless it ran in a device's folder; mode fork forks it at messageId, and it goes on. |
+| `from` | object | Another agent of your workspace to take over from, on its own task: the new agent is handed its brief, its transcript (with Vespin's summary of the steps that do not fit), and a copy of its work, runs on its model unless you name one, and hears the note after them; it takes no prompt, repository, or branch. mode continue continues the agent, which is archived unless it ran in a device's folder; mode fork forks it at messageId, and it goes on. |
 
 ### create_manager
 
@@ -551,7 +551,7 @@ Runs one of the repository's run actions in a cloud agent's sandbox.
 | Input | Type | Description |
 | --- | --- | --- |
 | `agentId` | string, required | The agent's id, from list_agents. (1 to 36 characters) |
-| `actionId` | string, required | The run action, by its id among the agent's repository's actions as read_sandbox_setup answered them. (1 to 36 characters) |
+| `actionId` | string, required | The run action, by its id among the workspace's repositories' actions as read_sandbox_setup answered them. (1 to 36 characters) |
 
 ### stop_run_action
 
@@ -560,7 +560,7 @@ Stops a run action.
 | Input | Type | Description |
 | --- | --- | --- |
 | `agentId` | string, required | The agent's id, from list_agents. (1 to 36 characters) |
-| `actionId` | string, required | The run action, by its id among the agent's repository's actions as read_sandbox_setup answered them. (1 to 36 characters) |
+| `actionId` | string, required | The run action, by its id among the workspace's repositories' actions as read_sandbox_setup answered them. (1 to 36 characters) |
 
 ### list_models
 

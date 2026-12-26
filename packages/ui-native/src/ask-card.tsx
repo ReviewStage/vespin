@@ -28,7 +28,6 @@ import {
   onGeometryChange,
   padding,
   textFieldStyle,
-  textSelection,
 } from "@expo/ui/swift-ui/modifiers";
 import { stepsDoneWords } from "@repo/features/inbox-ask-words";
 import { ALL_STEPS, type AllSteps } from "@repo/features/inbox-draft";
@@ -39,7 +38,7 @@ import {
   INBOX_ASK,
   type InboxAsk,
 } from "@repo/features/inbox-wire";
-import { linkLabels } from "@repo/features/mention-link";
+import { plainWords } from "@repo/features/plain-words";
 import { FIELD_WORDS, SELECTION_WORDS } from "@repo/features/words";
 import { Predicate } from "effect";
 import {
@@ -120,12 +119,6 @@ export function useRowMarkWidth(mark: RowMark, fallback: number) {
   return { width, measure };
 }
 
-function useWordsInset() {
-  const side = useContext(AskRowSide);
-
-  return { BARE: side, MARKED: side + MARK_SIZE.LEAD + GLYPH_GAP.ROW };
-}
-
 function CardDivider({ inset }: { readonly inset: number }) {
   return <Divider modifiers={[padding({ leading: inset })]} />;
 }
@@ -172,11 +165,6 @@ export type AskAct = {
   readonly pressed?: boolean | undefined;
   readonly recommended?: boolean | undefined;
   readonly onPress?: (() => void) | undefined;
-};
-
-export type AskStep = {
-  readonly words: string;
-  readonly code: readonly string[];
 };
 
 export function AskRows({
@@ -406,26 +394,6 @@ export function HeadedAsk({
   );
 }
 
-function StepCode({ code }: { readonly code: string }) {
-  const rowPadding = useAskRowPadding();
-  const wordsInset = useWordsInset();
-  const colors = useColors();
-
-  return (
-    <Text
-      modifiers={[
-        font({ textStyle: TYPE_ROLE.ROW_LINE, design: "monospaced" }),
-        foregroundStyle(colors.TEXT_BODY),
-        textSelection(true),
-        frame({ maxWidth: Number.POSITIVE_INFINITY, alignment: "leading" }),
-        padding({ leading: wordsInset.MARKED, bottom: rowPadding.vertical }),
-      ]}
-    >
-      {code}
-    </Text>
-  );
-}
-
 function TickMark({ all }: { readonly all: AllSteps }) {
   const colors = useColors();
 
@@ -500,7 +468,7 @@ function StepRow({
   readonly onOpenLink: (address: string) => void;
 }) {
   const rowPadding = useAskRowPadding();
-  const heard = linkLabels(step);
+  const heard = plainWords(step);
   const stepped = useSteppedBack();
   const heardAs = accessibilityLabel(ticked ? `${heard}, ${TICKED}` : heard);
   const tick = useRowMarkWidth(ROW_MARK.TICK, MARK_SIZE.LEAD);
@@ -549,7 +517,7 @@ export function StepList({
   repository,
   onOpenLink,
 }: {
-  readonly steps: readonly AskStep[];
+  readonly steps: readonly string[];
   readonly ticked: readonly number[];
   readonly all: AllSteps;
   readonly onToggle?: ((index: number) => void) | undefined;
@@ -583,18 +551,14 @@ export function StepList({
           }
         >
           {steps.map((step, index) => (
-            <VStack key={index} alignment="leading" spacing={0}>
-              <StepRow
-                step={step.words}
-                ticked={ticked.includes(index)}
-                onPress={pressed(onToggle === undefined ? undefined : () => onToggle(index))}
-                repository={repository}
-                onOpenLink={onOpenLink}
-              />
-              {step.code.map((code, at) => (
-                <StepCode key={at} code={code} />
-              ))}
-            </VStack>
+            <StepRow
+              key={index}
+              step={step}
+              ticked={ticked.includes(index)}
+              onPress={pressed(onToggle === undefined ? undefined : () => onToggle(index))}
+              repository={repository}
+              onOpenLink={onOpenLink}
+            />
           ))}
         </AskRows>
       )}
@@ -738,7 +702,7 @@ function OptionRows({
   readonly picked: string | undefined;
   readonly onPick: (option: string | undefined) => void;
 }) {
-  const wordsInset = useWordsInset();
+  const wordsInset = useContext(AskRowSide);
   const rowPadding = useAskRowPadding();
   const colors = useColors();
 
@@ -754,7 +718,7 @@ function OptionRows({
       </VStack>
       {options.map((option, index) => (
         <Fragment key={option}>
-          {index === 0 ? null : <CardDivider inset={wordsInset.BARE} />}
+          {index === 0 ? null : <CardDivider inset={wordsInset} />}
           <SelectOptionRow
             option={option}
             recommended={option === field.recommended}

@@ -94,6 +94,9 @@ export function neutralOf({ call, refusal, detail }: Refused, provider: string):
       return new SandboxUnavailable({
         call,
         ...(refusal.retryable ? { retryable: true } : undefined),
+        ...(refusal.retryAfterSeconds === undefined
+          ? undefined
+          : { retryAfterSeconds: refusal.retryAfterSeconds }),
         ...said,
       });
     case REFUSAL.UNSUPPORTED:

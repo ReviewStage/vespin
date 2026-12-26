@@ -3058,7 +3058,7 @@ const AgentRunActionInputSchema = Schema.Struct({
   agentId: AgentIdInputSchema.fields.agentId,
   actionId: describeWire(
     wireUuidSchema,
-    "The run action, by its id among the agent's repository's actions as " +
+    "The run action, by its id among the workspace's repositories' actions as " +
       `${MEMBER_MCP_TOOL.READ_SANDBOX_SETUP} answered them.`,
   ),
 });
@@ -3066,11 +3066,11 @@ const AgentRunActionInputSchema = Schema.Struct({
 const RUN_ACTION_TOOL = memberMcpTool({
   name: MEMBER_MCP_TOOL.RUN_ACTION,
   description:
-    "Run one of the run actions of a coding agent's repository in its cloud sandbox, by the " +
+    "Run one of the workspace's run actions in a coding agent's cloud sandbox, by the " +
     "agent's id and the action's, as the member's press in the agent's Run menu would: its " +
-    "command runs from the checkout with the workspace's environment variables in a Terminal " +
+    "command runs from its repository's checkout with the workspace's environment variables in a Terminal " +
     "tab of its own, and an action already running is left running rather than started twice. " +
-    "Only a cloud agent with a repository has them. A " +
+    "Only a cloud agent has them, and a Manager with no repository has none. A " +
     "sandbox that is not running is refused, never woken; " +
     `${MEMBER_MCP_TOOL.WAKE_AGENT} wakes it. Only the member who started an agent runs one on ` +
     "their own GitHub token. " +
@@ -3442,8 +3442,7 @@ const UPDATE_SLACK_BOT_TOOL = memberMcpTool({
   name: MEMBER_MCP_TOOL.UPDATE_SLACK_BOT,
   description:
     "Set the member's own notifications from the workspace's own Slack bot, as its Settings do. " +
-    "An agent started from Slack works in the repository its message names, else the member's " +
-    "last one. Connecting and disconnecting the bot is not done here, and the bot is added " +
+    "Connecting and disconnecting the bot is not done here, and the bot is added " +
     "to a channel from Slack with /invite. A refusal changes nothing unless it says the change " +
     "is not confirmed.",
   input: UpdateSlackBotInputSchema,

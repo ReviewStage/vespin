@@ -1,8 +1,9 @@
-import { Effect } from "effect";
+import { Effect, Result } from "effect";
 
 export interface TriggerAppService<Settings, NotConfigured> {
   readonly settings: Effect.Effect<Settings, NotConfigured>;
   readonly workspaceSettings: (workspaceId: string) => Effect.Effect<Settings, NotConfigured>;
+  readonly configured: (workspaceId: string) => Effect.Effect<boolean>;
 }
 
 export function triggerAppService<Settings, NotConfigured>(
@@ -12,12 +13,16 @@ export function triggerAppService<Settings, NotConfigured>(
 ): TriggerAppService<Settings, NotConfigured> {
   const read = settings === undefined ? Effect.fail(refused.unset) : Effect.succeed(settings);
 
+  const workspaceSettings = (workspaceId: string) =>
+    allowedWorkspaces === undefined || allowedWorkspaces.has(workspaceId)
+      ? read
+      : Effect.fail(refused.notAllowed);
+
   return {
     settings: read,
-    workspaceSettings: (workspaceId) =>
-      allowedWorkspaces === undefined || allowedWorkspaces.has(workspaceId)
-        ? read
-        : Effect.fail(refused.notAllowed),
+    workspaceSettings,
+    configured: (workspaceId) =>
+      Effect.map(Effect.result(workspaceSettings(workspaceId)), Result.isSuccess),
   };
 }
 

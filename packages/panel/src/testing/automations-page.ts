@@ -29,6 +29,7 @@ import type { WorkspaceSlackBotChannels } from "@repo/features/slack-bot-wire";
 import { IDLE_TASKS_VIEW, TASKS_READ } from "@repo/features/tasks-view";
 import { WORKSPACE_ROLE, type Workspace } from "@repo/features/workspace-wire";
 import { ACT_KIND } from "@repo/host/acts";
+import type { PortActPayload } from "@repo/host/contract";
 import { createMemoryHistory, useRouter } from "@tanstack/react-router";
 import type { TiptapEditorHTMLElement } from "@tiptap/core";
 import { Effect } from "effect";
@@ -187,7 +188,7 @@ export const ROTATED_SECRET = "whsec-fixture-rotated-once";
 class AutomationsWorld {
   root: Root | undefined;
   standing: AutomationSummary[] = [];
-  changes: unknown[] = [];
+  changes: PortActPayload<typeof ACT_KIND.AUTOMATIONS_CHANGE>[] = [];
   slackChannels: WorkspaceSlackBotChannels["channels"] | undefined;
   editProposal: ReturnType<typeof useProposalEdit>;
   creates: AutomationCreateParams[] = [];

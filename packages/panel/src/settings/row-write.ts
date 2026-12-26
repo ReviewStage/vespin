@@ -70,15 +70,14 @@ export function useSettingRowWrite<Field extends AppSettingField, Value>(
   toasts = false,
 ): RowWrite<Value> {
   const mutation = useMutation({
-    ...settingMutation(),
+    ...settingMutation<Field>(),
     ...(toasts ? { onSettled: refusalToast(actionRefused) } : undefined),
   });
 
   return rowWrite(mutation, {
     ask: (value: Value) => ({ field, value: stored(value) }),
     refused: actionRefused,
-    // SAFETY: the row's mutation is its own and sends only `field`, so what it asked is that field's value.
-    drawn: (variables) => drawn(variables.value as AppSettingValue<Field>),
+    drawn: (variables) => drawn(variables.value),
   });
 }
 

@@ -61,7 +61,12 @@ import { ComposerPoolProvider } from "../tasks/composer-field.js";
 import { DraftAgentTab } from "../tasks/draft-agent-tab.js";
 import { useFailedAgents } from "../tasks/failed-lines.js";
 import { agentForkDoors, ForkProvider } from "../tasks/fork-action.js";
-import { RunActionsButton, runSubmenu, useRunActions } from "../tasks/run-actions-button.js";
+import {
+  RunActionsButton,
+  type RunSubmenu,
+  runSubmenu,
+  useRunActions,
+} from "../tasks/run-actions-button.js";
 import { stripTabTitle, UNREAD_TAB_NAMES } from "../tasks/strip-tab-kinds.js";
 import { agentEndMark, TAB_KIND, tabLook } from "../tasks/tab-look.js";
 import { isOverviewTab, type MAIN_TAB } from "../tasks/task-tab-model.js";
@@ -75,7 +80,7 @@ import {
 } from "../tasks/use-agents.js";
 import type { MainTab, MainTabsControl } from "../tasks/use-main-tabs.js";
 import { useRefocusAfterEdit } from "../use-refocus-after-edit.js";
-import { ActionMenu, type MenuAction, type MenuSubmenu } from "./action-menu.js";
+import { ActionMenu, type MenuAction } from "./action-menu.js";
 import { type AgentTerminalDoors, type ShownShell, useAgentActions } from "./agent-actions.js";
 import { AgentHistory } from "./agent-history.js";
 import {
@@ -170,7 +175,7 @@ export function AgentMenuTab({
   terminals: Pick<AgentTerminalDoors, "onOpenLocal">;
   onOpenBrowser?: ((agentId: string) => void) | undefined;
   onShown: ((shown: ShownTab | undefined) => void) | undefined;
-  run?: MenuSubmenu | undefined;
+  run?: RunSubmenu | undefined;
 }): React.JSX.Element {
   const actions = useAgentActions(agent, agents, {
     label: look.label,

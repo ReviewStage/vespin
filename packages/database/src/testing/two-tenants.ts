@@ -638,7 +638,7 @@ const seedInbox = (
       return yield* Effect.die("the picture's comment was not written");
     }
 
-    return { itemId, pictureId: picture.id };
+    return { itemId, askId: message.id, pictureId: picture.id };
   });
 
 export interface TestTenant {
@@ -662,6 +662,7 @@ export interface TestTenant {
   readonly privateChatId: string;
   readonly automationId: string;
   readonly itemId: string;
+  readonly askId: string;
   readonly pictureId: string;
 }
 

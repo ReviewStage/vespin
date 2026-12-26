@@ -23,6 +23,7 @@ import {
 } from "@expo/ui/swift-ui/modifiers";
 import { LATER_WORDS } from "@repo/features/later-words";
 import { useEffect, useState } from "react";
+import { softTopEdge } from "./interactions.js";
 import { useColors } from "./tokens/colors.js";
 
 const PICK_WORDS = { CANCEL: "Cancel", DONE: "Done" } as const;
@@ -73,6 +74,7 @@ function RemindPickSheetBody({ presented, pick, onPick, onDismiss }: RemindPickS
                 modifiers={[
                   scrollContentBackground("hidden"),
                   background(colors.GROUPED),
+                  softTopEdge(),
                   navigationTitle(LATER_WORDS.LATER),
                   navigationBarTitleDisplayMode("inline"),
                 ]}

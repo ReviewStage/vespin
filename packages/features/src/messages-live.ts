@@ -40,6 +40,8 @@ export type ThreadKeyKind = (typeof THREAD_KEY)[keyof typeof THREAD_KEY];
 
 export const MESSAGES_PAGE = 50;
 
+export const MESSAGES_REPLIES = 100;
+
 export const MESSAGES_PINNED = MANAGER_CHAT_PINS_SHOWN;
 
 const threadSummarySchema = EffectSchema.Struct({
@@ -135,6 +137,12 @@ export const MESSAGES_READ = liveRead({
   parts: {
     messages: liveRows({ row: messageRowSchema, key: "id", order: [["seq", ORDER.DESC]] }),
     asks: liveRows({
+      row: messageRowSchema,
+      key: "id",
+      order: [["seq", ORDER.DESC]],
+      optional: true,
+    }),
+    replies: liveRows({
       row: messageRowSchema,
       key: "id",
       order: [["seq", ORDER.DESC]],

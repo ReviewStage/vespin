@@ -43,7 +43,8 @@ export const LIST_MACHINES_TOOL = {
     "none, and those of followers of your task, or of you where you are a Manager, who let its " +
     "agents use theirs), by id, name, and owner, " +
     "with whether it is online, its command mode (never, ask, or always), and whether it lets " +
-    "agents use its apps (on, off, or decided-on-the-mac). Pass a machine's id or name as " +
+    "agents use its apps (on, off, or decided-on-the-mac). A member can change these in Settings " +
+    "at any time, so list again right before you ask one to change them. Pass a machine's id or name as " +
     "`machine` to those tools to run there, as their `machine` says. Where your task's assignee or starter has no Mac connected at " +
     "all, connectMac names them and says what they need; carry on with what you can do " +
     "without their Mac.",

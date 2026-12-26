@@ -908,8 +908,13 @@ it.layer(getTestDB())("the plan list's live statements", (it) => {
           { ...web, pullRequest: PUBLISHED, failedChecks: [] },
         ]);
 
+        yield* Database.use((db) =>
+          db.update(agentTable).set({ cwd: "/workspace" }).where(eq(agentTable.id, first.id)),
+        );
+
         const listed = (yield* liveRowsOf(teammate)).agents.find(({ id }) => id === first.id);
         assert.equal(listed?.repository, "acme/relay");
+        assert.equal(listed?.cwd, "/workspace");
         assert.deepEqual(listed?.repositories, [
           { repository: "acme/relay", baseBranch: null, headBranch: null },
           { ...web, baseBranch: null },

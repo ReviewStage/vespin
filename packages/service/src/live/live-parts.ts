@@ -1,7 +1,7 @@
 import type { LiveStatement } from "@repo/database/core/live-statement";
 import type { AnyLiveRead, LiveReadParams } from "@repo/features/live-read";
 import type { SealedLiveQueryWire } from "@repo/features/live-wire";
-import { Duration, Effect } from "effect";
+import { Duration, Effect, Record as EffectRecord } from "effect";
 import { SqlClient } from "effect/sql";
 import {
   HOSTED_REFUSAL,
@@ -37,13 +37,7 @@ export function wokenBy<Part extends string>(
 ): Record<Part, SealedLiveQueryWire> {
   if (txids.length === 0) return queries;
 
-  // SAFETY: every part is kept, each with the txids beside it.
-  return Object.fromEntries(
-    Object.entries<SealedLiveQueryWire>(queries).map(([part, sealed]) => [
-      part,
-      { ...sealed, txids },
-    ]),
-  ) as Record<Part, SealedLiveQueryWire>;
+  return EffectRecord.map(queries, (sealed) => ({ ...sealed, txids }));
 }
 
 export interface ReadParts<Part extends string> {

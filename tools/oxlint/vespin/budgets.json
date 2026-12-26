@@ -1,7 +1,7 @@
 {
   "host-acts": {
     "counts": "acts and follows the host contract declares",
-    "count": 356,
+    "count": 355,
     "direction": "fall",
     "files": ["packages/host/src/contract/*.ts"],
     "except": ["**/*.test.*"],
@@ -62,7 +62,7 @@
   },
   "import-cycle-edges": {
     "counts": "import edges import-cycle-baseline.json names",
-    "count": 51,
+    "count": 47,
     "direction": "fall",
     "files": ["tools/oxlint/vespin/import-cycle-baseline.json"],
     "pattern": "\"[^\"]+\"(?=[,\\]\\n])"
@@ -93,7 +93,7 @@
   },
   "models-with-positional-scope": {
     "counts": "exported model functions positional-scope-baseline.json names, which take userId, organizationId, or agentId as a positional scope",
-    "count": 435,
+    "count": 434,
     "direction": "fall",
     "files": ["tools/oxlint/vespin/positional-scope-baseline.json"],
     "pattern": "\"[^\"]+\"(?=[,\\]\\n])"

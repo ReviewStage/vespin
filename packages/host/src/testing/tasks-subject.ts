@@ -1107,7 +1107,6 @@ export function fakeService(tasks: Task[]): FakeService {
       }),
     repositories: () =>
       Effect.succeed({ ok: false, failure: TASK_CALL_FAILURE.UNANSWERED } as const),
-    setRepository: unasked,
     move: () => Effect.never,
     block: unasked,
     follow: unasked,

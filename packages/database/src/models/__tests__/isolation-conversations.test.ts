@@ -33,6 +33,7 @@ import {
   MESSAGE_SENDER,
 } from "../../storage-vocabulary.js";
 import { getTestDB, openAccount, startTask } from "../../testing/index.js";
+import { openRunningTurn } from "../../testing/turns.js";
 import { settleRunnerLostTurns } from "../abandoned-turns.js";
 import { carryOnsUnanswered } from "../agent-carry-ons.js";
 import { markAgentRead } from "../agent-chat-reads.js";
@@ -76,7 +77,9 @@ import {
   listMessagesPast,
   messageCursorNow,
   messageStandingNow,
+  openTurnIdsOf,
   readMessageById,
+  turnPeopleOf,
   turnSendersOf,
 } from "../message-reads.js";
 import { nativeCallKeyOf } from "../native-call-keys.js";
@@ -420,6 +423,22 @@ it.layer(getTestDB())(
             [...(yield* turnSendersOf(owner.userId, owner.conversationId, turnId))],
             [MESSAGE_SENDER.SLACK],
           );
+          assert.deepEqual(
+            [
+              ...(yield* turnPeopleOf(
+                { userId: other.userId, conversationId: owner.conversationId },
+                turnId,
+              )),
+            ],
+            [],
+          );
+          const open = yield* openRunningTurn(owner, []);
+          assert.deepEqual(
+            yield* openTurnIdsOf({ userId: other.userId, conversationId: owner.conversationId }),
+            [],
+          );
+          assert.deepEqual(yield* openTurnIdsOf(owner), [open]);
+          assert.deepEqual([...(yield* turnPeopleOf(owner, turnId))], [null]);
         }),
       );
 

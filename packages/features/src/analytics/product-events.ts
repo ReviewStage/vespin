@@ -1,6 +1,6 @@
 import { isRecord, type UnparsedWireValue, type WireRecord } from "@repo/wire";
 import { APP_PANEL_TAB, APP_SETTING_ID, type AppPanelTab } from "@repo/wire/app-settings";
-import { Effect, Option, Record, Schema, SchemaGetter } from "effect";
+import { Option, Record, Schema, SchemaGetter } from "effect";
 import { readHostVersion } from "../host-wire.js";
 import type { MentionOfferKind } from "../mention-offer.js";
 import { MIRROR_FAILURE, MIRROR_STEP } from "../mirror-steps.js";
@@ -59,8 +59,6 @@ export const PRODUCT_EVENT = {
 } as const;
 
 export type ProductEventName = (typeof PRODUCT_EVENT)[keyof typeof PRODUCT_EVENT];
-
-export const ProductEventNameSchema = Schema.Literals(Object.values(PRODUCT_EVENT));
 
 export const PRODUCT_SURFACE_EVENT = {
   PANEL_TAB_CHANGE: PRODUCT_EVENT.PANEL_TAB_CHANGE,
@@ -228,9 +226,6 @@ export const PRODUCT_ACCOUNT_ACTION = {
   DELETE: "delete",
 } as const;
 
-export type ProductAccountAction =
-  (typeof PRODUCT_ACCOUNT_ACTION)[keyof typeof PRODUCT_ACCOUNT_ACTION];
-
 export const PRODUCT_UPDATE_ACTION = {
   CHECK: "check",
   INSTALL: "install",
@@ -260,30 +255,20 @@ const PRODUCT_PANEL_TAB = {
 } as const satisfies Record<string, AppPanelTab>;
 
 export const PRODUCT_SETTINGS_VIEW = {
-  ROOT: "root",
-  VOICE: "voice",
-  APPEARANCE: "appearance",
   SHORTCUTS: "shortcuts",
-  CONNECTIONS: "connections",
   MEMORY: "memory",
   AGENTS: "agents",
   HOSTS: "hosts",
-  MACHINES: "machines",
   INTEGRATIONS: "integrations",
   MCP: "mcp",
-  CLI: "cli",
   SKILLS: "skills",
-  API_KEYS: "api_keys",
-  PLAN_TEMPLATE: "plan_template",
   WORKSPACE: "workspace",
   ENVIRONMENT: "environment",
   USAGE: "usage",
   BILLING: "billing",
-  CLOUD_SETUP: "cloud_setup",
   ACCOUNT: "account",
   PREFERENCES: "preferences",
   GIT: "git",
-  NOTIFICATIONS: "notifications",
   THIS_MAC: "this_mac",
   EXPERIMENTAL: "experimental",
   ABOUT: "about",
@@ -302,14 +287,12 @@ export const PRODUCT_SURFACE = {
   VERSION_HISTORY: "version_history",
   INBOX: "inbox",
   TASKS: "tasks",
-  CHANNEL: "channel",
   THREAD: "thread",
   AGENT: "agent",
   MANAGER: "manager",
   SUBAGENT: "subagent",
   PERSON: "person",
   AUTOMATIONS: "automations",
-  MACHINES: "machines",
   BOARD: "board",
   ADMIN: "admin",
   SETTINGS: "settings",
@@ -319,9 +302,7 @@ export const PRODUCT_SURFACE = {
   TERMINAL: "terminal",
   BROWSER: "browser",
   PAGE: "page",
-  MERGE_QUEUE: "merge_queue",
   SEARCH: "search",
-  DMS: "dms",
 } as const;
 
 export type ProductSurface = (typeof PRODUCT_SURFACE)[keyof typeof PRODUCT_SURFACE];
@@ -352,58 +333,11 @@ export type ProductSettingValue =
   (typeof PRODUCT_SETTING_VALUE)[keyof typeof PRODUCT_SETTING_VALUE];
 
 export const PRODUCT_EXPERIMENT = {
-  BROWSER: "browser",
-  CHAT: "chat",
-  FACTORY: "factory",
-  AUTOMATIONS: "automations",
-  MACHINES: "machines",
-  CODE_REVIEW: "code-review",
-  VIDEO_CALLS: "video-calls",
-  MEMORY: "memory",
-  ISSUES: "issues",
-  SECTIONS: "sections",
-  GITHUB_TOKEN: "github-token",
-  INBOX_FIRST: "inbox-first",
-  LOCAL_AGENTS: "local-agents",
-  CHANNELS: "channels",
-  PILOT: "pilot",
-  SKILLS: "skills",
-  BRING_YOUR_OWN_HOST: "bring-your-own-host",
-  SEVERAL_REPOSITORIES: "several-repositories",
-  DESCRIPTIONS: "descriptions",
-  REWIND_FILES: "rewind-files",
-  TURN_END: "turn-end",
-  PLANS: "plans",
-  CHAT_ON_THE_RIGHT: "chat-on-the-right",
-  RUN_ACTIONS: "run-actions",
-  MERGE_QUEUE: "merge-queue",
-  TURN_CHANGES: "turn-changes",
-  REPLY_BUTTONS: "reply-buttons",
   QUIET_TASK_NUDGES: "quiet-task-nudges",
   INBOX_VIEWS: "inbox-views",
-  INBOX_PRIORITY_VIEW: "inbox-priority-view",
-  INBOX_FOCUS_VIEW: "inbox-focus-view",
   SANDBOX_INSTABOX: "sandbox-instabox",
-  INBOX_MAIL_VIEW: "inbox-mail-view",
-  TIPS: "tips",
   CHIEF_OF_STAFF_ROUNDS: "chief-of-staff-rounds",
   SUGGESTED_REPLIES: "suggested-replies",
-  FOLLOWING: "following",
-  COMPUTER_USE: "computer-use",
-  VOICE: "voice",
-  GOALS: "goals",
-  MOVE_AGENTS: "move-agents",
-  CURSOR: "cursor",
-  MANAGERS: "managers",
-  INBOX_FEED: "inbox-feed",
-  HARNESS_SWITCH: "harness-switch",
-  GEMINI: "gemini",
-  INSTANT_SURFACES: "instant-surfaces",
-  UNIFIED_SURFACES: "unified-surfaces",
-  CUSTOM_MCP_SERVERS: "custom-mcp-servers",
-  MANAGER_ACTS_FOR_ASKER: "manager-acts-for-asker",
-  STARTER_TASKS: "starter-tasks",
-  HOST_VMS: "host-vms",
 } as const;
 
 export type ProductExperiment =
@@ -900,14 +834,10 @@ export const PRODUCT_OPEN_ORDER = {
   LATER: "later",
 } as const;
 
-export type ProductOpenOrder = (typeof PRODUCT_OPEN_ORDER)[keyof typeof PRODUCT_OPEN_ORDER];
-
 export const PRODUCT_PAGE_DATA = {
   HELD: "held",
   READ: "read",
 } as const;
-
-export type ProductPageData = (typeof PRODUCT_PAGE_DATA)[keyof typeof PRODUCT_PAGE_DATA];
 
 export const PRODUCT_PAGE_VERSION = {
   NAMED: "named",
@@ -1002,7 +932,7 @@ export const PRODUCT_ATTACHMENT_KIND = {
 export type ProductAttachmentKind =
   (typeof PRODUCT_ATTACHMENT_KIND)[keyof typeof PRODUCT_ATTACHMENT_KIND];
 
-export const PRODUCT_ATTACHMENT_SIZE = {
+const PRODUCT_ATTACHMENT_SIZE = {
   UNDER_3MB: "under_3mb",
   FROM_3_TO_7MB: "3_to_7mb",
   FROM_7_TO_25MB: "7_to_25mb",
@@ -1049,9 +979,7 @@ const loadMillisecondsSchema = Schema.Literals(Object.values(PRODUCT_LOAD_MS));
 
 const lagMillisecondsSchema = Schema.Literals(Object.values(PRODUCT_LAG_MS));
 
-const experimentScopeSchema = Schema.Literals(Object.values(PRODUCT_EXPERIMENT_SCOPE)).pipe(
-  Schema.withDecodingDefault(Effect.succeed(PRODUCT_EXPERIMENT_SCOPE.ACCOUNT)),
-);
+const experimentScopeSchema = Schema.Literals(Object.values(PRODUCT_EXPERIMENT_SCOPE));
 
 const BUILD_NUMBER_PATTERN = /^[1-9][0-9]{0,5}$/;
 
@@ -1455,26 +1383,6 @@ export const PRODUCT_EVENT_BATCH_LIMIT = 50;
 
 export const PRODUCT_EVENT_MAXIMUM_AGE_MS = 7 * 24 * 60 * 60 * 1000;
 
-const RETIRED_PRODUCT_EVENT = {
-  PROVIDER_CONNECT: "provider:connect",
-  PROVIDER_DISCONNECT: "provider:disconnect",
-  CALENDAR_CONNECT: "calendar:connect",
-  CALENDAR_DISCONNECT: "calendar:disconnect",
-  SESSION_OBSERVE: "session:observe",
-  SESSION_ACTION_SEND: "session:action_send",
-  PANEL_OPEN: "panel:open",
-  INTRODUCTION_COMPLETE: "introduction:complete",
-  VOICE_ANNOUNCEMENT_SPEAK: "voice:announcement_speak",
-  VOICE_FIRST_ANNOUNCEMENT: "voice:first_announcement",
-  CONVERSATION_RATED: "conversation:rated",
-  VOICE_CALL_START: "voice:call_start",
-  VOICE_EXCHANGE: "voice:exchange",
-} as const;
-
-const isRetiredProductEvent = Schema.is(
-  Schema.Struct({ name: Schema.Literals(Object.values(RETIRED_PRODUCT_EVENT)) }),
-);
-
 function hasOptionalProperties(
   name: ProductEventName,
 ): name is keyof typeof PRODUCT_EVENT_OPTIONAL_PROPERTIES {
@@ -1551,9 +1459,7 @@ const decodeProductEvents = Schema.decodeUnknownOption(Schema.Array(productEvent
 
 export function productEventBatchFromWire(value: UnparsedWireValue): ProductEventBatch | undefined {
   return decodeProductEventBatch(value).pipe(
-    Option.flatMap(({ events }) =>
-      decodeProductEvents(events.filter((event) => !isRetiredProductEvent(event))),
-    ),
+    Option.flatMap(({ events }) => decodeProductEvents(events)),
     Option.getOrUndefined,
   );
 }

@@ -2,7 +2,7 @@ import type { DatabaseServices } from "@repo/database/core/query";
 import {
   type Agent,
   type AgentStoreEffect,
-  hasRepository,
+  hasHomeRepository,
   readAgent,
   readAgentOfConversation,
 } from "@repo/database/models/agent-store";
@@ -62,7 +62,7 @@ export const GATES: Readonly<Record<ToolGate, Gate>> = {
     refusal: "Not run: you work on no task, and this tool works only for an agent on one.",
   },
   [TOOL_GATE.REPOSITORY]: {
-    opens: (agent) => hasRepository(agent),
+    opens: (agent) => hasHomeRepository(agent),
     refusal: CODER_REFUSAL.NO_REPOSITORY,
   },
   [TOOL_GATE.SANDBOX]: {

@@ -1229,6 +1229,13 @@ function besideOf(entry: HostReadSliceEntry, value: HeldValue): Keyed | undefine
   return Object.fromEntries(Object.entries(record).filter(([field]) => field !== entry.rowsAt));
 }
 
+function standingMoved(entry: HostReadSliceEntry, sent: HeldValue, next: HeldValue): boolean {
+  if (rowsAreValue(entry) || !isKeyed(sent) || !isKeyed(next)) return false;
+  const [{ rows: _sentRows, ...before }, { rows: _nextRows, ...after }] = [sent, next];
+
+  return keepIdentity<Keyed>(before, after) !== before;
+}
+
 function idOf(rowId: string, row: Keyed): string {
   // SAFETY: a row-keyed slice's rows each carry their id as a string under `rowId` (`HOST_READ_SLICE`).
   return row[rowId] as string;
@@ -1264,7 +1271,12 @@ function keyMoved(
   const rowId = rowIdOf(entry, key);
   const [before, after] = [rowsOf(entry, sent), rowsOf(entry, next)];
 
-  if (rowId === undefined || before === undefined || after === undefined) {
+  if (
+    rowId === undefined ||
+    before === undefined ||
+    after === undefined ||
+    standingMoved(entry, sent, next)
+  ) {
     return { key, value: next };
   }
 

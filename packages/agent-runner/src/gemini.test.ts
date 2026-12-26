@@ -691,20 +691,26 @@ it.effect(
     }),
 );
 
-it.effect("ends a launch on a model agy doesn't offer naming the models it does", () =>
-  Effect.gen(function* () {
-    const service = fakeService();
-    const { run, write } = yield* launch([{ prompts: [] }], service);
-    yield* write({ ...CONFIG, model: "gemini-9-ultra" });
-    yield* write(message("Go on.", LINE.FIRST));
+it.effect.each([{ plan: true }, { plan: false }])(
+  "ends a launch on a model agy doesn't offer naming the models it does, telling the service a plan's (plan $plan)",
+  ({ plan }) =>
+    Effect.gen(function* () {
+      const service = fakeService();
+      const { run, write } = yield* launch([{ prompts: [] }], service);
+      yield* write({ ...CONFIG, model: "gemini-9-ultra", ...(plan ? { plan } : undefined) });
+      yield* write(message("Go on.", LINE.FIRST));
 
-    assert.equal(yield* Fiber.join(run), RUNNER_END.FAILED);
-    assert.deepEqual(messagesOf(service.applied).at(-1), {
-      type: RUNNER_EVENT.END,
-      reason: RUNNER_END.FAILED,
-      detail: "agy offers no model gemini-9-ultra, only gemini-4-neon, gemini-3.1-pro",
-    });
-  }),
+      assert.equal(yield* Fiber.join(run), RUNNER_END.FAILED);
+      assert.deepEqual(
+        postedOf(service.applied, GEMINI_EVENT.MODELS),
+        plan ? [{ type: GEMINI_EVENT.MODELS, models: ["gemini-4-neon", "gemini-3.1-pro"] }] : [],
+      );
+      assert.deepEqual(messagesOf(service.applied).at(-1), {
+        type: RUNNER_EVENT.END,
+        reason: RUNNER_END.FAILED,
+        detail: "agy offers no model gemini-9-ultra, only gemini-4-neon, gemini-3.1-pro",
+      });
+    }),
 );
 
 it.effect(

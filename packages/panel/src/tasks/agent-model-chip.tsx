@@ -1,3 +1,4 @@
+import { payingOf } from "@repo/features/agent-payer-model";
 import { runtimeModelRule, runtimeModels, switchModels } from "@repo/features/agent-runtime-models";
 import { AGENT_RUNTIME, type AgentPayer, type AgentUsage } from "@repo/features/agent-wire";
 import type { CatalogModel } from "@repo/features/models-wire";
@@ -16,7 +17,7 @@ import { useEffect, useId, useRef, useState } from "react";
 import type { Actor } from "../actor-model.js";
 import { HarnessMark } from "../harness-mark.js";
 import { type AgentModeControl, MODE_GLYPH, modeShown } from "./agent-approvals.js";
-import { choiceLabel, payingOf, providerOf } from "./agent-model.js";
+import { choiceLabel, providerOf } from "./agent-model.js";
 import { payerLastLine, usePayerPlan } from "./agent-payer.js";
 import { ModelLabel } from "./model-label.js";
 import { ModelMenu, settledChoice } from "./model-menu.js";

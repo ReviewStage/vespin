@@ -196,7 +196,7 @@ it.layer(getTestDB())("a workspace's repositories through its installation", (it
         assert.deepEqual(repositoryMints(fake.sent), [
           { contents: "read", pull_requests: "read" },
           { contents: "read" },
-          { contents: "write", pull_requests: "write" },
+          { contents: "write", issues: "write", pull_requests: "write" },
         ]);
         assert.equal(fake.sent.filter((sent) => sent.url.endsWith("/installations/200")).length, 1);
       }).pipe(Effect.provide(overNoGitHub(fixtureGitHubApp(GITHUB_APP_SETTINGS)))),
@@ -206,7 +206,12 @@ it.layer(getTestDB())("a workspace's repositories through its installation", (it
     "a write token asks merge queues write only of an installation that granted it, so one that has not yet accepted it, or granted it read alone, still mints a write token",
     () =>
       Effect.gen(function* () {
-        const writable = { contents: "write", metadata: "read", pull_requests: "write" };
+        const writable = {
+          contents: "write",
+          issues: "write",
+          metadata: "read",
+          pull_requests: "write",
+        };
 
         const granted: InstallationFixture = {
           id: 210,
@@ -246,9 +251,9 @@ it.layer(getTestDB())("a workspace's repositories through its installation", (it
 
         expect(minted.map(Option.isSome)).toEqual([true, true, true]);
         expect(repositoryMints(fake.sent)).toEqual([
-          { contents: "write", pull_requests: "write", merge_queues: "write" },
-          { contents: "write", pull_requests: "write" },
-          { contents: "write", pull_requests: "write" },
+          { contents: "write", issues: "write", pull_requests: "write", merge_queues: "write" },
+          { contents: "write", issues: "write", pull_requests: "write" },
+          { contents: "write", issues: "write", pull_requests: "write" },
         ]);
       }).pipe(Effect.provide(overNoGitHub(fixtureGitHubApp(GITHUB_APP_SETTINGS)))),
   );

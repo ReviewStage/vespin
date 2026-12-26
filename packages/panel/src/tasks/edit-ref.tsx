@@ -6,7 +6,7 @@ import {
   UNNAMED_CONFLICT,
 } from "@repo/features/description-edit-words";
 import { agentGlyphState, GLYPH_STATE, type GlyphState } from "@repo/features/glyph-state";
-import { LINK_DESTINATION } from "@repo/features/link-grammar";
+import { agentPlace } from "@repo/features/link-grammar";
 import {
   DESCRIPTION_ACTOR,
   type DescriptionLastEdit,
@@ -250,14 +250,7 @@ function WriterRef({
   const namedActor = { ...actor, name: agentName(agent, place.agents?.models) };
 
   const open =
-    openPlace === undefined
-      ? undefined
-      : () =>
-          openPlace({
-            kind: LINK_DESTINATION.AGENT,
-            ...(agent.taskId === null ? undefined : { taskId: agent.taskId }),
-            agentId: agent.id,
-          });
+    openPlace === undefined ? undefined : () => openPlace(agentPlace(agent.id, agent.taskId));
 
   return <ActorRef actor={namedActor} onOpen={open} faceOnly={faceOnly} />;
 }

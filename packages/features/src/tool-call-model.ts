@@ -11,21 +11,15 @@ import {
   RETIRED_TOOL,
 } from "./agent-tools.js";
 import { AGENT_TODO_STATUS, type AgentTodos, agentTodosInputSchema } from "./agent-wire.js";
-import { fileRefText, shortCommit } from "./code-ref-words.js";
 import { descriptionAttachmentOf } from "./description-attachment-link.js";
 import type { DescriptionAgentEdit } from "./description-notes.js";
 import { askHeadWords } from "./inbox-ask-words.js";
 import { inboxAttachmentOf } from "./inbox-attachment-link.js";
 import {
   INBOX_ASK,
-  INBOX_BLOCK,
   INBOX_FIELD,
-  INBOX_RESPONSE,
   type InboxAskRead,
-  type InboxPost,
-  type InboxPostBlock,
   type InboxThreadPostRead,
-  inboxPostInputSchema,
   inboxThreadPostReadSchema,
   recommendedLabels,
   SETUP_WORDS,
@@ -752,63 +746,6 @@ function todosToolView(input: WireValue | undefined): ToolCallView {
   return todosListView(todos);
 }
 
-const readPost = Schema.decodeUnknownOption(inboxPostInputSchema);
-
-function inboxPostView(input: WireValue | undefined): InboxPost | undefined {
-  return Option.getOrUndefined(readPost(input));
-}
-
-function askLines(response: InboxPost["response"]): readonly string[] {
-  switch (response.type) {
-    case INBOX_RESPONSE.CHOICE:
-      return response.options.map((option) => {
-        const recommended = recommendedLabels(response).includes(option.label)
-          ? " (recommended)"
-          : "";
-
-        const detail = option.detail === undefined ? "" : ` -- ${option.detail}`;
-
-        return `- ${option.label}${recommended}${detail}`;
-      });
-    case INBOX_RESPONSE.FORM:
-      return response.fields.map((field) => {
-        const options =
-          field.type === INBOX_FIELD.SELECT
-            ? `: ${(field.options ?? [])
-                .map((option) =>
-                  option === field.recommended ? `${option} (recommended)` : option,
-                )
-                .join(", ")}`
-            : "";
-
-        const required = field.required === true ? ", required" : "";
-
-        return `- ${field.label} (${field.type}${required})${options}`;
-      });
-    default:
-      return [];
-  }
-}
-
-function blockLine(block: InboxPostBlock): string {
-  switch (block.type) {
-    case INBOX_BLOCK.MARKDOWN:
-      return block.text;
-    case INBOX_BLOCK.LINK:
-      return `${block.label}: ${block.url}`;
-    case INBOX_BLOCK.CODE:
-      return `${fileRefText(block)} at ${shortCommit(block.sha)}`;
-    case INBOX_BLOCK.IMAGE:
-      return `Image: ${block.alt} (${block.path})`;
-  }
-}
-
-function postLines(post: InboxPost): string {
-  const blocks = (post.blocks ?? []).map(blockLine);
-
-  return [...blocks, ...askLines(post.response)].filter((line) => line.trim() !== "").join("\n");
-}
-
 const readThreadPost = Schema.decodeUnknownOption(inboxThreadPostReadSchema);
 
 function threadPostView(input: WireValue | undefined): InboxThreadPostRead | undefined {
@@ -881,17 +818,10 @@ function inboxToolView(
       };
     }
 
-    const post = inboxPostView(input);
-
     return {
       kind: CALL_KIND.INBOX_POST,
-      subject: post === undefined ? "" : storedTitle(post.title),
-      input:
-        post === undefined
-          ? input === undefined
-            ? textBlock("")
-            : jsonBlock(input)
-          : textBlock(postLines(post)),
+      subject: "",
+      input: input === undefined ? textBlock("") : jsonBlock(input),
       output: refused,
     };
   }

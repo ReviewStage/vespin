@@ -566,14 +566,14 @@ export type BootFailureReport = (
   boot: FailedBoot,
 ) => Effect.Effect<void, never, DueCheckServices>;
 
-export type ImageAskedAgain = (
+export type BootAskedAgain = (
   agent: Agent,
   attempt: number,
 ) => Effect.Effect<boolean, StoreFailure, DueCheckServices>;
 
-const lapsedImageAskedAgain = (boot: AgentBootRow, askedAgain: ImageAskedAgain) =>
+const lapsedBootAskedAgain = (boot: AgentBootRow, askedAgain: BootAskedAgain) =>
   Effect.gen(function* () {
-    if (boot.step !== BOOT_STEP.IMAGE) return false;
+    if (boot.step !== BOOT_STEP.IMAGE && boot.step !== BOOT_STEP.SANDBOX_LIMIT) return false;
     const agent = yield* agentOfBoot(boot.agentId);
 
     return Option.isSome(agent) && (yield* askedAgain(agent.value, boot.attempt));
@@ -666,7 +666,7 @@ export const turnDeadlineChecks: DueCheckHandler = {
 
 export const agentBootChecks = (
   reported: BootFailureReport,
-  askedAgain: ImageAskedAgain,
+  askedAgain: BootAskedAgain,
 ): DueCheckHandler => ({
   handle: (agentId) =>
     Effect.gen(function* () {
@@ -674,7 +674,7 @@ export const agentBootChecks = (
 
       if ("answer" in before) return before.answer;
 
-      if (yield* lapsedImageAskedAgain(before.lapsed, askedAgain)) return DUE_CHECK_ACTED;
+      if (yield* lapsedBootAskedAgain(before.lapsed, askedAgain)) return DUE_CHECK_ACTED;
 
       if (yield* failedLapsedBoot(before.lapsed, new Date(before.now), reported)) {
         return DUE_CHECK_ACTED;

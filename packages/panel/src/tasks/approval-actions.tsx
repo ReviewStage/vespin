@@ -1,4 +1,10 @@
-import { APPROVAL_PRESS_WORDS, DENY_WHY_WORDS } from "@repo/features/agent-approval-model";
+import {
+  ALWAYS_ALLOW,
+  type AlwaysAllow,
+  APPROVAL_PRESS_WORDS,
+  DENY_WHY_WORDS,
+} from "@repo/features/agent-approval-model";
+import { APPROVAL_ANSWER, type ApprovalAnswer } from "@repo/features/agent-approval-wire";
 import {
   BUTTON_VARIANT,
   Button,
@@ -14,14 +20,6 @@ import type { ShownError } from "@repo/ui/reported-failure";
 import { ReplayPrivate } from "@repo/ui/session-replay-marks";
 import { type ReactNode, useState } from "react";
 
-export const APPROVAL_ACTION = {
-  ALLOW: "allow",
-  ALLOW_FOR_AGENT: "allow_for_agent",
-  DENY: "deny",
-} as const;
-
-export type ApprovalAction = (typeof APPROVAL_ACTION)[keyof typeof APPROVAL_ACTION];
-
 export const DENY_NOTE_WORDS = {
   DENY: APPROVAL_PRESS_WORDS.DENY,
   DENYING: APPROVAL_PRESS_WORDS.DENYING,
@@ -29,14 +27,6 @@ export const DENY_NOTE_WORDS = {
   LABEL: DENY_WHY_WORDS.LABEL,
   PLACEHOLDER: DENY_WHY_WORDS.PLACEHOLDER,
 } as const;
-
-export const APPROVAL_OFFER = {
-  ONCE_OR_ALWAYS: "once-or-always",
-  ONCE_OR_SENDERS: "once-or-senders",
-  ONCE: "once",
-} as const;
-
-export type ApprovalOffer = (typeof APPROVAL_OFFER)[keyof typeof APPROVAL_OFFER];
 
 const WORDS = {
   ALLOW: APPROVAL_PRESS_WORDS.ALLOW,
@@ -47,10 +37,10 @@ const WORDS = {
 } as const;
 
 const ALWAYS_WORDS = {
-  [APPROVAL_OFFER.ONCE_OR_ALWAYS]: WORDS.ALLOW_FOR_AGENT,
-  [APPROVAL_OFFER.ONCE_OR_SENDERS]: WORDS.ALLOW_SENDERS,
-  [APPROVAL_OFFER.ONCE]: WORDS.ALLOW_FOR_AGENT,
-} as const satisfies Record<ApprovalOffer, string>;
+  [ALWAYS_ALLOW.AGENT]: WORDS.ALLOW_FOR_AGENT,
+  [ALWAYS_ALLOW.SENDERS]: WORDS.ALLOW_SENDERS,
+  [ALWAYS_ALLOW.NONE]: WORDS.ALLOW_FOR_AGENT,
+} as const satisfies Record<AlwaysAllow, string>;
 
 export interface DenyNoteDoors {
   readonly busy: boolean;
@@ -65,24 +55,24 @@ export function ApprovalActions({
   noteMaxLength,
   note,
   command,
-  offer = APPROVAL_OFFER.ONCE_OR_ALWAYS,
+  offer,
   onAnswer,
 }: {
-  answering?: ApprovalAction | undefined;
+  answering?: ApprovalAnswer | undefined;
   error?: ShownError | undefined;
   noteMaxLength?: number | undefined;
   note: (doors: DenyNoteDoors) => ReactNode;
   command?: string | undefined;
-  offer?: ApprovalOffer | undefined;
-  onAnswer: (action: ApprovalAction, message?: string) => void;
+  offer: AlwaysAllow;
+  onAnswer: (action: ApprovalAnswer, message?: string) => void;
 }): React.JSX.Element {
   const [denying, setDenying] = useState(false);
   const out = answering !== undefined;
 
   const doors: DenyNoteDoors = {
-    busy: answering === APPROVAL_ACTION.DENY,
+    busy: answering === APPROVAL_ANSWER.DENY,
     maxLength: noteMaxLength,
-    onDeny: (message) => onAnswer(APPROVAL_ACTION.DENY, message),
+    onDeny: (message) => onAnswer(APPROVAL_ANSWER.DENY, message),
     onCancel: () => setDenying(false),
   };
 
@@ -94,20 +84,20 @@ export function ApprovalActions({
         <Inline gap={GAP.CONTROL}>
           <Button
             variant={BUTTON_VARIANT.PRIMARY}
-            disabled={out && answering !== APPROVAL_ACTION.ALLOW}
-            busy={answering === APPROVAL_ACTION.ALLOW}
+            disabled={out && answering !== APPROVAL_ANSWER.ALLOW}
+            busy={answering === APPROVAL_ANSWER.ALLOW}
             busyLabel={WORDS.ALLOWING}
-            onClick={() => onAnswer(APPROVAL_ACTION.ALLOW)}
+            onClick={() => onAnswer(APPROVAL_ANSWER.ALLOW)}
           >
             {WORDS.ALLOW}
           </Button>
-          {offer === APPROVAL_OFFER.ONCE ? null : (
+          {offer === ALWAYS_ALLOW.NONE ? null : (
             <Button
               variant={BUTTON_VARIANT.OUTLINE}
-              disabled={out && answering !== APPROVAL_ACTION.ALLOW_FOR_AGENT}
-              busy={answering === APPROVAL_ACTION.ALLOW_FOR_AGENT}
+              disabled={out && answering !== APPROVAL_ANSWER.ALLOW_FOR_AGENT}
+              busy={answering === APPROVAL_ANSWER.ALLOW_FOR_AGENT}
               busyLabel={WORDS.ALLOWING}
-              onClick={() => onAnswer(APPROVAL_ACTION.ALLOW_FOR_AGENT)}
+              onClick={() => onAnswer(APPROVAL_ANSWER.ALLOW_FOR_AGENT)}
             >
               {command === undefined ? (
                 ALWAYS_WORDS[offer]

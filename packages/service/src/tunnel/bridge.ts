@@ -7,7 +7,7 @@ import { MIRROR_SESSION_SOURCE } from "./mirror-bridge.js";
 
 export type TunnelBridge =
   | { readonly kind: typeof TUNNEL_KIND.PORT_FORWARD; readonly port: number }
-  | { readonly kind: typeof TUNNEL_KIND.MIRROR };
+  | { readonly kind: typeof TUNNEL_KIND.MIRROR; readonly workspace: boolean };
 
 export const TUNNEL_BRIDGE_WORD = { KEY: "bridge", READY: "ready", FAILED: "failed" } as const;
 
@@ -16,10 +16,10 @@ export const TUNNEL_BRIDGE = {
   STATE_DIRECTORY: `${SANDBOX_STATE_FOLDER}/tunnel-bridge`,
   WAIT_TENTHS: 50,
   MESSAGE_BYTES: 4 * 1024 * 1024,
-  PATH: { FORWARD: "/forward", MIRROR: "/mirror" },
+  PATH: { FORWARD: "/forward", MIRROR: "/mirror", WORKSPACE: "/workspace" },
   PORT_QUERY: "port",
   MARK_HEADER: "x-vespin-tunnel-bridge",
-  MODE: { SERVE: "serve", MIRROR: "mirror" },
+  MODE: { SERVE: "serve", MIRROR: "mirror", WORKSPACE: "workspace" },
 } as const;
 
 const TUNNEL_BRIDGE_START_EXIT = { NOT_STARTED: 6 } as const;
@@ -152,8 +152,8 @@ const linesOf = (stream, heard) => {
     }
   });
 };
-const runMirror = (root) => {
-  const session = mirrorSession(
+const runMirror = (sessionOf, root) => {
+  const session = sessionOf(
     root,
     (frame) => process.stdout.write(JSON.stringify(frame) + "\\n"),
     () => process.exit(1),
@@ -161,8 +161,8 @@ const runMirror = (root) => {
   linesOf(process.stdin, (line) => session.take(line));
   process.stdin.on("end", () => process.exit(0));
 };
-const mirrorChild = (root) => (peer) => {
-  const child = spawn(process.execPath, [self, "${TUNNEL_BRIDGE.MODE.MIRROR}", root], { stdio: ["pipe", "pipe", "ignore"] });
+const mirrorChild = (mirrored, root) => (peer) => {
+  const child = spawn(process.execPath, [self, mirrored, root], { stdio: ["pipe", "pipe", "ignore"] });
   linesOf(child.stdout, (line) => peer.sayText(line));
   child.on("exit", () => peer.close());
   child.on("error", () => peer.close());
@@ -176,7 +176,8 @@ const forwarding = (port) => (peer) => forwardSession(port, peer.say);
 const said = (status) => "HTTP/1.1 " + status + " " + http.STATUS_CODES[status] + "\\r\\nConnection: close\\r\\nContent-Length: 0\\r\\n\\r\\n";
 const serve = (listen, root, mark) => {
 const startOf = (address) => {
-  if (address.pathname === "${TUNNEL_BRIDGE.PATH.MIRROR}") return mirrorChild(root);
+  if (address.pathname === "${TUNNEL_BRIDGE.PATH.MIRROR}") return mirrorChild("${TUNNEL_BRIDGE.MODE.MIRROR}", root);
+  if (address.pathname === "${TUNNEL_BRIDGE.PATH.WORKSPACE}") return mirrorChild("${TUNNEL_BRIDGE.MODE.WORKSPACE}", root);
   if (address.pathname !== "${TUNNEL_BRIDGE.PATH.FORWARD}") return undefined;
   const port = Number(address.searchParams.get("${TUNNEL_BRIDGE.PORT_QUERY}"));
   return Number.isInteger(port) && port > 0 && port < 65536 ? forwarding(port) : undefined;
@@ -203,7 +204,8 @@ server.on("upgrade", (request, socket, head) => {
 });
 server.listen(Number(listen), "127.0.0.1");
 };
-if (mode === "${TUNNEL_BRIDGE.MODE.MIRROR}") runMirror(given[0]);
+if (mode === "${TUNNEL_BRIDGE.MODE.MIRROR}") runMirror(mirrorSession, given[0]);
+else if (mode === "${TUNNEL_BRIDGE.MODE.WORKSPACE}") runMirror(workspaceSession, given[0]);
 else serve(given[0], given[1], given[2]);
 `;
 
@@ -262,6 +264,6 @@ export function tunnelBridgePath(bridge: TunnelBridge): string {
     case TUNNEL_KIND.PORT_FORWARD:
       return `${TUNNEL_BRIDGE.PATH.FORWARD}?${new URLSearchParams({ [TUNNEL_BRIDGE.PORT_QUERY]: String(bridge.port) })}`;
     case TUNNEL_KIND.MIRROR:
-      return TUNNEL_BRIDGE.PATH.MIRROR;
+      return bridge.workspace ? TUNNEL_BRIDGE.PATH.WORKSPACE : TUNNEL_BRIDGE.PATH.MIRROR;
   }
 }

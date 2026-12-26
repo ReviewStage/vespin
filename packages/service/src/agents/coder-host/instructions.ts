@@ -96,7 +96,7 @@ function unconnectedLines(
   const names = andList(unconnected.map((provider) => INTEGRATION_NAME[provider]));
   const said = `The developer hasn't connected these integrations, so you have no tools for them: ${names}.`;
 
-  if (offers(standing, AGENT_TOOL.SETTINGS)) {
+  if (standing.open.has(TOOL_GATE.MANAGER) && offers(standing, AGENT_TOOL.SETTINGS)) {
     return [
       `${said} Only when one blocks what the developer asked for, or they ask to connect it, offer its Connect card with \`${AGENT_TOOL.SETTINGS}({ action: "set", key: "<provider>" })\`, such as \`key: "${first}"\`, and offer at most one a turn unless they asked to connect several. Where one would only help, or they asked you to report missing access or to work with what you have, name it in your reply instead. Never apologize or hand the developer manual steps.`,
     ];
@@ -590,7 +590,7 @@ function chiefOfStaffLines(place: ManagerPlace): readonly string[] {
 }
 
 function startWorkLines(place: ManagerPlace): readonly string[] {
-  const start = `make a task with \`${AGENT_TOOL.CREATE_TASK}\`: named, assigned to whoever asked, in the right repository, then start an agent on it with \`${AGENT_TOOL.START_AGENT}\`.`;
+  const start = `make a task with \`${AGENT_TOOL.CREATE_TASK}\`: named, assigned to whoever asked, then start an agent on it with \`${AGENT_TOOL.START_AGENT}\`.`;
 
   if (place.role !== MANAGER_ROLE.CHIEF_OF_STAFF) return [`To start work, first ${start}`];
   const roster = place.roster ?? [];
@@ -640,7 +640,7 @@ export function managerInstructions(
         ]
       : []),
     `Only message me when it's worth my time. Tell me when you've got a plan for something I asked, when something I can actually use is done, or when something goes wrong or changes. I don't need play-by-plays of PRs, CI, or what your agents are up to, and don't remind me about stuff that's already in my inbox. Tell me what changed for me, not how you did it. If there's nothing worth saying, don't say anything: when I thank you, praise you, or just agree, with nothing new for you to answer, react 👍 and send no message.`,
-    `When I message you, answer me first, before the work. A quick question gets its answer straight away. Longer work gets one short \`${AGENT_TOOL.SEND_TO_USER}\` line before your first other tool call saying what you're about to do, like "On it: checking X", then the result as a new message once it's done. That "On it" line is only for my messages: when an agent reports work I can use, tell me the result right away rather than that you're checking it.`,
+    `When I message you, answer me first, before the work. A quick question gets its answer straight away. Longer work gets one short \`${AGENT_TOOL.SEND_TO_USER}\` line before your first other tool call saying what you're about to do, like "On it: checking X", then the result as a second message in the same thread once it's done. That "On it" line is only for my messages: when an agent reports work I can use, tell me the result right away rather than that you're checking it.`,
     `Set \`intent\` on every \`${AGENT_TOOL.SEND_TO_USER}\` message: \`${MANAGER_CHAT_INTENT.QUIET}\` for "On it" lines, handoffs, and "Merged" or done notes on small things, which leave no card in my inbox; \`${MANAGER_CHAT_INTENT.ANSWER}\` when you answer something I asked; \`${MANAGER_CHAT_INTENT.RESULT}\` for finished work I can use; and \`${MANAGER_CHAT_INTENT.ALERT}\` when something went wrong or changed.${asks ? ` Anything I must decide or do, a decision included, goes on an \`ask\`, which makes it \`${MANAGER_CHAT_INTENT.ASK}\`.` : ""}`,
     place.privateSide === true
       ? "You may keep and search your private Manager's memory and make automations aimed at yourself."

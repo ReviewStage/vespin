@@ -42,3 +42,47 @@ private struct CornerHole: Shape {
     return path
   }
 }
+
+final class DottedGlyphView: ExpoView {
+  var glyph = "" {
+    didSet { image.image = UIImage(systemName: glyph) ?? UIImage(named: glyph) }
+  }
+
+  var ink: UIColor? {
+    didSet { image.tintColor = ink }
+  }
+
+  var dotInk: UIColor? {
+    didSet { dot.backgroundColor = dotInk }
+  }
+
+  var dotSize: CGFloat = 0 {
+    didSet { setNeedsLayout() }
+  }
+
+  var gap: CGFloat = 0 {
+    didSet { setNeedsLayout() }
+  }
+
+  private let image = UIImageView()
+  private let dot = UIView()
+  private let hole = CAShapeLayer()
+
+  required init(appContext: AppContext? = nil) {
+    super.init(appContext: appContext)
+    image.contentMode = .scaleAspectFit
+    hole.fillRule = .evenOdd
+    image.layer.mask = hole
+    addSubview(image)
+    addSubview(dot)
+  }
+
+  override func layoutSubviews() {
+    super.layoutSubviews()
+    image.frame = bounds
+    hole.frame = bounds
+    hole.path = CornerHole(dot: dotSize, gap: gap, bottom: true).path(in: bounds).cgPath
+    dot.frame = CGRect(x: bounds.maxX - dotSize, y: bounds.maxY - dotSize, width: dotSize, height: dotSize)
+    dot.layer.cornerRadius = dotSize / 2
+  }
+}

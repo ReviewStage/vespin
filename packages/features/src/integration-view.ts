@@ -5,6 +5,7 @@ import { answerView, failureSetOf } from "./hosted-failure.js";
 import {
   INTEGRATION_LABEL_MAX,
   integrationConnectionNameSchema,
+  integrationConnectionOf,
   integrationProviderSchema,
 } from "./integration-wire.js";
 import { HOSTED_API_ERROR } from "./service-wire.js";
@@ -26,6 +27,16 @@ export const integrationProviderParamsSchema = EffectSchema.Struct({
 });
 
 export type IntegrationProviderParams = typeof integrationProviderParamsSchema.Type;
+
+type IntegrationServer = Pick<IntegrationProviderParams, "provider" | "connection">;
+
+export function integrationServerOf(name: string): IntegrationServer | undefined {
+  const provider = integrationConnectionOf(name)?.provider;
+
+  if (provider === undefined) return undefined;
+
+  return name === provider ? { provider } : { provider, connection: name };
+}
 
 export const integrationRenameParamsSchema = EffectSchema.Struct({
   provider: integrationProviderSchema,

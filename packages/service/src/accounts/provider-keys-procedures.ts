@@ -38,7 +38,6 @@ import {
   gatewayTokenHint,
   hasConnectedProvider,
   type OtherWorkspaceProviders,
-  type PlanUsage,
   PROVIDER_KEY_BOUNDS,
   PROVIDER_KEY_KIND,
   PROVIDER_KEY_PROVIDER,
@@ -49,14 +48,12 @@ import {
   type ProviderKeyProvider,
   type ProviderKeyRejection,
   type ProviderKeySummary,
-  planLimitResetsAt,
-  planStanding,
   SUBSCRIPTION_KIND_PROVIDER,
   type SubscriptionKeySummary,
   takesGatewayBaseUrl,
 } from "@repo/features/provider-key-wire";
 import { WORKSPACE_ROLE } from "@repo/features/workspace-wire";
-import { Clock, DateTime, Duration, Effect, Option, Predicate, Redacted, Result } from "effect";
+import { Clock, DateTime, Duration, Effect, Option, Predicate, Redacted } from "effect";
 import type { AgentBaseSeam } from "../agents/coder-host/agent-image.js";
 import { recordServerEvent, SERVER_EVENT } from "../events/server-events.js";
 import {
@@ -92,7 +89,9 @@ import {
   sendGeminiPlanLoginCode,
   startGeminiPlanLogin,
 } from "./gemini-plan-login.js";
-import { openStoredProviderKey } from "./own-api-key.js";
+import { rereadGeminiUsage } from "./gemini-usage.js";
+import { refreshStalePlanUsage } from "./plan-usage-refresh.js";
+import { standingOf, usageOf } from "./plan-usage-setting.js";
 import { type KeyRejection, providerKeyRejected } from "./provider-key-rejected.js";
 import { workspaceAs } from "./workspace-access.js";
 
@@ -119,24 +118,8 @@ const SUBSCRIPTION_KINDS = Object.values(PROVIDER_KEY_KIND).filter(
 
 const CLAUDE_SETUP_TOKEN_PREFIX = "sk-ant-oat";
 
-function usageOf(row: ProviderKeyRow, now: number): readonly PlanUsage[] {
-  return (row.usageWindows ?? [])
-    .filter((window) => window.resetsAt === undefined || window.resetsAt > now)
-    .map((window) => ({
-      ...window,
-      usedPercent: Math.min(Math.max(window.usedPercent, 0), 100),
-    }))
-    .toSorted(
-      (a, b) =>
-        (a.windowMins ?? Infinity) - (b.windowMins ?? Infinity) ||
-        Number(a.model !== undefined) - Number(b.model !== undefined),
-    );
-}
-
 function summaryOf(ring: KeyRing, userId: string, row: ProviderKeyRow, now: number) {
-  const readable = Result.isSuccess(openStoredProviderKey(ring, userId, row));
-  const status = readable ? planStanding(row, now) : PROVIDER_KEY_STATUS.UNREADABLE;
-  const limitResetsAt = readable ? planLimitResetsAt(row, now) : undefined;
+  const { status, limitResetsAt } = standingOf(ring, userId, row, now);
 
   return {
     provider: row.provider,
@@ -477,7 +460,7 @@ export function providerKeysProcedures(seams: ProviderKeysProcedureSeams) {
             ...(input.add === undefined ? undefined : { add: input.add }),
           };
 
-          yield* hostedStoreOrUnavailable(
+          const savedId = yield* hostedStoreOrUnavailable(
             saveProviderKey({
               userId,
               workspaceId,
@@ -490,8 +473,18 @@ export function providerKeysProcedures(seams: ProviderKeysProcedureSeams) {
               placement,
             }),
           );
+
           yield* recordServerEvent(SERVER_EVENT.PROVIDER_KEY_CREATE, { userId }, { provider });
           yield* settleProviderKeyAsks(userId, workspaceId, provider);
+
+          const plans = yield* hostedStoreOrUnavailable(
+            listProviderKeyRows(userId, workspaceId, kind),
+          );
+
+          yield* refreshStalePlanUsage(
+            userId,
+            plans.filter((row) => row.id === savedId),
+          );
 
           return yield* keysAnswer(reader);
         }
@@ -667,20 +660,26 @@ export function providerKeysProcedures(seams: ProviderKeysProcedureSeams) {
         const reader = yield* readerOf(db, input.workspaceId);
         const { workspaceId, ring } = reader;
 
-        const [codex, claude] = yield* hostedStoreOrUnavailable(
+        const [codex, claude, gemini] = yield* hostedStoreOrUnavailable(
           Effect.all([
             listProviderKeyRows(userId, workspaceId, PROVIDER_KEY_KIND.CHATGPT_OAUTH),
             listProviderKeyRows(userId, workspaceId, PROVIDER_KEY_KIND.CLAUDE_SETUP_TOKEN),
+            listProviderKeyRows(userId, workspaceId, PROVIDER_KEY_KIND.GEMINI_PLAN),
           ]),
         );
 
         const mine = (row: ProviderKeyRow) => row.id === input.subscriptionId;
         const codexPlan = codex.find(mine);
         const claudePlan = claude.find(mine);
+        const geminiPlan = gemini.find(mine);
 
         if (codexPlan !== undefined) yield* rereadPlanUsage(userId, ring, codexPlan);
 
         if (claudePlan !== undefined) yield* rereadClaudeUsage(userId, ring, claudePlan);
+
+        if (geminiPlan !== undefined && seams.agentBase !== undefined) {
+          yield* rereadGeminiUsage(userId, ring, geminiPlan, seams.agentBase);
+        }
 
         return yield* keysAnswer(reader);
       },

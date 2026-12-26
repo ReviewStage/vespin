@@ -1,3 +1,9 @@
+import {
+  type EmojiToneMemory,
+  type EmojiToneOf,
+  type EmojiVariant,
+  emojiToneOf,
+} from "@repo/features/emoji-model";
 import { emojiPresentation } from "@repo/features/emoji-wire";
 import {
   glyphManagerFace,
@@ -63,6 +69,7 @@ interface Opened {
   readonly group: OpenedIn;
   readonly kind: FaceKind;
   readonly choice: string;
+  readonly variant?: string | undefined;
 }
 
 interface FaceChoice {
@@ -312,13 +319,19 @@ function openedEmoji(opened: Opened | undefined): string | undefined {
   return opened?.group === OPENED_IN.EMOJI ? opened.choice : undefined;
 }
 
+function openedVariant(opened: Opened | undefined): string | undefined {
+  return opened?.group === OPENED_IN.EMOJI ? opened.variant : undefined;
+}
+
 function EmojiFaces({
   face,
+  tones,
   opened,
   colors,
   onEmoji,
 }: {
   face: ManagerFaceValue | undefined;
+  tones: EmojiToneOf;
   opened: Opened | undefined;
   colors: IconPickerEmojiColors;
   onEmoji: (emoji: string) => void;
@@ -334,6 +347,8 @@ function EmojiFaces({
       onEmoji={onEmoji}
       colors={colors}
       opened={openedEmoji(opened)}
+      variant={openedVariant(opened)}
+      tones={tones}
     />
   );
 }
@@ -341,6 +356,7 @@ function EmojiFaces({
 function FoundFaces(
   props: GridProps & {
     query: string;
+    tones: EmojiToneOf;
     colors: IconPickerEmojiColors;
     onEmoji: (emoji: string) => void;
   },
@@ -364,6 +380,8 @@ function FoundFaces(
       onEmoji={props.onEmoji}
       colors={props.colors}
       opened={openedEmoji(props.opened)}
+      variant={openedVariant(props.opened)}
+      tones={props.tones}
       beside={{
         found:
           characters.length === 0 && glyphs.found === undefined
@@ -390,12 +408,14 @@ function FoundFaces(
 export function ManagerFacePicker({
   face,
   recent: kept,
+  toneMemory,
   search,
   height = ICON_PICKER_HEIGHT.FIXED,
   onChange,
 }: {
   face: ManagerFaceValue | undefined;
   recent: ManagerFaceRecent;
+  toneMemory: EmojiToneMemory;
   search?: RefObject<HTMLInputElement | null> | undefined;
   height?: IconPickerHeight | undefined;
   onChange: (next: ManagerFaceValue) => void;
@@ -416,8 +436,10 @@ export function ManagerFacePicker({
     [FACE_KIND.EMOJI]: useId(),
   } satisfies Record<FaceKind, string>;
 
-  const latest = useRef({ kept, onChange });
-  latest.current = { kept, onChange };
+  const latest = useRef({ kept, toneMemory, onChange });
+  latest.current = { kept, toneMemory, onChange };
+
+  const tones = useMemo(() => emojiToneOf(toneMemory.kept), [toneMemory.kept]);
 
   const pick = useCallback((next: ManagerFaceValue) => {
     const owner = latest.current;
@@ -454,13 +476,19 @@ export function ManagerFacePicker({
     [open],
   );
 
+  const pickVariant = useCallback((emoji: string, variant: EmojiVariant) => {
+    setOpened((was) => (was === undefined ? undefined : { ...was, variant: variant.emoji }));
+    latest.current.toneMemory.keep({ emoji, tone: variant.tone });
+  }, []);
+
   const emojiColors = useMemo<IconPickerEmojiColors>(
     () => ({
       chosen: (emoji) => <ManagerFace face={emojiFace(face, emoji)} size={MANAGER_FACE_SIZE.ROW} />,
-      colors: (emoji) => faceColors(emojiFace(face, emoji), pick),
+      colors: (emoji, worn) => faceColors({ ...emojiFace(face, worn ?? emoji), emoji }, pick),
+      onVariant: pickVariant,
       onClose: close,
     }),
-    [face, pick, close],
+    [face, pick, pickVariant, close],
   );
 
   const glyphs = useMemo<IconPickerGlyphColors>(
@@ -514,13 +542,25 @@ export function ManagerFacePicker({
       height={height}
     >
       {query.trim() !== "" ? (
-        <FoundFaces {...props} query={query} colors={emojiColors} onEmoji={openEmoji} />
+        <FoundFaces
+          {...props}
+          query={query}
+          tones={tones}
+          colors={emojiColors}
+          onEmoji={openEmoji}
+        />
       ) : kind === FACE_KIND.CHARACTERS ? (
         <CharacterFaces {...props} recent={recent} />
       ) : kind === FACE_KIND.ICONS ? (
         <IconPickerGlyphs chosen={face?.glyph} opened={glyphOpened} colors={glyphs} />
       ) : (
-        <EmojiFaces face={face} opened={opened} colors={emojiColors} onEmoji={openEmoji} />
+        <EmojiFaces
+          face={face}
+          tones={tones}
+          opened={opened}
+          colors={emojiColors}
+          onEmoji={openEmoji}
+        />
       )}
     </IconPicker>
   );
@@ -529,6 +569,7 @@ export function ManagerFacePicker({
 export function ManagerFaceWell({
   face,
   recent,
+  toneMemory,
   open,
   onOpenChange,
   onChange,
@@ -539,6 +580,7 @@ export function ManagerFaceWell({
 }: {
   face: ManagerFaceValue | undefined;
   recent: ManagerFaceRecent;
+  toneMemory: EmojiToneMemory;
   open: boolean;
   onOpenChange: (open: boolean, away: boolean) => void;
   onChange: (next: ManagerFaceValue) => void;
@@ -571,6 +613,7 @@ export function ManagerFaceWell({
       <ManagerFacePicker
         face={face}
         recent={recent}
+        toneMemory={toneMemory}
         search={search}
         onChange={(next) => {
           onChange(next);
@@ -584,15 +627,17 @@ export function ManagerFaceWell({
 export function ManagerFaceMenuPanel({
   face,
   recent,
+  toneMemory,
   onChange,
 }: {
   face: ManagerFaceValue | undefined;
   recent: ManagerFaceRecent;
+  toneMemory: EmojiToneMemory;
   onChange: (next: ManagerFaceValue) => void;
 }): React.JSX.Element {
   return (
     <IconPickerMenuPanel>
-      <ManagerFacePicker face={face} recent={recent} onChange={onChange} />
+      <ManagerFacePicker face={face} recent={recent} toneMemory={toneMemory} onChange={onChange} />
     </IconPickerMenuPanel>
   );
 }

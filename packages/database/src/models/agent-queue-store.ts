@@ -42,6 +42,7 @@ const QueuedLineSchema = Schema.Struct({
   serverWords: Schema.optional(Schema.String),
   mentionWords: Schema.optional(Schema.String),
   adopts: Schema.optional(Schema.Array(Schema.String)),
+  waitsOutLimit: Schema.optional(Schema.Literal(true)),
   chat: Schema.optional(
     Schema.Struct({
       id: Schema.String,

@@ -3,7 +3,7 @@ import { type MemberDatabase, memberDb } from "@repo/database/core/scoped-db";
 import { accountChaptersProvider } from "@repo/database/models/account-store";
 import {
   type Agent,
-  hasRepository,
+  hasHomeRepository,
   readVisibleAgentWorkspace,
 } from "@repo/database/models/agent-store";
 import {
@@ -124,13 +124,13 @@ const subjectOf = /* @__PURE__ */ Effect.fnUntraced(function* (
   const number = yield* pullRequestNumberOf(named);
   const asked = yield* askedPullRequest(userId, agent, number);
 
-  if (asked === null || !hasRepository(agent)) return Option.none();
+  if (asked === null || !hasHomeRepository(agent)) return Option.none();
 
   const { bearer, workspace, found } = yield* githubReadRefusal(
     Effect.gen(function* () {
       const { bearer } = yield* agentPullRequestReach(userId, agent);
       const workspace = yield* readVisibleAgentWorkspace(userId, agent.id);
-      const found = yield* pullRequestByNumber(bearer, agent.repository, asked.number);
+      const found = yield* pullRequestByNumber(bearer, agent.homeRepository, asked.number);
 
       return { bearer, workspace, found };
     }),
@@ -139,7 +139,7 @@ const subjectOf = /* @__PURE__ */ Effect.fnUntraced(function* (
   if (Option.isNone(workspace)) return yield* Effect.fail(HOSTED_REFUSAL.REPOSITORY_NOT_REACHABLE);
 
   return Option.map(found, (pullRequest) => ({
-    repository: agent.repository,
+    repository: agent.homeRepository,
     organizationId: workspace.value,
     bearer,
     pullRequest,
@@ -150,7 +150,7 @@ export const keptUnder = /* @__PURE__ */ Effect.fnUntraced(function* (
   userId: string,
   agent: Agent,
 ): Effect.fn.Return<Option.Option<ChaptersOf>, HostedRefusal, ChaptersServices> {
-  if (!hasRepository(agent)) return Option.none();
+  if (!hasHomeRepository(agent)) return Option.none();
 
   const workspace = yield* githubReadRefusal(
     Effect.andThen(
@@ -161,7 +161,7 @@ export const keptUnder = /* @__PURE__ */ Effect.fnUntraced(function* (
 
   if (Option.isNone(workspace)) return yield* Effect.fail(HOSTED_REFUSAL.REPOSITORY_NOT_REACHABLE);
 
-  return Option.some({ repository: agent.repository, organizationId: workspace.value });
+  return Option.some({ repository: agent.homeRepository, organizationId: workspace.value });
 });
 
 const stateOf = /* @__PURE__ */ Effect.fnUntraced(function* (

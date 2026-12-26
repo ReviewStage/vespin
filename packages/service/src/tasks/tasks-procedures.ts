@@ -53,7 +53,7 @@ import {
 } from "@repo/features/task-wire";
 import { Effect, Match, Option, Predicate } from "effect";
 import { routedSessions } from "../agents/coder-host/runtime-sessions.js";
-import { type StartReach, startRequestedAgent } from "../agents/coder-host/start.js";
+import { startRequestedAgent } from "../agents/coder-host/start.js";
 import { summaryOf } from "../agents/coder-host/stop.js";
 import { CODER_TOOL_SET } from "../agents/coder-host/tool-set.js";
 import type { SandboxDeleteReach } from "../agents/session-sandboxes.js";
@@ -183,8 +183,8 @@ const startedAgentOn = (
   db: MemberDatabase,
   stored: StoredTask,
   agent: TaskAgentStart,
-  reached: StartReach | undefined,
   manager: Agent | undefined,
+  repository: string | undefined,
 ) => {
   const { task } = stored;
 
@@ -194,9 +194,9 @@ const startedAgentOn = (
     { taskId: task.id },
     agent,
     undefined,
-    reached,
     stored,
     manager,
+    repository,
   ).pipe(
     Effect.flatMap((started) =>
       Effect.map(
@@ -286,9 +286,6 @@ function relationRefused(
       Effect.fail(HOSTED_REFUSAL.INVALID_REQUEST),
     ),
     Match.tag("TaskParentCycle", () => Effect.fail(HOSTED_REFUSAL.TASK_PARENT_CYCLE)),
-    Match.tag("TaskParentRepositoryDiffers", () =>
-      Effect.fail(HOSTED_REFUSAL.CHILD_REPOSITORY_LOCKED),
-    ),
     Match.tag("TaskParentHeld", () => Effect.fail(HOSTED_REFUSAL.TASK_PARENT_HELD)),
     Match.tag("TaskParentUnreached", "TaskRelationUnreached", () =>
       Effect.fail(HOSTED_REFUSAL.NOT_FOUND),
@@ -362,18 +359,12 @@ export function tasksProcedures(seams: TasksProcedureSeams) {
 
       const planning = agent === undefined ? input.planning : false;
 
-      const {
-        task: stored,
-        txid,
-        made: _made,
-        ...reached
-      } = yield* createTaskAsked(
+      const { task: stored, txid } = yield* createTaskAsked(
         db,
         {
           ...(input.id === undefined ? undefined : { id: input.id }),
           organizationId,
           ...(input.name === undefined ? undefined : { name: input.name }),
-          ...(input.repository === undefined ? undefined : { repository: input.repository }),
           ...(planning === undefined ? undefined : { planning }),
           ...(input.brief === undefined ? undefined : { brief: input.brief }),
           ...(input.status === undefined ? undefined : { status: input.status }),
@@ -398,10 +389,8 @@ export function tasksProcedures(seams: TasksProcedureSeams) {
               db,
               stored,
               runsOnOfAgent === undefined ? agent : { ...agent, runsOn: runsOnOfAgent },
-              reached.repository === null
-                ? undefined
-                : { repository: reached.repository, access: reached.githubAccess },
               manager,
+              input.repository ?? undefined,
             );
 
       const committed = answer.txid ?? txid;
@@ -434,7 +423,7 @@ export function tasksProcedures(seams: TasksProcedureSeams) {
 
     update: handle(hostedOperations["tasks.update"], function* ({ input, db, userId }) {
       const taskId = yield* pathUuid(input.params.id);
-      const { runsOn: _runsOn, ...asked } = input.body;
+      const { repository: _repository, runsOn: _runsOn, ...asked } = input.body;
       const confirmed = yield* taskChangeAsked(db, taskId, asked);
 
       const task = yield* taskChangeWritten(db, taskId, confirmed, {

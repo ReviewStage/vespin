@@ -163,6 +163,7 @@
                 "minLength": 1,
                 "maxLength": 600
               },
+              "minItems": 1,
               "maxItems": 50
             }
           },

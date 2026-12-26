@@ -311,22 +311,14 @@ test("a sidebar agent row shows its waiting count and time in a replay, never it
   expect(maskedWords(row)).toContain("Fix the flaky login test");
 });
 
-test("a replay shows the built-in Chief of Staff's name and masks a Manager's that a member gave", () => {
-  const manager = (id: string, title: string): AgentSummary => ({
-    ...coder(id, title),
-    kind: AGENT_KIND.MANAGER,
-  });
-
+test("a replay masks the name a member gave their Chief of Staff", () => {
   const chief = drawSidebarRow({
-    ...manager("7c6b5a4f-3e2d-4c1b-8a9f-8e7d6c5b4a3f", "Chief of Staff"),
+    ...coder("7c6b5a4f-3e2d-4c1b-8a9f-8e7d6c5b4a3f", "Friday"),
+    kind: AGENT_KIND.MANAGER,
     managerRole: MANAGER_ROLE.CHIEF_OF_STAFF,
   });
 
-  expect(chief.textContent).toContain("Chief of Staff");
-  expect(maskedWords(chief)).not.toContain("Chief of Staff");
-
-  const named = drawSidebarRow(manager("8d7c6b5a-4f3e-4d2c-9b1a-9f8e7d6c5b4a", "Chief of Staff"));
-  expect(maskedWords(named)).toContain("Chief of Staff");
+  expect(maskedWords(chief)).toContain("Friday");
 });
 
 function markedFailed(

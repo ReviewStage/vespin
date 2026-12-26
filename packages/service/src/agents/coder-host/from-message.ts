@@ -11,7 +11,7 @@ import {
   type TurnLine,
 } from "@repo/database/models/from-message";
 import { readManagerChatMessage } from "@repo/database/models/manager-chat-messages";
-import { latestTurnOf } from "@repo/database/models/message-reads";
+import { latestTurnOf, openTurnIdsOf, turnPeopleOf } from "@repo/database/models/message-reads";
 import {
   linkOrigins,
   type NewOrigin,
@@ -19,6 +19,7 @@ import {
   readAgentOriginsUngated,
   recordOrigin,
 } from "@repo/database/models/origins";
+import { turnAsker } from "@repo/database/models/turn-asker";
 import { ORIGIN_KIND, ORIGIN_LINK_HOW, type OriginLinkHow } from "@repo/database/origin-vocabulary";
 import { AGENT_KIND, FROM_MESSAGE_HOW, type FromMessage } from "@repo/features/agent-wire";
 import { MANAGER_CHAT_AUTHOR } from "@repo/features/manager-chat-live";
@@ -99,6 +100,49 @@ const carriedOrInheritedOf = (agent: TurnHolder): CauseEffect<readonly CauseOrig
     return carried.length > 0
       ? carried.map(carriedAs(ORIGIN_LINK_HOW.INHERITED))
       : yield* inheritedOf(agent);
+  });
+
+function requestersOf(
+  origins: readonly Pick<CauseOrigin, "said" | "requesterUserId">[],
+): readonly (string | null)[] {
+  return origins.flatMap(({ said, requesterUserId }) =>
+    said === null && requesterUserId == null ? [] : [requesterUserId ?? null],
+  );
+}
+
+const askersOfTurn = (agent: Agent, turnId: string): CauseEffect<readonly (string | null)[]> =>
+  Effect.gen(function* () {
+    const { userId, conversationId } = agent;
+    const people = yield* turnPeopleOf({ userId, conversationId }, turnId);
+
+    const carried = yield* findTurnCarriedOrigins(
+      { userId, agentId: agent.id, conversationId },
+      turnId,
+    );
+
+    const said = [...people, ...requestersOf(carried)];
+
+    if (said.length > 0) return said;
+
+    const born = agent.kind === AGENT_KIND.MANAGER ? [] : requestersOf(yield* inheritedOf(agent));
+
+    return born.length > 0 ? born : [yield* turnAsker({ userId, conversationId })];
+  });
+
+export const soleAskerOf = (agent: Agent): CauseEffect<Option.Option<string>> =>
+  Effect.gen(function* () {
+    const { userId, conversationId } = agent;
+    const turnIds = yield* openTurnIdsOf({ userId, conversationId });
+
+    if (turnIds.length === 0) return Option.some(userId);
+
+    const askers = new Set(
+      (yield* Effect.forEach(turnIds, (turnId) => askersOfTurn(agent, turnId))).flat(),
+    );
+
+    const [only] = askers;
+
+    return askers.size === 1 ? Option.fromNullishOr(only) : Option.none();
   });
 
 const initiativeOf = (manager: Agent) =>
@@ -239,6 +283,32 @@ const threadMemberLine = (manager: Agent, threadTs: string): CauseEffect<Option.
     return Option.none();
   });
 
+const soleSaidInThread = (
+  manager: Agent,
+  threadTs: string,
+): CauseEffect<Option.Option<CauseOrigin>> =>
+  Effect.gen(function* () {
+    const cause = yield* turnCauseOf(manager, undefined);
+
+    if (cause.kind !== TURN_CAUSE.LINE && cause.kind !== TURN_CAUSE.CARRIED) return Option.none();
+
+    const [only, ...others] = (yield* saidOrigins(manager, cause)).filter(
+      ({ said }) => said?.managerId === manager.id,
+    );
+
+    if (only?.said == null || others.length > 0) return Option.none();
+    const db = yield* memberDb(manager.userId);
+    const said = yield* readManagerChatMessage(db, manager.id, only.said.chatId);
+    const parent = yield* readManagerChatMessage(db, manager.id, threadTs);
+
+    if (Option.isNone(said) || Option.isNone(parent)) return Option.none();
+
+    const sameThread =
+      (said.value.threadRoot ?? said.value.id) === (parent.value.threadRoot ?? parent.value.id);
+
+    return sameThread ? Option.some(only) : Option.none();
+  });
+
 export function causeOfChatAsk(
   manager: Agent,
   ask: { readonly threadTs: string | undefined; readonly fromMessage: string | undefined },
@@ -249,6 +319,10 @@ export function causeOfChatAsk(
   const { threadTs } = ask;
 
   return Effect.gen(function* () {
+    const said = yield* soleSaidInThread(manager, threadTs);
+
+    if (Option.isSome(said)) return Result.succeed({ origins: [said.value] });
+
     const line = yield* threadMemberLine(manager, threadTs);
 
     if (Option.isNone(line)) return Result.succeed(NO_CAUSE);

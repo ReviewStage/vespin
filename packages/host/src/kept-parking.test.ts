@@ -23,6 +23,7 @@ import {
 } from "@tanstack/db-sqlite-persistence-core";
 import { Effect, Exit, Fiber, Layer, Path, Scope, Stream } from "effect";
 import * as FileSystem from "effect/FileSystem";
+import { TestClock } from "effect/testing";
 import { INBOX_THREAD, type PlacedInboxRow, placedRow } from "./inbox-collections.js";
 import { inboxKeptSlices } from "./inbox-rows.js";
 import { type Parked, parked } from "./kept-parking.js";
@@ -161,6 +162,11 @@ function parkedFile(file: string, now: () => number): ParkedFile {
           persistence,
           syncMode: "on-demand",
         }),
+      readNow: (sql, params) =>
+        database
+          .now()
+          ?.prepare(sql)
+          .all(...bound(params)),
       close: database.close,
       parking: database,
     },
@@ -484,6 +490,34 @@ it.effect(
 );
 
 it.effect(
+  "a device's own store answers a window of rows at once while it is open, and not while it is closed in the background",
+  () =>
+    Effect.gen(function* () {
+      const [first] = recent;
+      assert.ok(first !== undefined);
+      const opened = yield* deviceOpened(yield* temporaryDirectoryScoped(), everyThread);
+      yield* keptIds(opened.pool);
+      yield* TestClock.adjust("1 minute");
+      yield* keptIds(opened.pool);
+
+      const now = () =>
+        opened.pool.rowsNow(INBOX_THREAD, { where: { id: first.id } })?.map(({ id }) => id);
+
+      const front = now();
+      yield* opened.away(true);
+      const whileAway = now();
+      yield* opened.away(false);
+      const back = now();
+      yield* opened.close;
+
+      assert.deepEqual(
+        { front, whileAway, back },
+        { front: [first.id], whileAway: undefined, back: [first.id] },
+      );
+    }).pipe(Effect.scoped, Effect.provide(device)),
+);
+
+it.effect(
   "the kept Inbox drawn while its store is closed in the background still counts as on disk",
   () =>
     Effect.gen(function* () {
@@ -547,6 +581,40 @@ it.effect(
       assert.deepEqual(
         { afterFailure, afterRetry, open: files.open() },
         { afterFailure: "refused", afterRetry: 2, open: 1 },
+      );
+    }),
+);
+
+it.effect(
+  "a return to the front while a write still holds the store open serves reads at once from the same connection, and a later move to the background still closes it",
+  () =>
+    Effect.gen(function* () {
+      const files = counted();
+      const store = parked(yield* Effect.promise(files.opening), files.opening, files.closing);
+      let finish: () => void = () => undefined;
+
+      const writing = store.use(
+        () =>
+          new Promise<void>((done) => {
+            finish = done;
+          }),
+      );
+
+      yield* turned;
+      const parking = store.park();
+      yield* turned;
+      const whileAway = store.now();
+      const resuming = store.resume();
+      const inFront = store.now();
+      const read = yield* Effect.promise(() => store.use(async (file) => file));
+      yield* Effect.promise(() => Promise.all([parking, resuming]));
+      const parkedAgain = store.park();
+      finish();
+      yield* Effect.promise(() => Promise.all([writing, parkedAgain]));
+
+      assert.deepEqual(
+        { whileAway, inFront, read, now: store.now(), open: files.open() },
+        { whileAway: undefined, inFront: 1, read: 1, now: undefined, open: 0 },
       );
     }),
 );

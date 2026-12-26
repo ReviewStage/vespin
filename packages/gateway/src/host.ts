@@ -12,11 +12,11 @@ import {
 
 export type GatewayCallResult = { ok: true; result: unknown } | { ok: false; error: GatewayError };
 
-export interface GatewayEvent {
+interface GatewayEvent {
   readonly payload: unknown;
 }
 
-export type GatewayEventListener = (event: GatewayEvent) => void;
+type GatewayEventListener = (event: GatewayEvent) => void;
 
 export interface GatewayClient {
   call(method: GatewayMethod, params?: WireRecord): Effect.Effect<GatewayCallResult>;

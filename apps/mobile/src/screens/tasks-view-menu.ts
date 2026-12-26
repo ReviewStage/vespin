@@ -2,8 +2,6 @@ import {
   ASSIGNED_TO,
   ASSIGNED_TO_WORDS,
   type AssignedTo,
-  TASK_GROUPING,
-  TASK_GROUPING_WORDS,
   TASK_LIST_VIEW_WORDS,
   type TaskListView,
 } from "@repo/features/task-list-model";
@@ -66,17 +64,6 @@ function assignedToChoices(input: TasksViewMenuInput): readonly MenuChoice[] {
 export function tasksViewMenu(input: TasksViewMenuInput): BarMenu {
   const { view, ready, change, shared } = input;
 
-  const groupBy: BarMenu = {
-    label: TASK_LIST_VIEW_WORDS.GROUP_BY,
-    symbol: GLYPH.LIST,
-    choices: Object.values(TASK_GROUPING).map((grouping) => ({
-      label: TASK_GROUPING_WORDS[grouping],
-      on: view.grouping === grouping,
-      onPress: () => change({ grouping }),
-    })),
-    actions: [],
-  };
-
   const assignedTo: BarMenu = {
     label: ASSIGNED_TO_WORDS.HEAD,
     symbol: GLYPH.PERSON,
@@ -90,7 +77,6 @@ export function tasksViewMenu(input: TasksViewMenuInput): BarMenu {
     disabled: !ready,
     choices: [],
     actions: [],
-    submenus: [groupBy],
     groups: [
       {
         choices: [

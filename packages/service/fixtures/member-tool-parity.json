@@ -142,7 +142,8 @@
       "byteEqual": false,
       "handWrittenInputs": [
         "agentId",
-        "path"
+        "path",
+        "repository"
       ],
       "generatedInputs": [
         "id",
@@ -262,7 +263,6 @@
         "workspace",
         "taskId",
         "name",
-        "repository",
         "pinned",
         "status",
         "priority",
@@ -391,6 +391,7 @@
         "prompt",
         "note",
         "title",
+        "repository",
         "branch",
         "model",
         "effort",

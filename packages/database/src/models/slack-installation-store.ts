@@ -10,8 +10,6 @@ import { findRowOption, type RowOf } from "../core/rows.js";
 import type { MemberDatabase } from "../core/scoped-db.js";
 import { TXID_RETURNING, TxidRowSchema } from "../core/txid.js";
 import { INTEGRATION_ROW_STATUS } from "../integration-vocabulary.js";
-import { agentTable } from "../schemas/agent.js";
-import { agentRepository } from "../schemas/agent-repository.js";
 import { member, user } from "../schemas/auth.js";
 import { inboxMessage } from "../schemas/inbox-message.js";
 import { integrationConnection } from "../schemas/integration.js";
@@ -24,7 +22,6 @@ import {
   slackMember,
 } from "../schemas/slack-installation.js";
 import { SLACK_THREAD_ORIGIN, type SlackThreadOrigin } from "../storage-vocabulary.js";
-import { JOINS_PRIMARY_REPOSITORY } from "./primary-repository.js";
 import {
   type KeyRing,
   openSlackBotToken as openSealedBotToken,
@@ -363,21 +360,6 @@ const findUnresolvedConnections = SqlSchema.findAll({
         )
         .where(and(eq(member.organizationId, organizationId), isNull(slackMember.slackUserId)))
         .orderBy(asc(member.userId), asc(integrationConnection.connectionName)),
-    ),
-});
-
-const findLatestRepository = SqlSchema.findOneOption({
-  Request: Schema.Struct({ organizationId: Schema.String, userId: Schema.String }),
-  Result: Schema.Struct({ repository: Schema.String }),
-  execute: ({ organizationId, userId }) =>
-    Database.use((db) =>
-      db
-        .select({ repository: agentRepository.repository })
-        .from(agentTable)
-        .innerJoin(agentRepository, JOINS_PRIMARY_REPOSITORY)
-        .where(and(eq(agentTable.organizationId, organizationId), eq(agentTable.userId, userId)))
-        .orderBy(desc(agentTable.createdAt))
-        .limit(1),
     ),
 });
 
@@ -1350,16 +1332,6 @@ export function slackUnresolvedConnections(
   organizationId: string,
 ): TaskStoreEffect<readonly SlackMemberConnection[]> {
   return findUnresolvedConnections(organizationId);
-}
-
-export function slackStartRepository(
-  organizationId: string,
-  userId: string,
-): TaskStoreEffect<Option.Option<string>> {
-  return Effect.map(
-    findLatestRepository({ organizationId, userId }),
-    Option.map((row) => row.repository),
-  );
 }
 
 export function recordSlackAgentThread(thread: NewSlackAgentThread): TaskStoreEffect<void> {

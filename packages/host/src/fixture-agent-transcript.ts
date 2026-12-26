@@ -4,6 +4,7 @@ import { AGENT_CALL_FAILURE, type AgentInboxAttachmentView } from "@repo/feature
 import {
   AGENT_ATTACHMENT_TYPE,
   AGENT_MESSAGE_LEAD,
+  AGENT_PAYER,
   AGENT_SENDER,
   AGENT_STATUS,
   type AgentMessageReaction,
@@ -11,7 +12,7 @@ import {
   agentMessageReplyLine,
 } from "@repo/features/agent-wire";
 import { CONVERSATION_MEDIA_TYPE } from "@repo/features/conversation-picture-wire";
-import { INBOX_APPROVAL_OPTION, INBOX_ASK } from "@repo/features/inbox-wire";
+import { INBOX_ASK } from "@repo/features/inbox-wire";
 import { MANAGER_CHAT_AUTHOR, type ManagerChatLiveMessage } from "@repo/features/manager-chat-live";
 import { MANAGER_FACE_CHARACTER, MANAGER_FACE_COLOR } from "@repo/features/manager-face";
 import { RECORDING_MARK_KIND } from "@repo/features/recording-wire";
@@ -407,11 +408,8 @@ function transcriptMessages(
             body: "The migration adds `state` to `memberships`, defaulting every row to `active`. It's safe to rerun, and preview holds no real members.",
             ask: {
               type: INBOX_ASK.DECIDE,
-              options: [
-                { label: INBOX_APPROVAL_OPTION.APPROVE },
-                { label: INBOX_APPROVAL_OPTION.DECLINE },
-              ],
-              recommended: INBOX_APPROVAL_OPTION.APPROVE,
+              options: [{ label: "Approve" }, { label: "Decline" }],
+              recommended: "Approve",
             },
           },
           {
@@ -702,7 +700,24 @@ export function fixtureManagerTranscript(
   return {
     messages,
     cursor: "1:0",
-    word: { status: AGENT_STATUS.COMPLETED, runStartedAt: startedAt, title, caughtUp: true },
+    word: {
+      status: AGENT_STATUS.COMPLETED,
+      runStartedAt: startedAt,
+      title,
+      caughtUp: true,
+      payer: AGENT_PAYER.CLAUDE_SUBSCRIPTION,
+      payerSubscriptionId: "subscription-claude-team",
+      usage: { inputTokens: 5_310_000, outputTokens: 62_400, costUsd: 12.4 },
+      context: {
+        windowTokens: 200_000,
+        compactionThresholdTokens: 160_000,
+        inputTokens: 84_000,
+        outputTokens: 1_240,
+        cachedInputTokens: 79_500,
+        estimated: { systemPromptTokens: 9_800, toolDefinitionTokens: 21_300 },
+        measuredAt: startedAt + 4 * MINUTE,
+      },
+    },
     pages: 1,
   };
 }
@@ -925,7 +940,7 @@ const LONG_ANSWERS = [
   "The monthly statement, the revenue report, and the customer export. All three read `total.ts`, so they move together.",
   "Yes. Totals are computed on read from the stored millicents, so nothing stored changes; only what a report shows does.",
   "A customer may see a total one cent lower where a half cent used to round up. No balance changes, since balances are kept unrounded.",
-  "All 412 ledger tests pass, with six new cases for half-cents at each boundary.",
+  "All 412 ledger tests pass, with six new cases for half-cents at each boundary. Run `pnpm test` for all of them, or `pnpm test --filter ledger -- --reporter verbose` to read each case. The new cases call `roundHalfEvenToCents`, which stands in `packages/ledger/src/rounding/round-half-even.ts`.",
 ] as const;
 
 export function fixtureLongTranscript(

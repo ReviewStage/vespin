@@ -1,23 +1,18 @@
+import type { PlanUsageRow } from "@repo/features/plan-usage-model";
 import { untilText } from "@repo/features/time-format";
 import { TIME_LOOK } from "@repo/features/time-look";
+import { loadingWords } from "@repo/features/words";
 import {
   cn,
   PROGRESS_SIZE,
   PROGRESS_TONE,
   PROGRESS_WIDTH,
   Progress,
-  type ProgressTone,
+  Skeleton,
+  SkeletonRegion,
   useMinute,
 } from "@repo/ui";
 import { Time } from "./time.js";
-
-export interface UsageMeterRow {
-  readonly label: string;
-  readonly usedPercent: number;
-  readonly resetsAt?: number | undefined;
-  readonly tone?: ProgressTone | undefined;
-  readonly stopAtPercent?: number | undefined;
-}
 
 export const USAGE_METERS_WIDTH = {
   METER: "meter",
@@ -66,7 +61,7 @@ function Cell({
   );
 }
 
-function columnWords(rows: readonly UsageMeterRow[], now: number) {
+function columnWords(rows: readonly PlanUsageRow[], now: number) {
   const unique = (words: readonly string[]) => [...new Set(words)];
 
   return {
@@ -84,10 +79,10 @@ export function UsageMeters({
   width = USAGE_METERS_WIDTH.METER,
   alignWith = rows,
 }: {
-  rows: readonly UsageMeterRow[];
+  rows: readonly PlanUsageRow[];
   heard?: string | undefined;
   width?: UsageMetersWidth | undefined;
-  alignWith?: readonly UsageMeterRow[] | undefined;
+  alignWith?: readonly PlanUsageRow[] | undefined;
 }): React.JSX.Element {
   const { grid, bar } = WIDTHS[width];
   const now = useMinute();
@@ -101,7 +96,7 @@ export function UsageMeters({
             <Cell words={row.label} sizes={sizes.labels} className="text-muted-foreground" />
             <Progress
               value={row.usedPercent}
-              tone={row.tone ?? PROGRESS_TONE.WORKING}
+              tone={row.full === true ? PROGRESS_TONE.ATTENTION : PROGRESS_TONE.WORKING}
               width={bar}
               size={PROGRESS_SIZE.THIN}
               mark={row.stopAtPercent}
@@ -139,13 +134,68 @@ export function SettingsRowUsage({
   heard,
   alignWith,
 }: {
-  rows: readonly UsageMeterRow[];
+  rows: readonly PlanUsageRow[];
   heard?: string | undefined;
-  alignWith?: readonly UsageMeterRow[] | undefined;
+  alignWith?: readonly PlanUsageRow[] | undefined;
 }): React.JSX.Element {
   return (
     <span className="ui-settings-row-usage mt-ui-6 block">
       <UsageMeters rows={rows} heard={heard} alignWith={alignWith} />
     </span>
+  );
+}
+
+const HOUR_MS = 60 * 60 * 1000;
+
+const EXPECTED_WINDOWS = [
+  { label: "5-hour", resetsIn: 5 * HOUR_MS },
+  { label: "Weekly", resetsIn: 6 * 24 * HOUR_MS },
+] as const;
+
+function HeldPlace({
+  held,
+  children,
+}: {
+  held: React.ReactNode;
+  children: React.ReactNode;
+}): React.JSX.Element {
+  return (
+    <div className="grid grid-cols-1 items-center">
+      <div className="invisible col-start-1 row-start-1" aria-hidden>
+        {held}
+      </div>
+      <div className="col-start-1 row-start-1 flex flex-col gap-ui-4 text-caption">{children}</div>
+    </div>
+  );
+}
+
+export function SettingsRowUsageSkeleton({
+  alignWith,
+}: {
+  alignWith: readonly PlanUsageRow[];
+}): React.JSX.Element {
+  const now = useMinute();
+
+  const expected = EXPECTED_WINDOWS.map(({ label, resetsIn }) => ({
+    label,
+    usedPercent: 50,
+    resetsAt: now + resetsIn,
+  }));
+
+  return (
+    <SkeletonRegion label={loadingWords("plan usage")}>
+      <HeldPlace
+        held={
+          <SettingsRowUsage
+            rows={expected}
+            heard="Updated just now"
+            alignWith={[...alignWith, ...expected]}
+          />
+        }
+      >
+        <Skeleton width="20em" />
+        <Skeleton width="12em" />
+      </HeldPlace>
+    </SkeletonRegion>
   );
 }

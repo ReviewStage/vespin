@@ -111,8 +111,7 @@ import { TaskMentions, useHeldTaskMentions } from "../tasks/task-mentions.js";
 import { taskLinkDestination, useOfferTaskRename } from "../tasks/task-menu-items.js";
 import type { TaskRelationsDoor } from "../tasks/task-relation-menu.js";
 import { TASK_RENAME_TERMS, useTaskRename } from "../tasks/task-rename.js";
-import { TASK_OPEN_MENU, useRepositoryChooser } from "../tasks/task-repository-menus.js";
-import type { TaskRepositoryDoor, TaskStandingDoor } from "../tasks/task-standing.js";
+import type { TaskStandingDoor } from "../tasks/task-standing.js";
 import { isOverviewTab, MAIN_TAB, PULL_REQUEST_VIEW } from "../tasks/task-tab-model.js";
 import { agentsNow, useTaskAgentName, useTaskPullRequestsOf } from "../tasks/use-agents.js";
 import { useDescriptionComments } from "../tasks/use-description-comments.js";
@@ -373,20 +372,13 @@ const PHONE_THING = {
   [TASK_PANE.PANEL]: "Tab",
 } as const satisfies Record<TaskPane, string>;
 
-const PHONE_PATH_STEP = " › ";
-
 function phonePath(
-  task: { readonly repository?: string | null | undefined; readonly number?: number | undefined },
+  task: { readonly number?: number | undefined },
   workspaceName: string,
 ): string | undefined {
-  const key =
-    task.number === undefined || workspaceName === ""
-      ? undefined
-      : taskKey(workspaceName, task.number);
-
-  const steps = [task.repository ?? undefined, key].filter((step) => step !== undefined);
-
-  return steps.length === 0 ? undefined : steps.join(PHONE_PATH_STEP);
+  return task.number === undefined || workspaceName === ""
+    ? undefined
+    : taskKey(workspaceName, task.number);
 }
 
 const OPEN_PARENT = "Open parent task";
@@ -574,7 +566,6 @@ function DescriptionDocument({
 
   const showSide = () => setFocus(COLUMN.SIDE);
   const terminalDoors = useAgentTerminalDoors(tasks.sidePanel, showSide);
-  const [refusal, setRefusal] = useState<{ taskId: string; note: string } | undefined>(undefined);
   const read = region.kind === TASK_REGION.READY ? region.task : undefined;
 
   const opened = openedOf(region, listedActive);
@@ -896,47 +887,12 @@ function DescriptionDocument({
 
   const relationWrites = useTaskRelationWrites();
 
-  const chooseRepository = useSteadyDoor((repository: string) => {
-    if (opened === undefined) return;
-    const { id: taskId } = opened;
-    setRefusal(undefined);
-    relationWrites.onSetRepository(taskId, repository).then(
-      (note) => setRefusal(note === undefined ? undefined : { taskId, note }),
-      () => undefined,
-    );
-  });
-
-  const repositoryNote =
-    refusal !== undefined && refusal.taskId === openedId ? refusal.note : undefined;
-
-  const repositories = useRepositoryChooser(opened?.workspaceId ?? tasks.workspace?.id);
   const { openMenu, onCloseMenu } = tasks;
 
-  const menuForTask =
+  const relationKind =
     descriptionShown && openMenu !== undefined && openMenu.taskId === openedId
       ? openMenu.kind
       : undefined;
-
-  const repositoryOpen = menuForTask === TASK_OPEN_MENU.REPOSITORY;
-
-  const relationKind =
-    menuForTask !== undefined && menuForTask !== TASK_OPEN_MENU.REPOSITORY
-      ? menuForTask
-      : undefined;
-
-  const repositoryDoor = useMemo<TaskRepositoryDoor | undefined>(
-    () =>
-      openedId === undefined
-        ? undefined
-        : {
-            chooser: repositories,
-            onChoose: chooseRepository,
-            open: repositoryOpen,
-            onClose: onCloseMenu,
-            note: repositoryNote,
-          },
-    [openedId, repositories, chooseRepository, repositoryOpen, onCloseMenu, repositoryNote],
-  );
 
   const workspaceName = home?.name ?? "";
   const openedWorkspace = opened?.workspaceId;
@@ -978,23 +934,13 @@ function DescriptionDocument({
     () => ({
       workspaceName,
       onSet: setStanding,
-      repository: repositoryDoor,
       typedNames: tasks.typedNames,
       onOpenTask: openTask,
       relations,
       inSight: descriptionShown,
       pathless: phone,
     }),
-    [
-      workspaceName,
-      setStanding,
-      repositoryDoor,
-      tasks.typedNames,
-      openTask,
-      relations,
-      descriptionShown,
-      phone,
-    ],
+    [workspaceName, setStanding, tasks.typedNames, openTask, relations, descriptionShown, phone],
   );
 
   const reveal = revealed?.taskId === openedId ? revealed?.reveal : undefined;

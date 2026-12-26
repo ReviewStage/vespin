@@ -36,6 +36,7 @@ import {
   agentPageAnswerSchema,
   agentPartAnswerSchema,
   LOCAL_AGENT_REFUSAL,
+  MANAGER_ROLE,
   PART_CUT_FIELD,
   TRANSCRIPT_PARTS_QUERY,
   VOICE_SPEAKER,
@@ -69,6 +70,7 @@ import {
   ORIGIN,
   openTask,
   picture,
+  placedInRelay,
   RELAY_FULL_NAME,
   readAnswer,
   refusal,
@@ -122,6 +124,7 @@ it.layer(getTestDB())("the coding-agent routes", (it) => {
         const first = yield* start();
         yield* TestClock.adjust(Duration.seconds(1));
         const second = yield* start();
+        yield* Effect.forEach([first, second], placedInRelay);
 
         const listed = (by: string, query: Readonly<Record<string, string>>) => {
           const url = new URL(WORKSPACE_AGENTS, ORIGIN);
@@ -159,7 +162,7 @@ it.layer(getTestDB())("the coding-agent routes", (it) => {
   );
 
   it.effect(
-    "over a browser's session cookie an agent's Start and a task's start naming an agent open the session through its harness acting for the cookie's account, which no other account's cookie reaches",
+    "over a browser's session cookie an agent's Start and a task's start naming an agent open the session through its harness acting for the cookie's account, the agent's branch looked for in the repository the task's start names, which no other account's cookie reaches",
     () =>
       Effect.gen(function* () {
         const { owner, other, task, agentSessions, ask } = yield* openTask();
@@ -186,6 +189,49 @@ it.layer(getTestDB())("the coding-agent routes", (it) => {
             },
           }),
         );
+
+        const branched = yield* ask(
+          request(TASKS, undefined, {
+            method: "POST",
+            cookie,
+            body: {
+              workspaceId: task.workspaceId,
+              repository: RELAY_FULL_NAME,
+              agent: { idempotencyKey: randomUUID(), prompt, branch: "gone" },
+            },
+          }),
+        );
+
+        assert.equal(
+          readAnswer(taskStartAnswerSchema, HOSTED_HTTP_STATUS.CREATED, branched).agentRefusal
+            ?.error,
+          HOSTED_API_ERROR.BRANCH_NOT_FOUND,
+        );
+
+        const bare = yield* ask(
+          request(TASKS, undefined, {
+            method: "POST",
+            cookie,
+            body: { workspaceId: task.workspaceId, brief: prompt },
+          }),
+        );
+
+        const { id: bareId } = readAnswer(
+          taskStartAnswerSchema,
+          HOSTED_HTTP_STATUS.CREATED,
+          bare,
+        ).task;
+
+        const branchedAlone = yield* ask(
+          request(TASK_AGENTS, undefined, {
+            method: "POST",
+            cookie,
+            id: bareId,
+            body: { idempotencyKey: randomUUID(), branch: "gone" },
+          }),
+        );
+
+        assert.deepEqual(branchedAlone.body, { error: HOSTED_API_ERROR.BRANCH_NOT_FOUND });
 
         const stranger = yield* ask(
           request(TASK_AGENTS, undefined, {
@@ -291,7 +337,7 @@ it.layer(getTestDB())("the coding-agent routes", (it) => {
   );
 
   it.effect(
-    "a Start on a plan whose workspace has nothing connected names the owner's other workspace connected to the repository's owner, where the plan can move, and a teammate hears only that nothing is connected",
+    "a Start from a branch on a plan whose workspace has nothing connected names the owner's other workspace connected to the repository's owner, where the plan can move, and a teammate hears only that nothing is connected",
     () =>
       Effect.gen(function* () {
         const owner = yield* openGithubUser();
@@ -317,8 +363,9 @@ it.layer(getTestDB())("the coding-agent routes", (it) => {
           agentSessions,
         );
 
-        const byOwner = yield* ask(startAs(owner, task.id, { idempotencyKey: randomUUID() }));
-        const byTeammate = yield* ask(startAs(teammate, task.id, { idempotencyKey: randomUUID() }));
+        const asked = () => ({ idempotencyKey: randomUUID(), branch: "main" });
+        const byOwner = yield* ask(startAs(owner, task.id, asked()));
+        const byTeammate = yield* ask(startAs(teammate, task.id, asked()));
 
         assert.deepEqual(byOwner, {
           status: HOSTED_HTTP_STATUS.FORBIDDEN,
@@ -581,6 +628,7 @@ it.layer(getTestDB())("the coding-agent routes", (it) => {
         });
 
         const { agent } = yield* startedAgent(owner, task.id, ask);
+        yield* placedInRelay(agent.id);
 
         const at = (bearer: string | undefined) =>
           request(AGENT_GITHUB_IMAGE, bearer, {
@@ -704,6 +752,37 @@ it.layer(getTestDB())("the coding-agent routes", (it) => {
         expect(yield* said(hidden.id)).toBe(true);
         expect(yield* said(shared.id)).toBeUndefined();
         expect(yield* said(chief.id)).toBeUndefined();
+      }),
+  );
+
+  it.effect(
+    "a member renames their own Chief of Staff, which stays one, while a teammate can neither read nor rename it",
+    () =>
+      Effect.gen(function* () {
+        const { owner, other, task, ask } = yield* messagedAgent(fakeAgentSessions(), {
+          running: false,
+        });
+
+        yield* joinWorkspace(task.workspaceId, other);
+        const chief = yield* openChiefOfStaff(owner, task.workspaceId);
+
+        const renamed = (as: string, title: string) =>
+          ask(request(AGENT, as, { method: "PATCH", id: chief.id, body: { title } }));
+
+        const missing = refusal(HOSTED_HTTP_STATUS.NOT_FOUND, HOSTED_API_ERROR.NOT_FOUND);
+        const taken = yield* renamed(owner, "Friday");
+
+        assert.equal(taken.status, HOSTED_HTTP_STATUS.OK, JSON.stringify(taken.body));
+        assert.deepEqual(yield* renamed(other, "Taken"), missing);
+        assert.deepEqual(yield* ask(request(AGENT, other, { id: chief.id })), missing);
+
+        const { agent } = readAnswer(
+          agentPageAnswerSchema,
+          HOSTED_HTTP_STATUS.OK,
+          yield* ask(request(AGENT, owner, { id: chief.id })),
+        );
+
+        assert.deepEqual([agent.title, agent.managerRole], ["Friday", MANAGER_ROLE.CHIEF_OF_STAFF]);
       }),
   );
 

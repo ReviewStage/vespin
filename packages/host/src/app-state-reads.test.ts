@@ -15,6 +15,7 @@ import {
   inboxItemsIn,
   openThreadAskIn,
   selectItemMarks,
+  selectMessageSlice,
 } from "./app-state-reads.js";
 import { initialAppState } from "./client/app-state-store.js";
 import { placedRow } from "./inbox-collections.js";
@@ -252,4 +253,69 @@ it("a chat thread's ask is found only while it is open, on its own agent", () =>
   expect(openThreadAskIn(items, "agent-1", "root")).toBe(open);
   expect(openThreadAskIn(items, "agent-2", "root")).toBeUndefined();
   expect(openThreadAskIn(items, "agent-1", "other")).toBeUndefined();
+});
+
+const MANAGER = "manager-a";
+
+function pooledRow(id: string, seq: number, fields: Partial<PooledMessage> = {}): PooledMessage {
+  const row = { ...messageRow(id, seq), ...fields };
+
+  return { ...row, files: [], topLevel: row.threadRoot === null };
+}
+
+function withThread(rows: readonly PooledMessage[], kept: boolean): AppState {
+  return {
+    ...initialAppState(TEST_RUN, true, []),
+    version: 1,
+    [LIVE_READ.POOL_THREAD]: {
+      [MANAGER]: { "chat-root": kept ? { rows, kept: true } : { rows } },
+    },
+  };
+}
+
+it("a thread's slice is its newest replies over its root, with its asks and its standing apart, and keeps its items while only its standing moves", () => {
+  const thread = { count: 3, lastAt: 4, repliers: [], asked: [] };
+  const replies = [4, 3, 2].map((seq) => pooledRow(`m-${seq}`, seq, { threadRoot: "chat-root" }));
+  const ask = pooledRow("ask", 9, { agentId: null, chatId: null, itemId: "item-a" });
+  const rows = [...replies, pooledRow("root", 1, { thread }), ask];
+  const select = selectMessageSlice({ agentId: MANAGER, root: "chat-root" }, 2);
+  const kept = withThread(rows, true);
+  const first = select(kept);
+
+  assert.deepEqual(
+    first.items.map(({ id }) => id),
+    ["m-4", "m-3", "root"],
+  );
+  assert.deepEqual(first.asks, [ask]);
+  assert.equal(first.before, 3);
+  assert.deepEqual([first.hasOlder, first.backfilling, first.synced], [true, true, false]);
+  assert.equal(select({ ...kept }), first);
+
+  const live = select(withThread(rows, false));
+  assert.equal(live.items, first.items);
+  assert.deepEqual([live.backfilling, live.synced], [false, true]);
+
+  const whole = selectMessageSlice({ agentId: MANAGER, root: "chat-root" })(kept);
+  assert.deepEqual([whole.items.length, whole.hasOlder, whole.before], [4, false, undefined]);
+});
+
+it("a chat's slice has older messages past one page, and an unread chat's is empty and backfilling", () => {
+  const select = selectMessageSlice({ agentId: MANAGER });
+  const unread = select({ ...initialAppState(TEST_RUN, true, []), version: 1 });
+  assert.deepEqual([unread.items, unread.hasOlder, unread.backfilling], [[], false, true]);
+
+  const rows = Array.from({ length: 51 }, (_, at) => pooledRow(`m-${51 - at}`, 51 - at));
+
+  const paged = select({
+    ...initialAppState(TEST_RUN, true, []),
+    version: 1,
+    [LIVE_READ.POOL_ROWS]: {
+      [POOL_KIND.MESSAGE]: { [POOL_INDEX.CHAT]: { [MANAGER]: { rows } } },
+    },
+  });
+
+  assert.deepEqual(
+    [paged.items.length, paged.hasOlder, paged.before, paged.synced],
+    [50, true, 2, true],
+  );
 });

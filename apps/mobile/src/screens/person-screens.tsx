@@ -59,7 +59,6 @@ import {
 import { useQuery } from "@tanstack/react-query";
 import { Stack, useLocalSearchParams, useRouter } from "expo-router";
 import { useCallback, useMemo, useState } from "react";
-import { FaceAsking } from "../agents/face-ask.js";
 import { useWorkspaceManagers } from "../agents/use-managers.js";
 import { automationRoute } from "../automations/automation-routes.js";
 import { useAutomationActs, useWorkspaceAutomations } from "../automations/use-automations.js";
@@ -228,11 +227,7 @@ export function PersonScreen() {
     );
   }
 
-  return (
-    <FaceAsking>
-      <PersonPage key={workspace.id} read={read} workspace={workspace} userId={id} />
-    </FaceAsking>
-  );
+  return <PersonPage key={workspace.id} read={read} workspace={workspace} userId={id} />;
 }
 
 function PersonPage({

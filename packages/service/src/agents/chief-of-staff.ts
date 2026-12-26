@@ -29,6 +29,7 @@ import {
 import { harnessOfProvider } from "@repo/features/harness-spec";
 import {
   connectedDefaultChoice,
+  defaultChoiceIn,
   MODEL_PROVIDER,
   type ModelChoice,
   type ModelProvider,
@@ -38,7 +39,7 @@ import type { SandboxRegistry } from "@repo/sandbox";
 import { Clock, Duration, Effect, Option, Result, Schedule } from "effect";
 import type * as HttpClient from "effect/http/HttpClient";
 import { AutomationCadence } from "../automations/automation-cadence.js";
-import { currentChoiceOf, providerModelOf } from "../providers/model-catalog.js";
+import { currentChoiceOf, type OfferedModel, providerModelOf } from "../providers/model-catalog.js";
 import { SUPPORTED_MODELS } from "../providers/supported-models.js";
 import {
   CHECK_IN_LEARNING_LINES,
@@ -48,7 +49,7 @@ import {
   isChiefOfStaffCheckIn,
 } from "./chief-of-staff-check-in.js";
 import { chiefOfStaffRoundArmed } from "./chief-of-staff-round-clock.js";
-import { unconnectedProviders } from "./coder-host/agent-runtime-choice.js";
+import { markedRunnable, unconnectedProviders } from "./coder-host/agent-runtime-choice.js";
 import { introduceMadeManager } from "./coder-host/manager-intro.js";
 import { NativeAgentSessions, routedSessions } from "./coder-host/runtime-sessions.js";
 
@@ -93,14 +94,17 @@ export function resolvedChiefOfStaffCheckInPrompt(
 function madeOn(
   saved: ModelChoice | undefined,
   connected: ReadonlySet<string>,
+  offered: readonly OfferedModel[],
 ): ChiefOfStaffChoice {
   const stored = saved === undefined ? undefined : currentChoiceOf(SUPPORTED_MODELS, saved);
   const provider = stored === undefined ? undefined : providerModelOf(stored.model)?.provider;
 
-  const choice =
+  const choice = defaultChoiceIn(
+    offered,
     stored !== undefined && provider !== undefined && connected.has(provider)
       ? stored
-      : connectedDefaultChoice((each: ModelProvider) => connected.has(each));
+      : connectedDefaultChoice((each: ModelProvider) => connected.has(each)),
+  );
 
   const runtimeProvider = providerModelOf(choice.model)?.provider ?? MODEL_PROVIDER.ANTHROPIC;
 
@@ -140,7 +144,14 @@ const madeChiefOfStaff = (membership: WorkspaceMembership) =>
       Object.values(MODEL_PROVIDER).filter((provider) => !unconnected.has(provider)),
     );
 
-    return yield* ensureChiefOfStaff(membership, madeOn(preferences?.agent, connected));
+    const offered = yield* markedRunnable(
+      membership.userId,
+      membership.workspaceId,
+      SUPPORTED_MODELS,
+      keys,
+    );
+
+    return yield* ensureChiefOfStaff(membership, madeOn(preferences?.agent, connected, offered));
   }).pipe(
     Effect.retry({
       schedule: Schedule.exponential(MAKE_RETRY.FIRST),

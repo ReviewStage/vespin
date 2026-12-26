@@ -119,6 +119,7 @@
     "./models/push-device-store": "./src/models/push-device-store.js",
     "./models/red-pull-requests": "./src/models/red-pull-requests.js",
     "./models/presence-store": "./src/models/presence-store.js",
+    "./models/home-repository": "./src/models/home-repository.js",
     "./models/primary-repository": "./src/models/primary-repository.js",
     "./models/held-push-store": "./src/models/held-push-store.js",
     "./models/live-activity-store": "./src/models/live-activity-store.js",

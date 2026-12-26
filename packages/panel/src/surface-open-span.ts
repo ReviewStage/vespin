@@ -168,17 +168,25 @@ export function endSurfaceOpen(opening: SurfaceOpening, rows: number, first?: Fi
       endedAt,
     );
 
+    const attributes = surfaceOpenAttributes(drawnStart(opening.start, first), {
+      rows,
+      cold: opening.cold,
+      platform: standing.platform,
+      placeholder,
+    });
+
+    performance.measure(PANEL_SPAN.SURFACE_OPEN, {
+      start: opening.startedAt,
+      end: endedAt,
+      detail: attributes,
+    });
+    performance.clearMeasures(PANEL_SPAN.SURFACE_OPEN);
+
     standing.record({
       name: PANEL_SPAN.SURFACE_OPEN,
       startedAt: epochOf(opening.startedAt),
       endedAt: epochOf(endedAt),
-      attributes: () =>
-        surfaceOpenAttributes(drawnStart(opening.start, first), {
-          rows,
-          cold: opening.cold,
-          platform: standing.platform,
-          placeholder,
-        }),
+      attributes: () => attributes,
     });
   });
 }

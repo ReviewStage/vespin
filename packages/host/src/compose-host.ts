@@ -603,6 +603,12 @@ export function hostAssemblyLayer<const Chosen extends HostPlatformConcern>(
     const taskHolds = yield* Deferred.make<TasksHeld>();
     const inboxAnswered = inboxAnswers();
 
+    const poolThreads = yield* heldPoolThreads({
+      messages,
+      gate: () => !kernel.runMode.requiresAccount || account.signedIn(),
+      tell: liveTold(kernel.emit, POOL_FOLLOWS.POOL_THREAD_FOLLOW),
+    });
+
     const poolRows = yield* heldPoolRows({
       pool,
       messages,
@@ -623,15 +629,10 @@ export function hostAssemblyLayer<const Chosen extends HostPlatformConcern>(
         history: (taskId) =>
           Effect.flatMap(Deferred.await(taskHolds), (held) => held.history(taskId)),
       },
+      repliesHeld: poolThreads.repliesHeld,
       accountId,
       gate: () => !kernel.runMode.requiresAccount || account.signedIn(),
       tell: liveTold(kernel.emit, POOL_FOLLOWS.POOL_ROWS_FOLLOW),
-    });
-
-    const poolThreads = yield* heldPoolThreads({
-      messages,
-      gate: () => !kernel.runMode.requiresAccount || account.signedIn(),
-      tell: liveTold(kernel.emit, POOL_FOLLOWS.POOL_THREAD_FOLLOW),
     });
 
     const poolTurns = yield* heldPoolTurns({

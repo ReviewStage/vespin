@@ -105,6 +105,7 @@ import {
   discardCloudDraft,
   noteOpenedCloudTab,
 } from "./cloud-browser-tabs.js";
+import { CloudLiveNotice, type CloudLiveNoticeWords } from "./cloud-live-notice.js";
 import { CLOUD_LIVE_CLASS, remoteInputOf, useCloudLiveSurface } from "./cloud-live-surface.js";
 import { COMMENT_CARD_LEAST, pinStands } from "./comment-focus.js";
 import { ToAgents } from "./comment-recipients.js";
@@ -532,11 +533,7 @@ function standingOf(input: {
   };
 }
 
-type Notice =
-  | { readonly waiting: true; readonly label: string }
-  | { readonly waiting: false; readonly words: string };
-
-function noticeOf(view: CloudBrowserView): Notice | undefined {
+function noticeOf(view: CloudBrowserView): CloudLiveNoticeWords | undefined {
   if (view.phase === CLOUD_BROWSER_PHASE.ENDED) {
     const words =
       view.ended === BROWSER_LIVE_CLOSE_REASON.GONE
@@ -701,9 +698,6 @@ export function CloudBrowserPane({
     setMoves(nextPageMove());
     remote.wheel(input);
   };
-
-  const resumable =
-    view.phase === CLOUD_BROWSER_PHASE.ENDED && view.ended === BROWSER_LIVE_CLOSE_REASON.IDLE;
 
   const notice = noticeOf(view);
   const lately = useAgentLately(tab.lastActedAt);
@@ -976,26 +970,7 @@ export function CloudBrowserPane({
           />
           {said === undefined ? null : <RemoteNotice>{said}</RemoteNotice>}
         </div>
-        {notice === undefined ? null : notice.waiting ? (
-          <div className={CLOUD_LIVE_CLASS.NOTICE}>
-            <Spinner delay label={notice.label} size={SPINNER_SIZE.REGION} />
-          </div>
-        ) : (
-          <div className={CLOUD_LIVE_CLASS.NOTICE}>
-            <Text variant={TEXT_VARIANT.CAPTION} tone={TEXT_TONE.MUTED}>
-              {notice.words}
-            </Text>
-            {resumable ? (
-              <Button
-                size={BUTTON_SIZE.COMPACT}
-                variant={BUTTON_VARIANT.OUTLINE}
-                onClick={watchAgain}
-              >
-                Watch again
-              </Button>
-            ) : null}
-          </div>
-        )}
+        <CloudLiveNotice notice={notice} view={view} onWatchAgain={watchAgain} />
       </Fill>
       {isLive || yours ? (
         <RemoteControl key={nudges} said={standing.control} nudged={nudges > 0}>

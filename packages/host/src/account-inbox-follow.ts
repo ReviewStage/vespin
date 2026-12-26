@@ -290,8 +290,7 @@ function standingInboxes(
 
         const shown = (): Changeable => {
           const held: Changeable = {
-            // SAFETY: each collection holds only the rows of its own part, which the read answered.
-            items: rowsOf(items.collection) as AccountInboxLiveRows["items"],
+            items: rowsOf(items.collection),
             tasks: rowsOf(tasks.collection),
           };
 

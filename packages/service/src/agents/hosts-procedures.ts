@@ -41,7 +41,7 @@ import {
   type UserIdResolver,
 } from "../http/http-effect.js";
 import { logStoreFailureAmong } from "../http/store-failure.js";
-import { settleSetupAsks } from "../inbox/setup-asks.js";
+import { settleMachineCommandsAsks, settleSetupAsks } from "../inbox/setup-asks.js";
 import { accountMiddleware, hosted } from "../orpc/base.js";
 import { steerMemberWords } from "./coder-host/steer.js";
 import { CODER_TOOL_SET } from "./coder-host/tool-set.js";
@@ -114,7 +114,6 @@ const toldToTryAgain = (
 function machineSetupKeys(change: Omit<MachineChangeParams, "id">): readonly string[] {
   return [
     ...(change.makeDefault === true ? [SETTINGS_SEARCH_ROW.MACHINE_DEFAULT] : []),
-    ...(change.commandMode === undefined ? [] : [SETTINGS_SEARCH_ROW.MACHINE_COMMANDS]),
     ...(change.computerUse === undefined && change.removeApp === undefined
       ? []
       : [SETTINGS_SEARCH_ROW.MACHINE_APPS]),
@@ -199,6 +198,10 @@ export function hostsProcedures(seams: HostsProcedureSeams) {
         (key) => settleSetupAsks(context.userId, key),
         { discard: true },
       );
+
+      if (change.commandMode !== undefined) {
+        yield* settleMachineCommandsAsks(context.userId, id, change.commandMode);
+      }
 
       return changed;
     }),

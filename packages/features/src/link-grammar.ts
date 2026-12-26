@@ -801,6 +801,52 @@ export function withTaskId(place: LinkDestination, taskId: string): LinkDestinat
   return "taskId" in place ? { ...place, taskId: taskId } : place;
 }
 
+type AgentDestination = Extract<LinkDestination, { readonly kind: typeof LINK_DESTINATION.AGENT }>;
+
+type MessageDestination = Extract<
+  LinkDestination,
+  { readonly kind: typeof LINK_DESTINATION.MESSAGE }
+>;
+
+type InboxItemDestination = Extract<
+  LinkDestination,
+  { readonly kind: typeof LINK_DESTINATION.INBOX_ITEM }
+>;
+
+export function agentPlace(agentId: string, taskId?: string | null): AgentDestination {
+  return taskId === null || taskId === undefined
+    ? { kind: LINK_DESTINATION.AGENT, agentId }
+    : { kind: LINK_DESTINATION.AGENT, taskId, agentId };
+}
+
+export function messagePlace(
+  agentId: string,
+  taskId: string | null | undefined,
+  messageId: string,
+): MessageDestination {
+  return taskId === null || taskId === undefined
+    ? { kind: LINK_DESTINATION.MESSAGE, agentId, messageId }
+    : { kind: LINK_DESTINATION.MESSAGE, taskId, agentId, messageId };
+}
+
+export function inboxItemPlace(item: {
+  readonly itemId: string;
+  readonly taskId?: string | null | undefined;
+  readonly agentId?: string | null | undefined;
+  readonly messageId?: string | undefined;
+}): InboxItemDestination {
+  const { itemId, taskId, agentId, messageId } = item;
+  const message = messageId === undefined ? undefined : { messageId };
+
+  if (taskId !== null && taskId !== undefined) {
+    return { kind: LINK_DESTINATION.INBOX_ITEM, taskId, itemId, ...message };
+  }
+
+  return agentId === null || agentId === undefined
+    ? { kind: LINK_DESTINATION.INBOX_ITEM, itemId, ...message }
+    : { kind: LINK_DESTINATION.INBOX_ITEM, agentId, itemId, ...message };
+}
+
 export type CommentDestination = Extract<
   LinkDestination,
   { readonly kind: typeof LINK_DESTINATION.COMMENT }

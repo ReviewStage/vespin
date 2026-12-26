@@ -247,6 +247,7 @@ export const NATIVE_WRITE = {
   PLAN_STATUS: "plan_status",
   PLAN_USAGE: "plan_usage",
   PLAN_USAGE_READ: "plan_usage_read",
+  PLAN_MODELS_READ: "plan_models_read",
   CONTEXT: "context",
   FAILED: "failed",
   RETRY: "retry",
@@ -306,6 +307,10 @@ export type NativeWrite =
   | {
       readonly kind: typeof NATIVE_WRITE.PLAN_USAGE_READ;
       readonly windows: readonly NativeUsageWindow[];
+    }
+  | {
+      readonly kind: typeof NATIVE_WRITE.PLAN_MODELS_READ;
+      readonly models: readonly string[];
     };
 
 export interface NativeProjectionContext {
@@ -1040,6 +1045,10 @@ class Fold {
 
       case NATIVE_MOMENT.PLAN_USAGE_READ:
         this.writes.push({ kind: NATIVE_WRITE.PLAN_USAGE_READ, windows: moment.windows });
+
+        return;
+      case NATIVE_MOMENT.PLAN_MODELS_READ:
+        this.writes.push({ kind: NATIVE_WRITE.PLAN_MODELS_READ, models: moment.models });
 
         return;
       case NATIVE_MOMENT.QUOTA_RESET:

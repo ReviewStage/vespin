@@ -40,7 +40,14 @@ const KILLED_EXIT = 143;
 
 const NOT_FOUND = 404;
 
+const TOO_MANY_REQUESTS = 429;
+
 const READ_FAILED = 500;
+
+interface FailedCreates {
+  remaining: number;
+  retryAfterSeconds?: number;
+}
 
 export interface FakeSandbox {
   readonly name: string;
@@ -132,7 +139,7 @@ export function runnerSandboxApi(
   > = {},
 ) {
   const hooks: Hooks = {};
-  const failCreate = { remaining: 0 };
+  const failCreate: FailedCreates = { remaining: 0 };
   const failWrite = { remaining: 0, status: 409, message: "machine is stopped; start it first" };
   const unreadable = new Set<string>();
   const wedged = new Set<string>();
@@ -145,6 +152,14 @@ export function runnerSandboxApi(
     refuse: (call, name, ask) => {
       if (call === MEMORY_CALL.CREATE && failCreate.remaining > 0) {
         failCreate.remaining -= 1;
+
+        if (failCreate.retryAfterSeconds !== undefined) {
+          return {
+            status: TOO_MANY_REQUESTS,
+            message: "the start limit is reached",
+            retryAfterSeconds: failCreate.retryAfterSeconds,
+          };
+        }
 
         return { status: NOT_FOUND, message: "the create was refused" };
       }

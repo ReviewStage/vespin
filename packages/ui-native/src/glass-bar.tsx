@@ -54,6 +54,8 @@ export const BAR_EDGE = SPACE_OFF_GRID.S0_5;
 
 export const BAR_MARGIN = SPACE.S4;
 
+export const DECK_BAR_MARGIN = SPACE.S3;
+
 export const BAR_ROW_SPACING = 0;
 
 export const BAR_FOOT_GAP = SPACE.S1;

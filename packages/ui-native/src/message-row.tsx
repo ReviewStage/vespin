@@ -130,12 +130,14 @@ export function NativeAvatar({
   );
 }
 
-function NativeManagerFace({
+export function NativeManagerFace({
   face,
   size,
+  working = false,
 }: {
   readonly face: ManagerFaceValue;
   readonly size: number;
+  readonly working?: boolean | undefined;
 }) {
   const colors = useColors();
   const dark = useColorScheme() === "dark";
@@ -181,7 +183,7 @@ function NativeManagerFace({
 
   return (
     <Photo
-      source={{ uri: managerFaceAsset(face, false) }}
+      source={{ uri: managerFaceAsset(face, working) }}
       style={{ width: size, height: size }}
       resizeMode="contain"
       accessibilityElementsHidden

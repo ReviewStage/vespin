@@ -60,7 +60,7 @@ const MANAGER: AgentSummary = {
   kind: AGENT_KIND.MANAGER,
 };
 
-const ACTS = { renamable: false, archive: undefined, archiving: false, deletion: undefined };
+const ACTS = { archive: undefined, archiving: false, deletion: undefined };
 
 const AGENTS = agentsControl();
 

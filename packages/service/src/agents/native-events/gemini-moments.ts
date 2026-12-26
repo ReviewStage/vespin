@@ -1,3 +1,4 @@
+import { isGeminiWindow } from "@repo/agent-runner/agy-usage-windows";
 import {
   GEMINI_EVENT,
   GEMINI_PLAN_SIGNED_OUT_DETAIL,
@@ -41,8 +42,6 @@ const ROLLING_LIMIT = Duration.minutes(10);
 
 const FULL_PERCENT = 100;
 
-const GEMINI_GROUP = /gemini/i;
-
 type KeyRefusal = Omit<Extract<NativeMoment, { kind: typeof NATIVE_MOMENT.PLAN }>, "kind">;
 
 const KEY_REFUSALS: ReadonlyArray<{ readonly said: RegExp; readonly refusal: KeyRefusal }> = [
@@ -62,11 +61,13 @@ const KEY_REFUSALS: ReadonlyArray<{ readonly said: RegExp; readonly refusal: Key
 ];
 
 const LIMITED =
-  /RESOURCE_EXHAUSTED|quota_exceeded|rate_limit_exceeded|too_many_requests|\b(?:Error|HTTP|code|status)\W{0,3}429\b|exceeded your current quota|usage limit reached/i;
+  /RESOURCE_EXHAUSTED|quota_exceeded|rate_limit_exceeded|too_many_requests|\b(?:Error|HTTP|code|status)\W{0,3}429\b|exceeded your current quota|usage limit reached|individual quota reached/i;
 
 const DAILY = /quota_exceeded|per\s*day|PerDay|daily/i;
 
 const RETRY_DELAY = /retryDelay\W{0,4}(\d+(?:\.\d+)?)s/;
+
+const RESETS_IN = /\bresets in (?=\d)(?:(\d+)d)?(?:(\d+)h)?(?:(\d+)m)?(?:(\d+(?:\.\d+)?)s)?/i;
 
 const MODEL_REFUSED = new RegExp(
   `^${RUNNER_END.FAILED} agy (?:offers no model |refused the model \\S+: Model "[^"]+" is not available)`,
@@ -110,6 +111,13 @@ const readQuota = Schema.decodeUnknownOption(
     type: Schema.Literal(GEMINI_EVENT.QUOTA),
     windows: Schema.Array(WireValueSchema),
     failed: Schema.optionalKey(Schema.Boolean),
+  }),
+);
+
+const readModels = Schema.decodeUnknownOption(
+  Schema.Struct({
+    type: Schema.Literal(GEMINI_EVENT.MODELS),
+    models: Schema.NonEmptyArray(Schema.String),
   }),
 );
 
@@ -260,10 +268,6 @@ function promptEndedMoments(
   ];
 }
 
-function isGeminiWindow(window: QuotaWindow): boolean {
-  return window.model === undefined || GEMINI_GROUP.test(window.model);
-}
-
 function quotaResetOf(windows: readonly QuotaWindow[]): number | undefined {
   const resets = windows.flatMap((window) =>
     window.usedPercent >= FULL_PERCENT && isGeminiWindow(window) && window.resetsAt !== undefined
@@ -284,6 +288,21 @@ function quotaMoments(windows: readonly WireValue[], failed: boolean): readonly 
   ];
 }
 
+function statedResetOf(detail: string): Duration.Duration | undefined {
+  const [days, hours, minutes, seconds] = (RESETS_IN.exec(detail) ?? [])
+    .slice(1)
+    .map((part) => Number(part ?? 0));
+
+  const after = Duration.fromInputUnsafe({
+    days: days ?? 0,
+    hours: hours ?? 0,
+    minutes: minutes ?? 0,
+    seconds: seconds ?? 0,
+  });
+
+  return Duration.isZero(after) ? undefined : after;
+}
+
 function keyRefusalOf(message: WireValue): KeyRefusal | undefined {
   const detail = Option.getOrUndefined(readFailedEnd(message))?.detail;
 
@@ -294,6 +313,15 @@ function keyRefusalOf(message: WireValue): KeyRefusal | undefined {
   const refused = KEY_REFUSALS.find(({ said }) => said.test(detail))?.refusal;
 
   if (refused !== undefined || !LIMITED.test(detail)) return refused;
+
+  const stated = statedResetOf(detail);
+
+  if (stated !== undefined) {
+    return {
+      status: PLAN_STATUS.LIMIT_REACHED,
+      keyResets: { kind: LIMIT_RESET.AFTER, after: stated },
+    };
+  }
 
   const delay = RETRY_DELAY.exec(detail)?.[1];
 
@@ -357,6 +385,12 @@ export function geminiMoments(message: WireValue, held: NativeHeld): readonly Na
   const quota = readQuota(message);
 
   if (Option.isSome(quota)) return quotaMoments(quota.value.windows, quota.value.failed === true);
+  const offered = readModels(message);
+
+  if (Option.isSome(offered)) {
+    return [{ kind: NATIVE_MOMENT.PLAN_MODELS_READ, models: offered.value.models }];
+  }
+
   const opened = readSessionOpened(message);
 
   if (Option.isSome(opened)) return inSession(opened.value.sessionId, held, []);

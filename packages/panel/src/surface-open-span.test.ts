@@ -240,6 +240,24 @@ test.each([
   assert.equal(spans[0]?.attributes()?.[SURFACE_OPEN_ATTRIBUTE.PLACEHOLDER], placeholder);
 });
 
+test("an open leaves the page a measure of the same times and attributes its span has", () => {
+  const spans = recordedSpans(SURFACE_PLATFORM.WEB);
+  const measured = vi.spyOn(performance, "measure");
+  clockAtPress();
+  const page = opened(SURFACE_KIND.TASK);
+  assert.ok(page !== undefined);
+  vi.spyOn(performance, "now").mockReturnValue(PRESSED_AT + 750);
+  endSurfaceOpen(page, 1);
+
+  assert.partialDeepStrictEqual(measured.mock.calls, [
+    [
+      spans[0]?.name,
+      { start: page.startedAt, end: PRESSED_AT + 750, detail: spans[0]?.attributes() },
+    ],
+  ]);
+  assert.equal(performance.getEntriesByName("surface.open").length, 0);
+});
+
 test("one press that opens a task's page and its comments together times both from the press", () => {
   const spans = recordedSpans(SURFACE_PLATFORM.WEB);
   clockAtPress();

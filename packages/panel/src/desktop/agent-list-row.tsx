@@ -42,7 +42,7 @@ import {
   useDropTarget,
   WorkingCount,
 } from "@repo/ui";
-import { ReplayPrivate, ReplayWords } from "@repo/ui/session-replay-marks";
+import { ReplayPrivate } from "@repo/ui/session-replay-marks";
 import type { VirtualRowPlace } from "@repo/ui/virtual-rows";
 import { type ReactNode, type RefObject, useCallback, useMemo, useRef, useState } from "react";
 import { commandAction, PANEL_COMMAND } from "../command-items.js";
@@ -93,7 +93,6 @@ export type AgentRowLook = (typeof AGENT_ROW_LOOK)[keyof typeof AGENT_ROW_LOOK];
 
 export const AGENT_ROW_CELLS = [
   TASK_ROW_CELL.STATUS,
-  TASK_ROW_CELL.REPOSITORY,
   TASK_ROW_CELL.WAITING,
   TASK_ROW_CELL.SUB_TASKS,
   TASK_ROW_CELL.PULL_REQUESTS,
@@ -216,7 +215,7 @@ export function AgentListRow({
   const press = useRef<HTMLButtonElement | null>(null);
   const item = useRef<HTMLElement | null>(null);
   const { rename } = actions;
-  const editing = rename?.editing === true;
+  const editing = rename.editing;
   const endedByKey = useRefocusAfterEdit(editing, press);
 
   const holdPress = useCallback((held: HTMLElement | null) => {
@@ -241,7 +240,7 @@ export function AgentListRow({
     (dropped) => {
       if (handDrop(agent.id, handedOf(dropped))) onPress();
     },
-    { takes: DROPPED_KINDS, open: takesDrops },
+    { takes: DROPPED_KINDS, open: () => takesDrops },
   );
 
   const drop = takesDrops ? { over: dropTarget.over, ...dropTarget.target } : undefined;
@@ -342,7 +341,7 @@ export function AgentListRow({
     />
   ) : undefined;
 
-  const note = rename?.refused === true ? RENAME_FAILED : undefined;
+  const note = rename.refused ? RENAME_FAILED : undefined;
 
   const menu = editing
     ? undefined
@@ -379,7 +378,7 @@ export function AgentListRow({
             editor ?? (
               <PrivateName isPrivate={agent.isPrivate}>
                 <OneLine words={name}>
-                  <ReplayWords masked={!isChiefOfStaff(agent)}>{name}</ReplayWords>
+                  <ReplayPrivate>{name}</ReplayPrivate>
                 </OneLine>
               </PrivateName>
             )

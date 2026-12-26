@@ -1,6 +1,7 @@
 import { SUGGESTED_CHANGE_LANGUAGE } from "@repo/features/code-fence";
 import { githubImageOf } from "@repo/features/github-image";
 import { Array as Arr } from "effect";
+import type { Root as MarkdownRoot } from "mdast";
 
 type PropertyValue = string | number | boolean | readonly (string | number)[] | null | undefined;
 
@@ -10,10 +11,6 @@ export interface HtmlNode {
   properties?: Record<string, PropertyValue>;
   children?: HtmlNode[];
   value?: string;
-}
-
-interface MarkdownRoot {
-  children: unknown[];
 }
 
 const HIGHLIGHT_LANGUAGE = /^highlight-(?:source|text)-(.+)$/u;

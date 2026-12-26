@@ -528,7 +528,6 @@ export function tasksControl(overrides: TasksControlOverrides = {}): ListingTask
     onReopenClosedTab: undefined,
     openMenu: undefined,
     onCloseMenu: ignore,
-    onChangeRepository: ignore,
     onAddRelation: ignore,
     onRetryList: ignore,
     newTask: newTaskControl(),

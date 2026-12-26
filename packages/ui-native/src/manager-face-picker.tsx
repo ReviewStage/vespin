@@ -8,6 +8,7 @@ import {
   LazyVStack,
   NavigationStack,
   Picker,
+  Popover,
   Spacer,
   Button as SwiftUIButton,
   TextField,
@@ -27,13 +28,11 @@ import {
   autocorrectionDisabled,
   background,
   buttonStyle,
-  disabled,
   fixedSize,
   foregroundStyle,
   frame,
   labelsHidden,
   lineLimit,
-  multilineTextAlignment,
   navigationBarTitleDisplayMode,
   navigationTitle,
   opacity,
@@ -51,7 +50,12 @@ import {
   textInputAutocapitalization,
   tint,
 } from "@expo/ui/swift-ui/modifiers";
-import { AGENT_BOUNDS } from "@repo/features/agent-wire";
+import {
+  type EmojiToneKept,
+  type EmojiToneMemory,
+  type EmojiVariant,
+  emojiToneOf,
+} from "@repo/features/emoji-model";
 import { emojiPresentation } from "@repo/features/emoji-wire";
 import {
   MANAGER_FACE_CHARACTER,
@@ -88,13 +92,14 @@ import {
   type FaceCell,
   type FaceGroup,
   type FaceTab,
-  faceCommitPlan,
   faceGroups,
+  faceToSave,
   openingColor,
   openingFace,
   openingTab,
   swatchRows,
   withFaceColor,
+  withFaceEmoji,
 } from "./manager-face-picker-model.js";
 import { MANAGER_FACE_SEAT, ManagerFace as ManagerFaceMark } from "./marks.js";
 import { replayPrivate } from "./replay-private.js";
@@ -133,11 +138,7 @@ const OVERSCAN_ROWS = 12;
 const CLEAR = "#00000000";
 
 const WORDS = {
-  EDIT_TITLE: "Edit Manager",
   FACE_TITLE: "Manager face",
-  NAME_PLACEHOLDER: "Manager name",
-  NAME_LABEL: "Manager name",
-  CLEAR_NAME: "Clear name",
   SEARCH: "Search characters, icons, emoji",
   CLEAR_SEARCH: "Clear search",
   TABS: "Faces",
@@ -148,8 +149,6 @@ const WORDS = {
 } as const;
 
 const TEST_ID = {
-  NAME_FIELD: "manager-face-name",
-  NAME_CLEAR: "manager-face-name-clear",
   SEARCH_FIELD: "manager-face-search",
   SEARCH_CLEAR: "manager-face-search-clear",
   CANCEL: "manager-face-cancel",
@@ -168,12 +167,11 @@ type GridRow = { readonly group: string } & (
 
 export type ManagerFaceSheetProps = {
   readonly face: ManagerFace | undefined;
-  readonly name?: string | undefined;
   readonly recent: readonly ManagerFace[];
+  readonly toneMemory: EmojiToneMemory;
   readonly presented: boolean;
   readonly onDismiss: () => void;
   readonly onPick: (face: ManagerFace) => void;
-  readonly onRename?: ((name: string) => void) | undefined;
 };
 
 function gridColumns(ringed: number): number {
@@ -263,94 +261,7 @@ function HeroPreview({ face }: { readonly face: ManagerFace }) {
   );
 }
 
-function NameEditor({
-  initialName,
-  draftName,
-  onDraftName,
-}: {
-  readonly initialName: string;
-  readonly draftName: string;
-  readonly onDraftName: (next: string) => void;
-}) {
-  const colors = useColors();
-  const clearSide = useScaledSize(MARK_SIZE.CLEAR_FIELD);
-  const text = useNativeState(initialName);
-  const fieldRef = useTrackedField();
-  const [focused, setFocused] = useState(false);
-
-  const showClear = focused && draftName.length > 0;
-
-  const clear = () => {
-    void fieldRef.current?.clear();
-    onDraftName("");
-  };
-
-  return (
-    <HStack
-      spacing={SPACE.S2}
-      modifiers={[
-        padding({ horizontal: SPACE.S3, vertical: SPACE_OFF_GRID.S2_5 }),
-        frame({ maxWidth: Number.POSITIVE_INFINITY, minHeight: PRESS_SIZE }),
-        background(
-          colors.GROUPED,
-          SwiftModifiers.shapes.roundedRectangle({ cornerRadius: RADIUS.L }),
-        ),
-      ]}
-    >
-      <Spacer modifiers={[frame({ width: clearSide, height: clearSide })]} />
-      <TextField
-        ref={fieldRef}
-        text={text}
-        placeholder={WORDS.NAME_PLACEHOLDER}
-        maxLength={AGENT_BOUNDS.MAX_TITLE_CHARS}
-        axis="horizontal"
-        onTextChange={onDraftName}
-        onFocusChange={(holds) => {
-          setFocused(holds);
-
-          if (fieldRef.current !== null) noteFieldFocus(fieldRef.current, holds);
-        }}
-        modifiers={[
-          replayPrivate(),
-          font({ textStyle: TYPE_ROLE.PAGE_HEADING, weight: "semibold" }),
-          foregroundStyle(colors.TEXT),
-          multilineTextAlignment("center"),
-          submitLabel("done"),
-          tint(colors.ACCENT),
-          frame({ maxWidth: Number.POSITIVE_INFINITY }),
-          accessibilityLabel(WORDS.NAME_LABEL),
-          accessibilityIdentifier(TEST_ID.NAME_FIELD),
-        ]}
-      />
-      {showClear ? (
-        <SwiftUIButton
-          onPress={clear}
-          modifiers={[
-            buttonStyle("plain"),
-            accessibilityLabel(WORDS.CLEAR_NAME),
-            accessibilityIdentifier(TEST_ID.NAME_CLEAR),
-          ]}
-        >
-          <Image {...glyphImage(GLYPH.CLEAR_FIELD)} size={clearSide} color={colors.TEXT_MUTED} />
-        </SwiftUIButton>
-      ) : (
-        <Spacer modifiers={[frame({ width: clearSide, height: clearSide })]} />
-      )}
-    </HStack>
-  );
-}
-
-function HeroCard({
-  face,
-  initialName,
-  draftName,
-  onDraftName,
-}: {
-  readonly face: ManagerFace;
-  readonly initialName: string | undefined;
-  readonly draftName: string;
-  readonly onDraftName: (next: string) => void;
-}) {
+function HeroCard({ face }: { readonly face: ManagerFace }) {
   const colors = useColors();
 
   return (
@@ -367,9 +278,6 @@ function HeroCard({
       ]}
     >
       <HeroPreview face={face} />
-      {initialName === undefined ? null : (
-        <NameEditor initialName={initialName} draftName={draftName} onDraftName={onDraftName} />
-      )}
     </VStack>
   );
 }
@@ -581,22 +489,98 @@ function FaceChoiceGraphic({
   );
 }
 
+function FaceChoiceMark({
+  cell,
+  side,
+  dark,
+  ring,
+  text,
+}: {
+  readonly cell: FaceCell;
+  readonly side: number;
+  readonly dark: boolean;
+  readonly ring: string;
+  readonly text: string;
+}) {
+  const ringed = side + RINGED_ROOM;
+
+  return (
+    <ZStack
+      modifiers={[
+        frame({ width: ringed, height: ringed }),
+        strokeBorder({
+          content: cell.picked ? ring : CLEAR,
+          // oxlint-disable-next-line anti-slop/no-shape-in-symbol-names -- @expo/ui names this parameter `shape`.
+          shape: "circle",
+          style: { lineWidth: RING_WIDTH },
+        }),
+      ]}
+    >
+      <FaceChoiceGraphic cell={cell} side={side} dark={dark} text={text} />
+    </ZStack>
+  );
+}
+
+function SkinToneChoices({
+  cell,
+  onChoose,
+}: {
+  readonly cell: FaceCell;
+  readonly onChoose: (variant: EmojiVariant) => void;
+}) {
+  const colors = useColors();
+  const dark = useColorScheme() === "dark";
+  const side = useScaledSize(CHOICE_SIDE);
+
+  return (
+    <HStack spacing={0} modifiers={[padding({ all: SPACE.S2 })]}>
+      {cell.variants?.map((one) => {
+        const picked = one.emoji === cell.face.emoji;
+
+        return (
+          <SwiftUIButton
+            key={one.emoji}
+            onPress={() => onChoose(one)}
+            modifiers={[
+              buttonStyle("plain"),
+              accessibilityLabel(one.name),
+              ...(picked ? [accessibilityAddTraits(["isSelected"])] : []),
+            ]}
+          >
+            <FaceChoiceMark
+              cell={{ ...cell, face: withFaceEmoji(cell.face, one.emoji), disc: false, picked }}
+              side={side}
+              dark={dark}
+              ring={colors.ACCENT}
+              text={colors.TEXT}
+            />
+          </SwiftUIButton>
+        );
+      })}
+    </HStack>
+  );
+}
+
 const FaceChoiceCell = memo(function FaceChoiceCell({
   cell,
   onSelect,
 }: {
   readonly cell: FaceCell;
-  readonly onSelect: (cell: FaceCell) => void;
+  readonly onSelect: (face: ManagerFace, tone?: EmojiToneKept) => void;
 }) {
   const colors = useColors();
   const dark = useColorScheme() === "dark";
   const side = useScaledSize(CHOICE_SIDE);
-  const ringed = side + RINGED_ROOM;
   const label = cell.picked ? managerFaceName(cell.face) : cell.label;
+  const [choosing, setChoosing] = useState(false);
+  const toned = cell.variants !== undefined && cell.variants.length > 0;
 
-  return (
+  const button = (
     <SwiftUIButton
-      onPress={() => onSelect(cell)}
+      onPress={() => {
+        if (toned) setChoosing(true);
+        else onSelect(cell.face);
+      }}
       modifiers={[
         buttonStyle("plain"),
         frame({ maxWidth: Number.POSITIVE_INFINITY }),
@@ -604,20 +588,27 @@ const FaceChoiceCell = memo(function FaceChoiceCell({
         ...(cell.picked ? [accessibilityAddTraits(["isSelected"])] : []),
       ]}
     >
-      <ZStack
-        modifiers={[
-          frame({ width: ringed, height: ringed }),
-          strokeBorder({
-            content: cell.picked ? colors.ACCENT : CLEAR,
-            // oxlint-disable-next-line anti-slop/no-shape-in-symbol-names -- @expo/ui names this parameter `shape`.
-            shape: "circle",
-            style: { lineWidth: RING_WIDTH },
-          }),
-        ]}
-      >
-        <FaceChoiceGraphic cell={cell} side={side} dark={dark} text={colors.TEXT} />
-      </ZStack>
+      <FaceChoiceMark cell={cell} side={side} dark={dark} ring={colors.ACCENT} text={colors.TEXT} />
     </SwiftUIButton>
+  );
+
+  if (!toned) return button;
+
+  return (
+    <Popover isPresented={choosing} onIsPresentedChange={setChoosing}>
+      <Popover.Trigger>{button}</Popover.Trigger>
+      <Popover.Content>
+        {choosing ? (
+          <SkinToneChoices
+            cell={cell}
+            onChoose={({ emoji, tone }) => {
+              setChoosing(false);
+              onSelect(withFaceEmoji(cell.face, emoji), { emoji: cell.key, tone });
+            }}
+          />
+        ) : null}
+      </Popover.Content>
+    </Popover>
   );
 });
 
@@ -628,7 +619,7 @@ function GridRowItem({
 }: {
   readonly row: GridRow;
   readonly columns: number;
-  readonly onSelect: (cell: FaceCell) => void;
+  readonly onSelect: (face: ManagerFace, tone?: EmojiToneKept) => void;
 }) {
   if (row.kind === GRID_ROW.NAME) return <GridGroupHeading top={SPACE.S3} name={row.name} />;
 
@@ -688,7 +679,6 @@ function TabSwitcher({
 
 export type ManagerFaceDraft = {
   readonly title: string;
-  readonly canSave: boolean;
   readonly save: () => void;
   readonly dismiss: () => void;
   readonly body: ReactNode;
@@ -696,12 +686,11 @@ export type ManagerFaceDraft = {
 
 export function useManagerFaceDraft({
   face,
-  name,
   recent,
+  toneMemory,
   presented,
   onDismiss,
   onPick,
-  onRename,
 }: ManagerFaceSheetProps): ManagerFaceDraft {
   const colors = useColors();
   const [query, setQuery] = useState("");
@@ -713,11 +702,6 @@ export function useManagerFaceDraft({
     face === undefined ? undefined : openingFace(face),
   );
 
-  const [baselineName, setBaselineName] = useState<string | undefined>(() =>
-    onRename !== undefined && name !== undefined ? name : undefined,
-  );
-
-  const [draftName, setDraftName] = useState(name ?? "");
   const [session, setSession] = useState(0);
   const [shown, setShown] = useState(presented);
 
@@ -730,15 +714,15 @@ export function useManagerFaceDraft({
       setColor(openingColor(face));
       setDraftFace(openingFace(face));
       setBaselineFace(face === undefined ? undefined : openingFace(face));
-      setBaselineName(onRename !== undefined && name !== undefined ? name : undefined);
-      setDraftName(name ?? "");
       setSession((count) => count + 1);
     }
   }
 
-  const editingName = baselineName !== undefined;
   const searching = query.trim() !== "";
   const emoji = useEmoji(presented && (searching || tab === FACE_TAB.EMOJI));
+
+  const tones = useMemo(() => emojiToneOf(toneMemory.kept), [toneMemory.kept]);
+  const { keep: keepTone } = toneMemory;
 
   const groups = useMemo(
     () =>
@@ -750,8 +734,9 @@ export function useManagerFaceDraft({
         standing: draftFace,
         glyphs: readGlyphs(),
         emoji,
+        tones,
       }),
-    [tab, query, color, recent, draftFace, emoji],
+    [tab, query, color, recent, draftFace, emoji, tones],
   );
 
   const rowSide = useScaledSize(CHOICE_SIDE) + RINGED_ROOM;
@@ -759,23 +744,21 @@ export function useManagerFaceDraft({
   const rows = useMemo(() => gridRows(groups, columns), [groups, columns]);
   const waiting = emoji === undefined && (searching || tab === FACE_TAB.EMOJI);
 
-  const commit = faceCommitPlan({
-    initialFace: baselineFace,
-    draftFace,
-    initialName: baselineName,
-    draftName,
-  });
-
   const handleChooseColor = useCallback((nextColor: ManagerFaceColor) => {
     setColor(nextColor);
     setDraftFace((current) => withFaceColor(current, nextColor));
   }, []);
 
-  const handleSelectCell = useCallback((cell: FaceCell) => {
-    buzz(BUZZ.SELECTION);
-    setDraftFace(cell.face);
-    setColor(openingColor(cell.face));
-  }, []);
+  const handleSelectCell = useCallback(
+    (picked: ManagerFace, tone?: EmojiToneKept) => {
+      buzz(BUZZ.SELECTION);
+      setDraftFace(picked);
+      setColor(openingColor(picked));
+
+      if (tone !== undefined) keepTone(tone);
+    },
+    [keepTone],
+  );
 
   const drawRow = useCallback(
     ({ item }: { readonly item: GridRow }) => (
@@ -790,20 +773,18 @@ export function useManagerFaceDraft({
   };
 
   const save = () => {
-    if (!commit.canSave) return;
-
     buzz(BUZZ.SELECTION);
 
-    if (commit.faceToSave !== undefined) onPick(commit.faceToSave);
+    const picked = faceToSave(baselineFace, draftFace);
 
-    if (commit.nameToSave !== undefined && onRename !== undefined) onRename(commit.nameToSave);
+    if (picked !== undefined) onPick(picked);
 
     dismiss();
   };
 
   const iconPalette = searching ? draftFace.glyph !== undefined : tab === FACE_TAB.ICONS;
 
-  const title = editingName ? WORDS.EDIT_TITLE : WORDS.FACE_TITLE;
+  const title = WORDS.FACE_TITLE;
 
   const body = (
     <Scroll
@@ -822,13 +803,7 @@ export function useManagerFaceDraft({
           frame({ maxWidth: Number.POSITIVE_INFINITY }),
         ]}
       >
-        <HeroCard
-          key={session}
-          face={draftFace}
-          initialName={baselineName}
-          draftName={draftName}
-          onDraftName={setDraftName}
-        />
+        <HeroCard face={draftFace} />
         <ColorSwatchCard chosen={color} iconPalette={iconPalette} onChoose={handleChooseColor} />
         <VStack
           alignment="leading"
@@ -870,7 +845,7 @@ export function useManagerFaceDraft({
     </Scroll>
   );
 
-  return { title, canSave: commit.canSave, save, dismiss, body };
+  return { title, save, dismiss, body };
 }
 
 function ManagerFacePage(props: ManagerFaceSheetProps) {
@@ -901,7 +876,6 @@ function ManagerFacePage(props: ManagerFaceSheetProps) {
               modifiers={[
                 buttonStyle("glassProminent"),
                 tint(colors.ACCENT),
-                disabled(!draft.canSave),
                 accessibilityLabel(WORDS.DONE),
                 accessibilityIdentifier(TEST_ID.SAVE),
               ]}

@@ -1,4 +1,3 @@
-import { sameRepository } from "@repo/wire";
 import { GITHUB_ACCESS, type GitHubRepository } from "@repo/wire/github";
 import { githubRepositoryFullNameSchema } from "./link-grammar.js";
 
@@ -30,10 +29,6 @@ export {
 } from "@repo/wire/github";
 
 export { githubRepositoryFullNameSchema };
-
-export function sameTreeRepository(one: string | null, other: string | null): boolean {
-  return (one === null && other === null) || sameRepository(one, other);
-}
 
 export const GITHUB_READER = {
   [GITHUB_ACCESS.APP]: "`gh`",

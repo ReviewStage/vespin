@@ -83,14 +83,12 @@ export {
   inboxTakeBackRequestSchema,
   inboxTakenBackSchema,
   KNOWN_OPTION_MEDIA,
-  RECOMMENDED_FIELDS,
   SETUP_CARD,
   SETUP_FIELDS,
   SETUP_WORDS,
   type SetupCard,
   type SetupDestination,
   setupChangeSchema,
-  WEB_ADDRESS,
 } from "./inbox-wire.js";
 
 export { inboxOperations } from "./operations.js";

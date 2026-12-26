@@ -51,7 +51,6 @@ export const TASK_ROW_CELL = {
   PRIORITY: TASK_PROPERTY.PRIORITY,
   KEY: TASK_PROPERTY.KEY,
   STATUS: TASK_PROPERTY.STATUS,
-  REPOSITORY: TASK_PROPERTY.REPOSITORY,
   WAITING: TASK_PROPERTY.WAITING,
   SUB_TASKS: LIST_COLUMN.SUB_TASKS,
   PULL_REQUESTS: "pullRequests",
@@ -86,7 +85,6 @@ const LEADING = [
 type LeadingCell = (typeof LEADING)[number];
 
 const TRAILING: readonly TaskRowCell[] = [
-  TASK_ROW_CELL.REPOSITORY,
   TASK_ROW_CELL.WAITING,
   TASK_ROW_CELL.SUB_TASKS,
   TASK_ROW_CELL.PULL_REQUESTS,
@@ -155,7 +153,6 @@ const CELL_PRESS = {
   [TASK_ROW_CELL.PRIORITY]: "pointer-events-auto relative z-1",
   [TASK_ROW_CELL.KEY]: "pointer-events-none",
   [TASK_ROW_CELL.STATUS]: `pointer-events-auto relative z-1 ${STATUS_NEST}`,
-  [TASK_ROW_CELL.REPOSITORY]: "pointer-events-none",
   [TASK_ROW_CELL.WAITING]: "pointer-events-none",
   [TASK_ROW_CELL.SUB_TASKS]: "pointer-events-none",
   [TASK_ROW_CELL.PULL_REQUESTS]: OVER_ITS_CONTROLS,
@@ -179,8 +176,6 @@ const COLUMN_ORDER = {
 const AFTER = "ui-task-row-after";
 
 const TRAIL_PART = "ui-task-row-part flex min-w-0 items-center gap-icon-gap-compact empty:hidden";
-
-const REPOSITORY_MOST: CSSProperties = { maxWidth: "22ch" };
 
 const MORE = "ui-task-row-more z-1 flex items-center";
 
@@ -346,12 +341,7 @@ function RowCells({
             {drawn
               .filter((cell) => TRAILING.includes(cell))
               .map((cell) => (
-                <span
-                  key={cell}
-                  className={`${TRAIL_PART} ${CELL_PRESS[cell]}`}
-                  style={cell === TASK_ROW_CELL.REPOSITORY ? REPOSITORY_MOST : undefined}
-                  data-cell={cell}
-                >
+                <span key={cell} className={`${TRAIL_PART} ${CELL_PRESS[cell]}`} data-cell={cell}>
                   {content[cell]}
                 </span>
               ))}

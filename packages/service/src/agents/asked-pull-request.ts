@@ -1,4 +1,8 @@
-import { type Agent, forgetAgentPublishedRead } from "@repo/database/models/agent-store";
+import {
+  type Agent,
+  forgetAgentPublishedRead,
+  type WithHomeRepository,
+} from "@repo/database/models/agent-store";
 import { agentAtWork } from "@repo/features/agent-status";
 import type { AgentAuthor, AgentPullRequest } from "@repo/features/agent-wire";
 import { githubPullRequestNumberSchema } from "@repo/features/github-repositories-wire";
@@ -20,6 +24,14 @@ export interface PullRequestSubject {
   readonly organizationId: string;
   readonly repository: string;
   readonly author: AgentAuthor | null;
+}
+
+export function homeSubjectOf(agent: WithHomeRepository<Agent>): PullRequestSubject {
+  return {
+    organizationId: agent.organizationId,
+    repository: agent.homeRepository,
+    author: agent.author,
+  };
 }
 
 type GitHubAskFailure = GitHubWorkspaceReadFailure | { readonly _tag: "RepositoryNotReachable" };

@@ -41,7 +41,6 @@ import {
   SettingsSectionsSkeleton,
   Tooltip,
   TrashIcon,
-  useConfirmDialog,
 } from "@repo/ui";
 import { GLYPH } from "@repo/ui/icons";
 import { ReplayPrivate } from "@repo/ui/session-replay-marks";
@@ -49,12 +48,10 @@ import { ACTION_RESULT_STATUS, type ActionResult } from "@repo/wire";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { useCallback, useState } from "react";
 import { actMutation } from "../act-mutations.js";
-import { useConfirmAct } from "../confirm-act.js";
-import { confirmFailure } from "../failure-report.js";
+import { ANSWER_ACCEPTED, useConfirmAtOnce } from "../confirm-act.js";
 import { installedSkillsQuery, useLiveRead, workspaceMembersQuery } from "../live-reads.js";
 import { SkillCard, SkillMark } from "../tasks/skill-ref.js";
 import { useDrawnThroughExit } from "../use-held-through-exit.js";
-import { useRefusalToast } from "./instant-writes.js";
 import { ReadFailed } from "./marks.js";
 import { MenuRow } from "./menu-row.js";
 import { useWithPendingSkills } from "./pending-skills.js";
@@ -80,8 +77,6 @@ const SKILLS_SKELETON: readonly SettingsSectionSkeletonLayout[] = [
   SKILL_GROUP_SKELETON,
   SKILL_GROUP_SKELETON,
 ];
-
-const ACCEPTED: ActionResult = { status: ACTION_RESULT_STATUS.ACCEPTED };
 
 function rejected(reason: string): ActionResult {
   return { status: ACTION_RESULT_STATUS.REJECTED, reason };
@@ -134,24 +129,18 @@ function SkillRowView({
   const edited = useDrawnThroughExit(editing);
 
   const removeAnswered = (answer: NonNullable<typeof removing.data>): ActionResult =>
-    "failure" in answer ? rejected(failureLine(answer)) : ACCEPTED;
+    "failure" in answer ? rejected(failureLine(answer)) : ANSWER_ACCEPTED;
 
-  const removeRefusalToast = useRefusalToast(FAILURE_SURFACE.SKILL_REMOVE);
-
-  const removalAct = useConfirmAct(
-    removing,
+  const removal = useConfirmAtOnce(
     {
       send: () => sendInstalledSkillsRemove({ skillId: skill.id }),
-      answered: removeAnswered,
       failed: () => rejected(UNANSWERED_LINE),
     },
     {
-      answered: (sent) => (sent === undefined ? ACCEPTED : removeAnswered(sent)),
-      said: removeRefusalToast,
+      surface: FAILURE_SURFACE.SKILL_REMOVE,
+      answered: (sent) => (sent === undefined ? ANSWER_ACCEPTED : removeAnswered(sent)),
     },
   );
-
-  const removal = useConfirmDialog(removalAct, confirmFailure(FAILURE_SURFACE.SKILL_REMOVE));
 
   const press = {
     [SKILL_ACTION.VIEW]: () => setViewing(true),

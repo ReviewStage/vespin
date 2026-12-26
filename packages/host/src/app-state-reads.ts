@@ -20,7 +20,7 @@ import type { IntegrationStatusesAnswer } from "@repo/features/integration-live"
 import { LIVE_READ } from "@repo/features/live-wire";
 import { chatAsksByMessage } from "@repo/features/manager-chat-ask";
 import type { ManagerChatLiveMessage } from "@repo/features/manager-chat-live";
-import { chatMessageOfRow } from "@repo/features/messages-live";
+import { chatMessageOfRow, MESSAGES_PAGE } from "@repo/features/messages-live";
 import { agentName } from "@repo/features/model-label";
 import type { ModelChoice, ModelsAnswer } from "@repo/features/models-wire";
 import { PRODUCT_NAME } from "@repo/features/product-name";
@@ -496,8 +496,7 @@ export function shareAppState<T>(held: T, next: T, depth = 0): T {
   const before = held as ReadonlyRecord<string, unknown>;
   // SAFETY: both are plain arrays or plain objects, each read by its own keys.
   const after = next as ReadonlyRecord<string, unknown>;
-  // SAFETY: where `array` holds, both are plain arrays.
-  const heldSize = array ? (held as readonly unknown[]).length : Object.keys(before).length;
+  const heldSize = array ? held.length : Object.keys(before).length;
   const nextKeys = array ? undefined : Object.keys(after);
   // SAFETY: `nextKeys` is absent only where `array` holds, so `next` is a plain array.
   const nextSize = nextKeys?.length ?? (next as readonly unknown[]).length;
@@ -524,8 +523,7 @@ export function shareAppState<T>(held: T, next: T, depth = 0): T {
     const unplaced = heldItem !== nextItem && array && id === undefined && isObject(nextItem);
 
     if (unplaced) {
-      // SAFETY: `unplaced` holds only where `array` does, so `held` is a plain array.
-      members ??= new Set(held as readonly unknown[]);
+      members ??= new Set(held);
     }
 
     const known = heldItem === nextItem || (unplaced && members?.has(nextItem) === true);
@@ -543,8 +541,7 @@ export function shareAppState<T>(held: T, next: T, depth = 0): T {
   }
 
   if (keptHeld === heldSize && nextSize === heldSize) {
-    // SAFETY: every part of `held` was kept as the same part of `next`, and they are as many, so `held` is `next` in another node.
-    return held as T;
+    return held;
   }
 
   if (keptNext === nextSize) return next;
@@ -1074,6 +1071,81 @@ export function selectPoolThread(
   root: string,
 ): (state: AppStateSnapshot) => AppHostRead<readonly PoolRow[]> | undefined {
   return (state) => state[LIVE_READ.POOL_THREAD][agentId]?.[root];
+}
+
+export interface MessageSliceOf {
+  readonly agentId: string;
+  readonly root?: string | undefined;
+}
+
+interface MessageSliceRows {
+  readonly items: readonly PooledMessage[];
+  readonly asks: readonly PooledMessage[];
+  readonly hasOlder: boolean;
+  readonly before?: number;
+}
+
+export interface MessageSlice extends MessageSliceRows {
+  readonly backfilling: boolean;
+  readonly synced: boolean;
+  readonly failed: boolean;
+}
+
+const NO_SLICE_ROWS: MessageSliceRows = { items: [], asks: [], hasOlder: false };
+
+function messageSliceRows(
+  { agentId, root }: MessageSliceOf,
+  limit: number,
+  rows: readonly PooledMessage[] | undefined,
+): MessageSliceRows {
+  if (rows === undefined) return NO_SLICE_ROWS;
+  const own = rows.filter((row) => row.agentId === agentId);
+  const said = own.filter((row) => row.chatId !== root);
+  const rootRow = root === undefined ? undefined : own.find((row) => row.chatId === root);
+  const shown = said.slice(0, limit);
+  const oldest = shown.at(-1);
+  const held = said.filter((row) => row.seq !== UNSEQUENCED).length;
+
+  const more = root === undefined ? held > MESSAGES_PAGE : (rootRow?.thread?.count ?? 0) > held;
+
+  const hasOlder = said.length > limit || more;
+
+  return {
+    items: rootRow === undefined ? shown : [...shown, rootRow],
+    asks: rows.filter((row) => row.agentId !== agentId),
+    hasOlder,
+    ...(hasOlder && oldest !== undefined && oldest.seq !== UNSEQUENCED
+      ? { before: oldest.seq }
+      : undefined),
+  };
+}
+
+export function selectMessageSlice(
+  of: MessageSliceOf,
+  limit: number = MESSAGES_PAGE,
+): (state: AppState) => MessageSlice {
+  const { agentId, root } = of;
+
+  const read = (state: AppState) =>
+    root === undefined
+      ? state[LIVE_READ.POOL_ROWS][POOL_KIND.MESSAGE]?.[POOL_INDEX.CHAT]?.[agentId]
+      : state[LIVE_READ.POOL_THREAD][agentId]?.[root];
+
+  const rowsOf = memoizedSelect(
+    // SAFETY: the host lays message rows at a chat's place in the pool's slice (`heldPoolRows`) and at a thread's place in the threads' slice (`heldPoolThreads`).
+    (state: AppState) => [read(state)?.rows as readonly PooledMessage[] | undefined],
+    (rows) => messageSliceRows(of, limit, rows),
+  );
+
+  return memoizedSelect(
+    (state: AppState) => {
+      const held = read(state);
+      const failed = held?.failed === true;
+
+      return [rowsOf(state), failed, !failed && held?.rows !== undefined && held.kept !== true];
+    },
+    (rows, failed, synced) => ({ ...rows, backfilling: !synced && !failed, synced, failed }),
+  );
 }
 
 export function selectModels(

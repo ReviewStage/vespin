@@ -41,13 +41,14 @@ import {
 } from "../shortcut-target.js";
 import { useSteadyDoor } from "../steady-door.js";
 import { useTaskListCollections, useTaskListRow } from "../task-list-collections.js";
+import type { RunSubmenu } from "../tasks/run-actions-button.js";
 import type { HeldAction } from "../tasks/terminal-held.js";
 import type { TerminalKind } from "../tasks/terminal-session.js";
 import type { AgentsControl } from "../tasks/use-agents.js";
 import type { SidePanelControl } from "../tasks/use-side-panel.js";
 import { useOpenLocalTab, useShowShellTab } from "../tasks/use-terminal-session.js";
 import { selectCapability, useAppStateSlice } from "../use-app-state.js";
-import { type MenuAction, type MenuEntry, type MenuSubmenu, rowMenuGroups } from "./action-menu.js";
+import { type MenuAction, type MenuEntry, rowMenuGroups } from "./action-menu.js";
 import { useAgentArchive, useAgentUnarchive } from "./agent-archive.js";
 import { useAgentDelete } from "./agent-delete.js";
 import { RecentManagerFaceMenuPanel } from "./manager-face-recent.js";
@@ -80,7 +81,7 @@ export interface AgentMenuDoors {
   onOpenTerminal?: (() => void) | undefined;
   onOpenLocal?: (() => void) | undefined;
   onOpenBrowser?: (() => void) | undefined;
-  run?: MenuSubmenu | undefined;
+  run?: RunSubmenu | undefined;
   onOpenInTask?: (() => void) | undefined;
   onOpenInSlack?: (() => void) | undefined;
   archive?: MenuAction | undefined;
@@ -250,7 +251,7 @@ export interface AgentActions {
   readonly doors: AgentDoors;
   readonly subject: ShortcutSubject;
   readonly openInTab: (() => void) | undefined;
-  readonly rename: InlineRename | undefined;
+  readonly rename: InlineRename;
   readonly face: AgentFaceEdit | undefined;
   readonly dialog: React.JSX.Element;
 }
@@ -319,7 +320,7 @@ export function useAgentActions(
     readonly shown: boolean;
     readonly terminals: Pick<AgentTerminalDoors, "onOpenLocal">;
     readonly onOpenBrowser?: ((agentId: string) => void) | undefined;
-    readonly run?: MenuSubmenu | undefined;
+    readonly run?: RunSubmenu | undefined;
     readonly onDeleted?: (() => void) | undefined;
     readonly faceIn?: FaceIn | undefined;
   },
@@ -339,7 +340,6 @@ export function useAgentActions(
   const deletion = useAgentDelete(agent, agents, { shown, onDeleted });
   const manager = agent.kind === AGENT_KIND.MANAGER;
   const lasting = isChiefOfStaff(agent);
-  const renamable = !lasting;
   const deleting = lasting ? undefined : deletion.action;
 
   const archiving = lasting
@@ -351,7 +351,7 @@ export function useAgentActions(
   const settings = useManagerSettingsDialog(
     agent,
     agents,
-    { renamable, archive: archiving, archiving: archive.reading, deletion: deleting },
+    { archive: archiving, archiving: archive.reading, deletion: deleting },
     shown,
   );
 
@@ -366,6 +366,7 @@ export function useAgentActions(
   const listed = useTaskListRow(useTaskListCollections().agents, agent.id);
   const named = useAppStateSlice(selectCapability(HOST_CAPABILITY.REPOSITORY_FOLDERS)) === true;
   const repository = named ? listed?.repository : undefined;
+  const cwd = named ? listed?.cwd : undefined;
   const onThisMac = thisMac?.deviceId !== undefined && agent.mac?.deviceId === thisMac.deviceId;
 
   const terminal =
@@ -374,6 +375,7 @@ export function useAgentActions(
           openMacTerminal({
             agentId: agent.id,
             ...(repository != null && { repository }),
+            ...(cwd !== undefined && { cwd }),
           })
       : undefined;
 
@@ -402,7 +404,7 @@ export function useAgentActions(
     },
   };
 
-  const editsFace = manager && renamable && faceIn === FACE_IN.EDITOR;
+  const editsFace = manager && faceIn === FACE_IN.EDITOR;
 
   const face: AgentFaceEdit | undefined = editsFace
     ? {
@@ -421,7 +423,7 @@ export function useAgentActions(
   return {
     doors: {
       onCopy: copied(read),
-      onRename: renamable ? renamed.begin : undefined,
+      onRename: renamed.begin,
       changeFace: !manager
         ? undefined
         : editsFace
@@ -465,7 +467,7 @@ export function useAgentActions(
     },
     subject,
     openInTab,
-    rename: renamable ? renamed : undefined,
+    rename: renamed,
     face,
     dialog: (
       <>

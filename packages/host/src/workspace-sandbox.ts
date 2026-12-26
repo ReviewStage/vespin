@@ -1,6 +1,6 @@
 import { WORKSPACE_CALL_FAILURE } from "@repo/features";
 import type { FailureFacts } from "@repo/features/failure-facts";
-import { type LIVE_READ, LIVE_SIGNED_OUT } from "@repo/features/live-wire";
+import type { LIVE_READ } from "@repo/features/live-wire";
 import {
   WORKSPACE_SANDBOX_MOVED_READ,
   type WorkspaceSandboxMoved,
@@ -15,8 +15,7 @@ import { type AppSandboxSetups, type AppSandboxSizes, NO_KEYS_HELD } from "./app
 import { besidePoolByKey } from "./fetch-beside.js";
 import { type HeldFetch, heldFetch, unfetched } from "./held-fetch.js";
 import type { HeldKeeping } from "./held-kept.js";
-import type { LiveFailure } from "./live-follow.js";
-import { pushedFailure, pushLive } from "./live-push.js";
+import { accountSeal, pushLive } from "./live-push.js";
 import {
   type InstallScriptPut,
   type RepositorySetupPut,
@@ -195,17 +194,12 @@ export function workspaceSandbox(
       Option.getOrElse(MutableHashMap.get(holders, workspaceId), () => 0);
 
     const followMoved = (workspaceId: string): Effect.Effect<void> => {
-      const userId = accountId();
-      const stands = () => gate() && accountId() === userId;
       let last: WorkspaceSandboxMoved | undefined;
 
       return pushLive({
-        seal: (poll, after): Effect.Effect<WorkspaceSandboxMovedLiveAnswer | LiveFailure> =>
-          gate() && userId !== undefined
-            ? Effect.map(calls.moved(workspaceId, userId, poll, after), (sealed) =>
-                "failure" in sealed ? pushedFailure(sealed, stands()) : sealed,
-              )
-            : Effect.succeed({ ...LIVE_SIGNED_OUT, gone: true }),
+        seal: accountSeal({ accountId, gate }, (userId, poll, after) =>
+          calls.moved(workspaceId, userId, poll, after),
+        ),
         rows: WORKSPACE_SANDBOX_MOVED_READ.rows,
         decode: workspaceSandboxMovedOfLive,
         publish: (now) =>

@@ -23,7 +23,7 @@ export const GATEWAY_METHOD = {
 
 export type GatewayMethod = (typeof GATEWAY_METHOD)[keyof typeof GATEWAY_METHOD];
 
-export const GATEWAY_ERROR = {
+const GATEWAY_ERROR = {
   UNKNOWN_METHOD: "unknown_method",
   INVALID_PARAMS: "invalid_params",
   REFUSED: "refused",

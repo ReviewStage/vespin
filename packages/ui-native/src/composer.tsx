@@ -58,6 +58,7 @@ import {
   BAR_MARGIN,
   BAR_ROW_SPACING,
   BarHead,
+  DECK_BAR_MARGIN,
   GlassBar,
   useKeyboardHeight,
 } from "./glass-bar.js";
@@ -1175,11 +1176,27 @@ export function Composer(props: ComposerProps) {
 export function ComposerFoot(props: ComposerProps) {
   const above = useDockAbove(props.above);
 
-  return <GlassComposer props={props} above={above} margin />;
+  return (
+    <GlassComposer
+      props={props}
+      above={above}
+      margin={{ horizontal: BAR_MARGIN, bottom: SPACE.S2 }}
+    />
+  );
+}
+
+export function ComposerInDeck(props: ComposerProps) {
+  return (
+    <GlassComposer
+      props={props}
+      above={props.above}
+      margin={{ horizontal: DECK_BAR_MARGIN, bottom: DECK_BAR_MARGIN }}
+    />
+  );
 }
 
 export function ComposerInCard(props: ComposerProps) {
-  return <GlassComposer props={props} above={props.above} margin={false} />;
+  return <GlassComposer props={props} above={props.above} margin={undefined} />;
 }
 
 function GlassComposer({
@@ -1189,7 +1206,7 @@ function GlassComposer({
 }: {
   readonly props: ComposerProps;
   readonly above: ReactNode | undefined;
-  readonly margin: boolean;
+  readonly margin: { readonly horizontal: number; readonly bottom: number } | undefined;
 }) {
   const { onDropPictures } = props;
   const parts = useComposerParts(props);
@@ -1205,7 +1222,7 @@ function GlassComposer({
     padding({ all: BAR_EDGE }),
     ...BAR_GLASS,
     ...motion,
-    ...(margin ? [padding({ horizontal: BAR_MARGIN, bottom: SPACE.S2 })] : []),
+    ...(margin === undefined ? [] : [padding(margin)]),
     ...(onDropPictures === undefined ? [] : [dropPictures(onDropPictures)]),
     ...swap,
   ];
@@ -1216,7 +1233,7 @@ function GlassComposer({
       <VStack alignment="leading" spacing={SPACE.S2} modifiers={glass}>
         {props.head === undefined ? null : (
           <HostedRoomInset inset={BAR_EDGE * 2}>
-            <BarHead inPlace={margin}>{props.head}</BarHead>
+            <BarHead inPlace={margin !== undefined}>{props.head}</BarHead>
           </HostedRoomInset>
         )}
         {dictating ? (

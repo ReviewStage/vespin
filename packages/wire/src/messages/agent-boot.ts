@@ -33,6 +33,7 @@ export type BootFailure = (typeof BOOT_FAILURE)[keyof typeof BOOT_FAILURE];
 
 export const BOOT_STEP = {
   SANDBOX: "sandbox",
+  SANDBOX_LIMIT: "sandbox-limit",
   IMAGE: "image",
   REPOSITORY: "repository",
   AGENT: "agent",

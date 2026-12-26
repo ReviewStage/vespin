@@ -10,12 +10,8 @@ import {
   readMediaCommentThreads,
 } from "@repo/database/models/media-comments";
 import { hostedOperations } from "@repo/features/contract";
-import {
-  DESCRIPTION_COMMENT_ACTION,
-  DESCRIPTION_COMMENT_ACTOR,
-} from "@repo/features/description-comment-wire";
+import { DESCRIPTION_COMMENT_ACTOR } from "@repo/features/description-comment-wire";
 import { Effect, Option } from "effect";
-import { HOSTED_HTTP_STATUS } from "../http/http.js";
 import {
   HOSTED_REFUSAL,
   hostedStoreOrUnavailable,
@@ -25,13 +21,7 @@ import {
 import { accountMiddleware, hosted } from "../orpc/base.js";
 import { handle } from "../orpc/handle.js";
 import { actOnCommentThread, startMediaCommentThread } from "./description-comment-writes.js";
-import {
-  commentAnswer,
-  outcomeAnswer,
-  reviewable,
-  reviewOf,
-  withTxid,
-} from "./description-comments-procedures.js";
+import { actedAnswer, startedAnswer } from "./description-comments-procedures.js";
 
 export interface MediaCommentsProcedureSeams {
   resolveUserId: UserIdResolver;
@@ -69,19 +59,10 @@ export function mediaCommentsProcedures(seams: MediaCommentsProcedureSeams) {
 
       const outcome = yield* hostedStoreOrUnavailable(startMediaCommentThread(writer, start));
 
-      const body = yield* commentAnswer(outcome, {
+      return yield* startedAnswer(outcome, start, {
         userId,
-        words: start.words,
-        clientKey: start.clientKey,
-        isReply: false,
-        ...reviewOf(start),
         workspaceId: picture.value.workspaceId,
       });
-
-      return {
-        status: "thread" in body ? HOSTED_HTTP_STATUS.CREATED : HOSTED_HTTP_STATUS.OK,
-        body: withTxid(body, outcome),
-      };
     }),
     versions: handle(hostedOperations["mediaComments.versions"], function* ({ input, db }) {
       const threadId = yield* pathUuid(input.thread);
@@ -120,33 +101,12 @@ export function mediaCommentsProcedures(seams: MediaCommentsProcedureSeams) {
 
       if (Option.isNone(home)) return yield* Effect.fail(HOSTED_REFUSAL.NOT_FOUND);
 
-      if (
-        action.action === DESCRIPTION_COMMENT_ACTION.REPLY &&
-        (action.held === true || action.along !== undefined)
-      ) {
-        const read = yield* hostedStoreOrUnavailable(readCommentThread(db, threadId));
-
-        if (Option.isNone(read)) return yield* Effect.fail(HOSTED_REFUSAL.NOT_FOUND);
-
-        if (!reviewable(read.value)) return yield* Effect.fail(HOSTED_REFUSAL.INVALID_REQUEST);
-      }
-
-      const outcome = yield* hostedStoreOrUnavailable(actOnCommentThread(writer, threadId, action));
-
-      if (action.action !== DESCRIPTION_COMMENT_ACTION.REPLY) {
-        return withTxid(yield* outcomeAnswer(outcome), outcome);
-      }
-
-      const body = yield* commentAnswer(outcome, {
-        userId,
-        words: action.words,
-        clientKey: action.clientKey,
-        isReply: true,
-        ...reviewOf(action),
-        workspaceId: home.value.workspaceId,
-      });
-
-      return withTxid(body, outcome);
+      return yield* actedAnswer(
+        action,
+        { userId, workspaceId: home.value.workspaceId },
+        hostedStoreOrUnavailable(readCommentThread(db, threadId)),
+        hostedStoreOrUnavailable(actOnCommentThread(writer, threadId, action)),
+      );
     }),
   });
 }

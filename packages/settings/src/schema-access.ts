@@ -251,7 +251,7 @@ export function settingLabel(field: AppSettingField): string | undefined {
   return APP_SETTING_SCHEMA[field].describe(() => undefined)?.label;
 }
 
-export function settingVisible(field: AppSettingField, view: SettingsVisibility): boolean {
+function settingVisible(field: AppSettingField, view: SettingsVisibility): boolean {
   return APP_SETTING_SCHEMA[field].visible?.(view) ?? true;
 }
 

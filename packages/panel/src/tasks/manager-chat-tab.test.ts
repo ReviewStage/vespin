@@ -30,12 +30,17 @@ import {
 } from "@repo/features/inbox-wire";
 import { LIVE_READ } from "@repo/features/live-wire";
 import { MANAGER_CHAT_AUTHOR, type ManagerChatLiveMessage } from "@repo/features/manager-chat-live";
-import { CHAT_EDIT_WORDS, CHAT_RUN_ALONE } from "@repo/features/manager-chat-view";
+import {
+  CHAT_EDIT_WORDS,
+  CHAT_RUN_ALONE,
+  CHAT_THREAD_WORDS,
+} from "@repo/features/manager-chat-view";
 import { MODEL_PROVIDER } from "@repo/features/models-wire";
 import { SYNC_FAMILY } from "@repo/features/sync-families";
 import { VERB } from "@repo/features/words";
 import { WORKSPACE_SETUP_KEY } from "@repo/features/workspace-setup-wire";
 import { ACT_KIND } from "@repo/host/acts";
+import type { AppHostRead } from "@repo/host/app-state";
 import { POOL_INDEX, POOL_KIND, type PoolKindRows, UNSEQUENCED } from "@repo/host/pool-rows";
 import { MESSAGE_ROLE, TURN_STATUS, type TurnStatus } from "@repo/wire";
 import { act, createElement, createRef, type ReactNode } from "react";
@@ -274,6 +279,51 @@ function kept(id: string, chatId: string, seq: number, fields: Partial<Message>)
   };
 }
 
+type DeviceThreads = Readonly<Record<string, AppHostRead<readonly Message[]>>>;
+
+async function threadOnDevice(chat: readonly Message[], thread: DeviceThreads) {
+  installScrollIntoView();
+  const manager: AgentSummary = { ...FAILED_BOOT, status: AGENT_STATUS.COMPLETED };
+  const gone = vi.fn();
+
+  handState(
+    { [SYNC_FAMILY.MESSAGES.switch]: true },
+    {
+      syncApplied: [SYNC_FAMILY.MESSAGES.switch],
+      [LIVE_READ.POOL_ROWS]: {
+        [POOL_KIND.MESSAGE]: { [POOL_INDEX.CHAT]: { [MANAGER]: { rows: chat } } },
+      },
+      [LIVE_READ.POOL_THREAD]: { [MANAGER]: thread },
+    },
+  );
+  pushedTranscripts(() => [
+    { messages: [], cursor: "0:0", status: AGENT_STATUS.COMPLETED, title: null },
+  ]);
+  const marked = vi.fn(() => Promise.resolve({}));
+  Object.assign(fakeActPortCalls(), { [ACT_KIND.AGENTS_MARK_READ]: marked });
+
+  const container = document.body.appendChild(document.createElement("div"));
+  const rendered = createRoot(container);
+  roots.push(rendered);
+
+  await act(async () =>
+    rendered.render(
+      withQueryClient(
+        createElement(ManagerThreadTab, {
+          agent: manager,
+          control: agentsControl({ agents: [manager] }),
+          shown: true,
+          root: "a1b2c3d4",
+          onGone: gone,
+        }),
+      ),
+    ),
+  );
+  await settle();
+
+  return { text: container.textContent ?? "", gone, marked };
+}
+
 test("a thread opened under sync-messages draws its root and replies from the device's read of that thread, though the chat's window doesn't hold its root", async () => {
   installScrollIntoView();
 
@@ -327,6 +377,61 @@ test("a thread opened under sync-messages draws its root and replies from the de
   const text = container.textContent ?? "";
   assert.ok(text.includes("Cut the release tonight?"), text);
   assert.ok(text.includes("Yes, after the last fix lands."), text);
+});
+
+test.each<{ read: string; thread: DeviceThreads }>([
+  { read: "is not read yet", thread: {} },
+  { read: "holds none of its rows yet", thread: { a1b2c3d4: { rows: [], kept: true } } },
+])(
+  "a thread whose device read $read draws the root its chat holds and says its replies are loading",
+  async ({ thread }) => {
+    const { text, gone } = await threadOnDevice(
+      [
+        kept("0b7c1f52-9e1a-4f43-a7f6-0d4c8e2a9b10", "a1b2c3d4", 1, {
+          text: "Cut the release tonight?",
+          thread: { count: 2, lastAt: null, repliers: [], asked: [] },
+        }),
+      ],
+      thread,
+    );
+
+    expect(text).toContain("Cut the release tonight?");
+    expect(text).toContain(CHAT_THREAD_WORDS.READING);
+    expect(gone).not.toHaveBeenCalled();
+  },
+);
+
+test("a thread is gone only once the service confirmed the device's empty read of it", async () => {
+  const painted = await threadOnDevice([], { a1b2c3d4: { rows: [], kept: true } });
+  expect(painted.gone).not.toHaveBeenCalled();
+  expect(painted.text).not.toContain(CHAT_THREAD_WORDS.GONE);
+
+  const confirmed = await threadOnDevice([], { a1b2c3d4: { rows: [] } });
+  expect(confirmed.gone).toHaveBeenCalled();
+});
+
+test("a thread draws the replies the device kept, and is marked read only once the service confirmed them", async () => {
+  vi.spyOn(document, "hasFocus").mockReturnValue(true);
+
+  const rows = [
+    kept("5d2e8a41-3c6b-4f0e-9a17-2b8c4d6e0f31", "e5f6a7b8", 2, {
+      text: "Yes, after the last fix lands.",
+      threadRoot: "a1b2c3d4",
+      topLevel: false,
+    }),
+    kept("0b7c1f52-9e1a-4f43-a7f6-0d4c8e2a9b10", "a1b2c3d4", 1, {
+      text: "Cut the release tonight?",
+      thread: { count: 1, lastAt: null, repliers: [], asked: [] },
+    }),
+  ];
+
+  const painted = await threadOnDevice([], { a1b2c3d4: { rows, kept: true } });
+  expect(painted.text).toContain("Yes, after the last fix lands.");
+  expect(painted.text).not.toContain(CHAT_THREAD_WORDS.READING);
+  expect(painted.marked).not.toHaveBeenCalled();
+
+  const confirmed = await threadOnDevice([], { a1b2c3d4: { rows } });
+  expect(confirmed.marked).toHaveBeenCalled();
 });
 
 test("a reply still sending in an Inbox thread card joins the reader's own reply above it, and one that failed keeps its own header", async () => {

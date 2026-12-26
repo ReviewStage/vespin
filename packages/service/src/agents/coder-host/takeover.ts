@@ -18,7 +18,7 @@ import { copySessionEntries, holdsSession } from "@repo/database/models/claude-s
 import { readForkCut, readNativeRewind } from "@repo/database/models/conversation-rewind";
 import { standsBeforeSwitch } from "@repo/database/models/message-reads";
 import { standingSessionsOf } from "@repo/database/models/recorded-session";
-import { readTaskHeader, readTaskWorkspace } from "@repo/database/models/task-store";
+import { readTaskWorkspace } from "@repo/database/models/task-store";
 import { isWorkspaceMember } from "@repo/database/models/workspace-store";
 import { storeWriter } from "@repo/database/models/writer";
 import type { StoredArchive } from "@repo/database/schemas/agent";
@@ -39,7 +39,6 @@ import {
   type AgentRunsOnRequest,
   type AgentStartFrom,
   CONTEXT_WINDOW,
-  PULL_REQUEST_STATE,
 } from "@repo/features/agent-wire";
 import type { ModelChoice } from "@repo/features/models-wire";
 import { bothInOrder } from "@repo/runtime/effect";
@@ -69,11 +68,13 @@ import type { NativeRuntime } from "./native-runtime.js";
 import { agentPublished } from "./published.js";
 import {
   type FittedReplay,
+  handedOnOf,
   lineageOf,
   replayOf,
   type SourceWork,
   type StartFrom,
   sourceTranscriptOf,
+  stillOpen,
   TAKEN_ON,
 } from "./replay.js";
 import {
@@ -119,8 +120,6 @@ interface TaskWhere {
 export interface WorkspaceWhere {
   readonly taskId: null;
   readonly workspaceId: string;
-  readonly repository: string | null;
-  readonly extraRepositories?: readonly string[] | undefined;
 }
 
 interface TakenLine {
@@ -204,11 +203,9 @@ function takeoverKindOf(from: StartFrom): ServerAgentStartKind {
     : SERVER_AGENT_START_KIND.FORK;
 }
 
-export function placeOfAgent(
-  agent: Pick<Agent, "taskId" | "organizationId" | "repository">,
-): StartWhere {
+export function placeOfAgent(agent: Pick<Agent, "taskId" | "organizationId">): StartWhere {
   return agent.taskId === null
-    ? { taskId: null, workspaceId: agent.organizationId, repository: agent.repository }
+    ? { taskId: null, workspaceId: agent.organizationId }
     : { taskId: agent.taskId };
 }
 
@@ -242,9 +239,8 @@ function forksDriveOn(place: InheritedPlace): boolean {
 
 export function whereOf(place: StartWhere): StartWhere {
   if (place.taskId !== null) return { taskId: place.taskId };
-  const { workspaceId, repository, extraRepositories } = place;
 
-  return { taskId: null, workspaceId, repository, extraRepositories };
+  return { taskId: null, workspaceId: place.workspaceId };
 }
 
 export function takeoverRules(from: StartFrom | undefined, ask: TakeoverAsk): TakeoverRules {
@@ -332,13 +328,6 @@ export const startedFromBefore = /* @__PURE__ */ Effect.fnUntraced(function* (
   return made;
 });
 
-function stillOpen(published: AgentPullRequest | null): boolean {
-  return (
-    published !== null &&
-    (published.state === PULL_REQUEST_STATE.OPEN || published.state === PULL_REQUEST_STATE.DRAFT)
-  );
-}
-
 const goesOnInPullRequest = (userId: string, source: Agent, stored: AgentPullRequest | null) =>
   source.branch === null || !stillOpen(stored)
     ? Effect.succeed(false)
@@ -357,7 +346,6 @@ const goesOnInPullRequest = (userId: string, source: Agent, stored: AgentPullReq
 const sourceWorkOf = (
   userId: string,
   source: Agent,
-  repository: string | null,
   forked: boolean,
   idempotencyKey: string,
   forksDrive: boolean,
@@ -365,6 +353,7 @@ const sourceWorkOf = (
   const missed: SourceWork = {
     on: TAKEN_ON.COPY,
     copy: { copied: false, miss: SNAPSHOT_MISS.FAILED },
+    beside: [],
   };
 
   return Effect.gen(function* () {
@@ -372,13 +361,13 @@ const sourceWorkOf = (
       return {
         on: TAKEN_ON.COPY,
         copy: { copied: false, miss: SNAPSHOT_MISS.ON_DEVICE },
+        beside: [],
       } satisfies SourceWork;
     }
 
-    const [session] =
-      forksDrive && source.repository?.toLowerCase() === repository?.toLowerCase()
-        ? yield* standingSessionsOf(source.userId, [source.conversationId])
-        : [];
+    const [session] = forksDrive
+      ? yield* standingSessionsOf(source.userId, [source.conversationId])
+      : [];
 
     const saved = session === undefined ? undefined : yield* putAwaySnapshotOf(session.sessionId);
 
@@ -391,26 +380,15 @@ const sourceWorkOf = (
       } satisfies SourceWork;
     }
 
-    const copy = yield* copySourceWork(userId, source, repository, forked, idempotencyKey);
+    const copies = yield* copySourceWork(userId, source, forked, idempotencyKey);
 
-    return { on: TAKEN_ON.COPY, copy } satisfies SourceWork;
+    return { on: TAKEN_ON.COPY, ...copies } satisfies SourceWork;
   }).pipe(
     Effect.catch((failure) =>
       Effect.as(Effect.logWarning(`the source's sandbox was not read: ${String(failure)}`), missed),
     ),
   );
 };
-
-const placeRepository = (userId: string, place: StartWhere) =>
-  Effect.gen(function* () {
-    if (place.taskId === null) return place.repository;
-
-    const task = yield* hostedStoreOrUnavailable(
-      readTaskHeader(yield* memberDb(userId), place.taskId),
-    );
-
-    return Option.isSome(task) ? task.value.repository : null;
-  });
 
 export const startFromOf = /* @__PURE__ */ Effect.fnUntraced(function* (
   userId: string,
@@ -431,10 +409,8 @@ export const startFromOf = /* @__PURE__ */ Effect.fnUntraced(function* (
     return yield* Effect.fail(HOSTED_REFUSAL.INVALID_REQUEST);
   }
 
-  const repository = yield* placeRepository(userId, place);
-
   const { lineage, carried } = yield* hostedStoreOrUnavailable(
-    lineageOf(userId, source, repository),
+    lineageOf(userId, source, source.repository),
   );
 
   const transcript = yield* sourceTranscriptOf(source, from, noteFiles);
@@ -449,7 +425,7 @@ export const startFromOf = /* @__PURE__ */ Effect.fnUntraced(function* (
   }
 
   const forksDrive = forksDriveOn(runsOn ?? inheritedPlaceOf(userId, source));
-  const work = yield* sourceWorkOf(userId, source, repository, forked, idempotencyKey, forksDrive);
+  const work = yield* sourceWorkOf(userId, source, forked, idempotencyKey, forksDrive);
   const inPullRequest = !forked && (yield* goesOnInPullRequest(userId, source, published));
 
   const extras = besideOwn(
@@ -478,6 +454,7 @@ export const startFromOf = /* @__PURE__ */ Effect.fnUntraced(function* (
       unkept: transcript.unkept,
       inPullRequest,
       extras,
+      handedOn: handedOnOf(source, work, extras),
       messageId: from.messageId,
       noted: note !== undefined,
     },

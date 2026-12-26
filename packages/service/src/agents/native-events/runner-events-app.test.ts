@@ -999,7 +999,11 @@ it.layer(SUITE)("the runner events route, on Codex", (it) => {
     WEEK: Date.UTC(2026, 11, 14, 8),
     OTHER: Date.UTC(2026, 11, 10, 1),
     GUESSED: 10 * 60 * 1000,
+    STATED: (2 * 60 * 60 + 3 * 60 + 14) * 1000,
   } as const;
+
+  const GEMINI_EXHAUSTED =
+    "⚠ Error 429, Message: You exceeded your current quota, Status: RESOURCE_EXHAUSTED";
 
   it.effect.each([
     {
@@ -1009,6 +1013,7 @@ it.layer(SUITE)("the runner events route, on Codex", (it) => {
         { usedPercent: 40, windowMins: 10_080, model: "Gemini", resetsAt: GEMINI_RESET.WEEK },
         { usedPercent: 100, windowMins: 300, model: "Claude/GPT", resetsAt: GEMINI_RESET.OTHER },
       ],
+      detail: GEMINI_EXHAUSTED,
       resetsAt: GEMINI_RESET.FIVE_HOUR,
       turn: [TURN_STATUS.PAUSED, GEMINI_RESET.FIVE_HOUR, null],
     },
@@ -1018,18 +1023,28 @@ it.layer(SUITE)("the runner events route, on Codex", (it) => {
         { usedPercent: 60, windowMins: 300, model: "Gemini", resetsAt: GEMINI_RESET.FIVE_HOUR },
         { usedPercent: 100, windowMins: 300, model: "Claude/GPT", resetsAt: GEMINI_RESET.OTHER },
       ],
+      detail: GEMINI_EXHAUSTED,
       resetsAt: GEMINI_RESET.GUESSED,
       turn: [TURN_STATUS.FAILED, null, TURN_FAILURE.PLAN_LIMIT],
     },
     {
       said: "its guess where the spent Gemini window's reset has passed",
       windows: [{ usedPercent: 100, windowMins: 300, model: "Gemini", resetsAt: 0 }],
+      detail: GEMINI_EXHAUSTED,
       resetsAt: GEMINI_RESET.GUESSED,
+      turn: [TURN_STATUS.FAILED, null, TURN_FAILURE.PLAN_LIMIT],
+    },
+    {
+      said: "the reset its individual quota's refusal states",
+      windows: [],
+      detail:
+        "⚠ Individual quota reached. Please upgrade your subscription to increase your limits. Resets in 2h3m14s.",
+      resetsAt: GEMINI_RESET.STATED,
       turn: [TURN_STATUS.FAILED, null, TURN_FAILURE.PLAN_LIMIT],
     },
   ])(
     "a Gemini plan's limit holds the plan until $said, the turn waits only on a reset agy read, and agy's read replaces the plan's bars",
-    ({ windows, resetsAt, turn }) =>
+    ({ windows, detail, resetsAt, turn }) =>
       Effect.gen(function* () {
         const post = yield* standing;
         const agent = yield* agentOn(HARNESS.GEMINI, ["Find the queue."]);
@@ -1067,8 +1082,7 @@ it.layer(SUITE)("the runner events route, on Codex", (it) => {
               {
                 type: RUNNER_EVENT.END,
                 reason: RUNNER_END.FAILED,
-                detail:
-                  "⚠ Error 429, Message: You exceeded your current quota, Status: RESOURCE_EXHAUSTED",
+                detail,
               },
             ] satisfies readonly WireValue[]
           ).map(
@@ -1602,7 +1616,7 @@ it.layer(SUITE)("the runner events route, on Codex", (it) => {
   );
 
   it.effect(
-    "a Gemini runner launched before a plan is reconnected cannot overwrite the reconnected plan's usage windows",
+    "a Gemini runner launched before a plan is reconnected cannot overwrite the reconnected plan's usage windows or offered models",
     () =>
       Effect.gen(function* () {
         const post = yield* standing;
@@ -1654,6 +1668,7 @@ it.layer(SUITE)("the runner events route, on Codex", (it) => {
                 windows: [{ usedPercent: 100, windowMins: 300, model: "Gemini" }],
                 failed: false,
               },
+              { type: GEMINI_EVENT.MODELS, models: ["gemini-4-hydrogen"] },
             ] satisfies readonly WireValue[]
           ).map(
             // SAFETY: each message above is one the Gemini runner emits, written in its JSON shape.
@@ -1667,8 +1682,8 @@ it.layer(SUITE)("the runner events route, on Codex", (it) => {
           PROVIDER_KEY_KIND.GEMINI_PLAN,
         );
 
-        expect(rows.map((row) => [row.sealedKey, row.usageWindows])).toEqual([
-          ["sealed-new-plan", null],
+        expect(rows.map((row) => [row.sealedKey, row.usageWindows, row.offeredModels])).toEqual([
+          ["sealed-new-plan", null, null],
         ]);
       }),
   );
@@ -1770,7 +1785,7 @@ it.layer(SUITE)("the runner events route, on Codex", (it) => {
       issues: 1,
     },
   ])(
-    "a launch agy $said a Gemini plan before it takes its line reads as $word and leaves the plan's status alone",
+    "a launch agy $said a Gemini plan before it takes its line reads as $word, keeps the models agy listed, and leaves the plan's status alone",
     ({ detail, failure, word, issues }) =>
       Effect.gen(function* () {
         const reported: unknown[] = [];
@@ -1797,13 +1812,18 @@ it.layer(SUITE)("the runner events route, on Codex", (it) => {
 
         yield* agentPaidBy(agent.agentId, AGENT_PAYER.GEMINI_SUBSCRIPTION, plan);
 
-        yield* post(agent.bearer, [
-          // SAFETY: the message is one the Gemini runner emits, written in its JSON shape.
-          {
-            sequence: 0,
-            message: { type: RUNNER_EVENT.END, reason: RUNNER_END.FAILED, detail },
-          } as RunnerEvent,
-        ]);
+        const offered = ["gemini-3.1-pro", "gemini-3-flash"];
+
+        yield* post(
+          agent.bearer,
+          [
+            { type: GEMINI_EVENT.MODELS, models: offered },
+            { type: RUNNER_EVENT.END, reason: RUNNER_END.FAILED, detail },
+          ].map(
+            // SAFETY: each message is one the Gemini runner emits, written in its JSON shape.
+            (message, sequence) => ({ sequence, message }) as RunnerEvent,
+          ),
+        );
 
         const db = yield* Database;
 
@@ -1827,7 +1847,9 @@ it.layer(SUITE)("the runner events route, on Codex", (it) => {
         ]);
         expect(written.map(agentFailureOf)).toEqual([word]);
         expect(written[0]?.failureDetail).toContain(detail);
-        expect(rows.map((row) => row.status)).toEqual([PROVIDER_KEY_STATUS.UNVERIFIED]);
+        expect(rows.map((row) => [row.status, row.offeredModels])).toEqual([
+          [PROVIDER_KEY_STATUS.UNVERIFIED, offered],
+        ]);
         expect(reported).toHaveLength(issues);
       }),
   );

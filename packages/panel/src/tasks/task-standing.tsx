@@ -1,6 +1,5 @@
 import type { ListedAgent } from "@repo/features/agent-wire";
 import type { ManagerFace as ManagerFaceValue } from "@repo/features/manager-face";
-import { FAILURE_CONDITION, FAILURE_SURFACE } from "@repo/features/shown-failure";
 import type { TaskRelationSubject } from "@repo/features/task-relation-model";
 import {
   MANAGER_WORDS,
@@ -24,12 +23,10 @@ import { taskKey } from "@repo/features/workspace-key";
 import type { WorkspaceMember } from "@repo/features/workspace-wire";
 import { APP_COMMAND } from "@repo/settings/shortcuts";
 import {
-  BREADCRUMB_POPUP,
   Breadcrumbs,
   CHIP_LOOK,
   CHIP_WIDTH,
   type Crumb,
-  ErrorState,
   GAP,
   Inline,
   type MenuRow,
@@ -45,7 +42,6 @@ import { type ReactNode, useState } from "react";
 import { ACTOR_SIZE, ActorMark, UnassignedMark } from "../actor-ref.js";
 import { useAppCommand } from "../app-commands.js";
 import { TaskPriorityMark, TaskStatusMark } from "../entities/task-marks.js";
-import { failureShown } from "../failure-report.js";
 import { MANAGER_FACE_SIZE, ManagerFace } from "../manager-face/manager-face.js";
 import { useMemberDirectory, usePerson } from "../member-directory.js";
 import { memberReadNote, memberRows } from "../member-rows.js";
@@ -54,7 +50,6 @@ import { Picker } from "../settings/picker-row.js";
 import { useParentTask } from "../task-list-collections.js";
 import { useTaskCard } from "./chip-cards.js";
 import { FollowingChip } from "./following-chip.js";
-import { type RepositoryChooser, useRepositoryMenu } from "./repository-chip.js";
 import { PRIORITY_ROWS, STATUS_ROWS } from "./standing-rows.js";
 import { TaskRelationAsked, type TaskRelationsDoor } from "./task-relation-menu.js";
 import { useManagerChoices } from "./workspace-managers.js";
@@ -247,18 +242,9 @@ function TaskManagerPicker({
   );
 }
 
-export interface TaskRepositoryDoor {
-  readonly chooser: RepositoryChooser;
-  readonly onChoose: (repository: string) => void;
-  readonly open?: boolean | undefined;
-  readonly onClose?: (() => void) | undefined;
-  readonly note?: string | undefined;
-}
-
 export interface TaskStandingDoor {
   readonly workspaceName: string;
   readonly onSet?: ((standing: TaskStanding) => void | Promise<void>) | undefined;
-  readonly repository?: TaskRepositoryDoor | undefined;
   readonly typedNames: TaskNames;
   readonly onOpenTask?: ((taskId: string) => void) | undefined;
   readonly relations?: TaskRelationsDoor | undefined;
@@ -327,103 +313,22 @@ function keyCrumb(task: TaskSummary, workspaceName: string): Crumb | undefined {
 
 function PathLine({
   crumbs,
-  room,
-  menu,
-  note,
 }: {
   crumbs: readonly (Crumb | undefined)[];
-  room?: React.RefObject<HTMLDivElement | null> | undefined;
-  menu?: ReactNode;
-  note?: string | undefined;
 }): React.JSX.Element | null {
   const drawn = crumbs.filter((crumb) => crumb !== undefined);
+  const [first] = drawn;
 
-  if (drawn.length === 0) return null;
+  if (first === undefined) return null;
+
+  const inset =
+    first.onPress === undefined ? "py-breadcrumb-pill-block" : "-ms-breadcrumb-pill-inline";
 
   return (
     <div className="plan-task-path mb-ui-4">
-      <div className="relative -ms-breadcrumb-pill-inline flex min-w-0" ref={room}>
+      <div className={`flex min-w-0 ${inset}`}>
         <Breadcrumbs label={PATH_LABEL} crumbs={drawn} />
-        {menu}
       </div>
-      {note === undefined ? null : (
-        <ErrorState
-          failure={failureShown({
-            surface: FAILURE_SURFACE.REPOSITORY_PIN,
-            cause: FAILURE_CONDITION.REFUSED,
-            refused: true,
-          })}
-        >
-          {note}
-        </ErrorState>
-      )}
-    </div>
-  );
-}
-
-function RepositoryPath({
-  task,
-  door,
-  rest,
-}: {
-  task: TaskSummary;
-  door: TaskRepositoryDoor;
-  rest: readonly (Crumb | undefined)[];
-}): React.JSX.Element | null {
-  const menu = useRepositoryMenu({
-    value: task.repository,
-    chooser: door.chooser,
-    onChoose: door.onChoose,
-    open: door.open,
-    onClose: door.onClose,
-    align: POPOVER_ALIGN.START,
-  });
-
-  const repository: Crumb = {
-    label: menu.label,
-    labelReplayMasked: task.repository !== null,
-    glyph: menu.glyph,
-    kept: true,
-    popup: BREADCRUMB_POPUP.DIALOG,
-    expanded: menu.open,
-    onPress: menu.press,
-  };
-
-  return (
-    <PathLine crumbs={[repository, ...rest]} room={menu.room} menu={menu.menu} note={door.note} />
-  );
-}
-
-function RepositoryAsk({
-  task,
-  door,
-}: {
-  task: TaskSummary;
-  door: TaskRepositoryDoor;
-}): React.JSX.Element {
-  const menu = useRepositoryMenu({
-    value: task.repository,
-    chooser: door.chooser,
-    onChoose: door.onChoose,
-    open: door.open,
-    onClose: door.onClose,
-    align: POPOVER_ALIGN.START,
-  });
-
-  return (
-    <div className="plan-task-repository-ask relative" ref={menu.room}>
-      {menu.menu}
-      {door.note === undefined ? null : (
-        <ErrorState
-          failure={failureShown({
-            surface: FAILURE_SURFACE.REPOSITORY_PIN,
-            cause: FAILURE_CONDITION.REFUSED,
-            refused: true,
-          })}
-        >
-          {door.note}
-        </ErrorState>
-      )}
     </div>
   );
 }
@@ -441,18 +346,9 @@ export function TaskPath({
     door.onOpenTask,
   );
 
-  const rest = [parent, keyCrumb(task, door.workspaceName)];
+  if (door.pathless === true) return null;
 
-  if (door.pathless === true)
-    return door.repository === undefined ? null : (
-      <RepositoryAsk key={task.id} task={task} door={door.repository} />
-    );
-
-  return door.repository === undefined ? (
-    <PathLine crumbs={rest} />
-  ) : (
-    <RepositoryPath key={task.id} task={task} door={door.repository} rest={rest} />
-  );
+  return <PathLine crumbs={[parent, keyCrumb(task, door.workspaceName)]} />;
 }
 
 function TaskStatusPicker({

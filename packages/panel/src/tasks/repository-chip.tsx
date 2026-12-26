@@ -32,7 +32,6 @@ import {
   RepositoryPicture,
   type RepositoryPictures,
   repositoryMenuRow,
-  SEARCHABLE_MENU_LAYER,
   SearchableMenu,
   Spinner,
   Tooltip,
@@ -465,31 +464,6 @@ export function useRepositoryMenu(props: RepositoryMenuProps): RepositoryMenu {
       ),
     menu: repositoryMenu(place, { ...listing.menu, align: props.align ?? POPOVER_ALIGN.END }),
   };
-}
-
-export function RepositoryMenuPanel(
-  props: RepositoryMenuProps & {
-    onBack: () => void;
-    onClose: () => void;
-  },
-): React.JSX.Element {
-  const { onBack, onClose } = props;
-  const id = useId();
-
-  const listing = useRepositoryListing(props, true, (pick) => {
-    onClose();
-    pick();
-  });
-
-  return (
-    <SearchableMenu
-      search={ROW_SEARCH}
-      {...repositoryMenuProps(listing.menu, id)}
-      layer={SEARCHABLE_MENU_LAYER.EMBEDDED}
-      onClose={onBack}
-      onLeave={() => undefined}
-    />
-  );
 }
 
 interface ChipStanding {

@@ -140,6 +140,7 @@ import {
 } from "./thread-scroll-model.js";
 import { useColors } from "./tokens/colors.js";
 import {
+  BAR_RADIUS,
   GLYPH_GAP,
   LAYOUT_SIZE,
   MARK_SIZE,
@@ -561,6 +562,7 @@ function MediaView({ media }: { readonly media: ThreadMedia }) {
         <Video
           source={media.source}
           label={media.label}
+          caption={undefined}
           marks={media.marks}
           onOpenElsewhere={media.onOpenElsewhere}
           onRetry={media.onRetry}
@@ -1703,6 +1705,7 @@ export function CatchUpCard(props: CatchUpCardProps) {
   } = props;
 
   const reduceMotion = useReduceMotion();
+  const behindFoot = foot === undefined ? 0 : BAR_RADIUS;
 
   const root = replies?.root ?? (older === undefined ? undefined : messages[0]?.id);
   const olderFrom = older?.from;
@@ -1791,6 +1794,7 @@ export function CatchUpCard(props: CatchUpCardProps) {
             defaultScrollAnchorForRole("bottom", "sizeChanges"),
             defaultScrollAnchorForRole("top", "alignment"),
             reported,
+            padding({ bottom: -behindFoot }),
           ]}
         >
           <VStack
@@ -1834,7 +1838,7 @@ export function CatchUpCard(props: CatchUpCardProps) {
               onOlderStanding={showOlder}
             />
             {asking === undefined ? null : <AskInThread card={asking.card} onFrame={undefined} />}
-            <Spacer modifiers={[frame({ height: SPACE.S4 }), id(THREAD_END)]} />
+            <Spacer modifiers={[frame({ height: SPACE.S4 + behindFoot }), id(THREAD_END)]} />
           </VStack>
         </Scroll>
         {foot}

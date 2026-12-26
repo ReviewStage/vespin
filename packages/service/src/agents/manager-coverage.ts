@@ -131,6 +131,7 @@ export const MANAGER_COVERAGE = {
       workspaceSandboxSize: ["read", "put"],
       integrations: ["statuses", "connect"],
       github: ["connection"],
+      hosts: ["changeMachine"],
     },
     rows: [
       SETTINGS_SEARCH_ROW.WORKSPACE_RENAME,
@@ -146,6 +147,7 @@ export const MANAGER_COVERAGE = {
       SETTINGS_SEARCH_ROW.AGENT_MODEL,
       SETTINGS_SEARCH_ROW.AGENT_EFFORT,
       SETTINGS_SEARCH_ROW.AGENT_FAST,
+      SETTINGS_SEARCH_ROW.PLAN_USAGE,
       SETTINGS_SEARCH_ROW.EXPERIMENTS_WORKSPACE,
       SETTINGS_SEARCH_ROW.EXPERIMENTS_ACCOUNT,
       SETTINGS_SEARCH_ROW.ENVIRONMENT_VARIABLES,
@@ -331,7 +333,6 @@ export const MANAGER_EXCLUSIONS = {
     allowedApps: SECURITY,
     appIcon: SCREEN_ONLY,
     remove: INTERNAL,
-    changeMachine: SECURITY,
     answerMachineAsk: MEMBER_ONLY,
     removeMachine: INTERNAL,
     readPairing: INTERNAL,

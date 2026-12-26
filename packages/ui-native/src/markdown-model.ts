@@ -1,6 +1,12 @@
 import { type AlertKind, alertMarkerOf } from "@repo/brand/markdown-alert";
 import { markdownTooDeep } from "@repo/brand/markdown-nesting";
-import { type FenceRow, fenceRows, fenceTitle } from "@repo/features/code-fence";
+import {
+  addedText,
+  type FenceRow,
+  fenceRows,
+  fenceTitle,
+  suggests,
+} from "@repo/features/code-fence";
 import { dateChipText } from "@repo/features/date-mention";
 import { type Draft, draftKindOf, readDraft } from "@repo/features/draft-text";
 import {
@@ -216,6 +222,7 @@ export type MarkdownBlock =
   | {
       readonly kind: typeof MARKDOWN_BLOCK.CODE;
       readonly text: string;
+      readonly copied?: string | undefined;
       readonly title?: string | undefined;
       readonly rows?: readonly FenceRow[] | undefined;
     }
@@ -567,7 +574,7 @@ function runsOf(node: PhrasingContent, marks: WordMarks, reader: Reader): Markdo
       return [
         {
           kind: MARKDOWN_RUN.CODE,
-          text: node.value,
+          text: node.value.replace(SOFT_BREAK, " "),
           marked: markedOver(node, reader.reading.marked ?? []),
         },
       ];
@@ -741,11 +748,14 @@ function codeBlock(node: Code, reading: MarkdownReading): MarkdownBlock {
   const kind = draftKindOf(language);
 
   if (kind === undefined) {
+    const rows = fenceRows(language, node.value);
+
     return {
       kind: MARKDOWN_BLOCK.CODE,
       text: node.value,
-      title: language === "" ? undefined : fenceTitle(language),
-      rows: fenceRows(language, node.value),
+      copied: suggests(language) ? addedText(rows ?? []) : undefined,
+      title: fenceTitle(language),
+      rows,
     };
   }
 
@@ -1256,10 +1266,14 @@ function heardRun(run: MarkdownRun, hearing: LineHearing): string {
   }
 }
 
-function holdsChip(run: MarkdownRun): boolean {
-  if (run.kind === MARKDOWN_RUN.LINK) return run.runs.some(holdsChip);
+function needsHearing(run: MarkdownRun): boolean {
+  if (run.kind === MARKDOWN_RUN.LINK) return run.runs.some(needsHearing);
 
-  return run.kind === MARKDOWN_RUN.CHIP || run.kind === MARKDOWN_RUN.PICTURE;
+  return (
+    run.kind === MARKDOWN_RUN.CHIP ||
+    run.kind === MARKDOWN_RUN.PICTURE ||
+    run.kind === MARKDOWN_RUN.CODE
+  );
 }
 
 const LINK_CARD_KINDS: ReadonlySet<EntityKind> = new Set([
@@ -1303,7 +1317,7 @@ export function heardLine(
 ): string | undefined {
   const hearing = { chip: chipHeard };
 
-  return runs.some(holdsChip) ? runs.map((run) => heardRun(run, hearing)).join("") : undefined;
+  return runs.some(needsHearing) ? runs.map((run) => heardRun(run, hearing)).join("") : undefined;
 }
 
 export function lineWords(runs: readonly MarkdownRun[]): string {

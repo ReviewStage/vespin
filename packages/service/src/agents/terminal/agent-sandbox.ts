@@ -1,12 +1,8 @@
 import type { DatabaseServices } from "@repo/database/core/query";
-import {
-  type Agent,
-  hasRepository,
-  readAgent,
-  readAgentStarter,
-} from "@repo/database/models/agent-store";
+import { type Agent, readAgent, readAgentStarter } from "@repo/database/models/agent-store";
 import { AGENT_MACHINE } from "@repo/features/agent-wire";
 import type { ListeningPortsAnswer } from "@repo/features/listening-ports-wire";
+import { offersRunActions } from "@repo/features/run-actions-model";
 import {
   SANDBOX_STATE,
   type SandboxState,
@@ -320,7 +316,7 @@ export const rerunKeptActions = /* @__PURE__ */ Effect.fnUntraced(function* (
   userId: string,
   agent: Agent,
 ) {
-  if (!hasRepository(agent)) return;
+  if (!offersRunActions(agent)) return;
   const kept = keptRunActionsOf(yield* api.run(running, listKeptRunActions()));
 
   if (kept.length === 0) return;

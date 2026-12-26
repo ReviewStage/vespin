@@ -7,7 +7,7 @@ import {
   liveDigestOn,
   type SealedLiveQueryWire,
 } from "@repo/features/live-wire";
-import { type Duration, Effect, Hash, Option } from "effect";
+import { type Duration, Effect, Record as EffectRecord, Hash, Option } from "effect";
 import { heldOrStanding } from "../http/held-read.js";
 import {
   HOSTED_REFUSAL,
@@ -184,13 +184,11 @@ const cursorParts = /* @__PURE__ */ Effect.fnUntraced(function* <Read extends An
 
       return {
         ...read,
-        // SAFETY: every part is kept, each cursor part with where it stands beside it.
-        queries: Object.fromEntries(
-          Object.entries<SealedLiveQueryWire>(read.queries).map(([part, sealed]) => [
-            part,
+        queries: EffectRecord.map(
+          read.queries,
+          (sealed, part): SealedLiveQueryWire =>
             followed.has(part) ? { ...sealed, cursor: at } : sealed,
-          ]),
-        ) as Record<PartOf<Read>, SealedLiveQueryWire>,
+        ),
       };
     });
 

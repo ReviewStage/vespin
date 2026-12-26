@@ -42,7 +42,6 @@ export const HOSTED_API_ERROR = {
   BILLING_REQUIRED: "billing-required",
   HOST_UPGRADE_NEEDED: "host-upgrade-needed",
   DEVICE_REMOVED: "device-removed",
-  CHILD_REPOSITORY_LOCKED: "child-repository-locked",
   TASK_BLOCK_CYCLE: "task-block-cycle",
   TASK_PARENT_CYCLE: "task-parent-cycle",
   TASK_PARENT_HELD: "task-parent-held",

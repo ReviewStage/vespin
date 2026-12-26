@@ -3,7 +3,7 @@ import {
   CLOUD_SCRIPT_WORDS,
   scriptLastRunWords,
 } from "@repo/features/cloud-environment-words";
-import { LINK_DESTINATION } from "@repo/features/link-grammar";
+import { agentPlace } from "@repo/features/link-grammar";
 import { FAILURE_SURFACE } from "@repo/features/shown-failure";
 import { knownTaskSectionIcon, type TaskSectionIcon } from "@repo/features/task-section-wire";
 import { momentText } from "@repo/features/time-format";
@@ -227,12 +227,7 @@ function LastRun({
             onPress={
               openPlace === undefined
                 ? undefined
-                : () =>
-                    openPlace(
-                      agent.taskId === null
-                        ? { kind: LINK_DESTINATION.AGENT, agentId: agent.id }
-                        : { kind: LINK_DESTINATION.AGENT, taskId: agent.taskId, agentId: agent.id },
-                    )
+                : () => openPlace(agentPlace(agent.id, agent.taskId))
             }
           />
         </ReplayPrivate>

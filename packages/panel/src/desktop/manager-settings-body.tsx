@@ -130,11 +130,9 @@ function renamedTo(typed: string | undefined, standing: string): string | undefi
 function IdentityRow({
   agent,
   agents,
-  renamable,
 }: {
   agent: SettingsManager;
   agents: Pick<AgentsControl, "rename" | "onFace">;
-  renamable: boolean;
 }): React.JSX.Element {
   const name = agent.title ?? "";
   const renaming = useMutation(agents.rename.options);
@@ -166,7 +164,7 @@ function IdentityRow({
             value={rename.asked ?? name}
             label={WORDS.NAME}
             editing={rename.editing}
-            onBegin={renamable ? rename.begin : undefined}
+            onBegin={rename.begin}
             onEnd={({ value }) => rename.end(renamedTo(value, name))}
           />
         </ReplayPrivate>
@@ -443,7 +441,7 @@ function GeneralSection({
   return (
     <>
       <SettingsSection>
-        <IdentityRow agent={agent} agents={agents} renamable={acts.renamable} />
+        <IdentityRow agent={agent} agents={agents} />
         <SettingsRow label={WORDS.MACHINE}>{() => box.place(false)}</SettingsRow>
         <ModelRow agent={agent} box={box} />
         <UsageRow agent={agent} me={agents.me} agents={agents} />

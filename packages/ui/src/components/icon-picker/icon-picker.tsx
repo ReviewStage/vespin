@@ -119,6 +119,7 @@ export interface IconPickerFlyout {
   readonly label: string;
   readonly content: ReactNode;
   readonly onClose: () => void;
+  readonly lead?: ReactNode;
 }
 
 const standingFlyouts: { readonly popup: HTMLElement; readonly choice: HTMLElement }[] = [];
@@ -258,10 +259,16 @@ function ChoiceFlyout({
           data-roving={roving["data-roving"]}
           role="toolbar"
           aria-label={flyout.label}
-          className="ui-icon-picker-flyout grid grid-cols-5 gap-tight-gap p-tight-gap"
+          className={`ui-icon-picker-flyout grid gap-tight-gap p-tight-gap ${flyout.lead === undefined ? "grid-cols-5" : "grid-cols-6"}`}
           onKeyDown={roving.onKeyDown}
           onFocus={roving.onFocus}
         >
+          {flyout.lead === undefined ? null : (
+            <>
+              {flyout.lead}
+              <hr className="ui-icon-picker-flyout-rule col-span-full m-0 w-full border-0 border-t border-border" />
+            </>
+          )}
           {flyout.content}
         </div>
       </PopoverContent>

@@ -87,7 +87,7 @@ import {
   workspaceDb,
 } from "@repo/database/testing";
 import { AGENT_PERMISSION_MODE } from "@repo/features/agent-approval-wire";
-import { BOOT_FAILURE } from "@repo/features/agent-boot";
+import { BOOT_FAILURE, BOOT_PHASE } from "@repo/features/agent-boot";
 import {
   AGENT_ARCHIVER,
   AGENT_FAILURE,
@@ -2255,6 +2255,41 @@ it.layer(SUITE)("a coding agent's sessions on Claude Code", (it) => {
         { attempt: boot.attempt, failure: boot.failure, reports: reported.length },
         { attempt: 2, failure, reports },
       );
+    }).pipe(TestClock.withLive),
+  );
+
+  it.effect("a rate-limited first boot stays starting until the wait its provider asked for", () =>
+    Effect.gen(function* () {
+      const api = runnerSandboxApi();
+      const { userId, agent } = yield* openAgent;
+      const reported: unknown[] = [];
+      const recorder = ErrorReporter.make(({ cause }) => reported.push(cause));
+
+      const sessions = yield* sessionsFor(userId, { next: 0 }).pipe(Effect.provide(services(api)));
+
+      api.failCreate.remaining = 1;
+      api.failCreate.retryAfterSeconds = 31;
+      const before = yield* Clock.currentTimeMillis;
+
+      yield* startBoot(sessions, agent, {
+        id: randomUUID(),
+        sendKey: randomUUID(),
+        text: "Fix the invitations.",
+        attachments: [],
+        line: { sender: { kind: MESSAGE_SENDER.MEMBER, userId } },
+      }).pipe(
+        Effect.provide(services(api)),
+        Effect.provideService(ErrorReporter.CurrentErrorReporters, new Set([recorder])),
+      );
+
+      const boot = Option.getOrThrow(yield* agentBootOf(agent.id));
+      const waitedMs = boot.deadlineAt.getTime() - before;
+
+      assert.deepEqual(
+        { attempt: boot.attempt, phase: boot.phase, failure: boot.failure, reports: reported },
+        { attempt: 1, phase: BOOT_PHASE.STARTING, failure: undefined, reports: [] },
+      );
+      assert.ok(waitedMs >= 31_000 && waitedMs < 60_000, `asked again after ${waitedMs} ms`);
     }).pipe(TestClock.withLive),
   );
 

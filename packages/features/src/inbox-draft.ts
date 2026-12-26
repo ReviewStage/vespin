@@ -96,7 +96,7 @@ export function withValue(
   return { ...draft, values: value === undefined ? others : [...others, { label, value }] };
 }
 
-function sentValues(form: Pick<InboxForm, "fields">, draft: InboxDraft): readonly InboxFormValue[] {
+function sentValues(form: InboxForm, draft: InboxDraft): readonly InboxFormValue[] {
   return form.fields.flatMap((field) => {
     const value = fieldValueOf(draft, field.label);
 

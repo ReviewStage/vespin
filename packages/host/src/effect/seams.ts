@@ -155,7 +155,7 @@ export class SignInConsent extends Context.Service<SignInConsent, SignInConsentS
   "@repo/host/SignInConsent",
 ) {}
 
-export interface LocalAgentRunner {
+interface LocalAgentRunner {
   readonly agentId: string;
   readonly folder: string;
   readonly checkout: string;

@@ -1,11 +1,13 @@
 import type { DatabaseServices } from "@repo/database/core/query";
 import { memberDb } from "@repo/database/core/scoped-db";
+import { TUNNEL_KIND } from "@repo/features/sandbox-tunnel-wire";
 import { SANDBOX_CALL, type SandboxRegistry, SandboxUnavailable } from "@repo/sandbox";
 import { Effect, Option } from "effect";
 import type { HttpClient } from "effect/http";
 import type { AgentImage } from "../agents/coder-host/agent-image.js";
 import { sessionRouteLock, throughPortProxy } from "../agents/held-port-proxy.js";
 import { foldersOfSession, ownFolderOf } from "../agents/repository-folder.js";
+import { REPOSITORY_SANDBOX_CONTRACT } from "../agents/repository-sandbox-contract.js";
 import { sessionPlacedSandbox } from "../agents/sandbox-placement.js";
 import { proxySocket } from "../agents/sandbox-port-proxy.js";
 import { AgentSandbox, agentSandboxLayer } from "../agents/terminal/agent-sandbox.js";
@@ -15,10 +17,20 @@ import { voiceSocket } from "../http/socket.js";
 import {
   startTunnelBridge,
   TUNNEL_BRIDGE,
+  type TunnelBridge,
   tunnelBridgePath,
   tunnelBridgeStarted,
 } from "./bridge.js";
 import type { TunnelDependencies } from "./relay.js";
+
+export function bridgeIn(root: string, bridge: TunnelBridge): TunnelBridge {
+  return bridge.kind === TUNNEL_KIND.MIRROR
+    ? {
+        ...bridge,
+        workspace: bridge.workspace && root === REPOSITORY_SANDBOX_CONTRACT.PATH.WORKSPACE,
+      }
+    : bridge;
+}
 
 export type TunnelServices =
   | DatabaseServices
@@ -67,7 +79,8 @@ export const tunnelDependencies: Effect.Effect<TunnelDependencies, never, Tunnel
             sandboxes,
             running,
             sessionRouteLock(sessionId, context),
-            (proxy) => proxySocket(proxy, TUNNEL_BRIDGE.PORT, tunnelBridgePath(bridge)),
+            (proxy) =>
+              proxySocket(proxy, TUNNEL_BRIDGE.PORT, tunnelBridgePath(bridgeIn(root, bridge))),
           );
 
           const voiced = yield* voiceSocket(socket);

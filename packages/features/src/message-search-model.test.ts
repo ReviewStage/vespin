@@ -19,10 +19,10 @@ import {
   messageHitIcon,
   messageHitMarks,
   messageHitOpening,
-  messageHitPlaceHeading,
   messageHitPlaceName,
   messageHitPlaces,
   messageHitSnippet,
+  messageHitWhere,
   messageHitWho,
   openedMessageHits,
 } from "./message-search-model.js";
@@ -97,7 +97,7 @@ test("each hit opens at its own message, and a hit with no place it can open is 
   expect(messageHitOpening({ ...HIT, kind: null })).toBeUndefined();
 });
 
-test("hits group under their place in the order they came, and a task's heading carries its key", () => {
+test("hits group under their place in the order they came", () => {
   const places = messageHitPlaces(
     openedMessageHits([
       HIT,
@@ -125,11 +125,6 @@ test("hits group under their place in the order they came, and a task's heading 
   expect(places.map((place) => place.hits.map(({ hit }) => hit.id))).toEqual([
     ["row-1", "row-2"],
     ["row-3"],
-  ]);
-
-  expect(places.map((place) => messageHitPlaceHeading(place, "Acme"))).toEqual([
-    "Manager chat · Release Manager",
-    "Task · ACME-17 Stabilize the preview pipeline",
   ]);
 });
 
@@ -161,7 +156,7 @@ test("a snippet opens a few words before its first mark, and keeps its start whe
   expect(messageHitSnippet(HIT)).toEqual({ snippet: HIT.snippet, marks: messageHitMarks(HIT) });
 });
 
-test("the who-line names the author, marks a thread reply, and says which part of a task matched", () => {
+test("the header names the author, and the place only where it says something more", () => {
   const task = {
     ...HIT,
     kind: MESSAGE_SEARCH_KIND.TASK,
@@ -172,10 +167,20 @@ test("the who-line names the author, marks a thread reply, and says which part o
   };
 
   expect(messageHitWho(HIT)).toBe("Release Manager");
-  expect(messageHitWho({ ...HIT, kind: MESSAGE_SEARCH_KIND.MANAGER_THREAD })).toBe(
-    "Release Manager · thread",
-  );
+  expect(messageHitWhere(HIT, "Acme")).toBeUndefined();
+  expect(messageHitWhere({ ...HIT, authorName: "Ada" }, "Acme")).toBe("Release Manager");
+  expect(
+    messageHitWhere(
+      { ...HIT, kind: MESSAGE_SEARCH_KIND.INBOX_THREAD, placeName: "Cut the release?" },
+      "Acme",
+    ),
+  ).toBe("Cut the release?");
   expect(messageHitWho(task)).toBe(MESSAGE_HIT_WORDS.TITLE);
+  expect(messageHitWhere(task, "Acme")).toBe("ACME-17");
+  expect(messageHitWhere(task, undefined)).toBeUndefined();
+  expect(messageHitWhere({ ...task, field: MESSAGE_SEARCH_FIELD.DESCRIPTION }, "Acme")).toBe(
+    "ACME-17 Stabilize the preview pipeline",
+  );
   expect(messageHitPlaceName(task, "Acme")).toBe("ACME-17 Stabilize the preview pipeline");
   expect(messageHitPlaceName(task, undefined)).toBe("Stabilize the preview pipeline");
 });

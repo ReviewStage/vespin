@@ -139,6 +139,7 @@ export interface MenuAction {
   stays?: boolean | undefined;
   row?: string | undefined;
   section?: string | undefined;
+  sectionMasked?: boolean | undefined;
   card?: React.ReactNode;
   replayMasked?: boolean | undefined;
   detailMasked?: boolean | undefined;
@@ -807,7 +808,8 @@ function GroupSection({
   children: React.ReactNode;
 }): React.JSX.Element {
   const first = group[0];
-  const section = first !== undefined && "onSelect" in first ? first.section : undefined;
+  const lead = first !== undefined && "onSelect" in first ? first : undefined;
+  const section = lead?.section;
 
   if (section === undefined) return <>{children}</>;
 
@@ -816,7 +818,7 @@ function GroupSection({
     <div role="group" aria-label={section} className="ui-menu-group flex flex-col">
       <div className={MENU_SECTION} aria-hidden="true">
         <Text as={TEXT_ELEMENT.SPAN} variant={TEXT_VARIANT.GROUP}>
-          {section}
+          <ItemWords masked={lead?.sectionMasked}>{section}</ItemWords>
         </Text>
       </div>
       {children}

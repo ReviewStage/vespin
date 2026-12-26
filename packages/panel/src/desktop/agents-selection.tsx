@@ -11,24 +11,15 @@ import {
   nextRowOrHead,
   type SelectionAct,
   STATUS_TONE,
-  useConfirmDialog,
 } from "@repo/ui";
-import { ACTION_RESULT_STATUS, type ActionResult } from "@repo/wire";
+import { ACTION_RESULT_STATUS } from "@repo/wire";
 import { useMutation } from "@tanstack/react-query";
 import { useState } from "react";
 import { commandHead, PANEL_COMMAND } from "../command-items.js";
-import { useConfirmAct } from "../confirm-act.js";
-import { confirmFailure } from "../failure-report.js";
-import { useRefusalToast } from "../settings/instant-writes.js";
+import { firstRefusal, useConfirmAtOnce } from "../confirm-act.js";
 import type { AgentsControl } from "../tasks/use-agents.js";
 import { useToast } from "../toast.js";
 import { type ChosenRows, useChosen, useChosenOf } from "./tasks-selection.js";
-
-const ACCEPTED: ActionResult = { status: ACTION_RESULT_STATUS.ACCEPTED };
-
-function firstRefusal(answers: readonly ActionResult[]): ActionResult {
-  return answers.find((answer) => answer.status !== ACTION_RESULT_STATUS.ACCEPTED) ?? ACCEPTED;
-}
 
 function archiveChosenQuestion(several: boolean): DialogQuestion {
   return {
@@ -99,10 +90,8 @@ export function useAgentsSelection(
   const [stopping, setStopping] = useState<readonly string[]>([]);
 
   const asking = useMutation(agents.archiveAgents);
-  const archiveRefusalToast = useRefusalToast(FAILURE_SURFACE.AGENT_ARCHIVE);
 
-  const archiveAct = useConfirmAct(
-    asking,
+  const archiveConfirm = useConfirmAtOnce(
     {
       send: async () => {
         onClear();
@@ -111,15 +100,8 @@ export function useAgentsSelection(
           await asking.mutateAsync({ agentIds: stopping, archived: true, asked: true }),
         );
       },
-      answered: firstRefusal,
     },
-    { answered: (sent) => sent ?? ACCEPTED, said: archiveRefusalToast },
-  );
-
-  const archiveConfirm = useConfirmDialog(
-    archiveAct,
-    confirmFailure(FAILURE_SURFACE.AGENT_ARCHIVE),
-    { subject: stopping.length > 0, surfaceOpen: shown },
+    { surface: FAILURE_SURFACE.AGENT_ARCHIVE, subject: stopping.length > 0, surfaceOpen: shown },
   );
 
   const askArchive = (agentIds: readonly string[]) => {
@@ -174,25 +156,20 @@ export function useAgentsSelection(
       Promise.all(agentIds.map((agentId) => deleteOne(agentId))),
   });
 
-  const deleteRefusalToast = useRefusalToast(FAILURE_SURFACE.AGENT_DELETE);
-
-  const deleteAct = useConfirmAct(
-    deleting,
+  const deleteConfirm = useConfirmAtOnce(
     {
       send: async () => {
         onClear();
 
         return firstRefusal(await deleting.mutateAsync(doomed.agentIds));
       },
-      answered: firstRefusal,
     },
-    { answered: (sent) => sent ?? ACCEPTED, said: deleteRefusalToast },
+    {
+      surface: FAILURE_SURFACE.AGENT_DELETE,
+      subject: doomed.agentIds.length > 0,
+      surfaceOpen: shown,
+    },
   );
-
-  const deleteConfirm = useConfirmDialog(deleteAct, confirmFailure(FAILURE_SURFACE.AGENT_DELETE), {
-    subject: doomed.agentIds.length > 0,
-    surfaceOpen: shown,
-  });
 
   const archivedAll = chosen.length > 0 && chosen.every((agent) => agent.archivedAt !== undefined);
 

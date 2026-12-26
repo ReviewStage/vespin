@@ -31,6 +31,11 @@ import { PRODUCT_SURFACE_EVENT } from "@repo/features/analytics";
 import { gatewayBaseUrlOf } from "@repo/features/gateway-base-url";
 import { MODEL_PROVIDER } from "@repo/features/models-wire";
 import {
+  type PlanUsageMeters,
+  type PlanUsageRow,
+  planUsageMeters,
+} from "@repo/features/plan-usage-model";
+import {
   type AvailableConnection,
   apiKeyName,
   CREDENTIAL_SAVE_KIND,
@@ -50,6 +55,7 @@ import {
   readsPlanUsage,
   SUBSCRIPTION_LABEL_MAX_CHARS,
   type SubscriptionKeySummary,
+  stopsAtUsage,
   takesGatewayBaseUrl,
   validatePastedKey,
 } from "@repo/features/provider-key-wire";
@@ -112,7 +118,6 @@ import {
   Text,
   TextField,
   Tooltip,
-  useConfirmDialog,
   useMenu,
   useMinute,
 } from "@repo/ui";
@@ -127,18 +132,17 @@ import { type ReactNode, useEffect, useRef, useState } from "react";
 import { usePreferencesWorkspace, useProviderKeys } from "../account-choices.js";
 import { actMutation } from "../act-mutations.js";
 import { appPlatform } from "../app-platform.js";
-import { ANSWER_ACCEPTED, useConfirmAct } from "../confirm-act.js";
+import { ANSWER_ACCEPTED, useConfirmAtOnce } from "../confirm-act.js";
 import { copyThroughShell } from "../copy-feedback.js";
 import { ActionMenu, type MenuAction, type MenuEntry } from "../desktop/action-menu.js";
 import { useRowDrag } from "../desktop/use-row-drag.js";
-import { confirmFailure, refusalCause, refusedShown } from "../failure-report.js";
+import { refusalCause, refusedShown } from "../failure-report.js";
 import { HarnessMark } from "../harness-mark.js";
-import { type PlanUsageMeters, planUsageMeters } from "../plan-usage.js";
 import { renameWrite } from "../rename-write.js";
 import { ResetCreditCard, useResetCreditOffer } from "../reset-credit.js";
 import { useOpenLink } from "../tasks/use-open-link.js";
 import { useWorkingToast } from "../toast.js";
-import { SettingsRowUsage, type UsageMeterRow } from "../usage-meters.js";
+import { SettingsRowUsage, SettingsRowUsageSkeleton } from "../usage-meters.js";
 import { useAnnounceShown } from "../use-announce-shown.js";
 import { selectWorkspaces, useAppStateSlice } from "../use-app-state.js";
 import {
@@ -241,6 +245,14 @@ interface PlanLine {
   readonly ok: boolean;
   readonly usage?: PlanUsageMeters;
   readonly meter?: { readonly value: number; readonly tone: ProgressTone };
+}
+
+function usageNeverRead(plan: SubscriptionKeySummary): boolean {
+  return (
+    plan.usageHeardAt === undefined &&
+    plan.status !== PROVIDER_KEY_STATUS.LIMIT_REACHED &&
+    standing(plan)
+  );
 }
 
 function planLine(provider: PlanProvider, plan: SubscriptionKeySummary, now: number): PlanLine {
@@ -761,20 +773,18 @@ function usePlanRemoval(
   );
 
   const refused = PLAN_DISCONNECT_REFUSED[provider];
-  const refusalToast = useRefusalToast(FAILURE_SURFACE.AGENT_KEY_REMOVE);
   const workspaceId = useKeysWorkspace();
 
   const answered = (answer: NonNullable<typeof removing.data>): ActionResult =>
     "failure" in answer ? refused : ANSWER_ACCEPTED;
 
-  const removalAct = useConfirmAct(
-    removing,
+  return useConfirmAtOnce(
     {
       send: () => sendRemoval({ provider, kind: plan.kind, subscriptionId: plan.id, workspaceId }),
-      answered,
       failed: () => refused,
     },
     {
+      surface: FAILURE_SURFACE.AGENT_KEY_REMOVE,
       answered: (sent) => {
         if (sent === undefined) return refused;
 
@@ -782,14 +792,8 @@ function usePlanRemoval(
 
         return answered(sent);
       },
-      said: refusalToast,
+      ...surroundings,
     },
-  );
-
-  return useConfirmDialog(
-    removalAct,
-    confirmFailure(FAILURE_SURFACE.AGENT_KEY_REMOVE),
-    surroundings,
   );
 }
 
@@ -804,14 +808,12 @@ function useKeyRemoval(
   );
 
   const keyId = key.id;
-  const refusalToast = useRefusalToast(FAILURE_SURFACE.AGENT_KEY_REMOVE);
   const workspaceId = useKeysWorkspace();
 
   const answered = (answer: NonNullable<typeof removing.data>): ActionResult =>
     "failure" in answer ? KEY_REMOVE_REFUSED : ANSWER_ACCEPTED;
 
-  const removalAct = useConfirmAct(
-    removing,
+  return useConfirmAtOnce(
     {
       send: () =>
         sendRemoval({
@@ -820,19 +822,13 @@ function useKeyRemoval(
           ...(scope === undefined ? undefined : { scope }),
           ...(keyId === undefined ? undefined : { subscriptionId: keyId }),
         }),
-      answered,
       failed: () => KEY_REMOVE_REFUSED,
     },
     {
+      surface: FAILURE_SURFACE.AGENT_KEY_REMOVE,
       answered: (sent) => (sent === undefined ? KEY_REMOVE_REFUSED : answered(sent)),
-      said: refusalToast,
+      ...surroundings,
     },
-  );
-
-  return useConfirmDialog(
-    removalAct,
-    confirmFailure(FAILURE_SURFACE.AGENT_KEY_REMOVE),
-    surroundings,
   );
 }
 
@@ -1170,7 +1166,7 @@ function PlanRow({
   provider: PlanProvider;
   plan: AppSending<SubscriptionKeySummary>;
   name: string;
-  alignWith: readonly UsageMeterRow[];
+  alignWith: readonly PlanUsageRow[];
   open: typeof STEPS.REPLACE | undefined;
   onOpen: (steps: typeof STEPS.REPLACE) => void;
   onAddKey: () => void;
@@ -1201,13 +1197,25 @@ function PlanRow({
   };
 
   const readsUsage = readsPlanUsage(plan.kind);
+  const takesStopAt = stopsAtUsage(plan.kind);
+  const usageUnread = readsUsage && usageNeverRead(plan);
+  const readsFirstUsage = usageUnread && plan.sending !== true;
+
+  const usagePending =
+    usageUnread && (plan.sending === true || refresh.isIdle || refresh.isPending);
+
+  const { mutate: readUsage } = refresh;
+
+  useEffect(() => {
+    if (readsFirstUsage) readUsage({ subscriptionId: plan.id, workspaceId });
+  }, [readsFirstUsage, readUsage, plan.id, plan.addedAt, workspaceId]);
 
   const own: MenuEntry[] = [
     ...(readsUsage
       ? [{ label: WORDS.REFRESH_USAGE, disabled: refresh.isPending, onSelect: refreshUsage }]
       : []),
     ...(acts.renamed ? [{ label: WORDS.RENAME, onSelect: () => renameIn(rename, onClose) }] : []),
-    ...(readsUsage ? [stop.entry] : []),
+    ...(takesStopAt ? [stop.entry] : []),
     ...(acts.replace === undefined
       ? []
       : [{ label: acts.replace, onSelect: () => onOpen(STEPS.REPLACE) }]),
@@ -1241,6 +1249,8 @@ function PlanRow({
                 heard={line.usage.updated}
                 alignWith={alignWith}
               />
+            ) : usagePending ? (
+              <SettingsRowUsageSkeleton alignWith={alignWith} />
             ) : line.meter === undefined ? null : (
               <SettingsRowMeter value={line.meter.value} tone={line.meter.tone} />
             )}
@@ -1312,7 +1322,7 @@ function PlanRow({
       </SettingsRow>
       <RemovalQuestion confirm={removal} question={PLAN_DISCONNECT_WORDS[provider]} />
       {offer?.dialog}
-      {readsUsage ? stop.dialog : null}
+      {takesStopAt ? stop.dialog : null}
     </>
   );
 }
@@ -1961,7 +1971,7 @@ function useCredentials({
 
 interface PageAlignment {
   readonly gutter: boolean;
-  readonly meters: readonly UsageMeterRow[];
+  readonly meters: readonly PlanUsageRow[];
 }
 
 function pageAlignment(

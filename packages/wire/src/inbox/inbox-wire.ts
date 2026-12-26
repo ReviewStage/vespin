@@ -27,8 +27,6 @@ import { recordingComparisonSchema, recordingMarksReadSchema } from "./recording
 export const INBOX_BOUNDS = {
   MAX_KEY_CHARS: 80,
   MAX_TITLE_CHARS: 160,
-  MAX_BLOCKS: 8,
-  MAX_MARKDOWN_CHARS: 8_000,
   MAX_URL_CHARS: 2_000,
   MAX_CODE_LINES: 60,
   MAX_PATH_CHARS: 1_024,
@@ -110,7 +108,7 @@ export const INBOX_ASK_STATUS = {
 
 export type InboxAskStatus = (typeof INBOX_ASK_STATUS)[keyof typeof INBOX_ASK_STATUS];
 
-export const WEB_ADDRESS = /^https?:\/\/\S+$/u;
+const WEB_ADDRESS = /^https?:\/\/\S+$/u;
 
 export const INBOX_OPTION_MEDIA = {
   FILE: "file",
@@ -188,7 +186,7 @@ const inboxReadFieldSchema = EffectSchema.Struct({
   type: literalsReadingUnknown(Object.values(INBOX_FIELD), INBOX_FIELD.TEXT),
 });
 
-export const RECOMMENDED_FIELDS = {
+const RECOMMENDED_FIELDS = {
   recommended: EffectSchema.optionalKey(EffectSchema.String),
   recommendations: EffectSchema.optionalKey(
     EffectSchema.Array(EffectSchema.String).check(

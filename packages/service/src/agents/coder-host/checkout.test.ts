@@ -225,7 +225,7 @@ it.layer(getTestDB())("a coding agent's checkout", (it) => {
         assert.deepEqual(repositoryMints(github.sent), [
           {
             repositories: [RELAY.name],
-            permissions: { contents: "write", pull_requests: "write" },
+            permissions: { contents: "write", issues: "write", pull_requests: "write" },
           },
         ]);
         assert.equal(yield* authorOf(target.userId, agent), null);
@@ -249,7 +249,7 @@ it.layer(getTestDB())("a coding agent's checkout", (it) => {
         assert.deepEqual(repositoryMints(github.sent), [
           {
             repositories: [RELAY.name],
-            permissions: { contents: "write", pull_requests: "write" },
+            permissions: { contents: "write", issues: "write", pull_requests: "write" },
           },
         ]);
       }),
@@ -408,7 +408,7 @@ it.layer(getTestDB())("a coding agent's checkout", (it) => {
           { repositories: [RELAY.name, "api"], permissions: { contents: "read" } },
           {
             repositories: [RELAY.name, "api"],
-            permissions: { contents: "write", pull_requests: "write" },
+            permissions: { contents: "write", issues: "write", pull_requests: "write" },
           },
           { repositories: [RELAY.name], permissions: { contents: "read" } },
         ]);

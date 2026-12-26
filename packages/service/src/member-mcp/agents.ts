@@ -396,6 +396,7 @@ const StartAgentInputSchema = Schema.Struct({
   prompt: START_AGENT_TOOL.inputSchema.fields.prompt,
   note: START_AGENT_TOOL.inputSchema.fields.note,
   title: START_AGENT_TOOL.inputSchema.fields.title,
+  repository: START_AGENT_TOOL.inputSchema.fields.repository,
   branch: START_AGENT_TOOL.inputSchema.fields.branch,
   ...MEMBER_START_CHOICE_FIELDS,
   from: START_AGENT_TOOL.inputSchema.fields.from,
@@ -423,9 +424,8 @@ const MEMBER_START_AGENT_WORDS =
   `${MEMBER_MCP_TOOL.CREATE_TASK}, or rather find the task that fits it first. ` +
   `${START_LEAVES_TASK_WORDS} ${START_PAYER_WORDS} ` +
   "This one call carries everything the agent is told as it starts, and the " +
-  "agent sets to work on it at once. Its checkout is the branch named, which must already " +
-  "be on GitHub, and every start on a task with a repository but one from another agent " +
-  `names it; ${MEMBER_MCP_TOOL.LIST_REPOSITORIES} answers each one's defaultBranch. ` +
+  "agent sets to work on it at once. It works in the workspace's repositories, each on its default branch, or on " +
+  "another of one of them named by repository and branch, which must already be on GitHub. " +
   "It runs on the model and effort " +
   "named, as the member is offered them, or with neither named on the member's default, " +
   `the same the app starts on; ${MEMBER_MCP_TOOL.LIST_MODELS} lists them. With from, it starts from another agent ` +
@@ -987,8 +987,8 @@ export const MEMBER_UPDATE_AGENT_TOOL = memberMcpTool({
   name: MEMBER_MCP_TOOL.UPDATE_AGENT,
   description:
     "Change a coding agent or Manager the member can see, by its id, as the member's own menu, model " +
-    "chip, and composer would: rename it (empty clears the title; a Chief of Staff's name is " +
-    "fixed), move it to another model " +
+    "chip, and composer would: rename it (empty clears the title), " +
+    "move it to another model " +
     `and effort, and context window, from its next step, as ${MEMBER_MCP_TOOL.LIST_MODELS} ` +
     "lists them, pin or unpin it in the member's sidebar, or replace the list of MCP servers " +
     "switched off for it, or change a Manager's face or instructions (read its standing " +

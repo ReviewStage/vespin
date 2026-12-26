@@ -23,7 +23,6 @@ import { useAgentDefault } from "../account-choices.js";
 import { EDITOR_ROOT_SELECTOR } from "../description-editor/contract.js";
 import { Picker } from "../settings/picker-row.js";
 import { usePhoneRoom } from "../stage-room.js";
-import { useManagerRepository } from "../task-list-collections.js";
 import { useDrawnThroughExit } from "../use-held-through-exit.js";
 import { AgentComposer } from "./agent-composer.js";
 import { modelsRunOn, unrunnableChoice } from "./agent-model.js";
@@ -32,10 +31,8 @@ import { ConnectAgentBanner } from "./connect-agent-banner.js";
 import { type HeldStart, managerAgentStart } from "./manager-agent-start.js";
 import { MENTION_MENU_SIDE } from "./mention-picker.js";
 import type { BoxHeld } from "./refused-send.js";
-import { CHIP_PLACE, RepositoryChip } from "./repository-chip.js";
 import { NewTaskRunsOnChip, newTaskRunsOn, useNewTaskRunsOn } from "./runs-on.js";
 import { useTaskDeleteSend } from "./task-delete.js";
-import { useRepositoriesIn } from "./task-repository-menus.js";
 import { ManagerMark } from "./task-standing.js";
 import type { ComposerNote } from "./use-agent-composer.js";
 import type { AgentsControl } from "./use-agents.js";
@@ -128,11 +125,6 @@ function ManagerAgentCard({
     face: manager.face,
   };
 
-  const usual = useManagerRepository(current.id, workspaceId);
-  const [chosen, setChosen] = useState<string | null | undefined>(undefined);
-  const repository = chosen === undefined ? usual : chosen;
-  const chooser = useRepositoriesIn()(workspaceId);
-
   const fallback = useAgentDefault().choice;
   const [picked, setPicked] = useState<ModelChoice | undefined>(undefined);
   const choice = picked ?? fallback;
@@ -178,7 +170,6 @@ function ManagerAgentCard({
       {
         workspaceId,
         managerAgentId: current.id,
-        repository,
         agent: {
           prompt,
           ...(choice === undefined ? undefined : choiceRequest(choice)),
@@ -267,16 +258,6 @@ function ManagerAgentCard({
 
                 if (starting.refusal !== undefined) starting.clear();
               }}
-            />
-            <RepositoryChip
-              key={workspaceId}
-              place={CHIP_PLACE.FIELD}
-              width={CHIP_WIDTH.AUTO}
-              align={POPOVER_ALIGN.START}
-              value={repository}
-              chooser={chooser}
-              onChoose={setChosen}
-              onClear={() => setChosen(null)}
             />
           </div>
           {unpaid === undefined || models === undefined ? null : (

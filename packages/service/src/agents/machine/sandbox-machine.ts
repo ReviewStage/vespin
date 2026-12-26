@@ -81,7 +81,6 @@ import {
   Redacted,
   Result,
 } from "effect";
-import { memberTokenRepositories } from "../../github/workspace-repository.js";
 import { AfterResponse, afterResponse } from "../../http/after-response.js";
 import { logStoreFailure } from "../../http/store-failure.js";
 import { isBlobStoreUnconfigured, logBlobStoreFailure } from "../../storage/blob-store.js";
@@ -104,6 +103,7 @@ import {
 } from "../agent-sandbox-open.js";
 import { agentSetupRecorded, setupResultsFile } from "../agent-setup-record.js";
 import { AGENT_USER_SUDO, agentUserCommand } from "../agent-user-command.js";
+import { boxGitEnv } from "../box-git-env.js";
 import { AgentImage, type AgentSnapshotSource, type ImageFile } from "../coder-host/agent-image.js";
 import { keptFailureWords } from "../coder-host/agent-log.js";
 import {
@@ -126,7 +126,6 @@ import { NATIVE_SKILLS_PATH } from "../coder-host/native-skills.js";
 import { carriesSourceWork } from "../coder-host/source-missed.js";
 import { ownDriveReleased } from "../drive-era.js";
 import {
-  boxRunnerEnv,
   cloneCommandEnv,
   githubCommandEnv,
   githubHeaderFiles,
@@ -148,11 +147,6 @@ import {
   GROUP_WRITES,
   REPOSITORY_REFUSAL,
 } from "../repository-shell.js";
-import {
-  boxGitCredential,
-  boxGitCredentialKey,
-  boxGitProxyToken,
-} from "../sandbox-git-credential-token.js";
 import { forkStartSnapshot, homeOf } from "../sandbox-home.js";
 import {
   HOST_NAME_RESOLVED_FIRST,
@@ -1014,15 +1008,9 @@ const boxEnv = (
   Effect.gen(function* () {
     if (api.gitCredential !== SANDBOX_GIT_CREDENTIAL.HELPER) return undefined;
     const claims = { session: place.session, name: place.name, running: place.running };
-    const helper = yield* boxGitCredential(claims);
-    const key = yield* boxGitCredentialKey;
-
-    if (helper === undefined || Option.isNone(key)) return undefined;
-
     const agent = yield* readAgent(userId, agentId);
-    const proxied = Option.isSome(agent) ? yield* memberTokenRepositories(agent.value) : [];
 
-    return boxRunnerEnv(helper, boxGitProxyToken(key.value, claims), proxied);
+    return yield* boxGitEnv(claims, Option.getOrUndefined(agent));
   });
 
 function lifecycleOver(

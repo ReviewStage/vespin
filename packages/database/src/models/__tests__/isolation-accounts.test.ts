@@ -122,6 +122,7 @@ import {
   resealProviderKey,
   saveProviderKey,
   saveWorkspaceProviderKey,
+  setPlanOfferedModels,
   setPlanStatus,
   setPlanUsageWindows,
   setProviderKeyForAgents,
@@ -881,6 +882,55 @@ it.layer(getTestDB())("one account's own rows, which no other account reads or w
         yield* setPlanUsageWindows(owner, id, windows, at);
         expect(yield* usageOf).toEqual([[windows, at]]);
       }),
+    );
+
+    it.effect(
+      "a plan's offered models are read and written by its own account alone, and cleared as it is reconnected",
+      () =>
+        Effect.gen(function* () {
+          const { owner, other, ownerWorkspace } = yield* openKeyAccounts;
+          const { GEMINI_PLAN } = PROVIDER_KEY_KIND;
+          const provider = PROVIDER_KEY_PROVIDER.GOOGLE;
+          const models = ["gemini-4-hydrogen"];
+
+          const plan = {
+            userId: owner,
+            workspaceId: ownerWorkspace,
+            provider,
+            kind: GEMINI_PLAN,
+            sealed: sealed("plan"),
+            hint: "Google AI",
+            fastAccess: null,
+            now: new Date(1),
+          };
+
+          const subscriptionId = yield* saveProviderKey(plan);
+
+          const write = (userId: string) =>
+            setPlanOfferedModels({
+              userId,
+              provider,
+              kind: GEMINI_PLAN,
+              models,
+              savedBy: new Date(1),
+              subscriptionId,
+            });
+
+          const modelsOf = (userId: string) =>
+            Effect.map(listProviderKeyRows(userId, ownerWorkspace, GEMINI_PLAN), (rows) =>
+              rows.map((row) => row.offeredModels),
+            );
+
+          yield* write(other);
+          expect(yield* modelsOf(owner)).toEqual([null]);
+
+          yield* write(owner);
+          expect(yield* modelsOf(owner)).toEqual([models]);
+          expect(yield* modelsOf(other)).toEqual([]);
+
+          yield* saveProviderKey({ ...plan, now: new Date(2), placement: { subscriptionId } });
+          expect(yield* modelsOf(owner)).toEqual([null]);
+        }),
     );
 
     it.effect(

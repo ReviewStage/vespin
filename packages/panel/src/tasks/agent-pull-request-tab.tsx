@@ -3153,7 +3153,6 @@ function PullRequestTabBody({
                         <CHAPTERS_TAB
                           source={source}
                           shown={shown && view === PULL_REQUEST_VIEW.CHAPTERS}
-                          repository={repository}
                           tree={tree}
                           chapters={chapters}
                           changes={changes}
@@ -3179,7 +3178,6 @@ function PullRequestTabBody({
                     <AgentChangesTab
                       source={source}
                       shown={shown && !none && view === PULL_REQUEST_VIEW.FILES}
-                      repository={repository}
                       tree={tree}
                       threads={changesThreads}
                       lineComments={{ pending: pendingReview, onWritten: written }}

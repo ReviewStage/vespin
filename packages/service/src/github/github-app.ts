@@ -123,8 +123,13 @@ const INSTALLATION_TOKEN_PERMISSIONS = {
   ISSUES: { issues: "read" },
   PULL_REQUESTS: { contents: "read", pull_requests: "read" },
   PULL_REQUESTS_READING_CI: { contents: "read", pull_requests: "read", ...CI_READ_PERMISSIONS },
-  WRITE: { contents: "write", pull_requests: "write" },
-  WRITE_READING_CI: { contents: "write", pull_requests: "write", ...CI_READ_PERMISSIONS },
+  WRITE: { contents: "write", issues: "write", pull_requests: "write" },
+  WRITE_READING_CI: {
+    contents: "write",
+    issues: "write",
+    pull_requests: "write",
+    ...CI_READ_PERMISSIONS,
+  },
   COMMENT: { issues: "write", pull_requests: "write" },
   COMMENT_ON_PULL_REQUESTS: { pull_requests: "write" },
 } as const;
@@ -306,24 +311,6 @@ export interface GitHubRepositoryToken {
   readonly access: GitHubTokenAccess;
 }
 
-const REPOSITORY_SET_UNREACHED = {
-  UNREACHED: "unreached",
-  TOKEN: "token",
-  OTHER_INSTALLATION: "other-installation",
-} as const;
-
-type RepositorySetUnreached =
-  | {
-      readonly why: typeof REPOSITORY_SET_UNREACHED.UNREACHED;
-      readonly unreached: GitHubRepositoryUnreached;
-    }
-  | {
-      readonly why:
-        | typeof REPOSITORY_SET_UNREACHED.TOKEN
-        | typeof REPOSITORY_SET_UNREACHED.OTHER_INSTALLATION;
-      readonly repository: string;
-    };
-
 type HeldToken = Omit<GitHubRepositoryToken, "repository">;
 
 interface GitHubAuthorizeRequest {
@@ -434,15 +421,6 @@ export interface GitHubAppService {
     fullName: string,
   ) => Effect.Effect<
     Option.Option<GitHubRepositoryToken>,
-    GitHubWorkspaceReadFailure,
-    HttpClient.HttpClient | DatabaseServices
-  >;
-  readonly repositorySetReach: (
-    organizationId: string,
-    fullNames: readonly string[],
-    member: string | undefined,
-  ) => Effect.Effect<
-    Result.Result<readonly GitHubRepository[], RepositorySetUnreached>,
     GitHubWorkspaceReadFailure,
     HttpClient.HttpClient | DatabaseServices
   >;
@@ -1465,56 +1443,6 @@ function githubAppServiceOver(
         });
       });
 
-    const setReach = <R>(
-      fullNames: readonly string[],
-      reachOf: (fullName: string) => Effect.Effect<ReachResult, GitHubWorkspaceReadFailure, R>,
-    ) =>
-      Effect.gen(function* () {
-        type SetReach = Result.Result<readonly ReachedThroughApp[], RepositorySetUnreached>;
-
-        const reached: ReachedThroughApp[] = [];
-
-        for (const fullName of fullNames) {
-          const one = yield* reachOf(fullName);
-
-          if (Result.isFailure(one)) {
-            const unreached: SetReach = Result.fail({
-              why: REPOSITORY_SET_UNREACHED.UNREACHED,
-              unreached: one.failure,
-            });
-
-            return unreached;
-          }
-
-          const onApp = one.success;
-          const [first] = reached;
-
-          if (onApp.access === GITHUB_ACCESS.TOKEN) {
-            const onToken: SetReach = Result.fail({
-              why: REPOSITORY_SET_UNREACHED.TOKEN,
-              repository: fullName,
-            });
-
-            return onToken;
-          }
-
-          if (first !== undefined && first.installation.id !== onApp.installation.id) {
-            const elsewhere: SetReach = Result.fail({
-              why: REPOSITORY_SET_UNREACHED.OTHER_INSTALLATION,
-              repository: fullName,
-            });
-
-            return elsewhere;
-          }
-
-          reached.push(onApp);
-        }
-
-        const together: SetReach = Result.succeed(reached);
-
-        return together;
-      });
-
     const workspaceToken = (organizationId: string, grant: TokenGrant, owner?: string) =>
       Effect.gen(function* () {
         const linked = yield* installationsOfWorkspace(organizationId);
@@ -1655,11 +1583,6 @@ function githubAppServiceOver(
           on.issuesWritable
             ? INSTALLATION_TOKEN_PERMISSIONS.COMMENT
             : INSTALLATION_TOKEN_PERMISSIONS.COMMENT_ON_PULL_REQUESTS,
-        ),
-      repositorySetReach: (organizationId, fullNames, member) =>
-        Effect.map(
-          setReach(fullNames, (fullName) => reach(organizationId, fullName, member)),
-          Result.map((reached) => reached.map((one) => one.repository)),
         ),
       workspaceWriteToken: (organizationId, owner) =>
         workspaceToken(organizationId, TOKEN_GRANT.WRITE, owner),

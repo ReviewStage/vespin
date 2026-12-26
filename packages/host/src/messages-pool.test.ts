@@ -78,6 +78,7 @@ interface Said {
   readonly gone?: readonly string[];
   readonly asksUnanswered?: true;
   readonly asks?: readonly MessageRow[];
+  readonly replies?: readonly MessageRow[];
   readonly files?: readonly unknown[];
 }
 
@@ -97,10 +98,16 @@ function answerOf(said: Said): MessagesAnswer {
 
   return {
     url: LIVE_POLL_URL,
-    queries:
-      said.asksUnanswered === true
-        ? { messages, files }
-        : { messages, asks: query(encodeMessages(said.asks ?? [])), files },
+    queries: {
+      messages,
+      files,
+      ...(said.asksUnanswered === true
+        ? undefined
+        : {
+            asks: query(encodeMessages(said.asks ?? [])),
+            replies: query(encodeMessages(said.replies ?? [])),
+          }),
+    },
   };
 }
 
@@ -358,7 +365,7 @@ it.effect(
         ["root", null],
       ]);
 
-      yield* follow.said({ rows: [root], next: "12" });
+      yield* follow.said({ rows: [root], replies: [reply], next: "12" });
       yield* follow.sealed;
       const afterWhole = yield* rowsOf(collection, TOP);
 
@@ -854,6 +861,228 @@ it.effect(
 
       assert.deepEqual(asked.key, { kind: THREAD_KEY.CHAT, agentId: AGENT, root: "chat-root" });
       assert.deepEqual(yield* drawn, ["reply", "root"]);
+      yield* follow.close;
+    }),
+);
+
+it.effect(
+  "a thread first held as its root and its newest replies reads the replies between them once it opens",
+  () =>
+    Effect.gen(function* () {
+      const root = messageRow("root", 1);
+
+      const replies = Array.from({ length: 90 }, (_, at) =>
+        messageRow(`reply-${at + 2}`, at + 2, { threadRoot: "chat-root" }),
+      );
+
+      const follow = yield* scripted(join(yield* folder, "pool.sqlite"));
+
+      yield* follow.messages.lay({
+        messages: [root, ...replies.slice(-3)],
+        files: [],
+        goneMessages: [],
+        goneFiles: [],
+        at: undefined,
+      });
+
+      const drawn = yield* Queue.unbounded<number>();
+
+      yield* Effect.forkChild(
+        follow.messages.drawnThread({ agentId: AGENT, root: "chat-root" }, (rows) =>
+          Queue.offerUnsafe(drawn, rows.length),
+        ),
+      );
+
+      const until = (count: number): Effect.Effect<void> =>
+        Effect.flatMap(Queue.take(drawn), (held) => (held === count ? Effect.void : until(count)));
+
+      yield* follow.answered({ rows: [root, ...replies.slice(-51)], next: "10" });
+      const page = yield* follow.paged({ rows: [root, ...replies.slice(0, 39)], next: "10" });
+      assert.equal(page.before, "41");
+      yield* until(91);
+      yield* follow.close;
+    }),
+);
+
+it.effect(
+  "a chat's whole answer lays its threads' replies with their files, drops one deleted while away, keeps those of a thread past its window, and leaves replies be where the server sends none",
+  () =>
+    Effect.gen(function* () {
+      const root = messageRow("root", 100);
+      const reply = messageRow("reply", 101, { threadRoot: "chat-root" });
+      const deleted = messageRow("deleted", 102, { threadRoot: "chat-root" });
+      const broadcast = messageRow("shared", 103, { threadRoot: "chat-past", broadcast: true });
+
+      const past = [
+        messageRow("past", 1),
+        messageRow("past-reply", 2, { threadRoot: "chat-past" }),
+      ];
+
+      const window = Array.from({ length: 49 }, (_, at) => messageRow(`m-${at}`, at + 10));
+      const path = join(yield* folder, "pool.sqlite");
+
+      const file = {
+        attachmentId: ICON,
+        name: "notes.png",
+        mediaType: "image/png",
+        messageId: "reply",
+        position: 0,
+      };
+
+      const landed = (answer: Omit<Said, "rows" | "next">) =>
+        Effect.gen(function* () {
+          const follow = yield* scripted(path, TOP);
+          yield* follow.answered({ rows: [root, broadcast, ...window], next: "10", ...answer });
+          yield* follow.sealed;
+          const rows = yield* rowsOf(yield* follow.pool.collection(MESSAGE), TOP);
+          yield* follow.close;
+
+          return rows;
+        });
+
+      const ids = (rows: readonly PooledMessage[]) =>
+        rows.flatMap(({ id }) => (id.startsWith("m-") ? [] : [id])).toSorted();
+
+      const seeded = yield* scripted(path);
+      yield* seeded.messages.lay({
+        messages: past,
+        files: [],
+        goneMessages: [],
+        goneFiles: [],
+        at: undefined,
+      });
+      yield* seeded.close;
+
+      const first = yield* landed({ replies: [reply, deleted], files: [file] });
+      const every = ["deleted", "past", "past-reply", "reply", "root", "shared"];
+      assert.deepEqual(ids(first), every);
+      assert.deepEqual(
+        first.find(({ id }) => id === "reply")?.files.map(({ attachmentId }) => attachmentId),
+        [ICON],
+      );
+
+      assert.deepEqual(ids(yield* landed({ asksUnanswered: true })), every);
+      assert.deepEqual(ids(yield* landed({ replies: [reply] })), [
+        "past",
+        "past-reply",
+        "reply",
+        "root",
+        "shared",
+      ]);
+    }),
+);
+
+it.effect(
+  "a followed chat draws its threads as kept before any opens, a thread opened stays kept until its own read answers, one unmoved keeps its rows' identity, and signing out clears them",
+  () =>
+    Effect.gen(function* () {
+      const root = messageRow("root", 1);
+      const quiet = messageRow("quiet", 2);
+      const alone = messageRow("alone", 3);
+      const reply = messageRow("reply", 4, { threadRoot: "chat-root" });
+      const quietReply = messageRow("quiet-reply", 5, { threadRoot: "chat-quiet" });
+      const follow = yield* scripted(join(yield* folder, "pool.sqlite"));
+      const told = yield* Queue.unbounded<AppPoolThreads>();
+
+      const threads = yield* heldPoolThreads({
+        messages: follow.messages,
+        gate: () => true,
+        tell: (held) => void Queue.offerUnsafe(told, held),
+      });
+
+      const rows = yield* heldPoolRows({
+        accountId: () => undefined,
+        pool: follow.pool,
+        messages: follow.messages,
+        repliesHeld: threads.repliesHeld,
+        gate: () => true,
+        tell: () => undefined,
+      });
+
+      const until = (
+        drawn: (held: AppPoolThreads) => boolean,
+      ): Effect.Effect<AppPoolThreads[string]> =>
+        Effect.flatMap(Queue.take(told), (held) =>
+          drawn(held) ? Effect.succeed(held[AGENT] ?? {}) : until(drawn),
+        );
+
+      const idsIn = (held: AppPoolThreads[string] | undefined, chatId: string) =>
+        held?.[chatId]?.rows?.map(({ id }) => id);
+
+      const chat = yield* Scope.make();
+      yield* Scope.provide(chat)(
+        rows.hold({ kind: POOL_KIND.MESSAGE, index: POOL_INDEX.CHAT, value: AGENT }),
+      );
+      yield* follow.answered({
+        rows: [root, quiet, alone],
+        replies: [reply, quietReply],
+        next: "10",
+      });
+
+      const seeded = yield* until((held) => idsIn(held[AGENT], "chat-root")?.length === 2);
+      assert.deepEqual(Object.keys(seeded).toSorted(), ["chat-quiet", "chat-root"]);
+      assert.deepEqual(idsIn(seeded, "chat-root"), ["reply", "root"]);
+      assert.equal(seeded["chat-root"]?.kept, true);
+
+      const later = messageRow("later", 6, { threadRoot: "chat-root" });
+      yield* follow.answered({ rows: [later], past: "10", next: "11" });
+      const moved = yield* until((held) => idsIn(held[AGENT], "chat-root")?.length === 3);
+      assert.equal(moved["chat-quiet"], seeded["chat-quiet"]);
+
+      yield* follow.sealed;
+      yield* Scope.close(chat, Exit.void);
+      yield* Queue.clear(told);
+      yield* threads.hold({ agentId: AGENT, root: "chat-root" });
+      const opened = yield* until(() => true);
+      assert.deepEqual(idsIn(opened, "chat-root"), ["later", "reply", "root"]);
+      assert.equal(opened["chat-root"]?.kept, true);
+      assert.deepEqual(idsIn(opened, "chat-quiet"), ["quiet-reply", "quiet"]);
+
+      yield* follow.answered({ rows: [root, reply, later], next: "12" });
+      const live = yield* until((held) => held[AGENT]?.["chat-root"]?.kept !== true);
+      assert.deepEqual(idsIn(live, "chat-root"), ["later", "reply", "root"]);
+
+      yield* Queue.clear(told);
+      yield* threads.end;
+      assert.deepEqual(yield* Queue.take(told), {});
+      yield* follow.close;
+    }),
+);
+
+it.effect(
+  "a thread in the chat's window draws its reply though a thread past the window has 100 newer ones",
+  () =>
+    Effect.gen(function* () {
+      const past = messageRow("past", 1);
+      const window = Array.from({ length: 50 }, (_, at) => messageRow(`m-${at}`, at + 2));
+      const reply = messageRow("reply", 60, { threadRoot: "chat-m-0" });
+
+      const newer = Array.from({ length: 100 }, (_, at) =>
+        messageRow(`newer-${at}`, at + 100, { threadRoot: "chat-past" }),
+      );
+
+      const follow = yield* scripted(join(yield* folder, "pool.sqlite"));
+
+      yield* follow.messages.lay({
+        messages: [past, ...window, reply, ...newer],
+        files: [],
+        goneMessages: [],
+        goneFiles: [],
+        at: undefined,
+      });
+
+      const told = yield* Queue.unbounded<ReadonlyMap<string, readonly PooledMessage[]>>();
+
+      yield* Effect.forkChild(
+        follow.messages.drawnReplies(AGENT, (threads) => Queue.offerUnsafe(told, threads)),
+      );
+
+      const threads = yield* Queue.take(told);
+      assert.deepEqual([...threads.keys()], ["chat-m-0"]);
+      assert.deepEqual(
+        threads.get("chat-m-0")?.map(({ id }) => id),
+        ["reply", "m-0"],
+      );
       yield* follow.close;
     }),
 );
