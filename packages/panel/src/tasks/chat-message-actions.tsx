@@ -3,6 +3,7 @@ import type { LinkDestination } from "@repo/features/link-grammar";
 import type { ManagerChatLiveMessage } from "@repo/features/manager-chat-live";
 import {
   CHAT_THREAD_DELETE_WORDS,
+  CHAT_THREAD_WORDS,
   chatThreadDeleteBody,
   chatWorkWords,
 } from "@repo/features/manager-chat-view";
@@ -38,7 +39,6 @@ import {
   ReactMessageActions,
   useChatReactionMenu,
 } from "./manager-chat-reactions.js";
-import { THREAD_WORDS } from "./manager-chat-threads.js";
 import type { MessageLater } from "./message-later.js";
 import { keyedIn, keyedLinks, MESSAGE_MENU_CHORD } from "./message-menu-chords.js";
 import { type RawOffer, useRawText } from "./raw-text-dialog.js";
@@ -139,7 +139,7 @@ export function useMessageActions({
     onThread === undefined
       ? undefined
       : {
-          label: THREAD_WORDS.REPLY,
+          label: CHAT_THREAD_WORDS.REPLY,
           icon: <MessageSquareTextIcon aria-hidden="true" />,
           onSelect: onThread,
           chord: MESSAGE_MENU_CHORD.THREAD,

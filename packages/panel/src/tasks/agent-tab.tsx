@@ -189,6 +189,8 @@ import {
   TEXT_VARIANT,
   Text,
   useKeptAnnounce,
+  withContextMenu,
+  yieldingToInner,
 } from "@repo/ui";
 import {
   Conversation,
@@ -427,6 +429,7 @@ import { type AgentTranscriptControl, useAgentTranscript } from "./use-agent-tra
 import type { AgentsControl } from "./use-agents.js";
 import { useTaskStatus } from "./use-known-names.js";
 import { usePlainLinkNames } from "./use-link-standing.js";
+import { opensAsLink } from "./use-open-link.js";
 import { CallEnds, CallStarts, VoiceLineRow } from "./voice-call-rows.js";
 import { type CutBody, useWholePart, useWholePartDoor, WholePartsProvider } from "./whole-parts.js";
 import { PersistentLine, WorkedFor, WorkingLine } from "./working-time.js";
@@ -1658,24 +1661,31 @@ function NotSentMessage({
   const actions = useMessageActions({ words, ...useLineRemedies(message.id) });
 
   return (
-    <Message from={message.role} data-message-id={message.id} data-undelivered="">
-      {head}
-      {body.files}
-      {body.words === null ? null : (
-        <ChatBubble side={CHAT_SIDE.SENT} run={CHAT_RUN.ALONE} contextMenu={actions.contextMenu}>
-          <SentToAgent id={message.id} arrived={message.arrivedIn !== undefined}>
-            {body.words}
-          </SentToAgent>
-        </ChatBubble>
-      )}
-      <NotSentLine messageId={message.id} />
-      <MessageLine
-        align={MESSAGE_LINE_ALIGN.END}
-        time={sentAt === undefined ? undefined : <Time at={sentAt} look={TIME_LOOK.DAY} />}
-        actions={<MessageActions held={actions.held}>{actions.bar}</MessageActions>}
-      />
+    <>
+      <Message
+        from={message.role}
+        data-message-id={message.id}
+        data-undelivered=""
+        {...withContextMenu<HTMLDivElement>(yieldingToInner(actions.contextMenu, opensAsLink), {})}
+      >
+        {head}
+        {body.files}
+        {body.words === null ? null : (
+          <ChatBubble side={CHAT_SIDE.SENT} run={CHAT_RUN.ALONE}>
+            <SentToAgent id={message.id} arrived={message.arrivedIn !== undefined}>
+              {body.words}
+            </SentToAgent>
+          </ChatBubble>
+        )}
+        <NotSentLine messageId={message.id} />
+        <MessageLine
+          align={MESSAGE_LINE_ALIGN.END}
+          time={sentAt === undefined ? undefined : <Time at={sentAt} look={TIME_LOOK.DAY} />}
+          actions={<MessageActions held={actions.held}>{actions.bar}</MessageActions>}
+        />
+      </Message>
       {actions.menu}
-    </Message>
+    </>
   );
 }
 

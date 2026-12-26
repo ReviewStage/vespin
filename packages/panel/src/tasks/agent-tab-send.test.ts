@@ -275,13 +275,13 @@ async function drawnTab(
         each.textContent?.includes(words),
       );
 
-      const bubble =
-        line?.querySelector<HTMLElement>(".ui-chat-bubble") ??
-        assert.fail("the line draws its words");
+      const mark =
+        line?.querySelector<HTMLElement>(".ui-message-not-sent") ??
+        assert.fail("the line says it was not sent");
 
       await act(
         async () =>
-          void bubble.dispatchEvent(
+          void mark.dispatchEvent(
             new MouseEvent("contextmenu", { bubbles: true, cancelable: true }),
           ),
       );
