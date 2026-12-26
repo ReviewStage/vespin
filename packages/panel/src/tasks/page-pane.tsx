@@ -55,7 +55,6 @@ import {
   type OutlineMarks,
   PaneBar,
   PaneBarActions,
-  PlaceholderScope,
   ResizeEdge,
   Skeleton,
   SkeletonRegion,
@@ -120,6 +119,7 @@ import {
   useFindSource,
 } from "../find-in-tab.js";
 import { openPageInBrowserItem } from "../open-in-browser-item.js";
+import { PlaceholderScope } from "../placeholder-scope.js";
 import { SHORTCUT_SUBJECT, shortcutSubject, useShortcutTarget } from "../shortcut-target.js";
 import { usePhoneRoom } from "../stage-room.js";
 import { useToast } from "../toast.js";

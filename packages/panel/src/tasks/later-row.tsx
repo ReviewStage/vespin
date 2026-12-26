@@ -7,6 +7,7 @@ import {
   type LaterSubjectKind,
 } from "@repo/features/later-wire";
 import { LATER_WORDS } from "@repo/features/later-words";
+import { TIME_LOOK } from "@repo/features/time-look";
 import {
   LIST_ROW_META,
   LIST_ROW_TITLE_LINES,
@@ -14,11 +15,10 @@ import {
   type MenuAction,
   type MenuEntry,
   Skeleton,
-  TIME_LOOK,
-  Time,
 } from "@repo/ui";
 import { GLYPH } from "@repo/ui/icons";
 import { type ReactNode, useCallback, useRef } from "react";
+import { Time } from "../time.js";
 import { LATER_MARK, LaterMarkShown, ReminderDue } from "./reminder-mark.js";
 
 const LATER_ROW_WORDS = {

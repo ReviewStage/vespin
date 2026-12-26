@@ -1,4 +1,4 @@
-import { markdownTooDeep } from "@repo/features/markdown-nesting";
+import { markdownTooDeep } from "@repo/brand/markdown-nesting";
 import type { Element, ElementContent, Root } from "hast";
 import type { Root as MarkdownRoot, PhrasingContent, RootContent } from "mdast";
 import { newlineToBreak } from "mdast-util-newline-to-break";

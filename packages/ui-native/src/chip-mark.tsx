@@ -1,6 +1,6 @@
+import { identityLetter } from "@repo/brand/identity";
 import { accountPictureAt, pinnedPictureUrl, slackAvatarUrl } from "@repo/features/account-picture";
 import { FIRING_MARK } from "@repo/features/automation-firing-mark";
-import { identityLetter } from "@repo/features/workspace-tile";
 import { SymbolView } from "expo-symbols";
 import { createContext, type ReactNode, useContext, useState } from "react";
 import { Image as Photo, PixelRatio, Text, useColorScheme, View } from "react-native";

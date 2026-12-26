@@ -1,3 +1,4 @@
+import { ROW_SEARCH } from "@repo/features/search-score";
 import {
   type MenuPanel,
   type MenuRow,
@@ -62,6 +63,7 @@ export function ActionSearchMenu({
 
   return (
     <SearchableMenu
+      search={ROW_SEARCH}
       {...("embedded" in place
         ? { layer: SEARCHABLE_MENU_LAYER.EMBEDDED }
         : { align: place.align, side: place.side })}

@@ -1,3 +1,4 @@
+import { ROW_SEARCH } from "@repo/features/search-score";
 import { searchAnchorProps } from "@repo/settings/settings-anchors";
 import {
   CHIP_LOOK,
@@ -159,6 +160,7 @@ export function Picker({
       </Tooltip>
       {drawn.mounted ? (
         <SearchableMenu
+          search={ROW_SEARCH}
           leaving={drawn.leaving}
           ref={drawn.ref}
           id={menuId}

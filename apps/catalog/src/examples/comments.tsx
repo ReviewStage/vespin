@@ -17,6 +17,7 @@ import {
 import { GLYPH } from "@repo/ui/icons";
 import type { Example } from "../example";
 import { CatalogSection } from "../section";
+import { Time } from "./time";
 
 const PICTURE = `data:image/svg+xml,${encodeURIComponent(
   '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 40 40"><defs><linearGradient id="g" x2="1" y2="1"><stop offset="0" stop-color="#f4b860"/><stop offset="1" stop-color="#c8553d"/></linearGradient></defs><rect width="40" height="40" fill="url(#g)"/><circle cx="20" cy="16" r="7" fill="#fff8"/><path d="M6 40a14 14 0 0 1 28 0" fill="#fff8"/></svg>',
@@ -34,8 +35,7 @@ function Comments(): React.JSX.Element {
           <Stack gap={GAP.BLOCK}>
             <Comment
               author={{ name: "Ada Lovelace", id: "user-ada", picture: PICTURE }}
-              at={now - 3 * 60 * MINUTE}
-              now={now}
+              time={<Time at={now - 3 * 60 * MINUTE} now={now} />}
               trailing={<Badge tone={STATUS_TONE.COMPLETE}>Resolved</Badge>}
             >
               Can the retry wait for the queue to drain first?
@@ -47,8 +47,7 @@ function Comments(): React.JSX.Element {
                 outline: AVATAR_OUTLINE.SQUARE,
                 glyph: <GLYPH.AGENT />,
               }}
-              at={now - 40 * MINUTE}
-              now={now}
+              time={<Time at={now - 40 * MINUTE} now={now} />}
               unread="Unread"
               trailing={
                 <MoreButton thing="Comment" size={BUTTON_SIZE.COMPACT} onClick={() => {}} />
@@ -58,16 +57,14 @@ function Comments(): React.JSX.Element {
             </Comment>
             <Comment
               author={{ name: "Grace Hopper", id: "user-grace" }}
-              at={now - 5 * MINUTE}
-              now={now}
+              time={<Time at={now - 5 * MINUTE} now={now} />}
             >
               Nice, merging once CI is green.
             </Comment>
             <Comment
               author={{ name: "Ada Lovelace", id: "user-ada", picture: PICTURE }}
               said="resolved this"
-              at={now - 2 * MINUTE}
-              now={now}
+              time={<Time at={now - 2 * MINUTE} now={now} />}
             />
           </Stack>
         </div>

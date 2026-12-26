@@ -12,7 +12,7 @@ import { type DescriptionRevisionLine, HISTORY_READ } from "@repo/features/task-
 import { TASK_REGION } from "@repo/features/tasks-model";
 import { loadingWords, readFailedWords } from "@repo/features/words";
 import type { FormerMember, Workspace, WorkspaceMember } from "@repo/features/workspace-wire";
-import { APP_COMMAND } from "@repo/settings/shortcuts";
+import { APP_COMMAND, commandKeys } from "@repo/settings/shortcuts";
 import {
   BACK_BUTTON_LOOK,
   BackButton,
@@ -28,9 +28,7 @@ import {
   LIST_ROW_CURRENT,
   List,
   ListRow,
-  NO_BACK_KEY,
   OneLine,
-  PlaceholderScope,
   ResizeEdge,
   RowHint,
   RowHintOptions,
@@ -44,7 +42,6 @@ import {
   TEXT_VARIANT,
   Text,
   TextButton,
-  Time,
   Toolbar,
   Tooltip,
   useMinute,
@@ -75,6 +72,7 @@ import { linkItems, openInTabOf } from "../copy-link-item.js";
 import { unreadShown } from "../failure-report.js";
 import { FIND_PAGE, PageFind } from "../find-in-tab.js";
 import { workspaceMembersQuery } from "../live-reads.js";
+import { PlaceholderScope } from "../placeholder-scope.js";
 import type { NavigationHistory } from "../places/window-history.js";
 import { centerWithin } from "../scroll-within.js";
 import { hiddenColumns, SHELL_ROOM, type ShellRoom } from "../shell-room.js";
@@ -104,6 +102,7 @@ import {
   VersionView,
   versionDiffOf,
 } from "../tasks/version-view.js";
+import { Time } from "../time.js";
 import { type MenuAction, rowMenu } from "./action-menu.js";
 import { backPlaceOf } from "./back-place.js";
 import { HistoryButtons } from "./desktop-sidebar.js";
@@ -274,7 +273,7 @@ function SectionsHead({
           look={BACK_BUTTON_LOOK.COLUMN}
           label={ALL_VERSIONS}
           place={ALL_VERSIONS_PLACE}
-          command={APP_COMMAND.EXIT_VERSION_HISTORY}
+          keys={commandKeys(APP_COMMAND.EXIT_VERSION_HISTORY)}
           onBack={onBack}
         />
       )}
@@ -818,14 +817,14 @@ function DesktopVersionHistoryBody({
                 <BackButton
                   label="Back"
                   place={exitPlaceName}
-                  command={APP_COMMAND.EXIT_VERSION_HISTORY}
+                  keys={commandKeys(APP_COMMAND.EXIT_VERSION_HISTORY)}
                   onBack={onExit}
                 />
               ) : (
                 <BackButton
                   label={ALL_VERSIONS}
                   place={ALL_VERSIONS_PLACE}
-                  command={APP_COMMAND.EXIT_VERSION_HISTORY}
+                  keys={commandKeys(APP_COMMAND.EXIT_VERSION_HISTORY)}
                   onBack={closeSections}
                 />
               )
@@ -841,7 +840,9 @@ function DesktopVersionHistoryBody({
               look={BACK_BUTTON_LOOK.COLUMN}
               label="Back"
               place={exitPlaceName}
-              command={opened === undefined ? APP_COMMAND.EXIT_VERSION_HISTORY : NO_BACK_KEY}
+              keys={
+                opened === undefined ? commandKeys(APP_COMMAND.EXIT_VERSION_HISTORY) : undefined
+              }
               onBack={onExit}
             />
           </>
@@ -1005,6 +1006,7 @@ function DesktopVersionHistoryBody({
                   label={VERSION_LIST}
                   place={VERSION_LIST_PLACE}
                   onBack={versions.onList}
+                  keys={commandKeys(APP_COMMAND.BACK)}
                 />
               ) : undefined
             }

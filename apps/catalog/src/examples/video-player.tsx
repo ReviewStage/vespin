@@ -1,4 +1,7 @@
+import { groupRecordingMarks } from "@repo/features/recording-marks";
 import type { RecordingMark as WireRecordingMark } from "@repo/features/recording-wire";
+import { comparedRecordingMarks } from "@repo/features/recording-wire";
+import { recordingHasSound } from "@repo/features/video-signature";
 import {
   BeforeAfterPlayer,
   BUTTON_SIZE,
@@ -185,6 +188,7 @@ function ChapteredPreview({
   const [timeMs, setTimeMs] = useState(initialTimeMs);
   const [collapsed, setCollapsed] = useState(false);
   const chapters = useMemo(() => recordingChapters(marks), [marks]);
+  const groups = useMemo(() => groupRecordingMarks(marks), [marks]);
 
   const seek = (nextMs: number) => {
     setTimeMs(nextMs);
@@ -204,6 +208,7 @@ function ChapteredPreview({
       </Inline>
       <div className="flex flex-wrap items-start gap-ui-16">
         <VideoPlayer
+          hasSound={recordingHasSound}
           ref={player}
           dataUrl={url}
           label={label}
@@ -215,7 +220,7 @@ function ChapteredPreview({
         />
         <div className={collapsed ? "w-ui-24 flex-none" : "w-[280px] flex-none"}>
           <RecordingStepRail
-            marks={marks}
+            groups={groups}
             currentTimeMs={timeMs}
             onSeek={seek}
             commentTimesMs={commentTimesMs}
@@ -253,6 +258,11 @@ const BEFORE_AFTER_AFTER_MARKS: readonly WireRecordingMark[] = [
   { kind: RECORDING_MARK_KIND.STEP, timeMs: 2_400, text: "Land on the Inbox" },
 ];
 
+const BEFORE_AFTER_MARKS = comparedRecordingMarks(
+  BEFORE_AFTER_BEFORE_MARKS,
+  BEFORE_AFTER_AFTER_MARKS,
+);
+
 function VideoPlayers(): React.JSX.Element {
   const standIn = useStandIn();
   const heard = useStandIn(true);
@@ -273,6 +283,7 @@ function VideoPlayers(): React.JSX.Element {
       <CatalogSection id="video-player-inline" title="In place of a picture">
         <Stack gap={GAP.ICON}>
           <VideoPlayer
+            hasSound={recordingHasSound}
             dataUrl={url}
             label="A button sliding across a page"
             onExpand={() => setExpanded((was) => was + 1)}
@@ -284,6 +295,7 @@ function VideoPlayers(): React.JSX.Element {
       </CatalogSection>
       <CatalogSection id="video-player-viewer" title="In the viewer">
         <VideoPlayer
+          hasSound={recordingHasSound}
           dataUrl={url}
           label="A button sliding across a page"
           place={VIDEO_PLAYER_PLACE.VIEWER}
@@ -295,11 +307,19 @@ function VideoPlayers(): React.JSX.Element {
             {STAND_IN_WORDS[heard]}
           </Text>
         ) : (
-          <VideoPlayer dataUrl={heard.url} label="A button sliding across a page, with a tone" />
+          <VideoPlayer
+            hasSound={recordingHasSound}
+            dataUrl={heard.url}
+            label="A button sliding across a page, with a tone"
+          />
         )}
       </CatalogSection>
       <CatalogSection id="video-player-loading" title="Still loading">
-        <VideoPlayer dataUrl={UNREAD_URL} label="A recording still arriving" />
+        <VideoPlayer
+          hasSound={recordingHasSound}
+          dataUrl={UNREAD_URL}
+          label="A recording still arriving"
+        />
       </CatalogSection>
       <CatalogSection id="video-player-four-steps" title="Four-step recording">
         <ChapteredPreview
@@ -325,8 +345,7 @@ function VideoPlayers(): React.JSX.Element {
           label="Invite acceptance fix"
           beforeLabel="main"
           afterLabel="this PR"
-          beforeMarks={BEFORE_AFTER_BEFORE_MARKS}
-          afterMarks={BEFORE_AFTER_AFTER_MARKS}
+          marks={BEFORE_AFTER_MARKS}
           place={VIDEO_PLAYER_PLACE.VIEWER}
         />
       </CatalogSection>

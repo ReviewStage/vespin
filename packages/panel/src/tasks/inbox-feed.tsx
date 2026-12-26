@@ -137,7 +137,6 @@ import {
   type KeptPlace,
   NEW_ITEMS_TOWARD,
   NewItemsPill,
-  PlaceholderScope,
   QuietWords,
   SKELETON_KIND,
   Skeleton,
@@ -208,6 +207,7 @@ import { useFindOpen } from "../find-in-tab.js";
 import { HarnessMark } from "../harness-mark.js";
 import { chatSlackAuthor } from "../member-directory.js";
 import { useMutationCalls } from "../mutation-calls.js";
+import { PlaceholderScope } from "../placeholder-scope.js";
 import { centerWithin, scrollerOf, topWithin } from "../scroll-within.js";
 import {
   useFailedAgents,

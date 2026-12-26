@@ -359,3 +359,36 @@ export function pairRecordingMarks(
 
   return { chapters, steps, groups };
 }
+
+interface ComparedRecordingStep extends PairedRecordingStep {
+  readonly before: PairedStepCell;
+  readonly after: PairedStepCell;
+}
+
+export interface ComparedRecordingMarks {
+  readonly chapters: PairedRecordingMarks["chapters"];
+  readonly groups: readonly {
+    readonly key: string;
+    readonly chapter: PairedRecordingChapter | undefined;
+    readonly steps: readonly ComparedRecordingStep[];
+  }[];
+}
+
+export function comparedRecordingMarks(
+  beforeMarks: readonly RecordingMark[] = [],
+  afterMarks: readonly RecordingMark[] = [],
+): ComparedRecordingMarks {
+  const { chapters, groups } = pairRecordingMarks(beforeMarks, afterMarks);
+
+  return {
+    chapters,
+    groups: groups.map((group) => ({
+      ...group,
+      steps: group.steps.map((step) => ({
+        ...step,
+        before: pairedStepCell(step, RECORDING_COMPARISON_SIDE.BEFORE),
+        after: pairedStepCell(step, RECORDING_COMPARISON_SIDE.AFTER),
+      })),
+    })),
+  };
+}

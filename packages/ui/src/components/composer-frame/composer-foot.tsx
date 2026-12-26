@@ -1,6 +1,6 @@
-import type { ShortcutChord } from "@repo/settings/shortcuts";
 import { memo, type ReactNode, useId } from "react";
 import { inputProblem, type ReportedFailure, type Unreported } from "../../reported-failure.js";
+import type { ShortcutKeys } from "../../shortcut-keys.js";
 import {
   BUTTON_CORNERS,
   BUTTON_TYPE,
@@ -38,7 +38,7 @@ export type ComposerSend = {
   tone?: ComposerSendTone | undefined;
   icon?: ReactNode;
   onHold?: (() => void) | undefined;
-  chord?: ShortcutChord | undefined;
+  keys?: ShortcutKeys | undefined;
   refuses?: ComposerRefusal | undefined;
 } & BusyProps;
 
@@ -100,7 +100,7 @@ function SendPress({
     tone = COMPOSER_SEND_TONE.INK,
     icon,
     onSend,
-    chord,
+    keys,
     refuses,
   } = send;
 
@@ -136,7 +136,7 @@ function SendPress({
   }
 
   return (
-    <Tooltip label={heldFor ?? label} chord={heldFor === undefined ? chord : undefined}>
+    <Tooltip label={heldFor ?? label} keys={heldFor === undefined ? keys : undefined}>
       {icon === undefined ? (
         <IconButton
           submit={SUBMIT_STATE.READY}

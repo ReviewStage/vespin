@@ -1,4 +1,3 @@
-import { plainWords } from "@repo/features/plain-words";
 import { Predicate } from "effect";
 import { lazy, memo, useState } from "react";
 import type {
@@ -122,7 +121,14 @@ export interface MarkdownProps {
 
 const LazyDrawn = lazy(() => landDrawn().then((drawn) => ({ default: drawn.MarkdownDrawn })));
 
-function WordsBeforeMarkdown({ words, look, className }: MarkdownProps): React.JSX.Element {
+export type PlainWords = (words: string) => string;
+
+function WordsBeforeMarkdown({
+  words,
+  look,
+  className,
+  plainWords,
+}: MarkdownProps & { plainWords: PlainWords }): React.JSX.Element {
   if (look === MARKDOWN_LOOK.INLINE || look === MARKDOWN_LOOK.TRANSCRIPT_LINE) {
     return (
       <ReplayPrivate>
@@ -138,14 +144,17 @@ function WordsBeforeMarkdown({ words, look, className }: MarkdownProps): React.J
   );
 }
 
-export const Markdown = memo(function Markdown(props: MarkdownProps): React.JSX.Element {
+export const Markdown = memo(function Markdown({
+  plainWords,
+  ...props
+}: MarkdownProps & { plainWords: PlainWords }): React.JSX.Element {
   const [drawn] = useState(landedDrawn);
 
   if (drawn !== undefined) return <drawn.MarkdownDrawn {...props} />;
 
   return (
     <LazyBoundary
-      fallback={<WordsBeforeMarkdown {...props} />}
+      fallback={<WordsBeforeMarkdown {...props} plainWords={plainWords} />}
       loaded={markdownLoaded}
       landedFailure={LANDED_FAILURE.PASSED_UP}
     >

@@ -1,8 +1,7 @@
-import { CODE_ROW, type CodeRow } from "@repo/features/code-fence";
-import type { CodeLines, CodeToken } from "@repo/features/tasks-view";
 import { Fragment, type ReactNode, useId, useState } from "react";
 import { cn } from "../../cn.js";
 import { CODE_BODY_CLASS, CODE_CARD_CLASS, CODE_LINES_CLASS } from "../../code-face.js";
+import type { CodeLines, CodeToken } from "../../code-lines.js";
 import { cssCustomProperties } from "../../css.js";
 import { useUntilFound } from "../../use-until-found.js";
 import { CARD_CORNER, CARD_ELEMENT, CARD_LOOK, CARD_PADDING, Card } from "../card/card.js";
@@ -21,6 +20,14 @@ export {
   type CodeCardTitle,
   type CodeCardTitlePicker,
 } from "./block-card-header.js";
+
+const CODE_ROW = {
+  ADDED: "added",
+  REMOVED: "removed",
+  CONTEXT: "context",
+} as const;
+
+type CodeRow = (typeof CODE_ROW)[keyof typeof CODE_ROW];
 
 const CODE_CARD_CUT_LINES = 40;
 

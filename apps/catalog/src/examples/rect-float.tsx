@@ -1,4 +1,10 @@
-import { WRITING_MARK } from "@repo/settings/shortcuts";
+import {
+  linkChoice,
+  markChoices,
+  WRITING_BLOCK,
+  WRITING_MARK,
+  writingChoice,
+} from "@repo/settings/shortcuts";
 import { FormatToolbar, LinkField, POPOVER_SIDE, RectFloat } from "@repo/ui";
 import { useRef } from "react";
 import type { Example } from "../example";
@@ -18,9 +24,11 @@ function FloatsByWords(): React.JSX.Element {
       </p>
       <RectFloat open anchor={box}>
         <FormatToolbar
+          choices={markChoices()}
+          link={linkChoice()}
           marks={[WRITING_MARK.BOLD]}
           onMark={ignore}
-          quote={{ pressed: false, onToggle: ignore }}
+          quote={{ choice: writingChoice(WRITING_BLOCK.QUOTE), pressed: false, onToggle: ignore }}
         />
       </RectFloat>
       <RectFloat open anchor={box} side={POPOVER_SIDE.BELOW}>

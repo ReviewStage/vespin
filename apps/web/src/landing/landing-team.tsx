@@ -10,11 +10,13 @@ import {
   managerViewsShown,
 } from "@repo/features/manager-overview-model";
 import { TASK_STATUS, type TaskStatus } from "@repo/features/task-wire";
+import { TIME_LOOK } from "@repo/features/time-look";
 import { PULL_REQUEST_GLYPH } from "@repo/panel/entities/pull-request-glyph";
 import { TaskStatusMark } from "@repo/panel/entities/task-marks";
 import { FeedCard } from "@repo/panel/feed-card";
 import { MANAGER_FACE_SIZE } from "@repo/panel/manager-face";
 import { ChannelMessage } from "@repo/panel/tasks/channel-message";
+import { Time } from "@repo/panel/time";
 import {
   AVATAR_SIZE,
   Avatar,
@@ -46,8 +48,6 @@ import {
   TEXT_AREA_LOOK,
   Text,
   TextArea,
-  TIME_LOOK,
-  Time,
   TOOLBAR_CORNERS,
   TOOLBAR_INSET,
   TOOLBAR_LOOK,

@@ -1,3 +1,4 @@
+import { ROW_SEARCH } from "@repo/features/search-score";
 import { inviteesOf } from "@repo/features/workspace-invitation-wire";
 import {
   AVATAR_SIZE,
@@ -111,6 +112,7 @@ function Picked({ disabled }: { disabled?: boolean }): React.JSX.Element {
 
   return (
     <PickChipsField
+      search={ROW_SEARCH}
       label="Add people"
       chips={PEOPLE.flatMap(({ id, label }) =>
         ids.includes(id)

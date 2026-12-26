@@ -1,9 +1,9 @@
+import { identityLetter } from "@repo/brand/identity";
 import { accountPictureAt, pinnedPictureUrl, slackAvatarUrl } from "@repo/features/account-picture";
 import { FIRING_MARK } from "@repo/features/automation-firing-mark";
 import { ENTITY_KIND, type EntityOf } from "@repo/features/entity-kind";
 import { isPictureName } from "@repo/features/file-marker";
 import { PILL_KIND, type Pill } from "@repo/features/pill-words";
-import { identityLetter } from "@repo/features/workspace-tile";
 import { Predicate } from "effect";
 import { CHIP_MARK, type ChipMarkOf } from "./chip-mark-model.js";
 import { chipStanding } from "./chip-standing-model.js";

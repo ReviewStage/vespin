@@ -27,11 +27,15 @@ tester.run("package-layers", packageLayersRule, {
     allowed('import { a } from "@repo/wire/a";', "packages/wire/src/b.ts"),
     allowed('import { a } from "../a.js";', "packages/wire/src/b/c.ts"),
     allowed('import { Effect } from "effect";', "packages/wire/src/b.ts"),
-    allowed('import { ENTITY_KIND } from "@repo/features/entity-kind";', "packages/ui/src/a.tsx"),
+    allowed(
+      'import { ENTITY_KIND } from "@repo/features/entity-kind";',
+      "packages/ui-native/src/a.tsx",
+    ),
     allowed('import { a } from "@repo/service/a";', "tools/bench/src/a.ts"),
   ],
   invalid: [
     crossed('import { a } from "@repo/features/a";', "packages/wire/src/b.ts"),
+    crossed('import { a } from "@repo/features/a";', "packages/ui/src/a.tsx"),
     crossed('import type { A } from "@repo/service/a";', "packages/panel/src/b.ts"),
     crossed('export * from "@repo/database";', "packages/panel/src/b.ts"),
     crossed('export { a } from "@repo/database";', "packages/panel/src/b.ts"),

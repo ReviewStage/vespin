@@ -3,6 +3,7 @@ import {
   managerEveryoneWords,
   managerSharedToggled,
 } from "@repo/features/manager-members-view";
+import { ROW_SEARCH } from "@repo/features/search-score";
 import { FOLLOWING_WORDS } from "@repo/features/task-followers-model";
 import type { Workspace } from "@repo/features/workspace-wire";
 import { type FieldChip, FormField, PickChipsField } from "@repo/ui";
@@ -65,6 +66,7 @@ export function ManagerAccessField({
     <FormField label={WORDS.ACCESS}>
       {(control) => (
         <PickChipsField
+          search={ROW_SEARCH}
           field={control}
           label={WORDS.ADD}
           chips={chips}

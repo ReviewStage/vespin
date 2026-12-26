@@ -7,6 +7,7 @@ import {
   editVersionChanges,
   editVersionDeletedWords,
 } from "@repo/features/manager-chat-view";
+import { TIME_LOOK } from "@repo/features/time-look";
 import {
   Badge,
   BUTTON_SIZE,
@@ -30,13 +31,12 @@ import {
   TEXT_VARIANT,
   Text,
   TextButton,
-  TIME_LOOK,
-  Time,
   useRovingKeys,
 } from "@repo/ui";
 import { GLYPH } from "@repo/ui/icons";
 import { ReplayPrivate } from "@repo/ui/session-replay-marks";
 import { type ReactNode, useId, useRef, useState } from "react";
+import { Time } from "../time.js";
 
 export const EDIT_HISTORY_VIEW = {
   DIFF: "diff",

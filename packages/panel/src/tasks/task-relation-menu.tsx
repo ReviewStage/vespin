@@ -1,3 +1,4 @@
+import { ROW_SEARCH } from "@repo/features/search-score";
 import {
   NO_TASKS_MATCH,
   relationWhyNot,
@@ -166,6 +167,7 @@ export function TaskRelationMenu({
   if (kind === undefined) {
     return (
       <SearchableMenu
+        search={ROW_SEARCH}
         {...place}
         replayUnmasked
         key={TASK_RELATION_MENU}
@@ -198,6 +200,7 @@ export function TaskRelationMenu({
 
   return (
     <SearchableMenu
+      search={ROW_SEARCH}
       replayUnmasked
       {...place}
       key={kind}

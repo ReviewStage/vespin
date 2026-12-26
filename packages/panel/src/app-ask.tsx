@@ -1,7 +1,6 @@
 import {
   APP_ICON_SIZE,
   AppIcon,
-  AskDeadline,
   BUTTON_VARIANT,
   Button,
   CHOICE_LOOK,
@@ -18,6 +17,7 @@ import {
 } from "@repo/ui";
 import { useRef, useState } from "react";
 import { AskNoteField, useAskNote } from "./ask-note.js";
+import { AskTimeLeft } from "./ask-time-left.js";
 
 const SUBTITLE = "An agent wants to see and control an app.";
 
@@ -89,7 +89,7 @@ export function AppAsk({
       initialFocus={deny}
       onDismiss={() => onDeny(undefined)}
       onExited={onExited}
-      actionsStart={<AskDeadline expiresAt={expiresAt} />}
+      actionsStart={<AskTimeLeft expiresAt={expiresAt} />}
       actions={
         <>
           <Button ref={deny} variant={BUTTON_VARIANT.QUIET} onClick={denied}>

@@ -42,8 +42,8 @@ import {
   tag,
   tint,
 } from "@expo/ui/swift-ui/modifiers";
+import { labelFill } from "@repo/brand/label-fill";
 import { RECOMMENDED } from "@repo/features/inbox-list-model";
-import { labelFill } from "@repo/features/label-fill";
 import { TASK_PRIORITY_WORDS, TASK_STATUS_WORDS } from "@repo/features/task-standing-words";
 import type { TaskPriority, TaskStatus } from "@repo/features/task-wire";
 import { type ReactElement, type ReactNode, useEffect } from "react";

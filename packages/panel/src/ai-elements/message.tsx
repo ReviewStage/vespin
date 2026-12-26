@@ -1,3 +1,4 @@
+import { plainWords } from "@repo/features/plain-words";
 import { BUTTON_SIZE, cn, HeldMessageAction, IconButton, MessageFrame, Tooltip } from "@repo/ui";
 import { MARKDOWN_LOOK, Markdown, type MarkdownProps } from "@repo/ui/markdown";
 import { useQuery } from "@tanstack/react-query";
@@ -119,6 +120,7 @@ export const MessageResponse = memo(
     return (
       <Markdown
         key={String(parsed)}
+        plainWords={plainWords}
         look={line ? MARKDOWN_LOOK.TRANSCRIPT_LINE : MARKDOWN_LOOK.TRANSCRIPT}
         className="transcript-markdown"
         {...props}

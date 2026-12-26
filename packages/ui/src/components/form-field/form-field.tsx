@@ -1,7 +1,8 @@
-import { lengthCountShown, lengthCountWords } from "@repo/features/length-count";
-import { FIELD_WORDS } from "@repo/features/words";
 import { type ComponentPropsWithRef, type ReactNode, useId } from "react";
 import { cn } from "../../cn.js";
+import { FIELD_WORDS } from "../../field-words.js";
+import { lengthCountShown } from "../../length-count.js";
+import { countText } from "../../number-text.js";
 import type { ShownError } from "../../reported-failure.js";
 import { said } from "../../said.js";
 import { ErrorWords } from "../error-line/error-words.js";
@@ -57,7 +58,7 @@ export function FormField({
 
   const counter =
     count !== undefined && lengthCountShown(count.length, count.limit)
-      ? lengthCountWords(count.length, count.limit)
+      ? `${countText(count.length)}/${countText(count.limit)}`
       : undefined;
 
   const describedBy =

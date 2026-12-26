@@ -1,4 +1,3 @@
-import { dayOf, dayStart, shiftedDay } from "@repo/features/day-range";
 import {
   type FocusEvent,
   type KeyboardEvent,
@@ -56,6 +55,21 @@ const ARROW_STEPS = new Map([
 ]);
 
 const PICK_KEYS: ReadonlySet<string> = new Set(["Enter", " "]);
+
+function dayStart(day: string): Date {
+  return new Date(`${day}T00:00:00Z`);
+}
+
+function dayOf(instant: Date): string {
+  return instant.toISOString().slice(0, 10);
+}
+
+function shiftedDay(day: string, count: number): string {
+  const date = dayStart(day);
+  date.setUTCDate(date.getUTCDate() + count);
+
+  return dayOf(date);
+}
 
 function monthOf(day: string): string {
   return day.slice(0, 7);

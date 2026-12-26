@@ -1,11 +1,10 @@
 import { PRODUCT_NAME } from "@repo/features/product-name";
-import { APP_COMMAND, APP_SHORTCUTS } from "@repo/settings/shortcuts";
+import { APP_COMMAND, commandKeys } from "@repo/settings/shortcuts";
 import {
   CHIP_LOOK,
   CHIP_SIZE,
   Chip,
   ChipName,
-  commandKeyshortcuts,
   GAP,
   IconButton,
   INLINE_REF_LOOK,
@@ -434,8 +433,8 @@ function ListRows(): React.JSX.Element {
               meta="4d"
               ink={LIST_ROW_INK.SIDEBAR}
               shortcut={{
-                chord: <Shortcut chord={APP_SHORTCUTS[APP_COMMAND.HOME].chord} />,
-                keys: commandKeyshortcuts(APP_COMMAND.HOME),
+                chord: <Shortcut keys={commandKeys(APP_COMMAND.HOME)} />,
+                keys: commandKeys(APP_COMMAND.HOME).aria,
               }}
               onPress={() => undefined}
               menu={{ thing: "Agent", groups: [[{ label: "Mark as unread", onSelect: ignore }]] }}

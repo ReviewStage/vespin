@@ -1,4 +1,4 @@
-import type { CodeLines } from "@repo/features/tasks-view";
+import type { CodeLines } from "../../code-lines.js";
 import { drawnLine } from "./code-card.js";
 
 export const CODE_PREVIEW_LINES = 3;

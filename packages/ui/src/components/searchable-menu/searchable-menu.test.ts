@@ -2,11 +2,11 @@
 
 import assert from "node:assert/strict";
 import { MOTION_DELAY_MS } from "@repo/brand";
-import { readFailedWords } from "@repo/features/words";
 import { act, createElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, test, vi } from "vitest";
 import { POPOVER_ALIGN, POPOVER_BOUNDS, type PopoverBounds } from "../../index.js";
+import { STAND_IN_ROW_SEARCH } from "../../testing/row-search.js";
 import { ErrorState } from "../error-state/error-state.js";
 import {
   type FootRow,
@@ -91,6 +91,7 @@ function mount(
         rows: options.rows ?? ROWS,
         value: undefined,
         note: options.note,
+        search: STAND_IN_ROW_SEARCH,
         noMatch: "No models match",
         replayUnmasked: options.replayUnmasked,
         onPick: (id) => asked.said.push(`pick ${id}`),
@@ -263,7 +264,7 @@ test("a read that failed says so in the list's place with Try again, and never t
         hidden: () => undefined,
         copy: () => Promise.resolve(),
       },
-      children: readFailedWords("your repositories"),
+      children: "Couldn't load your repositories.",
     }),
   });
   const list = document.querySelector('[role="listbox"]') ?? assert.fail("the list stands");

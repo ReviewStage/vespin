@@ -61,6 +61,7 @@ import type { Workspace } from "@repo/features/workspace-wire";
 import { ACT_KIND } from "@repo/host/acts";
 import type { AppProviderKeyList, AppSending } from "@repo/host/app-state";
 import { HELD_STANDING, heldValue } from "@repo/host/held-read";
+import { searchAnchorProps } from "@repo/settings/settings-anchors";
 import { SETTINGS_SECTION } from "@repo/settings/settings-views";
 import {
   ANNOUNCE,
@@ -1705,7 +1706,7 @@ function HarnessCredentials({
   };
 
   return (
-    <SettingsSection anchor={harness.anchor}>
+    <SettingsSection anchor={searchAnchorProps(harness.anchor)}>
       <SettingsRow
         leading={
           <SettingsRowMark>

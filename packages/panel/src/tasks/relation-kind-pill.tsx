@@ -1,3 +1,4 @@
+import { ROW_SEARCH } from "@repo/features/search-score";
 import { CHANGE_RELATION, REMOVE_RELATION } from "@repo/features/task-relation-model";
 import {
   CHIP_LOOK,
@@ -85,6 +86,7 @@ export function RelationKindPill<Kind extends string>({
       </Chip>
       {drawn.mounted ? (
         <SearchableMenu
+          search={ROW_SEARCH}
           replayUnmasked
           leaving={drawn.leaving}
           ref={drawn.ref}

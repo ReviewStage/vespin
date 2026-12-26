@@ -24,7 +24,8 @@ import {
   menuIndicator,
   menuStyle,
 } from "@expo/ui/swift-ui/modifiers";
-import { identityLetter, WORKSPACE_SWITCHER_WORDS } from "@repo/features/workspace-tile";
+import { identityLetter } from "@repo/brand/identity";
+import { WORKSPACE_SWITCHER_WORDS } from "@repo/features/workspace-tile";
 import { memo } from "react";
 import { useColorScheme } from "react-native";
 import { useAccessibilitySize, useScaledSize } from "./accessibility.js";

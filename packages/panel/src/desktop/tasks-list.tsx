@@ -64,6 +64,7 @@ import {
   PAGE_FRAME,
   PAGE_WIDTH,
   RepositoryPicture,
+  type RepositoryPictures,
   reachedKey,
   SelectionBar,
   SelectionRegion,
@@ -308,7 +309,7 @@ function groupHead(
   tasks: ListTasks,
   repositories: readonly { readonly repository: string | null }[],
   people: GroupPeople,
-  pictures: boolean,
+  pictures: RepositoryPictures,
 ): GroupHead {
   switch (head.kind) {
     case TASKS_GROUP.PINNED:

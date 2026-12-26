@@ -32,7 +32,6 @@ import {
   RepositoryName,
   RowHint,
   RowHintOptions,
-  Time,
   VisuallyHidden,
 } from "@repo/ui";
 import { FIND_SKIP_ATTRIBUTE } from "@repo/ui/find-skip";
@@ -53,6 +52,7 @@ import { useDescriptionDraft } from "../tasks/use-description-draft.js";
 import { useOpenLink } from "../tasks/use-open-link.js";
 import { useMarkedUnread } from "../tasks/use-task-looks.js";
 import { useTaskPullRequests } from "../tasks/use-task-work.js";
+import { Time } from "../time.js";
 import { useAnnounceShown } from "../use-announce-shown.js";
 import { useRefocusAfterEdit } from "../use-refocus-after-edit.js";
 import { type MenuEntry, rowMenu } from "./action-menu.js";

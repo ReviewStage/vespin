@@ -3,14 +3,8 @@ import { pullRequestAddressOf } from "@repo/features/link-grammar";
 import { isPendingManager } from "@repo/features/pending-managers-model";
 import { agentLastMovedAt } from "@repo/features/task-agents-model";
 import { isChiefOfStaff, isManager } from "@repo/features/workspace-managers-model";
-import { APP_COMMAND, APP_SHORTCUTS } from "@repo/settings/shortcuts";
-import {
-  commandKeyshortcuts,
-  type ListRowFold,
-  type ListRowNest,
-  type ListRowShortcut,
-  Shortcut,
-} from "@repo/ui";
+import { APP_COMMAND, commandKeys } from "@repo/settings/shortcuts";
+import { type ListRowFold, type ListRowNest, type ListRowShortcut, Shortcut } from "@repo/ui";
 import { agentTab, changesTab, sameTab } from "@repo/ui/tab-strip-model";
 import type { VirtualRowPlace } from "@repo/ui/virtual-rows";
 import { createContext, memo, useContext, useMemo, useRef } from "react";
@@ -31,10 +25,11 @@ import { useRunRowDrag } from "./use-row-drag.js";
 
 const AGENTS_OF = "Agents of";
 
-const CHIEF_OF_STAFF_SHORTCUT: ListRowShortcut = {
-  chord: <Shortcut chord={APP_SHORTCUTS[APP_COMMAND.HOME].chord} />,
-  keys: commandKeyshortcuts(APP_COMMAND.HOME),
-};
+function chiefOfStaffShortcut(): ListRowShortcut {
+  const keys = commandKeys(APP_COMMAND.HOME);
+
+  return { chord: <Shortcut keys={keys} />, keys: keys.aria };
+}
 
 export interface SidebarAgentRows {
   readonly pullRequests: ReadonlyMap<string, AgentPullRequest>;
@@ -202,7 +197,7 @@ function SidebarManagerRow({
       fold={fold}
       look={AGENT_ROW_LOOK.SIDEBAR}
       work={chief ? chiefWork : undefined}
-      shortcut={chief ? CHIEF_OF_STAFF_SHORTCUT : undefined}
+      shortcut={chief ? chiefOfStaffShortcut() : undefined}
       onOpen={open}
     />
   );

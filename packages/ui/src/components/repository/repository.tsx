@@ -1,6 +1,3 @@
-import { NO_REPOSITORY } from "@repo/features/task-list-model";
-import { repositoryOwnerPictureUrl } from "@repo/features/tasks-model";
-import { repositoryParts } from "@repo/wire";
 import { Fragment, useRef, useState } from "react";
 import { ICON_SIZE } from "../../icons/icon-size.js";
 import { FolderXIcon, GLYPH } from "../../icons/icons.js";
@@ -19,6 +16,10 @@ import {
   VirtualRows,
 } from "../virtual-rows/virtual-rows.js";
 
+const NO_REPOSITORY = "No repository";
+
+export type RepositoryPictures = ((repository: string) => string) | undefined;
+
 const TOKEN_LABEL = "Token";
 
 const LINE_PX = 24;
@@ -33,11 +34,11 @@ export function RepositoryPicture({
   size = AVATAR_SIZE.INLINE,
 }: {
   repository: string;
-  pictures: boolean;
+  pictures: RepositoryPictures;
   size?: AvatarSize;
 }): React.ReactNode {
   const [failedUrl, setFailedUrl] = useState<string | undefined>(undefined);
-  const url = pictures ? repositoryOwnerPictureUrl(repository) : undefined;
+  const url = pictures?.(repository);
 
   if (url === undefined || url === failedUrl) return <GLYPH.REPOSITORY />;
 
@@ -65,7 +66,7 @@ export function RepositoryRowMark({
   pictures,
 }: {
   repository: string | null;
-  pictures: boolean;
+  pictures: RepositoryPictures;
 }): React.JSX.Element {
   return (
     <SettingsRowMark>
@@ -85,9 +86,9 @@ export function RepositoryName({
 }: {
   repository: string | null;
   label?: string | undefined;
-  pictures: boolean;
+  pictures: RepositoryPictures;
 }): React.JSX.Element {
-  const words = repository === null ? NO_REPOSITORY : (label ?? repositoryParts(repository).repo);
+  const words = repository === null ? NO_REPOSITORY : (label ?? drawnParts(repository).name);
 
   return (
     <span className="ui-repository-name inline-flex min-w-0 items-center gap-icon-gap">
@@ -116,9 +117,11 @@ export function RepositoryName({
 }
 
 function drawnParts(repository: string) {
-  const { owner, repo } = repositoryParts(repository);
+  const slash = repository.indexOf("/");
 
-  return { owner: owner === "" ? undefined : owner, name: repo };
+  return slash <= 0
+    ? { owner: undefined, name: repository.slice(slash + 1) }
+    : { owner: repository.slice(0, slash), name: repository.slice(slash + 1) };
 }
 
 export function RepositoryCard({
@@ -126,7 +129,7 @@ export function RepositoryCard({
   pictures,
 }: {
   repository: string;
-  pictures: boolean;
+  pictures: RepositoryPictures;
 }): React.JSX.Element {
   const { owner, name } = drawnParts(repository);
 
@@ -145,7 +148,7 @@ export function RepositoryCard({
 
 export function repositoryMenuRow(
   repository: string,
-  pictures: boolean,
+  pictures: RepositoryPictures,
   marks: RepositoryRowMarks = {},
 ): MenuRow {
   const { owner, name } = drawnParts(repository);
@@ -184,7 +187,7 @@ function RepositoryLine({
   place,
 }: {
   entry: RepositoryLineEntry;
-  pictures: boolean;
+  pictures: RepositoryPictures;
   place: VirtualRowPlace;
 }): React.JSX.Element {
   return (
@@ -205,7 +208,7 @@ export function RepositoryLines({
 }: {
   repositories: readonly RepositoryLineEntry[];
   label: string;
-  pictures: boolean;
+  pictures: RepositoryPictures;
 }): React.JSX.Element {
   const scroller = useRef<HTMLDivElement | null>(null);
   const keys = repositories.map(({ repository }) => repository);

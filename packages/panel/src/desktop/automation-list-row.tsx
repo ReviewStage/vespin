@@ -29,6 +29,7 @@ import { GLYPH_STATE, glyphStateWords } from "@repo/features/glyph-state";
 import { LINK_DESTINATION } from "@repo/features/link-grammar";
 import { agentName } from "@repo/features/model-label";
 import { FAILURE_SURFACE } from "@repo/features/shown-failure";
+import { TIME_LOOK } from "@repo/features/time-look";
 import { takesOverAutomation } from "@repo/features/workspace-role";
 import type { Workspace } from "@repo/features/workspace-wire";
 import { ACT_KIND } from "@repo/host/acts";
@@ -42,8 +43,6 @@ import {
   RowHint,
   RowHintOptions,
   SwitchRoom,
-  TIME_LOOK,
-  Time,
   Tooltip,
   VisuallyHidden,
 } from "@repo/ui";
@@ -62,6 +61,7 @@ import { StateGlyph, stateEndMark } from "../state-glyph.js";
 import { agentActor } from "../tasks/agent-model.js";
 import { SendingAgent } from "../tasks/agent-ref.js";
 import { useOpenPlace } from "../tasks/use-open-link.js";
+import { Time } from "../time.js";
 import { type MenuAction, rowMenu } from "./action-menu.js";
 import {
   AutomationSwitch,

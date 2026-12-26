@@ -1,4 +1,3 @@
-import { searchAnchorProps } from "@repo/settings/settings-anchors";
 import { type ReactNode, useId } from "react";
 import { said } from "../../said.js";
 import { CARD_CORNER, CARD_PADDING, Card } from "../card/card.js";
@@ -230,7 +229,7 @@ function SectionFrame({
   head: ReactNode;
   labelledBy?: string | undefined;
   describedBy?: string | undefined;
-  anchor?: string | undefined;
+  anchor?: Readonly<Record<string, string>> | undefined;
   frame?: SettingsSectionFrame;
   empty?: ReactNode;
   children: ReactNode;
@@ -248,7 +247,7 @@ function SectionFrame({
       data-frame={frame}
       aria-labelledby={labelledBy}
       aria-describedby={describedBy}
-      {...(anchor === undefined ? undefined : searchAnchorProps(anchor))}
+      {...anchor}
     >
       {head === undefined ? null : (
         <div className={rows ? "ui-settings-section-head" : "ui-settings-section-head px-ui-2"}>
@@ -314,7 +313,7 @@ export function SettingsSection({
   title?: ReactNode;
   caption?: ReactNode;
   action?: ReactNode;
-  anchor?: string | undefined;
+  anchor?: Readonly<Record<string, string>> | undefined;
   frame?: SettingsSectionFrame;
   empty?: ReactNode;
   children?: ReactNode;

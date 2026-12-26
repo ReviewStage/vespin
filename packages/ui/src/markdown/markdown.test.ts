@@ -27,8 +27,10 @@ afterEach(() => {
   document.body.replaceChildren();
 });
 
+const asWritten = (words: string) => words;
+
 function markup(props: MarkdownProps): string {
-  return renderToStaticMarkup(createElement(Markdown, props));
+  return renderToStaticMarkup(createElement(Markdown, { plainWords: asWritten, ...props }));
 }
 
 type DrawnResult = { container: HTMLElement; root: Root };
@@ -37,7 +39,7 @@ function drawn(props: MarkdownProps): DrawnResult {
   const container = document.body.appendChild(document.createElement("div"));
   const root = createRoot(container);
   roots.push(root);
-  act(() => root.render(createElement(Markdown, props)));
+  act(() => root.render(createElement(Markdown, { plainWords: asWritten, ...props })));
 
   return { container, root };
 }
@@ -137,7 +139,12 @@ test("a note follows a new address rewriter for the same words", () => {
   assert.equal(container.querySelector("a")?.getAttribute("href"), "https://example.com/spec");
   act(() =>
     root.render(
-      createElement(Markdown, { look: MARKDOWN_LOOK.NOTE, words, urlTransform: () => "" }),
+      createElement(Markdown, {
+        plainWords: asWritten,
+        look: MARKDOWN_LOOK.NOTE,
+        words,
+        urlTransform: () => "",
+      }),
     ),
   );
   assert.equal(container.querySelector("a")?.getAttribute("href"), "");

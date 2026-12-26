@@ -9,7 +9,7 @@ import {
   type StartedAgentsStanding,
 } from "@repo/features/task-agents-model";
 import { VIEW_CHOICE_KEY } from "@repo/features/view-choice-wire";
-import { APP_COMMAND } from "@repo/settings/shortcuts";
+import { APP_COMMAND, commandKeys } from "@repo/settings/shortcuts";
 import {
   BUTTON_SIZE,
   GROUP_ACTIONS,
@@ -72,7 +72,11 @@ const KEPT_UNFOLDED = keptKey("app.taskArchivedUnfolded", Schema.fromJsonString(
 function NewAgentAction({ start }: { start: MenuAction }): React.JSX.Element {
   return (
     <GroupAction>
-      <Tooltip label={start.detail ?? start.label} command={APP_COMMAND.NEW_TAB} fixedCopy>
+      <Tooltip
+        label={start.detail ?? start.label}
+        keys={commandKeys(APP_COMMAND.NEW_TAB)}
+        fixedCopy
+      >
         <IconButton
           icon={start.icon ?? <PlusIcon />}
           label={start.label}

@@ -12,6 +12,7 @@ import { automationNextText, automationOwnerFor } from "@repo/features/automatio
 import { ENTITY_KIND } from "@repo/features/entity-kind";
 import { BOT_TAG_WORDS } from "@repo/features/github-login";
 import { GLYPH_STATE, type GlyphState } from "@repo/features/glyph-state";
+import { TIME_LOOK } from "@repo/features/time-look";
 import {
   AVATAR_OUTLINE,
   AVATAR_SIZE,
@@ -32,8 +33,6 @@ import {
   ProductMark,
   TEXT_BUTTON_LINES,
   TextButton,
-  TIME_LOOK,
-  Time,
   Tooltip,
   UNASSIGNED_WORDS,
   UnassignedAvatar,
@@ -69,6 +68,7 @@ import { useCreator } from "./member-directory.js";
 import { useActorDoor, usePreloadedPerson } from "./person-door.js";
 import { StateGlyph } from "./state-glyph.js";
 import { AgentMark } from "./tasks/tab-look.js";
+import { Time } from "./time.js";
 
 export const ACTOR_SIZE = {
   MARK: "mark",

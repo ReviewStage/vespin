@@ -650,7 +650,7 @@ function LeaveGroup({
   if (owner && workspace.personal === true) return null;
 
   return (
-    <SettingsSection anchor={SETTINGS_SECTION.LEAVE}>
+    <SettingsSection anchor={searchAnchorProps(SETTINGS_SECTION.LEAVE)}>
       {owner ? (
         <>
           <OwnerLeave workspace={workspace} members={members} />

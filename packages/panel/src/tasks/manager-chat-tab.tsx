@@ -74,12 +74,13 @@ import { unreadThroughOf } from "@repo/features/read-mark";
 import { FAILURE_CONDITION, FAILURE_SURFACE } from "@repo/features/shown-failure";
 import { SURFACE_KIND } from "@repo/features/surface-open";
 import { dayText, sameDay } from "@repo/features/time-format";
+import { TIME_LOOK } from "@repo/features/time-look";
 import { isChiefOfStaff } from "@repo/features/workspace-managers-model";
 import { writeViaOf } from "@repo/features/write-via";
 import { ACT_KIND } from "@repo/host/acts";
 import type { ManagerChatGap } from "@repo/host/app-state";
 import { HELD_STANDING, heldValue } from "@repo/host/held-read";
-import { EmptyState, PlaceholderScope, STATUS_TONE, TIME_LOOK, Time } from "@repo/ui";
+import { EmptyState, STATUS_TONE } from "@repo/ui";
 import {
   CONVERSATION_ALIGN,
   Conversation,
@@ -113,10 +114,12 @@ import { useFindOpen } from "../find-in-tab.js";
 import { managerChatThreadQuery, managerThreadsQuery, useHeld } from "../live-reads.js";
 import { chatSlackAuthor, useMemberDirectory, usePerson } from "../member-directory.js";
 import { keepHeldUpload, keepPictureRead } from "../picture-query.js";
+import { PlaceholderScope } from "../placeholder-scope.js";
 import { QUERY_ROOT } from "../query-keys.js";
 import { SlackThreadMark } from "../slack-thread.js";
 import { usePhoneRoom } from "../stage-room.js";
 import { useSteadyDoor } from "../steady-door.js";
+import { Time } from "../time.js";
 import { useToast } from "../toast.js";
 import { useAppStateSlice } from "../use-app-state.js";
 import { type FindRow, useVirtualFind } from "../virtual-find.js";

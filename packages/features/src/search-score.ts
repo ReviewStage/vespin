@@ -255,3 +255,5 @@ export function hitRangesIn(
 
   return mergedRanges(found);
 }
+
+export const ROW_SEARCH = { ranked: rankedBySearch, hit: searchHit } as const;

@@ -16,6 +16,7 @@ import {
   settleOffered,
   TASK_REGION,
 } from "@repo/features/tasks-model";
+import { TIME_LOOK } from "@repo/features/time-look";
 import { APP_COMMAND, type KeyedCommand } from "@repo/settings/shortcuts";
 import {
   CONFIRM_LOSS,
@@ -24,8 +25,6 @@ import {
   type MenuRow,
   nextRowOrHead,
   STATUS_TONE,
-  TIME_LOOK,
-  Time,
   useConfirmDialog,
   useMinute,
 } from "@repo/ui";
@@ -90,6 +89,7 @@ import {
   useTaskRelationWrites,
 } from "../tasks/use-task-relation-writes.js";
 import type { TasksControl } from "../tasks/use-tasks-tab.js";
+import { Time } from "../time.js";
 import { useToast } from "../toast.js";
 import { selectAccount, useAppStateSlice } from "../use-app-state.js";
 import {

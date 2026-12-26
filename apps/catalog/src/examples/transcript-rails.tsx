@@ -1,3 +1,4 @@
+import { TIME_LOOK } from "@repo/features/time-look";
 import {
   AVATAR_OUTLINE,
   AVATAR_SIZE,
@@ -5,14 +6,13 @@ import {
   Badge,
   type CommentAuthor,
   QuietWords,
-  TIME_LOOK,
-  Time,
   TranscriptRail,
   type TranscriptRailMark,
 } from "@repo/ui";
 import { useState } from "react";
 import type { Example } from "../example";
 import { CatalogSection } from "../section";
+import { Time } from "./time";
 
 const MINUTE = 60_000;
 

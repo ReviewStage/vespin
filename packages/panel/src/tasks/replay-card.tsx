@@ -30,6 +30,7 @@ import {
   stepView,
   summaryLine,
 } from "@repo/features/replay-card-model";
+import { TIME_LOOK } from "@repo/features/time-look";
 import { TOOL_TARGET, type ToolCallView, type ToolTarget } from "@repo/features/tool-call-model";
 import { CALL_KIND } from "@repo/features/turn-rows";
 import type { AppTranscriptGap } from "@repo/host/app-state";
@@ -65,6 +66,7 @@ import { useFindOpen } from "../find-in-tab.js";
 import { useShownWhileKept } from "../kept-pool.js";
 import { pullRequestPublishedQuery } from "../live-reads.js";
 import { useMemberDirectory } from "../member-directory.js";
+import { Time } from "../time.js";
 import { lineSender, providerOf } from "./agent-model.js";
 import {
   AgentPicturesProvider,
@@ -214,7 +216,7 @@ function LineStep({
       </ChatBubble>
       <MessageLine
         align={received ? MESSAGE_LINE_ALIGN.START : MESSAGE_LINE_ALIGN.END}
-        at={view.at}
+        time={view.at === undefined ? undefined : <Time at={view.at} look={TIME_LOOK.DAY} />}
         actions={<CopyMessageAction words={view.words} />}
       />
     </Message>
@@ -299,7 +301,7 @@ function BriefStep({
           )}
           <MessageLine
             align={received ? MESSAGE_LINE_ALIGN.START : MESSAGE_LINE_ALIGN.END}
-            at={at}
+            time={at === undefined ? undefined : <Time at={at} look={TIME_LOOK.DAY} />}
             actions={<CopyMessageAction words={words} copyable={words !== ""} />}
           />
         </Message>
@@ -698,7 +700,7 @@ export function ReplayCard({
       </Plan>
       <MessageLine
         sender={starter === undefined ? undefined : <ActorRef actor={starter} />}
-        at={sentAt}
+        time={sentAt === undefined ? undefined : <Time at={sentAt} look={TIME_LOOK.DAY} />}
         wrap
         actions={<CopyMessageAction words={replayWords(replay)} />}
       />

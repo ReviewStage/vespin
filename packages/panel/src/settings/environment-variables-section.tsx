@@ -8,6 +8,7 @@ import {
   variableDeleteTitle,
 } from "@repo/features/cloud-environment-words";
 import { FAILURE_SURFACE } from "@repo/features/shown-failure";
+import { TIME_LOOK } from "@repo/features/time-look";
 import { loadingWords } from "@repo/features/words";
 import {
   WORKSPACE_ENVIRONMENT_BOUNDS,
@@ -67,8 +68,6 @@ import {
   Text,
   TextArea,
   TextField,
-  TIME_LOOK,
-  Time,
   Tooltip,
   TrashIcon,
   useConfirmDialog,
@@ -99,6 +98,7 @@ import { useFormDialog } from "../desktop/use-form-dialog.js";
 import { confirmFailure } from "../failure-report.js";
 import { useLiveRead, workspaceEnvironmentQuery } from "../live-reads.js";
 import { MemberDirectory, useMemberDirectory } from "../member-directory.js";
+import { Time } from "../time.js";
 import { showToast } from "../toast.js";
 import { parseDotenv } from "./dotenv.js";
 import { DRAWN_AT_ONCE, rejectedWith, useRefusalToast } from "./instant-writes.js";

@@ -2,7 +2,7 @@ import { type ReactNode, useId, useLayoutEffect, useRef, useState } from "react"
 import { GLYPH } from "../../icons/glyph-registry.js";
 import { ForwardIcon } from "../../icons/lucide-glyphs.js";
 import { ReplayWords } from "../../session-replay-marks.js";
-import { BackButton, NO_BACK_KEY } from "../back-button/back-button.js";
+import { BackButton } from "../back-button/back-button.js";
 import { IconButton } from "../button/button.js";
 import { DIALOG_SIZE, Dialog, type DialogHandle } from "../dialog/dialog.js";
 import { GAP, LAYOUT_ELEMENT, Stack } from "../layout/layout.js";
@@ -131,7 +131,7 @@ export function SettingsDialog<Id extends string>({
                 <BackButton
                   label={title}
                   place={title}
-                  command={NO_BACK_KEY}
+                  keys={undefined}
                   onBack={() => setListed(true)}
                 />
               </ReplayWords>

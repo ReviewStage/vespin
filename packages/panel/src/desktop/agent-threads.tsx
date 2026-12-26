@@ -1,5 +1,5 @@
 import type { InboxAnyHolder } from "@repo/features/inbox-list-model";
-import { APP_COMMAND } from "@repo/settings/shortcuts";
+import { APP_COMMAND, commandKeys } from "@repo/settings/shortcuts";
 import { BackButton, FILL_ELEMENT, Fill, TOOLBAR_INSET, Toolbar } from "@repo/ui";
 import { TAB_WORDS } from "@repo/ui/tab-strip-model";
 import { useAppCommand } from "../app-commands.js";
@@ -44,7 +44,7 @@ export function AgentInboxFeed({
         <BackButton
           label={TRANSCRIPT.LABEL}
           place={TRANSCRIPT.PLACE}
-          command={APP_COMMAND.EXIT_AGENT_THREADS}
+          keys={commandKeys(APP_COMMAND.EXIT_AGENT_THREADS)}
           onBack={onBack}
         />
       }

@@ -2,6 +2,7 @@ import { CHAT_RUN, CHAT_SIDE, type ChatRun, type ChatSide } from "@repo/features
 import { type ContextMenuProps, withContextMenu, yieldingToInner } from "@repo/ui";
 import { REPLAY_PRIVATE } from "@repo/ui/session-replay-marks";
 import type { ReactNode } from "react";
+import { opensAsLink } from "./use-open-link.js";
 
 export { CHAT_RUN, CHAT_SIDE, type ChatRun, type ChatSide };
 
@@ -68,7 +69,7 @@ export function ChatBubble({
       <div className="ui-chat-bubble-hold relative flex min-w-0 max-w-full">
         <div
           className={`ui-chat-bubble min-w-0 max-w-full overflow-clip rounded-ui-14 px-list-inset py-row-inset text-body leading-reading text-foreground [overflow-clip-margin:var(--ui-focus-ring-room)] bg-fill-strong ${REPLAY_PRIVATE} ${RUN_CORNERS[side][run]}`}
-          {...withContextMenu<HTMLDivElement>(yieldingToInner(contextMenu), {})}
+          {...withContextMenu<HTMLDivElement>(yieldingToInner(contextMenu, opensAsLink), {})}
         >
           {children}
         </div>

@@ -2,7 +2,6 @@ import type { HTMLAttributes, ReactNode, Ref } from "react";
 import { drawsSomething } from "../../said.js";
 import { AVATAR_OUTLINE, AVATAR_SIZE, Avatar, type AvatarOutline } from "../avatar/avatar.js";
 import { TEXT_ELEMENT, TEXT_TONE, TEXT_VARIANT, Text } from "../text/text.js";
-import { TIME_LOOK, Time } from "../time/time.js";
 import { VisuallyHidden } from "../visually-hidden/visually-hidden.js";
 
 export interface CommentAuthor {
@@ -42,8 +41,7 @@ export function Comment({
   nameRef,
   said,
   status,
-  at,
-  now,
+  time,
   edited,
   unread,
   trailing,
@@ -55,8 +53,7 @@ export function Comment({
   nameRef?: ReactNode;
   said?: string | undefined;
   status?: ReactNode;
-  at?: number | undefined;
-  now?: number | undefined;
+  time?: ReactNode;
   edited?: ReactNode;
   unread?: string | undefined;
   trailing?: ReactNode;
@@ -95,14 +92,14 @@ export function Comment({
           </Text>
         )}
         {status === undefined ? null : <span className={STATUS}>{status}</span>}
-        {at === undefined ? null : (
+        {time === undefined ? null : (
           <Text
             className={TIME}
             variant={TEXT_VARIANT.CAPTION}
             tone={TEXT_TONE.MUTED}
             as={TEXT_ELEMENT.SPAN}
           >
-            <Time at={at} now={now} look={TIME_LOOK.SINCE} />
+            {time}
           </Text>
         )}
         {edited === undefined || edited === null ? null : (

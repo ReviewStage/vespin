@@ -6,7 +6,6 @@ import {
   IconButton,
   InlineEdit,
   type InlineEditEnd,
-  NO_BACK_KEY,
   OneLine,
   TEXT_ELEMENT,
   TEXT_TONE,
@@ -84,7 +83,7 @@ export function TaskHead({
           label={back.label}
           place={back.label}
           name={back.name}
-          command={NO_BACK_KEY}
+          keys={undefined}
           onBack={back.onPress}
         />
       }

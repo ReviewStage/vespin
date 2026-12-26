@@ -25,6 +25,7 @@ import {
   pullRequestMarkState,
   REVIEW_WORDS,
 } from "@repo/features/pull-request-model";
+import { TIME_LOOK } from "@repo/features/time-look";
 import {
   GAP,
   HOVER_CARD_ROW_LOOK,
@@ -34,12 +35,11 @@ import {
   HoverCardRow,
   HoverCardRule,
   Inline,
-  TIME_LOOK,
-  Time,
   useMinute,
 } from "@repo/ui";
 import { ACTOR_SIZE, ActorMark, ActorRef, PROVENANCE_VERB, ProvenanceRow } from "../actor-ref.js";
 import { usePullRequestTabAsked } from "../desktop/pages-on-demand.js";
+import { Time } from "../time.js";
 import { pullRequestNumberLabel } from "./agent-model.js";
 import { LinesChanged } from "./agent-published.js";
 import { AgentActorRef, type AgentSubject } from "./agent-ref.js";

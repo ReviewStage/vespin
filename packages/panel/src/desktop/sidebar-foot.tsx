@@ -8,7 +8,7 @@ import { BUILD_TOO_OLD_WORDS, VERB } from "@repo/features/words";
 import { ACT_KIND } from "@repo/host/acts";
 import { HOST_CAPABILITY } from "@repo/settings";
 import type { UpdateControl } from "@repo/settings/settings-controls";
-import { APP_COMMAND } from "@repo/settings/shortcuts";
+import { APP_COMMAND, commandKeys } from "@repo/settings/shortcuts";
 import { UPDATE_STATUS } from "@repo/settings/update";
 import { updateInSidebar } from "@repo/settings/update-row";
 import {
@@ -353,7 +353,7 @@ export function SidebarFoot({
             />
           </Tooltip>
           {onSettings === undefined ? null : (
-            <Tooltip label="Settings" command={APP_COMMAND.SETTINGS} fixedCopy>
+            <Tooltip label="Settings" keys={commandKeys(APP_COMMAND.SETTINGS)} fixedCopy>
               <IconButton
                 icon={<GearIcon />}
                 label="Settings"

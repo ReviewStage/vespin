@@ -1,6 +1,5 @@
-import { formatDayTick } from "@repo/features/time-format";
 import { Bar, BarChart, CartesianGrid, Cell, XAxis, YAxis } from "recharts";
-import { formatTooltipDay, PARTIAL_DAY_OPACITY } from "../admin-format.js";
+import { PARTIAL_DAY_OPACITY } from "../admin-format.js";
 import { partialDayKey } from "../daily-series.js";
 import { type ChartConfig, ChartContainer, ChartTooltip, ChartTooltipContent } from "./chart.js";
 
@@ -24,6 +23,7 @@ export function DailyBars<Day extends { readonly day: string }>({
   height,
   radius,
   generatedAt,
+  dayText,
   valueFormatter,
   onOpenDay,
 }: {
@@ -35,6 +35,7 @@ export function DailyBars<Day extends { readonly day: string }>({
   height: string;
   radius: [number, number, number, number];
   generatedAt: number;
+  dayText: (day: string, partialDay: string | undefined) => string;
   valueFormatter?: ((value: number) => string) | undefined;
   onOpenDay?: ((day: string) => void) | undefined;
 }): React.JSX.Element {
@@ -64,13 +65,13 @@ export function DailyBars<Day extends { readonly day: string }>({
           axisLine={false}
           tickMargin={8}
           minTickGap={32}
-          tickFormatter={formatDayTick}
+          tickFormatter={(day: string) => dayText(day, undefined)}
         />
         <YAxis tickLine={false} axisLine={false} {...axis} />
         <ChartTooltip
           content={
             <ChartTooltipContent
-              labelFormatter={(value) => formatTooltipDay(String(value), partialDay)}
+              labelFormatter={(value) => dayText(String(value), partialDay)}
               {...(valueFormatter === undefined ? {} : { valueFormatter })}
             />
           }

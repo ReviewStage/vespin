@@ -1,4 +1,5 @@
 import { untilText } from "@repo/features/time-format";
+import { TIME_LOOK } from "@repo/features/time-look";
 import {
   cn,
   PROGRESS_SIZE,
@@ -6,10 +7,9 @@ import {
   PROGRESS_WIDTH,
   Progress,
   type ProgressTone,
-  TIME_LOOK,
-  Time,
   useMinute,
 } from "@repo/ui";
+import { Time } from "./time.js";
 
 export interface UsageMeterRow {
   readonly label: string;

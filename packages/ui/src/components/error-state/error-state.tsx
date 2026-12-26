@@ -1,5 +1,5 @@
-import { VERB } from "@repo/features/words";
 import { createContext, type ReactNode, useContext } from "react";
+import { TRY_AGAIN } from "../../action-words.js";
 import { AlertIcon, CloseIcon, RetryIcon } from "../../icons/lucide-glyphs.js";
 import { isReported, type ReportedFailure, type Unreported } from "../../reported-failure.js";
 import { BUTTON_VARIANT, Button, IconButton } from "../button/button.js";
@@ -99,7 +99,7 @@ export function ErrorState(
   }
 
   if (placement === ERROR_STATE_PLACEMENT.CENTERED) {
-    const again = onRetry === undefined ? undefined : { label: VERB.TRY_AGAIN, onClick: onRetry };
+    const again = onRetry === undefined ? undefined : { label: TRY_AGAIN, onClick: onRetry };
 
     return (
       <EmptyState

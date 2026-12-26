@@ -1,5 +1,5 @@
-import { FIELD_WORDS } from "@repo/features/words";
 import { type ReactNode, type Ref, useId } from "react";
+import { FIELD_WORDS } from "../../field-words.js";
 import type { ShownError } from "../../reported-failure.js";
 import { FormField } from "../form-field/form-field.js";
 import { SPINNER_MEANS, Spinner } from "../spinner/spinner.js";

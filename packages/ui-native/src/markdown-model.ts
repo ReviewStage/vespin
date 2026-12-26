@@ -1,3 +1,5 @@
+import { type AlertKind, alertMarkerOf } from "@repo/brand/markdown-alert";
+import { markdownTooDeep } from "@repo/brand/markdown-nesting";
 import { type FenceRow, fenceRows, fenceTitle } from "@repo/features/code-fence";
 import { dateChipText } from "@repo/features/date-mention";
 import { type Draft, draftKindOf, readDraft } from "@repo/features/draft-text";
@@ -28,8 +30,6 @@ import {
   readLink,
 } from "@repo/features/link-grammar";
 import { githubPageAsked } from "@repo/features/link-standing-model";
-import { type AlertKind, alertMarkerOf } from "@repo/features/markdown-alert";
-import { markdownTooDeep } from "@repo/features/markdown-nesting";
 import { keptMarkdownTree } from "@repo/features/markdown-tree";
 import {
   isBareLink,

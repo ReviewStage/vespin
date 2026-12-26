@@ -1,3 +1,4 @@
+import { identityLetter } from "@repo/brand/identity";
 import { accountPictureAt, pinnedPictureUrl, slackAvatarUrl } from "@repo/features/account-picture";
 import {
   AGENT_STATUS,
@@ -38,7 +39,6 @@ import { TASK_STATUS_TONE, TASK_STATUS_WORDS } from "@repo/features/task-standin
 import type { TaskStatus } from "@repo/features/task-wire";
 import { CALL_KIND, CALL_WORDS, madeCallLine } from "@repo/features/turn-rows";
 import { countWords } from "@repo/features/words";
-import { identityLetter } from "@repo/features/workspace-tile";
 import type { WorkspaceMachine } from "@repo/features/workspace-wire";
 import { MACHINE_COMMAND_MODE_LABEL } from "@repo/settings";
 import { Predicate } from "effect";

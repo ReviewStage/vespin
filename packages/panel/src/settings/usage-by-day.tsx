@@ -1,6 +1,6 @@
 import type { BillingDailyUsageAnswer } from "@repo/features/billing-wire";
 import { formatCompact, formatUsd } from "@repo/features/number-format";
-import { formatMonth } from "@repo/features/time-format";
+import { formatMonth, formatTooltipDay } from "@repo/features/time-format";
 import { loadingWords } from "@repo/features/words";
 import {
   GAP,
@@ -191,6 +191,7 @@ export function DayStackChart({
     <ReplayPrivate>
       <Stack gap={GAP.FIELD}>
         <DailyBars
+          dayText={formatTooltipDay}
           config={config}
           data={chartRows(days, entries, series)}
           series={series}

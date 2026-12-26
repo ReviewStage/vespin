@@ -48,6 +48,7 @@ import type { Workspace } from "@repo/features/workspace-wire";
 import { ACT_KIND } from "@repo/host/acts";
 import { HELD_STANDING, heldValue } from "@repo/host/held-read";
 import { INTRO } from "@repo/settings";
+import { APP_COMMAND, commandKeys } from "@repo/settings/shortcuts";
 import {
   BackButton,
   BUTTON_VARIANT,
@@ -813,7 +814,12 @@ const AUTOMATIONS_PLACE_NAME = "automations";
 
 function backBar(onBack: () => void, phone: boolean): ToolbarProps {
   const back = (
-    <BackButton label={AUTOMATIONS_PLACE} place={AUTOMATIONS_PLACE_NAME} onBack={onBack} />
+    <BackButton
+      label={AUTOMATIONS_PLACE}
+      place={AUTOMATIONS_PLACE_NAME}
+      onBack={onBack}
+      keys={commandKeys(APP_COMMAND.BACK)}
+    />
   );
 
   if (phone) return phoneBar({ place: "automation", start: back, end: null });

@@ -1,6 +1,7 @@
 import { signedInAccountId } from "@repo/credentials/snapshot";
 import { DEVICE_STANDING } from "@repo/features/agent-wire";
 import { machineLetsAgents } from "@repo/features/machine-live";
+import { ROW_SEARCH } from "@repo/features/search-score";
 import { FAILURE_SURFACE } from "@repo/features/shown-failure";
 import {
   FOLLOWING_FACES,
@@ -311,6 +312,7 @@ function FollowingShown({
   const menu = editable
     ? {
         rows,
+        search: ROW_SEARCH,
         checked: following,
         placeholder: FOLLOWING_WORDS.SEARCH,
         noMatch: FOLLOWING_WORDS.NO_MATCH,
@@ -319,7 +321,7 @@ function FollowingShown({
         foot: footRows(view.reader, writes, noneSetUp),
         ...(noneSetUp ? { width: POPOVER_WIDTH.WIDE } : undefined),
       }
-    : { rows, noMatch: FOLLOWING_WORDS.NO_FOLLOWERS };
+    : { rows, search: ROW_SEARCH, noMatch: FOLLOWING_WORDS.NO_FOLLOWERS };
 
   return (
     <ChipPopover

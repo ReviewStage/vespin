@@ -1,4 +1,4 @@
-import type { THEME, Theme } from "@repo/settings";
+import type { THEME, Theme } from "./theme.js";
 
 export const PROFILE = {
   DESKTOP: "desktop",

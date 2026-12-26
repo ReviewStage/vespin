@@ -1,6 +1,8 @@
-import { Text, TIME_LOOK, Time } from "@repo/ui";
+import { TIME_LOOK } from "@repo/features/time-look";
+import { Text } from "@repo/ui";
 import type { Example } from "../example";
 import { CatalogSection } from "../section";
+import { Time } from "./time";
 
 const NOW = Date.now();
 const MINUTE = 60_000;

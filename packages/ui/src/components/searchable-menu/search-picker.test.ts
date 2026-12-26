@@ -4,6 +4,7 @@ import { act, createElement } from "react";
 import { createRoot } from "react-dom/client";
 import { afterEach, beforeEach, expect, test } from "vitest";
 import { SearchPicker } from "../../index.js";
+import { STAND_IN_ROW_SEARCH } from "../../testing/row-search.js";
 
 beforeEach(() => {
   Element.prototype.scrollIntoView ??= () => undefined;
@@ -24,6 +25,7 @@ test("typing narrows the list, and Enter picks the match and clears the search; 
           { id: "ada", label: "Ada Reyes" },
           { id: "grace", label: "Grace Lund" },
         ],
+        search: STAND_IN_ROW_SEARCH,
         noMatch: "No match",
         onPick: (id: string) => picked.push(id),
       }),

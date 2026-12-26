@@ -1,7 +1,9 @@
 import { REMIND_WORDS } from "@repo/features/inbox-remind-times";
 import { LATER_WORDS } from "@repo/features/later-words";
-import { BUTTON_SIZE, IconButton, TIME_LOOK, Time, Tooltip, VisuallyHidden } from "@repo/ui";
+import { TIME_LOOK } from "@repo/features/time-look";
+import { BUTTON_SIZE, IconButton, Tooltip, VisuallyHidden } from "@repo/ui";
 import { GLYPH } from "@repo/ui/icons";
+import { Time } from "../time.js";
 
 export const REMINDER_MARK_TONE = {
   MUTED: "muted",

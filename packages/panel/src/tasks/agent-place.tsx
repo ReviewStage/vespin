@@ -6,6 +6,7 @@ import {
 } from "@repo/features/agent-wire";
 import { machineName } from "@repo/features/machine-name";
 import { sandboxMemoryGb } from "@repo/features/sandbox-size";
+import { ROW_SEARCH } from "@repo/features/search-score";
 import { offersSandboxReset, RUNS_ON_WORDS } from "@repo/features/task-agents-model";
 import {
   ChipName,
@@ -93,6 +94,7 @@ function placeMenu(
   if (reachable === undefined) {
     return {
       rows: own,
+      search: ROW_SEARCH,
       noMatch: RUNS_ON_WORDS.NO_MATCH,
       onPick: reset === undefined ? undefined : onPick,
     };
@@ -100,6 +102,7 @@ function placeMenu(
 
   return {
     rows: [...own, ...reachable.rows],
+    search: ROW_SEARCH,
     noMatch: RUNS_ON_WORDS.NO_MATCH,
     onPick,
     lastLine: reachable.lastLine,

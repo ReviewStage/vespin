@@ -17,6 +17,7 @@ import { createContext, type ReactNode, useContext, useState } from "react";
 import { ActorRef, commentAuthor } from "../actor-ref.js";
 import type { MenuAction } from "../desktop/action-menu.js";
 import { confirmFailure } from "../failure-report.js";
+import { Time } from "../time.js";
 import { CommentMenu, CommentTools } from "./comment-menu.js";
 import { MESSAGE_MENU_CHORD } from "./message-menu-chords.js";
 import { useNamer } from "./pull-request-people.js";
@@ -178,8 +179,7 @@ export function PendingComment({
     <Comment
       author={commentAuthor(writer)}
       nameRef={<ActorRef actor={writer} nameOnly />}
-      at={head.at}
-      now={head.now}
+      time={<Time at={head.at} now={head.now} />}
       status={<PendingWords />}
       trailing={<CommentTools>{acts.menu}</CommentTools>}
     >

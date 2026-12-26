@@ -1,4 +1,4 @@
-import { APP_COMMAND, APP_SHORTCUTS, SHORTCUT_KEY } from "@repo/settings/shortcuts";
+import { APP_COMMAND, commandKeys, SHORTCUT_KEY, shortcutKeys } from "@repo/settings/shortcuts";
 import { BUTTON_VARIANT, Button, Shortcut } from "@repo/ui";
 import { COMMAND_PRESENTATION, CommandDialog, type CommandGroup } from "@repo/ui/command";
 import { GLYPH } from "@repo/ui/icons";
@@ -41,7 +41,7 @@ function paletteGroups(close: () => void): CommandGroup[] {
           id: "new-task",
           icon: <GLYPH.ADD />,
           label: "New task",
-          hint: <Shortcut chord={APP_SHORTCUTS[APP_COMMAND.NEW_TASK].chord} spoken />,
+          hint: <Shortcut keys={commandKeys(APP_COMMAND.NEW_TASK)} spoken />,
           words: "New task",
           onSelect: close,
         },
@@ -80,10 +80,10 @@ function PaletteFoot(): React.JSX.Element {
   return (
     <>
       <span>
-        <Shortcut chord={{ key: SHORTCUT_KEY.ENTER, bare: true }} /> Open
+        <Shortcut keys={shortcutKeys({ key: SHORTCUT_KEY.ENTER, bare: true })} /> Open
       </span>
       <span>
-        <Shortcut chord={{ key: SHORTCUT_KEY.ESCAPE, bare: true }} /> Close
+        <Shortcut keys={shortcutKeys({ key: SHORTCUT_KEY.ESCAPE, bare: true })} /> Close
       </span>
     </>
   );

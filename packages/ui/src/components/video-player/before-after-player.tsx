@@ -1,16 +1,3 @@
-import { activeStepIndex } from "@repo/features/recording-marks";
-import {
-  PAIRED_STEP_CELL_KIND,
-  type PairedRecordingStep,
-  pairedStepCell,
-  pairRecordingMarks,
-  RECORDING_COMPARISON_LABEL,
-  RECORDING_COMPARISON_SIDE,
-  RECORDING_MARK_KIND,
-  type RecordingComparisonSide,
-  type RecordingMark as WireRecordingMark,
-} from "@repo/features/recording-wire";
-import { playheadText } from "@repo/features/time-format";
 import { useMemo, useRef, useState } from "react";
 import { ExpandIcon, PauseIcon, PlayIcon } from "../../icons/lucide-glyphs.js";
 import { motionHeld } from "../../motion-timing.js";
@@ -26,11 +13,12 @@ import {
   SpeedButton,
   toggleOf,
 } from "../media-controls/media-controls.js";
+import { playheadText } from "../media-controls/playhead-text.js";
 import { SCROLL_SIZE, ScrollArea } from "../scroll-area/scroll-area.js";
 import { SLIDER_LENGTH, SLIDER_LOOK, Slider } from "../slider/slider.js";
 import { TEXT_ELEMENT, TEXT_VARIANT, Text } from "../text/text.js";
 import { Tooltip } from "../tooltip/hint.js";
-import { chapterSegments, type RecordingChapterMark } from "./recording-marks.js";
+import { chapterSegments, RECORDING_MARK_KIND } from "./recording-marks.js";
 import { useBlobUrl, VIDEO_PLAYER_PLACE, type VideoPlayerPlace } from "./video-player.js";
 
 const MS_PER_SECOND = 1_000;
@@ -49,12 +37,51 @@ const BEFORE_AFTER_LABEL = {
   COL_STEP: "Step",
 } as const;
 
-const EMPTY_MARKS: readonly WireRecordingMark[] = [];
+const ABSENT = "absent";
+
+interface ComparedCell {
+  readonly kind: string;
+  readonly text: string;
+}
+
+export interface ComparedStep {
+  readonly index: number;
+  readonly text: string;
+  readonly timeMs: number;
+  readonly beforeTimeMs: number | undefined;
+  readonly afterTimeMs: number | undefined;
+  readonly before: ComparedCell;
+  readonly after: ComparedCell;
+}
+
+interface ComparedChapter {
+  readonly text: string;
+  readonly timeMs: number;
+}
+
+export interface ComparedMarks {
+  readonly chapters: readonly ComparedChapter[];
+  readonly groups: readonly {
+    readonly key: string;
+    readonly chapter: ComparedChapter | undefined;
+    readonly steps: readonly ComparedStep[];
+  }[];
+}
 
 function finiteDuration(video: HTMLVideoElement | null): number {
   if (video === null || !Number.isFinite(video.duration) || video.duration < 0) return 0;
 
   return video.duration;
+}
+
+function activePairedStepIndex(steps: readonly ComparedStep[], currentTimeMs: number): number {
+  let active = -1;
+
+  for (const step of steps) {
+    if (step.timeMs <= currentTimeMs) active = step.index;
+  }
+
+  return active;
 }
 
 function sideHeading(prefix: string, detail: string): string {
@@ -74,19 +101,11 @@ function setVideoTime(video: HTMLVideoElement | null, seconds: number): void {
   video.currentTime = duration > 0 ? Math.min(seconds, duration) : Math.max(0, seconds);
 }
 
-function PairedStepNote({
-  step,
-  side,
-}: {
-  readonly step: PairedRecordingStep;
-  readonly side: RecordingComparisonSide;
-}): React.JSX.Element {
-  const cell = pairedStepCell(step, side);
-
+function ComparedNote({ cell }: { readonly cell: ComparedCell }): React.JSX.Element {
   return (
     <span
       className={`min-w-0 text-caption text-muted-foreground ${
-        cell.kind === PAIRED_STEP_CELL_KIND.ABSENT ? "italic" : ""
+        cell.kind === ABSENT ? "italic" : ""
       }`}
     >
       {cell.text}
@@ -98,10 +117,9 @@ export interface BeforeAfterPlayerProps {
   readonly beforeDataUrl: string;
   readonly afterDataUrl: string;
   readonly label: string;
-  readonly beforeLabel?: string | undefined;
-  readonly afterLabel?: string | undefined;
-  readonly beforeMarks?: readonly WireRecordingMark[] | undefined;
-  readonly afterMarks?: readonly WireRecordingMark[] | undefined;
+  readonly beforeLabel: string;
+  readonly afterLabel: string;
+  readonly marks: ComparedMarks;
   readonly place?: VideoPlayerPlace | undefined;
   readonly onExpand?: (() => void) | undefined;
 }
@@ -110,10 +128,9 @@ export function BeforeAfterPlayer({
   beforeDataUrl,
   afterDataUrl,
   label,
-  beforeLabel = RECORDING_COMPARISON_LABEL.BEFORE,
-  afterLabel = RECORDING_COMPARISON_LABEL.AFTER,
-  beforeMarks = EMPTY_MARKS,
-  afterMarks = EMPTY_MARKS,
+  beforeLabel,
+  afterLabel,
+  marks,
   place = VIDEO_PLAYER_PLACE.INLINE,
   onExpand,
 }: BeforeAfterPlayerProps): React.JSX.Element {
@@ -131,31 +148,23 @@ export function BeforeAfterPlayer({
   const viewer = place === VIDEO_PLAYER_PLACE.VIEWER;
   const [starts] = useState(() => viewer && !motionHeld());
 
-  const paired = useMemo(
-    () => pairRecordingMarks(beforeMarks, afterMarks),
-    [beforeMarks, afterMarks],
-  );
-
-  const uiChapters = useMemo(
-    (): readonly RecordingChapterMark[] =>
-      paired.chapters.map((chapter) => ({
-        kind: RECORDING_MARK_KIND.CHAPTER,
-        title: chapter.text,
-        timeMs: chapter.timeMs,
-      })),
-    [paired.chapters],
-  );
+  const steps = useMemo(() => marks.groups.flatMap((group) => group.steps), [marks]);
 
   const segments = useMemo(
     () =>
-      uiChapters.length > 0 && duration > 0
-        ? chapterSegments(uiChapters, duration * MS_PER_SECOND)
-        : [],
-    [uiChapters, duration],
+      chapterSegments(
+        marks.chapters.map(({ text, timeMs }) => ({
+          kind: RECORDING_MARK_KIND.CHAPTER,
+          title: text,
+          timeMs,
+        })),
+        duration * MS_PER_SECOND,
+      ),
+    [marks, duration],
   );
 
   const currentTimeMs = at * MS_PER_SECOND;
-  const activeStep = activeStepIndex(paired.steps, currentTimeMs);
+  const activeStep = activePairedStepIndex(steps, currentTimeMs);
 
   const syncDuration = () => {
     const next = Math.max(finiteDuration(beforeRef.current), finiteDuration(afterRef.current));
@@ -260,7 +269,7 @@ export function BeforeAfterPlayer({
     setAt(clamped);
   };
 
-  const seekStep = (step: PairedRecordingStep) => {
+  const seekStep = (step: ComparedStep) => {
     const beforeTarget = (step.beforeTimeMs ?? step.timeMs) / MS_PER_SECOND;
     const afterTarget = (step.afterTimeMs ?? step.timeMs) / MS_PER_SECOND;
     stepOffsetRef.current = beforeTarget - afterTarget;
@@ -291,12 +300,12 @@ export function BeforeAfterPlayer({
 
   const sides = [
     {
-      side: RECORDING_COMPARISON_SIDE.BEFORE,
+      side: BEFORE_AFTER_LABEL.BEFORE,
       ref: beforeRef,
       url: beforeUrl,
       heading: beforeHeading,
     },
-    { side: RECORDING_COMPARISON_SIDE.AFTER, ref: afterRef, url: afterUrl, heading: afterHeading },
+    { side: BEFORE_AFTER_LABEL.AFTER, ref: afterRef, url: afterUrl, heading: afterHeading },
   ];
 
   const inner = (
@@ -380,7 +389,7 @@ export function BeforeAfterPlayer({
         )}
       </div>
 
-      {viewer && paired.steps.length > 0 ? (
+      {viewer && steps.length > 0 ? (
         <ReplayPrivate>
           <section
             className="ui-before-after-table flex min-h-0 flex-none flex-col border-t border-border bg-surface"
@@ -402,7 +411,7 @@ export function BeforeAfterPlayer({
             </div>
             <ScrollArea size={SCROLL_SIZE.CONTENT}>
               <div className="flex flex-col">
-                {paired.groups.map((group) => (
+                {marks.groups.map((group) => (
                   <div key={group.key} className="flex flex-col">
                     {group.chapter === undefined ? null : (
                       <div className="border-b border-border bg-surface px-list-inset py-ui-6">
@@ -430,8 +439,8 @@ export function BeforeAfterPlayer({
                             {playheadText(step.timeMs)}
                           </span>
                           <span className="min-w-0 text-label text-foreground">{step.text}</span>
-                          <PairedStepNote step={step} side={RECORDING_COMPARISON_SIDE.BEFORE} />
-                          <PairedStepNote step={step} side={RECORDING_COMPARISON_SIDE.AFTER} />
+                          <ComparedNote cell={step.before} />
+                          <ComparedNote cell={step.after} />
                         </button>
                       );
                     })}

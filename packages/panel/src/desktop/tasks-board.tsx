@@ -71,6 +71,7 @@ import {
   PROGRESS_COUNT_LOOK,
   ProgressCount,
   RepositoryPicture,
+  type RepositoryPictures,
   reachedKey,
   SCROLL_GUTTER,
   SCROLL_OVERSCROLL,
@@ -85,7 +86,6 @@ import {
   TEXT_TONE,
   TEXT_VARIANT,
   Text,
-  Time,
   Tooltip,
   TrayCard,
   TrayCardHeader,
@@ -132,6 +132,7 @@ import { linkPressOf } from "../tasks/use-open-link.js";
 import { useMarkedUnread } from "../tasks/use-task-looks.js";
 import { useTaskMaker } from "../tasks/use-task-origin.js";
 import type { TasksControl } from "../tasks/use-tasks-tab.js";
+import { Time } from "../time.js";
 import { useAnnounceShown } from "../use-announce-shown.js";
 import { useRefocusAfterEdit } from "../use-refocus-after-edit.js";
 import { rowMenu } from "./action-menu.js";
@@ -220,7 +221,7 @@ function TaskBoardRepository({
   repository: string;
   label: string;
   openGitHub: (url: string) => void;
-  pictures: boolean;
+  pictures: RepositoryPictures;
 }): React.JSX.Element {
   return (
     <Tooltip label={repository}>

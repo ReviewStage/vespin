@@ -328,7 +328,11 @@ export * from "./components/picture-set/picture-set.js";
 
 export * from "./components/picture-tile/picture-tile.js";
 
-export { PlaceholderScope } from "./components/placeholder-scope/placeholder-scope.js";
+export {
+  PLACEHOLDER,
+  PlaceholderScope,
+  type PlaceholderShown,
+} from "./components/placeholder-scope/placeholder-scope.js";
 
 export * from "./components/popover-icon-button/popover-icon-button.js";
 
@@ -478,9 +482,9 @@ export * from "./components/thumb-strip/thumb-strip.js";
 
 export * from "./components/tile-column/tile-column.js";
 
-export * from "./components/time/time.js";
-
 export * from "./components/time/time-clock.js";
+
+export * from "./components/time/time-text.js";
 
 export * from "./components/time-picker/time-picker.js";
 
@@ -557,6 +561,8 @@ export * from "./near-view.js";
 export * from "./picture-expand.js";
 
 export * from "./scroll-kept.js";
+
+export * from "./shortcut-keys.js";
 
 export * from "./status-tone.js";
 

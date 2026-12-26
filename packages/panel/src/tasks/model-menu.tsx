@@ -31,6 +31,7 @@ import {
   type ModelSpeed,
   NO_EFFORT,
 } from "@repo/features/models-wire";
+import { ROW_SEARCH } from "@repo/features/search-score";
 import { FAILURE_SURFACE } from "@repo/features/shown-failure";
 import { loadingWords } from "@repo/features/words";
 import { PERMISSION_MODE_LABEL } from "@repo/settings";
@@ -349,6 +350,7 @@ export function ModelMenu(props: {
 
   return (
     <SearchableMenu
+      search={ROW_SEARCH}
       replayUnmasked
       id={props.id}
       label="Model"

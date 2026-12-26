@@ -1,3 +1,4 @@
+import { identityHue, identityLetter } from "@repo/brand/identity";
 import {
   UNASSIGNED_MARK,
   UNASSIGNED_MARK_BOX,
@@ -5,7 +6,6 @@ import {
   UNASSIGNED_RING_PATH_LENGTH,
   UNASSIGNED_SEAT_OPACITY,
 } from "@repo/brand/task-status-marks";
-import { identityHue, identityLetter } from "@repo/features/workspace-tile";
 import { type ReactNode, useState, useSyncExternalStore } from "react";
 import { UserIcon } from "../../icons/lucide-glyphs.js";
 import { ReplayPrivate } from "../../session-replay-marks.js";

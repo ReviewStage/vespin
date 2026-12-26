@@ -4,10 +4,10 @@ import { inboxRowOf } from "@repo/features/inbox-digest";
 import { type InboxListed, NEEDS_YOU, taskHolder } from "@repo/features/inbox-list-model";
 import type { AppInboxItems, AppInboxWaitingItem } from "@repo/host/app-state";
 import { heldValue } from "@repo/host/held-read";
-import { HoverCard, HoverCardHead, HoverCardNote, Time, useMinute } from "@repo/ui";
-
+import { HoverCard, HoverCardHead, HoverCardNote, useMinute } from "@repo/ui";
 import { type ReactNode, useMemo } from "react";
 import { useTaskListCollections, useTaskListRow } from "../task-list-collections.js";
+import { Time } from "../time.js";
 import { selectInbox, useAppStateSlice } from "../use-app-state.js";
 import { InboxItemCard } from "./inbox-item-parts.js";
 import { useMentionedPlace } from "./mentioned-place.js";

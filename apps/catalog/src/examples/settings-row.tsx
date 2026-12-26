@@ -1,5 +1,5 @@
 import { PRODUCT_NAME } from "@repo/features/product-name";
-import { APP_COMMAND, APP_SHORTCUTS } from "@repo/settings/shortcuts";
+import { APP_COMMAND, APP_SHORTCUTS, shortcutKeys } from "@repo/settings/shortcuts";
 import {
   AccountWords,
   AVATAR_SIZE,
@@ -387,7 +387,7 @@ function ListRows(): React.JSX.Element {
     <SettingsSection title="General">
       {commands.map((command) => (
         <SettingsRow key={command.label} density={SETTINGS_ROW_DENSITY.LIST} label={command.label}>
-          {() => <Shortcut chord={command.chord} value spoken />}
+          {() => <Shortcut keys={shortcutKeys(command.chord)} value spoken />}
         </SettingsRow>
       ))}
     </SettingsSection>
@@ -418,7 +418,7 @@ function FoldRows(): React.JSX.Element {
                 "ada-lovelace/notes-on-the-analytical-engine-and-the-sketch-of-its-operation",
             },
           ]}
-          pictures={false}
+          pictures={undefined}
         />
       </SettingsFoldRow>
       <SettingsFoldRow
@@ -433,7 +433,7 @@ function FoldRows(): React.JSX.Element {
           repositories={Array.from({ length: 24 }, (_, at) => ({
             repository: `analytical-engine/part-${at + 1}`,
           }))}
-          pictures={false}
+          pictures={undefined}
         />
       </SettingsFoldRow>
       <SettingsFoldRow
@@ -451,7 +451,7 @@ function FoldRows(): React.JSX.Element {
             { repository: "byron/poems", token: true },
             { repository: "byron/letters", token: true },
           ]}
-          pictures={false}
+          pictures={undefined}
         />
       </SettingsFoldRow>
     </SettingsSection>
@@ -500,7 +500,7 @@ function RowsFoldRows(): React.JSX.Element {
                 { repository: "analytical-engine/store" },
                 { repository: "analytical-engine/cards" },
               ]}
-              pictures={false}
+              pictures={undefined}
             />
           </SettingsFoldRow>
         }

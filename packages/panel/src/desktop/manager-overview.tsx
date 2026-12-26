@@ -30,7 +30,6 @@ import {
   ShowMoreRow,
   STATUS_TONE,
   Stack,
-  Time,
   TrayCard,
   useMinute,
   VisuallyHidden,
@@ -59,6 +58,7 @@ import {
   useAgentsOf,
   useListedAgentPullRequests,
 } from "../tasks/use-workspace-agents.js";
+import { Time } from "../time.js";
 import { AGENT_ROW_CELLS, AgentListRow } from "./agent-list-row.js";
 import {
   agentProgress,

@@ -62,7 +62,6 @@ import {
   NoteLine,
   NotFound,
   PAGE_FRAME,
-  PlaceholderScope,
   STATUS_TONE,
   Stack,
   TEXT_ELEMENT,
@@ -101,6 +100,7 @@ import { personMachinesQuery, personPageQuery, useHeld, useLiveRead } from "../l
 import { useThisMac } from "../machine-name.js";
 import { MemberDirectory, useMemberDirectory } from "../member-directory.js";
 import { useOpenSettings } from "../open-settings.js";
+import { PlaceholderScope } from "../placeholder-scope.js";
 import { useAutomationsDoor } from "../places/routed-doors.js";
 import type { PersonLanding } from "../places/routed-exits.js";
 import { centerWithin, scrollerOf } from "../scroll-within.js";

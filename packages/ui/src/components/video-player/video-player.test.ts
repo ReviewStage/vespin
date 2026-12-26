@@ -30,6 +30,7 @@ function drawWithComposer(): DrawnPlayer {
   act(() =>
     root.render(
       createElement(VideoPlayer, {
+        hasSound: () => false,
         dataUrl: "data:video/webm;base64,AAAA",
         label: "Recording",
         overlay: () => createElement("textarea", { "aria-label": "Comment" }),

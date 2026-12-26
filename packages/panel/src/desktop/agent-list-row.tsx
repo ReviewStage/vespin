@@ -38,7 +38,6 @@ import {
   PlusIcon,
   RowHint,
   RowHintOptions,
-  Time,
   Tooltip,
   useDropTarget,
   WorkingCount,
@@ -71,6 +70,7 @@ import { UsageHoldMark } from "../tasks/usage-hold.js";
 import type { AgentsControl } from "../tasks/use-agents.js";
 import { useAgentPinWrite } from "../tasks/use-pin-writes.js";
 import { useTaskUnread } from "../tasks/use-task-looks.js";
+import { Time } from "../time.js";
 import { selectFixtureStaged, selectSignedIn, useAppStateSlice } from "../use-app-state.js";
 import { useRefocusAfterEdit } from "../use-refocus-after-edit.js";
 import { type MenuEntry, rowMenu } from "./action-menu.js";

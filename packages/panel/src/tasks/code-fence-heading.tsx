@@ -5,6 +5,7 @@ import {
   fenceTitle,
   suggests,
 } from "@repo/features/code-fence";
+import { ROW_SEARCH } from "@repo/features/search-score";
 import {
   CODE_CARD_TITLE,
   CodeCardHeader,
@@ -80,6 +81,7 @@ export function EditorCodeHeader({ block }: { block: EditorCodeBlock }): React.J
           onPress: () => setOpen(!open),
           menu: drawn.mounted ? (
             <SearchableMenu
+              search={ROW_SEARCH}
               leaving={drawn.leaving}
               ref={drawn.ref}
               id={menuId}

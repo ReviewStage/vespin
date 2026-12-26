@@ -1,4 +1,3 @@
-import { SELECTION_WORDS } from "@repo/features/words";
 import { Predicate } from "effect";
 import {
   type CSSProperties,
@@ -17,6 +16,7 @@ import {
   useMemo,
   useRef,
 } from "react";
+import { SELECTED } from "../../action-words.js";
 import { cssCustomProperties } from "../../css.js";
 import { ChevronRightIcon } from "../../icons/lucide-glyphs.js";
 import { middleOpensTab, preventFocusMove } from "../../middle-press.js";
@@ -877,7 +877,7 @@ export function ListRow({
       aria-keyshortcuts={shortcut?.keys}
       aria-labelledby={namedBy}
       aria-describedby={describedAs === undefined ? undefined : describedId}
-      aria-description={chosen && describedAs === undefined ? SELECTION_WORDS.SELECTED : undefined}
+      aria-description={chosen && describedAs === undefined ? SELECTED : undefined}
       disabled={disabled}
       tabIndex={tabbable === false ? -1 : undefined}
       {...(tabbable === undefined ? rovingItem() : {})}
@@ -931,7 +931,7 @@ export function ListRow({
       ) : null}
       {press === undefined || describedAs === undefined ? null : (
         <span id={describedId} hidden>
-          {chosen ? `${SELECTION_WORDS.SELECTED}, ${describedAs}` : describedAs}
+          {chosen ? `${SELECTED}, ${describedAs}` : describedAs}
         </span>
       )}
       {said(actions) ? (

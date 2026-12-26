@@ -6,6 +6,7 @@ import {
 import { CHECK_STATE, type CheckState, type PullRequestCheck } from "@repo/features/agent-wire";
 import { CHECK_WORDS } from "@repo/features/pull-request-model";
 import { workingTime } from "@repo/features/time-format";
+import { TIME_LOOK } from "@repo/features/time-look";
 import {
   AVATAR_OUTLINE,
   AVATAR_SIZE,
@@ -14,8 +15,6 @@ import {
   LIST_VARIANT,
   List,
   ListRow,
-  TIME_LOOK,
-  Time,
   VisuallyHidden,
 } from "@repo/ui";
 import { GLYPH } from "@repo/ui/icons";
@@ -23,6 +22,7 @@ import { PICTURE_STATE, usePicture } from "@repo/ui/picture-read";
 import { ReplayPrivate } from "@repo/ui/session-replay-marks";
 import type { ReactNode } from "react";
 import { pictureUnread } from "../failure-report.js";
+import { Time } from "../time.js";
 import { CheckGlyph } from "./check-glyph.js";
 import { type GitHubPictureScope, githubPictureQuery } from "./pull-request-pictures.js";
 import { useOpenLink } from "./use-open-link.js";

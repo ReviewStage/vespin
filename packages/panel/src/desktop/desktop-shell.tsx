@@ -7,7 +7,7 @@ import { loadingWords, type SignInFailure } from "@repo/features/words";
 import { shareAppState } from "@repo/host/app-state-reads";
 import { SETUP_GATE } from "@repo/settings";
 import { SETTINGS_VIEW } from "@repo/settings/settings-views";
-import { APP_COMMAND } from "@repo/settings/shortcuts";
+import { APP_COMMAND, commandKeys } from "@repo/settings/shortcuts";
 import {
   BACK_BUTTON_LOOK,
   BackButton,
@@ -23,7 +23,6 @@ import {
   PAGE_FRAME,
   PANE_PIN_ELEMENT,
   PanePin,
-  PlaceholderScope,
   ScrollArea,
   SETTINGS_ROW_MARK_WIDTH,
   SETTINGS_SKELETON_CONTROL,
@@ -71,6 +70,7 @@ import { KeptPoolProvider } from "../kept-pool.js";
 import { NewWorkspaceSteps } from "../onboarding/new-workspace-steps.js";
 import { SetupSteps, useSetupGate } from "../onboarding/setup-steps.js";
 import { leaveWindowSpan, notePlacePage, PANEL_SPAN, PRESS_PAGE } from "../panel-spans.js";
+import { PlaceholderScope } from "../placeholder-scope.js";
 import {
   useAdminDoor,
   useAutomationsDoor,
@@ -160,7 +160,7 @@ function VersionHistoryLoading({
       look={narrow ? BACK_BUTTON_LOOK.HEADER : BACK_BUTTON_LOOK.COLUMN}
       label="Back"
       place={place}
-      command={APP_COMMAND.EXIT_VERSION_HISTORY}
+      keys={commandKeys(APP_COMMAND.EXIT_VERSION_HISTORY)}
       onBack={onExit}
     />
   );
@@ -181,7 +181,14 @@ function VersionHistoryLoading({
         {narrow ? (
           <PhoneHead
             place="version"
-            start={<BackButton label="Versions" place="versions" onBack={onList} />}
+            start={
+              <BackButton
+                label="Versions"
+                place="versions"
+                onBack={onList}
+                keys={commandKeys(APP_COMMAND.BACK)}
+              />
+            }
             title={null}
             end={null}
           />
@@ -240,7 +247,7 @@ function SettingsLoading({
               <BackButton
                 label="Back"
                 place={place}
-                command={APP_COMMAND.EXIT_SETTINGS}
+                keys={commandKeys(APP_COMMAND.EXIT_SETTINGS)}
                 onBack={onExit}
               />
             }
@@ -257,7 +264,14 @@ function SettingsLoading({
           sections={SETTINGS_SKELETON}
           {...(narrow
             ? {
-                lead: <BackButton label="Settings" place="settings" onBack={onList} />,
+                lead: (
+                  <BackButton
+                    label="Settings"
+                    place="settings"
+                    onBack={onList}
+                    keys={commandKeys(APP_COMMAND.BACK)}
+                  />
+                ),
                 look: TOOLBAR_LOOK.PHONE,
               }
             : {})}
@@ -283,7 +297,7 @@ function SidebarToggle({ sidebar }: { sidebar: SidebarCollapse }): React.JSX.Ele
   useAppCommand(APP_COMMAND.TOGGLE_SIDEBAR, sidebar.onToggle);
 
   return (
-    <Tooltip label={label} command={APP_COMMAND.TOGGLE_SIDEBAR} fixedCopy>
+    <Tooltip label={label} keys={commandKeys(APP_COMMAND.TOGGLE_SIDEBAR)} fixedCopy>
       <IconButton
         icon={<SidebarIcon />}
         label={label}

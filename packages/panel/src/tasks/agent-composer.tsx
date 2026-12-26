@@ -24,6 +24,7 @@ import {
   typedCommand,
 } from "@repo/features/slash-command";
 import type { ShortcutChord } from "@repo/settings/shortcuts";
+import { shortcutKeys } from "@repo/settings/shortcuts";
 import { type ComposerNote, type ComposerRefusal, NOTE_LINE_LOOK, NoteLine } from "@repo/ui";
 import { GLYPH } from "@repo/ui/icons";
 import { absurd } from "effect";
@@ -691,7 +692,7 @@ export function AgentComposer({
                   words: undefined,
                   reason: CONNECT_AN_AGENT,
                 },
-          chord: wording?.chord,
+          keys: shortcutKeys(wording?.chord),
           onHold: queues || steersQueued ? () => sendOtherWay(queuesNow === true) : undefined,
           empty,
           held: sendHeld,
