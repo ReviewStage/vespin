@@ -402,7 +402,6 @@ export function Calendar({
                       })}
                       aria-current={isToday ? "date" : undefined}
                       data-day={day}
-                      data-outside={outside ? "true" : undefined}
                       disabled={off}
                       onClick={() => pick(day)}
                     >

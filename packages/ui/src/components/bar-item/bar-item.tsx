@@ -30,10 +30,7 @@ export interface BarItemProps {
   children: ReactNode;
   label?: string | undefined;
   current?: boolean | undefined;
-  expanded?: boolean | undefined;
   count?: BarCount | undefined;
-  inert?: boolean | undefined;
-  onPointerDown?: (() => void) | undefined;
   onPress: () => void;
 }
 
@@ -46,10 +43,7 @@ export function BarItem({
   children,
   label,
   current = false,
-  expanded,
   count,
-  inert = false,
-  onPointerDown,
   onPress,
 }: BarItemProps): React.JSX.Element {
   const counted = count !== undefined && count.value > 0;
@@ -61,9 +55,6 @@ export function BarItem({
       className={BAR_ITEM}
       aria-label={label === undefined ? undefined : `${label}${said}`}
       aria-current={current ? "page" : undefined}
-      aria-expanded={expanded}
-      inert={inert}
-      onPointerDown={onPointerDown}
       onClick={onPress}
     >
       <span className="relative flex [&_svg]:size-ui-20" aria-hidden="true">

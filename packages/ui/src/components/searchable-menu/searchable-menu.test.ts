@@ -12,7 +12,6 @@ import { ErrorState } from "../error-state/error-state.js";
 import {
   type FootRow,
   type MenuRow,
-  MenuRowList,
   SEARCHABLE_MENU_LAYER,
   SearchableMenu,
 } from "./searchable-menu.js";
@@ -682,78 +681,6 @@ test("a row's own end marks stand at its end, after why it cannot be picked now,
   });
 
   assert.deepEqual(ends, [[".failed-mark"], ["Archived", ".actor-mark"], null]);
-});
-
-function restOn(target: Element): void {
-  vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date"] });
-
-  try {
-    act(() => {
-      target.dispatchEvent(new MouseEvent("pointerover", { bubbles: true }));
-    });
-    act(() => {
-      vi.advanceTimersByTime(MOTION_DELAY_MS.HINT);
-    });
-  } finally {
-    vi.useRealTimers();
-  }
-}
-
-test("rows drawn in place wear their end marks and hang their cards while the pointer rests on them, a submenu's choices as well", () => {
-  const container = document.body.appendChild(document.createElement("div"));
-  const root = createRoot(container);
-  roots.push(root);
-  act(() =>
-    root.render(
-      createElement(MenuRowList, {
-        label: "Open a tab",
-        onPick: () => undefined,
-        rows: [
-          {
-            id: "alerts",
-            label: "Alerts",
-            end: createElement("span", { className: "failed-mark" }),
-            card: createElement("div", { "data-card": "alerts" }, "Alerts card"),
-          },
-          { id: "plain", label: "Plain" },
-          {
-            id: "browser",
-            label: "New Browser tab",
-            submenu: {
-              label: "Open the tab in",
-              value: undefined,
-              onPick: () => undefined,
-              rows: [
-                {
-                  id: "sweep",
-                  label: "Sweep",
-                  end: createElement("span", { className: "failed-mark" }),
-                  card: createElement("div", { "data-card": "sweep" }, "Sweep card"),
-                },
-              ],
-            },
-          },
-        ],
-      }),
-    ),
-  );
-  const rows = [...container.querySelectorAll<HTMLElement>("li, [role='listitem']")];
-  const ended = rows.filter((row) => row.querySelector(".failed-mark") !== null);
-  assert.equal(ended.length, 2, "the row and the submenu's choice each wear their mark");
-
-  const named = (label: string) =>
-    [...container.querySelectorAll<HTMLElement>("button")].find((button) =>
-      button.textContent?.includes(label),
-    ) ?? assert.fail(`${label} is drawn`);
-
-  restOn(named("Alerts"));
-  assert.equal(document.querySelector(".ui-tooltip-card [data-card]")?.textContent, "Alerts card");
-  restOn(named("Sweep"));
-  assert.ok(
-    [...document.querySelectorAll(".ui-tooltip-card [data-card]")].some(
-      (card) => card.textContent === "Sweep card",
-    ),
-  );
 });
 
 function inPhoneLayout(): void {

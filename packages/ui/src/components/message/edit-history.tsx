@@ -1,4 +1,3 @@
-import type { WordChange } from "@repo/features/description-diff";
 import {
   CHAT_EDIT_WORDS,
   EDIT_HISTORY_READ,
@@ -45,7 +44,7 @@ export interface EditHistory {
   readonly by: string;
   readonly author?: ReactNode;
   readonly renderAuthor?: ((by: string | undefined) => ReactNode) | undefined;
-  readonly renderBody?: ((body: EditHistoryBody) => ReactNode) | undefined;
+  readonly renderBody: (body: EditHistoryBody) => ReactNode;
   readonly current: EditVersion;
   readonly read: EditHistoryRead;
   readonly onOpen: () => void;
@@ -85,14 +84,6 @@ const ROW_HEAD = "flex min-w-0 items-center justify-between gap-tight-gap";
 const ROW_DETAIL = "flex min-w-0 flex-col gap-ui-2";
 
 const ROW_EDITOR = "inline-flex min-w-0 items-center text-caption text-muted-foreground";
-
-const DIFF = "ui-edit-history-diff m-0 whitespace-pre-wrap wrap-anywhere text-body text-foreground";
-
-const ADDED =
-  "ui-edit-history-added rounded-control-compact bg-code-added px-ui-2 text-complete no-underline";
-
-const REMOVED =
-  "ui-edit-history-removed rounded-control-compact bg-code-removed px-ui-2 text-muted-foreground line-through decoration-quote-strike";
 
 function chooseItem(item: HTMLElement): void {
   item.focus();
@@ -238,34 +229,6 @@ function Versions({
   );
 }
 
-function ChangedWords({
-  text,
-  changes,
-}: {
-  text: string;
-  changes: readonly WordChange[] | undefined;
-}): React.JSX.Element {
-  if (changes === undefined) return <p className={DIFF}>{text}</p>;
-
-  return (
-    <p className={DIFF}>
-      {changes.map((change, at) =>
-        change.added ? (
-          <ins key={at} className={ADDED}>
-            {change.words}
-          </ins>
-        ) : change.removed ? (
-          <del key={at} className={REMOVED}>
-            {change.words}
-          </del>
-        ) : (
-          <span key={at}>{change.words}</span>
-        ),
-      )}
-    </p>
-  );
-}
-
 function Note({ words }: { words: string }): React.JSX.Element {
   return <p className={NOTE}>{words}</p>;
 }
@@ -274,13 +237,11 @@ function Shown({
   history,
   version,
   previous,
-  changes,
   view,
 }: {
   history: EditHistory;
   version: EditVersion | undefined;
   previous: EditVersion | undefined;
-  changes: readonly WordChange[] | undefined;
   view: EditHistoryView;
 }): React.JSX.Element {
   if (history.read.state !== EDIT_HISTORY_READ.READ) {
@@ -293,21 +254,10 @@ function Shown({
     return <Note words={editVersionDeletedWords(version.deleted.by)} />;
   }
 
-  if (history.renderBody !== undefined) {
-    const compareTo = previous?.deleted === undefined ? previous : undefined;
-
-    return (
-      <ReplayPrivate>{history.renderBody({ version, previous: compareTo, view })}</ReplayPrivate>
-    );
-  }
+  const compareTo = previous?.deleted === undefined ? previous : undefined;
 
   return (
-    <ReplayPrivate>
-      <ChangedWords
-        text={version.text}
-        changes={view === EDIT_HISTORY_VIEW.DIFF ? changes : undefined}
-      />
-    </ReplayPrivate>
+    <ReplayPrivate>{history.renderBody({ version, previous: compareTo, view })}</ReplayPrivate>
   );
 }
 
@@ -329,8 +279,7 @@ function HistoryDialog({
   const titleId = useId();
   const shown = versions[picked];
   const previous = versions[picked + 1];
-  const changes = editVersionChanges(versions, picked);
-  const hasChanges = changes !== undefined;
+  const hasChanges = editVersionChanges(versions, picked) !== undefined;
 
   const onDialogKeyDown = (event: React.KeyboardEvent<HTMLDivElement>) => {
     if (event.defaultPrevented || event.metaKey || event.ctrlKey || event.altKey) return;
@@ -408,13 +357,7 @@ function HistoryDialog({
           </div>
           <ScrollArea>
             <div className={PAGE_WORDS}>
-              <Shown
-                history={history}
-                version={shown}
-                previous={previous}
-                changes={changes}
-                view={view}
-              />
+              <Shown history={history} version={shown} previous={previous} view={view} />
             </div>
           </ScrollArea>
         </section>

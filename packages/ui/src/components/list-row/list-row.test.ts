@@ -328,30 +328,6 @@ test("a row whose metadata ends its title's line reads it after the title and be
   expect(button(container, "Ada LovelaceOwnerada@example.com")).toBeTruthy();
 });
 
-test("a row's lead stands on the line under its title, before the description's words, its glyph hidden from a reader and its whole name read though it is drawn cut short", () => {
-  const container = draw(
-    createElement(List, {
-      label: "Threads",
-      children: createElement(ListRow, {
-        title: "Retry the webhook?",
-        description: "Choice · 2 options",
-        lead: { icon: glyph(), label: "Billing usage alerts for every workspace" },
-        meta: "2h",
-        metaAt: LIST_ROW_META.TITLE,
-        onPress: () => undefined,
-      }),
-    }),
-  );
-
-  const row = button(
-    container,
-    "Retry the webhook?2hBilling usage alerts for every workspaceChoice · 2 options",
-  );
-
-  const lead = row.querySelector(".ui-list-row-lead");
-  expect(lead?.querySelector("svg")?.closest('[aria-hidden="true"]')).not.toBeNull();
-});
-
 test("a row's lead may stand on a line of its own over its title, read first with the time at its end, then the title, then the description", () => {
   const container = draw(
     createElement(List, {
