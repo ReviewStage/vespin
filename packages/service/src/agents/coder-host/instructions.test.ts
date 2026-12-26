@@ -85,7 +85,7 @@ const cloudCoderInstructions = (
         repository: each,
         headBranch: null,
         pullRequest: null,
-        baseBranch: null,
+        baseBranch: "release",
       })),
       authorship: undefined,
       workspace: "acme",
@@ -171,7 +171,8 @@ it.layer(getTestDB())("a coding agent's instructions", (it) => {
         expect(among).toContain(
           "`Acme/Relay` is checked out at `/workspace/acme/relay` on `main`.",
         );
-        expect(among).toContain("`Acme/Api`, at `/workspace/acme/api`.");
+        expect(among).toContain("`Acme/Api`, at `/workspace/acme/api` on `release`.");
+        expect(among).toContain("cut your branch from the branch named for it above");
         expect(among).toContain("Bash starts in `/workspace`, which is no repository itself");
         expect(alone + among).not.toContain("/workspace/repository");
       }),

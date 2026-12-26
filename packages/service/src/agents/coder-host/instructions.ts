@@ -180,7 +180,7 @@ function repositoryLines(
   return [
     `${own}.`,
     ...others,
-    `${shell} starts in \`${cwd}\`, which is no repository itself: run \`git\` and \`gh\` in a repository's own folder, and read its \`AGENTS.md\` or \`CLAUDE.md\` before you work in it, since neither is loaded for you. In a repository other than \`${repository}\`, cut your branch from its default branch and open your pull request against that.`,
+    `${shell} starts in \`${cwd}\`, which is no repository itself: run \`git\` and \`gh\` in a repository's own folder, and read its \`AGENTS.md\` or \`CLAUDE.md\` before you work in it, since neither is loaded for you. In a repository other than \`${repository}\`, cut your branch from the branch named for it above, or its default branch where none is named, and open your pull request against that.`,
     WORKSPACE_REPOSITORIES_LINE,
   ];
 }
