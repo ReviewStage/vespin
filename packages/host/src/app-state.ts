@@ -412,7 +412,7 @@ export type AppInboxFoundPlaces = Readonly<
 
 export const NO_INBOX_FOUND: AppInboxFoundPlaces = {};
 
-export type AppHolderInbox = AppHostRead<readonly InboxItem[]>;
+type AppHolderInbox = AppHostRead<readonly InboxItem[]>;
 
 export type AppHolderInboxes = ByInboxHolder<AppHolderInbox>;
 
