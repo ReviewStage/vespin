@@ -36,6 +36,15 @@ import { copyThroughShell } from "../copy-feedback.js";
 import { FIND_DETAIL, FindDetailFolds } from "../find-in-tab.js";
 import { StateGlyph } from "../state-glyph.js";
 import { Fold, type FoldProps } from "./fold.js";
+import {
+  Terminal,
+  TerminalActions,
+  TerminalContent,
+  TerminalCopyButton,
+  TerminalHeader,
+  TerminalStatus,
+  TerminalTitle,
+} from "./terminal.js";
 
 function patchRow(line: string): CodeRow {
   if (line.startsWith("+")) return CODE_ROW.ADDED;
@@ -317,23 +326,36 @@ export function ToolOutput({ block, errorText, markdown }: ToolOutputProps): Rea
   );
 }
 
+const COMMAND_RUNNING = "Running";
+
+const COPY_COMMAND = "command";
+
 export interface ToolTerminalProps extends Omit<ToolOutputProps, "markdown"> {
   input: ToolBlock;
+  running: boolean;
 }
 
-export function ToolTerminal({ input, block, errorText }: ToolTerminalProps): ReactNode {
+export function ToolTerminal({ input, block, errorText, running }: ToolTerminalProps): ReactNode {
   const printed = [block === undefined ? "" : readableBlock(block).text, errorText ?? ""].flatMap(
     (text) => (text.trimEnd() === "" ? [] : [text.trimEnd()]),
   );
 
   return (
-    <CodeCard
-      title={BLOCK_TITLE.TERMINAL}
-      titleIs={CODE_CARD_TITLE.WORDS}
-      code={[`${COMMAND_PROMPT}${input.text}`, ...printed].join("\n")}
-      copied={input.text === "" ? undefined : input.text}
+    <Terminal
+      output={[`${COMMAND_PROMPT}${input.text}`, ...printed].join("\n")}
+      isStreaming={running}
       data={{ "data-tool-terminal": "" }}
-      copy={copyThroughShell}
-    />
+    >
+      <TerminalHeader>
+        <TerminalTitle>{BLOCK_TITLE.TERMINAL}</TerminalTitle>
+        <TerminalStatus>{COMMAND_RUNNING}</TerminalStatus>
+        <TerminalActions>
+          {input.text === "" ? null : (
+            <TerminalCopyButton text={input.text} what={COPY_COMMAND} copy={copyThroughShell} />
+          )}
+        </TerminalActions>
+      </TerminalHeader>
+      <TerminalContent />
+    </Terminal>
   );
 }

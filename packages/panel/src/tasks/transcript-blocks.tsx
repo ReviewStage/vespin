@@ -1642,7 +1642,7 @@ export function TranscriptTool({
         {notRun !== undefined ? (
           <>
             {input.kind === TOOL_BLOCK.COMMAND ? (
-              <ToolTerminal input={input} block={undefined} errorText={undefined} />
+              <ToolTerminal input={input} block={undefined} errorText={undefined} running={false} />
             ) : (
               <ToolInput block={input} markdown={toolMarkdown} />
             )}
@@ -1650,13 +1650,19 @@ export function TranscriptTool({
           </>
         ) : input.kind === TOOL_BLOCK.COMMAND ? (
           cut === undefined ? (
-            <ToolTerminal input={input} block={output} errorText={errorText} />
+            <ToolTerminal
+              input={input}
+              block={output}
+              errorText={errorText}
+              running={unanswered && held?.waiting !== true}
+            />
           ) : (
             <CutWords cut={cut} waiting={CUT_PART_WORDS.OUTPUT}>
               <ToolTerminal
                 input={input}
                 block={{ kind: TOOL_BLOCK.TEXT, text: cutPartText(cut) }}
                 errorText={undefined}
+                running={false}
               />
             </CutWords>
           )
