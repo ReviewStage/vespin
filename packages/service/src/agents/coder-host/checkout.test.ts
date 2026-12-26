@@ -204,7 +204,7 @@ it.layer(getTestDB())("a coding agent's checkout", (it) => {
         const installation = installationOf(12);
         const { agent, target } = yield* openAgent(installation);
         const github = githubReaching([installation], undefined, {}, developerReach(false));
-        const sandbox = sandboxDouble(() => undefined);
+        const sandbox = sandboxDouble();
 
         yield* checkOut(target, agent, sandbox).pipe(Effect.provide(github.layer));
 
@@ -239,7 +239,7 @@ it.layer(getTestDB())("a coding agent's checkout", (it) => {
         const installation = installationOf(7);
         const { agent, target } = yield* openAgent(installation);
         const github = githubReaching([installation], undefined, {}, developerReach(false));
-        const sandbox = sandboxDouble(() => undefined);
+        const sandbox = sandboxDouble();
 
         yield* checkOutAndFinish(target, agent, sandbox).pipe(Effect.provide(github.layer));
 
@@ -263,7 +263,7 @@ it.layer(getTestDB())("a coding agent's checkout", (it) => {
         const { agent, target, workspaceId } = yield* openAgent(installation, openAccount);
         yield* askedBy(agent, workspaceId, yield* openGithubUser(), "1.000");
         const github = githubReaching([installation], undefined, {}, developerReach(true));
-        const sandbox = sandboxDouble(() => undefined);
+        const sandbox = sandboxDouble();
 
         yield* checkOutAndFinish(target, agent, sandbox).pipe(Effect.provide(github.layer));
 
@@ -293,7 +293,7 @@ it.layer(getTestDB())("a coding agent's checkout", (it) => {
           { originId, how: ORIGIN_LINK_HOW.INHERITED },
         ]);
         const github = githubReaching([installation], undefined, {}, developerReach(true));
-        const sandbox = sandboxDouble(() => undefined);
+        const sandbox = sandboxDouble();
 
         yield* checkOutAndFinish(target, agent, sandbox).pipe(Effect.provide(github.layer));
 

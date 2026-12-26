@@ -222,7 +222,6 @@ import { DESCRIPTION_EDIT_REFUSAL } from "./description-edit.js";
 import type { InboxSandboxDoor } from "./inbox-image.js";
 import { CREATE_MANAGER_REFUSAL, runCreateManager } from "./manager-create.js";
 import { NATIVE_SESSION_PREFIX } from "./native-runtime.js";
-import type { SummaryModelOf } from "./replay-summary.js";
 import { NativeAgentSessions, sessionsRouter } from "./runtime-sessions.js";
 import { CODER_TOOL_SET } from "./tool-set.js";
 
@@ -289,11 +288,8 @@ function sessionId(): string {
   return `${NATIVE_SESSION_PREFIX.claude_code}${String(minted).padStart(22, "0")}`;
 }
 
-function hostOf(summaryModel?: SummaryModelOf): AgentDoorSeams {
-  return {
-    writer: () => Effect.succeed(writer),
-    ...(summaryModel === undefined ? undefined : { summaryModel }),
-  };
+function hostOf(): AgentDoorSeams {
+  return { writer: () => Effect.succeed(writer) };
 }
 
 function admittedOf(agent: CallingAgent): AdmittedConversation {
@@ -410,14 +406,7 @@ async function claimed(
   };
 }
 
-async function fakeCoderSessions(
-  workspaceId: string,
-  branches: readonly string[] = [],
-  beforeGitHub?: () => Promise<void>,
-  cancelStatus = "accepted",
-  retiredFromStart = false,
-) {
-  let retired = retiredFromStart;
+async function fakeCoderSessions(workspaceId: string) {
   installations += 1;
 
   const installation: InstallationFixture = {
@@ -432,70 +421,40 @@ async function fakeCoderSessions(
   );
   const sent: SentCall[] = [];
 
-  const github = githubReaching([installation], undefined, undefined, async (request) => {
+  const github = githubReaching([installation], undefined, undefined, (request) => {
     const { pathname } = new URL(request.url);
     const ref = decodeURIComponent(pathname.slice(`/repos/${RELAY_FULL_NAME}/git/ref/`.length));
     const branch = ref.slice("heads/".length);
 
-    if (
-      pathname.startsWith(`/repos/${RELAY_FULL_NAME}/git/ref/heads%2F`) &&
-      (branch === DEFAULT_BRANCH || branches.includes(branch))
-    ) {
-      return Response.json({ object: { type: "commit", sha: BRANCH_COMMIT } });
-    }
-
-    if (beforeGitHub !== undefined) await beforeGitHub();
-
-    return undefined;
+    return pathname.startsWith(`/repos/${RELAY_FULL_NAME}/git/ref/heads%2F`) &&
+      branch === DEFAULT_BRANCH
+      ? Response.json({ object: { type: "commit", sha: BRANCH_COMMIT } })
+      : undefined;
   });
 
-  const harness = harnessRecording(sent, () => retired, cancelStatus);
-
-  return {
-    services: Layer.merge(harness, github.layer),
-    sent,
-    retire: () => {
-      retired = true;
-    },
-  };
+  return { services: Layer.merge(harnessRecording(sent), github.layer), sent };
 }
 
 const SESSIONS_PATH = "/sessions";
-const HEADER = { ACCOUNT: "account", CONVERSATION: "conversation", TURN: "turn" } as const;
 
 interface SentCall {
   readonly path: string;
-  readonly headers: Headers;
+  readonly account: string;
   readonly body: string;
 }
 
-function harnessRecording(
-  sent: SentCall[],
-  retired: () => boolean,
-  cancelStatus: string,
-): Layer.Layer<NativeAgentSessions> {
+function harnessRecording(sent: SentCall[]): Layer.Layer<NativeAgentSessions> {
   const recorded = (
     path: string,
     account: string,
-    message: SessionMessage | undefined,
     body: Pick<SessionMessage, "message"> | { readonly turnId: string },
-  ) =>
-    sent.push({
-      path,
-      headers: new Headers({
-        [HEADER.ACCOUNT]: account,
-        ...(message === undefined
-          ? undefined
-          : { [HEADER.CONVERSATION]: message.conversationId, [HEADER.TURN]: message.turn }),
-      }),
-      body: JSON.stringify(body),
-    });
+  ) => sent.push({ path, account, body: JSON.stringify(body) });
 
   const sessionsOf = (account: string): AgentSessions =>
     openedOnBoot({
       open: (message) =>
         Effect.promise(async () => {
-          recorded(SESSIONS_PATH, account, message, { message: message.message });
+          recorded(SESSIONS_PATH, account, { message: message.message });
           const session = sessionId();
           const target = { userId: account, conversationId: message.conversationId };
           await database.run(claimRuntimeSession(target, session, new Date(NOW)));
@@ -504,26 +463,19 @@ function harnessRecording(
         }),
       send: (session, message) =>
         Effect.sync(() => {
-          recorded(`${SESSIONS_PATH}/${session}`, account, message, { message: message.message });
+          recorded(`${SESSIONS_PATH}/${session}`, account, { message: message.message });
 
-          return retired()
-            ? ({ outcome: SESSION_SEND_OUTCOME.RETIRED } as const)
-            : ({
-                outcome: SESSION_SEND_OUTCOME.ACCEPTED,
-                sessionId: session,
-                deliveryId: "delivery-1",
-              } as const);
+          return {
+            outcome: SESSION_SEND_OUTCOME.ACCEPTED,
+            sessionId: session,
+            deliveryId: "delivery-1",
+          } as const;
         }),
       cancel: (session, turnId) =>
         Effect.sync(() => {
-          recorded(`${SESSIONS_PATH}/${session}/cancel`, account, undefined, { turnId });
+          recorded(`${SESSIONS_PATH}/${session}/cancel`, account, { turnId });
 
-          return {
-            outcome:
-              cancelStatus === SESSION_CANCEL_OUTCOME.NO_ACTIVE_TURN
-                ? SESSION_CANCEL_OUTCOME.NO_ACTIVE_TURN
-                : SESSION_CANCEL_OUTCOME.ACCEPTED,
-          };
+          return { outcome: SESSION_CANCEL_OUTCOME.ACCEPTED };
         }),
       reset: () => Effect.succeed({ outcome: SESSION_RESET_OUTCOME.RESET }),
     });
@@ -576,7 +528,6 @@ async function peerCaller(
   agent: CallingAgent,
   services: Awaited<ReturnType<typeof fakeCoderSessions>>["services"],
   catalog: Layer.Layer<ModelCatalog> = modelCatalogOf(CATALOG),
-  sentry: Layer.Layer<SentryApp> = SENTRY_CONFIGURED,
 ) {
   return (
     tool: ServedTool,
@@ -591,7 +542,7 @@ async function peerCaller(
             services,
             catalog,
             ANALYTICS.layer,
-            sentry,
+            SENTRY_CONFIGURED,
             UNREACHED,
             memorySandbox().layer,
           ),
@@ -1133,7 +1084,7 @@ test("a Manager on a turn a teammate opened acts as its own starter: the agent i
   });
 
   assert.equal((await storedStart(owner, started)).userId, owner);
-  assert.equal(agentSessions.sent.at(-1)?.headers.get(HEADER.ACCOUNT), owner);
+  assert.equal(agentSessions.sent.at(-1)?.account, owner);
 
   const kept = await call(
     AGENT_TOOL.SAVE_MEMORY,
@@ -4775,7 +4726,7 @@ test("list_automations, save_automation, and delete_automation keep the automati
   );
 
   assert.ok(Option.isSome(started) && started.value.userId === agents.caller.userId);
-  assert.equal(agentSessions.sent.at(-1)?.headers.get(HEADER.ACCOUNT), agents.caller.userId);
+  assert.equal(agentSessions.sent.at(-1)?.account, agents.caller.userId);
 
   assert.deepEqual((await stranger(AGENT_TOOL.LIST_AUTOMATIONS, {})).automations, []);
   assert.deepEqual(

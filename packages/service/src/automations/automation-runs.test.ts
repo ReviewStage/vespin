@@ -44,7 +44,7 @@ import {
 } from "@repo/database/testing";
 import { BOOT_PHASE } from "@repo/features/agent-boot";
 import { STARTING_GRACE_MILLIS } from "@repo/features/agent-status";
-import { AGENT_KIND, type AgentRunsOnRequest } from "@repo/features/agent-wire";
+import { AGENT_KIND } from "@repo/features/agent-wire";
 import {
   AUTOMATION_ACTION,
   AUTOMATION_DEFAULT_GUARDS,
@@ -55,11 +55,9 @@ import {
   AUTOMATION_TARGET,
   AUTOMATION_TRIGGER,
   type AutomationGuards,
-  type AutomationTrigger,
   GITHUB_TRIGGER_EVENT,
 } from "@repo/features/automation-wire";
 import { GITHUB_ACCESS } from "@repo/features/github-repositories-wire";
-import type { IntegrationProvider } from "@repo/features/integration-wire";
 import { AGENT_DEFAULT_CHOICE, MODEL_PROVIDER } from "@repo/features/models-wire";
 import { memorySandbox } from "@repo/sandbox/testing";
 import { TURN_STATUS } from "@repo/wire";
@@ -180,22 +178,14 @@ const services = Layer.mergeAll(
 );
 
 const openAutomation = (
-  options: {
-    readonly repository?: string | null;
-    readonly guards?: AutomationGuards;
-    readonly archiveSuccessful?: boolean;
-    readonly disabledServers?: readonly IntegrationProvider[];
-    readonly prompt?: string;
-    readonly trigger?: AutomationTrigger;
-    readonly runsOn?: AgentRunsOnRequest;
-  } = {},
+  options: { readonly guards?: AutomationGuards; readonly archiveSuccessful?: boolean } = {},
 ) =>
   Effect.gen(function* () {
     const owner = yield* openGithubUser();
 
     const task = yield* startTask(owner, {
       name: "Flaky tests",
-      repository: options.repository === undefined ? `${RELAY.owner}/${RELAY.name}` : null,
+      repository: `${RELAY.owner}/${RELAY.name}`,
     });
 
     yield* connectAgentApiKeys(owner);
@@ -209,24 +199,20 @@ const openAutomation = (
       organizationId: task.workspaceId,
       repositories: task.repository === null ? [] : [task.repository],
       name: "Flaky-test sweep",
-      trigger: options.trigger ?? {
+      trigger: {
         kind: AUTOMATION_TRIGGER.SCHEDULE,
         cron: "0 9 * * 1-5",
         timezone: "UTC",
       },
       action: {
         kind: AUTOMATION_ACTION.AGENT,
-        prompt: options.prompt ?? PROMPT,
+        prompt: PROMPT,
         choice: { model: SOL, effort: "low" },
-        ...(options.disabledServers === undefined
-          ? undefined
-          : { disabledServers: options.disabledServers }),
       },
       guards: options.guards ?? AUTOMATION_DEFAULT_GUARDS,
       nextRunAt: new Date(now - 60_000),
       webhookSecretHash: null,
       archiveSuccessful: options.archiveSuccessful ?? false,
-      ...(options.runsOn === undefined ? undefined : { runsOn: options.runsOn }),
     });
 
     return { owner, automation: Option.getOrThrow(made), now, workspaceId: task.workspaceId };

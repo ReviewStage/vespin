@@ -105,11 +105,7 @@ import {
 } from "./member-answer.js";
 import { confirmedSetupWrite } from "./setup-confirms.js";
 
-export type InboxTitleModelOf = () => Effect.Effect<
-  LanguageModel | undefined,
-  never,
-  HostedEnvironment
->;
+type InboxTitleModelOf = () => Effect.Effect<LanguageModel | undefined, never, HostedEnvironment>;
 
 export type InboxProcedureSeams = AccountResolving & {
   readonly titleModel?: InboxTitleModelOf | undefined;
