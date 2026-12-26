@@ -3,18 +3,7 @@ tags: [settings, ipad]
 env:
   FLOATING_TABS: ${FLOATING_TABS || 'false'}
 ---
-- launchApp:
-    clearState: true
-    arguments:
-      fixture: inbox
-- extendedWaitUntil:
-    visible: "Chief of Staff|Weekly digest email"
-    timeout: 30000
-- runFlow:
-    file: subflows/switcher.yaml
-- runFlow:
-    file: subflows/account-settings.yaml
-- waitForAnimationToEnd
+- runFlow: subflows/open-settings.yaml
 - scrollUntilVisible:
     element: "Skills"
     centerElement: true

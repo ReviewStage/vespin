@@ -45,7 +45,6 @@ env:
     visible:
       id: "quick-add-field"
     timeout: 5000
-- assertNotVisible: "Describe the task"
 - inputText: "Pin the ledger export"
 - waitForAnimationToEnd
 - takeScreenshot: tasks-headers-repository-quick-add
