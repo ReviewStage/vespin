@@ -17,6 +17,8 @@ const PARTS =
 
 const BESIDE_PUNCTUATION = /(?<=[!-/:-@[-`{-~])(?=.)|(?<=.)(?=[!-/:-@[-`{-~])/gu;
 
+const PAST_DASHES = /(?<=[^-])/u;
+
 const ASCII = /^[!-~]+$/u;
 
 function keptWhole(part: string): string {
@@ -25,7 +27,7 @@ function keptWhole(part: string): string {
 
 function drawnPart(part: string): string {
   return part.length > LONGEST_PART && ASCII.test(part)
-    ? [...part].join(MAY_BREAK)
+    ? part.split(PAST_DASHES).map(keptWhole).join(MAY_BREAK)
     : keptWhole(part);
 }
 
