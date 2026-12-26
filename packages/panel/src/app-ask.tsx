@@ -8,9 +8,6 @@ import {
   DIALOG_ROLE,
   DIALOG_SIZE,
   Dialog,
-  GAP,
-  Inline,
-  LAYOUT_ELEMENT,
 } from "@repo/ui";
 import { useRef, useState } from "react";
 import { AskMachine } from "./ask-machine.js";
@@ -68,10 +65,10 @@ export function AppAsk({
       role={DIALOG_ROLE.ALERT_DIALOG}
       size={DIALOG_SIZE.WIDE}
       title={
-        <Inline as={LAYOUT_ELEMENT.SPAN} gap={GAP.CONTROL} wrap={false}>
+        <span className="flex min-w-0 items-center gap-control-gap">
           <AppIcon src={app.iconSrc} size={APP_ICON_SIZE.LEAD} />
           <span>Let agents use {app.name}?</span>
-        </Inline>
+        </span>
       }
       subtitle={
         machine === undefined ? undefined : (
