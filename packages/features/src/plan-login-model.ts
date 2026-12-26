@@ -1,5 +1,9 @@
 import { PLAN_LOGIN_WORDS } from "./agent-credentials-model.js";
-import { AGENT_CALL_FAILURE, type AgentCallFailure } from "./agent-view.js";
+import {
+  AGENT_CALL_FAILURE,
+  type AgentCallFailure,
+  type PlanLoginStartParams,
+} from "./agent-view.js";
 import {
   PLAN_LOGIN,
   type PlanLoginFailure,
@@ -57,13 +61,20 @@ interface Unanswered {
 
 type PollAnswer = Pick<PlanLoginPollAnswer, "outcome" | "loginUrl" | "message"> | Unanswered;
 
-type LoginId = Pick<PlanLoginStartAnswer, "loginId">;
+type PlanLoginRequest = Omit<PlanLoginStartParams, "provider">;
 
-export interface PlanLoginPorts<Request> {
+interface OfProvider {
   readonly provider: PlanLoginProvider;
-  readonly start: (request: Request) => Promise<PlanLoginStartAnswer | Unanswered>;
+}
+
+type LoginId = Pick<PlanLoginStartAnswer, "loginId"> & OfProvider;
+
+export interface PlanLoginPorts {
+  readonly provider: PlanLoginProvider;
+  readonly start: (request: PlanLoginStartParams) => Promise<PlanLoginStartAnswer | Unanswered>;
   readonly wait: (
-    login: Pick<PlanLoginStartAnswer, "loginId" | "intervalSeconds"> & {
+    login: LoginId & {
+      readonly intervalSeconds: number;
       readonly since: PendingOutcome;
     },
   ) => Promise<PollAnswer>;
@@ -72,8 +83,8 @@ export interface PlanLoginPorts<Request> {
   readonly shown: (standing: PlanLoginStanding) => void;
 }
 
-export interface PlanLoginModel<Request> {
-  readonly start: (request: Request, connected: () => void) => void;
+export interface PlanLoginModel {
+  readonly start: (request: PlanLoginRequest, connected: () => void) => void;
   readonly send: (code: string) => void;
   readonly stop: () => void;
 }
@@ -85,14 +96,14 @@ interface HeldLogin {
   readonly loginUrl: string | undefined;
 }
 
-export function planLoginModel<Request>({
+export function planLoginModel({
   provider,
   start,
   wait,
   code,
   cancel,
   shown,
-}: PlanLoginPorts<Request>): PlanLoginModel<Request> {
+}: PlanLoginPorts): PlanLoginModel {
   const words = PLAN_LOGIN_WORDS[provider];
   let asks = 0;
   let sending = false;
@@ -104,7 +115,7 @@ export function planLoginModel<Request>({
     const left = held;
     held = undefined;
 
-    if (left !== undefined) cancel({ loginId: left.login.loginId });
+    if (left !== undefined) cancel({ provider, loginId: left.login.loginId });
   };
 
   const failed = (said: string, reason: PlanLoginFailureReason) =>
@@ -120,7 +131,10 @@ export function planLoginModel<Request>({
     asks += 1;
     const mine = asks;
     const { loginId, intervalSeconds } = login;
-    const answer = await wait({ loginId, intervalSeconds, since: outcome }).catch(() => UNANSWERED);
+
+    const answer = await wait({ provider, loginId, intervalSeconds, since: outcome }).catch(
+      () => UNANSWERED,
+    );
 
     if (mine === asks) moved(answer);
   };
@@ -157,14 +171,14 @@ export function planLoginModel<Request>({
     if (outcome !== PLAN_LOGIN.AWAITING_CODE) void waitOn(held);
   };
 
-  const begin = async (request: Request, connected: () => void) => {
+  const begin = async (request: PlanLoginRequest, connected: () => void) => {
     stop();
     const mine = asks;
     shown(PLAN_LOGIN_STARTING);
-    const answer = await start(request).catch(() => UNANSWERED);
+    const answer = await start({ ...request, provider }).catch(() => UNANSWERED);
 
     if (mine !== asks) {
-      if (!("failure" in answer)) cancel({ loginId: answer.loginId });
+      if (!("failure" in answer)) cancel({ provider, loginId: answer.loginId });
 
       return;
     }
@@ -194,7 +208,7 @@ export function planLoginModel<Request>({
     const { loginId } = held.login;
     sending = true;
     show(held);
-    const answer = await code({ loginId, code: pasted }).catch(() => UNANSWERED);
+    const answer = await code({ provider, loginId, code: pasted }).catch(() => UNANSWERED);
 
     if (mine !== asks) return;
     sending = false;

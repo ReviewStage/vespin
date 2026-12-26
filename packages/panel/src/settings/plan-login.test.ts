@@ -22,32 +22,23 @@ const PROVIDERS = [
   {
     provider: PROVIDER_KEY_PROVIDER.GOOGLE,
     link: "Sign in with Google",
-    start: ACT_KIND.GEMINI_PLAN_START,
-    code: ACT_KIND.GEMINI_PLAN_CODE,
-    wait: ACT_KIND.GEMINI_PLAN_WAIT,
   },
   {
     provider: PROVIDER_KEY_PROVIDER.ANTHROPIC,
     link: "Sign in with Claude",
-    start: ACT_KIND.CLAUDE_PLAN_START,
-    code: ACT_KIND.CLAUDE_PLAN_CODE,
-    wait: ACT_KIND.CLAUDE_PLAN_WAIT,
   },
 ] as const;
 
-let sent: AnyAct["kind"][] = [];
+let sent: AnyAct[] = [];
 let root: Root;
 
 function answered(kind: AnyAct["kind"], code: PlanLoginPollAnswerView): FakeActAnswer {
   switch (kind) {
-    case ACT_KIND.GEMINI_PLAN_START:
-    case ACT_KIND.CLAUDE_PLAN_START:
+    case ACT_KIND.PLAN_LOGIN_START:
       return { status: FAKE_ANSWER.DONE, value: { ...LOGIN, loginUrl: LOGIN_URL } };
-    case ACT_KIND.GEMINI_PLAN_CODE:
-    case ACT_KIND.CLAUDE_PLAN_CODE:
+    case ACT_KIND.PLAN_LOGIN_CODE:
       return { status: FAKE_ANSWER.DONE, value: code };
-    case ACT_KIND.GEMINI_PLAN_WAIT:
-    case ACT_KIND.CLAUDE_PLAN_WAIT:
+    case ACT_KIND.PLAN_LOGIN_WAIT:
       return { status: FAKE_ANSWER.DONE, value: { outcome: PLAN_LOGIN.CONNECTED } };
     default:
       return { status: FAKE_ANSWER.UNKNOWN_ACT };
@@ -78,7 +69,7 @@ afterEach(() => {
   document.body.innerHTML = "";
 });
 
-describe.each(PROVIDERS)("$provider", ({ provider, link, ...acts }) => {
+describe.each(PROVIDERS)("$provider", ({ provider, link }) => {
   test.each([
     { code: { outcome: PLAN_LOGIN.CONNECTED }, waited: false },
     { code: { outcome: PLAN_LOGIN.SIGNING_IN }, waited: true },
@@ -88,10 +79,10 @@ describe.each(PROVIDERS)("$provider", ({ provider, link, ...acts }) => {
     async ({ code, waited }) => {
       const done = vi.fn();
       fakeActs({
-        act: ({ kind }) => {
-          sent.push(kind);
+        act: (request) => {
+          sent.push(request);
 
-          return Promise.resolve(answered(kind, code));
+          return Promise.resolve(answered(request.kind, code));
         },
       });
       act(() =>
@@ -107,7 +98,7 @@ describe.each(PROVIDERS)("$provider", ({ provider, link, ...acts }) => {
       );
 
       const field = await codeField();
-      expect(sent).toEqual([acts.start]);
+      expect(sent.map(({ kind }) => kind)).toEqual([ACT_KIND.PLAN_LOGIN_START]);
       expect(document.querySelector(`a[href="${LOGIN_URL}"]`)?.textContent).toBe(link);
 
       act(() => {
@@ -120,7 +111,13 @@ describe.each(PROVIDERS)("$provider", ({ provider, link, ...acts }) => {
       act(() => field.form?.requestSubmit());
       await act(() => vi.waitFor(() => expect(done).toHaveBeenCalled()));
 
-      expect(sent).toEqual([acts.start, acts.code, ...(waited ? [acts.wait] : [])]);
+      expect(sent.map(({ kind }) => kind)).toEqual([
+        ACT_KIND.PLAN_LOGIN_START,
+        ACT_KIND.PLAN_LOGIN_CODE,
+        ...(waited ? [ACT_KIND.PLAN_LOGIN_WAIT] : []),
+      ]);
+
+      for (const { payload } of sent) expect(payload).toMatchObject({ provider });
     },
   );
 });

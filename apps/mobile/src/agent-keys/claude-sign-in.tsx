@@ -61,10 +61,10 @@ function useClaudeLogin(onConnected: () => void): ClaudeLogin {
     () =>
       planLoginModel({
         provider: PROVIDER,
-        start: acts[ACT_KIND.CLAUDE_PLAN_START],
-        wait: acts[ACT_KIND.CLAUDE_PLAN_WAIT],
-        code: acts[ACT_KIND.CLAUDE_PLAN_CODE],
-        cancel: (login) => void acts[ACT_KIND.CLAUDE_PLAN_CANCEL](login).catch(() => {}),
+        start: acts[ACT_KIND.PLAN_LOGIN_START],
+        wait: acts[ACT_KIND.PLAN_LOGIN_WAIT],
+        code: acts[ACT_KIND.PLAN_LOGIN_CODE],
+        cancel: (login) => void acts[ACT_KIND.PLAN_LOGIN_CANCEL](login).catch(() => {}),
         shown: setStanding,
       }),
     [acts],

@@ -5,12 +5,8 @@ import type {
   GitHubTokenAnswerView,
   GitHubTokenSaveParams,
   MemorySaveParams,
-  PlanLoginCodeParams,
-  PlanLoginParams,
   PlanLoginPollAnswerView,
   PlanLoginStartAnswerView,
-  PlanLoginStartParams,
-  PlanLoginWaitParams,
   ProviderKeyRemoveParams,
   ProviderKeySaveParams,
   ProviderKeysAnswerView,
@@ -30,7 +26,12 @@ import type { LIVE_READ } from "@repo/features/live-wire";
 import { MACHINE_ASKS_READ } from "@repo/features/machine-ask-live";
 import { MACHINES_READ } from "@repo/features/machine-live";
 import { WORKSPACE_MEMORIES_READ } from "@repo/features/memory-live";
-import { CHATGPT_DEVICE_LOGIN, type ProviderKeysAnswer } from "@repo/features/provider-key-wire";
+import {
+  CHATGPT_DEVICE_LOGIN,
+  type PlanLoginProvider,
+  PROVIDER_KEY_PROVIDER,
+  type ProviderKeysAnswer,
+} from "@repo/features/provider-key-wire";
 import { VIEW_CHOICES_READ } from "@repo/features/view-choice-live";
 import {
   declaredWrite,
@@ -663,41 +664,20 @@ function actsOf(
     return workspaceId === undefined ? Effect.succeed(answer) : deviceAnswered(workspaceId, answer);
   };
 
-  const planLogin = (calls: PlanLoginCalls) => ({
-    start: (start: PlanLoginStartParams) =>
-      Effect.tap(asked(calls.start(start)), (answer) => loginStarted(answer, start.workspaceId)),
-    wait: ({ loginId, intervalSeconds, since }: PlanLoginWaitParams) => {
-      const interval = Duration.seconds(intervalSeconds);
-      const poll = Effect.suspend(() => asked(calls.poll({ loginId })));
-      const drawn: PlanLoginPollAnswerView = { outcome: since };
-
-      return Effect.andThen(
-        Effect.sleep(interval),
-        Effect.repeat(poll, {
-          schedule: Schedule.spaced(interval),
-          until: (answer) => planLoginMoved(drawn, answer),
-        }),
-      ).pipe(Effect.flatMap((answer) => loginAnswered(loginId, answer)));
+  const planLogins: Record<PlanLoginProvider, PlanLoginCalls> = {
+    [PROVIDER_KEY_PROVIDER.ANTHROPIC]: {
+      start: (start) => client.startClaudePlanLogin(start),
+      poll: (login) => client.pollClaudePlanLogin(login),
+      code: (code) => client.sendClaudePlanLoginCode(code),
+      cancel: (login) => client.cancelClaudePlanLogin(login),
     },
-    code: (code: PlanLoginCodeParams) =>
-      Effect.flatMap(asked(calls.code(code)), (answer) => loginAnswered(code.loginId, answer)),
-    cancel: (login: PlanLoginParams) =>
-      Effect.flatMap(asked(calls.cancel(login)), (answer) => loginAnswered(login.loginId, answer)),
-  });
-
-  const geminiPlan = planLogin({
-    start: (start) => client.startGeminiPlanLogin(start),
-    poll: (login) => client.pollGeminiPlanLogin(login),
-    code: (code) => client.sendGeminiPlanLoginCode(code),
-    cancel: (login) => client.cancelGeminiPlanLogin(login),
-  });
-
-  const claudePlan = planLogin({
-    start: (start) => client.startClaudePlanLogin(start),
-    poll: (login) => client.pollClaudePlanLogin(login),
-    code: (code) => client.sendClaudePlanLoginCode(code),
-    cancel: (login) => client.cancelClaudePlanLogin(login),
-  });
+    [PROVIDER_KEY_PROVIDER.GOOGLE]: {
+      start: (start) => client.startGeminiPlanLogin(start),
+      poll: (login) => client.pollGeminiPlanLogin(login),
+      code: (code) => client.sendGeminiPlanLoginCode(code),
+      cancel: (login) => client.cancelGeminiPlanLogin(login),
+    },
+  };
 
   const spendResetCredit = client.useResetCredit.bind(client);
 
@@ -759,14 +739,31 @@ function actsOf(
       Effect.flatMap(asked(client.cancelChatGptDeviceLogin(login)), (answer) =>
         loginAnswered(login.loginId, answer),
       ),
-    GEMINI_PLAN_START: geminiPlan.start,
-    GEMINI_PLAN_WAIT: geminiPlan.wait,
-    GEMINI_PLAN_CODE: geminiPlan.code,
-    GEMINI_PLAN_CANCEL: geminiPlan.cancel,
-    CLAUDE_PLAN_START: claudePlan.start,
-    CLAUDE_PLAN_WAIT: claudePlan.wait,
-    CLAUDE_PLAN_CODE: claudePlan.code,
-    CLAUDE_PLAN_CANCEL: claudePlan.cancel,
+    PLAN_LOGIN_START: ({ provider, ...start }) =>
+      Effect.tap(asked(planLogins[provider].start(start)), (answer) =>
+        loginStarted(answer, start.workspaceId),
+      ),
+    PLAN_LOGIN_WAIT: ({ provider, loginId, intervalSeconds, since }) => {
+      const interval = Duration.seconds(intervalSeconds);
+      const poll = Effect.suspend(() => asked(planLogins[provider].poll({ loginId })));
+      const drawn: PlanLoginPollAnswerView = { outcome: since };
+
+      return Effect.andThen(
+        Effect.sleep(interval),
+        Effect.repeat(poll, {
+          schedule: Schedule.spaced(interval),
+          until: (answer) => planLoginMoved(drawn, answer),
+        }),
+      ).pipe(Effect.flatMap((answer) => loginAnswered(loginId, answer)));
+    },
+    PLAN_LOGIN_CODE: ({ provider, ...code }) =>
+      Effect.flatMap(asked(planLogins[provider].code(code)), (answer) =>
+        loginAnswered(code.loginId, answer),
+      ),
+    PLAN_LOGIN_CANCEL: ({ provider, ...login }) =>
+      Effect.flatMap(asked(planLogins[provider].cancel(login)), (answer) =>
+        loginAnswered(login.loginId, answer),
+      ),
     GITHUB_TOKEN_SAVE: instantly(
       githubTokenSaved(tokenSave, dependencies.kernel),
       SIGNED_OUT_SINCE,

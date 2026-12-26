@@ -159,6 +159,29 @@ it.layer(getTestDB())("a Claude plan's login through claude setup-token", (it) =
       }),
   );
 
+  it.effect("a sign-in lands where it was asked: beside the plans kept, or in the one named", () =>
+    Effect.gen(function* () {
+      const { owner, workspace, ask } = yield* openClaude(PRINTED.TOKEN);
+
+      const connect = (landing: { readonly add?: boolean; readonly subscriptionId?: string }) =>
+        Effect.gen(function* () {
+          const loginId = String((yield* ask(owner, PATH.START, landing)).body.loginId);
+          yield* ask(owner, PATH.CODE, { loginId, code: CODE });
+
+          return yield* listProviderKeyRows(owner, workspace, PROVIDER_KEY_KIND.CLAUDE_SETUP_TOKEN);
+        });
+
+      yield* connect({ add: true });
+      const [first, second] = yield* connect({ add: true });
+      assert.ok(first !== undefined && second !== undefined);
+
+      const after = yield* connect({ subscriptionId: second.id });
+      expect(after.map((row) => row.id)).toEqual([first.id, second.id]);
+      expect(after[0]?.sealedKey).toBe(first.sealedKey);
+      expect(after[1]?.sealedKey).not.toBe(second.sealedKey);
+    }),
+  );
+
   it.effect("a code Anthropic refuses fails the login though claude keeps running", () =>
     Effect.gen(function* () {
       const { owner, workspace, sandbox, ask } = yield* openClaude(PRINTED.REFUSED);

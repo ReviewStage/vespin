@@ -113,6 +113,12 @@ const ORIGIN = "https://app.test";
 
 const PAIRING_CODE = "BCDFGHJK";
 
+const PLAN_LOGIN_LINKS = [
+  "https://accounts.google.com/o/oauth2/auth?state=isolation",
+  "https://claude.ai/oauth/authorize?state=isolation",
+  "",
+].join("\n");
+
 const SHORTEST_HOLD = Duration.seconds(20);
 
 export interface StoredRow {
@@ -378,7 +384,11 @@ export const isolationServicesOf = (held: { readonly now: boolean }) =>
   Effect.gen(function* () {
     const { installations } = yield* IsolationTenants;
     const clock = yield* Clock.Clock;
-    const sandbox = memorySandbox();
+
+    const sandbox = memorySandbox({
+      run: () => ({ exitCode: 0, stdout: PLAN_LOGIN_LINKS, stderr: "" }),
+    });
+
     const sessions = fakeAgentSessions();
 
     return Layer.mergeAll(

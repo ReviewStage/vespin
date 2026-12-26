@@ -72,6 +72,7 @@ import {
   chatGptDeviceStartRequestSchema,
   modelApiProviderSchema,
   PLAN_LOGIN,
+  PLAN_LOGIN_PROVIDERS,
   PROVIDER_KEY_PROVIDER,
   planLoginCodeRequestSchema,
   planLoginRequestSchema,
@@ -459,20 +460,24 @@ export type PlanLoginStartAnswerView = typeof planLoginStartAnswerViewSchema.Typ
 
 const inWorkspace = EffectSchema.fieldsAssign({ workspaceId: workspaceIdSchema });
 
-export const planLoginStartParamsSchema = inWorkspace(planLoginStartRequestSchema);
+const ofPlanProvider = EffectSchema.fieldsAssign({
+  provider: EffectSchema.Literals(PLAN_LOGIN_PROVIDERS),
+});
+
+export const planLoginStartParamsSchema = ofPlanProvider(inWorkspace(planLoginStartRequestSchema));
 
 export type PlanLoginStartParams = typeof planLoginStartParamsSchema.Type;
 
-export const planLoginParamsSchema = planLoginRequestSchema;
+export const planLoginParamsSchema = ofPlanProvider(planLoginRequestSchema);
 
 export type PlanLoginParams = typeof planLoginParamsSchema.Type;
 
-export const planLoginCodeParamsSchema = planLoginCodeRequestSchema;
+export const planLoginCodeParamsSchema = ofPlanProvider(planLoginCodeRequestSchema);
 
 export type PlanLoginCodeParams = typeof planLoginCodeParamsSchema.Type;
 
 export const planLoginWaitParamsSchema = EffectSchema.Struct({
-  ...planLoginRequestSchema.fields,
+  ...planLoginParamsSchema.fields,
   intervalSeconds: EffectSchema.Int.check(
     EffectSchema.isGreaterThan(0),
     EffectSchema.isLessThanOrEqualTo(CHATGPT_DEVICE_INTERVAL_MAX_SECONDS),
@@ -483,8 +488,6 @@ export const planLoginWaitParamsSchema = EffectSchema.Struct({
     PLAN_LOGIN.SIGNING_IN,
   ]),
 });
-
-export type PlanLoginWaitParams = typeof planLoginWaitParamsSchema.Type;
 
 export const planLoginPollAnswerViewSchema = answerView(accountContract.pollGeminiPlanLogin);
 

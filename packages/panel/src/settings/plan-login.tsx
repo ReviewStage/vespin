@@ -38,21 +38,9 @@ import { refusalCause, refusedShown } from "../failure-report.js";
 import { useOpenLink } from "../tasks/use-open-link.js";
 import { useKeysWorkspace } from "./keys-workspace.js";
 
-const PLAN_LOGIN = {
-  [PROVIDER_KEY_PROVIDER.ANTHROPIC]: {
-    credentialKind: CREDENTIAL_SAVE_KIND.SETUP_TOKEN,
-    start: ACT_KIND.CLAUDE_PLAN_START,
-    wait: ACT_KIND.CLAUDE_PLAN_WAIT,
-    code: ACT_KIND.CLAUDE_PLAN_CODE,
-    cancel: ACT_KIND.CLAUDE_PLAN_CANCEL,
-  },
-  [PROVIDER_KEY_PROVIDER.GOOGLE]: {
-    credentialKind: CREDENTIAL_SAVE_KIND.GEMINI_PLAN,
-    start: ACT_KIND.GEMINI_PLAN_START,
-    wait: ACT_KIND.GEMINI_PLAN_WAIT,
-    code: ACT_KIND.GEMINI_PLAN_CODE,
-    cancel: ACT_KIND.GEMINI_PLAN_CANCEL,
-  },
+const CREDENTIAL_KIND = {
+  [PROVIDER_KEY_PROVIDER.ANTHROPIC]: CREDENTIAL_SAVE_KIND.SETUP_TOKEN,
+  [PROVIDER_KEY_PROVIDER.GOOGLE]: CREDENTIAL_SAVE_KIND.GEMINI_PLAN,
 } as const;
 
 interface UsePlanLoginResult {
@@ -66,11 +54,10 @@ function usePlanLogin(
   landing: PlanLoginStartRequest,
   onConnected: () => void,
 ): UsePlanLoginResult {
-  const acts = PLAN_LOGIN[provider];
-  const { mutateAsync: sendStart } = useMutation(actMutation(acts.start));
-  const { mutateAsync: sendWait } = useMutation(actMutation(acts.wait));
-  const { mutateAsync: sendCode } = useMutation(actMutation(acts.code));
-  const { mutate: sendCancel } = useMutation(actMutation(acts.cancel));
+  const { mutateAsync: sendStart } = useMutation(actMutation(ACT_KIND.PLAN_LOGIN_START));
+  const { mutateAsync: sendWait } = useMutation(actMutation(ACT_KIND.PLAN_LOGIN_WAIT));
+  const { mutateAsync: sendCode } = useMutation(actMutation(ACT_KIND.PLAN_LOGIN_CODE));
+  const { mutate: sendCancel } = useMutation(actMutation(ACT_KIND.PLAN_LOGIN_CANCEL));
   const workspaceId = useKeysWorkspace();
   const [standing, setStanding] = useState(PLAN_LOGIN_STARTING);
   const connected = useRef(onConnected);
@@ -107,7 +94,7 @@ function failureShown(provider: PlanLoginProvider, words: string, reason: string
     FAILURE_SURFACE.AGENT_KEY_SAVE,
     {
       provider,
-      credentialKind: PLAN_LOGIN[provider].credentialKind,
+      credentialKind: CREDENTIAL_KIND[provider],
       rejectionStage: KEY_REJECTION_STAGE.SERVER,
       rejectionReason: reason,
     },

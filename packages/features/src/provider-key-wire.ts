@@ -446,9 +446,12 @@ export function signsInWithCode(kind: ProviderKeyKind): kind is PlanLoginKind {
   return PLAN_LOGIN_KINDS.some((signsIn) => signsIn === kind);
 }
 
-export type PlanLoginProvider =
-  | typeof PROVIDER_KEY_PROVIDER.ANTHROPIC
-  | typeof PROVIDER_KEY_PROVIDER.GOOGLE;
+export const PLAN_LOGIN_PROVIDERS = [
+  PROVIDER_KEY_PROVIDER.ANTHROPIC,
+  PROVIDER_KEY_PROVIDER.GOOGLE,
+] as const;
+
+export type PlanLoginProvider = (typeof PLAN_LOGIN_PROVIDERS)[number];
 
 const PLAN_LOGIN_NAME = {
   [PROVIDER_KEY_PROVIDER.ANTHROPIC]: "Claude",

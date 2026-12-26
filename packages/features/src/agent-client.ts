@@ -733,7 +733,7 @@ export class HostedAgentClient {
   }
 
   startGeminiPlanLogin(
-    params: PlanLoginStartParams,
+    params: Omit<PlanLoginStartParams, "provider">,
   ): Effect.Effect<PlanLoginStartAnswerView, never, HttpClient.HttpClient> {
     return admittedCall(planLoginStartRequestSchema, params, (admitted) =>
       hostedCall(this.#hosted.account.startGeminiPlanLogin, admitted, {
@@ -743,7 +743,7 @@ export class HostedAgentClient {
   }
 
   pollGeminiPlanLogin(
-    params: PlanLoginParams,
+    params: Omit<PlanLoginParams, "provider">,
   ): Effect.Effect<PlanLoginPollAnswerView, never, HttpClient.HttpClient> {
     return admittedCall(planLoginRequestSchema, params, (admitted) =>
       hostedCall(this.#hosted.account.pollGeminiPlanLogin, admitted),
@@ -751,7 +751,7 @@ export class HostedAgentClient {
   }
 
   sendGeminiPlanLoginCode(
-    params: PlanLoginCodeParams,
+    params: Omit<PlanLoginCodeParams, "provider">,
   ): Effect.Effect<PlanLoginPollAnswerView, never, HttpClient.HttpClient> {
     return admittedCall(planLoginCodeRequestSchema, params, (admitted) =>
       hostedCall(this.#hosted.account.sendGeminiPlanLoginCode, admitted, {
@@ -761,7 +761,7 @@ export class HostedAgentClient {
   }
 
   cancelGeminiPlanLogin(
-    params: PlanLoginParams,
+    params: Omit<PlanLoginParams, "provider">,
   ): Effect.Effect<PlanLoginPollAnswerView, never, HttpClient.HttpClient> {
     return admittedCall(planLoginRequestSchema, params, (admitted) =>
       hostedCall(this.#hosted.account.cancelGeminiPlanLogin, admitted),
@@ -769,7 +769,7 @@ export class HostedAgentClient {
   }
 
   startClaudePlanLogin(
-    params: PlanLoginStartParams,
+    params: Omit<PlanLoginStartParams, "provider">,
   ): Effect.Effect<PlanLoginStartAnswerView, never, HttpClient.HttpClient> {
     return admittedCall(planLoginStartRequestSchema, params, (admitted) =>
       hostedCall(this.#hosted.account.startClaudePlanLogin, admitted, {
@@ -779,7 +779,7 @@ export class HostedAgentClient {
   }
 
   pollClaudePlanLogin(
-    params: PlanLoginParams,
+    params: Omit<PlanLoginParams, "provider">,
   ): Effect.Effect<PlanLoginPollAnswerView, never, HttpClient.HttpClient> {
     return admittedCall(planLoginRequestSchema, params, (admitted) =>
       hostedCall(this.#hosted.account.pollClaudePlanLogin, admitted),
@@ -787,7 +787,7 @@ export class HostedAgentClient {
   }
 
   sendClaudePlanLoginCode(
-    params: PlanLoginCodeParams,
+    params: Omit<PlanLoginCodeParams, "provider">,
   ): Effect.Effect<PlanLoginPollAnswerView, never, HttpClient.HttpClient> {
     return admittedCall(planLoginCodeRequestSchema, params, (admitted) =>
       hostedCall(this.#hosted.account.sendClaudePlanLoginCode, admitted, {
@@ -797,7 +797,7 @@ export class HostedAgentClient {
   }
 
   cancelClaudePlanLogin(
-    params: PlanLoginParams,
+    params: Omit<PlanLoginParams, "provider">,
   ): Effect.Effect<PlanLoginPollAnswerView, never, HttpClient.HttpClient> {
     return admittedCall(planLoginRequestSchema, params, (admitted) =>
       hostedCall(this.#hosted.account.cancelClaudePlanLogin, admitted),

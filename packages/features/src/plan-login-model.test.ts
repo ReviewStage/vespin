@@ -11,8 +11,6 @@ import {
   PROVIDER_KEY_PROVIDER,
 } from "./provider-key-wire.js";
 
-type Ports = PlanLoginPorts<string>;
-
 const NEVER = new Promise<never>(() => {});
 
 const LOGIN_URL = "https://example.com/oauth/authorize";
@@ -21,14 +19,14 @@ function loginOf(loginId: string): PlanLoginStartAnswer {
   return { loginId, intervalSeconds: 3, expiresAt: 1, loginUrl: LOGIN_URL };
 }
 
-function drive(ports: Partial<Ports>) {
+function drive(ports: Partial<PlanLoginPorts>) {
   const canceled: string[] = [];
   const standings: PlanLoginStanding[] = [];
   let connections = 0;
 
-  const model = planLoginModel<string>({
+  const model = planLoginModel({
     provider: PROVIDER_KEY_PROVIDER.ANTHROPIC,
-    start: async (id) => loginOf(id),
+    start: async ({ workspaceId }) => loginOf(workspaceId),
     wait: () => NEVER,
     code: async () => ({ outcome: PLAN_LOGIN.CONNECTED }),
     cancel: ({ loginId }) => canceled.push(loginId),
@@ -38,7 +36,7 @@ function drive(ports: Partial<Ports>) {
 
   return {
     start: (id: string) =>
-      model.start(id, () => {
+      model.start({ workspaceId: id }, () => {
         connections += 1;
       }),
     send: model.send,
@@ -76,7 +74,7 @@ it("shows the sign-in link, sends the code once, and connects without canceling 
 
 it("waits for a sandbox still starting to print its link", async () => {
   const seen = drive({
-    start: async (id) => ({ loginId: id, intervalSeconds: 3, expiresAt: 1 }),
+    start: async ({ workspaceId }) => ({ loginId: workspaceId, intervalSeconds: 3, expiresAt: 1 }),
     wait: async () => ({ outcome: PLAN_LOGIN.AWAITING_CODE, loginUrl: LOGIN_URL }),
   });
 
