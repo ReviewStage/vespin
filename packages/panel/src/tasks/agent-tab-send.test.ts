@@ -275,11 +275,16 @@ async function drawnTab(
         each.textContent?.includes(words),
       );
 
-      const mark =
-        line?.querySelector<HTMLButtonElement>('button[aria-label="Not delivered"]') ??
-        assert.fail("the line wears the red alert");
+      const bubble =
+        line?.querySelector<HTMLElement>(".ui-chat-bubble") ??
+        assert.fail("the line draws its words");
 
-      await act(async () => mark.click());
+      await act(
+        async () =>
+          void bubble.dispatchEvent(
+            new MouseEvent("contextmenu", { bubbles: true, cancelable: true }),
+          ),
+      );
       await act(async () => menuItem(label).click());
       await settle();
     },
@@ -331,10 +336,10 @@ test("a message sent stands in the transcript at once with its time, the box emp
 });
 
 function statusOf(line: HTMLElement | undefined): string | null | undefined {
-  return line?.querySelector('.ui-message-line [role="alert"]')?.textContent;
+  return line?.querySelector('.ui-message-not-sent [role="alert"]')?.textContent;
 }
 
-test("a message refused stays where it went, marked Not delivered, the box empty, and its alert's Try again sends it again under its key as the newest line", async () => {
+test("a message refused stays where it went, marked Not sent, the box empty, and its menu's Try again sends it again under its key as the newest line", async () => {
   const tab = await drawnTab([]);
   await tab.send("Rebase on main");
   await tab.send("Then fix CI");
@@ -345,7 +350,7 @@ test("a message refused stays where it went, marked Not delivered, the box empty
     "",
     "the words never come back into the box",
   );
-  assert.equal(statusOf(tab.lines("Rebase on main")[0]), "Not delivered");
+  assert.equal(statusOf(tab.lines("Rebase on main")[0]), "Not sent");
   assert.deepEqual(
     tab.sent.map((each) => each.text),
     ["Rebase on main", "Then fix CI"],
@@ -409,13 +414,8 @@ test("a refused message carrying a video sent by upload sends the same upload ag
 
   const why = async (at: number, failure: AgentCallFailure) => {
     await tab.answer(at, { failure });
-    const line = tab.lines("Watch the recording")[0];
-    const mark = line?.querySelector<HTMLButtonElement>('button[aria-label="Not delivered"]');
-    await act(async () => mark?.click());
-    const words = document.body.textContent ?? "";
-    await act(async () => mark?.click());
 
-    return words;
+    return tab.lines("Watch the recording")[0]?.textContent ?? "";
   };
 
   const refusedChoice = await why(1, AGENT_CALL_FAILURE.INVALID_CHOICE);

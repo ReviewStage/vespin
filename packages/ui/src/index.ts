@@ -258,8 +258,6 @@ export * from "./components/menu-section/menu-section.js";
 
 export * from "./components/message/message.js";
 
-export * from "./components/message/message-failed-mark.js";
-
 export * from "./components/message/message-head.js";
 
 export * from "./components/message/message-line.js";

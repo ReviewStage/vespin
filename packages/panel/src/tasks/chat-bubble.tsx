@@ -26,11 +26,6 @@ const SIDE_FLOW: Record<ChatSide, string> = {
   [CHAT_SIDE.RECEIVED]: "",
 };
 
-const BESIDE_PLACE: Record<ChatSide, string> = {
-  [CHAT_SIDE.SENT]: "end-full me-ui-4",
-  [CHAT_SIDE.RECEIVED]: "start-full ms-ui-4",
-};
-
 const AVATAR_SHOWN: Record<ChatRun, boolean> = {
   [CHAT_RUN.ALONE]: true,
   [CHAT_RUN.FIRST]: false,
@@ -42,7 +37,6 @@ export function ChatBubble({
   side,
   run,
   avatar,
-  beside,
   contextMenu,
   children,
 }: {
@@ -50,7 +44,6 @@ export function ChatBubble({
   run: ChatRun;
   contextMenu?: ContextMenuProps | undefined;
   avatar?: ReactNode;
-  beside?: ReactNode;
   children: ReactNode;
 }): React.JSX.Element {
   return (
@@ -73,13 +66,6 @@ export function ChatBubble({
         >
           {children}
         </div>
-        {beside === undefined || beside === null ? null : (
-          <div
-            className={`ui-chat-bubble-beside absolute top-1/2 flex w-max -translate-y-1/2 items-center gap-ui-4 ${SIDE_FLOW[side]} ${BESIDE_PLACE[side]}`}
-          >
-            {beside}
-          </div>
-        )}
       </div>
     </div>
   );

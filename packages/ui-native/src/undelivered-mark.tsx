@@ -7,24 +7,17 @@ import {
   lineLimit,
 } from "@expo/ui/swift-ui/modifiers";
 import { UNDELIVERED_WORDS } from "@repo/features/inbox-undelivered";
-import { VERB } from "@repo/features/words";
 import { font } from "./font.js";
 import { GLYPH, glyphImage } from "./glyph.js";
 import { actContent } from "./glyph-label.js";
+import { useMessageActsHere } from "./held-menu.js";
 import { Text } from "./text.js";
 import { useColors } from "./tokens/colors.js";
 import { GLYPH_GAP, MARK_SIZE, SPACE_OFF_GRID } from "./tokens/space.js";
 import { TYPE_ROLE } from "./tokens/type.js";
+import { type UndeliveredLine, undeliveredMenu } from "./undelivered-menu-model.js";
 
-const DELETE_ROLE = "destructive";
-
-export type UndeliveredLine = {
-  readonly why: string;
-  readonly newThread: boolean;
-  readonly onRetry?: (() => void) | undefined;
-  readonly onEdit?: (() => void) | undefined;
-  readonly onDelete?: (() => void) | undefined;
-};
+const DELETE_ROLE = "destructive" as const;
 
 export function UndeliveredStatusLabel({ newThread }: { readonly newThread: boolean }) {
   const colors = useColors();
@@ -54,6 +47,8 @@ export function UndeliveredStatusLabel({ newThread }: { readonly newThread: bool
 }
 
 export function UndeliveredMark({ line }: { readonly line: UndeliveredLine }) {
+  const groups = undeliveredMenu(line, useMessageActsHere());
+
   const words = line.newThread
     ? `${UNDELIVERED_WORDS.NEW_THREAD} · ${UNDELIVERED_WORDS.NOT_DELIVERED}`
     : UNDELIVERED_WORDS.NOT_DELIVERED;
@@ -61,30 +56,27 @@ export function UndeliveredMark({ line }: { readonly line: UndeliveredLine }) {
   const label = <UndeliveredStatusLabel newThread={line.newThread} />;
   const spoken = accessibilityLabel(line.why === "" ? words : `${words}. ${line.why}`);
 
-  if (line.onRetry === undefined && line.onEdit === undefined && line.onDelete === undefined) {
+  if (groups.length === 0) {
     return <HStack modifiers={[accessibilityElement("ignore"), spoken]}>{label}</HStack>;
   }
 
   return (
     <Menu label={label} modifiers={[spoken]}>
-      <Section {...(line.why === "" ? undefined : { title: line.why })}>
-        {line.onRetry === undefined ? null : (
-          <SwiftUIButton {...actContent(VERB.TRY_AGAIN, GLYPH.RETRY)} onPress={line.onRetry} />
-        )}
-        {line.onEdit === undefined ? null : (
-          <SwiftUIButton
-            {...actContent(UNDELIVERED_WORDS.EDIT, GLYPH.EDIT_MESSAGE)}
-            onPress={line.onEdit}
-          />
-        )}
-      </Section>
-      {line.onDelete === undefined ? null : (
-        <SwiftUIButton
-          {...actContent(UNDELIVERED_WORDS.DELETE, GLYPH.DELETE)}
-          role={DELETE_ROLE}
-          onPress={line.onDelete}
-        />
-      )}
+      {groups.map((group, index) => (
+        <Section
+          key={group[0]?.label}
+          {...(index > 0 || line.why === "" ? undefined : { title: line.why })}
+        >
+          {group.map((act) => (
+            <SwiftUIButton
+              key={act.label}
+              {...actContent(act.label, act.symbol)}
+              {...(act.destructive === true ? { role: DELETE_ROLE } : undefined)}
+              onPress={act.onPress}
+            />
+          ))}
+        </Section>
+      ))}
     </Menu>
   );
 }

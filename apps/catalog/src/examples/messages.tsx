@@ -11,14 +11,12 @@ import {
   MESSAGE_LINE_ALIGN,
   MESSAGE_LINE_INSET,
   MessageActions,
-  MessageFailedMark,
   MessageFrame,
   MessageHead,
   MessageLine,
   MessageNotSent,
   MetaReason,
   MetaReasonWords,
-  RetryIcon,
   STATUS_TONE,
   SUBJECT_FIT,
   SubjectLine,
@@ -130,25 +128,6 @@ function Messages(): React.JSX.Element {
               sender="Worked for 2m 29s · Today, 3:42 PM"
               actions={COPY}
             />
-          </MessageFrame>
-        </div>
-      </CatalogSection>
-      <CatalogSection
-        id="message-not-delivered"
-        title="A sent message that did not go: the red alert beside it, its menu saying why, and Not delivered leading its time"
-      >
-        <div className="catalog-frame">
-          <MessageFrame revealActionsOnTap>
-            <div className="flex items-center justify-end gap-tight-gap">
-              <Text>Rebase on main and fix the lint errors.</Text>
-              <MessageFailedMark
-                label="Not delivered"
-                reason="No answer came back."
-                groups={[[{ label: "Try again", icon: <RetryIcon />, onSelect: () => {} }]]}
-                failure={CATALOG_FAILURE}
-              />
-            </div>
-            <MessageLine status="Not delivered" time={<Time at={SENT_AT} look={TIME_LOOK.DAY} />} />
           </MessageFrame>
         </div>
       </CatalogSection>

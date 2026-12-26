@@ -24,8 +24,25 @@ tags: [agents, messages]
       text: "Not delivered"
 - assertVisible: "Try again"
 - assertVisible: "Edit"
+- assertVisible: "Copy message"
 - assertVisible: "Delete"
+- waitForAnimationToEnd:
+    timeout: 5000
 - takeScreenshot: agent-undelivered-menu
+- tapOn: "Try again"
+- extendedWaitUntil:
+    visible: "Not delivered.*"
+    timeout: 5000
+- waitForAnimationToEnd:
+    timeout: 5000
+- longPressOn: "Show the invite's expiry in the email too\\."
+- assertVisible: "Try again"
+- assertVisible: "Edit"
+- assertVisible: "Copy message"
+- assertVisible: "Delete"
+- waitForAnimationToEnd:
+    timeout: 5000
+- takeScreenshot: agent-undelivered-held-menu
 - tapOn: "Try again"
 - extendedWaitUntil:
     visible: "Not delivered.*"

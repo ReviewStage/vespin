@@ -8,15 +8,18 @@ import {
 import type { InboxItem } from "@repo/features/inbox-wire";
 import { setupItemAsked } from "@repo/features/setup-card-model";
 import { FAILURE_SURFACE } from "@repo/features/shown-failure";
+import { TIME_LOOK } from "@repo/features/time-look";
 import { VERB } from "@repo/features/words";
-import { MessageFailedMark, TEXT_ELEMENT, TEXT_TONE, TEXT_VARIANT, Text } from "@repo/ui";
+import { MessageNotSent } from "@repo/ui";
 import { GLYPH } from "@repo/ui/icons";
 import type { ReactNode } from "react";
 import { ACTOR_KIND } from "../actor-model.js";
 import { ACTOR_SIZE, ActorRef } from "../actor-ref.js";
 import { failureShown } from "../failure-report.js";
 import { usePerson } from "../member-directory.js";
+import { Time } from "../time.js";
 import { ChannelMessage } from "./channel-message.js";
+import { type MessageOffers, useMessageActions } from "./chat-message-actions.js";
 import { ThreadAnswer } from "./inbox-ask-controls.js";
 import { SendingReplyWords, useReader } from "./inbox-message.js";
 import { useMessagesFromDevice } from "./thread-rows.js";
@@ -48,58 +51,59 @@ export function useReaderAuthor(readerId: string | undefined): MessageAuthor | u
     : { userId: readerId, name: reader.name };
 }
 
-function UndeliveredMark({
-  inbox,
-  item,
-  reply,
-}: {
-  inbox: TaskInboxControl;
-  item: InboxItem;
-  reply: UndeliveredReply;
-}): React.JSX.Element {
+function useReplyRemedies(
+  held: HeldReply,
+  item: InboxItem,
+  inbox: TaskInboxControl,
+): Pick<MessageOffers, "send" | "onEdit" | "discard"> {
   const fromDevice = useMessagesFromDevice();
 
+  if (held.sending) return {};
+  const { reply } = held;
+
+  return {
+    send:
+      filesLost(reply) || (fromDevice && reply.startsThread === true)
+        ? undefined
+        : {
+            label: VERB.TRY_AGAIN,
+            icon: <GLYPH.RETRY aria-hidden="true" />,
+            onSelect: () => inbox.onRetryUndelivered(item, reply),
+          },
+    onEdit: () => inbox.onEditUndelivered(item, reply),
+    discard: {
+      label: UNDELIVERED_WORDS.DELETE,
+      icon: <GLYPH.DELETE aria-hidden="true" />,
+      danger: true,
+      onSelect: () => inbox.onDropUndelivered(reply.key),
+    },
+  };
+}
+
+function ReplyNotSent({
+  item,
+  reply,
+  remedies,
+}: {
+  item: InboxItem;
+  reply: UndeliveredReply;
+  remedies: Pick<MessageOffers, "send" | "discard">;
+}): React.JSX.Element {
+  const why = filesLost(reply) ? UNDELIVERED_FILES_LOST : reply.why;
+
   return (
-    <>
-      <Text as={TEXT_ELEMENT.SPAN} variant={TEXT_VARIANT.CAPTION} tone={TEXT_TONE.DANGER}>
-        {UNDELIVERED_WORDS.NOT_DELIVERED}
-      </Text>
-      <MessageFailedMark
-        label={UNDELIVERED_WORDS.NOT_DELIVERED}
-        reason={filesLost(reply) ? UNDELIVERED_FILES_LOST : reply.why}
-        groups={[
-          [
-            ...(filesLost(reply) || (fromDevice && reply.startsThread === true)
-              ? []
-              : [
-                  {
-                    label: VERB.TRY_AGAIN,
-                    icon: <GLYPH.RETRY />,
-                    onSelect: () => inbox.onRetryUndelivered(item, reply),
-                  },
-                ]),
-            {
-              label: UNDELIVERED_WORDS.EDIT,
-              icon: <GLYPH.RENAME />,
-              onSelect: () => inbox.onEditUndelivered(item, reply),
-            },
-          ],
-          [
-            {
-              label: UNDELIVERED_WORDS.DELETE,
-              icon: <GLYPH.DELETE />,
-              danger: true,
-              onSelect: () => inbox.onDropUndelivered(reply.key),
-            },
-          ],
-        ]}
-        failure={failureShown({
-          surface: FAILURE_SURFACE.INBOX_ANSWER,
-          cause: undeliveredCause(reply),
-          about: { inboxItemId: item.id },
-        })}
-      />
-    </>
+    <MessageNotSent
+      label={UNDELIVERED_WORDS.NOT_SENT}
+      reason={why === "" ? UNDELIVERED_WORDS.NOT_SENT : why}
+      acts={[remedies.send, remedies.discard].flatMap((act) =>
+        act === undefined ? [] : [{ label: act.label, onPress: act.onSelect }],
+      )}
+      failure={failureShown({
+        surface: FAILURE_SURFACE.INBOX_ANSWER,
+        cause: undeliveredCause(reply),
+        about: { inboxItemId: item.id },
+      })}
+    />
   );
 }
 
@@ -135,22 +139,35 @@ export function HeldReplyMessage({
   continues?: boolean | undefined;
 }): React.JSX.Element {
   const { reply, sending } = held;
+  const remedies = useReplyRemedies(held, item, inbox);
+  const actions = useMessageActions({ words: reply.text, ...remedies });
 
   const words = (
     <SendingReplyWords text={reply.text} attachments={reply.attachments} uploading={sending} />
   );
 
   return (
-    <ChannelMessage
-      avatar={<PersonAvatar who={author} />}
-      name={author?.name ?? ""}
-      at={held.sending ? SENDING : <UndeliveredMark inbox={inbox} item={item} reply={held.reply} />}
-      continues={continues}
-      faded={!sending}
-    >
-      <ThreadAnswer thread={item.thread ?? []} answers={reply.answers} title={item.title} />
-      {words}
-    </ChannelMessage>
+    <>
+      <ChannelMessage
+        avatar={<PersonAvatar who={author} />}
+        name={author?.name ?? ""}
+        at={sending ? SENDING : <Time at={reply.at} look={TIME_LOOK.DAY} />}
+        continues={continues}
+        faded={!sending}
+        contextMenu={actions.contextMenu}
+        held={actions.held}
+        actions={actions.bar}
+        under={
+          held.sending ? undefined : (
+            <ReplyNotSent item={item} reply={held.reply} remedies={remedies} />
+          )
+        }
+      >
+        <ThreadAnswer thread={item.thread ?? []} answers={reply.answers} title={item.title} />
+        {words}
+      </ChannelMessage>
+      {actions.menu}
+    </>
   );
 }
 

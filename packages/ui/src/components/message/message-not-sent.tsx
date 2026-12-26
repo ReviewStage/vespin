@@ -36,7 +36,10 @@ export function MessageNotSent({
 
   return (
     <div className="ui-message-not-sent flex min-w-0 flex-wrap items-center gap-x-ui-6 text-caption text-muted-foreground">
-      <span className="ui-message-not-sent-label inline-flex min-w-0 items-center gap-ui-4 font-ui-semibold text-danger [&>svg]:size-icon-16 [&>svg]:flex-none">
+      <span
+        role="alert"
+        className="ui-message-not-sent-label inline-flex min-w-0 items-center gap-ui-4 font-ui-semibold text-danger [&>svg]:size-icon-16 [&>svg]:flex-none"
+      >
         <GLYPH.FAILED aria-hidden="true" />
         <span className="min-w-0">{label}</span>
       </span>
