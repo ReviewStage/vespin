@@ -16,7 +16,8 @@
       "generatedOnly": ["--title"],
       "changedForm": {
         "--repo": ["-R string", "string"]
-      }
+      },
+      "helpNamesMissingFlags": ["--start", "--prompt"]
     },
     "task update": {
       "operation": "tasks.update",
@@ -149,7 +150,8 @@
       "handWrittenOnly": ["--at", "--cloud", "--on", "--follow", "--wait"],
       "changedForm": {
         "--file": ["-F string", "string"]
-      }
+      },
+      "helpNamesMissingFlags": ["--at"]
     },
     "agent list": {
       "operation": "agents.listOfWorkspace",
@@ -167,7 +169,8 @@
     "agent logs": {
       "operation": "messages.agentNewest",
       "output": "json",
-      "handWrittenOnly": ["--follow", "--worker", "--call"]
+      "handWrittenOnly": ["--follow", "--worker", "--call"],
+      "helpNamesMissingFlags": ["--worker", "--call", "--follow", "--json"]
     },
     "agent chat": {
       "operation": "messages.chatRead",
@@ -182,7 +185,8 @@
       "handWrittenOnly": ["--thread", "--queue", "--message-id"],
       "changedForm": {
         "--file": ["-F string, required", "string, required"]
-      }
+      },
+      "helpNamesMissingFlags": ["--thread"]
     },
     "agent queue resume": {
       "operation": "messages.queue",
@@ -206,7 +210,8 @@
       "operation": "agents.rewind",
       "output": "json",
       "handWrittenOnly": ["<message>"],
-      "generatedOnly": ["--message"]
+      "generatedOnly": ["--message"],
+      "helpNamesMissingFlags": ["--json"]
     },
     "agent delete": {
       "operation": "agents.delete",
@@ -223,7 +228,8 @@
       "handWrittenOnly": ["--stat"],
       "changedForm": {
         "--number": ["integer", "string"]
-      }
+      },
+      "helpNamesMissingFlags": ["--stat"]
     },
     "agent pr": {
       "operation": "agentPullRequests.action",
@@ -270,7 +276,8 @@
     "agent run": {
       "operation": "agents.runAction",
       "output": "json",
-      "handWrittenOnly": ["--stop"]
+      "handWrittenOnly": ["--stop"],
+      "helpNamesMissingFlags": ["--stop"]
     },
     "manager create": {
       "operation": "agents.createManager",
@@ -359,7 +366,8 @@
       "changedForm": {
         "--number": ["integer", "integer, required"]
       },
-      "changedHelp": ["--number"]
+      "changedHelp": ["--number"],
+      "helpNamesMissingFlags": ["--generate"]
     },
     "workspace list": {
       "operation": "workspaces.list",
@@ -473,7 +481,8 @@
     "github token remove": {
       "operation": "githubToken.remove",
       "output": "json",
-      "handWrittenOnly": ["--yes"]
+      "handWrittenOnly": ["--yes"],
+      "helpNamesMissingFlags": ["--yes"]
     },
     "repo list": {
       "operation": "github.repositories",
@@ -811,13 +820,15 @@
       "output": "json",
       "unsuppliedInputs": ["key"],
       "handWrittenOnly": ["<provider>", "--plan"],
-      "generatedOnly": ["--provider"]
+      "generatedOnly": ["--provider"],
+      "helpNamesMissingFlags": ["--plan"]
     },
     "keys remove": {
       "operation": "account.removeProviderKey",
       "output": "json",
       "handWrittenOnly": ["<provider>", "--plan", "--yes"],
-      "generatedOnly": ["--provider"]
+      "generatedOnly": ["--provider"],
+      "helpNamesMissingFlags": ["--yes"]
     },
     "keys for-agents": {
       "operation": "account.setProviderKeyForAgents",

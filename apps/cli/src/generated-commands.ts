@@ -52,8 +52,23 @@ const READER_BY_NAME = new Map<string, Reader>([
 
 const mintedKey = Effect.sync(() => crypto.randomUUID());
 
+const WORKSPACE_INPUT = "workspaceId";
+
+const NAMES_ITS_WORKSPACE: ReadonlySet<string> = new Set<keyof typeof hostedOperations>([
+  "account.providerKeys",
+  "account.removeProviderKey",
+  "account.saveProviderKey",
+  "account.setProviderKeyForAgents",
+  "agents.listOfWorkspace",
+  "automations.create",
+  "automations.list",
+  "github.repositories",
+  "inbox.markAllRead",
+  "tasks.create",
+]);
+
 const SUPPLIED_BY_INPUT = new Map<string, Effect.Effect<string, CommandFailed, Needs>>([
-  ["workspaceId", Effect.map(resolveWorkspace, ({ workspace }) => workspace.id)],
+  [WORKSPACE_INPUT, Effect.map(resolveWorkspace, ({ workspace }) => workspace.id)],
   ["idempotencyKey", mintedKey],
   ["clientKey", mintedKey],
 ]);
@@ -149,10 +164,15 @@ const requestOf = Effect.fnUntraced(function* (
     if (Option.isSome(value)) values.set(key, yield* readValue(name, value.value));
   }
 
-  for (const { key } of definition.unnamedInputs) {
-    const supply = SUPPLIED_BY_INPUT.get(fieldName(key));
+  const inWorkspace = NAMES_ITS_WORKSPACE.has(definition.operation.name) && !values.has("taskId");
 
-    if (supply !== undefined) values.set(key, yield* supply);
+  for (const { key, required } of definition.unnamedInputs) {
+    const name = fieldName(key);
+    const supply = SUPPLIED_BY_INPUT.get(name);
+
+    if (supply !== undefined && (required || (inWorkspace && name === WORKSPACE_INPUT))) {
+      values.set(key, yield* supply);
+    }
   }
 
   const request = cliRequest(definition, values);

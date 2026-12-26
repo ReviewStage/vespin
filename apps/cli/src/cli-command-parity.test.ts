@@ -24,6 +24,7 @@ const DifferenceSchema = Schema.Struct({
   generatedOnly: Schema.optionalKey(Names),
   changedForm: Schema.optionalKey(Schema.Record(Schema.String, Names)),
   changedHelp: Schema.optionalKey(Names),
+  helpNamesMissingFlags: Schema.optionalKey(Names),
 });
 
 type Difference = typeof DifferenceSchema.Type;
@@ -99,6 +100,8 @@ const generatedHelp = (command: (typeof GENERATED_COMMANDS)[number]["command"]) 
     [command.name],
   );
 
+const FLAG_NAME = /--[a-z][a-z-]*/gu;
+
 const listed = <Key extends string>(key: Key, names: readonly string[]) =>
   names.length === 0 ? undefined : { [key]: names };
 
@@ -116,6 +119,13 @@ const differenceOf = Effect.fnUntraced(function* (
   });
 
   const forms = both.filter(({ input, made }) => input.form !== made.form);
+
+  const helpText = [definition.description, ...[...theirs.values()].map(({ help }) => help)];
+  const named = new Set(helpText.flatMap((text) => text.match(FLAG_NAME) ?? []));
+
+  const missing = [...named].filter(
+    (name) => !theirs.has(name) && !theirs.has(name.replace("--no-", "--")),
+  );
 
   const difference: Difference = {
     operation: definition.operation.name,
@@ -140,6 +150,7 @@ const differenceOf = Effect.fnUntraced(function* (
       "changedHelp",
       both.flatMap(({ name, input, made }) => (input.help === made.help ? [] : [name])),
     ),
+    ...listed("helpNamesMissingFlags", missing),
   };
 
   return [path, difference] as const;

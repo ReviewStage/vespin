@@ -125,3 +125,20 @@ it.effect("a generated command sends nothing its operation cannot read", () =>
     expect(exit).toBe(CLI_EXIT.USAGE);
   }),
 );
+
+it.effect("a generated command names its workspace only where the hand-written one does", () =>
+  Effect.gen(function* () {
+    const TASK_ID = "1e2d3c4b-5a69-4788-9a0b-1c2d3e4f5a6b";
+    const list = yield* runGenerated("automation list", ["-w", "acme"]);
+    const ofTask = yield* runGenerated("automation list", ["--task", TASK_ID, "-w", "acme"]);
+    const models = yield* runGenerated("models", ["-w", "acme"]);
+    const update = yield* runGenerated("task update", [TASK_ID, "--status", "done", "-w", "acme"]);
+
+    expect(list.sent.map(({ path }) => path)).toEqual([
+      `/api/automations?workspaceId=${WORKSPACE.id}`,
+    ]);
+    expect(ofTask.sent.map(({ path }) => path)).toEqual([`/api/automations?taskId=${TASK_ID}`]);
+    expect(models.sent.map(({ path }) => path)).toEqual(["/api/models"]);
+    expect(update.sent.map(({ body }) => body)).toEqual([{ status: "done" }]);
+  }),
+);
