@@ -682,11 +682,7 @@ for (const [read, filled] of [
   [ACCOUNT_PREFERENCES_READ, {}],
   [VIEW_CHOICES_READ, {}],
 ] as const) {
-  try {
-    STANDING_EMPTY.set(read.path, emptyAnswer(read, filled));
-  } catch {
-    STANDING_EMPTY.set(read.path, "");
-  }
+  STANDING_EMPTY.set(read.path, emptyAnswer(read, filled));
 }
 
 checked(TASK_LIST_READ, tasks.whole(), {
@@ -794,9 +790,7 @@ async function answerOf(url: URL, signal: AbortSignal): Promise<string | undefin
     case AGENT_TRANSCRIPT_READ.path:
       return heldTranscript(url, signal);
     default:
-      return standing === undefined || standing === ""
-        ? undefined
-        : heldStanding(url, signal, standing);
+      return standing === undefined ? undefined : heldStanding(url, signal, standing);
   }
 }
 
