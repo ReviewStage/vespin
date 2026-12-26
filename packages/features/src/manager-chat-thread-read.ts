@@ -112,11 +112,51 @@ export function threadGapsOf(
   return [...gaps, { above: thread.before, below: rootSeq }];
 }
 
-export function anchoredThreadRead(
-  thread: ThreadRead,
-  anchor: string,
-  cursor: number,
+export const HELD_GAP = Number.MAX_SAFE_INTEGER;
+
+export function heldThreadRead(
+  agentId: string,
+  named: string,
+  chat: readonly ManagerChatLiveMessage[] | undefined,
+  threads: readonly ManagerThreadView[] | undefined,
 ): ThreadRead | undefined {
+  const rootId = heldThreadRootOf(chat, named) ?? named;
+  const listed = threads?.find((each) => each.agentId === agentId && each.rootId === rootId);
+  const root = chat?.find((message) => message.id === rootId) ?? listed?.root;
+
+  if (root === undefined) return undefined;
+
+  const messages = withThreadReplies(
+    listed?.replies,
+    chat?.filter((message) => message.threadRoot === rootId),
+  );
+
+  const counts = [listed?.replyCount, root.thread?.count].filter((count) => count !== undefined);
+  const whole = counts.length > 0 && messages.length >= Math.max(...counts);
+
+  return whole ? { messages, root } : { messages, root, before: HELD_GAP };
+}
+
+export function withHeldReplies<Read extends ThreadRead>(
+  kept: Read,
+  held: ThreadRead | undefined,
+): Read {
+  const newest = kept.messages[0]?.seq ?? kept.root?.seq;
+
+  if (held === undefined || newest === undefined) return kept;
+  const fresh = held.messages.filter((message) => message.seq > newest);
+
+  if (fresh.length === 0) return kept;
+  const joins = held.before === undefined || fresh.length < held.messages.length;
+
+  return {
+    ...kept,
+    messages: [...fresh, ...kept.messages],
+    gaps: joins ? kept.gaps : [{ above: HELD_GAP, below: newest }, ...(kept.gaps ?? NO_GAPS)],
+  };
+}
+
+export function anchoredThreadRead(thread: ThreadRead, anchor: string): ThreadRead | undefined {
   const at = thread.messages.find((message) => message.id === anchor)?.seq;
 
   if (at === undefined || !thread.messages.some((message) => message.seq < at)) return undefined;
@@ -124,7 +164,7 @@ export function anchoredThreadRead(
   return {
     ...thread,
     messages: thread.messages.filter((message) => message.seq >= at),
-    before: cursor,
+    before: HELD_GAP,
     gaps: (thread.gaps ?? NO_GAPS).filter((gap) => gap.below >= at),
   };
 }
