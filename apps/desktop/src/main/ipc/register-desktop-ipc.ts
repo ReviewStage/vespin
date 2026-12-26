@@ -146,8 +146,8 @@ export function registerDesktopIpc(services: DesktopServices): void {
     ...macResourcesProcedures({ read: readMacResources }),
     ...macShellProcedures<WebContents>({
       mirror: (agentId) => operator.host.mirrorEnsure({ agentId }),
-      checkout: (agentId, repository) =>
-        deviceAgentCheckoutPaths(os.homedir(), agentId, repository).find((folder) =>
+      checkout: (agentId, repository, own) =>
+        deviceAgentCheckoutPaths(os.homedir(), agentId, repository, own).find((folder) =>
           fs.existsSync(folder),
         ),
       spawn: spawnMacShell,

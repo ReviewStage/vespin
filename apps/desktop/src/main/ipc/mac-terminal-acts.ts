@@ -24,7 +24,10 @@ export function macTerminalProcedures(
       MAC_TERMINAL_ACT_KIND.MAC_TERMINAL_LOCAL_AGENT
     ].effect(function* ({ input, context, errors }) {
       yield* refuseUnlessPanel(context.actor, () => errors.REFUSED());
-      const folder = deviceAgentCheckoutPaths(home, input.agentId, input.repository).find(exists);
+
+      const folder = deviceAgentCheckoutPaths(home, input.agentId, input.repository, true).find(
+        exists,
+      );
 
       if (folder === undefined) return yield* Effect.fail(errors.REFUSED());
       openInTerminal(folder);

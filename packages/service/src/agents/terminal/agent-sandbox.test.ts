@@ -2,7 +2,6 @@ import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import { appendFileSync, mkdirSync, writeFileSync } from "node:fs";
 import { it } from "@effect/vitest";
-import { Database } from "@repo/database/core/query";
 import {
   adoptedSessionSandbox,
   markSessionSnapshotTaking,
@@ -32,7 +31,6 @@ import {
 } from "@repo/sandbox";
 import { MEMORY_PROVIDER, memorySandbox } from "@repo/sandbox/testing";
 import { temporaryDirectory } from "@repo/wire/testing";
-import { sql } from "drizzle-orm";
 import { DateTime, Effect, Layer, Result } from "effect";
 import { fixtureAgentImage } from "../../testing/agent-image-fake.js";
 import { LOCAL_AGENT_ENVIRONMENT } from "../../testing/local-agent.js";
@@ -308,18 +306,13 @@ it.layer(getTestDB())("a coding agent's sandbox", (it) => {
   );
 
   it.effect(
-    "a woken sandbox runs each repository's kept run action in that repository's folder",
+    "a woken sandbox runs the kept run action of any of the workspace's repositories in that repository's folder",
     () =>
       Effect.gen(function* () {
         const userId = yield* openAccount;
         const task = yield* startTask(userId, { name: "Teammate invitations" });
         const agentId = yield* openTaskAgent(userId, task.workspaceId, task.id);
         const now = yield* DateTime.nowAsDate;
-        yield* Database.use((db) =>
-          db.execute(
-            sql`insert into agent_repository (agent_id, position, repository) values (${agentId}, 1, 'Acme/Web')`,
-          ),
-        );
 
         const kept = yield* Effect.forEach(["acme/api", "acme/web"], (repository) =>
           Effect.gen(function* () {

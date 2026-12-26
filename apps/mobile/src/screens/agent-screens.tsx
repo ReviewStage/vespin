@@ -96,6 +96,7 @@ import {
   BAR_MENU_GROUP_LAYOUT,
   BAR_TITLE,
   type BarMenu,
+  type BarMenuAction,
   BUTTON_LOOK,
   CallCardRow,
   CHOICE_MARK,
@@ -228,7 +229,7 @@ import {
 import { useAgentEndLine } from "../agents/use-agent-end-line.js";
 import { useAgentOrigin } from "../agents/use-agent-origin.js";
 import { useAgentPorts } from "../agents/use-agent-ports.js";
-import { RUN_PRESS, useAgentRun } from "../agents/use-agent-run.js";
+import { type OfferedRunAction, RUN_PRESS, useAgentRun } from "../agents/use-agent-run.js";
 import { useChatAskDrawing } from "../agents/use-chat-ask-drawing.js";
 import { useChatEditHistory } from "../agents/use-chat-edit-history.js";
 import { useChatReact } from "../agents/use-chat-react.js";
@@ -687,6 +688,23 @@ export function useAgentRouteBarReads(): AgentRouteBarReads {
   const agentOf = useHeldAgentOf();
 
   return useMemo(() => ({ agentOf }), [agentOf]);
+}
+
+function runMenuAction(offered: OfferedRunAction): BarMenuAction {
+  return {
+    label: runActionMenuLabel(offered.action, offered.runs),
+    ...runActionLead(offered.action.icon),
+    detail:
+      offered.pending === RUN_PRESS.STOP
+        ? RUN_ACTION_WORDS.STOPPING
+        : offered.pending === RUN_PRESS.RUN
+          ? RUN_ACTION_WORDS.STARTING
+          : offered.runs
+            ? RUN_ACTION_WORDS.RUNNING
+            : offered.action.command,
+    disabled: offered.pending !== undefined,
+    onPress: offered.onPress,
+  };
 }
 
 export function agentRouteBar(reads: AgentRouteBarReads) {
@@ -1367,7 +1385,7 @@ const AgentConversation = memo(function AgentConversation({
     transcriptCopy.copy(way);
   };
 
-  const runActions = useAgentRun(settled ? id : undefined);
+  const runGroups = useAgentRun(settled ? id : undefined);
   useWarmAgent(settled ? id : undefined);
 
   const askRename = () =>
@@ -1955,26 +1973,20 @@ const AgentConversation = memo(function AgentConversation({
           },
           {
             items: [
-              ...(agent !== undefined && runActions.length > 0
+              ...(agent !== undefined && runGroups.length > 0
                 ? [
                     {
                       label: RUN_ACTION_WORDS.SUBMENU,
                       symbol: GLYPH.RUN,
                       choices: [],
-                      actions: runActions.map((offered) => ({
-                        label: runActionMenuLabel(offered.action, offered.runs),
-                        ...runActionLead(offered.action.icon),
-                        detail:
-                          offered.pending === RUN_PRESS.STOP
-                            ? RUN_ACTION_WORDS.STOPPING
-                            : offered.pending === RUN_PRESS.RUN
-                              ? RUN_ACTION_WORDS.STARTING
-                              : offered.runs
-                                ? RUN_ACTION_WORDS.RUNNING
-                                : offered.action.command,
-                        disabled: offered.pending !== undefined,
-                        onPress: offered.onPress,
-                      })),
+                      actions: runGroups.flatMap(({ label, actions: offered }) =>
+                        label === undefined ? offered.map(runMenuAction) : [],
+                      ),
+                      groups: runGroups.flatMap(({ label, actions: offered }) =>
+                        label === undefined
+                          ? []
+                          : [{ title: label, items: offered.map(runMenuAction) }],
+                      ),
                     },
                   ]
                 : []),
