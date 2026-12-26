@@ -120,6 +120,7 @@ function threadReached(
   workspaceId: string | undefined,
 ): TaskStoreEffect<Option.Option<EntryPlace>> {
   return Effect.gen(function* () {
+    if (!isUuid(threadId)) return Option.none();
     const found = yield* findThreadHome({ threadId });
 
     if (Option.isNone(found)) return Option.none();
@@ -142,9 +143,8 @@ export function actOnCommentThread(
 ): TaskStoreEffect<DescriptionCommentOutcome> {
   return transactionArmingDueChecks(
     Effect.gen(function* () {
-      const place = isUuid(threadId)
-        ? yield* threadReached(yield* memberDb(writer.userId), threadId, REACH.WRITE, workspaceId)
-        : Option.none();
+      const db = yield* memberDb(writer.userId);
+      const place = yield* threadReached(db, threadId, REACH.WRITE, workspaceId);
 
       if (Option.isNone(place)) return { status: DESCRIPTION_COMMENT_OUTCOME.NO_THREAD } as const;
 
@@ -159,9 +159,7 @@ export function readCommentThread(
   workspaceId?: string,
 ): TaskStoreEffect<Option.Option<DescriptionCommentThread>> {
   return Effect.gen(function* () {
-    const place = isUuid(threadId)
-      ? yield* threadReached(db, threadId, REACH.READ, workspaceId)
-      : Option.none();
+    const place = yield* threadReached(db, threadId, REACH.READ, workspaceId);
 
     if (Option.isNone(place)) return Option.none();
     const [thread] = yield* threadsOf(place.value.home, { ids: [threadId], readerId: db.userId });
@@ -227,9 +225,7 @@ export function readCommentThreadHome(
   workspaceId?: string,
 ): TaskStoreEffect<Option.Option<CommentThreadHome>> {
   return Effect.gen(function* () {
-    const place = isUuid(threadId)
-      ? yield* threadReached(db, threadId, REACH.READ, workspaceId)
-      : Option.none();
+    const place = yield* threadReached(db, threadId, REACH.READ, workspaceId);
 
     return Option.map(place, ({ taskId, workspaceId: homedIn }) => ({
       taskId,
@@ -248,9 +244,7 @@ export function readCommentThreadHolder(
   threadId: string,
 ): TaskStoreEffect<Option.Option<CommentThreadHolder>> {
   return Effect.gen(function* () {
-    const place = isUuid(threadId)
-      ? yield* threadReached(db, threadId, REACH.READ, undefined)
-      : Option.none();
+    const place = yield* threadReached(db, threadId, REACH.READ, undefined);
 
     if (Option.isNone(place)) return Option.none();
     const { home, taskId } = place.value;

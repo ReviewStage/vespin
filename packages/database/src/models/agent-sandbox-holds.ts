@@ -148,27 +148,11 @@ export const WORK_BEATS: readonly AgentSandboxBeatKind[] = [
   AGENT_SANDBOX_BEAT_KIND.COPY,
 ];
 
-function heldAt(at: Date, beats: readonly AgentSandboxBeatKind[] = EVERY_BEAT) {
+function heldAt(at: Date) {
   const fresh = before(at, AGENT_SANDBOX_HOLD.FRESH).toISOString();
 
-  return sql`exists (select 1 from ${agentSandboxBeatTable} where ${agentSandboxBeatTable.sandboxName} = ${agentSandboxTable.sandboxName} and ${inArray(agentSandboxBeatTable.kind, [...beats])} and ${agentSandboxBeatTable.beatAt} > ${fresh}::timestamptz)`;
+  return sql`exists (select 1 from ${agentSandboxBeatTable} where ${agentSandboxBeatTable.sandboxName} = ${agentSandboxTable.sandboxName} and ${inArray(agentSandboxBeatTable.kind, [...EVERY_BEAT])} and ${agentSandboxBeatTable.beatAt} > ${fresh}::timestamptz)`;
 }
-
-const findHeld = SqlSchema.findAll({
-  Request: Schema.Struct({
-    sandboxName: Schema.String,
-    at: Schema.Date,
-    beats: Schema.Array(Schema.Literals(Object.values(AGENT_SANDBOX_BEAT_KIND))),
-  }),
-  Result: Schema.Struct({ sandboxName: Schema.String }),
-  execute: ({ sandboxName, at, beats }) =>
-    Database.use((db) =>
-      db
-        .select({ sandboxName: agentSandboxTable.sandboxName })
-        .from(agentSandboxTable)
-        .where(and(eq(agentSandboxTable.sandboxName, sandboxName), heldAt(at, beats))),
-    ),
-});
 
 const findFreshBeatKinds = SqlSchema.findAll({
   Request: Schema.Struct({
@@ -294,7 +278,7 @@ export function agentSandboxHeld(
   now: Date,
   beats: readonly AgentSandboxBeatKind[] = EVERY_BEAT,
 ): HoldEffect<boolean> {
-  return Effect.map(findHeld({ sandboxName, at: now, beats }), (rows) => rows.length > 0);
+  return Effect.map(agentSandboxHolds(sandboxName, now, beats), (holds) => holds.length > 0);
 }
 
 export function agentSandboxHolds(

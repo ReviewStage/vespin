@@ -638,16 +638,18 @@ export function readQueuedSendKeyHolder(
   return findSendKeyHolder({ agentId, sendKey });
 }
 
+interface QueuedSend {
+  readonly id: string;
+  readonly sendKey: string;
+  readonly text: string;
+  readonly attachments?: readonly HandedFile[] | undefined;
+  readonly line: QueuedLine;
+}
+
 export function queueWhileBooting(
   agentId: string,
   userId: string,
-  message: {
-    readonly id: string;
-    readonly sendKey: string;
-    readonly text: string;
-    readonly attachments?: readonly HandedFile[] | undefined;
-    readonly line: QueuedLine;
-  },
+  message: QueuedSend,
 ): AgentQueueEffect<Option.Option<QueueOutcome>> {
   let inserted = false;
 
@@ -674,13 +676,7 @@ export function queueWhileBooting(
 export function queueSentLine(
   agentId: string,
   userId: string,
-  message: {
-    readonly id: string;
-    readonly sendKey: string;
-    readonly text: string;
-    readonly attachments?: readonly HandedFile[] | undefined;
-    readonly line: QueuedLine;
-  },
+  message: QueuedSend,
 ): AgentQueueEffect<QueueOutcome> {
   let inserted = false;
 

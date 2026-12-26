@@ -126,19 +126,6 @@ function keyedIn({ workspaceId, clientKey }: KeyAsk): SQL | undefined {
   );
 }
 
-const findKeyedThread = SqlSchema.findOneOption({
-  Request: KeyAskSchema,
-  Result: Schema.Struct({ threadId: Schema.String }),
-  execute: (ask) =>
-    Database.use((db) =>
-      db
-        .select({ threadId: descriptionComment.threadId })
-        .from(descriptionComment)
-        .where(keyedIn(ask))
-        .limit(1),
-    ),
-});
-
 const findKeyedEntry = SqlSchema.findOneOption({
   Request: KeyAskSchema,
   Result: Schema.Struct({
@@ -444,7 +431,7 @@ export function threadStarted(
   },
 ): TaskStoreEffect<DescriptionCommentOutcome> {
   return Effect.gen(function* () {
-    const keyed = yield* findKeyedThread(keyAskOf(place, request.clientKey));
+    const keyed = yield* findKeyedEntry(keyAskOf(place, request.clientKey));
     const threadId = Option.isSome(keyed) ? keyed.value.threadId : request.id;
 
     if (threadId !== undefined) {
@@ -524,7 +511,7 @@ function replied(
 ): TaskStoreEffect<DescriptionCommentOutcome> {
   return Effect.gen(function* () {
     if (reply.clientKey !== undefined) {
-      const taken = yield* findKeyedThread(keyAskOf(place, reply.clientKey));
+      const taken = yield* findKeyedEntry(keyAskOf(place, reply.clientKey));
 
       if (Option.isSome(taken) && taken.value.threadId !== thread.id) {
         return refused(DESCRIPTION_COMMENT_REFUSAL.KEY_TAKEN);

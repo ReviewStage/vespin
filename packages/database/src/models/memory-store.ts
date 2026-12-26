@@ -3,9 +3,14 @@ import { AGENT_KIND } from "@repo/features/agent-wire";
 import { MEMORY_BOUNDS } from "@repo/features/memory-wire";
 import { and, count, desc, eq, inArray, isNotNull, isNull, or, type SQL, sql } from "drizzle-orm";
 import { DateTime, Effect, Option, Schema } from "effect";
-import { SqlClient, SqlSchema } from "effect/sql";
+import { SqlSchema } from "effect/sql";
 import { MemberDatabaseSchema } from "../core/member-database.js";
-import { Database, type DatabaseServices, type StoreFailure } from "../core/query.js";
+import {
+  Database,
+  type DatabaseServices,
+  inTransaction,
+  type StoreFailure,
+} from "../core/query.js";
 import { findRowOption, findRows, type RowOf } from "../core/rows.js";
 import type { MemberDatabase } from "../core/scoped-db.js";
 import { TXID_RETURNING, TxidRowSchema } from "../core/txid.js";
@@ -594,137 +599,135 @@ export function rememberMemory(
 
   const key = scopeKey(scope);
 
-  return Effect.flatMap(SqlClient.SqlClient, (client) =>
-    client.withTransaction(
-      Effect.gen(function* () {
-        const workspace = yield* lockOrganizationRow(workspaceId);
+  return inTransaction(
+    Effect.gen(function* () {
+      const workspace = yield* lockOrganizationRow(workspaceId);
 
-        if (Option.isNone(workspace) || !(yield* reachesWorkspace(db, workspaceId)))
-          return { kind: MEMORY_OUTCOME.NOT_FOUND } as const;
+      if (Option.isNone(workspace) || !(yield* reachesWorkspace(db, workspaceId)))
+        return { kind: MEMORY_OUTCOME.NOT_FOUND } as const;
 
-        if (key.managerId !== null) {
-          const manager = yield* findManager({
-            organizationId: workspaceId,
-            managerId: key.managerId,
-          });
+      if (key.managerId !== null) {
+        const manager = yield* findManager({
+          organizationId: workspaceId,
+          managerId: key.managerId,
+        });
 
-          if (Option.isNone(manager)) return { kind: MEMORY_OUTCOME.NOT_FOUND } as const;
-        }
+        if (Option.isNone(manager)) return { kind: MEMORY_OUTCOME.NOT_FOUND } as const;
+      }
 
-        const held = id === undefined ? Option.none() : yield* findMemoryHoldingId(id);
+      const held = id === undefined ? Option.none() : yield* findMemoryHoldingId(id);
 
-        if (Option.isSome(held)) {
-          const own =
-            held.value.organizationId === workspaceId &&
-            held.value.userId === userId &&
-            held.value.managerId === key.managerId;
+      if (Option.isSome(held)) {
+        const own =
+          held.value.organizationId === workspaceId &&
+          held.value.userId === userId &&
+          held.value.managerId === key.managerId;
 
-          return own
-            ? outcomeOf(MEMORY_OUTCOME.ALREADY_KEPT, held)
-            : ({ kind: MEMORY_OUTCOME.ID_TAKEN } as const);
-        }
+        return own
+          ? outcomeOf(MEMORY_OUTCOME.ALREADY_KEPT, held)
+          : ({ kind: MEMORY_OUTCOME.ID_TAKEN } as const);
+      }
 
-        const every = (yield* findMemories({ db, organizationId: workspaceId, scope: key })).map(
-          storedOf,
-        );
+      const every = (yield* findMemories({ db, organizationId: workspaceId, scope: key })).map(
+        storedOf,
+      );
 
-        const now = yield* DateTime.nowAsDate;
-        const same = every.find((kept) => sameWords(kept.text) === sameWords(text));
+      const now = yield* DateTime.nowAsDate;
+      const same = every.find((kept) => sameWords(kept.text) === sameWords(text));
 
-        const target =
-          replaces === undefined
-            ? undefined
-            : every.find((kept) => kept.id === replaces.toLowerCase());
+      const target =
+        replaces === undefined
+          ? undefined
+          : every.find((kept) => kept.id === replaces.toLowerCase());
 
-        const pinOnly =
-          pinned !== undefined &&
-          target !== undefined &&
-          (source === undefined || target.text === text);
+      const pinOnly =
+        pinned !== undefined &&
+        target !== undefined &&
+        (source === undefined || target.text === text);
 
-        if (yield* pinsFull(workspaceId, pinned, pinOnly ? [target] : [target, same])) {
-          return { kind: MEMORY_OUTCOME.PINS_FULL } as const;
-        }
+      if (yield* pinsFull(workspaceId, pinned, pinOnly ? [target] : [target, same])) {
+        return { kind: MEMORY_OUTCOME.PINS_FULL } as const;
+      }
 
-        if (replaces !== undefined) {
-          if (target === undefined) return { kind: MEMORY_OUTCOME.NOT_FOUND } as const;
+      if (replaces !== undefined) {
+        if (target === undefined) return { kind: MEMORY_OUTCOME.NOT_FOUND } as const;
 
-          if (pinOnly) {
-            const kept = yield* updateMemory({
-              db,
-              organizationId: workspaceId,
-              id: target.id,
-              scope: key,
-              userId: target.userId,
-              agentId: target.agentId,
-              messageId: target.messageId,
-              text: target.text,
-              now,
-              updatedAt: new Date(target.updatedAt),
-              pinned,
-            });
-
-            return outcomeOf(MEMORY_OUTCOME.ALREADY_KEPT, kept);
-          }
-
-          if (same !== undefined && same.id !== target.id) {
-            yield* deleteMemory({ db, organizationId: workspaceId, id: target.id, scope: key });
-          }
-
-          const id = same?.id ?? target.id;
-          const keepPin = pinned ?? (target.pinnedAt === null ? undefined : true);
-
+        if (pinOnly) {
           const kept = yield* updateMemory({
             db,
             organizationId: workspaceId,
-            id,
+            id: target.id,
             scope: key,
-            ...writer,
-            text,
+            userId: target.userId,
+            agentId: target.agentId,
+            messageId: target.messageId,
+            text: target.text,
             now,
-            updatedAt: now,
-            ...(keepPin === undefined ? undefined : { pinned: keepPin }),
-          });
-
-          return outcomeOf(MEMORY_OUTCOME.CORRECTED, kept);
-        }
-
-        if (same !== undefined) {
-          const kept = yield* updateMemory({
-            db,
-            organizationId: workspaceId,
-            id: same.id,
-            scope: key,
-            userId: same.userId,
-            agentId: same.agentId,
-            messageId: same.messageId,
-            text,
-            now,
-            updatedAt: now,
-            ...(pinned === undefined ? undefined : { pinned }),
+            updatedAt: new Date(target.updatedAt),
+            pinned,
           });
 
           return outcomeOf(MEMORY_OUTCOME.ALREADY_KEPT, kept);
         }
 
-        const evicted = yield* makeRoom({
+        if (same !== undefined && same.id !== target.id) {
+          yield* deleteMemory({ db, organizationId: workspaceId, id: target.id, scope: key });
+        }
+
+        const id = same?.id ?? target.id;
+        const keepPin = pinned ?? (target.pinnedAt === null ? undefined : true);
+
+        const kept = yield* updateMemory({
           db,
           organizationId: workspaceId,
-          managerId: key.managerId,
-        });
-
-        const kept = yield* insertMemory({
-          ...(id === undefined ? undefined : { id }),
-          organizationId: workspaceId,
+          id,
+          scope: key,
           ...writer,
-          managerId: key.managerId,
           text,
           now,
-          pinned: pinned === true,
+          updatedAt: now,
+          ...(keepPin === undefined ? undefined : { pinned: keepPin }),
         });
 
-        return outcomeOf(MEMORY_OUTCOME.KEPT, kept, evicted);
-      }),
-    ),
+        return outcomeOf(MEMORY_OUTCOME.CORRECTED, kept);
+      }
+
+      if (same !== undefined) {
+        const kept = yield* updateMemory({
+          db,
+          organizationId: workspaceId,
+          id: same.id,
+          scope: key,
+          userId: same.userId,
+          agentId: same.agentId,
+          messageId: same.messageId,
+          text,
+          now,
+          updatedAt: now,
+          ...(pinned === undefined ? undefined : { pinned }),
+        });
+
+        return outcomeOf(MEMORY_OUTCOME.ALREADY_KEPT, kept);
+      }
+
+      const evicted = yield* makeRoom({
+        db,
+        organizationId: workspaceId,
+        managerId: key.managerId,
+      });
+
+      const kept = yield* insertMemory({
+        ...(id === undefined ? undefined : { id }),
+        organizationId: workspaceId,
+        ...writer,
+        managerId: key.managerId,
+        text,
+        now,
+        pinned: pinned === true,
+      });
+
+      return outcomeOf(MEMORY_OUTCOME.KEPT, kept, evicted);
+    }),
   );
 }
 
@@ -752,27 +755,25 @@ export function forgetMemory(
 
   if (!isWireUuid(id)) return Effect.succeed({ outcome: MEMORY_FORGET.FORGOTTEN });
 
-  return Effect.flatMap(SqlClient.SqlClient, (client) =>
-    client.withTransaction(
-      Effect.gen(function* () {
-        if (Option.isNone(yield* lockOrganizationRow(workspaceId))) {
-          return { outcome: MEMORY_FORGET.FORGOTTEN };
-        }
+  return inTransaction(
+    Effect.gen(function* () {
+      if (Option.isNone(yield* lockOrganizationRow(workspaceId))) {
+        return { outcome: MEMORY_FORGET.FORGOTTEN };
+      }
 
-        const found = yield* findMemory({ db, organizationId: workspaceId, id, scope: key });
+      const found = yield* findMemory({ db, organizationId: workspaceId, id, scope: key });
 
-        if (Option.isNone(found)) return { outcome: MEMORY_FORGET.FORGOTTEN };
+      if (Option.isNone(found)) return { outcome: MEMORY_FORGET.FORGOTTEN };
 
-        if (found.value.userId !== db.userId && !manages) {
-          return { outcome: MEMORY_FORGET.NOT_PERMITTED };
-        }
+      if (found.value.userId !== db.userId && !manages) {
+        return { outcome: MEMORY_FORGET.NOT_PERMITTED };
+      }
 
-        const [deleted] = yield* deleteMemory({ db, organizationId: workspaceId, id, scope: key });
+      const [deleted] = yield* deleteMemory({ db, organizationId: workspaceId, id, scope: key });
 
-        return deleted === undefined
-          ? { outcome: MEMORY_FORGET.FORGOTTEN }
-          : { outcome: MEMORY_FORGET.FORGOTTEN, txid: deleted.txid };
-      }),
-    ),
+      return deleted === undefined
+        ? { outcome: MEMORY_FORGET.FORGOTTEN }
+        : { outcome: MEMORY_FORGET.FORGOTTEN, txid: deleted.txid };
+    }),
   );
 }
