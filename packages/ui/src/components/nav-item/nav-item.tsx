@@ -1,11 +1,4 @@
-import {
-  type ButtonHTMLAttributes,
-  type KeyboardEvent,
-  type MouseEvent,
-  type ReactNode,
-  type Ref,
-  useContext,
-} from "react";
+import type { ButtonHTMLAttributes, KeyboardEvent, MouseEvent, ReactNode, Ref } from "react";
 import { middleOpensTab, middlePressOf, preventFocusMove } from "../../middle-press.js";
 import { said } from "../../said.js";
 import { STATUS_TONE, type StatusTone } from "../../status-tone.js";
@@ -13,7 +6,6 @@ import { CountFigure } from "../count-figure/count-figure.js";
 import { type ContextMenuProps, withContextMenu } from "../menu/context-menu.js";
 import { ClippedLine, ONE_LINE_ELEMENT, ONE_LINE_END } from "../one-line/clipped-line.js";
 import { rovingItem } from "../roving-keys/roving-keys.js";
-import { ListSelectionContext } from "../selection/list-selection.js";
 
 const ROW =
   "ui-nav-item group/nav m-0 flex h-control w-full min-w-0 cursor-press items-center gap-icon-gap rounded-control border-0 px-row-inset data-[nested=true]:ps-nav-item-nest text-left font-sans text-body-size leading-label font-text no-underline transition-[--ui-nav-item-hover] duration-(--ui-duration-hover) ease-plain disabled:cursor-default disabled:opacity-disabled data-[variant=identity]:h-auto data-[variant=identity]:min-h-nav-identity data-[variant=identity]:py-ui-6 data-[variant=step]:h-auto data-[variant=step]:items-start data-[variant=step]:py-ui-6";
@@ -204,12 +196,6 @@ export function NavItem({
   ...props
 }: NavItemProps): React.JSX.Element {
   const framed = said(actions);
-  const selecting = useContext(ListSelectionContext);
-
-  const go = (event: MouseEvent<HTMLButtonElement>) => {
-    selecting?.passOver(event);
-    onClick?.(event);
-  };
 
   const press = (
     <button
@@ -232,7 +218,7 @@ export function NavItem({
       {...middleOpensTab(onOpenInTab, keepFocus === true ? preventFocusMove : undefined)}
       onFocus={props.onFocus}
       onBlur={props.onBlur}
-      onClick={menu?.onClick ?? go}
+      onClick={menu?.onClick ?? onClick}
       {...withContextMenu(framed ? undefined : props.contextMenu, {
         onPointerDown: props.onPointerDown,
       })}

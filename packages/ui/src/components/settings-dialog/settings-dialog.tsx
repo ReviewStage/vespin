@@ -26,9 +26,7 @@ export interface SettingsDialogProps<Id extends string> {
   sections: readonly SettingsDialogSection<Id>[];
   current: Id;
   onChoose: (id: Id) => void;
-  closeLabel?: string | undefined;
   onDismiss: () => void;
-  onExited?: (() => void) | undefined;
   children: ReactNode;
 }
 
@@ -86,9 +84,7 @@ export function SettingsDialog<Id extends string>({
   sections,
   current,
   onChoose,
-  closeLabel = CLOSE,
   onDismiss,
-  onExited,
   children,
 }: SettingsDialogProps<Id>): React.JSX.Element {
   const dialog = useRef<DialogHandle>(null);
@@ -102,11 +98,7 @@ export function SettingsDialog<Id extends string>({
   const shown = sections.find((section) => section.id === current);
 
   const close = (
-    <IconButton
-      icon={<GLYPH.CLOSE />}
-      label={closeLabel}
-      onClick={() => dialog.current?.dismiss()}
-    />
+    <IconButton icon={<GLYPH.CLOSE />} label={CLOSE} onClick={() => dialog.current?.dismiss()} />
   );
 
   return (
@@ -116,7 +108,6 @@ export function SettingsDialog<Id extends string>({
       size={DIALOG_SIZE.SECTIONS}
       labelledBy={titleId}
       onDismiss={onDismiss}
-      onExited={onExited}
     >
       <div className={ROOM} data-listed={listed}>
         <div className={LIST_BAR}>

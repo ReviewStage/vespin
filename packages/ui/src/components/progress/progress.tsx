@@ -27,6 +27,15 @@ const WIDTH_CLASS = {
   [PROGRESS_WIDTH.FILL]: "max-w-none",
 } as const satisfies Record<ProgressWidth, string | undefined>;
 
+const UNREAD = {
+  "aria-hidden": true,
+  role: undefined,
+  "aria-valuemin": undefined,
+  "aria-valuemax": undefined,
+  "aria-valuenow": undefined,
+  "aria-valuetext": undefined,
+} as const;
+
 function percentOf(value: number): number {
   if (!Number.isFinite(value)) return 0;
 
@@ -35,14 +44,12 @@ function percentOf(value: number): number {
 
 export function Progress({
   value,
-  label,
   tone = PROGRESS_TONE.WORKING,
   size = PROGRESS_SIZE.REGULAR,
   width = PROGRESS_WIDTH.METER,
   mark,
 }: {
   value: number;
-  label?: string | undefined;
   tone?: ProgressTone | undefined;
   size?: ProgressSize | undefined;
   width?: ProgressWidth | undefined;
@@ -50,32 +57,13 @@ export function Progress({
 }): React.JSX.Element {
   const percent = percentOf(value);
 
-  const read =
-    label === undefined
-      ? ({
-          "aria-hidden": true,
-          role: undefined,
-          "aria-valuemin": undefined,
-          "aria-valuemax": undefined,
-          "aria-valuenow": undefined,
-          "aria-valuetext": undefined,
-        } as const)
-      : ({
-          role: "progressbar",
-          "aria-label": label,
-          "aria-valuemin": 0,
-          "aria-valuemax": 100,
-          "aria-valuenow": Math.round(percent),
-          "aria-valuetext": undefined,
-        } as const);
-
   return (
     <ShadcnProgress
       value={percent}
       data-tone={tone}
       data-size={size}
       className={cn("relative", WIDTH_CLASS[width])}
-      {...read}
+      {...UNREAD}
     >
       {mark === undefined ? null : (
         <span

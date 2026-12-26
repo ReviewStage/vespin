@@ -180,8 +180,6 @@ export function CardPress({
         disabled={disabled}
         {...middleOpensTab(onOpenInTab, choosable ? holdRun : undefined)}
         onClick={(event: ReactMouseEvent<HTMLButtonElement>) => {
-          if (!choosable) selecting?.passOver(event);
-
           if (!(choosable && selecting.press(selectKey, event))) onPress(event);
           onClick?.(event);
         }}

@@ -78,14 +78,9 @@ function Tasks({
 
   return (
     <CollectionPage
-      frame={PAGE_FRAME.PAGE}
-      title="Tasks"
-      description="Everything planned in this workspace."
-      actions={
-        <Button variant={BUTTON_VARIANT.PRIMARY} icon={<PlusIcon />}>
-          New task
-        </Button>
-      }
+      frame={PAGE_FRAME.TOOLBAR}
+      label="Tasks"
+      toolbar={<Toolbar />}
       filters={
         <>
           <TextField label="Search tasks" placeholder="Search" value={query} onChange={setQuery} />
@@ -143,42 +138,6 @@ function Toolbar(): React.JSX.Element {
   );
 }
 
-function TasksUnderToolbar({ state }: { state: CollectionState }): React.JSX.Element {
-  const [query, setQuery] = useState("");
-
-  return (
-    <CollectionPage
-      frame={PAGE_FRAME.TOOLBAR}
-      label="Tasks"
-      toolbar={<Toolbar />}
-      filters={
-        <TextField label="Search tasks" placeholder="Search" value={query} onChange={setQuery} />
-      }
-      state={state}
-      loadingLabel="Loading tasks"
-      empty={<p>No tasks yet. Start one by talking it through.</p>}
-      error={
-        <ErrorState failure={CATALOG_FAILURE}>
-          Couldn't load tasks. Try again in a moment.
-        </ErrorState>
-      }
-    >
-      <List label="Tasks">
-        <ListGroupHead label="This week" />
-        {TASKS.map((task) => (
-          <ListRow
-            key={task.id}
-            title={task.name}
-            description={task.detail}
-            meta={task.when}
-            onPress={() => undefined}
-          />
-        ))}
-      </List>
-    </CollectionPage>
-  );
-}
-
 function Board(): React.JSX.Element {
   return (
     <CollectionPage
@@ -199,25 +158,6 @@ function Board(): React.JSX.Element {
         ))}
       </div>
     </CollectionPage>
-  );
-}
-
-function SwitchedUnderToolbar(): React.JSX.Element {
-  const [state, setState] = useState<CollectionState>(COLLECTION_STATE.READY);
-
-  return (
-    <div className="catalog-stack">
-      <ChoiceBar<CollectionState>
-        label="Content state"
-        items={STATES}
-        value={state}
-        look={CHOICE_BAR_LOOK.SEGMENTED}
-        onChange={setState}
-      />
-      <div className="catalog-screen catalog-screen-collection">
-        <TasksUnderToolbar state={state} />
-      </div>
-    </div>
   );
 }
 
@@ -265,9 +205,6 @@ function CollectionPages(): React.JSX.Element {
             <Tasks state={COLLECTION_STATE.READY} />
           </div>
         </div>
-      </CatalogSection>
-      <CatalogSection id="collection-page-toolbar" title="Under the window's toolbar">
-        <SwitchedUnderToolbar />
       </CatalogSection>
       <CatalogSection
         id="collection-page-board"

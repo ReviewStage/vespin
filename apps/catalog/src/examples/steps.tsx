@@ -46,7 +46,7 @@ function PasteExample(): React.JSX.Element {
   );
 }
 
-function CheckedPasteExample({ accepted }: { accepted: boolean }): React.JSX.Element {
+function CheckedPasteExample(): React.JSX.Element {
   return (
     <PasteSteps
       first={{
@@ -59,10 +59,8 @@ function CheckedPasteExample({ accepted }: { accepted: boolean }): React.JSX.Ele
       }}
       label="Paste the key"
       placeholder="sk-…"
-      busy={!accepted}
+      busy
       busyWords="Checking"
-      accepted={accepted}
-      acceptedWords="Connected"
       value="sk-example-key-0000000000"
       onChange={() => undefined}
       onSave={() => undefined}
@@ -145,10 +143,7 @@ function StepsExample(): React.JSX.Element {
         <PasteExample />
       </CatalogSection>
       <CatalogSection id="steps-paste-checking" title="The pasted key, checked">
-        <CheckedPasteExample accepted={false} />
-      </CatalogSection>
-      <CatalogSection id="steps-paste-accepted" title="The pasted key, accepted">
-        <CheckedPasteExample accepted />
+        <CheckedPasteExample />
       </CatalogSection>
     </>
   );

@@ -143,7 +143,6 @@ import {
   newMessagesStandingOf,
   PlaceholderScope,
   QuietWords,
-  SCROLL_ANCHOR,
   SKELETON_KIND,
   Skeleton,
   SkeletonRegion,
@@ -3759,7 +3758,6 @@ function OpenedFeed({
     keys: countedKeys,
     narrowing,
     holding: centering,
-    anchor: SCROLL_ANCHOR.HELD,
     keeping: {
       from,
       onKeep: (place) => {

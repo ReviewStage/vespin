@@ -1,16 +1,11 @@
-import {
-  ALWAYS_ALLOW_COMMAND_WORDS,
-  APPROVAL_PRESS_WORDS,
-  DENY_WHY_WORDS,
-} from "@repo/features/agent-approval-model";
+import { APPROVAL_PRESS_WORDS, DENY_WHY_WORDS } from "@repo/features/agent-approval-model";
 import { type ReactNode, useState } from "react";
 import type { ShownError } from "../../reported-failure.js";
 import { ReplayPrivate } from "../../session-replay-marks.js";
 import { BUTTON_VARIANT, Button } from "../button/button.js";
 import { ErrorLine } from "../error-line/error-line.js";
 import { GAP, Inline, Stack } from "../layout/layout.js";
-import { TEXT_FONT, TEXT_TONE, TEXT_VARIANT, Text } from "../text/text.js";
-import { TextField } from "../text-field/text-field.js";
+import { TEXT_FONT, TEXT_VARIANT, Text } from "../text/text.js";
 
 export const APPROVAL_ACTION = {
   ALLOW: "allow",
@@ -28,14 +23,6 @@ export const DENY_NOTE_WORDS = {
   PLACEHOLDER: DENY_WHY_WORDS.PLACEHOLDER,
 } as const;
 
-export const APPROVAL_COMMAND_PLACE = {
-  IN_PRESS: "in-press",
-  UNDER: "under",
-} as const;
-
-export type ApprovalCommandPlace =
-  (typeof APPROVAL_COMMAND_PLACE)[keyof typeof APPROVAL_COMMAND_PLACE];
-
 export const APPROVAL_OFFER = {
   ONCE_OR_ALWAYS: "once-or-always",
   ONCE_OR_SENDERS: "once-or-senders",
@@ -49,7 +36,7 @@ const WORDS = {
   ALLOW_FOR_AGENT: APPROVAL_PRESS_WORDS.ALLOW_FOR_AGENT,
   ALLOW_SENDERS: APPROVAL_PRESS_WORDS.ALLOW_SENDERS,
   ALLOWING: APPROVAL_PRESS_WORDS.ALLOWING,
-  ...DENY_NOTE_WORDS,
+  DENY: DENY_NOTE_WORDS.DENY,
 } as const;
 
 const ALWAYS_WORDS = {
@@ -65,77 +52,20 @@ export interface DenyNoteDoors {
   readonly onCancel: () => void;
 }
 
-function CommandWords({
-  variant,
-  children,
-}: {
-  variant: typeof TEXT_VARIANT.LABEL | typeof TEXT_VARIANT.CAPTION;
-  children: string;
-}): React.JSX.Element {
-  return (
-    <Text as="span" variant={variant} font={TEXT_FONT.MONO}>
-      <ReplayPrivate>{children}</ReplayPrivate>
-    </Text>
-  );
-}
-
-function DenyNote({ busy, maxLength, onDeny, onCancel }: DenyNoteDoors): React.JSX.Element {
-  const [words, setWords] = useState("");
-
-  const deny = () => {
-    if (busy) return;
-    const message = words.trim();
-    onDeny(message === "" ? undefined : message);
-  };
-
-  return (
-    <Inline gap={GAP.CONTROL} grow>
-      <Inline gap={GAP.CONTROL} grow>
-        <TextField
-          label={WORDS.LABEL}
-          placeholder={WORDS.PLACEHOLDER}
-          value={words}
-          onChange={setWords}
-          maxLength={maxLength}
-          autoFocus
-          readOnly={busy}
-          onEnter={deny}
-          onEscape={busy ? undefined : onCancel}
-        />
-      </Inline>
-      <Inline gap={GAP.CONTROL} wrap={false}>
-        <Button
-          variant={BUTTON_VARIANT.DANGER}
-          busy={busy}
-          busyLabel={WORDS.DENYING}
-          onClick={deny}
-        >
-          {WORDS.DENY}
-        </Button>
-        <Button variant={BUTTON_VARIANT.QUIET} disabled={busy} onClick={onCancel}>
-          {WORDS.CANCEL}
-        </Button>
-      </Inline>
-    </Inline>
-  );
-}
-
 export function ApprovalActions({
   answering,
   error,
   noteMaxLength,
   note,
   command,
-  commandPlace = APPROVAL_COMMAND_PLACE.IN_PRESS,
   offer = APPROVAL_OFFER.ONCE_OR_ALWAYS,
   onAnswer,
 }: {
   answering?: ApprovalAction | undefined;
   error?: ShownError | undefined;
   noteMaxLength?: number | undefined;
-  note?: ((doors: DenyNoteDoors) => ReactNode) | undefined;
+  note: (doors: DenyNoteDoors) => ReactNode;
   command?: string | undefined;
-  commandPlace?: ApprovalCommandPlace | undefined;
   offer?: ApprovalOffer | undefined;
   onAnswer: (action: ApprovalAction, message?: string) => void;
 }): React.JSX.Element {
@@ -152,11 +82,7 @@ export function ApprovalActions({
   return (
     <Stack gap={GAP.TIGHT}>
       {denying ? (
-        note === undefined ? (
-          <DenyNote {...doors} />
-        ) : (
-          note(doors)
-        )
+        note(doors)
       ) : (
         <Inline gap={GAP.CONTROL}>
           <Button
@@ -176,12 +102,14 @@ export function ApprovalActions({
               busyLabel={WORDS.ALLOWING}
               onClick={() => onAnswer(APPROVAL_ACTION.ALLOW_FOR_AGENT)}
             >
-              {command === undefined || commandPlace !== APPROVAL_COMMAND_PLACE.IN_PRESS ? (
+              {command === undefined ? (
                 ALWAYS_WORDS[offer]
               ) : (
                 <>
                   {`${ALWAYS_WORDS[offer]} `}
-                  <CommandWords variant={TEXT_VARIANT.LABEL}>{command}</CommandWords>
+                  <Text as="span" variant={TEXT_VARIANT.LABEL} font={TEXT_FONT.MONO}>
+                    <ReplayPrivate>{command}</ReplayPrivate>
+                  </Text>
                 </>
               )}
             </Button>
@@ -190,13 +118,6 @@ export function ApprovalActions({
             {WORDS.DENY}
           </Button>
         </Inline>
-      )}
-      {command === undefined || commandPlace !== APPROVAL_COMMAND_PLACE.UNDER || denying ? null : (
-        <Text variant={TEXT_VARIANT.CAPTION} tone={TEXT_TONE.MUTED}>
-          {ALWAYS_ALLOW_COMMAND_WORDS.BEFORE}
-          <CommandWords variant={TEXT_VARIANT.CAPTION}>{command}</CommandWords>
-          {ALWAYS_ALLOW_COMMAND_WORDS.AFTER}
-        </Text>
       )}
       <ErrorLine error={error} />
     </Stack>

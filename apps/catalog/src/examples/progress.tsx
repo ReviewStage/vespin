@@ -20,9 +20,6 @@ function ProgressBars(): React.JSX.Element {
           ))}
         </Stack>
       </CatalogSection>
-      <CatalogSection id="progress-labeled" title="Named by its label">
-        <Progress value={64} label="Uploading the recording" />
-      </CatalogSection>
       <CatalogSection id="progress-attention" title="Needing a person">
         <Stack gap={GAP.ICON}>
           <Text variant={TEXT_VARIANT.CAPTION} tone={TEXT_TONE.MUTED}>
