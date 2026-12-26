@@ -17,10 +17,16 @@ import {
   type Parked,
   parked,
 } from "@repo/host/local-database";
-import type { SQLiteBindValue, SQLiteRunResult } from "expo-sqlite";
+import type { SQLiteBindValue, SQLiteOpenOptions, SQLiteRunResult } from "expo-sqlite";
 import { LAUNCH_PHASE, noteLaunchPhase } from "../launch-phases.js";
 
 const IOS_HELD_ROWS = 10_000;
+
+const WRITER_PRAGMAS = "PRAGMA busy_timeout = 5000; PRAGMA synchronous = NORMAL;";
+
+const READER_PRAGMAS = "PRAGMA busy_timeout = 50; PRAGMA query_only = ON;";
+
+const OWN_CONNECTION: SQLiteOpenOptions = { useNewConnection: true };
 
 type BindValues = SQLiteBindValue[];
 
@@ -43,12 +49,13 @@ interface ExpoAsyncDatabase {
   readonly execAsync: (source: string) => Promise<void>;
   readonly runAsync: (source: string, params: BindValues) => Promise<SQLiteRunResult>;
   readonly getAllAsync: <Row>(source: string, params: BindValues) => Promise<Row[]>;
+  readonly getAllSync: (source: string, params: BindValues) => readonly LocalDatabaseRow[];
   readonly closeAsync: () => Promise<void>;
 }
 
 type OpenDatabaseAsync = (
   databaseName: string,
-  options: undefined,
+  options: SQLiteOpenOptions | undefined,
   directory: string,
 ) => Promise<ExpoAsyncDatabase>;
 
@@ -68,6 +75,7 @@ function placed(file: string): PlacedFile {
 function openAt(openDatabase: OpenDatabase, file: string): LocalDatabaseConnection {
   const { name, folder } = placed(file);
   const database = openDatabase(name, undefined, folder);
+  database.execSync(WRITER_PRAGMAS);
   noteLaunchPhase(LAUNCH_PHASE.LOCAL);
 
   return {
@@ -84,7 +92,58 @@ function openAt(openDatabase: OpenDatabase, file: string): LocalDatabaseConnecti
   };
 }
 
-function asyncPrimitives(database: Parked<ExpoAsyncDatabase>): SqlitePrimitives {
+interface KeptConnections {
+  readonly writer: ExpoAsyncDatabase;
+  reader: ExpoAsyncDatabase | undefined;
+}
+
+async function openedWith(
+  opening: Promise<ExpoAsyncDatabase>,
+  pragmas: string,
+): Promise<ExpoAsyncDatabase> {
+  const database = await opening;
+
+  try {
+    await database.execAsync(pragmas);
+  } catch (cause) {
+    await database.closeAsync();
+    throw cause;
+  }
+
+  return database;
+}
+
+async function connectionsAt(
+  openDatabaseAsync: OpenDatabaseAsync,
+  { name, folder }: PlacedFile,
+): Promise<KeptConnections> {
+  const writer = await openedWith(openDatabaseAsync(name, undefined, folder), WRITER_PRAGMAS);
+
+  try {
+    const reader = await openedWith(
+      openDatabaseAsync(name, OWN_CONNECTION, folder),
+      READER_PRAGMAS,
+    );
+
+    return { writer, reader };
+  } catch (cause) {
+    await writer.closeAsync();
+    throw cause;
+  }
+}
+
+async function connectionsClosed(connections: KeptConnections): Promise<void> {
+  const { reader, writer } = connections;
+
+  if (reader !== undefined) {
+    await reader.closeAsync();
+    connections.reader = undefined;
+  }
+
+  await writer.closeAsync();
+}
+
+function asyncPrimitives(database: Parked<KeptConnections>): SqlitePrimitives {
   const over = (open: ExpoAsyncDatabase): SqlitePrimitives => ({
     exec: (sql) => open.execAsync(sql),
     all: (sql, params) => open.getAllAsync<SqliteRow>(sql, bindValues(params)),
@@ -95,7 +154,7 @@ function asyncPrimitives(database: Parked<ExpoAsyncDatabase>): SqlitePrimitives 
   });
 
   const held = <A>(step: (primitives: SqlitePrimitives) => Promise<A>) =>
-    database.use((open) => step(over(open)));
+    database.use(({ writer }) => step(over(writer)));
 
   return {
     exec: (sql) => held((open) => open.exec(sql)),
@@ -110,11 +169,11 @@ async function collectionsAt(
   openDatabaseAsync: OpenDatabaseAsync,
   file: string,
 ): Promise<KeptCollectionsDatabase> {
-  const { name, folder } = placed(file);
-  const opening = () => openDatabaseAsync(name, undefined, folder);
+  const place = placed(file);
+  const opening = () => connectionsAt(openDatabaseAsync, place);
   const opened = await opening();
-  await opened.execAsync("PRAGMA user_version");
-  const database = parked(opened, opening, (open) => open.closeAsync());
+  await opened.writer.execAsync("PRAGMA user_version");
+  const database = parked(opened, opening, connectionsClosed);
 
   const store = await keptSqliteStore(asyncPrimitives(database), {
     budgetBytes: IOS_COLLECTIONS_BUDGET_BYTES,
@@ -122,7 +181,11 @@ async function collectionsAt(
 
   noteLaunchPhase(LAUNCH_PHASE.KEPT);
 
-  return { ...keptCollectionsOver(store), parking: database };
+  return {
+    ...keptCollectionsOver(store),
+    readNow: (sql, parameters) => database.now()?.reader?.getAllSync(sql, bindValues(parameters)),
+    parking: database,
+  };
 }
 
 async function wordsAt(
@@ -130,7 +193,11 @@ async function wordsAt(
   file: string,
 ): Promise<KeptWordsDatabase> {
   const { name, folder } = placed(file);
-  const database = await openDatabaseAsync(name, undefined, folder);
+
+  const database = await openedWith(
+    openDatabaseAsync(name, undefined, folder),
+    `${WRITER_PRAGMAS} PRAGMA journal_mode = WAL;`,
+  );
 
   return {
     exec: (sql) => database.execAsync(sql),
