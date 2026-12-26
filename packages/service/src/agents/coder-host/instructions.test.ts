@@ -59,6 +59,7 @@ const cloudCoderInstructions = (
   startBranch?: string,
   cwd?: string,
   extras: readonly string[] = [],
+  placed: Partial<Pick<Agent, "machine" | "sandboxProvider">> = {},
 ) =>
   Effect.gen(function* () {
     const userId = yield* openAccount;
@@ -78,7 +79,7 @@ const cloudCoderInstructions = (
       machine: AGENT_MACHINE.VERCEL,
     });
 
-    const agent = Option.getOrThrow(started).agent;
+    const agent = { ...Option.getOrThrow(started).agent, ...placed };
 
     return agentCoderInstructions(agent, {
       repositories: extras.map((each) => ({
@@ -156,7 +157,7 @@ it.layer(getTestDB())("a coding agent's instructions", (it) => {
   );
 
   it.effect(
-    "a cloud agent is told the folder each of its repositories is in, and to run git there where its shell starts above them",
+    "an agent in a sandbox is told the folder each of its repositories is in, and to run git there where its shell starts above them",
     () =>
       Effect.gen(function* () {
         const alone = yield* cloudCoderInstructions("Acme/Relay", "main", "/workspace/acme/relay");
@@ -165,6 +166,15 @@ it.layer(getTestDB())("a coding agent's instructions", (it) => {
           "Acme/Api",
         ]);
 
+        const onHostVm = yield* cloudCoderInstructions(
+          "Acme/Relay",
+          "main",
+          "/workspace",
+          ["Acme/Api"],
+          { machine: AGENT_MACHINE.DEVICE, sandboxProvider: SANDBOX_PROVIDER.HOST },
+        );
+
+        expect(onHostVm).toContain("`Acme/Api`, at `/workspace/acme/api` on `release`.");
         expect(alone).toContain(
           "`Acme/Relay` is checked out at `/workspace/acme/relay` on `main`; Bash starts there.",
         );
