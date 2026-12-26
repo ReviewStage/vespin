@@ -92,6 +92,7 @@ import { readMentioned } from "../mentioned-reads.js";
 import { REPOSITORY_REFUSAL } from "../repository-shell.js";
 import {
   type AgentSessions,
+  PLAN_REFUSAL,
   RUNTIME_REFUSAL,
   SESSION_SEND_OUTCOME,
   type SessionMessage,
@@ -125,6 +126,7 @@ export interface SteerLine {
   readonly chat?: SteerChat | undefined;
   readonly handedFor?: string | undefined;
   readonly pressedBy?: string | undefined;
+  readonly waitsOutLimit?: true | undefined;
 }
 
 export interface SteerChat {
@@ -331,11 +333,18 @@ interface HandOverOutcome {
   refused: HostedRefusal | undefined;
   kept: LineRefused | undefined;
   waitsOnDevice: boolean;
+  waitsForReset: boolean;
   ended: boolean;
 }
 
 function nothingHandedOver(): HandOverOutcome {
-  return { refused: undefined, kept: undefined, waitsOnDevice: false, ended: false };
+  return {
+    refused: undefined,
+    kept: undefined,
+    waitsOnDevice: false,
+    waitsForReset: false,
+    ended: false,
+  };
 }
 
 function handOverFailed(
@@ -345,6 +354,8 @@ function handOverFailed(
   outcome.refused = failedCallRefusal(failed);
   outcome.kept = refusedLineEnd(failed);
   outcome.waitsOnDevice = failed.runtimeRefusal === RUNTIME_REFUSAL.DEVICE_AWAY;
+  outcome.waitsForReset =
+    failed.planRefusal === PLAN_REFUSAL.LIMIT_REACHED && failed.planResetsAt !== undefined;
 
   return false;
 }
@@ -447,6 +458,7 @@ function queuedLineOf(line: SteerLine) {
       ...(line.serverWords === undefined ? undefined : { serverWords: line.serverWords }),
       ...(line.mentionWords === undefined ? undefined : { mentionWords: line.mentionWords }),
       ...(line.adopts === undefined ? undefined : { adopts: line.adopts }),
+      ...(line.waitsOutLimit === undefined ? undefined : { waitsOutLimit: line.waitsOutLimit }),
       ...(line.chat === undefined ? undefined : { chat: line.chat }),
     },
   };
@@ -666,6 +678,7 @@ export const steerAgentWritten = /* @__PURE__ */ Effect.fn("web/steerAgent")(fun
     Effect.map(
       (taken): LineDispatched =>
         taken ||
+        (line.waitsOutLimit === true && outcome.waitsForReset) ||
         (outcome.waitsOnDevice && LINE_WAITS_ON_DEVICE) ||
         (keepsRefused ? (outcome.kept ?? false) : false),
     ),

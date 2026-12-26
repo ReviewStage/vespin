@@ -850,7 +850,9 @@ export function turnEndCounted(
 
 const turnEndCounting = Layer.succeed(SettledTurnListener, { heard: turnEndCounted });
 
-function turnPauseCounted(turn: PausedAgentTurn): Effect.Effect<void, never, DatabaseServices> {
+export function turnPauseCounted(
+  turn: PausedAgentTurn,
+): Effect.Effect<void, never, DatabaseServices> {
   return recordServerEventOf(
     SERVER_EVENT.TURN_PAUSE,
     Effect.map(
@@ -867,7 +869,7 @@ function turnPauseCounted(turn: PausedAgentTurn): Effect.Effect<void, never, Dat
   );
 }
 
-export const pausedTurnListener = Layer.succeed(PausedTurnListener, { heard: turnPauseCounted });
+const turnPauseCounting = Layer.succeed(PausedTurnListener, { heard: turnPauseCounted });
 
 export const productAnalyticsFromEnvironment = productAnalyticsOfEnvironment;
 
@@ -882,7 +884,7 @@ export function recordingProductAnalytics() {
       nameWorkspace: () => Effect.void,
     }),
     turnEndCounting,
-    pausedTurnListener,
+    turnPauseCounting,
   );
 
   return { layer, recorded, responses };
