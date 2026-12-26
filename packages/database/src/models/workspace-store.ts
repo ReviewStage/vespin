@@ -49,7 +49,6 @@ import { invitation, member, organization, user } from "../schemas/auth.js";
 import { githubApprovalRequest } from "../schemas/github-approval-request.js";
 import { githubInstallation } from "../schemas/github-installation.js";
 import { githubPersonalToken } from "../schemas/github-personal-token.js";
-import { githubRepository } from "../schemas/github-repository.js";
 import { githubRepositoryRead } from "../schemas/github-repository-read.js";
 import { inboxItem } from "../schemas/inbox.js";
 import { managerEveryone } from "../schemas/manager-everyone.js";
@@ -59,7 +58,6 @@ import { conversations } from "../schemas/storage.js";
 import { task } from "../schemas/task.js";
 import { taskPageVersion } from "../schemas/task-page.js";
 import { workspaceFormerSlug } from "../schemas/workspace-former-slug.js";
-import { workspaceRepository } from "../schemas/workspace-repository.js";
 import { workspaceTokenRepository } from "../schemas/workspace-token-repository.js";
 import { INVITATION_STATUS } from "../storage-vocabulary.js";
 import { PRIMARY_REPOSITORY, primaryRepositoryOf } from "./primary-repository.js";
@@ -676,28 +674,6 @@ function seenThroughGitHub(userId: string, row: GitHubReachedColumns): SQL {
   return sql`(${eq(row.access, GITHUB_ACCESS.APP)} or ${eq(row.owner, userId)} or ${readsOnToken(userId, row.repository)})`;
 }
 
-const TOKEN_REPOSITORY_ON_APP = exists(
-  queryBuilder
-    .select({ one: workspaceRepository.id })
-    .from(workspaceRepository)
-    .innerJoin(githubRepository, eq(githubRepository.id, workspaceRepository.githubRepositoryId))
-    .innerJoin(
-      githubInstallation,
-      and(
-        eq(githubInstallation.organizationId, workspaceRepository.organizationId),
-        eq(githubInstallation.status, GITHUB_INSTALLATION_STATUS.ACTIVE),
-        sql`lower(${githubInstallation.accountLogin}) = lower(split_part(${githubRepository.fullName}, '/', 1))`,
-      ),
-    )
-    .where(
-      and(
-        eq(workspaceRepository.organizationId, workspaceTokenRepository.organizationId),
-        sql`lower(${githubRepository.fullName}) = lower(${workspaceTokenRepository.repository})`,
-        isNotNull(workspaceRepository.appCheckedAt),
-      ),
-    ),
-);
-
 function readsEveryTokenRepository(userId: string, organizationId: SQLWrapper): SQL {
   return notExists(
     queryBuilder
@@ -710,7 +686,6 @@ function readsEveryTokenRepository(userId: string, organizationId: SQLWrapper): 
             workspaceTokenRepository.addedByUserId,
             workspaceTokenRepository.organizationId,
           ),
-          not(TOKEN_REPOSITORY_ON_APP),
           not(readsOnToken(userId, workspaceTokenRepository.repository)),
         ),
       ),

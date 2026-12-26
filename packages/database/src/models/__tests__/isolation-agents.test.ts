@@ -23,16 +23,11 @@ import { SqlClient } from "effect/sql";
 import { TestClock } from "effect/testing";
 import { Database } from "../../core/query.js";
 import { memberDb } from "../../core/scoped-db.js";
-import {
-  GITHUB_ACCOUNT_TYPE,
-  GITHUB_INSTALLATION_STATUS,
-} from "../../github-installation-vocabulary.js";
 import { agentTable } from "../../schemas/agent.js";
 import { agentApproval } from "../../schemas/agent-approval.js";
 import { agentPin } from "../../schemas/agent-pin.js";
 import { agentRepository } from "../../schemas/agent-repository.js";
 import { member, organization, user } from "../../schemas/auth.js";
-import { githubInstallation } from "../../schemas/github-installation.js";
 import { githubPersonalToken } from "../../schemas/github-personal-token.js";
 import { conversations, turns } from "../../schemas/storage.js";
 import { task } from "../../schemas/task.js";
@@ -121,7 +116,6 @@ import {
   listStandingVoiceCalls,
   readVoiceCall,
 } from "../voice-calls.js";
-import { setAppRepositoriesChecked } from "../workspace-repositories.js";
 import { addWorkspaceTokenRepositories } from "../workspace-token-repository-store.js";
 import { type ConversationTarget, storeWriter } from "../writer.js";
 
@@ -1534,25 +1528,6 @@ it.layer(getTestDB())(
             yield* reads("acme/secret");
             assert.deepEqual(yield* seenBy(teammate), guarded);
 
-            const vault = { id: 990_001, fullName: "acme/vault", updatedAt: now };
-            yield* setAppRepositoriesChecked(ownerDb, workspace, [vault], true, now);
-            assert.deepEqual(yield* seenBy(teammate), guarded);
-            yield* Database.use((db) =>
-              db.insert(githubInstallation).values({
-                installationId: 990_001,
-                organizationId: workspace,
-                accountId: 990_001,
-                accountLogin: "Acme",
-                accountType: GITHUB_ACCOUNT_TYPE.ORGANIZATION,
-                status: GITHUB_INSTALLATION_STATUS.ACTIVE,
-                createdAt: now,
-                updatedAt: now,
-              }),
-            );
-            assert.deepEqual(yield* seenBy(teammate), all);
-
-            yield* setAppRepositoriesChecked(ownerDb, workspace, [vault], false, now);
-            assert.deepEqual(yield* seenBy(teammate), guarded);
             yield* reads("acme/vault");
             assert.deepEqual(yield* seenBy(teammate), all);
           }),
