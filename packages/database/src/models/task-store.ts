@@ -10,11 +10,7 @@ import {
 } from "@repo/features/description-notes";
 import type { DescriptionSectionWriter } from "@repo/features/description-sections";
 import { DEVICE_KIND } from "@repo/features/device-agent-wire";
-import {
-  GITHUB_ACCESS,
-  type GitHubAccess,
-  sameTreeRepository,
-} from "@repo/features/github-repositories-wire";
+import { GITHUB_ACCESS, type GitHubAccess } from "@repo/features/github-repositories-wire";
 import { managerFaceSchema } from "@repo/features/manager-face";
 import { agentName } from "@repo/features/model-label";
 import { READ_MARK, type ReadMark } from "@repo/features/read-mark";
@@ -108,13 +104,7 @@ export class TaskAssigneeNotMember extends Data.TaggedError("TaskAssigneeNotMemb
 
 export class TaskManagerRefused extends Data.TaggedError("TaskManagerRefused") {}
 
-export class TaskTreeRepositoryLocked extends Data.TaggedError("TaskTreeRepositoryLocked") {}
-
 export class TaskParentUnreached extends Data.TaggedError("TaskParentUnreached") {}
-
-export class TaskParentRepositoryDiffers extends Data.TaggedError("TaskParentRepositoryDiffers")<{
-  readonly repository: string | null;
-}> {}
 
 export class TaskParentCycle extends Data.TaggedError("TaskParentCycle") {}
 
@@ -188,8 +178,6 @@ export interface NewTask {
 export interface TaskChanges {
   readonly name?: string;
   readonly organizationId?: string;
-  readonly repository?: string | null;
-  readonly githubAccess?: GitHubAccess;
   readonly pinned?: boolean;
   readonly pinPosition?: string;
   readonly readMark?: ReadMark;
@@ -1012,27 +1000,6 @@ const lockTask = findRowOption({
   execute: ({ db, taskId }) => db.selectTasks(TASK_COLUMNS, eq(task.id, taskId)).for("update"),
 });
 
-const hasChildren = SqlSchema.findOneOption({
-  Request: Schema.Struct({ taskId: Schema.String }),
-  Result: Schema.Struct({ id: Schema.String }),
-  execute: ({ taskId }) =>
-    Database.use((db) =>
-      db.select({ id: task.id }).from(task).where(eq(task.parentTaskId, taskId)).limit(1),
-    ),
-});
-
-const treeRepositoryHeld = Effect.fnUntraced(function* (
-  locked: Pick<TaskRow, "id" | "repository" | "parentTaskId">,
-  asked: string | null,
-): Effect.fn.Return<void, TaskStoreFailure | TaskTreeRepositoryLocked, DatabaseServices> {
-  if (sameTreeRepository(asked, locked.repository)) return;
-
-  const inTree =
-    locked.parentTaskId !== null || Option.isSome(yield* hasChildren({ taskId: locked.id }));
-
-  if (inTree) return yield* new TaskTreeRepositoryLocked();
-});
-
 const lockTaskPair = findRows({
   Request: Schema.Struct({ db: MemberDatabaseSchema, taskIds: Schema.Array(Schema.String) }),
   decode: TASK_ROW_DECODERS,
@@ -1057,27 +1024,9 @@ const findAmongAncestors = SqlSchema.findOneOption({
     ),
 });
 
-const readTaskRow = findRowOption({
-  Request: TaskKeySchema,
-  decode: TASK_ROW_DECODERS,
-  execute: ({ db, taskId }) => db.selectTasks(TASK_COLUMNS, eq(task.id, taskId)),
-});
-
-export function checkTreeRepository(
-  db: MemberDatabase,
-  taskId: string,
-  asked: string | null,
-): Effect.Effect<void, TaskStoreFailure | TaskTreeRepositoryLocked, DatabaseServices> {
-  return Effect.flatMap(readTaskRow({ db, taskId }), (row) =>
-    Option.isNone(row) ? Effect.void : treeRepositoryHeld(row.value, asked),
-  );
-}
-
 const TaskColumnChangesSchema = Schema.Struct({
   name: Schema.optionalKey(Schema.String),
   organizationId: Schema.optionalKey(Schema.String),
-  repository: Schema.optionalKey(Schema.NullOr(Schema.String)),
-  githubAccess: Schema.optionalKey(GitHubAccessSchema),
   number: Schema.optionalKey(Schema.Number),
   status: Schema.optionalKey(taskStatusSchema),
   completedAt: Schema.optionalKey(Schema.NullOr(Schema.Date)),
@@ -1144,7 +1093,7 @@ const insertOf = (db: MemberDatabase, started: NewTask & { readonly id?: string 
       userId: db.userId,
       organizationId: started.organizationId,
       name: defaults.name,
-      repository: defaults.repository,
+      repository: started.repository ?? null,
       githubAccess: started.githubAccess ?? GITHUB_ACCESS.APP,
       parentTaskId: started.parentTaskId ?? null,
       description: started.text ?? "",
@@ -1634,12 +1583,6 @@ function columnChangesOf(
     ...(movedNumber === undefined || changes.organizationId === undefined
       ? undefined
       : { organizationId: changes.organizationId, number: movedNumber }),
-    ...(changes.repository === undefined
-      ? undefined
-      : {
-          repository: changes.repository,
-          githubAccess: changes.githubAccess ?? GITHUB_ACCESS.APP,
-        }),
     ...(changes.status === undefined || changes.status === standing.status
       ? undefined
       : statusColumnsOf(changes.status, now, doneBy)),
@@ -1903,7 +1846,7 @@ export function updateTaskCommitted<E = never, R = never, RA = never>(
   doneArchive?: TaskDoneArchive<RA>,
 ): Effect.Effect<
   Option.Option<TaskChanged>,
-  TaskStoreFailure | TaskAssigneeNotMember | TaskManagerRefused | TaskTreeRepositoryLocked | E,
+  TaskStoreFailure | TaskAssigneeNotMember | TaskManagerRefused | E,
   DatabaseServices | R | RA
 > {
   return Effect.flatMap(SqlClient.SqlClient, (client) =>
@@ -1913,14 +1856,8 @@ export function updateTaskCommitted<E = never, R = never, RA = never>(
 
         if (Option.isNone(locked)) return Option.none();
 
-        if (changes.repository !== undefined) {
-          yield* treeRepositoryHeld(locked.value, changes.repository);
-        }
-
         if (changes.organizationId !== undefined && moveGuard !== undefined) {
-          yield* moveGuard(
-            changes.repository === undefined ? locked.value.repository : changes.repository,
-          );
+          yield* moveGuard(locked.value.repository);
         }
 
         const now = yield* DateTime.nowAsDate;
@@ -2088,7 +2025,7 @@ export function setTaskParent(
   parentTaskId: string | null,
 ): Effect.Effect<
   Option.Option<TaskCommitted<Task>>,
-  TaskStoreFailure | TaskParentUnreached | TaskParentRepositoryDiffers | TaskParentCycle,
+  TaskStoreFailure | TaskParentUnreached | TaskParentCycle,
   DatabaseServices
 > {
   return Effect.flatMap(SqlClient.SqlClient, (client) =>
@@ -2115,10 +2052,6 @@ export function setTaskParent(
           parent.privateManagerId !== child.privateManagerId
         ) {
           return yield* new TaskParentUnreached();
-        }
-
-        if (!sameTreeRepository(child.repository, parent.repository)) {
-          return yield* new TaskParentRepositoryDiffers({ repository: parent.repository });
         }
 
         yield* client`select pg_advisory_xact_lock(hashtextextended(${child.organizationId}, 0))`;

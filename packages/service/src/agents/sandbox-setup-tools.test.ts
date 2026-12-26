@@ -66,4 +66,36 @@ it.layer(getTestDB())("an agent's edit of the cloud setup", (it) => {
       );
     }),
   );
+
+  it.effect(
+    "saves for the repository named where the agent has none, and asks for one unnamed",
+    () =>
+      Effect.gen(function* () {
+        const reach = { ...(yield* ownedWorkspace), repository: null };
+        const script = { target: "setup", script: "pnpm install" };
+        const action = { edit: { operation: "add", label: "Dev server", command: "pnpm dev" } };
+
+        const unnamed = [
+          yield* runEditSandboxSetup(reach, script),
+          yield* runEditRunAction(reach, action),
+        ];
+
+        const saved = yield* runEditSandboxSetup(reach, { ...script, repository: RELAY });
+        const added = yield* runEditRunAction(reach, { ...action, repository: RELAY });
+        const install = yield* runEditSandboxSetup(reach, { target: "install", script: "true" });
+
+        assert.deepStrictEqual(
+          unnamed.map((each) => each.status),
+          ["rejected", "rejected"],
+        );
+        assert.deepStrictEqual(
+          [saved, added, install].map((each) => [each.status, each.repository]),
+          [
+            ["accepted", RELAY],
+            ["accepted", RELAY],
+            ["accepted", undefined],
+          ],
+        );
+      }),
+  );
 });

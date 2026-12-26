@@ -43,8 +43,6 @@ export const startManager = /* @__PURE__ */ Effect.fnUntraced(function* (
   const { agent, created, txid } = yield* startAgent(agentSessions, userId, {
     taskId: null,
     workspaceId,
-    repository: null,
-    extraRepositories: [],
     prompt: undefined,
     blank: true,
     id: request.id,

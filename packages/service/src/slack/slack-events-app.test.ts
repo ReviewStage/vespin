@@ -1676,7 +1676,7 @@ it.layer(SUITE)("our Slack route", (it) => {
   );
 
   it.effect(
-    "a mention starts an agent as the member Slack's email names, on an untitled task with a blank description in the repository the member last worked in, reacts to it with 👀, says nothing in the thread, and counts as the member's activity and, once however often Slack sends it, as a task made; one from no member starts nothing",
+    "a mention starts an agent as the member Slack's email names, on an untitled task with a blank description and no repository, whatever the member last worked in, reacts to it with 👀, says nothing in the thread, and counts as the member's activity and, once however often Slack sends it, as a task made; one from no member starts nothing",
     () => {
       const calls: SlackCall[] = [];
       const bot = Layer.succeed(SlackBot, slackBotOver(fakeSlack(calls)));
@@ -1757,7 +1757,7 @@ it.layer(SUITE)("our Slack route", (it) => {
           .innerJoin(messages, eq(messages.conversationId, agentTable.conversationId))
           .where(eq(slackAgentThread.userId, owner));
 
-        assert.equal(startedAgent?.repository, "Acme/Relay");
+        assert.equal(startedAgent?.repository, null);
         assert.deepEqual(others, []);
 
         const made = Option.getOrThrow(
@@ -1768,14 +1768,14 @@ it.layer(SUITE)("our Slack route", (it) => {
           {
             name: made.task.name,
             assignee: made.task.assignee?.userId,
-            repository: made.task.repository,
+            repository: made.repository,
             status: made.task.status,
             plan: made.text,
           },
           {
             name: UNTITLED_TASK_NAME,
             assignee: owner,
-            repository: "Acme/Relay",
+            repository: null,
             status: TASK_STATUS.IN_PROGRESS,
             plan: "",
           },

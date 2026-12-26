@@ -7,6 +7,7 @@ import { claimRuntimeSession } from "@repo/database/models/recorded-session";
 import { saveDescriptionText } from "@repo/database/models/task-store";
 import { queuedTurnOf } from "@repo/database/models/turn-state";
 import { storeWriter } from "@repo/database/models/writer";
+import { agentTable } from "@repo/database/schemas/agent";
 import { user } from "@repo/database/schemas/auth";
 import { messages } from "@repo/database/schemas/storage";
 import { fakeWorkspaceSeams, openWorkspace, startTask } from "@repo/database/testing";
@@ -23,6 +24,7 @@ import { AGENT_DEFAULT_CHOICE, MODEL_PROVIDER } from "@repo/features/models-wire
 import { memorySandbox } from "@repo/sandbox/testing";
 import { unparsedWire, type WireBoundaryInput } from "@repo/wire";
 import { readEither } from "@repo/wire/effect";
+import { eq } from "drizzle-orm";
 import {
   Array as Arr,
   Clock,
@@ -903,6 +905,11 @@ export const startedAgent = (
 
     return { agent, target: { userId: owner, conversationId: stored.value.conversationId } };
   });
+
+export const placedInRelay = (agentId: string) =>
+  Database.use((db) =>
+    db.update(agentTable).set({ repository: RELAY_FULL_NAME }).where(eq(agentTable.id, agentId)),
+  );
 
 export function startAs(
   bearer: string | undefined,

@@ -113,7 +113,6 @@ export const taskOperations = [
       HOSTED_API_ERROR.NOT_FOUND,
       HOSTED_API_ERROR.REPOSITORY_NOT_REACHABLE,
       HOSTED_API_ERROR.GITHUB_UNANSWERED,
-      HOSTED_API_ERROR.CHILD_REPOSITORY_LOCKED,
       HOSTED_API_ERROR.TASK_PARENT_CYCLE,
       HOSTED_API_ERROR.TASK_PARENT_HELD,
       HOSTED_API_ERROR.TASK_BLOCK_CYCLE,
@@ -123,7 +122,7 @@ export const taskOperations = [
       agentTool: {
         name: "create_task",
         description:
-          "Make a task in your workspace for the developer you work for, as the sidebar's New task would: owned by them, on the repository named, with their brief and a description to start from where given, and no agent on it, for work that should stand as a task of its own where the developer asked for one, or, as a Manager, for work you start; start an agent on it with start_agent's taskId. Give it a status, a priority, and an assignee where the developer said them. A task a Manager makes is under that Manager unless it names another manager, or null for none; a sub-task naming none takes its parent's. Its parent, sub-tasks, and blocks are all written in the same call: a child always works in its parent's repository, and a child that waits on a sibling takes a parentTaskId and a blockedBy. Look first with list_agents and list_tasks by a word of the project's name, and reuse a Manager or task that fits rather than making another.",
+          "Make a task in your workspace for the developer you work for, as the sidebar's New task would: owned by them, with their brief and a description to start from where given, and no agent on it, for work that should stand as a task of its own where the developer asked for one, or, as a Manager, for work you start; start an agent on it with start_agent's taskId. Give it a status, a priority, and an assignee where the developer said them. A task a Manager makes is under that Manager unless it names another manager, or null for none; a sub-task naming none takes its parent's. Its parent, sub-tasks, and blocks are all written in the same call: a child that waits on a sibling takes a parentTaskId and a blockedBy. Look first with list_agents and list_tasks by a word of the project's name, and reuse a Manager or task that fits rather than making another.",
       },
       cli: {
         command: ["task", "create"],
@@ -140,7 +139,7 @@ export const taskOperations = [
       memberTool: {
         name: "create_task",
         description:
-          "Make a task (issue, ticket) in a workspace the member belongs to, as the member's own sidebar New task would: owned by them, on the repository named or none, with their brief and a description to start from where given, and no agent on it; the desktop shows it as one they made. Give it a status, a priority, and an assignee where the member said them, and a manager to put it under one of the workspace's Managers. Give it a parentTaskId to make it a child task of another, to any depth: a child always works in its parent's repository, so leave repository out for one. Give it subTaskIds to make it the parent of tasks that have none, and blockedBy and blocks for the tasks it waits on and the tasks that wait on it, as update_task names them, all written in the same call: a child that waits on a sibling takes a parentTaskId and a blockedBy. Then start an agent on it with start_agent's taskId.",
+          "Make a task (issue, ticket) in a workspace the member belongs to, as the member's own sidebar New task would: owned by them, with their brief and a description to start from where given, and no agent on it; the desktop shows it as one they made. Give it a status, a priority, and an assignee where the member said them, and a manager to put it under one of the workspace's Managers. Give it a parentTaskId to make it a child task of another, to any depth. Give it subTaskIds to make it the parent of tasks that have none, and blockedBy and blocks for the tasks it waits on and the tasks that wait on it, as update_task names them, all written in the same call: a child that waits on a sibling takes a parentTaskId and a blockedBy. Then start an agent on it with start_agent's taskId.",
       },
     },
   }),
@@ -199,14 +198,13 @@ export const taskOperations = [
       HOSTED_API_ERROR.NOT_PERMITTED,
       HOSTED_API_ERROR.REPOSITORY_NOT_REACHABLE,
       HOSTED_API_ERROR.GITHUB_UNANSWERED,
-      HOSTED_API_ERROR.CHILD_REPOSITORY_LOCKED,
       HOSTED_API_ERROR.AGENT_NOT_READY,
     ],
     expose: {
       agentTool: {
         name: "update_task",
         description:
-          "Change a task of your workspace by its id, as the developer's own task menu would, on behalf of the developer you work for; name at least one change, and several go in one call. Mark a task Done, with status done, when the developer asks, or once its work is done and you are confident they won't follow up; never just because you answered a question or ended a turn. Done withdraws every ask still open on its threads, so mark it done only once you no longer need them, and archives every agent on the task, as archive_agent would but stopping none: an idle one at once, and one at work, you included, as its turn ends; Canceled does the same. A change of its status off Done brings those agents back, their asks left withdrawn, while a turn that reopens the task does not. Never change a teammate's task still in use unless the developer asked for it. A task is never archived: a settled one stands Done or Canceled. A block is advice, never a lock. A child task works in its parent's repository, so a parent working in another is refused, as is one under which the task would descend from itself. A task's Manager stands apart from its assignee: name another Manager to hand the task to it, or null to take it from under its Manager. Answers the task as it now stands, `already` true where every change named already stood. Then say which tasks you changed and how.",
+          "Change a task of your workspace by its id, as the developer's own task menu would, on behalf of the developer you work for; name at least one change, and several go in one call. Mark a task Done, with status done, when the developer asks, or once its work is done and you are confident they won't follow up; never just because you answered a question or ended a turn. Done withdraws every ask still open on its threads, so mark it done only once you no longer need them, and archives every agent on the task, as archive_agent would but stopping none: an idle one at once, and one at work, you included, as its turn ends; Canceled does the same. A change of its status off Done brings those agents back, their asks left withdrawn, while a turn that reopens the task does not. Never change a teammate's task still in use unless the developer asked for it. A task is never archived: a settled one stands Done or Canceled. A block is advice, never a lock. A parent under which the task would descend from itself is refused. A task's Manager stands apart from its assignee: name another Manager to hand the task to it, or null to take it from under its Manager. Answers the task as it now stands, `already` true where every change named already stood. Then say which tasks you changed and how.",
       },
       cli: {
         command: ["task", "update"],
@@ -223,7 +221,7 @@ export const taskOperations = [
       memberTool: {
         name: "update_task",
         description:
-          "Change a task the member can open, by its id or its key, a teammate's included, as the member's own task menu would: rename it, set or clear its repository, set where it stands (its status) or how much it matters (its priority), assign it to a member of its workspace or to no one, put it under one of the workspace's Managers or none (manager), pin or unpin it in the member's sidebar, move it into one of their sidebar sections or back out of it (sectionId), put it under a parent task or take it out from under one, or add and take away the tasks it is blocked by and the tasks it blocks; name at least one change, and several go in one call. Mark a task whose work is done Done, with status done, as the menu's Mark done does; that withdraws every ask still open on its threads, and archives every agent on the task, as update_agent's archived would but stopping none: an idle one at once, and one at work as its turn ends; Canceled does the same. A change of its status off Done brings those agents back, their asks left withdrawn. A block is Linear's: the blocker's work comes first and the task it blocks waits on it. Both tasks must be in one workspace, a task never blocks itself, and a block that would close a cycle is refused. A child task works in its parent's repository, so a parent working in another is refused, as is one under which the task would descend from itself.",
+          "Change a task the member can open, by its id or its key, a teammate's included, as the member's own task menu would: rename it, set where it stands (its status) or how much it matters (its priority), assign it to a member of its workspace or to no one, put it under one of the workspace's Managers or none (manager), pin or unpin it in the member's sidebar, move it into one of their sidebar sections or back out of it (sectionId), put it under a parent task or take it out from under one, or add and take away the tasks it is blocked by and the tasks it blocks; name at least one change, and several go in one call. Mark a task whose work is done Done, with status done, as the menu's Mark done does; that withdraws every ask still open on its threads, and archives every agent on the task, as update_agent's archived would but stopping none: an idle one at once, and one at work as its turn ends; Canceled does the same. A change of its status off Done brings those agents back, their asks left withdrawn. A block is Linear's: the blocker's work comes first and the task it blocks waits on it. Both tasks must be in one workspace, a task never blocks itself, and a block that would close a cycle is refused. A parent under which the task would descend from itself is refused.",
       },
     },
   }),
@@ -249,11 +247,7 @@ export const taskOperations = [
     output: taskAnswerSchema,
     inputStructure: OPERATION_STRUCTURE.DETAILED,
     bodyCapBytes: NAME_BODY_BYTES,
-    refuses: [
-      HOSTED_API_ERROR.NOT_FOUND,
-      HOSTED_API_ERROR.CHILD_REPOSITORY_LOCKED,
-      HOSTED_API_ERROR.TASK_PARENT_CYCLE,
-    ],
+    refuses: [HOSTED_API_ERROR.NOT_FOUND, HOSTED_API_ERROR.TASK_PARENT_CYCLE],
   }),
   mutation({
     name: "tasks.relation",
@@ -267,7 +261,6 @@ export const taskOperations = [
     bodyCapBytes: NAME_BODY_BYTES,
     refuses: [
       HOSTED_API_ERROR.NOT_FOUND,
-      HOSTED_API_ERROR.CHILD_REPOSITORY_LOCKED,
       HOSTED_API_ERROR.TASK_PARENT_CYCLE,
       HOSTED_API_ERROR.TASK_BLOCK_CYCLE,
     ],
@@ -289,7 +282,7 @@ export const taskOperations = [
       memberTool: {
         name: "change_task_relation",
         description:
-          "Move one relation between a task the member can open and another task of its workspace from the kind it stands in to another, in one step, as the task head's menu changes a relation's kind in place: from how the other task stands to the task now (blocked-by, blocks, sub-task, or parent) to how it stands once moved, such as a blocker made a sub-task, or a block turned around. The old relation is taken away and the new one added together, so either both land or neither does; one that did not stand in the kind it leaves is left alone, and the new one is added still. A block that would close a cycle is refused, as is a parent under which a task would descend from itself, or one working in another repository than its child.",
+          "Move one relation between a task the member can open and another task of its workspace from the kind it stands in to another, in one step, as the task head's menu changes a relation's kind in place: from how the other task stands to the task now (blocked-by, blocks, sub-task, or parent) to how it stands once moved, such as a blocker made a sub-task, or a block turned around. The old relation is taken away and the new one added together, so either both land or neither does; one that did not stand in the kind it leaves is left alone, and the new one is added still. A block that would close a cycle is refused, as is a parent under which a task would descend from itself.",
       },
     },
   }),

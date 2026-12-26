@@ -70,6 +70,7 @@ import {
   ORIGIN,
   openTask,
   picture,
+  placedInRelay,
   RELAY_FULL_NAME,
   readAnswer,
   refusal,
@@ -123,6 +124,7 @@ it.layer(getTestDB())("the coding-agent routes", (it) => {
         const first = yield* start();
         yield* TestClock.adjust(Duration.seconds(1));
         const second = yield* start();
+        yield* Effect.forEach([first, second], placedInRelay);
 
         const listed = (by: string, query: Readonly<Record<string, string>>) => {
           const url = new URL(WORKSPACE_AGENTS, ORIGIN);
@@ -160,7 +162,7 @@ it.layer(getTestDB())("the coding-agent routes", (it) => {
   );
 
   it.effect(
-    "over a browser's session cookie an agent's Start and a task's start naming an agent open the session through its harness acting for the cookie's account, which no other account's cookie reaches",
+    "over a browser's session cookie an agent's Start and a task's start naming an agent open the session through its harness acting for the cookie's account, the agent's branch looked for in the repository the task's start names, which no other account's cookie reaches",
     () =>
       Effect.gen(function* () {
         const { owner, other, task, agentSessions, ask } = yield* openTask();
@@ -186,6 +188,24 @@ it.layer(getTestDB())("the coding-agent routes", (it) => {
               agent: { idempotencyKey: randomUUID(), prompt },
             },
           }),
+        );
+
+        const branched = yield* ask(
+          request(TASKS, undefined, {
+            method: "POST",
+            cookie,
+            body: {
+              workspaceId: task.workspaceId,
+              repository: RELAY_FULL_NAME,
+              agent: { idempotencyKey: randomUUID(), prompt, branch: "gone" },
+            },
+          }),
+        );
+
+        assert.equal(
+          readAnswer(taskStartAnswerSchema, HOSTED_HTTP_STATUS.CREATED, branched).agentRefusal
+            ?.error,
+          HOSTED_API_ERROR.BRANCH_NOT_FOUND,
         );
 
         const stranger = yield* ask(
@@ -292,7 +312,7 @@ it.layer(getTestDB())("the coding-agent routes", (it) => {
   );
 
   it.effect(
-    "a Start on a plan whose workspace has nothing connected names the owner's other workspace connected to the repository's owner, where the plan can move, and a teammate hears only that nothing is connected",
+    "a Start from a branch on a plan whose workspace has nothing connected names the owner's other workspace connected to the repository's owner, where the plan can move, and a teammate hears only that nothing is connected",
     () =>
       Effect.gen(function* () {
         const owner = yield* openGithubUser();
@@ -318,8 +338,9 @@ it.layer(getTestDB())("the coding-agent routes", (it) => {
           agentSessions,
         );
 
-        const byOwner = yield* ask(startAs(owner, task.id, { idempotencyKey: randomUUID() }));
-        const byTeammate = yield* ask(startAs(teammate, task.id, { idempotencyKey: randomUUID() }));
+        const asked = () => ({ idempotencyKey: randomUUID(), branch: "main" });
+        const byOwner = yield* ask(startAs(owner, task.id, asked()));
+        const byTeammate = yield* ask(startAs(teammate, task.id, asked()));
 
         assert.deepEqual(byOwner, {
           status: HOSTED_HTTP_STATUS.FORBIDDEN,
@@ -582,6 +603,7 @@ it.layer(getTestDB())("the coding-agent routes", (it) => {
         });
 
         const { agent } = yield* startedAgent(owner, task.id, ask);
+        yield* placedInRelay(agent.id);
 
         const at = (bearer: string | undefined) =>
           request(AGENT_GITHUB_IMAGE, bearer, {

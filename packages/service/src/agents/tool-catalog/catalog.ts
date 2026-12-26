@@ -471,16 +471,14 @@ function setupTool<const Name extends string>(
       return Effect.succeed(agentToolRejected(CODER_REFUSAL.NO_AGENT));
     }
 
-    const { userId, organizationId, homeRepository: repository } = standing.agent.value;
-
-    if (repository === null) return Effect.succeed(agentToolRejected(CODER_REFUSAL.NO_REPOSITORY));
+    const { userId, organizationId, repository } = standing.agent.value;
 
     return run({ userId, workspaceId: organizationId, repository }, input);
   };
 
   return served(spec, door, {
     ...options,
-    gates: [TOOL_GATE.REPOSITORY, TOOL_GATE.SANDBOX, ...(options.gates ?? [])],
+    gates: [TOOL_GATE.SANDBOX, ...(options.gates ?? [])],
   });
 }
 
