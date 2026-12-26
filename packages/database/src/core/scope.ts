@@ -14,12 +14,12 @@ import {
 import { alias } from "drizzle-orm/pg-core";
 import { attachmentReadableBy } from "../models/attachment-reach.js";
 import { automationReachedBy } from "../models/automation-store.js";
+import { PRIMARY_REPOSITORY } from "../models/primary-repository.js";
 import {
   AGENT_IS_PRIVATE,
   AGENT_PRIVATE_MANAGER_ID,
   type AgentReachColumns,
   agentReachableBy,
-  everyTokenRepositoryOf,
   itemVisibleTo,
   pageReadableBy,
   TASK_IS_PRIVATE,
@@ -98,17 +98,22 @@ function onSide(
 
 function throughToken(
   { scope: { repository }, side: { soleReader } }: AgentViewer,
-  ownerId: SQLWrapper,
+  row: typeof task | typeof agentTable,
   named: SQLWrapper,
-): SQL {
-  const reached = or(
-    soleReader === null ? undefined : and(eq(ownerId, soleReader), isNotNull(named)),
+): SQL | undefined {
+  const byToken = eq(row.githubAccess, GITHUB_ACCESS.TOKEN);
+
+  return or(
+    eq(row.githubAccess, GITHUB_ACCESS.APP),
+    soleReader === null ? undefined : and(byToken, eq(row.userId, soleReader), isNotNull(named)),
     repository === null
       ? undefined
-      : and(eq(ownerId, repository.ownerId), eq(sql`lower(${named})`, repository.repository)),
+      : and(
+          byToken,
+          eq(row.userId, repository.ownerId),
+          eq(sql`lower(${named})`, repository.repository),
+        ),
   );
-
-  return reached ?? REACHES_NOTHING;
 }
 
 function ownTask({ scope: { taskId } }: AgentViewer, column: SQLWrapper): SQL | undefined {
@@ -120,10 +125,7 @@ function taskAnswered(agent: AgentViewer): SQL | undefined {
     ownTask(agent, task.id),
     and(
       onSide(agent, TASK_IS_PRIVATE, TASK_PRIVATE_MANAGER_ID),
-      or(
-        eq(task.githubAccess, GITHUB_ACCESS.APP),
-        throughToken(agent, task.userId, task.repository),
-      ),
+      throughToken(agent, task, task.repository),
     ),
   );
 }
@@ -148,9 +150,7 @@ function agentAnswered(agent: AgentViewer): SQL | undefined {
         ownTask(agent, agentTable.taskId),
         onSide(agent, AGENT_IS_PRIVATE, AGENT_PRIVATE_MANAGER_ID),
       ),
-      everyTokenRepositoryOf(agentTable, (repository) =>
-        throughToken(agent, agentTable.userId, repository),
-      ),
+      throughToken(agent, agentTable, PRIMARY_REPOSITORY),
       onAnsweredTask(agent, agentTable.taskId),
     ),
   );

@@ -393,7 +393,7 @@ const recordOpened = (
   target: ConversationTarget,
   agent: Agent,
   head: string,
-  { fullName, own, access }: OpeningReach,
+  { fullName, own }: OpeningReach,
 ) =>
   Effect.gen(function* () {
     if (own) {
@@ -403,7 +403,7 @@ const recordOpened = (
       return;
     }
 
-    yield* recordAgentRepositoryHead(target.userId, agent.id, fullName, head, access.kind);
+    yield* recordAgentRepositoryHead(target.userId, agent.id, fullName, head);
     yield* agentPublished(target.userId, agent);
   }).pipe(
     Effect.catch((failure) =>

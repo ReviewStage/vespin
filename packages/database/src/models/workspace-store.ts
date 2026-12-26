@@ -45,11 +45,11 @@ import { findRowOption, findRows, type RowOf } from "../core/rows.js";
 import type { ScopedDatabase } from "../core/scoped-db.js";
 import { GITHUB_INSTALLATION_STATUS } from "../github-installation-vocabulary.js";
 import { agentTable } from "../schemas/agent.js";
-import { agentRepository } from "../schemas/agent-repository.js";
 import { invitation, member, organization, user } from "../schemas/auth.js";
 import { githubApprovalRequest } from "../schemas/github-approval-request.js";
 import { githubInstallation } from "../schemas/github-installation.js";
 import { githubPersonalToken } from "../schemas/github-personal-token.js";
+import { githubRepository } from "../schemas/github-repository.js";
 import { githubRepositoryRead } from "../schemas/github-repository-read.js";
 import { inboxItem } from "../schemas/inbox.js";
 import { managerEveryone } from "../schemas/manager-everyone.js";
@@ -59,8 +59,10 @@ import { conversations } from "../schemas/storage.js";
 import { task } from "../schemas/task.js";
 import { taskPageVersion } from "../schemas/task-page.js";
 import { workspaceFormerSlug } from "../schemas/workspace-former-slug.js";
+import { workspaceRepository } from "../schemas/workspace-repository.js";
+import { workspaceTokenRepository } from "../schemas/workspace-token-repository.js";
 import { INVITATION_STATUS } from "../storage-vocabulary.js";
-import { PRIMARY_REPOSITORY } from "./primary-repository.js";
+import { PRIMARY_REPOSITORY, primaryRepositoryOf } from "./primary-repository.js";
 import { SERVED_EXPERIMENT_ROWS } from "./workspace-experiment-store.js";
 import {
   PERSONAL_WORKSPACE_METADATA,
@@ -647,6 +649,12 @@ export function workspaceReachableBy(
   return memberOfWorkspace(userId, organizationId);
 }
 
+interface GitHubReachedColumns {
+  readonly access: SQLWrapper;
+  readonly owner: SQLWrapper;
+  readonly repository: SQLWrapper;
+}
+
 function readsOnToken(userId: string, repository: SQLWrapper): SQL {
   return exists(
     queryBuilder
@@ -664,19 +672,46 @@ function readsOnToken(userId: string, repository: SQLWrapper): SQL {
   );
 }
 
-export function everyTokenRepositoryOf(
-  agent: Pick<AgentReachColumns, "id">,
-  reaches: (repository: SQLWrapper) => SQL,
-): SQL {
+function seenThroughGitHub(userId: string, row: GitHubReachedColumns): SQL {
+  return sql`(${eq(row.access, GITHUB_ACCESS.APP)} or ${eq(row.owner, userId)} or ${readsOnToken(userId, row.repository)})`;
+}
+
+const TOKEN_REPOSITORY_ON_APP = exists(
+  queryBuilder
+    .select({ one: workspaceRepository.id })
+    .from(workspaceRepository)
+    .innerJoin(githubRepository, eq(githubRepository.id, workspaceRepository.githubRepositoryId))
+    .innerJoin(
+      githubInstallation,
+      and(
+        eq(githubInstallation.organizationId, workspaceRepository.organizationId),
+        eq(githubInstallation.status, GITHUB_INSTALLATION_STATUS.ACTIVE),
+        sql`lower(${githubInstallation.accountLogin}) = lower(split_part(${githubRepository.fullName}, '/', 1))`,
+      ),
+    )
+    .where(
+      and(
+        eq(workspaceRepository.organizationId, workspaceTokenRepository.organizationId),
+        sql`lower(${githubRepository.fullName}) = lower(${workspaceTokenRepository.repository})`,
+        isNotNull(workspaceRepository.appCheckedAt),
+      ),
+    ),
+);
+
+function readsEveryTokenRepository(userId: string, organizationId: SQLWrapper): SQL {
   return notExists(
     queryBuilder
-      .select({ one: agentRepository.agentId })
-      .from(agentRepository)
+      .select({ one: workspaceTokenRepository.id })
+      .from(workspaceTokenRepository)
       .where(
         and(
-          eq(agentRepository.agentId, agent.id),
-          eq(agentRepository.githubAccess, GITHUB_ACCESS.TOKEN),
-          not(reaches(agentRepository.repository)),
+          eq(workspaceTokenRepository.organizationId, organizationId),
+          memberOfWorkspace(
+            workspaceTokenRepository.addedByUserId,
+            workspaceTokenRepository.organizationId,
+          ),
+          not(TOKEN_REPOSITORY_ON_APP),
+          not(readsOnToken(userId, workspaceTokenRepository.repository)),
         ),
       ),
   );
@@ -686,6 +721,7 @@ export interface AgentReachColumns {
   readonly id: SQLWrapper;
   readonly taskId: SQLWrapper;
   readonly kind: SQLWrapper;
+  readonly githubAccess: SQLWrapper;
   readonly userId: SQLWrapper;
   readonly organizationId: SQLWrapper;
   readonly managerRole: SQLWrapper;
@@ -693,9 +729,15 @@ export interface AgentReachColumns {
 }
 
 function agentSeenThroughGitHubBy(userId: string, agent: AgentReachColumns = agentTable): SQL {
-  const readsEach = everyTokenRepositoryOf(agent, (repository) => readsOnToken(userId, repository));
+  const repository = primaryRepositoryOf(agent);
 
-  return sql`(${eq(agent.userId, userId)} or ${readsEach})`;
+  const onFirst = seenThroughGitHub(userId, {
+    access: agent.githubAccess,
+    owner: agent.userId,
+    repository,
+  });
+
+  return sql`(${onFirst} and (${eq(agent.userId, userId)} or ${eq(agent.kind, AGENT_KIND.MANAGER)} or ${isNotNull(repository)} or ${readsEveryTokenRepository(userId, agent.organizationId)}))`;
 }
 
 export function memberOfManager(userId: string | SQLWrapper, managerId: SQLWrapper): SQL {
@@ -817,7 +859,11 @@ function agentTaskReachedBy(userId: string): SQL {
 }
 
 function taskSeenBy(userId: string): SQL {
-  return sql`(${eq(task.githubAccess, GITHUB_ACCESS.APP)} or ${eq(task.userId, userId)} or ${readsOnToken(userId, task.repository)})`;
+  return seenThroughGitHub(userId, {
+    access: task.githubAccess,
+    owner: task.userId,
+    repository: task.repository,
+  });
 }
 
 function taskReachedThrough(userId: string, membership: SQL): SQL {

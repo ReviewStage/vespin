@@ -209,13 +209,7 @@ it.layer(SUITE)("an agent on its starter's own Mac", (it) => {
         expect(yield* preambles(undefined)).toEqual([onBrief, onBrief]);
         expect(yield* preambles("Build option C.")).toEqual([onNote, onNote]);
 
-        yield* recordAgentRepositoryHead(
-          owner,
-          agentId,
-          "octo-member/side",
-          "agent/side",
-          GITHUB_ACCESS.APP,
-        );
+        yield* recordAgentRepositoryHead(owner, agentId, "octo-member/side", "agent/side");
 
         const onClone = expect.stringContaining(
           "It also worked in `octo-member/side`. Clone a repository your machine does not have before you work in it; what it had not pushed there may be gone. In `octo-member/side` it pushed `agent/side`",

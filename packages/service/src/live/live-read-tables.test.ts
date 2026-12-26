@@ -74,6 +74,16 @@ const UNWATCHED: readonly Unwatched[] = [
       "its first repository is written with the agent row, and another just before its pull request",
   },
   {
+    tables: [
+      "workspace_token_repository",
+      "workspace_repository",
+      "github_repository",
+      "github_installation",
+    ],
+    because:
+      "a repository connected or disconnected changes who reads an agent with none of its own from the next read, not on an open screen",
+  },
+  {
     tables: ["agent"],
     reads: ["taskComments"],
     because: "a Manager made private or public writes manager_everyone, which wakes its tasks",

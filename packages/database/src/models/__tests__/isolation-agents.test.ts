@@ -23,11 +23,16 @@ import { SqlClient } from "effect/sql";
 import { TestClock } from "effect/testing";
 import { Database } from "../../core/query.js";
 import { memberDb } from "../../core/scoped-db.js";
+import {
+  GITHUB_ACCOUNT_TYPE,
+  GITHUB_INSTALLATION_STATUS,
+} from "../../github-installation-vocabulary.js";
 import { agentTable } from "../../schemas/agent.js";
 import { agentApproval } from "../../schemas/agent-approval.js";
 import { agentPin } from "../../schemas/agent-pin.js";
 import { agentRepository } from "../../schemas/agent-repository.js";
 import { member, organization, user } from "../../schemas/auth.js";
+import { githubInstallation } from "../../schemas/github-installation.js";
 import { githubPersonalToken } from "../../schemas/github-personal-token.js";
 import { conversations, turns } from "../../schemas/storage.js";
 import { task } from "../../schemas/task.js";
@@ -116,6 +121,8 @@ import {
   listStandingVoiceCalls,
   readVoiceCall,
 } from "../voice-calls.js";
+import { setAppRepositoriesChecked } from "../workspace-repositories.js";
+import { addWorkspaceTokenRepositories } from "../workspace-token-repository-store.js";
 import { type ConversationTarget, storeWriter } from "../writer.js";
 
 const FIXTURE_PROVIDER = "fixture-provider";
@@ -1452,24 +1459,12 @@ it.layer(getTestDB())(
           const workspace = yield* openWorkspace(owner);
 
           const agentId = yield* startedIn(owner, workspace, "acme/api", [
-            { repository: "acme/web", githubAccess: GITHUB_ACCESS.APP },
+            { repository: "acme/web" },
           ]);
 
           const before = yield* readAgentRepositories(owner, agentId);
-          yield* recordAgentRepositoryHead(
-            other,
-            agentId,
-            "acme/web",
-            "agent/taken",
-            GITHUB_ACCESS.APP,
-          );
-          yield* recordAgentRepositoryHead(
-            other,
-            agentId,
-            "acme/docs",
-            "agent/taken",
-            GITHUB_ACCESS.APP,
-          );
+          yield* recordAgentRepositoryHead(other, agentId, "acme/web", "agent/taken");
+          yield* recordAgentRepositoryHead(other, agentId, "acme/docs", "agent/taken");
 
           assert.deepEqual(yield* readAgentRepositories(other, agentId), []);
           assert.deepEqual(yield* readAgentRepositories(owner, agentId), before);
@@ -1477,59 +1472,50 @@ it.layer(getTestDB())(
       );
 
       it.effect(
-        "keep a teammate from the agent until they read each one only a member's token reaches",
+        "none of its own, keep a teammate out until they read every connected repository only a member's token reaches",
         () =>
           Effect.gen(function* () {
             const owner = yield* openAccount;
             const teammate = yield* openAccount;
             const workspace = yield* openWorkspace(owner);
             yield* joinWorkspace(workspace, teammate);
-            const app = { repository: "acme/web", githubAccess: GITHUB_ACCESS.APP };
-            const secret = { repository: "acme/Secret", githubAccess: GITHUB_ACCESS.TOKEN };
-            const vault = { repository: "acme/vault", githubAccess: GITHUB_ACCESS.TOKEN };
+            const { id: manager } = yield* openManagerAgent(owner, workspace);
 
             const agents = {
-              appOnly: yield* startedIn(owner, workspace, "acme/api", [app]),
-              repoless: yield* startedIn(owner, workspace, null, [secret]),
-              several: yield* startedIn(owner, workspace, "acme/api", [app, secret, vault]),
-              opened: yield* startedIn(owner, workspace, null),
+              manager,
+              first: yield* startedIn(owner, workspace, "acme/api", [{ repository: "acme/web" }]),
+              none: yield* startedIn(owner, workspace, null),
             };
 
             const seenBy = (userId: string) =>
               Effect.all({
-                appOnly: Effect.map(readVisibleAgent(userId, agents.appOnly), Option.isSome),
-                repoless: Effect.map(readVisibleAgent(userId, agents.repoless), Option.isSome),
-                several: Effect.map(readVisibleAgent(userId, agents.several), Option.isSome),
-                opened: Effect.map(readVisibleAgent(userId, agents.opened), Option.isSome),
+                manager: Effect.map(readVisibleAgent(userId, agents.manager), Option.isSome),
+                first: Effect.map(readVisibleAgent(userId, agents.first), Option.isSome),
+                none: Effect.map(readVisibleAgent(userId, agents.none), Option.isSome),
               });
 
-            const all = { appOnly: true, repoless: true, several: true, opened: true };
-            const none = { appOnly: true, repoless: false, several: false, opened: false };
+            const all = { manager: true, first: true, none: true };
+            const guarded = { ...all, none: false };
+            const now = new Date();
+            const ownerDb = yield* memberDb(owner);
             const teammateDb = yield* memberDb(teammate);
 
             const reads = (repository: string) =>
-              recordRepositoryReads(
-                teammateDb,
-                "sealed",
-                [{ repository, readable: true }],
-                new Date(),
-              );
+              recordRepositoryReads(teammateDb, "sealed", [{ repository, readable: true }], now);
 
-            assert.equal((yield* seenBy(teammate)).opened, true);
-            yield* recordAgentRepositoryHead(
-              owner,
-              agents.opened,
-              "acme/secret",
-              "agent/bump",
-              GITHUB_ACCESS.TOKEN,
+            assert.deepEqual(yield* seenBy(teammate), all);
+            yield* addWorkspaceTokenRepositories(
+              ownerDb,
+              workspace,
+              ["acme/Secret", "acme/vault"],
+              now,
             );
-
             assert.deepEqual(yield* seenBy(owner), all);
-            assert.deepEqual(yield* seenBy(teammate), none);
-            assert.deepEqual(
-              [...(yield* unaskedTokenRepositories(teammateDb, new Date(0)))].sort(),
-              ["acme/secret", "acme/vault"],
-            );
+            assert.deepEqual(yield* seenBy(teammate), guarded);
+            assert.deepEqual([...(yield* unaskedTokenRepositories(teammateDb, now))].sort(), [
+              "acme/secret",
+              "acme/vault",
+            ]);
 
             yield* Database.use((db) =>
               db.insert(githubPersonalToken).values({
@@ -1541,12 +1527,32 @@ it.layer(getTestDB())(
                 githubUserId: "1",
                 githubLogin: "teammate",
                 status: GITHUB_TOKEN_STATUS.VERIFIED,
-                statusAt: new Date(),
-                createdAt: new Date(),
+                statusAt: now,
+                createdAt: now,
               }),
             );
             yield* reads("acme/secret");
-            assert.deepEqual(yield* seenBy(teammate), { ...all, several: false });
+            assert.deepEqual(yield* seenBy(teammate), guarded);
+
+            const vault = { id: 990_001, fullName: "acme/vault", updatedAt: now };
+            yield* setAppRepositoriesChecked(ownerDb, workspace, [vault], true, now);
+            assert.deepEqual(yield* seenBy(teammate), guarded);
+            yield* Database.use((db) =>
+              db.insert(githubInstallation).values({
+                installationId: 990_001,
+                organizationId: workspace,
+                accountId: 990_001,
+                accountLogin: "Acme",
+                accountType: GITHUB_ACCOUNT_TYPE.ORGANIZATION,
+                status: GITHUB_INSTALLATION_STATUS.ACTIVE,
+                createdAt: now,
+                updatedAt: now,
+              }),
+            );
+            assert.deepEqual(yield* seenBy(teammate), all);
+
+            yield* setAppRepositoriesChecked(ownerDb, workspace, [vault], false, now);
+            assert.deepEqual(yield* seenBy(teammate), guarded);
             yield* reads("acme/vault");
             assert.deepEqual(yield* seenBy(teammate), all);
           }),
@@ -1559,7 +1565,7 @@ it.layer(getTestDB())(
           const workspace = yield* openWorkspace(owner);
 
           const agentId = yield* startedIn(owner, workspace, "acme/api", [
-            { repository: "acme/web", githubAccess: GITHUB_ACCESS.APP },
+            { repository: "acme/web" },
           ]);
 
           const none = yield* startedIn(owner, workspace, null);
@@ -1597,13 +1603,9 @@ it.layer(getTestDB())(
               .where(and(eq(agentRepository.agentId, agentId), eq(agentRepository.position, 0))),
           );
 
-          for (const migration of [
-            "20261225220804_agent_repository_primary",
-            "20261226031600_agent_repository_github_access",
-          ]) {
-            const statements = yield* migrationStatements(migration);
-            yield* Effect.forEach(statements, (statement) => client.unsafe(statement));
-          }
+          const statements = yield* migrationStatements("20261225220804_agent_repository_primary");
+
+          yield* Effect.forEach(statements, (statement) => client.unsafe(statement));
 
           assert.deepEqual(yield* rowsOf(agentId), rows);
           assert.deepEqual(yield* rowsOf(none), []);

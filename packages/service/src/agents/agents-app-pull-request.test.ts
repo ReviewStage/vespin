@@ -17,7 +17,6 @@ import {
   listedAgentOfPage,
   PULL_REQUEST_STATE,
 } from "@repo/features/agent-wire";
-import { GITHUB_ACCESS } from "@repo/features/github-repositories-wire";
 import { REACTION } from "@repo/features/pull-request-write-wire";
 import { Effect, Schema } from "effect";
 import { SERVER_EVENT } from "../events/server-events.js";
@@ -642,13 +641,7 @@ it.layer(getTestDB())("changing an agent's pull request", (it) => {
 
         const { agent } = yield* startedAgent(owner, task.id, ask);
         yield* updateAgentBranch(owner, agent.id, PUBLISHED.branch);
-        yield* recordAgentRepositoryHead(
-          owner,
-          agent.id,
-          webName,
-          PUBLISHED.branch,
-          GITHUB_ACCESS.APP,
-        );
+        yield* recordAgentRepositoryHead(owner, agent.id, webName, PUBLISHED.branch);
 
         const paged = yield* ask(request(AGENT, owner, { id: agent.id }));
         const page = readAnswer(agentPageAnswerSchema, HOSTED_HTTP_STATUS.OK, paged).agent;

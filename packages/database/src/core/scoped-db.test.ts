@@ -18,7 +18,6 @@ import { itemVisibleTo, taskReachableBy, workspaceReachableBy } from "../models/
 import { addWorkspaceTokenRepositories } from "../models/workspace-token-repository-store.js";
 import { agentTable } from "../schemas/agent.js";
 import { agentBrowserTab } from "../schemas/agent-browser-tab.js";
-import { agentRepository } from "../schemas/agent-repository.js";
 import { organization } from "../schemas/auth.js";
 import { automation } from "../schemas/automation.js";
 import { descriptionRevision } from "../schemas/description-revision.js";
@@ -431,21 +430,6 @@ it.layer(getTestDB())("a database handle scoped to its viewer", (it) => {
       expect(yield* reads({ ownerId: userId, repository: "acme/web" })).toEqual(withheld);
       expect(yield* reads({ ownerId: "user-else", repository: "acme/api" })).toEqual(withheld);
       expect(yield* reads(null)).toEqual(withheld);
-
-      yield* Database.use((db) =>
-        db.insert(agentRepository).values({
-          agentId: tenant.agent,
-          position: 1,
-          repository: "acme/vault",
-          githubAccess: GITHUB_ACCESS.TOKEN,
-        }),
-      );
-
-      expect(yield* reads({ ownerId: userId, repository: "acme/api" })).toEqual({
-        ...withheld,
-        tasks: [tenant.task],
-      });
-      expect(yield* reads(null, userId)).toEqual(answered);
     }),
   );
 

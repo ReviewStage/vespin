@@ -14,7 +14,6 @@ import {
   openManagerAgent,
   openWorkspace,
 } from "@repo/database/testing";
-import { GITHUB_ACCESS } from "@repo/features/github-repositories-wire";
 import { MEMORY_PROVIDER, memorySandbox } from "@repo/sandbox/testing";
 import { eq } from "drizzle-orm";
 import { Clock, Duration, Effect, Layer, Logger, Option } from "effect";
@@ -509,20 +508,8 @@ it.layer(getTestDB())("a cloud coding agent's unreachable repository", (it) => {
       const workspaceId = yield* openWorkspace(owner);
       yield* connectWorkspaceGitHub(workspaceId, installation);
       const agentId = yield* openAgentOnOwnTask(owner, workspaceId);
-      yield* recordAgentRepositoryHead(
-        owner,
-        agentId,
-        "Acme/Monolith",
-        "agent/work",
-        GITHUB_ACCESS.APP,
-      );
-      yield* recordAgentRepositoryHead(
-        owner,
-        agentId,
-        "Acme/Gone",
-        "agent/work",
-        GITHUB_ACCESS.APP,
-      );
+      yield* recordAgentRepositoryHead(owner, agentId, "Acme/Monolith", "agent/work");
+      yield* recordAgentRepositoryHead(owner, agentId, "Acme/Gone", "agent/work");
 
       const sandbox = memorySandbox({
         run: (command) =>

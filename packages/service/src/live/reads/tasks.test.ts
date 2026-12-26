@@ -903,13 +903,7 @@ it.layer(getTestDB())("the plan list's live statements", (it) => {
         assert.deepEqual(yield* taskRowsOf(outsider, plan.id), { plans: [], agents: [] });
 
         const web = { repository: "acme/web", headBranch: "invite-page" };
-        yield* recordAgentRepositoryHead(
-          owner,
-          first.id,
-          web.repository,
-          web.headBranch,
-          GITHUB_ACCESS.APP,
-        );
+        yield* recordAgentRepositoryHead(owner, first.id, web.repository, web.headBranch);
         yield* recordAgentPullRequests(yield* memberDb(owner), first.id, [
           { ...web, pullRequest: PUBLISHED, failedChecks: [] },
         ]);

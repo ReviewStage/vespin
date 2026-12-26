@@ -262,7 +262,6 @@ export type NewAgent = AgentPlace & {
 
 export interface NewAgentRepository {
   readonly repository: string;
-  readonly githubAccess: GitHubAccess;
   readonly baseBranch?: string | undefined;
 }
 
@@ -710,11 +709,7 @@ const insertAgentRepositories = SqlSchema.void({
   Request: Schema.Struct({
     agentId: Schema.String,
     repositories: Schema.Array(
-      Schema.Struct({
-        repository: Schema.String,
-        baseBranch: Schema.NullOr(Schema.String),
-        githubAccess: Schema.Literals(Object.values(GITHUB_ACCESS)),
-      }),
+      Schema.Struct({ repository: Schema.String, baseBranch: Schema.NullOr(Schema.String) }),
     ),
   }),
   execute: ({ agentId, repositories }) =>
@@ -725,7 +720,6 @@ const insertAgentRepositories = SqlSchema.void({
           position: index + 1,
           repository: extra.repository,
           baseBranch: extra.baseBranch,
-          githubAccess: extra.githubAccess,
         })),
       ),
     ),
@@ -2705,7 +2699,6 @@ export function createAgent(
             repositories: extras.map((extra) => ({
               repository: extra.repository,
               baseBranch: extra.baseBranch ?? null,
-              githubAccess: extra.githubAccess,
             })),
           });
         }
