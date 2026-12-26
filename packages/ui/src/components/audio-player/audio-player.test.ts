@@ -10,10 +10,13 @@ afterEach(() => vi.restoreAllMocks());
 test("a clip's buttons seek within its length and mute it", () => {
   Object.assign(URL, { createObjectURL: () => "blob:clip", revokeObjectURL: () => undefined });
   vi.spyOn(HTMLMediaElement.prototype, "duration", "get").mockReturnValue(15);
+
   const host = mount(
     createElement(InlineSoundClip, { dataUrl: "data:audio/wav;base64,AAAA", label: "Tone" }),
   );
+
   const audio = host.querySelector("audio");
+
   const press = (name: string) =>
     act(() => host.querySelector<HTMLButtonElement>(`button[aria-label="${name}"]`)?.click());
 
