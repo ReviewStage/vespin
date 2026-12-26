@@ -62,6 +62,20 @@ test("a breadcrumb carrying no token is kept as it was", () => {
   assert.equal(withoutAccessTokens(breadcrumb), breadcrumb);
 });
 
+const PRESSED_ELEMENT = `ul.rows[aria-label="Launch > plan"] > button.w-[10px][aria-label="Open "Fix [urgent] bug""][type="button"][title="Fix it"] > img.face[alt="Quarterly
+roadmap"]`;
+
+const PRESSED_ELEMENT_SENT = `ul.rows > button.w-[10px][type="button"] > img.face`;
+
+test("a pressed element's breadcrumb names the element without the words it shows", () => {
+  const breadcrumb = { category: "ui.click", message: PRESSED_ELEMENT };
+
+  assert.deepEqual(withoutAccessTokens(breadcrumb), {
+    category: "ui.click",
+    message: PRESSED_ELEMENT_SENT,
+  });
+});
+
 test("an error whose message carries a failed join's validate URL is dropped", () => {
   const event = {
     type: undefined,
@@ -329,6 +343,23 @@ test("a token named after a span starts, in its name or any attribute, is replac
       ["[redacted]", "[redacted]"],
       ["/panel.html", undefined],
     ],
+  );
+});
+
+test("an element a span names is sent without the words it shows", async () => {
+  const spans = await sentSpans(() => {
+    Sentry.startSpan(
+      {
+        name: "Interaction to next paint",
+        attributes: { "browser.web_vital.inp.target": PRESSED_ELEMENT },
+      },
+      () => {},
+    );
+  });
+
+  assert.deepEqual(
+    spans.map((span) => span.attributes["browser.web_vital.inp.target"]),
+    [PRESSED_ELEMENT_SENT],
   );
 });
 
