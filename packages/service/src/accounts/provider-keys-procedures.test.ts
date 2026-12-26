@@ -43,6 +43,7 @@ import {
   DateTime,
   Duration,
   Effect,
+  Fiber,
   Layer,
   Logger,
   Option,
@@ -54,7 +55,7 @@ import { TestClock } from "effect/testing";
 import { expect } from "vitest";
 import { HostedEnvironment, type HostedEnvironmentValues } from "../environment.js";
 import { recordingProductAnalytics, SERVER_EVENT } from "../events/server-events.js";
-import { keptAfterResponse } from "../http/after-response.js";
+import { AfterResponse } from "../http/after-response.js";
 import { HOSTED_API_ERROR, HOSTED_HTTP_STATUS } from "../http/http.js";
 import { noHostedEnvironment } from "../testing/hosted-environment.js";
 import { hostedAnswer } from "../testing/hosted-route.js";
@@ -224,10 +225,15 @@ const answer = (
       seams.logged.push(`${JSON.stringify(message)} ${Cause.pretty(cause)}`);
     });
 
-    const after = keptAfterResponse();
+    const kept: Fiber.Fiber<void>[] = [];
 
     const services = Layer.mergeAll(
-      after.layer,
+      Layer.succeed(AfterResponse, {
+        keep: (work) =>
+          Effect.map(Effect.forkDetach(work), (fiber) => {
+            kept.push(fiber);
+          }),
+      }),
       Layer.succeed(SqlClient.SqlClient, client),
       Layer.succeed(Database, yield* Database),
       Layer.succeed(Clock.Clock, yield* Clock.Clock),
@@ -239,7 +245,7 @@ const answer = (
 
     const response = yield* hostedAnswer({ account: procedures }, services, request);
     const text = yield* Effect.promise(() => response.text());
-    yield* after.run;
+    yield* Effect.forEach(kept, Fiber.join, { discard: true });
     // SAFETY: the route answers JSON; the test compares it as the wire value it is.
     const body = JSON.parse(text) as WireBoundaryInput;
 
@@ -922,13 +928,28 @@ it.layer(getTestDB())("the provider keys route", (it) => {
   );
 
   it.effect(
-    "a Claude setup-token is kept sealed and unverified as a subscription beside the keys, never sent to a provider, answered or logged, and removed by its kind for the bearer's account alone",
+    "a Claude setup-token is kept sealed and unverified as a subscription beside the keys, its usage read as it is saved, the token sent to Anthropic alone and never answered or logged, and removed by its kind for the bearer's account alone",
     () =>
       Effect.gen(function* () {
         const db = yield* Database;
-        const { owner, other, ask, checks, logged } = yield* openAccounts({ ring: KEK.ONE });
         yield* TestClock.adjust("1 hour");
         const savedAt = yield* Clock.currentTimeMillis;
+        const resetsAt = savedAt + Duration.toMillis(Duration.hours(5));
+
+        const { owner, other, ask, checks, logged } = yield* openAccounts({
+          ring: KEK.ONE,
+          fast: new Map([
+            [
+              SETUP_TOKEN,
+              new Response("{}", {
+                headers: {
+                  "anthropic-ratelimit-unified-5h-utilization": "0.25",
+                  "anthropic-ratelimit-unified-5h-reset": String(resetsAt / 1000),
+                },
+              }),
+            ],
+          ]),
+        });
 
         const saved = yield* ask(saveToken(owner, PROVIDER_KEY_PROVIDER.ANTHROPIC, SETUP_TOKEN));
         const othersRead = keysOf(yield* ask(request(other)));
@@ -951,16 +972,21 @@ it.layer(getTestDB())("the provider keys route", (it) => {
           ),
         );
 
+        const usage = { usedPercent: 25, windowMins: 300, resetsAt };
+
         const subscription = {
           provider: PROVIDER_KEY_PROVIDER.ANTHROPIC,
           kind: PROVIDER_KEY_KIND.CLAUDE_SETUP_TOKEN,
           hint: "sk-ant-…tokn",
           addedAt: savedAt,
-          status: PROVIDER_KEY_STATUS.UNVERIFIED,
+          status: PROVIDER_KEY_STATUS.VERIFIED,
           statusAt: savedAt,
           forAgents: true,
           id: keysOf(saved).subscriptions?.[0]?.id ?? "",
           position: 0,
+          usage,
+          usageWindows: [usage],
+          usageHeardAt: savedAt,
         };
 
         assert.deepEqual(keysOf(saved), { keys: [], subscriptions: [subscription] });
@@ -973,7 +999,11 @@ it.layer(getTestDB())("the provider keys route", (it) => {
           "a removal naming no kind takes an API key and leaves the subscription",
         );
         assert.deepEqual(removed, { keys: [] });
-        assert.deepEqual(checks, [], "no provider is asked about a setup-token");
+        assert.deepEqual(
+          checks.map((check) => check.url),
+          [FAST_CHECK_URL],
+          "the save reads the plan's usage once",
+        );
         assert.ok(!saved.text.includes(SETUP_TOKEN));
         assert.ok(!stored.includes(SETUP_TOKEN));
         assert.ok(!stored.includes(Buffer.from(SETUP_TOKEN).toString("base64")));

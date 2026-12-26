@@ -50,7 +50,7 @@ import {
   type SyncStanding,
   type TxWait,
 } from "./live-follow.js";
-import { pooledSets, preloadedRows, switchedKept } from "./pooled-kept.js";
+import { pooledSets, preloadedRows, switchedKept, windowRows } from "./pooled-kept.js";
 import { SWITCHED_STORED } from "./sync-switches.js";
 
 export type { CommentThreadRow };
@@ -246,54 +246,60 @@ function keptThreads(
   };
 }
 
-function threadsPreloaded(
-  made: () => ReturnType<typeof taskThreadsWindow>,
-): Effect.Effect<readonly CommentThreadRow[]> {
-  return Effect.map(preloadedRows(made), (found) =>
-    found.map((each) => rowOf<CommentThreadRow, object>(each)).filter(isCommentThreadRow),
-  );
-}
-
 function taskThreadsOnDisk(
+  pool: EntityPool,
   collection: RowCollection<CommentThreadRow, string>,
   subject: CommentSubjectKey,
 ): Effect.Effect<readonly CommentThreadRow[]> {
-  return threadsPreloaded(() => taskThreadsWindow(collection, subject.taskId ?? WARMED_TASK));
+  const taskId = subject.taskId ?? WARMED_TASK;
+
+  return Effect.map(
+    windowRows(pool, COMMENT_THREAD, { where: { taskId } }, () =>
+      taskThreadsWindow(collection, taskId),
+    ),
+    (found) => found.filter(isCommentThreadRow),
+  );
 }
 
 function allThreadsOnDisk(
   collection: RowCollection<CommentThreadRow, string>,
 ): Effect.Effect<readonly CommentThreadRow[]> {
-  return threadsPreloaded(() =>
-    createLiveQueryCollection({
-      query: (q) => q.from({ thread: collection }),
-      startSync: true,
-      gcTime: 0,
-    }),
+  return Effect.map(
+    preloadedRows(() =>
+      createLiveQueryCollection({
+        query: (q) => q.from({ thread: collection }),
+        startSync: true,
+        gcTime: 0,
+      }),
+    ),
+    (found) =>
+      found.map((each) => rowOf<CommentThreadRow, object>(each)).filter(isCommentThreadRow),
   );
 }
 
 function threadsOnDisk(
+  pool: EntityPool,
   collection: RowCollection<CommentThreadRow, string>,
   subject: CommentSubjectKey,
 ): Effect.Effect<readonly CommentThreadRow[]> {
   const found =
     subject.taskId === undefined
       ? allThreadsOnDisk(collection)
-      : taskThreadsOnDisk(collection, subject);
+      : taskThreadsOnDisk(pool, collection, subject);
 
   return Effect.map(found, (rows) => rows.filter((row) => ownsCommentThread(subject, row)));
 }
 
 function threadsOwned(
+  pool: EntityPool,
   collection: RowCollection<CommentThreadRow, string>,
   subject: CommentSubjectKey,
 ): Effect.Effect<readonly CommentThreadRow[]> {
   return subject.pageId === undefined &&
     subject.mediaId === undefined &&
     subject.taskId !== undefined
-    ? taskThreadsOnDisk(collection, subject)
-    : threadsOnDisk(collection, subject);
+    ? taskThreadsOnDisk(pool, collection, subject)
+    : threadsOnDisk(pool, collection, subject);
 }
 
 function pooledThreads(
@@ -307,8 +313,8 @@ function pooledThreads(
       {
         kind: COMMENT_THREAD,
         unread: "host.commentThreads.pooledUnread",
-        onDisk: threadsOnDisk,
-        owned: threadsOwned,
+        onDisk: (collection, subject) => threadsOnDisk(pool, collection, subject),
+        owned: (collection, subject) => threadsOwned(pool, collection, subject),
         stored: homedRow,
         line: drawnCommentThread,
         order: COMMENT_THREAD_ORDER,

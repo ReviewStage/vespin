@@ -22,6 +22,7 @@ import {
   Scope,
   Semaphore,
   Stream,
+  Struct,
 } from "effect";
 import { type Ephemeral, ephemeral, keptOf, NOT_KEPT } from "./read-keeping.js";
 import { QUEUED_WRITE_REPLAYED_FOR_MS } from "./replay-age.js";
@@ -313,8 +314,21 @@ export interface OutboxStore {
   readonly replaced: (entry: QueuedEntry) => Effect.Effect<void>;
 }
 
+export interface NewestRows<Field extends string = string> {
+  readonly by: Field;
+  readonly limit: number;
+}
+
+export interface RowWindow<Field extends string = string> {
+  readonly where: Readonly<Partial<Record<Field, string | boolean>>>;
+  readonly newest?: NewestRows<Field> | undefined;
+}
+
+export type RowsNow = (stored: StoredKind, window: RowWindow) => readonly object[] | undefined;
+
 export interface CollectionsStore {
   readonly keep: (stored: StoredKind) => KeepCollection | undefined;
+  readonly rowsNow?: RowsNow | undefined;
   readonly scope: Scope.Scope;
   readonly heldRows: number | undefined;
 }
@@ -378,6 +392,10 @@ export interface EntityPool {
     kind: RowKind<Row, Change>,
     key: string,
   ) => Row | undefined;
+  readonly rowsNow: <Row extends object, Change>(
+    kind: RowKind<Row, Change>,
+    window: RowWindow<keyof Row & string>,
+  ) => readonly Row[] | undefined;
   readonly queued: () => readonly QueuedEntry[];
   readonly queueMoves: Stream.Stream<void>;
   readonly requeue: (
@@ -474,6 +492,7 @@ interface KindPlace {
   readonly kinds: Map<object, unknown>;
   readonly scope: Scope.Scope;
   readonly keep?: KeepCollection;
+  readonly rowsNow?: RowsNow | undefined;
   readonly heldRows?: number | undefined;
 }
 
@@ -535,6 +554,29 @@ function drawnTaken<Row extends object, Change>(rows: KindRows<Row, Change>): vo
   for (const [key, row] of pendingOf(rows)) if (row !== ROW_GONE) drawn.set(key, row);
 
   rows.drawn.take(drawn);
+}
+
+function windowOver<Row extends object>(
+  synced: SyncedCollection<Row, string>,
+  found: readonly Row[],
+  { where, newest }: RowWindow<keyof Row & string>,
+): readonly Row[] {
+  const fields = Struct.keys(where);
+
+  const laid = [
+    ...synced.over(found, (row) => fields.every((field) => row[field] === where[field])).values(),
+  ];
+
+  if (newest === undefined) return laid;
+  const { by, limit } = newest;
+  const placeOf = (row: Row) => Number(row[by]);
+
+  const floor = found.length < limit ? Number.NEGATIVE_INFINITY : Math.min(...found.map(placeOf));
+
+  return laid
+    .filter((row) => placeOf(row) >= floor)
+    .toSorted((one, other) => placeOf(other) - placeOf(one))
+    .slice(0, limit);
 }
 
 function shows<Row, Change>(holding: Holding<Row, Change>, key: string): boolean {
@@ -2556,7 +2598,13 @@ export function entityPool(options?: PoolOptions): Effect.Effect<EntityPool, nev
       const kinds = storedKinds.get(collections) ?? new Map<object, unknown>();
       storedKinds.set(collections, kinds);
 
-      return { kinds, scope: collections.scope, keep, heldRows: collections.heldRows };
+      return {
+        kinds,
+        scope: collections.scope,
+        keep,
+        rowsNow: collections.rowsNow,
+        heldRows: collections.heldRows,
+      };
     };
 
     const fork = yield* FiberSet.makeRuntime<never, void, never>();
@@ -2925,6 +2973,23 @@ export function entityPool(options?: PoolOptions): Effect.Effect<EntityPool, nev
         const rows = placeOf(kind.stored).kinds.get(kind) as KindRows<Row, Change> | undefined;
 
         return rows === undefined ? undefined : drawnRow(rows, key);
+      },
+      rowsNow: <Row extends object, Change>(
+        kind: RowKind<Row, Change>,
+        window: RowWindow<keyof Row & string>,
+      ) => {
+        const { stored } = kind;
+
+        if (stored === undefined) return undefined;
+        const { kinds, rowsNow } = placeOf(stored);
+        // SAFETY: the map is keyed by the kind itself, so what it holds for `kind` is of `kind`'s row and change.
+        const rows = kinds.get(kind) as KindRows<Row, Change> | undefined;
+
+        if (rows === undefined || rowsNow === undefined) return undefined;
+        // SAFETY: a kind's table holds the rows its own collection wrote, at the version the read names.
+        const found = rowsNow(stored, window) as readonly Row[] | undefined;
+
+        return found === undefined ? undefined : windowOver(rows.synced, found, window);
       },
       queued: () => queue.waiting.map((each) => each.entry),
       queueMoves: Stream.fromPubSub(queue.moves),

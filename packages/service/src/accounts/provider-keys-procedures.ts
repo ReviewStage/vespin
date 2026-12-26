@@ -89,6 +89,7 @@ import {
   sendGeminiPlanLoginCode,
   startGeminiPlanLogin,
 } from "./gemini-plan-login.js";
+import { refreshStalePlanUsage } from "./plan-usage-refresh.js";
 import { standingOf, usageOf } from "./plan-usage-setting.js";
 import { type KeyRejection, providerKeyRejected } from "./provider-key-rejected.js";
 import { workspaceAs } from "./workspace-access.js";
@@ -458,7 +459,7 @@ export function providerKeysProcedures(seams: ProviderKeysProcedureSeams) {
             ...(input.add === undefined ? undefined : { add: input.add }),
           };
 
-          yield* hostedStoreOrUnavailable(
+          const savedId = yield* hostedStoreOrUnavailable(
             saveProviderKey({
               userId,
               workspaceId,
@@ -471,8 +472,18 @@ export function providerKeysProcedures(seams: ProviderKeysProcedureSeams) {
               placement,
             }),
           );
+
           yield* recordServerEvent(SERVER_EVENT.PROVIDER_KEY_CREATE, { userId }, { provider });
           yield* settleProviderKeyAsks(userId, workspaceId, provider);
+
+          const plans = yield* hostedStoreOrUnavailable(
+            listProviderKeyRows(userId, workspaceId, kind),
+          );
+
+          yield* refreshStalePlanUsage(
+            userId,
+            plans.filter((row) => row.id === savedId),
+          );
 
           return yield* keysAnswer(reader);
         }

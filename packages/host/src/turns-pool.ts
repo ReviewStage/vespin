@@ -22,6 +22,7 @@ import {
   ROWS_IN_COLLECTION,
   type RowCollection,
   type RowKind,
+  type RowWindow,
   readByField,
   rowOf,
 } from "@repo/sync";
@@ -53,7 +54,7 @@ import {
 } from "./live-follow.js";
 import { gapAdded, gapsCovered, type MessageGap, newestGap } from "./message-marks.js";
 import { OLDER_PAGE, type OlderPage } from "./pool-rows.js";
-import { preloadedRows } from "./pooled-kept.js";
+import { preloadedRows, rowsNow, windowRows } from "./pooled-kept.js";
 import { SWITCHED_STORED } from "./sync-switches.js";
 import { TranscriptKey, type TranscriptState, transcriptStood } from "./transcript-follow.js";
 
@@ -98,14 +99,22 @@ function drawnQuery(
   });
 }
 
+function newestTurns({ agentId, call }: Transcript, limit: number): RowWindow<keyof PooledTurn> {
+  return { where: { agentId, call }, newest: { by: "seq", limit } };
+}
+
+function firstShown(shows: number | undefined): number {
+  return Math.min(shows ?? TURNS_FIRST_DRAWN, TURNS_KEPT);
+}
+
 function newestOf(
+  pool: EntityPool,
   collection: RowCollection<PooledTurn, string>,
   transcript: Transcript,
   shows: number,
 ): Effect.Effect<readonly PooledTurn[]> {
-  return Effect.map(
-    preloadedRows(() => drawnQuery(collection, transcript, shows)),
-    (rows) => rows.map((row) => rowOf<PooledTurn, object>(row)),
+  return windowRows(pool, TURN, newestTurns(transcript, shows), () =>
+    drawnQuery(collection, transcript, shows),
   );
 }
 
@@ -225,6 +234,7 @@ export interface TurnsPool {
     answered: (rows: readonly PooledTurn[]) => void,
     shows?: number,
   ) => Effect.Effect<void>;
+  readonly now: (key: TurnsKey, shows?: number) => Effect.Effect<readonly PooledTurn[] | undefined>;
   readonly older: (key: TurnsKey) => Effect.Effect<OlderPage>;
   readonly borrowed: (
     key: TranscriptKey,
@@ -332,18 +342,19 @@ function keptHeadIds(
 }
 
 function keptHeadOf(
+  pool: EntityPool,
   collection: RowCollection<TranscriptHeadRow, string>,
   agentId: string,
 ): Effect.Effect<TranscriptHead | undefined> {
   return Effect.map(
-    preloadedRows(() =>
+    windowRows(pool, TRANSCRIPT_HEAD, { where: { id: agentId } }, () =>
       createLiveQueryCollection({
         query: (q) => q.from({ head: collection }).where(({ head }) => eq(head.id, agentId)),
         startSync: true,
         gcTime: 0,
       }),
     ),
-    ([row]) => (row === undefined ? undefined : rowOf<TranscriptHeadRow, object>(row).head),
+    ([row]) => row?.head,
   );
 }
 
@@ -1173,9 +1184,7 @@ export function turnsPool(
           }
 
           const query = yield* Effect.acquireRelease(
-            Effect.sync(() =>
-              drawnQuery(collection, transcript, Math.min(shows ?? TURNS_FIRST_DRAWN, TURNS_KEPT)),
-            ),
+            Effect.sync(() => drawnQuery(collection, transcript, firstShown(shows))),
             (made) => Effect.promise(() => made.cleanup()),
           );
 
@@ -1263,6 +1272,18 @@ export function turnsPool(
         }),
       );
 
+    const now: TurnsPool["now"] = (key, shows) =>
+      Effect.gen(function* () {
+        const held = yield* standing;
+        const transcript = transcriptOf(key);
+        const opened = openedOf(held.marks, transcript);
+
+        if (opened === undefined) return undefined;
+        const turns = yield* rowsNow(pool, TURN, newestTurns(transcript, firstShown(shows)));
+
+        return turns && aboveGap(withOverlay(turns, overlayOf(transcript)), opened);
+      });
+
     const kept: TurnsPool["kept"] = (key) =>
       guarded(
         Effect.gen(function* () {
@@ -1271,11 +1292,11 @@ export function turnsPool(
           const opened = openedOf(held.marks, transcript);
 
           if (opened === undefined) return NOTHING_KEPT;
-          const turns = yield* newestOf(held.collection, transcript, TURNS_FIRST_DRAWN);
+          const turns = yield* newestOf(pool, held.collection, transcript, TURNS_FIRST_DRAWN);
 
           const head =
             transcript.call === OWN_TRANSCRIPT
-              ? yield* keptHeadOf(yield* pool.collection(TRANSCRIPT_HEAD), key.agentId)
+              ? yield* keptHeadOf(pool, yield* pool.collection(TRANSCRIPT_HEAD), key.agentId)
               : opened.head;
 
           const messages = aboveGap(turns, opened)
@@ -1290,6 +1311,7 @@ export function turnsPool(
     return {
       forgetAgent,
       drawn,
+      now,
       older: olderOf,
       borrowed,
       forget,

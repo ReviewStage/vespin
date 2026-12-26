@@ -1,5 +1,6 @@
 import { untilText } from "@repo/features/time-format";
 import { TIME_LOOK } from "@repo/features/time-look";
+import { loadingWords } from "@repo/features/words";
 import {
   cn,
   PROGRESS_SIZE,
@@ -7,6 +8,8 @@ import {
   PROGRESS_WIDTH,
   Progress,
   type ProgressTone,
+  Skeleton,
+  SkeletonRegion,
   useMinute,
 } from "@repo/ui";
 import { Time } from "./time.js";
@@ -147,5 +150,60 @@ export function SettingsRowUsage({
     <span className="ui-settings-row-usage mt-ui-6 block">
       <UsageMeters rows={rows} heard={heard} alignWith={alignWith} />
     </span>
+  );
+}
+
+const HOUR_MS = 60 * 60 * 1000;
+
+const EXPECTED_WINDOWS = [
+  { label: "5-hour", resetsIn: 5 * HOUR_MS },
+  { label: "Weekly", resetsIn: 6 * 24 * HOUR_MS },
+] as const;
+
+function HeldPlace({
+  held,
+  children,
+}: {
+  held: React.ReactNode;
+  children: React.ReactNode;
+}): React.JSX.Element {
+  return (
+    <div className="grid grid-cols-1 items-center">
+      <div className="invisible col-start-1 row-start-1" aria-hidden>
+        {held}
+      </div>
+      <div className="col-start-1 row-start-1 flex flex-col gap-ui-4 text-caption">{children}</div>
+    </div>
+  );
+}
+
+export function SettingsRowUsageSkeleton({
+  alignWith,
+}: {
+  alignWith: readonly UsageMeterRow[];
+}): React.JSX.Element {
+  const now = useMinute();
+
+  const expected = EXPECTED_WINDOWS.map(({ label, resetsIn }) => ({
+    label,
+    usedPercent: 50,
+    resetsAt: now + resetsIn,
+  }));
+
+  return (
+    <SkeletonRegion label={loadingWords("plan usage")}>
+      <HeldPlace
+        held={
+          <SettingsRowUsage
+            rows={expected}
+            heard="Updated just now"
+            alignWith={[...alignWith, ...expected]}
+          />
+        }
+      >
+        <Skeleton width="20em" />
+        <Skeleton width="12em" />
+      </HeldPlace>
+    </SkeletonRegion>
   );
 }
