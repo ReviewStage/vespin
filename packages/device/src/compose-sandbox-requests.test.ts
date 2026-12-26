@@ -200,8 +200,7 @@ interface FakeSmolvmOptions {
   readonly startedOnResume?: string;
   readonly execDeletesFailed?: boolean;
   readonly resumesHeld?: number;
-  readonly pausesFailed?: boolean;
-  readonly goneOn?: "start" | "resume" | "pause" | "stop";
+  readonly goneOn?: "start" | "resume" | "stop";
   readonly hostMemoryAvailableMb?: number;
   readonly capacityHeld?: () => void;
 }
@@ -378,10 +377,6 @@ const lifecycleMoved = (vm: FakeVm, name: string, action: string) => {
   const pauseStands =
     state === SMOLVM_MACHINE_STATE.PAUSED || state === SMOLVM_MACHINE_STATE.PAUSING;
 
-  if (action === "pause" && (state === SMOLVM_MACHINE_STATE.RUNNING || pauseStands)) {
-    vm.machines.set(name, SMOLVM_MACHINE_STATE.PAUSED);
-  }
-
   if (action === "resume" && pauseStands) booted(vm, name);
 };
 
@@ -527,10 +522,6 @@ const fakeSmolvm = (socket: string, vm: FakeVm, options: FakeSmolvmOptions = {})
           machines.delete(decoded);
 
           return missing();
-        }
-
-        if (action === "pause" && options.pausesFailed === true) {
-          return answer(500, { error: "pause capture failed", code: "INTERNAL" });
         }
 
         const refusal = lifecycleRefusal(vm, decoded, action);

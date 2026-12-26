@@ -110,8 +110,6 @@ interface HostOperatorOptions {
   report: (message: string) => void;
 }
 
-export type LiveReadChanged = GatewayPayload<typeof GATEWAY_EVENT.LIVE_READ_CHANGED>;
-
 const TASK_UNANSWERED = { failure: TASK_CALL_FAILURE.UNANSWERED } as const;
 
 const bootstrapSchema = Schema.Struct({

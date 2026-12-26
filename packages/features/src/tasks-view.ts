@@ -932,8 +932,6 @@ export type TasksWorkspaceInvitationsAnswer = typeof tasksWorkspaceInvitationsAn
 
 export const tasksGitHubPageAnswerSchema = answerView(operationsContract.github.connect);
 
-export type TasksGitHubPageAnswer = typeof tasksGitHubPageAnswerSchema.Type;
-
 export const GITHUB_DISCONNECT_FAILURE = failureSetOf(operationsContract.github.disconnect);
 
 export const DESCRIPTION_COMMENT_CALL_FAILURE = failureSetOf(

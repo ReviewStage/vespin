@@ -2196,34 +2196,26 @@ it.effect(
           return answers.get(paging?.cursor) ?? answer([], 0, { cursor: "c-0" });
         });
 
-      const conversations = () =>
-        Effect.gen(function* () {
-          asked.length = 0;
+      const harness = yield* subject({ pullRequests: { overviewConversation } });
 
-          const harness = yield* subject({ pullRequests: { overviewConversation } });
+      const part = { part: PULL_REQUEST_PART.CONVERSATION, ...RELAY_PULL_REQUEST };
 
-          const part = { part: PULL_REQUEST_PART.CONVERSATION, ...RELAY_PULL_REQUEST };
+      const heldNow = () => {
+        const held = harness
+          .pullRequestParts(LIVE_READ.REPOSITORY_PULL_REQUEST_CONVERSATION)
+          .at(-1)?.[WORKSPACE_ID]?.["acme/relay"]?.["42"]?.rows;
 
-          const heldNow = () => {
-            const held = harness
-              .pullRequestParts(LIVE_READ.REPOSITORY_PULL_REQUEST_CONVERSATION)
-              .at(-1)?.[WORKSPACE_ID]?.["acme/relay"]?.["42"]?.rows;
+        return held === undefined || "failure" in held ? undefined : held.pullRequest;
+      };
 
-            return held === undefined || "failure" in held ? undefined : held.pullRequest;
-          };
-
-          yield* harness.acts.PULL_REQUESTS_PART_FOLLOW.hold(part);
-          yield* settled;
-          yield* harness.acts.PULL_REQUESTS_PART_FOLLOW.retry(part);
-          yield* settled;
-          const followed = heldNow();
-          yield* harness.acts.PULL_REQUESTS_PART_FOLLOW.retry(part);
-          yield* settled;
-
-          return { followed, whole: heldNow() };
-        });
-
-      const { followed, whole } = yield* conversations();
+      yield* harness.acts.PULL_REQUESTS_PART_FOLLOW.hold(part);
+      yield* settled;
+      yield* harness.acts.PULL_REQUESTS_PART_FOLLOW.retry(part);
+      yield* settled;
+      const followed = heldNow();
+      yield* harness.acts.PULL_REQUESTS_PART_FOLLOW.retry(part);
+      yield* settled;
+      const whole = heldNow();
 
       assert.deepEqual(
         asked,
@@ -2517,38 +2509,35 @@ it.effect(
 
       const part = { part: PULL_REQUEST_PART.VIEWED, ...RELAY_PULL_REQUEST };
 
-      const relaunched = () =>
+      const store = memoryKept();
+
+      const first = yield* subject({
+        held: store,
+        pullRequests: { viewed: () => Effect.succeed(marks) },
+      });
+
+      yield* Effect.scoped(
+        Effect.andThen(first.acts.PULL_REQUESTS_PART_FOLLOW.hold(part), settled),
+      );
+      yield* settled;
+
+      const next = yield* subject({
+        held: store,
+        pullRequests: { viewed: () => Effect.never },
+      });
+
+      const relaunched = yield* Effect.scoped(
         Effect.gen(function* () {
-          const store = memoryKept();
-
-          const first = yield* subject({
-            held: store,
-            pullRequests: { viewed: () => Effect.succeed(marks) },
-          });
-
-          yield* Effect.scoped(
-            Effect.andThen(first.acts.PULL_REQUESTS_PART_FOLLOW.hold(part), settled),
-          );
+          yield* next.acts.PULL_REQUESTS_PART_FOLLOW.hold(part);
           yield* settled;
 
-          const next = yield* subject({
-            held: store,
-            pullRequests: { viewed: () => Effect.never },
-          });
+          const told = next.pullRequestParts(LIVE_READ.REPOSITORY_PULL_REQUEST_VIEWED).at(-1);
 
-          return yield* Effect.scoped(
-            Effect.gen(function* () {
-              yield* next.acts.PULL_REQUESTS_PART_FOLLOW.hold(part);
-              yield* settled;
+          return told?.[WORKSPACE_ID]?.["acme/relay"]?.["42"]?.rows;
+        }),
+      );
 
-              const told = next.pullRequestParts(LIVE_READ.REPOSITORY_PULL_REQUEST_VIEWED).at(-1);
-
-              return told?.[WORKSPACE_ID]?.["acme/relay"]?.["42"]?.rows;
-            }),
-          );
-        });
-
-      assert.deepEqual(yield* relaunched(), marks);
+      assert.deepEqual(relaunched, marks);
     }),
 );
 

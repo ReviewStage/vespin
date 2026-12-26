@@ -1,6 +1,5 @@
 import { NodeFileSystem } from "@effect/platform-node";
 import type { AccountSnapshot } from "@repo/credentials/snapshot";
-import { GATEWAY_EVENT } from "@repo/gateway";
 import { temporaryDirectoryScoped } from "@repo/runtime/testing";
 import { type RecordedRequest, recordingHttpClient } from "@repo/wire/testing";
 import { Context, Effect, Layer, type Scope } from "effect";
@@ -10,7 +9,6 @@ import { type TestActPort, testActPort } from "../act-port/testing.js";
 import { hostAssemblyLayer } from "../compose-host.js";
 import { HOST_ACTS } from "../contract/index.js";
 import { HostAssemblyTag, hostStandingLayer } from "../effect/host.js";
-import { createHostOperator, type LiveReadChanged } from "../host-operator.js";
 import { fixedAccountSource } from "./fixed-account-source.js";
 import { machineOver } from "./host-machine.js";
 
@@ -19,7 +17,6 @@ const UNAVAILABLE = 503;
 export interface HostActPort {
   readonly port: TestActPort<unknown>;
   readonly requests: readonly RecordedRequest[];
-  readonly told: readonly LiveReadChanged[];
 }
 
 export const hostActPort = /* @__PURE__ */ Effect.fn("testing/hostActPort")(function* (
@@ -54,15 +51,7 @@ export const hostActPort = /* @__PURE__ */ Effect.fn("testing/hostActPort")(func
     ...liveFollowProcedures(HOST_ACTS, assembly.acts),
   });
 
-  const told: LiveReadChanged[] = [];
-  const operator = createHostOperator({ client: assembly.gateway, report: () => undefined });
-  const unheard = operator.on(GATEWAY_EVENT.LIVE_READ_CHANGED, (changed) => told.push(changed));
-  yield* Effect.addFinalizer(() =>
-    Effect.sync(() => {
-      unheard();
-      port.close();
-    }),
-  );
+  yield* Effect.addFinalizer(() => Effect.sync(() => port.close()));
 
-  return { port, requests: service.requests, told };
+  return { port, requests: service.requests };
 });
