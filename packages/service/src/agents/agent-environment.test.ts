@@ -1,4 +1,5 @@
 import { expect, it } from "@effect/vitest";
+import { memberDb } from "@repo/database/core/scoped-db";
 import { readAgent } from "@repo/database/models/agent-store";
 import {
   getTestDB,
@@ -140,7 +141,7 @@ it.layer(SUITE)("a private Manager's variables", (it) => {
   it.effect("reach its own sandbox, and no other agent's nor a workspace's script", () =>
     Effect.gen(function* () {
       const { owner, creator, workspace, manager } = yield* openTeam;
-      yield* saveWorkspaceVariables(ring, owner, {
+      yield* saveWorkspaceVariables(ring, yield* memberDb(owner), {
         workspaceId: workspace,
         secret: false,
         variables: [SHARED],

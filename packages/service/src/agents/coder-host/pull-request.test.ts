@@ -1,6 +1,9 @@
 import assert from "node:assert/strict";
 import { expect, it } from "@effect/vitest";
 import { Database } from "@repo/database/core/query";
+import { memberDb } from "@repo/database/core/scoped-db";
+import { readAgentPullRequests } from "@repo/database/models/agent-pull-requests";
+import { readAgentRepositories } from "@repo/database/models/agent-repositories";
 import {
   type Agent,
   createAgent,
@@ -27,20 +30,27 @@ import {
   updateTask,
 } from "@repo/database/testing";
 import { AGENT_AUTHOR, AGENT_KIND, MANAGER_ROLE } from "@repo/features/agent-wire";
+import { GITHUB_ACCESS } from "@repo/features/github-repositories-wire";
 import { ACTION_RESULT_STATUS, unparsedWire, type WireBoundaryInput } from "@repo/wire";
 import { eq } from "drizzle-orm";
 import { Clock, Effect, Layer, Option } from "effect";
 import { SlackBot, type SlackWebApi, slackBotOver } from "../../slack/slack-bot.js";
+import { memoryBlobStore } from "../../testing/blob-store-fake.js";
 import {
   connectWorkspaceGitHub,
+  GITHUB_APP_WITH_TOKENS,
   GITHUB_FIXTURE,
   type GitHubAccountRow,
   githubReaching,
   type InstallationFixture,
   openGithubUser,
+  openTokenMember,
+  repositoryIdOf,
   type SentToGitHub,
 } from "../../testing/github-app-fake.js";
+import { agentRepositoryToken } from "./checkout.js";
 import { openPullRequest } from "./pull-request.js";
+import { postPullRequestEvidence } from "./pull-request-evidence.js";
 
 const RELAY = { owner: "Acme", name: "Relay", defaultBranch: "trunk" } as const;
 const RELAY_FULL_NAME = `${RELAY.owner}/${RELAY.name}`;
@@ -490,6 +500,235 @@ it.layer(getTestDB())("a coding agent's pull request", (it) => {
         });
 
         expect(plain.result.status).toBe(ACTION_RESULT_STATUS.ACCEPTED);
+      }),
+  );
+
+  const CORE = { owner: "Beta", name: "Core", defaultBranch: "main" } as const;
+  const CORE_FULL_NAME = `${CORE.owner}/${CORE.name}`;
+  const CORE_PULLS = `/repos/${CORE_FULL_NAME}/pulls`;
+  const CORE_URL = `https://github.com/${CORE_FULL_NAME}/pull/3`;
+  const IN_CORE = { ...INPUT, repository: CORE_FULL_NAME, base: CORE.defaultBranch };
+
+  const pushableRecord = (login: string, name: string, push = true) =>
+    Response.json({
+      id: repositoryIdOf({ owner: login, name }),
+      name,
+      full_name: `${login}/${name}`,
+      owner: { login, type: "Organization" },
+      private: true,
+      default_branch: "main",
+      updated_at: "2026-10-01T00:00:00Z",
+      pushed_at: "2026-10-01T00:00:00Z",
+      html_url: `https://github.com/${login}/${name}`,
+      permissions: { admin: false, push, pull: true },
+    });
+
+  const coreOpening = (pushes = true) => {
+    const openings: SentToGitHub[] = [];
+
+    const script = (sent: SentToGitHub): Response | undefined => {
+      const { pathname } = new URL(sent.url);
+
+      if (pathname === "/user") return Response.json({ id: 7, login: "dana", name: "Dana" });
+
+      if (pathname === `/repos/${CORE_FULL_NAME}`) {
+        return pushableRecord(CORE.owner, CORE.name, pushes);
+      }
+
+      if (pathname === `${CORE_PULLS}/3`) {
+        return Response.json({
+          number: 3,
+          title: INPUT.title,
+          html_url: CORE_URL,
+          state: "open",
+          draft: false,
+          merged: false,
+          additions: 1,
+          deletions: 0,
+          changed_files: 1,
+          body: "",
+          head: { ref: INPUT.head, sha: "c0re", repo: { full_name: CORE_FULL_NAME } },
+        });
+      }
+
+      if (pathname === `/repos/${CORE_FULL_NAME}/commits/c0re/check-runs`) {
+        return Response.json({ check_runs: [] });
+      }
+
+      if (pathname === `/repos/${CORE_FULL_NAME}/commits/c0re/status`) {
+        return Response.json({ state: "success", statuses: [] });
+      }
+
+      if (pathname !== CORE_PULLS) return undefined;
+
+      if (sent.method === "GET") return Response.json([{ number: 3 }]);
+      openings.push(sent);
+
+      return Response.json({ number: 3, html_url: CORE_URL }, { status: 201 });
+    };
+
+    return { openings, script };
+  };
+
+  it.effect(
+    "an agent opens and writes evidence in any repository its workspace connects, with a repository of its own or none, and is refused one it does not",
+    () =>
+      Effect.gen(function* () {
+        const { agent, target, installation } = yield* openManagersAgent(58);
+        assert.ok(agent.taskId !== null);
+        const beta = { id: 59, login: CORE.owner, accountId: 5_900, repositories: [CORE] };
+        yield* connectWorkspaceGitHub(agent.organizationId, beta);
+
+        const unhoused = Option.getOrThrow(
+          yield* createAgent(target.userId, {
+            taskId: agent.taskId,
+            idempotencyKey: "unhoused",
+            model: "anthropic/claude-opus-5.5",
+            effort: "high",
+            descriptionSnapshot: null,
+            prompt: "Expire them everywhere.",
+            repository: null,
+            runtime: CONVERSATION_RUNTIME.CLAUDE_CODE,
+          }),
+        ).agent;
+
+        for (const { worker, own } of [
+          { worker: agent, own: [RELAY_FULL_NAME] },
+          { worker: unhoused, own: [] },
+        ]) {
+          const at = { userId: target.userId, conversationId: worker.conversationId };
+          const github = coreOpening();
+
+          const reaching = Layer.merge(
+            githubReaching([installation, beta], undefined, {}, github.script).layer,
+            Layer.succeed(SlackBot, slackBotOver(undefined)),
+          );
+
+          const refused = yield* openPullRequest(
+            at,
+            worker,
+            unparsedWire({ ...IN_CORE, repository: "Gamma/Elsewhere" }),
+          ).pipe(Effect.provide(reaching));
+
+          expect(refused).toEqual({
+            status: ACTION_RESULT_STATUS.REJECTED,
+            reason:
+              "Not opened: your workspace connects no GitHub repository `Gamma/Elsewhere` it can write to. Name one it connects, as owner/name.",
+          });
+
+          for (const opening of [
+            { head: "agent/first", repository: CORE_FULL_NAME.toLowerCase() },
+            { head: INPUT.head, repository: CORE_FULL_NAME },
+          ]) {
+            const result = yield* openPullRequest(
+              at,
+              worker,
+              unparsedWire({ ...IN_CORE, ...opening }),
+            ).pipe(Effect.provide(reaching));
+
+            expect(result).toMatchObject({
+              status: ACTION_RESULT_STATUS.ACCEPTED,
+              openedAs: "developer",
+            });
+          }
+
+          const kept = yield* readAgentRepositories(at.userId, worker.id);
+
+          expect(kept.map((each) => each.repository)).toEqual([...own, CORE_FULL_NAME]);
+          expect(kept.at(-1)?.headBranch).toBe(INPUT.head);
+
+          const linked = yield* readAgentPullRequests(yield* memberDb(at.userId), worker.id);
+
+          expect(linked.map((each) => [each.repository, each.pullRequest.number])).toEqual([
+            [CORE_FULL_NAME, 3],
+          ]);
+
+          const evidence = yield* postPullRequestEvidence(
+            at,
+            worker,
+            unparsedWire({ repository: CORE_FULL_NAME, number: 3, lines: ["Ran the tests."] }),
+          ).pipe(Effect.provide(Layer.merge(reaching, memoryBlobStore().layer)));
+
+          expect(evidence.status).toBe(ACTION_RESULT_STATUS.ACCEPTED);
+        }
+
+        const minted = yield* agentRepositoryToken(target, agent).pipe(
+          Effect.provide(githubReaching([installation, beta]).layer),
+        );
+
+        expect(minted.fullName).toBe(RELAY_FULL_NAME);
+      }),
+  );
+
+  it.effect(
+    "a member who cannot push to another repository has it opened as the App there, and stays the author in the agent's own",
+    () =>
+      Effect.gen(function* () {
+        const { agent, target, installation } = yield* openManagersAgent(60);
+        const beta = { id: 61, login: CORE.owner, accountId: 6_100, repositories: [CORE] };
+        yield* connectWorkspaceGitHub(agent.organizationId, beta);
+
+        const result = yield* openPullRequest(target, agent, unparsedWire(IN_CORE)).pipe(
+          Effect.provide(
+            Layer.merge(
+              githubReaching([installation, beta], undefined, {}, coreOpening(false).script).layer,
+              Layer.succeed(SlackBot, slackBotOver(undefined)),
+            ),
+          ),
+        );
+
+        expect(result).toMatchObject({
+          status: ACTION_RESULT_STATUS.ACCEPTED,
+          openedAs: "app",
+          note: expect.any(String),
+        });
+
+        const kept = Option.getOrThrow(yield* readAgent(target.userId, agent.id));
+
+        expect(kept.author).toBe(AGENT_AUTHOR.DEVELOPER);
+      }),
+  );
+
+  it.effect(
+    "an agent on a member's own token is refused a repository only that token reaches",
+    () =>
+      Effect.gen(function* () {
+        const owner = yield* openTokenMember();
+        const task = yield* startTask(owner, { name: "Invitations", repository: RELAY_FULL_NAME });
+
+        const { agent } = Option.getOrThrow(
+          yield* createAgent(owner, {
+            taskId: task.id,
+            idempotencyKey: "token",
+            model: "anthropic/claude-opus-5.5",
+            effort: "high",
+            descriptionSnapshot: null,
+            prompt: null,
+            repository: RELAY_FULL_NAME,
+            githubAccess: GITHUB_ACCESS.TOKEN,
+            runtime: CONVERSATION_RUNTIME.CLAUDE_CODE,
+          }),
+        );
+
+        const pushable = (sent: SentToGitHub): Response | undefined => {
+          const [, repos, login, name, rest] = new URL(sent.url).pathname.split("/");
+
+          if (repos !== "repos" || login === undefined || rest !== undefined) return undefined;
+
+          return pushableRecord(login, name ?? "");
+        };
+
+        const target = { userId: owner, conversationId: agent.conversationId };
+        const { layer } = githubReaching([], GITHUB_APP_WITH_TOKENS, {}, pushable);
+
+        const own = yield* agentRepositoryToken(target, agent).pipe(Effect.provide(layer));
+
+        const outside = yield* Effect.flip(
+          agentRepositoryToken(target, agent, CORE_FULL_NAME).pipe(Effect.provide(layer)),
+        );
+
+        expect(own.access.kind).toBe(GITHUB_ACCESS.TOKEN);
+        expect(outside._tag).toBe("CheckoutRefused");
       }),
   );
 });

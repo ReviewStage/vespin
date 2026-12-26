@@ -1,3 +1,4 @@
+import { memberDb } from "@repo/database/core/scoped-db";
 import { readVisibleAgent } from "@repo/database/models/agent-store";
 import {
   INBOX_ASK,
@@ -32,7 +33,7 @@ export const confirmedSetupWrite = /* @__PURE__ */ Effect.fnUntraced(function* (
   const agent = yield* hostedStoreOrUnavailable(readVisibleAgent(userId, agentId));
 
   if (Option.isNone(agent)) return yield* Effect.fail(HOSTED_REFUSAL.NOT_FOUND);
-  const reach = { userId, workspaceId: agent.value.organizationId };
+  const reach = { db: yield* memberDb(userId), workspaceId: agent.value.organizationId };
   const confirm = CONFIRMS.get(ask.key);
 
   const write: SetupConfirmWrite =

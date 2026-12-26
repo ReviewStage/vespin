@@ -148,7 +148,7 @@ export function geminiAdapter(options: RunnerSessionsOptions): LaunchAdapter {
 
       const written: GeminiConfig = {
         harness: RUNNER_HARNESS.GEMINI,
-        cwd: layout.checkoutPath,
+        cwd: layout.cwd,
         agentId: agent.id,
         ...(executable === undefined ? undefined : { executable }),
         ...(resume === undefined ? undefined : { session: resume }),

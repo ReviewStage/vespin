@@ -71,7 +71,7 @@ const pictureSchema = Schema.Struct({
   path: describeWire(
     trimmedText(DESCRIPTION_EDIT.MAX_PATH_CHARS),
     "The picture's file in your sandbox, such as a screenshot you took, a recording you made of " +
-      `a flow, or a sound clip you made, relative to your working folder or absolute: a PNG, JPEG, or WebP of at most ${PICTURE_BOUNDS.MAX_BYTES / 1_000_000} MB, ` +
+      `a flow, or a sound clip you made, relative to the checkout or absolute: a PNG, JPEG, or WebP of at most ${PICTURE_BOUNDS.MAX_BYTES / 1_000_000} MB, ` +
       `a WebM or MP4 video or a WAV, MP3, M4A, AAC, or Ogg sound clip of at most ${MAX_MEDIA_FILE_BYTES / 1_000_000} MB, which the description plays, ` +
       `or a PDF of at most ${MAX_PDF_MB} MB, which it keeps as a file under the file's own name.`,
   ),

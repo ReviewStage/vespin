@@ -3,6 +3,7 @@ import { randomUUID } from "node:crypto";
 import { setTimeout } from "node:timers/promises";
 import { it } from "@effect/vitest";
 import { Database } from "@repo/database/core/query";
+import { memberDb } from "@repo/database/core/scoped-db";
 import { parseKeyRing } from "@repo/database/models/provider-key-seal";
 import { user } from "@repo/database/schemas/auth";
 import { getTestDB, openWorkspace } from "@repo/database/testing";
@@ -38,7 +39,7 @@ it.layer(getTestDB())("a workspace's environment variables", (it) => {
       const workspaceId = yield* openWorkspace(owner);
       const config = { name: "REGION", value: "us-east-1" };
 
-      yield* saveWorkspaceVariables(ring, owner, {
+      yield* saveWorkspaceVariables(ring, yield* memberDb(owner), {
         workspaceId,
         secret: false,
         variables: [config],
@@ -47,24 +48,36 @@ it.layer(getTestDB())("a workspace's environment variables", (it) => {
       const variable = { workspaceId, name: config.name };
 
       for (const refused of [
-        Effect.asVoid(listWorkspaceEnvironment(ring, outsider, workspaceId)),
-        Effect.asVoid(putWorkspaceVariable(ring, outsider, variable, Redacted.make("eu-west-1"))),
+        Effect.asVoid(listWorkspaceEnvironment(ring, yield* memberDb(outsider), workspaceId)),
         Effect.asVoid(
-          saveWorkspaceVariables(ring, outsider, {
+          putWorkspaceVariable(
+            ring,
+            yield* memberDb(outsider),
+            variable,
+            Redacted.make("eu-west-1"),
+          ),
+        ),
+        Effect.asVoid(
+          saveWorkspaceVariables(ring, yield* memberDb(outsider), {
             workspaceId,
             secret: false,
             variables: [config],
           }),
         ),
-        Effect.asVoid(deleteWorkspaceVariable(ring, outsider, variable)),
+        Effect.asVoid(deleteWorkspaceVariable(ring, yield* memberDb(outsider), variable)),
       ]) {
         assert.deepEqual(yield* Effect.flip(refused), HOSTED_REFUSAL.NOT_FOUND);
       }
 
-      assert.deepEqual(yield* workspaceConfigValues(ring, outsider, workspaceId), []);
-      assert.deepEqual(yield* workspaceConfigValues(ring, owner, workspaceId), [config]);
+      assert.deepEqual(
+        yield* workspaceConfigValues(ring, yield* memberDb(outsider), workspaceId),
+        [],
+      );
+      assert.deepEqual(yield* workspaceConfigValues(ring, yield* memberDb(owner), workspaceId), [
+        config,
+      ]);
 
-      const listed = yield* listWorkspaceEnvironment(ring, owner, workspaceId);
+      const listed = yield* listWorkspaceEnvironment(ring, yield* memberDb(owner), workspaceId);
 
       assert.deepEqual(
         listed.variables.map(({ name, value }) => ({ name, value })),
@@ -78,8 +91,10 @@ it.layer(getTestDB())("a workspace's environment variables", (it) => {
       const owner = yield* openAccount;
       const workspaceId = yield* openWorkspace(owner);
 
+      const db = yield* memberDb(owner);
+
       const save = (value: string) =>
-        saveWorkspaceVariables(ring, owner, {
+        saveWorkspaceVariables(ring, db, {
           workspaceId,
           secret: false,
           variables: [{ name: "REGION", value }],
@@ -109,7 +124,7 @@ it.layer(getTestDB())("a workspace's environment variables", (it) => {
       });
 
       const listed = yield* Effect.provideService(
-        listWorkspaceEnvironment(ring, owner, workspaceId),
+        listWorkspaceEnvironment(ring, db, workspaceId),
         Clock.Clock,
         { ...clock, currentTimeMillis: clockReadOnceSaveHadItsChance },
       );

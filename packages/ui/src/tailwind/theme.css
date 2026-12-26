@@ -657,7 +657,7 @@
   --spacing-corner-badge: var(--ui-space-16);
   --spacing-corner-badge-glyph: 10px;
   --spacing-section-icon-scroll: 280px;
-  --spacing-section-icon-hug: 136px;
+  --spacing-section-icon-hug: 188px;
   --spacing-icon-picker-cell: min(
     36px,
     (100vw - 2 * 8px - 2px - 9 * var(--ui-tight-gap) - 2 * var(--ui-card-inset-snug)) /

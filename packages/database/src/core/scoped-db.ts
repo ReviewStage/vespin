@@ -1,10 +1,13 @@
 import { AGENT_KIND } from "@repo/features/agent-wire";
 import { AUTOMATION_SCOPE } from "@repo/features/automation-wire";
+import { managesWorkspace } from "@repo/features/workspace-role";
+import { WORKSPACE_ROLE, type Workspace, type WorkspaceRole } from "@repo/features/workspace-wire";
 import { Viewer } from "@repo/wire";
 import { and, eq, exists, inArray, isNotNull, isNull, notInArray, or, type SQL } from "drizzle-orm";
 import type { PgUpdateSetSource, SelectedFields } from "drizzle-orm/pg-core";
-import { Effect } from "effect";
+import { Data, Effect, Option } from "effect";
 import { SERVED_EXPERIMENT_ROWS } from "../models/workspace-experiment-store.js";
+import { workspaceOf } from "../models/workspace-store.js";
 import { agentTable } from "../schemas/agent.js";
 import { agentBrowserTab } from "../schemas/agent-browser-tab.js";
 import { agentFollower } from "../schemas/agent-follower.js";
@@ -22,13 +25,22 @@ import { laterItem } from "../schemas/later-item.js";
 import { machineCommand } from "../schemas/machine-command.js";
 import { machineCommandAsk } from "../schemas/machine-command-ask.js";
 import { memory } from "../schemas/memory.js";
+import { pullRequestChapters } from "../schemas/pull-request-chapters.js";
 import { conversations, turns } from "../schemas/storage.js";
 import { task } from "../schemas/task.js";
 import { taskPageVersion } from "../schemas/task-page.js";
 import { taskSection } from "../schemas/task-section.js";
 import { voiceCallTable } from "../schemas/voice-call.js";
 import { workspaceEnvironmentVariable } from "../schemas/workspace-environment-variable.js";
-import { Database, type DatabaseClient, queryBuilder } from "./query.js";
+import { workspaceRepository } from "../schemas/workspace-repository.js";
+import { workspaceTokenRepository } from "../schemas/workspace-token-repository.js";
+import {
+  Database,
+  type DatabaseClient,
+  type DatabaseServices,
+  queryBuilder,
+  type StoreFailure,
+} from "./query.js";
 import {
   agentScope,
   automationScope,
@@ -38,6 +50,7 @@ import {
   ownDeviceScope,
   pageReadScope,
   pageScope,
+  repositoryScope,
   selfScope,
   taskScope,
   workspaceScope,
@@ -279,24 +292,76 @@ function scopedWrites(db: DatabaseClient, viewer: Viewer) {
   };
 }
 
+function scopedRepositories(db: DatabaseClient, viewer: Viewer) {
+  return {
+    selectPullRequestChapters: <F extends SelectedFields>(fields: F, where?: SQL) =>
+      db
+        .select(fields)
+        .from(pullRequestChapters)
+        .where(and(repositoryScope(viewer, pullRequestChapters), where)),
+    selectTokenRepositories: <F extends SelectedFields>(fields: F, where?: SQL) =>
+      db
+        .select(fields)
+        .from(workspaceTokenRepository)
+        .where(and(repositoryScope(viewer, workspaceTokenRepository), where)),
+    updateWorkspaceRepositories: (
+      set: PgUpdateSetSource<typeof workspaceRepository>,
+      where?: SQL,
+    ) =>
+      db
+        .update(workspaceRepository)
+        .set(set)
+        .where(and(repositoryScope(viewer, workspaceRepository), where)),
+    deleteTokenRepositories: (where: SQL) =>
+      db
+        .delete(workspaceTokenRepository)
+        .where(and(repositoryScope(viewer, workspaceTokenRepository), where)),
+  };
+}
+
 export type ScopedDatabase = ReturnType<typeof scopedReads> &
   ReturnType<typeof scopedParentReads> &
   ReturnType<typeof scopedDeviceReads> &
   ReturnType<typeof scopedCollectionReads> &
-  ReturnType<typeof scopedWrites>;
+  ReturnType<typeof scopedWrites> &
+  ReturnType<typeof scopedRepositories>;
 
 export interface AccountDatabase extends ScopedDatabase {
   readonly userId: string;
   readonly deviceId?: string;
 }
 
+class WorkspaceUnreached extends Data.TaggedError("WorkspaceUnreached") {}
+
+class WorkspaceRoleRequired extends Data.TaggedError("WorkspaceRoleRequired")<{
+  readonly role: WorkspaceRole;
+}> {}
+
+type WorkspaceRefused = WorkspaceUnreached | WorkspaceRoleRequired;
+
 export interface MemberDatabase extends AccountDatabase {
   readonly deviceId?: never;
+  readonly requireRole: <Role extends WorkspaceRole>(
+    workspaceId: string,
+    role: Role,
+  ) => Effect.Effect<WorkspaceDatabase<Role>, WorkspaceRefused | StoreFailure, DatabaseServices>;
 }
 
 export interface DeviceDatabase extends AccountDatabase {
   readonly deviceId: string;
 }
+
+export interface WorkspaceDatabase<Role extends WorkspaceRole = WorkspaceRole>
+  extends MemberDatabase {
+  readonly workspace: Workspace;
+  readonly requiredRole: Role;
+}
+
+export type OwnedWorkspaceDatabase = WorkspaceDatabase<typeof WORKSPACE_ROLE.OWNER>;
+
+export type ManagedWorkspaceDatabase = WorkspaceDatabase<
+  typeof WORKSPACE_ROLE.OWNER | typeof WORKSPACE_ROLE.ADMIN
+>;
 
 export type SystemDatabase = DatabaseClient & { readonly job: string };
 
@@ -306,6 +371,31 @@ function unscopedFor(db: DatabaseClient, job: string): SystemDatabase {
   return Object.assign(handle, db, { job });
 }
 
+const HOLDS_ROLE = {
+  [WORKSPACE_ROLE.MEMBER]: () => true,
+  [WORKSPACE_ROLE.ADMIN]: managesWorkspace,
+  [WORKSPACE_ROLE.OWNER]: (workspace) => workspace.role === WORKSPACE_ROLE.OWNER,
+} as const satisfies Record<WorkspaceRole, (workspace: Workspace) => boolean>;
+
+function memberDatabase(scoped: ScopedDatabase, userId: string): MemberDatabase {
+  const db: MemberDatabase = {
+    ...scoped,
+    userId,
+    requireRole: (workspaceId, role) =>
+      Effect.gen(function* () {
+        const workspace = yield* workspaceOf(userId, workspaceId);
+
+        if (Option.isNone(workspace)) return yield* new WorkspaceUnreached();
+
+        if (!HOLDS_ROLE[role](workspace.value)) return yield* new WorkspaceRoleRequired({ role });
+
+        return { ...db, workspace: workspace.value, requiredRole: role };
+      }),
+  };
+
+  return db;
+}
+
 export function scopedDb(db: DatabaseClient) {
   const scoped = (viewer: Viewer): ScopedDatabase => ({
     ...scopedReads(db, viewer),
@@ -313,14 +403,13 @@ export function scopedDb(db: DatabaseClient) {
     ...scopedDeviceReads(db, viewer),
     ...scopedCollectionReads(db, viewer),
     ...scopedWrites(db, viewer),
+    ...scopedRepositories(db, viewer),
   });
 
   return {
     for: scoped,
-    forMember: (userId: string): MemberDatabase => ({
-      ...scoped(Viewer.cases.Member.make({ userId })),
-      userId,
-    }),
+    forMember: (userId: string): MemberDatabase =>
+      memberDatabase(scoped(Viewer.cases.Member.make({ userId })), userId),
     forDevice: (caller: { readonly userId: string; readonly deviceId: string }): DeviceDatabase => {
       const { userId, deviceId } = caller;
 

@@ -1,4 +1,4 @@
-import { pullRequestChaptersContract } from "./contract/pull-request-chapters.js";
+import { operationsContract } from "./contract/operations.js";
 import { answerView, failureSetOf } from "./hosted-failure.js";
 import { HOSTED_API_ERROR } from "./service-wire.js";
 
@@ -7,12 +7,12 @@ export const PULL_REQUEST_CHAPTERS_RENAMES = {
 } as const;
 
 export const PULL_REQUEST_CHAPTERS_CALL_FAILURE = failureSetOf(
-  { generate: pullRequestChaptersContract.generate },
+  { generate: operationsContract.pullRequestChapters.generate },
   { as: PULL_REQUEST_CHAPTERS_RENAMES },
 );
 
 export const pullRequestChaptersAnswerViewSchema = answerView(
-  pullRequestChaptersContract.generate,
+  operationsContract.pullRequestChapters.generate,
   {
     as: PULL_REQUEST_CHAPTERS_RENAMES,
   },

@@ -14,6 +14,7 @@ import {
 import { alias } from "drizzle-orm/pg-core";
 import { attachmentReadableBy } from "../models/attachment-reach.js";
 import { automationReachedBy } from "../models/automation-store.js";
+import { PRIMARY_REPOSITORY } from "../models/primary-repository.js";
 import {
   AGENT_IS_PRIVATE,
   AGENT_PRIVATE_MANAGER_ID,
@@ -37,8 +38,11 @@ import type {
 } from "../schemas/device-agent.js";
 import type { hostSandboxTable } from "../schemas/host-sandbox.js";
 import { inboxItem } from "../schemas/inbox.js";
+import type { pullRequestChapters } from "../schemas/pull-request-chapters.js";
 import { task } from "../schemas/task.js";
 import { taskPageVersion } from "../schemas/task-page.js";
+import type { workspaceRepository } from "../schemas/workspace-repository.js";
+import type { workspaceTokenRepository } from "../schemas/workspace-token-repository.js";
 import { queryBuilder } from "./query.js";
 
 type AgentViewer = Extract<Viewer, { readonly _tag: "Agent" }>;
@@ -95,20 +99,19 @@ function onSide(
 function throughToken(
   { scope: { repository }, side: { soleReader } }: AgentViewer,
   row: typeof task | typeof agentTable,
+  named: SQLWrapper,
 ): SQL | undefined {
   const byToken = eq(row.githubAccess, GITHUB_ACCESS.TOKEN);
 
   return or(
     eq(row.githubAccess, GITHUB_ACCESS.APP),
-    soleReader === null
-      ? undefined
-      : and(byToken, eq(row.userId, soleReader), isNotNull(row.repository)),
+    soleReader === null ? undefined : and(byToken, eq(row.userId, soleReader), isNotNull(named)),
     repository === null
       ? undefined
       : and(
           byToken,
           eq(row.userId, repository.ownerId),
-          eq(sql`lower(${row.repository})`, repository.repository),
+          eq(sql`lower(${named})`, repository.repository),
         ),
   );
 }
@@ -120,7 +123,10 @@ function ownTask({ scope: { taskId } }: AgentViewer, column: SQLWrapper): SQL | 
 function taskAnswered(agent: AgentViewer): SQL | undefined {
   return or(
     ownTask(agent, task.id),
-    and(onSide(agent, TASK_IS_PRIVATE, TASK_PRIVATE_MANAGER_ID), throughToken(agent, task)),
+    and(
+      onSide(agent, TASK_IS_PRIVATE, TASK_PRIVATE_MANAGER_ID),
+      throughToken(agent, task, task.repository),
+    ),
   );
 }
 
@@ -144,7 +150,7 @@ function agentAnswered(agent: AgentViewer): SQL | undefined {
         ownTask(agent, agentTable.taskId),
         onSide(agent, AGENT_IS_PRIVATE, AGENT_PRIVATE_MANAGER_ID),
       ),
-      throughToken(agent, agentTable),
+      throughToken(agent, agentTable, PRIMARY_REPOSITORY),
       onAnsweredTask(agent, agentTable.taskId),
     ),
   );
@@ -179,6 +185,19 @@ export function workspaceScope(viewer: Viewer, organizationId: string | SQLWrapp
     viewer,
     (userId) => workspaceReachableBy(userId, organizationId),
     ({ scope }) => withinTaskWorkspace(scope, organizationId),
+  );
+}
+
+type RepositoryRow =
+  | typeof pullRequestChapters
+  | typeof workspaceRepository
+  | typeof workspaceTokenRepository;
+
+export function repositoryScope(viewer: Viewer, row: RepositoryRow): SQL {
+  return scopeOf(
+    viewer,
+    (userId) => workspaceReachableBy(userId, row.organizationId),
+    () => REACHES_NOTHING,
   );
 }
 

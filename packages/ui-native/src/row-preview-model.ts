@@ -1,4 +1,4 @@
-import { accountPictureAt, pinnedPictureUrl } from "@repo/features/account-picture";
+import { accountPictureAt, pinnedPictureUrl, slackAvatarUrl } from "@repo/features/account-picture";
 import {
   AGENT_STATUS,
   type AgentPullRequest,
@@ -22,6 +22,8 @@ import {
   openerOf,
   PULL_REQUEST_MOMENT,
 } from "@repo/features/link-standing-model";
+import { MACHINE_CARD_WORDS, machineOnlineWords } from "@repo/features/machine-card-model";
+import type { MachineCommandMode } from "@repo/features/machine-command-wire";
 import type { ManagerFace } from "@repo/features/manager-face";
 import { MANAGER_CARD_WORDS, type ManagerCardCount } from "@repo/features/manager-overview-model";
 import type { ModelProvider } from "@repo/features/models-wire";
@@ -37,8 +39,10 @@ import type { TaskStatus } from "@repo/features/task-wire";
 import { CALL_KIND, CALL_WORDS, madeCallLine } from "@repo/features/turn-rows";
 import { countWords } from "@repo/features/words";
 import { identityLetter } from "@repo/features/workspace-tile";
+import type { WorkspaceMachine } from "@repo/features/workspace-wire";
+import { MACHINE_COMMAND_MODE_LABEL } from "@repo/settings";
 import { Predicate } from "effect";
-import { CHIP_MARK, type ChipMark } from "./chip-mark-model.js";
+import { CHIP_MARK, type ChipMark, machineChipMark } from "./chip-mark-model.js";
 import { firingLook } from "./firing-look.js";
 import { GLYPH, type Glyph, glyphImage } from "./glyph.js";
 import { PULL_REQUEST_LOOK } from "./inbox-line-model.js";
@@ -56,6 +60,7 @@ import {
   BRAND_MARK_ASSET,
   HARNESS_MARK_ASSET,
   LETTER_SCALE,
+  STATUS_DOT_SCALE,
   TILE_GLYPH_SCALE,
   TILE_MARK_SCALE,
   TILE_ROUNDING,
@@ -186,6 +191,8 @@ const ROW_PREVIEW = {
   AGENT: "agent",
   MANAGER: "manager",
   PULL_REQUEST: "pull-request",
+  MACHINE: "machine",
+  DATE: "date",
 } as const;
 
 const PULL_REQUEST_WORDS = {
@@ -279,12 +286,28 @@ type PullRequestPreviewFacts = {
   readonly branches?: { readonly base: string; readonly head: string } | undefined;
 };
 
+type MachinePreviewFacts = {
+  readonly name: string;
+  readonly machine?:
+    | (Pick<WorkspaceMachine, "platform" | "online"> & {
+        readonly whose: string;
+        readonly commandMode?: MachineCommandMode | undefined;
+        readonly computerUse?: boolean | undefined;
+      })
+    | undefined;
+  readonly unlisted: boolean;
+};
+
+type DatePreviewFacts = { readonly whole: string; readonly distance: string };
+
 export type RowPreview =
   | ({ readonly kind: typeof ROW_PREVIEW.THREAD } & ThreadPreviewFacts)
   | ({ readonly kind: typeof ROW_PREVIEW.TASK } & TaskPreviewFacts)
   | ({ readonly kind: typeof ROW_PREVIEW.AGENT } & AgentPreviewFacts)
   | ({ readonly kind: typeof ROW_PREVIEW.MANAGER } & ManagerPreviewFacts)
-  | ({ readonly kind: typeof ROW_PREVIEW.PULL_REQUEST } & PullRequestPreviewFacts);
+  | ({ readonly kind: typeof ROW_PREVIEW.PULL_REQUEST } & PullRequestPreviewFacts)
+  | ({ readonly kind: typeof ROW_PREVIEW.MACHINE } & MachinePreviewFacts)
+  | ({ readonly kind: typeof ROW_PREVIEW.DATE } & DatePreviewFacts);
 
 export function threadPreview(facts: ThreadPreviewFacts): RowPreview {
   return { kind: ROW_PREVIEW.THREAD, ...facts };
@@ -300,6 +323,14 @@ export function agentPreview(facts: AgentPreviewFacts): RowPreview {
 
 export function managerPreview(facts: ManagerPreviewFacts): RowPreview {
   return { kind: ROW_PREVIEW.MANAGER, ...facts };
+}
+
+export function machinePreview(facts: MachinePreviewFacts): RowPreview {
+  return { kind: ROW_PREVIEW.MACHINE, ...facts };
+}
+
+export function datePreview(facts: DatePreviewFacts): RowPreview {
+  return { kind: ROW_PREVIEW.DATE, ...facts };
 }
 
 export type SyncedPullRequest = Pick<
@@ -401,6 +432,8 @@ type PreviewWords = string | readonly PreviewPiece[];
 
 type PreviewTextStyle = (typeof TYPE_ROLE)[keyof typeof TYPE_ROLE];
 
+type PreviewDot = { readonly ink: string; readonly size: number; readonly gap: number };
+
 type PreviewGlyph = { readonly asset?: string | undefined; readonly system?: string | undefined };
 
 const ROW_ALIGN = {
@@ -466,6 +499,7 @@ export type PreviewNode =
       readonly style?: PreviewTextStyle | undefined;
       readonly size?: number | undefined;
       readonly original?: boolean | undefined;
+      readonly dot?: PreviewDot | undefined;
     })
   | {
       readonly kind: typeof PREVIEW_NODE.WORKING;
@@ -825,7 +859,7 @@ function face(
   look: PreviewLook,
   corner: number = size / 2,
 ): PreviewNode {
-  const pinned = pinnedPictureUrl(picture);
+  const pinned = pinnedPictureUrl(picture) ?? slackAvatarUrl(picture);
 
   return {
     kind: PREVIEW_NODE.FACE,
@@ -1242,6 +1276,94 @@ function pullRequestNodes(
   ];
 }
 
+function machineGlyph(
+  mark: { readonly glyph: Glyph; readonly tone: StatusTone },
+  size: number,
+  look: PreviewLook,
+): PreviewNode {
+  return {
+    kind: PREVIEW_NODE.GLYPH,
+    ...previewGlyph(mark.glyph),
+    ink: look.colors.TEXT_MUTED,
+    size,
+    dot: {
+      ink: look.tone(mark.tone),
+      size: size * STATUS_DOT_SCALE,
+      gap: MARK_SIZE.CORNER_DOT_GAP,
+    },
+  };
+}
+
+function machineSettingRow(
+  glyph: Glyph,
+  label: string,
+  value: string,
+  look: PreviewLook,
+): PreviewNode {
+  return hoverRow(
+    {
+      look: HOVER_ROW_LOOK.DETAIL,
+      glyph: detailGlyph(glyph, look.colors.TEXT_MUTED, look),
+      label,
+      end: cornerText(value, look),
+    },
+    look,
+  );
+}
+
+function machineNodes(
+  { name, machine, unlisted }: MachinePreviewFacts,
+  look: PreviewLook,
+): readonly (PreviewNode | undefined)[] {
+  if (machine === undefined) {
+    return [
+      hoverHead({ glyph: headGlyph(GLYPH.MAC, look.colors.TEXT_MUTED), name }, look),
+      unlisted ? hoverNote(MACHINE_CARD_WORDS.UNLISTED, look) : undefined,
+    ];
+  }
+
+  const { commandMode, computerUse } = machine;
+  const mark = machineChipMark(machine);
+
+  return [
+    hoverHead(
+      {
+        glyph: machineGlyph(mark, MARK_SIZE.GLYPH * look.scale, look),
+        name,
+        sub: machine.whose,
+        corner: cornerText(machineOnlineWords(machine.online), look, look.tone(mark.tone)),
+      },
+      look,
+    ),
+    commandMode === undefined
+      ? undefined
+      : machineSettingRow(
+          GLYPH.TERMINAL,
+          MACHINE_CARD_WORDS.COMMANDS,
+          MACHINE_COMMAND_MODE_LABEL[commandMode],
+          look,
+        ),
+    computerUse === undefined
+      ? undefined
+      : machineSettingRow(
+          GLYPH.COMPUTER_USE,
+          MACHINE_CARD_WORDS.COMPUTER_USE,
+          computerUse ? MACHINE_CARD_WORDS.ON : MACHINE_CARD_WORDS.OFF,
+          look,
+        ),
+  ];
+}
+
+function dateNodes(
+  { whole, distance }: DatePreviewFacts,
+  look: PreviewLook,
+): readonly (PreviewNode | undefined)[] {
+  return [
+    hoverHead({ glyph: headGlyph(GLYPH.DATE, look.colors.TEXT_MUTED), name: whole }, look),
+    distance === "" ? undefined : hoverNote(distance, look),
+  ];
+}
+
 function heardOf(parts: readonly (readonly PreviewPiece[] | undefined)[]): readonly PreviewPiece[] {
   return parts
     .filter((part) => part !== undefined)
@@ -1304,6 +1426,10 @@ function nodesOf(preview: RowPreview, look: PreviewLook): readonly (PreviewNode 
       return managerNodes(preview, look);
     case ROW_PREVIEW.PULL_REQUEST:
       return pullRequestNodes(preview, look);
+    case ROW_PREVIEW.MACHINE:
+      return machineNodes(preview, look);
+    case ROW_PREVIEW.DATE:
+      return dateNodes(preview, look);
   }
 }
 
@@ -1333,8 +1459,9 @@ export function suggestionMark(
       return agentTile(mark.harness, size, look);
     case CHIP_MARK.MANAGER:
       return agentTile(undefined, size, look, mark.face);
-    case CHIP_MARK.GLYPH:
     case CHIP_MARK.MACHINE:
+      return machineGlyph(mark, size, look);
+    case CHIP_MARK.GLYPH:
       return {
         kind: PREVIEW_NODE.GLYPH,
         ...previewGlyph(mark.glyph),

@@ -18,7 +18,6 @@ import {
   isChiefOfStaff,
   isManager,
   managerChatUnread,
-  managerShownPrivate,
 } from "@repo/features/workspace-managers-model";
 import { selectAgentPinned } from "@repo/host/app-state-reads";
 import {
@@ -382,7 +381,7 @@ export function AgentListRow({
           leadingControl={editing && face !== undefined}
           title={
             editor ?? (
-              <PrivateName isPrivate={managerShownPrivate(agent)}>
+              <PrivateName isPrivate={agent.isPrivate}>
                 <OneLine words={name}>
                   <ReplayWords masked={!isChiefOfStaff(agent)}>{name}</ReplayWords>
                 </OneLine>

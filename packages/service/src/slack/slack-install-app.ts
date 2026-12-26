@@ -3,6 +3,7 @@ import { INSTALL_INTENT_PROVIDER } from "@repo/database/integration-vocabulary";
 import { spendIntegrationInstallIntent } from "@repo/database/models/integration-installation-store";
 import {
   linkSlackInstallation,
+  lockSlackMemberAs,
   saveSlackBotToken,
   saveSlackMemberToken,
   workspaceSlackInstallation,
@@ -80,6 +81,7 @@ const AccessSchema = Schema.Struct({
   team: Schema.NullOr(Schema.Struct({ id: Schema.String, name: Schema.String })),
   enterprise: Schema.NullOr(Schema.Struct({ id: Schema.String })),
   is_enterprise_install: Schema.Boolean,
+  authed_user: Schema.Struct({ id: Schema.String }),
 });
 
 type SlackAccess = typeof AccessSchema.Type;
@@ -215,6 +217,8 @@ const keepInstall = Effect.fn("web/slackKeepInstall")(function* (
         teamName: team.name,
         userId,
       });
+
+      yield* lockSlackMemberAs(organizationId, userId, access.authed_user.id);
 
       return yield* saveSlackBotToken(ring, {
         organizationId,

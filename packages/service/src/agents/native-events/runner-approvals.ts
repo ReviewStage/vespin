@@ -9,6 +9,7 @@ import {
   RunnerApprovalResolvedSchema,
 } from "@repo/agent-runner/protocol";
 import type { DatabaseServices, StoreFailure } from "@repo/database/core/query";
+import { memberDb } from "@repo/database/core/scoped-db";
 import { addAllowedCommand } from "@repo/database/models/account-allowed-commands";
 import { recordApprovalAsked, settleApprovalByRunner } from "@repo/database/models/agent-approvals";
 import {
@@ -173,6 +174,10 @@ export function landApprovalEvent(
     const prefix = readPrefix(commandPrefix);
 
     if (!first || decidedByUserId === null || Option.isNone(prefix)) return;
-    yield* addAllowedCommand({ userId: decidedByUserId, prefix: prefix.value, agentId, at });
+    yield* addAllowedCommand(yield* memberDb(decidedByUserId), {
+      prefix: prefix.value,
+      agentId,
+      at,
+    });
   });
 }

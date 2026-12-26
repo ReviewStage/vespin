@@ -45,7 +45,7 @@ export interface RunnerSessionsOptions {
   ) => Effect.Effect<Readonly<Record<string, AgyToolListing>>>;
   readonly instructions: (
     agent: Agent,
-    place: Pick<MachineLayout, "checkoutPath" | "sharedFiles">,
+    place: Pick<MachineLayout, "cwd" | "checkoutPath" | "sharedFiles">,
   ) => Effect.Effect<LaunchInstructions>;
   readonly nextSequence: (
     conversationId: string,

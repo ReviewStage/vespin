@@ -164,7 +164,7 @@ it.effect.runIf(process.platform === "linux")(
           ),
         );
 
-        const ask = startTunnelBridge();
+        const ask = startTunnelBridge("/workspace/repository");
 
         const args = ask.args.map((arg) =>
           arg === String(TUNNEL_BRIDGE.PORT) ? String(stale) : arg,

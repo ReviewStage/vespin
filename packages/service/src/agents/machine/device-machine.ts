@@ -7,7 +7,7 @@ import {
   type AgentMachinePlace,
   agentPlaceOf,
 } from "@repo/database/models/agent-place";
-import { hasRepository, readAgent } from "@repo/database/models/agent-store";
+import { type Agent, hasRepository, readAgent } from "@repo/database/models/agent-store";
 import {
   type DeviceAgentPin,
   deviceAgentLineQueuedAfter,
@@ -152,7 +152,8 @@ export const macCheckoutsOf = (userId: string, deviceId: string) =>
   Effect.map(
     ownLayoutOf(userId, deviceId),
     Option.map((device) => ({
-      checkoutPathOf: (agentId: string) => macFolders(device, agentId).checkoutPath,
+      cwdOf: (agent: Pick<Agent, "id">) => macFolders(device, agent.id).checkoutPath,
+      checkoutPathOf: (agent: Pick<Agent, "id">) => macFolders(device, agent.id).checkoutPath,
     })),
   );
 
@@ -257,6 +258,7 @@ const layoutOf = (
     const folders = macFolders(device.value, agentId);
 
     const layout: MachineLayout = {
+      cwd: folders.checkoutPath,
       checkoutPath: folders.checkoutPath,
       installedSkills: undefined,
       skillsUpload: undefined,
@@ -784,7 +786,7 @@ function deviceMachineOver(ctx: DeviceMachineContext): DeviceMachineService {
     open: (ask, use) => openPlace(ctx, ask, use),
     findPlace: (_userId, session) => findPlace(ctx, session),
     recordRunner: (place, record) => recordRunner(ctx, place, record),
-    writeGitHubCredential: () => Effect.void,
+    writeGitHubCredentials: () => Effect.void,
     resume: (found) =>
       found.running === undefined
         ? Effect.fail(unavailable())

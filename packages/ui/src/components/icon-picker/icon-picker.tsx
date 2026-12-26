@@ -8,6 +8,7 @@ import {
   useRef,
   useState,
 } from "react";
+import { SearchIcon } from "../../icons/lucide-glyphs.js";
 import { joinRefs } from "../../join-refs.js";
 import { Popover, PopoverContent } from "../../shadcn/popover.js";
 import { ICON_BUTTON_SIZE, IconButton } from "../button/button.js";
@@ -20,6 +21,7 @@ import {
 } from "../scroll-area/scroll-area.js";
 import { SearchField } from "../search-field/search-field.js";
 import { TEXT_ELEMENT, TEXT_VARIANT, Text } from "../text/text.js";
+import { TEXT_FIELD_AUTO_COMPLETE, TextField } from "../text-field/text-field.js";
 import { VisuallyHidden } from "../visually-hidden/visually-hidden.js";
 import { IconPickerFrameContext, standGridStop } from "./icon-picker-frame.js";
 
@@ -37,7 +39,22 @@ const SCROLL_HEIGHT = {
 
 const PICKER_WIDTH = {
   [ICON_PICKER_HEIGHT.FIXED]: "w-section-icon-picker",
-  [ICON_PICKER_HEIGHT.HUG]: "w-full max-w-section-icon-picker",
+  [ICON_PICKER_HEIGHT.HUG]: "w-full",
+} as const satisfies Record<IconPickerHeight, string>;
+
+const HEAD_INSET = {
+  [ICON_PICKER_HEIGHT.FIXED]: "p-card-inset-snug pb-0",
+  [ICON_PICKER_HEIGHT.HUG]: "p-0",
+} as const satisfies Record<IconPickerHeight, string>;
+
+const BAND_INSET = {
+  [ICON_PICKER_HEIGHT.FIXED]: "",
+  [ICON_PICKER_HEIGHT.HUG]: "[&>.ui-icon-picker-categories]:px-0",
+} as const satisfies Record<IconPickerHeight, string>;
+
+const CHOICES_INSET = {
+  [ICON_PICKER_HEIGHT.FIXED]: "p-card-inset-snug pt-control-gap",
+  [ICON_PICKER_HEIGHT.HUG]: "p-0 pt-control-gap",
 } as const satisfies Record<IconPickerHeight, string>;
 
 const SCROLL_SIZE_OF = {
@@ -365,24 +382,40 @@ export function IconPicker({
   return (
     <IconPickerFrameContext value={frame}>
       <div className={`ui-icon-picker flex flex-col ${PICKER_WIDTH[height]}`}>
-        <div className="ui-icon-picker-head flex flex-col gap-control-gap p-card-inset-snug pb-0">
+        <div className={`ui-icon-picker-head flex flex-col gap-control-gap ${HEAD_INSET[height]}`}>
           <search onKeyDown={toGrid}>
-            <SearchField
-              ref={search}
-              label={searchLabel}
-              placeholder={searchLabel}
-              value={query}
-              onChange={onQuery}
-              onClear={() => onQuery("")}
-              onEnter={chooseFirst}
-              onShiftEnter={chooseFirst}
-            />
+            {height === ICON_PICKER_HEIGHT.HUG ? (
+              <TextField
+                ref={search}
+                label={searchLabel}
+                placeholder={searchLabel}
+                prefix={<SearchIcon />}
+                clearable
+                autoComplete={TEXT_FIELD_AUTO_COMPLETE.OFF}
+                autoCorrect={false}
+                spellCheck={false}
+                value={query}
+                onChange={onQuery}
+                onEnter={chooseFirst}
+              />
+            ) : (
+              <SearchField
+                ref={search}
+                label={searchLabel}
+                placeholder={searchLabel}
+                value={query}
+                onChange={onQuery}
+                onClear={() => onQuery("")}
+                onEnter={chooseFirst}
+                onShiftEnter={chooseFirst}
+              />
+            )}
           </search>
           {bar}
         </div>
-        <div ref={setBand} className="ui-icon-picker-band" />
+        <div ref={setBand} className={`ui-icon-picker-band ${BAND_INSET[height]}`} />
         <fieldset
-          className="ui-icon-picker-choices m-0 min-w-0 border-0 p-card-inset-snug pt-control-gap"
+          className={`ui-icon-picker-choices m-0 min-w-0 border-0 ${CHOICES_INSET[height]}`}
           role={panel === undefined ? undefined : "tabpanel"}
           id={panel?.id}
           aria-labelledby={panel?.labelledBy}

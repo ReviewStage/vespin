@@ -1,5 +1,6 @@
 import { openapi } from "@orpc/openapi";
 import { HTTP_METHOD } from "@repo/wire";
+import { VARIABLES_SAVE_BODY_BYTES } from "@repo/wire/workspace-environment";
 import { Schema as EffectSchema } from "effect";
 import { agentVariablesSaveRequestSchema } from "../agent-environment-wire.js";
 import { HOSTED_SERVICE_PATH } from "../service-paths.js";
@@ -9,7 +10,6 @@ import {
   workspaceVariableNameSchema,
 } from "../workspace-environment-wire.js";
 import { bodyCap, declaredProcedure, exactBodyInput, refuses } from "./base.js";
-import { SAVE_BODY_BYTES } from "./workspace-environment.js";
 
 const ENVIRONMENT = `${HOSTED_SERVICE_PATH.AGENTS}/{id}/environment` as const;
 
@@ -25,7 +25,7 @@ export const agentEnvironmentContract = {
     .output(answer),
   save: declaredProcedure
     .errors(refuses(HOSTED_API_ERROR.NOT_FOUND))
-    .meta(bodyCap(SAVE_BODY_BYTES))
+    .meta(bodyCap(VARIABLES_SAVE_BODY_BYTES))
     .meta(openapi({ method: HTTP_METHOD.POST, path: ENVIRONMENT, inputStructure: "detailed" }))
     .input(exactBodyInput(managerParams, agentVariablesSaveRequestSchema))
     .output(answer),

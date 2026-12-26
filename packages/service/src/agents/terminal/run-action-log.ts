@@ -21,6 +21,7 @@ export const RUN_ACTION_LOG = {
     COMMAND: "command",
     TITLE: "title",
     STARTED: "started",
+    CWD: "cwd",
   },
   SHELL_TIER_FILE: {
     PID: "pid",
@@ -53,6 +54,7 @@ export interface RunActionStart {
   readonly actionId: string;
   readonly label: string;
   readonly command: string;
+  readonly cwd: string;
   readonly environment: Readonly<Record<string, string>>;
 }
 
@@ -121,7 +123,7 @@ const LIST_SCRIPT = [
   `for dir in "$1"/*/; do`,
   `  dir=\${dir%/}`,
   `  [ -f "$dir/${FILE.STARTED}" ] || continue`,
-  `  printf '%s %s %s %s %s\\n' "$(basename "$dir")" "$(cat "$dir/${FILE.STARTED}")" "$(base64 < "$dir/${FILE.TITLE}" | tr -d '\\n')" "$(state "$dir" | tr ' ' ':')" "$(command_of "$dir")"`,
+  `  printf '%s %s %s %s %s %s\\n' "$(basename "$dir")" "$(cat "$dir/${FILE.STARTED}")" "$(base64 < "$dir/${FILE.TITLE}" | tr -d '\\n')" "$(state "$dir" | tr ' ' ':')" "$(command_of "$dir")" "$(cat "$dir/${FILE.CWD}" 2>/dev/null)"`,
   "done",
 ].join("\n");
 
@@ -231,7 +233,7 @@ export function runsOf(run: CommandRun): readonly ListedRun[] | undefined {
   if (run.exitCode !== 0) return undefined;
 
   const listed = run.stdout.split("\n").flatMap((line) => {
-    const [name, started, title, state, command] = line.split(" ");
+    const [name, started, title, state, command, cwd] = line.split(" ");
     const id = readId(unparsedWire(name ?? ""));
 
     if (Result.isFailure(id) || state === undefined) return [];
@@ -244,7 +246,7 @@ export function runsOf(run: CommandRun): readonly ListedRun[] | undefined {
             id: id.success,
             title: textOf(title ?? ""),
             command: "",
-            cwd: REPOSITORY_SANDBOX_CONTRACT.PATH.CHECKOUT,
+            cwd: cwd || REPOSITORY_SANDBOX_CONTRACT.PATH.CHECKOUT,
             runAction: id.success,
           },
           pending: exitOf(state, command ?? NO_COMMAND),
@@ -276,9 +278,10 @@ export function preparedRun(run: RunActionStart): CommandAsk {
     [
       `rm -rf "$1" && mkdir -p "$1" || exit 1`,
       `printf '%s' "$2" > "$1/${FILE.TITLE}"`,
+      `printf '%s' "$3" > "$1/${FILE.CWD}"`,
       `date +%s%N > "$1/${FILE.STARTED}"`,
     ].join("\n"),
-    [runFolderOf(run.actionId), run.label],
+    [runFolderOf(run.actionId), run.label, run.cwd],
   );
 }
 
@@ -294,7 +297,7 @@ export function runProcess(run: RunActionStart): DetachedCommandAsk {
       KEPT_RUN_ACTIONS,
       run.actionId,
     ],
-    cwd: REPOSITORY_SANDBOX_CONTRACT.PATH.CHECKOUT,
+    cwd: run.cwd,
     env: run.environment,
     sudo: false,
   };

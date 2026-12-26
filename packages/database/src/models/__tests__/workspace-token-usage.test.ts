@@ -13,7 +13,13 @@ import { agentTable } from "../../schemas/agent.js";
 import { user } from "../../schemas/auth.js";
 import { conversations, type StoredTurnUsage, turns } from "../../schemas/storage.js";
 import { CONVERSATION_KIND } from "../../storage-vocabulary.js";
-import { getTestDB, openAgentConversation, openWorkspace } from "../../testing/index.js";
+import {
+  getTestDB,
+  openAgentConversation,
+  openWorkspace,
+  WORKSPACE_ROLE,
+  workspaceDb,
+} from "../../testing/index.js";
 import { endTurn } from "../turn-state.js";
 import { workspaceTokenTotals } from "../workspace-token-usage.js";
 
@@ -99,7 +105,12 @@ it.layer(getTestDB())("a workspace's month of tokens", (it) => {
         yield* settledTurn(ada, adas, OPUS, null, "2026-11-13T00:00:00Z");
         yield* settledTurn(ada, elsewhere, OPUS, counts(80_000, 8_000), "2026-11-13T00:00:00Z");
 
-        const totals = yield* workspaceTokenTotals(acme, NOVEMBER.from, NOVEMBER.to, null);
+        const totals = yield* workspaceTokenTotals(
+          yield* workspaceDb(ada, acme, WORKSPACE_ROLE.OWNER),
+          NOVEMBER.from,
+          NOVEMBER.to,
+          null,
+        );
 
         const byMember = new Map<string, Map<string | null, readonly number[]>>();
 
@@ -148,10 +159,12 @@ it.layer(getTestDB())("a workspace's month of tokens", (it) => {
         );
 
         assert.deepEqual(
-          (yield* workspaceTokenTotals(acme, NOVEMBER.from, NOVEMBER.to, grace)).map((row) => [
-            row.userId,
-            row.inputTokens,
-          ]),
+          (yield* workspaceTokenTotals(
+            yield* workspaceDb(ada, acme, WORKSPACE_ROLE.OWNER),
+            NOVEMBER.from,
+            NOVEMBER.to,
+            grace,
+          )).map((row) => [row.userId, row.inputTokens]),
           [[grace, 7]],
         );
       }),
@@ -204,7 +217,12 @@ it.layer(getTestDB())("a workspace's month of tokens", (it) => {
           "2026-11-10T00:00:00Z",
         );
 
-        const totals = yield* workspaceTokenTotals(acme, NOVEMBER.from, NOVEMBER.to, null);
+        const totals = yield* workspaceTokenTotals(
+          yield* workspaceDb(ada, acme, WORKSPACE_ROLE.OWNER),
+          NOVEMBER.from,
+          NOVEMBER.to,
+          null,
+        );
 
         expect(
           new Map(totals.map((row) => [row.source, row.inputTokens + row.outputTokens])),
@@ -215,7 +233,14 @@ it.layer(getTestDB())("a workspace's month of tokens", (it) => {
             [BILLING_TOKEN_SOURCE.AUTOMATION, 220],
           ]),
         );
-        expect(yield* workspaceTokenTotals(acme, NOVEMBER.from, NOVEMBER.to, outsider)).toEqual([]);
+        expect(
+          yield* workspaceTokenTotals(
+            yield* workspaceDb(ada, acme, WORKSPACE_ROLE.OWNER),
+            NOVEMBER.from,
+            NOVEMBER.to,
+            outsider,
+          ),
+        ).toEqual([]);
       }),
   );
   it.effect("keeps a settled turn's payer when its agent later runs on another", () =>
@@ -279,7 +304,12 @@ it.layer(getTestDB())("a workspace's month of tokens", (it) => {
         .set({ payer: AGENT_PAYER.API_KEY })
         .where(eq(agentTable.conversationId, adas));
 
-      const totals = yield* workspaceTokenTotals(acme, NOVEMBER.from, NOVEMBER.to, null);
+      const totals = yield* workspaceTokenTotals(
+        yield* workspaceDb(ada, acme, WORKSPACE_ROLE.OWNER),
+        NOVEMBER.from,
+        NOVEMBER.to,
+        null,
+      );
 
       expect(totals.map((row) => [row.payer, row.turns])).toEqual([
         [AGENT_PAYER.CLAUDE_SUBSCRIPTION, 2],

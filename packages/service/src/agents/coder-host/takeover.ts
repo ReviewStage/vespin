@@ -6,7 +6,7 @@ import {
   type AgentMachinePlace,
   agentPlaceOf,
 } from "@repo/database/models/agent-place";
-import { readAgentRepositories } from "@repo/database/models/agent-repositories";
+import { besideOwn, readAgentRepositories } from "@repo/database/models/agent-repositories";
 import {
   type Agent,
   listPublishedAgentsById,
@@ -60,10 +60,10 @@ import { putAwaySnapshotOf } from "../agent-sandbox-open.js";
 import { macCheckoutsOf } from "../machine/device-machine.js";
 import { runsInSandbox, runsOnHostVm } from "../machine/in-sandbox.js";
 import { MENTIONED_BOUNDS } from "../mentioned-context.js";
+import { agentCwdOf, ownFolderOf } from "../repository-folder.js";
 import { deploymentSandboxDeletes } from "../session-sandboxes.js";
 import type { AgentSessions, TypedTurn } from "../sessions/agent-sessions.js";
 import type { AccountKeyRows } from "./agent-runtime-choice.js";
-import { CODER } from "./bounds.js";
 import { contextWindowOf } from "./context.js";
 import type { NativeRuntime } from "./native-runtime.js";
 import { agentPublished } from "./published.js";
@@ -465,7 +465,12 @@ export const startFromOf = /* @__PURE__ */ Effect.fnUntraced(function* (
   const forksDrive = forksDriveOn(runsOn ?? inheritedPlaceOf(userId, source));
   const work = yield* sourceWorkOf(userId, source, repository, forked, idempotencyKey, forksDrive);
   const inPullRequest = !forked && (yield* goesOnInPullRequest(userId, source, published));
-  const [, ...extras] = yield* hostedStoreOrUnavailable(readAgentRepositories(userId, source.id));
+
+  const extras = besideOwn(
+    source.repository,
+    yield* hostedStoreOrUnavailable(readAgentRepositories(userId, source.id)),
+  );
+
   const edited = yield* transcript.edited;
 
   return {
@@ -625,11 +630,13 @@ interface CarriedSession {
 }
 
 interface MachineCheckouts {
-  readonly checkoutPathOf: (agentId: string) => string;
+  readonly cwdOf: (agent: Agent) => string;
+  readonly checkoutPathOf: (agent: Agent) => string;
 }
 
 const SANDBOX_CHECKOUTS: MachineCheckouts = {
-  checkoutPathOf: () => CODER.CHECKOUT_PATH,
+  cwdOf: agentCwdOf,
+  checkoutPathOf: ownFolderOf,
 };
 
 const checkoutsOn = (
@@ -694,10 +701,14 @@ const carriedSessionOf = Effect.fnUntraced(function* (
   if (Option.isNone(cut)) return undefined;
   const shared = place.machine === AGENT_MACHINE.VERCEL && sourceMachine === AGENT_MACHINE.VERCEL;
 
+  const stays =
+    shared &&
+    (from.told.work.on === TAKEN_ON.SNAPSHOT || source.cwd !== null || source.repository === null);
+
   return {
     session: read.nativeSession,
     cutBefore: cut.value,
-    movedFrom: shared ? undefined : off.value.checkoutPathOf(source.id),
+    movedFrom: stays ? undefined : off.value.checkoutPathOf(source),
   } satisfies CarriedSession;
 });
 
@@ -827,7 +838,7 @@ export const openedTakingOver = <E, R>(
       const checkouts = yield* checkoutsOn(agent.userId, agentPlaceOf(agent));
 
       const rekey = Option.map(checkouts, (each) => ({
-        projectKey: claudeProjectKey(each.checkoutPathOf(agent.id)),
+        projectKey: claudeProjectKey(each.cwdOf(agent)),
         keptProjects: [RUNNER_TRANSCRIPTS.CODEX_PROJECT, RUNNER_TRANSCRIPTS.CURSOR_PROJECT],
       }));
 

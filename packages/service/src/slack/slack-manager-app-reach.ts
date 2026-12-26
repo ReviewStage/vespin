@@ -1,4 +1,5 @@
 import type { DatabaseServices } from "@repo/database/core/query";
+import { type MemberDatabase, memberDb } from "@repo/database/core/scoped-db";
 import { type Agent, readVisibleAgent } from "@repo/database/models/agent-store";
 import type { KeyRing } from "@repo/database/models/provider-key-seal";
 import {
@@ -6,8 +7,9 @@ import {
   slackManagerAppOfAgent,
 } from "@repo/database/models/slack-manager-app-store";
 import { AGENT_KIND } from "@repo/features/agent-wire";
+import { WORKSPACE_ROLE } from "@repo/features/workspace-wire";
 import { Effect, Option } from "effect";
-import { answeredWorkspace } from "../accounts/workspace-access.js";
+import { workspaceAs } from "../accounts/workspace-access.js";
 import {
   HOSTED_REFUSAL,
   type HostedRefusal,
@@ -21,14 +23,16 @@ export interface ManagerInstaller {
 }
 
 export const workspaceManager = Effect.fn("web/slackManagerAppManager")(function* (
-  userId: string,
+  db: MemberDatabase,
   workspaceId: string,
   agentId: string,
 ): Effect.fn.Return<Agent, HostedRefusal, DatabaseServices> {
-  const { id: organizationId } = yield* answeredWorkspace(userId, workspaceId);
+  const {
+    workspace: { id: organizationId },
+  } = yield* workspaceAs(db, workspaceId, WORKSPACE_ROLE.MEMBER);
 
   const agent = Option.filter(
-    yield* hostedStoreOrUnavailable(readVisibleAgent(userId, agentId)),
+    yield* hostedStoreOrUnavailable(readVisibleAgent(db.userId, agentId)),
     (found) => found.organizationId === organizationId && found.kind === AGENT_KIND.MANAGER,
   );
 
@@ -47,7 +51,7 @@ export const readManagerApp = Effect.fn("web/slackManagerAppRead")(function* (
   installer: ManagerInstaller,
 ): Effect.fn.Return<Option.Option<ReachedManagerApp>, HostedRefusal, DatabaseServices> {
   const agent = yield* workspaceManager(
-    installer.userId,
+    yield* memberDb(installer.userId),
     installer.organizationId,
     installer.agentId,
   ).pipe(

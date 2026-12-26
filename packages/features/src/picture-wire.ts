@@ -1,5 +1,4 @@
 export {
-  isPlayedPicture,
   PICTURE_BOUNDS,
   PICTURE_TYPE,
   type Picture,

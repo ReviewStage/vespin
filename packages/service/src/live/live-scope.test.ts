@@ -304,7 +304,6 @@ it("only a member's own viewer reaches the rows of an account", () => {
   const side = {
     soleReader: null,
     seesPrivate: false,
-    onPrivateSide: false,
     privateManagerId: null,
   };
 

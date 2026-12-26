@@ -5,6 +5,7 @@ import { Database } from "@repo/database/core/query";
 import {
   linkSlackInstallation,
   slackMemberLookup,
+  slackMemberOf,
   slackMemberTokenSaved,
   workspaceSlackInstallation,
 } from "@repo/database/models/slack-installation-store";
@@ -111,7 +112,7 @@ function slackApi() {
         app_id: "A0APP",
         authed_user: {
           id: "U0MEMBER",
-          scope: "chat:write,reactions:write",
+          scope: "chat:write,reactions:write,files:write,files:read",
           access_token: MEMBER_TOKEN,
           token_type: "user",
         },
@@ -326,6 +327,20 @@ it.layer(getTestDB())("Add to Slack", (it) => {
     }),
   );
 
+  it.effect("installing links the admin who installed to their own Slack account", () =>
+    Effect.gen(function* () {
+      const group = yield* standing(SETTINGS);
+      const { admin, member, workspaceId } = yield* team;
+
+      const state = (yield* group.install(admin, workspaceId)).state ?? assert.fail("no state");
+      const landing = yield* group.returned({ code: CODE, state }, admin);
+
+      assert.equal(landing, landed(INTEGRATION_LANDING_STATUS.CONNECTED));
+      assert.deepEqual(yield* slackMemberOf(workspaceId, TEAM.id, "U0ADMIN"), Option.some(admin));
+      assert.equal(Option.isNone(yield* slackMemberLookup(workspaceId, member)), true);
+    }),
+  );
+
   it.effect(
     "any member connects their own Slack account for the workspace's team, and disconnecting revokes it, while a grant for another team or from another browser keeps nothing",
     () =>
@@ -359,7 +374,7 @@ it.layer(getTestDB())("Add to Slack", (it) => {
             begun.url?.searchParams.get("team"),
             begun.url?.searchParams.get("redirect_uri"),
           ],
-          ["chat:write,reactions:write", null, TEAM.id, CALLBACK],
+          ["chat:write,reactions:write,files:write,files:read", null, TEAM.id, CALLBACK],
           "only the member's own scopes are asked, on the workspace's team, through the one callback",
         );
 

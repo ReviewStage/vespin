@@ -16,7 +16,7 @@ import {
   type SlackWorkspaceBot,
 } from "./slack-bot-contract.js";
 import { memberOfSlackUser, memberSlackId } from "./slack-bot-members.js";
-import { contentArgs, type SlackVoice, sentMessage } from "./slack-bot-messages.js";
+import { contentArgs, sentMessage } from "./slack-bot-messages.js";
 import {
   latestInThread,
   RepliesSchema,
@@ -161,7 +161,6 @@ export function slackWorkspaceBotOver(
   organizationId: string,
   api: SlackWebApi | undefined,
   transfer?: SlackFileTransfer,
-  customizes = true,
   ownFace?: string,
 ): SlackWorkspaceBot {
   if (api === undefined) {
@@ -198,8 +197,6 @@ export function slackWorkspaceBotOver(
     };
   }
 
-  const voice: SlackVoice = { customizes, ownFace };
-
   return {
     connected: true,
     team: api(SLACK_METHOD.AUTH_TEST, {}).pipe(
@@ -233,7 +230,7 @@ export function slackWorkspaceBotOver(
 
         const place = { channel: opened.channel.id, threadTs };
 
-        return Option.some(yield* sentMessage(api, transfer, place, content, voice));
+        return Option.some(yield* sentMessage(api, transfer, place, content, ownFace));
       }),
     memberOf: (teamId, slackUserId) => memberOfSlackUser(api, organizationId, teamId, slackUserId),
     update: (channel, ts, content) =>
@@ -247,11 +244,11 @@ export function slackWorkspaceBotOver(
         ),
       ),
     post: (channel, content) =>
-      sentMessage(api, transfer, { channel, threadTs: undefined }, content, voice).pipe(
+      sentMessage(api, transfer, { channel, threadTs: undefined }, content, ownFace).pipe(
         Effect.map(Option.some),
       ),
     reply: (channel, threadTs, content) =>
-      sentMessage(api, transfer, { channel, threadTs }, content, voice).pipe(
+      sentMessage(api, transfer, { channel, threadTs }, content, ownFace).pipe(
         Effect.map(Option.some),
       ),
     threadMessages: (channel, threadTs) =>

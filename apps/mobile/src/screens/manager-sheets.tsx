@@ -6,9 +6,12 @@ import {
   MANAGER_CONNECTIONS_WORDS,
   MANAGER_MEMBER_FAILURE,
   MANAGER_MEMBERS_WORDS,
+  MANAGER_SHARING_WORDS,
   MANAGER_VISIBILITY_WORDS,
+  managerEveryoneWords,
   managerMadePrivateLine,
   managerNotMadePrivateNote,
+  managerSharedToggled,
 } from "@repo/features/manager-members-view";
 import { agentName } from "@repo/features/model-label";
 import type { ManagerProposal } from "@repo/features/setup-proposal-wire";
@@ -49,6 +52,7 @@ import {
   ValueRow,
   WORDS_LOOK,
   WordsField,
+  WorkspaceTile,
 } from "@repo/ui-native";
 import { useQuery } from "@tanstack/react-query";
 import { Stack, useLocalSearchParams, useRouter } from "expo-router";
@@ -114,12 +118,7 @@ const WORDS = {
   PROPOSED_INSTRUCTIONS: "It starts with the instructions proposed for it.",
 } as const;
 
-const VISIBILITY = { PUBLIC: "public", PRIVATE: "private" } as const;
-
-const VISIBILITY_OPTIONS = [
-  { id: VISIBILITY.PUBLIC, label: MANAGER_VISIBILITY_WORDS.PUBLIC },
-  { id: VISIBILITY.PRIVATE, label: MANAGER_VISIBILITY_WORDS.PRIVATE, symbol: GLYPH.PRIVATE },
-] as const;
+const EVERYONE = "everyone";
 
 const NO_REPOSITORY_ID = "no-repository";
 const NO_REPOSITORY_OPTION = { id: NO_REPOSITORY_ID, label: NO_REPOSITORY } as const;
@@ -220,69 +219,57 @@ function FaceRow({
   );
 }
 
-function VisibilitySections({
+function AccessSection({
   value,
   onChange,
-  workspaceId,
+  workspace,
 }: {
   readonly value: readonly string[] | undefined;
   readonly onChange: (next: readonly string[] | undefined) => void;
-  readonly workspaceId: string | undefined;
+  readonly workspace: Workspace;
 }) {
-  const members = useListedMembers(workspaceId);
-  const held = useHeldMembers(workspaceId);
-  const pictureOf = useMemberPictures(workspaceId);
+  const members = useListedMembers(workspace.id);
+  const held = useHeldMembers(workspace.id);
+  const pictureOf = useMemberPictures(workspace.id);
   const reader = members.filter(({ you }) => you).map(({ userId }) => userId);
 
+  const pick = (id: string) => {
+    if (id !== EVERYONE) onChange(managerSharedToggled(value, id));
+    else onChange(value === undefined ? [] : undefined);
+  };
+
   return (
-    <>
-      <ListSection>
-        <MenuPickRow
-          label={MANAGER_VISIBILITY_WORDS.LABEL}
-          options={VISIBILITY_OPTIONS}
-          picked={value === undefined ? VISIBILITY.PUBLIC : VISIBILITY.PRIVATE}
-          onPick={(picked) => onChange(picked === VISIBILITY.PRIVATE ? (value ?? []) : undefined)}
+    <ListSection title={MANAGER_SHARING_WORDS.ACCESS}>
+      <PickRows
+        options={[
+          {
+            id: EVERYONE,
+            label: managerEveryoneWords(workspace.name),
+            mark: <WorkspaceTile workspace={workspace} size={MARK_SIZE.FACE} />,
+          },
+          ...members.map(({ userId, name, you }) => ({
+            id: userId,
+            label: name,
+            hint: you ? FOLLOWING_WORDS.YOU : undefined,
+            mark: (
+              <Avatar name={name} id={userId} picture={pictureOf(userId)} size={MARK_SIZE.FACE} />
+            ),
+            disabled: you,
+          })),
+        ]}
+        picked={value === undefined ? [EVERYONE] : [...reader, ...value]}
+        onPick={pick}
+      />
+      {held.members !== undefined ? null : held.failed ? (
+        <FailedReadRow
+          label={MANAGER_MEMBERS_WORDS.UNREAD}
+          act={TRY_AGAIN_WORDS}
+          onPress={held.retry}
         />
-      </ListSection>
-      {value === undefined ? null : (
-        <ListSection title={MANAGER_MEMBERS_WORDS.HEAD}>
-          {held.members !== undefined ? (
-            <PickRows
-              options={members.map(({ userId, name, you }) => ({
-                id: userId,
-                label: name,
-                hint: you ? FOLLOWING_WORDS.YOU : undefined,
-                mark: (
-                  <Avatar
-                    name={name}
-                    id={userId}
-                    picture={pictureOf(userId)}
-                    size={MARK_SIZE.FACE}
-                  />
-                ),
-                disabled: you,
-              }))}
-              picked={[...reader, ...value]}
-              onPick={(userId) =>
-                onChange(
-                  value.includes(userId)
-                    ? value.filter((each) => each !== userId)
-                    : [...value, userId],
-                )
-              }
-            />
-          ) : held.failed ? (
-            <FailedReadRow
-              label={MANAGER_MEMBERS_WORDS.UNREAD}
-              act={TRY_AGAIN_WORDS}
-              onPress={held.retry}
-            />
-          ) : (
-            <LoadingRow words={MANAGER_MEMBERS_WORDS.READING} />
-          )}
-        </ListSection>
+      ) : (
+        <LoadingRow words={MANAGER_MEMBERS_WORDS.READING} />
       )}
-    </>
+    </ListSection>
   );
 }
 
@@ -435,14 +422,16 @@ function NewManagerForm({
           <ListSection footer={face === undefined ? WORDS.FACE_PICKED_FOR_YOU : undefined}>
             <FaceRow face={face} onPress={() => setFacePicking(true)} />
           </ListSection>
-          <VisibilitySections
-            value={privateTo}
-            onChange={(next) => {
-              setPrivateTo(next);
-              changed();
-            }}
-            workspaceId={workspace?.id}
-          />
+          {workspace === undefined ? null : (
+            <AccessSection
+              value={privateTo}
+              onChange={(next) => {
+                setPrivateTo(next);
+                changed();
+              }}
+              workspace={workspace}
+            />
+          )}
           <ListSection
             title={WORDS.REPOSITORIES}
             footer={
@@ -728,16 +717,18 @@ export function ManagerSettingsScreen() {
               {agent.workspaceId === undefined ? null : (
                 <ManagerSlackAppSection workspaceId={agent.workspaceId} agentId={agent.id} />
               )}
-              {agent.isPrivate === true ? (
+              {isChiefOfStaff(agent) ? null : (
                 <ListSection>
-                  <PushRow
-                    label={MANAGER_MEMBERS_WORDS.HEAD}
-                    symbol={GLYPH.PEOPLE}
-                    goes={PUSH_ROW_GOES.PAGE}
-                    onPress={() =>
-                      router.push({ pathname: MEMBERS_ROUTE, params: { agent: agentId } })
-                    }
-                  />
+                  {agent.isPrivate === true ? (
+                    <PushRow
+                      label={MANAGER_MEMBERS_WORDS.HEAD}
+                      symbol={GLYPH.PEOPLE}
+                      goes={PUSH_ROW_GOES.PAGE}
+                      onPress={() =>
+                        router.push({ pathname: MEMBERS_ROUTE, params: { agent: agentId } })
+                      }
+                    />
+                  ) : null}
                   <PushRow
                     label={MANAGER_CONNECTIONS_WORDS.HEAD}
                     symbol={GLYPH.PLUG}
@@ -746,16 +737,18 @@ export function ManagerSettingsScreen() {
                       router.push({ pathname: CONNECTIONS_ROUTE, params: { agent: agentId } })
                     }
                   />
-                  <PushRow
-                    label={CLOUD_ENVIRONMENT_HEAD.PAGE}
-                    symbol={GLYPH.ENVIRONMENT}
-                    goes={PUSH_ROW_GOES.PAGE}
-                    onPress={() =>
-                      router.push({ pathname: ENVIRONMENT_ROUTE, params: { agent: agentId } })
-                    }
-                  />
+                  {agent.isPrivate === true ? (
+                    <PushRow
+                      label={CLOUD_ENVIRONMENT_HEAD.PAGE}
+                      symbol={GLYPH.ENVIRONMENT}
+                      goes={PUSH_ROW_GOES.PAGE}
+                      onPress={() =>
+                        router.push({ pathname: ENVIRONMENT_ROUTE, params: { agent: agentId } })
+                      }
+                    />
+                  ) : null}
                 </ListSection>
-              ) : null}
+              )}
             </>
           )}
         </SettingsForm>

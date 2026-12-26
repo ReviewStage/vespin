@@ -502,6 +502,16 @@ const PUBLIC_ONLY = {
   ],
 } as const satisfies Served;
 
+const CODER_ONLY = {
+  ...LOADED,
+  closedFor: [
+    {
+      gate: TOOL_GATE.MANAGER,
+      refusal: "Not run: a Manager opens no pull request of its own; start a coding agent for it.",
+    },
+  ],
+} as const satisfies Served;
+
 const SENT_TEXT: ReadonlySet<string> = new Set(["text"]);
 
 const POSTED_BODY: ReadonlySet<string> = new Set(["body"]);
@@ -548,14 +558,13 @@ const CATALOG = [
     },
   ),
   served(OPEN_PULL_REQUEST_TOOL, (admitted, input) => runAgentOpenPullRequest(admitted, input), {
-    ...CODER_LOADED,
-    gates: [TOOL_GATE.REPOSITORY],
+    ...CODER_ONLY,
     variant: (open) => openPullRequestToolOf(open.has(TOOL_GATE.PRIVATE_MANAGER)),
   }),
   served(
     PULL_REQUEST_EVIDENCE_TOOL,
     (admitted, input, { sandbox }) => runAgentPostPullRequestEvidence(admitted, input, sandbox),
-    { ...CODER_LOADED, gates: [TOOL_GATE.REPOSITORY] },
+    CODER_ONLY,
   ),
   served(
     EDIT_DESCRIPTION_TOOL,

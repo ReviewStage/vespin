@@ -1,0 +1,27 @@
+export { workspaceSandboxSetupOperations } from "./operations.js";
+
+export {
+  CLOUD_SETUP_SCRIPT,
+  type CloudSetupScript,
+  type CloudSetupScriptRun,
+  REPOSITORY_SCRIPT_KIND,
+  type RepositoryRunActions,
+  type RepositoryScriptKind,
+  RUN_ACTION_AVAILABILITY,
+  RUN_ACTION_PLACE,
+  type RunAction,
+  type RunActionAvailability,
+  type RunActionPlace,
+  type RunActionPut,
+  SETUP_SCRIPT_TARGET,
+  type SetupScriptTarget,
+  WORKSPACE_SANDBOX_SETUP_BOUNDS,
+  type WorkspaceRunActionEdit,
+  type WorkspaceRunActionEditAnswer,
+  type WorkspaceSandboxSetupAnswer,
+  workspaceInstallScriptPutRequestSchema,
+  workspaceRepositorySetupPutRequestSchema,
+  workspaceRunActionEditRequestSchema,
+  workspaceRunActionsPutRequestSchema,
+  workspaceSandboxSetupAnswerSchema,
+} from "./workspace-sandbox-setup-wire.js";

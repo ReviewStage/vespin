@@ -1,19 +1,18 @@
-import { middlewareGen } from "@orpc/experimental-effect";
+import { hostedOperations } from "@repo/features/contract";
 import { Effect, Redacted } from "effect";
 import { readAccountPerson } from "../accounts/account-person.js";
 import { text as trimmedText, type UnparsedWireValue } from "../core.js";
 import { HostedEnvironment } from "../environment.js";
 import { HOSTED_REFUSAL, type UserIdResolver } from "../http/http-effect.js";
-import { accountMiddleware, type HostedContext, hosted } from "../orpc/base.js";
+import { accountMiddleware, hosted } from "../orpc/base.js";
+import { handle } from "../orpc/handle.js";
 import { type EventsOptions, recordEvents } from "./events.js";
 
 export interface EventsProcedureSeams {
   resolveUserId: UserIdResolver;
 }
 
-const recordingConfigured = middlewareGen<HostedContext, { recording: EventsOptions }>(function* ({
-  next,
-}) {
+const recordingConfigured = Effect.gen(function* () {
   const environment = yield* HostedEnvironment;
 
   const projectApiKey = trimmedText(
@@ -32,19 +31,18 @@ const recordingConfigured = middlewareGen<HostedContext, { recording: EventsOpti
 
   if (environment.posthogIngestHost) recording.host = environment.posthogIngestHost;
 
-  return yield* next({ context: { recording } });
+  return recording;
 });
 
 export function eventsProcedures(seams: EventsProcedureSeams) {
-  return {
-    record: hosted.events
-      .use(recordingConfigured)
-      .use(accountMiddleware(seams.resolveUserId))
-      .record.effect(function* ({ context, input }) {
-        // SAFETY: the handler parsed the body from JSON text; the batch reader is the parser.
-        const payload = input as UnparsedWireValue;
+  const signedIn = hosted.events.use(accountMiddleware(seams.resolveUserId));
 
-        return yield* recordEvents(context.userId, payload, context.recording);
-      }),
-  };
+  return signedIn.router({
+    record: handle(hostedOperations["events.record"], function* ({ input, userId }) {
+      // SAFETY: the handler parsed the body from JSON text; the batch reader is the parser.
+      const payload = input as UnparsedWireValue;
+
+      return yield* recordEvents(userId, payload, yield* recordingConfigured);
+    }),
+  });
 }

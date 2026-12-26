@@ -3,10 +3,12 @@ import {
   type AgentPermissionMode,
 } from "@repo/features/agent-approval-wire";
 import {
+  AGENT_CREDENTIAL_SOURCE,
   AGENT_KIND,
   AGENT_MACHINE,
   type AgentArchiver,
   type AgentAuthor,
+  type AgentCredentialSource,
   type AgentKind,
   type AgentMachineKind,
   type AgentPayer,
@@ -134,6 +136,7 @@ export const agentTable = pgTable(
     repository: text("repository"),
     branch: text("branch"),
     startBranch: text("start_branch"),
+    cwd: text("cwd"),
     title: text("title"),
     lastStep: jsonb("last_step").$type<StoredAgentStep>(),
     compactedAt: timestamptz("compacted_at"),
@@ -155,6 +158,10 @@ export const agentTable = pgTable(
     author: text("author").$type<AgentAuthor>(),
     githubAccess: text("github_access").$type<GitHubAccess>().notNull().default(GITHUB_ACCESS.APP),
     payer: text("payer").$type<AgentPayer>(),
+    credentialSource: text("credential_source")
+      .$type<AgentCredentialSource>()
+      .notNull()
+      .default(AGENT_CREDENTIAL_SOURCE.OWNER),
     subscriptionId: text("subscription_id").references(() => accountProviderKey.id, {
       onDelete: "set null",
     }),

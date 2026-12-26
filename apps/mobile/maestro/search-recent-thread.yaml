@@ -1,0 +1,62 @@
+appId: dev.vespin.ios
+tags: [search]
+---
+- launchApp:
+    clearState: true
+    arguments:
+      fixture: inbox
+- runFlow:
+    file: subflows/tab.yaml
+    env:
+      TAB: Tasks
+- extendedWaitUntil:
+    visible: "Weekly digest email"
+    timeout: 30000
+- runFlow:
+    file: subflows/tab.yaml
+    env:
+      TAB: Search
+- tapOn: "Search Vespin"
+- inputText: "rounding"
+- assertVisible: "Fix ledger rounding"
+- tapOn: "Fix ledger rounding"
+- waitForAnimationToEnd
+- runFlow:
+    file: subflows/tab.yaml
+    env:
+      TAB: Search
+- runFlow:
+    when:
+      visible: "rounding"
+    commands:
+      - tapOn: "rounding"
+      - eraseText
+- tapOn: "Search .+"
+- inputText: "tax"
+- scrollUntilVisible:
+    element:
+      text: "Where the invoice's tax rounds"
+      id: "inbox-row"
+    direction: DOWN
+- tapOn:
+    text: "Where the invoice's tax rounds"
+    id: "inbox-row"
+- extendedWaitUntil:
+    visible: "Tax now rounds once.*"
+    timeout: 20000
+- runFlow:
+    file: subflows/tab.yaml
+    env:
+      TAB: Search
+- runFlow:
+    when:
+      visible: "tax"
+    commands:
+      - tapOn: "tax"
+      - eraseText
+- assertVisible: "Recent"
+- assertVisible:
+    text: "Where the invoice's tax rounds"
+    id: "inbox-row"
+- assertVisible: "Fix ledger rounding"
+- takeScreenshot: search-recent-thread

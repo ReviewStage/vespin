@@ -40,6 +40,8 @@ interface OfferRow {
   readonly detail?: string | undefined;
   readonly opens: boolean;
   readonly mark: PreviewNode;
+  readonly owner?: PreviewNode | undefined;
+  readonly heard?: string | undefined;
   readonly leading?: true | undefined;
 }
 
@@ -123,6 +125,10 @@ function offerTree(
         detail: row.detail === "" ? undefined : row.detail,
         opens: row.opens === true,
         mark: suggestionMark(row.glyph, row.mark, look),
+        heard: row.heard,
+        ...(row.owner === undefined
+          ? undefined
+          : { owner: suggestionMark(row.glyph, row.owner, look) }),
         ...(row.leading === true ? { leading: true } : undefined),
       })),
     })),

@@ -1,12 +1,8 @@
-import { literalsReadingUnknown } from "@repo/wire";
-import { Schema as EffectSchema } from "effect";
-import { githubConnectionSchema } from "./github-connection-view.js";
-
-export const githubConnectAnswerSchema = EffectSchema.Struct({ url: EffectSchema.String });
-
-export const githubConnectionAnswerSchema = githubConnectionSchema;
-
-export type GitHubConnection = typeof githubConnectionAnswerSchema.Type;
+export {
+  GITHUB_CONNECT_CLAIM,
+  type GitHubConnectClaim,
+  type GitHubConnection,
+} from "@repo/wire/github";
 
 export const GITHUB_CONNECT_PAGE = {
   PATH: "/connect-github",
@@ -15,19 +11,3 @@ export const GITHUB_CONNECT_PAGE = {
   ERROR_PARAM: "error",
   FLAG: "1",
 } as const;
-
-export const githubConnectClaimRequestSchema = EffectSchema.Struct({
-  intent: EffectSchema.String.check(EffectSchema.isNonEmpty()),
-});
-
-export const GITHUB_CONNECT_CLAIM = {
-  CLAIMED: "claimed",
-  OTHER_ACCOUNT: "other-account",
-  EXPIRED: "expired",
-} as const;
-
-export type GitHubConnectClaim = (typeof GITHUB_CONNECT_CLAIM)[keyof typeof GITHUB_CONNECT_CLAIM];
-
-export const githubConnectClaimAnswerSchema = EffectSchema.Struct({
-  claim: literalsReadingUnknown(Object.values(GITHUB_CONNECT_CLAIM), GITHUB_CONNECT_CLAIM.EXPIRED),
-});

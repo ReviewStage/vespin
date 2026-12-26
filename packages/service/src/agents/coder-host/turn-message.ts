@@ -83,7 +83,7 @@ const previousTurnStart = (target: ConversationTarget, turnId: string | undefine
 
 const developerZone = (admitted: AdmittedConversation) =>
   admitted.timeZone === undefined
-    ? readAccountTimeZone(admitted.caller).pipe(
+    ? Effect.flatMap(memberDb(admitted.caller), readAccountTimeZone).pipe(
         Effect.map(Option.getOrUndefined),
         Effect.tapError(logStoreFailure),
         Effect.orElseSucceed(() => undefined),
@@ -185,7 +185,12 @@ const memoriesOf = (agent: Agent, words: string) =>
 const workingStyleOf = (agent: Agent, handed: TurnHanded) =>
   Effect.gen(function* () {
     if (handed.toldPrompt === true) return { style: undefined, text: undefined };
-    const preferences = yield* readMemberPreferences(agent.userId, agent.organizationId);
+
+    const preferences = yield* readMemberPreferences(
+      yield* memberDb(agent.userId),
+      agent.organizationId,
+    );
+
     const style = workingStyleFrom(preferences?.preferences.workingStyle);
 
     if (handed.workingStyle === style) return { style, text: undefined };

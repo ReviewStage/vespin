@@ -96,7 +96,6 @@ import {
   isWorkspaceMember,
   reachesWorkspace,
   readAccountNames,
-  TASK_IS_PRIVATE,
   TASK_PRIVATE_MANAGER_ID,
 } from "./workspace-store.js";
 import { writeReceiptKept } from "./write-receipts.js";
@@ -160,7 +159,6 @@ export interface StoredTask {
   readonly task: Task;
   readonly ownerId: string | null;
   readonly githubAccess: GitHubAccess;
-  readonly isPrivate: boolean;
   readonly privateManagerId: string | null;
   readonly text: string;
   readonly agentEdits: readonly LabeledAgentEdit[];
@@ -248,7 +246,6 @@ const TASK_COLUMNS = {
   description: task.description,
   descriptionEdits: task.descriptionEdits,
   brief: task.brief,
-  isPrivate: TASK_IS_PRIVATE,
   privateManagerId: TASK_PRIVATE_MANAGER_ID,
 };
 
@@ -600,7 +597,6 @@ function storedTaskOf(db: MemberDatabase, row: TaskRow): TaskStoreEffect<StoredT
       task: described,
       ownerId: row.userId,
       githubAccess: row.githubAccess,
-      isPrivate: row.isPrivate,
       privateManagerId: row.privateManagerId,
       text: row.description,
       agentEdits,
@@ -962,7 +958,6 @@ const findTaskHeaders = SqlSchema.findAll({
     managerAgentId: Schema.NullOr(Schema.String),
     number: Schema.Number,
     githubAccess: GitHubAccessSchema,
-    isPrivate: Schema.Boolean,
     privateManagerId: Schema.NullOr(Schema.String),
   }),
   execute: ({ db, taskIds }) =>
@@ -980,7 +975,6 @@ const findTaskHeaders = SqlSchema.findAll({
         managerAgentId: task.managerAgentId,
         number: task.number,
         githubAccess: task.githubAccess,
-        isPrivate: TASK_IS_PRIVATE,
         privateManagerId: TASK_PRIVATE_MANAGER_ID,
       },
       inArray(task.id, [...taskIds]),
@@ -1227,14 +1221,11 @@ export function managerAdmitted(
 
 const findParentStanding = SqlSchema.findOneOption({
   Request: Schema.String,
-  Result: Schema.Struct({
-    isPrivate: Schema.Boolean,
-    privateManagerId: Schema.NullOr(Schema.String),
-  }),
+  Result: Schema.Struct({ privateManagerId: Schema.NullOr(Schema.String) }),
   execute: (taskId) =>
     Database.use((db) =>
       db
-        .select({ isPrivate: TASK_IS_PRIVATE, privateManagerId: TASK_PRIVATE_MANAGER_ID })
+        .select({ privateManagerId: TASK_PRIVATE_MANAGER_ID })
         .from(task)
         .where(eq(task.id, taskId)),
     ),
@@ -1251,15 +1242,6 @@ function privateAssigneeAdmitted(
   return Effect.flatMap(isManagerMember(assigneeId, privateManagerId), (member) =>
     member ? Effect.void : Effect.fail(new TaskAssigneeNotMember()),
   );
-}
-
-function onSameSide(
-  standing: { readonly isPrivate: boolean; readonly privateManagerId: string | null },
-  privateManagerId: string | null,
-): boolean {
-  return standing.isPrivate
-    ? standing.privateManagerId !== null && standing.privateManagerId === privateManagerId
-    : privateManagerId === null;
 }
 
 function startAdmitted<T extends NewTask>(
@@ -1291,7 +1273,7 @@ function startAdmitted<T extends NewTask>(
         ? Option.none()
         : yield* findParentStanding(started.parentTaskId);
 
-    if (Option.isSome(parent) && !onSameSide(parent.value, privateManagerId)) {
+    if (Option.isSome(parent) && parent.value.privateManagerId !== privateManagerId) {
       return yield* new TaskManagerRefused();
     }
 
@@ -1570,7 +1552,6 @@ export interface TaskHeader {
   readonly managerAgentId: string | null;
   readonly number: number;
   readonly githubAccess: GitHubAccess;
-  readonly isPrivate: boolean;
   readonly privateManagerId: string | null;
 }
 
@@ -1607,7 +1588,6 @@ export function readTaskHeaders(
             managerAgentId: row.managerAgentId,
             number: row.number,
             githubAccess: row.githubAccess,
-            isPrivate: row.isPrivate,
             privateManagerId: row.privateManagerId,
           },
         ]),
@@ -1979,7 +1959,7 @@ export function updateTaskCommitted<E = never, R = never, RA = never>(
         if (!managerKept && (moved || changes.managerAgentId !== undefined)) {
           const landsUnder = yield* managerAdmitted(db, changes.managerAgentId, landsIn);
 
-          if (!onSameSide(locked.value, landsUnder)) return yield* new TaskManagerRefused();
+          if (locked.value.privateManagerId !== landsUnder) return yield* new TaskManagerRefused();
         }
 
         if (!kept) {
@@ -2132,7 +2112,7 @@ export function setTaskParent(
         if (
           parent === undefined ||
           parent.organizationId !== child.organizationId ||
-          !onSameSide(parent, child.privateManagerId)
+          parent.privateManagerId !== child.privateManagerId
         ) {
           return yield* new TaskParentUnreached();
         }

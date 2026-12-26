@@ -345,7 +345,12 @@ function linkChip(href: string, label: string, reading: MarkdownReading): Markdo
   if (chip.mention.kind === MENTION_KIND.DATE) {
     const name = dateChipText(chip.mention, reading.now, reading.zone);
 
-    return chipOf(MENTION_KIND.DATE, name, { kind: LINK_TARGET.NONE });
+    return chipOf(
+      MENTION_KIND.DATE,
+      name,
+      { kind: LINK_TARGET.NONE },
+      entityOfMention(chip.mention),
+    );
   }
 
   const entity = entityOfMention(chip.mention);

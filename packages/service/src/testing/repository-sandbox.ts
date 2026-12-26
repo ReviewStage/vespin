@@ -18,7 +18,6 @@ export interface SandboxDouble extends RepositorySandbox {
   readonly runs: SandboxRun[];
   checkedOut: string | undefined;
   readonly clones: { repository: string; branch: string; url: string }[];
-  readonly extraClones: { folder: string; branch: string; url: string }[];
   readonly identities: { name: string; email: string }[];
   readonly cloneAnswers: ScriptedClone[];
   readonly identityAnswers: ScriptedClone[];
@@ -39,7 +38,6 @@ export function sandboxDouble(commands: CommandTable): SandboxDouble {
     runs: [],
     checkedOut: undefined,
     clones: [],
-    extraClones: [],
     identities: [],
     cloneAnswers: [],
     identityAnswers: [],
@@ -51,18 +49,6 @@ export function sandboxDouble(commands: CommandTable): SandboxDouble {
         const standing = double.checkedOut === env[VARIABLE.REPOSITORY];
 
         return Promise.resolve(result(standing ? EXIT.OK : EXIT.FAILED));
-      }
-
-      const folder = env?.[VARIABLE.FOLDER];
-
-      if (folder !== undefined) {
-        double.extraClones.push({
-          folder,
-          branch: env?.[VARIABLE.BRANCH] ?? "",
-          url: env?.[VARIABLE.URL] ?? "",
-        });
-
-        return Promise.resolve(result(EXIT.OK));
       }
 
       const url = env?.[VARIABLE.URL];

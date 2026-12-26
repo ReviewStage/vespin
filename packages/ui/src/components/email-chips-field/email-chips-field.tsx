@@ -1,10 +1,8 @@
-import { type ClipboardEvent, type KeyboardEvent, type Ref, useId, useRef, useState } from "react";
+import { type ClipboardEvent, type KeyboardEvent, type Ref, useRef, useState } from "react";
 import { isComposingKey } from "../../composing-key.js";
 import { AlertIcon, CheckIcon } from "../../icons/lucide-glyphs.js";
-import { joinRefs } from "../../join-refs.js";
-import { ReplayPrivate } from "../../session-replay-marks.js";
+import { ChipsField } from "../chips-field/chips-field.js";
 import type { FieldControl } from "../form-field/form-field.js";
-import { TEXT_ELEMENT, TEXT_VARIANT, Text } from "../text/text.js";
 
 export const EMAIL_CHIP_STATE = {
   DRAFT: "draft",
@@ -77,15 +75,15 @@ function ChipAvatar({ chip }: { chip: EmailChip }): React.JSX.Element {
 }
 
 export function EmailChipsField({
-  chips: tags,
-  typed: draft,
-  onTyped: setDraft,
+  chips,
+  typed,
+  onTyped,
   onAdd,
   onRemove,
   field,
   label,
   placeholder,
-  disabled = false,
+  disabled,
   onSubmit,
   ref,
 }: {
@@ -101,244 +99,110 @@ export function EmailChipsField({
   onSubmit?: (() => void) | undefined;
   ref?: Ref<HTMLInputElement> | undefined;
 }): React.JSX.Element {
-  const autoId = useId();
-  const messageId = `${autoId}-message`;
-  const liveId = `${autoId}-live`;
-
-  const [armed, setArmed] = useState(false);
   const [flash, setFlash] = useState<RepeatedChipIds>([]);
   const [said, setSaid] = useState("");
-  const input = useRef<HTMLInputElement | null>(null);
-  const box = useRef<HTMLDivElement | null>(null);
   const skipBlurCommit = useRef(false);
 
-  const message = tags.find((t) => isWrong(t) && t.reason !== undefined)?.reason;
-  const invalid = field?.["aria-invalid"] === true || tags.some(isWrong);
-
   const commit = (text: string) => {
-    setDraft("");
+    onTyped("");
     const words = text.split(SPLIT).filter(Boolean).join(" ");
 
     if (words === "") return;
     const repeated = onAdd(text);
     setFlash(repeated);
     setSaid(repeated.length > 0 ? "Already added" : `${words} added`);
-    const at = tags.findIndex((t) => repeated.includes(t.id));
-
-    if (at !== -1) chips()[at]?.scrollIntoView({ block: "nearest" });
   };
 
-  const remove = (tag: EmailChip, focusInput = true) => {
-    onRemove(tag.id);
-    setSaid(`${tag.words} removed`);
-
-    if (focusInput) input.current?.focus();
+  const remove = (id: string) => {
+    onRemove(id);
+    setSaid(`${chips.find((chip) => chip.id === id)?.words ?? ""} removed`);
   };
 
-  const edit = (tag: EmailChip) => {
-    remove(tag);
-    setDraft(tag.typed);
-  };
+  const onKey = (event: KeyboardEvent<HTMLInputElement>): boolean => {
+    if (isComposingKey(event)) return true;
+    const blank = typed.trim() === "";
 
-  const chips = () => [...(box.current?.querySelectorAll<HTMLElement>(".ui-tag__chip") ?? [])];
+    if (event.key === "Enter") {
+      event.preventDefault();
+      commit(typed);
 
-  const onKeyDown = (e: KeyboardEvent<HTMLInputElement>) => {
-    if (isComposingKey(e)) return;
-    const blank = draft.trim() === "";
+      if (blank || event.metaKey || event.ctrlKey) onSubmit?.();
 
-    if (e.key === "Enter") {
-      e.preventDefault();
-      commit(draft);
-
-      if (blank || e.metaKey || e.ctrlKey) onSubmit?.();
-
-      return;
+      return true;
     }
 
-    if (e.key === "Tab" && !blank) {
+    if (event.key === "Tab" && !blank) {
       skipBlurCommit.current = true;
-      commit(draft);
+      commit(typed);
 
-      return;
+      return true;
     }
 
-    const last = tags.at(-1);
-
-    if (e.key === "Backspace" && !draft && last !== undefined && !isSettled(last)) {
-      e.preventDefault();
-
-      if (armed) remove(last);
-      setArmed(!armed);
-
-      return;
-    }
-
-    if (e.key === "ArrowLeft" && e.currentTarget.selectionStart === 0 && tags.length > 0) {
-      e.preventDefault();
-      chips().at(-1)?.focus();
-
-      return;
-    }
-
-    if (e.key === "Escape" && draft) {
-      e.preventDefault();
-      e.stopPropagation();
-      setDraft("");
-    }
-
-    setArmed(false);
+    return false;
   };
 
-  const onChipKey = (e: KeyboardEvent<HTMLElement>, tag: EmailChip, i: number) => {
-    const list = chips();
-
-    if (e.key === "ArrowLeft") {
-      e.preventDefault();
-      list[Math.max(0, i - 1)]?.focus();
-    } else if (e.key === "ArrowRight") {
-      e.preventDefault();
-      (list[i + 1] ?? input.current)?.focus();
-    } else if (disabled || isSettled(tag)) {
-      return;
-    } else if (e.key === "Backspace" || e.key === "Delete") {
-      e.preventDefault();
-      remove(tag, false);
-      (list[i + 1] ?? input.current)?.focus();
-    } else if (e.key === "Enter" && isWrong(tag)) {
-      e.preventDefault();
-      edit(tag);
-    }
-  };
-
-  const onPaste = (e: ClipboardEvent<HTMLInputElement>) => {
-    const text = e.clipboardData.getData("text");
+  const onPaste = (event: ClipboardEvent<HTMLInputElement>) => {
+    const text = event.clipboardData.getData("text");
 
     if (!SPLIT.test(text.trim())) return;
-    e.preventDefault();
-    const { selectionStart, selectionEnd } = e.currentTarget;
-    const before = draft.slice(0, selectionStart ?? draft.length);
-    const after = draft.slice(selectionEnd ?? draft.length);
+    event.preventDefault();
+    const { selectionStart, selectionEnd } = event.currentTarget;
+    const before = typed.slice(0, selectionStart ?? typed.length);
+    const after = typed.slice(selectionEnd ?? typed.length);
     commit(`${before} ${text} ${after}`);
   };
 
   return (
-    <ReplayPrivate>
-      <div
-        className="ui-tag"
-        data-invalid={invalid || undefined}
-        data-disabled={disabled || undefined}
-      >
-        <div
-          ref={box}
-          className="ui-tag__box"
-          onPointerDown={(e) => {
-            if (e.target === e.currentTarget) {
-              e.preventDefault();
-              input.current?.focus();
-            }
-          }}
-        >
-          {tags.map((t, i) => (
-            // biome-ignore lint/a11y/noStaticElementInteractions: a chip takes focus from the arrow keys and answers its own keys; its remove button is the pointer's.
-            <span
-              key={t.id}
-              className="ui-tag__chip"
-              tabIndex={-1}
-              title={t.reason === undefined ? t.words : `${t.words}: ${t.reason}`}
-              aria-busy={t.state === EMAIL_CHIP_STATE.SENDING || undefined}
-              data-state={t.state}
-              data-wrong={isWrong(t) || undefined}
-              data-armed={(armed && i === tags.length - 1) || undefined}
-              data-flash={flash.includes(t.id) || undefined}
-              onClick={() => {
-                if (!disabled && isWrong(t)) edit(t);
-              }}
-              onKeyDown={(e) => onChipKey(e, t, i)}
-              onAnimationEnd={(e) => {
-                if (e.animationName === "ui-tag-flash") setFlash([]);
-              }}
-            >
-              <ChipAvatar chip={t} />
-              <Text
-                as={TEXT_ELEMENT.SPAN}
-                variant={TEXT_VARIANT.INHERIT}
-                truncate
-                className="ui-tag__text"
-              >
-                {t.words}
-              </Text>
-              {!disabled && !isSettled(t) && (
-                <button
-                  type="button"
-                  className="ui-tag__remove"
-                  tabIndex={-1}
-                  aria-label={`Remove ${t.words}`}
-                  onPointerDown={(e) => e.preventDefault()}
-                  onClick={(e) => {
-                    e.stopPropagation();
-                    remove(t);
-                  }}
-                >
-                  <svg viewBox="0 0 12 12" width="10" height="10" aria-hidden="true">
-                    <path d="M3 3l6 6M9 3l-6 6" />
-                  </svg>
-                </button>
-              )}
-            </span>
-          ))}
-          <input
-            ref={joinRefs(input, ref)}
-            id={field?.id}
-            className="ui-tag__input"
-            type="text"
-            inputMode="email"
-            {...NOT_AUTOFILLED}
-            autoCapitalize="off"
-            value={draft}
-            placeholder={tags.length > 0 ? "Add more" : placeholder}
-            disabled={disabled}
-            dir="auto"
-            spellCheck={false}
-            aria-label={field === undefined ? label : undefined}
-            aria-required={field?.["aria-required"]}
-            aria-invalid={invalid || undefined}
-            aria-describedby={[field?.["aria-describedby"], message && messageId, liveId]
-              .filter(Boolean)
-              .join(" ")}
-            onChange={(e) => {
-              const v = e.target.value;
-              skipBlurCommit.current = false;
-              setArmed(false);
+    <ChipsField
+      ref={ref}
+      chips={chips.map((chip) => ({
+        id: chip.id,
+        words: chip.words,
+        mark: <ChipAvatar chip={chip} />,
+        hint: chip.reason === undefined ? undefined : `${chip.words}: ${chip.reason}`,
+        state: chip.state,
+        wrong: isWrong(chip),
+        busy: chip.state === EMAIL_CHIP_STATE.SENDING,
+        fixed: isSettled(chip),
+      }))}
+      typed={typed}
+      onTyped={(next) => {
+        skipBlurCommit.current = false;
 
-              if (endsAddress(v)) commit(v);
-              else setDraft(v.trimStart());
-            }}
-            onKeyDown={onKeyDown}
-            onPaste={onPaste}
-            onBlur={() => {
-              setArmed(false);
+        if (endsAddress(next)) commit(next);
+        else onTyped(next.trimStart());
+      }}
+      onKey={onKey}
+      onRemove={remove}
+      onEdit={(id) => {
+        const chip = chips.find((each) => each.id === id);
 
-              if (skipBlurCommit.current) {
-                skipBlurCommit.current = false;
+        if (chip === undefined) return;
+        remove(id);
+        onTyped(chip.typed);
+      }}
+      flash={flash}
+      onFlashed={() => setFlash([])}
+      message={chips.find((chip) => isWrong(chip) && chip.reason !== undefined)?.reason}
+      said={said}
+      field={field}
+      label={label}
+      placeholder={chips.length > 0 ? "Add more" : placeholder}
+      disabled={disabled}
+      input={{
+        inputMode: "email",
+        ...NOT_AUTOFILLED,
+        onPaste,
+        onBlur: () => {
+          if (skipBlurCommit.current) {
+            skipBlurCommit.current = false;
 
-                return;
-              }
+            return;
+          }
 
-              commit(draft);
-            }}
-          />
-        </div>
-        {message !== undefined && (
-          <div className="ui-tag__foot">
-            <p className="ui-tag__message" id={messageId} aria-live="polite">
-              {message}
-            </p>
-          </div>
-        )}
-        <span className="ui-tag__sr" id={liveId} role="status">
-          {said}
-        </span>
-      </div>
-    </ReplayPrivate>
+          commit(typed);
+        },
+      }}
+    />
   );
 }

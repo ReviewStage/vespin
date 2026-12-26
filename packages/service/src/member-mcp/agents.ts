@@ -93,7 +93,7 @@ import { afterResponse } from "../http/after-response.js";
 import type { HostedRefusal } from "../http/http-effect.js";
 import { logStoreFailureAmong } from "../http/store-failure.js";
 import { listWorkspaces } from "../live/reads/workspaces.js";
-import { postMemberChatReplyToSlack } from "../slack/slack-chat-mirror.js";
+import { postChatReplyToSlack } from "../slack/slack-chat-mirror.js";
 import { settledTaskRefusal } from "../tasks/task-finish.js";
 import { readAcrossWorkspaces } from "./across-workspaces.js";
 import { AdmittedMember } from "./admission.js";
@@ -567,9 +567,9 @@ export const MAKE_MANAGER_PRIVATE_TOOL = memberMcpTool({
 export const LIST_MANAGER_SERVERS_TOOL = memberMcpTool({
   name: MEMBER_MCP_TOOL.LIST_MANAGER_SERVERS,
   description:
-    "List which of its owner's connections a private Manager the member can open, or a public one " +
-    "that was private, may use, by connection name, as allowedServers. It and its agents are " +
-    "handed no other of them.",
+    "List which of its owner's connections a Manager the member can open may use, by connection " +
+    "name, as allowedServers. It and its agents are handed no other of them. A Manager may use " +
+    "every one, those connected later included, until its owner chooses.",
   input: ManagerInputSchema,
   annotations: READ_ONLY,
   run: ({ agentId }) => listManagerServersAsMember(agentId),
@@ -746,16 +746,10 @@ const memberMessage = (
       if (Result.isFailure(sent)) return agentToolRejected(messageRefusalWords(sent.failure));
       const { outcome } = sent.success;
 
-      if (root !== undefined && outcome !== STEER_OUTCOME.REPEATED) {
+      if (chat !== undefined && root !== undefined && outcome === STEER_OUTCOME.SENT) {
         yield* afterResponse(
           "a chat reply's Slack post",
-          postMemberChatReplyToSlack(
-            userId,
-            agent,
-            root,
-            outcome === STEER_OUTCOME.QUEUED ? undefined : chat?.id,
-            line,
-          ),
+          postChatReplyToSlack(agent, root, text, { memberId: userId, messageId: chat.id }),
         );
       }
 

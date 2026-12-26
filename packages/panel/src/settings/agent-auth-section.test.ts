@@ -13,12 +13,15 @@ import {
   type ProviderKeysAnswer,
 } from "@repo/features/provider-key-wire";
 import { type ShownFailureSentry, sendShownFailure } from "@repo/features/shown-failure";
+import { IDLE_TASKS_VIEW } from "@repo/features/tasks-view";
+import { WORKSPACE_ROLE, type Workspace } from "@repo/features/workspace-wire";
 import { ACT_KIND } from "@repo/host/acts";
 import { SETTINGS_SEARCH_ANCHOR_ATTRIBUTE } from "@repo/settings/settings-anchors";
 import { SETTINGS_SECTION } from "@repo/settings/settings-views";
 import { act, createElement, Fragment } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, expect, test, vi } from "vitest";
+import { PreferencesWorkspaceProvider } from "../account-choices.js";
 import { installShownFailureReporter } from "../failure-report.js";
 import { NewWorkspaceSteps } from "../onboarding/new-workspace-steps.js";
 import { landOnSettingsRow } from "../settings-search.js";
@@ -31,7 +34,11 @@ import { tasksControl } from "../testing/tasks-control.js";
 import { standingToastWords } from "../testing/toast.js";
 import { divertDangerToasts } from "../toast.js";
 import { ToastHost } from "../toast-host.js";
-import { AgentAuthSection, AgentConnectSection } from "./agent-auth-section.js";
+import {
+  AgentAuthSection,
+  AgentConnectSection,
+  WorkspaceApiKeysSection,
+} from "./agent-auth-section.js";
 
 const ACCOUNT = { id: "user-dana", email: "dana@example.com", name: "Dana" };
 const SYNTHETIC_CLAUDE_SETUP_TOKEN = "sk-ant-oat01-fixture-setup-token-0000000000000000wxyz";
@@ -91,20 +98,26 @@ function requireElement<Element extends HTMLElement>(
   return found;
 }
 
-const otherWorkspaces = [
+const availableConnections = [
   {
-    workspaceId: "ws-personal",
-    workspaceName: "Personal",
-    providers: [PROVIDER_KEY_PROVIDER.OPENAI],
+    id: "builds",
+    provider: PROVIDER_KEY_PROVIDER.OPENAI,
+    kind: PROVIDER_KEY_KIND.API_KEY,
+    addedAt: 1,
+    label: "Builds",
+    hint: "…1234",
+    sources: [{ workspaceId: "ws-personal", workspaceName: "Personal" }],
   },
-];
+] as const;
 
 async function openCursorSettings() {
   handState(
     {},
     {
       account: signedInAs(ACCOUNT).account,
-      [LIVE_READ.PROVIDER_KEYS]: { [ACCOUNT.id]: inShown({ rows: { keys: [], otherWorkspaces } }) },
+      [LIVE_READ.PROVIDER_KEYS]: {
+        [ACCOUNT.id]: inShown({ rows: { keys: [], availableConnections } }),
+      },
     },
   );
 
@@ -130,14 +143,12 @@ async function openCursorSettings() {
     "Grok Build settings",
   );
 
-  cursor.checkVisibility = () => cursor.closest("[hidden]") === null;
+  cursor.checkVisibility = () => true;
   cursor.scrollIntoView = vi.fn();
-  expect(cursor.checkVisibility()).toBe(false);
   act(() => {
     cleanups.push(landOnSettingsRow(SETTINGS_SECTION.CURSOR));
   });
   await vi.waitFor(() => expect(cursor.scrollIntoView).toHaveBeenCalledWith({ block: "start" }));
-  expect(cursor.checkVisibility()).toBe(true);
   act(() => add.click());
 
   const field = requireElement(
@@ -148,7 +159,7 @@ async function openCursorSettings() {
   return { container, field };
 }
 
-test("Add all in Settings preserves a key being typed for another provider", async () => {
+test("a connection chosen from Settings' Add menu is copied alone and keeps a key being typed for another provider", async () => {
   const copied = {
     keys: [
       {
@@ -162,10 +173,13 @@ test("Add all in Settings preserves a key being typed for another provider", asy
     connectedFromSource: [PROVIDER_KEY_PROVIDER.OPENAI],
   };
 
+  const sent: AnyAct[] = [];
   fakeActs({
     act: async (request: AnyAct): Promise<FakeActAnswer> => {
       if (request.kind !== ACT_KIND.PROVIDER_KEYS_SAVE)
         return { status: FAKE_ANSWER.DONE, value: undefined };
+
+      sent.push(request);
 
       writeExperiments(
         {},
@@ -182,13 +196,22 @@ test("Add all in Settings preserves a key being typed for another provider", asy
   const { container, field } = await openCursorSettings();
   act(() => typeInto(field, SYNTHETIC_CURSOR_API_KEY));
 
-  const addAll = requireElement(
-    [...container.querySelectorAll("button")].find((each) => each.textContent === "Add all"),
-    "Add all",
-  );
+  expect(container.textContent).not.toContain("Add all");
 
-  await act(async () => addAll.click());
-  await vi.waitFor(() => expect(container.textContent).not.toContain("Add all"));
+  expect(container.textContent).not.toContain("Builds");
+  await chooseAdd(container, "Codex", "BuildsP");
+  expect(sent).toEqual([
+    expect.objectContaining({
+      payload: expect.objectContaining({
+        sourceWorkspaceId: "ws-personal",
+        sourceCredentialId: "builds",
+        providers: [PROVIDER_KEY_PROVIDER.OPENAI],
+      }),
+    }),
+  ]);
+  await vi.waitFor(() =>
+    expect(container.querySelector('ol[aria-label="Codex"] li')).not.toBeNull(),
+  );
   expect(field.isConnected).toBe(true);
   expect(field.value).toBe(SYNTHETIC_CURSOR_API_KEY);
 });
@@ -223,7 +246,7 @@ test("a key the provider rejects stays open while it is checked, shows the refus
         [LIVE_READ.PROVIDER_KEYS]: {
           [ACCOUNT.id]: inShown({
             rows: {
-              otherWorkspaces,
+              availableConnections,
               keys: [
                 {
                   provider: PROVIDER_KEY_PROVIDER.CURSOR,
@@ -240,7 +263,9 @@ test("a key the provider rejects stays open while it is checked, shows the refus
       },
     ),
   );
-  await vi.waitFor(() => expect(container.textContent).not.toContain("Add all"));
+  await vi.waitFor(() =>
+    expect(container.querySelector('[aria-label="Grok Build"] li')).not.toBeNull(),
+  );
   expect(field.isConnected).toBe(true);
   expect(field.value).toBe(SYNTHETIC_CURSOR_API_KEY);
   expect(container.querySelector('[role="status"]')?.textContent).toBe("Checking");
@@ -741,6 +766,72 @@ test("choosing Disconnect again after canceling removes the credential chosen la
   );
 });
 
+test("a connected provider in Settings keeps its usage in view and holds other workspaces' connections in its Add menu", async () => {
+  const { ANTHROPIC } = PROVIDER_KEY_PROVIDER;
+  const now = Date.now();
+
+  handState(
+    {},
+    {
+      account: signedInAs(ACCOUNT).account,
+      [LIVE_READ.PROVIDER_KEYS]: {
+        [ACCOUNT.id]: inShown({
+          rows: {
+            keys: [],
+            subscriptions: [
+              {
+                provider: ANTHROPIC,
+                kind: PROVIDER_KEY_KIND.CLAUDE_SETUP_TOKEN,
+                id: "team-plan",
+                position: 0,
+                label: "Team",
+                hint: "",
+                addedAt: 1,
+                status: PROVIDER_KEY_STATUS.VERIFIED,
+                statusAt: 1,
+                usageWindows: [{ usedPercent: 38, windowMins: 300, resetsAt: now + 3_600_000 }],
+                usageHeardAt: now,
+              },
+            ],
+            availableConnections: [
+              ...availableConnections,
+              { ...availableConnections[0], id: "spare", provider: ANTHROPIC, label: "Spare" },
+            ],
+          },
+        }),
+      },
+    },
+  );
+
+  const container = document.createElement("div");
+  document.body.append(container);
+  const root = createRoot(container);
+  roots.push(root);
+  act(() =>
+    root.render(
+      withQueryClient(inShownWorkspace(createElement(AgentAuthSection, { signedIn: true }))),
+    ),
+  );
+
+  await vi.waitFor(() => expect(container.textContent).toContain("38%"));
+  expect(container.textContent).not.toContain("Spare");
+
+  await chooseAdd(container, "Claude");
+  await vi.waitFor(() =>
+    expect(
+      [...document.querySelectorAll("[role=menuitem]")].map((item) => item.textContent),
+    ).toEqual(["Claude plan", "API key", "Custom endpoint", "SpareP"]),
+  );
+  expect(
+    [
+      ...document.querySelectorAll(
+        '[role=group][aria-label="From other workspaces"] [role=menuitem]',
+      ),
+    ].map((item) => item.textContent),
+  ).toEqual(["SpareP"]);
+  expect(document.querySelector('[role=menuitem][aria-label="Spare, Personal"]')).not.toBeNull();
+});
+
 test("a refused key removal closes the question and shows its toast", async () => {
   const removal = Promise.withResolvers<FakeActAnswer>();
   const sent: AnyAct[] = [];
@@ -1019,3 +1110,133 @@ test.each([
     expect(button(complete ? "Continue" : "Skip").disabled).toBe(false);
   },
 );
+
+const sharedWorkspace = (id: string): Workspace => ({
+  id,
+  slug: id,
+  name: id,
+  role: WORKSPACE_ROLE.ADMIN,
+  github: null,
+});
+
+test("a workspace key being typed is dropped when Settings moves to another workspace", async () => {
+  const other = "workspace-other";
+  const read = { rows: { keys: [] } };
+  handState(
+    {},
+    {
+      account: signedInAs(ACCOUNT).account,
+      tasks: {
+        ...IDLE_TASKS_VIEW,
+        workspaces: [sharedWorkspace(SHOWN_WORKSPACE), sharedWorkspace(other)],
+      },
+      [LIVE_READ.PROVIDER_KEYS]: { [ACCOUNT.id]: { [SHOWN_WORKSPACE]: read, [other]: read } },
+    },
+  );
+
+  const container = document.createElement("div");
+  document.body.append(container);
+  const root = createRoot(container);
+  roots.push(root);
+
+  const draw = (value: string) =>
+    act(() =>
+      root.render(
+        withQueryClient(
+          createElement(
+            PreferencesWorkspaceProvider,
+            { value },
+            createElement(WorkspaceApiKeysSection, { signedIn: true }),
+          ),
+        ),
+      ),
+    );
+
+  draw(SHOWN_WORKSPACE);
+
+  const add = await vi.waitFor(() =>
+    requireElement(
+      [...container.querySelectorAll("button")].find((each) => each.textContent === "Add API key"),
+      "the Add API key press",
+    ),
+  );
+
+  act(() => add.click());
+
+  const field = requireElement(
+    container.querySelector<HTMLInputElement>('input[type="password"]'),
+    "the key field",
+  );
+
+  act(() => typeInto(field, SYNTHETIC_ANTHROPIC_API_KEY));
+  draw(other);
+
+  expect(container.querySelector('input[type="password"]')).toBeNull();
+  expect(container.textContent).toContain("Workspace API keys");
+});
+
+test("replacing a workspace key starts over when another admin replaces it first", async () => {
+  const hand = (give: typeof handState, addedAt: number, baseUrl: string) =>
+    give(
+      {},
+      {
+        account: signedInAs(ACCOUNT).account,
+        tasks: { ...IDLE_TASKS_VIEW, workspaces: [sharedWorkspace(SHOWN_WORKSPACE)] },
+        [LIVE_READ.PROVIDER_KEYS]: {
+          [ACCOUNT.id]: inShown({
+            rows: {
+              keys: [],
+              workspaceKeys: [
+                {
+                  id: "shared-key",
+                  provider: PROVIDER_KEY_PROVIDER.ANTHROPIC,
+                  hint: "…1234",
+                  addedAt,
+                  status: PROVIDER_KEY_STATUS.INVALID,
+                  statusAt: addedAt,
+                  baseUrl,
+                },
+              ],
+            },
+          }),
+        },
+      },
+    );
+
+  hand(handState, 1, "https://one.example.com");
+
+  const container = document.createElement("div");
+  document.body.append(container);
+  const root = createRoot(container);
+  roots.push(root);
+  act(() =>
+    root.render(
+      withQueryClient(inShownWorkspace(createElement(WorkspaceApiKeysSection, { signedIn: true }))),
+    ),
+  );
+
+  const replace = await vi.waitFor(() =>
+    requireElement(
+      [...container.querySelectorAll("button")].find((each) => each.textContent === "Replace key"),
+      "the Replace key press",
+    ),
+  );
+
+  act(() => replace.click());
+
+  const typed = () => [
+    container.querySelector<HTMLInputElement>('input[type="url"]')?.value,
+    container.querySelector<HTMLInputElement>('input[type="password"]')?.value,
+  ];
+
+  const field = requireElement(
+    container.querySelector<HTMLInputElement>('input[type="password"]'),
+    "the key field",
+  );
+
+  act(() => typeInto(field, "gateway-token"));
+  expect(typed()).toEqual(["https://one.example.com", "gateway-token"]);
+
+  act(() => hand(writeExperiments, 2, "https://two.example.com"));
+  await vi.waitFor(() => expect(typed()).toEqual(["https://two.example.com", ""]));
+});

@@ -10,7 +10,7 @@ export {
   pdfOfDataUrl,
 } from "./description-attachment-wire.js";
 
-export { TASK_FILE_QUERY_FLAG, taskFileOperations, taskFileQueryFields } from "./operations.js";
+export { TASK_FILE_QUERY_FLAG, taskFileOperations } from "./operations.js";
 
 export {
   PAGE_FRAME_STATUS,
@@ -41,7 +41,6 @@ export {
 } from "./page-wire.js";
 
 export {
-  isPlayedPicture,
   PICTURE_BOUNDS,
   PICTURE_TYPE,
   type Picture,

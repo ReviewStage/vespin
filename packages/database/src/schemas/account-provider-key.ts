@@ -8,9 +8,18 @@ import {
   type ProviderKeyStatus,
 } from "@repo/features/provider-key-wire";
 import { sql } from "drizzle-orm";
-import { boolean, foreignKey, index, integer, jsonb, pgTable, text } from "drizzle-orm/pg-core";
-import { timestamptz } from "./_helpers.js";
-import { member, user } from "./auth.js";
+import {
+  boolean,
+  check,
+  foreignKey,
+  index,
+  integer,
+  jsonb,
+  pgTable,
+  text,
+} from "drizzle-orm/pg-core";
+import { literal, timestamptz } from "./_helpers.js";
+import { member, organization, user } from "./auth.js";
 
 export interface StoredUsageWindow {
   readonly usedPercent: number;
@@ -28,10 +37,10 @@ export const accountProviderKey = pgTable(
   "account_provider_key",
   {
     id: text("id").primaryKey().default(sql`gen_random_uuid()::text`),
-    organizationId: text("organization_id").notNull(),
-    userId: text("user_id")
+    organizationId: text("organization_id")
       .notNull()
-      .references(() => user.id, { onDelete: "cascade" }),
+      .references(() => organization.id, { onDelete: "cascade" }),
+    userId: text("user_id").references(() => user.id, { onDelete: "cascade" }),
     provider: text("provider").$type<ProviderKeyProvider>().notNull(),
     kind: text("kind").$type<ProviderKeyKind>().notNull().default(PROVIDER_KEY_KIND.API_KEY),
     keyVersion: integer("key_version").notNull(),
@@ -62,6 +71,13 @@ export const accountProviderKey = pgTable(
       table.provider,
       table.kind,
       table.position,
+    ),
+    index("account_provider_key_workspace_order")
+      .on(table.organizationId, table.provider, table.position)
+      .where(sql`${table.userId} is null`),
+    check(
+      "account_provider_key_workspace_api_key",
+      sql`${table.userId} is not null or ${table.kind} = ${literal(PROVIDER_KEY_KIND.API_KEY)}`,
     ),
     foreignKey({
       name: "account_provider_key_member_fk",

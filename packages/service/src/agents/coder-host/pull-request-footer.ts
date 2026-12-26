@@ -16,7 +16,7 @@ import { escapePattern } from "@repo/features/text-escape";
 import { Effect, Option, Predicate } from "effect";
 import { logStoreFailure } from "../../http/store-failure.js";
 import { SlackBot } from "../../slack/slack-bot.js";
-import { onPrivateSide } from "../answer-reach.js";
+import { slackReaderOf } from "../../slack/slack-reach.js";
 import { workspaceStepOf } from "../written-mentions.js";
 
 const MARK = PRODUCT_NAME.toLowerCase();
@@ -109,8 +109,7 @@ const chatLineSlackLink = (readerId: string, managerId: string, root: string) =>
     const manager = yield* readAgent(readerId, managerId);
 
     if (Option.isNone(manager)) return Option.none<string>();
-    const slack = yield* SlackBot;
-    const bot = yield* slack.forAgent(manager.value);
+    const bot = yield* slackReaderOf(manager.value);
 
     return yield* bot.permalink(thread.value.channelId, thread.value.threadTs);
   });
@@ -222,7 +221,10 @@ const footerOf = (userId: string, agent: Agent): FooterEffect<string | undefined
     const step = yield* workspaceStepOf(userId, agent.organizationId);
 
     const [first] = yield* readAgentOriginsUngated(agent.id);
-    const read = onPrivateSide(agent) ? NOTHING_READ : yield* readOrigin(userId, step, first);
+
+    const read =
+      agent.privateManagerId === null ? yield* readOrigin(userId, step, first) : NOTHING_READ;
+
     const name = (yield* requesterName(agent, first)) ?? read.requesterName;
     const requestedBy = name === undefined || name.trim() === "" ? undefined : plainText(name);
 

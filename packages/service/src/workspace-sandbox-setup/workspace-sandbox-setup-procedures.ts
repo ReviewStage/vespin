@@ -1,6 +1,8 @@
+import { hostedOperations } from "@repo/features/contract";
 import { REPOSITORY_SCRIPT_KIND } from "@repo/features/workspace-sandbox-setup-wire";
 import type { UserIdResolver } from "../http/http-effect.js";
 import { accountMiddleware, hosted } from "../orpc/base.js";
+import { handle } from "../orpc/handle.js";
 import {
   editRunAction,
   readSandboxSetup,
@@ -16,29 +18,41 @@ export interface WorkspaceSandboxSetupProcedureSeams {
 export function workspaceSandboxSetupProcedures(seams: WorkspaceSandboxSetupProcedureSeams) {
   const signedIn = hosted.workspaceSandboxSetup.use(accountMiddleware(seams.resolveUserId));
 
-  return {
-    read: signedIn.read.effect(function* ({ input, context: { userId } }) {
-      return yield* readSandboxSetup(userId, input.workspaceId);
+  return signedIn.router({
+    read: handle(hostedOperations["workspaceSandboxSetup.read"], function* ({ input, db }) {
+      return yield* readSandboxSetup(db, input.workspaceId);
     }),
 
-    putInstall: signedIn.putInstall.effect(function* ({ input, context: { userId } }) {
-      return yield* saveInstallScript(userId, input.workspaceId, input.script);
-    }),
+    putInstall: handle(
+      hostedOperations["workspaceSandboxSetup.putInstall"],
+      function* ({ input, db }) {
+        return yield* saveInstallScript(db, input.workspaceId, input.script);
+      },
+    ),
 
-    putRepository: signedIn.putRepository.effect(function* ({ input, context: { userId } }) {
-      if (input.kind === REPOSITORY_SCRIPT_KIND.ARCHIVE) {
-        return yield* readSandboxSetup(userId, input.workspaceId);
-      }
+    putRepository: handle(
+      hostedOperations["workspaceSandboxSetup.putRepository"],
+      function* ({ input, db }) {
+        if (input.kind === REPOSITORY_SCRIPT_KIND.ARCHIVE) {
+          return yield* readSandboxSetup(db, input.workspaceId);
+        }
 
-      return yield* saveRepositorySetup(userId, input.workspaceId, input.repository, input.script);
-    }),
+        return yield* saveRepositorySetup(db, input.workspaceId, input.repository, input.script);
+      },
+    ),
 
-    putRunActions: signedIn.putRunActions.effect(function* ({ input, context: { userId } }) {
-      return yield* saveRunActions(userId, input.workspaceId, input.repository, input.actions);
-    }),
+    putRunActions: handle(
+      hostedOperations["workspaceSandboxSetup.putRunActions"],
+      function* ({ input, db }) {
+        return yield* saveRunActions(db, input.workspaceId, input.repository, input.actions);
+      },
+    ),
 
-    editRunAction: signedIn.editRunAction.effect(function* ({ input, context: { userId } }) {
-      return yield* editRunAction(userId, input.workspaceId, input);
-    }),
-  };
+    editRunAction: handle(
+      hostedOperations["workspaceSandboxSetup.editRunAction"],
+      function* ({ input, db }) {
+        return yield* editRunAction(db, input.workspaceId, input);
+      },
+    ),
+  });
 }

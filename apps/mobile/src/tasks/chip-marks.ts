@@ -7,7 +7,8 @@ import { useQuery } from "@tanstack/react-query";
 import { useMemo } from "react";
 import { appStateQuery } from "../host/app-state-query.js";
 import { useHostActs } from "../host/host-provider.js";
-import { useMemberFaces } from "../member-pictures.js";
+import { useHeldMachineStandings } from "../member-machines.js";
+import { useChosenWorkspaceId, useMemberFaces } from "../member-pictures.js";
 import { selectPhotos, switcherWorkspace } from "../workspace-switcher.js";
 import { useTaskListMarks } from "./task-windows.js";
 
@@ -79,6 +80,7 @@ export function useChipMarks(): ChipMarkOf {
   const { data: photos } = useQuery({ ...appStateQuery, select: selectPhotos });
   const member = useMemberFaces();
   const appIcons = usePostedAppIcons();
+  const machines = useHeldMachineStandings(useChosenWorkspaceId());
 
   return useMemo(() => {
     return (entity) =>
@@ -96,7 +98,8 @@ export function useChipMarks(): ChipMarkOf {
 
           return listed === undefined ? undefined : switcherWorkspace(listed, false, photos);
         },
+        machine: (machineId) => machines?.find((each) => each.id === machineId),
         macAppIcon: (app) => appIcons.get(app),
       });
-  }, [marks, workspaces, photos, member, appIcons]);
+  }, [marks, workspaces, photos, member, appIcons, machines]);
 }

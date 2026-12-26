@@ -5,7 +5,12 @@ import { Database } from "@repo/database/core/query";
 import { memberDb } from "@repo/database/core/scoped-db";
 import { writeMemberPreferences } from "@repo/database/models/account-store";
 import { adoptedSessionSandbox } from "@repo/database/models/agent-session-sandboxes";
-import { readAgent, readAgentRouting, readVisibleAgent } from "@repo/database/models/agent-store";
+import {
+  type Agent,
+  readAgent,
+  readAgentRouting,
+  readVisibleAgent,
+} from "@repo/database/models/agent-store";
 import { registerDevice, saveCommandDeviceSettings } from "@repo/database/models/device-store";
 import { listManagerMembers } from "@repo/database/models/manager-member-store";
 import { removeProviderKey } from "@repo/database/models/provider-key-store";
@@ -15,6 +20,7 @@ import {
 } from "@repo/database/models/recorded-session";
 import { setAppRepositoriesChecked } from "@repo/database/models/workspace-repositories";
 import { accountProviderKey } from "@repo/database/schemas/account-provider-key";
+import { agentTable } from "@repo/database/schemas/agent";
 import { user } from "@repo/database/schemas/auth";
 import { device } from "@repo/database/schemas/device";
 import { chatColumns, inboxMessage } from "@repo/database/schemas/inbox-message";
@@ -226,6 +232,26 @@ const promptAsk = (owner: string, workspaceId: string, repository = RELAY_REPOSI
       choice: undefined,
     }),
   );
+
+const sandboxPutAway = (owner: string, source: Agent) =>
+  Effect.gen(function* () {
+    const target = { userId: owner, conversationId: source.conversationId };
+    const recorded = yield* recordedRuntimeSession(target);
+    const sessionId = recorded ?? `wrun_${randomUUID()}`;
+
+    assert.ok(yield* claimRuntimeSession(target, sessionId, new Date()));
+    const name = `agent-sandbox-${sessionId}`;
+    yield* adoptedSessionSandbox(
+      { sessionId, agentId: source.id, recordedAt: new Date(0) },
+      { provider: SANDBOX_PROVIDER.VERCEL, namespace: "", instanceId: name },
+    );
+    const standing = sandboxes.stand({ name });
+    yield* putAwaySandbox(sandboxes.service, {
+      name,
+      running: standing.running,
+      session: sessionId,
+    }).pipe(Effect.provide(services));
+  });
 
 it.layer(SUITE)("an agent started on a prompt", (it) => {
   it.effect(
@@ -476,7 +502,7 @@ it.layer(SUITE)("an agent started on a prompt", (it) => {
       Effect.gen(function* () {
         const { owner, workspaceId } = yield* openConnectedWorkspace;
         const { agentSessions } = fakeAgentSessions();
-        yield* writeMemberPreferences(owner, workspaceId, {
+        yield* writeMemberPreferences(yield* memberDb(owner), workspaceId, {
           agentPermissionMode: AGENT_PERMISSION_MODE.ASK,
         });
 
@@ -800,6 +826,67 @@ it.layer(SUITE)("an agent started on a prompt", (it) => {
   );
 
   it.effect(
+    "a cloud agent works in its repository's folder where the workspace has that one alone, and in the folder holding them all where it has more",
+    () =>
+      Effect.gen(function* () {
+        const installation: InstallationFixture = {
+          id: 8_900,
+          login: RELAY.owner,
+          accountId: 80_900,
+          repositories: [RELAY, { owner: RELAY.owner, name: "Api" }],
+        };
+
+        const one = yield* openConnectedWorkspace;
+        const owner = yield* openGithubUser();
+        const workspaceId = yield* openWorkspace(owner);
+        yield* connectAgentApiKeys(owner);
+        yield* connectWorkspaceGitHub(workspaceId, installation);
+
+        const cwdIn = (userId: string, organizationId: string) =>
+          Effect.gen(function* () {
+            const { agentSessions } = fakeAgentSessions();
+            const ask = yield* promptAsk(userId, organizationId);
+            const started = yield* startAgent(agentSessions, userId, ask);
+
+            return Option.getOrThrow(yield* readAgent(userId, started.agent.id)).cwd;
+          }).pipe(
+            Effect.provide(
+              Layer.merge(githubReaching([...INSTALLATIONS, installation]).layer, catalog),
+            ),
+          );
+
+        expect(yield* cwdIn(one.owner, one.workspaceId)).toBe("/workspace/acme/relay");
+        expect(yield* cwdIn(owner, workspaceId)).toBe("/workspace");
+      }),
+  );
+
+  it.effect(
+    "an agent forked onto the saved disk of one from before repositories had their own folders keeps that disk's layout",
+    () =>
+      Effect.gen(function* () {
+        const { owner, workspaceId } = yield* openConnectedWorkspace;
+        const { agentSessions } = fakeAgentSessions();
+        const ask = yield* promptAsk(owner, workspaceId);
+        const started = yield* startAgent(agentSessions, owner, ask).pipe(Effect.provide(services));
+        const source = started.agent;
+        const db = yield* Database;
+        yield* db.update(agentTable).set({ cwd: null }).where(eq(agentTable.id, source.id));
+        yield* sandboxPutAway(owner, source);
+
+        const continued = yield* startAgent(agentSessions, owner, {
+          ...ask,
+          prompt: undefined,
+          from: { agentId: source.id },
+          idempotencyKey: randomUUID(),
+        }).pipe(Effect.provide(services));
+
+        const agent = Option.getOrThrow(yield* readAgent(owner, continued.agent.id));
+        expect(agent.startedFrom?.snapshot).toBeDefined();
+        expect(agent.cwd).toBeNull();
+      }),
+  );
+
+  it.effect(
     "a cloud agent whose put-away sandbox holds its work, continued into a VM on a Mac, has that work copied from the sandbox to a branch it starts on, since the VM cannot open the sandbox",
     () =>
       Effect.gen(function* () {
@@ -815,22 +902,7 @@ it.layer(SUITE)("an agent started on a prompt", (it) => {
         const ask = yield* promptAsk(owner, workspaceId);
         const started = yield* startAgent(agentSessions, owner, ask).pipe(Effect.provide(services));
         const source = started.agent;
-        const target = { userId: owner, conversationId: source.conversationId };
-        const recorded = yield* recordedRuntimeSession(target);
-        const sessionId = recorded ?? `wrun_${randomUUID()}`;
-
-        assert.ok(yield* claimRuntimeSession(target, sessionId, new Date()));
-        const name = `agent-sandbox-${sessionId}`;
-        yield* adoptedSessionSandbox(
-          { sessionId, agentId: source.id, recordedAt: new Date(0) },
-          { provider: SANDBOX_PROVIDER.VERCEL, namespace: "", instanceId: name },
-        );
-        const standing = sandboxes.stand({ name });
-        yield* putAwaySandbox(sandboxes.service, {
-          name,
-          running: standing.running,
-          session: sessionId,
-        }).pipe(Effect.provide(services));
+        yield* sandboxPutAway(owner, source);
 
         const continued = yield* startAgent(agentSessions, owner, {
           ...ask,
@@ -897,7 +969,7 @@ it.layer(SUITE)("an agent started on a prompt", (it) => {
         const openedBefore = opened.length;
         const keySaved = yield* startedOn({ machine: AGENT_MACHINE.DEVICE, deviceId: studio });
         yield* removeProviderKey(
-          owner,
+          yield* memberDb(owner),
           workspaceId,
           PROVIDER_KEY_PROVIDER.ANTHROPIC,
           PROVIDER_KEY_KIND.API_KEY,
@@ -964,7 +1036,7 @@ it.layer(SUITE)("an agent started on a prompt", (it) => {
         const { owner, workspaceId } = yield* openConnectedWorkspace;
         const ask = yield* promptAsk(owner, workspaceId);
         yield* setAppRepositoriesChecked(
-          owner,
+          yield* memberDb(owner),
           workspaceId,
           [
             {
@@ -1084,7 +1156,7 @@ it.layer(SUITE)("an agent started on a prompt", (it) => {
       Effect.gen(function* () {
         const owner = yield* openGithubUser();
         const workspaceId = yield* openWorkspace(owner);
-        yield* writeMemberPreferences(owner, workspaceId, {
+        yield* writeMemberPreferences(yield* memberDb(owner), workspaceId, {
           agent: { model: ULTRAFAST, effort: "medium" },
         });
         yield* connectAgentApiKeys(owner, { providers: [PROVIDER_KEY_PROVIDER.OPENAI] });

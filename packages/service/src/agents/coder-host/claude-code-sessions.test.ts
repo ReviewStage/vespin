@@ -15,6 +15,7 @@ import {
   RUNNER_HARNESS,
 } from "@repo/agent-runner/protocol";
 import { Database, type DatabaseServices } from "@repo/database/core/query";
+import { memberDb } from "@repo/database/core/scoped-db";
 import { settleRunnerLostTurns } from "@repo/database/models/abandoned-turns";
 import { agentBootOf } from "@repo/database/models/agent-boot-store";
 import {
@@ -71,6 +72,8 @@ import {
   openWorkspace,
   startTask,
   updateTask,
+  WORKSPACE_ROLE,
+  workspaceDb,
 } from "@repo/database/testing";
 import { AGENT_PERMISSION_MODE } from "@repo/features/agent-approval-wire";
 import { BOOT_FAILURE } from "@repo/features/agent-boot";
@@ -206,6 +209,7 @@ import { hostSandboxOf, hostVmSandbox } from "../machine/host-sandbox.js";
 import type { SandboxRunner } from "../machine/sandbox-checkout.js";
 import { sandboxMachineLayer } from "../machine/sandbox-machine.js";
 import { removeManagerMemberAsked } from "../manager-members.js";
+import { REPOSITORY_SANDBOX_CONTRACT } from "../repository-sandbox-contract.js";
 import { REPOSITORY_REFUSAL } from "../repository-shell.js";
 import { homeOf } from "../sandbox-home.js";
 import { recordedSandboxBeat, touchAgentSandbox } from "../sandbox-use.js";
@@ -1340,7 +1344,11 @@ it.layer(SUITE)("a coding agent's sessions on Claude Code", (it) => {
       Effect.gen(function* () {
         const api = runnerSandboxApi();
         const { agent, sessions } = yield* repositoryAgent(api);
-        yield* setInstallScript(agent.organizationId, "echo installed", new Date(0));
+        yield* setInstallScript(
+          yield* workspaceDb(agent.userId, agent.organizationId, WORKSPACE_ROLE.OWNER),
+          "echo installed",
+          new Date(0),
+        );
         const opened = yield* deliveredOpen(sessions, yield* writtenLine(agent, "Push a branch."));
         assert.ok(opened.outcome === SESSION_SEND_OUTCOME.ACCEPTED);
 
@@ -3307,7 +3315,8 @@ it.layer(SUITE)("a coding agent's sessions on Claude Code", (it) => {
           identityAwaitsCheckout: api.commands.some(
             (command) =>
               handsIdentity(command.env) &&
-              command.args.some((arg) => arg.includes(`${CODER.CHECKOUT_PATH}/.git`)),
+              command.cwd === REPOSITORY_SANDBOX_CONTRACT.PATH.CHECKOUT &&
+              command.args.some((arg) => arg.includes("until [ -e '/workspace/repository/.git' ]")),
           ),
           asked,
         }).toEqual({
@@ -4857,7 +4866,7 @@ it.layer(SUITE)("a coding agent's sessions on Claude Code", (it) => {
             Option.some(Effect.succeed(account === leaver ? theirs : ours)),
         });
 
-        yield* removeManagerMemberAsked(leaver, manager.id, leaver).pipe(
+        yield* removeManagerMemberAsked(yield* memberDb(leaver), manager.id, leaver).pipe(
           Effect.provide(Layer.merge(services(api), reached)),
         );
 

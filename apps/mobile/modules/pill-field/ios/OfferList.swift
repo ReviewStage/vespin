@@ -26,6 +26,13 @@ struct OfferMarkData: Decodable, Equatable {
   let picture: String?
   let edge: String?
   let original: Bool?
+  let dot: StatusDot?
+
+  struct StatusDot: Decodable, Equatable {
+    let ink: String
+    let size: Double
+    let gap: Double
+  }
 
   struct TileMark: Decodable, Equatable {
     let asset: String
@@ -45,6 +52,8 @@ struct OfferRowData: Decodable, Equatable {
   let detail: String?
   let opens: Bool
   let mark: OfferMarkData
+  let owner: OfferMarkData?
+  let heard: String?
   let leading: Bool?
 }
 
@@ -205,7 +214,38 @@ private struct OfferMark: View {
       }
     }
     .frame(width: size, height: size)
+    .modifier(OfferStatusDot(dot: mark.dot))
     .accessibilityHidden(true)
+  }
+}
+
+private struct OfferStatusDot: ViewModifier {
+  let dot: OfferMarkData.StatusDot?
+
+  @ViewBuilder
+  func body(content: Content) -> some View {
+    if let dot {
+      let size = CGFloat(dot.size)
+      content
+        .mask { OfferDotHole(dot: size, gap: CGFloat(dot.gap)).fill(style: FillStyle(eoFill: true)) }
+        .overlay(alignment: .bottomTrailing) {
+          Circle().fill(offerColor(dot.ink)).frame(width: size, height: size)
+        }
+    } else {
+      content
+    }
+  }
+}
+
+private struct OfferDotHole: Shape {
+  let dot: CGFloat
+  let gap: CGFloat
+
+  func path(in rect: CGRect) -> Path {
+    var path = Path(rect)
+    let corner = CGRect(x: rect.maxX - dot, y: rect.maxY - dot, width: dot, height: dot)
+    path.addEllipse(in: corner.insetBy(dx: -gap, dy: -gap))
+    return path
   }
 }
 
@@ -359,10 +399,13 @@ struct OfferListView: View {
       HStack(spacing: 8) {
         OfferMark(mark: item.mark).frame(width: markColumn)
         VStack(alignment: .leading, spacing: 0) {
-          Text(item.title)
-            .font(.subheadline)
-            .foregroundStyle(offerColor(tree.inks.text))
-            .lineLimit(lines)
+          HStack(spacing: 4) {
+            if let owner = item.owner { OfferMark(mark: owner) }
+            Text(item.title)
+              .font(.subheadline)
+              .foregroundStyle(offerColor(tree.inks.text))
+              .lineLimit(lines)
+          }
           if let detail = item.detail {
             Text(detail)
               .font(.caption)
@@ -384,6 +427,7 @@ struct OfferListView: View {
     .listRowSeparator(.hidden)
     .listRowBackground(model.chosen == flat ? offerColor(tree.inks.selected) : Color.clear)
     .accessibilityLabel(item.title)
+    .accessibilityValue(item.heard ?? "")
   }
 }
 

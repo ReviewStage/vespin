@@ -1,4 +1,5 @@
 import type { DatabaseServices } from "@repo/database/core/query";
+import { memberDb } from "@repo/database/core/scoped-db";
 import { githubImageOf } from "@repo/features/github-image";
 import {
   GITHUB_REPOSITORIES_QUERY,
@@ -83,7 +84,7 @@ const githubImageEndpoint = /* @__PURE__ */ Effect.fn("web/pullRequestGitHubImag
       readEither(githubRepositoryFullNameSchema),
     );
 
-    const { bearer, access, subject } = yield* reachedRepository(userId, {
+    const { bearer, access, subject } = yield* reachedRepository(yield* memberDb(userId), {
       workspaceId,
       repository,
     });

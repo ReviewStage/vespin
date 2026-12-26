@@ -19,7 +19,7 @@ export type MemberOf = (
   userId: string,
 ) => { readonly name: string; readonly picture: string | undefined } | undefined;
 
-function useChosenWorkspaceId(): string | undefined {
+export function useChosenWorkspaceId(): string | undefined {
   const { data: workspaces = [] } = useQuery({ ...appStateQuery, select: selectWorkspaces });
 
   return useChosenWorkspace(workspaces).chosen?.id;

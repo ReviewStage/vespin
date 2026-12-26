@@ -38,6 +38,7 @@ import {
   type InboxDecideAsk,
   type InboxListed,
   inboxActivity,
+  inboxLineKind,
   inboxMemberName,
   inboxSettledStanding,
   inboxThreadEventsShown,
@@ -135,6 +136,7 @@ import {
   SettledAskCard,
   StackSubtitle,
   type ThreadEvent,
+  ThreadLinkRow,
   type ThreadMessage,
   ThreadPage,
   TRY_AGAIN_WORDS,
@@ -297,6 +299,7 @@ type InboxRowActs = {
   readonly onMark: (item: ListedRow, unread: boolean) => void;
   readonly laterMenu: (item: LaterThread) => RowSubmenu;
   readonly onResolve: (item: InboxFields) => void;
+  readonly compact?: boolean | undefined;
 };
 
 export function InboxItemRows({
@@ -349,6 +352,7 @@ function InboxRowView({
   onMark,
   laterMenu,
   onResolve,
+  compact = false,
 }: InboxRowActs & InboxRowThread) {
   const unread = isUnread(item);
   const waitsOn = inboxWaitsOn(item);
@@ -451,6 +455,27 @@ function InboxRowView({
       messages,
     }),
   };
+
+  if (compact) {
+    return (
+      <ThreadLinkRow
+        id={shown.id}
+        title={title}
+        holder={taskName}
+        line={inboxLineKind(item)}
+        needsYou={activity.needsYou}
+        unread={unread}
+        done={shown.done}
+        at={item.updatedAt}
+        due={item.remindAt}
+        trailingActions={shown.trailingActions}
+        leadingActions={shown.leadingActions}
+        menu={shown.menu}
+        preview={shown.preview}
+        link={link}
+      />
+    );
+  }
 
   if (activity.decide === undefined) return <ActivityRow {...shown} />;
 

@@ -1,4 +1,4 @@
-import { BottomSheet, Group, Host, VStack } from "@expo/ui/swift-ui";
+import { BottomSheet, Group, Host, HStack, VStack } from "@expo/ui/swift-ui";
 import {
   foregroundStyle,
   frame,
@@ -7,13 +7,16 @@ import {
   presentationDetents,
   presentationDragIndicator,
 } from "@expo/ui/swift-ui/modifiers";
+import type { MessageReactor } from "@repo/features/message-reactions";
+import { providerOf } from "@repo/features/model-label";
 import { useState } from "react";
 import { useReduceTransparency } from "./accessibility.js";
 import { font } from "./font.js";
+import { AgentTile } from "./marks.js";
 import { SCROLL_BAR, Scroll } from "./scroll.js";
 import { Text } from "./text.js";
 import { useColors } from "./tokens/colors.js";
-import { SPACE, SPACE_OFF_GRID } from "./tokens/space.js";
+import { MARK_SIZE, SPACE, SPACE_OFF_GRID } from "./tokens/space.js";
 import { TYPE_ROLE } from "./tokens/type.js";
 
 const SHEET_FRACTION = 0.25;
@@ -21,6 +24,7 @@ const SHEET_FRACTION = 0.25;
 export interface ReactionSheetLook {
   readonly who: string;
   readonly what: string;
+  readonly reactors?: readonly MessageReactor[] | undefined;
 }
 
 interface ReactionSheetProps {
@@ -45,6 +49,7 @@ function ReactionSheetBody({ look, onDismiss }: ReactionSheetProps) {
   const [shown, setShown] = useState(look);
 
   if (look !== undefined && look !== shown) setShown(look);
+  const lead = [font({ textStyle: TYPE_ROLE.ROW_LEAD }), foregroundStyle(colors.TEXT)];
 
   return (
     <Host matchContents style={{ position: "absolute" }}>
@@ -74,11 +79,20 @@ function ReactionSheetBody({ look, onDismiss }: ReactionSheetProps) {
                 frame({ maxWidth: Number.POSITIVE_INFINITY, alignment: "topLeading" }),
               ]}
             >
-              <Text
-                modifiers={[font({ textStyle: TYPE_ROLE.ROW_LEAD }), foregroundStyle(colors.TEXT)]}
-              >
-                {shown?.who ?? ""}
-              </Text>
+              {shown?.reactors === undefined ? (
+                <Text modifiers={lead}>{shown?.who ?? ""}</Text>
+              ) : (
+                shown.reactors.map(({ agentId, name, model, face }) => (
+                  <HStack key={agentId} spacing={SPACE.S2}>
+                    <AgentTile
+                      harness={model === undefined ? undefined : providerOf(model)}
+                      face={face}
+                      size={MARK_SIZE.WRITER}
+                    />
+                    <Text modifiers={lead}>{name}</Text>
+                  </HStack>
+                ))
+              )}
               <Text
                 modifiers={[
                   font({ textStyle: TYPE_ROLE.ROW_LINE }),

@@ -18,7 +18,6 @@ import {
   agentChatHoldSchema,
   agentDeleteAnswerSchema,
   agentFaceRequestSchema,
-  agentInstructionsRequestSchema,
   agentListAnswerSchema,
   agentPageAnswerSchema,
   agentPinRequestSchema,
@@ -35,6 +34,7 @@ import {
   agentWarmAnswerSchema,
   agentWorkspaceListAnswerSchema,
   MAXIMUM_START_BODY_BYTES,
+  managerChangeRequestSchema,
 } from "../agent-wire.js";
 import { inboxRemindRequestSchema } from "../inbox-wire.js";
 import { MANAGER_CREATE_BODY_BYTES, managerCreateRequestSchema } from "../manager-wire.js";
@@ -184,7 +184,7 @@ const agentChangeRequestSchema = EffectSchema.Union([
   agentServersRequestSchema,
   agentPermissionModeRequestSchema,
   agentFaceRequestSchema,
-  agentInstructionsRequestSchema,
+  managerChangeRequestSchema,
   modelChoiceSchema,
 ]);
 

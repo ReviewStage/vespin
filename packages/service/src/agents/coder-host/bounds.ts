@@ -3,7 +3,6 @@ import { AGENT_BOUNDS } from "@repo/features/agent-wire";
 import { GITHUB_TOKEN_REFRESH } from "@repo/features/host-wire";
 import { PRODUCT_NAME } from "@repo/features/product-name";
 import { Duration } from "effect";
-import { REPOSITORY_SANDBOX_CONTRACT } from "../repository-sandbox-contract.js";
 import {
   KEY_REFUSAL,
   type KeyRefusal,
@@ -18,7 +17,6 @@ export const CODER = {
   FALLBACK_CONTEXT_WINDOW_TOKENS: 200_000,
   COMPACTION_THRESHOLD_SHARE: 0.9,
   CLAUDE_CODE_COMPACTION_RESERVE_TOKENS: 20_000 + 13_000,
-  CHECKOUT_PATH: REPOSITORY_SANDBOX_CONTRACT.PATH.CHECKOUT,
   BRANCH_PREFIX: "agent/",
   MESSAGES_HOLD: Duration.seconds(20),
   MESSAGES_POLL: Duration.millis(500),

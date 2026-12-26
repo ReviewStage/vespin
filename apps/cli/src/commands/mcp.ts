@@ -48,7 +48,7 @@ const SIGN_IN_NEXT = {
   [MCP_CLIENT.CLAUDE_CODE]: `Then type /mcp in Claude Code, choose ${MCP_SERVER_NAME}, and sign in.`,
   [MCP_CLIENT.CODEX]: `If your browser did not open to sign in, run codex mcp login ${MCP_SERVER_NAME}.`,
   [MCP_CLIENT.COPILOT]: `Then start copilot and sign in to ${MCP_SERVER_NAME} when it asks.`,
-  [MCP_CLIENT.CURSOR]: `Then sign in to ${MCP_SERVER_NAME} from Cursor's MCP settings.`,
+  [MCP_CLIENT.CURSOR]: `Then sign in to ${MCP_SERVER_NAME} from Grok Build's MCP settings.`,
   [MCP_CLIENT.VS_CODE]: `Then start ${MCP_SERVER_NAME} from VS Code's MCP servers and sign in.`,
 } as const satisfies Record<McpClientName, string>;
 
@@ -124,7 +124,7 @@ const installInCursor = Effect.fnUntraced(function* (serverUrl: string) {
   const file = path.join(os.homedir(), ...CURSOR_CONFIG_PATH);
 
   const byHand = connectByHand(
-    `${file} could not be read as Cursor's config.`,
+    `${file} could not be read as Grok Build's config.`,
     cursorConfigSnippet(serverUrl),
   );
 

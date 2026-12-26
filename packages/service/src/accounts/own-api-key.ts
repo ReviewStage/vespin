@@ -1,13 +1,26 @@
+import { memberDb } from "@repo/database/core/scoped-db";
 import { readAccountAccess } from "@repo/database/models/account-store";
 import {
+  type KeyRing,
   openProviderKey,
+  openWorkspaceProviderKey,
   PROVIDER_KEY_UNREADABLE,
   type ProviderKeyUnreadable,
   parseKeyRing,
 } from "@repo/database/models/provider-key-seal";
-import { listProviderKeyRows, type ProviderKeyRow } from "@repo/database/models/provider-key-store";
+import {
+  listProviderKeyRows,
+  listWorkspaceProviderKeyRows,
+  type ProviderKeyRow,
+} from "@repo/database/models/provider-key-store";
 import type { TaskStoreEffect } from "@repo/database/models/task-store";
-import { AGENT_MACHINE } from "@repo/features/agent-wire";
+import {
+  AGENT_CREDENTIAL_SOURCE,
+  AGENT_KIND,
+  AGENT_MACHINE,
+  type AgentCredentialSource,
+  type AgentKind,
+} from "@repo/features/agent-wire";
 import { GATEWAY_REACH, gatewayReach, gatewayThroughHost } from "@repo/features/gateway-base-url";
 import { PROVIDER_KEY_KIND, type ProviderKeyProvider } from "@repo/features/provider-key-wire";
 import { Effect, type Redacted, Result } from "effect";
@@ -39,7 +52,9 @@ export function previewKeysOf(
 
   if (Object.keys(keys).length === 0) return Effect.succeed(keys);
 
-  return Effect.map(readAccountAccess(userId), (access) => (isAdminRole(access.role) ? keys : {}));
+  return Effect.map(Effect.flatMap(memberDb(userId), readAccountAccess), (access) =>
+    isAdminRole(access.role) ? keys : {},
+  );
 }
 
 export const GATEWAY_UNREACHED = "gateway-unreached";
@@ -55,7 +70,7 @@ type OpenedKey = AgentApiKey | ProviderKeyUnreadable | GatewayUnreached | undefi
 
 type KeyAdmitted = (row: Pick<ProviderKeyRow, "baseUrl">) => boolean;
 
-function isOpened(own: OpenedKey): own is AgentApiKey {
+export function isOpened(own: OpenedKey): own is AgentApiKey {
   return own !== undefined && own !== PROVIDER_KEY_UNREADABLE && own !== GATEWAY_UNREACHED;
 }
 
@@ -82,8 +97,65 @@ const REACHED: Record<KeyReach, KeyAdmitted> = {
   [KEY_REACH.NO_GATEWAY]: STRAIGHT_TO_PROVIDER,
 };
 
+export const API_KEY_LOOKUP = {
+  ACCOUNT_ONLY: "account_only",
+  ACCOUNT_THEN_WORKSPACE: "account_then_workspace",
+  WORKSPACE_ONLY: "workspace_only",
+} as const;
+
+export type ApiKeyLookup = (typeof API_KEY_LOOKUP)[keyof typeof API_KEY_LOOKUP];
+
+export function apiKeyLookupOf(agent?: {
+  readonly kind?: AgentKind | undefined;
+  readonly credentialSource?: AgentCredentialSource | undefined;
+}): ApiKeyLookup {
+  if (agent?.kind === AGENT_KIND.MANAGER) {
+    return agent.credentialSource === AGENT_CREDENTIAL_SOURCE.WORKSPACE
+      ? API_KEY_LOOKUP.WORKSPACE_ONLY
+      : API_KEY_LOOKUP.ACCOUNT_ONLY;
+  }
+
+  return API_KEY_LOOKUP.ACCOUNT_THEN_WORKSPACE;
+}
+
+export function openStoredProviderKey(
+  ring: KeyRing,
+  userId: string,
+  row: ProviderKeyRow,
+): Result.Result<Redacted.Redacted<string>, ProviderKeyUnreadable> {
+  return row.userId === null
+    ? openWorkspaceProviderKey(
+        ring,
+        { organizationId: row.organizationId, provider: row.provider },
+        row,
+      )
+    : openProviderKey(ring, { userId, provider: row.provider, kind: row.kind }, row);
+}
+
 export function keyReachedFrom(reach: KeyReach): KeyAdmitted {
   return REACHED[reach];
+}
+
+function apiKeyRowsFor(
+  userId: string,
+  workspaceId: string,
+  lookup: ApiKeyLookup,
+): TaskStoreEffect<readonly ProviderKeyRow[]> {
+  if (lookup === API_KEY_LOOKUP.ACCOUNT_ONLY) {
+    return listProviderKeyRows(userId, workspaceId, PROVIDER_KEY_KIND.API_KEY);
+  }
+
+  if (lookup === API_KEY_LOOKUP.WORKSPACE_ONLY) {
+    return listWorkspaceProviderKeyRows(workspaceId);
+  }
+
+  return Effect.map(
+    Effect.all([
+      listProviderKeyRows(userId, workspaceId, PROVIDER_KEY_KIND.API_KEY),
+      listWorkspaceProviderKeyRows(workspaceId),
+    ]),
+    ([account, workspace]) => [...account, ...workspace],
+  );
 }
 
 function openedOwnKey(
@@ -93,28 +165,29 @@ function openedOwnKey(
   ring: Redacted.Redacted | undefined,
   keyId: string | undefined,
   admitted: KeyAdmitted,
+  lookup: ApiKeyLookup,
 ): TaskStoreEffect<OpenedKey> {
-  return Effect.map(listProviderKeyRows(userId, workspaceId, PROVIDER_KEY_KIND.API_KEY), (rows) => {
+  return Effect.map(apiKeyRowsFor(userId, workspaceId, lookup), (rows) => {
     const provided = rows.filter((each) => each.provider === provider);
     const named = provided.find((each) => each.id === keyId);
 
     if (named !== undefined && !admitted(named)) return GATEWAY_UNREACHED;
-    const row = named ?? provided.find(admitted);
+    const candidates = named === undefined ? provided.filter(admitted) : [named];
 
-    if (row === undefined) return provided.length === 0 ? undefined : GATEWAY_UNREACHED;
+    if (candidates.length === 0) return provided.length === 0 ? undefined : GATEWAY_UNREACHED;
     const parsed = parseKeyRing(ring);
 
     if (Result.isFailure(parsed)) return PROVIDER_KEY_UNREADABLE;
 
-    const opened = openProviderKey(
-      parsed.success,
-      { userId, provider, kind: PROVIDER_KEY_KIND.API_KEY },
-      row,
-    );
+    for (const row of candidates) {
+      const opened = openStoredProviderKey(parsed.success, userId, row);
 
-    if (Result.isFailure(opened)) return PROVIDER_KEY_UNREADABLE;
+      if (Result.isSuccess(opened)) {
+        return { key: opened.success, baseUrl: row.baseUrl ?? undefined };
+      }
+    }
 
-    return { key: opened.success, baseUrl: row.baseUrl ?? undefined };
+    return PROVIDER_KEY_UNREADABLE;
   });
 }
 
@@ -124,6 +197,7 @@ export function ownApiKeyOf(
   provider: ProviderKeyProvider,
   environment: AccountKeyEnvironment,
   keyId?: string,
+  lookup: ApiKeyLookup = API_KEY_LOOKUP.ACCOUNT_THEN_WORKSPACE,
 ): TaskStoreEffect<OwnApiKey> {
   return Effect.gen(function* () {
     const standIn = (yield* previewKeysOf(userId, environment))[provider];
@@ -137,6 +211,7 @@ export function ownApiKeyOf(
       environment.providerKeyEncryptionKeys,
       keyId,
       STRAIGHT_TO_PROVIDER,
+      lookup,
     );
 
     if (isOpened(own)) return own.key;
@@ -152,6 +227,7 @@ export function agentApiKeyOf(
   environment: AccountKeyEnvironment,
   reach: KeyReach,
   keyId: string | undefined,
+  lookup: ApiKeyLookup,
 ): TaskStoreEffect<OpenedKey> {
   return Effect.gen(function* () {
     const standIn = (yield* previewKeysOf(userId, environment))[provider];
@@ -165,6 +241,7 @@ export function agentApiKeyOf(
       environment.providerKeyEncryptionKeys,
       keyId,
       keyReachedFrom(reach),
+      lookup,
     );
   });
 }

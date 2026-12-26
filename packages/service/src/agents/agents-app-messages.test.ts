@@ -98,6 +98,10 @@ import { TestClock } from "effect/testing";
 import { expect, vi } from "vitest";
 import { HOSTED_HTTP_STATUS } from "../http/http.js";
 import { postInboxThread } from "../inbox/inbox-store.js";
+import {
+  beginIntegrationSignIn,
+  completeIntegrationSignIn,
+} from "../integrations/integration-store.js";
 import { managerThreadsRead } from "../live/reads/manager-threads.js";
 import type { SlackWebApi } from "../slack/slack-bot.js";
 import { CLIENT_UPLOAD_LANDING_SECONDS } from "../storage/client-uploads.js";
@@ -133,6 +137,7 @@ import {
   userTexts,
 } from "../testing/agents-app-support.js";
 import { movedOntoHostVm } from "../testing/host-vm-agent.js";
+import { firstIntegrationAccount } from "../testing/integration-connect.js";
 import { harnessFor } from "../testing/native-harness-fake.js";
 import { STORED_FILE_OPTION } from "./attached-files.js";
 import { runnerContent } from "./coder-host/runner-message.js";
@@ -1027,7 +1032,7 @@ it.layer(SUITE)("messaging a coding agent", (it) => {
         );
 
         yield* removeProviderKey(
-          owner,
+          yield* memberDb(owner),
           task.workspaceId,
           PROVIDER_KEY_PROVIDER.OPENAI,
           PROVIDER_KEY_KIND.API_KEY,
@@ -1079,7 +1084,7 @@ it.layer(SUITE)("messaging a coding agent", (it) => {
             .where(eq(agentTable.id, agent.id)),
         );
         yield* removeProviderKey(
-          owner,
+          yield* memberDb(owner),
           task.workspaceId,
           PROVIDER_KEY_PROVIDER.OPENAI,
           PROVIDER_KEY_KIND.API_KEY,
@@ -2331,7 +2336,7 @@ it.layer(SUITE)("messaging a coding agent", (it) => {
   );
 
   it.effect(
-    "a member's edit of their own Manager chat message rewrites its post in Slack without its shared files' markers, and one with no post there changes nothing in Slack",
+    "a member's edit of their own Manager chat message rewrites its post in Slack, and one with no post there changes nothing in Slack",
     () =>
       Effect.gen(function* () {
         const updates: Readonly<Record<string, string>>[] = [];
@@ -2339,7 +2344,7 @@ it.layer(SUITE)("messaging a coding agent", (it) => {
         const slack: SlackWebApi = (method, args) => {
           if (method === "chat.update") updates.push(args);
 
-          return Effect.succeed({ ok: true });
+          return Effect.succeed({ ok: true, team_id: "T0001", user_id: "U0OWNER" });
         };
 
         const agentSessions = fakeAgentSessions();
@@ -2361,6 +2366,14 @@ it.layer(SUITE)("messaging a coding agent", (it) => {
           teamName: "Team",
           userId: owner,
         });
+
+        const slackSignIn = { organizationId, userId: owner };
+        yield* beginIntegrationSignIn(
+          slackSignIn,
+          firstIntegrationAccount(owner, INTEGRATION_PROVIDER.SLACK),
+          `s-${owner}`,
+        );
+        yield* completeIntegrationSignIn(slackSignIn, INTEGRATION_PROVIDER.SLACK, `s-${owner}`);
 
         const write = (id: string) =>
           Effect.flatMap(Clock.currentTimeMillis, (now) =>
@@ -2391,8 +2404,8 @@ it.layer(SUITE)("messaging a coding agent", (it) => {
           organizationId,
           channelId: "C0001",
           ts: "1700000000.000200",
-          managerApp: false,
           direct: false,
+          asMember: true,
         });
 
         const edit = (messageId: string) =>
@@ -2419,7 +2432,7 @@ it.layer(SUITE)("messaging a coding agent", (it) => {
             text,
             blocks?.includes("(edited)"),
           ]),
-          [["C0001", "1700000000.000200", "Send the invites Monday.", true]],
+          [["C0001", "1700000000.000200", "Send the invites Monday.", false]],
         );
       }),
   );
