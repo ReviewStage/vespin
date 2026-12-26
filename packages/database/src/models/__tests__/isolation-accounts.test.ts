@@ -47,6 +47,7 @@ import {
   openWorkspace,
   startTask,
   WORKSPACE_ROLE,
+  workspaceDb,
 } from "../../testing/index.js";
 import { addSound, chooseSound, readSoundClip } from "../account-sounds.js";
 import {
@@ -115,10 +116,13 @@ import {
   listAccountProviderKeyRows,
   listOtherWorkspaceProviderKeys,
   listProviderKeyRows,
+  listWorkspaceProviderKeyRows,
   removeProviderKey,
+  removeWorkspaceProviderKey,
   reorderSubscriptions,
   resealProviderKey,
   saveProviderKey,
+  saveWorkspaceProviderKey,
   setPlanStatus,
   setPlanUsageWindows,
   setProviderKeyForAgents,
@@ -653,6 +657,121 @@ it.layer(getTestDB())("one account's own rows, which no other account reads or w
           assert.deepEqual(shown(yield* listAccountProviderKeyRows(owner, ownerWorkspace)), [
             [ANTHROPIC, API_KEY, "here", UNVERIFIED],
             [ANTHROPIC, CLAUDE_SETUP_TOKEN, "plan", UNVERIFIED],
+          ]);
+        }),
+    );
+
+    it.effect(
+      "workspace API keys stay isolated per workspace and separate from personal account keys",
+      () =>
+        Effect.gen(function* () {
+          const { owner, other, ownerWorkspace, otherWorkspace } = yield* openKeyAccounts;
+          const { ANTHROPIC, OPENAI } = PROVIDER_KEY_PROVIDER;
+          const { API_KEY } = PROVIDER_KEY_KIND;
+          const { UNVERIFIED } = PROVIDER_KEY_STATUS;
+          const ownerWorkspaceDb = yield* workspaceDb(owner, ownerWorkspace, WORKSPACE_ROLE.ADMIN);
+          const otherWorkspaceDb = yield* workspaceDb(other, otherWorkspace, WORKSPACE_ROLE.ADMIN);
+
+          yield* saveProviderKey({
+            userId: owner,
+            workspaceId: ownerWorkspace,
+            provider: ANTHROPIC,
+            kind: API_KEY,
+            sealed: sealed("personal"),
+            hint: "…p",
+            fastAccess: null,
+            now: new Date(1),
+          });
+
+          const shared = yield* saveWorkspaceProviderKey(ownerWorkspaceDb, {
+            provider: ANTHROPIC,
+            sealed: sealed("ws-owner"),
+            hint: "…wo",
+            fastAccess: null,
+            now: new Date(2),
+          });
+
+          yield* saveWorkspaceProviderKey(otherWorkspaceDb, {
+            provider: OPENAI,
+            sealed: sealed("ws-other"),
+            hint: "…wt",
+            fastAccess: null,
+            now: new Date(3),
+          });
+
+          assert.deepEqual(shown(yield* listWorkspaceProviderKeyRows(ownerWorkspace)), [
+            [ANTHROPIC, API_KEY, "ws-owner", UNVERIFIED],
+          ]);
+          assert.deepEqual(shown(yield* listWorkspaceProviderKeyRows(otherWorkspace)), [
+            [OPENAI, API_KEY, "ws-other", UNVERIFIED],
+          ]);
+          assert.deepEqual(shown(yield* listAccountProviderKeyRows(owner, ownerWorkspace)), [
+            [ANTHROPIC, API_KEY, "personal", UNVERIFIED],
+          ]);
+          assert.deepEqual(shown(yield* listAccountProviderKeyRows(other, otherWorkspace)), []);
+
+          const limitedFrom = (userId: string, workspaceId: string) =>
+            setPlanStatus({
+              userId,
+              workspaceId,
+              provider: ANTHROPIC,
+              kind: API_KEY,
+              status: PROVIDER_KEY_STATUS.QUOTA_EXCEEDED,
+              limitResetsAt: undefined,
+              savedBy: new Date(4),
+              now: new Date(4),
+              subscriptionId: shared,
+            });
+
+          yield* limitedFrom(other, otherWorkspace);
+          yield* limitedFrom(other, ownerWorkspace);
+          yield* setSubscriptionLabel(
+            yield* memberDb(owner),
+            ownerWorkspace,
+            ANTHROPIC,
+            API_KEY,
+            shared,
+            "Mine",
+          );
+          yield* removeProviderKey(
+            yield* memberDb(owner),
+            ownerWorkspace,
+            ANTHROPIC,
+            API_KEY,
+            shared,
+          );
+          yield* saveWorkspaceProviderKey(otherWorkspaceDb, {
+            provider: ANTHROPIC,
+            sealed: sealed("ws-other-2"),
+            hint: "…w2",
+            fastAccess: null,
+            now: new Date(4),
+            placement: { subscriptionId: shared },
+          });
+          assert.deepEqual(
+            (yield* listWorkspaceProviderKeyRows(ownerWorkspace)).map((row) => [
+              row.sealedKey,
+              row.status,
+              row.label,
+            ]),
+            [["ws-owner", UNVERIFIED, null]],
+          );
+
+          yield* limitedFrom(owner, ownerWorkspace);
+          assert.deepEqual(
+            (yield* listWorkspaceProviderKeyRows(ownerWorkspace)).map((row) => row.status),
+            [PROVIDER_KEY_STATUS.QUOTA_EXCEEDED],
+          );
+
+          yield* removeWorkspaceProviderKey(otherWorkspaceDb, ANTHROPIC, shared);
+          assert.deepEqual(shown(yield* listWorkspaceProviderKeyRows(ownerWorkspace)), [
+            [ANTHROPIC, API_KEY, "ws-owner", PROVIDER_KEY_STATUS.QUOTA_EXCEEDED],
+          ]);
+
+          yield* removeWorkspaceProviderKey(ownerWorkspaceDb, ANTHROPIC);
+          assert.deepEqual(yield* listWorkspaceProviderKeyRows(ownerWorkspace), []);
+          assert.deepEqual(shown(yield* listAccountProviderKeyRows(owner, ownerWorkspace)), [
+            [ANTHROPIC, API_KEY, "personal", UNVERIFIED],
           ]);
         }),
     );

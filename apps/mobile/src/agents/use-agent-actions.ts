@@ -239,7 +239,7 @@ export function useAgentActions(agentId: string, address: string | undefined): A
     },
     changeInstructions: (instructions) =>
       send(
-        () => acts[ACT_KIND.AGENTS_INSTRUCTIONS]({ agentId, instructions }),
+        () => acts[ACT_KIND.AGENTS_MANAGER_CHANGE]({ agentId, instructions }),
         ACT_FAILED.INSTRUCTIONS,
         () => void queryClient.invalidateQueries({ queryKey: [AGENT_INSTRUCTIONS_QUERY] }),
       ),

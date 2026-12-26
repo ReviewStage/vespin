@@ -285,6 +285,7 @@ function keyListOf(answer: ProviderKeysAnswer): AppProviderKeyList {
     ...(answer.otherWorkspaces === undefined
       ? undefined
       : { otherWorkspaces: answer.otherWorkspaces }),
+    ...(answer.workspaceKeys === undefined ? undefined : { workspaceKeys: answer.workspaceKeys }),
   };
 }
 

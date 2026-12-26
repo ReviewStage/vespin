@@ -20,6 +20,7 @@ import {
 import { agentTurnView, archivedByView } from "./agent-turn-view.js";
 import {
   AGENT_BRIEF,
+  AGENT_CREDENTIAL_SOURCE,
   AGENT_KIND,
   AGENT_MACHINE,
   AGENT_STATUS,
@@ -210,6 +211,7 @@ const agentLiveRowSchema = EffectSchema.Struct({
   deviceName: EffectSchema.optionalKey(EffectSchema.NullOr(EffectSchema.String)),
   sandboxOpen: EffectSchema.optionalKey(EffectSchema.Boolean),
   permissionMode: EffectSchema.optionalKey(EffectSchema.String),
+  credentialSource: EffectSchema.optionalKey(EffectSchema.String),
   pendingApprovals: EffectSchema.optionalKey(EffectSchema.Array(agentPendingApprovalSchema)),
   sandboxState: EffectSchema.optionalKey(EffectSchema.NullOr(agentSandboxSchema.fields.state)),
   sandboxStateAt: EffectSchema.optionalKey(EffectSchema.NullOr(countedNumber)),
@@ -696,6 +698,10 @@ function agentSummaryOf(
     (each) => each === row.permissionMode,
   );
 
+  const credentialSource = Object.values(AGENT_CREDENTIAL_SOURCE).find(
+    (each) => each === row.credentialSource,
+  );
+
   const mac = macOf(row);
   const managerRole = Object.values(MANAGER_ROLE).find((each) => each === row.managerRole);
 
@@ -762,6 +768,9 @@ function agentSummaryOf(
     ...(permissionMode === undefined || permissionMode === AGENT_PERMISSION_MODE.FULL_ACCESS
       ? undefined
       : { permissionMode }),
+    ...(credentialSource === undefined || credentialSource === AGENT_CREDENTIAL_SOURCE.OWNER
+      ? undefined
+      : { credentialSource }),
     ...(row.pendingApprovals === undefined || row.pendingApprovals.length === 0
       ? undefined
       : { pendingApprovals: row.pendingApprovals }),

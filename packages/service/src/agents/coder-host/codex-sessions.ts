@@ -16,7 +16,12 @@ import { MODEL_PROVIDER, MODEL_SPEED } from "@repo/features/models-wire";
 import { PROVIDER_KEY_PROVIDER } from "@repo/features/provider-key-wire";
 import { Duration, Effect, type Redacted } from "effect";
 import { CHATGPT_ACCESS, refreshChatGptAccess } from "../../accounts/chatgpt-credentials.js";
-import { type AgentApiKey, agentApiKeyOf, keyEnvironmentOn } from "../../accounts/own-api-key.js";
+import {
+  type AgentApiKey,
+  agentApiKeyOf,
+  apiKeyLookupOf,
+  keyEnvironmentOn,
+} from "../../accounts/own-api-key.js";
 import { HostedEnvironment } from "../../environment.js";
 import { providerModelOf } from "../../providers/model-catalog.js";
 import { SUPPORTED_MODELS } from "../../providers/supported-models.js";
@@ -172,7 +177,8 @@ export function codexAdapter(options: RunnerSessionsOptions): LaunchAdapter {
   const apiKeyEnv = (
     keyId: string | undefined,
     layout: Pick<MachineLayout, "codexHome">,
-    agent: Pick<Agent, "deviceId" | "organizationId"> & SandboxedAgent,
+    agent: Pick<Agent, "deviceId" | "organizationId" | "kind" | "credentialSource"> &
+      SandboxedAgent,
   ) =>
     Effect.gen(function* () {
       const environment = keyEnvironmentOn(agent, yield* HostedEnvironment);
@@ -185,6 +191,7 @@ export function codexAdapter(options: RunnerSessionsOptions): LaunchAdapter {
           environment,
           yield* keyReachOf(userId, agent),
           keyId,
+          apiKeyLookupOf(agent),
         ),
       );
 

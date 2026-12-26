@@ -13,12 +13,15 @@ import {
   type ProviderKeysAnswer,
 } from "@repo/features/provider-key-wire";
 import { type ShownFailureSentry, sendShownFailure } from "@repo/features/shown-failure";
+import { IDLE_TASKS_VIEW } from "@repo/features/tasks-view";
+import { WORKSPACE_ROLE, type Workspace } from "@repo/features/workspace-wire";
 import { ACT_KIND } from "@repo/host/acts";
 import { SETTINGS_SEARCH_ANCHOR_ATTRIBUTE } from "@repo/settings/settings-anchors";
 import { SETTINGS_SECTION } from "@repo/settings/settings-views";
 import { act, createElement, Fragment } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, expect, test, vi } from "vitest";
+import { PreferencesWorkspaceProvider } from "../account-choices.js";
 import { installShownFailureReporter } from "../failure-report.js";
 import { NewWorkspaceSteps } from "../onboarding/new-workspace-steps.js";
 import { landOnSettingsRow } from "../settings-search.js";
@@ -31,7 +34,11 @@ import { tasksControl } from "../testing/tasks-control.js";
 import { standingToastWords } from "../testing/toast.js";
 import { divertDangerToasts } from "../toast.js";
 import { ToastHost } from "../toast-host.js";
-import { AgentAuthSection, AgentConnectSection } from "./agent-auth-section.js";
+import {
+  AgentAuthSection,
+  AgentConnectSection,
+  WorkspaceApiKeysSection,
+} from "./agent-auth-section.js";
 
 const ACCOUNT = { id: "user-dana", email: "dana@example.com", name: "Dana" };
 const SYNTHETIC_CLAUDE_SETUP_TOKEN = "sk-ant-oat01-fixture-setup-token-0000000000000000wxyz";
@@ -1103,3 +1110,133 @@ test.each([
     expect(button(complete ? "Continue" : "Skip").disabled).toBe(false);
   },
 );
+
+const sharedWorkspace = (id: string): Workspace => ({
+  id,
+  slug: id,
+  name: id,
+  role: WORKSPACE_ROLE.ADMIN,
+  github: null,
+});
+
+test("a workspace key being typed is dropped when Settings moves to another workspace", async () => {
+  const other = "workspace-other";
+  const read = { rows: { keys: [] } };
+  handState(
+    {},
+    {
+      account: signedInAs(ACCOUNT).account,
+      tasks: {
+        ...IDLE_TASKS_VIEW,
+        workspaces: [sharedWorkspace(SHOWN_WORKSPACE), sharedWorkspace(other)],
+      },
+      [LIVE_READ.PROVIDER_KEYS]: { [ACCOUNT.id]: { [SHOWN_WORKSPACE]: read, [other]: read } },
+    },
+  );
+
+  const container = document.createElement("div");
+  document.body.append(container);
+  const root = createRoot(container);
+  roots.push(root);
+
+  const draw = (value: string) =>
+    act(() =>
+      root.render(
+        withQueryClient(
+          createElement(
+            PreferencesWorkspaceProvider,
+            { value },
+            createElement(WorkspaceApiKeysSection, { signedIn: true }),
+          ),
+        ),
+      ),
+    );
+
+  draw(SHOWN_WORKSPACE);
+
+  const add = await vi.waitFor(() =>
+    requireElement(
+      [...container.querySelectorAll("button")].find((each) => each.textContent === "Add API key"),
+      "the Add API key press",
+    ),
+  );
+
+  act(() => add.click());
+
+  const field = requireElement(
+    container.querySelector<HTMLInputElement>('input[type="password"]'),
+    "the key field",
+  );
+
+  act(() => typeInto(field, SYNTHETIC_ANTHROPIC_API_KEY));
+  draw(other);
+
+  expect(container.querySelector('input[type="password"]')).toBeNull();
+  expect(container.textContent).toContain("Workspace API keys");
+});
+
+test("replacing a workspace key starts over when another admin replaces it first", async () => {
+  const hand = (give: typeof handState, addedAt: number, baseUrl: string) =>
+    give(
+      {},
+      {
+        account: signedInAs(ACCOUNT).account,
+        tasks: { ...IDLE_TASKS_VIEW, workspaces: [sharedWorkspace(SHOWN_WORKSPACE)] },
+        [LIVE_READ.PROVIDER_KEYS]: {
+          [ACCOUNT.id]: inShown({
+            rows: {
+              keys: [],
+              workspaceKeys: [
+                {
+                  id: "shared-key",
+                  provider: PROVIDER_KEY_PROVIDER.ANTHROPIC,
+                  hint: "…1234",
+                  addedAt,
+                  status: PROVIDER_KEY_STATUS.INVALID,
+                  statusAt: addedAt,
+                  baseUrl,
+                },
+              ],
+            },
+          }),
+        },
+      },
+    );
+
+  hand(handState, 1, "https://one.example.com");
+
+  const container = document.createElement("div");
+  document.body.append(container);
+  const root = createRoot(container);
+  roots.push(root);
+  act(() =>
+    root.render(
+      withQueryClient(inShownWorkspace(createElement(WorkspaceApiKeysSection, { signedIn: true }))),
+    ),
+  );
+
+  const replace = await vi.waitFor(() =>
+    requireElement(
+      [...container.querySelectorAll("button")].find((each) => each.textContent === "Replace key"),
+      "the Replace key press",
+    ),
+  );
+
+  act(() => replace.click());
+
+  const typed = () => [
+    container.querySelector<HTMLInputElement>('input[type="url"]')?.value,
+    container.querySelector<HTMLInputElement>('input[type="password"]')?.value,
+  ];
+
+  const field = requireElement(
+    container.querySelector<HTMLInputElement>('input[type="password"]'),
+    "the key field",
+  );
+
+  act(() => typeInto(field, "gateway-token"));
+  expect(typed()).toEqual(["https://one.example.com", "gateway-token"]);
+
+  act(() => hand(writeExperiments, 2, "https://two.example.com"));
+  await vi.waitFor(() => expect(typed()).toEqual(["https://two.example.com", ""]));
+});

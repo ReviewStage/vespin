@@ -6,6 +6,7 @@ import {
   type AgentEnvironmentAnswerView,
 } from "@repo/features/agent-environment-view";
 import {
+  AGENT_CREDENTIAL_SOURCE,
   AGENT_KIND,
   AGENT_STATUS,
   type AgentPage,
@@ -708,4 +709,60 @@ test("a member who does not own a private Manager sees only its connections and 
 
   await act(async () => connectionSwitch("GitHub")?.click());
   expect(sent).toEqual([]);
+});
+
+test("a Manager's usage names whose plans and keys it counts against: yours, its owner's by first name, or the workspace's", () => {
+  root = createRoot(document.body.appendChild(document.createElement("div")));
+
+  const usageOf = (change: Partial<AgentSummary>) => {
+    act(() =>
+      root?.render(
+        withQueryClient(
+          createElement(ManagerSettingsBody, {
+            agent: { ...MANAGER, ...change },
+            agents: { ...AGENTS, me: "user-dana" },
+            acts: ACTS,
+            section: MANAGER_SETTINGS_SECTION.GENERAL,
+            onClose: () => undefined,
+            page: { ...settingsPage(""), agent: { ...MANAGER_PAGE, ...change } },
+          }),
+        ),
+      ),
+    );
+
+    const bar = document.querySelector('[aria-label="Usage"]');
+    const options = [...(bar?.querySelectorAll('[role="radio"]') ?? [])];
+
+    return {
+      options: options.map((option) => option.textContent),
+      chosen: options.find((option) => option.getAttribute("aria-checked") === "true")?.textContent,
+      line: /(?:Counts against|Uses workspace)[^.]*\./u.exec(document.body.textContent ?? "")?.[0],
+    };
+  };
+
+  const dana = { userId: "user-dana", name: "Dana Reyes" };
+  const avery = { userId: "user-avery", name: "Avery Quinn" };
+
+  expect(usageOf({ startedBy: dana })).toEqual({
+    options: ["You", "Workspace"],
+    chosen: "You",
+    line: "Counts against your plans and keys.",
+  });
+  expect(usageOf({ startedBy: avery })).toEqual({
+    options: ["Avery", "Workspace"],
+    chosen: "Avery",
+    line: "Counts against Avery's plans and keys.",
+  });
+  expect(usageOf({ startedBy: { ...avery, name: " " } })).toEqual({
+    options: ["Owner", "Workspace"],
+    chosen: "Owner",
+    line: "Counts against the owner's plans and keys.",
+  });
+  expect(
+    usageOf({ startedBy: avery, credentialSource: AGENT_CREDENTIAL_SOURCE.WORKSPACE }),
+  ).toEqual({
+    options: ["Avery", "Workspace"],
+    chosen: "Workspace",
+    line: "Uses workspace API keys in Settings › Agents.",
+  });
 });

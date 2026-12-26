@@ -49,6 +49,7 @@ import {
   AGENT_KIND,
   AGENT_RUNTIME,
   AGENT_STATUS,
+  type AgentCredentialSource,
   type AgentPage,
   type AgentQueueChange,
   type AgentStatus,
@@ -5838,6 +5839,7 @@ export interface AgentChange {
   readonly model?: string;
   readonly effort?: string;
   readonly permissionMode?: AgentPermissionMode;
+  readonly credentialSource?: AgentCredentialSource;
   readonly disabledServers?: readonly string[];
   readonly title?: string;
   readonly pinned?: boolean;
@@ -5862,6 +5864,12 @@ export function agentChangeOf(
       const { agentId, permissionMode } = act.payload;
 
       return { agentId, change: { permissionMode } };
+    }
+
+    case ACT_KIND.AGENTS_MANAGER_CHANGE: {
+      const { agentId, ...change } = act.payload;
+
+      return "credentialSource" in change ? { agentId, change } : undefined;
     }
 
     case ACT_KIND.AGENTS_FACE: {
@@ -5916,6 +5924,7 @@ const CHANGED_FIELDS = [
   "model",
   "effort",
   "permissionMode",
+  "credentialSource",
   "disabledServers",
   "title",
   "status",
@@ -7277,11 +7286,13 @@ const ANSWERS: StagedAnswers = {
 
     return { agent: { ...held, face } };
   },
-  [ACT_KIND.AGENTS_INSTRUCTIONS]: ({ agentId, instructions }) => {
+  [ACT_KIND.AGENTS_MANAGER_CHANGE]: ({ agentId, ...change }) => {
     const held = stagedAgent(agentId);
 
     if (held === undefined) return { failure: AGENT_CALL_FAILURE.NOT_FOUND };
-    managerInstructions.set(agentId, instructions);
+
+    if ("credentialSource" in change) return { agent: { ...held, ...change } };
+    managerInstructions.set(agentId, change.instructions);
 
     return { agent: held };
   },

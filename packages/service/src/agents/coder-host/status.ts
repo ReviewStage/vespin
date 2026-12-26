@@ -22,6 +22,7 @@ import {
 import { agentTurnView, archivedByView } from "@repo/features/agent-turn-view";
 import {
   AGENT_BRIEF,
+  AGENT_CREDENTIAL_SOURCE,
   AGENT_FAILURE,
   AGENT_KIND,
   AGENT_MACHINE,
@@ -440,6 +441,10 @@ function summaryFields(
       : undefined),
     ...(agent.kind === AGENT_KIND.MANAGER && agent.isPrivate && !isChiefOfStaff(agent)
       ? { isPrivate: true }
+      : undefined),
+    ...(agent.kind === AGENT_KIND.MANAGER &&
+    agent.credentialSource !== AGENT_CREDENTIAL_SOURCE.OWNER
+      ? { credentialSource: agent.credentialSource }
       : undefined),
     ...(agent.machine === AGENT_MACHINE.DEVICE
       ? { machine: agent.machine }

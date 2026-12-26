@@ -9,6 +9,7 @@ import { wireUuidSchema } from "../wire-uuid.js";
 import { agentPendingApprovalSchema, agentPermissionModeReadSchema } from "./agent-approval.js";
 import { agentFailureSchema } from "./agent-failure.js";
 import { AGENT_MACHINE } from "./agent-machine.js";
+import { agentCredentialSourceSchema } from "./agent-payer.js";
 import { agentSandboxSchema } from "./agent-sandbox.js";
 import { disabledServersSchema } from "./agent-servers.js";
 import { agentStatusSchema } from "./agent-status.js";
@@ -207,6 +208,7 @@ export const agentSummarySchema = EffectSchema.Struct({
   automationId: EffectSchema.optionalKey(wireUuidSchema),
   automationName: EffectSchema.optionalKey(EffectSchema.String),
   source: optionalReadingUnknown(agentSourceSchema),
+  credentialSource: optionalReadingUnknown(agentCredentialSourceSchema),
   fromMessage: optionalReadingUnknown(fromMessageSchema),
   owner: optionalReadingUnknown(agentOwnerSchema),
   from: EffectSchema.optionalKey(

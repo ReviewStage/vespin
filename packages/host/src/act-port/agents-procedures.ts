@@ -24,7 +24,7 @@ type NotedAgentAct =
   | "AGENTS_SERVERS"
   | "AGENTS_PERMISSION_MODE"
   | "AGENTS_FACE"
-  | "AGENTS_INSTRUCTIONS"
+  | "AGENTS_MANAGER_CHANGE"
   | "AGENTS_STOP"
   | "AGENTS_REWIND"
   | "AGENTS_CLEAR"
@@ -112,10 +112,10 @@ export function agentProcedures(dependencies: AgentProceduresDependencies) {
     [AGENT_ACT_KIND.AGENTS_FACE]: actPort[AGENT_ACT_KIND.AGENTS_FACE].effect(function* ({ input }) {
       return yield* notedAgent(declaredAnswer(AGENT_ACTS.AGENTS_FACE, acts.AGENTS_FACE, input));
     }),
-    [AGENT_ACT_KIND.AGENTS_INSTRUCTIONS]: actPort[AGENT_ACT_KIND.AGENTS_INSTRUCTIONS].effect(
+    [AGENT_ACT_KIND.AGENTS_MANAGER_CHANGE]: actPort[AGENT_ACT_KIND.AGENTS_MANAGER_CHANGE].effect(
       function* ({ input }) {
         return yield* notedAgent(
-          declaredAnswer(AGENT_ACTS.AGENTS_INSTRUCTIONS, acts.AGENTS_INSTRUCTIONS, input),
+          declaredAnswer(AGENT_ACTS.AGENTS_MANAGER_CHANGE, acts.AGENTS_MANAGER_CHANGE, input),
         );
       },
     ),

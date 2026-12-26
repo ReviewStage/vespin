@@ -15,7 +15,12 @@ import { AGENT_PAYER } from "@repo/features/agent-wire";
 import { MODEL_PROVIDER, MODEL_SPEED } from "@repo/features/models-wire";
 import { PROVIDER_KEY_KIND, PROVIDER_KEY_PROVIDER } from "@repo/features/provider-key-wire";
 import { Effect, type Redacted, Result } from "effect";
-import { type AgentApiKey, agentApiKeyOf, keyEnvironmentOn } from "../../accounts/own-api-key.js";
+import {
+  type AgentApiKey,
+  agentApiKeyOf,
+  apiKeyLookupOf,
+  keyEnvironmentOn,
+} from "../../accounts/own-api-key.js";
 import { HostedEnvironment } from "../../environment.js";
 import { providerModelOf } from "../../providers/model-catalog.js";
 import { LaunchRefused, type MachineLayout } from "../machine/agent-machine.js";
@@ -86,7 +91,8 @@ export function claudeCodeAdapter(options: RunnerSessionsOptions): LaunchAdapter
 
   const apiKeyCredential = Effect.fnUntraced(function* (
     keyId: string | undefined,
-    agent: Pick<Agent, "deviceId" | "organizationId"> & SandboxedAgent,
+    agent: Pick<Agent, "deviceId" | "organizationId" | "kind" | "credentialSource"> &
+      SandboxedAgent,
   ) {
     const environment = keyEnvironmentOn(agent, yield* HostedEnvironment);
 
@@ -98,6 +104,7 @@ export function claudeCodeAdapter(options: RunnerSessionsOptions): LaunchAdapter
         environment,
         yield* keyReachOf(userId, agent),
         keyId,
+        apiKeyLookupOf(agent),
       ),
     );
 

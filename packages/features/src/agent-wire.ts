@@ -27,6 +27,7 @@ import {
   type AgentStartFrom,
   type AgentStatus,
   agentAttachmentSchema,
+  agentCredentialSourceSchema,
   agentFailureSchema,
   agentRunsOnRequestSchema,
   agentStartRequestFields,
@@ -78,6 +79,7 @@ export {
   AGENT_ARCHIVER,
   AGENT_BOUNDS,
   AGENT_BRIEF,
+  AGENT_CREDENTIAL_SOURCE,
   AGENT_KIND,
   AGENT_OWNER,
   AGENT_PAYER,
@@ -87,6 +89,7 @@ export {
   type AgentArchiver,
   type AgentAttachment,
   type AgentBrief,
+  type AgentCredentialSource,
   type AgentKind,
   type AgentOwner,
   type AgentRuntime,
@@ -96,6 +99,7 @@ export {
   type AgentTurn,
   agentArchiverSchema,
   agentAttachmentSchema,
+  agentCredentialSourceSchema,
   agentSourceSchema,
   agentStartRequestFields,
   agentSummarySchema,
@@ -508,7 +512,16 @@ export const agentInstructionsRequestSchema = EffectSchema.Struct({
   instructions: managerInstructionsSchema,
 });
 
-export type AgentInstructionsRequest = typeof agentInstructionsRequestSchema.Type;
+export const agentCredentialSourceRequestSchema = EffectSchema.Struct({
+  credentialSource: agentCredentialSourceSchema,
+});
+
+export const managerChangeRequestSchema = EffectSchema.Union([
+  agentInstructionsRequestSchema,
+  agentCredentialSourceRequestSchema,
+]);
+
+export type ManagerChangeRequest = typeof managerChangeRequestSchema.Type;
 
 export const agentFaceRequestSchema = EffectSchema.Struct({ face: managerFacePickSchema });
 

@@ -14,6 +14,7 @@ import {
   updateAgentChoiceCommitted,
   updateAgentPermissionModeCommitted,
   updateAgentServersCommitted,
+  updateManagerCredentialSourceCommitted,
   updateManagerFaceCommitted,
   updateManagerInstructionsCommitted,
 } from "@repo/database/models/agent-store";
@@ -33,6 +34,7 @@ import {
 import {
   AGENT_ARCHIVER,
   AGENT_KIND,
+  type AgentCredentialSource,
   type AgentPayer,
   type AgentRuntime,
 } from "@repo/features/agent-wire";
@@ -80,6 +82,7 @@ export interface AgentChanges {
   readonly permissionMode?: AgentPermissionMode | undefined;
   readonly face?: ManagerFace | undefined;
   readonly instructions?: string | undefined;
+  readonly credentialSource?: AgentCredentialSource | undefined;
 }
 
 class AgentChangeLost extends Data.TaggedError("AgentChangeLost") {}
@@ -143,7 +146,7 @@ const writtenChanges = (
             : Effect.fail(new AgentChangeLost());
 
         const { title, pinned, position, disabledServers, permissionMode, face } = changes;
-        const { instructions } = changes;
+        const { instructions, credentialSource } = changes;
         let last: AgentCommitted = { agent };
 
         if (choice !== undefined) {
@@ -180,6 +183,16 @@ const writtenChanges = (
             instructions.length === 0 ? (isChiefOfStaff(agent) ? "" : null) : instructions;
 
           last = yield* kept(yield* updateManagerInstructionsCommitted(userId, agent.id, stored));
+        }
+
+        if (credentialSource !== undefined) {
+          last = yield* kept(
+            yield* updateManagerCredentialSourceCommitted({
+              userId,
+              agentId: agent.id,
+              credentialSource,
+            }),
+          );
         }
 
         yield* writeReceiptKept;

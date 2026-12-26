@@ -7,11 +7,14 @@ import { claimRuntimeSession } from "@repo/database/models/recorded-session";
 import { CONVERSATION_RUNTIME } from "@repo/database/storage-vocabulary";
 import {
   getTestDB,
+  joinWorkspace,
   openAgentOnOwnTask,
   openManagerAgent,
   openWorkspace,
   startTask,
+  WORKSPACE_ROLE,
 } from "@repo/database/testing";
+import { AGENT_CREDENTIAL_SOURCE } from "@repo/features/agent-wire";
 import {
   SANDBOX_STATE,
   type SandboxState,
@@ -360,6 +363,53 @@ it.layer(SUITE)("the workspace agents list", (it) => {
           status: 404,
           ids: { error: "not-found" },
         });
+      }),
+  );
+});
+
+it.layer(SUITE)("a Manager's API key source", (it) => {
+  it.effect(
+    "stays its owner's until its owner or a workspace admin switches it, and no other member, stranger, or coding agent can",
+    () =>
+      Effect.gen(function* () {
+        const owner = yield* openGithubUser();
+        const admin = yield* openGithubUser();
+        const member = yield* openGithubUser();
+        const stranger = yield* openGithubUser();
+        const workspaceId = yield* openWorkspace(owner);
+        yield* joinWorkspace(workspaceId, admin, WORKSPACE_ROLE.ADMIN);
+        yield* joinWorkspace(workspaceId, member, WORKSPACE_ROLE.MEMBER);
+        const owned = yield* openManagerAgent(owner, workspaceId);
+        const members = yield* openManagerAgent(member, workspaceId);
+        const coder = yield* openAgentOnOwnTask(owner, workspaceId);
+
+        const call = yield* standing(
+          new Map([
+            ["Bearer owner", owner],
+            ["Bearer admin", admin],
+            ["Bearer member", member],
+            ["Bearer stranger", stranger],
+          ]),
+          scriptedSandbox(SANDBOX_STATE.RUNNING).layer,
+        );
+
+        const { OWNER, WORKSPACE } = AGENT_CREDENTIAL_SOURCE;
+
+        const switched = (agentId: string, bearer: string, credentialSource: string) =>
+          Effect.map(
+            call(`/api/agents/${agentId}`, bearer, {
+              method: "PATCH",
+              body: { credentialSource },
+            }),
+            ({ status, body }) => [status, body.agent?.credentialSource ?? OWNER],
+          );
+
+        expect(yield* switched(owned.id, "Bearer member", WORKSPACE)).toEqual([403, OWNER]);
+        expect(yield* switched(owned.id, "Bearer stranger", WORKSPACE)).toEqual([404, OWNER]);
+        expect(yield* switched(coder, "Bearer owner", WORKSPACE)).toEqual([400, OWNER]);
+        expect(yield* switched(owned.id, "Bearer admin", WORKSPACE)).toEqual([200, WORKSPACE]);
+        expect(yield* switched(owned.id, "Bearer owner", OWNER)).toEqual([200, OWNER]);
+        expect(yield* switched(members.id, "Bearer member", WORKSPACE)).toEqual([200, WORKSPACE]);
       }),
   );
 });
