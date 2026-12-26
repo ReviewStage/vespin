@@ -3,7 +3,7 @@ import {
   CONNECTED_PROVIDER_KEY_STATUSES,
   FAST_ACCESS,
   type FastAccess,
-  PLAN_USAGE_READ_KINDS,
+  PLAN_STOP_AT_KINDS,
   PROVIDER_KEY_KIND,
   PROVIDER_KEY_PROVIDER,
   PROVIDER_KEY_STATUS,
@@ -630,7 +630,7 @@ const updateStopAt = SqlSchema.findAll({
             eq(accountProviderKey.userId, write.userId),
             eq(accountProviderKey.organizationId, write.workspaceId),
             eq(accountProviderKey.id, write.subscriptionId),
-            inArray(accountProviderKey.kind, PLAN_USAGE_READ_KINDS),
+            inArray(accountProviderKey.kind, PLAN_STOP_AT_KINDS),
           ),
         )
         .returning({ id: accountProviderKey.id }),

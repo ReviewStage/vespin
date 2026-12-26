@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { execFileSync, spawnSync } from "node:child_process";
-import { mkdirSync, writeFileSync } from "node:fs";
-import { join } from "node:path";
+import { mkdirSync, symlinkSync, writeFileSync } from "node:fs";
+import { dirname, join } from "node:path";
 import type { CommandAsk, CommandRun } from "@repo/sandbox";
 import { type MemorySandbox, type MemorySandboxHooks, memorySandbox } from "@repo/sandbox/testing";
 import { REPOSITORY_SANDBOX_CONTRACT } from "../agents/repository-sandbox-contract.js";
@@ -66,8 +66,43 @@ export function sourceCheckout(root: string): SourceCheckout {
   sh(checkout, "git", "add", "-A");
   sh(checkout, "git", "commit", "--quiet", "-m", "Start invites");
   sh(checkout, "git", "push", "--quiet", "origin", "main");
+  sh(checkout, "git", "remote", "set-head", "origin", "main");
 
   return { root, remote, checkout, sh };
+}
+
+export function workspaceCheckout(root: string, folder: string): SourceCheckout {
+  const at = join(root, "checkouts", folder);
+  mkdirSync(at, { recursive: true });
+  const source = sourceCheckout(at);
+  mkdirSync(dirname(join(root, folder)), { recursive: true });
+  symlinkSync(source.checkout, join(root, folder));
+
+  return source;
+}
+
+export function ranInWorkspace(root: string, asked: CommandAsk): CommandRun {
+  const ask = agentUserAsk(asked);
+
+  if (ask === undefined) return NOT_THE_CHECKOUT_OWNER;
+  const { WORKSPACE } = REPOSITORY_SANDBOX_CONTRACT.PATH;
+
+  const placed = (path: string) =>
+    path === WORKSPACE || path.startsWith(`${WORKSPACE}/`)
+      ? `${root}${path.slice(WORKSPACE.length)}`
+      : path;
+
+  const done = spawnSync(ask.command, ask.args.map(placed), {
+    cwd: placed(ask.cwd ?? WORKSPACE),
+    env: { ...gitEnvironment(root), ...ask.env },
+    encoding: "utf8",
+  });
+
+  return {
+    exitCode: done.status ?? 1,
+    stdout: done.stdout.replaceAll(root, WORKSPACE),
+    stderr: done.stderr,
+  };
 }
 
 export interface SourceSandbox {

@@ -137,6 +137,7 @@ it.layer(SUITE)("an agent on its starter's own Mac", (it) => {
         assert.deepEqual(from.told.work, {
           on: TAKEN_ON.COPY,
           copy: { copied: false, miss: SNAPSHOT_MISS.ON_DEVICE },
+          beside: [],
         });
       }).pipe(Effect.provide(NO_GITHUB)),
   );
