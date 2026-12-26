@@ -107,6 +107,14 @@ function workspaceConfig(projectRoot, options) {
       return { type: "sourceFile", filePath: lazyEffectBarrel };
     }
 
+    if (moduleName === "react" || moduleName.startsWith("react/")) {
+      return context.resolveRequest(
+        { ...context, originModulePath: path.join(__dirname, "index.ts") },
+        moduleName,
+        platform,
+      );
+    }
+
     if (moduleName.startsWith(WORKSPACE_SCOPE)) {
       const slash = moduleName.indexOf("/", WORKSPACE_SCOPE.length);
       const packageName = slash === -1 ? moduleName : moduleName.slice(0, slash);
