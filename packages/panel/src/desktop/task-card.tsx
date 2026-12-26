@@ -30,9 +30,6 @@ import {
   HoverCardRule,
   linesCount,
   ProgressCount,
-  TASK_AGENTS_MARK_SIZE,
-  TaskAgentsMark,
-  type TaskAgentsMarkSize,
   TaskPriorityMark,
   TaskStatusMark,
   TIME_LOOK,
@@ -64,6 +61,11 @@ import { type TaskMadeBy, useTaskMaker } from "../tasks/use-task-origin.js";
 import { useTaskPullRequests, useTaskWork } from "../tasks/use-task-work.js";
 import type { TasksControl } from "../tasks/use-tasks-tab.js";
 import { strandedHome } from "./move-task-dialog.js";
+import {
+  TASK_AGENTS_MARK_SIZE,
+  TaskAgentsMark,
+  type TaskAgentsMarkSize,
+} from "./task-agents-mark.js";
 import { WorkspaceRef } from "./workspace-ref.js";
 
 export const SIDEBAR_ROW_TIME =

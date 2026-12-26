@@ -31,11 +31,6 @@ import {
   ShowMoreRow,
   STATUS_TONE,
   Stack,
-  TASK_ROW_CELL,
-  TASK_ROW_EDGES,
-  TaskRowGlyph,
-  TaskRowLine,
-  TaskRows,
   Time,
   TrayCard,
   useMinute,
@@ -73,6 +68,7 @@ import {
 } from "./agent-progress-model.js";
 import { PersonSectionFrame } from "./person-frame.js";
 import { RecentTasks } from "./recent-tasks.js";
+import { TASK_ROW_CELL, TASK_ROW_EDGES, TaskRowGlyph, TaskRowLine, TaskRows } from "./task-row.js";
 
 const OVERVIEW = "Overview";
 

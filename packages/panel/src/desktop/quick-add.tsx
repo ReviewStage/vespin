@@ -7,9 +7,6 @@ import {
   INLINE_EDIT_LOOK,
   InlineEdit,
   type InlineEditEnd,
-  TASK_ROW_EDGES,
-  type TaskRowCell,
-  TaskRowDraft,
   usePressAway,
 } from "@repo/ui";
 import { ReplayPrivate } from "@repo/ui/session-replay-marks";
@@ -18,6 +15,7 @@ import { useMemberDirectory } from "../member-directory.js";
 import { type QuickAddInto, useQuickAddStart } from "../tasks/use-new-task.js";
 import type { TasksControl } from "../tasks/use-tasks-tab.js";
 import { useAnnounceShown } from "../use-announce-shown.js";
+import { TASK_ROW_EDGES, type TaskRowCell, TaskRowDraft } from "./task-row.js";
 import { AssigneeChip, PriorityChip, StatusChip } from "./task-row-parts.js";
 
 const DRAFT_WORDS = {

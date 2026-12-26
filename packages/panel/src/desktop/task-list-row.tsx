@@ -32,10 +32,6 @@ import {
   RepositoryName,
   RowHint,
   RowHintOptions,
-  TASK_AGENTS_MARK_SIZE,
-  TASK_ROW_CELL,
-  TaskRow,
-  type TaskRowCell,
   Time,
   VisuallyHidden,
 } from "@repo/ui";
@@ -66,7 +62,9 @@ import {
   type TaskRowTab,
   useTaskMenuItems,
 } from "./task-actions.js";
+import { TASK_AGENTS_MARK_SIZE } from "./task-agents-mark.js";
 import { TaskRowStatus } from "./task-card.js";
+import { TASK_ROW_CELL, TaskRow, type TaskRowCell } from "./task-row.js";
 import { AssigneeChip, PriorityChip, StatusChip, taskSubject } from "./task-row-parts.js";
 import { type ChosenRows, chosenRowMenu } from "./tasks-selection.js";
 
