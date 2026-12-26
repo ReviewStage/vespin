@@ -357,7 +357,6 @@ export function fakeSandboxApi(scenario: FakeSandboxScenario) {
 }
 
 export const noSandboxBrowserLayer: Layer.Layer<AgentBrowser> = Layer.succeed(AgentBrowser, {
-  ensure: () => Effect.fail(new BrowserUnreachable({ reason: BROWSER_UNREACHABLE.NOT_OPENED })),
   startRecording: () =>
     Effect.fail(new BrowserUnreachable({ reason: BROWSER_UNREACHABLE.NOT_OPENED })),
   markRecording: () =>

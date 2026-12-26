@@ -95,10 +95,6 @@ import { canceledTurn } from "./stop.js";
 import { harnessOfModel } from "./switch.js";
 import { CODER_TOOL_SET } from "./tool-set.js";
 
-const TAKEOVER = { FRESH: "fresh", CONTINUE: "continue", FORK: "fork" } as const;
-
-type Takeover = (typeof TAKEOVER)[keyof typeof TAKEOVER];
-
 export type TakeoverAsk = StartWhere & {
   readonly idempotencyKey: string;
   readonly from?: AgentStartFrom | undefined;
@@ -138,10 +134,8 @@ interface MentionWords {
 }
 
 export interface TakeoverRules {
-  readonly kind: Takeover;
   readonly source: Agent | undefined;
   readonly choice: ModelChoice | undefined;
-  readonly choiceInherited: boolean;
   readonly attachments: readonly AgentAttachment[];
   readonly disabledServers: readonly string[] | undefined;
   readonly title: string | undefined;
@@ -177,12 +171,6 @@ const CONTINUED_SUFFIX = " (continued)";
 
 const CONTINUED_SUFFIXES = /(?: \(continued\))+$/u;
 
-const START_KIND_OF: Readonly<Record<Takeover, ServerAgentStartKind>> = {
-  [TAKEOVER.FRESH]: SERVER_AGENT_START_KIND.FRESH,
-  [TAKEOVER.CONTINUE]: SERVER_AGENT_START_KIND.CONTINUE,
-  [TAKEOVER.FORK]: SERVER_AGENT_START_KIND.FORK,
-};
-
 function continuedTitle(source: string | null): string | undefined {
   const base = (source ?? "").replace(CONTINUED_SUFFIXES, "").trim();
 
@@ -210,8 +198,10 @@ function noteFilesOf(files: readonly AgentAttachment[]): NoteFiles {
   return { text, other: files.length - text };
 }
 
-function takeoverKindOf(from: StartFrom): Takeover {
-  return from.told.messageId === undefined ? TAKEOVER.CONTINUE : TAKEOVER.FORK;
+function takeoverKindOf(from: StartFrom): ServerAgentStartKind {
+  return from.told.messageId === undefined
+    ? SERVER_AGENT_START_KIND.CONTINUE
+    : SERVER_AGENT_START_KIND.FORK;
 }
 
 export function placeOfAgent(
@@ -262,16 +252,14 @@ export function takeoverRules(from: StartFrom | undefined, ask: TakeoverAsk): Ta
 
   if (from === undefined) {
     return {
-      kind: TAKEOVER.FRESH,
       source: undefined,
       choice: ask.choice,
-      choiceInherited: false,
       attachments: own,
       disabledServers: ask.disabledServers,
       title: ask.title,
       stopsSource: false,
       branch: null,
-      startKind: START_KIND_OF[TAKEOVER.FRESH],
+      startKind: SERVER_AGENT_START_KIND.FRESH,
       startLine: undefined,
       mentionWords: (handed) => {
         const words = handed ?? ask.note;
@@ -282,22 +270,20 @@ export function takeoverRules(from: StartFrom | undefined, ask: TakeoverAsk): Ta
   }
 
   const { source } = from;
-  const kind = takeoverKindOf(from);
-  const continued = kind === TAKEOVER.CONTINUE;
+  const startKind = takeoverKindOf(from);
+  const continued = startKind === SERVER_AGENT_START_KIND.CONTINUE;
   const words = wordsOf(from.prompt, ask.note);
   const serverWords = ask.serverWords ?? wordsOf(from.serverWords ?? from.prompt, ask.note);
 
   return {
-    kind,
     source,
     choice: ask.choice ?? from.choice,
-    choiceInherited: ask.choice === undefined,
     attachments: [...from.attachments, ...own],
     disabledServers: ask.disabledServers ?? from.disabledServers,
     title: ask.title ?? (continued ? continuedTitle(source.title) : undefined),
     stopsSource: continued,
     branch: source.startBranch,
-    startKind: START_KIND_OF[kind],
+    startKind,
     startLine: {
       brief: continued ? START_LINE_BRIEF.CONTINUE : START_LINE_BRIEF.FORK,
       sourceAgentId: source.id,

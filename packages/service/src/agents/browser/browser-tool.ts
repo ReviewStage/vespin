@@ -45,6 +45,7 @@ import { AgentBrowser, BROWSER_UNREACHABLE, type BrowserUnreachable } from "./ag
 import {
   type BrowserCursor,
   type BrowserRecorder,
+  type BrowserRunOptions,
   isRecordingAction,
   runBrowserActions,
 } from "./browser-agent-cdp.js";
@@ -421,13 +422,19 @@ function withoutStartPage(cdp: CdpSession, kept: ReadonlySet<string>): CdpSessio
   };
 }
 
-function settleTitles(cdp: CdpSession, steps: readonly BrowserAgentStep[]) {
+function settleTitles<R>(
+  cdp: CdpSession,
+  steps: readonly BrowserAgentStep[],
+  options: BrowserRunOptions<R>,
+) {
   const moved = tabsMoved(steps);
 
   const waits = moved.map((tab) =>
-    runBrowserActions(cdp, [
-      { action: BROWSER_AGENT_ACTION.WAIT, tab, timeoutMs: TITLE_SETTLE_MS },
-    ]),
+    runBrowserActions(
+      cdp,
+      [{ action: BROWSER_AGENT_ACTION.WAIT, tab, timeoutMs: TITLE_SETTLE_MS }],
+      options,
+    ),
   );
 
   return Effect.all(waits, { concurrency: "unbounded", discard: true }).pipe(
@@ -567,10 +574,13 @@ function sandboxRecorder(call: BrowserCall): BrowserRecorder<AgentBrowser | Data
 
 function runOn(cdp: CdpSession, call: BrowserCall, actions: readonly BrowserAgentAction[]) {
   return Effect.gen(function* () {
-    const cursor = storedCursor(call.conversationId);
-    const recorder = sandboxRecorder(call);
-    const run = yield* runBrowserActions(cdp, actions, { cursor, keepScreenshots: true, recorder });
-    yield* settleTitles(cdp, run.steps);
+    const options = {
+      cursor: storedCursor(call.conversationId),
+      recorder: sandboxRecorder(call),
+    };
+
+    const run = yield* runBrowserActions(cdp, actions, options);
+    yield* settleTitles(cdp, run.steps, options);
     const pages = yield* Effect.result(cdp.pages);
     const held = Result.isSuccess(pages) ? pages.success : [];
 

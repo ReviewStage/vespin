@@ -66,7 +66,9 @@ it.layer(Layer.mergeAll(getTestDB(), fakePortProxyKey))("an agent's browser", (i
         Context.add(yield* Effect.context<DatabaseServices>(), SandboxRegistry, sandbox.registry),
       );
 
-      const ensuring = yield* Effect.forkChild(Effect.flip(browser.ensure(REFUSED_SESSION)));
+      const ensuring = yield* Effect.forkChild(
+        Effect.flip(Effect.scoped(browser.connect(REFUSED_SESSION))),
+      );
       yield* TestClock.adjust(Duration.minutes(2));
       const unreached = yield* Fiber.join(ensuring);
 
@@ -90,7 +92,9 @@ it.layer(Layer.mergeAll(getTestDB(), fakePortProxyKey))("an agent's browser", (i
         Context.add(yield* Effect.context<DatabaseServices>(), SandboxRegistry, sandbox.registry),
       );
 
-      const ensuring = yield* Effect.forkChild(Effect.flip(browser.ensure(MARKED_SESSION)));
+      const ensuring = yield* Effect.forkChild(
+        Effect.flip(Effect.scoped(browser.connect(MARKED_SESSION))),
+      );
 
       while (ensuring.pollUnsafe() === undefined) yield* TestClock.adjust(Duration.seconds(2));
       yield* Fiber.join(ensuring);
