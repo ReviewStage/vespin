@@ -1,7 +1,7 @@
 import { RECOMMENDED } from "@repo/features/inbox-list-model";
 import { useLayoutEffect, useRef, useState } from "react";
 import { type HostInstance, StyleSheet, View } from "react-native";
-import { useTextScale } from "./accessibility.js";
+import { useBoldText, useTextScale } from "./accessibility.js";
 import { ASK_ACTS_LAYOUT, askActsLayout } from "./ask-acts-fit-model.js";
 import { NativeRecommendedTag, RECOMMENDED_TAG_LOOK } from "./ask-recommended-tag.js";
 import { NativeText as Text } from "./native-text.js";
@@ -104,7 +104,8 @@ function ButtonsThatFit({ options }: { readonly options: readonly ChipOption[] }
 
 export function ChoiceButtons({ options }: { readonly options: readonly ChipOption[] }) {
   const scale = useTextScale();
+  const bold = useBoldText();
   const labels = options.map(({ label, recommended }) => [label, recommended]);
 
-  return <ButtonsThatFit key={JSON.stringify([scale, labels])} options={options} />;
+  return <ButtonsThatFit key={JSON.stringify([scale, bold, labels])} options={options} />;
 }
