@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import type { DatabaseServices, StoreFailure } from "@repo/database/core/query";
+import type { StoreFailure } from "@repo/database/core/query";
 import { type MemberDatabase, memberDb } from "@repo/database/core/scoped-db";
 import { findUserName } from "@repo/database/models/account-store";
 import { readAccountTimeZone } from "@repo/database/models/account-time-zone";
@@ -117,7 +117,6 @@ import {
   workspacePhotoSetRequestSchema,
   workspaceRenameRequestSchema,
 } from "@repo/features/workspace-wire";
-import { isExperiment, isWorkspaceExperiment, type WorkspaceExperiment } from "@repo/settings";
 import { describeWire } from "@repo/wire/effect";
 import { Effect, Option, Predicate, Redacted, Result, Schema } from "effect";
 import { writeOwnPreferences } from "../accounts/account-preferences.js";
@@ -3385,10 +3384,6 @@ const SETTINGS_REFUSAL = {
   NOT_PERMITTED:
     "Not made: only an owner or admin of the workspace may set its Slack bot's repository, " +
     "or disconnect it.",
-  NOT_REACHABLE:
-    "Not made: the GitHub installation connected to the workspace reaches no repository of " +
-    "that name.",
-  GITHUB_UNANSWERED: "Not made: GitHub could not be reached just now. The call may be made again.",
   TOO_MANY_PINS: `Not made: the member already holds ${REPOSITORY_PIN_BOUNDS.MAX_PINS} pins, the most there may be; unpin one first.`,
   UNAVAILABLE:
     "Not made: Slack, or this deployment's Slack bot, could not be reached just now. The call " +
@@ -3401,10 +3396,6 @@ function settingsRefusalWords(refusal: HostedRefusal): string {
       return SETTINGS_REFUSAL.NO_BOT;
     case HOSTED_API_ERROR.NOT_PERMITTED:
       return SETTINGS_REFUSAL.NOT_PERMITTED;
-    case HOSTED_API_ERROR.REPOSITORY_NOT_REACHABLE:
-      return SETTINGS_REFUSAL.NOT_REACHABLE;
-    case HOSTED_API_ERROR.GITHUB_UNANSWERED:
-      return SETTINGS_REFUSAL.GITHUB_UNANSWERED;
     case HOSTED_API_ERROR.INVALID_REQUEST:
       return SETTINGS_REFUSAL.TOO_MANY_PINS;
     default:
@@ -3771,21 +3762,6 @@ const SEND_FEEDBACK_TOOL = memberMcpTool({
       }
     }),
 });
-
-export const memberExperimentsOn = (
-  userId: string,
-): Effect.Effect<ReadonlySet<WorkspaceExperiment>, StoreFailure, DatabaseServices> =>
-  Effect.map(
-    listWorkspaces(userId),
-    (workspaces) =>
-      new Set(
-        workspaces.flatMap((workspace) =>
-          (workspace.experiments ?? []).flatMap(({ experiment, on }) =>
-            on && isExperiment(experiment) && isWorkspaceExperiment(experiment) ? [experiment] : [],
-          ),
-        ),
-      ),
-  );
 
 export const MEMBER_MCP_TOOLS: readonly MemberMcpTool[] = [
   LIST_WORKSPACES_TOOL,
