@@ -14,7 +14,6 @@ import {
   readManagerChatMessageByKey,
   readRunningTurnCallThread,
 } from "@repo/database/models/manager-chat-messages";
-import { askAddressee } from "@repo/database/models/turn-asker";
 import type { ConversationTarget } from "@repo/database/models/writer";
 import { AGENT_TOOL } from "@repo/features/agent-tools";
 import { AGENT_KIND } from "@repo/features/agent-wire";
@@ -87,6 +86,7 @@ import { causeOfChatAsk } from "./from-message.js";
 import {
   askWords,
   bodyFiles,
+  chatAddressee,
   type EmbedTerms,
   openAskStanding,
   pictureWords,
@@ -622,14 +622,19 @@ export function sentToUser(
       return agentToolRejected(SEND_TO_USER_REFUSAL.ASK_REFUSED(standing));
     }
 
-    const askCause =
-      ask === undefined || askedBefore
-        ? undefined
-        : yield* causeOfChatAsk(manager, { threadTs, fromMessage });
+    const noticed =
+      intent !== undefined && NOTICED_INTENTS.has(intent) && Option.isNone(sentBefore);
 
-    if (askCause !== undefined && Result.isFailure(askCause)) {
-      return agentToolRejected(SEND_TO_USER_REFUSAL.ASK_REFUSED(askCause.failure));
+    const resolved =
+      (ask !== undefined && !askedBefore) || noticed
+        ? yield* causeOfChatAsk(manager, { threadTs, fromMessage })
+        : undefined;
+
+    if (ask !== undefined && resolved !== undefined && Result.isFailure(resolved)) {
+      return agentToolRejected(SEND_TO_USER_REFUSAL.ASK_REFUSED(resolved.failure));
     }
+
+    const cause = resolved === undefined ? undefined : Result.getOrUndefined(resolved);
 
     const post =
       ask === undefined
@@ -638,6 +643,7 @@ export function sentToUser(
             title: title ?? titleOf(text),
             body: text,
             ask,
+            cause,
             ...(to === undefined ? undefined : { to }),
           };
 
@@ -684,8 +690,7 @@ export function sentToUser(
     const attachments = pictures.map((each) => placedAttachment(each, cut.places));
     const words = cut.text;
 
-    const noticeTo =
-      intent !== undefined && NOTICED_INTENTS.has(intent) ? yield* askAddressee(target) : undefined;
+    const noticeTo = noticed ? yield* chatAddressee(poster, cause) : undefined;
 
     const written = yield* writeManagerSaid(manager, { ...said, text: words, attachments });
 
@@ -714,14 +719,7 @@ export function sentToUser(
     };
 
     const posted =
-      asked === undefined
-        ? undefined
-        : yield* postChatAsk(
-            poster,
-            written.id,
-            asked.success,
-            askCause === undefined ? undefined : askCause.success,
-          );
+      asked === undefined ? undefined : yield* postChatAsk(poster, written.id, asked.success);
 
     const inSlack =
       written.threadRoot !== null &&
