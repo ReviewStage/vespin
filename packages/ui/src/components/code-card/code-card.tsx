@@ -60,6 +60,12 @@ export function lineRuns(tokens: CodeLines[number]): ReactNode {
   ));
 }
 
+export function drawnLine(text: string, tokens: CodeLines[number] | undefined): ReactNode {
+  const spelled = tokens?.map((token) => token.text).join("") === text;
+
+  return spelled && tokens !== undefined ? lineRuns(tokens) : text;
+}
+
 function CodeRows({
   text,
   lines,

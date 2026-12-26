@@ -58,7 +58,7 @@ export function fileUrl(
   held: FileText,
   file: {
     readonly path: string;
-    readonly range: { readonly startLine: number; readonly endLine: number } | undefined;
+    readonly range?: { readonly startLine: number; readonly endLine: number } | undefined;
   },
 ): string {
   const page = {

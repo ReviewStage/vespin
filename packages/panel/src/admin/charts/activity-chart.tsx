@@ -9,8 +9,7 @@ import {
   ChartFrame,
   ChartFrameSkeleton,
   ChartTrend,
-  LEGEND,
-  LEGEND_ENTRY,
+  SeriesLegend,
 } from "./chart-frame.js";
 
 const ACTIVITY_TITLE = "Activity by feature per day";
@@ -38,28 +37,7 @@ const ACTIVITY_CHART = {
 
 const FEATURES = Object.values(ACTIVITY_FEATURE);
 
-function LegendEntry({ feature }: { feature: ActivityFeature }): React.JSX.Element {
-  return (
-    <span className={LEGEND_ENTRY}>
-      <span
-        aria-hidden="true"
-        className="inline-block size-2.5 rounded-sm"
-        style={{ backgroundColor: ACTIVITY_CHART[feature].color }}
-      />
-      {ACTIVITY_CHART[feature].label}
-    </span>
-  );
-}
-
-function ActivityLegend(): React.JSX.Element {
-  return (
-    <span className={LEGEND}>
-      {FEATURES.map((feature) => (
-        <LegendEntry key={feature} feature={feature} />
-      ))}
-    </span>
-  );
-}
+const LEGEND_SERIES = FEATURES.map((feature) => ({ key: feature, ...ACTIVITY_CHART[feature] }));
 
 export function activityFeatureLabel(feature: ActivityFeature): string {
   return ACTIVITY_CHART[feature].label;
@@ -89,7 +67,7 @@ export function ActivityChart({
     <ChartFrame
       title={ACTIVITY_TITLE}
       aside={<ChartTrend trend={trend} />}
-      legend={<ActivityLegend />}
+      legend={<SeriesLegend series={LEGEND_SERIES} />}
     >
       <DailyBars
         config={ACTIVITY_CHART}
@@ -111,7 +89,7 @@ export function ActivityChartSkeleton(): React.JSX.Element {
     <ChartFrameSkeleton
       title={ACTIVITY_TITLE}
       aside
-      legend={<ActivityLegend />}
+      legend={<SeriesLegend series={LEGEND_SERIES} />}
       plot={ACTIVITY_PLOT_HEIGHT}
     />
   );

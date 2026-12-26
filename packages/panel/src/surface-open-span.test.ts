@@ -13,13 +13,8 @@ import { KeptPane, PlaceholderScope, Skeleton, SPINNER_MEANS, Spinner } from "@r
 import { act, createElement, Fragment, type ReactNode } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, test, vi } from "vitest";
-import type { PanelSpan } from "./panel-spans.js";
-import {
-  beginSurfaceOpen,
-  endSurfaceOpen,
-  installSurfaceOpenRecorder,
-  noteSurfaceNavigation,
-} from "./surface-open-span.js";
+import { beginSurfaceOpen, endSurfaceOpen, noteSurfaceNavigation } from "./surface-open-span.js";
+import { recordedSpans } from "./testing/recorded-spans.js";
 
 const PRESSED_AT = 1_000_000;
 
@@ -47,8 +42,6 @@ const SCOPED = {
   [SURFACE_KIND.SIDEBAR]: [SURFACE_KIND.SIDEBAR],
 } as const satisfies Record<ScopedSurface, readonly ScopedSurface[]>;
 
-let uninstall: (() => void) | undefined;
-
 let root: Root | undefined;
 
 let clock = PRESSED_AT;
@@ -57,8 +50,6 @@ afterEach(() => {
   act(() => root?.unmount());
   root = undefined;
   vi.useRealTimers();
-  uninstall?.();
-  uninstall = undefined;
   window.document.body.replaceChildren();
   vi.restoreAllMocks();
 });
@@ -74,6 +65,11 @@ function opened(kind: typeof SURFACE_KIND.TASK | typeof SURFACE_KIND.COMMENTS) {
     },
     "task-a",
   );
+}
+
+function clockAtPress(): void {
+  vi.spyOn(Date, "now").mockReturnValue(PRESSED_AT);
+  vi.spyOn(performance, "now").mockReturnValue(PRESSED_AT + 500);
 }
 
 function placeholderOf(drawn: Draws): ReactNode {
@@ -213,13 +209,7 @@ test.each([
   placeholder: SurfacePlaceholder;
 }[])("$name", (row) => {
   const { surface, drawn, before, during, placeholder } = row;
-  const spans: PanelSpan[] = [];
-  uninstall = installSurfaceOpenRecorder((span) => spans.push(span), SURFACE_PLATFORM.WEB);
-  vi.spyOn(globalThis, "requestAnimationFrame").mockImplementation((frame) => {
-    frame(performance.now());
-
-    return 0;
-  });
+  const spans = recordedSpans(SURFACE_PLATFORM.WEB);
   const now = vi.spyOn(performance, "now");
 
   const tick = (by = 1_000) => {
@@ -250,15 +240,8 @@ test.each([
 });
 
 test("one press that opens a task's page and its comments together times both from the press", () => {
-  const spans: PanelSpan[] = [];
-  uninstall = installSurfaceOpenRecorder((span) => spans.push(span), SURFACE_PLATFORM.WEB);
-  vi.spyOn(globalThis, "requestAnimationFrame").mockImplementation((frame) => {
-    frame(performance.now());
-
-    return 0;
-  });
-  vi.spyOn(Date, "now").mockReturnValue(PRESSED_AT);
-  vi.spyOn(performance, "now").mockReturnValue(PRESSED_AT + 500);
+  const spans = recordedSpans(SURFACE_PLATFORM.WEB);
+  clockAtPress();
   const row = window.document.createElement("div");
   row.className = "ui-list-row-main";
   window.document.body.append(row);
@@ -328,16 +311,9 @@ test.each([
   ],
   ["a key that moves nothing leaves the open timed from its start", INPUT.KEY, false, true, false],
 ] as const)("%s", (_, input, hrefChanged, withinHandling, led) => {
-  const spans: PanelSpan[] = [];
   vi.useFakeTimers({ toFake: ["setTimeout"] });
-  uninstall = installSurfaceOpenRecorder((span) => spans.push(span), SURFACE_PLATFORM.WEB);
-  vi.spyOn(globalThis, "requestAnimationFrame").mockImplementation((frame) => {
-    frame(performance.now());
-
-    return 0;
-  });
-  vi.spyOn(Date, "now").mockReturnValue(PRESSED_AT);
-  vi.spyOn(performance, "now").mockReturnValue(PRESSED_AT + 500);
+  const spans = recordedSpans(SURFACE_PLATFORM.WEB);
+  clockAtPress();
   pressed(input, PRESSED_AT);
 
   if (!withinHandling) vi.runAllTimers();
@@ -350,16 +326,9 @@ test.each([
 });
 
 test("a move with no input of its own retires the lead an earlier move took", () => {
-  const spans: PanelSpan[] = [];
   vi.useFakeTimers({ toFake: ["setTimeout"] });
-  uninstall = installSurfaceOpenRecorder((span) => spans.push(span), SURFACE_PLATFORM.WEB);
-  vi.spyOn(globalThis, "requestAnimationFrame").mockImplementation((frame) => {
-    frame(performance.now());
-
-    return 0;
-  });
-  vi.spyOn(Date, "now").mockReturnValue(PRESSED_AT);
-  vi.spyOn(performance, "now").mockReturnValue(PRESSED_AT + 500);
+  const spans = recordedSpans(SURFACE_PLATFORM.WEB);
+  clockAtPress();
   pressed(INPUT.KEY, PRESSED_AT);
   noteSurfaceNavigation({ hrefChanged: true });
   vi.runAllTimers();
@@ -372,16 +341,9 @@ test("a move with no input of its own retires the lead an earlier move took", ()
 });
 
 test("a key whose handling moves the panel and is redirected times the open from the key", () => {
-  const spans: PanelSpan[] = [];
   vi.useFakeTimers({ toFake: ["setTimeout"] });
-  uninstall = installSurfaceOpenRecorder((span) => spans.push(span), SURFACE_PLATFORM.WEB);
-  vi.spyOn(globalThis, "requestAnimationFrame").mockImplementation((frame) => {
-    frame(performance.now());
-
-    return 0;
-  });
-  vi.spyOn(Date, "now").mockReturnValue(PRESSED_AT);
-  vi.spyOn(performance, "now").mockReturnValue(PRESSED_AT + 500);
+  const spans = recordedSpans(SURFACE_PLATFORM.WEB);
+  clockAtPress();
   pressed(INPUT.KEY, PRESSED_AT);
   noteSurfaceNavigation({ hrefChanged: true });
   noteSurfaceNavigation({ hrefChanged: true });

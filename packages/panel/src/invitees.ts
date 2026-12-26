@@ -15,6 +15,7 @@ import {
   type RepeatedChipIds,
 } from "@repo/ui";
 import { useMutation } from "@tanstack/react-query";
+import { Array as Arr } from "effect";
 import { useState } from "react";
 import { actMutation } from "./act-mutations.js";
 import { selectAccount, useAppStateSlice } from "./use-app-state.js";
@@ -32,17 +33,8 @@ export const WORKSPACE_INVITE_REFUSAL_WORDS = {
 
 export function chunkInviteEmails(
   emails: readonly string[],
-  size: number = INVITATION_BATCH_MAX,
-): readonly [string, ...string[]][] {
-  const chunks: [string, ...string[]][] = [];
-
-  for (let index = 0; index < emails.length; index += size) {
-    const [first, ...rest] = emails.slice(index, index + size);
-
-    if (first !== undefined) chunks.push([first, ...rest]);
-  }
-
-  return chunks;
+): readonly Arr.NonEmptyReadonlyArray<string>[] {
+  return Arr.chunksOf(emails, INVITATION_BATCH_MAX);
 }
 
 export function workspaceInviteBatchRefusalWords(

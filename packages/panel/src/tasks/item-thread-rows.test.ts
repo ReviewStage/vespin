@@ -30,6 +30,7 @@ import {
   withQueryClient,
   writeAppState,
 } from "../testing/copy-feedback.js";
+import { messageRow } from "../testing/manager-threads.js";
 import { type ItemThreadRows, itemThreadDrawn, useItemThreadRows } from "./item-thread-rows.js";
 
 type Message = PoolKindRows[typeof POOL_KIND.MESSAGE];
@@ -49,41 +50,13 @@ const ITEM: InboxItem = {
 
 function message(id: string, seq: number, fields: Partial<Message> = {}): Message {
   return {
-    id,
+    ...messageRow(id, seq),
     itemId: ITEM.id,
     agentId: ITEM.agentId,
     chatId: null,
-    seq,
     clientKey: null,
-    author: INBOX_MESSAGE_AUTHOR.AGENT,
-    userId: null,
     name: null,
-    text: `message ${id}`,
-    ask: null,
-    answers: null,
-    addresseeId: null,
-    addresseeName: null,
-    attachments: [],
-    threadRoot: null,
-    broadcast: false,
-    turnId: null,
-    lineId: null,
-    growing: false,
     createdAt: 1_000 + seq,
-    editedAt: null,
-    reactionKinds: [],
-    reactionCounts: [],
-    reactionsReacted: [],
-    reactionEmoji: [],
-    reactorKinds: [],
-    reactorNames: [],
-    reactorUserIds: [],
-    pinnedAt: null,
-    pinnedByName: null,
-    thread: null,
-    slackMirrored: false,
-    files: [],
-    topLevel: true,
     ...fields,
   };
 }

@@ -2,7 +2,7 @@ import type { CodeLines } from "@repo/features/tasks-view";
 import { Fragment, type KeyboardEvent, type ReactNode, useLayoutEffect, useRef } from "react";
 import { isComposingKey } from "../../composing-key.js";
 import { cssCustomProperties } from "../../css.js";
-import { lineRuns } from "./code-card.js";
+import { drawnLine } from "./code-card.js";
 
 const WELL =
   "ui-code-editor grid min-w-0 rounded-control border border-border-strong bg-field transition-[border-color,background-color] duration-(--ui-duration-hover) ease-plain focus-within:bg-field-focus data-[changed=true]:border-accent-fill";
@@ -38,12 +38,6 @@ function savingKey(event: KeyboardEvent): boolean {
   const saves = isS || event.key === "Enter";
 
   return saves && (event.metaKey || event.ctrlKey) && !event.altKey && !event.shiftKey;
-}
-
-function drawnLine(text: string, tokens: CodeLines[number] | undefined): ReactNode {
-  const spelled = tokens?.map((token) => token.text).join("") === text;
-
-  return spelled && tokens !== undefined ? lineRuns(tokens) : text;
 }
 
 function shownLines(code: string, lines: CodeLines | undefined): ReactNode {

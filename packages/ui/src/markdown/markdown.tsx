@@ -72,7 +72,7 @@ let nextStepSerial = 0;
 
 const keyedSteps = new WeakMap<object, MarkdownStep>();
 
-function serialOf(value: WeakKey): number {
+export function serialOf(value: WeakKey): number {
   const held = stepSerials.get(value);
 
   if (held !== undefined) return held;

@@ -15,13 +15,8 @@ import {
   AccountsTable,
   AccountsTableSkeleton,
 } from "../accounts-table/accounts-table.js";
-import { adminMetricsQuery, useAdminRead, useAdminSignOut } from "../admin-queries.js";
-import {
-  type AdminRosterChoice,
-  type AdminScreenShell,
-  type AdminWindowChoice,
-  adminReadView,
-} from "../admin-read-view.js";
+import { adminMetricsQuery, useAdminRead } from "../admin-queries.js";
+import type { AdminRosterChoice, AdminScreenShell, AdminWindowChoice } from "../admin-read-view.js";
 import { ActivityChart, ActivityChartSkeleton } from "../charts/activity-chart.js";
 import { CHART_PAIR_WIDE, TrendMove } from "../charts/chart-frame.js";
 import { RetentionGrid, RetentionGridSkeleton } from "../charts/retention-grid.js";
@@ -35,6 +30,7 @@ import {
 } from "../charts/share-bars.js";
 import { SignupsChart, SignupsChartSkeleton } from "../charts/signups-chart.js";
 import { AdminSection, STAT_LAYOUT, StatCards, type StatSpec } from "../charts/stat-card.js";
+import { AdminReadPage } from "../chrome/admin-read-page.js";
 import { AdminViewOptions, windowWords } from "../chrome/controls.js";
 import {
   ActivityNote,
@@ -43,8 +39,6 @@ import {
   retiredTitle,
   TopAccountsNote,
 } from "../chrome/notes.js";
-import { AdminPage } from "../chrome/page-header.js";
-import { PageSkeleton } from "../chrome/page-skeleton.js";
 import { windowedReadQuery } from "../routing.js";
 
 const METRICS_ERROR = readFailedWords("the overview");
@@ -268,9 +262,6 @@ export function DashboardScreen({
     adminMetricsQuery(reads, windowedReadQuery(hideAdmins, windowDays)),
   );
 
-  const withdraw = useAdminSignOut(onSignOut);
-  const signOut = () => withdraw.mutate();
-
   const controls = (
     <>
       <AdminViewOptions
@@ -282,35 +273,25 @@ export function DashboardScreen({
     </>
   );
 
-  const sections = {
-    windowDays,
-    onOpenAccount,
-    onOpenDay,
-  };
-
-  return adminReadView({
-    read,
-    gate,
-    email: account?.email,
-    onSignOut: signOut,
-    failure: METRICS_ERROR,
-    loading: () =>
-      frame(
-        <PageSkeleton title={OVERVIEW_TITLE} note={windowWords(windowDays)} controls={controls}>
-          <DashboardSections metrics={undefined} {...sections} />
-        </PageSkeleton>,
-      ),
-    failed: (error) =>
-      frame(
-        <AdminPage title={OVERVIEW_TITLE} note={windowWords(windowDays)} controls={controls}>
-          {error}
-        </AdminPage>,
-      ),
-    ready: (metrics, refreshed) =>
-      frame(
-        <AdminPage title={OVERVIEW_TITLE} note={windowWords(windowDays)} controls={controls}>
-          {refreshed(<DashboardSections metrics={metrics} {...sections} />)}
-        </AdminPage>,
-      ),
-  });
+  return (
+    <AdminReadPage
+      read={read}
+      gate={gate}
+      failure={METRICS_ERROR}
+      title={OVERVIEW_TITLE}
+      note={windowWords(windowDays)}
+      controls={controls}
+      account={account}
+      onSignOut={onSignOut}
+      frame={frame}
+      sections={(metrics) => (
+        <DashboardSections
+          metrics={metrics}
+          windowDays={windowDays}
+          onOpenAccount={onOpenAccount}
+          onOpenDay={onOpenDay}
+        />
+      )}
+    />
+  );
 }

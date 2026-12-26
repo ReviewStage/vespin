@@ -1031,6 +1031,30 @@ export function AttachmentViewer({
     walk(event.key === "ArrowLeft" ? -1 : 1);
   };
 
+  const commentButtons = (
+    <>
+      <HeaderButton
+        label={VIEWER_LABEL.COMMENT}
+        pressed={commenting}
+        onClick={toggleCommenting}
+        icon={<MessageSquarePlusIcon aria-hidden="true" />}
+      />
+      <HeaderButton
+        label={unreadLabel(
+          commentsOpen ? VIEWER_LABEL.HIDE_COMMENTS : VIEWER_LABEL.SHOW_COMMENTS,
+          unreadThreads,
+        )}
+        expanded={commentsOpen}
+        onClick={toggleComments}
+        icon={
+          <CornerCount count={unreadThreads}>
+            <MessageSquareTextIcon aria-hidden="true" />
+          </CornerCount>
+        }
+      />
+    </>
+  );
+
   return (
     <Dialog
       open
@@ -1090,31 +1114,7 @@ export function AttachmentViewer({
                         <OneLine>{file.name}</OneLine>
                       </Text>
                       <span className="flex min-w-0 max-w-full">
-                        {mediaComments === undefined ? null : (
-                          <>
-                            <HeaderButton
-                              label={VIEWER_LABEL.COMMENT}
-                              pressed={commenting}
-                              onClick={toggleCommenting}
-                              icon={<MessageSquarePlusIcon aria-hidden="true" />}
-                            />
-                            <HeaderButton
-                              label={unreadLabel(
-                                commentsOpen
-                                  ? VIEWER_LABEL.HIDE_COMMENTS
-                                  : VIEWER_LABEL.SHOW_COMMENTS,
-                                unreadThreads,
-                              )}
-                              expanded={commentsOpen}
-                              onClick={toggleComments}
-                              icon={
-                                <CornerCount count={unreadThreads}>
-                                  <MessageSquareTextIcon aria-hidden="true" />
-                                </CornerCount>
-                              }
-                            />
-                          </>
-                        )}
+                        {mediaComments === undefined ? null : commentButtons}
                         {held ? (
                           <span className={`m-0 ${SIZE_CLASS}`}>{sizeLabel(base64)}</span>
                         ) : null}
@@ -1213,25 +1213,7 @@ export function AttachmentViewer({
                           fileName={file.name}
                         />
                       ) : null}
-                      <HeaderButton
-                        label={VIEWER_LABEL.COMMENT}
-                        pressed={commenting}
-                        onClick={toggleCommenting}
-                        icon={<MessageSquarePlusIcon aria-hidden="true" />}
-                      />
-                      <HeaderButton
-                        label={unreadLabel(
-                          commentsOpen ? VIEWER_LABEL.HIDE_COMMENTS : VIEWER_LABEL.SHOW_COMMENTS,
-                          unreadThreads,
-                        )}
-                        expanded={commentsOpen}
-                        onClick={toggleComments}
-                        icon={
-                          <CornerCount count={unreadThreads}>
-                            <MessageSquareTextIcon aria-hidden="true" />
-                          </CornerCount>
-                        }
-                      />
+                      {commentButtons}
                       <PlaceMore
                         thing={VIEWER_THING}
                         shown

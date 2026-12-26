@@ -1,3 +1,4 @@
+import { activeStepIndex } from "@repo/features/recording-marks";
 import {
   PAIRED_STEP_CELL_KIND,
   type PairedRecordingStep,
@@ -54,19 +55,6 @@ function finiteDuration(video: HTMLVideoElement | null): number {
   if (video === null || !Number.isFinite(video.duration) || video.duration < 0) return 0;
 
   return video.duration;
-}
-
-function activePairedStepIndex(
-  steps: readonly PairedRecordingStep[],
-  currentTimeMs: number,
-): number {
-  let active = -1;
-
-  for (const step of steps) {
-    if (step.timeMs <= currentTimeMs) active = step.index;
-  }
-
-  return active;
 }
 
 function sideHeading(prefix: string, detail: string): string {
@@ -167,7 +155,7 @@ export function BeforeAfterPlayer({
   );
 
   const currentTimeMs = at * MS_PER_SECOND;
-  const activeStep = activePairedStepIndex(paired.steps, currentTimeMs);
+  const activeStep = activeStepIndex(paired.steps, currentTimeMs);
 
   const syncDuration = () => {
     const next = Math.max(finiteDuration(beforeRef.current), finiteDuration(afterRef.current));
@@ -301,6 +289,16 @@ export function BeforeAfterPlayer({
   const beforeHeading = sideHeading(BEFORE_AFTER_LABEL.BEFORE, beforeLabel);
   const afterHeading = sideHeading(BEFORE_AFTER_LABEL.AFTER, afterLabel);
 
+  const sides = [
+    {
+      side: RECORDING_COMPARISON_SIDE.BEFORE,
+      ref: beforeRef,
+      url: beforeUrl,
+      heading: beforeHeading,
+    },
+    { side: RECORDING_COMPARISON_SIDE.AFTER, ref: afterRef, url: afterUrl, heading: afterHeading },
+  ];
+
   const inner = (
     // biome-ignore lint/a11y/useSemanticElements: a comparison player holds two synced videos, a scrubber, and a step table, not a form fieldset.
     <div
@@ -310,56 +308,40 @@ export function BeforeAfterPlayer({
     >
       <ReplayPrivate>
         <div className="grid flex-none grid-cols-2 divide-x divide-border border-b border-border bg-surface">
-          <div className="flex min-w-0 items-center px-list-inset py-ui-6">
-            <Text as={TEXT_ELEMENT.SPAN} variant={TEXT_VARIANT.GROUP}>
-              {beforeHeading}
-            </Text>
-          </div>
-          <div className="flex min-w-0 items-center px-list-inset py-ui-6">
-            <Text as={TEXT_ELEMENT.SPAN} variant={TEXT_VARIANT.GROUP}>
-              {afterHeading}
-            </Text>
-          </div>
+          {sides.map(({ side, heading }) => (
+            <div key={side} className="flex min-w-0 items-center px-list-inset py-ui-6">
+              <Text as={TEXT_ELEMENT.SPAN} variant={TEXT_VARIANT.GROUP}>
+                {heading}
+              </Text>
+            </div>
+          ))}
         </div>
       </ReplayPrivate>
 
       <div className="grid min-h-0 flex-auto grid-cols-2 divide-x divide-border bg-surface">
-        <div className="grid grid-cols-1 place-items-center overflow-hidden bg-surface">
-          <video
-            ref={beforeRef}
-            className={`block h-auto w-full cursor-press object-contain ${viewer ? "max-h-full" : "max-h-video-player"}`}
-            src={beforeUrl}
-            aria-label={`${beforeHeading}: ${label}`}
-            autoPlay={starts}
-            muted
-            playsInline
-            preload={viewer ? "auto" : "metadata"}
-            onClick={togglePlay}
-            onPlay={() => setPlaying(true)}
-            onLoadedMetadata={syncDuration}
-            onDurationChange={syncDuration}
-            onTimeUpdate={readPlayhead}
-            onEnded={readPlayhead}
-          />
-        </div>
-        <div className="grid grid-cols-1 place-items-center overflow-hidden bg-surface">
-          <video
-            ref={afterRef}
-            className={`block h-auto w-full cursor-press object-contain ${viewer ? "max-h-full" : "max-h-video-player"}`}
-            src={afterUrl}
-            aria-label={`${afterHeading}: ${label}`}
-            autoPlay={starts}
-            muted
-            playsInline
-            preload={viewer ? "auto" : "metadata"}
-            onClick={togglePlay}
-            onPlay={() => setPlaying(true)}
-            onLoadedMetadata={syncDuration}
-            onDurationChange={syncDuration}
-            onTimeUpdate={readPlayhead}
-            onEnded={readPlayhead}
-          />
-        </div>
+        {sides.map(({ side, ref, url, heading }) => (
+          <div
+            key={side}
+            className="grid grid-cols-1 place-items-center overflow-hidden bg-surface"
+          >
+            <video
+              ref={ref}
+              className={`block h-auto w-full cursor-press object-contain ${viewer ? "max-h-full" : "max-h-video-player"}`}
+              src={url}
+              aria-label={`${heading}: ${label}`}
+              autoPlay={starts}
+              muted
+              playsInline
+              preload={viewer ? "auto" : "metadata"}
+              onClick={togglePlay}
+              onPlay={() => setPlaying(true)}
+              onLoadedMetadata={syncDuration}
+              onDurationChange={syncDuration}
+              onTimeUpdate={readPlayhead}
+              onEnded={readPlayhead}
+            />
+          </div>
+        ))}
       </div>
 
       <div className="ui-before-after-bar flex flex-none items-center gap-tight-gap border-t border-border bg-surface px-row-inset py-ui-6">
