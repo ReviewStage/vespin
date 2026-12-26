@@ -40,6 +40,11 @@ export const workspaceSlackBotOperations = [
         description: "Show the workspace's Slack bot: its team and your notifications",
         flagByInput: {},
       },
+      memberTool: {
+        name: "read_slack_bot",
+        description:
+          "Read the workspace's own Slack bot as its Settings show it: whether this deployment holds the bot (configured), the Slack team it is connected to (absent while it is not), whether it writes the member the threads that wait on them (notifications). update_slack_bot sets them.",
+      },
     },
   }),
   query({
@@ -87,6 +92,11 @@ export const workspaceSlackBotOperations = [
           "Disconnect the workspace's Slack bot; it stays installed in Slack until its admins remove it",
         flagByInput: {},
       },
+      memberTool: {
+        name: "disconnect_slack_bot",
+        description:
+          "Disconnect the workspace's own Slack bot, as its Disconnect in Settings does: the bot starts no agent from Slack and writes no member of the workspace from then on, and every member's Slack id it kept is forgotten, though the bot stays installed in the Slack team until its admins remove it there. Connecting it again is done in the app. Only an owner or an admin of the workspace may; disconnecting one not connected changes nothing. Disconnect it only when the member asks for it.",
+      },
     },
   }),
   mutation({
@@ -109,6 +119,11 @@ export const workspaceSlackBotOperations = [
             description: "Whether the bot writes you, in Slack, the threads that wait on you",
           },
         },
+      },
+      memberTool: {
+        name: "update_slack_bot",
+        description:
+          "Set the member's own notifications from the workspace's own Slack bot, as its Settings do. An agent started from Slack works in the repository its message names, else the member's last one. Connecting and disconnecting the bot is not done here, and the bot is added to a channel from Slack with /invite. A refusal changes nothing unless it says the change is not confirmed.",
       },
     },
   }),

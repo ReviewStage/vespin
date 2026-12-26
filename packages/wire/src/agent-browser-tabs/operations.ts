@@ -66,6 +66,11 @@ export const agentBrowserTabOperations = [
           id: CLI_INPUT.AGENT,
         },
       },
+      memberTool: {
+        name: "list_agent_browser_tabs",
+        description:
+          "List the tabs open in the cloud browser of a coding agent the member can see, by its id, the oldest first, as the agent's Browser tab lists them: each by its id, address, and title, who opened it, the agent or a member, and who drives it, the agent, you (the member), or another member, with when that member's takeover lapses.",
+      },
     },
   }),
   mutation({
@@ -88,6 +93,11 @@ export const agentBrowserTabOperations = [
           "params.id": CLI_INPUT.AGENT,
           "body.address": { name: "address", description: "The http or https address to open" },
         },
+      },
+      memberTool: {
+        name: "open_agent_browser_tab",
+        description:
+          "Open a tab at an http or https address in the cloud browser of a coding agent the member can see and controls, by its id, as the member's Browser tab opens one, such as a sign-in page the member should finish for the agent; a stopped sandbox is resumed for it. The tab is taken over for the member at once, so the agent does not act on it until it is handed back with hand_back_agent_browser_tab. A takeover stands for 60 seconds past the member's last take, which take_over_agent_browser_tab moves on when called again, and the tab goes back to the agent once it lapses.",
       },
     },
   }),
@@ -122,6 +132,11 @@ export const agentBrowserTabOperations = [
           tab: { name: "tab", description: "The tab's id, as `vespin agent tabs <id>` lists it" },
         },
       },
+      memberTool: {
+        name: "take_over_agent_browser_tab",
+        description:
+          "Take over a tab in the cloud browser of a coding agent the member controls, by the agent's id and the tab's, as the member's Browser tab's Take over does, so the agent does not act on it, or move the member's own takeover on. A takeover stands for 60 seconds past the member's last take, which take_over_agent_browser_tab moves on when called again, and the tab goes back to the agent once it lapses. A tab another member drives is left to them and answered with them as its driver.",
+      },
     },
   }),
   mutation({
@@ -141,6 +156,11 @@ export const agentBrowserTabOperations = [
           id: CLI_INPUT.AGENT,
           tab: { name: "tab", description: "The tab's id, as `vespin agent tabs <id>` lists it" },
         },
+      },
+      memberTool: {
+        name: "hand_back_agent_browser_tab",
+        description:
+          "Hand a tab the member drives in a coding agent's cloud browser back to the agent, by the agent's id and the tab's, as the member's Browser tab's Hand back does, so the agent may act on it again. A tab the member does not drive is left as it stands.",
       },
     },
   }),

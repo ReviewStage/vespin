@@ -269,6 +269,9 @@
       ],
       "changedInputs": [
         "title"
+      ],
+      "changedRequired": [
+        "title"
       ]
     },
     "list_workspace_members": {
@@ -337,6 +340,9 @@
         "text",
         "replaces",
         "pinned"
+      ],
+      "changedRequired": [
+        "replaces"
       ]
     },
     "search_memory": {
@@ -346,7 +352,12 @@
       "generatedInputs": [
         "workspaceId"
       ],
-      "changedInputs": []
+      "changedInputs": [
+        "query"
+      ],
+      "changedRequired": [
+        "query"
+      ]
     },
     "list_memories": {
       "operation": "account.memories",
@@ -558,6 +569,11 @@
         "model",
         "effort",
         "privateTo"
+      ],
+      "changedRequired": [
+        "name",
+        "model",
+        "effort"
       ]
     }
   },

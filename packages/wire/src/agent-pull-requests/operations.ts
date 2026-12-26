@@ -78,6 +78,11 @@ export const agentPullRequestOperations = [
           },
         },
       },
+      memberTool: {
+        name: "agent_pull_request_action",
+        description:
+          "Make one change to a pull request of the repository of a coding agent the member can see, by the agent's id and the pull request's number, in whichever of the member's workspaces it stands, as the agent's Pull request tab makes it: on GitHub as the member, on their own GitHub sign-in, so GitHub allows what their own account may and nothing more. Name the change by its action (ready-for-review, convert-to-draft, merge, enable-auto-merge, disable-auto-merge, dequeue, close, reopen, edit-title, edit-description, submit-review, request-review, remove-review-request, add-label, remove-label, reply-to-thread, resolve-thread, unresolve-thread, comment, add-reaction, remove-reaction, add-review-comment, discard-review, edit-review-comment, delete-review-comment, mark-file-viewed, unmark-file-viewed, tick-task) with the fields that action takes. A merge and turning auto-merge on name the head commit you saw, as headSha, which read_agent_changes answers, so GitHub refuses one against a head pushed since; an edit of the description names the words it began from, as expectedBody, and writes nothing where GitHub's changed since; a review thread, a comment, and what a reaction is on are named by GitHub's own node ids.",
+      },
     },
   }),
   query({

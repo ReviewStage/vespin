@@ -42,6 +42,11 @@ export const agentEnvironmentOperations = [
           id: CLI_INPUT.MANAGER,
         },
       },
+      memberTool: {
+        name: "list_manager_environment_variables",
+        description:
+          "List the environment variables of a Manager the member can open, which it and its agents are handed: each by its name with when it was last set, in epoch milliseconds. A value is never shown here. Its Settings in the app set and delete them.",
+      },
     },
   }),
   mutation({

@@ -28,6 +28,11 @@ export const repositoryPinOperations = [
         description: "List the repositories you pinned in your sidebar, newest first",
         flagByInput: {},
       },
+      memberTool: {
+        name: "list_repository_pins",
+        description:
+          "List the repositories the member pinned in their sidebar, which groups their tasks by repository, newest pinned first: each as owner/name with when it was pinned, in milliseconds since the epoch. The pins are the member's own, in every workspace.",
+      },
     },
   }),
   mutation({
@@ -47,6 +52,11 @@ export const repositoryPinOperations = [
         flagByInput: {
           repository: { name: "repository", description: "The repository, as owner/name" },
         },
+      },
+      memberTool: {
+        name: "pin_repository",
+        description:
+          "Pin a repository in the member's sidebar, or unpin it, as their sidebar's Pin does: a pin names the repository alone and asks GitHub nothing, and pinning one already pinned, or unpinning one that is not, changes nothing. At most 50 stand at once.",
       },
     },
   }),

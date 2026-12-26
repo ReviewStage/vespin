@@ -61,6 +61,11 @@ export const workspaceSandboxSetupOperations = [
           "Print the workspace's cloud sandbox install script, each repository's setup script, and its run actions",
         flagByInput: {},
       },
+      memberTool: {
+        name: "read_sandbox_setup",
+        description:
+          "Read the cloud sandbox setup of a workspace the member belongs to, as its Settings › Cloud environment shows it: its install script, which runs once in each build of a repository's base snapshot; each repository's setup script, which runs once in each new agent sandbox of it after its checkout, each script with when it was last saved in epoch milliseconds and how it last ran where it has; and each repository's run actions, the commands a member runs in one of its agents' sandboxes from the Run menu, each with its id, label, command, icon, and whether it is the default.",
+      },
     },
   }),
   mutation({
@@ -105,6 +110,11 @@ export const workspaceSandboxSetupOperations = [
             description: "The whole script, from a file or - for stdin; an empty one removes it",
           },
         },
+      },
+      memberTool: {
+        name: "edit_sandbox_setup",
+        description:
+          "Save one script of the cloud sandbox setup of a workspace the member is an owner or an admin of, as its Settings › Cloud environment would: the target names which, the workspace's install script or a repository's setup script, under any casing of its name. The script given replaces the one that stood whole, so read it first with read_sandbox_setup to change part of it; an empty script removes it. Sandboxes already running keep the script they ran.",
       },
     },
   }),
@@ -162,6 +172,11 @@ export const workspaceSandboxSetupOperations = [
               "Make it the default, which the Run button runs; --no-default makes it no longer the default",
           },
         },
+      },
+      memberTool: {
+        name: "edit_run_action",
+        description:
+          "Add, change, move, or remove one run action of a repository in a workspace the member is an owner or an admin of, as its Settings › Cloud environment would. A run action is a command a member runs in one of the repository's cloud agents' sandboxes, from the Run menu over the agent's tabs, each only when pressed. With no actionId an action is added with its label and command; with one, that action changes in only what is given, or is removed. The service edits the list as it stands, so an edit never undoes another made meanwhile, and an action keeps its id as it changes. Agents already running list the actions afresh.",
       },
     },
   }),

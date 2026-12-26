@@ -82,6 +82,11 @@ export const automationOperations = [
           },
         },
       },
+      memberTool: {
+        name: "list_automations",
+        description:
+          "List the automations of a workspace the member belongs to that the member may read, newest first: each with its id, name, whether it is on, its trigger, the start of its prompt, the model and effort its runs take, its repositories, where its runs land, its scope, when it is next due, its newest run, and whether the member made it (madeByYourDeveloper). Name an automationId to read that one whole, in whichever of the member's workspaces it stands, its prompt in full and its newest runs, each with why it was skipped or failed and the agent it started. An automation fires on a schedule, a GitHub event, a webhook, or a Sentry event, and starts an agent on its prompt, as its creator.",
+      },
     },
   }),
   mutation({
@@ -122,6 +127,11 @@ export const automationOperations = [
           },
           scope: { name: "scope", description: "Yours alone (personal) or the workspace's" },
         },
+      },
+      memberTool: {
+        name: "save_automation",
+        description:
+          "Make or change an automation, as the member's own automations page would. Leave automationId out to make one in a workspace the member belongs to: each time its trigger fires, Vespin starts an agent on its prompt, in its repositories or in none, on the member's keys and connections, on a task of its own with no one watching, or hands the run to the one agent named. It is on as it is made, runs as the member, and the desktop shows it as one they made. Making one takes its workspace, name, prompt, trigger, scope, and archiveSuccessful, and its repositories, model, effort, and the machine its runs start on (runsOn): none is taken from the member's defaults; list_models answers the models and efforts, and list_machines the machines. With agentId, repositories, model, effort, and runsOn may be left out, since each run goes to that agent as it stands, on its own model and machine; repositories then default to its repository. Give automationId, as list_automations answered it, to change that automation in whichever of the member's workspaces it stands: what you leave out stands, null clears agentId, and a trigger or list given replaces the one standing whole. A personal automation is its creator's alone to change, and a workspace's its creator's, owners', and admins'; enabled alone, which pauses or resumes it, is open to more of the workspace. One fired by Sentry needs Vespin's Sentry integration installed on the workspace first. A webhook trigger is made only on the automations page in Vespin, which shows its secret once, so no answer here carries one. Make or change one when the member asks for it, and read list_automations first so you make none they already have. The answer's created says whether it made one.",
       },
     },
   }),
@@ -201,6 +211,11 @@ export const automationOperations = [
           id: CLI_INPUT.AUTOMATION,
         },
       },
+      memberTool: {
+        name: "delete_automation",
+        description:
+          "Delete an automation the member may delete, with its history of runs, by its id as list_automations answered it, in whichever of the member's workspaces it stands, as its Delete on the automations page would; the agents its runs started stay. A personal automation is its creator's alone, and a workspace's its creator's, owners', and admins'. Delete one only when the member asks for it, and pause one with save_automation's enabled false where they only want it to stop.",
+      },
     },
   }),
   mutation({
@@ -230,6 +245,11 @@ export const automationOperations = [
         flagByInput: {
           "params.id": CLI_INPUT.AUTOMATION,
         },
+      },
+      memberTool: {
+        name: "run_automation",
+        description:
+          "Run an automation the member may run now, by its id as list_automations answered it, in whichever of the member's workspaces it stands, as its Run now on the automations page would: one run, whatever its trigger, starting its agent on its prompt as its creator, as a scheduled run would, or handing it to the one agent it names. A personal automation is its creator's to run, and a workspace's every member's. Run one when the member asks for it, such as to try an automation just made.",
       },
     },
   }),

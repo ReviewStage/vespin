@@ -13,6 +13,8 @@ export { defineOperations, type OperationTable } from "./define-operations.js";
 
 export { exactBodyInput, exactInput } from "./exact-input.js";
 
+export { type ToolDefinition, UnknownTool } from "./exposed-tools.js";
+
 export { isNavigable, type Navigable, navigable } from "./navigable.js";
 
 export {
@@ -29,12 +31,7 @@ export {
   UNDECLARED_OUTPUT,
 } from "./operation.js";
 
-export {
-  type AgentToolDefinition,
-  agentToolDispatcher,
-  toAgentTools,
-  UnknownAgentTool,
-} from "./to-agent-tools.js";
+export { agentToolDispatcher, toAgentTools } from "./to-agent-tools.js";
 
 export {
   CLI_OUTPUT,
@@ -52,3 +49,5 @@ export {
   toContract,
   toProcedure,
 } from "./to-contract.js";
+
+export { memberToolDispatcher, toMemberTools } from "./to-member-tools.js";

@@ -78,6 +78,11 @@ export const integrationOperations = [
         description: "List your integrations' accounts, each by its connection name",
         flagByInput: {},
       },
+      memberTool: {
+        name: "list_integrations",
+        description:
+          "List the member's own integrations, as Settings › Integrations shows them: where each provider stands for them (connected, pending, expired, disconnected, or unavailable on this deployment), every account they hold, each by its connection name, its provider, its label, and where it stands, the providers they may add another account at, and any sign-in that ended without a grant, and why. A sign-in under way is settled first.",
+      },
     },
   }),
   mutation({
@@ -123,6 +128,11 @@ export const integrationOperations = [
           },
         },
       },
+      memberTool: {
+        name: "connect_integration",
+        description:
+          "Begin connecting one of the member's integrations, as their Connect in Settings › Integrations does, and answer the link they open in their own browser to sign in to the provider: nothing is connected until they finish it there, so hand them the link, and read where it stands afterwards with list_integrations.",
+      },
     },
   }),
   call({
@@ -142,6 +152,11 @@ export const integrationOperations = [
           provider: CLI_INPUT.PROVIDER,
           connection: CLI_INPUT.CONNECTION,
         },
+      },
+      memberTool: {
+        name: "list_integration_tools",
+        description:
+          "List the tools one of the member's connected integration accounts offers their agents, by its connection name, as Settings › Integrations lists them: each tool's name, which an agent calls it by, and what it does as the provider's server describes it. Where the server listed none, such as a grant the provider no longer honors, it answers why instead, which connect_integration may mend.",
       },
     },
   }),
@@ -175,6 +190,11 @@ export const integrationOperations = [
           "query.connection": CLI_INPUT.CONNECTION,
         },
       },
+      memberTool: {
+        name: "disconnect_integration",
+        description:
+          "Disconnect one of the member's integration accounts, by its connection name, as their Disconnect in Settings › Integrations does: their agents lose its tools from their next step, and the provider's grant is revoked; every other account stands. GitHub, whose grant is the member's own GitHub sign-in, is refused. Connecting it again takes connect_integration and the member's browser.",
+      },
     },
   }),
   mutation({
@@ -197,6 +217,11 @@ export const integrationOperations = [
           "query.connection": CLI_INPUT.CONNECTION,
           "body.label": { name: "label", description: "What you call the account" },
         },
+      },
+      memberTool: {
+        name: "rename_integration",
+        description:
+          "Rename one of the member's integration accounts, by its connection name, as their Rename in Settings › Integrations does: the label they know it by.",
       },
     },
   }),

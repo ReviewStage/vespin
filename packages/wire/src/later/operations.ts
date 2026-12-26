@@ -37,6 +37,11 @@ export const laterOperations = [
         description: "List the messages you saved or set a reminder on, overdue first",
         flagByInput: {},
       },
+      memberTool: {
+        name: "list_later",
+        description:
+          "The member's Later list, across their workspaces: the messages they saved or set a reminder on, overdue first, then upcoming by due time, then saved with none. Each answers its id, where it stands, its times, and its message: its id, thread or Manager, writer, and opening words.",
+      },
     },
   }),
   mutation({
@@ -54,6 +59,11 @@ export const laterOperations = [
         command: ["later", "save"],
         description: "Save a message for later, with no reminder",
         flagByInput: {},
+      },
+      memberTool: {
+        name: "remind_message",
+        description:
+          "Set a reminder on one message for the member alone, as Remind me about this does in the window: the message joins their Later list, and once the time comes it stands overdue there until they complete it, change it, or end it. Reading the message settles nothing. A reminder set again replaces the one before. Name the message by its id and either its inbox thread or its Manager. No agent hears of it.",
       },
     },
   }),

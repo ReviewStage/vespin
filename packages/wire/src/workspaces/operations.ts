@@ -55,6 +55,11 @@ export const workspaceOperations = [
         description: "List your workspaces, the default marked *",
         flagByInput: {},
       },
+      memberTool: {
+        name: "list_workspaces",
+        description:
+          "List the Vespin workspaces the member you act for belongs to: each with its id, which every task and agent of it names, its slug, the first step of its links, its name, keyPrefix, which every task key of it opens with (such as ACME in ACME-42), the member's role in it (owner, admin, or member), personal, true on the member's own personal workspace alone (absent on every other), and chiefOfStaffId, the agent id of the member's own Chief of Staff there, a Manager (absent where none stands yet); and beside them the member themself, by their user id, their name, their mention link (absent where they belong to no workspace), which a filter or field taking a member's mention link, such as assignee or startedBy, takes in any of their workspaces to mean them, and their timeZone, the IANA zone their device last reported, such as America/New_York (absent where none is kept), which a schedule, a reminder, or a time written to them reads in. Call it first to learn which workspace to work in, to find the member's Chief of Staff when they ask for theirs, and to name the member when they ask about their own tasks or agents.",
+      },
     },
   }),
   mutation({
@@ -76,6 +81,11 @@ export const workspaceOperations = [
           name: { name: "name", description: "The new workspace's name" },
         },
       },
+      memberTool: {
+        name: "create_workspace",
+        description:
+          "Create a new workspace, with the member you act for as its owner, as Create workspace in the app makes one. Its slug, the first step of its links, is spelled from its name. Create one only when the member asks for a new workspace.",
+      },
     },
   }),
   mutation({
@@ -95,6 +105,11 @@ export const workspaceOperations = [
         flagByInput: {
           name: { name: "name", description: "The workspace's new name" },
         },
+      },
+      memberTool: {
+        name: "rename_workspace",
+        description:
+          "Rename a workspace the member you act for owns or is an admin of, as its Settings › General page would. An account's first workspace is named for its owner and is never renamed. The slug stays as it stood, so every link still opens it.",
       },
     },
   }),
@@ -125,6 +140,11 @@ export const workspaceOperations = [
           },
         },
       },
+      memberTool: {
+        name: "set_workspace_slug",
+        description:
+          "Change the slug of a workspace the member you act for owns, the first step of its links, as its Settings › General page would. Only the owner may. A link written under the old slug still opens it, since a slug the workspace stood under stays its own, and no other workspace may take a slug one holds or held.",
+      },
     },
   }),
   mutation({
@@ -142,6 +162,11 @@ export const workspaceOperations = [
         command: ["workspace", "photo"],
         description: "Set or remove the workspace's photo (owner or admin)",
         flagByInput: {},
+      },
+      memberTool: {
+        name: "set_workspace_photo",
+        description:
+          "Set or remove the photo of a workspace the member you act for belongs to, the picture beside its name in the sidebar and the workspace switcher, as its Settings › General page would. Only its owner or an admin may.",
       },
     },
   }),
@@ -187,6 +212,11 @@ export const workspaceOperations = [
         description: "List the workspace's members, and who left it",
         flagByInput: {},
       },
+      memberTool: {
+        name: "list_workspace_members",
+        description:
+          "List the members of a workspace the member you act for belongs to, as its Settings › Members page shows them, owners first, then admins, then members: each with their account id, name, email, and role (owner, admin, or member), and, as former, whoever the workspace's tasks and agents still name but left it, by account id and name.",
+      },
     },
   }),
   query({
@@ -227,6 +257,11 @@ export const workspaceOperations = [
           },
         },
       },
+      memberTool: {
+        name: "remove_workspace_member",
+        description:
+          "Remove another member from a workspace, as its Settings › Members page would: the owner removes an admin or a member, and an admin a member alone. Nobody removes the owner, or themselves, whose way out is leaving in the app. The one removed loses the workspace at once, and stays named on the tasks they were on as a former member. Coming back takes a new invitation.",
+      },
     },
   }),
   mutation({
@@ -250,6 +285,11 @@ export const workspaceOperations = [
           },
           role: { name: "role", description: "admin or member" },
         },
+      },
+      memberTool: {
+        name: "change_workspace_member_role",
+        description:
+          "Make another member of a workspace the member you act for owns an admin, or an admin a member, as its Settings › Members page would. Only the owner may, and never of themselves.",
       },
     },
   }),

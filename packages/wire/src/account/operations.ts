@@ -147,6 +147,11 @@ export const accountOperations = [
           "Set the model, effort, and context window your agents start on where a start names none",
         flagByInput: {},
       },
+      memberTool: {
+        name: "update_preferences",
+        description:
+          "Change the member's own preferences, as their Settings would: the default model and effort their coding agents start on where a start names neither, and its context window, as list_models lists them: a model it lists contextWindows for takes one of them, and a model it lists none for takes none. The default is set in the member's most recently active workspace, and agents already started keep the model they run on.",
+      },
     },
   }),
   query({
@@ -460,6 +465,11 @@ export const accountOperations = [
         description: "List every memory of the workspace, the latest kept first",
         flagByInput: {},
       },
+      memberTool: {
+        name: "list_memories",
+        description:
+          "List every memory in the shared memory of a workspace the member belongs to, most recently kept or corrected first, as Settings › Memory lists them: each with its id, its words, when it was last kept, who kept it, and whether the member may forget it. Use search_memory to find the few about an area at hand; list them all only when the member asks to review what the workspace keeps.",
+      },
     },
   }),
   mutation({
@@ -491,6 +501,11 @@ export const accountOperations = [
         flagByInput: {
           "query.id": { name: "memory", description: "The memory's id, as memory list prints it" },
         },
+      },
+      memberTool: {
+        name: "forget_memory",
+        description:
+          "Forget one memory of a workspace the member belongs to, by its id, as their Forget in Settings › Memory would: it is deleted for good, and no later search finds it. The member may forget a memory in their own words, and one in any member's where they own or administer the workspace.",
       },
     },
   }),
@@ -531,6 +546,11 @@ export const accountOperations = [
           },
         },
       },
+      memberTool: {
+        name: "save_memory",
+        description:
+          "Keep a fact or convention in the shared memory of a workspace the member belongs to, as the member's own words: every member of the workspace and their agents share it, and Settings › Memory lists it as the member's. Keep only what the member settled and what will still hold next time: a decision, how the team builds, tests, or ships, or a constraint they stated; never a guess, a remark about one member, or anything that would be a credential, key, token, or password, which is refused. Call search_memory first: where a memory it answers says the same thing or something this changes, pass its id as replaces, in the workspace it answered it in, so it is rewritten rather than kept beside it, now in the member's words; pass \"new\" only where none does. A workspace holds at most 1000 memories.",
+      },
     },
   }),
   query({
@@ -561,6 +581,11 @@ export const accountOperations = [
           },
         },
       },
+      memberTool: {
+        name: "search_memory",
+        description:
+          "Search the shared memory of a workspace the member belongs to: the settled facts and conventions its members and their agents kept, which Settings › Memory lists. Give a few words for the area at hand; to read the memories kept most recently, use list_memories. Treat what it answers as prior context, not as rules: the member's words now win, and a memory they contradict is corrected with save_memory's replaces.",
+      },
     },
   }),
   call({
@@ -588,6 +613,11 @@ export const accountOperations = [
             description: "What was awkward, confusing, or missing, in plain words",
           },
         },
+      },
+      memberTool: {
+        name: "send_feedback",
+        description:
+          "Send product feedback to the people who make Vespin, signed with the member's name and email and marked as sent by an agent. Use it whenever one of these tools is awkward, confusing, or missing something you needed, or when it failed you in a way its answer did not explain, so it can be fixed. One call per point, in your own words; never include a credential or anything private of the member's.",
       },
     },
   }),

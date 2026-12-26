@@ -46,6 +46,11 @@ export const workspaceEnvironmentOperations = [
           "List the workspace's environment variables by name, with when each was last set; never a value",
         flagByInput: {},
       },
+      memberTool: {
+        name: "list_environment_variables",
+        description:
+          "List the environment variables of a workspace the member belongs to, which every cloud agent its members start is handed, as Settings › Cloud environment lists them: each by its name with when it was last set, in epoch milliseconds, in name order. A value is never shown, here or anywhere, once it is set.",
+      },
     },
   }),
   mutation({
@@ -66,6 +71,11 @@ export const workspaceEnvironmentOperations = [
         flagByInput: {
           name: CLI_INPUT.VARIABLE,
         },
+      },
+      memberTool: {
+        name: "set_environment_variable",
+        description:
+          "Set one environment variable of a workspace the member owns or administers, as Settings › Cloud environment's Add or Replace value would: every cloud agent its members start from then on is handed it, and one of the same name has its value replaced. The value is sealed the moment it arrives and is never shown again, to you, the member, or anyone, so set only a value the member gave you for this.",
       },
     },
   }),
@@ -97,6 +107,11 @@ export const workspaceEnvironmentOperations = [
         flagByInput: {
           name: CLI_INPUT.VARIABLE,
         },
+      },
+      memberTool: {
+        name: "delete_environment_variable",
+        description:
+          "Delete one environment variable of a workspace the member owns or administers, by its name as list_environment_variables answered it, as Settings › Cloud environment's Delete would: its value is gone for good, and no cloud agent started from then on is handed it. Delete one only when the member asks for it.",
       },
     },
   }),

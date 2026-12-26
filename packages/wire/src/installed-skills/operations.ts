@@ -58,6 +58,11 @@ export const installedSkillOperations = [
         description: "List the skills installed for your agents: the workspace's, then yours",
         flagByInput: {},
       },
+      memberTool: {
+        name: "list_installed_skills",
+        description:
+          "List the skills installed into a workspace the member belongs to that the member's agents load, as Settings › Skills lists them: the workspace's, then the member's own personal ones.",
+      },
     },
   }),
   query({
@@ -77,6 +82,11 @@ export const installedSkillOperations = [
           id: { name: "skill", description: "The skill, by its id" },
         },
       },
+      memberTool: {
+        name: "read_installed_skill",
+        description:
+          "Read one installed skill the member sees, by its id, as its View in Settings › Skills shows it: its SKILL.md whole, and every file it holds with its size.",
+      },
     },
   }),
   call({
@@ -94,6 +104,13 @@ export const installedSkillOperations = [
       HOSTED_API_ERROR.GITHUB_UNANSWERED,
       HOSTED_API_ERROR.SKILL_FILES_REFUSED,
     ],
+    expose: {
+      memberTool: {
+        name: "preview_skill_install",
+        description:
+          "Read what installing from a source would install, as Add skill in Settings › Skills shows it before its Install, installing nothing. A GitHub source is read at the commit its ref stands at now, through the workspace's GitHub installation, and every skill folder there is listed, with the ones the source names marked selected; a skill's text answers the name and summary its frontmatter declares. Installing a skill hands outside instructions to the member's agents, so show the member what this answers before install_skill.",
+      },
+    },
   }),
   mutation({
     name: "installedSkills.install",
@@ -138,6 +155,11 @@ export const installedSkillOperations = [
             description: "For a skill's text, the description to install it by",
           },
         },
+      },
+      memberTool: {
+        name: "install_skill",
+        description:
+          "Install skills from a source for the member's agents, as Add skill's Install in Settings › Skills does once its preview is shown: call preview_skill_install first, show the member what it answered, and install only what they chose. Pass install of the kind the preview answered: source with the skills to install and the commit sha the preview answered, so the files installed are the ones shown; or text with the name and summary to install the skill by. Every skill asked is installed or none is.",
       },
     },
   }),
@@ -224,6 +246,11 @@ export const installedSkillOperations = [
         flagByInput: {
           id: { name: "skill", description: "The skill, by its id" },
         },
+      },
+      memberTool: {
+        name: "remove_installed_skill",
+        description:
+          "Remove an installed skill the member may remove, by its id, with its files, as its Delete in Settings › Skills does: agents started afterwards no longer load it, a workspace's skill for every member of the workspace, and installing it again takes its source again. The member may remove their own personal skills, and a workspace's skill they installed or, as an owner or admin, any of the workspace's. Remove one only when the member asks for it.",
       },
     },
   }),

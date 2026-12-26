@@ -74,6 +74,11 @@ export const agentPortOperations = [
           id: CLI_INPUT.AGENT,
         },
       },
+      memberTool: {
+        name: "list_agent_ports",
+        description:
+          "List the TCP ports a server listens on in the cloud sandbox of a coding agent the member can see, by its id, such as a dev server it started, the lowest first, and the port it shares by link now, if any, with that link, to choose one to share with share_agent_port. A sandbox that is not running is never woken: it answers running false with no ports, as does an agent on a Mac outside a VM, while an agent in a VM on a Mac is refused, since its ports can't be reached yet.",
+      },
     },
   }),
   mutation({
@@ -104,6 +109,11 @@ export const agentPortOperations = [
             description: "The port to share, replacing any shared before",
           },
         },
+      },
+      memberTool: {
+        name: "share_agent_port",
+        description:
+          "Share a port of the cloud sandbox of a coding agent the member can see, by its id, by a link, so a running app, such as a dev server it started, opens from a browser, as the member's Share would: a member of the agent's workspace who can reach it opens it signed in. One port is shared at a time: sharing another replaces the first, and the link lives only while the sandbox runs; a sandbox that is not running is refused, never woken. Pass null to stop sharing. list_agent_ports reads the link back.",
       },
     },
   }),

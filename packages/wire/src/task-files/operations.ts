@@ -194,6 +194,11 @@ export const taskFileOperations = [
           version: { name: "version", description: "The version to read" },
         },
       },
+      memberTool: {
+        name: "read_page",
+        description:
+          "Read a page an agent showed, by the page's id, in whichever of the member's workspaces it stands: its title, the version read (the one you name, by its number or \"newest\") and the newest there is, its task, or the agent it stands on where it was shown on none, and its HTML as it stands, at most 40000 characters a read, cut after a line where one ends within them, with how many were left out. Where nextOffset is not null, call again with the version read and offset: nextOffset for the rest.",
+      },
     },
   }),
   query({
