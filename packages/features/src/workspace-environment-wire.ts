@@ -1,5 +1,4 @@
 export {
-  savedVariablesSchema,
   WORKSPACE_ENVIRONMENT_BOUNDS,
   type WorkspaceEnvironmentAnswer,
   type WorkspaceVariable,

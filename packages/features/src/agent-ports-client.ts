@@ -1,5 +1,5 @@
+import type { AgentPortsForwarding } from "@repo/wire/agent-ports";
 import type { HostedServiceTarget } from "./account-call.js";
-import type { AgentPortsForwarding } from "./contract/agent-ports.js";
 import { hostedCall } from "./hosted-call.js";
 import { type HostedClient, hostedClient } from "./hosted-link.js";
 import { SANDBOX_TUNNEL, TUNNEL_KIND } from "./sandbox-tunnel-wire.js";

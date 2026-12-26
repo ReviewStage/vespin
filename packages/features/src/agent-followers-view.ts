@@ -1,5 +1,5 @@
 import { Schema as EffectSchema } from "effect";
-import { agentFollowersContract } from "./contract/agent-followers.js";
+import { operationsContract } from "./contract/operations.js";
 import { answerView, failureSetOf } from "./hosted-failure.js";
 import { taskAssigneeIdSchema } from "./task-wire.js";
 
@@ -17,12 +17,14 @@ export const agentFollowerParamsSchema = EffectSchema.Struct({
   userId: taskAssigneeIdSchema,
 });
 
-export const AGENT_FOLLOWER_FAILURE = failureSetOf(agentFollowersContract);
+export const AGENT_FOLLOWER_FAILURE = failureSetOf(operationsContract.agentFollowers);
 
 export type AgentFollowerFailure =
   (typeof AGENT_FOLLOWER_FAILURE)[keyof typeof AGENT_FOLLOWER_FAILURE];
 
-export const agentFollowersAnswerViewSchema = answerView(agentFollowersContract.unfollow);
+export const agentFollowersAnswerViewSchema = answerView(
+  operationsContract.agentFollowers.unfollow,
+);
 
 export type AgentFollowersAnswerView = typeof agentFollowersAnswerViewSchema.Type;
 

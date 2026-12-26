@@ -1,4 +1,5 @@
 import { readPageVersion } from "@repo/database/models/task-pages";
+import { hostedOperations } from "@repo/features/contract";
 import { agentPageOwner } from "@repo/features/page-wire";
 import { Effect, Option } from "effect";
 import {
@@ -9,6 +10,7 @@ import {
 } from "../http/http-effect.js";
 import { agentPagesServed } from "../live/reads/pages.js";
 import { accountMiddleware, hosted } from "../orpc/base.js";
+import { handle } from "../orpc/handle.js";
 import { pageFrameAnswer, pageVersionOf } from "../pages/page-frame.js";
 
 export interface AgentPagesProcedureSeams {
@@ -16,33 +18,31 @@ export interface AgentPagesProcedureSeams {
 }
 
 export function agentPagesProcedures(seams: AgentPagesProcedureSeams) {
-  const member = hosted.agentPages.use(accountMiddleware(seams.resolveUserId));
+  const resource = hosted.agentPages.use(accountMiddleware(seams.resolveUserId));
 
-  return {
-    list: member.list.effect(function* ({ input, context }) {
-      const asked = { userId: context.userId, input: yield* pathUuid(input.id) };
+  return resource.router({
+    list: handle(hostedOperations["agentPages.list"], function* ({ input, userId }) {
+      const asked = { userId, input: yield* pathUuid(input.id) };
 
       return { pages: yield* hostedStoreOrUnavailable(agentPagesServed.read(asked)) };
     }),
-    version: member.version.effect(function* ({ input, context }) {
+    version: handle(hostedOperations["agentPages.version"], function* ({ input, db }) {
       const owner = agentPageOwner(yield* pathUuid(input.id));
       const pageId = yield* pathUuid(input.page);
       const version = yield* pageVersionOf(input.version);
 
-      const page = yield* hostedStoreOrUnavailable(
-        readPageVersion(context.db, owner, pageId, version),
-      );
+      const page = yield* hostedStoreOrUnavailable(readPageVersion(db, owner, pageId, version));
 
       if (Option.isNone(page)) return yield* Effect.fail(HOSTED_REFUSAL.NOT_FOUND);
 
       return { page: page.value };
     }),
-    frame: member.frame.effect(function* ({ input, context }) {
+    frame: handle(hostedOperations["agentPages.frame"], function* ({ input, db, request }) {
       const owner = agentPageOwner(yield* pathUuid(input.id));
       const pageId = yield* pathUuid(input.page);
       const version = yield* pageVersionOf(input.version);
 
-      return yield* pageFrameAnswer(context.request, context.db, owner, pageId, version);
+      return yield* pageFrameAnswer(request, db, owner, pageId, version);
     }),
-  };
+  });
 }

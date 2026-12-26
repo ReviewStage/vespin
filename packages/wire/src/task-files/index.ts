@@ -15,7 +15,6 @@ export { TASK_FILE_QUERY_FLAG, taskFileOperations } from "./operations.js";
 export {
   PAGE_FRAME_STATUS,
   type PageFrameAnswer,
-  pageFrameAnswerSchema,
 } from "./page-frame-answer.js";
 
 export {

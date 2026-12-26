@@ -1,4 +1,5 @@
 import type { UnparsedWireValue } from "@repo/wire";
+import type { BrowserCursorKind } from "@repo/wire/agent-browser-tabs";
 import { describeWire, readEither, type SchemaRefusalError } from "@repo/wire/effect";
 import { Record, type Result, Schema } from "effect";
 import { AGENT_ATTACHMENT_TYPE, AGENT_BOUNDS } from "./agent-wire.js";
@@ -13,6 +14,8 @@ import {
   recordingMarksReadSchema,
   recordingMarkTextSchema,
 } from "./recording-wire.js";
+
+export { BROWSER_CURSOR_KIND, type BrowserCursorKind } from "@repo/wire/agent-browser-tabs";
 
 export const BROWSER_AGENT_ACTION = {
   LIST: "list",
@@ -115,10 +118,6 @@ export const BROWSER_CONSOLE_LEVEL = {
 } as const;
 
 export const BROWSER_STEP_STATUS = { DONE: "done", FAILED: "failed" } as const;
-
-export const BROWSER_CURSOR_KIND = { MOVE: "move", CLICK: "click", TYPE: "type" } as const;
-
-export type BrowserCursorKind = (typeof BROWSER_CURSOR_KIND)[keyof typeof BROWSER_CURSOR_KIND];
 
 export interface BrowserCursorMove {
   readonly tab: string;
