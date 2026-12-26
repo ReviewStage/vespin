@@ -1,3 +1,4 @@
+import { NEW_ITEMS_TOWARD, type NewItemsToward } from "@repo/brand/new-below";
 import {
   type ReactNode,
   type RefObject,
@@ -513,12 +514,7 @@ export function useChangedAround({
   return { ...around, onShow };
 }
 
-export const NEW_ITEMS_TOWARD = {
-  UP: "up",
-  DOWN: "down",
-} as const;
-
-export type NewItemsToward = (typeof NEW_ITEMS_TOWARD)[keyof typeof NEW_ITEMS_TOWARD];
+export { NEW_ITEMS_TOWARD, type NewItemsToward };
 
 const NEWEST_LABEL = "Scroll to the newest line";
 
