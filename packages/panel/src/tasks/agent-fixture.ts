@@ -1002,7 +1002,11 @@ const BRANCH = {
 
 function stagedBranch(state: AppStateSnapshot): Partial<AppStateSnapshot> {
   return {
-    [LIVE_READ.REPOSITORY_FILE]: { ...state[LIVE_READ.REPOSITORY_FILE], [TASK_ID]: BRANCH.files },
+    [LIVE_READ.REPOSITORY_FILE]: {
+      ...state[LIVE_READ.REPOSITORY_FILE],
+      [TASK_ID]: BRANCH.files,
+      [LIVED_IN_WORKSPACE_ID]: BRANCH.files,
+    },
     [LIVE_READ.REPOSITORY_FOLDER]: {
       ...state[LIVE_READ.REPOSITORY_FOLDER],
       [TASK_ID]: { [REPOSITORY]: BRANCH.folders },
