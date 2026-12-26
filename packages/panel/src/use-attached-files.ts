@@ -526,7 +526,7 @@ export function useAttachedFiles<Uploaded extends UploadedAttachment = never>(
     (dropped) => {
       if (dropped.kind === DROP_PAYLOAD.FILES) attach(dropped.files);
     },
-    { open: options.held !== true },
+    { open: () => options.held !== true },
   );
 
   return {
