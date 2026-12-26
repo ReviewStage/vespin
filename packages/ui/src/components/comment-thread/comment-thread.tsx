@@ -33,11 +33,13 @@ export function CommentThread({
   children?: ReactNode;
 }): React.JSX.Element {
   const listRef = useRef<HTMLDivElement>(null);
+  const drawnRef = useRef(0);
 
   useEffect(() => {
     const list = listRef.current;
 
-    if (list !== null && messages > 0) list.scrollTop = list.scrollHeight;
+    if (list !== null && messages > drawnRef.current) list.scrollTop = list.scrollHeight;
+    drawnRef.current = messages;
   }, [messages]);
 
   return (
@@ -55,7 +57,7 @@ export function CommentThread({
         {drawsSomething(actions) ? <span className="ui-ct__actions">{actions}</span> : null}
       </header>
       {drawsSomething(children) ? (
-        <div className="ui-ct__scroll" ref={listRef} aria-live="polite">
+        <div className="ui-ct__scroll" ref={listRef}>
           {children}
         </div>
       ) : null}

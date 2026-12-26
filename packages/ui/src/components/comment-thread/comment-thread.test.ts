@@ -28,7 +28,7 @@ test("a thread follows its newest message, and leaves a reader's scroll alone ot
     );
 
   draw(["one", "two"], "2 messages");
-  const list = container.querySelector("[aria-live]");
+  const list = container.querySelector(".ui-ct__scroll");
 
   if (list === null) throw new Error("The thread drew no messages");
   expect(list.scrollTop).toBe(500);
@@ -37,7 +37,10 @@ test("a thread follows its newest message, and leaves a reader's scroll alone ot
   draw(["one", "two"], "2 messages so far");
   expect(list.scrollTop).toBe(120);
 
+  draw(["two"], "1 message");
+  expect(list.scrollTop).toBe(120);
+
   height = 700;
-  draw(["one", "two", "three"], "3 messages");
+  draw(["two", "three"], "2 messages");
   expect(list.scrollTop).toBe(700);
 });

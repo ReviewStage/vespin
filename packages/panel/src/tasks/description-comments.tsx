@@ -1539,6 +1539,10 @@ function ThreadCard({
 
   const [first] = comments;
 
+  const drawnEntries = thread.entries.filter(
+    (entry) => entry.kind !== DESCRIPTION_COMMENT_ENTRY.ASKED,
+  );
+
   const isMedia = thread.scope === DESCRIPTION_COMMENT_SCOPE.MEDIA || thread.media !== undefined;
 
   const gone = !isMedia && thread.anchor === undefined && thread.page === undefined;
@@ -1649,7 +1653,7 @@ function ThreadCard({
     <CommentThread
       title={COMMENT_WORDS.COMMENT}
       count={countWords(comments.length, TERM.MESSAGE)}
-      messages={thread.entries.length + heldReplies.length}
+      messages={drawnEntries.length + heldReplies.length}
       whole={place === THREAD_PLACE.LIST}
       className="comment-card"
       data-open="true"
@@ -1696,7 +1700,7 @@ function ThreadCard({
       }
     >
       {head === undefined ? null : <div>{head}</div>}
-      {thread.entries.map((entry) =>
+      {drawnEntries.map((entry) =>
         entry.kind === DESCRIPTION_COMMENT_ENTRY.COMMENT ? (
           <CommentEntry
             key={entry.id}
@@ -1707,7 +1711,7 @@ function ThreadCard({
             now={now}
             unread={unread && entry.id === first?.id}
           />
-        ) : entry.kind === DESCRIPTION_COMMENT_ENTRY.ASKED ? null : (
+        ) : (
           <EventLine key={entry.id} entry={entry} agents={doors.agents} now={now} />
         ),
       )}
