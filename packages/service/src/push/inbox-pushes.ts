@@ -294,6 +294,13 @@ function readChatPlace(
   });
 }
 
+function readSaidPlace(userId: string, agentId: string, chatId: string) {
+  return Effect.map(
+    readChatPlace(userId, agentId, chatId),
+    Option.getOrElse((): PushChatPlace => ({ chatId })),
+  );
+}
+
 function readAskPlace(userId: string, item: InboxItem) {
   const chatId = chatAskMessage(item);
 
@@ -734,9 +741,6 @@ export function noticeManagerSaid(
     const { messageId, text, to } = said;
 
     if (Option.isNone(yield* readVisibleAgent(to, manager.id))) return;
-    const place = yield* readChatPlace(to, manager.id, messageId);
-
-    if (Option.isNone(place)) return;
 
     const notice: ManagerNotice = {
       ...said,
@@ -745,7 +749,9 @@ export function noticeManagerSaid(
     };
 
     yield* stampManagerNotice(manager.id, notice);
-    yield* pushToMember(to, managerNoticeNotification(manager, place.value, text), {
+    const place = yield* readSaidPlace(to, manager.id, messageId);
+
+    yield* pushToMember(to, managerNoticeNotification(manager, place, text), {
       agentId: manager.id,
       turnId: messageId,
     });
@@ -865,11 +871,9 @@ function heldNotification(hold: TakenHold) {
 
     if (Option.isSome(unread)) {
       const manager = yield* readVisibleAgent(userId, agentId);
-      const place = yield* readChatPlace(userId, agentId, turnId);
+      const place = yield* readSaidPlace(userId, agentId, turnId);
 
-      return Option.zipWith(manager, place, (each, at) =>
-        managerNoticeNotification(each, at, unread.value),
-      );
+      return Option.map(manager, (each) => managerNoticeNotification(each, place, unread.value));
     }
 
     return yield* stillStandingTurn(userId, agentId, turnId);
@@ -1007,11 +1011,9 @@ const messageReminder: ReminderOf = (userId, item) =>
       const taskName = yield* readTaskName(userId, agent.value.taskId);
       const subtitle = contextSubtitle(agentName(agent.value), taskName);
 
-      const place = yield* readChatPlace(userId, agentId, chatId);
+      const place = yield* readSaidPlace(userId, agentId, chatId);
 
-      return Option.map(place, (at) =>
-        reminderNotification(id, text, thread, { agentId, ...at }, subtitle),
-      );
+      return Option.some(reminderNotification(id, text, thread, { agentId, ...place }, subtitle));
     }
 
     if (itemId === null) return Option.none();
