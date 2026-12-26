@@ -91,6 +91,7 @@ import { agentPaidBy } from "../../testing/agent-payer.js";
 import { NO_GITHUB } from "../../testing/github-app-fake.js";
 import { RIG_ENVIRONMENT } from "../../testing/runner-rig.js";
 import { CODER_REFUSAL } from "../coder-host/bounds.js";
+import { coderInstructionsWith } from "../coder-host/native-agent-sessions.js";
 import { NATIVE_SESSION_PREFIX } from "../coder-host/native-runtime.js";
 import {
   NativeAgentSessions,
@@ -101,6 +102,7 @@ import {
 import { settledTurnListener } from "../coder-host/settled-turns.js";
 import { agentFailureOf } from "../coder-host/status.js";
 import { CODER_TOOL_SET } from "../coder-host/tool-set.js";
+import { recordNativePromptHeld } from "../coder-host/turn-message.js";
 import {
   MACHINE_UP,
   SESSION_CANCEL_OUTCOME,
@@ -466,6 +468,21 @@ it.layer(SUITE)("the runner events route", (it) => {
         const events = workflowTurn(agent.lineId);
         yield* updateTask(agent.userId, agent.taskId, { status: TASK_STATUS.DONE });
 
+        const launched = yield* coderInstructionsWith(
+          agent.userId,
+          Option.getOrThrow(yield* readAgent(agent.userId, agent.agentId)),
+          CONVERSATION_RUNTIME.CLAUDE_CODE,
+          { cwd: "/work", checkoutPath: "/work", sharedFiles: "/tmp/shared" },
+          Effect.succeed({
+            authorship: undefined,
+            unconnected: [],
+            connections: [],
+            repositories: [],
+          }),
+        );
+
+        yield* recordNativePromptHeld(agent.target, launched.held, true);
+
         const first = yield* post(agent.bearer, events.slice(0, 11));
         const midway = yield* transcriptOf(agent.target.conversationId);
         const reopened = yield* taskStatusOf(agent.userId, agent.taskId);
@@ -522,10 +539,10 @@ it.layer(SUITE)("the runner events route", (it) => {
         const routing = yield* readAgentRouting(agent.userId, agent.agentId);
         assert.equal(Option.getOrThrow(routing).nativeSession, SESSION);
         const context = yield* readAgentContext(agent.userId, agent.agentId);
-        assert.equal(
-          Option.getOrThrow(context).lastStep?.briefTokens,
-          Math.ceil(Buffer.byteLength(JSON.stringify(BRIEF)) / 4),
-        );
+        const step = Option.getOrThrow(context).lastStep;
+        assert.equal(step?.briefTokens, Math.ceil(Buffer.byteLength(JSON.stringify(BRIEF)) / 4));
+        assert.equal(step?.systemPromptTokens, Math.ceil(Buffer.byteLength(launched.text) / 4));
+        assert.ok((step?.toolDefinitionTokens ?? 0) > 1_000);
         assert.deepEqual(
           ANALYTICS.recorded
             .filter(
