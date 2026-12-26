@@ -70,9 +70,7 @@ export function dictationProcedures(seams: DictationProcedureSeams) {
 
       const seconds = transcribed.billedSeconds ?? durationMs / MS_PER_SECOND;
       const now = yield* Clock.currentTimeMillis;
-      yield* spendDictationMeter({ userId: context.userId, seconds, now }).pipe(
-        Effect.catch(logStoreFailure),
-      );
+      yield* spendDictationMeter(context.db, { seconds, now }).pipe(Effect.catch(logStoreFailure));
       yield* recordServerEvent(
         SERVER_EVENT.DICTATION_USE,
         { userId: context.userId },

@@ -87,16 +87,18 @@ const openTeam = Effect.gen(function* () {
 
 const automatedOn = (userId: string, organizationId: string, targetAgentId: string) =>
   Effect.map(
-    createAutomation(userId, {
-      organizationId,
-      name: "Runway sweep",
-      trigger: { kind: AUTOMATION_TRIGGER.SCHEDULE, cron: "0 2 * * *", timezone: "UTC" },
-      action: { kind: AUTOMATION_ACTION.AGENT, prompt: "Check the runway." },
-      guards: AUTOMATION_DEFAULT_GUARDS,
-      nextRunAt: null,
-      webhookSecretHash: null,
-      target: { kind: AUTOMATION_TARGET.SAME_AGENT, agentId: targetAgentId },
-    }),
+    Effect.flatMap(memberDb(userId), (db) =>
+      createAutomation(db, {
+        organizationId,
+        name: "Runway sweep",
+        trigger: { kind: AUTOMATION_TRIGGER.SCHEDULE, cron: "0 2 * * *", timezone: "UTC" },
+        action: { kind: AUTOMATION_ACTION.AGENT, prompt: "Check the runway." },
+        guards: AUTOMATION_DEFAULT_GUARDS,
+        nextRunAt: null,
+        webhookSecretHash: null,
+        target: { kind: AUTOMATION_TARGET.SAME_AGENT, agentId: targetAgentId },
+      }),
+    ),
     Option.getOrThrow,
   );
 

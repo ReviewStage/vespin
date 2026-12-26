@@ -5,6 +5,7 @@ import { eq } from "drizzle-orm";
 import { Effect, Option } from "effect";
 import { TestClock } from "effect/testing";
 import { Database } from "../../core/query.js";
+import { memberDb } from "../../core/scoped-db.js";
 import { LATER_SUBJECT } from "../../later-vocabulary.js";
 import { inboxMessage } from "../../schemas/inbox-message.js";
 import {
@@ -99,11 +100,11 @@ it.layer(getTestDB())("a reader's Later items", (it) => {
       Effect.gen(function* () {
         const { owner, ask } = yield* openReaderOfMessages;
         yield* TestClock.setTime(SAVED_AT.getTime());
-        const saved = yield* putLaterItem(owner, messageSubject(ask), TOMORROW);
-        assert.ok((yield* completeLaterItem(owner, saved.id)) !== undefined);
+        const saved = yield* putLaterItem(yield* memberDb(owner), messageSubject(ask), TOMORROW);
+        assert.ok((yield* completeLaterItem(yield* memberDb(owner), saved.id)) !== undefined);
 
         yield* TestClock.setTime(RESAVED_AT.getTime());
-        const resaved = yield* putLaterItem(owner, messageSubject(ask), null);
+        const resaved = yield* putLaterItem(yield* memberDb(owner), messageSubject(ask), null);
 
         assert.equal(resaved.id, saved.id);
         assert.deepEqual(yield* listLaterItems(owner), [
@@ -126,8 +127,8 @@ it.layer(getTestDB())("a reader's Later items", (it) => {
       Effect.gen(function* () {
         const { owner, ask, reply } = yield* openReaderOfMessages;
         yield* TestClock.setTime(SAVED_AT.getTime());
-        const soon = yield* putLaterItem(owner, messageSubject(ask), IN_AN_HOUR);
-        const later = yield* putLaterItem(owner, messageSubject(reply), TOMORROW);
+        const soon = yield* putLaterItem(yield* memberDb(owner), messageSubject(ask), IN_AN_HOUR);
+        const later = yield* putLaterItem(yield* memberDb(owner), messageSubject(reply), TOMORROW);
 
         assert.deepEqual(yield* nextLaterReminder(owner), IN_AN_HOUR);
         assert.deepEqual((yield* takeDueLaterItems(owner)).items, []);
@@ -143,13 +144,13 @@ it.layer(getTestDB())("a reader's Later items", (it) => {
         assert.deepEqual((yield* takeDueLaterItems(owner)).items, []);
         assert.deepEqual(yield* nextLaterReminder(owner), TOMORROW);
 
-        yield* remindLaterItem(owner, soon.id, NEXT_WEEK);
-        yield* completeLaterItem(owner, later.id);
+        yield* remindLaterItem(yield* memberDb(owner), soon.id, NEXT_WEEK);
+        yield* completeLaterItem(yield* memberDb(owner), later.id);
 
         assert.deepEqual(yield* nextLaterReminder(owner), NEXT_WEEK);
 
-        yield* uncompleteLaterItem(owner, later.id);
-        yield* removeLaterItem(owner, soon.id);
+        yield* uncompleteLaterItem(yield* memberDb(owner), later.id);
+        yield* removeLaterItem(yield* memberDb(owner), soon.id);
 
         assert.deepEqual(yield* remindersOf(owner), [[reply, TOMORROW.toISOString()]]);
       }),
@@ -158,21 +159,21 @@ it.layer(getTestDB())("a reader's Later items", (it) => {
   it.effect("are neither read nor changed by another account", () =>
     Effect.gen(function* () {
       const { owner, other, ask } = yield* openReaderOfMessages;
-      const own = yield* putLaterItem(owner, messageSubject(ask), LONG_PAST);
+      const own = yield* putLaterItem(yield* memberDb(owner), messageSubject(ask), LONG_PAST);
       yield* takeDueLaterItems(owner);
       const before = yield* listLaterItems(owner);
 
       assert.deepEqual(yield* listLaterItems(other), []);
-      assert.equal(yield* remindLaterItem(other, own.id, null), undefined);
-      assert.equal(yield* completeLaterItem(other, own.id), undefined);
-      assert.equal(yield* uncompleteLaterItem(other, own.id), undefined);
-      assert.equal(yield* removeLaterItem(other, own.id), undefined);
+      assert.equal(yield* remindLaterItem(yield* memberDb(other), own.id, null), undefined);
+      assert.equal(yield* completeLaterItem(yield* memberDb(other), own.id), undefined);
+      assert.equal(yield* uncompleteLaterItem(yield* memberDb(other), own.id), undefined);
+      assert.equal(yield* removeLaterItem(yield* memberDb(other), own.id), undefined);
       assert.deepEqual(yield* takeDueLaterItems(other), { items: [], txid: undefined });
       assert.equal(yield* nextLaterReminder(other), null);
       assert.ok(Option.isSome(yield* readNotifiedLaterItem(owner, own.id)));
       assert.ok(Option.isNone(yield* readNotifiedLaterItem(other, own.id)));
 
-      const theirs = yield* putLaterItem(other, messageSubject(ask), null);
+      const theirs = yield* putLaterItem(yield* memberDb(other), messageSubject(ask), null);
 
       assert.notEqual(theirs.id, own.id);
       assert.deepEqual(yield* listLaterItems(owner), before);

@@ -700,7 +700,12 @@ it.layer(getTestDB())(
             const coder = yield* openTaskAgent(teammate, workspace, under.id);
 
             const automated = (target: string) =>
-              Effect.map(createAutomation(starter, sweep(workspace, target)), Option.getOrThrow);
+              Effect.map(
+                Effect.flatMap(memberDb(starter), (db) =>
+                  createAutomation(db, sweep(workspace, target)),
+                ),
+                Option.getOrThrow,
+              );
 
             const onManager = yield* automated(manager.id);
             const onCoder = yield* automated(coder);
@@ -718,7 +723,7 @@ it.layer(getTestDB())(
             const reads = (userId: string) =>
               Effect.gen(function* () {
                 const tasks = yield* listTasks(yield* memberDb(userId), workspace);
-                const automations = yield* listAutomations(userId);
+                const automations = yield* listAutomations(yield* memberDb(userId));
 
                 return {
                   manager: Option.isSome(yield* readVisibleAgent(userId, manager.id)),
@@ -791,7 +796,7 @@ it.layer(getTestDB())(
           const owner = yield* openAccount;
           const workspace = yield* openWorkspace(owner);
           const manager = yield* openManagerAgent(owner, workspace);
-          yield* createAutomation(owner, sweep(workspace, manager.id));
+          yield* createAutomation(yield* memberDb(owner), sweep(workspace, manager.id));
           const { payloads } = yield* (yield* SyncListener).listen;
 
           yield* makeManagerPrivate(yield* memberDb(owner), manager.id);
@@ -846,7 +851,7 @@ it.layer(getTestDB())(
           });
 
           const automated = Option.getOrThrow(
-            yield* createAutomation(creator, sweep(workspace, manager.id)),
+            yield* createAutomation(yield* memberDb(creator), sweep(workspace, manager.id)),
           );
 
           const coder = yield* openTaskAgent(creator, workspace, under.id);
@@ -870,7 +875,9 @@ it.layer(getTestDB())(
                 manager: Option.isSome(yield* readVisibleAgent(userId, manager.id)),
                 coder: Option.isSome(yield* readVisibleAgent(userId, coder)),
                 task: Option.isSome(yield* readTask(yield* memberDb(userId), under.id)),
-                automation: Option.isSome(yield* readAutomation(userId, automated.id)),
+                automation: Option.isSome(
+                  yield* readAutomation(yield* memberDb(userId), automated.id),
+                ),
               };
             });
 
@@ -1147,7 +1154,7 @@ it.layer(getTestDB())(
             const { db, workspace, manager, creator, invited, others } = yield* openPrivateWork;
 
             const made = Option.getOrThrow(
-              yield* createAutomation(creator, sweep(workspace, manager.id)),
+              yield* createAutomation(yield* memberDb(creator), sweep(workspace, manager.id)),
             );
 
             yield* db.insert(automationRun).values({
@@ -1168,22 +1175,32 @@ it.layer(getTestDB())(
                 .innerJoin(automation, eq(automation.id, automationRun.automationId))
                 .where(failedRunToldTo(userId));
 
-            expect((yield* listAutomations(invited)).map(({ id }) => id)).toEqual([made.id]);
+            expect((yield* listAutomations(yield* memberDb(invited))).map(({ id }) => id)).toEqual([
+              made.id,
+            ]);
             expect((yield* told(creator)).length).toBe(1);
             yield* leaveWorkspace(workspace, creator);
 
             for (const userId of others) {
-              expect(yield* listAutomations(userId)).toEqual([]);
-              expect(Option.isNone(yield* readAutomation(userId, made.id))).toBe(true);
+              expect(yield* listAutomations(yield* memberDb(userId))).toEqual([]);
+              expect(Option.isNone(yield* readAutomation(yield* memberDb(userId), made.id))).toBe(
+                true,
+              );
               expect(
-                Option.isNone(yield* updateAutomation(userId, made.id, { name: "Theirs" })),
+                Option.isNone(
+                  yield* updateAutomation(yield* memberDb(userId), made.id, { name: "Theirs" }),
+                ),
               ).toBe(true);
-              expect(Option.isNone(yield* takeOverAutomationCommitted(userId, made.id))).toBe(true);
-              expect(yield* deleteAutomation(userId, made.id)).toBe(false);
+              expect(
+                Option.isNone(yield* takeOverAutomationCommitted(yield* memberDb(userId), made.id)),
+              ).toBe(true);
+              expect(yield* deleteAutomation(yield* memberDb(userId), made.id)).toBe(false);
               expect(yield* told(userId)).toEqual([]);
             }
 
-            expect(Option.isSome(yield* readAutomation(invited, made.id))).toBe(true);
+            expect(Option.isSome(yield* readAutomation(yield* memberDb(invited), made.id))).toBe(
+              true,
+            );
           }),
       );
 
@@ -1197,7 +1214,7 @@ it.layer(getTestDB())(
             const shared = yield* openManagerAgent(creator, workspace);
 
             const starting = Option.getOrThrow(
-              yield* createAutomation(creator, {
+              yield* createAutomation(yield* memberDb(creator), {
                 ...sweep(workspace, manager.id),
                 target: { kind: AUTOMATION_TARGET.NEW_AGENT },
                 privateManagerId: manager.id,
@@ -1205,21 +1222,23 @@ it.layer(getTestDB())(
             );
 
             const onCoder = Option.getOrThrow(
-              yield* createAutomation(creator, sweep(workspace, coder)),
+              yield* createAutomation(yield* memberDb(creator), sweep(workspace, coder)),
             );
 
             yield* db.delete(agentTable).where(eq(agentTable.id, coder));
 
             for (const { id } of [starting, onCoder]) {
-              expect(Option.isSome(yield* readAutomation(invited, id))).toBe(true);
+              expect(Option.isSome(yield* readAutomation(yield* memberDb(invited), id))).toBe(true);
 
               for (const userId of others) {
-                expect(Option.isNone(yield* readAutomation(userId, id))).toBe(true);
+                expect(Option.isNone(yield* readAutomation(yield* memberDb(userId), id))).toBe(
+                  true,
+                );
               }
 
               expect(
                 Option.isNone(
-                  yield* updateAutomation(creator, id, {
+                  yield* updateAutomation(yield* memberDb(creator), id, {
                     target: { kind: AUTOMATION_TARGET.SAME_AGENT, agentId: shared.id },
                   }),
                 ),
@@ -1234,14 +1253,16 @@ it.layer(getTestDB())(
           const shared = yield* openManagerAgent(creator, workspace);
 
           const kept = Option.getOrThrow(
-            yield* createAutomation(invited, sweep(workspace, shared.id)),
+            yield* createAutomation(yield* memberDb(invited), sweep(workspace, shared.id)),
           );
 
-          yield* createAutomation(invited, sweep(workspace, manager.id));
+          yield* createAutomation(yield* memberDb(invited), sweep(workspace, manager.id));
           yield* db.delete(user).where(eq(user.id, creator));
 
           for (const userId of [invited, ...others]) {
-            expect((yield* listAutomations(userId)).map(({ id }) => id)).toEqual([kept.id]);
+            expect((yield* listAutomations(yield* memberDb(userId))).map(({ id }) => id)).toEqual([
+              kept.id,
+            ]);
           }
         }),
       );

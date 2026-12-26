@@ -1115,7 +1115,10 @@ it.effect(
       yield* call(MEMBER_MCP_TOOL.REMIND_MESSAGE, { ...ownMessage, at });
       yield* call(MEMBER_MCP_TOOL.SAVE_MESSAGE, { ...ownMessage, saved: true });
       const reminded = yield* later();
-      yield* completeLaterItem(member.userId, reminded.items[0].id).pipe(Effect.provide(services));
+      yield* memberDb(member.userId).pipe(
+        Effect.flatMap((db) => completeLaterItem(db, reminded.items[0].id)),
+        Effect.provide(services),
+      );
       yield* call(MEMBER_MCP_TOOL.REMIND_MESSAGE, { ...ownMessage, at: null });
       const ended = yield* later({ filter: LATER_FILTER.COMPLETED });
       yield* call(MEMBER_MCP_TOOL.SAVE_MESSAGE, { ...ownMessage, saved: false });
@@ -1764,7 +1767,7 @@ it.effect(
           title: "A stranger's section",
         });
 
-        const automation = yield* createAutomation(stranger.userId, {
+        const automation = yield* createAutomation(yield* memberDb(stranger.userId), {
           organizationId: elsewhere,
           name: "A stranger's automation",
           trigger: WEEKLY,
@@ -1808,8 +1811,8 @@ it.effect(
         );
 
         const kept = yield* rememberMemory(
+          yield* memberDb(stranger.userId),
           elsewhere,
-          stranger.userId,
           "A stranger's convention.",
           undefined,
         );
@@ -1986,10 +1989,10 @@ it.effect(
           sections: yield* listTaskSections(yield* memberDb(stranger.userId)),
           agent: yield* readAgent(stranger.userId, agentId),
           threads: yield* readDescriptionCommentThreads(yield* memberDb(stranger.userId), taskId),
-          memories: yield* listMemories(rows.elsewhere),
-          ownMemories: yield* listMemories(rows.own),
-          automation: yield* readAutomation(stranger.userId, automationId),
-          runs: yield* listAutomationRuns(stranger.userId, automationId),
+          memories: yield* listMemories(yield* memberDb(stranger.userId), rows.elsewhere),
+          ownMemories: yield* listMemories(yield* memberDb(member.userId), rows.own),
+          automation: yield* readAutomation(yield* memberDb(stranger.userId), automationId),
+          runs: yield* listAutomationRuns(yield* memberDb(stranger.userId), automationId),
           runActions: yield* readRunActions(rows.elsewhere, "acme/relay"),
         };
       }).pipe(Effect.provide(services));

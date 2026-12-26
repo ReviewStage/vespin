@@ -1,3 +1,4 @@
+import { type MemberDatabase, memberDb } from "@repo/database/core/scoped-db";
 import {
   LATER_FILTER,
   type LaterFilter,
@@ -86,16 +87,15 @@ function accepted(fields: WireRecord): WireRecord {
   return { status: ACTION_RESULT_STATUS.ACCEPTED, ...fields };
 }
 
-const putAsMember = (userId: string, subject: LaterSubject, at: number | null, now: number) =>
-  Effect.map(putLater(userId, subject, at), ({ item }) =>
-    accepted({ item: laterLineOf(item, now) }),
-  );
+const putAsMember = (db: MemberDatabase, subject: LaterSubject, at: number | null, now: number) =>
+  Effect.map(putLater(db, subject, at), ({ item }) => accepted({ item: laterLineOf(item, now) }));
 
 export function remindMessageAsMember(
   userId: string,
   asked: MemberLaterMessage & { readonly at: number | null },
 ) {
   return Effect.gen(function* () {
+    const db = yield* memberDb(userId);
     const subject = subjectOf(asked);
 
     if (subject === undefined) return agentToolRejected(MEMBER_LATER_REFUSAL.PLACE);
@@ -104,16 +104,16 @@ export function remindMessageAsMember(
     if (asked.at !== null && asked.at <= now) return agentToolRejected(MEMBER_LATER_REFUSAL.PAST);
 
     if (asked.at === null) {
-      const standing = yield* laterRowOf(userId, subject);
+      const standing = yield* laterRowOf(db, subject);
 
       if (Option.isSome(standing)) {
-        const { item } = yield* changeLater(userId, standing.value.id, { remindAt: null });
+        const { item } = yield* changeLater(db, standing.value.id, { remindAt: null });
 
         return accepted({ item: laterLineOf(item, now) });
       }
     }
 
-    return yield* putAsMember(userId, subject, asked.at, now);
+    return yield* putAsMember(db, subject, asked.at, now);
   }).pipe(Effect.catch((refusal) => Effect.succeed(refusedAs(refusal))));
 }
 
@@ -122,19 +122,20 @@ export function saveMessageAsMember(
   asked: MemberLaterMessage & { readonly saved: boolean },
 ) {
   return Effect.gen(function* () {
+    const db = yield* memberDb(userId);
     const subject = subjectOf(asked);
 
     if (subject === undefined) return agentToolRejected(MEMBER_LATER_REFUSAL.PLACE);
     const now = yield* Clock.currentTimeMillis;
-    const standing = yield* laterRowOf(userId, subject);
+    const standing = yield* laterRowOf(db, subject);
 
     if (asked.saved) {
       if (Option.isSome(standing)) return accepted({ item: laterLineOf(standing.value, now) });
 
-      return yield* putAsMember(userId, subject, null, now);
+      return yield* putAsMember(db, subject, null, now);
     }
 
-    if (Option.isSome(standing)) yield* removeLater(userId, standing.value.id);
+    if (Option.isSome(standing)) yield* removeLater(db, standing.value.id);
 
     return accepted({ messageId: asked.messageId, saved: false });
   }).pipe(Effect.catch((refusal) => Effect.succeed(refusedAs(refusal))));

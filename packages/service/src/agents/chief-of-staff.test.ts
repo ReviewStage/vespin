@@ -75,7 +75,11 @@ const geminiPlanSaved = (userId: string, workspaceId: string) => {
 const chiefChoice = (userId: string, workspaceId: string) =>
   Effect.gen(function* () {
     yield* chiefOfStaffEnsured({ userId, workspaceId });
-    const [checkIn] = yield* listAutomations(userId, { organizationId: workspaceId });
+
+    const [checkIn] = yield* listAutomations(yield* memberDb(userId), {
+      organizationId: workspaceId,
+    });
+
     assert.ok(checkIn?.targetAgentId != null);
     const chief = Option.getOrThrow(yield* readAgent(userId, checkIn.targetAgentId));
 
@@ -96,7 +100,10 @@ it.layer(services)("a new Chief of Staff", (it) => {
 
       yield* chiefOfStaffEnsured({ userId, workspaceId });
 
-      const [checkIn, ...others] = yield* listAutomations(userId, { organizationId: workspaceId });
+      const [checkIn, ...others] = yield* listAutomations(yield* memberDb(userId), {
+        organizationId: workspaceId,
+      });
+
       assert.ok(checkIn !== undefined);
       assert.equal(others.length, 0);
       assert.deepEqual(checkIn.trigger, {
@@ -128,7 +135,10 @@ it.layer(services)("a new Chief of Staff", (it) => {
         yield* TestClock.adjust(Duration.minutes(1));
         yield* Fiber.join(ensuring);
 
-        const [checkIn] = yield* listAutomations(userId, { organizationId: workspaceId });
+        const [checkIn] = yield* listAutomations(yield* memberDb(userId), {
+          organizationId: workspaceId,
+        });
+
         assert.ok(checkIn !== undefined);
         assert.equal(checkIn.enabled, false);
       }),
@@ -194,7 +204,10 @@ it.layer(services)("a new Chief of Staff", (it) => {
 
       yield* chiefOfStaffEnsured({ userId, workspaceId });
 
-      const [checkIn] = yield* listAutomations(userId, { organizationId: workspaceId });
+      const [checkIn] = yield* listAutomations(yield* memberDb(userId), {
+        organizationId: workspaceId,
+      });
+
       expect(checkIn).toBeDefined();
       const prompt = checkIn?.action.prompt ?? "";
 

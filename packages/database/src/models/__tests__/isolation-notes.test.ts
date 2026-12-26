@@ -1850,8 +1850,12 @@ it.layer(getTestDB())(
 
       const managers = (managerId: string) => ({ kind: MEMORY_SCOPE.MANAGER, managerId }) as const;
 
-      const wordsOf = (workspaceId: string) =>
-        Effect.map(listMemories(workspaceId), (memories) => memories.map((kept) => kept.text));
+      const wordsOf = (userId: string, workspaceId: string) =>
+        Effect.flatMap(memberDb(userId), (db) =>
+          Effect.map(listMemories(db, workspaceId), (memories) =>
+            memories.map((kept) => kept.text),
+          ),
+        );
 
       it.effect(
         "a memory kept under an id its keeper chose answers the keeper's retry, and refuses a teammate or another workspace as taken",
@@ -1863,7 +1867,9 @@ it.layer(getTestDB())(
 
             const keep = (userId: string, workspace: string, words: string) =>
               Effect.map(
-                rememberMemory(workspace, userId, words, undefined, undefined, undefined, id),
+                Effect.flatMap(memberDb(userId), (db) =>
+                  rememberMemory(db, workspace, words, undefined, undefined, undefined, id),
+                ),
                 (outcome) => [outcome.kind, "memory" in outcome ? outcome.memory.id : undefined],
               );
 
@@ -1881,7 +1887,7 @@ it.layer(getTestDB())(
                 [MEMORY_OUTCOME.ID_TAKEN, undefined],
               ],
             );
-            assert.deepEqual(yield* wordsOf(workspaceId), [DEPLOYS]);
+            assert.deepEqual(yield* wordsOf(owner, workspaceId), [DEPLOYS]);
           }),
       );
 
@@ -1903,24 +1909,37 @@ it.layer(getTestDB())(
             const line = randomUUID();
 
             const agents = keptId(
-              yield* rememberMemory(workspaceId, owner, DEPLOYS, undefined, {
+              yield* rememberMemory(yield* memberDb(owner), workspaceId, DEPLOYS, undefined, {
                 agentId,
                 messageId: line,
               }),
             );
 
             const members = keptId(
-              yield* rememberMemory(workspaceId, teammate, TESTS_RUN, undefined),
+              yield* rememberMemory(yield* memberDb(teammate), workspaceId, TESTS_RUN, undefined),
             );
 
-            const shared = yield* readMemorySources(teammate, workspaceId, [agents, members]);
+            const shared = yield* readMemorySources(yield* memberDb(teammate), workspaceId, [
+              agents,
+              members,
+            ]);
+
             yield* db
               .update(task)
               .set({ githubAccess: GITHUB_ACCESS.TOKEN })
               .where(eq(task.id, agent.taskId));
-            const starters = yield* readMemorySources(owner, workspaceId, [agents]);
-            const teammates = yield* readMemorySources(teammate, workspaceId, [agents]);
-            const fromElsewhere = yield* readMemorySources(owner, elsewhere, [agents]);
+
+            const starters = yield* readMemorySources(yield* memberDb(owner), workspaceId, [
+              agents,
+            ]);
+
+            const teammates = yield* readMemorySources(yield* memberDb(teammate), workspaceId, [
+              agents,
+            ]);
+
+            const fromElsewhere = yield* readMemorySources(yield* memberDb(owner), elsewhere, [
+              agents,
+            ]);
 
             const source = {
               agentId,
@@ -1940,16 +1959,19 @@ it.layer(getTestDB())(
         Effect.gen(function* () {
           const { owner, workspaceId } = yield* openTeam;
           const elsewhere = yield* openWorkspace(owner);
-          const id = keptId(yield* rememberMemory(workspaceId, owner, DEPLOYS, undefined));
 
-          assert.deepEqual(yield* listMemories(elsewhere), []);
+          const id = keptId(
+            yield* rememberMemory(yield* memberDb(owner), workspaceId, DEPLOYS, undefined),
+          );
+
+          assert.deepEqual(yield* listMemories(yield* memberDb(owner), elsewhere), []);
           assert.equal(
-            (yield* rememberMemory(elsewhere, owner, DEPLOYS_CORRECTED, id)).kind,
+            (yield* rememberMemory(yield* memberDb(owner), elsewhere, DEPLOYS_CORRECTED, id)).kind,
             MEMORY_OUTCOME.NOT_FOUND,
           );
-          yield* forgetMemory(elsewhere, id, { userId: owner, manages: true });
+          yield* forgetMemory(yield* memberDb(owner), elsewhere, id, true);
 
-          assert.deepEqual(yield* wordsOf(workspaceId), [DEPLOYS]);
+          assert.deepEqual(yield* wordsOf(owner, workspaceId), [DEPLOYS]);
         }),
       );
 
@@ -1962,8 +1984,8 @@ it.layer(getTestDB())(
 
             const own = keptId(
               yield* rememberMemory(
+                yield* memberDb(owner),
                 workspaceId,
-                owner,
                 DEPLOYS,
                 undefined,
                 undefined,
@@ -1971,24 +1993,36 @@ it.layer(getTestDB())(
               ),
             );
 
-            const shared = yield* rememberMemory(workspaceId, owner, DEPLOYS, undefined);
+            const shared = yield* rememberMemory(
+              yield* memberDb(owner),
+              workspaceId,
+              DEPLOYS,
+              undefined,
+            );
+
             assert.equal(shared.kind, MEMORY_OUTCOME.KEPT);
             assert.equal(
-              (yield* rememberMemory(workspaceId, owner, DEPLOYS_CORRECTED, own)).kind,
+              (yield* rememberMemory(yield* memberDb(owner), workspaceId, DEPLOYS_CORRECTED, own))
+                .kind,
               MEMORY_OUTCOME.NOT_FOUND,
             );
-            yield* forgetMemory(workspaceId, own, { userId: owner, manages: true });
+            yield* forgetMemory(yield* memberDb(owner), workspaceId, own, true);
 
             assert.deepEqual(
-              (yield* listMemories(workspaceId)).map((kept) => [kept.id, kept.managerId]),
+              (yield* listMemories(yield* memberDb(owner), workspaceId)).map((kept) => [
+                kept.id,
+                kept.managerId,
+              ]),
               [[keptId(shared), null]],
             );
             assert.deepEqual(
-              (yield* listMemories(workspaceId, managers(managerId))).map((kept) => kept.id),
+              (yield* listMemories(yield* memberDb(owner), workspaceId, managers(managerId))).map(
+                (kept) => kept.id,
+              ),
               [own],
             );
             assert.deepEqual(
-              (yield* listMemories(workspaceId, {
+              (yield* listMemories(yield* memberDb(owner), workspaceId, {
                 kind: MEMORY_SCOPE.WORKSPACE_AND_MANAGER,
                 managerId,
               }))
@@ -2009,8 +2043,8 @@ it.layer(getTestDB())(
 
             const firsts = keptId(
               yield* rememberMemory(
+                yield* memberDb(owner),
                 workspaceId,
-                owner,
                 DEPLOYS,
                 undefined,
                 undefined,
@@ -2018,9 +2052,12 @@ it.layer(getTestDB())(
               ),
             );
 
-            assert.deepEqual(yield* listMemories(workspaceId, managers(second)), []);
             assert.deepEqual(
-              yield* listMemories(workspaceId, {
+              yield* listMemories(yield* memberDb(owner), workspaceId, managers(second)),
+              [],
+            );
+            assert.deepEqual(
+              yield* listMemories(yield* memberDb(owner), workspaceId, {
                 kind: MEMORY_SCOPE.WORKSPACE_AND_MANAGER,
                 managerId: second,
               }),
@@ -2028,8 +2065,8 @@ it.layer(getTestDB())(
             );
             assert.equal(
               (yield* rememberMemory(
+                yield* memberDb(teammate),
                 workspaceId,
-                teammate,
                 DEPLOYS_CORRECTED,
                 firsts,
                 undefined,
@@ -2038,17 +2075,18 @@ it.layer(getTestDB())(
               MEMORY_OUTCOME.NOT_FOUND,
             );
             yield* forgetMemory(
+              yield* memberDb(owner),
               workspaceId,
               firsts,
-              { userId: owner, manages: true },
+              true,
               managers(second),
             );
 
             const coder = yield* openAgentOnOwnTask(owner, workspaceId);
             assert.equal(
               (yield* rememberMemory(
+                yield* memberDb(owner),
                 workspaceId,
-                owner,
                 TESTS_RUN,
                 undefined,
                 undefined,
@@ -2057,7 +2095,9 @@ it.layer(getTestDB())(
               MEMORY_OUTCOME.NOT_FOUND,
             );
             assert.deepEqual(
-              (yield* listMemories(workspaceId, managers(first))).map((kept) => kept.text),
+              (yield* listMemories(yield* memberDb(owner), workspaceId, managers(first))).map(
+                (kept) => kept.text,
+              ),
               [DEPLOYS],
             );
           }),
@@ -2103,8 +2143,8 @@ it.layer(getTestDB())(
             );
 
             const kept = yield* rememberMemory(
+              yield* memberDb(owner),
               workspaceId,
-              owner,
               DEPLOYS_CORRECTED,
               undefined,
               undefined,
@@ -2114,13 +2154,15 @@ it.layer(getTestDB())(
             expect("evicted" in kept && kept.evicted.map((gone) => gone.text)).toEqual([
               "The first Manager's fact number 0.",
             ]);
-            expect(yield* wordsOf(workspaceId)).toEqual([TESTS_RUN]);
+            expect(yield* wordsOf(owner, workspaceId)).toEqual([TESTS_RUN]);
             expect(
-              (yield* listMemories(workspaceId, managers(second))).map((each) => each.text),
+              (yield* listMemories(yield* memberDb(owner), workspaceId, managers(second))).map(
+                (each) => each.text,
+              ),
             ).toEqual([DEPLOYS]);
-            expect(yield* countMemoriesIn(workspaceId, managers(first))).toBe(
-              MEMORY_BOUNDS.MAX_MEMORIES,
-            );
+            expect(
+              yield* countMemoriesIn(yield* memberDb(owner), workspaceId, managers(first)),
+            ).toBe(MEMORY_BOUNDS.MAX_MEMORIES);
           }),
       );
 
@@ -2131,31 +2173,30 @@ it.layer(getTestDB())(
             const { owner, teammate, workspaceId } = yield* openTeam;
             const third = yield* openAccount;
             yield* joinWorkspace(workspaceId, third);
-            const owners = keptId(yield* rememberMemory(workspaceId, owner, DEPLOYS, undefined));
 
-            const teammates = keptId(
-              yield* rememberMemory(workspaceId, teammate, TESTS_RUN, undefined),
+            const owners = keptId(
+              yield* rememberMemory(yield* memberDb(owner), workspaceId, DEPLOYS, undefined),
             );
 
-            const refused = yield* forgetMemory(workspaceId, owners, {
-              userId: third,
-              manages: false,
-            });
+            const teammates = keptId(
+              yield* rememberMemory(yield* memberDb(teammate), workspaceId, TESTS_RUN, undefined),
+            );
 
-            const ownWords = yield* forgetMemory(workspaceId, teammates, {
-              userId: teammate,
-              manages: false,
-            });
+            const refused = yield* forgetMemory(yield* memberDb(third), workspaceId, owners, false);
 
-            const managed = yield* forgetMemory(workspaceId, owners, {
-              userId: third,
-              manages: true,
-            });
+            const ownWords = yield* forgetMemory(
+              yield* memberDb(teammate),
+              workspaceId,
+              teammates,
+              false,
+            );
+
+            const managed = yield* forgetMemory(yield* memberDb(third), workspaceId, owners, true);
 
             assert.equal(refused.outcome, MEMORY_FORGET.NOT_PERMITTED);
             assert.equal(ownWords.outcome, MEMORY_FORGET.FORGOTTEN);
             assert.equal(managed.outcome, MEMORY_FORGET.FORGOTTEN);
-            assert.deepEqual(yield* wordsOf(workspaceId), []);
+            assert.deepEqual(yield* wordsOf(owner, workspaceId), []);
           }),
       );
     });
@@ -2173,11 +2214,21 @@ it.layer(getTestDB())(
         const agentId = yield* openAgentOnOwnTask(owner, workspaceId);
 
         const deploys = keptId(
-          yield* rememberMemory(workspaceId, owner, "Deployments go out from main.", undefined),
+          yield* rememberMemory(
+            yield* memberDb(owner),
+            workspaceId,
+            "Deployments go out from main.",
+            undefined,
+          ),
         );
 
         const tests = keptId(
-          yield* rememberMemory(workspaceId, owner, "Store tests run on PGlite.", undefined),
+          yield* rememberMemory(
+            yield* memberDb(owner),
+            workspaceId,
+            "Store tests run on PGlite.",
+            undefined,
+          ),
         );
 
         return { owner, workspaceId, source: { agentId, messageId: randomUUID() }, deploys, tests };

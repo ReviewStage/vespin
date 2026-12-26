@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { expect, it } from "@effect/vitest";
 import { Database } from "@repo/database/core/query";
+import { memberDb } from "@repo/database/core/scoped-db";
 import {
   attachRunAgent,
   claimAutomationRun,
@@ -97,7 +98,7 @@ const ranOnce = (
 ) =>
   Effect.gen(function* () {
     const made = Option.getOrThrow(
-      yield* createAutomation(userId, {
+      yield* createAutomation(yield* memberDb(userId), {
         organizationId,
         repositories: ["acme/api"],
         name,
@@ -220,7 +221,7 @@ const runHandedToManager = Effect.gen(function* () {
   const manager = yield* openManagerAgent(reader, workspace);
 
   const made = Option.getOrThrow(
-    yield* createAutomation(reader, {
+    yield* createAutomation(yield* memberDb(reader), {
       organizationId: workspace,
       name: "Inbox sweep",
       trigger: { kind: AUTOMATION_TRIGGER.SCHEDULE, cron: "0 9 * * *", timezone: "UTC" },
@@ -514,7 +515,7 @@ it.layer(getTestDB())("the automations' live reads", (it) => {
         const chief = yield* openChiefOfStaff(owner, workspace);
 
         const made = Option.getOrThrow(
-          yield* createAutomation(owner, {
+          yield* createAutomation(yield* memberDb(owner), {
             organizationId: workspace,
             repositories: ["acme/api"],
             name: "Private brief",
@@ -598,7 +599,7 @@ it.layer(getTestDB())("the automations' live reads", (it) => {
       const manager = yield* openManagerAgent(reader, workspace);
 
       const made = Option.getOrThrow(
-        yield* createAutomation(reader, {
+        yield* createAutomation(yield* memberDb(reader), {
           organizationId: workspace,
           name: "Inbox sweep",
           trigger: { kind: AUTOMATION_TRIGGER.SCHEDULE, cron: "0 9 * * *", timezone: "UTC" },
@@ -641,13 +642,18 @@ it.layer(getTestDB())("the automations' live reads", (it) => {
           listRows.automations.map((row) => automationSummaryOf(row, 5_000))[0]?.lastRun,
           automationWorkspaceRunsOfLiveRows(workspaceRows, 5_000)[0],
           automationRunsOfLiveRows(runRows, 5_000)[0],
-          (yield* listAutomationRuns(reader, made.id))[0],
+          (yield* listAutomationRuns(yield* memberDb(reader), made.id))[0],
         ];
 
         return reads.map((read) => ({ status: read?.status, settled: read?.settledAt !== null }));
       });
 
-      const daily = dailyAutomationRuns(reader, made.id, new Date(0), new Date(86_400_000));
+      const daily = dailyAutomationRuns(
+        yield* memberDb(reader),
+        made.id,
+        new Date(0),
+        new Date(86_400_000),
+      );
 
       const adminTotal = Effect.gen(function* () {
         const { daily: counted } = yield* readAdminReliabilitySource({

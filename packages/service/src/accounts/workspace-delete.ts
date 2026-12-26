@@ -42,6 +42,7 @@ const workspaceAgentsToStop = Effect.fn("web/workspaceAgentsToStop")(function* (
 });
 
 const agentsKeeping = Effect.fn("web/agentsKeeping")(function* (
+  db: MemberDatabase,
   workspaceId: string,
   agents: readonly Agent[],
 ) {
@@ -56,7 +57,7 @@ const agentsKeeping = Effect.fn("web/agentsKeeping")(function* (
   const remembering = yield* Effect.forEach(chiefs, (chief) =>
     Effect.map(
       hostedStoreOrUnavailable(
-        listMemories(workspaceId, { kind: MEMORY_SCOPE.MANAGER, managerId: chief.id }),
+        listMemories(db, workspaceId, { kind: MEMORY_SCOPE.MANAGER, managerId: chief.id }),
       ),
       (kept) => (kept.length > 0 ? [chief.id] : []),
     ),
@@ -83,7 +84,7 @@ export const workspaceDelete = Effect.fn("web/workspaceDelete")(function* (
   if (ifAlone) {
     const members = yield* hostedStoreOrUnavailable(listMembers(workspace.id));
 
-    const kept = yield* agentsKeeping(workspace.id, agents);
+    const kept = yield* agentsKeeping(db, workspace.id, agents);
 
     if (kept.length > 0 || members.some((member) => member.userId !== db.userId)) {
       return yield* Effect.fail(HOSTED_REFUSAL.NOT_PERMITTED);

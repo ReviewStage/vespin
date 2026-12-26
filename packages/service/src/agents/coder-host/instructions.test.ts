@@ -701,8 +701,8 @@ it.layer(getTestDB())("a coding agent's instructions", (it) => {
             yield* TestClock.adjust("1 second");
 
             const kept = yield* rememberMemory(
+              yield* memberDb(userId),
               workspaceId,
-              userId,
               text,
               replaces,
               undefined,
@@ -736,8 +736,8 @@ it.layer(getTestDB())("a coding agent's instructions", (it) => {
         }
 
         const over = yield* rememberMemory(
+          yield* memberDb(userId),
           workspaceId,
-          userId,
           "One more pinned memory.",
           undefined,
           undefined,

@@ -1529,7 +1529,7 @@ it.layer(Layer.merge(getTestDB(), blobs.layer))("chat_send's asks", (it) => {
         const target = { userId: manager.userId, conversationId: manager.conversationId };
 
         const auto = Option.getOrThrow(
-          yield* createAutomation(manager.userId, {
+          yield* createAutomation(yield* memberDb(manager.userId), {
             organizationId: manager.organizationId,
             name: "Nightly check",
             trigger: { kind: AUTOMATION_TRIGGER.SCHEDULE, cron: "0 9 * * *", timezone: "UTC" },

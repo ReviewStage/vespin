@@ -4871,8 +4871,8 @@ it.layer(SUITE)("a coding agent's sessions on Claude Code", (it) => {
         const api = runnerSandboxApi();
         const { userId, agent } = yield* openAgent;
         yield* rememberMemory(
+          yield* memberDb(userId),
           agent.organizationId,
-          userId,
           "Use pnpm, never npm.",
           undefined,
           undefined,

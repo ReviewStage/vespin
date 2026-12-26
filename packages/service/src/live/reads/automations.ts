@@ -1,4 +1,5 @@
 import { queryBuilder } from "@repo/database/core/query";
+import { memberDb } from "@repo/database/core/scoped-db";
 import { AGENT_BRIEF_OF_ROW } from "@repo/database/models/agent-store";
 import {
   AUTOMATION_COLUMNS,
@@ -419,7 +420,7 @@ export const automationRunsRead = bindLiveRead(AUTOMATION_RUNS_READ, {
     };
   },
   serve: Effect.fnUntraced(function* ({ userId, id }) {
-    const read = yield* hostedStoreOrUnavailable(readAutomation(userId, id));
+    const read = yield* hostedStoreOrUnavailable(readAutomation(yield* memberDb(userId), id));
 
     if (Option.isNone(read)) return yield* Effect.fail(HOSTED_REFUSAL.NOT_FOUND);
 

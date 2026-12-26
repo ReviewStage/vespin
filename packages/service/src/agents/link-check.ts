@@ -122,8 +122,9 @@ const agentOf = (
 
 const automationStands = ({ userId, workspaceId }: LinkSender, automationId: string) =>
   isUuid(automationId)
-    ? Effect.map(readAutomation(userId, automationId), (found) =>
-        Option.exists(found, (automation) => automation.organizationId === workspaceId),
+    ? Effect.map(
+        Effect.flatMap(memberDb(userId), (db) => readAutomation(db, automationId)),
+        (found) => Option.exists(found, (automation) => automation.organizationId === workspaceId),
       )
     : Effect.succeed(false);
 

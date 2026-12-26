@@ -1400,7 +1400,7 @@ it.layer(getTestDB())("the plan list's live statements", (it) => {
       const workspaceId = yield* openWorkspace(owner);
 
       const automation = Option.getOrThrow(
-        yield* createAutomation(owner, {
+        yield* createAutomation(yield* memberDb(owner), {
           organizationId: workspaceId,
           repositories: ["acme/relay"],
           name: "Nightly triage",

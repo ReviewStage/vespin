@@ -58,7 +58,7 @@ const proposalConfirmed: SetupConfirm = (reach, ask) => {
 
     return Effect.flatMap(
       createAutomationAs(
-        reach.db.userId,
+        reach.db,
         { ...request, id, workspaceId: reach.workspaceId },
         SERVER_AUTOMATION_SOURCE.MEMBER,
         runsOn,

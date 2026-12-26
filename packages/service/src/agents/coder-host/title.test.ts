@@ -178,7 +178,7 @@ const openWebhookAutomation = (prompt = TEMPLATE_PROMPT) =>
     yield* connectWorkspaceGitHub(task.workspaceId, installation);
     const now = yield* Clock.currentTimeMillis;
 
-    const made = yield* createAutomation(owner, {
+    const made = yield* createAutomation(yield* memberDb(owner), {
       organizationId: task.workspaceId,
       repositories: [defined(task.repository)],
       name: "Bugfix trigger",
@@ -426,7 +426,7 @@ it.layer(SUITE)("titleAgent for automation runs", (it) => {
         const now = yield* Clock.currentTimeMillis;
 
         const automation = Option.getOrThrow(
-          yield* createAutomation(owner, {
+          yield* createAutomation(yield* memberDb(owner), {
             organizationId: seed.workspaceId,
             repositories: [defined(seed.repository)],
             name: "PR reviewer",

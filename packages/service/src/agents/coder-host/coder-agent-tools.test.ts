@@ -353,16 +353,18 @@ async function automationRunsOf(
   count = 1,
 ): Promise<{ readonly runIds: readonly string[]; readonly automationId: string }> {
   const made = await database.run(
-    createAutomation(userId, {
-      organizationId: workspaceId,
-      repositories: [RELAY_FULL_NAME],
-      name: "Flaky-test sweep",
-      trigger: { kind: AUTOMATION_TRIGGER.SCHEDULE, cron: "0 2 * * *", timezone: "UTC" },
-      action: { kind: AUTOMATION_ACTION.AGENT, prompt: "Sweep the flaky tests." },
-      guards: AUTOMATION_DEFAULT_GUARDS,
-      nextRunAt: null,
-      webhookSecretHash: null,
-    }),
+    Effect.flatMap(memberDb(userId), (db) =>
+      createAutomation(db, {
+        organizationId: workspaceId,
+        repositories: [RELAY_FULL_NAME],
+        name: "Flaky-test sweep",
+        trigger: { kind: AUTOMATION_TRIGGER.SCHEDULE, cron: "0 2 * * *", timezone: "UTC" },
+        action: { kind: AUTOMATION_ACTION.AGENT, prompt: "Sweep the flaky tests." },
+        guards: AUTOMATION_DEFAULT_GUARDS,
+        nextRunAt: null,
+        webhookSecretHash: null,
+      }),
+    ),
   );
 
   const automation = Option.getOrThrow(made);
@@ -1139,7 +1141,9 @@ test("a Manager on a turn a teammate opened acts as its own starter: the agent i
 
   assert.equal(kept.status, ACTION_RESULT_STATUS.ACCEPTED, JSON.stringify(kept));
   assert.deepEqual(
-    (await database.run(listMemories(workspaceId))).map((memory) => memory.userId),
+    (
+      await database.run(Effect.flatMap(memberDb(owner), (db) => listMemories(db, workspaceId)))
+    ).map((memory) => memory.userId),
     [owner],
   );
 
@@ -1232,7 +1236,11 @@ test("save_memory pins, or rewrites a pinned memory's words, only on a turn open
     ACTION_RESULT_STATUS.REJECTED,
   ]);
   expect(String(byAutomation.reason)).toContain("Pin this?");
-  expect(await database.run(listMemories(workspaceId))).toEqual([]);
+  expect(
+    await database.run(
+      Effect.flatMap(memberDb(agents.caller.userId), (db) => listMemories(db, workspaceId)),
+    ),
+  ).toEqual([]);
 
   await database.run(openRunningTurn(manager, [{ member: owner }]));
   const byMember = await pin("Never force-push to main.", "member");
@@ -1258,15 +1266,17 @@ test("save_memory pins, or rewrites a pinned memory's words, only on a turn open
 
   for (let at = 1; at < MEMORY_BOUNDS.MAX_PINNED; at += 1) {
     await database.run(
-      rememberMemory(
-        workspaceId,
-        owner,
-        `Pinned memory number ${at}.`,
-        undefined,
-        undefined,
-        WORKSPACE_MEMORIES,
-        undefined,
-        true,
+      Effect.flatMap(memberDb(owner), (db) =>
+        rememberMemory(
+          db,
+          workspaceId,
+          `Pinned memory number ${at}.`,
+          undefined,
+          undefined,
+          WORKSPACE_MEMORIES,
+          undefined,
+          true,
+        ),
       ),
     );
   }
@@ -4575,7 +4585,11 @@ test("list_automations, save_automation, and delete_automation keep the automati
   });
   const onStudioId = automationOf(onStudio).id;
   assert.ok(isWireString(onStudioId));
-  assert.ok(await database.run(deleteAutomation(agents.caller.userId, onStudioId)));
+  assert.ok(
+    await database.run(
+      Effect.flatMap(memberDb(agents.caller.userId), (db) => deleteAutomation(db, onStudioId)),
+    ),
+  );
   const unoffered = await make({ model: SOL, effort: "high" }, "unoffered");
   assert.equal(unoffered.status, ACTION_RESULT_STATUS.REJECTED);
   assert.ok(
@@ -4868,10 +4882,19 @@ test("a coding agent remembers for its workspace, as its starter's words: a team
     [],
   );
   assert.deepEqual(
-    (await database.run(listMemories(workspaceId))).map((memory) => [memory.text, memory.userId]),
+    (
+      await database.run(
+        Effect.flatMap(memberDb(agents.caller.userId), (db) => listMemories(db, workspaceId)),
+      )
+    ).map((memory) => [memory.text, memory.userId]),
     [[fact, agents.caller.userId]],
   );
-  assert.deepEqual(await database.run(listMemories(elsewhere)), []);
+  assert.deepEqual(
+    await database.run(
+      Effect.flatMap(memberDb(agents.otherWorkspaces.userId), (db) => listMemories(db, elsewhere)),
+    ),
+    [],
+  );
 });
 
 test("a teammate's agent corrects a memory in place as its own starter's words, and a credential is never kept", async () => {
@@ -4901,7 +4924,11 @@ test("a teammate's agent corrects a memory in place as its own starter's words, 
   assert.equal(corrected.outcome, "corrected");
   assert.equal(refused.status, ACTION_RESULT_STATUS.REJECTED);
   assert.deepEqual(
-    (await database.run(listMemories(workspaceId))).map((memory) => [memory.text, memory.userId]),
+    (
+      await database.run(
+        Effect.flatMap(memberDb(agents.caller.userId), (db) => listMemories(db, workspaceId)),
+      )
+    ).map((memory) => [memory.text, memory.userId]),
     [["Deploys go out from the release branch.", agents.teammates.userId]],
   );
 });
@@ -4970,7 +4997,11 @@ test("forget_memory is refused for a memory in another member's words where the 
 
   assert.equal(refused.status, ACTION_RESULT_STATUS.REJECTED);
   assert.deepEqual(
-    (await database.run(listMemories(workspaceId))).map((each) => each.text),
+    (
+      await database.run(
+        Effect.flatMap(memberDb(agents.caller.userId), (db) => listMemories(db, workspaceId)),
+      )
+    ).map((each) => each.text),
     ["Deploys go out from main."],
   );
 });
@@ -5154,21 +5185,23 @@ test("a private Manager's tasks, agents, and automations are never named to its 
 
   const sweep = Option.getOrThrow(
     await database.run(
-      createAutomation(alice, {
-        organizationId: workspaceId,
-        repositories: [],
-        name: "Runway sweep",
-        trigger: {
-          kind: AUTOMATION_TRIGGER.SCHEDULE,
-          cron: "0 9 * * 1",
-          timezone: "Europe/London",
-        },
-        action: { kind: AUTOMATION_ACTION.AGENT, prompt: "Check the runway." },
-        guards: AUTOMATION_DEFAULT_GUARDS,
-        nextRunAt: null,
-        webhookSecretHash: null,
-        target: { kind: AUTOMATION_TARGET.SAME_AGENT, agentId: manager.id },
-      }),
+      Effect.flatMap(memberDb(alice), (db) =>
+        createAutomation(db, {
+          organizationId: workspaceId,
+          repositories: [],
+          name: "Runway sweep",
+          trigger: {
+            kind: AUTOMATION_TRIGGER.SCHEDULE,
+            cron: "0 9 * * 1",
+            timezone: "Europe/London",
+          },
+          action: { kind: AUTOMATION_ACTION.AGENT, prompt: "Check the runway." },
+          guards: AUTOMATION_DEFAULT_GUARDS,
+          nextRunAt: null,
+          webhookSecretHash: null,
+          target: { kind: AUTOMATION_TARGET.SAME_AGENT, agentId: manager.id },
+        }),
+      ),
     ),
   );
 
@@ -5403,8 +5436,16 @@ test("what an agent on a private task makes stays under its private Manager, and
   const automationId = String(automation.id);
 
   const bob = agents.teammates.userId;
-  expect(Option.isSome(await database.run(readAutomation(alice, automationId)))).toBe(true);
-  expect(Option.isNone(await database.run(readAutomation(bob, automationId)))).toBe(true);
+  expect(
+    Option.isSome(
+      await database.run(Effect.flatMap(memberDb(alice), (db) => readAutomation(db, automationId))),
+    ),
+  ).toBe(true);
+  expect(
+    Option.isNone(
+      await database.run(Effect.flatMap(memberDb(bob), (db) => readAutomation(db, automationId))),
+    ),
+  ).toBe(true);
 
   expect(await outsider(AGENT_TOOL.DELETE_AUTOMATION, { automationId })).toEqual(
     rejected(AUTOMATION_TOOL_REFUSAL.NO_AUTOMATION),
@@ -5428,7 +5469,13 @@ test("what an agent on a private task makes stays under its private Manager, and
   }
 
   await insider(AGENT_TOOL.SAVE_MEMORY, { text: "The lead is Zed.", replaces: NEW_MEMORY.NEW });
-  expect(await database.run(listMemories(workspaceId, WORKSPACE_MEMORIES))).toEqual([]);
+  expect(
+    await database.run(
+      Effect.flatMap(memberDb(agents.caller.userId), (db) =>
+        listMemories(db, workspaceId, WORKSPACE_MEMORIES),
+      ),
+    ),
+  ).toEqual([]);
   const recalled = await insider(AGENT_TOOL.SEARCH_MEMORY, { query: "lead" });
   expect(JSON.stringify(recalled)).toContain("The lead is Zed.");
 });

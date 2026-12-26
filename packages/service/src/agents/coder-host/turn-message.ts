@@ -158,7 +158,7 @@ const tasklessOf = (admitted: AdmittedConversation, turn: CoderTurn) =>
 const memoriesOf = (agent: Agent, words: string) =>
   Effect.gen(function* () {
     const searched = yield* matchWorkspaceMemories(
-      agent.userId,
+      yield* memberDb(agent.userId),
       agent.organizationId,
       words,
       memoriesRecalledBy(agent),
