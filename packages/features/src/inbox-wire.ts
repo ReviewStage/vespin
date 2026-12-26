@@ -35,26 +35,21 @@ import {
   inboxMessageSchema,
   inboxOptionSchema,
   KNOWN_OPTION_MEDIA,
-  RECOMMENDED_FIELDS,
   SETUP_CARD,
   SETUP_FIELDS,
-  WEB_ADDRESS,
 } from "@repo/wire/inbox";
 import { Record as EffectRecord, Schema as EffectSchema, Predicate } from "effect";
 import { AGENT_ATTACHMENT_TYPE, type AgentAttachment } from "./agent-wire.js";
 import { AUDIO_TYPE } from "./audio-signature.js";
 import { taskRefSchema } from "./cli-task-ref.js";
 import { fileMarkers, unescapedMarkers } from "./file-marker.js";
-import { githubRepositoryFullNameSchema } from "./github-repositories-wire.js";
-import { commitShaSchema } from "./link-grammar.js";
 import { fenceOpened } from "./markdown-fence.js";
 import { LINK_PIECE, type LinkPiece, linkLabels, linkPieces, linkSpans } from "./mention-link.js";
 import { pageVersionNumberSchema } from "./page-wire.js";
 import { parsedUrl } from "./parsed-url.js";
 import type { RecordingComparisonWire, RecordingMark } from "./recording-wire.js";
 import { wireUuidSchema } from "./service-wire.js";
-import { CODE_PATH_MAX_CHARS, codeLineSchema } from "./task-wire.js";
-import { boundedText, filledText } from "./text-schema.js";
+import { filledText } from "./text-schema.js";
 import { MP4_TYPE, WEBM_TYPE } from "./video-signature.js";
 
 export {
@@ -136,13 +131,6 @@ export const INBOX_TOOL = {
   READ: "inbox_read_thread",
 } as const;
 
-export const INBOX_BLOCK = {
-  MARKDOWN: "markdown",
-  LINK: "link",
-  CODE: "code",
-  IMAGE: "image",
-} as const;
-
 export const INBOX_FILE_TYPE = {
   ...AGENT_ATTACHMENT_TYPE,
   WEBM: WEBM_TYPE,
@@ -151,15 +139,6 @@ export const INBOX_FILE_TYPE = {
 } as const;
 
 export type InboxFileType = (typeof INBOX_FILE_TYPE)[keyof typeof INBOX_FILE_TYPE];
-
-export const INBOX_RESPONSE = {
-  CHOICE: "choice",
-  APPROVAL: "approval",
-  TEXT: "text",
-  TODO: "task",
-  FORM: "form",
-  NONE: "none",
-} as const;
 
 export const BOOLEAN_ANSWER = {
   YES: "Yes",
@@ -212,11 +191,6 @@ export function statusesMovingTo<Status extends string>(
   return from.filter((status) => moves[status].includes(to));
 }
 
-export const INBOX_APPROVAL_OPTION = {
-  APPROVE: "Approve",
-  DECLINE: "Decline",
-} as const;
-
 const inboxKeySchema = EffectSchema.String.check(
   EffectSchema.isNonEmpty(),
   EffectSchema.isMaxLength(INBOX_BOUNDS.MAX_KEY_CHARS),
@@ -224,46 +198,6 @@ const inboxKeySchema = EffectSchema.String.check(
 );
 
 const SECURE_WEB_ADDRESS = /^https:\/\/\S+$/u;
-
-const WORD_BLOCKS = [
-  EffectSchema.Struct({
-    type: EffectSchema.Literal(INBOX_BLOCK.MARKDOWN),
-    text: filledText(INBOX_BOUNDS.MAX_MARKDOWN_CHARS),
-  }),
-  EffectSchema.Struct({
-    type: EffectSchema.Literal(INBOX_BLOCK.LINK),
-    url: EffectSchema.String.check(
-      EffectSchema.isMaxLength(INBOX_BOUNDS.MAX_URL_CHARS),
-      EffectSchema.isPattern(WEB_ADDRESS),
-    ),
-    label: filledText(INBOX_BOUNDS.MAX_LABEL_CHARS),
-  }),
-  EffectSchema.Struct({
-    type: EffectSchema.Literal(INBOX_BLOCK.CODE),
-    repo: githubRepositoryFullNameSchema,
-    path: filledText(CODE_PATH_MAX_CHARS),
-    startLine: codeLineSchema,
-    endLine: codeLineSchema,
-    sha: commitShaSchema,
-  }),
-] as const;
-
-const imageWords = { alt: filledText(INBOX_BOUNDS.MAX_ALT_CHARS) };
-
-const inboxPostBlockSchema = EffectSchema.Union([
-  ...WORD_BLOCKS,
-  EffectSchema.Struct({
-    type: EffectSchema.Literal(INBOX_BLOCK.IMAGE),
-    path: filledText(INBOX_BOUNDS.MAX_PATH_CHARS),
-    ...imageWords,
-  }),
-]);
-
-export type InboxPostBlock = typeof inboxPostBlockSchema.Type;
-
-const inboxPostBlocksSchema = EffectSchema.Array(inboxPostBlockSchema).check(
-  EffectSchema.isMaxLength(INBOX_BOUNDS.MAX_BLOCKS),
-);
 
 export type InboxOptionMedia = (typeof KNOWN_OPTION_MEDIA)[number]["Type"];
 
@@ -387,48 +321,6 @@ function keptRecommendation(choice: Recommending): KeptRecommendationResult {
     : { recommended: first, recommendations: labels };
 }
 
-const inboxResponseSchema = EffectSchema.Union([
-  EffectSchema.Struct({
-    type: EffectSchema.Literal(INBOX_RESPONSE.CHOICE),
-    options: EffectSchema.Array(inboxOptionSchema).check(
-      EffectSchema.isMinLength(2),
-      EffectSchema.isMaxLength(INBOX_BOUNDS.MAX_OPTIONS),
-    ),
-    multiple: EffectSchema.optionalKey(EffectSchema.Boolean),
-    ...RECOMMENDED_FIELDS,
-  }),
-  EffectSchema.Struct({ type: EffectSchema.Literal(INBOX_RESPONSE.APPROVAL) }),
-  EffectSchema.Struct({
-    type: EffectSchema.Literal(INBOX_RESPONSE.TEXT),
-    placeholder: EffectSchema.optionalKey(boundedText(INBOX_BOUNDS.MAX_LABEL_CHARS)),
-  }),
-  EffectSchema.Struct({ type: EffectSchema.Literal(INBOX_RESPONSE.TODO) }),
-  EffectSchema.Struct({
-    type: EffectSchema.Literal(INBOX_RESPONSE.FORM),
-    fields: EffectSchema.Array(inboxFieldSchema).check(
-      EffectSchema.isMinLength(1),
-      EffectSchema.isMaxLength(INBOX_BOUNDS.MAX_FIELDS),
-    ),
-  }),
-  EffectSchema.Struct({ type: EffectSchema.Literal(INBOX_RESPONSE.NONE) }),
-]);
-
-type InboxResponse = typeof inboxResponseSchema.Type;
-
-export type InboxChoice = Extract<InboxResponse, { type: typeof INBOX_RESPONSE.CHOICE }>;
-
-export type InboxForm = Extract<InboxResponse, { type: typeof INBOX_RESPONSE.FORM }>;
-
-export const inboxPostInputSchema = EffectSchema.Struct({
-  key: inboxKeySchema,
-  title: filledText(INBOX_BOUNDS.MAX_TITLE_CHARS),
-  blocks: EffectSchema.optionalKey(inboxPostBlocksSchema),
-  response: inboxResponseSchema,
-  needsReply: EffectSchema.optionalKey(EffectSchema.Boolean),
-});
-
-export type InboxPost = typeof inboxPostInputSchema.Type;
-
 export const inboxListInputSchema = EffectSchema.Struct({
   of: EffectSchema.Union([
     EffectSchema.Struct({ agentId: wireUuidSchema }),
@@ -450,6 +342,15 @@ const inboxAskSchema = EffectSchema.Union([
 ]);
 
 export type InboxAsk = typeof inboxAskSchema.Type;
+
+export type InboxChoice = Pick<
+  Extract<InboxAsk, { type: typeof INBOX_ASK.DECIDE }>,
+  "options" | "multiple" | "recommended" | "recommendations"
+>;
+
+export interface InboxForm {
+  readonly fields: readonly InboxField[];
+}
 
 export type InboxSetupAsk = Extract<InboxAsk, { type: typeof INBOX_ASK.SETUP }>;
 
@@ -1359,7 +1260,7 @@ function filled(value: InboxFieldValue): boolean {
 const REQUIRED_EMPTY = "A required field of the form is empty.";
 
 function formRefusal(
-  form: Pick<InboxForm, "fields">,
+  form: InboxForm,
   values: InboxFormValues | undefined,
   said: boolean,
 ): string | undefined {

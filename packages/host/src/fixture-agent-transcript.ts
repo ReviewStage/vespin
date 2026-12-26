@@ -11,7 +11,7 @@ import {
   agentMessageReplyLine,
 } from "@repo/features/agent-wire";
 import { CONVERSATION_MEDIA_TYPE } from "@repo/features/conversation-picture-wire";
-import { INBOX_APPROVAL_OPTION, INBOX_ASK } from "@repo/features/inbox-wire";
+import { INBOX_ASK } from "@repo/features/inbox-wire";
 import { MANAGER_CHAT_AUTHOR, type ManagerChatLiveMessage } from "@repo/features/manager-chat-live";
 import { MANAGER_FACE_CHARACTER, MANAGER_FACE_COLOR } from "@repo/features/manager-face";
 import { RECORDING_MARK_KIND } from "@repo/features/recording-wire";
@@ -407,11 +407,8 @@ function transcriptMessages(
             body: "The migration adds `state` to `memberships`, defaulting every row to `active`. It's safe to rerun, and preview holds no real members.",
             ask: {
               type: INBOX_ASK.DECIDE,
-              options: [
-                { label: INBOX_APPROVAL_OPTION.APPROVE },
-                { label: INBOX_APPROVAL_OPTION.DECLINE },
-              ],
-              recommended: INBOX_APPROVAL_OPTION.APPROVE,
+              options: [{ label: "Approve" }, { label: "Decline" }],
+              recommended: "Approve",
             },
           },
           {

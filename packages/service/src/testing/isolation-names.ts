@@ -1,4 +1,3 @@
-import { INBOX_APPROVAL_OPTION } from "@repo/features/inbox-wire";
 import { WORKSPACE_EXPERIMENT_LIST } from "@repo/settings";
 import type { WireValue } from "@repo/wire";
 import { mp4Bytes } from "@repo/wire/testing";
@@ -214,7 +213,7 @@ export const INPUT_VALUES = new Map<string, readonly WireValue[]>([
   ["pushDevices.register.token", ["ab".repeat(32)]],
   ["account.writeViewChoice.id", [ID_OF_NOTHING]],
   ["button", [ID_OF_NOTHING]],
-  ["memberTools.answer_ask.choices", [INBOX_APPROVAL_OPTION.APPROVE]],
+  ["memberTools.answer_ask.choices", ["Approve"]],
   ["memberTools.agent_pull_request_action.threadId", ["PRRT_words"]],
   ["live.before", []],
   ["tasks.find.number", ["1"]],

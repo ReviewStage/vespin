@@ -177,7 +177,7 @@ function ChoiceOptions({
   readOnly = false,
   onDraft,
 }: {
-  choice: Pick<InboxChoice, "options" | "multiple" | "recommended" | "recommendations">;
+  choice: InboxChoice;
   draft: InboxDraft;
   disabled: boolean;
   numbered?: boolean;
@@ -409,7 +409,7 @@ function FormFields({
   text,
   onDraft,
 }: {
-  form: Pick<InboxForm, "fields">;
+  form: InboxForm;
   draft: InboxDraft;
   disabled: boolean;
   readOnly?: boolean;
