@@ -39,7 +39,7 @@ If you already work in Grok Build, its editor [runs its own agent in local workt
 
 ## Each vendor's own cloud agent
 
-Anthropic, OpenAI, GitHub, SpaceXSI, and Cognition each run their own agent in the cloud. You start a task in the browser, it runs in the cloud, and you can open a pull request from the result. Nothing on your end has to stay awake. Parallel tasks still draw on your plan's usage limits.
+Anthropic, OpenAI, GitHub, Grok Build, and Cognition each run their own agent in the cloud. You start a task in the browser, it runs in the cloud, and you can open a pull request from the result. Nothing on your end has to stay awake. Parallel tasks still draw on your plan's usage limits.
 
 [Claude Code on the web](https://code.claude.com/docs/en/claude-code-on-the-web) comes with [Claude's paid plans](https://claude.com/pricing), and [Codex cloud](https://learn.chatgpt.com/docs/cloud) comes with [ChatGPT's paid plans](https://learn.chatgpt.com/docs/pricing). If you already pay for one of those and use only that agent, start there, because it costs you nothing extra. [GitHub Copilot's coding agent](https://docs.github.com/en/copilot/concepts/agents/coding-agent/about-coding-agent) starts from an issue, a file, or a pull request, and while the feature is in public preview it can also [hand the task to Claude or Codex](https://docs.github.com/en/copilot/concepts/agents/about-third-party-agents). [Grok Build's cloud agents](https://docs.grok.com/build/agents-window/cloud-agent) need its [Premium plan or higher](https://grok.com/pricing), and Free and Plus don't include them. [Devin](https://devin.ai/pricing) runs Cognition's own agent and caps how many sessions each plan runs at once.
 
