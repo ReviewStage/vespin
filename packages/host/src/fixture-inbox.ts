@@ -4029,12 +4029,18 @@ const DIGEST_SENDER_MESSAGES: readonly ManagerThreadMessage[] = [
   { ago: 9 * HOUR, text: "A new address needs its own DNS records. The one we have does not." },
   { by: DEAN, ago: 8 * HOUR, text: "Set both up, then we can pick." },
   { ago: 7 * HOUR, text: "The records for the new address are in. They take an hour to settle." },
+  {
+    by: DEAN,
+    ago: 5.5 * HOUR,
+    text: "Do both addresses reach the inbox, or does one land in spam?",
+    answers: { ask: fixtureId(751), reply: INBOX_REPLY.ANSWERED },
+  },
   { ago: 5 * HOUR, text: "A test digest from each address reached the inbox, not spam." },
   {
     ago: 4 * HOUR,
     text: "Both addresses pass the mail provider's checks. Which one should send the digest?",
   },
-].map(({ by, ago, text }, index, { length }) => {
+].map(({ by, ago, text, answers }, index, { length }) => {
   const id =
     index === 0 ? DIGEST_SENDER.ROOT : index === length - 1 ? DIGEST_SENDER.ASK : `5f1c8a3${index}`;
 
@@ -4052,6 +4058,7 @@ const DIGEST_SENDER_MESSAGES: readonly ManagerThreadMessage[] = [
     broadcast: false,
     turnId: null,
     lineId: null,
+    ...(answers === undefined ? undefined : { answers, settlesAsk: true }),
     createdAt: LANDED - ago,
     editedAt: null,
   };
@@ -4066,7 +4073,8 @@ function digestSenderRead(): AppManagerChatThreads[string] {
 }
 
 function digestSenderThread(): ManagerThreadView {
-  const [root, ...replies] = DIGEST_SENDER_MESSAGES;
+  const [root, ...held] = DIGEST_SENDER_MESSAGES;
+  const replies = held.filter((message) => message.settlesAsk !== true);
   const [staged] = MANAGER_THREADS.threads;
 
   if (root === undefined || staged === undefined) throw new Error("No thread is staged.");
@@ -4075,7 +4083,7 @@ function digestSenderThread(): ManagerThreadView {
     ...staged,
     rootId: root.id,
     rootSeq: root.seq,
-    latestSeq: root.seq + replies.length,
+    latestSeq: root.seq + held.length,
     replyCount: replies.length,
     lastActivityAt: LANDED - 4 * HOUR,
     unread: true,
