@@ -10,6 +10,7 @@ export const TYPE_ROLE = {
   TAG: "footnote",
   ROW_TAG: "subheadline",
   GROUP_HEADER: "footnote",
+  GROUP_FOOTER: "footnote",
   COUNT: "footnote",
   BADGE: "caption2",
   SECTION_HEAD: "body",
