@@ -102,6 +102,8 @@ const generatedHelp = (command: (typeof GENERATED_COMMANDS)[number]["command"]) 
 
 const FLAG_NAME = /--[a-z][a-z-]*/gu;
 
+const GLOBAL_NAMES: ReadonlySet<string> = new Set(["--json", "--quiet", "--url", "--workspace"]);
+
 const listed = <Key extends string>(key: Key, names: readonly string[]) =>
   names.length === 0 ? undefined : { [key]: names };
 
@@ -124,7 +126,8 @@ const differenceOf = Effect.fnUntraced(function* (
   const named = new Set(helpText.flatMap((text) => text.match(FLAG_NAME) ?? []));
 
   const missing = [...named].filter(
-    (name) => !theirs.has(name) && !theirs.has(name.replace("--no-", "--")),
+    (name) =>
+      !GLOBAL_NAMES.has(name) && !theirs.has(name) && !theirs.has(name.replace("--no-", "--")),
   );
 
   const difference: Difference = {

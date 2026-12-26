@@ -170,7 +170,7 @@
       "operation": "messages.agentNewest",
       "output": "json",
       "handWrittenOnly": ["--follow", "--worker", "--call"],
-      "helpNamesMissingFlags": ["--worker", "--call", "--follow", "--json"]
+      "helpNamesMissingFlags": ["--worker", "--call", "--follow"]
     },
     "agent chat": {
       "operation": "messages.chatRead",
@@ -210,8 +210,7 @@
       "operation": "agents.rewind",
       "output": "json",
       "handWrittenOnly": ["<message>"],
-      "generatedOnly": ["--message"],
-      "helpNamesMissingFlags": ["--json"]
+      "generatedOnly": ["--message"]
     },
     "agent delete": {
       "operation": "agents.delete",
