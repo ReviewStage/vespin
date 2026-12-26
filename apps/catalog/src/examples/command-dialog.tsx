@@ -67,6 +67,15 @@ function paletteGroups(close: () => void): CommandGroup[] {
   ];
 }
 
+function matching(groups: readonly CommandGroup[], query: string): CommandGroup[] {
+  const typed = query.trim().toLowerCase();
+
+  return groups.map((group) => ({
+    ...group,
+    items: group.items.filter((item) => item.words.toLowerCase().includes(typed)),
+  }));
+}
+
 function PaletteFoot(): React.JSX.Element {
   return (
     <>
@@ -84,6 +93,7 @@ function CommandDialogExample(): React.JSX.Element {
   const [palette, setPalette] = useState(false);
   const [query, setQuery] = useState("");
   const [page, setPage] = useState(false);
+  const [pageQuery, setPageQuery] = useState("");
 
   return (
     <>
@@ -91,7 +101,10 @@ function CommandDialogExample(): React.JSX.Element {
         <Button
           variant={BUTTON_VARIANT.OUTLINE}
           aria-haspopup="dialog"
-          onClick={() => setPalette(true)}
+          onClick={() => {
+            setQuery("");
+            setPalette(true);
+          }}
         >
           Open the palette
         </Button>
@@ -102,7 +115,10 @@ function CommandDialogExample(): React.JSX.Element {
           onOpenChange={setPalette}
           label="Command palette"
           placeholder="Search tasks and actions"
-          groups={paletteGroups(() => setPalette(false))}
+          groups={matching(
+            paletteGroups(() => setPalette(false)),
+            query,
+          )}
           foot={<PaletteFoot />}
         />
       </CatalogSection>
@@ -110,20 +126,26 @@ function CommandDialogExample(): React.JSX.Element {
         <Button
           variant={BUTTON_VARIANT.OUTLINE}
           aria-haspopup="dialog"
-          onClick={() => setPage(true)}
+          onClick={() => {
+            setPageQuery("");
+            setPage(true);
+          }}
         >
           Open as a page
         </Button>
         <CommandDialog
           open={page}
-          query={query}
-          onQueryChange={setQuery}
+          query={pageQuery}
+          onQueryChange={setPageQuery}
           onOpenChange={setPage}
           label="Search"
           placeholder="Search tasks and actions"
           presentation={COMMAND_PRESENTATION.PAGE}
           head={<strong>Search</strong>}
-          groups={paletteGroups(() => setPage(false)).map((group) => ({
+          groups={matching(
+            paletteGroups(() => setPage(false)),
+            pageQuery,
+          ).map((group) => ({
             ...group,
             act: { label: "Show all", onPress: () => setPage(false) },
           }))}
