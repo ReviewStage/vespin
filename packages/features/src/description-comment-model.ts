@@ -142,15 +142,18 @@ export function commentThreadLines(thread: DescriptionCommentThread): CommentThr
   return { opening, comments };
 }
 
+function writtenBy(entry: DescriptionCommentEntry, readerId: string): boolean {
+  return (
+    entry.writer.actor === DESCRIPTION_COMMENT_ACTOR.MEMBER && entry.writer.by?.userId === readerId
+  );
+}
+
 export function commentActs(
   thread: DescriptionCommentThread,
   entry: DescriptionCommentEntry,
   readerId: string | undefined,
 ): readonly CommentAct[] {
-  const mine =
-    readerId !== undefined &&
-    entry.writer.actor === DESCRIPTION_COMMENT_ACTOR.MEMBER &&
-    entry.writer.by?.userId === readerId;
+  const mine = readerId !== undefined && writtenBy(entry, readerId);
 
   const first = threadComments(thread)[0]?.id === entry.id;
   const acts: CommentAct[] = mine ? [COMMENT_ACT.EDIT] : [];
@@ -175,10 +178,7 @@ function unreadFrom(
   return (
     entry.kind === DESCRIPTION_COMMENT_ENTRY.COMMENT &&
     entry.at > readThrough &&
-    !(
-      entry.writer.actor === DESCRIPTION_COMMENT_ACTOR.MEMBER &&
-      entry.writer.by?.userId === readerId
-    )
+    !writtenBy(entry, readerId)
   );
 }
 
@@ -205,12 +205,6 @@ export function unreadOpenThreads(
     (thread) =>
       thread.status === DESCRIPTION_COMMENT_STATUS.OPEN && threadUnread(thread, readerId) === true,
   ).length;
-}
-
-function writtenBy(entry: DescriptionCommentEntry, readerId: string): boolean {
-  return (
-    entry.writer.actor === DESCRIPTION_COMMENT_ACTOR.MEMBER && entry.writer.by?.userId === readerId
-  );
 }
 
 export function threadLookSends(

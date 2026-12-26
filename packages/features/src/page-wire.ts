@@ -16,7 +16,6 @@ export {
   pageTitleSchema,
   pageVersionNumberSchema,
   pageWriteSchema,
-  taskPagePlaceSchema,
   taskPagesAnswerSchema,
   taskPageVersionAnswerSchema,
 } from "@repo/wire/task-files";

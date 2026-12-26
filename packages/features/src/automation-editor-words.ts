@@ -30,6 +30,8 @@ import {
 } from "./trigger-catalog.js";
 import { IRREVERSIBLE_WORDS } from "./words.js";
 
+export { PULL_REQUEST_EVENTS } from "./automation-list-model.js";
+
 interface EditorChoice<Value> {
   readonly value: Value;
   readonly label: string;
@@ -126,13 +128,6 @@ export const PULL_REQUEST_MOMENTS: readonly EditorChoice<PullRequestMoment>[] = 
   { value: PULL_REQUEST_MOMENT.READY, label: "When marked ready" },
   { value: PULL_REQUEST_MOMENT.PUSHED, label: "When pushed to" },
 ];
-
-export const PULL_REQUEST_EVENTS: ReadonlySet<GitHubTriggerEvent> = new Set([
-  GITHUB_TRIGGER_EVENT.PULL_REQUEST_OPENED,
-  GITHUB_TRIGGER_EVENT.PULL_REQUEST_LABELED,
-  GITHUB_TRIGGER_EVENT.PULL_REQUEST_UPDATED,
-  GITHUB_TRIGGER_EVENT.PULL_REQUEST_MERGED,
-]);
 
 export const GITHUB_SWITCH_WORDS = {
   SKIP_DRAFTS: "Skip drafts",

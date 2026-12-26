@@ -418,6 +418,16 @@ export const PRODUCT_EXPERIMENT_SCOPE = {
 export type ProductExperimentScope =
   (typeof PRODUCT_EXPERIMENT_SCOPE)[keyof typeof PRODUCT_EXPERIMENT_SCOPE];
 
+function rungOf<const Rung extends number>(
+  table: Readonly<Record<string, Rung>>,
+  lowest: Rung,
+): (measured: number) => Rung {
+  const ladder = Object.values(table).sort((left, right) => right - left);
+
+  return (measured) =>
+    Number.isFinite(measured) ? (ladder.find((rung) => measured >= rung) ?? lowest) : lowest;
+}
+
 const PRODUCT_SESSION_COUNT_BUCKET = {
   NONE: 0,
   ONE: 1,
@@ -427,20 +437,10 @@ const PRODUCT_SESSION_COUNT_BUCKET = {
   CROWD: 25,
 } as const;
 
-export type ProductSessionCountBucket =
-  (typeof PRODUCT_SESSION_COUNT_BUCKET)[keyof typeof PRODUCT_SESSION_COUNT_BUCKET];
-
-const PRODUCT_SESSION_COUNT_LADDER: readonly ProductSessionCountBucket[] = Object.values(
+export const productSessionCountBucket = rungOf(
   PRODUCT_SESSION_COUNT_BUCKET,
-).sort((left, right) => right - left);
-
-export function productSessionCountBucket(count: number): ProductSessionCountBucket {
-  if (!Number.isFinite(count)) return PRODUCT_SESSION_COUNT_BUCKET.NONE;
-
-  return (
-    PRODUCT_SESSION_COUNT_LADDER.find((rung) => count >= rung) ?? PRODUCT_SESSION_COUNT_BUCKET.NONE
-  );
-}
+  PRODUCT_SESSION_COUNT_BUCKET.NONE,
+);
 
 const PRODUCT_ELAPSED_SECONDS = {
   NONE: 0,
@@ -455,20 +455,10 @@ const PRODUCT_ELAPSED_SECONDS = {
   HOUR: 3600,
 } as const;
 
-export type ProductElapsedSeconds =
-  (typeof PRODUCT_ELAPSED_SECONDS)[keyof typeof PRODUCT_ELAPSED_SECONDS];
+const rungElapsedSeconds = rungOf(PRODUCT_ELAPSED_SECONDS, PRODUCT_ELAPSED_SECONDS.NONE);
 
-const PRODUCT_ELAPSED_LADDER: readonly ProductElapsedSeconds[] = Object.values(
-  PRODUCT_ELAPSED_SECONDS,
-).sort((left, right) => right - left);
-
-export function productElapsedSeconds(milliseconds: number): ProductElapsedSeconds {
-  const seconds = milliseconds / 1000;
-
-  if (!Number.isFinite(seconds)) return PRODUCT_ELAPSED_SECONDS.NONE;
-
-  return PRODUCT_ELAPSED_LADDER.find((rung) => seconds >= rung) ?? PRODUCT_ELAPSED_SECONDS.NONE;
-}
+export const productElapsedSeconds = (milliseconds: number) =>
+  rungElapsedSeconds(milliseconds / 1000);
 
 const PRODUCT_LAUNCH_SECONDS = {
   UNDER_A_FIFTH: 0,
@@ -722,19 +712,10 @@ export const PRODUCT_ROW_KIND = {
 
 export type ProductRowKind = (typeof PRODUCT_ROW_KIND)[keyof typeof PRODUCT_ROW_KIND];
 
-const PRODUCT_LAUNCH_LADDER: readonly ProductLaunchSeconds[] = Object.values(
-  PRODUCT_LAUNCH_SECONDS,
-).sort((left, right) => right - left);
+const rungLaunchSeconds = rungOf(PRODUCT_LAUNCH_SECONDS, PRODUCT_LAUNCH_SECONDS.UNDER_A_FIFTH);
 
-export function productLaunchSeconds(milliseconds: number): ProductLaunchSeconds {
-  const seconds = milliseconds / 1000;
-
-  if (!Number.isFinite(seconds)) return PRODUCT_LAUNCH_SECONDS.UNDER_A_FIFTH;
-
-  return (
-    PRODUCT_LAUNCH_LADDER.find((rung) => seconds >= rung) ?? PRODUCT_LAUNCH_SECONDS.UNDER_A_FIFTH
-  );
-}
+export const productLaunchSeconds = (milliseconds: number) =>
+  rungLaunchSeconds(milliseconds / 1000);
 
 const PRODUCT_DRAWN_MS = {
   UNDER_100: 0,
@@ -749,17 +730,7 @@ const PRODUCT_DRAWN_MS = {
   MS_5000: 5000,
 } as const;
 
-export type ProductDrawnMilliseconds = (typeof PRODUCT_DRAWN_MS)[keyof typeof PRODUCT_DRAWN_MS];
-
-const PRODUCT_DRAWN_LADDER: readonly ProductDrawnMilliseconds[] = Object.values(
-  PRODUCT_DRAWN_MS,
-).sort((left, right) => right - left);
-
-export function productDrawnMilliseconds(milliseconds: number): ProductDrawnMilliseconds {
-  if (!Number.isFinite(milliseconds)) return PRODUCT_DRAWN_MS.UNDER_100;
-
-  return PRODUCT_DRAWN_LADDER.find((rung) => milliseconds >= rung) ?? PRODUCT_DRAWN_MS.UNDER_100;
-}
+export const productDrawnMilliseconds = rungOf(PRODUCT_DRAWN_MS, PRODUCT_DRAWN_MS.UNDER_100);
 
 export const PRODUCT_REPLY_KIND = {
   WORDS: "words",
@@ -794,15 +765,7 @@ const PRODUCT_OPEN_MS = {
 
 export type ProductOpenMilliseconds = (typeof PRODUCT_OPEN_MS)[keyof typeof PRODUCT_OPEN_MS];
 
-const PRODUCT_OPEN_LADDER: readonly ProductOpenMilliseconds[] = Object.values(PRODUCT_OPEN_MS).sort(
-  (left, right) => right - left,
-);
-
-export function productOpenMilliseconds(milliseconds: number): ProductOpenMilliseconds {
-  if (!Number.isFinite(milliseconds)) return PRODUCT_OPEN_MS.UNDER_100;
-
-  return PRODUCT_OPEN_LADDER.find((rung) => milliseconds >= rung) ?? PRODUCT_OPEN_MS.UNDER_100;
-}
+export const productOpenMilliseconds = rungOf(PRODUCT_OPEN_MS, PRODUCT_OPEN_MS.UNDER_100);
 
 const PRODUCT_LOAD_COUNT = {
   NONE: 0,
@@ -816,15 +779,7 @@ const PRODUCT_LOAD_COUNT = {
 
 export type ProductLoadCount = (typeof PRODUCT_LOAD_COUNT)[keyof typeof PRODUCT_LOAD_COUNT];
 
-const PRODUCT_LOAD_COUNT_LADDER: readonly ProductLoadCount[] = Object.values(
-  PRODUCT_LOAD_COUNT,
-).sort((left, right) => right - left);
-
-export function productLoadCount(count: number): ProductLoadCount {
-  if (!Number.isFinite(count)) return PRODUCT_LOAD_COUNT.NONE;
-
-  return PRODUCT_LOAD_COUNT_LADDER.find((rung) => count >= rung) ?? PRODUCT_LOAD_COUNT.NONE;
-}
+export const productLoadCount = rungOf(PRODUCT_LOAD_COUNT, PRODUCT_LOAD_COUNT.NONE);
 
 const PRODUCT_THREAD_COUNT = {
   NONE: 0,
@@ -838,17 +793,7 @@ const PRODUCT_THREAD_COUNT = {
   TENS_OF_THOUSANDS: 30000,
 } as const;
 
-export type ProductThreadCount = (typeof PRODUCT_THREAD_COUNT)[keyof typeof PRODUCT_THREAD_COUNT];
-
-const PRODUCT_THREAD_COUNT_LADDER: readonly ProductThreadCount[] = Object.values(
-  PRODUCT_THREAD_COUNT,
-).sort((left, right) => right - left);
-
-export function productThreadCount(count: number): ProductThreadCount {
-  if (!Number.isFinite(count)) return PRODUCT_THREAD_COUNT.NONE;
-
-  return PRODUCT_THREAD_COUNT_LADDER.find((rung) => count >= rung) ?? PRODUCT_THREAD_COUNT.NONE;
-}
+export const productThreadCount = rungOf(PRODUCT_THREAD_COUNT, PRODUCT_THREAD_COUNT.NONE);
 
 const PRODUCT_KEPT_MEGABYTES = {
   NONE: 0,
@@ -862,21 +807,9 @@ const PRODUCT_KEPT_MEGABYTES = {
   EIGHT_HUNDRED: 800,
 } as const;
 
-export type ProductKeptMegabytes =
-  (typeof PRODUCT_KEPT_MEGABYTES)[keyof typeof PRODUCT_KEPT_MEGABYTES];
+const rungKeptMegabytes = rungOf(PRODUCT_KEPT_MEGABYTES, PRODUCT_KEPT_MEGABYTES.NONE);
 
-const PRODUCT_KEPT_MEGABYTES_LADDER: readonly ProductKeptMegabytes[] = Object.values(
-  PRODUCT_KEPT_MEGABYTES,
-).sort((left, right) => right - left);
-
-export function productKeptMegabytes(bytes: number): ProductKeptMegabytes {
-  if (!Number.isFinite(bytes)) return PRODUCT_KEPT_MEGABYTES.NONE;
-  const megabytes = bytes / 1_000_000;
-
-  return (
-    PRODUCT_KEPT_MEGABYTES_LADDER.find((rung) => megabytes >= rung) ?? PRODUCT_KEPT_MEGABYTES.NONE
-  );
-}
+export const productKeptMegabytes = (bytes: number) => rungKeptMegabytes(bytes / 1_000_000);
 
 export function productResumeCounted(leftAt: number, launchWindowEnd: number): boolean {
   return leftAt >= launchWindowEnd;
@@ -924,17 +857,7 @@ const PRODUCT_LOAD_MS = {
   S_120: 120_000,
 } as const;
 
-export type ProductLoadMilliseconds = (typeof PRODUCT_LOAD_MS)[keyof typeof PRODUCT_LOAD_MS];
-
-const PRODUCT_LOAD_MS_LADDER: readonly ProductLoadMilliseconds[] = Object.values(
-  PRODUCT_LOAD_MS,
-).sort((left, right) => right - left);
-
-export function productLoadMilliseconds(milliseconds: number): ProductLoadMilliseconds {
-  if (!Number.isFinite(milliseconds)) return PRODUCT_LOAD_MS.UNDER_250;
-
-  return PRODUCT_LOAD_MS_LADDER.find((rung) => milliseconds >= rung) ?? PRODUCT_LOAD_MS.UNDER_250;
-}
+export const productLoadMilliseconds = rungOf(PRODUCT_LOAD_MS, PRODUCT_LOAD_MS.UNDER_250);
 
 const PRODUCT_LAG_MS = {
   UNDER_4: 0,
@@ -963,15 +886,7 @@ const PRODUCT_LAG_MS = {
 
 export type ProductLagMilliseconds = (typeof PRODUCT_LAG_MS)[keyof typeof PRODUCT_LAG_MS];
 
-const PRODUCT_LAG_LADDER: readonly ProductLagMilliseconds[] = Object.values(PRODUCT_LAG_MS).sort(
-  (left, right) => right - left,
-);
-
-export function productLagMilliseconds(milliseconds: number): ProductLagMilliseconds {
-  if (!Number.isFinite(milliseconds)) return PRODUCT_LAG_MS.UNDER_4;
-
-  return PRODUCT_LAG_LADDER.find((rung) => milliseconds >= rung) ?? PRODUCT_LAG_MS.UNDER_4;
-}
+export const productLagMilliseconds = rungOf(PRODUCT_LAG_MS, PRODUCT_LAG_MS.UNDER_4);
 
 export const PRODUCT_LOAD_WINDOW = {
   WHOLE: "whole",

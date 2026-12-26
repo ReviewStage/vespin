@@ -117,8 +117,6 @@ const WORKSPACE_PLACES: ReadonlySet<string> = new Set([
 
 const SETTINGS_PAGE = /^[a-z][a-z0-9]*(?:-[a-z0-9]+)*$/u;
 
-const DAY_KEY = /^\d{4}-\d{2}-\d{2}$/u;
-
 const WHOLE = /^\d{1,15}$/u;
 
 const ANCHOR = /^[\p{L}\p{M}\p{N}\p{Pc}-]+$/u;
@@ -333,10 +331,7 @@ const linkDestinationSchema = EffectSchema.Union([
     userId: EffectSchema.optionalKey(idSchema),
     workspaceId: EffectSchema.optionalKey(idSchema),
     day: EffectSchema.optionalKey(
-      EffectSchema.String.check(
-        EffectSchema.isPattern(DAY_KEY),
-        EffectSchema.makeFilter((value: string) => isUtcDayKey(value)),
-      ),
+      EffectSchema.String.check(EffectSchema.makeFilter((value: string) => isUtcDayKey(value))),
     ),
   }),
 ]);

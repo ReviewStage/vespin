@@ -113,7 +113,7 @@ const PULL_REQUEST_MOMENT_WORDS = {
   [PULL_REQUEST_MOMENT.PUSHED]: "pushed to",
 } as const satisfies Record<PullRequestMoment, string>;
 
-const PULL_REQUEST_EVENTS: ReadonlySet<GitHubTriggerEvent> = new Set([
+export const PULL_REQUEST_EVENTS: ReadonlySet<GitHubTriggerEvent> = new Set([
   GITHUB_TRIGGER_EVENT.PULL_REQUEST_OPENED,
   GITHUB_TRIGGER_EVENT.PULL_REQUEST_LABELED,
   GITHUB_TRIGGER_EVENT.PULL_REQUEST_UPDATED,

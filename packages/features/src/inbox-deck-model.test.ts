@@ -31,8 +31,8 @@ import {
   type InboxMessage,
   type InboxStatus,
 } from "./inbox-wire.js";
-import { MANAGER_CHAT_AUTHOR } from "./manager-chat-live.js";
 import type { ManagerThreadView } from "./manager-threads-live.js";
+import { managerThreadView } from "./testing/manager-thread-view.js";
 
 const READER = "user-reader";
 const NOW = 1_000;
@@ -70,44 +70,6 @@ function item(
   };
 
   return inboxRowOf(whole);
-}
-
-function managerThread(unread: boolean): ManagerThreadView {
-  return {
-    agentId: "manager",
-    rootId: "root",
-    rootSeq: 1,
-    latestSeq: 1,
-    replyCount: 0,
-    managerTitle: "Release manager",
-    managerFace: null,
-    lastActivityAt: 20,
-    doneThrough: null,
-    unread,
-    readThrough: null,
-    markedUnread: false,
-    remindAt: null,
-    remindThrough: null,
-    root: {
-      id: "root",
-      agentId: "manager",
-      seq: 1,
-      clientKey: "root",
-      authorKind: MANAGER_CHAT_AUTHOR.AGENT,
-      authorUserId: null,
-      authorName: "Release manager",
-      text: "Shipped the fix.",
-      attachments: [],
-      threadRoot: null,
-      broadcast: false,
-      turnId: null,
-      lineId: null,
-      createdAt: 1,
-      editedAt: null,
-    },
-    replies: [],
-    askedEarlier: [],
-  };
 }
 
 function cardsOf(
@@ -170,7 +132,7 @@ describe("a reply sent on a card", () => {
   }
 
   function asking(keys: readonly string[]): ManagerThreadView {
-    const thread = managerThread(false);
+    const thread = managerThreadView();
 
     return {
       ...thread,
@@ -226,16 +188,16 @@ test("a card handled on one ask comes back when the same item asks again", () =>
 
 test("a Manager thread with no Inbox item joins the deck, in the order it is handed", () => {
   const open = item("ask", [asked("a1", 10)]);
-  const cards = cardsOf([open], [managerThread(true)]);
+  const cards = cardsOf([open], [managerThreadView({ unread: true })]);
 
   expect(shown(EMPTY_INBOX_DECK, cards).keys).toEqual(["ask", "1"]);
   expect(shown(EMPTY_INBOX_DECK, cards.toReversed()).keys).toEqual(["1", "ask"]);
-  expect(shown(EMPTY_INBOX_DECK, cardsOf([], [managerThread(false)])).keys).toEqual([]);
+  expect(shown(EMPTY_INBOX_DECK, cardsOf([], [managerThreadView()])).keys).toEqual([]);
 });
 
 test("a Manager card the reader answers stays on show until they move on, and comes back only when something new lands", () => {
   const chatId = "a1b2c3d4";
-  const quiet = managerThread(true);
+  const quiet = managerThreadView({ unread: true });
   const thread = { ...quiet, rootId: chatId, root: { ...quiet.root, id: chatId } };
 
   const askOf = (said: readonly InboxMessage[], status: InboxStatus) =>

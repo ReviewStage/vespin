@@ -13,6 +13,7 @@ import {
   mediaRegionSchema,
   mediaTimestampMsSchema,
 } from "./description-comment-wire.js";
+import { groupedBy } from "./grouped-by.js";
 import {
   LIVE_MODE,
   LIVE_PARAM,
@@ -152,20 +153,6 @@ type ThreadLiveRow = LiveRowOf<typeof THREADS>;
 type EntryLiveRow = LiveRowOf<typeof ENTRIES>;
 
 type FileLiveRow = LiveRowOf<typeof FILES>;
-
-function groupedBy<Row>(rows: readonly Row[], keyOf: (row: Row) => string): Map<string, Row[]> {
-  const groups = new Map<string, Row[]>();
-
-  for (const row of rows) {
-    const key = keyOf(row);
-    const group = groups.get(key);
-
-    if (group === undefined) groups.set(key, [row]);
-    else group.push(row);
-  }
-
-  return groups;
-}
 
 function askedOf(row: EntryLiveRow): DescriptionCommentAsked | undefined {
   return row.askedActor === DESCRIPTION_COMMENT_ACTOR.AGENT && row.askedAgentId !== null

@@ -13,6 +13,7 @@ import {
 } from "./account-inbox-wire.js";
 import { fromMessageSchema } from "./agent-wire.js";
 import { refuses } from "./contract/base.js";
+import { groupedBy } from "./grouped-by.js";
 import {
   addressedToOf,
   INBOX_BOUNDS,
@@ -318,25 +319,6 @@ type InboxLiveRow = typeof inboxLiveRowSchema.Type;
 type InboxLiveMessage = typeof inboxLiveMessageSchema.Type;
 
 type InboxLiveFile = typeof inboxLiveFileSchema.Type;
-
-function groupedBy<Row>(
-  rows: readonly Row[],
-  keyOf: (row: Row) => string | null,
-): ReadonlyMap<string, readonly Row[]> {
-  const groups = new Map<string, Row[]>();
-
-  for (const row of rows) {
-    const key = keyOf(row);
-
-    if (key === null) continue;
-    const group = groups.get(key);
-
-    if (group === undefined) groups.set(key, [row]);
-    else group.push(row);
-  }
-
-  return groups;
-}
 
 function filesInOrder(files: readonly InboxLiveFile[] | undefined) {
   return (files ?? [])

@@ -33,7 +33,6 @@ export {
   pageTitleSchema,
   pageVersionNumberSchema,
   pageWriteSchema,
-  taskPagePlaceSchema,
   taskPagesAnswerSchema,
   taskPageVersionAnswerSchema,
 } from "./page-wire.js";

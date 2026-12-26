@@ -97,18 +97,10 @@ export function pageAskOf({
   readonly readerId: string | undefined;
   readonly chosen?: string | undefined;
 }): InboxItem | undefined {
-  const asking = new Map<string, InboxItem>();
+  const held = [...items];
+  const row = pageAskRowOf({ rows: held.map(inboxRowOf), pageId, readerId, chosen });
 
-  for (const item of items) {
-    if (rowAsksOnPage(inboxRowOf(item), pageId, readerId)) asking.set(item.id, item);
-  }
-
-  const named = chosen === undefined ? undefined : asking.get(chosen);
-
-  if (named !== undefined) return named;
-  const [only, ...more] = asking.values();
-
-  return more.length === 0 ? only : undefined;
+  return row === undefined ? undefined : held.findLast((item) => item.id === row.id);
 }
 
 export function threadAskOf({

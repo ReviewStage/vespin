@@ -25,7 +25,7 @@ import {
 } from "./agent-wire.js";
 import { threadLineTitle, threadLineWords } from "./inbox-wire.js";
 import type { IntegrationProvider } from "./integration-wire.js";
-import { fencedBlock } from "./markdown-fence.js";
+import { codeSpan, fencedBlock } from "./markdown-fence.js";
 import { cardTitle, plainWords } from "./plain-words.js";
 import {
   leftOutLine,
@@ -361,17 +361,6 @@ export function agentTranscript(input: {
   };
 }
 
-function longestTicks(text: string): number {
-  return Math.max(0, ...(text.match(/`+/gu) ?? []).map((run) => run.length));
-}
-
-function inlineCode(text: string): string {
-  const ticks = "`".repeat(longestTicks(text) + 1);
-  const pad = text.startsWith("`") || text.endsWith("`") ? " " : "";
-
-  return `${ticks}${pad}${text}${pad}${ticks}`;
-}
-
 function fenced(text: string, language: string): string {
   return fencedBlock(text.trimEnd(), language);
 }
@@ -407,7 +396,7 @@ function callSaid(call: CopiedCall, styled: (verb: string) => string) {
 
   if (subject === "") return styled(verb).replace(/:$/u, "");
 
-  return `${styled(verb)}${joiner}${code ? inlineCode(subject) : subject}`;
+  return `${styled(verb)}${joiner}${code ? codeSpan(subject) : subject}`;
 }
 
 function conciseTurn(turn: CopiedTurn): string[] {
