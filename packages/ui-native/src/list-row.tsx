@@ -89,7 +89,7 @@ import {
   rowTime,
   sparedMarks,
 } from "./interactions.js";
-import { KIND_BADGE_HEARD, KindBadge, type KindBadgeKind } from "./kind-badge.js";
+import { KIND_BADGE, KIND_BADGE_HEARD, KindBadge, type KindBadgeKind } from "./kind-badge.js";
 import { type RowInset, useRowInset } from "./layout-margin.js";
 import {
   AgentTile,
@@ -738,6 +738,8 @@ function asking(content: ReactElement, question: RowQuestion | undefined): React
   return question === undefined ? content : <RowAsking question={question}>{content}</RowAsking>;
 }
 
+const NO_ACTS: LongPressGroup = [];
+
 export function RowFrame({
   id,
   row,
@@ -756,6 +758,8 @@ export function RowFrame({
   rule,
   sidebarVertical,
   testId,
+  menuOpens = true,
+  heardActs = NO_ACTS,
 }: RowActs & {
   readonly id: string;
   readonly row: ReactElement;
@@ -766,6 +770,8 @@ export function RowFrame({
   readonly column?: LeadColumn | undefined;
   readonly rule?: boolean | undefined;
   readonly sidebarVertical?: number | undefined;
+  readonly menuOpens?: boolean | undefined;
+  readonly heardActs?: LongPressGroup | undefined;
 }) {
   const colors = useColors();
   const inset = useRowInset();
@@ -786,7 +792,7 @@ export function RowFrame({
   const groups: readonly LongPressGroup[] = given ?? [swiped];
 
   const opening: readonly RowAction[] =
-    preview === undefined || open === undefined
+    !menuOpens || preview === undefined || open === undefined
       ? []
       : [
           {
@@ -820,6 +826,16 @@ export function RowFrame({
       });
 
   const pressMenu = (path: readonly number[]) => menuPressAt(drawn, path)?.();
+
+  const heardGroups: readonly LongPressGroup[] = [heardActs, ...drawn];
+
+  const heardTree =
+    heardActs.length === 0 ? tree : JSON.stringify({ groups: menuTree(heardGroups, inks) });
+
+  const pressHeard =
+    heardActs.length === 0
+      ? pressMenu
+      : (path: readonly number[]) => menuPressAt(heardGroups, path)?.();
 
   const pickedHere = pickedRows?.has(id) === true;
   const sidebarSelected = system && sidebarPicked === id;
@@ -870,7 +886,7 @@ export function RowFrame({
           accessibilityLabel(heard.label),
           accessibilityValue(heardValue(heard.value)),
           ...(open === undefined ? [] : [accessibilityAddTraits(["isButton"])]),
-          rowHeard(tree, pressMenu),
+          rowHeard(heardTree, pressHeard),
         ]),
     ...(link === undefined ? [] : [dragLink(link)]),
     ...(sidebarSelected && open !== undefined && !choosing
@@ -1793,7 +1809,9 @@ export function TaskRow(props: TaskRowProps) {
   const look = useContext(TaskRowLookContext);
   const lead = useScaledSize(grouped ? MARK_SIZE.ROW_RAIL : look.column.width);
   const column = useNestColumn(look);
-  const folds = [...foldActions(fold, SUB_TASK_FOLD), ...foldActions(agentsFold, AGENTS_FOLD)];
+  const manager = props.agent?.kind === KIND_BADGE.MANAGER;
+  const agentFolds = foldActions(agentsFold, AGENTS_FOLD);
+  const folds = [...foldActions(fold, SUB_TASK_FOLD), ...(manager ? [] : agentFolds)];
 
   const subTasksCaret =
     fold === undefined ? undefined : (
@@ -1964,6 +1982,8 @@ export function TaskRow(props: TaskRowProps) {
       rule={grouped ? true : look.rule}
       sidebarVertical={look.sidebarVertical}
       menu={[folds, ...(props.menu ?? [])]}
+      menuOpens={!manager}
+      heardActs={manager ? agentFolds : undefined}
       heard={props.heard ?? taskHeard(props, minute)}
     />
   );

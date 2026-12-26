@@ -93,10 +93,10 @@ import {
   ARCHIVED_SEND_LABEL,
   agentTitleMark,
   askForName,
-  BAR_MENU_GROUP_LAYOUT,
   BAR_TITLE,
   type BarMenu,
   type BarMenuAction,
+  type BarMenuGroup,
   BUTTON_LOOK,
   CallCardRow,
   CHOICE_MARK,
@@ -195,7 +195,7 @@ import {
   useAgentDock,
 } from "../agents/agent-dock.js";
 import { useDraftedThreads } from "../agents/composer-drafts.js";
-import { useHandAgent } from "../agents/handed-agent.js";
+import { managerBarGroups, useOpenManagerSettings } from "../agents/manager-menu.js";
 import type { ManagerViews } from "../agents/manager-views.js";
 import { useMessageLink } from "../agents/message-link.js";
 import { undeliveredLine } from "../agents/undelivered-line.js";
@@ -337,12 +337,10 @@ const MENU_WORDS = {
   RENAME: "Rename",
   PIN: "Pin",
   UNPIN: "Unpin",
-  STOP: "Stop",
   ARCHIVE: "Archive",
   UNARCHIVE: "Unarchive",
   DELETE: "Permanently delete",
   OVERVIEW: "Overview",
-  SETTINGS: "Settings…",
 } as const;
 
 const COPY_TRANSCRIPT_WORDS = {
@@ -1424,12 +1422,7 @@ const AgentConversation = memo(function AgentConversation({
 
   const overviewShown = shown !== undefined && chat && views === undefined;
 
-  const handAgent = useHandAgent();
-
-  const openSettings = () => {
-    if (shown !== undefined) handAgent(shown);
-    router.push({ pathname: "/manager-settings", params: { agent: id } });
-  };
+  const openSettings = useOpenManagerSettings();
 
   const openOverview = overviewShown
     ? () =>
@@ -1890,157 +1883,147 @@ const AgentConversation = memo(function AgentConversation({
 
   const managerStoppable = chat && standing !== undefined && offersStop(standing);
 
-  const titleMenu =
-    copyable ||
-    agent !== undefined ||
-    box.openModels !== undefined ||
-    box.submenus.length > 0 ||
-    managerStoppable
-      ? menuOfGroups(title || MENU_WORDS.MORE, GLYPH.MORE, [
-          ...(chat && agent !== undefined
-            ? [
-                {
-                  layout: BAR_MENU_GROUP_LAYOUT.ROW,
-                  items: [
-                    {
-                      label: MENU_WORDS.SETTINGS,
-                      symbol: GLYPH.SETTINGS,
-                      onPress: openSettings,
-                    },
-                    {
-                      label: actions.pinned ? MENU_WORDS.UNPIN : MENU_WORDS.PIN,
-                      symbol: actions.pinned ? GLYPH.UNPIN : GLYPH.PIN,
-                      onPress: actions.pin,
-                    },
-                  ],
-                },
-              ]
-            : []),
+  const copyLinkItems =
+    copyable && address !== undefined
+      ? [{ label: MENU_WORDS.COPY_LINK, symbol: GLYPH.LINK, onPress: actions.copyLink }]
+      : [];
+
+  const copyTranscriptItems =
+    copyable && copiable
+      ? [
           {
-            items: [
-              ...(agent === undefined || chat
-                ? []
-                : [{ label: MENU_WORDS.RENAME, symbol: GLYPH.RENAME, onPress: askRename }]),
-              ...(box.openModels === undefined
-                ? []
-                : [
-                    {
-                      label: MENU_WORDS.MODEL,
-                      ...(box.modelHarness === undefined
-                        ? { symbol: GLYPH.MODELS }
-                        : { mark: { kind: CHOICE_MARK.HARNESS, provider: box.modelHarness } }),
-                      detail: box.modelLabel,
-                      onPress: box.openModels,
-                    },
-                  ]),
-              ...box.submenus,
+            label: COPY_TRANSCRIPT_WORDS.COPY,
+            symbol: GLYPH.COPY,
+            choices: [],
+            actions: [
+              {
+                label: COPY_TRANSCRIPT_WORDS.CONCISE,
+                onPress: () => copyTranscript(TRANSCRIPT_COPY.CONCISE),
+              },
+              {
+                label: COPY_TRANSCRIPT_WORDS.FULL,
+                onPress: () => copyTranscript(TRANSCRIPT_COPY.FULL),
+              },
             ],
           },
+        ]
+      : [];
+
+  const runItems =
+    agent !== undefined && runGroups.length > 0
+      ? [
           {
-            items: [
-              ...(agent === undefined || chat
-                ? []
-                : [
-                    {
-                      label: actions.pinned ? MENU_WORDS.UNPIN : MENU_WORDS.PIN,
-                      symbol: actions.pinned ? GLYPH.UNPIN : GLYPH.PIN,
-                      onPress: actions.pin,
-                    },
-                  ]),
-              ...(copyable && address !== undefined
-                ? [{ label: MENU_WORDS.COPY_LINK, symbol: GLYPH.LINK, onPress: actions.copyLink }]
-                : []),
-              ...(copyable && copiable
-                ? [
-                    {
-                      label: COPY_TRANSCRIPT_WORDS.COPY,
-                      symbol: GLYPH.COPY,
-                      choices: [],
-                      actions: [
-                        {
-                          label: COPY_TRANSCRIPT_WORDS.CONCISE,
-                          onPress: () => copyTranscript(TRANSCRIPT_COPY.CONCISE),
-                        },
-                        {
-                          label: COPY_TRANSCRIPT_WORDS.FULL,
-                          onPress: () => copyTranscript(TRANSCRIPT_COPY.FULL),
-                        },
-                      ],
-                    },
-                  ]
-                : []),
+            label: RUN_ACTION_WORDS.SUBMENU,
+            symbol: GLYPH.RUN,
+            choices: [],
+            actions: runGroups.flatMap(({ label, actions: offered }) =>
+              label === undefined ? offered.map(runMenuAction) : [],
+            ),
+            groups: runGroups.flatMap(({ label, actions: offered }) =>
+              label === undefined ? [] : [{ title: label, items: offered.map(runMenuAction) }],
+            ),
+          },
+        ]
+      : [];
+
+  const askDelete = () => void actions.deleteQuestion(title).then(setDeleting);
+
+  const managerGroups = (): readonly BarMenuGroup[] => {
+    if (agent === undefined) return [{ items: copyLinkItems }];
+
+    return managerBarGroups({
+      agent,
+      archived,
+      pinned: actions.pinned,
+      stopping: actions.stopping,
+      onSettings: () => openSettings(agent),
+      onPin: actions.pin,
+      onCopyLink: address === undefined ? undefined : actions.copyLink,
+      onStop: managerStoppable ? actions.stop : undefined,
+      onArchive: askArchive,
+      onUnarchive: () => void actions.unarchive(),
+      onDelete: askDelete,
+    });
+  };
+
+  const agentGroups = (): readonly BarMenuGroup[] => [
+    {
+      items: [
+        ...(agent === undefined
+          ? []
+          : [{ label: MENU_WORDS.RENAME, symbol: GLYPH.RENAME, onPress: askRename }]),
+        ...(box.openModels === undefined
+          ? []
+          : [
+              {
+                label: MENU_WORDS.MODEL,
+                ...(box.modelHarness === undefined
+                  ? { symbol: GLYPH.MODELS }
+                  : { mark: { kind: CHOICE_MARK.HARNESS, provider: box.modelHarness } }),
+                detail: box.modelLabel,
+                onPress: box.openModels,
+              },
+            ]),
+        ...box.submenus,
+      ],
+    },
+    {
+      items: [
+        ...(agent === undefined
+          ? []
+          : [
+              {
+                label: actions.pinned ? MENU_WORDS.UNPIN : MENU_WORDS.PIN,
+                symbol: actions.pinned ? GLYPH.UNPIN : GLYPH.PIN,
+                onPress: actions.pin,
+              },
+            ]),
+        ...copyLinkItems,
+        ...copyTranscriptItems,
+      ],
+    },
+    {
+      items: [
+        ...runItems,
+        ...(endLine.continueLabel === undefined
+          ? []
+          : [{ label: endLine.continueLabel, symbol: GLYPH.CONTINUE, onPress: continueAgent }]),
+      ],
+    },
+    {
+      items:
+        agent === undefined
+          ? []
+          : [
+              archived
+                ? {
+                    label: MENU_WORDS.UNARCHIVE,
+                    symbol: GLYPH.UNARCHIVE,
+                    onPress: actions.unarchive,
+                  }
+                : { label: MENU_WORDS.ARCHIVE, symbol: GLYPH.ARCHIVE, onPress: askArchive },
             ],
-          },
-          {
-            items: [
-              ...(agent !== undefined && runGroups.length > 0
-                ? [
-                    {
-                      label: RUN_ACTION_WORDS.SUBMENU,
-                      symbol: GLYPH.RUN,
-                      choices: [],
-                      actions: runGroups.flatMap(({ label, actions: offered }) =>
-                        label === undefined ? offered.map(runMenuAction) : [],
-                      ),
-                      groups: runGroups.flatMap(({ label, actions: offered }) =>
-                        label === undefined
-                          ? []
-                          : [{ title: label, items: offered.map(runMenuAction) }],
-                      ),
-                    },
-                  ]
-                : []),
-              ...(endLine.continueLabel === undefined
-                ? []
-                : [
-                    {
-                      label: endLine.continueLabel,
-                      symbol: GLYPH.CONTINUE,
-                      onPress: continueAgent,
-                    },
-                  ]),
+    },
+    {
+      items:
+        agent === undefined
+          ? []
+          : [
+              {
+                label: MENU_WORDS.DELETE,
+                symbol: GLYPH.DELETE,
+                destructive: true,
+                onPress: askDelete,
+              },
             ],
-          },
-          {
-            items: [
-              ...(managerStoppable
-                ? [
-                    {
-                      label: MENU_WORDS.STOP,
-                      symbol: GLYPH.STOP,
-                      disabled: actions.stopping,
-                      onPress: actions.stop,
-                    },
-                  ]
-                : []),
-              ...(agent === undefined
-                ? []
-                : [
-                    archived
-                      ? {
-                          label: MENU_WORDS.UNARCHIVE,
-                          symbol: GLYPH.UNARCHIVE,
-                          onPress: actions.unarchive,
-                        }
-                      : { label: MENU_WORDS.ARCHIVE, symbol: GLYPH.ARCHIVE, onPress: askArchive },
-                  ]),
-            ],
-          },
-          {
-            items:
-              agent === undefined
-                ? []
-                : [
-                    {
-                      label: MENU_WORDS.DELETE,
-                      symbol: GLYPH.DELETE,
-                      destructive: true,
-                      onPress: () => void actions.deleteQuestion(title).then(setDeleting),
-                    },
-                  ],
-          },
-        ])
-      : undefined;
+    },
+  ];
+
+  const titleMenu = menuOfGroups(
+    title || MENU_WORDS.MORE,
+    GLYPH.MORE,
+    chat ? managerGroups() : agentGroups(),
+  );
 
   const drawerGroups = [
     {
@@ -2091,8 +2074,10 @@ const AgentConversation = memo(function AgentConversation({
                 onPress: box.ports.onOpen,
               },
             ]),
+        ...(chat ? [...runItems, ...box.submenus] : []),
       ],
     },
+    { items: chat ? copyTranscriptItems : [] },
     {
       title: MENU_WORDS.PULL_REQUESTS,
       items: pullRequests.map((pullRequest) => ({

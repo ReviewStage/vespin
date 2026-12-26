@@ -43,15 +43,12 @@ env:
       - assertVisible: "New Manager"
       - assertVisible: "Sort by"
       - assertVisible: "Expand all"
+      - assertNotVisible: "Archive"
+      - assertNotVisible: "Permanently delete"
       - takeScreenshot: dms-chief-menu
       - runFlow:
           file: subflows/dismiss.yaml
-      - runFlow:
-          file: subflows/row-menu.yaml
-          env:
-            ROW: "Release manager"
-            ITEM: "Show agents"
-      - tapOn: "Show agents"
+      - tapOn: "Agents of Release manager"
       - extendedWaitUntil:
           visible: "Cache workspace logos at the edge"
           timeout: 10000
@@ -69,25 +66,12 @@ env:
       - scrollUntilVisible:
           element: "Release manager"
           direction: UP
-      - runFlow:
-          file: subflows/row-menu.yaml
-          env:
-            ROW: "Release manager"
-            ITEM: "Hide agents"
-      - tapOn: "Hide agents"
+      - tapOn: "Agents of Release manager"
       - extendedWaitUntil:
           notVisible: "Cache workspace logos at the edge"
           timeout: 10000
       - waitForAnimationToEnd
       - takeScreenshot: dms-folded
-      - tapOn: "Agents of Release manager"
-      - extendedWaitUntil:
-          visible: "Cache workspace logos at the edge"
-          timeout: 10000
-      - tapOn: "Agents of Release manager"
-      - extendedWaitUntil:
-          notVisible: "Cache workspace logos at the edge"
-          timeout: 10000
       - tapOn: "Agents of Chief of Staff"
       - extendedWaitUntil:
           notVisible: "Release manager"
