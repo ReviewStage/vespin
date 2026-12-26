@@ -37,7 +37,7 @@ import { ANY_METHOD, type WebRoutes } from "../route.js";
 
 export type InstalledTrigger = typeof TRIGGER_PROVIDER.LINEAR | typeof TRIGGER_PROVIDER.SENTRY;
 
-export const PROOF_FAILURE = {
+const PROOF_FAILURE = {
   REFUSED: "refused",
   UNANSWERED: "unanswered",
 } as const;
