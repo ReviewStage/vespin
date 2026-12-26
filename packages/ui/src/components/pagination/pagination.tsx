@@ -79,7 +79,10 @@ export function Pagination({
     if (!el || typeof ResizeObserver === "undefined") return;
 
     const ro = new ResizeObserver(() => {
-      if (el.clientWidth > tightAt.current + 1) setTight(false);
+      if (el.scrollWidth > el.clientWidth + 1) {
+        tightAt.current = el.clientWidth;
+        setTight(true);
+      } else if (el.clientWidth > tightAt.current + 1) setTight(false);
     });
 
     ro.observe(el);
@@ -119,6 +122,7 @@ export function Pagination({
       aria-label={ariaLabel}
       className={["ui-pgn", className].filter(Boolean).join(" ")}
       data-disabled={disabled || undefined}
+      data-numbers={numbers || undefined}
       data-digits={fmt.format(count).length}
     >
       <div className="ui-pgn__info">

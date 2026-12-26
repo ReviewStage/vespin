@@ -23,7 +23,6 @@
     --ui-pgn-h: calc(var(--ui-space-24) + var(--ui-space-4));
 
     display: flex;
-    flex-wrap: wrap;
     align-items: center;
     justify-content: space-between;
     gap: var(--ui-space-8) var(--ui-space-16);
@@ -47,11 +46,17 @@
     flex: none;
   }
 
+  /* With its numbers drawn the row overflows rather than wraps, which is how Pagination
+     measures that they do not fit. */
+  .ui-pgn:not([data-numbers]) {
+    flex-wrap: wrap;
+  }
+
   .ui-pgn__info {
     display: flex;
+    flex: none;
     align-items: center;
     gap: var(--ui-space-16);
-    min-width: 0;
   }
   .ui-pgn__range {
     color: var(--ui-pgn-text);
