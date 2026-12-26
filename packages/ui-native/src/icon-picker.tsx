@@ -47,6 +47,7 @@ import { type ListScopes, ScopeControl } from "./button.js";
 import { font } from "./font.js";
 import { GLYPH, type Glyph, glyphImage } from "./glyph.js";
 import { GlyphImage } from "./glyph-label.js";
+import { GridGroupHeading } from "./grid-group-heading.js";
 import { BUZZ, buzz } from "./haptics.js";
 import { headerMenu } from "./interactions.js";
 import { replayPrivate } from "./replay-private.js";
@@ -55,7 +56,6 @@ import { SCROLL_BAR, Scroll } from "./scroll.js";
 import { Text } from "./text.js";
 import { ElevatedGround, useColors } from "./tokens/colors.js";
 import { MARK_SIZE, RADIUS, SPACE, SPACE_OFF_GRID } from "./tokens/space.js";
-import { TYPE_ROLE } from "./tokens/type.js";
 
 const GRID_COLUMNS = 8;
 
@@ -249,25 +249,6 @@ function nameRows(rows: readonly GridRow[]): ReadonlyMap<string, string> {
   return places;
 }
 
-function GroupName({ name }: { readonly name: string }) {
-  const colors = useColors();
-
-  return (
-    <HStack modifiers={[padding({ top: SPACE.S4, bottom: SPACE.S1 })]}>
-      <Text
-        modifiers={[
-          font({ textStyle: TYPE_ROLE.GROUP_HEADER, weight: "semibold" }),
-          foregroundStyle(colors.TEXT_MUTED),
-          accessibilityAddTraits(["isHeader"]),
-        ]}
-      >
-        {name}
-      </Text>
-      <Spacer />
-    </HStack>
-  );
-}
-
 function NameBand({ name }: { readonly name: string }) {
   const colors = useColors();
 
@@ -280,7 +261,7 @@ function NameBand({ name }: { readonly name: string }) {
         accessibilityHidden(true),
       ]}
     >
-      <GroupName name={name} />
+      <GridGroupHeading top={SPACE.S4} name={name} />
     </VStack>
   );
 }
@@ -294,7 +275,7 @@ function GridRowView({
   readonly columns: number;
   readonly onPick: PickChoice;
 }) {
-  if (row.kind === GRID_ROW.NAME) return <GroupName name={row.name} />;
+  if (row.kind === GRID_ROW.NAME) return <GridGroupHeading top={SPACE.S4} name={row.name} />;
 
   const lacking = columns - row.choices.length;
 

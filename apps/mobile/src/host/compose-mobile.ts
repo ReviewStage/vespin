@@ -87,7 +87,17 @@ import { LocalDatabaseDriver, type LocalDatabaseDriverSeam } from "@repo/host/lo
 import { effectServiceLayer } from "@repo/host/service-layer";
 import { plainCodeLines } from "@repo/host/task-code-remote";
 import { ForegroundClock } from "@repo/runtime/effect";
-import { Cause, ConfigProvider, Context, Effect, Layer, Path, Queue, Stream } from "effect";
+import {
+  Cause,
+  ConfigProvider,
+  Context,
+  type Duration,
+  Effect,
+  Layer,
+  Path,
+  Queue,
+  Stream,
+} from "effect";
 import type * as FileSystem from "effect/FileSystem";
 import * as HttpClient from "effect/http/HttpClient";
 import type * as FixtureHost from "./fixture-host.js";
@@ -191,12 +201,12 @@ function accountSeams(device: DeviceSeams) {
   );
 }
 
-const memoryWarned = (onMemoryWarning: (listener: () => void) => () => void) =>
-  Stream.callback<void>((queue) =>
+const heard = <A>(listen: (listener: (value: A) => void) => () => void): Stream.Stream<A> =>
+  Stream.callback<A>((queue) =>
     Effect.acquireRelease(
       Effect.sync(() =>
-        onMemoryWarning(() => {
-          Queue.offerUnsafe(queue, undefined);
+        listen((value) => {
+          Queue.offerUnsafe(queue, value);
         }),
       ),
       (stop) => Effect.sync(stop),
@@ -233,22 +243,10 @@ function seamLayers(options: MobileHostOptions) {
       : Layer.succeed(LocalDatabaseDriver, device.localDatabaseDriver),
     device.onMemoryWarning === undefined
       ? Layer.empty
-      : Layer.succeed(PlatformMemoryWarnings, memoryWarned(device.onMemoryWarning)),
+      : Layer.succeed(PlatformMemoryWarnings, heard(device.onMemoryWarning)),
     Layer.succeed(PlatformScreensInProcess, true),
   );
 }
-
-const deviceOnline = (device: DeviceSeams): Stream.Stream<boolean> =>
-  Stream.callback<boolean>((queue) =>
-    Effect.acquireRelease(
-      Effect.sync(() =>
-        device.onNetworkChanged((online) => {
-          Queue.offerUnsafe(queue, online);
-        }),
-      ),
-      (stop) => Effect.sync(stop),
-    ),
-  );
 
 function portDependencies(
   operator: OperatorClient,
@@ -334,28 +332,19 @@ const servedActPort = (
   ).pipe(Effect.map(({ acts }) => acts));
 
 const stagedFixture = (
-  fixtureHost: Pick<
-    typeof FixtureHost,
-    | "stageFixture"
-    | "landManagerMessage"
-    | "holdManagerChats"
-    | "landManagerChats"
-    | "landRows"
-    | "flipMarks"
-    | "holdTasksRead"
-    | "landTasksRead"
-    | "storedInboxRows"
-    | "storedInboxLaid"
-    | "onStoredInboxMoved"
-  >,
+  fixtureHost: typeof FixtureHost,
   state: AppStateStore,
   scenario: Partial<FixtureScenario>,
   fixtureInbox: HostAssembly["fixtureInbox"],
 ) =>
   Layer.effectDiscard(
     Effect.gen(function* () {
-      const { stageFixture, landManagerMessage } = fixtureHost;
-      const landRow = fixtureHost.landRows;
+      const { stageFixture } = fixtureHost;
+
+      const every = (act: () => void, interval: Duration.Input, times: number) =>
+        Effect.forkScoped(
+          Effect.sync(act).pipe(Effect.delay(interval), Effect.repeat({ times: times - 1 })),
+        );
 
       const inboxStored =
         scenario.inboxStored === true && fixtureInbox !== undefined
@@ -429,32 +418,18 @@ const stagedFixture = (
         );
       }
 
-      if (scenario.landManagerChat) {
-        yield* Effect.forkScoped(
-          Effect.sync(() => landManagerMessage(state)).pipe(
-            Effect.delay(LANDED_CHAT_EVERY),
-            Effect.repeat({ times: LANDED_CHAT_MESSAGES - 1 }),
-          ),
+      if (scenario.landManagerChat)
+        yield* every(
+          () => fixtureHost.landManagerMessage(state),
+          LANDED_CHAT_EVERY,
+          LANDED_CHAT_MESSAGES,
         );
-      }
 
-      if (scenario.landRows) {
-        yield* Effect.forkScoped(
-          Effect.sync(() => landRow(state)).pipe(
-            Effect.delay(LANDED_ROWS_EVERY),
-            Effect.repeat({ times: LANDED_ROWS - 1 }),
-          ),
-        );
-      }
+      if (scenario.landRows)
+        yield* every(() => fixtureHost.landRows(state), LANDED_ROWS_EVERY, LANDED_ROWS);
 
-      if (scenario.flipMarks) {
-        yield* Effect.forkScoped(
-          Effect.sync(() => fixtureHost.flipMarks(state)).pipe(
-            Effect.delay(FLIPPED_MARKS_EVERY),
-            Effect.repeat({ times: FLIPPED_MARKS - 1 }),
-          ),
-        );
-      }
+      if (scenario.flipMarks)
+        yield* every(() => fixtureHost.flipMarks(state), FLIPPED_MARKS_EVERY, FLIPPED_MARKS);
 
       if (scenario.holdTasksRead) {
         yield* Effect.acquireRelease(
@@ -502,7 +477,7 @@ const composedMobile = (options: MobileHostOptions) =>
 
       yield* linkNetworkWatch({
         state,
-        online: deviceOnline(device),
+        online: heard(device.onNetworkChanged),
         regained: operator.host.tasksRegained(),
         report,
       });

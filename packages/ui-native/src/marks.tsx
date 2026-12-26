@@ -377,15 +377,7 @@ export function AgentTile({
           modifiers={[accessibilityHidden()]}
         />
       ) : (
-        <Image
-          assetName={HARNESS_MARK_ASSET[harness]}
-          modifiers={[
-            resizable(),
-            frame({ width: size * TILE_MARK_SCALE, height: size * TILE_MARK_SCALE }),
-            foregroundStyle(colors.TEXT),
-            accessibilityHidden(),
-          ]}
-        />
+        <HarnessMark provider={harness} size={size * TILE_MARK_SCALE} />
       )}
     </ZStack>
   );

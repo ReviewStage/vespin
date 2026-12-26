@@ -42,8 +42,6 @@ import { APP_COMMAND, APP_SHORTCUTS } from "@repo/settings/shortcuts";
 import {
   BAR_TITLE,
   type BarMenu,
-  BUZZ,
-  buzz,
   ConfirmAsk,
   EmptyState,
   FailedReadRow,
@@ -59,13 +57,13 @@ import {
   useMinute,
 } from "@repo/ui-native";
 import { useQuery } from "@tanstack/react-query";
-import { setStringAsync } from "expo-clipboard";
 import { Stack, useLocalSearchParams, useRouter } from "expo-router";
 import { useCallback, useMemo, useState } from "react";
 import { FaceAsking } from "../agents/face-ask.js";
 import { useWorkspaceManagers } from "../agents/use-managers.js";
 import { automationRoute } from "../automations/automation-routes.js";
 import { useAutomationActs, useWorkspaceAutomations } from "../automations/use-automations.js";
+import { copyWords } from "../copy-words.js";
 import { appStateQuery } from "../host/app-state-query.js";
 import { useHostActs } from "../host/host-provider.js";
 import { useLiveFollowsOf } from "../host/live-follow.js";
@@ -119,15 +117,6 @@ function headLine(
   return left ? PERSON_PAGE_WORDS.FORMER : PERSON_PAGE_WORDS.OUTSIDE;
 }
 
-function copy(words: string): void {
-  setStringAsync(words)
-    .then(() => buzz(BUZZ.LIGHT))
-    .catch((cause: unknown) => {
-      console.error(COPY_FAILED, cause);
-      buzz(BUZZ.ERROR);
-    });
-}
-
 function personMenu({
   link,
   email,
@@ -144,12 +133,18 @@ function personMenu({
           {
             label: APP_SHORTCUTS[APP_COMMAND.COPY_LINK].label,
             symbol: GLYPH.LINK,
-            onPress: () => copy(link),
+            onPress: () => copyWords(link, COPY_FAILED),
           },
         ]),
     ...(email === undefined || email === ""
       ? []
-      : [{ label: PERSON_PAGE_WORDS.COPY_EMAIL, symbol: GLYPH.EMAIL, onPress: () => copy(email) }]),
+      : [
+          {
+            label: PERSON_PAGE_WORDS.COPY_EMAIL,
+            symbol: GLYPH.EMAIL,
+            onPress: () => copyWords(email, COPY_FAILED),
+          },
+        ]),
   ];
 
   const manages =

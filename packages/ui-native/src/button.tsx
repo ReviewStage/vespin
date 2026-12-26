@@ -30,6 +30,7 @@ import {
   labelStyle,
   labelsHidden,
   lineLimit,
+  type ModifierConfig,
   menuIndicator,
   menuStyle,
   monospacedDigit,
@@ -585,31 +586,17 @@ function ScopeChips({ label, scopes }: Omit<ListScopes, "look">) {
   );
 }
 
-export function ScopeControl({
+function ScopesPicker({
   label,
   scopes,
-  look = SCOPE_LOOK.SEGMENTED,
-  inset = true,
-}: ListScopes & { readonly inset?: boolean | undefined }) {
+  modifiers,
+}: Omit<ListScopes, "look"> & { readonly modifiers: ModifierConfig[] }) {
   const picker = useHeldSelection(scopes.find((scope) => scope.selected)?.label ?? "", (picked) =>
     scopes.find((scope) => scope.label === picked)?.onPress(),
   );
 
-  if (look === SCOPE_LOOK.CHIPS) return <ScopeChips label={label} scopes={scopes} />;
-
   return (
-    <Picker<string>
-      label={label}
-      {...picker}
-      modifiers={[
-        pickerStyle(look),
-        labelsHidden(),
-        ...(look === SCOPE_LOOK.MENU
-          ? [frame({ maxWidth: Number.POSITIVE_INFINITY, alignment: "leading" })]
-          : []),
-        ...(inset ? [padding({ horizontal: SPACE.S4, top: SPACE.S1, bottom: SPACE.S2 })] : []),
-      ]}
-    >
+    <Picker<string> label={label} {...picker} modifiers={[labelsHidden(), ...modifiers]}>
       {scopes.map((scope) => (
         <Text key={scope.label} modifiers={[tag(scope.label)]}>
           {segmentWords(scope)}
@@ -619,29 +606,37 @@ export function ScopeControl({
   );
 }
 
-export function BarScopes({ label, scopes }: Omit<ListScopes, "look">) {
-  const picker = useHeldSelection(scopes.find((scope) => scope.selected)?.label ?? "", (picked) =>
-    scopes.find((scope) => scope.label === picked)?.onPress(),
-  );
+export function ScopeControl({
+  label,
+  scopes,
+  look = SCOPE_LOOK.SEGMENTED,
+  inset = true,
+}: ListScopes & { readonly inset?: boolean | undefined }) {
+  if (look === SCOPE_LOOK.CHIPS) return <ScopeChips label={label} scopes={scopes} />;
 
   return (
+    <ScopesPicker
+      label={label}
+      scopes={scopes}
+      modifiers={[
+        pickerStyle(look),
+        ...(look === SCOPE_LOOK.MENU
+          ? [frame({ maxWidth: Number.POSITIVE_INFINITY, alignment: "leading" })]
+          : []),
+        ...(inset ? [padding({ horizontal: SPACE.S4, top: SPACE.S1, bottom: SPACE.S2 })] : []),
+      ]}
+    />
+  );
+}
+
+export function BarScopes({ label, scopes }: Omit<ListScopes, "look">) {
+  return (
     <Host matchContents>
-      <Picker<string>
+      <ScopesPicker
         label={label}
-        {...picker}
-        modifiers={[
-          pickerStyle(SCOPE_LOOK.SEGMENTED),
-          labelsHidden(),
-          fixedSize(),
-          accessibilityLabel(label),
-        ]}
-      >
-        {scopes.map((scope) => (
-          <Text key={scope.label} modifiers={[tag(scope.label)]}>
-            {segmentWords(scope)}
-          </Text>
-        ))}
-      </Picker>
+        scopes={scopes}
+        modifiers={[pickerStyle(SCOPE_LOOK.SEGMENTED), fixedSize(), accessibilityLabel(label)]}
+      />
     </Host>
   );
 }

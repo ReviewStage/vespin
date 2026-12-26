@@ -953,29 +953,24 @@ function FieldWords({
     [drawnPill],
   );
 
-  if (!ready && fitsWords)
-    return (
-      <View style={style}>
-        <Markdown
-          words={descriptionHead(value)}
-          repository={repository}
-          onOpenLink={openNoLink}
-          headings
-        />
-      </View>
+  if (!ready) {
+    const head = (
+      <Markdown
+        words={descriptionHead(value)}
+        repository={repository}
+        onOpenLink={openNoLink}
+        headings
+      />
     );
 
-  if (!ready)
-    return (
+    return fitsWords ? (
+      <View style={style}>{head}</View>
+    ) : (
       <ScrollView style={style} contentInsetAdjustmentBehavior="automatic" scrollEnabled={false}>
-        <Markdown
-          words={descriptionHead(value)}
-          repository={repository}
-          onOpenLink={openNoLink}
-          headings
-        />
+        {head}
       </ScrollView>
     );
+  }
 
   return (
     <>
