@@ -35,7 +35,6 @@ import {
   usePlaceKept,
   whileKeptShown,
 } from "@repo/ui";
-import { commentSpansIn, useDescriptionCommentsControl } from "@repo/ui/description-comments";
 import { GLYPH } from "@repo/ui/icons";
 import { type MarkdownTaskBox, TaskBox, type TaskBoxItem } from "@repo/ui/markdown";
 import { ReplayPrivate } from "@repo/ui/session-replay-marks";
@@ -73,6 +72,7 @@ import { useSteadyDoor } from "../steady-door.js";
 import { useTaskListCollections } from "../task-list-collections.js";
 import { useToast } from "../toast.js";
 import { CommentsToggle, useCommentFocus, useEditorComment } from "./comment-focus.js";
+import { commentSpansIn, useDescriptionCommentsControl } from "./description-comments-control.js";
 import {
   DescriptionDocumentEditor,
   DocumentBlock,

@@ -54,20 +54,10 @@ import {
   NoRepositoryGlyph,
   RepositoryPicture,
   ShowMoreRow,
-  TaskPriorityMark,
-  TaskStatusMark,
   TextButton,
   Tooltip,
   useMenu,
 } from "@repo/ui";
-import {
-  type Actor,
-  actorName,
-  creatorActor,
-  DELETED_ACCOUNT_ACTOR,
-  memberActor,
-  personActor,
-} from "@repo/ui/actor-model";
 import {
   ArrowDownAZIcon,
   CalendarPlusIcon,
@@ -88,9 +78,18 @@ import type { VirtualRowMeasurements } from "@repo/ui/virtual-rows";
 import { repositoryParts } from "@repo/wire";
 import type { Store } from "@tanstack/react-store";
 import { Fragment, type ReactNode, useMemo } from "react";
+import {
+  type Actor,
+  actorName,
+  creatorActor,
+  DELETED_ACCOUNT_ACTOR,
+  memberActor,
+  personActor,
+} from "../actor-model.js";
 import { ACTOR_SIZE, ActorMark, actorCard, UnassignedMark } from "../actor-ref.js";
 import { commandHead, PANEL_COMMAND } from "../command-items.js";
 import { EntityGlyph } from "../entities/entity-glyph.js";
+import { TaskPriorityMark, TaskStatusMark } from "../entities/task-marks.js";
 import { useMemberDirectory } from "../member-directory.js";
 import { memberReadNote, memberRows } from "../member-rows.js";
 import { ManagerMark } from "../tasks/task-standing.js";

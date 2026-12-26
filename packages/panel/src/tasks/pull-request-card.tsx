@@ -26,7 +26,6 @@ import {
   REVIEW_WORDS,
 } from "@repo/features/pull-request-model";
 import {
-  CheckGlyph,
   GAP,
   HOVER_CARD_ROW_LOOK,
   HoverCard,
@@ -44,6 +43,7 @@ import { usePullRequestTabAsked } from "../desktop/pages-on-demand.js";
 import { pullRequestNumberLabel } from "./agent-model.js";
 import { LinesChanged } from "./agent-published.js";
 import { AgentActorRef, type AgentSubject } from "./agent-ref.js";
+import { CheckGlyph } from "./check-glyph.js";
 import { PullRequestBranches } from "./pull-request-branches.js";
 import { PullRequestLabels } from "./pull-request-labels.js";
 import { PullRequestMark } from "./pull-request-mark.js";

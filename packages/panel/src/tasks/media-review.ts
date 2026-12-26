@@ -4,12 +4,12 @@ import {
   type MediaRegion,
   mediaRegionSchema,
 } from "@repo/features/description-comment-wire";
-import type { DescriptionCommentsControl } from "@repo/ui/description-comments";
 import { useAsyncAction } from "@repo/ui/use-async-action";
 import { useSelector } from "@tanstack/react-store";
 import { Schema } from "effect";
 import { useMemo } from "react";
 import { keptLines } from "../composer-drafts.js";
+import type { DescriptionCommentsControl } from "./description-comments-control.js";
 import {
   editHeld,
   type PendingComment,

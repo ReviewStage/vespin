@@ -30,17 +30,16 @@ import {
   HoverCardRule,
   linesCount,
   ProgressCount,
-  TaskPriorityMark,
-  TaskStatusMark,
   TIME_LOOK,
   Time,
   Tooltip,
 } from "@repo/ui";
-import { ACTOR_KIND, type Actor, actorName, SOMEONE_REASON } from "@repo/ui/actor-model";
 import { eq, useLiveQuery } from "@tanstack/react-db";
 import { Fragment, useEffect } from "react";
 import { tellAct } from "../act.js";
+import { ACTOR_KIND, type Actor, actorName, SOMEONE_REASON } from "../actor-model.js";
 import { ACTOR_SIZE, ActorMark, ActorRef, actorCard, UnassignedMark } from "../actor-ref.js";
+import { TaskPriorityMark, TaskStatusMark } from "../entities/task-marks.js";
 import { useCreator, useMemberDirectory, usePerson } from "../member-directory.js";
 import { useActorDoor } from "../person-door.js";
 import {

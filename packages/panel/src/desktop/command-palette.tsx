@@ -105,13 +105,6 @@ import {
   useMinute,
 } from "@repo/ui";
 import {
-  ACTOR_KIND,
-  type Actor,
-  actorName,
-  assigneeFace,
-  type EditReader,
-} from "@repo/ui/actor-model";
-import {
   COMMAND_PRESENTATION,
   CommandDialog,
   type CommandDialogProps,
@@ -137,6 +130,13 @@ import {
   useRef,
   useState,
 } from "react";
+import {
+  ACTOR_KIND,
+  type Actor,
+  actorName,
+  assigneeFace,
+  type EditReader,
+} from "../actor-model.js";
 import {
   ACTOR_SIZE,
   ActorMark,

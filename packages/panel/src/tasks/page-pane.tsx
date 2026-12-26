@@ -66,11 +66,6 @@ import {
   Tooltip,
 } from "@repo/ui";
 import {
-  commentsHome,
-  type DescriptionCommentsControl,
-  openThread,
-} from "@repo/ui/description-comments";
-import {
   ChevronLeftIcon,
   ChevronRightIcon,
   CodeXmlIcon,
@@ -149,6 +144,11 @@ import {
   useCommentsEdge,
 } from "./comments-column.js";
 import type { PageComments } from "./description-comments.js";
+import {
+  commentsHome,
+  type DescriptionCommentsControl,
+  openThread,
+} from "./description-comments-control.js";
 import { useSaveText } from "./file-menu.js";
 import { FramePictures } from "./frame-pictures.js";
 import { useFrameKeys } from "./page-keys.js";

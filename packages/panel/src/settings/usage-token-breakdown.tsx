@@ -19,7 +19,6 @@ import {
   CHOICE_BAR_SIZE,
   ChoiceBar,
   GAP,
-  HarnessMark,
   RepositoryRowMark,
   SETTINGS_ROW_MARK_WIDTH,
   SETTINGS_SKELETON_CONTROL,
@@ -42,6 +41,7 @@ import { useQuery } from "@tanstack/react-query";
 import { type ReactNode, useState } from "react";
 import { billingActivityQuery } from "../billing.js";
 import { EntityGlyph } from "../entities/entity-glyph.js";
+import { HarnessMark } from "../harness-mark.js";
 import { useRepositoryPictures } from "../repository-pictures.js";
 import { linkChip } from "../tasks/mention-chip.js";
 import { useMentionDoors } from "../tasks/task-mentions.js";

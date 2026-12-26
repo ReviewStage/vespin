@@ -5,14 +5,17 @@ import {
   type SocialProvider,
 } from "@repo/features/sign-in-provider";
 import { SIGN_IN_FAILURE, SIGN_IN_FAILURE_WORDS } from "@repo/features/words";
+import {
+  AuthPage,
+  ProviderButton,
+  type ProviderButtonCancel,
+  TEXT_LINK_LOOK,
+  TextLink,
+} from "@repo/ui";
+import type { ShownError } from "@repo/ui/reported-failure";
+import { said } from "@repo/ui/said";
 import type { ReactNode } from "react";
-import type { ShownError } from "../../reported-failure.js";
-import { said } from "../../said.js";
-import { ProviderButton, type ProviderButtonCancel } from "../provider-button/provider-button.js";
-import { TextLink } from "../text-link/text-link.js";
-import { TEXT_LINK_LOOK } from "../text-link/text-link-look.js";
 import { AuthMark } from "./auth-mark.js";
-import { AuthPage } from "./auth-page.js";
 
 export const SIGN_IN_UNFINISHED = SIGN_IN_FAILURE_WORDS[SIGN_IN_FAILURE.UNFINISHED];
 

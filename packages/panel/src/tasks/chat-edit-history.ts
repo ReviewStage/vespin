@@ -1,10 +1,10 @@
 import { EDIT_HISTORY_READ, type EditHistoryRead } from "@repo/features/manager-chat-view";
 import { ACT_KIND } from "@repo/host/acts";
-import type { EditHistory } from "@repo/ui";
 import { queryOptions, useQuery } from "@tanstack/react-query";
 import { type ReactNode, useState } from "react";
 import { askAct } from "../act.js";
 import { QUERY_ROOT } from "../query-keys.js";
+import type { EditHistory } from "./edit-history.js";
 import { renderEditHistoryMarkdown } from "./edit-history-body.js";
 
 export interface EditedChatMessage {

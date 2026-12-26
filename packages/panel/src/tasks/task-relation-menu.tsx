@@ -24,11 +24,11 @@ import {
   type PopoverAlign,
   SEARCHABLE_MENU_LAYER,
   SearchableMenu,
-  TaskStatusMark,
 } from "@repo/ui";
 import { CornerLeftUpIcon, GLYPH, HandIcon, NetworkIcon, OctagonMinusIcon } from "@repo/ui/icons";
 import { useDisclosure } from "@repo/ui/use-disclosure";
 import { useId, useRef, useState } from "react";
+import { TaskStatusMark } from "../entities/task-marks.js";
 import { useWorkspaceTasksWhileOpen } from "../task-list-collections.js";
 import { useServiceTaskSearch } from "./use-service-task-search.js";
 

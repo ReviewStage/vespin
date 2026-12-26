@@ -137,7 +137,6 @@ import {
   dayOfDate,
   ErrorState,
   Fill,
-  FiringGlyph,
   FoldingButton,
   GAP,
   IconButton,
@@ -183,7 +182,6 @@ import {
   useMenu,
   useMinute,
 } from "@repo/ui";
-import { ACTOR_KIND, ACTOR_STATE, type Actor } from "@repo/ui/actor-model";
 import { confirmAsked, neverBusyAct } from "@repo/ui/confirm-state";
 import { GLYPH } from "@repo/ui/icons";
 import { inputProblem, UNREPORTED } from "@repo/ui/reported-failure";
@@ -204,6 +202,7 @@ import {
   useState,
 } from "react";
 import { actMutation } from "../act-mutations.js";
+import { ACTOR_KIND, ACTOR_STATE, type Actor } from "../actor-model.js";
 import { ACTOR_SIZE, ActorMark, ActorRef, actorMarkWidth, automationActor } from "../actor-ref.js";
 import { useAppCommand } from "../app-commands.js";
 import { useScreenRef, useScreenSplit } from "../column-split.js";
@@ -211,6 +210,7 @@ import { useConfirmAct } from "../confirm-act.js";
 import { copyThroughShell } from "../copy-feedback.js";
 import { useLinkItems } from "../copy-link-item.js";
 import { confirmFailure, failureShown, refusedShown, unreadShown } from "../failure-report.js";
+import { FiringGlyph } from "../firing-glyph.js";
 import { useCreator } from "../member-directory.js";
 import type { LeaveAsk, PlaceLeave } from "../places/place-leave.js";
 import type { ProposedAutomation } from "../proposal-edit.js";

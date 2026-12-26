@@ -5,10 +5,11 @@ import {
   type ManagerFace as ManagerFaceValue,
 } from "@repo/features/manager-face";
 import { MANAGER_FACE_GLYPH_INK } from "@repo/features/manager-face-ink";
-import { NamedGlyph, useFacesShowWork, WorkingMark } from "@repo/ui";
+import { useFacesShowWork, WorkingMark } from "@repo/ui";
 import { GLYPH } from "@repo/ui/icons";
 import { type ReactNode, useId } from "react";
 import type { KawaiiProps } from "react-kawaii";
+import { NamedGlyph } from "../icon-picker/icon-picker-glyphs.js";
 import { MANAGER_FACE_CHARACTER_DRAWING as CHARACTER } from "./manager-face-characters.js";
 
 export const MANAGER_FACE_SIZE = {

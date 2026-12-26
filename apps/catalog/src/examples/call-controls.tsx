@@ -1,4 +1,3 @@
-import { MODEL_PROVIDER } from "@repo/features/models-wire";
 import {
   AVATAR_OUTLINE,
   AVATAR_SIZE,
@@ -19,12 +18,12 @@ import {
   type CallShareState,
   EndCallButton,
   GAP,
-  HarnessMark,
   Inline,
   SharePicker,
   Stack,
   WorkingMark,
 } from "@repo/ui";
+import { GLYPH } from "@repo/ui/icons";
 import { useState } from "react";
 import type { Example } from "../example";
 import { CatalogSection } from "../section";
@@ -93,7 +92,7 @@ function AgentTile({ working }: { working: boolean }): React.JSX.Element {
   return (
     <Avatar
       name={AGENT_NAME}
-      glyph={working ? <WorkingMark /> : <HarnessMark provider={MODEL_PROVIDER.ANTHROPIC} />}
+      glyph={working ? <WorkingMark /> : <GLYPH.AGENT />}
       outline={AVATAR_OUTLINE.SQUARE}
       size={AVATAR_SIZE.INLINE}
       decorative

@@ -1,10 +1,17 @@
 import { LANDING_TONE, type LandingTone } from "@repo/features/landing-outcome";
+import {
+  AVATAR_OUTLINE,
+  AVATAR_SIZE,
+  Avatar,
+  CheckIcon,
+  CloseIcon,
+  type MarkProvider,
+  McpIcon,
+  PROVIDER_MARK_SIZE,
+  ProductMark,
+  ProviderMark,
+} from "@repo/ui";
 import React from "react";
-import { McpIcon } from "../../face/glyphs.js";
-import { CheckIcon, CloseIcon } from "../../icons/lucide-glyphs.js";
-import { ProductMark } from "../../marks/product-mark.js";
-import { type MarkProvider, PROVIDER_MARK_SIZE, ProviderMark } from "../../marks/provider-mark.js";
-import { AVATAR_OUTLINE, AVATAR_SIZE, Avatar } from "../avatar/avatar.js";
 
 void React;
 

@@ -12,7 +12,6 @@ import { automationRun } from "@repo/features/model-label";
 import { momentText, sinceText } from "@repo/features/time-format";
 import type { TaskListCollections } from "@repo/host/task-list-following";
 import {
-  FiringGlyph,
   PAGER_AXIS,
   PAGER_COUNT,
   Pager,
@@ -26,6 +25,7 @@ import { GLYPH } from "@repo/ui/icons";
 import { and, eq, isUndefined, not, or, useLiveQuery } from "@tanstack/react-db";
 import { useQuery } from "@tanstack/react-query";
 import { useMemo } from "react";
+import { FiringGlyph } from "../firing-glyph.js";
 import { automationsQuery } from "../live-reads.js";
 import type { AutomationsDoor } from "../places/routed-doors.js";
 import { useTaskListCollections } from "../task-list-collections.js";

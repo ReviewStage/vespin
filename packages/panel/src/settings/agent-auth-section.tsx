@@ -78,7 +78,6 @@ import {
   FormField,
   GAP,
   type Gap,
-  HarnessMark,
   MARK_PROVIDER,
   MoreButton,
   moreLabel,
@@ -132,6 +131,7 @@ import { copyThroughShell } from "../copy-feedback.js";
 import { ActionMenu, type MenuAction, type MenuEntry } from "../desktop/action-menu.js";
 import { useRowDrag } from "../desktop/use-row-drag.js";
 import { confirmFailure, refusalCause, refusedShown } from "../failure-report.js";
+import { HarnessMark } from "../harness-mark.js";
 import { type PlanUsageMeters, planUsageMeters } from "../plan-usage.js";
 import { renameWrite } from "../rename-write.js";
 import { ResetCreditCard, useResetCreditOffer } from "../reset-credit.js";

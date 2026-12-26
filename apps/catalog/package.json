@@ -17,8 +17,6 @@
     "@repo/features": "workspace:*",
     "@repo/settings": "workspace:*",
     "@repo/ui": "workspace:*",
-    "@repo/wire": "workspace:*",
-    "@tanstack/react-query": "catalog:",
     "effect": "catalog:",
     "react": "catalog:",
     "react-dom": "catalog:"

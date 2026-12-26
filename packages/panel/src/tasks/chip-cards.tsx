@@ -40,18 +40,18 @@ import {
   Time,
   useMinute,
 } from "@repo/ui";
+import { ReplayPrivate } from "@repo/ui/session-replay-marks";
+import { MESSAGE_ROLE } from "@repo/wire";
+import { type QueryClient, useQuery, useQueryClient } from "@tanstack/react-query";
+import { HashIcon } from "lucide-react";
+import { type ReactNode, useContext } from "react";
 import {
   ACTOR_KIND,
   ACTOR_STATE,
   type Actor,
   personActor,
   SOMEONE_REASON,
-} from "@repo/ui/actor-model";
-import { ReplayPrivate } from "@repo/ui/session-replay-marks";
-import { MESSAGE_ROLE } from "@repo/wire";
-import { type QueryClient, useQuery, useQueryClient } from "@tanstack/react-query";
-import { HashIcon } from "lucide-react";
-import { type ReactNode, useContext } from "react";
+} from "../actor-model.js";
 import { ActorGlyph, ActorHead, ActorRef, AutomationCard, actorCard } from "../actor-ref.js";
 import {
   AutomationDirectory,

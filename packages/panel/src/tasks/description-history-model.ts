@@ -5,6 +5,7 @@ import {
   type DescriptionRevisionLine,
 } from "@repo/features/task-wire";
 import type { FormerMember, WorkspaceMember } from "@repo/features/workspace-wire";
+import { TAB_WORDS } from "@repo/ui/tab-strip-model";
 import {
   ACTOR_KIND,
   ACTOR_STATE,
@@ -13,8 +14,7 @@ import {
   type PersonActor,
   personActor,
   SOMEONE_REASON,
-} from "@repo/ui/actor-model";
-import { TAB_WORDS } from "@repo/ui/tab-strip-model";
+} from "../actor-model.js";
 import { providerOf } from "./agent-model.js";
 
 export interface HistoryReader {

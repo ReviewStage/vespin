@@ -36,7 +36,6 @@ import {
   UpdateIcon,
   useMenu,
 } from "@repo/ui";
-import { ACTOR_KIND, type Actor, accountActor, SOMEONE_REASON } from "@repo/ui/actor-model";
 import { ReplayPrivate } from "@repo/ui/session-replay-marks";
 import { useMutation } from "@tanstack/react-query";
 import {
@@ -49,6 +48,7 @@ import {
 } from "lucide-react";
 import { useMemo } from "react";
 import { pressMutation } from "../act-mutations.js";
+import { ACTOR_KIND, type Actor, accountActor, SOMEONE_REASON } from "../actor-model.js";
 import { ACTOR_SIZE, ActorMark, type ActorSize } from "../actor-ref.js";
 import { runAppCommand } from "../app-commands.js";
 import { appPlatform } from "../app-platform.js";

@@ -1,20 +1,14 @@
 import { BOOT_WORDS } from "@repo/features/agent-boot-words";
 import { SURFACE_KIND } from "@repo/features/surface-open";
 import { loadingWords } from "@repo/features/words";
-import {
-  ChannelMessage,
-  ComposerFoot,
-  PlaceholderScope,
-  SKELETON_KIND,
-  Skeleton,
-  SkeletonRegion,
-} from "@repo/ui";
+import { ComposerFoot, PlaceholderScope, SKELETON_KIND, Skeleton, SkeletonRegion } from "@repo/ui";
 import { ConversationLead } from "@repo/ui/conversation";
 import { TAB_WORDS } from "@repo/ui/tab-strip-model";
 import { PromptInputCard } from "../ai-elements/prompt-input.js";
 import { BUTTON, ComposerCard, PLACEHOLDER } from "./agent-composer.js";
 import { AgentTabFoot, AgentTabFrame } from "./agent-tab-frame.js";
 import { ATTACH_FILES, AttachFilesButton } from "./attach-files-button.js";
+import { ChannelMessage } from "./channel-message.js";
 import { ComposerFieldRoom, ComposerPlaceholder, UnloadedComposerField } from "./composer-field.js";
 import { ComposerActions, ComposerAttach } from "./message-box.js";
 import { WorkingLine } from "./working-time.js";

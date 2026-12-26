@@ -44,8 +44,11 @@ import {
   threadStateWords,
 } from "@repo/features/pull-request-model";
 import type { RepositoryPullRequestParams } from "@repo/features/pull-request-view";
-import type { FailureSurface } from "@repo/features/shown-failure";
-import { FAILURE_CONDITION, FAILURE_SURFACE } from "@repo/features/shown-failure";
+import {
+  FAILURE_CONDITION,
+  FAILURE_SURFACE,
+  type FailureSurface,
+} from "@repo/features/shown-failure";
 import { HELD_STANDING, heldValue } from "@repo/host/held-read";
 import { INLINE_DIFF } from "@repo/settings/diff-view";
 import { APP_COMMAND, type KeyedCommand } from "@repo/settings/shortcuts";
@@ -72,7 +75,6 @@ import {
   checksCount,
   DETAIL_PAGE_INSET,
   DetailPage,
-  EditedMark,
   EmptyState,
   ErrorState,
   Fill,
@@ -117,7 +119,6 @@ import {
   useMinute,
   useNearView,
 } from "@repo/ui";
-import { actorName } from "@repo/ui/actor-model";
 import { renderedAddresses, renderingText } from "@repo/ui/github-rendering";
 import {
   ExternalLinkIcon,
@@ -153,6 +154,7 @@ import {
   useRef,
   useState,
 } from "react";
+import { actorName } from "../actor-model.js";
 import { ACTOR_SIZE, ActorMark, ActorRef, BotBadge, commentAuthor } from "../actor-ref.js";
 import { appPlatform } from "../app-platform.js";
 import { commandAction, PANEL_COMMAND } from "../command-items.js";
@@ -217,6 +219,7 @@ import {
   useConversationFilters,
 } from "./conversation-filters.js";
 import { DiffListTopRoomContext } from "./diff-list.js";
+import { EditedMark } from "./edit-history.js";
 import { PierreDiff, useDiffLook } from "./file-diff.js";
 import type { TreeShown } from "./file-view.js";
 import { type EditedGitHubBody, useGitHubEditHistory } from "./github-edit-history.js";

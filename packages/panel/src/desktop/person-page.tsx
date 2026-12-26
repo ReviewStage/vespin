@@ -1,5 +1,8 @@
-import type { AgentPullRequest, ListedAgent } from "@repo/features/agent-wire";
-import { DEVICE_STANDING } from "@repo/features/agent-wire";
+import {
+  type AgentPullRequest,
+  DEVICE_STANDING,
+  type ListedAgent,
+} from "@repo/features/agent-wire";
 import type { AutomationSummary } from "@repo/features/automation-wire";
 import { DEVICE_PLATFORM_NAME } from "@repo/features/device-platform";
 import type { FailureFacts } from "@repo/features/failure-facts";
@@ -72,14 +75,6 @@ import {
   usePageScroll,
   VisuallyHidden,
 } from "@repo/ui";
-import {
-  ACTOR_KIND,
-  type Actor,
-  actorName,
-  personActor,
-  ROLE_WORDS,
-  SOMEONE_REASON,
-} from "@repo/ui/actor-model";
 import { land } from "@repo/ui/landed";
 import { ReplayPrivate } from "@repo/ui/session-replay-marks";
 import { changesTab } from "@repo/ui/tab-strip-model";
@@ -87,6 +82,14 @@ import type { VirtualRowPlace } from "@repo/ui/virtual-rows";
 import { useQueryClient } from "@tanstack/react-query";
 import { ChartColumnIcon, MailIcon, UsersIcon } from "lucide-react";
 import { memo, type ReactNode, useEffect, useMemo, useRef, useState } from "react";
+import {
+  ACTOR_KIND,
+  type Actor,
+  actorName,
+  personActor,
+  ROLE_WORDS,
+  SOMEONE_REASON,
+} from "../actor-model.js";
 import { ACTOR_SIZE, ActorMark, YouBadge } from "../actor-ref.js";
 import { useCoarsePointer } from "../coarse-pointer.js";
 import { useCopyToast } from "../copy-feedback.js";
@@ -141,8 +144,13 @@ import {
   RowsSkeleton,
   SectionSkeleton,
 } from "./person-frame.js";
-import type { TaskHeadBack } from "./phone-head.js";
-import { PhoneBack, PhoneHead, phoneBar, phoneFindGroups } from "./phone-head.js";
+import {
+  PhoneBack,
+  PhoneHead,
+  phoneBar,
+  phoneFindGroups,
+  type TaskHeadBack,
+} from "./phone-head.js";
 import { RecentTasks, RecentTasksSkeleton } from "./recent-tasks.js";
 import { VirtualTaskRows } from "./task-row.js";
 import type { ChosenRows } from "./tasks-selection.js";

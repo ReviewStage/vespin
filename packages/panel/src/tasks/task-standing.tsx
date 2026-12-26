@@ -34,8 +34,6 @@ import {
   Inline,
   type MenuRow,
   POPOVER_ALIGN,
-  TaskPriorityMark,
-  TaskStatusMark,
   TEXT_ELEMENT,
   TEXT_FONT,
   TEXT_TONE,
@@ -46,6 +44,7 @@ import { GLYPH } from "@repo/ui/icons";
 import { type ReactNode, useState } from "react";
 import { ACTOR_SIZE, ActorMark, UnassignedMark } from "../actor-ref.js";
 import { useAppCommand } from "../app-commands.js";
+import { TaskPriorityMark, TaskStatusMark } from "../entities/task-marks.js";
 import { failureShown } from "../failure-report.js";
 import { MANAGER_FACE_SIZE, ManagerFace } from "../manager-face/manager-face.js";
 import { useMemberDirectory, usePerson } from "../member-directory.js";

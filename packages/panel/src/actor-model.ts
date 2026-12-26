@@ -15,7 +15,7 @@ import {
 import { andList } from "@repo/features/words";
 import { WORKSPACE_ROLE_WORDS } from "@repo/features/workspace-role";
 import type { FormerMember, WorkspaceMember, WorkspaceRole } from "@repo/features/workspace-wire";
-import { TAB_WORDS } from "./tab-strip-model.js";
+import { TAB_WORDS } from "@repo/ui/tab-strip-model";
 
 export const ACTOR_KIND = {
   PERSON: "person",

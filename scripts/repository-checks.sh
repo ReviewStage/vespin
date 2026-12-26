@@ -148,7 +148,7 @@ if ((contract_shape_status != 0)); then
     fi
 fi
 
-pnpm --dir "$APP_REPO_ROOT/packages/ui" exec tsx scripts/loopback-page.ts --check
+pnpm --dir "$APP_REPO_ROOT/packages/panel" exec tsx --tsconfig ../../tsconfig.base.json scripts/loopback-page.ts --check
 
 pnpm --dir "$APP_REPO_ROOT/packages/ui" exec tsx scripts/boot-frame.ts --check
 

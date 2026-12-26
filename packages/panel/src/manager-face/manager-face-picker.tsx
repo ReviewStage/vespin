@@ -23,20 +23,24 @@ import {
   IconPickerChoice,
   type IconPickerColor,
   IconPickerColors,
-  IconPickerEmoji,
-  type IconPickerEmojiColors,
-  type IconPickerGlyphColors,
-  IconPickerGlyphs,
   IconPickerGroup,
   type IconPickerHeight,
   IconPickerMenuPanel,
-  type IconPickerOpenedGlyph,
   PopoverIconButton,
-  useEmojiGroups,
-  useGlyphsFound,
 } from "@repo/ui";
 import { SmilePlusIcon } from "@repo/ui/icons";
 import { type RefObject, useCallback, useId, useMemo, useRef, useState } from "react";
+import {
+  IconPickerEmoji,
+  type IconPickerEmojiColors,
+  useEmojiGroups,
+} from "../icon-picker/icon-picker-emoji.js";
+import {
+  type IconPickerGlyphColors,
+  IconPickerGlyphs,
+  type IconPickerOpenedGlyph,
+  useGlyphsFound,
+} from "../icon-picker/icon-picker-glyphs.js";
 import { MANAGER_FACE_SIZE, ManagerFace } from "./manager-face.js";
 
 const FACE_KIND = {

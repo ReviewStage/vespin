@@ -1,4 +1,3 @@
-import { MODEL_PROVIDER } from "@repo/features/models-wire";
 import { loadingWords, readFailedWords } from "@repo/features/words";
 import {
   Badge,
@@ -6,7 +5,6 @@ import {
   Button,
   ErrorState,
   GAP,
-  HarnessMark,
   Inline,
   MARK_PROVIDER,
   type MenuLastLine,
@@ -30,6 +28,7 @@ import {
   TEXT_LINK_LOOK,
   TextLink,
 } from "@repo/ui";
+import { GLYPH } from "@repo/ui/icons";
 import { useDisclosure } from "@repo/ui/use-disclosure";
 import { useEffect, useId, useRef, useState } from "react";
 import { CATALOG_FAILURE } from "../catalog-failure";
@@ -334,8 +333,8 @@ function Embedded(): React.JSX.Element {
   );
 }
 
-const CLAUDE = <HarnessMark provider={MODEL_PROVIDER.ANTHROPIC} />;
-const CODEX = <HarnessMark provider={MODEL_PROVIDER.OPENAI} />;
+const CLAUDE = <GLYPH.AGENT />;
+const CODEX = <GLYPH.AGENT />;
 
 const CONNECT_CLAUDE = "Connect Claude";
 

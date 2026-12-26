@@ -68,8 +68,6 @@ import {
   SelectionBar,
   SelectionRegion,
   Stack,
-  TaskPriorityMark,
-  TaskStatusMark,
   TEXT_ELEMENT,
   TEXT_TONE,
   TEXT_VARIANT,
@@ -77,7 +75,6 @@ import {
   useMinute,
   useRovingKeys,
 } from "@repo/ui";
-import { actorName, creatorActor, DELETED_ACCOUNT_ACTOR } from "@repo/ui/actor-model";
 import { GLYPH, ListTodoIcon, PinIcon } from "@repo/ui/icons";
 import { ReplayPrivate } from "@repo/ui/session-replay-marks";
 import {
@@ -101,8 +98,10 @@ import {
   useRef,
   useState,
 } from "react";
+import { actorName, creatorActor, DELETED_ACCOUNT_ACTOR } from "../actor-model.js";
 import { ACTOR_SIZE, ActorMark, UnassignedMark } from "../actor-ref.js";
 import { useCoarsePointer } from "../coarse-pointer.js";
+import { TaskPriorityMark, TaskStatusMark } from "../entities/task-marks.js";
 import { readFailedShown } from "../failure-report.js";
 import { useFindOpen } from "../find-in-tab.js";
 import { useMemberDirectory } from "../member-directory.js";

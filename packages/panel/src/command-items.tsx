@@ -14,7 +14,7 @@ import {
   appCommandLabel,
   type KeyedCommand,
 } from "@repo/settings/shortcuts";
-import { ProviderMark, TaskStatusMark } from "@repo/ui";
+import { ProviderMark } from "@repo/ui";
 import {
   ClockIcon,
   GLYPH,
@@ -29,6 +29,7 @@ import {
   UserCheckIcon,
 } from "@repo/ui/icons";
 import type { MenuAction } from "./desktop/action-menu.js";
+import { TaskStatusMark } from "./entities/task-marks.js";
 import type { ShortcutSubject } from "./shortcut-target.js";
 
 export const COMMAND_PLACE = {

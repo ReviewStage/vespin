@@ -1,6 +1,5 @@
 import type { AgentSummary } from "@repo/features/agent-wire";
 import { LINK_DESTINATION, linkOf, pullRequestAddressOf } from "@repo/features/link-grammar";
-import { listedPullRequestOf } from "@repo/ui/pull-request-link";
 import { type ReactNode, useCallback, useMemo, useRef, useSyncExternalStore } from "react";
 import { tabCard } from "../desktop/tab-card.js";
 import { useTaskListCollections, useTaskListRow } from "../task-list-collections.js";
@@ -10,6 +9,7 @@ import { type CardFoot, taskFoot } from "./agent-tab-card.js";
 import { agentOf, UNLISTED, useListedAgent } from "./listed-agent.js";
 import { linkChip } from "./mention-chip.js";
 import { type MentionedAgentsPlace, useMentionedPlace } from "./mentioned-place.js";
+import { listedPullRequestOf } from "./pull-request-link.js";
 import { TAB_KIND } from "./tab-look.js";
 import { useMentionDoors } from "./task-mentions.js";
 import { useListedPullRequest } from "./use-agent-pull-request.js";

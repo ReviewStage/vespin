@@ -16,7 +16,6 @@ import {
   BUTTON_VARIANT,
   Button,
   GAP,
-  HarnessMark,
   Inline,
   JUSTIFY,
   Stack,
@@ -29,6 +28,7 @@ import { useMutation } from "@tanstack/react-query";
 import { useId } from "react";
 import { actMutation } from "../act-mutations.js";
 import { TILE_SIZE, WorkspaceTile } from "../desktop/workspace-tile.js";
+import { HarnessMark } from "../harness-mark.js";
 import { selectWorkspaces, useAppStateSlice } from "../use-app-state.js";
 import { rejectedWith, useRefusalToast } from "./instant-writes.js";
 

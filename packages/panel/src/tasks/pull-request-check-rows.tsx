@@ -10,7 +10,6 @@ import {
   AVATAR_OUTLINE,
   AVATAR_SIZE,
   Avatar,
-  CheckGlyph,
   LIST_DENSITY,
   LIST_VARIANT,
   List,
@@ -24,6 +23,7 @@ import { PICTURE_STATE, usePicture } from "@repo/ui/picture-read";
 import { ReplayPrivate } from "@repo/ui/session-replay-marks";
 import type { ReactNode } from "react";
 import { pictureUnread } from "../failure-report.js";
+import { CheckGlyph } from "./check-glyph.js";
 import { type GitHubPictureScope, githubPictureQuery } from "./pull-request-pictures.js";
 import { useOpenLink } from "./use-open-link.js";
 

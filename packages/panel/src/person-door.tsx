@@ -1,7 +1,7 @@
 import { githubAccountPage } from "@repo/features/github-login";
 import { LINK_DESTINATION } from "@repo/features/link-grammar";
-import { ACTOR_KIND, type Actor, SOMEONE_REASON } from "@repo/ui/actor-model";
 import { createContext, useContext, useEffect } from "react";
+import { ACTOR_KIND, type Actor, SOMEONE_REASON } from "./actor-model.js";
 import { appPlatform } from "./app-platform.js";
 import { useMemberDirectory } from "./member-directory.js";
 import { useOpenPlace } from "./tasks/use-open-link.js";

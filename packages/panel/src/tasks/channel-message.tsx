@@ -1,4 +1,3 @@
-import { Button as ButtonPrimitive } from "@base-ui/react/button";
 import { SETTLED_DID, type SettledSaid } from "@repo/features/inbox-list-model";
 import {
   CHAT_NEW_WORDS,
@@ -6,17 +5,25 @@ import {
   repliesWords,
   threadButtonWords,
 } from "@repo/features/manager-chat-view";
+import {
+  ChevronRightIcon,
+  type ContextMenuProps,
+  MessageActions,
+  MessageFrame,
+  MetaReason,
+  type MetaReasonValue,
+  MetaReasonWords,
+  OneLine,
+  ThreadBar,
+  TIME_LOOK,
+  Time,
+  withContextMenu,
+  yieldingToInner,
+} from "@repo/ui";
+import { GLYPH, PencilLineIcon } from "@repo/ui/icons";
+import { REPLAY_PRIVATE, ReplayPrivate } from "@repo/ui/session-replay-marks";
 import type { ReactNode } from "react";
-import { GLYPH } from "../../icons/glyph-registry.js";
-import { PencilLineIcon } from "../../icons/icons.js";
-import { ChevronRightIcon } from "../../icons/lucide-glyphs.js";
-import { REPLAY_PRIVATE, ReplayPrivate } from "../../session-replay-marks.js";
-import { type ContextMenuProps, withContextMenu, yieldingToInner } from "../menu/context-menu.js";
-import { MetaReason, type MetaReasonValue, MetaReasonWords } from "../meta-reason/meta-reason.js";
-import { OneLine } from "../one-line/one-line.js";
-import { TIME_LOOK, Time } from "../time/time.js";
 import { EditedMark, type EditHistory } from "./edit-history.js";
-import { MessageActions, MessageFrame } from "./message.js";
 import { LATER_MARK, type LaterMark, LaterMarkShown, ReminderGlyph } from "./reminder-mark.js";
 
 const SHOWN_ON_HOVER =
@@ -225,12 +232,7 @@ export function ThreadReplies({
   const showUnread = unread && !open;
 
   return (
-    <ButtonPrimitive
-      type="button"
-      className="ui-thread-replies group/thread-bar -ms-ui-8 flex min-w-0 max-w-thread-replies items-center gap-ui-8 self-stretch rounded-ui-8 border-0 bg-transparent px-ui-8 py-ui-6 text-start font-ui text-caption text-muted-foreground inset-ring inset-ring-transparent cursor-press hover:bg-ground hover:inset-ring-border focus-visible:bg-ground focus-visible:inset-ring-border"
-      aria-expanded={open}
-      onClick={onOpen}
-    >
+    <ThreadBar open={open} onOpen={onOpen}>
       {faces.length === 0 ? null : (
         <span className="flex flex-none items-center gap-ui-2" aria-hidden>
           {faces.slice(0, REPLIER_FACES).map((face, index) => (
@@ -271,7 +273,7 @@ export function ThreadReplies({
       <span className={`flex flex-none items-center ${SHOWN_ON_HOVER}`} aria-hidden>
         <ChevronRightIcon />
       </span>
-    </ButtonPrimitive>
+    </ThreadBar>
   );
 }
 
@@ -295,7 +297,7 @@ export function ThreadRule({
   );
 }
 
-export const NEW_MESSAGES_STANDING = {
+const NEW_MESSAGES_STANDING = {
   UNREAD: "unread",
   READ: "read",
 } as const;

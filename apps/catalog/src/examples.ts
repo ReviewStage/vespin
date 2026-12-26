@@ -24,7 +24,6 @@ import { CAPTION_FIELDS_EXAMPLE } from "./examples/caption-fields";
 import { CARD_PRESSES_EXAMPLE } from "./examples/card-presses";
 import { CARD_STACKS_EXAMPLE } from "./examples/card-stacks";
 import { CARDS_EXAMPLE } from "./examples/cards";
-import { CHECK_GLYPHS_EXAMPLE } from "./examples/check-glyphs";
 import { CHECKBOXES_EXAMPLE } from "./examples/checkboxes";
 import { CHIP_POPOVERS_EXAMPLE } from "./examples/chip-popovers";
 import { CHIPS_EXAMPLE } from "./examples/chips";
@@ -35,7 +34,6 @@ import { COLLECTION_PAGE_EXAMPLE } from "./examples/collection-page";
 import { COMBOBOX_EXAMPLE } from "./examples/combobox";
 import { COMMAND_DIALOG_EXAMPLE } from "./examples/command-dialog";
 import { COMMENTS_EXAMPLE } from "./examples/comments";
-import { COMPLETION_SOUNDS_EXAMPLE } from "./examples/completion-sounds";
 import { COMPOSER_FOOTS_EXAMPLE } from "./examples/composer-foots";
 import { COMPOSER_FRAMES_EXAMPLE } from "./examples/composer-frames";
 import { CONFIRM_DIALOGS_EXAMPLE } from "./examples/confirm-dialogs";
@@ -76,7 +74,6 @@ import { GLYPH_SLOTS_EXAMPLE } from "./examples/glyph-slots";
 import { GROUP_HEADERS_EXAMPLE } from "./examples/group-headers";
 import { HOVER_CARDS_EXAMPLE } from "./examples/hover-cards";
 import { ICON_PICKER_EXAMPLE } from "./examples/icon-picker";
-import { ICON_PICKER_GLYPHS_EXAMPLE } from "./examples/icon-picker-glyphs";
 import { ICONS_EXAMPLE } from "./examples/icons";
 import { INLINE_EDITS_EXAMPLE } from "./examples/inline-edits";
 import { INLINE_REFS_EXAMPLE } from "./examples/inline-refs";
@@ -90,7 +87,6 @@ import { LINK_FIELD_EXAMPLE } from "./examples/link-field";
 import { LIST_ROW_EXAMPLE } from "./examples/list-row";
 import { LOADING_INDICATORS_EXAMPLE } from "./examples/loading-indicators";
 import { MAC_APPS_EXAMPLE } from "./examples/mac-apps";
-import { MAC_DOWNLOAD_LINK_EXAMPLE } from "./examples/mac-download-link";
 import { MARKDOWN_EXAMPLE } from "./examples/markdown";
 import { MENU_EXAMPLE } from "./examples/menu";
 import { MENU_SECTIONS_EXAMPLE } from "./examples/menu-sections";
@@ -155,16 +151,15 @@ import { SIDEBAR_CARDS_EXAMPLE } from "./examples/sidebar-cards";
 import { SIDEBAR_PARTS_EXAMPLE } from "./examples/sidebar-parts";
 import { SKELETONS_EXAMPLE } from "./examples/skeletons";
 import { SLIDER_EXAMPLE } from "./examples/slider";
-import { SOCIAL_SIGN_IN_EXAMPLE } from "./examples/social-sign-in";
 import { SPINNERS_EXAMPLE } from "./examples/spinners";
 import { SPLIT_BARS_EXAMPLE } from "./examples/split-bars";
 import { SPLIT_BUTTONS_EXAMPLE } from "./examples/split-buttons";
+import { STATUS_MARKS_EXAMPLE } from "./examples/status-marks";
 import { STEPS_EXAMPLE } from "./examples/steps";
 import { SUGGESTION_CARDS_EXAMPLE } from "./examples/suggestion-cards";
 import { SWITCHES_EXAMPLE } from "./examples/switches";
 import { TAB_NOTICES_EXAMPLE } from "./examples/tab-notices";
 import { TABS_EXAMPLE } from "./examples/tabs";
-import { TASK_MARKS_EXAMPLE } from "./examples/task-marks";
 import { TEXT_BUTTONS_EXAMPLE } from "./examples/text-buttons";
 import { TEXT_FIELDS_EXAMPLE } from "./examples/text-fields";
 import { TEXT_LINKS_EXAMPLE } from "./examples/text-links";
@@ -194,7 +189,7 @@ export const EXAMPLES: readonly Example[] = [
   UPLOAD_COVERS_EXAMPLE,
   AVATARS_EXAMPLE,
   REPOSITORIES_EXAMPLE,
-  TASK_MARKS_EXAMPLE,
+  STATUS_MARKS_EXAMPLE,
   BACK_BUTTONS_EXAMPLE,
   BADGES_EXAMPLE,
   COUNT_PARTS_EXAMPLE,
@@ -211,8 +206,6 @@ export const EXAMPLES: readonly Example[] = [
   SHARE_PICKER_EXAMPLE,
   LENGTH_COUNTERS_EXAMPLE,
   CARDS_EXAMPLE,
-  CHECK_GLYPHS_EXAMPLE,
-  SOCIAL_SIGN_IN_EXAMPLE,
   CARD_PRESSES_EXAMPLE,
   CARD_STACKS_EXAMPLE,
   BLOCK_LISTS_EXAMPLE,
@@ -234,7 +227,6 @@ export const EXAMPLES: readonly Example[] = [
   MAC_APPS_EXAMPLE,
   COMMAND_DIALOG_EXAMPLE,
   COMMENTS_EXAMPLE,
-  COMPLETION_SOUNDS_EXAMPLE,
   DAILY_BARS_EXAMPLE,
   DATA_TABLE_EXAMPLE,
   DETAIL_PAGE_EXAMPLE,
@@ -287,7 +279,6 @@ export const EXAMPLES: readonly Example[] = [
   SIDEBAR_PARTS_EXAMPLE,
   ROW_MARKS_EXAMPLE,
   ICON_PICKER_EXAMPLE,
-  ICON_PICKER_GLYPHS_EXAMPLE,
   REACTION_PICKER_EXAMPLE,
   SELECTION_EXAMPLE,
   ROVING_KEYS_EXAMPLE,
@@ -334,7 +325,6 @@ export const EXAMPLES: readonly Example[] = [
   SPINNERS_EXAMPLE,
   STEPS_EXAMPLE,
   LOADING_INDICATORS_EXAMPLE,
-  MAC_DOWNLOAD_LINK_EXAMPLE,
   SPLIT_BARS_EXAMPLE,
   SPLIT_BUTTONS_EXAMPLE,
   SKELETONS_EXAMPLE,

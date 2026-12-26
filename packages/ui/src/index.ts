@@ -26,15 +26,9 @@ export * from "./components/attention-mark/attention-mark.js";
 
 export * from "./components/audio-player/audio-player.js";
 
-export * from "./components/auth-page/auth-mark.js";
-
 export * from "./components/auth-page/auth-page.js";
 
 export * from "./components/auth-page/auth-step-foot.js";
-
-export * from "./components/auth-page/consent-card.js";
-
-export * from "./components/auth-page/social-sign-in.js";
 
 export * from "./components/avatar/avatar.js";
 
@@ -43,10 +37,6 @@ export * from "./components/back-button/back-button.js";
 export * from "./components/badge/badge.js";
 
 export * from "./components/banner/banner.js";
-
-export * from "./components/banner/demo-banner.js";
-
-export * from "./components/banner/demo-invite-dialog.js";
 
 export * from "./components/banner/notice-card.js";
 
@@ -79,8 +69,6 @@ export * from "./components/card/card.js";
 export * from "./components/card-press/card-press.js";
 
 export * from "./components/card-stack/card-stack.js";
-
-export * from "./components/check-glyph/check-glyph.js";
 
 export * from "./components/checkbox/checkbox.js";
 
@@ -212,11 +200,11 @@ export * from "./components/hover-card/hover-card.js";
 
 export * from "./components/icon-picker/icon-picker.js";
 
+export * from "./components/icon-picker/icon-picker-categories.js";
+
 export * from "./components/icon-picker/icon-picker-colors.js";
 
-export * from "./components/icon-picker/icon-picker-emoji.js";
-
-export * from "./components/icon-picker/icon-picker-glyphs.js";
+export { useIconPickerFrame } from "./components/icon-picker/icon-picker-frame.js";
 
 export * from "./components/inline-code/inline-code.js";
 
@@ -252,8 +240,6 @@ export * from "./components/list-row/row-fold.js";
 
 export * from "./components/mac-app-card/mac-app-card.js";
 
-export * from "./components/mac-download-link/mac-download-link.js";
-
 export * from "./components/mark-strip/mark-strip.js";
 
 export type { WordsMark } from "./components/marked-words/marked-words.js";
@@ -270,18 +256,6 @@ export * from "./components/menu/touch-hold.js";
 
 export * from "./components/menu-section/menu-section.js";
 
-export * from "./components/message/channel-message.js";
-
-export * from "./components/message/chat-bubble.js";
-
-export {
-  EDIT_HISTORY_VIEW,
-  EditedMark,
-  type EditHistory,
-  type EditHistoryBody,
-  type EditHistoryView,
-} from "./components/message/edit-history.js";
-
 export * from "./components/message/message.js";
 
 export * from "./components/message/message-failed-mark.js";
@@ -293,10 +267,6 @@ export * from "./components/message/message-line.js";
 export * from "./components/message/message-not-sent.js";
 
 export * from "./components/message/more-replies-row.js";
-
-export * from "./components/message/reminder-mark.js";
-
-export * from "./components/message/via-mark.js";
 
 export * from "./components/message-quote/message-quote-card.js";
 
@@ -313,6 +283,8 @@ export * from "./components/new-above/new-above.js";
 export * from "./components/note-line/note-line.js";
 
 export * from "./components/number-input/number-input.js";
+
+export { ClippedLine } from "./components/one-line/clipped-line.js";
 
 export * from "./components/one-line/one-line.js";
 
@@ -500,6 +472,8 @@ export * from "./components/text-link/text-link.js";
 
 export * from "./components/text-popover/text-popover.js";
 
+export * from "./components/thread-bar/thread-bar.js";
+
 export * from "./components/thumb-strip/thumb-strip.js";
 
 export * from "./components/tile-column/tile-column.js";
@@ -570,17 +544,11 @@ export * from "./join-refs.js";
 
 export * from "./keyboard-modality.js";
 
-export * from "./marks/firing-glyph.js";
-
-export * from "./marks/harness-mark.js";
+export { GeminiSpark } from "./marks/gemini-spark.js";
 
 export * from "./marks/product-mark.js";
 
 export * from "./marks/provider-mark.js";
-
-export * from "./marks/pull-request-glyph.js";
-
-export * from "./marks/task-marks.js";
 
 export * from "./motion-timing.js";
 

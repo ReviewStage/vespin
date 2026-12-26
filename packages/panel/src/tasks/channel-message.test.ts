@@ -1,11 +1,10 @@
 // @vitest-environment jsdom
 
 import { CHAT_EDIT_WORDS } from "@repo/features/manager-chat-view";
+import { Menu, STATUS_TONE, useMenu } from "@repo/ui";
 import { act, createElement, Fragment } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, expect, test } from "vitest";
-import { STATUS_TONE } from "../../status-tone.js";
-import { Menu, useMenu } from "../menu/menu.js";
 import { ChannelMessage, ThreadReplies } from "./channel-message.js";
 
 declare global {

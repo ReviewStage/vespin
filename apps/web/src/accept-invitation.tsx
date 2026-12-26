@@ -7,17 +7,10 @@ import {
   invitationAcceptQuery,
   type WorkspaceInvitation,
 } from "@repo/features/workspace-invitation-wire";
+import { AuthMark, AuthWorkspaceMark } from "@repo/panel/auth-page/auth-mark";
+import { SIGN_IN_UNFINISHED, SocialSignInCard } from "@repo/panel/auth-page/social-sign-in";
 import { QUERY_ROOT } from "@repo/panel/query-keys";
-import {
-  AuthMark,
-  AuthPage,
-  AuthWorkspaceMark,
-  BUTTON_VARIANT,
-  Button,
-  ButtonLink,
-  SIGN_IN_UNFINISHED,
-  SocialSignInCard,
-} from "@repo/ui";
+import { AuthPage, BUTTON_VARIANT, Button, ButtonLink } from "@repo/ui";
 import { queryOptions, skipToken, useMutation, useQuery } from "@tanstack/react-query";
 import { organizationClient } from "better-auth/client/plugins";
 import { createAuthClient } from "better-auth/react";

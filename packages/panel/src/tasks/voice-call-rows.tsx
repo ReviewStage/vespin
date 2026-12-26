@@ -11,9 +11,9 @@ import {
   TIME_LOOK,
   Time,
 } from "@repo/ui";
-import type { Actor } from "@repo/ui/actor-model";
 import { MESSAGE_ROLE } from "@repo/wire";
 import { Fragment } from "react";
+import type { Actor } from "../actor-model.js";
 import { ActorRef } from "../actor-ref.js";
 import { Message, MessageContent } from "../ai-elements/message.js";
 import { CopyMessageAction } from "./copy-message.js";

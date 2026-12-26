@@ -17,7 +17,6 @@ import { inboxItemAt } from "@repo/host/app-state-reads";
 import { heldValue } from "@repo/host/held-read";
 import {
   CHOICE_BAR_LOOK,
-  ChannelMessage,
   ChoiceBar,
   COLLECTION_STATE,
   CollectionPage,
@@ -46,6 +45,7 @@ import { useSignedInAccountId } from "../settings/slack-config-token.js";
 import { SHELL_ROOM, type ShellRoom } from "../shell-room.js";
 import { useTaskListCollections } from "../task-list-collections.js";
 import { inboxItemHomeQueryOptions } from "../tasks/agent-reads.js";
+import { ChannelMessage } from "../tasks/channel-message.js";
 import { useOpenManagerAsk } from "../tasks/manager-chat-ask.js";
 import { PlaceSkillFiles } from "../tasks/place-skill-files.js";
 import { usePlaceSkills } from "../tasks/repository-skills.js";

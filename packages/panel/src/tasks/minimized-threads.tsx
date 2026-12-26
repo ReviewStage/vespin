@@ -1,9 +1,9 @@
 import type { ReviewThread } from "@repo/features/agent-wire";
 import { countWords, TERM } from "@repo/features/words";
 import { DISCLOSURE_SUMMARY, DisclosureSummary, Tooltip } from "@repo/ui";
-import { actorName } from "@repo/ui/actor-model";
 import { CircleCheckIcon, CircleIcon } from "lucide-react";
 import type { ReactNode } from "react";
+import { actorName } from "../actor-model.js";
 import { ACTOR_SIZE, ActorMark } from "../actor-ref.js";
 import { Fold, FoldBody } from "../ai-elements/fold.js";
 import { useNamer } from "./pull-request-people.js";

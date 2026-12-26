@@ -1,8 +1,8 @@
 import { FIRING_MARK, type FiringMark, firingMark } from "@repo/features/automation-firing-mark";
 import type { AutomationFiring, AutomationTrigger } from "@repo/features/automation-wire";
+import { ProviderMark } from "@repo/ui";
+import { ClockIcon, PlayIcon, WebhookIcon } from "@repo/ui/icons";
 import React from "react";
-import { ClockIcon, PlayIcon, WebhookIcon } from "../icons/icons.js";
-import { ProviderMark } from "./provider-mark.js";
 
 void React;
 

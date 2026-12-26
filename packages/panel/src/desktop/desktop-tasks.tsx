@@ -38,7 +38,6 @@ import {
   useHeadingAway,
   useMinute,
 } from "@repo/ui";
-import { DescriptionCommentsProvider } from "@repo/ui/description-comments";
 import { GLYPH } from "@repo/ui/icons";
 import {
   agentOfTab,
@@ -95,6 +94,7 @@ import {
   type SectionLinks,
   type TitleRename,
 } from "../tasks/description-body.js";
+import { DescriptionCommentsProvider } from "../tasks/description-comments-control.js";
 import { useDescriptionEdit, useDescriptionRetry } from "../tasks/description-doors.js";
 import { useDescriptionOutlineDoor } from "../tasks/description-outline.js";
 import { editAgentsOf, useEditAgents } from "../tasks/edit-ref.js";

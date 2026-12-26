@@ -6,7 +6,8 @@ import {
 } from "@repo/features";
 import { INTEGRATION_NAME, INTEGRATION_PROVIDER } from "@repo/features/integration-wire";
 import { GITHUB_INSTALL_OUTCOME, LANDING_TONE, landingWords } from "@repo/features/landing-outcome";
-import { AuthMark, AuthPage, MARK_PROVIDER } from "@repo/ui";
+import { AuthMark } from "@repo/panel/auth-page/auth-mark";
+import { AuthPage, MARK_PROVIDER } from "@repo/ui";
 import { useState } from "react";
 import { startSiteAnalytics } from "./analytics";
 import { landingDescription, useConnectReturn } from "./connect-return";

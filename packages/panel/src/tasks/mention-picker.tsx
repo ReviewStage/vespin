@@ -111,7 +111,6 @@ import {
   useComboboxField,
   useMinute,
 } from "@repo/ui";
-import type { Actor } from "@repo/ui/actor-model";
 import { GLYPH } from "@repo/ui/icons";
 import { eq, useLiveQuery } from "@tanstack/react-db";
 import { skipToken, useQuery } from "@tanstack/react-query";
@@ -120,6 +119,7 @@ import { Duration, Effect, Predicate } from "effect";
 import { UsersIcon } from "lucide-react";
 import { type RefObject, useEffect, useId, useMemo, useRef, useState } from "react";
 import { tellAct } from "../act.js";
+import type { Actor } from "../actor-model.js";
 import { ACTOR_SIZE, ActorMark, AutomationCard, actorCard, automationActor } from "../actor-ref.js";
 import { appPlatform } from "../app-platform.js";
 import {

@@ -13,17 +13,12 @@ import type { PullRequestMarked } from "@repo/features/pull-request-model";
 import { agentFailedByFault } from "@repo/features/task-agents-model";
 import type { TaskStatus } from "@repo/features/task-wire";
 import { TASK_REGION } from "@repo/features/tasks-model";
-import {
-  AgentPlaceholderIcon,
-  DocumentIcon,
-  HarnessMark,
-  PlusIcon,
-  TaskStatusMark,
-  useFacesShowWork,
-} from "@repo/ui";
+import { AgentPlaceholderIcon, DocumentIcon, PlusIcon, useFacesShowWork } from "@repo/ui";
 import { GLYPH } from "@repo/ui/icons";
 import { pullRequestLabelOf, TAB_WORDS } from "@repo/ui/tab-strip-model";
 import { EntityGlyph } from "../entities/entity-glyph.js";
+import { TaskStatusMark } from "../entities/task-marks.js";
+import { HarnessMark } from "../harness-mark.js";
 import { MANAGER_FACE_SIZE, ManagerFace } from "../manager-face/manager-face.js";
 import { StateGlyph, stateEndMark } from "../state-glyph.js";
 import type { TaskListRows } from "../task-list-collections.js";

@@ -10,6 +10,7 @@ import {
 import { MODEL_PROVIDER, type ModelProvider } from "@repo/features/models-wire";
 import { PRODUCT_NAME } from "@repo/features/product-name";
 import { STATUS_TONE } from "@repo/features/status-tone";
+import { HarnessMark } from "@repo/panel/harness-mark";
 import { MANAGER_FACE_SIZE, ManagerFace, type ManagerFaceSize } from "@repo/panel/manager-face";
 import { APP_COMMAND, APP_SHORTCUTS } from "@repo/settings/shortcuts";
 import {
@@ -22,7 +23,6 @@ import {
   CommentsIcon,
   EllipsisIcon,
   GearIcon,
-  HarnessMark,
   IconButton,
   LIST_DENSITY,
   LIST_ROW_CURRENT,

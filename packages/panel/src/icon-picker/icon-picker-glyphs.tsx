@@ -12,14 +12,7 @@ import {
   type TaskSectionIconColor,
 } from "@repo/features/task-section-wire";
 import { loadingWords, noMatchWords } from "@repo/features/words";
-import {
-  QueryClient,
-  QueryClientContext,
-  queryOptions,
-  type UseQueryResult,
-  useQuery,
-} from "@tanstack/react-query";
-import { memo, type ReactNode, useContext, useMemo } from "react";
+import { IconPickerChoice, IconPickerGroup, NOTE_LINE_LOOK, NoteLine } from "@repo/ui";
 import {
   BookmarkIcon,
   BriefcaseIcon,
@@ -34,9 +27,15 @@ import {
   RocketIcon,
   StarIcon,
   ZapIcon,
-} from "../../icons/icons.js";
-import { NOTE_LINE_LOOK, NoteLine } from "../note-line/note-line.js";
-import { IconPickerChoice, IconPickerGroup } from "./icon-picker.js";
+} from "@repo/ui/icons";
+import {
+  QueryClient,
+  QueryClientContext,
+  queryOptions,
+  type UseQueryResult,
+  useQuery,
+} from "@tanstack/react-query";
+import { memo, type ReactNode, useContext, useMemo } from "react";
 
 const SUGGESTED_ICONS = {
   [TASK_SECTION_GLYPH.FOLDER]: FolderIcon,
@@ -102,7 +101,7 @@ function ownQueryClient(): QueryClient {
   return ownQueries;
 }
 
-export function useLucideGlyphs(): UseQueryResult<LucideGlyphs> {
+function useLucideGlyphs(): UseQueryResult<LucideGlyphs> {
   return useQuery(lucideQuery, useContext(QueryClientContext) ?? ownQueryClient());
 }
 

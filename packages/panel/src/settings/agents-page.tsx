@@ -52,7 +52,6 @@ import {
   CHOICE_BAR_LOOK,
   CheckWithMeIcon,
   ChoiceBar,
-  HarnessMark,
   SavedTick,
   SETTINGS_SECTION_FRAME,
   SETTINGS_SKELETON_CONTROL,
@@ -76,6 +75,7 @@ import {
 } from "../account-choices.js";
 import { actMutation } from "../act-mutations.js";
 import { refusalShown } from "../failure-report.js";
+import { HarnessMark } from "../harness-mark.js";
 import { OPEN_SETTINGS_LABEL } from "../open-settings.js";
 import { MODE_GLYPH } from "../tasks/agent-approvals.js";
 import {

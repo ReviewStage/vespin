@@ -13,14 +13,8 @@ import { MANAGER_CHAT_AUTHOR } from "@repo/features/manager-chat-live";
 import type { MessagePreview } from "@repo/features/message-preview-wire";
 import { workspaceOfSlug } from "@repo/features/workspace-wire";
 import { AppIcon, ProviderMark } from "@repo/ui";
-import {
-  ACTOR_KIND,
-  ACTOR_STATE,
-  type Actor,
-  APP_ACTOR,
-  SOMEONE_REASON,
-} from "@repo/ui/actor-model";
 import type { ReactNode } from "react";
+import { ACTOR_KIND, ACTOR_STATE, type Actor, APP_ACTOR, SOMEONE_REASON } from "../actor-model.js";
 import { ACTOR_SIZE, ActorGlyph, ActorMark, automationActor } from "../actor-ref.js";
 import { useAutomation } from "../automation-directory.js";
 import { TILE_SIZE, WorkspaceTile } from "../desktop/workspace-tile.js";

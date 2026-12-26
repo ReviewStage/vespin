@@ -80,10 +80,10 @@ import {
   useCardChoice,
   useMinute,
 } from "@repo/ui";
-import type { Actor } from "@repo/ui/actor-model";
 import { ReplayPrivate } from "@repo/ui/session-replay-marks";
 import { pullRequestLabelOf } from "@repo/ui/tab-strip-model";
 import type { ReactNode } from "react";
+import type { Actor } from "../actor-model.js";
 import type {
   HeadingsChange,
   MentionNode,

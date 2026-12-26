@@ -1,6 +1,5 @@
 import { DESKTOP_DOWNLOAD_URL } from "@repo/features/desktop-download";
-import { DownloadIcon } from "../../icons/lucide-glyphs.js";
-import { BUTTON_VARIANT, ButtonLink, type ButtonSize } from "../button/button.js";
+import { BUTTON_VARIANT, ButtonLink, type ButtonSize, DownloadIcon } from "@repo/ui";
 
 const MAC_DOWNLOAD_WORDS = "Download";
 

@@ -1,8 +1,5 @@
 import { usageLimitLine, usageLimitTitle } from "@repo/features/usage-limit-words";
 import {
-  CHAT_RUN,
-  CHAT_SIDE,
-  ChatBubble,
   GLYPH_INK,
   GlyphSlot,
   TEXT_ELEMENT,
@@ -14,6 +11,7 @@ import {
 } from "@repo/ui";
 import { GLYPH, ICON_SIZE } from "@repo/ui/icons";
 import type { UsageLimitNotice as Notice } from "@repo/wire/ui-messages";
+import { CHAT_RUN, CHAT_SIDE, ChatBubble } from "./chat-bubble.js";
 
 export function UsageLimitNotice({ notice }: { notice: Notice }): React.JSX.Element {
   const { said, next, names } = usageLimitLine(notice, useMinute());

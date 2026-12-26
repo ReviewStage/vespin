@@ -21,9 +21,9 @@ import {
   ReactionRow,
   Tooltip,
 } from "@repo/ui";
-import { ACTOR_KIND, actorName, githubActor, personActor } from "@repo/ui/actor-model";
 import { SmilePlusIcon } from "lucide-react";
 import { useId, useRef, useState } from "react";
+import { ACTOR_KIND, actorName, githubActor, personActor } from "../actor-model.js";
 import { ActorRef } from "../actor-ref.js";
 import { useMemberDirectory } from "../member-directory.js";
 import { noop, useThreadWriting } from "./pull-request-thread-actions.js";

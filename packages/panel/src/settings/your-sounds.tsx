@@ -34,7 +34,6 @@ import {
   useConfirmDialog,
   useFilePicker,
 } from "@repo/ui";
-import { playSoundClip } from "@repo/ui/completion-sound";
 import { neverBusyAct } from "@repo/ui/confirm-state";
 import { GLYPH, PlayIcon, TrashIcon } from "@repo/ui/icons";
 import { ReplayPrivate } from "@repo/ui/session-replay-marks";
@@ -49,6 +48,7 @@ import { useMutation } from "@tanstack/react-query";
 import { useRef, useState } from "react";
 import { useAccountPreferences } from "../account-choices.js";
 import { actMutation, pressMutation } from "../act-mutations.js";
+import { playSoundClip } from "../completion-sound.js";
 import { ANSWER_ACCEPTED, refusedWith, useConfirmAct } from "../confirm-act.js";
 import { useFormDialog } from "../desktop/use-form-dialog.js";
 import { confirmFailure, refusedShown } from "../failure-report.js";
