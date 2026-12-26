@@ -8,7 +8,7 @@ import {
   type LinkPreviewPicture,
 } from "@repo/features/link-preview-wire";
 import { PRODUCT_NAME } from "@repo/features/product-name";
-import { Duration, Effect, Option } from "effect";
+import { Duration, Effect, Option, Predicate } from "effect";
 import { webPageAddressOf } from "./link-address.js";
 import { charsetOf, HEAD_MAX_BYTES, pageHeadOf } from "./link-preview-html.js";
 
@@ -51,23 +51,7 @@ const HTML_TYPES: ReadonlySet<string> = new Set(["text/html", "application/xhtml
 
 const REDIRECT_STATUSES: ReadonlySet<number> = new Set([301, 302, 303, 307, 308]);
 
-const READ_OUTCOME = {
-  ANSWERED: "answered",
-  REFUSED: "refused",
-  UNREAD: "unread",
-} as const;
-
-type Reached =
-  | {
-      readonly outcome: typeof READ_OUTCOME.ANSWERED;
-      readonly url: URL;
-      readonly answer: HopAnswer;
-    }
-  | { readonly outcome: typeof READ_OUTCOME.REFUSED }
-  | { readonly outcome: typeof READ_OUTCOME.UNREAD };
-
-const REFUSED = { outcome: READ_OUTCOME.REFUSED } as const;
-const UNREAD = { outcome: READ_OUTCOME.UNREAD } as const;
+type Reached = { readonly url: URL; readonly answer: HopAnswer } | HopFailure;
 
 function charsetParameterOf(header: string | undefined): string | undefined {
   return /;\s*charset\s*=\s*["']?([\w-]+)/iu.exec(header ?? "")?.[1]?.toLowerCase();
@@ -92,9 +76,7 @@ const reached = Effect.fnUntraced(function* (
       maxBytes,
     });
 
-    if (answer === HOP_FAILURE.REFUSED) return REFUSED;
-
-    if (answer === HOP_FAILURE.UNREAD) return UNREAD;
+    if (Predicate.isString(answer)) return answer;
     const location = answer.headers.location;
 
     if (REDIRECT_STATUSES.has(answer.status) && location !== undefined) {
@@ -102,15 +84,15 @@ const reached = Effect.fnUntraced(function* (
         ? webPageAddressOf(new URL(location, url).href)
         : undefined;
 
-      if (next === undefined) return REFUSED;
+      if (next === undefined) return HOP_FAILURE.REFUSED;
       url = next;
       continue;
     }
 
-    return { outcome: READ_OUTCOME.ANSWERED, url, answer };
+    return { url, answer };
   }
 
-  return UNREAD;
+  return HOP_FAILURE.UNREAD;
 });
 
 function decoded(bytes: Uint8Array, contentType: string | undefined): string {
@@ -131,7 +113,7 @@ function pictureRead(
   return Effect.map(
     reached(new URL(address), ACCEPT.PICTURE, maxBytes, connect),
     (reach): LinkPreviewPicture | undefined => {
-      if (reach.outcome !== READ_OUTCOME.ANSWERED || reach.answer.cut) return undefined;
+      if (Predicate.isString(reach) || reach.answer.cut) return undefined;
       const { status, bytes } = reach.answer;
 
       if (status < 200 || status >= 300 || bytes.byteLength === 0) return undefined;
@@ -181,9 +163,9 @@ export const readLinkPreview = /* @__PURE__ */ Effect.fn("web/linkPreview")(func
   if (Option.isNone(page)) return { refused: LINK_PREVIEW_REFUSAL.UNREAD };
   const read = page.value;
 
-  if (read.outcome === READ_OUTCOME.REFUSED) return { refused: LINK_PREVIEW_REFUSAL.ADDRESS };
+  if (read === HOP_FAILURE.REFUSED) return { refused: LINK_PREVIEW_REFUSAL.ADDRESS };
 
-  if (read.outcome === READ_OUTCOME.UNREAD) return { refused: LINK_PREVIEW_REFUSAL.UNREAD };
+  if (read === HOP_FAILURE.UNREAD) return { refused: LINK_PREVIEW_REFUSAL.UNREAD };
   const { status, headers, bytes } = read.answer;
   const html = mediaTypeOf(headers["content-type"]);
 

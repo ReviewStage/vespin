@@ -29,8 +29,6 @@ import {
   type ViewerPendingReview,
 } from "./pull-requests.js";
 
-type ChangesPeople = AgentChangesPeople;
-
 const findLinkedMembers = SqlSchema.findAll({
   Request: Schema.Struct({
     organizationId: Schema.String,
@@ -75,40 +73,24 @@ const linkedMembers = /* @__PURE__ */ Effect.fnUntraced(function* (
   return new Map(rows.map((row) => [Number(row.githubId), row.userId]));
 });
 
-interface PersonBeingNamed {
-  login: string;
-  bot: boolean;
-  avatarUrl?: string;
-  userId?: string;
-}
-
-interface PeopleBeingNamed {
-  author?: GitHubPerson;
-  reviewers: NonNullable<ChangesPeople["reviewers"]>;
-  comments: NonNullable<ChangesPeople["comments"]>;
-}
-
 function personOf(held: GitHubAccount, linked: ReadonlyMap<number, string>): GitHubPerson {
-  const person: PersonBeingNamed = {
-    login: held.login,
-    bot: held.bot,
-  };
-
-  if (held.avatarUrl !== undefined) person.avatarUrl = held.avatarUrl;
   const userId = linked.get(held.id);
 
-  if (userId !== undefined) person.userId = userId;
-
-  return person;
+  return {
+    login: held.login,
+    bot: held.bot,
+    ...(held.avatarUrl === undefined ? undefined : { avatarUrl: held.avatarUrl }),
+    ...(userId === undefined ? undefined : { userId }),
+  };
 }
 
 function changesPeopleOf(
   people: PullRequestPeople,
   linked: ReadonlyMap<number, string>,
-): ChangesPeople {
+): AgentChangesPeople {
   const person = (held: GitHubAccount) => personOf(held, linked);
 
-  const answer: PeopleBeingNamed = {
+  return {
     reviewers: people.reviewers.map(({ account: held, state }) => ({ by: person(held), state })),
     comments: people.comments.map(({ account: held, state, excerpt, at }) => ({
       by: person(held),
@@ -116,18 +98,15 @@ function changesPeopleOf(
       excerpt,
       at,
     })),
+    ...(people.author === undefined ? undefined : { author: person(people.author) }),
   };
-
-  if (people.author !== undefined) answer.author = person(people.author);
-
-  return answer;
 }
 
 export const changesPeople = /* @__PURE__ */ Effect.fn("web/changesPeople")(function* (
   bearer: GitHubBearer,
   agent: { readonly repository: string; readonly organizationId: string },
   number: number,
-): Effect.fn.Return<ChangesPeople, never, HttpClient.HttpClient | DatabaseServices> {
+): Effect.fn.Return<AgentChangesPeople, never, HttpClient.HttpClient | DatabaseServices> {
   return yield* Effect.gen(function* () {
     const people = yield* pullRequestPeople(bearer, agent.repository, number);
     const linked = yield* linkedMembers(agent.organizationId, idsOf(accountsOfPeople(people)));

@@ -1,4 +1,3 @@
-import { createHash, randomBytes } from "node:crypto";
 import type { DatabaseServices, StoreFailure } from "@repo/database/core/query";
 import type { MemberDatabase } from "@repo/database/core/scoped-db";
 import { INTEGRATION_INSTALLATION_STATUS } from "@repo/database/integration-vocabulary";
@@ -53,6 +52,7 @@ import {
   statusOfStanding,
 } from "../agents/coder-host/status.js";
 import { standingsOf } from "../agents/coder-host/stop.js";
+import { mintHostSecret } from "../auth/device-secret.js";
 import {
   recordServerEvent,
   SERVER_AUTOMATION_CHANGE_ACTION,
@@ -78,19 +78,6 @@ import {
   schedulesForgotten,
 } from "./automation-cadence.js";
 import { executeAutomationRun, type SessionsForAccount } from "./automation-runs.js";
-
-const WEBHOOK_SECRET_BYTES = 32;
-
-interface WebhookSecret {
-  readonly secret: string;
-  readonly hash: string;
-}
-
-function mintWebhookSecret(): WebhookSecret {
-  const secret = randomBytes(WEBHOOK_SECRET_BYTES).toString("base64url");
-
-  return { secret, hash: createHash("sha256").update(secret).digest("hex") };
-}
 
 const firstDue = /* @__PURE__ */ Effect.fnUntraced(function* (
   trigger: AutomationTrigger,
@@ -417,7 +404,7 @@ const changesOf = /* @__PURE__ */ Effect.fnUntraced(function* (
   }
 
   const webhook =
-    becameWebhook && asked.webhookSecretHash === undefined ? mintWebhookSecret() : undefined;
+    becameWebhook && asked.webhookSecretHash === undefined ? mintHostSecret("") : undefined;
 
   const secretHash = asked.webhookSecretHash ?? webhook?.hash;
 
@@ -509,8 +496,7 @@ export const createAutomationAs = /* @__PURE__ */ Effect.fnUntraced(function* (
 ): Effect.fn.Return<AutomationWritten, HostedRefusal, AutomationWriteServices> {
   const { nextRunAt, action, standing, scope, target } = yield* checkedAutomationCreate(db, made);
 
-  const webhook =
-    made.trigger.kind === AUTOMATION_TRIGGER.WEBHOOK ? mintWebhookSecret() : undefined;
+  const webhook = made.trigger.kind === AUTOMATION_TRIGGER.WEBHOOK ? mintHostSecret("") : undefined;
 
   const { id } = made;
 

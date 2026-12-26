@@ -19,7 +19,6 @@ import { SLACK_THREAD_ORIGIN } from "@repo/database/storage-vocabulary";
 import { AGENT_TOOL } from "@repo/features/agent-tools";
 import { AGENT_KIND } from "@repo/features/agent-wire";
 import {
-  CONVERSATION_MEDIA_TYPE,
   type ConversationMediaType,
   isVideoType,
   type KeptPicture,
@@ -288,11 +287,13 @@ interface SharedFile {
   readonly upload: SlackUpload;
 }
 
-function slackUploadOf(
+function sharedUpload(
   name: string,
   contentType: ConversationMediaType,
   stored: StoredAttachment,
+  burned: BurnedVideo | undefined,
 ): SlackUpload {
+  if (burned !== undefined) return { name: slackMp4Filename(name), stored: burned };
   const posted = postableMedia(contentType, stored);
 
   return {
@@ -308,13 +309,11 @@ const keptSlackFile = Effect.fnUntraced(function* (
   const { picture } = media;
   const stored = yield* copyAttachment(picture.stored, picture.contentType);
   const own = { ...picture, stored };
-  const name = keptMediaName(media);
 
-  if (burned !== undefined) {
-    return { picture: own, upload: { name: slackMp4Filename(name), stored: burned } };
-  }
-
-  return { picture: own, upload: slackUploadOf(name, picture.contentType, stored) };
+  return {
+    picture: own,
+    upload: sharedUpload(keptMediaName(media), picture.contentType, stored, burned),
+  };
 });
 
 const keptPairFile = Effect.fnUntraced(function* (
@@ -347,6 +346,12 @@ const keptPairFile = Effect.fnUntraced(function* (
   return Result.succeed<SharedFile>(yield* keptSlackFile(after.value, burned));
 });
 
+const recordingMarks = (agent: Agent, sha256: string) =>
+  readConversationPictureMarks(agent.conversationId, sha256).pipe(
+    Effect.tapError(logStoreFailure),
+    Effect.orElseSucceed((): readonly RecordingMark[] => []),
+  );
+
 const storedFiles = Effect.fn("web/slackAgentFiles")(function* (
   sandbox: InboxSandboxDoor,
   agent: Agent,
@@ -372,12 +377,7 @@ const storedFiles = Effect.fn("web/slackAgentFiles")(function* (
     const { stored: saved, picture } = stored.success;
     const baseName = posix.basename(path);
 
-    const isVideo =
-      picture !== undefined &&
-      (picture.contentType === CONVERSATION_MEDIA_TYPE.WEBM ||
-        picture.contentType === CONVERSATION_MEDIA_TYPE.MP4);
-
-    if (!isVideo) {
+    if (picture === undefined || !isVideoType(picture.contentType)) {
       files.push({
         picture,
         upload: { name: baseName, stored: { blobKey: saved.blobKey, byteCount: saved.byteCount } },
@@ -385,24 +385,12 @@ const storedFiles = Effect.fn("web/slackAgentFiles")(function* (
       continue;
     }
 
-    const marks = yield* readConversationPictureMarks(agent.conversationId, picture.sha256).pipe(
-      Effect.tapError(logStoreFailure),
-      Effect.orElseSucceed((): readonly RecordingMark[] => []),
-    );
+    const marks = yield* recordingMarks(agent, picture.sha256);
 
-    if (marks.length > 0) {
-      const burned = yield* storeBurnedSlackVideo(sandbox, path, marks);
+    const burned =
+      marks.length === 0 ? undefined : yield* storeBurnedSlackVideo(sandbox, path, marks);
 
-      if (burned !== undefined) {
-        files.push({
-          picture,
-          upload: { name: slackMp4Filename(baseName), stored: burned },
-        });
-        continue;
-      }
-    }
-
-    files.push({ picture, upload: slackUploadOf(baseName, picture.contentType, saved) });
+    files.push({ picture, upload: sharedUpload(baseName, picture.contentType, saved, burned) });
   }
 
   for (const pair of comparisons) {
@@ -438,21 +426,8 @@ const storedFiles = Effect.fn("web/slackAgentFiles")(function* (
       return Result.fail<string>(`${SLACK_FILE_REFUSAL.NOT_VIDEO_PAIR} ${pair.after}`);
     }
 
-    const beforeMarks = yield* readConversationPictureMarks(
-      agent.conversationId,
-      beforePicture.sha256,
-    ).pipe(
-      Effect.tapError(logStoreFailure),
-      Effect.orElseSucceed((): readonly RecordingMark[] => []),
-    );
-
-    const afterMarks = yield* readConversationPictureMarks(
-      agent.conversationId,
-      afterPicture.sha256,
-    ).pipe(
-      Effect.tapError(logStoreFailure),
-      Effect.orElseSucceed((): readonly RecordingMark[] => []),
-    );
+    const beforeMarks = yield* recordingMarks(agent, beforePicture.sha256);
+    const afterMarks = yield* recordingMarks(agent, afterPicture.sha256);
 
     const burned = yield* storeBurnedComparisonSlackVideo(sandbox, {
       beforePath: pair.before,
@@ -463,19 +438,14 @@ const storedFiles = Effect.fn("web/slackAgentFiles")(function* (
       afterLabel: pair.after_label,
     });
 
-    const baseName = posix.basename(pair.after);
-
-    if (burned !== undefined) {
-      files.push({
-        picture: afterPicture,
-        upload: { name: slackMp4Filename(baseName), stored: burned },
-      });
-      continue;
-    }
-
     files.push({
       picture: afterPicture,
-      upload: slackUploadOf(baseName, afterPicture.contentType, afterSaved),
+      upload: sharedUpload(
+        posix.basename(pair.after),
+        afterPicture.contentType,
+        afterSaved,
+        burned,
+      ),
     });
   }
 

@@ -1,9 +1,4 @@
 import {
-  DESCRIPTION_COMMENT_OUTCOME,
-  type DescriptionCommentOutcome,
-} from "@repo/database/models/comment-thread-writes";
-import {
-  type CommentThreadHome,
   markCommentThread,
   readCommentThread,
   readCommentThreadHome,
@@ -31,8 +26,7 @@ import { accountMiddleware, hosted } from "../orpc/base.js";
 import { handle } from "../orpc/handle.js";
 import { actOnCommentThread, startMediaCommentThread } from "./description-comment-writes.js";
 import {
-  type MentioningComment,
-  memberCommentAnswer,
+  commentAnswer,
   outcomeAnswer,
   reviewable,
   reviewOf,
@@ -42,22 +36,6 @@ import {
 export interface MediaCommentsProcedureSeams {
   resolveUserId: UserIdResolver;
 }
-
-const homedCommentAnswer = /* @__PURE__ */ Effect.fnUntraced(function* (
-  outcome: DescriptionCommentOutcome,
-  comment: MentioningComment,
-  home: CommentThreadHome,
-) {
-  if (outcome.status === DESCRIPTION_COMMENT_OUTCOME.ID_TAKEN) {
-    return yield* Effect.fail(HOSTED_REFUSAL.ID_TAKEN);
-  }
-
-  if (outcome.status !== DESCRIPTION_COMMENT_OUTCOME.DONE) {
-    return yield* Effect.fail(HOSTED_REFUSAL.NOT_FOUND);
-  }
-
-  return yield* memberCommentAnswer(outcome, { ...comment, workspaceId: home.workspaceId });
-});
 
 export function mediaCommentsProcedures(seams: MediaCommentsProcedureSeams) {
   const member = hosted.mediaComments.use(accountMiddleware(seams.resolveUserId));
@@ -91,17 +69,14 @@ export function mediaCommentsProcedures(seams: MediaCommentsProcedureSeams) {
 
       const outcome = yield* hostedStoreOrUnavailable(startMediaCommentThread(writer, start));
 
-      const body = yield* homedCommentAnswer(
-        outcome,
-        {
-          userId,
-          words: start.words,
-          clientKey: start.clientKey,
-          isReply: false,
-          ...reviewOf(start),
-        },
-        picture.value,
-      );
+      const body = yield* commentAnswer(outcome, {
+        userId,
+        words: start.words,
+        clientKey: start.clientKey,
+        isReply: false,
+        ...reviewOf(start),
+        workspaceId: picture.value.workspaceId,
+      });
 
       return {
         status: "thread" in body ? HOSTED_HTTP_STATUS.CREATED : HOSTED_HTTP_STATUS.OK,
@@ -162,17 +137,14 @@ export function mediaCommentsProcedures(seams: MediaCommentsProcedureSeams) {
         return withTxid(yield* outcomeAnswer(outcome), outcome);
       }
 
-      const body = yield* homedCommentAnswer(
-        outcome,
-        {
-          userId,
-          words: action.words,
-          clientKey: action.clientKey,
-          isReply: true,
-          ...reviewOf(action),
-        },
-        home.value,
-      );
+      const body = yield* commentAnswer(outcome, {
+        userId,
+        words: action.words,
+        clientKey: action.clientKey,
+        isReply: true,
+        ...reviewOf(action),
+        workspaceId: home.value.workspaceId,
+      });
 
       return withTxid(body, outcome);
     }),

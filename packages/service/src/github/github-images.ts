@@ -112,15 +112,7 @@ function imageStreamWithin(
       return Option.none();
     }
 
-    const bytes = new Uint8Array(counted);
-    let offset = 0;
-
-    for (const chunk of chunks) {
-      bytes.set(chunk, offset);
-      offset += chunk.byteLength;
-    }
-
-    return Option.some({ bytes, contentType });
+    return Option.some({ bytes: Buffer.concat(chunks), contentType });
   });
 }
 

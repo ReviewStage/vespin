@@ -54,10 +54,6 @@ const RosterFilterSchema = Schema.Struct({
 
 type RosterFilter = typeof RosterFilterSchema.Type;
 
-function nullableSearch(search: string | undefined): string | null {
-  return search === undefined ? null : search;
-}
-
 const findRosterTotal = SqlSchema.findOneOption({
   Request: RosterFilterSchema,
   Result: CountRowSchema,
@@ -158,7 +154,7 @@ export function readAdminUsersSource(input: {
       lastNDayKeys(input.now, ADMIN_USERS_LAST_ACTIVE_DAYS)[0] ?? utcDayKey(input.now),
     );
 
-    const kept = { scope: input.scope, search: nullableSearch(input.search) };
+    const kept = { scope: input.scope, search: input.search ?? null };
 
     const [total, sessionSeenRows, rows, accounts, links] = yield* Effect.all(
       [

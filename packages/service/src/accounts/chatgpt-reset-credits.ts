@@ -9,21 +9,14 @@ import {
   type ResetCreditOutcome,
 } from "@repo/features/provider-key-wire";
 import { DateTime, Effect, Record as EffectRecord, Option, Schema } from "effect";
-import * as HttpClient from "effect/http/HttpClient";
 import * as HttpClientRequest from "effect/http/HttpClientRequest";
 import { handWaitedTurnsOn } from "../agents/coder-host/steer.js";
 import { hostedStoreOrUnavailable } from "../http/http-effect.js";
-import {
-  CHATGPT_ACCESS,
-  OPENAI_CALL_TIMEOUT,
-  refreshChatGptAccess,
-} from "./chatgpt-credentials.js";
-import { asPlan, rereadPlanUsage } from "./chatgpt-usage.js";
+import { CHATGPT_ACCESS, refreshChatGptAccess } from "./chatgpt-credentials.js";
+import { askPlan, rereadPlanUsage } from "./chatgpt-usage.js";
 import { readWithinWait } from "./plan-usage-refresh.js";
 
 const CONSUME_URL = "https://chatgpt.com/backend-api/wham/rate-limit-reset-credits/consume";
-
-const HTTP_OK = 200;
 
 const OUTCOME_OF_CODE = {
   reset: RESET_CREDIT_OUTCOME.RESET,
@@ -60,7 +53,6 @@ const consumed = /* @__PURE__ */ Effect.fnUntraced(function* (
   );
 
   if (access.outcome !== CHATGPT_ACCESS.READY) return Option.none<ResetCreditOutcome>();
-  const client = yield* HttpClient.HttpClient;
 
   const request = HttpClientRequest.post(CONSUME_URL).pipe(
     HttpClientRequest.bodyJsonUnsafe({
@@ -69,23 +61,9 @@ const consumed = /* @__PURE__ */ Effect.fnUntraced(function* (
     }),
   );
 
-  const answered = yield* client.execute(asPlan(request, access)).pipe(
-    Effect.flatMap((response) =>
-      response.status === HTTP_OK
-        ? Effect.map(response.json, Option.some)
-        : Effect.succeed(Option.none()),
-    ),
-    Effect.scoped,
-    Effect.timeout(OPENAI_CALL_TIMEOUT),
-    Effect.orElseSucceed(() => Option.none<unknown>()),
-  );
+  const read = yield* askPlan(request, access, ConsumeAnswerSchema);
 
-  return Option.flatMap(answered, (body) =>
-    Option.map(
-      Schema.decodeUnknownOption(ConsumeAnswerSchema)(body),
-      (read): ResetCreditOutcome => OUTCOME_OF_CODE[read.code],
-    ),
-  );
+  return Option.map(read, ({ code }): ResetCreditOutcome => OUTCOME_OF_CODE[code]);
 });
 
 export const spentResetCredit = /* @__PURE__ */ Effect.fnUntraced(function* (

@@ -1,6 +1,6 @@
 import { PREVIEW_SIGN_IN } from "@repo/features/preview-sign-in";
 import { Duration, Option, Schema } from "effect";
-import { signToken, verifyToken } from "../auth/signed-token.js";
+import { signToken, verifiedClaims } from "../auth/signed-token.js";
 import type { PageSandbox } from "../pages/page-links.js";
 
 export const PREVIEW_LINK = {
@@ -145,11 +145,7 @@ function readToken(
   token: string,
   now: number,
 ): PreviewMember | undefined {
-  const claims = verifyToken(sandbox.key, purpose, token);
-
-  if (claims === undefined) return undefined;
-
-  const read = Schema.decodeUnknownOption(PreviewClaimsJson)(claims);
+  const read = verifiedClaims(sandbox.key, purpose, PreviewClaimsJson, token);
 
   if (Option.isNone(read) || now >= read.value.until) return undefined;
 

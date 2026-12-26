@@ -30,15 +30,7 @@ export interface RedPullRequestRead {
   readonly checks: readonly RedPullRequestCheck[];
 }
 
-export interface RedPullRequest {
-  readonly organizationId: string;
-  readonly repository: string;
-  readonly number: number;
-  readonly title: string;
-  readonly url: string;
-  readonly agentId: string;
-  readonly taskId: string;
-  readonly taskName: string;
+export interface RedPullRequest extends RedPullRequestCandidate {
   readonly redSince: number;
   readonly failing: readonly string[];
 }
@@ -58,17 +50,9 @@ function redOf(read: RedPullRequestRead, now: number): RedPullRequest | undefine
   const redSince = Math.min(...times);
 
   if (now - redSince < RED_FOR_MS) return undefined;
-  const { candidate } = read;
 
   return {
-    organizationId: candidate.organizationId,
-    repository: candidate.repository,
-    number: candidate.number,
-    title: candidate.title,
-    url: candidate.url,
-    agentId: candidate.agentId,
-    taskId: candidate.taskId,
-    taskName: candidate.taskName,
+    ...read.candidate,
     redSince,
     failing: [...new Set(failed.map((check) => check.name))],
   };

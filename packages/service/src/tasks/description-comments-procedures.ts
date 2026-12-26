@@ -64,7 +64,7 @@ import {
   handCommentAskOver,
   reviewAskMessage,
 } from "./comment-ask.js";
-import { memberCommentFiles } from "./comment-files.js";
+import { heldEntriesOf, memberCommentFiles } from "./comment-files.js";
 import {
   actOnDescriptionCommentThread,
   startDescriptionCommentThread,
@@ -184,7 +184,7 @@ export const memberCommentAnswer = /* @__PURE__ */ Effect.fnUntraced(function* (
   return unsent.length === 0 ? answer : { thread, unsent };
 });
 
-const commentAnswer = /* @__PURE__ */ Effect.fnUntraced(function* (
+export const commentAnswer = /* @__PURE__ */ Effect.fnUntraced(function* (
   outcome: DescriptionCommentOutcome,
   comment: MentioningComment,
 ) {
@@ -472,17 +472,7 @@ export function reviewOf(comment: {
 }
 
 function heldWordsOf(thread: DescriptionCommentThread, userId: string): string | undefined {
-  const since = thread.entries.findLastIndex(
-    (entry) => entry.kind === DESCRIPTION_COMMENT_ENTRY.ASKED,
-  );
-
-  const words = thread.entries
-    .slice(since + 1)
-    .filter(
-      (entry) =>
-        entry.kind === DESCRIPTION_COMMENT_ENTRY.COMMENT && entry.writer.by?.userId === userId,
-    )
-    .map((entry) => entry.words ?? "");
+  const words = heldEntriesOf(thread, userId).map((entry) => entry.words ?? "");
 
   return words.length === 0 ? undefined : words.join("\n\n");
 }

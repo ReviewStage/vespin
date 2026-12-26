@@ -821,7 +821,7 @@ export const ANSWER_ASK_TOOL = memberMcpTool({
     ),
 });
 
-const AcknowledgeThreadInputSchema = Schema.Struct({
+const ThreadRevisionInputSchema = Schema.Struct({
   threadId: THREAD_ID,
   revision: describeWire(
     Schema.Int.check(Schema.isGreaterThanOrEqualTo(0)),
@@ -840,7 +840,7 @@ export const ACKNOWLEDGE_THREAD_TOOL = memberMcpTool({
     `what it asked. A thread that holds an ask is refused: answer it with ` +
     `${MEMBER_MCP_TOOL.ANSWER_ASK}. Acknowledge only what the member has seen or told you ` +
     "to.",
-  input: AcknowledgeThreadInputSchema,
+  input: ThreadRevisionInputSchema,
   annotations: IDEMPOTENT_CHANGE,
   run: (asked) =>
     Effect.flatMap(AdmittedMember, (member) => acknowledgeThreadAsMember(member, asked)),
@@ -865,14 +865,6 @@ export const REPLY_TO_THREAD_TOOL = memberMcpTool({
   run: (asked) => Effect.flatMap(AdmittedMember, (member) => replyAsMember(member, asked)),
 });
 
-const CloseThreadInputSchema = Schema.Struct({
-  threadId: THREAD_ID,
-  revision: describeWire(
-    Schema.Int.check(Schema.isGreaterThanOrEqualTo(0)),
-    `The thread's revision, as ${MEMBER_MCP_TOOL.READ_INBOX} answered it.`,
-  ),
-});
-
 export const CLOSE_THREAD_TOOL = memberMcpTool({
   name: MEMBER_MCP_TOOL.CLOSE_THREAD,
   description:
@@ -881,7 +873,7 @@ export const CLOSE_THREAD_TOOL = memberMcpTool({
     "not closed unseen. An agent waiting on its answer is told at once that the member closed " +
     "it, which it takes as their not wanting what it asked; any other reads the close in its " +
     `own time. Close only what the member does not want.`,
-  input: CloseThreadInputSchema,
+  input: ThreadRevisionInputSchema,
   annotations: DESTRUCTIVE,
   run: (asked) => Effect.flatMap(AdmittedMember, (member) => closeThreadAsMember(member, asked)),
 });

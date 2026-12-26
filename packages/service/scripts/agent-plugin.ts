@@ -4,6 +4,7 @@ import { exit } from "node:process";
 import { LINK_ORIGIN, LINK_PAGE } from "@repo/features/link-home";
 import { MCP_SERVER_NAME, mcpServerUrl } from "@repo/features/mcp-connect";
 import { PRODUCT_NAME } from "@repo/features/product-name";
+import type { WireRecord } from "@repo/wire";
 
 const ROOT = join(import.meta.dirname, "../../..");
 const MARKETPLACE_ROOT = join(ROOT, "apps/cli/plugin");
@@ -39,72 +40,7 @@ const NOT_A_FILE = "not a regular file";
 
 type PluginFiles = ReadonlyMap<string, string>;
 
-interface Author {
-  readonly name: string;
-  readonly url: string;
-}
-
-interface PluginMetadata {
-  readonly version: string;
-  readonly description: string;
-  readonly author: Author;
-  readonly homepage: string;
-  readonly repository: string;
-  readonly license: string;
-}
-
-interface RemoteServer {
-  readonly type: "streamable-http" | "http";
-  readonly url: string;
-}
-
-type McpServers = Readonly<Record<string, RemoteServer>>;
-
-interface AgentPluginManifest extends PluginMetadata {
-  readonly $schema: typeof SCHEMA.PLUGIN;
-  readonly name: string;
-}
-
-interface AgentPluginMcp {
-  readonly $schema: typeof SCHEMA.MCP;
-  readonly mcpServers: McpServers;
-}
-
-interface ClaudePluginManifest extends PluginMetadata {
-  readonly name: string;
-  readonly privacyPolicyUrl: string;
-  readonly mcpServers: McpServers;
-}
-
-interface CodexMarketplace {
-  readonly name: string;
-  readonly plugins: readonly {
-    readonly name: string;
-    readonly source: { readonly source: "local"; readonly path: string };
-    readonly policy: { readonly installation: string; readonly authentication: string };
-    readonly category: string;
-  }[];
-}
-
-interface ClaudeMarketplace {
-  readonly name: string;
-  readonly owner: Author;
-  readonly metadata: { readonly description: string };
-  readonly plugins: readonly {
-    readonly name: string;
-    readonly source: string;
-    readonly description: string;
-  }[];
-}
-
-type PluginDocument =
-  | AgentPluginManifest
-  | AgentPluginMcp
-  | ClaudePluginManifest
-  | CodexMarketplace
-  | ClaudeMarketplace;
-
-function json(document: PluginDocument): string {
+function json(document: WireRecord): string {
   return `${JSON.stringify(document, null, 2)}\n`;
 }
 
@@ -155,7 +91,7 @@ function readme(): string {
 function pluginFiles(): PluginFiles {
   const plugin = (path: string) => `${PLUGIN_FOLDER}/${path}`;
 
-  const metadata: PluginMetadata = {
+  const metadata = {
     version: PLUGIN_VERSION,
     description: DESCRIPTION,
     author: AUTHOR,
