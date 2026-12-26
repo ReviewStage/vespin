@@ -6,6 +6,7 @@ import { recordAgentRepositoryHead } from "@repo/database/models/agent-repositor
 import { agentSandboxHeld } from "@repo/database/models/agent-sandbox-holds";
 import { adoptedSessionSandbox } from "@repo/database/models/agent-session-sandboxes";
 import { createAgent } from "@repo/database/models/agent-store";
+import { setRepositorySetup } from "@repo/database/models/workspace-sandbox-script-store";
 import { agentTable } from "@repo/database/schemas/agent";
 import { CONVERSATION_RUNTIME } from "@repo/database/storage-vocabulary";
 import {
@@ -13,7 +14,10 @@ import {
   openAgentOnOwnTask,
   openManagerAgent,
   openWorkspace,
+  WORKSPACE_ROLE,
+  workspaceDb,
 } from "@repo/database/testing";
+import { REPOSITORY_SCRIPT_KIND } from "@repo/features/workspace-sandbox-setup-wire";
 import { MEMORY_PROVIDER, memorySandbox } from "@repo/sandbox/testing";
 import { eq } from "drizzle-orm";
 import { Clock, Duration, Effect, Layer, Logger, Option } from "effect";
@@ -439,7 +443,7 @@ it.layer(getTestDB())("a cloud coding agent's background repository copy", (it) 
   );
 
   it.effect(
-    "copies the one repository of an agent in none into the folder it already works in",
+    "copies the one repository of an agent in none into the folder it already works in, and marks no repository the workspace does not connect",
     () =>
       Effect.gen(function* () {
         const id = randomInt(100_000, 1_000_000_000);
@@ -469,6 +473,16 @@ it.layer(getTestDB())("a cloud coding agent's background repository copy", (it) 
               : undefined,
         });
 
+        const managed = yield* workspaceDb(owner, workspaceId, WORKSPACE_ROLE.OWNER);
+
+        yield* setRepositorySetup(
+          managed,
+          "Acme/Disconnected",
+          REPOSITORY_SCRIPT_KIND.SETUP,
+          "true",
+          new Date(0),
+        );
+
         yield* recordedSandbox(agentId);
         sandbox.stand({ name: SANDBOX_NAME });
 
@@ -485,6 +499,9 @@ it.layer(getTestDB())("a cloud coding agent's background repository copy", (it) 
         expect(started?.copies.map(({ folder, checkout }) => [folder, checkout?.into])).toEqual([
           ["acme/api", "acme/api"],
         ]);
+        expect(sandbox.state.commands.flatMap((each) => each.ask.args).join(" ")).not.toContain(
+          "disconnected",
+        );
       }),
   );
 

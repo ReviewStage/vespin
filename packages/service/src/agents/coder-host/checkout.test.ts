@@ -57,6 +57,7 @@ import {
   finishCheckoutWith,
   openWorkingFolder,
   proxiedGitHubCredential,
+  workspaceCheckoutPlan,
 } from "./checkout.js";
 
 const RELAY = { owner: "Acme", name: "Relay", defaultBranch: "trunk" } as const;
@@ -582,16 +583,19 @@ it.layer(getTestDB())("a coding agent's checkout", (it) => {
             RELAY_FULL_NAME,
           ),
           outside: proxiedGitHubCredential(target, agent, "Outside/Secret"),
+          plan: workspaceCheckoutPlan(target, agent),
         }).pipe(Effect.provide(github.layer));
 
         expect({
           proxied: held.proxied && Redacted.value(held.proxied.token),
           intoTheBox: held.intoTheBox,
           outside: held.outside,
+          commitsAsSomeone: held.plan !== undefined,
         }).toEqual({
           proxied: GITHUB_FIXTURE_MEMBER.TOKEN,
           intoTheBox: undefined,
           outside: undefined,
+          commitsAsSomeone: true,
         });
       }),
   );

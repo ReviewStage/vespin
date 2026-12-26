@@ -1506,25 +1506,37 @@ it.layer(SUITE)("a coding agent's sessions on Claude Code", (it) => {
       }),
   );
 
-  it.effect.each([{ repository: RELAY_FULL_NAME }, { repository: null }])(
-    "an agent in $repository runs the setup of every repository its workspace connects, and of none it does not",
-    ({ repository }) =>
+  it.effect.each([
+    { repository: RELAY_FULL_NAME, listed: true, runs: [RELAY_FULL_NAME, "Acme/Api"] },
+    { repository: null, listed: true, runs: [RELAY_FULL_NAME, "Acme/Api"] },
+    { repository: RELAY_FULL_NAME, listed: false, runs: [RELAY_FULL_NAME] },
+  ])(
+    "an agent in $repository runs the setup of every repository its workspace connects, and of none it does not, and its own alone where GitHub lists none ($listed)",
+    ({ repository, listed, runs }) =>
       Effect.gen(function* () {
         const api = runnerSandboxApi();
         const relay = relayInstallation();
 
+        const installation = {
+          ...relay,
+          repositories: [...relay.repositories, { owner: "Acme", name: "Api" }],
+        };
+
         const { agent, sessions } = yield* repositoryAgent(
           api,
-          {
-            ...relay,
-            repositories: [...relay.repositories, { owner: "Acme", name: "Api" }],
-          },
+          installation,
           false,
           savePlan,
           Layer.succeed(AgentRepositoryCopies, {
             inBackground: true,
             started: () => Effect.succeed(true),
           }),
+          api.sandboxLayer,
+          githubReaching([installation], undefined, {}, (sent) =>
+            !listed && new URL(sent.url).pathname === "/installation/repositories"
+              ? new Response("down", { status: 502 })
+              : undefined,
+          ),
         );
 
         yield* Database.use((db) =>
@@ -1567,7 +1579,7 @@ it.layer(SUITE)("a coding agent's sessions on Claude Code", (it) => {
           scripts.some((script) => script.includes(`echo ${name}`)),
         );
 
-        assert.deepEqual(ran, [RELAY_FULL_NAME, "Acme/Api"]);
+        assert.deepEqual(ran, runs);
       }),
   );
 

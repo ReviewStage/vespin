@@ -164,8 +164,11 @@ interface PlacedRepository {
 const READS_GUIDE =
   "read its `AGENTS.md` or `CLAUDE.md` before you work in it, since neither is loaded for you";
 
-const CUTS_DEFAULT_BRANCH =
-  "Cut your branch from that repository's default branch, and open your pull request against it.";
+const NAMED_BRANCH =
+  "the branch named for that repository above, or its default branch where none is named";
+
+const namesBranch = (repositories: readonly PlacedRepository[]) =>
+  repositories.some((each) => each.baseBranch !== null);
 
 function acrossLines(
   machine: CoderMachine,
@@ -174,14 +177,19 @@ function acrossLines(
   shell: string,
 ): readonly string[] {
   const { cwd } = machine;
+  const from = namesBranch(repositories) ? NAMED_BRANCH : "that repository's default branch";
+  const cuts = `Cut your branch from ${from}, and open your pull request against it.`;
 
   if (root === null) {
     return [
-      `Your folder is \`${cwd}\`; ${shell} starts there. It holds none of your workspace's repositories: clone each one you work in there, on this machine's own GitHub sign-in. ${CUTS_DEFAULT_BRANCH}`,
+      `Your folder is \`${cwd}\`; ${shell} starts there. It holds none of your workspace's repositories: clone each one you work in there, on this machine's own GitHub sign-in. ${cuts}`,
     ];
   }
 
-  const named = repositories.map((each) => `\`${each.repository}\` at \`${each.folder}\``);
+  const named = repositories.map(
+    (each) =>
+      `\`${each.repository}\` at \`${each.folder}\`${each.baseBranch === null ? "" : ` on \`${each.baseBranch}\``}`,
+  );
 
   return [
     ...(named.length === 0
@@ -190,8 +198,8 @@ function acrossLines(
           `You work across every GitHub repository your workspace connects: ${andList(named)}. None is yours above the others: work in whichever the task is about.`,
         ]),
     cwd === root
-      ? `${shell} starts in \`${cwd}\`, which is no repository itself: run \`git\` and \`gh\` in a repository's own folder, and ${READS_GUIDE}. ${CUTS_DEFAULT_BRANCH}`
-      : `${shell} starts in \`${cwd}\`. ${CUTS_DEFAULT_BRANCH}`,
+      ? `${shell} starts in \`${cwd}\`, which is no repository itself: run \`git\` and \`gh\` in a repository's own folder, and ${READS_GUIDE}. ${cuts}`
+      : `${shell} starts in \`${cwd}\`. ${cuts}`,
     machine.local ? macRepositoriesLine(root) : WORKSPACE_REPOSITORIES_LINE,
   ];
 }
@@ -333,11 +341,17 @@ function publishLines(
   posts: boolean,
   workingStyle: WorkingStyle | undefined,
   branchSlug: string,
+  branchPerRepository: boolean,
 ): string[] {
-  const from = startBranch === null ? "the default branch" : `\`${startBranch}\``;
+  const from = branchPerRepository
+    ? NAMED_BRANCH
+    : startBranch === null
+      ? "the default branch"
+      : `\`${startBranch}\``;
 
-  const base =
-    startBranch === null
+  const base = branchPerRepository
+    ? ` with \`base\` naming ${NAMED_BRANCH}, and \`draft: false\``
+    : startBranch === null
       ? " with `base` naming the default branch, which `gh api repos/{owner}/{repo} --jq .default_branch` answers, and `draft: false`"
       : ` with \`base: "${startBranch}"\` and \`draft: false\``;
 
@@ -501,6 +515,7 @@ export function coderInstructions(input: CoderInstructionsInput): string {
           posts && !chats,
           chats ? undefined : workingStyle,
           privateSide ? `update-${own.id.slice(0, 8)}` : "<slug>",
+          across !== undefined && namesBranch(extras),
         )
       : []),
     ...(showsPages

@@ -46,7 +46,16 @@ const repositorySetupsOf = (userId: string, agent: Agent) =>
     );
 
     const connected = copied
-      ? yield* connectedRepositories({ workspaceId, userId: agent.userId })
+      ? yield* connectedRepositories({ workspaceId, userId: agent.userId }).pipe(
+          Effect.catch((failure) =>
+            Effect.as(
+              Effect.logWarning(
+                `an agent's boot runs its own repositories' setup alone: ${failure._tag}`,
+              ),
+              [],
+            ),
+          ),
+        )
       : [];
 
     const own = recorded.map(({ repository }) => repository);

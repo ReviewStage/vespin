@@ -36,6 +36,7 @@ import {
 import { installationsOfWorkspace } from "../../github/github-installations.js";
 import { GITHUB_API_FAILURE_TAGS } from "../../github/github-refusal.js";
 import {
+  memberTokenRepositories,
   repositoryMember,
   agentWorkspace as workspaceOfAgent,
 } from "../../github/workspace-repository.js";
@@ -629,11 +630,19 @@ export const workspaceCheckoutPlan = /* @__PURE__ */ Effect.fn("web/workspaceChe
     return yield* Effect.gen(function* () {
       const minted = yield* app.workspaceReadToken(agent.organizationId);
 
-      if (Option.isNone(minted)) return undefined;
-      const { bearer } = minted.value;
-      const access = { kind: GITHUB_ACCESS.APP } as const;
+      if (Option.isSome(minted)) {
+        const { bearer } = minted.value;
+        const access = { kind: GITHUB_ACCESS.APP } as const;
 
-      return { identity: yield* identityOn(target, agent, { bearer, access }) };
+        return { identity: yield* identityOn(target, agent, { bearer, access }) };
+      }
+
+      const [onToken] = yield* memberTokenRepositories(agent);
+
+      if (onToken === undefined) return undefined;
+      const held = yield* agentRepositoryToken(target, agent, onToken, GIT_CREDENTIAL_ACCESS.READ);
+
+      return { identity: yield* identityOn(target, agent, held) };
     }).pipe(
       Effect.catch((failure) =>
         Effect.as(

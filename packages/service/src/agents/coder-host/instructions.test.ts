@@ -216,7 +216,7 @@ it.layer(getTestDB())("a coding agent's instructions", (it) => {
           "Acme/Api",
         ]);
 
-        expect(none).toContain("`Acme/Relay` at `/workspace/acme/relay`");
+        expect(none).toContain("`Acme/Relay` at `/workspace/acme/relay` on `release`");
         expect(none).toContain("`Acme/Api` at `/workspace/acme/api`");
 
         for (const line of [
@@ -228,6 +228,9 @@ it.layer(getTestDB())("a coding agent's instructions", (it) => {
           expect(none).toContain(line);
         }
 
+        expect(none).toContain(
+          "with `base` naming the branch named for that repository above, or its default branch where none is named",
+        );
         expect(none).not.toContain("null");
       }),
   );

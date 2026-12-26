@@ -163,6 +163,7 @@ const extrasMissing = (
   userId: string,
   agent: Agent,
   held: { readonly folders: ReadonlySet<string> },
+  connected?: readonly ConnectedRepository[],
 ) =>
   Effect.gen(function* () {
     const recorded = yield* readAgentRepositories(userId, agent.id);
@@ -171,7 +172,11 @@ const extrasMissing = (
 
     const beside = [
       ...besideOwn(agent.repository, recorded),
-      ...setUp.filter(({ repository }) => !sameRepository(repository, agent.repository)),
+      ...setUp.filter(
+        ({ repository }) =>
+          !sameRepository(repository, agent.repository) &&
+          (connected?.some((each) => sameRepository(each.fullName, repository)) ?? true),
+      ),
     ];
 
     const folders = beside.map((each) => workspaceFolderOf(each.repository));
@@ -353,7 +358,7 @@ const copyStartedIn = Effect.fn("web/copyStartedIn")(function* (
   }
 
   const copying = new Set(copies.map((each) => each.folder));
-  const extras = yield* extrasMissing(userId, agent.value, held);
+  const extras = yield* extrasMissing(userId, agent.value, held, wanted);
 
   yield* copiesFailedMarked(
     api,

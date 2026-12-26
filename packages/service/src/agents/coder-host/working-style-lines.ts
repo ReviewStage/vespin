@@ -1,4 +1,4 @@
-import type { Agent } from "@repo/database/models/agent-store";
+import { type Agent, worksAcrossWorkspace } from "@repo/database/models/agent-store";
 import { AGENT_KIND } from "@repo/features/agent-wire";
 import { WORKING_STYLE, type WorkingStyle } from "@repo/settings";
 import { type AgentStanding, TOOL_GATE } from "../tool-catalog/gates.js";
@@ -33,10 +33,11 @@ export function workingStyleChangedWords(
   workingStyle: WorkingStyle,
 ): string | undefined {
   const chats = standing.open.has(TOOL_GATE.MANAGER);
+  const works = agent.repository !== null || worksAcrossWorkspace(agent);
   const asks = agent.kind === AGENT_KIND.MANAGER && chats;
 
   const lines = [
-    ...(chats ? [] : [CODER_WORKING_STYLE_LINE[workingStyle]]),
+    ...(works && !chats ? [CODER_WORKING_STYLE_LINE[workingStyle]] : []),
     ...(asks ? [MANAGER_WORKING_STYLE_LINE[workingStyle], WORKING_STYLE_SAFETY_LINE] : []),
   ];
 
