@@ -3,22 +3,19 @@ import {
   type AlwaysAllow,
   APPROVAL_PRESS_WORDS,
   DENY_WHY_WORDS,
+  HELD_WORDS,
 } from "@repo/features/agent-approval-model";
 import { APPROVAL_ANSWER, type ApprovalAnswer } from "@repo/features/agent-approval-wire";
-import {
-  BUTTON_VARIANT,
-  Button,
-  ErrorLine,
-  GAP,
-  Inline,
-  Stack,
-  TEXT_FONT,
-  TEXT_VARIANT,
-  Text,
-} from "@repo/ui";
+import { BUTTON_VARIANT, ErrorLine, TEXT_FONT, TEXT_TONE, TEXT_VARIANT, Text } from "@repo/ui";
 import type { ShownError } from "@repo/ui/reported-failure";
 import { ReplayPrivate } from "@repo/ui/session-replay-marks";
 import { type ReactNode, useState } from "react";
+import {
+  Confirmation,
+  ConfirmationAction,
+  ConfirmationActions,
+  ConfirmationTitle,
+} from "../ai-elements/confirmation.js";
 
 export const DENY_NOTE_WORDS = {
   DENY: APPROVAL_PRESS_WORDS.DENY,
@@ -49,7 +46,8 @@ export interface DenyNoteDoors {
   readonly onCancel: () => void;
 }
 
-export function ApprovalActions({
+export function ApprovalConfirmation({
+  about,
   answering,
   error,
   noteMaxLength,
@@ -58,6 +56,7 @@ export function ApprovalActions({
   offer,
   onAnswer,
 }: {
+  about: string | undefined;
   answering?: ApprovalAnswer | undefined;
   error?: ShownError | undefined;
   noteMaxLength?: number | undefined;
@@ -77,22 +76,26 @@ export function ApprovalActions({
   };
 
   return (
-    <Stack gap={GAP.TIGHT}>
+    <Confirmation>
+      <ConfirmationTitle>{HELD_WORDS.WAITING}</ConfirmationTitle>
+      {about === undefined ? null : (
+        <Text variant={TEXT_VARIANT.CAPTION} tone={TEXT_TONE.MUTED}>
+          <ReplayPrivate>{about}</ReplayPrivate>
+        </Text>
+      )}
       {denying ? (
         note(doors)
       ) : (
-        <Inline gap={GAP.CONTROL}>
-          <Button
-            variant={BUTTON_VARIANT.PRIMARY}
-            disabled={out && answering !== APPROVAL_ANSWER.ALLOW}
-            busy={answering === APPROVAL_ANSWER.ALLOW}
-            busyLabel={WORDS.ALLOWING}
-            onClick={() => onAnswer(APPROVAL_ANSWER.ALLOW)}
+        <ConfirmationActions>
+          <ConfirmationAction
+            variant={BUTTON_VARIANT.QUIET}
+            disabled={out}
+            onClick={() => setDenying(true)}
           >
-            {WORDS.ALLOW}
-          </Button>
+            {WORDS.DENY}
+          </ConfirmationAction>
           {offer === ALWAYS_ALLOW.NONE ? null : (
-            <Button
+            <ConfirmationAction
               variant={BUTTON_VARIANT.OUTLINE}
               disabled={out && answering !== APPROVAL_ANSWER.ALLOW_FOR_AGENT}
               busy={answering === APPROVAL_ANSWER.ALLOW_FOR_AGENT}
@@ -109,14 +112,20 @@ export function ApprovalActions({
                   </Text>
                 </>
               )}
-            </Button>
+            </ConfirmationAction>
           )}
-          <Button variant={BUTTON_VARIANT.OUTLINE} disabled={out} onClick={() => setDenying(true)}>
-            {WORDS.DENY}
-          </Button>
-        </Inline>
+          <ConfirmationAction
+            variant={BUTTON_VARIANT.PRIMARY}
+            disabled={out && answering !== APPROVAL_ANSWER.ALLOW}
+            busy={answering === APPROVAL_ANSWER.ALLOW}
+            busyLabel={WORDS.ALLOWING}
+            onClick={() => onAnswer(APPROVAL_ANSWER.ALLOW)}
+          >
+            {WORDS.ALLOW}
+          </ConfirmationAction>
+        </ConfirmationActions>
       )}
       <ErrorLine error={error} />
-    </Stack>
+    </Confirmation>
   );
 }

@@ -1502,7 +1502,7 @@ export interface HeldCall {
   readonly status: ReactNode;
   readonly waiting: boolean;
   readonly about: string | undefined;
-  readonly actions: ReactNode;
+  readonly confirmation: ReactNode;
 }
 
 type UseHeldOpenResult = { open: boolean; onOpenChange: (open: boolean) => void };
@@ -1681,12 +1681,12 @@ export function TranscriptTool({
     </Tool>
   );
 
-  if (held?.actions === undefined || held.actions === null) return row;
+  if (held?.confirmation === undefined) return row;
 
   return (
     <>
       {row}
-      <div className="tool-held ml-transcript-gutter">{held.actions}</div>
+      <div className="tool-held mt-tight-gap ml-transcript-gutter">{held.confirmation}</div>
     </>
   );
 }

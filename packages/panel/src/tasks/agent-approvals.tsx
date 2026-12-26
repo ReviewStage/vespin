@@ -2,7 +2,6 @@ import {
   alwaysAllowOf,
   answeredAsk,
   answerFailedOf,
-  HELD_WORDS,
   type HeldAsk as HeldAskOf,
   heldAbout,
   heldWith,
@@ -56,7 +55,7 @@ import type { AgentActAnswer, Unreached } from "../act.js";
 import { failureShown } from "../failure-report.js";
 import { showToast } from "../toast.js";
 import { selectAppSettingsView, useAppStateSlice } from "../use-app-state.js";
-import { ApprovalActions, DENY_NOTE_WORDS, type DenyNoteDoors } from "./approval-actions.js";
+import { ApprovalConfirmation, DENY_NOTE_WORDS, type DenyNoteDoors } from "./approval-actions.js";
 import { useHandedWords } from "./box-words.js";
 import { MessageBox, useMessageBox } from "./message-box.js";
 import type { HeldCall } from "./transcript-blocks.js";
@@ -405,26 +404,32 @@ function DenyNoteBox({ busy, maxLength, onDeny, onCancel }: DenyNoteDoors): Reac
 }
 
 function heldCallOf(ask: ApprovalView): HeldCall {
+  const about = heldAbout(ask.approval);
+
+  if (ask.settled !== undefined) {
+    return { status: ask.settled, waiting: false, about, confirmation: undefined };
+  }
+
   return {
-    status: ask.settled ?? HELD_WORDS.WAITING,
-    waiting: ask.settled === undefined,
-    about: heldAbout(ask.approval),
-    actions:
-      ask.settled === undefined ? (
-        <ApprovalActions
-          answering={ask.answering}
-          error={ask.error}
-          noteMaxLength={APPROVAL_BOUNDS.MAX_MESSAGE_CHARS}
-          note={(doors) => <DenyNoteBox {...doors} />}
-          command={
-            ask.approval.commandPrefix === undefined
-              ? undefined
-              : allowedCommandWords(ask.approval.commandPrefix)
-          }
-          offer={alwaysAllowOf(ask.approval)}
-          onAnswer={ask.onAnswer}
-        />
-      ) : undefined,
+    status: undefined,
+    waiting: true,
+    about: undefined,
+    confirmation: (
+      <ApprovalConfirmation
+        about={about}
+        answering={ask.answering}
+        error={ask.error}
+        noteMaxLength={APPROVAL_BOUNDS.MAX_MESSAGE_CHARS}
+        note={(doors) => <DenyNoteBox {...doors} />}
+        command={
+          ask.approval.commandPrefix === undefined
+            ? undefined
+            : allowedCommandWords(ask.approval.commandPrefix)
+        }
+        offer={alwaysAllowOf(ask.approval)}
+        onAnswer={ask.onAnswer}
+      />
+    ),
   };
 }
 

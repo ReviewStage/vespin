@@ -47,6 +47,6 @@ export function useMachineAskHeld(call: {
     ),
     waiting: true,
     about: undefined,
-    actions: undefined,
+    confirmation: undefined,
   };
 }
