@@ -13,6 +13,7 @@ import {
 } from "@repo/features/agent-wire";
 import { ROUNDS_MODE } from "@repo/features/chief-of-staff-rounds";
 import { GITHUB_ACCESS } from "@repo/features/github-repositories-wire";
+import { GITHUB_TOKEN_STATUS } from "@repo/features/github-token-wire";
 import { RUN_EVENT, RUN_TURN_ORIGIN, TURN_TRIGGER } from "@repo/features/turn-run";
 import { sessionKey } from "@repo/runtime/vocabulary";
 import { TURN_STATUS } from "@repo/wire";
@@ -27,6 +28,7 @@ import { agentApproval } from "../../schemas/agent-approval.js";
 import { agentPin } from "../../schemas/agent-pin.js";
 import { agentRepository } from "../../schemas/agent-repository.js";
 import { member, organization, user } from "../../schemas/auth.js";
+import { githubPersonalToken } from "../../schemas/github-personal-token.js";
 import { conversations, turns } from "../../schemas/storage.js";
 import { task } from "../../schemas/task.js";
 import {
@@ -104,6 +106,7 @@ import {
   writeRoundState,
 } from "../chief-of-staff-rounds.js";
 import { registerDevice } from "../device-store.js";
+import { recordRepositoryReads, unaskedTokenRepositories } from "../github-repository-reads.js";
 import { openToEveryone } from "../manager-everyone-store.js";
 import { stampMessaged } from "../presence-store.js";
 import { releaseConversationWaitedTurns } from "../turn-state.js";
@@ -113,6 +116,7 @@ import {
   listStandingVoiceCalls,
   readVoiceCall,
 } from "../voice-calls.js";
+import { addWorkspaceTokenRepositories } from "../workspace-token-repository-store.js";
 import { type ConversationTarget, storeWriter } from "../writer.js";
 
 const FIXTURE_PROVIDER = "fixture-provider";
@@ -1459,6 +1463,74 @@ it.layer(getTestDB())(
           assert.deepEqual(yield* readAgentRepositories(other, agentId), []);
           assert.deepEqual(yield* readAgentRepositories(owner, agentId), before);
         }),
+      );
+
+      it.effect(
+        "none of its own, keep a teammate out until they read every connected repository only a member's token reaches",
+        () =>
+          Effect.gen(function* () {
+            const owner = yield* openAccount;
+            const teammate = yield* openAccount;
+            const workspace = yield* openWorkspace(owner);
+            yield* joinWorkspace(workspace, teammate);
+            const { id: manager } = yield* openManagerAgent(owner, workspace);
+
+            const agents = {
+              manager,
+              first: yield* startedIn(owner, workspace, "acme/api", [{ repository: "acme/web" }]),
+              none: yield* startedIn(owner, workspace, null),
+            };
+
+            const seenBy = (userId: string) =>
+              Effect.all({
+                manager: Effect.map(readVisibleAgent(userId, agents.manager), Option.isSome),
+                first: Effect.map(readVisibleAgent(userId, agents.first), Option.isSome),
+                none: Effect.map(readVisibleAgent(userId, agents.none), Option.isSome),
+              });
+
+            const all = { manager: true, first: true, none: true };
+            const guarded = { ...all, none: false };
+            const now = new Date();
+            const ownerDb = yield* memberDb(owner);
+            const teammateDb = yield* memberDb(teammate);
+
+            const reads = (repository: string) =>
+              recordRepositoryReads(teammateDb, "sealed", [{ repository, readable: true }], now);
+
+            assert.deepEqual(yield* seenBy(teammate), all);
+            yield* addWorkspaceTokenRepositories(
+              ownerDb,
+              workspace,
+              ["acme/Secret", "acme/vault"],
+              now,
+            );
+            assert.deepEqual(yield* seenBy(owner), all);
+            assert.deepEqual(yield* seenBy(teammate), guarded);
+            assert.deepEqual([...(yield* unaskedTokenRepositories(teammateDb, now))].sort(), [
+              "acme/secret",
+              "acme/vault",
+            ]);
+
+            yield* Database.use((db) =>
+              db.insert(githubPersonalToken).values({
+                userId: teammate,
+                keyVersion: 1,
+                sealedDataKey: "sealed",
+                sealedToken: "sealed",
+                hint: "hint",
+                githubUserId: "1",
+                githubLogin: "teammate",
+                status: GITHUB_TOKEN_STATUS.VERIFIED,
+                statusAt: now,
+                createdAt: now,
+              }),
+            );
+            yield* reads("acme/secret");
+            assert.deepEqual(yield* seenBy(teammate), guarded);
+
+            yield* reads("acme/vault");
+            assert.deepEqual(yield* seenBy(teammate), all);
+          }),
       );
 
       it.effect("hold the first at position 0, from its start or from the backfill", () =>
