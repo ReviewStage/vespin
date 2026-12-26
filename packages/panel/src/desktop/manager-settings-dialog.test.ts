@@ -33,6 +33,7 @@ import {
 } from "@repo/features/workspace-wire";
 import { ACT_KIND } from "@repo/host/acts";
 import { KeptPane } from "@repo/ui";
+import { REPLAY_PRIVATE } from "@repo/ui/session-replay-marks";
 import { act, type ComponentProps, createElement, Fragment } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeAll, expect, test, vi } from "vitest";
@@ -405,6 +406,33 @@ test("a private Manager's variables are listed while its workspace is missing fr
   await press("Cloud environment");
 
   await vi.waitFor(() => expect(document.body.textContent).toContain(TOKEN.name));
+});
+
+test("a config's value stays masked until Show values is on, and session replay never records it", async () => {
+  const config = {
+    name: "LOG_LEVEL",
+    secret: false,
+    value: "fixture-debug",
+    createdAt: 1,
+    updatedAt: 1,
+  } as const;
+
+  const list = () => ({ variables: [TOKEN, config] });
+  await openSettings(answersFor(true, list, list));
+  await press("Cloud environment");
+  await vi.waitFor(() => expect(document.body.textContent).toContain(config.name));
+  expect(document.body.innerHTML).not.toContain(config.value);
+
+  const values = document.querySelector<HTMLElement>('[role="switch"][aria-label="Show values"]');
+  assert.ok(values);
+  await act(async () => values.click());
+  expect(document.body.textContent).toContain(config.value);
+
+  for (const masked of document.querySelectorAll(`.${REPLAY_PRIVATE}`)) masked.remove();
+  expect(document.body.innerHTML).not.toContain(config.value);
+
+  await act(async () => values.click());
+  expect(document.body.innerHTML).not.toContain(config.value);
 });
 
 const READER: WorkspaceMember = {

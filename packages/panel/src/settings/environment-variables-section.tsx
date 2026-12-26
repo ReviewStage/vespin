@@ -23,16 +23,12 @@ import type { AppWorkspaceVariable } from "@repo/host/app-state";
 import { HELD_STANDING } from "@repo/host/held-read";
 import {
   ANNOUNCE,
-  BUTTON_SIZE,
   BUTTON_VARIANT,
   Button,
   CHOICE_BAR_LOOK,
   ChoiceBar,
   CONFIRM_LOSS,
-  COPY_CHIP_LOOK,
-  COPY_LOOK,
   ConfirmDialog,
-  CopyButton,
   CopyIcon,
   DIALOG_SIZE,
   DIALOG_TONE,
@@ -57,12 +53,10 @@ import {
   type SettingsRowSkeletonLayout,
   SettingsRowStateLine,
   SettingsRowsSkeleton,
-  SettingsRowValue,
   SettingsSection,
   STATUS_TONE,
   Stack,
   TEXT_FIELD_FONT,
-  TEXT_FONT,
   TEXT_TONE,
   TEXT_VARIANT,
   Text,
@@ -91,6 +85,12 @@ import { actFailureWords } from "../act.js";
 import { actMutation } from "../act-mutations.js";
 import { ACTOR_KIND, type Actor, personActor } from "../actor-model.js";
 import { ActorLine, ActorRef } from "../actor-ref.js";
+import {
+  EnvironmentVariable,
+  EnvironmentVariables,
+  EnvironmentVariablesContent,
+  EnvironmentVariablesToggle,
+} from "../ai-elements/environment-variables.js";
 import { ANSWER_ACCEPTED, useConfirmAct } from "../confirm-act.js";
 import { copyThroughShell } from "../copy-feedback.js";
 import { ActionMenu, type MenuAction } from "../desktop/action-menu.js";
@@ -103,7 +103,6 @@ import { showToast } from "../toast.js";
 import { parseDotenv } from "./dotenv.js";
 import { rejectedWith, useRefusalToast } from "./instant-writes.js";
 import { ReadFailed, replayMaskedError } from "./marks.js";
-import { MenuRow } from "./menu-row.js";
 import {
   type FiledUnder,
   FORMER_PEOPLE_KEY,
@@ -137,7 +136,6 @@ const WORDS = {
   MAKE_SECRET: "Make secret",
   NAME_SPELLING: VARIABLE_WORDS.NAME_SPELLING,
   SEALS_CONFIG: "Choose Config to replace its value, or make it secret from its row.",
-  MASKED: "••••••••",
   SAVING: VARIABLE_WORDS.SAVING,
 } as const;
 
@@ -311,29 +309,6 @@ function ChangeLine({
   );
 }
 
-function ConfigValue({ name, value }: { name: string; value: string }): React.JSX.Element {
-  const [shown, setShown] = useState(false);
-
-  return (
-    <SettingsRowValue>
-      <Inline gap={GAP.ICON} wrap={false}>
-        <ReplayPrivate>
-          <Text as="span" font={TEXT_FONT.MONO} tone={shown ? TEXT_TONE.DEFAULT : TEXT_TONE.MUTED}>
-            {shown ? value : WORDS.MASKED}
-          </Text>
-        </ReplayPrivate>
-        <IconButton
-          size={BUTTON_SIZE.COMPACT}
-          icon={shown ? <GLYPH.HIDE /> : <GLYPH.SHOW />}
-          label={`${shown ? "Hide" : "Show"} ${name}`}
-          pressed={shown}
-          onClick={() => setShown(!shown)}
-        />
-      </Inline>
-    </SettingsRowValue>
-  );
-}
-
 function useSameVariable(variable: WorkspaceVariable) {
   const [askedOf, setAskedOf] = useState<number | undefined>(undefined);
 
@@ -444,28 +419,13 @@ function VariableRow({
 
   return (
     <>
-      <MenuRow
-        thing={name}
+      <EnvironmentVariable
+        name={name}
+        value={value}
         actions={actions}
-        row={{
-          label: (
-            <ReplayPrivate>
-              <CopyButton
-                look={COPY_LOOK.CHIP}
-                face={COPY_CHIP_LOOK.TOOLBAR}
-                flush
-                lead={GLYPH.VARIABLE}
-                text={name}
-                what={`name ${name}`}
-                copy={copyThroughShell}
-              />
-            </ReplayPrivate>
-          ),
-          adornment: note === undefined ? undefined : <SettingsAttentionMark note={note} />,
-          description: <ChangeLine variable={variable} actor={actor} />,
-          control: value === undefined ? undefined : <ConfigValue name={name} value={value} />,
-          landed,
-        }}
+        adornment={note === undefined ? undefined : <SettingsAttentionMark note={note} />}
+        description={<ChangeLine variable={variable} actor={actor} />}
+        landed={landed}
       />
       {manages ? (
         <>
@@ -889,7 +849,7 @@ function VariableList({
   const byName = new Map(listed.map((each) => [each.variable.name, each]));
 
   return (
-    <Stack gap={GAP.CONTROL}>
+    <EnvironmentVariables>
       <SearchLine>
         <SearchField
           label={WORDS.SEARCH}
@@ -901,9 +861,12 @@ function VariableList({
         />
         <PeopleFilter field={WORDS.UPDATED_BY} people={people} kept={kept} onKept={setKept} />
         <ViewOptions order={order} onOrder={setOrder} />
+        {listed.some((each) => each.variable.value !== undefined) ? (
+          <EnvironmentVariablesToggle />
+        ) : null}
       </SearchLine>
       <PeopleFilterChips field={WORDS.UPDATED_BY} people={people} kept={kept} onKept={setKept} />
-      <SettingsSection empty={listed.length === 0 ? WORDS.NO_MATCH : undefined}>
+      <EnvironmentVariablesContent empty={listed.length === 0 ? WORDS.NO_MATCH : undefined}>
         {ordered(
           listed.map((each) => each.variable),
           order,
@@ -918,8 +881,8 @@ function VariableList({
             onWritten={onWritten}
           />
         ))}
-      </SettingsSection>
-    </Stack>
+      </EnvironmentVariablesContent>
+    </EnvironmentVariables>
   );
 }
 
