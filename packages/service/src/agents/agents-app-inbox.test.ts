@@ -50,6 +50,7 @@ import {
   getTestDB,
   joinWorkspace,
   madeChiefOfStaffInPlace,
+  madeManagerInPlace,
   openWorkspace,
   startTask,
   updateTask,
@@ -59,7 +60,6 @@ import { accountInboxAnswerSchema } from "@repo/features/account-inbox-wire";
 import { AGENT_PERMISSION_MODE } from "@repo/features/agent-approval-wire";
 import { QUEUE_PAUSE } from "@repo/features/agent-queue-wire";
 import {
-  AGENT_KIND,
   AGENT_MACHINE,
   AGENT_PAYER,
   agentAnswerSchema,
@@ -875,10 +875,7 @@ it.layer(getTestDB())("the developer's inbox", (it) => {
       const { owner, agent, post } = inbox;
       const db = yield* Database;
 
-      yield* db
-        .update(agentTable)
-        .set({ kind: AGENT_KIND.MANAGER })
-        .where(eq(agentTable.id, agent.id));
+      yield* madeManagerInPlace(agent.id);
 
       yield* writeManagerChatMessage(yield* memberDb(owner), {
         agentId: agent.id,
@@ -2268,10 +2265,7 @@ it.layer(getTestDB())("the developer's inbox", (it) => {
   const managerOpened = Effect.gen(function* () {
     const inbox = yield* openInbox();
     const db = yield* Database;
-    yield* db
-      .update(agentTable)
-      .set({ kind: AGENT_KIND.MANAGER })
-      .where(eq(agentTable.id, inbox.agent.id));
+    yield* madeManagerInPlace(inbox.agent.id);
     const manager = Option.getOrThrow(yield* readAgent(inbox.owner, inbox.agent.id));
 
     const settings = (input: WireBoundaryInput, offered = OFFERED_EVERY_ACCOUNT) =>
