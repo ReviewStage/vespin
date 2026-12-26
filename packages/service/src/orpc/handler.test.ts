@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { CLIENT_HEADER } from "@repo/features/client-identity";
+import { CLIENT_HEADER, HOSTED_API_VERSION } from "@repo/features/client-identity";
 import "@orpc/experimental-effect/extensions/effect";
 import { it } from "@effect/vitest";
 import {
@@ -237,13 +237,30 @@ it.effect(
       assert.deepEqual(yield* renamed(key), answered);
       assert.deepEqual(yield* renamed({}), answered);
 
+      for (const build of ["1", "2"]) {
+        yield* renamed({
+          ...key,
+          [CLIENT_HEADER.CLIENT]: `ios/${build}`,
+          [CLIENT_HEADER.API_VERSION]: `${HOSTED_API_VERSION}${build}`,
+        });
+      }
+
       const counted = (yield* Metric.snapshot).flatMap((metric) =>
         metric.id === "app.mutation.answered" && metric.type === "Counter"
-          ? [[metric.attributes?.keyed, Number(metric.state.count)]]
+          ? [
+              [
+                `${metric.attributes?.keyed} ${metric.attributes?.api_version}`,
+                Number(metric.state.count),
+              ],
+            ]
           : [],
       );
 
-      assert.deepEqual(Object.fromEntries(counted), { true: 2, false: 1 });
+      assert.deepEqual(Object.fromEntries(counted), {
+        [`true ${HOSTED_API_VERSION}`]: 2,
+        [`false ${HOSTED_API_VERSION}`]: 1,
+        "true other": 2,
+      });
     }),
 );
 

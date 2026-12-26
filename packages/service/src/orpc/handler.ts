@@ -4,7 +4,11 @@ import { type AnyProcedure, ORPCError, type Router } from "@orpc/server";
 import { ResponseHeadersHandlerPlugin } from "@orpc/server/plugins";
 import type { StandardHandlerInterceptor } from "@orpc/server/standard";
 import { IDEMPOTENCY_KEY } from "@repo/features";
-import { type PresentedClient, presentedClient } from "@repo/features/client-identity";
+import {
+  HOSTED_API_VERSION,
+  type PresentedClient,
+  presentedClient,
+} from "@repo/features/client-identity";
 import { getBodyCap, type HostedContract, isNavigable } from "@repo/features/contract";
 import { HOST_WIRE } from "@repo/features/host-wire";
 import { FUNCTION_BODY_LIMIT_BYTES } from "@repo/features/request-body-limit";
@@ -136,6 +140,15 @@ const MUTATIONS_ANSWERED = Metric.counter("app.mutation.answered", {
   incremental: true,
 });
 
+function countedApiVersion(client: PresentedClient | undefined): string {
+  const served =
+    client !== undefined &&
+    client.apiVersion >= HOSTED_API_FLOOR &&
+    client.apiVersion <= HOSTED_API_VERSION;
+
+  return served ? String(client.apiVersion) : "other";
+}
+
 const mutationKeyInterceptor: StandardHandlerInterceptor<HostedContext> = async ({
   next,
   procedure,
@@ -152,7 +165,7 @@ const mutationKeyInterceptor: StandardHandlerInterceptor<HostedContext> = async 
         Metric.withAttributes(MUTATIONS_ANSWERED, {
           keyed: String(headers.has(IDEMPOTENCY_KEY.HEADER)),
           client: client?.platform ?? "unnamed",
-          client_version: client?.version ?? "unnamed",
+          api_version: countedApiVersion(client),
         }),
         1,
       ),
