@@ -56,27 +56,27 @@ const ARROW_STEPS = new Map([
 
 const PICK_KEYS: ReadonlySet<string> = new Set(["Enter", " "]);
 
-function dateOf(day: string): Date {
-  return new Date(`${day}T00:00:00.000Z`);
+function dayStart(day: string): Date {
+  return new Date(`${day}T00:00:00Z`);
 }
 
-function dayOfDate(date: Date): string {
-  return date.toISOString().slice(0, 10);
+function dayOf(instant: Date): string {
+  return instant.toISOString().slice(0, 10);
+}
+
+function shiftedDay(day: string, count: number): string {
+  const date = dayStart(day);
+  date.setUTCDate(date.getUTCDate() + count);
+
+  return dayOf(date);
 }
 
 function monthOf(day: string): string {
   return day.slice(0, 7);
 }
 
-function shiftedDay(day: string, count: number): string {
-  const date = dateOf(day);
-  date.setUTCDate(date.getUTCDate() + count);
-
-  return dayOfDate(date);
-}
-
 function monthShiftedDay(day: string, count: number): string {
-  const date = dateOf(day);
+  const date = dayStart(day);
   const wanted = date.getUTCDate();
   date.setUTCDate(1);
   date.setUTCMonth(date.getUTCMonth() + count);
@@ -84,7 +84,7 @@ function monthShiftedDay(day: string, count: number): string {
   last.setUTCMonth(last.getUTCMonth() + 1, 0);
   date.setUTCDate(Math.min(wanted, last.getUTCDate()));
 
-  return dayOfDate(date);
+  return dayOf(date);
 }
 
 function onCalendar(day: string): boolean {
@@ -92,11 +92,11 @@ function onCalendar(day: string): boolean {
 }
 
 function weekdayOf(day: string): number {
-  return dateOf(day).getUTCDay();
+  return dayStart(day).getUTCDay();
 }
 
 function spelled(day: string, options: Intl.DateTimeFormatOptions): string {
-  return dateOf(day).toLocaleDateString(LOCALE, { ...options, timeZone: "UTC" });
+  return dayStart(day).toLocaleDateString(LOCALE, { ...options, timeZone: "UTC" });
 }
 
 interface ShownMonth {
@@ -402,11 +402,10 @@ export function Calendar({
                       })}
                       aria-current={isToday ? "date" : undefined}
                       data-day={day}
-                      data-outside={outside ? "true" : undefined}
                       disabled={off}
                       onClick={() => pick(day)}
                     >
-                      {dateOf(day).getUTCDate()}
+                      {dayStart(day).getUTCDate()}
                     </button>
                   </td>
                 );

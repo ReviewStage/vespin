@@ -43,10 +43,6 @@ export interface ScratchSweepOptions {
   readonly pausingVms?: ReadonlySet<string> | undefined;
 }
 
-export interface ImageSeedPruneOptions {
-  readonly recentAge?: Duration.Duration | undefined;
-}
-
 const statfsAvailable = (folder: string) =>
   Effect.tryPromise(() => statfs(folder)).pipe(
     Effect.map((stats) => Number(stats.bavail) * Number(stats.bsize)),
@@ -105,15 +101,13 @@ const newestMtimeMs = (
   });
 
 const removedQuietly = (fileSystem: FileSystem.FileSystem, target: string) =>
-  fileSystem.remove(target, { recursive: true, force: true }).pipe(
-    Effect.as(true),
-    Effect.catch((failure) =>
-      Effect.as(
+  fileSystem
+    .remove(target, { recursive: true, force: true })
+    .pipe(
+      Effect.catch((failure) =>
         Effect.logWarning(`could not remove smolVM scratch ${target}: ${String(failure)}`),
-        false,
       ),
-    ),
-  );
+    );
 
 const isStagingName = (name: string) =>
   SCRATCH.STAGING_PREFIXES.some((prefix) => name.startsWith(prefix));
@@ -136,15 +130,11 @@ const cleanVmCheckpointFiles = Effect.fnUntraced(function* (
     .readDirectory(vmDir)
     .pipe(Effect.orElseSucceed(() => NO_ENTRIES));
 
-  let removed = 0;
-
   for (const name of entries) {
     if (!name.startsWith(SCRATCH.CAPTURE_PREFIX) && !isCheckpointName(name)) continue;
 
-    if (yield* removedQuietly(fileSystem, path.join(vmDir, name))) removed += 1;
+    yield* removedQuietly(fileSystem, path.join(vmDir, name));
   }
-
-  return removed;
 });
 
 export const sweepSmolvmScratch = Effect.fnUntraced(function* (
@@ -154,7 +144,6 @@ export const sweepSmolvmScratch = Effect.fnUntraced(function* (
   const fileSystem = yield* FileSystem.FileSystem;
   const pausingVms = options?.pausingVms ?? new Set<string>();
   const roots = yield* cacheRootsOf(machinesDir);
-  let removed = 0;
 
   for (const root of roots) {
     if (pausingVms.size === 0) {
@@ -165,7 +154,7 @@ export const sweepSmolvmScratch = Effect.fnUntraced(function* (
       for (const name of entries) {
         if (!isStagingName(name) && !isCheckpointName(name)) continue;
 
-        if (yield* removedQuietly(fileSystem, path.join(root, name))) removed += 1;
+        yield* removedQuietly(fileSystem, path.join(root, name));
       }
     }
 
@@ -181,23 +170,21 @@ export const sweepSmolvmScratch = Effect.fnUntraced(function* (
       if (pauseOwner !== undefined) {
         if (pausingVms.has(pauseOwner)) continue;
 
-        if (yield* removedQuietly(fileSystem, path.join(vmsDir, name))) removed += 1;
+        yield* removedQuietly(fileSystem, path.join(vmsDir, name));
         continue;
       }
 
       if (isCheckpointName(name)) {
         if (pausingVms.size > 0) continue;
 
-        if (yield* removedQuietly(fileSystem, path.join(vmsDir, name))) removed += 1;
+        yield* removedQuietly(fileSystem, path.join(vmsDir, name));
         continue;
       }
 
       if (name.startsWith(".") || pausingVms.has(name)) continue;
-      removed += yield* cleanVmCheckpointFiles(fileSystem, path.join(vmsDir, name));
+      yield* cleanVmCheckpointFiles(fileSystem, path.join(vmsDir, name));
     }
   }
-
-  return { removed };
 });
 
 const readQcow2BackingPath = (filePath: string) =>
@@ -334,7 +321,7 @@ const evictSeed = Effect.fnUntraced(function* (
   const lockPath = path.join(seedsRoot, `${seed.key}${SCRATCH.LOCK_SUFFIX}`);
   const lockMtime = yield* newestMtimeMs(fileSystem, lockPath);
 
-  if (lockMtime !== undefined && lockMtime > recentCutoff) return false;
+  if (lockMtime !== undefined && lockMtime > recentCutoff) return;
 
   const evicting = path.join(seedsRoot, `${SCRATCH.EVICTING_PREFIX}${seed.key}-${nonce}`);
 
@@ -343,21 +330,14 @@ const evictSeed = Effect.fnUntraced(function* (
     Effect.orElseSucceed(() => false),
   );
 
-  if (!renamed) return false;
-  yield* removedQuietly(fileSystem, evicting);
-
-  return true;
+  if (renamed) yield* removedQuietly(fileSystem, evicting);
 });
 
-export const pruneSmolvmImageSeeds = Effect.fnUntraced(function* (
-  machinesDir: string,
-  options?: ImageSeedPruneOptions,
-) {
+export const pruneSmolvmImageSeeds = Effect.fnUntraced(function* (machinesDir: string) {
   const fileSystem = yield* FileSystem.FileSystem;
   const now = yield* Clock.currentTimeMillis;
-  const recentCutoff = now - Duration.toMillis(options?.recentAge ?? SMOLVM_DISK.SEED_RECENT_AGE);
+  const recentCutoff = now - Duration.toMillis(SMOLVM_DISK.SEED_RECENT_AGE);
   const roots = yield* cacheRootsOf(machinesDir);
-  let removed = 0;
 
   for (const root of roots) {
     const seedsRoot = path.join(root, SCRATCH.IMAGE_SEEDS);
@@ -377,7 +357,7 @@ export const pruneSmolvmImageSeeds = Effect.fnUntraced(function* (
         const mtime = yield* newestMtimeMs(fileSystem, target);
 
         if (mtime !== undefined && mtime <= recentCutoff) {
-          if (yield* removedQuietly(fileSystem, target)) removed += 1;
+          yield* removedQuietly(fileSystem, target);
         }
 
         continue;
@@ -403,7 +383,7 @@ export const pruneSmolvmImageSeeds = Effect.fnUntraced(function* (
 
       nonce += 1;
 
-      if (yield* evictSeed(seedsRoot, seed, nonce, recentCutoff)) removed += 1;
+      yield* evictSeed(seedsRoot, seed, nonce, recentCutoff);
     }
 
     if (published.length <= 1) continue;
@@ -428,9 +408,7 @@ export const pruneSmolvmImageSeeds = Effect.fnUntraced(function* (
 
       nonce += 1;
 
-      if (yield* evictSeed(seedsRoot, seed, nonce, recentCutoff)) removed += 1;
+      yield* evictSeed(seedsRoot, seed, nonce, recentCutoff);
     }
   }
-
-  return { removed };
 });

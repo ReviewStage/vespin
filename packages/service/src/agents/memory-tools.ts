@@ -1,4 +1,5 @@
 import type { DatabaseServices, StoreFailure } from "@repo/database/core/query";
+import { memberDb } from "@repo/database/core/scoped-db";
 import type { Agent } from "@repo/database/models/agent-store";
 import { logMemoryRecalls } from "@repo/database/models/memory-recall-store";
 import {
@@ -38,7 +39,6 @@ import {
 } from "../events/server-events.js";
 import { logStoreFailure } from "../http/store-failure.js";
 import { type AgentCall, callerAgent, callerUserId, callerWorkspace } from "./agent-tools.js";
-import { onPrivateSide } from "./answer-reach.js";
 import {
   forgetProvenance,
   type MemoryProvenance,
@@ -288,7 +288,11 @@ function keepScope(call: MemoryCall, replaces: string | undefined, scope: string
       ? { kind: MEMORY_SCOPE.MANAGER, managerId: call.managerId }
       : WORKSPACE_MEMORIES;
 
-  return correctionScope(call.workspaceId, call.managerId, replaces, chosen);
+  const { workspaceId, managerId } = call;
+
+  return Effect.flatMap(memberDb(call.userId), (db) =>
+    correctionScope(db, workspaceId, managerId, replaces, chosen),
+  );
 }
 
 function memoryRecord(memory: MemorySummary): WireRecord {
@@ -346,9 +350,11 @@ export function runRemember(
 
   return orUnavailable(
     Effect.map(
-      Effect.flatMap(keepScope(call, replaces, scope), (keep) =>
-        saveWorkspaceMemory(
-          call.userId,
+      Effect.gen(function* () {
+        const keep = yield* keepScope(call, replaces, scope);
+
+        return yield* saveWorkspaceMemory(
+          yield* memberDb(call.userId),
           call.workspaceId,
           text,
           replaces,
@@ -356,8 +362,8 @@ export function runRemember(
           keep,
           undefined,
           pinned,
-        ),
-      ),
+        );
+      }),
       (answer): WireRecord =>
         answer.kind === WORKSPACE_MEMORY_SAVE.SAVED
           ? {
@@ -417,7 +423,7 @@ export function runRecall(
   return orUnavailable(
     Effect.gen(function* () {
       const answer = yield* searchWorkspaceMemories(
-        call.userId,
+        yield* memberDb(call.userId),
         call.workspaceId,
         asked.success.query,
         recallScope(call),
@@ -453,7 +459,9 @@ export function runListMemories(
 ): Effect.Effect<WireRecord, never, DatabaseServices> {
   return orUnavailable(
     Effect.map(
-      readWorkspaceMemories(call.userId, call.workspaceId, recallScope(call)),
+      Effect.flatMap(memberDb(call.userId), (db) =>
+        readWorkspaceMemories(db, call.workspaceId, recallScope(call)),
+      ),
       (answer): WireRecord =>
         answer.kind === WORKSPACE_MEMORY.READ
           ? {
@@ -481,12 +489,14 @@ function runListMemoriesSince(
 
   return orUnavailable(
     Effect.map(
-      listWorkspaceMemoriesSince(
-        call.userId,
-        call.workspaceId,
-        since === undefined ? 0 : Date.parse(since),
-        { offset, limit: MEMORY_LIST_PAGE },
-        recallScope(call),
+      Effect.flatMap(memberDb(call.userId), (db) =>
+        listWorkspaceMemoriesSince(
+          db,
+          call.workspaceId,
+          since === undefined ? 0 : Date.parse(since),
+          { offset, limit: MEMORY_LIST_PAGE },
+          recallScope(call),
+        ),
       ),
       (answer): WireRecord => {
         if (answer.kind !== WORKSPACE_MEMORY.READ) return rejected(MEMORY_REFUSAL.UNAVAILABLE);
@@ -515,7 +525,12 @@ function runForget(
 
   return orUnavailable(
     Effect.gen(function* () {
-      const answer = yield* forgetWorkspaceMemory(userId, workspaceId, memoryId, forgetScope(call));
+      const answer = yield* forgetWorkspaceMemory(
+        yield* memberDb(userId),
+        workspaceId,
+        memoryId,
+        forgetScope(call),
+      );
 
       switch (answer.kind) {
         case WORKSPACE_MEMORY.NOT_MEMBER:
@@ -563,10 +578,6 @@ function agentMemory(
       const workspace = yield* callerWorkspace(call.caller);
 
       if (Option.isNone(workspace)) return rejected(MEMORY_REFUSAL.UNAVAILABLE);
-
-      if (agent !== undefined && onPrivateSide(agent) && agent.privateManagerId === null) {
-        return rejected(MEMORY_REFUSAL.UNAVAILABLE);
-      }
 
       return yield* run({
         workspaceId: workspace.value,

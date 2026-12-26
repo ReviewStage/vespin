@@ -2,10 +2,11 @@ import assert from "node:assert/strict";
 import { createHash, randomBytes, randomUUID } from "node:crypto";
 import { it } from "@effect/vitest";
 import { Database, type DatabaseServices } from "@repo/database/core/query";
+import { memberDb } from "@repo/database/core/scoped-db";
 import {
   createAutomation,
   listAutomationRuns,
-  updateAutomation,
+  updateAutomationCommitted,
 } from "@repo/database/models/automation-store";
 import { automationRun } from "@repo/database/schemas/automation";
 import { getTestDB, leaveWorkspace, startTask } from "@repo/database/testing";
@@ -29,17 +30,14 @@ import type { GitHubApp } from "../github/github-app.js";
 import { HOSTED_HTTP_STATUS } from "../http/http.js";
 import { type ModelCatalog, modelCatalogOf } from "../providers/model-catalog.js";
 import type { WebServices } from "../runtime.js";
+import { sessionOfBearer } from "../testing/bearer-session.js";
 import { githubReaching, openGithubUser } from "../testing/github-app-fake.js";
 import { hostedFetchAsClient } from "../testing/hosted-client.js";
+import type { Answer } from "../testing/hosted-route.js";
 import { automationWebhookApp } from "./automation-webhook-app.js";
 import { automationsProcedures } from "./automations-procedures.js";
 
 const ORIGIN = "https://app.test";
-
-interface Answer {
-  readonly status: number;
-  readonly body: WireBoundaryInput;
-}
 
 const standing = Effect.gen(function* () {
   const services = Layer.mergeAll(
@@ -64,10 +62,7 @@ const standing = Effect.gen(function* () {
 
   const automations = hostedFetchAsClient({
     automations: automationsProcedures({
-      resolveUserId: (incoming: Request) =>
-        Effect.succeed(
-          Option.fromNullishOr(incoming.headers.get("authorization")?.replace("Bearer ", "")),
-        ),
+      resolveUserId: sessionOfBearer,
     }),
   });
 
@@ -99,7 +94,7 @@ const openWebhook = Effect.gen(function* () {
   const task = yield* startTask(owner, { name: "Alerts", repository: null });
   const secret = randomBytes(32).toString("base64url");
 
-  const made = yield* createAutomation(owner, {
+  const made = yield* createAutomation(yield* memberDb(owner), {
     organizationId: task.workspaceId,
     repositories: ["Acme/Relay"],
     name: "Fix Sentry alerts",
@@ -168,7 +163,7 @@ it.layer(getTestDB())("an automation's webhook", (it) => {
           ],
         );
         const queued = yield* keptRuns(automation.id);
-        assert.equal((yield* listAutomationRuns(owner, automation.id)).length, 2);
+        assert.equal((yield* listAutomationRuns(yield* memberDb(owner), automation.id)).length, 2);
         assert.deepEqual(
           queued.map((run) => [run.firing, run.payload]).sort(),
           [
@@ -213,7 +208,7 @@ it.layer(getTestDB())("an automation's webhook", (it) => {
           body: { queued: 1 },
         });
 
-        yield* updateAutomation(owner, automation.id, { enabled: false });
+        yield* updateAutomationCommitted(yield* memberDb(owner), automation.id, { enabled: false });
 
         for (const body of [ALERT, "x".repeat(AUTOMATION_WEBHOOK.MAX_BODY_BYTES + 1)]) {
           assert.deepEqual(yield* ask(path, call(fresh, { body })), {
@@ -222,7 +217,7 @@ it.layer(getTestDB())("an automation's webhook", (it) => {
           });
         }
 
-        assert.equal((yield* listAutomationRuns(owner, automation.id)).length, 1);
+        assert.equal((yield* listAutomationRuns(yield* memberDb(owner), automation.id)).length, 1);
       }),
   );
 

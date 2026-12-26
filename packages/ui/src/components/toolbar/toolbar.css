@@ -21,7 +21,7 @@
     min-height: var(--ui-toolbar-height);
     padding: var(--ui-toolbar-edge-top) var(--ui-toolbar-edge-end) var(--ui-toolbar-edge-block)
       var(--ui-toolbar-edge-start);
-    background: var(--ui-toolbar-ground, transparent);
+    background: transparent;
   }
 
   .ui-toolbar[data-start="column"] {
@@ -159,14 +159,8 @@
   }
 
   .ui-toolbar[data-wrap-heading="true"] {
-    --ui-toolbar-wrap-heading-start: var(
-      --ui-toolbar-wrap-heading-at,
-      calc(var(--ui-toolbar-page-inset) - var(--ui-space-4))
-    );
-    --ui-toolbar-wrap-heading-end: var(
-      --ui-toolbar-wrap-heading-end-at,
-      var(--ui-toolbar-page-inset)
-    );
+    --ui-toolbar-wrap-heading-start: calc(var(--ui-toolbar-page-inset) - var(--ui-space-4));
+    --ui-toolbar-wrap-heading-end: var(--ui-toolbar-page-inset);
 
     container: ui-toolbar / inline-size;
     flex-wrap: wrap;
@@ -208,33 +202,6 @@
 
   .ui-toolbar[data-folded="true"] {
     --ui-fold: folded;
-  }
-
-  @container style(--ui-toolbar-center: on) {
-    .ui-toolbar {
-      display: grid;
-      grid-template-columns:
-        minmax(
-          calc(
-            var(--ui-toolbar-start-at, 0px) -
-            var(--ui-toolbar-column-inset) -
-            var(--ui-control-gap)
-          ),
-          1fr
-        )
-        minmax(0, max-content)
-        minmax(max-content, 1fr);
-      padding-left: min(var(--ui-toolbar-edge-start), var(--ui-toolbar-column-inset));
-    }
-
-    .ui-toolbar > .ui-toolbar-heading {
-      grid-column: 2;
-    }
-
-    .ui-toolbar > .ui-toolbar-actions {
-      grid-column: 3;
-      justify-self: end;
-    }
   }
 
   .ui-toolbar-pick-up {

@@ -1,4 +1,3 @@
-import { Predicate } from "effect";
 import {
   type ReactNode,
   type Ref,
@@ -87,7 +86,6 @@ export type GroupSurface = (typeof GROUP_SURFACE)[keyof typeof GROUP_SURFACE];
 export const GROUP_HEAD = {
   SCROLLS: "scrolls",
   STICKS: "sticks",
-  NONE: "none",
 } as const;
 
 export type GroupHead = (typeof GROUP_HEAD)[keyof typeof GROUP_HEAD];
@@ -365,7 +363,6 @@ export function GroupHeader({
   rowLead = GROUP_ROW_LEAD.GLYPH,
   standing,
   tooltip,
-  card,
   surface = GROUP_SURFACE.WIDE,
   head = GROUP_HEAD.SCROLLS,
   rows: rowsStand = GROUP_ROWS.STACKED,
@@ -387,7 +384,6 @@ export function GroupHeader({
   rowLead?: GroupRowLead;
   standing?: ReactNode;
   tooltip?: string | undefined;
-  card?: ReactNode;
   surface?: GroupSurface;
   head?: GroupHead;
   rows?: GroupRows;
@@ -398,8 +394,7 @@ export function GroupHeader({
   children?: ReactNode;
 }): React.JSX.Element {
   const rowsId = useId();
-  const headed = head !== GROUP_HEAD.NONE;
-  const folds = fold !== undefined && headed;
+  const folds = fold !== undefined;
 
   const { state } = useDisclosureFold(
     fold !== undefined && "defaultOpen" in fold ? fold.defaultOpen : true,
@@ -436,7 +431,6 @@ export function GroupHeader({
   );
 
   const leadBox = `${PART.LEAD} ${LEAD_INSET[look]} ${LEAD_HEIGHT[look]}`;
-  const hint = tooltip ?? (card === undefined || !Predicate.isString(label) ? undefined : label);
 
   const control = folds ? (
     <button
@@ -456,13 +450,7 @@ export function GroupHeader({
 
   const named = (
     <Heading className={PART.HEADING}>
-      {hint === undefined ? (
-        control
-      ) : (
-        <Tooltip label={hint} card={card}>
-          {control}
-        </Tooltip>
-      )}
+      {tooltip === undefined ? control : <Tooltip label={tooltip}>{control}</Tooltip>}
     </Heading>
   );
 
@@ -475,7 +463,7 @@ export function GroupHeader({
         data-head={head === GROUP_HEAD.STICKS ? head : undefined}
         data-rows={subgrid ? rowsStand : undefined}
       >
-        {!headed ? null : said(editing) ? (
+        {said(editing) ? (
           <div
             className={[
               EDITING_PLACE,

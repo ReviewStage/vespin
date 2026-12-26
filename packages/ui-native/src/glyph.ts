@@ -1,9 +1,9 @@
+import { ALERT_KIND, type AlertKind } from "@repo/brand/markdown-alert";
 import {
   AGENT_PERMISSION_MODE,
   type AgentPermissionMode,
 } from "@repo/features/agent-approval-wire";
 import { DEVICE_PLATFORM, type DevicePlatform } from "@repo/features/device-agent-wire";
-import { ALERT_KIND, type AlertKind } from "@repo/features/markdown-alert";
 import { glyphKey } from "@repo/features/section-icon-model";
 import {
   knownTaskSectionIcon,
@@ -155,6 +155,7 @@ export const GLYPH = {
   FAILED: lucide(LUCIDE_SYMBOL.CIRCLE_ALERT),
   NOT_FOUND: lucide(LUCIDE_SYMBOL.SEARCH_X),
   OFFLINE: lucide(LUCIDE_SYMBOL.WIFI_OFF),
+  CATCHING_UP: catalogLucide("RefreshCw"),
   TIME: system("clock"),
   LATER: lucide(LUCIDE_SYMBOL.BOOKMARK),
   TOMORROW: system("sunrise"),
@@ -239,8 +240,6 @@ export const GLYPH = {
   REMOVE_FROM_SECTION: system("folder.badge.minus"),
   MANAGER: catalogLucide("BriefcaseBusiness"),
   CHANGE_ICON: catalogLucide("FaceSlightlySmilingPlus"),
-  KEEP_AT_TOP: catalogLucide("ArrowUpToLine"),
-  STOP_KEEPING_AT_TOP: catalogLucide("ArrowDownFromLine"),
   NEW_THREAD: lucide(LUCIDE_SYMBOL.MESSAGE_SQUARE_PLUS),
   NEW_FILE: lucide(LUCIDE_SYMBOL.FILE_PLUS),
   NEW_ISSUE: lucide(LUCIDE_SYMBOL.CIRCLE_PLUS),
@@ -454,11 +453,15 @@ export function letterTileGlyph(letter: string): Glyph {
     : GLYPH.WORKSPACE;
 }
 
+export function inCatalog(glyph: Glyph): boolean {
+  return CATALOG_SYMBOLS.has(glyph);
+}
+
 export function glyphImage(
   glyph: Glyph,
 ): { readonly assetName: string } | { readonly systemName: SfSymbol } {
   // SAFETY: a glyph the asset catalog doesn't hold was minted by `system` from an SF Symbol's name.
-  return CATALOG_SYMBOLS.has(glyph) ? { assetName: glyph } : { systemName: glyph as SfSymbol };
+  return inCatalog(glyph) ? { assetName: glyph } : { systemName: glyph as SfSymbol };
 }
 
 export function glyphSymbol(glyph: Glyph): SfSymbol {
@@ -470,7 +473,7 @@ export function glyphIcon(
   glyph: Glyph,
 ): { readonly sf: SfSymbol } | { readonly xcasset: string; readonly renderingMode: "template" } {
   // SAFETY: a glyph the asset catalog doesn't hold was minted by `system` from an SF Symbol's name.
-  return CATALOG_SYMBOLS.has(glyph)
+  return inCatalog(glyph)
     ? { xcasset: glyph, renderingMode: "template" }
     : { sf: glyph as SfSymbol };
 }

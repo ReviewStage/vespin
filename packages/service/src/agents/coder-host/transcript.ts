@@ -22,7 +22,6 @@ import {
   readAgentHeaderOfConversation,
   readAgentRouting,
   readDelegation,
-  untitledDelegationsSince,
 } from "@repo/database/models/agent-store";
 import { conversationUsageOf } from "@repo/database/models/conversation-usage";
 import { latestDeviceAgentLaunch } from "@repo/database/models/device-agent-store";
@@ -72,8 +71,8 @@ import { DEVICE_LAUNCH_STEPS, type DeviceLaunchUnstarted } from "@repo/features/
 import { MODEL_PROVIDER } from "@repo/features/models-wire";
 import { SENDER_NAME } from "@repo/features/transcript-window";
 import { turnRecordOf } from "@repo/features/turn-record";
-import type { ToolSet } from "ai";
 import { Clock, Duration, Effect, Option, Semaphore } from "effect";
+import { apiKeyLookupOf } from "../../accounts/own-api-key.js";
 import {
   isSettledToolPartState,
   isStoredToolPart,
@@ -102,6 +101,7 @@ import {
   statusClockEdge,
   statusOfStanding,
 } from "./status.js";
+import { CODER_TOOL_SET } from "./tool-set.js";
 import { usageOfTotals } from "./usage.js";
 
 const CURSOR_SEPARATOR = ":";
@@ -155,7 +155,10 @@ type TranscriptEffect<A, R = never> = Effect.Effect<A, StoreFailure, DatabaseSer
 
 type NewestTurn = LatestTurn | undefined;
 
-type OwnAgent = Pick<Agent, "id" | "organizationId" | "machine" | "deviceId" | "sandboxProvider">;
+type OwnAgent = Pick<
+  Agent,
+  "id" | "organizationId" | "machine" | "deviceId" | "sandboxProvider" | "kind" | "credentialSource"
+>;
 
 export type ReadGate = <A, E, R>(read: Effect.Effect<A, E, R>) => Effect.Effect<A, E, R>;
 
@@ -395,12 +398,18 @@ function placedMessageOf(
 
 const delegationsUnderWay = (
   target: ConversationTarget,
-  tools: ToolSet,
   turn: NewestTurn,
 ): TranscriptEffect<readonly AgentDelegationStart[]> =>
   Effect.gen(function* () {
     if (turn === undefined) return [];
-    const read = yield* readMessageByClientId(target.userId, target.conversationId, tools, turn.id);
+
+    const read = yield* readMessageByClientId(
+      target.userId,
+      target.conversationId,
+      CODER_TOOL_SET,
+      turn.id,
+    );
+
     const parts = read.ok ? (read.value[0]?.message.parts ?? []) : [];
 
     const calls = parts
@@ -470,7 +479,12 @@ const switchReachOf = (target: ConversationTarget, own: OwnAgent | undefined) =>
       return { paidProviders: [], macProviders: mac?.providers ?? [] };
     }
 
-    const missing = yield* unconnectedProviders(target.userId, own.organizationId);
+    const missing = yield* unconnectedProviders(
+      target.userId,
+      own.organizationId,
+      undefined,
+      apiKeyLookupOf(own),
+    );
 
     return { paidProviders: Object.values(MODEL_PROVIDER).filter((each) => !missing.has(each)) };
   }).pipe(
@@ -484,7 +498,6 @@ const switchReachOf = (target: ConversationTarget, own: OwnAgent | undefined) =>
 
 const withUsage = (
   target: ConversationTarget,
-  tools: ToolSet,
   page: TranscriptPage,
   turn: NewestTurn,
   own: OwnAgent | undefined,
@@ -512,7 +525,7 @@ const withUsage = (
         held: gate(heldContextOf(target, own)),
         delegations:
           own !== undefined && agentAtWork(page.status)
-            ? gate(delegationsUnderWay(target, tools, turn))
+            ? gate(delegationsUnderWay(target, turn))
             : Effect.succeed<readonly AgentDelegationStart[]>([]),
         subagentTitles:
           own === undefined
@@ -607,7 +620,6 @@ function pageOfStanding(
 
 function pagePast(
   target: ConversationTarget,
-  tools: ToolSet,
   after: MessageCursor,
   agent: AgentStart,
   own?: OwnAgent,
@@ -622,7 +634,7 @@ function pagePast(
         past: listMessagesPast(
           target.userId,
           target.conversationId,
-          tools,
+          CODER_TOOL_SET,
           after,
           AGENT_BOUNDS.MESSAGES_PAGE,
         ),
@@ -647,14 +659,13 @@ export function conversationStatusNow(
 
 export function transcriptHeadOf(
   target: ConversationTarget,
-  tools: ToolSet,
   agent: AgentStart,
   own?: OwnAgent,
 ): TranscriptEffect<TranscriptHeadPage, ModelCatalog> {
   return Effect.gen(function* () {
     const standing = yield* statusNow(target, agent, own);
     const empty = pageOfStanding([], CURSOR_START, standing);
-    const page = yield* withUsage(target, tools, empty, standing.turn, own);
+    const page = yield* withUsage(target, empty, standing.turn, own);
 
     if (!agentAtWork(page.status) || standing.graceEdge === undefined) return { page };
     const now = yield* Clock.currentTimeMillis;
@@ -672,7 +683,7 @@ interface DelegationStanding {
   readonly graceEdge: number | undefined;
 }
 
-function delegationStanding(
+export function delegationStanding(
   parent: ConversationTarget,
   childConversationId: string,
   agent: AgentStart,
@@ -693,14 +704,6 @@ export function delegationNow(
   agent: AgentStart,
 ): TranscriptEffect<DelegationPast> {
   return Effect.map(delegationStanding(parent, childConversationId, agent), ({ read }) => read);
-}
-
-export function delegationWithEdge(
-  parent: ConversationTarget,
-  childConversationId: string,
-  agent: AgentStart,
-): TranscriptEffect<DelegationStanding> {
-  return delegationStanding(parent, childConversationId, agent);
 }
 
 export function delegationPast(
@@ -761,14 +764,13 @@ export function titleMayLand(
   parent: ConversationTarget,
   childConversationId?: string,
 ): TitleAwaited {
+  if (childConversationId !== undefined) return NO_TITLE_AWAITED;
+
   return Effect.gen(function* () {
     const now = yield* Clock.currentTimeMillis;
     const since = new Date(now - Duration.toMillis(CODER.TITLE_TIMEOUT));
-    const untitled = yield* untitledDelegationsSince(parent, since);
 
-    if (childConversationId !== undefined) return untitled.has(childConversationId);
-
-    return untitled.size > 0 || Option.isSome(yield* ownTitleWindow(parent, since));
+    return Option.isSome(yield* ownTitleWindow(parent, since));
   });
 }
 
@@ -780,28 +782,14 @@ export function titleWindowEdge(
   parent: ConversationTarget,
   childConversationId?: string,
 ): TitleEdge {
+  if (childConversationId !== undefined) return NO_TITLE_EDGE;
+
   return Effect.gen(function* () {
     const now = yield* Clock.currentTimeMillis;
     const bound = Duration.toMillis(CODER.TITLE_TIMEOUT);
-    const since = new Date(now - bound);
-    const untitled = yield* untitledDelegationsSince(parent, since);
+    const opened = yield* ownTitleWindow(parent, new Date(now - bound));
 
-    const named = (child: string) =>
-      untitled.has(child) && (childConversationId === undefined || child === childConversationId);
-
-    const workers =
-      untitled.size === 0
-        ? []
-        : (yield* delegationsOf(parent)).filter((each) => named(each.childConversationId));
-
-    const own =
-      childConversationId === undefined ? yield* ownTitleWindow(parent, since) : Option.none();
-
-    const opened = [...workers.map((each) => each.createdAt), ...Option.toArray(own)];
-
-    if (opened.length === 0) return undefined;
-
-    return Math.max(...opened.map((at) => at.getTime())) + bound + 1;
+    return Option.isNone(opened) ? undefined : opened.value.getTime() + bound + 1;
   });
 }
 
@@ -828,7 +816,6 @@ function transcriptTopics(target: ConversationTarget, own?: OwnAgent): readonly 
 
 export function transcriptPast(
   target: ConversationTarget,
-  tools: ToolSet,
   after: MessageCursor,
   agent: AgentStart,
   own?: OwnAgent,
@@ -837,7 +824,7 @@ export function transcriptPast(
   poll: Duration.Duration = CODER.MESSAGES_POLL,
 ): TranscriptEffect<TranscriptPage, ModelCatalog> {
   const look = Effect.gen(function* () {
-    const read = yield* pagePast(target, tools, after, agent, own);
+    const read = yield* pagePast(target, after, agent, own);
 
     if (!(yield* holdsFor(read.page, titleAwaited))) return { read, holds: false, edge: undefined };
 
@@ -855,9 +842,9 @@ export function transcriptPast(
     Effect.flatMap((held) =>
       Option.isSome(held)
         ? Effect.succeed(held.value.read.read)
-        : pagePast(target, tools, after, agent, own),
+        : pagePast(target, after, agent, own),
     ),
-    Effect.flatMap(({ page, turn }) => withUsage(target, tools, page, turn, own)),
+    Effect.flatMap(({ page, turn }) => withUsage(target, page, turn, own)),
   );
 }
 
@@ -869,7 +856,6 @@ export interface TranscriptNow {
 
 export function transcriptNow(
   target: ConversationTarget,
-  tools: ToolSet,
   after: MessageCursor,
   agent: AgentStart,
   own?: OwnAgent,
@@ -877,9 +863,9 @@ export function transcriptNow(
   titleEdge: TitleEdge = NO_TITLE_EDGE,
 ): TranscriptEffect<TranscriptNow, ModelCatalog> {
   return Effect.gen(function* () {
-    const { page, turn, graceEdge } = yield* pagePast(target, tools, after, agent, own);
+    const { page, turn, graceEdge } = yield* pagePast(target, after, agent, own);
     const holds = yield* holdsFor(page, titleAwaited);
-    const read = { page: yield* withUsage(target, tools, page, turn, own), holds };
+    const read = { page: yield* withUsage(target, page, turn, own), holds };
 
     if (!holds) return read;
     const edge = yield* holdEdgeOf(page, graceEdge, titleEdge);
@@ -921,7 +907,6 @@ const olderPageOf = (
 
 export function transcriptNewest<A, E, R>(
   target: ConversationTarget,
-  tools: ToolSet,
   agent: AgentStart,
   afterRows: (gate: ReadGate) => Effect.Effect<A, E, R>,
   own?: OwnAgent,
@@ -938,7 +923,7 @@ export function transcriptNewest<A, E, R>(
         read: listMessagesBefore(
           target.userId,
           target.conversationId,
-          tools,
+          CODER_TOOL_SET,
           cursor.seq + 1,
           CODER.NEWEST_PAGE,
         ),
@@ -947,26 +932,14 @@ export function transcriptNewest<A, E, R>(
       { concurrency: CODER.READ_CONCURRENCY },
     );
 
-    const { status, runStartedAt, failureReason, hostLost, hostAsleep, turn, boot } = standing;
-
-    const unlisted: TranscriptPage = {
-      messages: [],
-      cursor,
-      status,
-      runStartedAt,
-      ...(failureReason === undefined ? undefined : { failureReason }),
-      ...(hostLost === undefined ? undefined : { hostLost }),
-      ...(hostAsleep === undefined ? undefined : { hostAsleep }),
-      ...(boot === undefined ? undefined : { boot }),
-    };
-
+    const unlisted = pageOfStanding([], cursor, standing);
     const permits = yield* Semaphore.make(CODER.READ_CONCURRENCY);
     const gate = Semaphore.withPermit(permits);
 
     const { older, page, after } = yield* Effect.all(
       {
         older: olderPageOf(target, read, CODER.NEWEST_PAGE, gate),
-        page: withUsage(target, tools, unlisted, turn, own, gate),
+        page: withUsage(target, unlisted, standing.turn, own, gate),
         after: afterRows(gate),
       },
       { concurrency: "unbounded" },
@@ -983,14 +956,13 @@ export function transcriptNewest<A, E, R>(
 
 export function transcriptBefore(
   target: ConversationTarget,
-  tools: ToolSet,
   before: number,
 ): TranscriptEffect<TranscriptOlder> {
   return Effect.flatMap(
     listMessagesBefore(
       target.userId,
       target.conversationId,
-      tools,
+      CODER_TOOL_SET,
       before,
       AGENT_BOUNDS.MESSAGES_PAGE,
     ),

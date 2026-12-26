@@ -162,21 +162,17 @@ export function slackLine(
 export function followUpPrompt(
   addressed: SlackAddressed,
   permalink: Option.Option<string>,
-  earlier: readonly string[] = [],
 ): string {
   const where = Option.match(permalink, {
     onNone: () => "the Slack thread",
     onSome: (link) => `the Slack thread (${link})`,
   });
 
-  return withThread(
-    [
-      addressed.text === "" ? FILES_ALONE : addressed.text.slice(0, PROMPT_BOUND / 2),
-      "---",
-      `A member wrote this in ${where} you were started from, ${messageAt(addressed)}. ${SLACK_REPLY_REMINDER}`,
-    ],
-    earlier,
-  );
+  return [
+    addressed.text === "" ? FILES_ALONE : addressed.text.slice(0, PROMPT_BOUND / 2),
+    "---",
+    `A member wrote this in ${where} you were started from, ${messageAt(addressed)}. ${SLACK_REPLY_REMINDER}`,
+  ].join("\n\n");
 }
 
 function slackWriterOf(addressed: SlackAddressed, teammate: SlackTeammate | undefined): string {

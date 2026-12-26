@@ -4,6 +4,7 @@ import {
   queryBuilder,
   type StoreFailure,
 } from "@repo/database/core/query";
+import { memberDb } from "@repo/database/core/scoped-db";
 import { TXID_RETURNING, TxidRowSchema } from "@repo/database/core/txid";
 import { LATER_SUBJECT } from "@repo/database/later-vocabulary";
 import { transactionArmingDueChecks } from "@repo/database/models/due-checks";
@@ -172,7 +173,13 @@ export function remindThreadMessage(
   return transactionArmingDueChecks(
     Effect.gen(function* () {
       yield* clearedAmong(userId, thread, messageId, null);
-      const put = yield* putLaterItem(userId, { kind: LATER_SUBJECT.MESSAGE, messageId }, until);
+
+      const put = yield* putLaterItem(
+        yield* memberDb(userId),
+        { kind: LATER_SUBJECT.MESSAGE, messageId },
+        until,
+      );
+
       yield* writeReceiptKept;
 
       return put.txid;

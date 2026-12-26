@@ -43,7 +43,6 @@ import {
   actedOn,
   DESCRIPTION_COMMENT_OUTCOME,
   type DescriptionCommentOutcome,
-  inTransaction,
   movedOn,
   refused,
   type StoredDescriptionCommentAction,
@@ -51,6 +50,7 @@ import {
   type ThreadPlace,
   threadStarted,
 } from "./comment-thread-writes.js";
+import { transactionArmingDueChecks } from "./due-checks.js";
 import { pictureOnTask, placedOnMedia } from "./media-comments.js";
 import { placedOnPage } from "./page-comments.js";
 import type { TaskStoreEffect } from "./task-store.js";
@@ -215,7 +215,7 @@ export function startDescriptionCommentThread(
   taskId: string,
   request: StoredDescriptionCommentStart,
 ): TaskStoreEffect<DescriptionCommentOutcome> {
-  return inTransaction(
+  return transactionArmingDueChecks(
     Effect.gen(function* () {
       const locked = yield* lockOpenDescriptionText({ db: yield* memberDb(writer.userId), taskId });
 
@@ -258,7 +258,7 @@ export function actOnDescriptionCommentThread(
   threadId: string,
   request: StoredDescriptionCommentAction,
 ): TaskStoreEffect<DescriptionCommentOutcome> {
-  return inTransaction(
+  return transactionArmingDueChecks(
     Effect.gen(function* () {
       const locked = yield* lockOpenDescriptionText({ db: yield* memberDb(writer.userId), taskId });
 
@@ -275,7 +275,7 @@ export function withdrawDescriptionCommentAsk(
   taskId: string,
   clientKey: string,
 ): TaskStoreEffect<void> {
-  return inTransaction(
+  return transactionArmingDueChecks(
     Effect.gen(function* () {
       const removed = yield* Database.use((db) =>
         db

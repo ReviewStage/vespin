@@ -13,12 +13,6 @@ import { standingToastWords } from "./testing/toast.js";
 import { ToastHost } from "./toast-host.js";
 import { useVoiceCall, type VoiceCall, VoiceCallProvider } from "./voice-call.js";
 
-declare global {
-  var IS_REACT_ACT_ENVIRONMENT: boolean | undefined;
-}
-
-globalThis.IS_REACT_ACT_ENVIRONMENT = true;
-
 const DENIED_IN_BROWSER = "Allow the microphone in your browser and system settings.";
 
 const DENIED_ON_MAC =

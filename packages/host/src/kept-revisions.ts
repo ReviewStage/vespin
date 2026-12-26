@@ -1,6 +1,6 @@
 import { descriptionRevisionAnswerSchema } from "@repo/features/task-wire";
 import { Effect, Schema } from "effect";
-import { type HeldKeptStore, keptHeld } from "./held-kept.js";
+import { type HeldKeptStore, keptAsIs } from "./held-kept.js";
 
 const KEPT_REVISIONS = { TASKS: 20, EACH: 4 } as const;
 
@@ -57,15 +57,13 @@ export function keptRevisions(
   store: HeldKeptStore,
   reaches: (taskId: string) => boolean,
 ): KeptRevisions {
-  const kept = keptHeld(store, {
+  const kept = keptAsIs(store, {
     read: "taskRevisions",
     version: 1,
     entries: KEPT_REVISIONS.TASKS,
     characters: KEPT_REVISIONS_CHARACTERS,
     keyOf: (taskId: string) => taskId,
     schema: keptRevisionsSchema,
-    keptOf: (versions: KeptVersions) => versions,
-    rowsOf: (versions): KeptVersions => versions,
   });
 
   return {

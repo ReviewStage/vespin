@@ -10,6 +10,7 @@ import type { SkillForm } from "@repo/features/skill-form";
 import type { SkillOption } from "@repo/features/skill-mention";
 import {
   failureLine,
+  removeSkillQuestion,
   SKILL_ACTION,
   SKILLS_LINE,
   type SkillAction,
@@ -24,6 +25,7 @@ import { HELD_STANDING, heldValue } from "@repo/host/held-read";
 import {
   BUTTON_VARIANT,
   Button,
+  CONFIRM_LOSS,
   ConfirmDialog,
   PencilIcon,
   PlusIcon,
@@ -39,7 +41,6 @@ import {
   SettingsSectionsSkeleton,
   Tooltip,
   TrashIcon,
-  useConfirmDialog,
 } from "@repo/ui";
 import { GLYPH } from "@repo/ui/icons";
 import { ReplayPrivate } from "@repo/ui/session-replay-marks";
@@ -47,12 +48,10 @@ import { ACTION_RESULT_STATUS, type ActionResult } from "@repo/wire";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { useCallback, useState } from "react";
 import { actMutation } from "../act-mutations.js";
-import { useConfirmAct } from "../confirm-act.js";
-import { confirmFailure } from "../failure-report.js";
+import { ANSWER_ACCEPTED, useConfirmAtOnce } from "../confirm-act.js";
 import { installedSkillsQuery, useLiveRead, workspaceMembersQuery } from "../live-reads.js";
 import { SkillCard, SkillMark } from "../tasks/skill-ref.js";
 import { useDrawnThroughExit } from "../use-held-through-exit.js";
-import { useRefusalToast } from "./instant-writes.js";
 import { ReadFailed } from "./marks.js";
 import { MenuRow } from "./menu-row.js";
 import { useWithPendingSkills } from "./pending-skills.js";
@@ -60,7 +59,6 @@ import { shownWorkspace } from "./settings-rows.js";
 import { SECTION, settingsSectionHead } from "./settings-sections.js";
 import { SkillFileDialog } from "./skill-file-dialog.js";
 import { SkillFormDialog, type SkillFormSubject } from "./skill-form-dialog.js";
-import { removeQuestion } from "./skills-model.js";
 import type { WorkspaceSettingsControl } from "./workspace-page.js";
 
 const SKILL_ROW_SKELETON: SettingsRowSkeletonLayout = {
@@ -80,15 +78,14 @@ const SKILLS_SKELETON: readonly SettingsSectionSkeletonLayout[] = [
   SKILL_GROUP_SKELETON,
 ];
 
-const ACCEPTED: ActionResult = { status: ACTION_RESULT_STATUS.ACCEPTED };
-
 function rejected(reason: string): ActionResult {
   return { status: ACTION_RESULT_STATUS.REJECTED, reason };
 }
 
-const SKILL_NAMED_IN_REPLAY = {
+const REMOVE_SKILL_ASK = {
   titleReplayMasked: true,
   bodyReplayMasked: true,
+  loss: CONFIRM_LOSS.IRREVERSIBLE,
 } as const;
 
 const UNANSWERED_LINE = failureLine({ failure: INSTALLED_SKILL_CALL_FAILURE.UNANSWERED });
@@ -132,24 +129,18 @@ function SkillRowView({
   const edited = useDrawnThroughExit(editing);
 
   const removeAnswered = (answer: NonNullable<typeof removing.data>): ActionResult =>
-    "failure" in answer ? rejected(failureLine(answer)) : ACCEPTED;
+    "failure" in answer ? rejected(failureLine(answer)) : ANSWER_ACCEPTED;
 
-  const removeRefusalToast = useRefusalToast(FAILURE_SURFACE.SKILL_REMOVE);
-
-  const removalAct = useConfirmAct(
-    removing,
+  const removal = useConfirmAtOnce(
     {
       send: () => sendInstalledSkillsRemove({ skillId: skill.id }),
-      answered: removeAnswered,
       failed: () => rejected(UNANSWERED_LINE),
     },
     {
-      answered: (sent) => (sent === undefined ? ACCEPTED : removeAnswered(sent)),
-      said: removeRefusalToast,
+      surface: FAILURE_SURFACE.SKILL_REMOVE,
+      answered: (sent) => (sent === undefined ? ANSWER_ACCEPTED : removeAnswered(sent)),
     },
   );
-
-  const removal = useConfirmDialog(removalAct, confirmFailure(FAILURE_SURFACE.SKILL_REMOVE));
 
   const press = {
     [SKILL_ACTION.VIEW]: () => setViewing(true),
@@ -202,7 +193,7 @@ function SkillRowView({
       <ConfirmDialog
         open
         confirm={removal}
-        question={{ ...removeQuestion(skill, workspace), ...SKILL_NAMED_IN_REPLAY }}
+        question={{ ...removeSkillQuestion(skill, workspace), ...REMOVE_SKILL_ASK }}
       />
       {viewed.drawn ? (
         <SkillFileDialog

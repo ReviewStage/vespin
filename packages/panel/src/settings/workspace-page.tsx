@@ -70,7 +70,6 @@ import {
   usePageScroll,
   wholeWordsHint,
 } from "@repo/ui";
-import { ACTOR_KIND, memberActor, ROLE_WORDS, SOMEONE_REASON } from "@repo/ui/actor-model";
 import { CONFIRM_STAGE, neverBusyAct } from "@repo/ui/confirm-state";
 import { CrownIcon, GLYPH, ShieldIcon, UserIcon, UserRoundIcon } from "@repo/ui/icons";
 import { inputProblem } from "@repo/ui/reported-failure";
@@ -81,6 +80,7 @@ import { useMutation, useQuery } from "@tanstack/react-query";
 import { useMemo, useRef, useState } from "react";
 import type { ActResult, ActVariables } from "../act.js";
 import { actMutation, pressMutation } from "../act-mutations.js";
+import { ACTOR_KIND, memberActor, ROLE_WORDS, SOMEONE_REASON } from "../actor-model.js";
 import { ACTOR_SIZE, ActorMark, actorMarkWidth, PersonName } from "../actor-ref.js";
 import { ANSWER_ACCEPTED, refusedWith, useConfirmAct } from "../confirm-act.js";
 import { useCopyToast } from "../copy-feedback.js";
@@ -650,7 +650,7 @@ function LeaveGroup({
   if (owner && workspace.personal === true) return null;
 
   return (
-    <SettingsSection anchor={SETTINGS_SECTION.LEAVE}>
+    <SettingsSection anchor={searchAnchorProps(SETTINGS_SECTION.LEAVE)}>
       {owner ? (
         <>
           <OwnerLeave workspace={workspace} members={members} />

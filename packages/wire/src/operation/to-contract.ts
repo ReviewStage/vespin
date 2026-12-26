@@ -11,10 +11,17 @@ import type {
 } from "@orpc/contract";
 import { openapi } from "@orpc/openapi";
 import { Schema, Struct } from "effect";
+import type { AdminError } from "../admin/admin-error.js";
 import type { HostedApiError } from "../hosted-api-error.js";
 import { bodyCap } from "./body-cap.js";
 import type { OperationTable } from "./define-operations.js";
-import { type AnsweredOnce, isAnsweredOnce, type Operation } from "./operation.js";
+import { type Navigable, navigableMeta } from "./navigable.js";
+import {
+  type AnsweredOnce,
+  isAnsweredOnce,
+  type Operation,
+  UNDECLARED_OUTPUT,
+} from "./operation.js";
 
 export type OperationInput<Entry extends Operation> = Entry extends {
   readonly input: Schema.Codec<infer Type, infer Encoded>;
@@ -22,22 +29,29 @@ export type OperationInput<Entry extends Operation> = Entry extends {
   ? StandardSchema<Encoded, Type>
   : InitialInputSchema;
 
-export type HostedErrorMap = Readonly<Record<HostedApiError, ErrorMapItem>>;
+export type HostedErrorMap = Readonly<Record<HostedApiError | AdminError, ErrorMapItem>>;
 
 type RefusedBy<Entry extends Operation> = Entry extends {
-  readonly refuses: readonly (infer Slug extends HostedApiError)[];
+  readonly refuses: readonly (infer Slug extends keyof HostedErrorMap)[];
 }
   ? Slug
   : never;
+
+type NavigatedAs<Entry extends Operation, Procedure> = Entry extends { readonly navigable: true }
+  ? Navigable<Procedure>
+  : Procedure;
 
 export type OperationProcedure<
   Entry extends Operation,
   Errors extends ErrorMap,
   Refusals extends HostedErrorMap,
-> = ProcedureContract<
-  OperationInput<Entry>,
-  StandardSchema<Entry["output"]["Type"], Entry["output"]["Encoded"]>,
-  MergedErrorMap<Errors, Pick<Refusals, RefusedBy<Entry>>>
+> = NavigatedAs<
+  Entry,
+  ProcedureContract<
+    OperationInput<Entry>,
+    StandardSchema<Entry["output"]["Type"], Entry["output"]["Encoded"]>,
+    MergedErrorMap<Errors, Pick<Refusals, RefusedBy<Entry>>>
+  >
 >;
 
 type ResourceOf<Name> = Name extends `${infer Resource}.${string}` ? Resource : never;
@@ -81,9 +95,13 @@ export function toProcedure<
   );
 
   const capped = bodyCapBytes === undefined ? routed : routed.meta(bodyCap(bodyCapBytes));
-  const answering = capped.output(Schema.flip(output));
+  const navigated = operation.navigable === true ? capped.meta(navigableMeta(true)) : capped;
+  const answering = navigated.output(Schema.flip(output));
 
-  const procedure: AnyProcedureContract = input === undefined ? answering : answering.input(input);
+  const undeclared: AnyProcedureContract = input === undefined ? navigated : navigated.input(input);
+  const declared: AnyProcedureContract = input === undefined ? answering : answering.input(input);
+
+  const procedure = output === UNDECLARED_OUTPUT ? undeclared : declared;
 
   // SAFETY: the procedure holds the entry's own schemas, its output flipped to be encoded, and the refusals it names.
   return procedure as OperationProcedure<Entry, Errors, Refusals>;

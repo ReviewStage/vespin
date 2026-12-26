@@ -1,5 +1,5 @@
 {
-  "apps/catalog": ["@repo/features", "@repo/settings", "@repo/wire"],
+  "apps/catalog": ["@repo/features", "@repo/settings"],
   "apps/cli": ["@repo/agent-runner", "@repo/credentials", "@repo/features", "@repo/runtime"],
   "apps/desktop": [
     "@repo/credentials",
@@ -63,6 +63,5 @@
     "@repo/settings"
   ],
   "packages/settings": ["@repo/features"],
-  "packages/ui": ["@repo/features", "@repo/settings", "@repo/wire"],
   "packages/ui-native": ["@repo/features", "@repo/settings", "@repo/wire"]
 }

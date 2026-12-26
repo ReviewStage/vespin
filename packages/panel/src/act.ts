@@ -16,7 +16,7 @@ import {
   portActUse,
 } from "@repo/host/contract";
 import { STATUS_TONE } from "@repo/ui";
-import { ACTION_RESULT_STATUS, type ActionResult } from "@repo/wire";
+import type { ActionResult } from "@repo/wire";
 import { actPort } from "./app-bridge.js";
 import { inviteFromDemo } from "./demo-invite.js";
 import {
@@ -192,14 +192,6 @@ export function pressAct<Kind extends PortActKind>(
 }
 
 export type ActedResult = ActionResult & { readonly cause?: unknown };
-
-export async function askActResult(asked: Promise<ActionResult>): Promise<ActedResult> {
-  try {
-    return await asked;
-  } catch (error) {
-    return { status: ACTION_RESULT_STATUS.REJECTED, reason: actFailureWords(error), cause: error };
-  }
-}
 
 export type NotKept = { readonly kept: false; readonly cause: unknown };
 

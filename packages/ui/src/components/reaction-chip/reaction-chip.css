@@ -3,6 +3,7 @@
     --ui-rb-button: var(--ui-space-24);
     --ui-rb-emoji: calc(var(--ui-icon-16) - var(--ui-space-2));
     --ui-rb-line: var(--ui-color-chip-edge);
+    --ui-duration-roll: var(--ui-duration-fast);
     --ui-rb-mine-line: color-mix(in srgb, var(--ui-color-accent) 40%, transparent);
 
     display: flex;

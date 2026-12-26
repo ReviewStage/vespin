@@ -25,6 +25,7 @@ import {
   attachmentSync,
   automationSync,
   inboxItemSync,
+  managerEveryoneSync,
   managerMemberSync,
   memberSync,
   taskPageVersionSync,
@@ -244,7 +245,7 @@ export const LIVE_SCOPE = {
   },
   TASK_ITEMS: {
     rows: [inboxItemSync, agentSync, taskSync],
-    admission: [managerMemberSync],
+    admission: [managerEveryoneSync, managerMemberSync],
     reached: itemScope,
     lost: lostItems,
   },

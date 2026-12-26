@@ -19,6 +19,7 @@ const badgeVariants = cva(
       face: {
         plain: "bg-chip inset-ring-border-strong",
         filled: "bg-badge-fill inset-ring-badge-fill-edge text-badge-fill-words whitespace-nowrap",
+        tinted: "bg-tone-wash inset-ring-transparent text-tone-ink whitespace-nowrap",
         lit: "bg-accent-fill/10 inset-ring-accent-fill text-accent-ink",
       },
       dot: {

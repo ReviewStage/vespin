@@ -4,13 +4,10 @@ import { type ToolSet, tool } from "ai";
 import { afterAll, test } from "vitest";
 import { z } from "zod";
 import {
-  type ConversationRow,
-  insertConversation as insertConversationRow,
-  insertMessage as insertMessageRow,
-  insertTurn as insertTurnRow,
-  type MessageRow as MessageInsertRow,
+  insertConversation,
+  insertMessage,
+  insertTurn,
   openHostedStoreTestDatabase,
-  type TurnInsertRow,
 } from "../../testing/index.js";
 import {
   listRecentMessages,
@@ -24,8 +21,6 @@ const database = await openHostedStoreTestDatabase();
 
 afterAll(() => database.close());
 
-const NOW = new Date("2026-09-10T12:00:00.000Z");
-
 const TOOLS: ToolSet = {
   read_transcript: tool({
     description: "Reads the tail of an observed session's transcript.",
@@ -34,77 +29,36 @@ const TOOLS: ToolSet = {
   }),
 };
 
-const TYPED_ASK = { channel: MESSAGE_CHANNEL.TYPED } as const;
-
-interface ConversationOverrides {
-  readonly kind?: NonNullable<ConversationRow["kind"]>;
-  readonly parentConversationId?: string | null;
-}
-
-async function insertConversation(
-  userId: string,
-  row: ConversationOverrides = {},
-): Promise<string> {
-  return insertConversationRow(database.run, { userId, ...row });
-}
-
-interface TurnOverrides {
-  readonly status?: TurnInsertRow["status"];
-  readonly queuedAt?: Date;
-  readonly startedAt?: Date | null;
-}
-
-async function insertTurn(
-  userId: string,
-  conversationId: string,
-  row: TurnOverrides = {},
-): Promise<string> {
-  return insertTurnRow(database.run, {
-    userId,
-    conversationId,
-    origin: TURN_ORIGIN.TYPED,
-    status: TURN_STATUS.SETTLED,
-    queuedAt: NOW,
-    ...row,
-  });
-}
-
-async function insertMessage(
-  userId: string,
-  conversationId: string,
-  seq: number,
-  row: Partial<Omit<MessageInsertRow, "userId" | "conversationId" | "seq">> = {},
-): Promise<string> {
-  return insertMessageRow(database.run, {
-    userId,
-    conversationId,
-    seq,
-    clientId: `client-${seq}`,
-    role: MESSAGE_ROLE.USER,
-    parts: [{ type: "text", text: `ask ${seq}` }],
-    metadata: TYPED_ASK,
-    ...row,
-  });
-}
-
 function readRecords(read: MessageListRead): readonly StoredMessageRecord[] {
   assert.equal(read.ok, true);
 
   return read.ok ? read.value : [];
 }
 
-async function populateMain(
-  userId: string,
-): Promise<{ main: string; turn: string; ids: string[] }> {
-  const main = await insertConversation(userId);
-  const turn = await insertTurn(userId, main);
-  const ids: string[] = [];
+async function populateMain(userId: string): Promise<{ main: string; turn: string }> {
+  const main = await insertConversation(database.run, { userId });
+
+  const turn = await insertTurn(database.run, {
+    userId,
+    conversationId: main,
+    origin: TURN_ORIGIN.TYPED,
+    status: TURN_STATUS.SETTLED,
+  });
 
   for (const seq of [1, 2, 3]) {
-    ids.push(await insertMessage(userId, main, seq, { turnId: turn }));
+    await insertMessage(database.run, {
+      userId,
+      conversationId: main,
+      seq,
+      turnId: turn,
+      clientId: `client-${seq}`,
+      role: MESSAGE_ROLE.USER,
+      parts: [{ type: "text", text: `ask ${seq}` }],
+      metadata: { channel: MESSAGE_CHANNEL.TYPED },
+    });
   }
 
-  return { main, turn, ids };
+  return { main, turn };
 }
 
 async function everyRead(userId: string, conversationId: string, rows: { readonly turn: string }) {

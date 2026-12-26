@@ -25,7 +25,7 @@ import {
 } from "@repo/sync";
 import { Data, Effect, Equal, Schema, type Scope } from "effect";
 import { type AppMemories, memoriesHolder, NO_KEYS_HELD } from "./app-state.js";
-import { type HeldKept, type HeldKeptStore, keptHeld, NOT_STORED } from "./held-kept.js";
+import { type HeldKept, type HeldKeptStore, keptAsIs, NOT_STORED } from "./held-kept.js";
 import { type HeldSlice, heldSlice } from "./live-collection.js";
 import { followLiveRead, type LiveReadUnanswered } from "./live-read-follow.js";
 
@@ -67,24 +67,20 @@ function firstOfEachId(rows: readonly MemoryLiveRow[]): readonly MemoryLiveRow[]
 const KEPT_MEMORIES = { WORKSPACES: 10, MANAGERS: 20 } as const;
 
 function keptMemories(store: HeldKeptStore): HeldKept<MemoriesKey, readonly MemorySummary[]> {
-  const managers = keptHeld(store, {
+  const managers = keptAsIs(store, {
     read: "manager-memories",
     version: 1,
     entries: KEPT_MEMORIES.MANAGERS,
     keyOf: (managerId: string) => managerId,
     schema: Schema.Array(memorySummarySchema),
-    keptOf: (memories: readonly MemorySummary[]) => memories,
-    rowsOf: (memories): readonly MemorySummary[] => memories,
   });
 
-  const kept = keptHeld(store, {
+  const kept = keptAsIs(store, {
     read: "memories",
     version: 1,
     entries: KEPT_MEMORIES.WORKSPACES,
     keyOf: (workspaceId: string) => workspaceId,
     schema: Schema.Array(memorySummarySchema),
-    keptOf: (memories: readonly MemorySummary[]) => memories,
-    rowsOf: (memories): readonly MemorySummary[] => memories,
   });
 
   return {

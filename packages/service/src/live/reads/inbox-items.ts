@@ -12,7 +12,6 @@ import {
   inboxItemSync,
   inboxMessageSync,
 } from "@repo/database/sync/tables";
-import { presentedClient } from "@repo/features/client-identity";
 import { INBOX_ITEMS_READ } from "@repo/features/inbox-live";
 import { ORDER } from "@repo/features/live-read";
 import {
@@ -22,7 +21,7 @@ import {
   LIVE_POLL,
 } from "@repo/features/live-wire";
 import { and, eq, type SQL, sql } from "drizzle-orm";
-import { Clock, Effect } from "effect";
+import { Effect } from "effect";
 import { HOSTED_REFUSAL, hostedStoreOrUnavailable } from "../../http/http-effect.js";
 import {
   type AccountItemsReader,
@@ -49,7 +48,6 @@ const ITEM_MOVES = [inboxItemSync, { table: inboxItemReadSync, column: inboxItem
 interface ItemsReaderParams {
   readonly userId: string;
   readonly settledSince: string;
-  readonly recent: string;
 }
 
 export function itemsReaderOf(params: ItemsReaderParams, reached: SQL): AccountItemsReader {
@@ -57,10 +55,7 @@ export function itemsReaderOf(params: ItemsReaderParams, reached: SQL): AccountI
     userId: params.userId,
     reached,
     settledSince: instantParam(params.settledSince),
-    unreadCarried:
-      params.recent === INBOX_RECENT.SERVED
-        ? UNREAD_CARRIED.WAITING_ON_READER
-        : UNREAD_CARRIED.NONE,
+    unreadCarried: UNREAD_CARRIED.WAITING_ON_READER,
   };
 }
 
@@ -68,32 +63,6 @@ const SETTLED_FROM_WORD = /^\d{1,15}$/;
 
 function settledFromAsked(settledFrom: string): boolean {
   return settledFrom === "" || SETTLED_FROM_WORD.test(settledFrom);
-}
-
-export function recentClient(request: Request): boolean {
-  const client = presentedClient(request.headers);
-
-  return client !== undefined && client.apiVersion >= INBOX_RECENT.API_VERSION;
-}
-
-export function itemsWindowFor(request: Request, userId: string, settledFrom: string) {
-  return Effect.gen(function* () {
-    if (!recentClient(request)) {
-      const now = yield* Clock.currentTimeMillis;
-
-      return {
-        settledSince: String(now - ACCOUNT_INBOX_ITEMS.SETTLED_WINDOW_MILLIS),
-        recent: "",
-      };
-    }
-
-    const settledSince =
-      settledFrom === ""
-        ? String(yield* hostedStoreOrUnavailable(accountSettledFrom(yield* memberDb(userId))))
-        : settledFrom;
-
-    return { settledSince, recent: INBOX_RECENT.SERVED };
-  });
 }
 
 export function settledFromAdmitted(settledFrom: string) {
@@ -127,21 +96,26 @@ export const inboxItemsRead = bindLiveRead(INBOX_ITEMS_READ, {
   topics: ({ userId }) => [[TOPIC.ACCOUNT, userId]],
   statements: (params, reached) =>
     accountItemsLiveStatements(itemsReaderOf(params, reached), instantParam(params.since)),
-  serve: (params, query, request) =>
+  serve: (params, query) =>
     Effect.gen(function* () {
       const settledFrom = params[INBOX_RECENT.SETTLED_FROM];
 
       const continued =
         (query[LIVE_POLL.SYNC] ?? "") !== "" || (query[LIVE_POLL.PAGE] ?? "") !== "";
 
-      if (continued && settledFrom === "" && recentClient(request)) {
+      if (continued && settledFrom === "") {
         return yield* Effect.fail(HOSTED_REFUSAL.INVALID_REQUEST);
       }
 
-      const window = yield* itemsWindowFor(request, params.userId, settledFrom);
+      const settledSince =
+        settledFrom === ""
+          ? String(
+              yield* hostedStoreOrUnavailable(accountSettledFrom(yield* memberDb(params.userId))),
+            )
+          : settledFrom;
 
       return {
-        ...window,
+        settledSince,
         threadsPaged: threadsPagedFor(query) ? THREADS_PAGED : "",
       };
     }),
@@ -153,11 +127,7 @@ export const inboxItemsRead = bindLiveRead(INBOX_ITEMS_READ, {
       : Effect.fail(HOSTED_REFUSAL.INVALID_REQUEST);
   },
   beside: ({ params }) =>
-    Effect.succeed(
-      params.recent === INBOX_RECENT.SERVED
-        ? { settledSince: instantParam(params.settledSince).getTime() }
-        : {},
-    ),
+    Effect.succeed({ settledSince: instantParam(params.settledSince).getTime() }),
   answered: answerSpanAnnotated,
   delta: {
     anyTopic: [inboxMessageSync, attachmentSync],

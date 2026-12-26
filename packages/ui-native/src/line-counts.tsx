@@ -46,13 +46,11 @@ export function changesSubtitle(colors: BrandColors, changed: ChangesTally): rea
 export function LineCounts({
   additions,
   deletions,
-  hidesNone = false,
   textStyle = TYPE_ROLE.TIME,
   heard = false,
 }: {
   readonly additions: number;
   readonly deletions: number;
-  readonly hidesNone?: boolean | undefined;
   readonly textStyle?: TypeRole | undefined;
   readonly heard?: boolean | undefined;
 }) {
@@ -71,16 +69,13 @@ export function LineCounts({
           : []
       }
     >
-      {hidesNone && additions === 0 ? null : (
-        <Text modifiers={[...look, foregroundStyle(lineCountInk(colors, CHANGES_COUNT.ADDED))]}>
-          {lineCount(LINE_SIGN.ADDED, additions)}
-        </Text>
-      )}
-      {hidesNone && deletions === 0 ? null : (
-        <Text modifiers={[...look, foregroundStyle(lineCountInk(colors, CHANGES_COUNT.REMOVED))]}>
-          {lineCount(LINE_SIGN.REMOVED, deletions)}
-        </Text>
-      )}
+      <Text modifiers={[...look, foregroundStyle(lineCountInk(colors, CHANGES_COUNT.ADDED))]}>
+        {lineCount(LINE_SIGN.ADDED, additions)}
+      </Text>
+
+      <Text modifiers={[...look, foregroundStyle(lineCountInk(colors, CHANGES_COUNT.REMOVED))]}>
+        {lineCount(LINE_SIGN.REMOVED, deletions)}
+      </Text>
     </HStack>
   );
 }

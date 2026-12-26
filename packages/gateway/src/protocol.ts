@@ -1,7 +1,6 @@
 import { Effect, Schema } from "effect";
 
 export const GATEWAY_METHOD = {
-  SHUTDOWN: "gateway.shutdown",
   TASKS_RESYNC: "tasks.resync",
   TASKS_REGAINED: "tasks.regained",
   TASKS_PAGE: "tasks.page",
@@ -24,7 +23,7 @@ export const GATEWAY_METHOD = {
 
 export type GatewayMethod = (typeof GATEWAY_METHOD)[keyof typeof GATEWAY_METHOD];
 
-export const GATEWAY_ERROR = {
+const GATEWAY_ERROR = {
   UNKNOWN_METHOD: "unknown_method",
   INVALID_PARAMS: "invalid_params",
   REFUSED: "refused",
@@ -98,14 +97,3 @@ export const GATEWAY_EVENT = {
 } as const;
 
 export type GatewayEventKind = (typeof GATEWAY_EVENT)[keyof typeof GATEWAY_EVENT];
-
-export const GATEWAY_CLIENT_ROLE = {
-  OPERATOR: "operator",
-} as const;
-
-export type GatewayClientRole = (typeof GATEWAY_CLIENT_ROLE)[keyof typeof GATEWAY_CLIENT_ROLE];
-
-export interface GatewayClientIdentity {
-  clientId: string;
-  role: GatewayClientRole;
-}

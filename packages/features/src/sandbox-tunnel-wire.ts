@@ -1,16 +1,17 @@
 import { Schema as EffectSchema } from "effect";
 
+export { FORWARD_PORT } from "@repo/wire/agent-ports";
+
 export const SANDBOX_TUNNEL = {
   PATH: "/api/terminal/tunnels",
-  QUERY: { AGENT: "agent", KIND: "kind", PORT: "port" },
+  QUERY: { AGENT: "agent", KIND: "kind", PORT: "port", WORKSPACE: "workspace" },
+  WORKSPACE: "1",
 } as const;
 
 export const TUNNEL_KIND = {
   PORT_FORWARD: "port-forward",
   MIRROR: "mirror",
 } as const;
-
-export const FORWARD_PORT = { MIN: 1024, MAX: 65_535 } as const;
 
 export const TUNNEL_CLOSE = {
   IDLE: 4000,

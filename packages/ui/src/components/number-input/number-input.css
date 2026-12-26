@@ -1,13 +1,13 @@
 @layer components {
   .ui-number-input {
-    --h: 36px;
-    --px: 12px;
+    --h: var(--ui-number-input-height-md);
+    --px: var(--ui-number-input-inset-md);
     --fs: var(--ui-number-input-size-md);
-    --radius: var(--ui-radius-10);
+    --radius: var(--ui-number-input-radius-md);
 
     display: flex;
     flex-direction: column;
-    gap: 7px;
+    gap: var(--ui-space-6);
     min-width: 0;
     font-family: var(--ui-font-sans);
     font-size: var(--ui-number-input-size-md);
@@ -16,16 +16,16 @@
     -webkit-font-smoothing: antialiased;
   }
   .ui-number-input[data-size="sm"] {
-    --h: 32px;
-    --px: 10px;
+    --h: var(--ui-number-input-height-sm);
+    --px: var(--ui-number-input-inset-sm);
     --fs: var(--ui-number-input-size-sm);
-    --radius: calc(var(--ui-radius-10) - 1px);
+    --radius: var(--ui-number-input-radius-sm);
   }
   .ui-number-input[data-size="lg"] {
-    --h: 40px;
-    --px: 14px;
+    --h: var(--ui-number-input-height-lg);
+    --px: var(--ui-number-input-inset-lg);
     --fs: var(--ui-number-input-size-lg);
-    --radius: calc(var(--ui-radius-10) + 2px);
+    --radius: var(--ui-number-input-radius-lg);
   }
 
   @media (pointer: coarse) {
@@ -46,9 +46,8 @@
   .ui-number-input__head {
     display: flex;
     align-items: baseline;
-    gap: 6px;
+    gap: var(--ui-space-6);
     min-width: 0;
-    padding: 0 2px;
   }
   .ui-number-input__label {
     min-width: 0;
@@ -68,50 +67,39 @@
   .ui-number-input__box {
     display: flex;
     align-items: center;
-    gap: 4px;
+    gap: var(--ui-space-4);
     box-sizing: border-box;
     height: var(--h);
     min-width: 0;
-    padding-inline: var(--px) 5px;
+    padding-inline: var(--px) var(--ui-space-4);
     border-radius: var(--radius);
     background: var(--ui-number-input-surface);
-    box-shadow:
-      0 0 0 1px var(--ui-number-input-line),
-      var(--ui-number-input-drop);
+    box-shadow: var(--ui-number-input-shadow);
     cursor: text;
     transition:
       box-shadow var(--ui-duration-quick),
       background-color var(--ui-duration-quick);
   }
   .ui-number-input__box:hover {
-    box-shadow:
-      0 0 0 1px var(--ui-number-input-line-hover),
-      var(--ui-number-input-drop);
+    box-shadow: var(--ui-number-input-shadow-hover);
   }
   .ui-number-input__box:focus-within {
-    box-shadow:
-      0 0 0 1px var(--ui-number-input-line-focus),
-      var(--ui-number-input-drop);
+    box-shadow: var(--ui-number-input-shadow-focus);
   }
   .ui-number-input[data-invalid] .ui-number-input__box {
-    background: var(--ui-number-input-danger-wash);
-    box-shadow:
-      0 0 0 1px var(--ui-number-input-danger-edge),
-      var(--ui-number-input-drop);
+    box-shadow: var(--ui-number-input-shadow-invalid);
   }
   .ui-number-input[data-invalid] .ui-number-input__box:focus-within {
-    box-shadow:
-      0 0 0 1px var(--ui-number-input-danger-edge-focus),
-      var(--ui-number-input-drop);
+    box-shadow: var(--ui-number-input-shadow-invalid-focus);
   }
   .ui-number-input[data-readonly] .ui-number-input__box {
     background: var(--ui-number-input-readonly);
-    box-shadow: 0 0 0 1px var(--ui-number-input-line);
+    box-shadow: var(--ui-number-input-shadow-readonly);
     cursor: default;
   }
   .ui-number-input[data-disabled] .ui-number-input__box {
     background: var(--ui-number-input-readonly);
-    box-shadow: 0 0 0 1px var(--ui-number-input-line);
+    box-shadow: var(--ui-number-input-shadow-disabled);
     cursor: not-allowed;
   }
   .ui-number-input[data-disabled] {
@@ -178,16 +166,16 @@
     grid-template-columns: minmax(0, 1fr);
     place-items: center;
     position: relative;
-    width: calc(var(--h) - 10px);
-    height: calc(var(--h) - 10px);
-    max-width: 28px;
-    max-height: 28px;
+    width: calc(var(--h) - var(--ui-space-8));
+    height: calc(var(--h) - var(--ui-space-8));
+    max-width: var(--ui-number-input-step-max);
+    max-height: var(--ui-number-input-step-max);
     margin: 0;
     padding: 0;
     border: 0;
-    border-radius: calc(var(--radius) - var(--ui-space-4));
+    border-radius: calc(var(--radius) - var(--ui-number-input-step-radius-offset));
     background: transparent;
-    color: var(--ui-number-input-subtle);
+    color: var(--ui-number-input-icon);
     cursor: var(--ui-cursor-press);
     touch-action: manipulation;
     user-select: none;
@@ -240,9 +228,8 @@
 
   .ui-number-input__message {
     margin: 0;
-    padding: 0 2px;
     font-size: var(--ui-number-input-size-message);
-    line-height: 17px;
+    line-height: var(--ui-number-input-message-leading);
     color: var(--ui-number-input-subtle);
     overflow-wrap: anywhere;
     animation: ui-number-input-message var(--ui-duration-fast) var(--ui-number-input-ease);

@@ -4,14 +4,17 @@ import { AGENT_CALL_FAILURE, type AgentInboxAttachmentView } from "@repo/feature
 import {
   AGENT_ATTACHMENT_TYPE,
   AGENT_MESSAGE_LEAD,
+  AGENT_PAYER,
   AGENT_SENDER,
   AGENT_STATUS,
+  type AgentMessageReaction,
   type AgentTranscriptMessage,
   agentMessageReplyLine,
 } from "@repo/features/agent-wire";
 import { CONVERSATION_MEDIA_TYPE } from "@repo/features/conversation-picture-wire";
-import { INBOX_APPROVAL_OPTION, INBOX_ASK } from "@repo/features/inbox-wire";
+import { INBOX_ASK } from "@repo/features/inbox-wire";
 import { MANAGER_CHAT_AUTHOR, type ManagerChatLiveMessage } from "@repo/features/manager-chat-live";
+import { MANAGER_FACE_CHARACTER, MANAGER_FACE_COLOR } from "@repo/features/manager-face";
 import { RECORDING_MARK_KIND } from "@repo/features/recording-wire";
 import { MP4_TYPE } from "@repo/features/video-signature";
 import { MESSAGE_CHANNEL, MESSAGE_ROLE, type WireRecord } from "@repo/wire";
@@ -34,7 +37,21 @@ const PREVIEW_MIGRATION = {
   title: "Run the memberships migration on preview?",
 } as const;
 
-const MESSAGING_AGENT = { id: "a4a5c748-8f6b-4c2a-b4d5-1a2b3c4d5e6f", name: "Triage manager" };
+export const MESSAGING_AGENT = {
+  id: "a4a5c748-8f6b-4c2a-b4d5-1a2b3c4d5e6f",
+  name: "Triage manager",
+  face: {
+    character: MANAGER_FACE_CHARACTER.GHOST,
+    color: MANAGER_FACE_COLOR.PURPLE,
+    glyph: "bug",
+  },
+} as const;
+
+const MESSAGE_LINE = {
+  RECEIVED: "2b7d4c1e-95a3-4f68-8c0d-6e1f2a3b4c5d",
+  SENT: "3c8e5d2f-a6b4-4079-9d1e-7f2a3b4c5d6e",
+} as const;
+
 const DAY = 24 * 60 * MINUTE;
 
 const KEPT = {
@@ -109,6 +126,7 @@ function asked(
 function agentMessage(id: string, at: number, words: string): AgentTranscriptMessage {
   return {
     id,
+    clientId: MESSAGE_LINE.RECEIVED,
     role: MESSAGE_ROLE.USER,
     parts: [
       {
@@ -390,11 +408,8 @@ function transcriptMessages(
             body: "The migration adds `state` to `memberships`, defaulting every row to `active`. It's safe to rerun, and preview holds no real members.",
             ask: {
               type: INBOX_ASK.DECIDE,
-              options: [
-                { label: INBOX_APPROVAL_OPTION.APPROVE },
-                { label: INBOX_APPROVAL_OPTION.DECLINE },
-              ],
-              recommended: INBOX_APPROVAL_OPTION.APPROVE,
+              options: [{ label: "Approve" }, { label: "Decline" }],
+              recommended: "Approve",
             },
           },
           {
@@ -418,6 +433,32 @@ function transcriptMessages(
       startedAt + 62 * MINUTE,
       "Charles's report says an expired invite fails with no way out. Can you take that next, and tell me once it's in review?",
     ),
+    {
+      id: "fixture-invites-triage-answer",
+      role: MESSAGE_ROLE.ASSISTANT,
+      parts: [
+        { type: "step-start" },
+        toolPart(
+          AGENT_TOOL.REACT_TO_AGENT,
+          "fixture-invites-triage-react",
+          { agentId: MESSAGING_AGENT.id, name: "thumbsup" },
+          { status: "accepted", messageId: MESSAGE_LINE.RECEIVED },
+        ),
+        toolPart(
+          AGENT_TOOL.MESSAGE_AGENT,
+          "fixture-invites-triage-reply",
+          { agentId: MESSAGING_AGENT.id, text: "The expired invite is next. I'll offer a resend." },
+          {
+            status: "accepted",
+            messageId: MESSAGE_LINE.SENT,
+            agent: { id: MESSAGING_AGENT.id, title: MESSAGING_AGENT.name },
+          },
+        ),
+        { type: "text", text: "Taking the expired invite next." },
+      ],
+      startedAt: startedAt + 62 * MINUTE,
+      finishedAt: startedAt + 63 * MINUTE,
+    },
     asked(
       "fixture-invites-resend-ask",
       startedAt + 70 * MINUTE,
@@ -502,12 +543,37 @@ export function fixtureAgentOlderMessages(
 export function fixtureAgentTranscript(
   startedAt: number,
   reader: { readonly userId: string; readonly name: string },
-  title: string,
+  agent: { readonly id: string; readonly title: string; readonly model: string },
 ): AppTranscript {
+  const reactions: readonly AgentMessageReaction[] = [
+    {
+      messageId: MESSAGE_LINE.RECEIVED,
+      kind: "thumbsup",
+      emoji: "👍",
+      agentId: agent.id,
+      name: agent.title,
+      model: agent.model,
+    },
+    {
+      messageId: MESSAGE_LINE.SENT,
+      kind: "eyes",
+      emoji: "👀",
+      agentId: MESSAGING_AGENT.id,
+      name: MESSAGING_AGENT.name,
+      face: MESSAGING_AGENT.face,
+    },
+  ];
+
   return {
     messages: transcriptMessages(startedAt, reader),
     cursor: "3:0",
-    word: { status: AGENT_STATUS.RUNNING, runStartedAt: startedAt, title, caughtUp: true },
+    word: {
+      status: AGENT_STATUS.RUNNING,
+      runStartedAt: startedAt,
+      title: agent.title,
+      caughtUp: true,
+      reactions,
+    },
     pages: 1,
   };
 }
@@ -634,7 +700,24 @@ export function fixtureManagerTranscript(
   return {
     messages,
     cursor: "1:0",
-    word: { status: AGENT_STATUS.COMPLETED, runStartedAt: startedAt, title, caughtUp: true },
+    word: {
+      status: AGENT_STATUS.COMPLETED,
+      runStartedAt: startedAt,
+      title,
+      caughtUp: true,
+      payer: AGENT_PAYER.CLAUDE_SUBSCRIPTION,
+      payerSubscriptionId: "subscription-claude-team",
+      usage: { inputTokens: 5_310_000, outputTokens: 62_400, costUsd: 12.4 },
+      context: {
+        windowTokens: 200_000,
+        compactionThresholdTokens: 160_000,
+        inputTokens: 84_000,
+        outputTokens: 1_240,
+        cachedInputTokens: 79_500,
+        estimated: { systemPromptTokens: 9_800, toolDefinitionTokens: 21_300 },
+        measuredAt: startedAt + 4 * MINUTE,
+      },
+    },
     pages: 1,
   };
 }
@@ -857,7 +940,7 @@ const LONG_ANSWERS = [
   "The monthly statement, the revenue report, and the customer export. All three read `total.ts`, so they move together.",
   "Yes. Totals are computed on read from the stored millicents, so nothing stored changes; only what a report shows does.",
   "A customer may see a total one cent lower where a half cent used to round up. No balance changes, since balances are kept unrounded.",
-  "All 412 ledger tests pass, with six new cases for half-cents at each boundary.",
+  "All 412 ledger tests pass, with six new cases for half-cents at each boundary. Run `pnpm test` for all of them, or `pnpm test --filter ledger -- --reporter verbose` to read each case. The new cases call `roundHalfEvenToCents`, which stands in `packages/ledger/src/rounding/round-half-even.ts`.",
 ] as const;
 
 export function fixtureLongTranscript(

@@ -10,10 +10,7 @@ import {
   type LiveInputMessage,
   type LiveInputRole,
 } from "./live-session.js";
-
-const CUT = "…";
-
-const UTF8 = new TextEncoder();
+import { CUT, fittedTo, tokensOf } from "./voice-tokens.js";
 
 const HISTORY_ROLE = {
   [MESSAGE_ROLE.USER]: LIVE_INPUT_ROLE.USER,
@@ -48,6 +45,7 @@ const VOICE_POLICY = `You are the voice of a coding agent, on a call with the de
 
 Delegation policy:
 - Delegate everything the developer asks, decides, corrects, or takes back, and every question about the code or the agent's progress: the agent reads the repository, runs commands, and writes the plan, and you cannot.
+- Delegate only after the developer says something: what you see on their screen, or said yourself, is not a request.
 - Do not delegate when you can answer from what the agent already said, or when you need a brief clarification first.
 - Never claim you did, checked, ran, or changed anything, and never guess at what the agent will find. When you hand the agent a request, say once that it is on it, then stay quiet while it works.
 
@@ -73,18 +71,6 @@ Where the agent stands: the call opens on the agent's conversation so far, its n
 
 function oneLine(text: string): string {
   return text.replace(/\s+/gu, " ").trim();
-}
-
-export function bytesOf(text: string): number {
-  return UTF8.encode(text).length;
-}
-
-function fitted(text: string, bytes: number): string {
-  if (bytesOf(text) <= bytes) return text;
-  const { read } = UTF8.encodeInto(text, new Uint8Array(Math.max(bytes - bytesOf(CUT), 0)));
-  const kept = text.slice(0, read).trimEnd();
-
-  return kept.length === 0 ? "" : `${kept}${CUT}`;
 }
 
 function nameOf(text: string): string {
@@ -136,15 +122,16 @@ export function voiceHistory(
   const newestFirst = messages.flatMap((message) => historyMessage(message) ?? []).reverse();
   const kept: LiveInputMessage[] = [];
 
-  let tokensLeft = LIVE_INPUT.MAX_TOKENS - LIVE_INPUT.MESSAGE_FRAME_TOKENS - bytesOf(greeting.text);
+  let tokensLeft =
+    LIVE_INPUT.MAX_TOKENS - LIVE_INPUT.MESSAGE_FRAME_TOKENS - tokensOf(greeting.text);
 
   for (const message of newestFirst) {
     if (kept.length === LIVE_INPUT.MAX_MESSAGES - 1) break;
-    const text = fitted(message.text, tokensLeft - LIVE_INPUT.MESSAGE_FRAME_TOKENS);
+    const text = fittedTo(message.text, tokensLeft - LIVE_INPUT.MESSAGE_FRAME_TOKENS);
 
     if (text.length === 0) break;
     kept.push({ role: message.role, text });
-    tokensLeft -= LIVE_INPUT.MESSAGE_FRAME_TOKENS + bytesOf(text);
+    tokensLeft -= LIVE_INPUT.MESSAGE_FRAME_TOKENS + tokensOf(text);
 
     if (text !== message.text) break;
   }

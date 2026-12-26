@@ -1,26 +1,24 @@
 import { DAY_MS } from "@repo/runtime/vocabulary";
 import { QUEUED_WRITE_REPLAYED_FOR_MS } from "@repo/sync/replay-age";
 import {
-  chosenIdSchema,
   countedNumber,
   EXCESS_KEYS,
   HOSTED_API_ERROR,
   type HostedApiError,
   isWireUuid,
-  LATEST_INSTANT,
   WIRE_UUID_LENGTH,
   wireUuidSchema,
 } from "@repo/wire";
 import { readEither, verbatimJsonSchema } from "@repo/wire/effect";
 import { Schema as EffectSchema, SchemaTransformation } from "effect";
 
+export { memberRefSchema } from "@repo/wire";
+
 export {
-  chosenIdSchema,
   countedNumber,
   HOSTED_API_ERROR,
   type HostedApiError,
   isWireUuid,
-  LATEST_INSTANT,
   WIRE_UUID_LENGTH,
   wireUuidSchema,
 };
@@ -68,8 +66,3 @@ export const hostedErrorSchema = hostedErrorRecord.pipe(
     }),
   ),
 );
-
-export const memberRefSchema = EffectSchema.Struct({
-  userId: EffectSchema.String,
-  name: EffectSchema.String,
-});

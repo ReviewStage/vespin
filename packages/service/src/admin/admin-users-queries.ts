@@ -12,13 +12,13 @@ import type { AdminMetricsScope, AdminMetricsWindow } from "@repo/features/admin
 import { and, count, desc, eq, ilike, isNotNull, max, or, sql } from "drizzle-orm";
 import { Effect, Schema } from "effect";
 import { SqlSchema } from "effect/sql";
-import { isAdminRole } from "./admin-access.js";
 import { meaningfulActions, utcDay } from "./admin-activity-queries.js";
 import { countSignInMethods, dayStart, lastNDayKeys } from "./admin-metrics.js";
 import {
   ACCOUNT_FACE_COLUMNS,
   ACCOUNT_FACE_FIELDS,
   AdminMetricsScopeSchema,
+  accountFace,
   CountRowSchema,
   countOf,
   findSignInLinks,
@@ -53,10 +53,6 @@ const RosterFilterSchema = Schema.Struct({
 });
 
 type RosterFilter = typeof RosterFilterSchema.Type;
-
-function nullableSearch(search: string | undefined): string | null {
-  return search === undefined ? null : search;
-}
 
 const findRosterTotal = SqlSchema.findOneOption({
   Request: RosterFilterSchema,
@@ -158,7 +154,7 @@ export function readAdminUsersSource(input: {
       lastNDayKeys(input.now, ADMIN_USERS_LAST_ACTIVE_DAYS)[0] ?? utcDayKey(input.now),
     );
 
-    const kept = { scope: input.scope, search: nullableSearch(input.search) };
+    const kept = { scope: input.scope, search: input.search ?? null };
 
     const [total, sessionSeenRows, rows, accounts, links] = yield* Effect.all(
       [
@@ -181,11 +177,7 @@ export function readAdminUsersSource(input: {
       total: countOf(total),
       signIn: { accounts: countOf(accounts), methods: countSignInMethods(links) },
       rows: rows.map((row) => ({
-        id: row.id,
-        name: row.name,
-        email: row.email,
-        image: row.image,
-        admin: isAdminRole(row.role),
+        ...accountFace(row),
         createdAt: row.createdAt.getTime(),
         activeDays: row.activeDays ?? 0,
         lastActiveDay: row.lastActiveDay,

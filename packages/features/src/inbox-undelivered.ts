@@ -1,6 +1,5 @@
 import { Schema } from "effect";
 import type { AgentAttachment } from "./agent-wire.js";
-import { type ComposerDraftClear, composerDraftClearSchema } from "./composer-draft-clear.js";
 import { failureFactsSchema } from "./failure-facts.js";
 import { inboxRowOf } from "./inbox-digest.js";
 import {
@@ -58,7 +57,6 @@ export interface UndeliveredReply {
   readonly why: string;
   readonly failed?: UndeliveredFailure | undefined;
   readonly startsThread?: true | undefined;
-  readonly clearsDraft?: ComposerDraftClear | undefined;
 }
 
 export const keptUndeliveredSchema = Schema.Struct({
@@ -73,7 +71,6 @@ export const keptUndeliveredSchema = Schema.Struct({
   why: Schema.String,
   failed: Schema.optionalKey(undeliveredFailureSchema),
   startsThread: Schema.optionalKey(Schema.Literal(true)),
-  clearsDraft: Schema.optionalKey(composerDraftClearSchema),
 });
 
 export type KeptUndelivered = typeof keptUndeliveredSchema.Type;
@@ -85,7 +82,6 @@ export function keptUndelivered({
   revision,
   failed,
   startsThread,
-  clearsDraft,
   ...rest
 }: UndeliveredReply): KeptUndelivered {
   return {
@@ -95,7 +91,6 @@ export function keptUndelivered({
     ...(revision === undefined ? undefined : { revision }),
     ...(failed === undefined ? undefined : { failed }),
     ...(startsThread === undefined ? undefined : { startsThread }),
-    ...(clearsDraft === undefined ? undefined : { clearsDraft }),
   };
 }
 

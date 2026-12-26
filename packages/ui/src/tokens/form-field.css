@@ -1,20 +1,21 @@
 :root {
-  --ui-fld-ink: light-dark(#171717, #ededed);
-  --ui-fld-muted: light-dark(#8f8f8f, #8b8b92);
-  --ui-fld-faint: light-dark(#b5b5b5, #5c5c63);
-  --ui-fld-danger: light-dark(#c4320a, #ff8a7a);
+  --ui-fld-title: light-dark(rgba(0, 0, 0, 0.88), rgba(255, 255, 255, 0.92));
+  --ui-fld-ink: light-dark(rgba(0, 0, 0, 0.88), rgba(255, 255, 255, 0.9));
+  --ui-fld-muted: light-dark(rgba(0, 0, 0, 0.45), rgba(255, 255, 255, 0.46));
+  --ui-fld-faint: light-dark(rgba(0, 0, 0, 0.3), rgba(255, 255, 255, 0.3));
+  --ui-fld-danger: var(--ui-color-danger-text);
   --ui-fld-ease: cubic-bezier(0.22, 1, 0.36, 1);
   --ui-fld-duration: 260ms;
-  --ui-fld-gap: 7px;
-  --ui-fld-size: 13.5px;
+  --ui-fld-gap: var(--ui-space-6);
+  --ui-fld-size: 13px;
   --ui-fld-leading: 20px;
   --ui-fld-label-size: 13px;
   --ui-fld-label-weight: 500;
   --ui-fld-mark-weight: 400;
   --ui-fld-optional-size: 12px;
   --ui-fld-optional-leading: 16px;
-  --ui-fld-message-size: 12.5px;
-  --ui-fld-message-leading: 17px;
+  --ui-fld-message-size: 12px;
+  --ui-fld-message-leading: 16px;
   --ui-fld-count-size: 12px;
 }
 

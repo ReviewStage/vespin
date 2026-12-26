@@ -1,6 +1,6 @@
 import { Duration, Effect, Ref } from "effect";
 
-export const GATEWAY_SHUTDOWN_DEFAULTS = {
+const GATEWAY_SHUTDOWN_DEFAULTS = {
   DEADLINE_MS: 10_000,
 } as const;
 

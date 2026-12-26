@@ -3,7 +3,6 @@
 import { gunzipSync } from "node:zlib";
 import { PRODUCT_PLATFORM } from "@repo/features/analytics";
 import { MANAGER_FACE_CHARACTER, MANAGER_FACE_COLOR } from "@repo/features/manager-face";
-import { CHAT_RUN, CHAT_SIDE, ChatBubble } from "@repo/ui";
 import { Conversation, ConversationContent } from "@repo/ui/conversation";
 import { ignoredByReplay, REPLAY_LEFT_OUT, ReplayPrivate } from "@repo/ui/session-replay-marks";
 import { text, valueFromJsonText, type WireValue } from "@repo/wire";
@@ -13,6 +12,7 @@ import { createElement as h } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { afterEach, expect, test, vi } from "vitest";
 import { sessionReplay } from "./session-replay.js";
+import { CHAT_RUN, CHAT_SIDE, ChatBubble } from "./tasks/chat-bubble.js";
 import { ManagerChatIntro, ManagerInstructionsProvider } from "./tasks/manager-chat-intro.js";
 
 const stops: (() => void)[] = [];
@@ -68,11 +68,10 @@ function drawPage(): void {
             value: () => undefined,
             children: h(ManagerChatIntro, {
               name: "Chief of Staff",
-              replayMasked: false,
               face: FACE,
             }),
           }),
-          h(ManagerChatIntro, { name: "Payroll Pat", replayMasked: true, face: undefined }),
+          h(ManagerChatIntro, { name: "Payroll Pat", face: undefined }),
           h(ChatBubble, {
             side: CHAT_SIDE.SENT,
             run: CHAT_RUN.ALONE,
@@ -150,12 +149,12 @@ test("a recording shows every word but those under the private mark, in code, ty
   typeInto(".typed", TYPED);
   typeInto(".ignored", IGNORED);
   await vi.advanceTimersByTimeAsync(10_000);
+  window.dispatchEvent(new Event("beforeunload"));
   const recording = opened(sent.filter((event) => event.event === "$snapshot"));
 
   for (const shown of [
     "Move to",
     "Changed files",
-    "Chief of Staff",
     "Edit instructions",
     FACE.emoji,
     '"tagName":"input"',
@@ -165,6 +164,7 @@ test("a recording shows every word but those under the private mark, in code, ty
 
   for (const hidden of [
     "Fix the login",
+    "Chief of Staff",
     "Payroll Pat",
     "Ship the invoice page",
     "One more thing",

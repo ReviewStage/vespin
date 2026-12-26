@@ -1,41 +1,22 @@
 import type { DatabaseServices } from "@repo/database/core/query";
-import {
-  INSTALLATION_LINK,
-  linkIntegrationInstallation,
-  spendIntegrationInstallIntent,
-} from "@repo/database/models/integration-installation-store";
-import { workspaceOf } from "@repo/database/models/workspace-store";
 import { HOSTED_SERVICE_PATH } from "@repo/features";
 import {
   INTEGRATION_LANDING_STATUS,
-  INTEGRATION_PROVIDER,
   type IntegrationLandingStatus,
-  integrationLandingPath,
 } from "@repo/features/integration-wire";
 import { TRIGGER_PROVIDER } from "@repo/features/trigger-catalog";
-import { managesWorkspace } from "@repo/features/workspace-role";
-import { Duration, Effect, Layer, Option, Redacted, Result, Schema } from "effect";
+import { Effect, Redacted, Result, Schema } from "effect";
+import { type HttpClient, HttpClientRequest } from "effect/http";
+import type { InstallCallbackSeams } from "../../auth/install-initiator.js";
+import type { HostedRefusal } from "../../http/http-effect.js";
+import type { WebRoutes } from "../../route.js";
 import {
-  HttpClient,
-  HttpClientRequest,
-  HttpClientResponse,
-  HttpRouter,
-  HttpServerRequest,
-  HttpServerResponse,
-} from "effect/http";
-import {
-  INTEGRATION_REFUSED_LANDING,
-  type InstallCallbackSeams,
-  refusedInitiatorLanding,
-  signedInAs,
-} from "../../auth/install-initiator.js";
-import { HOSTED_HTTP_STATUS } from "../../http/http.js";
-import {
-  type HostedRefusal,
-  hostedNotFoundRoute,
-  hostedStoreOrUnavailable,
-} from "../../http/http-effect.js";
-import { ANY_METHOD, type WebRoutes } from "../../route.js";
+  installInitiator,
+  linkedInstallLanding,
+  type ProofFailure,
+  proofCall,
+  triggerInstallApp,
+} from "../trigger-install-landing.js";
 import { LinearApp, type LinearAppSettings } from "./linear-app-config.js";
 
 const LINEAR_AUTHORIZE_URL = "https://linear.app/oauth/authorize";
@@ -66,12 +47,6 @@ const ORGANIZATION_QUERY = "query { organization { id name } }";
 
 const GRANT_CODE = /^[A-Za-z0-9._~-]{1,256}$/u;
 
-const SEE_OTHER = 303;
-
-const LINEAR_CALL_DEADLINE = Duration.seconds(10);
-
-const LINEAR = INTEGRATION_PROVIDER.LINEAR;
-
 const TokenAnswer = Schema.Struct({ access_token: Schema.String });
 
 const OrganizationAnswer = Schema.Struct({
@@ -79,18 +54,6 @@ const OrganizationAnswer = Schema.Struct({
     organization: Schema.Struct({ id: Schema.String, name: Schema.String }),
   }),
 });
-
-const LINEAR_PROOF_FAILURE = {
-  REFUSED: "refused",
-  UNANSWERED: "unanswered",
-} as const;
-
-type LinearProofFailure = (typeof LINEAR_PROOF_FAILURE)[keyof typeof LINEAR_PROOF_FAILURE];
-
-const LANDED_ON_PROOF_FAILURE = {
-  [LINEAR_PROOF_FAILURE.REFUSED]: INTEGRATION_LANDING_STATUS.NOT_COMPLETED,
-  [LINEAR_PROOF_FAILURE.UNANSWERED]: INTEGRATION_LANDING_STATUS.UNAVAILABLE,
-} as const satisfies Readonly<Record<LinearProofFailure, IntegrationLandingStatus>>;
 
 interface LinearOrganization {
   readonly id: string;
@@ -114,45 +77,12 @@ export function linearAuthorizeUrl(clientId: string, state: string, redirectUri:
   return url.toString();
 }
 
-const requestOf = Effect.flatMap(HttpServerRequest.HttpServerRequest, (incoming) =>
-  Effect.orDie(HttpServerRequest.toWeb(incoming)),
-);
-
-function linearCall<A>(
-  request: HttpClientRequest.HttpClientRequest,
-  schema: Schema.Codec<A, unknown>,
-): Effect.Effect<A, LinearProofFailure, HttpClient.HttpClient> {
-  return Effect.flatMap(HttpClient.HttpClient, (client) =>
-    client.execute(request).pipe(
-      Effect.mapError(() => LINEAR_PROOF_FAILURE.UNANSWERED),
-      Effect.flatMap((response) => {
-        if (response.status >= HOSTED_HTTP_STATUS.INTERNAL_ERROR) {
-          return Effect.fail(LINEAR_PROOF_FAILURE.UNANSWERED);
-        }
-
-        if (response.status < 200 || response.status >= 300) {
-          return Effect.fail(LINEAR_PROOF_FAILURE.REFUSED);
-        }
-
-        return HttpClientResponse.schemaBodyJson(schema)(response).pipe(
-          Effect.mapError(() => LINEAR_PROOF_FAILURE.REFUSED),
-        );
-      }),
-      Effect.scoped,
-      Effect.timeoutOrElse({
-        duration: LINEAR_CALL_DEADLINE,
-        orElse: () => Effect.fail(LINEAR_PROOF_FAILURE.UNANSWERED),
-      }),
-    ),
-  );
-}
-
 const installedOrganization = Effect.fn("web/linearInstalledOrganization")(function* (
   settings: LinearAppSettings,
   code: string,
   redirectUri: string,
-): Effect.fn.Return<LinearOrganization, LinearProofFailure, HttpClient.HttpClient> {
-  const granted = yield* linearCall(
+): Effect.fn.Return<LinearOrganization, ProofFailure, HttpClient.HttpClient> {
+  const granted = yield* proofCall(
     HttpClientRequest.post(LINEAR_TOKEN_URL).pipe(
       HttpClientRequest.acceptJson,
       HttpClientRequest.bodyUrlParams({
@@ -166,7 +96,7 @@ const installedOrganization = Effect.fn("web/linearInstalledOrganization")(funct
     TokenAnswer,
   );
 
-  const read = yield* linearCall(
+  const read = yield* proofCall(
     HttpClientRequest.post(LINEAR_GRAPHQL_URL).pipe(
       HttpClientRequest.bearerToken(granted.access_token),
       HttpClientRequest.acceptJson,
@@ -188,25 +118,15 @@ const installedLanding = Effect.fn("web/linearInstalledLanding")(function* (
 > {
   const url = new URL(request.url);
   const query = url.searchParams;
-  const state = query.get(CALLBACK_QUERY.STATE);
 
-  if (state === null) return INTEGRATION_LANDING_STATUS.EXPIRED;
-
-  const intent = yield* hostedStoreOrUnavailable(
-    spendIntegrationInstallIntent(TRIGGER_PROVIDER.LINEAR, state),
+  const initiator = yield* installInitiator(
+    seams,
+    request,
+    TRIGGER_PROVIDER.LINEAR,
+    query.get(CALLBACK_QUERY.STATE),
   );
 
-  if (Option.isNone(intent)) return INTEGRATION_LANDING_STATUS.EXPIRED;
-  const { userId, organizationId } = intent.value;
-  const workspace = yield* hostedStoreOrUnavailable(workspaceOf(userId, organizationId));
-
-  if (
-    Option.isNone(workspace) ||
-    !managesWorkspace(workspace.value) ||
-    Option.isNone(yield* signedInAs(seams, request, userId))
-  ) {
-    return yield* refusedInitiatorLanding(seams, request, userId, INTEGRATION_REFUSED_LANDING);
-  }
+  if (Result.isFailure(initiator)) return initiator.failure;
 
   const code = query.get(CALLBACK_QUERY.CODE);
 
@@ -214,53 +134,28 @@ const installedLanding = Effect.fn("web/linearInstalledLanding")(function* (
     return INTEGRATION_LANDING_STATUS.NOT_COMPLETED;
   }
 
-  const settings = yield* Effect.result((yield* LinearApp).workspaceSettings(organizationId));
+  const settings = yield* Effect.result(
+    (yield* LinearApp).workspaceSettings(initiator.success.organizationId),
+  );
 
   if (Result.isFailure(settings)) return INTEGRATION_LANDING_STATUS.UNAVAILABLE;
 
-  const proven = yield* Effect.result(
-    installedOrganization(settings.success, code, linearInstallCallback(url.origin)),
+  return yield* linkedInstallLanding(
+    TRIGGER_PROVIDER.LINEAR,
+    initiator.success,
+    Effect.map(
+      installedOrganization(settings.success, code, linearInstallCallback(url.origin)),
+      ({ id, name }) => ({ externalId: id, accountLabel: name }),
+    ),
   );
-
-  if (Result.isFailure(proven)) {
-    yield* Effect.logWarning("Linear did not prove an installation", proven.failure);
-
-    return LANDED_ON_PROOF_FAILURE[proven.failure];
-  }
-
-  const linked = yield* hostedStoreOrUnavailable(
-    linkIntegrationInstallation({
-      provider: TRIGGER_PROVIDER.LINEAR,
-      externalId: proven.success.id,
-      organizationId,
-      userId,
-      accountLabel: proven.success.name,
-    }),
-  );
-
-  return linked === INSTALLATION_LINK.LINKED
-    ? INTEGRATION_LANDING_STATUS.CONNECTED
-    : INTEGRATION_LANDING_STATUS.ALREADY_CONNECTED;
 });
-
-const installedEndpoint = (seams: InstallCallbackSeams) =>
-  Effect.gen(function* () {
-    const request = yield* requestOf;
-
-    const status = yield* installedLanding(seams, request).pipe(
-      Effect.catch(() => Effect.succeed(INTEGRATION_LANDING_STATUS.UNAVAILABLE)),
-    );
-
-    return HttpServerResponse.redirect(integrationLandingPath(LINEAR, status), {
-      status: SEE_OTHER,
-    });
-  });
 
 export function linearInstallApp(
   seams: InstallCallbackSeams,
 ): WebRoutes<DatabaseServices | LinearApp | HttpClient.HttpClient> {
-  return Layer.mergeAll(
-    HttpRouter.add(ANY_METHOD, HOSTED_SERVICE_PATH.LINEAR_INSTALLED, installedEndpoint(seams)),
-    hostedNotFoundRoute,
+  return triggerInstallApp(
+    TRIGGER_PROVIDER.LINEAR,
+    HOSTED_SERVICE_PATH.LINEAR_INSTALLED,
+    (request) => installedLanding(seams, request),
   );
 }

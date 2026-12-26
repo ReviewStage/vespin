@@ -1,4 +1,5 @@
 import type { DatabaseServices } from "@repo/database/core/query";
+import type { MemberDatabase } from "@repo/database/core/scoped-db";
 import {
   earliestWorkspaceUsage,
   workspaceMonthDayTotals,
@@ -38,16 +39,20 @@ import {
 import {
   cappedRange,
   type DayRange,
+  dayOf,
   dayStart,
+  lastDays,
   monthRange,
+  rangeDays,
   shiftedDay,
 } from "@repo/features/day-range";
 import { catalogIdOf, providerOf } from "@repo/features/model-label";
 import { standardModelIdOf } from "@repo/features/models-wire";
 import { managesWorkspace } from "@repo/features/workspace-role";
+import { WORKSPACE_ROLE } from "@repo/features/workspace-wire";
 import { Clock, Effect, Option } from "effect";
 import type * as HttpClient from "effect/http/HttpClient";
-import { answeredWorkspace, managedWorkspace } from "../accounts/workspace-access.js";
+import { workspaceAs } from "../accounts/workspace-access.js";
 import { costOfTurns } from "../agents/coder-host/usage.js";
 import { HostedEnvironment } from "../environment.js";
 import {
@@ -82,10 +87,10 @@ const liveStripe = Effect.fn("web/liveStripe")(function* () {
 });
 
 export const billingStatus = Effect.fn("web/billingStatus")(function* (
-  userId: string,
+  db: MemberDatabase,
   workspaceId: string,
 ): Effect.fn.Return<BillingStatusAnswer, HostedRefusal, DatabaseServices | BillingEnvironment> {
-  const workspace = yield* managedWorkspace(userId, workspaceId);
+  const { workspace } = yield* workspaceAs(db, workspaceId, WORKSPACE_ROLE.ADMIN);
   const { live } = yield* BillingEnvironment;
 
   const billing = Option.getOrUndefined(
@@ -107,14 +112,14 @@ export const billingStatus = Effect.fn("web/billingStatus")(function* (
 });
 
 export const billingMemberUsage = Effect.fn("web/billingMemberUsage")(function* (
-  userId: string,
+  db: MemberDatabase,
   workspaceId: string,
 ): Effect.fn.Return<
   BillingMemberUsageAnswer,
   HostedRefusal,
   DatabaseServices | BillingEnvironment
 > {
-  const workspace = yield* answeredWorkspace(userId, workspaceId);
+  const { workspace } = yield* workspaceAs(db, workspaceId, WORKSPACE_ROLE.MEMBER);
   const { live } = yield* BillingEnvironment;
   const now = yield* Clock.currentTimeMillis;
 
@@ -124,7 +129,9 @@ export const billingMemberUsage = Effect.fn("web/billingMemberUsage")(function* 
 
   return {
     live,
-    members: managesWorkspace(workspace) ? totals : totals.filter((row) => row.userId === userId),
+    members: managesWorkspace(workspace)
+      ? totals
+      : totals.filter((row) => row.userId === db.userId),
   };
 });
 
@@ -157,44 +164,42 @@ function offeredMonths(earliest: Date | undefined, now: number, read: string): r
 }
 
 export const billingDailyUsage = Effect.fn("web/billingDailyUsage")(function* (
-  userId: string,
+  db: MemberDatabase,
   workspaceId: string,
   month: string | undefined,
 ): Effect.fn.Return<BillingDailyUsageAnswer, HostedRefusal, DatabaseServices | BillingEnvironment> {
-  const workspace = yield* answeredWorkspace(userId, workspaceId);
+  const scoped = yield* workspaceAs(db, workspaceId, WORKSPACE_ROLE.MEMBER);
   const { live } = yield* BillingEnvironment;
   const now = yield* Clock.currentTimeMillis;
-  const member = managesWorkspace(workspace) ? null : userId;
+  const member = managesWorkspace(scoped.workspace) ? null : db.userId;
   const current = utcMonthName(new Date(now));
   const read = month ?? current;
 
   const days = yield* hostedStoreOrUnavailable(
-    workspaceMonthDayTotals(workspace.id, utcMonthStart(read), member),
+    workspaceMonthDayTotals(scoped, utcMonthStart(read), member),
   );
 
-  const earliest = yield* hostedStoreOrUnavailable(earliestWorkspaceUsage(workspace.id, member));
+  const earliest = yield* hostedStoreOrUnavailable(earliestWorkspaceUsage(scoped, member));
 
   return { live, month: read, months: offeredMonths(earliest, now, read), generatedAt: now, days };
 });
 
 export const billingBreakdown = Effect.fn("web/billingBreakdown")(function* (
-  userId: string,
+  db: MemberDatabase,
   workspaceId: string,
   month: string | undefined,
 ): Effect.fn.Return<BillingBreakdownAnswer, HostedRefusal, DatabaseServices> {
-  const workspace = yield* answeredWorkspace(userId, workspaceId);
+  const scoped = yield* workspaceAs(db, workspaceId, WORKSPACE_ROLE.MEMBER);
   const now = yield* Clock.currentTimeMillis;
-  const member = managesWorkspace(workspace) ? null : userId;
+  const member = managesWorkspace(scoped.workspace) ? null : db.userId;
   const read = month ?? utcMonthName(new Date(now));
   const start = utcMonthStart(read);
 
   const repositories = yield* hostedStoreOrUnavailable(
-    workspaceMonthRepositoryTotals(workspace.id, start, member),
+    workspaceMonthRepositoryTotals(scoped, start, member),
   );
 
-  const agents = yield* hostedStoreOrUnavailable(
-    workspaceMonthTopAgents(workspace.id, start, member),
-  );
+  const agents = yield* hostedStoreOrUnavailable(workspaceMonthTopAgents(scoped, start, member));
 
   return { month: read, repositories, agents };
 });
@@ -457,22 +462,22 @@ function readWindow(asked: BillingWindow, now: number): ReadWindow {
 }
 
 export const billingTokens = Effect.fn("web/billingTokens")(function* (
-  userId: string,
+  db: MemberDatabase,
   workspaceId: string,
   asked: BillingWindow,
 ): Effect.fn.Return<BillingTokensAnswer, HostedRefusal, DatabaseServices | ModelCatalog> {
-  const workspace = yield* answeredWorkspace(userId, workspaceId);
+  const scoped = yield* workspaceAs(db, workspaceId, WORKSPACE_ROLE.MEMBER);
   const now = yield* Clock.currentTimeMillis;
-  const member = managesWorkspace(workspace) ? (asked.userId ?? null) : userId;
+  const member = managesWorkspace(scoped.workspace) ? (asked.userId ?? null) : db.userId;
   const read = readWindow(asked, now);
   const catalog = yield* ModelCatalog;
 
   const totals = yield* hostedStoreOrUnavailable(
-    workspaceTokenTotals(workspace.id, read.start, read.end, member),
+    workspaceTokenTotals(scoped, read.start, read.end, member),
   );
 
   const sandboxDays = yield* hostedStoreOrUnavailable(
-    workspaceRangeSandboxDayTotals(workspace.id, read.start, read.end, member),
+    workspaceRangeSandboxDayTotals(scoped, read.start, read.end, member),
   );
 
   const filtered =
@@ -484,13 +489,9 @@ export const billingTokens = Effect.fn("web/billingTokens")(function* (
 
   const offered = yield* catalog.read;
 
-  const earliestAgent = yield* hostedStoreOrUnavailable(
-    earliestWorkspaceAgent(workspace.id, member),
-  );
+  const earliestAgent = yield* hostedStoreOrUnavailable(earliestWorkspaceAgent(scoped, member));
 
-  const earliestUsage = yield* hostedStoreOrUnavailable(
-    earliestWorkspaceUsage(workspace.id, member),
-  );
+  const earliestUsage = yield* hostedStoreOrUnavailable(earliestWorkspaceUsage(scoped, member));
 
   const earliest =
     earliestAgent === undefined
@@ -531,56 +532,35 @@ function countsUnder<Key>(totals: Map<Key, ActivityCounts>, key: Key): ActivityC
 
 const CALENDAR_DAYS = 371;
 
-const DAY_MS = 86_400_000;
-
-interface CalendarSpan {
-  readonly from: Date;
-  readonly to: Date;
-}
-
-function calendarSpan(now: number): CalendarSpan {
-  const today = Math.floor(now / DAY_MS) * DAY_MS;
-
-  return { from: new Date(today - (CALENDAR_DAYS - 1) * DAY_MS), to: new Date(today + DAY_MS) };
-}
-
-function denseCalendar(
-  span: CalendarSpan,
-  rows: readonly { readonly day: string; readonly agents: number }[],
-): BillingActivityAnswer["calendar"] {
-  const started = new Map(rows.map((row) => [row.day, row.agents]));
-  const days: { day: string; agentsStarted: number }[] = [];
-
-  for (let at = span.from.getTime(); at < span.to.getTime(); at += DAY_MS) {
-    const day = new Date(at).toISOString().slice(0, 10);
-    days.push({ day, agentsStarted: started.get(day) ?? 0 });
-  }
-
-  return days;
-}
-
 export const billingActivity = Effect.fn("web/billingActivity")(function* (
-  userId: string,
+  db: MemberDatabase,
   workspaceId: string,
   asked: ActivityWindow,
 ): Effect.fn.Return<BillingActivityAnswer, HostedRefusal, DatabaseServices> {
-  const workspace = yield* answeredWorkspace(userId, workspaceId);
+  const scoped = yield* workspaceAs(db, workspaceId, WORKSPACE_ROLE.MEMBER);
   const now = yield* Clock.currentTimeMillis;
-  const member = managesWorkspace(workspace) ? (asked.userId ?? null) : userId;
+  const member = managesWorkspace(scoped.workspace) ? (asked.userId ?? null) : db.userId;
   const read = readWindow(asked, now);
 
   const started = yield* hostedStoreOrUnavailable(
-    workspaceAgentsStarted(workspace.id, read.start, read.end, member),
+    workspaceAgentsStarted(scoped, read.start, read.end, member),
   );
 
   const merged = yield* hostedStoreOrUnavailable(
-    workspaceMergedPullRequests(workspace.id, read.start, read.end, member),
+    workspaceMergedPullRequests(scoped, read.start, read.end, member),
   );
 
-  const span = calendarSpan(now);
+  const calendar = lastDays(dayOf(new Date(now)), CALENDAR_DAYS);
 
-  const startedByDay = yield* hostedStoreOrUnavailable(
-    workspaceAgentsStartedByDay(workspace.id, span.from, span.to, member),
+  const startedByDay = new Map(
+    (yield* hostedStoreOrUnavailable(
+      workspaceAgentsStartedByDay(
+        scoped,
+        dayStart(calendar.from),
+        dayStart(shiftedDay(calendar.to, 1)),
+        member,
+      ),
+    )).map((row) => [row.day, row.agents]),
   );
 
   const byMember = new Map<string, ActivityCounts>();
@@ -630,7 +610,10 @@ export const billingActivity = Effect.fn("web/billingActivity")(function* (
     from: read.from,
     to: read.to,
     generatedAt: now,
-    calendar: denseCalendar(span, startedByDay),
+    calendar: rangeDays(calendar).map((day) => ({
+      day,
+      agentsStarted: startedByDay.get(day) ?? 0,
+    })),
     agentsStarted: started.reduce((sum, row) => sum + row.agents, 0),
     pullRequestsMerged: [...counted.values()].reduce((sum, numbers) => sum + numbers.size, 0),
     members: [...byMember].map(([each, counts]) => ({ userId: each, ...counts })),
@@ -642,14 +625,14 @@ export const billingActivity = Effect.fn("web/billingActivity")(function* (
 });
 
 export const billingSetup = Effect.fn("web/billingSetup")(function* (
-  userId: string,
+  db: MemberDatabase,
   workspaceId: string,
 ): Effect.fn.Return<
   BillingSessionAnswer,
   HostedRefusal,
   DatabaseServices | BillingEnvironment | HostedEnvironment | HttpClient.HttpClient
 > {
-  const workspace = yield* managedWorkspace(userId, workspaceId);
+  const { workspace } = yield* workspaceAs(db, workspaceId, WORKSPACE_ROLE.ADMIN);
   const stripe = yield* liveStripe();
 
   const billing = Option.getOrUndefined(
@@ -666,14 +649,14 @@ export const billingSetup = Effect.fn("web/billingSetup")(function* (
 });
 
 export const billingPortal = Effect.fn("web/billingPortal")(function* (
-  userId: string,
+  db: MemberDatabase,
   workspaceId: string,
 ): Effect.fn.Return<
   BillingSessionAnswer,
   HostedRefusal,
   DatabaseServices | BillingEnvironment | HostedEnvironment | HttpClient.HttpClient
 > {
-  const workspace = yield* managedWorkspace(userId, workspaceId);
+  const { workspace } = yield* workspaceAs(db, workspaceId, WORKSPACE_ROLE.ADMIN);
   const stripe = yield* liveStripe();
 
   const billing = Option.getOrUndefined(

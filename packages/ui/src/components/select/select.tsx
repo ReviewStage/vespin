@@ -21,6 +21,7 @@ export type SelectOption = {
   icon?: ReactNode;
   disabled?: boolean | undefined;
   masked?: boolean | undefined;
+  act?: string | undefined;
 };
 
 type SelectSize = "sm" | "md" | "lg";
@@ -172,7 +173,7 @@ export function Select({
 
     if (valueProp === undefined) setOwn(o.value);
 
-    if (o.value !== value) onChange?.(o.value, o);
+    if (o.value !== value || o.act !== undefined) onChange?.(o.value, o);
     hide();
   };
 
@@ -265,6 +266,7 @@ export function Select({
     if (hit === undefined) return;
 
     if (open) setActive(hit);
+    else if (options[hit]?.act !== undefined) show(hit);
     else pick(hit);
   };
 
@@ -416,6 +418,7 @@ export function Select({
                 </Text>
                 {o.description && <span className="ui-select__option-hint">{o.description}</span>}
               </span>
+              {o.act && <span className="ui-select__act">{o.act}</span>}
               <span className="ui-select__check" aria-hidden="true">
                 {o.value === value && <CheckIcon />}
               </span>

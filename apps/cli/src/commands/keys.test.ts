@@ -16,7 +16,7 @@ const vespin = Command.make("vespin").pipe(
 
 const CLI = Layer.mergeAll(NodeServices.layer, FetchHttpClient.layer, CliConfig.layer());
 
-it.effect("takes Cursor as a provider and says it has no plan to make default", () =>
+it.effect("takes Grok Build as a provider and says it has no plan to make default", () =>
   Effect.gen(function* () {
     const refused = yield* Command.runWith(vespin, { version: "0.0.0" })([
       "keys",
@@ -29,7 +29,7 @@ it.effect("takes Cursor as a provider and says it has no plan to make default", 
       refused,
       new CommandFailed({
         exit: CLI_EXIT.USAGE,
-        message: "Cursor has no plan to connect, only its API key.",
+        message: "Grok Build has no plan to connect, only its API key.",
       }),
     );
   }).pipe(Effect.provide(CLI)),

@@ -108,12 +108,7 @@ function proseOf(section: string): string {
 }
 
 function pageSource(page: string) {
-  const tools = new Map<string, MemberMcpTool>(
-    MEMBER_MCP_TOOLS.filter((tool) => tool.experiment === undefined).map((tool) => [
-      tool.name,
-      tool,
-    ]),
-  );
+  const tools = new Map<string, MemberMcpTool>(MEMBER_MCP_TOOLS.map((tool) => [tool.name, tool]));
 
   const seen = new Set<string>();
   const problems: string[] = [];

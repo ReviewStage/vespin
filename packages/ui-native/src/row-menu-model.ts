@@ -257,6 +257,10 @@ export function choiceLook(choice: MenuLead): ChoiceLook | undefined {
   return choice.symbol === undefined ? undefined : { kind: MENU_ICON.GLYPH, glyph: choice.symbol };
 }
 
+export function pickedLook(look: ChoiceLook): ChoiceLook {
+  return look.kind === MENU_ICON.MARK ? { ...look, sized: true } : look;
+}
+
 type ChoicePress = Pick<MenuChoice, "on" | "onPress" | "id" | "detail" | "heard">;
 
 export function statusChoice(status: TaskStatus, press: ChoicePress): MenuChoice {
@@ -277,18 +281,6 @@ export function personChoice(
   press: ChoicePress,
 ): MenuChoice {
   return { label: name, mark: { kind: CHOICE_MARK.PERSON, photo }, ...press };
-}
-
-export function taskChoice(
-  name: string,
-  status: TaskStatus | undefined,
-  press: ChoicePress,
-): MenuChoice {
-  return {
-    label: name,
-    mark: { kind: CHOICE_MARK.STATUS, status: status ?? TASK_STATUS.TODO },
-    ...press,
-  };
 }
 
 export function repositoryChoice(

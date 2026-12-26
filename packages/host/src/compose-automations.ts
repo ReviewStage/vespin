@@ -65,7 +65,7 @@ import { followAutomationRead, historyAtEdges } from "./automation-follow.js";
 import type { AccountComposer } from "./compose-account.js";
 import type { Composer } from "./composer.js";
 import { type AUTOMATION_ACTS, AUTOMATION_FOLLOWS } from "./contract/index.js";
-import { type HeldKeeping, type HeldKeptStore, keptHeld } from "./held-kept.js";
+import { type HeldKeeping, type HeldKeptStore, keptAsIs } from "./held-kept.js";
 import { type HostActTable, liveTold } from "./host-acts.js";
 import type { HostKernel } from "./host-kernel.js";
 import {
@@ -117,13 +117,10 @@ type RunsWindow = LogWindow<AutomationRunSummary, string>;
 
 type WorkspaceRunsWindow = LogWindow<AutomationWorkspaceRun, string>;
 
-interface Held {
-  readonly slices: ByKind<HeldSlice<string>>;
+interface RunState {
   readonly windows: Map<string, RunsWindow>;
   readonly paged: Set<string>;
-  readonly runRows: HeldRows<string, readonly AutomationRunSummary[]>;
   readonly workspaceWindows: Map<string, WorkspaceRunsWindow>;
-  readonly workspaceRunRows: HeldRows<string, readonly AutomationWorkspaceRun[]>;
   readonly workspaceResets: Map<string, number>;
   readonly refusedHere: Set<string>;
   readonly waits: Waits;
@@ -132,6 +129,12 @@ interface Held {
   readonly runsLive: Map<string, ReadonlySet<string>>;
   readonly workspaceLive: Map<string, ReadonlySet<string>>;
   readonly workspaceSeenLive: Map<string, ReadonlySet<string>>;
+}
+
+interface Held extends RunState {
+  readonly slices: ByKind<HeldSlice<string>>;
+  readonly runRows: HeldRows<string, readonly AutomationRunSummary[]>;
+  readonly workspaceRunRows: HeldRows<string, readonly AutomationWorkspaceRun[]>;
 }
 
 interface AutomationFollows {
@@ -158,14 +161,12 @@ const KEPT_RUN_HISTORIES = 20;
 function keptRuns(
   store: HeldKeptStore | undefined,
 ): HeldKeeping<string, readonly AutomationRunSummary[]> {
-  return keptHeld(store, {
+  return keptAsIs(store, {
     read: "automationRuns",
     version: 1,
     entries: KEPT_RUN_HISTORIES,
     keyOf: (automationId: string) => automationId,
     schema: Schema.Array(automationRunSummarySchema),
-    keptOf: (runs: readonly AutomationRunSummary[]) => runs,
-    rowsOf: (runs): readonly AutomationRunSummary[] => runs,
   });
 }
 
@@ -193,14 +194,12 @@ function keptWorkspaceRuns(
   store: HeldKeptStore | undefined,
   refusedHere: ReadonlySet<string>,
 ): HeldKeeping<string, readonly AutomationWorkspaceRun[]> {
-  const kept = keptHeld(store, {
+  const kept = keptAsIs(store, {
     read: "automationWorkspaceRuns",
     version: 1,
     entries: KEPT_RUN_HISTORIES,
     keyOf: (workspaceId: string) => workspaceId,
     schema: Schema.Array(automationWorkspaceRunSchema),
-    keptOf: (runs: readonly AutomationWorkspaceRun[]) => runs,
-    rowsOf: (runs): readonly AutomationWorkspaceRun[] => runs,
   });
 
   if ("ephemeral" in kept) return kept;
@@ -376,57 +375,35 @@ function handing(standing: Map<string, TxWait>, id: string) {
 function automationFollows(
   dependencies: AutomationsDependencies,
   asked: Asked,
-  waits: Waits,
-  lists: Held["lists"],
-  refusedHere: Set<string>,
-  {
-    windows,
-    paged,
-    runsOut,
-    runsLive,
-    workspaceWindows,
-    workspaceResets,
-    workspaceLive,
-    workspaceSeenLive,
-  }: Pick<
-    Held,
-    | "windows"
-    | "paged"
-    | "runsOut"
-    | "runsLive"
-    | "workspaceWindows"
-    | "workspaceResets"
-    | "workspaceLive"
-    | "workspaceSeenLive"
-  >,
+  state: RunState,
 ): AutomationFollows {
   const { kernel, client } = dependencies;
   const workspaceRunsHeld = new Map<string, HeldAnswers<readonly AutomationWorkspaceRun[]>>();
   const workspaceListed = new Map<string, ReadonlySet<string>>();
 
   const pagedAgain = (workspaceId: string) => {
-    const window = workspaceWindows.get(workspaceId);
+    const window = state.workspaceWindows.get(workspaceId);
     const answers = workspaceRunsHeld.get(workspaceId);
-    const live = workspaceLive.get(workspaceId);
+    const live = state.workspaceLive.get(workspaceId);
 
     if (window === undefined || answers === undefined || live === undefined) return;
     const standing = livePageWindow(window, live);
-    workspaceResets.set(workspaceId, (workspaceResets.get(workspaceId) ?? 0) + 1);
-    workspaceWindows.set(workspaceId, standing);
+    state.workspaceResets.set(workspaceId, (state.workspaceResets.get(workspaceId) ?? 0) + 1);
+    state.workspaceWindows.set(workspaceId, standing);
     answers.answered(
-      handedOnAcross(standing.rows.toReversed(), workspaceSeenLive.get(workspaceId)),
+      handedOnAcross(standing.rows.toReversed(), state.workspaceSeenLive.get(workspaceId)),
     );
   };
 
   const readsOtherwise = (workspaceId: string, rows: AutomationsLiveRows) => {
     const was = workspaceListed.get(workspaceId);
     workspaceListed.set(workspaceId, new Set(rows.automations.map((each) => each.id)));
-    const window = workspaceWindows.get(workspaceId);
-    const live = workspaceLive.get(workspaceId);
+    const window = state.workspaceWindows.get(workspaceId);
+    const live = state.workspaceLive.get(workspaceId);
 
     if (window === undefined || live === undefined) return false;
 
-    if (holdsUnread(window, lists.get(workspaceId), live)) return true;
+    if (holdsUnread(window, state.lists.get(workspaceId), live)) return true;
     const oldestLive = window.rows.find((run) => live.has(run.id));
 
     return (
@@ -444,7 +421,7 @@ function automationFollows(
   return {
     [AUTOMATION_FOLLOW.WORKSPACE]: (workspaceId, answers) => {
       const userId = dependencies.accountId();
-      const wait = handing(waits[AUTOMATION_FOLLOW.WORKSPACE], workspaceId);
+      const wait = handing(state.waits[AUTOMATION_FOLLOW.WORKSPACE], workspaceId);
 
       return Effect.scoped(
         Effect.gen(function* () {
@@ -456,11 +433,11 @@ function automationFollows(
             txWait: wait.handed,
           });
 
-          lists.set(workspaceId, list);
+          state.lists.set(workspaceId, list);
           yield* Effect.addFinalizer(() =>
             Effect.sync(() => {
-              if (lists.get(workspaceId) === list) {
-                lists.delete(workspaceId);
+              if (state.lists.get(workspaceId) === list) {
+                state.lists.delete(workspaceId);
                 workspaceListed.delete(workspaceId);
               }
             }),
@@ -489,27 +466,27 @@ function automationFollows(
     },
     [AUTOMATION_FOLLOW.RUNS]: (automationId, answers) => {
       const userId = dependencies.accountId();
-      const wait = handing(waits[AUTOMATION_FOLLOW.RUNS], automationId);
+      const wait = handing(state.waits[AUTOMATION_FOLLOW.RUNS], automationId);
 
       const draw = (runs: readonly AutomationRunSummary[]) => {
         const page = runsPage(runs);
-        runsLive.set(automationId, liveThrough(runsLive.get(automationId), runs));
+        state.runsLive.set(automationId, liveThrough(state.runsLive.get(automationId), runs));
 
-        if (!paged.has(automationId)) {
-          windows.set(automationId, withNewestPage(undefined, page, NEWEST_RUNS));
-          const out = runsOut.get(automationId);
+        if (!state.paged.has(automationId)) {
+          state.windows.set(automationId, withNewestPage(undefined, page, NEWEST_RUNS));
+          const out = state.runsOut.get(automationId);
 
           return out === undefined
             ? answers.answered(runs)
             : answers.answered(withRunsOut(runs, out), () => runs);
         }
 
-        const joined = withNewestPage(windows.get(automationId), page, NEWEST_RUNS);
-        windows.set(automationId, joined);
+        const joined = withNewestPage(state.windows.get(automationId), page, NEWEST_RUNS);
+        state.windows.set(automationId, joined);
         answers.answered(
           withRunsOut(
-            handedOnAcross(joined.rows.toReversed(), runsLive.get(automationId)),
-            runsOut.get(automationId),
+            handedOnAcross(joined.rows.toReversed(), state.runsLive.get(automationId)),
+            state.runsOut.get(automationId),
           ),
           () => runs,
         );
@@ -520,9 +497,9 @@ function automationFollows(
           Effect.andThen(
             Effect.addFinalizer(() =>
               Effect.sync(() => {
-                windows.delete(automationId);
-                paged.delete(automationId);
-                runsLive.delete(automationId);
+                state.windows.delete(automationId);
+                state.paged.delete(automationId);
+                state.runsLive.delete(automationId);
               }),
             ),
             historyAtEdges(automationRunsOfLiveRows, automationRunsGraceEdge, draw),
@@ -540,12 +517,12 @@ function automationFollows(
               take,
               unanswered: answers.unanswered,
               gone: () => {
-                refusedHere.add(automationId);
-                windows.delete(automationId);
+                state.refusedHere.add(automationId);
+                state.windows.delete(automationId);
 
                 for (const [workspaceId, held] of workspaceRunsHeld) {
                   if (held.rows()?.some((run) => run.automation.id === automationId) === true) {
-                    workspaceWindows.delete(workspaceId);
+                    state.workspaceWindows.delete(workspaceId);
                     held.refused(AUTOMATION_GONE);
                   }
                 }
@@ -559,30 +536,31 @@ function automationFollows(
     },
     [AUTOMATION_FOLLOW.WORKSPACE_RUNS]: (workspaceId, answers) => {
       const userId = dependencies.accountId();
-      const wait = handing(waits[AUTOMATION_FOLLOW.WORKSPACE_RUNS], workspaceId);
+      const wait = handing(state.waits[AUTOMATION_FOLLOW.WORKSPACE_RUNS], workspaceId);
 
       const draw = (runs: readonly AutomationWorkspaceRun[]) => {
-        if (runs.some((run) => refusedHere.has(run.automation.id)))
+        if (runs.some((run) => state.refusedHere.has(run.automation.id)))
           return answers.refused(AUTOMATION_GONE);
 
         const drawn = answers.rows();
 
         const stood =
-          workspaceWindows.get(workspaceId) ??
+          state.workspaceWindows.get(workspaceId) ??
           (drawn === undefined ? undefined : workspaceRunsWindow(drawn));
 
         const live = new Set(runs.map((run) => run.id));
         const joined = withNewestPage(stood, workspaceRunsPage(runs), NEWEST_WORKSPACE_RUNS);
 
-        const unread = holdsUnread(joined, lists.get(workspaceId), live);
+        const unread = holdsUnread(joined, state.lists.get(workspaceId), live);
         const window = unread ? livePageWindow(joined, live) : joined;
 
-        if (unread) workspaceResets.set(workspaceId, (workspaceResets.get(workspaceId) ?? 0) + 1);
+        if (unread)
+          state.workspaceResets.set(workspaceId, (state.workspaceResets.get(workspaceId) ?? 0) + 1);
 
-        const everLive = liveThrough(workspaceSeenLive.get(workspaceId), runs);
-        workspaceLive.set(workspaceId, live);
-        workspaceSeenLive.set(workspaceId, everLive);
-        workspaceWindows.set(workspaceId, window);
+        const everLive = liveThrough(state.workspaceSeenLive.get(workspaceId), runs);
+        state.workspaceLive.set(workspaceId, live);
+        state.workspaceSeenLive.set(workspaceId, everLive);
+        state.workspaceWindows.set(workspaceId, window);
         answers.answered(handedOnAcross(window.rows.toReversed(), everLive));
       };
 
@@ -597,9 +575,9 @@ function automationFollows(
                     workspaceRunsHeld.delete(workspaceId);
                   }
 
-                  workspaceWindows.delete(workspaceId);
-                  workspaceLive.delete(workspaceId);
-                  workspaceSeenLive.delete(workspaceId);
+                  state.workspaceWindows.delete(workspaceId);
+                  state.workspaceLive.delete(workspaceId);
+                  state.workspaceSeenLive.delete(workspaceId);
                 }),
             ),
             historyAtEdges(
@@ -621,7 +599,7 @@ function automationFollows(
               take,
               unanswered: answers.unanswered,
               gone: () => {
-                workspaceWindows.delete(workspaceId);
+                state.workspaceWindows.delete(workspaceId);
                 answers.refused(AUTOMATION_GONE);
               },
               onTxWait: wait.onTxWait,
@@ -641,33 +619,25 @@ export function composeAutomations(
     const gate = gateOf(dependencies);
     const asked = askedOf(dependencies, http);
 
-    const waits: Waits = {
-      [AUTOMATION_FOLLOW.WORKSPACE]: new Map(),
-      [AUTOMATION_FOLLOW.RUNS]: new Map(),
-      [AUTOMATION_FOLLOW.WORKSPACE_RUNS]: new Map(),
+    const state: RunState = {
+      windows: new Map(),
+      paged: new Set(),
+      workspaceWindows: new Map(),
+      workspaceResets: new Map(),
+      refusedHere: new Set(),
+      waits: {
+        [AUTOMATION_FOLLOW.WORKSPACE]: new Map(),
+        [AUTOMATION_FOLLOW.RUNS]: new Map(),
+        [AUTOMATION_FOLLOW.WORKSPACE_RUNS]: new Map(),
+      },
+      lists: new Map(),
+      runsOut: new Map(),
+      runsLive: new Map(),
+      workspaceLive: new Map(),
+      workspaceSeenLive: new Map(),
     };
 
-    const lists: Held["lists"] = new Map();
-    const refusedHere = new Set<string>();
-    const windows: Held["windows"] = new Map();
-    const paged: Held["paged"] = new Set();
-    const runsOut: Held["runsOut"] = new Map();
-    const runsLive: Held["runsLive"] = new Map();
-    const workspaceWindows: Held["workspaceWindows"] = new Map();
-    const workspaceResets: Held["workspaceResets"] = new Map();
-    const workspaceLive: Held["workspaceLive"] = new Map();
-    const workspaceSeenLive: Held["workspaceSeenLive"] = new Map();
-
-    const follows = automationFollows(dependencies, asked, waits, lists, refusedHere, {
-      windows,
-      paged,
-      runsOut,
-      runsLive,
-      workspaceWindows,
-      workspaceResets,
-      workspaceLive,
-      workspaceSeenLive,
-    });
+    const follows = automationFollows(dependencies, asked, state);
 
     const follow = AUTOMATION_FOLLOWS.AUTOMATIONS_FOLLOW;
 
@@ -697,27 +667,15 @@ export function composeAutomations(
         gate,
         follow: follows[AUTOMATION_FOLLOW.WORKSPACE_RUNS],
         tell: liveTold(kernel.emit, follow, LIVE_READ.AUTOMATION_WORKSPACE_RUNS),
-        kept: keptWorkspaceRuns(dependencies.held, refusedHere),
+        kept: keptWorkspaceRuns(dependencies.held, state.refusedHere),
       }),
     });
 
-    const slices: Held["slices"] = sliced;
-
     return composed(dependencies, gate, asked, {
-      slices,
+      ...state,
+      slices: sliced,
       runRows: sliced[AUTOMATION_FOLLOW.RUNS],
-      windows,
-      paged,
-      workspaceWindows,
       workspaceRunRows: sliced[AUTOMATION_FOLLOW.WORKSPACE_RUNS],
-      workspaceResets,
-      waits,
-      lists,
-      refusedHere,
-      runsOut,
-      runsLive,
-      workspaceLive,
-      workspaceSeenLive,
     });
   });
 }
@@ -726,22 +684,7 @@ function composed(
   dependencies: AutomationsDependencies,
   gate: () => boolean,
   asked: Asked,
-  {
-    slices,
-    runRows,
-    windows,
-    paged,
-    workspaceWindows,
-    workspaceRunRows,
-    workspaceResets,
-    waits,
-    lists,
-    refusedHere,
-    runsOut,
-    runsLive,
-    workspaceLive,
-    workspaceSeenLive,
-  }: Held,
+  state: Held,
 ): AutomationsComposer {
   const { kernel, client } = dependencies;
 
@@ -749,10 +692,10 @@ function composed(
     automationId,
   }: AutomationRunsOlderParams): Effect.Effect<AutomationRunsOlderView> =>
     Effect.gen(function* () {
-      const drawn = runRows.rowsOf(automationId);
+      const drawn = state.runRows.rowsOf(automationId);
 
       const held =
-        windows.get(automationId) ??
+        state.windows.get(automationId) ??
         (drawn === undefined ? undefined : withNewestPage(undefined, runsPage(drawn), NEWEST_RUNS));
 
       if (held?.before === undefined) return NO_OLDER_RUNS;
@@ -760,16 +703,19 @@ function composed(
       const answer = yield* asked(client.runs({ automationId, before }));
 
       if ("failure" in answer) return answer;
-      const standing = windows.get(automationId) ?? held;
+      const standing = state.windows.get(automationId) ?? held;
       const laid = withOlderPage(standing, before, runsPage(answer.runs));
 
-      if (laid === undefined || runRows.rowsOf(automationId) === undefined) {
+      if (laid === undefined || state.runRows.rowsOf(automationId) === undefined) {
         return { more: standing.before !== undefined };
       }
 
-      windows.set(automationId, laid);
-      paged.add(automationId);
-      runRows.lay(automationId, handedOnAcross(laid.rows.toReversed(), runsLive.get(automationId)));
+      state.windows.set(automationId, laid);
+      state.paged.add(automationId);
+      state.runRows.lay(
+        automationId,
+        handedOnAcross(laid.rows.toReversed(), state.runsLive.get(automationId)),
+      );
 
       return { more: laid.before !== undefined };
     });
@@ -778,23 +724,23 @@ function composed(
     workspaceId,
   }: AutomationWorkspaceRunsOlderParams): Effect.Effect<AutomationWorkspaceRunsOlderView> =>
     Effect.gen(function* () {
-      const drawn = workspaceRunRows.rowsOf(workspaceId);
+      const drawn = state.workspaceRunRows.rowsOf(workspaceId);
 
       const held =
-        workspaceWindows.get(workspaceId) ??
+        state.workspaceWindows.get(workspaceId) ??
         (drawn === undefined ? undefined : workspaceRunsWindow(drawn));
 
       if (held?.before === undefined) return NO_OLDER_RUNS;
       const before = held.before;
-      const resets = workspaceResets.get(workspaceId);
+      const resets = state.workspaceResets.get(workspaceId);
       const answer = yield* asked(client.workspaceRuns({ workspaceId, before }));
 
       if ("failure" in answer) return answer;
-      const standing = workspaceWindows.get(workspaceId) ?? held;
-      const list = lists.get(workspaceId);
+      const standing = state.workspaceWindows.get(workspaceId) ?? held;
+      const list = state.lists.get(workspaceId);
 
       if (
-        workspaceResets.get(workspaceId) !== resets ||
+        state.workspaceResets.get(workspaceId) !== resets ||
         (list?.served() === true && answer.runs.some((run) => !list.holds(run.automation.id)))
       ) {
         return { more: true };
@@ -804,20 +750,23 @@ function composed(
 
       const placed =
         laid !== undefined &&
-        workspaceRunRows.paged(workspaceId, (rows) =>
+        state.workspaceRunRows.paged(workspaceId, (rows) =>
           rows === undefined
             ? undefined
-            : handedOnAcross(laidUnder(rows, answer.runs), workspaceSeenLive.get(workspaceId)),
+            : handedOnAcross(
+                laidUnder(rows, answer.runs),
+                state.workspaceSeenLive.get(workspaceId),
+              ),
         );
 
       if (laid === undefined || !placed) return { more: standing.before !== undefined };
-      workspaceWindows.set(workspaceId, laid);
+      state.workspaceWindows.set(workspaceId, laid);
 
       return { more: laid.before !== undefined };
     });
 
   const listShowing = (automationId: string) => {
-    for (const [workspaceId, list] of lists) {
+    for (const [workspaceId, list] of state.lists) {
       if (list.holds(automationId)) return { workspaceId, list };
     }
 
@@ -842,9 +791,11 @@ function composed(
     const listed = workspaceId ?? listShowing(automationId)?.workspaceId;
 
     return [
-      listed === undefined ? undefined : waits[AUTOMATION_FOLLOW.WORKSPACE].get(listed),
-      ran ? waits[AUTOMATION_FOLLOW.RUNS].get(automationId) : undefined,
-      ran && listed !== undefined ? waits[AUTOMATION_FOLLOW.WORKSPACE_RUNS].get(listed) : undefined,
+      listed === undefined ? undefined : state.waits[AUTOMATION_FOLLOW.WORKSPACE].get(listed),
+      ran ? state.waits[AUTOMATION_FOLLOW.RUNS].get(automationId) : undefined,
+      ran && listed !== undefined
+        ? state.waits[AUTOMATION_FOLLOW.WORKSPACE_RUNS].get(listed)
+        : undefined,
     ];
   };
 
@@ -935,12 +886,12 @@ function composed(
   };
 
   const relaidRuns = (automationId: string, dropping: ReadonlySet<string>) => {
-    const drawn = runRows.rowsOf(automationId);
+    const drawn = state.runRows.rowsOf(automationId);
 
     if (drawn === undefined) return;
-    const out = runsOut.get(automationId);
+    const out = state.runsOut.get(automationId);
     const kept = drawn.filter((run) => !dropping.has(run.id));
-    runRows.lay(automationId, withRunsOut(kept, out));
+    state.runRows.lay(automationId, withRunsOut(kept, out));
   };
 
   const standRun = (
@@ -949,13 +900,13 @@ function composed(
     run: AppAutomationRun | undefined,
     dropping: ReadonlySet<string>,
   ) => {
-    const out = runsOut.get(automationId) ?? new Map<string, AppAutomationRun>();
+    const out = state.runsOut.get(automationId) ?? new Map<string, AppAutomationRun>();
 
     if (run === undefined) out.delete(key);
     else out.set(key, run);
 
-    if (out.size === 0) runsOut.delete(automationId);
-    else runsOut.set(automationId, out);
+    if (out.size === 0) state.runsOut.delete(automationId);
+    else state.runsOut.set(automationId, out);
     relaidRuns(automationId, dropping);
   };
 
@@ -1025,29 +976,29 @@ function composed(
     AUTOMATIONS_RUNS_DAILY: (params) => asked(client.runsDaily(params)),
     AUTOMATIONS_WORKSPACE_RUNS_OLDER: olderWorkspaceRuns,
     AUTOMATIONS_FOLLOW: {
-      hold: ({ kind, id }) => slices[kind].hold(id),
-      retry: ({ kind, id }) => slices[kind].retry(id),
+      hold: ({ kind, id }) => state.slices[kind].hold(id),
+      retry: ({ kind, id }) => state.slices[kind].retry(id),
     },
   };
 
   const kinds = Object.values(AUTOMATION_FOLLOW);
 
   const reset = Effect.andThen(
-    Effect.forEach(kinds, (kind) => slices[kind].end, { discard: true }),
+    Effect.forEach(kinds, (kind) => state.slices[kind].end, { discard: true }),
     Effect.sync(() => {
-      refusedHere.clear();
-      windows.clear();
-      paged.clear();
-      runsOut.clear();
-      runsLive.clear();
-      workspaceWindows.clear();
-      workspaceResets.clear();
-      workspaceLive.clear();
-      workspaceSeenLive.clear();
+      state.refusedHere.clear();
+      state.windows.clear();
+      state.paged.clear();
+      state.runsOut.clear();
+      state.runsLive.clear();
+      state.workspaceWindows.clear();
+      state.workspaceResets.clear();
+      state.workspaceLive.clear();
+      state.workspaceSeenLive.clear();
     }),
   );
 
-  const open = Effect.forEach(kinds, (kind) => slices[kind].open, { discard: true });
+  const open = Effect.forEach(kinds, (kind) => state.slices[kind].open, { discard: true });
 
   return { methods: {}, acts, lifetime: Effect.void, open, reset };
 }

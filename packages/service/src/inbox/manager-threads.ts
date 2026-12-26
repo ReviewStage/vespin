@@ -77,7 +77,7 @@ const PINNED_MESSAGE_TABLE = alias(inboxMessage, "pinned_message");
 
 const PINNED_MESSAGE = chatColumnsOf(PINNED_MESSAGE_TABLE);
 
-const READ_THROUGH = outerJoined(threadRead.readThrough);
+export const THREAD_READ_THROUGH = outerJoined(threadRead.readThrough);
 
 function askKeyedBy(messageId: SQLWrapper, also?: SQL): SQL {
   return exists(
@@ -112,7 +112,7 @@ function mentionOf(userId: string): string {
 
 function repliesOf(userId: string) {
   const mention = mentionOf(userId);
-  const past = sql`coalesce(${READ_THROUGH}, '-infinity'::timestamptz)`;
+  const past = sql`coalesce(${THREAD_READ_THROUGH}, '-infinity'::timestamptz)`;
   const fromOthers = sql`${THREAD_REPLY.createdAt} > ${past} and ${THREAD_REPLY.authorUserId} is distinct from ${userId} and not ${askKeyedBy(THREAD_REPLY.id, CLOSED_BY_AGENT)}`;
   const mentioned = sql`strpos(${THREAD_REPLY.text}, ${mention}) > 0`;
 
@@ -174,11 +174,6 @@ const OF_THREAD: ThreadMessages = (message) =>
 export function threadReminderFor(userId: string): ReminderColumns {
   return laterReminderOf(userId, OF_THREAD);
 }
-
-export const THREAD_COLUMNS = {
-  root: THREAD_ROOT,
-  readThrough: READ_THROUGH,
-} as const;
 
 export interface ThreadsNarrowed {
   readonly workspaceId?: string | undefined;

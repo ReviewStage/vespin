@@ -1,9 +1,18 @@
-import { formatCompact } from "@repo/features/number-format";
-import { andListParts } from "@repo/features/words";
 import { type ComponentPropsWithRef, Fragment, type ReactNode, useState } from "react";
+import { compactText } from "../../number-text.js";
 import { HoverCard, HoverCardHead } from "../hover-card/hover-card.js";
 import { RollingNumber } from "../rolling-number/rolling-number.js";
 import { Tooltip } from "../tooltip/hint.js";
+
+const AND = new Intl.ListFormat("en-US", { style: "long", type: "conjunction" });
+
+type ListPart = { readonly item: number } | { readonly words: string };
+
+function listParts(count: number): readonly ListPart[] {
+  return AND.formatToParts(Array.from({ length: count }, (_, at) => String(at))).map((part) =>
+    part.type === "element" ? { item: Number(part.value) } : { words: part.value },
+  );
+}
 
 const REACTIONS_WORDS = "Reactions";
 
@@ -27,7 +36,7 @@ export interface ReactionChipProps {
 function ReactorWords({ reactors }: { reactors: readonly ReactNode[] }): React.JSX.Element {
   return (
     <>
-      {andListParts(reactors.length).map((part, at) => (
+      {listParts(reactors.length).map((part, at) => (
         <Fragment key={at}>{"words" in part ? part.words : reactors[part.item]}</Fragment>
       ))}
     </>
@@ -58,7 +67,7 @@ const COMPACT_FROM = 1000;
 function Count({ value }: { value: number }): React.JSX.Element {
   return (
     <span className="tabular-nums" aria-hidden="true">
-      {value < COMPACT_FROM ? <RollingNumber value={value} /> : formatCompact(value)}
+      {value < COMPACT_FROM ? <RollingNumber value={value} countsIn={false} /> : compactText(value)}
     </span>
   );
 }

@@ -10,6 +10,7 @@ import {
   type ManagerChatAttachment,
   type ManagerChatAuthor,
   type ManagerChatIntent,
+  type SlackUnsent,
 } from "@repo/features/manager-chat-live";
 import { sql } from "drizzle-orm";
 import {
@@ -80,6 +81,7 @@ export const inboxMessage = pgTable(
     editedAt: timestamptz("edited_at"),
     growing: boolean("growing").notNull().default(false),
     suggestion: text("suggestion"),
+    slackUnsent: text("slack_unsent").$type<SlackUnsent>(),
   },
   (table) => [
     index("inbox_message_item_created").on(table.itemId, table.createdAt),

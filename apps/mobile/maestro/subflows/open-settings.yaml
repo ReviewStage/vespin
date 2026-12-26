@@ -1,0 +1,12 @@
+appId: dev.vespin.ios
+---
+- launchApp:
+    clearState: true
+    arguments:
+      fixture: inbox
+- extendedWaitUntil:
+    visible: "Chief of Staff|Weekly digest email"
+    timeout: 30000
+- runFlow: switcher.yaml
+- runFlow: account-settings.yaml
+- waitForAnimationToEnd

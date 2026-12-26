@@ -1,38 +1,17 @@
 // @vitest-environment jsdom
 
 import { MOTION_DELAY_MS } from "@repo/brand";
-import { APP_COMMAND } from "@repo/settings/shortcuts";
 import { act, createElement } from "react";
-import { createRoot, type Root } from "react-dom/client";
-import { afterEach, beforeAll, expect, test, vi } from "vitest";
+import { afterEach, expect, test, vi } from "vitest";
 import { REPLAY_PRIVATE } from "../../session-replay-marks.js";
+import { mount } from "../../testing/mount.js";
 import { IconButton } from "../button/button.js";
 import { Tooltip } from "./hint.js";
-
-declare global {
-  var IS_REACT_ACT_ENVIRONMENT: boolean | undefined;
-}
-
-const roots: Root[] = [];
-
-beforeAll(() => {
-  globalThis.IS_REACT_ACT_ENVIRONMENT = true;
-});
 
 afterEach(() => {
   vi.useRealTimers();
   delete document.documentElement.dataset.keyboard;
-
-  for (const root of roots.splice(0)) act(() => root.unmount());
-  document.body.replaceChildren();
 });
-
-function mount(element: React.ReactElement): void {
-  const container = document.body.appendChild(document.createElement("div"));
-  const root = createRoot(container);
-  roots.push(root);
-  act(() => root.render(element));
-}
 
 function onlyButton(): HTMLElement {
   const found = document.querySelector<HTMLElement>("button");
@@ -61,7 +40,7 @@ test("a hint of fixed product copy shows its words and shortcut in a replay", ()
   mount(
     createElement(Tooltip, {
       label: "New task",
-      command: APP_COMMAND.NEW_TASK,
+      keys: { glyphs: ["⌘", "N"], worded: false, aria: "Meta+N", matches: () => false },
       fixedCopy: true,
       children: createElement(IconButton, { icon: null, label: "New task" }),
     }),

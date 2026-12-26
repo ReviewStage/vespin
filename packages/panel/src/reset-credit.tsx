@@ -1,4 +1,3 @@
-import { signedInAccountId } from "@repo/credentials/snapshot";
 import {
   RESET_CREDIT_OUTCOME,
   type SubscriptionKeySummary,
@@ -10,7 +9,6 @@ import {
   RESET_CREDIT_WORDS,
   resetCreditPressWords,
   resetCreditQuestionBody,
-  usageLimitPauseStanding,
 } from "@repo/features/usage-limit-words";
 import { countWords } from "@repo/features/words";
 import { ACT_KIND } from "@repo/host/acts";
@@ -23,21 +21,16 @@ import {
   HoverCardNote,
   HoverCardRow,
   HoverCardRule,
-  UsageLimitNotice,
   useConfirmDialog,
   useMinute,
 } from "@repo/ui";
 import { ACTION_RESULT_STATUS, type ActionResult } from "@repo/wire";
-import type { UsageLimitNotice as Notice } from "@repo/wire/ui-messages";
-import { useMutation, useQuery } from "@tanstack/react-query";
-import { createContext, type ReactNode, useContext, useRef, useState } from "react";
+import { useMutation } from "@tanstack/react-query";
+import { type ReactNode, useRef, useState } from "react";
 import { usePreferencesWorkspace } from "./account-choices.js";
 import { askAct } from "./act.js";
 import { ANSWER_ACCEPTED, refusedWith, useConfirmAct } from "./confirm-act.js";
 import { confirmFailure } from "./failure-report.js";
-import { providerKeysQuery } from "./live-reads.js";
-import { TranscriptAgent } from "./tasks/transcript-agent.js";
-import { selectAccount, useAppStateSlice } from "./use-app-state.js";
 
 const WORDS = {
   ...RESET_CREDIT_WORDS,
@@ -156,43 +149,4 @@ export function useResetCreditOffer(
       </ConfirmDialog>
     ),
   };
-}
-
-function useOwnPlan(planId: string | undefined): SubscriptionKeySummary | undefined {
-  const accountId = signedInAccountId(useAppStateSlice(selectAccount));
-  const keys = useQuery(providerKeysQuery(accountId, usePreferencesWorkspace())).data;
-
-  return planId === undefined ? undefined : keys?.subscriptions?.find((one) => one.id === planId);
-}
-
-const TranscriptPlan = createContext<string | undefined>(undefined);
-
-export function TranscriptAgentOn({
-  agentId,
-  planId,
-  children,
-}: {
-  agentId: string | undefined;
-  planId: string | undefined;
-  children: ReactNode;
-}): React.JSX.Element {
-  return (
-    <TranscriptAgent value={agentId}>
-      <TranscriptPlan value={planId}>{children}</TranscriptPlan>
-    </TranscriptAgent>
-  );
-}
-
-export function TranscriptUsageLimitNotice({ notice }: { notice: Notice }): React.JSX.Element {
-  const plan = useOwnPlan(useContext(TranscriptPlan));
-  const now = useMinute();
-
-  const offer = useResetCreditOffer(usageLimitPauseStanding(notice, now) ? plan : undefined);
-
-  return (
-    <>
-      <UsageLimitNotice notice={notice} reset={offer} />
-      {offer?.dialog}
-    </>
-  );
 }

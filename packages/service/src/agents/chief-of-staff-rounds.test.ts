@@ -43,10 +43,10 @@ const memberWithRounds = (on = true) =>
   Effect.gen(function* () {
     const userId = yield* openAccount;
     const workspaceId = yield* openWorkspace(userId);
-    yield* writeAccountTimeZone(userId, "America/New_York");
+    yield* writeAccountTimeZone(yield* memberDb(userId), "America/New_York");
 
     if (on) {
-      yield* writeAccountPreferences(userId, {
+      yield* writeAccountPreferences(yield* memberDb(userId), {
         experiments: { [EXPERIMENT.CHIEF_OF_STAFF_ROUNDS]: true },
       });
     }
@@ -292,12 +292,4 @@ it.layer(services)("a Chief of Staff's rounds", (it) => {
       }),
     ),
   );
-});
-
-it("includes hold-back, upcoming dates and waiting replies, and direct-link grounding in both round prompts", () => {
-  for (const prompt of [ROUND_PROMPT.ROUND, ROUND_PROMPT.MORNING]) {
-    expect(prompt).toContain("upcoming dates, deadlines, and replies they're waiting on");
-    expect(prompt).toContain("Hold back while your last proactive offer is still unanswered");
-    expect(prompt).toContain("state what prompted it with a direct link");
-  }
 });

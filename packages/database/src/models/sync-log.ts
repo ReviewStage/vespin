@@ -195,21 +195,15 @@ function reachOf(topics: readonly (readonly [string, string])[]) {
 }
 
 function firstOfEach(rows: readonly SyncWindowRow[]): readonly SyncWindowRow[] {
-  const byTable = new Map<string, Map<string, Map<string, SyncWindowRow>>>();
+  const first = new Map<string, SyncWindowRow>();
 
   for (const row of rows) {
-    const ofTable = byTable.get(row.table) ?? new Map<string, Map<string, SyncWindowRow>>();
-    const key = JSON.stringify(row.key);
-    const ofKey = ofTable.get(key) ?? new Map<string, SyncWindowRow>();
-    const topics = JSON.stringify(row.topics);
+    const key = JSON.stringify([row.table, row.key, row.topics]);
 
-    if (!ofKey.has(topics)) ofKey.set(topics, row);
-    byTable.set(row.table, ofTable.set(key, ofKey));
+    if (!first.has(key)) first.set(key, row);
   }
 
-  return [...byTable.values()].flatMap((ofTable) =>
-    [...ofTable.values()].flatMap((ofKey) => [...ofKey.values()]),
-  );
+  return [...first.values()];
 }
 
 export function syncWindowOf(

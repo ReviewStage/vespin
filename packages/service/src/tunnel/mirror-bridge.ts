@@ -12,8 +12,17 @@ export type MirrorBridgeStep = (typeof MIRROR_BRIDGE_STEP)[keyof typeof MIRROR_B
 const SETTLE = { QUIET_MS: 200, LONGEST_MS: 1000 } as const;
 
 export const MIRROR_SESSION_SOURCE = `
-const mirrorSession = (root, say, stop) => {
 const { execFileSync } = require("node:child_process");
+const gitIn = (root, args) => execFileSync("git", args, {
+  cwd: root, encoding: "utf8", maxBuffer: 1024 * 1024 * 1024, stdio: ["ignore", "pipe", "ignore"],
+});
+const mirrorBase = (root) => {
+  const cloned = gitIn(root, ["config", "--get", "remote.origin.fetch"]).trim().split(":")[1];
+  // Note that a plain clone fetches every branch, so its default branch stands for the one it was cloned at.
+  const from = cloned.includes("*") ? "refs/remotes/origin/HEAD" : cloned;
+  return gitIn(root, ["merge-base", "HEAD", from]).trim();
+};
+const mirrorSession = (root, say, stop, repository) => {
 const { createHash } = require("node:crypto");
 const fs = require("node:fs");
 const path = require("node:path");
@@ -37,24 +46,18 @@ const attempt = (step, act) => {
 };
 const tell = (message) => {
   if (channel === undefined) return;
-  say({ type: "data", channel, data: Buffer.from(JSON.stringify(message)).toString("base64") });
+  const named = repository === undefined ? message : { ...message, repository };
+  say({ type: "data", channel, data: Buffer.from(JSON.stringify(named)).toString("base64") });
 };
-const git = (args) => execFileSync("git", args, {
-  cwd: root, encoding: "utf8", maxBuffer: 1024 * 1024 * 1024, stdio: ["ignore", "pipe", "ignore"],
-});
 const list = () => {
   const found = new Map();
-  for (const name of git(["ls-files", "-co", "--exclude-standard", "-z"]).split("\\0")) {
+  for (const name of gitIn(root, ["ls-files", "-co", "--exclude-standard", "-z"]).split("\\0")) {
     if (name === "") continue;
     let stat;
     try { stat = fs.lstatSync(path.join(root, name)); } catch { continue; }
     if (stat.isFile()) found.set(name, stat);
   }
   return found;
-};
-const base = () => {
-  const cloned = git(["config", "--get", "remote.origin.fetch"]).trim().split(":")[1];
-  return git(["merge-base", "HEAD", cloned]).trim();
 };
 const hashOf = (name) => createHash("${MIRROR_HASH.ALGORITHM}").update(fs.readFileSync(path.join(root, name))).digest("${MIRROR_HASH.ENCODING}");
 const manifest = () => {
@@ -103,7 +106,7 @@ const open = (opened) => {
   channel = opened;
   listing = attempt("${MIRROR_BRIDGE_STEP.LIST}", list);
   attempt("${MIRROR_BRIDGE_STEP.WATCH}", watchFolders);
-  tell({ type: "${MIRROR_FRAME.HEADER}", base: attempt("${MIRROR_BRIDGE_STEP.BASE}", base) });
+  tell({ type: "${MIRROR_FRAME.HEADER}", base: attempt("${MIRROR_BRIDGE_STEP.BASE}", () => mirrorBase(root)) });
   tell(manifest());
 };
 const settle = safe(() => {
@@ -160,5 +163,69 @@ const end = () => {
   watched.clear();
 };
 return { take, end };
+};
+const workspaceSession = (root, say, stop) => {
+  const fs = require("node:fs");
+  const path = require("node:path");
+  const sessions = new Map();
+  const watched = new Set();
+  let opening;
+  let quiet;
+  const foldersIn = (folder) => fs.readdirSync(path.join(root, folder), { withFileTypes: true })
+    .filter((entry) => entry.isDirectory())
+    .map((entry) => entry.name);
+  const watch = (folder) => {
+    if (watched.has(folder)) return;
+    fs.watch(path.join(root, folder), stir).on("error", stop);
+    watched.add(folder);
+  };
+  const look = () => {
+    watch("");
+    for (const owner of foldersIn("").filter((name) => !name.startsWith("."))) {
+      watch(owner);
+      for (const name of foldersIn(owner)) {
+        const repository = owner + "/" + name;
+        const folder = path.join(root, repository);
+        if (sessions.has(repository) || name.endsWith(".copying") || !fs.existsSync(path.join(folder, ".git"))) continue;
+        // Note that a repository with no commit from GitHub waits on its git folder, because it may still be cloning and the Mac has nothing to make its worktree from.
+        try { mirrorBase(folder); } catch { watch(path.join(repository, ".git")); continue; }
+        // Note that a repository git can no longer read has been removed, so it alone leaves, because any other failure is the whole mirror's.
+        const removed = () => {
+          try { mirrorBase(folder); return false; } catch { return true; }
+        };
+        const session = mirrorSession(folder, (frame) => {
+          if (frame.bridge === undefined || !removed()) say(frame);
+        }, () => {
+          if (!removed()) return stop();
+          session.end();
+          if (sessions.get(repository) !== session) return;
+          sessions.delete(repository);
+          watched.delete(path.join(repository, ".git"));
+          stir();
+        }, repository);
+        sessions.set(repository, session);
+        session.take(opening);
+      }
+    }
+  };
+  const safe = (act) => (...args) => {
+    try { return act(...args); } catch { return stop(); }
+  };
+  const stir = () => {
+    clearTimeout(quiet);
+    quiet = setTimeout(safe(look), ${SETTLE.QUIET_MS});
+  };
+  const take = safe((line) => {
+    const frame = JSON.parse(line);
+    if (frame.type === "open") {
+      opening = line;
+      look();
+      const data = Buffer.from(JSON.stringify({ type: "${MIRROR_FRAME.WORKSPACE}" })).toString("base64");
+      say({ type: "data", channel: frame.channel, data });
+    } else if (frame.type === "data") {
+      sessions.get(JSON.parse(Buffer.from(frame.data, "base64").toString("utf8")).repository)?.take(line);
+    }
+  });
+  return { take };
 };
 `;

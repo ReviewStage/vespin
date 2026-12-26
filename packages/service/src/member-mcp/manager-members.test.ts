@@ -1,5 +1,6 @@
 import { expect, it } from "@effect/vitest";
 import type { Client } from "@modelcontextprotocol/client";
+import { memberDb } from "@repo/database/core/scoped-db";
 import { listManagerMembers } from "@repo/database/models/manager-member-store";
 import { parseKeyRing } from "@repo/database/models/provider-key-seal";
 import { MANAGER_MEMBER_ROLE } from "@repo/database/storage-vocabulary";
@@ -160,7 +161,7 @@ it.effect(
           [true, "API_TOKEN"],
           [false, "REGION"],
         ] as const) {
-          yield* saveAgentVariables(ring, owner.userId, manager.id, {
+          yield* saveAgentVariables(ring, yield* memberDb(owner.userId), manager.id, {
             secret,
             variables: [{ name, value: "held-back" }],
           });

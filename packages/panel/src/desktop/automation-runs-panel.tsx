@@ -15,6 +15,7 @@ import { LINK_DESTINATION, type LinkDestination } from "@repo/features/link-gram
 import { FAILURE_SURFACE } from "@repo/features/shown-failure";
 import { TRIGGER_CATALOG } from "@repo/features/trigger-catalog";
 import { loadingWords } from "@repo/features/words";
+import { APP_COMMAND, commandKeys } from "@repo/settings/shortcuts";
 import {
   BackButton,
   EmptyState,
@@ -39,7 +40,6 @@ import {
   TEXT_TONE,
   TEXT_VARIANT,
   Text,
-  Time,
   Tooltip,
   useMinute,
   useNearView,
@@ -58,6 +58,7 @@ import { centerWithin, scrollerOf } from "../scroll-within.js";
 import { defaultUsageRange, UsageRangePicker } from "../settings/usage-range.js";
 import { stateEndMark } from "../state-glyph.js";
 import { useOpenLink } from "../tasks/use-open-link.js";
+import { Time } from "../time.js";
 import { type MenuAction, rowMenu } from "./action-menu.js";
 import { AUTOMATION_ROW_META } from "./automation-list-frame.js";
 import { AutomationRunsChart } from "./automation-runs-chart.js";
@@ -427,7 +428,14 @@ export function AutomationRunsScreen({
     >
       <PhoneHead
         place="automation-runs-page"
-        start={<BackButton label={name} place={name} onBack={onBack} />}
+        start={
+          <BackButton
+            label={name}
+            place={name}
+            onBack={onBack}
+            keys={commandKeys(APP_COMMAND.BACK)}
+          />
+        }
         title={RUNS}
         end={<PhoneFindButton />}
       />

@@ -85,13 +85,6 @@ function ErrorStates(): React.JSX.Element {
           </ErrorState>
         </div>
       </CatalogSection>
-      <CatalogSection id="error-state-remove" title="Try again and Remove">
-        <div className="catalog-frame">
-          <ErrorState failure={CATALOG_FAILURE} onRetry={stay} onRemove={stay}>
-            The picture could not be uploaded.
-          </ErrorState>
-        </div>
-      </CatalogSection>
       <CatalogSection id="error-state-dismiss" title="A remedy and Dismiss">
         <div className="catalog-frame">
           <ErrorState

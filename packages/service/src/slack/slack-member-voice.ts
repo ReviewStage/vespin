@@ -1,3 +1,4 @@
+import { memberDb } from "@repo/database/core/scoped-db";
 import { INTEGRATION_ROW_STATUS } from "@repo/database/integration-vocabulary";
 import {
   heldSlackMemberToken,
@@ -12,14 +13,17 @@ import { readIntegrationConnections } from "../integrations/integration-store.js
 import {
   SLACK_MEMBER_REFUSAL,
   SLACK_REACTION_ERROR,
+  SlackBotFailure,
   type SlackBotService,
+  type SlackFileSender,
   type SlackMemberCalls,
   SlackMemberRefusal,
   type SlackMemberVoice,
+  type SlackShareUnread,
   type SlackWebApi,
 } from "./slack-bot-contract.js";
 import { connectedSlackIdOrSkip } from "./slack-bot-members.js";
-import { contentArgs, postedMessage, type SlackVoice } from "./slack-bot-messages.js";
+import { contentArgs, messageWithUploaded, uploadedFiles } from "./slack-bot-messages.js";
 import { SLACK_METHOD } from "./slack-web-api.js";
 
 const SLACK_REVOKED_CODES: ReadonlySet<string> = new Set([
@@ -40,8 +44,8 @@ const SLACK_REFUSED_CODES: ReadonlySet<string> = new Set([
   "message_not_found",
 ]);
 
-function memberRefusalOf(cause: { readonly code?: string | undefined }): SlackMemberRefusal {
-  const { code } = cause;
+function memberRefusalOf(cause: SlackBotFailure | SlackShareUnread): SlackMemberRefusal {
+  const code = cause instanceof SlackBotFailure ? cause.code : undefined;
 
   if (code === undefined)
     return new SlackMemberRefusal({ reason: SLACK_MEMBER_REFUSAL.UNANSWERED });
@@ -58,18 +62,18 @@ function memberRefusalOf(cause: { readonly code?: string | undefined }): SlackMe
   });
 }
 
-const MEMBER_VOICE: SlackVoice = { customizes: false, ownFace: undefined };
-
 function slackMemberVoiceOver(
   grant: string | undefined,
   slackUserId: string,
   api: SlackWebApi,
+  transfer: SlackFileSender | undefined,
 ): SlackMemberVoice {
   return {
     grant,
     slackUserId,
-    reply: (channel, threadTs, content) =>
-      postedMessage(api, { channel, threadTs }, content, MEMBER_VOICE).pipe(
+    upload: (files) => uploadedFiles(api, transfer, files),
+    reply: (channel, threadTs, content, uploaded) =>
+      messageWithUploaded(api, { channel, threadTs }, content, uploaded, undefined).pipe(
         Effect.mapError(memberRefusalOf),
       ),
     update: (channel, ts, content) =>
@@ -130,6 +134,7 @@ interface BorrowedSignIn {
 
 const borrowedVoice = Effect.fnUntraced(function* (
   borrowed: SlackWebApi,
+  transfer: SlackFileSender | undefined,
   organizationId: string,
   userId: string,
 ) {
@@ -141,7 +146,7 @@ const borrowedVoice = Effect.fnUntraced(function* (
   const { slackUserId, connectSubject } = signIn.value;
   const api: SlackWebApi = (method, args) => borrowed(method, args, connectSubject);
 
-  return Option.some(slackMemberVoiceOver(undefined, slackUserId, api));
+  return Option.some(slackMemberVoiceOver(undefined, slackUserId, api, transfer));
 });
 
 export function voiceBorrowableOf(
@@ -162,21 +167,26 @@ export function voiceBorrowableOf(
 export function memberVoiceOf(
   calls: SlackMemberCalls | undefined,
   borrowed: SlackWebApi | undefined,
+  transfer: SlackFileSender | undefined,
 ): SlackBotService["memberVoice"] {
   return (organizationId, userId) =>
     Effect.gen(function* () {
       if (calls !== undefined) {
-        const held = yield* heldSlackMemberToken(calls.ring, organizationId, userId);
+        const held = yield* heldSlackMemberToken(
+          calls.ring,
+          yield* memberDb(userId),
+          organizationId,
+        );
 
         if (Option.isSome(held)) {
           const { grant, slackUserId, token } = held.value;
 
-          return Option.some(slackMemberVoiceOver(grant, slackUserId, calls.api(token)));
+          return Option.some(slackMemberVoiceOver(grant, slackUserId, calls.api(token), transfer));
         }
       }
 
       if (borrowed === undefined) return Option.none<SlackMemberVoice>();
 
-      return yield* borrowedVoice(borrowed, organizationId, userId);
+      return yield* borrowedVoice(borrowed, transfer, organizationId, userId);
     });
 }

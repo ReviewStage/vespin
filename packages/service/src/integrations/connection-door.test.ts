@@ -10,24 +10,23 @@ import {
   McpError,
 } from "@modelcontextprotocol/sdk/types.js";
 import { Database } from "@repo/database/core/query";
-import { answerApproval, listPendingApprovals } from "@repo/database/models/agent-approvals";
+import { memberDb } from "@repo/database/core/scoped-db";
+import { answerApproval } from "@repo/database/models/agent-approvals";
 import { createAgent, recordAgentRunnerToken } from "@repo/database/models/agent-store";
 import { addCustomMcpServer } from "@repo/database/models/custom-mcp-server-store";
+import { closeToEveryone } from "@repo/database/models/manager-everyone-store";
 import { allowManagerServers } from "@repo/database/models/manager-member-store";
 import { parseKeyRing } from "@repo/database/models/provider-key-seal";
-import { agentTable } from "@repo/database/schemas/agent";
 import { user } from "@repo/database/schemas/auth";
+import { CONVERSATION_RUNTIME, MANAGER_MEMBER_ROLE } from "@repo/database/storage-vocabulary";
 import {
-  CONVERSATION_RUNTIME,
-  MANAGER_MEMBER_ROLE,
-  VISIBILITY,
-} from "@repo/database/storage-vocabulary";
-import {
+  asMember,
   getTestDB,
   joinManager,
   joinWorkspace,
   openRunningTurn,
   openWorkspace,
+  pendingApprovalsOf,
   startTask,
 } from "@repo/database/testing";
 import { ALWAYS_ALLOW, alwaysAllowOf } from "@repo/features/agent-approval-model";
@@ -37,7 +36,6 @@ import { CUSTOM_MCP_AUTH, CUSTOM_MCP_STATUS } from "@repo/features/custom-mcp-wi
 import { INTEGRATION_PROVIDER, type IntegrationProvider } from "@repo/features/integration-wire";
 import { memorySandbox } from "@repo/sandbox/testing";
 import { fakeHttpClientLayer } from "@repo/wire/testing";
-import { eq } from "drizzle-orm";
 import {
   DateTime,
   Duration,
@@ -163,12 +161,7 @@ const managerAskedByDean = Effect.gen(function* () {
 
 const madePrivate = (managerId: string, owner: string) =>
   Effect.gen(function* () {
-    yield* Database.use((db) =>
-      db
-        .update(agentTable)
-        .set({ visibility: VISIBILITY.PRIVATE })
-        .where(eq(agentTable.id, managerId)),
-    );
+    yield* closeToEveryone(managerId);
     yield* joinManager(managerId, owner, MANAGER_MEMBER_ROLE.OWNER);
   });
 
@@ -218,17 +211,18 @@ const trackerOf = (userId: string) => {
   const ring = Result.getOrThrow(parseKeyRing(AGENT_KEY_RING));
   const header = { kind: CUSTOM_MCP_AUTH.HEADER, header: "x-api-key", value: TRACKER_KEY };
 
-  return addCustomMcpServer({
-    id: serverId,
-    userId,
-    name: "tracker",
-    url: TRACKER,
-    auth: CUSTOM_MCP_AUTH.HEADER,
-    status: CUSTOM_MCP_STATUS.CONNECTED,
-    sealed: sealCredential(ring, { userId, serverId }, header),
-    tools: [],
-    at: new Date(0),
-  });
+  return asMember(userId, (db) =>
+    addCustomMcpServer(db, {
+      id: serverId,
+      name: "tracker",
+      url: TRACKER,
+      auth: CUSTOM_MCP_AUTH.HEADER,
+      status: CUSTOM_MCP_STATUS.CONNECTED,
+      sealed: sealCredential(ring, { userId, serverId }, header),
+      tools: [],
+      at: new Date(0),
+    }),
+  );
 };
 
 const POSTHOG_REVOKED = "pha_revoked";
@@ -242,7 +236,6 @@ const POSTHOG_REFRESHING_CONNECT = integrationConnectOf((provider) =>
         token: (_subject, { fresh }) =>
           Effect.succeed({
             token: Redacted.make(fresh ? POSTHOG_REFRESHED : POSTHOG_REVOKED),
-            expiresAt: Infinity,
           }),
       }
     : { ...CONNECTOR_ASKED_NOTHING, configured: false },
@@ -262,11 +255,13 @@ function postHogAnswer(bearer: string): CallToolResult {
       };
 }
 
-const postHogServer = (methods: string[]) =>
+const postHogServer = (methods: string[], callRefused?: () => Response) =>
   fakeHttpClientLayer(async (url, init) => {
     const bearer = new Headers(init.headers).get("authorization") ?? "";
 
     if (init.method === "POST") methods.push(decodeRpc(String(init.body)).method);
+
+    if (callRefused !== undefined && methods.at(-1) === "tools/call") return callRefused();
 
     const server = new Server(
       { name: "posthog-fake", version: "1.0.0" },
@@ -293,7 +288,7 @@ const GMAIL_CONNECT = integrationConnectOf((provider) =>
   provider === GMAIL
     ? {
         ...CONNECTOR_ASKED_NOTHING,
-        token: () => Effect.succeed({ token: Redacted.make(GMAIL_TOKEN), expiresAt: Infinity }),
+        token: () => Effect.succeed({ token: Redacted.make(GMAIL_TOKEN) }),
       }
     : { ...CONNECTOR_ASKED_NOTHING, configured: false },
 );
@@ -504,10 +499,10 @@ function declaredElicitation(call: GoogleCall | undefined): boolean {
 
 const ASK_TRIES = 30;
 
-function askedOf(member: { readonly userId: string; readonly agentId: string }) {
+function askedOf(member: { readonly agentId: string }) {
   return Effect.gen(function* () {
     for (let tries = 0; tries < ASK_TRIES; tries += 1) {
-      const asked = yield* listPendingApprovals(member.userId, member.agentId);
+      const asked = yield* pendingApprovalsOf(member.agentId);
 
       if (asked.length > 0) return asked;
       yield* TestClock.adjust(Duration.seconds(1));
@@ -633,28 +628,33 @@ it.layer(SUITE)("the integrations' door", (it) => {
       }),
   );
 
-  it.effect("a private Manager is handed only the servers its owner allowed it", () =>
-    Effect.gen(function* () {
-      const { owner, admitted, managerId } = yield* managerAskedByDean;
-      const heard = hearing();
-      const services = doorServices(linearTokenOf(owner), heard, []);
-      const handed = nativeAgentConnections(admitted).pipe(Effect.provide(services));
+  it.effect(
+    "a private Manager is handed every server until its owner chooses, then only those",
+    () =>
+      Effect.gen(function* () {
+        const { owner, admitted, managerId } = yield* managerAskedByDean;
+        const heard = hearing();
+        const services = doorServices(linearTokenOf(owner), heard, []);
+        const handed = nativeAgentConnections(admitted).pipe(Effect.provide(services));
 
-      const called = callConnectionTool(admitted, LINEAR, "list_issues", {}).pipe(
-        Effect.provide(services),
-      );
+        const called = callConnectionTool(admitted, LINEAR, "list_issues", {}).pipe(
+          Effect.provide(services),
+        );
 
-      expect(yield* handed).toContain(LINEAR);
+        expect(yield* handed).toContain(LINEAR);
 
-      yield* madePrivate(managerId, owner);
-      expect(yield* handed).toEqual([]);
-      expect(Result.isFailure(yield* called)).toBe(true);
-      expect(heard.calls).toEqual([]);
+        yield* madePrivate(managerId, owner);
+        expect(yield* handed).toContain(LINEAR);
 
-      yield* allowManagerServers(owner, managerId, [LINEAR]);
-      expect(yield* handed).toEqual([LINEAR]);
-      expect(Result.isSuccess(yield* called)).toBe(true);
-    }),
+        yield* allowManagerServers(yield* memberDb(owner), managerId, []);
+        expect(yield* handed).toEqual([]);
+        expect(Result.isFailure(yield* called)).toBe(true);
+        expect(heard.calls).toEqual([]);
+
+        yield* allowManagerServers(yield* memberDb(owner), managerId, [LINEAR]);
+        expect(yield* handed).toEqual([LINEAR]);
+        expect(Result.isSuccess(yield* called)).toBe(true);
+      }),
   );
 
   it.effect(
@@ -666,7 +666,7 @@ it.layer(SUITE)("the integrations' door", (it) => {
         const handed = nativeAgentConnections(admitted).pipe(Effect.provide(services));
         yield* trackerOf(owner);
         yield* madePrivate(managerId, owner);
-        yield* allowManagerServers(owner, managerId, [LINEAR, "tracker"]);
+        yield* allowManagerServers(yield* memberDb(owner), managerId, [LINEAR, "tracker"]);
         expect(yield* handed).toEqual([LINEAR, "tracker"]);
 
         yield* joinManager(managerId, dean);
@@ -736,6 +736,40 @@ it.layer(SUITE)("the integrations' door", (it) => {
         const oneSession = ["initialize", "notifications/initialized", "tools/list", "tools/call"];
         assert.deepEqual(methods, [...oneSession, ...oneSession]);
       }),
+  );
+
+  it.effect("a rate-limited call tells the agent how long to wait", () =>
+    Effect.gen(function* () {
+      const member = yield* memberWith(POSTHOG);
+
+      const limited = () =>
+        new Response("slow down", { status: 429, headers: { "retry-after": "30" } });
+
+      const called = yield* callConnectionTool(
+        member.admitted,
+        POSTHOG,
+        "organization-get",
+        {},
+      ).pipe(
+        Effect.provide(
+          Layer.mergeAll(
+            NO_GITHUB,
+            LOCAL_AGENT_ENVIRONMENT,
+            POSTHOG_REFRESHING_CONNECT,
+            postHogServer([], limited),
+          ),
+        ),
+      );
+
+      assert.deepEqual(
+        called,
+        Result.fail({
+          status: "rejected",
+          error:
+            'Failed to call a tool of "posthog": the service rate limited the call (HTTP 429); wait 30s before retrying.',
+        }),
+      );
+    }),
   );
 
   it.effect.each([
@@ -867,7 +901,7 @@ it.layer(SUITE)("the integrations' door", (it) => {
         assert.deepEqual(yield* Fiber.join(called), Result.succeed(THREAD));
         assert.equal(calls.length, 1);
         assert.ok(!declaredElicitation(calls[0]));
-        assert.deepEqual(yield* listPendingApprovals(member.userId, member.agentId), []);
+        assert.deepEqual(yield* pendingApprovalsOf(member.agentId), []);
       }),
   );
 
@@ -924,7 +958,7 @@ it.layer(SUITE)("the integrations' door", (it) => {
         assert.ok(Result.isFailure(answered));
         assert.match(answered.failure.error, /^Not run: Gmail asked the member to confirm/);
         assert.equal(calls.length, 1);
-        assert.deepEqual(yield* listPendingApprovals(member.userId, member.agentId), []);
+        assert.deepEqual(yield* pendingApprovalsOf(member.agentId), []);
       }),
   );
 });

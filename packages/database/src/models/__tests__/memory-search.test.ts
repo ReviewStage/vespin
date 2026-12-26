@@ -3,6 +3,7 @@ import { MEMORY_BOUNDS } from "@repo/features/memory-wire";
 import { and, eq, sql } from "drizzle-orm";
 import { Effect } from "effect";
 import { Database } from "../../core/query.js";
+import { memberDb } from "../../core/scoped-db.js";
 import { memory } from "../../schemas/memory.js";
 import { getTestDB, openAccount, openManagerAgent, openWorkspace } from "../../testing/index.js";
 import {
@@ -34,15 +35,17 @@ it.layer(getTestDB())("a memory's search column", (it) => {
 
         const keep = (text: string, pinned?: boolean, replaces?: string, source?: MemorySource) =>
           Effect.map(
-            rememberMemory(
-              workspaceId,
-              owner,
-              text,
-              replaces,
-              source,
-              WORKSPACE_MEMORIES,
-              undefined,
-              pinned,
+            Effect.flatMap(memberDb(owner), (db) =>
+              rememberMemory(
+                db,
+                workspaceId,
+                text,
+                replaces,
+                source,
+                WORKSPACE_MEMORIES,
+                undefined,
+                pinned,
+              ),
             ),
             (kept) => ("memory" in kept ? kept.memory : { id: "", text: kept.kind }),
           );
@@ -78,7 +81,7 @@ it.layer(getTestDB())("a memory's search column", (it) => {
       const db = yield* Database;
       const owner = yield* openAccount;
       const workspaceId = yield* openWorkspace(owner);
-      yield* rememberMemory(workspaceId, owner, DEPLOYS, undefined);
+      yield* rememberMemory(yield* memberDb(owner), workspaceId, DEPLOYS, undefined);
 
       const found = (query: string) =>
         Effect.map(
@@ -107,13 +110,15 @@ it.layer(getTestDB())("a memory's search column", (it) => {
         const workspaceId = yield* openWorkspace(owner);
 
         for (const text of [DEPLOYS, MERGING, PROMPTS, PULL_REQUESTS]) {
-          yield* rememberMemory(workspaceId, owner, text, undefined);
+          yield* rememberMemory(yield* memberDb(owner), workspaceId, text, undefined);
         }
 
         const found = (words: readonly string[], most = 5) =>
-          Effect.map(matchMemories(workspaceId, words, most), (kept) =>
-            kept.map((memory) => memory.text),
-          );
+          Effect.gen(function* () {
+            const kept = yield* matchMemories(yield* memberDb(owner), workspaceId, words, most);
+
+            return kept.map((memory) => memory.text);
+          });
 
         expect([...(yield* found(["merged"]))].sort()).toEqual([MERGING, DEPLOYS].sort());
         expect(yield* found(["pr"])).toEqual([PULL_REQUESTS]);
@@ -126,14 +131,28 @@ it.layer(getTestDB())("a memory's search column", (it) => {
 
         expect(
           yield* Effect.map(
-            matchMemories(workspaceId, ["no", "own"], 2, undefined, MEMORY_UNSEARCHABLE.RECENT),
+            matchMemories(
+              yield* memberDb(owner),
+              workspaceId,
+              ["no", "own"],
+              2,
+              undefined,
+              MEMORY_UNSEARCHABLE.RECENT,
+            ),
             (kept) => kept.length,
           ),
         ).toBe(2);
 
         expect(
           yield* Effect.map(
-            matchMemories(workspaceId, ["merged", "no"], 5, undefined, MEMORY_UNSEARCHABLE.RECENT),
+            matchMemories(
+              yield* memberDb(owner),
+              workspaceId,
+              ["merged", "no"],
+              5,
+              undefined,
+              MEMORY_UNSEARCHABLE.RECENT,
+            ),
             (kept) => kept.map((memory) => memory.text).sort(),
           ),
         ).toEqual([DEPLOYS, MERGING].sort());
@@ -151,19 +170,41 @@ it.layer(getTestDB())("a memory's search column", (it) => {
         const otherManager = yield* openManagerAgent(owner, workspaceId);
         const managerScope = { kind: MEMORY_SCOPE.MANAGER, managerId: manager.id } as const;
 
-        yield* rememberMemory(workspaceId, owner, DEPLOYS, undefined);
-        yield* rememberMemory(elsewhere, owner, MERGING, undefined);
-        yield* rememberMemory(workspaceId, owner, MERGING, undefined, undefined, managerScope);
+        yield* rememberMemory(yield* memberDb(owner), workspaceId, DEPLOYS, undefined);
+        yield* rememberMemory(yield* memberDb(owner), elsewhere, MERGING, undefined);
+        yield* rememberMemory(
+          yield* memberDb(owner),
+          workspaceId,
+          MERGING,
+          undefined,
+          undefined,
+          managerScope,
+        );
 
-        yield* rememberMemory(workspaceId, owner, "Merges batch nightly.", undefined, undefined, {
-          kind: MEMORY_SCOPE.MANAGER,
-          managerId: otherManager.id,
-        });
+        yield* rememberMemory(
+          yield* memberDb(owner),
+          workspaceId,
+          "Merges batch nightly.",
+          undefined,
+          undefined,
+          {
+            kind: MEMORY_SCOPE.MANAGER,
+            managerId: otherManager.id,
+          },
+        );
 
         const found = (inWorkspace: string, scope?: MemoryScope) =>
-          Effect.map(matchMemories(inWorkspace, ["merged"], 5, scope), (kept) =>
-            kept.map((memory) => memory.text).sort(),
-          );
+          Effect.gen(function* () {
+            const kept = yield* matchMemories(
+              yield* memberDb(owner),
+              inWorkspace,
+              ["merged"],
+              5,
+              scope,
+            );
+
+            return kept.map((memory) => memory.text).sort();
+          });
 
         expect(yield* found(workspaceId)).toEqual([DEPLOYS]);
         expect(yield* found(elsewhere)).toEqual([MERGING]);

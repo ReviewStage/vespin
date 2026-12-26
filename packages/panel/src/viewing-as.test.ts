@@ -4,7 +4,7 @@ import assert from "node:assert/strict";
 import { ACCOUNT_STATUS } from "@repo/credentials/snapshot";
 import { act, createElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
-import { afterEach, beforeEach, test, vi } from "vitest";
+import { afterEach, test, vi } from "vitest";
 import type { AppPlatform } from "./app-platform.js";
 import { fakeAppPlatform } from "./testing/app-platform.js";
 import { handState, signedInAs } from "./testing/app-state.js";
@@ -15,20 +15,10 @@ const MEMBER = { id: "member-ada", email: "ada@example.test", name: "Ada Lovelac
 
 const roots: Root[] = [];
 
-class StillResizeObserver {
-  observe(): void {}
-  disconnect(): void {}
-}
-
-beforeEach(() => {
-  vi.stubGlobal("ResizeObserver", StillResizeObserver);
-});
-
 afterEach(() => {
   act(() => {
     for (const root of roots.splice(0)) root.unmount();
   });
-  vi.unstubAllGlobals();
   document.body.innerHTML = "";
 });
 

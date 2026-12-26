@@ -1,9 +1,24 @@
 import { arrayReadingKnown, itemKind, literalsReadingUnknown, readingUnknownAs } from "@repo/wire";
+import {
+  MACHINE_COMMAND_MODE,
+  MACHINE_COMMAND_MODE_LIST,
+  machineCommandModeSchema,
+} from "@repo/wire/agents";
 import { Effect, Schema as EffectSchema, Option } from "effect";
 import { deviceMachineFields, machineSignUpFields } from "./device-agent-wire.js";
 import { RECORDING_FAILURE, RECORDING_LIMITS } from "./recording-wire.js";
 import { MAX_REQUEST_DATA_URL_BYTES } from "./request-body-limit.js";
 import { wireUuidSchema } from "./service-wire.js";
+
+export {
+  MACHINE_COMMAND_MODE,
+  MACHINE_COMMAND_MODE_LIST,
+  MACHINE_USAGE_BOUNDS,
+  type MachineCommandMode,
+  type MachineUsage,
+  machineCommandModeSchema,
+  machineUsageSchema,
+} from "@repo/wire/agents";
 
 export const MACHINE_COMMAND_BOUNDS = {
   DEFAULT_TIMEOUT_SECONDS: 60,
@@ -535,35 +550,6 @@ export const machineCommandRecordingAnswerSchema = EffectSchema.Struct({
 export const machineCommandSettledAnswerSchema = EffectSchema.Struct({
   settled: EffectSchema.Literal(true),
 });
-
-export const MACHINE_COMMAND_MODE = {
-  NEVER: "never",
-  ASK: "ask",
-  ALWAYS: "always",
-} as const;
-
-export type MachineCommandMode = (typeof MACHINE_COMMAND_MODE)[keyof typeof MACHINE_COMMAND_MODE];
-
-export const MACHINE_COMMAND_MODE_LIST: readonly MachineCommandMode[] =
-  Object.values(MACHINE_COMMAND_MODE);
-
-export const machineCommandModeSchema = EffectSchema.Literals(MACHINE_COMMAND_MODE_LIST);
-
-export const MACHINE_USAGE_BOUNDS = { MIN_PERCENT: 0, MAX_PERCENT: 100 } as const;
-
-const usagePercent = EffectSchema.Int.check(
-  EffectSchema.isBetween({
-    minimum: MACHINE_USAGE_BOUNDS.MIN_PERCENT,
-    maximum: MACHINE_USAGE_BOUNDS.MAX_PERCENT,
-  }),
-);
-
-export const machineUsageSchema = EffectSchema.Struct({
-  cpu: usagePercent,
-  memory: usagePercent,
-});
-
-export type MachineUsage = typeof machineUsageSchema.Type;
 
 export const MACHINE_UNREACHED = {
   OFFLINE: "offline",

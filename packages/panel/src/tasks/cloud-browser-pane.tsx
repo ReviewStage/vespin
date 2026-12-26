@@ -105,6 +105,7 @@ import {
   discardCloudDraft,
   noteOpenedCloudTab,
 } from "./cloud-browser-tabs.js";
+import { CloudLiveNotice, type CloudLiveNoticeWords } from "./cloud-live-notice.js";
 import { CLOUD_LIVE_CLASS, remoteInputOf, useCloudLiveSurface } from "./cloud-live-surface.js";
 import { COMMENT_CARD_LEAST, pinStands } from "./comment-focus.js";
 import { ToAgents } from "./comment-recipients.js";
@@ -279,6 +280,27 @@ function SteerPress({ steer }: { steer: Steer }): React.JSX.Element {
   );
 }
 
+const HISTORY_STEPS = [
+  {
+    label: "Back",
+    icon: <ArrowLeftIcon aria-hidden="true" />,
+    step: BROWSER_LIVE_HISTORY.BACK,
+    turns: false,
+  },
+  {
+    label: "Forward",
+    icon: <ArrowRightIcon aria-hidden="true" />,
+    step: BROWSER_LIVE_HISTORY.FORWARD,
+    turns: false,
+  },
+  {
+    label: "Reload",
+    icon: <RotateCwIcon aria-hidden="true" />,
+    step: BROWSER_LIVE_HISTORY.RELOAD,
+    turns: true,
+  },
+] as const;
+
 function CloudBrowserBar({
   address,
   onStep,
@@ -338,29 +360,13 @@ function CloudBrowserBar({
   useTabActions(
     phone
       ? [
-          [
-            {
-              label: "Back",
-              icon: <ArrowLeftIcon aria-hidden="true" />,
-              detail: onStep === undefined ? whyOff : undefined,
-              disabled: onStep === undefined,
-              onSelect: () => onStep?.(BROWSER_LIVE_HISTORY.BACK),
-            },
-            {
-              label: "Forward",
-              icon: <ArrowRightIcon aria-hidden="true" />,
-              detail: onStep === undefined ? whyOff : undefined,
-              disabled: onStep === undefined,
-              onSelect: () => onStep?.(BROWSER_LIVE_HISTORY.FORWARD),
-            },
-            {
-              label: "Reload",
-              icon: <RotateCwIcon aria-hidden="true" />,
-              detail: onStep === undefined ? whyOff : undefined,
-              disabled: onStep === undefined,
-              onSelect: () => onStep?.(BROWSER_LIVE_HISTORY.RELOAD),
-            },
-          ],
+          HISTORY_STEPS.map(({ label, icon, step }) => ({
+            label,
+            icon,
+            detail: onStep === undefined ? whyOff : undefined,
+            disabled: onStep === undefined,
+            onSelect: () => onStep?.(step),
+          })),
           address === ""
             ? []
             : [
@@ -405,34 +411,18 @@ function CloudBrowserBar({
         <>
           {phone ? null : (
             <div className={FILE_VIEW_HISTORY_CLASS}>
-              <Tooltip label={hintOf("Back")}>
-                <IconButton
-                  icon={<ArrowLeftIcon aria-hidden="true" />}
-                  label="Back"
-                  disabled={onStep === undefined}
-                  focusableWhenDisabled
-                  onClick={() => onStep?.(BROWSER_LIVE_HISTORY.BACK)}
-                />
-              </Tooltip>
-              <Tooltip label={hintOf("Forward")}>
-                <IconButton
-                  icon={<ArrowRightIcon aria-hidden="true" />}
-                  label="Forward"
-                  disabled={onStep === undefined}
-                  focusableWhenDisabled
-                  onClick={() => onStep?.(BROWSER_LIVE_HISTORY.FORWARD)}
-                />
-              </Tooltip>
-              <Tooltip label={hintOf("Reload")}>
-                <IconButton
-                  icon={<RotateCwIcon aria-hidden="true" />}
-                  label="Reload"
-                  turns
-                  disabled={onStep === undefined}
-                  focusableWhenDisabled
-                  onClick={() => onStep?.(BROWSER_LIVE_HISTORY.RELOAD)}
-                />
-              </Tooltip>
+              {HISTORY_STEPS.map(({ label, icon, step, turns }) => (
+                <Tooltip key={step} label={hintOf(label)}>
+                  <IconButton
+                    icon={icon}
+                    label={label}
+                    turns={turns}
+                    disabled={onStep === undefined}
+                    focusableWhenDisabled
+                    onClick={() => onStep?.(step)}
+                  />
+                </Tooltip>
+              ))}
             </div>
           )}
           <AddressField
@@ -543,11 +533,7 @@ function standingOf(input: {
   };
 }
 
-type Notice =
-  | { readonly waiting: true; readonly label: string }
-  | { readonly waiting: false; readonly words: string };
-
-function noticeOf(view: CloudBrowserView): Notice | undefined {
+function noticeOf(view: CloudBrowserView): CloudLiveNoticeWords | undefined {
   if (view.phase === CLOUD_BROWSER_PHASE.ENDED) {
     const words =
       view.ended === BROWSER_LIVE_CLOSE_REASON.GONE
@@ -713,9 +699,6 @@ export function CloudBrowserPane({
     remote.wheel(input);
   };
 
-  const resumable =
-    view.phase === CLOUD_BROWSER_PHASE.ENDED && view.ended === BROWSER_LIVE_CLOSE_REASON.IDLE;
-
   const notice = noticeOf(view);
   const lately = useAgentLately(tab.lastActedAt);
   const standing = standingOf({ view, tab, owner, memberName, lately });
@@ -788,11 +771,9 @@ export function CloudBrowserPane({
     };
   };
 
-  const refusal = view.takeoverRefused
-    ? "Only whoever started this agent can drive its tab or note its page."
-    : view.stepRefused
-      ? `${(driver === null ? undefined : memberName(driver.userId)) ?? "A teammate"} is driving this tab. Wait until they hand it back.`
-      : undefined;
+  const refusal = view.stepRefused
+    ? `${(driver === null ? undefined : memberName(driver.userId)) ?? "A teammate"} is driving this tab. Wait until they hand it back.`
+    : undefined;
 
   const said = refusal ?? pickSaid ?? (picking ? PICK_SAID.PICKING : undefined);
   useAnnounce(ANNOUNCE.POLITE, refusal === undefined ? standing.said : "");
@@ -989,26 +970,7 @@ export function CloudBrowserPane({
           />
           {said === undefined ? null : <RemoteNotice>{said}</RemoteNotice>}
         </div>
-        {notice === undefined ? null : notice.waiting ? (
-          <div className={CLOUD_LIVE_CLASS.NOTICE}>
-            <Spinner delay label={notice.label} size={SPINNER_SIZE.REGION} />
-          </div>
-        ) : (
-          <div className={CLOUD_LIVE_CLASS.NOTICE}>
-            <Text variant={TEXT_VARIANT.CAPTION} tone={TEXT_TONE.MUTED}>
-              {notice.words}
-            </Text>
-            {resumable ? (
-              <Button
-                size={BUTTON_SIZE.COMPACT}
-                variant={BUTTON_VARIANT.OUTLINE}
-                onClick={watchAgain}
-              >
-                Watch again
-              </Button>
-            ) : null}
-          </div>
-        )}
+        <CloudLiveNotice notice={notice} view={view} onWatchAgain={watchAgain} />
       </Fill>
       {isLive || yours ? (
         <RemoteControl key={nudges} said={standing.control} nudged={nudges > 0}>

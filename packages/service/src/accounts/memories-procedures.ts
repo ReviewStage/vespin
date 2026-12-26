@@ -3,6 +3,7 @@ import {
   type MemoryKeepScope,
   WORKSPACE_MEMORIES,
 } from "@repo/database/models/memory-store";
+import { hostedOperations } from "@repo/features/contract";
 import { Effect } from "effect";
 import { recordServerEvent, SERVER_EVENT } from "../events/server-events.js";
 import {
@@ -10,7 +11,8 @@ import {
   hostedStoreOrUnavailable,
   type UserIdResolver,
 } from "../http/http-effect.js";
-import { accountMiddleware, hosted } from "../orpc/base.js";
+import { accountMiddleware, hostedPart } from "../orpc/base.js";
+import { handle } from "../orpc/handle.js";
 import {
   forgetWorkspaceMemory,
   readWorkspaceMemories,
@@ -61,41 +63,37 @@ function scopeOf(managerId: string | undefined): MemoryKeepScope {
 }
 
 export function memoriesProcedures(seams: MemoriesProcedureSeams) {
-  const signedIn = hosted.account.use(accountMiddleware(seams.resolveUserId));
+  const signedIn = hostedPart.use(accountMiddleware(seams.resolveUserId));
 
-  return {
-    memories: signedIn.memories.effect(function* ({ context, input }) {
+  return signedIn.router({
+    memories: handle(hostedOperations["account.memories"], function* ({ input, db }) {
       return yield* memoriesAnswer(
         yield* hostedStoreOrUnavailable(
-          readWorkspaceMemories(context.userId, input.workspaceId, scopeOf(input.managerId)),
+          readWorkspaceMemories(db, input.workspaceId, scopeOf(input.managerId)),
         ),
       );
     }),
 
-    forgetMemory: signedIn.forgetMemory.effect(function* ({ context, input }) {
+    forgetMemory: handle(hostedOperations["account.forgetMemory"], function* ({ input, db }) {
       const { workspaceId, id, managerId } = input.query;
 
       const answer = yield* hostedStoreOrUnavailable(
-        forgetWorkspaceMemory(context.userId, workspaceId, id, scopeOf(managerId)),
+        forgetWorkspaceMemory(db, workspaceId, id, scopeOf(managerId)),
       );
 
       const answered = yield* memoriesAnswer(answer);
-      yield* recordServerEvent(
-        SERVER_EVENT.MEMORY_FORGET,
-        { userId: context.userId, workspaceId },
-        {},
-      );
+      yield* recordServerEvent(SERVER_EVENT.MEMORY_FORGET, { userId: db.userId, workspaceId }, {});
 
       return answered;
     }),
 
-    saveMemory: signedIn.saveMemory.effect(function* ({ context, input }) {
+    saveMemory: handle(hostedOperations["account.saveMemory"], function* ({ input, db }) {
       const { id, workspaceId, text, replaces, managerId, pinned } = input;
 
       return yield* saveAnswer(
         yield* hostedStoreOrUnavailable(
           saveWorkspaceMemory(
-            context.userId,
+            db,
             workspaceId,
             text,
             replaces,
@@ -108,9 +106,9 @@ export function memoriesProcedures(seams: MemoriesProcedureSeams) {
       );
     }),
 
-    searchMemories: signedIn.searchMemories.effect(function* ({ context, input }) {
+    searchMemories: handle(hostedOperations["account.searchMemories"], function* ({ input, db }) {
       const answer = yield* hostedStoreOrUnavailable(
-        searchWorkspaceMemories(context.userId, input.workspaceId, input.query),
+        searchWorkspaceMemories(db, input.workspaceId, input.query),
       );
 
       if (answer.kind === WORKSPACE_MEMORY.NOT_MEMBER) {
@@ -119,5 +117,5 @@ export function memoriesProcedures(seams: MemoriesProcedureSeams) {
 
       return { memories: answer.memories, total: answer.total };
     }),
-  };
+  });
 }

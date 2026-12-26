@@ -1,4 +1,3 @@
-import { APP_COMMAND } from "@repo/settings/shortcuts";
 import type {
   ComponentType,
   FocusEventHandler,
@@ -9,12 +8,13 @@ import type {
   Ref,
   RefObject,
 } from "react";
-import { useImperativeHandle, useLayoutEffect, useMemo, useRef } from "react";
+import { useContext, useImperativeHandle, useLayoutEffect, useMemo, useRef } from "react";
 import { flushSync } from "react-dom";
 import { cn } from "../../cn.js";
 import { CloseIcon } from "../../icons/lucide-glyphs.js";
 import { joinRefs } from "../../join-refs.js";
 import { ReplayPrivate, ReplayWords } from "../../session-replay-marks.js";
+import { CloseKeysContext } from "../../shortcut-keys.js";
 import type { StatusTone } from "../../status-tone.js";
 import { UNDERLINE_BAR } from "../../underline-bar.js";
 import { useClipped } from "../../use-clipped.js";
@@ -354,6 +354,7 @@ export function Tab({
   onMenu?: ((placement: MenuPlacement, opener: HTMLElement) => void) | undefined;
   menu?: ReactNode;
 }): React.JSX.Element {
+  const closeKeys = useContext(CloseKeysContext);
   const [words, clipped] = useClipped(detail === undefined ? label : `${label} ${detail}`);
   const said = tabHint({ label, clipped: clipped || !selected, unread });
   const own = useRef<HTMLButtonElement | null>(null);
@@ -453,7 +454,7 @@ export function Tab({
       )}
       {onClose === undefined || editor !== undefined ? null : (
         <span className={cn("ui-tab-close", END_SLOT)}>
-          <Tooltip label={`Close ${label}`} command={selected ? APP_COMMAND.CLOSE_TAB : undefined}>
+          <Tooltip label={`Close ${label}`} keys={selected ? closeKeys : undefined}>
             <IconButton
               icon={<CloseIcon />}
               label={`Close ${label}`}

@@ -2,10 +2,9 @@ import { type ReactNode, useEffect, useRef, useState, useSyncExternalStore } fro
 import { CloseIcon } from "../../icons/lucide-glyphs.js";
 import { useMotionHeld } from "../../use-motion-held.js";
 import { BUTTON_SIZE, BUTTON_VARIANT, IconButton } from "../button/button.js";
-import { CARD_CORNER, CARD_ELEMENT, CARD_PADDING, Card } from "../card/card.js";
 import { Reveal } from "../reveal/reveal.js";
-import { TEXT_ELEMENT, TEXT_TONE, TEXT_VARIANT, Text } from "../text/text.js";
 import { TEXT_BUTTON_TONE, TextButton } from "../text-button/text-button.js";
+import { TrayCard, TrayCardFooter, TrayCardHeader } from "../tray-card/tray-card.js";
 
 const SIDEBAR_CARD_COPY = {
   DISMISS: "Dismiss",
@@ -138,21 +137,12 @@ export function SidebarCard({
 }): React.JSX.Element {
   return (
     <Reveal shown={shown}>
-      <Card
-        as={CARD_ELEMENT.SECTION}
-        corner={CARD_CORNER.CARD}
-        padding={CARD_PADDING.THIN}
-        className="ui-sidebar-card flex w-full min-w-0 flex-col gap-item-gap"
-        aria-label={label}
-      >
-        <div className="ui-sidebar-card-head flex min-w-0 items-start gap-tight-gap pt-tight-gap pl-item-gap">
-          <span className="ui-sidebar-card-title min-w-0 flex-1">
-            <Text variant={TEXT_VARIANT.SECTION} as={TEXT_ELEMENT.SPAN}>
-              {title}
-            </Text>
-          </span>
-
-          <span className="ui-sidebar-card-dismiss flex h-section-leading flex-none items-center">
+      <TrayCard as="section" className="ui-sidebar-card" aria-label={label}>
+        <TrayCardHeader
+          title={title}
+          titleAs="p"
+          description={line}
+          action={
             <IconButton
               variant={BUTTON_VARIANT.QUIET}
               size={BUTTON_SIZE.COMPACT}
@@ -160,23 +150,17 @@ export function SidebarCard({
               label={SIDEBAR_CARD_COPY.DISMISS}
               onClick={onDismiss}
             />
-          </span>
-        </div>
+          }
+        />
         {clip === undefined ? null : <SidebarCardClipArea clip={clip} />}
-
-        <span className="ui-sidebar-card-words flex min-w-0 flex-col gap-tight-gap px-item-gap pb-tight-gap">
-          <Text variant={TEXT_VARIANT.CAPTION} tone={TEXT_TONE.MUTED} as={TEXT_ELEMENT.SPAN}>
-            {line}
-          </Text>
-          {action === undefined ? null : (
-            <span className="ui-sidebar-card-action">
-              <TextButton tone={TEXT_BUTTON_TONE.ACCENT} onClick={() => action.onPress()}>
-                {action.label}
-              </TextButton>
-            </span>
-          )}
-        </span>
-      </Card>
+        {action === undefined ? null : (
+          <TrayCardFooter>
+            <TextButton tone={TEXT_BUTTON_TONE.ACCENT} onClick={() => action.onPress()}>
+              {action.label}
+            </TextButton>
+          </TrayCardFooter>
+        )}
+      </TrayCard>
     </Reveal>
   );
 }

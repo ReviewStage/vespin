@@ -2,25 +2,12 @@
 
 import { act, createElement, useRef } from "react";
 import { createRoot } from "react-dom/client";
-import { afterEach, expect, test, vi } from "vitest";
+import { afterEach, expect, test } from "vitest";
 import { LabeledRule } from "../labeled-rule/labeled-rule.js";
 import { RESIZE_EDGE_SIDE, ResizeEdge, useResizeEdge } from "../resize-edge/resize-edge.js";
 import { usePageSwipe } from "./use-page-swipe.js";
 
-declare global {
-  var IS_REACT_ACT_ENVIRONMENT: boolean | undefined;
-}
-
-globalThis.IS_REACT_ACT_ENVIRONMENT = true;
-
-class StandInResizeObserver {
-  observe(): void {}
-
-  disconnect(): void {}
-}
-
 afterEach(() => {
-  vi.unstubAllGlobals();
   document.body.replaceChildren();
 });
 
@@ -59,7 +46,6 @@ function touch(target: Element, type: string, clientX: number): void {
 }
 
 test("a finger dragging a resize edge leaves the page where it is", () => {
-  vi.stubGlobal("ResizeObserver", StandInResizeObserver);
   HTMLElement.prototype.setPointerCapture ??= () => {};
 
   const steps: number[] = [];

@@ -40,6 +40,8 @@ interface OfferRow {
   readonly detail?: string | undefined;
   readonly opens: boolean;
   readonly mark: PreviewNode;
+  readonly owner?: PreviewNode | undefined;
+  readonly heard?: string | undefined;
   readonly leading?: true | undefined;
 }
 
@@ -123,6 +125,10 @@ function offerTree(
         detail: row.detail === "" ? undefined : row.detail,
         opens: row.opens === true,
         mark: suggestionMark(row.glyph, row.mark, look),
+        heard: row.heard,
+        ...(row.owner === undefined
+          ? undefined
+          : { owner: suggestionMark(row.glyph, row.owner, look) }),
         ...(row.leading === true ? { leading: true } : undefined),
       })),
     })),
@@ -152,12 +158,12 @@ export interface OfferBares {
   readonly skill: OfferSource | undefined;
 }
 
-export function useOfferTrees(current: OfferedWord | undefined, bares: OfferBares): OfferTrees {
+function usePreviewLook(): PreviewLook {
   const colors = useColors();
   const scale = useSizeScale();
   const dark = useColorScheme() === "dark";
 
-  const look = useMemo(
+  return useMemo(
     (): PreviewLook => ({
       colors,
       tone: (tone) => toneColor(colors, tone),
@@ -167,6 +173,11 @@ export function useOfferTrees(current: OfferedWord | undefined, bares: OfferBare
     }),
     [colors, scale, dark],
   );
+}
+
+export function useOfferTrees(current: OfferedWord | undefined, bares: OfferBares): OfferTrees {
+  const colors = useColors();
+  const look = usePreviewLook();
 
   const offer = useMemo(
     () =>
@@ -243,20 +254,7 @@ export interface BareMentionOffer {
 }
 
 export function useBareOfferTree(offer: BareMentionOffer | undefined): string | undefined {
-  const colors = useColors();
-  const scale = useSizeScale();
-  const dark = useColorScheme() === "dark";
-
-  const look = useMemo(
-    (): PreviewLook => ({
-      colors,
-      tone: (tone) => toneColor(colors, tone),
-      scale,
-      dark,
-      pixelRatio: PixelRatio.get(),
-    }),
-    [colors, scale, dark],
-  );
+  const look = usePreviewLook();
 
   return useMemo(() => {
     if (offer === undefined || offer.suggestions.length === 0) return undefined;

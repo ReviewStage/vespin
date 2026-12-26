@@ -1,14 +1,14 @@
 import assert from "node:assert/strict";
 import { execFile, spawnSync } from "node:child_process";
 import { existsSync, mkdtempSync } from "node:fs";
-import { readFile } from "node:fs/promises";
+import { readFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, relative } from "node:path";
 import { fileURLToPath } from "node:url";
 import { promisify } from "node:util";
 import { CLIENT_PLATFORM, clientHeaders } from "@repo/features/client-identity";
 import { build, type Metafile } from "esbuild";
-import { test } from "vitest";
+import { afterAll, test } from "vitest";
 import {
   type EmittedFunction,
   emitBuildOutput,
@@ -59,6 +59,14 @@ interface EmittedTree {
 }
 
 let emittedTree: Promise<EmittedTree> | undefined;
+
+afterAll(async () => {
+  const tree = await emittedTree;
+
+  if (tree === undefined) return;
+  await rm(tree.outdir, { recursive: true, force: true });
+  await rm(tree.outputDirectory, { recursive: true, force: true });
+});
 
 function emitFromTask(): Promise<EmittedTree> {
   emittedTree ??= emitTree();

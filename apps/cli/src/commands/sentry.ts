@@ -1,6 +1,7 @@
 import { HOSTED_API_ERROR } from "@repo/features";
 import { Effect } from "effect";
-import { Argument, Command, Flag } from "effect/cli";
+import { Argument, Command } from "effect/cli";
+import { yesFlag } from "../flags.js";
 import { answer, columns, confirmOrYes } from "../output.js";
 import { askService, session } from "../session.js";
 import { resolveWorkspace } from "../workspace.js";
@@ -48,11 +49,7 @@ const disconnectCommand = Command.make(
     installation: Argument.String("installation").pipe(
       Argument.withDescription("The installation, by its id as list prints it"),
     ),
-    yes: Flag.Boolean("yes").pipe(
-      Flag.withAlias("y"),
-      Flag.withDefault(false),
-      Flag.withDescription("Disconnect without asking; required when stdin is not a terminal"),
-    ),
+    yes: yesFlag("Disconnect"),
   },
   ({ installation, yes }) =>
     Effect.gen(function* () {

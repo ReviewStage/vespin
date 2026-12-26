@@ -21,7 +21,7 @@ import { FIRST_PARTY_OAUTH_CLIENT_ID } from "@repo/features/oauth-client-ids";
 import { PRODUCT_NAME } from "@repo/features/product-name";
 import { Effect, Option, Predicate } from "effect";
 import { URL_FLAG } from "./flags.js";
-import { CommandFailed, note } from "./output.js";
+import { CommandFailed, note, usage } from "./output.js";
 import { accountStore } from "./token-store.js";
 
 const ENVIRONMENT = {
@@ -47,10 +47,7 @@ export const serviceOrigin = Effect.gen(function* () {
   const origin = URL.canParse(named) ? new URL(named).origin : OPAQUE_ORIGIN;
 
   if (origin === OPAQUE_ORIGIN) {
-    return yield* new CommandFailed({
-      exit: CLI_EXIT.USAGE,
-      message: `${named} is not a service address, such as ${LINK_ORIGIN}.`,
-    });
+    return yield* usage(`${named} is not a service address, such as ${LINK_ORIGIN}.`);
   }
 
   return origin;
