@@ -518,7 +518,7 @@ it.effect(
 );
 
 it.effect(
-  "save_automation is listed in place of create_automation and update_automation, which an outside app still calls to make and change an automation",
+  "save_automation is listed in place of create_automation and update_automation, which an outside app still calls to make and change an automation, and create_task and update_task ignore the repository it still sends",
   () =>
     Effect.gen(function* () {
       const { auth, fetch, services } = yield* standing;
@@ -565,7 +565,28 @@ it.effect(
         prompt: "Check the month.",
       });
 
+      const repository = "acme/relay";
+
+      const task = yield* call(MEMBER_MCP_TOOL.CREATE_TASK, {
+        workspace: `workspace-${rows.workspace}`,
+        name: "Invites",
+        status: TASK_STATUS.TODO,
+        repository,
+      });
+
+      const renamed = yield* call(MEMBER_MCP_TOOL.UPDATE_TASK, {
+        taskId: task.task?.id,
+        name: "Team invites",
+        repository,
+      });
+
       yield* Effect.promise(() => client.close());
+
+      assert.deepEqual(
+        [task.task?.repository, renamed.task?.name, renamed.task?.repository],
+        [null, "Team invites", null],
+        JSON.stringify([task, renamed]),
+      );
 
       assert.deepEqual(
         [

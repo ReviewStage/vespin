@@ -20,6 +20,7 @@ import {
   recordedRuntimeSession,
 } from "@repo/database/models/recorded-session";
 import { setAppRepositoriesChecked } from "@repo/database/models/workspace-repositories";
+import { addWorkspaceTokenRepositories } from "@repo/database/models/workspace-token-repository-store";
 import { accountProviderKey } from "@repo/database/schemas/account-provider-key";
 import { agentTable } from "@repo/database/schemas/agent";
 import { user } from "@repo/database/schemas/auth";
@@ -1199,7 +1200,7 @@ it.layer(SUITE)("an agent started on a prompt", (it) => {
   );
 
   it.effect(
-    "an agent that has a repository, continued from a branch, takes the branch in its own and is refused one in a repository only the member's token reaches, which an agent with none may start from",
+    "an agent that has a repository, continued from a branch, takes the branch in its own and is refused one in a repository only the member's token reaches, which an agent with none may start from once the workspace lists it",
     () =>
       Effect.gen(function* () {
         const owner = yield* openTokenMember();
@@ -1250,6 +1251,16 @@ it.layer(SUITE)("an agent started on a prompt", (it) => {
         const own = yield* start({ ...continued, base: { branch: "luke/expiry" } });
         assert.deepEqual(yield* basesOf(own.agent.id), [[RELAY_REPOSITORY, "luke/expiry"]]);
 
+        const unlisted = yield* Effect.result(start({ base: sideBase }));
+        assert.ok(Result.isFailure(unlisted));
+        assert.equal(unlisted.failure, HOSTED_REFUSAL.REPOSITORY_NOT_REACHABLE);
+
+        yield* addWorkspaceTokenRepositories(
+          yield* memberDb(owner),
+          workspaceId,
+          [sideName],
+          new Date(0),
+        );
         const alone = yield* start({ base: sideBase });
         assert.deepEqual(yield* basesOf(alone.agent.id), [[sideName, "main"]]);
       }),

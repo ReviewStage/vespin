@@ -41,6 +41,7 @@ import {
   type StoredTask,
 } from "@repo/database/models/task-store";
 import { isWorkspaceMember, readAccountName } from "@repo/database/models/workspace-store";
+import { listWorkspaceTokenRepositories } from "@repo/database/models/workspace-token-repository-store";
 import {
   automationLineMetadata,
   type ConversationTarget,
@@ -613,7 +614,8 @@ const landingOf = Effect.fnUntraced(function* (
       : yield* hostedStoreOrUnavailable(readTask(yield* memberDb(userId), place.taskId));
 
   if (Option.isNone(read)) return yield* Effect.fail(HOSTED_REFUSAL.NOT_FOUND);
-  const { task, ownerId, repository: taskRepository } = read.value;
+  const { task, ownerId } = read.value;
+  const taskRepository = task.repository ?? null;
   const mover = ownerId === userId ? userId : undefined;
 
   if (place.blank === true) {
@@ -1078,10 +1080,21 @@ const baseReached = Effect.fnUntraced(function* (
   const { workspaceId, mover } = landing;
   const { repository, access } = yield* workspaceRepository(workspaceId, named, member, mover);
 
-  const escapesTranscriptCheck = landing.repository !== null && access === GITHUB_ACCESS.TOKEN;
+  if (access === GITHUB_ACCESS.TOKEN) {
+    const escapesTranscriptCheck = landing.repository !== null;
 
-  if (escapesTranscriptCheck) {
-    return yield* Effect.fail(HOSTED_REFUSAL.REPOSITORY_NOT_REACHABLE);
+    const listed =
+      member === undefined
+        ? []
+        : yield* hostedStoreOrUnavailable(
+            listWorkspaceTokenRepositories(yield* memberDb(member), workspaceId),
+          );
+
+    const agentReads = listed.some((each) => sameRepository(each.repository, repository.fullName));
+
+    if (escapesTranscriptCheck || !agentReads) {
+      return yield* Effect.fail(HOSTED_REFUSAL.REPOSITORY_NOT_REACHABLE);
+    }
   }
 
   yield* confirmedBranch(workspaceId, repository.fullName, member, branch);

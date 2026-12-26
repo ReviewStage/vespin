@@ -208,6 +208,31 @@ it.layer(getTestDB())("the coding-agent routes", (it) => {
           HOSTED_API_ERROR.BRANCH_NOT_FOUND,
         );
 
+        const bare = yield* ask(
+          request(TASKS, undefined, {
+            method: "POST",
+            cookie,
+            body: { workspaceId: task.workspaceId, brief: prompt },
+          }),
+        );
+
+        const { id: bareId } = readAnswer(
+          taskStartAnswerSchema,
+          HOSTED_HTTP_STATUS.CREATED,
+          bare,
+        ).task;
+
+        const branchedAlone = yield* ask(
+          request(TASK_AGENTS, undefined, {
+            method: "POST",
+            cookie,
+            id: bareId,
+            body: { idempotencyKey: randomUUID(), branch: "gone" },
+          }),
+        );
+
+        assert.deepEqual(branchedAlone.body, { error: HOSTED_API_ERROR.BRANCH_NOT_FOUND });
+
         const stranger = yield* ask(
           request(TASK_AGENTS, undefined, {
             method: "POST",
