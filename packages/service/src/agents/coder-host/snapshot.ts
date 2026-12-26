@@ -29,7 +29,7 @@ export const SNAPSHOT_MISS = {
   FAILED: "failed",
 } as const;
 
-export type SnapshotMiss = (typeof SNAPSHOT_MISS)[keyof typeof SNAPSHOT_MISS];
+type SnapshotMiss = (typeof SNAPSHOT_MISS)[keyof typeof SNAPSHOT_MISS];
 
 export type SnapshotOutcome =
   | {

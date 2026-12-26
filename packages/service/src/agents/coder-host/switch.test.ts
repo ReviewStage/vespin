@@ -229,7 +229,9 @@ const harnessesOf = (userId: string) =>
     const claude = yield* runnerSessions(claudeCodeAdapter(options), options).pipe(
       Effect.provide(built),
     );
+
     const codex = yield* runnerSessions(codexAdapter(options), options).pipe(Effect.provide(built));
+
     const gemini = yield* runnerSessions(geminiAdapter(options), options).pipe(
       Effect.provide(built),
     );

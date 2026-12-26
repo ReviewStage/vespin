@@ -69,6 +69,7 @@ it.layer(Layer.mergeAll(getTestDB(), fakePortProxyKey))("an agent's browser", (i
       const ensuring = yield* Effect.forkChild(
         Effect.flip(Effect.scoped(browser.connect(REFUSED_SESSION))),
       );
+
       yield* TestClock.adjust(Duration.minutes(2));
       const unreached = yield* Fiber.join(ensuring);
 

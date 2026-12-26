@@ -256,6 +256,7 @@ function conversationExchange(
 ): Effect.Effect<ConversationNaming, StoreFailure, DatabaseServices> {
   return Effect.gen(function* () {
     const { userId, conversationId } = target;
+
     const opening = yield* listMessagesPast(
       userId,
       conversationId,

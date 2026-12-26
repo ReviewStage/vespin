@@ -1624,7 +1624,7 @@ export function pastEnd(turn: Pick<LapsedTurn, "endsBy">, at: Date): boolean {
   return turn.endsBy !== null && at.getTime() > turn.endsBy.getTime();
 }
 
-export function lapsedSince(turn: TurnCap & Pick<LapsedTurn, "endsBy" | "leaseUntil">): number {
+function lapsedSince(turn: TurnCap & Pick<LapsedTurn, "endsBy" | "leaseUntil">): number {
   const from = turn.capFrom ?? turn.startedAt;
 
   return Math.min(

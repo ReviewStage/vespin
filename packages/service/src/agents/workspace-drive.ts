@@ -48,14 +48,16 @@ class WorkspaceDriveBroken extends Data.TaggedError("WorkspaceDriveBroken")<{
   readonly workspaceId: string;
   readonly detail: string | undefined;
 }> {
+  readonly broken = BUILD_FAILED;
+
   override get message(): string {
-    return `a workspace's seed is not whole (${BUILD_FAILED}), so its agents copy what it misses themselves`;
+    return `a workspace's seed is not whole (${this.broken}), so its agents copy what it misses themselves`;
   }
 
   override get [ErrorReporter.attributes]() {
     return {
       workspaceId: this.workspaceId,
-      broken: BUILD_FAILED,
+      broken: this.broken,
       ...(this.detail === undefined ? undefined : { detail: this.detail }),
     };
   }

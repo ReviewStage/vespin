@@ -402,12 +402,14 @@ const delegationsUnderWay = (
 ): TranscriptEffect<readonly AgentDelegationStart[]> =>
   Effect.gen(function* () {
     if (turn === undefined) return [];
+
     const read = yield* readMessageByClientId(
       target.userId,
       target.conversationId,
       CODER_TOOL_SET,
       turn.id,
     );
+
     const parts = read.ok ? (read.value[0]?.message.parts ?? []) : [];
 
     const calls = parts

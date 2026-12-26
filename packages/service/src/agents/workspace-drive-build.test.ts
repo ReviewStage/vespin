@@ -159,10 +159,10 @@ function copyingSandbox(
 
       const asAgent = agentUserAsk(command.ask);
 
-      if ((asAgent ?? command.ask).args[2] === "prune") {
+      if ((asAgent ?? command.ask).command === "rm") {
         if (asAgent === undefined)
           return { exitCode: 1, stdout: "", stderr: "rm: Permission denied" };
-        pruned.push(...asAgent.args.slice(3));
+        pruned.push(...asAgent.args.slice(2));
       }
 
       const refused =
