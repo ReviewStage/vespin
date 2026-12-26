@@ -17,11 +17,13 @@ import { automation } from "@repo/database/schemas/automation";
 import { githubInstallation } from "@repo/database/schemas/github-installation";
 import { conversations } from "@repo/database/schemas/storage";
 import {
+  createTask,
   DEVICE_LAYOUT,
   joinManager,
   openAgentOnOwnTask,
   openMigratedPglite,
   openPrivateManager,
+  openTaskAgent,
   sqlClientOverPglite,
 } from "@repo/database/testing";
 import { AGENT_MACHINE } from "@repo/features/agent-wire";
@@ -227,6 +229,20 @@ const openWorkspaces = (
       action: { kind: AUTOMATION_ACTION.AGENT, prompt: "Triage the issues" },
       guards: AUTOMATION_DEFAULT_GUARDS,
     });
+
+    yield* db.insert(automation).values({
+      userId: ada,
+      organizationId: shared.id,
+      name: "Every evening",
+      enabled: true,
+      triggerKind: AUTOMATION_TRIGGER.SCHEDULE,
+      trigger: { kind: AUTOMATION_TRIGGER.SCHEDULE, cron: "0 18 * * *", timezone: "UTC" },
+      action: { kind: AUTOMATION_ACTION.AGENT, prompt: "Summarize the day" },
+      guards: AUTOMATION_DEFAULT_GUARDS,
+    });
+
+    const sharedTask = yield* createTask(ada, { organizationId: shared.id, name: "Invitations" });
+    yield* openTaskAgent(grace, shared.id, sharedTask.id);
 
     return { solo: solo.id, shared: shared.id, agentId };
   });
