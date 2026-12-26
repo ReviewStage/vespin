@@ -393,7 +393,6 @@ private enum CodeFill {
 final class ItemMarkFragment: NSTextLayoutFragment {
   override var renderingSurfaceBounds: CGRect {
     let gutter = CGRect(x: -layoutFragmentFrame.minX, y: 0, width: layoutFragmentFrame.maxX, height: layoutFragmentFrame.height)
-      .insetBy(dx: -CodeFill.across, dy: 0)
     return super.renderingSurfaceBounds.union(gutter)
   }
 
@@ -414,12 +413,10 @@ final class ItemMarkFragment: NSTextLayoutFragment {
         let baseline = line.typographicBounds.minY + line.glyphOrigin.y
         let top = baseline - font.capHeight - font.pointSize * CodeFill.over
         let bottom = baseline + font.pointSize * CodeFill.under
-        let box = CGRect(
-          x: point.x + line.typographicBounds.minX + min(from, to) - CodeFill.across,
-          y: point.y + top,
-          width: abs(to - from) + CodeFill.across * 2,
-          height: bottom - top
-        )
+        let start = line.typographicBounds.minX
+        let left = max(-layoutFragmentFrame.minX, start + min(from, to) - CodeFill.across)
+        let right = start + max(from, to) + CodeFill.across
+        let box = CGRect(x: point.x + left, y: point.y + top, width: right - left, height: bottom - top)
         color.setFill()
         UIBezierPath(roundedRect: box, cornerRadius: font.pointSize * CodeFill.corner).fill()
       }
@@ -1857,11 +1854,16 @@ final class DocumentFieldView: ExpoView, UITextViewDelegate, UIGestureRecognizer
       }
 
       storage.removeAttribute(markStylesKey, range: piece)
+      storage.removeAttribute(codeFillKey, range: piece)
       storage.removeAttribute(linkKey, range: piece)
 
       if let looksFrom {
         if let marks = storage.attribute(markStylesKey, at: looksFrom, effectiveRange: nil) {
           storage.addAttribute(markStylesKey, value: marks, range: piece)
+        }
+
+        if let fill = storage.attribute(codeFillKey, at: looksFrom, effectiveRange: nil) {
+          storage.addAttribute(codeFillKey, value: fill, range: piece)
         }
 
         if let link = storage.attribute(linkKey, at: looksFrom, effectiveRange: nil) {
