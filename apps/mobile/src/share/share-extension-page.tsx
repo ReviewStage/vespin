@@ -83,8 +83,11 @@ function ExtensionBar({ title, onBack }: SharePageBarProps) {
   return null;
 }
 
-function copyWords(words: string) {
-  void shareExtensionModule.copyWords(words).then(() => buzz(BUZZ.LIGHT));
+function copyWords(words: string, onCopied?: () => void) {
+  void shareExtensionModule.copyWords(words).then(() => {
+    buzz(BUZZ.LIGHT);
+    onCopied?.();
+  });
 }
 
 function followBarRoom(moved: () => void) {

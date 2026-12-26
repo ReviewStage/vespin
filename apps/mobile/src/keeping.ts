@@ -334,9 +334,9 @@ export function useKeeping(): Keeping {
               ? BUZZ.SUCCESS
               : undefined,
         ),
-      copyWords: (words) =>
+      copyWords: (words, onCopied) =>
         run(
-          () => setStringAsync(words).then(() => undefined),
+          () => setStringAsync(words).then(() => onCopied?.()),
           KEEP_FAILED[KEEP_ACT.COPY],
           BUZZ.LIGHT,
         ),
@@ -346,8 +346,12 @@ export function useKeeping(): Keeping {
           KEEP_FAILED[KEEP_ACT.SHARE],
           undefined,
         ),
-      copyRich: (copy) =>
-        run(() => copiedRich(copy).then(() => undefined), KEEP_FAILED[KEEP_ACT.COPY], BUZZ.LIGHT),
+      copyRich: (copy, onCopied) =>
+        run(
+          () => copiedRich(copy).then(() => onCopied?.()),
+          KEEP_FAILED[KEEP_ACT.COPY],
+          BUZZ.LIGHT,
+        ),
     };
   }, [acts]);
 }

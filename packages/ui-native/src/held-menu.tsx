@@ -89,9 +89,9 @@ export interface Keeping {
   readonly open: (kept: Kept) => void;
   readonly view: (pictures: readonly ViewedPicture[], index: number) => void;
   readonly keep: (kept: Kept, act: KeepAct) => void;
-  readonly copyWords: (words: string) => void;
+  readonly copyWords: (words: string, onCopied?: () => void) => void;
   readonly shareWords: (words: string) => void;
-  readonly copyRich: (copy: DraftCopy) => void;
+  readonly copyRich: (copy: DraftCopy, onCopied?: () => void) => void;
 }
 
 const KeepingDoor = createContext<Keeping | undefined>(undefined);
@@ -344,7 +344,7 @@ export function usePicturesView():
     );
 }
 
-export function useCopyWords(): ((words: string) => void) | undefined {
+export function useCopyWords(): Keeping["copyWords"] | undefined {
   return useContext(CopyWordsDoor);
 }
 

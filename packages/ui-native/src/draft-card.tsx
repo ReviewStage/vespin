@@ -11,14 +11,13 @@ import {
 } from "@repo/features/draft-text";
 import { SymbolView } from "expo-symbols";
 import { type AccessibilityActionEvent, StyleSheet, type TextStyle, View } from "react-native";
+import { COPY_BAR_PADDING, CopyPress } from "./copy-press.js";
 import { GLYPH, type Glyph, glyphSymbol } from "./glyph.js";
 import { useKeeping } from "./held-menu.js";
 import { INLINE_CODE_SCALE } from "./inline-code-model.js";
-import { KEEP_ACT, KEEP_SYMBOL } from "./keep-model.js";
 import { NativeText as Text } from "./native-text.js";
-import { Press } from "./press.js";
 import { type BrandColors, useColors } from "./tokens/colors.js";
-import { MARK_SIZE, PRESS_SIZE, RADIUS_OFF_GRID, SPACE_OFF_GRID } from "./tokens/space.js";
+import { MARK_SIZE, RADIUS_OFF_GRID, SPACE_OFF_GRID } from "./tokens/space.js";
 import { MONOSPACE_FONT, PROSE_SIZE, ROLE_SIZE } from "./tokens/type.js";
 
 const DRAFT_GLYPH = {
@@ -34,8 +33,6 @@ const MARK_LOOK = {
   [DRAFT_MARK.CODE]: { fontFamily: MONOSPACE_FONT, fontSize: PROSE_SIZE * INLINE_CODE_SCALE },
 } as const satisfies Record<DraftMark, TextStyle>;
 
-const BAR_PADDING = SPACE_OFF_GRID.S1_5;
-
 const styles = StyleSheet.create({
   card: {
     borderWidth: StyleSheet.hairlineWidth,
@@ -47,18 +44,10 @@ const styles = StyleSheet.create({
     alignItems: "center",
     gap: SPACE_OFF_GRID.S1_5,
     paddingHorizontal: SPACE_OFF_GRID.S2_5,
-    paddingVertical: BAR_PADDING,
+    paddingVertical: COPY_BAR_PADDING,
     borderBottomWidth: StyleSheet.hairlineWidth,
   },
   barWords: { flex: 1 },
-  copy: {
-    minWidth: PRESS_SIZE,
-    minHeight: PRESS_SIZE,
-    marginVertical: -BAR_PADDING,
-    marginEnd: -SPACE_OFF_GRID.S2_5,
-    alignItems: "center",
-    justifyContent: "center",
-  },
   body: { padding: SPACE_OFF_GRID.S2_5 },
 });
 
@@ -84,35 +73,6 @@ function draftLinks(runs: readonly DraftRun[], found: DraftLink[] = []): DraftLi
   }
 
   return found;
-}
-
-function copyName(what: string): string {
-  return `Copy ${what}`;
-}
-
-function CopyPress({
-  what,
-  onPress,
-  colors,
-}: {
-  readonly what: string;
-  readonly onPress: () => void;
-  readonly colors: BrandColors;
-}) {
-  return (
-    <Press
-      onPress={onPress}
-      accessibilityRole="button"
-      accessibilityLabel={copyName(what)}
-      style={styles.copy}
-    >
-      <SymbolView
-        name={glyphSymbol(KEEP_SYMBOL[KEEP_ACT.COPY])}
-        size={MARK_SIZE.GLYPH}
-        tintColor={colors.TEXT_MUTED}
-      />
-    </Press>
-  );
 }
 
 function DraftRuns({
@@ -190,8 +150,7 @@ export function DraftCard({
         {keeping === undefined ? null : (
           <CopyPress
             what={DRAFT_WORDS.COPY_WHAT.BODY}
-            onPress={() => keeping.copyRich(draftCopy(draft))}
-            colors={colors}
+            onCopy={(onCopied) => keeping.copyRich(draftCopy(draft), onCopied)}
           />
         )}
       </View>
@@ -204,8 +163,7 @@ export function DraftCard({
           {keeping === undefined ? null : (
             <CopyPress
               what={DRAFT_WORDS.COPY_WHAT.SUBJECT}
-              onPress={() => keeping.copyWords(subject)}
-              colors={colors}
+              onCopy={(onCopied) => keeping.copyWords(subject, onCopied)}
             />
           )}
         </View>

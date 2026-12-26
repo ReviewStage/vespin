@@ -86,10 +86,6 @@ export function missingWords(missing: InboxMissing): string {
   }
 }
 
-export function unnamedStep(at: number): string {
-  return `Step ${at + 1}`;
-}
-
 export const STEP_WORDS = {
   LIST: "Steps",
   SELECT_ALL: "Select all",
