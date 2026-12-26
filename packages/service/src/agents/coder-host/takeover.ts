@@ -39,7 +39,6 @@ import {
   type AgentRunsOnRequest,
   type AgentStartFrom,
   CONTEXT_WINDOW,
-  PULL_REQUEST_STATE,
 } from "@repo/features/agent-wire";
 import type { ModelChoice } from "@repo/features/models-wire";
 import { bothInOrder } from "@repo/runtime/effect";
@@ -69,11 +68,13 @@ import type { NativeRuntime } from "./native-runtime.js";
 import { agentPublished } from "./published.js";
 import {
   type FittedReplay,
+  handedOnOf,
   lineageOf,
   replayOf,
   type SourceWork,
   type StartFrom,
   sourceTranscriptOf,
+  stillOpen,
   TAKEN_ON,
 } from "./replay.js";
 import {
@@ -327,13 +328,6 @@ export const startedFromBefore = /* @__PURE__ */ Effect.fnUntraced(function* (
   return made;
 });
 
-function stillOpen(published: AgentPullRequest | null): boolean {
-  return (
-    published !== null &&
-    (published.state === PULL_REQUEST_STATE.OPEN || published.state === PULL_REQUEST_STATE.DRAFT)
-  );
-}
-
 const goesOnInPullRequest = (userId: string, source: Agent, stored: AgentPullRequest | null) =>
   source.branch === null || !stillOpen(stored)
     ? Effect.succeed(false)
@@ -359,6 +353,7 @@ const sourceWorkOf = (
   const missed: SourceWork = {
     on: TAKEN_ON.COPY,
     copy: { copied: false, miss: SNAPSHOT_MISS.FAILED },
+    beside: [],
   };
 
   return Effect.gen(function* () {
@@ -366,6 +361,7 @@ const sourceWorkOf = (
       return {
         on: TAKEN_ON.COPY,
         copy: { copied: false, miss: SNAPSHOT_MISS.ON_DEVICE },
+        beside: [],
       } satisfies SourceWork;
     }
 
@@ -384,9 +380,9 @@ const sourceWorkOf = (
       } satisfies SourceWork;
     }
 
-    const copy = yield* copySourceWork(userId, source, forked, idempotencyKey);
+    const copies = yield* copySourceWork(userId, source, forked, idempotencyKey);
 
-    return { on: TAKEN_ON.COPY, copy } satisfies SourceWork;
+    return { on: TAKEN_ON.COPY, ...copies } satisfies SourceWork;
   }).pipe(
     Effect.catch((failure) =>
       Effect.as(Effect.logWarning(`the source's sandbox was not read: ${String(failure)}`), missed),
@@ -458,6 +454,7 @@ export const startFromOf = /* @__PURE__ */ Effect.fnUntraced(function* (
       unkept: transcript.unkept,
       inPullRequest,
       extras,
+      handedOn: handedOnOf(source, work, extras),
       messageId: from.messageId,
       noted: note !== undefined,
     },

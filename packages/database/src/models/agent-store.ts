@@ -411,6 +411,9 @@ const startedFromFields = {
   steps: Schema.Number,
   totalSteps: Schema.Number,
   branch: Schema.optionalKey(Schema.String),
+  copies: Schema.optionalKey(
+    Schema.Array(Schema.Struct({ repository: Schema.String, branch: Schema.String })),
+  ),
   snapshot: Schema.optionalKey(Schema.String),
   snapshotNamespace: Schema.optionalKey(Schema.String),
   snapshotProvider: optionalReadingUnknown(Schema.Literals(SANDBOX_PROVIDER_KEYS)),

@@ -14,7 +14,7 @@ import {
   messageSeqOf,
   type StoredMessageRecord,
 } from "@repo/database/models/message-reads";
-import type { StoredStartedFrom } from "@repo/database/schemas/agent";
+import type { RepositoryBranch, StoredStartedFrom } from "@repo/database/schemas/agent";
 import { MESSAGE_SENDER } from "@repo/database/storage-vocabulary";
 import {
   firstMessageParts,
@@ -39,6 +39,7 @@ import {
   type AgentPullRequest,
   type AgentStartFrom,
   base64Bytes,
+  PULL_REQUEST_STATE,
 } from "@repo/features/agent-wire";
 import { isPlayedType } from "@repo/features/conversation-picture-wire";
 import { redactCredentialsKeepingPaths } from "@repo/features/credential-redaction";
@@ -78,7 +79,12 @@ import {
   replayTokens,
   withinWindow,
 } from "./replay-summary.js";
-import { SNAPSHOT_MISS, type SnapshotOutcome } from "./snapshot.js";
+import {
+  type RepositoryCopy,
+  SNAPSHOT_MISS,
+  type SnapshotOutcome,
+  type SourceCopies,
+} from "./snapshot.js";
 import { CODER_TOOL_SET, RETIRED_CODER_TOOL } from "./tool-set.js";
 import { CURSOR_START } from "./transcript.js";
 
@@ -151,6 +157,9 @@ const NO_BRANCH_WORDS =
 
 const NO_BRANCH_ON_MAC_WORDS =
   "It left no branch to build on, and what it did stays on the Mac it ran on, so start from the repository's default branch.";
+
+const NO_OWN_REPOSITORY_WORDS =
+  "It had no one repository of its own: where it left work in one, that work is named below, and any other you start from its default branch.";
 
 const CARRIED_ON_MAC_WORDS =
   "What it did on top of that work and did not push stays on the Mac it ran on, so it is not in that branch.";
@@ -561,6 +570,13 @@ function agentNamedWithId(agent: Agent): string {
   return `"${agentName(agent)}" (agent id ${agent.id})`;
 }
 
+export function stillOpen(published: AgentPullRequest | null): boolean {
+  return (
+    published !== null &&
+    (published.state === PULL_REQUEST_STATE.OPEN || published.state === PULL_REQUEST_STATE.DRAFT)
+  );
+}
+
 function pullWords(published: AgentPullRequest | null): string {
   return published === null
     ? ""
@@ -617,7 +633,7 @@ export type SourceWork =
       readonly provider: SandboxProviderKey;
       readonly namespace: string;
     }
-  | { readonly on: typeof TAKEN_ON.COPY; readonly copy: SnapshotOutcome };
+  | ({ readonly on: typeof TAKEN_ON.COPY } & SourceCopies);
 
 function startedOn(
   work: SourceWork,
@@ -631,6 +647,27 @@ function startedOn(
   }
 
   return work.copy.copied ? { branch: work.copy.branch } : {};
+}
+
+function copiedBranches(work: SourceWork): readonly RepositoryBranch[] {
+  if (work.on === TAKEN_ON.SNAPSHOT) return [];
+
+  return work.beside.flatMap(({ repository, copy }) =>
+    copy.copied ? [{ repository, branch: copy.branch }] : [],
+  );
+}
+
+export function handedOnOf(
+  source: Agent,
+  work: SourceWork,
+  extras: readonly AgentRepositoryEntry[],
+): readonly RepositoryBranch[] {
+  const pushed = extras.filter((each) => each.headBranch !== null);
+  const known = [...copiedBranches(work), ...pushed];
+
+  return (source.startedFrom?.copies ?? []).filter(
+    (each) => !known.some(({ repository }) => sameRepository(repository, each.repository)),
+  );
 }
 
 function ownBranchWords(
@@ -674,6 +711,12 @@ function onSnapshotWhere(
   );
 }
 
+function copiedWhat(copy: Extract<SnapshotOutcome, { readonly copied: true }>): string {
+  return copy.uncommitted
+    ? "with what it had not committed or pushed recorded as one snapshot commit on top"
+    : "which held nothing it had not committed";
+}
+
 function whereOf(
   source: Agent,
   published: AgentPullRequest | null,
@@ -689,10 +732,7 @@ function whereOf(
   const pull = pullWords(published);
 
   if (copy.copied) {
-    const what = copy.uncommitted
-      ? "with what it had not committed or pushed recorded as one snapshot commit on top"
-      : "which held nothing it had not committed";
-
+    const what = copiedWhat(copy);
     const own = ownBranchWords(source, published, carried);
 
     if (inPullRequest && source.branch !== null) {
@@ -707,6 +747,8 @@ function whereOf(
       `build on it, and open your pull request from it as usual.${own}`
     );
   }
+
+  if (copy.miss === SNAPSHOT_MISS.NO_OWN_REPOSITORY) return NO_OWN_REPOSITORY_WORDS;
 
   const onMac = copy.miss === SNAPSHOT_MISS.ON_DEVICE;
 
@@ -724,6 +766,51 @@ function whereOf(
     `Its branch is \`${source.branch}\`${pull}. ${capitalized(fetchWords(source.branch))} and continue there rather than ` +
     `starting a new one; ${unpushed}, so only what it pushed stands.`
   );
+}
+
+function besideWords(
+  { repository, copy }: RepositoryCopy,
+  extra: AgentRepositoryEntry | undefined,
+  forked: boolean,
+): string {
+  if (!copy.copied) {
+    return ` In \`${repository}\`, what it had not pushed could not be copied from its sandbox, so tell the member what is missing if your task needs it.`;
+  }
+
+  const lead = ` In \`${repository}\`, its checkout, ${copiedWhat(copy)}, is copied to the branch \`${copy.branch}\`, made for you: in that repository's folder, ${fetchWords(copy.branch)}`;
+  const head = extra?.headBranch ?? null;
+
+  if (head === null) return `${lead}, build on it, and open your pull request from it as usual.`;
+  const pullRequest = extra?.pullRequest ?? null;
+  const own = ` Its own branch there was \`${head}\`${pullWords(pullRequest)}.`;
+
+  return !forked && stillOpen(pullRequest)
+    ? `${lead}.${own}${carryOntoWords(copy.branch, head)}`
+    : `${lead}, build on it, and open your pull request from it as usual.${own}`;
+}
+
+function handedOnWords({ repository, branch }: RepositoryBranch): string {
+  return ` In \`${repository}\`, it was itself handed another agent's work on the branch \`${branch}\`: in that repository's folder, ${fetchWords(branch)}, build on it, and open your pull request from it as usual.`;
+}
+
+function repositoriesWords(input: PreambleInput): string {
+  const { work, extras, handedOn, forked } = input;
+  const beside = work.on === TAKEN_ON.COPY ? work.beside : [];
+  const told = [...copiedBranches(work), ...handedOn];
+
+  const rest = extras.filter(
+    (each) => !told.some(({ repository }) => sameRepository(repository, each.repository)),
+  );
+
+  const copies = beside.map((each) =>
+    besideWords(
+      each,
+      extras.find(({ repository }) => sameRepository(repository, each.repository)),
+      forked.at,
+    ),
+  );
+
+  return [...copies, ...handedOn.map(handedOnWords), extrasWords(rest)].join("");
 }
 
 function extrasWords(extras: readonly AgentRepositoryEntry[]): string {
@@ -784,6 +871,7 @@ interface PreambleInput {
   readonly unkept: readonly string[];
   readonly inPullRequest: boolean;
   readonly extras: readonly AgentRepositoryEntry[];
+  readonly handedOn: readonly RepositoryBranch[];
   readonly transcript: { readonly movedFrom: string | undefined } | undefined;
   readonly noted: boolean;
 }
@@ -798,7 +886,6 @@ function preambleOf(input: PreambleInput): string {
     counts,
     unkept,
     inPullRequest,
-    extras,
     transcript,
     noted,
   } = input;
@@ -809,7 +896,7 @@ function preambleOf(input: PreambleInput): string {
     ? `You are a fork of the agent ${name}, taken at one of its messages: you start from its transcript as it stood there, and it may have gone on since without you.`
     : `You continue the work of the agent ${name}, which stopped before it was done.`;
 
-  const where = `${whereOf(source, published, work, carried, inPullRequest)}${extrasWords(extras)}${forkCaveat(forked.at, forked.edited)}`;
+  const where = `${whereOf(source, published, work, carried, inPullRequest)}${repositoriesWords(input)}${forkCaveat(forked.at, forked.edited)}`;
   const left = counts.total - counts.kept - counts.summarized;
   const unfit = counts.total - counts.kept;
 
@@ -871,6 +958,7 @@ interface ReplayTold {
   readonly unkept: readonly string[];
   readonly inPullRequest: boolean;
   readonly extras: readonly AgentRepositoryEntry[];
+  readonly handedOn: readonly RepositoryBranch[];
   readonly messageId: string | undefined;
   readonly noted: boolean;
   readonly transcript?: string | undefined;
@@ -901,10 +989,12 @@ export function replayOf(
     unkept: told.unkept,
     inPullRequest: told.inPullRequest,
     extras: told.extras,
+    handedOn: told.handedOn,
     transcript: told.transcript === undefined ? undefined : { movedFrom: told.transcriptMovedFrom },
     noted: told.noted,
   });
 
+  const copies = [...copiedBranches(told.work), ...told.handedOn];
   const message = told.messageId === undefined ? undefined : { messageId: told.messageId };
 
   return {
@@ -923,6 +1013,7 @@ export function replayOf(
       steps: kept.length,
       totalSteps,
       ...startedOn(told.work),
+      ...(copies.length === 0 ? undefined : { copies }),
       ...(told.transcript === undefined ? undefined : { session: told.transcript }),
       ...(told.transcriptCut === undefined ? undefined : { cutBefore: told.transcriptCut }),
     },
