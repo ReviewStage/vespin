@@ -107,6 +107,17 @@ const CODERS: readonly ListedAgent[] = TASKS.map(coderOf);
 
 const SHIPPED = taskOf(0);
 
+const SHIPPED_PULL_REQUEST = {
+  number: PULL_REQUEST_NUMBER,
+  title: PULL_REQUEST_TITLE,
+  url: PULL_REQUEST_URL,
+  state: PULL_REQUEST_STATE.OPEN,
+  checks: CHECK_SUMMARY.NONE,
+  additions: 12,
+  deletions: 3,
+  changedFiles: 2,
+};
+
 const LISTED: ListedTasksView = {
   ...IDLE_TASKS_VIEW,
   listStatus: TASKS_READ.READY,
@@ -118,16 +129,8 @@ const LISTED: ListedTasksView = {
     {
       agentId: coderOf(SHIPPED, 0).id,
       taskId: SHIPPED.id,
-      pullRequest: {
-        number: PULL_REQUEST_NUMBER,
-        title: PULL_REQUEST_TITLE,
-        url: PULL_REQUEST_URL,
-        state: PULL_REQUEST_STATE.OPEN,
-        checks: CHECK_SUMMARY.NONE,
-        additions: 12,
-        deletions: 3,
-        changedFiles: 2,
-      },
+      pullRequest: SHIPPED_PULL_REQUEST,
+      pullRequests: [SHIPPED_PULL_REQUEST],
     },
   ],
 };

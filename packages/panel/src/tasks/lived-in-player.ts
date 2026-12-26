@@ -734,11 +734,12 @@ export function playedAgentPullRequests(): readonly AgentPullRequestRow[] {
   if (played.merged.size === 0 && played.started.size === 0) return listed;
   const list = [...startedPullRequests(), ...listed];
 
-  return list.map((each) =>
-    played.merged.has(each.agentId)
-      ? { ...each, pullRequest: { ...each.pullRequest, state: PULL_REQUEST_STATE.MERGED } }
-      : each,
-  );
+  return list.map((each) => {
+    if (!played.merged.has(each.agentId)) return each;
+    const pullRequest = { ...each.pullRequest, state: PULL_REQUEST_STATE.MERGED };
+
+    return { ...each, pullRequest, pullRequests: [pullRequest] };
+  });
 }
 
 export function playedTaskPullRequests(): readonly TaskPullRequestRow[] {

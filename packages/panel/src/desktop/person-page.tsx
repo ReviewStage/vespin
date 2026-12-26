@@ -1,4 +1,4 @@
-import type { AgentPullRequest, ListedAgent } from "@repo/features/agent-wire";
+import type { ListedAgent } from "@repo/features/agent-wire";
 import { DEVICE_STANDING } from "@repo/features/agent-wire";
 import type { AutomationSummary } from "@repo/features/automation-wire";
 import { DEVICE_PLATFORM_NAME } from "@repo/features/device-platform";
@@ -113,6 +113,10 @@ import { AUTOMATIONS_PAGE } from "../tasks/automations-place.js";
 import { InboxItemRows } from "../tasks/inbox-item-rows.js";
 import { InboxListSkeleton } from "../tasks/inbox-list.js";
 import { DeviceStandingGlyph, STANDING_WORDS } from "../tasks/runs-on.js";
+import {
+  type AgentPullRequestLists,
+  markedPullRequestOf,
+} from "../tasks/use-agent-pull-request.js";
 import { type AgentsControl, placeAgents, readAgentById } from "../tasks/use-agents.js";
 import { useUnreadTasks } from "../tasks/use-task-looks.js";
 import type { TasksControl } from "../tasks/use-tasks-tab.js";
@@ -220,7 +224,7 @@ function AgentRow({
   each: PersonAgent;
   tasks: Pick<TasksControl, "me" | "shown" | "onShowAgent" | "onShowPanelTab">;
   agents: AgentsControl;
-  pullRequests: ReadonlyMap<string, AgentPullRequest>;
+  pullRequests: AgentPullRequestLists;
   more: boolean;
   chosen: ChosenRows | undefined;
   place: VirtualRowPlace;
@@ -238,13 +242,13 @@ function AgentRow({
       subject={subject}
       at={at}
       card={<AgentCard subject={subject} models={models} />}
-      pullRequest={pullRequests.get(agent.id)}
+      pullRequest={markedPullRequestOf(pullRequests, agent.id)}
       chosen={chosen}
       place={place}
       more={more}
       onPress={() => tasks.onShowAgent(task.id, agent.id)}
       onOpenPullRequest={() => {
-        const url = pullRequests.get(agent.id)?.url;
+        const url = markedPullRequestOf(pullRequests, agent.id)?.url;
         const address = url === undefined ? undefined : pullRequestAddressOf(url);
 
         if (address !== undefined) tasks.onShowPanelTab(task.id, changesTab(address));
@@ -285,7 +289,7 @@ const PersonAgentsSection = memo(function PersonAgentsSection({
   agents: readonly PersonAgent[];
   count?: number;
   tasks: TasksControl;
-  pullRequests: ReadonlyMap<string, AgentPullRequest>;
+  pullRequests: AgentPullRequestLists;
 }): React.JSX.Element {
   const keys = useMemo(() => agents.map(({ agent }) => agent.id), [agents]);
   const { scroller, shiftedBy } = usePageScroll();
@@ -960,7 +964,7 @@ function PersonColumn({
   const counts = personCounts(page, heldCounted(heldValue(heldPage), held));
 
   const pullRequests = useMemo(
-    () => new Map((listedPullRequests ?? []).map((each) => [each.agentId, each.pullRequest])),
+    () => new Map((listedPullRequests ?? []).map((each) => [each.agentId, each.pullRequests])),
     [listedPullRequests],
   );
 

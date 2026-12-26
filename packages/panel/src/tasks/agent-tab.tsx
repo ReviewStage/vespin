@@ -423,7 +423,7 @@ import {
 import { UsageHoldDock, usagePayingHarness } from "./usage-hold.js";
 import { type HeldComposer, useAgentComposer } from "./use-agent-composer.js";
 import { useAgentEndDoors } from "./use-agent-end-doors.js";
-import { useAgentPullRequest } from "./use-agent-pull-request.js";
+import { markedPullRequestOf, useAgentPullRequest } from "./use-agent-pull-request.js";
 import { useAgentQueue, useQueueEditing } from "./use-agent-queue.js";
 import { type AgentTranscriptControl, useAgentTranscript } from "./use-agent-transcript.js";
 import type { AgentsControl } from "./use-agents.js";
@@ -3564,7 +3564,7 @@ function AgentTabBody({
   const { published } = useAgentPullRequest({
     agentId: agent.id,
     shown,
-    known: control.pullRequests.get(agent.id),
+    known: markedPullRequestOf(control.pullRequests, agent.id),
   });
 
   useForwardToast(agent);

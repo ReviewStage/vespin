@@ -1,7 +1,8 @@
-import type { AgentPullRequest, AgentSummary } from "@repo/features/agent-wire";
+import type { AgentSummary } from "@repo/features/agent-wire";
 import { inArray, useLiveQuery } from "@tanstack/react-db";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useTaskListCollections } from "../task-list-collections.js";
+import type { AgentPullRequestLists } from "./use-agent-pull-request.js";
 import type { AgentsControl } from "./use-agents.js";
 
 function listsAgent(agents: AgentsControl, agentId: string): boolean {
@@ -13,7 +14,7 @@ function listsAgent(agents: AgentsControl, agentId: string): boolean {
 
 function useNamedRows(named: readonly string[]): {
   readonly listedAgents: ReadonlyMap<string, AgentSummary>;
-  readonly listedPullRequests: ReadonlyMap<string, AgentPullRequest>;
+  readonly listedPullRequests: AgentPullRequestLists;
 } {
   const { agents, agentPullRequests } = useTaskListCollections();
 
@@ -31,7 +32,7 @@ function useNamedRows(named: readonly string[]): {
     () => ({
       listedAgents: new Map(agentRows.map((agent) => [agent.id, agent])),
       listedPullRequests: new Map(
-        pullRequestRows.map((listed) => [listed.agentId, listed.pullRequest]),
+        pullRequestRows.map((listed) => [listed.agentId, listed.pullRequests]),
       ),
     }),
     [agentRows, pullRequestRows],
@@ -73,15 +74,15 @@ export function useAgentsElsewhere(
 
       if (known !== undefined) return known;
       const row = listedAgents.get(agentId) ?? rows.get(agentId);
-      const pullRequest = listedPullRequests.get(agentId);
+      const pullRequests = listedPullRequests.get(agentId);
 
       const control: AgentsControl = {
         ...agents,
         agents: row === undefined ? agents.agents : [...(agents.agents ?? []), row],
         pullRequests:
-          pullRequest === undefined
+          pullRequests === undefined
             ? agents.pullRequests
-            : new Map([...agents.pullRequests, [agentId, pullRequest]]),
+            : new Map([...agents.pullRequests, [agentId, pullRequests]]),
       };
 
       byAgent.set(agentId, control);

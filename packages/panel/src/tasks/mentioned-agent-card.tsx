@@ -1,5 +1,11 @@
 import type { AgentSummary } from "@repo/features/agent-wire";
-import { LINK_DESTINATION, linkOf, pullRequestAddressOf } from "@repo/features/link-grammar";
+import {
+  LINK_DESTINATION,
+  linkOf,
+  type NumberedAddress,
+  pullRequestAddressOf,
+} from "@repo/features/link-grammar";
+import { agentMarkedPullRequest } from "@repo/features/task-agents-model";
 import { listedPullRequestOf } from "@repo/ui/pull-request-link";
 import { type ReactNode, useCallback, useMemo, useRef, useSyncExternalStore } from "react";
 import { tabCard } from "../desktop/tab-card.js";
@@ -12,7 +18,7 @@ import { linkChip } from "./mention-chip.js";
 import { type MentionedAgentsPlace, useMentionedPlace } from "./mentioned-place.js";
 import { TAB_KIND } from "./tab-look.js";
 import { useMentionDoors } from "./task-mentions.js";
-import { useListedPullRequest } from "./use-agent-pull-request.js";
+import { pullRequestAt, useAgentListedPullRequests } from "./use-agent-pull-request.js";
 import type { AgentsControl } from "./use-agents.js";
 import { useKnownNames } from "./use-known-names.js";
 import { useOpenPlace } from "./use-open-link.js";
@@ -122,7 +128,7 @@ export function MentionedAgentCard({
 interface OwnedPullRequest {
   readonly agentId: string;
   readonly taskId: string | undefined;
-  readonly number: number | undefined;
+  readonly address: NumberedAddress | undefined;
 }
 
 function useOwnedPullRequest(url: string): OwnedPullRequest | undefined {
@@ -149,7 +155,7 @@ function useOwnedPullRequest(url: string): OwnedPullRequest | undefined {
         ? undefined
         : was?.agentId === listed.agentId && was.taskId === listed.taskId
           ? was
-          : { agentId: listed.agentId, taskId: listed.taskId, number: undefined };
+          : { agentId: listed.agentId, taskId: listed.taskId, address: undefined };
 
     held.current = owned;
 
@@ -157,9 +163,11 @@ function useOwnedPullRequest(url: string): OwnedPullRequest | undefined {
   };
 
   const owned = useSyncExternalStore(subscribe, read, read);
-  const number = pullRequestAddressOf(url)?.number;
 
-  return useMemo(() => (owned === undefined ? undefined : { ...owned, number }), [owned, number]);
+  return useMemo(
+    () => (owned === undefined ? undefined : { ...owned, address: pullRequestAddressOf(url) }),
+    [owned, url],
+  );
 }
 
 function OwnedPullRequestCard({
@@ -173,15 +181,19 @@ function OwnedPullRequestCard({
 }): ReactNode {
   const place = useMentionedPlace();
   const openPlace = useOpenPlace();
-  const { agentId, taskId, number } = owned;
+  const { agentId, taskId, address } = owned;
   const listed = useListedAgent(agentId);
-  const pullRequest = useListedPullRequest(agentId);
+  const pullRequests = useAgentListedPullRequests(agentId);
+
+  const pullRequest =
+    address === undefined
+      ? agentMarkedPullRequest(pullRequests)
+      : pullRequestAt(pullRequests, address);
 
   if (listed === UNLISTED.READING) return reading;
   const agent = agentOf(listed);
-  const another = number !== undefined && pullRequest?.number !== number;
 
-  if (agent === undefined || pullRequest === undefined || another) return fallback;
+  if (agent === undefined || pullRequest === undefined) return fallback;
 
   const card = tabCard({
     kind: TAB_KIND.CHANGES,
@@ -229,7 +241,7 @@ export function AgentPullRequestChipCard({
 }): ReactNode {
   return (
     <OwnedPullRequestCard
-      owned={{ agentId, taskId, number: undefined }}
+      owned={{ agentId, taskId, address: undefined }}
       reading={reading}
       fallback={fallback}
     />

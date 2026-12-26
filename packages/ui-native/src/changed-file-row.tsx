@@ -39,9 +39,11 @@ function countsHeard(file: AgentChangedFile): string {
 }
 
 export function ChangedFileRow({
+  id,
   file,
   viewed = false,
 }: {
+  readonly id: string;
   readonly file: AgentChangedFile;
   readonly viewed?: boolean | undefined;
 }) {
@@ -119,7 +121,7 @@ export function ChangedFileRow({
 
   return (
     <RowFrame
-      id={file.path}
+      id={id}
       row={row}
       heard={{
         label: name,

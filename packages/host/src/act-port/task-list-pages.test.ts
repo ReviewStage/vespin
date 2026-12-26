@@ -63,19 +63,22 @@ function agent(id: string, taskId: string | null, archivedAt?: number): ListedAg
 }
 
 function pullRequestOf(listed: ListedAgent): ListedPullRequest {
+  const pullRequest = {
+    number: 1,
+    title: listed.id,
+    url: "https://example.com/pull/1",
+    state: PULL_REQUEST_STATE.OPEN,
+    checks: CHECK_SUMMARY.NONE,
+    additions: 0,
+    deletions: 0,
+    changedFiles: 0,
+  };
+
   return {
     agentId: listed.id,
     taskId: listed.taskId ?? "",
-    pullRequest: {
-      number: 1,
-      title: listed.id,
-      url: "https://example.com/pull/1",
-      state: PULL_REQUEST_STATE.OPEN,
-      checks: CHECK_SUMMARY.NONE,
-      additions: 0,
-      deletions: 0,
-      changedFiles: 0,
-    },
+    pullRequest,
+    pullRequests: [pullRequest],
   };
 }
 

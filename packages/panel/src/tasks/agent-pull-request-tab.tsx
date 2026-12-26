@@ -21,11 +21,7 @@ import {
   type ReactionGroup,
   type ReviewThread,
 } from "@repo/features/agent-wire";
-import {
-  PULL_REQUEST_THREAD_VIEW,
-  type PullRequestThreadView,
-  pullRequestAddressOf,
-} from "@repo/features/link-grammar";
+import { PULL_REQUEST_THREAD_VIEW, type PullRequestThreadView } from "@repo/features/link-grammar";
 import { type LinkStanding, PULL_REQUEST_MOMENT } from "@repo/features/link-standing-model";
 import { formatCount } from "@repo/features/number-format";
 import { pendingThreadsOf } from "@repo/features/pending-review";
@@ -46,6 +42,7 @@ import {
 import type { RepositoryPullRequestParams } from "@repo/features/pull-request-view";
 import type { FailureSurface } from "@repo/features/shown-failure";
 import { FAILURE_CONDITION, FAILURE_SURFACE } from "@repo/features/shown-failure";
+import { otherRepositoryPullRequests } from "@repo/features/task-agents-model";
 import { HELD_STANDING, heldValue } from "@repo/host/held-read";
 import { INLINE_DIFF } from "@repo/settings/diff-view";
 import { APP_COMMAND, type KeyedCommand } from "@repo/settings/shortcuts";
@@ -77,6 +74,9 @@ import {
   ErrorState,
   Fill,
   GAP,
+  GROUP_HEADING,
+  GROUP_LOOK,
+  GroupHeader,
   IconButton,
   LAYOUT_ELEMENT,
   LINE_BUTTON_LOOK,
@@ -131,7 +131,6 @@ import {
 } from "@repo/ui/icons";
 import { landedMark } from "@repo/ui/landed";
 import { LazyBoundary } from "@repo/ui/lazy-boundary";
-import { samePullRequestAddress } from "@repo/ui/tab-strip-model";
 import {
   VIRTUAL_ROWS_ANCHOR,
   type VirtualRowPlace,
@@ -221,6 +220,7 @@ import { PierreDiff, useDiffLook } from "./file-diff.js";
 import type { TreeShown } from "./file-view.js";
 import { type EditedGitHubBody, useGitHubEditHistory } from "./github-edit-history.js";
 import { MergeControl, MergeStatus } from "./merge-box.js";
+import { OpenFileTabProvider } from "./open-file-tab.js";
 import { OpenOnGitHubButton } from "./open-on-github-button.js";
 import {
   PENDING_WORDS,
@@ -297,6 +297,7 @@ import {
   useWindowThreadReveal,
 } from "./thread-reveal.js";
 import { type GitHubPictureDrawer, GitHubWords } from "./transcript-blocks.js";
+import { pullRequestAt } from "./use-agent-pull-request.js";
 import type { AgentsControl } from "./use-agents.js";
 import { type ConversationOlder, useConversationOlder } from "./use-conversation-older.js";
 import { usePlaceStanding } from "./use-link-standing.js";
@@ -2567,22 +2568,29 @@ export function PullRequestTab({
 }: PullRequestTabProps): React.JSX.Element {
   const opened = useMemo(
     () =>
-      [...control.pullRequests].find(([, each]) => {
-        const address = pullRequestAddressOf(each.url);
-
-        return address !== undefined && samePullRequestAddress(address, pullRequest);
-      }),
+      [...control.pullRequests]
+        .map(([agentId, listed]) => ({
+          agentId,
+          listed,
+          published: pullRequestAt(listed, pullRequest),
+        }))
+        .find((each) => each.published !== undefined),
     [control.pullRequests, pullRequest],
   );
 
-  const published = opened?.[1];
+  const published = opened?.published;
+
+  const others = useMemo(
+    () => otherRepositoryPullRequests(opened?.listed ?? [], pullRequest.repository),
+    [opened, pullRequest.repository],
+  );
 
   const source = usePullRequestSourceOf(pullRequest, { taskId }, published);
 
   return (
     <PullRequestSourceProvider value={source}>
       <WritePlaceProvider value={source.place}>
-        <PullRequestTabBody {...props} source={source} openerId={opened?.[0]} />
+        <PullRequestTabBody {...props} source={source} openerId={opened?.agentId} others={others} />
       </WritePlaceProvider>
     </PullRequestSourceProvider>
   );
@@ -2754,6 +2762,142 @@ function CompactTitle({
   );
 }
 
+type FilesThreads = {
+  readonly drafts: NonNullable<AgentOverviewConversation["pendingReview"]>["drafts"];
+  readonly pendingComments: PendingComments;
+  readonly threadList: readonly ReviewThread[];
+  readonly changesThreads: ChangesThreads;
+};
+
+function useFilesThreads(
+  conversation: AgentOverviewConversation | undefined,
+  picture: GitHubPictureDrawer,
+  refresh: () => void,
+): FilesThreads {
+  const now = useMinute();
+  const threadList = useMemo(() => reviewThreadsOf(conversation), [conversation]);
+  const drafts = conversation?.pendingReview?.drafts;
+
+  const pendingComments = useMemo<PendingComments>(
+    () => new Map((drafts ?? []).map((draft) => [draft.id, draft])),
+    [drafts],
+  );
+
+  const list = useMemo(() => pendingThreadsOf(threadList, drafts ?? []), [threadList, drafts]);
+
+  const draw = useCallback<ChangesThreads["draw"]>(
+    (thread, place) => <InlineThread thread={thread} place={place} now={now} picture={picture} />,
+    [now, picture],
+  );
+
+  const changesThreads = useMemo<ChangesThreads>(
+    () => ({ list, draw, refresh }),
+    [list, draw, refresh],
+  );
+
+  return { drafts, pendingComments, threadList, changesThreads };
+}
+
+type OtherPullRequest = ReturnType<typeof otherRepositoryPullRequests<AgentPullRequest>>[number];
+
+function RepositoryChanges({
+  repository,
+  open,
+  onOpenChange,
+  children,
+}: {
+  repository: string;
+  open: boolean;
+  onOpenChange: (open: boolean) => void;
+  children: ReactNode;
+}): React.JSX.Element {
+  return (
+    <>
+      <div className="flex-none border-t border-border p-tight-gap first:border-t-0">
+        <GroupHeader
+          label={repository}
+          look={GROUP_LOOK.SECTION}
+          heading={GROUP_HEADING.H3}
+          fold={{ open, onOpenChange }}
+        />
+      </div>
+      <Fill className={open ? undefined : "hidden"}>{children}</Fill>
+    </>
+  );
+}
+
+function OtherRepositoryChanges({
+  other,
+  place,
+  workspaceId,
+  shown,
+  tree,
+}: {
+  other: OtherPullRequest;
+  place: PullRequestSource["place"];
+  workspaceId: string;
+  shown: boolean;
+  tree: TreeShown;
+}): React.JSX.Element {
+  const { repository, number } = other.address;
+  const [open, setOpen] = useState(false);
+  const drawn = shown && open;
+
+  const pullRequest = useMemo(
+    () => ({ workspaceId, repository, number }),
+    [workspaceId, repository, number],
+  );
+
+  const source = usePullRequestSourceOf(pullRequest, place, other.pullRequest);
+  const changes = useChangesReads(source, drawn);
+
+  const conversationRead = partRead(
+    useLiveRead(repositoryPullRequestConversationQuery(drawn ? pullRequest : undefined)),
+  );
+
+  const conversation = landed(partOf(conversationRead));
+  const pictures = useMemo(() => ({ workspaceId, repository }), [workspaceId, repository]);
+  const picture = usePictureDrawer(pictures);
+
+  const { pendingComments, changesThreads } = useFilesThreads(
+    conversation,
+    picture,
+    conversationRead.ask,
+  );
+
+  const written = () => Promise.resolve(conversationRead.ask()).then(() => undefined);
+
+  return (
+    <PullRequestSourceProvider value={source}>
+      <ThreadWritesProvider value={{ onWritten: written }}>
+        <ThreadJumpContext value={undefined}>
+          <AnchorsContext value={undefined}>
+            <OpenFileTabProvider value={undefined}>
+              <HandTabActionsContext value={undefined}>
+                <PendingSurfaceProvider value={drawn}>
+                  <PendingCommentsProvider value={pendingComments}>
+                    <RepositoryChanges repository={repository} open={open} onOpenChange={setOpen}>
+                      <AgentChangesTab
+                        source={source}
+                        shown={drawn}
+                        tree={tree}
+                        threads={changesThreads}
+                        lineComments={{ pending: conversation?.pendingReview, onWritten: written }}
+                        reads={changes}
+                        fileCount={other.pullRequest.changedFiles}
+                      />
+                    </RepositoryChanges>
+                  </PendingCommentsProvider>
+                </PendingSurfaceProvider>
+              </HandTabActionsContext>
+            </OpenFileTabProvider>
+          </AnchorsContext>
+        </ThreadJumpContext>
+      </ThreadWritesProvider>
+    </PullRequestSourceProvider>
+  );
+}
+
 function PullRequestTabBody({
   source,
   shown,
@@ -2763,9 +2907,11 @@ function PullRequestTabBody({
   onView,
   onActions,
   openerId,
+  others,
 }: Omit<PullRequestTabProps, "control" | "pullRequest" | "taskId"> & {
   source: PullRequestSource;
   openerId: string | undefined;
+  others: readonly OtherPullRequest[];
 }): React.JSX.Element {
   const id = useId();
 
@@ -2902,6 +3048,7 @@ function PullRequestTabBody({
     if (askedYet(changes)) changes.ask();
   };
 
+  const [filesOpen, setFilesOpen] = useState(true);
   const [chaptersSeen, setChaptersSeen] = useState(false);
 
   if (!chaptersSeen && view === PULL_REQUEST_VIEW.CHAPTERS) setChaptersSeen(true);
@@ -2928,27 +3075,11 @@ function PullRequestTabBody({
   const options = useReviewOptions(pullRequest);
   const picks = usePullRequestPicks(overview, writes);
   const conversation = landed(parts.conversation);
-  const threadList = useMemo(() => reviewThreadsOf(conversation), [conversation]);
-  const drafts = pendingReview?.drafts;
 
-  const pendingComments = useMemo<PendingComments>(
-    () => new Map((drafts ?? []).map((draft) => [draft.id, draft])),
-    [drafts],
-  );
-
-  const filesThreads = useMemo(
-    () => pendingThreadsOf(threadList, drafts ?? []),
-    [threadList, drafts],
-  );
-
-  const drawThread = useCallback<ChangesThreads["draw"]>(
-    (thread, place) => <InlineThread thread={thread} place={place} now={now} picture={picture} />,
-    [now, picture],
-  );
-
-  const changesThreads = useMemo<ChangesThreads>(
-    () => ({ list: filesThreads, draw: drawThread, refresh: conversationRead.ask }),
-    [filesThreads, drawThread, conversationRead.ask],
+  const { drafts, pendingComments, threadList, changesThreads } = useFilesThreads(
+    conversation,
+    picture,
+    conversationRead.ask,
   );
 
   const threadJumps = useThreadJumps({
@@ -2974,6 +3105,19 @@ function PullRequestTabBody({
   const claimHeadRoom = useContext(PanelHeadRoomContext);
   const headRoom = phone ? undefined : claimHeadRoom;
   const listRoom = phone && fold.extent.lead ? fold.extent.room : 0;
+
+  const files = (
+    <AgentChangesTab
+      source={source}
+      shown={shown && !none && view === PULL_REQUEST_VIEW.FILES}
+      tree={tree}
+      threads={changesThreads}
+      lineComments={{ pending: pendingReview, onWritten: written }}
+      reads={changes}
+      reveal={threadJumps.filesReveal}
+      fileCount={published?.changedFiles}
+    />
+  );
 
   const page = (
     <ThreadWritesProvider value={{ onWritten: written }}>
@@ -3151,7 +3295,6 @@ function PullRequestTabBody({
                         <CHAPTERS_TAB
                           source={source}
                           shown={shown && view === PULL_REQUEST_VIEW.CHAPTERS}
-                          repository={repository}
                           tree={tree}
                           chapters={chapters}
                           changes={changes}
@@ -3174,18 +3317,28 @@ function PullRequestTabBody({
               <DiffListTopRoomContext value={listRoom}>
                 <PendingSurfaceProvider value={shown && !none && view === PULL_REQUEST_VIEW.FILES}>
                   <HandTabActionsContext value={viewActions.handFor(PULL_REQUEST_VIEW.FILES)}>
-                    <AgentChangesTab
-                      source={source}
-                      shown={shown && !none && view === PULL_REQUEST_VIEW.FILES}
-                      repository={repository}
-                      tree={tree}
-                      threads={changesThreads}
-                      lineComments={{ pending: pendingReview, onWritten: written }}
-                      reads={changes}
-                      reveal={threadJumps.filesReveal}
-                      fileCount={published?.changedFiles}
-                    />
+                    {others.length === 0 ? (
+                      files
+                    ) : (
+                      <RepositoryChanges
+                        repository={pullRequest.repository}
+                        open={filesOpen}
+                        onOpenChange={setFilesOpen}
+                      >
+                        {files}
+                      </RepositoryChanges>
+                    )}
                   </HandTabActionsContext>
+                  {others.map((other) => (
+                    <OtherRepositoryChanges
+                      key={other.address.repository}
+                      other={other}
+                      place={source.place}
+                      workspaceId={pullRequest.workspaceId}
+                      shown={shown && !none && view === PULL_REQUEST_VIEW.FILES}
+                      tree={tree}
+                    />
+                  ))}
                 </PendingSurfaceProvider>
               </DiffListTopRoomContext>
             </Fill>

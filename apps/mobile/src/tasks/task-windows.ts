@@ -202,7 +202,10 @@ export function useTaskAgentPullRequests(
 
   return useMemo(() => {
     if (taskId === undefined) return NO_ROWS;
-    const own = marked.filter((each) => each.taskId === taskId).map((each) => each.pullRequest);
+
+    const own = marked
+      .filter((each) => each.taskId === taskId)
+      .flatMap((each) => each.pullRequests);
 
     return [...own, ...listed];
   }, [taskId, marked, listed]);
@@ -218,7 +221,7 @@ export function useAgentPullRequestLines(agentId: string | undefined): readonly 
   const named = agentId === undefined || agentId === "" ? undefined : agentId;
   const marked = useAgentPullRequestRow(named);
 
-  return useMemo(() => (marked === undefined ? NO_ROWS : [marked.pullRequest]), [marked]);
+  return useMemo(() => (marked === undefined ? NO_ROWS : marked.pullRequests), [marked]);
 }
 
 export function useTaskListHoldsAnyTask(): boolean {

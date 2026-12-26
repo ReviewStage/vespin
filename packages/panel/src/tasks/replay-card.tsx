@@ -1,12 +1,7 @@
 import { computerAppsOf, messageWords } from "@repo/features/agent-parts";
 import { REPLAY_STEP_KIND, type Replay, type ReplayStep } from "@repo/features/agent-replay";
 import { TRANSCRIPT_KIND } from "@repo/features/agent-view";
-import type {
-  AgentPullRequest,
-  AgentSummary,
-  AgentTodos,
-  AgentTranscriptMessage,
-} from "@repo/features/agent-wire";
+import type { AgentSummary, AgentTodos, AgentTranscriptMessage } from "@repo/features/agent-wire";
 import { AGENT_SENDER } from "@repo/features/agent-wire";
 import { LINK_DESTINATION } from "@repo/features/link-grammar";
 import { messageFileChips } from "@repo/features/message-files";
@@ -83,6 +78,7 @@ import { SentMessage } from "./skill-chip.js";
 import { useMentionDoors } from "./task-mentions.js";
 import { TranscriptAgent } from "./transcript-agent.js";
 import { TranscriptTool, TranscriptWords } from "./transcript-blocks.js";
+import { type AgentPullRequestLists, markedPullRequestOf } from "./use-agent-pull-request.js";
 import { useAgentTranscript } from "./use-agent-transcript.js";
 import type { AgentsControl } from "./use-agents.js";
 import { useOpenPlace } from "./use-open-link.js";
@@ -96,7 +92,7 @@ export interface ReplayPlace {
   readonly tile: (agentId: string) => Actor | undefined;
   readonly card: (agentId: string) => ReactNode;
   readonly onOpen: ((agentId: string) => void) | undefined;
-  readonly pullRequests: ReadonlyMap<string, AgentPullRequest>;
+  readonly pullRequests: AgentPullRequestLists;
   readonly readAgent: ((agentId: string) => Promise<AgentSummary | undefined>) | undefined;
   readonly openGitHub: (url: string) => void;
   readonly shown: boolean;
@@ -542,7 +538,7 @@ function ReplayFoot({
   const held = useQuery(pullRequestPublishedQuery(agentId)).data;
   const published = held === undefined || "failure" in held ? undefined : held;
   const doors = useMentionDoors();
-  const pullRequest = place.pullRequests.get(agentId) ?? published?.pullRequest;
+  const pullRequest = markedPullRequestOf(place.pullRequests, agentId) ?? published?.pullRequest;
   const branch = published?.branch ?? undefined;
 
   const words =

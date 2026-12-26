@@ -280,6 +280,7 @@ export const listedPullRequestSchema = EffectSchema.Struct({
   agentId: EffectSchema.String,
   taskId: EffectSchema.String,
   pullRequest: agentPullRequestSchema,
+  pullRequests: EffectSchema.Array(agentPullRequestSchema),
 });
 
 export type ListedPullRequest = typeof listedPullRequestSchema.Type;

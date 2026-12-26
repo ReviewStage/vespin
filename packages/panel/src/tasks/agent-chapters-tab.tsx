@@ -662,7 +662,6 @@ const NO_THREADS: ChangesThreads = { list: [], draw: () => null };
 function ChaptersReading({
   source,
   shown,
-  repository,
   tree,
   chapters,
   model,
@@ -676,7 +675,6 @@ function ChaptersReading({
 }: {
   source: PullRequestSource;
   shown: boolean;
-  repository: string | null;
   tree: TreeShown;
   chapters: readonly Chapter[];
   model: string;
@@ -961,7 +959,6 @@ function ChaptersReading({
               key={row.key}
               source={source}
               shown={shown}
-              repository={repository}
               tree={filesTree}
               threads={chapterThreads}
               lineComments={lineComments}
@@ -1035,7 +1032,6 @@ function chaptersState(
 export function AgentChaptersTab({
   source,
   shown,
-  repository,
   tree,
   chapters,
   changes,
@@ -1044,7 +1040,6 @@ export function AgentChaptersTab({
 }: {
   source: PullRequestSource;
   shown: boolean;
-  repository: string | null;
   tree: TreeShown;
   chapters: ChaptersRead;
   changes: ChangesReads;
@@ -1087,7 +1082,6 @@ export function AgentChaptersTab({
     <ChaptersReading
       source={source}
       shown={shown}
-      repository={repository}
       tree={tree}
       chapters={state.chapters}
       model={state.model}

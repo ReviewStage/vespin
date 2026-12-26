@@ -196,6 +196,7 @@ import {
 } from "../tasks/task-tab-model.js";
 import { TERMINAL_KIND, type TerminalKind } from "../tasks/terminal-session.js";
 import { TerminalCount, TerminalTab } from "../tasks/terminal-tab.js";
+import { pullRequestAt } from "../tasks/use-agent-pull-request.js";
 import {
   type AgentsControl,
   type AgentsSource,
@@ -559,16 +560,9 @@ export function listedAgentOf(
   pullRequest: NumberedAddress,
 ): { readonly agent: AgentSummary; readonly pullRequest: AgentPullRequest } | undefined {
   for (const agent of everyTaskAgent(agents)) {
-    const listed = agents.pullRequests.get(agent.id);
-    const address = listed === undefined ? undefined : pullRequestAddressOf(listed.url);
+    const listed = pullRequestAt(agents.pullRequests.get(agent.id) ?? [], pullRequest);
 
-    if (
-      listed !== undefined &&
-      address !== undefined &&
-      samePullRequestAddress(address, pullRequest)
-    ) {
-      return { agent, pullRequest: listed };
-    }
+    if (listed !== undefined) return { agent, pullRequest: listed };
   }
 
   return undefined;

@@ -3007,7 +3007,7 @@ export function inboxTasksView(profile: string, list: ListedTasksView): ListedTa
     ],
     agentPullRequests: [
       ...(list.agentPullRequests ?? []).filter((each) => each.taskId !== TASK.INVITES),
-      ...SWEEP_PULL_REQUESTS,
+      ...SWEEP_PULL_REQUESTS.map((each) => ({ ...each, pullRequests: [each.pullRequest] })),
       ...(invitesAgent === undefined
         ? []
         : [
@@ -3015,6 +3015,7 @@ export function inboxTasksView(profile: string, list: ListedTasksView): ListedTa
               agentId: invitesAgent.id,
               taskId: TASK.INVITES,
               pullRequest: { ...INVITES_PULL_REQUEST, changedFiles: 14 },
+              pullRequests: [{ ...INVITES_PULL_REQUEST, changedFiles: 14 }],
             },
           ]),
     ],

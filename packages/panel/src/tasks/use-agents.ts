@@ -121,7 +121,7 @@ import { keptSkills } from "./repository-skills.js";
 import type { SkillSource } from "./skill-picker.js";
 import type { MessageSender, MessageUnsender } from "./use-agent-composer.js";
 import type { ChoiceWriter } from "./use-agent-model.js";
-import { useListedPullRequests } from "./use-agent-pull-request.js";
+import { type AgentPullRequestLists, useListedPullRequests } from "./use-agent-pull-request.js";
 import type { ServersWriter } from "./use-agent-servers.js";
 import type { InboxAnswerer, InboxImageReader, InboxMessenger } from "./use-task-inbox.js";
 
@@ -321,7 +321,7 @@ type ListedRows = "agents" | "archived" | "pullRequests";
 export type TaskAgentsControl = Omit<AgentsControl, ListedRows> & {
   readonly rows: TaskAgentRows;
   readonly rowNow: (agentId: string) => AgentSummary | undefined;
-  readonly pullRequestNow: (agentId: string) => AgentPullRequest | undefined;
+  readonly pullRequestsNow: (agentId: string) => readonly AgentPullRequest[] | undefined;
   readonly archivedIds: readonly string[] | undefined;
   readonly workingIds: readonly string[] | undefined;
 };
@@ -346,7 +346,7 @@ export function placeAgents(
     archivedIds: _archived,
     workingIds: _working,
     rowNow: _rowNow,
-    pullRequestNow: _pullRequestNow,
+    pullRequestsNow: _pullRequestsNow,
     ...acts
   } = control;
 
@@ -370,9 +370,9 @@ export function agentsNow(control: HeldAgents): ListedAgents {
 
   const pullRequests = new Map(
     [...(agents ?? []), ...(archived ?? [])].flatMap((agent) => {
-      const pullRequest = control.pullRequestNow(agent.id);
+      const pullRequests = control.pullRequestsNow(agent.id);
 
-      return pullRequest === undefined ? [] : [[agent.id, pullRequest] as const];
+      return pullRequests === undefined ? [] : [[agent.id, pullRequests] as const];
     }),
   );
 
@@ -429,10 +429,10 @@ export function useTaskAgentsFor(
   const own = useTaskAgent("rows" in control ? control : undefined, agentId);
   const task = "rows" in control ? control : undefined;
 
-  const ownPullRequest = useTaskListRow(
+  const ownPullRequests = useTaskListRow(
     collections.agentPullRequests,
     task === undefined ? undefined : agentId,
-  )?.pullRequest;
+  )?.pullRequests;
 
   return useMemo(() => {
     if (!("rows" in control)) return control;
@@ -443,19 +443,18 @@ export function useTaskAgentsFor(
 
     const pullRequests = new Map(now.pullRequests);
 
-    if (own !== undefined && ownPullRequest !== undefined) pullRequests.set(own.id, ownPullRequest);
+    if (own !== undefined && ownPullRequests !== undefined)
+      pullRequests.set(own.id, ownPullRequests);
 
     return placeAgents(control, {
       agents: withOwn(now.agents),
       archived: withOwn(now.archived),
       pullRequests,
     });
-  }, [control, own, ownPullRequest]);
+  }, [control, own, ownPullRequests]);
 }
 
-export function useTaskPullRequestsOf(
-  control: AgentsSource,
-): ReadonlyMap<string, AgentPullRequest> {
+export function useTaskPullRequestsOf(control: AgentsSource): AgentPullRequestLists {
   const collections = useTaskListCollections();
   const taskId = "rows" in control ? control.rows.taskId : undefined;
 
@@ -754,7 +753,7 @@ export interface AgentsControl {
   deleteAgent: AgentDeleteMutation;
   readAgent: (agentId: string) => Promise<AgentSummary | undefined>;
   readTranscript: TranscriptReader;
-  pullRequests: ReadonlyMap<string, AgentPullRequest>;
+  pullRequests: AgentPullRequestLists;
   keywords: readonly string[];
   readSkills: SkillSource | undefined;
   answerInbox: InboxAnswerer;
@@ -1100,8 +1099,8 @@ export function useAgents(input: {
   const places = useAgentPlaces(collections, taskId);
   const standing = useStanding<AgentPlace>(taskId, input.agentsFollowed ? places : undefined, held);
 
-  const pullRequestNow = useCallback(
-    (agentId: string) => collections.agentPullRequests.get(agentId)?.pullRequest,
+  const pullRequestsNow = useCallback(
+    (agentId: string) => collections.agentPullRequests.get(agentId)?.pullRequests,
     [collections],
   );
 
@@ -1960,7 +1959,7 @@ export function useAgents(input: {
   const control: TaskAgentsControl = useSteadyDoors({
     rows,
     rowNow: rowOf,
-    pullRequestNow,
+    pullRequestsNow,
     archivedIds,
     workingIds,
     agentIds,

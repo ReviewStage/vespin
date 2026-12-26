@@ -1,15 +1,16 @@
-import type { AgentPullRequest, ListedAgent } from "@repo/features/agent-wire";
+import type { ListedAgent } from "@repo/features/agent-wire";
 import { agentLastMovedAt } from "@repo/features/task-agents-model";
 import type { ListRowFold, ListRowNest, ListRowShortcut } from "@repo/ui";
 import type { VirtualRowPlace } from "@repo/ui/virtual-rows";
 import { memo } from "react";
 import { AgentCard, listedRowSubject } from "../tasks/agent-ref.js";
+import type { AgentPullRequestLists } from "../tasks/use-agent-pull-request.js";
 import type { AgentsControl } from "../tasks/use-agents.js";
 import type { MenuEntry } from "./action-menu.js";
 import { AgentListRow, type AgentRowLook } from "./agent-list-row.js";
 import type { ChosenRows } from "./tasks-selection.js";
 
-const NO_PULL_REQUESTS: ReadonlyMap<string, AgentPullRequest> = new Map();
+const NO_PULL_REQUESTS: AgentPullRequestLists = new Map();
 
 export const ManagerRow = memo(function ManagerRow({
   agent,

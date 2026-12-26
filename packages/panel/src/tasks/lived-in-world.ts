@@ -535,23 +535,24 @@ function pullRequestOf({ story }: CastStory) {
   if (pullRequest === undefined) return [];
   const repository = story.task.repository ?? LIVED_IN_REPOSITORY.VESPIN;
 
+  const listed = {
+    number: pullRequest.number,
+    title: pullRequest.title,
+    url: `https://github.com/${repository}/pull/${pullRequest.number}`,
+    state:
+      story.task.status === TASK_STATUS.DONE ? PULL_REQUEST_STATE.MERGED : PULL_REQUEST_STATE.OPEN,
+    checks: pullRequest.checks,
+    additions: pullRequest.additions,
+    deletions: pullRequest.deletions,
+    changedFiles: pullRequest.changedFiles,
+  };
+
   return [
     {
       agentId: agentIdOf(story),
       taskId: taskIdOf(story),
-      pullRequest: {
-        number: pullRequest.number,
-        title: pullRequest.title,
-        url: `https://github.com/${repository}/pull/${pullRequest.number}`,
-        state:
-          story.task.status === TASK_STATUS.DONE
-            ? PULL_REQUEST_STATE.MERGED
-            : PULL_REQUEST_STATE.OPEN,
-        checks: pullRequest.checks,
-        additions: pullRequest.additions,
-        deletions: pullRequest.deletions,
-        changedFiles: pullRequest.changedFiles,
-      },
+      pullRequest: listed,
+      pullRequests: [listed],
     },
   ];
 }

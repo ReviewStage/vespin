@@ -834,7 +834,7 @@ export function agentPullRequestOf(row: AgentLiveRow): ListedPullRequest | undef
 
   return marked === null || taskId === null
     ? undefined
-    : { agentId: row.id, taskId, pullRequest: marked };
+    : { agentId: row.id, taskId, pullRequest: marked, pullRequests: pullRequestsOfRow(row) };
 }
 
 type ContinuedByOf = (agentId: string) => ContinuedBy | undefined;

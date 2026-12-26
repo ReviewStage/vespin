@@ -1,4 +1,4 @@
-import type { AgentPullRequest, ListedAgent } from "@repo/features/agent-wire";
+import type { ListedAgent } from "@repo/features/agent-wire";
 import { inboxRowOf } from "@repo/features/inbox-digest";
 import { inboxLineKind, inboxPreview } from "@repo/features/inbox-list-model";
 import type { InboxItem } from "@repo/features/inbox-wire";
@@ -55,6 +55,10 @@ import { inboxLineGlyph } from "../tasks/inbox-item-parts.js";
 import { PullRequestMark } from "../tasks/pull-request-mark.js";
 import { ReviewBadge } from "../tasks/pull-request-people.js";
 import type { AgentThreads } from "../tasks/threads-dock.js";
+import {
+  type AgentPullRequestLists,
+  markedPullRequestOf,
+} from "../tasks/use-agent-pull-request.js";
 import { type AgentsControl, placeAgents, readAgentById } from "../tasks/use-agents.js";
 import { usePlainLinkNames } from "../tasks/use-link-standing.js";
 import { useUnreadTasks } from "../tasks/use-task-looks.js";
@@ -266,14 +270,14 @@ function ManagerAgentRow({
   each: PersonAgent;
   tasks: TasksControl;
   agents: AgentsControl;
-  pullRequests: ReadonlyMap<string, AgentPullRequest>;
+  pullRequests: AgentPullRequestLists;
   more: boolean;
 }): React.JSX.Element {
   const { task, agent: handed, at } = each;
   const agent = useTaskListRow(useTaskListCollections().agents, handed.id) ?? handed;
   const { models } = agents;
   const subject = listedRowSubject(agent, at, { models, me: tasks.me, pullRequests });
-  const pullRequest = pullRequests.get(agent.id);
+  const pullRequest = markedPullRequestOf(pullRequests, agent.id);
   const [open, setOpen] = useState(false);
   const steps = useMemo(() => agentProgress(agent.milestones), [agent.milestones]);
 
@@ -314,7 +318,7 @@ function ManagerAgents({
 }: {
   tasks: TasksControl;
   agents: readonly PersonAgent[];
-  pullRequests: ReadonlyMap<string, AgentPullRequest>;
+  pullRequests: AgentPullRequestLists;
 }): React.JSX.Element | null {
   const { shown, foot } = useCapped(agents, AGENT_ROWS);
   const more = !useCoarsePointer();
@@ -452,7 +456,7 @@ export function ManagerOverview({
   );
 
   const byAgent = useMemo(
-    () => new Map(overview.pullRequests.map((each) => [each.agent.id, each.pullRequest])),
+    () => new Map(overview.pullRequests.map((each) => [each.agent.id, [each.pullRequest]])),
     [overview.pullRequests],
   );
 

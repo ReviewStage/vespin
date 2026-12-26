@@ -119,7 +119,7 @@ export function useSidebarAgents({
 
   const pullRequests = useMemo(
     () =>
-      new Map((listedPullRequests ?? []).map((each) => [each.agentId, each.pullRequest] as const)),
+      new Map((listedPullRequests ?? []).map((each) => [each.agentId, each.pullRequests] as const)),
     [listedPullRequests],
   );
 

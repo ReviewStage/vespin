@@ -150,6 +150,7 @@ export const RUN_PROFILE = {
   AGENT_VOICE_LIVE: "agent-voice-live",
   AGENT_CHECKS: "agent-checks",
   AGENT_FILES: "agent-files",
+  AGENT_FILES_REPOSITORIES: "agent-files-repositories",
   AGENT_CHAPTERS: "agent-chapters",
   AGENT_FILE: "agent-file",
   AGENT_PAGE: "agent-page",

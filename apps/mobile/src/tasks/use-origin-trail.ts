@@ -167,22 +167,25 @@ export function useListedPullRequestOpener(
   const rows = windowRows(
     useWindow((q) =>
       enabled
-        ? q
-            .from({ listed: agentPullRequests })
-            .select(({ listed }) => ({ agentId: listed.agentId, url: listed.pullRequest.url }))
+        ? q.from({ listed: agentPullRequests }).select(({ listed }) => ({
+            agentId: listed.agentId,
+            pullRequests: listed.pullRequests,
+          }))
         : undefined,
     ),
   );
 
-  return rows.find((row) => {
-    const address = pullRequestAddressOf(row.url);
+  return rows.find((row) =>
+    row.pullRequests.some(({ url }) => {
+      const address = pullRequestAddressOf(url);
 
-    return (
-      address !== undefined &&
-      address.number === number &&
-      address.repository.toLowerCase() === repository.toLowerCase()
-    );
-  })?.agentId;
+      return (
+        address !== undefined &&
+        address.number === number &&
+        address.repository.toLowerCase() === repository.toLowerCase()
+      );
+    }),
+  )?.agentId;
 }
 
 export function useOriginMessage(from: FromMessage | undefined): OriginMessageRead | undefined {

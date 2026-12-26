@@ -108,6 +108,10 @@ const PROFILE_FEATURE = {
     surface: "Agent files changed",
     entry: "packages/panel/src/tasks/agent-changes-tab.tsx",
   },
+  [RUN_PROFILE.AGENT_FILES_REPOSITORIES]: {
+    surface: "Agent files changed (two repositories)",
+    entry: "packages/panel/src/tasks/agent-pull-request-tab.tsx",
+  },
   [RUN_PROFILE.AGENT_CHAPTERS]: {
     surface: "Agent chapters",
     entry: "packages/panel/src/tasks/agent-chapters-tab.tsx",

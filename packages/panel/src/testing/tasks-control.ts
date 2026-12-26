@@ -239,7 +239,7 @@ export function taskAgentsOf(
     ...acts,
     rows: { taskId, followed: taskId !== undefined, held },
     rowNow: (agentId) => held?.find((agent) => agent.id === agentId),
-    pullRequestNow: (agentId) => pullRequests.get(agentId),
+    pullRequestsNow: (agentId) => pullRequests.get(agentId),
     archivedIds: archived?.map((agent) => agent.id),
     workingIds: agents?.flatMap((agent) => (agentAtWork(agent.status) ? [agent.id] : [])),
   };

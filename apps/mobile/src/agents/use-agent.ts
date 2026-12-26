@@ -270,7 +270,7 @@ const NO_PULL_REQUESTS: readonly AgentPullRequest[] = [];
 export function useAgentPullRequests(agentId: string): readonly AgentPullRequest[] {
   const listed = useAgentPullRequestRow(agentId);
 
-  return useMemo(() => (listed === undefined ? NO_PULL_REQUESTS : [listed.pullRequest]), [listed]);
+  return useMemo(() => (listed === undefined ? NO_PULL_REQUESTS : listed.pullRequests), [listed]);
 }
 
 export function useHeldAgentStep(agentId: string, status: AgentStatus): string | undefined {

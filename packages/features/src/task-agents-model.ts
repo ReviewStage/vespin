@@ -12,6 +12,7 @@ import {
   PULL_REQUEST_STATE,
   pullRequestAuthorOf,
 } from "./agent-wire.js";
+import { type NumberedAddress, pullRequestAddressOf } from "./link-grammar.js";
 import type { TaskAgentsSummary, TaskPullRequestLine, TaskPullRequests } from "./task-wire.js";
 import { countWords, TERM } from "./words.js";
 
@@ -137,6 +138,25 @@ export function agentMarkedPullRequest<PullRequest extends Pick<TaskPullRequestL
   pullRequests: readonly PullRequest[],
 ): PullRequest | undefined {
   return markedPullRequest(pullRequests);
+}
+
+export function otherRepositoryPullRequests<
+  PullRequest extends Pick<AgentPullRequest, "state" | "url">,
+>(
+  pullRequests: readonly PullRequest[],
+  own: string,
+): readonly { readonly address: NumberedAddress; readonly pullRequest: PullRequest }[] {
+  const drawn = new Set([own.toLowerCase()]);
+
+  return inPullRequestOrder(pullRequests, (each) => each).flatMap((pullRequest) => {
+    const address = pullRequestAddressOf(pullRequest.url);
+    const repository = address?.repository.toLowerCase();
+
+    if (address === undefined || repository === undefined || drawn.has(repository)) return [];
+    drawn.add(repository);
+
+    return [{ address, pullRequest }];
+  });
 }
 
 export function taskAgentsStatus(

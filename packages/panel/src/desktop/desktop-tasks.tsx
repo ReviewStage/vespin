@@ -749,10 +749,10 @@ function DescriptionDocument({
   const changesPeople = useChangesPeopleOf(
     useMemo(
       () =>
-        [...agentPullRequests].flatMap(([agentId, each]) => {
-          const address = pullRequestAddressOf(each.url);
+        [...agentPullRequests.values()].flat().flatMap(({ url }) => {
+          const address = pullRequestAddressOf(url);
 
-          return address === undefined ? [] : [[agentId, address] as const];
+          return address === undefined ? [] : [[url, address] as const];
         }),
       [agentPullRequests],
     ),
@@ -772,7 +772,7 @@ function DescriptionDocument({
       subject: agentSubject(held, agentId, views.held, false),
       models: agents.models,
       pullRequest,
-      people: peopleOf(changesPeople.get(agentId), pullRequest),
+      people: peopleOf(changesPeople.get(pullRequest.url), pullRequest),
       onOpenAgent: () => openAgentColumn(agentId),
     });
 

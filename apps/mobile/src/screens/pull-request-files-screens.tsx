@@ -20,6 +20,7 @@ import {
   REVIEW_COMMENT_SIDE,
   type ReviewCommentMode,
 } from "@repo/features/pull-request-write-wire";
+import { otherRepositoryPullRequests } from "@repo/features/task-agents-model";
 import {
   BAR_TITLE,
   ChangedFileRow,
@@ -54,6 +55,8 @@ import { usePullRequestChanges } from "../pull-requests/use-pull-request-changes
 import { usePullRequestThreads } from "../pull-requests/use-pull-request-threads.js";
 import { useFileViewed, usePullRequestViewed } from "../pull-requests/use-pull-request-viewed.js";
 import { useOnOwnTab } from "../tab-route.js";
+import { useAgentPullRequestLines } from "../tasks/task-windows.js";
+import { useListedPullRequestOpener } from "../tasks/use-origin-trail.js";
 import {
   ChangedFileBar,
   ChangedFileState,
@@ -102,6 +105,52 @@ function viewedWords(viewed: number): string {
   return viewed === 0 ? "" : ` · ${viewed} viewed`;
 }
 
+function OtherRepositoryFiles({
+  pullRequest: key,
+  search,
+  hideViewed,
+}: {
+  readonly pullRequest: PullRequestKey;
+  readonly search: string;
+  readonly hideViewed: boolean;
+}) {
+  const changes = usePullRequestChanges(key);
+  const viewed = usePullRequestViewed(key);
+  const { files } = changes;
+
+  const kept = filterFiles(treeOrder(files ?? []), search).filter(
+    (file) => !hideViewed || !viewed.viewed(file.path),
+  );
+
+  const refused = viewed.note ?? (changes.failed ? CHANGES_WORDS.FAILED : undefined);
+
+  const state =
+    files === undefined
+      ? CHANGES_WORDS.READING
+      : files.length === 0
+        ? CHANGES_WORDS.EMPTY
+        : changes.truncated
+          ? CHANGES_WORDS.TRUNCATED
+          : undefined;
+
+  return (
+    <ListSection
+      title={key.repository}
+      foldable
+      footer={refused ?? state}
+      footerTone={footerToneOf(refused)}
+    >
+      {kept.map((file) => {
+        const route = iosPullRequestFileRoute(key, file.path);
+
+        return (
+          <ChangedFileRow key={route} id={route} file={file} viewed={viewed.viewed(file.path)} />
+        );
+      })}
+    </ListSection>
+  );
+}
+
 export function PullRequestFilesScreen() {
   const key = usePullRequestKey();
   const router = useRouter();
@@ -112,6 +161,10 @@ export function PullRequestFilesScreen() {
   const viewed = usePullRequestViewed(key);
   const [search, setSearch] = useState("");
   const [hideViewed, setHideViewed] = useState(false);
+  const agentId = useListedPullRequestOpener(key.repository, key.number, true);
+  const lines = useAgentPullRequestLines(agentId);
+  const others = otherRepositoryPullRequests(lines, key.repository);
+  const grouped = others.length > 0;
   const files = changes.files;
   const tally = files === undefined ? undefined : changesTally(files);
 
@@ -160,11 +213,15 @@ export function PullRequestFilesScreen() {
   const kept = hideViewed ? searched.filter((file) => !viewed.viewed(file.path)) : searched;
 
   const refused =
-    viewed.note ?? (files !== undefined && changes.failed ? CHANGES_WORDS.FAILED : undefined);
+    viewed.note ??
+    ((files !== undefined || grouped) && changes.failed ? CHANGES_WORDS.FAILED : undefined);
 
-  const footer = refused ?? (changes.truncated ? CHANGES_WORDS.TRUNCATED : undefined);
+  const reading = files === undefined && !changes.failed ? CHANGES_WORDS.READING : undefined;
 
-  const byPath = new Map(kept.map((file) => [file.path, file]));
+  const footer =
+    refused ??
+    (changes.truncated ? CHANGES_WORDS.TRUNCATED : undefined) ??
+    (grouped ? (files?.length === 0 ? CHANGES_WORDS.EMPTY : reading) : undefined);
 
   const empty =
     files === undefined ? (
@@ -194,20 +251,41 @@ export function PullRequestFilesScreen() {
           look={LIST_LOOK.PLAIN}
           barStands
           searched={search}
-          empty={empty}
+          empty={grouped ? undefined : empty}
           onRefresh={async () => {
             viewed.refresh();
             await changes.refresh();
           }}
-          onSelect={(path) => {
-            if (byPath.has(path)) router.push(onOwnTab(iosPullRequestFileRoute(key, path)));
-          }}
+          onSelect={(route) => router.push(onOwnTab(route))}
         >
-          <ListSection footer={footer} footerTone={footerToneOf(refused)}>
-            {kept.map((file) => (
-              <ChangedFileRow key={file.path} file={file} viewed={viewed.viewed(file.path)} />
-            ))}
+          <ListSection
+            key={key.repository}
+            title={grouped ? key.repository : undefined}
+            foldable={grouped}
+            footer={footer}
+            footerTone={footerToneOf(refused)}
+          >
+            {kept.map((file) => {
+              const route = iosPullRequestFileRoute(key, file.path);
+
+              return (
+                <ChangedFileRow
+                  key={route}
+                  id={route}
+                  file={file}
+                  viewed={viewed.viewed(file.path)}
+                />
+              );
+            })}
           </ListSection>
+          {others.map(({ address }) => (
+            <OtherRepositoryFiles
+              key={address.repository}
+              pullRequest={{ workspaceId: key.workspaceId, ...address }}
+              search={search}
+              hideViewed={hideViewed}
+            />
+          ))}
         </RowList>
       </Screen>
     </>

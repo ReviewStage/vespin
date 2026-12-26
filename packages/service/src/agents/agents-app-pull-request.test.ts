@@ -19,6 +19,7 @@ import {
 } from "@repo/features/agent-wire";
 import { REACTION } from "@repo/features/pull-request-write-wire";
 import { Effect, Schema } from "effect";
+import { ACTION_RESULT_STATUS } from "../core.js";
 import { SERVER_EVENT } from "../events/server-events.js";
 import { HOSTED_HTTP_STATUS } from "../http/http.js";
 import {
@@ -43,6 +44,8 @@ import {
   startedAgent,
 } from "../testing/agents-app-support.js";
 import type { RepositoryScript } from "../testing/github-app-fake.js";
+import { runReadAgentChanges } from "./agent-changes-tool.js";
+import { AGENT_CALLER } from "./agent-tools.js";
 
 function actionAs(
   bearer: string,
@@ -634,7 +637,7 @@ it.layer(getTestDB())("changing an agent's pull request", (it) => {
           );
         };
 
-        const { owner, other, task, ask } = yield* openTask({
+        const { owner, other, task, ask, run } = yield* openTask({
           github,
           repositories: [RELAY, web],
         });
@@ -689,6 +692,41 @@ it.layer(getTestDB())("changing an agent's pull request", (it) => {
           [RELAY_FULL_NAME, [[RELAY_FULL_NAME, "README.md"]]],
           [webName, [[webName, "README.md"]]],
         ]);
+
+        const toolReads = (userId: string, file?: { repository?: string; path: string }) =>
+          run(
+            runReadAgentChanges(
+              {
+                caller: {
+                  kind: AGENT_CALLER.MEMBER,
+                  userId,
+                  workspaceId: task.workspaceId,
+                  clientId: "client",
+                },
+              },
+              { agentId: agent.id, ...file },
+            ),
+          );
+
+        const told = yield* toolReads(owner);
+        assert.partialDeepStrictEqual(told, {
+          repository: RELAY_FULL_NAME,
+          pullRequest: { files: [{ path: "README.md" }] },
+          otherPullRequests: [
+            { repository: webName, branch: PUBLISHED.branch, files: [{ path: "README.md" }] },
+          ],
+        });
+        assert.partialDeepStrictEqual(
+          yield* toolReads(owner, { repository: webName, path: "README.md" }),
+          { file: { path: "README.md", patch: "@@" } },
+        );
+
+        for (const refused of [
+          yield* toolReads(owner, { repository: "acme/elsewhere", path: "README.md" }),
+          yield* toolReads(other),
+        ]) {
+          assert.equal(refused.status, ACTION_RESULT_STATUS.REJECTED);
+        }
 
         const one = read(yield* changesOf(owner, String(PUBLISHED.number)));
         assert.equal(one.pullRequest?.repository, RELAY_FULL_NAME);

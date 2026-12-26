@@ -865,6 +865,7 @@ export function pullRequestMovesTasksView(
           agentPullRequests: agentPullRequests.map((each) => ({
             ...each,
             pullRequest: listedMoved(each.pullRequest, moves),
+            pullRequests: each.pullRequests.map((listed) => listedMoved(listed, moves)),
           })),
         }),
   };

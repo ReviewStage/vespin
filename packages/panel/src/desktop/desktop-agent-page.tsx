@@ -122,7 +122,7 @@ import { ManagerGlyph } from "../tasks/tab-look.js";
 import { COLUMN, pressTab, TAB_PRESS, type TabPressed } from "../tasks/tab-press.js";
 import { PULL_REQUEST_VIEW, THREAD_PANE_WIDTH } from "../tasks/task-tab-model.js";
 import type { AgentThreads } from "../tasks/threads-dock.js";
-import { useListedPullRequest } from "../tasks/use-agent-pull-request.js";
+import { useAgentListedPullRequests } from "../tasks/use-agent-pull-request.js";
 import { type AgentsControl, placeAgents, type TaskAgentsControl } from "../tasks/use-agents.js";
 import { OpenAddressesHere, openPullRequestsHere } from "../tasks/use-open-link.js";
 import { usePinnedThreads } from "../tasks/use-pinned-threads.js";
@@ -230,7 +230,7 @@ function useOwnAgents(
 ): AgentsControl {
   const { skills, keywords } = place;
 
-  const pullRequest = useListedPullRequest(agent.id);
+  const pullRequests = useAgentListedPullRequests(agent.id);
 
   return useMemo(() => {
     const archived = agent.archivedAt !== undefined;
@@ -239,14 +239,14 @@ function useOwnAgents(
       ...placeAgents(control, {
         agents: archived ? [] : [agent],
         archived: archived ? [agent] : [],
-        pullRequests: new Map(pullRequest === undefined ? [] : [[agent.id, pullRequest]]),
+        pullRequests: new Map([[agent.id, pullRequests]]),
       }),
       agentIds: [agent.id],
       heldIds: [agent.id],
       readSkills: skills,
       keywords,
     };
-  }, [control, agent, pullRequest, skills, keywords]);
+  }, [control, agent, pullRequests, skills, keywords]);
 }
 
 interface OwnAgentThreads {

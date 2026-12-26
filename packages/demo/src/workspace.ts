@@ -9,6 +9,7 @@ export const LIVED_IN_ORG = "ReviewStage";
 
 export const LIVED_IN_REPOSITORY = {
   VESPIN: `${LIVED_IN_ORG}/vespin`,
+  HANDBOOK: `${LIVED_IN_ORG}/handbook`,
 } as const;
 
 const LIVED_IN_LOGO =

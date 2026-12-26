@@ -20,7 +20,7 @@ const AGENT_DETAIL = {
 
 const DETAIL_JOIN = " · ";
 
-const NO_PULL_REQUESTS = new Map<string, AgentPullRequest>();
+const NO_PULL_REQUESTS = new Map<string, readonly AgentPullRequest[]>();
 
 export interface AgentRowPlace extends MentionedAgentsPlace {
   readonly directory: EditReader;

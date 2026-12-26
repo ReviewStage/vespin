@@ -34,8 +34,11 @@ import {
   AGENT_RUNTIME,
   AGENT_SENDER,
   AGENT_STATUS,
+  type AgentChangedFile,
+  type AgentPullRequest,
   type AgentSummary,
   type AgentTranscriptMessage,
+  CHANGED_FILE_STATUS,
   CHECK_SUMMARY,
   type GitHubPerson,
   PULL_REQUEST_STATE,
@@ -49,10 +52,12 @@ import {
   type DescriptionCommentThread,
 } from "@repo/features/description-comment-wire";
 import { DEVICE_PLATFORM } from "@repo/features/device-agent-wire";
+import type { NumberedAddress } from "@repo/features/link-grammar";
 import { LIVE_READ } from "@repo/features/live-wire";
 import { PAGE_OWNER, type PagePlace } from "@repo/features/page-wire";
 import type { PullRequestChaptersAnswer } from "@repo/features/pull-request-chapters-wire";
 import type {
+  RepositoryChangesAnswerView,
   RepositoryOverviewChecksAnswerView,
   RepositoryOverviewConversationAnswerView,
   RepositoryOverviewPullRequestAnswerView,
@@ -704,6 +709,62 @@ const PUBLISHED: AgentPullRequestAnswerView = {
   },
 };
 
+const HANDBOOK = LIVED_IN_REPOSITORY.HANDBOOK;
+
+const HANDBOOK_HEAD_SHA = "6c1e3b5d7f9a3f9a1c7e5b2d4f6a8c0e1b3d5f7a";
+
+const HANDBOOK_LINES = [
+  "# Commenting on pictures",
+  "",
+  "Drag over any picture in a thread to comment on that part of it.",
+  "",
+  "1. Open the picture.",
+  "2. Drag a box over the part you mean.",
+  "3. Write the comment and press Enter.",
+];
+
+const HANDBOOK_FILES: readonly AgentChangedFile[] = [
+  {
+    path: "guides/picture-comments.md",
+    previousPath: null,
+    status: CHANGED_FILE_STATUS.ADDED,
+    additions: HANDBOOK_LINES.length,
+    deletions: 0,
+    patch: [
+      `@@ -0,0 +1,${HANDBOOK_LINES.length} @@`,
+      ...HANDBOOK_LINES.map((line) => `+${line}`),
+    ].join("\n"),
+    omitted: null,
+  },
+  {
+    path: "guides/index.md",
+    previousPath: null,
+    status: CHANGED_FILE_STATUS.MODIFIED,
+    additions: 1,
+    deletions: 0,
+    patch: [
+      "@@ -3,3 +3,4 @@",
+      " - [Threads](./threads.md)",
+      "+- [Commenting on pictures](./picture-comments.md)",
+      " - [Review](./review.md)",
+      " - [Shortcuts](./shortcuts.md)",
+    ].join("\n"),
+    omitted: null,
+  },
+];
+
+const HANDBOOK_PULL_REQUEST: AgentPullRequest = {
+  number: 214,
+  title: "docs: comment on any picture",
+  url: `https://github.com/${HANDBOOK}/pull/214`,
+  state: PULL_REQUEST_STATE.OPEN,
+  checks: CHECK_SUMMARY.PASSING,
+  additions: HANDBOOK_LINES.length + 1,
+  deletions: 0,
+  changedFiles: HANDBOOK_FILES.length,
+  repository: HANDBOOK,
+};
+
 const CHANGES = {
   pullRequest: {
     url: PULL_REQUEST.url,
@@ -760,6 +821,7 @@ type AgentStage =
       readonly transcript?: TranscriptLength;
       readonly held?: true;
       readonly voice?: VoiceStage;
+      readonly repositories?: true;
     }
   | { readonly file: string }
   | { readonly page: string; readonly place?: PagePlace }
@@ -780,6 +842,7 @@ const AGENT_STAGES: ReadonlyMap<string, AgentStage> = new Map<string, AgentStage
   [RUN_PROFILE.AGENT_CHECKS, { view: PULL_REQUEST_VIEW.CHECKS }],
   [RUN_PROFILE.AGENT_APPROVAL, { view: PULL_REQUEST_VIEW.CONVERSATION, held: true }],
   [RUN_PROFILE.AGENT_FILES, { view: PULL_REQUEST_VIEW.FILES }],
+  [RUN_PROFILE.AGENT_FILES_REPOSITORIES, { view: PULL_REQUEST_VIEW.FILES, repositories: true }],
   [RUN_PROFILE.AGENT_CHAPTERS, { view: PULL_REQUEST_VIEW.CHAPTERS }],
   [RUN_PROFILE.AGENT_FILE, { file: PICTURE_COMMENTS_PATH.REGION }],
   [
@@ -901,6 +964,7 @@ export function agentTasksView(
 
   if (stage === undefined) return undefined;
   const agent = agentSummary(heldOn(stage), holdsCall(stage));
+  const repositories = "view" in stage && stage.repositories === true;
 
   const pullRequest: TaskPullRequestLine = {
     number: PULL_REQUEST.number,
@@ -921,12 +985,25 @@ export function agentTasksView(
     ),
     agentPullRequests: (open.agentPullRequests ?? []).map((each) =>
       each.agentId === AGENT_ID
-        ? { ...each, pullRequest: { ...each.pullRequest, queued: true } }
+        ? {
+            ...each,
+            pullRequest: { ...each.pullRequest, queued: true },
+            pullRequests: [
+              { ...each.pullRequest, queued: true },
+              ...(repositories ? [HANDBOOK_PULL_REQUEST] : []),
+            ],
+          }
         : each,
     ),
     taskPullRequests: [
       ...(open.taskPullRequests ?? []).filter((each) => each.taskId !== TASK_ID),
-      { taskId: TASK_ID, pullRequests: [pullRequest] },
+      {
+        taskId: TASK_ID,
+        pullRequests: [
+          pullRequest,
+          ...(repositories ? [{ ...HANDBOOK_PULL_REQUEST, agentId: agent.id }] : []),
+        ],
+      },
     ],
   };
 }
@@ -1002,7 +1079,11 @@ const BRANCH = {
 
 function stagedBranch(state: AppStateSnapshot): Partial<AppStateSnapshot> {
   return {
-    [LIVE_READ.REPOSITORY_FILE]: { ...state[LIVE_READ.REPOSITORY_FILE], [TASK_ID]: BRANCH.files },
+    [LIVE_READ.REPOSITORY_FILE]: {
+      ...state[LIVE_READ.REPOSITORY_FILE],
+      [TASK_ID]: BRANCH.files,
+      [LIVED_IN_WORKSPACE_ID]: BRANCH.files,
+    },
     [LIVE_READ.REPOSITORY_FOLDER]: {
       ...state[LIVE_READ.REPOSITORY_FOLDER],
       [TASK_ID]: { [REPOSITORY]: BRANCH.folders },
@@ -1097,6 +1178,7 @@ function stagedRunOnMac(held: AppWorkspaceTools): AppWorkspaceTools {
 
 function stagedPart<Read>(
   rows: Read,
+  { repository, number }: NumberedAddress = { repository: REPOSITORY, number: PULL_REQUEST.number },
 ): (
   held: AppRepositoryPullRequestHeld<Read>,
   workspaceId: string,
@@ -1112,14 +1194,13 @@ function stagedPart<Read>(
     let laid = ofHeld.get(workspaceId);
 
     if (laid === undefined) {
-      const repository = REPOSITORY;
       const ofWorkspace = held[workspaceId];
 
       laid = {
         ...held,
         [workspaceId]: {
           ...ofWorkspace,
-          [repository]: { ...ofWorkspace?.[repository], [String(PULL_REQUEST.number)]: { rows } },
+          [repository]: { ...ofWorkspace?.[repository], [String(number)]: { rows } },
         },
       };
       ofHeld.set(workspaceId, laid);
@@ -1147,7 +1228,33 @@ function stagedPublished(
   return laid;
 }
 
+const HANDBOOK_ADDRESS = { repository: HANDBOOK, number: HANDBOOK_PULL_REQUEST.number };
+
+const stagedHandbookChanges = stagedPart<RepositoryChangesAnswerView>(
+  {
+    pullRequest: {
+      repository: HANDBOOK,
+      url: HANDBOOK_PULL_REQUEST.url,
+      headSha: HANDBOOK_HEAD_SHA,
+      files: HANDBOOK_FILES,
+      truncated: false,
+    },
+  },
+  HANDBOOK_ADDRESS,
+);
+
+const stagedHandbookConversation = stagedPart<RepositoryOverviewConversationAnswerView>(
+  { pullRequest: { reviewers: [], conversation: [], earlier: 0 } },
+  HANDBOOK_ADDRESS,
+);
+
+const stagedHandbookViewed = stagedPart<RepositoryPullRequestViewedAnswerView>(
+  { outcome: PULL_REQUEST_WRITE_OUTCOME.DONE, files: [] },
+  HANDBOOK_ADDRESS,
+);
+
 const STAGED_PARTS = {
+  [LIVE_READ.REPOSITORY_PULL_REQUEST_CHANGES]: stagedPart<RepositoryChangesAnswerView>(CHANGES),
   [LIVE_READ.REPOSITORY_PULL_REQUEST]:
     stagedPart<RepositoryOverviewPullRequestAnswerView>(PICTURE_COMMENTS_OVERVIEW),
   [LIVE_READ.REPOSITORY_PULL_REQUEST_CHECKS]:
@@ -1224,7 +1331,22 @@ export function agentAppState(state: AppStateSnapshot): AppStateSnapshot {
     ](state[LIVE_READ.REPOSITORY_PULL_REQUEST_CHECKS], LIVED_IN_WORKSPACE_ID),
     [LIVE_READ.REPOSITORY_PULL_REQUEST_CONVERSATION]: STAGED_PARTS[
       LIVE_READ.REPOSITORY_PULL_REQUEST_CONVERSATION
-    ](state[LIVE_READ.REPOSITORY_PULL_REQUEST_CONVERSATION], LIVED_IN_WORKSPACE_ID),
+    ](
+      stagedHandbookConversation(
+        state[LIVE_READ.REPOSITORY_PULL_REQUEST_CONVERSATION],
+        LIVED_IN_WORKSPACE_ID,
+      ),
+      LIVED_IN_WORKSPACE_ID,
+    ),
+    [LIVE_READ.REPOSITORY_PULL_REQUEST_CHANGES]: STAGED_PARTS[
+      LIVE_READ.REPOSITORY_PULL_REQUEST_CHANGES
+    ](
+      stagedHandbookChanges(
+        state[LIVE_READ.REPOSITORY_PULL_REQUEST_CHANGES],
+        LIVED_IN_WORKSPACE_ID,
+      ),
+      LIVED_IN_WORKSPACE_ID,
+    ),
     [LIVE_READ.REPOSITORY_PULL_REQUEST_PUBLISHED]: STAGED_PARTS[
       LIVE_READ.REPOSITORY_PULL_REQUEST_PUBLISHED
     ](state[LIVE_READ.REPOSITORY_PULL_REQUEST_PUBLISHED], LIVED_IN_WORKSPACE_ID),
@@ -1234,7 +1356,10 @@ export function agentAppState(state: AppStateSnapshot): AppStateSnapshot {
     ),
     [LIVE_READ.REPOSITORY_PULL_REQUEST_VIEWED]: STAGED_PARTS[
       LIVE_READ.REPOSITORY_PULL_REQUEST_VIEWED
-    ](state[LIVE_READ.REPOSITORY_PULL_REQUEST_VIEWED], LIVED_IN_WORKSPACE_ID),
+    ](
+      stagedHandbookViewed(state[LIVE_READ.REPOSITORY_PULL_REQUEST_VIEWED], LIVED_IN_WORKSPACE_ID),
+      LIVED_IN_WORKSPACE_ID,
+    ),
     [LIVE_READ.REPOSITORY_PULL_REQUEST_CHAPTERS]: STAGED_PARTS[
       LIVE_READ.REPOSITORY_PULL_REQUEST_CHAPTERS
     ](state[LIVE_READ.REPOSITORY_PULL_REQUEST_CHAPTERS], LIVED_IN_WORKSPACE_ID),

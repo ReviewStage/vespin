@@ -127,11 +127,9 @@ export function useMessagesMade(managerId: string | undefined): ChatMade {
 
   const pullRequests: readonly MadePullRequest[] = useMemo(
     () => [
-      ...byAgent.map((listed) => ({
-        url: listed.pullRequest.url,
-        agentId: listed.agentId,
-        taskId: listed.taskId,
-      })),
+      ...byAgent.flatMap(({ agentId, taskId, pullRequests }) =>
+        pullRequests.map(({ url }) => ({ url, agentId, taskId })),
+      ),
       ...byTask.flatMap((held) =>
         held.pullRequests.flatMap((line) =>
           line.url === undefined

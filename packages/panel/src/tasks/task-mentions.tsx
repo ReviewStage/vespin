@@ -321,7 +321,7 @@ function listedTaskAgents(
       return new Map(
         collections.agentPullRequests.toArray
           .filter((each) => each.taskId === taskId)
-          .map((each) => [each.agentId, each.pullRequest]),
+          .map((each) => [each.agentId, each.pullRequests]),
       );
     },
   };
@@ -554,12 +554,14 @@ function mentionablePullRequests(
   const offered = new Set<string>();
 
   return held.flatMap((agent) => {
-    const pullRequest = agents.pullRequests.get(agent.id);
+    const name = agentName(agent, agents.models);
 
-    if (pullRequest === undefined || offered.has(pullRequest.url)) return [];
-    offered.add(pullRequest.url);
+    return (agents.pullRequests.get(agent.id) ?? []).flatMap((pullRequest) => {
+      if (offered.has(pullRequest.url)) return [];
+      offered.add(pullRequest.url);
 
-    return [{ ...pullRequest, agent: agentName(agent, agents.models) }];
+      return [{ ...pullRequest, agent: name }];
+    });
   });
 }
 

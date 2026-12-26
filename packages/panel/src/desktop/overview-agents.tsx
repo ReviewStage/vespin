@@ -33,6 +33,7 @@ import { memo, useMemo, useState } from "react";
 import { useCoarsePointer } from "../coarse-pointer.js";
 import { useSteadyDoors } from "../steady-door.js";
 import { AgentCard, agentSubject, NOTHING_HELD } from "../tasks/agent-ref.js";
+import { markedPullRequestOf } from "../tasks/use-agent-pull-request.js";
 import {
   type AgentsControl,
   type AgentsSource,
@@ -128,7 +129,7 @@ const HeldPlanAgentRow = memo(function HeldPlanAgentRow({
 
   if (agent === undefined) return null;
   const subject = agentSubject(agents, agentId, held, opened);
-  const pullRequest = agents.pullRequests.get(agentId);
+  const pullRequest = markedPullRequestOf(agents.pullRequests, agentId);
 
   return (
     <AgentListRow

@@ -1,4 +1,4 @@
-import type { AgentPullRequest, ListedAgent } from "@repo/features/agent-wire";
+import type { ListedAgent } from "@repo/features/agent-wire";
 import { pullRequestAddressOf } from "@repo/features/link-grammar";
 import { isPendingManager } from "@repo/features/pending-managers-model";
 import { agentLastMovedAt } from "@repo/features/task-agents-model";
@@ -19,6 +19,10 @@ import { PendingManagerRow } from "../entities/pending-manager-row.js";
 import { useSteadyDoor } from "../steady-door.js";
 import { useTaskListCollections, useTaskListRow } from "../task-list-collections.js";
 import { AgentCard, listedRowSubject } from "../tasks/agent-ref.js";
+import {
+  type AgentPullRequestLists,
+  markedPullRequestOf,
+} from "../tasks/use-agent-pull-request.js";
 import { sameForManagers, useManagerAgents } from "../tasks/workspace-managers.js";
 import type { MenuEntry } from "./action-menu.js";
 import { AGENT_ROW_LOOK, AgentListRow } from "./agent-list-row.js";
@@ -37,7 +41,7 @@ const CHIEF_OF_STAFF_SHORTCUT: ListRowShortcut = {
 };
 
 export interface SidebarAgentRows {
-  readonly pullRequests: ReadonlyMap<string, AgentPullRequest>;
+  readonly pullRequests: AgentPullRequestLists;
   readonly waits: ReadonlyMap<string, number>;
   readonly onOpen: (agent: ListedAgent) => void;
 }
@@ -274,7 +278,7 @@ const SidebarCoderRow = memo(function SidebarCoderRow({
     pullRequests,
   });
 
-  const pullRequest = pullRequests.get(id);
+  const pullRequest = markedPullRequestOf(pullRequests, id);
   const open = () => groups.onOpen(agent);
 
   const openPullRequest = () => {

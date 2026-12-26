@@ -2,6 +2,7 @@ import { type Agent, hasRepository } from "@repo/database/models/agent-store";
 import { AGENT_TOOL } from "@repo/features/agent-tools";
 import {
   AGENT_STATUS,
+  type AgentPullRequest,
   CHANGED_FILE_STATUS,
   CHECK_SUMMARY,
   PULL_REQUEST_STATE,
@@ -29,7 +30,7 @@ import {
 } from "./agent-tools.js";
 import { githubReadRefusal } from "./asked-pull-request.js";
 import { agentPublishedUnwritten, agentPullRequestReach } from "./coder-host/published.js";
-import { pullRequestChangesRead } from "./pull-request-changes.js";
+import { otherChangesOf, pullRequestChangesRead } from "./pull-request-changes.js";
 
 const PATCH_READ_CHARS = 40_000;
 
@@ -60,6 +61,13 @@ export const READ_AGENT_CHANGES_INPUT = Schema.Struct({
         "names it, to read its patch as well; leave it out to list the files alone.",
     ),
   ),
+  repository: Schema.optionalKey(
+    describeWire(
+      Schema.String.check(Schema.isNonEmpty(), Schema.isMaxLength(140)),
+      "With path, the repository the file is in, as owner/name, where it is one of " +
+        "otherPullRequests; leave it out for the agent's own repository.",
+    ),
+  ),
 });
 
 const NOT_PUSHED_YET =
@@ -83,7 +91,8 @@ export const READ_AGENT_CHANGES_WORDS =
   "reviews that said something, and every file it changes in the order GitHub lists them, " +
   `each with what became of it (${Object.values(CHANGED_FILE_STATUS).join(", ")}) and the ` +
   "lines it adds and removes, truncated true where the list was cut short; the pull request " +
-  "is null where the agent opened none yet. Name a path among its files to read that file's " +
+  "is null where the agent opened none yet. otherPullRequests holds, the same way, its pull " +
+  "request in each other repository it works in, with that repository and branch. Name a path among its files to read that file's " +
   `patch as well, cut on a line at ${PATCH_READ_CHARS} characters with how many were left ` +
   "out, or why GitHub carried none. It only reads: the agent is not told.";
 
@@ -99,6 +108,34 @@ function unreadWords(error: string): string {
   return error === HOSTED_API_ERROR.REPOSITORY_NOT_REACHABLE
     ? READ_AGENT_CHANGES_REFUSAL.NOT_REACHABLE
     : READ_AGENT_CHANGES_REFUSAL.UNANSWERED;
+}
+
+function pullRequestRecord(
+  pullRequest: AgentPullRequest,
+  changes: Effect.Success<ReturnType<typeof pullRequestChangesRead>>,
+): WireRecord {
+  const { headSha, files, truncated, reviewers, comments, writtenAs } = changes;
+
+  return {
+    ...pullRequest,
+    mention: pullRequestMention(pullRequest),
+    ...(headSha === undefined ? undefined : { headSha }),
+    ...(writtenAs === undefined ? undefined : { writtenAs }),
+    files: files.map((file) => ({
+      path: file.path,
+      previousPath: file.previousPath,
+      status: file.status,
+      additions: file.additions,
+      deletions: file.deletions,
+    })),
+    truncated,
+    ...(reviewers === undefined
+      ? undefined
+      : { reviewers: reviewers.map((reviewer) => ({ ...reviewer, by: { ...reviewer.by } })) }),
+    ...(comments === undefined
+      ? undefined
+      : { comments: comments.map((comment) => ({ ...comment, by: { ...comment.by } })) }),
+  };
 }
 
 export function runReadAgentChanges(
@@ -131,64 +168,62 @@ export function runReadAgentChanges(
 
       const { repository, branch, pullRequest } = published.success;
 
-      if (pullRequest === null || !hasRepository(agent)) {
-        const unpushed = branch === null && (yield* midTurn(agent));
+      const others = yield* Effect.result(otherChangesOf(userId, agent));
 
-        return {
-          status: ACTION_RESULT_STATUS.ACCEPTED,
-          repository,
-          branch,
-          pullRequest: null,
-          ...(unpushed ? { notPushedYet: NOT_PUSHED_YET } : undefined),
-        };
+      if (Result.isFailure(others)) return agentToolRejected(READ_AGENT_CHANGES_REFUSAL.UNANSWERED);
+
+      const own =
+        pullRequest === null || !hasRepository(agent)
+          ? undefined
+          : yield* Effect.result(
+              githubReadRefusal(
+                Effect.gen(function* () {
+                  const { bearer } = yield* agentPullRequestReach(userId, agent);
+
+                  return yield* pullRequestChangesRead(bearer, agent, pullRequest);
+                }),
+              ),
+            );
+
+      if (own !== undefined && Result.isFailure(own)) {
+        return agentToolRejected(unreadWords(own.failure.error));
       }
 
-      const read = yield* Effect.result(
-        githubReadRefusal(
-          Effect.gen(function* () {
-            const { bearer } = yield* agentPullRequestReach(userId, agent);
+      const asIn = asked.success.repository?.toLowerCase();
 
-            return yield* pullRequestChangesRead(bearer, agent, pullRequest);
-          }),
-        ),
-      );
+      const changes =
+        asIn === undefined || asIn === repository?.toLowerCase()
+          ? own?.success
+          : others.success.find((each) => each.repository.toLowerCase() === asIn)?.changes;
 
-      if (Result.isFailure(read)) return agentToolRejected(unreadWords(read.failure.error));
-      const { headSha, files, truncated, reviewers, comments, writtenAs } = read.success;
-      const named = path === undefined ? undefined : files.find((file) => file.path === path);
+      const named =
+        path === undefined ? undefined : changes?.files.find((file) => file.path === path);
 
       if (path !== undefined && named === undefined) {
         return agentToolRejected(READ_AGENT_CHANGES_REFUSAL.NO_FILE);
       }
 
       const patch = named?.patch == null ? undefined : cutOnLine(named.patch, PATCH_READ_CHARS);
+      const unpushed = pullRequest === null && branch === null && (yield* midTurn(agent));
 
       return {
         status: ACTION_RESULT_STATUS.ACCEPTED,
         repository,
         branch,
-        pullRequest: {
-          ...pullRequest,
-          mention: pullRequestMention(pullRequest),
-          ...(headSha === undefined ? undefined : { headSha }),
-          ...(writtenAs === undefined ? undefined : { writtenAs }),
-          files: files.map((file) => ({
-            path: file.path,
-            previousPath: file.previousPath,
-            status: file.status,
-            additions: file.additions,
-            deletions: file.deletions,
-          })),
-          truncated,
-          ...(reviewers === undefined
-            ? undefined
-            : {
-                reviewers: reviewers.map((reviewer) => ({ ...reviewer, by: { ...reviewer.by } })),
-              }),
-          ...(comments === undefined
-            ? undefined
-            : { comments: comments.map((comment) => ({ ...comment, by: { ...comment.by } })) }),
-        },
+        pullRequest:
+          pullRequest === null || own === undefined
+            ? null
+            : pullRequestRecord(pullRequest, own.success),
+        ...(unpushed ? { notPushedYet: NOT_PUSHED_YET } : undefined),
+        ...(others.success.length === 0
+          ? undefined
+          : {
+              otherPullRequests: others.success.map((each) => ({
+                branch: each.branch,
+                ...pullRequestRecord(each.pullRequest, each.changes),
+                repository: each.repository,
+              })),
+            }),
         ...(named === undefined
           ? undefined
           : {

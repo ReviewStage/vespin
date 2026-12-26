@@ -29,6 +29,7 @@ import {
 } from "./agent-tab-card.js";
 import { ManagerCard } from "./manager-card.js";
 import { MentionedAgentCard } from "./mentioned-agent-card.js";
+import { markedPullRequestOf } from "./use-agent-pull-request.js";
 import type { AgentsControl } from "./use-agents.js";
 
 const ARCHIVED_WORDS = "Archived";
@@ -87,7 +88,7 @@ export function agentCardReading(
       automationName: agent.automationName,
       startedAt: agent.createdAt,
       tile: agentActor(agent, label),
-      pullRequest: agents.pullRequests.get(agent.id),
+      pullRequest: markedPullRequestOf(agents.pullRequests, agent.id),
       archivedBy:
         archivedAt === undefined || agent.archivedBy === undefined
           ? undefined

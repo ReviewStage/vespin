@@ -222,7 +222,7 @@ export function useChiefOfStaff(
 const OPEN_TASK_AGENTS: ReadonlySet<keyof TaskAgentsControl> = new Set([
   "rows",
   "rowNow",
-  "pullRequestNow",
+  "pullRequestsNow",
   "archivedIds",
   "workingIds",
   "agentIds",
