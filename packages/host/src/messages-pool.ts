@@ -19,6 +19,7 @@ import {
   ROWS_IN_COLLECTION,
   type RowCollection,
   type RowKind,
+  type RowWindow,
   readByField,
   rowOf,
   type StandingRows,
@@ -73,7 +74,7 @@ import {
   type PoolThreadKey,
   UNSEQUENCED,
 } from "./pool-rows.js";
-import { preloadedRows } from "./pooled-kept.js";
+import { preloadedRows, rowsNow } from "./pooled-kept.js";
 import { SWITCHED_STORED } from "./sync-switches.js";
 
 const MESSAGES_DRAWN = 500;
@@ -192,6 +193,8 @@ export interface LaidMessages {
   readonly at: bigint | undefined;
 }
 
+type ChatOf = Omit<Extract<ThreadKey, { readonly kind: typeof THREAD_KEY.CHAT }>, "kind">;
+
 type DrawnRows = (rows: readonly PooledMessage[], painted?: boolean) => void;
 
 export interface MessagesPool {
@@ -203,6 +206,10 @@ export interface MessagesPool {
     shows?: number,
   ) => Effect.Effect<void>;
   readonly drawnThread: (thread: PoolThreadKey, answered: DrawnRows) => Effect.Effect<void>;
+  readonly now: (
+    chat: ChatOf,
+    shows?: number,
+  ) => Effect.Effect<readonly PooledMessage[] | undefined>;
   readonly drawnReplies: (
     agentId: string,
     answered: (threads: ReadonlyMap<string, readonly PooledMessage[]>) => void,
@@ -359,6 +366,21 @@ function drawnQueries(
   });
 
   return { window, queries: [window, anchor] };
+}
+
+function firstDrawn(shows: number | undefined): number {
+  return Math.min(shows ?? MESSAGES_FIRST_DRAWN, MESSAGES_DRAWN);
+}
+
+function windowsNow(
+  { agentId, root }: ChatOf,
+  limit: number,
+): readonly RowWindow<keyof PooledMessage>[] {
+  const newest = { by: "seq", limit } as const;
+
+  return root === undefined
+    ? [{ where: { agentId, topLevel: true }, newest }]
+    : [{ where: { agentId, threadRoot: root }, newest }, { where: { agentId, chatId: root } }];
 }
 
 function repliesQuery(collection: RowCollection<PooledMessage, string>, agentId: string) {
@@ -1728,7 +1750,7 @@ function partWarmed(
   }
 }
 
-function inputYielded(): Promise<void> {
+export function inputYielded(): Promise<void> {
   return new Promise((resolve) => setTimeout(resolve, 0));
 }
 
@@ -2073,7 +2095,7 @@ export function messagesPool(
         yield* holding(key);
 
         const on = dependencies.on();
-        const first = Math.min(shows ?? MESSAGES_FIRST_DRAWN, MESSAGES_DRAWN);
+        const first = firstDrawn(shows);
 
         const { window, queries: drawnRows } = yield* Effect.acquireRelease(
           Effect.sync(() => drawnQueries(collection, key, first)),
@@ -2326,6 +2348,30 @@ export function messagesPool(
         ),
       );
 
+    const now: MessagesPool["now"] = (chat, shows) =>
+      Effect.gen(function* () {
+        const held = yield* standing;
+
+        if (held.landing > 0) return undefined;
+        const key: ThreadKey = { kind: THREAD_KEY.CHAT, ...chat };
+        const byId = new Map<string, PooledMessage>();
+
+        for (const window of windowsNow(chat, firstDrawn(shows))) {
+          const rows = yield* rowsNow(pool, MESSAGE, window);
+
+          if (rows === undefined) return undefined;
+
+          for (const row of rows) byId.set(row.id, row);
+        }
+
+        const pending = pool.standing(MESSAGE)?.pending;
+
+        if (pending === undefined) return undefined;
+        const gap = newestGap(gapsOf(held.marks, key));
+
+        return windowLaid(key, byId, pending, gap?.above ?? Number.NEGATIVE_INFINITY).shown;
+      });
+
     const drawnReplies: MessagesPool["drawnReplies"] = (agentId, answered) =>
       Effect.scoped(
         Effect.gen(function* () {
@@ -2403,6 +2449,7 @@ export function messagesPool(
       follow,
       drawn,
       drawnThread,
+      now,
       drawnReplies,
       older,
       olderThread,

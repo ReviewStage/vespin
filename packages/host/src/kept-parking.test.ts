@@ -23,6 +23,7 @@ import {
 } from "@tanstack/db-sqlite-persistence-core";
 import { Effect, Exit, Fiber, Layer, Path, Scope, Stream } from "effect";
 import * as FileSystem from "effect/FileSystem";
+import { TestClock } from "effect/testing";
 import { INBOX_THREAD, type PlacedInboxRow, placedRow } from "./inbox-collections.js";
 import { inboxKeptSlices } from "./inbox-rows.js";
 import { type Parked, parked } from "./kept-parking.js";
@@ -161,6 +162,11 @@ function parkedFile(file: string, now: () => number): ParkedFile {
           persistence,
           syncMode: "on-demand",
         }),
+      readNow: (sql, params) =>
+        database
+          .now()
+          ?.prepare(sql)
+          .all(...bound(params)),
       close: database.close,
       parking: database,
     },
@@ -479,6 +485,34 @@ it.effect(
       assert.deepEqual(
         { read, next: yield* keptIdsIn(opened.file) },
         { read: ids(everyThread), next: ids([...everyThread, answered]) },
+      );
+    }).pipe(Effect.scoped, Effect.provide(device)),
+);
+
+it.effect(
+  "a device's own store answers a window of rows at once while it is open, and not while it is closed in the background",
+  () =>
+    Effect.gen(function* () {
+      const [first] = recent;
+      assert.ok(first !== undefined);
+      const opened = yield* deviceOpened(yield* temporaryDirectoryScoped(), everyThread);
+      yield* keptIds(opened.pool);
+      yield* TestClock.adjust("1 minute");
+      yield* keptIds(opened.pool);
+
+      const now = () =>
+        opened.pool.rowsNow(INBOX_THREAD, { where: { id: first.id } })?.map(({ id }) => id);
+
+      const front = now();
+      yield* opened.away(true);
+      const whileAway = now();
+      yield* opened.away(false);
+      const back = now();
+      yield* opened.close;
+
+      assert.deepEqual(
+        { front, whileAway, back },
+        { front: [first.id], whileAway: undefined, back: [first.id] },
       );
     }).pipe(Effect.scoped, Effect.provide(device)),
 );

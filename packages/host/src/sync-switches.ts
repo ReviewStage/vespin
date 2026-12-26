@@ -81,6 +81,7 @@ export function syncSwitches(
     const kept: CollectionsStore = {
       keep: (stored) => (keeps(stored.name) ? collections.keep(stored) : undefined),
       scope: collections.scope,
+      rowsNow: collections.rowsNow,
       heldRows: collections.heldRows,
     };
 

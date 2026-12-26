@@ -4,11 +4,11 @@ import {
   type PageOwner,
   pageLineSchema,
 } from "@repo/features/page-wire";
-import { type EntityPool, type RowCollection, type RowKind, readByField, rowOf } from "@repo/sync";
+import { type EntityPool, type RowCollection, type RowKind, readByField } from "@repo/sync";
 import { createLiveQueryCollection, eq } from "@tanstack/db";
 import { Effect, Order, Schema, type Scope } from "effect";
 import type { HeldKeeping, HeldKept } from "./held-kept.js";
-import { pooledSets, preloadedRows } from "./pooled-kept.js";
+import { pooledSets, windowRows } from "./pooled-kept.js";
 import { SWITCHED_STORED } from "./sync-switches.js";
 
 interface PageOwnerOf {
@@ -51,25 +51,30 @@ const NEWEST_FIRST: Order.Order<PooledPage> = Order.combine(
 );
 
 function pagesOnDisk(
+  pool: EntityPool,
   collection: RowCollection<PooledPage, string>,
   owner: PageOwnerOf,
 ): Effect.Effect<readonly PooledPage[]> {
   return Effect.map(
-    preloadedRows(() =>
-      createLiveQueryCollection({
-        query: (q) =>
-          q
-            .from({ page: collection })
-            .where(({ page }) =>
-              owner.kind === PAGE_OWNER.TASK
-                ? eq(page.taskId, owner.id)
-                : eq(page.agentId, owner.id),
-            ),
-        startSync: true,
-        gcTime: 0,
-      }),
+    windowRows(
+      pool,
+      PAGE,
+      { where: owner.kind === PAGE_OWNER.TASK ? { taskId: owner.id } : { agentId: owner.id } },
+      () =>
+        createLiveQueryCollection({
+          query: (q) =>
+            q
+              .from({ page: collection })
+              .where(({ page }) =>
+                owner.kind === PAGE_OWNER.TASK
+                  ? eq(page.taskId, owner.id)
+                  : eq(page.agentId, owner.id),
+              ),
+          startSync: true,
+          gcTime: 0,
+        }),
     ),
-    (found) => found.map((each) => rowOf<PooledPage, object>(each)).filter(isPooledPage),
+    (found) => found.filter(isPooledPage),
   );
 }
 
@@ -92,7 +97,7 @@ export function pooledPages<Key extends PageOwnerOf>(
     {
       kind: PAGE,
       unread: "host.pages.pooledUnread",
-      onDisk: pagesOnDisk,
+      onDisk: (collection, owner) => pagesOnDisk(pool, collection, owner),
       stored: pooledOf,
       line: lineOf,
       order: NEWEST_FIRST,

@@ -10,6 +10,7 @@ import {
   ROW_GONE,
   type RowCollection,
   type RowKind,
+  type RowWindow,
   rowOf,
 } from "@repo/sync";
 import {
@@ -46,7 +47,7 @@ import { INBOX_MESSAGE, type ThreadMessage } from "./inbox-messages.js";
 import { inboxRowAttends } from "./inbox-rows.js";
 import { type HeldAnswers, type HeldSlice, heldSlice } from "./live-collection.js";
 import type { ManagerThreadsPool } from "./manager-threads-pool.js";
-import { MESSAGE, type MessagesPool, type PooledMessage } from "./messages-pool.js";
+import { inputYielded, MESSAGE, type MessagesPool, type PooledMessage } from "./messages-pool.js";
 import type { OutboxLanded, OutboxShown } from "./outbox-landed.js";
 import { PAGE, type PooledPage } from "./pages-kept.js";
 import {
@@ -63,6 +64,7 @@ import {
   type PoolTurnsKey,
   UNSEQUENCED,
 } from "./pool-rows.js";
+import { rowsNow } from "./pooled-kept.js";
 import { type PooledRevisions, REVISION } from "./revisions-kept.js";
 import { TASK_RECORD } from "./task-record-kept.js";
 import { TRANSCRIPT_HEAD, type TranscriptHeadRow, type TurnsPool } from "./turns-pool.js";
@@ -70,6 +72,7 @@ import { TRANSCRIPT_HEAD, type TranscriptHeadRow, type TurnsPool } from "./turns
 type RowRefs = Readonly<Record<string, Ref<unknown>>>;
 
 interface Chosen<Row extends object> {
+  readonly window?: RowWindow<keyof Row & string>["where"];
   readonly where?: (row: RowRefs) => IR.BasicExpression<boolean>;
   readonly matches: (row: Row) => boolean;
 }
@@ -83,8 +86,14 @@ function fieldOf(row: RowRefs, field: string): Ref<unknown> | undefined {
   return row[field];
 }
 
+function windowOn<Row extends object>(field: keyof Row & string, value: string) {
+  // SAFETY: the one field named is a field of the row.
+  return { [field]: value } as RowWindow<keyof Row & string>["where"];
+}
+
 function fieldIs<Row extends object>(field: keyof Row & string) {
   return (value: string): Chosen<Row> => ({
+    window: windowOn<Row>(field, value),
     where: (row) => eq(fieldOf(row, field), value),
     matches: (row) => row[field] === value,
   });
@@ -102,6 +111,7 @@ const attended: Chosen<PlacedInboxRow> = {
 
 function descriptionThreadsOf(taskId: string): Chosen<CommentThreadRow> {
   return {
+    window: { taskId },
     where: (row) => and(eq(fieldOf(row, "taskId"), taskId), isUndefined(fieldOf(row, "page"))),
     matches: (row) => row.taskId === taskId && row.page === undefined,
   };
@@ -306,9 +316,31 @@ function followedOnce<Row extends object>(
   );
 }
 
+function chosenNow<Row extends object>(
+  pool: EntityPool,
+  { kind }: PoolKindDeclaration<Row, string>,
+  chosen: Chosen<Row>,
+): Effect.Effect<readonly Row[] | undefined> {
+  const { window } = chosen;
+
+  if (window === undefined) return Effect.undefined;
+
+  return Effect.andThen(
+    Effect.suspend(() => pool.collection(kind)),
+    Effect.map(rowsNow(pool, kind, { where: window }), (rows) => {
+      const pending = pool.standing(kind)?.pending;
+
+      return rows === undefined || pending === undefined
+        ? undefined
+        : laidRows(kind, rows.filter(chosen.matches), pending, chosen);
+    }),
+  );
+}
+
 function followedOf<Row extends PoolRow>(
   read: (answered: (rows: readonly Row[], painted?: boolean) => void) => Effect.Effect<void>,
   answers: HeldAnswers<readonly PoolRow[]>,
+  now: Effect.Effect<readonly Row[] | undefined> = Effect.undefined,
 ): Effect.Effect<void> {
   let last: readonly Row[] | undefined;
   let lastPainted = false;
@@ -331,7 +363,18 @@ function followedOf<Row extends PoolRow>(
       }),
     );
 
-  const once = read(answered).pipe(
+  const paintedNow = Effect.suspend(() =>
+    answers.rows() !== undefined
+      ? Effect.void
+      : Effect.flatMap(now, (rows) => {
+          if (rows === undefined || rows.length === 0) return Effect.void;
+          answered(rows, true);
+
+          return Effect.promise(inputYielded);
+        }),
+  );
+
+  const once = Effect.andThen(paintedNow, read(answered)).pipe(
     Effect.as(true),
     Effect.catchCause((cause) =>
       Cause.hasInterruptsOnly(cause) ? Effect.failCause(cause) : Effect.as(failed(cause), false),
@@ -355,9 +398,12 @@ function indexedOf<Row extends PoolRow, Index extends string>(
   value: string,
   answers: HeldAnswers<readonly PoolRow[]>,
 ): Effect.Effect<void> {
+  const chosen = declared.indexes[index](value);
+
   return followedOf<Row>(
-    (answered) => followedOnce(pool, declared, declared.indexes[index](value), answered),
+    (answered) => followedOnce(pool, declared, chosen, answered),
     answers,
+    chosenNow(pool, declared, chosen),
   );
 }
 
@@ -368,14 +414,12 @@ function headsOf(
   answers: HeldAnswers<readonly PoolRow[]>,
 ): Effect.Effect<void> {
   const declared = POOL_KINDS[POOL_KIND.TRANSCRIPT_HEAD];
+  const chosen = declared.indexes[POOL_INDEX.AGENT](agentId);
 
   return followedOf<TranscriptHeadRow>(
-    (answered) =>
-      Effect.andThen(
-        turns.headsStood,
-        followedOnce(pool, declared, declared.indexes[POOL_INDEX.AGENT](agentId), answered),
-      ),
+    (answered) => Effect.andThen(turns.headsStood, followedOnce(pool, declared, chosen, answered)),
     answers,
+    Effect.andThen(turns.headsStood, chosenNow(pool, declared, chosen)),
   );
 }
 
@@ -462,6 +506,9 @@ function followed(
             followedOf(
               (answered) => messages.drawn(key.index, key.value, answered, shows),
               answers,
+              key.index === POOL_INDEX.CHAT
+                ? messages.now({ agentId: key.value }, shows)
+                : Effect.undefined,
             ),
           );
     case POOL_KIND.MANAGER_THREAD:
@@ -618,7 +665,11 @@ export function heldPoolThreads(
       follow: (key, answers) =>
         messages === undefined
           ? Effect.sync(() => answers.answered([]))
-          : followedOf((answered) => messages.drawnThread(key, answered), answers),
+          : followedOf(
+              (answered) => messages.drawnThread(key, answered),
+              answers,
+              messages.now(key),
+            ),
       tell: (threads) => {
         held = threads;
         dependencies.tell(threadsOver(replied, held));
@@ -692,6 +743,10 @@ export function heldPoolTurns(
                   Option.getOrUndefined(MutableHashMap.get(shown, key)),
                 ),
               answers,
+              turns.now(
+                { agentId: key.agentId, callId: key.call },
+                Option.getOrUndefined(MutableHashMap.get(shown, key)),
+              ),
             ),
       tell: dependencies.tell,
       pause: true,
