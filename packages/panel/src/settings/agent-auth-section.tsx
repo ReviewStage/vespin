@@ -24,6 +24,7 @@ import {
   plansOf,
   signInFix,
   planStanding as standing,
+  tokenRejectionWords,
 } from "@repo/features/agent-credentials-model";
 import type { ProviderKeySaveParams } from "@repo/features/agent-view";
 import { PRODUCT_SURFACE_EVENT } from "@repo/features/analytics";
@@ -33,9 +34,11 @@ import {
   type AvailableConnection,
   apiKeyName,
   CREDENTIAL_SAVE_KIND,
+  type CredentialSaveKind,
   GATEWAY_BASE_URL_MAX_CHARS,
   KEY_REJECTION_STAGE,
   type KeyRejectionStage,
+  type PastedKeyKind,
   PROVIDER_KEY_KIND,
   PROVIDER_KEY_PROVIDER,
   PROVIDER_KEY_SCOPE,
@@ -67,8 +70,11 @@ import {
   BUTTON_VARIANT,
   Button,
   CONFIRM_LOSS,
+  COPY_FIELD_PROMPT,
+  COPY_FIELD_WIDTH,
   ConfirmDialog,
   ConnectForm,
+  CopyField,
   type DialogConfirm,
   type DialogQuestion,
   FormField,
@@ -105,6 +111,7 @@ import {
   TEXT_TONE,
   TEXT_VARIANT,
   Text,
+  TextButton,
   TextField,
   Tooltip,
   useMenu,
@@ -122,6 +129,7 @@ import { usePreferencesWorkspace, useProviderKeys } from "../account-choices.js"
 import { actMutation } from "../act-mutations.js";
 import { appPlatform } from "../app-platform.js";
 import { ANSWER_ACCEPTED, useConfirmAtOnce } from "../confirm-act.js";
+import { copyThroughShell } from "../copy-feedback.js";
 import { ActionMenu, type MenuAction, type MenuEntry } from "../desktop/action-menu.js";
 import { useRowDrag } from "../desktop/use-row-drag.js";
 import { refusalCause, refusedShown } from "../failure-report.js";
@@ -358,6 +366,8 @@ interface PastedSecret {
 
 function usePastedSecret({
   provider,
+  keyKind,
+  credentialKind,
   throughGateway,
   payload,
   failed,
@@ -365,6 +375,8 @@ function usePastedSecret({
   onKept,
 }: {
   provider: SettingsProvider;
+  keyKind: PastedKeyKind;
+  credentialKind: CredentialSaveKind;
   throughGateway: boolean;
   payload: (key: string) => SavePayload;
   failed: string;
@@ -384,7 +396,7 @@ function usePastedSecret({
 
   const refusalToast = useRefusalToast(FAILURE_SURFACE.AGENT_KEY_SAVE, {
     provider,
-    credentialKind: CREDENTIAL_SAVE_KIND.API_KEY,
+    credentialKind,
   });
 
   useEffect(() => {
@@ -399,7 +411,7 @@ function usePastedSecret({
     if (!drawn.current) {
       refusalToast(rejectedWith(words), {
         provider,
-        credentialKind: CREDENTIAL_SAVE_KIND.API_KEY,
+        credentialKind,
         rejectionStage: stage,
         rejectionReason: reason,
       });
@@ -416,21 +428,17 @@ function usePastedSecret({
 
     if (checking || trimmed === "") return;
 
-    const checked = validatePastedKey(trimmed, {
-      provider,
-      kind: PROVIDER_KEY_KIND.API_KEY,
-      throughGateway,
-    });
+    const checked = validatePastedKey(trimmed, { provider, kind: keyKind, throughGateway });
 
     if (!checked.ok) {
       appPlatform().recordSurfaceEvent(PRODUCT_SURFACE_EVENT.PROVIDER_KEY_CLIENT_REJECT, {
         provider,
-        credential_kind: CREDENTIAL_SAVE_KIND.API_KEY,
+        credential_kind: credentialKind,
         rejection_stage: KEY_REJECTION_STAGE.CLIENT_FORMAT_CHECK,
         rejection_reason: checked.reason,
       });
       setRejection({
-        words: pastedKeyRejectionWords(provider, checked),
+        words: pastedKeyRejectionWords({ provider, kind: keyKind }, checked),
         stage: KEY_REJECTION_STAGE.CLIENT_FORMAT_CHECK,
         reason: checked.reason,
       });
@@ -476,6 +484,22 @@ function Caption({ children }: { children: ReactNode }): React.JSX.Element {
   );
 }
 
+function SetupTokenLead(): React.JSX.Element {
+  return (
+    <>
+      <Caption>{WORDS.RUN_THEN_PASTE}</Caption>
+      <CopyField
+        label={WORDS.SETUP_TOKEN_COMMAND_LABEL}
+        value={WORDS.SETUP_TOKEN_COMMAND}
+        what={WORDS.COMMAND}
+        copy={copyThroughShell}
+        width={COPY_FIELD_WIDTH.FULL}
+        prompt={COPY_FIELD_PROMPT.SHELL}
+      />
+    </>
+  );
+}
+
 function KeyLead({ provider }: { provider: SettingsProvider }): React.JSX.Element {
   const openLink = useOpenLink();
   const { keyUrl, keySite, createKeyIn } = HARNESS[provider];
@@ -494,6 +518,8 @@ type SavePayload = Omit<ProviderKeySaveParams, "workspaceId">;
 
 interface PasteKind {
   readonly provider: SettingsProvider;
+  readonly keyKind: PastedKeyKind;
+  readonly credentialKind: CredentialSaveKind;
   readonly lead: React.JSX.Element | undefined;
   readonly label: string;
   readonly description?: string;
@@ -507,9 +533,29 @@ type PlanPlacement = { readonly subscriptionId: string } | { readonly add: true 
 
 const ADD_PLAN: PlanPlacement = { add: true };
 
+function setupTokenPaste(placement: PlanPlacement): PasteKind {
+  return {
+    provider: PROVIDER_KEY_PROVIDER.ANTHROPIC,
+    keyKind: PROVIDER_KEY_KIND.CLAUDE_SETUP_TOKEN,
+    credentialKind: CREDENTIAL_SAVE_KIND.SETUP_TOKEN,
+    lead: <SetupTokenLead />,
+    label: WORDS.TOKEN,
+    payload: (key) => ({
+      provider: PROVIDER_KEY_PROVIDER.ANTHROPIC,
+      kind: PROVIDER_KEY_KIND.CLAUDE_SETUP_TOKEN,
+      key,
+      ...placement,
+    }),
+    failed: WORDS.SAVE_TOKEN_FAILED,
+    refused: tokenRejectionWords,
+  };
+}
+
 function keyPaste(provider: SettingsProvider, replacing?: ProviderKeySummary): PasteKind {
   return {
     provider,
+    keyKind: PROVIDER_KEY_KIND.API_KEY,
+    credentialKind: CREDENTIAL_SAVE_KIND.API_KEY,
     lead: <KeyLead provider={provider} />,
     label: WORDS.KEY,
     ...(provider === PROVIDER_KEY_PROVIDER.ANTHROPIC
@@ -616,6 +662,8 @@ function CredentialConnectForm({
 
   const secret = usePastedSecret({
     provider: kind.provider,
+    keyKind: kind.keyKind,
+    credentialKind: kind.credentialKind,
     throughGateway,
     payload: (key) => kind.payload(key, sentBaseUrl(written)),
     failed: kind.failed,
@@ -643,7 +691,7 @@ function CredentialConnectForm({
         FAILURE_SURFACE.AGENT_KEY_SAVE,
         {
           provider: kind.provider,
-          credentialKind: CREDENTIAL_SAVE_KIND.API_KEY,
+          credentialKind: kind.credentialKind,
           rejectionStage: KEY_REJECTION_STAGE.CLIENT_FORMAT_CHECK,
           rejectionReason: KEY_SAVE_FAILURE_REASON.INVALID_BASE_URL,
         },
@@ -688,7 +736,7 @@ function CredentialConnectForm({
               FAILURE_SURFACE.AGENT_KEY_SAVE,
               {
                 provider: kind.provider,
-                credentialKind: CREDENTIAL_SAVE_KIND.API_KEY,
+                credentialKind: kind.credentialKind,
                 rejectionStage: secret.rejection.stage,
                 rejectionReason: secret.rejection.reason,
               },
@@ -1066,19 +1114,54 @@ function PlanFix({
   );
 }
 
+function ClaudePlanSteps({
+  placement,
+  held,
+  onDone,
+}: {
+  placement: PlanPlacement;
+  held: boolean;
+  onDone: () => void;
+}): React.JSX.Element {
+  const [pasting, setPasting] = useState(false);
+
+  return (
+    <Stack gap={GAP.CONTROL}>
+      {pasting ? (
+        <CredentialConnectForm
+          kind={setupTokenPaste(placement)}
+          held={held}
+          onKept={onDone}
+          onEscape={onDone}
+        />
+      ) : (
+        <PlanLogin provider={PROVIDER_KEY_PROVIDER.ANTHROPIC} landing={placement} onDone={onDone} />
+      )}
+      <Caption>
+        <TextButton onClick={() => setPasting(!pasting)}>
+          {pasting ? WORDS.OR_SIGN_IN_CLAUDE : WORDS.OR_PASTE_SETUP_TOKEN}
+        </TextButton>
+      </Caption>
+    </Stack>
+  );
+}
+
 function PlanSteps({
   provider,
   placement,
+  held,
   onDone,
 }: {
   provider: PlanProvider;
   placement: PlanPlacement;
+  held: boolean;
   onDone: () => void;
 }): React.JSX.Element {
   switch (provider) {
+    case PROVIDER_KEY_PROVIDER.ANTHROPIC:
+      return <ClaudePlanSteps placement={placement} held={held} onDone={onDone} />;
     case PROVIDER_KEY_PROVIDER.OPENAI:
       return <ChatGptDeviceLogin add onConnected={onDone} />;
-    case PROVIDER_KEY_PROVIDER.ANTHROPIC:
     case PROVIDER_KEY_PROVIDER.GOOGLE:
       return <PlanLogin provider={provider} landing={placement} onDone={onDone} />;
   }
@@ -1238,6 +1321,7 @@ function PlanRow({
                 <PlanSteps
                   provider={provider}
                   placement={{ subscriptionId: plan.id }}
+                  held
                   onDone={onClose}
                 />
               )
@@ -1711,6 +1795,7 @@ function HarnessCredentials({
                   <PlanSteps
                     provider={planProvider}
                     placement={{ subscriptionId: replacing.id }}
+                    held
                     onDone={close(STEPS.REPLACE)}
                   />
                 )
@@ -1719,6 +1804,7 @@ function HarnessCredentials({
                   <PlanSteps
                     provider={planProvider}
                     placement={ADD_PLAN}
+                    held={false}
                     onDone={close(STEPS.ADD)}
                   />
                 )

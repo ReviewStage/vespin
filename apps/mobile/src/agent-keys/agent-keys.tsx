@@ -60,6 +60,17 @@ const AGENT_KEY_ROUTE = {
   CLAUDE: "/claude-sign-in",
 } as const;
 
+export const PASTE_KIND = {
+  TOKEN: "token",
+  KEY: "key",
+} as const;
+
+export type PasteKind = (typeof PASTE_KIND)[keyof typeof PASTE_KIND];
+
+export function agentKeyPasteRoute(provider: CredentialProvider, kind: PasteKind) {
+  return { pathname: AGENT_KEY_ROUTE.PASTE, params: { provider, kind } } as const;
+}
+
 export interface Removal {
   readonly provider: CredentialProvider;
   readonly kind?:
@@ -192,7 +203,7 @@ function HarnessSection({
       <ActionRow
         label={WORDS.ADD_KEY(provider)}
         symbol={GLYPH.ADD}
-        onPress={() => router.push({ pathname: AGENT_KEY_ROUTE.PASTE, params: { provider } })}
+        onPress={() => router.push(agentKeyPasteRoute(provider, PASTE_KIND.KEY))}
       />
     </ListSection>
   );

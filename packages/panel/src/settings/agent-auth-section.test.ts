@@ -110,6 +110,19 @@ const availableConnections = [
   },
 ] as const;
 
+async function pasteSetupToken(container: HTMLElement): Promise<void> {
+  const paste = await vi.waitFor(() =>
+    requireElement(
+      [...container.querySelectorAll("button")].find(
+        (button) => button.textContent === "Or paste a setup token",
+      ),
+      "setup token toggle",
+    ),
+  );
+
+  act(() => paste.click());
+}
+
 async function openCursorSettings() {
   handState(
     {},
@@ -297,7 +310,89 @@ test("a key the provider rejects stays open while it is checked, shows the refus
   expect(JSON.stringify(warnings)).not.toContain(SYNTHETIC_CURSOR_API_KEY);
 });
 
-test("pasting a Claude setup-token into the Anthropic API key box shows actionable mix-up copy and logs structured client rejection without the secret", async () => {
+test("pasting full claude setup-token terminal output extracts the token and sends only the clean token", async () => {
+  const sent: AnyAct[] = [];
+  fakeActs({
+    act: (request: AnyAct): Promise<FakeActAnswer> => {
+      sent.push(request);
+
+      return Promise.resolve({ status: FAKE_ANSWER.DONE, value: { keys: [] } });
+    },
+  });
+  handState(
+    {},
+    {
+      account: signedInAs(ACCOUNT).account,
+      [LIVE_READ.PROVIDER_KEYS]: { [ACCOUNT.id]: inShown({ rows: { keys: [] } }) },
+    },
+  );
+
+  const container = document.createElement("div");
+  document.body.append(container);
+  const root = createRoot(container);
+  roots.push(root);
+  act(() =>
+    root.render(
+      withQueryClient(
+        inShownWorkspace(createElement(AgentConnectSection, { onConnected: () => undefined })),
+      ),
+    ),
+  );
+
+  const add = await vi.waitFor(() =>
+    requireElement(
+      container.querySelector<HTMLButtonElement>('button[aria-label="Add to Claude"]'),
+      "Add to Claude button",
+    ),
+  );
+
+  act(() => add.click());
+
+  const planOption = await vi.waitFor(() =>
+    requireElement(
+      [...document.querySelectorAll<HTMLElement>('[role="menuitem"]')].find((item) =>
+        /Claude plan/i.test(item.textContent ?? ""),
+      ),
+      "Claude plan menu item",
+    ),
+  );
+
+  act(() => planOption.click());
+  await pasteSetupToken(container);
+
+  const field = await vi.waitFor(() =>
+    requireElement(
+      container.querySelector<HTMLInputElement>('input[type="password"]'),
+      "password input",
+    ),
+  );
+
+  const terminalOutput = [
+    "Your OAuth token (valid for 1 year):",
+    "",
+    SYNTHETIC_CLAUDE_SETUP_TOKEN.slice(0, 30),
+    SYNTHETIC_CLAUDE_SETUP_TOKEN.slice(30),
+    "",
+    "Store this token securely.",
+  ].join("\n");
+
+  act(() => pasteInto(field, terminalOutput));
+
+  await vi.waitFor(() =>
+    expect(sent).toContainEqual({
+      kind: ACT_KIND.PROVIDER_KEYS_SAVE,
+      payload: {
+        provider: PROVIDER_KEY_PROVIDER.ANTHROPIC,
+        kind: PROVIDER_KEY_KIND.CLAUDE_SETUP_TOKEN,
+        key: SYNTHETIC_CLAUDE_SETUP_TOKEN,
+        add: true,
+        workspaceId: SHOWN_WORKSPACE,
+      },
+    }),
+  );
+});
+
+test("pasting an Anthropic API key into the Claude setup-token box shows actionable mix-up copy and logs structured client rejection without the secret", async () => {
   const warnings = captureSentryWarnings();
   const surfaceEvents: { name: string; properties?: object | undefined }[] = [];
 
@@ -311,8 +406,53 @@ test("pasting a Claude setup-token into the Anthropic API key box shows actionab
   );
 
   const sent: AnyAct[] = [];
-  const container = drawConnect(sent);
-  await chooseAdd(container, "Claude", "API key");
+  fakeActs({
+    act: (request: AnyAct): Promise<FakeActAnswer> => {
+      sent.push(request);
+
+      return Promise.resolve({ status: FAKE_ANSWER.DONE, value: { keys: [] } });
+    },
+  });
+  handState(
+    {},
+    {
+      account: signedInAs(ACCOUNT).account,
+      [LIVE_READ.PROVIDER_KEYS]: { [ACCOUNT.id]: inShown({ rows: { keys: [] } }) },
+    },
+  );
+
+  const container = document.createElement("div");
+  document.body.append(container);
+  const root = createRoot(container);
+  roots.push(root);
+  act(() =>
+    root.render(
+      withQueryClient(
+        inShownWorkspace(createElement(AgentConnectSection, { onConnected: () => undefined })),
+      ),
+    ),
+  );
+
+  const add = await vi.waitFor(() =>
+    requireElement(
+      container.querySelector<HTMLButtonElement>('button[aria-label="Add to Claude"]'),
+      "Add to Claude button",
+    ),
+  );
+
+  act(() => add.click());
+
+  const planOption = await vi.waitFor(() =>
+    requireElement(
+      [...document.querySelectorAll<HTMLElement>('[role="menuitem"]')].find((item) =>
+        /Claude plan/i.test(item.textContent ?? ""),
+      ),
+      "Claude plan menu item",
+    ),
+  );
+
+  act(() => planOption.click());
+  await pasteSetupToken(container);
 
   const field = await vi.waitFor(() =>
     requireElement(
@@ -321,10 +461,10 @@ test("pasting a Claude setup-token into the Anthropic API key box shows actionab
     ),
   );
 
-  act(() => pasteInto(field, SYNTHETIC_CLAUDE_SETUP_TOKEN));
+  act(() => pasteInto(field, SYNTHETIC_ANTHROPIC_API_KEY));
 
   await vi.waitFor(() =>
-    expect(container.textContent ?? "").toMatch(/Claude setup-token.*sign in instead/i),
+    expect(container.textContent ?? "").toMatch(/Anthropic API key.*API key/i),
   );
   expect(sent.filter((actItem) => actItem.kind === ACT_KIND.PROVIDER_KEYS_SAVE)).toEqual([]);
 
@@ -333,24 +473,34 @@ test("pasting a Claude setup-token into the Anthropic API key box shows actionab
       attributes: expect.objectContaining({
         "failure.surface": "agent_key.save",
         provider: PROVIDER_KEY_PROVIDER.ANTHROPIC,
-        "credential.kind": CREDENTIAL_SAVE_KIND.API_KEY,
+        "credential.kind": CREDENTIAL_SAVE_KIND.SETUP_TOKEN,
         "rejection.stage": KEY_REJECTION_STAGE.CLIENT_FORMAT_CHECK,
         "rejection.reason": PASTED_KEY_REJECTION.WRONG_KIND,
       }),
     }),
   );
 
+  const warningCountBeforeRerender = warnings.length;
+  act(() =>
+    root.render(
+      withQueryClient(
+        inShownWorkspace(createElement(AgentConnectSection, { onConnected: () => undefined })),
+      ),
+    ),
+  );
+  expect(warnings.length).toBe(warningCountBeforeRerender);
+
   expect(surfaceEvents).toContainEqual({
     name: PRODUCT_SURFACE_EVENT.PROVIDER_KEY_CLIENT_REJECT,
     properties: {
       provider: PROVIDER_KEY_PROVIDER.ANTHROPIC,
-      credential_kind: CREDENTIAL_SAVE_KIND.API_KEY,
+      credential_kind: CREDENTIAL_SAVE_KIND.SETUP_TOKEN,
       rejection_stage: KEY_REJECTION_STAGE.CLIENT_FORMAT_CHECK,
       rejection_reason: PASTED_KEY_REJECTION.WRONG_KIND,
     },
   });
-  expect(JSON.stringify(warnings)).not.toContain(SYNTHETIC_CLAUDE_SETUP_TOKEN);
-  expect(JSON.stringify(surfaceEvents)).not.toContain(SYNTHETIC_CLAUDE_SETUP_TOKEN);
+  expect(JSON.stringify(warnings)).not.toContain(SYNTHETIC_ANTHROPIC_API_KEY);
+  expect(JSON.stringify(surfaceEvents)).not.toContain(SYNTHETIC_ANTHROPIC_API_KEY);
 });
 
 function drawConnect(sent: AnyAct[], rows: ProviderKeysAnswer = { keys: [] }): HTMLElement {

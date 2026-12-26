@@ -1,4 +1,4 @@
-import { PLAN_LOGIN_WORDS } from "@repo/features/agent-credentials-model";
+import { CREDENTIAL_WORDS, PLAN_LOGIN_WORDS } from "@repo/features/agent-credentials-model";
 import {
   PLAN_LOGIN_STANDING,
   PLAN_LOGIN_STARTING,
@@ -24,12 +24,14 @@ import {
   WORDS_LOOK,
   WordsField,
 } from "@repo/ui-native";
+import { useRouter } from "expo-router";
 import { openBrowserAsync } from "expo-web-browser";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useCloseSheet } from "../close-sheet.js";
 import { useHostActs } from "../host/host-provider.js";
 import { SheetBar } from "../sheet-bar.js";
 import { useTasksWorkspace } from "../tasks/tasks-workspace.js";
+import { agentKeyPasteRoute, PASTE_KIND } from "./agent-keys.js";
 
 const PROVIDER = PROVIDER_KEY_PROVIDER.ANTHROPIC;
 
@@ -84,6 +86,7 @@ function useClaudeLogin(onConnected: () => void): ClaudeLogin {
 export function ClaudeSignIn() {
   const colors = useColors();
   const close = useCloseSheet();
+  const router = useRouter();
   const { standing, send, retry } = useClaudeLogin(close);
   const [code, setCode] = useState("");
   const awaiting = standing.kind === PLAN_LOGIN_STANDING.AWAITING_CODE ? standing : undefined;
@@ -151,7 +154,16 @@ export function ClaudeSignIn() {
         onCancel={close}
       />
       <Screen>
-        <SettingsForm>{body}</SettingsForm>
+        <SettingsForm>
+          {body}
+          <ListSection>
+            <PushRow
+              label={CREDENTIAL_WORDS.OR_PASTE_SETUP_TOKEN}
+              goes={PUSH_ROW_GOES.PAGE}
+              onPress={() => router.replace(agentKeyPasteRoute(PROVIDER, PASTE_KIND.TOKEN))}
+            />
+          </ListSection>
+        </SettingsForm>
       </Screen>
     </>
   );

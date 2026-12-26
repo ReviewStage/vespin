@@ -254,6 +254,8 @@ export const CREDENTIAL_SAVE_KIND = {
   GEMINI_PLAN: "gemini_plan",
 } as const;
 
+export type CredentialSaveKind = (typeof CREDENTIAL_SAVE_KIND)[keyof typeof CREDENTIAL_SAVE_KIND];
+
 export const KEY_REJECTION_STAGE = {
   CLIENT_FORMAT_CHECK: "client_format_check",
   SERVER: "server",

@@ -31,13 +31,18 @@ const PATH = {
 const SIGN_IN_URL =
   "https://claude.ai/oauth/authorize?code=true&client_id=test&scope=user%3Ainference&state=abc";
 
-const CODE = "test-authorization-code#abc";
+const CODE = `${"test-authorization-code-".repeat(2)}#${"test-state-".repeat(4)}`;
+
+const TYPED = `\u001b[200~${CODE}\u001b[201~\r`;
+
 const TOKEN = "sk-ant-oat01-fixture-setup-token-0000000000000000wxyz";
 
 const PRINTED = {
   ADDRESS: `\u001b[2mOpen this link\u001b[22m\r\n\u001b]8;;${SIGN_IN_URL}\u0007${SIGN_IN_URL}\u001b]8;;\u0007\r\n\r\nPaste code here if prompted > `,
   TOKEN: `\r\nYour OAuth token (valid for 1 year):\r\n\r\n\u001b[33m${TOKEN}\u001b[39m\r\n\r\nStore this token securely.\r\n`,
   REFUSED: "\r\nOAuth error: That code wasn't accepted.\r\nPress Enter to retry",
+  INCOMPLETE:
+    "\u001b[2G\u001b[38;5;211m✘\u001b[4GThat\u001b[9Gdoesn't\u001b[17Glook\u001b[22Glike\u001b[27Gthe\u001b[31Gfull\u001b[36Gcode.\u001b[39m\r\n",
 } as const;
 
 const RESETS_AT = Date.UTC(2100, 0, 1);
@@ -56,7 +61,7 @@ const openClaude = (afterCode: string) =>
           return { exitCode: 1, stdout: "", stderr: "" };
         }
 
-        const coded = loginCommand(sandbox.state.commands)?.input.includes(`${CODE}\r`) === true;
+        const coded = loginCommand(sandbox.state.commands)?.input.includes(TYPED) === true;
 
         return {
           exitCode: 0,
@@ -118,7 +123,7 @@ it.layer(getTestDB())("a Claude plan's login through claude setup-token", (it) =
         const connected = yield* ask(owner, PATH.POLL, { loginId });
         expect(coded.body.outcome).toBe(PLAN_LOGIN.CONNECTED);
         expect(connected.body.outcome).toBe(PLAN_LOGIN.CONNECTED);
-        expect(login.input).toEqual([`${CODE}\r`]);
+        expect(login.input).toEqual([TYPED]);
         expect(sandbox.state.sandboxes.size).toBe(0);
         expect(coded.body.keys).toMatchObject({
           subscriptions: [{ usageWindows: [{ usedPercent: 25, resetsAt: RESETS_AT }] }],
@@ -182,9 +187,12 @@ it.layer(getTestDB())("a Claude plan's login through claude setup-token", (it) =
     }),
   );
 
-  it.effect("a code Anthropic refuses fails the login though claude keeps running", () =>
+  it.effect.each([
+    { turnedDown: "a code Anthropic refuses", printed: PRINTED.REFUSED },
+    { turnedDown: "a code claude finds incomplete", printed: PRINTED.INCOMPLETE },
+  ])("$turnedDown fails the login at once though claude keeps running", ({ printed }) =>
     Effect.gen(function* () {
-      const { owner, workspace, sandbox, ask } = yield* openClaude(PRINTED.REFUSED);
+      const { owner, workspace, sandbox, ask, logged } = yield* openClaude(printed);
       const loginId = String((yield* ask(owner, PATH.START)).body.loginId);
       const coded = yield* ask(owner, PATH.CODE, { loginId, code: CODE });
 
@@ -192,6 +200,8 @@ it.layer(getTestDB())("a Claude plan's login through claude setup-token", (it) =
       expect(countedRejections(owner)).toEqual([
         { provider: "anthropic", kind: "claude_setup_token", rejection: "refused" },
       ]);
+      expect(logged.join("\n")).toContain("its command turned the code down");
+      expect(logged.join("\n")).not.toContain(CODE);
       expect(sandbox.state.sandboxes.size).toBe(0);
       expect(
         yield* listProviderKeyRows(owner, workspace, PROVIDER_KEY_KIND.CLAUDE_SETUP_TOKEN),

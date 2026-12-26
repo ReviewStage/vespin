@@ -15,6 +15,10 @@ tags: [settings]
 - waitForAnimationToEnd
 - assertVisible: "Claude plan"
 - takeScreenshot: settings-claude-sign-in
+- tapOn: "Or paste a setup token"
+- waitForAnimationToEnd
+- assertVisible: "claude setup-token"
+- takeScreenshot: settings-agent-key-token
 - tapOn: "Cancel"
 - waitForAnimationToEnd
 - tapOn: "Add an Anthropic API key"

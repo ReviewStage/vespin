@@ -56,15 +56,23 @@ const LOGIN_LIFETIME = Duration.minutes(10);
 
 const SIGN_IN_WAIT = Duration.minutes(1);
 
-const POLL_INTERVAL_SECONDS = 3;
+const POLL_INTERVAL_SECONDS = 1;
 
 const EXIT_READ = Duration.millis(500);
 
-const ADDRESS_WAIT = { WHOLE: Duration.seconds(5), EACH: Duration.millis(200) } as const;
+const ADDRESS_WAIT = { WHOLE: Duration.seconds(10), EACH: Duration.millis(200) } as const;
 
 const CODE_WAIT = Duration.seconds(4);
 
 const FIRST_USAGE_WAIT = Duration.seconds(4);
+
+const REFUSED_FOR = {
+  EXITED: "its command ended",
+  REJECTED: "its command turned the code down",
+  UNANSWERED: "its command said nothing of the code for a minute",
+} as const;
+
+type RefusedFor = (typeof REFUSED_FOR)[keyof typeof REFUSED_FOR];
 
 const LOGIN_STEP = {
   OUTPUT_READ: "output-read",
@@ -424,10 +432,14 @@ export function sandboxPlanLogin<Credential, SignInServices, UsageServices>(
 
     const ended = Option.isSome(exit) && exit.value !== null;
 
-    const refused = Effect.andThen(exitLogged(exit), loginSettled(owner, row, PLAN_LOGIN.REFUSED));
+    const refused = (why: RefusedFor) =>
+      Effect.logWarning(`A ${planName} login was refused: ${why}`).pipe(
+        Effect.andThen(exitLogged(exit)),
+        Effect.andThen(loginSettled(owner, row, PLAN_LOGIN.REFUSED)),
+      );
 
     if (row.codeSentAt === null) {
-      if (ended) return yield* refused;
+      if (ended) return yield* refused(REFUSED_FOR.EXITED);
 
       const address = yield* outputRead(row.sandboxName).pipe(
         Effect.tapError(loginFailureLogged("output read")),
@@ -475,14 +487,18 @@ export function sandboxPlanLogin<Credential, SignInServices, UsageServices>(
     if (Option.isSome(read) && Option.isSome(exit) && exit.value === 0) {
       yield* Effect.logError(`A ${planName} login's ${program} exited without a sign-in`);
 
-      return yield* refused;
+      return yield* refused(REFUSED_FOR.EXITED);
     }
 
-    if (Option.exists(read, (signIn) => signIn.refused)) return yield* refused;
+    if (Option.exists(read, (signIn) => signIn.refused)) {
+      return yield* refused(REFUSED_FOR.REJECTED);
+    }
 
     const waited = now.getTime() - row.codeSentAt.getTime() >= Duration.toMillis(SIGN_IN_WAIT);
 
-    return ended || waited ? yield* refused : answerIn(row, PLAN_LOGIN.SIGNING_IN);
+    if (ended) return yield* refused(REFUSED_FOR.EXITED);
+
+    return waited ? yield* refused(REFUSED_FOR.UNANSWERED) : answerIn(row, PLAN_LOGIN.SIGNING_IN);
   }, onAccountSandbox);
 
   const codeSent = Effect.fnUntraced(function* (
