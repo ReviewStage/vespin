@@ -46,8 +46,6 @@
     flex: none;
   }
 
-  /* With its numbers drawn the row overflows rather than wraps, which is how Pagination
-     measures that they do not fit. */
   .ui-pgn:not([data-numbers]) {
     flex-wrap: wrap;
   }
