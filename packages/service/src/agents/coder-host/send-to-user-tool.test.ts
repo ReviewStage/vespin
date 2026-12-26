@@ -34,6 +34,8 @@ import {
 import {
   createTask,
   getTestDB,
+  joinWorkspace,
+  openAgentOnOwnTask,
   openChiefOfStaff,
   openPrivateManager,
   openPrivateTask,
@@ -41,6 +43,7 @@ import {
   openWorkspace,
   takeAutomationLine,
   takeChatLine,
+  takeRelayedLine,
 } from "@repo/database/testing";
 import { AGENT_TOOL } from "@repo/features/agent-tools";
 import {
@@ -1104,6 +1107,53 @@ it.layer(Layer.merge(getTestDB(), blobs.layer))("chat_edit's embeds", (it) => {
 });
 
 it.layer(Layer.merge(getTestDB(), blobs.layer))("chat_send's notices", (it) => {
+  it.effect(
+    "a shared Manager sends the ask and result of a worker's reply to the requesting member",
+    () =>
+      Effect.gen(function* () {
+        const manager = yield* openManager;
+        const requester = yield* openGithubUser();
+        yield* joinWorkspace(manager.organizationId, requester);
+        const worker = yield* openAgentOnOwnTask(manager.userId, manager.organizationId);
+        const chatId = "a1a1a1a1";
+        yield* takeChatLine(manager, { member: requester, chatId, turnId: null });
+
+        const originId = yield* recordOrigin({
+          source: { kind: ORIGIN_KIND.MEMBER_MESSAGE, managerId: manager.id, chatId },
+          requesterUserId: requester,
+        });
+
+        const target = { userId: manager.userId, conversationId: manager.conversationId };
+        const turnId = yield* openRunningTurn(target, []);
+        yield* takeRelayedLine(target, { sender: worker, turnId, origins: [originId] });
+
+        const question = yield* asked(manager, { text: "Which queue?", ask: QUEUE_ASK });
+
+        const item = Option.getOrThrow(
+          yield* agentInboxItemOfKey(
+            { userId: manager.userId, agentId: manager.id },
+            String(question.message_id),
+          ),
+        );
+
+        const result = yield* asked(manager, {
+          text: "The queue drains again.",
+          intent: MANAGER_CHAT_INTENT.RESULT,
+        });
+
+        const [row] = yield* Database.use((db) =>
+          db
+            .select({ notice: agentTable.notice })
+            .from(agentTable)
+            .where(eq(agentTable.id, manager.id)),
+        );
+
+        expect(item.fromMessage?.chatId).toBe(chatId);
+        expect([item.waitsOn?.userId, row?.notice?.to]).toEqual([requester, requester]);
+        expect(row?.notice?.messageId).toBe(result.message_id);
+      }),
+  );
+
   it.effect.each([
     {
       intent: MANAGER_CHAT_INTENT.ANSWER,
