@@ -9,11 +9,13 @@ import {
   scrollDisabled,
 } from "@expo/ui/swift-ui/modifiers";
 import {
+  type ComponentType,
   createContext,
   isValidElement,
   type ReactNode,
   useCallback,
   useContext,
+  useEffect,
   useRef,
   useState,
   useSyncExternalStore,
@@ -27,7 +29,12 @@ import {
 } from "react-native";
 import { SafeAreaView, useSafeAreaInsets } from "react-native-safe-area-context";
 import { DockLatestProvider } from "./dock-latest.js";
-import { type MeasuredDockRoom, resolvedDockRoom } from "./glass-dock-model.js";
+import {
+  afterFirstFrame,
+  heldDockRoom,
+  type MeasuredDockRoom,
+  resolvedDockRoom,
+} from "./glass-dock-model.js";
 import { HostedRoomInset } from "./hosted-views.js";
 import { KeyboardDockArea } from "./keyboard-dock.js";
 import { SCROLL_BAR, Scroll } from "./scroll.js";
@@ -46,9 +53,13 @@ const DockInset = createContext<number | undefined>(undefined);
 
 const DockMeasure = createContext<((room: number) => void) | undefined>(undefined);
 
+const DockHeld = createContext(0);
+
 const DockBarMeasure = createContext<((height: number) => void) | undefined>(undefined);
 
 const ABOVE_GAP = SPACE.S2;
+
+const DOCK_GAP = SPACE_OFF_GRID.S2_5;
 
 export const BAR_EDGE = SPACE_OFF_GRID.S0_5;
 
@@ -69,7 +80,8 @@ const BAR_HEAD_INSET = {
 const HEAD_SHARE = 0.35;
 
 const styles = StyleSheet.create({
-  gap: { paddingBottom: SPACE_OFF_GRID.S2_5 },
+  gap: { paddingBottom: DOCK_GAP },
+  held: { justifyContent: "flex-end" },
   content: { flexGrow: 1 },
   dock: { flex: 1 },
   docked: { position: "absolute", left: 0, right: 0, bottom: 0, alignItems: "center" },
@@ -207,6 +219,7 @@ function DockedFoot({
 }) {
   const inset = useContext(DockInset);
   const measure = useContext(DockMeasure);
+  const held = useContext(DockHeld);
   const told = inset !== undefined;
   const sidesInset = useStackSideInset();
 
@@ -216,17 +229,23 @@ function DockedFoot({
       : (event: LayoutChangeEvent) => {
           const { height } = event.nativeEvent.layout;
 
-          if (height > unsized) measure(height + SPACE_OFF_GRID.S2_5);
+          if (height > unsized) measure(height + DOCK_GAP);
         };
 
   return (
     <SafeAreaView
       edges={footEdges(told, sidesInset)}
-      style={told ? [styles.gap, { paddingBottom: SPACE_OFF_GRID.S2_5 + inset }] : styles.gap}
+      style={told ? [styles.gap, { paddingBottom: DOCK_GAP + inset }] : styles.gap}
     >
-      <View onLayout={onLayout}>{children}</View>
+      <View style={[styles.held, { minHeight: held }]}>
+        <View onLayout={onLayout}>{children}</View>
+      </View>
     </SafeAreaView>
   );
+}
+
+export function keepEmptyRowRoom(kind: ComponentType): void {
+  KEPT_ROOMS.set(kind, DOCK_GAP);
 }
 
 export function DockedRow({ children }: { readonly children: ReactNode }) {
@@ -350,7 +369,16 @@ function DockColumn({
   );
 }
 
+function useFirstFrameDrawn(): boolean {
+  const [drawn, setDrawn] = useState(false);
+
+  useEffect(() => (drawn ? undefined : afterFirstFrame(() => setDrawn(true))), [drawn]);
+
+  return drawn;
+}
+
 export function GlassDock({ children, bar }: DockProps) {
+  const drawn = useFirstFrameDrawn();
   const [overlap, setOverlap] = useState(0);
   const [inset, setInset] = useState<number | undefined>(undefined);
   const [barHeight, setBarHeight] = useState(0);
@@ -362,6 +390,7 @@ export function GlassDock({ children, bar }: DockProps) {
   );
 
   const room = resolvedDockRoom(KEPT_ROOMS, measuredRoom, kind, hasBar);
+  const held = heldDockRoom(KEPT_ROOMS, measuredRoom, kind, hasBar, DOCK_GAP);
 
   const measure = (measured: number) => {
     KEPT_ROOMS.set(kind, measured);
@@ -376,7 +405,7 @@ export function GlassDock({ children, bar }: DockProps) {
     <DockLatestProvider>
       <KeyboardDockArea
         style={styles.dock}
-        dismissPadding={barHeight === 0 ? 0 : barHeight + SPACE_OFF_GRID.S2_5}
+        dismissPadding={barHeight === 0 ? 0 : barHeight + DOCK_GAP}
         onOverlap={(event) => {
           setOverlap(event.nativeEvent.overlap);
           setInset(event.nativeEvent.inset);
@@ -390,7 +419,12 @@ export function GlassDock({ children, bar }: DockProps) {
         <View style={styles.docked} collapsable={false}>
           <DockInset value={inset}>
             <DockBarMeasure value={setBarHeight}>
-              <DockColumn bar={bar} onRoom={measure} />
+              <DockHeld value={held}>
+                <DockColumn
+                  bar={drawn || !hasBar ? bar : <DockedFoot unsized={0}>{null}</DockedFoot>}
+                  onRoom={measure}
+                />
+              </DockHeld>
             </DockBarMeasure>
           </DockInset>
         </View>
