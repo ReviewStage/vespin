@@ -1,13 +1,6 @@
 import { repositoryParts } from "@repo/wire";
 import { isTaskSettled, TASK_STATUS, type TaskStatus, type TaskSummary } from "./task-wire.js";
 
-export const TASK_GROUPING = {
-  REPOSITORY: "repository",
-  NONE: "none",
-} as const;
-
-export type TaskGrouping = (typeof TASK_GROUPING)[keyof typeof TASK_GROUPING];
-
 export const TASK_ORDER = {
   UPDATED: "updated",
   CREATED: "created",
@@ -31,14 +24,8 @@ export const ASSIGNED_TO_WORDS = {
 } as const;
 
 export const TASK_LIST_VIEW_WORDS = {
-  GROUP_BY: "Group by",
   SHOW_COMPLETED_SUB_TASKS: "Show completed sub-tasks",
 } as const;
-
-export const TASK_GROUPING_WORDS = {
-  [TASK_GROUPING.REPOSITORY]: "Repository",
-  [TASK_GROUPING.NONE]: "None",
-} as const satisfies Record<TaskGrouping, string>;
 
 export type AssignedTo =
   | { readonly kind: typeof ASSIGNED_TO.ME }
@@ -47,7 +34,6 @@ export type AssignedTo =
   | { readonly kind: typeof ASSIGNED_TO.MEMBER; readonly userId: string };
 
 export interface TaskListView {
-  readonly grouping: TaskGrouping;
   readonly assignedTo: AssignedTo;
   readonly finishedSubTasks: boolean;
 }
@@ -80,15 +66,9 @@ export function tasksHeadOf(
 const SHOWN_STATUSES: readonly TaskStatus[] = [TASK_STATUS.TODO, TASK_STATUS.IN_PROGRESS];
 
 export const DEFAULT_TASK_LIST_VIEW: TaskListView = {
-  grouping: TASK_GROUPING.REPOSITORY,
   assignedTo: { kind: ASSIGNED_TO.ME },
   finishedSubTasks: false,
 };
-
-export interface RepositoryGroup {
-  readonly repository: string | null;
-  readonly tasks: readonly TaskSummary[];
-}
 
 function creatorIdOf(task: TaskSummary): string | undefined {
   return task.createdBy?.userId ?? task.ownerId;
@@ -116,29 +96,6 @@ export function orderTasks(tasks: readonly TaskSummary[]): TaskSummary[] {
   return tasks.toSorted((a, b) => activityTime(b) - activityTime(a));
 }
 
-function grouped<K>(
-  tasks: readonly TaskSummary[],
-  keyOf: (task: TaskSummary) => K,
-): Map<K, TaskSummary[]> {
-  const groups = new Map<K, TaskSummary[]>();
-
-  for (const task of tasks) {
-    const key = keyOf(task);
-    const group = groups.get(key);
-
-    if (group === undefined) groups.set(key, [task]);
-    else group.push(task);
-  }
-
-  return groups;
-}
-
-function latest(tasks: readonly TaskSummary[]): number {
-  const [first] = tasks;
-
-  return first === undefined ? 0 : activityTime(first);
-}
-
 export const NO_REPOSITORY = "No repository";
 
 export const CHOOSE_REPOSITORY = "Choose a repository";
@@ -147,28 +104,9 @@ function nameOf(repository: string): string {
   return repositoryParts(repository).repo;
 }
 
-function repositoryGroups(ordered: readonly TaskSummary[]): readonly RepositoryGroup[] {
-  const groups = [...grouped(ordered, (task) => task.repository)].map(([repository, members]) => ({
-    repository,
-    tasks: members,
-  }));
-
-  return groups.sort((a, b) => {
-    if (a.repository === null || b.repository === null) {
-      return Number(a.repository === null) - Number(b.repository === null);
-    }
-
-    return latest(b.tasks) - latest(a.tasks);
-  });
-}
-
-export function repositoryHeadingsDrawn(groups: readonly RepositoryGroup[]): boolean {
-  return groups.length > 1;
-}
-
 export function repositoryLabel(
   repository: string,
-  groups: readonly Pick<RepositoryGroup, "repository">[],
+  groups: readonly { readonly repository: string | null }[],
 ): string {
   const name = nameOf(repository);
 
@@ -516,34 +454,4 @@ function servedCounts(
   }
 
   return counts;
-}
-
-export type TaskSections =
-  | {
-      readonly grouping: typeof TASK_GROUPING.REPOSITORY;
-      readonly groups: readonly RepositoryGroup[];
-    }
-  | { readonly grouping: typeof TASK_GROUPING.NONE; readonly tasks: readonly TaskSummary[] };
-
-export function taskSections(
-  ordered: readonly TaskSummary[],
-  grouping: TaskSections["grouping"],
-  pinnedRepositories: readonly string[],
-): TaskSections {
-  if (grouping === TASK_GROUPING.NONE) {
-    return { grouping, tasks: ordered };
-  }
-
-  const grouped = repositoryGroups(ordered);
-
-  const pinnedAt = (group: RepositoryGroup) =>
-    group.repository === null ? -1 : pinnedRepositories.indexOf(group.repository);
-
-  return {
-    grouping,
-    groups: [
-      ...grouped.filter((group) => pinnedAt(group) >= 0).sort((a, b) => pinnedAt(a) - pinnedAt(b)),
-      ...grouped.filter((group) => pinnedAt(group) < 0),
-    ],
-  };
 }

@@ -6990,6 +6990,7 @@ const ANSWERS: StagedAnswers = {
       : { failure: TASK_CALL_FAILURE.NOT_FOUND };
   },
   [ACT_KIND.TASKS_SET_STANDING]: () => true,
+  [ACT_KIND.TASKS_WRITE_SECTION]: () => true,
   [ACT_KIND.TASKS_REVISION]: ({ seq }) => ({
     revision: {
       seq,

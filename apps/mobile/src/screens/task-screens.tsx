@@ -103,7 +103,6 @@ import {
   TASK_STATUS_WORDS,
 } from "@repo/features/task-standing-words";
 import {
-  NO_REPOSITORY_KEY,
   TASK_ROW_FACE,
   TASK_TREE_GROUP,
   type TaskRowFace,
@@ -122,12 +121,7 @@ import {
   type TaskStatus,
   type TaskSummary,
 } from "@repo/features/task-wire";
-import {
-  deleteAgentWords,
-  REPOSITORY_TOP_WORDS,
-  repositoryPageUrl,
-  type StopAgentsWords,
-} from "@repo/features/tasks-model";
+import { deleteAgentWords, type StopAgentsWords } from "@repo/features/tasks-model";
 import { provenanceText } from "@repo/features/time-format";
 import {
   CHIEF_OF_STAFF_WORDS,
@@ -1009,7 +1003,6 @@ const SECTION_MENU_WORDS = {
   NEW_TASK: "New task",
   RENAME_SECTION: "Rename section",
   DELETE_SECTION: "Delete section",
-  OPEN_ON_GITHUB: "Open on GitHub",
   CREATE_SECTION: "Create section",
 } as const;
 
@@ -1044,17 +1037,6 @@ function iconAct(
     symbol: GLYPH.CHANGE_ICON,
     tone: ROW_ACTION_TONE.NEUTRAL,
     onPress: () => askIcon(section.icon, (icon) => placing.setSectionIcon(section, icon)),
-  };
-}
-
-function keepAtTopAct(repository: string, placing: TaskPlacing): RowAction {
-  const kept = placing.pinnedRepositories.includes(repository);
-
-  return {
-    label: kept ? REPOSITORY_TOP_WORDS.STOP : REPOSITORY_TOP_WORDS.KEEP,
-    symbol: kept ? GLYPH.STOP_KEEPING_AT_TOP : GLYPH.KEEP_AT_TOP,
-    tone: ROW_ACTION_TONE.NEUTRAL,
-    onPress: () => placing.pinRepository(repository, !kept),
   };
 }
 
@@ -1123,21 +1105,6 @@ function groupMenu(group: TaskTreeGroup, doors: GroupMenuDoors): readonly LongPr
           onPress: () => placing.deleteSection(section),
         },
       ],
-    ];
-  }
-
-  if (group.kind === TASK_TREE_GROUP.REPOSITORY && group.key !== NO_REPOSITORY_KEY) {
-    return [
-      [
-        keepAtTopAct(group.key, placing),
-        {
-          label: SECTION_MENU_WORDS.OPEN_ON_GITHUB,
-          symbol: GLYPH.OPEN_EXTERNALLY,
-          tone: ROW_ACTION_TONE.NEUTRAL,
-          onPress: () => openInSafari(repositoryPageUrl(group.key)),
-        },
-      ],
-      read,
     ];
   }
 
@@ -1340,7 +1307,6 @@ function GroupSection({
         group.kind === TASK_TREE_GROUP.SECTION ? sectionGlyphColor(group.icon) : undefined
       }
       emoji={group.kind === TASK_TREE_GROUP.SECTION ? sectionEmoji(group.icon) : undefined}
-      repository={headPicture(group)}
       leadColumn={LEAD_COLUMN.TASK}
       look={SECTION_LOOK.GROUP}
       count={count}
@@ -1658,19 +1624,9 @@ function groupHeadGlyph(group: TaskTreeGroup): Glyph {
       return GLYPH.FOLLOW;
     case TASK_TREE_GROUP.SECTION:
       return sectionGlyph(group.icon);
-    case TASK_TREE_GROUP.REPOSITORY:
-      return group.key === NO_REPOSITORY_KEY ? GLYPH.NO_REPOSITORY : GLYPH.REPOSITORY;
     case TASK_TREE_GROUP.ALL:
       return GLYPH.TASK;
   }
-}
-
-function headPicture(group: TaskTreeGroup): string | undefined {
-  return group.kind === TASK_TREE_GROUP.REPOSITORY &&
-    group.title !== undefined &&
-    group.key !== NO_REPOSITORY_KEY
-    ? group.key
-    : undefined;
 }
 
 interface TaskMenuDoors extends TaskRowDoors {
