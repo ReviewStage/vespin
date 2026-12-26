@@ -41,7 +41,6 @@ import { hostIdRequestSchema, machineChangeRequestSchema } from "./host-wire.js"
 import { answerView, failureSetOf, HOSTED_CALL_FAILURE } from "./hosted-failure.js";
 import {
   inboxAcknowledgeRequestSchema,
-  inboxAnswerSchema,
   inboxCloseRequestSchema,
   inboxHandOffRequestSchema,
   inboxMessageRequestSchema,
@@ -1279,10 +1278,6 @@ export const agentInboxScopeSchema = EffectSchema.Struct({
 });
 
 export type AgentInboxScope = typeof agentInboxScopeSchema.Type;
-
-const agentInboxAnswerViewSchema = EffectSchema.Union([inboxAnswerSchema, failed]);
-
-export type AgentInboxAnswerView = typeof agentInboxAnswerViewSchema.Type;
 
 export const agentInboxAnswerParamsSchema = EffectSchema.Struct({
   itemId: EffectSchema.NonEmptyString,

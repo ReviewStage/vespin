@@ -1,38 +1,31 @@
 import { LIST_COLUMN, TASK_PROPERTY } from "@repo/features/tasks-page-model";
 import {
-  type ComponentPropsWithRef,
-  type CSSProperties,
-  createContext,
-  type KeyboardEvent,
-  type ReactNode,
-  type RefObject,
-  useCallback,
-  useContext,
-  useId,
-  useRef,
-  useState,
-} from "react";
-import { cssCustomProperties } from "../../css.js";
-import { FoldChevronIcon } from "../../icons/lucide-glyphs.js";
-import { ReplayPrivate } from "../../session-replay-marks.js";
-import { BUTTON_SIZE } from "../button/button.js";
-import { CARD_CORNER, CARD_ELEMENT, CARD_PADDING, CARD_SHADOW, Card } from "../card/card.js";
-import { CardPress, SELECT_BOX_PLACE } from "../card-press/card-press.js";
-import { GLYPH_PLACE_CONTROL } from "../glyph-slot/glyph-slot.js";
-import {
+  BUTTON_SIZE,
+  CARD_CORNER,
+  CARD_ELEMENT,
+  CARD_PADDING,
+  CARD_SHADOW,
+  Card,
+  CardPress,
+  cssCustomProperties,
+  GLYPH_PLACE_CONTROL,
   type ListRowDrop,
   type ListRowFold,
+  type ListRowHint,
+  type ListRowMenu,
   type ListRowNest,
+  type ListSelection,
   nestedItem,
+  OneLine,
   rowDropProps,
-} from "../list-row/list-row.js";
-import type { ListRowHint } from "../list-row/list-row-hint.js";
-import { OneLine } from "../one-line/one-line.js";
-import { useRovingKeys } from "../roving-keys/roving-keys.js";
-import { type ListRowMenu, useRowMenu } from "../row-menu/row-menu.js";
-import type { ListSelection } from "../selection/list-selection.js";
-import { SelectionRegion } from "../selection/selection-region.js";
-import { Skeleton } from "../skeleton/skeleton.js";
+  SELECT_BOX_PLACE,
+  SelectionRegion,
+  Skeleton,
+  useRovingKeys,
+  useRowFold,
+  useRowMenu,
+} from "@repo/ui";
+import { ReplayPrivate } from "@repo/ui/session-replay-marks";
 import {
   PlacedItem,
   reachInRun,
@@ -40,7 +33,18 @@ import {
   type VirtualRowPlace,
   VirtualRows,
   type VirtualRowsHandle,
-} from "../virtual-rows/virtual-rows.js";
+} from "@repo/ui/virtual-rows";
+import {
+  type ComponentPropsWithRef,
+  type CSSProperties,
+  createContext,
+  type ReactNode,
+  type RefObject,
+  useCallback,
+  useContext,
+  useId,
+  useRef,
+} from "react";
 
 export const TASK_ROW_CELL = {
   RELATION: "relation",
@@ -222,22 +226,15 @@ const NOTE = "ui-task-row-note text-caption text-danger";
 
 const FOLDS = "ui-task-row-folds flex min-w-0 items-center";
 
-const FOLD_BASE =
-  "ui-task-row-fold z-1 grid cursor-press place-items-center rounded-control border-0 bg-transparent p-0 text-muted-foreground";
+const FOLD =
+  "ui-task-row-fold relative me-icon-gap min-h-control-icon min-w-control-icon flex-none";
 
-const FOLD = `${FOLD_BASE} relative me-icon-gap min-h-control-icon min-w-control-icon flex-none`;
-
-const FOLD_OVER_STATUS = `${FOLD_BASE} ui-task-row-fold-over absolute inset-0`;
+const FOLD_OVER_STATUS = "ui-task-row-fold ui-task-row-fold-over absolute inset-0";
 
 const STATUS_MARK = "ui-task-row-status inline-flex items-center";
 
 const ROWS =
   "ui-task-rows m-0 grid list-none grid-cols-tasks-list content-start gap-x-block-gap gap-y-0 p-0";
-
-const FOLD_KEY_OPENS: ReadonlyMap<string, boolean> = new Map([
-  ["ArrowRight", true],
-  ["ArrowLeft", false],
-]);
 
 function leads(cell: TaskRowCell): cell is LeadingCell {
   return LEADING.some((each) => each === cell);
@@ -517,7 +514,7 @@ export function TaskRow({
   const own = useRef<HTMLButtonElement | null>(null);
   const press = pressRef ?? own;
   const nameId = useId();
-  const [foldHeld, setFoldHeld] = useState(false);
+  const folds = useRowFold(fold);
   const item = useRef<HTMLLIElement | null>(null);
   const { ref: placeRef, ...placed } = place ?? {};
 
@@ -534,33 +531,9 @@ export function TaskRow({
   const rowMenu = useRowMenu(menu, { disabled, opener: press, more: drawsMore });
   const underMore = drawsMore ? columnUnderMore(cells) : undefined;
 
-  const foldKeys = (event: KeyboardEvent<HTMLElement>) => {
-    if (fold === undefined) return;
-    const asked = FOLD_KEY_OPENS.get(event.key);
-
-    if (asked === undefined || asked === fold.open) return;
-    event.preventDefault();
-    fold.onOpenChange(asked);
-  };
-
   const overStatus = fold !== undefined && cells.includes(TASK_ROW_CELL.STATUS);
 
-  const chevron =
-    fold === undefined ? null : (
-      <button
-        type="button"
-        className={overStatus ? FOLD_OVER_STATUS : FOLD}
-        aria-label={fold.label}
-        aria-expanded={fold.open}
-        onClick={() => fold.onOpenChange(!fold.open)}
-        onFocus={(event) => setFoldHeld(event.currentTarget.matches(":focus-visible"))}
-        onBlur={() => setFoldHeld(false)}
-      >
-        <span className="ui-disclosure-turn" data-open={fold.open}>
-          <FoldChevronIcon />
-        </span>
-      </button>
-    );
+  const chevron = folds.toggle(overStatus ? FOLD_OVER_STATUS : FOLD);
 
   const pressed = (
     <CardPress
@@ -569,7 +542,7 @@ export function TaskRow({
       selectKey={taskId}
       selectBox={edges === TASK_ROW_EDGES.LIST ? SELECT_BOX_PLACE.GUTTER : undefined}
       roving
-      onKeyDown={fold === undefined ? undefined : foldKeys}
+      onKeyDown={folds.onKeyDown}
       onPress={() => {
         rowMenu.close(false);
         onOpen();
@@ -615,7 +588,7 @@ export function TaskRow({
       data-depth={depth === 0 ? undefined : depth}
       style={rowStyle(depth, place)}
       {...nestedItem(depth, nest)}
-      data-fold-held={foldHeld ? "true" : undefined}
+      data-fold-held={folds.held ? "true" : undefined}
       data-settled={settled ? "true" : undefined}
       data-unread={unread ? "true" : undefined}
       data-current={current ? "true" : undefined}

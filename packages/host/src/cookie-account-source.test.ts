@@ -12,7 +12,7 @@ import {
   type RecordedRequest,
   recordingHttpClient,
 } from "@repo/wire/testing";
-import { Duration, Effect, Fiber, Layer, Queue, Stream } from "effect";
+import { Duration, Effect, Fiber, Layer, Stream } from "effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Path from "effect/Path";
 import { TestClock } from "effect/testing";
@@ -24,7 +24,6 @@ import { SettingsStore } from "./settings-store.js";
 
 const ORIGIN = "https://app.example.test";
 const ACCOUNT_BASE_URL = `${ORIGIN}/api/auth`;
-const PROVIDER_CONSENT = "https://github.com/login/oauth/authorize?state=state-1";
 
 const HOSTED_ROUTE = HOSTED_SERVICE_PATH.ACCOUNT_ACCESS;
 
@@ -38,21 +37,10 @@ const USER = {
 
 interface ServiceState {
   user: Record<string, string> | undefined;
-  impersonatedBy?: string;
   outages: number;
-  experiments: Record<string, boolean>;
-  preferences: Record<string, string>;
-  updatedAt?: number;
-  linkOpen?: string;
-  signOutDown?: boolean;
-  heldRead?: Promise<void> | undefined;
-  heldSignIn?: Promise<void> | undefined;
 }
 
-function respond(
-  state: ServiceState,
-  request: Pick<RecordedRequest, "method" | "pathname" | "body">,
-): Response | Promise<Response> {
+function respond(state: ServiceState, request: Pick<RecordedRequest, "pathname">): Response {
   switch (request.pathname) {
     case "/api/auth/get-session": {
       if (state.outages > 0) {
@@ -61,61 +49,20 @@ function respond(
         return new Response(null, { status: 503 });
       }
 
-      const answer = jsonResponse(
+      return jsonResponse(
         state.user
           ? {
-              session: { id: "session-1", impersonatedBy: state.impersonatedBy ?? null },
+              session: { id: "session-1", impersonatedBy: null },
               user: state.user,
             }
           : null,
       );
-
-      const held = state.heldRead;
-      state.heldRead = undefined;
-
-      return held === undefined ? answer : held.then(() => answer);
     }
 
-    case "/api/auth/sign-in/social": {
-      const answer = jsonResponse({ url: PROVIDER_CONSENT, redirect: true });
-      const held = state.heldSignIn;
-      state.heldSignIn = undefined;
-
-      return held === undefined ? answer : held.then(() => answer);
-    }
-
-    case "/api/auth/link-social":
-      return jsonResponse({ url: PROVIDER_CONSENT, redirect: true });
     case "/api/auth/sign-out":
-      if (state.signOutDown) return new Response(null, { status: 503 });
       state.user = undefined;
 
       return jsonResponse({ success: true });
-    case "/api/auth/delete-user":
-      state.user = undefined;
-
-      return jsonResponse({ success: true, message: "User deleted" });
-    case HOSTED_SERVICE_PATH.ACCOUNT_PREFERENCES:
-      if (request.method === HTTP_METHOD.PUT) {
-        const body = JSON.parse(request.body ?? "{}");
-        state.experiments = { ...state.experiments, ...body.experiments };
-
-        if (body.preferences) {
-          state.preferences = body.preferences;
-          state.updatedAt = 2;
-        }
-
-        if (body.linkOpen) state.linkOpen = body.linkOpen;
-      }
-
-      return jsonResponse({
-        preferences: state.preferences,
-        experiments: state.experiments,
-        ...(state.updatedAt === undefined ? undefined : { updatedAt: state.updatedAt }),
-        ...(state.linkOpen === undefined ? undefined : { linkOpen: state.linkOpen }),
-      });
-    case HOSTED_SERVICE_PATH.EVENTS:
-      return jsonResponse({}, state.user ? HTTP_STATUS.OK : HTTP_STATUS.UNAUTHORIZED);
     case HOSTED_ROUTE:
       return state.user
         ? jsonResponse({ admin: false })
@@ -129,48 +76,29 @@ function scene(initial: Partial<ServiceState> = {}) {
   const state: ServiceState = {
     user: { ...USER },
     outages: 0,
-    experiments: {},
-    preferences: {},
     ...initial,
   };
 
   const service = recordingHttpClient((request) => respond(state, request));
-  const navigated: string[] = [];
   const gate: string[] = [];
-  let opening: Effect.Effect<void> = Effect.void;
-  let closing: Effect.Effect<void> = Effect.void;
-  let forgetting: Effect.Effect<void> = Effect.void;
-  let revisitQueue: Queue.Queue<void> | undefined;
-
-  const revisits = Effect.gen(function* () {
-    revisitQueue ??= yield* Queue.unbounded<void>();
-
-    return revisitQueue;
-  });
 
   const door: CookieSessionDoor = {
     currentAddress: () => "/plan/task-1?tab=inbox",
-    navigate: (url) => Effect.sync(() => void navigated.push(url)),
+    navigate: () => Effect.void,
     returnedFromSignIn: Effect.succeed(false),
-    revisits: Stream.unwrap(Effect.map(revisits, Stream.fromQueue)),
+    revisits: Stream.empty,
   };
-
-  const revisit = Effect.flatMap(revisits, (queue) => Queue.offer(queue, undefined));
 
   const host: AccountSourceHost = {
     store: {
       readAccount: () => Effect.die("the cookie source reads no stored account"),
       setAccount: () => Effect.die("the cookie source stores no account"),
       clearAccount: () =>
-        Effect.suspend(() => forgetting).pipe(
-          Effect.andThen(
-            Effect.sync(() => {
-              gate.push("forget");
+        Effect.sync(() => {
+          gate.push("forget");
 
-              return { status: ACCOUNT_STATUS.SIGNED_OUT } as const;
-            }),
-          ),
-        ),
+          return { status: ACCOUNT_STATUS.SIGNED_OUT } as const;
+        }),
       accountSnapshot: () => Effect.die("the cookie source reads no stored account"),
       settleSessionAccount: (email) => Effect.sync(() => void gate.push(`settle ${email}`)),
     },
@@ -179,12 +107,8 @@ function scene(initial: Partial<ServiceState> = {}) {
     runMode: runModeFor({ capture: false, fixture: false }),
     report: () => undefined,
     openExternal: async () => undefined,
-    startCapabilities: Effect.suspend(() => opening).pipe(
-      Effect.andThen(Effect.sync(() => void gate.push("open"))),
-    ),
-    stopCapabilities: Effect.suspend(() => closing).pipe(
-      Effect.andThen(Effect.sync(() => void gate.push("close"))),
-    ),
+    startCapabilities: Effect.sync(() => void gate.push("open")),
+    stopCapabilities: Effect.sync(() => void gate.push("close")),
   };
 
   const open = Effect.gen(function* () {
@@ -197,30 +121,7 @@ function scene(initial: Partial<ServiceState> = {}) {
   const sent = (pathname: string) =>
     service.requests.filter((request) => request.pathname === pathname);
 
-  const holdOpening = (until: Effect.Effect<void>) => {
-    opening = until;
-  };
-
-  const holdClosing = (until: Effect.Effect<void>) => {
-    closing = until;
-  };
-
-  const holdForgetting = (until: Effect.Effect<void>) => {
-    forgetting = until;
-  };
-
-  return {
-    state,
-    service,
-    navigated,
-    gate,
-    open,
-    sent,
-    holdOpening,
-    holdClosing,
-    holdForgetting,
-    revisit,
-  };
+  return { state, service, gate, open, sent };
 }
 
 describe("the cookie account source", () => {

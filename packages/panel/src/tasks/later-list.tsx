@@ -17,10 +17,6 @@ import {
   GROUP_LOOK,
   GroupHeader,
   GroupSectionBody,
-  type LaterKnownRow,
-  type LaterKnownSubject,
-  LaterRow,
-  LaterRowSkeleton,
   List,
   ScrollArea,
   SkeletonRegion,
@@ -36,6 +32,12 @@ import {
 } from "@repo/ui/tab-strip-model";
 import { useCallback, useMemo, useRef, useState } from "react";
 import { useLaterPicker } from "./inbox-remind.js";
+import {
+  type LaterKnownRow,
+  type LaterKnownSubject,
+  LaterRow,
+  LaterRowSkeleton,
+} from "./later-row.js";
 import { type LaterDoors, laterTimed, useLaterHeld, useLaterWrites } from "./message-later.js";
 
 const LATER_SKELETON_ROWS = [

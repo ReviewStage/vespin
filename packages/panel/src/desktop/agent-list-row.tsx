@@ -38,10 +38,6 @@ import {
   PlusIcon,
   RowHint,
   RowHintOptions,
-  TASK_ROW_CELL,
-  TaskRow,
-  type TaskRowCell,
-  TaskRowGlyph,
   Time,
   Tooltip,
   useDropTarget,
@@ -49,7 +45,6 @@ import {
 } from "@repo/ui";
 import { ReplayPrivate, ReplayWords } from "@repo/ui/session-replay-marks";
 import type { VirtualRowPlace } from "@repo/ui/virtual-rows";
-
 import { type ReactNode, type RefObject, useCallback, useMemo, useRef, useState } from "react";
 import { commandAction, PANEL_COMMAND } from "../command-items.js";
 import { inviteFromDemo, useInDemo } from "../demo-invite.js";
@@ -85,6 +80,7 @@ import { useRowPlace, withRowMoves } from "./row-moves.js";
 import { moveToSectionEntry, type SectionDialogs, useSectionDialogs } from "./section-dialogs.js";
 import { useFocusedRowKeys } from "./task-actions.js";
 import { SIDEBAR_ROW_TIME } from "./task-card.js";
+import { TASK_ROW_CELL, TaskRow, type TaskRowCell, TaskRowGlyph } from "./task-row.js";
 import { WaitingCount } from "./task-row-parts.js";
 import { type ChosenRows, chosenRowMenu } from "./tasks-selection.js";
 
