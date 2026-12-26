@@ -2,13 +2,13 @@ import { inlineAttachmentsOf } from "@repo/features/agent-wire";
 import type { UndeliveredReply } from "@repo/features/inbox-undelivered";
 import { type InboxItem, type InboxMessage, inboxThreadOrder } from "@repo/features/inbox-wire";
 import { ACT_KIND } from "@repo/host/acts";
+import { inboxMessageOfRow, sentAttachments } from "@repo/host/message-chat";
 import { POOL_INDEX, POOL_KIND, type PoolKindRows, UNSEQUENCED } from "@repo/host/pool-rows";
 import { type ReadWindow, WINDOW_READ } from "@repo/host/read-window";
 import { useMutation } from "@tanstack/react-query";
 import { useCallback, useMemo, useState } from "react";
 import { actMutation } from "../act-mutations.js";
 import { usePoolRowsRead } from "../pool-rows.js";
-import { inboxMessageOfRow, sentAttachments } from "./thread-rows.js";
 import type { PendingInboxReply } from "./use-task-inbox.js";
 import type { ThreadOlder } from "./use-thread-older.js";
 

@@ -21,7 +21,7 @@ import {
 import type { AppStateSnapshot } from "@repo/host/app-state";
 import {
   selectAccount,
-  selectManagerChat,
+  selectHeldChat,
   selectTranscript,
   selectWorkspaces,
 } from "@repo/host/app-state-reads";
@@ -140,7 +140,7 @@ function useKeptDestinations(
 function heldChat(state: AppStateSnapshot, place: ShareDestination): ShareChat | undefined {
   const managerChat =
     place.kind === SHARE_DESTINATION_KIND.MANAGER
-      ? selectManagerChat(place.id)(state)?.rows
+      ? selectHeldChat(place.id)(state)?.rows
       : undefined;
 
   const chat: ShareChat | undefined =

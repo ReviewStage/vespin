@@ -1049,6 +1049,45 @@ it.effect(
     }),
 );
 
+it.effect("a thread opened and left goes on drawing the replies its followed chat reads", () =>
+  Effect.gen(function* () {
+    const follow = yield* scripted(join(yield* folder, "pool.sqlite"));
+
+    const laid = (messages: readonly MessageRow[]) =>
+      follow.messages.lay({
+        messages,
+        files: [],
+        goneMessages: [],
+        goneFiles: [],
+        at: undefined,
+      });
+
+    yield* laid([messageRow("root", 1), messageRow("reply", 2, { threadRoot: "chat-root" })]);
+    const told = yield* Queue.unbounded<AppPoolThreads>();
+
+    const threads = yield* heldPoolThreads({
+      messages: follow.messages,
+      gate: () => true,
+      tell: (held) => void Queue.offerUnsafe(told, held),
+    });
+
+    const until = (count: number): Effect.Effect<void> =>
+      Effect.flatMap(Queue.take(told), (held) =>
+        held[AGENT]?.["chat-root"]?.rows?.length === count ? Effect.void : until(count),
+      );
+
+    yield* threads.repliesHeld(AGENT).pipe(Effect.forkChild);
+    const opened = yield* Scope.make();
+    yield* Scope.provide(opened)(threads.hold({ agentId: AGENT, root: "chat-root" }));
+    yield* until(2);
+    yield* Scope.close(opened, Exit.void);
+
+    yield* laid([messageRow("later", 3, { threadRoot: "chat-root" })]);
+    yield* until(3);
+    yield* follow.close;
+  }),
+);
+
 it.effect(
   "a thread in the chat's window draws its reply though a thread past the window has 100 newer ones",
   () =>

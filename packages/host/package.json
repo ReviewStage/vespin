@@ -17,6 +17,7 @@
     "./inbox-rows": "./src/inbox-rows.js",
     "./inbox-thread-standing": "./src/inbox-thread-standing.js",
     "./pool-rows": "./src/pool-rows.js",
+    "./message-chat": "./src/message-chat.js",
     "./thread-view": "./src/thread-view.js",
     "./sending-line": "./src/sending-line.js",
     "./read-window": "./src/read-window.js",

@@ -20,8 +20,9 @@ import { managerAskMessage } from "@repo/features/manager-chat-ask";
 import { rootOfThreadRead } from "@repo/features/manager-chat-thread-read";
 import type { AppStateSnapshot } from "@repo/host/app-state";
 import {
+  heldChatThreads,
   selectAccountId,
-  selectManagerChat,
+  selectHeldChat,
   selectManagerChatThread,
   selectManagerThreads,
 } from "@repo/host/app-state-reads";
@@ -64,7 +65,7 @@ function heldChatAskPlace(state: AppStateSnapshot, agentId: string, message: str
       ? undefined
       : heldValue(heldRead(selectManagerThreads(accountId)(state)))?.threads;
 
-  const chat = selectManagerChat(agentId)(state)?.rows?.messages;
+  const chat = selectHeldChat(agentId)(state)?.rows?.messages;
   const listed = listedChatRoot(threads, chat, agentId, message);
   const sought = heldRead(selectManagerChatThread(agentId, message)(state));
 
@@ -116,13 +117,8 @@ function heldMessageThreadRoute(
       ? undefined
       : heldValue(heldRead(selectManagerThreads(accountId)(state)))?.threads;
 
-  const chat = selectManagerChat(agentId)(state)?.rows?.messages;
-  const heldThreads = state[LIVE_READ.MANAGER_CHAT_THREAD][agentId];
-
-  const threadReads =
-    heldThreads === undefined
-      ? undefined
-      : Object.values(heldThreads).map((each) => heldValue(heldRead(each)));
+  const chat = selectHeldChat(agentId)(state)?.rows?.messages;
+  const threadReads = heldChatThreads(state, agentId).map((each) => heldValue(heldRead(each)));
 
   const soughtRoot = rootOfThreadRead(
     heldValue(heldRead(selectManagerChatThread(agentId, messageId)(state))),
