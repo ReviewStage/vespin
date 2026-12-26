@@ -54,7 +54,7 @@ export const EMOJI_SKIN_TONE = {
   DARK: "dark",
 } as const;
 
-export type EmojiSkinTone = (typeof EMOJI_SKIN_TONE)[keyof typeof EMOJI_SKIN_TONE];
+type EmojiSkinTone = (typeof EMOJI_SKIN_TONE)[keyof typeof EMOJI_SKIN_TONE];
 
 const SKIN_TONE_NAME = {
   [EMOJI_SKIN_TONE.LIGHT]: "Light skin tone",
