@@ -204,10 +204,6 @@ export function githubCommandEnv(credential: RepositoryCredential) {
   };
 }
 
-export function githubSecrets(credential: RepositoryCredential): readonly string[] {
-  return [Redacted.value(credential.token), gitHeader(credential)];
-}
-
 export function gitCredentialUrl(url: string, access: GitCredentialAccess): string {
   const asked = new URL(url);
   asked.searchParams.set(GIT_CREDENTIAL_ACCESS_PARAM, access);

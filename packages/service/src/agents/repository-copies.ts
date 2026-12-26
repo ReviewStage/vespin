@@ -157,6 +157,10 @@ const COPY_ONE_SCRIPT = [
   `  if [ -n "\${3:-}" ]; then tail -c ${REPOSITORY_COPY.REASON_CHARS} "$3" >> "$run/${COPY_FILE.OUTCOMES}/$1.part"; fi`,
   `  mv "$run/${COPY_FILE.OUTCOMES}/$1.part" "$run/${COPY_FILE.OUTCOMES}/$1"`,
   "}",
+  "copy_failed() {",
+  `  outcome "$index" ${COPY_OUTCOME.FAILED} "$said"`,
+  `  mkdir -p "$(dirname "${SANDBOX_PATH.COPIES_FAILED}/$folder")" && cp "$said" "${SANDBOX_PATH.COPIES_FAILED}/$folder"`,
+  "}",
   `IFS="${TAB}" read -r index folder url branch into recorded fallback <<LINE`,
   "$1",
   "LINE",
@@ -174,12 +178,12 @@ const COPY_ONE_SCRIPT = [
   '  rm -rf "$partial"',
   '  if ! { git init --quiet --shared=group "$partial" && git -C "$partial" remote add origin "$url" && (cd "$partial" && on_branch "$branch"); } 2>> "$said"; then',
   '    rm -rf "$partial"',
-  `    outcome "$index" ${COPY_OUTCOME.FAILED} "$said"`,
+  "    copy_failed",
   "    exit 0",
   "  fi",
   "fi",
   'rm -rf "$folder"',
-  `if mv "$partial" "$folder"; then outcome "$index" ${COPY_OUTCOME.LANDED}; else echo "${NOT_MOVED}" > "$said"; outcome "$index" ${COPY_OUTCOME.FAILED} "$said"; fi`,
+  `if mv "$partial" "$folder"; then outcome "$index" ${COPY_OUTCOME.LANDED}; else echo "${NOT_MOVED}" > "$said"; copy_failed; fi`,
 ].join("\n");
 
 const COPY_SCRIPT = [

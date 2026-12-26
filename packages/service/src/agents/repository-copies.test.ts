@@ -258,6 +258,11 @@ it.effect(
       );
       expect(
         yield* Effect.promise(() =>
+          readFile(join(root, "workspace", ".agent", "copy-failed", "acme", "gone"), "utf8"),
+        ),
+      ).toMatch(/does not appear to be a git repository|not found|unable/iu);
+      expect(
+        yield* Effect.promise(() =>
           readFile(join(root, "workspace", "acme", "relay", "README.md"), "utf8"),
         ),
       ).toBe("relay\n");
