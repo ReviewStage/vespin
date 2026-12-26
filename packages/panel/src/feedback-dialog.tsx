@@ -23,9 +23,12 @@ import { ACT_KIND } from "@repo/host/acts";
 import type { Experiment } from "@repo/settings";
 import { feedbackTitle } from "@repo/settings/experimental-page";
 import {
-  ALIGN,
-  ATTACHMENT_CHIP_STATE,
-  AttachmentChip,
+  ATTACHMENT_STATE,
+  Attachment,
+  AttachmentPreview,
+  AttachmentRemove,
+  Attachments,
+  AttachmentTrigger,
   CHOICE_BAR_LOOK,
   Checkbox,
   ChoiceBar,
@@ -37,9 +40,6 @@ import {
   Dialog,
   DROP_LEAVE,
   DROP_PAYLOAD,
-  GAP,
-  Inline,
-  LAYOUT_ELEMENT,
   TEXT_AREA_LOOK,
   TEXT_ELEMENT,
   TEXT_TONE,
@@ -116,25 +116,22 @@ function FeedbackImages({
   if (images.length === 0) return null;
 
   return (
-    <Inline
-      as={LAYOUT_ELEMENT.UL}
-      gap={GAP.CONTROL}
-      align={ALIGN.STRETCH}
-      className="feedback-dialog-images"
-      aria-label="Screenshots"
-    >
+    <Attachments label="Screenshots" className="feedback-dialog-images">
       {images.map((image) => (
-        <AttachmentChip
+        <Attachment
           key={idOf(image)}
-          name={image.name}
-          image={feedbackImageUrl(image)}
-          state={busy ? ATTACHMENT_CHIP_STATE.UPLOADING : ATTACHMENT_CHIP_STATE.READY}
+          data={{ name: image.name, image: feedbackImageUrl(image) }}
+          state={busy ? ATTACHMENT_STATE.UPLOADING : ATTACHMENT_STATE.READY}
           lands={false}
-          removeDisabled={busy}
           onRemove={() => onRemove(image)}
-        />
+        >
+          <AttachmentTrigger>
+            <AttachmentPreview />
+          </AttachmentTrigger>
+          <AttachmentRemove disabled={busy} />
+        </Attachment>
       ))}
-    </Inline>
+    </Attachments>
   );
 }
 

@@ -1,0 +1,27 @@
+@layer components {
+  .ui-attachment-landed {
+    animation:
+      ui-attachment-fade var(--ui-duration-quick) var(--ui-motion-exit) backwards,
+      ui-attachment-spring var(--ui-duration-fast) var(--ui-spring-fast) backwards,
+      ui-attachment-leave var(--ui-duration-exit) var(--ui-motion-exit) var(--ui-confirm-delay)
+      forwards;
+  }
+
+  @keyframes ui-attachment-fade {
+    from {
+      opacity: 0;
+    }
+  }
+
+  @keyframes ui-attachment-spring {
+    from {
+      transform: scale(0.4);
+    }
+  }
+
+  @keyframes ui-attachment-leave {
+    to {
+      opacity: 0;
+    }
+  }
+}

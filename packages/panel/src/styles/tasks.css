@@ -1658,7 +1658,7 @@ li:is(:hover, [data-dragging]) .agent-queue-lead[data-queue-handle] .agent-queue
 }
 
 .is-user > .attached-files {
-  justify-content: flex-end;
+  align-items: flex-end;
 }
 
 .terminal-shells-foot [data-agent-ref] .ui-harness-mark {

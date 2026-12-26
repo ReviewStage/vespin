@@ -8,7 +8,7 @@ export const UPLOAD_METER_PLACE = {
 export type UploadMeterPlace = (typeof UPLOAD_METER_PLACE)[keyof typeof UPLOAD_METER_PLACE];
 
 const METER =
-  "ui-upload-meter pointer-events-none absolute right-ui-4 bottom-ui-2 left-ui-4 h-attachment-chip-meter overflow-hidden rounded-ui-full bg-fill-strong data-[place=block]:right-ui-8 data-[place=block]:bottom-ui-6 data-[place=block]:left-ui-8";
+  "ui-upload-meter pointer-events-none absolute right-ui-4 bottom-ui-2 left-ui-4 h-attachment-meter overflow-hidden rounded-ui-full bg-fill-strong data-[place=block]:right-ui-8 data-[place=block]:bottom-ui-6 data-[place=block]:left-ui-8";
 
 const METER_FILL = "ui-upload-meter-fill block h-full rounded-ui-full bg-working";
 

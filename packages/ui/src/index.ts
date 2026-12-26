@@ -18,9 +18,9 @@ export * from "./components/app-window-stack/app-window-stack.js";
 
 export * from "./components/ask-deadline/ask-deadline.js";
 
-export * from "./components/attachment-chip/attachment-chip.js";
-
 export * from "./components/attachment-ref/attachment-ref.js";
+
+export * from "./components/attachments/attachments.js";
 
 export * from "./components/attention-mark/attention-mark.js";
 

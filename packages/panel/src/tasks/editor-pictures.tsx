@@ -14,7 +14,7 @@ import { PICTURE_KEEP_FAILURE } from "@repo/features/tasks-view";
 import { ACT_KIND } from "@repo/host/acts";
 import { APP_COMMAND } from "@repo/settings/shortcuts";
 import {
-  ATTACHMENT_CHIP_STATE,
+  ATTACHMENT_STATE,
   BUTTON_VARIANT,
   CAPTION_LEAVE,
   CARD_CORNER,
@@ -200,7 +200,7 @@ function UploadingPicture({
         <PdfFile
           url={url}
           name={name}
-          state={sending ? ATTACHMENT_CHIP_STATE.UPLOADING : ATTACHMENT_CHIP_STATE.FAILED}
+          state={sending ? ATTACHMENT_STATE.UPLOADING : ATTACHMENT_STATE.FAILED}
           {...(sending ? {} : { failure: words, reported: failure, onRetry: retry, onRemove })}
         />
       </span>

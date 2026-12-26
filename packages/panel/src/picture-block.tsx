@@ -4,10 +4,16 @@ import { groupRecordingMarks } from "@repo/features/recording-marks";
 import type { RecordingMark as WireRecordingMark } from "@repo/features/recording-wire";
 import { recordingHasSound } from "@repo/features/video-signature";
 import {
-  ATTACHMENT_CHIP_HOVER,
-  ATTACHMENT_CHIP_STATE,
-  AttachmentChip,
-  type AttachmentChipState,
+  ATTACHMENT_HOVER,
+  ATTACHMENT_STATE,
+  ATTACHMENTS_VARIANT,
+  Attachment,
+  AttachmentInfo,
+  AttachmentPreview,
+  AttachmentRemove,
+  type AttachmentState,
+  Attachments,
+  AttachmentTrigger,
   AudioPlayer,
   CARD_CORNER,
   CARD_ELEMENT,
@@ -149,7 +155,7 @@ export function PdfFile({
   url,
   name,
   onOpen,
-  state = ATTACHMENT_CHIP_STATE.READY,
+  state = ATTACHMENT_STATE.READY,
   failure,
   reported,
   onRetry,
@@ -158,7 +164,7 @@ export function PdfFile({
   url: string;
   name: string;
   onOpen?: (() => void) | undefined;
-  state?: AttachmentChipState;
+  state?: AttachmentState;
   failure?: string | undefined;
   reported?: ReportedFailure | Unreported | undefined;
   onRetry?: (() => void) | undefined;
@@ -167,21 +173,32 @@ export function PdfFile({
   const base64 = chipBase64({ name, mediaType: DESCRIPTION_FILE_TYPE.PDF, url });
 
   return (
-    // biome-ignore lint/a11y/useSemanticElements: a picture stands inside its paragraph's `p`, which holds no `ul`, so the chip's list is a span.
-    <span className="picture-file flex" role="list" aria-label="Attached file">
-      <AttachmentChip
-        name={name}
-        icon={<FileTypeIcon name={pdfIconName(name)} />}
-        detail={sizeLabel(base64)}
-        onOpen={onOpen}
+    <Attachments
+      variant={ATTACHMENTS_VARIANT.INLINE}
+      label="Attached file"
+      inText
+      className="picture-file"
+    >
+      <Attachment
+        data={{
+          name,
+          icon: <FileTypeIcon name={pdfIconName(name)} />,
+          detail: sizeLabel(base64),
+        }}
         state={state}
-        failure={state === ATTACHMENT_CHIP_STATE.FAILED ? (failure ?? name) : undefined}
+        failure={failure}
         reported={reported}
         onRetry={onRetry}
         onRemove={onRemove}
-        hover={ATTACHMENT_CHIP_HOVER.NONE}
-      />
-    </span>
+        hover={ATTACHMENT_HOVER.NONE}
+      >
+        <AttachmentTrigger onOpen={onOpen}>
+          <AttachmentPreview />
+          <AttachmentInfo />
+        </AttachmentTrigger>
+        <AttachmentRemove />
+      </Attachment>
+    </Attachments>
   );
 }
 

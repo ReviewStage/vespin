@@ -214,14 +214,11 @@ const PANEL_INBOX = {
 const CHIPS_MEDIA = {
   text: ["label-inline"],
   spacing: [
-    "attachment-chip",
-    "attachment-chip-check",
-    "attachment-chip-lead",
-    "attachment-chip-max",
-    "attachment-chip-meter",
-    "attachment-chip-remove",
-    "attachment-chip-remove-out",
-    "attachment-chip-thumb",
+    "attachment-glyph",
+    "attachment-inline",
+    "attachment-inline-max",
+    "attachment-meter",
+    "attachment-tile",
     "icon-12",
     "icon-16",
     "page-thumb-row",
@@ -232,8 +229,7 @@ const CHIPS_MEDIA = {
     "stage",
     "video-player",
   ],
-  radius: ["attachment-chip-face"],
-  shadow: ["attachment-chip-disc", "composer", "provider-gate"],
+  shadow: ["attachment-disc", "composer", "provider-gate"],
   aspect: ["picture"],
 } as const;
 
@@ -481,7 +477,6 @@ const merge = extendTailwindMerge({
         ...CONTENT_TEXT.radius,
         ...ROWS_NAVIGATION.radius,
         ...PANEL_SHELL.radius,
-        ...CHIPS_MEDIA.radius,
       ],
       shadow: [
         "dialog",

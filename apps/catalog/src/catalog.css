@@ -306,15 +306,6 @@ body {
   width: 100%;
 }
 
-.catalog-attachments {
-  display: flex;
-  flex-wrap: wrap;
-  gap: var(--ui-space-12);
-  margin: 0;
-  padding: var(--ui-space-12) 0 0;
-  list-style: none;
-}
-
 .catalog-upload-covers {
   display: flex;
   flex-wrap: wrap;

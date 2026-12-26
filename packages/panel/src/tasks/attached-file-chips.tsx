@@ -10,12 +10,14 @@ import {
   sizeLabel,
 } from "@repo/features/attachment-model";
 import {
-  ALIGN,
-  ATTACHMENT_CHIP_STATE,
-  AttachmentChip,
-  GAP,
-  Inline,
-  LAYOUT_ELEMENT,
+  ATTACHMENT_STATE,
+  ATTACHMENTS_VARIANT,
+  Attachment,
+  AttachmentComments,
+  AttachmentInfo,
+  AttachmentPreview,
+  Attachments,
+  AttachmentTrigger,
 } from "@repo/ui";
 import { memo, type ReactNode, useMemo, useState } from "react";
 import { uploadPreviewUrl } from "../attachment-upload.js";
@@ -56,6 +58,10 @@ function wordsOf(base64: string): string | undefined {
   }
 }
 
+function drawsAsPicture(file: FileChip): boolean {
+  return chipBase64(file) !== "" && attachmentView(file) === ATTACHMENT_VIEW.IMAGE;
+}
+
 function FileChipOf({
   file,
   onOpen,
@@ -71,7 +77,6 @@ function FileChipOf({
 }): React.JSX.Element {
   const base64 = chipBase64(file);
   const view = base64 === "" ? ATTACHMENT_VIEW.OTHER : attachmentView(file);
-  const thumbnail = view === ATTACHMENT_VIEW.IMAGE;
 
   const text = useMemo(
     () => (view === ATTACHMENT_VIEW.TEXT ? wordsOf(base64) : undefined),
@@ -79,18 +84,27 @@ function FileChipOf({
   );
 
   return (
-    <AttachmentChip
-      name={file.name}
-      image={thumbnail ? file.url : undefined}
-      icon={<FileTypeIcon name={file.name} />}
-      detail={base64 === "" ? undefined : text === undefined ? sizeLabel(base64) : linesLabel(text)}
+    <Attachment
+      data={{
+        name: file.name,
+        image: drawsAsPicture(file) ? file.url : undefined,
+        icon: <FileTypeIcon name={file.name} />,
+        detail:
+          base64 === "" ? undefined : text === undefined ? sizeLabel(base64) : linesLabel(text),
+      }}
       peek={text === undefined ? undefined : peekOf(text)}
-      onOpen={base64 === "" ? undefined : onOpen}
-      state={uploading ? ATTACHMENT_CHIP_STATE.UPLOADING : ATTACHMENT_CHIP_STATE.READY}
-      openComments={base64 === "" ? undefined : comments?.open}
-      unreadComments={comments?.unread}
-      onOpenComments={onOpenComments}
-    />
+      state={uploading ? ATTACHMENT_STATE.UPLOADING : ATTACHMENT_STATE.READY}
+    >
+      <AttachmentTrigger onOpen={base64 === "" ? undefined : onOpen}>
+        <AttachmentPreview />
+        <AttachmentInfo />
+      </AttachmentTrigger>
+      <AttachmentComments
+        count={base64 === "" ? undefined : comments?.open}
+        unread={comments?.unread}
+        onPress={onOpenComments}
+      />
+    </Attachment>
   );
 }
 
@@ -138,25 +152,36 @@ export const AttachedFileChips = memo(function AttachedFileChips({
 
   if (files.length === 0) return null;
 
+  const drawn = files.map((file, index) => ({
+    picture: drawsAsPicture(file),
+    chip: (
+      <FileChipOf
+        key={`${String(index)}-${file.name}`}
+        file={file}
+        onOpen={() => open(file, false)}
+        onOpenComments={() => open(file, true)}
+        uploading={uploading}
+        comments={comments[index]}
+      />
+    ),
+  }));
+
+  const pictures = drawn.filter((each) => each.picture);
+  const others = drawn.filter((each) => !each.picture);
+
   return (
-    <Inline
-      as={LAYOUT_ELEMENT.UL}
-      gap={GAP.CONTROL}
-      align={ALIGN.STRETCH}
-      className="attached-files"
-      aria-label="Attached files"
-    >
-      {files.map((file, index) => (
-        <FileChipOf
-          key={`${String(index)}-${file.name}`}
-          file={file}
-          onOpen={() => open(file, false)}
-          onOpenComments={() => open(file, true)}
-          uploading={uploading}
-          comments={comments[index]}
-        />
-      ))}
+    <div className="attached-files flex max-w-full flex-col items-start gap-ui-8">
+      {pictures.length === 0 ? null : (
+        <Attachments variant={ATTACHMENTS_VARIANT.GRID} label="Attached pictures">
+          {pictures.map((each) => each.chip)}
+        </Attachments>
+      )}
+      {others.length === 0 ? null : (
+        <Attachments variant={ATTACHMENTS_VARIANT.INLINE} label="Attached files">
+          {others.map((each) => each.chip)}
+        </Attachments>
+      )}
       {viewer}
-    </Inline>
+    </div>
   );
 });
