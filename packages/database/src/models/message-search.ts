@@ -48,7 +48,7 @@ import { task } from "../schemas/task.js";
 import { searchDocument, searchTrigram, taskSearchDocument } from "../search-expressions.js";
 import { AGENT_SHOWN_NAME } from "./agent-store.js";
 import { MESSAGE_AGENT, messageReachableBy } from "./manager-chat-reactions.js";
-import { agentReachableBy, itemVisibleTo, taskReachableBy } from "./workspace-store.js";
+import { agentVisibleTo, itemVisibleTo, taskReachableBy } from "./workspace-store.js";
 
 export interface MessageSearch {
   readonly userId: string;
@@ -77,6 +77,10 @@ const TS_RANK_NORMALIZATION = { LOG_LENGTH: 1, BOUNDED: 32 } as const;
 const RANK_NORMALIZATION = TS_RANK_NORMALIZATION.LOG_LENGTH | TS_RANK_NORMALIZATION.BOUNDED;
 
 const MARK = { START: "", STOP: "" } as const;
+
+const MARKDOWN_LINK = String.raw`!?\[@?((?:\\.|[^\]\\\n])*)\]\((?:[^()\s]|\([^()\s]*\))*(?:\s"[^"]*")?\)`;
+
+const MARKDOWN_STRONG = "**";
 
 const HEADLINE_OPTIONS = `MaxFragments=2, MaxWords=${MESSAGE_SEARCH_LIMITS.SNIPPET_WORDS}, MinWords=8, StartSel=${MARK.START}, StopSel=${MARK.STOP}, FragmentDelimiter=" … "`;
 
@@ -655,17 +659,32 @@ function leadingSnippet(text: string): Snippet {
 
 const SENTINELS = `${MARK.START}${MARK.STOP}`;
 
+function shownWords(text: SQLWrapper): SQL<string> {
+  return sql<string>`replace(regexp_replace(${text}, ${MARKDOWN_LINK}, '\\1', 'g'), ${MARKDOWN_STRONG}, '')`;
+}
+
 function headlineOf(text: SQLWrapper, query: SQL): SQL<string> {
-  return sql<string>`ts_headline('english', translate(left(${text}, ${HEADLINE_CHARS}), ${SENTINELS}, ''), ${query}, ${HEADLINE_OPTIONS})`;
+  return sql<string>`ts_headline('english', translate(${shownWords(sql`left(${text}, ${HEADLINE_CHARS})`)}, ${SENTINELS}, ''), ${query}, ${HEADLINE_OPTIONS})`;
 }
 
 function leadingOf(text: SQLWrapper): SQL<string> {
-  return sql<string>`left(${text}, ${LEADING_CHARS})`;
+  return shownWords(sql`left(${text}, ${LEADING_CHARS})`);
+}
+
+function anyWordOf(query: SQL): SQL {
+  return sql`replace(${query}::text, ' & ', ' | ')::tsquery`;
+}
+
+function snippetOf({ headline, leading }: Said): Snippet {
+  const marked = headline === null ? undefined : markedSnippet(headline);
+
+  return marked === undefined || marked.marks.length === 0 ? leadingSnippet(leading) : marked;
 }
 
 interface Said {
   readonly id: string;
-  readonly said: string;
+  readonly headline: string | null;
+  readonly leading: string;
 }
 
 function idsIn(column: SQLWrapper, ids: readonly string[]): SQL {
@@ -687,7 +706,8 @@ function saidRows({ table, id, text, ids, query }: SaidAsk) {
     db
       .select({
         id: sql<string>`${id}::text`,
-        said: query === undefined ? leadingOf(text) : headlineOf(text, query),
+        headline: query === undefined ? NULL_TEXT : headlineOf(text, query),
+        leading: leadingOf(text),
       })
       .from(table)
       .where(idsIn(id, ids)),
@@ -708,7 +728,7 @@ const saidOf = Effect.fnUntraced(function* (placed: readonly Placed[], query: SQ
     );
 
   const asks = (worded: boolean): readonly SaidAsk[] => {
-    const headlined = worded ? query : undefined;
+    const headlined = query === undefined || worded ? query : anyWordOf(query);
 
     return [
       {
@@ -746,10 +766,7 @@ const saidOf = Effect.fnUntraced(function* (placed: readonly Placed[], query: SQ
 
   for (const ask of [...asks(true), ...asks(false)]) {
     for (const row of yield* saidRows(ask)) {
-      said.set(
-        row.id,
-        ask.query === undefined ? leadingSnippet(row.said) : markedSnippet(row.said),
-      );
+      said.set(row.id, snippetOf(row));
     }
   }
 
@@ -798,7 +815,7 @@ const MESSAGE_STREAMS: readonly MessageStream[] = [
 ];
 
 function neighborOf(userId: string, stream: MessageStream, earlier: boolean): SQL<string | null> {
-  const neighbor = sql`select left(${inboxMessage.text}, ${CONTEXT_SOURCE_CHARS}) from ${inboxMessage}
+  const neighbor = sql`select ${shownWords(sql`left(${inboxMessage.text}, ${CONTEXT_SOURCE_CHARS})`)} from ${inboxMessage}
     left join ${inboxItem} on ${inboxItem.id} = ${inboxMessage.itemId}
     inner join ${agentTable} on ${agentTable.id} = ${MESSAGE_AGENT}
     where ${stream.same} and ${stream.key} ${earlier ? sql`<` : sql`>`} ${stream.own}
@@ -897,9 +914,10 @@ interface PlaceLooks {
   readonly items: ReadonlyMap<string, InboxLineKind>;
 }
 
-const MANAGER_PLACES: readonly (MessageSearchKind | null)[] = [
+const AGENT_KINDS: readonly (MessageSearchKind | null)[] = [
   MESSAGE_SEARCH_KIND.MANAGER_CHAT,
   MESSAGE_SEARCH_KIND.MANAGER_THREAD,
+  MESSAGE_SEARCH_KIND.INBOX_THREAD,
 ];
 
 function placeIdsOf(
@@ -919,7 +937,7 @@ function placeIdsOf(
 }
 
 const looksOf = Effect.fnUntraced(function* (userId: string, placed: readonly Placed[]) {
-  const agentIds = placeIdsOf(placed, MANAGER_PLACES, (found) => found.agentId);
+  const agentIds = placeIdsOf(placed, AGENT_KINDS, (found) => found.agentId);
   const taskIds = placeIdsOf(placed, [MESSAGE_SEARCH_KIND.TASK], (found) => found.taskId);
   const itemIds = placeIdsOf(placed, [MESSAGE_SEARCH_KIND.INBOX_THREAD], (found) => found.itemId);
 
@@ -934,13 +952,7 @@ const looksOf = Effect.fnUntraced(function* (userId: string, placed: readonly Pl
               face: agentTable.face,
             })
             .from(agentTable)
-            .where(
-              and(
-                idsIn(agentTable.id, agentIds),
-                eq(agentTable.kind, AGENT_KIND.MANAGER),
-                agentReachableBy(userId),
-              ),
-            ),
+            .where(and(idsIn(agentTable.id, agentIds), agentVisibleTo(userId))),
         );
 
   const tasks =
@@ -974,10 +986,7 @@ function placeLook(
   found: Pick<Found, "kind" | "agentId" | "taskId" | "itemId">,
   looks: PlaceLooks,
 ) {
-  const agent =
-    MANAGER_PLACES.includes(found.kind) && found.agentId !== null
-      ? looks.agents.get(found.agentId)
-      : undefined;
+  const agent = found.agentId === null ? undefined : looks.agents.get(found.agentId);
 
   const taskStatus =
     found.kind === MESSAGE_SEARCH_KIND.TASK && found.taskId !== null

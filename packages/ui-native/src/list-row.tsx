@@ -58,7 +58,7 @@ import type { MatchRange } from "@repo/features/search-tokens";
 import { TASK_AGENTS_STATUS, type TaskAgentsStatus } from "@repo/features/task-agents-model";
 import { TASK_STATUS_WORDS } from "@repo/features/task-standing-words";
 import type { TaskStatus } from "@repo/features/task-wire";
-import { dueText, sinceHeard, sinceText, timeOfDayText } from "@repo/features/time-format";
+import { dueText, sinceHeard, sinceText } from "@repo/features/time-format";
 import { VERB } from "@repo/features/words";
 import { Predicate } from "effect";
 import { createContext, Fragment, type ReactElement, type ReactNode, useContext } from "react";
@@ -337,13 +337,6 @@ type RowLead =
   | { readonly agent?: undefined; readonly status: TaskStatus; readonly person?: undefined }
   | { readonly agent?: undefined; readonly status?: undefined; readonly person: Face };
 
-export const ROW_AT_LOOK = {
-  SINCE: "since",
-  CLOCK: "clock",
-} as const;
-
-type RowAtLook = (typeof ROW_AT_LOOK)[keyof typeof ROW_AT_LOOK];
-
 export const THREAD_ROW_LOOK = {
   INBOX: "inbox",
   PLACE: "place",
@@ -363,7 +356,6 @@ type ListRowProps = RowActs & {
   readonly glyph?: Glyph | undefined;
   readonly lead?: RowLead | undefined;
   readonly detail?: string | undefined;
-  readonly atLook?: RowAtLook | undefined;
   readonly unread?: boolean | undefined;
   readonly done?: boolean | undefined;
   readonly face?: Face | undefined;
@@ -468,27 +460,20 @@ export function choiceContent(
   };
 }
 
-export function RowTime({
-  at,
-  look = ROW_AT_LOOK.SINCE,
-}: {
-  readonly at: number;
-  readonly look?: RowAtLook | undefined;
-}) {
+export function RowTime({ at }: { readonly at: number }) {
   const colors = useColors();
-  const clock = look === ROW_AT_LOOK.CLOCK;
 
   return (
     <Text
       modifiers={[
-        ...(clock ? [] : [rowTime(at)]),
+        rowTime(at),
         font({ textStyle: TYPE_ROLE.TIME }),
         monospacedDigit(),
         foregroundStyle(colors.TEXT_MUTED),
         fixedSize(),
       ]}
     >
-      {clock ? timeOfDayText(at) : sinceText(at, Date.now())}
+      {sinceText(at, Date.now())}
     </Text>
   );
 }
@@ -1439,11 +1424,7 @@ export function ListRow(props: ListRowProps) {
       {face === undefined ? null : (
         <Avatar name={face.name} id={face.id} picture={face.picture} size={MARK_SIZE.FACE} />
       )}
-      {due !== undefined ? (
-        <ReminderDue at={due} />
-      ) : at === undefined ? null : (
-        <RowTime at={at} look={props.atLook} />
-      )}
+      {due !== undefined ? <ReminderDue at={due} /> : at === undefined ? null : <RowTime at={at} />}
     </HStack>
   );
 
@@ -1585,9 +1566,7 @@ function threadHeard(props: ListRowProps, moment: number): RowHeard {
         ? `${REMIND_WORDS.DUE} ${dueText(due, moment)}`
         : at === undefined
           ? undefined
-          : props.atLook === ROW_AT_LOOK.CLOCK
-            ? timeOfDayText(at)
-            : sinceHeard(at, moment),
+          : sinceHeard(at, moment),
     ],
   };
 }
