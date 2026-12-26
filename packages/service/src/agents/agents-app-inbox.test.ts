@@ -2450,7 +2450,9 @@ it.layer(getTestDB())("the developer's inbox", (it) => {
           assert.equal(refused.status, ACTION_RESULT_STATUS.REJECTED, JSON.stringify(refused));
         }
 
-        assert.ok(JSON.stringify(already).includes("Machine commands on Studio is Ask every time"));
+        assert.ok(
+          JSON.stringify(already).includes("Terminal commands on Studio is Ask every time"),
+        );
         assert.ok(JSON.stringify(unnamed).includes(laptop));
         assert.ok(!JSON.stringify([unnamed, reached]).includes("Theirs"));
 
@@ -2483,7 +2485,7 @@ it.layer(getTestDB())("the developer's inbox", (it) => {
         const card = posted.find(({ ask }) => ask.subject === studio) ?? assert.fail("no card");
 
         assert.equal(posted.length, 2);
-        assert.equal(card.ask.title, "Machine commands on Studio");
+        assert.equal(card.ask.title, "Terminal commands on Studio");
         assert.deepEqual(card.ask.change, { from: ASK, to: ALWAYS });
         assert.deepEqual(yield* modes, { Studio: ASK, Laptop: ASK, Theirs: ASK });
 
@@ -2556,7 +2558,7 @@ it.layer(getTestDB())("the developer's inbox", (it) => {
         yield* set("Laptop · MacBook Air");
         assert.equal(
           (yield* openAsks).find(({ ask }) => ask.subject === twin)?.ask.title,
-          "Machine commands on Laptop · MacBook Air",
+          "Terminal commands on Laptop · MacBook Air",
           "Macs of one name are told apart by model",
         );
       }),

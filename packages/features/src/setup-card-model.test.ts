@@ -174,6 +174,37 @@ describe("setupResultCard", () => {
   });
 });
 
+describe("a confirm card's button", () => {
+  const confirm = (key: string, from: string, to: string) => {
+    const card = setupAskCard(
+      {
+        type: INBOX_ASK.SETUP,
+        card: SETUP_CARD.CONFIRM,
+        key,
+        title: "Release desk",
+        change: { from, to },
+        status: INBOX_ASK_STATUS.OPEN,
+      },
+      undefined,
+      {
+        valueLabel: (_key, value) => `<${value}>`,
+        actLabel: (named, value) => (named === "soundWhen" ? `<${value}>` : undefined),
+      },
+    );
+
+    return [card.actLabel, card.detail];
+  };
+
+  it("names the value it sets, and says Change with both values where it has no name", () => {
+    expect(confirm("soundWhen", "off", "always")).toEqual(["<always>", "Now: <off>"]);
+    expect(confirm("workspace-rename", "Acme", "Acme Labs")).toEqual([
+      "Change",
+      "<Acme> → <Acme Labs>",
+    ]);
+    expect(confirm(WORKSPACE_SETUP_KEY.MEMBER_ROLE, "member", "admin")[0]).toBe("Make admin");
+  });
+});
+
 describe("a card that names someone or something", () => {
   it("carries the name and id for its chip, and a done repository reads as a sentence", () => {
     const removing = setupAskCard(

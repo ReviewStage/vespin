@@ -1,4 +1,5 @@
 import { CLOUD_ENVIRONMENT_HEAD } from "@repo/features/cloud-environment-words";
+import { MACHINE_SETTINGS_WORDS } from "@repo/features/machines-settings-words";
 import { bySyncSwitch } from "@repo/features/sync-families";
 import { NEW_WORKSPACE_WORDS } from "@repo/features/workspace-settings-words";
 import { WORKSPACE_ROLE } from "@repo/features/workspace-wire";
@@ -145,7 +146,7 @@ export const ANCHORED_SETTING = {
     handOff: "Choose where commands run",
   },
   [SETTINGS_SEARCH_ROW.MACHINE_COMMANDS]: {
-    label: "Machine commands",
+    label: MACHINE_SETTINGS_WORDS.COMMANDS,
     page: SETTINGS_PAGE.HOSTS,
     tier: SETTING_TIER.ASK,
     anchor: SETTINGS_SEARCH_ROW.HOSTS,

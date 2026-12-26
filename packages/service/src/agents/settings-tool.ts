@@ -18,6 +18,7 @@ import {
   INTEGRATION_PROVIDER_LIST,
   INTEGRATION_STATUS,
 } from "@repo/features/integration-wire";
+import { MACHINE_COMMAND_MODE } from "@repo/features/machine-command-wire";
 import { MENTION_KIND } from "@repo/features/mention-link";
 import { PRODUCT_NAME } from "@repo/features/product-name";
 import { SETUP_RESULT } from "@repo/features/tool-call-model";
@@ -43,12 +44,12 @@ import { ACTION_RESULT_STATUS, type UnparsedWireValue, unparsedWire } from "@rep
 import { describeWire } from "@repo/wire/effect";
 import { Effect, Option, Result, Schema } from "effect";
 import { isAgentDefaultKey } from "../accounts/agent-default-setting.js";
-import { planUsageRead } from "../accounts/plan-usage-setting.js";
 import {
   type CommandsMachine,
   commandsMachinesOf,
   machinesNamed,
 } from "../accounts/machine-commands-setting.js";
+import { planUsageRead } from "../accounts/plan-usage-setting.js";
 import {
   roleRefusal,
   type SettingReach,
@@ -133,7 +134,7 @@ export const SETTINGS_TOOL = {
     `Read and change the member's ${PRODUCT_NAME} settings and integrations, as Settings would. ` +
     "Each setting's tier decides what set does, never you: just-do changes it at once and " +
     "answers it done, with Undo on its card; ask posts a card in your chat, and nothing " +
-    "changes until they press Change; click-elsewhere posts a card that opens the sign-in or " +
+    "changes until they press its button; click-elsewhere posts a card that opens the sign-in or " +
     "the field, since a secret never passes through you (an integration's key is its " +
     "provider, such as gmail); never, or a setting their role cannot change, answers " +
     "can't-here with where it lives. The member can change a setting themselves at any time, so " +
@@ -247,7 +248,7 @@ function changeWords(setting: TieredSetting, change: NonNullable<InboxSetupAsk["
     return `Change ${setting.label} to what this card shows?`;
   }
 
-  return `Change ${setting.label} to ${words(setting, change.to)}? It is ${words(setting, change.from)} now.`;
+  return `Change ${setting.label} to ${words(setting, change.to)}?`;
 }
 
 function destinationOf(setting: TieredSetting, workspaceId: string): SetupDestination {
@@ -279,7 +280,7 @@ function cardOf(
         type: INBOX_ASK.SETUP,
         card: SETUP_CARD.CONFIRM,
         key: setting.key,
-        title: `Change ${setting.label}`,
+        title: setting.label,
         change,
         destination,
       },
@@ -305,6 +306,16 @@ function cardOf(
 }
 
 const TITLE_ELLIPSIS = "…";
+
+function machineCommandsQuestion(machine: string, value: SettingValue): string {
+  if (value === MACHINE_COMMAND_MODE.ALWAYS) {
+    return `Let agents run commands on ${machine} without asking you?`;
+  }
+
+  return value === MACHINE_COMMAND_MODE.NEVER
+    ? `Stop agents running commands on ${machine}?`
+    : `Ask you before agents run commands on ${machine}?`;
+}
 
 export function setupTitle(words: string): string {
   return words.length <= INBOX_BOUNDS.MAX_TITLE_CHARS
@@ -443,7 +454,7 @@ const machineCommandsSet = /* @__PURE__ */ Effect.fnUntraced(function* (
       change,
       destination: destinationOf(setting, reach.workspaceId),
     },
-    `Change ${title} to ${words(setting, change.to)}? It is ${words(setting, change.from)} now.`,
+    machineCommandsQuestion(machine.shownName, value),
     sandbox,
   );
 });
@@ -586,7 +597,7 @@ export function runSettings(call: AgentCall, input: UnparsedWireValue, sandbox: 
   if (Result.isFailure(read)) return Effect.succeed(agentToolRejected(SETTINGS_REFUSAL.UNREADABLE));
 
   if (agent === undefined) return Effect.succeed(agentToolRejected(SETTINGS_REFUSAL.NO_MANAGER));
-  const { action, key, value, reason } = read.success;
+  const { action, key, value } = read.success;
 
   if (action === SETTINGS_ACTION.LIST) {
     return Effect.catch(

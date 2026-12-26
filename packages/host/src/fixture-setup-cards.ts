@@ -139,7 +139,7 @@ function machineCommandsAsk(machine: string, subject: string): Omit<SetupAsk, "t
   return {
     card: SETUP_CARD.CONFIRM,
     key: SETTINGS_SEARCH_ROW.MACHINE_COMMANDS,
-    title: `Machine commands on ${machine}`,
+    title: `Terminal commands on ${machine}`,
     subject,
     change: { from: MACHINE_COMMAND_MODE.ASK, to: MACHINE_COMMAND_MODE.ALWAYS },
   };
@@ -352,13 +352,13 @@ const SETUP_CASES: readonly SetupCase[] = [
   {
     chatId: "c0a1e219",
     n: 19,
-    said: "The release build runs dozens of commands on your Mac Studio, and each one waits for your approval.",
+    said: "Let agents run commands on Mac Studio without asking you?",
     ask: machineCommandsAsk("Mac Studio", "5e7c0a12-0000-4ab7-92df-00000000d1a5"),
   },
   {
     chatId: "c0a1e21a",
     n: 20,
-    said: "Your MacBook Pro runs the same build when the Mac Studio is asleep.",
+    said: "Let agents run commands on MacBook Pro without asking you?",
     ask: machineCommandsAsk("MacBook Pro", "5e7c0a12-0000-4ab7-92df-00000000d1a6"),
     reply: INBOX_REPLY.APPROVED,
   },
