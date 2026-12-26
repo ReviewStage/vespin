@@ -1,12 +1,14 @@
 import {
-  COPY_FIELD_PROMPT,
-  COPY_FIELD_WIDTH,
-  CopyField,
   OutsideLink,
   OutsideSteps,
   PasteSteps,
   SettingsBlock,
   SettingsSection,
+  Snippet,
+  SnippetAddon,
+  SnippetCopyButton,
+  SnippetInput,
+  SnippetText,
   STEP_STATE,
   Step,
   Steps,
@@ -71,14 +73,15 @@ function StepsExample(): React.JSX.Element {
       <CatalogSection id="steps-start" title="The first to do now">
         <Steps>
           <Step number={1} title="Run this in a terminal" state={STEP_STATE.CURRENT}>
-            <CopyField
-              label="Setup-token command"
-              value="claude setup-token"
-              what="command"
-              copy={copyToClipboard}
-              width={COPY_FIELD_WIDTH.FULL}
-              prompt={COPY_FIELD_PROMPT.SHELL}
-            />
+            <Snippet code="claude setup-token">
+              <SnippetAddon>
+                <SnippetText>$</SnippetText>
+              </SnippetAddon>
+              <SnippetInput label="Setup-token command" />
+              <SnippetAddon>
+                <SnippetCopyButton what="command" copy={copyToClipboard} />
+              </SnippetAddon>
+            </Snippet>
           </Step>
           <Step number={2} title="Paste the token it prints" state={STEP_STATE.TO_DO} />
         </Steps>
@@ -92,14 +95,15 @@ function StepsExample(): React.JSX.Element {
       <CatalogSection id="steps-outside" title="Done outside the app, and the wait">
         <OutsideSteps waiting="Waiting for a machine to connect">
           <Step number={1} title="Run this on a Mac or Linux server" state={STEP_STATE.CURRENT}>
-            <CopyField
-              label="Install command"
-              value="curl -fsSL https://example.com/install.sh | sh"
-              what="command"
-              copy={copyToClipboard}
-              width={COPY_FIELD_WIDTH.FULL}
-              prompt={COPY_FIELD_PROMPT.SHELL}
-            />
+            <Snippet code="curl -fsSL https://example.com/install.sh | sh">
+              <SnippetAddon>
+                <SnippetText>$</SnippetText>
+              </SnippetAddon>
+              <SnippetInput label="Install command" />
+              <SnippetAddon>
+                <SnippetCopyButton what="command" copy={copyToClipboard} />
+              </SnippetAddon>
+            </Snippet>
           </Step>
           <Step
             number={2}
@@ -113,14 +117,15 @@ function StepsExample(): React.JSX.Element {
           <SettingsBlock>
             <OutsideSteps waiting="Waiting for Claude Code to connect">
               <Step number={1} title="Run this in a terminal" state={STEP_STATE.CURRENT}>
-                <CopyField
-                  label="Claude Code command"
-                  value="claude mcp add --transport http vespin https://example.com/api/mcp"
-                  what="command"
-                  copy={copyToClipboard}
-                  width={COPY_FIELD_WIDTH.FULL}
-                  prompt={COPY_FIELD_PROMPT.SHELL}
-                />
+                <Snippet code="claude mcp add --transport http vespin https://example.com/api/mcp">
+                  <SnippetAddon>
+                    <SnippetText>$</SnippetText>
+                  </SnippetAddon>
+                  <SnippetInput label="Claude Code command" />
+                  <SnippetAddon>
+                    <SnippetCopyButton what="command" copy={copyToClipboard} />
+                  </SnippetAddon>
+                </Snippet>
               </Step>
               <Step
                 number={2}

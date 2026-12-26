@@ -16,10 +16,7 @@ import {
   BUTTON_VARIANT,
   Button,
   CONFIRM_LOSS,
-  COPY_FIELD_PROMPT,
-  COPY_FIELD_WIDTH,
   ConfirmDialog,
-  CopyField,
   ErrorLine,
   Inline,
   OutsideSteps,
@@ -33,6 +30,11 @@ import {
   SettingsSection,
   type SettingsSectionSkeletonLayout,
   SettingsSectionsSkeleton,
+  Snippet,
+  SnippetAddon,
+  SnippetCopyButton,
+  SnippetInput,
+  SnippetText,
   STEP_STATE,
   Step,
   TEXT_TONE,
@@ -144,27 +146,29 @@ function InstallPress({ install }: { install: CliInstall }): React.JSX.Element {
 
 function NpmInstallCommand(): React.JSX.Element {
   return (
-    <CopyField
-      label={PAGE_LINE.NPM_COMMAND}
-      value={CLI_COMMAND.NPM_INSTALL}
-      what="command"
-      copy={copyThroughShell}
-      width={COPY_FIELD_WIDTH.FULL}
-      prompt={COPY_FIELD_PROMPT.SHELL}
-    />
+    <Snippet code={CLI_COMMAND.NPM_INSTALL}>
+      <SnippetAddon>
+        <SnippetText>$</SnippetText>
+      </SnippetAddon>
+      <SnippetInput label={PAGE_LINE.NPM_COMMAND} />
+      <SnippetAddon>
+        <SnippetCopyButton what="command" copy={copyThroughShell} />
+      </SnippetAddon>
+    </Snippet>
   );
 }
 
 function LoginCommand(): React.JSX.Element {
   return (
-    <CopyField
-      label={PAGE_LINE.LOGIN_COMMAND}
-      value={CLI_COMMAND.LOGIN}
-      what="command"
-      copy={copyThroughShell}
-      width={COPY_FIELD_WIDTH.FULL}
-      prompt={COPY_FIELD_PROMPT.SHELL}
-    />
+    <Snippet code={CLI_COMMAND.LOGIN}>
+      <SnippetAddon>
+        <SnippetText>$</SnippetText>
+      </SnippetAddon>
+      <SnippetInput label={PAGE_LINE.LOGIN_COMMAND} />
+      <SnippetAddon>
+        <SnippetCopyButton what="command" copy={copyThroughShell} />
+      </SnippetAddon>
+    </Snippet>
   );
 }
 

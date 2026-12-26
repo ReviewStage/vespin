@@ -29,10 +29,7 @@ import {
   Button,
   Checkbox,
   CONFIRM_LOSS,
-  COPY_FIELD_PROMPT,
-  COPY_FIELD_WIDTH,
   ConfirmDialog,
-  CopyField,
   type DialogConfirm,
   ExternalIcon,
   OutsideSteps,
@@ -50,6 +47,11 @@ import {
   SettingsRowsFold,
   SettingsRowsSkeleton,
   SettingsSection,
+  Snippet,
+  SnippetAddon,
+  SnippetCopyButton,
+  SnippetInput,
+  SnippetText,
   STATUS_TONE,
   STEP_STATE,
   Step,
@@ -397,14 +399,15 @@ function RemoveHostDialog({
       {asked?.offline === true ? (
         <>
           <Text tone={TEXT_TONE.MUTED}>{MACHINES_WORDS.REMOVED_OFFLINE}</Text>
-          <CopyField
-            label={MACHINES_WORDS.UNINSTALL_FIELD}
-            value={HOST_UNINSTALL_COMMAND}
-            what="command"
-            copy={copyThroughShell}
-            width={COPY_FIELD_WIDTH.FULL}
-            prompt={COPY_FIELD_PROMPT.SHELL}
-          />
+          <Snippet code={HOST_UNINSTALL_COMMAND}>
+            <SnippetAddon>
+              <SnippetText>$</SnippetText>
+            </SnippetAddon>
+            <SnippetInput label={MACHINES_WORDS.UNINSTALL_FIELD} />
+            <SnippetAddon>
+              <SnippetCopyButton what="command" copy={copyThroughShell} />
+            </SnippetAddon>
+          </Snippet>
         </>
       ) : null}
     </ConfirmDialog>
@@ -425,14 +428,15 @@ function AddHostSection({
       <SettingsBlock>
         <OutsideSteps waiting={joined === undefined ? WORDS.WAITING : undefined}>
           <Step number={1} title={WORDS.INSTALL_LABEL} state={STEP_STATE.CURRENT}>
-            <CopyField
-              label={WORDS.INSTALL_FIELD}
-              value={hostInstallCommand(installScriptUrl)}
-              what="command"
-              copy={copyThroughShell}
-              width={COPY_FIELD_WIDTH.FULL}
-              prompt={COPY_FIELD_PROMPT.SHELL}
-            />
+            <Snippet code={hostInstallCommand(installScriptUrl)}>
+              <SnippetAddon>
+                <SnippetText>$</SnippetText>
+              </SnippetAddon>
+              <SnippetInput label={WORDS.INSTALL_FIELD} />
+              <SnippetAddon>
+                <SnippetCopyButton what="command" copy={copyThroughShell} />
+              </SnippetAddon>
+            </Snippet>
           </Step>
           <Step number={2} title={WORDS.APPROVE} state={STEP_STATE.CURRENT} />
         </OutsideSteps>

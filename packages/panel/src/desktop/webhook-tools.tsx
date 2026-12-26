@@ -9,9 +9,7 @@ import {
   AnchoredPopover,
   BUTTON_VARIANT,
   Button,
-  COPY_FIELD_WIDTH,
   CodeCard,
-  CopyField,
   Dialog,
   DialogActions,
   ErrorState,
@@ -23,6 +21,10 @@ import {
   PopoverPanel,
   RetryIcon,
   SettingsRow,
+  Snippet,
+  SnippetAddon,
+  SnippetCopyButton,
+  SnippetInput,
   Stack,
   TEXT_AREA_SUBMIT,
   TEXT_ELEMENT,
@@ -106,13 +108,12 @@ export function WebhookSecretDialog({
       actions={<DialogActions onDone={onDone} />}
     >
       <ReplayPrivate>
-        <CopyField
-          label={WEBHOOK_WORDS.SECRET}
-          value={secret}
-          what="secret"
-          copy={copyThroughShell}
-          width={COPY_FIELD_WIDTH.FULL}
-        />
+        <Snippet code={secret}>
+          <SnippetInput label={WEBHOOK_WORDS.SECRET} />
+          <SnippetAddon>
+            <SnippetCopyButton what="secret" copy={copyThroughShell} />
+          </SnippetAddon>
+        </Snippet>
       </ReplayPrivate>
     </Dialog>
   );

@@ -21,13 +21,15 @@ import {
   ANNOUNCE,
   BUTTON_VARIANT,
   Button,
-  COPY_FIELD_WIDTH,
-  CopyField,
   ErrorLine,
   GAP,
   Inline,
   JUSTIFY,
   OutsideLink,
+  Snippet,
+  SnippetAddon,
+  SnippetCopyButton,
+  SnippetInput,
   Stack,
   TEXT_TONE,
   TEXT_VARIANT,
@@ -94,13 +96,12 @@ function DeviceCode({ login }: { login: ChatGptDeviceStartAnswer }): React.JSX.E
   return (
     <Stack gap={GAP.CONTROL}>
       <ReplayPrivate>
-        <CopyField
-          label={WORDS.CODE}
-          value={login.userCode}
-          what="code"
-          copy={copyThroughShell}
-          width={COPY_FIELD_WIDTH.FULL}
-        />
+        <Snippet code={login.userCode}>
+          <SnippetInput label={WORDS.CODE} />
+          <SnippetAddon>
+            <SnippetCopyButton what="code" copy={copyThroughShell} />
+          </SnippetAddon>
+        </Snippet>
       </ReplayPrivate>
       <Text variant={TEXT_VARIANT.CAPTION} tone={TEXT_TONE.MUTED}>
         {WORDS.ENTER_CODE_ON}

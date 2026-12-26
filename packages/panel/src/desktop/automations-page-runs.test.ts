@@ -41,13 +41,13 @@ import {
 import { testQueryClientNow } from "../testing/copy-feedback.js";
 import { appStateIn } from "../use-app-state.js";
 
-function copyFieldValue(page: HTMLElement, what: string): HTMLElement | undefined {
+function snippetInput(page: HTMLElement, what: string): HTMLInputElement | undefined {
   let at: Element | null | undefined = [...page.querySelectorAll("button")].find(
     (each) => each.getAttribute("aria-label") === `Copy ${what}`,
   );
 
   while (at && at !== page) {
-    const value = at.querySelector<HTMLElement>("code");
+    const value = at.querySelector<HTMLInputElement>("[data-slot='snippet'] input");
 
     if (value !== null) return value;
     at = at.parentElement;
@@ -70,8 +70,8 @@ test("a webhook made in the window shows its secret once in a dialog, with Copy 
   act(() => button("Create automation").click());
   await settle();
 
-  const field = copyFieldValue(document.body, "secret");
-  assert.equal(field?.textContent, MADE_SECRET);
+  const field = snippetInput(document.body, "secret");
+  assert.equal(field?.value, MADE_SECRET);
   expect(field?.closest('[role="dialog"]')?.textContent).toContain(
     "You won't be able to see this again",
   );
@@ -90,7 +90,7 @@ test("a webhook made in the window shows its secret once in a dialog, with Copy 
   assert.ok(copiedShown(button("Copy secret")));
 
   act(() => button("Done").click());
-  assert.equal(copyFieldValue(document.body, "secret"), undefined);
+  assert.equal(snippetInput(document.body, "secret"), undefined);
   assert.ok(!(page.ownerDocument.body.innerHTML ?? "").includes(MADE_SECRET), "it is gone");
   assert.ok(button("New secret"), "a new secret is the only way to another");
 });
@@ -122,7 +122,7 @@ test("a proposal made into a webhook shows its secret, with nothing left to save
   expect(world.creates).toMatchObject([
     { proposal: "proposal-1", trigger: { kind: AUTOMATION_TRIGGER.WEBHOOK } },
   ]);
-  expect(copyFieldValue(document.body, "secret")?.textContent).toBe(MADE_SECRET);
+  expect(snippetInput(document.body, "secret")?.value).toBe(MADE_SECRET);
   expect(page.textContent).not.toContain("Unsaved changes");
 });
 
@@ -137,8 +137,8 @@ test("a new secret, asked for first, is shown once on the page that asked, and i
   const page = mountPages({ kind: AUTOMATIONS_PAGE.EDIT, automationId: hooked.id });
   await settle();
 
-  assert.equal(copyFieldValue(page, "URL")?.textContent, hooked.webhookUrl);
-  assert.equal(copyFieldValue(document.body, "secret"), undefined, "no secret is shown unasked");
+  assert.equal(snippetInput(page, "URL")?.value, hooked.webhookUrl);
+  assert.equal(snippetInput(document.body, "secret"), undefined, "no secret is shown unasked");
   act(() => button("Copy URL").click());
   await settle();
   assert.deepEqual(world.copied, [hooked.webhookUrl]);
@@ -158,7 +158,7 @@ test("a new secret, asked for first, is shown once on the page that asked, and i
 
   assert.deepEqual(world.copied, [hooked.webhookUrl]);
   assert.deepEqual(world.secretsAsked, [hooked.id]);
-  assert.equal(copyFieldValue(document.body, "secret")?.textContent, ROTATED_SECRET);
+  assert.equal(snippetInput(document.body, "secret")?.value, ROTATED_SECRET);
   assert.match(page.textContent ?? "", /keep secrets out of it/u);
 
   act(() => button("Done").click());
@@ -166,7 +166,7 @@ test("a new secret, asked for first, is shown once on the page that asked, and i
   await settle();
   act(() => rowOf(page, "Fix Sentry alerts").querySelector<HTMLButtonElement>("button")?.click());
   await settle();
-  assert.equal(copyFieldValue(document.body, "secret"), undefined, "never shown again");
+  assert.equal(snippetInput(document.body, "secret"), undefined, "never shown again");
   assert.ok(!(page.ownerDocument.body.innerHTML ?? "").includes(ROTATED_SECRET));
 });
 

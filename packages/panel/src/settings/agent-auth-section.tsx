@@ -75,11 +75,8 @@ import {
   BUTTON_VARIANT,
   Button,
   CONFIRM_LOSS,
-  COPY_FIELD_PROMPT,
-  COPY_FIELD_WIDTH,
   ConfirmDialog,
   ConnectForm,
-  CopyField,
   type DialogConfirm,
   type DialogQuestion,
   FormField,
@@ -110,6 +107,11 @@ import {
   SettingsRowStateLine,
   SettingsSection,
   SettingsSectionsSkeleton,
+  Snippet,
+  SnippetAddon,
+  SnippetCopyButton,
+  SnippetInput,
+  SnippetText,
   Stack,
   TEXT_FIELD_AUTO_COMPLETE,
   TEXT_FIELD_TYPE,
@@ -491,14 +493,15 @@ function SetupTokenLead(): React.JSX.Element {
   return (
     <>
       <Caption>{WORDS.RUN_THEN_PASTE}</Caption>
-      <CopyField
-        label={WORDS.SETUP_TOKEN_COMMAND_LABEL}
-        value={WORDS.SETUP_TOKEN_COMMAND}
-        what={WORDS.COMMAND}
-        copy={copyThroughShell}
-        width={COPY_FIELD_WIDTH.FULL}
-        prompt={COPY_FIELD_PROMPT.SHELL}
-      />
+      <Snippet code={WORDS.SETUP_TOKEN_COMMAND}>
+        <SnippetAddon>
+          <SnippetText>$</SnippetText>
+        </SnippetAddon>
+        <SnippetInput label={WORDS.SETUP_TOKEN_COMMAND_LABEL} />
+        <SnippetAddon>
+          <SnippetCopyButton what={WORDS.COMMAND} copy={copyThroughShell} />
+        </SnippetAddon>
+      </Snippet>
     </>
   );
 }

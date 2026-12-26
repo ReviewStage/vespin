@@ -129,7 +129,6 @@ import {
   ChoiceList,
   CONFIRM_LOSS,
   ConfirmDialog,
-  CopyField,
   cssCustomProperties,
   DatePicker,
   DetailPage,
@@ -164,6 +163,11 @@ import {
   SKELETON_KIND,
   Skeleton,
   SkeletonRegion,
+  SNIPPET_WIDTH,
+  Snippet,
+  SnippetAddon,
+  SnippetCopyButton,
+  SnippetInput,
   Spinner,
   STATUS_TONE,
   Switch,
@@ -1482,12 +1486,12 @@ function WebhookRows({
       >
         {() => (
           <>
-            <CopyField
-              label={WEBHOOK_WORDS.ADDRESS}
-              value={url}
-              what="URL"
-              copy={copyThroughShell}
-            />
+            <Snippet code={url} width={SNIPPET_WIDTH.CONTROL}>
+              <SnippetInput label={WEBHOOK_WORDS.ADDRESS} />
+              <SnippetAddon>
+                <SnippetCopyButton what="URL" copy={copyThroughShell} />
+              </SnippetAddon>
+            </Snippet>
           </>
         )}
       </SettingsRow>

@@ -3,10 +3,12 @@ import {
   BANNER_GLYPH,
   BUTTON_VARIANT,
   Button,
-  COPY_FIELD_PROMPT,
-  COPY_FIELD_WIDTH,
-  CopyField,
   NoticeCard,
+  Snippet,
+  SnippetAddon,
+  SnippetCopyButton,
+  SnippetInput,
+  SnippetText,
   STATUS_TONE,
   TEXT_ELEMENT,
   TEXT_FONT,
@@ -92,14 +94,15 @@ export function GitHubSignInCard({
       }
       line={GITHUB_SIGN_IN_WORDS.HOW}
     >
-      <CopyField
-        label={GITHUB_SIGN_IN_WORDS.COMMAND_LABEL}
-        value={GITHUB_SIGN_IN_WORDS.COMMAND}
-        what={GITHUB_SIGN_IN_WORDS.COMMAND_WHAT}
-        copy={copy}
-        width={COPY_FIELD_WIDTH.FULL}
-        prompt={COPY_FIELD_PROMPT.SHELL}
-      />
+      <Snippet code={GITHUB_SIGN_IN_WORDS.COMMAND}>
+        <SnippetAddon>
+          <SnippetText>$</SnippetText>
+        </SnippetAddon>
+        <SnippetInput label={GITHUB_SIGN_IN_WORDS.COMMAND_LABEL} />
+        <SnippetAddon>
+          <SnippetCopyButton what={GITHUB_SIGN_IN_WORDS.COMMAND_WHAT} copy={copy} />
+        </SnippetAddon>
+      </Snippet>
     </NoticeCard>
   );
 }

@@ -1,9 +1,11 @@
 import {
-  COPY_FIELD_PROMPT,
-  COPY_FIELD_WIDTH,
   ConnectForm,
-  CopyField,
   OutsideLink,
+  Snippet,
+  SnippetAddon,
+  SnippetCopyButton,
+  SnippetInput,
+  SnippetText,
   TEXT_TONE,
   TEXT_VARIANT,
   Text,
@@ -32,14 +34,15 @@ function CommandExample({ checking = false }: { checking?: boolean }): React.JSX
       <Text variant={TEXT_VARIANT.CAPTION} tone={TEXT_TONE.MUTED}>
         Run in a terminal, then paste the token
       </Text>
-      <CopyField
-        label="Setup-token command"
-        value="claude setup-token"
-        what="command"
-        copy={copyToClipboard}
-        width={COPY_FIELD_WIDTH.FULL}
-        prompt={COPY_FIELD_PROMPT.SHELL}
-      />
+      <Snippet code="claude setup-token">
+        <SnippetAddon>
+          <SnippetText>$</SnippetText>
+        </SnippetAddon>
+        <SnippetInput label="Setup-token command" />
+        <SnippetAddon>
+          <SnippetCopyButton what="command" copy={copyToClipboard} />
+        </SnippetAddon>
+      </Snippet>
     </ConnectForm>
   );
 }

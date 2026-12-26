@@ -1,13 +1,15 @@
 import {
   BUTTON_VARIANT,
   Button,
-  COPY_FIELD_WIDTH,
-  CopyField,
   ErrorLine,
   GAP,
   Inline,
   JUSTIFY,
   OutsideLink,
+  Snippet,
+  SnippetAddon,
+  SnippetCopyButton,
+  SnippetInput,
   Stack,
   TEXT_TONE,
   TEXT_VARIANT,
@@ -32,13 +34,12 @@ const EXPIRED = {
 function CodeSteps(): React.JSX.Element {
   return (
     <Stack gap={GAP.CONTROL}>
-      <CopyField
-        label="Code"
-        value="225Q-1343X"
-        what="code"
-        copy={copyToClipboard}
-        width={COPY_FIELD_WIDTH.FULL}
-      />
+      <Snippet code="225Q-1343X">
+        <SnippetInput label="Code" />
+        <SnippetAddon>
+          <SnippetCopyButton what="code" copy={copyToClipboard} />
+        </SnippetAddon>
+      </Snippet>
       <Text variant={TEXT_VARIANT.CAPTION} tone={TEXT_TONE.MUTED}>
         Enter it on{" "}
         <OutsideLink href={VERIFICATION_URL} open={() => undefined}>

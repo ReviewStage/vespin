@@ -82,29 +82,30 @@ test("Cancel and new MCP grants close setup, including a reconnect with the same
   );
 
   const command = `codex mcp add vespin --url ${SERVER_URL}`;
+  const snippets = () => [...container.querySelectorAll("input")].map((input) => input.value);
 
   const open = async () => {
     press("Connect");
     await vi.waitFor(() => press("Codex"));
-    await vi.waitFor(() => expect(container.textContent).toContain(command));
+    await vi.waitFor(() => expect(snippets()).toContain(command));
   };
 
   await vi.waitFor(() => expect(container.textContent).toContain("ChatGPT"));
-  expect(container.textContent).not.toContain(command);
+  expect(snippets()).not.toContain(command);
 
   await open();
   press("Cancel");
-  expect(container.textContent).not.toContain(command);
+  expect(snippets()).not.toContain(command);
 
   await open();
   expect(container.textContent).not.toContain("dean@example.com");
   act(() => writeExperiments({}, holding(signedIn)));
   await vi.waitFor(() => expect(container.textContent).toContain("dean@example.com"));
-  expect(container.textContent).toContain(command);
+  expect(snippets()).toContain(command);
 
   const app = client("codex", "Codex");
   act(() => writeExperiments({}, holding([...signedIn, app])));
-  await vi.waitFor(() => expect(container.textContent).not.toContain(command));
+  await vi.waitFor(() => expect(snippets()).not.toContain(command));
   expect(container.textContent).toContain("Codex");
 
   press("Codex actions");
@@ -119,7 +120,7 @@ test("Cancel and new MCP grants close setup, including a reconnect with the same
   const reconnected = { ...app, allowedAt: 1_700_000_001_000 };
   act(() => writeExperiments({}, holding([...signedIn, reconnected])));
   await vi.waitFor(() => expect(container.textContent).not.toContain("Disconnected"));
-  expect(container.textContent).not.toContain(command);
+  expect(snippets()).not.toContain(command);
   expect(container.querySelector('button[aria-label="Codex actions"]')).not.toBeNull();
 
   act(() => writeExperiments({}, holding(signedIn)));

@@ -1,13 +1,16 @@
 import {
   BUTTON_SIZE,
   COPY_CHIP_LOOK,
-  COPY_FIELD_PROMPT,
-  COPY_FIELD_WIDTH,
   COPY_LOOK,
   CopyButton,
-  CopyField,
   GAP,
   Inline,
+  SNIPPET_WIDTH,
+  Snippet,
+  SnippetAddon,
+  SnippetCopyButton,
+  SnippetInput,
+  SnippetText,
   Stack,
   TEXT_TONE,
   Text,
@@ -103,31 +106,37 @@ function CopyButtons(): React.JSX.Element {
           </Text>
         </Stack>
       </CatalogSection>
-      <CatalogSection id="copy-field" title="A block that shows what it copies">
+      <CatalogSection id="snippet" title="A snippet that shows what it copies">
         <Stack gap={GAP.CONTROL}>
           <Inline gap={GAP.CONTROL}>
-            <CopyField
-              label="Server URL"
-              value="https://app.example.com/api/mcp"
-              what="URL"
-              copy={copyToClipboard}
-            />
+            <Snippet code="https://app.example.com/api/mcp" width={SNIPPET_WIDTH.CONTROL}>
+              <SnippetInput label="Server URL" />
+              <SnippetAddon>
+                <SnippetCopyButton what="URL" copy={copyToClipboard} />
+              </SnippetAddon>
+            </Snippet>
           </Inline>
-          <CopyField
-            label="Claude Code command"
-            value="claude mcp add --transport http example https://app.example.com/api/mcp"
-            what="command"
-            copy={copyToClipboard}
-            width={COPY_FIELD_WIDTH.FULL}
-            prompt={COPY_FIELD_PROMPT.SHELL}
-          />
-          <CopyField
-            label="Long command"
-            value="claude mcp add --transport http --scope user --header 'X-Workspace: acme' example https://app.example.com/api/mcp"
-            what="command"
-            copy={copyToClipboard}
-            prompt={COPY_FIELD_PROMPT.SHELL}
-          />
+          <Snippet code="claude mcp add --transport http example https://app.example.com/api/mcp">
+            <SnippetAddon>
+              <SnippetText>$</SnippetText>
+            </SnippetAddon>
+            <SnippetInput label="Claude Code command" />
+            <SnippetAddon>
+              <SnippetCopyButton what="command" copy={copyToClipboard} />
+            </SnippetAddon>
+          </Snippet>
+          <Snippet
+            code="claude mcp add --transport http --scope user --header 'X-Workspace: acme' example https://app.example.com/api/mcp"
+            width={SNIPPET_WIDTH.CONTROL}
+          >
+            <SnippetAddon>
+              <SnippetText>$</SnippetText>
+            </SnippetAddon>
+            <SnippetInput label="Long command" />
+            <SnippetAddon>
+              <SnippetCopyButton what="command" copy={copyToClipboard} />
+            </SnippetAddon>
+          </Snippet>
         </Stack>
       </CatalogSection>
     </>

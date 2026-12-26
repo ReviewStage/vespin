@@ -122,8 +122,6 @@ export * from "./components/context-lines/context-lines.js";
 
 export * from "./components/copy-button/copy-button.js";
 
-export * from "./components/copy-field/copy-field.js";
-
 export * from "./components/corner-count/corner-count.js";
 
 export * from "./components/count-figure/count-figure.js";
@@ -441,6 +439,8 @@ export * from "./components/sidebar-card/sidebar-card.js";
 export * from "./components/skeleton/skeleton.js";
 
 export * from "./components/slider/slider.js";
+
+export * from "./components/snippet/snippet.js";
 
 export * from "./components/spinner/spinner.js";
 

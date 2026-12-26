@@ -316,7 +316,7 @@
   --spacing-automation-next: 144px;
   --spacing-automation-field: 200px;
   --spacing-automation-time: 136px;
-  --spacing-copy-field: calc(240px + var(--ui-space-8) + var(--ui-control-height));
+  --spacing-snippet: calc(240px + var(--ui-space-8) + var(--ui-control-height));
   --spacing-automation-runs: max(280px, calc(100% - 480px));
   --spacing-em: 1em;
   --color-sidebar: var(--ui-color-sidebar);

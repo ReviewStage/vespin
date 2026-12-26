@@ -27,10 +27,7 @@ import {
   Button,
   ButtonLink,
   CONFIRM_LOSS,
-  COPY_FIELD_PROMPT,
-  COPY_FIELD_WIDTH,
   ConfirmDialog,
-  CopyField,
   GAP,
   SETTINGS_ROW_CONTROLS,
   SETTINGS_SKELETON_CONTROL,
@@ -40,6 +37,11 @@ import {
   SettingsSection,
   type SettingsSectionSkeletonLayout,
   SettingsSectionsSkeleton,
+  Snippet,
+  SnippetAddon,
+  SnippetCopyButton,
+  SnippetInput,
+  SnippetText,
   Stack,
   TEXT_TONE,
   TEXT_VARIANT,
@@ -276,22 +278,22 @@ function ConnectBody({
           {step.install.label}
         </ButtonLink>
       ) : "command" in step ? (
-        <CopyField
-          label={`${CONNECT_APP_NAME[agent]} command`}
-          value={step.command(serverUrl)}
-          what="command"
-          copy={copyThroughShell}
-          width={COPY_FIELD_WIDTH.FULL}
-          prompt={COPY_FIELD_PROMPT.SHELL}
-        />
+        <Snippet code={step.command(serverUrl)}>
+          <SnippetAddon>
+            <SnippetText>$</SnippetText>
+          </SnippetAddon>
+          <SnippetInput label={`${CONNECT_APP_NAME[agent]} command`} />
+          <SnippetAddon>
+            <SnippetCopyButton what="command" copy={copyThroughShell} />
+          </SnippetAddon>
+        </Snippet>
       ) : (
-        <CopyField
-          label={PAGE_LINE.SERVER}
-          value={serverUrl}
-          what="URL"
-          copy={copyThroughShell}
-          width={COPY_FIELD_WIDTH.FULL}
-        />
+        <Snippet code={serverUrl}>
+          <SnippetInput label={PAGE_LINE.SERVER} />
+          <SnippetAddon>
+            <SnippetCopyButton what="URL" copy={copyThroughShell} />
+          </SnippetAddon>
+        </Snippet>
       )}
       <Text variant={TEXT_VARIANT.CAPTION} tone={TEXT_TONE.MUTED}>
         {step.next}
