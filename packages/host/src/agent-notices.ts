@@ -753,20 +753,7 @@ export const createAgentNotices = /* @__PURE__ */ Effect.fn("desktop/createAgent
       publishUnseen();
     }
 
-    function heldOf(
-      agent: Pick<
-        AgentSummary,
-        | "taskId"
-        | "status"
-        | "turn"
-        | "turnId"
-        | "startedBy"
-        | "startedByAgentId"
-        | "title"
-        | "kind"
-        | "notice"
-      >,
-    ): HeldAgent {
+    function heldOf(agent: AgentSummary): HeldAgent {
       return {
         taskId: agent.taskId,
         startedByAgentId: agent.startedByAgentId,

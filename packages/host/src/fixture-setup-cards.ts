@@ -1,5 +1,5 @@
 import { AGENT_PERMISSION_MODE } from "@repo/features/agent-approval-wire";
-import { AGENT_MACHINE, AGENT_SENDER, AGENT_STATUS } from "@repo/features/agent-wire";
+import { AGENT_MACHINE, AGENT_STATUS } from "@repo/features/agent-wire";
 import { SCHEDULE_PRESET } from "@repo/features/automation-schedule";
 import { AUTOMATION_ACTION, AUTOMATION_TRIGGER } from "@repo/features/automation-wire";
 import {
@@ -39,6 +39,7 @@ import { SETTINGS_SEARCH_ROW } from "@repo/settings/settings-anchors";
 import { MESSAGE_ROLE, type WireRecord } from "@repo/wire";
 import { TOOL_PART_STATE } from "@repo/wire/ui-messages";
 import type { AppManagerChat, AppTranscript } from "./app-state.js";
+import { said } from "./fixture-notices-agent.js";
 import { FIXTURE_IDS } from "./fixture-stage.js";
 
 const MINUTE = 60_000;
@@ -519,13 +520,7 @@ function settingsPart(result: SetupResult, at: number): WireRecord {
 export function fixtureSetupTranscript(reader: InboxPerson, started: number): AppTranscript {
   return {
     messages: [
-      {
-        id: "fixture-chief-of-staff-setup-ask",
-        role: MESSAGE_ROLE.USER,
-        parts: [{ type: "text", text: OPENER_ASK }],
-        sentAt: started,
-        sentBy: { kind: AGENT_SENDER.MEMBER, userId: reader.userId, name: reader.name },
-      },
+      said("fixture-chief-of-staff-setup-ask", started, OPENER_ASK, reader),
       {
         id: SETUP_TURN,
         role: MESSAGE_ROLE.ASSISTANT,

@@ -1,7 +1,4 @@
-import { INBOX_SCOPE_KIND } from "@repo/features/agent-view";
-import { inboxInOrder } from "@repo/features/inbox-live";
 import type { InboxSearchPlace } from "@repo/features/inbox-service-search";
-import type { InboxItem } from "@repo/features/inbox-wire";
 import { type EntityPool, ephemeral, NOT_KEPT, ROW_GONE, type RowKind } from "@repo/sync";
 import { Effect, type Scope } from "effect";
 import {
@@ -18,6 +15,7 @@ import {
   type InboxChange,
   type InboxKeeping,
   itemOf,
+  itemsByHolder,
   type PlacedInboxItem,
 } from "./inbox-collections.js";
 
@@ -90,24 +88,10 @@ function drawnOver(
   return drawn;
 }
 
-function itemsByHolder(rows: Iterable<PlacedInboxItem>): AppInboxItems {
-  const plans = new Map<string, InboxItem[]>();
-  const agents = new Map<string, InboxItem[]>();
+function itemsTold(rows: Iterable<PlacedInboxItem>): AppInboxItems {
+  const { agents, ...plans } = itemsByHolder(rows, itemOf);
 
-  for (const row of rows) {
-    const [lists, holder] = row.taskId === null ? [agents, row.agentId] : [plans, row.taskId];
-    const list = lists.get(holder);
-
-    if (list === undefined) lists.set(holder, [itemOf(row)]);
-    else list.push(itemOf(row));
-  }
-
-  const ordered = (lists: Map<string, InboxItem[]>) =>
-    Object.fromEntries([...lists].map(([holder, items]) => [holder, inboxInOrder(items)]));
-
-  return agents.size === 0
-    ? { [INBOX_SCOPE_KIND.TASK]: ordered(plans) }
-    : { [INBOX_SCOPE_KIND.TASK]: ordered(plans), agents: ordered(agents) };
+  return Object.keys(agents).length === 0 ? plans : { ...plans, agents };
 }
 
 export function olderInboxItems(dependencies: OlderInboxItemsDependencies): OlderInboxItems {
@@ -118,7 +102,7 @@ export function olderInboxItems(dependencies: OlderInboxItemsDependencies): Olde
   let keptTold = false;
 
   const olderToldNow = (standing: readonly InboxChange[]) => {
-    const rows = itemsByHolder(drawnRows(held.values(), standing));
+    const rows = itemsTold(drawnRows(held.values(), standing));
 
     dependencies.tell(keptTold ? { rows, kept: true } : { rows });
   };
@@ -127,7 +111,7 @@ export function olderInboxItems(dependencies: OlderInboxItemsDependencies): Olde
     const told: { [Place in InboxSearchPlace]?: AppInboxFoundPlaces[Place] } = {};
 
     for (const [place, { query, rows }] of places) {
-      told[place] = { rows: { query, items: itemsByHolder(drawnRows(rows.values(), standing)) } };
+      told[place] = { rows: { query, items: itemsTold(drawnRows(rows.values(), standing)) } };
     }
 
     dependencies.tellFound(told);

@@ -12,11 +12,9 @@ import {
   type SealedRead,
   waitOrRegained,
 } from "./live-follow.js";
+import type { LiveReadUnanswered } from "./live-read-follow.js";
 
-export function pushedFailure(
-  failed: { readonly failure: string; readonly cause?: FailureFacts },
-  stands: boolean,
-): LiveFailure {
+export function pushedFailure(failed: LiveReadUnanswered, stands: boolean): LiveFailure {
   const { failure, cause } = failed;
   const signedOut = failure === LIVE_SIGNED_OUT.failure;
 
@@ -24,6 +22,22 @@ export function pushedFailure(
   const gone = signedOut || failure === AGENT_CALL_FAILURE.NOT_FOUND;
 
   return cause === undefined ? { failure, gone } : { failure, cause, gone };
+}
+
+export function sealedOrGone<Part extends string>(
+  sealed: SealedRead<Part> | LiveReadUnanswered,
+  stands: boolean,
+): SealedRead<Part> | LiveFailure {
+  return "failure" in sealed ? pushedFailure(sealed, stands) : sealed;
+}
+
+export function olderRefused(failure: string) {
+  return {
+    failure:
+      failure === AGENT_CALL_FAILURE.NOT_FOUND
+        ? AGENT_CALL_FAILURE.NOT_FOUND
+        : AGENT_CALL_FAILURE.UNANSWERED,
+  };
 }
 
 export interface LivePushDependencies<Part extends string, Value> {

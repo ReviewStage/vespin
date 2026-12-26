@@ -6,8 +6,7 @@ import {
   inboxInOrder,
 } from "@repo/features/inbox-live";
 import type { InboxItem } from "@repo/features/inbox-wire";
-import { liveRowsInSlices } from "@repo/features/live-read";
-import { type TaskSummary, taskSummarySchema } from "@repo/features/task-wire";
+import type { TaskSummary } from "@repo/features/task-wire";
 import {
   type EntityPool,
   ephemeral,
@@ -16,7 +15,15 @@ import {
   ROWS_IN_COLLECTION,
 } from "@repo/sync";
 import { Deferred, Effect, Option, Record, Schema } from "effect";
-import { ACCOUNT_ITEMS_PAGES, followStoredItems, readOnceGone } from "./account-items-stored.js";
+import {
+  ACCOUNT_ITEMS_PAGES,
+  decodeHolder,
+  followStoredItems,
+  INBOX_ITEMS_ROWS,
+  KEPT_HOLDERS,
+  NO_ITEMS,
+  readOnceGone,
+} from "./account-items-stored.js";
 import type { AppInboxItems, AppInboxRead } from "./app-state.js";
 import {
   type AccountWideReads,
@@ -45,8 +52,6 @@ import {
   type TxWait,
 } from "./live-follow.js";
 import type { InboxAnswerer, InboxAnswers, InboxRowsCollection } from "./outbox-landed.js";
-
-const KEPT_HOLDERS = 250;
 
 interface HeldItem {
   readonly item: InboxItem;
@@ -142,8 +147,6 @@ export type AccountItemsPart = keyof typeof INBOX_ITEMS_READ.parts;
 
 const ACCOUNT_ITEMS_PARTS: readonly AccountItemsPart[] = Record.keys(INBOX_ITEMS_READ.parts);
 
-const INBOX_ITEMS_ROWS = liveRowsInSlices(INBOX_ITEMS_READ);
-
 type HeldAfterResult = {
   readonly held: Held;
   readonly sent: readonly PlacedInboxItem[];
@@ -199,8 +202,6 @@ const keptInboxSchema = Schema.Struct({
 type KeptInbox = typeof keptInboxSchema.Type;
 
 const decodeKept = Schema.decodeUnknownOption(keptInboxSchema);
-
-const decodeHolder = Schema.decodeUnknownOption(taskSummarySchema);
 
 function keptHoldersOf(kept: KeptInbox | undefined): readonly TaskSummary[] {
   return (kept?.holders ?? []).flatMap((holder) => Option.toArray(decodeHolder(holder)));
@@ -262,8 +263,6 @@ function heldOfKept(items: readonly InboxItem[], kept: KeptInbox): Map<string, H
 
   return held;
 }
-
-const NO_ITEMS: AppInboxItems = { [INBOX_SCOPE_KIND.TASK]: {} };
 
 function listsItem(items: AppInboxItems, itemId: string): boolean {
   return [items[INBOX_SCOPE_KIND.TASK], items.agents ?? {}].some((lists) =>

@@ -33,6 +33,7 @@ import {
   type HeldAnswers,
   type HeldSlice,
   heldSlice,
+  standings,
 } from "./live-collection.js";
 import {
   firstRead,
@@ -263,18 +264,7 @@ export function workspaceMembersReads(
   dependencies: WorkspaceMembersDependencies,
 ): Effect.Effect<WorkspaceMembersReads, never, Scope.Scope> {
   return Effect.gen(function* () {
-    const standing = MutableHashMap.empty<string, StandingPeople>();
-
-    const stand = (workspaceId: string) => (people: StandingPeople) =>
-      Effect.acquireRelease(
-        Effect.sync(() => MutableHashMap.set(standing, workspaceId, people)),
-        () =>
-          Effect.sync(() => {
-            if (Option.getOrUndefined(MutableHashMap.get(standing, workspaceId)) === people) {
-              MutableHashMap.remove(standing, workspaceId);
-            }
-          }),
-      );
+    const standing = standings<StandingPeople>();
 
     const formerKinds = MutableHashMap.empty<string, RowKind<FormerRow, FieldChange<FormerRow>>>();
 
@@ -296,13 +286,13 @@ export function workspaceMembersReads(
         followPeople(workspaceId, answers, {
           seal: dependencies.seal,
           pool: dependencies.pool,
-          stand: stand(workspaceId),
+          stand: standing.stand(workspaceId),
           former: formerOf(workspaceId),
         }),
     });
 
     const memberships = (workspaceId: string, moves: readonly MemberMoved[]) => {
-      const people = Option.getOrUndefined(MutableHashMap.get(standing, workspaceId));
+      const people = standing.get(workspaceId);
 
       return (people?.members.rows() ?? []).flatMap((row) =>
         moves.some((move) => move.userId === row.userId) ? [row.id] : [],
@@ -311,7 +301,7 @@ export function workspaceMembersReads(
 
     const carried = (workspaceId: string, moves: readonly MemberMoved[]) =>
       Effect.suspend(() => {
-        const people = Option.getOrUndefined(MutableHashMap.get(standing, workspaceId));
+        const people = standing.get(workspaceId);
 
         if (people === undefined) return Effect.void;
 

@@ -16,20 +16,12 @@ import {
 import { APP_COMMAND } from "@repo/settings/shortcuts";
 import type { UnparsedWireValue } from "@repo/wire";
 import { Schema as EffectSchema } from "effect";
-import { actProcedure, exactInput } from "./base.js";
+import { actProcedure, exactInput, pictureBase64 } from "./base.js";
 import { WINDOW_SURFACE_ACT_KIND } from "./kinds.js";
 
 export const CONTACT_MAILTO = "mailto:founders@vespin.dev";
 
 const FILE_TEXT_MAX_CHARS = 1024 * 1024;
-
-const COPIED_PNG_MAX_CHARS = 64 * 1024 * 1024;
-
-const pngBase64 = EffectSchema.String.check(
-  EffectSchema.makeFilter((value) => value.length > 0),
-  EffectSchema.isMaxLength(COPIED_PNG_MAX_CHARS),
-  EffectSchema.isPattern(/^[A-Za-z0-9+/]+={0,2}$/u),
-);
 
 const SCREEN_JPEG_MAX_CHARS = 1024 * 1024;
 
@@ -163,7 +155,7 @@ export const windowSurfaceActsContract = {
   [WINDOW_SURFACE_ACT_KIND.WINDOW_COPY_IMAGE]: actProcedure(
     "Could not copy that picture to the clipboard on this system.",
   )
-    .input(exactInput(EffectSchema.Struct({ png: pngBase64 })))
+    .input(exactInput(EffectSchema.Struct({ png: pictureBase64 })))
     .output(EffectSchema.Void),
   [WINDOW_SURFACE_ACT_KIND.WINDOW_COPY_RICH]: actProcedure(
     "Could not copy that to the clipboard on this system.",
@@ -173,7 +165,7 @@ export const windowSurfaceActsContract = {
         EffectSchema.Struct({
           html: textUpTo(FILE_TEXT_MAX_CHARS),
           text: textUpTo(FILE_TEXT_MAX_CHARS),
-          png: EffectSchema.optionalKey(pngBase64),
+          png: EffectSchema.optionalKey(pictureBase64),
         }),
       ),
     )

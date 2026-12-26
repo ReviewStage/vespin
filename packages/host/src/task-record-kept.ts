@@ -42,13 +42,7 @@ function loadedFromDisk(
   taskId: string,
 ): Effect.Effect<Task | undefined> {
   return Effect.map(
-    preloadedRows(() =>
-      createLiveQueryCollection({
-        query: (q) => q.from({ task: collection }).where(({ task }) => eq(task.id, taskId)),
-        startSync: true,
-        gcTime: 0,
-      }),
-    ),
+    preloadedRows(() => recordWindow(collection, taskId)),
     ([found]) => (found === undefined ? undefined : rowOf<Task, object>(found)),
   );
 }

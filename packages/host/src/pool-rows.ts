@@ -137,22 +137,6 @@ const revisionKey = Schema.Struct({
   value: Schema.NonEmptyString,
 });
 
-const poolRowsKeySchema = Schema.Union([
-  inboxThreadKey,
-  inboxMessageKey,
-  messageKey,
-  outboxKey,
-  descriptionDraftKey,
-  managerThreadKey,
-  transcriptHeadKey,
-  taskRecordKey,
-  commentThreadKey,
-  pageKey,
-  revisionKey,
-]);
-
-export type PoolRowsKey = typeof poolRowsKeySchema.Type;
-
 const shownSchema = Schema.Int.check(
   Schema.isBetween({ minimum: POOL_ROWS_SHOWN.FEWEST, maximum: POOL_ROWS_SHOWN.MOST }),
 );
@@ -172,6 +156,10 @@ export const poolRowsFollowSchema = Schema.Union([
 ]);
 
 export type PoolRowsFollow = typeof poolRowsFollowSchema.Type;
+
+type Unshown<Follow> = Follow extends unknown ? Omit<Follow, "shows"> : never;
+
+export type PoolRowsKey = Unshown<PoolRowsFollow>;
 
 export const poolRowsOlderSchema = Schema.Union([messageKey, managerThreadKey]);
 

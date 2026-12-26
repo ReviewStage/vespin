@@ -499,14 +499,45 @@ function shownBy(follow: PoolRowsFollow): number | undefined {
   return "shows" in follow ? follow.shows : undefined;
 }
 
-type HeldPoolRows = Omit<HeldSlice<PoolRowsKey>, "hold" | "retry"> & {
-  readonly hold: (follow: PoolRowsFollow) => Effect.Effect<void, never, Scope.Scope>;
-  readonly retry: (follow: PoolRowsFollow) => Effect.Effect<void>;
+type ShownSlice<Key, Follow> = Omit<HeldSlice<Key>, "hold" | "retry"> & {
+  readonly hold: (follow: Follow) => Effect.Effect<void, never, Scope.Scope>;
+  readonly retry: (follow: Follow) => Effect.Effect<void>;
 };
+
+function shownSlice<Key, Follow>(
+  slice: HeldSlice<Key>,
+  shown: MutableHashMap.MutableHashMap<Key, number>,
+  keyOfFollow: (follow: Follow) => Key,
+  shows: (follow: Follow) => number | undefined,
+): ShownSlice<Key, Follow> {
+  const opened = (key: Key, rows: number | undefined) => {
+    if (slice.held(key)) return;
+
+    if (rows === undefined) MutableHashMap.remove(shown, key);
+    else MutableHashMap.set(shown, key, rows);
+  };
+
+  const hold = (follow: Follow) => {
+    const key = keyOfFollow(follow);
+
+    return Effect.andThen(
+      Effect.acquireRelease(
+        Effect.sync(() => opened(key, shows(follow))),
+        () =>
+          Effect.sync(() => {
+            if (!slice.held(key)) MutableHashMap.remove(shown, key);
+          }),
+      ),
+      slice.hold(key),
+    );
+  };
+
+  return { ...slice, hold, retry: (follow) => slice.retry(keyOfFollow(follow)) };
+}
 
 export function heldPoolRows(
   dependencies: PoolRowsDependencies,
-): Effect.Effect<HeldPoolRows, never, Scope.Scope> {
+): Effect.Effect<ShownSlice<PoolRowsKey, PoolRowsFollow>, never, Scope.Scope> {
   return Effect.gen(function* () {
     const shown = MutableHashMap.empty<PoolRowsKey, number>();
 
@@ -521,29 +552,7 @@ export function heldPoolRows(
       kept: ephemeral(NOT_KEPT.POOL),
     });
 
-    const opened = (key: PoolRowsKey, shows: number | undefined) => {
-      if (slice.held(key)) return;
-
-      if (shows === undefined) MutableHashMap.remove(shown, key);
-      else MutableHashMap.set(shown, key, shows);
-    };
-
-    const hold = (follow: PoolRowsFollow) => {
-      const key = keyOf(follow);
-
-      return Effect.andThen(
-        Effect.acquireRelease(
-          Effect.sync(() => opened(key, shownBy(follow))),
-          () =>
-            Effect.sync(() => {
-              if (!slice.held(key)) MutableHashMap.remove(shown, key);
-            }),
-        ),
-        slice.hold(key),
-      );
-    };
-
-    return { ...slice, hold, retry: (follow) => slice.retry(keyOf(follow)) };
+    return shownSlice(slice, shown, keyOf, shownBy);
   });
 }
 
@@ -578,18 +587,13 @@ export interface PoolTurnsDependencies {
   readonly tell: (held: AppPoolTurns) => void;
 }
 
-type HeldPoolTurns = Omit<HeldSlice<PoolTurnsKey>, "hold" | "retry"> & {
-  readonly hold: (follow: PoolTurnsFollow) => Effect.Effect<void, never, Scope.Scope>;
-  readonly retry: (follow: PoolTurnsFollow) => Effect.Effect<void>;
-};
-
 function turnsKeyOf({ agentId, call }: PoolTurnsFollow): PoolTurnsKey {
   return call === undefined ? { agentId } : { agentId, call };
 }
 
 export function heldPoolTurns(
   dependencies: PoolTurnsDependencies,
-): Effect.Effect<HeldPoolTurns, never, Scope.Scope> {
+): Effect.Effect<ShownSlice<PoolTurnsKey, PoolTurnsFollow>, never, Scope.Scope> {
   const { turns } = dependencies;
 
   return Effect.gen(function* () {
@@ -616,26 +620,6 @@ export function heldPoolTurns(
       kept: ephemeral(NOT_KEPT.POOL),
     });
 
-    const hold = (follow: PoolTurnsFollow) => {
-      const key = turnsKeyOf(follow);
-
-      return Effect.andThen(
-        Effect.acquireRelease(
-          Effect.sync(() => {
-            if (slice.held(key)) return;
-
-            if (follow.shows === undefined) MutableHashMap.remove(shown, key);
-            else MutableHashMap.set(shown, key, follow.shows);
-          }),
-          () =>
-            Effect.sync(() => {
-              if (!slice.held(key)) MutableHashMap.remove(shown, key);
-            }),
-        ),
-        slice.hold(key),
-      );
-    };
-
-    return { ...slice, hold, retry: (follow) => slice.retry(turnsKeyOf(follow)) };
+    return shownSlice(slice, shown, turnsKeyOf, (follow: PoolTurnsFollow) => follow.shows);
   });
 }

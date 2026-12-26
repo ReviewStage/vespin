@@ -9,9 +9,11 @@ import { type HeldKept, type HeldKeptStore, keptAsIs } from "./held-kept.js";
 import type { LogPage, LogWindow } from "./kept-log.js";
 import {
   keptPages,
+  oldestOf,
   reconciledBelow,
   rowsJoined,
   spanReadAgain,
+  standing,
   withPageRead,
 } from "./kept-older-pages.js";
 
@@ -107,18 +109,7 @@ function answerOf(next: SettledPageCursor | undefined): SettledRunEnd {
 }
 
 function ranked(one: SettledTask, other: SettledTask): number {
-  const moved = taskFinishedAt(one) - taskFinishedAt(other);
-
-  if (moved !== 0) return moved;
-
-  return one.id < other.id ? -1 : one.id > other.id ? 1 : 0;
-}
-
-function oldestOf(rows: readonly SettledTask[]): SettledTask | undefined {
-  return rows.reduce<SettledTask | undefined>(
-    (oldest, row) => (oldest === undefined || ranked(row, oldest) < 0 ? row : oldest),
-    undefined,
-  );
+  return standing(one, other, taskFinishedAt);
 }
 
 export function settledPagesKeep(
@@ -305,7 +296,7 @@ export function settledPagesKeep(
         return Effect.succeed({ taken: { tasks: [], agents: [] }, left: gone, short: false });
       }
 
-      const floor = window.before === undefined ? undefined : oldestOf(window.rows);
+      const floor = window.before === undefined ? undefined : oldestOf(window.rows, taskFinishedAt);
       const within = (task: SettledTask) => floor === undefined || ranked(task, floor) >= 0;
       const entered = rows.tasks.filter(within);
       const enteredIds = new Set(entered.map((task) => task.id));
