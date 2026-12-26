@@ -240,7 +240,6 @@ type ComposerProps = {
   readonly autoFocus?: boolean | undefined;
   readonly editable?: boolean | undefined;
   readonly focusAsk?: number | undefined;
-  readonly sendAsk?: number | undefined;
   readonly onDropPictures?: TakeDroppedPictures | undefined;
   readonly onLongPaste?: ((words: string) => boolean) | undefined;
   readonly tools?: ReactNode;
@@ -814,17 +813,6 @@ function useComposerParts(props: ComposerProps, oneLine = false): ComposerParts 
             return went;
           });
 
-  const asked = useRef(send);
-  useEffect(() => {
-    asked.current = send;
-  });
-  const { sendAsk } = props;
-  const heardAsk = useRef(sendAsk);
-  useEffect(() => {
-    if (sendAsk === heardAsk.current) return;
-    heardAsk.current = sendAsk;
-    asked.current?.();
-  }, [sendAsk]);
   const { onSave, onSteer } = props.saving ?? {};
 
   const pill = standsAsPill(props.look);
@@ -846,7 +834,7 @@ function useComposerParts(props: ComposerProps, oneLine = false): ComposerParts 
           minWidth: pill ? FIELD_LEAST_WIDTH : 0,
           minHeight: PRESS_SIZE,
           maxWidth: Number.POSITIVE_INFINITY,
-          alignment: inline ? "leading" : "topLeading",
+          alignment: "leading",
         }
       : {
           minWidth: pill ? FIELD_LEAST_WIDTH : 0,
@@ -920,11 +908,9 @@ const TOOL_SPACING = SPACE.S2;
 function CapsuleScroll({
   children,
   onWhole,
-  shadowRoom = 0,
 }: {
   readonly children: ReactNode;
   readonly onWhole: (width: number) => void;
-  readonly shadowRoom?: number | undefined;
 }) {
   return (
     <FadingScroll>
@@ -932,7 +918,7 @@ function CapsuleScroll({
         spacing={TOOL_SPACING}
         modifiers={[
           onGeometryChange(({ width }) => onWhole(width)),
-          padding({ trailing: SPACE.S2, vertical: shadowRoom }),
+          padding({ trailing: SPACE.S2 }),
         ]}
       >
         {children}

@@ -1,7 +1,6 @@
 import {
   Button,
   Circle,
-  DisclosureGroup,
   Group,
   HStack,
   Image,
@@ -21,7 +20,6 @@ import {
   accessibilityHidden,
   accessibilityIdentifier,
   accessibilityLabel,
-  accessibilityRemoveTraits,
   accessibilityValue,
   alignmentGuide,
   background,
@@ -514,7 +512,6 @@ export function rowPlacement(
     indent = 0,
     dot = true,
     column,
-    reach = 0,
     system = false,
     grouped = false,
     sidebarVertical,
@@ -526,7 +523,6 @@ export function rowPlacement(
     readonly indent?: number | undefined;
     readonly dot?: boolean | undefined;
     readonly column?: LeadColumn | undefined;
-    readonly reach?: number | undefined;
     readonly system?: boolean | undefined;
     readonly grouped?: boolean | undefined;
     readonly sidebarVertical?: number | undefined;
@@ -554,7 +550,7 @@ export function rowPlacement(
         ? [
             padding({
               leading: across,
-              trailing: across + reach,
+              trailing: across,
               vertical: verticalFill,
             }),
             background(
@@ -563,7 +559,7 @@ export function rowPlacement(
             ),
             padding({
               leading: -across,
-              trailing: -(across + reach),
+              trailing: -across,
               vertical: -verticalFill,
             }),
           ]
@@ -602,12 +598,10 @@ export function rowPlacement(
     }),
     ...(selected
       ? [
-          padding({ trailing: reach }),
           background(
             colors.SELECTED,
             SwiftModifiers.shapes.roundedRectangle({ cornerRadius: RADIUS.M }),
           ),
-          padding({ trailing: -reach }),
           listRowSeparator("hidden"),
         ]
       : []),
@@ -622,12 +616,10 @@ function rowDropFill(
   colors: BrandColors,
   inset: RowInset,
   {
-    reach = 0,
     system = false,
     grouped = false,
     sidebarVertical,
   }: {
-    readonly reach?: number | undefined;
     readonly system?: boolean | undefined;
     readonly grouped?: boolean | undefined;
     readonly sidebarVertical?: number | undefined;
@@ -641,7 +633,7 @@ function rowDropFill(
       color: colors.SELECTED,
       corner: RADIUS.L,
       leading: -across,
-      trailing: -(across + reach),
+      trailing: -across,
       vertical: -verticalFill,
     };
   }
@@ -652,7 +644,7 @@ function rowDropFill(
     color: colors.SELECTED,
     corner: RADIUS.M,
     leading: ROW_INSET.FILL,
-    trailing: ROW_INSET.FILL - reach,
+    trailing: ROW_INSET.FILL,
     vertical: 0,
   };
 }
@@ -781,8 +773,6 @@ export function RowFrame({
   const grouped = useContext(RowGroupedContext);
   const apart = useContext(RowApartContext);
   const sidebarPicked = useContext(RowSidebarPickedContext);
-  const disclosed = useContext(RowDisclosedContext);
-  const chevronRoom = useScaledSize(DISCLOSURE_CHEVRON_ROOM);
   const choosing = useContext(RowChoosingContext);
   const pickedRows = useContext(RowPickedContext);
   const voiceOver = useVoiceOver();
@@ -833,7 +823,6 @@ export function RowFrame({
 
   const pickedHere = pickedRows?.has(id) === true;
   const sidebarSelected = system && sidebarPicked === id;
-  const reach = disclosed ? inset.margin + chevronRoom : 0;
 
   const dropped = (drop: RowDrop) => {
     const others = { ...drop, texts: drop.texts.filter((each) => each !== link) };
@@ -866,7 +855,6 @@ export function RowFrame({
       dot,
       column,
       rule,
-      reach,
       system,
       grouped,
       sidebarVertical,
@@ -874,12 +862,7 @@ export function RowFrame({
     }),
     ...(onDrop === undefined || choosing
       ? []
-      : [
-          dropOnRow(
-            rowDropFill(colors, inset, { reach, system, grouped, sidebarVertical }),
-            dropped,
-          ),
-        ]),
+      : [dropOnRow(rowDropFill(colors, inset, { system, grouped, sidebarVertical }), dropped)]),
     ...(heard === undefined
       ? []
       : [
@@ -993,7 +976,6 @@ export function RowHead({
   unread,
   faded,
   fold,
-  mark,
   lead,
   beside,
   title,
@@ -1009,7 +991,6 @@ export function RowHead({
   readonly unread: boolean;
   readonly faded: boolean;
   readonly fold?: ReactNode;
-  readonly mark?: ReactNode;
   readonly lead: ReactNode;
   readonly beside?: ReactNode;
   readonly title: string;
@@ -1123,9 +1104,6 @@ export function RowHead({
   const led = (
     <HStack spacing={SPACE_OFF_GRID.S2_5} alignment="center">
       {fold}
-      {mark === undefined ? null : (
-        <HStack modifiers={[frame({ width: leadWidth })]}>{mark}</HStack>
-      )}
       {dot && railGrouped && unread ? (
         <Overlay alignment="leading">
           {leadSlot}
@@ -1664,53 +1642,6 @@ function TaskAgentsMark({ agents }: Pick<TaskRowProps, "agents">) {
   }
 }
 
-const RowDisclosedContext = createContext(false);
-
-const DISCLOSURE_CHEVRON_ROOM = SPACE.S2;
-
-export function RowDisclosure({
-  open,
-  onOpenChange,
-  label,
-  sidebarVertical,
-  children,
-}: {
-  readonly open: boolean;
-  readonly onOpenChange: (open: boolean) => void;
-  readonly label: ReactNode;
-  readonly sidebarVertical?: number | undefined;
-  readonly children: ReactNode;
-}) {
-  const colors = useColors();
-  const inset = useRowInset();
-  const system = useContext(RowSystemLookContext);
-
-  return (
-    <DisclosureGroup
-      isExpanded={open}
-      onIsExpandedChange={(next) => {
-        if (next !== open) buzz(BUZZ.SELECTION);
-        onOpenChange(next);
-      }}
-      modifiers={[
-        ...(system
-          ? rowPlacement(colors, inset, { system, sidebarVertical })
-          : [
-              listRowInsets({ leading: 0, trailing: inset.margin, top: 0, bottom: 0 }),
-              listRowBackground("clear"),
-              listRowSeparator("hidden"),
-            ]),
-        accessibilityRemoveTraits(["isHeader"]),
-      ]}
-    >
-      <DisclosureGroup.Label>
-        <RowDisclosedContext value={true}>{label}</RowDisclosedContext>
-      </DisclosureGroup.Label>
-      {children}
-    </DisclosureGroup>
-  );
-}
-
 const SUB_TASK_FOLD: FoldWords = { show: "Show sub-tasks", hide: "Hide sub-tasks" };
 
 const SUB_TASKS_OF = "Sub-tasks of";
@@ -1862,7 +1793,6 @@ export function TaskRow(props: TaskRowProps) {
   const colors = useColors();
   const inset = useRowInset();
   const grouped = useContext(RowGroupedContext);
-  const disclosed = useContext(RowDisclosedContext);
   const minute = useAgeWhile(props.at, useVoiceOver());
   const look = useContext(TaskRowLookContext);
   const lead = useScaledSize(grouped ? MARK_SIZE.ROW_RAIL : look.column.width);
@@ -1870,7 +1800,7 @@ export function TaskRow(props: TaskRowProps) {
   const folds = [...foldActions(fold, SUB_TASK_FOLD), ...foldActions(agentsFold, AGENTS_FOLD)];
 
   const subTasksCaret =
-    fold === undefined || disclosed ? undefined : (
+    fold === undefined ? undefined : (
       <FoldCaretButton
         open={fold.open}
         label={`${SUB_TASKS_OF} ${name}`}

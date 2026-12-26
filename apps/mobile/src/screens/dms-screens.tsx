@@ -691,7 +691,7 @@ function DmsStackScreen() {
       {standingCall === undefined ? null : (
         <Stack.Toolbar placement="bottom">
           <Stack.Toolbar.View>
-            <CallAccessory call={standingCall.card} inline={false} onOpen={standingCall.open} />
+            <CallAccessory call={standingCall.card} onOpen={standingCall.open} />
           </Stack.Toolbar.View>
         </Stack.Toolbar>
       )}
