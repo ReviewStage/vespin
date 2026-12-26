@@ -104,7 +104,7 @@ function pinProblems(pins: AgentPins): readonly string[] {
     }
   }
   differ(
-    "AGY_PIN.USAGE_READ_AT against AGY_PIN.VERSION: check `agy usage --json`'s shape (printmode.quotaJSON) against agy-usage.ts at the new pin, then move it",
+    "AGY_PIN.USAGE_READ_AT against AGY_PIN.VERSION: check `agy usage --json`'s shape (printmode.quotaJSON) against agy-usage-windows.ts at the new pin, then move it",
     pins.agyUsageReadAt,
     pins.pinnedAgy,
   );

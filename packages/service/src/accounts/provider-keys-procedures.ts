@@ -89,6 +89,7 @@ import {
   sendGeminiPlanLoginCode,
   startGeminiPlanLogin,
 } from "./gemini-plan-login.js";
+import { rereadGeminiUsage } from "./gemini-usage.js";
 import { refreshStalePlanUsage } from "./plan-usage-refresh.js";
 import { standingOf, usageOf } from "./plan-usage-setting.js";
 import { type KeyRejection, providerKeyRejected } from "./provider-key-rejected.js";
@@ -659,20 +660,26 @@ export function providerKeysProcedures(seams: ProviderKeysProcedureSeams) {
         const reader = yield* readerOf(db, input.workspaceId);
         const { workspaceId, ring } = reader;
 
-        const [codex, claude] = yield* hostedStoreOrUnavailable(
+        const [codex, claude, gemini] = yield* hostedStoreOrUnavailable(
           Effect.all([
             listProviderKeyRows(userId, workspaceId, PROVIDER_KEY_KIND.CHATGPT_OAUTH),
             listProviderKeyRows(userId, workspaceId, PROVIDER_KEY_KIND.CLAUDE_SETUP_TOKEN),
+            listProviderKeyRows(userId, workspaceId, PROVIDER_KEY_KIND.GEMINI_PLAN),
           ]),
         );
 
         const mine = (row: ProviderKeyRow) => row.id === input.subscriptionId;
         const codexPlan = codex.find(mine);
         const claudePlan = claude.find(mine);
+        const geminiPlan = gemini.find(mine);
 
         if (codexPlan !== undefined) yield* rereadPlanUsage(userId, ring, codexPlan);
 
         if (claudePlan !== undefined) yield* rereadClaudeUsage(userId, ring, claudePlan);
+
+        if (geminiPlan !== undefined && seams.agentBase !== undefined) {
+          yield* rereadGeminiUsage(userId, ring, geminiPlan, seams.agentBase);
+        }
 
         return yield* keysAnswer(reader);
       },
