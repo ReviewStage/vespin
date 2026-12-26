@@ -33,7 +33,7 @@ const ROW_SCHEMAS = new Map<string, Schema.Top>(
 );
 
 const RECORDED = {
-  "agent@1": "006ada035194",
+  "agent@2": "c6486e3cbfab",
   "commentThread@2": "2d7cdf7016ea",
   "inboxMessage@1": "56fe835b90a8",
   "inboxThread@1": "02c751d61aaf",

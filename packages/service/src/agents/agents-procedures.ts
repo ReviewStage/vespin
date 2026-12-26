@@ -58,7 +58,6 @@ import {
 import { AGENT_START_STATUS, type HostedContract, hostedOperations } from "@repo/features/contract";
 import { READ_MARK, unreadThroughOf } from "@repo/features/read-mark";
 import { PROPOSAL_SETUP_KEY } from "@repo/features/setup-proposal-wire";
-import { isChiefOfStaff } from "@repo/features/workspace-managers-model";
 import { WORKSPACE_ROLE } from "@repo/features/workspace-wire";
 import { failureKind } from "@repo/runtime/effect";
 import type { SandboxRegistry } from "@repo/sandbox";
@@ -667,10 +666,6 @@ const changeProcedure = (deps: AgentsProcedureDeps) =>
   handle(hostedOperations["agents.change"], function* ({ input, userId, db, request }) {
     const { agent } = yield* reachedAgentById(db, input.params.id);
     const { body } = input;
-
-    if ("title" in body && isChiefOfStaff(agent)) {
-      return yield* Effect.fail(HOSTED_REFUSAL.INVALID_REQUEST);
-    }
 
     if ("title" in body) {
       const changed = yield* hostedChange(changedAgent(db, agent, { title: body.title }));

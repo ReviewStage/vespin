@@ -21,7 +21,7 @@ import {
   settleAutomationRun,
 } from "@repo/database/models/automation-store";
 import { addCustomMcpServer } from "@repo/database/models/custom-mcp-server-store";
-import { registerDevice } from "@repo/database/models/device-store";
+import { registerDevice, saveCommandDeviceSettings } from "@repo/database/models/device-store";
 import { installSkill } from "@repo/database/models/installed-skill-store";
 import {
   readManagerChatThread,
@@ -109,6 +109,7 @@ import {
   SKILL_SETUP_KEY,
 } from "@repo/features/installed-skill-wire";
 import { INTEGRATION_PROVIDER } from "@repo/features/integration-wire";
+import { MACHINE_COMMAND_MODE } from "@repo/features/machine-command-wire";
 import { MANAGER_CHAT_AUTHOR, managerChatEditAnswerSchema } from "@repo/features/manager-chat-live";
 import { AGENT_DEFAULT_CHOICE } from "@repo/features/models-wire";
 import {
@@ -2378,6 +2379,27 @@ it.layer(getTestDB())("the developer's inbox", (it) => {
     }),
   );
 
+  it.effect("machine commands read each of the member's own machines at its mode now", () =>
+    Effect.gen(function* () {
+      const { owner, other, task, settings } = yield* managerOpened;
+      yield* joinWorkspace(task.workspaceId, other);
+      const id = randomUUID();
+      yield* registerDevice(owner, { id, name: "Laptop", ...DEVICE_LAYOUT });
+      yield* registerDevice(other, { id: randomUUID(), name: "Theirs", ...DEVICE_LAYOUT });
+
+      for (const commandMode of [MACHINE_COMMAND_MODE.ASK, MACHINE_COMMAND_MODE.ALWAYS]) {
+        yield* saveCommandDeviceSettings(yield* memberDb(owner), id, {
+          commandMode,
+          alwaysAllowedApps: [],
+        });
+
+        expect(
+          yield* settings({ action: "get", key: SETTINGS_SEARCH_ROW.MACHINE_COMMANDS }),
+        ).toMatchObject({ setting: { machines: [{ id, name: "Laptop", commandMode }] } });
+      }
+    }),
+  );
+
   it.effect("a hand-off card names the Settings place it opens and the Manager's workspace", () =>
     Effect.gen(function* () {
       const { owner, manager, db, settings } = yield* managerOpened;
@@ -3206,6 +3228,33 @@ it.layer(getTestDB())("the developer's inbox", (it) => {
             nobody: ["answered", "unreachable", "withheld"],
           });
         }
+
+        const seenWithNextQueued = (asker: readonly TestLineSender[]) =>
+          Effect.gen(function* () {
+            yield* seenIn(manager, asker);
+
+            const next = yield* openRunningTurn(
+              { userId: manager.userId, conversationId: manager.conversationId },
+              [theirs],
+            );
+
+            yield* db
+              .update(turns)
+              .set({ status: TURN_STATUS.QUEUED, startedAt: null })
+              .where(eq(turns.id, next));
+
+            return (yield* settings(manager, { action: "get", key })).status;
+          });
+
+        expect([
+          yield* seenWithNextQueued([own]),
+          yield* seenWithNextQueued([]),
+          yield* seenWithNextQueued([theirs]),
+        ]).toEqual([
+          ACTION_RESULT_STATUS.REJECTED,
+          ACTION_RESULT_STATUS.REJECTED,
+          ACTION_RESULT_STATUS.ACCEPTED,
+        ]);
 
         yield* takeChatLine(manager, { member: other, chatId: "a1a1a1a1", turnId: null });
 

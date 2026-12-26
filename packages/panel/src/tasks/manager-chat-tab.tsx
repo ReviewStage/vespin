@@ -75,12 +75,11 @@ import { FAILURE_CONDITION, FAILURE_SURFACE } from "@repo/features/shown-failure
 import { SURFACE_KIND } from "@repo/features/surface-open";
 import { dayText, sameDay } from "@repo/features/time-format";
 import { TIME_LOOK } from "@repo/features/time-look";
-import { isChiefOfStaff } from "@repo/features/workspace-managers-model";
 import { writeViaOf } from "@repo/features/write-via";
 import { ACT_KIND } from "@repo/host/acts";
 import type { ManagerChatGap } from "@repo/host/app-state";
 import { HELD_STANDING, heldValue } from "@repo/host/held-read";
-import { EmptyState, STATUS_TONE } from "@repo/ui";
+import { EmptyState, Spinner, STATUS_TONE } from "@repo/ui";
 import {
   CONVERSATION_ALIGN,
   Conversation,
@@ -121,7 +120,7 @@ import { usePhoneRoom } from "../stage-room.js";
 import { useSteadyDoor } from "../steady-door.js";
 import { Time } from "../time.js";
 import { useToast } from "../toast.js";
-import { useAppStateSlice } from "../use-app-state.js";
+import { selectMessageSlice, useAppStateSlice } from "../use-app-state.js";
 import { type FindRow, useVirtualFind } from "../virtual-find.js";
 import {
   ApprovalsProvider,
@@ -1950,10 +1949,7 @@ function ManagerChatTabBody({
     );
 
   const drawRow = (row: ChatRow): ReactNode => {
-    if (row.kind === CHAT_ROW.INTRO)
-      return (
-        <ManagerChatIntro name={name} replayMasked={!isChiefOfStaff(agent)} face={agent.face} />
-      );
+    if (row.kind === CHAT_ROW.INTRO) return <ManagerChatIntro name={name} face={agent.face} />;
 
     if (row.kind === CHAT_ROW.DAY) return <ChatDayRule at={row.at} />;
 
@@ -2099,6 +2095,7 @@ interface ThreadNewLooking {
   readonly root: string;
   readonly readerId: string | undefined;
   readonly shown: boolean;
+  readonly settled: boolean;
   readonly rootLine: ManagerChatLine | undefined;
   readonly replies: readonly ManagerChatLine[];
   readonly opened: ThreadOpening | undefined;
@@ -2115,6 +2112,7 @@ function useThreadNewLine({
   root,
   readerId,
   shown,
+  settled,
   rootLine,
   replies,
   opened,
@@ -2151,7 +2149,7 @@ function useThreadNewLine({
 
   const line = stay.holds.line(
     root,
-    shown && rootLine !== undefined && mark !== undefined,
+    shown && settled && rootLine !== undefined && mark !== undefined,
     mark === undefined ? null : paneNewLineOf([lines, delivered], mark),
     wroteThroughOf([...lines, ...delivered]),
   );
@@ -2266,13 +2264,20 @@ function ManagerThreadTabBody({
       next === undefined ? undefined : { agentId: agent.id, root, before: next },
     ) === OLDER_READ.FAILED;
 
-  const reached = thread !== undefined;
+  const selectSlice = useMemo(
+    () => selectMessageSlice({ agentId: agent.id, root }),
+    [agent.id, root],
+  );
+
+  const syncing = useAppStateSlice(selectSlice)?.backfilling === true && fromDevice;
+  const confirmed = thread !== undefined && !syncing;
+  const holdsReplies = thread !== undefined && thread.messages.length > 0;
 
   const chatHoldsThread =
     (view.threads.get(root)?.length ?? 0) > 0 || rootLine?.message.thread?.count === 0;
 
   const ready =
-    reached || (threadFailure !== undefined && rootLine !== undefined && chatHoldsThread);
+    confirmed || (threadFailure !== undefined && rootLine !== undefined && chatHoldsThread);
 
   const gone = chat !== undefined && ready && rootLine === undefined;
   useEffect(() => {
@@ -2318,7 +2323,8 @@ function ManagerThreadTabBody({
     agentId: agent.id,
     root,
     readerId: control.me,
-    shown: shown && ready,
+    shown,
+    settled: ready,
     rootLine,
     replies: replies ?? NO_LINES,
     opened,
@@ -2432,7 +2438,14 @@ function ManagerThreadTabBody({
     );
   };
 
-  const logDrawn = ready && rootLine !== undefined;
+  const logDrawn = rootLine !== undefined && (ready || threadFailure === undefined);
+
+  const repliesLoading =
+    !ready &&
+    !holdsReplies &&
+    threadFailure === undefined &&
+    (rootLine?.message.thread?.count ?? 0) > 0;
+
   const askScope = logDrawn ? list : NO_SCOPE;
 
   const log =
@@ -2450,12 +2463,12 @@ function ManagerThreadTabBody({
         onRetry={threadFailure.retry}
         centered
       />
-    ) : !ready || (chat === undefined && rootLine === undefined) ? (
-      <ManagerThreadSkeleton />
-    ) : rootLine === undefined ? (
+    ) : gone ? (
       <EmptyState icon={<EntityGlyph kind={ENTITY_KIND.INBOX_ITEM} />}>
         {THREAD_GONE_WORDS}
       </EmptyState>
+    ) : rootLine === undefined ? (
+      <ManagerThreadSkeleton />
     ) : (
       <Conversation list={list} place={place}>
         <ConversationContent className="manager-thread-log">
@@ -2473,6 +2486,11 @@ function ManagerThreadTabBody({
               return row === undefined ? null : drawRow(row);
             }}
           </ConversationRows>
+          {repliesLoading ? (
+            <div className="flex justify-center py-ui-8">
+              <Spinner label={THREAD_WORDS.READING} />
+            </div>
+          ) : null}
           <div ref={setAskAt} className="manager-thread-ask" />
         </ConversationContent>
         <ConversationScrollButton />

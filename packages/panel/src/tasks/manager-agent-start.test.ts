@@ -5,7 +5,6 @@ import { type ManagerAgentAsk, managerAgentStart } from "./manager-agent-start.j
 const ASK: ManagerAgentAsk = {
   workspaceId: "workspace-1",
   managerAgentId: "manager-release",
-  repository: "acme/web",
   agent: { prompt: "Write the weekly digest email", runsOn: { machine: AGENT_MACHINE.VERCEL } },
 };
 

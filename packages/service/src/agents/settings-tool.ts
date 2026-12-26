@@ -1,5 +1,6 @@
 import { memberDb } from "@repo/database/core/scoped-db";
 import type { Agent } from "@repo/database/models/agent-store";
+import { commandMachinesOf } from "@repo/database/models/machine-command-store";
 import { AGENT_TOOL } from "@repo/features/agent-tools";
 import { AGENT_KIND } from "@repo/features/agent-wire";
 import {
@@ -123,7 +124,10 @@ export const SETTINGS_TOOL = {
     "changes until they press Change; click-elsewhere posts a card that opens the sign-in or " +
     "the field, since a secret never passes through you (an integration's key is its " +
     "provider, such as gmail); never, or a setting their role cannot change, answers " +
-    "can't-here with where it lives. A card's answer reaches you as a message. Offer a " +
+    "can't-here with where it lives. The member can change a setting themselves at any time, so " +
+    "get it again right before you ask them to change it: " +
+    `get on ${SETTINGS_SEARCH_ROW.MACHINE_COMMANDS} answers each of their machines with its ` +
+    "commandMode now (never, ask, or always). A card's answer reaches you as a message. Offer a " +
     "setting only when they ask for it, or right after a call failed for lack of it. Offer a " +
     "Connect card only when the missing integration blocks what they asked for, or they ask " +
     "to connect it, and at most one a turn unless they asked for several; name access that " +
@@ -469,6 +473,12 @@ const runPlanUsage = /* @__PURE__ */ Effect.fnUntraced(function* (
   };
 });
 
+function commandModesOf(userId: string) {
+  return Effect.map(hostedStoreOrUnavailable(commandMachinesOf([userId])), (machines) =>
+    machines.map(({ id, name, commandMode }) => ({ id, name, commandMode })),
+  );
+}
+
 const runGet = /* @__PURE__ */ Effect.fnUntraced(function* (
   reach: SettingReach,
   setting: TieredSetting,
@@ -476,12 +486,18 @@ const runGet = /* @__PURE__ */ Effect.fnUntraced(function* (
   const value = yield* settingRead(reach, setting);
   const choices = yield* settingChoices(reach, setting);
 
+  const machines =
+    setting.key === SETTINGS_SEARCH_ROW.MACHINE_COMMANDS
+      ? yield* commandModesOf(reach.db.userId)
+      : undefined;
+
   return {
     status: ACTION_RESULT_STATUS.ACCEPTED,
     setting: {
       ...settingRow(setting),
       ...(value === undefined ? undefined : { value }),
       ...(choices === undefined ? undefined : { options: choices }),
+      ...(machines === undefined ? undefined : { machines }),
     },
   };
 });

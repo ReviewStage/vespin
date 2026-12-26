@@ -6,6 +6,7 @@ import {
   type SchemaPath,
   type SchemaRead,
   type SchemaRefusal,
+  TURN_UNFINISHED,
   unparsedWire,
   type WireBoundaryInput,
   WireValueSchema,
@@ -887,6 +888,38 @@ export function turnSendersOf(
     findTurnSenders({ userId, conversationId, turnId }),
     (rows) => new Set(rows.map((row) => row.sender)),
   );
+}
+
+const findOpenTurns = SqlSchema.findAll({
+  Request: Schema.Struct({ userId: Schema.String, conversationId: Schema.String }),
+  Result: Schema.Struct({ id: Schema.String }),
+  execute: ({ userId, conversationId }) =>
+    Database.use((db) => {
+      const own = and(eq(turns.userId, userId), eq(turns.conversationId, conversationId));
+
+      const newestStarted = db
+        .select({ id: turns.id })
+        .from(turns)
+        .where(and(own, isNotNull(turns.startedAt)))
+        .orderBy(desc(turns.startedAt), desc(turns.queuedAt))
+        .limit(1);
+
+      return db
+        .select({ id: turns.id })
+        .from(turns)
+        .where(
+          and(
+            own,
+            or(inArray(turns.status, [...TURN_UNFINISHED]), inArray(turns.id, newestStarted)),
+          ),
+        );
+    }),
+});
+
+export function openTurnIdsOf(
+  target: ConversationTarget,
+): Effect.Effect<readonly string[], StoreFailure, DatabaseServices> {
+  return Effect.map(findOpenTurns(target), (rows) => rows.map((row) => row.id));
 }
 
 export function turnPeopleOf(

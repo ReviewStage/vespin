@@ -374,7 +374,6 @@ export function useManagerThreadLooks(
 
 export interface ManagerAsk {
   readonly name: string;
-  readonly repositories: readonly string[];
   readonly runsOn: string;
   readonly choice: ModelChoice;
   readonly face?: ManagerFace | undefined;
@@ -396,9 +395,7 @@ function sameAsk(one: ManagerAsk, other: ManagerAsk): boolean {
     sameManagerFace(one.face, other.face) &&
     one.instructions === other.instructions &&
     one.proposal === other.proposal &&
-    Equal.equals(one.privateTo, other.privateTo) &&
-    one.repositories.length === other.repositories.length &&
-    one.repositories.every((repository, at) => repository === other.repositories[at])
+    Equal.equals(one.privateTo, other.privateTo)
   );
 }
 
@@ -428,7 +425,6 @@ export function useCreateManager(
       idempotencyKey: key,
       workspaceId,
       name: ask.name,
-      repositories: [...ask.repositories],
       runsOn: runsOnOf(ask.runsOn),
       model: ask.choice.model,
       effort: ask.choice.effort,

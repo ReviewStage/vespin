@@ -21,7 +21,6 @@ export type ManagerSettingsSubject = AgentSummary & {
 export type ManagerSettingsDoors = AgentsControl;
 
 export interface ManagerSettingsActs {
-  readonly renamable: boolean;
   readonly archive: MenuAction | undefined;
   readonly archiving: boolean;
   readonly deletion: MenuAction | undefined;

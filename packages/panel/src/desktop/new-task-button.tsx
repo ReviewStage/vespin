@@ -50,10 +50,6 @@ export function NewTaskInButton({
 }
 
 export function quickAddInto(head: TasksGroupHead): QuickAddInto | undefined {
-  if (head.kind === TASKS_GROUP.REPOSITORY) {
-    return head.repository === null ? undefined : { repository: head.repository };
-  }
-
   if (head.kind === TASKS_GROUP.MANAGER) return undefined;
 
   const standing = groupStanding(head);

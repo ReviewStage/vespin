@@ -301,6 +301,7 @@ export function agentsStatement(
         brief: AGENT_BRIEF_OF_ROW,
         repository: AGENT_HOME_REPOSITORY,
         repositories: REPOSITORIES_OF_AGENT,
+        cwd: agentTable.cwd,
         sandboxVcpus: SANDBOX_VCPUS_OF_AGENT,
         starterId: agentTable.userId,
         starterName: outerJoined(starter.name),
