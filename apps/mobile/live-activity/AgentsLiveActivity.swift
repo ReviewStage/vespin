@@ -372,7 +372,7 @@ enum LiveMetric {
   static let lockVertical: CGFloat = 16
   static let islandSide: CGFloat = 10
   static let islandTop: CGFloat = 6
-  static let compactMarkFont: CGFloat = 21.5
+  static let compactMarkFont: CGFloat = 25.3
   static let rows = 3
 }
 
