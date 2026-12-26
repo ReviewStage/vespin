@@ -1,5 +1,4 @@
 import { AGENT_CALL_FAILURE, type AgentTranscriptOlderAnswer } from "@repo/features/agent-view";
-import type { FailureFacts } from "@repo/features/failure-facts";
 import { type LIVE_READ, LIVE_SIGNED_OUT } from "@repo/features/live-wire";
 import {
   MANAGER_THREADS_PAGE,
@@ -16,13 +15,9 @@ import { NO_KEYS_HELD } from "./app-state.js";
 import { type FetchedKind, fetchedKind } from "./fetch-beside.js";
 import { type HeldKeeping, type HeldKeptStore, keptHeld } from "./held-kept.js";
 import { type HeldAnswers, type HeldRows, type HeldSlice, heldSlice } from "./live-collection.js";
-import type { LiveFailure, SealedRead } from "./live-follow.js";
-import { pushedFailure, pushLive } from "./live-push.js";
-
-interface ThreadsUnanswered {
-  readonly failure: string;
-  readonly cause?: FailureFacts;
-}
+import type { SealedRead } from "./live-follow.js";
+import { olderRefused, pushLive, sealedOrGone } from "./live-push.js";
+import type { LiveReadUnanswered } from "./live-read-follow.js";
 
 type ThreadsPart = keyof typeof MANAGER_THREADS_READ.parts;
 
@@ -32,7 +27,7 @@ export interface ManagerThreadsFollowDependencies {
     poll: boolean,
     after?: string,
     before?: number,
-  ) => Effect.Effect<SealedRead<ThreadsPart> | ThreadsUnanswered>;
+  ) => Effect.Effect<SealedRead<ThreadsPart> | LiveReadUnanswered>;
   readonly accountId: () => string | undefined;
   readonly gate: () => boolean;
   readonly now: () => number;
@@ -78,13 +73,6 @@ type ThreadView = ManagerThreadsPageView["threads"][number];
 const decodePage = Schema.decodeUnknownOption(MANAGER_THREADS_READ.rows);
 
 const CARRY_WAIT = Duration.seconds(30);
-
-function sealedOrGone(
-  sealed: SealedRead<ThreadsPart> | ThreadsUnanswered,
-  stands: boolean,
-): SealedRead<ThreadsPart> | LiveFailure {
-  return "failure" in sealed ? pushedFailure(sealed, stands) : sealed;
-}
 
 const KEPT_OLDER_CHARACTERS = 256 * 1024;
 
@@ -517,14 +505,7 @@ export function heldManagerThreads(
         const asked = slice.rowsOf(userId);
         const sealed = yield* dependencies.seal(userId, true, undefined, before);
 
-        if ("failure" in sealed) {
-          return {
-            failure:
-              sealed.failure === AGENT_CALL_FAILURE.NOT_FOUND
-                ? AGENT_CALL_FAILURE.NOT_FOUND
-                : AGENT_CALL_FAILURE.UNANSWERED,
-          };
-        }
+        if ("failure" in sealed) return olderRefused(sealed.failure);
 
         const page = pageAnswered(sealed);
 

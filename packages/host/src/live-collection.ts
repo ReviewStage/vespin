@@ -134,6 +134,29 @@ export function answeredCollection<Row extends object, Key extends string>(optio
   });
 }
 
+export interface Standings<Value> {
+  readonly get: (key: string) => Value | undefined;
+  readonly stand: (key: string) => (value: Value) => Effect.Effect<void, never, Scope.Scope>;
+}
+
+export function standings<Value>(): Standings<Value> {
+  const held = new Map<string, Value>();
+
+  return {
+    get: (key) => held.get(key),
+    stand: (key) => (value) =>
+      Effect.acquireRelease(
+        Effect.sync(() => {
+          held.set(key, value);
+        }),
+        () =>
+          Effect.sync(() => {
+            if (held.get(key) === value) held.delete(key);
+          }),
+      ),
+  };
+}
+
 export interface CarriedWaits<Row> {
   readonly answered: Effect.Effect<void>;
   readonly carried: (until: (rows: readonly Row[]) => boolean) => Effect.Effect<void>;

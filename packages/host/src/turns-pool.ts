@@ -335,24 +335,15 @@ function keptHeadOf(
   collection: RowCollection<TranscriptHeadRow, string>,
   agentId: string,
 ): Effect.Effect<TranscriptHead | undefined> {
-  return Effect.scoped(
-    Effect.gen(function* () {
-      const query = yield* Effect.acquireRelease(
-        Effect.sync(() =>
-          createLiveQueryCollection({
-            query: (q) => q.from({ head: collection }).where(({ head }) => eq(head.id, agentId)),
-            startSync: true,
-            gcTime: 0,
-          }),
-        ),
-        (made) => Effect.promise(() => made.cleanup()),
-      );
-
-      yield* Effect.promise(() => query.preload());
-      const [row] = query.toArray;
-
-      return row === undefined ? undefined : rowOf<TranscriptHeadRow, object>(row).head;
-    }),
+  return Effect.map(
+    preloadedRows(() =>
+      createLiveQueryCollection({
+        query: (q) => q.from({ head: collection }).where(({ head }) => eq(head.id, agentId)),
+        startSync: true,
+        gcTime: 0,
+      }),
+    ),
+    ([row]) => (row === undefined ? undefined : rowOf<TranscriptHeadRow, object>(row).head),
   );
 }
 
@@ -368,26 +359,18 @@ function heldOf(
   collection: RowCollection<PooledTurn, string>,
   of: TurnsOf | undefined,
 ): Effect.Effect<readonly PooledTurn[]> {
-  return Effect.scoped(
-    Effect.gen(function* () {
-      const query = yield* Effect.acquireRelease(
-        Effect.sync(() =>
-          createLiveQueryCollection({
-            query: (q) =>
-              of === undefined
-                ? q.from({ turn: collection })
-                : q.from({ turn: collection }).where(({ turn }) => chosen(turn, of)),
-            startSync: true,
-            gcTime: 0,
-          }),
-        ),
-        (made) => Effect.promise(() => made.cleanup()),
-      );
-
-      yield* Effect.promise(() => query.preload());
-
-      return query.toArray.map((row) => rowOf<PooledTurn, object>(row));
-    }),
+  return Effect.map(
+    preloadedRows(() =>
+      createLiveQueryCollection({
+        query: (q) =>
+          of === undefined
+            ? q.from({ turn: collection })
+            : q.from({ turn: collection }).where(({ turn }) => chosen(turn, of)),
+        startSync: true,
+        gcTime: 0,
+      }),
+    ),
+    (rows) => rows.map((row) => rowOf<PooledTurn, object>(row)),
   );
 }
 

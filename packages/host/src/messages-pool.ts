@@ -24,6 +24,7 @@ import {
 } from "@repo/sync";
 import { and, createLiveQueryCollection, eq, inArray, type Ref } from "@tanstack/db";
 import {
+  Array as Arr,
   Data,
   Deferred,
   Effect,
@@ -431,13 +432,11 @@ export function messagesParams(key: ThreadKey) {
 
 const WHOLE_WINDOW = MESSAGES_PAGE + 1;
 
-function floorOf(key: ThreadKey, answered: readonly PooledMessage[]): number {
-  const window = WHOLE_WINDOW;
-
-  if (answered.length < window) return Number.NEGATIVE_INFINITY;
+function floorOf(answered: readonly PooledMessage[]): number {
+  if (answered.length < WHOLE_WINDOW) return Number.NEGATIVE_INFINITY;
   const newest = answered.map((message) => message.seq).toSorted((one, other) => other - one);
 
-  return newest[window - 1] ?? Number.NEGATIVE_INFINITY;
+  return newest[WHOLE_WINDOW - 1] ?? Number.NEGATIVE_INFINITY;
 }
 
 function filesInOrder(files: readonly MessageFile[]): readonly MessageFile[] {
@@ -605,10 +604,7 @@ function lowestOf(seqs: readonly (number | undefined)[]): number | undefined {
 }
 
 function lowestSeq(rows: readonly MessageRow[]): number | undefined {
-  return rows.reduce<number | undefined>(
-    (lowest, row) => (lowest === undefined || row.seq < lowest ? row.seq : lowest),
-    undefined,
-  );
+  return lowestOf(rows.map((row) => row.seq));
 }
 
 function wholeGaps(
@@ -669,7 +665,7 @@ function wholeLanding(
   return Effect.map(
     readOnce(() => homeQuery(stood.collection, key)),
     (held) => {
-      const floor = floorOf(key, answered);
+      const floor = floorOf(answered);
       const carried = new Set(answered.map((message) => message.id));
 
       const homed = held.filter((message) => inThread(key, message));
@@ -729,7 +725,7 @@ function pageLanding(
   return Effect.map(
     readOnce(() => homeQuery(stood.collection, key)),
     (held) => {
-      const floor = floorOf(key, answered);
+      const floor = floorOf(answered);
       const carried = new Set(answered.map((message) => message.id));
 
       const gone = held.filter(
@@ -827,16 +823,14 @@ export function pooled(message: MessageRow, files: readonly MessageFile[]): Pool
   };
 }
 
-function pooledOf(rows: MessagesRows): readonly PooledMessage[] {
+function pooledOf(rows: Pick<MessagesRows, "messages" | "files">): readonly PooledMessage[] {
   const filesOf = filesByMessage(rows.files);
 
   return rows.messages.map((message) => pooled(message, filesOf.get(message.id) ?? []));
 }
 
 function askedOf(rows: MessagesRows): readonly PooledMessage[] {
-  const filesOf = filesByMessage(rows.files);
-
-  return (rows.asks ?? []).map((message) => pooled(message, filesOf.get(message.id) ?? []));
+  return pooledOf({ messages: rows.asks ?? [], files: rows.files });
 }
 
 function itemsQuery(collection: RowCollection<PooledMessage, string>, itemIds: readonly string[]) {
@@ -1513,7 +1507,7 @@ function rowsByRoot(
   const byRoot = new Map<string, PooledMessage[]>();
 
   for (const message of held) {
-    const root = message.threadRoot ?? message.chatId;
+    const root = threadOfRow(message);
 
     if (root === null || !roots.has(root)) continue;
     const rows = byRoot.get(root) ?? [];
@@ -1603,16 +1597,6 @@ export function threadsWanted(
   return { ids, whole: wholeRoots };
 }
 
-function partsOf<Item>(items: ReadonlySet<Item>, size: number): readonly (readonly Item[])[] {
-  const listed = [...items];
-
-  const sized = Math.max(1, size);
-
-  return Array.from({ length: Math.ceil(listed.length / sized) }, (_, at) =>
-    listed.slice(at * sized, (at + 1) * sized),
-  );
-}
-
 function partQuery(
   collection: RowCollection<PooledMessage, string>,
   part: ThreadsPart,
@@ -1669,14 +1653,14 @@ export function threadMessagesQuery(
   const painting = start === QUERY_START.PAINT;
 
   const idParts = (ids: ReadonlySet<string>): readonly ThreadsPart[] =>
-    partsOf(ids, painting ? ids.size : PART_IDS).map((values) => ({
+    Arr.chunksOf(ids, painting ? ids.size : PART_IDS).map((values) => ({
       field: THREADS_PART.IDS,
       values,
     }));
 
   const parts: ThreadsPart[] = [
     ...idParts(wanted.ids),
-    ...partsOf(wanted.whole, painting ? wanted.whole.size : PART_WHOLE).map((values) => ({
+    ...Arr.chunksOf(wanted.whole, painting ? wanted.whole.size : PART_WHOLE).map((values) => ({
       field: THREADS_PART.WHOLE,
       values,
     })),

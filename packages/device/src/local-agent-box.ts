@@ -1,6 +1,6 @@
 import type { LocalAgentCommand } from "@repo/host/seams";
 
-function parentOf(file: string): string {
+export function parentOf(file: string): string {
   return file.slice(0, Math.max(file.lastIndexOf("/"), 1));
 }
 

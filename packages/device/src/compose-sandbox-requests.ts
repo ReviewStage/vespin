@@ -251,33 +251,7 @@ type RequestOf<Kind extends SandboxRequest["kind"]> = Extract<
   { readonly kind: Kind }
 >;
 
-type VmRequest = RequestOf<
-  | typeof SANDBOX_REQUEST_KIND.CREATE
-  | typeof SANDBOX_REQUEST_KIND.START
-  | typeof SANDBOX_REQUEST_KIND.STOP
-  | typeof SANDBOX_REQUEST_KIND.PAUSE
-  | typeof SANDBOX_REQUEST_KIND.RESUME
-  | typeof SANDBOX_REQUEST_KIND.GET
-  | typeof SANDBOX_REQUEST_KIND.DELETE
-  | typeof SANDBOX_REQUEST_KIND.PUBLISH_SEED
-  | typeof SANDBOX_REQUEST_KIND.DELETE_SEED
->;
-
-type VmArgs<K extends VmRequest["kind"]> = Extract<VmRequest, { readonly kind: K }>["args"];
-
-type CommandRequest = RequestOf<
-  | typeof SANDBOX_REQUEST_KIND.RUN
-  | typeof SANDBOX_REQUEST_KIND.START_COMMAND
-  | typeof SANDBOX_REQUEST_KIND.WRITE_STDIN
-  | typeof SANDBOX_REQUEST_KIND.COMMAND_EXIT
-  | typeof SANDBOX_REQUEST_KIND.STDERR_TAIL
-  | typeof SANDBOX_REQUEST_KIND.KILL
-  | typeof SANDBOX_REQUEST_KIND.WRITE_FILES
->;
-
-type AnsweredRequest = VmRequest | CommandRequest;
-
-const VM_KIND_LIST: readonly VmRequest["kind"][] = [
+const VM_KIND_LIST = [
   SANDBOX_REQUEST_KIND.CREATE,
   SANDBOX_REQUEST_KIND.START,
   SANDBOX_REQUEST_KIND.STOP,
@@ -287,9 +261,13 @@ const VM_KIND_LIST: readonly VmRequest["kind"][] = [
   SANDBOX_REQUEST_KIND.DELETE,
   SANDBOX_REQUEST_KIND.PUBLISH_SEED,
   SANDBOX_REQUEST_KIND.DELETE_SEED,
-];
+] as const satisfies readonly SandboxRequest["kind"][];
 
-const COMMAND_KIND_LIST: readonly CommandRequest["kind"][] = [
+type VmRequest = RequestOf<(typeof VM_KIND_LIST)[number]>;
+
+type VmArgs<K extends VmRequest["kind"]> = Extract<VmRequest, { readonly kind: K }>["args"];
+
+const COMMAND_KIND_LIST = [
   SANDBOX_REQUEST_KIND.RUN,
   SANDBOX_REQUEST_KIND.START_COMMAND,
   SANDBOX_REQUEST_KIND.WRITE_STDIN,
@@ -297,13 +275,15 @@ const COMMAND_KIND_LIST: readonly CommandRequest["kind"][] = [
   SANDBOX_REQUEST_KIND.STDERR_TAIL,
   SANDBOX_REQUEST_KIND.KILL,
   SANDBOX_REQUEST_KIND.WRITE_FILES,
-];
+] as const satisfies readonly SandboxRequest["kind"][];
+
+type CommandRequest = RequestOf<(typeof COMMAND_KIND_LIST)[number]>;
+
+type AnsweredRequest = VmRequest | CommandRequest;
 
 const VM_KINDS: ReadonlySet<string> = new Set(VM_KIND_LIST);
 
 const ANSWERED_KINDS: ReadonlySet<string> = new Set([...VM_KIND_LIST, ...COMMAND_KIND_LIST]);
-
-const LANED_KINDS: ReadonlySet<string> = new Set(VM_KIND_LIST);
 
 interface Reason {
   readonly code: SandboxFailureCode;
@@ -1112,24 +1092,14 @@ const vmAnswers = (
       }),
     );
 
-  const paused = (name: string) =>
+  const halted = (
+    name: string,
+    kind: typeof SANDBOX_REQUEST_KIND.PAUSE | typeof SANDBOX_REQUEST_KIND.STOP,
+  ) =>
     standing(name).pipe(
       Effect.flatMap((machine) => (isRunning(machine) ? stoppedNow(name) : Effect.void)),
       Effect.andThen(following.forgotten(name)),
-      Effect.as<SandboxOutcome>({
-        outcome: SANDBOX_OUTCOME.DONE,
-        answer: { kind: SANDBOX_REQUEST_KIND.PAUSE },
-      }),
-    );
-
-  const stopped = (name: string) =>
-    standing(name).pipe(
-      Effect.flatMap((machine) => (isRunning(machine) ? stoppedNow(name) : Effect.void)),
-      Effect.andThen(following.forgotten(name)),
-      Effect.as<SandboxOutcome>({
-        outcome: SANDBOX_OUTCOME.DONE,
-        answer: { kind: SANDBOX_REQUEST_KIND.STOP },
-      }),
+      Effect.as<SandboxOutcome>({ outcome: SANDBOX_OUTCOME.DONE, answer: { kind } }),
     );
 
   const stateOf = (machine: SmolvmMachine | undefined): SandboxOutcome => ({
@@ -1259,8 +1229,10 @@ const vmAnswers = (
         [SANDBOX_REQUEST_KIND.CREATE]: ({ args }) => created(name, args),
         [SANDBOX_REQUEST_KIND.START]: () => Effect.map(started(name), settledNow),
         [SANDBOX_REQUEST_KIND.RESUME]: () => Effect.map(resumed(name), settledNow),
-        [SANDBOX_REQUEST_KIND.PAUSE]: () => Effect.map(paused(name), settledNow),
-        [SANDBOX_REQUEST_KIND.STOP]: () => Effect.map(stopped(name), settledNow),
+        [SANDBOX_REQUEST_KIND.PAUSE]: () =>
+          Effect.map(halted(name, SANDBOX_REQUEST_KIND.PAUSE), settledNow),
+        [SANDBOX_REQUEST_KIND.STOP]: () =>
+          Effect.map(halted(name, SANDBOX_REQUEST_KIND.STOP), settledNow),
         [SANDBOX_REQUEST_KIND.GET]: () =>
           Effect.map(readPutAwayIfUnruled(name), (machine) => settledNow(stateOf(machine))),
         [SANDBOX_REQUEST_KIND.DELETE]: () => Effect.map(deleted(name), settledNow),
@@ -1439,7 +1411,7 @@ export function composeSandboxRequests(
 
           const lane = lanes.get(request.sandboxName);
 
-          if (!LANED_KINDS.has(request.kind) && !reserved.has(request.sandboxName)) {
+          if (!VM_KINDS.has(request.kind) && !reserved.has(request.sandboxName)) {
             return Effect.asVoid(FiberSet.run(answering, answered(request)));
           }
 

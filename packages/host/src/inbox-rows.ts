@@ -22,7 +22,12 @@ import {
   type InboxItemsOf,
   inboxHoldingsWithOlder,
 } from "./app-state-reads.js";
-import { INBOX_THREAD, type PlacedInboxRow, threadRowOf } from "./inbox-collections.js";
+import {
+  INBOX_THREAD,
+  itemsByHolder,
+  type PlacedInboxRow,
+  threadRowOf,
+} from "./inbox-collections.js";
 import { INBOX_MESSAGE, type ThreadMessage } from "./inbox-messages.js";
 import type { HeardWords } from "./kept-words.js";
 
@@ -166,29 +171,13 @@ export function inboxItemOfPlaced(placed: PlacedInboxRow): InboxItem {
   return item;
 }
 
-function inOrder(
-  lists: ReadonlyMap<string, readonly InboxItem[]>,
-): Readonly<Record<string, readonly InboxItem[]>> {
-  return Object.fromEntries([...lists].map(([holder, items]) => [holder, inboxInOrder(items)]));
-}
-
 const groupedRows = new WeakMap<readonly PlacedInboxRow[], AppInboxItems>();
 
 export function inboxItemsOfRows(rows: readonly PlacedInboxRow[]): AppInboxItems {
   const kept = groupedRows.get(rows);
 
   if (kept !== undefined) return kept;
-  const tasks = new Map<string, InboxItem[]>();
-  const agents = new Map<string, InboxItem[]>();
-
-  for (const row of rows) {
-    const [lists, holder] = row.taskId === null ? [agents, row.agentId] : [tasks, row.taskId];
-    const list = lists.get(holder) ?? [];
-    list.push(inboxItemOfPlaced(row));
-    lists.set(holder, list);
-  }
-
-  const grouped = { [INBOX_SCOPE_KIND.TASK]: inOrder(tasks), agents: inOrder(agents) };
+  const grouped = itemsByHolder(rows, inboxItemOfPlaced);
   groupedRows.set(rows, grouped);
 
   return grouped;

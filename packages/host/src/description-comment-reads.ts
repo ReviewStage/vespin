@@ -260,39 +260,30 @@ function keptThreads(
   };
 }
 
+function threadsPreloaded(
+  made: () => ReturnType<typeof taskThreadsWindow>,
+): Effect.Effect<readonly CommentThreadRow[]> {
+  return Effect.map(preloadedRows(made), (found) =>
+    found.map((each) => rowOf<CommentThreadRow, object>(each)).filter(isCommentThreadRow),
+  );
+}
+
 function taskThreadsOnDisk(
   collection: RowCollection<CommentThreadRow, string>,
   subject: CommentSubjectKey,
 ): Effect.Effect<readonly CommentThreadRow[]> {
-  return Effect.map(
-    preloadedRows(() =>
-      createLiveQueryCollection({
-        query: (q) =>
-          q
-            .from({ thread: collection })
-            .where(({ thread }) => eq(thread.taskId, subject.taskId ?? WARMED_TASK)),
-        startSync: true,
-        gcTime: 0,
-      }),
-    ),
-    (found) =>
-      found.map((each) => rowOf<CommentThreadRow, object>(each)).filter(isCommentThreadRow),
-  );
+  return threadsPreloaded(() => taskThreadsWindow(collection, subject.taskId ?? WARMED_TASK));
 }
 
 function allThreadsOnDisk(
   collection: RowCollection<CommentThreadRow, string>,
 ): Effect.Effect<readonly CommentThreadRow[]> {
-  return Effect.map(
-    preloadedRows(() =>
-      createLiveQueryCollection({
-        query: (q) => q.from({ thread: collection }),
-        startSync: true,
-        gcTime: 0,
-      }),
-    ),
-    (found) =>
-      found.map((each) => rowOf<CommentThreadRow, object>(each)).filter(isCommentThreadRow),
+  return threadsPreloaded(() =>
+    createLiveQueryCollection({
+      query: (q) => q.from({ thread: collection }),
+      startSync: true,
+      gcTime: 0,
+    }),
   );
 }
 

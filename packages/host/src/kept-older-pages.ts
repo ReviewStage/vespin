@@ -36,7 +36,7 @@ export function withPageRead<Row extends LogRow, Cursor>(
   return withOlderPage(held, before, page);
 }
 
-function standing<Row extends LogRow>(one: Row, other: Row, timeOf: RowTime<Row>): number {
+export function standing<Row extends LogRow>(one: Row, other: Row, timeOf: RowTime<Row>): number {
   const moved = timeOf(one) - timeOf(other);
 
   if (moved !== 0) return moved;
@@ -44,7 +44,10 @@ function standing<Row extends LogRow>(one: Row, other: Row, timeOf: RowTime<Row>
   return one.id < other.id ? -1 : one.id > other.id ? 1 : 0;
 }
 
-function oldestOf<Row extends LogRow>(rows: readonly Row[], timeOf: RowTime<Row>): Row | undefined {
+export function oldestOf<Row extends LogRow>(
+  rows: readonly Row[],
+  timeOf: RowTime<Row>,
+): Row | undefined {
   return rows.reduce<Row | undefined>(
     (oldest, row) => (oldest === undefined || standing(row, oldest, timeOf) < 0 ? row : oldest),
     undefined,
