@@ -618,6 +618,9 @@ function ChannelSaid({
   const chatAsk = item.inbox === undefined ? drawing.chatAsk?.(item.place.row) : undefined;
   const asked = item.inbox === undefined ? drawing.chatAskWaiting?.(item.place.row) : undefined;
   const ground = useMessageGround();
+  const undelivered = drawing.undelivered?.(item.place.row);
+  const undeliveredUnder = <UndeliveredUnder line={undelivered} />;
+  const wordsShown = !wordless && inboxReply === undefined;
 
   const menu = chatMessageMenu({
     reply: thread === undefined || open === undefined ? undefined : () => open(thread.root),
@@ -713,10 +716,14 @@ function ChannelSaid({
           drawing={drawing}
         />
       )}
-      {wordless || inboxReply !== undefined
+      {!wordsShown
         ? null
-        : (item.placed ?? [{ kind: CHAT_PIECE.WORDS, text: words }]).map((piece, index, pieces) =>
-            piece.kind === CHAT_PIECE.PICTURES ? (
+        : (item.placed ?? [{ kind: CHAT_PIECE.WORDS, text: words }]).map((piece, index, pieces) => {
+            const lastWords = pieces
+              .slice(index + 1)
+              .every((each) => each.kind !== CHAT_PIECE.WORDS);
+
+            return piece.kind === CHAT_PIECE.PICTURES ? (
               <HeldLeadProvider key={index} acts={threadAct} groups={reacting}>
                 <PictureOriginProvider origin={origin}>
                   <ShownRun media={piece.pictures} drawing={drawing} />
@@ -730,6 +737,8 @@ function ChannelSaid({
                 link={item.quiet === true ? undefined : drawing.messageLink?.(item.place.row)}
                 more={menu.more}
                 groups={reacting}
+                undelivered={undelivered}
+                foot={lastWords ? undeliveredUnder : undefined}
                 width={width}
               >
                 <View>
@@ -745,18 +754,14 @@ function ChannelSaid({
                         width={width}
                         wordPictures={item.wordPictures}
                         wordPicture={(name) => wordPictureOf(drawing, item.wordPictures?.get(name))}
-                        after={
-                          pieces.slice(index + 1).every((each) => each.kind !== CHAT_PIECE.WORDS)
-                            ? editedAfter(item, sender.name, drawing)
-                            : undefined
-                        }
+                        after={lastWords ? editedAfter(item, sender.name, drawing) : undefined}
                       />
                     </PictureOriginProvider>
                   </MessageWords>
                 </View>
               </MessageMenu>
-            ),
-          )}
+            );
+          })}
       {chatAsk === undefined || chatAsk === null ? null : (
         <OwnPresses>
           <RowHost>
@@ -784,7 +789,7 @@ function ChannelSaid({
           onOpen={open}
         />
       )}
-      <UndeliveredUnder line={drawing.undelivered?.(item.place.row)} />
+      {wordsShown ? null : undeliveredUnder}
     </MessageRow>
   );
 
