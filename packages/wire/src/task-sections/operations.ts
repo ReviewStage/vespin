@@ -22,6 +22,13 @@ export const taskSectionOperations = [
     method: HTTP_METHOD.GET,
     path: TASK_SECTIONS_PATH,
     output: taskSectionsAnswerSchema,
+    expose: {
+      cli: {
+        command: ["section", "list"],
+        description: "List your sidebar sections in the workspace, with the tasks in each",
+        flagByInput: {},
+      },
+    },
   }),
   mutation({
     name: "taskSections.write",
@@ -38,6 +45,13 @@ export const taskSectionOperations = [
         name: "create_section",
         description:
           "Make a section in your workspace's sidebar, for the developer you work for, to keep tasks in: it stands in their sidebar alone, as one they made from the sidebar would, with the title and the emoji given, and holds no task until update_task's sectionId moves one in. Make one when the developer asks for it, or to keep together the tasks you make for one piece of work that stands apart from yours; never otherwise on your own.",
+      },
+      cli: {
+        command: ["section", "create"],
+        description: "Make a section in your sidebar of the workspace, to keep tasks in",
+        flagByInput: {
+          title: { name: "title", description: "The section's title" },
+        },
       },
     },
   }),

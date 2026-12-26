@@ -49,6 +49,13 @@ export const workspaceOperations = [
     method: HTTP_METHOD.GET,
     path: WORKSPACES_PATH,
     output: workspacesAnswerSchema,
+    expose: {
+      cli: {
+        command: ["workspace", "list"],
+        description: "List your workspaces, the default marked *",
+        flagByInput: {},
+      },
+    },
   }),
   mutation({
     name: "workspaces.create",
@@ -61,6 +68,15 @@ export const workspaceOperations = [
     successStatus: CREATED_STATUS,
     bodyCapBytes: BODY_BYTES,
     refuses: [HOSTED_API_ERROR.NOT_FOUND],
+    expose: {
+      cli: {
+        command: ["workspace", "create"],
+        description: "Create a workspace, with you as its owner",
+        flagByInput: {
+          name: { name: "name", description: "The new workspace's name" },
+        },
+      },
+    },
   }),
   mutation({
     name: "workspaces.rename",
@@ -72,6 +88,15 @@ export const workspaceOperations = [
     output: workspaceAnswerSchema,
     bodyCapBytes: BODY_BYTES,
     refuses: [HOSTED_API_ERROR.NOT_FOUND, HOSTED_API_ERROR.NOT_PERMITTED],
+    expose: {
+      cli: {
+        command: ["workspace", "rename"],
+        description: "Rename the workspace (owners and admins; never your first workspace)",
+        flagByInput: {
+          name: { name: "name", description: "The workspace's new name" },
+        },
+      },
+    },
   }),
   mutation({
     name: "workspaces.setSlug",
@@ -89,6 +114,18 @@ export const workspaceOperations = [
       HOSTED_API_ERROR.WORKSPACE_SLUG_RESERVED,
       HOSTED_API_ERROR.WORKSPACE_SLUG_TAKEN,
     ],
+    expose: {
+      cli: {
+        command: ["workspace", "slug"],
+        description: "Change the workspace's slug, the first step of its links (owner only)",
+        flagByInput: {
+          slug: {
+            name: "slug",
+            description: "The new slug: lowercase letters and digits, hyphens between",
+          },
+        },
+      },
+    },
   }),
   mutation({
     name: "workspaces.setPhoto",
@@ -100,6 +137,13 @@ export const workspaceOperations = [
     output: workspaceAnswerSchema,
     bodyCapBytes: PHOTO_BODY_BYTES,
     refuses: [HOSTED_API_ERROR.NOT_FOUND, HOSTED_API_ERROR.NOT_PERMITTED],
+    expose: {
+      cli: {
+        command: ["workspace", "photo"],
+        description: "Set or remove the workspace's photo (owner or admin)",
+        flagByInput: {},
+      },
+    },
   }),
   mutation({
     name: "workspaces.setExperiment",
@@ -138,6 +182,11 @@ export const workspaceOperations = [
         description:
           "List the members of your workspace, owners first, then admins, then members: each with their account id (`userId`), name, role (owner, admin, or member), and `mention`, their mention link, which inbox_post's `to` and a task's `assignee` take as it is written. Answers `accepted` with them, or `rejected` and why.",
       },
+      cli: {
+        command: ["workspace", "members"],
+        description: "List the workspace's members, and who left it",
+        flagByInput: {},
+      },
     },
   }),
   query({
@@ -167,6 +216,18 @@ export const workspaceOperations = [
     output: workspaceMembersAnswerSchema,
     bodyCapBytes: BODY_BYTES,
     refuses: [HOSTED_API_ERROR.NOT_FOUND, HOSTED_API_ERROR.NOT_PERMITTED],
+    expose: {
+      cli: {
+        command: ["workspace", "remove"],
+        description: "Remove a member from the workspace (owner, or an admin for a member)",
+        flagByInput: {
+          userId: {
+            name: "member",
+            description: "The member, by account id or email, as members prints them",
+          },
+        },
+      },
+    },
   }),
   mutation({
     name: "workspaces.changeRole",
@@ -178,6 +239,19 @@ export const workspaceOperations = [
     output: workspaceMembersAnswerSchema,
     bodyCapBytes: BODY_BYTES,
     refuses: [HOSTED_API_ERROR.NOT_FOUND, HOSTED_API_ERROR.NOT_PERMITTED],
+    expose: {
+      cli: {
+        command: ["workspace", "role"],
+        description: "Make a member an admin, or an admin a member (owner only)",
+        flagByInput: {
+          userId: {
+            name: "member",
+            description: "The member, by account id or email, as members prints them",
+          },
+          role: { name: "role", description: "admin or member" },
+        },
+      },
+    },
   }),
   mutation({
     name: "workspaces.transfer",
@@ -189,6 +263,18 @@ export const workspaceOperations = [
     output: workspaceMembersAnswerSchema,
     bodyCapBytes: BODY_BYTES,
     refuses: [HOSTED_API_ERROR.NOT_FOUND, HOSTED_API_ERROR.NOT_PERMITTED],
+    expose: {
+      cli: {
+        command: ["workspace", "transfer"],
+        description: "Hand the workspace to one of its admins, becoming an admin (owner only)",
+        flagByInput: {
+          userId: {
+            name: "member",
+            description: "The admin to hand it to, by account id or email",
+          },
+        },
+      },
+    },
   }),
   mutation({
     name: "workspaces.leave",
@@ -200,6 +286,13 @@ export const workspaceOperations = [
     output: workspaceLeaveAnswerSchema,
     bodyCapBytes: BODY_BYTES,
     refuses: [HOSTED_API_ERROR.NOT_FOUND, HOSTED_API_ERROR.NOT_PERMITTED],
+    expose: {
+      cli: {
+        command: ["workspace", "leave"],
+        description: "Leave the workspace (anyone but its owner)",
+        flagByInput: {},
+      },
+    },
   }),
   mutation({
     name: "workspaces.delete",
@@ -211,5 +304,12 @@ export const workspaceOperations = [
     output: workspaceDeleteAnswerSchema,
     bodyCapBytes: BODY_BYTES,
     refuses: [HOSTED_API_ERROR.NOT_FOUND, HOSTED_API_ERROR.NOT_PERMITTED],
+    expose: {
+      cli: {
+        command: ["workspace", "delete"],
+        description: "Delete the workspace and everything in it (owner only)",
+        flagByInput: {},
+      },
+    },
   }),
 ] as const;

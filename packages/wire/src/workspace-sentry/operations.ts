@@ -42,6 +42,13 @@ export const workspaceSentryOperations = [
     input: workspaceSentryQuerySchema,
     output: workspaceSentryAnswerSchema,
     refuses: [HOSTED_API_ERROR.NOT_FOUND],
+    expose: {
+      cli: {
+        command: ["sentry", "list"],
+        description: "List the Sentry organizations linked to the workspace",
+        flagByInput: {},
+      },
+    },
   }),
   mutation({
     name: "workspaceSentry.disconnect",
@@ -53,5 +60,17 @@ export const workspaceSentryOperations = [
     output: workspaceSentryAnswerSchema,
     bodyCapBytes: BODY_BYTES,
     refuses: [HOSTED_API_ERROR.NOT_FOUND, HOSTED_API_ERROR.NOT_PERMITTED],
+    expose: {
+      cli: {
+        command: ["sentry", "disconnect"],
+        description: "Disconnect one of the workspace's Sentry installations",
+        flagByInput: {
+          installationId: {
+            name: "installation",
+            description: "The installation, by its id as list prints it",
+          },
+        },
+      },
+    },
   }),
 ] as const;

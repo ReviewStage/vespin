@@ -4,6 +4,7 @@ import { AGENTS_PATH } from "../agents/paths.js";
 import { HOSTED_API_ERROR } from "../hosted-api-error.js";
 import { HTTP_METHOD } from "../json.js";
 import { MESSAGE_REFUSALS } from "../messages/refusals.js";
+import { CLI_INPUT } from "../operation/cli-input.js";
 import { exactBodyInput, exactInput } from "../operation/exact-input.js";
 import {
   call,
@@ -93,6 +94,13 @@ export const inboxOperations = [
     path: INBOX_PATH,
     input: accountQuerySchema,
     output: accountInboxAnswerSchema,
+    expose: {
+      cli: {
+        command: ["inbox", "list"],
+        description: "List the open threads of the workspace, unread marked ●",
+        flagByInput: {},
+      },
+    },
   }),
   query({
     name: "inbox.task",
@@ -130,6 +138,15 @@ export const inboxOperations = [
     input: pathIdSchema,
     output: inboxItemHomeSchema,
     refuses: [HOSTED_API_ERROR.NOT_FOUND],
+    expose: {
+      cli: {
+        command: ["inbox", "view"],
+        description: "Show a thread: its messages and its open ask",
+        flagByInput: {
+          id: CLI_INPUT.THREAD,
+        },
+      },
+    },
   }),
   mutation({
     name: "inbox.answer",
@@ -142,6 +159,15 @@ export const inboxOperations = [
     inputStructure: OPERATION_STRUCTURE.DETAILED,
     bodyCapBytes: SMALL_BODY_BYTES,
     refuses: SETTLE_REFUSALS,
+    expose: {
+      cli: {
+        command: ["inbox", "answer"],
+        description: "Answer a thread's open ask, or acknowledge a thread that asks nothing",
+        flagByInput: {
+          "params.id": CLI_INPUT.THREAD,
+        },
+      },
+    },
   }),
   mutation({
     name: "inbox.close",
@@ -154,6 +180,19 @@ export const inboxOperations = [
     inputStructure: OPERATION_STRUCTURE.DETAILED,
     bodyCapBytes: CLOSE_BODY_BYTES,
     refuses: CLOSE_REFUSALS,
+    expose: {
+      cli: {
+        command: ["inbox", "close"],
+        description: "Close a thread without answering it",
+        flagByInput: {
+          "params.id": CLI_INPUT.THREAD,
+          "body.text": {
+            name: "input",
+            description: "A note saying why, from a file or - for stdin",
+          },
+        },
+      },
+    },
   }),
   mutation({
     name: "inbox.takeBack",
@@ -190,6 +229,16 @@ export const inboxOperations = [
     inputStructure: OPERATION_STRUCTURE.DETAILED,
     bodyCapBytes: MESSAGE_BODY_BYTES,
     refuses: THREAD_MESSAGE_REFUSALS,
+    expose: {
+      cli: {
+        command: ["inbox", "reply"],
+        description: "Write a message on a thread, which reaches its agent",
+        flagByInput: {
+          "params.id": CLI_INPUT.THREAD,
+          "body.text": { name: "input", description: "The message, from a file or - for stdin" },
+        },
+      },
+    },
   }),
   mutation({
     name: "inbox.start",
@@ -201,6 +250,20 @@ export const inboxOperations = [
     output: inboxMessagedSchema,
     bodyCapBytes: START_BODY_BYTES,
     refuses: THREAD_MESSAGE_REFUSALS,
+    expose: {
+      cli: {
+        command: ["inbox", "start"],
+        description: "Start a thread with an agent, which reaches it as a message",
+        flagByInput: {
+          agentId: CLI_INPUT.AGENT,
+          title: {
+            name: "title",
+            description: "The thread's subject; titled from the message where none is named",
+          },
+          text: { name: "input", description: "The first message, from a file or - for stdin" },
+        },
+      },
+    },
   }),
   mutation({
     name: "inbox.markItemRead",
@@ -211,6 +274,15 @@ export const inboxOperations = [
     input: pathIdSchema,
     output: inboxReadStateSchema,
     refuses: READ_STATE_REFUSALS,
+    expose: {
+      cli: {
+        command: ["inbox", "read"],
+        description: "Mark a thread read for you",
+        flagByInput: {
+          id: CLI_INPUT.THREAD,
+        },
+      },
+    },
   }),
   mutation({
     name: "inbox.markItemUnread",
@@ -221,6 +293,15 @@ export const inboxOperations = [
     input: pathIdSchema,
     output: inboxReadStateSchema,
     refuses: READ_STATE_REFUSALS,
+    expose: {
+      cli: {
+        command: ["inbox", "unread"],
+        description: "Mark a thread unread for you, until you read it again",
+        flagByInput: {
+          id: CLI_INPUT.THREAD,
+        },
+      },
+    },
   }),
   mutation({
     name: "inbox.markItemReadMark",
@@ -245,6 +326,15 @@ export const inboxOperations = [
     inputStructure: OPERATION_STRUCTURE.DETAILED,
     bodyCapBytes: SMALL_BODY_BYTES,
     refuses: READ_STATE_REFUSALS,
+    expose: {
+      cli: {
+        command: ["inbox", "remind"],
+        description: "Keep a thread out of your inbox until a time, then bring it back",
+        flagByInput: {
+          "params.id": CLI_INPUT.THREAD,
+        },
+      },
+    },
   }),
   mutation({
     name: "inbox.snoozeItem",
@@ -268,6 +358,13 @@ export const inboxOperations = [
     output: inboxReadAllSchema,
     bodyCapBytes: SMALL_BODY_BYTES,
     refuses: [HOSTED_API_ERROR.ALREADY_WRITTEN],
+    expose: {
+      cli: {
+        command: ["inbox", "read-all"],
+        description: "Mark every thread of the workspace read for you",
+        flagByInput: {},
+      },
+    },
   }),
   call({
     name: "inbox.rankNow",

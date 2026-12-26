@@ -2,6 +2,7 @@ import { Schema as EffectSchema } from "effect";
 import { githubRepositoryFullNameSchema } from "../github-repository.js";
 import { HOSTED_API_ERROR } from "../hosted-api-error.js";
 import { HTTP_METHOD } from "../json.js";
+import { CLI_INPUT } from "../operation/cli-input.js";
 import { exactInput } from "../operation/exact-input.js";
 import { mutation, OPERATION_SCOPE, query } from "../operation/operation.js";
 import { taskFileQueryFields } from "../task-files/operations.js";
@@ -103,6 +104,13 @@ export const githubOperations = [
     method: HTTP_METHOD.GET,
     path: GITHUB_PATH.CONNECTION,
     output: githubConnectionSchema,
+    expose: {
+      cli: {
+        command: ["github", "status"],
+        description: "Say whether your GitHub account is connected to Vespin, and as whom",
+        flagByInput: {},
+      },
+    },
   }),
   mutation({
     name: "github.disconnect",
@@ -123,6 +131,14 @@ export const githubOperations = [
     input: repositoriesQuerySchema,
     output: githubRepositoriesAnswerSchema,
     refuses: [HOSTED_API_ERROR.NOT_FOUND],
+    expose: {
+      cli: {
+        command: ["repo", "list"],
+        description:
+          "List the GitHub repositories you can choose for a task in the workspace, and how each is reached",
+        flagByInput: {},
+      },
+    },
   }),
   query({
     name: "github.tokenRepositories",
@@ -149,6 +165,16 @@ export const githubOperations = [
       HOSTED_API_ERROR.REPOSITORY_NOT_REACHABLE,
       HOSTED_API_ERROR.GITHUB_UNANSWERED,
     ],
+    expose: {
+      cli: {
+        command: ["repo", "add"],
+        description:
+          "Add a repository to the workspace on your own GitHub token, where the installation does not reach it",
+        flagByInput: {
+          repository: CLI_INPUT.REPOSITORY,
+        },
+      },
+    },
   }),
   mutation({
     name: "github.setTokenRepositories",
@@ -192,6 +218,22 @@ export const githubOperations = [
     input: repositoryFileQuerySchema,
     output: taskFileAnswerSchema,
     refuses: [HOSTED_API_ERROR.NOT_FOUND],
+    expose: {
+      cli: {
+        command: ["repo", "cat"],
+        description:
+          "Print a file of a repository as GitHub holds it, at the default branch's head or a commit",
+        flagByInput: {
+          repository: CLI_INPUT.REPOSITORY,
+          path: { name: "path", description: "The file's path from the repository's root" },
+          ref: {
+            name: "commit",
+            description:
+              "Read at this commit, by its full SHA, rather than the default branch's head",
+          },
+        },
+      },
+    },
   }),
   query({
     name: "github.repositoryTree",
@@ -202,6 +244,24 @@ export const githubOperations = [
     input: repositoryTreeQuerySchema,
     output: taskTreeAnswerSchema,
     refuses: [HOSTED_API_ERROR.NOT_FOUND],
+    expose: {
+      cli: {
+        command: ["repo", "ls"],
+        description:
+          "List a folder of a repository as GitHub holds it at the default branch's head",
+        flagByInput: {
+          repository: CLI_INPUT.REPOSITORY,
+          path: {
+            name: "path",
+            description: "The folder's path from the repository's root; the root where left out",
+          },
+          recursive: {
+            name: "recursive",
+            description: "List everything under the folder, each by its path from it",
+          },
+        },
+      },
+    },
   }),
   query({
     name: "github.repositorySkills",
@@ -212,6 +272,16 @@ export const githubOperations = [
     input: repositorySkillsQuerySchema,
     output: taskSkillsAnswerSchema,
     refuses: [HOSTED_API_ERROR.NOT_FOUND],
+    expose: {
+      cli: {
+        command: ["repo", "skills"],
+        description:
+          "List the skills an agent may load by name: the repository's, then your installed ones",
+        flagByInput: {
+          repository: CLI_INPUT.REPOSITORY,
+        },
+      },
+    },
   }),
   query({
     name: "github.repositoryPullRequest",
@@ -232,5 +302,15 @@ export const githubOperations = [
     input: numberedQuerySchema,
     output: githubRepositoryIssueAnswerSchema,
     refuses: [HOSTED_API_ERROR.NOT_FOUND],
+    expose: {
+      cli: {
+        command: ["repo", "issue"],
+        description: "Print the title, state, and link of an issue or pull request of a repository",
+        flagByInput: {
+          repository: CLI_INPUT.REPOSITORY,
+          number: { name: "number", description: "The issue's or pull request's number" },
+        },
+      },
+    },
   }),
 ] as const;
