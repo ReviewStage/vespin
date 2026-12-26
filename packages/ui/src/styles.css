@@ -35,6 +35,7 @@
 @import "./components/inline-code/inline-code.css";
 @import "./components/collection-page/collection-page.css";
 @import "./components/combobox/combobox.css";
+@import "./components/filter-menu/filter-menu.css";
 @import "./components/detail-page/detail-page.css";
 @import "./components/disclosure/disclosure.css";
 @import "./components/drop-line/drop-line.css";

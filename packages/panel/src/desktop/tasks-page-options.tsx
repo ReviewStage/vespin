@@ -1,4 +1,3 @@
-import { ENTITY_KIND } from "@repo/features/entity-kind";
 import { NEEDS_YOU } from "@repo/features/inbox-list-model";
 import type { SettledPages } from "@repo/features/settled-paging";
 import { NO_REPOSITORY, repositoryLabel } from "@repo/features/task-list-model";
@@ -19,6 +18,7 @@ import {
   clearedField,
   filteredFields,
   filterValues,
+  NO_TASKS_FILTER,
   TASK_MAKER,
   TASK_MAKER_ORDER,
   TASK_PROPERTY,
@@ -36,28 +36,23 @@ import {
   type TasksFilterField,
   type TasksGrouping,
   type TasksOrder,
-  toggledFilter,
   valueCounts,
+  withField,
 } from "@repo/features/tasks-page-model";
-import { CHIEF_OF_STAFF_WORDS, noMatchWords, noneYetWords, TERM } from "@repo/features/words";
+import { CHIEF_OF_STAFF_WORDS, noneYetWords, TERM } from "@repo/features/words";
 import {
   CHIP_LOOK,
   Chip,
   ChipName,
   COLLECTION_STATE,
   type CollectionState,
-  CornerDot,
   EmptyState,
-  IconButton,
-  MENU_DETAIL,
+  type FilterGroup,
+  FilterMenuButton,
+  type FilterValue,
   MENU_ITEM_MARK,
-  NoRepositoryGlyph,
-  RepositoryPicture,
   ShowMoreRow,
-  TaskPriorityMark,
-  TaskStatusMark,
   TextButton,
-  Tooltip,
   useMenu,
 } from "@repo/ui";
 import {
@@ -75,9 +70,7 @@ import {
   ClockIcon,
   EyeIcon,
   GLYPH,
-  ListFilterIcon,
   ListIcon,
-  RotateCcwIcon,
   SignalHighIcon,
   UserCheckIcon,
   UserIcon,
@@ -88,15 +81,11 @@ import type { VirtualRowMeasurements } from "@repo/ui/virtual-rows";
 import { repositoryParts } from "@repo/wire";
 import type { Store } from "@tanstack/react-store";
 import { Fragment, type ReactNode, useMemo } from "react";
-import { ACTOR_SIZE, ActorMark, actorCard, UnassignedMark } from "../actor-ref.js";
 import { commandHead, PANEL_COMMAND } from "../command-items.js";
-import { EntityGlyph } from "../entities/entity-glyph.js";
 import { useMemberDirectory } from "../member-directory.js";
 import { memberReadNote, memberRows } from "../member-rows.js";
-import { ManagerMark } from "../tasks/task-standing.js";
 import type { TasksControl } from "../tasks/use-tasks-tab.js";
-import { ActionMenu, type MenuAction, type MenuEntry } from "./action-menu.js";
-import { actionSearchPanel } from "./action-search-menu.js";
+import type { MenuAction, MenuEntry } from "./action-menu.js";
 import { type MenuAsk, useAskedMenu } from "./phone-head.js";
 import type { GroupedManagers } from "./tasks-page-managers.js";
 import type { ChosenTasksStore } from "./tasks-selection.js";
@@ -168,11 +157,6 @@ const MAKER_WORDS = {
   [TASK_MAKER.AGENT]: "Agents and automations",
 } as const satisfies Record<TaskMaker, string>;
 
-const MAKER_ICON = {
-  [TASK_MAKER.PERSON]: <UserIcon />,
-  [TASK_MAKER.AGENT]: <EntityGlyph kind={ENTITY_KIND.AGENT} />,
-} as const satisfies Record<TaskMaker, React.JSX.Element>;
-
 const GROUPING_ICON = {
   [TASKS_GROUPING.STATUS]: <GLYPH.STATUS />,
   [TASKS_GROUPING.PRIORITY]: <SignalHighIcon />,
@@ -209,10 +193,6 @@ const CHIP_VALUES = 2;
 interface FieldValue {
   readonly value: string | null;
   readonly words: string;
-  readonly label?: string;
-  readonly icon: React.JSX.Element;
-  readonly detail?: string | undefined;
-  readonly card?: React.ReactNode;
 }
 
 function creatorFor(
@@ -300,21 +280,8 @@ function peopleValues(
     ...rows.map((row) => ({
       value: row.member.userId,
       words: actorName(row.actor),
-      label: row.label,
-      detail: row.detail,
-      icon: row.icon,
-      card: row.card,
     })),
-    ...others.map((id) => {
-      const actor = actorOf(id);
-
-      return {
-        value: id,
-        words: actorName(actor),
-        icon: <ActorMark actor={actor} size={ACTOR_SIZE.INLINE} />,
-        card: actorCard(actor),
-      };
-    }),
+    ...others.map((id) => ({ value: id, words: actorName(actorOf(id)) })),
   ];
 }
 
@@ -324,7 +291,6 @@ function fieldValues(
   filter: TasksFilter,
   reader: ReturnType<typeof useMemberDirectory>,
   managers: GroupedManagers,
-  pictures: boolean,
 ): readonly FieldValue[] {
   const held = new Set<string | null>([
     ...valueCounts(tasks, field).keys(),
@@ -336,13 +302,11 @@ function fieldValues(
       return TASK_STATUS_ORDER.map((status) => ({
         value: status,
         words: TASK_STATUS_WORDS[status],
-        icon: <TaskStatusMark status={status} />,
       }));
     case TASKS_FILTER_FIELD.PRIORITY:
       return TASK_PRIORITY_ORDER.map((priority) => ({
         value: priority,
         words: TASK_PRIORITY_WORDS[priority],
-        icon: <TaskPriorityMark priority={priority} />,
       }));
     case TASKS_FILTER_FIELD.ASSIGNEE:
       return [
@@ -352,7 +316,6 @@ function fieldValues(
               {
                 value: null,
                 words: NO_ASSIGNEE_WORDS,
-                icon: <UnassignedMark size={ACTOR_SIZE.INLINE} decorative />,
               },
             ]
           : []),
@@ -369,7 +332,6 @@ function fieldValues(
           return {
             value: agentId,
             words: manager?.name ?? MANAGER_WORDS,
-            icon: <ManagerMark face={manager?.face} />,
           };
         }),
         ...(held.has(null)
@@ -377,7 +339,6 @@ function fieldValues(
               {
                 value: null,
                 words: NO_MANAGER_WORDS,
-                icon: <UnassignedMark size={ACTOR_SIZE.INLINE} decorative />,
               },
             ]
           : []),
@@ -392,7 +353,6 @@ function fieldValues(
               {
                 value: null,
                 words: NO_CREATOR,
-                icon: <ActorMark actor={DELETED_ACCOUNT_ACTOR} size={ACTOR_SIZE.INLINE} />,
               },
             ]
           : []),
@@ -403,7 +363,6 @@ function fieldValues(
       return TASK_MAKER_ORDER.map((maker) => ({
         value: maker,
         words: MAKER_WORDS[maker],
-        icon: MAKER_ICON[maker],
       }));
     case TASKS_FILTER_FIELD.REPOSITORY:
       return [
@@ -419,24 +378,22 @@ function fieldValues(
               repository,
               [...held].map((each) => ({ repository: each })),
             ),
-            label: repositoryParts(repository).repo,
-            detail: repositoryParts(repository).owner || undefined,
-            icon: <RepositoryPicture repository={repository} pictures={pictures} />,
           })),
-        ...(held.has(null)
-          ? [{ value: null, words: NO_REPOSITORY, icon: <NoRepositoryGlyph /> }]
-          : []),
+        ...(held.has(null) ? [{ value: null, words: NO_REPOSITORY }] : []),
       ];
   }
 }
-
-const SEARCH_MEMBERS = "Search members";
-const SEARCH_REPOSITORIES = "Search repositories";
 
 const PERSON_FIELDS: readonly TasksFilterField[] = [
   TASKS_FILTER_FIELD.ASSIGNEE,
   TASKS_FILTER_FIELD.CREATOR,
   TASKS_FILTER_FIELD.FOLLOWER,
+];
+
+const PREFIXED_FIELDS: readonly TasksFilterField[] = [
+  ...PERSON_FIELDS,
+  TASKS_FILTER_FIELD.MANAGER,
+  TASKS_FILTER_FIELD.MADE_BY,
 ];
 
 const SHARED_FIELDS: readonly TasksFilterField[] = [
@@ -465,64 +422,47 @@ function offeredFields(shared: boolean): readonly TasksFilterField[] {
 
 export const FILTERED = "Filtered";
 
-function filterEntries(
+const NO_VALUE = "";
+
+function filterGroups(
   tasks: readonly TaskSummary[],
   filter: TasksFilter,
-  onFilter: (filter: TasksFilter) => void,
   shared: boolean,
   reader: ReturnType<typeof useMemberDirectory>,
   managers: GroupedManagers,
-  pictures: boolean,
-): MenuEntry[][] {
-  const fields: MenuEntry[] = offeredFields(shared).map((field) => {
-    const kept = filterValues(filter, field);
-    const head = { label: FIELD_WORDS[field], icon: FIELD_ICON[field] };
+): readonly FilterGroup[] {
+  return offeredFields(shared).map((field) => ({
+    id: field,
+    label: FIELD_WORDS[field],
+    chipPrefix: PREFIXED_FIELDS.includes(field) ? `${FIELD_WORDS[field]}: ` : undefined,
+    note: PERSON_FIELDS.includes(field) ? memberReadNote(reader) : undefined,
+    options: fieldValues(field, tasks, filter, reader, managers).map(({ value, words }) => ({
+      id: value ?? NO_VALUE,
+      label: words,
+      replayMasked: value !== null && masksValues(field),
+    })),
+  }));
+}
 
-    const values = fieldValues(field, tasks, filter, reader, managers, pictures).map(
-      ({ value, words, label, icon, detail, card }): MenuAction => ({
-        key: value ?? undefined,
-        label: label ?? words,
-        icon:
-          PERSON_FIELDS.includes(field) && value !== null ? (
-            <ReplayPrivate>{icon}</ReplayPrivate>
-          ) : (
-            icon
-          ),
-        ...(detail !== undefined && { detail, detailPlace: MENU_DETAIL.BESIDE }),
-        card,
-        checked: kept.includes(value),
-        stays: true,
-        replayMasked: value !== null && masksValues(field),
-        onSelect: () => onFilter(toggledFilter(filter, field, value)),
-      }),
-    );
+function pickedOf(filter: TasksFilter): FilterValue {
+  return Object.fromEntries(
+    filteredFields(filter).map((field) => [
+      field,
+      filterValues(filter, field).map((value) => value ?? NO_VALUE),
+    ]),
+  );
+}
 
-    if (namesData(field)) {
-      const person = PERSON_FIELDS.includes(field);
-
-      return actionSearchPanel(head, {
-        label: FIELD_WORDS[field],
-        placeholder: person ? SEARCH_MEMBERS : SEARCH_REPOSITORIES,
-        noMatch: noMatchWords(person ? TERM.MEMBER : TERM.REPOSITORY),
-        actions: values,
-        note: person ? memberReadNote(reader) : undefined,
-      });
-    }
-
-    return { ...head, items: values };
-  });
-
-  return [
-    fields,
-    [
-      {
-        label: "Clear filters",
-        icon: <RotateCcwIcon />,
-        disabled: filteredFields(filter).length === 0,
-        onSelect: () => onFilter({}),
-      },
-    ],
-  ];
+function filterOf(picked: FilterValue): TasksFilter {
+  return Object.values(TASKS_FILTER_FIELD).reduce(
+    (filter, field) =>
+      withField(
+        filter,
+        field,
+        (picked[field] ?? []).map((id) => (id === NO_VALUE ? null : id)),
+      ),
+    NO_TASKS_FILTER,
+  );
 }
 
 export function TasksFilterButton({
@@ -532,7 +472,6 @@ export function TasksFilterButton({
   onFilter,
   shared,
   asked,
-  pictures,
   managers,
 }: {
   shown: boolean;
@@ -542,36 +481,19 @@ export function TasksFilterButton({
   onFilter: (filter: TasksFilter) => void;
   shared: boolean;
   asked?: { readonly ask: MenuAsk | undefined } | undefined;
-  pictures: boolean;
 }): React.JSX.Element {
   const menu = useMenu(shown);
   useAskedMenu(menu.show, asked?.ask);
   const reader = useMemberDirectory();
-  const filtered = filteredFields(filter).length > 0;
 
   return (
-    <>
-      {asked === undefined ? (
-        <CornerDot shown={filtered}>
-          <Tooltip label={FILTER} fixedCopy>
-            <IconButton
-              icon={<ListFilterIcon />}
-              label={FILTER}
-              aria-description={filtered ? FILTERED : undefined}
-              {...menu.trigger()}
-            />
-          </Tooltip>
-        </CornerDot>
-      ) : null}
-      {menu.drawn === undefined ? null : (
-        <ActionMenu
-          label={FILTER}
-          menu={menu.drawn}
-          groups={filterEntries(tasks, filter, onFilter, shared, reader, managers, pictures)}
-          onClose={menu.close}
-        />
-      )}
-    </>
+    <FilterMenuButton
+      menu={menu}
+      trigger={asked === undefined}
+      groups={() => filterGroups(tasks, filter, shared, reader, managers)}
+      value={pickedOf(filter)}
+      onChange={(picked) => onFilter(filterOf(picked))}
+    />
   );
 }
 
@@ -618,7 +540,7 @@ function filterLineEntries(
   const chips = fields.map((field) => {
     const kept = filterValues(filter, field);
 
-    const values = fieldValues(field, tasks, filter, reader, managers, false)
+    const values = fieldValues(field, tasks, filter, reader, managers)
       .filter((each) => kept.includes(each.value))
       .map((each) => ({
         value: each.value,

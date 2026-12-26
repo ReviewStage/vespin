@@ -379,18 +379,7 @@ function inFilter(task: TaskSummary, filter: TasksFilter): boolean {
   });
 }
 
-export function toggledFilter<F extends TasksFilterField>(
-  filter: TasksFilter,
-  field: F,
-  value: NonNullable<TasksFilter[F]>[number],
-): TasksFilter {
-  const held = filterValues(filter, field);
-  const next = held.includes(value) ? held.filter((each) => each !== value) : [...held, value];
-
-  return withField(filter, field, next);
-}
-
-function withField(
+export function withField(
   filter: TasksFilter,
   field: TasksFilterField,
   values: readonly (string | null)[],

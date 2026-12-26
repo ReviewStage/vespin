@@ -210,6 +210,10 @@ export * from "./components/file-picker/file-picker.js";
 
 export * from "./components/file-text/file-text.js";
 
+export * from "./components/filter-menu/filter-menu.js";
+
+export * from "./components/filter-menu/filter-menu-button.js";
+
 export * from "./components/folding-button/folding-button.js";
 
 export * from "./components/form-field/form-field.js";

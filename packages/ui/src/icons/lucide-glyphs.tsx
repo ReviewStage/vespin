@@ -43,6 +43,7 @@ import {
   Link,
   List,
   ListChecks,
+  ListFilter,
   ListOrdered,
   Mail,
   Maximize,
@@ -280,6 +281,8 @@ export const ArrowUpRightIcon = lucideGlyph(
   ArrowUpRight,
   "ui-text-link-out ms-[0.12em] inline-block size-[0.78em] align-[-0.02em] opacity-55 transition-opacity duration-(--ui-duration-hover) ease-motion-exit group-hover/text-link:opacity-100 group-focus-visible/text-link:opacity-100",
 );
+
+export const FilterIcon = lucideGlyph(ListFilter, "icon-button-glyph");
 
 export const PlusIcon = lucideGlyph(Plus, "icon-button-glyph");
 

@@ -4,22 +4,17 @@ import {
   CHIP_LOOK,
   Chip,
   ChipName,
-  CornerDot,
+  FilterMenuButton,
   GAP,
-  IconButton,
   Inline,
-  Tooltip,
   useMenu,
 } from "@repo/ui";
 import { ACTOR_KIND, type Actor, actorName } from "@repo/ui/actor-model";
-import { GLYPH, ListFilterIcon } from "@repo/ui/icons";
+import { GLYPH } from "@repo/ui/icons";
 import { ReplayWords } from "@repo/ui/session-replay-marks";
 import type { ReactNode } from "react";
 import { ACTOR_SIZE, ActorMark } from "../actor-ref.js";
-import { ActionMenu, type MenuAction } from "../desktop/action-menu.js";
 import { PEOPLE_FILTER_WORDS } from "../member-rows.js";
-
-const FILTER = "Filter";
 
 export const FORMER_PEOPLE_KEY = "former";
 
@@ -87,33 +82,23 @@ export function PeopleFilter({
 }: PeopleFilterProps): React.JSX.Element {
   const menu = useMenu(true);
 
-  const rows: MenuAction[] = people.map((person) => ({
-    label: person.label,
-    replayMasked: person.named,
-    icon: <>{person.face}</>,
-    detail: String(person.count),
-    checked: kept.has(person.key),
-    stays: true,
-    onSelect: () => onKept(toggled(kept, person.key)),
-  }));
-
   return (
-    <>
-      <CornerDot shown={kept.size > 0}>
-        <Tooltip label={FILTER} fixedCopy>
-          <IconButton icon={<ListFilterIcon />} label={FILTER} {...menu.trigger()} />
-        </Tooltip>
-      </CornerDot>
-      {menu.drawn === undefined ? null : (
-        <ActionMenu
-          label={FILTER}
-          menu={menu.drawn}
-          heading={field}
-          groups={[rows]}
-          onClose={menu.close}
-        />
-      )}
-    </>
+    <FilterMenuButton
+      menu={menu}
+      groups={() => [
+        {
+          id: field,
+          label: field,
+          options: people.map((person) => ({
+            id: person.key,
+            label: person.label,
+            replayMasked: person.named,
+          })),
+        },
+      ]}
+      value={{ [field]: [...kept] }}
+      onChange={(value) => onKept(new Set(value[field]))}
+    />
   );
 }
 

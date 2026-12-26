@@ -1,0 +1,67 @@
+[data-ui-profile] {
+  --ui-filter-menu-card: var(--ui-color-overlay);
+  --ui-filter-menu-title: var(--ui-color-ink);
+  --ui-filter-menu-ink: var(--ui-color-text);
+  --ui-filter-menu-text: var(--ui-color-text-muted);
+  --ui-filter-menu-muted: var(--ui-color-text-soft);
+  --ui-filter-menu-faint: var(--ui-color-border-selected);
+  --ui-filter-menu-line: var(--ui-color-border);
+  --ui-filter-menu-chip: var(--ui-color-fill-strong);
+  --ui-filter-menu-wash: var(--ui-color-fill-hover);
+  --ui-filter-menu-box-line: var(--ui-color-border-selected);
+  --ui-filter-menu-picked: var(--ui-color-accent);
+  --ui-filter-menu-check: var(--ui-color-on-accent);
+  --ui-filter-menu-focus: var(--ui-color-focus-ring);
+  --ui-filter-menu-hairline: 0.5px;
+  --ui-filter-menu-shadow:
+    0 0 0 var(--ui-filter-menu-hairline) var(--ui-color-border-strong), var(--ui-menu-shadow);
+  --ui-filter-menu-key-shadow:
+    0 0 0 var(--ui-filter-menu-hairline) var(--ui-color-border-strong),
+    0 1px 2px 0 var(--ui-color-shadow-soft);
+
+  --ui-filter-menu-inset: var(--ui-space-16);
+  --ui-filter-menu-radius-card: var(--ui-radius-10);
+  --ui-filter-menu-radius-row: var(--ui-radius-6);
+  --ui-filter-menu-radius-key: 4px;
+
+  --ui-filter-menu-title-size: 15px;
+  --ui-filter-menu-title-leading: 24px;
+  --ui-filter-menu-row-size: 13px;
+  --ui-filter-menu-row-leading: 20px;
+  --ui-filter-menu-small-size: 12px;
+  --ui-filter-menu-small-leading: 16px;
+  --ui-filter-menu-key-size: 10px;
+
+  --ui-filter-menu-clear-height: 28px;
+  --ui-filter-menu-chip-height: 24px;
+  --ui-filter-menu-chip-label: 180px;
+  --ui-filter-menu-remove-size: 18px;
+  --ui-filter-menu-row-height: 32px;
+  --ui-filter-menu-hints-height: 32px;
+  --ui-filter-menu-panel-height: 320px;
+  --ui-filter-menu-glyph: var(--ui-icon-16);
+  --ui-filter-menu-box-size: 14px;
+  --ui-filter-menu-mark-size: var(--ui-icon-12);
+  --ui-filter-menu-key-height: 16px;
+
+  --ui-filter-menu-ease: cubic-bezier(0.22, 1, 0.36, 1);
+  --ui-filter-menu-ease-tone: ease;
+  --ui-filter-menu-duration-wash: 140ms;
+  --ui-filter-menu-duration-wash-in: 90ms;
+  --ui-filter-menu-duration-tone: 160ms;
+  --ui-filter-menu-duration-draw: 240ms;
+  --ui-filter-menu-delay-draw: 40ms;
+  --ui-filter-menu-duration-chip: 260ms;
+  --ui-filter-menu-duration-roll: 300ms;
+}
+
+@media (pointer: coarse) {
+  [data-ui-profile] {
+    --ui-filter-menu-clear-height: 36px;
+    --ui-filter-menu-chip-height: 32px;
+    --ui-filter-menu-remove-size: 26px;
+    --ui-filter-menu-row-height: 44px;
+    --ui-filter-menu-box-size: 18px;
+    --ui-filter-menu-mark-size: 14px;
+  }
+}

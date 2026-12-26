@@ -1,11 +1,4 @@
-import {
-  type MenuPanel,
-  type MenuRow,
-  type PopoverAlign,
-  type PopoverSide,
-  SEARCHABLE_MENU_LAYER,
-  SearchableMenu,
-} from "@repo/ui";
+import { type MenuRow, type PopoverAlign, type PopoverSide, SearchableMenu } from "@repo/ui";
 import { useId } from "react";
 import type { MenuAction } from "./action-menu.js";
 
@@ -18,9 +11,10 @@ export interface ActionSearch {
   readonly replayUnmasked?: boolean | undefined;
 }
 
-type ActionSearchPlace =
-  | { readonly align: PopoverAlign; readonly side?: PopoverSide | undefined }
-  | { readonly embedded: true };
+interface ActionSearchPlace {
+  readonly align: PopoverAlign;
+  readonly side?: PopoverSide | undefined;
+}
 
 function actionRows(actions: readonly MenuAction[]): readonly MenuRow[] {
   return actions.map((action, at) => ({
@@ -62,9 +56,8 @@ export function ActionSearchMenu({
 
   return (
     <SearchableMenu
-      {...("embedded" in place
-        ? { layer: SEARCHABLE_MENU_LAYER.EMBEDDED }
-        : { align: place.align, side: place.side })}
+      align={place.align}
+      side={place.side}
       id={id ?? minted}
       ref={menuRef}
       leaving={leaving}
@@ -88,22 +81,4 @@ export function ActionSearchMenu({
       onLeave={onLeave}
     />
   );
-}
-
-export function actionSearchPanel(
-  item: { readonly label: string; readonly icon?: React.JSX.Element },
-  search: ActionSearch,
-): MenuPanel {
-  return {
-    ...item,
-    panel: ({ back, close }) => (
-      <ActionSearchMenu
-        search={search}
-        place={{ embedded: true }}
-        onDone={close}
-        onClose={back}
-        onLeave={() => undefined}
-      />
-    ),
-  };
 }
