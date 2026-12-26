@@ -748,7 +748,7 @@ export const startedAnswer = /* @__PURE__ */ Effect.fnUntraced(function* (
     words: start.words,
     clientKey: start.clientKey,
     isReply: false,
-    ...reviewOf(start),
+    ...("page" in start || "media" in start ? reviewOf(start) : undefined),
   });
 
   return {
@@ -757,11 +757,11 @@ export const startedAnswer = /* @__PURE__ */ Effect.fnUntraced(function* (
   };
 });
 
-export const actedAnswer = /* @__PURE__ */ Effect.fnUntraced(function* <ReadFailure, ActFailure>(
+export const actedAnswer = /* @__PURE__ */ Effect.fnUntraced(function* (
   action: DescriptionCommentActionRequest,
   member: { readonly userId: string; readonly workspaceId?: string },
-  thread: Effect.Effect<Option.Option<DescriptionCommentThread>, ReadFailure>,
-  act: Effect.Effect<DescriptionCommentOutcome, ActFailure>,
+  thread: Effect.Effect<Option.Option<DescriptionCommentThread>, HostedRefusal, DatabaseServices>,
+  act: Effect.Effect<DescriptionCommentOutcome, HostedRefusal, DatabaseServices>,
 ) {
   if (
     action.action === DESCRIPTION_COMMENT_ACTION.REPLY &&
