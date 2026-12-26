@@ -1,6 +1,7 @@
 import { itemKind, literalsReadingUnknown, optionalReadingUnknown } from "@repo/wire";
 import { Schema as EffectSchema } from "effect";
 import { refuses } from "./contract/base.js";
+import { commentThreadPlace } from "./description-comment-model.js";
 import {
   DESCRIPTION_COMMENT_ACTOR,
   DESCRIPTION_COMMENT_ENTRY,
@@ -197,40 +198,11 @@ function threadOf(
   entries: readonly EntryLiveRow[],
   filesOf: ReadonlyMap<string, readonly FileLiveRow[]>,
 ): DescriptionCommentThread {
-  const anchor =
-    row.anchorFrom === null || row.anchorTo === null
-      ? undefined
-      : { anchor: { from: row.anchorFrom, to: row.anchorTo } };
-
-  const element = row.pageElement === null ? undefined : { element: row.pageElement };
-
-  const page =
-    row.pageId === null || row.pageVersion === null
-      ? undefined
-      : { page: { id: row.pageId, version: row.pageVersion, ...element } };
-
-  const media =
-    row.mediaId === null || row.mediaId === undefined
-      ? undefined
-      : {
-          media: {
-            id: row.mediaId,
-            ...(row.mediaRegion === null || row.mediaRegion === undefined
-              ? undefined
-              : { region: row.mediaRegion }),
-            ...(row.mediaTimestampMs === null || row.mediaTimestampMs === undefined
-              ? undefined
-              : { timestampMs: row.mediaTimestampMs }),
-          },
-        };
-
   return {
     id: row.id,
     scope: row.scope,
     quote: row.quote,
-    ...anchor,
-    ...page,
-    ...media,
+    ...commentThreadPlace(row),
     section: row.section,
     status: row.status,
     entries: entries.map((entry) => entryOf(entry, filesOf.get(entry.id) ?? [])),
