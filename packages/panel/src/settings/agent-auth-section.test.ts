@@ -236,7 +236,7 @@ test("a key the provider rejects stays open while it is checked, shows the refus
   );
 
   await vi.waitFor(() =>
-    expect(container.querySelector('[role="status"]')?.textContent).toBe("Checking"),
+    expect(container.querySelector('[role="status"][aria-label="Checking"]')).not.toBeNull(),
   );
   act(() =>
     writeExperiments(

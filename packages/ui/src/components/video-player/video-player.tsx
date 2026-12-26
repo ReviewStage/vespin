@@ -48,7 +48,7 @@ import {
 } from "../media-controls/media-controls.js";
 import { playheadText } from "../media-controls/playhead-text.js";
 import { SLIDER_LENGTH, SLIDER_LOOK, Slider, type SliderSegment } from "../slider/slider.js";
-import { SPINNER_INK, SPINNER_MEANS, SPINNER_SIZE, Spinner } from "../spinner/spinner.js";
+import { SPINNER_MEANS, SPINNER_SIZE, Spinner } from "../spinner/spinner.js";
 import { Tooltip } from "../tooltip/hint.js";
 import { chapterSegments, type RecordingChapterMark } from "./recording-marks.js";
 
@@ -405,7 +405,7 @@ const VIDEO =
   "ui-video-player-video block h-auto w-auto max-w-full cursor-press group-[:fullscreen]/video-frame:size-full group-[:fullscreen]/video-frame:max-h-none group-[:fullscreen]/video-frame:max-w-none group-[:fullscreen]/video-frame:object-contain";
 
 const LOADING =
-  "ui-video-player-loading pointer-events-none absolute inset-0 flex items-center justify-center";
+  "ui-video-player-loading pointer-events-none absolute inset-0 flex items-center justify-center text-on-veil";
 
 const PLAYER = "ui-video-player relative block w-fit max-w-full";
 
@@ -719,7 +719,6 @@ export function VideoPlayer({
           <Spinner
             label={VIDEO_LABEL.LOADING}
             size={SPINNER_SIZE.REGION}
-            ink={SPINNER_INK.ON_VEIL}
             means={SPINNER_MEANS.PROGRESS}
           />
         </span>

@@ -1,17 +1,15 @@
 @layer components {
-  .ui-spinner[data-size="region"] {
-    --ui-spinner-stroke: 2px;
-  }
-
-  .ui-spinner-ring {
-    border-width: var(--ui-spinner-stroke, 1.5px);
-    animation: ui-spinner-turn 900ms linear infinite;
-    animation-play-state: var(--ui-loop-motion);
+  .ui-spinner {
+    display: inline-block;
+    flex: none;
+    vertical-align: middle;
+    animation: ui-spinner-turn var(--ui-spinner-turn) linear infinite;
+    animation-play-state: var(--ui-loop-motion-essential);
   }
 
   @keyframes ui-spinner-turn {
     to {
-      transform: rotate(360deg);
+      rotate: 360deg;
     }
   }
 }

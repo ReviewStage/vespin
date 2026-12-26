@@ -223,5 +223,6 @@ body[data-capture="true"] {
   --ui-confirm-delay: 0s;
   --ui-flash-delay: 0s;
   --ui-loop-motion: paused;
+  --ui-loop-motion-essential: paused;
   --ui-scroll-glide: auto;
 }

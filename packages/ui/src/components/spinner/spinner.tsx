@@ -12,13 +12,6 @@ export const SPINNER_SIZE = {
 
 export type SpinnerSize = (typeof SPINNER_SIZE)[keyof typeof SPINNER_SIZE];
 
-export const SPINNER_INK = {
-  MUTED: "muted",
-  ON_VEIL: "on-veil",
-} as const;
-
-export type SpinnerInk = (typeof SPINNER_INK)[keyof typeof SPINNER_INK];
-
 export const SPINNER_MEANS = {
   LOADING: "loading",
   PROGRESS: "progress",
@@ -26,33 +19,24 @@ export const SPINNER_MEANS = {
 
 export type SpinnerMeans = (typeof SPINNER_MEANS)[keyof typeof SPINNER_MEANS];
 
-const SPINNER_BOX =
-  "ui-spinner inline-flex flex-none size-spinner text-muted-foreground data-[size=small]:size-spinner-small data-[size=region]:size-spinner-region data-[ink=on-veil]:text-on-veil";
-
-const BUSY_SPINNER_BOX = "ui-spinner inline-flex flex-none size-spinner col-start-1 row-start-1";
+const SIZE_CLASS = {
+  [SPINNER_SIZE.SMALL]: "size-spinner-small!",
+  [SPINNER_SIZE.INLINE]: "size-spinner!",
+  [SPINNER_SIZE.REGION]: "size-spinner-region!",
+} as const satisfies Record<SpinnerSize, string>;
 
 export function SpinnerRing({ size }: { size?: SpinnerSize }): React.JSX.Element {
-  const ring = <ShadcnSpinner />;
-
-  if (size === undefined) return ring;
-
-  return (
-    <span className={SPINNER_BOX} data-size={size} aria-hidden="true">
-      {ring}
-    </span>
-  );
+  return <ShadcnSpinner className={size === undefined ? "block size-full!" : SIZE_CLASS[size]} />;
 }
 
 export function Spinner({
   label,
   size = SPINNER_SIZE.INLINE,
-  ink = SPINNER_INK.MUTED,
   delay = true,
   means = SPINNER_MEANS.LOADING,
 }: {
-  label: string;
+  label?: string | undefined;
   size?: SpinnerSize;
-  ink?: SpinnerInk;
   delay?: boolean;
   means?: SpinnerMeans;
 }): React.JSX.Element {
@@ -60,12 +44,7 @@ export function Spinner({
   const drawn = !delay || settled;
   usePlaceholderDrawn(PLACEHOLDER.SPINNER, drawn && means === SPINNER_MEANS.LOADING);
 
-  return (
-    <span className={SPINNER_BOX} data-size={size} data-ink={ink} role="status">
-      {drawn ? <SpinnerRing /> : null}
-      <span className="ui-visually-hidden">{label}</span>
-    </span>
-  );
+  return <ShadcnSpinner label={label} className={cn(SIZE_CLASS[size], !drawn && "opacity-0")} />;
 }
 
 export function SpinnerRegion({
@@ -109,9 +88,7 @@ export function BusyLabel({
         {children}
       </span>
       {ringShown ? (
-        <span className={BUSY_SPINNER_BOX} data-size={SPINNER_SIZE.INLINE}>
-          <SpinnerRing />
-        </span>
+        <ShadcnSpinner className={`${SIZE_CLASS[SPINNER_SIZE.INLINE]} col-start-1 row-start-1`} />
       ) : null}
       <span className="ui-visually-hidden">{label}</span>
     </span>

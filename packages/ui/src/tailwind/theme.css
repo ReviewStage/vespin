@@ -539,7 +539,7 @@
 
   --color-complete: var(--ui-color-complete);
   --color-working: var(--ui-color-working);
-  --spacing-spinner: var(--ui-space-16);
+  --spacing-spinner: 14px;
   --spacing-spinner-small: var(--ui-space-12);
   --spacing-spinner-region: 22px;
   --spacing-spinner-region-inset: var(--ui-space-24);
