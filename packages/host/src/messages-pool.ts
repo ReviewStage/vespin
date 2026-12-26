@@ -363,12 +363,22 @@ function drawnQueries(
 
 function repliesQuery(collection: RowCollection<PooledMessage, string>, agentId: string) {
   return createLiveQueryCollection({
-    query: (q) =>
-      q
+    query: (q) => {
+      const root = q
+        .from({ top: collection })
+        .where(({ top }) => chosenBy({ kind: THREAD_KEY.CHAT, agentId }, top))
+        .orderBy(({ top }) => top.seq, "desc")
+        .limit(MESSAGES_PAGE)
+        .select(({ top }) => ({ chatId: top.chatId }));
+
+      return q
         .from({ message: collection })
+        .innerJoin({ root }, ({ message, root }) => eq(message.threadRoot, root.chatId))
         .where(({ message }) => and(eq(message.agentId, agentId), eq(message.topLevel, false)))
         .orderBy(({ message }) => message.seq, "desc")
-        .limit(MESSAGES_REPLIES),
+        .limit(MESSAGES_REPLIES)
+        .select(({ message }) => message);
+    },
     startSync: true,
     gcTime: 0,
   });

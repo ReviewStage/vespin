@@ -1049,6 +1049,44 @@ it.effect(
     }),
 );
 
+it.effect(
+  "a thread in the chat's window draws its reply though a thread past the window has 100 newer ones",
+  () =>
+    Effect.gen(function* () {
+      const past = messageRow("past", 1);
+      const window = Array.from({ length: 50 }, (_, at) => messageRow(`m-${at}`, at + 2));
+      const reply = messageRow("reply", 60, { threadRoot: "chat-m-0" });
+
+      const newer = Array.from({ length: 100 }, (_, at) =>
+        messageRow(`newer-${at}`, at + 100, { threadRoot: "chat-past" }),
+      );
+
+      const follow = yield* scripted(join(yield* folder, "pool.sqlite"));
+
+      yield* follow.messages.lay({
+        messages: [past, ...window, reply, ...newer],
+        files: [],
+        goneMessages: [],
+        goneFiles: [],
+        at: undefined,
+      });
+
+      const told = yield* Queue.unbounded<ReadonlyMap<string, readonly PooledMessage[]>>();
+
+      yield* Effect.forkChild(
+        follow.messages.drawnReplies(AGENT, (threads) => Queue.offerUnsafe(told, threads)),
+      );
+
+      const threads = yield* Queue.take(told);
+      assert.deepEqual([...threads.keys()], ["chat-m-0"]);
+      assert.deepEqual(
+        threads.get("chat-m-0")?.map(({ id }) => id),
+        ["reply", "m-0"],
+      );
+      yield* follow.close;
+    }),
+);
+
 const SENT_KEY = "4f1c2b3a-5d6e-4f70-8a91-b2c3d4e5f607";
 
 const SENT = { agentId: AGENT, clientKey: SENT_KEY, text: "Ship it" };
