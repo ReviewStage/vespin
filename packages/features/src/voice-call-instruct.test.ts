@@ -15,7 +15,7 @@ test("an instruction reaches GPT Live as one session.instructions.append with no
         offer: async () => "offer",
         answer: async () => answered(),
         channelOpen: () => true,
-        send: (text) => sent.push(JSON.parse(text)),
+        send: (event) => sent.push(event),
         closeChannel: () => undefined,
         silenceMicrophone: () => undefined,
         silenceSpeaker: () => undefined,
