@@ -21,6 +21,7 @@ import { user } from "@repo/database/schemas/auth";
 import { inboxItem } from "@repo/database/schemas/inbox";
 import { inboxMessage } from "@repo/database/schemas/inbox-message";
 import { managerChatPin } from "@repo/database/schemas/manager-chat-pin";
+import { managerMember } from "@repo/database/schemas/manager-member";
 import {
   CONVERSATION_RUNTIME,
   INBOX_ATTACHMENT_KIND,
@@ -28,16 +29,23 @@ import {
 } from "@repo/database/storage-vocabulary";
 import {
   getTestDB,
+  joinManager,
   joinWorkspace,
   leaveWorkspace,
   openChiefOfStaff,
+  openPrivateManager,
   openTaskAgent,
   openWorkspace,
   startTask,
 } from "@repo/database/testing";
 import { THREAD_KIND } from "@repo/database/thread-read-vocabulary";
 import { AGENT_KIND } from "@repo/features/agent-wire";
-import { INBOX_ASK, INBOX_BOUNDS, INBOX_STATUS } from "@repo/features/inbox-wire";
+import {
+  INBOX_ASK,
+  INBOX_BOUNDS,
+  INBOX_MESSAGE_AUTHOR,
+  INBOX_STATUS,
+} from "@repo/features/inbox-wire";
 import { LIVE_FIRST_PAGE } from "@repo/features/live-wire";
 import { MANAGER_CHAT_AUTHOR, MANAGER_CHAT_REACTION } from "@repo/features/manager-chat-live";
 import { MANAGER_CHAT_PINS_SHOWN } from "@repo/features/manager-threads-live";
@@ -46,6 +54,7 @@ import {
   MANAGER_THREAD_ROWS_READ,
   MESSAGES_PAGE,
   MESSAGES_READ,
+  MESSAGES_REPLIES,
   type MessageRow,
   THREAD_KEY,
 } from "@repo/features/messages-live";
@@ -959,6 +968,126 @@ it.layer(getTestDB())("the messages read", (it) => {
         assert.equal(chat.messages.rows?.length, 1);
         const item = yield* askMessages(dana, `kind=${THREAD_KEY.ITEM}&id=${itemId}`, "");
         assert.ok((item.messages.rows ?? []).length > 0);
+      }),
+  );
+
+  it.effect(
+    "a Manager's chat answers its threads' newest replies whole beside its top-level messages, and past its sync id a new reply once",
+    () =>
+      Effect.gen(function* () {
+        const dana = yield* openUser;
+        const { agentId } = yield* openChat(dana);
+        const query = `kind=${THREAD_KEY.CHAT}&id=${agentId}`;
+        const root = yield* sayInChat(dana, agentId, "Ship the invite table?", null);
+        const other = yield* sayInChat(dana, agentId, "And the billing page?", null);
+        const db = yield* Database;
+
+        yield* db.insert(inboxMessage).values(
+          Array.from({ length: MESSAGES_REPLIES }, (_, at) => ({
+            author: INBOX_MESSAGE_AUTHOR.MEMBER,
+            userId: dana,
+            authorName: "Test User",
+            text: `Reply ${at}`,
+            agentId,
+            chatId: `reply-${at}`,
+            threadRoot: root,
+            clientKey: `reply-${at}`,
+            createdAt: new Date("2026-11-24T12:00:00Z"),
+          })),
+        );
+
+        const answer = yield* sayInChat(dana, agentId, "Next week.", other);
+        const newest = yield* sayInChat(dana, agentId, "Yes, behind the flag.", root);
+
+        const whole = yield* askMessages(dana, query, "");
+        assert.deepEqual(chatIdsOf(whole.messages), [root, other].toSorted());
+        const replies = messageRowsOf(whole.replies ?? {});
+        assert.equal(replies.length, MESSAGES_REPLIES + 1);
+        assert.equal(chatRowOf(whole.replies ?? {}, answer).threadRoot, other);
+        assert.equal(chatRowOf(whole.replies ?? {}, newest).threadRoot, root);
+        assert.ok(!replies.some((row) => row.chatId === "reply-0"));
+
+        const thread = yield* askMessages(dana, `${query}&root=${root}`, "");
+        assert.deepEqual(thread.replies?.rows, []);
+
+        const past = whole.messages.sync?.next ?? assert.fail("no sync id");
+        const later = yield* sayInChat(dana, agentId, "Moved to Monday.", other);
+        const moved = yield* askMovedMessages(dana, query, past);
+        assert.equal(chatRowOf(moved.messages, later).threadRoot, other);
+        assert.deepEqual(moved.replies?.rows, []);
+      }),
+  );
+
+  it.effect(
+    "a private Manager's replies reach a teammate in no row and no gone id of any chat they follow, a member once invited, and no longer once taken off",
+    () =>
+      Effect.gen(function* () {
+        const dana = yield* openUser;
+        const eli = yield* openUser;
+        const { workspaceId, agentId: shared } = yield* openChat(dana);
+        yield* joinWorkspace(workspaceId, eli);
+        const manager = yield* openPrivateManager(dana, workspaceId);
+        const open = `kind=${THREAD_KEY.CHAT}&id=${shared}`;
+        const hidden = `kind=${THREAD_KEY.CHAT}&id=${manager.id}`;
+        const root = yield* sayInChat(dana, manager.id, "Raise at what price?", null);
+        const reply = yield* sayInChat(dana, manager.id, "Forty.", root);
+        const openRoot = yield* sayInChat(dana, shared, "Ship the invite table?", null);
+        const openReply = yield* sayInChat(dana, shared, "Yes.", openRoot);
+
+        const own = yield* askMessages(dana, hidden, "");
+        assert.deepEqual(chatIdsOf(own.replies ?? {}), [reply]);
+        const replyId = chatRowOf(own.replies ?? {}, reply).id;
+        const past = own.messages.sync?.next ?? assert.fail("no sync id");
+
+        const refused = {
+          status: HOSTED_HTTP_STATUS.NOT_FOUND,
+          body: { error: HOSTED_API_ERROR.NOT_FOUND },
+        };
+
+        const refusals = [
+          hidden,
+          `${hidden}&root=${root}`,
+          `${hidden}&sync=`,
+          `${hidden}&sync=${past}`,
+        ];
+
+        for (const query of refusals) {
+          assert.deepEqual(
+            yield* ask({ bearer: eli, path: `/api/live/messages?${query}` }),
+            refused,
+            query,
+          );
+        }
+
+        const whole = yield* askMessages(eli, open, "");
+        assert.deepEqual(chatIdsOf(whole.replies ?? {}), [openReply]);
+        const db = yield* Database;
+        const secret = yield* sayInChat(dana, manager.id, "Make it fifty.", root);
+        yield* db.delete(inboxMessage).where(eq(inboxMessage.id, replyId));
+        const openLater = yield* sayInChat(dana, shared, "Tonight.", openRoot);
+
+        const moved = yield* askMovedMessages(
+          eli,
+          open,
+          whole.messages.sync?.next ?? assert.fail("no sync id"),
+        );
+
+        assert.deepEqual(chatIdsOf(moved.messages), [openRoot, openLater].toSorted());
+
+        for (const part of Object.values(moved)) {
+          assert.deepEqual(part?.gone ?? [], []);
+          assert.ok(!JSON.stringify(part).includes(secret));
+        }
+
+        yield* joinManager(manager.id, eli);
+        const joined = yield* askMessages(eli, hidden, "");
+        assert.deepEqual(chatIdsOf(joined.replies ?? {}), [secret]);
+
+        yield* db.delete(managerMember).where(eq(managerMember.userId, eli));
+        assert.deepEqual(
+          yield* ask({ bearer: eli, path: `/api/live/messages?${hidden}&sync=` }),
+          refused,
+        );
       }),
   );
 

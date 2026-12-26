@@ -20,7 +20,7 @@ import type { IntegrationStatusesAnswer } from "@repo/features/integration-live"
 import { LIVE_READ } from "@repo/features/live-wire";
 import { chatAsksByMessage } from "@repo/features/manager-chat-ask";
 import type { ManagerChatLiveMessage } from "@repo/features/manager-chat-live";
-import { chatMessageOfRow } from "@repo/features/messages-live";
+import { chatMessageOfRow, MESSAGES_PAGE } from "@repo/features/messages-live";
 import { agentName } from "@repo/features/model-label";
 import type { ModelChoice, ModelsAnswer } from "@repo/features/models-wire";
 import { PRODUCT_NAME } from "@repo/features/product-name";
@@ -1071,6 +1071,81 @@ export function selectPoolThread(
   root: string,
 ): (state: AppStateSnapshot) => AppHostRead<readonly PoolRow[]> | undefined {
   return (state) => state[LIVE_READ.POOL_THREAD][agentId]?.[root];
+}
+
+export interface MessageSliceOf {
+  readonly agentId: string;
+  readonly root?: string | undefined;
+}
+
+interface MessageSliceRows {
+  readonly items: readonly PooledMessage[];
+  readonly asks: readonly PooledMessage[];
+  readonly hasOlder: boolean;
+  readonly before?: number;
+}
+
+export interface MessageSlice extends MessageSliceRows {
+  readonly backfilling: boolean;
+  readonly synced: boolean;
+  readonly failed: boolean;
+}
+
+const NO_SLICE_ROWS: MessageSliceRows = { items: [], asks: [], hasOlder: false };
+
+function messageSliceRows(
+  { agentId, root }: MessageSliceOf,
+  limit: number,
+  rows: readonly PooledMessage[] | undefined,
+): MessageSliceRows {
+  if (rows === undefined) return NO_SLICE_ROWS;
+  const own = rows.filter((row) => row.agentId === agentId);
+  const said = own.filter((row) => row.chatId !== root);
+  const rootRow = root === undefined ? undefined : own.find((row) => row.chatId === root);
+  const shown = said.slice(0, limit);
+  const oldest = shown.at(-1);
+  const held = said.filter((row) => row.seq !== UNSEQUENCED).length;
+
+  const more = root === undefined ? held > MESSAGES_PAGE : (rootRow?.thread?.count ?? 0) > held;
+
+  const hasOlder = said.length > limit || more;
+
+  return {
+    items: rootRow === undefined ? shown : [...shown, rootRow],
+    asks: rows.filter((row) => row.agentId !== agentId),
+    hasOlder,
+    ...(hasOlder && oldest !== undefined && oldest.seq !== UNSEQUENCED
+      ? { before: oldest.seq }
+      : undefined),
+  };
+}
+
+export function selectMessageSlice(
+  of: MessageSliceOf,
+  limit: number = MESSAGES_PAGE,
+): (state: AppState) => MessageSlice {
+  const { agentId, root } = of;
+
+  const read = (state: AppState) =>
+    root === undefined
+      ? state[LIVE_READ.POOL_ROWS][POOL_KIND.MESSAGE]?.[POOL_INDEX.CHAT]?.[agentId]
+      : state[LIVE_READ.POOL_THREAD][agentId]?.[root];
+
+  const rowsOf = memoizedSelect(
+    // SAFETY: the host lays message rows at a chat's place in the pool's slice (`heldPoolRows`) and at a thread's place in the threads' slice (`heldPoolThreads`).
+    (state: AppState) => [read(state)?.rows as readonly PooledMessage[] | undefined],
+    (rows) => messageSliceRows(of, limit, rows),
+  );
+
+  return memoizedSelect(
+    (state: AppState) => {
+      const held = read(state);
+      const failed = held?.failed === true;
+
+      return [rowsOf(state), failed, !failed && held?.rows !== undefined && held.kept !== true];
+    },
+    (rows, failed, synced) => ({ ...rows, backfilling: !synced && !failed, synced, failed }),
+  );
 }
 
 export function selectModels(
