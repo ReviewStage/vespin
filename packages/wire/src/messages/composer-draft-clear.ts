@@ -1,6 +1,9 @@
 import { Schema as EffectSchema } from "effect";
-import { COMPOSER_DRAFT_BOUNDS } from "./composer-draft-wire.js";
-import { countedNumber, LATEST_INSTANT } from "./service-wire.js";
+import { countedNumber, LATEST_INSTANT } from "../counted-number.js";
+
+const COMPOSER_DRAFT_BOUNDS = {
+  MAX_PLACE_KEY_CHARS: 256,
+} as const;
 
 export const composerDraftClearSchema = EffectSchema.Struct({
   placeKey: EffectSchema.NonEmptyString.check(

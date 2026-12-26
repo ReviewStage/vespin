@@ -1,7 +1,6 @@
 import { PAGE_OWNER, type PageOwner, type PagePlace } from "@repo/wire/task-files";
 
 export {
-  agentPagePlaceSchema,
   PAGE_BOUNDS,
   PAGE_OWNER,
   PAGE_SHOWER,

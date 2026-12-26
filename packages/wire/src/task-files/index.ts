@@ -18,7 +18,6 @@ export {
 } from "./page-frame-answer.js";
 
 export {
-  agentPagePlaceSchema,
   PAGE_BOUNDS,
   PAGE_OWNER,
   PAGE_SHOWER,

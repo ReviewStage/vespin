@@ -177,7 +177,7 @@ function inlineBytesOf(attachments: readonly MessageAttachment[]): number {
   );
 }
 
-export const withinAttachmentBounds = [
+const withinAttachmentBounds = [
   EffectSchema.isMaxLength(AGENT_BOUNDS.MAX_ATTACHMENTS),
   EffectSchema.makeFilter(
     (attachments: readonly MessageAttachment[]) =>
@@ -207,3 +207,7 @@ export function carriesFiles(
 ): boolean {
   return words === undefined ? attachments === undefined : hasWordsOrFiles(words, attachments);
 }
+
+export const agentAttachmentsSchema = EffectSchema.Array(agentAttachmentSchema).check(
+  ...withinAttachmentBounds,
+);

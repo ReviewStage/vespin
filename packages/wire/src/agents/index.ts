@@ -27,6 +27,7 @@ export {
 export {
   type AgentAttachment,
   agentAttachmentSchema,
+  agentAttachmentsSchema,
   base64Bytes,
   base64Chars,
   hasWordsOrFiles,
@@ -36,15 +37,10 @@ export {
   MAXIMUM_ATTACHMENTS_BODY_BYTES,
   type MessageAttachment,
   messageAttachmentsSchema,
-  messageWordsSchema,
   UPLOADED_ATTACHMENT_TYPES,
   type UploadedAttachment,
   type UploadedAttachmentType,
-  uploadedAttachmentTypeSchema,
-  uploadedByteCountSchema,
   uploadedMaxBytes,
-  withinAttachmentBounds,
-  withinUploadedTypeBytes,
 } from "./agent-attachments.js";
 
 export { AGENT_BOUNDS } from "./agent-bounds.js";
@@ -63,6 +59,7 @@ export {
   AGENT_PAYER,
   type AgentCredentialSource,
   agentCredentialSourceSchema,
+  agentPayerSchema,
 } from "./agent-payer.js";
 
 export {
@@ -128,9 +125,13 @@ export {
 
 export {
   DEVICE_KIND,
+  DEVICE_LAUNCH_STEP,
+  DEVICE_LAUNCH_UNSTARTED,
   DEVICE_PLATFORM,
   DEVICE_SETUP,
   DEVICE_SETUP_FAILURE_MAX_CHARS,
+  type DeviceLaunchStep,
+  type DeviceLaunchUnstarted,
   type DevicePlatform,
 } from "./device.js";
 

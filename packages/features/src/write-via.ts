@@ -2,7 +2,7 @@ import type { WriteVia } from "@repo/wire";
 import { Schema } from "effect";
 import { FIRST_PARTY_OAUTH_CLIENT_ID } from "./oauth-client-ids.js";
 
-export { type WriteVia, writeViaSchema } from "@repo/wire";
+export type { WriteVia } from "@repo/wire";
 
 export const writeViaRowFields = {
   viaClientId: Schema.optionalKey(Schema.NullOr(Schema.String)),

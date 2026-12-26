@@ -6,6 +6,7 @@ import { readTaskWorkspace } from "@repo/database/models/task-store";
 import { withWriteReceipt, writeReceiptUndone } from "@repo/database/models/write-receipts";
 import { type StoreWriter, storeWriter } from "@repo/database/models/writer";
 import type { AgentAttachment } from "@repo/features/agent-wire";
+import { hostedOperations } from "@repo/features/contract";
 import { readersItem } from "@repo/features/inbox-list-model";
 import {
   chatClosedMessage,
@@ -55,6 +56,7 @@ import { ownRowOfClientId } from "../http/client-id.js";
 import { HOSTED_REFUSAL, hostedStoreOrUnavailable, pathUuid } from "../http/http-effect.js";
 import { logStoreFailure } from "../http/store-failure.js";
 import { accountMiddleware, hosted, writeReceiptMiddleware } from "../orpc/base.js";
+import { handle } from "../orpc/handle.js";
 import { refreshLiveActivitiesAfterResponse } from "../push/live-activities.js";
 import { handOffAsMember } from "./hand-off.js";
 import {
@@ -826,48 +828,45 @@ export function inboxProcedures(seams: InboxProcedureSeams) {
   const writer = storeWriter({ tools: CODER_TOOL_SET });
   const signedIn = hosted.inbox.use(accountMiddleware(seams.resolveUserId));
 
-  return {
-    account: signedIn.account.effect(function* ({ input, context }) {
+  return signedIn.router({
+    account: handle(hostedOperations["inbox.account"], function* ({ input, db }) {
       const after = input.after ?? INBOX_CURSOR_START;
 
-      return yield* hostedStoreOrUnavailable(accountInboxPast(context.db, after));
+      return yield* hostedStoreOrUnavailable(accountInboxPast(db, after));
     }),
-    task: signedIn.task.effect(function* ({ input, context }) {
+    task: handle(hostedOperations["inbox.task"], function* ({ input, db }) {
       const taskId = yield* pathUuid(input.id);
-      const workspace = yield* hostedStoreOrUnavailable(readTaskWorkspace(context.db, taskId));
+      const workspace = yield* hostedStoreOrUnavailable(readTaskWorkspace(db, taskId));
 
       if (Option.isNone(workspace)) return yield* Effect.fail(HOSTED_REFUSAL.NOT_FOUND);
       const after = input.after ?? INBOX_CURSOR_START;
 
-      return yield* hostedStoreOrUnavailable(taskInboxPast(context.db, taskId, after));
+      return yield* hostedStoreOrUnavailable(taskInboxPast(db, taskId, after));
     }),
-    agent: signedIn.agent.effect(function* ({ input, context }) {
+    agent: handle(hostedOperations["inbox.agent"], function* ({ input, db, userId }) {
       const agentId = yield* pathUuid(input.id);
-      const agent = yield* hostedStoreOrUnavailable(readVisibleAgent(context.userId, agentId));
+      const agent = yield* hostedStoreOrUnavailable(readVisibleAgent(userId, agentId));
 
       if (Option.isNone(agent)) return yield* Effect.fail(HOSTED_REFUSAL.NOT_FOUND);
       const after = input.after ?? INBOX_CURSOR_START;
 
-      return yield* hostedStoreOrUnavailable(agentInboxPast(context.db, agent.value.id, after));
+      return yield* hostedStoreOrUnavailable(agentInboxPast(db, agent.value.id, after));
     }),
-    answer: signedIn.answer.use(writeReceiptMiddleware).effect(function* ({ input, context }) {
+    answer: handle(hostedOperations["inbox.answer"], function* ({ input, db }) {
       const itemId = yield* pathUuid(input.params.id);
       const { revision, clientKey } = input.body;
 
-      return yield* acknowledgeAsMember(writer, context.db, itemId, {
+      return yield* acknowledgeAsMember(writer, db, itemId, {
         revision,
         clientKey,
       });
-    }),
-    message: hosted.inbox.use(accountMiddleware(seams.resolveUserId)).message.effect(function* ({
-      input,
-      context,
-    }) {
+    }).use(writeReceiptMiddleware),
+    message: handle(hostedOperations["inbox.message"], function* ({ input, db, userId }) {
       const itemId = yield* pathUuid(input.params.id);
 
       const { id, text, clientKey, attachments = [], answers, revision, showLinked } = input.body;
 
-      const messaged = yield* messageAsMember(writer, context.db, itemId, {
+      const messaged = yield* messageAsMember(writer, db, itemId, {
         text,
         clientKey,
         attachments,
@@ -876,7 +875,7 @@ export function inboxProcedures(seams: InboxProcedureSeams) {
         id,
       });
 
-      yield* quotesOfThreadMessage(context.userId, itemId, {
+      yield* quotesOfThreadMessage(userId, itemId, {
         clientKey,
         text,
         showLinked: showLinked === true,
@@ -884,14 +883,11 @@ export function inboxProcedures(seams: InboxProcedureSeams) {
 
       return messaged;
     }),
-    start: hosted.inbox.use(accountMiddleware(seams.resolveUserId)).start.effect(function* ({
-      input,
-      context,
-    }) {
+    start: handle(hostedOperations["inbox.start"], function* ({ input, db }) {
       const agentId = yield* pathUuid(input.agentId);
       const { text, clientKey, attachments = [], id } = input;
 
-      return yield* startAsMember(seams, writer, context.db, {
+      return yield* startAsMember(seams, writer, db, {
         agentId,
         title: inboxStartTitle(input),
         titled: input.title !== undefined,
@@ -901,75 +897,57 @@ export function inboxProcedures(seams: InboxProcedureSeams) {
         id,
       });
     }),
-    close: signedIn.close.use(writeReceiptMiddleware).effect(function* ({ input, context }) {
+    close: handle(hostedOperations["inbox.close"], function* ({ input, db }) {
       const itemId = yield* pathUuid(input.params.id);
 
-      return yield* closeAsMember(writer, context.db, itemId, input.body, true);
-    }),
-    takeBack: signedIn.takeBack.use(writeReceiptMiddleware).effect(function* ({ input, context }) {
+      return yield* closeAsMember(writer, db, itemId, input.body, true);
+    }).use(writeReceiptMiddleware),
+    takeBack: handle(hostedOperations["inbox.takeBack"], function* ({ input, db }) {
       const itemId = yield* pathUuid(input.params.id);
 
-      return yield* takeBackAsMember(context.db, itemId, input.body.clientKey);
-    }),
-    handOff: signedIn.handOff.use(writeReceiptMiddleware).effect(function* ({ input, context }) {
+      return yield* takeBackAsMember(db, itemId, input.body.clientKey);
+    }).use(writeReceiptMiddleware),
+    handOff: handle(hostedOperations["inbox.handOff"], function* ({ input, db }) {
       const itemId = yield* pathUuid(input.params.id);
 
-      return yield* handOffAsMember(writer, context.db, itemId, input.body);
-    }),
-    home: signedIn.home.effect(function* ({ input, context }) {
+      return yield* handOffAsMember(writer, db, itemId, input.body);
+    }).use(writeReceiptMiddleware),
+    home: handle(hostedOperations["inbox.home"], function* ({ input, db }) {
       const itemId = yield* pathUuid(input.id);
-      const home = yield* hostedStoreOrUnavailable(readInboxItemHome(context.db, itemId));
+      const home = yield* hostedStoreOrUnavailable(readInboxItemHome(db, itemId));
 
       if (Option.isNone(home)) return yield* Effect.fail(HOSTED_REFUSAL.NOT_FOUND);
 
       return home.value;
     }),
-    markItemRead: signedIn.markItemRead.use(writeReceiptMiddleware).effect(function* ({
-      input,
-      context,
-    }) {
+    markItemRead: handle(hostedOperations["inbox.markItemRead"], function* ({ input, db }) {
       const itemId = yield* pathUuid(input.id);
 
-      return yield* markReadAsMember(context.db, itemId, false);
-    }),
-    markItemUnread: signedIn.markItemUnread.use(writeReceiptMiddleware).effect(function* ({
-      input,
-      context,
-    }) {
+      return yield* markReadAsMember(db, itemId, false);
+    }).use(writeReceiptMiddleware),
+    markItemUnread: handle(hostedOperations["inbox.markItemUnread"], function* ({ input, db }) {
       const itemId = yield* pathUuid(input.id);
 
-      return yield* markReadAsMember(context.db, itemId, true);
-    }),
-    markItemReadMark: signedIn.markItemReadMark.use(writeReceiptMiddleware).effect(function* ({
-      input,
-      context,
-    }) {
+      return yield* markReadAsMember(db, itemId, true);
+    }).use(writeReceiptMiddleware),
+    markItemReadMark: handle(hostedOperations["inbox.markItemReadMark"], function* ({ input, db }) {
       const itemId = yield* pathUuid(input.params.id);
 
-      return yield* readMarkMoved(context.db, itemId, input.body);
-    }),
-    remindItem: signedIn.remindItem.use(writeReceiptMiddleware).effect(function* ({
-      input,
-      context,
-    }) {
-      return yield* remindOf(context.db, input);
-    }),
-    snoozeItem: signedIn.snoozeItem.use(writeReceiptMiddleware).effect(function* ({
-      input,
-      context,
-    }) {
-      return yield* remindOf(context.db, input);
-    }),
-    markAllRead: signedIn.markAllRead.use(writeReceiptMiddleware).effect(function* ({
-      input,
-      context,
-    }) {
+      return yield* readMarkMoved(db, itemId, input.body);
+    }).use(writeReceiptMiddleware),
+    remindItem: handle(hostedOperations["inbox.remindItem"], function* ({ input, db }) {
+      return yield* remindOf(db, input);
+    }).use(writeReceiptMiddleware),
+    snoozeItem: handle(hostedOperations["inbox.snoozeItem"], function* ({ input, db }) {
+      return yield* remindOf(db, input);
+    }).use(writeReceiptMiddleware),
+    markAllRead: handle(hostedOperations["inbox.markAllRead"], function* ({ input, db }) {
       return yield* hostedStoreOrUnavailable(
-        withWriteReceipt(markInboxAndThreadsRead(context.db, input.workspaceId)),
+        withWriteReceipt(markInboxAndThreadsRead(db, input.workspaceId)),
       );
-    }),
-    rankNow: signedIn.rankNow.effect(function* () {
+    }).use(writeReceiptMiddleware),
+    rankNow: handle(hostedOperations["inbox.rankNow"], function* () {
       return yield* Effect.succeed({ queued: false });
     }),
-  };
+  });
 }

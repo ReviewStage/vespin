@@ -7,7 +7,6 @@ import {
   HOSTED_API_ERROR,
   type HostedApiError,
   isWireUuid,
-  LATEST_INSTANT,
   WIRE_UUID_LENGTH,
   wireUuidSchema,
 } from "@repo/wire";
@@ -22,7 +21,6 @@ export {
   HOSTED_API_ERROR,
   type HostedApiError,
   isWireUuid,
-  LATEST_INSTANT,
   WIRE_UUID_LENGTH,
   wireUuidSchema,
 };

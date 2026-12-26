@@ -3,10 +3,13 @@ import { AGENTS_PATH } from "@repo/wire/agents";
 import { AUTOMATION_WORKSPACE_RUNS_PATH, AUTOMATIONS_PATH } from "@repo/wire/automations";
 import { EVENTS_PATH } from "@repo/wire/events";
 import { GITHUB_PATH } from "@repo/wire/github";
+import { INBOX_PATH } from "@repo/wire/inbox";
 import { INSTALLED_SKILLS_PATH } from "@repo/wire/installed-skills";
 import { INTEGRATIONS_PATH } from "@repo/wire/integrations";
 import { LATER_PATH } from "@repo/wire/later";
 import { MCP_CLIENTS_PATH } from "@repo/wire/mcp-clients";
+import { MEDIA_COMMENT_COUNTS_PATH } from "@repo/wire/media-comments";
+import { PAGE_COMMENT_COUNTS_PATH } from "@repo/wire/page-comments";
 import { REPOSITORY_PINS_PATH } from "@repo/wire/repository-pins";
 import { SLACK_MEMBER_TOKEN_PATH } from "@repo/wire/slack-member-token";
 import { SUPPORT_ACCESS_PATH } from "@repo/wire/support-access";
@@ -35,7 +38,7 @@ export const HOSTED_SERVICE_PATH = {
   ACCOUNT_INTEGRATIONS_CONNECTED: "/api/account/integrations/connected",
   ACCOUNT_CUSTOM_MCP_SERVERS_BEGIN: "/api/account/custom-mcp-servers/begin",
   ACCOUNT_CUSTOM_MCP_SERVERS_CONNECTED: "/api/account/custom-mcp-servers/connected",
-  INBOX: "/api/inbox",
+  INBOX: INBOX_PATH,
   LATER: LATER_PATH,
   SENT: "/api/sent",
   INBOX_READ: "/api/inbox/read",
@@ -139,8 +142,8 @@ export const HOSTED_SERVICE_PATH = {
   AUTOMATION_WORKSPACE_RUNS: AUTOMATION_WORKSPACE_RUNS_PATH,
   INSTALLED_SKILLS: INSTALLED_SKILLS_PATH,
   TASKS: TASKS_PATH,
-  MEDIA_COMMENT_COUNTS: "/api/media/comments/counts",
-  PAGE_COMMENT_COUNTS: "/api/pages/comments/counts",
+  MEDIA_COMMENT_COUNTS: MEDIA_COMMENT_COUNTS_PATH,
+  PAGE_COMMENT_COUNTS: PAGE_COMMENT_COUNTS_PATH,
   REPOSITORY_PINS: REPOSITORY_PINS_PATH,
   TASK_SECTIONS: TASK_SECTIONS_PATH,
   GITHUB_REPOSITORIES: GITHUB_PATH.REPOSITORIES,

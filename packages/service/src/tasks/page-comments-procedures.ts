@@ -7,6 +7,7 @@ import {
   readPageCommentThreads,
 } from "@repo/database/models/page-comments";
 import { TOPIC } from "@repo/database/sync/notification";
+import { hostedOperations } from "@repo/features/contract";
 import {
   DESCRIPTION_COMMENT_ACTOR,
   DESCRIPTION_COMMENTS_CURSOR_START,
@@ -23,6 +24,7 @@ import {
   type UserIdResolver,
 } from "../http/http-effect.js";
 import { accountMiddleware, hosted } from "../orpc/base.js";
+import { handle } from "../orpc/handle.js";
 import { startPageCommentThread } from "./description-comment-writes.js";
 import { memberCommentAnswer, reviewOf, withTxid } from "./description-comments-procedures.js";
 
@@ -53,29 +55,29 @@ function pageCommentsPast(
 export function pageCommentsProcedures(seams: PageCommentsProcedureSeams) {
   const member = hosted.pageComments.use(accountMiddleware(seams.resolveUserId));
 
-  return {
-    read: member.read.effect(function* ({ input, context }) {
+  return member.router({
+    read: handle(hostedOperations["pageComments.read"], function* ({ input, db }) {
       const pageId = yield* pathUuid(input.id);
 
       const read = yield* hostedStoreOrUnavailable(
-        pageCommentsPast(context.db, pageId, input.after ?? DESCRIPTION_COMMENTS_CURSOR_START),
+        pageCommentsPast(db, pageId, input.after ?? DESCRIPTION_COMMENTS_CURSOR_START),
       );
 
       if (Option.isNone(read)) return yield* Effect.fail(HOSTED_REFUSAL.NOT_FOUND);
 
       return read.value;
     }),
-    counts: member.counts.effect(function* ({ input, context }) {
-      const counts = yield* hostedStoreOrUnavailable(readPageCommentCounts(context.db, input.ids));
+    counts: handle(hostedOperations["pageComments.counts"], function* ({ input, db }) {
+      const counts = yield* hostedStoreOrUnavailable(readPageCommentCounts(db, input.ids));
 
       return { counts };
     }),
-    start: member.start.effect(function* ({ input, context }) {
+    start: handle(hostedOperations["pageComments.start"], function* ({ input, userId }) {
       const start = input.body;
       const pageId = yield* pathUuid(input.params.id);
 
       if (start.page.id !== pageId) return yield* Effect.fail(HOSTED_REFUSAL.INVALID_REQUEST);
-      const writer = { actor: DESCRIPTION_COMMENT_ACTOR.MEMBER, userId: context.userId } as const;
+      const writer = { actor: DESCRIPTION_COMMENT_ACTOR.MEMBER, userId } as const;
 
       const outcome = yield* hostedStoreOrUnavailable(startPageCommentThread(writer, start));
 
@@ -88,7 +90,7 @@ export function pageCommentsProcedures(seams: PageCommentsProcedureSeams) {
       }
 
       const body = yield* memberCommentAnswer(outcome, {
-        userId: context.userId,
+        userId,
         words: start.words,
         clientKey: start.clientKey,
         isReply: false,
@@ -100,5 +102,5 @@ export function pageCommentsProcedures(seams: PageCommentsProcedureSeams) {
         body: withTxid(body, outcome),
       };
     }),
-  };
+  });
 }

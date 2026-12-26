@@ -34,8 +34,6 @@ import { billingRequiredDataSchema } from "./billing-refusal-wire.js";
 import { agentsContract } from "./contract/agents.js";
 import { dictationContract } from "./contract/dictation.js";
 import { hostsContract } from "./contract/hosts.js";
-import { inboxContract } from "./contract/inbox.js";
-import { messagesContract } from "./contract/messages.js";
 import { operationsContract } from "./contract/operations.js";
 import { sentContract } from "./contract/sent.js";
 import { voiceContract } from "./contract/voice.js";
@@ -128,7 +126,9 @@ import { voiceSessionRequestSchema } from "./voice-wire.js";
 
 const {
   account: accountContract,
+  inbox: inboxContract,
   liveActivities: liveActivitiesContract,
+  messages: messagesContract,
   models: modelsContract,
   pushDevices: pushDevicesContract,
 } = operationsContract;
