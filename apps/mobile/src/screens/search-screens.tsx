@@ -31,7 +31,6 @@ import {
   searchPlaceholder,
   searchReadingWords,
   searchTallyWords,
-  sectionScope,
   showAllHeard,
   shownOfWords,
 } from "@repo/features/search-found-model";
@@ -556,13 +555,12 @@ function FoundList({
   const cut = (kind: SearchSection) => {
     const total = (found[kind] ?? []).length;
     const listed = (shown[kind] ?? []).length;
-    const own = sectionScope(kind);
 
     if (listed >= total) return {};
 
-    if (titled && own !== undefined) {
+    if (titled) {
       return {
-        more: { label: SHOW_ALL, heard: showAllHeard(kind, total), onPress: () => show(own) },
+        more: { label: SHOW_ALL, heard: showAllHeard(kind, total), onPress: () => show(kind) },
       };
     }
 
@@ -872,7 +870,7 @@ function useSearchTabBegun(pushed: boolean): boolean {
 
 function scopeTotal(found: FoundHere, scope: SearchScope): number {
   return Object.values(SEARCH_SECTION)
-    .filter((kind) => scope === SEARCH_SCOPE.ALL || sectionScope(kind) === scope)
+    .filter((kind) => scope === SEARCH_SCOPE.ALL || kind === scope)
     .reduce((sum, kind) => sum + (found[kind] ?? []).length, 0);
 }
 

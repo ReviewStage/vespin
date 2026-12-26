@@ -203,20 +203,16 @@ export function Button(props: ButtonProps) {
   );
 }
 
-function capsuleModifiers(colors: BrandColors, filled: boolean, edge: string = colors.CHIP_EDGE) {
+function capsuleModifiers(colors: BrandColors, edge: string) {
   return [
     padding(CAPSULE_PADDING),
-    background(filled ? colors.TEXT : colors.SURFACE, SwiftModifiers.shapes.capsule()),
-    ...(filled
-      ? []
-      : [
-          strokeBorder({
-            content: edge,
-            // oxlint-disable-next-line anti-slop/no-shape-in-symbol-names -- @expo/ui names this parameter `shape`.
-            shape: "capsule",
-            style: { lineWidth: HAIRLINE },
-          }),
-        ]),
+    background(colors.SURFACE, SwiftModifiers.shapes.capsule()),
+    strokeBorder({
+      content: edge,
+      // oxlint-disable-next-line anti-slop/no-shape-in-symbol-names -- @expo/ui names this parameter `shape`.
+      shape: "capsule",
+      style: { lineWidth: HAIRLINE },
+    }),
   ];
 }
 
@@ -1021,7 +1017,7 @@ export type ReactionPill = {
 function ReactionPillView({ pill }: { readonly pill: ReactionPill }) {
   const colors = useColors();
   const ink = pill.mine ? colors.ACCENT_TEXT : colors.TEXT;
-  const look = capsuleModifiers(colors, false, pill.mine ? colors.ACCENT : colors.CHIP_EDGE);
+  const look = capsuleModifiers(colors, pill.mine ? colors.ACCENT : colors.CHIP_EDGE);
 
   const heard = [
     accessibilityLabel(pill.who),

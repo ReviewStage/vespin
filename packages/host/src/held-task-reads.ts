@@ -6,7 +6,7 @@ import { type HeldTask, TASK_CALL_FAILURE, type TaskCallFailure } from "@repo/fe
 import type { EntityPool } from "@repo/sync";
 import { Effect, Equal, FiberMap, Option, Queue, Schedule, Schema, type Scope } from "effect";
 import { type AppHeldTasks, NO_KEYS_HELD } from "./app-state.js";
-import { type HeldKeeping, type HeldKeptStore, keptHeld } from "./held-kept.js";
+import { type HeldKeeping, type HeldKeptStore, keptAsIs } from "./held-kept.js";
 import { type HeldAnswers, heldSlice } from "./live-collection.js";
 import {
   confirmWrite,
@@ -30,14 +30,12 @@ const heldTaskSchema = Schema.Union([
 ]);
 
 function keptDescriptions(store: HeldKeptStore | undefined): HeldKeeping<string, HeldTask> {
-  return keptHeld(store, {
+  return keptAsIs(store, {
     read: "taskDescription",
     version: 1,
     entries: KEPT_DESCRIPTIONS,
     keyOf: (taskId: string) => taskId,
     schema: heldTaskSchema,
-    keptOf: (held: HeldTask) => held,
-    rowsOf: (held): HeldTask => held,
   });
 }
 

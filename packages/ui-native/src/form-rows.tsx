@@ -28,7 +28,6 @@ import {
   textInputAutocapitalization,
   tint,
 } from "@expo/ui/swift-ui/modifiers";
-import { longPasteIn } from "@repo/features/long-paste";
 import { useEffect, useRef } from "react";
 import { type AttachedPicture, AttachedPictures } from "./composer-head.js";
 import { forgetField, noteFieldFocus } from "./field-focus.js";
@@ -67,7 +66,6 @@ type WordsFieldProps = {
   readonly disabled?: boolean | undefined;
   readonly verbatim?: boolean | undefined;
   readonly look?: WordsLook | undefined;
-  readonly onLongPaste?: ((words: string) => boolean) | undefined;
   readonly maxLength?: number | undefined;
 };
 
@@ -82,7 +80,6 @@ export function WordsField({
   disabled = false,
   verbatim = false,
   look = WORDS_LOOK.ROW,
-  onLongPaste,
   maxLength,
 }: WordsFieldProps) {
   const colors = useColors();
@@ -105,10 +102,7 @@ export function WordsField({
   }, [words, text]);
 
   const type = (next: string) => {
-    const pasted = onLongPaste === undefined ? undefined : longPasteIn(shown.current, next);
-    const taken = pasted !== undefined && onLongPaste?.(pasted.words) === true;
-    const kept = taken ? pasted.kept : next;
-    const words = maxLength === undefined ? kept : kept.slice(0, maxLength);
+    const words = maxLength === undefined ? next : next.slice(0, maxLength);
     shown.current = words;
 
     if (words !== next) text.set(words);

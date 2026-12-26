@@ -621,6 +621,8 @@ interface HostCapacity {
   readonly memoryMib: number;
 }
 
+const ROOMY_DISK: DiskFreeBytes = () => Effect.succeed(1024 ** 4);
+
 const ROOMY_MAC: HostCapacity = { cpus: 16, memoryMib: 65536 };
 
 interface AnsweringOptions extends FakeSmolvmOptions {
@@ -685,8 +687,8 @@ const answeringAll = (
       decider: ENV_KEPT_DECIDER,
       seeds: folder,
       image: options.image ?? IMAGE_READY,
-      machines: options.machines,
-      diskFreeBytes: options.diskFreeBytes,
+      machines: options.machines ?? folder,
+      diskFreeBytes: options.diskFreeBytes ?? ROOMY_DISK,
       arch: DEVICE_ARCH.ARM64,
       capacity: options.capacity ?? ROOMY_MAC,
       serve: Stream.make({ state: SMOLVM_SERVE_STATE.ANSWERING, restarted: false }),
@@ -854,6 +856,8 @@ const hosting = (queued: readonly Queued[], options: HostingOptions = {}) =>
       decider: ENV_KEPT_DECIDER,
       seeds: folder,
       image: options.image ?? IMAGE_READY,
+      machines: folder,
+      diskFreeBytes: ROOMY_DISK,
       arch: DEVICE_ARCH.ARM64,
       capacity: ROOMY_MAC,
       serve:

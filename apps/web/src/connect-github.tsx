@@ -3,7 +3,6 @@ import {
   type ConnectStep,
   connectStepFromSearch,
   failedLinkAddress,
-  LINK_FAILED,
   linkErrorWords,
 } from "@repo/features/connect-github-step";
 import { browserRefusal } from "@repo/features/contract/browser-client";
@@ -109,7 +108,7 @@ async function connect(intent: string): Promise<View> {
   if (linked.error) {
     return said(
       LANDING_OUTCOME.NOT_COMPLETED,
-      `${asSentence(linkErrorWords(LINK_FAILED.CONNECT, linked.error.code, linked.error.message))} ${RELOAD}`,
+      `${asSentence(linkErrorWords(linked.error.code, linked.error.message))} ${RELOAD}`,
     );
   }
 
@@ -120,7 +119,7 @@ function settledView(step: ConnectStep): View | undefined {
   if (step.kind === CONNECT_STEP.DONE) return said(LANDING_OUTCOME.CONNECTED);
 
   if (step.kind === CONNECT_STEP.FAILED) {
-    return said(LANDING_OUTCOME.NOT_COMPLETED, linkErrorWords(LINK_FAILED.CONNECT, step.code));
+    return said(LANDING_OUTCOME.NOT_COMPLETED, linkErrorWords(step.code));
   }
 
   if (step.kind === CONNECT_STEP.NOTHING) return said(LANDING_OUTCOME.NOTHING_TO_CONNECT);

@@ -84,23 +84,8 @@ export interface UnsentSendsSummary {
   readonly queued: readonly UnsentSend[];
   readonly failed: readonly UnsentSend[];
   readonly all: readonly UnsentSend[];
-  readonly queuedCount: number;
-  readonly failedCount: number;
   readonly totalCount: number;
-  readonly queuedInboxCount: number;
-  readonly queuedCatchUpCount: number;
 }
-
-export const EMPTY_UNSENT_SENDS: UnsentSendsSummary = {
-  queued: [],
-  failed: [],
-  all: [],
-  queuedCount: 0,
-  failedCount: 0,
-  totalCount: 0,
-  queuedInboxCount: 0,
-  queuedCatchUpCount: 0,
-};
 
 function queuedSendOf(entry: QueuedSendInput): UnsentSend {
   if (entry.kind === UNSENT_SEND_KIND.CHAT_SEND) {
@@ -199,10 +184,6 @@ export function unsentSendsOf({
   undelivered = [],
   refusedWhy,
 }: UnsentSendsInput): UnsentSendsSummary {
-  if (queued.length === 0 && refused.length === 0 && undelivered.length === 0) {
-    return EMPTY_UNSENT_SENDS;
-  }
-
   const queuedByKey = new Map<string, UnsentSend>();
 
   for (const entry of queued) {
@@ -228,24 +209,10 @@ export function unsentSendsOf({
   const failedList = [...failedByKey.values()].toSorted((one, other) => other.at - one.at);
   const all = [...failedList, ...queuedList];
 
-  let queuedInboxCount = 0;
-  let queuedCatchUpCount = 0;
-
-  for (const entry of queuedList) {
-    if (entry.kind !== UNSENT_SEND_KIND.INBOX_MESSAGE) continue;
-    queuedInboxCount += 1;
-
-    if (entry.answers !== undefined) queuedCatchUpCount += 1;
-  }
-
   return {
     queued: queuedList,
     failed: failedList,
     all,
-    queuedCount: queuedList.length,
-    failedCount: failedList.length,
     totalCount: all.length,
-    queuedInboxCount,
-    queuedCatchUpCount,
   };
 }

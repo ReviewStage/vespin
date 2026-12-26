@@ -658,6 +658,10 @@ function guarded<A>(kept: Effect.Effect<A>, failed: A): Effect.Effect<A> {
   );
 }
 
+function transcriptId({ agentId, call }: Transcript): string {
+  return JSON.stringify([agentId, call]);
+}
+
 export function turnsPool(
   dependencies: TurnsPoolDependencies,
 ): Effect.Effect<TurnsPool, never, Scope.Scope> {
@@ -667,7 +671,7 @@ export function turnsPool(
     const turns = yield* Semaphore.make(1);
     const stands = yield* Semaphore.make(1);
     let stood: Stood | undefined;
-    const holds = new Map<string, Map<string, number>>();
+    const holds = new Map<string, number>();
     const drawns = new Set<Drawn>();
 
     const overlays = new Map<string, Map<string, Overlay>>();
@@ -699,33 +703,25 @@ export function turnsPool(
       for (const agentId of gone) writtenHeads.delete(agentId);
     };
 
-    const holdsOf = (transcript: Transcript) =>
-      holds.get(transcript.agentId)?.get(transcript.call) ?? 0;
+    const holdsOf = (transcript: Transcript) => holds.get(transcriptId(transcript)) ?? 0;
 
     const counted = (transcript: Transcript, by: number) => {
-      const calls = holds.get(transcript.agentId) ?? new Map<string, number>();
-      const count = (calls.get(transcript.call) ?? 0) + by;
+      const count = holdsOf(transcript) + by;
 
-      if (count > 0) calls.set(transcript.call, count);
-      else calls.delete(transcript.call);
-
-      if (calls.size > 0) holds.set(transcript.agentId, calls);
-      else holds.delete(transcript.agentId);
+      if (count > 0) holds.set(transcriptId(transcript), count);
+      else holds.delete(transcriptId(transcript));
 
       return count;
     };
 
     let landings = 0;
-    const stamps = new Map<string, Map<string, number>>();
+    const stamps = new Map<string, number>();
 
-    const stampOf = (transcript: Transcript) =>
-      stamps.get(transcript.agentId)?.get(transcript.call) ?? 0;
+    const stampOf = (transcript: Transcript) => stamps.get(transcriptId(transcript)) ?? 0;
 
     const stamped = (transcript: Transcript) => {
       landings += 1;
-      const calls = stamps.get(transcript.agentId) ?? new Map<string, number>();
-      calls.set(transcript.call, landings);
-      stamps.set(transcript.agentId, calls);
+      stamps.set(transcriptId(transcript), landings);
     };
 
     const keptOf = (transcript: Transcript) =>
@@ -922,25 +918,7 @@ export function turnsPool(
             undefined,
           );
 
-    const lost = new Map<string, Set<string>>();
-
-    const lostOf = (transcript: Transcript) =>
-      lost.get(transcript.agentId)?.has(transcript.call) === true;
-
-    const markedLost = (transcript: Transcript) => {
-      const calls = lost.get(transcript.agentId) ?? new Set<string>();
-      calls.add(transcript.call);
-      lost.set(transcript.agentId, calls);
-    };
-
-    const found = (transcript: Transcript) => {
-      const calls = lost.get(transcript.agentId);
-
-      if (calls === undefined) return;
-      calls.delete(transcript.call);
-
-      if (calls.size === 0) lost.delete(transcript.agentId);
-    };
+    const lost = new Set<string>();
 
     const redrawn = (of: TurnsOf) => {
       for (const drawn of drawns) {
@@ -967,7 +945,7 @@ export function turnsPool(
     ) =>
       Effect.andThen(
         Effect.sync(() => {
-          if (gone) markedLost(transcriptOf(key));
+          if (gone) lost.add(transcriptId(transcriptOf(key)));
           heardOf(transcriptOf(key));
         }),
         SubscriptionRef.set(stood, { kind: LIVE_STATE.BROKEN, cause }),
@@ -1020,7 +998,7 @@ export function turnsPool(
                 as === LANDED.STALE
                   ? Deferred.succeed(stale, undefined)
                   : Effect.andThen(
-                      Effect.sync(() => found(transcript)),
+                      Effect.sync(() => lost.delete(transcriptId(transcript))),
                       SubscriptionRef.set(stood, transcriptStood(rows)),
                     ),
             ),
@@ -1172,8 +1150,8 @@ export function turnsPool(
 
     const borrowed: TurnsPool["borrowed"] = (key) =>
       dependencies.on() &&
-      !lostOf({ agentId: key.agentId, call: OWN_TRANSCRIPT }) &&
-      !lostOf(transcriptOf(key))
+      !lost.has(transcriptId({ agentId: key.agentId, call: OWN_TRANSCRIPT })) &&
+      !lost.has(transcriptId(transcriptOf(key)))
         ? Option.some(RcMap.get(reads, key))
         : Option.none();
 

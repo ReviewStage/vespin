@@ -47,18 +47,11 @@ const SWATCH_FIRST_ROW = 5;
 
 export const FACE_COLORS: readonly ManagerFaceColor[] = MANAGER_FACE_PICK_COLORS;
 
-export const FACE_COLOR_ROWS: readonly (readonly ManagerFaceColor[])[] = [
-  FACE_COLORS.slice(0, SWATCH_FIRST_ROW),
-  FACE_COLORS.slice(SWATCH_FIRST_ROW),
-];
-
 export function swatchRows(
   ringSide: number,
   availableWidth: number,
 ): readonly (readonly ManagerFaceColor[])[] {
-  if (ringSide * SWATCH_FIRST_ROW <= availableWidth) return FACE_COLOR_ROWS;
-
-  const perRow = Math.max(1, Math.floor(availableWidth / ringSide));
+  const perRow = Math.max(1, Math.min(SWATCH_FIRST_ROW, Math.floor(availableWidth / ringSide)));
 
   return Array.from({ length: Math.ceil(FACE_COLORS.length / perRow) }, (_, at) =>
     FACE_COLORS.slice(at * perRow, (at + 1) * perRow),

@@ -564,10 +564,6 @@ function adminFields(step: string | undefined, rest: readonly string[]) {
     : undefined;
 }
 
-function workspaceStep(workspace: string): boolean {
-  return ID.test(workspace);
-}
-
 function taskLink(taskId: string, hash: string): LinkDestination | undefined {
   if (hash === "" || hash === "#") {
     return Option.getOrUndefined(readPlace({ kind: LINK_DESTINATION.TASK, taskId: taskId }));
@@ -797,7 +793,7 @@ export function readLink(target: string): ReadLink | undefined {
 
   if (place === undefined) return undefined;
 
-  if (WORKSPACE_PLACES.has(place.kind) && !workspaceStep(workspace)) return undefined;
+  if (WORKSPACE_PLACES.has(place.kind) && !ID.test(workspace)) return undefined;
 
   return { workspace, place };
 }

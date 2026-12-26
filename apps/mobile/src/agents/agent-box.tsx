@@ -11,7 +11,6 @@ import {
   type BarMenuGroup,
   CHOICE_MARK,
   GLYPH,
-  MENU_CHIP_LOOK,
   MenuChip,
   ModelChoicePopover,
   ModelChoiceSheet,
@@ -54,15 +53,7 @@ function AgentModelChip({
 
   const harness = providerOf(pick.model);
 
-  return (
-    <MenuChip
-      look={MENU_CHIP_LOOK.COMPOSER}
-      label={model}
-      {...(harness === undefined ? {} : { harness })}
-      onOpen={onOpen}
-      testId={MODEL_CHIP_ID}
-    />
-  );
+  return <MenuChip label={model} harness={harness} onOpen={onOpen} testId={MODEL_CHIP_ID} />;
 }
 
 function machineMenu(

@@ -252,13 +252,10 @@ export function workspaceUnsentSends(
 export function draftPlaceTitle(
   place: ComposerDraftPlace,
   itemTitle?: string | undefined,
-  managerChatThread?: boolean,
 ): string | undefined {
   if (place.kind === COMPOSER_DRAFT_PLACE.INBOX) return itemTitle ?? DRAFTS_SENT_WORDS.REPLY;
 
-  return place.thread !== undefined || managerChatThread === true
-    ? DRAFTS_SENT_WORDS.THREAD
-    : undefined;
+  return place.thread === undefined ? undefined : DRAFTS_SENT_WORDS.THREAD;
 }
 
 export function draftPickSummary(draft: DraftPicks): readonly string[] {

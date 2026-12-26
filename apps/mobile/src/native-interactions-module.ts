@@ -32,15 +32,7 @@ export function pickFiles(allowMultiple: boolean): Promise<readonly PickedNative
   return nativeInteractionsModule.pickFiles(allowMultiple);
 }
 
-export function hearInputs(
-  tapped: (at: number) => void,
-  menuShown: (ms: number) => void,
-): () => void {
-  const taps = nativeInteractionsModule.addListener("onTapped", ({ at }) => tapped(at));
-  const menus = nativeInteractionsModule.addListener("onMenuShown", ({ ms }) => menuShown(ms));
-
-  return () => {
-    taps.remove();
-    menus.remove();
-  };
+export function hearInputs(tapped: (at: number) => void, menuShown: (ms: number) => void): void {
+  nativeInteractionsModule.addListener("onTapped", ({ at }) => tapped(at));
+  nativeInteractionsModule.addListener("onMenuShown", ({ ms }) => menuShown(ms));
 }

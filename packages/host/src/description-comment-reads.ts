@@ -29,7 +29,7 @@ import {
   type HeldKeeping,
   type HeldKept,
   type HeldKeptStore,
-  keptHeld,
+  keptAsIs,
   NOT_STORED,
 } from "./held-kept.js";
 import { type HeldAnswers, heldSlice } from "./live-collection.js";
@@ -212,14 +212,12 @@ function keptThreadsOf(
   entries: number,
   idOf: (subject: CommentSubjectKey) => string,
 ): HeldKept<CommentSubjectKey, readonly DescriptionCommentThread[]> {
-  return keptHeld(store, {
+  return keptAsIs(store, {
     read,
     version: 1,
     entries,
     keyOf: idOf,
     schema: keptThreadsSchema,
-    keptOf: (threads: readonly DescriptionCommentThread[]) => threads,
-    rowsOf: (threads): readonly DescriptionCommentThread[] => threads,
   });
 }
 

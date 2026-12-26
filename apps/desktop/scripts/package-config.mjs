@@ -64,10 +64,7 @@ export function swiftCompilerArguments(source, output, frameworks = ["AppKit"]) 
 }
 
 export function resolveSigningMode(env) {
-  const rawIdentity = env.APP_CODESIGN_IDENTITY;
-
-  const identity =
-    Object.prototype.toString.call(rawIdentity) === "[object String]" ? rawIdentity.trim() : "";
+  const identity = env.APP_CODESIGN_IDENTITY?.trim();
 
   return identity ? { mode: SIGNING_MODE.DEVELOPER_ID, identity } : { mode: SIGNING_MODE.AD_HOC };
 }

@@ -1590,9 +1590,7 @@ function ManagerThreadCard({
         entry.key,
         doors.remind.removeDue({
           itemIds: dueItemIds(entry),
-          thread: threadReminderDue(read, Date.now())
-            ? { agentId, rootId, remindAt: entry.remindAt, asks: asks.map(({ item }) => item) }
-            : undefined,
+          thread: threadReminderDue(read, Date.now()) ? { agentId, rootId } : undefined,
         }),
       )
     : undefined;

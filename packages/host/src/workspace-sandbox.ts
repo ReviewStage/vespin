@@ -134,16 +134,13 @@ export function workspaceSandbox(
     const owedSizes: Owed = MutableHashMap.empty();
     let moves = 0;
 
-    let setupsBuilt: Pick<HeldFetch<string, unknown>, "wake"> | undefined;
-    let sizesBuilt: Pick<HeldFetch<string, unknown>, "wake"> | undefined;
-
     const askedLater =
-      (read: () => Pick<HeldFetch<string, unknown>, "wake"> | undefined) => (workspaceId: string) =>
+      (read: () => Pick<HeldFetch<string, unknown>, "wake">) => (workspaceId: string) =>
         Effect.asVoid(
           Effect.forkIn(
             Effect.andThen(
               Effect.sleep(OWED_AGAIN),
-              Effect.suspend(() => read()?.wake((other) => other === workspaceId) ?? Effect.void),
+              Effect.suspend(() => read().wake((other) => other === workspaceId)),
             ),
             scope,
           ),
@@ -161,7 +158,7 @@ export function workspaceSandbox(
       fetch: fetchedOf(
         calls.setup,
         owedSetups,
-        askedLater(() => setupsBuilt),
+        askedLater(() => setups),
       ),
       tell: yield* besidePoolByKey(pool, SANDBOX_SETUP_KIND, dependencies.tell.setup),
     });
@@ -178,13 +175,10 @@ export function workspaceSandbox(
       fetch: fetchedOf(
         calls.size,
         owedSizes,
-        askedLater(() => sizesBuilt),
+        askedLater(() => sizes),
       ),
       tell: yield* besidePoolByKey(pool, SANDBOX_SIZE_KIND, dependencies.tell.size),
     });
-
-    setupsBuilt = setups;
-    sizesBuilt = sizes;
 
     const moved = <Rows>(read: HeldFetch<string, Rows>, owed: Owed, workspaceId: string) =>
       Effect.suspend(() => {

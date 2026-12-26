@@ -21,7 +21,7 @@ function deferred() {
   return { promise, resolve, reject };
 }
 
-function createFixture(options?: { readonly failCopy?: Error }) {
+function createFixture() {
   const existing = new Set<string>();
 
   const pendingCopies: Array<{
@@ -50,8 +50,6 @@ function createFixture(options?: { readonly failCopy?: Error }) {
 
       await gate.promise;
 
-      if (options?.failCopy !== undefined) throw options.failCopy;
-
       if (existing.has(destinationUri) && copyOptions?.overwrite !== true) {
         throw new Error(
           `“80650ee1c395f0edb8c68cfec27820b9” couldn’t be copied to “loaded-${DIGEST}” because an item with the same name already exists.`,
@@ -63,6 +61,7 @@ function createFixture(options?: { readonly failCopy?: Error }) {
   };
 
   return {
+    seam,
     loaderPicture: createLoaderPicture(seam),
     existing,
     pendingCopies,
@@ -99,22 +98,15 @@ it("awaits the copy and deduplicates concurrent copies to the same loaded destin
 it("propagates copy failures through the returned promise and allows a retry", async () => {
   const copyError = new Error("disk full");
   let shouldFail = true;
-  const existing = new Set<string>();
+  const { seam, existing } = createFixture();
 
-  const seam: LoaderPictureSeam = {
-    cachePath: async () => CACHE_PATH,
-    readHead: async () => PNG_HEAD,
-    extensionOf: (type) => (type === "image/png" ? "png" : undefined),
-    digest: async () => DIGEST,
-    namedUri: (folderName, fileName) => `file:///cache/${folderName}/${fileName}`,
-    exists: (uri) => existing.has(uri),
+  const loaderPicture = createLoaderPicture({
+    ...seam,
     copy: async (_sourceUri, destinationUri) => {
       if (shouldFail) throw copyError;
       existing.add(destinationUri);
     },
-  };
-
-  const loaderPicture = createLoaderPicture(seam);
+  });
 
   await expect(loaderPicture(SOURCE_URL, "Screenshot")).rejects.toBe(copyError);
 

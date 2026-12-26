@@ -8,9 +8,8 @@ import {
 } from "@repo/features/admin-overview-vocabulary";
 import {
   ADMIN_METRICS_SCOPE,
-  ADMIN_METRICS_SCOPE_PARAM,
   ADMIN_METRICS_WINDOW_DEFAULT,
-  ADMIN_METRICS_WINDOW_PARAM,
+  ADMIN_QUERY,
   ADMIN_READ,
   ADMIN_REFUSED,
   type AdminReadAnswer,
@@ -94,11 +93,9 @@ const ADMIN_ACCOUNTS = 3;
 const NON_ADMIN_ACCOUNTS = 640;
 
 function adminMetrics(query: Readonly<Record<string, string>>, now: number): AdminMetrics {
-  const windowDays =
-    adminMetricsWindow(query[ADMIN_METRICS_WINDOW_PARAM]) ?? ADMIN_METRICS_WINDOW_DEFAULT;
+  const windowDays = adminMetricsWindow(query[ADMIN_QUERY.WINDOW]) ?? ADMIN_METRICS_WINDOW_DEFAULT;
 
-  const adminsHidden =
-    adminMetricsScope(query[ADMIN_METRICS_SCOPE_PARAM]) !== ADMIN_METRICS_SCOPE.ALL;
+  const adminsHidden = adminMetricsScope(query[ADMIN_QUERY.SCOPE]) !== ADMIN_METRICS_SCOPE.ALL;
 
   const activeIn = (monthly: number) =>
     Math.min(windowDays, Math.max(1, Math.round((monthly * windowDays) / 30)));

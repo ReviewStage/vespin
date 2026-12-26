@@ -104,35 +104,18 @@ function coloredLines(
   });
 }
 
-function languageOfFence(
-  sharedHighlighter: SharedHighlighter,
-  name: string,
-): Effect.Effect<string | undefined> {
-  const lower = name.toLowerCase();
-
-  return Effect.map(sharedHighlighter, (highlighter) => highlighter?.languageNamed(lower));
-}
-
-export interface TaskCodeColoring {
-  readonly highlightSnippet: (language: string, code: string) => Effect.Effect<CodeToken[][]>;
-}
-
-function taskCodeColoring(
-  load: Effect.Effect<TaskCodeHighlighter, Cause.UnknownError>,
-): TaskCodeColoring {
-  const sharedHighlighter = sharedHighlighterOf(load);
-
-  return {
-    highlightSnippet: (language, code) =>
-      Effect.flatMap(languageOfFence(sharedHighlighter, language), (fenced) =>
-        coloredLines(sharedHighlighter, fenced, code.split("\n")),
-      ),
-  };
-}
-
-export const { highlightSnippet } = taskCodeColoring(
+const sharedHighlighter = sharedHighlighterOf(
   Effect.map(
     Effect.tryPromise(() => import("./task-code-highlighter.js")),
     (module) => module.createTaskCodeHighlighter(),
   ),
 );
+
+export function highlightSnippet(language: string, code: string): Effect.Effect<CodeToken[][]> {
+  const lower = language.toLowerCase();
+
+  return Effect.flatMap(
+    Effect.map(sharedHighlighter, (highlighter) => highlighter?.languageNamed(lower)),
+    (fenced) => coloredLines(sharedHighlighter, fenced, code.split("\n")),
+  );
+}
