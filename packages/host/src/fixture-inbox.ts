@@ -4033,14 +4033,14 @@ const DIGEST_SENDER_MESSAGES: readonly ManagerThreadMessage[] = [
     by: DEAN,
     ago: 5.5 * HOUR,
     text: "Do both addresses reach the inbox, or does one land in spam?",
-    answers: { ask: fixtureId(751), reply: INBOX_REPLY.ANSWERED },
+    settlesAsk: true,
   },
   { ago: 5 * HOUR, text: "A test digest from each address reached the inbox, not spam." },
   {
     ago: 4 * HOUR,
     text: "Both addresses pass the mail provider's checks. Which one should send the digest?",
   },
-].map(({ by, ago, text, answers }, index, { length }) => {
+].map(({ by, ago, text, settlesAsk }, index, { length }) => {
   const id =
     index === 0 ? DIGEST_SENDER.ROOT : index === length - 1 ? DIGEST_SENDER.ASK : `5f1c8a3${index}`;
 
@@ -4058,7 +4058,7 @@ const DIGEST_SENDER_MESSAGES: readonly ManagerThreadMessage[] = [
     broadcast: false,
     turnId: null,
     lineId: null,
-    ...(answers === undefined ? undefined : { answers, settlesAsk: true }),
+    ...(settlesAsk === undefined ? undefined : { settlesAsk }),
     createdAt: LANDED - ago,
     editedAt: null,
   };
