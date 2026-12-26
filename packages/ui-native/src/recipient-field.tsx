@@ -49,7 +49,7 @@ interface RecipientFieldAct {
   readonly testId?: string | undefined;
 }
 
-export interface RecipientFieldActs {
+interface RecipientFieldActs {
   readonly back?: RecipientFieldAct | undefined;
   readonly close?: RecipientFieldAct | undefined;
 }
