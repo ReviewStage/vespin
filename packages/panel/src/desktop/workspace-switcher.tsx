@@ -1,15 +1,12 @@
 import { managesWorkspace } from "@repo/features/workspace-role";
 import { WORKSPACE_SWITCHER_WORDS, workspaceSharedWords } from "@repo/features/workspace-tile";
 import { WORKSPACE_ROLE, type Workspace } from "@repo/features/workspace-wire";
-import { SETTINGS_VIEW, type SettingsLink } from "@repo/settings/settings-views";
 import type { ShortcutChord } from "@repo/settings/shortcuts";
-import { ChevronDownIcon, dropBelowStart, GearIcon, NavItem, PlusIcon, useMenu } from "@repo/ui";
+import { ChevronDownIcon, dropBelowStart, NavItem, PlusIcon, useMenu } from "@repo/ui";
 import { ShieldUserIcon, UserPlusIcon } from "@repo/ui/icons";
 import { ReplayPrivate } from "@repo/ui/session-replay-marks";
 
 import type { ReactNode } from "react";
-import { selectDemoRun } from "../demo-run.js";
-import { useOpenSettings } from "../open-settings.js";
 import { useInviteDialog } from "../settings/invite-dialog.js";
 import { selectAdminAccess, useAppStateSlice } from "../use-app-state.js";
 import { ActionMenu, type MenuAction } from "./action-menu.js";
@@ -27,19 +24,15 @@ export interface AdminMenuDoor {
 export interface WorkspaceMenuDoors {
   readonly chords: readonly ShortcutChord[];
   readonly onNewWorkspace: () => void;
-  readonly onOpenSettings: ((link: SettingsLink) => void) | undefined;
   readonly admin?: AdminMenuDoor | undefined;
 }
 
 export function useWorkspaceMenuDoors(admin: AdminMenuDoor): WorkspaceMenuDoors {
   const isAdmin = useAppStateSlice(selectAdminAccess) === true;
-  const demo = useAppStateSlice(selectDemoRun) === true;
-  const openSettings = useOpenSettings();
 
   return {
     chords: useWorkspaceChords(),
     onNewWorkspace: useOpenNewWorkspace(),
-    onOpenSettings: demo ? undefined : openSettings,
     admin: isAdmin ? admin : undefined,
   };
 }
@@ -80,28 +73,9 @@ export function workspaceMenuGroups(
         icon: <PlusIcon />,
         onSelect: doors.onNewWorkspace,
       },
-      ...settingsItems(doors, listed),
       ...adminItems(doors),
     ],
   ];
-}
-
-function settingsItems(doors: WorkspaceMenuDoors, listed: Workspace): MenuAction[] {
-  const open = doors.onOpenSettings;
-
-  if (open === undefined) return [];
-
-  return [
-    {
-      label: WORKSPACE_SWITCHER_WORDS.WORKSPACE_SETTINGS,
-      icon: <GearIcon />,
-      onSelect: () => open(settingsLink(listed)),
-    },
-  ];
-}
-
-function settingsLink(workspace: Workspace): SettingsLink {
-  return { page: SETTINGS_VIEW.WORKSPACE, workspaceId: workspace.id };
 }
 
 function adminItems(doors: WorkspaceMenuDoors): MenuAction[] {
@@ -118,32 +92,9 @@ function adminItems(doors: WorkspaceMenuDoors): MenuAction[] {
 }
 
 function workspaceHeadGroups(
-  listed: Workspace,
-  personal: boolean,
   doors: WorkspaceMenuDoors,
   onInvite: (() => void) | undefined,
 ): MenuAction[][] {
-  const open = doors.onOpenSettings;
-  const settings = open === undefined ? undefined : () => open(settingsLink(listed));
-
-  const self: MenuAction[] =
-    settings === undefined
-      ? []
-      : [
-          {
-            label: listed.name,
-            key: listed.id,
-            replayMasked: true,
-            icon: (
-              <ReplayPrivate>
-                <WorkspaceTile workspace={listed} />
-              </ReplayPrivate>
-            ),
-            detail: workspaceSharedWords(listed.memberCount, personal),
-            onSelect: settings,
-          },
-        ];
-
   const invite: MenuAction[] =
     onInvite === undefined
       ? []
@@ -155,13 +106,7 @@ function workspaceHeadGroups(
           },
         ];
 
-  const admin = adminItems(doors);
-
-  return [
-    self,
-    [...invite, ...settingsItems(doors, listed)],
-    ...(admin.length === 0 ? [] : [admin]),
-  ].filter((group) => group.length > 0);
+  return [invite, adminItems(doors)].filter((group) => group.length > 0);
 }
 
 function HeadRow({ children }: { children: ReactNode }): React.JSX.Element {
@@ -189,6 +134,18 @@ function WorkspaceHead({
     owner: listed.role === WORKSPACE_ROLE.OWNER,
   });
 
+  const groups = workspaceHeadGroups(doors, managesWorkspace(listed) ? invite.ask : undefined);
+
+  if (groups.length === 0) {
+    return (
+      <HeadRow>
+        <span className="flex min-w-0 flex-1 px-row-inset text-body-size leading-label">
+          <WorkspaceHeadName workspace={listed} />
+        </span>
+      </HeadRow>
+    );
+  }
+
   return (
     <HeadRow>
       <NavItem
@@ -207,12 +164,7 @@ function WorkspaceHead({
         <ActionMenu
           label={WORKSPACE_SWITCHER_WORDS.HEAD_MENU}
           menu={menu.drawn}
-          groups={workspaceHeadGroups(
-            listed,
-            personal,
-            doors,
-            managesWorkspace(listed) ? invite.ask : undefined,
-          )}
+          groups={groups}
           onClose={menu.close}
         />
       )}
