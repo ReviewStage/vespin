@@ -6,16 +6,18 @@ import { useQuery } from "@tanstack/react-query";
 import { useCallback } from "react";
 import { appStateQuery } from "../host/app-state-query.js";
 import { useHostActs } from "../host/host-provider.js";
+import { useHeldAgentOf } from "../tasks/task-windows.js";
 import { useReadAgent } from "./use-agent.js";
 
 export function useTasksOpened(): (agentId: string) => Promise<TasksOpened | undefined> {
   const acts = useHostActs();
+  const heldAgentOf = useHeldAgentOf();
   const readAgent = useReadAgent();
   const workspaces = useQuery({ ...appStateQuery, select: selectWorkspaces }).data;
 
   return useCallback(
     async (agentId) => {
-      const agent = await readAgent(agentId);
+      const agent = heldAgentOf(agentId) ?? (await readAgent(agentId));
 
       if (agent?.kind !== AGENT_KIND.MANAGER || agent.isPrivate !== true) return undefined;
       const answer = await acts[ACT_KIND.AGENTS_MEMBERS]({ agentId }).catch(() => undefined);
@@ -25,6 +27,6 @@ export function useTasksOpened(): (agentId: string) => Promise<TasksOpened | und
         workspace: workspaces?.find((each) => each.id === agent.workspaceId)?.name,
       };
     },
-    [acts, readAgent, workspaces],
+    [acts, heldAgentOf, readAgent, workspaces],
   );
 }
