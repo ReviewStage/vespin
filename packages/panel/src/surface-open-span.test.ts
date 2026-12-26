@@ -243,12 +243,17 @@ test.each([
 test("an open leaves the page a measure of the same times and attributes its span has", () => {
   const spans = recordedSpans(SURFACE_PLATFORM.WEB);
   const measured = vi.spyOn(performance, "measure");
+  clockAtPress();
   const page = opened(SURFACE_KIND.TASK);
   assert.ok(page !== undefined);
+  vi.spyOn(performance, "now").mockReturnValue(PRESSED_AT + 750);
   endSurfaceOpen(page, 1);
 
   assert.partialDeepStrictEqual(measured.mock.calls, [
-    [spans[0]?.name, { start: page.startedAt, detail: spans[0]?.attributes() }],
+    [
+      spans[0]?.name,
+      { start: page.startedAt, end: PRESSED_AT + 750, detail: spans[0]?.attributes() },
+    ],
   ]);
   assert.equal(performance.getEntriesByName("surface.open").length, 0);
 });

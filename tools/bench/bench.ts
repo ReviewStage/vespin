@@ -312,6 +312,14 @@ async function takeStep(
     await page.waitForTimeout(settle);
   }
 
+  if (scene.press !== undefined) {
+    await page.waitForFunction(
+      `document.querySelector(${JSON.stringify(scene.press)}) !== null`,
+      undefined,
+      { timeout: PRESS_WAIT_MS },
+    );
+  }
+
   const place =
     scene.press === undefined
       ? undefined
@@ -383,14 +391,6 @@ async function timeScene(
     if (scene.once !== undefined) {
       await page.evaluate(scene.once);
       await page.waitForTimeout(3000);
-    }
-
-    if (scene.press !== undefined) {
-      await page.waitForFunction(
-        `document.querySelector(${JSON.stringify(scene.press)}) !== null`,
-        undefined,
-        { timeout: 60_000 },
-      );
     }
 
     const costs: StepCost[] = [];
