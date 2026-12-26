@@ -14,6 +14,7 @@ import { MARKDOWN_LOOK, Markdown } from "./markdown.js";
 import { NativeGlyph } from "./native-glyph.js";
 import { NativeText as Text } from "./native-text.js";
 import { Press } from "./press.js";
+import { ReplayPrivate } from "./replay-private.js";
 import { useSteppedBack } from "./stepped-back.js";
 import { useColors } from "./tokens/colors.js";
 import { CARD_SIZE, GLYPH_GAP, MARK_SIZE, ROW_INSET, SPACE } from "./tokens/space.js";
@@ -275,10 +276,12 @@ function AnsweredFieldRow({ field }: { readonly field: AnswerField }) {
 
 export function AnsweredFields({ fields }: { readonly fields: readonly AnswerField[] }) {
   return (
-    <AskRowList marked={false} carded>
-      {fields.map((field) => (
-        <AnsweredFieldRow key={field.label} field={field} />
-      ))}
-    </AskRowList>
+    <ReplayPrivate>
+      <AskRowList marked={false} carded>
+        {fields.map((field) => (
+          <AnsweredFieldRow key={field.label} field={field} />
+        ))}
+      </AskRowList>
+    </ReplayPrivate>
   );
 }

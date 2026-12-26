@@ -120,6 +120,7 @@ import type { PictureRef } from "./picture-source.js";
 import { ProblemLine } from "./problem-line.js";
 import { PendingTag } from "./pull-request-page.js";
 import { type MessageReminded, messageMarkDue, ReminderMark } from "./reminder-mark.js";
+import { ReplayPrivate } from "./replay-private.js";
 import type { LongPressGroup } from "./row-menu-model.js";
 import { SCROLL_BAR, Scroll } from "./scroll.js";
 import {
@@ -925,7 +926,7 @@ function AnswerValues({ values }: { readonly values: NonNullable<ThreadMessage["
   const stacked = useAccessibilitySize();
 
   return (
-    <View style={styles.values}>
+    <ReplayPrivate style={styles.values}>
       {values.map(({ label, words }) => (
         <View
           key={label}
@@ -937,7 +938,7 @@ function AnswerValues({ values }: { readonly values: NonNullable<ThreadMessage["
           <NativeText style={[styles.valueWords, { color: colors.TEXT_BODY }]}>{words}</NativeText>
         </View>
       ))}
-    </View>
+    </ReplayPrivate>
   );
 }
 
