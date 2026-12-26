@@ -468,32 +468,24 @@ function variablesShown(
   return (isRecord(read) ? read.rows : undefined) as readonly AppWorkspaceVariable[] | undefined;
 }
 
+const environmentKept = (variables: readonly unknown[]) =>
+  memoryKept([{ read: "workspaceEnvironment", key: ACME.id, json: JSON.stringify(variables) }]);
+
 it.effect("two holders opening one workspace's variables cold read its kept copy once", () =>
   Effect.gen(function* () {
     const service = fakeService([]);
     service.memberships = [PERSONAL, { ...ACME, role: WORKSPACE_ROLE.OWNER }];
-    const disk = new Map([["workspaceEnvironment", new Map([[ACME.id, JSON.stringify([])]])]]);
+    const kept = environmentKept([]);
     const reading = yield* Deferred.make<void>();
     let loads = 0;
 
-    const keysOf = (read: string) => {
-      const keys = disk.get(read) ?? new Map<string, string>();
-      disk.set(read, keys);
-
-      return keys;
-    };
-
     const held: HeldKeptStore = {
-      loaded: ({ read, key }) =>
+      ...kept,
+      loaded: (name) =>
         Effect.andThen(
           Effect.sync(() => loads++),
-          Effect.andThen(
-            Deferred.await(reading),
-            Effect.sync(() => disk.get(read)?.get(key)),
-          ),
+          Effect.andThen(Deferred.await(reading), kept.loaded(name)),
         ),
-      kept: ({ read, key }, json) => Effect.sync(() => void keysOf(read).set(key, json)),
-      forgotten: ({ read, key }) => Effect.sync(() => void disk.get(read)?.delete(key)),
     };
 
     yield* Effect.scoped(
@@ -523,14 +515,8 @@ it.effect(
       const service = fakeService([]);
       service.memberships = [PERSONAL, { ...ACME, role: WORKSPACE_ROLE.OWNER }];
       service.environmentConfigs = [{ name: "REGION", value: "us-east-1" }];
-      const disk = new Map<string, string>();
+      const held = memoryKept();
       const typed = "typed-secret-value";
-
-      const held: HeldKeptStore = {
-        loaded: ({ read, key }) => Effect.sync(() => disk.get(`${read}/${key}`)),
-        kept: ({ read, key }, json) => Effect.sync(() => void disk.set(`${read}/${key}`, json)),
-        forgotten: ({ read, key }) => Effect.sync(() => void disk.delete(`${read}/${key}`)),
-      };
 
       yield* Effect.scoped(
         Effect.gen(function* () {
@@ -583,7 +569,12 @@ it.effect(
         }),
       );
 
-      const kept = disk.get(`workspaceEnvironment/${ACME.id}`);
+      const kept = yield* held.loaded({
+        read: "workspaceEnvironment",
+        version: 1,
+        key: ACME.id,
+      });
+
       assert.deepEqual(JSON.parse(kept ?? "null"), [
         {
           name: "REGION",
@@ -605,13 +596,7 @@ it.effect(
       service.memberships = [PERSONAL, { ...ACME, role: WORKSPACE_ROLE.OWNER }];
       service.environmentGate = Effect.never;
       const kept = { name: "REGION", secret: false, createdAt: 1, updatedAt: 1 };
-      const disk = new Map([[`workspaceEnvironment/${ACME.id}`, JSON.stringify([kept])]]);
-
-      const held: HeldKeptStore = {
-        loaded: ({ read, key }) => Effect.sync(() => disk.get(`${read}/${key}`)),
-        kept: ({ read, key }, json) => Effect.sync(() => void disk.set(`${read}/${key}`, json)),
-        forgotten: ({ read, key }) => Effect.sync(() => void disk.delete(`${read}/${key}`)),
-      };
+      const held = environmentKept([kept]);
 
       const { workspaces, act, pushed, settled } = yield* subject(service, {
         held,
@@ -645,13 +630,7 @@ it.effect(
       const gate = yield* Deferred.make<void>();
       service.environmentGate = Deferred.await(gate);
       const kept = { name: "REGION", secret: false, createdAt: 1, updatedAt: 1 };
-      const disk = new Map([[`workspaceEnvironment/${ACME.id}`, JSON.stringify([kept])]]);
-
-      const held: HeldKeptStore = {
-        loaded: ({ read, key }) => Effect.sync(() => disk.get(`${read}/${key}`)),
-        kept: ({ read, key }, json) => Effect.sync(() => void disk.set(`${read}/${key}`, json)),
-        forgotten: ({ read, key }) => Effect.sync(() => void disk.delete(`${read}/${key}`)),
-      };
+      const held = environmentKept([kept]);
 
       const { workspaces, act, pushed, settled } = yield* subject(service, {
         held,

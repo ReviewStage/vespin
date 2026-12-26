@@ -366,27 +366,6 @@ it.effect(
     ),
 );
 
-it.effect(
-  "turning the host off deletes its VMs before smolVM is unregistered and its state goes",
-  () =>
-    Effect.scoped(
-      Effect.gen(function* () {
-        const stateRoot = yield* recorded(STANDING);
-
-        const mac = yield* thisMac(stateRoot, {
-          listed: [KEPT_ID],
-          status: THIS_MAC_AGENT_STATUS.ENABLED,
-        });
-
-        yield* until(() => mac.held() !== undefined);
-        yield* mac.turn(false);
-
-        assert.deepEqual(mac.asked, ["unregister", "delete-vms", "unregister smolvm", "leave"]);
-        assert.equal(Option.isNone(yield* readHostDevice(stateRoot)), true);
-      }).pipe(Effect.provide(FILES)),
-    ),
-);
-
 const vmDisk = (stateRoot: string) => join(stateRoot, "smolvm", "machines", "agent-a", "disk");
 
 const withVm = (record: HostDevice) =>

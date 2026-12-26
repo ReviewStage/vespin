@@ -62,6 +62,13 @@ const serveSpawns = (spawner: ScriptedSpawner) =>
 
 const healthAnswered = (socket: string) => smolvmAnswering(socket);
 
+const hostLayer = (spawner: ScriptedSpawner, reasons: string[] = []) =>
+  Layer.mergeAll(
+    NodeFileSystem.layer,
+    spawner.layer,
+    reporterLayer((_line, detail) => reasons.push(String(detail?.reason))),
+  );
+
 const optionsOf = (
   stateRoot: string,
   route: SmolvmServeRoute = SMOLVM_SERVE_ROUTE.CHILD,
@@ -110,11 +117,8 @@ describe("hostVms", () => {
     const spawner = macSpawner(() => ({}));
 
     return Effect.gen(function* () {
-      const fileSystem = yield* FileSystem.FileSystem;
       const stateRoot = yield* temporaryDirectoryScoped();
-      const state = path.join(stateRoot, "smolvm");
-      yield* fileSystem.makeDirectory(path.join(state, "agent-rootfs"), { recursive: true });
-      yield* fileSystem.writeFileString(path.join(state, "agent-rootfs.version"), SMOLVM_VERSION);
+      yield* readyState(stateRoot);
 
       const probe = yield* Effect.forkChild(hostVms(optionsOf(stateRoot)));
 
@@ -126,16 +130,7 @@ describe("hostVms", () => {
       });
       expect(serveSpawns(spawner).map((child) => child.ended === "running")).toEqual([false]);
       expect(serveSpawns(spawner)[0]?.env).toMatchObject({ SMOLVM_ALLOW_HOST_LOOPBACK: "0" });
-    }).pipe(
-      Effect.scoped,
-      Effect.provide(
-        Layer.mergeAll(
-          NodeFileSystem.layer,
-          spawner.layer,
-          reporterLayer(() => undefined),
-        ),
-      ),
-    );
+    }).pipe(Effect.scoped, Effect.provide(hostLayer(spawner)));
   });
 
   it.effect("reports a /dev/kvm that is there but refuses to open as not openable", () =>
@@ -209,16 +204,7 @@ describe("hostVms", () => {
 
       expect(vms).toMatchObject({ unavailable: DEVICE_VMS_UNAVAILABLE.SMOLVM_FAILED });
       expect(reasons.join("\n")).toContain("tar: agent-rootfs.tar: Cannot open");
-    }).pipe(
-      Effect.scoped,
-      Effect.provide(
-        Layer.mergeAll(
-          NodeFileSystem.layer,
-          spawner.layer,
-          reporterLayer((_line, detail) => reasons.push(String(detail?.reason))),
-        ),
-      ),
-    );
+    }).pipe(Effect.scoped, Effect.provide(hostLayer(spawner, reasons)));
   });
 
   it.effect(
@@ -250,16 +236,7 @@ describe("hostVms", () => {
         const last = asked.filter((ask) => ask.url.startsWith(`${SMOLVM_MACHINES}/`)).at(-1);
         expect(last?.method).toBe("DELETE");
         expect(reasons.join("\n")).toContain(SMOLVM_BOOT_REFUSED);
-      }).pipe(
-        Effect.scoped,
-        Effect.provide(
-          Layer.mergeAll(
-            NodeFileSystem.layer,
-            spawner.layer,
-            reporterLayer((_line, detail) => reasons.push(String(detail?.reason))),
-          ),
-        ),
-      );
+      }).pipe(Effect.scoped, Effect.provide(hostLayer(spawner, reasons)));
     },
   );
 
@@ -297,16 +274,7 @@ describe("hostVms", () => {
         const last = asked.filter((ask) => ask.url.startsWith(`${SMOLVM_MACHINES}/`)).at(-1);
         expect(last?.method).toBe("DELETE");
         expect(reasons.join("\n")).toContain("egress rules");
-      }).pipe(
-        Effect.scoped,
-        Effect.provide(
-          Layer.mergeAll(
-            NodeFileSystem.layer,
-            spawner.layer,
-            reporterLayer((_line, detail) => reasons.push(String(detail?.reason))),
-          ),
-        ),
-      );
+      }).pipe(Effect.scoped, Effect.provide(hostLayer(spawner, reasons)));
     },
   );
 
@@ -335,16 +303,7 @@ describe("hostVms", () => {
           unavailable: DEVICE_VMS_UNAVAILABLE.SMOLVM_FAILED,
         });
         expect(asked.some(isSmolvmCreate)).toBe(false);
-      }).pipe(
-        Effect.scoped,
-        Effect.provide(
-          Layer.mergeAll(
-            NodeFileSystem.layer,
-            spawner.layer,
-            reporterLayer(() => undefined),
-          ),
-        ),
-      );
+      }).pipe(Effect.scoped, Effect.provide(hostLayer(spawner)));
     },
   );
 
@@ -370,16 +329,7 @@ describe("hostVms", () => {
       expect(yield* Fiber.join(first)).toMatchObject({ socket });
       expect(yield* hostVms(optionsOf(stateRoot))).toMatchObject({ socket });
       expect(asked.filter(isSmolvmCreate)).toHaveLength(2);
-    }).pipe(
-      Effect.scoped,
-      Effect.provide(
-        Layer.mergeAll(
-          NodeFileSystem.layer,
-          spawner.layer,
-          reporterLayer(() => undefined),
-        ),
-      ),
-    );
+    }).pipe(Effect.scoped, Effect.provide(hostLayer(spawner)));
   });
 
   it.effect("starts its own serve again once it exits, keeping the host up", () => {
@@ -431,16 +381,7 @@ describe("hostVms", () => {
       ]);
       expect(serveSpawns(spawner).map((child) => child.ended === "running")).toEqual([false, true]);
       expect(reasons).toEqual(["smolvm serve exited 1"]);
-    }).pipe(
-      Effect.scoped,
-      Effect.provide(
-        Layer.mergeAll(
-          NodeFileSystem.layer,
-          spawner.layer,
-          reporterLayer((_line, detail) => reasons.push(String(detail?.reason))),
-        ),
-      ),
-    );
+    }).pipe(Effect.scoped, Effect.provide(hostLayer(spawner, reasons)));
   });
 
   it.effect("connects to the serve launchd brings back, starting none of its own", () => {
@@ -465,16 +406,7 @@ describe("hostVms", () => {
         [TMUTIL, "addexclusion", places.state],
         ["launchctl", "print", `gui/${UID}/${SMOLVM_SERVE_SERVICE.LAUNCH_AGENT}`],
       ]);
-    }).pipe(
-      Effect.scoped,
-      Effect.provide(
-        Layer.mergeAll(
-          NodeFileSystem.layer,
-          spawner.layer,
-          reporterLayer(() => undefined),
-        ),
-      ),
-    );
+    }).pipe(Effect.scoped, Effect.provide(hostLayer(spawner)));
   });
 
   it.effect.each([
@@ -517,16 +449,7 @@ describe("hostVms", () => {
 
         expect(yield* Fiber.join(probe)).toMatchObject({ socket: places.socket });
         expect(reasons).toEqual([reason]);
-      }).pipe(
-        Effect.scoped,
-        Effect.provide(
-          Layer.mergeAll(
-            NodeFileSystem.layer,
-            spawner.layer,
-            reporterLayer((_line, detail) => reasons.push(String(detail?.reason))),
-          ),
-        ),
-      );
+      }).pipe(Effect.scoped, Effect.provide(hostLayer(spawner, reasons)));
     },
   );
 
@@ -597,16 +520,7 @@ describe("hostVms", () => {
           { state: SMOLVM_SERVE_STATE.ANSWERING, restarted: true },
         ]);
         expect(reasons).toHaveLength(1);
-      }).pipe(
-        Effect.scoped,
-        Effect.provide(
-          Layer.mergeAll(
-            NodeFileSystem.layer,
-            spawner.layer,
-            reporterLayer((_line, detail) => reasons.push(String(detail?.reason))),
-          ),
-        ),
-      );
+      }).pipe(Effect.scoped, Effect.provide(hostLayer(spawner, reasons)));
     },
   );
 
@@ -614,24 +528,8 @@ describe("hostVms", () => {
     const spawner = macSpawner((program) => (program === "launchctl" ? { exitCode: 0 } : {}));
 
     return Effect.gen(function* () {
-      const fileSystem = yield* FileSystem.FileSystem;
       const stateRoot = yield* temporaryDirectoryScoped();
-      yield* readyState(stateRoot);
-      const options = optionsOf(stateRoot, SMOLVM_SERVE_ROUTE.LAUNCHD);
-      const places = smolvmPlaces(stateRoot);
-      const engine = path.join(places.engines, SMOLVM_VERSION);
-      yield* fileSystem.makeDirectory(engine, { recursive: true });
-
-      const unit = smolvmServeUnit({
-        route: SMOLVM_SERVE_ROUTE.LAUNCHD,
-        home: options.home,
-        engine,
-        places,
-        log: options.log,
-      });
-
-      yield* fileSystem.makeDirectory(path.dirname(unit.path), { recursive: true });
-      yield* fileSystem.writeFileString(unit.path, unit.contents);
+      const { options, places } = yield* launchdServeKept(stateRoot);
       const asked: SmolvmAsked[] = [];
       const probe = yield* Effect.forkChild(hostVms(options));
 
@@ -660,16 +558,7 @@ describe("hostVms", () => {
       }
 
       expect(seen).toEqual([{ state: SMOLVM_SERVE_STATE.ANSWERING, restarted: true }]);
-    }).pipe(
-      Effect.scoped,
-      Effect.provide(
-        Layer.mergeAll(
-          NodeFileSystem.layer,
-          spawner.layer,
-          reporterLayer(() => undefined),
-        ),
-      ),
-    );
+    }).pipe(Effect.scoped, Effect.provide(hostLayer(spawner)));
   });
 
   it.effect(
