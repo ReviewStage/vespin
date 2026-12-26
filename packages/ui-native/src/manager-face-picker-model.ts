@@ -1,7 +1,9 @@
 import {
   type EmojiChoice,
   type EmojiGroup,
+  type EmojiToneOf,
   type EmojiVariant,
+  emojiInKeptTone,
   emojiVariants,
   findEmoji,
   wearsEmoji,
@@ -97,6 +99,7 @@ export type FacePickerState = {
   readonly standing: ManagerFace | undefined;
   readonly glyphs: readonly GlyphChoice[];
   readonly emoji: readonly EmojiGroup[] | undefined;
+  readonly tones: EmojiToneOf;
 };
 
 function sameLook(one: ManagerFace | undefined, other: ManagerFace): boolean {
@@ -163,7 +166,12 @@ function characterCell(character: ManagerFaceCharacter, state: FacePickerState):
 function emojiCell(one: Pick<EmojiChoice, "emoji" | "tones">, state: FacePickerState): FaceCell {
   const standing = state.standing?.emoji;
   const worn = standing === undefined ? undefined : emojiPresentation(standing);
-  const face = emojiFace(wearsEmoji(one, worn) ? worn : one.emoji, state.color, state.standing);
+
+  const face = emojiFace(
+    wearsEmoji(one, worn) ? worn : emojiInKeptTone(one, state.tones),
+    state.color,
+    state.standing,
+  );
 
   return {
     ...cell(face, state.standing, sameLook(state.standing, face)),

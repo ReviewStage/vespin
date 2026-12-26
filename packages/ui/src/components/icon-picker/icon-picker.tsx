@@ -119,7 +119,7 @@ export interface IconPickerFlyout {
   readonly label: string;
   readonly content: ReactNode;
   readonly onClose: () => void;
-  readonly columns?: 5 | 6 | undefined;
+  readonly lead?: ReactNode;
 }
 
 const standingFlyouts: { readonly popup: HTMLElement; readonly choice: HTMLElement }[] = [];
@@ -138,8 +138,6 @@ function standFlyout(popup: HTMLElement, choice: HTMLElement): () => void {
     if (at !== -1) standingFlyouts.splice(at, 1);
   };
 }
-
-const FLYOUT_COLUMNS = { 5: "grid-cols-5", 6: "grid-cols-6" } as const;
 
 const DIALOG_LAYER = "dialog";
 
@@ -261,10 +259,16 @@ function ChoiceFlyout({
           data-roving={roving["data-roving"]}
           role="toolbar"
           aria-label={flyout.label}
-          className={`ui-icon-picker-flyout grid gap-tight-gap p-tight-gap ${FLYOUT_COLUMNS[flyout.columns ?? 5]}`}
+          className={`ui-icon-picker-flyout grid gap-tight-gap p-tight-gap ${flyout.lead === undefined ? "grid-cols-5" : "grid-cols-6"}`}
           onKeyDown={roving.onKeyDown}
           onFocus={roving.onFocus}
         >
+          {flyout.lead === undefined ? null : (
+            <>
+              {flyout.lead}
+              <hr className="ui-icon-picker-flyout-rule col-span-full m-0 w-full border-0 border-t border-border" />
+            </>
+          )}
           {flyout.content}
         </div>
       </PopoverContent>
@@ -303,9 +307,7 @@ export function IconPickerChoice({
         aria-haspopup={popup ? "dialog" : undefined}
         onClick={onPress}
       />
-      {flyout === undefined ? null : (
-        <ChoiceFlyout key={flyout.label} choice={button} flyout={flyout} />
-      )}
+      {flyout === undefined ? null : <ChoiceFlyout choice={button} flyout={flyout} />}
     </>
   );
 }

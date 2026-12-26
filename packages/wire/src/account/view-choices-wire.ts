@@ -33,6 +33,7 @@ export const VIEW_CHOICE_KEY = {
   FAILED_RUNS_SEEN: "failedRunsSeen",
   RECENT_SECTION_ICONS: "recentSectionIcons",
   RECENT_MANAGER_FACES: "recentManagerFaces",
+  EMOJI_TONES: "emojiTones",
 } as const;
 
 export type ViewChoiceKey = (typeof VIEW_CHOICE_KEY)[keyof typeof VIEW_CHOICE_KEY];

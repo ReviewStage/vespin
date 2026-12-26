@@ -50,6 +50,12 @@ import {
   textInputAutocapitalization,
   tint,
 } from "@expo/ui/swift-ui/modifiers";
+import {
+  type EmojiToneKept,
+  type EmojiToneMemory,
+  type EmojiVariant,
+  emojiToneOf,
+} from "@repo/features/emoji-model";
 import { emojiPresentation } from "@repo/features/emoji-wire";
 import {
   MANAGER_FACE_CHARACTER,
@@ -162,6 +168,7 @@ type GridRow = { readonly group: string } & (
 export type ManagerFaceSheetProps = {
   readonly face: ManagerFace | undefined;
   readonly recent: readonly ManagerFace[];
+  readonly toneMemory: EmojiToneMemory;
   readonly presented: boolean;
   readonly onDismiss: () => void;
   readonly onPick: (face: ManagerFace) => void;
@@ -519,7 +526,7 @@ function SkinToneChoices({
   onChoose,
 }: {
   readonly cell: FaceCell;
-  readonly onChoose: (emoji: string) => void;
+  readonly onChoose: (variant: EmojiVariant) => void;
 }) {
   const colors = useColors();
   const dark = useColorScheme() === "dark";
@@ -528,12 +535,12 @@ function SkinToneChoices({
   return (
     <HStack spacing={0} modifiers={[padding({ all: SPACE.S2 })]}>
       {cell.variants?.map((one) => {
-        const picked = cell.picked && one.emoji === cell.face.emoji;
+        const picked = one.emoji === cell.face.emoji;
 
         return (
           <SwiftUIButton
             key={one.emoji}
-            onPress={() => onChoose(one.emoji)}
+            onPress={() => onChoose(one)}
             modifiers={[
               buttonStyle("plain"),
               accessibilityLabel(one.name),
@@ -559,7 +566,7 @@ const FaceChoiceCell = memo(function FaceChoiceCell({
   onSelect,
 }: {
   readonly cell: FaceCell;
-  readonly onSelect: (face: ManagerFace) => void;
+  readonly onSelect: (face: ManagerFace, tone?: EmojiToneKept) => void;
 }) {
   const colors = useColors();
   const dark = useColorScheme() === "dark";
@@ -594,9 +601,9 @@ const FaceChoiceCell = memo(function FaceChoiceCell({
         {choosing ? (
           <SkinToneChoices
             cell={cell}
-            onChoose={(emoji) => {
+            onChoose={({ emoji, tone }) => {
               setChoosing(false);
-              onSelect(withFaceEmoji(cell.face, emoji));
+              onSelect(withFaceEmoji(cell.face, emoji), { emoji: cell.key, tone });
             }}
           />
         ) : null}
@@ -612,7 +619,7 @@ function GridRowItem({
 }: {
   readonly row: GridRow;
   readonly columns: number;
-  readonly onSelect: (face: ManagerFace) => void;
+  readonly onSelect: (face: ManagerFace, tone?: EmojiToneKept) => void;
 }) {
   if (row.kind === GRID_ROW.NAME) return <GridGroupHeading top={SPACE.S3} name={row.name} />;
 
@@ -680,6 +687,7 @@ export type ManagerFaceDraft = {
 export function useManagerFaceDraft({
   face,
   recent,
+  toneMemory,
   presented,
   onDismiss,
   onPick,
@@ -713,6 +721,9 @@ export function useManagerFaceDraft({
   const searching = query.trim() !== "";
   const emoji = useEmoji(presented && (searching || tab === FACE_TAB.EMOJI));
 
+  const tones = useMemo(() => emojiToneOf(toneMemory.kept), [toneMemory.kept]);
+  const { keep: keepTone } = toneMemory;
+
   const groups = useMemo(
     () =>
       faceGroups({
@@ -723,8 +734,9 @@ export function useManagerFaceDraft({
         standing: draftFace,
         glyphs: readGlyphs(),
         emoji,
+        tones,
       }),
-    [tab, query, color, recent, draftFace, emoji],
+    [tab, query, color, recent, draftFace, emoji, tones],
   );
 
   const rowSide = useScaledSize(CHOICE_SIDE) + RINGED_ROOM;
@@ -737,11 +749,16 @@ export function useManagerFaceDraft({
     setDraftFace((current) => withFaceColor(current, nextColor));
   }, []);
 
-  const handleSelectCell = useCallback((picked: ManagerFace) => {
-    buzz(BUZZ.SELECTION);
-    setDraftFace(picked);
-    setColor(openingColor(picked));
-  }, []);
+  const handleSelectCell = useCallback(
+    (picked: ManagerFace, tone?: EmojiToneKept) => {
+      buzz(BUZZ.SELECTION);
+      setDraftFace(picked);
+      setColor(openingColor(picked));
+
+      if (tone !== undefined) keepTone(tone);
+    },
+    [keepTone],
+  );
 
   const drawRow = useCallback(
     ({ item }: { readonly item: GridRow }) => (
