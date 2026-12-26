@@ -299,6 +299,8 @@ async function threadOnDevice(chat: readonly Message[], thread: DeviceThreads) {
   pushedTranscripts(() => [
     { messages: [], cursor: "0:0", status: AGENT_STATUS.COMPLETED, title: null },
   ]);
+  const marked = vi.fn(() => Promise.resolve({}));
+  Object.assign(fakeActPortCalls(), { [ACT_KIND.AGENTS_MARK_READ]: marked });
 
   const container = document.body.appendChild(document.createElement("div"));
   const rendered = createRoot(container);
@@ -319,7 +321,7 @@ async function threadOnDevice(chat: readonly Message[], thread: DeviceThreads) {
   );
   await settle();
 
-  return { text: container.textContent ?? "", gone };
+  return { text: container.textContent ?? "", gone, marked };
 }
 
 test("a thread opened under sync-messages draws its root and replies from the device's read of that thread, though the chat's window doesn't hold its root", async () => {
@@ -406,6 +408,30 @@ test("a thread is gone only once the service confirmed the device's empty read o
 
   const confirmed = await threadOnDevice([], { a1b2c3d4: { rows: [] } });
   expect(confirmed.gone).toHaveBeenCalled();
+});
+
+test("a thread draws the replies the device kept, and is marked read only once the service confirmed them", async () => {
+  vi.spyOn(document, "hasFocus").mockReturnValue(true);
+
+  const rows = [
+    kept("5d2e8a41-3c6b-4f0e-9a17-2b8c4d6e0f31", "e5f6a7b8", 2, {
+      text: "Yes, after the last fix lands.",
+      threadRoot: "a1b2c3d4",
+      topLevel: false,
+    }),
+    kept("0b7c1f52-9e1a-4f43-a7f6-0d4c8e2a9b10", "a1b2c3d4", 1, {
+      text: "Cut the release tonight?",
+      thread: { count: 1, lastAt: null, repliers: [], asked: [] },
+    }),
+  ];
+
+  const painted = await threadOnDevice([], { a1b2c3d4: { rows, kept: true } });
+  expect(painted.text).toContain("Yes, after the last fix lands.");
+  expect(painted.text).not.toContain(CHAT_THREAD_WORDS.READING);
+  expect(painted.marked).not.toHaveBeenCalled();
+
+  const confirmed = await threadOnDevice([], { a1b2c3d4: { rows } });
+  expect(confirmed.marked).toHaveBeenCalled();
 });
 
 test("a reply still sending in an Inbox thread card joins the reader's own reply above it, and one that failed keeps its own header", async () => {

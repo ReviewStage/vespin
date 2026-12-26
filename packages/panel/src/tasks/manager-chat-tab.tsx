@@ -2099,6 +2099,7 @@ interface ThreadNewLooking {
   readonly root: string;
   readonly readerId: string | undefined;
   readonly shown: boolean;
+  readonly settled: boolean;
   readonly rootLine: ManagerChatLine | undefined;
   readonly replies: readonly ManagerChatLine[];
   readonly opened: ThreadOpening | undefined;
@@ -2115,6 +2116,7 @@ function useThreadNewLine({
   root,
   readerId,
   shown,
+  settled,
   rootLine,
   replies,
   opened,
@@ -2151,7 +2153,7 @@ function useThreadNewLine({
 
   const line = stay.holds.line(
     root,
-    shown && rootLine !== undefined && mark !== undefined,
+    shown && settled && rootLine !== undefined && mark !== undefined,
     mark === undefined ? null : paneNewLineOf([lines, delivered], mark),
     wroteThroughOf([...lines, ...delivered]),
   );
@@ -2272,16 +2274,16 @@ function ManagerThreadTabBody({
   );
 
   const syncing = useAppStateSlice(selectSlice)?.backfilling === true && fromDevice;
-  const repliesOut = thread === undefined || (syncing && thread.messages.length === 0);
-  const reached = !repliesOut;
+  const confirmed = thread !== undefined && !syncing;
+  const holdsReplies = thread !== undefined && thread.messages.length > 0;
 
   const chatHoldsThread =
     (view.threads.get(root)?.length ?? 0) > 0 || rootLine?.message.thread?.count === 0;
 
   const ready =
-    reached || (threadFailure !== undefined && rootLine !== undefined && chatHoldsThread);
+    confirmed || (threadFailure !== undefined && rootLine !== undefined && chatHoldsThread);
 
-  const gone = chat !== undefined && ready && !syncing && rootLine === undefined;
+  const gone = chat !== undefined && ready && rootLine === undefined;
   useEffect(() => {
     if (gone) onGone?.();
   }, [gone]);
@@ -2325,7 +2327,8 @@ function ManagerThreadTabBody({
     agentId: agent.id,
     root,
     readerId: control.me,
-    shown: shown && ready,
+    shown,
+    settled: ready,
     rootLine,
     replies: replies ?? NO_LINES,
     opened,
@@ -2354,7 +2357,7 @@ function ManagerThreadTabBody({
   useMessageReveal({
     agentId: agent.id,
     shown,
-    caughtUp: rootLine !== undefined && ready,
+    caughtUp: rootLine !== undefined && (ready || holdsReplies),
     whole: before === undefined && (thread?.gaps?.length ?? 0) === 0,
     olderFailed,
     loadOlder: () => {
@@ -2442,7 +2445,10 @@ function ManagerThreadTabBody({
   const logDrawn = rootLine !== undefined && (ready || threadFailure === undefined);
 
   const repliesLoading =
-    repliesOut && threadFailure === undefined && (rootLine?.message.thread?.count ?? 0) > 0;
+    !ready &&
+    !holdsReplies &&
+    threadFailure === undefined &&
+    (rootLine?.message.thread?.count ?? 0) > 0;
 
   const askScope = logDrawn ? list : NO_SCOPE;
 
