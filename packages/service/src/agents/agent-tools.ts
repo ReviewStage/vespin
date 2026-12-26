@@ -154,6 +154,7 @@ import type { GitHubApp } from "../github/github-app.js";
 import { afterResponse } from "../http/after-response.js";
 import { type HostedRefusal, hostedStoreOrUnavailable } from "../http/http-effect.js";
 import { logStoreFailure, logStoreFailureAmong } from "../http/store-failure.js";
+import { startWork, type WorkViewer } from "../intake/start-work.js";
 import {
   ModelCatalog,
   ModelChoiceRefused,
@@ -208,7 +209,6 @@ import {
   accountModelPayers,
   placeOfAgent,
   type StartWhere,
-  startAgent,
 } from "./coder-host/start.js";
 import { startedByNote } from "./coder-host/starter-note.js";
 import {
@@ -1618,6 +1618,12 @@ export function callerUserId(caller: AgentCaller): string {
   return caller.kind === AGENT_CALLER.AGENT ? caller.agent.userId : caller.userId;
 }
 
+export function workViewerOf(caller: AgentCaller): WorkViewer {
+  return caller.kind === AGENT_CALLER.AGENT
+    ? agentViewer(caller.agent)
+    : Viewer.cases.Member.make({ userId: caller.userId });
+}
+
 export function callerWorkspaceId(caller: AgentCaller): string {
   return caller.kind === AGENT_CALLER.AGENT ? caller.agent.organizationId : caller.workspaceId;
 }
@@ -2724,29 +2730,32 @@ export function runStartAgent(
 
       if (Result.isFailure(cause)) return agentToolRejected(cause.failure);
 
-      const started = yield* startAgent(Effect.succeed(agentSessions), userId, {
-        ...place,
-        idempotencyKey: call.clientKey,
-        choice,
-        prompt,
-        note,
-        attachments: images.success,
-        title: asked.success.title,
-        base,
-        from,
-        archivesSource: archiverOf(caller, CONTINUED_ARCHIVE_REASON),
-        runsOn: runsOn.success,
-        permissionMode,
-        summaryModel: call.summaryModel,
-        byTool: true,
-        cause: cause.success,
-        ...(calling === undefined
-          ? undefined
-          : { noteHeading: START_NOTE_HEADING.AGENT, startedBy: calling }),
-        automationRunId:
-          place.taskId === ownTask && calling !== undefined
-            ? yield* runOfCaller(calling)
-            : undefined,
+      const started = yield* startWork(workViewerOf(caller), {
+        sessions: Effect.succeed(agentSessions),
+        agent: {
+          ...place,
+          idempotencyKey: call.clientKey,
+          choice,
+          prompt,
+          note,
+          attachments: images.success,
+          title: asked.success.title,
+          base,
+          from,
+          archivesSource: archiverOf(caller, CONTINUED_ARCHIVE_REASON),
+          runsOn: runsOn.success,
+          permissionMode,
+          summaryModel: call.summaryModel,
+          byTool: true,
+          cause: cause.success,
+          ...(calling === undefined
+            ? undefined
+            : { noteHeading: START_NOTE_HEADING.AGENT, startedBy: calling }),
+          automationRunId:
+            place.taskId === ownTask && calling !== undefined
+              ? yield* runOfCaller(calling)
+              : undefined,
+        },
       }).pipe(Effect.result);
 
       if (Result.isFailure(started)) {

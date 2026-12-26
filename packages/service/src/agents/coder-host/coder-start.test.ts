@@ -107,7 +107,7 @@ import {
 } from "../sessions/agent-sessions.js";
 import { DeviceWithoutVms, HOST_VM_FALLBACK } from "./device-vm-fallback.js";
 import { startManager } from "./manager-start.js";
-import { acceptedAgentChoice, type StartAsk, startAgent, startRequestedAgent } from "./start.js";
+import { acceptedAgentChoice, requestedAsk, type StartAsk, startAgent } from "./start.js";
 
 const COPIED = { commit: "c".repeat(40), head: "a".repeat(40) } as const;
 
@@ -1595,15 +1595,16 @@ it.layer(SUITE)("an agent started on a prompt", (it) => {
 
         const before = opened.length;
 
-        const started = yield* startRequestedAgent(
-          agentSessions,
+        const asked = yield* requestedAsk(
           owner,
-          { taskId: task.id },
           { idempotencyKey: randomUUID(), prompt: TASK },
-          undefined,
-          undefined,
-          manager,
-        ).pipe(Effect.provide(services));
+          { startedFor: manager },
+        );
+
+        const started = yield* startAgent(agentSessions, owner, {
+          ...asked,
+          taskId: task.id,
+        }).pipe(Effect.provide(services));
 
         const agent = Option.getOrThrow(yield* readAgent(owner, started.agent.id));
         const handed = opened.slice(before);
