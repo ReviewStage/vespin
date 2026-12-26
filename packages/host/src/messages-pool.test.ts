@@ -453,6 +453,58 @@ it.effect(
 );
 
 it.effect(
+  "a thread whose newest replies its chat's reads laid pages back to its first reply, across what those reads left out between them",
+  () =>
+    Effect.gen(function* () {
+      const root = messageRow("root", 1);
+
+      const replies = Array.from({ length: 130 }, (_, at) =>
+        messageRow(`reply-${at + 2}`, at + 2, { threadRoot: "chat-root" }),
+      );
+
+      const span = (from: number, to: number) => replies.slice(from - 2, to - 1);
+      const laidByChat = [span(31, 131), [...span(10, 20), ...span(60, 131)]];
+
+      for (const laid of laidByChat) {
+        const follow = yield* scripted(join(yield* folder, "pool.sqlite"));
+
+        yield* follow.messages.lay({
+          messages: [root, ...laid],
+          files: [],
+          goneMessages: [],
+          goneFiles: [],
+          at: undefined,
+        });
+
+        const thread = { agentId: AGENT, root: "chat-root" };
+        const drawn = yield* Queue.unbounded<readonly string[]>();
+
+        yield* Effect.forkChild(
+          follow.messages.drawnThread(thread, (rows) =>
+            Queue.offerUnsafe(
+              drawn,
+              rows.map(({ id }) => id),
+            ),
+          ),
+        );
+
+        const until = (count: number): Effect.Effect<readonly string[]> =>
+          Effect.flatMap(Queue.take(drawn), (ids) =>
+            ids.length === count ? Effect.succeed(ids) : until(count),
+          );
+
+        yield* follow.answered({ rows: [root, ...span(81, 131)], next: "10" });
+        const second = yield* follow.paged({ rows: span(30, 80), next: "10" });
+        const third = yield* follow.paged({ rows: [root, ...span(2, 29)], next: "10" });
+
+        assert.deepEqual([second.before, third.before], ["81", "30"]);
+        assert.deepEqual(yield* until(131), [root, ...replies].map(({ id }) => id).toReversed());
+        yield* follow.close;
+      }
+    }),
+);
+
+it.effect(
   "a whole answer that skips past what an item kept leaves a gap its draw stops at, pages across it are fetched ahead until it closes, and the item keeps its newest 50 once no draw holds it",
   () =>
     Effect.gen(function* () {
