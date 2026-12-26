@@ -780,7 +780,9 @@ export class HostedAgentClient {
     params: PlanUsageRefreshParams,
   ): Effect.Effect<ProviderKeysAnswerView, never, HttpClient.HttpClient> {
     return admittedCall(planUsageRefreshRequestSchema, params, (admitted) =>
-      hostedCall(this.#hosted.account.refreshPlanUsage, admitted),
+      hostedCall(this.#hosted.account.refreshPlanUsage, admitted, {
+        deadline: HOSTED_DEADLINE.WHOLE,
+      }),
     );
   }
 

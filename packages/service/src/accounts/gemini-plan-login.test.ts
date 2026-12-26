@@ -1,15 +1,18 @@
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { it } from "@effect/vitest";
+import { RUNNER_ENV } from "@repo/agent-runner/protocol";
 import { Database, type DatabaseServices } from "@repo/database/core/query";
 import { openProviderKey } from "@repo/database/models/provider-key-seal";
 import { listProviderKeyRows } from "@repo/database/models/provider-key-store";
+import { accountProviderKey } from "@repo/database/schemas/account-provider-key";
 import { member, organization } from "@repo/database/schemas/auth";
 import { getTestDB, openAccount, openWorkspace } from "@repo/database/testing";
 import {
   GEMINI_PLAN_LOGIN,
   PROVIDER_KEY_KIND,
   PROVIDER_KEY_PROVIDER,
+  PROVIDER_KEY_STATUS,
 } from "@repo/features/provider-key-wire";
 import { SandboxRegistry, SandboxUnavailable } from "@repo/sandbox";
 import { MEMORY_CALL, type MemoryCommand, memorySandbox } from "@repo/sandbox/testing";
@@ -20,6 +23,7 @@ import {
   type RecordedRequest,
   recordingHttpClient,
 } from "@repo/wire/testing";
+import { eq } from "drizzle-orm";
 import {
   Cause,
   Clock,
@@ -66,6 +70,28 @@ const AGY_PATH = {
 
 const TOKEN_FILE = '{"access_token":"ya29.test-access","refresh_token":"1//test-refresh"}';
 const AUTH_STATE_FILE = '{"authMethod":"oauth-personal"}';
+const USAGE_RESETS_AT = Date.UTC(2100, 0, 1);
+
+const usagePrinted = (remaining: number) =>
+  JSON.stringify({
+    groups: [
+      {
+        name: "Gemini",
+        buckets: [
+          {
+            window: "5h",
+            remaining_fraction: remaining,
+            reset_time: new Date(USAGE_RESETS_AT).toISOString(),
+          },
+        ],
+      },
+    ],
+  });
+
+const windowsUsed = (usedPercent: number) => [
+  { usedPercent, windowMins: 300, model: "Gemini", resetsAt: USAGE_RESETS_AT },
+];
+
 const GOOGLE_USERINFO_URL = "https://www.googleapis.com/oauth2/v2/userinfo";
 
 function jwtWithPayload(payload: { readonly email?: string }): string {
@@ -91,7 +117,12 @@ const loginCommand = (commands: readonly MemoryCommand[]) =>
   commands.find((command) => command.detached);
 
 const agySandbox = (
-  agy: { writesLogin: boolean; tokenFile: string; authStateFile: string },
+  agy: {
+    writesLogin: boolean;
+    tokenFile: string;
+    authStateFile: string;
+    usage: string | undefined;
+  },
   starts: boolean,
 ) => {
   const sandbox = memorySandbox({
@@ -114,6 +145,10 @@ const agySandbox = (
             : ["", ""];
 
         return { exitCode: 0, stdout: `${lines.join("\n")}\n`, stderr: "" };
+      }
+
+      if (script.endsWith("usage --json") && agy.usage !== undefined) {
+        return { exitCode: 0, stdout: agy.usage, stderr: "" };
       }
 
       return { exitCode: 1, stdout: "", stderr: "" };
@@ -166,7 +201,13 @@ const openAccounts = (
       });
     }
 
-    const agy = { writesLogin, tokenFile: TOKEN_FILE, authStateFile: AUTH_STATE_FILE };
+    const agy: Parameters<typeof agySandbox>[0] = {
+      writesLogin,
+      tokenFile: TOKEN_FILE,
+      authStateFile: AUTH_STATE_FILE,
+      usage: undefined,
+    };
+
     const sandbox = agySandbox(agy, starts);
     const http = recordingHttpClient(userinfo);
     const deferred = keptAfterResponse();
@@ -236,6 +277,7 @@ const PATH = {
   POLL: "/api/account/gemini/plan-login/poll",
   CODE: "/api/account/gemini/plan-login/code",
   CANCEL: "/api/account/gemini/plan-login/cancel",
+  USAGE: "/api/account/provider-keys/usage",
 } as const;
 
 it.layer(getTestDB())("a Google AI plan's login through agy", (it) => {
@@ -728,6 +770,106 @@ it.layer(getTestDB())("a Google AI plan's login through agy", (it) => {
           expect(coded.text).not.toContain(secret);
           expect(logged.some((line) => line.includes(secret))).toBe(false);
           expect(JSON.stringify(row)).not.toContain(secret);
+        }
+      }),
+  );
+
+  it.effect("a sign-in reads the plan's usage in its own box, and connects without it", () =>
+    Effect.gen(function* () {
+      const { owner, workspace, sandbox, agy, ask } = yield* openAccounts();
+
+      const connect = Effect.gen(function* () {
+        const loginId = String((yield* ask(owner, PATH.START)).body.loginId);
+
+        return yield* ask(owner, PATH.CODE, { loginId, code: CODE });
+      });
+
+      const keptWindows = Effect.map(
+        listProviderKeyRows(owner, workspace, PROVIDER_KEY_KIND.GEMINI_PLAN),
+        (rows) => rows.map((row) => row.usageWindows),
+      );
+
+      const unread = yield* connect;
+      expect(unread.body.outcome).toBe(GEMINI_PLAN_LOGIN.CONNECTED);
+      expect(yield* keptWindows).toEqual([null]);
+
+      agy.usage = usagePrinted(0.625);
+      const read = yield* connect;
+      expect(read.body.keys).toMatchObject({
+        subscriptions: [{ usageWindows: windowsUsed(37.5) }],
+      });
+      expect(yield* keptWindows).toEqual([windowsUsed(37.5)]);
+
+      expect(sandbox.state.made).toHaveLength(2);
+      expect(sandbox.state.sandboxes.size).toBe(0);
+    }),
+  );
+
+  it.effect(
+    "a refresh reads the owner's plan alone in a box of its own, lifts a limit the plan has room past, and always deletes the box",
+    () =>
+      Effect.gen(function* () {
+        const db = yield* Database;
+        const { owner, other, workspace, sandbox, agy, ask, logged } = yield* openAccounts();
+        const loginId = String((yield* ask(owner, PATH.START)).body.loginId);
+        yield* ask(owner, PATH.CODE, { loginId, code: CODE });
+
+        const plan = Effect.map(
+          listProviderKeyRows(owner, workspace, PROVIDER_KEY_KIND.GEMINI_PLAN),
+          (rows) => rows[0] ?? assert.fail("the plan was not kept"),
+        );
+
+        const { id } = yield* plan;
+        yield* TestClock.adjust("1 minute");
+        yield* db
+          .update(accountProviderKey)
+          .set({
+            status: PROVIDER_KEY_STATUS.LIMIT_REACHED,
+            statusAt: new Date(yield* Clock.currentTimeMillis),
+            limitResetsAt: new Date(USAGE_RESETS_AT),
+          })
+          .where(eq(accountProviderKey.id, id));
+        yield* TestClock.adjust("1 minute");
+
+        const refresh = (userId: string) => ask(userId, PATH.USAGE, { subscriptionId: id });
+        const limited = yield* plan;
+
+        agy.usage = usagePrinted(0.25);
+        yield* refresh(other);
+        expect(sandbox.state.made).toHaveLength(1);
+        expect(yield* plan).toEqual(limited);
+
+        agy.usage = undefined;
+        yield* refresh(owner);
+        expect(sandbox.state.made).toHaveLength(2);
+        expect(sandbox.state.sandboxes.size).toBe(0);
+        expect(yield* plan).toEqual(limited);
+
+        agy.usage = usagePrinted(0);
+        yield* refresh(owner);
+        expect(yield* plan).toMatchObject({
+          status: PROVIDER_KEY_STATUS.LIMIT_REACHED,
+          usageWindows: windowsUsed(100),
+        });
+
+        agy.usage = usagePrinted(0.25);
+        const refreshed = yield* refresh(owner);
+        expect(refreshed.body.subscriptions).toMatchObject([
+          { id, status: PROVIDER_KEY_STATUS.VERIFIED, usageWindows: windowsUsed(75) },
+        ]);
+        expect(sandbox.state.made).toHaveLength(4);
+        expect(sandbox.state.sandboxes.size).toBe(0);
+
+        const read = sandbox.state.commands.at(-1) ?? assert.fail("agy never ran");
+        expect(read.ask.env).toMatchObject({
+          [RUNNER_ENV.AGY_TOKEN]: TOKEN_FILE,
+          [RUNNER_ENV.AGY_AUTH_STATE]: AUTH_STATE_FILE,
+        });
+
+        for (const secret of ["ya29.test-access", "1//test-refresh"]) {
+          expect(read.ask.args.join(" ")).not.toContain(secret);
+          expect(refreshed.text).not.toContain(secret);
+          expect(logged.some((line) => line.includes(secret))).toBe(false);
         }
       }),
   );

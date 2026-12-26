@@ -50,6 +50,7 @@ import {
   readsPlanUsage,
   SUBSCRIPTION_LABEL_MAX_CHARS,
   type SubscriptionKeySummary,
+  stopsAtUsage,
   takesGatewayBaseUrl,
   validatePastedKey,
 } from "@repo/features/provider-key-wire";
@@ -1192,6 +1193,7 @@ function PlanRow({
   };
 
   const readsUsage = readsPlanUsage(plan.kind);
+  const takesStopAt = stopsAtUsage(plan.kind);
   const usageUnread = readsUsage && usageNeverRead(plan);
   const readsFirstUsage = usageUnread && plan.sending !== true;
 
@@ -1209,7 +1211,7 @@ function PlanRow({
       ? [{ label: WORDS.REFRESH_USAGE, disabled: refresh.isPending, onSelect: refreshUsage }]
       : []),
     ...(acts.renamed ? [{ label: WORDS.RENAME, onSelect: () => renameIn(rename, onClose) }] : []),
-    ...(readsUsage ? [stop.entry] : []),
+    ...(takesStopAt ? [stop.entry] : []),
     ...(acts.replace === undefined
       ? []
       : [{ label: acts.replace, onSelect: () => onOpen(STEPS.REPLACE) }]),
@@ -1316,7 +1318,7 @@ function PlanRow({
       </SettingsRow>
       <RemovalQuestion confirm={removal} question={PLAN_DISCONNECT_WORDS[provider]} />
       {offer?.dialog}
-      {readsUsage ? stop.dialog : null}
+      {takesStopAt ? stop.dialog : null}
     </>
   );
 }

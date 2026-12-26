@@ -32,7 +32,7 @@ import { testQueryClientNow, withQueryClient } from "../testing/copy-feedback.js
 import { inShown, inShownWorkspace, SHOWN_WORKSPACE } from "../testing/shown-workspace.js";
 import { tasksControl } from "../testing/tasks-control.js";
 import { standingToastWords } from "../testing/toast.js";
-import { divertDangerToasts } from "../toast.js";
+import { divertDangerToasts, forgetToasts } from "../toast.js";
 import { ToastHost } from "../toast-host.js";
 import {
   AgentAuthSection,
@@ -705,6 +705,83 @@ test("a Codex plan takes a usage cap from its menu, and Enter saves the one type
     expect(sent).toContainEqual({
       kind: ACT_KIND.SUBSCRIPTION_STOP_AT,
       payload: { subscriptionId: "codex-plan", stopAtPercent: 63, workspaceId: SHOWN_WORKSPACE },
+    }),
+  );
+});
+
+test("a Gemini plan refreshes its usage from its menu and offers no usage cap", async () => {
+  const plan = {
+    provider: PROVIDER_KEY_PROVIDER.GOOGLE,
+    kind: PROVIDER_KEY_KIND.GEMINI_PLAN,
+    id: "gemini-plan",
+    position: 0,
+    hint: "Google AI",
+    addedAt: 1,
+    status: PROVIDER_KEY_STATUS.VERIFIED,
+    statusAt: 1,
+  };
+
+  cleanups.push(forgetToasts);
+
+  const refreshed = { keys: [], subscriptions: [{ ...plan, usageHeardAt: 2 }] };
+  const sent: AnyAct[] = [];
+  fakeActs({
+    act: (request: AnyAct): Promise<FakeActAnswer> => {
+      sent.push(request);
+
+      return Promise.resolve({ status: FAKE_ANSWER.DONE, value: refreshed });
+    },
+  });
+  handState(
+    {},
+    {
+      account: signedInAs(ACCOUNT).account,
+      [LIVE_READ.PROVIDER_KEYS]: {
+        [ACCOUNT.id]: inShown({
+          rows: {
+            keys: [],
+            subscriptions: [plan],
+          },
+        }),
+      },
+    },
+  );
+
+  const container = document.createElement("div");
+  document.body.append(container);
+  const root = createRoot(container);
+  roots.push(root);
+  act(() =>
+    root.render(
+      withQueryClient(inShownWorkspace(createElement(AgentAuthSection, { signedIn: true }))),
+    ),
+  );
+
+  const more = await vi.waitFor(() =>
+    requireElement(
+      container.querySelector<HTMLButtonElement>('button[aria-label$=" actions"]'),
+      "the Gemini plan's menu",
+    ),
+  );
+
+  act(() => more.click());
+
+  const items = () => [...document.querySelectorAll<HTMLElement>("[role=menuitem]")];
+
+  const refresh = await vi.waitFor(() =>
+    requireElement(
+      items().find((each) => each.textContent === "Refresh usage"),
+      "Refresh usage",
+    ),
+  );
+
+  expect(items().map((each) => each.textContent)).not.toContain("Usage cap…");
+  act(() => refresh.click());
+
+  await vi.waitFor(() =>
+    expect(sent).toContainEqual({
+      kind: ACT_KIND.PROVIDER_KEYS_REFRESH_USAGE,
+      payload: { subscriptionId: "gemini-plan", workspaceId: SHOWN_WORKSPACE },
     }),
   );
 });

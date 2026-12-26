@@ -1,0 +1,156 @@
+import { randomUUID } from "node:crypto";
+import { dirname } from "node:path";
+import { agyPath } from "@repo/agent-runner/agy-install";
+import {
+  AGY_USAGE_ARGS,
+  agyUsageWindows,
+  isGeminiWindow,
+} from "@repo/agent-runner/agy-usage-windows";
+import { RUNNER_ENV } from "@repo/agent-runner/protocol";
+import type { KeyRing } from "@repo/database/models/provider-key-seal";
+import {
+  type ProviderKeyRow,
+  setPlanStatus,
+  setPlanUsageWindows,
+} from "@repo/database/models/provider-key-store";
+import {
+  PROVIDER_KEY_KIND,
+  PROVIDER_KEY_PROVIDER,
+  PROVIDER_KEY_STATUS,
+} from "@repo/features/provider-key-wire";
+import { shellQuoted } from "@repo/features/shell-quote";
+import { Sandbox } from "@repo/sandbox";
+import { DateTime, Duration, Effect, Option, Redacted } from "effect";
+import { agentUserCommand } from "../agents/agent-user-command.js";
+import type { AgentBaseSeam } from "../agents/coder-host/agent-image.js";
+import { onAccountSandbox } from "../agents/sandbox-placement.js";
+import {
+  AGY_BOX_ENV,
+  AGY_FILES,
+  AGY_HOME,
+  AGY_INSTALLED,
+  planBoxClaimed,
+  planBoxDeletedLater,
+} from "./gemini-plan-box.js";
+import { type GeminiPlanFiles, openGeminiPlan } from "./gemini-plan-credential.js";
+
+const USAGE_BOX = {
+  LABEL: "gemini-usage-",
+  PURPOSE: "gemini-plan-usage",
+  LIFETIME: Duration.minutes(5),
+} as const;
+
+const READ_WITHIN = { SIGNED_IN: Duration.seconds(15), FRESH_BOX: Duration.seconds(30) } as const;
+
+const WINDOW_SPENT_PERCENT = 100;
+
+const USAGE_SCRIPT = `exec ${shellQuoted(agyPath())} ${AGY_USAGE_ARGS.join(" ")}`;
+
+const fileWritten = (variable: string, file: string): string =>
+  `if [ -n "\${${variable}:-}" ]; then mkdir -p ${shellQuoted(dirname(file))}; printf %s "$${variable}" > ${shellQuoted(file)}; fi`;
+
+const SIGNED_IN_USAGE_SCRIPT = [
+  "set -eu",
+  "umask 077",
+  fileWritten(RUNNER_ENV.AGY_TOKEN, AGY_FILES.TOKEN),
+  fileWritten(RUNNER_ENV.AGY_AUTH_STATE, AGY_FILES.AUTH_STATE),
+  `unset ${RUNNER_ENV.AGY_TOKEN} ${RUNNER_ENV.AGY_AUTH_STATE}`,
+  `{ ${AGY_INSTALLED}; } > /dev/null`,
+  USAGE_SCRIPT,
+].join("\n");
+
+const usagePrinted = /* @__PURE__ */ Effect.fnUntraced(function* (
+  sandboxName: string,
+  script: string,
+  within: Duration.Duration,
+  env: Readonly<Record<string, string>> = {},
+) {
+  const api = yield* Sandbox;
+
+  const ran = yield* api.run(
+    sandboxName,
+    agentUserCommand({
+      command: "sh",
+      args: ["-c", script],
+      cwd: AGY_HOME,
+      env: { ...AGY_BOX_ENV, ...env },
+      within,
+    }),
+  );
+
+  const windows = ran.exitCode === 0 ? agyUsageWindows(ran.stdout) : undefined;
+
+  if (windows === undefined) {
+    yield* Effect.logWarning(`A Google AI plan's usage was not read: agy exited ${ran.exitCode}`);
+  }
+
+  return windows ?? [];
+});
+
+const signedInEnv = ({ token, authState }: GeminiPlanFiles) => ({
+  [RUNNER_ENV.AGY_TOKEN]: Redacted.value(token),
+  ...(authState === undefined
+    ? undefined
+    : { [RUNNER_ENV.AGY_AUTH_STATE]: Redacted.value(authState) }),
+});
+
+export const keepSignedInUsage = /* @__PURE__ */ Effect.fnUntraced(
+  function* (userId: string, subscriptionId: string, sandboxName: string) {
+    const asked = yield* DateTime.nowAsDate;
+    const windows = yield* usagePrinted(sandboxName, USAGE_SCRIPT, READ_WITHIN.SIGNED_IN);
+
+    if (windows.length === 0) return;
+    yield* setPlanUsageWindows(userId, subscriptionId, windows, asked, null, asked);
+  },
+  Effect.catch((failure) =>
+    Effect.logWarning(`A Google AI plan's first usage read failed: ${failure._tag}`),
+  ),
+);
+
+const usageInFreshBox = (files: GeminiPlanFiles, fromBase: AgentBaseSeam) =>
+  Effect.acquireUseRelease(
+    fromBase((from) =>
+      planBoxClaimed(from, {
+        label: `${USAGE_BOX.LABEL}${randomUUID()}`,
+        purpose: USAGE_BOX.PURPOSE,
+        lifetime: USAGE_BOX.LIFETIME,
+      }),
+    ),
+    ({ name }) =>
+      usagePrinted(name, SIGNED_IN_USAGE_SCRIPT, READ_WITHIN.FRESH_BOX, signedInEnv(files)),
+    ({ name }) => planBoxDeletedLater(name),
+  );
+
+export const rereadGeminiUsage = /* @__PURE__ */ Effect.fnUntraced(
+  function* (userId: string, ring: KeyRing, row: ProviderKeyRow, fromBase: AgentBaseSeam) {
+    const files = openGeminiPlan(ring, userId, row);
+
+    if (Option.isNone(files)) return;
+    const asked = yield* DateTime.nowAsDate;
+    const windows = yield* usageInFreshBox(files.value, fromBase);
+
+    if (windows.length === 0) return;
+    yield* setPlanUsageWindows(userId, row.id, windows, asked, null, asked);
+
+    const gemini = windows.filter(isGeminiWindow);
+
+    const room =
+      gemini.length > 0 && gemini.every((window) => window.usedPercent < WINDOW_SPENT_PERCENT);
+
+    if (row.status !== PROVIDER_KEY_STATUS.LIMIT_REACHED || !room) return;
+    yield* setPlanStatus({
+      userId,
+      provider: PROVIDER_KEY_PROVIDER.GOOGLE,
+      kind: PROVIDER_KEY_KIND.GEMINI_PLAN,
+      status: PROVIDER_KEY_STATUS.VERIFIED,
+      limitResetsAt: undefined,
+      savedBy: asked,
+      now: yield* DateTime.nowAsDate,
+      subscriptionId: row.id,
+    });
+  },
+  Effect.catch((failure) =>
+    Effect.logWarning(`A Google AI plan's usage refresh failed: ${failure._tag}`),
+  ),
+  onAccountSandbox,
+);

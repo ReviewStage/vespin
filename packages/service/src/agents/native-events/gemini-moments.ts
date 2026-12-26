@@ -1,3 +1,4 @@
+import { isGeminiWindow } from "@repo/agent-runner/agy-usage-windows";
 import {
   GEMINI_EVENT,
   GEMINI_PLAN_SIGNED_OUT_DETAIL,
@@ -40,8 +41,6 @@ const QUOTA_DAY_ZONE = DateTime.zoneMakeNamedUnsafe("America/Los_Angeles");
 const ROLLING_LIMIT = Duration.minutes(10);
 
 const FULL_PERCENT = 100;
-
-const GEMINI_GROUP = /gemini/i;
 
 type KeyRefusal = Omit<Extract<NativeMoment, { kind: typeof NATIVE_MOMENT.PLAN }>, "kind">;
 
@@ -265,10 +264,6 @@ function promptEndedMoments(
       ? { kind: NATIVE_MOMENT.RESULT }
       : { kind: NATIVE_MOMENT.RESULT, failure: failure.slice(0, FAILURE_CHARS) },
   ];
-}
-
-function isGeminiWindow(window: QuotaWindow): boolean {
-  return window.model === undefined || GEMINI_GROUP.test(window.model);
 }
 
 function quotaResetOf(windows: readonly QuotaWindow[]): number | undefined {
