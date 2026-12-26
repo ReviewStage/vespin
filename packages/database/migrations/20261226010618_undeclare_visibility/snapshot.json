@@ -1,12 +1,8 @@
 {
   "version": "8",
   "dialect": "postgres",
-  "id": "a075ade7-96ea-439b-963e-e13fa74416cd",
-  "prevIds": [
-    "d650fb5f-f24f-451e-aa78-99f5544cde9b",
-    "e8a07b45-3567-4593-9c1a-4718bf53eaee",
-    "fd4f1f01-77d3-4530-9954-8220cb4a8da2"
-  ],
+  "id": "8bca6144-16b6-443e-9bd7-5a8958aa009d",
+  "prevIds": ["ab979cde-df98-4cfe-a753-bdd0a5916feb", "c8efd62e-3dce-4fc4-ad3b-763510129167"],
   "ddl": [
     {
       "isRlsEnabled": false,
@@ -1429,7 +1425,7 @@
     {
       "type": "text",
       "typeSchema": null,
-      "notNull": true,
+      "notNull": false,
       "dimensions": 0,
       "default": null,
       "generated": null,
@@ -2253,6 +2249,19 @@
       "default": null,
       "generated": null,
       "identity": null,
+      "name": "cwd",
+      "entityType": "columns",
+      "schema": "public",
+      "table": "agent"
+    },
+    {
+      "type": "text",
+      "typeSchema": null,
+      "notNull": false,
+      "dimensions": 0,
+      "default": null,
+      "generated": null,
+      "identity": null,
       "name": "title",
       "entityType": "columns",
       "schema": "public",
@@ -2488,6 +2497,19 @@
       "generated": null,
       "identity": null,
       "name": "payer",
+      "entityType": "columns",
+      "schema": "public",
+      "table": "agent"
+    },
+    {
+      "type": "text",
+      "typeSchema": null,
+      "notNull": true,
+      "dimensions": 0,
+      "default": "'owner'",
+      "generated": null,
+      "identity": null,
+      "name": "credential_source",
       "entityType": "columns",
       "schema": "public",
       "table": "agent"
@@ -21922,6 +21944,41 @@
       "nameExplicit": true,
       "columns": [
         {
+          "value": "organization_id",
+          "isExpression": false,
+          "asc": true,
+          "nullsFirst": false,
+          "opclass": null
+        },
+        {
+          "value": "provider",
+          "isExpression": false,
+          "asc": true,
+          "nullsFirst": false,
+          "opclass": null
+        },
+        {
+          "value": "position",
+          "isExpression": false,
+          "asc": true,
+          "nullsFirst": false,
+          "opclass": null
+        }
+      ],
+      "isUnique": false,
+      "where": "\"user_id\" is null",
+      "with": "",
+      "method": "btree",
+      "concurrently": false,
+      "name": "account_provider_key_workspace_order",
+      "entityType": "indexes",
+      "schema": "public",
+      "table": "account_provider_key"
+    },
+    {
+      "nameExplicit": true,
+      "columns": [
+        {
           "value": "user_id",
           "isExpression": false,
           "asc": true,
@@ -28641,6 +28698,19 @@
     },
     {
       "nameExplicit": false,
+      "columns": ["organization_id"],
+      "schemaTo": "public",
+      "tableTo": "organization",
+      "columnsTo": ["id"],
+      "onUpdate": "NO ACTION",
+      "onDelete": "CASCADE",
+      "name": "account_provider_key_organization_id_organization_id_fkey",
+      "entityType": "fks",
+      "schema": "public",
+      "table": "account_provider_key"
+    },
+    {
+      "nameExplicit": false,
       "columns": ["user_id"],
       "schemaTo": "public",
       "tableTo": "user",
@@ -34665,6 +34735,13 @@
       "entityType": "checks",
       "schema": "public",
       "table": "account_allowed_command"
+    },
+    {
+      "value": "\"user_id\" is not null or \"kind\" = 'api_key'",
+      "name": "account_provider_key_workspace_api_key",
+      "entityType": "checks",
+      "schema": "public",
+      "table": "account_provider_key"
     },
     {
       "value": "octet_length(\"bytes\") <= 3300000 and octet_length(\"bytes\") = \"byte_count\"",
