@@ -368,9 +368,9 @@ it.effect(
       expect(answer).toEqual({ folder: workspace });
       expect(yield* fileSystem.readDirectory(workspace)).toEqual(["acme"]);
       expect(yield* fileSystem.readDirectory(path.join(workspace, "acme"))).toEqual(["api"]);
-      expect(yield* fileSystem.readFileString(path.join(workspace, "acme/api/readme.md"))).toBe(
-        "hello",
-      );
+      expect(
+        yield* fileSystem.readFileString(path.join(workspace, "acme", "api", "readme.md")),
+      ).toBe("hello");
       expect(counted).toEqual([PRODUCT_EVENT.MIRROR_FAIL, PRODUCT_EVENT.MIRROR_READY]);
     }).pipe(Effect.provide(NodeServices.layer)),
 );

@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { type ChildProcess, execFile, execFileSync, spawn } from "node:child_process";
 import { randomBytes } from "node:crypto";
-import { cpSync, mkdirSync, renameSync, writeFileSync } from "node:fs";
+import { cpSync, mkdirSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { createServer as createHttpServer } from "node:http";
 import { type AddressInfo, createServer, type Server } from "node:net";
 import { join } from "node:path";
@@ -220,6 +220,17 @@ it.effect("a workspace's mirror tells each repository apart, one that lands late
       const filled = yield* next;
       assert.ok(filled.type === MIRROR_FRAME.HEADER);
       assert.equal(filled.repository, "acme/empty");
+      assert.equal((yield* next).type, MIRROR_FRAME.MANIFEST);
+
+      rmSync(join(root, "acme", "web"), { recursive: true });
+      yield* Effect.promise(() => new Promise((done) => setTimeout(done, 1_500)));
+      writeFileSync(join(root, "acme", "api", "after.md"), "still mirrored");
+      let after = yield* next;
+
+      while (after.type === MIRROR_FRAME.DELETE) after = yield* next;
+      assert.ok(after.type === MIRROR_FRAME.FILE);
+      assert.equal(after.repository, "acme/api");
+      assert.equal(after.path, "after.md");
     }),
   ),
 );

@@ -189,7 +189,20 @@ const workspaceSession = (root, say, stop) => {
         if (sessions.has(repository) || name.endsWith(".copying") || !fs.existsSync(path.join(folder, ".git"))) continue;
         // Note that a repository with no commit from GitHub waits on its git folder, because it may still be cloning and the Mac has nothing to make its worktree from.
         try { mirrorBase(folder); } catch { watch(path.join(repository, ".git")); continue; }
-        const session = mirrorSession(folder, say, stop, repository);
+        // Note that a repository git can no longer read has been removed, so it alone leaves, because any other failure is the whole mirror's.
+        const removed = () => {
+          try { mirrorBase(folder); return false; } catch { return true; }
+        };
+        const session = mirrorSession(folder, (frame) => {
+          if (frame.bridge === undefined || !removed()) say(frame);
+        }, () => {
+          if (!removed()) return stop();
+          session.end();
+          if (sessions.get(repository) !== session) return;
+          sessions.delete(repository);
+          watched.delete(path.join(repository, ".git"));
+          stir();
+        }, repository);
         sessions.set(repository, session);
         session.take(opening);
       }
