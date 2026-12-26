@@ -112,7 +112,10 @@ const bootFailed = (
     const failed = yield* failAgentBoot(agent.id, failure, yield* DateTime.nowAsDate, attempt);
     yield* Effect.logWarning(`an agent's first launch failed to boot: ${failure}`);
 
-    if (Option.isSome(failed)) yield* bootFailureReported(agent, { attempt, failure }, sessionsFor);
+    if (Option.isNone(failed)) return false;
+    yield* bootFailureReported(agent, { attempt, failure }, sessionsFor);
+
+    return true;
   });
 
 const startAwaited = (
@@ -126,8 +129,10 @@ const startAwaited = (
 
     if (yield* agentBootAwaitsStart({ agentId: agent.id, attempt }, DateTime.toDate(startAt)))
       return;
-    yield* agentFailureSaid(said, START_LIMITED, true);
-    yield* bootFailed(agent, BOOT_FAILURE.SANDBOX_REFUSED, attempt, sessionsFor);
+
+    if (yield* bootFailed(agent, BOOT_FAILURE.SANDBOX_REFUSED, attempt, sessionsFor)) {
+      yield* agentFailureSaid(said, START_LIMITED, true);
+    }
   });
 
 const machineCameUp = (

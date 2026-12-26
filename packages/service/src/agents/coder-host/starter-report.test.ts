@@ -1,8 +1,8 @@
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { it } from "@effect/vitest";
-import { Database } from "@repo/database/core/query";
-import { agentBootOf } from "@repo/database/models/agent-boot-store";
+import { Database, type DatabaseServices } from "@repo/database/core/query";
+import { agentBootOf, failAgentBoot } from "@repo/database/models/agent-boot-store";
 import { createAgent, readAgentOfConversation } from "@repo/database/models/agent-store";
 import { bookAgentWakeup } from "@repo/database/models/agent-wakeups";
 import { claimRuntimeSession } from "@repo/database/models/recorded-session";
@@ -24,7 +24,7 @@ import { GITHUB_ACCESS } from "@repo/features/github-repositories-wire";
 import { RUN_STATUS, TURN_FAILURE } from "@repo/features/turn-run";
 import { memorySandbox } from "@repo/sandbox/testing";
 import { eq, sql } from "drizzle-orm";
-import { Clock, Duration, Effect, Layer, Option } from "effect";
+import { Clock, DateTime, Duration, Effect, ErrorReporter, Layer, Option } from "effect";
 import { TestClock } from "effect/testing";
 import { expect } from "vitest";
 import { connectAgentApiKeys } from "../../testing/agent-credentials.js";
@@ -421,18 +421,41 @@ it.layer(SUITE)("a started agent's failed boot handed to its starter", (it) => {
   );
 
   it.effect.each([
-    { name: "boots once the limit lifts", limitedFor: 2, boots: 3, failure: undefined, told: 0 },
+    {
+      name: "boots once the limit lifts",
+      limitedFor: 2,
+      settledElsewhere: false,
+      boots: 3,
+      failure: undefined,
+      told: 0,
+    },
     {
       name: "fails once, at the boot's own deadline, if the limit never lifts",
       limitedFor: Number.POSITIVE_INFINITY,
+      settledElsewhere: false,
       boots: 10,
       failure: BOOT_FAILURE.SANDBOX_REFUSED,
       told: 1,
     },
-  ])("a rate-limited boot $name", ({ limitedFor, boots, failure, told }) =>
+    {
+      name: "says nothing once another worker settled it",
+      limitedFor: Number.POSITIVE_INFINITY,
+      settledElsewhere: true,
+      boots: 1,
+      failure: BOOT_FAILURE.MACHINE_UNAVAILABLE,
+      told: 0,
+    },
+  ])("a rate-limited boot $name", ({ limitedFor, settledElsewhere, boots, failure, told }) =>
     Effect.gen(function* () {
       const agentSessions = recordingSessions();
       const { member, agent } = yield* openStarted();
+      const database = yield* Effect.context<DatabaseServices>();
+      const reports: string[] = [];
+
+      const reporter = ErrorReporter.make(({ error }) => {
+        reports.push(error.message);
+      });
+
       let booted = 0;
 
       const sessions = {
@@ -444,11 +467,20 @@ it.layer(SUITE)("a started agent's failed boot handed to its starter", (it) => {
             return {
               outcome: SESSION_SEND_OUTCOME.ACCEPTED,
               sessionId: `wrun_${randomUUID()}`,
-              up: Effect.succeed(
-                booted > limitedFor
+              up: Effect.gen(function* () {
+                if (settledElsewhere) {
+                  yield* failAgentBoot(
+                    agent.id,
+                    BOOT_FAILURE.MACHINE_UNAVAILABLE,
+                    yield* DateTime.nowAsDate,
+                    1,
+                  ).pipe(Effect.provideContext(database), Effect.orDie);
+                }
+
+                return booted > limitedFor
                   ? MACHINE_UP.AWAITS_HOST
-                  : { retryAfterSeconds: 60, said: "the start limit is reached" },
-              ),
+                  : { retryAfterSeconds: 60, said: "the start limit is reached" };
+              }),
             } as const;
           }),
       };
@@ -467,19 +499,28 @@ it.layer(SUITE)("a started agent's failed boot handed to its starter", (it) => {
         text: "Record the starter.",
         attachments: [],
         line: { sender: { kind: MESSAGE_SENDER.MEMBER, userId: member } },
-      }).pipe(Effect.provide(githubReaching([]).layer));
+      }).pipe(
+        Effect.provide(githubReaching([]).layer),
+        Effect.provideService(ErrorReporter.CurrentErrorReporters, new Set([reporter])),
+      );
 
       yield* TestClock.adjust(Duration.seconds(59));
       yield* checks
         .handle(agent.id, yield* Clock.currentTimeMillis)
-        .pipe(Effect.provide(githubReaching([]).layer));
+        .pipe(
+          Effect.provide(githubReaching([]).layer),
+          Effect.provideService(ErrorReporter.CurrentErrorReporters, new Set([reporter])),
+        );
       expect(booted).toBe(1);
       yield* TestClock.adjust(Duration.seconds(1));
 
       for (let minute = 1; minute < boots; minute += 1) {
         yield* checks
           .handle(agent.id, yield* Clock.currentTimeMillis)
-          .pipe(Effect.provide(githubReaching([]).layer));
+          .pipe(
+            Effect.provide(githubReaching([]).layer),
+            Effect.provideService(ErrorReporter.CurrentErrorReporters, new Set([reporter])),
+          );
         yield* TestClock.adjust(Duration.minutes(1));
       }
 
@@ -490,6 +531,7 @@ it.layer(SUITE)("a started agent's failed boot handed to its starter", (it) => {
         failure,
       });
       expect(agentSessions.sent).toHaveLength(told);
+      expect(reports).toHaveLength(told);
     }),
   );
 
