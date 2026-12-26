@@ -11,6 +11,7 @@ import { type MessageReactions, messageReactionsOf } from "@repo/features/messag
 import { IDLE_TASKS_VIEW } from "@repo/features/tasks-view";
 import { WORKSPACE_ROLE } from "@repo/features/workspace-wire";
 import { ACT_KIND } from "@repo/host/acts";
+import { FIND_SKIP_ATTRIBUTE } from "@repo/ui/find-skip";
 import { REPLAY_PRIVATE } from "@repo/ui/session-replay-marks";
 import type { WireRecord } from "@repo/wire";
 import { act, createElement } from "react";
@@ -290,5 +291,8 @@ test("a message another agent reacted to draws the reaction under the sender's c
     ]),
   );
 
-  expect(row.querySelector('[aria-label="Reactions"]')?.textContent).toBe("👍1");
+  const reactions = row.querySelector('[aria-label="Reactions"]');
+
+  for (const drum of reactions?.querySelectorAll(`[${FIND_SKIP_ATTRIBUTE}]`) ?? []) drum.remove();
+  expect(reactions?.textContent).toBe("👍1");
 });

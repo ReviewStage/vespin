@@ -225,7 +225,8 @@ export const MESSAGE_AGENT_TOOL = {
   description:
     "Send another agent of your workspace a message, by its id, on any task. It lands in that agent's " +
     "conversation under your name, opening with your mention link and closing with how to answer you where it can reach you, and " +
-    "only the two of you see it: a running agent reads it at its next step, and an idle one starts a turn on it; " +
+    "only the two of you see it: a running agent reads it at its next step, an idle one starts a turn on it, and " +
+    "an idle Manager first waits 30 seconds, so what reaches it meanwhile is read in the same turn, except from the Chief of Staff; " +
     `an archived agent is refused: bring it back with ${AGENT_TOOL.UNARCHIVE_AGENT} first. An agent whose task is done or canceled is refused, since a tool never ` +
     `reopens a task: move the task with ${AGENT_TOOL.UPDATE_TASK} first. Hand it pictures by images: a picture ` +
     `a member put in your chat, by the attachment id its line names, or one ${AGENT_TOOL.SHOW_MEDIA} answered. ` +
@@ -298,6 +299,7 @@ const steerAgentMessage = (
             : { origins: cause.origins.map((each) => each.originId) }),
         },
         ...(handedAs(userId, target) === userId ? undefined : { handedFor: userId }),
+        ...(isChiefOfStaff(sender) ? undefined : { gathers: true }),
       },
     ).pipe(Effect.result);
   });
