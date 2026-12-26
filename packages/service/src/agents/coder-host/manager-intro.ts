@@ -4,6 +4,7 @@ import { latestTurnOf } from "@repo/database/models/message-reads";
 import { APP_LINE_METADATA, storeWriter } from "@repo/database/models/writer";
 import { AGENT_TOOL } from "@repo/features/agent-tools";
 import { AGENT_KIND, MANAGER_ROLE } from "@repo/features/agent-wire";
+import { MANAGER_CHAT_INTENT } from "@repo/features/manager-chat-live";
 import { resolvedManagerInstructions } from "@repo/features/manager-templates";
 import { catchAllButInterrupt, causeKind } from "@repo/runtime/effect";
 import { Effect, Option } from "effect";
@@ -38,7 +39,7 @@ function managerIntroduction(
   return [
     "Send exactly these as separate messages in your chat, filling in the braces:",
     ...(instructed ? [greeting, CHARGE_LINE] : [greeting]),
-    `Call \`${AGENT_TOOL.SEND_TO_USER}\` once per line, in this order, each with no ask.`,
+    `Call \`${AGENT_TOOL.SEND_TO_USER}\` once per line, in this order, each with \`thread_ts\` "new", \`intent\` \`${MANAGER_CHAT_INTENT.QUIET}\`, and no ask.`,
   ].join("\n");
 }
 

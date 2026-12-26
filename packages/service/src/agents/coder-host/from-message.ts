@@ -283,6 +283,32 @@ const threadMemberLine = (manager: Agent, threadTs: string): CauseEffect<Option.
     return Option.none();
   });
 
+const soleSaidInThread = (
+  manager: Agent,
+  threadTs: string,
+): CauseEffect<Option.Option<CauseOrigin>> =>
+  Effect.gen(function* () {
+    const cause = yield* turnCauseOf(manager, undefined);
+
+    if (cause.kind !== TURN_CAUSE.LINE && cause.kind !== TURN_CAUSE.CARRIED) return Option.none();
+
+    const [only, ...others] = (yield* saidOrigins(manager, cause)).filter(
+      ({ said }) => said?.managerId === manager.id,
+    );
+
+    if (only?.said == null || others.length > 0) return Option.none();
+    const db = yield* memberDb(manager.userId);
+    const said = yield* readManagerChatMessage(db, manager.id, only.said.chatId);
+    const parent = yield* readManagerChatMessage(db, manager.id, threadTs);
+
+    if (Option.isNone(said) || Option.isNone(parent)) return Option.none();
+
+    const sameThread =
+      (said.value.threadRoot ?? said.value.id) === (parent.value.threadRoot ?? parent.value.id);
+
+    return sameThread ? Option.some(only) : Option.none();
+  });
+
 export function causeOfChatAsk(
   manager: Agent,
   ask: { readonly threadTs: string | undefined; readonly fromMessage: string | undefined },
@@ -293,43 +319,16 @@ export function causeOfChatAsk(
   const { threadTs } = ask;
 
   return Effect.gen(function* () {
+    const said = yield* soleSaidInThread(manager, threadTs);
+
+    if (Option.isSome(said)) return Result.succeed({ origins: [said.value] });
+
     const line = yield* threadMemberLine(manager, threadTs);
 
     if (Option.isNone(line)) return Result.succeed(NO_CAUSE);
     const origins = yield* lineOrigin(manager, line.value, ORIGIN_LINK_HOW.INFERRED);
 
     return Result.succeed({ origins });
-  });
-}
-
-function chatIdOfCause(manager: Agent, cause: TurnCause): string | undefined {
-  if (cause.kind === TURN_CAUSE.LINE) return cause.chatId;
-
-  if (cause.kind !== TURN_CAUSE.CARRIED) return undefined;
-
-  const own = cause.origins.flatMap(({ said }) =>
-    said?.managerId === manager.id ? [said.chatId] : [],
-  );
-
-  return own.length === 1 ? own[0] : undefined;
-}
-
-export function threadOfCause(
-  manager: Agent,
-  named: string | undefined,
-): CauseEffect<string | undefined> {
-  return Effect.gen(function* () {
-    const chatId = chatIdOfCause(manager, yield* turnCauseOf(manager, named));
-
-    if (chatId === undefined || (named !== undefined && chatId !== named)) return undefined;
-
-    const message = yield* readManagerChatMessage(
-      yield* memberDb(manager.userId),
-      manager.id,
-      chatId,
-    );
-
-    return Option.getOrUndefined(Option.map(message, (each) => each.threadRoot ?? each.id));
   });
 }
 
