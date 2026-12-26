@@ -75,11 +75,16 @@ function namesIn(node: Node): readonly string[] {
   return node.type === "Identifier" ? [node.name] : childNodesOf(node).flatMap(namesIn);
 }
 
-function mentions(node: Node, names: readonly string[], from: number, to: number): boolean {
-  if (node.range[1] <= from || node.range[0] >= to) return false;
+function steers(node: Node, names: readonly string[], from: number, move: Node): boolean {
+  if (node.range[1] <= from || node.range[0] >= move.range[1]) return false;
   if (node.type === "Identifier") return node.range[0] >= from && names.includes(node.name);
 
-  return childNodesOf(node).some((child) => mentions(child, names, from, to));
+  const aside =
+    node.type === "ExpressionStatement" &&
+    node.expression.type !== "AssignmentExpression" &&
+    !contains(node, move);
+
+  return !aside && childNodesOf(node).some((child) => steers(child, names, from, move));
 }
 
 function leaves(branch: Node): boolean {
@@ -161,14 +166,14 @@ export function heldUpBy(move: ESTree.CallExpression): Node | undefined {
     if (wait.range[1] > move.range[1] || contains(wait, move) || !leadsTo(wait, move)) continue;
     if (isRead(wait.argument)) return move;
     if (decides(wait) || contains(move, wait)) continue;
-    if (!mentions(body, answerNames(wait), wait.range[1], move.range[1])) return move;
+    if (!steers(body, answerNames(wait), wait.range[1], move)) return move;
   }
 
   if (parent?.type !== "CallExpression" || parent.arguments[0] !== fn) return undefined;
   const { callee } = parent;
 
   if (callee.type !== "MemberExpression" || calleeName(callee) !== "then") return undefined;
-  const answered = mentions(body, params.flatMap(namesIn), body.range[0], move.range[1]);
+  const answered = steers(body, params.flatMap(namesIn), body.range[0], move);
 
   return isRead(callee.object) || !answered ? parent : undefined;
 }

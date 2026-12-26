@@ -37,6 +37,13 @@ tester.run("no-await-before-nav", noAwaitBeforeNavRule, {
       filename: MOBILE_FILE,
     },
     {
+      name: "the answer names the place through a value",
+      code: screen(
+        "const open = async () => { const made = await create(); const to = taskRoute(made.id); router.push(to); };",
+      ),
+      filename: MOBILE_FILE,
+    },
+    {
       name: "the answer decides the move",
       code: screen(
         'const open = async () => { const answer = await revoke(id); if ("failure" in answer) return; router.navigate(LIST); };',
@@ -116,6 +123,14 @@ tester.run("no-await-before-nav", noAwaitBeforeNavRule, {
       name: "a read is awaited first, though its answer is handed on",
       code: screen(
         "const open = async () => { const task = await client.fetchQuery(taskQuery(id)); router.push({ pathname, params: { title: task.title } }); };",
+      ),
+      filename: MOBILE_FILE,
+      errors: waits,
+    },
+    {
+      name: "the answer is only recorded",
+      code: screen(
+        "const open = async () => { const saved = await save(); track(saved); router.push(to); };",
       ),
       filename: MOBILE_FILE,
       errors: waits,
