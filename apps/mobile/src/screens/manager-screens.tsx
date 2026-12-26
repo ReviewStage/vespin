@@ -25,7 +25,7 @@ import {
 } from "@repo/features/words";
 import { selectInboxReader } from "@repo/host/app-state-reads";
 import { INBOX_REACH, type InboxReach } from "@repo/host/inbox-rows";
-import { AGENT_WINDOW, TASK_WINDOW } from "@repo/host/task-list-windows";
+import { TASK_WINDOW } from "@repo/host/task-list-windows";
 import {
   BAR_TITLE,
   EmptyState,
@@ -53,7 +53,11 @@ import { useMemberPictures } from "../member-pictures.js";
 import { openInSafari } from "../open-link.js";
 import { STAYS_PAGE } from "../split-route.js";
 import { useOnOwnTab } from "../tab-route.js";
-import { useAgentPullRequestsOf, useAgentWindow, useTaskWindow } from "../tasks/task-windows.js";
+import {
+  useAgentPullRequestsOf,
+  useAgentsStartedBy,
+  useTaskWindow,
+} from "../tasks/task-windows.js";
 import { agentLine, useListingAsks, useTasksListing } from "../tasks/use-tasks.js";
 import { InboxItemRows, useAgentLabel } from "./inbox-screens.js";
 import {
@@ -149,7 +153,7 @@ function ManagerOverviewList({
   const onOwnTab = useOnOwnTab();
   const now = useMinute();
   const { agent: manager, failed, retry } = useShownAgentRead(id);
-  const listedAgents = useAgentWindow({ kind: AGENT_WINDOW.STARTED_BY_AGENT, agentId: id });
+  const listedAgents = useAgentsStartedBy(id);
   const workspaceId = manager?.workspaceId ?? workspace;
 
   const workedOn = useMemo(

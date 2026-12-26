@@ -1,14 +1,26 @@
 import assert from "node:assert/strict";
-import { TASK_STATUS, type TaskStatus, type TaskSummary } from "@repo/features/task-wire";
+import { AGENT_KIND, AGENT_STATUS, type ListedAgent } from "@repo/features/agent-wire";
+import {
+  type ListedPullRequest,
+  TASK_STATUS,
+  type TaskStatus,
+  type TaskSummary,
+} from "@repo/features/task-wire";
 import { createLiveQueryCollection } from "@tanstack/db";
 import { expect, test } from "vitest";
 import { taskListFollowing } from "./task-list-following.js";
 import { askedRows, listenToGroups, rowKeysInGroup } from "./task-list-row-readers.js";
 import {
+  managerAskedForAgent,
   newestTaskFirst,
   parentOfTask,
+  placeOfPullRequest,
+  pullRequestPlace,
+  starterOfAgent,
   TASK_WINDOW,
   taskWindowWhere,
+  workspaceOfAgent,
+  workspaceOfManager,
   workspaceOfTask,
 } from "./task-list-windows.js";
 
@@ -161,4 +173,51 @@ test("a workspace's task group, newest first, holds the workspace window's rows 
     grouped: ["done", "elsewhere", "child", "b"],
     windowed: ["done", "elsewhere", "child", "b"],
   });
+});
+
+test("an agent is grouped under who asked for it, and until archived under who started it, its workspace, and its workspace's Managers", () => {
+  const coder: ListedAgent = {
+    id: "coder",
+    workspaceId: "own",
+    taskId: null,
+    title: "Coder",
+    model: "model",
+    effort: "medium",
+    turnId: null,
+    repository: null,
+    status: AGENT_STATUS.COMPLETED,
+    createdAt: 1,
+    startedByAgentId: "starter",
+    fromMessage: { agentId: "asker", chatId: "chat", how: "named" },
+  };
+
+  const manager = { ...coder, kind: AGENT_KIND.MANAGER };
+
+  const groups = [coder, manager, { ...manager, taskId: "task" }, { ...manager, archivedAt: 2 }];
+
+  expect(
+    groups.map((agent) => [
+      managerAskedForAgent(agent),
+      starterOfAgent(agent),
+      workspaceOfAgent(agent),
+      workspaceOfManager(agent),
+    ]),
+  ).toEqual([
+    ["asker", "starter", "own", undefined],
+    ["asker", "starter", "own", "own"],
+    ["asker", "starter", "own", undefined],
+    ["asker", undefined, undefined, undefined],
+  ]);
+});
+
+test("a pull request is placed by its repository, whatever its case, and its number", () => {
+  const listed = (url: string) => {
+    // SAFETY: the place is read from the pull request's address alone.
+    const pullRequest = { url } as ListedPullRequest["pullRequest"];
+
+    return placeOfPullRequest({ agentId: "coder", taskId: "task", pullRequest });
+  };
+
+  expect(listed("https://github.com/Acme/Web/pull/7")).toBe(pullRequestPlace("acme/web", 7));
+  expect(listed("https://example.com/")).toBeUndefined();
 });

@@ -98,7 +98,7 @@ import {
   heldValue as valueHeld,
 } from "@repo/host/held-read";
 import { WINDOW_READ, windowRows } from "@repo/host/read-window";
-import { TASK_WINDOW } from "@repo/host/task-list-windows";
+import { newestTaskFirst, TASK_WINDOW } from "@repo/host/task-list-windows";
 import {
   BUZZ,
   type Buzz,
@@ -990,8 +990,13 @@ function usePageRows(
   related: readonly string[],
   reading: boolean,
 ): PageRows {
-  const tasks = useTaskWindow(
-    taskId === undefined || !reading ? undefined : { kind: TASK_WINDOW.PAGE, taskId, related },
+  const pageId = reading ? taskId : undefined;
+  const named = useTaskRowsOf(pageId === undefined ? NO_TASK_IDS : [pageId, ...related]);
+  const children = useTaskChildrenOf(pageId === undefined ? NO_TASK_IDS : [pageId]);
+
+  const tasks = useMemo(
+    () => uniqueTasks(named, children).toSorted(newestTaskFirst),
+    [named, children],
   );
 
   const relatedRows = useTaskRowsOf(reading ? NO_TASK_IDS : related);

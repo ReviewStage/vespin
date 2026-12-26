@@ -235,12 +235,29 @@ export function inboxRowAttends(row: PlacedInboxRow): boolean {
   return row.status === INBOX_STATUS.OPEN || row.unread === true || row.remindAt !== undefined;
 }
 
+function inReach(row: PlacedInboxRow, reach: InboxReach): boolean {
+  switch (reach.kind) {
+    case INBOX_REACH.WHOLE:
+      return true;
+    case INBOX_REACH.AGENT:
+      return row.agentId === reach.agentId;
+    case INBOX_REACH.THREAD:
+      return row.id === reach.thread;
+    case INBOX_REACH.ATTENTION:
+      return inboxRowAttends(row) || row.id === reach.thread;
+  }
+}
+
 export function inboxRowsMerged(
   kept: readonly PlacedInboxRow[],
-  drawn: readonly PlacedInboxRow[],
   pending: ReadonlyMap<string, PlacedInboxRow | typeof ROW_GONE>,
+  reach: InboxReach,
 ): readonly PlacedInboxRow[] {
   if (pending.size === 0) return kept;
+
+  const drawn = [...pending.values()].flatMap((row) =>
+    row !== ROW_GONE && inReach(row, reach) ? [row] : [],
+  );
 
   return [...kept.filter((row) => !pending.has(row.id)), ...drawn];
 }
