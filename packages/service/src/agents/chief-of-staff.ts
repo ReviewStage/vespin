@@ -169,7 +169,9 @@ const checkInMade = /* @__PURE__ */ Effect.fnUntraced(function* (
   const timezone = yield* checkInZone(userId, now);
   const trigger = { kind: AUTOMATION_TRIGGER.SCHEDULE, cron: CHECK_IN.CRON, timezone };
 
-  const made = yield* createAutomationCommitted(userId, {
+  const db = yield* memberDb(userId);
+
+  const made = yield* createAutomationCommitted(db, {
     organizationId: workspaceId,
     repositories: [],
     name: CHECK_IN.NAME,
@@ -194,7 +196,7 @@ const checkInMade = /* @__PURE__ */ Effect.fnUntraced(function* (
         Effect.logWarning(
           `Chief of Staff's check-in paused, its schedule not kept: ${failure.code ?? "unreachable"}`,
         ),
-        updateAutomationCommitted(userId, automation.id, { enabled: false, nextRunAt: null }),
+        updateAutomationCommitted(db, automation.id, { enabled: false, nextRunAt: null }),
       ),
     ),
   );

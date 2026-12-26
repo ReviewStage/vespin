@@ -557,7 +557,7 @@ it.layer(SUITE)("the GitHub App's webhook", (it) => {
       });
 
       const automation = Option.getOrThrow(
-        yield* createAutomation(owner, {
+        yield* createAutomation(yield* memberDb(owner), {
           organizationId: task.workspaceId,
           repositories: [RELAY_FULL_NAME],
           name: "Triage issues",
@@ -590,7 +590,7 @@ it.layer(SUITE)("the GitHub App's webhook", (it) => {
         [(yield* send()).status, (yield* send()).status],
         [HOSTED_HTTP_STATUS.OK, HOSTED_HTTP_STATUS.OK],
       );
-      assert.equal((yield* listAutomationRuns(owner, automation.id)).length, 1);
+      assert.equal((yield* listAutomationRuns(yield* memberDb(owner), automation.id)).length, 1);
     }),
   );
 

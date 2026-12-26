@@ -193,7 +193,7 @@ const savedLater = (userId: string) =>
     const { messageId } = yield* chatted(userId);
     const subject = { kind: STORED_SUBJECT.MESSAGE, messageId };
 
-    return (yield* putLaterItem(userId, subject, null)).id;
+    return (yield* putLaterItem(yield* memberDb(userId), subject, null)).id;
   });
 
 const posted = (userId: string, needsReply = false) =>

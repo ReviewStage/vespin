@@ -3,6 +3,7 @@ import { createHmac, randomUUID } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { it } from "@effect/vitest";
 import { Database } from "@repo/database/core/query";
+import { memberDb } from "@repo/database/core/scoped-db";
 import { createAutomation, listAutomationRuns } from "@repo/database/models/automation-store";
 import { linkIntegrationInstallation } from "@repo/database/models/integration-installation-store";
 import { getTestDB, startTask } from "@repo/database/testing";
@@ -126,21 +127,23 @@ const sentryAutomation = (
   filters?: SentryTrigger["filters"],
 ) =>
   Effect.map(
-    createAutomation(owner, {
-      organizationId: workspaceId,
-      repositories: ["Acme/Storefront"],
-      name: "Fix Sentry errors",
-      trigger: {
-        kind: AUTOMATION_TRIGGER.INTEGRATION,
-        provider: TRIGGER_PROVIDER.SENTRY,
-        event,
-        ...(filters === undefined ? undefined : { filters }),
-      },
-      action: { kind: AUTOMATION_ACTION.AGENT, prompt: "Fix the error the event names." },
-      guards: AUTOMATION_DEFAULT_GUARDS,
-      nextRunAt: null,
-      webhookSecretHash: null,
-    }),
+    Effect.flatMap(memberDb(owner), (db) =>
+      createAutomation(db, {
+        organizationId: workspaceId,
+        repositories: ["Acme/Storefront"],
+        name: "Fix Sentry errors",
+        trigger: {
+          kind: AUTOMATION_TRIGGER.INTEGRATION,
+          provider: TRIGGER_PROVIDER.SENTRY,
+          event,
+          ...(filters === undefined ? undefined : { filters }),
+        },
+        action: { kind: AUTOMATION_ACTION.AGENT, prompt: "Fix the error the event names." },
+        guards: AUTOMATION_DEFAULT_GUARDS,
+        nextRunAt: null,
+        webhookSecretHash: null,
+      }),
+    ),
     Option.getOrThrow,
   );
 
@@ -166,8 +169,8 @@ it.layer(getTestDB())("the trigger ingress", (it) => {
       const answer = yield* ask(delivery("issue", fixture("issue-created", ours.installation)));
 
       assert.deepEqual(answer, { status: HOSTED_HTTP_STATUS.ACCEPTED, body: { queued: 1 } });
-      assert.equal((yield* listAutomationRuns(ours.owner, mine.id)).length, 1);
-      assert.equal((yield* listAutomationRuns(theirs.owner, other.id)).length, 0);
+      assert.equal((yield* listAutomationRuns(yield* memberDb(ours.owner), mine.id)).length, 1);
+      assert.equal((yield* listAutomationRuns(yield* memberDb(theirs.owner), other.id)).length, 0);
     }),
   );
 
@@ -193,7 +196,7 @@ it.layer(getTestDB())("the trigger ingress", (it) => {
           [first.status, again.status],
           [HOSTED_HTTP_STATUS.ACCEPTED, HOSTED_HTTP_STATUS.ACCEPTED],
         );
-        assert.equal((yield* listAutomationRuns(owner, automation.id)).length, 1);
+        assert.equal((yield* listAutomationRuns(yield* memberDb(owner), automation.id)).length, 1);
 
         const unparsable = [
           yield* ask(delivery("issue", "{", { secret: "another-secret" })),
@@ -222,7 +225,7 @@ it.layer(getTestDB())("the trigger ingress", (it) => {
       const answer = yield* ask(delivery("issue", fixture("issue-created", installation)));
 
       assert.deepEqual(answer, { status: HOSTED_HTTP_STATUS.ACCEPTED, body: { queued: 1 } });
-      assert.equal((yield* listAutomationRuns(owner, automation.id)).length, 1);
+      assert.equal((yield* listAutomationRuns(yield* memberDb(owner), automation.id)).length, 1);
     }),
   );
 
@@ -249,7 +252,7 @@ it.layer(getTestDB())("the trigger ingress", (it) => {
       const answer = yield* ask(delivery("issue", fixture("issue-created", installation)));
 
       assert.deepEqual(answer, { status: HOSTED_HTTP_STATUS.ACCEPTED, body: { queued: 1 } });
-      assert.equal((yield* listAutomationRuns(owner, newest.id)).length, 1);
+      assert.equal((yield* listAutomationRuns(yield* memberDb(owner), newest.id)).length, 1);
     }),
   );
 
@@ -304,7 +307,7 @@ it.layer(getTestDB())("the trigger ingress", (it) => {
             },
           ],
         );
-        assert.equal((yield* listAutomationRuns(owner, automation.id)).length, 0);
+        assert.equal((yield* listAutomationRuns(yield* memberDb(owner), automation.id)).length, 0);
       }),
   );
 });

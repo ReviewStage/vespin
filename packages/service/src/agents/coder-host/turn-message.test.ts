@@ -366,7 +366,12 @@ it.layer(getTestDB())("a coding agent's turn message", (it) => {
         const elsewhere = yield* openWorkspace(userId);
 
         const kept = (workspaceId: string, text: string) =>
-          Effect.map(rememberMemory(workspaceId, userId, text, undefined), keptId);
+          Effect.map(
+            Effect.flatMap(memberDb(userId), (db) =>
+              rememberMemory(db, workspaceId, text, undefined),
+            ),
+            keptId,
+          );
 
         const invitations = yield* kept(
           agent.organizationId,
@@ -420,21 +425,25 @@ it.layer(getTestDB())("a coding agent's turn message", (it) => {
 
   const pinMemory = (workspaceId: string, userId: string, text: string, replaces?: string) =>
     Effect.map(
-      rememberMemory(
-        workspaceId,
-        userId,
-        text,
-        replaces,
-        undefined,
-        WORKSPACE_MEMORIES,
-        undefined,
-        true,
+      Effect.flatMap(memberDb(userId), (db) =>
+        rememberMemory(
+          db,
+          workspaceId,
+          text,
+          replaces,
+          undefined,
+          WORKSPACE_MEMORIES,
+          undefined,
+          true,
+        ),
       ),
       (outcome) => ("memory" in outcome ? outcome.memory : assert.fail(outcome.kind)),
     );
 
   const unpinMemory = (workspaceId: string, userId: string, id: string, text: string) =>
-    rememberMemory(workspaceId, userId, text, id, undefined, WORKSPACE_MEMORIES, undefined, false);
+    Effect.flatMap(memberDb(userId), (db) =>
+      rememberMemory(db, workspaceId, text, id, undefined, WORKSPACE_MEMORIES, undefined, false),
+    );
 
   const heldNow = (agent: Agent) =>
     Effect.gen(function* () {
@@ -538,7 +547,12 @@ it.layer(getTestDB())("a coding agent's turn message", (it) => {
         const settled = yield* typed(added.handed);
         expect(changedLines(settled.text)).toEqual([]);
 
-        yield* rememberMemory(workspaceId, userId, "Use pnpm, never yarn.", pnpm.id);
+        yield* rememberMemory(
+          yield* memberDb(userId),
+          workspaceId,
+          "Use pnpm, never yarn.",
+          pnpm.id,
+        );
         const edited = yield* typed(settled.handed);
 
         expect(changedLines(edited.text)).toEqual([

@@ -362,13 +362,45 @@ function scopedInstallations(db: DatabaseClient, viewer: Viewer) {
   };
 }
 
+function scopedKeeps(db: DatabaseClient, viewer: Viewer) {
+  return {
+    updateAutomations: (set: PgUpdateSetSource<typeof automation>, where?: SQL) =>
+      db
+        .update(automation)
+        .set(set)
+        .where(and(automationScope(viewer), where)),
+    deleteAutomations: (where: SQL) =>
+      db.delete(automation).where(and(automationScope(viewer), where)),
+    selectMemories: <F extends SelectedFields>(fields: F, where?: SQL) =>
+      db
+        .select(fields)
+        .from(memory)
+        .where(and(workspaceScope(viewer, memory.organizationId), where)),
+    updateMemories: (set: PgUpdateSetSource<typeof memory>, where?: SQL) =>
+      db
+        .update(memory)
+        .set(set)
+        .where(and(workspaceScope(viewer, memory.organizationId), where)),
+    deleteMemories: (where: SQL | undefined) =>
+      db.delete(memory).where(and(workspaceScope(viewer, memory.organizationId), where)),
+    updateLaterItems: (set: PgUpdateSetSource<typeof laterItem>, where?: SQL) =>
+      db
+        .update(laterItem)
+        .set(set)
+        .where(and(selfScope(viewer, laterItem.userId), where)),
+    deleteLaterItems: (where: SQL) =>
+      db.delete(laterItem).where(and(selfScope(viewer, laterItem.userId), where)),
+  };
+}
+
 export type ScopedDatabase = ReturnType<typeof scopedReads> &
   ReturnType<typeof scopedParentReads> &
   ReturnType<typeof scopedDeviceReads> &
   ReturnType<typeof scopedCollectionReads> &
   ReturnType<typeof scopedWrites> &
   ReturnType<typeof scopedRepositories> &
-  ReturnType<typeof scopedInstallations>;
+  ReturnType<typeof scopedInstallations> &
+  ReturnType<typeof scopedKeeps>;
 
 export interface AccountDatabase extends ScopedDatabase {
   readonly userId: string;
@@ -449,6 +481,7 @@ export function scopedDb(db: DatabaseClient) {
     ...scopedWrites(db, viewer),
     ...scopedRepositories(db, viewer),
     ...scopedInstallations(db, viewer),
+    ...scopedKeeps(db, viewer),
   });
 
   return {

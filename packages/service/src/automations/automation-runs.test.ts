@@ -205,7 +205,7 @@ const openAutomation = (
     yield* connectWorkspaceGitHub(task.workspaceId, installation);
     const now = yield* Clock.currentTimeMillis;
 
-    const made = yield* createAutomation(owner, {
+    const made = yield* createAutomation(yield* memberDb(owner), {
       organizationId: task.workspaceId,
       repositories: task.repository === null ? [] : [task.repository],
       name: "Flaky-test sweep",
@@ -500,7 +500,7 @@ it.layer(SUITE)("an automation's runs", (it) => {
           "the automation keeps the fresh agent",
         );
 
-        const kept = (yield* listAutomationRuns(owner, automation.id)).find(
+        const kept = (yield* listAutomationRuns(yield* memberDb(owner), automation.id)).find(
           (each) => each.id === replacing.id,
         );
 

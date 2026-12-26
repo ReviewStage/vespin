@@ -42,7 +42,10 @@ const memberWithCheckIn = Effect.gen(function* () {
   yield* writeAccountPreferences(yield* memberDb(userId), { setupFinished: true });
   yield* writeAccountTimeZone(yield* memberDb(userId), "America/New_York");
   yield* chiefOfStaffEnsured({ userId, workspaceId });
-  const [checkIn] = yield* listAutomations(userId, { organizationId: workspaceId });
+
+  const [checkIn] = yield* listAutomations(yield* memberDb(userId), {
+    organizationId: workspaceId,
+  });
 
   if (checkIn?.targetAgentId == null) return yield* Effect.die("no check-in was made");
 
@@ -52,8 +55,11 @@ const memberWithCheckIn = Effect.gen(function* () {
 type Member = Effect.Success<typeof memberWithCheckIn>;
 
 const checkInOf = (member: Member) =>
-  Effect.map(listAutomations(member.userId, { organizationId: member.workspaceId }), (all) =>
-    all.find((each) => each.id === member.checkInId),
+  Effect.map(
+    Effect.flatMap(memberDb(member.userId), (db) =>
+      listAutomations(db, { organizationId: member.workspaceId }),
+    ),
+    (all) => all.find((each) => each.id === member.checkInId),
   );
 
 const welcomesOf = (member: Member) =>
@@ -274,7 +280,10 @@ it.layer(services)("a weekday check-in beside a Chief of Staff's rounds", (it) =
           yield* stampPresence(userId);
           const chiefId = Option.getOrThrow(yield* chiefOfStaffOf({ userId, workspaceId }));
           const round = Option.getOrThrow(yield* readRoundState(userId, chiefId));
-          const [checkIn] = yield* listAutomations(userId, { organizationId: workspaceId });
+
+          const [checkIn] = yield* listAutomations(yield* memberDb(userId), {
+            organizationId: workspaceId,
+          });
 
           if (checkIn === undefined) return yield* Effect.die("no check-in was made");
           expect(checkIn.targetAgentId).toBe(chiefId);

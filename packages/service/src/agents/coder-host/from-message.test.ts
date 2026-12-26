@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { it } from "@effect/vitest";
 import { Database } from "@repo/database/core/query";
+import { memberDb } from "@repo/database/core/scoped-db";
 import { readAgent } from "@repo/database/models/agent-store";
 import { createAutomation, recordAutomationRun } from "@repo/database/models/automation-store";
 import { linkOrigins, recordOrigin } from "@repo/database/models/origins";
@@ -111,7 +112,7 @@ it.layer(getTestDB())("the message a steered worker's new work came from", (it) 
         const target = { userId: manager.userId, conversationId: manager.conversationId };
 
         const auto = Option.getOrThrow(
-          yield* createAutomation(owner, {
+          yield* createAutomation(yield* memberDb(owner), {
             organizationId: workspaceId,
             name: "Nightly check",
             trigger: { kind: AUTOMATION_TRIGGER.SCHEDULE, cron: "0 9 * * *", timezone: "UTC" },

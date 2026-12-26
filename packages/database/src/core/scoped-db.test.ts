@@ -26,6 +26,8 @@ import { deviceAgentRequest } from "../schemas/device-agent.js";
 import { githubRepository } from "../schemas/github-repository.js";
 import { inboxItem } from "../schemas/inbox.js";
 import { inboxMessage } from "../schemas/inbox-message.js";
+import { laterItem } from "../schemas/later-item.js";
+import { memory } from "../schemas/memory.js";
 import { pullRequestChapters } from "../schemas/pull-request-chapters.js";
 import { conversations, turns } from "../schemas/storage.js";
 import { task } from "../schemas/task.js";
@@ -245,26 +247,75 @@ it.layer(getTestDB())("a database handle scoped to its viewer", (it) => {
     }),
   );
 
-  it.effect("selects a member's own sections and their workspaces' automations", () =>
-    Effect.gen(function* () {
-      const { one, two } = yield* openTwoTenants;
-      const db = yield* Database;
+  it.effect(
+    "selects a member's own sections and their workspaces' automations, and writes only the automations, memories, and later items they hold",
+    () =>
+      Effect.gen(function* () {
+        const { one, two } = yield* openTwoTenants;
+        const db = yield* Database;
 
-      const reads = (userId: string) =>
-        Effect.gen(function* () {
-          const scoped = scopedDb(db).for(Member.make({ userId }));
-          const automations = yield* scoped.selectAutomations({ id: automation.id });
-          const sections = yield* scoped.selectTaskSections({ ownerId: taskSection.userId });
+        const reads = (userId: string) =>
+          Effect.gen(function* () {
+            const scoped = scopedDb(db).for(Member.make({ userId }));
+            const automations = yield* scoped.selectAutomations({ id: automation.id });
+            const sections = yield* scoped.selectTaskSections({ ownerId: taskSection.userId });
 
-          return { automations, sections };
+            return { automations, sections };
+          });
+
+        for (const { userId, teammateId, automationId } of [one, two]) {
+          const automations = [{ id: automationId }];
+          expect(yield* reads(userId)).toEqual({ automations, sections: [{ ownerId: userId }] });
+          expect(yield* reads(teammateId)).toEqual({ automations, sections: [] });
+        }
+
+        const own = scopedDb(db).forMember(one.userId);
+        const workspaces = [one.workspaceId, two.workspaceId];
+        const automations = inArray(automation.organizationId, workspaces);
+        const memories = inArray(memory.organizationId, workspaces);
+        const laterItems = inArray(laterItem.userId, [one.userId, two.userId]);
+        const stamped = new Date("2026-11-13T02:00:00Z");
+
+        const rows = Effect.all({
+          automations: db
+            .select({ holder: automation.organizationId, at: automation.updatedAt })
+            .from(automation)
+            .where(automations),
+          memories: db
+            .select({ holder: memory.organizationId, at: memory.updatedAt })
+            .from(memory)
+            .where(memories),
+          laterItems: db
+            .select({ holder: laterItem.userId, at: laterItem.completedAt })
+            .from(laterItem)
+            .where(laterItems),
         });
 
-      for (const { userId, teammateId, automationId } of [one, two]) {
-        const automations = [{ id: automationId }];
-        expect(yield* reads(userId)).toEqual({ automations, sections: [{ ownerId: userId }] });
-        expect(yield* reads(teammateId)).toEqual({ automations, sections: [] });
-      }
-    }),
+        const holders = new Set([one.workspaceId, one.userId]);
+        const held = yield* rows;
+
+        yield* own.updateAutomations({ updatedAt: stamped }, automations);
+        yield* own.updateMemories({ updatedAt: stamped }, memories);
+        yield* own.updateLaterItems({ completedAt: stamped }, laterItems);
+
+        for (const { holder, at } of Object.values(yield* rows).flat()) {
+          expect(at?.getTime() === stamped.getTime()).toBe(holders.has(holder));
+        }
+
+        yield* own.deleteAutomations(automations);
+        yield* own.deleteMemories(memories);
+        yield* own.deleteLaterItems(laterItems);
+        const left = yield* rows;
+
+        for (const table of ["automations", "memories", "laterItems"] as const) {
+          const foreign = held[table].filter(({ holder }) => !holders.has(holder));
+
+          expect(foreign.length).toBeGreaterThan(0);
+          expect(held[table].length).toBeGreaterThan(foreign.length);
+          expect(left[table]).toHaveLength(foreign.length);
+          expect(left[table].some(({ holder }) => holders.has(holder))).toBe(false);
+        }
+      }),
   );
 
   it.effect("selects an agent its workspace's tasks, and none of another tenant's", () =>

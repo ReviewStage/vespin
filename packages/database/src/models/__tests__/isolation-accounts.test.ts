@@ -1727,7 +1727,11 @@ it.layer(getTestDB())("one account's own rows, which no other account reads or w
           .where(eq(inboxMessage.itemId, itemId));
 
         assert.ok(message);
-        yield* putLaterItem(owner, { kind: LATER_SUBJECT.MESSAGE, messageId: message.id }, ends);
+        yield* putLaterItem(
+          yield* memberDb(owner),
+          { kind: LATER_SUBJECT.MESSAGE, messageId: message.id },
+          ends,
+        );
 
         assert.deepEqual(yield* readNextSnoozeEnd(owner, now), ends);
         assert.equal(yield* readNextSnoozeEnd(other, now), null);

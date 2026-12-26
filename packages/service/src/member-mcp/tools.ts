@@ -2404,7 +2404,7 @@ const ForgetMemoryInputSchema = Schema.Struct({
 const memberForget = (memory: MemoryCall, memoryId: string) =>
   Effect.gen(function* () {
     const { userId, workspaceId } = memory;
-    const answer = yield* forgetWorkspaceMemory(userId, workspaceId, memoryId);
+    const answer = yield* forgetWorkspaceMemory(yield* memberDb(userId), workspaceId, memoryId);
 
     switch (answer.kind) {
       case WORKSPACE_MEMORY.NOT_MEMBER:

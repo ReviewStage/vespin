@@ -727,7 +727,7 @@ it.layer(getTestDB())("the developer's inbox", (it) => {
         const { owner, other, task, agent, ask, waiting } = yield* openInbox();
 
         const automation = Option.getOrThrow(
-          yield* createAutomation(owner, {
+          yield* createAutomation(yield* memberDb(owner), {
             organizationId: task.workspaceId,
             repositories: task.repository === null ? [] : [task.repository],
             name: "Nightly flaky-test sweep",
@@ -1345,7 +1345,7 @@ it.layer(getTestDB())("the developer's inbox", (it) => {
           }),
         );
 
-        const madeOnPress = yield* readAutomation(owner, pressedSubject);
+        const madeOnPress = yield* readAutomation(yield* memberDb(owner), pressedSubject);
 
         assert.deepEqual(
           {
@@ -1354,7 +1354,7 @@ it.layer(getTestDB())("the developer's inbox", (it) => {
             webhook: [
               webhookPressed.status,
               yield* statusOf(webhookItem),
-              Option.isSome(yield* readAutomation(owner, webhookSubject)),
+              Option.isSome(yield* readAutomation(yield* memberDb(owner), webhookSubject)),
             ],
             edited: [before, made.status, yield* statusOf(editedItem)],
           },
@@ -1428,7 +1428,7 @@ it.layer(getTestDB())("the developer's inbox", (it) => {
             );
 
             return Option.map(
-              yield* readAutomation(owner, readMade(made.body).automation.id),
+              yield* readAutomation(yield* memberDb(owner), readMade(made.body).automation.id),
               automationRunsOn,
             );
           });
@@ -2616,7 +2616,7 @@ it.layer(getTestDB())("the developer's inbox", (it) => {
           {
             refused: refused.map((answer) => answer.status),
             cards: cardsBefore.length,
-            made: (yield* listAutomations(owner)).length,
+            made: (yield* listAutomations(yield* memberDb(owner))).length,
           },
           {
             refused: [ACTION_RESULT_STATUS.REJECTED, ACTION_RESULT_STATUS.REJECTED],
@@ -2638,7 +2638,7 @@ it.layer(getTestDB())("the developer's inbox", (it) => {
         const open = Option.getOrThrow(yield* readOpenAsk(yield* memberDb(owner), itemId));
         assert.ok(open.ask.type === INBOX_ASK.SETUP && open.ask.subject !== undefined);
         const subject = open.ask.subject;
-        const before = Option.isSome(yield* readAutomation(owner, subject));
+        const before = Option.isSome(yield* readAutomation(yield* memberDb(owner), subject));
 
         const pressed = yield* message(itemId, {
           text: "",
@@ -2654,7 +2654,10 @@ it.layer(getTestDB())("the developer's inbox", (it) => {
             facts: open.ask.facts,
             before,
             pressed: pressed.status,
-            made: Option.map(yield* readAutomation(owner, subject), (one) => one.name),
+            made: Option.map(
+              yield* readAutomation(yield* memberDb(owner), subject),
+              (one) => one.name,
+            ),
           },
           {
             key: PROPOSAL_SETUP_KEY.AUTOMATION,

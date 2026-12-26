@@ -1429,28 +1429,35 @@ it.layer(getTestDB())(
               const workspaceId = yield* openWorkspace(owner);
 
               assert.deepEqual(
-                yield* createAutomation(other, nightly(workspaceId)),
+                yield* createAutomation(yield* memberDb(other), nightly(workspaceId)),
                 Option.none(),
                 "an account outside the workspace makes nothing on it",
               );
-              const made = Option.getOrThrow(yield* createAutomation(owner, nightly(workspaceId)));
+
+              const made = Option.getOrThrow(
+                yield* createAutomation(yield* memberDb(owner), nightly(workspaceId)),
+              );
+
               assert.equal(made.enabled, true);
               assert.deepEqual(made.trigger, nightly(workspaceId).trigger);
 
               assert.deepEqual(
-                (yield* listAutomations(owner)).map((each) => each.id),
+                (yield* listAutomations(yield* memberDb(owner))).map((each) => each.id),
                 [made.id],
               );
-              assert.deepEqual(yield* listAutomations(other), []);
-              assert.deepEqual(yield* readAutomation(other, made.id), Option.none());
+              assert.deepEqual(yield* listAutomations(yield* memberDb(other)), []);
               assert.deepEqual(
-                yield* updateAutomation(other, made.id, { enabled: false }),
+                yield* readAutomation(yield* memberDb(other), made.id),
                 Option.none(),
               );
-              assert.equal(yield* deleteAutomation(other, made.id), false);
+              assert.deepEqual(
+                yield* updateAutomation(yield* memberDb(other), made.id, { enabled: false }),
+                Option.none(),
+              );
+              assert.equal(yield* deleteAutomation(yield* memberDb(other), made.id), false);
 
               const paused = Option.getOrThrow(
-                yield* updateAutomation(owner, made.id, {
+                yield* updateAutomation(yield* memberDb(owner), made.id, {
                   enabled: false,
                   trigger: { kind: AUTOMATION_TRIGGER.WEBHOOK },
                 }),
@@ -1465,8 +1472,11 @@ it.layer(getTestDB())(
               assert.deepEqual(paused.trigger, { kind: AUTOMATION_TRIGGER.WEBHOOK });
               assert.equal(paused.name, made.name, "a field the change leaves out stands");
 
-              assert.equal(yield* deleteAutomation(owner, made.id), true);
-              assert.deepEqual(yield* readAutomation(owner, made.id), Option.none());
+              assert.equal(yield* deleteAutomation(yield* memberDb(owner), made.id), true);
+              assert.deepEqual(
+                yield* readAutomation(yield* memberDb(owner), made.id),
+                Option.none(),
+              );
             }),
         );
 
@@ -1477,11 +1487,14 @@ it.layer(getTestDB())(
               const owner = yield* openAccount;
               const workspaceId = yield* openWorkspace(owner);
               const agentId = yield* openAgentOnOwnTask(owner, workspaceId);
-              const made = Option.getOrThrow(yield* createAutomation(owner, nightly(workspaceId)));
+
+              const made = Option.getOrThrow(
+                yield* createAutomation(yield* memberDb(owner), nightly(workspaceId)),
+              );
 
               const changed = (changes: AutomationChanges) =>
                 Effect.map(
-                  updateAutomation(owner, made.id, changes),
+                  Effect.flatMap(memberDb(owner), (db) => updateAutomation(db, made.id, changes)),
                   Option.map(({ targetKind, targetAgentId }) => ({ targetKind, targetAgentId })),
                 );
 
@@ -1504,7 +1517,10 @@ it.layer(getTestDB())(
               const owner = yield* openAccount;
 
               const made = Option.getOrThrow(
-                yield* createAutomation(owner, nightly(yield* openWorkspace(owner))),
+                yield* createAutomation(
+                  yield* memberDb(owner),
+                  nightly(yield* openWorkspace(owner)),
+                ),
               );
 
               const recorded = Option.getOrThrow(
@@ -1519,25 +1535,28 @@ it.layer(getTestDB())(
               const outsider = yield* openAccount;
 
               assert.deepEqual(
-                yield* automationRunPayload(owner, made.id, recorded.id),
+                yield* automationRunPayload(yield* memberDb(owner), made.id, recorded.id),
                 Option.some('{"event":"test"}'),
               );
               assert.deepEqual(
-                yield* automationRunPayload(outsider, made.id, recorded.id),
+                yield* automationRunPayload(yield* memberDb(outsider), made.id, recorded.id),
                 Option.none(),
               );
               yield* Database.use((db) => db.delete(member).where(eq(member.userId, owner)));
 
-              assert.deepEqual(yield* listAutomations(owner), []);
-              assert.deepEqual(yield* readAutomation(owner, made.id), Option.none());
+              assert.deepEqual(yield* listAutomations(yield* memberDb(owner)), []);
               assert.deepEqual(
-                yield* updateAutomation(owner, made.id, { enabled: false }),
+                yield* readAutomation(yield* memberDb(owner), made.id),
                 Option.none(),
               );
-              assert.equal(yield* deleteAutomation(owner, made.id), false);
-              assert.deepEqual(yield* listAutomationRuns(owner, made.id), []);
               assert.deepEqual(
-                yield* automationRunPayload(owner, made.id, recorded.id),
+                yield* updateAutomation(yield* memberDb(owner), made.id, { enabled: false }),
+                Option.none(),
+              );
+              assert.equal(yield* deleteAutomation(yield* memberDb(owner), made.id), false);
+              assert.deepEqual(yield* listAutomationRuns(yield* memberDb(owner), made.id), []);
+              assert.deepEqual(
+                yield* automationRunPayload(yield* memberDb(owner), made.id, recorded.id),
                 Option.none(),
               );
             }),
@@ -1568,18 +1587,22 @@ it.layer(getTestDB())(
               });
 
               const listening = Option.getOrThrow(
-                yield* createAutomation(owner, onWorkspace(ours)),
+                yield* createAutomation(yield* memberDb(owner), onWorkspace(ours)),
               );
 
-              yield* createAutomation(owner, {
+              yield* createAutomation(yield* memberDb(owner), {
                 ...onWorkspace(ours),
                 trigger: { ...alert, event: SENTRY_TRIGGER_EVENT.ISSUE_CREATED },
               });
-              const paused = Option.getOrThrow(yield* createAutomation(owner, onWorkspace(ours)));
-              yield* updateAutomation(owner, paused.id, { enabled: false });
+
+              const paused = Option.getOrThrow(
+                yield* createAutomation(yield* memberDb(owner), onWorkspace(ours)),
+              );
+
+              yield* updateAutomation(yield* memberDb(owner), paused.id, { enabled: false });
 
               const elsewhere = Option.getOrThrow(
-                yield* createAutomation(other, onWorkspace(theirs)),
+                yield* createAutomation(yield* memberDb(other), onWorkspace(theirs)),
               );
 
               const found = yield* integrationAutomationsOn(
@@ -1634,11 +1657,17 @@ it.layer(getTestDB())(
               });
 
               const unknown = Option.getOrThrow(
-                yield* createAutomation(owner, onPullRequest(yield* openWorkspace(owner))),
+                yield* createAutomation(
+                  yield* memberDb(owner),
+                  onPullRequest(yield* openWorkspace(owner)),
+                ),
               );
 
               const known = Option.getOrThrow(
-                yield* createAutomation(other, onPullRequest(yield* openWorkspace(other))),
+                yield* createAutomation(
+                  yield* memberDb(other),
+                  onPullRequest(yield* openWorkspace(other)),
+                ),
               );
 
               yield* Database.use((db) =>
@@ -1682,13 +1711,18 @@ it.layer(getTestDB())(
               yield* joinWorkspace(workspaceId, teammate);
 
               const made = Option.getOrThrow(
-                yield* createAutomation(creator, nightly(workspaceId)),
+                yield* createAutomation(yield* memberDb(creator), nightly(workspaceId)),
               );
 
-              const whileHere = yield* takeOverAutomationCommitted(owner, made.id);
+              const whileHere = yield* takeOverAutomationCommitted(yield* memberDb(owner), made.id);
               yield* leaveWorkspace(workspaceId, creator);
-              const byMember = yield* takeOverAutomationCommitted(teammate, made.id);
-              const byOwner = yield* takeOverAutomationCommitted(owner, made.id);
+
+              const byMember = yield* takeOverAutomationCommitted(
+                yield* memberDb(teammate),
+                made.id,
+              );
+
+              const byOwner = yield* takeOverAutomationCommitted(yield* memberDb(owner), made.id);
 
               assert.equal(Option.isNone(whileHere), true);
               assert.equal(Option.isNone(byMember), true);
@@ -1739,7 +1773,7 @@ it.layer(getTestDB())(
                   `);
 
                   const created = Option.getOrThrow(
-                    yield* createAutomationCommitted(creator, {
+                    yield* createAutomationCommitted(yield* memberDb(creator), {
                       ...nightly(workspaceId),
                       name: "Created name",
                     }),
@@ -1749,9 +1783,13 @@ it.layer(getTestDB())(
                   expect(created.txid).toMatch(/^\d+$/u);
 
                   const updated = Option.getOrThrow(
-                    yield* updateAutomationCommitted(creator, created.automation.id, {
-                      name: "Updated name",
-                    }),
+                    yield* updateAutomationCommitted(
+                      yield* memberDb(creator),
+                      created.automation.id,
+                      {
+                        name: "Updated name",
+                      },
+                    ),
                   );
 
                   expect(updated.automation.name).toBe("Updated name");
@@ -1760,7 +1798,10 @@ it.layer(getTestDB())(
                   yield* leaveWorkspace(workspaceId, creator);
 
                   const taken = Option.getOrThrow(
-                    yield* takeOverAutomationCommitted(owner, created.automation.id),
+                    yield* takeOverAutomationCommitted(
+                      yield* memberDb(owner),
+                      created.automation.id,
+                    ),
                   );
 
                   expect(taken.automation.userId).toBe(owner);

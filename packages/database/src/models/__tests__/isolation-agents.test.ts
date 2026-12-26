@@ -1665,9 +1665,8 @@ it.layer(getTestDB())(
 
         const agentId = Option.getOrThrow(started).agent.id;
 
-        const call = yield* insertVoiceCall({
+        const call = yield* insertVoiceCall(yield* memberDb(callerId), {
           liveSessionId: `live-${randomUUID()}`,
-          callerId,
           agentId,
           voice: "marin",
           startedAt: STARTED_AT,
@@ -1683,14 +1682,14 @@ it.layer(getTestDB())(
           const other = yield* openAccount;
 
           assert.equal(Option.isNone(yield* readVoiceCall(other, call.id)), true);
-          assert.equal(yield* deleteVoiceCall(other, call.id), false);
+          assert.equal(yield* deleteVoiceCall(yield* memberDb(other), call.id), false);
 
           const read = Option.getOrThrow(yield* readVoiceCall(callerId, call.id));
           assert.equal(read.agentId, call.agentId);
           assert.equal(read.leaseEpoch, 1);
           assert.equal(read.toldSeq, null);
 
-          assert.equal(yield* deleteVoiceCall(callerId, call.id), true);
+          assert.equal(yield* deleteVoiceCall(yield* memberDb(callerId), call.id), true);
           assert.equal(Option.isNone(yield* readVoiceCall(callerId, call.id)), true);
         }),
       );
@@ -1710,7 +1709,7 @@ it.layer(getTestDB())(
 
             assert.deepEqual(yield* listStandingVoiceCalls(outsider, call.agentId), []);
 
-            yield* deleteVoiceCall(callerId, call.id);
+            yield* deleteVoiceCall(yield* memberDb(callerId), call.id);
             assert.deepEqual(yield* listStandingVoiceCalls(teammate, call.agentId), []);
           }),
       );

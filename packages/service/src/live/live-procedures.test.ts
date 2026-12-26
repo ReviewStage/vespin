@@ -2595,8 +2595,18 @@ it.layer(getTestDB())("a workspace's memories' live read", (it) => {
         yield* joinWorkspace(workspaceId, keeper);
         yield* joinWorkspace(workspaceId, teammate);
         const elsewhere = yield* openWorkspace(outsider);
-        yield* rememberMemory(workspaceId, keeper, "Deployments go out from main.", undefined);
-        yield* rememberMemory(elsewhere, outsider, "Pricing lives in billing.", undefined);
+        yield* rememberMemory(
+          yield* memberDb(keeper),
+          workspaceId,
+          "Deployments go out from main.",
+          undefined,
+        );
+        yield* rememberMemory(
+          yield* memberDb(outsider),
+          elsewhere,
+          "Pricing lives in billing.",
+          undefined,
+        );
 
         const read = (bearer: string, workspace: string) =>
           Effect.gen(function* () {
