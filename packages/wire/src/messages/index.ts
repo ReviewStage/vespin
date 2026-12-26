@@ -74,8 +74,6 @@ export {
   type QueuePaused,
 } from "./queue-wire.js";
 
-export { MESSAGE_REFUSALS } from "./refusals.js";
-
 export {
   SENT_BLOCK,
   SENT_TURN_HARNESS,

@@ -39,3 +39,13 @@ export const managerFaceSchema = EffectSchema.Struct({
   emoji: EffectSchema.optionalKey(emojiSchema),
   glyph: EffectSchema.optionalKey(glyphSchema),
 });
+
+const wearsOne = (face: { readonly emoji?: string; readonly glyph?: string }) =>
+  face.emoji === undefined || face.glyph === undefined;
+
+export const managerFacePickSchema = EffectSchema.Struct({
+  character: EffectSchema.Literals(Object.values(MANAGER_FACE_CHARACTER)),
+  color: EffectSchema.Literals(Object.values(MANAGER_FACE_COLOR)),
+  emoji: EffectSchema.optionalKey(emojiSchema),
+  glyph: EffectSchema.optionalKey(glyphSchema),
+}).check(EffectSchema.makeFilter(wearsOne));
