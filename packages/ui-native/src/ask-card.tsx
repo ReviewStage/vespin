@@ -18,7 +18,6 @@ import {
   accessibilityHidden,
   accessibilityIdentifier,
   accessibilityLabel,
-  accessibilityValue,
   buttonStyle,
   fixedSize,
   foregroundStyle,
@@ -29,8 +28,6 @@ import {
   padding,
   textFieldStyle,
 } from "@expo/ui/swift-ui/modifiers";
-import { stepsDoneWords } from "@repo/features/inbox-ask-words";
-import { ALL_STEPS, type AllSteps } from "@repo/features/inbox-draft";
 import { RECOMMENDED } from "@repo/features/inbox-list-model";
 import {
   answerOfBoolean,
@@ -38,41 +35,26 @@ import {
   INBOX_ASK,
   type InboxAsk,
 } from "@repo/features/inbox-wire";
-import { plainWords } from "@repo/features/plain-words";
-import { FIELD_WORDS, SELECTION_WORDS } from "@repo/features/words";
+import { FIELD_WORDS } from "@repo/features/words";
 import { Predicate } from "effect";
-import {
-  createContext,
-  Fragment,
-  type ReactNode,
-  useContext,
-  useMemo,
-  useRef,
-  useState,
-} from "react";
-import { Pressable } from "react-native";
+import { Fragment, type ReactNode, useRef, useState } from "react";
 import { ASK_ACTS_LAYOUT, askActsLayout } from "./ask-acts-fit-model.js";
 import { AskNote } from "./ask-note.js";
 import { RecommendedTag } from "./ask-recommended-tag.js";
 import { BUTTON_LOOK, Button } from "./button.js";
-import { Card, useCardLook } from "./card.js";
+import { Card } from "./card.js";
 import { font } from "./font.js";
 import { GLYPH, type Glyph, glyphImage } from "./glyph.js";
-import { BUZZ, buzz } from "./haptics.js";
-import { heldValue, useHeldValue } from "./held-value.js";
-import { HostedRoomInset, HostedViews } from "./hosted-views.js";
-import { MARKDOWN_LOOK, Markdown } from "./markdown.js";
 import { PickedCheck } from "./picked-check.js";
 import { replayPrivate } from "./replay-private.js";
-import { useSteppedBack } from "./stepped-back.js";
 import { Text } from "./text.js";
 import { useColors } from "./tokens/colors.js";
-import { CARD_SIZE, GLYPH_GAP, MARK_SIZE, PRESS_SIZE, ROW_INSET, SPACE } from "./tokens/space.js";
+import { GLYPH_GAP, MARK_SIZE, PRESS_SIZE, ROW_INSET, SPACE } from "./tokens/space.js";
 import { TYPE_ROLE } from "./tokens/type.js";
 
-const ROW_SIDE = { BARE: 0, CARDED: CARD_SIZE.PADDING } as const;
-
 const ROW_VERTICAL = ROW_INSET.VERTICAL;
+
+const ROW_PADDING = { horizontal: 0, vertical: ROW_VERTICAL } as const;
 
 const OPEN_ASK_CARD_ID = "open-ask-card";
 
@@ -84,58 +66,6 @@ export const ASK_GLYPH = {
   [INBOX_ASK.ANSWER]: GLYPH.ANSWER,
   [INBOX_ASK.SETUP]: GLYPH.PLUG,
 } as const satisfies Record<InboxAsk["type"], Glyph>;
-
-export const ROW_MARK = {
-  BARE: "bare",
-  TAG: "tag",
-  CHECK: "check",
-  TAGGED_CHECK: "taggedCheck",
-  TICK: "tick",
-} as const;
-
-export type RowMark = (typeof ROW_MARK)[keyof typeof ROW_MARK];
-
-const rowMarkWidths = heldValue<Readonly<Partial<Record<RowMark, number>>>>({});
-
-const AskRowSide = createContext<number>(ROW_SIDE.BARE);
-
-export function useAskRowPadding() {
-  return { horizontal: useContext(AskRowSide), vertical: ROW_VERTICAL };
-}
-
-export function useRowMarkWidth(mark: RowMark, fallback: number) {
-  const width = useHeldValue(rowMarkWidths, (held) => held[mark]) ?? fallback;
-
-  const measure = useMemo(
-    () =>
-      onGeometryChange(({ width: drawn }) => {
-        const held = rowMarkWidths.read();
-
-        if (held[mark] !== drawn) rowMarkWidths.set({ ...held, [mark]: drawn });
-      }),
-    [mark],
-  );
-
-  return { width, measure };
-}
-
-function CardDivider({ inset }: { readonly inset: number }) {
-  return <Divider modifiers={[padding({ leading: inset })]} />;
-}
-
-const TICKED = "ticked";
-
-const ALL_STEPS_HEARD = {
-  [ALL_STEPS.NONE]: undefined,
-  [ALL_STEPS.SOME]: "mixed",
-  [ALL_STEPS.ALL]: TICKED,
-} as const satisfies Record<AllSteps, string | undefined>;
-
-const ALL_STEPS_GLYPH = {
-  [ALL_STEPS.NONE]: GLYPH.ROUND_BOX,
-  [ALL_STEPS.SOME]: GLYPH.ROUND_BOX_MIXED,
-  [ALL_STEPS.ALL]: GLYPH.ROUND_BOX_TICKED,
-} as const satisfies Record<AllSteps, Glyph>;
 
 const KEYBOARD_DONE = "Done";
 
@@ -167,45 +97,23 @@ export type AskAct = {
   readonly onPress?: (() => void) | undefined;
 };
 
-export function AskRows({
-  marked,
-  carded,
-  header,
-  children,
-}: {
-  readonly marked: boolean;
-  readonly carded: boolean;
-  readonly header?: ReactNode;
-  readonly children: readonly ReactNode[];
-}) {
-  const look = useCardLook();
-  const side = carded ? ROW_SIDE.CARDED : ROW_SIDE.BARE;
-  const inset = marked ? side + MARK_SIZE.LEAD + GLYPH_GAP.ROW : side;
-
+function FieldRows({ children }: { readonly children: readonly ReactNode[] }) {
   return (
-    <AskRowSide.Provider value={side}>
-      <VStack
-        alignment="leading"
-        spacing={0}
-        modifiers={[
-          frame({ maxWidth: Number.POSITIVE_INFINITY, alignment: "leading" }),
-          ...(carded ? look : [padding({ bottom: -ROW_VERTICAL })]),
-        ]}
-      >
-        {header === undefined ? null : (
-          <>
-            {header}
-            <CardDivider inset={side} />
-          </>
-        )}
-        {children.map((child, index) => (
-          <Fragment key={index}>
-            {index === 0 ? null : <CardDivider inset={inset} />}
-            {child}
-          </Fragment>
-        ))}
-      </VStack>
-    </AskRowSide.Provider>
+    <VStack
+      alignment="leading"
+      spacing={0}
+      modifiers={[
+        frame({ maxWidth: Number.POSITIVE_INFINITY, alignment: "leading" }),
+        padding({ bottom: -ROW_VERTICAL }),
+      ]}
+    >
+      {children.map((child, index) => (
+        <Fragment key={index}>
+          {index === 0 ? null : <Divider />}
+          {child}
+        </Fragment>
+      ))}
+    </VStack>
   );
 }
 
@@ -394,178 +302,6 @@ export function HeadedAsk({
   );
 }
 
-function TickMark({ all }: { readonly all: AllSteps }) {
-  const colors = useColors();
-
-  return (
-    <Image
-      {...glyphImage(ALL_STEPS_GLYPH[all])}
-      size={MARK_SIZE.LEAD}
-      color={all === ALL_STEPS.NONE ? colors.TEXT_MUTED : colors.ACCENT}
-    />
-  );
-}
-
-function tickOf(ticked: boolean): AllSteps {
-  return ticked ? ALL_STEPS.ALL : ALL_STEPS.NONE;
-}
-
-function SelectAllHeader({
-  all,
-  done,
-  onPress,
-}: {
-  readonly all: AllSteps;
-  readonly done: string;
-  readonly onPress: (() => void) | undefined;
-}) {
-  const rowPadding = useAskRowPadding();
-  const colors = useColors();
-  const heard = ALL_STEPS_HEARD[all];
-  const words = all === ALL_STEPS.ALL ? SELECTION_WORDS.SELECT_NONE : SELECTION_WORDS.SELECT_ALL;
-
-  const row = (
-    <HStack
-      spacing={GLYPH_GAP.ROW}
-      alignment="center"
-      modifiers={[
-        padding(rowPadding),
-        frame({ maxWidth: Number.POSITIVE_INFINITY, alignment: "leading" }),
-      ]}
-    >
-      <TickMark all={all} />
-      <Text modifiers={[font({ textStyle: TYPE_ROLE.COUNT }), foregroundStyle(colors.TEXT_MUTED)]}>
-        {done}
-      </Text>
-    </HStack>
-  );
-
-  const heardAs = [
-    accessibilityLabel(words),
-    accessibilityValue(heard === undefined ? done : `${heard}, ${done}`),
-  ];
-
-  return onPress === undefined ? (
-    <HStack modifiers={[SwiftModifiers.accessibilityElement("combine"), ...heardAs]}>{row}</HStack>
-  ) : (
-    <SwiftUIButton onPress={onPress} modifiers={[buttonStyle("plain"), ...heardAs]}>
-      {row}
-    </SwiftUIButton>
-  );
-}
-
-function StepRow({
-  step,
-  ticked,
-  onPress,
-  repository,
-  onOpenLink,
-}: {
-  readonly step: string;
-  readonly ticked: boolean;
-  readonly onPress: (() => void) | undefined;
-  readonly repository: string | null | undefined;
-  readonly onOpenLink: (address: string) => void;
-}) {
-  const rowPadding = useAskRowPadding();
-  const heard = plainWords(step);
-  const stepped = useSteppedBack();
-  const heardAs = accessibilityLabel(ticked ? `${heard}, ${TICKED}` : heard);
-  const tick = useRowMarkWidth(ROW_MARK.TICK, MARK_SIZE.LEAD);
-
-  return (
-    <HStack
-      spacing={GLYPH_GAP.ROW}
-      alignment="top"
-      modifiers={[
-        padding(rowPadding),
-        frame({ maxWidth: Number.POSITIVE_INFINITY, alignment: "leading" }),
-      ]}
-    >
-      {onPress === undefined ? (
-        <HStack modifiers={[SwiftModifiers.accessibilityElement("combine"), heardAs, tick.measure]}>
-          <TickMark all={tickOf(ticked)} />
-        </HStack>
-      ) : (
-        <SwiftUIButton onPress={onPress} modifiers={[buttonStyle("plain"), heardAs, tick.measure]}>
-          <TickMark all={tickOf(ticked)} />
-        </SwiftUIButton>
-      )}
-      <HostedRoomInset inset={rowPadding.horizontal * 2 + GLYPH_GAP.ROW + tick.width}>
-        <HostedViews matchContents={{ vertical: true }}>
-          <Pressable accessible={false} onPress={onPress}>
-            <Markdown
-              words={step}
-              look={stepped ? MARKDOWN_LOOK.STEPPED_BACK : MARKDOWN_LOOK.MESSAGE}
-              repository={repository}
-              onOpenLink={onOpenLink}
-            />
-          </Pressable>
-        </HostedViews>
-      </HostedRoomInset>
-    </HStack>
-  );
-}
-
-export function StepList({
-  steps,
-  ticked,
-  all,
-  onToggle,
-  onAll,
-  selectAll = true,
-  repository,
-  onOpenLink,
-}: {
-  readonly steps: readonly string[];
-  readonly ticked: readonly number[];
-  readonly all: AllSteps;
-  readonly onToggle?: ((index: number) => void) | undefined;
-  readonly onAll?: (() => void) | undefined;
-  readonly selectAll?: boolean | undefined;
-  readonly repository: string | null | undefined;
-  readonly onOpenLink: (address: string) => void;
-}) {
-  const pressed = (press: (() => void) | undefined) =>
-    press === undefined
-      ? undefined
-      : () => {
-          buzz(BUZZ.SELECTION);
-          press();
-        };
-
-  return (
-    <VStack alignment="leading" spacing={CARD_SIZE.GAP}>
-      {steps.length === 0 ? null : (
-        <AskRows
-          marked
-          carded={onToggle === undefined}
-          header={
-            selectAll && steps.length > 1 ? (
-              <SelectAllHeader
-                all={all}
-                done={stepsDoneWords(ticked, steps.length)}
-                onPress={pressed(onToggle === undefined ? undefined : onAll)}
-              />
-            ) : undefined
-          }
-        >
-          {steps.map((step, index) => (
-            <StepRow
-              key={index}
-              step={step}
-              ticked={ticked.includes(index)}
-              onPress={pressed(onToggle === undefined ? undefined : () => onToggle(index))}
-              repository={repository}
-              onOpenLink={onOpenLink}
-            />
-          ))}
-        </AskRows>
-      )}
-    </VStack>
-  );
-}
-
 function FieldWords({
   label,
   optional,
@@ -602,7 +338,6 @@ function TypedFieldRow({
   readonly onChange: (value: string) => void;
   readonly onFocused: (field: TextFieldRef | null, focused: boolean) => void;
 }) {
-  const rowPadding = useAskRowPadding();
   const colors = useColors();
   const text = useNativeState(Predicate.isString(field.value) ? field.value : "");
   const fieldRef = useRef<TextFieldRef>(null);
@@ -622,7 +357,7 @@ function TypedFieldRow({
   };
 
   return (
-    <VStack alignment="leading" spacing={SPACE.S1} modifiers={[padding(rowPadding)]}>
+    <VStack alignment="leading" spacing={SPACE.S1} modifiers={[padding(ROW_PADDING)]}>
       <FieldWords
         label={field.label}
         optional={false}
@@ -661,7 +396,6 @@ function SelectOptionRow({
   readonly picked: boolean;
   readonly onPress: () => void;
 }) {
-  const rowPadding = useAskRowPadding();
   const colors = useColors();
 
   return (
@@ -676,7 +410,7 @@ function SelectOptionRow({
       <HStack
         spacing={SPACE.S2}
         modifiers={[
-          padding(rowPadding),
+          padding(ROW_PADDING),
           SwiftModifiers.contentShape(SwiftModifiers.shapes.rectangle()),
         ]}
       >
@@ -702,13 +436,11 @@ function OptionRows({
   readonly picked: string | undefined;
   readonly onPick: (option: string | undefined) => void;
 }) {
-  const wordsInset = useContext(AskRowSide);
-  const rowPadding = useAskRowPadding();
   const colors = useColors();
 
   return (
     <VStack alignment="leading" spacing={0}>
-      <VStack alignment="leading" modifiers={[padding({ ...rowPadding, bottom: 0 })]}>
+      <VStack alignment="leading" modifiers={[padding({ ...ROW_PADDING, bottom: 0 })]}>
         <FieldWords
           label={field.label}
           optional={!field.required}
@@ -718,7 +450,7 @@ function OptionRows({
       </VStack>
       {options.map((option, index) => (
         <Fragment key={option}>
-          {index === 0 ? null : <CardDivider inset={wordsInset} />}
+          {index === 0 ? null : <Divider />}
           <SelectOptionRow
             option={option}
             recommended={option === field.recommended}
@@ -765,59 +497,7 @@ function BooleanRows({
   );
 }
 
-function HeldFieldRow({ field }: { readonly field: AnswerField }) {
-  const rowPadding = useAskRowPadding();
-  const colors = useColors();
-  const ink = useSteppedBack() ? colors.TEXT_MUTED : colors.TEXT;
-
-  const words = Predicate.isBoolean(field.value) ? answerOfBoolean(field.value) : field.value;
-
-  return (
-    <VStack
-      alignment="leading"
-      spacing={SPACE.S1}
-      modifiers={[
-        padding(rowPadding),
-        frame({ maxWidth: Number.POSITIVE_INFINITY, alignment: "leading" }),
-        SwiftModifiers.accessibilityElement("combine"),
-      ]}
-    >
-      <FieldWords
-        label={field.label}
-        optional={false}
-        textStyle={TYPE_ROLE.ROW_LINE}
-        ink={colors.TEXT_MUTED}
-      />
-      {words === "" ? null : (
-        <Text modifiers={[font({ textStyle: TYPE_ROLE.ROW_TITLE }), foregroundStyle(ink)]}>
-          {words}
-        </Text>
-      )}
-    </VStack>
-  );
-}
-
 export function AnswerFields({
-  fields,
-  onChange,
-}: {
-  readonly fields: readonly AnswerField[];
-  readonly onChange?: ((label: string, value: string | boolean) => void) | undefined;
-}) {
-  if (onChange === undefined) {
-    return (
-      <AskRows marked={false} carded>
-        {fields.map((field) => (
-          <HeldFieldRow key={field.label} field={field} />
-        ))}
-      </AskRows>
-    );
-  }
-
-  return <OpenFields fields={fields} onChange={onChange} />;
-}
-
-function OpenFields({
   fields,
   onChange,
 }: {
@@ -832,7 +512,7 @@ function OpenFields({
   };
 
   const card = (
-    <AskRows marked={false} carded={false}>
+    <FieldRows>
       {fields.map((field) => {
         const change = (value: string | boolean) => onChange(field.label, value);
 
@@ -848,7 +528,7 @@ function OpenFields({
           <TypedFieldRow key={field.label} field={field} onChange={change} onFocused={onFocused} />
         );
       })}
-    </AskRows>
+    </FieldRows>
   );
 
   return fields.some((field) => field.kind === ANSWER_FIELD.NUMBER) ? (

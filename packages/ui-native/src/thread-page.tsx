@@ -100,7 +100,7 @@ import {
   PictureOriginProvider,
   PictureSetProvider,
 } from "./held-menu.js";
-import { HostedRoom, HostedViews } from "./hosted-views.js";
+import { HostedCard, HostedRoom, HostedViews } from "./hosted-views.js";
 import {
   MARKDOWN_LOOK,
   Markdown,
@@ -113,6 +113,8 @@ import { MediaCaption } from "./media-caption.js";
 import type { MediaSize } from "./media-frame.js";
 import { MessageMadeChips, type WorkspaceStepOf } from "./message-made-chips.js";
 import { MESSAGE_SEAT } from "./message-row.js";
+import { NativeGlyph } from "./native-glyph.js";
+import { NativeText } from "./native-text.js";
 import { PictureSet, type SetPicture } from "./picture-set.js";
 import type { PictureRef } from "./picture-source.js";
 import { ProblemLine } from "./problem-line.js";
@@ -149,7 +151,7 @@ import {
   SPACE,
   SPACE_OFF_GRID,
 } from "./tokens/space.js";
-import { TYPE_ROLE } from "./tokens/type.js";
+import { ROLE_SIZE, TYPE_ROLE } from "./tokens/type.js";
 import { type UndeliveredLine, UndeliveredMark } from "./undelivered-mark.js";
 import { ViaMark } from "./via-mark.js";
 import { Video } from "./video.js";
@@ -187,6 +189,13 @@ const styles = StyleSheet.create({
   placedBody: { gap: SPACE.S1 },
   captioned: { maxWidth: LAYOUT_SIZE.MEDIA.WIDTH, alignItems: "flex-start", gap: SPACE.S1 },
   excerpt: { paddingHorizontal: SPACE.S4 },
+  answer: { gap: SPACE.S1 },
+  stamp: { flexDirection: "row", alignItems: "center", gap: GLYPH_GAP.COMPACT },
+  stampWords: { flexShrink: 1, fontSize: ROLE_SIZE.ROW_LINE, fontWeight: "500" },
+  values: { gap: SPACE.S1 },
+  value: { flexDirection: "row", alignItems: "baseline", gap: SPACE.S2 },
+  stackedValue: { gap: SPACE_OFF_GRID.S0_5 },
+  valueWords: { flexShrink: 1, fontSize: ROLE_SIZE.ROW_LINE },
 });
 
 function useFirstMeasureBound(inset = 0) {
@@ -605,23 +614,16 @@ function AnswerStamp({ stamp }: { readonly stamp: NonNullable<ThreadMessage["sta
   const look = stampLook(stamp);
 
   return (
-    <HStack spacing={GLYPH_GAP.COMPACT}>
-      <Image
-        {...glyphImage(look.glyph)}
-        size={MARK_SIZE.INLINE_GLYPH}
-        color={stamp.ahead ? colors.COMPLETE : colors.TEXT_MUTED}
-        modifiers={[accessibilityLabel(look.heard)]}
-      />
-      <Text
-        modifiers={[
-          font({ textStyle: TYPE_ROLE.ROW_LINE, weight: "medium" }),
-          foregroundStyle(colors.TEXT),
-        ]}
-      >
-        {stamp.words}
-      </Text>
-      <Spacer />
-    </HStack>
+    <View style={styles.stamp}>
+      <View accessible accessibilityLabel={look.heard}>
+        <NativeGlyph
+          glyph={look.glyph}
+          size={MARK_SIZE.INLINE_GLYPH}
+          color={stamp.ahead ? colors.COMPLETE : colors.TEXT_MUTED}
+        />
+      </View>
+      <NativeText style={[styles.stampWords, { color: colors.TEXT }]}>{stamp.words}</NativeText>
+    </View>
   );
 }
 
@@ -838,7 +840,7 @@ function EventLine({ event }: { readonly event: ThreadEvent }) {
               {event.reason}
             </Text>
           )}
-          {event.ask}
+          <HostedCard>{event.ask}</HostedCard>
         </VStack>
       </HStack>
     </VStack>
@@ -921,45 +923,20 @@ function AnswerValues({ values }: { readonly values: NonNullable<ThreadMessage["
   const colors = useColors();
   const stacked = useAccessibilitySize();
 
-  const label = (words: string) => (
-    <Text modifiers={[font({ textStyle: TYPE_ROLE.ROW_LINE }), foregroundStyle(colors.TEXT_MUTED)]}>
-      {words}
-    </Text>
-  );
-
-  const value = (words: string) => (
-    <Text modifiers={[font({ textStyle: TYPE_ROLE.ROW_LINE }), foregroundStyle(colors.TEXT_BODY)]}>
-      {words}
-    </Text>
-  );
-
   return (
-    <VStack alignment="leading" spacing={SPACE.S1}>
-      {values.map(({ label: name, words }) =>
-        stacked ? (
-          <VStack
-            key={name}
-            alignment="leading"
-            spacing={SPACE_OFF_GRID.S0_5}
-            modifiers={[accessibilityElement("combine")]}
-          >
-            {label(name)}
-            {value(words)}
-          </VStack>
-        ) : (
-          <HStack
-            key={name}
-            alignment="firstTextBaseline"
-            spacing={SPACE.S2}
-            modifiers={[accessibilityElement("combine")]}
-          >
-            {label(name)}
-            {value(words)}
-            <Spacer />
-          </HStack>
-        ),
-      )}
-    </VStack>
+    <View style={styles.values}>
+      {values.map(({ label, words }) => (
+        <View
+          key={label}
+          accessible
+          accessibilityLabel={`${label}, ${words}`}
+          style={stacked ? styles.stackedValue : styles.value}
+        >
+          <NativeText style={[styles.valueWords, { color: colors.TEXT_MUTED }]}>{label}</NativeText>
+          <NativeText style={[styles.valueWords, { color: colors.TEXT_BODY }]}>{words}</NativeText>
+        </View>
+      ))}
+    </View>
   );
 }
 
@@ -980,21 +957,31 @@ export type MessageParts = Pick<
   | "pictureScope"
 >;
 
-export function MessageAnswer({
-  message,
-}: {
-  readonly message: Pick<MessageParts, "stamp" | "answered" | "values">;
-}) {
+type AnswerParts = Pick<MessageParts, "stamp" | "answered" | "values">;
+
+export function MessageAnswer({ message }: { readonly message: AnswerParts }) {
   const { stamp, answered, values } = message;
 
   if (stamp === undefined && answered === undefined && values === undefined) return null;
 
   return (
-    <VStack alignment="leading" spacing={SPACE.S1}>
+    <View style={styles.answer}>
       {stamp === undefined ? null : <AnswerStamp stamp={stamp} />}
       {answered}
       {values === undefined ? null : <AnswerValues values={values} />}
-    </VStack>
+    </View>
+  );
+}
+
+export function HostedMessageAnswer({ message }: { readonly message: AnswerParts }) {
+  const { stamp, answered, values } = message;
+
+  if (stamp === undefined && answered === undefined && values === undefined) return null;
+
+  return (
+    <HostedCard>
+      <MessageAnswer message={message} />
+    </HostedCard>
   );
 }
 
@@ -1070,18 +1057,12 @@ export function HeldAsk({ card, waiting }: { readonly card: ReactNode; readonly 
   const colors = useColors();
 
   return (
-    <VStack alignment="leading" spacing={SPACE.S1}>
+    <View style={styles.answer}>
       {card}
-      <Text
-        modifiers={[
-          font({ textStyle: TYPE_ROLE.TIME }),
-          foregroundStyle(colors.TEXT_MUTED),
-          frame({ maxWidth: Number.POSITIVE_INFINITY, alignment: "leading" }),
-        ]}
-      >
+      <NativeText style={{ fontSize: ROLE_SIZE.TIME, color: colors.TEXT_MUTED }}>
         {waiting}
-      </Text>
-    </VStack>
+      </NativeText>
+    </View>
   );
 }
 
@@ -1185,7 +1166,7 @@ function MessageView({
               modifiers={[frame({ maxWidth: Number.POSITIVE_INFINITY, alignment: "leading" })]}
             >
               {head ? writerHead : null}
-              <MessageAnswer message={message} />
+              <HostedMessageAnswer message={message} />
               <HostedViews matchContents={{ vertical: true }}>
                 <PictureOriginProvider
                   origin={{
@@ -1215,9 +1196,11 @@ function MessageView({
                   />
                 </PictureOriginProvider>
               </HostedViews>
-              {message.held}
+              <HostedCard>{message.held}</HostedCard>
               {message.settled === undefined ? null : (
-                <AnswerStamp stamp={{ words: message.settled, ahead: true }} />
+                <HostedCard>
+                  <AnswerStamp stamp={{ words: message.settled, ahead: true }} />
+                </HostedCard>
               )}
               {message.undelivered === undefined ? null : (
                 <HStack>
