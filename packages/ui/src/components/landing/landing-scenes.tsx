@@ -73,6 +73,7 @@ import {
   TaskRef,
   TeamMessage,
 } from "./landing-team.js";
+import { LogoCluster } from "./logo-cluster.js";
 
 export const LANDING_SCENE = {
   CHIEF: "chief",
@@ -81,6 +82,7 @@ export const LANDING_SCENE = {
   STARTS: "starts",
   KEYS: "keys",
   DEVICES: "devices",
+  INTEGRATIONS: "integrations",
 } as const;
 
 export type LandingScene = (typeof LANDING_SCENE)[keyof typeof LANDING_SCENE];
@@ -878,6 +880,7 @@ const SCENES: Readonly<Record<LandingScene, () => React.JSX.Element>> = {
   [LANDING_SCENE.STARTS]: StartsScene,
   [LANDING_SCENE.KEYS]: KeysScene,
   [LANDING_SCENE.DEVICES]: DevicesScene,
+  [LANDING_SCENE.INTEGRATIONS]: LogoCluster,
 };
 
 export function LandingSceneView({ scene }: { scene: LandingScene }): React.JSX.Element {
