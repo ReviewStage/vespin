@@ -7,8 +7,7 @@ export const VERCEL_SNAPSHOT_STATUS = {
   DELETED: "deleted",
 } as const;
 
-export type VercelSnapshotStatus =
-  (typeof VERCEL_SNAPSHOT_STATUS)[keyof typeof VERCEL_SNAPSHOT_STATUS];
+type VercelSnapshotStatus = (typeof VERCEL_SNAPSHOT_STATUS)[keyof typeof VERCEL_SNAPSHOT_STATUS];
 
 export const VERCEL_SNAPSHOT_CREATION_METHOD = {
   AUTOMATIC: "automatic",

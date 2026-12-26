@@ -103,7 +103,7 @@ export type GitHubReach<A, U> =
       readonly answer: Result.Result<MemberRepositoryRecord, MemberTokenUnreached>;
     };
 
-export const MEMBER_TOKEN_REFUSAL = {
+const MEMBER_TOKEN_REFUSAL = {
   FINE_GRAINED: "fine_grained",
   INVALID: "invalid",
   NO_REPO_SCOPE: "no_repo_scope",
