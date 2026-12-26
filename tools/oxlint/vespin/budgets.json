@@ -1,7 +1,7 @@
 {
   "host-acts": {
     "counts": "acts and follows the host contract declares",
-    "count": 356,
+    "count": 355,
     "direction": "fall",
     "files": ["packages/host/src/contract/*.ts"],
     "except": ["**/*.test.*"],

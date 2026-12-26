@@ -655,11 +655,10 @@ function DrawnTask({
     () => ({
       openWorkspaceGitHub,
       openGitHub: openRepositoryOnGitHub,
-      chooseRepository: tasks.onChangeRepository,
       moveTask: tasks.onMoveTask,
       openBilling,
     }),
-    [openWorkspaceGitHub, tasks.onChangeRepository, tasks.onMoveTask, openBilling],
+    [openWorkspaceGitHub, tasks.onMoveTask, openBilling],
   );
 
   const messageReveal = useMemo(

@@ -115,7 +115,6 @@ import {
   type ParentCallFailure,
   PICTURE_KEEP_FAILURE,
   type RelationCallFailure,
-  type RepositoryCallFailure,
   type RepositoryListFailure,
   type StartCallFailure,
   TASK_BLOCK_RENAMES,
@@ -511,25 +510,6 @@ export class HostedTaskClient {
         workspaceId === undefined ? {} : { workspaceId },
       ),
       (listed) => ("failure" in listed ? failedAs(listed, []) : succeeded(listed)),
-    );
-  }
-
-  setRepository(
-    taskId: string,
-    repository: string | null,
-  ): Effect.Effect<
-    TaskCallResult<TaskWritten, RepositoryCallFailure>,
-    never,
-    HttpClient.HttpClient
-  > {
-    return Effect.map(
-      admittedCall(taskUpdateRequestSchema, { repository }, (admitted) =>
-        this.#update(taskId, admitted),
-      ),
-      (changed) =>
-        "failure" in changed
-          ? failedAs(changed, [TASK_CALL_FAILURE.REPOSITORY_NOT_REACHABLE])
-          : succeeded(changed),
     );
   }
 
