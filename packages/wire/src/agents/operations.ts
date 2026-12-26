@@ -875,7 +875,7 @@ export const agentOperations = [
       memberTool: {
         name: "run_action",
         description:
-          "Run one of the run actions of a coding agent's repository in its cloud sandbox, by the agent's id and the action's, as the member's press in the agent's Run menu would: its command runs from the checkout with the workspace's environment variables in a Terminal tab of its own, and an action already running is left running rather than started twice. Only a cloud agent with a repository has them. A sandbox that is not running is refused, never woken; wake_agent wakes it. Only the member who started an agent runs one on their own GitHub token. list_agent_ports then names a server it started.",
+          "Run one of the workspace's run actions in a coding agent's cloud sandbox, by the agent's id and the action's, as the member's press in the agent's Run menu would: its command runs from its repository's checkout with the workspace's environment variables in a Terminal tab of its own, and an action already running is left running rather than started twice. Only a cloud agent has them, and a Manager with no repository has none. A sandbox that is not running is refused, never woken; wake_agent wakes it. Only the member who started an agent runs one on their own GitHub token. list_agent_ports then names a server it started.",
       },
     },
   }),
