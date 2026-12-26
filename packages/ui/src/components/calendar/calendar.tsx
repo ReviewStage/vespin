@@ -381,7 +381,6 @@ export function Calendar({
                       place === undefined ? undefined : CALENDAR_RANGE[place],
                     )}
                     aria-selected={place !== undefined}
-                    data-place={place}
                   >
                     <button
                       ref={day === focusDay ? focusRef : undefined}
@@ -402,7 +401,6 @@ export function Calendar({
                       })}
                       aria-current={isToday ? "date" : undefined}
                       data-day={day}
-                      data-outside={outside ? "true" : undefined}
                       disabled={off}
                       onClick={() => pick(day)}
                     >

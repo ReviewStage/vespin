@@ -4,7 +4,7 @@ import { Predicate } from "effect";
 import { Fragment, useCallback, useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 import { cssCustomProperties } from "../../css.js";
 import { ICON_SIZE } from "../../icons/icon-size.js";
-import { ReplayPrivate, ReplayWords } from "../../session-replay-marks.js";
+import { ReplayWords } from "../../session-replay-marks.js";
 import {
   AnchoredPopover,
   POPOVER_BOUNDS,
@@ -26,7 +26,6 @@ import {
 } from "../combobox/combobox.js";
 import { useComboboxField } from "../combobox/use-combobox-field.js";
 import { GLYPH_INK, GlyphSlot } from "../glyph-slot/glyph-slot.js";
-import { LIST_DENSITY, List, ListRow } from "../list-row/list-row.js";
 import { MENU_ITEM_MARK, MenuItem } from "../menu/menu.js";
 import { inNarrowRoom, MenuSheetFrame, type SheetBack } from "../menu/menu-sheet.js";
 import { MENU_SURFACE_INSET, MenuSurface } from "../menu/menu-surface.js";
@@ -36,7 +35,7 @@ import { SEARCH_FIELD_LOOK, SearchField } from "../search-field/search-field.js"
 import { SearchMatch } from "../search-match/search-match.js";
 import { Shortcut } from "../shortcut/shortcut.js";
 import { TEXT_ELEMENT, TEXT_TONE, TEXT_VARIANT, Text } from "../text/text.js";
-import { RowHint, RowHintOptions, Tooltip } from "../tooltip/hint.js";
+import { Tooltip } from "../tooltip/hint.js";
 
 export const SEARCHABLE_MENU_LAYER = {
   ANCHORED: "anchored",
@@ -224,8 +223,6 @@ const LAST_LINE_WORDS =
 
 const HEAD =
   "ui-searchable-menu-head flex min-h-control flex-none items-center gap-icon-gap border-b border-border px-row-inset has-[.ui-folding-button]:pl-menu-inset [--ui-fold:folded]";
-
-const HEADING = "ui-searchable-menu-heading px-row-inset pt-ui-8 pb-ui-4";
 
 const SUBMENU =
   "ui-searchable-menu-submenu absolute top-0 left-submenu-reach z-1 w-submenu data-[wide]:w-submenu-wide data-[hinted]:w-submenu-hinted data-[side=left]:right-submenu-reach data-[side=left]:left-auto data-[stand=up]:top-auto data-[stand=up]:bottom-0";
@@ -464,97 +461,6 @@ function LastLine({
       </div>
       {line.below === undefined ? null : <div className={LAST_LINE_BELOW}>{line.below}</div>}
     </div>
-  );
-}
-
-function PlacedRow({
-  row,
-  title,
-  titleMasked,
-  description,
-  disabled,
-  onPress,
-}: {
-  row: MenuRow;
-  title: string;
-  titleMasked: boolean | undefined;
-  description: React.ReactNode;
-  disabled: boolean;
-  onPress: () => void;
-}): React.JSX.Element {
-  return (
-    <RowHintOptions card={row.card}>
-      <ListRow
-        leading={row.faces ?? row.icon}
-        title={titleMasked === true ? <ReplayPrivate>{title}</ReplayPrivate> : title}
-        description={rowWords(row, true, description)}
-        meta={rowHint(row)}
-        hint={row.card === undefined ? undefined : { Hint: RowHint, label: title }}
-        disabled={disabled}
-        onPress={onPress}
-      />
-    </RowHintOptions>
-  );
-}
-
-function submenuRows(row: MenuRow, submenu: Submenu): React.JSX.Element[] {
-  return submenu.rows.map((choice) => (
-    <PlacedRow
-      key={choice.id}
-      row={choice}
-      title={row.label}
-      titleMasked={row.replayMasked}
-      description={choice.label}
-      disabled={row.disabled !== undefined}
-      onPress={() => submenu.onPick(choice.id)}
-    />
-  ));
-}
-
-export function MenuRowList({
-  label,
-  rows,
-  onPick,
-}: {
-  label: string;
-  rows: readonly MenuRow[];
-  onPick: (id: string) => void;
-}): React.JSX.Element {
-  return (
-    <>
-      {sectionsOf(rows).map((section) => {
-        const first = section.rows[0]?.row.id;
-
-        return (
-          <Fragment key={first}>
-            {section.heading === undefined ? null : (
-              <div className={HEADING} aria-hidden="true">
-                <Text as={TEXT_ELEMENT.SPAN} variant={TEXT_VARIANT.GROUP}>
-                  {section.heading}
-                </Text>
-              </div>
-            )}
-            <List label={section.heading ?? label} density={LIST_DENSITY.DENSE}>
-              {section.rows.flatMap(({ row }) =>
-                row.submenu === undefined
-                  ? [
-                      <PlacedRow
-                        key={row.id}
-                        row={row}
-                        title={row.label}
-                        titleMasked={row.replayMasked}
-                        description={row.detail}
-                        disabled={row.disabled !== undefined}
-                        onPress={() => onPick(row.id)}
-                      />,
-                    ]
-                  : submenuRows(row, row.submenu),
-              )}
-            </List>
-          </Fragment>
-        );
-      })}
-    </>
   );
 }
 

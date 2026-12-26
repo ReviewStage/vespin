@@ -151,7 +151,6 @@ const ROWS_NAVIGATION = {
     "caption-leading",
     "disclosure-row",
     "item-gap",
-    "list-row-lead",
     "section-leading",
     "ui-32",
     "ui-48",

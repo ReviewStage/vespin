@@ -129,9 +129,8 @@ function AttachmentChips(): React.JSX.Element {
       <CatalogSection id="attachment-chip-busy" title="While sending">
         <AttachmentRow busy />
       </CatalogSection>
-      <CatalogSection id="attachment-chip-states" title="Still read, and failed">
+      <CatalogSection id="attachment-chip-states" title="Failed">
         <ul className="catalog-attachments" aria-label="Pictures the call answered">
-          <AttachmentChip name="dashboard.png" state={ATTACHMENT_CHIP_STATE.LOADING} />
           <AttachmentChip
             name="chart.png"
             icon={<ImageIcon />}
