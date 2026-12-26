@@ -1,6 +1,7 @@
 import { existsSync, readFileSync } from "node:fs";
 import path from "node:path";
 
+import { Predicate } from "effect";
 import { parseSync } from "oxc-parser";
 
 interface ModuleEdge {
@@ -74,18 +75,17 @@ export function readModule(file: string): ModuleRecord {
 export function namesUsed(program: unknown): ReadonlySet<string> {
   const used = new Set<string>();
   const visit = (value: unknown): void => {
-    if (value === null || typeof value !== "object") return;
     if (Array.isArray(value)) {
       for (const item of value) visit(item);
       return;
     }
-    const node = value as { type?: unknown; name?: unknown };
-    if (node.type === "ImportDeclaration") return;
+    if (!Predicate.isObject(value)) return;
+    if (value.type === "ImportDeclaration") return;
     if (
-      (node.type === "Identifier" || node.type === "JSXIdentifier") &&
-      typeof node.name === "string"
+      (value.type === "Identifier" || value.type === "JSXIdentifier") &&
+      typeof value.name === "string"
     )
-      used.add(node.name);
+      used.add(value.name);
     for (const child of Object.values(value)) visit(child);
   };
   visit(program);

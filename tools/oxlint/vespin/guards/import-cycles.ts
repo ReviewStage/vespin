@@ -1,5 +1,6 @@
 import path from "node:path";
 
+import { Predicate } from "effect";
 import { gitFiles } from "../shared/git-files.ts";
 import { type RepositoryGuard, readJson, record, texts } from "./guard.ts";
 import { readModule, resolveRelative } from "./module-graph.ts";
@@ -109,9 +110,8 @@ type PackageDoors = ReadonlyMap<string, string>;
 
 function exportTarget(value: unknown): string | undefined {
   if (typeof value === "string") return value;
-  if (value === null || typeof value !== "object") return undefined;
-  const conditions = value as Record<string, unknown>;
-  return exportTarget(conditions.default ?? conditions.import ?? conditions.types);
+  if (!Predicate.isObject(value)) return undefined;
+  return exportTarget(value.default ?? value.import ?? value.types);
 }
 
 export function packageDoors(root: string, manifests: readonly string[]): PackageDoors {
