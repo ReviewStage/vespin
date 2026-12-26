@@ -12,7 +12,6 @@ import { bookAgentWakeup } from "@repo/database/models/agent-wakeups";
 import { claimRuntimeSession } from "@repo/database/models/recorded-session";
 import { releaseWaitedTurn } from "@repo/database/models/turn-state";
 import {
-  PausedTurnListener,
   type SettledAgentTurn,
   SettledTurnListener,
   storeWriter,
@@ -37,6 +36,7 @@ import { RUN_STATUS, TURN_FAILURE } from "@repo/features/turn-run";
 import { memorySandbox } from "@repo/sandbox/testing";
 
 import { TURN_ORIGIN, TURN_STATUS } from "@repo/wire";
+import { noNetwork } from "@repo/wire/testing";
 import { eq, sql } from "drizzle-orm";
 import { Clock, DateTime, Duration, Effect, ErrorReporter, Layer, Option } from "effect";
 import { TestClock } from "effect/testing";
@@ -44,11 +44,13 @@ import { expect } from "vitest";
 import { connectAgentApiKeys } from "../../testing/agent-credentials.js";
 import { endedAt } from "../../testing/agent-turns.js";
 import { githubReaching } from "../../testing/github-app-fake.js";
+import { scriptedHarnessLayer } from "../../testing/native-harness-fake.js";
 import { recordingSessions } from "../../testing/recording-sessions.js";
 import { MACHINE_UP, SESSION_SEND_OUTCOME } from "../sessions/agent-sessions.js";
 import { bootAskedAgain, bootFailureReported, startBoot } from "./boot.js";
+import { pausedTurnListener } from "./paused-turns.js";
 import { agentBootChecks } from "./reconcile.js";
-import { reportPauseToStarter, reportToStarter } from "./starter-report.js";
+import { reportToStarter } from "./starter-report.js";
 import { CODER_TOOL_SET } from "./tool-set.js";
 
 const SUITE = Layer.merge(getTestDB(), memorySandbox().layer);
@@ -311,12 +313,12 @@ const RESETS_AT = new Date(T0 + 3 * 60 * 60_000);
 const LATER_RESET = new Date(T0 + 8 * 60 * 60_000);
 
 const pauseReporting = (agentSessions: ReturnType<typeof recordingSessions>) =>
-  Layer.succeed(PausedTurnListener, {
-    heard: (turn) =>
-      reportPauseToStarter(agentSessions.sessionsFor, turn).pipe(
-        Effect.provide(Layer.merge(githubReaching([]).layer, memorySandbox().layer)),
-      ),
-  });
+  Layer.merge(
+    pausedTurnListener.pipe(
+      Layer.provide(Layer.mergeAll(githubReaching([]).layer, memorySandbox().layer, noNetwork)),
+    ),
+    scriptedHarnessLayer(() => agentSessions.sessions),
+  );
 
 const targetOf = (agent: Agent) => ({
   userId: agent.userId,
