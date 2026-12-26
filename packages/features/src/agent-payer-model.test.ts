@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { agentPayerParts, payerPlanOf, planWordsOf } from "./agent-payer-model.js";
-import { AGENT_PAYER } from "./agent-wire.js";
+import { agentPayerParts, payerPlanOf, payerWords, planWordsOf } from "./agent-payer-model.js";
+import { AGENT_PAYER, type AgentPayer } from "./agent-wire.js";
 import { MODEL_PROVIDER } from "./models-wire.js";
 import {
   PROVIDER_KEY_KIND,
@@ -18,6 +18,20 @@ describe("agentPayerParts", () => {
     expect(agentPayerParts(AGENT_PAYER.API_KEY, MODEL_PROVIDER.ANTHROPIC, 4.12)?.cost).toBe(
       "$4.12 so far",
     );
+  });
+});
+
+describe("payerWords", () => {
+  it("says whose plan or key pays, and names no holder for the app's own key", () => {
+    const words = (payer: AgentPayer, teammate?: string) => {
+      const parts = agentPayerParts(payer, MODEL_PROVIDER.ANTHROPIC, undefined);
+
+      return parts && payerWords(parts, teammate);
+    };
+
+    expect(words(AGENT_PAYER.CLAUDE_SUBSCRIPTION)).toBe("Your Claude plan");
+    expect(words(AGENT_PAYER.CLAUDE_SUBSCRIPTION, "Charles Pan")).toBe("Charles Pan’s Claude plan");
+    expect(words(AGENT_PAYER.APP, "Charles Pan")).toBe("Vespin's API key");
   });
 });
 

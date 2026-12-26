@@ -398,7 +398,7 @@ import {
 } from "./fixture-worker-agent.js";
 import { threadMarkChange } from "./manager-threads-follow.js";
 
-export { FIXTURE_RECORDING_ID } from "./fixture-agent-transcript.js";
+export { FIXTURE_RECORDING_ID, fixtureManagerPlan } from "./fixture-agent-transcript.js";
 
 export {
   type PostedComments,

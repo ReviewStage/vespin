@@ -15,6 +15,12 @@ import { CONVERSATION_MEDIA_TYPE } from "@repo/features/conversation-picture-wir
 import { INBOX_ASK } from "@repo/features/inbox-wire";
 import { MANAGER_CHAT_AUTHOR, type ManagerChatLiveMessage } from "@repo/features/manager-chat-live";
 import { MANAGER_FACE_CHARACTER, MANAGER_FACE_COLOR } from "@repo/features/manager-face";
+import {
+  PROVIDER_KEY_KIND,
+  PROVIDER_KEY_PROVIDER,
+  PROVIDER_KEY_STATUS,
+  type SubscriptionKeySummary,
+} from "@repo/features/provider-key-wire";
 import { RECORDING_MARK_KIND } from "@repo/features/recording-wire";
 import { MP4_TYPE } from "@repo/features/video-signature";
 import { MESSAGE_CHANNEL, MESSAGE_ROLE, type WireRecord } from "@repo/wire";
@@ -52,7 +58,9 @@ const MESSAGE_LINE = {
   SENT: "3c8e5d2f-a6b4-4079-9d1e-7f2a3b4c5d6e",
 } as const;
 
-const DAY = 24 * 60 * MINUTE;
+const HOUR = 60 * MINUTE;
+
+const DAY = 24 * HOUR;
 
 const KEPT = {
   DIALOG: "fixture-picture-invite-dialog",
@@ -645,6 +653,29 @@ export function fixtureDigestTranscript(
   };
 }
 
+const MANAGER_PLAN_ID = "subscription-claude-team";
+
+export function fixtureManagerPlan(now: number): SubscriptionKeySummary {
+  return {
+    provider: PROVIDER_KEY_PROVIDER.ANTHROPIC,
+    kind: PROVIDER_KEY_KIND.CLAUDE_SETUP_TOKEN,
+    id: MANAGER_PLAN_ID,
+    position: 0,
+    label: "Team",
+    hint: "…8a52",
+    addedAt: now - 9 * DAY,
+    status: PROVIDER_KEY_STATUS.VERIFIED,
+    statusAt: now - HOUR,
+    forAgents: true,
+    stopAtPercent: 80,
+    usageWindows: [
+      { usedPercent: 86, windowMins: 5 * 60, resetsAt: now + HOUR + 20 * MINUTE },
+      { usedPercent: 52, windowMins: 7 * 24 * 60, resetsAt: now + 4 * DAY + 2 * HOUR },
+    ],
+    usageHeardAt: now - 4 * MINUTE,
+  };
+}
+
 export function fixtureManagerTranscript(
   startedAt: number,
   reader: { readonly userId: string; readonly name: string },
@@ -706,7 +737,7 @@ export function fixtureManagerTranscript(
       title,
       caughtUp: true,
       payer: AGENT_PAYER.CLAUDE_SUBSCRIPTION,
-      payerSubscriptionId: "subscription-claude-team",
+      payerSubscriptionId: MANAGER_PLAN_ID,
       usage: { inputTokens: 5_310_000, outputTokens: 62_400, costUsd: 12.4 },
       context: {
         windowTokens: 200_000,

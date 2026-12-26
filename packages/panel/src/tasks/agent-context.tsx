@@ -1,4 +1,10 @@
 import { agentPayerParts, paidByOf } from "@repo/features/agent-payer-model";
+import {
+  contextFullLine,
+  contextShare,
+  contextTotalLine,
+  USAGE_WORDS,
+} from "@repo/features/agent-usage-model";
 import type { AgentBrief, AgentContext, AgentPayer, AgentUsage } from "@repo/features/agent-wire";
 import {
   AnchoredPopover,
@@ -26,23 +32,14 @@ import {
   CONTEXT_PART,
   type ContextLevel,
   type ContextPart,
-  contextFullLine,
   contextHint,
   contextLevel,
   contextRows,
-  contextShare,
   contextStats,
-  contextTotalLine,
   rowCount,
   rowWidth,
 } from "./agent-context-model.js";
 import { PayerLimits, usePayerPlan } from "./agent-payer.js";
-
-export const USAGE_LABEL = "Usage";
-
-const MANAGER_COST = "This Manager's cost";
-
-const AGENT_COST = "This agent's cost";
 
 export interface AgentUsageRead {
   readonly usage: AgentUsage | undefined;
@@ -141,7 +138,11 @@ function ContextBody({
       </Facts>
       {paid?.cost === undefined ? null : (
         <Facts ruled>
-          <Fact label={spending.spender?.manager === true ? MANAGER_COST : AGENT_COST}>
+          <Fact
+            label={
+              spending.spender?.manager === true ? USAGE_WORDS.MANAGER_COST : USAGE_WORDS.AGENT_COST
+            }
+          >
             <ReplayPrivate>{paid.cost}</ReplayPrivate>
           </Fact>
         </Facts>
@@ -171,7 +172,7 @@ function ContextPopover({
     <PopoverPanel
       open={open}
       id={id}
-      title={USAGE_LABEL}
+      title={USAGE_WORDS.USAGE}
       replayUnmasked
       closeLabel="Close"
       onDismiss={onClose}
@@ -216,7 +217,7 @@ export function AgentContextRing({
           <IconButton
             ref={trigger}
             icon={<ContextRingIcon context={context} />}
-            label={USAGE_LABEL}
+            label={USAGE_WORDS.USAGE}
             aria-haspopup="dialog"
             aria-expanded={open}
             aria-controls={open ? popoverId : undefined}

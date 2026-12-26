@@ -521,6 +521,7 @@
     "./number-format": "./src/number-format.js",
     "./plan-usage-model": "./src/plan-usage-model.js",
     "./agent-payer-model": "./src/agent-payer-model.js",
+    "./agent-usage-model": "./src/agent-usage-model.js",
     "./length-count": "./src/length-count.js",
     "./tool-call-block": "./src/tool-call-block.js",
     "./native-tool-calls": "./src/native-tool-calls.js",

@@ -1,0 +1,54 @@
+import {
+  agentPayerParts,
+  type PayerParts,
+  paidByOf,
+  payerPlanOf,
+  payerWords,
+  planWordsOf,
+} from "@repo/features/agent-payer-model";
+import { teammateStarter } from "@repo/features/agent-starter";
+import type { AgentContext, ListedAgent } from "@repo/features/agent-wire";
+import { providerOf } from "@repo/features/model-label";
+import type { ModelProvider } from "@repo/features/models-wire";
+import type { SubscriptionKeySummary } from "@repo/features/provider-key-wire";
+import { selectInboxReader } from "@repo/host/app-state-reads";
+import { useQuery } from "@tanstack/react-query";
+import { useAgentKeys } from "../agent-keys/agent-keys.js";
+import { appStateQuery } from "../host/app-state-query.js";
+import { useHeldTranscript } from "./use-agent.js";
+
+export interface AgentUsageShown {
+  readonly payer: (PayerParts & { readonly whose: string }) | undefined;
+  readonly provider: ModelProvider | undefined;
+  readonly plan: SubscriptionKeySummary | undefined;
+  readonly context: AgentContext | undefined;
+}
+
+export function useAgentUsage(
+  agentId: string,
+  agent: ListedAgent | undefined,
+): AgentUsageShown | undefined {
+  const word = useHeldTranscript(agentId)?.rows?.word;
+  const { data: readerId } = useQuery({ ...appStateQuery, select: selectInboxReader });
+  const teammate = teammateStarter(agent?.startedBy, readerId);
+  const own = agent !== undefined && teammate === undefined;
+  const subscriptions = useAgentKeys(own).answer?.subscriptions;
+
+  if (agent === undefined) return undefined;
+  const { payer, usage, payerSubscriptionId, context } = word ?? {};
+  const paying = paidByOf(payer, usage, agent.runtime);
+  const unread = (payer ?? usage?.payer) === undefined;
+  const plan = payerPlanOf(paying, subscriptions, payerSubscriptionId, unread, !own);
+  const planWords = plan === undefined ? undefined : planWordsOf(plan, subscriptions ?? []);
+  const provider = providerOf(agent.model);
+  const parts = agentPayerParts(paying, provider, usage?.costUsd, planWords);
+
+  if (parts === undefined && context === undefined) return undefined;
+
+  return {
+    payer: parts === undefined ? undefined : { ...parts, whose: payerWords(parts, teammate) },
+    provider,
+    plan,
+    context,
+  };
+}

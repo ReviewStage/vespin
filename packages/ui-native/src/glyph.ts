@@ -101,6 +101,8 @@ export const GLYPH = {
   BLOCKS: lucide(LUCIDE_SYMBOL.HAND),
   HEADING: lucide(LUCIDE_SYMBOL.HEADING),
   CHANGES: lucide(LUCIDE_SYMBOL.FILE_DIFF),
+  USAGE: catalogLucide("Gauge"),
+  KEY: catalogLucide("KeyRound"),
   CHECKS: catalogLucide("ClipboardCheck"),
   CLOSED_CHIP: catalogLucide("Lock"),
   PRIVATE: catalogLucide("Lock"),

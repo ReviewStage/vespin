@@ -134,6 +134,12 @@ export function agentPayerParts(
   };
 }
 
+export function payerWords(parts: PayerParts, teammate?: string | undefined): string {
+  if (!parts.owned) return parts.words;
+
+  return `${teammate === undefined ? "Your" : `${teammate}’s`} ${parts.words}`;
+}
+
 export function paidByOf(
   payer: AgentPayer | undefined,
   usage: AgentUsage | undefined,
