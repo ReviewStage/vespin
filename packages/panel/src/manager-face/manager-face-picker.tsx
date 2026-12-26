@@ -1,3 +1,9 @@
+import {
+  EMOJI_SKIN_TONES,
+  type EmojiGroup,
+  type EmojiSkinTone,
+  tonedEmojiGroups,
+} from "@repo/features/emoji-model";
 import { emojiPresentation } from "@repo/features/emoji-wire";
 import {
   glyphManagerFace,
@@ -112,6 +118,17 @@ const NO_FACE_MATCHES = noMatchWords({
 
 const MANAGER_FACE = "Manager face";
 
+const SKIN_TONE_LABEL = "Skin tone";
+
+const SKIN_TONES: readonly IconPickerColor<EmojiSkinTone>[] = EMOJI_SKIN_TONES.map(
+  ({ tone, name }) => ({ value: tone, label: name }),
+);
+
+export interface ManagerFaceSkinTone {
+  readonly value: EmojiSkinTone;
+  readonly choose: (tone: EmojiSkinTone) => void;
+}
+
 export interface ManagerFaceRecent {
   readonly read: () => readonly ManagerFaceValue[];
   readonly write: (faces: readonly ManagerFaceValue[]) => void;
@@ -180,6 +197,74 @@ function faceColors(
       onColor={(color) => onPick({ ...face, color })}
     />
   );
+}
+
+function SkinToneHand({ tone }: { tone: EmojiSkinTone }): React.JSX.Element {
+  return (
+    <span className="font-emoji text-foreground">
+      {EMOJI_SKIN_TONES.find((each) => each.tone === tone)?.hand}
+    </span>
+  );
+}
+
+function SkinTonePick({
+  skinTone,
+  open,
+  onOpen,
+  onClose,
+}: {
+  skinTone: ManagerFaceSkinTone;
+  open: boolean;
+  onOpen: () => void;
+  onClose: () => void;
+}): React.JSX.Element {
+  return (
+    <IconPickerChoice
+      label={SKIN_TONE_LABEL}
+      pressed={false}
+      stop
+      face={<SkinToneHand tone={skinTone.value} />}
+      popup
+      flyout={
+        open
+          ? {
+              label: SKIN_TONE_LABEL,
+              columns: 6,
+              refocuses: true,
+              content: (
+                <IconPickerColors
+                  colors={SKIN_TONES}
+                  starts={skinTone.value}
+                  face={(tone) => <SkinToneHand tone={tone} />}
+                  onColor={(tone) => {
+                    skinTone.choose(tone);
+                    onClose();
+                  }}
+                />
+              ),
+              onClose,
+            }
+          : undefined
+      }
+      onPress={open ? onClose : onOpen}
+    />
+  );
+}
+
+interface TonedEmoji {
+  readonly groups: readonly EmojiGroup[] | undefined;
+  readonly failed: boolean;
+}
+
+function useTonedEmoji(tone: EmojiSkinTone): TonedEmoji {
+  const { data, isError } = useEmojiGroups();
+
+  const groups = useMemo(
+    () => (data === undefined ? undefined : tonedEmojiGroups(data, tone)),
+    [data, tone],
+  );
+
+  return { groups, failed: isError };
 }
 
 interface GridProps {
@@ -314,21 +399,23 @@ function openedEmoji(opened: Opened | undefined): string | undefined {
 
 function EmojiFaces({
   face,
+  tone,
   opened,
   colors,
   onEmoji,
 }: {
   face: ManagerFaceValue | undefined;
+  tone: EmojiSkinTone;
   opened: Opened | undefined;
   colors: IconPickerEmojiColors;
   onEmoji: (emoji: string) => void;
 }): React.JSX.Element {
-  const emoji = useEmojiGroups();
+  const emoji = useTonedEmoji(tone);
 
   return (
     <IconPickerEmoji
-      groups={emoji.data}
-      failed={emoji.isError}
+      groups={emoji.groups}
+      failed={emoji.failed}
       query=""
       chosen={chosenEmoji(face)}
       onEmoji={onEmoji}
@@ -341,11 +428,12 @@ function EmojiFaces({
 function FoundFaces(
   props: GridProps & {
     query: string;
+    tone: EmojiSkinTone;
     colors: IconPickerEmojiColors;
     onEmoji: (emoji: string) => void;
   },
 ): React.JSX.Element {
-  const emoji = useEmojiGroups();
+  const emoji = useTonedEmoji(props.tone);
   const characters = charactersFound(props.query);
 
   const glyphs = useGlyphsFound({
@@ -357,8 +445,8 @@ function FoundFaces(
 
   return (
     <IconPickerEmoji
-      groups={emoji.data}
-      failed={emoji.isError}
+      groups={emoji.groups}
+      failed={emoji.failed}
       query={props.query}
       chosen={chosenEmoji(props.face)}
       onEmoji={props.onEmoji}
@@ -390,12 +478,14 @@ function FoundFaces(
 export function ManagerFacePicker({
   face,
   recent: kept,
+  skinTone,
   search,
   height = ICON_PICKER_HEIGHT.FIXED,
   onChange,
 }: {
   face: ManagerFaceValue | undefined;
   recent: ManagerFaceRecent;
+  skinTone: ManagerFaceSkinTone;
   search?: RefObject<HTMLInputElement | null> | undefined;
   height?: IconPickerHeight | undefined;
   onChange: (next: ManagerFaceValue) => void;
@@ -408,6 +498,7 @@ export function ManagerFacePicker({
   const [recent] = useState(() => kept.read());
   const [opened, setOpened] = useState<Opened | undefined>(undefined);
   const [glyphOpened, setGlyphOpened] = useState<IconPickerOpenedGlyph | undefined>(undefined);
+  const [toneOpen, setToneOpen] = useState(false);
   const panelId = useId();
 
   const tabIds = {
@@ -429,6 +520,7 @@ export function ManagerFacePicker({
   }, []);
 
   const open = useCallback((next: Opened) => {
+    setToneOpen(false);
     setGlyphOpened(undefined);
     setOpened((was) =>
       was?.group === next.group && was.kind === next.kind && was.choice === next.choice
@@ -438,6 +530,7 @@ export function ManagerFacePicker({
   }, []);
 
   const openGlyph = useCallback((group: string, glyph: string) => {
+    setToneOpen(false);
     setOpened(undefined);
     setGlyphOpened((was) =>
       was?.group === group && was.glyph === glyph ? undefined : { group, glyph },
@@ -445,6 +538,7 @@ export function ManagerFacePicker({
   }, []);
 
   const close = useCallback(() => {
+    setToneOpen(false);
     setOpened(undefined);
     setGlyphOpened(undefined);
   }, []);
@@ -483,6 +577,8 @@ export function ManagerFacePicker({
     glyphs,
   };
 
+  const searching = query.trim() !== "";
+
   return (
     <IconPicker
       searchLabel={SEARCH_FACES}
@@ -509,18 +605,43 @@ export function ManagerFacePicker({
           panels={(each) => ({ tab: tabIds[each], panel: panelId })}
         />
       }
+      beside={
+        searching || kind === FACE_KIND.EMOJI ? (
+          <SkinTonePick
+            skinTone={skinTone}
+            open={toneOpen}
+            onOpen={() => {
+              close();
+              setToneOpen(true);
+            }}
+            onClose={close}
+          />
+        ) : undefined
+      }
       legend={FACE_KIND_NAME[kind]}
       panel={{ id: panelId, labelledBy: tabIds[kind] }}
       height={height}
     >
-      {query.trim() !== "" ? (
-        <FoundFaces {...props} query={query} colors={emojiColors} onEmoji={openEmoji} />
+      {searching ? (
+        <FoundFaces
+          {...props}
+          query={query}
+          tone={skinTone.value}
+          colors={emojiColors}
+          onEmoji={openEmoji}
+        />
       ) : kind === FACE_KIND.CHARACTERS ? (
         <CharacterFaces {...props} recent={recent} />
       ) : kind === FACE_KIND.ICONS ? (
         <IconPickerGlyphs chosen={face?.glyph} opened={glyphOpened} colors={glyphs} />
       ) : (
-        <EmojiFaces face={face} opened={opened} colors={emojiColors} onEmoji={openEmoji} />
+        <EmojiFaces
+          face={face}
+          tone={skinTone.value}
+          opened={opened}
+          colors={emojiColors}
+          onEmoji={openEmoji}
+        />
       )}
     </IconPicker>
   );
@@ -529,6 +650,7 @@ export function ManagerFacePicker({
 export function ManagerFaceWell({
   face,
   recent,
+  skinTone,
   open,
   onOpenChange,
   onChange,
@@ -539,6 +661,7 @@ export function ManagerFaceWell({
 }: {
   face: ManagerFaceValue | undefined;
   recent: ManagerFaceRecent;
+  skinTone: ManagerFaceSkinTone;
   open: boolean;
   onOpenChange: (open: boolean, away: boolean) => void;
   onChange: (next: ManagerFaceValue) => void;
@@ -571,6 +694,7 @@ export function ManagerFaceWell({
       <ManagerFacePicker
         face={face}
         recent={recent}
+        skinTone={skinTone}
         search={search}
         onChange={(next) => {
           onChange(next);
@@ -584,15 +708,17 @@ export function ManagerFaceWell({
 export function ManagerFaceMenuPanel({
   face,
   recent,
+  skinTone,
   onChange,
 }: {
   face: ManagerFaceValue | undefined;
   recent: ManagerFaceRecent;
+  skinTone: ManagerFaceSkinTone;
   onChange: (next: ManagerFaceValue) => void;
 }): React.JSX.Element {
   return (
     <IconPickerMenuPanel>
-      <ManagerFacePicker face={face} recent={recent} onChange={onChange} />
+      <ManagerFacePicker face={face} recent={recent} skinTone={skinTone} onChange={onChange} />
     </IconPickerMenuPanel>
   );
 }

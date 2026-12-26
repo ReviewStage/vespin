@@ -389,6 +389,7 @@ export {
   type ManagerFaceDraft,
   ManagerFaceRow,
   ManagerFaceSheet,
+  type ManagerFaceSkinTone,
   useManagerFaceDraft,
 } from "./manager-face-picker.js";
 

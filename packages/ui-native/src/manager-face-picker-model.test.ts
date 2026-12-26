@@ -1,4 +1,9 @@
-import { type EmojiGroup, emojiGroups } from "@repo/features/emoji-model";
+import {
+  EMOJI_SKIN_TONE,
+  type EmojiGroup,
+  emojiGroups,
+  tonedEmojiGroups,
+} from "@repo/features/emoji-model";
 import {
   MANAGER_FACE_CHARACTER,
   MANAGER_FACE_COLOR,
@@ -179,6 +184,46 @@ describe("manager-face-picker-model", () => {
     expect(groups[0]?.cells[0]?.disc).toBe(true);
     expect(groups[0]?.cells[0]?.picked).toBe(true);
     expect(groups[1]?.name).toBe("Smileys & People");
+  });
+
+  it("rings a skin-toned face among emoji in its tone", () => {
+    const hands = emojiGroups([
+      {
+        name: "People & Body",
+        emojis: [
+          {
+            emoji: "👋",
+            name: "waving hand",
+            version: 1,
+            keywords: [],
+            shortcodes: ["wave"],
+            tones: {
+              light: "👋🏻",
+              "medium-light": "👋🏼",
+              medium: "👋🏽",
+              "medium-dark": "👋🏾",
+              dark: "👋🏿",
+            },
+          },
+        ],
+      },
+    ]);
+
+    const [group] = faceGroups({
+      tab: FACE_TAB.EMOJI,
+      query: "",
+      color: MANAGER_FACE_COLOR.BLUE,
+      recent: [],
+      standing: {
+        character: MANAGER_FACE_CHARACTER.GHOST,
+        color: MANAGER_FACE_COLOR.BLUE,
+        emoji: "👋🏽",
+      },
+      glyphs: [],
+      emoji: tonedEmojiGroups(hands, EMOJI_SKIN_TONE.MEDIUM),
+    });
+
+    expect(group?.cells).toMatchObject([{ face: { emoji: "👋🏽" }, picked: true }]);
   });
 
   it("normalizes opening face and updates color live", () => {

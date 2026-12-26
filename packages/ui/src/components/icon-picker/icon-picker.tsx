@@ -52,6 +52,11 @@ const BAND_INSET = {
   [ICON_PICKER_HEIGHT.HUG]: "[&>.ui-icon-picker-categories]:px-0",
 } as const satisfies Record<IconPickerHeight, string>;
 
+const BESIDE_WIDTH = {
+  [ICON_PICKER_HEIGHT.FIXED]: "w-choice-segment",
+  [ICON_PICKER_HEIGHT.HUG]: "w-choice-segment-compact",
+} as const satisfies Record<IconPickerHeight, string>;
+
 const CHOICES_INSET = {
   [ICON_PICKER_HEIGHT.FIXED]: "p-card-inset-snug pt-control-gap",
   [ICON_PICKER_HEIGHT.HUG]: "p-0 pt-control-gap",
@@ -119,6 +124,8 @@ export interface IconPickerFlyout {
   readonly label: string;
   readonly content: ReactNode;
   readonly onClose: () => void;
+  readonly columns?: 5 | 6 | undefined;
+  readonly refocuses?: boolean | undefined;
 }
 
 const standingFlyouts: { readonly popup: HTMLElement; readonly choice: HTMLElement }[] = [];
@@ -137,6 +144,8 @@ function standFlyout(popup: HTMLElement, choice: HTMLElement): () => void {
     if (at !== -1) standingFlyouts.splice(at, 1);
   };
 }
+
+const FLYOUT_COLUMNS = { 5: "grid-cols-5", 6: "grid-cols-6" } as const;
 
 const DIALOG_LAYER = "dialog";
 
@@ -251,14 +260,14 @@ function ChoiceFlyout({
         layer={layerAround(choice.current)}
         aria-label={flyout.label}
         initialFocus={start}
-        finalFocus={() => (escaped.current ? choice.current : false)}
+        finalFocus={() => (escaped.current || flyout.refocuses === true ? choice.current : false)}
       >
         <div
           ref={stand}
           data-roving={roving["data-roving"]}
           role="toolbar"
           aria-label={flyout.label}
-          className="ui-icon-picker-flyout grid grid-cols-5 gap-tight-gap p-tight-gap"
+          className={`ui-icon-picker-flyout grid gap-tight-gap p-tight-gap ${FLYOUT_COLUMNS[flyout.columns ?? 5]}`}
           onKeyDown={roving.onKeyDown}
           onFocus={roving.onFocus}
         >
@@ -347,6 +356,7 @@ export function IconPicker({
   query,
   onQuery,
   bar,
+  beside,
   legend,
   panel,
   height = ICON_PICKER_HEIGHT.FIXED,
@@ -357,6 +367,7 @@ export function IconPicker({
   query: string;
   onQuery: (query: string) => void;
   bar?: ReactNode;
+  beside?: ReactNode;
   legend: string;
   panel?: { readonly id: string; readonly labelledBy: string } | undefined;
   height?: IconPickerHeight | undefined;
@@ -411,7 +422,14 @@ export function IconPicker({
               />
             )}
           </search>
-          {bar}
+          {beside === undefined ? (
+            bar
+          ) : (
+            <div className="ui-icon-picker-bar flex items-center justify-between gap-control-gap">
+              {bar}
+              <div className={`flex-none ${BESIDE_WIDTH[height]}`}>{beside}</div>
+            </div>
+          )}
         </div>
         <div ref={setBand} className={`ui-icon-picker-band ${BAND_INSET[height]}`} />
         <fieldset

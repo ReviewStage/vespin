@@ -6,6 +6,7 @@ import {
   HStack,
   Image,
   LazyVStack,
+  Menu,
   NavigationStack,
   Picker,
   Spacer,
@@ -24,6 +25,7 @@ import {
   accessibilityHidden,
   accessibilityIdentifier,
   accessibilityLabel,
+  accessibilityValue,
   autocorrectionDisabled,
   background,
   buttonStyle,
@@ -32,6 +34,8 @@ import {
   frame,
   labelsHidden,
   lineLimit,
+  menuIndicator,
+  menuStyle,
   navigationBarTitleDisplayMode,
   navigationTitle,
   opacity,
@@ -49,6 +53,12 @@ import {
   textInputAutocapitalization,
   tint,
 } from "@expo/ui/swift-ui/modifiers";
+import {
+  EMOJI_SKIN_TONES,
+  type EmojiSkinTone,
+  retonedEmoji,
+  tonedEmojiGroups,
+} from "@repo/features/emoji-model";
 import { emojiPresentation } from "@repo/features/emoji-wire";
 import {
   MANAGER_FACE_CHARACTER,
@@ -134,6 +144,7 @@ const WORDS = {
   SEARCH: "Search characters, icons, emoji",
   CLEAR_SEARCH: "Clear search",
   TABS: "Faces",
+  SKIN_TONE: "Skin tone",
   CANCEL: "Cancel",
   DONE: "Done",
   NONE: "No faces match.",
@@ -143,6 +154,7 @@ const WORDS = {
 const TEST_ID = {
   SEARCH_FIELD: "manager-face-search",
   SEARCH_CLEAR: "manager-face-search-clear",
+  SKIN_TONE: "manager-face-skin-tone",
   CANCEL: "manager-face-cancel",
   SAVE: "manager-face-save",
 } as const;
@@ -157,9 +169,15 @@ type GridRow = { readonly group: string } & (
   | { readonly kind: typeof GRID_ROW.CHOICES; readonly cells: readonly FaceCell[] }
 );
 
+export type ManagerFaceSkinTone = {
+  readonly value: EmojiSkinTone;
+  readonly choose: (tone: EmojiSkinTone) => void;
+};
+
 export type ManagerFaceSheetProps = {
   readonly face: ManagerFace | undefined;
   readonly recent: readonly ManagerFace[];
+  readonly skinTone: ManagerFaceSkinTone;
   readonly presented: boolean;
   readonly onDismiss: () => void;
   readonly onPick: (face: ManagerFace) => void;
@@ -421,6 +439,55 @@ function SearchBar({
   );
 }
 
+function SkinToneMenu({
+  tone,
+  onTone,
+}: {
+  readonly tone: EmojiSkinTone;
+  readonly onTone: (tone: EmojiSkinTone) => void;
+}) {
+  const side = useScaledSize(CHOICE_SIDE);
+  const chosen = EMOJI_SKIN_TONES.find((each) => each.tone === tone);
+
+  const picker = useHeldSelection<string>(tone, (picked) => {
+    const next = EMOJI_SKIN_TONES.find((each) => each.tone === picked)?.tone;
+
+    if (next !== undefined) onTone(next);
+  });
+
+  return (
+    <Menu
+      label={
+        <Text
+          modifiers={[
+            font({ size: side * BARE_EMOJI_SCALE }),
+            fixedSize(),
+            frame({ minWidth: PRESS_SIZE, minHeight: PRESS_SIZE }),
+          ]}
+        >
+          {chosen?.hand ?? ""}
+        </Text>
+      }
+      modifiers={[
+        menuStyle("button"),
+        buttonStyle("plain"),
+        menuIndicator("hidden"),
+        accessibilityLabel(WORDS.SKIN_TONE),
+        accessibilityValue(chosen?.name ?? ""),
+        accessibilityIdentifier(TEST_ID.SKIN_TONE),
+      ]}
+    >
+      <Picker<string> label={WORDS.SKIN_TONE} {...picker} modifiers={[pickerStyle("inline")]}>
+        {EMOJI_SKIN_TONES.map((each) => (
+          <Text key={each.tone} modifiers={[tag(each.tone)]}>
+            {`${each.hand} ${each.name}`}
+          </Text>
+        ))}
+      </Picker>
+    </Menu>
+  );
+}
+
 function FaceChoiceGraphic({
   cell,
   side,
@@ -595,6 +662,7 @@ export type ManagerFaceDraft = {
 export function useManagerFaceDraft({
   face,
   recent,
+  skinTone,
   presented,
   onDismiss,
   onPick,
@@ -628,6 +696,13 @@ export function useManagerFaceDraft({
   const searching = query.trim() !== "";
   const emoji = useEmoji(presented && (searching || tab === FACE_TAB.EMOJI));
 
+  const tone = skinTone.value;
+
+  const toned = useMemo(
+    () => (emoji === undefined ? undefined : tonedEmojiGroups(emoji, tone)),
+    [emoji, tone],
+  );
+
   const groups = useMemo(
     () =>
       faceGroups({
@@ -637,9 +712,9 @@ export function useManagerFaceDraft({
         recent,
         standing: draftFace,
         glyphs: readGlyphs(),
-        emoji,
+        emoji: toned,
       }),
-    [tab, query, color, recent, draftFace, emoji],
+    [tab, query, color, recent, draftFace, toned],
   );
 
   const rowSide = useScaledSize(CHOICE_SIDE) + RINGED_ROOM;
@@ -651,6 +726,16 @@ export function useManagerFaceDraft({
     setColor(nextColor);
     setDraftFace((current) => withFaceColor(current, nextColor));
   }, []);
+
+  const handleChooseTone = (next: EmojiSkinTone) => {
+    buzz(BUZZ.SELECTION);
+    skinTone.choose(next);
+    setDraftFace((current) =>
+      current.emoji === undefined || emoji === undefined
+        ? current
+        : { ...current, emoji: retonedEmoji(emoji, emojiPresentation(current.emoji), next) },
+    );
+  };
 
   const handleSelectCell = useCallback((cell: FaceCell) => {
     buzz(BUZZ.SELECTION);
@@ -715,7 +800,12 @@ export function useManagerFaceDraft({
             ),
           ]}
         >
-          <SearchBar key={session} query={query} onQuery={setQuery} />
+          <HStack spacing={SPACE.S2}>
+            <SearchBar key={session} query={query} onQuery={setQuery} />
+            {searching || tab === FACE_TAB.EMOJI ? (
+              <SkinToneMenu tone={tone} onTone={handleChooseTone} />
+            ) : null}
+          </HStack>
           {searching ? null : <TabSwitcher tab={tab} onTab={setTab} />}
           {groups.length === 0 ? (
             <Text
