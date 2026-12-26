@@ -8,8 +8,11 @@ function inCloudCheckout(path: string, repository: string | null): string | unde
   const root = CLOUD_WORKSPACE_ROOTS.find((each) => path.startsWith(each));
 
   if (root === undefined) return undefined;
-  const within = path.slice(root.length);
 
+  return inCheckoutUnder(path.slice(root.length), repository);
+}
+
+function inCheckoutUnder(within: string, repository: string | null): string | undefined {
   if (within.startsWith(OLD_CHECKOUT)) return within.slice(OLD_CHECKOUT.length);
 
   if (repository === null) return undefined;
@@ -23,18 +26,17 @@ export const DEVICE_AGENT_FOLDER = {
   REPOSITORY: "repository",
 } as const;
 
-function inMacCheckout(path: string): string | undefined {
+function inMacCheckout(path: string, repository: string | null): string | undefined {
   const root = `/${DEVICE_AGENT_FOLDER.ROOT}/`;
   const at = path.indexOf(root);
 
   if (at < 0) return undefined;
   const agent = path.slice(at + root.length);
   const slash = agent.indexOf("/");
-  const checkout = `${DEVICE_AGENT_FOLDER.REPOSITORY}/`;
 
-  if (slash <= 0 || !agent.startsWith(checkout, slash + 1)) return undefined;
+  if (slash <= 0) return undefined;
 
-  return agent.slice(slash + 1 + checkout.length);
+  return inCheckoutUnder(agent.slice(slash + 1), repository);
 }
 
 function isNoStep(step: string): boolean {
@@ -54,5 +56,5 @@ export function checkoutRelativePath(
 
   if (!absolute) return plain;
 
-  return inCloudCheckout(plain, repository) ?? inMacCheckout(plain);
+  return inCloudCheckout(plain, repository) ?? inMacCheckout(plain, repository);
 }

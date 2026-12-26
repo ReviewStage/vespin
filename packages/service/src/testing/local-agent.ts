@@ -39,6 +39,7 @@ export interface LocalAgentOptions {
   readonly harness?: LocalHarness;
   readonly hostPredatesOwnSignIn?: boolean;
   readonly keepsIdentity?: boolean;
+  readonly cwd?: string;
 }
 
 export const openLocalAgent = (options: LocalAgentOptions = {}) =>
@@ -80,6 +81,7 @@ export const openLocalAgent = (options: LocalAgentOptions = {}) =>
       repository,
       machine: AGENT_MACHINE.DEVICE,
       deviceId,
+      cwd: options.cwd,
       runtime: options.harness ?? CONVERSATION_RUNTIME.CLAUDE_CODE,
       payer: AGENT_PAYER.MAC_SIGN_IN,
     });

@@ -1,4 +1,4 @@
-import { deviceAgentCheckoutPath } from "@repo/features/device-agent-wire";
+import { deviceAgentCheckoutPaths } from "@repo/features/device-agent-wire";
 import { actPortFor, type PlatformActProcedures, refuseUnlessPanel } from "@repo/host/act-port";
 import { MAC_TERMINAL_ACT_KIND } from "@repo/host/contract";
 import { Effect } from "effect";
@@ -24,9 +24,9 @@ export function macTerminalProcedures(
       MAC_TERMINAL_ACT_KIND.MAC_TERMINAL_LOCAL_AGENT
     ].effect(function* ({ input, context, errors }) {
       yield* refuseUnlessPanel(context.actor, () => errors.REFUSED());
-      const folder = deviceAgentCheckoutPath(home, input.agentId);
+      const folder = deviceAgentCheckoutPaths(home, input.agentId, input.repository).find(exists);
 
-      if (!exists(folder)) return yield* Effect.fail(errors.REFUSED());
+      if (folder === undefined) return yield* Effect.fail(errors.REFUSED());
       openInTerminal(folder);
     }),
   };

@@ -37,6 +37,12 @@ export function cloneFolder(stateRoot: string, repository: string): string {
   return path.join(stateRoot, CLONES_FOLDER, ...repositoryFolders(repository));
 }
 
+export function isWorktreeOf(sharedGit: string, repository: string): boolean {
+  return sharedGit.endsWith(
+    path.join("/", CLONES_FOLDER, ...repositoryFolders(repository), ".git"),
+  );
+}
+
 const WORKTREE_TIMING = {
   STALL_SECONDS: 60,
   LOW_SPEED_BYTES: 1000,
