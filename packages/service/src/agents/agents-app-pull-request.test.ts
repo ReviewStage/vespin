@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { expect, it } from "@effect/vitest";
+import { Database } from "@repo/database/core/query";
 import { memberDb, memberQueries } from "@repo/database/core/scoped-db";
 import {
   readAgentPullRequests,
@@ -8,6 +9,7 @@ import {
 import { recordAgentRepositoryHead } from "@repo/database/models/agent-repositories";
 import { type Agent, readAgent, updateAgentBranch } from "@repo/database/models/agent-store";
 import { readTask, readTaskHeader } from "@repo/database/models/task-store";
+import { workspaceTokenRepository } from "@repo/database/schemas";
 import { agentTable } from "@repo/database/schemas/agent";
 import { task as taskTable } from "@repo/database/schemas/task";
 import { getTestDB, joinWorkspace } from "@repo/database/testing";
@@ -722,6 +724,17 @@ it.layer(getTestDB())("changing an agent's pull request", (it) => {
 it.layer(getTestDB())("an agent and a task that keep no repository", (it) => {
   const WEB = { owner: RELAY.owner, name: "Web" };
 
+  const addedByDepartedMember = (userId: string, organizationId: string) =>
+    Effect.gen(function* () {
+      const db = yield* Database;
+      yield* db.insert(workspaceTokenRepository).values({
+        organizationId,
+        repository: "Acme/Departed",
+        addedByUserId: userId,
+        addedAt: new Date(0),
+      });
+    });
+
   const liveRepositories = (userId: string, agentId: string, taskId: string) =>
     Effect.gen(function* () {
       const client = yield* SqlClient.SqlClient;
@@ -779,6 +792,7 @@ it.layer(getTestDB())("an agent and a task that keep no repository", (it) => {
         github: graphqlAnswering([]),
       });
 
+      yield* addedByDepartedMember(other, task.workspaceId);
       const { agent } = yield* startedAgent(owner, task.id, ask);
 
       if (opened) {

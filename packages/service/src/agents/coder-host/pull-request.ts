@@ -397,10 +397,14 @@ const recordOpened = (
   { fullName, own }: OpeningReach,
 ) =>
   Effect.gen(function* () {
-    yield* own
-      ? updateAgentBranch(target.userId, agent.id, head)
-      : recordAgentRepositoryHead(target.userId, agent.id, fullName, head);
+    if (own) {
+      yield* updateAgentBranch(target.userId, agent.id, head);
+      yield* agentPublished(target.userId, { ...agent, branch: head, homeBranch: head });
 
+      return;
+    }
+
+    yield* recordAgentRepositoryHead(target.userId, agent.id, fullName, head);
     const recorded = yield* readAgent(target.userId, agent.id);
 
     if (Option.isSome(recorded)) yield* agentPublished(target.userId, recorded.value);
