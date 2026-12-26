@@ -17,6 +17,7 @@ import type { McpClientsAnswer } from "@repo/features/mcp-client-wire";
 import {
   gatewayTokenHint,
   PROVIDER_KEY_KIND,
+  PROVIDER_KEY_SCOPE,
   PROVIDER_KEY_STATUS,
   type ProviderKeySummary,
   pastedKeyHint,
@@ -133,6 +134,31 @@ function savedOver(save: ProviderKeySaveParams, made: MadeNow): FetchedChange<Ap
   };
 
   return (rows) => {
+    if (save.scope === PROVIDER_KEY_SCOPE.WORKSPACE) {
+      const workspaceKeys = rows.workspaceKeys ?? [];
+      const mine = workspaceKeys.filter((each) => each.provider === provider);
+
+      return {
+        ...rows,
+        workspaceKeys: placed(
+          workspaceKeys,
+          mine,
+          index(mine),
+          (was): AppSending<ProviderKeySummary> => {
+            const keptBaseUrl = (baseUrl === undefined ? was?.baseUrl : baseUrl) ?? undefined;
+
+            return {
+              ...base,
+              hint: keptBaseUrl === undefined ? hint : gatewayTokenHint(save.key),
+              id: was?.id ?? id,
+              position: was?.position ?? Math.max(-1, ...mine.map((row) => row.position ?? 0)) + 1,
+              ...(keptBaseUrl === undefined ? undefined : { baseUrl: keptBaseUrl }),
+            };
+          },
+        ),
+      };
+    }
+
     if (apiKey) {
       const mine = rows.keys.filter((each) => each.provider === provider);
 
@@ -175,6 +201,14 @@ function savedOver(save: ProviderKeySaveParams, made: MadeNow): FetchedChange<Ap
 
 function removedOver(removal: ProviderKeyRemoveParams): FetchedChange<AppProviderKeyList> {
   return (rows) => {
+    if (removal.scope === PROVIDER_KEY_SCOPE.WORKSPACE) {
+      const workspaceKeys = rows.workspaceKeys ?? [];
+      const mine = workspaceKeys.filter((each) => each.provider === removal.provider);
+      const gone = mine[targetOf(mine, removal.subscriptionId)];
+
+      return { ...rows, workspaceKeys: workspaceKeys.filter((each) => each !== gone) };
+    }
+
     if (removal.kind === undefined || removal.kind === PROVIDER_KEY_KIND.API_KEY) {
       const mine = rows.keys.filter((each) => each.provider === removal.provider);
       const gone = mine[targetOf(mine, removal.subscriptionId)];

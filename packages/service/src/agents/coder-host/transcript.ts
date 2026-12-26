@@ -74,6 +74,7 @@ import { SENDER_NAME } from "@repo/features/transcript-window";
 import { turnRecordOf } from "@repo/features/turn-record";
 import type { ToolSet } from "ai";
 import { Clock, Duration, Effect, Option, Semaphore } from "effect";
+import { apiKeyLookupOf } from "../../accounts/own-api-key.js";
 import {
   isSettledToolPartState,
   isStoredToolPart,
@@ -155,7 +156,10 @@ type TranscriptEffect<A, R = never> = Effect.Effect<A, StoreFailure, DatabaseSer
 
 type NewestTurn = LatestTurn | undefined;
 
-type OwnAgent = Pick<Agent, "id" | "organizationId" | "machine" | "deviceId" | "sandboxProvider">;
+type OwnAgent = Pick<
+  Agent,
+  "id" | "organizationId" | "machine" | "deviceId" | "sandboxProvider" | "kind" | "credentialSource"
+>;
 
 export type ReadGate = <A, E, R>(read: Effect.Effect<A, E, R>) => Effect.Effect<A, E, R>;
 
@@ -470,7 +474,12 @@ const switchReachOf = (target: ConversationTarget, own: OwnAgent | undefined) =>
       return { paidProviders: [], macProviders: mac?.providers ?? [] };
     }
 
-    const missing = yield* unconnectedProviders(target.userId, own.organizationId);
+    const missing = yield* unconnectedProviders(
+      target.userId,
+      own.organizationId,
+      undefined,
+      apiKeyLookupOf(own),
+    );
 
     return { paidProviders: Object.values(MODEL_PROVIDER).filter((each) => !missing.has(each)) };
   }).pipe(

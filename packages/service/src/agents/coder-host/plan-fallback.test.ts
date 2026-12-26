@@ -12,10 +12,11 @@ import {
 } from "@repo/database/models/agent-store";
 import { deviceAgentLinesWaiting } from "@repo/database/models/device-agent-store";
 import { beatDevice, registerDevice } from "@repo/database/models/device-store";
-import { sealProviderKey } from "@repo/database/models/provider-key-seal";
+import { sealProviderKey, sealWorkspaceProviderKey } from "@repo/database/models/provider-key-seal";
 import {
   listProviderKeyRows,
   saveProviderKey,
+  saveWorkspaceProviderKey,
   setPlanStatus,
   setPlanUsage,
   setSubscriptionStopAt,
@@ -30,6 +31,8 @@ import {
   getTestDB,
   openWorkspace,
   startTask,
+  WORKSPACE_ROLE,
+  workspaceDb,
 } from "@repo/database/testing";
 import { HOSTED_API_ERROR } from "@repo/features";
 import { AGENT_MACHINE, AGENT_PAYER, type AgentPayer } from "@repo/features/agent-wire";
@@ -66,7 +69,12 @@ import { expect } from "vitest";
 import { sealCodexDeviceCredentials } from "../../accounts/chatgpt-credentials.js";
 import { spentResetCredit } from "../../accounts/chatgpt-reset-credits.js";
 import { sealGeminiPlan } from "../../accounts/gemini-plan-credential.js";
-import { agentApiKeyOf, KEY_REACH } from "../../accounts/own-api-key.js";
+import {
+  API_KEY_LOOKUP,
+  type ApiKeyLookup,
+  agentApiKeyOf,
+  KEY_REACH,
+} from "../../accounts/own-api-key.js";
 import { USER_ROLE } from "../../admin/admin-access.js";
 import { TURN_FAILURE } from "../../core.js";
 import { dueCheckListener } from "../../due-checks/due-checks.js";
@@ -1336,9 +1344,13 @@ it.layer(SUITE)("a limit on an Anthropic account with a gateway key", (it) => {
           });
 
         const roomAfter = (limited: string) =>
-          roomAfterLimit(userId, workspaceId, MODEL_PROVIDER.ANTHROPIC, limited).pipe(
-            Effect.provideService(HostedEnvironment, RIG_ENVIRONMENT),
-          );
+          roomAfterLimit(
+            userId,
+            workspaceId,
+            MODEL_PROVIDER.ANTHROPIC,
+            limited,
+            API_KEY_LOOKUP.ACCOUNT_THEN_WORKSPACE,
+          ).pipe(Effect.provideService(HostedEnvironment, RIG_ENVIRONMENT));
 
         yield* savedGateway("http://192.168.1.20:8317");
         const offPlan = yield* roomAfter(plan);
@@ -1624,6 +1636,7 @@ it.layer(SUITE)("an admin's agent on a Preview", (it) => {
               environment,
               KEY_REACH.CLOUD,
               undefined,
+              API_KEY_LOOKUP.ACCOUNT_THEN_WORKSPACE,
             );
 
             return {
@@ -1764,6 +1777,7 @@ const paidOnDeployment = (
       environment,
       KEY_REACH.CLOUD,
       undefined,
+      API_KEY_LOOKUP.ACCOUNT_THEN_WORKSPACE,
     );
 
     return {
@@ -1859,6 +1873,52 @@ it.layer(SUITE)("a cloud agent's payer on Anthropic, OpenAI, and Gemini", (it) =
             });
           }
         }
+      }),
+  );
+
+  it.effect(
+    "is the workspace's API key where the personal key it saved no longer opens, for a coding agent and never for a Manager on its owner's keys",
+    () =>
+      Effect.gen(function* () {
+        const userId = `user-${randomUUID()}`;
+        yield* Effect.flatMap(Database, (db) =>
+          db.insert(user).values({ id: userId, name: "Test User", email: `${userId}@app.test` }),
+        );
+        const workspaceId = yield* openWorkspace(userId);
+        const provider = PROVIDER_KEY_PROVIDER.ANTHROPIC;
+        const kind = PROVIDER_KEY_KIND.API_KEY;
+        const key = Redacted.make("sk-ant-fixture-key-0001");
+        const placed = { provider, hint: "…0001", fastAccess: null, now: new Date(0) };
+
+        const personal = yield* saveProviderKey({
+          ...placed,
+          userId,
+          workspaceId,
+          kind,
+          sealed: sealProviderKey(rigKeyRing(), { userId: "user-gone", provider, kind }, key),
+        });
+
+        const admin = yield* workspaceDb(userId, workspaceId, WORKSPACE_ROLE.ADMIN);
+
+        const shared = yield* saveWorkspaceProviderKey(admin, {
+          ...placed,
+          sealed: sealWorkspaceProviderKey(
+            rigKeyRing(),
+            { organizationId: workspaceId, provider },
+            key,
+          ),
+        });
+
+        const payerWith = (lookup: ApiKeyLookup) =>
+          nextTurnPayerOf(userId, workspaceId, provider, KEY_REACH.CLOUD, lookup).pipe(
+            Effect.provideService(HostedEnvironment, RIG_ENVIRONMENT),
+            Effect.provide(recordingHttpClient(() => jsonResponse({})).layer),
+          );
+
+        expect((yield* payerWith(API_KEY_LOOKUP.ACCOUNT_THEN_WORKSPACE)).subscriptionId).toBe(
+          shared,
+        );
+        expect((yield* payerWith(API_KEY_LOOKUP.ACCOUNT_ONLY)).subscriptionId).toBe(personal);
       }),
   );
 });

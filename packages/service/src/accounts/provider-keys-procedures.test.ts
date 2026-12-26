@@ -10,7 +10,7 @@ import {
 import { setPlanUsage } from "@repo/database/models/provider-key-store";
 import { accountProviderKey } from "@repo/database/schemas/account-provider-key";
 import { member, organization, user } from "@repo/database/schemas/auth";
-import { getTestDB, openWorkspace } from "@repo/database/testing";
+import { getTestDB, joinWorkspace, openWorkspace, WORKSPACE_ROLE } from "@repo/database/testing";
 import {
   CHATGPT_DEVICE_LOGIN,
   type ChatGptDevicePollAnswer,
@@ -20,7 +20,9 @@ import {
   FAST_ACCESS,
   PROVIDER_KEY_KIND,
   PROVIDER_KEY_PROVIDER,
+  PROVIDER_KEY_QUERY,
   PROVIDER_KEY_REJECTION,
+  PROVIDER_KEY_SCOPE,
   PROVIDER_KEY_STATUS,
   type ProviderKeyProvider,
   type ProviderKeysAnswer,
@@ -162,8 +164,10 @@ const openAccounts = (
 
     for (const id of [owner, other]) {
       yield* db.insert(user).values({ id, name: "Test User", email: `${id}@app.test` });
-      yield* openWorkspace(id);
     }
+
+    const ownerWorkspace = yield* openWorkspace(owner);
+    yield* openWorkspace(other);
 
     const bearers = new Map([
       [`Bearer ${owner}`, owner],
@@ -196,7 +200,7 @@ const openAccounts = (
     const ask = (request: Request, ring = options.ring) =>
       answer(procedures, request, { ring, provider: provider.layer, logged });
 
-    return { owner, other, ask, checks: provider.requests, logged };
+    return { owner, other, ownerWorkspace, bearers, ask, checks: provider.requests, logged };
   });
 
 const answer = (
@@ -1989,6 +1993,123 @@ it.layer(getTestDB())("the provider keys route", (it) => {
           expect(row.provider).toBe(PROVIDER_KEY_PROVIDER.ANTHROPIC);
           expect(row.kind).toBe(PROVIDER_KEY_KIND.API_KEY);
         }
+      }),
+  );
+
+  it.effect(
+    "workspace API keys are managed by workspace owners and admins alone, read-only for members without secrets, and isolated from non-members",
+    () =>
+      Effect.gen(function* () {
+        const db = yield* Database;
+
+        const { owner, other, ownerWorkspace, bearers, ask, logged } = yield* openAccounts({
+          ring: KEK.ONE,
+        });
+
+        const teammate = `user-${randomUUID()}`;
+        yield* db
+          .insert(user)
+          .values({ id: teammate, name: "Member", email: `${teammate}@app.test` });
+        yield* joinWorkspace(ownerWorkspace, teammate, WORKSPACE_ROLE.MEMBER);
+        bearers.set(`Bearer ${teammate}`, teammate);
+
+        const wsQuery = `${PROVIDER_KEY_QUERY.WORKSPACE_ID}=${encodeURIComponent(ownerWorkspace)}`;
+
+        const memberSave = yield* ask(
+          request(teammate, {
+            method: "PUT",
+            body: {
+              workspaceId: ownerWorkspace,
+              provider: PROVIDER_KEY_PROVIDER.ANTHROPIC,
+              key: KEY.ANTHROPIC,
+              scope: PROVIDER_KEY_SCOPE.WORKSPACE,
+            },
+          }),
+        );
+
+        assert.equal(memberSave.status, HOSTED_HTTP_STATUS.FORBIDDEN);
+
+        const outsiderSave = yield* ask(
+          request(other, {
+            method: "PUT",
+            body: {
+              workspaceId: ownerWorkspace,
+              provider: PROVIDER_KEY_PROVIDER.ANTHROPIC,
+              key: KEY.ANTHROPIC,
+              scope: PROVIDER_KEY_SCOPE.WORKSPACE,
+            },
+          }),
+        );
+
+        assert.equal(outsiderSave.status, HOSTED_HTTP_STATUS.BAD_REQUEST);
+
+        const saved = yield* ask(
+          request(owner, {
+            method: "PUT",
+            body: {
+              workspaceId: ownerWorkspace,
+              provider: PROVIDER_KEY_PROVIDER.ANTHROPIC,
+              key: KEY.ANTHROPIC,
+              baseUrl: "https://gateway.team.test/v1",
+              scope: PROVIDER_KEY_SCOPE.WORKSPACE,
+            },
+          }),
+        );
+
+        assert.equal(saved.status, HTTP_STATUS.OK);
+        const savedBody = keysOf(saved);
+        assert.equal(savedBody.keys.length, 0);
+        assert.equal(savedBody.workspaceKeys?.length, 1);
+        assert.equal(savedBody.workspaceKeys?.[0]?.provider, PROVIDER_KEY_PROVIDER.ANTHROPIC);
+        assert.equal(savedBody.workspaceKeys?.[0]?.baseUrl, "https://gateway.team.test/v1");
+        assert.ok(!saved.text.includes(KEY.ANTHROPIC));
+
+        const memberRead = yield* ask(request(teammate, { query: wsQuery }));
+        assert.equal(memberRead.status, HTTP_STATUS.OK);
+        assert.equal(keysOf(memberRead).workspaceKeys?.length, 1);
+        assert.ok(!memberRead.text.includes(KEY.ANTHROPIC));
+
+        const outsiderRead = yield* ask(request(other, { query: wsQuery }));
+        assert.equal(outsiderRead.status, HOSTED_HTTP_STATUS.BAD_REQUEST);
+
+        const renamed = keysOf(
+          yield* ask(
+            request(teammate, {
+              method: "PUT",
+              path: "/api/account/provider-keys/label",
+              body: {
+                workspaceId: ownerWorkspace,
+                provider: PROVIDER_KEY_PROVIDER.ANTHROPIC,
+                kind: PROVIDER_KEY_KIND.API_KEY,
+                subscriptionId: savedBody.workspaceKeys?.[0]?.id ?? "",
+                label: "Mine now",
+              },
+            }),
+          ),
+        );
+
+        assert.equal(renamed.workspaceKeys?.length, 1);
+        assert.equal(renamed.workspaceKeys?.[0]?.label, undefined);
+
+        const memberDelete = yield* ask(
+          request(teammate, {
+            method: "DELETE",
+            query: `${wsQuery}&${PROVIDER_KEY_QUERY.PROVIDER}=${PROVIDER_KEY_PROVIDER.ANTHROPIC}&${PROVIDER_KEY_QUERY.SCOPE}=${PROVIDER_KEY_SCOPE.WORKSPACE}`,
+          }),
+        );
+
+        assert.equal(memberDelete.status, HOSTED_HTTP_STATUS.FORBIDDEN);
+
+        const ownerDelete = yield* ask(
+          request(owner, {
+            method: "DELETE",
+            query: `${wsQuery}&${PROVIDER_KEY_QUERY.PROVIDER}=${PROVIDER_KEY_PROVIDER.ANTHROPIC}&${PROVIDER_KEY_QUERY.SCOPE}=${PROVIDER_KEY_SCOPE.WORKSPACE}`,
+          }),
+        );
+
+        assert.equal(ownerDelete.status, HTTP_STATUS.OK);
+        assert.equal(keysOf(ownerDelete).workspaceKeys, undefined);
+        assert.ok(logged.every((line) => !line.includes(KEY.ANTHROPIC)));
       }),
   );
 });

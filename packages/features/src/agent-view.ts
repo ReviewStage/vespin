@@ -15,6 +15,7 @@ import {
   agentCallIdSchema,
   agentChatHoldSchema,
   agentChatSendRequestSchema,
+  agentCredentialSourceRequestSchema,
   agentFaceRequestSchema,
   agentInstructionsRequestSchema,
   agentMessageRequestSchema,
@@ -88,6 +89,7 @@ import {
   providerKeyKindSchema,
   providerKeyResetCreditRequestSchema,
   providerKeySaveInWorkspaceSchema,
+  providerKeyScopeSchema,
   providerKeysCopyRequestSchema,
   subscriptionIdSchema,
   subscriptionLabelRequestSchema,
@@ -423,7 +425,7 @@ export const thisMacHostSetParamsSchema = EffectSchema.Struct({
   deleteFolders: EffectSchema.optionalKey(EffectSchema.Boolean),
 });
 
-export const providerKeysAnswerViewSchema = answerView(accountContract.providerKeys);
+export const providerKeysAnswerViewSchema = answerView(accountContract.saveProviderKey);
 
 export type ProviderKeysAnswerView = typeof providerKeysAnswerViewSchema.Type;
 
@@ -497,6 +499,7 @@ export type ProviderKeysCopyParams = typeof providerKeysCopyParamsSchema.Type;
 export const providerKeyRemoveParamsSchema = EffectSchema.Struct({
   provider: EffectSchema.Literals(Object.values(PROVIDER_KEY_PROVIDER)),
   kind: EffectSchema.optionalKey(providerKeyKindSchema),
+  scope: EffectSchema.optionalKey(providerKeyScopeSchema),
   subscriptionId: EffectSchema.optionalKey(subscriptionIdSchema),
   workspaceId: workspaceIdSchema,
 });
@@ -1065,12 +1068,14 @@ export const agentFaceParamsSchema = EffectSchema.Struct({
 
 export type AgentFaceParams = typeof agentFaceParamsSchema.Type;
 
-export const agentInstructionsParamsSchema = EffectSchema.Struct({
-  agentId: EffectSchema.NonEmptyString,
-  ...agentInstructionsRequestSchema.fields,
-});
+const managerNamed = { agentId: EffectSchema.NonEmptyString };
 
-export type AgentInstructionsParams = typeof agentInstructionsParamsSchema.Type;
+export const managerChangeParamsSchema = EffectSchema.Union([
+  EffectSchema.Struct({ ...managerNamed, ...agentInstructionsRequestSchema.fields }),
+  EffectSchema.Struct({ ...managerNamed, ...agentCredentialSourceRequestSchema.fields }),
+]);
+
+export type ManagerChangeParams = typeof managerChangeParamsSchema.Type;
 
 export const agentApprovalAnswerParamsSchema = EffectSchema.Struct({
   agentId: EffectSchema.NonEmptyString,

@@ -17,6 +17,7 @@ import {
   type AgentPullRequest,
   type AgentSource,
   type AgentSubagentTitle,
+  agentCredentialSourceSchema,
   agentPayerSchema,
   agentPullRequestSchema,
   agentSourceSchema,
@@ -303,6 +304,7 @@ const AGENT_COLUMNS = {
   disabledServers: agentTable.disabledServers,
   author: agentTable.author,
   githubAccess: agentTable.githubAccess,
+  credentialSource: agentTable.credentialSource,
   kind: agentTable.kind,
   face: agentTable.face,
   managerRole: agentTable.managerRole,
@@ -800,6 +802,25 @@ const updateManagerInstructionsRow = findRowOption({
       db
         .update(agentTable)
         .set({ instructions, managerTemplate: null })
+        .where(and(reachableAgent(userId, agentId), eq(agentTable.kind, AGENT_KIND.MANAGER)))
+        .returning({ ...AGENT_COLUMNS, txid: CURRENT_TXID }),
+    ),
+});
+
+const ManagerCredentialSourceSchema = Schema.Struct({
+  userId: Schema.String,
+  agentId: Schema.String,
+  credentialSource: agentCredentialSourceSchema,
+});
+
+const updateManagerCredentialSourceRow = findRowOption({
+  Request: ManagerCredentialSourceSchema,
+  decode: AGENT_ROW_DECODERS,
+  execute: ({ userId, agentId, credentialSource }) =>
+    Database.use((db) =>
+      db
+        .update(agentTable)
+        .set({ credentialSource })
         .where(and(reachableAgent(userId, agentId), eq(agentTable.kind, AGENT_KIND.MANAGER)))
         .returning({ ...AGENT_COLUMNS, txid: CURRENT_TXID }),
     ),
@@ -3290,6 +3311,15 @@ export function updateManagerInstructionsCommitted(
 ): AgentStoreEffect<Option.Option<AgentCommitted>> {
   return Effect.map(
     updateManagerInstructionsRow({ userId, agentId, instructions }),
+    Option.map(({ txid, ...agent }) => ({ agent, txid })),
+  );
+}
+
+export function updateManagerCredentialSourceCommitted(
+  write: typeof ManagerCredentialSourceSchema.Type,
+): AgentStoreEffect<Option.Option<AgentCommitted>> {
+  return Effect.map(
+    updateManagerCredentialSourceRow(write),
     Option.map(({ txid, ...agent }) => ({ agent, txid })),
   );
 }

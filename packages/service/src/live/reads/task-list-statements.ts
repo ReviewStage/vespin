@@ -337,6 +337,7 @@ export function agentsStatement(
         waitsOnDevice: sql<boolean | null>`${latest.waitsOnDevice}`,
         sandboxOpen: sql<boolean>`${conversations.runtimeSessionId} is not null`,
         permissionMode: agentTable.permissionMode,
+        credentialSource: agentTable.credentialSource,
         pendingApprovals: PENDING_APPROVALS_OF_AGENT,
         sandboxState: SANDBOX_STATE_OF_AGENT,
         bootPhase: sql<WireBootPhase | null>`case when ${agentBootTable.phase} = ${BOOT_PHASE.BUILDING} then ${BOOT_PHASE.STARTING} else ${agentBootTable.phase} end`,

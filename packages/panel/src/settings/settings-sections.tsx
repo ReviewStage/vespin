@@ -142,6 +142,7 @@ export const SECTION = {
   MANAGERS: "managers",
   AGENT_PREFERENCES: "agent-preferences",
   PROVIDERS: "providers",
+  WORKSPACE_API_KEYS: "workspace-api-keys",
   VOICE: "voice",
   PERMISSIONS: "permissions",
   NOTIFICATIONS: "notifications",
@@ -337,6 +338,14 @@ const SETTINGS_SECTIONS = {
     words:
       "providers harness harnesses claude codex gemini cursor api key keys plan subscription sign in",
     drawn: () => true,
+  },
+  [SECTION.WORKSPACE_API_KEYS]: {
+    found: SECTION_FOUND.HEAD,
+    page: SETTINGS_VIEW.AGENTS,
+    head: "Workspace API keys",
+    words:
+      "workspace api key keys shared team provider providers anthropic openai cursor google gateway base url",
+    drawn: workspaceShown,
   },
   [SECTION.VOICE]: {
     found: SECTION_FOUND.ROWS,

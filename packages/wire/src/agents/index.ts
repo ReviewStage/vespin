@@ -58,7 +58,12 @@ export {
   agentRunsOnRequestSchema,
 } from "./agent-machine.js";
 
-export { AGENT_PAYER } from "./agent-payer.js";
+export {
+  AGENT_CREDENTIAL_SOURCE,
+  AGENT_PAYER,
+  type AgentCredentialSource,
+  agentCredentialSourceSchema,
+} from "./agent-payer.js";
 
 export {
   type AgentSandbox,
