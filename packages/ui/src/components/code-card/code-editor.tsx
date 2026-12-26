@@ -5,7 +5,7 @@ import { cssCustomProperties } from "../../css.js";
 import { lineRuns } from "./code-card.js";
 
 const WELL =
-  "ui-code-editor grid min-w-0 rounded-control border border-border-strong bg-field transition-[border-color,background-color] duration-(--ui-duration-hover) ease-plain focus-within:bg-field-focus data-[changed=true]:border-accent-fill has-aria-invalid:border-destructive has-disabled:opacity-disabled";
+  "ui-code-editor grid min-w-0 rounded-control border border-border-strong bg-field transition-[border-color,background-color] duration-(--ui-duration-hover) ease-plain focus-within:bg-field-focus data-[changed=true]:border-accent-fill";
 
 const LAYER_BASE =
   "col-start-1 row-start-1 m-0 box-border min-w-0 border-0 pr-control-inset py-ui-6 font-mono text-body leading-reading whitespace-pre-wrap [overflow-wrap:anywhere] [tab-size:2]";
@@ -19,7 +19,7 @@ const LAYER_START = {
 const SHOWN = "ui-code-editor-lines pointer-events-none text-code [&_span]:text-code-run";
 
 const TYPED =
-  "ui-code-editor-input block h-full w-full resize-none overflow-hidden bg-transparent text-transparent caret-foreground outline-none placeholder:text-muted-foreground disabled:cursor-default";
+  "ui-code-editor-input block h-full w-full resize-none overflow-hidden bg-transparent text-transparent caret-foreground outline-none placeholder:text-muted-foreground";
 
 const NUMBERED_LINE = "ui-code-editor-line relative block";
 
@@ -73,34 +73,26 @@ export function CodeEditor({
   value,
   onChange,
   lines,
-  id,
   label,
-  describedBy,
-  invalid,
   placeholder,
   rows = 1,
   lineNumbers = false,
   changed = false,
   onSave,
   onEscape,
-  disabled,
   readOnly,
   autoFocus,
 }: {
   value: string;
   onChange: (value: string) => void;
   lines?: CodeLines | undefined;
-  id?: string | undefined;
   label: string;
-  describedBy?: string | undefined;
-  invalid?: boolean | undefined;
   placeholder?: string | undefined;
   rows?: number;
   lineNumbers?: boolean;
   changed?: boolean;
   onSave?: (() => void) | undefined;
   onEscape?: (() => void) | undefined;
-  disabled?: boolean | undefined;
   readOnly?: boolean | undefined;
   autoFocus?: boolean | undefined;
 }): React.JSX.Element {
@@ -140,13 +132,9 @@ export function CodeEditor({
       <textarea
         ref={field}
         className={`${LAYER_BASE} ${start} ${TYPED}`}
-        id={id}
         rows={rows}
         aria-label={label}
-        aria-describedby={describedBy}
-        aria-invalid={invalid === true ? true : undefined}
         placeholder={placeholder}
-        disabled={disabled}
         readOnly={readOnly}
         spellCheck={false}
         autoCapitalize="off"

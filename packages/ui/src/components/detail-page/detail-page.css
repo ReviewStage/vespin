@@ -1,13 +1,11 @@
 @layer components {
   .ui-detail-page {
     --ui-detail-page-width: var(--ui-page-measure);
-    --ui-detail-page-secondary-width: 240px;
     --ui-detail-page-inset: var(--ui-page-inset);
   }
 
   [data-ui-profile="web"] .ui-detail-page {
     --ui-detail-page-width: var(--ui-wide-measure);
-    --ui-detail-page-secondary-width: 320px;
   }
 
   .ui-detail-page > * {
@@ -37,37 +35,15 @@
     }
   }
 
-  .ui-detail-page[data-frame="page"] .ui-detail-page-secondary > .ui-detail-page-content {
-    padding-top: var(--ui-detail-page-inset);
-  }
-
   .ui-detail-page-body {
     display: grid;
     grid-template-columns: minmax(0, 1fr);
   }
 
-  .ui-detail-page-body:has(> .ui-detail-page-secondary) {
-    grid-template-columns:
-      minmax(0, 1fr)
-      calc(var(--ui-detail-page-secondary-width) + var(--ui-detail-page-side));
-  }
-
-  .ui-detail-page-main,
-  .ui-detail-page-secondary {
+  .ui-detail-page-main {
     overflow-x: hidden;
     overflow-y: auto;
-  }
-
-  .ui-detail-page-main {
     padding-inline: var(--ui-detail-page-side);
-  }
-
-  .ui-detail-page-main:has(+ .ui-detail-page-secondary) {
-    padding-inline-end: var(--ui-space-32);
-  }
-
-  .ui-detail-page-secondary {
-    padding-inline-end: var(--ui-detail-page-side);
   }
 
   .ui-detail-page-content > .ui-list[data-variant="plain"][data-density="regular"],
@@ -101,21 +77,8 @@
     overflow-x: auto;
   }
 
-  .ui-detail-page-new-above {
-    position: absolute;
-    z-index: 1;
-    inset-inline: 0;
-    top: 0;
-    height: 0;
-  }
-
   @container (width < 720px) {
-    .ui-detail-page-new-above {
-      position: sticky;
-    }
-
-    .ui-detail-page-body,
-    .ui-detail-page-body:has(> .ui-detail-page-secondary) {
+    .ui-detail-page-body {
       display: block;
       overflow-x: hidden;
       overflow-y: auto;
@@ -123,11 +86,8 @@
       scrollbar-gutter: stable;
     }
 
-    .ui-detail-page-main,
-    .ui-detail-page-main:has(+ .ui-detail-page-secondary),
-    .ui-detail-page-secondary {
+    .ui-detail-page-main {
       overflow: visible;
-      padding-inline: var(--ui-detail-page-side);
     }
 
     .ui-detail-page-body:has(
@@ -139,10 +99,6 @@
 
     .ui-detail-page-main:has(> .ui-detail-page-content > .ui-empty-state:only-child) {
       flex: 1 0 auto;
-    }
-
-    .ui-detail-page[data-frame] .ui-detail-page-secondary > .ui-detail-page-content {
-      padding-top: 0;
     }
   }
 }

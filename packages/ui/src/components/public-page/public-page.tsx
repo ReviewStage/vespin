@@ -4,13 +4,6 @@ import { SiteFrame, SiteRule } from "../landing/site-frame.js";
 import { TEXT_VARIANT } from "../text/text.js";
 import { TextLink } from "../text-link/text-link.js";
 
-export const PUBLIC_TITLE = {
-  PAGE: "page",
-  HERO: "hero",
-} as const;
-
-export type PublicTitle = (typeof PUBLIC_TITLE)[keyof typeof PUBLIC_TITLE];
-
 export const PUBLIC_PAGE_WIDTH = {
   COLUMN: "column",
   WIDE: "wide",
@@ -36,11 +29,6 @@ const WIDTH_CLASS = {
 } as const satisfies Record<PublicPageWidth, string>;
 
 const COLUMN_CLASS = "ui-public-page-column box-border w-full mx-auto px-page-inset";
-
-const TITLE_CLASS = {
-  [PUBLIC_TITLE.PAGE]: "",
-  [PUBLIC_TITLE.HERO]: "leading-public-page-hero font-public-page-hero tracking-public-page-hero",
-} as const satisfies Record<PublicTitle, string>;
 
 const SECTIONS_GAP_CLASS = {
   [PUBLIC_SECTIONS.SPACED]: "mt-ui-32",
@@ -78,7 +66,6 @@ export function PublicPage({
   footer,
   back,
   title,
-  titleStyle = PUBLIC_TITLE.PAGE,
   width = PUBLIC_PAGE_WIDTH.COLUMN,
   sections = PUBLIC_SECTIONS.SPACED,
   lead,
@@ -89,7 +76,6 @@ export function PublicPage({
   footer?: ReactNode;
   back?: PublicBack | undefined;
   title?: ReactNode;
-  titleStyle?: PublicTitle;
   width?: PublicPageWidth;
   sections?: PublicSections;
   lead?: ReactNode;
@@ -115,12 +101,7 @@ export function PublicPage({
                 </div>
               ) : null}
               {said(title) ? (
-                <h1
-                  className={`ui-public-page-title m-0 text-pretty ${TITLE_CLASS[titleStyle]}`}
-                  data-style={titleStyle}
-                >
-                  {title}
-                </h1>
+                <h1 className="ui-public-page-title m-0 text-pretty">{title}</h1>
               ) : null}
               {said(lead) ? (
                 <p

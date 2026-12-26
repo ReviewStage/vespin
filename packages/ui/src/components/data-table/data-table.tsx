@@ -39,7 +39,6 @@ import { SORT_DIRECTION } from "../../sort-direction.js";
 import { CARD_PADDING, Card } from "../card/card.js";
 import { Inline, JUSTIFY } from "../layout/layout.js";
 import { usePageScroll } from "../page-frame/page-scroll.js";
-import { type ListRowMenu, useRowMenu } from "../row-menu/row-menu.js";
 import { SKELETON_KIND, Skeleton } from "../skeleton/skeleton.js";
 import { TEXT_ELEMENT, TEXT_TONE, TEXT_VARIANT, Text } from "../text/text.js";
 import { sizeWhileShown } from "../virtual-rows/virtual-rows.js";
@@ -90,10 +89,6 @@ export type DataTableColumns<Row extends RowData> = TableOptions<DataTableFeatur
 
 const CELL_KIND =
   "data-[kind=numeric]:text-end data-[kind=numeric]:tabular-nums data-[kind=mark]:w-0 data-[kind=mark]:pe-0 data-[kind=prose]:w-full data-[kind=prose]:min-w-data-table-prose data-[kind=prose]:whitespace-normal data-[kind=prose]:wrap-break-word";
-
-const MENU_CELL = "w-0 ps-0 pe-ui-8";
-
-const MENU_HEADING = "Actions";
 
 const TABLE_MIN_WIDTH =
   "data-[min-width=narrow]:min-w-data-table-narrow data-[min-width=medium]:min-w-data-table-medium data-[min-width=wide]:min-w-data-table-wide";
@@ -182,13 +177,11 @@ function DataTableFrame<Row extends RowData>({
   label,
   minWidth,
   rowCount,
-  menus,
   children,
 }: {
   table: ReactTable<DataTableFeatures, Row>;
   label: string;
   minWidth: DataTableMinWidth;
-  menus: boolean;
   rowCount?: number | undefined;
   children: ReactNode;
 }): React.JSX.Element {
@@ -209,11 +202,6 @@ function DataTableFrame<Row extends RowData>({
               {group.headers.map((header) => (
                 <DataTableHeading key={header.id} header={header} />
               ))}
-              {menus ? (
-                <TableHead className={MENU_CELL}>
-                  <span className="ui-visually-hidden">{MENU_HEADING}</span>
-                </TableHead>
-              ) : null}
             </TableRow>
           ))}
         </TableHeader>
@@ -248,8 +236,6 @@ export function DataTable<Row extends RowData>({
   leadingSorting = NO_SORTING,
   onSortingChange,
   onRowPress,
-  rowPressable,
-  rowMenu,
 }: {
   label: string;
   columns: DataTableColumns<Row>;
@@ -261,8 +247,6 @@ export function DataTable<Row extends RowData>({
   leadingSorting?: SortingState | undefined;
   onSortingChange?: ((sorting: SortingState) => void) | undefined;
   onRowPress?: ((row: Row) => void) | undefined;
-  rowPressable?: ((row: Row) => boolean) | undefined;
-  rowMenu?: ((row: Row) => ListRowMenu | undefined) | undefined;
 }): React.JSX.Element {
   const [chosen, setChosen] = useState<SortingState>(initialSorting);
   const sorting = useMemo(() => [...leadingSorting, ...chosen], [leadingSorting, chosen]);
@@ -300,15 +284,8 @@ export function DataTable<Row extends RowData>({
       label={label}
       minWidth={minWidth}
       rowCount={HEADER_ROWS + drawn.length}
-      menus={rowMenu !== undefined}
     >
-      <DataTableBody
-        table={table}
-        rows={drawn}
-        onRowPress={onRowPress}
-        rowPressable={rowPressable}
-        rowMenu={rowMenu}
-      />
+      <DataTableBody table={table} rows={drawn} onRowPress={onRowPress} />
     </DataTableFrame>
   );
 }
@@ -327,14 +304,10 @@ function DataTableBody<Row extends RowData>({
   table,
   rows,
   onRowPress,
-  rowPressable,
-  rowMenu,
 }: {
   table: ReactTable<DataTableFeatures, Row>;
   rows: readonly TableRowModel<DataTableFeatures, Row>[];
   onRowPress: ((row: Row) => void) | undefined;
-  rowPressable: ((row: Row) => boolean) | undefined;
-  rowMenu: ((row: Row) => ListRowMenu | undefined) | undefined;
 }): React.JSX.Element {
   const { scroller, shiftedBy } = usePageScroll();
   const body = useRef<HTMLTableSectionElement>(null);
@@ -384,7 +357,7 @@ function DataTableBody<Row extends RowData>({
   const items = virtualizer.getVirtualItems();
   const first = items[0];
   const last = items.at(-1);
-  const columns = table.getAllLeafColumns().length + (rowMenu === undefined ? 0 : 1);
+  const columns = table.getAllLeafColumns().length;
   const above = first === undefined ? 0 : first.start - margin;
   const below = last === undefined ? 0 : virtualizer.getTotalSize() - (last.end - margin);
 
@@ -395,7 +368,6 @@ function DataTableBody<Row extends RowData>({
         const row = rows[item.index];
 
         if (row === undefined) return null;
-        const press = onRowPress && (rowPressable?.(row.original) ?? true) ? onRowPress : undefined;
 
         return (
           <DataTableRow
@@ -404,8 +376,7 @@ function DataTableBody<Row extends RowData>({
             row={row}
             index={item.index}
             measure={virtualizer.measureElement}
-            press={press}
-            menu={rowMenu === undefined ? undefined : { of: rowMenu(row.original) }}
+            press={onRowPress}
           />
         );
       })}
@@ -420,17 +391,13 @@ function DataTableRow<Row extends RowData>({
   index,
   measure,
   press,
-  menu,
 }: {
   table: ReactTable<DataTableFeatures, Row>;
   row: TableRowModel<DataTableFeatures, Row>;
   index: number;
   measure: Ref<HTMLTableRowElement>;
   press: ((row: Row) => void) | undefined;
-  menu: { readonly of: ListRowMenu | undefined } | undefined;
 }): React.JSX.Element {
-  const doors = useRowMenu(menu?.of);
-
   return (
     <TableRow
       ref={measure}
@@ -438,7 +405,6 @@ function DataTableRow<Row extends RowData>({
       aria-rowindex={HEADER_ROWS + index + 1}
       className={press ? `${ROW} ${PRESSABLE_ROW}` : ROW}
       data-pressable={press ? "true" : undefined}
-      {...(menu === undefined ? undefined : doors.props)}
       onClick={
         press
           ? (event) => {
@@ -453,12 +419,6 @@ function DataTableRow<Row extends RowData>({
           <table.FlexRender cell={cell} />
         </DataTableCell>
       ))}
-      {menu === undefined ? null : (
-        <TableCell className={MENU_CELL}>
-          {doors.button()}
-          {doors.popup}
-        </TableCell>
-      )}
     </TableRow>
   );
 }
@@ -484,19 +444,17 @@ export function DataTableSkeleton<Row extends RowData>({
   rows,
   minWidth,
   cells = {},
-  menus = false,
 }: {
   label: string;
   columns: DataTableColumns<Row>;
   rows: number;
   minWidth: DataTableMinWidth;
   cells?: Readonly<Record<string, ReactNode>>;
-  menus?: boolean;
 }): React.JSX.Element {
   const table = useAppTable({ columns, data: NO_ROWS, enableSorting: false });
 
   return (
-    <DataTableFrame table={table} label={label} minWidth={minWidth} menus={menus}>
+    <DataTableFrame table={table} label={label} minWidth={minWidth}>
       <TableBody>
         {Array.from({ length: rows }, (_, row) => (
           <TableRow key={row} className={ROW}>
@@ -505,7 +463,6 @@ export function DataTableSkeleton<Row extends RowData>({
                 {cells[column.id] ?? <DataTableCellSkeleton kind={columnKind(column)} />}
               </DataTableCell>
             ))}
-            {menus ? <TableCell className={MENU_CELL} /> : null}
           </TableRow>
         ))}
       </TableBody>

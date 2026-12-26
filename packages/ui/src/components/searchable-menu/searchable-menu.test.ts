@@ -7,7 +7,6 @@ import { act, createElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, test, vi } from "vitest";
 import { POPOVER_ALIGN, POPOVER_BOUNDS, type PopoverBounds } from "../../index.js";
-import { recordedFailure } from "../../testing/reported-failure.js";
 import { ErrorState } from "../error-state/error-state.js";
 import {
   type FootRow,
@@ -277,7 +276,11 @@ test("a read that failed says so in the list's place with Try again, and never t
       onRetry: () => {
         retried.push("retry");
       },
-      failure: recordedFailure().failure,
+      failure: {
+        shown: () => "time: 2026-10-29T18:20:03.198Z",
+        hidden: () => undefined,
+        copy: () => Promise.resolve(),
+      },
       children: readFailedWords("your repositories"),
     }),
   });

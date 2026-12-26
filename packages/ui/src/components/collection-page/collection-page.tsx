@@ -1,16 +1,10 @@
 import { Predicate } from "effect";
-import { type ReactNode, type Ref, useCallback, useId, useRef, useState } from "react";
+import { type ReactNode, type Ref, useCallback, useRef, useState } from "react";
 import { said } from "../../said.js";
 import { KEPT_SCROLL, usePlaceKept } from "../../scroll-kept.js";
 import { type ListNewAbove, NewAboveFrame } from "../new-above/new-above.js";
-import {
-  PAGE_FRAME,
-  PAGE_WIDTH,
-  type PageHeading,
-  type PageWidth,
-} from "../page-frame/page-frame.js";
+import { type HeadedByToolbar, PAGE_WIDTH, type PageWidth } from "../page-frame/page-frame.js";
 import { type PageScroll, PageScrollContext } from "../page-frame/page-scroll.js";
-import { PageHeader } from "../page-header/page-header.js";
 import { SKELETON_KIND, Skeleton, SkeletonRegion } from "../skeleton/skeleton.js";
 
 export const COLLECTION_STATE = {
@@ -48,9 +42,6 @@ const WIDTH_CLASS = {
     scroll: "overflow-x-auto",
   },
 } as const satisfies Record<PageWidth, { measure: string; content: string; scroll: string }>;
-
-const TOP_CLASS =
-  "flex-none box-border max-h-1/2 overflow-x-hidden overflow-y-auto scrollbar-gutter-stable pb-section-gap";
 
 const TOOLBAR_TOP_CLASS = {
   [COLLECTION_FILTERS_LOOK.INLINE]: "flex-none box-border pb-section-gap",
@@ -101,8 +92,11 @@ export function CollectionPage({
   scrollRef,
   newAbove,
   subject,
-  ...heading
-}: PageHeading & {
+  label,
+  toolbar,
+  width = PAGE_WIDTH.MEASURE,
+}: HeadedByToolbar & {
+  width?: PageWidth;
   filters?: ReactNode;
   filtersLook?: CollectionFiltersLook;
   intro?: ReactNode;
@@ -116,7 +110,6 @@ export function CollectionPage({
   newAbove?: ListNewAbove | undefined;
   subject?: string | undefined;
 }): React.JSX.Element {
-  const titleId = `${useId()}title`;
   const scroll = useRef<HTMLDivElement | null>(null);
 
   const holdScroll = useCallback(
@@ -133,57 +126,32 @@ export function CollectionPage({
   const content = useRef<HTMLDivElement>(null);
   const [pageScroll] = useState((): PageScroll => ({ scroller: scroll, shiftedBy: content }));
 
-  const underToolbar = heading.frame === PAGE_FRAME.TOOLBAR;
-  const width = heading.width ?? PAGE_WIDTH.MEASURE;
   const sized = WIDTH_CLASS[width];
-
-  const filterGap = underToolbar ? "pt-0" : "pt-section-gap";
 
   const filterLine = said(filters) ? (
     <div
-      className={`ui-collection-page-filters ${COLUMN_CLASS} ${sized.measure} flex-wrap items-center gap-control-gap ${filterGap}`}
+      className={`ui-collection-page-filters ${COLUMN_CLASS} ${sized.measure} flex-wrap items-center gap-control-gap pt-0`}
     >
       {filters}
     </div>
   ) : null;
 
-  const banded =
-    underToolbar && filterLine !== null && filtersLook === COLLECTION_FILTERS_LOOK.BANDED;
-
-  const topLook = banded ? COLLECTION_FILTERS_LOOK.BANDED : COLLECTION_FILTERS_LOOK.INLINE;
-
   const toolbarGap =
-    underToolbar && filterLine === null ? "pt-section-gap" : banded ? "pt-ui-8" : "";
+    filterLine === null
+      ? "pt-section-gap"
+      : filtersLook === COLLECTION_FILTERS_LOOK.BANDED
+        ? "pt-ui-8"
+        : "";
 
   return (
     <section
       className="ui-collection-page @container flex flex-1 flex-col min-w-0 h-full min-h-0 text-foreground font-ui text-body"
-      data-frame={heading.frame}
       data-width={width}
-      aria-labelledby={underToolbar ? undefined : titleId}
-      aria-label={underToolbar ? heading.label : undefined}
+      aria-label={label}
     >
-      {underToolbar ? (
-        <>
-          {heading.toolbar}
-          {filterLine === null ? null : (
-            <div className={`ui-collection-page-top ${TOOLBAR_TOP_CLASS[topLook]}`}>
-              {filterLine}
-            </div>
-          )}
-        </>
-      ) : (
-        <div className={`ui-collection-page-top ${TOP_CLASS}`}>
-          <div
-            className={`ui-collection-page-header ${COLUMN_CLASS} ${sized.measure} pt-collection-page-inset`}
-          >
-            <PageHeader
-              title={heading.title}
-              titleId={titleId}
-              description={heading.description}
-              actions={heading.actions}
-            />
-          </div>
+      {toolbar}
+      {filterLine === null ? null : (
+        <div className={`ui-collection-page-top ${TOOLBAR_TOP_CLASS[filtersLook]}`}>
           {filterLine}
         </div>
       )}

@@ -112,7 +112,6 @@ import {
   type EditReader,
 } from "@repo/ui/actor-model";
 import {
-  COMMAND_FILTER,
   COMMAND_PRESENTATION,
   CommandDialog,
   type CommandDialogProps,
@@ -1798,7 +1797,6 @@ const PaletteDialog = memo(function PaletteDialog({
       label="Command palette"
       keepMounted
       groups={groups}
-      filter={COMMAND_FILTER.NONE}
       query={query}
       selected={selected}
       onSelectedChange={setSelected}

@@ -15,7 +15,7 @@
     }
   }
 
-  .ui-public-page-title[data-style="page"] {
+  .ui-public-page-title {
     font-family: var(--ui-font-display);
     font-size: var(--ui-display-feature-size, var(--ui-type-title-size));
     font-weight: var(--ui-display-landing-weight, var(--ui-type-title-weight));
@@ -24,18 +24,8 @@
   }
 
   @container (width < 520px) {
-    .ui-public-page-title[data-style="page"] {
+    .ui-public-page-title {
       font-size: var(--ui-display-feature-size-narrow, var(--ui-type-title-size));
-    }
-  }
-
-  .ui-public-page-title[data-style="hero"] {
-    font-size: var(--ui-display-hero-size, var(--ui-type-title-size));
-  }
-
-  @container (width < 576px) {
-    .ui-public-page-title[data-style="hero"] {
-      font-size: var(--ui-display-hero-size-narrow, var(--ui-type-title-size));
     }
   }
 

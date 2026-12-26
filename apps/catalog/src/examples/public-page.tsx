@@ -6,7 +6,6 @@ import {
   Inline,
   PUBLIC_PAGE_WIDTH,
   PUBLIC_SECTIONS,
-  PUBLIC_TITLE,
   PublicPage,
   PublicSection,
   ScrollArea,
@@ -84,7 +83,6 @@ function Landing(): React.JSX.Element {
       banner={<Banner />}
       footer={<Footer />}
       title="A better way to plan with agents."
-      titleStyle={PUBLIC_TITLE.HERO}
       lead={`Talk through a feature with ${PRODUCT_NAME}. It reads the code while you talk and writes a description you can paste into your coding agent.`}
     >
       <PublicSection>
@@ -166,7 +164,7 @@ function Changelog({ beneath }: { beneath: boolean }): React.JSX.Element {
 function PublicPages(): React.JSX.Element {
   return (
     <>
-      <CatalogSection id="public-page-hero" title="A hero, its lead, and sections">
+      <CatalogSection id="public-page-hero" title="A title, its lead, and sections">
         <div className="catalog-screen catalog-screen-public">
           <ScrollArea>
             <Landing />

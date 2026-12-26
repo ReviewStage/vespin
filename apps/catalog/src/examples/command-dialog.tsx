@@ -82,7 +82,7 @@ function PaletteFoot(): React.JSX.Element {
 
 function CommandDialogExample(): React.JSX.Element {
   const [palette, setPalette] = useState(false);
-  const [reading, setReading] = useState(false);
+  const [query, setQuery] = useState("");
   const [page, setPage] = useState(false);
 
   return (
@@ -97,28 +97,13 @@ function CommandDialogExample(): React.JSX.Element {
         </Button>
         <CommandDialog
           open={palette}
+          query={query}
+          onQueryChange={setQuery}
           onOpenChange={setPalette}
           label="Command palette"
           placeholder="Search tasks and actions"
           groups={paletteGroups(() => setPalette(false))}
           foot={<PaletteFoot />}
-        />
-      </CatalogSection>
-      <CatalogSection id="command-dialog-reading" title="Still reading its rows">
-        <Button
-          variant={BUTTON_VARIANT.OUTLINE}
-          aria-haspopup="dialog"
-          onClick={() => setReading(true)}
-        >
-          Open while reading
-        </Button>
-        <CommandDialog
-          open={reading}
-          onOpenChange={setReading}
-          label="Command palette"
-          placeholder="Search tasks"
-          groups={[]}
-          loading="Loading tasks"
         />
       </CatalogSection>
       <CatalogSection id="command-dialog-page" title="Drawn as a page, its headings' presses">
@@ -131,6 +116,8 @@ function CommandDialogExample(): React.JSX.Element {
         </Button>
         <CommandDialog
           open={page}
+          query={query}
+          onQueryChange={setQuery}
           onOpenChange={setPage}
           label="Search"
           placeholder="Search tasks and actions"

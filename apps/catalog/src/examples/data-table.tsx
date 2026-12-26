@@ -129,30 +129,6 @@ const NOTED_COLUMNS = column.columns([
   }),
 ]);
 
-function NotedRuns(): React.JSX.Element {
-  const [acted, setActed] = useState<string>("none yet");
-
-  return (
-    <Stack gap={GAP.CONTROL}>
-      <DataTable
-        label="Runs"
-        columns={NOTED_COLUMNS}
-        rows={RUNS}
-        getRowId={(run) => run.id}
-        empty=""
-        rowMenu={(run) => ({
-          thing: "Run",
-          groups: [
-            [{ label: "Run now", onSelect: () => setActed(`Run now: ${run.name}`) }],
-            [{ label: "Delete", danger: true, onSelect: () => setActed(`Delete: ${run.name}`) }],
-          ],
-        })}
-      />
-      <Text tone={TEXT_TONE.MUTED}>Acted: {acted}</Text>
-    </Stack>
-  );
-}
-
 const LONGEST_FIRST: SortingState = [{ id: "minutes", desc: true }];
 
 function SortedRuns(): React.JSX.Element {
@@ -190,8 +166,14 @@ function DataTables(): React.JSX.Element {
           empty=""
         />
       </CatalogSection>
-      <CatalogSection id="data-table-prose" title="Prose that wraps, and a menu on each row">
-        <NotedRuns />
+      <CatalogSection id="data-table-prose" title="Prose that wraps">
+        <DataTable
+          label="Runs"
+          columns={NOTED_COLUMNS}
+          rows={RUNS}
+          getRowId={(run) => run.id}
+          empty=""
+        />
       </CatalogSection>
       <CatalogSection id="data-table-empty" title="No rows">
         <DataTable

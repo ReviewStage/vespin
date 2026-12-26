@@ -11,7 +11,6 @@ import {
   PencilIcon,
   Stack,
   TEXT_ELEMENT,
-  TEXT_TONE,
   TEXT_VARIANT,
   Text,
 } from "@repo/ui";
@@ -53,14 +52,6 @@ const SECTIONS = [
 
 const TITLE = "Migrate the workspaces onto the new runners";
 
-const FACTS = [
-  { id: "owner", label: "Owner", value: "Ada Lovelace" },
-  { id: "workspace", label: "Workspace", value: "acme-corporation-engineering-platform" },
-  { id: "created", label: "Created", value: "12 October" },
-  { id: "edited", label: "Last edited", value: "2h ago by Grace Hopper" },
-  { id: "status", label: "Status", value: "In progress" },
-] as const;
-
 function Sections(): React.JSX.Element {
   return (
     <Stack gap={GAP.SECTION}>
@@ -76,22 +67,7 @@ function Sections(): React.JSX.Element {
   );
 }
 
-function Facts(): React.JSX.Element {
-  return (
-    <Stack gap={GAP.FIELD}>
-      {FACTS.map((fact) => (
-        <Stack key={fact.id} gap={GAP.NONE}>
-          <Text variant={TEXT_VARIANT.CAPTION} tone={TEXT_TONE.MUTED}>
-            {fact.label}
-          </Text>
-          <Text variant={TEXT_VARIANT.LABEL}>{fact.value}</Text>
-        </Stack>
-      ))}
-    </Stack>
-  );
-}
-
-function Task({ secondary }: { secondary: boolean }): React.JSX.Element {
+function Task(): React.JSX.Element {
   return (
     <DetailPage
       frame={PAGE_FRAME.PAGE}
@@ -105,7 +81,6 @@ function Task({ secondary }: { secondary: boolean }): React.JSX.Element {
           <MoreButton thing="Task" />
         </>
       }
-      secondary={secondary ? { label: "Details", content: <Facts /> } : undefined}
     >
       <Sections />
     </DetailPage>
@@ -147,7 +122,6 @@ function TaskUnderToolbar(): React.JSX.Element {
           <MoreButton thing="Task" />
         </header>
       }
-      secondary={{ label: "Details", content: <Facts /> }}
     >
       <Sections />
     </DetailPage>
@@ -184,22 +158,14 @@ function TaskInPanel(): React.JSX.Element {
 function DetailPages(): React.JSX.Element {
   return (
     <>
-      <CatalogSection id="detail-page-secondary" title="With a secondary column">
+      <CatalogSection id="detail-page-main" title="Its header over its content">
         <div className="catalog-screen catalog-screen-detail">
-          <Task secondary />
+          <Task />
         </div>
       </CatalogSection>
-      <CatalogSection id="detail-page-main" title="The main content alone">
-        <div className="catalog-screen catalog-screen-detail">
-          <Task secondary={false} />
-        </div>
-      </CatalogSection>
-      <CatalogSection
-        id="detail-page-phone"
-        title="A phone's width, the secondary column following"
-      >
+      <CatalogSection id="detail-page-phone" title="A phone's width">
         <div className="catalog-screen catalog-screen-phone catalog-screen-detail">
-          <Task secondary />
+          <Task />
         </div>
       </CatalogSection>
       <CatalogSection
