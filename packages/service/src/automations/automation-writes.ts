@@ -1,6 +1,5 @@
 import type { DatabaseServices, StoreFailure } from "@repo/database/core/query";
 import type { MemberDatabase } from "@repo/database/core/scoped-db";
-import { INTEGRATION_INSTALLATION_STATUS } from "@repo/database/integration-vocabulary";
 import { readReachedAgent } from "@repo/database/models/agent-store";
 import {
   type Automation,
@@ -17,7 +16,6 @@ import {
   takeOverAutomationCommitted,
   updateAutomationCommitted,
 } from "@repo/database/models/automation-store";
-import { workspaceIntegrationInstallations } from "@repo/database/models/integration-installation-store";
 import { recordOrigin } from "@repo/database/models/origins";
 import { reachedSlackInstallation } from "@repo/database/models/slack-installation-store";
 import { personalWorkspaceOf, reachesWorkspace } from "@repo/database/models/workspace-store";
@@ -70,6 +68,7 @@ import {
 import type { ModelCatalog } from "../providers/model-catalog.js";
 import type { SlackBot } from "../slack/slack-bot.js";
 import { joinTriggerChannels, type SlackChannelStanding } from "../slack/slack-channels.js";
+import { activeInstallations } from "../triggers/integration-installations.js";
 import { LinearApp } from "../triggers/linear/linear-app-config.js";
 import { SentryApp } from "../triggers/sentry/sentry-app-config.js";
 import {
@@ -265,13 +264,9 @@ const triggerConfigured = /* @__PURE__ */ Effect.fnUntraced(function* (
     case TRIGGER_PROVIDER.SLACK:
       return true;
     case TRIGGER_PROVIDER.SENTRY:
-      return Result.isSuccess(
-        yield* Effect.result((yield* SentryApp).workspaceSettings(organizationId)),
-      );
+      return yield* (yield* SentryApp).configured(organizationId);
     case TRIGGER_PROVIDER.LINEAR:
-      return Result.isSuccess(
-        yield* Effect.result((yield* LinearApp).workspaceSettings(organizationId)),
-      );
+      return yield* (yield* LinearApp).configured(organizationId);
   }
 });
 
@@ -286,13 +281,7 @@ const triggerConnected = /* @__PURE__ */ Effect.fnUntraced(function* (
     );
   }
 
-  const installations = yield* hostedStoreOrUnavailable(
-    workspaceIntegrationInstallations(db, organizationId),
-  );
-
-  return installations.some(
-    (row) => row.provider === provider && row.status === INTEGRATION_INSTALLATION_STATUS.ACTIVE,
-  );
+  return (yield* activeInstallations(db, organizationId, provider)).length > 0;
 });
 
 const checkTriggerIntegration = /* @__PURE__ */ Effect.fnUntraced(function* (
