@@ -5,9 +5,8 @@ import { RUNNER_LINES } from "@repo/agent-runner/protocol";
 import { Database } from "@repo/database/core/query";
 import { createAgent, recordAgentRunnerToken } from "@repo/database/models/agent-store";
 import { queueRunnerLine } from "@repo/database/models/runner-line-store";
-import { user } from "@repo/database/schemas/auth";
 import { CONVERSATION_RUNTIME } from "@repo/database/storage-vocabulary";
-import { getTestDB, startTask } from "@repo/database/testing";
+import { getTestDB, openAccount, startTask } from "@repo/database/testing";
 import { Viewer } from "@repo/wire";
 import { Clock, Effect, Layer, Option } from "effect";
 import { HttpRouter } from "effect/http";
@@ -48,9 +47,7 @@ const standing = Effect.gen(function* () {
 });
 
 const agentWithLines = Effect.gen(function* () {
-  const db = yield* Database;
-  const userId = `user-${randomUUID()}`;
-  yield* db.insert(user).values({ id: userId, name: "Test User", email: `${userId}@app.test` });
+  const userId = yield* openAccount;
   const task = yield* startTask(userId, { name: "Invitations" });
 
   const started = yield* createAgent(userId, {

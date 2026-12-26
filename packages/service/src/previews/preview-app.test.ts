@@ -1,13 +1,12 @@
 import assert from "node:assert/strict";
-import { randomUUID } from "node:crypto";
 import { it } from "@effect/vitest";
 import { Database } from "@repo/database/core/query";
 import { memberDb } from "@repo/database/core/scoped-db";
 import { archiveAgentCommitted } from "@repo/database/models/agent-store";
 import { agentTable } from "@repo/database/schemas/agent";
-import { organization, user } from "@repo/database/schemas/auth";
+import { organization } from "@repo/database/schemas/auth";
 import { conversations } from "@repo/database/schemas/storage";
-import { getTestDB, openTaskAgent, startTask } from "@repo/database/testing";
+import { getTestDB, openAccount, openTaskAgent, startTask } from "@repo/database/testing";
 import { PAGE_SANDBOX_ORIGIN } from "@repo/features/page-frame";
 import { memorySandbox } from "@repo/sandbox/testing";
 import { eq } from "drizzle-orm";
@@ -41,15 +40,6 @@ const SANDBOX: PageSandbox = {
   key: Redacted.make("synthetic-page-link-key-for-tests-only-0000"),
   appOrigins: ["https://tryluke.dev"],
 };
-
-const openAccount = Effect.gen(function* () {
-  const id = `user-${randomUUID()}`;
-  yield* Database.use((db) =>
-    db.insert(user).values({ id, name: "Test User", email: `${id}@app.test` }),
-  );
-
-  return id;
-});
 
 // SAFETY: an archived agent is refused before its sandbox is asked anything, so no call of it is ever made.
 const UNASKED_SANDBOX = Layer.succeed(AgentSandbox, {} as AgentSandboxService);

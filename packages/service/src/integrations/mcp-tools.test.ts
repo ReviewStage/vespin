@@ -12,7 +12,7 @@ import {
 } from "./mcp-tools.js";
 
 const URL = "https://mcp.example.test/mcp";
-const TOKEN = "xoxp-account-bearer";
+const TOKEN = "acct.bearer.value";
 
 function refusingServer(status: number, code: number, message: string) {
   return fakeHttpClientLayer(
@@ -24,18 +24,6 @@ function refusingServer(status: number, code: number, message: string) {
   );
 }
 
-it.effect("a server message that carries the bearer is dropped whole", () =>
-  Effect.gen(function* () {
-    const failure = yield* listMcpTools(URL, bearerCredential(TOKEN)).pipe(
-      Effect.provide(refusingServer(400, -32600, `no access for ${TOKEN}`)),
-      Effect.flip,
-    );
-
-    assert.equal(failure.reason, MCP_TOOLS_FAILURE.REJECTED);
-    assert.equal(failure.serverMessage, undefined);
-  }),
-);
-
 it.effect("a server message that echoes part of the bearer is dropped whole", () =>
   Effect.gen(function* () {
     const failure = yield* listMcpTools(URL, bearerCredential(TOKEN)).pipe(
@@ -43,6 +31,7 @@ it.effect("a server message that echoes part of the bearer is dropped whole", ()
       Effect.flip,
     );
 
+    assert.equal(failure.reason, MCP_TOOLS_FAILURE.REJECTED);
     assert.equal(failure.serverMessage, undefined);
   }),
 );

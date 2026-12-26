@@ -1,15 +1,19 @@
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { it } from "@effect/vitest";
-import type { LiveStatement } from "@repo/database/core/live-statement";
 import { Database, type DatabaseServices } from "@repo/database/core/query";
 import { upsertBrowserTab } from "@repo/database/models/agent-browser-tabs";
 import { createAgent } from "@repo/database/models/agent-store";
 import { claimRuntimeSession } from "@repo/database/models/recorded-session";
-import { user } from "@repo/database/schemas/auth";
 import { task } from "@repo/database/schemas/task";
 import { CONVERSATION_RUNTIME } from "@repo/database/storage-vocabulary";
-import { createTask, getTestDB, joinWorkspace, openWorkspace } from "@repo/database/testing";
+import {
+  createTask,
+  getTestDB,
+  joinWorkspace,
+  openAccount,
+  openWorkspace,
+} from "@repo/database/testing";
 import {
   AGENT_BROWSER_TAB_OPENER,
   type AgentBrowserTab,
@@ -25,7 +29,6 @@ import { unparsedWire, type WireBoundaryInput } from "@repo/wire";
 import { readEither } from "@repo/wire/effect";
 import { eq } from "drizzle-orm";
 import { Context, DateTime, Effect, Layer, Option, Result, Schema } from "effect";
-import { SqlClient } from "effect/sql";
 import { TestClock } from "effect/testing";
 import { recordingProductAnalytics } from "../events/server-events.js";
 import { HOSTED_API_ERROR, HOSTED_HTTP_STATUS } from "../http/http.js";
@@ -40,26 +43,14 @@ import {
   noSandboxBrowserLayer,
 } from "../testing/agent-browser-fake.js";
 import { hostedFetchAsClient } from "../testing/hosted-client.js";
+import type { Answer } from "../testing/hosted-route.js";
+import { runLive } from "../testing/live-statement.js";
 import { agentBrowserTabsProcedures } from "./agent-browser-tabs-procedures.js";
 import { AgentBrowser, agentBrowserOver } from "./browser/agent-browser.js";
 
 const ORIGIN = "https://app.test";
 
 const TOKEN_REPOSITORY = "octo-member/side";
-
-interface Answer {
-  readonly status: number;
-  readonly body: WireBoundaryInput;
-}
-
-const openAccount = Effect.gen(function* () {
-  const id = `user-${randomUUID()}`;
-  yield* Database.use((db) =>
-    db.insert(user).values({ id, name: "Test User", email: `${id}@app.test` }),
-  );
-
-  return id;
-});
 
 const openTask = Effect.gen(function* () {
   const [starter, teammate, outsider] = [
@@ -211,9 +202,6 @@ const runningBrowser = Effect.gen(function* () {
     ),
   };
 });
-
-const runLive = (statement: LiveStatement) =>
-  Effect.flatMap(SqlClient.SqlClient, (sql) => sql.unsafe(statement.sql, [...statement.params]));
 
 const liveTabsOf = (reader: string, agentId: string) =>
   Effect.gen(function* () {

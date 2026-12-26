@@ -6,12 +6,12 @@ import { memberDb } from "@repo/database/core/scoped-db";
 import { DESCRIPTION_COMMENT_OUTCOME } from "@repo/database/models/comment-thread-writes";
 import { startDescriptionCommentThread } from "@repo/database/models/description-comments";
 import { saveDescriptionText } from "@repo/database/models/task-store";
-import { user } from "@repo/database/schemas/auth";
 import {
   createTask,
   getTestDB,
   joinWorkspace,
   leaveWorkspace,
+  openAccount,
   openWorkspace,
 } from "@repo/database/testing";
 import {
@@ -26,12 +26,13 @@ import {
 } from "@repo/features/description-comment-wire";
 import { unparsedWire } from "@repo/wire";
 import { readEither } from "@repo/wire/effect";
-import { Clock, Context, Duration, Effect, Layer, Option, Queue, Result } from "effect";
+import { Clock, Context, Duration, Effect, Layer, Queue, Result } from "effect";
 import { SqlClient } from "effect/sql";
 import { HOSTED_HTTP_STATUS } from "../http/http.js";
 import type { WebServices } from "../runtime.js";
 import { syncHub } from "../sync/hub.js";
 import { Sync, type SyncService } from "../sync/watch.js";
+import { sessionOfBearer } from "../testing/bearer-session.js";
 import { announcingClock, driven } from "../testing/clock-driven.js";
 import { hostedFetchAsClient } from "../testing/hosted-client.js";
 import { descriptionCommentsProcedures } from "./description-comments-procedures.js";
@@ -43,14 +44,6 @@ const COALESCE = Duration.millis(100);
 const DESCRIPTION_TEXT = "## Goal\n\nAn admin invites a teammate by email.\n";
 
 const WORDS = "An admin invites a teammate by email.";
-
-const openAccount = Effect.gen(function* () {
-  const db = yield* Database;
-  const id = `user-${randomUUID()}`;
-  yield* db.insert(user).values({ id, name: "Test User", email: `${id}@app.test` });
-
-  return id;
-});
 
 const openSharedDescription = Effect.gen(function* () {
   const owner = yield* openAccount;
@@ -114,10 +107,7 @@ const onHub = Effect.gen(function* () {
 
   const handle = hostedFetchAsClient({
     descriptionComments: descriptionCommentsProcedures({
-      resolveUserId: (asked) =>
-        Effect.succeed(
-          Option.fromNullishOr(asked.headers.get("authorization")?.replace("Bearer ", "")),
-        ),
+      resolveUserId: sessionOfBearer,
     }),
   });
 

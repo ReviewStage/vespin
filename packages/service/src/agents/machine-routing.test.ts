@@ -4,7 +4,6 @@ import { it } from "@effect/vitest";
 import { Database } from "@repo/database/core/query";
 import { memberDb } from "@repo/database/core/scoped-db";
 import { followAgent, setAgentFollowerMachines } from "@repo/database/models/agent-follower-store";
-import { createAgent } from "@repo/database/models/agent-store";
 import { changeMachine, registerDevice } from "@repo/database/models/device-store";
 import { markMachineListening } from "@repo/database/models/machine-command-store";
 import { makeManagerPrivate, makeManagerPublic } from "@repo/database/models/manager-member-store";
@@ -13,17 +12,16 @@ import { agentTable } from "@repo/database/schemas/agent";
 import { agentFollower } from "@repo/database/schemas/agent-follower";
 import { user } from "@repo/database/schemas/auth";
 import { device } from "@repo/database/schemas/device";
-import { CONVERSATION_RUNTIME } from "@repo/database/storage-vocabulary";
 import {
   createTask,
   DEVICE_LAYOUT,
   getTestDB,
   joinWorkspace,
+  openManagerAgent,
   openTaskAgent,
   openWorkspace,
   updateTask,
 } from "@repo/database/testing";
-import { AGENT_KIND } from "@repo/features/agent-wire";
 import { DEVICE_PLATFORM } from "@repo/features/device-agent-wire";
 import {
   MACHINE_COMMAND_KIND,
@@ -33,7 +31,7 @@ import {
   type MachineCommandMode,
 } from "@repo/features/machine-command-wire";
 import { eq } from "drizzle-orm";
-import { Effect, Option } from "effect";
+import { Effect } from "effect";
 import { defaultMachinesOf, MACHINE_ROUTE, type MachineRoute, routeOf } from "./machine-routing.js";
 import { runAgentListMachines } from "./machines-tool.js";
 
@@ -67,24 +65,10 @@ const openPeople = Effect.gen(function* () {
 });
 
 const openManager = (owner: string, workspace: string) =>
-  Effect.gen(function* () {
-    const started = yield* createAgent(owner, {
-      taskId: null,
-      workspaceId: workspace,
-      idempotencyKey: randomUUID(),
-      model: "anthropic/claude-opus-5.5",
-      effort: "high",
-      repository: null,
-      descriptionSnapshot: null,
-      prompt: null,
-      runtime: CONVERSATION_RUNTIME.CLAUDE_CODE,
-      kind: AGENT_KIND.MANAGER,
-    });
-
-    const { id, conversationId } = Option.getOrThrow(started).agent;
-
-    return { managerId: id, target: { userId: owner, conversationId } };
-  });
+  Effect.map(openManagerAgent(owner, workspace), ({ id, conversationId }) => ({
+    managerId: id,
+    target: { userId: owner, conversationId },
+  }));
 
 let joined = 0;
 

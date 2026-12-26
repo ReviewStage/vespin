@@ -26,7 +26,7 @@ export class PublisherRefused extends Data.TaggedError("PublisherRefused")<{
   readonly reason: PublisherRefusalReason;
 }> {}
 
-export class PublisherKeysUnavailable extends Data.TaggedError("PublisherKeysUnavailable")<{
+class PublisherKeysUnavailable extends Data.TaggedError("PublisherKeysUnavailable")<{
   readonly cause?: unknown;
 }> {}
 

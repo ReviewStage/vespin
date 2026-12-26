@@ -1,6 +1,5 @@
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
-import { posix } from "node:path";
 import { it } from "@effect/vitest";
 import { Database } from "@repo/database/core/query";
 import { memberDb } from "@repo/database/core/scoped-db";
@@ -38,10 +37,10 @@ import {
   joinWorkspace,
   openAgentOnOwnTask,
   openChiefOfStaff,
+  openManagerAgent,
   openPrivateManager,
   openPrivateTask,
   openRunningTurn,
-  openWorkspace,
   takeAutomationLine,
   takeChatLine,
   takeRelayedLine,
@@ -88,6 +87,7 @@ import { fakeAgentSessions } from "../../testing/agents-app-support.js";
 import { recordingApnsSender } from "../../testing/apns-fake.js";
 import { type MemoryBlobStore, memoryBlobStore } from "../../testing/blob-store-fake.js";
 import { openGithubUser } from "../../testing/github-app-fake.js";
+import { sandboxWith } from "../../testing/sandbox-files.js";
 import { slackFileTransferFake } from "../../testing/slack-file-transfer-fake.js";
 import { AGENT_CALLER, type AgentCall } from "../agent-tools.js";
 import { keptHandedImages } from "../attached-files.js";
@@ -102,24 +102,7 @@ const SCREENSHOT_PATH = "shots/form.png";
 
 const NO_SLACK = slackBotOver(() => Effect.die("Slack was called"));
 
-const sandboxWithScreenshot: InboxSandboxDoor = () =>
-  Promise.resolve({
-    checkout: REPOSITORY_SANDBOX_CONTRACT.PATH.CHECKOUT,
-    readFile: ({ path }: { path: string }) => {
-      if (path !== posix.resolve(REPOSITORY_SANDBOX_CONTRACT.PATH.CHECKOUT, SCREENSHOT_PATH)) {
-        return Promise.resolve(null);
-      }
-
-      return Promise.resolve(
-        new ReadableStream<Uint8Array>({
-          start(controller) {
-            controller.enqueue(pngBytes(4, 3));
-            controller.close();
-          },
-        }),
-      );
-    },
-  });
+const sandboxWithScreenshot = sandboxWith({ [SCREENSHOT_PATH]: pngBytes(4, 3) });
 
 const selfUploadingSandbox =
   (store: MemoryBlobStore, bytes = pngBytes(4, 3)): InboxSandboxDoor =>
@@ -167,19 +150,25 @@ const burningSandbox =
     });
   };
 
-const unlandedSandbox =
-  (whole: Uint8Array, read: Uint8Array): InboxSandboxDoor =>
+const sandboxHolding =
+  (bytes: Uint8Array): InboxSandboxDoor =>
   async () => ({
     ...(await sandboxWithScreenshot()),
     readFile: () =>
       Promise.resolve(
         new ReadableStream<Uint8Array>({
           start(controller) {
-            controller.enqueue(read);
+            controller.enqueue(bytes);
             controller.close();
           },
         }),
       ),
+  });
+
+const unlandedSandbox =
+  (whole: Uint8Array, read: Uint8Array): InboxSandboxDoor =>
+  async () => ({
+    ...(await sandboxHolding(read)()),
     selfUpload: {
       probe: (_path, headBytes) =>
         Promise.resolve({ size: whole.byteLength, head: whole.subarray(0, headBytes) }),
@@ -205,26 +194,7 @@ const copyRefused = <A, E, R>(effect: Effect.Effect<A, E, R>) =>
     });
   });
 
-const openManager = Effect.gen(function* () {
-  const userId = yield* openGithubUser();
-
-  const started = yield* createAgent(userId, {
-    taskId: null,
-    workspaceId: yield* openWorkspace(userId),
-    idempotencyKey: randomUUID(),
-    model: "anthropic/claude-opus-5.5",
-    effort: "high",
-    descriptionSnapshot: null,
-    prompt: null,
-    repository: null,
-    runtime: CONVERSATION_RUNTIME.CLAUDE_CODE,
-    kind: AGENT_KIND.MANAGER,
-  });
-
-  const agent: Agent = Option.getOrThrow(started).agent;
-
-  return agent;
-});
+const openManager = Effect.flatMap(openGithubUser(), (userId) => openManagerAgent(userId));
 
 const callOf = (caller: Agent, clientKey: string): AgentCall => {
   const agentSessions = fakeAgentSessions().agentSessions("deployment");
@@ -783,21 +753,6 @@ const sentWith = (
   runSendToUser(callOf(manager, randomUUID()), unparsedWire({ text }), sandbox).pipe(
     Effect.provideService(SlackBot, NO_SLACK),
   );
-
-const sandboxHolding =
-  (bytes: Uint8Array): InboxSandboxDoor =>
-  async () => ({
-    ...(await sandboxWithScreenshot()),
-    readFile: () =>
-      Promise.resolve(
-        new ReadableStream<Uint8Array>({
-          start(controller) {
-            controller.enqueue(bytes);
-            controller.close();
-          },
-        }),
-      ),
-  });
 
 const shownPicture = (manager: Agent) => Effect.flatMap(workerOf(manager), pictureShownBy);
 
@@ -1427,21 +1382,6 @@ it.layer(Layer.merge(getTestDB(), blobs.layer))("chat_send's asks", (it) => {
         const manager = yield* openManager;
         const named = randomUUID();
 
-        const holding =
-          (bytes: Uint8Array): InboxSandboxDoor =>
-          async () => ({
-            ...(await sandboxWithScreenshot()),
-            readFile: () =>
-              Promise.resolve(
-                new ReadableStream<Uint8Array>({
-                  start(controller) {
-                    controller.enqueue(bytes);
-                    controller.close();
-                  },
-                }),
-              ),
-          });
-
         const postedWith = (door: InboxSandboxDoor) =>
           runSendToUser(
             callOf(manager, randomUUID()),
@@ -1458,10 +1398,10 @@ it.layer(Layer.merge(getTestDB(), blobs.layer))("chat_send's asks", (it) => {
             door,
           ).pipe(Effect.provideService(SlackBot, NO_SLACK));
 
-        const posted = yield* postedWith(holding(pngBytes(4, 3)));
+        const posted = yield* postedWith(sandboxHolding(pngBytes(4, 3)));
         expect(posted.status, JSON.stringify(posted)).toBe(ACTION_RESULT_STATUS.ACCEPTED);
 
-        const notes = yield* postedWith(holding(new TextEncoder().encode("plain notes")));
+        const notes = yield* postedWith(sandboxHolding(new TextEncoder().encode("plain notes")));
         expect(notes.status, JSON.stringify(notes)).toBe(ACTION_RESULT_STATUS.REJECTED);
         expect(String(notes.reason)).toContain("is not a PNG, JPEG, or WebP image");
       }),

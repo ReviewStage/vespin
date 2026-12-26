@@ -21,17 +21,12 @@ import {
 } from "@repo/database/models/agent-store";
 import { registerDevice } from "@repo/database/models/device-store";
 import { recordHostVersion } from "@repo/database/models/host-store";
-import {
-  type KeyRing,
-  parseKeyRing,
-  sealProviderKey,
-} from "@repo/database/models/provider-key-seal";
+import { sealProviderKey } from "@repo/database/models/provider-key-seal";
 import { removeProviderKey, saveProviderKey } from "@repo/database/models/provider-key-store";
 import { storeWriter } from "@repo/database/models/writer";
-import { user } from "@repo/database/schemas/auth";
 import { deviceAgentLine } from "@repo/database/schemas/device-agent";
 import { CONVERSATION_RUNTIME, MESSAGE_SENDER } from "@repo/database/storage-vocabulary";
-import { DEVICE_LAYOUT, deviceDb, getTestDB, startTask } from "@repo/database/testing";
+import { DEVICE_LAYOUT, deviceDb, getTestDB, openAccount, startTask } from "@repo/database/testing";
 import { AGENT_PERMISSION_MODE } from "@repo/features/agent-approval-wire";
 import { AGENT_MACHINE, AGENT_PAYER } from "@repo/features/agent-wire";
 import {
@@ -45,19 +40,18 @@ import { memorySandbox } from "@repo/sandbox/testing";
 import { sentLineId } from "@repo/wire/host-ids";
 import { fakeHttpClientLayer } from "@repo/wire/testing";
 import { eq } from "drizzle-orm";
-import { DateTime, Effect, Layer, Option, Redacted, Result, Schema } from "effect";
+import { DateTime, Effect, Layer, Option, Redacted, Schema } from "effect";
 import type { HttpClient } from "effect/http";
 import {
   CHATGPT_OAUTH,
   CODEX_DEVICE_OAUTH,
   sealCodexDeviceCredentials,
 } from "../../accounts/chatgpt-credentials.js";
-import { HostedEnvironment, type HostedEnvironmentValues } from "../../environment.js";
+import { HostedEnvironment } from "../../environment.js";
 import { homeWorkspaceIdOf } from "../../testing/agent-credentials.js";
 import { fixtureAgentImage } from "../../testing/agent-image-fake.js";
 import { GITHUB_APP_WITH_TOKENS } from "../../testing/github-app-fake.js";
-import { noHostedEnvironment } from "../../testing/hosted-environment.js";
-import { instructionsHolding } from "../../testing/runner-rig.js";
+import { instructionsHolding, RIG_ENVIRONMENT, rigKeyRing } from "../../testing/runner-rig.js";
 import {
   launchBearer,
   launchConfig,
@@ -86,21 +80,12 @@ const MCP_URL = "https://app.test/api/agents/mcp";
 
 const LINEAR_SERVER = { name: "linear", url: `${MCP_URL}/integrations/linear` };
 const INSTRUCTIONS = "You are a Vespin coding agent.";
-const KEK = `1:${Buffer.alloc(32, 3).toString("base64")}`;
 const TOKEN_URL = "https://app.test/api/agents/runner-token";
 
 const FIRST_LAUNCH = "?runnerLaunch=1";
 const MINUTE = 60 * 1000;
 
 const WORKSPACE = "chatgpt-workspace-fixture";
-
-function ring(): KeyRing {
-  const parsed = parseKeyRing(Redacted.make(KEK));
-
-  if (Result.isFailure(parsed)) return assert.fail("not a ring");
-
-  return parsed.success;
-}
 
 function openAi() {
   const state = { renewals: 0 };
@@ -122,11 +107,6 @@ function openAi() {
 
   return { state, respond };
 }
-
-const NO_KEYS: HostedEnvironmentValues = {
-  ...noHostedEnvironment,
-  providerKeyEncryptionKeys: Redacted.make(KEK),
-};
 
 function machineOver<E, R>(http: Layer.Layer<HttpClient.HttpClient | Sandbox, E, R>) {
   return agentMachinesLayer({
@@ -151,7 +131,7 @@ function services(
     http,
     machineOver(http),
     GITHUB_APP_WITH_TOKENS.pipe(Layer.provide(http)),
-    Layer.succeed(HostedEnvironment, NO_KEYS),
+    Layer.succeed(HostedEnvironment, RIG_ENVIRONMENT),
     Layer.succeed(AgentImage, {
       ...fixtureAgentImage(),
     }),
@@ -159,10 +139,7 @@ function services(
 }
 
 const openAgent = Effect.gen(function* () {
-  const userId = `user-${randomUUID()}`;
-  yield* Effect.flatMap(Database, (db) =>
-    db.insert(user).values({ id: userId, name: "Test User", email: `${userId}@app.test` }),
-  );
+  const userId = yield* openAccount;
   const task = yield* startTask(userId, { name: "Teammate invitations" });
 
   const started = yield* createAgent(userId, {
@@ -186,7 +163,7 @@ const signIn = (userId: string, minutesLeft: number) =>
     const now = yield* DateTime.nowAsDate;
     const accessExpiresAt = new Date(now.getTime() + minutesLeft * MINUTE);
 
-    const { sealed, hint } = sealCodexDeviceCredentials(ring(), userId, {
+    const { sealed, hint } = sealCodexDeviceCredentials(rigKeyRing(), userId, {
       accessToken: "access-0",
       refreshToken: "refresh-0",
       idToken: "id-token-0",
@@ -268,10 +245,7 @@ it.layer(SUITE)("a coding agent's sessions on Codex", (it) => {
     "a local agent's launch on its machine runs the Codex the machine checked in its folder, on the machine's own login: no credential of the account's, none saved needed, and its payer recorded as that login",
     () =>
       Effect.gen(function* () {
-        const userId = `user-${randomUUID()}`;
-        yield* Effect.flatMap(Database, (db) =>
-          db.insert(user).values({ id: userId, name: "Test User", email: `${userId}@app.test` }),
-        );
+        const userId = yield* openAccount;
         const deviceId = randomUUID();
         const codexExecutable = "/Users/fixture/Library/Application Support/Vespin/codex/bin/codex";
         yield* registerDevice(userId, {
@@ -334,7 +308,7 @@ it.layer(SUITE)("a coding agent's sessions on Codex", (it) => {
 
             const claimed = Option.getOrThrow(
               yield* claimedDeviceAgentLine(yield* deviceDb(userId, deviceId), row.id).pipe(
-                Effect.provide(Layer.succeed(HostedEnvironment, NO_KEYS)),
+                Effect.provide(Layer.succeed(HostedEnvironment, RIG_ENVIRONMENT)),
               ),
             );
 
@@ -534,10 +508,7 @@ it.layer(SUITE)("a coding agent's sessions on Codex", (it) => {
     () =>
       Effect.gen(function* () {
         const apiKey = "sk-proj-fixture-account-key";
-        const userId = `user-${randomUUID()}`;
-        yield* Effect.flatMap(Database, (db) =>
-          db.insert(user).values({ id: userId, name: "Test User", email: `${userId}@app.test` }),
-        );
+        const userId = yield* openAccount;
         const task = yield* startTask(userId, { name: "Teammate invitations" });
 
         const started = yield* createAgent(userId, {
@@ -566,7 +537,7 @@ it.layer(SUITE)("a coding agent's sessions on Codex", (it) => {
           workspaceId: agent.organizationId,
           provider: owner.provider,
           kind: owner.kind,
-          sealed: sealProviderKey(ring(), owner, Redacted.make(apiKey)),
+          sealed: sealProviderKey(rigKeyRing(), owner, Redacted.make(apiKey)),
           hint: "sk-proj…-key",
           fastAccess: null,
           now: new Date(0),
@@ -618,13 +589,10 @@ it.layer(SUITE)("a coding agent's sessions on Codex", (it) => {
       Effect.gen(function* () {
         const token = "gateway-token-fixture";
         const gateway = { host: "gateway.example.test", url: "https://gateway.example.test/v1" };
-        const userId = `user-${randomUUID()}`;
-        yield* Effect.flatMap(Database, (db) =>
-          db.insert(user).values({ id: userId, name: "Test User", email: `${userId}@app.test` }),
-        );
+        const userId = yield* openAccount;
         const task = yield* startTask(userId, { name: "Teammate invitations" });
 
-        yield* saveWorkspaceVariables(ring(), yield* memberDb(userId), {
+        yield* saveWorkspaceVariables(rigKeyRing(), yield* memberDb(userId), {
           workspaceId: task.workspaceId,
           secret: false,
           variables: [
@@ -660,7 +628,7 @@ it.layer(SUITE)("a coding agent's sessions on Codex", (it) => {
             workspaceId: task.workspaceId,
             provider: owner.provider,
             kind: owner.kind,
-            sealed: sealProviderKey(ring(), owner, Redacted.make(key)),
+            sealed: sealProviderKey(rigKeyRing(), owner, Redacted.make(key)),
             hint: "…ture",
             fastAccess: null,
             now: new Date(0),

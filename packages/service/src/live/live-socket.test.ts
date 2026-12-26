@@ -1,11 +1,9 @@
 import assert from "node:assert/strict";
-import { randomUUID } from "node:crypto";
 import { once } from "node:events";
 import type { AddressInfo } from "node:net";
 import { it } from "@effect/vitest";
-import { Database } from "@repo/database/core/query";
-import { user } from "@repo/database/schemas/auth";
-import { fakeWorkspaceSeams, getTestDB, startTask } from "@repo/database/testing";
+import type { Database } from "@repo/database/core/query";
+import { fakeWorkspaceSeams, getTestDB, openAccount, startTask } from "@repo/database/testing";
 import {
   LIVE_SOCKET,
   LIVE_USER_QUERY,
@@ -45,14 +43,6 @@ const bearerUserId = (request: Request) => {
 function readOf(path: string, forUser: string, query: Record<string, string> = {}): string {
   return `${path}?${new URLSearchParams({ ...query, [LIVE_USER_QUERY]: forUser })}`;
 }
-
-const openUser = Effect.gen(function* () {
-  const db = yield* Database;
-  const userId = `user-${randomUUID()}`;
-  yield* db.insert(user).values({ id: userId, name: "Test User", email: `${userId}@app.test` });
-
-  return userId;
-});
 
 const hostSocket = Effect.gen(function* () {
   const inbound = yield* Queue.make<VoiceFrame, Cause.Done>();
@@ -97,8 +87,8 @@ it.layer(getTestDB())("the live socket", (it) => {
     () =>
       Effect.scoped(
         Effect.gen(function* () {
-          const dana = yield* openUser;
-          const eli = yield* openUser;
+          const dana = yield* openAccount;
+          const eli = yield* openAccount;
           const danaTask = yield* startTask(dana, { name: "Teammate invitations" });
           const eliTask = yield* startTask(eli, { name: "Billing export" });
           const context = yield* Effect.context<SqlClient.SqlClient | Database>();

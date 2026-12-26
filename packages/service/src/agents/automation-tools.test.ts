@@ -13,10 +13,9 @@ import { Result, Schema } from "effect";
 import { describe, expect, it } from "vitest";
 import { SAVE_AUTOMATION_TOOL } from "./automation-tools.js";
 
-const decodeCreate = Schema.decodeUnknownResult(SAVE_AUTOMATION_TOOL.inputSchema);
-const decodeUpdate = decodeCreate;
+const decode = Schema.decodeUnknownResult(SAVE_AUTOMATION_TOOL.inputSchema);
 
-const BASE_CREATE = {
+const BASE = {
   name: "Check PRs",
   prompt: "Review the pull request.",
   repositories: ["owner/repo"],
@@ -25,10 +24,6 @@ const BASE_CREATE = {
   scope: AUTOMATION_SCOPE.PERSONAL,
   archiveSuccessful: false,
   runsOn: { machine: AGENT_MACHINE.VERCEL },
-} as const;
-
-const BASE_UPDATE = {
-  automationId: "00000000-0000-4000-8000-000000000001",
 } as const;
 
 const FLAG = {
@@ -89,12 +84,11 @@ function triggerWithFlags(
 }
 
 describe("automation tool GitHub trigger input schemas", () => {
-  it("accepts every GitHub trigger event with its required flags and optional filters in create and update", () => {
+  it("accepts every GitHub trigger event with its required flags and optional filters", () => {
     for (const event of Object.values(GITHUB_TRIGGER_EVENT)) {
       const requiredFlags = EXPECTED_EVENT_FLAGS[event];
       const minimal = triggerWithFlags(event, requiredFlags);
-      expect(Result.isSuccess(decodeCreate({ ...BASE_CREATE, trigger: minimal }))).toBe(true);
-      expect(Result.isSuccess(decodeUpdate({ ...BASE_UPDATE, trigger: minimal }))).toBe(true);
+      expect(Result.isSuccess(decode({ ...BASE, trigger: minimal }))).toBe(true);
 
       const withFilters = triggerWithFlags(event, requiredFlags, {
         labels: ["bug"],
@@ -104,8 +98,7 @@ describe("automation tool GitHub trigger input schemas", () => {
         tags: ["v1.0.0"],
       });
 
-      expect(Result.isSuccess(decodeCreate({ ...BASE_CREATE, trigger: withFilters }))).toBe(true);
-      expect(Result.isSuccess(decodeUpdate({ ...BASE_UPDATE, trigger: withFilters }))).toBe(true);
+      expect(Result.isSuccess(decode({ ...BASE, trigger: withFilters }))).toBe(true);
     }
   });
 
@@ -119,14 +112,12 @@ describe("automation tool GitHub trigger input schemas", () => {
           requiredFlags.filter((flag) => flag !== missing),
         );
 
-        expect(Result.isFailure(decodeCreate({ ...BASE_CREATE, trigger }))).toBe(true);
-        expect(Result.isFailure(decodeUpdate({ ...BASE_UPDATE, trigger }))).toBe(true);
+        expect(Result.isFailure(decode({ ...BASE, trigger }))).toBe(true);
       }
 
       for (const disallowed of ALL_FLAGS.filter((flag) => !requiredFlags.includes(flag))) {
         const trigger = triggerWithFlags(event, [...requiredFlags, disallowed]);
-        expect(Result.isFailure(decodeCreate({ ...BASE_CREATE, trigger }))).toBe(true);
-        expect(Result.isFailure(decodeUpdate({ ...BASE_UPDATE, trigger }))).toBe(true);
+        expect(Result.isFailure(decode({ ...BASE, trigger }))).toBe(true);
       }
     }
   });
@@ -162,8 +153,7 @@ describe("automation tool GitHub trigger input schemas", () => {
     ];
 
     for (const trigger of invalidTriggers) {
-      expect(Result.isFailure(decodeCreate({ ...BASE_CREATE, trigger }))).toBe(true);
-      expect(Result.isFailure(decodeUpdate({ ...BASE_UPDATE, trigger }))).toBe(true);
+      expect(Result.isFailure(decode({ ...BASE, trigger }))).toBe(true);
     }
   });
 });

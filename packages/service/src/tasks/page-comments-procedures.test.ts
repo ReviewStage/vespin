@@ -26,6 +26,7 @@ import { Clock, Effect, Layer, Option, Schema } from "effect";
 import { SqlClient } from "effect/sql";
 import { keptAfterResponse } from "../http/after-response.js";
 import { HOSTED_HTTP_STATUS } from "../http/http.js";
+import { sessionOfBearer } from "../testing/bearer-session.js";
 import { memoryBlobStore } from "../testing/blob-store-fake.js";
 import { hostedAnswer } from "../testing/hosted-route.js";
 import { mediaCommentsProcedures } from "./media-comments-procedures.js";
@@ -34,10 +35,7 @@ import { pageCommentsProcedures } from "./page-comments-procedures.js";
 const ORIGIN = "https://app.test";
 
 const seams = {
-  resolveUserId: (incoming: Request) =>
-    Effect.succeed(
-      Option.fromNullishOr(incoming.headers.get("authorization")?.replace("Bearer ", "")),
-    ),
+  resolveUserId: sessionOfBearer,
 };
 
 const router = {

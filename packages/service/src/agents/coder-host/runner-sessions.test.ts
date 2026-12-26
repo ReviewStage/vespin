@@ -5,8 +5,8 @@ import { Database } from "@repo/database/core/query";
 import { memberDb } from "@repo/database/core/scoped-db";
 import { readAgent } from "@repo/database/models/agent-store";
 import { parseKeyRing } from "@repo/database/models/provider-key-seal";
-import { organization, user } from "@repo/database/schemas/auth";
-import { getTestDB, openTaskAgent, startTask } from "@repo/database/testing";
+import { organization } from "@repo/database/schemas/auth";
+import { getTestDB, openAccount, openTaskAgent, startTask } from "@repo/database/testing";
 import { AGENT_MACHINE } from "@repo/features/agent-wire";
 import { eq } from "drizzle-orm";
 import { Effect, Layer, Option, Redacted, Result } from "effect";
@@ -33,12 +33,9 @@ it.layer(Layer.mergeAll(getTestDB(), NO_KEYS, PAGE_LINKS))(
   (it) => {
     it.effect("names the origin its shared port is previewed at", () =>
       Effect.gen(function* () {
-        const userId = `user-${randomUUID()}`;
+        const userId = yield* openAccount;
         const slug = `acme${randomUUID().slice(0, 8)}`;
         const db = yield* Database;
-        yield* db
-          .insert(user)
-          .values({ id: userId, name: "Test User", email: `${userId}@app.test` });
         const task = yield* startTask(userId, { name: "Teammate invitations" });
         yield* db.update(organization).set({ slug }).where(eq(organization.id, task.workspaceId));
         const agentId = yield* openTaskAgent(userId, task.workspaceId, task.id);
@@ -57,10 +54,7 @@ it.layer(Layer.mergeAll(getTestDB(), NO_KEYS, PAGE_LINKS))(
       "holds no gateway handoff marker, so a workspace variable can't pose as the service handing a key's gateway",
       () =>
         Effect.gen(function* () {
-          const userId = `user-${randomUUID()}`;
-          yield* Effect.flatMap(Database, (db) =>
-            db.insert(user).values({ id: userId, name: "Test User", email: `${userId}@app.test` }),
-          );
+          const userId = yield* openAccount;
           const task = yield* startTask(userId, { name: "Teammate invitations" });
           const agentId = yield* openTaskAgent(userId, task.workspaceId, task.id);
           const agent = Option.getOrThrow(yield* readAgent(userId, agentId));
@@ -96,10 +90,7 @@ it.layer(Layer.mergeAll(getTestDB(), NO_KEYS, PAGE_LINKS))(
       "names the secret variables it hands, and never a config one, for the runner to take out of every event",
       () =>
         Effect.gen(function* () {
-          const userId = `user-${randomUUID()}`;
-          yield* Effect.flatMap(Database, (db) =>
-            db.insert(user).values({ id: userId, name: "Test User", email: `${userId}@app.test` }),
-          );
+          const userId = yield* openAccount;
           const task = yield* startTask(userId, { name: "Deploy the site" });
           const agentId = yield* openTaskAgent(userId, task.workspaceId, task.id);
           const agent = Option.getOrThrow(yield* readAgent(userId, agentId));

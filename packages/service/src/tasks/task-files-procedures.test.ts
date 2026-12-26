@@ -1,15 +1,13 @@
 import assert from "node:assert/strict";
-import { randomUUID } from "node:crypto";
 import { it } from "@effect/vitest";
-import { Database } from "@repo/database/core/query";
 import { writePage } from "@repo/database/models/task-pages";
-import { user } from "@repo/database/schemas/auth";
-import { getTestDB, openTaskAgent, startTask } from "@repo/database/testing";
+import { getTestDB, openAccount, openTaskAgent, startTask } from "@repo/database/testing";
 import { PAGE_SHOWER, taskPageOwner } from "@repo/features/page-wire";
 import { type Context, Effect, Layer, Option } from "effect";
 import { recordingProductAnalytics } from "../events/server-events.js";
 import { HOSTED_HTTP_STATUS } from "../http/http.js";
 import type { WebServices } from "../runtime.js";
+import { sessionOfBearer } from "../testing/bearer-session.js";
 import { memoryBlobStore } from "../testing/blob-store-fake.js";
 import { hostedFetchAsClient } from "../testing/hosted-client.js";
 import { taskFilesProcedures } from "./task-files-procedures.js";
@@ -17,15 +15,6 @@ import { taskFilesProcedures } from "./task-files-procedures.js";
 const ORIGIN = "https://app.test";
 
 const ANALYTICS = recordingProductAnalytics();
-
-const openAccount = Effect.gen(function* () {
-  const id = `user-${randomUUID()}`;
-  yield* Database.use((db) =>
-    db.insert(user).values({ id, name: "Test User", email: `${id}@app.test` }),
-  );
-
-  return id;
-});
 
 const handleAs = (userId: string, path: string, init: RequestInit = {}) =>
   Effect.gen(function* () {
@@ -36,10 +25,7 @@ const handleAs = (userId: string, path: string, init: RequestInit = {}) =>
 
     const handle = hostedFetchAsClient({
       taskFiles: taskFilesProcedures({
-        resolveUserId: (incoming) =>
-          Effect.succeed(
-            Option.fromNullishOr(incoming.headers.get("authorization")?.replace("Bearer ", "")),
-          ),
+        resolveUserId: sessionOfBearer,
       }),
     });
 
