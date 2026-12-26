@@ -38,7 +38,6 @@ export interface AdminUserSource {
   actionsByDay: ReadonlyMap<string, ReadonlyMap<MeaningfulAction, number>>;
   usage: {
     byDay: ReadonlyMap<string, number>;
-    calendarByDay: ReadonlyMap<string, number>;
     allTime: AdminUserAllTime;
   };
 }
@@ -112,7 +111,7 @@ export function buildAdminUserDetail(
 
   const calendarDaily = calendarDayKeys(now).map((day) => ({
     day,
-    calls: source.usage.calendarByDay.get(day) ?? 0,
+    calls: source.usage.byDay.get(day) ?? 0,
   }));
 
   const activeFlags = daily.map((day) => day.calls > 0);

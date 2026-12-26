@@ -11,14 +11,6 @@ import { pricedSession } from "./sandbox-session-price.js";
 
 const NAMED_IN_LOG = 5;
 
-interface SandboxSessionChargeRun {
-  readonly ended: number;
-  readonly charged: number;
-  readonly unowned: number;
-  readonly unpriced: number;
-  readonly unsentIds: readonly string[];
-}
-
 export const chargedSessions = Effect.fn("web/chargedSandboxSessions")(function* (
   sessions: readonly SandboxSession[],
 ) {
@@ -71,15 +63,7 @@ export const chargedSessions = Effect.fn("web/chargedSandboxSessions")(function*
     );
   }
 
-  const run: SandboxSessionChargeRun = {
-    ended: ended.length,
-    charged,
-    unowned: unowned.length,
-    unpriced,
-    unsentIds,
-  };
-
-  return run;
+  return { charged, unsentIds };
 });
 
 export function figuresAwaited(session: SandboxSession): boolean {

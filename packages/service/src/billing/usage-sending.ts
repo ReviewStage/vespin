@@ -18,12 +18,6 @@ import { workspaceContract } from "./workspace-contract.js";
 
 const METRONOME_BACKDATING = Duration.days(34);
 
-interface UsageSendRun {
-  readonly configured: boolean;
-  readonly sent: number;
-  readonly unsent: number;
-}
-
 function eventOf(charge: UnsentUsageCharge): MetronomeEvent {
   const usage = METRONOME_USAGE[charge.kind];
 
@@ -118,21 +112,15 @@ export const sendUsageCharges = Effect.fn("web/sendUsageCharges")(function* (
 
   if (metronome === undefined) {
     yield* Effect.logInfo("no Metronome account is configured; usage is left unsent");
-    const idle: UsageSendRun = { configured: false, sent: 0, unsent: 0 };
 
-    return idle;
+    return undefined;
   }
 
   const now = new Date(yield* Clock.currentTimeMillis);
   const since = new Date(now.getTime() - Duration.toMillis(METRONOME_BACKDATING));
   const unsent = yield* unsentUsageChargesOf(chargeIds);
 
-  const run: UsageSendRun = {
-    configured: true,
-    ...(unsent.length === 0
-      ? { sent: 0, unsent: 0 }
-      : yield* sentCharges(metronome, unsent, since, now)),
-  };
+  const run = yield* sentCharges(metronome, unsent, since, now);
 
   yield* Effect.logInfo(`usage sent to Metronome: ${run.sent}, left unsent: ${run.unsent}`);
 

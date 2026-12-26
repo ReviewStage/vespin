@@ -18,7 +18,7 @@ import {
 import { AGENT_BRIEF, AGENT_MACHINE } from "@repo/features/agent-wire";
 import { HARNESS_SPEC } from "@repo/features/harness-spec";
 import { SANDBOX_LEASE_TTL } from "@repo/sandbox";
-import { Clock, Duration, Effect, Option } from "effect";
+import { Duration, Option } from "effect";
 import { AGENT_WAKEUP } from "../agents/coder-host/agent-wakeup-bounds.js";
 import { CODER } from "../agents/coder-host/bounds.js";
 import { coderInstructions, managerInstructions } from "../agents/coder-host/instructions.js";
@@ -263,12 +263,4 @@ export function buildAdminCatalog(now: number, environment: string | undefined):
     limits: serviceLimits(),
     pipeline: turnPipelineOf(environment),
   };
-}
-
-export interface AdminCatalogOptions {
-  readCatalog: (now: number) => Effect.Effect<AdminCatalog>;
-}
-
-export function handleAdminCatalog(options: AdminCatalogOptions): Effect.Effect<AdminCatalog> {
-  return Effect.flatMap(Clock.currentTimeMillis, options.readCatalog);
 }

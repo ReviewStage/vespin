@@ -39,7 +39,6 @@ const UsageFilterSchema = Schema.Struct({
   fetchStart: Schema.Date,
   fetchStartDay: Schema.String,
   scope: AdminMetricsScopeSchema,
-  userId: Schema.NullOr(Schema.String),
 });
 
 type UsageFilter = typeof UsageFilterSchema.Type;
@@ -48,18 +47,7 @@ const MergedWindowFilterSchema = Schema.Struct({
   windowStart: Schema.Date,
   windowEnd: Schema.Date,
   scope: AdminMetricsScopeSchema,
-  userId: Schema.NullOr(Schema.String),
 });
-
-function keptAccounts(filter: {
-  readonly scope: AdminMetricsScope;
-  readonly userId: string | null;
-}) {
-  return and(
-    keptByScope(filter.scope),
-    filter.userId === null ? undefined : eq(user.id, filter.userId),
-  );
-}
 
 const parentConversation = alias(conversations, "parent_conversation");
 
@@ -106,7 +94,11 @@ const findTokenUsage = SqlSchema.findAll({
         .innerJoin(conversations, eq(conversations.id, turns.conversationId))
         .leftJoin(parentConversation, eq(parentConversation.id, conversations.parentConversationId))
         .where(
-          and(isNotNull(turns.usage), gte(TURN_INSTANT, filter.fetchStart), keptAccounts(filter)),
+          and(
+            isNotNull(turns.usage),
+            gte(TURN_INSTANT, filter.fetchStart),
+            keptByScope(filter.scope),
+          ),
         )
         .as("shares");
 
@@ -164,7 +156,7 @@ const findDictationSeconds = SqlSchema.findAll({
           and(
             gte(hostedUsage.day, filter.fetchStartDay),
             gt(hostedUsage.dictationSeconds, 0),
-            keptAccounts(filter),
+            keptByScope(filter.scope),
           ),
         )
         .groupBy(hostedUsage.day, hostedUsage.userId),
@@ -187,7 +179,7 @@ const findMergedPullRequestsTotal = SqlSchema.findOneOption({
           and(
             gte(PULL_REQUEST_MERGED_AT_MS, filter.windowStart.getTime()),
             lt(PULL_REQUEST_MERGED_AT_MS, filter.windowEnd.getTime()),
-            keptAccounts(filter),
+            keptByScope(filter.scope),
           ),
         ),
     ),
@@ -213,7 +205,7 @@ const findMergedPullRequestsByAccount = SqlSchema.findAll({
           and(
             gte(PULL_REQUEST_MERGED_AT_MS, filter.windowStart.getTime()),
             lt(PULL_REQUEST_MERGED_AT_MS, filter.windowEnd.getTime()),
-            keptAccounts(filter),
+            keptByScope(filter.scope),
           ),
         )
         .groupBy(agentTable.userId),
@@ -231,7 +223,6 @@ function readAdminCostUsage(input: {
   now: number;
   windowDays: AdminMetricsWindow;
   scope: AdminMetricsScope;
-  userId?: string | undefined;
 }): Effect.Effect<AdminCostUsage, StoreFailure, DatabaseServices> {
   return Effect.gen(function* () {
     const keys = costWindowKeys(input.now, input.windowDays);
@@ -243,14 +234,12 @@ function readAdminCostUsage(input: {
       fetchStart: dayStart(fetchStartDay),
       fetchStartDay,
       scope: input.scope,
-      userId: input.userId ?? null,
     };
 
     const mergedFilter = {
       windowStart: dayStart(windowStartDay),
       windowEnd: new Date(dayStart(windowEndDay).getTime() + DAY_MS),
       scope: input.scope,
-      userId: input.userId ?? null,
     };
 
     const [tokens, dictation, mergedTotal, mergedByAccount] = yield* Effect.all(

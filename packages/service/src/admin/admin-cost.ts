@@ -68,7 +68,6 @@ export interface PricedCostRow {
   runtime: AgentRuntime | null;
   usd: number | undefined;
   tokens: number;
-  seconds: number;
 }
 
 interface CostWindowKeys {
@@ -109,7 +108,6 @@ function priceTokenRow(row: AdminCostTokenRow, offered: readonly OfferedModel[])
     runtime: row.runtime,
     usd,
     tokens: row.inputTokens + row.outputTokens,
-    seconds: 0,
   };
 }
 
@@ -124,7 +122,6 @@ function priceSecondsRow(row: AdminCostSecondsRow): PricedCostRow {
     runtime: null,
     usd: (row.seconds / SECONDS_PER_MINUTE) * price.usdPerMinute,
     tokens: 0,
-    seconds: row.seconds,
   };
 }
 
