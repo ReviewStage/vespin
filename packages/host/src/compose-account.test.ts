@@ -60,6 +60,18 @@ const until = (holds: () => boolean) =>
     for (let turn = 0; turn < 2_000 && !holds(); turn += 1) await nextTurn();
   });
 
+const kernelIn = (stateRoot: string) =>
+  hostKernelOver({
+    stateRoot,
+    runMode: runModeFor({ capture: false, fixture: false }),
+    accountBaseUrl: ACCOUNT_BASE_URL,
+    now: () => 0,
+    createId: () => "id",
+    report: () => undefined,
+    emit: () => undefined,
+    openExternal: async () => undefined,
+  });
+
 const signedInAccount = (input: {
   readonly kernel: HostKernel;
   readonly machine: Layer.Layer<AppIdentity>;
@@ -142,16 +154,7 @@ it.effect(
       const stateRoot = yield* temporaryDirectoryScoped("account-switch-");
       const gate: string[] = [];
 
-      const kernel = hostKernelOver({
-        stateRoot,
-        runMode: runModeFor({ capture: false, fixture: false }),
-        accountBaseUrl: ACCOUNT_BASE_URL,
-        now: () => 0,
-        createId: () => "id",
-        report: () => undefined,
-        emit: () => undefined,
-        openExternal: async () => undefined,
-      });
+      const kernel = kernelIn(stateRoot);
 
       const account = yield* desktopAccount({
         kernel,
@@ -197,18 +200,6 @@ it.effect(
   "a picture's source, and where every picture stands, carry the account's header only to screens in the host's own process, and are answered nothing elsewhere",
   () =>
     Effect.gen(function* () {
-      const kernelIn = (stateRoot: string) =>
-        hostKernelOver({
-          stateRoot,
-          runMode: runModeFor({ capture: false, fixture: false }),
-          accountBaseUrl: ACCOUNT_BASE_URL,
-          now: () => 0,
-          createId: () => "id",
-          report: () => undefined,
-          emit: () => undefined,
-          openExternal: async () => undefined,
-        });
-
       const machine = Layer.succeed(AppIdentity, {
         appVersion: "0.0.0-test",
         packaged: false,
@@ -252,16 +243,7 @@ it.effect(
       vi.spyOn(globalThis, "fetch").mockImplementation(accountService);
 
       const phone = yield* signedInAccount({
-        kernel: hostKernelOver({
-          stateRoot: yield* temporaryDirectoryScoped("account-picture-renewed-"),
-          runMode: runModeFor({ capture: false, fixture: false }),
-          accountBaseUrl: ACCOUNT_BASE_URL,
-          now: () => 0,
-          createId: () => "id",
-          report: () => undefined,
-          emit: () => undefined,
-          openExternal: async () => undefined,
-        }),
+        kernel: kernelIn(yield* temporaryDirectoryScoped("account-picture-renewed-")),
         machine: Layer.succeed(AppIdentity, {
           appVersion: "0.0.0-test",
           packaged: false,
