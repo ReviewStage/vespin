@@ -40,6 +40,7 @@ import {
   useShortcutTargetOn,
 } from "../shortcut-target.js";
 import { useSteadyDoor } from "../steady-door.js";
+import { useTaskListCollections, useTaskListRow } from "../task-list-collections.js";
 import type { HeldAction } from "../tasks/terminal-held.js";
 import type { TerminalKind } from "../tasks/terminal-session.js";
 import type { AgentsControl } from "../tasks/use-agents.js";
@@ -362,11 +363,16 @@ export function useAgentActions(
   const { mutate: openMacTerminal } = useMutation(pressMutation(ACT_KIND.MAC_TERMINAL_LOCAL_AGENT));
   const thisMac = useThisMac();
   const local = agent.machine === AGENT_MACHINE.DEVICE;
+  const repository = useTaskListRow(useTaskListCollections().agents, agent.id)?.repository;
   const onThisMac = thisMac?.deviceId !== undefined && agent.mac?.deviceId === thisMac.deviceId;
 
   const terminal =
     agentShellPlace(agent) === RUN_ACTION_PLACE.LOCAL && macTerminal && onThisMac
-      ? () => openMacTerminal({ agentId: agent.id })
+      ? () =>
+          openMacTerminal({
+            agentId: agent.id,
+            ...(repository != null && { repository }),
+          })
       : undefined;
 
   const changeFace = (face: ManagerFace) => {

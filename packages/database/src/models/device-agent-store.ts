@@ -42,6 +42,7 @@ import { agentTable } from "../schemas/agent.js";
 import { device } from "../schemas/device.js";
 import { deviceAgentLine, deviceAgentRequest } from "../schemas/device-agent.js";
 import { conversations } from "../schemas/storage.js";
+import { PRIMARY_REPOSITORY } from "./primary-repository.js";
 
 type DeviceAgentEffect<A> = Effect.Effect<A, StoreFailure, DatabaseServices>;
 
@@ -197,6 +198,8 @@ const DeviceAgentPinSchema = Schema.Struct({
   userId: Schema.String,
   agentId: Schema.String,
   deviceId: Schema.NullOr(Schema.String),
+  repository: Schema.NullOr(Schema.String),
+  cwd: Schema.NullOr(Schema.String),
 });
 
 export type DeviceAgentPin = typeof DeviceAgentPinSchema.Type;
@@ -234,6 +237,8 @@ const PIN_COLUMNS = {
   userId: agentTable.userId,
   agentId: agentTable.id,
   deviceId: agentTable.deviceId,
+  repository: PRIMARY_REPOSITORY,
+  cwd: agentTable.cwd,
 };
 
 const findPinOfSession = SqlSchema.findOneOption({

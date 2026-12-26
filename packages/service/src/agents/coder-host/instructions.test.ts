@@ -95,7 +95,7 @@ const cloudCoderInstructions = (
     });
   });
 
-const instructionsOn = (onHostVm: boolean) =>
+const instructionsOn = (onHostVm: boolean, folder?: string) =>
   Effect.gen(function* () {
     const userId = `user-${randomUUID()}`;
     yield* Effect.flatMap(Database, (db) =>
@@ -118,7 +118,8 @@ const instructionsOn = (onHostVm: boolean) =>
       effort: "high",
       descriptionSnapshot: "# Invitations\n",
       prompt: null,
-      repository: null,
+      repository: folder === undefined ? null : "Acme/Relay",
+      cwd: folder,
       runtime: CONVERSATION_RUNTIME.CLAUDE_CODE,
       machine: AGENT_MACHINE.DEVICE,
       deviceId,
@@ -128,6 +129,17 @@ const instructionsOn = (onHostVm: boolean) =>
     const agent = Option.getOrThrow(started).agent;
 
     return agentCoderInstructions(agent, {
+      ...(folder !== undefined && {
+        place: { cwd: folder, checkoutPath: `${folder}/acme/relay`, sharedFiles: "/tmp/one" },
+        repositories: [
+          {
+            repository: "Acme/Api",
+            headBranch: null,
+            pullRequest: null,
+            baseBranch: "release",
+          },
+        ],
+      }),
       authorship: undefined,
       workspace: "acme",
       developerName: undefined,
@@ -175,6 +187,20 @@ it.layer(getTestDB())("a coding agent's instructions", (it) => {
         expect(among).toContain("cut your branch from the branch named for it above");
         expect(among).toContain("Bash starts in `/workspace`, which is no repository itself");
         expect(alone + among).not.toContain("/workspace/repository");
+      }),
+  );
+
+  it.effect(
+    "an agent on a Mac whose shell starts above its repositories is told the folder each is in there, and none in the cloud's",
+    () =>
+      Effect.gen(function* () {
+        const folder = "/Users/fixture/.vespin/agents/one";
+        const told = yield* instructionsOn(false, folder);
+
+        expect(told).toContain(`\`Acme/Relay\` is checked out at \`${folder}/acme/relay\``);
+        expect(told).toContain(`\`Acme/Api\`, at \`${folder}/acme/api\` on \`release\`.`);
+        expect(told).toContain(`repositories are at \`${folder}/<owner>/<name>\``);
+        expect(told).not.toContain("/workspace");
       }),
   );
 

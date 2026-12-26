@@ -42,7 +42,11 @@ import {
   MESSAGE_SENDER,
 } from "@repo/features/agent-wire";
 import { AUTOMATION_FIRING } from "@repo/features/automation-wire";
-import { DEVICE_CAPABILITY, DEVICE_VMS_UNAVAILABLE } from "@repo/features/device-agent-wire";
+import {
+  DEVICE_CAPABILITY,
+  DEVICE_VMS_UNAVAILABLE,
+  type DeviceCapability,
+} from "@repo/features/device-agent-wire";
 import { MACHINE_COMMAND_MODE } from "@repo/features/machine-command-wire";
 import { MANAGER_FACE_CHARACTER, MANAGER_FACE_COLOR } from "@repo/features/manager-face";
 import { MANAGER_TEMPLATE_DRAFT } from "@repo/features/manager-templates";
@@ -108,7 +112,7 @@ const SUITE = Layer.merge(getTestDB(), sandboxes.layer);
 const RELAY = { owner: "Acme", name: "Relay" } as const;
 const RELAY_REPOSITORY = `${RELAY.owner}/${RELAY.name}`;
 
-const INSTALLATIONS: readonly InstallationFixture[] = Array.from({ length: 19 }, (_, index) => ({
+const INSTALLATIONS: readonly InstallationFixture[] = Array.from({ length: 20 }, (_, index) => ({
   id: 8_000 + index,
   login: RELAY.owner,
   accountId: 80_000 + index,
@@ -857,6 +861,40 @@ it.layer(SUITE)("an agent started on a prompt", (it) => {
 
         expect(yield* cwdIn(one.owner, one.workspaceId)).toBe("/workspace/acme/relay");
         expect(yield* cwdIn(owner, workspaceId)).toBe("/workspace");
+      }),
+  );
+
+  it.effect(
+    "an agent in a folder on a Mac that makes a worktree per repository works in its own folder there by the cloud's rule, and on an older Mac keeps the one checkout",
+    () =>
+      Effect.gen(function* () {
+        const { owner, workspaceId } = yield* openConnectedWorkspace;
+        const { agentSessions } = fakeAgentSessions();
+
+        const startedOn = (capabilities: readonly DeviceCapability[]) =>
+          Effect.gen(function* () {
+            const deviceId = randomUUID();
+            yield* registerDevice(owner, {
+              id: deviceId,
+              name: "Studio",
+              ...DEVICE_LAYOUT,
+              capabilities: [DEVICE_CAPABILITY.GITHUB_SIGN_IN, ...capabilities],
+            });
+            const ask = yield* promptAsk(owner, workspaceId);
+
+            const started = yield* startAgent(agentSessions, owner, {
+              ...ask,
+              runsOn: { machine: AGENT_MACHINE.DEVICE, deviceId },
+            }).pipe(Effect.provide(services));
+
+            return Option.getOrThrow(yield* readAgent(owner, started.agent.id));
+          });
+
+        const apart = yield* startedOn([DEVICE_CAPABILITY.REPOSITORY_WORKTREES]);
+        const older = yield* startedOn([]);
+
+        expect(apart.cwd).toBe(`${DEVICE_LAYOUT.home}/.vespin/agents/${apart.id}/acme/relay`);
+        expect(older.cwd).toBeNull();
       }),
   );
 

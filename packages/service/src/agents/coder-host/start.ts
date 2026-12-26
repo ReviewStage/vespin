@@ -146,6 +146,7 @@ import {
   signInRefusalOf,
   validateModelChoice,
 } from "../../providers/model-catalog.js";
+import { macWorktreesFolder } from "../machine/device-machine.js";
 import { runsInCloudSandbox, runsInSandbox, type SandboxedAgent } from "../machine/in-sandbox.js";
 import { mentionedServers } from "../mentioned-context.js";
 import { readMentioned } from "../mentioned-reads.js";
@@ -1024,10 +1025,12 @@ const startedAsOf = Effect.fnUntraced(function* (
   );
 });
 
-const cloudCwdOf = Effect.fnUntraced(function* (
+const startingCwdOf = Effect.fnUntraced(function* (
   userId: string,
   landing: StartLanding,
   source: Agent | undefined,
+  placed: SandboxedAgent & { readonly deviceId?: string | undefined },
+  agentId: string,
 ): Effect.fn.Return<
   string | undefined,
   HostedRefusal,
@@ -1037,11 +1040,22 @@ const cloudCwdOf = Effect.fnUntraced(function* (
 
   if (repository === null) return undefined;
 
-  if (source !== undefined && startedFrom?.snapshot !== undefined) return source.cwd ?? undefined;
+  const inCloud = runsInCloudSandbox(placed);
+
+  if (inCloud && source !== undefined && startedFrom?.snapshot !== undefined) {
+    return source.cwd ?? undefined;
+  }
+
+  const macFolder =
+    inCloud || runsInSandbox(placed) || placed.deviceId === undefined
+      ? Option.none()
+      : yield* hostedStoreOrUnavailable(macWorktreesFolder(userId, placed.deviceId, agentId));
+
+  if (!inCloud && Option.isNone(macFolder)) return undefined;
 
   const connected = yield* githubReachOrRefusal(connectedRepositories({ workspaceId, userId }));
 
-  return startingCwd(repository, connected.length);
+  return startingCwd(repository, connected.length, Option.getOrUndefined(macFolder));
 });
 
 const extrasReached = Effect.fnUntraced(function* (
@@ -1192,10 +1206,12 @@ export const startAgent = /* @__PURE__ */ Effect.fn("web/startAgent")(function* 
 
   if (placed.machine === AGENT_MACHINE.VERCEL) yield* cloudStartGate(userId, landing.workspaceId);
 
+  const agentId = ask.id ?? randomUUID();
+
   const cwd =
-    runsInCloudSandbox(placed) && ask.kind !== AGENT_KIND.MANAGER
-      ? yield* cloudCwdOf(userId, landing, rules.source)
-      : undefined;
+    ask.kind === AGENT_KIND.MANAGER
+      ? undefined
+      : yield* startingCwdOf(userId, landing, rules.source, placed, agentId);
 
   const creating = createAgent(userId, {
     ...brief,
@@ -1212,7 +1228,7 @@ export const startAgent = /* @__PURE__ */ Effect.fn("web/startAgent")(function* 
     managerTemplate: ask.managerTemplate,
     instructions: ask.instructions,
     privateTo: ask.privateTo,
-    id: ask.id,
+    id: agentId,
     idempotencyKey: ask.idempotencyKey,
     model: choice.model,
     effort: choice.effort,

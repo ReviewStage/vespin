@@ -350,6 +350,7 @@ const followingDevice = (
           return "exit 0";
         },
         snapshotScript: () => "exit 0",
+        isWorktreeOf: () => false,
         repositoryReachedScript: () => REACH_CHECK,
         freshFile: () => Effect.void,
       }),

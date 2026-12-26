@@ -11,6 +11,7 @@ import {
   MANAGER_ROLE,
   type ManagerRole,
 } from "@repo/features/agent-wire";
+import { deviceAgentRepositoryPath } from "@repo/features/device-agent-wire";
 import { GITHUB_ACCESS } from "@repo/features/github-repositories-wire";
 import { INTEGRATION_NAME, type IntegrationProvider } from "@repo/features/integration-wire";
 import { LINK_DESTINATION, linkOf, taskLinkStep } from "@repo/features/link-grammar";
@@ -149,6 +150,10 @@ function machineLines(machine: CoderMachine, repository: boolean): string[] {
 
 const WORKSPACE_REPOSITORIES_LINE = `Your workspace's repositories are on your machine at \`${REPOSITORY_SANDBOX_CONTRACT.PATH.WORKSPACE}/<owner>/<name>\`, both in lowercase. Any not there yet are being copied onto your machine in the background, each landing whole: one still copying has a \`<name>.copying\` folder beside where it lands. Where you need one before it lands, or it never does, clone it there yourself with \`git clone https://github.com/<owner>/<name>.git ${REPOSITORY_SANDBOX_CONTRACT.PATH.WORKSPACE}/<owner>/<name>\`, since its credential stands at your machine's network and no token goes in the command. Where that clone fails, say the repository could not be copied, never that the workspace has no repositories.`;
 
+function macRepositoriesLine(folder: string): string {
+  return `Your workspace's repositories are at \`${folder}/<owner>/<name>\`, both in lowercase, each a git worktree like your checkout. Any not there yet are being made in the background, each landing whole. One that never lands could not be made, most often because this machine's own GitHub sign-in does not reach it: say that, never that the workspace has no repositories.`;
+}
+
 interface PlacedRepository {
   readonly repository: string;
   readonly folder: string;
@@ -181,7 +186,7 @@ function repositoryLines(
     `${own}.`,
     ...others,
     `${shell} starts in \`${cwd}\`, which is no repository itself: run \`git\` and \`gh\` in a repository's own folder, and read its \`AGENTS.md\` or \`CLAUDE.md\` before you work in it, since neither is loaded for you. In a repository other than \`${repository}\`, cut your branch from the branch named for it above, or its default branch where none is named, and open your pull request against that.`,
-    WORKSPACE_REPOSITORIES_LINE,
+    machine.local ? macRepositoriesLine(cwd) : WORKSPACE_REPOSITORIES_LINE,
   ];
 }
 
@@ -634,6 +639,18 @@ export function agentCoderInstructions(agent: Agent, context: AgentInstructionsC
   return rules === undefined ? told : `${told}\n\n${rules}`;
 }
 
+function extraFolderOf(
+  agent: Agent,
+  place: AgentInstructionsContext["place"],
+  repository: string,
+): string | undefined {
+  if (runsInCloudSandbox(agent)) return repositoryFolderOf(agent, repository);
+
+  return runsInSandbox(agent) || place === undefined || place.cwd === place.checkoutPath
+    ? undefined
+    : deviceAgentRepositoryPath(place.cwd, repository);
+}
+
 function agentRoleInstructions(agent: Agent, context: AgentInstructionsContext): string {
   const { taskId } = agent;
 
@@ -675,13 +692,13 @@ function agentRoleInstructions(agent: Agent, context: AgentInstructionsContext):
       checkoutPath: context.place?.checkoutPath ?? ownFolderOf(agent),
       sharedFiles: context.place?.sharedFiles ?? SANDBOX_MACHINE.sharedFiles,
     },
-    extras: runsInCloudSandbox(agent)
-      ? besideOwn(agent.repository, context.repositories ?? []).map((each) => ({
-          repository: each.repository,
-          folder: repositoryFolderOf(agent, each.repository),
-          baseBranch: each.baseBranch,
-        }))
-      : [],
+    extras: besideOwn(agent.repository, context.repositories ?? []).flatMap((each) => {
+      const folder = extraFolderOf(agent, context.place, each.repository);
+
+      return folder === undefined
+        ? []
+        : [{ repository: each.repository, folder, baseBranch: each.baseBranch }];
+    }),
     workspace: context.workspace,
     wakesOff: context.wakesOff,
     workingStyle,

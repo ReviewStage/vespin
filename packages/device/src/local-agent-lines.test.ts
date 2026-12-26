@@ -78,6 +78,7 @@ const directMac = (tempFolder: string) => ({
   deviceCapabilities: [DEVICE_CAPABILITY.DISCARD],
   worktreeScript: () => WORKTREE_SCRIPT,
   snapshotScript: () => "exit 0",
+  isWorktreeOf: () => false,
   repositoryReachedScript: () => "exit 0",
   freshFile: () => Effect.void,
 });

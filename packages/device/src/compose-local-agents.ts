@@ -25,12 +25,14 @@ import {
   type DeviceAgentRelease,
   type DeviceAgentRequest,
   type DeviceAgentRoots,
+  type DeviceAgentWorkspace,
   type DeviceLaunchStep,
   type DeviceLaunchUnstarted,
   deviceAgentAttachmentsFolder,
   deviceAgentFilesPayloadSchema,
   deviceAgentLaunchPayloadSchema,
   deviceAgentLayoutIn,
+  deviceAgentRepositoryPath,
   deviceAgentStdinPayloadSchema,
   deviceAgentsFolder,
   deviceAgentTempFolder,
@@ -44,6 +46,7 @@ import {
   LocalAgentPlatform,
   Reporter,
 } from "@repo/host/seams";
+import { sameRepository } from "@repo/wire";
 import { cappedExponential } from "@repo/wire/effect";
 import {
   Clock,
@@ -111,6 +114,8 @@ const WORKTREE_DEADLINE = Duration.millis(DEVICE_AGENT_BOUNDS.WORKTREE_MS);
 
 const NOT_STARTED = 1;
 
+const WORKTREES_AT_ONCE = 4;
+
 const SIGN_IN_CHECK_DEADLINE = Duration.minutes(2);
 
 const POSIX_SHELL = "/bin/sh";
@@ -167,6 +172,29 @@ function gatewayPrinted(printed: string): Readonly<Record<string, string>> {
 type DeviceSetupRegister = Pick<DeviceAgentDevice, "setup" | "setupFailure">;
 
 const decodeLaunch = Schema.decodeUnknownOption(deviceAgentLaunchPayloadSchema);
+
+type LaunchPayload = typeof deviceAgentLaunchPayloadSchema.Type;
+
+interface LaunchFolders {
+  readonly cwd: string;
+  readonly checkoutPath: string;
+}
+
+function launchFolders(
+  layout: DeviceAgentLayout,
+  { repository, workspace }: LaunchPayload,
+): LaunchFolders | undefined {
+  if (workspace === undefined) {
+    return { cwd: layout.checkoutPath, checkoutPath: layout.checkoutPath };
+  }
+
+  if (repository === null) return undefined;
+  const checkoutPath = deviceAgentRepositoryPath(layout.folder, repository);
+  const { cwd } = workspace;
+
+  return cwd === checkoutPath || cwd === layout.folder ? { cwd, checkoutPath } : undefined;
+}
+
 const decodeStdin = Schema.decodeUnknownOption(deviceAgentStdinPayloadSchema);
 
 const RETIRE_LINE = `${JSON.stringify({ type: INPUT_LINE.RETIRE } satisfies InputLine)}\n`;
@@ -483,6 +511,7 @@ export function composeLocalAgents(
         let undelivered = 0;
 
         const answering = yield* FiberSet.make();
+        const makingBeside = yield* FiberMap.make<string>();
 
         const settle = (id: string, exitCode?: number) =>
           asked(client.settleLine(deviceId, id, exitCode));
@@ -495,16 +524,16 @@ export function composeLocalAgents(
 
         const madeWorktree = (
           agentId: string,
-          layout: DeviceAgentLayout,
+          worktree: string,
           repository: string | null,
           branch: string | null,
           fetching: Effect.Effect<void>,
         ) =>
           Effect.gen(function* () {
-            if (yield* fileSystem.exists(path.join(layout.checkoutPath, ".git"))) return true;
+            if (yield* fileSystem.exists(path.join(worktree, ".git"))) return true;
 
             if (repository === null) {
-              yield* fileSystem.makeDirectory(layout.checkoutPath, { recursive: true });
+              yield* fileSystem.makeDirectory(worktree, { recursive: true });
 
               return true;
             }
@@ -514,7 +543,7 @@ export function composeLocalAgents(
             const script = platform.worktreeScript({
               home: folder,
               repository,
-              worktree: layout.checkoutPath,
+              worktree,
               agentId,
               branch,
             });
@@ -543,10 +572,7 @@ export function composeLocalAgents(
             return Number(finished.value) === 0;
           }).pipe(Effect.orElseSucceed(() => false));
 
-        const identityKept = (
-          layout: DeviceAgentLayout,
-          identity: CheckoutIdentity | undefined,
-        ) => {
+        const identityKept = (worktree: string, identity: CheckoutIdentity | undefined) => {
           const run = agentOnBox(
             {
               command: "/bin/bash",
@@ -562,7 +588,7 @@ export function composeLocalAgents(
           return Effect.scoped(
             Effect.flatMap(
               ChildProcess.make(run.command, [...run.args], {
-                cwd: layout.checkoutPath,
+                cwd: worktree,
                 env: run.env,
                 extendEnv: false,
                 stdin: "ignore",
@@ -610,13 +636,37 @@ export function composeLocalAgents(
             return Option.isSome(code) && Number(code.value) === 0;
           }).pipe(Effect.orElseSucceed(() => false));
 
-        const workExists = (layout: DeviceAgentLayout, withRepository: boolean) =>
+        const workExists = (checkoutPath: string, withRepository: boolean) =>
           Effect.orElseSucceed(
-            fileSystem.exists(
-              withRepository ? path.join(layout.checkoutPath, ".git") : layout.checkoutPath,
-            ),
+            fileSystem.exists(withRepository ? path.join(checkoutPath, ".git") : checkoutPath),
             () => false,
           );
+
+        const madeBeside = (
+          agentId: string,
+          layout: DeviceAgentLayout,
+          { repository, branch }: DeviceAgentWorkspace["repositories"][number],
+          identity: CheckoutIdentity | undefined,
+        ) =>
+          Effect.gen(function* () {
+            const worktree = deviceAgentRepositoryPath(layout.folder, repository);
+
+            if (!(yield* workExists(worktree, true)) && !(yield* signInReaches(repository))) {
+              return report(
+                "one of a local agent's other repositories is not reached on this machine's own GitHub sign-in, so it was left out",
+              );
+            }
+
+            if (!(yield* madeWorktree(agentId, worktree, repository, branch, Effect.void))) {
+              return report("one of a local agent's other repositories could not be made");
+            }
+
+            if ((yield* identityKept(worktree, identity)) !== 0) {
+              report(
+                "a local agent's commit identity could not be set in one of its other repositories",
+              );
+            }
+          });
 
         const launched = (
           agentId: string,
@@ -628,18 +678,24 @@ export function composeLocalAgents(
             const layout = layoutIn(folder, agentId);
             const payload = decodeLaunch(line.payload);
 
+            const folders = Option.getOrUndefined(
+              Option.map(payload, (read) => launchFolders(layout, read)),
+            );
+
             if (
               Option.isNone(payload) ||
               secrets === undefined ||
-              payload.value.checkoutPath !== layout.checkoutPath
+              folders === undefined ||
+              payload.value.checkoutPath !== folders.checkoutPath
             ) {
               return yield* notStarted(line.id);
             }
 
-            const { repository, identity } = payload.value;
+            const { cwd, checkoutPath } = folders;
+            const { repository, identity, workspace } = payload.value;
             const withRepository = repository !== null;
             yield* keepOwnedAgent(kernel.stateRoot, agentId);
-            const worked = yield* workExists(layout, withRepository);
+            const worked = yield* workExists(checkoutPath, withRepository);
             const cleared = sessionResumed(secrets.stdin) && !worked;
 
             if (cleared) {
@@ -656,7 +712,7 @@ export function composeLocalAgents(
 
             const made = yield* madeWorktree(
               agentId,
-              layout,
+              checkoutPath,
               repository,
               payload.value.startBranch ?? payload.value.defaultBranch ?? null,
               stepReported(agentScope, line.id, DEVICE_LAUNCH_STEP.FETCHING),
@@ -673,9 +729,23 @@ export function composeLocalAgents(
               return yield* notStarted(line.id);
             }
 
+            const beside = (workspace?.repositories ?? []).filter(
+              (each) => !sameRepository(each.repository, repository),
+            );
+
+            yield* FiberMap.run(
+              makingBeside,
+              agentId,
+              Effect.forEach(beside, (each) => madeBeside(agentId, layout, each, identity), {
+                concurrency: WORKTREES_AT_ONCE,
+                discard: true,
+              }),
+              { onlyIfMissing: true },
+            );
+
             const runnerScope = yield* Scope.fork(agentScope);
 
-            const kept = withRepository ? yield* identityKept(layout, identity) : undefined;
+            const kept = withRepository ? yield* identityKept(checkoutPath, identity) : undefined;
 
             if (withRepository && kept !== 0) {
               yield* Scope.close(runnerScope, Exit.void);
@@ -698,7 +768,7 @@ export function composeLocalAgents(
             const command = platform.launch({
               agentId,
               folder: layout.folder,
-              checkout: layout.checkoutPath,
+              checkout: checkoutPath,
               node: platform.tools.node,
               bundle: platform.runnerBundle,
               env: {
@@ -711,7 +781,7 @@ export function composeLocalAgents(
             });
 
             const started = yield* ChildProcess.make(command.command, [...command.args], {
-              cwd: layout.checkoutPath,
+              cwd,
               env: command.env,
               extendEnv: false,
               stdin: {
@@ -780,11 +850,50 @@ export function composeLocalAgents(
             yield* ended(runner);
           });
 
-        const folderRemoved = (layout: DeviceAgentLayout) =>
+        const sharedGitOf = (worktree: string) =>
+          Effect.map(
+            Effect.option(fileSystem.readFileString(path.join(worktree, ".git"))),
+            Option.flatMap((text) => {
+              const linked = /^gitdir: (.+)$/mu.exec(text)?.[1];
+
+              return linked === undefined
+                ? Option.none()
+                : Option.some(path.resolve(worktree, linked, "..", ".."));
+            }),
+          );
+
+        const worktreesBeside = (layout: DeviceAgentLayout) =>
           Effect.gen(function* () {
-            const link = yield* Effect.option(
-              fileSystem.readFileString(path.join(layout.checkoutPath, ".git")),
-            );
+            const owners = yield* fileSystem
+              .readDirectory(layout.folder)
+              .pipe(Effect.catchReason("PlatformError", "NotFound", () => Effect.succeed([])));
+
+            const worktrees: string[] = [];
+
+            for (const owner of owners) {
+              const names = yield* Effect.orElseSucceed(
+                fileSystem.readDirectory(path.join(layout.folder, owner)),
+                () => [],
+              );
+
+              for (const name of names) {
+                const worktree = path.join(layout.folder, owner, name);
+                const shared = yield* sharedGitOf(worktree);
+
+                if (
+                  Option.exists(shared, (git) => platform.isWorktreeOf(git, `${owner}/${name}`))
+                ) {
+                  worktrees.push(worktree);
+                }
+              }
+            }
+
+            return worktrees;
+          });
+
+        const folderRemoved = (layout: DeviceAgentLayout, worktrees: readonly string[]) =>
+          Effect.gen(function* () {
+            const shared = yield* Effect.forEach(worktrees, sharedGitOf);
 
             for (const place of agentPlaces(layout)) {
               yield* fileSystem
@@ -792,36 +901,32 @@ export function composeLocalAgents(
                 .pipe(Effect.catchReason("PlatformError", "NotFound", () => Effect.void));
             }
 
-            const linked = Option.flatMap(link, (text) =>
-              Option.fromNullishOr(/^gitdir: (.+)$/mu.exec(text)?.[1]),
-            );
-
-            if (Option.isNone(linked)) return;
-            const shared = path.resolve(layout.checkoutPath, linked.value, "..", "..");
-            yield* Effect.ignore(
-              Effect.scoped(
-                Effect.flatMap(
-                  ChildProcess.make("git", ["worktree", "prune"], {
-                    cwd: shared,
-                    env: shellVariables,
-                    extendEnv: false,
-                    stdin: "ignore",
-                    stdout: "ignore",
-                    stderr: "ignore",
-                    forceKillAfter: KILL_GRACE,
-                  }),
-                  (handle) => handle.exitCode,
-                ),
-              ).pipe(Effect.timeoutOption(WORKTREE_DEADLINE)),
-            );
+            for (const git of shared.flatMap(Option.toArray)) {
+              yield* Effect.ignore(
+                Effect.scoped(
+                  Effect.flatMap(
+                    ChildProcess.make("git", ["worktree", "prune"], {
+                      cwd: git,
+                      env: shellVariables,
+                      extendEnv: false,
+                      stdin: "ignore",
+                      stdout: "ignore",
+                      stderr: "ignore",
+                      forceKillAfter: KILL_GRACE,
+                    }),
+                    (handle) => handle.exitCode,
+                  ),
+                ).pipe(Effect.timeoutOption(WORKTREE_DEADLINE)),
+              );
+            }
           });
 
-        const snapshotSaved = (agentId: string, layout: DeviceAgentLayout) =>
+        const snapshotSaved = (agentId: string, worktree: string) =>
           Effect.scoped(
             Effect.flatMap(
               ChildProcess.make(
                 "/bin/bash",
-                ["-c", platform.snapshotScript({ worktree: layout.checkoutPath, agentId })],
+                ["-c", platform.snapshotScript({ worktree, agentId })],
                 {
                   cwd: folder,
                   stdin: "ignore",
@@ -841,15 +946,18 @@ export function composeLocalAgents(
         const discarded = (agentId: string) =>
           Effect.gen(function* () {
             yield* stopped(agentId);
+            yield* FiberMap.remove(makingBeside, agentId);
             const layout = layoutIn(folder, agentId);
+            const worktrees = [layout.checkoutPath, ...(yield* worktreesBeside(layout))];
 
-            if (!(yield* snapshotSaved(agentId, layout))) {
+            for (const worktree of worktrees) {
+              if (yield* snapshotSaved(agentId, worktree)) continue;
               report(`a local agent's work could not be saved, so its folder was kept: ${agentId}`);
 
               return;
             }
 
-            yield* folderRemoved(layout);
+            yield* folderRemoved(layout, worktrees);
             yield* forgetOwnedAgent(kernel.stateRoot, agentId);
           }).pipe(
             Effect.catch((error) =>
