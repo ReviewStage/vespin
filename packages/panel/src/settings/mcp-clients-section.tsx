@@ -237,15 +237,28 @@ function ClientRow({
   );
 }
 
-function shownClients(
-  listed: readonly McpClient[],
-  revoked: ReadonlyMap<string, McpClient>,
-): readonly McpClient[] {
-  const standing = listedMcpClients(listed).filter((client) => !revoked.has(client.clientId));
+type Grants = ReadonlyMap<string, McpClient["allowedAt"]>;
 
-  return [...standing, ...revoked.values()].toSorted(
+function grantsOf(clients: readonly McpClient[]): Grants {
+  return new Map(clients.map((client) => [client.clientId, client.allowedAt]));
+}
+
+function shownClients(listed: readonly McpClient[], revoked: ReadonlyMap<string, McpClient>) {
+  const disconnected = new Map(revoked);
+  const connected: McpClient[] = [];
+
+  for (const client of listedMcpClients(listed)) {
+    if (revoked.get(client.clientId)?.allowedAt === client.allowedAt) continue;
+
+    disconnected.delete(client.clientId);
+    connected.push(client);
+  }
+
+  const shown = [...connected, ...disconnected.values()].toSorted(
     (one, other) => (other.allowedAt ?? 0) - (one.allowedAt ?? 0),
   );
+
+  return { shown, disconnected };
 }
 
 function ConnectBody({
@@ -295,7 +308,7 @@ function ConnectBody({
 
 interface Connecting {
   readonly agent: ConnectAgent;
-  readonly listed: ReadonlySet<string>;
+  readonly listed: Grants;
 }
 
 function ConnectRows({
@@ -309,13 +322,17 @@ function ConnectRows({
   const press = useRef<HTMLButtonElement | null>(null);
   const [connecting, setConnecting] = useState<Connecting | undefined>(undefined);
 
-  const agent =
-    connecting === undefined || clients.some((client) => !connecting.listed.has(client.clientId))
-      ? undefined
-      : connecting.agent;
+  if (
+    connecting !== undefined &&
+    clients.some((client) => connecting.listed.get(client.clientId) !== client.allowedAt)
+  ) {
+    setConnecting(undefined);
+  }
+
+  const agent = connecting?.agent;
 
   const connect = (picked: ConnectAgent) =>
-    setConnecting({ agent: picked, listed: new Set(clients.map((client) => client.clientId)) });
+    setConnecting({ agent: picked, listed: grantsOf(clients) });
 
   const cancel = () => {
     setConnecting(undefined);
@@ -376,10 +393,10 @@ export function McpSection(): React.JSX.Element {
   const { held, retry } = useLiveRead(mcpClientsQuery(accountId));
   const rows = heldValue(held);
   const [revoked, setRevoked] = useState<ReadonlyMap<string, McpClient>>(new Map());
-  const [known, setKnown] = useState<ReadonlySet<string> | undefined>(undefined);
+  const [known, setKnown] = useState<Grants | undefined>(undefined);
 
   if (rows !== undefined && known === undefined) {
-    setKnown(new Set(rows.clients.map((client) => client.clientId)));
+    setKnown(grantsOf(rows.clients));
   }
 
   if (rows === undefined && held.standing !== HELD_STANDING.NEVER_FAILED) {
@@ -391,10 +408,14 @@ export function McpSection(): React.JSX.Element {
     );
   }
 
-  const shown = rows === undefined ? [] : shownClients(rows.clients, revoked);
+  const { shown, disconnected } = shownClients(rows?.clients ?? [], revoked);
+
+  if (disconnected.size !== revoked.size) setRevoked(disconnected);
 
   const isNew = (client: McpClient) =>
-    known !== undefined && !known.has(client.clientId) && !revoked.has(client.clientId);
+    known !== undefined &&
+    known.get(client.clientId) !== client.allowedAt &&
+    !disconnected.has(client.clientId);
 
   return (
     <SettingsSection {...settingsSectionHead(SECTION_HEAD.MCP_CLIENTS)}>
@@ -415,7 +436,7 @@ export function McpSection(): React.JSX.Element {
               <ClientRow
                 key={client.clientId}
                 client={client}
-                revoked={revoked.has(client.clientId)}
+                revoked={disconnected.has(client.clientId)}
                 arrived={isNew(client)}
                 onRevoked={(gone) =>
                   setRevoked((before) => new Map(before).set(gone.clientId, gone))
