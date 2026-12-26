@@ -2,7 +2,7 @@ import { randomUUID } from "node:crypto";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
 import { APP_LINK_CLAIM, APP_LINK_SCHEME, appLinkClaim } from "@repo/features/app-links";
-import { LINK_DESTINATION, type ShownLink } from "@repo/features/link-grammar";
+import { agentPlace, type ShownLink } from "@repo/features/link-grammar";
 import { PAGE_SCHEME } from "@repo/features/page-frame";
 import { NO_TASK_LIST, type TaskListParts } from "@repo/features/tasks-view";
 import {
@@ -373,10 +373,7 @@ export function createWindowService(dependencies: WindowServiceDependencies): Wi
     if (displayId !== undefined) panels.focusIfExpanded(displayId);
     windowPushes.push(holder, PUSH.SHOW_LINK, {
       workspace: "",
-      place:
-        call.taskId === null
-          ? { kind: LINK_DESTINATION.AGENT, agentId: call.agentId }
-          : { kind: LINK_DESTINATION.AGENT, taskId: call.taskId, agentId: call.agentId },
+      place: agentPlace(call.agentId, call.taskId),
     });
 
     return true;

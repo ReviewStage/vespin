@@ -8,7 +8,7 @@ import {
   type InboxItem,
   type InboxItemHome,
 } from "./inbox-wire.js";
-import { LINK_DESTINATION, type LinkDestination } from "./link-grammar.js";
+import { agentPlace, inboxItemPlace, type LinkDestination, messagePlace } from "./link-grammar.js";
 import { chatAskMessage } from "./manager-chat-ask.js";
 import { SENT_PLACE, type SentRow } from "./sent-wire.js";
 import { UNSENT_SEND_KIND, UNSENT_SEND_STATE, type UnsentSend } from "./unsent-sends.js";
@@ -71,24 +71,6 @@ export interface ListedComposerDraft extends DraftPicks {
   readonly updatedAt: number;
 }
 
-function agentPlace(agentId: string, taskId: string | null): LinkDestination {
-  return taskId === null
-    ? { kind: LINK_DESTINATION.AGENT, agentId }
-    : { kind: LINK_DESTINATION.AGENT, taskId, agentId };
-}
-
-function messagePlace(agentId: string, taskId: string | null, messageId: string): LinkDestination {
-  return taskId === null
-    ? { kind: LINK_DESTINATION.MESSAGE, agentId, messageId }
-    : { kind: LINK_DESTINATION.MESSAGE, taskId, agentId, messageId };
-}
-
-function itemPlace(agentId: string, taskId: string | null, itemId: string): LinkDestination {
-  return taskId === null
-    ? { kind: LINK_DESTINATION.INBOX_ITEM, agentId, itemId }
-    : { kind: LINK_DESTINATION.INBOX_ITEM, taskId, itemId };
-}
-
 export function sentDestination(sent: SentRow, manager = false): LinkDestination {
   if (sent.place === SENT_PLACE.ITEM && sent.itemId !== null) {
     if (sent.threadRoot !== null) {
@@ -97,7 +79,7 @@ export function sentDestination(sent: SentRow, manager = false): LinkDestination
 
     if (manager) return agentPlace(sent.agentId, sent.taskId);
 
-    return itemPlace(sent.agentId, sent.taskId, sent.itemId);
+    return inboxItemPlace({ itemId: sent.itemId, taskId: sent.taskId, agentId: sent.agentId });
   }
 
   const messageId =
