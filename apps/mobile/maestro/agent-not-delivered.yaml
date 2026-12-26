@@ -24,8 +24,25 @@ tags: [agents, messages]
       text: "Not delivered"
 - assertVisible: "Try again"
 - assertVisible: "Edit"
+- assertVisible: "Copy message"
 - assertVisible: "Delete"
+- waitForAnimationToEnd:
+    timeout: 5000
 - takeScreenshot: agent-undelivered-menu
+- tapOn: "Try again"
+- extendedWaitUntil:
+    visible: "Not delivered.*"
+    timeout: 5000
+- waitForAnimationToEnd:
+    timeout: 5000
+- longPressOn: "Show the invite's expiry in the email too\\."
+- assertVisible: "Try again"
+- assertVisible: "Edit"
+- assertVisible: "Copy message"
+- assertVisible: "Delete"
+- waitForAnimationToEnd:
+    timeout: 5000
+- takeScreenshot: agent-undelivered-held-menu
 - tapOn: "Try again"
 - extendedWaitUntil:
     visible: "Not delivered.*"
@@ -55,3 +72,44 @@ tags: [agents, messages]
 - extendedWaitUntil:
     notVisible: "Not delivered.*"
     timeout: 5000
+- launchApp:
+    clearState: true
+    arguments:
+      fixture: inbox-manager-top
+      agent: 81e2a425-6d3f-4a07-92df-9eafb0c1d2e8
+      refuseWrites: "true"
+- extendedWaitUntil:
+    visible: "Clear the release backlog.*"
+    timeout: 30000
+- tapOn:
+    id: "composer-field"
+- inputText: "Hold the release for the audit log."
+- tapOn: "Send"
+- extendedWaitUntil:
+    visible: "Not delivered.*"
+    timeout: 5000
+- waitForAnimationToEnd:
+    timeout: 5000
+- takeScreenshot: manager-undelivered
+- longPressOn: "Hold the release for the audit log\\."
+- assertVisible: "Try again"
+- assertVisible: "Edit"
+- assertVisible: "Copy message"
+- assertVisible: "Delete"
+- waitForAnimationToEnd:
+    timeout: 5000
+- takeScreenshot: manager-undelivered-held-menu
+- tapOn: "Try again"
+- extendedWaitUntil:
+    visible: "Not delivered.*"
+    timeout: 5000
+- tapOn:
+    containsChild:
+      text: "Not delivered"
+- assertVisible: "Try again"
+- assertVisible: "Edit"
+- assertVisible: "Copy message"
+- assertVisible: "Delete"
+- waitForAnimationToEnd:
+    timeout: 5000
+- takeScreenshot: manager-undelivered-menu

@@ -178,6 +178,7 @@ import {
   LineSummary,
   MESSAGE_LINE_ALIGN,
   MESSAGE_LINE_INSET,
+  MessageActions,
   MessageHead,
   MessageLine,
   OneLine,
@@ -188,6 +189,8 @@ import {
   TEXT_VARIANT,
   Text,
   useKeptAnnounce,
+  withContextMenu,
+  yieldingToInner,
 } from "@repo/ui";
 import {
   Conversation,
@@ -234,12 +237,7 @@ import {
   namedAutomationActor,
 } from "../actor-ref.js";
 import { Fold, FoldBody } from "../ai-elements/fold.js";
-import {
-  Message,
-  MessageBeside,
-  MessageContent,
-  RECEIVED_MESSAGE_CLASS,
-} from "../ai-elements/message.js";
+import { Message, MessageContent, RECEIVED_MESSAGE_CLASS } from "../ai-elements/message.js";
 import { Plan, PlanContent, PlanHeader, PlanIcon, PlanTitle } from "../ai-elements/plan.js";
 import { viaMarkOf } from "../app-marks.js";
 import { appPlatform } from "../app-platform.js";
@@ -322,6 +320,7 @@ import { AgentHoverCard, listedActor, SendingAgent } from "./agent-ref.js";
 import type { HeldTranscript } from "./agent-tab-card.js";
 import { AgentTabFoot, AgentTabFrame } from "./agent-tab-frame.js";
 import { CHAT_RUN, CHAT_SIDE, ChatBubble } from "./chat-bubble.js";
+import { useMessageActions } from "./chat-message-actions.js";
 import { ComputerDock, useAppsDocked } from "./computer-dock.js";
 import { ComputerPermissionNote } from "./computer-permission-note.js";
 import { ConnectionLostNotice } from "./connection-lost-notice.js";
@@ -411,11 +410,11 @@ import {
 import { OlderReadFailed, TranscriptReadFailed } from "./transcript-read-failed.js";
 import { keptPieces, PIECE_ROWS, pieceKey, type TurnPiece, turnPieces } from "./turn-pieces.js";
 import {
+  NotSentLine,
   UndeliveredLines,
-  UndeliveredMark,
   useLineMarked,
+  useLineRemedies,
   useLineSending,
-  useLineStatus,
   useSentLineMarks,
   useUndeliveredLines,
   useUnsentLines,
@@ -430,6 +429,7 @@ import { type AgentTranscriptControl, useAgentTranscript } from "./use-agent-tra
 import type { AgentsControl } from "./use-agents.js";
 import { useTaskStatus } from "./use-known-names.js";
 import { usePlainLinkNames } from "./use-link-standing.js";
+import { opensAsLink } from "./use-open-link.js";
 import { CallEnds, CallStarts, VoiceLineRow } from "./voice-call-rows.js";
 import { type CutBody, useWholePart, useWholePartDoor, WholePartsProvider } from "./whole-parts.js";
 import { PersistentLine, WorkedFor, WorkingLine } from "./working-time.js";
@@ -1646,6 +1646,49 @@ function turnStretchesOf(
   );
 }
 
+function NotSentMessage({
+  message,
+  words,
+  body,
+  head,
+}: {
+  message: AgentTranscriptMessage;
+  words: string;
+  body: SentMessageBody;
+  head: ReactNode;
+}): React.JSX.Element {
+  const { sentAt } = message;
+  const actions = useMessageActions({ words, ...useLineRemedies(message.id) });
+
+  return (
+    <>
+      <Message
+        from={message.role}
+        data-message-id={message.id}
+        data-undelivered=""
+        {...withContextMenu<HTMLDivElement>(yieldingToInner(actions.contextMenu, opensAsLink), {})}
+      >
+        {head}
+        {body.files}
+        {body.words === null ? null : (
+          <ChatBubble side={CHAT_SIDE.SENT} run={CHAT_RUN.ALONE}>
+            <SentToAgent id={message.id} arrived={message.arrivedIn !== undefined}>
+              {body.words}
+            </SentToAgent>
+          </ChatBubble>
+        )}
+        <NotSentLine messageId={message.id} />
+        <MessageLine
+          align={MESSAGE_LINE_ALIGN.END}
+          time={sentAt === undefined ? undefined : <Time at={sentAt} look={TIME_LOOK.DAY} />}
+          actions={<MessageActions held={actions.held}>{actions.bar}</MessageActions>}
+        />
+      </Message>
+      {actions.menu}
+    </>
+  );
+}
+
 function AgentMessage({
   message,
   description,
@@ -1685,7 +1728,6 @@ function AgentMessage({
   const forkOffered = useForkOffered();
   const sending = useLineSending(message.id);
   const marked = useLineMarked(message.id);
-  const status = useLineStatus(message.id);
   const editor = useMessageEdit(message.id);
   const editing = useDisclosure(editor !== undefined);
   const lastEditor = useRef(editor);
@@ -1805,7 +1847,13 @@ function AgentMessage({
       />
     );
 
-    const mark = marked ? <UndeliveredMark messageId={message.id} /> : null;
+    if (marked) {
+      return (
+        <SentMessage files={messageFileChips(message)} words={shown}>
+          {(body) => <NotSentMessage message={message} words={shown} body={body} head={subject} />}
+        </SentMessage>
+      );
+    }
 
     return (
       <SentMessage files={messageFileChips(message)} words={shown} sending={sending}>
@@ -1814,7 +1862,6 @@ function AgentMessage({
             from={received ? MESSAGE_ROLE.ASSISTANT : message.role}
             className={received ? RECEIVED_MESSAGE_CLASS : undefined}
             data-message-id={message.id}
-            data-undelivered={marked ? "" : undefined}
           >
             {received ? <MessageHead sender={named}>{subject}</MessageHead> : subject}
             {body.files}
@@ -1822,19 +1869,15 @@ function AgentMessage({
               <ChatBubble
                 side={received ? CHAT_SIDE.RECEIVED : CHAT_SIDE.SENT}
                 run={CHAT_RUN.ALONE}
-                beside={mark}
               >
                 <SentToAgent id={message.id} arrived={message.arrivedIn !== undefined}>
                   {body.words}
                 </SentToAgent>
               </ChatBubble>
-            ) : mark === null ? null : (
-              <MessageBeside mark={mark}>{null}</MessageBeside>
-            )}
+            ) : null}
             <MessageLine
               align={received ? MESSAGE_LINE_ALIGN.START : MESSAGE_LINE_ALIGN.END}
               sender={received ? undefined : viaMarkOf(via)}
-              status={status}
               time={sentAt === undefined ? undefined : <Time at={sentAt} look={TIME_LOOK.DAY} />}
               actions={copy}
             />

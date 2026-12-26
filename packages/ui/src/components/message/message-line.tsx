@@ -1,6 +1,5 @@
 import type { ReactNode } from "react";
 import { drawsSomething } from "../../said.js";
-import { STATUS_TONE } from "../../status-tone.js";
 
 export const MESSAGE_LINE_ALIGN = {
   START: "start",
@@ -33,7 +32,6 @@ function timeInset(named: boolean, align: MessageLineAlign, inset: MessageLineIn
 
 export function MessageLine({
   sender,
-  status,
   time,
   actions,
   align = MESSAGE_LINE_ALIGN.END,
@@ -41,22 +39,13 @@ export function MessageLine({
   wrap = false,
 }: {
   sender?: ReactNode;
-  status?: ReactNode;
   time?: ReactNode;
   actions?: ReactNode;
   align?: MessageLineAlign;
   inset?: MessageLineInset;
   wrap?: boolean;
 }): React.JSX.Element | null {
-  const lead = drawsSomething(status) ? (
-    <span className="text-tone-ink" data-tone={STATUS_TONE.DANGER} role="alert">
-      {status}
-    </span>
-  ) : (
-    sender
-  );
-
-  const named = drawsSomething(lead);
+  const named = drawsSomething(sender);
 
   if (!named && time === undefined && !drawsSomething(actions)) return null;
   const actionsFirst = align === MESSAGE_LINE_ALIGN.END;
@@ -72,7 +61,7 @@ export function MessageLine({
         <span
           className={`ui-message-line-sender flex min-w-0 items-center ${OPENING_INSET[inset]}`}
         >
-          {lead}
+          {sender}
         </span>
       ) : null}
       {time === undefined ? null : (
