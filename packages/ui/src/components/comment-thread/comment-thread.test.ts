@@ -19,7 +19,7 @@ test("a thread follows its newest message, and leaves a reader's scroll alone ot
       root.render(
         createElement(
           CommentThread,
-          { title: "Comment", count, messages: words.length },
+          { title: "Comment", count, messages: words.length, context: "The quoted words" },
           words.map((each) =>
             createElement(CommentThreadMessage, { key: each, author: { name: "Ada" } }, each),
           ),
@@ -32,6 +32,8 @@ test("a thread follows its newest message, and leaves a reader's scroll alone ot
 
   if (list === null) throw new Error("The thread drew no messages");
   expect(list.scrollTop).toBe(500);
+  expect(container.textContent).toContain("The quoted words");
+  expect(list.textContent).not.toContain("The quoted words");
 
   list.scrollTop = 120;
   draw(["one", "two"], "2 messages so far");

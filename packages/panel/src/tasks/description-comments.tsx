@@ -1652,8 +1652,9 @@ function ThreadCard({
   return (
     <CommentThread
       title={COMMENT_WORDS.COMMENT}
-      count={countWords(comments.length, TERM.MESSAGE)}
+      count={countWords(comments.length + heldReplies.length, TERM.MESSAGE)}
       messages={drawnEntries.length + heldReplies.length}
+      context={head}
       whole={place === THREAD_PLACE.LIST}
       className="comment-card"
       data-open="true"
@@ -1699,7 +1700,6 @@ function ThreadCard({
         ) : null
       }
     >
-      {head === undefined ? null : <div>{head}</div>}
       {drawnEntries.map((entry) =>
         entry.kind === DESCRIPTION_COMMENT_ENTRY.COMMENT ? (
           <CommentEntry

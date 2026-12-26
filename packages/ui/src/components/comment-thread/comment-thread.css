@@ -68,6 +68,12 @@
     --ui-color-fill-hover: var(--ui-thread-wash);
   }
 
+  .ui-ct__context {
+    min-height: 0;
+    overflow-y: auto;
+    padding: var(--ui-space-16) var(--ui-thread-inset) 0;
+  }
+
   .ui-ct__scroll {
     display: grid;
     min-height: 0;

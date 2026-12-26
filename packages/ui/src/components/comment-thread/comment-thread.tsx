@@ -17,6 +17,7 @@ export function CommentThread({
   count,
   messages = 0,
   actions,
+  context,
   composer,
   whole = false,
   className,
@@ -27,6 +28,7 @@ export function CommentThread({
   count?: string | undefined;
   messages?: number | undefined;
   actions?: ReactNode;
+  context?: ReactNode;
   composer?: ReactNode;
   whole?: boolean | undefined;
   className?: string | undefined;
@@ -56,6 +58,7 @@ export function CommentThread({
         {count === undefined ? null : <span className="ui-ct__count">{count}</span>}
         {drawsSomething(actions) ? <span className="ui-ct__actions">{actions}</span> : null}
       </header>
+      {drawsSomething(context) ? <div className="ui-ct__context">{context}</div> : null}
       {drawsSomething(children) ? (
         <div className="ui-ct__scroll" ref={listRef}>
           {children}
