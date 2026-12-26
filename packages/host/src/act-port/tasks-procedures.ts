@@ -57,8 +57,6 @@ export function tasksProcedures(dependencies: TasksProceduresDependencies) {
     }) {
       yield* refuseUnlessPanel(context.actor, () => errors.REFUSED());
       const url = new URL(ADMIN_PAGE_PATH, dependencies.serviceBaseUrl).href;
-
-      if (url === undefined) return yield* Effect.fail(errors.REFUSED());
       yield* Effect.mapError(openAddress(openExternal, url), () => errors.REFUSED());
     }),
     [TASKS_ACT_KIND.TASKS_COLOR_CODE]: actPort[TASKS_ACT_KIND.TASKS_COLOR_CODE].effect(function* ({
