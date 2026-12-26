@@ -61,6 +61,18 @@ function rowAsksOnPage(row: InboxRow, pageId: string, readerId: string | undefin
   );
 }
 
+function chosenOrOnly<Asking>(
+  asking: ReadonlyMap<string, Asking>,
+  chosen: string | undefined,
+): Asking | undefined {
+  const named = chosen === undefined ? undefined : asking.get(chosen);
+
+  if (named !== undefined) return named;
+  const [only, ...more] = asking.values();
+
+  return more.length === 0 ? only : undefined;
+}
+
 export function pageAskRowOf({
   rows,
   pageId,
@@ -78,12 +90,7 @@ export function pageAskRowOf({
     if (rowAsksOnPage(row, pageId, readerId)) asking.set(row.id, row);
   }
 
-  const named = chosen === undefined ? undefined : asking.get(chosen);
-
-  if (named !== undefined) return named;
-  const [only, ...more] = asking.values();
-
-  return more.length === 0 ? only : undefined;
+  return chosenOrOnly(asking, chosen);
 }
 
 export function pageAskOf({
@@ -97,10 +104,13 @@ export function pageAskOf({
   readonly readerId: string | undefined;
   readonly chosen?: string | undefined;
 }): InboxItem | undefined {
-  const held = [...items];
-  const row = pageAskRowOf({ rows: held.map(inboxRowOf), pageId, readerId, chosen });
+  const asking = new Map<string, InboxItem>();
 
-  return row === undefined ? undefined : held.findLast((item) => item.id === row.id);
+  for (const item of items) {
+    if (rowAsksOnPage(inboxRowOf(item), pageId, readerId)) asking.set(item.id, item);
+  }
+
+  return chosenOrOnly(asking, chosen);
 }
 
 export function threadAskOf({
