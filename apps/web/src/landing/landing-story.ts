@@ -1,5 +1,5 @@
 import { type RefObject, useEffect, useState } from "react";
-import { heldStill } from "./landing-paint.js";
+import { heldStill } from "./landing-paint";
 
 export const STORY_NOW = new Date(2026, 10, 2, 11, 52).getTime();
 

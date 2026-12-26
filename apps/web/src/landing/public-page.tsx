@@ -1,10 +1,9 @@
+import { TEXT_VARIANT, TextLink } from "@repo/ui";
+import { said } from "@repo/ui/said";
 import { type ReactNode, useId } from "react";
-import { said } from "../../said.js";
-import { SiteFrame, SiteRule } from "../landing/site-frame.js";
-import { TEXT_VARIANT } from "../text/text.js";
-import { TextLink } from "../text-link/text-link.js";
+import { SiteFrame, SiteRule } from "./site-frame";
 
-export const PUBLIC_TITLE = {
+const PUBLIC_TITLE = {
   PAGE: "page",
   HERO: "hero",
 } as const;

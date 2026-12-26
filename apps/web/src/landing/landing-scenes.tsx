@@ -9,38 +9,47 @@ import { MODEL_PROVIDER } from "@repo/features/models-wire";
 import { PRODUCT_NAME } from "@repo/features/product-name";
 import { dayRuleText } from "@repo/features/time-format";
 import { THEME } from "@repo/settings";
-import { type ReactNode, useRef } from "react";
-import { GLYPH, InboxIcon, ListTodoIcon, ZapIcon } from "../../icons/icons.js";
-import { SearchIcon } from "../../icons/lucide-glyphs.js";
-import { HarnessMark } from "../../marks/harness-mark.js";
-import { ProductMark } from "../../marks/product-mark.js";
-import { MARK_PROVIDER, PROVIDER_MARK_SIZE, ProviderMark } from "../../marks/provider-mark.js";
-import { PROFILE, surfaceAttributes } from "../../tokens/surface.js";
-import { AVATAR_SIZE } from "../avatar/avatar.js";
-import { Badge } from "../badge/badge.js";
-import { BarItem, BarItems } from "../bar-item/bar-item.js";
-import { BUTTON_SIZE, BUTTON_VARIANT, Button } from "../button/button.js";
-import { CARD_LOOK, Card } from "../card/card.js";
-import { CHOICE_BAR_LOOK, ChoiceBar } from "../choice-bar/choice-bar.js";
 import {
+  AVATAR_SIZE,
+  Badge,
+  BarItem,
+  BarItems,
+  BUTTON_SIZE,
+  BUTTON_VARIANT,
+  Button,
+  CARD_LOOK,
+  Card,
+  CHOICE_BAR_LOOK,
   CHOICE_DENSITY,
   CHOICE_LOOK,
   CHOICE_SELECT,
+  ChoiceBar,
   ChoiceList,
   type ChoiceOption,
-} from "../choice-list/choice-list.js";
-import { CODE_CARD_TITLE, CodeCard } from "../code-card/code-card.js";
-import { Comment, type CommentAuthor } from "../comment/comment.js";
-import { FormField } from "../form-field/form-field.js";
-import { LabeledRule } from "../labeled-rule/labeled-rule.js";
-import {
-  MANAGER_FACE_SIZE,
-  ManagerFace,
-  ManagerFaceNewSeat,
-} from "../manager-face/manager-face.js";
-import { TEXT_ELEMENT, TEXT_TONE, Text } from "../text/text.js";
-import { TEXT_VARIANT } from "../text/text-role.js";
-import { TextArea, TextField } from "../text-field/text-field.js";
+  CODE_CARD_TITLE,
+  CodeCard,
+  Comment,
+  type CommentAuthor,
+  FormField,
+  HarnessMark,
+  LabeledRule,
+  MARK_PROVIDER,
+  PROFILE,
+  PROVIDER_MARK_SIZE,
+  ProductMark,
+  ProviderMark,
+  SearchIcon,
+  surfaceAttributes,
+  TEXT_ELEMENT,
+  TEXT_TONE,
+  TEXT_VARIANT,
+  Text,
+  TextArea,
+  TextField,
+} from "@repo/ui";
+import { GLYPH, InboxIcon, ListTodoIcon, ZapIcon } from "@repo/ui/icons";
+import { MANAGER_FACE_SIZE, ManagerFace, ManagerFaceNewSeat } from "@repo/ui/manager-face";
+import { type ReactNode, useRef } from "react";
 import {
   DESKTOP_PLACE,
   DesktopFrame,
@@ -52,11 +61,11 @@ import {
   TEAM,
   useLandingMember,
   WorkspaceFace,
-} from "./landing-desktop.js";
-import { LandingPhone, LandingWindow } from "./landing-devices.js";
-import { heldStill } from "./landing-paint.js";
-import { DemoPointer, usePointer } from "./landing-pointer.js";
-import { MINUTE, STORY_NOW, still, useStory, useTimeline, useTyping } from "./landing-story.js";
+} from "./landing-desktop";
+import { LandingPhone, LandingWindow } from "./landing-devices";
+import { heldStill } from "./landing-paint";
+import { DemoPointer, usePointer } from "./landing-pointer";
+import { MINUTE, STORY_NOW, still, useStory, useTimeline, useTyping } from "./landing-story";
 import {
   ChatComposer,
   type LandingAsk,
@@ -72,7 +81,7 @@ import {
   PullRequestRef,
   TaskRef,
   TeamMessage,
-} from "./landing-team.js";
+} from "./landing-team";
 
 export const LANDING_SCENE = {
   CHIEF: "chief",

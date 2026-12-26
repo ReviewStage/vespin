@@ -1,9 +1,7 @@
 import { MODEL_PROVIDER } from "@repo/features/models-wire";
 import { THEME } from "@repo/settings";
+import { cssCustomProperties, PROFILE, surfaceAttributes, Text } from "@repo/ui";
 import { useEffect, useRef, useState } from "react";
-import { cssCustomProperties } from "../../css.js";
-import { PROFILE, surfaceAttributes } from "../../tokens/surface.js";
-import { Text } from "../text/text.js";
 import {
   DESKTOP_PLACE,
   DesktopFrame,
@@ -12,9 +10,9 @@ import {
   type ManagerId,
   ROSTER_AGENTS,
   type RosterAgent,
-} from "./landing-desktop.js";
-import { DemoPointer, usePointer } from "./landing-pointer.js";
-import { useTimeline, useTyping } from "./landing-story.js";
+} from "./landing-desktop";
+import { DemoPointer, usePointer } from "./landing-pointer";
+import { useTimeline, useTyping } from "./landing-story";
 import {
   type LandingAsk,
   LandingFeed,
@@ -28,7 +26,7 @@ import {
   PullRequestRef,
   TaskRef,
   TeamMessage,
-} from "./landing-team.js";
+} from "./landing-team";
 
 const APP_SURFACE = surfaceAttributes(PROFILE.DESKTOP, THEME.DARK);
 

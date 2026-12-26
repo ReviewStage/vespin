@@ -578,20 +578,6 @@
     z-index: 1;
   }
 
-  .ui-landing-facts > .ui-landing-fact {
-    padding: 16px 0;
-    border-top: 1px solid var(--ui-color-border);
-  }
-
-  .ui-landing-fact > dt {
-    font-weight: var(--ui-type-section-weight);
-  }
-
-  .ui-landing-fact > dd {
-    margin-top: 4px;
-    color: var(--ui-color-text-muted);
-  }
-
   .ui-landing-close {
     display: grid;
     grid-template-columns: minmax(0, 1fr) auto;

@@ -1,6 +1,7 @@
 import { bayerAt, WORDMARK_ART } from "@repo/brand";
+import { fitCanvas } from "@repo/ui/fit-canvas";
 import { useEffect, useRef } from "react";
-import { fitCanvas, heldStill, paintLoop, roleChannels } from "./landing-paint.js";
+import { heldStill, paintLoop, roleChannels } from "./landing-paint";
 
 const GRID = { ACROSS: 240, NUMERAL_ACROSS: 140, DOT: 0.42, LEAST: 1.5 } as const;
 
