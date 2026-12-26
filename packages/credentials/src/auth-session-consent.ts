@@ -126,7 +126,6 @@ export function authSessionConsent(options: {
       cancel(): void {
         if (showing === own) options.session.dismiss();
       },
-      reopen(): void {},
     };
   };
 }

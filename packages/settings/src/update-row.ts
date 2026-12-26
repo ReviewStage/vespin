@@ -24,19 +24,11 @@ export interface UpdateRow {
   progress?: number;
 }
 
-function updateAvailable(update: UpdateSnapshot): boolean {
-  return (
-    update.status === UPDATE_STATUS.DOWNLOADING ||
-    update.status === UPDATE_STATUS.READY ||
-    (update.status === UPDATE_STATUS.ERROR && update.latestVersion !== undefined)
-  );
-}
-
 export function updateInSidebar(update: UpdateSnapshot): boolean {
   return (
     update.installSupported &&
-    updateAvailable(update) &&
-    update.status !== UPDATE_STATUS.DOWNLOADING
+    (update.status === UPDATE_STATUS.READY ||
+      (update.status === UPDATE_STATUS.ERROR && update.latestVersion !== undefined))
   );
 }
 

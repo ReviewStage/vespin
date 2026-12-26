@@ -25,7 +25,6 @@ const LABEL = /^[\w-]+$/;
 
 const MARK = {
   OPENING: "launch.store.opening",
-  OPENED: "launch.store.opened",
   DRAWN: "launch.list.drawn",
 } as const;
 
@@ -51,7 +50,6 @@ interface SqlCall {
 
 interface Launched {
   readonly result?: {
-    openMs: number;
     listedMs: number;
     tasks: number;
     agents: number;

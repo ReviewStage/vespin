@@ -102,14 +102,12 @@ function parseRetiredFile(file: string, text: string): readonly Retirement[] {
   ];
 }
 
-function readRetired(directory: string = RETIRED_DIRECTORY): readonly Retirement[] {
-  return readdirSync(directory)
-    .filter((name) => name.endsWith(".json"))
-    .sort()
-    .flatMap((name) => parseRetiredFile(name, readFileSync(path.join(directory, name), "utf8")));
-}
-
-export const RETIRED: readonly Retirement[] = readRetired();
+export const RETIRED: readonly Retirement[] = readdirSync(RETIRED_DIRECTORY)
+  .filter((name) => name.endsWith(".json"))
+  .sort()
+  .flatMap((name) =>
+    parseRetiredFile(name, readFileSync(path.join(RETIRED_DIRECTORY, name), "utf8")),
+  );
 
 export function isAllowed(retirement: Retirement, file: string): boolean {
   return retirement.allow.some((prefix) => file.startsWith(prefix));
@@ -168,13 +166,9 @@ export interface RetiredPlace {
   readonly excerpt: string;
 }
 
-export function retiredCssPlaces(
-  file: string,
-  text: string,
-  retirements: readonly Retirement[] = RETIRED,
-): readonly RetiredPlace[] {
+export function retiredCssPlaces(file: string, text: string): readonly RetiredPlace[] {
   const places: RetiredPlace[] = [];
-  const classes = retirements.filter(
+  const classes = RETIRED.filter(
     (retirement) => retirement.kind === RETIRED_KIND.CLASS && !isAllowed(retirement, file),
   );
   if (classes.length === 0) return places;
