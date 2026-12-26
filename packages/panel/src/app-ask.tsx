@@ -8,21 +8,12 @@ import {
   DIALOG_ROLE,
   DIALOG_SIZE,
   Dialog,
-  GAP,
-  Inline,
-  Stack,
-  TEXT_TONE,
-  TEXT_VARIANT,
-  Text,
 } from "@repo/ui";
 import { useRef, useState } from "react";
+import { AskTitle } from "./ask-machine.js";
 import { AskNoteField, useAskNote } from "./ask-note.js";
 import { AskTimeLeft } from "./ask-time-left.js";
-
-const SUBTITLE = "An agent wants to see and control an app.";
-
-const WHAT_IT_DOES =
-  "It reads the app's windows and clicks and types in them in the background, with its own cursor, while you keep working.";
+import type { NamedMachine } from "./tasks/on-machine.js";
 
 const ALLOW_SCOPE = {
   ALWAYS: "always",
@@ -32,18 +23,12 @@ const ALLOW_SCOPE = {
 type AllowScope = (typeof ALLOW_SCOPE)[keyof typeof ALLOW_SCOPE];
 
 const SCOPE_OPTIONS = [
-  {
-    value: ALLOW_SCOPE.ALWAYS,
-    label: "Always allow",
-    detail: "Agents use this app without asking",
-    badge: "Recommended",
-  },
-  { value: ALLOW_SCOPE.ONCE, label: "Allow once", detail: "For the agent that asked" },
+  { value: ALLOW_SCOPE.ALWAYS, label: "Always allow", badge: "Recommended" },
+  { value: ALLOW_SCOPE.ONCE, label: "Allow once" },
 ] as const;
 
 export interface AskedApp {
   readonly name: string;
-  readonly bundleId?: string | undefined;
   readonly iconSrc?: string | undefined;
 }
 
@@ -56,7 +41,7 @@ export function AppAsk({
   expiresAt,
   noteMaxLength,
   onExited,
-  machineName,
+  machine,
 }: {
   open: boolean;
   app: AskedApp;
@@ -66,7 +51,7 @@ export function AppAsk({
   expiresAt: number;
   noteMaxLength: number;
   onExited?: (() => void) | undefined;
-  machineName?: string | undefined;
+  machine?: NamedMachine | undefined;
 }): React.JSX.Element {
   const deny = useRef<HTMLButtonElement | null>(null);
   const note = useAskNote();
@@ -79,13 +64,13 @@ export function AppAsk({
       open={open}
       role={DIALOG_ROLE.ALERT_DIALOG}
       size={DIALOG_SIZE.WIDE}
-      title={`Let agents use ${app.name}?`}
-      subtitle={
-        machineName === undefined
-          ? SUBTITLE
-          : `An agent wants to see and control an app on ${machineName}.`
+      title={
+        <AskTitle
+          words={`Let agents use ${app.name}?`}
+          machine={machine}
+          icon={<AppIcon src={app.iconSrc} size={APP_ICON_SIZE.CARD} />}
+        />
       }
-      subtitleReplayMasked={machineName !== undefined}
       initialFocus={deny}
       onDismiss={() => onDeny(undefined)}
       onExited={onExited}
@@ -101,18 +86,6 @@ export function AppAsk({
         </>
       }
     >
-      <Inline gap={GAP.FIELD} wrap={false}>
-        <AppIcon src={app.iconSrc} size={APP_ICON_SIZE.CARD} />
-        <Stack gap={GAP.TIGHT}>
-          <Text>{app.name}</Text>
-          {app.bundleId === undefined ? null : (
-            <Text variant={TEXT_VARIANT.CAPTION} tone={TEXT_TONE.MUTED}>
-              {app.bundleId}
-            </Text>
-          )}
-        </Stack>
-      </Inline>
-      <Text tone={TEXT_TONE.MUTED}>{WHAT_IT_DOES}</Text>
       <ChoiceList
         legend="How often to allow"
         look={CHOICE_LOOK.MARKED}

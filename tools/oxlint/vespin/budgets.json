@@ -62,7 +62,7 @@
   },
   "import-cycle-edges": {
     "counts": "import edges import-cycle-baseline.json names",
-    "count": 47,
+    "count": 43,
     "direction": "fall",
     "files": ["tools/oxlint/vespin/import-cycle-baseline.json"],
     "pattern": "\"[^\"]+\"(?=[,\\]\\n])"
