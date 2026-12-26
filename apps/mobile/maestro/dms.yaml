@@ -116,10 +116,12 @@ env:
           file: subflows/row-menu.yaml
           env:
             ROW: "Chief of Staff"
-            ITEM: "Collapse all"
-      - assertVisible: "New Manager"
-      - assertVisible: "Sort by"
-      - assertVisible: "Expand all"
+            ITEM: "Copy link"
+      - assertVisible: "Settings…"
+      - assertNotVisible: "New Manager"
+      - assertNotVisible: "New section"
+      - assertNotVisible: "Sort by"
+      - assertNotVisible: "(Expand|Collapse) all"
       - assertNotVisible: "Archive"
       - assertNotVisible: "Permanently delete"
       - takeScreenshot: dms-chief-menu

@@ -2557,14 +2557,7 @@ function managerPin(
   };
 }
 
-const NO_WORK: LongPressGroup = [];
-
-function useAgentRowParts(
-  agent: ListedAgent,
-  name: string,
-  asking: AgentAsking | undefined,
-  work: LongPressGroup = NO_WORK,
-) {
+function useAgentRowParts(agent: ListedAgent, name: string, asking: AgentAsking | undefined) {
   const agentActs = useAgentRowActs();
   const asker = useRowAsker();
   const keeping = useKeeping();
@@ -2610,20 +2603,17 @@ function useAgentRowParts(
       leadingActions: pin === undefined ? undefined : [pin],
       question: asking?.question(agent.id, asker),
       menu: manager
-        ? [
-            ...managerMenu({
-              agent,
-              pinned,
-              onSettings: () => openSettings(agent),
-              onPin: pin?.onPress,
-              onCopyLink: link === undefined ? undefined : () => keeping.copyWords(link),
-              onStop: offersStop(agent) ? () => agentActs.stop(agent.id) : undefined,
-              onArchive: asked?.archive,
-              onUnarchive: () => void agentActs.unarchive(agent.id),
-              onDelete: asked?.remove,
-            }),
-            work,
-          ]
+        ? managerMenu({
+            agent,
+            pinned,
+            onSettings: () => openSettings(agent),
+            onPin: pin?.onPress,
+            onCopyLink: link === undefined ? undefined : () => keeping.copyWords(link),
+            onStop: offersStop(agent) ? () => agentActs.stop(agent.id) : undefined,
+            onArchive: asked?.archive,
+            onUnarchive: () => void agentActs.unarchive(agent.id),
+            onDelete: asked?.remove,
+          })
         : agentMenu({
             agent,
             name,
@@ -2695,18 +2685,16 @@ export function ManagerTaskRow({
   among = MANAGER_ROW_AMONG.OTHERS,
   unread = managerChatUnread(agent),
   nest = UNNESTED,
-  work,
 }: {
   readonly agent: ListedAgent;
   readonly asking: AgentAsking;
   readonly among?: ManagerRowAmong | undefined;
   readonly unread?: boolean | undefined;
   readonly nest?: AgentTreeNest | undefined;
-  readonly work?: LongPressGroup | undefined;
 }) {
   const name = agentName(agent);
   const state = agentGlyphState(agent.status);
-  const { link, acts } = useAgentRowParts(agent, name, asking, work);
+  const { link, acts } = useAgentRowParts(agent, name, asking);
   const preview = useManagerPreviewFacts(agent, name);
   const { face } = agent;
 
@@ -2787,12 +2775,10 @@ export function AgentListRow({
   line,
   asking,
   nest = UNNESTED,
-  work,
 }: {
   readonly line: AgentListLine;
   readonly asking: AgentAsking;
   readonly nest?: AgentTreeNest | undefined;
-  readonly work?: LongPressGroup | undefined;
 }) {
   const { agent } = line;
 
@@ -2805,10 +2791,9 @@ export function AgentListRow({
       among={MANAGER_ROW_AMONG.MANAGERS}
       unread={line.unread}
       nest={nest}
-      work={work}
     />
   ) : (
-    <AgentLineRow line={line} asking={asking} nest={nest} work={work} />
+    <AgentLineRow line={line} asking={asking} nest={nest} />
   );
 }
 
@@ -2816,12 +2801,10 @@ function AgentLineRow({
   line,
   asking,
   nest,
-  work,
 }: {
   readonly line: AgentListLine;
   readonly asking: AgentAsking;
   readonly nest: AgentTreeNest;
-  readonly work: LongPressGroup | undefined;
 }) {
   const { agent, needsYou, unread } = line;
   const router = useRouter();
@@ -2831,7 +2814,7 @@ function AgentLineRow({
   const state = agentGlyphState(agent.status);
   const step = useHeldAgentStep(agent.id, agent.status);
   const pullRequest = useAgentPullRequestRow(agent.id)?.pullRequest;
-  const { link, acts } = useAgentRowParts(agent, name, asking, work);
+  const { link, acts } = useAgentRowParts(agent, name, asking);
   const platform = useDevicePlatform(agent.mac?.deviceId);
   const placeGlyph = runsOnGlyph({ cloud: agent.machine !== AGENT_MACHINE.DEVICE, platform });
 
