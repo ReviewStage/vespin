@@ -1318,7 +1318,7 @@ function placedPost(
   return placeOf(agent, post, key);
 }
 
-function readiedPost(
+export function readiedPost(
   agent: ThreadPoster,
   post: UnkeyedPost,
   place: ThreadPlace,
@@ -1441,16 +1441,6 @@ export function postToInbox(
 
 export function placeChatAsk(agent: ThreadPoster, input: UnparsedWireValue, post: UnkeyedPost) {
   return placedPost(agent, input, post, undefined);
-}
-
-export function readyChatAsk(
-  agent: ThreadPoster,
-  post: UnkeyedPost,
-  place: ThreadPlace,
-  named: BodyFiles,
-  sandbox: InboxSandboxDoor,
-) {
-  return readiedPost(agent, post, place, named, sandbox);
 }
 
 export function postChatAsk(agent: ThreadPoster, messageId: string, ready: ReadyPost) {

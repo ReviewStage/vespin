@@ -16,7 +16,7 @@ import { AGENT_BOUNDS } from "@repo/features/agent-wire";
 import { AUTOMATION_FIRING } from "@repo/features/automation-wire";
 import { titlesNothing } from "@repo/features/task-wire";
 import { failureKind } from "@repo/runtime/effect";
-import { generateText, isTextUIPart, type LanguageModel, type ToolSet } from "ai";
+import { generateText, isTextUIPart, type LanguageModel } from "ai";
 import { Effect, Option } from "effect";
 import { SqlClient } from "effect/sql";
 import { MESSAGE_CHANNEL, MESSAGE_ROLE, type StoredUIMessage } from "../../core.js";
@@ -221,7 +221,6 @@ function answerToDeveloper<
 
 function turnsNoticed(
   target: ConversationTarget,
-  tools: ToolSet,
   records: readonly { readonly message: StoredUIMessage; readonly turnId?: string }[],
 ): Effect.Effect<ReadonlySet<string>, StoreFailure, DatabaseServices> {
   const turnIds = records.flatMap((record) =>
@@ -232,7 +231,7 @@ function turnsNoticed(
 
   return Effect.map(
     Effect.flatMap(
-      listTurnOpeners(target.userId, target.conversationId, tools, [...new Set(turnIds)]),
+      listTurnOpeners(target.userId, target.conversationId, CODER_TOOL_SET, [...new Set(turnIds)]),
       readRecords,
     ),
     (openers) =>
@@ -253,24 +252,29 @@ const NOTHING_TO_NAME: ConversationNaming = { exchange: "", opening: "" };
 
 function conversationExchange(
   target: ConversationTarget,
-  tools: ToolSet,
   origin: StoredAutomationOrigin | null,
 ): Effect.Effect<ConversationNaming, StoreFailure, DatabaseServices> {
   return Effect.gen(function* () {
     const { userId, conversationId } = target;
-    const opening = yield* listMessagesPast(userId, conversationId, tools, CURSOR_START, 1);
+    const opening = yield* listMessagesPast(
+      userId,
+      conversationId,
+      CODER_TOOL_SET,
+      CURSOR_START,
+      1,
+    );
 
     const recent = yield* listRecentMessages(
       userId,
       conversationId,
-      tools,
+      CODER_TOOL_SET,
       AGENT_TITLE.RECENT_MESSAGES,
     );
 
     const [first] = yield* readRecords(opening.read);
     const newest = yield* readRecords(recent);
     const said = newest.findLast((record) => saidByDeveloper(record.message));
-    const answered = answerToDeveloper(newest, yield* turnsNoticed(target, tools, newest));
+    const answered = answerToDeveloper(newest, yield* turnsNoticed(target, newest));
     const opened = saidByDeveloper(first?.message) ? first : undefined;
 
     if (origin === null && opened === undefined && said === undefined) return NOTHING_TO_NAME;
@@ -325,7 +329,6 @@ function generateAgentTitle(
 function titleOfConversation(
   model: LanguageModel | undefined,
   target: ConversationTarget,
-  tools: ToolSet,
   origin: StoredAutomationOrigin | null = null,
 ): Effect.Effect<Option.Option<string>, StoreFailure, DatabaseServices> {
   return Effect.gen(function* () {
@@ -337,7 +340,7 @@ function titleOfConversation(
     );
 
     if (ran.earlier) return Option.none();
-    const naming = yield* conversationExchange(target, tools, origin);
+    const naming = yield* conversationExchange(target, origin);
 
     if (naming.exchange.length === 0) return Option.none();
 
@@ -397,7 +400,7 @@ export function titleAgent(
 ): Effect.Effect<void, StoreFailure, DatabaseServices> {
   return Effect.gen(function* () {
     if (agent.title !== null) return;
-    const title = yield* titleOfConversation(model, target, CODER_TOOL_SET, agent.automationOrigin);
+    const title = yield* titleOfConversation(model, target, agent.automationOrigin);
 
     if (Option.isNone(title)) return;
 

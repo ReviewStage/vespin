@@ -49,15 +49,15 @@ import { REPOSITORY_SANDBOX_CONTRACT } from "../repository-sandbox-contract.js";
 import {
   type AgentRepositoryRead,
   agentAuthorship,
-  agentCheckoutPlan,
   agentGitHubCredential,
   agentGitHubCredentials,
   agentRepositoryRead,
   cloneAgentRepository,
   finishCheckoutWith,
+  identityOn,
   openWorkingFolder,
   proxiedGitHubCredential,
-  workspaceCheckoutPlan,
+  workspaceIdentity,
 } from "./checkout.js";
 
 const RELAY = { owner: "Acme", name: "Relay", defaultBranch: "trunk" } as const;
@@ -182,8 +182,8 @@ const finish = (
   sandbox: ReturnType<typeof sandboxDouble>,
   read: AgentRepositoryRead,
 ) =>
-  Effect.flatMap(agentCheckoutPlan(target, agent, read), (plan) =>
-    finishCheckoutWith(sandbox, ownFolderOf(agent), plan),
+  Effect.flatMap(identityOn(target, agent, read), (identity) =>
+    finishCheckoutWith(sandbox, ownFolderOf(agent), identity),
   );
 
 const checkOutAndFinish = (
@@ -583,14 +583,14 @@ it.layer(getTestDB())("a coding agent's checkout", (it) => {
             RELAY_FULL_NAME,
           ),
           outside: proxiedGitHubCredential(target, agent, "Outside/Secret"),
-          plan: workspaceCheckoutPlan(target, agent),
+          identity: workspaceIdentity(target, agent),
         }).pipe(Effect.provide(github.layer));
 
         expect({
           proxied: held.proxied && Redacted.value(held.proxied.token),
           intoTheBox: held.intoTheBox,
           outside: held.outside,
-          commitsAsSomeone: held.plan !== undefined,
+          commitsAsSomeone: held.identity !== undefined,
         }).toEqual({
           proxied: GITHUB_FIXTURE_MEMBER.TOKEN,
           intoTheBox: undefined,

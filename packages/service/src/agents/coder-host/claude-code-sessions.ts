@@ -40,26 +40,15 @@ import { HARNESS_COMMANDS } from "./harness-commands.js";
 import { launchAllowedCommands, launchModeOn } from "./permission-mode.js";
 import type { HarnessLaunch, LaunchConfig, RunnerSessionsOptions } from "./runner-sessions.js";
 
-const CLI_CREDENTIAL = {
-  PLAN: { variable: RUNNER_ENV.CLAUDE_TOKEN },
-  API_KEY: { variable: RUNNER_ENV.API_KEY },
-  GATEWAY: { variable: GATEWAY_ENV.ANTHROPIC_AUTH_TOKEN },
-} as const;
-
-type CliCredential = (typeof CLI_CREDENTIAL)[keyof typeof CLI_CREDENTIAL];
-
-function launchCredential(
-  sent: CliCredential,
-  credential: Redacted.Redacted<string>,
-): HarnessLaunch {
+function launchCredential(variable: string, credential: Redacted.Redacted<string>): HarnessLaunch {
   return {
     env: {},
-    credentials: [{ variable: sent.variable, value: credential }],
+    credentials: [{ variable, value: credential }],
   };
 }
 
 function gatewayLaunch(baseUrl: string, token: Redacted.Redacted<string>): HarnessLaunch {
-  const launch = launchCredential(CLI_CREDENTIAL.GATEWAY, token);
+  const launch = launchCredential(GATEWAY_ENV.ANTHROPIC_AUTH_TOKEN, token);
 
   return {
     ...launch,
@@ -69,7 +58,7 @@ function gatewayLaunch(baseUrl: string, token: Redacted.Redacted<string>): Harne
 
 function apiKeyLaunch({ key, baseUrl }: AgentApiKey): HarnessLaunch {
   return baseUrl === undefined
-    ? launchCredential(CLI_CREDENTIAL.API_KEY, key)
+    ? launchCredential(RUNNER_ENV.API_KEY, key)
     : gatewayLaunch(baseUrl, key);
 }
 
@@ -134,7 +123,7 @@ export function claudeCodeAdapter(options: RunnerSessionsOptions): LaunchAdapter
       });
     }
 
-    return launchCredential(CLI_CREDENTIAL.PLAN, opened.success);
+    return launchCredential(RUNNER_ENV.CLAUDE_TOKEN, opened.success);
   });
 
   const config = (

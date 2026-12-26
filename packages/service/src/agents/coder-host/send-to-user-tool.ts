@@ -92,7 +92,7 @@ import {
   pictureWords,
   placeChatAsk,
   postChatAsk,
-  readyChatAsk,
+  readiedPost,
   type ThreadPoster,
 } from "./inbox.js";
 import type { InboxSandboxDoor } from "./inbox-image.js";
@@ -663,7 +663,7 @@ export function sentToUser(
     const asked =
       post === undefined || place === undefined
         ? undefined
-        : yield* readyChatAsk(poster, post, place.success, named.success, sandbox);
+        : yield* readiedPost(poster, post, place.success, named.success, sandbox);
 
     if (asked !== undefined && Result.isFailure(asked)) {
       return agentToolRejected(SEND_TO_USER_REFUSAL.ASK_REFUSED(asked.failure));

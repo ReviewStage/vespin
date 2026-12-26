@@ -459,9 +459,6 @@ const exitOfLine = (ctx: DeviceMachineContext, pin: DeviceAgentPin, lineId: stri
     return standing.value.exitCode ?? COMMAND_GONE;
   });
 
-const exitOf = (ctx: DeviceMachineContext, pin: DeviceAgentPin, handle: RunnerHandle) =>
-  exitOfLine(ctx, pin, handle.command);
-
 const registered = (
   ctx: DeviceMachineContext,
   pin: DeviceAgentPin,
@@ -767,7 +764,7 @@ const runnerExit = (
     const pin = yield* pinOfPlace(ctx, handle);
 
     const settled = yield* heldUntil(
-      exitOf(ctx, pin, handle),
+      exitOfLine(ctx, pin, handle.command),
       (exit) => exit !== null,
       deviceTopics(pin.userId),
       MAC_MACHINE.POLL,

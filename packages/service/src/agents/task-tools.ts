@@ -273,7 +273,7 @@ export const CREATE_TASK_REFUSAL = {
   STORE: "Not run: the task could not be saved just now. The call may be made again.",
 } as const;
 
-const CREATE_TASK_FIELDS_BEFORE = {
+const CREATE_TASK_INPUT = Schema.Struct({
   name: describeWire(
     Schema.Trim.check(Schema.isNonEmpty(), Schema.isMaxLength(TASK_BOUNDS.MAX_NAME_CHARS)),
     `The task's name, as the developer would name it in the sidebar: ${NAME_WORDS.TASK}.`,
@@ -293,9 +293,14 @@ const CREATE_TASK_FIELDS_BEFORE = {
         "it; their words where they gave them, left out otherwise.",
     ),
   ),
-};
-
-const CREATE_TASK_FIELDS_AFTER = {
+  description: Schema.optionalKey(
+    describeWire(
+      Schema.String.check(Schema.isMaxLength(TASK_BOUNDS.MAX_BODY_CHARS)),
+      "The description's body to start it with, as Markdown under its sections' ## headings, without " +
+        "the # title, which the task's name is; an agent started on it with no prompt is handed " +
+        "it. Left out, it starts empty.",
+    ),
+  ),
   status: describeWire(
     taskStatusSchema,
     "Where the task stands: todo for work to start, backlog for work filed for later.",
@@ -333,19 +338,6 @@ const CREATE_TASK_FIELDS_AFTER = {
         "a task of your workspace. Left out, none waits on it.",
     ),
   ),
-};
-
-const CREATE_TASK_INPUT = Schema.Struct({
-  ...CREATE_TASK_FIELDS_BEFORE,
-  description: Schema.optionalKey(
-    describeWire(
-      Schema.String.check(Schema.isMaxLength(TASK_BOUNDS.MAX_BODY_CHARS)),
-      "The description's body to start it with, as Markdown under its sections' ## headings, without " +
-        "the # title, which the task's name is; an agent started on it with no prompt is handed " +
-        "it. Left out, it starts empty.",
-    ),
-  ),
-  ...CREATE_TASK_FIELDS_AFTER,
   fromMessage: FROM_MESSAGE_INPUT,
 });
 

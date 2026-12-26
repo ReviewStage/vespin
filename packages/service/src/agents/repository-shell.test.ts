@@ -109,7 +109,7 @@ const bootCheckedOut = (
         agentBootCheckout(
           { repository: REPOSITORY, startBranch, cwd },
           { fullName: REPOSITORY, defaultBranch },
-          { identity: TEAMMATE },
+          TEAMMATE,
           source,
         ),
       ),

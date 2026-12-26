@@ -200,7 +200,7 @@ const sendHolding = (
         ));
 
       yield* queued(ctx, agent, ANY_LAUNCH, [opened.line], {
-        files: [...sent.files, ...opened.files],
+        files: sent.files,
         handed: opened.handed,
       });
 
@@ -412,7 +412,7 @@ export const sentTo = (
       from?.replay === true,
     );
 
-    const carried = { files: [...sent.files, ...opened.files], handed: opened.handed };
+    const carried = { files: sent.files, handed: opened.handed };
     yield* recorded === undefined
       ? queued(ctx, agent, ANY_LAUNCH, [opened.line], carried)
       : queued(ctx, agent, recorded.mark.firstSequence, [...ahead.lines, opened.line], carried);

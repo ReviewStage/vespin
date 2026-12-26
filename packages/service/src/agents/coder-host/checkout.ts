@@ -474,7 +474,7 @@ const commitIdentity = /* @__PURE__ */ Effect.fn("web/agentCommitIdentity")(func
   return { name: bot.login, email: noreplyAddress(bot) };
 });
 
-const identityOn = (
+export const identityOn = (
   target: ConversationTarget,
   agent: Agent,
   minted: Pick<MintedRepository, "bearer" | "access">,
@@ -563,7 +563,7 @@ export const cloneAgentRepository = /* @__PURE__ */ Effect.fn("web/cloneAgentRep
 export function agentBootCheckout(
   agent: Pick<WithRepository<Agent>, "repository" | "startBranch" | "cwd">,
   read: Pick<AgentRepositoryRead, "fullName" | "defaultBranch">,
-  plan: AgentCheckoutPlan,
+  identity: CheckoutIdentity,
   source: CheckoutSource,
 ): BootCheckout {
   return {
@@ -572,7 +572,7 @@ export function agentBootCheckout(
     folder: ownFolderOf(agent),
     branch: agent.startBranch ?? read.defaultBranch,
     defaultBranch: read.defaultBranch,
-    identity: plan.identity,
+    identity,
     source,
   };
 }
@@ -606,53 +606,37 @@ export const openWorkingFolder = /* @__PURE__ */ Effect.fn("web/openWorkingFolde
   }
 });
 
-export interface AgentCheckoutPlan {
-  readonly identity: CheckoutIdentity;
-}
-
-export const agentCheckoutPlan = /* @__PURE__ */ Effect.fn("web/agentCheckoutPlan")(function* (
+export const workspaceIdentity = /* @__PURE__ */ Effect.fn("web/workspaceIdentity")(function* (
   target: ConversationTarget,
-  agent: WithRepository<Agent>,
-  read: AgentRepositoryRead,
-): Effect.fn.Return<AgentCheckoutPlan, CheckoutRefused | StoreFailure, CheckoutServices> {
-  return {
-    identity: yield* identityOn(target, agent, read),
-  };
-});
+  agent: Agent,
+): Effect.fn.Return<CheckoutIdentity | undefined, never, CheckoutServices> {
+  const app = yield* GitHubApp;
 
-export const workspaceCheckoutPlan = /* @__PURE__ */ Effect.fn("web/workspaceCheckoutPlan")(
-  function* (
-    target: ConversationTarget,
-    agent: Agent,
-  ): Effect.fn.Return<AgentCheckoutPlan | undefined, never, CheckoutServices> {
-    const app = yield* GitHubApp;
+  return yield* Effect.gen(function* () {
+    const minted = yield* app.workspaceReadToken(agent.organizationId);
 
-    return yield* Effect.gen(function* () {
-      const minted = yield* app.workspaceReadToken(agent.organizationId);
+    if (Option.isSome(minted)) {
+      const { bearer } = minted.value;
+      const access = { kind: GITHUB_ACCESS.APP } as const;
 
-      if (Option.isSome(minted)) {
-        const { bearer } = minted.value;
-        const access = { kind: GITHUB_ACCESS.APP } as const;
+      return yield* identityOn(target, agent, { bearer, access });
+    }
 
-        return { identity: yield* identityOn(target, agent, { bearer, access }) };
-      }
+    const [onToken] = yield* memberTokenRepositories(agent);
 
-      const [onToken] = yield* memberTokenRepositories(agent);
+    if (onToken === undefined) return undefined;
+    const held = yield* agentRepositoryToken(target, agent, onToken, GIT_CREDENTIAL_ACCESS.READ);
 
-      if (onToken === undefined) return undefined;
-      const held = yield* agentRepositoryToken(target, agent, onToken, GIT_CREDENTIAL_ACCESS.READ);
-
-      return { identity: yield* identityOn(target, agent, held) };
-    }).pipe(
-      Effect.catch((failure) =>
-        Effect.as(
-          Effect.logWarning(`an agent launched without its commit identity: ${failure._tag}`),
-          undefined,
-        ),
+    return yield* identityOn(target, agent, held);
+  }).pipe(
+    Effect.catch((failure) =>
+      Effect.as(
+        Effect.logWarning(`an agent launched without its commit identity: ${failure._tag}`),
+        undefined,
       ),
-    );
-  },
-);
+    ),
+  );
+});
 
 export interface LaunchCheckoutRead {
   readonly identity: CheckoutIdentity;
@@ -696,7 +680,7 @@ export const launchCheckoutRead = /* @__PURE__ */ Effect.fn("web/launchCheckoutR
 export const finishCheckoutWith = /* @__PURE__ */ Effect.fn("web/finishCheckoutWith")(function* (
   sandbox: RepositorySandbox,
   folder: string,
-  plan: AgentCheckoutPlan,
+  identity: CheckoutIdentity,
 ): Effect.fn.Return<void, CheckoutRefused> {
-  yield* setCheckoutIdentity(sandbox, folder, plan.identity).pipe(Effect.mapError(refusedWith));
+  yield* setCheckoutIdentity(sandbox, folder, identity).pipe(Effect.mapError(refusedWith));
 });

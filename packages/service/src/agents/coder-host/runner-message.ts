@@ -39,7 +39,6 @@ export interface RunnerMessage {
   readonly line: MessageLine;
   readonly files: readonly RunnerFile[];
   readonly fetches: boolean;
-  readonly attachments: string;
   readonly spoken: boolean;
   readonly timeZone: string | undefined;
 }
@@ -330,7 +329,6 @@ export const messageLine = (
     line: { type: INPUT_LINE.MESSAGE, uuid, content },
     files,
     fetches: layout.fetchesFiles,
-    attachments: layout.attachments,
     spoken: message.spoken === true,
     timeZone: message.timeZone,
   };

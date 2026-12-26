@@ -196,7 +196,6 @@ const startedAgentOn = (
     undefined,
     reached,
     stored,
-    undefined,
     manager,
   ).pipe(
     Effect.flatMap((started) =>

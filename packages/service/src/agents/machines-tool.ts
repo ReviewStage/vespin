@@ -10,8 +10,7 @@ import { Clock, Effect, Option, Result, Schema } from "effect";
 import { ACTION_RESULT_STATUS, type UnparsedWireValue, type WireRecord } from "../core.js";
 import { agentToolRejected, orStoreRefusal } from "./agent-tools.js";
 import { teammateMacOffers } from "./coder-host/agent-runtime-choice.js";
-import { macConnectNeed } from "./machine-command.js";
-import { defaultMachinesOf, macConnectWords } from "./machine-routing.js";
+import { defaultMachinesOf, macConnectNeedOf, macConnectWords } from "./machine-routing.js";
 
 const MACHINE_KIND = {
   MAC: "mac",
@@ -122,7 +121,7 @@ export function runAgentListMachines(
 
   return orStoreRefusal(
     Effect.gen(function* () {
-      const need = yield* macConnectNeed(target);
+      const need = yield* macConnectNeedOf(target);
 
       const answer: WireRecord = {
         status: ACTION_RESULT_STATUS.ACCEPTED,

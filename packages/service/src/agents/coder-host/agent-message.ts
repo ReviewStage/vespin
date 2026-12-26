@@ -1,4 +1,4 @@
-import type { Agent } from "@repo/database/models/agent-store";
+import { type Agent, listVisibleAgentsByIdPrefix } from "@repo/database/models/agent-store";
 import { isManagerMember, isWorkspaceMember } from "@repo/database/models/workspace-store";
 import { AGENT_TOOL } from "@repo/features/agent-tools";
 import {
@@ -38,7 +38,7 @@ import {
   orStoreRefusal,
 } from "../agent-tools.js";
 import { agentViewer, PUBLIC_READ_ONLY, privateToAnother, writesAgent } from "../answer-reach.js";
-import { workspaceAgentsByIdPrefix, workspaceMessageableAgent } from "../workspace-agents.js";
+import { workspaceMessageableAgent } from "../workspace-agents.js";
 import { workspaceStepOf, writtenMention } from "../written-mentions.js";
 import {
   forwardedImageRefusalWords,
@@ -331,7 +331,7 @@ const askedAgent = Effect.fnUntraced(function* (
     if (Option.isSome(found)) return Result.succeed(found.value);
     const head = asked.id.slice(0, MIN_ID_PREFIX_CHARS);
 
-    const near = (yield* workspaceAgentsByIdPrefix(
+    const near = (yield* listVisibleAgentsByIdPrefix(
       userId,
       workspaceId,
       head,
@@ -349,7 +349,7 @@ const askedAgent = Effect.fnUntraced(function* (
 
   const { prefix } = asked;
 
-  const matches = (yield* workspaceAgentsByIdPrefix(
+  const matches = (yield* listVisibleAgentsByIdPrefix(
     userId,
     workspaceId,
     prefix,

@@ -183,7 +183,6 @@ export const openedLine = <R = never>(
       line: { ...sent.line, ...routedContent(route, ahead, content) },
       handed: handedValue(next),
       taken: landNativeTurnHanded(target, next),
-      files: [],
     };
   });
 

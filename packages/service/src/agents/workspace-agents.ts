@@ -3,7 +3,6 @@ import {
   type Agent,
   ARCHIVED_AGENTS,
   type ArchivedAgents,
-  listVisibleAgentsByIdPrefix,
   listWorkspaceAgents,
   type NewestTurnAsked,
   readAgent,
@@ -417,14 +416,6 @@ export const workspaceMessageableAgent = (
       (agent) => inWorkspace(agent) && isChiefOfStaff(agent),
     );
   });
-
-export const workspaceAgentsByIdPrefix = (
-  userId: string,
-  workspaceId: string,
-  prefix: string,
-  limit: number,
-): Effect.Effect<readonly Agent[], StoreFailure, DatabaseServices> =>
-  listVisibleAgentsByIdPrefix(userId, workspaceId, prefix, limit);
 
 export const agentTaskOf = (
   userId: string,

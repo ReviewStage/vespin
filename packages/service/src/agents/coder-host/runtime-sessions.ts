@@ -464,7 +464,6 @@ function refusedWith(failure: TurnFailure, failureDetail: string): LineRefused {
 }
 
 export function refusedLineEnd(failed: {
-  readonly status: number;
   readonly runtimeRefusal?: RuntimeRefusal | undefined;
   readonly planRefusal?: PlanRefusal | undefined;
   readonly keyRefusal?: KeyRefusal | undefined;
