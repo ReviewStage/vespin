@@ -22,8 +22,8 @@ import {
   type AgentThreadsLine,
   type InboxDecideAsk,
   type InboxKnownAsk,
-  inboxItemPutOff,
   knownAsk,
+  waitsOnReaderNow,
 } from "./inbox-list-model.js";
 import {
   answeredAsk,
@@ -259,10 +259,6 @@ export function catchUpFold(
   return { from: lines.find((line) => starts.has(line.id))?.id, newFrom };
 }
 
-function waitsOnReader(row: InboxRow, readerId: string | undefined, now: number): boolean {
-  return threadNeedsReader(row, readerId) && !inboxItemPutOff(row, now);
-}
-
 function entryAsks<Holder, Item extends InboxRow, Agent extends FeedAgent>(
   entry: FeedEntry<Holder, Item, Agent>,
   keeps: (row: InboxRow) => boolean,
@@ -305,7 +301,7 @@ export function catchUpAsks<Holder, Item extends InboxRow, Agent extends FeedAge
   return [
     ...new Set(
       feedOrder(undefined, entries).entries.flatMap((entry) =>
-        entryAsks(entry, (row) => waitsOnReader(row, readerId, now)),
+        entryAsks(entry, (row) => waitsOnReaderNow(row, readerId, now)),
       ),
     ),
   ];

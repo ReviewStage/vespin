@@ -4,9 +4,14 @@ import { inboxRowOf } from "./inbox-digest.js";
 import {
   agentThreadsLine,
   INBOX_EVENT_WORDS,
+  INBOX_SHOW,
+  inboxCounts,
   inboxPreviewMarkdown,
   inboxThreadEventsShown,
+  inboxWaitingAt,
   nodOnOpen,
+  openItems,
+  readersItem,
 } from "./inbox-list-model.js";
 import {
   INBOX_ASK,
@@ -210,4 +215,42 @@ test("an agent's Inbox chip counts its waiting threads from the attention rows b
   expect(agentThreadsLine({ attending: [], posted: [settled] }, agentId, READER, 3)?.waiting).toBe(
     0,
   );
+});
+
+test("a thread that names nobody waits on no reader, in the count and in Needs me, and stays open to anyone's answer", () => {
+  const { startedBy: _, ...unaddressed } = notice(1);
+
+  const asking = inboxRowOf({
+    ...unaddressed,
+    needsReply: true,
+    thread: [
+      {
+        id: "9a2f6c1e-3b4d-4e5f-9a6b-7c8d9e0f1a29",
+        author: INBOX_MESSAGE_AUTHOR.AGENT,
+        text: "Ship without the audit log line?",
+        createdAt: 1,
+        ask: { type: INBOX_ASK.ANSWER, status: INBOX_ASK_STATUS.OPEN },
+      },
+    ],
+  });
+
+  const groups = [
+    {
+      holder: {
+        agent: {
+          id: asking.agentId,
+          name: "Deployer",
+          workspaceId: "ws-1",
+          model: "model-1",
+          repository: null,
+        },
+      },
+      items: [asking],
+    },
+  ];
+
+  expect(inboxWaitingAt(groups, READER, 3).waiting.get(undefined)?.total ?? 0).toBe(0);
+  expect(inboxCounts(groups, READER)[INBOX_SHOW.NEEDS_ME]).toBe(0);
+  expect(openItems(groups).map(({ item }) => item.id)).toEqual([asking.id]);
+  expect(readersItem(asking, READER)).toBe(true);
 });
