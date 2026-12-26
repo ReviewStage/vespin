@@ -8,6 +8,7 @@ import {
   LazyVStack,
   NavigationStack,
   Picker,
+  Popover,
   Spacer,
   Button as SwiftUIButton,
   TextField,
@@ -49,6 +50,12 @@ import {
   textInputAutocapitalization,
   tint,
 } from "@expo/ui/swift-ui/modifiers";
+import {
+  type EmojiToneKept,
+  type EmojiToneMemory,
+  type EmojiVariant,
+  emojiToneOf,
+} from "@repo/features/emoji-model";
 import { emojiPresentation } from "@repo/features/emoji-wire";
 import {
   MANAGER_FACE_CHARACTER,
@@ -92,6 +99,7 @@ import {
   openingTab,
   swatchRows,
   withFaceColor,
+  withFaceEmoji,
 } from "./manager-face-picker-model.js";
 import { MANAGER_FACE_SEAT, ManagerFace as ManagerFaceMark } from "./marks.js";
 import { replayPrivate } from "./replay-private.js";
@@ -160,6 +168,7 @@ type GridRow = { readonly group: string } & (
 export type ManagerFaceSheetProps = {
   readonly face: ManagerFace | undefined;
   readonly recent: readonly ManagerFace[];
+  readonly toneMemory: EmojiToneMemory;
   readonly presented: boolean;
   readonly onDismiss: () => void;
   readonly onPick: (face: ManagerFace) => void;
@@ -480,22 +489,98 @@ function FaceChoiceGraphic({
   );
 }
 
+function FaceChoiceMark({
+  cell,
+  side,
+  dark,
+  ring,
+  text,
+}: {
+  readonly cell: FaceCell;
+  readonly side: number;
+  readonly dark: boolean;
+  readonly ring: string;
+  readonly text: string;
+}) {
+  const ringed = side + RINGED_ROOM;
+
+  return (
+    <ZStack
+      modifiers={[
+        frame({ width: ringed, height: ringed }),
+        strokeBorder({
+          content: cell.picked ? ring : CLEAR,
+          // oxlint-disable-next-line anti-slop/no-shape-in-symbol-names -- @expo/ui names this parameter `shape`.
+          shape: "circle",
+          style: { lineWidth: RING_WIDTH },
+        }),
+      ]}
+    >
+      <FaceChoiceGraphic cell={cell} side={side} dark={dark} text={text} />
+    </ZStack>
+  );
+}
+
+function SkinToneChoices({
+  cell,
+  onChoose,
+}: {
+  readonly cell: FaceCell;
+  readonly onChoose: (variant: EmojiVariant) => void;
+}) {
+  const colors = useColors();
+  const dark = useColorScheme() === "dark";
+  const side = useScaledSize(CHOICE_SIDE);
+
+  return (
+    <HStack spacing={0} modifiers={[padding({ all: SPACE.S2 })]}>
+      {cell.variants?.map((one) => {
+        const picked = one.emoji === cell.face.emoji;
+
+        return (
+          <SwiftUIButton
+            key={one.emoji}
+            onPress={() => onChoose(one)}
+            modifiers={[
+              buttonStyle("plain"),
+              accessibilityLabel(one.name),
+              ...(picked ? [accessibilityAddTraits(["isSelected"])] : []),
+            ]}
+          >
+            <FaceChoiceMark
+              cell={{ ...cell, face: withFaceEmoji(cell.face, one.emoji), disc: false, picked }}
+              side={side}
+              dark={dark}
+              ring={colors.ACCENT}
+              text={colors.TEXT}
+            />
+          </SwiftUIButton>
+        );
+      })}
+    </HStack>
+  );
+}
+
 const FaceChoiceCell = memo(function FaceChoiceCell({
   cell,
   onSelect,
 }: {
   readonly cell: FaceCell;
-  readonly onSelect: (cell: FaceCell) => void;
+  readonly onSelect: (face: ManagerFace, tone?: EmojiToneKept) => void;
 }) {
   const colors = useColors();
   const dark = useColorScheme() === "dark";
   const side = useScaledSize(CHOICE_SIDE);
-  const ringed = side + RINGED_ROOM;
   const label = cell.picked ? managerFaceName(cell.face) : cell.label;
+  const [choosing, setChoosing] = useState(false);
+  const toned = cell.variants !== undefined && cell.variants.length > 0;
 
-  return (
+  const button = (
     <SwiftUIButton
-      onPress={() => onSelect(cell)}
+      onPress={() => {
+        if (toned) setChoosing(true);
+        else onSelect(cell.face);
+      }}
       modifiers={[
         buttonStyle("plain"),
         frame({ maxWidth: Number.POSITIVE_INFINITY }),
@@ -503,20 +588,27 @@ const FaceChoiceCell = memo(function FaceChoiceCell({
         ...(cell.picked ? [accessibilityAddTraits(["isSelected"])] : []),
       ]}
     >
-      <ZStack
-        modifiers={[
-          frame({ width: ringed, height: ringed }),
-          strokeBorder({
-            content: cell.picked ? colors.ACCENT : CLEAR,
-            // oxlint-disable-next-line anti-slop/no-shape-in-symbol-names -- @expo/ui names this parameter `shape`.
-            shape: "circle",
-            style: { lineWidth: RING_WIDTH },
-          }),
-        ]}
-      >
-        <FaceChoiceGraphic cell={cell} side={side} dark={dark} text={colors.TEXT} />
-      </ZStack>
+      <FaceChoiceMark cell={cell} side={side} dark={dark} ring={colors.ACCENT} text={colors.TEXT} />
     </SwiftUIButton>
+  );
+
+  if (!toned) return button;
+
+  return (
+    <Popover isPresented={choosing} onIsPresentedChange={setChoosing}>
+      <Popover.Trigger>{button}</Popover.Trigger>
+      <Popover.Content>
+        {choosing ? (
+          <SkinToneChoices
+            cell={cell}
+            onChoose={({ emoji, tone }) => {
+              setChoosing(false);
+              onSelect(withFaceEmoji(cell.face, emoji), { emoji: cell.key, tone });
+            }}
+          />
+        ) : null}
+      </Popover.Content>
+    </Popover>
   );
 });
 
@@ -527,7 +619,7 @@ function GridRowItem({
 }: {
   readonly row: GridRow;
   readonly columns: number;
-  readonly onSelect: (cell: FaceCell) => void;
+  readonly onSelect: (face: ManagerFace, tone?: EmojiToneKept) => void;
 }) {
   if (row.kind === GRID_ROW.NAME) return <GridGroupHeading top={SPACE.S3} name={row.name} />;
 
@@ -595,6 +687,7 @@ export type ManagerFaceDraft = {
 export function useManagerFaceDraft({
   face,
   recent,
+  toneMemory,
   presented,
   onDismiss,
   onPick,
@@ -628,6 +721,9 @@ export function useManagerFaceDraft({
   const searching = query.trim() !== "";
   const emoji = useEmoji(presented && (searching || tab === FACE_TAB.EMOJI));
 
+  const tones = useMemo(() => emojiToneOf(toneMemory.kept), [toneMemory.kept]);
+  const { keep: keepTone } = toneMemory;
+
   const groups = useMemo(
     () =>
       faceGroups({
@@ -638,8 +734,9 @@ export function useManagerFaceDraft({
         standing: draftFace,
         glyphs: readGlyphs(),
         emoji,
+        tones,
       }),
-    [tab, query, color, recent, draftFace, emoji],
+    [tab, query, color, recent, draftFace, emoji, tones],
   );
 
   const rowSide = useScaledSize(CHOICE_SIDE) + RINGED_ROOM;
@@ -652,11 +749,16 @@ export function useManagerFaceDraft({
     setDraftFace((current) => withFaceColor(current, nextColor));
   }, []);
 
-  const handleSelectCell = useCallback((cell: FaceCell) => {
-    buzz(BUZZ.SELECTION);
-    setDraftFace(cell.face);
-    setColor(openingColor(cell.face));
-  }, []);
+  const handleSelectCell = useCallback(
+    (picked: ManagerFace, tone?: EmojiToneKept) => {
+      buzz(BUZZ.SELECTION);
+      setDraftFace(picked);
+      setColor(openingColor(picked));
+
+      if (tone !== undefined) keepTone(tone);
+    },
+    [keepTone],
+  );
 
   const drawRow = useCallback(
     ({ item }: { readonly item: GridRow }) => (

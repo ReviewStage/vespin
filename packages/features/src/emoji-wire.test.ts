@@ -12,6 +12,8 @@ describe("emojiPresentation", () => {
     ["⚕️", "⚕️"],
     ["🚀", "🚀"],
     ["👍🏽", "👍🏽"],
+    ["☝🏽", "☝🏽"],
+    ["🕵🏽‍♂", "🕵🏽‍♂️"],
     ["🇺🇸", "🇺🇸"],
     [Array(16).fill("⚕").join("\u200D"), Array(16).fill("⚕").join("\u200D")],
   ])("draws %j as %j", (emoji, drawn) => {

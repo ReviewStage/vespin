@@ -1,4 +1,4 @@
-import { type EmojiGroup, emojiGroups } from "@repo/features/emoji-model";
+import { EMOJI_SKIN_TONE, type EmojiGroup, emojiGroups } from "@repo/features/emoji-model";
 import {
   MANAGER_FACE_CHARACTER,
   MANAGER_FACE_COLOR,
@@ -99,6 +99,7 @@ describe("manager-face-picker-model", () => {
       standing: { character: MANAGER_FACE_CHARACTER.GHOST, color: MANAGER_FACE_COLOR.YELLOW },
       glyphs: SAMPLE_GLYPHS,
       emoji: SAMPLE_EMOJI,
+      tones: new Map(),
     });
 
     expect(groups.map((group) => group.name)).toEqual([
@@ -124,6 +125,7 @@ describe("manager-face-picker-model", () => {
       standing: undefined,
       glyphs: SAMPLE_GLYPHS,
       emoji: SAMPLE_EMOJI,
+      tones: new Map(),
     });
 
     expect(groups.map((group) => group.name)).toEqual([
@@ -147,6 +149,7 @@ describe("manager-face-picker-model", () => {
       standing: undefined,
       glyphs: SAMPLE_GLYPHS,
       emoji: SAMPLE_EMOJI,
+      tones: new Map(),
     });
 
     expect(groups).toHaveLength(1);
@@ -172,6 +175,7 @@ describe("manager-face-picker-model", () => {
       standing: recentEmoji,
       glyphs: SAMPLE_GLYPHS,
       emoji: SAMPLE_EMOJI,
+      tones: new Map(),
     });
 
     expect(groups[0]?.name).toBe(FACE_PICKER_WORDS.RECENT);
@@ -179,6 +183,79 @@ describe("manager-face-picker-model", () => {
     expect(groups[0]?.cells[0]?.disc).toBe(true);
     expect(groups[0]?.cells[0]?.picked).toBe(true);
     expect(groups[1]?.name).toBe("Smileys & People");
+  });
+
+  it("offers a hand's skin tones in the tone the face wears, else the one kept", () => {
+    const tones = {
+      light: "👋🏻",
+      "medium-light": "👋🏼",
+      medium: "👋🏽",
+      "medium-dark": "👋🏾",
+      dark: "👋🏿",
+    };
+
+    const emoji = emojiGroups([
+      {
+        name: "People & Body",
+        emojis: [
+          { emoji: "👋", name: "waving hand", version: 1, keywords: [], shortcodes: [], tones },
+          {
+            emoji: "✋",
+            name: "raised hand",
+            version: 1,
+            keywords: [],
+            shortcodes: [],
+            tones: {
+              light: "✋🏻",
+              "medium-light": "✋🏼",
+              medium: "✋🏽",
+              "medium-dark": "✋🏾",
+              dark: "✋🏿",
+            },
+          },
+          { emoji: "🧠", name: "brain", version: 5, keywords: [], shortcodes: [] },
+        ],
+      },
+    ]);
+
+    const [group] = faceGroups({
+      tab: FACE_TAB.EMOJI,
+      query: "",
+      color: MANAGER_FACE_COLOR.BLUE,
+      recent: [],
+      standing: {
+        character: MANAGER_FACE_CHARACTER.GHOST,
+        color: MANAGER_FACE_COLOR.BLUE,
+        emoji: "👋🏽",
+      },
+      glyphs: [],
+      emoji,
+      tones: new Map([["✋", EMOJI_SKIN_TONE.DARK]]),
+    });
+
+    expect(group?.cells).toMatchObject([
+      { key: "👋", face: { emoji: "👋🏽" }, picked: true },
+      { key: "✋", face: { emoji: "✋🏿" }, picked: false },
+      { key: "🧠", face: { emoji: "🧠" }, picked: false, variants: [] },
+    ]);
+    expect(group?.cells[0]?.variants?.map((one) => one.emoji)).toEqual([
+      "👋",
+      ...Object.values(tones),
+    ]);
+
+    const [pasted] = faceGroups({
+      tab: FACE_TAB.EMOJI,
+      query: "👋🏽",
+      color: MANAGER_FACE_COLOR.BLUE,
+      recent: [],
+      standing: undefined,
+      glyphs: [],
+      emoji,
+      tones: new Map([["👋", EMOJI_SKIN_TONE.DARK]]),
+    });
+
+    expect(pasted?.cells).toMatchObject([{ key: "👋", face: { emoji: "👋🏽" } }]);
+    expect(pasted?.cells[0]?.variants).toHaveLength(6);
   });
 
   it("normalizes opening face and updates color live", () => {

@@ -55,6 +55,7 @@ import {
 import { useQuery } from "@tanstack/react-query";
 import { Stack, useLocalSearchParams, useRouter } from "expo-router";
 import { type ReactNode, useEffect, useState } from "react";
+import { useToneMemory } from "../agents/emoji-tones.js";
 import { FaceSheet } from "../agents/face-sheet.js";
 import { useHandedAgent } from "../agents/handed-agent.js";
 import { useRecentFaces } from "../agents/recent-faces.js";
@@ -696,10 +697,12 @@ export function ManagerFaceScreen() {
   const agent = read.agent ?? (read.settled ? undefined : handed);
   const actions = useAgentActions(agentId, undefined);
   const { recent, keep } = useRecentFaces();
+  const toneMemory = useToneMemory();
 
   const draft = useManagerFaceDraft({
     face: agent?.face,
     recent,
+    toneMemory,
     presented: agent !== undefined,
     onDismiss: () => router.back(),
     onPick: (picked) => {
