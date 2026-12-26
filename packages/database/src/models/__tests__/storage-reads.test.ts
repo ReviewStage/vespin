@@ -36,7 +36,7 @@ function readRecords(read: MessageListRead): readonly StoredMessageRecord[] {
 }
 
 async function populateMain(userId: string): Promise<{ main: string; turn: string }> {
-  const main = await insertConversation(database.run, userId);
+  const main = await insertConversation(database.run, { userId });
 
   const turn = await insertTurn(database.run, {
     userId,

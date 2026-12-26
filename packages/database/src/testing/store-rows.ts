@@ -12,17 +12,23 @@ import type { HostedStoreTestRun } from "./hosted-store-database.js";
 
 const IdRowSchema = Schema.Struct({ id: Schema.String });
 
+type ConversationInsert = typeof conversations.$inferInsert;
+
 type MessageInsert = typeof messages.$inferInsert;
 
 type TurnInsert = typeof turns.$inferInsert;
 
-export function insertConversation(run: HostedStoreTestRun, userId: string): Promise<string> {
+export function insertConversation(
+  run: HostedStoreTestRun,
+  row: Pick<ConversationInsert, "userId" | "parentConversationId"> &
+    Partial<Pick<ConversationInsert, "kind">>,
+): Promise<string> {
   return run(
     Effect.map(
       Database.use((db) =>
         db
           .insert(conversations)
-          .values({ userId, kind: CONVERSATION_KIND.MAIN })
+          .values({ kind: CONVERSATION_KIND.MAIN, ...row })
           .returning({ id: conversations.id }),
       ),
       (rows) => Schema.decodeUnknownSync(IdRowSchema)(rows[0]).id,

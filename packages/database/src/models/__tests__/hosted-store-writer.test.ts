@@ -88,7 +88,7 @@ const writer = await database.run(storeWriter({ tools: TOOLS }));
 async function conversation(): Promise<ConversationTarget> {
   const userId = await database.createUser();
 
-  return { userId, conversationId: await insertConversation(database.run, userId) };
+  return { userId, conversationId: await insertConversation(database.run, { userId }) };
 }
 
 class Stream {
