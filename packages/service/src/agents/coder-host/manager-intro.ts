@@ -3,7 +3,7 @@ import { type Agent, readAgent } from "@repo/database/models/agent-store";
 import { latestTurnOf } from "@repo/database/models/message-reads";
 import { APP_LINE_METADATA, storeWriter } from "@repo/database/models/writer";
 import { AGENT_TOOL } from "@repo/features/agent-tools";
-import { AGENT_KIND, MANAGER_ROLE } from "@repo/features/agent-wire";
+import { AGENT_KIND } from "@repo/features/agent-wire";
 import { resolvedManagerInstructions } from "@repo/features/manager-templates";
 import { catchAllButInterrupt, causeKind } from "@repo/runtime/effect";
 import { Effect, Option } from "effect";
@@ -14,17 +14,12 @@ import { MANAGER_INTRO_KEY } from "./manager-intro-key.js";
 import { agentLineSender, STEER_OUTCOME, steerAgent } from "./steer.js";
 import { CODER_TOOL_SET } from "./tool-set.js";
 
-const INTRO_NAME = {
-  CHIEF_OF_STAFF: "your Chief of Staff",
-  UNTITLED: "your new Manager",
-} as const;
+const UNTITLED = "your new Manager";
 
-function introName(agent: Pick<Agent, "managerRole" | "title">): string {
-  if (agent.managerRole === MANAGER_ROLE.CHIEF_OF_STAFF) return INTRO_NAME.CHIEF_OF_STAFF;
-
+function introName(agent: Pick<Agent, "title">): string {
   const title = agent.title?.trim() ?? "";
 
-  return title === "" ? INTRO_NAME.UNTITLED : title;
+  return title === "" ? UNTITLED : title;
 }
 
 const CHARGE_LINE = "I'll be in charge of {one line on what your instructions have you own}.";

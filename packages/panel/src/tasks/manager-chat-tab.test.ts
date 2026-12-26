@@ -1813,7 +1813,7 @@ test("a Chief of Staff chat with a gap in its held messages reads no older page 
   expect(await chiefOlderReads([{ above: 1, below: SAID.seq }])).toEqual([]);
 });
 
-test("a Chief of Staff's setup checklist marks Connect GitHub done only once a repository list has answered", async () => {
+test("a Chief of Staff's setup checklist stands over every message, so one landing never moves it, and marks Connect GitHub done only once a repository list has answered", async () => {
   installScrollIntoView();
 
   handState(
@@ -1866,6 +1866,10 @@ test("a Chief of Staff's setup checklist marks Connect GitHub done only once a r
 
   expect(document.body.textContent).toContain(CHIEF_START.SETUP_TITLE);
   expect(document.body.textContent).not.toContain(CHIEF_START.GITHUB);
+
+  const words = document.body.textContent ?? "";
+  expect(words).toContain(SAID.text);
+  expect(words.indexOf(CHIEF_START.SETUP_TITLE)).toBeLessThan(words.indexOf(SAID.text));
 });
 
 test("ChatMessageAsk renders inline fields and Send for an answer ask with fields, a pick-several card's own Send naming its picks, and a pick-one card whose pick waits for its Send, while leaving a free-text answer ask without inline controls", async () => {
