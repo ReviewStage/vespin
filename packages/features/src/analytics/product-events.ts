@@ -60,8 +60,6 @@ export const PRODUCT_EVENT = {
 
 export type ProductEventName = (typeof PRODUCT_EVENT)[keyof typeof PRODUCT_EVENT];
 
-export const ProductEventNameSchema = Schema.Literals(Object.values(PRODUCT_EVENT));
-
 export const PRODUCT_SURFACE_EVENT = {
   PANEL_TAB_CHANGE: PRODUCT_EVENT.PANEL_TAB_CHANGE,
   SETTINGS_VIEW_OPEN: PRODUCT_EVENT.SETTINGS_VIEW_OPEN,
@@ -227,9 +225,6 @@ export const PRODUCT_ACCOUNT_ACTION = {
   SIGN_OUT: "sign_out",
   DELETE: "delete",
 } as const;
-
-export type ProductAccountAction =
-  (typeof PRODUCT_ACCOUNT_ACTION)[keyof typeof PRODUCT_ACCOUNT_ACTION];
 
 export const PRODUCT_UPDATE_ACTION = {
   CHECK: "check",
@@ -853,14 +848,10 @@ export const PRODUCT_OPEN_ORDER = {
   LATER: "later",
 } as const;
 
-export type ProductOpenOrder = (typeof PRODUCT_OPEN_ORDER)[keyof typeof PRODUCT_OPEN_ORDER];
-
 export const PRODUCT_PAGE_DATA = {
   HELD: "held",
   READ: "read",
 } as const;
-
-export type ProductPageData = (typeof PRODUCT_PAGE_DATA)[keyof typeof PRODUCT_PAGE_DATA];
 
 export const PRODUCT_PAGE_VERSION = {
   NAMED: "named",
@@ -955,7 +946,7 @@ export const PRODUCT_ATTACHMENT_KIND = {
 export type ProductAttachmentKind =
   (typeof PRODUCT_ATTACHMENT_KIND)[keyof typeof PRODUCT_ATTACHMENT_KIND];
 
-export const PRODUCT_ATTACHMENT_SIZE = {
+const PRODUCT_ATTACHMENT_SIZE = {
   UNDER_3MB: "under_3mb",
   FROM_3_TO_7MB: "3_to_7mb",
   FROM_7_TO_25MB: "7_to_25mb",
