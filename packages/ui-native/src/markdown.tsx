@@ -1523,6 +1523,7 @@ function PictureBlock({
     <Video
       source={video.source}
       label={label}
+      caption={caption}
       marks={video.marks}
       onOpenElsewhere={video.onOpenElsewhere}
       onRetry={video.onRetry}

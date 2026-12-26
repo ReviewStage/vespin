@@ -561,6 +561,7 @@ function MediaView({ media }: { readonly media: ThreadMedia }) {
         <Video
           source={media.source}
           label={media.label}
+          caption={undefined}
           marks={media.marks}
           onOpenElsewhere={media.onOpenElsewhere}
           onRetry={media.onRetry}
