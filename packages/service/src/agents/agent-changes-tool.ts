@@ -252,9 +252,7 @@ export function runReadAgentChanges(
       const named =
         path === undefined ? undefined : holding?.changes.files.find((file) => file.path === path);
 
-      const opened = own !== undefined || others.pullRequests.length > 0;
-
-      if (path !== undefined && named === undefined && opened) {
+      if (path !== undefined && named === undefined && (holding !== undefined || !inOwn)) {
         return agentToolRejected(READ_AGENT_CHANGES_REFUSAL.NO_FILE);
       }
 

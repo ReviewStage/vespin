@@ -660,8 +660,38 @@ it.layer(getTestDB())("changing an agent's pull request", (it) => {
         });
 
         const { agent } = yield* startedAgent(owner, task.id, ask);
-        yield* updateAgentBranch(owner, agent.id, PUBLISHED.branch);
         yield* recordAgentRepositoryHead(owner, agent.id, webName, PUBLISHED.branch);
+
+        const toolReads = (userId: string, file?: { repository?: string; path: string }) =>
+          run(
+            runReadAgentChanges(
+              {
+                caller: {
+                  kind: AGENT_CALLER.MEMBER,
+                  userId,
+                  workspaceId: task.workspaceId,
+                  clientId: "client",
+                },
+              },
+              { agentId: agent.id, ...file },
+            ),
+          );
+
+        const pushedElsewhere = yield* toolReads(owner);
+        assert.partialDeepStrictEqual(pushedElsewhere, {
+          pullRequest: null,
+          otherPullRequests: [{ repository: webName, number: PUBLISHED.number }],
+        });
+        assert.equal("notPushedYet" in pushedElsewhere, false);
+
+        webFails = true;
+        assert.partialDeepStrictEqual(yield* toolReads(owner, { path: "README.md" }), {
+          status: ACTION_RESULT_STATUS.ACCEPTED,
+          pullRequest: null,
+        });
+        webFails = false;
+
+        yield* updateAgentBranch(owner, agent.id, PUBLISHED.branch);
 
         const paged = yield* ask(request(AGENT, owner, { id: agent.id }));
         const page = readAnswer(agentPageAnswerSchema, HOSTED_HTTP_STATUS.OK, paged).agent;
@@ -709,21 +739,6 @@ it.layer(getTestDB())("changing an agent's pull request", (it) => {
           [RELAY_FULL_NAME, [[RELAY_FULL_NAME, "README.md"]]],
           [webName, [[webName, "README.md"]]],
         ]);
-
-        const toolReads = (userId: string, file?: { repository?: string; path: string }) =>
-          run(
-            runReadAgentChanges(
-              {
-                caller: {
-                  kind: AGENT_CALLER.MEMBER,
-                  userId,
-                  workspaceId: task.workspaceId,
-                  clientId: "client",
-                },
-              },
-              { agentId: agent.id, ...file },
-            ),
-          );
 
         assert.partialDeepStrictEqual(yield* toolReads(owner), {
           repository: RELAY_FULL_NAME,
