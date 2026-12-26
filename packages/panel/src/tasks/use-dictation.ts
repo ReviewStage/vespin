@@ -301,6 +301,7 @@ export function useDictation(input: {
 
   const toggle = () => {
     if (phase === DICTATION_PHASE.IDLE) start();
+    else if (phase === DICTATION_PHASE.RECORDING && recording.current === undefined) cancel();
     else finish();
   };
 

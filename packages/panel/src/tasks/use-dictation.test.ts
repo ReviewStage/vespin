@@ -174,25 +174,26 @@ test("leaving a kept page while dictating stops the microphone, sends nothing to
   assert.deepEqual(transcribed, []);
 });
 
-function Box(): React.JSX.Element {
+function Box({ held }: { held: boolean }): React.JSX.Element {
   const box = useMessageBox({
     draft: { get: () => "", subscribe: () => ({ unsubscribe: () => undefined }) },
     setDraft: () => undefined,
     placeholder: "Message",
     label: "Message",
     maxLength: 2000,
+    held,
     onSubmit: () => undefined,
   });
 
   return createElement(MessageBox<never>, { box, send: { label: "Send", empty: true } });
 }
 
-async function drawBox(): Promise<HTMLElement> {
+async function drawBox(held = false): Promise<HTMLElement> {
   const host = document.body.appendChild(document.createElement("div"));
   root = createRoot(host);
   installEditorLayout();
   await Effect.runPromise(editorBundleLanded);
-  act(() => root?.render(withQueryClient(createElement(Box))));
+  act(() => root?.render(withQueryClient(createElement(Box, { held }))));
   await settleQueries();
   composerEditor(host);
 
@@ -247,4 +248,39 @@ test("Ctrl+Shift+V is left to paste on Windows and Linux", async () => {
   } finally {
     restore();
   }
+});
+
+test("⌃⇧V pressed again while the microphone is still opening calls it off", async () => {
+  standMicrophone();
+  const opening = Promise.withResolvers<void>();
+  const { mediaDevices } = navigator;
+  const open = mediaDevices.getUserMedia.bind(mediaDevices);
+  vi.spyOn(mediaDevices, "getUserMedia").mockImplementation(async (asked) => {
+    await opening.promise;
+
+    return open(asked);
+  });
+  const host = await drawBox();
+
+  pressInComposer(host, "V", CONTROL_SHIFT_V);
+  await settleQueries();
+  assert.notEqual(host.querySelector(".dictation-strip"), null);
+
+  pressInComposer(host, "V", CONTROL_SHIFT_V);
+  opening.resolve();
+  await settleQueries();
+
+  assert.equal(host.querySelector(".dictation-strip"), null);
+  assert.equal(microphone.live, false);
+});
+
+test("⌃⇧V opens no microphone in a held composer", async () => {
+  standMicrophone();
+  const host = await drawBox(true);
+
+  pressInComposer(host, "V", CONTROL_SHIFT_V);
+  await settleQueries();
+
+  assert.equal(microphone.live, false);
+  assert.equal(host.querySelector(".dictation-strip"), null);
 });

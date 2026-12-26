@@ -707,7 +707,7 @@ export function MessageBox<Uploaded extends UploadedAttachment = never>({
           onEnter={() => {
             if (room.current !== null) submitPromptInput(room.current);
           }}
-          onDictate={dictation.toggle}
+          onDictate={held ? undefined : dictation.toggle}
         />
       </ComposerBody>
       {takesFiles ? inWords.viewer : null}
