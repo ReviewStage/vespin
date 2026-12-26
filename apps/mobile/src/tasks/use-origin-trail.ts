@@ -1,5 +1,4 @@
 import type { FromMessage, ListedAgent } from "@repo/features/agent-wire";
-import { pullRequestAddressOf } from "@repo/features/link-grammar";
 import {
   type OriginAgent,
   type OriginTask,
@@ -8,12 +7,12 @@ import {
   taskOriginTrailOf,
 } from "@repo/features/origin-trail-model";
 import { heldValue } from "@repo/host/held-read";
-import { windowRows } from "@repo/host/read-window";
+import { pullRequestPlace } from "@repo/host/task-list-windows";
 import type { OriginMessageRead } from "@repo/ui-native";
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { useManagerChat, useManagerChatThread, useShownAgentRead } from "../agents/use-agent.js";
 import { useTaskListCollections } from "../host/host-provider.js";
-import { useWindow } from "../host/use-window.js";
+import { useAgentPullRequestsAt } from "./task-windows.js";
 
 export interface HeldOriginTrail {
   readonly trail: OriginTrail;
@@ -162,27 +161,9 @@ export function useListedPullRequestOpener(
   number: number,
   enabled: boolean,
 ): string | undefined {
-  const { agentPullRequests } = useTaskListCollections();
+  const listed = useAgentPullRequestsAt(enabled ? pullRequestPlace(repository, number) : undefined);
 
-  const rows = windowRows(
-    useWindow((q) =>
-      enabled
-        ? q
-            .from({ listed: agentPullRequests })
-            .select(({ listed }) => ({ agentId: listed.agentId, url: listed.pullRequest.url }))
-        : undefined,
-    ),
-  );
-
-  return rows.find((row) => {
-    const address = pullRequestAddressOf(row.url);
-
-    return (
-      address !== undefined &&
-      address.number === number &&
-      address.repository.toLowerCase() === repository.toLowerCase()
-    );
-  })?.agentId;
+  return listed[0]?.agentId;
 }
 
 export function useOriginMessage(from: FromMessage | undefined): OriginMessageRead | undefined {

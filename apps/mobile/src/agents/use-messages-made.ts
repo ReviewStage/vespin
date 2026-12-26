@@ -17,7 +17,6 @@ import {
 import type { AppInboxItems, AppState } from "@repo/host/app-state";
 import { selectInboxHoldings, selectWorkspaces } from "@repo/host/app-state-reads";
 import { INBOX_REACH, type InboxReach } from "@repo/host/inbox-rows";
-import { AGENT_WINDOW, TASK_WINDOW } from "@repo/host/task-list-windows";
 import type { WorkspaceStepOf } from "@repo/ui-native";
 import { useQuery } from "@tanstack/react-query";
 import { useCallback, useMemo } from "react";
@@ -26,10 +25,10 @@ import { useInboxRows } from "../inbox/inbox-rows.js";
 import {
   useAgentPullRequestsOf,
   useAgentRowsOf,
-  useAgentWindow,
+  useAgentsAskedByManager,
   useTaskPullRequestsOf,
   useTaskRowsOf,
-  useTaskWindow,
+  useTasksAskedByManager,
 } from "../tasks/task-windows.js";
 
 const NO_IDS: readonly string[] = [];
@@ -63,24 +62,8 @@ export function useWorkspaceStepOf(): WorkspaceStepOf {
 }
 
 export function useMessagesMade(managerId: string | undefined): ChatMade {
-  const taskWindow = useMemo(
-    () =>
-      managerId === undefined
-        ? undefined
-        : ({ kind: TASK_WINDOW.FROM_MANAGER, agentId: managerId } as const),
-    [managerId],
-  );
-
-  const agentWindow = useMemo(
-    () =>
-      managerId === undefined
-        ? undefined
-        : ({ kind: AGENT_WINDOW.FROM_MANAGER, agentId: managerId } as const),
-    [managerId],
-  );
-
-  const rawTasks = useTaskWindow(taskWindow);
-  const rawAgents = useAgentWindow(agentWindow);
+  const rawTasks = useTasksAskedByManager(managerId);
+  const rawAgents = useAgentsAskedByManager(managerId);
 
   const madeTasks: readonly MadeTaskRow[] = useMemo(
     () =>
