@@ -235,39 +235,44 @@ it.effect("a box never pauses for idleness, one made before that setting include
   }),
 );
 
-it.effect("a refused start says how long Instabox asked to wait", () =>
-  Effect.gen(function* () {
-    vi.stubEnv("INSTABOX_API_KEY", "fixture-key");
-    vi.spyOn(globalThis, "fetch").mockImplementation(async (input, init) => {
-      const url = new URL(input instanceof Request ? input.url : String(input));
+it.effect.each([
+  { asked: 31, retryAfterSeconds: 31 },
+  { asked: 0, retryAfterSeconds: undefined },
+])(
+  "a refused start told to wait $asked seconds waits only a positive time",
+  ({ asked, retryAfterSeconds }) =>
+    Effect.gen(function* () {
+      vi.stubEnv("INSTABOX_API_KEY", "fixture-key");
+      vi.spyOn(globalThis, "fetch").mockImplementation(async (input, init) => {
+        const url = new URL(input instanceof Request ? input.url : String(input));
 
-      return url.pathname === "/v1/machines"
-        ? answered(
-            429,
-            JSON.stringify({
-              error: {
-                code: "rate_limited",
-                message: "sandbox start limit reached",
-                retryable: true,
-                retryAfterSeconds: 31,
-              },
-            }),
-          )
-        : hostedInstabox(url, init);
-    });
+        return url.pathname === "/v1/machines"
+          ? answered(
+              429,
+              JSON.stringify({
+                error: {
+                  code: "rate_limited",
+                  message: "sandbox start limit reached",
+                  retryable: true,
+                  retryAfterSeconds: asked,
+                },
+              }),
+            )
+          : hostedInstabox(url, init);
+      });
 
-    const registry = yield* sandboxRegistry(yield* cloudSandboxEntries, {
-      deploymentDefault: SANDBOX_PROVIDER.VERCEL,
-      unextendedCap: Duration.minutes(5),
-    });
+      const registry = yield* sandboxRegistry(yield* cloudSandboxEntries, {
+        deploymentDefault: SANDBOX_PROVIDER.VERCEL,
+        unextendedCap: Duration.minutes(5),
+      });
 
-    const sandbox = yield* registry.cloud(SANDBOX_PROVIDER.INSTABOX);
-    const failure = yield* Effect.flip(sandbox.create(CREATE_ASK));
+      const sandbox = yield* registry.cloud(SANDBOX_PROVIDER.INSTABOX);
+      const failure = yield* Effect.flip(sandbox.create(CREATE_ASK));
 
-    assert.ok(Predicate.isTagged(failure, "SandboxUnavailable"));
-    assert.deepEqual(
-      { retryable: failure.retryable, retryAfterSeconds: failure.retryAfterSeconds },
-      { retryable: true, retryAfterSeconds: 31 },
-    );
-  }),
+      assert.ok(Predicate.isTagged(failure, "SandboxUnavailable"));
+      assert.deepEqual(
+        { retryable: failure.retryable, retryAfterSeconds: failure.retryAfterSeconds },
+        { retryable: true, retryAfterSeconds },
+      );
+    }),
 );

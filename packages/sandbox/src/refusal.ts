@@ -82,7 +82,7 @@ const codeOf = Schema.decodeUnknownOption(Schema.Struct({ code: Schema.String })
 const retryableOf = Schema.decodeUnknownOption(Schema.Struct({ retryable: Schema.Boolean }));
 
 const retryAfterOf = Schema.decodeUnknownOption(
-  Schema.Struct({ retryAfterSeconds: Schema.Number }),
+  Schema.Struct({ retryAfterSeconds: Schema.Finite.check(Schema.isGreaterThan(0)) }),
 );
 
 const bodyOf = Schema.decodeUnknownOption(Schema.Struct({ body: Schema.Unknown }));
