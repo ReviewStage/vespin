@@ -295,3 +295,17 @@ env:
 - assertNotVisible:
     id: "settings-agents"
 - takeScreenshot: settings-search-git
+- eraseText
+- inputText: "invoices"
+- waitForAnimationToEnd
+- assertVisible:
+    id: "settings-billing"
+- takeScreenshot: settings-search-invoices
+- eraseText
+- inputText: "feedback"
+- waitForAnimationToEnd
+- assertVisible:
+    id: "settings-feedback"
+- assertNotVisible:
+    id: "settings-about"
+- takeScreenshot: settings-search-feedback

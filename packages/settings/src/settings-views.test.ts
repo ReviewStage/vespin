@@ -1,29 +1,32 @@
 import { describe, expect, it } from "vitest";
 import {
+  type DeviceSettingsRow,
+  FEEDBACK_ROW,
   foundDeviceSettingsGroups,
   SETTINGS_VIEW,
-  type SettingsView,
   settingsSubNamed,
   settingsViewNamed,
 } from "./settings-views.js";
 
-const DRAWN: ReadonlySet<SettingsView> = new Set([
+const DRAWN: ReadonlySet<DeviceSettingsRow> = new Set([
   SETTINGS_VIEW.WORKSPACE,
   SETTINGS_VIEW.MEMORY,
   SETTINGS_VIEW.ACCOUNT,
   SETTINGS_VIEW.AGENTS,
   SETTINGS_VIEW.THIS_MAC,
   SETTINGS_VIEW.ABOUT,
+  FEEDBACK_ROW,
   SETTINGS_VIEW.EXPERIMENTAL,
 ]);
 
-const WORDS: Partial<Record<SettingsView, readonly string[]>> = {
+const WORDS: Partial<Record<DeviceSettingsRow, readonly string[]>> = {
   [SETTINGS_VIEW.WORKSPACE]: ["Workspace", "Members"],
   [SETTINGS_VIEW.MEMORY]: ["Memory"],
   [SETTINGS_VIEW.ACCOUNT]: ["Account", "Share usage data"],
   [SETTINGS_VIEW.AGENTS]: ["Agents"],
   [SETTINGS_VIEW.THIS_MAC]: ["Notifications"],
-  [SETTINGS_VIEW.ABOUT]: ["About", "Send feedback"],
+  [SETTINGS_VIEW.ABOUT]: ["About", "Version"],
+  [FEEDBACK_ROW]: ["Send feedback"],
   [SETTINGS_VIEW.EXPERIMENTAL]: ["Experimental"],
 };
 
@@ -33,7 +36,7 @@ function found(query: readonly string[]) {
     words: (view) => WORDS[view] ?? [],
     tokens: query,
     workspaceName: "Relay",
-  }).map(({ heading, pages }) => ({ heading, pages }));
+  }).map(({ heading, rows }) => ({ heading, rows }));
 }
 
 describe("foundDeviceSettingsGroups", () => {
@@ -41,20 +44,20 @@ describe("foundDeviceSettingsGroups", () => {
     expect(found([])).toEqual([
       {
         heading: "Relay",
-        pages: [SETTINGS_VIEW.WORKSPACE, SETTINGS_VIEW.AGENTS, SETTINGS_VIEW.MEMORY],
+        rows: [SETTINGS_VIEW.WORKSPACE, SETTINGS_VIEW.AGENTS, SETTINGS_VIEW.MEMORY],
       },
-      { heading: "Personal", pages: [SETTINGS_VIEW.ACCOUNT] },
-      { heading: "App", pages: [SETTINGS_VIEW.ABOUT, SETTINGS_VIEW.THIS_MAC] },
-      { heading: undefined, pages: [SETTINGS_VIEW.EXPERIMENTAL] },
+      { heading: "Personal", rows: [SETTINGS_VIEW.ACCOUNT] },
+      { heading: "App", rows: [SETTINGS_VIEW.ABOUT, FEEDBACK_ROW, SETTINGS_VIEW.THIS_MAC] },
+      { heading: undefined, rows: [SETTINGS_VIEW.EXPERIMENTAL] },
     ]);
   });
 
-  it("keeps only the pages a search's words find, by their words or their group's heading", () => {
-    expect(found(["feedback"])).toEqual([{ heading: "App", pages: [SETTINGS_VIEW.ABOUT] }]);
+  it("keeps only the rows a search's words find, by their words or their group's heading", () => {
+    expect(found(["feedback"])).toEqual([{ heading: "App", rows: [FEEDBACK_ROW] }]);
     expect(found(["relay"])).toEqual([
       {
         heading: "Relay",
-        pages: [SETTINGS_VIEW.WORKSPACE, SETTINGS_VIEW.AGENTS, SETTINGS_VIEW.MEMORY],
+        rows: [SETTINGS_VIEW.WORKSPACE, SETTINGS_VIEW.AGENTS, SETTINGS_VIEW.MEMORY],
       },
     ]);
   });

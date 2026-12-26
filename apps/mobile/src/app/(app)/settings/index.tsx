@@ -2,7 +2,7 @@ import { PRODUCT_SURFACE } from "@repo/features/analytics";
 import { searchTokens } from "@repo/features/search-tokens";
 import { SOCIAL_PROVIDER_LABEL } from "@repo/features/sign-in-provider";
 import { noResultsForWords } from "@repo/features/words";
-import { SETTINGS_VIEW, type SettingsView } from "@repo/settings/settings-views";
+import { type DeviceSettingsRow, SETTINGS_VIEW } from "@repo/settings/settings-views";
 import {
   AccountRow,
   EmptyState,
@@ -19,7 +19,6 @@ import { Stack, useRouter } from "expo-router";
 import { useState } from "react";
 import {
   phonePage,
-  phonePageTitle,
   useFoundSettingsPages,
   useNotificationsDetail,
 } from "../../../settings-pages.js";
@@ -37,7 +36,7 @@ export default function SettingsScreen() {
   const { groups, signedIn } = useFoundSettingsPages(tokens, true);
   const notificationsDetail = useNotificationsDetail();
 
-  const row = (view: SettingsView) => {
+  const row = (view: DeviceSettingsRow) => {
     const page = phonePage(view);
 
     if (page === undefined) return null;
@@ -60,7 +59,7 @@ export default function SettingsScreen() {
       <PushRow
         key={view}
         symbol={page.symbol}
-        label={phonePageTitle(view, page)}
+        label={page.title}
         detail={view === SETTINGS_VIEW.THIS_MAC ? notificationsDetail : undefined}
         goes={PUSH_ROW_GOES.PAGE}
         onPress={open}
@@ -92,9 +91,9 @@ export default function SettingsScreen() {
           <EmptyState title={noResultsForWords(query)} symbol={GLYPH.SEARCH} />
         ) : (
           <SettingsForm>
-            {groups.map(({ group, heading, pages }) => (
+            {groups.map(({ group, heading, rows }) => (
               <ListSection key={group} title={heading}>
-                {pages.map(row)}
+                {rows.map(row)}
               </ListSection>
             ))}
           </SettingsForm>
