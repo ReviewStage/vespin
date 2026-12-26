@@ -169,8 +169,14 @@ export interface KeptStoreSize {
   readonly evictedKinds: number;
 }
 
+type KeptReadNow = (
+  sql: string,
+  parameters: readonly LocalDatabaseValue[],
+) => readonly LocalDatabaseRow[] | undefined;
+
 export interface KeptCollectionsDatabase {
   readonly keep: (stored: StoredKind) => KeepCollection;
+  readonly readNow?: KeptReadNow | undefined;
   readonly close: () => Promise<void>;
   readonly generations?: CacheGenerations | undefined;
   readonly words?: ((file: string) => Promise<KeptWordsDatabase>) | undefined;
@@ -223,6 +229,7 @@ export type { KeptWordsDatabase } from "./kept-words.js";
 
 export interface KeptCollections {
   readonly keep: (stored: StoredKind) => KeepCollection | undefined;
+  readonly readNow?: KeptReadNow | undefined;
   readonly words: KeptWords;
   readonly retired: Effect.Effect<void, LocalDatabaseFailed>;
   readonly settled: Effect.Effect<void, LocalDatabaseFailed>;
@@ -547,6 +554,7 @@ export const keptCollectionsAt = Effect.fn("host/keptCollectionsAt")(function* (
 
   return {
     keep,
+    readNow: opened.readNow,
     words:
       wordsParked === undefined
         ? keptWordsInMemory()

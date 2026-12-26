@@ -551,6 +551,40 @@ it.effect(
     }),
 );
 
+it.effect(
+  "a return to the front while a write still holds the store open serves reads at once from the same connection, and a later move to the background still closes it",
+  () =>
+    Effect.gen(function* () {
+      const files = counted();
+      const store = parked(yield* Effect.promise(files.opening), files.opening, files.closing);
+      let finish: () => void = () => undefined;
+
+      const writing = store.use(
+        () =>
+          new Promise<void>((done) => {
+            finish = done;
+          }),
+      );
+
+      yield* turned;
+      const parking = store.park();
+      yield* turned;
+      const whileAway = store.now();
+      const resuming = store.resume();
+      const inFront = store.now();
+      const read = yield* Effect.promise(() => store.use(async (file) => file));
+      yield* Effect.promise(() => Promise.all([parking, resuming]));
+      const parkedAgain = store.park();
+      finish();
+      yield* Effect.promise(() => Promise.all([writing, parkedAgain]));
+
+      assert.deepEqual(
+        { whileAway, inFront, read, now: store.now(), open: files.open() },
+        { whileAway: undefined, inFront: 1, read: 1, now: undefined, open: 0 },
+      );
+    }),
+);
+
 it.effect("a move to the background whose close fails keeps the store open for its reads", () =>
   Effect.gen(function* () {
     const files = counted();
