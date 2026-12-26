@@ -26,6 +26,7 @@ const LAUNCH_ARGUMENT = {
   RESET_CREDITS: "resetCredits",
   DESCRIPTION_DIAGRAM: "descriptionDiagram",
   PULL_REQUEST_CHIPS: "pullRequestChips",
+  MACHINE_CHIPS: "machineChips",
   EMPTY_TASKS: "emptyTasks",
   NO_CHIEF_OF_STAFF: "noChiefOfStaff",
   UPDATE_NEEDED: "updateNeeded",
@@ -88,6 +89,7 @@ export interface FixtureScenario {
   readonly noChiefOfStaff: boolean;
   readonly dueReminder: boolean;
   readonly pullRequestChips: boolean;
+  readonly machineChips: boolean;
   readonly landThreads: boolean;
   readonly landManagerChat: boolean;
   readonly managerChatLate: boolean;
@@ -278,6 +280,7 @@ export function launchFixtureScenario(): FixtureScenario {
     noChiefOfStaff: launchSaysTrue(LAUNCH_ARGUMENT.NO_CHIEF_OF_STAFF),
     dueReminder: launchSaysTrue(LAUNCH_ARGUMENT.DUE_REMINDER),
     pullRequestChips: launchSaysTrue(LAUNCH_ARGUMENT.PULL_REQUEST_CHIPS),
+    machineChips: launchSaysTrue(LAUNCH_ARGUMENT.MACHINE_CHIPS),
     landThreads: launchSaysTrue(LAUNCH_ARGUMENT.LAND_THREADS),
     landManagerChat: launchSaysTrue(LAUNCH_ARGUMENT.LAND_MANAGER_CHAT),
     managerChatLate: onFixture && launchSaysTrue(LAUNCH_ARGUMENT.MANAGER_CHAT_LATE),

@@ -3,13 +3,23 @@ import type { Pill } from "@repo/features/pill-words";
 import { useCallback, useMemo } from "react";
 import { useColorScheme } from "react-native";
 import { useChipMarkOf } from "./chip-mark.js";
+import { useChipNames } from "./chip-names.js";
 import { keptItems, useKept } from "./kept.js";
 import { useLinkStandings } from "./link-standings.js";
 import type { NativePill } from "./pill-field-native.js";
-import { nativePillLook, pillGithubPages } from "./pill-look.js";
+import { nativePillLook, pillGithubPages, pillMachine } from "./pill-look.js";
 import { toneColor, useColors } from "./tokens/colors.js";
 
 export type DrawnPillOf = (pill: Pill, thumbnail?: string | undefined) => NativePill;
+
+function useMachineMarksRead(pills: readonly Pill[], repository: string | null): void {
+  const machine = useMemo(
+    () => pillMachine(pills, { repository, now: 0, zone: "UTC" }),
+    [pills, repository],
+  );
+
+  useChipNames(machine, undefined);
+}
 
 export function useDrawnPill(pills: readonly Pill[], repository: string | null): DrawnPillOf {
   const colors = useColors();
@@ -20,6 +30,8 @@ export function useDrawnPill(pills: readonly Pill[], repository: string | null):
     () => pillGithubPages(pills, { repository, now: 0, zone: "UTC" }),
     [pills, repository],
   );
+
+  useMachineMarksRead(pills, repository);
 
   const linkStanding = useLinkStandings(useKept(pages, keptItems));
 
