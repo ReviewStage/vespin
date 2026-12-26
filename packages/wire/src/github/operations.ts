@@ -103,6 +103,13 @@ export const githubOperations = [
     method: HTTP_METHOD.GET,
     path: GITHUB_PATH.CONNECTION,
     output: githubConnectionSchema,
+    expose: {
+      memberTool: {
+        name: "read_github_connection",
+        description:
+          "Read whether the member you act for has connected their GitHub account to Vespin, which pull request changes on GitHub are made as, and their GitHub login where it is. Connecting needs a browser: a person connects it from Vespin's Settings. Never answers a token.",
+      },
+    },
   }),
   mutation({
     name: "github.disconnect",
@@ -123,6 +130,13 @@ export const githubOperations = [
     input: repositoriesQuerySchema,
     output: githubRepositoriesAnswerSchema,
     refuses: [HOSTED_API_ERROR.NOT_FOUND],
+    expose: {
+      memberTool: {
+        name: "list_repositories",
+        description:
+          "List the GitHub repositories the member can choose for a task in a workspace, as the repository chip lists them: whether a GitHub installation is connected to the workspace (installed), its installations, the link a person opens to install Vespin's GitHub App (installationUrl), and the repositories, the most recently updated first, each with its full name, default branch, whether it is private, and how it is reached (access: app for the workspace's installation, token for one a member added on their own GitHub token that the member's token may push to); beside them, addable, those the member's own token may push to that neither lists, which set_token_repository adds; and tokenRepositories, every repository members added on their tokens, each with who added it, when, and whether the member may remove it. The token itself is never answered.",
+      },
+    },
   }),
   query({
     name: "github.tokenRepositories",
@@ -149,6 +163,13 @@ export const githubOperations = [
       HOSTED_API_ERROR.REPOSITORY_NOT_REACHABLE,
       HOSTED_API_ERROR.GITHUB_UNANSWERED,
     ],
+    expose: {
+      memberTool: {
+        name: "set_token_repository",
+        description:
+          "Add a GitHub repository to a workspace on the member's own GitHub token, as Settings › Workspace's Add repository does, so its tasks and agents may work in it where the workspace's installation does not reach it; or remove one, which its adder or a workspace owner or admin may. An add is refused where the member's token may not push to the repository or they saved none; one the workspace's installation reaches is left as it stands, since the installation wins. A removal leaves the workspace's tasks as they stand.",
+      },
+    },
   }),
   mutation({
     name: "github.setTokenRepositories",
@@ -192,6 +213,13 @@ export const githubOperations = [
     input: repositoryFileQuerySchema,
     output: taskFileAnswerSchema,
     refuses: [HOSTED_API_ERROR.NOT_FOUND],
+    expose: {
+      memberTool: {
+        name: "read_repository_file",
+        description:
+          "Read a file of a GitHub repository by the file's path, the repository named by its full name in a workspace that reaches it, or by a task the member can open, as its File tab shows it: read through the workspace's installation, or the member's own token for a repository added on it, at the branch or commit you name, never from an agent's sandbox, which may hold work not pushed yet. It reads up to 500 lines a call, each cut at 400 characters; pass firstLine to read further. A file that may hold a secret, is too large, or is not text is refused. list_repository_folder lists a folder.",
+      },
+    },
   }),
   query({
     name: "github.repositoryTree",
@@ -202,6 +230,13 @@ export const githubOperations = [
     input: repositoryTreeQuerySchema,
     output: taskTreeAnswerSchema,
     refuses: [HOSTED_API_ERROR.NOT_FOUND],
+    expose: {
+      memberTool: {
+        name: "list_repository_folder",
+        description:
+          "List a folder of a GitHub repository, named by its full name in a workspace that reaches it, or by a task the member can open, as the tree beside its File tab lists it, at the branch or commit you name. read_repository_file reads a file it lists.",
+      },
+    },
   }),
   query({
     name: "github.repositorySkills",
@@ -212,6 +247,13 @@ export const githubOperations = [
     input: repositorySkillsQuerySchema,
     output: taskSkillsAnswerSchema,
     refuses: [HOSTED_API_ERROR.NOT_FOUND],
+    expose: {
+      memberTool: {
+        name: "list_repository_skills",
+        description:
+          "List the skills a developer may choose by name for an agent in a workspace, as the composer's / list offers them: the repository's, where you name one, as its default branch holds them on GitHub, then the member's enabled installed skills, the workspace's and then their own, a name an earlier source holds left out.",
+      },
+    },
   }),
   query({
     name: "github.repositoryPullRequest",
@@ -222,6 +264,13 @@ export const githubOperations = [
     input: numberedQuerySchema,
     output: githubRepositoryPullRequestAnswerSchema,
     refuses: [HOSTED_API_ERROR.NOT_FOUND],
+    expose: {
+      memberTool: {
+        name: "read_github_issue",
+        description:
+          "Read the title, page, and state of an issue or a pull request of a GitHub repository the workspace reaches, by its full name and the number, as a link to it draws: GitHub numbers issues and pull requests of a repository in one series, so a number names one or the other. With repository, workspace may be left out: the repository finds whichever of the member's workspaces holds it, and where more than one does, the call is refused naming them, to name one by its slug.",
+      },
+    },
   }),
   query({
     name: "github.repositoryIssue",

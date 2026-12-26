@@ -63,6 +63,13 @@ export const pullRequestOperations = [
     input: numberedQuerySchema,
     output: agentPullRequestAnswerSchema,
     refuses: [HOSTED_API_ERROR.NOT_FOUND, HOSTED_API_ERROR.REPOSITORY_NOT_REACHABLE],
+    expose: {
+      memberTool: {
+        name: "read_pull_request",
+        description:
+          "Read a pull request one part a call, as its Pull request tab draws it, by its number: one of a coding agent's repository by the agent's id, or one of any repository the member's workspace reaches on GitHub by its repository (owner/name). read_agent_changes answers the number of an agent's own. overview (the default) answers the pull request as GitHub holds it now: its state, its checks in one word, the head commit it stands on (headSha), the lines it adds and removes, the branch it is from, and its overview: its body as written in Markdown, cut to a bound, its base and head, whether it would merge, who opened it, who it asks for a review, its labels, and the stack it stands in. checks answers each check on its head and its deployments. conversation answers where each reviewer stands and its comments and reviews, newest first, each with its review threads, a page at a time held to a bound, with nextOffset where more stand. changes answers the files it changes, a page at a time with nextOffset, each with what became of it, the lines it adds and removes, and whether the member marked it viewed; name a path to read that file's patch as well. With repository, workspace may be left out: the repository finds whichever of the member's workspaces holds it, and where more than one does, the call is refused naming them, to name one by its slug. It only reads.",
+      },
+    },
   }),
   query({
     name: "pullRequests.changes",
@@ -85,6 +92,13 @@ export const pullRequestOperations = [
     inputStructure: OPERATION_STRUCTURE.DETAILED,
     bodyCapBytes: PULL_REQUEST_ACTION_BODY_BYTES,
     refuses: [HOSTED_API_ERROR.NOT_FOUND, HOSTED_API_ERROR.REPOSITORY_NOT_REACHABLE],
+    expose: {
+      memberTool: {
+        name: "mark_pull_request_files_viewed",
+        description:
+          "Mark files of a pull request as viewed, or unmark them, as GitHub's own Viewed box does: on GitHub as the member, on their own GitHub sign-in. Name the pull request by its number, of a coding agent's repository by the agent's id or of any repository the member's workspace reaches by its repository (owner/name), and the files by their paths as read_pull_request's changes name them. With repository, workspace may be left out: the repository finds whichever of the member's workspaces holds it, and where more than one does, the call is refused naming them, to name one by its slug.",
+      },
+    },
   }),
   query({
     name: "pullRequests.viewed",

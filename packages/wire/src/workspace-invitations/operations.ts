@@ -38,6 +38,13 @@ export const workspaceInvitationOperations = [
     input: invitationsQuerySchema,
     output: workspaceInvitationsAnswerSchema,
     refuses: [HOSTED_API_ERROR.NOT_FOUND, HOSTED_API_ERROR.NOT_PERMITTED],
+    expose: {
+      memberTool: {
+        name: "list_workspace_invitations",
+        description:
+          "List the pending invitations of a workspace the member you act for owns or is an admin of, as its Settings › Members page shows them, soonest to expire first: each with its id, the address it was sent to, the role it offers, when it expires, and its accept link, which only the invited address's account accepts.",
+      },
+    },
   }),
   mutation({
     name: "workspaceInvitations.invite",
@@ -54,6 +61,13 @@ export const workspaceInvitationOperations = [
       HOSTED_API_ERROR.NOT_PERMITTED,
       HOSTED_API_ERROR.ALREADY_INVITED,
     ],
+    expose: {
+      memberTool: {
+        name: "invite_to_workspace",
+        description:
+          "Invite an address to a workspace the member you act for owns or is an admin of, as its Settings › Members page would: the owner may invite an admin, and an owner or an admin a member. The invitation is emailed to the address where the deployment sends mail, and expires in 48 hours. Only the invited address's account accepts it.",
+      },
+    },
   }),
   mutation({
     name: "workspaceInvitations.inviteBatch",
@@ -77,6 +91,13 @@ export const workspaceInvitationOperations = [
     output: workspaceInvitationsAnswerSchema,
     bodyCapBytes: BODY_BYTES,
     refuses: [HOSTED_API_ERROR.NOT_FOUND, HOSTED_API_ERROR.NOT_PERMITTED],
+    expose: {
+      memberTool: {
+        name: "cancel_workspace_invitation",
+        description:
+          "Cancel a pending invitation to a workspace the member you act for owns or is an admin of, as its Settings › Members page would, so its accept link stops working.",
+      },
+    },
   }),
   query({
     name: "workspaceInvitations.offer",

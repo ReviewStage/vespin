@@ -13,7 +13,7 @@ import {
   OperationMismatch,
   query,
   toAgentTools,
-  UnknownAgentTool,
+  UnknownTool,
 } from "./index.js";
 
 const shared = { scope: OPERATION_SCOPE.TASK, since: 38 } as const;
@@ -95,7 +95,7 @@ describe("toAgentTools", () => {
     const again = query({ ...list, name: "notes.again", path: "/fixture/again" });
 
     expect(() => toAgentTools(defineOperations([list, again]))).toThrow(
-      "notes.list and notes.again both declare the agent tool list_notes",
+      "notes.list and notes.again both declare the agentTool list_notes",
     );
   });
 });
@@ -121,7 +121,7 @@ describe("agentToolDispatcher", () => {
       new OperationMismatch({ operation: "notes.change", part: OPERATION_PART.INPUT }),
     );
     expect(await refusalOf("remove_note", { id: "note" })).toEqual(
-      new UnknownAgentTool({ tool: "remove_note" }),
+      new UnknownTool({ tool: "remove_note" }),
     );
   });
 });

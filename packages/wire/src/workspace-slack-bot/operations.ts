@@ -34,6 +34,13 @@ export const workspaceSlackBotOperations = [
     input: workspaceSlackBotQuerySchema,
     output: workspaceSlackBotAnswerSchema,
     refuses: [HOSTED_API_ERROR.NOT_FOUND],
+    expose: {
+      memberTool: {
+        name: "read_slack_bot",
+        description:
+          "Read the workspace's own Slack bot as its Settings show it: whether this deployment holds the bot (configured), the Slack team it is connected to (absent while it is not), whether it writes the member the threads that wait on them (notifications). update_slack_bot sets them.",
+      },
+    },
   }),
   query({
     name: "workspaceSlackBot.channels",
@@ -73,6 +80,13 @@ export const workspaceSlackBotOperations = [
     output: workspaceSlackBotAnswerSchema,
     bodyCapBytes: BODY_BYTES,
     refuses: [HOSTED_API_ERROR.NOT_FOUND, HOSTED_API_ERROR.NOT_PERMITTED],
+    expose: {
+      memberTool: {
+        name: "disconnect_slack_bot",
+        description:
+          "Disconnect the workspace's own Slack bot, as its Disconnect in Settings does: the bot starts no agent from Slack and writes no member of the workspace from then on, and every member's Slack id it kept is forgotten, though the bot stays installed in the Slack team until its admins remove it there. Connecting it again is done in the app. Only an owner or an admin of the workspace may; disconnecting one not connected changes nothing. Disconnect it only when the member asks for it.",
+      },
+    },
   }),
   mutation({
     name: "workspaceSlackBot.notifications",
@@ -84,6 +98,13 @@ export const workspaceSlackBotOperations = [
     output: workspaceSlackBotAnswerSchema,
     bodyCapBytes: BODY_BYTES,
     refuses: [HOSTED_API_ERROR.NOT_FOUND],
+    expose: {
+      memberTool: {
+        name: "update_slack_bot",
+        description:
+          "Set the member's own notifications from the workspace's own Slack bot, as its Settings do. An agent started from Slack works in the repository its message names, else the member's last one. Connecting and disconnecting the bot is not done here, and the bot is added to a channel from Slack with /invite. A refusal changes nothing unless it says the change is not confirmed.",
+      },
+    },
   }),
   mutation({
     name: "workspaceSlackBot.repository",

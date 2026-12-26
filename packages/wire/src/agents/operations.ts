@@ -232,6 +232,10 @@ export const agentOperations = [
         name: "list_agents",
         description: `List the agents of your workspace, on any task and started by any member, yourself left out: each with its id, title, model and effort, status (${Object.values(AGENT_STATUS).join(", ")}; completed means idle between turns, an agent never sent a message included) and why where it failed, its branch, one line of what it last did, its task and whether that is yours, whether it is archived, whether it is private (isPrivate: a private Manager or an agent on its tasks, which only that Manager's members see), and a Manager's face. The agents that matter to you come first: the agent that started you and the agents you started, then those on your task, then the rest, the newest started first, at most 50 a page, with nextOffset where more stand. Failed covers a session that ended for good, which no message reaches again: tell the developer, or start a new agent to go on from its work. An agent still running long after its last activity may have lost its session; a message to it refused as ended for good settles it as failed.`,
       },
+      memberTool: {
+        name: "list_agents",
+        description: `List the Vespin agents (coding agents and Managers) of a workspace the member belongs to, on any task and started by any member: each with its id, its title (how the member sees it named), the model and effort it runs on with the model's name to say it by, its status (${Object.values(AGENT_STATUS).join(", ")}; completed means idle between turns, an agent never sent a message included) and why where it failed, its repository and the branch its sandbox is on if a turn has ended, one line of what it last did and when (lastActivityAt), a Manager's owns (the first line of its instructions), its task (id and name; null for one the member cannot open), and whether it is archived; the newest started first, or with words the Managers first and then the newest started, at most 50 a page, with nextOffset where more stand, which offset reads the next page by. Pass words to search by words of an agent's title, its task's name, its repository, or a Manager's instructions, a repository for one repository's agents, manager true for the Managers alone, status for the agents at work now or idle, archived, startedBy, taskStatus, or pullRequest to narrow it further, or a taskId for one task's agents. Leave workspace out to list every workspace the member belongs to in one answer: workspaces, one group each in the order list_workspaces answers them, each naming its workspace (id, slug, name, keyPrefix) beside that workspace's own list, at most 20 agents a group, with nextOffset where more stand, which offset reads on by with that workspace named; once the answer passes about 60000 characters, each group left answers cut instead, to list by naming its workspace, and omittedWorkspaces counts those past even that, which list_workspaces names. A taskId alone names its workspace. Failed covers a session that ended for good, which no message reaches again; an agent still running long after its last activity may have lost its session.`,
+      },
     },
   }),
   query({
@@ -265,6 +269,11 @@ export const agentOperations = [
         description:
           "Start a new agent on a task of your workspace, on its description or on the prompt given in its place. The start leaves the task's assignee and status as they stand, and the agent's first turn moves the task to In progress from any other status, as every agent's turn does. Start it on the task you work on, by your own taskId, for any part of that task's work, even one that runs apart from yours, so its branch, pull request, and transcript stand under that task; name another task only for work unrelated to it, or where the developer asked for that, and for work that should stand as a task of its own, make it with create_task first. Look first with list_agents and list_tasks by a word of the project's name, and reuse a Manager or task that fits rather than making another. This one call carries everything the agent is told as it starts, and it sets to work at once, so never follow it with a message to the agent unless there is something new to say. It answers the agent's model, effort, permissionMode, and runsOn, whether named or your own. The agent messages you when it finishes or needs you. It carries the connected apps and MCP servers of the developer you work for, or on a teammate's Mac that teammate's, whoever asked for the work. A rejected model or effort lists the choices, which list_models lists beforehand. Use from to continue an agent that failed, ended, or ran out of context, again if need be, or to fork one; that start copies its work and summarizes its transcript, so it may take a minute to answer.",
       },
+      memberTool: {
+        name: "start_agent",
+        description:
+          "Start a new coding agent as the member, carrying their connected apps and MCP servers, or on a teammate's Mac as that teammate, carrying theirs: on a task they can open by its taskId, on the task's description itself with no prompt, or on the prompt given in the description's place, with the note after either; make a task for it first with create_task, or rather find the task that fits it first. The start leaves the task's assignee and status as they stand, and the agent's first turn moves the task to In progress from any other status, as every agent's turn does. No start names who pays: each turn of a cloud agent runs on the first of the member's subscriptions and API keys for the model's provider, in the order Settings keeps them, that has room (where none has, its first API key, or with no key the subscription whose limit resets soonest), and moves to the next when one hits its limit, which may switch it between a subscription and an API key; an agent on a device runs on that machine's own login whatever the member keeps. This one call carries everything the agent is told as it starts, and the agent sets to work on it at once. Its checkout is the branch named, which must already be on GitHub, and every start on a task with a repository but one from another agent names it; list_repositories answers each one's defaultBranch. It runs on the model and effort named, as the member is offered them, or with neither named on the member's default, the same the app starts on; list_models lists them. With from, it starts from another agent instead: continue an agent that failed, ended, or ran out of context with mode continue, which hands it over and stops it, or fork one with mode fork at a messageId to try another direction while it goes on. It answers once the agent's session is open, which may take a minute or two.",
+      },
     },
   }),
   mutation({
@@ -283,6 +292,11 @@ export const agentOperations = [
         name: "create_manager",
         description:
           "Make a new Manager in your workspace, owned by the member who started you, only when a member asks you for one. A Manager such as the Chief of Staff may make one from a starter template, as when it suggests a team; the template fills in what you leave out. Pass privateTo for a private Manager, which only a member's Chief of Staff makes. To suggest one they didn't ask for, pass propose: true, which sends them a card to approve it or edit it first. It introduces itself to the member when made; to hand it work, message it with message_agent after. Look first with list_agents and list_tasks by a word of the project's name, and reuse a Manager or task that fits rather than making another. It answers the new Manager's id and mention link.",
+      },
+      memberTool: {
+        name: "create_manager",
+        description:
+          "Make a new Manager in a workspace the member belongs to, as the member's own New Manager would: owned by them, from a name or a starter template, with its face, standing instructions (what it owns and how it works), and model where given, the member's default model where not. It introduces itself to the member when made; to hand it work, message it with message_agent after.",
       },
     },
   }),
@@ -335,6 +349,11 @@ export const agentOperations = [
         description:
           "Read one agent of your workspace by its id, on any task and started by any member: what list_agents says of it, the branch it pushed and its pull request, whose mention is its link ready to paste, and a page of its whole transcript: each line sent to it under who sent it, what it said, and which tools it called on what, outputs left out, each entry cut to 4000 characters and the page to 16000, each of its own with the messageId of the message it stands in. The newest page comes first; pass the page's older as before to read back, its newer as after to read on, or from start for its first page. Pass includeInstructions: true to also read a Manager's resolved standing instructions on agent.instructions (for example, before editing them with update_agent). Read one to learn why an agent went quiet, what it is stuck on, or what was said to it, before you message it or decide what comes next. A status of completed means idle between turns, an agent never sent a message included. The agent is not told.",
       },
+      memberTool: {
+        name: "read_agent",
+        description:
+          "Read one Vespin agent, a coding agent or Manager the member can see, by its id, on any task and started by any member, in whichever of the member's workspaces it stands: what list_agents says of it, and the messages waiting in its queue, each by its id, its words cut short, how many files go with it, and whether a member holds it, with why the queue stands paused where it does. Pass includeInstructions: true to also read a Manager's resolved standing instructions on agent.instructions (for example, before editing them with update_agent). Read one to learn where an agent stands and whether it went quiet; read_agent_transcript reads what it said and did, read_manager_chat a Manager's chat as the member sees it, and read_agent_changes a coding agent's branch and pull request. A status of completed means idle between turns, an agent never sent a message included. The pictures the agent showed in its whole transcript come back after the answer as image content, the newest 4 at most and 2 MB together, each listed on pictures by its id and mediaType. Pass includePictures: false to leave them out when you only need where it stands. It only reads: the agent is not told.",
+      },
     },
   }),
   mutation({
@@ -353,6 +372,11 @@ export const agentOperations = [
         name: "update_agent",
         description:
           "Change an agent of your workspace by its id, as the developer's own menu, model chip, and composer would, for the developer you work for: rename it, move it to another model, effort, and context window from its next step, the window named wherever the model's list_models contextWindows are not empty, pin it, or replace the MCP servers switched off for it, or change a Manager's face or instructions as its Settings would (read another Manager's standing instructions first with read_agent and includeInstructions: true); the changes land together or not at all. Change a teammate's agent still in use only where the developer asked for it. A rejected model or effort lists the choices. Then say which agent you changed and how.",
+      },
+      memberTool: {
+        name: "update_agent",
+        description:
+          "Change a coding agent or Manager the member can see, by its id, as the member's own menu, model chip, and composer would: rename it (empty clears the title; a Chief of Staff's name is fixed), move it to another model and effort, and context window, from its next step, as list_models lists them, pin or unpin it in the member's sidebar, or replace the list of MCP servers switched off for it, or change a Manager's face or instructions (read its standing instructions first with read_agent and includeInstructions: true). Name at least one change, a model only with its effort and a contextWindow only with them, required where the model's list_models contextWindows are not empty; the changes land together or not at all. archived: true, with a reason and no other change, archives it as the member's Archive agent would: it is stopped first, as stop_agent would, its open asks are withdrawn, and it leaves every list but the archived ones and takes no message, its transcript, branch, and pull request kept; one on a member's device has its folder removed there, so what it never pushed is lost. One still starting is refused, and a Chief of Staff is never archived. archived: false, alone, brings it back: it starts no turn, its withdrawn asks stay withdrawn, and its paused queue stays paused until change_agent_queue resumes it.",
       },
     },
   }),
@@ -401,6 +425,13 @@ export const agentOperations = [
     input: idParams,
     output: agentDeleteAnswerSchema,
     refuses: STOP_REFUSALS,
+    expose: {
+      memberTool: {
+        name: "delete_agent",
+        description:
+          "Delete a coding agent or Manager the member can see, by its id, for good, as the member's own Delete agent would: its transcript is deleted and its session ended, and nothing brings it back. It stops nothing: an agent starting or running is refused, and stop_agent stops it first. Its branch and pull request on GitHub stay, and so do a Manager's tasks, which everyone in the workspace can then open, a private Manager's included. A member's Chief of Staff is never deleted. Any member who can see an agent may delete it, as in the app. Delete only an agent the member asked you to; to put one away and keep it, archive it with update_agent's archived instead.",
+      },
+    },
   }),
   mutation({
     name: "agents.stop",
@@ -416,6 +447,11 @@ export const agentOperations = [
         name: "stop_agent",
         description:
           "Stop an agent of your workspace by its id, as the developer's Stop button would: its turn under way is canceled, while the agent, its transcript, and its branch stay, and a later message starts a new turn. Stop an agent you or the developer started that is going the wrong way, or one the developer asked you to stop; never a teammate's agent still in use unless the developer asked for it. No agent stops itself. Every stop also cancels the agent's booked wakeup and pauses the messages queued for it until a member resumes them, even where `stopped` is false, an agent already idle. Then say which agent you stopped and why.",
+      },
+      memberTool: {
+        name: "stop_agent",
+        description:
+          "Stop a coding agent or Manager the member can see, by its id, as their Stop button would: its turn under way is canceled and its status reads canceled, while the agent stays available, its transcript and branch kept, and a later message starts a new turn. Every stop also cancels the agent's booked wakeup and pauses a coding agent's queue until change_agent_queue resumes it, an idle agent's included. read_agent_transcript reads where it stopped.",
       },
     },
   }),
@@ -479,6 +515,13 @@ export const agentOperations = [
       HOSTED_API_ERROR.LOCAL_AGENT_REFUSED,
       HOSTED_API_ERROR.DEVICE_REMOVED,
     ],
+    expose: {
+      memberTool: {
+        name: "rewind_agent",
+        description:
+          "Rewind a coding agent the member can see, by its id, as the member's own Rewind would: it is taken back to just before one of the lines sent to it, as though that line and everything after it were never said, the workers it started since deleted. It stops no turn: an agent starting or running is refused, and stop_agent stops it first; it cancels a wakeup the agent booked and ends its idle runner. Its checkout and branch are left as they stand: only the conversation goes back. Name the line by the lineId read_agent_transcript names on it; a line sent while a turn was working is refused. Only the member who started an agent rewinds one on their own GitHub token, subscription, or Mac. message_agent then starts it again from there.",
+      },
+    },
   }),
   query({
     name: "agents.changes",
@@ -497,6 +540,11 @@ export const agentOperations = [
         name: "read_agent_changes",
         description:
           "Read what an agent of your workspace published, by its id, on any task and started by any member, your own agent id included, as its Pull request and Changes tabs show it: the repository it works in, the branch it pushed, and the pull request from it as GitHub holds it now, with its number, title, link, mention ready to paste, state (open, draft, merged, closed), the head commit it stands on (headSha), which a merge names, its checks (pending, passing, failing, none), the lines it adds and removes, who opened it, its reviewers and where each stands, its reviews that said something, and every file it changes in the order GitHub lists them, each with what became of it (added, modified, deleted, renamed) and the lines it adds and removes, truncated true where the list was cut short; the pull request is null where the agent opened none yet. Name a path among its files to read that file's patch as well, cut on a line at 40000 characters with how many were left out, or why GitHub carried none. It only reads: the agent is not told.",
+      },
+      memberTool: {
+        name: "read_agent_changes",
+        description:
+          "Read what a coding agent the member can see published, by its id, as its Pull request and Changes tabs show it: the repository it works in, the branch it pushed, and the pull request from it as GitHub holds it now, with its number, title, link, mention ready to paste, state (open, draft, merged, closed), the head commit it stands on (headSha), which a merge names, its checks (pending, passing, failing, none), the lines it adds and removes, who opened it, its reviewers and where each stands, its reviews that said something, and every file it changes in the order GitHub lists them, each with what became of it (added, modified, deleted, renamed) and the lines it adds and removes, truncated true where the list was cut short; the pull request is null where the agent opened none yet. Name a path among its files to read that file's patch as well, cut on a line at 40000 characters with how many were left out, or why GitHub carried none. It only reads: the agent is not told.",
       },
     },
   }),
@@ -556,6 +604,13 @@ export const agentOperations = [
     input: idParams,
     output: sandboxResumedAnswerSchema,
     refuses: SANDBOX_REFUSALS,
+    expose: {
+      memberTool: {
+        name: "wake_agent",
+        description:
+          "Wake the cloud sandbox of a coding agent the member can see, by its id, as the member's own Resume would: a stopped sandbox is resumed from its snapshot with its files, and the agent's runner is started where none runs, so its next message, shell, or shared port answers at once. A sandbox already running is left as it is, and one never opened stays starting until the agent's first command. An archived agent is not woken.",
+      },
+    },
   }),
   mutation({
     name: "agents.sandboxReset",
@@ -615,6 +670,13 @@ export const agentOperations = [
     input: runActionParams,
     output: terminalCreatedAnswerSchema,
     refuses: SHELL_REFUSALS,
+    expose: {
+      memberTool: {
+        name: "run_action",
+        description:
+          "Run one of the run actions of a coding agent's repository in its cloud sandbox, by the agent's id and the action's, as the member's press in the agent's Run menu would: its command runs from the checkout with the workspace's environment variables in a Terminal tab of its own, and an action already running is left running rather than started twice. Only a cloud agent with a repository has them. A sandbox that is not running is refused, never woken; wake_agent wakes it. Only the member who started an agent runs one on their own GitHub token. list_agent_ports then names a server it started.",
+      },
+    },
   }),
   mutation({
     name: "agents.stopRunAction",
@@ -625,6 +687,13 @@ export const agentOperations = [
     input: runActionParams,
     output: terminalsAnswerSchema,
     refuses: SHELL_REFUSALS,
+    expose: {
+      memberTool: {
+        name: "stop_run_action",
+        description:
+          "Interrupt what a run action runs in a coding agent's cloud sandbox, by the agent's id and the action's, as the member's Stop in the agent's Run menu would, even one removed from its repository's list since it started; its Terminal tab stays open. Only the member who started an agent stops one on their own GitHub token.",
+      },
+    },
   }),
   query({
     name: "agents.runActionOutput",

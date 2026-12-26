@@ -93,6 +93,13 @@ export const inboxOperations = [
     path: INBOX_PATH,
     input: accountQuerySchema,
     output: accountInboxAnswerSchema,
+    expose: {
+      memberTool: {
+        name: "read_inbox",
+        description:
+          "Read what waits on the member you act for in a workspace's inbox, where its coding agents and Managers ask them things in threads. It lists the open threads they may read, whichever member's agent posted them: those whose ask waits on the member first, then every other open ask, then the open notices, each the latest changed first; waitingOnMe true keeps only the asks waiting on the member, and settled true adds the latest 20 settled. It lists at most 50 a page, with nextOffset where more stand, which offset reads the next page by. Each thread has its id, which the other inbox tools take, its title, where it stands (open, answered, closed) and its revision, the agent that posted it (agentId, and agentTitle, how the member sees it named), who an open thread waits on by name and whether its open ask waits on the member now (waitsOnMember), whether it is unread for them, the type of its open ask where it holds one, and when it last changed (lastActivityAt). Name a threadId to read that one thread in full: the same, with its messages oldest first, each with its id, who wrote it (agent, `you` for the member, or another member by name, with fromUserId to link a member by), its words, its files by name, the ask it ends with and where that stands, and the answer a member's message carries. An open ask reads whole: a decide's options, those recommended, and whether several may be picked; a do's steps, which the member does by hand; or an answer's fields, or none where words are the answer; and askId names the message it stands on, which answer_ask takes, with openAsk holding it where it is older than the page. A page holds the latest messages up to about 60000 characters, and older, where earlier messages stand, is the before that reads the page before it. Leave workspace out to list every workspace the member belongs to in one answer: workspaces, one group each in the order list_workspaces answers them, each naming its workspace (id, slug, name, keyPrefix) beside that workspace's own list, at most 20 threads a group, with nextOffset where more stand, which offset reads on by with that workspace named; once the answer passes about 60000 characters, each group left answers cut instead, to list by naming its workspace, and omittedWorkspaces counts those past even that, which list_workspaces names. A threadId read with workspace left out finds the thread in whichever of the member's workspaces it stands.",
+      },
+    },
   }),
   query({
     name: "inbox.task",
@@ -142,6 +149,13 @@ export const inboxOperations = [
     inputStructure: OPERATION_STRUCTURE.DETAILED,
     bodyCapBytes: SMALL_BODY_BYTES,
     refuses: SETTLE_REFUSALS,
+    expose: {
+      memberTool: {
+        name: "acknowledge_thread",
+        description:
+          "Acknowledge a notice in the member's inbox, an open thread that holds no ask, as the member's Got it in the window does, at the revision read_inbox answered, so a thread its agent changed since is not settled unseen. It tells the thread's agent the member saw it, where the agent waits to hear; unlike close_thread, which tells it the member does not want what it asked. A thread that holds an ask is refused: answer it with answer_ask. Acknowledge only what the member has seen or told you to.",
+      },
+    },
   }),
   mutation({
     name: "inbox.close",
@@ -154,6 +168,13 @@ export const inboxOperations = [
     inputStructure: OPERATION_STRUCTURE.DETAILED,
     bodyCapBytes: CLOSE_BODY_BYTES,
     refuses: CLOSE_REFUSALS,
+    expose: {
+      memberTool: {
+        name: "close_thread",
+        description:
+          "Close an open thread in the member's inbox without answering it, as the member, at the revision read_inbox answered, so a thread its agent changed since is not closed unseen. An agent waiting on its answer is told at once that the member closed it, which it takes as their not wanting what it asked; any other reads the close in its own time. Close only what the member does not want.",
+      },
+    },
   }),
   mutation({
     name: "inbox.takeBack",
@@ -190,6 +211,13 @@ export const inboxOperations = [
     inputStructure: OPERATION_STRUCTURE.DETAILED,
     bodyCapBytes: MESSAGE_BODY_BYTES,
     refuses: THREAD_MESSAGE_REFUSALS,
+    expose: {
+      memberTool: {
+        name: "reply_to_thread",
+        description:
+          "Write a message on a thread in the member's inbox as the member, open or settled. It answers no ask, even one standing open: answer that with answer_ask.",
+      },
+    },
   }),
   mutation({
     name: "inbox.start",
@@ -201,6 +229,13 @@ export const inboxOperations = [
     output: inboxMessagedSchema,
     bodyCapBytes: START_BODY_BYTES,
     refuses: THREAD_MESSAGE_REFUSALS,
+    expose: {
+      memberTool: {
+        name: "start_thread",
+        description:
+          "Start a thread in the member's inbox with a coding agent they may message, as the member, as a new mail is written: its subject and first message. The agent answers on the thread, which read_inbox reads.",
+      },
+    },
   }),
   mutation({
     name: "inbox.markItemRead",
@@ -211,6 +246,13 @@ export const inboxOperations = [
     input: pathIdSchema,
     output: inboxReadStateSchema,
     refuses: READ_STATE_REFUSALS,
+    expose: {
+      memberTool: {
+        name: "mark_thread_read",
+        description:
+          "Mark a thread in the member's inbox read or unread for them alone, as they would in the window: no other member's read moves, and no agent hears of it.",
+      },
+    },
   }),
   mutation({
     name: "inbox.markItemUnread",
@@ -245,6 +287,13 @@ export const inboxOperations = [
     inputStructure: OPERATION_STRUCTURE.DETAILED,
     bodyCapBytes: SMALL_BODY_BYTES,
     refuses: READ_STATE_REFUSALS,
+    expose: {
+      memberTool: {
+        name: "remind_thread",
+        description:
+          "Set a reminder on a thread in the member's inbox for them alone, as Remind me does in the window: it stays out of their inbox until the time named, and comes back then, read or unread as it stands. A reminder set again replaces the one before, and null ends it. No agent hears of it.",
+      },
+    },
   }),
   mutation({
     name: "inbox.snoozeItem",
@@ -268,6 +317,13 @@ export const inboxOperations = [
     output: inboxReadAllSchema,
     bodyCapBytes: SMALL_BODY_BYTES,
     refuses: [HOSTED_API_ERROR.ALREADY_WRITTEN],
+    expose: {
+      memberTool: {
+        name: "mark_inbox_read",
+        description:
+          "Mark every thread of a workspace's inbox read for the member you act for, open or settled, as Mark all read does in the window: no other member's read moves, and no agent hears of it.",
+      },
+    },
   }),
   call({
     name: "inbox.rankNow",

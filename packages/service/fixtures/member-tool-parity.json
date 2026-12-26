@@ -1,0 +1,1470 @@
+{
+  "generated": {
+    "list_workspaces": {
+      "operation": "workspaces.list",
+      "byteEqual": true
+    },
+    "list_workspace_members": {
+      "operation": "workspaces.members",
+      "byteEqual": true
+    },
+    "set_workspace_slug": {
+      "operation": "workspaces.setSlug",
+      "byteEqual": false,
+      "handWrittenInputs": [],
+      "generatedInputs": [],
+      "changedInputs": [
+        "slug"
+      ]
+    },
+    "rename_workspace": {
+      "operation": "workspaces.rename",
+      "byteEqual": false,
+      "handWrittenInputs": [],
+      "generatedInputs": [],
+      "changedInputs": [
+        "name"
+      ]
+    },
+    "remove_workspace_member": {
+      "operation": "workspaces.removeMember",
+      "byteEqual": false,
+      "handWrittenInputs": [],
+      "generatedInputs": [],
+      "changedInputs": [
+        "userId"
+      ]
+    },
+    "change_workspace_member_role": {
+      "operation": "workspaces.changeRole",
+      "byteEqual": false,
+      "handWrittenInputs": [],
+      "generatedInputs": [],
+      "changedInputs": [
+        "userId",
+        "role"
+      ]
+    },
+    "list_workspace_invitations": {
+      "operation": "workspaceInvitations.list",
+      "byteEqual": true
+    },
+    "invite_to_workspace": {
+      "operation": "workspaceInvitations.invite",
+      "byteEqual": false,
+      "handWrittenInputs": [],
+      "generatedInputs": [],
+      "changedInputs": [
+        "email",
+        "role"
+      ]
+    },
+    "cancel_workspace_invitation": {
+      "operation": "workspaceInvitations.cancel",
+      "byteEqual": false,
+      "handWrittenInputs": [],
+      "generatedInputs": [],
+      "changedInputs": [
+        "invitationId"
+      ]
+    },
+    "set_workspace_photo": {
+      "operation": "workspaces.setPhoto",
+      "byteEqual": false,
+      "handWrittenInputs": [],
+      "generatedInputs": [],
+      "changedInputs": [
+        "photo"
+      ]
+    },
+    "list_tasks": {
+      "operation": "tasks.list",
+      "furtherOperations": [
+        "taskSections.list"
+      ],
+      "byteEqual": false,
+      "handWrittenInputs": [
+        "workspace",
+        "nameContains",
+        "repository",
+        "manager",
+        "status",
+        "assignee",
+        "offset"
+      ],
+      "generatedInputs": [
+        "archived"
+      ],
+      "changedInputs": []
+    },
+    "read_task": {
+      "operation": "tasks.open",
+      "furtherOperations": [
+        "tasks.find"
+      ],
+      "byteEqual": false,
+      "handWrittenInputs": [
+        "workspace",
+        "taskId",
+        "offset"
+      ],
+      "generatedInputs": [
+        "id"
+      ],
+      "changedInputs": []
+    },
+    "list_agents": {
+      "operation": "agents.listOfWorkspace",
+      "furtherOperations": [
+        "agents.listOfTask"
+      ],
+      "byteEqual": false,
+      "noWireForm": "Error: The wire cannot show <String>: it cannot carry minimum."
+    },
+    "read_agent": {
+      "operation": "agents.read",
+      "byteEqual": false,
+      "handWrittenInputs": [
+        "agentId",
+        "includeInstructions",
+        "includePictures"
+      ],
+      "generatedInputs": [
+        "id"
+      ],
+      "changedInputs": []
+    },
+    "read_agent_changes": {
+      "operation": "agents.changes",
+      "furtherOperations": [
+        "agentPullRequests.pullRequest"
+      ],
+      "byteEqual": false,
+      "handWrittenInputs": [
+        "agentId",
+        "path"
+      ],
+      "generatedInputs": [
+        "id",
+        "number"
+      ],
+      "changedInputs": []
+    },
+    "read_agent_transcript": {
+      "operation": "messages.agentNewest",
+      "furtherOperations": [
+        "messages.agent",
+        "messages.agentWorker",
+        "messages.agentWorkerNewest",
+        "messages.agentPart",
+        "messages.agentWorkerPart"
+      ],
+      "byteEqual": false,
+      "handWrittenInputs": [
+        "agentId",
+        "worker",
+        "call",
+        "from",
+        "after",
+        "entries"
+      ],
+      "generatedInputs": [
+        "id",
+        "parts"
+      ],
+      "changedInputs": [
+        "before"
+      ]
+    },
+    "wait_for_agent": {
+      "operation": "messages.agent",
+      "furtherOperations": [
+        "inbox.agent"
+      ],
+      "byteEqual": false,
+      "handWrittenInputs": [
+        "agentId",
+        "cursor"
+      ],
+      "generatedInputs": [
+        "id",
+        "after",
+        "wait",
+        "parts"
+      ],
+      "changedInputs": []
+    },
+    "read_manager_chat": {
+      "operation": "messages.chatRead",
+      "byteEqual": false,
+      "handWrittenInputs": [
+        "agentId"
+      ],
+      "generatedInputs": [
+        "id"
+      ],
+      "changedInputs": [
+        "threadRoot",
+        "cursor",
+        "limit"
+      ]
+    },
+    "read_page": {
+      "operation": "taskFiles.page",
+      "furtherOperations": [
+        "taskFiles.pages",
+        "agentPages.list",
+        "agentPages.version"
+      ],
+      "byteEqual": false,
+      "handWrittenInputs": [
+        "pageId",
+        "offset"
+      ],
+      "generatedInputs": [
+        "id",
+        "page"
+      ],
+      "changedInputs": [
+        "version"
+      ]
+    },
+    "list_models": {
+      "operation": "models.list",
+      "furtherOperations": [
+        "account.preferences"
+      ],
+      "byteEqual": false,
+      "noWireForm": "Error: The wire cannot show <Undefined>: a Undefined has no wire form."
+    },
+    "update_preferences": {
+      "operation": "account.writePreferences",
+      "byteEqual": false,
+      "noWireForm": "Error: The wire cannot show <Unknown>: a Unknown has no wire form."
+    },
+    "create_task": {
+      "operation": "tasks.create",
+      "furtherOperations": [
+        "tasks.editDescription"
+      ],
+      "byteEqual": false,
+      "noWireForm": "Error: The wire cannot show <Declaration>: a Declaration has no wire form."
+    },
+    "update_task": {
+      "operation": "tasks.update",
+      "furtherOperations": [
+        "tasks.parent",
+        "tasks.block",
+        "taskSections.write"
+      ],
+      "byteEqual": false,
+      "handWrittenInputs": [
+        "workspace",
+        "taskId",
+        "name",
+        "repository",
+        "pinned",
+        "status",
+        "priority",
+        "assignee",
+        "manager",
+        "sectionId",
+        "parentTaskId",
+        "blockedBy",
+        "blocks"
+      ],
+      "generatedInputs": [
+        "params.id",
+        "body.name",
+        "body.repository",
+        "body.pinned",
+        "body.pinPosition",
+        "body.readMark",
+        "body.archived",
+        "body.workspaceId",
+        "body.status",
+        "body.priority",
+        "body.assigneeId",
+        "body.managerAgentId",
+        "body.stopAgents",
+        "body.runsOn"
+      ],
+      "changedInputs": []
+    },
+    "change_task_relation": {
+      "operation": "tasks.relation",
+      "byteEqual": false,
+      "handWrittenInputs": [
+        "workspace",
+        "taskId",
+        "otherTaskId",
+        "from",
+        "to"
+      ],
+      "generatedInputs": [
+        "params.id",
+        "body.taskId",
+        "body.from",
+        "body.to"
+      ],
+      "changedInputs": []
+    },
+    "delete_task": {
+      "operation": "tasks.delete",
+      "byteEqual": false,
+      "handWrittenInputs": [
+        "workspace",
+        "taskId"
+      ],
+      "generatedInputs": [
+        "id"
+      ],
+      "changedInputs": []
+    },
+    "edit_description": {
+      "operation": "tasks.editDescription",
+      "furtherOperations": [
+        "tasks.open"
+      ],
+      "byteEqual": false,
+      "handWrittenInputs": [
+        "workspace",
+        "taskId",
+        "notes"
+      ],
+      "generatedInputs": [
+        "params.id",
+        "body.description",
+        "body.comments",
+        "body.exactBase"
+      ],
+      "changedInputs": []
+    },
+    "list_description_revisions": {
+      "operation": "tasks.descriptionRevisions",
+      "byteEqual": false,
+      "noWireForm": "Error: The wire cannot show <String>: it cannot carry minimum."
+    },
+    "read_description_revision": {
+      "operation": "tasks.descriptionRevision",
+      "byteEqual": false,
+      "noWireForm": "Error: The wire cannot show <String>: it cannot carry minimum."
+    },
+    "restore_description_revision": {
+      "operation": "tasks.restoreDescription",
+      "byteEqual": false,
+      "noWireForm": "Error: The wire cannot show <String>: it cannot carry minimum."
+    },
+    "create_section": {
+      "operation": "taskSections.write",
+      "byteEqual": false,
+      "rootNotAnObject": true,
+      "handWrittenInputs": [
+        "workspace",
+        "emoji"
+      ],
+      "generatedInputs": [
+        "kind",
+        "id",
+        "workspaceId",
+        "icon",
+        "position",
+        "taskId",
+        "sectionId",
+        "agentId"
+      ],
+      "changedInputs": [
+        "title"
+      ],
+      "changedRequired": [
+        "title"
+      ]
+    },
+    "start_agent": {
+      "operation": "agents.start",
+      "furtherOperations": [
+        "agents.startFrom"
+      ],
+      "byteEqual": false,
+      "handWrittenInputs": [
+        "workspace",
+        "taskId",
+        "prompt",
+        "note",
+        "title",
+        "branch",
+        "model",
+        "effort",
+        "permissionMode",
+        "runsOn",
+        "from"
+      ],
+      "generatedInputs": [
+        "params.id",
+        "body.id",
+        "body.idempotencyKey",
+        "body.model",
+        "body.effort",
+        "body.contextWindow",
+        "body.task",
+        "body.attachments",
+        "body.disabledServers",
+        "body.from",
+        "body.note",
+        "body.blank",
+        "body.call",
+        "body.runsOn",
+        "body.branch",
+        "body.title",
+        "body.permissionMode"
+      ],
+      "changedInputs": []
+    },
+    "create_manager": {
+      "operation": "agents.createManager",
+      "byteEqual": false,
+      "handWrittenInputs": [
+        "template"
+      ],
+      "generatedInputs": [
+        "id",
+        "idempotencyKey",
+        "repositories",
+        "runsOn",
+        "proposal"
+      ],
+      "changedInputs": [
+        "name",
+        "face",
+        "instructions",
+        "model",
+        "effort",
+        "privateTo"
+      ],
+      "changedRequired": [
+        "name",
+        "model",
+        "effort"
+      ]
+    },
+    "list_manager_members": {
+      "operation": "managerMembers.list",
+      "byteEqual": false,
+      "handWrittenInputs": [
+        "agentId"
+      ],
+      "generatedInputs": [
+        "id"
+      ],
+      "changedInputs": []
+    },
+    "add_manager_member": {
+      "operation": "managerMembers.add",
+      "byteEqual": false,
+      "handWrittenInputs": [
+        "agentId",
+        "userId"
+      ],
+      "generatedInputs": [
+        "params.id",
+        "body.userId"
+      ],
+      "changedInputs": []
+    },
+    "remove_manager_member": {
+      "operation": "managerMembers.remove",
+      "byteEqual": false,
+      "handWrittenInputs": [
+        "agentId"
+      ],
+      "generatedInputs": [
+        "id"
+      ],
+      "changedInputs": [
+        "userId"
+      ]
+    },
+    "make_manager_private": {
+      "operation": "managerMembers.makePrivate",
+      "byteEqual": false,
+      "handWrittenInputs": [
+        "agentId"
+      ],
+      "generatedInputs": [
+        "id"
+      ],
+      "changedInputs": []
+    },
+    "list_manager_servers": {
+      "operation": "managerMembers.servers",
+      "byteEqual": false,
+      "handWrittenInputs": [
+        "agentId"
+      ],
+      "generatedInputs": [
+        "id"
+      ],
+      "changedInputs": []
+    },
+    "set_manager_servers": {
+      "operation": "managerMembers.allowServers",
+      "byteEqual": false,
+      "handWrittenInputs": [
+        "agentId",
+        "allowedServers"
+      ],
+      "generatedInputs": [
+        "params.id",
+        "body.allowedServers"
+      ],
+      "changedInputs": []
+    },
+    "message_agent": {
+      "operation": "messages.send",
+      "furtherOperations": [
+        "messages.queue",
+        "messages.chatSend"
+      ],
+      "byteEqual": false,
+      "noWireForm": "Error: The wire cannot show <Number>: minimum is declared twice."
+    },
+    "change_agent_queue": {
+      "operation": "messages.queue",
+      "byteEqual": false,
+      "noWireForm": "Error: The wire cannot show <Number>: minimum is declared twice."
+    },
+    "stop_agent": {
+      "operation": "agents.stop",
+      "byteEqual": false,
+      "handWrittenInputs": [
+        "agentId"
+      ],
+      "generatedInputs": [
+        "id"
+      ],
+      "changedInputs": []
+    },
+    "update_agent": {
+      "operation": "agents.change",
+      "byteEqual": false,
+      "handWrittenInputs": [
+        "agentId",
+        "title",
+        "model",
+        "effort",
+        "contextWindow",
+        "pinned",
+        "disabledServers",
+        "face",
+        "instructions",
+        "archived",
+        "reason"
+      ],
+      "generatedInputs": [
+        "params.id",
+        "body.title",
+        "body.archived",
+        "body.reason",
+        "body.pinned",
+        "body.position",
+        "body.readMark",
+        "body.unreadFrom",
+        "body.thread",
+        "body.disabledServers",
+        "body.permissionMode",
+        "body.face",
+        "body.instructions",
+        "body.credentialSource",
+        "body.model",
+        "body.effort",
+        "body.contextWindow"
+      ],
+      "changedInputs": []
+    },
+    "rewind_agent": {
+      "operation": "agents.rewind",
+      "byteEqual": false,
+      "handWrittenInputs": [
+        "agentId",
+        "lineId"
+      ],
+      "generatedInputs": [
+        "params.id",
+        "body.messageId",
+        "body.restoreFiles"
+      ],
+      "changedInputs": []
+    },
+    "delete_agent": {
+      "operation": "agents.delete",
+      "byteEqual": false,
+      "handWrittenInputs": [
+        "agentId"
+      ],
+      "generatedInputs": [
+        "id"
+      ],
+      "changedInputs": []
+    },
+    "wake_agent": {
+      "operation": "agents.sandboxResume",
+      "furtherOperations": [
+        "agents.warm"
+      ],
+      "byteEqual": false,
+      "handWrittenInputs": [
+        "agentId"
+      ],
+      "generatedInputs": [
+        "id"
+      ],
+      "changedInputs": []
+    },
+    "list_agent_ports": {
+      "operation": "agentPorts.list",
+      "furtherOperations": [
+        "agentPorts.shared"
+      ],
+      "byteEqual": false,
+      "handWrittenInputs": [
+        "agentId"
+      ],
+      "generatedInputs": [
+        "id",
+        "forwarding",
+        "forwarder"
+      ],
+      "changedInputs": []
+    },
+    "share_agent_port": {
+      "operation": "agentPorts.share",
+      "furtherOperations": [
+        "agentPorts.unshare"
+      ],
+      "byteEqual": false,
+      "handWrittenInputs": [
+        "agentId",
+        "port"
+      ],
+      "generatedInputs": [
+        "params.id",
+        "body.port"
+      ],
+      "changedInputs": []
+    },
+    "list_repositories": {
+      "operation": "github.repositories",
+      "furtherOperations": [
+        "github.tokenRepositories"
+      ],
+      "byteEqual": false,
+      "handWrittenInputs": [],
+      "generatedInputs": [],
+      "changedInputs": [],
+      "changedRequired": [
+        "workspace"
+      ]
+    },
+    "set_token_repository": {
+      "operation": "github.setTokenRepository",
+      "furtherOperations": [
+        "github.setTokenRepositories"
+      ],
+      "byteEqual": false,
+      "handWrittenInputs": [],
+      "generatedInputs": [],
+      "changedInputs": [
+        "repository",
+        "added"
+      ]
+    },
+    "read_repository_file": {
+      "operation": "github.repositoryFile",
+      "furtherOperations": [
+        "taskFiles.file"
+      ],
+      "byteEqual": false,
+      "handWrittenInputs": [
+        "taskId",
+        "firstLine"
+      ],
+      "generatedInputs": [
+        "first",
+        "last",
+        "raw"
+      ],
+      "changedInputs": [
+        "workspace",
+        "repository",
+        "path",
+        "ref"
+      ],
+      "changedRequired": [
+        "workspace",
+        "repository",
+        "path",
+        "ref"
+      ]
+    },
+    "list_repository_folder": {
+      "operation": "github.repositoryTree",
+      "furtherOperations": [
+        "taskFiles.tree"
+      ],
+      "byteEqual": false,
+      "handWrittenInputs": [
+        "taskId",
+        "ref"
+      ],
+      "generatedInputs": [],
+      "changedInputs": [
+        "workspace",
+        "repository",
+        "path",
+        "recursive"
+      ],
+      "changedRequired": [
+        "workspace",
+        "repository"
+      ]
+    },
+    "list_repository_skills": {
+      "operation": "github.repositorySkills",
+      "byteEqual": false,
+      "handWrittenInputs": [],
+      "generatedInputs": [
+        "installed"
+      ],
+      "changedInputs": [
+        "repository"
+      ]
+    },
+    "read_github_issue": {
+      "operation": "github.repositoryPullRequest",
+      "furtherOperations": [
+        "github.repositoryIssue"
+      ],
+      "byteEqual": false,
+      "noWireForm": "Error: The wire cannot show <String>: it cannot carry minimum."
+    },
+    "read_github_connection": {
+      "operation": "github.connection",
+      "byteEqual": true
+    },
+    "list_agent_browser_tabs": {
+      "operation": "agentBrowserTabs.agentList",
+      "furtherOperations": [
+        "agentBrowserTabs.list"
+      ],
+      "byteEqual": false,
+      "handWrittenInputs": [
+        "agentId"
+      ],
+      "generatedInputs": [
+        "id"
+      ],
+      "changedInputs": []
+    },
+    "open_agent_browser_tab": {
+      "operation": "agentBrowserTabs.agentOpen",
+      "furtherOperations": [
+        "agentBrowserTabs.open"
+      ],
+      "byteEqual": false,
+      "handWrittenInputs": [
+        "agentId",
+        "address"
+      ],
+      "generatedInputs": [
+        "params.id",
+        "body.address"
+      ],
+      "changedInputs": []
+    },
+    "take_over_agent_browser_tab": {
+      "operation": "agentBrowserTabs.agentTakeOver",
+      "furtherOperations": [
+        "agentBrowserTabs.takeOver"
+      ],
+      "byteEqual": false,
+      "handWrittenInputs": [
+        "agentId",
+        "tabId"
+      ],
+      "generatedInputs": [
+        "id",
+        "tab"
+      ],
+      "changedInputs": []
+    },
+    "hand_back_agent_browser_tab": {
+      "operation": "agentBrowserTabs.agentHandBack",
+      "furtherOperations": [
+        "agentBrowserTabs.handBack"
+      ],
+      "byteEqual": false,
+      "handWrittenInputs": [
+        "agentId",
+        "tabId"
+      ],
+      "generatedInputs": [
+        "id",
+        "tab"
+      ],
+      "changedInputs": []
+    },
+    "read_inbox": {
+      "operation": "inbox.account",
+      "furtherOperations": [
+        "inbox.task",
+        "inbox.agent"
+      ],
+      "byteEqual": false,
+      "handWrittenInputs": [
+        "workspace",
+        "threadId",
+        "before",
+        "waitingOnMe",
+        "settled",
+        "offset"
+      ],
+      "generatedInputs": [
+        "after",
+        "archived",
+        "repositoryless"
+      ],
+      "changedInputs": []
+    },
+    "acknowledge_thread": {
+      "operation": "inbox.answer",
+      "byteEqual": false,
+      "handWrittenInputs": [
+        "threadId",
+        "revision"
+      ],
+      "generatedInputs": [
+        "params.id",
+        "body.revision",
+        "body.reply",
+        "body.clientKey"
+      ],
+      "changedInputs": []
+    },
+    "reply_to_thread": {
+      "operation": "inbox.message",
+      "byteEqual": false,
+      "noWireForm": "Error: The wire cannot show <Declaration>: a Declaration has no wire form."
+    },
+    "close_thread": {
+      "operation": "inbox.close",
+      "byteEqual": false,
+      "handWrittenInputs": [
+        "threadId",
+        "revision"
+      ],
+      "generatedInputs": [
+        "params.id",
+        "body.id",
+        "body.revision",
+        "body.clientKey",
+        "body.text",
+        "body.attachments"
+      ],
+      "changedInputs": []
+    },
+    "mark_thread_read": {
+      "operation": "inbox.markItemRead",
+      "furtherOperations": [
+        "inbox.markItemUnread"
+      ],
+      "byteEqual": false,
+      "handWrittenInputs": [
+        "threadId",
+        "read"
+      ],
+      "generatedInputs": [
+        "id"
+      ],
+      "changedInputs": []
+    },
+    "mark_inbox_read": {
+      "operation": "inbox.markAllRead",
+      "byteEqual": false,
+      "handWrittenInputs": [],
+      "generatedInputs": [],
+      "changedInputs": [],
+      "changedRequired": [
+        "workspace"
+      ]
+    },
+    "remind_thread": {
+      "operation": "inbox.remindItem",
+      "furtherOperations": [
+        "inbox.snoozeItem"
+      ],
+      "byteEqual": false,
+      "handWrittenInputs": [
+        "threadId",
+        "at"
+      ],
+      "generatedInputs": [
+        "params.id",
+        "body.until",
+        "body.messageId",
+        "body.dueAt"
+      ],
+      "changedInputs": []
+    },
+    "remind_message": {
+      "operation": "later.put",
+      "byteEqual": false,
+      "handWrittenInputs": [
+        "messageId",
+        "threadId",
+        "agentId",
+        "at"
+      ],
+      "generatedInputs": [
+        "subject",
+        "remindAt"
+      ],
+      "changedInputs": []
+    },
+    "list_later": {
+      "operation": "later.list",
+      "byteEqual": false,
+      "handWrittenInputs": [
+        "filter"
+      ],
+      "generatedInputs": [],
+      "changedInputs": []
+    },
+    "start_thread": {
+      "operation": "inbox.start",
+      "byteEqual": false,
+      "handWrittenInputs": [],
+      "generatedInputs": [
+        "attachments",
+        "clientKey",
+        "id"
+      ],
+      "changedInputs": [
+        "agentId",
+        "title",
+        "text"
+      ]
+    },
+    "agent_pull_request_action": {
+      "operation": "agentPullRequests.action",
+      "byteEqual": false,
+      "noWireForm": "Error: The wire cannot show <Objects>: a strict object has no index signature."
+    },
+    "read_pull_request": {
+      "operation": "pullRequests.pullRequest",
+      "furtherOperations": [
+        "agentPullRequests.pullRequest",
+        "agentPullRequests.overviewPullRequest",
+        "agentPullRequests.overviewChecks",
+        "agentPullRequests.overviewConversation",
+        "agentPullRequests.viewed",
+        "agents.changes",
+        "pullRequests.overviewPullRequest",
+        "pullRequests.overviewChecks",
+        "pullRequests.overviewConversation",
+        "pullRequests.changes",
+        "pullRequests.viewed"
+      ],
+      "byteEqual": false,
+      "noWireForm": "Error: The wire cannot show <String>: it cannot carry minimum."
+    },
+    "mark_pull_request_files_viewed": {
+      "operation": "pullRequests.action",
+      "furtherOperations": [
+        "agentPullRequests.pullRequest",
+        "agentPullRequests.action"
+      ],
+      "byteEqual": false,
+      "noWireForm": "Error: The wire cannot show <Objects>: a strict object has no index signature."
+    },
+    "read_pull_request_chapters": {
+      "operation": "pullRequestChapters.repositoryRead",
+      "furtherOperations": [
+        "agentPullRequests.pullRequest",
+        "pullRequestChapters.read"
+      ],
+      "byteEqual": false,
+      "noWireForm": "Error: The wire cannot show <String>: it cannot carry minimum."
+    },
+    "generate_pull_request_chapters": {
+      "operation": "pullRequestChapters.repositoryGenerate",
+      "furtherOperations": [
+        "pullRequestChapters.generate"
+      ],
+      "byteEqual": false,
+      "noWireForm": "Error: The wire cannot show <Objects>: a strict object has no index signature."
+    },
+    "read_comments": {
+      "operation": "descriptionComments.read",
+      "byteEqual": false,
+      "handWrittenInputs": [
+        "workspace",
+        "taskId",
+        "status"
+      ],
+      "generatedInputs": [
+        "id",
+        "after"
+      ],
+      "changedInputs": [
+        "page",
+        "media"
+      ]
+    },
+    "comment_on_description": {
+      "operation": "descriptionComments.start",
+      "furtherOperations": [
+        "tasks.open"
+      ],
+      "byteEqual": false,
+      "handWrittenInputs": [
+        "workspace",
+        "taskId",
+        "quote",
+        "words"
+      ],
+      "generatedInputs": [
+        "params.id",
+        "body.id",
+        "body.clientKey",
+        "body.scope",
+        "body.quote",
+        "body.anchor",
+        "body.text",
+        "body.words",
+        "body.attachments",
+        "body.page",
+        "body.element",
+        "body.held",
+        "body.along",
+        "body.media"
+      ],
+      "changedInputs": []
+    },
+    "reply_to_comment": {
+      "operation": "descriptionComments.act",
+      "byteEqual": false,
+      "handWrittenInputs": [
+        "workspace",
+        "taskId",
+        "thread",
+        "words"
+      ],
+      "generatedInputs": [
+        "params.id",
+        "params.thread",
+        "body.action",
+        "body.clientKey",
+        "body.words",
+        "body.attachments",
+        "body.held",
+        "body.along",
+        "body.entry",
+        "body.keep"
+      ],
+      "changedInputs": []
+    },
+    "search_memory": {
+      "operation": "account.searchMemories",
+      "byteEqual": false,
+      "handWrittenInputs": [],
+      "generatedInputs": [],
+      "changedInputs": [
+        "query"
+      ],
+      "changedRequired": [
+        "query"
+      ]
+    },
+    "save_memory": {
+      "operation": "account.saveMemory",
+      "byteEqual": false,
+      "handWrittenInputs": [],
+      "generatedInputs": [
+        "id",
+        "managerId",
+        "pinned"
+      ],
+      "changedInputs": [
+        "text",
+        "replaces"
+      ],
+      "changedRequired": [
+        "replaces"
+      ]
+    },
+    "list_memories": {
+      "operation": "account.memories",
+      "byteEqual": false,
+      "handWrittenInputs": [],
+      "generatedInputs": [
+        "managerId"
+      ],
+      "changedInputs": []
+    },
+    "forget_memory": {
+      "operation": "account.forgetMemory",
+      "byteEqual": false,
+      "handWrittenInputs": [
+        "memoryId"
+      ],
+      "generatedInputs": [
+        "query.id",
+        "query.managerId"
+      ],
+      "changedInputs": []
+    },
+    "list_automations": {
+      "operation": "automations.list",
+      "furtherOperations": [
+        "automations.read",
+        "automations.runs"
+      ],
+      "byteEqual": false,
+      "handWrittenInputs": [
+        "automationId"
+      ],
+      "generatedInputs": [
+        "taskId"
+      ],
+      "changedInputs": [
+        "workspace"
+      ]
+    },
+    "save_automation": {
+      "operation": "automations.create",
+      "furtherOperations": [
+        "automations.read",
+        "automations.change"
+      ],
+      "byteEqual": false,
+      "noWireForm": "Error: The wire cannot show <Declaration>: a Declaration has no wire form."
+    },
+    "run_automation": {
+      "operation": "automations.run",
+      "byteEqual": false,
+      "handWrittenInputs": [
+        "automationId"
+      ],
+      "generatedInputs": [
+        "params.id",
+        "body.idempotencyKey",
+        "body.payload",
+        "body.replayRunId"
+      ],
+      "changedInputs": []
+    },
+    "delete_automation": {
+      "operation": "automations.remove",
+      "byteEqual": false,
+      "handWrittenInputs": [
+        "automationId"
+      ],
+      "generatedInputs": [
+        "id"
+      ],
+      "changedInputs": []
+    },
+    "list_integrations": {
+      "operation": "integrations.statuses",
+      "furtherOperations": [
+        "integrations.settle"
+      ],
+      "byteEqual": false,
+      "noWireForm": "Error: The wire cannot show <Undefined>: a Undefined has no wire form."
+    },
+    "connect_integration": {
+      "operation": "integrations.connect",
+      "byteEqual": false,
+      "noWireForm": "Error: The wire cannot show <Objects>: a strict object has no index signature."
+    },
+    "list_integration_tools": {
+      "operation": "integrations.tools",
+      "byteEqual": false,
+      "handWrittenInputs": [],
+      "generatedInputs": [
+        "provider"
+      ],
+      "changedInputs": [
+        "connection",
+        "workspace"
+      ],
+      "changedRequired": [
+        "connection"
+      ]
+    },
+    "rename_integration": {
+      "operation": "integrations.rename",
+      "byteEqual": false,
+      "noWireForm": "Error: The wire cannot show <Objects>: a strict object has no index signature."
+    },
+    "disconnect_integration": {
+      "operation": "integrations.disconnect",
+      "byteEqual": false,
+      "noWireForm": "Error: The wire cannot show <Objects>: a strict object has no index signature."
+    },
+    "list_mcp_clients": {
+      "operation": "mcpClients.list",
+      "byteEqual": true
+    },
+    "revoke_mcp_client": {
+      "operation": "mcpClients.revoke",
+      "byteEqual": false,
+      "handWrittenInputs": [
+        "clientId"
+      ],
+      "generatedInputs": [
+        "query.clientId"
+      ],
+      "changedInputs": []
+    },
+    "list_sentry_installations": {
+      "operation": "workspaceSentry.installations",
+      "byteEqual": true
+    },
+    "disconnect_sentry": {
+      "operation": "workspaceSentry.disconnect",
+      "byteEqual": false,
+      "handWrittenInputs": [],
+      "generatedInputs": [],
+      "changedInputs": [
+        "installationId"
+      ]
+    },
+    "read_sandbox_setup": {
+      "operation": "workspaceSandboxSetup.read",
+      "byteEqual": true
+    },
+    "edit_sandbox_setup": {
+      "operation": "workspaceSandboxSetup.putRepository",
+      "furtherOperations": [
+        "workspaceSandboxSetup.putInstall"
+      ],
+      "byteEqual": false,
+      "handWrittenInputs": [
+        "target"
+      ],
+      "generatedInputs": [
+        "repository",
+        "kind"
+      ],
+      "changedInputs": [
+        "script"
+      ]
+    },
+    "edit_run_action": {
+      "operation": "workspaceSandboxSetup.editRunAction",
+      "furtherOperations": [
+        "workspaceSandboxSetup.putRunActions"
+      ],
+      "byteEqual": false,
+      "handWrittenInputs": [
+        "edit"
+      ],
+      "generatedInputs": [
+        "actionId",
+        "remove",
+        "label",
+        "command",
+        "icon",
+        "isDefault",
+        "position"
+      ],
+      "changedInputs": [
+        "repository"
+      ]
+    },
+    "run_action": {
+      "operation": "agents.runAction",
+      "byteEqual": false,
+      "handWrittenInputs": [
+        "agentId",
+        "actionId"
+      ],
+      "generatedInputs": [
+        "id",
+        "action"
+      ],
+      "changedInputs": []
+    },
+    "stop_run_action": {
+      "operation": "agents.stopRunAction",
+      "byteEqual": false,
+      "handWrittenInputs": [
+        "agentId",
+        "actionId"
+      ],
+      "generatedInputs": [
+        "id",
+        "action"
+      ],
+      "changedInputs": []
+    },
+    "list_installed_skills": {
+      "operation": "installedSkills.list",
+      "byteEqual": true
+    },
+    "read_installed_skill": {
+      "operation": "installedSkills.read",
+      "byteEqual": false,
+      "handWrittenInputs": [
+        "skillId"
+      ],
+      "generatedInputs": [
+        "id"
+      ],
+      "changedInputs": []
+    },
+    "preview_skill_install": {
+      "operation": "installedSkills.preview",
+      "byteEqual": false,
+      "handWrittenInputs": [
+        "source"
+      ],
+      "generatedInputs": [
+        "text"
+      ],
+      "changedInputs": []
+    },
+    "install_skill": {
+      "operation": "installedSkills.install",
+      "byteEqual": false,
+      "handWrittenInputs": [
+        "source",
+        "install"
+      ],
+      "generatedInputs": [
+        "text",
+        "skills",
+        "sha",
+        "name",
+        "description"
+      ],
+      "changedInputs": [
+        "scope"
+      ]
+    },
+    "remove_installed_skill": {
+      "operation": "installedSkills.remove",
+      "byteEqual": false,
+      "handWrittenInputs": [
+        "skillId"
+      ],
+      "generatedInputs": [
+        "id"
+      ],
+      "changedInputs": []
+    },
+    "read_slack_bot": {
+      "operation": "workspaceSlackBot.read",
+      "byteEqual": true
+    },
+    "update_slack_bot": {
+      "operation": "workspaceSlackBot.notifications",
+      "furtherOperations": [
+        "workspaceSlackBot.read",
+        "workspaceSlackBot.repository",
+        "workspaceSlackBot.channel"
+      ],
+      "byteEqual": false,
+      "handWrittenInputs": [],
+      "generatedInputs": [],
+      "changedInputs": [
+        "notifications"
+      ],
+      "changedRequired": [
+        "notifications"
+      ]
+    },
+    "disconnect_slack_bot": {
+      "operation": "workspaceSlackBot.disconnect",
+      "byteEqual": true
+    },
+    "list_repository_pins": {
+      "operation": "repositoryPins.list",
+      "byteEqual": true
+    },
+    "pin_repository": {
+      "operation": "repositoryPins.set",
+      "byteEqual": false,
+      "handWrittenInputs": [],
+      "generatedInputs": [],
+      "changedInputs": [
+        "repository",
+        "pinned"
+      ]
+    },
+    "list_environment_variables": {
+      "operation": "workspaceEnvironment.list",
+      "byteEqual": true
+    },
+    "set_environment_variable": {
+      "operation": "workspaceEnvironment.put",
+      "byteEqual": false,
+      "handWrittenInputs": [],
+      "generatedInputs": [],
+      "changedInputs": [
+        "name",
+        "value"
+      ]
+    },
+    "delete_environment_variable": {
+      "operation": "workspaceEnvironment.delete",
+      "byteEqual": false,
+      "handWrittenInputs": [],
+      "generatedInputs": [],
+      "changedInputs": [
+        "name"
+      ]
+    },
+    "list_manager_environment_variables": {
+      "operation": "agentEnvironment.list",
+      "byteEqual": false,
+      "handWrittenInputs": [
+        "agentId"
+      ],
+      "generatedInputs": [
+        "id"
+      ],
+      "changedInputs": []
+    },
+    "create_workspace": {
+      "operation": "workspaces.create",
+      "byteEqual": false,
+      "handWrittenInputs": [],
+      "generatedInputs": [],
+      "changedInputs": [
+        "name"
+      ]
+    },
+    "send_feedback": {
+      "operation": "account.sendFeedback",
+      "byteEqual": false,
+      "handWrittenInputs": [],
+      "generatedInputs": [],
+      "changedInputs": [
+        "feedback"
+      ]
+    }
+  },
+  "handWritten": {
+    "sharesAnOperation": {
+      "delete_section": "taskSections.write",
+      "answer_ask": "inbox.message",
+      "save_message": "later.put",
+      "update_comment": "descriptionComments.act"
+    },
+    "noOperation": [
+      "list_machines"
+    ]
+  }
+}

@@ -39,6 +39,11 @@ export const taskSectionOperations = [
         description:
           "Make a section in your workspace's sidebar, for the developer you work for, to keep tasks in: it stands in their sidebar alone, as one they made from the sidebar would, with the title and the emoji given, and holds no task until update_task's sectionId moves one in. Make one when the developer asks for it, or to keep together the tasks you make for one piece of work that stands apart from yours; never otherwise on your own.",
       },
+      memberTool: {
+        name: "create_section",
+        description:
+          "Make a section in the member's sidebar of a workspace they belong to, to keep tasks in: it stands in their sidebar alone, as one they made from the sidebar would, with the title and the emoji given, and holds no task until update_task's sectionId moves one in.",
+      },
     },
   }),
 ] as const;

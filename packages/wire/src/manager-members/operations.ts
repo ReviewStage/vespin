@@ -38,6 +38,13 @@ export const managerMemberOperations = [
     input: managerParams,
     output: managerMembersAnswerSchema,
     refuses: [HOSTED_API_ERROR.NOT_FOUND],
+    expose: {
+      memberTool: {
+        name: "list_manager_members",
+        description:
+          "List a Manager's owner and the people added to it by name, as its Settings show them: each by account id, and whether they own it. It runs on the owner's subscriptions and API keys. They alone can open a private Manager; everyone in the workspace can open a public one. list_workspace_members gives their names.",
+      },
+    },
   }),
   mutation({
     name: "managerMembers.add",
@@ -50,6 +57,13 @@ export const managerMemberOperations = [
     inputStructure: OPERATION_STRUCTURE.DETAILED,
     bodyCapBytes: MEMBER_BODY_BYTES,
     refuses: [HOSTED_API_ERROR.NOT_FOUND],
+    expose: {
+      memberTool: {
+        name: "add_manager_member",
+        description:
+          "Add someone in the workspace to a Manager the member can open. They can then open a private one's whole chat, its tasks, and their agents, what was said before they joined included, and keep access to a public one if it is made private. Anyone who can open it may add another. Add someone only when the member asks for it.",
+      },
+    },
   }),
   mutation({
     name: "managerMembers.remove",
@@ -60,6 +74,13 @@ export const managerMemberOperations = [
     input: memberParams,
     output: managerMembersAnswerSchema,
     refuses: [HOSTED_API_ERROR.NOT_FOUND, HOSTED_API_ERROR.NOT_PERMITTED],
+    expose: {
+      memberTool: {
+        name: "remove_manager_member",
+        description:
+          "Remove someone added to a Manager the member can open, or leave it by naming the member's own account id. On a public one they no longer keep access if it is made private. On a private one the turns of the agents they started under it stop, and they can open neither it nor its tasks. Only a private one's owner removes the owner, by leaving: another member then owns it, and it runs on their subscriptions and API keys. Where none is left it is archived and nobody can open it again. Remove someone only when the member asks for it.",
+      },
+    },
   }),
   mutation({
     name: "managerMembers.makePrivate",
@@ -70,6 +91,13 @@ export const managerMemberOperations = [
     input: managerParams,
     output: managerMembersAnswerSchema,
     refuses: [HOSTED_API_ERROR.NOT_FOUND, HOSTED_API_ERROR.NOT_PERMITTED],
+    expose: {
+      memberTool: {
+        name: "make_manager_private",
+        description:
+          "Make a public Manager the member can open private. Then only its owner, the people added to it by name, whom list_manager_members answers, and the member can open it and its tasks. One whose owner left the workspace is refused. Its Settings in the app make it public again. Do it only when the member asks for it.",
+      },
+    },
   }),
   mutation({
     name: "managerMembers.makePublic",
@@ -102,6 +130,13 @@ export const managerMemberOperations = [
     input: managerParams,
     output: managerServersSchema,
     refuses: [HOSTED_API_ERROR.NOT_FOUND],
+    expose: {
+      memberTool: {
+        name: "list_manager_servers",
+        description:
+          "List which of its owner's connections a Manager the member can open may use, by connection name, as allowedServers. It and its agents are handed no other of them. A Manager may use every one, those connected later included, until its owner chooses.",
+      },
+    },
   }),
   mutation({
     name: "managerMembers.allowServers",
@@ -114,5 +149,12 @@ export const managerMemberOperations = [
     inputStructure: OPERATION_STRUCTURE.DETAILED,
     bodyCapBytes: SERVERS_BODY_BYTES,
     refuses: [HOSTED_API_ERROR.NOT_FOUND, HOSTED_API_ERROR.NOT_PERMITTED],
+    expose: {
+      memberTool: {
+        name: "set_manager_servers",
+        description:
+          "Choose which of the member's own connections a Manager they own may use. Only its owner may. Everyone who can open the Manager can then have it act through them, so allow one only when the member asks for it. Read what stands first with list_manager_servers, since the list replaces it.",
+      },
+    },
   }),
 ] as const;

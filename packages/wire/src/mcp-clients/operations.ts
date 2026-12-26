@@ -14,6 +14,13 @@ export const mcpClientOperations = [
     method: HTTP_METHOD.GET,
     path: MCP_CLIENTS_PATH,
     output: mcpClientsAnswerSchema,
+    expose: {
+      memberTool: {
+        name: "list_mcp_clients",
+        description:
+          "List the outside MCP clients the member allowed to act for them on Vespin's MCP server, as Settings › MCP lists them, and the server's address: each client by its id and name, where it signs in, when the member allowed it, and when it last renewed its access. revoke_mcp_client revokes one.",
+      },
+    },
   }),
   mutation({
     name: "mcpClients.revoke",
@@ -26,5 +33,12 @@ export const mcpClientOperations = [
     }),
     output: mcpClientsAnswerSchema,
     inputStructure: OPERATION_STRUCTURE.DETAILED,
+    expose: {
+      memberTool: {
+        name: "revoke_mcp_client",
+        description:
+          "Revoke one outside MCP client the member allowed, by its id, as Revoke in Settings › MCP does: the member's own consent to it and the tokens it holds for them are deleted, and no other member's. It cannot renew its access, and its next sign-in asks the member again. Revoking the client making this call cuts that client off: its access ends within 15 minutes and it must sign in again. A client the member never allowed, or Vespin's own Mac or iPhone app, is left as it is.",
+      },
+    },
   }),
 ] as const;

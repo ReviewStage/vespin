@@ -135,6 +135,11 @@ export const taskFileOperations = [
         description:
           'Read a page an agent showed in your workspace, by its id and the version you name, its number or "newest": its title, the version read and the newest there is, its task, and its HTML, at most 40000 characters a read, cut after a line where one ends within them. Where nextOffset is not null, more is left: call again with the version read and offset: nextOffset for the rest. Read a page the developer pointed you at, or one another agent showed, before you build on it or revise it; revise a page of your own task by showing it again with show_page and its id.',
       },
+      memberTool: {
+        name: "read_page",
+        description:
+          "Read a page an agent showed, by the page's id, in whichever of the member's workspaces it stands: its title, the version read (the one you name, by its number or \"newest\") and the newest there is, its task, or the agent it stands on where it was shown on none, and its HTML as it stands, at most 40000 characters a read, cut after a line where one ends within them, with how many were left out. Where nextOffset is not null, call again with the version read and offset: nextOffset for the rest.",
+      },
     },
   }),
   query({

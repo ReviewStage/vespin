@@ -1,10 +1,10 @@
 import { readFile, writeFile } from "node:fs/promises";
 import { fileURLToPath } from "node:url";
 import { hostedOperations } from "@repo/features/contract";
-import { isRecord, isWireArray, type WireRecord, WireValueSchema } from "@repo/wire";
-import { type AgentToolDefinition, toAgentTools } from "@repo/wire/operation";
-import { Result, Schema } from "effect";
+import { type ToolDefinition, toAgentTools } from "@repo/wire/operation";
+import { Schema } from "effect";
 import { describe, expect, it } from "vitest";
+import { ToolDifferenceSchema, toolDifference } from "../../testing/tool-parity.js";
 import { type CatalogTool, TOOL_CATALOG } from "./catalog.js";
 
 const PARITY_FILE = fileURLToPath(
@@ -15,13 +15,8 @@ const UPDATE_FIXTURES = process.env.APP_UPDATE_FIXTURES === "1";
 
 const DifferenceSchema = Schema.Struct({
   operation: Schema.String,
-  byteEqual: Schema.Boolean,
   variesByStanding: Schema.optionalKey(Schema.Literal(true)),
-  noWireForm: Schema.optionalKey(Schema.String),
-  rootNotAnObject: Schema.optionalKey(Schema.Literal(true)),
-  handWrittenInputs: Schema.optionalKey(Schema.Array(Schema.String)),
-  generatedInputs: Schema.optionalKey(Schema.Array(Schema.String)),
-  changedInputs: Schema.optionalKey(Schema.Array(Schema.String)),
+  ...ToolDifferenceSchema.fields,
 });
 
 type Difference = typeof DifferenceSchema.Type;
@@ -39,65 +34,12 @@ const ParitySchema = Schema.Struct({
 
 const readParity = Schema.decodeUnknownSync(Schema.fromJsonString(ParitySchema));
 
-const readNode = Schema.decodeUnknownSync(WireValueSchema);
-
-const REQUEST_PARTS: ReadonlySet<string> = new Set(["params", "query", "body"]);
-
-function inputsOf(node: WireRecord, within = ""): readonly (readonly [string, string])[] {
-  const { anyOf, properties } = node;
-
-  if (isWireArray(anyOf)) {
-    return anyOf.filter(isRecord).flatMap((member) => inputsOf(member, within));
-  }
-
-  return Object.entries(isRecord(properties) ? properties : {}).flatMap(([name, property]) =>
-    within === "" && REQUEST_PARTS.has(name) && isRecord(property)
-      ? inputsOf(property, `${name}.`)
-      : [[`${within}${name}`, JSON.stringify(property)] as const],
-  );
-}
-
-function schemaDifference(handWritten: WireRecord, generated: WireRecord) {
-  const ours = new Map(inputsOf(handWritten));
-  const theirs = new Map(inputsOf(generated));
-
+function differenceOf(tool: CatalogTool, generated: ToolDefinition): Difference {
   return {
-    ...(generated.type === "object" ? undefined : { rootNotAnObject: true as const }),
-    handWrittenInputs: [...ours.keys()].filter((name) => !theirs.has(name)),
-    generatedInputs: [...theirs.keys()].filter((name) => !ours.has(name)),
-    changedInputs: [...ours].flatMap(([name, node]) =>
-      theirs.has(name) && theirs.get(name) !== node ? [name] : [],
-    ),
-  };
-}
-
-function handWrittenNode({ inputSchema }: CatalogTool): WireRecord {
-  const node = readNode(inputSchema);
-
-  if (!isRecord(node)) throw new Error("a tool's input schema is no object");
-
-  return node;
-}
-
-function differenceOf(tool: CatalogTool, generated: AgentToolDefinition): Difference {
-  const standing = {
     operation: generated.operation,
     ...(tool.variant === undefined ? undefined : { variesByStanding: true as const }),
+    ...toolDifference(tool, generated),
   };
-
-  if (Result.isFailure(generated.inputSchema)) {
-    return { ...standing, byteEqual: false, noWireForm: String(generated.inputSchema.failure) };
-  }
-
-  const node = generated.inputSchema.success;
-
-  const byteEqual =
-    JSON.stringify([tool.name, tool.description, tool.inputSchema]) ===
-    JSON.stringify([generated.name, generated.description, node]);
-
-  return byteEqual
-    ? { ...standing, byteEqual }
-    : { ...standing, byteEqual, ...schemaDifference(handWrittenNode(tool), node) };
 }
 
 const GENERATED = new Map(toAgentTools(hostedOperations).map((tool) => [tool.name, tool]));
