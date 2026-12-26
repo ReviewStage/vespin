@@ -33,15 +33,38 @@ The presses that matter most:
 
 ```sh
 STAGE='/app?fixture=tasks-open&scale=large&move=none&every=0'
-MY_TASKS='nav[aria-label="My tasks"] li.ui-list-row:not([data-current]) .ui-list-row-main'
+AGENTS=':is([data-row-key$="4e21"], [data-row-key$="4e24"], [data-row-key$="4e27"]):not([data-current]) .ui-list-row-main'
 node tools/bench/bench.ts \
   --build before=http://localhost:4310 --build after=http://localhost:4311 \
-  --scene "open=$STAGE" --press "open=$MY_TASKS" \
-  --scene "new=$STAGE" --press 'new=button[aria-label="New task"]' --back "new=$MY_TASKS" \
+  --scene "open=$STAGE" --press "open=$AGENTS" \
+  --scene "new=$STAGE" --press 'new=button[aria-label="New task"]' --back "new=$AGENTS" \
   --scene "inbox=$STAGE" --press 'inbox=main li.ui-list-row:not([data-current]) .ui-list-row-main' \
   --once "inbox=[...document.querySelectorAll('button')].find((b) => b.textContent.startsWith('Inbox')).click()" \
   --warm 5 --steps 15 --settle 400 --rounds 3 --top 20
 ```
+
+`$AGENTS` are generated agents with a transcript, each on its own task. `$CHATS`,
+below, are the two Managers with a chat.
+
+A press that opens what the app holds must draw it in under 100 ms. `--budget`
+reads the `surface.open` measure the app takes. A transcript, chat or thread is
+timed to its newest rows; a task to the first copy drawn, though a kept one may
+still be refreshing:
+
+```sh
+CHATS=':is([data-row-key^="d7d8fa7b"], [data-row-key^="81e2a425"]):not([data-current]) .ui-list-row-main'
+node tools/bench/bench.ts --build after=http://localhost:4311 \
+  --scene "agent=$STAGE" --press "agent=$AGENTS" \
+  --budget agent=transcript:100 --budget agent=task:100 \
+  --scene "chat=$STAGE" --press "chat=$CHATS" --budget chat=chat:100 \
+  --scene "inbox=$STAGE" --press 'inbox=.sidebar-places > button:first-child' \
+  --back "inbox=$AGENTS" --budget inbox=threads:100 \
+  --warm 5 --steps 15 --settle 400 --rounds 3
+```
+
+It fails where the median is over, or where a press opened nothing, drew nothing
+held, or drew a placeholder first. A sandbox is slower than a member's machine:
+judge the number on a Mac, and compare it with the base build's in a sandbox.
 
 For a row moving on its own, use `move=task` in the address and no `--press`.
 
