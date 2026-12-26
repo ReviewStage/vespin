@@ -78,6 +78,7 @@ import { BUZZ, buzz } from "./haptics.js";
 import { type HeldCall, HeldCallBody } from "./held-call.js";
 import {
   CardMenu,
+  CardMessageActs,
   CopyWordsMenu,
   type HeldAct,
   HeldLeadProvider,
@@ -180,7 +181,8 @@ import { NoticeRow, type UsageLimitReset } from "./transcript-notice.js";
 import { REVEAL_POSITION, useTranscriptScroll } from "./transcript-scroll.js";
 import { ANCHOR_REACH, rowInView, SCROLL_EVENT } from "./transcript-scroll-model.js";
 import { TurnEndLine } from "./turn-end-line.js";
-import { NativeUndeliveredMark, type UndeliveredLine } from "./undelivered-mark.js";
+import { NativeUndeliveredMark } from "./undelivered-mark.js";
+import type { UndeliveredLine } from "./undelivered-menu-model.js";
 import { Video } from "./video.js";
 
 const SENT_BY_YOU = "You";
@@ -1597,6 +1599,7 @@ function OpeningCard({
         link={drawing.messageLink?.(item.place.row)}
         width={rowWidth(drawing.column)}
         surface={colors.SURFACE}
+        undelivered={drawing.undelivered?.(item.place.row)}
       >
         <Press
           onPress={() => drawing.onToggle(item)}
@@ -2230,6 +2233,8 @@ function BubbleSaid({ item, drawing }: { readonly item: SaidItem; readonly drawi
   const named = opens && item.received ? item.sender : undefined;
   const subject = item.app === true && named !== undefined ? item.head : undefined;
   const words = item.drawn ?? item.words;
+  const undelivered = drawing.undelivered?.(item.place.row);
+  const undeliveredUnder = <UndeliveredUnder line={undelivered} atEnd={!item.received} />;
 
   return (
     <View
@@ -2275,13 +2280,17 @@ function BubbleSaid({ item, drawing }: { readonly item: SaidItem; readonly drawi
         />
       )}
       <SaidCarried item={item} atEnd={!item.received} drawing={drawing} />
-      {words.trim() === "" ? null : (
+      {words.trim() === "" ? (
+        undeliveredUnder
+      ) : (
         <MessageMenu
           words={item.words}
           at={item.at}
           link={drawing.messageLink?.(item.place.row)}
           more={drawing.messageMore?.(item)}
           groups={drawing.messageGroups?.(item)}
+          undelivered={undelivered}
+          foot={undeliveredUnder}
           width={rowWidth(drawing.column)}
         >
           <ChatBubble
@@ -2306,7 +2315,6 @@ function BubbleSaid({ item, drawing }: { readonly item: SaidItem; readonly drawi
       )}
       {item.body === undefined ? null : <OriginBody body={item.body} />}
       <GivenReactions given={item.given} drawing={drawing} />
-      <UndeliveredUnder line={drawing.undelivered?.(item.place.row)} atEnd={!item.received} />
     </View>
   );
 }
@@ -2314,6 +2322,8 @@ function BubbleSaid({ item, drawing }: { readonly item: SaidItem; readonly drawi
 function LineSaid({ item, drawing }: { readonly item: SaidItem; readonly drawing: RowDrawing }) {
   const { writers } = drawing;
   const carried = <SaidCarried item={item} atEnd={false} drawing={drawing} />;
+  const undelivered = drawing.undelivered?.(item.place.row);
+  const undeliveredUnder = <UndeliveredUnder line={undelivered} />;
 
   if (item.card !== undefined) {
     return (
@@ -2324,7 +2334,9 @@ function LineSaid({ item, drawing }: { readonly item: SaidItem; readonly drawing
         {item.stamp === undefined ? null : <SaidTime stamp={item.stamp} />}
         {carried}
         <OpeningCard item={item} card={item.card} drawing={drawing} />
-        <UndeliveredUnder line={drawing.undelivered?.(item.place.row)} />
+        <CardMessageActs words={item.words} link={drawing.messageLink?.(item.place.row)}>
+          {undeliveredUnder}
+        </CardMessageActs>
       </View>
     );
   }
@@ -2371,13 +2383,17 @@ function LineSaid({ item, drawing }: { readonly item: SaidItem; readonly drawing
           />
         )}
         {carried}
-        {(item.drawn ?? item.words).trim() === "" ? null : (
+        {(item.drawn ?? item.words).trim() === "" ? (
+          undeliveredUnder
+        ) : (
           <MessageMenu
             words={item.words}
             at={item.at}
             link={drawing.messageLink?.(item.place.row)}
             more={drawing.messageMore?.(item)}
             groups={drawing.messageGroups?.(item)}
+            undelivered={undelivered}
+            foot={undeliveredUnder}
             width={width}
           >
             <View>
@@ -2402,7 +2418,6 @@ function LineSaid({ item, drawing }: { readonly item: SaidItem; readonly drawing
         )}
         {item.body === undefined ? null : <OriginBody body={item.body} />}
         <GivenReactions given={item.given} drawing={drawing} />
-        <UndeliveredUnder line={drawing.undelivered?.(item.place.row)} />
       </MessageRow>
     </View>
   );
