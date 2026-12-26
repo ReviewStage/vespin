@@ -71,7 +71,7 @@ function useModeChoice(
           if (write === writes.current) setNote(words);
         },
       }).then((went) => {
-        if (went && write === writes.current) keepChoice();
+        if (went) keepChoice();
       });
     },
   };
