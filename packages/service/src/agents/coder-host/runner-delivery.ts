@@ -23,6 +23,7 @@ import { SERVER_HANDOFF_PATH } from "../../events/server-events.js";
 import { afterResponse } from "../../http/after-response.js";
 import { logStoreFailure } from "../../http/store-failure.js";
 import { type FoundPlace, LaunchRefused } from "../machine/agent-machine.js";
+import { runsInSandbox } from "../machine/in-sandbox.js";
 import { REPOSITORY_REFUSAL } from "../repository-shell.js";
 import { onSessionSandbox } from "../sandbox-placement.js";
 import { touchAgentSandbox } from "../sandbox-use.js";
@@ -228,9 +229,14 @@ const unsentLinesSent = (ctx: RunnerContext, sessionId: string, agent: Agent) =>
           if (taken.outcome !== SESSION_SEND_OUTCOME.ACCEPTED) return Option.none<string>();
           session = taken.sessionId;
 
-          if (line.sender !== MESSAGE_SENDER.AGENT || agent.kind !== AGENT_KIND.MANAGER) {
-            yield* Effect.logWarning("a queued turn's line had never been sent and was sent again");
-          }
+          const mayGather =
+            line.sender === MESSAGE_SENDER.AGENT &&
+            agent.kind === AGENT_KIND.MANAGER &&
+            runsInSandbox(agent);
+
+          yield* mayGather
+            ? Effect.logInfo("an agent's line to a Manager was sent at its turn's delivery")
+            : Effect.logWarning("a queued turn's line had never been sent and was sent again");
         }
 
         return Option.some(session);

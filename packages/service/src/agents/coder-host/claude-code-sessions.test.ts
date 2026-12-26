@@ -3380,7 +3380,8 @@ it.layer(SUITE)("a coding agent's sessions on Claude Code", (it) => {
     "a member's message to a Manager gathering agents' messages goes at once behind them, and an agent's message after it waits no more",
     () =>
       Effect.gen(function* () {
-        const { manager, published, steered, reported, handed } = yield* gatheringManager;
+        const { manager, published, steered, reported, handed, delivered } =
+          yield* gatheringManager;
         const { agent: worker } = yield* openAgent;
         const before = yield* handed;
 
@@ -3395,6 +3396,9 @@ it.layer(SUITE)("a coding agent's sessions on Claude Code", (it) => {
         assert.equal(texts[0], "The fix is up.");
         assert.ok(texts.includes("Where does this stand?"), JSON.stringify(texts));
         assert.equal(texts.at(-1), "The fix is merged.");
+        yield* delivered;
+        assert.deepEqual((yield* handed).slice(before.length), texts);
+        assert.equal(texts.filter((text) => text === "The fix is up.").length, 1);
         assert.equal(published.filter(({ how }) => how === TURN_PUBLISH.GATHERED).length, 1);
       }),
   );
