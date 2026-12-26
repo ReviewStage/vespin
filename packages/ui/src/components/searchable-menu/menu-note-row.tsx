@@ -1,4 +1,5 @@
 import type { ReactNode } from "react";
+import { ReplayPrivate } from "../../session-replay-marks.js";
 import { COMBOBOX_ITEM_GLYPH, COMBOBOX_ITEM_LABEL } from "../../shadcn/combobox.js";
 import { BUTTON_VARIANT, Button } from "../button/button.js";
 
@@ -34,7 +35,9 @@ export function MenuNoteRow({
             {end.action}
           </Button>
         ) : (
-          <span className={WORDS}>{end.words}</span>
+          <span className={WORDS}>
+            <ReplayPrivate>{end.words}</ReplayPrivate>
+          </span>
         )}
       </span>
     </div>
