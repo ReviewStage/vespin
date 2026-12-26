@@ -13,6 +13,7 @@ import {
   anchoredThreadRead,
   HELD_GAP,
   heldThreadRead,
+  missesHeldReplies,
   rootOfThreadRead,
   THREAD_ASK_SEAT,
   threadAskSeat,
@@ -434,7 +435,7 @@ export function ManagerThread({
   );
 
   const [workAt] = useState(() => new Map<string, string>());
-  const missesReplies = threadRead === undefined && heldThread?.before !== undefined;
+  const missesReplies = missesHeldReplies(threadRead ?? heldThread);
 
   const chatView = useMemo(
     () =>

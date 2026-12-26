@@ -4,6 +4,7 @@ import {
   anchoredThreadRead,
   HELD_GAP,
   heldThreadRead,
+  missesHeldReplies,
   type ThreadRead,
   threadGapsOf,
   threadMessagesOf,
@@ -299,5 +300,16 @@ describe("a Manager chat's thread read on its own", () => {
 
     const live = drawn({ ...stored, messages: replies(99, 85, ROOT) }, standing);
     expectStill(joined, live);
+  });
+
+  it("knows held replies are missing until the read that holds them lands, so a turn's work is not placed on a later one", () => {
+    const thread = heldOf(listing(99, 97, 45));
+    const stored: ThreadRead = { messages: replies(90, 85, ROOT), before: 85, root: said(ROOT) };
+    const live = { ...stored, messages: replies(99, 85, ROOT) };
+
+    expect(missesHeldReplies(thread)).toBe(true);
+    expect(missesHeldReplies(withHeldReplies(stored, thread))).toBe(true);
+    expect(missesHeldReplies(withHeldReplies(live, thread))).toBe(false);
+    expect(missesHeldReplies(heldOf(listing(98, 97, 2)))).toBe(false);
   });
 });

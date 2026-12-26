@@ -160,6 +160,10 @@ export function withHeldReplies<Read extends ThreadRead>(
   };
 }
 
+export function missesHeldReplies(read: ThreadRead | undefined): boolean {
+  return read?.before === HELD_GAP || read?.gaps?.some((gap) => gap.above === HELD_GAP) === true;
+}
+
 export function anchoredThreadRead(thread: ThreadRead, anchor: string): ThreadRead | undefined {
   const at = thread.messages.find((message) => message.id === anchor)?.seq;
 
