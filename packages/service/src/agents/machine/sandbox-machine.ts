@@ -123,7 +123,6 @@ import {
   repositoryCredentialOf,
   workspaceCheckoutPlan,
 } from "../coder-host/checkout.js";
-import { diffCheckout } from "../coder-host/checkout-restore.js";
 import { NATIVE_SKILLS_PATH } from "../coder-host/native-skills.js";
 import { carriesSourceWork } from "../coder-host/source-missed.js";
 import { ownDriveReleased } from "../drive-era.js";
@@ -1218,11 +1217,6 @@ function lifecycleOver(
 
             return path;
           }),
-
-        diffCheckout: (range) =>
-          diffCheckout(api, { sessionId: session, range }).pipe(
-            Effect.provideService(SandboxRegistry, Context.get(context, SandboxRegistry)),
-          ),
 
         renderRecordingGif: (options) =>
           Effect.flatMap(runningSession(session), (running) =>

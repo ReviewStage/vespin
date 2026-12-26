@@ -1,4 +1,3 @@
-import type { CheckoutDiffRange } from "@repo/agent-runner/checkout-diff";
 import type { LaunchPath } from "@repo/agent-runner/protocol";
 import type { DatabaseServices, StoreFailure } from "@repo/database/core/query";
 import type { Agent } from "@repo/database/models/agent-store";
@@ -28,7 +27,6 @@ import type {
 } from "../coder-host/checkout.js";
 import type { RepositoryCredential } from "../github-credential.js";
 import type { KeyRefusal, PlanRefusal, RuntimeRefusal } from "../sessions/agent-sessions.js";
-import type { AgentSandbox } from "../terminal/agent-sandbox.js";
 import type { FileProbe, SandboxUpload } from "./sandbox-upload.js";
 
 export type MachineRunning = string & Brand.Brand<"MachineRunning">;
@@ -127,22 +125,6 @@ export interface RunnerCredential {
   readonly value: Redacted.Redacted<string>;
 }
 
-export const CHECKOUT_DIFF_OUTCOME = {
-  DIFFED: "diffed",
-  MISSING: "missing",
-  FAILED: "failed",
-  UNSUPPORTED: "unsupported",
-} as const;
-
-export type CheckoutDiffOutcome =
-  | { readonly outcome: typeof CHECKOUT_DIFF_OUTCOME.DIFFED; readonly diff: string }
-  | {
-      readonly outcome: Exclude<
-        (typeof CHECKOUT_DIFF_OUTCOME)[keyof typeof CHECKOUT_DIFF_OUTCOME],
-        typeof CHECKOUT_DIFF_OUTCOME.DIFFED
-      >;
-    };
-
 export interface RunnerHandle extends MachinePlace {
   readonly command: string;
 }
@@ -220,13 +202,6 @@ export interface HomeFile {
 }
 
 export interface SessionMachine {
-  readonly diffCheckout: (
-    range: CheckoutDiffRange,
-  ) => Effect.Effect<
-    CheckoutDiffOutcome,
-    SandboxError | LaunchRefused,
-    DatabaseServices | AgentSandbox
-  >;
   readonly readFile: (
     path: string,
     bound: number,

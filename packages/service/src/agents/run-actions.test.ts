@@ -32,9 +32,7 @@ const outputOf = (running: boolean): AgentSandboxService => ({
   run: unused,
   stop: unused,
   resume: unused,
-  attach: unused,
   open: unused,
-  setCredential: unused,
   output: () =>
     Effect.succeed(
       Result.succeed<RunActionOutputAnswer>({

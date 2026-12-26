@@ -1,5 +1,4 @@
 import { randomUUID } from "node:crypto";
-import { CHECKOUT_DIFF_EXIT, type CheckoutDiffRange } from "@repo/agent-runner/checkout-diff";
 import type { DatabaseServices } from "@repo/database/core/query";
 import { memberDb } from "@repo/database/core/scoped-db";
 import {
@@ -83,8 +82,6 @@ import { connectedRepositories, workspaceFolderOf } from "../workspace-drive.js"
 import {
   type AgentMachineService,
   ATTACHMENT_FILE_MODE,
-  CHECKOUT_DIFF_OUTCOME,
-  type CheckoutDiffOutcome,
   type FoundPlace,
   LaunchRefused,
   type MachineKept,
@@ -106,7 +103,6 @@ const MAC_MACHINE = {
   ANSWER_WAIT: Duration.seconds(30),
   POLL: Duration.millis(250),
   EXIT_WAIT: Duration.seconds(2),
-  DIFF_WAIT: Duration.millis(DEVICE_AGENT_BOUNDS.DIFF_WAIT_MS),
   UPLOAD_WAIT: Duration.seconds(SANDBOX_UPLOAD_SECONDS + 10),
   FETCH_WAIT: Duration.millis(DEVICE_AGENT_BOUNDS.FETCH_WAIT_MS + 10_000),
 } as const;
@@ -851,50 +847,6 @@ const writeFile = (
     return path;
   });
 
-const diffCheckout = (ctx: DeviceMachineContext, session: string, range: CheckoutDiffRange) =>
-  Effect.gen(function* () {
-    const pin = yield* pinOfSession(ctx, session);
-    const missing: CheckoutDiffOutcome = { outcome: CHECKOUT_DIFF_OUTCOME.MISSING };
-
-    if (Option.isNone(pin)) return missing;
-    yield* refuseAway(ctx, pin.value);
-
-    if (!(yield* registered(ctx, pin.value, DEVICE_CAPABILITY.DIFF_CHECKOUT))) {
-      const unsupported: CheckoutDiffOutcome = { outcome: CHECKOUT_DIFF_OUTCOME.UNSUPPORTED };
-
-      return unsupported;
-    }
-
-    const answer = yield* asked(
-      ctx,
-      session,
-      DEVICE_AGENT_REQUEST_KIND.DIFF_CHECKOUT,
-      {
-        from: range.from,
-        to: range.to,
-        ...(pin.value.cwd !== null &&
-          pin.value.repository !== null && { repository: pin.value.repository }),
-      },
-      MAC_MACHINE.DIFF_WAIT,
-    );
-
-    if (answer.kind !== DEVICE_AGENT_REQUEST_KIND.DIFF_CHECKOUT) return missing;
-
-    if (answer.exit === 0) {
-      const diffed: CheckoutDiffOutcome = {
-        outcome: CHECKOUT_DIFF_OUTCOME.DIFFED,
-        diff: answer.diff,
-      };
-
-      return diffed;
-    }
-
-    if (answer.exit === CHECKOUT_DIFF_EXIT.MISSING) return missing;
-    const failed: CheckoutDiffOutcome = { outcome: CHECKOUT_DIFF_OUTCOME.FAILED };
-
-    return failed;
-  });
-
 const selfUpload = (ctx: DeviceMachineContext, session: string) =>
   Effect.gen(function* () {
     const pin = yield* pinOfSession(ctx, session);
@@ -935,7 +887,6 @@ function deviceMachineOver(ctx: DeviceMachineContext): DeviceMachineService {
         readFile: (path, bound) => readFile(ctx, session, path, bound),
         checkoutPath: checkoutPathOf(ctx, session),
         writeFile: (file) => writeFile(ctx, session, file),
-        diffCheckout: (range) => diffCheckout(ctx, session, range),
         renderRecordingGif: () => Effect.succeed(undefined),
         renderComparison: () => Effect.succeed(undefined),
         selfUpload: selfUpload(ctx, session),
