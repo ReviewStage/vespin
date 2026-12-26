@@ -6,6 +6,7 @@ import {
   MANAGER_FACE_COLOR,
   type ManagerFace,
 } from "@repo/features/manager-face";
+import { CHIEF_OF_STAFF_NAME } from "@repo/features/workspace-managers-model";
 import { and, eq, notExists, sql } from "drizzle-orm";
 import { Effect, Option, Schema } from "effect";
 import { SqlSchema } from "effect/sql";
@@ -15,8 +16,6 @@ import { agentTable } from "../schemas/agent.js";
 import { member } from "../schemas/auth.js";
 import type { ConversationRuntime } from "../storage-vocabulary.js";
 import { createAgent } from "./agent-store.js";
-
-const CHIEF_OF_STAFF_NAME = "Chief of Staff";
 
 const CHIEF_OF_STAFF_FACE: ManagerFace = {
   character: MANAGER_FACE_CHARACTER.GHOST,

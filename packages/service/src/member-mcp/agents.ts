@@ -987,8 +987,8 @@ export const MEMBER_UPDATE_AGENT_TOOL = memberMcpTool({
   name: MEMBER_MCP_TOOL.UPDATE_AGENT,
   description:
     "Change a coding agent or Manager the member can see, by its id, as the member's own menu, model " +
-    "chip, and composer would: rename it (empty clears the title; a Chief of Staff's name is " +
-    "fixed), move it to another model " +
+    "chip, and composer would: rename it (empty clears the title), " +
+    "move it to another model " +
     `and effort, and context window, from its next step, as ${MEMBER_MCP_TOOL.LIST_MODELS} ` +
     "lists them, pin or unpin it in the member's sidebar, or replace the list of MCP servers " +
     "switched off for it, or change a Manager's face or instructions (read its standing " +

@@ -42,7 +42,7 @@ import {
   useDropTarget,
   WorkingCount,
 } from "@repo/ui";
-import { ReplayPrivate, ReplayWords } from "@repo/ui/session-replay-marks";
+import { ReplayPrivate } from "@repo/ui/session-replay-marks";
 import type { VirtualRowPlace } from "@repo/ui/virtual-rows";
 import { type ReactNode, type RefObject, useCallback, useMemo, useRef, useState } from "react";
 import { commandAction, PANEL_COMMAND } from "../command-items.js";
@@ -216,7 +216,7 @@ export function AgentListRow({
   const press = useRef<HTMLButtonElement | null>(null);
   const item = useRef<HTMLElement | null>(null);
   const { rename } = actions;
-  const editing = rename?.editing === true;
+  const editing = rename.editing;
   const endedByKey = useRefocusAfterEdit(editing, press);
 
   const holdPress = useCallback((held: HTMLElement | null) => {
@@ -342,7 +342,7 @@ export function AgentListRow({
     />
   ) : undefined;
 
-  const note = rename?.refused === true ? RENAME_FAILED : undefined;
+  const note = rename.refused ? RENAME_FAILED : undefined;
 
   const menu = editing
     ? undefined
@@ -379,7 +379,7 @@ export function AgentListRow({
             editor ?? (
               <PrivateName isPrivate={agent.isPrivate}>
                 <OneLine words={name}>
-                  <ReplayWords masked={!isChiefOfStaff(agent)}>{name}</ReplayWords>
+                  <ReplayPrivate>{name}</ReplayPrivate>
                 </OneLine>
               </PrivateName>
             )

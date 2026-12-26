@@ -68,11 +68,10 @@ function drawPage(): void {
             value: () => undefined,
             children: h(ManagerChatIntro, {
               name: "Chief of Staff",
-              replayMasked: false,
               face: FACE,
             }),
           }),
-          h(ManagerChatIntro, { name: "Payroll Pat", replayMasked: true, face: undefined }),
+          h(ManagerChatIntro, { name: "Payroll Pat", face: undefined }),
           h(ChatBubble, {
             side: CHAT_SIDE.SENT,
             run: CHAT_RUN.ALONE,
@@ -156,7 +155,6 @@ test("a recording shows every word but those under the private mark, in code, ty
   for (const shown of [
     "Move to",
     "Changed files",
-    "Chief of Staff",
     "Edit instructions",
     FACE.emoji,
     '"tagName":"input"',
@@ -166,6 +164,7 @@ test("a recording shows every word but those under the private mark, in code, ty
 
   for (const hidden of [
     "Fix the login",
+    "Chief of Staff",
     "Payroll Pat",
     "Ship the invoice page",
     "One more thing",

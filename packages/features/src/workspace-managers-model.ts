@@ -91,6 +91,8 @@ export function managerChoicesOf<Agent extends ListedManager>(
   return [...chiefs, ...workspaceManagersOf(listed, workspaceId)];
 }
 
+export const CHIEF_OF_STAFF_NAME = "Chief of Staff";
+
 export function isChiefOfStaff(agent: {
   readonly managerRole?: AgentSummary["managerRole"] | null;
 }): boolean {

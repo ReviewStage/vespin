@@ -1173,8 +1173,6 @@ export const UPDATE_AGENT_REFUSAL = {
   UNAVAILABLE: "Not changed: the models could not be read just now. The call may be made again.",
   NOT_A_MANAGER:
     "Not changed: only a Manager wears a face or keeps instructions, and that agent is a coding agent; leave face and instructions out.",
-  CHIEF_OF_STAFF_NAME:
-    "Not changed: a Chief of Staff's name is fixed; leave title out. Its face and model may change.",
   SWITCH_BUSY:
     "Not changed: that agent is working, or its goal runs, so it cannot move to another provider's model now; try again once it is idle.",
   SWITCH_MODE:
@@ -3460,10 +3458,6 @@ export function runUpdateAgent(
 
       if (Result.isFailure(found)) return agentToolRejected(found.failure);
       const { task } = found.success;
-
-      if (title !== undefined && isChiefOfStaff(found.success.agent)) {
-        return agentToolRejected(UPDATE_AGENT_REFUSAL.CHIEF_OF_STAFF_NAME);
-      }
 
       if (
         (face !== undefined || instructions !== undefined) &&
