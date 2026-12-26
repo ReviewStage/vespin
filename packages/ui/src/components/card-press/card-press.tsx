@@ -15,6 +15,7 @@ import { type ContextMenuProps, withContextMenu } from "../menu/context-menu.js"
 import { rovingItem } from "../roving-keys/roving-keys.js";
 import { holdRun, ListSelectionContext, selectableRow } from "../selection/list-selection.js";
 import { SelectBox, type SelectBoxPlace } from "../selection/select-box.js";
+import type { HintProps } from "../tooltip/hint.js";
 
 export { SELECT_BOX_PLACE, type SelectBoxPlace } from "../selection/select-box.js";
 
@@ -67,19 +68,8 @@ export type CardPressEvent = Pick<
   "altKey" | "ctrlKey" | "metaKey" | "shiftKey" | "button"
 >;
 
-type CardPressHintProps = Pick<
-  ButtonHTMLAttributes<HTMLButtonElement>,
-  | "onPointerEnter"
-  | "onPointerLeave"
-  | "onPointerDown"
-  | "onTouchEnd"
-  | "onClick"
-  | "onFocus"
-  | "onBlur"
-  | "aria-describedby"
-  | "aria-keyshortcuts"
-  | "aria-pressed"
->;
+type CardPressHintProps = HintProps<ButtonHTMLAttributes<HTMLButtonElement>> &
+  Pick<ButtonHTMLAttributes<HTMLButtonElement>, "onClick" | "aria-pressed">;
 
 const CONTROL =
   "a, button, input, select, textarea, summary, [role='button'], [role='menuitem'], [role='checkbox']";

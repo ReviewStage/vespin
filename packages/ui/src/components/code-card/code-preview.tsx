@@ -1,6 +1,5 @@
 import type { CodeLines } from "@repo/features/tasks-view";
-import type { ReactNode } from "react";
-import { lineRuns } from "./code-card.js";
+import { drawnLine } from "./code-card.js";
 
 export const CODE_PREVIEW_LINES = 3;
 
@@ -9,12 +8,6 @@ const PREVIEW =
 
 const PREVIEW_LINE =
   "ui-code-preview-line block overflow-hidden whitespace-pre [mask-image:linear-gradient(to_left,transparent,#000_var(--ui-label-fade))]";
-
-function drawnLine(text: string, tokens: CodeLines[number] | undefined): ReactNode {
-  const spelled = tokens?.map((token) => token.text).join("") === text;
-
-  return spelled && tokens !== undefined ? lineRuns(tokens) : text;
-}
 
 export function CodePreview({
   code,

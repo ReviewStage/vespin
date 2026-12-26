@@ -279,6 +279,27 @@ function SteerPress({ steer }: { steer: Steer }): React.JSX.Element {
   );
 }
 
+const HISTORY_STEPS = [
+  {
+    label: "Back",
+    icon: <ArrowLeftIcon aria-hidden="true" />,
+    step: BROWSER_LIVE_HISTORY.BACK,
+    turns: false,
+  },
+  {
+    label: "Forward",
+    icon: <ArrowRightIcon aria-hidden="true" />,
+    step: BROWSER_LIVE_HISTORY.FORWARD,
+    turns: false,
+  },
+  {
+    label: "Reload",
+    icon: <RotateCwIcon aria-hidden="true" />,
+    step: BROWSER_LIVE_HISTORY.RELOAD,
+    turns: true,
+  },
+] as const;
+
 function CloudBrowserBar({
   address,
   onStep,
@@ -338,29 +359,13 @@ function CloudBrowserBar({
   useTabActions(
     phone
       ? [
-          [
-            {
-              label: "Back",
-              icon: <ArrowLeftIcon aria-hidden="true" />,
-              detail: onStep === undefined ? whyOff : undefined,
-              disabled: onStep === undefined,
-              onSelect: () => onStep?.(BROWSER_LIVE_HISTORY.BACK),
-            },
-            {
-              label: "Forward",
-              icon: <ArrowRightIcon aria-hidden="true" />,
-              detail: onStep === undefined ? whyOff : undefined,
-              disabled: onStep === undefined,
-              onSelect: () => onStep?.(BROWSER_LIVE_HISTORY.FORWARD),
-            },
-            {
-              label: "Reload",
-              icon: <RotateCwIcon aria-hidden="true" />,
-              detail: onStep === undefined ? whyOff : undefined,
-              disabled: onStep === undefined,
-              onSelect: () => onStep?.(BROWSER_LIVE_HISTORY.RELOAD),
-            },
-          ],
+          HISTORY_STEPS.map(({ label, icon, step }) => ({
+            label,
+            icon,
+            detail: onStep === undefined ? whyOff : undefined,
+            disabled: onStep === undefined,
+            onSelect: () => onStep?.(step),
+          })),
           address === ""
             ? []
             : [
@@ -405,34 +410,18 @@ function CloudBrowserBar({
         <>
           {phone ? null : (
             <div className={FILE_VIEW_HISTORY_CLASS}>
-              <Tooltip label={hintOf("Back")}>
-                <IconButton
-                  icon={<ArrowLeftIcon aria-hidden="true" />}
-                  label="Back"
-                  disabled={onStep === undefined}
-                  focusableWhenDisabled
-                  onClick={() => onStep?.(BROWSER_LIVE_HISTORY.BACK)}
-                />
-              </Tooltip>
-              <Tooltip label={hintOf("Forward")}>
-                <IconButton
-                  icon={<ArrowRightIcon aria-hidden="true" />}
-                  label="Forward"
-                  disabled={onStep === undefined}
-                  focusableWhenDisabled
-                  onClick={() => onStep?.(BROWSER_LIVE_HISTORY.FORWARD)}
-                />
-              </Tooltip>
-              <Tooltip label={hintOf("Reload")}>
-                <IconButton
-                  icon={<RotateCwIcon aria-hidden="true" />}
-                  label="Reload"
-                  turns
-                  disabled={onStep === undefined}
-                  focusableWhenDisabled
-                  onClick={() => onStep?.(BROWSER_LIVE_HISTORY.RELOAD)}
-                />
-              </Tooltip>
+              {HISTORY_STEPS.map(({ label, icon, step, turns }) => (
+                <Tooltip key={step} label={hintOf(label)}>
+                  <IconButton
+                    icon={icon}
+                    label={label}
+                    turns={turns}
+                    disabled={onStep === undefined}
+                    focusableWhenDisabled
+                    onClick={() => onStep?.(step)}
+                  />
+                </Tooltip>
+              ))}
             </div>
           )}
           <AddressField

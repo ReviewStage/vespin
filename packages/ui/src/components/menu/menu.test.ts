@@ -1034,6 +1034,11 @@ test.each([
     expect(chosen).toEqual(["Actual size"]);
     expect(openMenu()).not.toBeNull();
     expect(focused()).toBe("Rename");
+    expect(
+      [...row.querySelectorAll('[role="menuitem"]')].map((item) =>
+        item.matches(':disabled, [aria-disabled="true"]'),
+      ),
+    ).toEqual([false, true, false]);
   },
 );
 
@@ -1801,52 +1806,4 @@ test("an on-hover hint keeps both the resting count and the hover shortcut on th
   expect(tasks?.querySelector('.ui-menu-item-hint[data-shown="on-hover"]')).not.toBeNull();
   expect(tasks?.querySelector(".ui-menu-item-hint-rest")).toBeNull();
   expect(tasks?.querySelector(".ui-menu-item-hint-hover")?.textContent).toBe("⇧⌘B");
-});
-
-test("a row of steps draws as one group named for the row, each step named for its act and dimmed at its bound, and a step acts while the menu stays open", () => {
-  const chosen: Chosen = [];
-
-  const step = (label: string, extra: { detail?: string; disabled?: boolean } = {}) => ({
-    ...action(label, chosen, extra),
-    ...extra,
-    row: "Version",
-    stays: true,
-  });
-
-  mount(
-    createElement(Harness, {
-      groups: [
-        [
-          step("Earlier version"),
-          step("Latest version", { detail: "2/2", disabled: true }),
-          step("Later version", { disabled: true }),
-        ],
-        [action("Copy link", chosen)],
-      ],
-    }),
-  );
-  press(button("More"));
-
-  const row =
-    openMenu()?.querySelector<HTMLElement>('[role="group"][aria-label="Version"]') ??
-    expect.fail("the row is drawn");
-
-  const steps = [...row.querySelectorAll<HTMLElement>('[role="menuitem"]')];
-
-  expect(steps.map((each) => each.getAttribute("aria-label"))).toEqual([
-    "Earlier version",
-    "Latest version, 2/2",
-    "Later version",
-  ]);
-  expect(steps.map((each) => each.getAttribute("aria-disabled") === "true")).toEqual([
-    false,
-    true,
-    true,
-  ]);
-  expect(steps[1]?.textContent).toBe("2/2");
-
-  press(steps[0] ?? expect.fail("the earlier step is drawn"));
-
-  expect(chosen).toEqual(["Earlier version"]);
-  expect(openMenu()).not.toBeNull();
 });

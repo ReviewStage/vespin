@@ -1,4 +1,11 @@
 import { type RefObject, useEffect, useLayoutEffect, useRef } from "react";
+import {
+  holdSwipedTouch,
+  SWIPE_STATE,
+  type SwipeSample,
+  type SwipeState,
+  swipeSpeed,
+} from "../../swipe.js";
 
 const DRAWER_SWIPE = {
   EDGE_MARGIN: 20,
@@ -7,23 +14,10 @@ const DRAWER_SWIPE = {
   LEAN: 1.5,
   OPEN_SHARE: 0.5,
   PROJECT_MS: 160,
-  SPEED_WINDOW_MS: 80,
 } as const;
 
 const DRAG_ATTRIBUTE = "data-ui-drawer-drag";
 const PROGRESS_PROPERTY = "--ui-drawer-progress";
-
-const SWIPE_STATE = {
-  WAITING: "waiting",
-  CLAIMED: "claimed",
-} as const;
-
-type SwipeState = (typeof SWIPE_STATE)[keyof typeof SWIPE_STATE];
-
-interface Sample {
-  readonly at: number;
-  readonly progress: number;
-}
 
 interface Swipe {
   readonly pointerId: number;
@@ -32,7 +26,7 @@ interface Swipe {
   readonly from: number;
   readonly width: number;
   state: SwipeState;
-  readonly samples: Sample[];
+  readonly samples: SwipeSample[];
 }
 
 export interface DrawerSwipeOptions {
@@ -46,17 +40,6 @@ export interface DrawerSwipeOptions {
 
 function clampShare(share: number): number {
   return Math.min(1, Math.max(0, share));
-}
-
-function speed(samples: readonly Sample[]): number {
-  const last = samples.at(-1);
-
-  if (last === undefined) return 0;
-  const first = samples.find((sample) => last.at - sample.at <= DRAWER_SWIPE.SPEED_WINDOW_MS);
-
-  if (first === undefined || last.at === first.at) return 0;
-
-  return (last.progress - first.progress) / (last.at - first.at);
 }
 
 function opensOnRelease(progress: number, velocity: number): boolean {
@@ -134,7 +117,7 @@ export function useDrawerSwipe(options: DrawerSwipeOptions): void {
         from,
         width: Math.max(1, drawn.getBoundingClientRect().width),
         state: SWIPE_STATE.WAITING,
-        samples: [{ at: event.timeStamp, progress: from }],
+        samples: [{ at: event.timeStamp, value: from }],
       };
     };
 
@@ -161,19 +144,11 @@ export function useDrawerSwipe(options: DrawerSwipeOptions): void {
 
       event.stopPropagation();
       const progress = clampShare(held.from + dx / held.width);
-      held.samples.push({ at: event.timeStamp, progress });
+      held.samples.push({ at: event.timeStamp, value: progress });
       write(progress);
     };
 
-    const touchMove = (event: TouchEvent) => {
-      const held = swipe.current;
-      const touch = event.touches[0];
-
-      if (held === undefined || touch === undefined || !event.cancelable) return;
-      const sideways = Math.abs(touch.clientX - held.x) >= Math.abs(touch.clientY - held.y);
-
-      if (held.state === SWIPE_STATE.CLAIMED || sideways) event.preventDefault();
-    };
+    const touchMove = (event: TouchEvent) => holdSwipedTouch(swipe.current, event);
 
     const up = (event: PointerEvent) => {
       const held = swipe.current;
@@ -183,9 +158,11 @@ export function useDrawerSwipe(options: DrawerSwipeOptions): void {
 
       if (held.state !== SWIPE_STATE.CLAIMED) return;
       const last = clampShare(held.from + (event.clientX - held.x) / held.width);
-      held.samples.push({ at: event.timeStamp, progress: last });
+      held.samples.push({ at: event.timeStamp, value: last });
       settle(
-        event.type === "pointerup" ? opensOnRelease(last, speed(held.samples)) : held.from === 1,
+        event.type === "pointerup"
+          ? opensOnRelease(last, swipeSpeed(held.samples))
+          : held.from === 1,
       );
     };
 

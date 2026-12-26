@@ -1,5 +1,6 @@
-import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { cssCustomProperties } from "../../css.js";
+import { joinRefs } from "../../join-refs.js";
 import { motionHeld } from "../../motion-timing.js";
 import { useDisclosure } from "../../use-disclosure.js";
 import { visibleViewport } from "../../visible-viewport.js";
@@ -94,13 +95,7 @@ export function RectFloat({
   const measure = useRef<() => void>(() => undefined);
   const { mounted, leaving, ref: held } = useDisclosure(open);
 
-  const drawn = useCallback(
-    (node: HTMLDivElement | null) => {
-      layer.current = node;
-      held(node);
-    },
-    [held],
-  );
+  const drawn = useMemo(() => joinRefs(layer, held), [held]);
 
   const last = useRef(children);
 

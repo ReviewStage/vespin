@@ -56,7 +56,7 @@ import { type TasksControl, useTasksTab } from "../tasks/use-tasks-tab.js";
 import { fakeActPort, fakeActPortCalls } from "../testing/app-bridge.js";
 import { fakeAppPlatform, QUIET_PANEL } from "../testing/app-platform.js";
 import { handState } from "../testing/app-state.js";
-import { settleQueries, withQueryClient } from "../testing/copy-feedback.js";
+import { settle, withQueryClient } from "../testing/copy-feedback.js";
 import { installScrollIntoView } from "../testing/scroll-into-view.js";
 import {
   agentsControl,
@@ -168,13 +168,6 @@ function mount(tasks: TasksControl, room: ShellRoom = SHELL_ROOM.WIDE) {
   draw(tasks);
 
   return { container, draw };
-}
-
-async function settle(): Promise<void> {
-  await act(async () => {
-    for (let tick = 0; tick < 12; tick += 1) await Promise.resolve();
-  });
-  await settleQueries();
 }
 
 test("a task opened on an agent whose list is still read follows the agent's transcript at once", async () => {
@@ -480,45 +473,20 @@ test("a link to a kept Inbox item whose task the list no longer carries opens in
 });
 
 test("a Manager's thread opened from Drafts & sent is one step back, even once the page opens the thread it was asked for", async () => {
-  const manager: ListedAgent = {
-    ...AGENT,
-    id: "9d2b7b50-4e3f-4e9c-9c77-7a5d8b3f4c32",
-    taskId: null,
-    workspaceId: PERSONAL.id,
-    repository: null,
-    title: "Release manager",
-    kind: AGENT_KIND.MANAGER,
-  };
-
-  const root = "7b2d40e8";
-  const listed = { ...LISTED, taskAgents: [manager] };
-  handState({}, { tasks: listed });
-  fakeActPort(fakeActPortCalls());
-  const uninstall = fakeAppPlatform(QUIET_PANEL);
-  onTestFinished(uninstall);
-
-  const tab = mountTab(listed, IDLE_RUN, false, true);
-  await settle();
+  const { tab, manager, openRoot, back } = await mountReleaseManager();
   act(() => tab.router.history.push(`/${PERSONAL.slug}/drafts`));
   await settle();
   const opened = tab.router.addresses().length;
 
-  act(() => tab.control().onOpenThread(manager.id, root));
+  act(() => tab.control().onOpenThread(manager.id, "7b2d40e8"));
   await settle();
-  act(() =>
-    tab
-      .control()
-      .managerPages.of(manager.id)
-      .besideThread.setState(() => root),
-  );
-  await settle();
+  await openRoot();
 
   expect(tab.router.addresses().slice(opened)).toEqual([
     expect.stringMatching(new RegExp(`/agent/${manager.id}$`, "u")),
   ]);
 
-  act(() => tab.history().onBack());
-  await settle();
+  await back();
 
   expect(tab.router.history.location.pathname).toBe(`/${PERSONAL.slug}/drafts`);
 });

@@ -38,7 +38,7 @@ import {
   pressInComposer,
   typeInComposer,
 } from "../testing/composer.js";
-import { settleQueries, withQueryClient } from "../testing/copy-feedback.js";
+import { settle, withQueryClient } from "../testing/copy-feedback.js";
 import { installScrollIntoView } from "../testing/scroll-into-view.js";
 import { agentsControl, pushedTranscripts } from "../testing/tasks-control.js";
 import { ToastHost } from "../toast-host.js";
@@ -124,13 +124,6 @@ afterEach(() => {
   window.localStorage.clear();
   vi.restoreAllMocks();
 });
-
-async function settle(): Promise<void> {
-  await act(async () => {
-    for (let tick = 0; tick < 12; tick += 1) await Promise.resolve();
-  });
-  await settleQueries();
-}
 
 async function drawnTab(
   later: readonly AgentTranscriptMessage[],

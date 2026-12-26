@@ -12,6 +12,7 @@ import {
   type SlashChoice,
   sameTrigger,
 } from "./contract.js";
+import { LEAF_CHARACTER, type TriggerMatch, triggerAt } from "./mention-trigger.js";
 import { turnInto } from "./writing-format.js";
 import { inTableCell } from "./writing-keys.js";
 
@@ -19,20 +20,12 @@ const SLASH_WORD = /(^|\s)\/([^\s/]*)$/u;
 
 const WORD_REST = /^[^\s/￼]*/u;
 
-const LEAF_CHARACTER = "￼";
-
 const TABLE = { rows: 3, cols: 3, withHeaderRow: true } as const;
 
 const MENTION_MARK = "@";
 
-interface SlashWord {
-  readonly trigger: ComposerTrigger;
-  readonly from: number;
-  readonly to: number;
-}
-
 interface SlashState {
-  found: SlashWord | undefined;
+  found: TriggerMatch | undefined;
   reported: ComposerTrigger | undefined;
 }
 
@@ -61,42 +54,15 @@ const INSERTS = {
   },
 } as const satisfies Record<SlashBlock, (editor: Editor) => void>;
 
-function slashAt(view: EditorView): SlashWord | undefined {
-  const { selection, doc } = view.state;
+function slashAt(view: EditorView): TriggerMatch | undefined {
+  return triggerAt(view, LEAF_CHARACTER, (before, after, caret) => {
+    const query = inTableCell(caret) ? undefined : SLASH_WORD.exec(before)?.[2];
 
-  if (!selection.empty || !view.hasFocus()) return undefined;
-  const { $from } = selection;
+    if (query === undefined) return undefined;
+    const rest = WORD_REST.exec(after)?.[0].length ?? 0;
 
-  if ($from.parent.type.spec.code === true || inTableCell($from)) return undefined;
-  const before = $from.parent.textBetween(0, $from.parentOffset, undefined, LEAF_CHARACTER);
-  const match = SLASH_WORD.exec(before);
-
-  if (match === null) return undefined;
-  const query = match[2] ?? "";
-  const from = $from.start() + before.length - query.length - 1;
-
-  const coded = doc
-    .resolve(from + 1)
-    .marks()
-    .some((mark) => mark.type.spec.code === true);
-
-  if (coded) return undefined;
-  const box = view.coordsAtPos(from);
-
-  const after = $from.parent.textBetween(
-    $from.parentOffset,
-    $from.parent.content.size,
-    undefined,
-    LEAF_CHARACTER,
-  );
-
-  const rest = WORD_REST.exec(after)?.[0].length ?? 0;
-
-  return {
-    trigger: { start: from, query, rect: { left: box.left, top: box.top, bottom: box.bottom } },
-    from,
-    to: selection.from + rest,
-  };
+    return { start: before.length - query.length - 1, query, end: before.length + rest };
+  });
 }
 
 function ownBlockAtCaret(editor: Editor, content: readonly JSONContent[]): void {

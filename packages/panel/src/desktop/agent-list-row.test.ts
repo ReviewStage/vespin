@@ -12,12 +12,13 @@ import {
 import { LIVE_READ } from "@repo/features/live-wire";
 import { OWN_TRANSCRIPT } from "@repo/host/app-state";
 import { REPLAY_PRIVATE } from "@repo/ui/session-replay-marks";
+import { mount, mountRoot } from "@repo/ui/testing/mount";
 import { TURN_STATUS } from "@repo/wire";
-import { act, type ComponentProps, createElement } from "react";
-import { createRoot, type Root } from "react-dom/client";
+import { act, type ComponentProps, createElement, type ReactElement } from "react";
 import { afterEach, expect, test, vi } from "vitest";
 import { AgentCard, listedRowSubject } from "../tasks/agent-ref.js";
 import { type HandedDrop, useHandedDrops } from "../tasks/handed-drops.js";
+import type { AgentsControl } from "../tasks/use-agents.js";
 import { stateWith } from "../testing/app-state.js";
 import { withQueryClient, writeAppState } from "../testing/copy-feedback.js";
 import { agentsControl } from "../testing/tasks-control.js";
@@ -42,12 +43,8 @@ const REFUSED = coder("8c1a6a4f-3d2e-4d8b-8b66-6f4c7a2e3b21", "Fix the tile");
 const OPEN = coder("2b7e1d0c-9f8a-4c6b-a5d4-3e2f1a0b9c8d", "Rebase the docs");
 const DELIVERED = coder("5d4c3b2a-1f0e-4d9c-8b7a-6f5e4d3c2b1a", "Bump the pins");
 
-const roots: Root[] = [];
-
 afterEach(() => {
-  for (const root of roots.splice(0)) act(() => root.unmount());
   vi.useRealTimers();
-  document.body.innerHTML = "";
 });
 
 function sending(agent: AgentSummary, refused: boolean): SendingMessage {
@@ -66,6 +63,40 @@ function heldWith(message: SendingMessage) {
   return { [OWN_TRANSCRIPT]: { rows: { messages: [], pages: 1, sending: [message] } } };
 }
 
+function rowOf(
+  agent: AgentSummary,
+  agents: AgentsControl,
+  shown: Partial<ComponentProps<typeof AgentListRow>> = {},
+): ReactElement {
+  const at = shown.at ?? AT;
+
+  return createElement(AgentListRow, {
+    key: agent.id,
+    agent,
+    agents,
+    shown: true,
+    subject: listedRowSubject(agent, at, agents),
+    at,
+    card: undefined,
+    pullRequest: undefined,
+    chosen: undefined,
+    current: false,
+    look: AGENT_ROW_LOOK.SIDEBAR,
+    onPress: () => undefined,
+    onOpenPullRequest: () => undefined,
+    ...shown,
+  });
+}
+
+function drawSidebarRow(
+  agent: AgentSummary,
+  shown: Partial<ComponentProps<typeof AgentListRow>> = {},
+): HTMLElement {
+  writeAppState(stateWith({}, {}));
+
+  return mount(withQueryClient(rowOf(agent, agentsControl(), shown)));
+}
+
 function drawnRows(): (agent: AgentSummary) => boolean {
   writeAppState(
     stateWith(
@@ -81,28 +112,16 @@ function drawnRows(): (agent: AgentSummary) => boolean {
   );
   const agents = agentsControl();
 
-  const row = (agent: AgentSummary) =>
-    createElement(AgentListRow, {
-      key: agent.id,
-      agent,
-      agents,
-      shown: true,
-      subject: listedRowSubject(agent, AT, agents),
-      at: AT,
-      card: undefined,
-      pullRequest: undefined,
-      chosen: undefined,
-      current: agent === OPEN,
-      look: AGENT_ROW_LOOK.SIDEBAR,
-      onPress: () => undefined,
-      onOpenPullRequest: () => undefined,
-    });
-
-  const container = document.body.appendChild(document.createElement("ul"));
-  const root = createRoot(container);
-  roots.push(root);
-  act(() =>
-    root.render(withQueryClient(createElement("div", null, [REFUSED, OPEN, DELIVERED].map(row)))),
+  const container = mount(
+    withQueryClient(
+      createElement(
+        "div",
+        null,
+        [REFUSED, OPEN, DELIVERED].map((agent) =>
+          rowOf(agent, agents, { current: agent === OPEN }),
+        ),
+      ),
+    ),
   );
 
   return (agent) => {
@@ -134,32 +153,7 @@ test("the Chief of Staff's sidebar row is marked private and offers a new agent 
     repository: null,
   };
 
-  writeAppState(stateWith({}, {}));
-  const agents = agentsControl();
-  const container = document.body.appendChild(document.createElement("ul"));
-  const root = createRoot(container);
-  roots.push(root);
-
-  act(() =>
-    root.render(
-      withQueryClient(
-        createElement(AgentListRow, {
-          agent: chief,
-          agents,
-          shown: true,
-          subject: listedRowSubject(chief, AT, agents),
-          at: AT,
-          card: undefined,
-          pullRequest: undefined,
-          chosen: undefined,
-          current: false,
-          look: AGENT_ROW_LOOK.SIDEBAR,
-          onPress: () => undefined,
-          onOpenPullRequest: () => undefined,
-        }),
-      ),
-    ),
-  );
+  const container = drawSidebarRow(chief);
 
   expect(
     container.querySelector('button[aria-label="New agent in Chief of Staff"]'),
@@ -184,15 +178,9 @@ test("the card of an agent held at a usage cap says when it resets, and does not
     },
   };
 
-  const container = document.body.appendChild(document.createElement("div"));
-  const root = createRoot(container);
-  roots.push(root);
-
-  act(() =>
-    root.render(
-      withQueryClient(
-        createElement(AgentCard, { subject: listedRowSubject(held, AT, agents), models: [] }),
-      ),
+  const container = mount(
+    withQueryClient(
+      createElement(AgentCard, { subject: listedRowSubject(held, AT, agents), models: [] }),
     ),
   );
 
@@ -223,42 +211,17 @@ test.each(Object.values(AGENT_ROW_LOOK))(
 
     writeAppState(stateWith({}, {}));
     const agents = agentsControl();
-    const container = document.body.appendChild(document.createElement("ul"));
-    const root = createRoot(container);
-    roots.push(root);
-
-    const draw = (agent: AgentSummary) =>
-      act(() =>
-        root.render(
-          withQueryClient(
-            createElement(AgentListRow, {
-              agent,
-              agents,
-              shown: true,
-              subject: listedRowSubject(agent, at, agents),
-              at,
-              card: undefined,
-              pullRequest: undefined,
-              chosen: undefined,
-              current: false,
-              look,
-              onPress: () => undefined,
-              onOpenPullRequest: () => undefined,
-            }),
-          ),
-        ),
-      );
-
-    draw(held);
+    const row = (agent: AgentSummary) => withQueryClient(rowOf(agent, agents, { at, look }));
+    const { container, root } = mountRoot(row(held));
     expect(container.textContent).toContain("in 47m");
     expect(container.textContent).toContain("At usage cap. Resets ");
     expect(container.textContent).not.toContain("4h");
 
     vi.setSystemTime(AT + 50 * 60_000);
-    draw({ ...held });
+    act(() => root.render(row({ ...held })));
     expect(container.textContent).not.toContain("ago");
 
-    draw(rested);
+    act(() => root.render(row(rested)));
     expect(container.textContent).not.toContain("in 47m");
     expect(container.textContent).toContain("4h");
   },
@@ -293,47 +256,29 @@ function Chat({ agentId, took }: { agentId: string; took: string[] }): null {
 function droppedOnRow(agent: AgentSummary) {
   writeAppState(stateWith({}, {}));
   const agents = agentsControl();
-  const container = document.body.appendChild(document.createElement("ul"));
-  const root = createRoot(container);
-  roots.push(root);
   const took: string[] = [];
   let opened = false;
 
-  const draw = () =>
-    act(() =>
-      root.render(
-        withQueryClient(
-          createElement(
-            "div",
-            null,
-            createElement(AgentListRow, {
-              agent,
-              agents,
-              shown: true,
-              subject: listedRowSubject(agent, AT, agents),
-              at: AT,
-              card: undefined,
-              pullRequest: undefined,
-              chosen: undefined,
-              current: false,
-              look: AGENT_ROW_LOOK.SIDEBAR,
-              onPress: () => {
-                opened = true;
-              },
-              onOpenPullRequest: () => undefined,
-            }),
-            opened ? createElement(Chat, { agentId: agent.id, took }) : null,
-          ),
-        ),
+  const drawn = () =>
+    withQueryClient(
+      createElement(
+        "div",
+        null,
+        rowOf(agent, agents, {
+          onPress: () => {
+            opened = true;
+          },
+        }),
+        opened ? createElement(Chat, { agentId: agent.id, took }) : null,
       ),
     );
 
-  draw();
+  const { container, root } = mountRoot(drawn());
   const row = container.querySelector("li button");
   expect(row).toBeInstanceOf(HTMLButtonElement);
 
   if (row !== null) dropFile(row, new File(["png"], "mockup.png", { type: "image/png" }));
-  draw();
+  act(() => root.render(drawn()));
 
   return { opened, took };
 }
@@ -351,38 +296,6 @@ test("a continued coding agent's row takes no drop, since its tab has no box to 
   expect(droppedOnRow(continued)).toEqual({ opened: false, took: [] });
 });
 
-function drawSidebarRow(agent: AgentSummary): HTMLElement {
-  writeAppState(stateWith({}, {}));
-  const agents = agentsControl();
-  const container = document.body.appendChild(document.createElement("ul"));
-  const root = createRoot(container);
-  roots.push(root);
-
-  act(() =>
-    root.render(
-      withQueryClient(
-        createElement(AgentListRow, {
-          agent,
-          agents,
-          shown: true,
-          subject: listedRowSubject(agent, AT, agents),
-          at: AT,
-          card: undefined,
-          pullRequest: undefined,
-          waits: 2,
-          chosen: undefined,
-          current: false,
-          look: AGENT_ROW_LOOK.SIDEBAR,
-          onPress: () => undefined,
-          onOpenPullRequest: () => undefined,
-        }),
-      ),
-    ),
-  );
-
-  return container;
-}
-
 function maskedWords(container: HTMLElement): readonly (string | null)[] {
   return [...container.querySelectorAll(`.${REPLAY_PRIVATE}`)].map((each) => each.textContent);
 }
@@ -390,6 +303,7 @@ function maskedWords(container: HTMLElement): readonly (string | null)[] {
 test("a sidebar agent row shows its waiting count and time in a replay, never its name", () => {
   const row = drawSidebarRow(
     coder("6b5a4f3e-2d1c-4b0a-9f8e-7d6c5b4a3f2e", "Fix the flaky login test"),
+    { waits: 2 },
   );
 
   expect(row.querySelector("time")?.closest(`.${REPLAY_PRIVATE}`)).toBeNull();
@@ -419,35 +333,7 @@ function markedFailed(
   agent: AgentSummary,
   parent?: Pick<ComponentProps<typeof AgentListRow>, "started" | "fold">,
 ): boolean {
-  writeAppState(stateWith({}, {}));
-  const agents = agentsControl();
-  const container = document.body.appendChild(document.createElement("ul"));
-  const root = createRoot(container);
-  roots.push(root);
-
-  act(() =>
-    root.render(
-      withQueryClient(
-        createElement(AgentListRow, {
-          agent,
-          agents,
-          shown: true,
-          subject: listedRowSubject(agent, AT, agents),
-          at: AT,
-          card: undefined,
-          pullRequest: undefined,
-          chosen: undefined,
-          current: false,
-          look: AGENT_ROW_LOOK.SIDEBAR,
-          onPress: () => undefined,
-          onOpenPullRequest: () => undefined,
-          ...parent,
-        }),
-      ),
-    ),
-  );
-
-  return container.querySelector('[aria-label*="ailed"]') !== null;
+  return drawSidebarRow(agent, parent).querySelector('[aria-label*="ailed"]') !== null;
 }
 
 test("a failed agent's sidebar row is marked failed until another agent continues it, and a fork leaves the mark", () => {

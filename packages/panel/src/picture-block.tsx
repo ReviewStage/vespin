@@ -360,47 +360,35 @@ export function PictureBlock({
     );
   }
 
-  if (state.kind === PICTURE_STATE.READY && onOpen === undefined) {
-    return (
-      <span ref={ref} className={PICTURE_BLOCK_CLASS} data-state={state.kind}>
-        {counted(
-          <Card
-            as={CARD_ELEMENT.SPAN}
-            corner={CARD_CORNER.CONTROL}
-            padding={CARD_PADDING.FLUSH}
-            className={PICTURE_FRAME_FIT_CLASS[fit]}
-          >
-            <PictureImage url={state.url} alt={alt} size={size} fit={fit} />
-          </Card>,
-        )}
-        {said}
-      </span>
-    );
-  }
-
   if (state.kind === PICTURE_STATE.READY) {
-    const open = onOpen;
+    const framed = (
+      <Card
+        as={CARD_ELEMENT.SPAN}
+        corner={CARD_CORNER.CONTROL}
+        padding={CARD_PADDING.FLUSH}
+        className={PICTURE_FRAME_FIT_CLASS[fit]}
+      >
+        <PictureImage url={state.url} alt={alt} size={size} fit={fit} />
+      </Card>
+    );
 
     return (
       <span ref={ref} className={PICTURE_BLOCK_CLASS} data-state={state.kind}>
         {counted(
-          <PictureTile
-            name={alt}
-            pointerOpens={pointerOpens}
-            onOpen={(event) => {
-              event.stopPropagation();
-              open?.();
-            }}
-          >
-            <Card
-              as={CARD_ELEMENT.SPAN}
-              corner={CARD_CORNER.CONTROL}
-              padding={CARD_PADDING.FLUSH}
-              className={PICTURE_FRAME_FIT_CLASS[fit]}
+          onOpen === undefined ? (
+            framed
+          ) : (
+            <PictureTile
+              name={alt}
+              pointerOpens={pointerOpens}
+              onOpen={(event) => {
+                event.stopPropagation();
+                onOpen();
+              }}
             >
-              <PictureImage url={state.url} alt={alt} size={size} fit={fit} />
-            </Card>
-          </PictureTile>,
+              {framed}
+            </PictureTile>
+          ),
         )}
         {said}
       </span>

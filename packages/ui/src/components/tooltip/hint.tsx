@@ -10,6 +10,7 @@ import {
   cloneElement,
   createContext,
   type FocusEventHandler,
+  type HTMLAttributes,
   type MouseEventHandler,
   type PointerEventHandler,
   type ReactElement,
@@ -172,6 +173,18 @@ function hintLinger(wait: Wait): Linger {
     stop: wait.stop,
   };
 }
+
+export type HintProps<Attributes extends HTMLAttributes<HTMLElement>> = Pick<
+  Attributes,
+  | "onPointerEnter"
+  | "onPointerLeave"
+  | "onPointerDown"
+  | "onTouchEnd"
+  | "onFocus"
+  | "onBlur"
+  | "aria-describedby"
+  | "aria-keyshortcuts"
+>;
 
 interface AnchorProps {
   "aria-label"?: string | undefined;
