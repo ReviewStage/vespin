@@ -41,13 +41,14 @@ import {
 } from "../shortcut-target.js";
 import { useSteadyDoor } from "../steady-door.js";
 import { useTaskListCollections, useTaskListRow } from "../task-list-collections.js";
+import type { RunSubmenu } from "../tasks/run-actions-button.js";
 import type { HeldAction } from "../tasks/terminal-held.js";
 import type { TerminalKind } from "../tasks/terminal-session.js";
 import type { AgentsControl } from "../tasks/use-agents.js";
 import type { SidePanelControl } from "../tasks/use-side-panel.js";
 import { useOpenLocalTab, useShowShellTab } from "../tasks/use-terminal-session.js";
 import { selectCapability, useAppStateSlice } from "../use-app-state.js";
-import { type MenuAction, type MenuEntry, type MenuSubmenu, rowMenuGroups } from "./action-menu.js";
+import { type MenuAction, type MenuEntry, rowMenuGroups } from "./action-menu.js";
 import { useAgentArchive, useAgentUnarchive } from "./agent-archive.js";
 import { useAgentDelete } from "./agent-delete.js";
 import { RecentManagerFaceMenuPanel } from "./manager-face-recent.js";
@@ -80,7 +81,7 @@ export interface AgentMenuDoors {
   onOpenTerminal?: (() => void) | undefined;
   onOpenLocal?: (() => void) | undefined;
   onOpenBrowser?: (() => void) | undefined;
-  run?: MenuSubmenu | undefined;
+  run?: RunSubmenu | undefined;
   onOpenInTask?: (() => void) | undefined;
   onOpenInSlack?: (() => void) | undefined;
   archive?: MenuAction | undefined;
@@ -319,7 +320,7 @@ export function useAgentActions(
     readonly shown: boolean;
     readonly terminals: Pick<AgentTerminalDoors, "onOpenLocal">;
     readonly onOpenBrowser?: ((agentId: string) => void) | undefined;
-    readonly run?: MenuSubmenu | undefined;
+    readonly run?: RunSubmenu | undefined;
     readonly onDeleted?: (() => void) | undefined;
     readonly faceIn?: FaceIn | undefined;
   },

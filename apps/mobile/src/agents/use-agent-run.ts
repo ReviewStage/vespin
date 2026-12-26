@@ -1,18 +1,15 @@
 import { LIVE_READ } from "@repo/features/live-wire";
 import {
   RUN_ACTION_WORDS,
-  repositoryRunActions,
+  runActionGroups,
   runActionsAsked,
+  runActionsBeside,
   runningActions,
   SHELLS_LOOK_EVERY_MS,
   sandboxStopped,
 } from "@repo/features/run-actions-model";
 import type { TerminalsAnswer } from "@repo/features/terminal-wire";
-import {
-  RUN_ACTION_PLACE,
-  type RunAction,
-  runActionsIn,
-} from "@repo/features/workspace-sandbox-setup-wire";
+import { RUN_ACTION_PLACE, type RunAction } from "@repo/features/workspace-sandbox-setup-wire";
 import { ACT_KIND } from "@repo/host/acts";
 import type { AppStateSnapshot } from "@repo/host/app-state";
 import { selectAccountId } from "@repo/host/app-state-reads";
@@ -27,6 +24,7 @@ import { useHostActs } from "../host/host-provider.js";
 import { useLiveFollow } from "../host/live-follow.js";
 import { useHeld } from "../host/use-held.js";
 import { useAgentRow } from "../tasks/task-windows.js";
+import { useWorkspaceRepositories } from "../tasks/use-start.js";
 import { useWrite } from "../use-write.js";
 
 const QUERY_ROOT = {
@@ -53,13 +51,16 @@ export interface OfferedRunAction {
   readonly onPress: () => void;
 }
 
-const NO_RUN_ACTIONS: readonly OfferedRunAction[] = [];
+export interface OfferedRunGroup {
+  readonly label: string | undefined;
+  readonly actions: readonly OfferedRunAction[];
+}
 
 function selectNothing(): undefined {
   return undefined;
 }
 
-export function useAgentRun(agentId: string | undefined): readonly OfferedRunAction[] {
+export function useAgentRun(agentId: string | undefined): readonly OfferedRunGroup[] {
   const acts = useHostActs();
   const write = useWrite();
   const queries = useQueryClient();
@@ -93,14 +94,21 @@ export function useAgentRun(agentId: string | undefined): readonly OfferedRunAct
     ),
   );
 
-  const actions = asks
-    ? runActionsIn(
-        repositoryRunActions(setup?.runActions, agent?.repository),
-        RUN_ACTION_PLACE.CLOUD,
-      )
-    : [];
+  const own = asks ? (agent?.repository ?? undefined) : undefined;
+  const beside = own !== undefined && runActionsBeside(setup?.runActions, own);
+  const connected = useWorkspaceRepositories(beside ? workspaceId : undefined).listed;
 
-  const offered = actions.length > 0;
+  const groups =
+    own === undefined
+      ? []
+      : runActionGroups({
+          lists: setup?.runActions,
+          own,
+          connected,
+          place: RUN_ACTION_PLACE.CLOUD,
+        });
+
+  const offered = groups.length > 0;
   const shellsKey = [QUERY_ROOT.SHELLS, accountId, agentId];
   const pressing = useRef(new Set<string>());
 
@@ -242,5 +250,5 @@ export function useAgentRun(agentId: string | undefined): readonly OfferedRunAct
     return { action, runs, pending: pendingPresses.get(action.id), onPress };
   };
 
-  return actions.length === 0 ? NO_RUN_ACTIONS : actions.map(offer);
+  return groups.map(({ label, actions }) => ({ label, actions: actions.map(offer) }));
 }
