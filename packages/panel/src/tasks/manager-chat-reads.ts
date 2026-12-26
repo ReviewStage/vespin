@@ -1,12 +1,8 @@
 import { heldValue } from "@repo/host/held-read";
+import { threadReadOf } from "@repo/host/message-chat";
 import { POOL_INDEX } from "@repo/host/pool-rows";
 import { managerChatQuery, managerChatThreadQuery, useLiveRead } from "../live-reads.js";
-import {
-  threadReadOf,
-  useMessagesFromDevice,
-  usePoolThread,
-  useThreadRows,
-} from "./thread-rows.js";
+import { useMessagesFromDevice, usePoolThread, useThreadRows } from "./thread-rows.js";
 
 export type ChatOlderAsk = { readonly agentId: string; readonly before: number };
 
@@ -35,7 +31,7 @@ export function useManagerChatReads(agentId: string, held: boolean, thread: stri
 
   const threadPage =
     threadOnDevice && thread !== undefined
-      ? threadReadOf(pooledThread.chat, thread)
+      ? pooledThread.chat && threadReadOf(pooledThread.chat, thread)
       : heldValue(threadRead);
 
   return {

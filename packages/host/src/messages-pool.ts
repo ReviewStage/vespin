@@ -673,10 +673,12 @@ function wholeGaps(
   const joined = !ofThread && kept.some((message) => message.seq >= floor);
   const top = joined ? (lowestSeq(kept) ?? floor) : floor;
 
-  const below = lowestOf([
-    joined ? undefined : highestSeq(kept.filter((message) => message.seq < floor)),
-    lowestSeq(answered.filter((message) => message.seq < top && !keptIds.has(message.id))),
-  ]);
+  const below = ofThread
+    ? lowestSeq([...kept, ...answered])
+    : lowestOf([
+        joined ? undefined : highestSeq(kept.filter((message) => message.seq < floor)),
+        lowestSeq(answered.filter((message) => message.seq < top && !keptIds.has(message.id))),
+      ]);
 
   return below === undefined ? covered : gapAdded(covered, { below, above: top });
 }

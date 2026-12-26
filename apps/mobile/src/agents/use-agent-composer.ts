@@ -51,8 +51,8 @@ import type { AppTranscript } from "@repo/host/app-state";
 import {
   type FollowedAgent,
   selectAppSettingsView,
+  selectHeldChat,
   selectInboxReader,
-  selectManagerChat,
 } from "@repo/host/app-state-reads";
 import { AGENT_ENTER } from "@repo/settings";
 import {
@@ -342,7 +342,7 @@ export function useAgentComposer(
 
   const chat = thread !== undefined || manager;
 
-  const chatSelect = useMemo(() => selectManagerChat(agentId), [agentId]);
+  const chatSelect = useMemo(() => selectHeldChat(agentId), [agentId]);
   const { data: chatHeld } = useQuery({ ...appStateQuery, select: chatSelect });
   const chatSending = chatHeld?.rows?.sending;
   const taskId = agent?.taskId ?? undefined;

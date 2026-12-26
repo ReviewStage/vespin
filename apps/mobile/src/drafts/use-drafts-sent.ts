@@ -34,7 +34,7 @@ import {
   inboxItemsIn,
   openThreadAskIn,
   selectAccount,
-  selectManagerChat,
+  selectHeldChat,
 } from "@repo/host/app-state-reads";
 import { INBOX_WHOLE, inboxItemsOfFeed } from "@repo/host/inbox-rows";
 import { BUZZ, buzz, type DraftsSentAgentLook } from "@repo/ui-native";
@@ -510,7 +510,7 @@ export function useDraftsSentActions(
         const line =
           state === undefined
             ? undefined
-            : selectManagerChat(send.agentId)(state)?.rows?.sending?.find(
+            : selectHeldChat(send.agentId)(state)?.rows?.sending?.find(
                 (each) => each.clientKey === send.key,
               );
 

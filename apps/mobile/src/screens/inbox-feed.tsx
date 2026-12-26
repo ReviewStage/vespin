@@ -96,9 +96,9 @@ import { type ShownHolds, shownHolds } from "@repo/features/shown-replies-model"
 import { writeViaOf } from "@repo/features/write-via";
 import { ACT_KIND } from "@repo/host/acts";
 import {
+  selectHeldChat,
+  selectHeldChatThread,
   selectInboxHoldings,
-  selectManagerChat,
-  selectManagerChatThread,
 } from "@repo/host/app-state-reads";
 import { HELD_STANDING, heldValue } from "@repo/host/held-read";
 import {
@@ -142,6 +142,7 @@ import {
   useManagerChatThread,
   useManagerChatThreadRetry,
   useShownAgent,
+  useThreadPaged,
 } from "../agents/use-agent.js";
 import { appStateQuery } from "../host/app-state-query.js";
 import { useHostActs } from "../host/host-provider.js";
@@ -1072,19 +1073,24 @@ function ManagerThreadCard({
   const links = useTitleLinkNames(feedEntryStoredTitle(entry) ?? "");
   const router = useRouter();
   const onOwnTab = useOnOwnTab();
-  const hostActs = useHostActs();
   const { readerId, pictureOf, onOpenLink } = doors;
   const { agentId, rootId } = entry.thread;
   const manager = useAgentRow(agentId);
   const memberOf = useMemberFaces(manager?.workspaceId);
-  const chatSelect = useMemo(() => selectManagerChat(agentId), [agentId]);
+  const chatSelect = useMemo(() => selectHeldChat(agentId), [agentId]);
   const chat = useQuery({ ...appStateQuery, select: chatSelect }).data?.rows;
   const [earlierOpen, setEarlierOpen] = useState(() => doors.earlierOpened.has(entry.key));
   const threadHeld = useManagerChatThread(agentId, earlierOpen ? rootId : undefined);
   const retryThread = useManagerChatThreadRetry(agentId, rootId);
-  const threadSelect = useMemo(() => selectManagerChatThread(agentId, rootId), [agentId, rootId]);
+  const threadSelect = useMemo(() => selectHeldChatThread(agentId, rootId), [agentId, rootId]);
   const cachedThreadRead = useQuery({ ...appStateQuery, select: threadSelect }).data?.rows;
-  const threadRead = heldValue(threadHeld) ?? cachedThreadRead;
+
+  const { read: threadRead, ask: askOlder } = useThreadPaged(
+    agentId,
+    rootId,
+    heldValue(threadHeld) ?? cachedThreadRead,
+  );
+
   const [olderBusy, setOlderBusy] = useState(false);
   const [olderFailed, setOlderFailed] = useState(false);
 
@@ -1246,11 +1252,7 @@ function ManagerThreadCard({
     if (earlierBefore === undefined || olderBusy) return;
     setOlderBusy(true);
     setOlderFailed(false);
-    hostActs[ACT_KIND.AGENTS_MANAGER_CHAT_THREAD_OLDER]({
-      agentId,
-      root: rootId,
-      before: earlierBefore,
-    }).then(
+    askOlder(earlierBefore).then(
       (answer) => {
         setOlderBusy(false);
 
@@ -1269,9 +1271,7 @@ function ManagerThreadCard({
     retryThread,
     earlierBefore,
     olderBusy,
-    hostActs,
-    agentId,
-    rootId,
+    askOlder,
   ]);
 
   const earlier: FeedCardEarlier | undefined =
