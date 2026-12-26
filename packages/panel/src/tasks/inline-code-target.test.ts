@@ -9,7 +9,7 @@ it("reads a path under either cloud checkout root as a file, and no other path u
   expect(inlineCodeTarget("/workspace/acme/web/packages/a.ts:12", "Acme/web")).toEqual(file);
   expect(inlineCodeTarget("/data/workspace/acme/web/packages/a.ts:12", "Acme/web")).toEqual(file);
   expect(inlineCodeTarget("/workspace/acme/web/packages/a.ts:12", null)).toBeUndefined();
-  expect(inlineCodeTarget("/workspace/acme/api/packages/a.ts:12", "Acme/web")).toBeUndefined();
+  expect(inlineCodeTarget("/workspace/acme/other/packages/a.ts:12", "Acme/web")).toBeUndefined();
   expect(inlineCodeTarget("/data/workspace/other/packages/a.ts:12", "Acme/web")).toBeUndefined();
   expect(inlineCodeTarget("/data/packages/a.ts:12", "Acme/web")).toBeUndefined();
 });

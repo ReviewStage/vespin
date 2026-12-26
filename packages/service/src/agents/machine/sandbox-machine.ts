@@ -1159,7 +1159,10 @@ function lifecycleOver(
             api.readFile(running, path, bound + 1),
           ),
 
-        cwd: Effect.map(Effect.provideContext(foldersOfSession(session), context), agentCwdOf),
+        checkoutPath: Effect.map(
+          Effect.provideContext(foldersOfSession(session), context),
+          ownFolderOf,
+        ),
 
         writeFile: (file) =>
           Effect.gen(function* () {

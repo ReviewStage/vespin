@@ -35,6 +35,7 @@ const MANAGER: Agent = {
   repository: null,
   branch: null,
   startBranch: null,
+  cwd: null,
   title: MANAGER_NAME,
   archivedAt: null,
   archivedBy: null,

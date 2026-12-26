@@ -806,7 +806,7 @@ function deviceMachineOver(ctx: DeviceMachineContext): DeviceMachineService {
     onSession: (session) =>
       Effect.succeed({
         readFile: (path, bound) => readFile(ctx, session, path, bound),
-        cwd: checkoutPathOf(ctx, session),
+        checkoutPath: checkoutPathOf(ctx, session),
         writeFile: (file) => writeFile(ctx, session, file),
         diffCheckout: (range) => diffCheckout(ctx, session, range),
         renderRecordingGif: () => Effect.succeed(undefined),

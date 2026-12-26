@@ -702,6 +702,25 @@ it.effect("a runner whose first lines die is killed rather than left running", (
 );
 
 it.effect(
+  "a file an agent names by a relative path is read from its repository's folder, though the agent starts above it",
+  () =>
+    Effect.gen(function* () {
+      const { agentId, session, context } = yield* forkStanding(undefined);
+
+      yield* Database.use((db) =>
+        db
+          .update(agentTable)
+          .set({ cwd: "/workspace", repository: "Acme/Relay" })
+          .where(eq(agentTable.id, agentId)),
+      );
+
+      const machine = yield* sandboxLifecycle(context).onSession(session);
+
+      expect(yield* machine.checkoutPath).toBe("/workspace/acme/relay");
+    }).pipe(Effect.provide(getTestDB())),
+);
+
+it.effect(
   "writeFile, renderRecordingGif, and renderComparison stage through presigned GET instead of writeFiles and clean up staged blobs",
   () => {
     const blobs = memoryBlobStore();

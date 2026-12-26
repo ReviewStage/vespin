@@ -231,7 +231,7 @@ export interface SessionMachine {
     path: string,
     bound: number,
   ) => Effect.Effect<Uint8Array | undefined, SandboxError>;
-  readonly cwd: Effect.Effect<string, SandboxError | LaunchRefused>;
+  readonly checkoutPath: Effect.Effect<string, SandboxError | LaunchRefused>;
   readonly writeFile: (file: {
     readonly name: string;
     readonly contents: Uint8Array;

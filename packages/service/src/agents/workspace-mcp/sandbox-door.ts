@@ -62,7 +62,7 @@ export function agentSandboxDoors<R>(
 
     return {
       files: async () => ({
-        checkout: await ask((on) => on.cwd),
+        checkout: await ask((on) => on.checkoutPath),
         selfUpload: selfUploadDoor(await ask((on) => on.selfUpload), run),
         readFile: async ({ path }: { readonly path: string }) => {
           const bytes = await ask((on) => on.readFile(path, SANDBOX_DOOR_MAX_BYTES));
