@@ -8,7 +8,13 @@ import { getTestDB, openAgentConversation, openWorkspace } from "@repo/database/
 import { INTEGRATION_PROVIDER } from "@repo/features/integration-wire";
 import { MESSAGE_ROLE } from "@repo/wire";
 import { noNetwork } from "@repo/wire/testing";
-import { type StoredToolPart, TOOL_PART_STATE, toolPartType } from "@repo/wire/ui-messages";
+import {
+  CANONICAL_TOOL,
+  type CanonicalPartField,
+  type StoredToolPart,
+  TOOL_PART_STATE,
+  toolPartType,
+} from "@repo/wire/ui-messages";
 import { eq, sql } from "drizzle-orm";
 import { Effect, Layer, Result } from "effect";
 import { fixtureGitHubApp, openGithubUser } from "../testing/github-app-fake.js";
@@ -44,13 +50,18 @@ function remoteInput(connection: string | undefined) {
   };
 }
 
-function remotePart(tool: string, output: string, connection?: string): StoredToolPart {
+function remotePart(
+  tool: string,
+  output: string,
+  connection?: string,
+): StoredToolPart & CanonicalPartField {
   return {
     type: toolPartType(tool),
     toolCallId: randomUUID(),
     state: TOOL_PART_STATE.OUTPUT_AVAILABLE,
     input: remoteInput(connection),
     output,
+    canonical: { tool: CANONICAL_TOOL.MCP, input: {}, output, traits: { name: "get_thread" } },
   };
 }
 
@@ -126,6 +137,20 @@ const outputsOf = (conversationId: string) =>
     return line?.outputs;
   });
 
+const canonicalOutputsOf = (conversationId: string) =>
+  Effect.gen(function* () {
+    const db = yield* Database;
+
+    const [line] = yield* db
+      .select({
+        outputs: sql`jsonb_path_query_array(${messages.parts}, '$[*].canonical.output')`,
+      })
+      .from(messages)
+      .where(eq(messages.conversationId, conversationId));
+
+    return line?.outputs;
+  });
+
 const UNTOUCHED_OUTPUTS = ["Subject: second inbox", "STAG-1: fix the build"];
 
 it.layer(
@@ -151,6 +176,7 @@ it.layer(
           "Deleted when this Gmail account was disconnected.",
           ...UNTOUCHED_OUTPUTS,
         ]);
+        assert.deepEqual(yield* canonicalOutputsOf(conversationId), UNTOUCHED_OUTPUTS);
       }),
   );
 

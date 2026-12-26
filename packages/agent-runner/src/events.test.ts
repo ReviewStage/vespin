@@ -3,6 +3,7 @@ import type { SDKUserMessage } from "@anthropic-ai/claude-agent-sdk";
 import { expect, it } from "@effect/vitest";
 import { RUNNER_PROTOCOL } from "@repo/wire";
 import { fakeHttpClientLayer } from "@repo/wire/testing";
+import { CANONICAL_CALLS_KEY } from "@repo/wire/ui-messages";
 import { Effect, Fiber, Redacted } from "effect";
 import { TestClock } from "effect/testing";
 import { openEventSink } from "./events.js";
@@ -144,6 +145,27 @@ it.effect("posts a tool's answer whose words alone pass the route's bound, cut s
     assert.equal(applied.length, 1);
     assert.ok(posted0.includes("build log") && posted0.length < RUNNER_EVENTS_MAX_BYTES);
   }),
+);
+
+it.effect(
+  "posts a call's canonical shape beside it, and leaves it out where the two pass the route's bound",
+  () =>
+    Effect.gen(function* () {
+      const beside = (words: string) => {
+        const canonical = { tool: "other", input: {}, output: words, traits: { name: "Bash" } };
+
+        return {
+          ...toolAnswer("toolu_bash", words, []),
+          [CANONICAL_CALLS_KEY]: { toolu_bash: canonical },
+        };
+      };
+
+      const large = "x".repeat(RUNNER_EVENTS_MAX_BYTES / 3);
+      const { applied } = yield* posted([beside("done"), beside(large)]);
+
+      assert.deepEqual(applied[0]?.message, beside("done"));
+      assert.deepEqual(applied[1]?.message, toolAnswer("toolu_bash", large, []));
+    }),
 );
 
 it.effect("stops draining after an hour when the service never recovers", () =>

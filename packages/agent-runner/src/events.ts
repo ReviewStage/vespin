@@ -5,6 +5,7 @@ import {
   RunnerProtocolRefusalSchema,
   WireValueSchema,
 } from "@repo/wire";
+import { CANONICAL_CALLS_KEY } from "@repo/wire/ui-messages";
 import {
   Cause,
   Data,
@@ -144,6 +145,7 @@ function cutWords(text: string, room: number): string {
 
 class EventWalk {
   room = EVENT_WORDS_MAX;
+  cut = false;
 
   constructor(
     readonly shown: (text: string) => string,
@@ -162,6 +164,7 @@ class EventWalk {
 
     const cut = cutWords(shown, this.room);
     this.room = 0;
+    this.cut = true;
 
     return cut;
   }
@@ -232,6 +235,12 @@ const firstBodyWithin = Effect.fnUntraced(function* (
   return { body: bodyOf(handshake, held), count: held.length };
 });
 
+function withoutCanonicalCalls(posted: JsonObject) {
+  const { [CANONICAL_CALLS_KEY]: canonicalCalls, ...message } = posted;
+
+  return { message, canonicalCalls };
+}
+
 const eventText = Effect.fnUntraced(function* (
   event: RunnerEvent,
   secrets: readonly Redacted.Redacted[],
@@ -243,9 +252,23 @@ const eventText = Effect.fnUntraced(function* (
     ? (text: string) => redactedText(text, values)
     : (text: string) => text;
 
-  const json: Json = JSON.parse(JSON.stringify(event));
+  const { message, canonicalCalls } = withoutCanonicalCalls(
+    JSON.parse(JSON.stringify(event.message)),
+  );
 
-  return JSON.stringify(yield* boundedJson(json, new EventWalk(shown, keep)));
+  const walk = new EventWalk(shown, keep);
+  const bounded = yield* boundedJson(message, walk);
+
+  const canonical =
+    canonicalCalls === undefined ? undefined : yield* boundedJson(canonicalCalls, walk);
+
+  return JSON.stringify({
+    sequence: event.sequence,
+    message:
+      canonical === undefined || walk.cut || !isJsonObject(bounded)
+        ? bounded
+        : { ...bounded, [CANONICAL_CALLS_KEY]: canonical },
+  });
 });
 
 const decodePictureAnswer = Schema.decodeUnknownOption(Schema.Struct({ picture: WireValueSchema }));

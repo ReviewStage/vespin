@@ -68,7 +68,7 @@ import {
 } from "@repo/wire";
 import { sentLineId } from "@repo/wire/host-ids";
 import { noNetwork } from "@repo/wire/testing";
-import type { StoredUIMessage } from "@repo/wire/ui-messages";
+import { CANONICAL_CALLS_KEY, CANONICAL_TOOL, type StoredUIMessage } from "@repo/wire/ui-messages";
 import { asc, eq, sql } from "drizzle-orm";
 import { Clock, Duration, Effect, ErrorReporter, Layer, Metric, Option } from "effect";
 import { HttpRouter } from "effect/http";
@@ -558,6 +558,55 @@ it.layer(SUITE)("the runner events route", (it) => {
           ],
         );
       }),
+  );
+
+  it.effect("a call's canonical shape is stored beside its native one, running and settled", () =>
+    Effect.gen(function* () {
+      const post = yield* standing;
+      const agent = yield* agentWithBearer;
+      const input = { filePath: `agent-probe/${NONCE}.txt`, content: NONCE };
+      const write = { tool: CANONICAL_TOOL.WRITE_FILE, input, traits: { name: "Write" } };
+      const written = { ...write, output: "File created" };
+
+      const calls = new Map<number, WireValue>([
+        [2, { toolu_Write: write }],
+        [3, { toolu_Write: written }],
+        [6, { toolu_Bash: { tool: "a tool named later", input: {}, traits: { name: "Bash" } } }],
+      ]);
+
+      const events = workflowTurn(agent.lineId).map((event) => ({
+        ...event,
+        message: { ...event.message, [CANONICAL_CALLS_KEY]: calls.get(event.sequence) },
+      }));
+
+      const canonicalOf = Effect.map(
+        transcriptOf(agent.target.conversationId),
+        ({ rows }) =>
+          new Map(
+            rows
+              .flatMap((row) => row.parts)
+              .flatMap((part) =>
+                "toolCallId" in part
+                  ? [[part.toolCallId, "canonical" in part ? part.canonical : undefined] as const]
+                  : [],
+              ),
+          ),
+      );
+
+      yield* post(agent.bearer, events.slice(0, 3));
+      const running = yield* canonicalOf;
+      yield* post(agent.bearer, events.slice(3, 7));
+      const settled = yield* canonicalOf;
+
+      assert.deepEqual(running.get("toolu_Write"), write);
+      assert.deepEqual(settled.get("toolu_Write"), written);
+      assert.deepEqual(settled.get("toolu_inbox"), undefined);
+      assert.deepEqual(settled.get("toolu_Bash"), {
+        tool: CANONICAL_TOOL.OTHER,
+        input: {},
+        traits: { name: "Bash" },
+      });
+    }),
   );
 
   it.effect("one batch that starts and ends a turn reopens a done task and keeps its agent", () =>

@@ -32,7 +32,7 @@ import {
   sentToCursor,
 } from "./testing/fake-cursor.js";
 import { fakeProbe } from "./testing/fake-probe.js";
-import { type Answer, makeFakeService } from "./testing/fake-service.js";
+import { type Answer, makeFakeService, nativeEvents } from "./testing/fake-service.js";
 
 afterEach(() => {
   vi.restoreAllMocks();
@@ -305,7 +305,7 @@ it.effect.each([
       assert.equal(yield* Fiber.join(run), RUNNER_END.IDLED);
       assert.deepEqual(sentToCursor(cursor), sent);
       assert.deepEqual(
-        service.applied,
+        nativeEvents(service.applied),
         posted.map((event, index) => ({ sequence: FIRST_SEQUENCE + index, message: event })),
       );
     }),

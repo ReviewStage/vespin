@@ -67,6 +67,7 @@ import {
   RUNNER_ENV,
   type RunnerMessage,
 } from "../protocol.js";
+import { geminiCanonicalizer } from "./canonical-calls.js";
 import { handedValue, withheldExcept } from "./credentials.js";
 import {
   HARNESS_OPENING,
@@ -561,9 +562,13 @@ const launchGemini = Effect.fn("agent-runner/launchGemini")(function* (
   const events = yield* Queue.unbounded<Emitted, Cause.Done>();
   const stopped = yield* Deferred.make<string>();
 
+  const canonicalized = geminiCanonicalizer(
+    mcpServersOf(launch.config).map((server) => server.name),
+  );
+
   const emitObserved = Effect.fnUntraced(function* (message: RunnerMessage) {
     const observed = yield* Deferred.make<void>();
-    yield* Queue.offer(events, { message, observed });
+    yield* Queue.offer(events, { message: canonicalized(message), observed });
     yield* Deferred.await(observed);
   });
 

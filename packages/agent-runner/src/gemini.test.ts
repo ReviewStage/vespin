@@ -55,7 +55,7 @@ import { fakeCheckoutSnapshots, fakeSnapshotOf } from "./testing/fake-checkout-s
 import { fakeClaudeCode } from "./testing/fake-claude-code.js";
 import { fakeProbe } from "./testing/fake-probe.js";
 import { fakeSentry, SENTRY_TRACE, sentSpan } from "./testing/fake-sentry.js";
-import { makeFakeService } from "./testing/fake-service.js";
+import { makeFakeService, nativeEvents } from "./testing/fake-service.js";
 import { RUNNER_SPAN } from "./trace.js";
 
 const BEARER = "runner-bearer-for-tests";
@@ -257,7 +257,7 @@ it.effect.each([
       assert.equal(yield* Fiber.join(run), RUNNER_END.IDLED);
       assert.deepEqual(agy.spawned[0]?.received, sent);
       assert.deepEqual(
-        service.applied.map(({ sequence, message: event }) => ({
+        nativeEvents(service.applied).map(({ sequence, message: event }) => ({
           sequence,
           message: "requestId" in event ? { ...event, requestId: RECORDED.REQUEST_ID } : event,
         })),
@@ -338,7 +338,7 @@ it.effect(
       assert.equal(prompts.length, 2);
       assert.ok(prompts[0]?.includes(INSTRUCTIONS) && prompts[0].includes("Run the tests."));
       assert.ok(!prompts[1]?.includes(INSTRUCTIONS) && prompts[1]?.includes("Again."));
-      const posted = messagesOf(service.applied);
+      const posted = messagesOf(nativeEvents(service.applied));
       assert.deepEqual(posted[0], {
         type: GEMINI_EVENT.SESSION,
         sessionId: FAKE_SESSION,

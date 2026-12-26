@@ -122,6 +122,64 @@ export const CLAUDE_CODE_UNRECORDED_TOOL = {
   TOOL_SEARCH: "ToolSearch",
 } as const;
 
+export const CODEX_TOOL = {
+  COMMAND_EXECUTION: "commandExecution",
+  FILE_CHANGE: "fileChange",
+  MCP_TOOL_CALL: "mcpToolCall",
+  WEB_SEARCH: "webSearch",
+  TODO_LIST: "todoList",
+  SUBAGENT: "collabAgentToolCall",
+  IMAGE_VIEW: "imageView",
+  SLEEP: "clockSleep",
+} as const;
+
+export const CURSOR_TOOL = {
+  SHELL: "cursorShell",
+  READ: "cursorRead",
+  WRITE: "cursorWrite",
+  EDIT: "cursorEdit",
+  DELETE: "cursorDelete",
+  LS: "cursorLs",
+  GLOB: "cursorGlob",
+  GREP: "cursorGrep",
+  SEM_SEARCH: "cursorSemSearch",
+  READ_LINTS: "cursorReadLints",
+  WEB_SEARCH: "cursorWebSearch",
+  WEB_FETCH: "cursorWebFetch",
+  UPDATE_TODOS: "cursorUpdateTodos",
+  CREATE_PLAN: "cursorCreatePlan",
+  TASK: "cursorTask",
+  MCP: "cursorMcp",
+} as const;
+
+export const GEMINI_TOOL = {
+  COMMAND: "geminiCommand",
+  READ: "geminiRead",
+  EDIT: "geminiEdit",
+  DELETE: "geminiDelete",
+  MOVE: "geminiMove",
+  PLAN: "geminiPlan",
+  TOOL: "geminiTool",
+} as const;
+
+export const CURSOR_TOOL_OF: ReadonlyMap<string, string> = new Map([
+  ["shell", CURSOR_TOOL.SHELL],
+  ["read", CURSOR_TOOL.READ],
+  ["write", CURSOR_TOOL.WRITE],
+  ["edit", CURSOR_TOOL.EDIT],
+  ["delete", CURSOR_TOOL.DELETE],
+  ["ls", CURSOR_TOOL.LS],
+  ["glob", CURSOR_TOOL.GLOB],
+  ["grep", CURSOR_TOOL.GREP],
+  ["semSearch", CURSOR_TOOL.SEM_SEARCH],
+  ["readLints", CURSOR_TOOL.READ_LINTS],
+  ["webSearch", CURSOR_TOOL.WEB_SEARCH],
+  ["webFetch", CURSOR_TOOL.WEB_FETCH],
+  ["updateTodos", CURSOR_TOOL.UPDATE_TODOS],
+  ["createPlan", CURSOR_TOOL.CREATE_PLAN],
+  ["task", CURSOR_TOOL.TASK],
+]);
+
 const CLAUDE_CODE_DENIED_TOOL = {
   LIST_AGENTS: "ListAgents",
   CRON_CREATE: "CronCreate",

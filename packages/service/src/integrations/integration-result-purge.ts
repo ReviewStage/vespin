@@ -68,7 +68,7 @@ function purgedPartOf(provider: IntegrationProvider, connection: string, on: Res
     }
 
     if (connectionOfPart(part, provider) !== connection) return undefined;
-    const { resultProviderMetadata: _pictures, ...kept } = part;
+    const { resultProviderMetadata: _pictures, canonical: _canonical, ...kept } = part;
 
     return { ...kept, [field]: words };
   };

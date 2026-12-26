@@ -8,7 +8,12 @@ import {
   type UnparsedWireValue,
   type UserMessageMetadata,
 } from "@repo/wire";
-import { TOOL_PART_STATE, toolPartType } from "@repo/wire/ui-messages";
+import {
+  type CanonicalPartField,
+  type CanonicalToolCall,
+  TOOL_PART_STATE,
+  toolPartType,
+} from "@repo/wire/ui-messages";
 import type {
   ReasoningUIPart,
   StepStartUIPart,
@@ -75,13 +80,18 @@ function resultMetadataOf(settlement: ToolCallSettlement) {
   return settlement.pictures === undefined ? marked : withKeptPictures(marked, settlement.pictures);
 }
 
-export function settledToolPart(part: ToolPart, settlement: ToolCallSettlement): ToolPart {
+export function settledToolPart(
+  part: ToolPart,
+  settlement: ToolCallSettlement,
+  canonical?: CanonicalToolCall,
+): ToolPart & CanonicalPartField {
   const resultProviderMetadata = resultMetadataOf(settlement);
 
   const call = {
     type: part.type,
     toolCallId: part.toolCallId,
     ...(resultProviderMetadata === undefined ? undefined : { resultProviderMetadata }),
+    ...(canonical === undefined ? undefined : { canonical }),
   };
 
   return settlement.state === TOOL_CALL_SETTLEMENT.OUTPUT_ERROR

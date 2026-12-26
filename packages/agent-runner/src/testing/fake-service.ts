@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import type { RunnerHandshake, RunnerProtocolRefusal } from "@repo/wire";
 import { type FakeResponder, fakeHttpClientLayer } from "@repo/wire/testing";
+import { CANONICAL_CALLS_KEY } from "@repo/wire/ui-messages";
 import { Deferred, Exit } from "effect";
 import {
   RUNNER_EVENTS_MAX_BYTES,
@@ -17,6 +18,15 @@ export const ANSWER = {
 } as const;
 
 export type Answer = (typeof ANSWER)[keyof typeof ANSWER];
+
+export function nativeEvents(events: readonly RunnerEvent[]): readonly RunnerEvent[] {
+  return events.map((event) => {
+    const message = { ...event.message };
+    Reflect.deleteProperty(message, CANONICAL_CALLS_KEY);
+
+    return { ...event, message };
+  });
+}
 
 function mcpAnswer(tools: readonly unknown[], init: RequestInit): Response {
   if (init.method !== "POST") return new Response(null, { status: 405 });
