@@ -27,13 +27,11 @@ import {
   autocorrectionDisabled,
   background,
   buttonStyle,
-  disabled,
   fixedSize,
   foregroundStyle,
   frame,
   labelsHidden,
   lineLimit,
-  multilineTextAlignment,
   navigationBarTitleDisplayMode,
   navigationTitle,
   opacity,
@@ -51,7 +49,6 @@ import {
   textInputAutocapitalization,
   tint,
 } from "@expo/ui/swift-ui/modifiers";
-import { AGENT_BOUNDS } from "@repo/features/agent-wire";
 import { emojiPresentation } from "@repo/features/emoji-wire";
 import {
   MANAGER_FACE_CHARACTER,
@@ -88,8 +85,8 @@ import {
   type FaceCell,
   type FaceGroup,
   type FaceTab,
-  faceCommitPlan,
   faceGroups,
+  faceToSave,
   openingColor,
   openingFace,
   openingTab,
@@ -133,11 +130,7 @@ const OVERSCAN_ROWS = 12;
 const CLEAR = "#00000000";
 
 const WORDS = {
-  EDIT_TITLE: "Edit Manager",
   FACE_TITLE: "Manager face",
-  NAME_PLACEHOLDER: "Manager name",
-  NAME_LABEL: "Manager name",
-  CLEAR_NAME: "Clear name",
   SEARCH: "Search characters, icons, emoji",
   CLEAR_SEARCH: "Clear search",
   TABS: "Faces",
@@ -148,8 +141,6 @@ const WORDS = {
 } as const;
 
 const TEST_ID = {
-  NAME_FIELD: "manager-face-name",
-  NAME_CLEAR: "manager-face-name-clear",
   SEARCH_FIELD: "manager-face-search",
   SEARCH_CLEAR: "manager-face-search-clear",
   CANCEL: "manager-face-cancel",
@@ -168,12 +159,10 @@ type GridRow = { readonly group: string } & (
 
 export type ManagerFaceSheetProps = {
   readonly face: ManagerFace | undefined;
-  readonly name?: string | undefined;
   readonly recent: readonly ManagerFace[];
   readonly presented: boolean;
   readonly onDismiss: () => void;
   readonly onPick: (face: ManagerFace) => void;
-  readonly onRename?: ((name: string) => void) | undefined;
 };
 
 function gridColumns(ringed: number): number {
@@ -263,94 +252,7 @@ function HeroPreview({ face }: { readonly face: ManagerFace }) {
   );
 }
 
-function NameEditor({
-  initialName,
-  draftName,
-  onDraftName,
-}: {
-  readonly initialName: string;
-  readonly draftName: string;
-  readonly onDraftName: (next: string) => void;
-}) {
-  const colors = useColors();
-  const clearSide = useScaledSize(MARK_SIZE.CLEAR_FIELD);
-  const text = useNativeState(initialName);
-  const fieldRef = useTrackedField();
-  const [focused, setFocused] = useState(false);
-
-  const showClear = focused && draftName.length > 0;
-
-  const clear = () => {
-    void fieldRef.current?.clear();
-    onDraftName("");
-  };
-
-  return (
-    <HStack
-      spacing={SPACE.S2}
-      modifiers={[
-        padding({ horizontal: SPACE.S3, vertical: SPACE_OFF_GRID.S2_5 }),
-        frame({ maxWidth: Number.POSITIVE_INFINITY, minHeight: PRESS_SIZE }),
-        background(
-          colors.GROUPED,
-          SwiftModifiers.shapes.roundedRectangle({ cornerRadius: RADIUS.L }),
-        ),
-      ]}
-    >
-      <Spacer modifiers={[frame({ width: clearSide, height: clearSide })]} />
-      <TextField
-        ref={fieldRef}
-        text={text}
-        placeholder={WORDS.NAME_PLACEHOLDER}
-        maxLength={AGENT_BOUNDS.MAX_TITLE_CHARS}
-        axis="horizontal"
-        onTextChange={onDraftName}
-        onFocusChange={(holds) => {
-          setFocused(holds);
-
-          if (fieldRef.current !== null) noteFieldFocus(fieldRef.current, holds);
-        }}
-        modifiers={[
-          replayPrivate(),
-          font({ textStyle: TYPE_ROLE.PAGE_HEADING, weight: "semibold" }),
-          foregroundStyle(colors.TEXT),
-          multilineTextAlignment("center"),
-          submitLabel("done"),
-          tint(colors.ACCENT),
-          frame({ maxWidth: Number.POSITIVE_INFINITY }),
-          accessibilityLabel(WORDS.NAME_LABEL),
-          accessibilityIdentifier(TEST_ID.NAME_FIELD),
-        ]}
-      />
-      {showClear ? (
-        <SwiftUIButton
-          onPress={clear}
-          modifiers={[
-            buttonStyle("plain"),
-            accessibilityLabel(WORDS.CLEAR_NAME),
-            accessibilityIdentifier(TEST_ID.NAME_CLEAR),
-          ]}
-        >
-          <Image {...glyphImage(GLYPH.CLEAR_FIELD)} size={clearSide} color={colors.TEXT_MUTED} />
-        </SwiftUIButton>
-      ) : (
-        <Spacer modifiers={[frame({ width: clearSide, height: clearSide })]} />
-      )}
-    </HStack>
-  );
-}
-
-function HeroCard({
-  face,
-  initialName,
-  draftName,
-  onDraftName,
-}: {
-  readonly face: ManagerFace;
-  readonly initialName: string | undefined;
-  readonly draftName: string;
-  readonly onDraftName: (next: string) => void;
-}) {
+function HeroCard({ face }: { readonly face: ManagerFace }) {
   const colors = useColors();
 
   return (
@@ -367,9 +269,6 @@ function HeroCard({
       ]}
     >
       <HeroPreview face={face} />
-      {initialName === undefined ? null : (
-        <NameEditor initialName={initialName} draftName={draftName} onDraftName={onDraftName} />
-      )}
     </VStack>
   );
 }
@@ -688,7 +587,6 @@ function TabSwitcher({
 
 export type ManagerFaceDraft = {
   readonly title: string;
-  readonly canSave: boolean;
   readonly save: () => void;
   readonly dismiss: () => void;
   readonly body: ReactNode;
@@ -696,12 +594,10 @@ export type ManagerFaceDraft = {
 
 export function useManagerFaceDraft({
   face,
-  name,
   recent,
   presented,
   onDismiss,
   onPick,
-  onRename,
 }: ManagerFaceSheetProps): ManagerFaceDraft {
   const colors = useColors();
   const [query, setQuery] = useState("");
@@ -713,11 +609,6 @@ export function useManagerFaceDraft({
     face === undefined ? undefined : openingFace(face),
   );
 
-  const [baselineName, setBaselineName] = useState<string | undefined>(() =>
-    onRename !== undefined && name !== undefined ? name : undefined,
-  );
-
-  const [draftName, setDraftName] = useState(name ?? "");
   const [session, setSession] = useState(0);
   const [shown, setShown] = useState(presented);
 
@@ -730,13 +621,10 @@ export function useManagerFaceDraft({
       setColor(openingColor(face));
       setDraftFace(openingFace(face));
       setBaselineFace(face === undefined ? undefined : openingFace(face));
-      setBaselineName(onRename !== undefined && name !== undefined ? name : undefined);
-      setDraftName(name ?? "");
       setSession((count) => count + 1);
     }
   }
 
-  const editingName = baselineName !== undefined;
   const searching = query.trim() !== "";
   const emoji = useEmoji(presented && (searching || tab === FACE_TAB.EMOJI));
 
@@ -758,13 +646,6 @@ export function useManagerFaceDraft({
   const columns = gridColumns(rowSide);
   const rows = useMemo(() => gridRows(groups, columns), [groups, columns]);
   const waiting = emoji === undefined && (searching || tab === FACE_TAB.EMOJI);
-
-  const commit = faceCommitPlan({
-    initialFace: baselineFace,
-    draftFace,
-    initialName: baselineName,
-    draftName,
-  });
 
   const handleChooseColor = useCallback((nextColor: ManagerFaceColor) => {
     setColor(nextColor);
@@ -790,20 +671,18 @@ export function useManagerFaceDraft({
   };
 
   const save = () => {
-    if (!commit.canSave) return;
-
     buzz(BUZZ.SELECTION);
 
-    if (commit.faceToSave !== undefined) onPick(commit.faceToSave);
+    const picked = faceToSave(baselineFace, draftFace);
 
-    if (commit.nameToSave !== undefined && onRename !== undefined) onRename(commit.nameToSave);
+    if (picked !== undefined) onPick(picked);
 
     dismiss();
   };
 
   const iconPalette = searching ? draftFace.glyph !== undefined : tab === FACE_TAB.ICONS;
 
-  const title = editingName ? WORDS.EDIT_TITLE : WORDS.FACE_TITLE;
+  const title = WORDS.FACE_TITLE;
 
   const body = (
     <Scroll
@@ -822,13 +701,7 @@ export function useManagerFaceDraft({
           frame({ maxWidth: Number.POSITIVE_INFINITY }),
         ]}
       >
-        <HeroCard
-          key={session}
-          face={draftFace}
-          initialName={baselineName}
-          draftName={draftName}
-          onDraftName={setDraftName}
-        />
+        <HeroCard face={draftFace} />
         <ColorSwatchCard chosen={color} iconPalette={iconPalette} onChoose={handleChooseColor} />
         <VStack
           alignment="leading"
@@ -870,7 +743,7 @@ export function useManagerFaceDraft({
     </Scroll>
   );
 
-  return { title, canSave: commit.canSave, save, dismiss, body };
+  return { title, save, dismiss, body };
 }
 
 function ManagerFacePage(props: ManagerFaceSheetProps) {
@@ -901,7 +774,6 @@ function ManagerFacePage(props: ManagerFaceSheetProps) {
               modifiers={[
                 buttonStyle("glassProminent"),
                 tint(colors.ACCENT),
-                disabled(!draft.canSave),
                 accessibilityLabel(WORDS.DONE),
                 accessibilityIdentifier(TEST_ID.SAVE),
               ]}

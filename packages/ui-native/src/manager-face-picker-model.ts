@@ -1,4 +1,3 @@
-import { AGENT_BOUNDS } from "@repo/features/agent-wire";
 import type { EmojiGroup } from "@repo/features/emoji-model";
 import { findEmoji } from "@repo/features/emoji-model";
 import { emojiPresentation, emojiSchema } from "@repo/features/emoji-wire";
@@ -91,19 +90,6 @@ export type FacePickerState = {
   readonly standing: ManagerFace | undefined;
   readonly glyphs: readonly GlyphChoice[];
   readonly emoji: readonly EmojiGroup[] | undefined;
-};
-
-export type FaceCommitInput = {
-  readonly initialFace: ManagerFace | undefined;
-  readonly draftFace: ManagerFace;
-  readonly initialName: string | undefined;
-  readonly draftName: string;
-};
-
-export type FaceCommitPlan = {
-  readonly canSave: boolean;
-  readonly faceToSave: ManagerFace | undefined;
-  readonly nameToSave: string | undefined;
 };
 
 function sameLook(one: ManagerFace | undefined, other: ManagerFace): boolean {
@@ -287,27 +273,9 @@ export function withFaceColor(face: ManagerFace, color: ManagerFaceColor): Manag
   return { ...face, color };
 }
 
-export function faceCommitPlan(input: FaceCommitInput): FaceCommitPlan {
-  const trimmedDraft = input.draftName.trim();
-
-  const canSave =
-    input.initialName === undefined ||
-    (trimmedDraft !== "" && trimmedDraft.length <= AGENT_BOUNDS.MAX_TITLE_CHARS);
-
-  const baselineFace = input.initialFace === undefined ? undefined : openingFace(input.initialFace);
-
-  const faceToSave =
-    baselineFace === undefined || !sameManagerFace(baselineFace, input.draftFace)
-      ? input.draftFace
-      : undefined;
-
-  const nameToSave =
-    input.initialName !== undefined &&
-    trimmedDraft !== "" &&
-    trimmedDraft.length <= AGENT_BOUNDS.MAX_TITLE_CHARS &&
-    trimmedDraft !== input.initialName.trim()
-      ? trimmedDraft
-      : undefined;
-
-  return { canSave, faceToSave, nameToSave };
+export function faceToSave(
+  initial: ManagerFace | undefined,
+  draft: ManagerFace,
+): ManagerFace | undefined {
+  return initial !== undefined && sameManagerFace(openingFace(initial), draft) ? undefined : draft;
 }

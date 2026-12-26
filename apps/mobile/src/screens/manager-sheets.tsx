@@ -57,7 +57,7 @@ import {
 import { useQuery } from "@tanstack/react-query";
 import { Stack, useLocalSearchParams, useRouter } from "expo-router";
 import { type ReactNode, useEffect, useState } from "react";
-import { FaceSheet } from "../agents/face-ask.js";
+import { FaceSheet } from "../agents/face-sheet.js";
 import { useHandedAgent } from "../agents/handed-agent.js";
 import { useRecentFaces } from "../agents/recent-faces.js";
 import {
@@ -785,7 +785,7 @@ export function ManagerFaceScreen() {
         title={draft.title}
         act={{
           words: WORDS.DONE,
-          disabled: agent === undefined || !draft.canSave,
+          disabled: agent === undefined,
           onPress: draft.save,
         }}
       />

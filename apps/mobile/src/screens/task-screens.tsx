@@ -260,7 +260,6 @@ import {
 } from "react";
 import { useAgentPinned, useDrawnAgentPins } from "../agents/agent-pins-drawn.js";
 import { layOnAgent, useWorkspaceChief } from "../agents/chief-ask.js";
-import { CHANGE_FACE, type FaceAsk, FaceAsking, useFaceAsk } from "../agents/face-ask.js";
 import { useAgentRowActs, useHeldAgentStep } from "../agents/use-agent.js";
 import { useArchiveAsk } from "../agents/use-agent-actions.js";
 import { useMarkManagerRead, useWorkspaceManagers } from "../agents/use-managers.js";
@@ -2348,7 +2347,6 @@ function agentMenu({
   name,
   link,
   acts,
-  askFace,
   asking,
   work,
   onCopyLink,
@@ -2357,7 +2355,6 @@ function agentMenu({
   readonly name: string;
   readonly link: string | undefined;
   readonly acts: ReturnType<typeof useAgentRowActs>;
-  readonly askFace: FaceAsk | undefined;
   readonly asking: { readonly archive: () => void; readonly remove: () => void } | undefined;
   readonly work: LongPressGroup;
   readonly onCopyLink: (link: string) => void;
@@ -2408,28 +2405,12 @@ function agentMenu({
 
   const archived = agent.archivedAt !== undefined;
 
-  const face = agent.face;
-
-  const named: LongPressGroup = [
-    rename,
-    ...(face === undefined || archived || askFace === undefined
-      ? []
-      : [
-          {
-            label: CHANGE_FACE,
-            symbol: GLYPH.CHANGE_FACE,
-            tone: ROW_ACTION_TONE.NEUTRAL,
-            onPress: () => askFace(agent.id, face, isChiefOfStaff(agent) ? undefined : name),
-          },
-        ]),
-  ];
-
   if (asking === undefined)
-    return [links, named, archived ? [unarchiveAct(agent, acts)] : stop, work];
+    return [links, [rename], archived ? [unarchiveAct(agent, acts)] : stop, work];
 
   return [
     links,
-    named,
+    [rename],
     archived
       ? [unarchiveAct(agent, acts)]
       : [
@@ -2589,7 +2570,6 @@ function useAgentRowParts(
   work: LongPressGroup = NO_WORK,
 ) {
   const agentActs = useAgentRowActs();
-  const askFace = useFaceAsk();
   const asker = useRowAsker();
   const keeping = useKeeping();
   const { data: workspaces = [] } = useQuery({ ...appStateQuery, select: selectWorkspaces });
@@ -2625,7 +2605,6 @@ function useAgentRowParts(
           name,
           link,
           acts: agentActs,
-          askFace,
           asking:
             asking === undefined
               ? undefined
@@ -3962,17 +3941,15 @@ export function TasksListScreen() {
   const hold = useTreeHold();
 
   return (
-    <FaceAsking>
-      <SectionIconAsking>
-        {sizeClass === WINDOW_SIZE_CLASS.REGULAR && !appSidebar ? (
-          <TasksSplitScreen selected={selected} select={select} screen={screen} hold={hold} />
-        ) : (
-          <TasksStackList screen={screen} hold={hold} />
-        )}
-        <StatusQuestionAsk question={screen.status} />
-        <StatusQuestionAsk question={screen.deletion} />
-      </SectionIconAsking>
-    </FaceAsking>
+    <SectionIconAsking>
+      {sizeClass === WINDOW_SIZE_CLASS.REGULAR && !appSidebar ? (
+        <TasksSplitScreen selected={selected} select={select} screen={screen} hold={hold} />
+      ) : (
+        <TasksStackList screen={screen} hold={hold} />
+      )}
+      <StatusQuestionAsk question={screen.status} />
+      <StatusQuestionAsk question={screen.deletion} />
+    </SectionIconAsking>
   );
 }
 

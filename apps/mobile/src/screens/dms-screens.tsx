@@ -62,7 +62,6 @@ import {
   useRef,
   useState,
 } from "react";
-import { FaceAsking } from "../agents/face-ask.js";
 import {
   AgentListContext,
   type DmsShown,
@@ -686,7 +685,7 @@ function DmsStackScreen() {
   const standingCall = useStandingCallCard();
 
   return (
-    <FaceAsking>
+    <>
       <HomeBar show={show} onShow={setShow} />
       {standingCall === undefined ? null : (
         <Stack.Toolbar placement="bottom">
@@ -699,7 +698,7 @@ function DmsStackScreen() {
         <DmsRows show={show} />
       </Screen>
       <HomeTurnWatch />
-    </FaceAsking>
+    </>
   );
 }
 
