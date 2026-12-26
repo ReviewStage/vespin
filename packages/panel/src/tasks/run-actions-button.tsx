@@ -405,6 +405,7 @@ function runItems(offer: RunOffer): MenuAction[][] {
   const itemOf = (offered: OfferedAction, section: string | undefined): MenuAction => {
     const item: MenuAction = {
       section,
+      sectionMasked: true,
       key: offered.action.id,
       label: actionLabel(offered),
       detail: offered.action.command,
