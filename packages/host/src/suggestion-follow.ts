@@ -2,12 +2,12 @@ import { AGENT_SUGGESTION_READ, type AgentSuggestion } from "@repo/features/agen
 import { AGENT_CALL_FAILURE } from "@repo/features/agent-view";
 import { refusedFacts } from "@repo/features/failure-facts";
 import type { LiveReadAnswer } from "@repo/features/live-read";
-import { type LIVE_READ, LIVE_SIGNED_OUT } from "@repo/features/live-wire";
+import type { LIVE_READ } from "@repo/features/live-wire";
 import { Effect, Option, Schema, type Scope } from "effect";
 import { type AppAgentSuggestions, NO_AGENT_SUGGESTIONS } from "./app-state.js";
 import { NOT_STORED } from "./held-kept.js";
 import { type HeldAnswers, type HeldSlice, heldSlice } from "./live-collection.js";
-import { pushedFailure, pushLive } from "./live-push.js";
+import { accountSeal, pushLive } from "./live-push.js";
 
 const readSuggestions = Schema.decodeUnknownOption(AGENT_SUGGESTION_READ.rows.fields.suggestion);
 
@@ -32,19 +32,16 @@ function followSuggestion(
   agentId: string,
   answers: HeldAnswers<readonly AgentSuggestion[]>,
 ): Effect.Effect<void> {
-  const userId = dependencies.accountId();
-  const stands = () => dependencies.gate() && dependencies.accountId() === userId;
   let denied = false;
 
   return pushLive({
-    seal: (poll, after) =>
-      dependencies.gate() && userId !== undefined
-        ? Effect.map(dependencies.seal(agentId, poll, userId, after), (sealed) => {
-            denied = "failure" in sealed && sealed.failure === AGENT_CALL_FAILURE.NOT_FOUND;
+    seal: accountSeal(dependencies, (userId, poll, after) =>
+      Effect.map(dependencies.seal(agentId, poll, userId, after), (sealed) => {
+        denied = "failure" in sealed && sealed.failure === AGENT_CALL_FAILURE.NOT_FOUND;
 
-            return "failure" in sealed ? pushedFailure(sealed, stands()) : sealed;
-          })
-        : Effect.succeed({ ...LIVE_SIGNED_OUT, gone: true }),
+        return sealed;
+      }),
+    ),
     rows: AGENT_SUGGESTION_READ.rows,
     decode: (parts, delta) =>
       Option.map(readSuggestions(parts.suggestion), (suggestions) => ({ suggestions, delta })),
