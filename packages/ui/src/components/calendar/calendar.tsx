@@ -381,6 +381,7 @@ export function Calendar({
                       place === undefined ? undefined : CALENDAR_RANGE[place],
                     )}
                     aria-selected={place !== undefined}
+                    data-place={place}
                   >
                     <button
                       ref={day === focusDay ? focusRef : undefined}
