@@ -8,6 +8,8 @@ import {
 } from "./integration-wire.js";
 import { VERB } from "./words.js";
 
+export const CUSTOM_MCP_SECTION_HEAD = "Custom MCP servers";
+
 export const INTEGRATIONS_PAGE_WORDS = {
   READ_FAILED: "Couldn't load your integrations.",
   NONE_OFFERED: "No apps available",

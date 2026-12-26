@@ -22,6 +22,7 @@ import {
   SETTINGS_SEARCH_ANCHOR_ATTRIBUTE,
   SETTINGS_SEARCH_ROW,
 } from "@repo/settings/settings-anchors";
+import { type SettingsSearchEntry, settingsSectionEntries } from "@repo/settings/settings-sections";
 import {
   SETTINGS_PAGE_LIST,
   SETTINGS_SECTION,
@@ -78,17 +79,8 @@ import { drawnVisibly, focusSeek } from "./focus-seek.js";
 import { focusSearchField, Highlighted } from "./search-field.js";
 import { settingsPageOf } from "./settings/pages.js";
 import { settingsPageShown } from "./settings/settings-rows.js";
-import { settingsSectionEntries } from "./settings/settings-sections.js";
 
 const SETTINGS_SEARCH_INPUT_ID = "settings-search-input";
-
-export interface SettingsSearchEntry {
-  id: string;
-  label: string;
-  replayMaskedFrom?: number;
-  page: SettingsView;
-  haystack: readonly string[];
-}
 
 export type SettingsSearchInput = SettingsRowsInput & {
   workspace?: Workspace | undefined;

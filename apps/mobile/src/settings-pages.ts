@@ -8,9 +8,17 @@ import {
 import { managesWorkspace } from "@repo/features/workspace-role";
 import type { Workspace } from "@repo/features/workspace-wire";
 import { selectAccount, selectWorkspaces } from "@repo/host/app-state-reads";
+import { byDesign, type ClientGapCell, notYet } from "@repo/host/contract";
 import { HELD_STANDING } from "@repo/host/held-read";
 import { settingLabel } from "@repo/settings";
 import {
+  type FoundSectionKey,
+  SECTION,
+  settingsSectionEntries,
+} from "@repo/settings/settings-sections";
+import {
+  type DeviceSettingsRow,
+  FEEDBACK_ROW,
   foundDeviceSettingsGroups,
   SETTINGS_PAGE_TITLE,
   SETTINGS_VIEW,
@@ -34,7 +42,7 @@ import { SETTINGS_ROUTE, type SettingsRoute } from "./settings-button.js";
 
 const GIT_WORDS = TOUCH_GIT_FIELDS.flatMap((field) => settingLabel(field) ?? []);
 
-const ABOUT_WORDS = ["Version", "What's new", "Help", FEEDBACK_WORDS.TITLE, "Email us"];
+const ABOUT_WORDS = ["Version", "What's new", "Help", "Email us"];
 
 interface PhonePage {
   readonly route: SettingsRoute;
@@ -44,23 +52,27 @@ interface PhonePage {
   readonly testId?: string;
 }
 
-const PHONE_PAGE: Partial<Record<SettingsView, PhonePage>> = {
+export interface TitledPhonePage extends PhonePage {
+  readonly title: string;
+}
+
+const PHONE_PAGE = {
   [SETTINGS_VIEW.WORKSPACE]: {
     route: SETTINGS_ROUTE.WORKSPACE,
     symbol: GLYPH.PEOPLE,
-    words: ["Members", "Invitations", "Connections", "GitHub", "Slack", "Sentry"],
+    words: ["Invitations", "Slack", "Sentry", "Linear"],
     testId: "settings-workspace",
   },
   [SETTINGS_VIEW.BILLING]: {
     route: SETTINGS_ROUTE.BILLING,
     symbol: GLYPH.BILLING,
-    words: ["Spend this month", "Usage", "Payment", "Card"],
+    words: [],
     testId: "settings-billing",
   },
   [SETTINGS_VIEW.ENVIRONMENT]: {
     route: SETTINGS_ROUTE.CLOUD_ENVIRONMENT,
     symbol: GLYPH.ENVIRONMENT,
-    words: ["Sandbox", "Environment variables", "Install script"],
+    words: [],
     testId: "settings-cloud-environment",
   },
   [SETTINGS_VIEW.MEMORY]: { route: SETTINGS_ROUTE.MEMORY, symbol: GLYPH.MEMORY, words: [] },
@@ -78,19 +90,19 @@ const PHONE_PAGE: Partial<Record<SettingsView, PhonePage>> = {
   [SETTINGS_VIEW.AGENTS]: {
     route: SETTINGS_ROUTE.AGENTS,
     symbol: GLYPH.AGENT,
-    words: ["Keys", "Plans", "Default permissions", "Follow-up behavior"],
+    words: ["Plans", "Default permissions", "Follow-up behavior"],
     testId: "settings-agents",
   },
   [SETTINGS_VIEW.HOSTS]: { route: SETTINGS_ROUTE.MACHINES, symbol: GLYPH.HOST, words: [] },
   [SETTINGS_VIEW.CONNECTED_ACCOUNTS]: {
     route: SETTINGS_ROUTE.CONNECTED_ACCOUNTS,
     symbol: GLYPH.PLUG,
-    words: settingsPageFormerTitles(SETTINGS_VIEW.CONNECTED_ACCOUNTS),
+    words: [],
   },
   [SETTINGS_VIEW.MCP]: {
     route: SETTINGS_ROUTE.MCP,
     symbol: GLYPH.PRODUCT,
-    words: settingsPageFormerTitles(SETTINGS_VIEW.MCP),
+    words: [],
   },
   [SETTINGS_VIEW.SKILLS]: { route: SETTINGS_ROUTE.SKILLS, symbol: GLYPH.SKILL, words: [] },
   [SETTINGS_VIEW.THIS_MAC]: {
@@ -112,9 +124,60 @@ const PHONE_PAGE: Partial<Record<SettingsView, PhonePage>> = {
     words: [],
     testId: "settings-experimental",
   },
+  [SETTINGS_VIEW.PREFERENCES]: notYet(
+    "Theme and where pull requests open are set on the desktop and the web first; iOS follows as its own task",
+  ),
+  [SETTINGS_VIEW.USAGE]: notYet(
+    "Usage's charts are read on the desktop and the web first; iOS follows as its own task",
+  ),
+  [SETTINGS_VIEW.SHORTCUTS]: byDesign(
+    "iPadOS lists the app's keyboard shortcuts itself while ⌘ is held",
+  ),
+} as const satisfies Record<SettingsView, PhonePage | ClientGapCell>;
+
+const FEEDBACK_PAGE: TitledPhonePage = {
+  route: SETTINGS_ROUTE.FEEDBACK,
+  symbol: GLYPH.FEEDBACK,
+  words: [],
+  title: FEEDBACK_WORDS.TITLE,
+  testId: "settings-feedback",
 };
 
-const NEEDS_WORKSPACE: ReadonlySet<SettingsView> = new Set([
+const SECTION_ON_PHONE = {
+  [SECTION.MEMBERS]: true,
+  [SECTION.WORKSPACE_CONNECTIONS]: true,
+  [SECTION.USAGE_OVERVIEW]: false,
+  [SECTION.USAGE_BREAKDOWN]: false,
+  [SECTION.USAGE_ACTIVITY]: false,
+  [SECTION.BILLING_USAGE]: true,
+  [SECTION.BILLING_DAILY]: false,
+  [SECTION.BILLING_REPOSITORIES]: false,
+  [SECTION.BILLING_AGENTS]: false,
+  [SECTION.BILLING_MEMBERS]: false,
+  [SECTION.BILLING_OWN]: false,
+  [SECTION.BILLING_STATUS]: true,
+  [SECTION.ENVIRONMENT_SANDBOX]: true,
+  [SECTION.ENVIRONMENT_VARIABLES]: true,
+  [SECTION.ENVIRONMENT_INSTALL]: true,
+  [SECTION.ENVIRONMENT_REPOSITORIES]: true,
+  [SECTION.PROVIDERS]: true,
+  [SECTION.WORKSPACE_API_KEYS]: false,
+  [SECTION.ADD_HOSTS]: false,
+  [SECTION.HOSTS]: true,
+  [SECTION.CUSTOM_MCP_SERVERS]: false,
+  [SECTION.MCP_CLIENTS]: true,
+  [SECTION.CLI_SIGN_IN]: true,
+  [SECTION.SKILLS_FIRST]: true,
+  [SECTION.SKILLS_PERSONAL]: true,
+  [SECTION.EXPERIMENTS_WORKSPACE]: true,
+  [SECTION.EXPERIMENTS_ACCOUNT]: true,
+} as const satisfies Record<FoundSectionKey, boolean>;
+
+const PHONE_SECTIONS: ReadonlySet<string> = new Set(
+  Object.entries(SECTION_ON_PHONE).flatMap(([key, drawn]) => (drawn ? [key] : [])),
+);
+
+const NEEDS_WORKSPACE: ReadonlySet<DeviceSettingsRow> = new Set([
   SETTINGS_VIEW.WORKSPACE,
   SETTINGS_VIEW.AGENTS,
   SETTINGS_VIEW.CONNECTED_ACCOUNTS,
@@ -124,17 +187,16 @@ const NEEDS_WORKSPACE: ReadonlySet<SettingsView> = new Set([
   SETTINGS_VIEW.SKILLS,
 ]);
 
-const SIGNED_IN_PAGES: ReadonlySet<SettingsView> = new Set([
+const SIGNED_IN_PAGES: ReadonlySet<DeviceSettingsRow> = new Set([
   SETTINGS_VIEW.ACCOUNT,
   SETTINGS_VIEW.GIT,
 ]);
 
-export function phonePage(view: SettingsView): PhonePage | undefined {
-  return PHONE_PAGE[view];
-}
+export function phonePage(row: DeviceSettingsRow): TitledPhonePage | undefined {
+  if (row === FEEDBACK_ROW) return FEEDBACK_PAGE;
+  const page: PhonePage | ClientGapCell = PHONE_PAGE[row];
 
-export function phonePageTitle(view: SettingsView, page: PhonePage): string {
-  return page.title ?? SETTINGS_PAGE_TITLE[view];
+  return "route" in page ? { ...page, title: page.title ?? SETTINGS_PAGE_TITLE[row] } : undefined;
 }
 
 const NO_WORKSPACES: readonly Workspace[] = [];
@@ -179,19 +241,36 @@ export function useFoundSettingsPages(tokens: readonly string[], active: boolean
     (!fixture && standing === undefined) ||
     billingReading;
 
-  const stands = (view: SettingsView) =>
-    PHONE_PAGE[view] !== undefined &&
-    (chosen !== undefined || !NEEDS_WORKSPACE.has(view)) &&
-    (view !== SETTINGS_VIEW.BILLING || billing) &&
-    (view !== SETTINGS_VIEW.THIS_MAC || notificationsShown) &&
-    (!SIGNED_IN_PAGES.has(view) || signedIn !== undefined);
+  const stands = (row: DeviceSettingsRow) =>
+    phonePage(row) !== undefined &&
+    (chosen !== undefined || !NEEDS_WORKSPACE.has(row)) &&
+    (row !== SETTINGS_VIEW.BILLING || billing) &&
+    (row !== SETTINGS_VIEW.THIS_MAC || notificationsShown) &&
+    (!SIGNED_IN_PAGES.has(row) || signedIn !== undefined);
+
+  const sections = settingsSectionEntries({
+    accountDrawn: signedIn !== undefined,
+    workspace: chosen,
+    billing,
+  }).filter((entry) => PHONE_SECTIONS.has(entry.id));
 
   const groups = foundDeviceSettingsGroups({
     stands,
-    words: (view) => {
-      const page = PHONE_PAGE[view];
+    words: (row) => {
+      const page = phonePage(row);
 
-      return page === undefined ? [] : [phonePageTitle(view, page), ...page.words];
+      if (page === undefined) return [];
+
+      if (row === FEEDBACK_ROW) return [page.title];
+
+      return [
+        page.title,
+        ...settingsPageFormerTitles(row),
+        ...page.words,
+        ...sections.flatMap((entry) =>
+          entry.page === row ? [entry.label, ...entry.haystack] : [],
+        ),
+      ];
     },
     tokens,
     workspaceName: chosen?.name,
