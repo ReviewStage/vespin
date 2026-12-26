@@ -41,8 +41,8 @@ import { useThisMac } from "../machine-name.js";
 import { useMemberDirectory } from "../member-directory.js";
 import { SetupCard } from "../setup-card.js";
 import { selectAccount, useAppStateSlice } from "../use-app-state.js";
+import { OnMachine } from "./on-machine.js";
 import { TranscriptAgent } from "./transcript-agent.js";
-import { OnMachine } from "./transcript-blocks.js";
 import { useKnownNames } from "./use-known-names.js";
 import { MachineGlyph } from "./workspace-machines.js";
 

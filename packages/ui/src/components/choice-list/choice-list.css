@@ -23,6 +23,10 @@
     box-shadow: inset 0 0 0 1px var(--ui-color-border-selected);
   }
 
+  .ui-choice-list[data-look="marked"] > .ui-choice[aria-checked="true"] {
+    box-shadow: none;
+  }
+
   .ui-choice[data-picked="false"] {
     background: none;
     box-shadow: inset 0 0 0 1px var(--ui-color-border);
