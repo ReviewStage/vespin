@@ -26,6 +26,7 @@ import {
 } from "../testing/github-app-fake.js";
 import { hostedFetchAsClient } from "../testing/hosted-client.js";
 import { noHostedEnvironment } from "../testing/hosted-environment.js";
+import type { Answer } from "../testing/hosted-route.js";
 import { pullRequestChaptersProcedures } from "./pull-request-chapters-procedures.js";
 
 const ORIGIN = "https://app.test";
@@ -55,11 +56,6 @@ const ENVIRONMENT: HostedEnvironmentValues = {
   ...noHostedEnvironment,
   providerKeyEncryptionKeys: AGENT_KEY_RING,
 };
-
-interface Answer {
-  readonly status: number;
-  readonly body: WireBoundaryInput;
-}
 
 const standing = (options: { readonly keys?: readonly ProviderKeyProvider[] } = {}) =>
   Effect.gen(function* () {

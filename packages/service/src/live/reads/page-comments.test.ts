@@ -1,6 +1,5 @@
 import { randomUUID } from "node:crypto";
 import { expect, it } from "@effect/vitest";
-import type { LiveStatement } from "@repo/database/core/live-statement";
 import { Database } from "@repo/database/core/query";
 import { memberDb } from "@repo/database/core/scoped-db";
 import type { DescriptionCommentWriterRef } from "@repo/database/models/comment-thread-rows";
@@ -37,8 +36,8 @@ import {
 } from "@repo/features/page-wire";
 import { eq } from "drizzle-orm";
 import { Effect, Option, Schema } from "effect";
-import { SqlClient } from "effect/sql";
 import type { SyncMoved } from "../../sync/live-query.js";
+import { runLive } from "../../testing/live-statement.js";
 import { pageCommentsRead } from "./page-comments.js";
 
 const member = (userId: string): DescriptionCommentWriterRef => ({
@@ -72,9 +71,6 @@ const startedOn = (userId: string, pageId: string, words: string) =>
       return outcome.answer.thread.id;
     },
   );
-
-const runLive = (statement: LiveStatement) =>
-  Effect.flatMap(SqlClient.SqlClient, (sql) => sql.unsafe(statement.sql, [...statement.params]));
 
 const liveThreadsOf = (userId: string, id: string) =>
   Effect.gen(function* () {

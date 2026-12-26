@@ -1,15 +1,14 @@
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { it } from "@effect/vitest";
-import { Database } from "@repo/database/core/query";
 import { memberDb } from "@repo/database/core/scoped-db";
 import type { DescriptionWriter } from "@repo/database/models/description-revisions";
 import { listTasks, readTask, saveDescriptionText } from "@repo/database/models/task-store";
-import { user } from "@repo/database/schemas/auth";
 import {
   deleteTask,
   getTestDB,
   joinWorkspace,
+  openAccount,
   startTask,
   type TestTask,
   updateTask,
@@ -64,14 +63,6 @@ const EMPTY_STATE_NOTES: readonly DescriptionNote[] = [
   added("Goal", 'The empty list reads "No plans yet. Start one with New plan."'),
 ];
 
-const openUser = Effect.gen(function* () {
-  const db = yield* Database;
-  const userId = `user-${randomUUID()}`;
-  yield* db.insert(user).values({ id: userId, name: "Test User", email: `${userId}@app.test` });
-
-  return userId;
-});
-
 const DEVELOPER: DescriptionWriter = { actor: DESCRIPTION_ACTOR.DEVELOPER };
 
 function bound(userId: string, taskId: string): DescriptionBinding {
@@ -101,8 +92,8 @@ it.layer(getTestDB())("named plans and the notes that write them", (it) => {
     "the list holds only the account's plans, newest started first, and reading or saving one moves none",
     () =>
       Effect.gen(function* () {
-        const userId = yield* openUser;
-        const other = yield* openUser;
+        const userId = yield* openAccount;
+        const other = yield* openAccount;
         const relay = yield* startTask(userId, RELAY_TASK);
         yield* TestClock.adjust("1 minute");
         const ledger = yield* startTask(userId, LEDGER_TASK);
@@ -124,9 +115,9 @@ it.layer(getTestDB())("named plans and the notes that write them", (it) => {
     "a member lists, opens, renames, saves notes and text on, and deletes a teammate's plan",
     () =>
       Effect.gen(function* () {
-        const starter = yield* openUser;
-        const teammate = yield* openUser;
-        const stranger = yield* openUser;
+        const starter = yield* openAccount;
+        const teammate = yield* openAccount;
+        const stranger = yield* openAccount;
         const started = yield* startTask(starter, RELAY_TASK);
         yield* joinWorkspace(started.workspaceId, teammate);
 
@@ -168,8 +159,8 @@ it.layer(getTestDB())("named plans and the notes that write them", (it) => {
 
   it.effect("a second account cannot read, write, or delete another's plan", () =>
     Effect.gen(function* () {
-      const owner = yield* openUser;
-      const intruder = yield* openUser;
+      const owner = yield* openAccount;
+      const intruder = yield* openAccount;
       const { id: taskId } = yield* startTask(owner, RELAY_TASK);
       yield* saveNotes(bound(owner, taskId), INVITATIONS_NOTES, DEVELOPER);
       const saved = yield* resumedDocument(owner, taskId);
@@ -189,8 +180,8 @@ it.layer(getTestDB())("named plans and the notes that write them", (it) => {
 
   it.effect("a second account cannot rename another's plan", () =>
     Effect.gen(function* () {
-      const owner = yield* openUser;
-      const intruder = yield* openUser;
+      const owner = yield* openAccount;
+      const intruder = yield* openAccount;
       const { id: taskId } = yield* startTask(owner, RELAY_TASK);
       const before = yield* readTask(yield* memberDb(owner), taskId);
 
@@ -205,8 +196,8 @@ it.layer(getTestDB())("named plans and the notes that write them", (it) => {
 
   it.effect("a second account cannot pin or settle another's plan", () =>
     Effect.gen(function* () {
-      const owner = yield* openUser;
-      const intruder = yield* openUser;
+      const owner = yield* openAccount;
+      const intruder = yield* openAccount;
       const { id: taskId } = yield* startTask(owner, RELAY_TASK);
       const before = yield* readTask(yield* memberDb(owner), taskId);
 
@@ -225,8 +216,8 @@ it.layer(getTestDB())("named plans and the notes that write them", (it) => {
 
   it.effect("a second account's follower reads and writes on another's plan are not found", () =>
     Effect.gen(function* () {
-      const owner = yield* openUser;
-      const intruder = yield* openUser;
+      const owner = yield* openAccount;
+      const intruder = yield* openAccount;
       const { id: taskId } = yield* startTask(owner, RELAY_TASK);
       const db = yield* memberDb(intruder);
 

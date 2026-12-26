@@ -4,11 +4,12 @@ import { Database } from "@repo/database/core/query";
 import { linkSlackInstallation } from "@repo/database/models/slack-installation-store";
 import { getTestDB, openAccount, openWorkspace } from "@repo/database/testing";
 import type { WireBoundaryInput } from "@repo/wire";
-import { Clock, Effect, Layer, Logger, Option, Redacted } from "effect";
+import { Clock, Effect, Layer, Logger, Redacted } from "effect";
 import { SqlClient } from "effect/sql";
 import { HostedEnvironment, type HostedEnvironmentValues } from "../environment.js";
 import { HOSTED_HTTP_STATUS } from "../http/http.js";
 import { sentryLogger } from "../observability/sentry.js";
+import { sessionOfBearer } from "../testing/bearer-session.js";
 import { noHostedEnvironment } from "../testing/hosted-environment.js";
 import { hostedAnswer } from "../testing/hosted-route.js";
 import { recordingSentry } from "../testing/sentry-transport.js";
@@ -25,12 +26,7 @@ const ENVIRONMENT: HostedEnvironmentValues = {
 };
 
 const procedures = slackConfigTokenProcedures({
-  resolveUserId: (incoming) =>
-    Effect.succeed(
-      Option.fromNullishOr(
-        incoming.headers.get("authorization")?.replace(/^Bearer /u, "") || undefined,
-      ),
-    ),
+  resolveUserId: sessionOfBearer,
 });
 
 function tokenRequest(userId: string, method: string, path: string, body?: WireBoundaryInput) {

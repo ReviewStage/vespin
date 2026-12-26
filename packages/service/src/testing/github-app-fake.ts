@@ -4,8 +4,9 @@ import { memberDb } from "@repo/database/core/scoped-db";
 import { noteGitHubRepositories } from "@repo/database/models/github-repositories";
 import { saveGitHubToken } from "@repo/database/models/github-token-store";
 import { parseKeyRing, sealGitHubToken } from "@repo/database/models/provider-key-seal";
-import { account, user } from "@repo/database/schemas/auth";
+import { account } from "@repo/database/schemas/auth";
 import { workspaceRepository } from "@repo/database/schemas/workspace-repository";
+import { openAccount } from "@repo/database/testing";
 import { GITHUB_REPOSITORY_SELECTION } from "@repo/features/github-repositories-wire";
 import { SOCIAL_PROVIDER } from "@repo/features/sign-in-provider";
 import { type GitHubHold, GitHubHoldStore, type GitHubRateScope } from "@repo/github";
@@ -609,9 +610,7 @@ export const standingGithubRow = (now: number): GitHubAccountRow => ({
 
 export const openGithubUser = (standing?: GitHubAccountRow) =>
   Effect.gen(function* () {
-    const db = yield* Database;
-    const userId = `user-${randomUUID()}`;
-    yield* db.insert(user).values({ id: userId, name: "Test User", email: `${userId}@app.test` });
+    const userId = yield* openAccount;
     yield* signInWithGitHub(userId, standing);
 
     return userId;

@@ -1,13 +1,11 @@
 import assert from "node:assert/strict";
-import { randomUUID } from "node:crypto";
 import { it } from "@effect/vitest";
-import { Database } from "@repo/database/core/query";
 import { memberDb } from "@repo/database/core/scoped-db";
 import { recordScriptRun } from "@repo/database/models/workspace-sandbox-script-run-store";
-import { user } from "@repo/database/schemas/auth";
 import {
   getTestDB,
   joinWorkspace,
+  openAccount,
   openManagerAgent,
   openWorkspace,
   WORKSPACE_ROLE,
@@ -39,16 +37,9 @@ function actionsOf(setup: WorkspaceSandboxSetupAnswer) {
   }));
 }
 
-const signedUp = Effect.gen(function* () {
-  const id = `user-${randomUUID()}`;
-  yield* Database.use((db) => db.insert(user).values({ id, name: id, email: `${id}@app.test` }));
-
-  return id;
-});
-
 const openWithActions = (labels: readonly string[]) =>
   Effect.gen(function* () {
-    const owner = yield* signedUp;
+    const owner = yield* openAccount;
     const workspaceId = yield* openWorkspace(owner);
 
     const saved = yield* saveRunActions(
@@ -79,7 +70,7 @@ it.layer(getTestDB())("an edit of one run action", (it) => {
           Array.from({ length: 20 }, (_, index) => `Action ${index}`),
         );
 
-        const member = yield* signedUp;
+        const member = yield* openAccount;
         yield* joinWorkspace(workspaceId, member, WORKSPACE_ROLE.MEMBER);
         const elsewhere = yield* openWithActions(["Theirs"]);
         const change = { workspaceId, repository: RELAY, actionId: idAt(0), label: "Renamed" };
@@ -136,7 +127,7 @@ it.layer(getTestDB())("an edit of one run action", (it) => {
 
   it.effect("reads the setup when a script's last run came from an agent on no task", () =>
     Effect.gen(function* () {
-      const owner = yield* signedUp;
+      const owner = yield* openAccount;
       const workspaceId = yield* openWorkspace(owner);
       yield* saveInstallScript(yield* memberDb(owner), workspaceId, "apt-get update");
       const manager = yield* openManagerAgent(owner, workspaceId);

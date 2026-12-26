@@ -165,10 +165,7 @@ const standing = (bearers: ReadonlyMap<string, string>, sandbox: Layer.Layer<Age
     const handle = hostedFetchAsClient({
       agentPorts: agentPortsProcedures({ resolveUserId, sandbox }),
       agents: agentsProcedures({
-        resolveUserId: (incoming: Request) =>
-          Effect.succeed(
-            Option.fromNullishOr(bearers.get(incoming.headers.get("authorization") ?? "")),
-          ),
+        resolveUserId,
         sandbox,
         sessionSandboxes: Layer.succeed(SessionSandboxes, {
           deleteFor: () => Effect.die("the terminals routes delete no sandbox"),

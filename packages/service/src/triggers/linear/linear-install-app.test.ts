@@ -1,8 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { expect, it } from "@effect/vitest";
 import { Database } from "@repo/database/core/query";
-import { user } from "@repo/database/schemas/auth";
-import { getTestDB, joinWorkspace, openWorkspace, WORKSPACE_ROLE } from "@repo/database/testing";
+import { getTestDB } from "@repo/database/testing";
 import { HOSTED_API_ERROR, HOSTED_SERVICE_PATH } from "@repo/features";
 import {
   INTEGRATION_LANDING_STATUS,
@@ -11,16 +10,15 @@ import {
   integrationLandingPath,
 } from "@repo/features/integration-wire";
 import { workspaceLinearAnswerSchema } from "@repo/features/linear-install-wire";
-import type { WireBoundaryInput } from "@repo/wire";
 import { fakeHttpClientLayer } from "@repo/wire/testing";
-import { Clock, type Context, Effect, Fiber, Layer, Option, Redacted, Schema } from "effect";
+import { Clock, Effect, Fiber, Layer, Redacted, Schema } from "effect";
 import { HttpRouter } from "effect/http";
 import { SqlClient } from "effect/sql";
 import { TestClock } from "effect/testing";
 import { HOSTED_HTTP_STATUS } from "../../http/http.js";
-import type { WebServices } from "../../runtime.js";
 import { sessionOfBearer, signedInHeaders } from "../../testing/bearer-session.js";
 import { hostedFetchAsClient } from "../../testing/hosted-client.js";
+import { installTeam, signedInSender } from "../../testing/install-harness.js";
 import { LinearApp, type LinearAppSettings, linearAppService } from "./linear-app-config.js";
 import { linearInstallApp } from "./linear-install-app.js";
 import { linearInstallProcedures } from "./linear-install-procedures.js";
@@ -36,14 +34,6 @@ const SETTINGS: LinearAppSettings = {
 };
 
 const GRANTED_CODE = "granted-code";
-
-const openAccount = Effect.gen(function* () {
-  const db = yield* Database;
-  const userId = `user-${randomUUID()}`;
-  yield* db.insert(user).values({ id: userId, name: "Test User", email: `${userId}@app.test` });
-
-  return userId;
-});
 
 function linearApi(organization: LinearOrganization) {
   const heard: string[] = [];
@@ -112,37 +102,11 @@ const standing = (allowedWorkspaces?: ReadonlySet<string>) =>
 
     const procedures = hostedFetchAsClient({
       workspaceLinear: linearInstallProcedures({
-        resolveUserId: (incoming) =>
-          Effect.succeed(
-            Option.fromNullishOr(incoming.headers.get("authorization")?.replace("Bearer ", "")),
-          ),
+        resolveUserId: sessionOfBearer,
       }),
     });
 
-    // SAFETY: the procedures yield the database, the Linear app and the HTTP client alone, which is all a test provides of the web runtime's services.
-    const webServices = context as Context.Context<WebServices>;
-
-    const send = (path: string, userId: string, body?: WireBoundaryInput) =>
-      Effect.gen(function* () {
-        const response = yield* Effect.promise(() =>
-          procedures(
-            new Request(new URL(path, ORIGIN), {
-              method: body === undefined ? "GET" : "POST",
-              headers: {
-                authorization: `Bearer ${userId}`,
-                ...(body === undefined ? undefined : { "content-type": "application/json" }),
-              },
-              ...(body === undefined ? undefined : { body: JSON.stringify(body) }),
-            }),
-            webServices,
-          ),
-        );
-
-        // SAFETY: the router answers JSON; the test compares it as the wire value it is.
-        const answer = (yield* Effect.promise(() => response.json())) as WireBoundaryInput;
-
-        return { status: response.status, body: answer };
-      });
+    const send = signedInSender(procedures, context);
 
     const install = (userId: string, workspaceId: string) =>
       Effect.map(
@@ -186,18 +150,6 @@ const standing = (allowedWorkspaces?: ReadonlySet<string>) =>
     };
   });
 
-const team = Effect.gen(function* () {
-  const owner = yield* openAccount;
-  const admin = yield* openAccount;
-  const member = yield* openAccount;
-  const stranger = yield* openAccount;
-  const workspaceId = yield* openWorkspace(owner);
-  yield* joinWorkspace(workspaceId, admin, WORKSPACE_ROLE.ADMIN);
-  yield* joinWorkspace(workspaceId, member, WORKSPACE_ROLE.MEMBER);
-
-  return { owner, admin, member, stranger, workspaceId };
-});
-
 const landed = (status: IntegrationLandingStatus) =>
   integrationLandingPath(INTEGRATION_PROVIDER.LINEAR, status);
 
@@ -207,7 +159,7 @@ it.layer(getTestDB())("a workspace's Linear app", (it) => {
     () =>
       Effect.gen(function* () {
         const group = yield* standing();
-        const { admin, member, workspaceId } = yield* team;
+        const { admin, member, workspaceId } = yield* installTeam;
 
         const begun = yield* group.install(admin, workspaceId);
         const authorize = begun.authorize;
@@ -236,8 +188,8 @@ it.layer(getTestDB())("a workspace's Linear app", (it) => {
     "a member may not install, a stranger finds no workspace, and a workspace off the allowed list reads as not configured",
     () =>
       Effect.gen(function* () {
-        const { member, stranger, workspaceId } = yield* team;
-        const other = yield* team;
+        const { member, stranger, workspaceId } = yield* installTeam;
+        const other = yield* installTeam;
         const group = yield* standing(new Set([workspaceId]));
 
         const refused = yield* group.install(member, workspaceId);
@@ -260,7 +212,7 @@ it.layer(getTestDB())("a workspace's Linear app", (it) => {
     () =>
       Effect.gen(function* () {
         const group = yield* standing();
-        const { admin, member, workspaceId } = yield* team;
+        const { admin, member, workspaceId } = yield* installTeam;
 
         const declined = yield* group.install(admin, workspaceId);
         const otherBrowser = yield* group.install(admin, workspaceId);
@@ -293,7 +245,7 @@ it.layer(getTestDB())("a workspace's Linear app", (it) => {
   it.effect("an admin disconnects the organization, and a member may not", () =>
     Effect.gen(function* () {
       const group = yield* standing();
-      const { admin, member, workspaceId } = yield* team;
+      const { admin, member, workspaceId } = yield* installTeam;
       const begun = yield* group.install(admin, workspaceId);
 
       yield* group.returned(
@@ -319,7 +271,7 @@ it.layer(getTestDB())("a workspace's Linear app", (it) => {
     () =>
       Effect.gen(function* () {
         const group = yield* standing();
-        const { admin, workspaceId } = yield* team;
+        const { admin, workspaceId } = yield* installTeam;
         const begun = yield* group.install(admin, workspaceId);
         group.linear.stalled.now = true;
 

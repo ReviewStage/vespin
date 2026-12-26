@@ -1,28 +1,24 @@
 import assert from "node:assert/strict";
-import { randomUUID } from "node:crypto";
 import { it } from "@effect/vitest";
-import { Database } from "@repo/database/core/query";
 import { memberDb } from "@repo/database/core/scoped-db";
-import { user } from "@repo/database/schemas/auth";
-import { getTestDB, joinWorkspace, openWorkspace, WORKSPACE_ROLE } from "@repo/database/testing";
+import {
+  getTestDB,
+  joinWorkspace,
+  openAccount,
+  openWorkspace,
+  WORKSPACE_ROLE,
+} from "@repo/database/testing";
 import { SandboxRegistry } from "@repo/sandbox";
 import { memorySandbox } from "@repo/sandbox/testing";
 import { Effect } from "effect";
 import { HOSTED_REFUSAL } from "../http/http-effect.js";
 import { chooseSandboxSize, readSandboxSize } from "./workspace-sandbox-size.js";
 
-const signedUp = Effect.gen(function* () {
-  const id = `user-${randomUUID()}`;
-  yield* Database.use((db) => db.insert(user).values({ id, name: id, email: `${id}@app.test` }));
-
-  return id;
-});
-
 it.layer(getTestDB())("a workspace's sandbox size", (it) => {
   it.effect("is chosen by an owner or admin, and refused to a member who is neither", () =>
     Effect.gen(function* () {
-      const owner = yield* signedUp;
-      const member = yield* signedUp;
+      const owner = yield* openAccount;
+      const member = yield* openAccount;
       const workspaceId = yield* openWorkspace(owner);
       yield* joinWorkspace(workspaceId, member, WORKSPACE_ROLE.MEMBER);
 
@@ -43,7 +39,7 @@ it.layer(getTestDB())("a workspace's sandbox size", (it) => {
 
   it.effect("is refused on a provider that places every sandbox at its plan's size", () =>
     Effect.gen(function* () {
-      const owner = yield* signedUp;
+      const owner = yield* openAccount;
       const workspaceId = yield* openWorkspace(owner);
 
       assert.deepEqual(

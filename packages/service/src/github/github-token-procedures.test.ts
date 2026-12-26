@@ -2,9 +2,9 @@ import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { it } from "@effect/vitest";
 import { Database } from "@repo/database/core/query";
-import { account, user } from "@repo/database/schemas/auth";
+import { account } from "@repo/database/schemas/auth";
 import { githubPersonalToken } from "@repo/database/schemas/github-personal-token";
-import { getTestDB } from "@repo/database/testing";
+import { getTestDB, openAccount } from "@repo/database/testing";
 import {
   GITHUB_TOKEN_STATUS,
   type GitHubTokenAnswer,
@@ -15,12 +15,13 @@ import { unparsedWire, type WireBoundaryInput } from "@repo/wire";
 import { readEither } from "@repo/wire/effect";
 import { HTTP_STATUS, jsonResponse, recordingHttpClient } from "@repo/wire/testing";
 import { eq } from "drizzle-orm";
-import { Cause, Clock, Effect, Layer, Logger, Option, Redacted, Result } from "effect";
+import { Cause, Clock, Effect, Layer, Logger, Redacted, Result } from "effect";
 import { SqlClient } from "effect/sql";
 import { HostedEnvironment, type HostedEnvironmentValues } from "../environment.js";
 import { recordingProductAnalytics, SERVER_EVENT } from "../events/server-events.js";
 import { HOSTED_API_ERROR, HOSTED_HTTP_STATUS } from "../http/http.js";
 import { sentryLogger } from "../observability/sentry.js";
+import { sessionOfBearer } from "../testing/bearer-session.js";
 import { fixtureGitHubApp, GITHUB_APP_SETTINGS } from "../testing/github-app-fake.js";
 import { noHostedEnvironment } from "../testing/hosted-environment.js";
 import { hostedAnswer } from "../testing/hosted-route.js";
@@ -76,8 +77,7 @@ function tokenRequest(
 
 const openMembers = Effect.gen(function* () {
   const db = yield* Database;
-  const owner = `user-${randomUUID()}`;
-  yield* db.insert(user).values({ id: owner, name: "Test User", email: `${owner}@app.test` });
+  const owner = yield* openAccount;
   yield* db.insert(account).values({
     id: randomUUID(),
     accountId: String(GITHUB_ID),
@@ -91,12 +91,7 @@ const openMembers = Effect.gen(function* () {
   );
 
   const procedures = githubTokenProcedures({
-    resolveUserId: (incoming) =>
-      Effect.succeed(
-        Option.fromNullishOr(
-          incoming.headers.get("authorization")?.replace(/^Bearer /u, "") || undefined,
-        ),
-      ),
+    resolveUserId: sessionOfBearer,
   });
 
   const logged: string[] = [];

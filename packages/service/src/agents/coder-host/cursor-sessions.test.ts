@@ -3,31 +3,29 @@ import { randomUUID } from "node:crypto";
 import { it } from "@effect/vitest";
 import { CURSOR_SDK_ENTRY } from "@repo/agent-runner/pins";
 import { PERMISSION_MODE, RUNNER_ENV, RUNNER_HARNESS } from "@repo/agent-runner/protocol";
-import { Database } from "@repo/database/core/query";
 import { createAgent } from "@repo/database/models/agent-store";
 import { registerDevice } from "@repo/database/models/device-store";
-import {
-  type KeyRing,
-  parseKeyRing,
-  sealProviderKey,
-} from "@repo/database/models/provider-key-seal";
+import { sealProviderKey } from "@repo/database/models/provider-key-seal";
 import { saveProviderKey } from "@repo/database/models/provider-key-store";
 import { storeWriter } from "@repo/database/models/writer";
-import { user } from "@repo/database/schemas/auth";
 import { CONVERSATION_RUNTIME, MESSAGE_SENDER } from "@repo/database/storage-vocabulary";
-import { DEVICE_LAYOUT, getTestDB, startTask } from "@repo/database/testing";
+import { DEVICE_LAYOUT, getTestDB, openAccount, startTask } from "@repo/database/testing";
 import { AGENT_PERMISSION_MODE } from "@repo/features/agent-approval-wire";
 import { AGENT_MACHINE, AGENT_PAYER } from "@repo/features/agent-wire";
 import { PROVIDER_KEY_KIND, PROVIDER_KEY_PROVIDER } from "@repo/features/provider-key-wire";
 import { memorySandbox } from "@repo/sandbox/testing";
 import { sentLineId } from "@repo/wire/host-ids";
 import { fakeHttpClientLayer } from "@repo/wire/testing";
-import { Effect, Layer, Option, Redacted, Result } from "effect";
-import { HostedEnvironment, type HostedEnvironmentValues } from "../../environment.js";
+import { Effect, Layer, Option, Redacted } from "effect";
+import { HostedEnvironment } from "../../environment.js";
 import { fixtureAgentImage } from "../../testing/agent-image-fake.js";
 import { GITHUB_APP_WITH_TOKENS } from "../../testing/github-app-fake.js";
-import { noHostedEnvironment } from "../../testing/hosted-environment.js";
-import { instructionsHolding, writtenLine } from "../../testing/runner-rig.js";
+import {
+  instructionsHolding,
+  RIG_ENVIRONMENT,
+  rigKeyRing,
+  writtenLine,
+} from "../../testing/runner-rig.js";
 import {
   launchConfig,
   readCursorConfig,
@@ -41,7 +39,6 @@ import { type RunnerSessionsOptions, runnerSessions } from "./runner-sessions.js
 import { CODER_TOOL_SET } from "./tool-set.js";
 
 const SUITE = Layer.merge(getTestDB(), memorySandbox().layer);
-const KEK = `1:${Buffer.alloc(32, 3).toString("base64")}`;
 const INSTRUCTIONS = "You are a Vespin coding agent.";
 
 const optionsFor = (userId: string): RunnerSessionsOptions => ({
@@ -59,19 +56,6 @@ const optionsFor = (userId: string): RunnerSessionsOptions => ({
   nextSequence: () => Effect.succeed(0),
 });
 
-const NO_KEYS: HostedEnvironmentValues = {
-  ...noHostedEnvironment,
-  providerKeyEncryptionKeys: Redacted.make(KEK),
-};
-
-function ring(): KeyRing {
-  const parsed = parseKeyRing(Redacted.make(KEK));
-
-  if (Result.isFailure(parsed)) return assert.fail("not a ring");
-
-  return parsed.success;
-}
-
 function services(api: ReturnType<typeof runnerSandboxApi>) {
   const http = Layer.merge(api.sandboxLayer, fakeHttpClientLayer(api.respond));
 
@@ -79,7 +63,7 @@ function services(api: ReturnType<typeof runnerSandboxApi>) {
     http,
     agentMachinesLayer({ run: (effect) => Effect.runPromise(effect) }).pipe(Layer.provide(http)),
     GITHUB_APP_WITH_TOKENS.pipe(Layer.provide(http)),
-    Layer.succeed(HostedEnvironment, NO_KEYS),
+    Layer.succeed(HostedEnvironment, RIG_ENVIRONMENT),
     Layer.succeed(AgentImage, {
       ...fixtureAgentImage(),
     }),
@@ -92,10 +76,7 @@ it.layer(SUITE)("a coding agent's sessions on Cursor", (it) => {
     () =>
       Effect.gen(function* () {
         const apiKey = "crsr_fixture_account_key";
-        const userId = `user-${randomUUID()}`;
-        yield* Effect.flatMap(Database, (db) =>
-          db.insert(user).values({ id: userId, name: "Test User", email: `${userId}@app.test` }),
-        );
+        const userId = yield* openAccount;
         const task = yield* startTask(userId, { name: "Teammate invitations" });
 
         const started = yield* createAgent(userId, {
@@ -125,7 +106,7 @@ it.layer(SUITE)("a coding agent's sessions on Cursor", (it) => {
           workspaceId: agent.organizationId,
           provider: owner.provider,
           kind: owner.kind,
-          sealed: sealProviderKey(ring(), owner, Redacted.make(apiKey)),
+          sealed: sealProviderKey(rigKeyRing(), owner, Redacted.make(apiKey)),
           hint: "crsr…-key",
           fastAccess: null,
           now: new Date(0),
@@ -180,10 +161,7 @@ it.layer(SUITE)("a coding agent's sessions on Cursor", (it) => {
     "an agent in Auto on a Mac whose runner reads no mode is refused by name rather than run with full access",
     () =>
       Effect.gen(function* () {
-        const userId = `user-${randomUUID()}`;
-        yield* Effect.flatMap(Database, (db) =>
-          db.insert(user).values({ id: userId, name: "Test User", email: `${userId}@app.test` }),
-        );
+        const userId = yield* openAccount;
         const deviceId = randomUUID();
         yield* registerDevice(userId, {
           id: deviceId,

@@ -3,10 +3,9 @@ import { randomUUID } from "node:crypto";
 import { Database } from "@repo/database/core/query";
 import { createAgent } from "@repo/database/models/agent-store";
 import { registerDevice } from "@repo/database/models/device-store";
-import { user } from "@repo/database/schemas/auth";
 import { conversations } from "@repo/database/schemas/storage";
 import { CONVERSATION_RUNTIME } from "@repo/database/storage-vocabulary";
-import { DEVICE_LAYOUT, startTask } from "@repo/database/testing";
+import { DEVICE_LAYOUT, openAccount, startTask } from "@repo/database/testing";
 import { AGENT_MACHINE, AGENT_PAYER } from "@repo/features/agent-wire";
 import { DEVICE_CAPABILITY } from "@repo/features/device-agent-wire";
 import { eq } from "drizzle-orm";
@@ -41,8 +40,7 @@ export interface LocalAgentOptions {
 export const openLocalAgent = (options: LocalAgentOptions = {}) =>
   Effect.gen(function* () {
     const db = yield* Database;
-    const userId = `user-${randomUUID()}`;
-    yield* db.insert(user).values({ id: userId, name: "Test User", email: `${userId}@app.test` });
+    const userId = yield* openAccount;
     const deviceId = randomUUID();
     const harness = LOCAL_HARNESS[options.harness ?? CONVERSATION_RUNTIME.CLAUDE_CODE];
     yield* registerDevice(userId, {

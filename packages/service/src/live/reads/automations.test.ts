@@ -14,11 +14,12 @@ import {
 import { linkOrigins, recordOrigin } from "@repo/database/models/origins";
 import { ORIGIN_KIND, ORIGIN_LINK_HOW, ORIGIN_SUBJECT } from "@repo/database/origin-vocabulary";
 import { agentTable } from "@repo/database/schemas/agent";
-import { member, organization, user } from "@repo/database/schemas/auth";
+import { member, organization } from "@repo/database/schemas/auth";
 import { messages, turns } from "@repo/database/schemas/storage";
 import { MESSAGE_SENDER } from "@repo/database/storage-vocabulary";
 import {
   getTestDB,
+  openAccount,
   openAgentOnOwnTask,
   openChiefOfStaff,
   openManagerAgent,
@@ -62,14 +63,6 @@ import { readAdminReliabilitySource } from "../../admin/admin-reliability-querie
 import { carryOnKey } from "../../agents/coder-host/carry-on.js";
 import { TURN_FAILURE } from "../../core.js";
 import { automationRunsRead, automationsRead, automationWorkspaceRunsRead } from "./automations.js";
-
-const openAccount = Effect.gen(function* () {
-  const db = yield* Database;
-  const id = `user-${randomUUID()}`;
-  yield* db.insert(user).values({ id, name: "Test User", email: `${id}@app.test` });
-
-  return id;
-});
 
 const openWorkspace = (...members: readonly string[]) =>
   Effect.gen(function* () {
@@ -125,7 +118,7 @@ interface Conversing {
 
 let seq = 0;
 
-const settledTurn = (on: Conversing) =>
+const endedTurn = (on: Conversing, ended: Pick<typeof turns.$inferInsert, "status" | "failure">) =>
   Effect.gen(function* () {
     const at = new Date(0);
 
@@ -135,7 +128,7 @@ const settledTurn = (on: Conversing) =>
         .values({
           ...on,
           origin: TURN_ORIGIN.TYPED,
-          status: TURN_STATUS.SETTLED,
+          ...ended,
           queuedAt: at,
           startedAt: at,
           settledAt: at,
@@ -147,30 +140,11 @@ const settledTurn = (on: Conversing) =>
 
     return turn.id;
   });
+
+const settledTurn = (on: Conversing) => endedTurn(on, { status: TURN_STATUS.SETTLED });
 
 const failedTurn = (on: Conversing) =>
-  Effect.gen(function* () {
-    const at = new Date(0);
-
-    const [turn] = yield* Database.use((db) =>
-      db
-        .insert(turns)
-        .values({
-          ...on,
-          origin: TURN_ORIGIN.TYPED,
-          status: TURN_STATUS.FAILED,
-          failure: TURN_FAILURE.RUNNER_LOST,
-          queuedAt: at,
-          startedAt: at,
-          settledAt: at,
-        })
-        .returning({ id: turns.id }),
-    );
-
-    if (turn === undefined) return yield* Effect.die("the turn was not written");
-
-    return turn.id;
-  });
+  endedTurn(on, { status: TURN_STATUS.FAILED, failure: TURN_FAILURE.RUNNER_LOST });
 
 const sentCarryOnLine = (on: Conversing, cutOffTurnId: string, turnId: string) =>
   Effect.gen(function* () {

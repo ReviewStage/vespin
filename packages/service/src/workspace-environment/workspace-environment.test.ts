@@ -1,12 +1,9 @@
 import assert from "node:assert/strict";
-import { randomUUID } from "node:crypto";
 import { setTimeout } from "node:timers/promises";
 import { it } from "@effect/vitest";
-import { Database } from "@repo/database/core/query";
 import { memberDb } from "@repo/database/core/scoped-db";
 import { parseKeyRing } from "@repo/database/models/provider-key-seal";
-import { user } from "@repo/database/schemas/auth";
-import { getTestDB, openWorkspace } from "@repo/database/testing";
+import { getTestDB, openAccount, openWorkspace } from "@repo/database/testing";
 import { Clock, Deferred, Effect, Fiber, Redacted, Result } from "effect";
 import { TestClock } from "effect/testing";
 import { HOSTED_REFUSAL } from "../http/http-effect.js";
@@ -22,14 +19,6 @@ import {
 const ring = Result.getOrThrow(parseKeyRing(AGENT_KEY_RING));
 
 const SAVE_WAIT_MS = 250;
-
-const openAccount = Effect.gen(function* () {
-  const db = yield* Database;
-  const id = `user-${randomUUID()}`;
-  yield* db.insert(user).values({ id, name: "Test User", email: `${id}@app.test` });
-
-  return id;
-});
 
 it.layer(getTestDB())("a workspace's environment variables", (it) => {
   it.effect("refuses an account outside the workspace every read and write of them", () =>

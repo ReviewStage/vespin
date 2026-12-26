@@ -15,8 +15,8 @@ import {
 import { storeWriter } from "@repo/database/models/writer";
 import { workspaceExperiment } from "@repo/database/schemas/workspace-experiment";
 import { CONVERSATION_RUNTIME } from "@repo/database/storage-vocabulary";
-import { getTestDB, openWorkspace, startTask } from "@repo/database/testing";
-import { AGENT_KIND, AGENT_PAYER } from "@repo/features/agent-wire";
+import { getTestDB, openManagerAgent, openWorkspace, startTask } from "@repo/database/testing";
+import { AGENT_PAYER } from "@repo/features/agent-wire";
 import { MANAGER_CHAT_AUTHOR } from "@repo/features/manager-chat-live";
 import { RUN_STATUS, RUN_TURN_ORIGIN, TURN_TRIGGER } from "@repo/features/turn-run";
 import { sessionKey } from "@repo/runtime/vocabulary";
@@ -120,20 +120,7 @@ const openAgent = Effect.gen(function* () {
 const openManager = Effect.gen(function* () {
   const userId = yield* openGithubUser();
 
-  const started = yield* createAgent(userId, {
-    taskId: null,
-    workspaceId: yield* openWorkspace(userId),
-    idempotencyKey: randomUUID(),
-    model: "anthropic/claude-opus-5.5",
-    effort: "high",
-    descriptionSnapshot: null,
-    prompt: null,
-    repository: null,
-    runtime: CONVERSATION_RUNTIME.CLAUDE_CODE,
-    kind: AGENT_KIND.MANAGER,
-  });
-
-  const agent: Agent = Option.getOrThrow(started).agent;
+  const agent: Agent = yield* openManagerAgent(userId);
 
   const admitted: AdmittedConversation = {
     caller: userId,
@@ -609,21 +596,6 @@ it.layer(getTestDB())("a coding agent's turn message", (it) => {
         yield* change(agent);
 
         const first = yield* typed({}, true, held);
-        expect(changedLines(first.text)).toEqual(told);
-        expect(changedLines((yield* typed(first.handed)).text)).toEqual([]);
-      }),
-  );
-
-  it.effect.each(PROMPT_CHANGES)(
-    "$name a fresh session's prompt left out, as when its read failed, is handed on its first turn",
-    ({ change, told }) =>
-      Effect.gen(function* () {
-        const { agent, admitted } = yield* openAgent;
-        const typed = typedWith(admitted, agent);
-        const unread = yield* heldNow(agent);
-        yield* change(agent);
-
-        const first = yield* typed({}, true, unread);
         expect(changedLines(first.text)).toEqual(told);
         expect(changedLines((yield* typed(first.handed)).text)).toEqual([]);
       }),

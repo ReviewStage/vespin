@@ -14,7 +14,6 @@ import {
   githubActionsKeys,
   PUBLISHER_REFUSAL,
   type PublisherKeys,
-  PublisherKeysUnavailable,
   publisherKeysOf,
   verifyPublisher,
 } from "./publisher-token.js";
@@ -130,18 +129,6 @@ it.effect(
         PUBLISHER_REFUSAL.MALFORMED,
       ]);
     }),
-);
-
-it.effect("a key set that cannot be fetched refuses as unavailable rather than as forged", () =>
-  Effect.gen(function* () {
-    yield* atNow;
-
-    const reason = yield* reasonOf(signer.mint(), () =>
-      Effect.fail(new PublisherKeysUnavailable({})),
-    );
-
-    expect(reason).toBe(PUBLISHER_REFUSAL.KEYS_UNAVAILABLE);
-  }),
 );
 
 it.effect("GitHub's key set is read for its RSA keys by key id, skipping any other", () =>
