@@ -454,11 +454,15 @@ export function letterTileGlyph(letter: string): Glyph {
     : GLYPH.WORKSPACE;
 }
 
+export function inCatalog(glyph: Glyph): boolean {
+  return CATALOG_SYMBOLS.has(glyph);
+}
+
 export function glyphImage(
   glyph: Glyph,
 ): { readonly assetName: string } | { readonly systemName: SfSymbol } {
   // SAFETY: a glyph the asset catalog doesn't hold was minted by `system` from an SF Symbol's name.
-  return CATALOG_SYMBOLS.has(glyph) ? { assetName: glyph } : { systemName: glyph as SfSymbol };
+  return inCatalog(glyph) ? { assetName: glyph } : { systemName: glyph as SfSymbol };
 }
 
 export function glyphSymbol(glyph: Glyph): SfSymbol {
@@ -470,7 +474,7 @@ export function glyphIcon(
   glyph: Glyph,
 ): { readonly sf: SfSymbol } | { readonly xcasset: string; readonly renderingMode: "template" } {
   // SAFETY: a glyph the asset catalog doesn't hold was minted by `system` from an SF Symbol's name.
-  return CATALOG_SYMBOLS.has(glyph)
+  return inCatalog(glyph)
     ? { xcasset: glyph, renderingMode: "template" }
     : { sf: glyph as SfSymbol };
 }

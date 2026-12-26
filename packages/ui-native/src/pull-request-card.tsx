@@ -1,25 +1,34 @@
-import { Button, HStack, Spacer, VStack } from "@expo/ui/swift-ui";
-import {
-  accessibilityIdentifier,
-  buttonStyle,
-  foregroundStyle,
-  lineLimit,
-  padding,
-} from "@expo/ui/swift-ui/modifiers";
+import { CHANGES_COUNT } from "@repo/features/changed-files";
 import type { PullRequestMarkState } from "@repo/features/pull-request-model";
-import { Button as Act, BUTTON_LOOK, BUTTON_SIZE } from "./button.js";
-import { cardLook } from "./card.js";
-import { font } from "./font.js";
+import { SymbolView } from "expo-symbols";
+import { StyleSheet, View } from "react-native";
+import { useScaledSize } from "./accessibility.js";
+import { BUTTON_LOOK } from "./button.js";
+import { useCardStyle } from "./card.js";
+import { ContextMenu } from "./context-menu.js";
+import { glyphSymbol } from "./glyph.js";
+import { glyphBox } from "./glyph-box-model.js";
 import { PULL_REQUEST_LOOK } from "./inbox-line-model.js";
-import { LineCounts } from "./line-counts.js";
-import { type LongPressGroup, LongPressMenu } from "./list-row.js";
-import { ToneGlyph } from "./marks.js";
-import { Text } from "./text.js";
-import { useColors } from "./tokens/colors.js";
-import { CARD_SIZE, GLYPH_GAP, SPACE } from "./tokens/space.js";
-import { TYPE_ROLE } from "./tokens/type.js";
+import { LINE_SIGN, lineCount, lineCountInk } from "./line-counts.js";
+import { lineCountsHeard } from "./line-counts-model.js";
+import { NativeButton } from "./native-button.js";
+import { NativeText as Text } from "./native-text.js";
+import { Press } from "./press.js";
+import type { LongPressGroup } from "./row-menu-model.js";
+import { toneColor, useColors } from "./tokens/colors.js";
+import { CARD_SIZE, GLYPH_GAP, MARK_SIZE, SPACE } from "./tokens/space.js";
+import { ROLE_SIZE } from "./tokens/type.js";
 
 const PULL_REQUEST_CARD_ID = "pull-request-card";
+
+const styles = StyleSheet.create({
+  stack: { gap: SPACE.S2 },
+  card: { flexDirection: "row", alignItems: "center", gap: GLYPH_GAP.ROW },
+  title: { flex: 1, fontSize: ROLE_SIZE.ROW_TITLE, fontWeight: "500" },
+  counts: { flexDirection: "row", gap: SPACE.S1 },
+  count: { fontSize: ROLE_SIZE.TIME, fontVariant: ["tabular-nums"] },
+  acts: { flexDirection: "row", flexWrap: "wrap", gap: SPACE.S2 },
+});
 
 export type PullRequestAct = {
   readonly label: string;
@@ -48,58 +57,68 @@ export function PullRequestCard({
   menu = [],
 }: PullRequestCardProps) {
   const colors = useColors();
+  const cardStyle = useCardStyle(true);
+  const size = useScaledSize(MARK_SIZE.FORM_GLYPH);
   const look = PULL_REQUEST_LOOK[state];
+  const words = number === undefined ? title : `#${number} ${title}`;
+  const counted = additions !== undefined && deletions !== undefined;
 
-  const card = (
-    <HStack
-      spacing={GLYPH_GAP.ROW}
-      modifiers={[
-        accessibilityIdentifier(PULL_REQUEST_CARD_ID),
-        padding({ all: CARD_SIZE.PADDING }),
-        ...cardLook(colors),
-      ]}
-    >
-      <ToneGlyph glyph={look.symbol} tone={look.tone} textStyle={TYPE_ROLE.ROW_TITLE} />
-      <Text
-        modifiers={[
-          font({ textStyle: TYPE_ROLE.ROW_TITLE, weight: "medium" }),
-          foregroundStyle(colors.TEXT),
-          lineLimit(1),
-        ]}
-      >
-        {number === undefined ? title : `#${number} ${title}`}
+  const drawn = {
+    testID: PULL_REQUEST_CARD_ID,
+    accessibilityLabel: words,
+    accessibilityValue: counted ? { text: lineCountsHeard(additions, deletions) } : undefined,
+    style: [...cardStyle, styles.card],
+  };
+
+  const content = (
+    <>
+      <SymbolView
+        name={glyphSymbol(look.symbol)}
+        size={glyphBox(look.symbol, size)}
+        tintColor={toneColor(colors, look.tone)}
+        accessibilityElementsHidden
+      />
+      <Text numberOfLines={1} style={[styles.title, { color: colors.TEXT }]}>
+        {words}
       </Text>
-      <Spacer />
-      {additions === undefined || deletions === undefined ? null : (
-        <LineCounts additions={additions} deletions={deletions} />
-      )}
-    </HStack>
+      {counted ? (
+        <View style={styles.counts}>
+          <Text style={[styles.count, { color: lineCountInk(colors, CHANGES_COUNT.ADDED) }]}>
+            {lineCount(LINE_SIGN.ADDED, additions)}
+          </Text>
+          <Text style={[styles.count, { color: lineCountInk(colors, CHANGES_COUNT.REMOVED) }]}>
+            {lineCount(LINE_SIGN.REMOVED, deletions)}
+          </Text>
+        </View>
+      ) : null}
+    </>
   );
 
   return (
-    <VStack alignment="leading" spacing={SPACE.S2}>
-      <LongPressMenu groups={menu}>
+    <View style={styles.stack}>
+      <ContextMenu groups={menu} corner={CARD_SIZE.RADIUS}>
         {onOpen === undefined ? (
-          card
+          <View accessible {...drawn}>
+            {content}
+          </View>
         ) : (
-          <Button onPress={onOpen} modifiers={[buttonStyle("plain")]}>
-            {card}
-          </Button>
+          <Press onPress={onOpen} accessibilityRole="button" {...drawn}>
+            {content}
+          </Press>
         )}
-      </LongPressMenu>
+      </ContextMenu>
       {acts.length === 0 ? null : (
-        <HStack spacing={SPACE.S2}>
+        <View style={styles.acts}>
           {acts.map((act) => (
-            <Act
+            <NativeButton
               key={act.label}
               label={act.label}
               look={BUTTON_LOOK.OUTLINED}
-              size={BUTTON_SIZE.REGULAR}
               onPress={act.onPress}
             />
           ))}
-        </HStack>
+        </View>
       )}
-    </VStack>
+    </View>
   );
 }
