@@ -220,7 +220,6 @@ import { claimedDeviceAgentLine } from "../device-agent.js";
 import { agentMachinesLayer } from "../machine/agent-machines.js";
 import { hostSandboxOf, hostVmSandbox } from "../machine/host-sandbox.js";
 import type { SandboxRunner } from "../machine/sandbox-checkout.js";
-import { sandboxMachineLayer } from "../machine/sandbox-machine.js";
 import { removeManagerMemberAsked } from "../manager-members.js";
 import { REPOSITORY_SANDBOX_CONTRACT } from "../repository-sandbox-contract.js";
 import { REPOSITORY_REFUSAL } from "../repository-shell.js";
@@ -247,7 +246,7 @@ import { AgentImage } from "./agent-image.js";
 import { startBoot } from "./boot.js";
 import { CODER, HANDOVER_REFUSAL } from "./bounds.js";
 import { hostWriteCarriedOn } from "./carry-on.js";
-import { claudeCodeSessions } from "./claude-code-sessions.js";
+import { claudeCodeAdapter } from "./claude-code-sessions.js";
 import { reconciledBeforeWrite } from "./reconcile.js";
 import { FIRST_BOOT_ATTEMPT } from "./runner-failure.js";
 import {
@@ -255,6 +254,7 @@ import {
   type RunnerSessionsOptions,
   runnerEnded,
   runnerIdled,
+  runnerSessions,
   sandboxStoppedIfUnheld,
 } from "./runner-sessions.js";
 import { NativeAgentSessions, routedSessions, TURN_HANDOVER } from "./runtime-sessions.js";
@@ -311,7 +311,7 @@ function machineOver<E, R>(
   http: Layer.Layer<HttpClient.HttpClient | Sandbox, E, R>,
   run = rootRunner,
 ) {
-  return sandboxMachineLayer({ run }).pipe(Layer.provide(http));
+  return agentMachinesLayer({ run }).pipe(Layer.provide(http));
 }
 
 function bootstrapScript(api: ReturnType<typeof runnerSandboxApi>): string {
@@ -413,12 +413,11 @@ function sessionsFor(
     nextSequence: () => Effect.sync(() => sequence.next),
   };
 
-  return claudeCodeSessions(options);
+  return runnerSessions(claudeCodeAdapter(options), options);
 }
 
 const message = (agent: Agent, text: string, lineId?: string, spoken = false) => ({
   conversationId: agent.conversationId,
-  turn: "typed" as const,
   message: text,
   ...(spoken ? { spoken } : undefined),
   ...(lineId === undefined ? undefined : { lineId }),

@@ -104,15 +104,6 @@ export function repositorySandboxOver(
   run: SandboxRunner,
 ): RepositorySandbox {
   return {
-    run: (ask, parent) =>
-      runUnder(
-        run,
-        Option.fromNullishOr(parent),
-        Effect.map(api.run(place, asAgent(ask)), (ran) => ({
-          exitCode: ran.exitCode,
-          stdout: ran.stdout,
-          stderr: ran.stderr,
-        })),
-      ),
+    run: (ask, parent) => runUnder(run, Option.fromNullishOr(parent), api.run(place, asAgent(ask))),
   };
 }

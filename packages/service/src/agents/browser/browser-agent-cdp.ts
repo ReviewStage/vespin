@@ -72,12 +72,9 @@ export interface BrowserRecorder<R = never> {
 }
 
 export interface BrowserRunOptions<R = never> {
-  readonly cursor?: BrowserCursor<R>;
-  readonly keepScreenshots?: boolean;
-  readonly recorder?: BrowserRecorder<R>;
+  readonly cursor: BrowserCursor<R>;
+  readonly recorder: BrowserRecorder<R>;
 }
-
-const NO_RECORDER = "this browser cannot record a video";
 
 function recordingStep<R>(
   action: Extract<
@@ -89,9 +86,8 @@ function recordingStep<R>(
         | typeof BROWSER_AGENT_ACTION.STOP_RECORDING;
     }
   >,
-  recorder: BrowserRecorder<R> | undefined,
+  recorder: BrowserRecorder<R>,
 ): Effect.Effect<BrowserAgentStep, ActionFailed, R> {
-  if (recorder === undefined) return failed(NO_RECORDER);
   const refused = (reason: string) => new ActionFailed({ reason });
 
   if (action.action === BROWSER_AGENT_ACTION.RECORD) {
@@ -354,8 +350,6 @@ function wordsOfCdp(failure: CdpFailure): string {
       return `the browser answered ${failure.method} with something unexpected`;
     case CDP_FAILURE.CLOSED:
       return "the connection to the browser closed; try again";
-    case CDP_FAILURE.DENIED:
-      return failure.detail ?? `${failure.method} was not let run`;
   }
 }
 
@@ -628,14 +622,14 @@ function drawsRecordingPointer(page: Page) {
 
 function clickAt<R>(
   page: Page,
-  cursor: BrowserCursor<R> | undefined,
+  cursor: BrowserCursor<R>,
   point: { readonly x: number; readonly y: number },
 ) {
   return Effect.gen(function* () {
-    if (cursor !== undefined) yield* reportPoint(page, cursor, BROWSER_CURSOR_KIND.CLICK, point);
+    yield* reportPoint(page, cursor, BROWSER_CURSOR_KIND.CLICK, point);
     yield* mouseAt(page, point, "mouseMoved");
 
-    if (cursor !== undefined && (yield* drawsRecordingPointer(page))) {
+    if (yield* drawsRecordingPointer(page)) {
       yield* Effect.sleep(BROWSER_CURSOR_BEAT);
     }
 
@@ -744,17 +738,6 @@ function reportPoint<R>(
   return Effect.asVoid(Effect.timeoutOption(reported, CURSOR_REPORT_TIMEOUT));
 }
 
-function pointTo<R>(
-  page: Page,
-  cursor: BrowserCursor<R> | undefined,
-  kind: BrowserCursorKind,
-  point: { readonly x: number; readonly y: number },
-) {
-  if (cursor === undefined) return Effect.void;
-
-  return reportPoint(page, cursor, kind, point);
-}
-
 function typingPointOf(page: Page, ref: string | undefined) {
   const method = "Runtime.evaluate";
 
@@ -778,23 +761,22 @@ function typingPointOf(page: Page, ref: string | undefined) {
 
 function typeWithCursor<R>(
   page: Page,
-  cursor: BrowserCursor<R> | undefined,
+  cursor: BrowserCursor<R>,
   text: string,
   ref: string | undefined,
 ) {
-  if (cursor === undefined) return typeText(page, text, ref);
-
   return Effect.gen(function* () {
     const point = yield* typingPointOf(page, ref);
 
-    if (Option.isSome(point)) yield* pointTo(page, cursor, BROWSER_CURSOR_KIND.TYPE, point.value);
+    if (Option.isSome(point))
+      yield* reportPoint(page, cursor, BROWSER_CURSOR_KIND.TYPE, point.value);
     yield* typeText(page, text, ref);
   });
 }
 
 const optionWords = (text: string) => cutText(text, BROWSER_AGENT_LIMITS.OPTION_MAX_CHARS);
 
-function choose<R>(page: Page, cursor: BrowserCursor<R> | undefined, ref: string, wanted: string) {
+function choose<R>(page: Page, cursor: BrowserCursor<R>, ref: string, wanted: string) {
   return Effect.gen(function* () {
     const resolve = "DOM.resolveNode";
 
@@ -807,12 +789,10 @@ function choose<R>(page: Page, cursor: BrowserCursor<R> | undefined, ref: string
 
     if (object.className !== SELECT_CLASS) return yield* failed(notSelect);
 
-    if (cursor !== undefined) {
-      const point = yield* typingPointOf(page, ref);
+    const point = yield* typingPointOf(page, ref);
 
-      if (Option.isSome(point))
-        yield* pointTo(page, cursor, BROWSER_CURSOR_KIND.CLICK, point.value);
-    }
+    if (Option.isSome(point))
+      yield* reportPoint(page, cursor, BROWSER_CURSOR_KIND.CLICK, point.value);
 
     const call = "Runtime.callFunctionOn";
 
@@ -897,7 +877,7 @@ function pressKey(page: Page, key: string, modifiers: readonly (keyof typeof MOD
 function scroll<R>(
   page: Page,
   by: { readonly ref: string } | { readonly deltaX: number; readonly deltaY: number },
-  cursor: BrowserCursor<R> | undefined,
+  cursor: BrowserCursor<R>,
 ) {
   return Effect.gen(function* () {
     if ("ref" in by) {
@@ -911,7 +891,7 @@ function scroll<R>(
     const method = "Page.getLayoutMetrics";
     const { cssLayoutViewport } = yield* readMetrics(method, yield* page.send(method));
     const middle = { x: cssLayoutViewport.clientWidth / 2, y: cssLayoutViewport.clientHeight / 2 };
-    yield* pointTo(page, cursor, BROWSER_CURSOR_KIND.MOVE, middle);
+    yield* reportPoint(page, cursor, BROWSER_CURSOR_KIND.MOVE, middle);
     yield* page.send("Input.dispatchMouseEvent", {
       type: "mouseWheel",
       x: middle.x,
@@ -1011,7 +991,7 @@ function keptScreenshot(page: Page, clip: ScreenshotClip["clip"], width: number,
   }).pipe(Effect.orElseSucceed(() => undefined));
 }
 
-function screenshot(cdp: CdpSession, page: Page, keep: boolean) {
+function screenshot(cdp: CdpSession, page: Page) {
   return Effect.gen(function* () {
     yield* cdp.send({ method: "Target.activateTarget", params: { targetId: page.targetId } });
 
@@ -1056,7 +1036,6 @@ function screenshot(cdp: CdpSession, page: Page, keep: boolean) {
         height: shown.height,
       };
 
-      if (!keep) return { image };
       const full = clipAt(view, ratio, BROWSER_KEPT_SCREENSHOT.LONGEST_SIDE);
       const kept = yield* keptScreenshot(page, full.clip, full.width, full.height);
 
@@ -1228,7 +1207,7 @@ function onPage<R>(
     }
 
     case BROWSER_AGENT_ACTION.SCREENSHOT:
-      return Effect.map(screenshot(cdp, page, run.keepScreenshots === true), (pictures) => ({
+      return Effect.map(screenshot(cdp, page), (pictures) => ({
         ...actedOn(BROWSER_AGENT_ACTION.SCREENSHOT, tab),
         ...pictures,
       }));
@@ -1398,7 +1377,7 @@ function watchedFor(
 export function runBrowserActions<R = never>(
   cdp: CdpSession,
   actions: readonly BrowserAgentAction[],
-  options: BrowserRunOptions<R> = {},
+  options: BrowserRunOptions<R>,
 ): Effect.Effect<BrowserAgentRun, never, R> {
   return Effect.scoped(
     Effect.gen(function* () {

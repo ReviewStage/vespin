@@ -138,7 +138,6 @@ export const openedLine = <R = never>(
     const { content } = sent.line;
 
     const turn = {
-      kind: sent.turn,
       turnId: Option.getOrUndefined(awaited),
       spoken: sent.spoken,
       words: textOf(content),
@@ -184,7 +183,6 @@ export const openedLine = <R = never>(
       line: { ...sent.line, ...routedContent(route, ahead, content) },
       handed: handedValue(next),
       taken: landNativeTurnHanded(target, next),
-      files: [],
     };
   });
 

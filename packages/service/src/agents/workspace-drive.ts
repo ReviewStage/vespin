@@ -42,17 +42,14 @@ export const WORKSPACE_SEED = {
   REBUILT_AFTER: Duration.days(7),
 } as const;
 
-export const DRIVE_BROKEN = {
-  BUILD_FAILED: "fill_failed",
-} as const;
-
-type DriveBroken = (typeof DRIVE_BROKEN)[keyof typeof DRIVE_BROKEN];
+const BUILD_FAILED = "fill_failed";
 
 class WorkspaceDriveBroken extends Data.TaggedError("WorkspaceDriveBroken")<{
   readonly workspaceId: string;
-  readonly broken: DriveBroken;
   readonly detail: string | undefined;
 }> {
+  readonly broken = BUILD_FAILED;
+
   override get message(): string {
     return `a workspace's seed is not whole (${this.broken}), so its agents copy what it misses themselves`;
   }
@@ -66,18 +63,14 @@ class WorkspaceDriveBroken extends Data.TaggedError("WorkspaceDriveBroken")<{
   }
 }
 
-export function reportedBroken(
-  workspaceId: string,
-  broken: DriveBroken,
-  detail?: string,
-): Effect.Effect<void> {
+export function reportedBroken(workspaceId: string, detail?: string): Effect.Effect<void> {
   const why = detail === undefined ? "" : ` (${detail})`;
 
   return Effect.andThen(
-    Effect.logError(`a workspace's seed is not whole: ${broken}${why}`).pipe(
-      Effect.annotateLogs({ workspaceId, broken }),
+    Effect.logError(`a workspace's seed is not whole: ${BUILD_FAILED}${why}`).pipe(
+      Effect.annotateLogs({ workspaceId, broken: BUILD_FAILED }),
     ),
-    ErrorReporter.report(Cause.fail(new WorkspaceDriveBroken({ workspaceId, broken, detail }))),
+    ErrorReporter.report(Cause.fail(new WorkspaceDriveBroken({ workspaceId, detail }))),
   );
 }
 

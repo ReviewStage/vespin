@@ -94,9 +94,7 @@ import {
   type AgentSessions,
   RUNTIME_REFUSAL,
   SESSION_SEND_OUTCOME,
-  SESSION_TURN,
   type SessionMessage,
-  type TypedTurn,
 } from "../sessions/agent-sessions.js";
 import { workspaceStepOf, writtenMention } from "../written-mentions.js";
 import { messageCredentialMissing } from "./agent-runtime-choice.js";
@@ -352,9 +350,9 @@ function handOverFailed(
 }
 
 const handedToHarness = (
-  agentSessions: AgentSessions<TypedTurn>,
+  agentSessions: AgentSessions,
   sessionId: string | undefined,
-  message: SessionMessage<TypedTurn>,
+  message: SessionMessage,
   outcome: HandOverOutcome,
 ) =>
   Effect.gen(function* () {
@@ -461,7 +459,7 @@ function queuedAnswer(outcome: QueueOutcome) {
 }
 
 export const steerAgent = (
-  agentSessions: AgentSessions<TypedTurn>,
+  agentSessions: AgentSessions,
   writer: Effect.Effect<StoreWriter>,
   userId: string,
   agent: Agent,
@@ -473,7 +471,7 @@ export const steerAgent = (
   );
 
 export const steerAgentWritten = /* @__PURE__ */ Effect.fn("web/steerAgent")(function* (
-  agentSessions: AgentSessions<TypedTurn>,
+  agentSessions: AgentSessions,
   writer: Effect.Effect<StoreWriter>,
   userId: string,
   agent: Agent,
@@ -631,7 +629,6 @@ export const steerAgentWritten = /* @__PURE__ */ Effect.fn("web/steerAgent")(fun
 
   const message = {
     conversationId: agent.conversationId,
-    turn: SESSION_TURN.TYPED,
     ...(line.metadata?.channel === MESSAGE_CHANNEL.VOICE ? { spoken: true } : undefined),
     message: turnContent(line.text, attachments, mentioned, heading),
     lineId: sentLineId(line.clientKey),
@@ -768,9 +765,8 @@ export const lostLineMessage = (target: ConversationTarget, agent: Agent, line: 
 
     const heading = headingOf(label, yield* chatHeaderOfLine(agent, line));
 
-    const message: SessionMessage<TypedTurn> = {
+    const message: SessionMessage = {
       conversationId: target.conversationId,
-      turn: SESSION_TURN.TYPED,
       ...(line.metadata !== null &&
       "channel" in line.metadata &&
       line.metadata.channel === MESSAGE_CHANNEL.VOICE
@@ -944,7 +940,7 @@ export const handDeviceTurnsOn = (sessionsFor: QueueSessions, turns: readonly Aw
   );
 
 export const resendLostLines = /* @__PURE__ */ Effect.fn("web/resendLostLines")(function* (
-  agentSessions: AgentSessions<TypedTurn>,
+  agentSessions: AgentSessions,
   writer: Effect.Effect<StoreWriter>,
   userId: string,
   agent: Agent,
@@ -1004,7 +1000,7 @@ export const resendLostLines = /* @__PURE__ */ Effect.fn("web/resendLostLines")(
 });
 
 const resentOnRepeat = (
-  agentSessions: AgentSessions<TypedTurn>,
+  agentSessions: AgentSessions,
   writer: Effect.Effect<StoreWriter>,
   userId: string,
   agent: Agent,
@@ -1022,7 +1018,7 @@ export const steerMemberWords = /* @__PURE__ */ Effect.fn("web/steerMemberWords"
   line: Omit<SteerLine, "sender">,
   retry = false,
 ) {
-  const agentSessions = yield* routedSessions<TypedTurn>(userId);
+  const agentSessions = yield* routedSessions(userId);
 
   if (
     retry &&

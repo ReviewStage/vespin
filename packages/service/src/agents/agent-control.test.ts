@@ -27,7 +27,6 @@ import { SNAPSHOT_MISS } from "./coder-host/snapshot.js";
 import { steerAgent } from "./coder-host/steer.js";
 import { startFromOf } from "./coder-host/takeover.js";
 import { CODER_TOOL_SET } from "./coder-host/tool-set.js";
-import type { TypedTurn } from "./sessions/agent-sessions.js";
 
 const SUITE = Layer.merge(getTestDB(), memorySandbox().layer);
 
@@ -67,7 +66,7 @@ it.layer(SUITE)("an agent on its starter's own GitHub token", (it) => {
         });
 
         const agent = Option.getOrThrow(started).agent;
-        const agentSessions = yield* routedSessions<TypedTurn>(tokenless);
+        const agentSessions = yield* routedSessions(tokenless);
 
         assert.ok(Option.isSome(yield* readAgent(tokenless, agent.id)));
 

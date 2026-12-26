@@ -281,7 +281,7 @@ export function nativeAgentSessionsLayer(
           const options = optionsFor(account, origin, runtime);
 
           return Option.some(
-            runnerSessions(HARNESS_ADAPTERS[runtime](options), options).pipe(
+            runnerSessions(HARNESS_ADAPTERS[runtime].adapter(options), options).pipe(
               Effect.provideContext(context),
             ),
           );

@@ -39,7 +39,7 @@ export class PreviewLinksMissing extends Data.TaggedError("PreviewLinksMissing")
 
 const cloudSession = (db: MemberDatabase, id: string) =>
   Effect.map(reachedAgentSession(db, id), (reached) =>
-    reached.machine === AGENT_MACHINE.DEVICE ? undefined : reached.sessionId,
+    reached.agent.machine === AGENT_MACHINE.DEVICE ? undefined : reached.sessionId,
   );
 
 const routedSession = (db: MemberDatabase, id: string) =>

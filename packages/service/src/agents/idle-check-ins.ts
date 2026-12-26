@@ -62,7 +62,9 @@ const targetOf = (automation: Automation) =>
     ? Effect.succeed(Option.none())
     : readAgent(automation.userId, automation.targetAgentId);
 
-const skippedFiring = /* @__PURE__ */ Effect.fnUntraced(function* (automationId: string) {
+export const checkInFiringSkipped = /* @__PURE__ */ Effect.fnUntraced(function* (
+  automationId: string,
+): Effect.fn.Return<boolean, TaskStoreFailure, DatabaseServices> {
   const standing = yield* readAutomationToRun(automationId);
 
   if (Option.isNone(standing)) return false;
@@ -99,12 +101,6 @@ const skippedFiring = /* @__PURE__ */ Effect.fnUntraced(function* (automationId:
 
   return Option.isNone(back);
 });
-
-export function checkInFiringSkipped(
-  automationId: string,
-): Effect.Effect<boolean, TaskStoreFailure, DatabaseServices> {
-  return skippedFiring(automationId);
-}
 
 const resumedOne = /* @__PURE__ */ Effect.fnUntraced(function* (
   automation: Automation,

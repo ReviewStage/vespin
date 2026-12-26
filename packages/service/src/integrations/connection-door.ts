@@ -5,7 +5,6 @@ import { catchAllButInterrupt, causeKind } from "@repo/runtime/effect";
 import { isRecord, type WireRecord } from "@repo/wire";
 import { DateTime, Duration, Effect, Option, Result, Schema } from "effect";
 import type { HttpClient } from "effect/http";
-import { CONNECTION_POLICY } from "../agents/agent-runtime/role.js";
 import {
   type HandedConnection,
   type HandedCustomServer,
@@ -105,9 +104,7 @@ function handedServers(
   admitted: AdmittedConversation,
 ): Effect.Effect<Handed, never, ConnectionDoorServices> {
   return Effect.map(
-    Effect.flatMap(turnMentionsOf(admitted), (mentioned) =>
-      turnServers(admitted, CONNECTION_POLICY.AGENT_SWITCHES, mentioned),
-    ),
+    Effect.flatMap(turnMentionsOf(admitted), (mentioned) => turnServers(admitted, mentioned)),
     (standing) => (standing.on ? standing : NONE_HANDED),
   );
 }

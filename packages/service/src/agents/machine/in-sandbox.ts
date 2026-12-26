@@ -18,15 +18,11 @@ export function runsInCloudSandbox(agent: SandboxedAgent): boolean {
   return agent.machine !== AGENT_MACHINE.DEVICE;
 }
 
-const HOST_VM = { TAKES_WORKSPACE_SETUP: true } as const;
-
 export function takesWorkspaceSetup(
   agent: Pick<SandboxedAgent, "sandboxProvider">,
   machine: AgentMachineKind,
 ): boolean {
-  if (agent.sandboxProvider === SANDBOX_PROVIDER.HOST) return HOST_VM.TAKES_WORKSPACE_SETUP;
-
-  return machine === AGENT_MACHINE.VERCEL;
+  return agent.sandboxProvider === SANDBOX_PROVIDER.HOST || machine === AGENT_MACHINE.VERCEL;
 }
 
 export function takesPreviews(

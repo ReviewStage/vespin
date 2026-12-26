@@ -50,6 +50,7 @@ import {
 } from "../../integrations/tool-gateway.js";
 import { ANY_METHOD, type WebRoutes } from "../../route.js";
 import type { AgentBrowser } from "../browser/agent-browser.js";
+import type { InboxSandboxDoor } from "../coder-host/inbox-image.js";
 import type { SandboxDesktop } from "../desktop/sandbox-desktop.js";
 import type { AdmittedConversation } from "../sessions/admitted-conversation.js";
 import type { AgentSandbox } from "../terminal/agent-sandbox.js";
@@ -66,7 +67,6 @@ import { standingOf } from "../tool-catalog/gates.js";
 import { admitRunnerBearer, presentedBearer } from "./bearer.js";
 import { workspaceMcpCallKey } from "./call-key.js";
 import { workspaceMcpDoorSeams } from "./door-seams.js";
-import type { AgentSandboxDoors } from "./sandbox-door.js";
 
 export const WORKSPACE_MCP_PATH = "/api/agents/mcp";
 
@@ -212,7 +212,7 @@ const DOOR_FAILED_RESULT: McpToolCallResult = {
   isError: true,
 };
 
-type WorkspaceMcpSandboxDoor = (admitted: AdmittedConversation) => AgentSandboxDoors;
+type WorkspaceMcpSandboxDoor = (admitted: AdmittedConversation) => InboxSandboxDoor;
 
 export type WorkspaceMcpBrowser = Layer.Layer<
   AgentBrowser,
@@ -278,10 +278,8 @@ function callWorkspaceTool(
   const input = fieldOf(params, "arguments") ?? {};
 
   return Effect.flatMap(workspaceMcpDoorSeams, (seams) => {
-    const sandbox = doors.sandbox(admitted);
-
     const context = {
-      sandbox: sandbox.files,
+      sandbox: doors.sandbox(admitted),
       callKey: workspaceMcpCallKey(admitted, called, input),
       seams,
     };

@@ -257,18 +257,14 @@ export function withFooter(body: string, footer: string | undefined, maxChars: n
   return footed.length > maxChars ? body : footed;
 }
 
-function trailingFooter(body: string): RegExpExecArray | null {
-  return STANDING_FOOTER.exec(body);
-}
-
 export function withoutFooter(body: string): string {
-  const found = trailingFooter(body);
+  const found = STANDING_FOOTER.exec(body);
 
   return found === null ? body : body.slice(0, found.index).trimEnd();
 }
 
 export function beforeFooter(body: string, section: string): string | undefined {
-  const found = trailingFooter(body);
+  const found = STANDING_FOOTER.exec(body);
 
   if (found === null) return undefined;
   const head = body.slice(0, found.index).trimEnd();

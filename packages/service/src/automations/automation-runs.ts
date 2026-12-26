@@ -60,7 +60,7 @@ import { linkCause, recordedOrigins, type WorkCause } from "../agents/coder-host
 import { type StartServices, type StartWhere, startAgent } from "../agents/coder-host/start.js";
 import { steerAgent } from "../agents/coder-host/steer.js";
 import { CODER_TOOL_SET } from "../agents/coder-host/tool-set.js";
-import type { AgentSessions, TypedTurn } from "../agents/sessions/agent-sessions.js";
+import type { AgentSessions } from "../agents/sessions/agent-sessions.js";
 import { recordServerEvent, SERVER_EVENT } from "../events/server-events.js";
 import { HOSTED_API_ERROR } from "../http/http.js";
 import type { HostedRefusal } from "../http/http-effect.js";
@@ -96,11 +96,7 @@ const CUT_MARK = "\n… (cut to fit; the full body is the caller's to send again
 
 export type SessionsForAccount = (
   userId: string,
-) => Effect.Effect<
-  AgentSessions<TypedTurn>,
-  HostedRefusal,
-  HttpClient.HttpClient | DatabaseServices
->;
+) => Effect.Effect<AgentSessions, HostedRefusal, HttpClient.HttpClient | DatabaseServices>;
 
 const GITHUB_EVENT_WORDS = {
   [GITHUB_TRIGGER_EVENT.PULL_REQUEST_OPENED]: "a pull request was opened",

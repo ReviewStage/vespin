@@ -90,16 +90,13 @@ export interface AgentPullRequestProcedureSeams {
   resolveUserId: UserIdResolver;
 }
 
-const numberNamed = (number: string | undefined) =>
-  pullRequestNumberOf(number === undefined ? [] : [number]);
-
 const reachedAndAsked = /* @__PURE__ */ Effect.fnUntraced(function* (
   db: MemberDatabase,
   id: string,
   named: string | undefined,
 ) {
   const { agent } = yield* reachedAgentById(db, id);
-  const number = yield* numberNamed(named);
+  const number = yield* pullRequestNumberOf(named);
   const { pullRequest } = yield* askedPublished(db.userId, agent, number);
 
   return { agent, pullRequest };
@@ -472,14 +469,14 @@ export function agentPullRequestProcedures(seams: AgentPullRequestProcedureSeams
       hostedOperations["agentPullRequests.pullRequest"],
       function* ({ input, userId, db }) {
         const { agent } = yield* reachedAgentById(db, input.id);
-        const number = yield* numberNamed(input.number);
+        const number = yield* pullRequestNumberOf(input.number);
 
         return yield* askedPublished(userId, agent, number);
       },
     ),
     action: handle(hostedOperations["agentPullRequests.action"], function* ({ input, userId, db }) {
       const { agent } = yield* reachedAgentById(db, input.params.id);
-      const number = yield* numberNamed(input.query?.number);
+      const number = yield* pullRequestNumberOf(input.query?.number);
 
       return yield* agentPullRequestAction(userId, agent, number, input.body);
     }),

@@ -69,12 +69,11 @@ import {
 import { saveWorkspaceVariables } from "../../workspace-environment/workspace-environment.js";
 import { claimedDeviceAgentLine } from "../device-agent.js";
 import { agentMachinesLayer } from "../machine/agent-machines.js";
-import { sandboxMachineLayer } from "../machine/sandbox-machine.js";
 import { KEY_REFUSAL, RUNTIME_REFUSAL, SESSION_SEND_OUTCOME } from "../sessions/agent-sessions.js";
 import { runnerTokenDigest } from "../workspace-mcp/bearer.js";
 import { AgentImage } from "./agent-image.js";
-import { codexSessions } from "./codex-sessions.js";
-import type { RunnerSessionsOptions } from "./runner-sessions.js";
+import { codexAdapter } from "./codex-sessions.js";
+import { type RunnerSessionsOptions, runnerSessions } from "./runner-sessions.js";
 import { CODER_TOOL_SET } from "./tool-set.js";
 
 const SUITE = Layer.merge(getTestDB(), memorySandbox().layer);
@@ -130,7 +129,7 @@ const NO_KEYS: HostedEnvironmentValues = {
 };
 
 function machineOver<E, R>(http: Layer.Layer<HttpClient.HttpClient | Sandbox, E, R>) {
-  return sandboxMachineLayer({
+  return agentMachinesLayer({
     run: (effect) => Effect.runPromise(effect),
   }).pipe(Layer.provide(http));
 }
@@ -225,7 +224,7 @@ function sessionsFor(userId: string, sequence: { next: number } = { next: 0 }) {
     tokenUrl: TOKEN_URL,
   };
 
-  return codexSessions(options);
+  return runnerSessions(codexAdapter(options), options);
 }
 
 const developerContent = (line: InputLine | undefined) =>
@@ -233,7 +232,6 @@ const developerContent = (line: InputLine | undefined) =>
 
 const message = (agent: Agent, text: string, lineId?: string) => ({
   conversationId: agent.conversationId,
-  turn: "typed" as const,
   message: text,
   ...(lineId === undefined ? undefined : { lineId }),
 });

@@ -102,9 +102,7 @@ function scriptedSandbox(state: SandboxState) {
 
         return standing;
       }),
-    attach: () => Effect.die("the routes attach nothing"),
     open: () => Effect.die("the routes open nothing"),
-    setCredential: () => Effect.die("the routes set no credential"),
   };
 
   return { layer: Layer.succeed(AgentSandbox, service), service, asked };

@@ -332,7 +332,6 @@ export const launch = <AE, AR>(
   place: {
     readonly name: MachineName;
     readonly running: MachinePlace;
-    readonly session: string;
     readonly runnerDigests?: RunnerDigests | undefined;
     readonly booted?: boolean | undefined;
   },
@@ -379,7 +378,7 @@ export const launch = <AE, AR>(
       [
         first === undefined
           ? Effect.void
-          : Effect.flatMap(filesWritten(ctx, place.running, first, made.opening?.files), (missed) =>
+          : Effect.flatMap(filesWritten(ctx, place.running, first), (missed) =>
               Ref.set(missedFiles, missed),
             ),
         layout.linesRead
@@ -430,7 +429,7 @@ export const launch = <AE, AR>(
             }
 
             yield* queued(ctx, agent, made.firstSequence, opened, {
-              files: [...(first?.files ?? []), ...(made.opening?.files ?? [])],
+              files: first?.files ?? [],
               handed: made.opening?.handed ?? Option.none(),
             });
 

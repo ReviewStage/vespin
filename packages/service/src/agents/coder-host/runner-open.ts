@@ -93,7 +93,7 @@ export const openSession = (ctx: RunnerContext, message: SessionMessage) =>
         const replayed = yield* movedSinceSession(ctx, agent);
         const opened = yield* openedLine(ctx, agent, sessionId, first, true, replayed);
         yield* queued(ctx, agent, ANY_LAUNCH, [opened.line], {
-          files: [...first.files, ...opened.files],
+          files: first.files,
           handed: opened.handed,
         });
       } else {
