@@ -119,7 +119,7 @@ const runnerMayBeAtWork = (agentId: string) =>
 
     if (Option.isNone(standing)) return false;
 
-    if (standing.value.endedAt === null) return true;
+    if (!standing.value.ended) return true;
 
     return yield* hasOpenTurn(standing.value.conversationId);
   });

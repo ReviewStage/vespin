@@ -285,9 +285,3 @@ export const openWorkspaceEnvironmentNamingSecrets = /* @__PURE__ */ Effect.fnUn
 
   return { environment, secrets, unopened };
 });
-
-export const openWorkspaceEnvironment = (ring: KeyRing, organizationId: string) =>
-  Effect.map(
-    openWorkspaceEnvironmentNamingSecrets(ring, organizationId),
-    (opened) => opened.environment,
-  );

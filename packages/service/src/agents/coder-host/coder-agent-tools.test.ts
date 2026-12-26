@@ -6,7 +6,7 @@ import { writeMemberPreferences } from "@repo/database/models/account-store";
 import { readAgentMessageReactions } from "@repo/database/models/agent-message-reactions";
 import {
   agentTaskId,
-  archiveAgent,
+  archiveAgentCommitted,
   createAgent,
   fillAgentTitle,
   readAgent,
@@ -16,7 +16,7 @@ import {
 import {
   claimAutomationRun,
   createAutomation,
-  deleteAutomation,
+  deleteAutomationCommitted,
   readAutomation,
   recordAutomationRun,
 } from "@repo/database/models/automation-store";
@@ -752,7 +752,9 @@ async function openWorkspaces() {
   assert.equal(await database.run(fillAgentTitle(alice, caller.id, CALLER_TITLE)), true);
   const teammates = await agentOn(bob, billing.id);
   const archived = await agentOn(alice, invitations.id);
-  await database.run(Effect.flatMap(memberDb(alice), (db) => archiveAgent(db, archived.id, true)));
+  await database.run(
+    Effect.flatMap(memberDb(alice), (db) => archiveAgentCommitted(db, archived.id, true)),
+  );
 
   const elsewhere = await database.run(openWorkspace(carol));
   await database.run(connectAgentApiKeys(carol));
@@ -4587,7 +4589,9 @@ test("list_automations, save_automation, and delete_automation keep the automati
   assert.ok(isWireString(onStudioId));
   assert.ok(
     await database.run(
-      Effect.flatMap(memberDb(agents.caller.userId), (db) => deleteAutomation(db, onStudioId)),
+      Effect.flatMap(memberDb(agents.caller.userId), (db) =>
+        deleteAutomationCommitted(db, onStudioId),
+      ),
     ),
   );
   const unoffered = await make({ model: SOL, effort: "high" }, "unoffered");

@@ -6,7 +6,7 @@ import { memberDb } from "@repo/database/core/scoped-db";
 import {
   createAutomation,
   listAutomationRuns,
-  updateAutomation,
+  updateAutomationCommitted,
 } from "@repo/database/models/automation-store";
 import { automationRun } from "@repo/database/schemas/automation";
 import { getTestDB, leaveWorkspace, startTask } from "@repo/database/testing";
@@ -214,7 +214,7 @@ it.layer(getTestDB())("an automation's webhook", (it) => {
           body: { queued: 1 },
         });
 
-        yield* updateAutomation(yield* memberDb(owner), automation.id, { enabled: false });
+        yield* updateAutomationCommitted(yield* memberDb(owner), automation.id, { enabled: false });
 
         for (const body of [ALERT, "x".repeat(AUTOMATION_WEBHOOK.MAX_BODY_BYTES + 1)]) {
           assert.deepEqual(yield* ask(path, call(fresh, { body })), {

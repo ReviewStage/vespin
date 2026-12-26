@@ -1,13 +1,12 @@
 import { AGENT_VIEWING } from "@repo/features/agent-viewers-wire";
-import { and, asc, eq, exists, gt, lt, ne, or, sql } from "drizzle-orm";
+import { and, asc, eq, gt, lt, ne, or, sql } from "drizzle-orm";
 import { DateTime, Effect, Option, Schema } from "effect";
 import { SqlSchema } from "effect/sql";
 import { MemberDatabaseSchema } from "../core/member-database.js";
-import { Database, type DatabaseServices, queryBuilder, type StoreFailure } from "../core/query.js";
+import { Database, type DatabaseServices, type StoreFailure } from "../core/query.js";
 import type { MemberDatabase } from "../core/scoped-db.js";
 import { agentTable } from "../schemas/agent.js";
 import { agentViewer } from "../schemas/agent-viewer.js";
-import { member } from "../schemas/auth.js";
 import { InstantColumnSchema } from "./columns.js";
 import { agentVisibleTo } from "./workspace-store.js";
 
@@ -77,23 +76,11 @@ const findViewers = SqlSchema.findAll({
       db
         .select({ userId: agentViewer.userId, seenAt: agentViewer.seenAt })
         .from(agentViewer)
-        .innerJoin(agentTable, eq(agentTable.id, agentViewer.agentId))
         .where(
           and(
             eq(agentViewer.agentId, agentId),
             ne(agentViewer.userId, userId),
             gt(agentViewer.seenAt, since),
-            exists(
-              queryBuilder
-                .select({ one: member.id })
-                .from(member)
-                .where(
-                  and(
-                    eq(member.userId, agentViewer.userId),
-                    eq(member.organizationId, agentTable.organizationId),
-                  ),
-                ),
-            ),
           ),
         )
         .orderBy(asc(agentViewer.userId)),

@@ -25,7 +25,7 @@ import { parseKeyRing } from "@repo/database/models/provider-key-seal";
 import { writePage } from "@repo/database/models/task-pages";
 import { listTaskSections, writeTaskSections } from "@repo/database/models/task-section-store";
 import { readTask, saveDescriptionText } from "@repo/database/models/task-store";
-import { openWorkspaceEnvironment } from "@repo/database/models/workspace-environment-store";
+import { openWorkspaceEnvironmentNamingSecrets } from "@repo/database/models/workspace-environment-store";
 import {
   readRunActions,
   setRunActions,
@@ -2260,7 +2260,11 @@ it.effect(
         });
 
       const ring = Result.getOrThrow(parseKeyRing(AGENT_KEY_RING));
-      const handed = openWorkspaceEnvironment(ring, workspaceId).pipe(Effect.provide(services));
+
+      const handed = openWorkspaceEnvironmentNamingSecrets(ring, workspaceId).pipe(
+        Effect.map((opened) => opened.environment),
+        Effect.provide(services),
+      );
 
       const asOwner = yield* callerAs(owner.cookie);
       const asPlain = yield* callerAs(plain.cookie);

@@ -219,15 +219,17 @@ export interface NewAutomationRun {
   readonly retryOf?: string;
 }
 
+export interface AutomationRunUnstarted {
+  readonly status: Exclude<
+    AutomationRunStatus,
+    typeof AUTOMATION_RUN_STATUS.STARTED | typeof AUTOMATION_RUN_STATUS.QUEUED
+  >;
+  readonly reason: AutomationRunReason;
+}
+
 export type AutomationRunOutcome =
   | { readonly status: typeof AUTOMATION_RUN_STATUS.STARTED; readonly agentId: string }
-  | {
-      readonly status: Exclude<
-        AutomationRunStatus,
-        typeof AUTOMATION_RUN_STATUS.STARTED | typeof AUTOMATION_RUN_STATUS.QUEUED
-      >;
-      readonly reason: AutomationRunReason;
-    };
+  | AutomationRunUnstarted;
 
 const AutomationKeySchema = Schema.Struct({ db: MemberDatabaseSchema, id: Schema.String });
 
@@ -488,15 +490,14 @@ const writeRunOutcome = SqlSchema.findAll({
     id: Schema.String,
     status: automationRunStatusSchema,
     reason: Schema.NullOr(automationRunReasonSchema),
-    agentId: Schema.NullOr(Schema.String),
     now: Schema.Date,
   }),
   Result: Schema.Struct({ id: Schema.String }),
-  execute: ({ id, status, reason, agentId, now }) =>
+  execute: ({ id, status, reason, now }) =>
     Database.use((db) =>
       db
         .update(automationRun)
-        .set({ status, reason, agentId, settledAt: now })
+        .set({ status, reason, settledAt: now })
         .where(
           and(eq(automationRun.id, id), eq(automationRun.status, AUTOMATION_RUN_STATUS.QUEUED)),
         )
@@ -1301,14 +1302,6 @@ export function readAutomation(
   return findAutomation({ db, id });
 }
 
-export function updateAutomation(
-  db: MemberDatabase,
-  id: string,
-  changes: AutomationChanges,
-): TaskStoreEffect<Option.Option<Automation>> {
-  return Effect.map(updateAutomationCommitted(db, id, changes), Option.map(automationOf));
-}
-
 export function updateAutomationCommitted(
   db: MemberDatabase,
   id: string,
@@ -1351,10 +1344,6 @@ export function takeOverAutomationCommitted(
   });
 }
 
-export function deleteAutomation(db: MemberDatabase, id: string): TaskStoreEffect<boolean> {
-  return Effect.map(deleteAutomationCommitted(db, id), Option.isSome);
-}
-
 export function deleteAutomationCommitted(
   db: MemberDatabase,
   id: string,
@@ -1383,7 +1372,7 @@ export function recordAutomationRun(
 
 export function settleAutomationRun(
   runId: string,
-  outcome: AutomationRunOutcome,
+  outcome: AutomationRunUnstarted,
 ): TaskStoreEffect<boolean> {
   return Effect.gen(function* () {
     const now = yield* DateTime.nowAsDate;
@@ -1391,8 +1380,7 @@ export function settleAutomationRun(
     const written = yield* writeRunOutcome({
       id: runId,
       status: outcome.status,
-      reason: outcome.status === AUTOMATION_RUN_STATUS.STARTED ? null : outcome.reason,
-      agentId: outcome.status === AUTOMATION_RUN_STATUS.STARTED ? outcome.agentId : null,
+      reason: outcome.reason,
       now,
     });
 

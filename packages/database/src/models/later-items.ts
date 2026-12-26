@@ -218,7 +218,7 @@ const findMessage = SqlSchema.findOneOption({
 
 const txidOf = (rows: ReadonlyArray<{ readonly txid: string }>) => rows[0]?.txid;
 
-const nextReminderOf = (userId: string): LaterItemsEffect<Date | null> =>
+export const nextLaterReminder = (userId: string): LaterItemsEffect<Date | null> =>
   Effect.map(findNextReminder({ userId }), (row) =>
     Option.match(row, { onNone: () => null, onSome: ({ remindAt }) => remindAt }),
   );
@@ -227,7 +227,7 @@ function armingNextReminder<A>(userId: string, write: LaterItemsEffect<A>): Late
   return transactionArmingDueChecks(
     Effect.tap(write, () =>
       Effect.gen(function* () {
-        const next = yield* nextReminderOf(userId);
+        const next = yield* nextLaterReminder(userId);
 
         if (next === null) return;
         const dueAt = Math.max(next.getTime(), yield* Clock.currentTimeMillis);
@@ -313,10 +313,6 @@ export function readNotifiedLaterItem(
   id: string,
 ): LaterItemsEffect<Option.Option<LaterItem>> {
   return findNotifiedItem({ userId, id });
-}
-
-export function nextLaterReminder(userId: string): LaterItemsEffect<Date | null> {
-  return nextReminderOf(userId);
 }
 
 export function readOverdueLaterReminders(

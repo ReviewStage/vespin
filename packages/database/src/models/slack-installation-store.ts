@@ -397,7 +397,6 @@ export type SlackAgentThread = SlackThread & {
 export type NewSlackAgentThread = SlackAgentThread & {
   readonly origin: SlackThreadOrigin;
   readonly postedTurnId?: string;
-  readonly startTs?: string;
 };
 
 const NOT_YET_ACTIVE = sql`'-infinity'::timestamptz`;
@@ -411,7 +410,6 @@ const insertAgentThread = SqlSchema.void({
     userId: Schema.String,
     postedTurnId: Schema.NullOr(Schema.String),
     origin: Schema.Literals(Object.values(SLACK_THREAD_ORIGIN)),
-    startTs: Schema.NullOr(Schema.String),
     now: Schema.Date,
   }),
   execute: (row) =>
@@ -426,7 +424,6 @@ const insertAgentThread = SqlSchema.void({
           userId: row.userId,
           postedTurnId: row.postedTurnId,
           origin: row.origin,
-          startTs: row.startTs,
           createdAt: row.now,
           activeAt: row.origin === SLACK_THREAD_ORIGIN.AGENT_POST ? NOT_YET_ACTIVE : row.now,
         })
@@ -1370,7 +1367,6 @@ export function recordSlackAgentThread(thread: NewSlackAgentThread): TaskStoreEf
     insertAgentThread({
       ...thread,
       postedTurnId: thread.postedTurnId ?? null,
-      startTs: thread.startTs ?? null,
       now,
     }),
   );

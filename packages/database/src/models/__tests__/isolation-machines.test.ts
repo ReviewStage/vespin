@@ -8,7 +8,6 @@ import {
   DEVICE_ARCH,
   DEVICE_PLATFORM,
   type DeviceAgentAnswer,
-  type DevicePlatform,
 } from "@repo/features/device-agent-wire";
 import {
   MACHINE_ASK_BOUNDS,
@@ -21,13 +20,7 @@ import {
   type MachineCommand,
   type MachineCommandResult,
 } from "@repo/features/machine-command-wire";
-import {
-  type GitHubLineMetadata,
-  MESSAGE_ROLE,
-  type MessageRole,
-  type SlackLineMetadata,
-  Viewer,
-} from "@repo/wire";
+import { MESSAGE_ROLE, Viewer } from "@repo/wire";
 import { eq } from "drizzle-orm";
 import { Clock, Effect, Exit, Option } from "effect";
 import { TestClock } from "effect/testing";
@@ -39,21 +32,16 @@ import { device } from "../../schemas/device.js";
 import { deviceAgentLine } from "../../schemas/device-agent.js";
 import { HOST_SANDBOX_STATE } from "../../schemas/host-sandbox.js";
 import { machineCommandDeviceListener } from "../../schemas/machine-command.js";
-import { conversations, messages } from "../../schemas/storage.js";
+import { messages } from "../../schemas/storage.js";
+import { CONVERSATION_RUNTIME, MESSAGE_SENDER } from "../../storage-vocabulary.js";
 import {
-  CONVERSATION_KIND,
-  CONVERSATION_RUNTIME,
-  MESSAGE_SENDER,
-  type MessageSender,
-} from "../../storage-vocabulary.js";
-import {
-  createTask,
   DEVICE_LAYOUT,
   deviceDb,
   getTestDB,
   hostSandboxOn,
   joinWorkspace,
   openAccounts,
+  openAgentConversation,
   openAgentOnOwnTask,
   openHost,
   openRunningTurn,
@@ -577,25 +565,17 @@ it.layer(getTestDB())("one account's machines, which no other account reads or d
   });
 
   describe("the host store", () => {
-    const enrolledHost = (
-      userId: string,
-      host: {
-        readonly name: string;
-        readonly machineId?: string;
-        readonly platform?: DevicePlatform;
-      },
-    ) =>
+    const enrolledHost = (userId: string, machineId: string) =>
       Effect.gen(function* () {
         const id = randomUUID();
         const secretHash = `secret-${randomUUID()}`;
-        const platform = host.platform ?? DEVICE_PLATFORM.DARWIN;
 
         const enrolled = yield* enrollOwnDevice(yield* memberDb(userId), {
           id,
           version: "0.5.0",
           secretHash,
-          ...(host.machineId === undefined ? undefined : { machineId: host.machineId }),
-          machine: { name: host.name, platform, arch: DEVICE_ARCH.ARM64 },
+          machineId,
+          machine: { name: "Air", platform: DEVICE_PLATFORM.DARWIN, arch: DEVICE_ARCH.ARM64 },
         });
 
         return { id, secretHash, folded: Option.getOrThrow(enrolled) };
@@ -717,8 +697,8 @@ it.layer(getTestDB())("one account's machines, which no other account reads or d
       Effect.gen(function* () {
         const { owner, other } = yield* openAccounts;
         const machineId = "b".repeat(64);
-        const others = yield* enrolledHost(other, { name: "Air", machineId });
-        const own = yield* enrolledHost(owner, { name: "Air", machineId });
+        const others = yield* enrolledHost(other, machineId);
+        const own = yield* enrolledHost(owner, machineId);
 
         assert.deepEqual(own.folded, []);
         assert.deepEqual(
@@ -863,59 +843,6 @@ it.layer(getTestDB())("one account's machines, which no other account reads or d
       });
 
     const SHELL_ONLY = [MACHINE_COMMAND_KIND.SHELL];
-
-    const openAgent = (userId: string, organizationId: string, prompt: string | null = null) =>
-      Effect.gen(function* () {
-        const db = yield* Database;
-        const [id, conversationId] = [randomUUID(), randomUUID()];
-        const { id: taskId } = yield* createTask(userId, { organizationId, name: "Mac commands" });
-        yield* db
-          .insert(conversations)
-          .values({ id: conversationId, userId, kind: CONVERSATION_KIND.AGENT });
-        yield* db.insert(agentTable).values({
-          id,
-          organizationId,
-          userId,
-          taskId,
-          conversationId,
-          prompt,
-          model: "anthropic/claude-opus-5.5",
-          effort: "high",
-          repository: "acme/api",
-          idempotencyKey: randomUUID(),
-        });
-
-        return { id, conversationId };
-      });
-
-    const sendLine = (
-      owner: string,
-      conversationId: string,
-      seq: number,
-      sender?: {
-        readonly kind: MessageSender;
-        readonly userId?: string;
-        readonly agentId?: string;
-      },
-      role: MessageRole = MESSAGE_ROLE.USER,
-      metadata?: GitHubLineMetadata | SlackLineMetadata,
-    ) =>
-      Effect.gen(function* () {
-        const db = yield* Database;
-        yield* db.insert(messages).values({
-          userId: owner,
-          conversationId,
-          seq,
-          clientId: randomUUID(),
-          role,
-          parts: [],
-          placedAt: yield* now,
-          sender: sender?.kind ?? null,
-          senderUserId: sender?.userId ?? null,
-          senderAgentId: sender?.agentId ?? null,
-          metadata: metadata ?? null,
-        });
-      });
 
     describe("the Mac command store", () => {
       it.effect(
@@ -1106,23 +1033,27 @@ it.layer(getTestDB())("one account's machines, which no other account reads or d
       );
     });
     describe("who has put words into an agent's conversation", () => {
-      const people = Effect.gen(function* () {
-        const { owner: starter, other: teammate } = yield* openAccounts;
-        const workspace = yield* openWorkspace(starter);
-
-        return { starter, teammate, workspace };
-      });
-
       it.effect("an account reads nothing of a conversation that is not its own", () =>
         Effect.gen(function* () {
-          const { starter, teammate, workspace } = yield* people;
-          const agent = yield* openAgent(starter, workspace);
-          yield* sendLine(starter, agent.conversationId, 1, {
-            kind: MESSAGE_SENDER.MEMBER,
-            userId: teammate,
-          });
-          const target = { userId: teammate, conversationId: agent.conversationId };
-          assert.equal(yield* heardFromAnotherAccount(target), false);
+          const { owner: starter, other: teammate } = yield* openAccounts;
+          const workspace = yield* openWorkspace(starter);
+          const conversationId = yield* openAgentConversation(starter, workspace);
+          const placedAt = yield* now;
+          yield* Database.use((db) =>
+            db.insert(messages).values({
+              userId: starter,
+              conversationId,
+              seq: 1,
+              clientId: randomUUID(),
+              role: MESSAGE_ROLE.USER,
+              parts: [],
+              placedAt,
+              sender: MESSAGE_SENDER.MEMBER,
+              senderUserId: teammate,
+            }),
+          );
+          assert.equal(yield* heardFromAnotherAccount({ userId: starter, conversationId }), true);
+          assert.equal(yield* heardFromAnotherAccount({ userId: teammate, conversationId }), false);
         }),
       );
     });

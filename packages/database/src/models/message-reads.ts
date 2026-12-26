@@ -705,27 +705,13 @@ export function messageStandingNow(
   );
 }
 
-function partsTail(tail: number) {
-  return sql`(select coalesce(jsonb_agg(tail.part order by tail.place), '[]'::jsonb) from jsonb_array_elements(${messages.parts}) with ordinality as tail(part, place) where tail.place > jsonb_array_length(${messages.parts}) - ${tail})`.mapWith(
-    messages.parts,
-  );
-}
-
 const findNewestJournalOf = findRows({
-  Request: Schema.Struct({
-    conversationIds: Schema.Array(Schema.String),
-    tailParts: Schema.optional(Schema.Int),
-  }),
+  Request: Schema.Struct({ conversationIds: Schema.Array(Schema.String) }),
   decode: MESSAGE_ROW_DECODERS,
-  execute: ({ conversationIds, tailParts }) =>
+  execute: ({ conversationIds }) =>
     Database.use((db) =>
       db
-        .selectDistinctOn(
-          [messages.conversationId],
-          tailParts === undefined
-            ? MESSAGE_FIELDS
-            : { ...MESSAGE_FIELDS, parts: partsTail(tailParts) },
-        )
+        .selectDistinctOn([messages.conversationId], MESSAGE_FIELDS)
         .from(messages)
         .innerJoin(conversations, MESSAGE_CONVERSATION_STANDS)
         .where(
@@ -741,22 +727,19 @@ const findNewestJournalOf = findRows({
 export function newestJournalsOfReached(
   conversationIds: readonly string[],
   tools: ToolSet,
-  tailParts?: number,
 ): Effect.Effect<ReadonlyMap<string, StoredMessageRecord>, StoreFailure, DatabaseServices> {
   if (conversationIds.length === 0) return Effect.succeed(new Map());
 
-  return Effect.flatMap(
-    findNewestJournalOf({ conversationIds, ...optionalField("tailParts", tailParts) }),
-    (selected) =>
-      Effect.map(
-        Effect.forEach(selected, (row) => readSelected([row], tools)),
-        (reads) =>
-          new Map(
-            reads
-              .flatMap((read) => (read.ok ? read.value : []))
-              .map((record) => [record.conversationId, record]),
-          ),
-      ),
+  return Effect.flatMap(findNewestJournalOf({ conversationIds }), (selected) =>
+    Effect.map(
+      Effect.forEach(selected, (row) => readSelected([row], tools)),
+      (reads) =>
+        new Map(
+          reads
+            .flatMap((read) => (read.ok ? read.value : []))
+            .map((record) => [record.conversationId, record]),
+        ),
+    ),
   );
 }
 

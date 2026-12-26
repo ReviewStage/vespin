@@ -93,7 +93,6 @@
     "instanceSnapshotOf"
   ],
   "packages/database/src/models/agent-store.ts": [
-    "archiveAgent",
     "archiveAgentCommitted",
     "archiveUnmovedAgent",
     "createAgent",
@@ -109,7 +108,6 @@
     "listVisibleAgentsByIdPrefix",
     "listWorkspaceAgentLines",
     "listWorkspaceAgents",
-    "pinAgent",
     "pinAgentCommitted",
     "pullRequestOfBranch",
     "readAgent",
@@ -134,7 +132,6 @@
     "recordAgentRunnerToken",
     "recordAgentStep",
     "recordConversationRuntime",
-    "renameAgent",
     "renameAgentCommitted",
     "reserveTurnDescriptionNotes",
     "restoreAgentRunnerToken",
@@ -478,7 +475,6 @@
   ],
   "packages/database/src/models/workspace-environment-store.ts": [
     "listWorkspaceVariables",
-    "openWorkspaceEnvironment",
     "openWorkspaceEnvironmentNamingSecrets"
   ],
   "packages/database/src/models/workspace-experiment-store.ts": [
