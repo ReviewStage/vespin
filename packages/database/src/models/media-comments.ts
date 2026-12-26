@@ -45,11 +45,17 @@ const PictureSchema = Schema.Struct({
   id: Schema.String,
   workspaceId: Schema.NullOr(Schema.String),
   taskId: Schema.NullOr(Schema.String),
+  agentId: Schema.NullOr(Schema.String),
 });
 
 function pictureQuery(store: DatabaseClient, { db, attachmentId }: typeof PictureAskSchema.Type) {
   return store
-    .select({ id: attachment.id, workspaceId: PICTURE_WORKSPACE, taskId: PICTURE_TASK })
+    .select({
+      id: attachment.id,
+      workspaceId: PICTURE_WORKSPACE,
+      taskId: PICTURE_TASK,
+      agentId: PICTURE_AGENT,
+    })
     .from(attachment)
     .where(and(eq(attachment.id, attachmentId), attachmentReadableBy(db.userId)));
 }
@@ -90,22 +96,6 @@ const findCommentedCopies = SqlSchema.findAll({
             eq(PICTURE_WORKSPACE, workspaceId),
           ),
         ),
-    ),
-});
-
-const findPictureOwner = SqlSchema.findOneOption({
-  Request: PictureAskSchema,
-  Result: Schema.Struct({
-    workspaceId: Schema.NullOr(Schema.String),
-    taskId: Schema.NullOr(Schema.String),
-    agentId: Schema.NullOr(Schema.String),
-  }),
-  execute: ({ db, attachmentId }) =>
-    Database.use((store) =>
-      store
-        .select({ workspaceId: PICTURE_WORKSPACE, taskId: PICTURE_TASK, agentId: PICTURE_AGENT })
-        .from(attachment)
-        .where(and(eq(attachment.id, attachmentId), attachmentReadableBy(db.userId))),
     ),
 });
 
@@ -175,15 +165,11 @@ export function pictureOnTask(
 export function pictureReached(
   picture: Option.Option<typeof PictureSchema.Type>,
   workspaceId: string | undefined,
-): Option.Option<{
-  readonly id: string;
-  readonly workspaceId: string;
-  readonly taskId: string | null;
-}> {
-  return Option.flatMap(picture, ({ id, workspaceId: of, taskId }) =>
+): Option.Option<CommentPicture & { readonly id: string }> {
+  return Option.flatMap(picture, ({ workspaceId: of, ...rest }) =>
     of === null || (workspaceId !== undefined && of !== workspaceId)
       ? Option.none()
-      : Option.some({ id, workspaceId: of, taskId }),
+      : Option.some({ ...rest, workspaceId: of }),
   );
 }
 
@@ -226,11 +212,8 @@ export function readCommentPicture(
 ): TaskStoreEffect<Option.Option<CommentPicture>> {
   if (!isUuid(attachmentId)) return Effect.succeed(Option.none());
 
-  return Effect.map(
-    findPictureOwner({ db, attachmentId }),
-    Option.flatMap(({ workspaceId, taskId, agentId }) =>
-      workspaceId === null ? Option.none() : Option.some({ workspaceId, taskId, agentId }),
-    ),
+  return Effect.map(findPicture({ db, attachmentId }), (picture) =>
+    pictureReached(picture, undefined),
   );
 }
 

@@ -2,7 +2,12 @@ import { standardModelIdOf } from "@repo/features/models-wire";
 import { and, eq, inArray, isNotNull, isNull, or, sql } from "drizzle-orm";
 import { Effect, Schema } from "effect";
 import { SqlClient, SqlSchema } from "effect/sql";
-import { Database, type DatabaseServices, type StoreFailure } from "../core/query.js";
+import {
+  Database,
+  type DatabaseServices,
+  inTransaction,
+  type StoreFailure,
+} from "../core/query.js";
 import { findRows } from "../core/rows.js";
 import { conversationUsage, conversationUsageModels } from "../schemas/conversation-usage.js";
 import { conversations, turns } from "../schemas/storage.js";
@@ -278,28 +283,26 @@ export function keepTurnUsage(
   target: { readonly userId: string; readonly conversationId: string },
   turn: TurnUsageRow,
 ): UsageEffect<void> {
-  return Effect.flatMap(SqlClient.SqlClient, (client) =>
-    client.withTransaction(
-      Effect.gen(function* () {
-        yield* lockUsage(target.conversationId);
-        const standing = yield* findStanding(target);
+  return inTransaction(
+    Effect.gen(function* () {
+      yield* lockUsage(target.conversationId);
+      const standing = yield* findStanding(target);
 
-        const rows =
-          standing.length > 0
-            ? [turn]
-            : yield* findOwnTurns({
-                userId: target.userId,
-                conversationIds: [target.conversationId],
-              });
+      const rows =
+        standing.length > 0
+          ? [turn]
+          : yield* findOwnTurns({
+              userId: target.userId,
+              conversationIds: [target.conversationId],
+            });
 
-        yield* addWhole({ ...target, ...wholeOf(rows) });
-        const shares = summed(rows.flatMap(usageSharesOf));
+      yield* addWhole({ ...target, ...wholeOf(rows) });
+      const shares = summed(rows.flatMap(usageSharesOf));
 
-        if (shares.length > 0) {
-          yield* addModels({ conversationId: target.conversationId, shares });
-        }
-      }),
-    ),
+      if (shares.length > 0) {
+        yield* addModels({ conversationId: target.conversationId, shares });
+      }
+    }),
   );
 }
 
