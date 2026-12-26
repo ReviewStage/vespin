@@ -354,10 +354,16 @@ export interface InboxForm {
 
 export type InboxSetupAsk = Extract<InboxAsk, { type: typeof INBOX_ASK.SETUP }>;
 
-function askInputSchema<V extends EffectSchema.Top, F extends EffectSchema.Top>(
-  pageVersion: V,
-  field: F,
-) {
+const DO_INPUT_FIELDS = {
+  ...DO_FIELDS,
+  steps: DO_FIELDS.steps.check(EffectSchema.isMinLength(1)),
+};
+
+function askInputSchema<
+  V extends EffectSchema.Top,
+  F extends EffectSchema.Top,
+  D extends EffectSchema.Struct.Fields,
+>(pageVersion: V, field: F, doFields: D) {
   const media = EffectSchema.Union([
     EffectSchema.Struct({
       path: filledText(INBOX_BOUNDS.MAX_PATH_CHARS),
@@ -394,12 +400,16 @@ function askInputSchema<V extends EffectSchema.Top, F extends EffectSchema.Top>(
       multiple: DECIDE_FIELDS.multiple,
       recommended: EffectSchema.optionalKey(recommendedInputSchema),
     }),
-    EffectSchema.Struct(DO_FIELDS),
+    EffectSchema.Struct(doFields),
     EffectSchema.Struct(answerFields(field)),
   ]);
 }
 
-const inboxAskInputSchema = askInputSchema(pageVersionNumberSchema, inboxFieldInputSchema);
+const inboxAskInputSchema = askInputSchema(
+  pageVersionNumberSchema,
+  inboxFieldInputSchema,
+  DO_INPUT_FIELDS,
+);
 
 export type InboxAskInput = typeof inboxAskInputSchema.Type;
 
@@ -443,7 +453,7 @@ export type InboxThreadPostInput = typeof inboxThreadPostInputSchema.Type;
 export const inboxThreadPostReadSchema = EffectSchema.Struct({
   ...inboxThreadPostInputSchema.fields,
   ask: EffectSchema.optionalKey(
-    askInputSchema(EffectSchema.optionalKey(pageVersionNumberSchema), inboxFieldSchema),
+    askInputSchema(EffectSchema.optionalKey(pageVersionNumberSchema), inboxFieldSchema, DO_FIELDS),
   ),
 });
 
