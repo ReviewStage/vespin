@@ -110,7 +110,7 @@ export function MessageHitTitle({
     <>
       {messageHitWho(hit)}
       {where === undefined ? null : (
-        <span className="font-normal text-muted-foreground"> · {where}</span>
+        <span className="font-text text-muted-foreground"> · {where}</span>
       )}
     </>
   );
