@@ -8,15 +8,39 @@ import {
 } from "@expo/ui/swift-ui/modifiers";
 import { UNDELIVERED_WORDS } from "@repo/features/inbox-undelivered";
 import { VERB } from "@repo/features/words";
+import { SymbolView } from "expo-symbols";
+import { StyleSheet, View } from "react-native";
 import { font } from "./font.js";
-import { GLYPH, glyphImage } from "./glyph.js";
+import { GLYPH, glyphImage, glyphSymbol } from "./glyph.js";
 import { actContent } from "./glyph-label.js";
+import { MenuButton } from "./menu-button.js";
+import { NativeText } from "./native-text.js";
+import { type LongPressGroup, ROW_ACTION_TONE } from "./row-menu-model.js";
 import { Text } from "./text.js";
 import { useColors } from "./tokens/colors.js";
 import { GLYPH_GAP, MARK_SIZE, SPACE_OFF_GRID } from "./tokens/space.js";
-import { TYPE_ROLE } from "./tokens/type.js";
+import { ROLE_SIZE, TYPE_ROLE } from "./tokens/type.js";
 
 const DELETE_ROLE = "destructive";
+
+const UNDELIVERED_ID = "undelivered-mark";
+
+const styles = StyleSheet.create({
+  label: { flexDirection: "row", alignItems: "center", gap: GLYPH_GAP.COMPACT },
+  words: { fontSize: ROLE_SIZE.ROW_LINE, fontWeight: "500" },
+});
+
+function undeliveredWords(newThread: boolean): string {
+  return newThread
+    ? `${UNDELIVERED_WORDS.NEW_THREAD} · ${UNDELIVERED_WORDS.NOT_DELIVERED}`
+    : UNDELIVERED_WORDS.NOT_DELIVERED;
+}
+
+function undeliveredHeard(line: UndeliveredLine): string {
+  const words = undeliveredWords(line.newThread);
+
+  return line.why === "" ? words : `${words}. ${line.why}`;
+}
 
 export type UndeliveredLine = {
   readonly why: string;
@@ -28,10 +52,6 @@ export type UndeliveredLine = {
 
 export function UndeliveredStatusLabel({ newThread }: { readonly newThread: boolean }) {
   const colors = useColors();
-
-  const words = newThread
-    ? `${UNDELIVERED_WORDS.NEW_THREAD} · ${UNDELIVERED_WORDS.NOT_DELIVERED}`
-    : UNDELIVERED_WORDS.NOT_DELIVERED;
 
   return (
     <HStack spacing={GLYPH_GAP.COMPACT}>
@@ -47,19 +67,90 @@ export function UndeliveredStatusLabel({ newThread }: { readonly newThread: bool
           foregroundStyle(colors.DANGER_TEXT),
         ]}
       >
-        {words}
+        {undeliveredWords(newThread)}
       </Text>
     </HStack>
   );
 }
 
-export function UndeliveredMark({ line }: { readonly line: UndeliveredLine }) {
-  const words = line.newThread
-    ? `${UNDELIVERED_WORDS.NEW_THREAD} · ${UNDELIVERED_WORDS.NOT_DELIVERED}`
-    : UNDELIVERED_WORDS.NOT_DELIVERED;
+function undeliveredActs(line: UndeliveredLine): readonly LongPressGroup[] {
+  return [
+    [
+      ...(line.onRetry === undefined
+        ? []
+        : [
+            {
+              label: VERB.TRY_AGAIN,
+              symbol: GLYPH.RETRY,
+              tone: ROW_ACTION_TONE.NEUTRAL,
+              onPress: line.onRetry,
+            },
+          ]),
+      ...(line.onEdit === undefined
+        ? []
+        : [
+            {
+              label: UNDELIVERED_WORDS.EDIT,
+              symbol: GLYPH.EDIT_MESSAGE,
+              tone: ROW_ACTION_TONE.NEUTRAL,
+              onPress: line.onEdit,
+            },
+          ]),
+    ],
+    line.onDelete === undefined
+      ? []
+      : [
+          {
+            label: UNDELIVERED_WORDS.DELETE,
+            symbol: GLYPH.DELETE,
+            tone: ROW_ACTION_TONE.DESTRUCTIVE,
+            onPress: line.onDelete,
+          },
+        ],
+  ];
+}
 
+export function NativeUndeliveredMark({ line }: { readonly line: UndeliveredLine }) {
+  const colors = useColors();
+  const heard = undeliveredHeard(line);
+  const groups = undeliveredActs(line);
+
+  const label = (
+    <View style={styles.label}>
+      <SymbolView
+        name={glyphSymbol(GLYPH.FAILED)}
+        size={MARK_SIZE.INLINE_GLYPH}
+        tintColor={colors.DANGER}
+        accessibilityElementsHidden
+      />
+      <NativeText style={[styles.words, { color: colors.DANGER_TEXT }]}>
+        {undeliveredWords(line.newThread)}
+      </NativeText>
+    </View>
+  );
+
+  if (groups.every((group) => group.length === 0))
+    return (
+      <View accessible accessibilityLabel={heard}>
+        {label}
+      </View>
+    );
+
+  return (
+    <MenuButton
+      label={heard}
+      title={line.why === "" ? undefined : line.why}
+      groups={groups}
+      testId={UNDELIVERED_ID}
+    >
+      {label}
+    </MenuButton>
+  );
+}
+
+export function UndeliveredMark({ line }: { readonly line: UndeliveredLine }) {
   const label = <UndeliveredStatusLabel newThread={line.newThread} />;
-  const spoken = accessibilityLabel(line.why === "" ? words : `${words}. ${line.why}`);
+  const spoken = accessibilityLabel(undeliveredHeard(line));
 
   if (line.onRetry === undefined && line.onEdit === undefined && line.onDelete === undefined) {
     return <HStack modifiers={[accessibilityElement("ignore"), spoken]}>{label}</HStack>;

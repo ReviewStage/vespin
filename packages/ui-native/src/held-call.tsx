@@ -11,16 +11,31 @@ import {
   DENY_WHY_WORDS,
 } from "@repo/features/agent-approval-model";
 import { APPROVAL_ANSWER } from "@repo/features/agent-approval-wire";
-import { useAccessibilitySize, useScaledSize } from "./accessibility.js";
+import { SymbolView } from "expo-symbols";
+import { StyleSheet, View } from "react-native";
+import { useAccessibilitySize, useAnnounced, useScaledSize } from "./accessibility.js";
 import { AskNote } from "./ask-note.js";
 import { BUTTON_LOOK, Button } from "./button.js";
 import { font } from "./font.js";
-import { GLYPH, glyphImage } from "./glyph.js";
+import { GLYPH, glyphImage, glyphSymbol } from "./glyph.js";
+import { NativeButton } from "./native-button.js";
+import { NativeText } from "./native-text.js";
 import { askForWords, WORDS_KIND } from "./system-asks.js";
 import { Text } from "./text.js";
 import { useColors } from "./tokens/colors.js";
 import { GLYPH_GAP, MARK_SIZE, SPACE } from "./tokens/space.js";
-import { TYPE_ROLE } from "./tokens/type.js";
+import { MONOSPACE_FONT, ROLE_SIZE, TYPE_ROLE } from "./tokens/type.js";
+
+const styles = StyleSheet.create({
+  body: { gap: SPACE.S2 },
+  line: { fontSize: ROLE_SIZE.ROW_LINE },
+  asks: { fontWeight: "500" },
+  command: { fontFamily: MONOSPACE_FONT },
+  presses: { flexDirection: "row", flexWrap: "wrap", gap: SPACE.S2 },
+  stackedPresses: { alignItems: "flex-start", gap: SPACE.S2 },
+  note: { flexDirection: "row", alignItems: "flex-start", gap: GLYPH_GAP.COMPACT },
+  noteWords: { flexShrink: 1 },
+});
 
 export const HELD_ANSWER = {
   ALLOW: APPROVAL_ANSWER.ALLOW,
@@ -64,19 +79,19 @@ function askWhyDenied(onAnswer: HeldCall["onAnswer"]) {
   });
 }
 
-function ApprovalPresses({
+type ApprovalAnswering = Pick<HeldCall, "answering" | "command" | "offer" | "onAnswer">;
+
+interface ApprovalPress {
+  readonly label: string;
+  readonly look: typeof BUTTON_LOOK.OUTLINED | typeof BUTTON_LOOK.PROMINENT;
+  readonly onPress: () => void;
+}
+
+function approvalPresses({
   answering,
-  command,
   offer,
   onAnswer,
-}: Pick<HeldCall, "answering" | "command" | "offer" | "onAnswer">) {
-  const large = useAccessibilitySize();
-  const colors = useColors();
-  const out = answering !== undefined;
-
-  const deny =
-    answering === HELD_ANSWER.DENY ? APPROVAL_PRESS_WORDS.DENYING : APPROVAL_PRESS_WORDS.DENY;
-
+}: Omit<ApprovalAnswering, "command">): readonly ApprovalPress[] {
   const always =
     answering === HELD_ANSWER.ALLOW_FOR_AGENT
       ? APPROVAL_PRESS_WORDS.ALLOWING
@@ -84,35 +99,40 @@ function ApprovalPresses({
         ? APPROVAL_PRESS_WORDS.ALLOW_SENDERS
         : APPROVAL_PRESS_WORDS.ALLOW_FOR_AGENT;
 
-  const allow =
-    answering === HELD_ANSWER.ALLOW ? APPROVAL_PRESS_WORDS.ALLOWING : APPROVAL_PRESS_WORDS.ALLOW;
+  return [
+    {
+      label:
+        answering === HELD_ANSWER.DENY ? APPROVAL_PRESS_WORDS.DENYING : APPROVAL_PRESS_WORDS.DENY,
+      look: BUTTON_LOOK.OUTLINED,
+      onPress: () => askWhyDenied(onAnswer),
+    },
+    ...(offer === HELD_OFFER.ONCE
+      ? []
+      : [
+          {
+            label: always,
+            look: BUTTON_LOOK.OUTLINED,
+            onPress: () => onAnswer(HELD_ANSWER.ALLOW_FOR_AGENT),
+          },
+        ]),
+    {
+      label:
+        answering === HELD_ANSWER.ALLOW
+          ? APPROVAL_PRESS_WORDS.ALLOWING
+          : APPROVAL_PRESS_WORDS.ALLOW,
+      look: BUTTON_LOOK.PROMINENT,
+      onPress: () => onAnswer(HELD_ANSWER.ALLOW),
+    },
+  ];
+}
 
-  const presses = (
-    <>
-      <Button
-        key={deny}
-        label={deny}
-        look={BUTTON_LOOK.OUTLINED}
-        disabled={out}
-        onPress={() => askWhyDenied(onAnswer)}
-      />
-      {offer === HELD_OFFER.ONCE ? null : (
-        <Button
-          key={always}
-          label={always}
-          look={BUTTON_LOOK.OUTLINED}
-          disabled={out}
-          onPress={() => onAnswer(HELD_ANSWER.ALLOW_FOR_AGENT)}
-        />
-      )}
-      <Button
-        key={allow}
-        label={allow}
-        disabled={out}
-        onPress={() => onAnswer(HELD_ANSWER.ALLOW)}
-      />
-    </>
-  );
+function ApprovalPresses({ answering, command, offer, onAnswer }: ApprovalAnswering) {
+  const large = useAccessibilitySize();
+  const colors = useColors();
+
+  const presses = approvalPresses({ answering, offer, onAnswer }).map((press) => (
+    <Button key={press.label} {...press} disabled={answering !== undefined} />
+  ));
 
   const row = large ? (
     <VStack alignment="leading" spacing={SPACE.S2}>
@@ -140,36 +160,70 @@ function ApprovalPresses({
   );
 }
 
+function NativeApprovalPresses({ answering, command, offer, onAnswer }: ApprovalAnswering) {
+  const large = useAccessibilitySize();
+  const colors = useColors();
+
+  return (
+    <>
+      <View style={large ? styles.stackedPresses : styles.presses}>
+        {approvalPresses({ answering, offer, onAnswer }).map((press) => (
+          <NativeButton key={press.label} {...press} disabled={answering !== undefined} />
+        ))}
+      </View>
+      {command === undefined ? null : (
+        <NativeText style={[styles.line, { color: colors.TEXT_MUTED }]}>
+          {ALWAYS_ALLOW_COMMAND_WORDS.BEFORE}
+          <NativeText style={styles.command}>{command}</NativeText>
+          {ALWAYS_ALLOW_COMMAND_WORDS.AFTER}
+        </NativeText>
+      )}
+    </>
+  );
+}
+
+function NativeNote({ words }: { readonly words: string }) {
+  const colors = useColors();
+  const size = useScaledSize(MARK_SIZE.SETTINGS_GLYPH);
+  useAnnounced(words, true);
+
+  return (
+    <View style={styles.note} accessible accessibilityLabel={words}>
+      <SymbolView name={glyphSymbol(GLYPH.FAILED)} size={size} tintColor={colors.ATTENTION} />
+      <NativeText style={[styles.line, styles.noteWords, { color: colors.TEXT_MUTED }]}>
+        {words}
+      </NativeText>
+    </View>
+  );
+}
+
 export function HeldCallBody({ held }: { readonly held: HeldCall }) {
   const colors = useColors();
 
   return (
-    <VStack alignment="leading" spacing={SPACE.S2}>
-      <Text
-        modifiers={[
-          font({ textStyle: TYPE_ROLE.ROW_LINE, weight: "medium" }),
-          foregroundStyle(held.waiting ? colors.ATTENTION : colors.TEXT_MUTED),
+    <View style={styles.body}>
+      <NativeText
+        style={[
+          styles.line,
+          styles.asks,
+          { color: held.waiting ? colors.ATTENTION : colors.TEXT_MUTED },
         ]}
       >
         {held.words}
-      </Text>
+      </NativeText>
       {held.about === undefined ? null : (
-        <Text
-          modifiers={[font({ textStyle: TYPE_ROLE.ROW_LINE }), foregroundStyle(colors.TEXT_MUTED)]}
-        >
-          {held.about}
-        </Text>
+        <NativeText style={[styles.line, { color: colors.TEXT_MUTED }]}>{held.about}</NativeText>
       )}
-      {held.note === undefined ? null : <AskNote words={held.note} />}
+      {held.note === undefined ? null : <NativeNote words={held.note} />}
       {held.waiting ? (
-        <ApprovalPresses
+        <NativeApprovalPresses
           answering={held.answering}
           command={held.command}
           offer={held.offer}
           onAnswer={held.onAnswer}
         />
       ) : null}
-    </VStack>
+    </View>
   );
 }
 
