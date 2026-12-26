@@ -97,6 +97,7 @@ function slackApi(installedTeam: string, appId: string, redirectUri: string) {
             team: { id: installedTeam, name: "Team" },
             enterprise: null,
             is_enterprise_install: false,
+            authed_user: { id: "U0ADMIN" },
           })
         : Response.json({ ok: false, error: "invalid_code" });
     }

@@ -5,6 +5,7 @@ import { Database } from "@repo/database/core/query";
 import {
   linkSlackInstallation,
   slackMemberLookup,
+  slackMemberOf,
   slackMemberTokenSaved,
   workspaceSlackInstallation,
 } from "@repo/database/models/slack-installation-store";
@@ -323,6 +324,20 @@ it.layer(getTestDB())("Add to Slack", (it) => {
       assert.equal(landing, landed(INTEGRATION_LANDING_STATUS.NOT_PERMITTED));
       assert.deepEqual(group.slack.heard, []);
       assert.equal(Option.isNone(yield* workspaceSlackInstallation(workspaceId)), true);
+    }),
+  );
+
+  it.effect("installing links the admin who installed to their own Slack account", () =>
+    Effect.gen(function* () {
+      const group = yield* standing(SETTINGS);
+      const { admin, member, workspaceId } = yield* team;
+
+      const state = (yield* group.install(admin, workspaceId)).state ?? assert.fail("no state");
+      const landing = yield* group.returned({ code: CODE, state }, admin);
+
+      assert.equal(landing, landed(INTEGRATION_LANDING_STATUS.CONNECTED));
+      assert.deepEqual(yield* slackMemberOf(workspaceId, TEAM.id, "U0ADMIN"), Option.some(admin));
+      assert.equal(Option.isNone(yield* slackMemberLookup(workspaceId, member)), true);
     }),
   );
 
