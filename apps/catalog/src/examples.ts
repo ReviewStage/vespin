@@ -166,6 +166,7 @@ import { TEXT_LINKS_EXAMPLE } from "./examples/text-links";
 import { THUMB_STRIPS_EXAMPLE } from "./examples/thumb-strips";
 import { TIMES_EXAMPLE } from "./examples/times";
 import { TOASTS_EXAMPLE } from "./examples/toasts";
+import { TOGGLE_GROUP_EXAMPLE } from "./examples/toggle-group";
 import { TOOLBARS_EXAMPLE } from "./examples/toolbars";
 import { TOOLTIPS_EXAMPLE } from "./examples/tooltips";
 import { TRANSCRIPT_RAILS_EXAMPLE } from "./examples/transcript-rails";
@@ -264,6 +265,7 @@ export const EXAMPLES: readonly Example[] = [
   TEXT_LINKS_EXAMPLE,
   LINE_BUTTONS_EXAMPLE,
   TOASTS_EXAMPLE,
+  TOGGLE_GROUP_EXAMPLE,
   TOOLBARS_EXAMPLE,
   TOOLTIPS_EXAMPLE,
   TRANSCRIPT_RAILS_EXAMPLE,

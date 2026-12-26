@@ -317,18 +317,6 @@ function ChoiceLists(): React.JSX.Element {
           numbered
         />
       </CatalogSection>
-      <CatalogSection id="choice-list-pill" title="Pills">
-        <Held
-          legend="Effort"
-          options={[
-            { value: "medium", label: "medium" },
-            { value: "high", label: "high" },
-            { value: "xhigh", label: "xhigh", badge: "Recommended" },
-          ]}
-          start={["high"]}
-          look={CHOICE_LOOK.PILL}
-        />
-      </CatalogSection>
       <CatalogSection id="choice-list-card" title="Cards holding controls">
         <Held
           legend="Credential"

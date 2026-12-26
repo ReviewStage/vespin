@@ -56,6 +56,7 @@ import {
   BUTTON_SIZE,
   BUTTON_VARIANT,
   Button,
+  CHOICE_FLOW,
   CHOICE_LOOK,
   CHOICE_SELECT,
   Checkbox,
@@ -361,7 +362,7 @@ function InboxFormField({
                   badge: field.recommended === option ? RECOMMENDED : undefined,
                 }))}
                 value={(field.options ?? []).filter((option) => option === value)}
-                look={CHOICE_LOOK.PILL}
+                look={CHOICE_LOOK.MARKED}
                 clearable
                 disabled={disabled}
                 readOnly={readOnly}
@@ -386,7 +387,8 @@ function InboxFormField({
                   badge: field.recommended === answer ? RECOMMENDED : undefined,
                 }))}
                 value={isWireBoolean(value) ? [answerOfBoolean(value)] : []}
-                look={CHOICE_LOOK.PILL}
+                look={CHOICE_LOOK.MARKED}
+                flow={CHOICE_FLOW.ACROSS}
                 clearable
                 disabled={disabled}
                 readOnly={readOnly}

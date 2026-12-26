@@ -31,7 +31,6 @@ export type ChoiceSelect = (typeof CHOICE_SELECT)[keyof typeof CHOICE_SELECT];
 export const CHOICE_LOOK = {
   PLAIN: "plain",
   MARKED: "marked",
-  PILL: "pill",
   CARD: "card",
   ROWS: "rows",
 } as const;
@@ -59,7 +58,6 @@ const LIST = "ui-choice-list min-w-0 m-0 p-0 [border:0] list-none";
 const LIST_LOOK = {
   plain: "flex gap-1",
   marked: "flex gap-1",
-  pill: "flex flex-row flex-wrap gap-1.5",
   card: "flex gap-2",
   rows: "flex",
 } as const satisfies Record<ChoiceLook, string>;
@@ -70,7 +68,6 @@ const ROW =
 const ROW_LOOK = {
   plain: "",
   marked: "",
-  pill: "gap-icon-gap min-h-control py-1 px-3 rounded-[calc(var(--ui-control-height)/2)] text-caption leading-body",
   card: "p-0 flex-auto after:absolute after:inset-0 after:rounded-control after:content-['']",
   rows: "p-0 flex-auto",
 } as const satisfies Record<ChoiceLook, string>;
@@ -87,21 +84,13 @@ const CONTROL_ACCENT_FILL = "border-accent-fill bg-accent-fill";
 const CONTROL_TONE_FILL = "border-tone-ink bg-tone-ink";
 
 const CONTROL_MARK = {
-  radio: "after:size-1.5 after:rounded-[50%] after:content-['']",
+  radio: "after:size-1.5 after:rounded-ui-full after:content-['']",
   box: CHOICE_BOX_MARK,
 } as const;
 
 const CONTROL_INK = {
   radio: { accent: "after:bg-on-accent", toned: "after:bg-ground" },
   box: { accent: CHOICE_BOX_MARK_INK, toned: "after:border-ground" },
-} as const;
-
-const PILL_MARK =
-  "ui-choice-pill-mark inline-grid flex-none place-items-center size-3.5 box-border rounded-ui-full border-[1.5px] border-solid transition-[background-color,border-color] duration-(--ui-duration-hover) ease-motion-exit";
-
-const PILL_MARK_STATE = {
-  rest: "border-muted-foreground",
-  picked: "border-accent-fill bg-accent-fill text-on-accent",
 } as const;
 
 const CARD = "ui-choice-card relative isolate flex flex-col gap-2 p-3 rounded-control";
@@ -186,25 +175,6 @@ function PickedCheck({ className }: { className: string }): React.JSX.Element {
   );
 }
 
-function PillMark({ checked }: { checked: boolean }): React.JSX.Element {
-  return (
-    <span
-      className={cn(PILL_MARK, checked ? PILL_MARK_STATE.picked : PILL_MARK_STATE.rest)}
-      aria-hidden="true"
-    >
-      {checked ? (
-        <Check className="size-2.5" strokeWidth={ICON_STROKE_WIDTH} focusable="false" />
-      ) : null}
-    </span>
-  );
-}
-
-function PillLead({ radio, checked }: { radio: boolean; checked: boolean }): React.JSX.Element {
-  if (!radio) return <PillMark checked={checked} />;
-
-  return <PickedCheck className={cn("flex-none m-0", checked ? "block" : "hidden")} />;
-}
-
 function afterPress<Value extends string>(
   props: ChoiceListOpen<Value>,
   pressed: Value,
@@ -222,8 +192,6 @@ function afterPress<Value extends string>(
 }
 
 function labelFlex(option: ChoiceOption<string>, look: ChoiceLook | undefined): string {
-  if (look === CHOICE_LOOK.PILL) return "flex-initial";
-
   if (option.badge === undefined) return "flex-[1_1_0]";
 
   return look === CHOICE_LOOK.CARD ? "flex-[1_1_6em]" : "flex-[1_1_10em]";
@@ -320,7 +288,7 @@ function ChoiceControl({
     <span
       className={cn(
         CONTROL,
-        radio ? "rounded-[50%]" : CHOICE_BOX_CORNER,
+        radio ? "rounded-ui-full" : CHOICE_BOX_CORNER,
         inCard
           ? "mt-0 self-center [:disabled>&]:opacity-disabled"
           : "self-start mt-[calc((var(--ui-type-body-leading)-var(--ui-space-16))/2)]",
@@ -354,7 +322,6 @@ function RowInside({
 }): React.JSX.Element {
   return (
     <>
-      {look === CHOICE_LOOK.PILL ? <PillLead radio={radio} checked={checked} /> : null}
       {look === CHOICE_LOOK.MARKED || held(look) ? (
         <ChoiceControl radio={radio} checked={checked} tone={option.tone} inCard={held(look)} />
       ) : null}
@@ -495,9 +462,7 @@ function ChoiceRow({
 }
 
 function listClass(look: ChoiceLook, flow: ChoiceFlow): string {
-  const down = look !== CHOICE_LOOK.PILL && flow === CHOICE_FLOW.DOWN;
-
-  return cn(LIST, LIST_LOOK[look], down ? "flex-col" : "flex-row");
+  return cn(LIST, LIST_LOOK[look], flow === CHOICE_FLOW.DOWN ? "flex-col" : "flex-row");
 }
 
 function OpenChoices<Value extends string>(props: ChoiceListOpen<Value>): React.JSX.Element {
