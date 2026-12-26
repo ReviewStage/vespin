@@ -37,7 +37,6 @@ import {
   multilineTextAlignment,
   navigationBarTitleDisplayMode,
   navigationTitle,
-  onSubmit,
   opacity,
   padding,
   pickerStyle,
@@ -268,12 +267,10 @@ function NameEditor({
   initialName,
   draftName,
   onDraftName,
-  onSubmitName,
 }: {
   readonly initialName: string;
   readonly draftName: string;
   readonly onDraftName: (next: string) => void;
-  readonly onSubmitName: () => void;
 }) {
   const colors = useColors();
   const clearSide = useScaledSize(MARK_SIZE.CLEAR_FIELD);
@@ -327,7 +324,6 @@ function NameEditor({
           foregroundStyle(colors.TEXT),
           multilineTextAlignment("center"),
           submitLabel("done"),
-          onSubmit(onSubmitName),
           tint(colors.ACCENT),
           frame({ maxWidth: Number.POSITIVE_INFINITY }),
           accessibilityLabel(WORDS.NAME_LABEL),
@@ -357,13 +353,11 @@ function HeroCard({
   initialName,
   draftName,
   onDraftName,
-  onSubmitName,
 }: {
   readonly face: ManagerFace;
   readonly initialName: string | undefined;
   readonly draftName: string;
   readonly onDraftName: (next: string) => void;
-  readonly onSubmitName: () => void;
 }) {
   const colors = useColors();
 
@@ -382,12 +376,7 @@ function HeroCard({
     >
       <HeroPreview face={face} />
       {initialName === undefined ? null : (
-        <NameEditor
-          initialName={initialName}
-          draftName={draftName}
-          onDraftName={onDraftName}
-          onSubmitName={onSubmitName}
-        />
+        <NameEditor initialName={initialName} draftName={draftName} onDraftName={onDraftName} />
       )}
     </VStack>
   );
@@ -874,7 +863,6 @@ export function useManagerFaceDraft({
           initialName={baselineName}
           draftName={draftName}
           onDraftName={setDraftName}
-          onSubmitName={() => undefined}
         />
         <ColorSwatchCard chosen={color} iconPalette={iconPalette} onChoose={handleChooseColor} />
         <VStack

@@ -16,7 +16,6 @@ it("aligns old and new line numbers across additions, deletions, context, and di
   ]);
 
   expect(gutter).toEqual({
-    digits: 2,
     rows: [" 9   9", "10    ", "    10", "      "],
   });
 });
@@ -28,7 +27,6 @@ it("widens both columns to the widest line number in the excerpt", () => {
   ]);
 
   expect(gutter).toEqual({
-    digits: 3,
     rows: [" 99   99", "     100"],
   });
 });
