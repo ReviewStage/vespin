@@ -22,7 +22,7 @@ export const recordingMarkTextSchema = describeWire(
     Schema.isMaxLength(RECORDING_LIMITS.MARK_TEXT_MAX_CHARS),
     Schema.isPattern(/^[^\r\n]*$/u),
   ),
-  `Short one-line label for the chapter or step, at most ${RECORDING_LIMITS.MARK_TEXT_MAX_CHARS} characters.`,
+  `One side's label in a before and after recording pair, such as "main" or "this PR".`,
 );
 
 export const recordingMarkNoteSchema = describeWire(

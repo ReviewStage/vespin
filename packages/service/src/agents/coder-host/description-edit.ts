@@ -64,23 +64,19 @@ const DESCRIPTION_EDIT = {
 const MAX_PDF_MB = (AGENT_BOUNDS.MAX_PDF_BYTES / 1_000_000).toFixed(1);
 
 const pictureSchema = Schema.Struct({
-  section: describeWire(
-    descriptionNoteSectionSchema,
-    "The heading the picture goes under, as a note's section names it.",
-  ),
+  section: describeWire(descriptionNoteSectionSchema, "The heading it goes under, without its #s."),
   path: describeWire(
     trimmedText(DESCRIPTION_EDIT.MAX_PATH_CHARS),
-    "The picture's file in your sandbox, such as a screenshot you took, a recording you made of " +
-      `a flow, or a sound clip you made, relative to the checkout or absolute: a PNG, JPEG, or WebP of at most ${PICTURE_BOUNDS.MAX_BYTES / 1_000_000} MB, ` +
-      `a WebM or MP4 video or a WAV, MP3, M4A, AAC, or Ogg sound clip of at most ${MAX_MEDIA_FILE_BYTES / 1_000_000} MB, which the description plays, ` +
-      `or a PDF of at most ${MAX_PDF_MB} MB, which it keeps as a file under the file's own name.`,
+    "The file in your sandbox, relative to the checkout or absolute: " +
+      `a PNG, JPEG, or WebP of at most ${PICTURE_BOUNDS.MAX_BYTES / 1_000_000} MB, a WebM or MP4 video or a sound clip ` +
+      `of at most ${MAX_MEDIA_FILE_BYTES / 1_000_000} MB, or a PDF of at most ${MAX_PDF_MB} MB.`,
   ),
   alt: describeWire(
     trimmedText(DESCRIPTION_EDIT.MAX_ALT_CHARS),
-    "What the picture shows, in a sentence: the words read in its place by anyone who cannot see it, models included.",
+    "What it shows, in a sentence, for a reader who cannot see it.",
   ),
   caption: Schema.optionalKey(
-    describeWire(trimmedText(DESCRIPTION_EDIT.MAX_CAPTION_CHARS), "A short line shown under it."),
+    describeWire(trimmedText(DESCRIPTION_EDIT.MAX_CAPTION_CHARS), "A short line under it."),
   ),
 });
 
@@ -97,15 +93,12 @@ const editedTaskSchema = Schema.Struct({ taskId: TASK_REF_INPUT });
 const readEditedTask = readEither(editedTaskSchema, { excess: EXCESS_KEYS.DROP });
 
 const EDIT_DESCRIPTION_INPUT = Schema.Struct({
-  taskId: describeWire(
-    TASK_REF_INPUT,
-    `The task whose description to edit, your own or another of your workspace, by ${TASK_REF_WORDS}.`,
-  ),
+  taskId: describeWire(TASK_REF_INPUT, `The task, by ${TASK_REF_WORDS}.`),
   ...descriptionNotesSchema.fields,
   pictures: Schema.optionalKey(
     describeWire(
       picturesSchema,
-      "Pictures to add, each at the end of its section, after the notes are taken.",
+      "Pictures to add, each at the end of its section, after the notes.",
     ),
   ),
 });
@@ -113,18 +106,14 @@ const EDIT_DESCRIPTION_INPUT = Schema.Struct({
 export const EDIT_DESCRIPTION_TOOL = {
   name: AGENT_TOOL.EDIT_DESCRIPTION,
   description:
-    "Take notes on the description of a task of your workspace, your own or another, which " +
-    `${AGENT_TOOL.READ_TASK} reads first, as its notetaker does: add a point under a heading, or replace ` +
-    "text copied exactly from it, headings and whole sections included, with what it becomes, or with " +
-    "nothing to delete it; a note may open headings of its own, to rename, split, merge, move, or drop sections. " +
-    "Write a file, a pull request, or an issue a note names as a mention, such as " +
-    "[@store.ts](https://github.com/<owner>/<name>/blob/HEAD/<path>). " +
-    "Add a picture, such as a screenshot of what you built, or a PDF you wrote, by its file in your sandbox under pictures. " +
-    "Every save is recorded in the description as yours, and you do not wait for an answer. A call's notes and pictures land together " +
-    "or not at all: where one names text or a heading the description does not hold exactly once, " +
-    "nothing is saved and the call answers the description as it stands, to retry from. " +
+    "Edit the description of a task of your workspace, your own or another: add a point under a " +
+    `heading, or replace text copied exactly from it. Read it first with ${AGENT_TOOL.READ_TASK}. ` +
+    "Name a file, a pull request, or an issue in it as a mention, such as " +
+    "[@store.ts](https://github.com/<owner>/<name>/blob/HEAD/<path>). A call's notes and pictures land " +
+    "together or not at all: where one names text or a heading the description does not hold exactly " +
+    "once, nothing is saved and the call answers the description as it stands, to retry from. " +
     `A turn may take at most ${DESCRIPTION_EDIT.MAX_NOTES_PER_TURN} notes across all its calls, each picture one: ` +
-    "batch your edits into fewer, larger replacements, such as one replace of a whole section rather than one per line.",
+    "replace a whole section rather than line by line.",
   inputSchema: EDIT_DESCRIPTION_INPUT,
 } as const;
 
