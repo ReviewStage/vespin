@@ -813,9 +813,9 @@ describe("the account's local database", () => {
   const ACME_AGENT = { ...agentListRow(ACME_TASK.id, 1_000), workspaceId: ACME_ID };
   const MACHINES = { machines: [] };
 
-  const listedService = (answers: boolean) =>
+  const listedService = (answers: () => boolean) =>
     recordingHttpClient((request) => {
-      if (!answers) return new Response(null, { status: 503 });
+      if (!answers()) return new Response(null, { status: 503 });
 
       if (request.pathname === HOSTED_SERVICE_PATH.LIVE_WORKSPACES) {
         return polled(WORKSPACES.queries);
@@ -844,7 +844,12 @@ describe("the account's local database", () => {
 
       yield* Effect.scoped(
         Effect.gen(function* () {
-          const first = yield* tab(stateRoot, hostStandingLayer, listedService(true));
+          const first = yield* tab(
+            stateRoot,
+            hostStandingLayer,
+            listedService(() => true),
+          );
+
           const toolsOf = () => heldTold(first.told, LIVE_READ.WORKSPACE_TOOLS, ACME_AGENT.id);
 
           yield* settled(() =>
@@ -870,7 +875,7 @@ describe("the account's local database", () => {
           const next = yield* tab(
             stateRoot,
             hostStandingBesideOpeningLayer,
-            listedService(false),
+            listedService(() => false),
             workspacesLaid,
           );
 
@@ -922,6 +927,7 @@ describe("the account's local database", () => {
     stateRoot: string,
     service: ReturnType<typeof recordingHttpClient>,
     retiring: () => void,
+    source = fixedAccountSource({ account: SIGNED_IN }),
   ) =>
     Layer.build(
       hostStandingBesideOpeningLayer.pipe(
@@ -929,7 +935,7 @@ describe("the account's local database", () => {
         Layer.provide(
           Layer.mergeAll(
             machineOver(stateRoot, { service: service.layer }),
-            fixedAccountSource({ account: SIGNED_IN }),
+            source,
             retiringBackend(stateRoot, retiring),
             Layer.succeed(FirstDrawn, Effect.void),
           ),
@@ -946,9 +952,13 @@ describe("the account's local database", () => {
           const listed = yield* Deferred.make<void>();
           const retired = yield* Deferred.make<void>();
 
-          const built = yield* keptLaunch(stateRoot, listedService(true), () => {
-            Deferred.doneUnsafe(retired, Effect.void);
-          });
+          const built = yield* keptLaunch(
+            stateRoot,
+            listedService(() => true),
+            () => {
+              Deferred.doneUnsafe(retired, Effect.void);
+            },
+          );
 
           Context.get(built, HostAssemblyTag).gateway.on(
             GATEWAY_EVENT.TASKS_CHANGED,
@@ -973,10 +983,14 @@ describe("the account's local database", () => {
           let listStood = false;
           const retired = yield* Deferred.make<void>();
 
-          const built = yield* keptLaunch(stateRoot, listedService(false), () => {
-            stood.push(listStood);
-            Deferred.doneUnsafe(retired, Effect.void);
-          });
+          const built = yield* keptLaunch(
+            stateRoot,
+            listedService(() => false),
+            () => {
+              stood.push(listStood);
+              Deferred.doneUnsafe(retired, Effect.void);
+            },
+          );
 
           Context.get(built, HostAssemblyTag).gateway.on(
             GATEWAY_EVENT.TASKS_CHANGED,
@@ -992,6 +1006,91 @@ describe("the account's local database", () => {
       );
 
       assert.deepEqual(stood, [true]);
+    }).pipe(Effect.provide(Layer.merge(NodeFileSystem.layer, NodePath.layer))),
+  );
+
+  it.effect("another account signed in on the same host gets none of the first's kept rows", () =>
+    Effect.gen(function* () {
+      const stateRoot = yield* temporaryDirectoryScoped("host-local-database-");
+      const fileSystem = yield* FileSystem.FileSystem;
+      const path = yield* Path.Path;
+      let another = false;
+      const answering = { now: true };
+      const told: string[] = [];
+      let retired = 0;
+      let gate: AccountSourceHost | undefined;
+
+      const keptTask = (accountId: string) =>
+        Effect.gen(function* () {
+          const folder = path.join(stateRoot, "accounts", accountId);
+
+          if (!(yield* fileSystem.exists(folder))) return undefined;
+          const files = yield* fileSystem.readDirectory(folder);
+
+          const texts = yield* Effect.forEach(files, (file) =>
+            Effect.map(fileSystem.readFile(path.join(folder, file)), (bytes) =>
+              Buffer.from(bytes).toString("latin1"),
+            ),
+          );
+
+          return texts.some((text) => text.includes(ACME_TASK.id));
+        });
+
+      yield* Effect.scoped(
+        Effect.gen(function* () {
+          const built = yield* keptLaunch(
+            stateRoot,
+            listedService(() => answering.now),
+            () => {
+              retired += 1;
+            },
+            fixedAccountSource({
+              account: {
+                ...SIGNED_IN,
+                get id() {
+                  return another ? "user-sam" : SIGNED_IN.id;
+                },
+                get email() {
+                  return another ? "sam@example.com" : SIGNED_IN.email;
+                },
+              },
+              opened: (opened) => {
+                gate = opened;
+              },
+            }),
+          );
+
+          Context.get(built, HostAssemblyTag).gateway.on(
+            GATEWAY_EVENT.TASKS_CHANGED,
+            ({ payload }) => void told.push(JSON.stringify(payload)),
+          );
+
+          const opening = Context.get(built, HostOpeningTag);
+          yield* opening.begin;
+          yield* opening.opened;
+          yield* settled(
+            () => retired === 1 && told.some((payload) => payload.includes(ACME_TASK.id)),
+          );
+          assert.equal(yield* keptTask(SIGNED_IN.id), true);
+
+          assert.ok(gate);
+          yield* gate.stopCapabilities;
+          answering.now = false;
+          another = true;
+          told.length = 0;
+          yield* gate.startCapabilities;
+          yield* settled(() => retired === 2);
+
+          assert.deepEqual(
+            {
+              first: yield* keptTask(SIGNED_IN.id),
+              second: yield* keptTask("user-sam"),
+              drawn: told.some((payload) => payload.includes(ACME_TASK.id)),
+            },
+            { first: undefined, second: false, drawn: false },
+          );
+        }),
+      );
     }).pipe(Effect.provide(Layer.merge(NodeFileSystem.layer, NodePath.layer))),
   );
 
