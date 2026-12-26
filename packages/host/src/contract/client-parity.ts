@@ -179,7 +179,7 @@ const IOS = {
     "Choosing which of the GitHub App's repositories a workspace reaches is setup's Connect GitHub on the desktop and the web for now",
   ),
   AGENT_KEYS: notYet(
-    "iOS's Agents page adds and removes plans and keys; renaming, ordering, a plan's default and its usage are the desktop's and the web's for now",
+    "iOS's Agents page adds and removes every provider's keys and the Claude and Codex plans; renaming, ordering, a plan's default and its usage are the desktop's and the web's for now",
   ),
   GEMINI_PLAN: notYet("Gemini's plan connects from the desktop's and the web's Settings for now"),
   SIGN_IN_SHEET: byDesign("The system's authentication sheet cancels its own sign-in"),

@@ -4,7 +4,7 @@ import {
   type CredentialProvider,
   HARNESS_INFO,
   HARNESS_PLAN,
-  HARNESSES,
+  HARNESSES_DRAWN,
   harnessReady,
   keepsPlan,
   keyLineWords,
@@ -49,7 +49,6 @@ const WORDS = {
   CONNECTED: INTEGRATION_STATUS_WORDS[INTEGRATION_STATUS.CONNECTED],
   ADD_CLAUDE_PLAN: "Paste a Claude token",
   ADD_CODEX_PLAN: "Sign in with ChatGPT",
-  ADD_KEY: (provider: CredentialProvider) => `Add an ${HARNESS_INFO[provider].keyName} API key`,
   READING: "Loading your keys",
 } as const;
 
@@ -79,6 +78,7 @@ export interface Removal {
   readonly title: string;
   readonly body: string;
   readonly verb: string;
+  readonly failed: string;
 }
 
 interface AgentKeysRead {
@@ -116,7 +116,7 @@ export function useAgentKeys(followed = true): AgentKeysRead {
 export function agentConnected(answer: ProviderKeysAnswer | undefined): boolean | undefined {
   return answer === undefined
     ? undefined
-    : HARNESSES.some((provider) => harnessReady(answer, provider));
+    : HARNESSES_DRAWN.some((provider) => harnessReady(answer, provider));
 }
 
 function HarnessSection({
@@ -201,7 +201,7 @@ function HarnessSection({
         />
       ) : null}
       <ActionRow
-        label={WORDS.ADD_KEY(provider)}
+        label={HARNESS_INFO[provider].addKey}
         symbol={GLYPH.ADD}
         onPress={() => paste(PASTE_KIND.KEY)}
       />
@@ -225,7 +225,7 @@ export function useAgentKeyRemoval(): AgentKeyRemoval {
       onDismiss={() => setAsked(undefined)}
       onAct={() => {
         if (asked === undefined || workspaceId === undefined) return;
-        const { provider, kind, subscriptionId } = asked;
+        const { provider, kind, subscriptionId, failed } = asked;
         setAsked(undefined);
         void write(
           () =>
@@ -236,14 +236,7 @@ export function useAgentKeyRemoval(): AgentKeyRemoval {
               ...(subscriptionId === undefined ? undefined : { subscriptionId }),
             }),
           {
-            refused: (removed) =>
-              "failure" in removed
-                ? kind === undefined
-                  ? CREDENTIAL_WORDS.DELETE_KEY_FAILED
-                  : provider === PROVIDER_KEY_PROVIDER.ANTHROPIC
-                    ? CREDENTIAL_WORDS.CLAUDE_DISCONNECT_FAILED
-                    : CREDENTIAL_WORDS.CHATGPT_DISCONNECT_FAILED
-                : undefined,
+            refused: (removed) => ("failure" in removed ? failed : undefined),
             retry: true,
           },
         );
@@ -274,7 +267,7 @@ export function AgentKeySections({ onRemove }: { readonly onRemove: (removal: Re
     );
   }
 
-  return HARNESSES.map((provider) => (
+  return HARNESSES_DRAWN.map((provider) => (
     <HarnessSection key={provider} provider={provider} answer={answer} onRemove={onRemove} />
   ));
 }

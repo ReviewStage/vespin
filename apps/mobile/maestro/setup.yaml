@@ -25,3 +25,8 @@ tags: [account]
 - assertVisible: "Connect a provider"
 - assertVisible: "Paste a Claude token"
 - takeScreenshot: setup-agent
+- scrollUntilVisible:
+    element: "Add a Gemini API key"
+- scrollUntilVisible:
+    element: "Add a Grok Build API key"
+- takeScreenshot: setup-agent-every-provider

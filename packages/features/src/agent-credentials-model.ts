@@ -44,6 +44,7 @@ export interface HarnessInfo {
   readonly mark: ModelProvider;
   readonly keyName: string;
   readonly keyNoun: string;
+  readonly addKey: string;
   readonly keyUrl: string;
   readonly keySite: string;
   readonly keyExample: string;
@@ -56,6 +57,7 @@ export const HARNESS_INFO = {
     mark: MODEL_PROVIDER.ANTHROPIC,
     keyName: "Anthropic",
     keyNoun: "an Anthropic key",
+    addKey: "Add an Anthropic API key",
     keyUrl: "https://console.anthropic.com/settings/keys",
     keySite: "Anthropic Console",
     keyExample: "sk-ant-api03-…",
@@ -66,6 +68,7 @@ export const HARNESS_INFO = {
     mark: MODEL_PROVIDER.OPENAI,
     keyName: "OpenAI",
     keyNoun: "an OpenAI key",
+    addKey: "Add an OpenAI API key",
     keyUrl: "https://platform.openai.com/api-keys",
     keySite: "OpenAI Platform",
     keyExample: "sk-proj-…",
@@ -76,6 +79,7 @@ export const HARNESS_INFO = {
     mark: MODEL_PROVIDER.CURSOR,
     keyName: "Grok Build",
     keyNoun: "a Grok Build key",
+    addKey: "Add a Grok Build API key",
     keyUrl: "https://cursor.com/dashboard/api",
     keySite: "Grok Build's dashboard",
     keyExample: "grok_…",
@@ -86,6 +90,7 @@ export const HARNESS_INFO = {
     mark: MODEL_PROVIDER.GOOGLE,
     keyName: "Gemini",
     keyNoun: "a Gemini key",
+    addKey: "Add a Gemini API key",
     keyUrl: "https://aistudio.google.com/apikey",
     keySite: "Google AI Studio",
     keyExample: "AIza…",
@@ -116,11 +121,6 @@ export const HARNESS_PLAN = {
 export function keepsPlan(provider: CredentialProvider): provider is PlanProvider {
   return HARNESS_SPEC[harnessOfProvider(provider)].plan !== undefined;
 }
-
-export const HARNESSES: readonly CredentialProvider[] = [
-  PROVIDER_KEY_PROVIDER.ANTHROPIC,
-  PROVIDER_KEY_PROVIDER.OPENAI,
-];
 
 export const HARNESSES_DRAWN: readonly CredentialProvider[] = MODEL_PROVIDERS;
 
@@ -215,6 +215,7 @@ export interface CredentialRemovalWords {
   readonly body: string;
   readonly verb: string;
   readonly running: string;
+  readonly failed: string;
 }
 
 export const PLAN_DISCONNECT_WORDS = {
@@ -223,18 +224,21 @@ export const PLAN_DISCONNECT_WORDS = {
     body: `Claude agents stop running on your Claude plan, and ${PRODUCT_NAME} deletes its token.`,
     verb: "Disconnect Claude plan",
     running: CREDENTIAL_WORDS.DISCONNECTING,
+    failed: CREDENTIAL_WORDS.CLAUDE_DISCONNECT_FAILED,
   },
   [PROVIDER_KEY_PROVIDER.OPENAI]: {
     title: "Disconnect your Codex plan?",
     body: `Codex agents stop running on this plan, and ${PRODUCT_NAME} signs out of it.`,
     verb: "Disconnect Codex plan",
     running: CREDENTIAL_WORDS.DISCONNECTING,
+    failed: CREDENTIAL_WORDS.CHATGPT_DISCONNECT_FAILED,
   },
   [PROVIDER_KEY_PROVIDER.GOOGLE]: {
     title: "Disconnect your Google AI plan?",
     body: `Gemini agents stop running on this plan, and ${PRODUCT_NAME} deletes its sign-in.`,
     verb: "Disconnect Google AI plan",
     running: CREDENTIAL_WORDS.DISCONNECTING,
+    failed: CREDENTIAL_WORDS.GEMINI_DISCONNECT_FAILED,
   },
 } as const satisfies Record<PlanProvider, CredentialRemovalWords>;
 
@@ -246,6 +250,7 @@ export function keyRemovalWords(provider: CredentialProvider): CredentialRemoval
     body: harness.keyLoss,
     verb: CREDENTIAL_WORDS.DELETE_KEY,
     running: CREDENTIAL_WORDS.DELETING,
+    failed: CREDENTIAL_WORDS.DELETE_KEY_FAILED,
   };
 }
 
