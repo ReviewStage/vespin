@@ -1,6 +1,7 @@
 @import "@repo/ui/tokens.css";
 @import "./base.css";
 @import "@repo/ui/styles.css";
+@import "./task-row.css";
 @import "./tasks.css";
 @import "./attachment-viewer.css";
 @import "./shell.css";

@@ -69,14 +69,11 @@ import {
   SelectionRegion,
   Stack,
   TaskPriorityMark,
-  type TaskRowCell,
   TaskStatusMark,
   TEXT_ELEMENT,
   TEXT_TONE,
   TEXT_VARIANT,
   Text,
-  taskRowColumns,
-  taskRowFit,
   useMinute,
   useRovingKeys,
 } from "@repo/ui";
@@ -125,6 +122,7 @@ import { sectionGlyph } from "./section-icon-picker.js";
 import { groupCount, sidebarFold } from "./sidebar-fold.js";
 import { type OpenedTask, openedTaskOf, type TaskRowTab, useTaskRowTab } from "./task-actions.js";
 import { TaskListRow } from "./task-list-row.js";
+import { type TaskRowCell, taskRowColumns, taskRowFit } from "./task-row.js";
 import { CreatorFace, useStandingDoor, WaitingCount } from "./task-row-parts.js";
 import { type ListFolds, useListFoldsChoice } from "./tasks-page-choices.js";
 import type { NamedManager } from "./tasks-page-managers.js";

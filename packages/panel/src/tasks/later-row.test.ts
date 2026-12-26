@@ -1,10 +1,10 @@
 // @vitest-environment jsdom
 
 import { LATER_SUBJECT } from "@repo/features/later-wire";
+import { List } from "@repo/ui";
 import { act, createElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeAll, expect, test, vi } from "vitest";
-import { List } from "../list-row/list-row.js";
 import { type LaterKnownRow, LaterRow } from "./later-row.js";
 
 declare global {

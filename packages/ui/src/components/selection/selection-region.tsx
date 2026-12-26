@@ -6,7 +6,7 @@ import {
   useListSelection,
 } from "./list-selection.js";
 
-export { selectionRun } from "./list-selection.js";
+export { type ListSelection, selectionRun } from "./list-selection.js";
 
 export function SelectionRegion({
   id,

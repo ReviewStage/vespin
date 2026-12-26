@@ -23,7 +23,6 @@ import {
   ListRow,
   type ListRowFold,
   type ListRowNest,
-  TaskRows,
   Tooltip,
 } from "@repo/ui";
 import { GLYPH, PlusIcon } from "@repo/ui/icons";
@@ -51,6 +50,7 @@ import { useAgentsSelection } from "./agents-selection.js";
 import { nestsOf } from "./nested-rows.js";
 import { type CountNoun, foldedCount } from "./sidebar-fold.js";
 import type { HeldTranscripts } from "./strip-tabs.js";
+import { TaskRows } from "./task-row.js";
 import type { ChosenRows } from "./tasks-selection.js";
 
 interface PlanAgentsPhone {

@@ -1,18 +1,7 @@
 import { repositoryLabel } from "@repo/features/task-list-model";
 import type { TaskSummary } from "@repo/features/task-wire";
 import { type ListColumn, TASK_PROPERTY } from "@repo/features/tasks-page-model";
-import {
-  type GroupFold,
-  SKELETON_KIND,
-  Skeleton,
-  SkeletonRegion,
-  TASK_ROW_CELL,
-  TASK_ROW_EDGES,
-  type TaskRowCell,
-  TaskRowSkeleton,
-  TaskRows,
-  useMinute,
-} from "@repo/ui";
+import { type GroupFold, SKELETON_KIND, Skeleton, SkeletonRegion, useMinute } from "@repo/ui";
 import { assigneeFace } from "@repo/ui/actor-model";
 import { memo, type ReactNode, useState } from "react";
 import { useCoarsePointer } from "../coarse-pointer.js";
@@ -25,6 +14,13 @@ import { SectionSkeleton } from "./person-frame.js";
 import { openedTaskOf, taskRowTab } from "./task-actions.js";
 import { taskCardOf } from "./task-card.js";
 import { TaskListRow } from "./task-list-row.js";
+import {
+  TASK_ROW_CELL,
+  TASK_ROW_EDGES,
+  type TaskRowCell,
+  TaskRowSkeleton,
+  TaskRows,
+} from "./task-row.js";
 import { type StandingDoor, useStandingDoor } from "./task-row-parts.js";
 
 const CELLS_WITH_FACE = [

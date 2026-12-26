@@ -70,7 +70,6 @@ import {
   useMenu,
   useMinute,
   usePageScroll,
-  VirtualTaskRows,
   VisuallyHidden,
 } from "@repo/ui";
 import {
@@ -145,6 +144,7 @@ import {
 import type { TaskHeadBack } from "./phone-head.js";
 import { PhoneBack, PhoneHead, phoneBar, phoneFindGroups } from "./phone-head.js";
 import { RecentTasks, RecentTasksSkeleton } from "./recent-tasks.js";
+import { VirtualTaskRows } from "./task-row.js";
 import type { ChosenRows } from "./tasks-selection.js";
 import { useAutomations } from "./use-automations.js";
 import { usePersonOpenSpan } from "./use-person-open-span.js";
