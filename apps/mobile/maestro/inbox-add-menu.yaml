@@ -17,16 +17,11 @@ tags: [composer, inbox]
 - waitForAnimationToEnd
 - tapOn:
     id: "composer-add"
-- assertVisible: "Send as a new thread to.*"
-- takeScreenshot: new-thread-switch
-- tapOn: "Send as a new thread to.*"
+- assertVisible: "Take Photo or Video"
+- assertVisible: "Photo Library"
+- assertVisible: "Choose Files"
+- assertNotVisible: "Machine"
+- assertNotVisible: "MCP servers"
+- assertNotVisible: "Send as a new thread.*"
 - waitForAnimationToEnd
-- assertVisible: "Start a new thread"
-- assertNotVisible: "Got it"
-- takeScreenshot: new-thread-box
-- tapOn:
-    id: "composer-add"
-- tapOn: "Send as a new thread to.*"
-- waitForAnimationToEnd
-- assertVisible: "Reply"
-- takeScreenshot: new-thread-off
+- takeScreenshot: inbox-add-menu

@@ -2,8 +2,13 @@ import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { expect, it } from "@effect/vitest";
 import { Database } from "@repo/database/core/query";
+import {
+  adoptedSessionSandbox,
+  sessionSandboxOf,
+} from "@repo/database/models/agent-session-sandboxes";
 import { createAgent, updateManagerInstructionsCommitted } from "@repo/database/models/agent-store";
 import { claimRuntimeSession } from "@repo/database/models/recorded-session";
+import { agentTable } from "@repo/database/schemas/agent";
 import { CONVERSATION_RUNTIME } from "@repo/database/storage-vocabulary";
 import {
   getTestDB,
@@ -14,14 +19,16 @@ import {
   startTask,
   WORKSPACE_ROLE,
 } from "@repo/database/testing";
-import { AGENT_CREDENTIAL_SOURCE } from "@repo/features/agent-wire";
+import { AGENT_CREDENTIAL_SOURCE, AGENT_MACHINE } from "@repo/features/agent-wire";
 import {
   SANDBOX_STATE,
   type SandboxState,
   type TerminalSummary,
 } from "@repo/features/terminal-wire";
-import { memorySandbox } from "@repo/sandbox/testing";
+import type { SandboxRegistry } from "@repo/sandbox";
+import { MEMORY_PROVIDER, memorySandbox } from "@repo/sandbox/testing";
 import { noNetwork } from "@repo/wire/testing";
+import { eq } from "drizzle-orm";
 import { Clock, type Context, Effect, Layer, Option, Result } from "effect";
 import { SqlClient } from "effect/sql";
 import { HostedEnvironment } from "../environment.js";
@@ -139,7 +146,7 @@ const ANALYTICS = recordingProductAnalytics();
 
 const standing = (bearers: ReadonlyMap<string, string>, sandbox: Layer.Layer<AgentSandbox>) =>
   Effect.gen(function* () {
-    const services = yield* Effect.context<SqlClient.SqlClient | Database>().pipe(
+    const services = yield* Effect.context<SqlClient.SqlClient | Database | SandboxRegistry>().pipe(
       Effect.provide(
         Layer.mergeAll(
           Layer.succeed(SqlClient.SqlClient, yield* SqlClient.SqlClient),
@@ -217,6 +224,60 @@ const terminalsOf = (agentId: string) => `/api/agents/${agentId}/terminals`;
 const _resumeOf = (agentId: string) => `/api/agents/${agentId}/sandbox/resume`;
 const portsOf = (agentId: string) => `/api/agents/${agentId}/ports`;
 const terminalOf = (agentId: string, terminalId: string) => `${terminalsOf(agentId)}/${terminalId}`;
+
+it.layer(SUITE)("resetting an agent's sandbox", (it) => {
+  it.effect("another account cannot reset it, and its member's reset forgets its binding", () =>
+    Effect.gen(function* () {
+      const { userId, agent, sessionId } = yield* openAgent;
+      const stranger = yield* openGithubUser();
+      const instance = `agent-sandbox-${randomUUID()}`;
+      yield* adoptedSessionSandbox(
+        { sessionId, agentId: agent.id, recordedAt: new Date(0) },
+        { provider: MEMORY_PROVIDER, namespace: "", instanceId: instance },
+      );
+
+      const call = yield* standing(
+        new Map([
+          ["Bearer owner", userId],
+          ["Bearer stranger", stranger],
+        ]),
+        scriptedSandbox(SANDBOX_STATE.STOPPED).layer,
+      );
+
+      const path = `/api/agents/${agent.id}/sandbox/reset`;
+      const refused = yield* call(path, "Bearer stranger", { method: "POST" });
+      assert.equal(refused.status, 404);
+      assert.ok(Option.isSome(yield* sessionSandboxOf(sessionId)));
+
+      const reset = yield* call(path, "Bearer owner", { method: "POST" });
+      assert.equal(reset.status, 200);
+      assert.equal(reset.body.agent.id, agent.id);
+      assert.ok(Option.isNone(yield* sessionSandboxOf(sessionId)));
+    }),
+  );
+
+  it.effect("an agent on a device has no cloud sandbox to reset", () =>
+    Effect.gen(function* () {
+      const { userId, agent } = yield* openAgent;
+      const db = yield* Database;
+      yield* db
+        .update(agentTable)
+        .set({ machine: AGENT_MACHINE.DEVICE })
+        .where(eq(agentTable.id, agent.id));
+
+      const call = yield* standing(
+        new Map([["Bearer owner", userId]]),
+        scriptedSandbox(SANDBOX_STATE.STOPPED).layer,
+      );
+
+      const refused = yield* call(`/api/agents/${agent.id}/sandbox/reset`, "Bearer owner", {
+        method: "POST",
+      });
+
+      assert.equal(refused.status, 400);
+    }),
+  );
+});
 
 it.layer(SUITE)("the agent terminals procedures", (it) => {
   it.effect(

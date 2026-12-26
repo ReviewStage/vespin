@@ -168,18 +168,6 @@ test("an option pressed on an open decide sends the words and pictures typed in 
   });
 });
 
-test("an option pressed while the box starts a new thread sends only the pick and leaves the box's words for that thread", () => {
-  const thread = [{ ...said(1), id: ASK_ID, ask: DECIDE }];
-  const box = { ...EMPTY_INBOX_DRAFT, note: "A new topic." };
-  const pressed = withPicks(EMPTY_INBOX_DRAFT, ["Payroll"]);
-
-  expect(inboxThreadSend(thread, answerWithBox(pressed, box, true))).toEqual({
-    text: "",
-    attachments: [],
-    answers: { ask: ASK_ID, reply: INBOX_REPLY.CHOSE, choices: ["Payroll"] },
-  });
-});
-
 test("a reply to an item awaiting approval carries its revision, and a reply to an open ask does not", () => {
   const awaiting: InboxItem = {
     id: ASK_ID,

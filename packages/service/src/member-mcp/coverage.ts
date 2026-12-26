@@ -287,6 +287,7 @@ export const MEMBER_MCP_EXCLUSIONS = {
     endTerminal: SCREEN_ONLY,
     runActionOutput: SCREEN_ONLY,
     clear: NOT_YET_BUILT,
+    sandboxReset: NOT_YET_BUILT,
     remindThread: NOT_YET_BUILT,
     doneThread: NOT_YET_BUILT,
     readButton: SCREEN_ONLY,

@@ -665,6 +665,15 @@ export const AGENT_ACTS = declaredActs({
     unanswered: AGENT_UNANSWERED,
     byHand: true,
   }),
+  AGENTS_RESET_SANDBOX: hostAct({
+    input: agentStopParamsSchema,
+    output: agentAgentAnswerSchema,
+    refusal: "Could not reset the agent's sandbox on this system.",
+    panelOnly: true,
+    door: ACT.REMOTE_WORK,
+    unanswered: AGENT_UNANSWERED,
+    byHand: true,
+  }),
   AGENTS_BOOT: hostAct({
     input: agentStopParamsSchema,
     output: agentAgentAnswerSchema,

@@ -1179,7 +1179,6 @@ function ThreadDetail({
               <ThreadComposer
                 item={item}
                 answer={answer}
-                agentName={agentName}
                 place={{ workspaceId, taskId: task?.id, repository: holderRepository(holder) }}
                 doors={askDoors}
                 askInThread={askInThread}
@@ -1227,7 +1226,6 @@ function ThreadDetail({
             <ThreadComposer
               item={item}
               answer={answer}
-              agentName={agentName}
               place={{ workspaceId, taskId: task?.id, repository: holderRepository(holder) }}
               doors={askDoors}
               askInThread={askInThread}
