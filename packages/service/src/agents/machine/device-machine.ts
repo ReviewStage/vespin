@@ -7,7 +7,7 @@ import {
   type AgentMachinePlace,
   agentPlaceOf,
 } from "@repo/database/models/agent-place";
-import { hasRepository, readAgent } from "@repo/database/models/agent-store";
+import { type Agent, hasRepository, readAgent } from "@repo/database/models/agent-store";
 import {
   type DeviceAgentPin,
   deviceAgentLineQueuedAfter,
@@ -152,7 +152,8 @@ export const macCheckoutsOf = (userId: string, deviceId: string) =>
   Effect.map(
     ownLayoutOf(userId, deviceId),
     Option.map((device) => ({
-      checkoutPathOf: (agentId: string) => macFolders(device, agentId).checkoutPath,
+      cwdOf: (agent: Pick<Agent, "id">) => macFolders(device, agent.id).checkoutPath,
+      checkoutPathOf: (agent: Pick<Agent, "id">) => macFolders(device, agent.id).checkoutPath,
     })),
   );
 
@@ -257,6 +258,7 @@ const layoutOf = (
     const folders = macFolders(device.value, agentId);
 
     const layout: MachineLayout = {
+      cwd: folders.checkoutPath,
       checkoutPath: folders.checkoutPath,
       installedSkills: undefined,
       skillsUpload: undefined,
@@ -804,7 +806,7 @@ function deviceMachineOver(ctx: DeviceMachineContext): DeviceMachineService {
     onSession: (session) =>
       Effect.succeed({
         readFile: (path, bound) => readFile(ctx, session, path, bound),
-        checkoutPath: checkoutPathOf(ctx, session),
+        cwd: checkoutPathOf(ctx, session),
         writeFile: (file) => writeFile(ctx, session, file),
         diffCheckout: (range) => diffCheckout(ctx, session, range),
         renderRecordingGif: () => Effect.succeed(undefined),

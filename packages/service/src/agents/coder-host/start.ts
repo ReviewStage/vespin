@@ -145,6 +145,7 @@ import {
 import { runsInSandbox, type SandboxedAgent } from "../machine/in-sandbox.js";
 import { mentionedServers } from "../mentioned-context.js";
 import { readMentioned } from "../mentioned-reads.js";
+import { startingCwd } from "../repository-folder.js";
 import {
   type AgentSessions,
   RUNTIME_REFUSAL,
@@ -152,6 +153,7 @@ import {
   type TypedTurn,
 } from "../sessions/agent-sessions.js";
 import { handedFilesOf } from "../uploaded-files.js";
+import { connectedRepositories } from "../workspace-drive.js";
 import { agentFailureSaid, agentLogIds } from "./agent-log.js";
 import {
   type AccountKeyRows,
@@ -1001,6 +1003,26 @@ const startedAsOf = Effect.fnUntraced(function* (
   );
 });
 
+const cloudCwdOf = Effect.fnUntraced(function* (
+  userId: string,
+  landing: StartLanding,
+  source: Agent | undefined,
+): Effect.fn.Return<
+  string | undefined,
+  HostedRefusal,
+  DatabaseServices | HttpClient.HttpClient | GitHubApp
+> {
+  const { repository, startedFrom, workspaceId } = landing;
+
+  if (repository === null) return undefined;
+
+  if (source !== undefined && startedFrom?.snapshot !== undefined) return source.cwd ?? undefined;
+
+  const connected = yield* githubReachOrRefusal(connectedRepositories({ workspaceId, userId }));
+
+  return startingCwd(repository, connected.length);
+});
+
 const extrasReached = Effect.fnUntraced(function* (
   landing: StartLanding,
   member: string | undefined,
@@ -1149,6 +1171,11 @@ export const startAgent = /* @__PURE__ */ Effect.fn("web/startAgent")(function* 
 
   if (placed.machine === AGENT_MACHINE.VERCEL) yield* cloudStartGate(userId, landing.workspaceId);
 
+  const cwd =
+    placed.machine === AGENT_MACHINE.VERCEL && ask.kind !== AGENT_KIND.MANAGER
+      ? yield* cloudCwdOf(userId, landing, rules.source)
+      : undefined;
+
   const creating = createAgent(userId, {
     ...brief,
     automationId: ask.automationId,
@@ -1178,6 +1205,7 @@ export const startAgent = /* @__PURE__ */ Effect.fn("web/startAgent")(function* 
     permissionMode: startingMode,
     githubAccess: reached?.access,
     startBranch: branch,
+    cwd,
     extraRepositories,
     disabledServers: rules.disabledServers ?? [],
     mentionedServers:

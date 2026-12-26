@@ -7,7 +7,7 @@ import { repositoryFolderOf } from "./repository-folder.js";
 
 export const cloudRunActionsOf = /* @__PURE__ */ Effect.fnUntraced(function* (
   userId: string,
-  agent: Pick<Agent, "id" | "organizationId" | "repository">,
+  agent: Pick<Agent, "id" | "organizationId" | "repository" | "cwd">,
 ) {
   const repositories = yield* readAgentRepositories(userId, agent.id);
 

@@ -76,7 +76,7 @@ export function cursorAdapter(options: RunnerSessionsOptions): LaunchAdapter {
 
       const written: CursorConfig = {
         harness: RUNNER_HARNESS.CURSOR,
-        cwd: layout.checkoutPath,
+        cwd: layout.cwd,
         agentId: agent.id,
         sdk: layout.cursorSdk,
         session: resume ?? `${CURSOR_AGENT_PREFIX}${randomUUID()}`,

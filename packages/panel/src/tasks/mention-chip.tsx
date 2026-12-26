@@ -1076,7 +1076,7 @@ export function drawnLinkChip(
 
 export function fileChip(written: string, doors: MentionDoors, state?: ReactNode): ReactNode {
   const repository = doors.place.repository;
-  const path = checkoutRelativePath(written);
+  const path = checkoutRelativePath(written, repository);
 
   if (repository === null || path === undefined) return undefined;
   const target = encodeMention({ kind: MENTION_KIND.FILE, path }, doors.place);

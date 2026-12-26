@@ -27,8 +27,8 @@ import {
   copyStalled,
   type RepositoryCopy,
 } from "./repository-copies.js";
-import { copyFailedMarkOf } from "./repository-folder.js";
-import { REPOSITORY_SANDBOX_CONTRACT } from "./repository-sandbox-contract.js";
+import { copyFailedMarkOf, ownFolderOf } from "./repository-folder.js";
+import { inWorkspace, REPOSITORY_SANDBOX_CONTRACT } from "./repository-sandbox-contract.js";
 import { sessionPlacedSandbox } from "./sandbox-placement.js";
 import { touchAgentSandbox } from "./sandbox-use.js";
 import {
@@ -51,7 +51,7 @@ const CHECKOUT_AWAITED = "checkout-awaited";
 
 const HELD_SCRIPT = [
   `for git in ${SANDBOX_PATH.WORKSPACE}/*/*/.git; do [ -d "$git" ] && dirname "$git"; done`,
-  `if [ -d ${SANDBOX_PATH.CHECKOUT} ] && [ ! -L ${SANDBOX_PATH.CHECKOUT} ] && [ ! -e ${SANDBOX_PATH.CHECKOUT}/.git ]; then echo ${CHECKOUT_AWAITED}; fi`,
+  `if [ -d "$1" ] && [ ! -L "$1" ] && [ ! -e "$1/.git" ]; then echo ${CHECKOUT_AWAITED}; fi`,
   "exit 0",
 ].join("\n");
 
@@ -97,10 +97,6 @@ function landingFolderOf(copy: RepositoryCopy): string {
   return `${SANDBOX_PATH.WORKSPACE}/${copy.checkout?.into ?? copy.folder}`;
 }
 
-function checkoutFolderOf(path: string): string {
-  return path.slice(SANDBOX_PATH.WORKSPACE.length + 1);
-}
-
 interface AgentCopyRepository extends RepositoryCopy {
   readonly fullName: string;
   readonly member: string | undefined;
@@ -138,11 +134,11 @@ export const runningSandbox = (sessionId: string) =>
     };
   });
 
-const heldIn = (api: SandboxService, place: SandboxRunning) =>
+const heldIn = (api: SandboxService, place: SandboxRunning, checkoutFolder: string) =>
   Effect.gen(function* () {
     const ran = yield* api.run(place, {
       command: "bash",
-      args: ["-c", HELD_SCRIPT],
+      args: ["-c", HELD_SCRIPT, "held", checkoutFolder],
     });
 
     const prefix = `${SANDBOX_PATH.WORKSPACE}/`;
@@ -173,14 +169,15 @@ const copiesNeverStarted = (agentId: string, userId: string, sessionId: string) 
     const opened = yield* runningSandbox(sessionId);
 
     if (Option.isNone(agent) || opened === undefined) return;
-    const held = yield* heldIn(opened.api, opened.place);
+    const checkoutFolder = ownFolderOf(agent.value);
+    const held = yield* heldIn(opened.api, opened.place, checkoutFolder);
     const extras = yield* extrasMissing(userId, agent.value, held);
 
     yield* copiesFailedMarked(
       opened.api,
       opened.place,
       [
-        ...(held.checkoutAwaited ? [SANDBOX_PATH.CHECKOUT] : []),
+        ...(held.checkoutAwaited ? [checkoutFolder] : []),
         ...extras.map((folder) => `${SANDBOX_PATH.WORKSPACE}/${folder}`),
       ],
       "the copy could not be started",
@@ -245,8 +242,14 @@ const copyStartedIn = Effect.fn("web/copyStartedIn")(function* (
   const { api, place } = opened;
   const workspaceId = agent.value.organizationId;
 
-  const [wanted, held] = yield* Effect.all(
-    [connectedRepositories({ workspaceId, userId }), heldIn(api, place)],
+  const checkoutFolder = ownFolderOf(agent.value);
+
+  const [wanted, held, repositories] = yield* Effect.all(
+    [
+      connectedRepositories({ workspaceId, userId }),
+      heldIn(api, place, checkoutFolder),
+      readAgentRepositories(userId, agentId),
+    ],
     { concurrency: "unbounded" },
   );
 
@@ -281,6 +284,10 @@ const copyStartedIn = Effect.fn("web/copyStartedIn")(function* (
       each === ownEntry || workspaceFolderOf(token.repository.fullName) !== ownFolder,
   );
 
+  const baseBranches = new Map(
+    repositories.map((each) => [workspaceFolderOf(each.repository), each.baseBranch]),
+  );
+
   const copies = distinct.map(({ each, token }): AgentCopyRepository => {
     const folder = workspaceFolderOf(token.repository.fullName);
     const { defaultBranch } = token.repository;
@@ -290,14 +297,14 @@ const copyStartedIn = Effect.fn("web/copyStartedIn")(function* (
     return {
       folder,
       url: `https://github.com/${token.repository.fullName}.git`,
-      branch: into?.startBranch ?? defaultBranch,
+      branch: baseBranches.get(workspaceFolderOf(each.fullName)) ?? defaultBranch,
       fullName: each.fullName,
       member: each.member,
       ...(into === undefined
         ? undefined
         : {
             checkout: {
-              into: checkoutFolderOf(SANDBOX_PATH.CHECKOUT),
+              into: inWorkspace(checkoutFolder),
               recordedAs: into.repository,
               fallback: defaultBranch,
             },
@@ -318,7 +325,7 @@ const copyStartedIn = Effect.fn("web/copyStartedIn")(function* (
     yield* copiesFailedMarked(
       api,
       place,
-      [SANDBOX_PATH.CHECKOUT],
+      [checkoutFolder],
       `the repository could not be reached: ${ownUnreached.why}`,
     );
   }

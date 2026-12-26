@@ -45,6 +45,7 @@ export interface MachinePlace {
 }
 
 export interface MachineLayout {
+  readonly cwd: string;
   readonly checkoutPath: string;
   readonly installedSkills: string | undefined;
   readonly skillsUpload: string | undefined;
@@ -197,6 +198,7 @@ export interface RunnerLaunch<A, E, R, EL, RL, ES = never, RS = never> {
   readonly agentId: string;
   readonly name: MachineName;
   readonly runnerDigests?: RunnerDigests | undefined;
+  readonly layout: Pick<MachineLayout, "cwd" | "checkoutPath">;
   readonly skills?: Effect.Effect<readonly SandboxFile[], StoreFailure, DatabaseServices>;
   readonly started?: Effect.Effect<void, ES, RS>;
   readonly ready: Effect.Effect<A, E, R>;
@@ -229,7 +231,7 @@ export interface SessionMachine {
     path: string,
     bound: number,
   ) => Effect.Effect<Uint8Array | undefined, SandboxError>;
-  readonly checkoutPath: Effect.Effect<string, SandboxError | LaunchRefused>;
+  readonly cwd: Effect.Effect<string, SandboxError | LaunchRefused>;
   readonly writeFile: (file: {
     readonly name: string;
     readonly contents: Uint8Array;

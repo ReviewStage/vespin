@@ -4,6 +4,7 @@ import { Effect, Option } from "effect";
 import type { HttpClient } from "effect/http";
 import type { AgentImage } from "../agents/coder-host/agent-image.js";
 import { sessionRouteLock, throughPortProxy } from "../agents/held-port-proxy.js";
+import { foldersOfSession, ownFolderOf } from "../agents/repository-folder.js";
 import { sessionPlacedSandbox } from "../agents/sandbox-placement.js";
 import { proxySocket } from "../agents/sandbox-port-proxy.js";
 import { AgentSandbox, agentSandboxLayer } from "../agents/terminal/agent-sandbox.js";
@@ -52,7 +53,9 @@ export const tunnelDependencies: Effect.Effect<TunnelDependencies, never, Tunnel
         Effect.gen(function* () {
           const sandboxes = yield* run(sessionPlacedSandbox(sessionId));
 
-          if (!tunnelBridgeStarted(yield* sandboxes.run(running, startTunnelBridge()))) {
+          const root = ownFolderOf(yield* run(foldersOfSession(sessionId)));
+
+          if (!tunnelBridgeStarted(yield* sandboxes.run(running, startTunnelBridge(root)))) {
             return yield* new SandboxUnavailable({
               call: SANDBOX_CALL.CMD,
               detail: "the tunnel bridge did not start",

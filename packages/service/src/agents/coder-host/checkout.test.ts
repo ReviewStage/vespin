@@ -42,6 +42,7 @@ import {
 } from "../../testing/github-app-fake.js";
 import { sandboxDouble } from "../../testing/repository-sandbox.js";
 import { GIT_CREDENTIAL_ACCESS } from "../github-credential.js";
+import { ownFolderOf } from "../repository-folder.js";
 import { REPOSITORY_SANDBOX_CONTRACT } from "../repository-sandbox-contract.js";
 import {
   type AgentRepositoryRead,
@@ -178,7 +179,7 @@ const finish = (
   read: AgentRepositoryRead,
 ) =>
   Effect.flatMap(agentCheckoutPlan(target, agent, read), (plan) =>
-    finishCheckoutWith(sandbox, plan),
+    finishCheckoutWith(sandbox, ownFolderOf(agent), plan),
   );
 
 const checkOutAndFinish = (
@@ -536,7 +537,7 @@ it.effect("a refused working folder says what the machine answered", () =>
 
     const machine = { run: () => Promise.resolve({ exitCode: 1, stdout: "", stderr: denied }) };
 
-    const refused = yield* Effect.flip(openWorkingFolder(machine));
+    const refused = yield* Effect.flip(openWorkingFolder(machine, "/workspace/repository"));
 
     assert.ok(refused.reason.includes(denied));
   }),

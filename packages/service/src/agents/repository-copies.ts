@@ -13,7 +13,7 @@ import {
   includedConfigEnv,
   type RepositoryCredential,
 } from "./github-credential.js";
-import { REPOSITORY_SANDBOX_CONTRACT } from "./repository-sandbox-contract.js";
+import { inWorkspace, REPOSITORY_SANDBOX_CONTRACT } from "./repository-sandbox-contract.js";
 import { LANDED_INTO_FUNCTION } from "./repository-shell.js";
 import { LINK_SANDBOX_STATE_FOLDER, SANDBOX_STATE_FOLDER } from "./sandbox-state-folder.js";
 
@@ -114,7 +114,9 @@ const CHECKOUT_COPY_LINES = [
   'if [ -n "$into" ]; then',
   "  checkout_failed() {",
   `    outcome "$index" ${COPY_OUTCOME.FAILED} "$said"`,
-  `    mkdir -p ${SANDBOX_STATE_FOLDER} && cp "$said" ${SANDBOX_PATH.CHECKOUT_FAILED}`,
+  `    mark="${SANDBOX_PATH.COPIES_FAILED}/$into"`,
+  `    if [ "$into" = ${inWorkspace(SANDBOX_PATH.CHECKOUT)} ]; then mark=${SANDBOX_PATH.CHECKOUT_FAILED}; fi`,
+  '    mkdir -p "$(dirname "$mark")" && cp "$said" "$mark"',
   "    exit 0",
   "  }",
   "  checkout_linked() {",

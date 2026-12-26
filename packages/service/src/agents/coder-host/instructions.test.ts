@@ -54,7 +54,12 @@ const ON_THE_MAC = "You run straight on the developer's own machine";
 
 const NEVER_ASK_FOR_A_TOKEN = "Never ask anyone for a GitHub token";
 
-const cloudCoderInstructions = (repository: string | null, startBranch?: string) =>
+const cloudCoderInstructions = (
+  repository: string | null,
+  startBranch?: string,
+  cwd?: string,
+  extras: readonly string[] = [],
+) =>
   Effect.gen(function* () {
     const userId = yield* openAccount;
     const task = yield* startTask(userId, { name: "Landing page" });
@@ -68,6 +73,7 @@ const cloudCoderInstructions = (repository: string | null, startBranch?: string)
       prompt: null,
       repository,
       ...(startBranch === undefined ? undefined : { startBranch }),
+      cwd,
       runtime: CONVERSATION_RUNTIME.CLAUDE_CODE,
       machine: AGENT_MACHINE.VERCEL,
     });
@@ -75,6 +81,12 @@ const cloudCoderInstructions = (repository: string | null, startBranch?: string)
     const agent = Option.getOrThrow(started).agent;
 
     return agentCoderInstructions(agent, {
+      repositories: extras.map((each) => ({
+        repository: each,
+        headBranch: null,
+        pullRequest: null,
+        baseBranch: null,
+      })),
       authorship: undefined,
       workspace: "acme",
       developerName: undefined,
@@ -140,6 +152,28 @@ it.layer(getTestDB())("a coding agent's instructions", (it) => {
       Effect.gen(function* () {
         expect(yield* cloudCoderInstructions(null)).not.toContain(NEVER_ASK_FOR_A_TOKEN);
         expect(yield* cloudCoderInstructions("acme/relay")).not.toContain(NEVER_ASK_FOR_A_TOKEN);
+      }),
+  );
+
+  it.effect(
+    "a cloud agent is told the folder each of its repositories is in, and to run git there where its shell starts above them",
+    () =>
+      Effect.gen(function* () {
+        const alone = yield* cloudCoderInstructions("Acme/Relay", "main", "/workspace/acme/relay");
+
+        const among = yield* cloudCoderInstructions("Acme/Relay", "main", "/workspace", [
+          "Acme/Api",
+        ]);
+
+        expect(alone).toContain(
+          "`Acme/Relay` is checked out at `/workspace/acme/relay` on `main`; Bash starts there.",
+        );
+        expect(among).toContain(
+          "`Acme/Relay` is checked out at `/workspace/acme/relay` on `main`.",
+        );
+        expect(among).toContain("`Acme/Api`, at `/workspace/acme/api`.");
+        expect(among).toContain("Bash starts in `/workspace`, which is no repository itself");
+        expect(alone + among).not.toContain("/workspace/repository");
       }),
   );
 
