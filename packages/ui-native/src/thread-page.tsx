@@ -9,6 +9,7 @@ import {
   ToolbarItem,
   useNativeState,
   VStack,
+  ZStack,
 } from "@expo/ui/swift-ui";
 import * as SwiftModifiers from "@expo/ui/swift-ui/modifiers";
 import {
@@ -92,6 +93,7 @@ import { TRY_AGAIN_WORDS } from "./empty-state.js";
 import { FileChip } from "./file-chip.js";
 import { font } from "./font.js";
 import { useDockRoom } from "./glass-bar.js";
+import { DEFAULT_DOCK_ROOM } from "./glass-dock-model.js";
 import { GLYPH, type Glyph, glyphImage } from "./glyph.js";
 import {
   type HeldAct,
@@ -1703,6 +1705,7 @@ export function CatchUpCard(props: CatchUpCardProps) {
   } = props;
 
   const reduceMotion = useReduceMotion();
+  const [footRoom, setFootRoom] = useState(foot === undefined ? 0 : DEFAULT_DOCK_ROOM);
 
   const root = replies?.root ?? (older === undefined ? undefined : messages[0]?.id);
   const olderFrom = older?.from;
@@ -1779,7 +1782,7 @@ export function CatchUpCard(props: CatchUpCardProps) {
 
   return (
     <PictureSetProvider>
-      <VStack spacing={0}>
+      <ZStack alignment="bottom">
         <Scroll
           bar={SCROLL_BAR.APART}
           modifiers={[
@@ -1834,11 +1837,15 @@ export function CatchUpCard(props: CatchUpCardProps) {
               onOlderStanding={showOlder}
             />
             {asking === undefined ? null : <AskInThread card={asking.card} onFrame={undefined} />}
-            <Spacer modifiers={[frame({ height: SPACE.S4 }), id(THREAD_END)]} />
+            <Spacer modifiers={[frame({ height: SPACE.S4 + footRoom }), id(THREAD_END)]} />
           </VStack>
         </Scroll>
-        {foot}
-      </VStack>
+        {foot === undefined ? null : (
+          <VStack modifiers={[onGeometryChange(({ height }) => setFootRoom(height))]}>
+            {foot}
+          </VStack>
+        )}
+      </ZStack>
     </PictureSetProvider>
   );
 }
