@@ -8,11 +8,12 @@ import { emojiSchema } from "./emoji-wire.js";
 import { INBOX_RUNS, INBOX_SHOW, INBOX_WHOSE } from "./inbox-list-model.js";
 import { managerFaceSchema } from "./manager-face.js";
 import { mergeMethodSchema } from "./pull-request-write-wire.js";
-import { ASSIGNED_TO, TASK_GROUPING } from "./task-list-model.js";
+import { ASSIGNED_TO } from "./task-list-model.js";
 import { taskSectionIconSchema } from "./task-section-wire.js";
 import { TASK_PRIORITY_ORDER, TASK_STATUS, TASK_STATUS_ORDER } from "./task-wire.js";
 import {
   COMPLETED_WINDOW,
+  RETIRED_REPOSITORY_GROUPING,
   TASK_MAKER_ORDER,
   TASK_PROPERTY_ORDER,
   TASKS_GROUPING,
@@ -81,6 +82,11 @@ const inboxWhoseSchema = Schema.Union([
   }),
 ]);
 
+export const SIDEBAR_TASK_GROUPING = {
+  REPOSITORY: RETIRED_REPOSITORY_GROUPING,
+  NONE: "none",
+} as const;
+
 const foldedSchema = Schema.Boolean;
 
 const idsSchema = Schema.Array(Schema.String);
@@ -97,7 +103,9 @@ export const keptTasksFilterSchema = Schema.Struct({
 });
 
 export const keptTasksDisplaySchema = Schema.Struct({
-  grouping: Schema.optionalKey(Schema.Literals(Object.values(TASKS_GROUPING))),
+  grouping: Schema.optionalKey(
+    Schema.Literals([...Object.values(TASKS_GROUPING), RETIRED_REPOSITORY_GROUPING]),
+  ),
   order: Schema.optionalKey(Schema.Literals(Object.values(TASKS_ORDER))),
   emptyGroups: Schema.optionalKey(Schema.Boolean),
   completed: Schema.optionalKey(Schema.Literals(Object.values(COMPLETED_WINDOW))),
@@ -139,7 +147,7 @@ export const VIEW_CHOICE = {
     VIEW_CHOICE_KEY.SIDEBAR_TASK_VIEW,
     VIEW_CHOICE_SCOPE.WORKSPACE,
     Schema.Struct({
-      grouping: Schema.Literals(Object.values(TASK_GROUPING)),
+      grouping: Schema.Literals(Object.values(SIDEBAR_TASK_GROUPING)),
       assignedTo: assignedToSchema,
       finishedSubTasks: Schema.Boolean,
     }),

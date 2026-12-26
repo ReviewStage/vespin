@@ -19,7 +19,6 @@ import { inAgentListOrder, taskAgentsWorking } from "@repo/features/task-agents-
 import {
   type ChildTaskCount,
   childTaskCounts,
-  NO_REPOSITORY,
   type TaskListView,
   tasksHeadOf,
 } from "@repo/features/task-list-model";
@@ -49,13 +48,7 @@ import {
   taskRowLook,
   taskTree,
 } from "@repo/features/task-tree-model";
-import type {
-  ListedPullRequest,
-  RepositoryPin,
-  Task,
-  TaskPriority,
-  TaskSummary,
-} from "@repo/features/task-wire";
+import type { ListedPullRequest, Task, TaskPriority, TaskSummary } from "@repo/features/task-wire";
 import {
   type HeldTaskWrites,
   heldLetGo,
@@ -72,7 +65,6 @@ import {
   MARK_FAILED_NOTES,
   PRIORITY_FAILED_NOTE,
   RENAME_FAILED_NOTE,
-  REPOSITORY_PIN_FAILED_NOTES,
   type StopAgentsWords,
   settleFailedNote,
   TASK_MARK,
@@ -123,12 +115,7 @@ import { useMenuPhotos } from "../menu-photos.js";
 import { registerShakeUndo } from "../shake-undo/shake-undo.js";
 import { useOnScreen } from "../use-on-screen.js";
 import { useWrite, WRITE_SUBJECT } from "../use-write.js";
-import {
-  sendRepositoryPin,
-  sendSectionWrites,
-  useDrawnRepositoryPins,
-  useDrawnSections,
-} from "./sidebar-drawn.js";
+import { sendSectionWrites, useDrawnSections } from "./sidebar-drawn.js";
 import { useSubTaskReads } from "./sub-task-reads.js";
 import {
   useAgentPullRequestsOnTasks,
@@ -278,8 +265,6 @@ export interface TaskPlacing {
   readonly newSection:
     | ((title: string, task?: { readonly id: string; readonly workspaceId: string }) => void)
     | undefined;
-  readonly pinnedRepositories: readonly string[];
-  readonly pinRepository: (repository: string, pinned: boolean) => void;
 }
 
 export function useTaskPlacing(workspaceId: string | undefined): TaskPlacing {
@@ -291,11 +276,7 @@ export function useTaskPlacing(workspaceId: string | undefined): TaskPlacing {
     select: (snapshot) => snapshot.tasks.taskSections ?? NO_TASK_SECTIONS,
   });
 
-  const { data: readPins = NO_PINS } = useQuery({ ...appStateQuery, select: selectRepositoryPins });
   const state = useDrawnSections(readSections);
-  const drawnPins = useDrawnRepositoryPins(readPins);
-
-  const pinnedRepositories = useMemo(() => drawnPins.map((pin) => pin.repository), [drawnPins]);
 
   const current = useRef(state);
   useEffect(() => {
@@ -349,20 +330,6 @@ export function useTaskPlacing(workspaceId: string | undefined): TaskPlacing {
       void sendSections(newSectionWrites(id, title, inWorkspace, task, Date.now()), id);
     };
 
-    const pinRepository = (repository: string, pinned: boolean) => {
-      void write(() => sendRepositoryPin(acts, repository, pinned), {
-        refused: (changed) =>
-          changed
-            ? undefined
-            : pinned
-              ? REPOSITORY_PIN_FAILED_NOTES.PIN
-              : REPOSITORY_PIN_FAILED_NOTES.UNPIN,
-        retry: true,
-        subject: { kind: WRITE_SUBJECT.REPOSITORY_PIN, id: repository },
-        went: BUZZ.LIGHT,
-      });
-    };
-
     const deleteSection = (section: TaskSection) => {
       const before = current.current;
 
@@ -409,10 +376,8 @@ export function useTaskPlacing(workspaceId: string | undefined): TaskPlacing {
           ? undefined
           : (title: string, task?: { readonly id: string; readonly workspaceId: string }) =>
               newSection(workspaceId, title, task),
-      pinnedRepositories,
-      pinRepository,
     };
-  }, [acts, write, state, workspaceId, pinnedRepositories]);
+  }, [acts, write, state, workspaceId]);
 }
 
 export interface TasksListing {
@@ -533,12 +498,9 @@ function selectListingParts(state: AppStateSnapshot) {
   return {
     listStatus: state.tasks.listStatus,
     taskSections: state.tasks.taskSections,
-    repositoryPins: state.tasks.repositoryPins,
     agentsListed: selectTaskListListed(state),
   };
 }
-
-const NO_PINS: readonly RepositoryPin[] = [];
 
 const NO_TASKS: readonly TaskSummary[] = [];
 
@@ -551,10 +513,6 @@ const NO_TREE: TaskTree = {
   tasksHead: "",
   tasks: [],
 };
-
-function selectRepositoryPins(state: AppStateSnapshot): readonly RepositoryPin[] {
-  return state.tasks.repositoryPins ?? NO_PINS;
-}
 
 function useIdsOf(tasks: readonly { readonly id: string }[]): readonly string[] {
   return useSameIds(tasks.map(({ id }) => id));
@@ -709,7 +667,6 @@ export function useTasksListing(
   const workspace = useTasksWorkspace();
   const { data: view } = useQuery({ ...appStateQuery, select: selectListingParts });
   const taskSections = useDrawnSections(view?.taskSections ?? NO_TASK_SECTIONS);
-  const repositoryPins = useDrawnRepositoryPins(view?.repositoryPins ?? NO_PINS);
   const { data: readerId } = useQuery({ ...appStateQuery, select: selectInboxReader });
   const waiting = useInboxWaiting(workspace?.id);
   const reading = useWholeListRead();
@@ -786,25 +743,14 @@ export function useTasksListing(
         ? NO_TREE
         : keepTree(
             taskTree({
-              view: { tasks, taskSections, repositoryPins },
+              view: { tasks, taskSections },
               workspaceId,
               readerId,
-              noRepository: NO_REPOSITORY,
               tasksHead,
               treeView,
             }),
           ),
-    [
-      drawsTree,
-      keepTree,
-      tasks,
-      taskSections,
-      repositoryPins,
-      workspaceId,
-      readerId,
-      tasksHead,
-      treeView,
-    ],
+    [drawsTree, keepTree, tasks, taskSections, workspaceId, readerId, tasksHead, treeView],
   );
 
   const rest = useMemo(() => {

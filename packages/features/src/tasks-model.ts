@@ -404,16 +404,6 @@ export function settleFailedNote(status: TaskStatus, refused: number): string {
   return refused === 1 ? notes.failedOne : notes.failedMany;
 }
 
-export const REPOSITORY_TOP_WORDS = {
-  KEEP: "Keep at top",
-  STOP: "Stop keeping at top",
-} as const;
-
-export const REPOSITORY_PIN_FAILED_NOTES = {
-  PIN: "Couldn't pin the repository.",
-  UNPIN: "Couldn't unpin the repository.",
-} as const;
-
 export const AGENT_PIN_FAILED_NOTES = {
   PIN: "Couldn't pin the agent.",
   UNPIN: "Couldn't unpin the agent.",

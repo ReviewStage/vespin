@@ -47,7 +47,6 @@ import {
 import { loadingWords, REFRESH_FAILED_WORDS, readFailedWords, TERM } from "@repo/features/words";
 import { taskKey } from "@repo/features/workspace-key";
 import {
-  AVATAR_SIZE,
   CARD_PRESS_SELECTOR,
   CollectionPage,
   cssCustomProperties,
@@ -60,11 +59,8 @@ import {
   GroupHeader,
   joinRefs,
   LAYOUT_ELEMENT,
-  NoRepositoryGlyph,
   PAGE_FRAME,
   PAGE_WIDTH,
-  RepositoryPicture,
-  type RepositoryPictures,
   reachedKey,
   SelectionBar,
   SelectionRegion,
@@ -106,7 +102,6 @@ import { TaskPriorityMark, TaskStatusMark } from "../entities/task-marks.js";
 import { readFailedShown } from "../failure-report.js";
 import { useFindOpen } from "../find-in-tab.js";
 import { useMemberDirectory } from "../member-directory.js";
-import { useRepositoryPictures } from "../repository-pictures.js";
 import { SHELL_ROOM, type ShellRoom } from "../shell-room.js";
 import { useSteadyDoor } from "../steady-door.js";
 import { ManagerMark } from "../tasks/task-standing.js";
@@ -180,8 +175,6 @@ function foldedIn(folds: ListFolds, head: TasksGroupHead): boolean {
       return folds.status?.includes(head.status) === true;
     case TASKS_GROUP.PRIORITY:
       return folds.priority?.includes(head.priority) === true;
-    case TASKS_GROUP.REPOSITORY:
-      return folds.repository?.includes(head.repository) === true;
     case TASKS_GROUP.ASSIGNEE:
       return folds.assignee?.includes(head.assigneeId) === true;
     case TASKS_GROUP.MANAGER:
@@ -203,8 +196,6 @@ function toggledIn(folds: ListFolds, head: TasksGroupHead): ListFolds {
       return { ...folds, status: flipped(folds.status, head.status) };
     case TASKS_GROUP.PRIORITY:
       return { ...folds, priority: flipped(folds.priority, head.priority) };
-    case TASKS_GROUP.REPOSITORY:
-      return { ...folds, repository: flipped(folds.repository, head.repository) };
     case TASKS_GROUP.ASSIGNEE:
       return { ...folds, assignee: flipped(folds.assignee, head.assigneeId) };
     case TASKS_GROUP.MANAGER:
@@ -263,8 +254,6 @@ function groupKey(head: TasksGroupHead): string {
       return head.status;
     case TASKS_GROUP.PRIORITY:
       return head.priority;
-    case TASKS_GROUP.REPOSITORY:
-      return head.repository ?? NO_REPOSITORY;
     case TASKS_GROUP.ASSIGNEE:
       return head.assigneeId ?? DROP_ZONE.NO_ASSIGNEE;
     case TASKS_GROUP.MANAGER:
@@ -304,13 +293,7 @@ interface GroupPeople {
   readonly manager: (agentId: string) => NamedManager | undefined;
 }
 
-function groupHead(
-  head: TasksGroupHead,
-  tasks: ListTasks,
-  repositories: readonly { readonly repository: string | null }[],
-  people: GroupPeople,
-  pictures: RepositoryPictures,
-): GroupHead {
+function groupHead(head: TasksGroupHead, tasks: ListTasks, people: GroupPeople): GroupHead {
   switch (head.kind) {
     case TASKS_GROUP.PINNED:
       return { icon: <PinIcon />, name: PINNED };
@@ -340,21 +323,6 @@ function groupHead(
         icon: <TaskPriorityMark priority={head.priority} />,
         name: TASK_PRIORITY_WORDS[head.priority],
       };
-    case TASKS_GROUP.REPOSITORY:
-      return head.repository === null
-        ? { icon: <NoRepositoryGlyph />, name: NO_REPOSITORY }
-        : {
-            icon: (
-              <RepositoryPicture
-                repository={head.repository}
-                pictures={pictures}
-                size={AVATAR_SIZE.GLYPH}
-              />
-            ),
-            name: repositoryLabel(head.repository, repositories),
-            hint: head.repository,
-            masked: true,
-          };
     case TASKS_GROUP.ASSIGNEE:
       return head.assigneeId === null
         ? { icon: <UnassignedMark size={ACTOR_SIZE.MARK} decorative />, name: NO_ASSIGNEE_WORDS }
@@ -786,7 +754,6 @@ export function TasksList({
 }): React.JSX.Element {
   const pins = usePins(tasks.typedNamesNow);
   const listTasks: ListTasks = { ...tasks, ...pins };
-  const pictures = useRepositoryPictures();
   const { filter, display, listed, managers } = frame;
   const directory = useMemberDirectory();
   const now = useMinute();
@@ -1012,7 +979,7 @@ export function TasksList({
           ) : null}
           <Fragment key={display.grouping}>
             {groups.map((group) => {
-              const named = groupHead(group.head, listTasks, repositories, people, pictures);
+              const named = groupHead(group.head, listTasks, people);
 
               return (
                 <TasksListGroup
