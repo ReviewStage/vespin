@@ -33,6 +33,7 @@ const CHANGE_TASK_RELATION_REFUSAL = {
   PARENT_CYCLE:
     "Not run: that parent would make a task descend from itself; take the task out from " +
     "under the other first.",
+  STORE: "Not run: the relation could not be saved just now. The call may be made again.",
 } as const;
 
 export const CHANGE_TASK_RELATION_INPUT = Schema.Struct({
@@ -139,5 +140,6 @@ export function runChangeTaskRelation(
         blocksNamed: true,
       });
     }),
+    CHANGE_TASK_RELATION_REFUSAL.STORE,
   );
 }
