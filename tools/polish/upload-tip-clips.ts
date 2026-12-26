@@ -1,20 +1,21 @@
 import { createHash } from "node:crypto";
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
-import { createRequire } from "node:module";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
 import { parseArgs } from "node:util";
+import { put } from "@vercel/blob";
 import { TIP_CLIP_CDN_PREFIX } from "../../packages/panel/src/tips/tip-clips.ts";
 import { THEMES } from "./driver.ts";
 import { REPOSITORY_ROOT } from "./see-fixture.ts";
 import {
+  escapeRegExp,
   TIP_CLIP_BUDGET_BYTES,
   TIP_CLIP_KIND,
   TIP_CLIPS_DIR,
   type TipClipKind,
   tipClipFile,
 } from "./tip-clip-budget.ts";
-import { TIP_RECIPES } from "./tip-recipes.ts";
+import { recipesNamed } from "./tip-recipes.ts";
 
 const BLOB_CACHE_MAX_AGE_SECONDS = 31_536_000;
 const BLOB_PATH_PREFIX = "tip-clips/";
@@ -35,25 +36,6 @@ const CONTENT_TYPE: Readonly<Record<TipClipKind, string>> = {
   [TIP_CLIP_KIND.POSTER]: "image/webp",
 };
 
-interface BlobPutResult {
-  readonly url: string;
-}
-
-interface BlobModule {
-  readonly put: (
-    pathname: string,
-    body: Buffer,
-    options: {
-      readonly access: "public";
-      readonly addRandomSuffix: boolean;
-      readonly allowOverwrite: boolean;
-      readonly cacheControlMaxAge: number;
-      readonly contentType: string;
-      readonly token: string;
-    },
-  ) => Promise<BlobPutResult>;
-}
-
 const USAGE = `usage: tsx tools/polish/upload-tip-clips.ts [tip-id ...]
 
 Uploads recorded clips from ${path.relative(REPOSITORY_ROOT, TIP_CLIPS_DIR)} to the public
@@ -61,34 +43,8 @@ vespin-public-assets Vercel Blob store using ${TOKEN_ENV}
 (from \`vercel env pull --environment=development\`) and updates
 ${path.relative(REPOSITORY_ROOT, MANIFEST_FILE)}.`;
 
-function loadBlobModule(): BlobModule {
-  const serviceRequire = createRequire(
-    path.join(REPOSITORY_ROOT, "packages", "service", "package.json"),
-  );
-
-  // SAFETY: @vercel/blob is a dependency of @repo/service and exports put() with this signature.
-  return serviceRequire("@vercel/blob") as BlobModule;
-}
-
-function escapeRegExp(value: string): string {
-  return value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-}
-
 function hashOf(bytes: Buffer): string {
   return createHash("sha256").update(bytes).digest("hex").slice(0, HASH_LENGTH);
-}
-
-function resolveIds(ids: readonly string[]): readonly string[] {
-  if (ids.length === 0) return TIP_RECIPES.map((recipe) => recipe.id);
-  const unknown = ids.filter((id) => !TIP_RECIPES.some((recipe) => recipe.id === id));
-
-  if (unknown.length > 0) {
-    throw new Error(
-      `Unknown tip: ${unknown.join(", ")} (expected ${TIP_RECIPES.map((recipe) => recipe.id).join(", ")})`,
-    );
-  }
-
-  return ids;
 }
 
 export async function uploadTipClips(
@@ -103,12 +59,11 @@ export async function uploadTipClips(
     );
   }
 
-  const targetIds = resolveIds(ids);
-  const { put } = loadBlobModule();
+  const recipes = recipesNamed(ids);
   let manifest = readFileSync(MANIFEST_FILE, "utf8");
   let uploaded = 0;
 
-  for (const id of targetIds) {
+  for (const { id } of recipes) {
     for (const theme of THEMES) {
       for (const kind of Object.values(TIP_CLIP_KIND)) {
         const localName = tipClipFile(id, theme, kind);

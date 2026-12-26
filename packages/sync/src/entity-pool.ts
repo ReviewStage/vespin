@@ -497,10 +497,13 @@ interface KindRows<Row extends object, Change> {
 function drawnRow<Row extends object, Change>(
   rows: KindRows<Row, Change>,
   key: string,
+  before?: Standing<Change>,
 ): Row | undefined {
   let row = rows.synced.row(key);
 
   for (const write of rows.standing) {
+    if (write === before) break;
+
     if (!write.keys.includes(key)) continue;
     const drawn = rows.kind.drawn(write.change, row);
 
@@ -919,7 +922,12 @@ function answeredWhole<Row extends object, Change>(
   holding.held = keys;
   holding.reportsWhole = true;
 
-  if (rows.synced.kept) return keptWhole(rows, holding, taken, was, marks);
+  const placed = [
+    ...[...keys].filter((key) => !was.has(key)),
+    ...[...was].filter((key) => !keys.has(key)),
+  ];
+
+  if (rows.synced.kept) return keptWhole(rows, holding, taken, placed, marks);
   const next = new Map(rows.synced.held());
 
   for (const [key, row] of taken) next.set(key, row);
@@ -929,11 +937,6 @@ function answeredWhole<Row extends object, Change>(
     next.delete(key);
     rows.takenAt.delete(key);
   }
-
-  const placed = [
-    ...[...keys].filter((key) => !was.has(key)),
-    ...[...was].filter((key) => !keys.has(key)),
-  ];
 
   const written = [...new Set([...laid, ...rows.synced.take(next)])];
   unreported(rows, written);
@@ -947,15 +950,10 @@ function keptWhole<Row extends object, Change>(
   rows: KindRows<Row, Change>,
   holding: Holding<Row, Change>,
   taken: ReadonlyMap<string, Row>,
-  was: ReadonlySet<string>,
+  placed: readonly string[],
   marks: readonly CollectionMark[],
 ): Effect.Effect<readonly string[]> {
   const keys = holding.held;
-
-  const placed = [
-    ...[...keys].filter((key) => !was.has(key)),
-    ...[...was].filter((key) => !keys.has(key)),
-  ];
 
   const written = Effect.suspend(() => {
     if (holding.read.owns !== true) return Effect.succeed(rows.synced.patch(taken, [], marks));
@@ -1275,21 +1273,6 @@ function keptRowsIn<Row extends object, Change>(
   );
 }
 
-function placedRows<Row extends object, Change>(
-  rows: KindRows<Row, Change>,
-  keys: readonly string[],
-): ReadonlyMap<string, Row> {
-  const placed = rows.synced.collection.base;
-
-  return new Map(
-    keys.flatMap((key) => {
-      const row = placed.get(key);
-
-      return row === undefined ? [] : [[key, row] as const];
-    }),
-  );
-}
-
 function placedWhole<Row extends object, Change>(
   rows: KindRows<Row, Change>,
   keys: readonly string[],
@@ -1301,7 +1284,9 @@ function placedWhole<Row extends object, Change>(
       if (loading !== undefined) {
         return restore(
           Effect.flatMap(Deferred.await(loading), (placed) =>
-            placed ? Effect.sync(() => placedRows(rows, keys)) : placedWhole(rows, keys),
+            placed
+              ? Effect.sync(() => pickedOf(rows.synced.collection.base, keys))
+              : placedWhole(rows, keys),
           ),
         );
       }
@@ -1460,7 +1445,7 @@ function restoredBehind<Row extends object, Change>(
 }
 
 function pickedOf<Row>(
-  loaded: ReadonlyMap<string, Row>,
+  loaded: Pick<ReadonlyMap<string, Row>, "get">,
   part: readonly string[],
 ): ReadonlyMap<string, Row> {
   return new Map(
@@ -1810,26 +1795,6 @@ function answeredAnywhere<Row extends object, Change>(
   );
 }
 
-function drawnBefore<Row extends object, Change>(
-  rows: KindRows<Row, Change>,
-  key: string,
-  write: Standing<Change>,
-): Row | undefined {
-  let row = rows.synced.row(key);
-
-  for (const earlier of rows.standing) {
-    if (earlier === write) break;
-
-    if (!earlier.keys.includes(key)) continue;
-    const drawn = rows.kind.drawn(earlier.change, row);
-
-    if (drawn === ROW_GONE) row = undefined;
-    else if (drawn !== undefined) row = drawn;
-  }
-
-  return row;
-}
-
 function movesShown<Row extends object, Change>(
   rows: KindRows<Row, Change>,
   holding: Holding<Row, Change>,
@@ -1843,7 +1808,7 @@ function movesShown<Row extends object, Change>(
 
     return (
       rows.kind.drawn(write.change, synced) !== undefined ||
-      rows.kind.drawn(write.change, drawnBefore(rows, key, write)) !== undefined
+      rows.kind.drawn(write.change, drawnRow(rows, key, write)) !== undefined
     );
   });
 }

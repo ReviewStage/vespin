@@ -64,7 +64,7 @@ const NOUNS = [
 
 const VERBS = ["Fix", "Speed up", "Redesign", "Harden", "Test", "Document", "Remove"] as const;
 
-function uuid(kind: number, index: number): string {
+export function uuid(kind: number, index: number): string {
   const hex = (kind * 1_000_000 + index).toString(16).padStart(12, "0");
 
   return `5eed${kind.toString(16).padStart(4, "0")}-0000-4000-8000-${hex}`;

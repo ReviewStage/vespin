@@ -1,4 +1,5 @@
 import { defineRule } from "@oxlint/plugins";
+import { moduleName } from "../shared/jsx.ts";
 
 import { repositoryPathOf, TYPESCRIPT_SOURCE } from "../shared/repository-path.ts";
 
@@ -31,7 +32,7 @@ export const endAnchoredRunInConversationRule = defineRule({
       },
       ImportSpecifier(node) {
         const { imported, local } = node;
-        const name = imported.type === "Identifier" ? imported.name : imported.value;
+        const name = moduleName(imported);
         if (name === ANCHORS) anchors.add(local.name);
       },
       MemberExpression(node) {

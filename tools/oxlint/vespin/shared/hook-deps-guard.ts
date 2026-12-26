@@ -217,18 +217,3 @@ export function findHookDepSuppressions(root: string, files: readonly string[]):
   }
   return suppressions;
 }
-
-export function grownBaselineEntries(
-  current: Baseline,
-  before: Baseline,
-  rule: HookDepRule,
-): readonly string[] {
-  return Object.entries(current).flatMap(([file, count]) => {
-    const held = before[file] ?? 0;
-    return count > held
-      ? [
-          `${file} is allowed ${count} ${rule} violation(s) where the base allowed ${held}; ${HOOK_DEP_RULES[rule].remedy}`,
-        ]
-      : [];
-  });
-}

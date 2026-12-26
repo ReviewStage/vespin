@@ -1,5 +1,7 @@
 import type { ESTree } from "@oxlint/plugins";
 
+import { childNodesOf } from "./jsx.ts";
+
 export const RECOVERIES: ReadonlyMap<string, number> = new Map([
   ["catch", 2],
   ["catchCause", 2],
@@ -66,8 +68,6 @@ export const HANDED_THE_FAILURE: ReadonlySet<string> = new Set(["catch", "catchC
 
 const EFFECT_LOGGER = /^log(?:Debug|Info|Warning|Error|Fatal)?$/u;
 
-const UPWARD = new Set(["parent"]);
-
 function isDeferredFunction(node: ESTree.Node): boolean {
   if (
     (node.type !== "ArrowFunctionExpression" &&
@@ -100,19 +100,12 @@ export function handlerLogs(handler: ESTree.Node, effects: ReadonlySet<string>):
   if (handler.type !== "ArrowFunctionExpression" && handler.type !== "FunctionExpression") {
     return false;
   }
-  const pending: unknown[] = [handler.body];
+  const pending: (ESTree.Node | null)[] = [handler.body];
   while (pending.length > 0) {
-    const next = pending.pop();
-    if (Array.isArray(next)) {
-      pending.push(...next);
-      continue;
-    }
-    if (next === null || typeof next !== "object" || !("type" in next)) continue;
-    // SAFETY: an object with a `type` key reached from an ESTree node's children is an ESTree node.
-    const node = next as ESTree.Node;
+    const node = pending.pop();
+    if (node === null || node === undefined) continue;
     if (isLoggingCall(node, effects)) return true;
-    if (isDeferredFunction(node)) continue;
-    for (const [key, child] of Object.entries(node)) if (!UPWARD.has(key)) pending.push(child);
+    if (!isDeferredFunction(node)) pending.push(...childNodesOf(node));
   }
   return false;
 }

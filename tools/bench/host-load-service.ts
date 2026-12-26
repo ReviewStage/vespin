@@ -26,6 +26,7 @@ import { WORKSPACES_READ } from "../../packages/features/src/workspace-live.js";
 import { WORKSPACE_ROLE } from "../../packages/features/src/workspace-wire.js";
 import type { AgentRow, PlanRow } from "../../packages/host/src/task-list-rows.js";
 import { MESSAGE_ROLE, TURN_STATUS, type WireRecord } from "../../packages/wire/src/index.js";
+import { checked } from "./answer-check.js";
 import {
   SERVICE_HEARS,
   SERVICE_SAYS,
@@ -33,7 +34,7 @@ import {
   type ServiceMessage,
   type ServiceOptions,
 } from "./host-load-wire.js";
-import { NOW, SEED, seedRows } from "./host-seed.js";
+import { NOW, SEED, seedRows, uuid } from "./host-seed.js";
 
 const HOLD_MS = 25_000;
 
@@ -107,12 +108,6 @@ function prose(bytes: number): string {
   return words.join(" ");
 }
 
-function uuid(kind: number, index: number): string {
-  const hex = (kind * 1_000_000 + index).toString(16).padStart(12, "0");
-
-  return `5eed${kind.toString(16).padStart(4, "0")}-0000-4000-8000-${hex}`;
-}
-
 type Row = WireRecord;
 
 interface SealedBeside {
@@ -146,30 +141,6 @@ function sealed(name: string, rows: readonly Row[], extra: SealedBeside): Sealed
 
 function encoded(read: AnyLiveRead, answer: LiveAnswer): string {
   return JSON.stringify(Schema.encodeUnknownSync(read.answer)(answer));
-}
-
-function checked(read: AnyLiveRead, body: string, written: Readonly<Record<string, number>>) {
-  // SAFETY: an answer's decode holds each part's rows as an array, which the read's own answer schema confirms.
-  const back = Schema.decodeUnknownSync(read.answer)(JSON.parse(body)) as {
-    readonly queries: Readonly<Record<string, { readonly rows?: readonly Row[] }>>;
-  };
-
-  const carried = Object.fromEntries(
-    Object.entries(back.queries).map(([part, query]) => [part, query.rows ?? []]),
-  );
-
-  // SAFETY: a read's rows decode holds each part as an array of its rows, which its own rows schema confirms.
-  const rows = Schema.decodeUnknownSync(read.rows as Schema.Codec<unknown, unknown>)(
-    carried,
-  ) as Readonly<Record<string, readonly unknown[]>>;
-
-  for (const [part, count] of Object.entries(written)) {
-    if ((rows[part]?.length ?? 0) !== count) {
-      throw new Error(
-        `host-load: ${read.name}'s ${part} lost rows: ${rows[part]?.length}/${count}`,
-      );
-    }
-  }
 }
 
 interface Held {

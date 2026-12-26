@@ -189,7 +189,7 @@ function readStoredMessages(
   return Result.succeed(stored);
 }
 
-export function readStoredUIMessagesEither(
+function readStoredUIMessagesEither(
   rows: UnparsedWireValue,
   tools: ToolSet,
   unregistered: UnregisteredToolPart = UNREGISTERED_TOOL_PART.REFUSE,
