@@ -232,6 +232,7 @@ import { MessageMadeChips } from "./message-made-chips.js";
 import { REPLY_SCOPE, ReplyToSelection, useBoxReplyDoor } from "./reply-to-selection.js";
 import { SetupResultCards } from "./setup-card.js";
 import { SentMessage, type SentMessageBody } from "./skill-chip.js";
+import { SlackUnsentLine } from "./slack-unsent-line.js";
 import { type ThreadOlder, useMessagesOpenSpan } from "./thread-rows.js";
 import { newestThreadMessage, useThreadSuggestAsk } from "./thread-suggest.js";
 import { type AgentThreads, ThreadsDock } from "./threads-dock.js";
@@ -450,6 +451,11 @@ function ManagerMessage({
             actions={actions.bar}
             under={
               <>
+                <SlackUnsentLine
+                  message={message}
+                  manager={doors.manager}
+                  readerId={doors.readerId}
+                />
                 <ChatMessageAsk messageId={message.id} />
                 {setups}
                 <ChatReactions message={message} react={doors.react} agent={doors.manager} />
@@ -589,6 +595,7 @@ function PersonMessageRow({
         actions={actions.bar}
         under={
           <>
+            <SlackUnsentLine message={message} manager={doors.manager} readerId={doors.readerId} />
             <ChatReactions message={message} react={doors.react} agent={doors.manager} />
             <MessageMadeChips made={madeUnder(message, doors)} />
             {thread.summary}

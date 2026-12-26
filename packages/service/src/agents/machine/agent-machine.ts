@@ -45,6 +45,7 @@ export interface MachinePlace {
 }
 
 export interface MachineLayout {
+  readonly cwd: string;
   readonly checkoutPath: string;
   readonly installedSkills: string | undefined;
   readonly skillsUpload: string | undefined;
@@ -157,9 +158,15 @@ export class LaunchRefused extends Data.TaggedError("LaunchRefused")<{
   readonly runtimeRefusal?: RuntimeRefusal | undefined;
 }> {}
 
+export interface RepositorySetup {
+  readonly repository: string;
+  readonly folder: string;
+  readonly script: string;
+}
+
 export interface SandboxSetup {
   readonly install?: string | undefined;
-  readonly repository?: string | undefined;
+  readonly repositories: readonly RepositorySetup[];
   readonly environment: Readonly<Record<string, string>>;
 }
 
@@ -172,7 +179,7 @@ export interface MachineOpen<B, EB, RB> {
   readonly repositoryToken: Effect.Effect<AgentRepositoryRead | undefined, CheckoutRefused>;
   readonly setup?: Effect.Effect<SandboxSetup | undefined> | undefined;
   readonly skills?: Effect.Effect<readonly SandboxFile[], StoreFailure>;
-  readonly credential?: Effect.Effect<RepositoryCredential | undefined, CheckoutRefused>;
+  readonly credentials?: Effect.Effect<readonly RepositoryCredential[], CheckoutRefused>;
 }
 
 export interface OpenedPlace {
@@ -191,6 +198,7 @@ export interface RunnerLaunch<A, E, R, EL, RL, ES = never, RS = never> {
   readonly agentId: string;
   readonly name: MachineName;
   readonly runnerDigests?: RunnerDigests | undefined;
+  readonly layout: Pick<MachineLayout, "cwd" | "checkoutPath">;
   readonly skills?: Effect.Effect<readonly SandboxFile[], StoreFailure, DatabaseServices>;
   readonly started?: Effect.Effect<void, ES, RS>;
   readonly ready: Effect.Effect<A, E, R>;
@@ -272,9 +280,9 @@ export interface AgentMachineService {
     },
     record: RunnerRecord,
   ) => Effect.Effect<void, SandboxError | StoreFailure, DatabaseServices>;
-  readonly writeGitHubCredential: <E, R>(
+  readonly writeGitHubCredentials: <E, R>(
     place: MachinePlace,
-    credential: Effect.Effect<RepositoryCredential | undefined, E, R>,
+    credentials: Effect.Effect<readonly RepositoryCredential[], E, R>,
   ) => Effect.Effect<void, E | SandboxError, R>;
   readonly resume: (
     found: FoundPlace,

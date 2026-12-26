@@ -158,8 +158,8 @@ We do not use your code or conversations to train AI models.
 We do not sell your personal information or use it for advertising. We share
 data with:
 
-- **AI providers:** Anthropic, OpenAI, Google, and Cursor run your agents on
-  the keys or plans you saved. Our own keys run titles (Anthropic) and
+- **AI providers:** Anthropic, OpenAI, Google, and Grok Build run your agents
+  on your saved keys or plans. Our own keys run titles (Anthropic) and
   calls and dictation (OpenAI).
 - **GitHub:** to check out repositories, push branches, and open pull requests.
 - **Apple:** to deliver push notifications to the iOS app.

@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { createHash, randomBytes, randomUUID } from "node:crypto";
 import { it } from "@effect/vitest";
 import { Database, type DatabaseServices } from "@repo/database/core/query";
+import { memberDb } from "@repo/database/core/scoped-db";
 import {
   createAutomation,
   listAutomationRuns,
@@ -99,7 +100,7 @@ const openWebhook = Effect.gen(function* () {
   const task = yield* startTask(owner, { name: "Alerts", repository: null });
   const secret = randomBytes(32).toString("base64url");
 
-  const made = yield* createAutomation(owner, {
+  const made = yield* createAutomation(yield* memberDb(owner), {
     organizationId: task.workspaceId,
     repositories: ["Acme/Relay"],
     name: "Fix Sentry alerts",
@@ -168,7 +169,7 @@ it.layer(getTestDB())("an automation's webhook", (it) => {
           ],
         );
         const queued = yield* keptRuns(automation.id);
-        assert.equal((yield* listAutomationRuns(owner, automation.id)).length, 2);
+        assert.equal((yield* listAutomationRuns(yield* memberDb(owner), automation.id)).length, 2);
         assert.deepEqual(
           queued.map((run) => [run.firing, run.payload]).sort(),
           [
@@ -213,7 +214,7 @@ it.layer(getTestDB())("an automation's webhook", (it) => {
           body: { queued: 1 },
         });
 
-        yield* updateAutomation(owner, automation.id, { enabled: false });
+        yield* updateAutomation(yield* memberDb(owner), automation.id, { enabled: false });
 
         for (const body of [ALERT, "x".repeat(AUTOMATION_WEBHOOK.MAX_BODY_BYTES + 1)]) {
           assert.deepEqual(yield* ask(path, call(fresh, { body })), {
@@ -222,7 +223,7 @@ it.layer(getTestDB())("an automation's webhook", (it) => {
           });
         }
 
-        assert.equal((yield* listAutomationRuns(owner, automation.id)).length, 1);
+        assert.equal((yield* listAutomationRuns(yield* memberDb(owner), automation.id)).length, 1);
       }),
   );
 

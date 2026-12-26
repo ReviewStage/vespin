@@ -406,7 +406,7 @@ Makes a public Manager you can open private. Its Settings in the app make it pub
 
 ### list_manager_servers
 
-Which of its owner's connections a private Manager you can open, or a public one that was private, may use.
+Which of its owner's connections a Manager you can open may use. It may use all of them until its owner chooses.
 
 | Input | Type | Description |
 | --- | --- | --- |
@@ -478,7 +478,7 @@ Takes an agent back to the moment before one of its lines, deleting the workers 
 
 ### delete_agent
 
-Deletes an agent for good. Its branch and pull request stay on GitHub. It stops nothing: an agent starting or running is refused, and `stop_agent` stops it first.
+Deletes an agent for good. Its branch and pull request stay on GitHub. A Manager's tasks stay, and everyone in the workspace can then open them, a private Manager's included. It stops nothing: an agent starting or running is refused, and `stop_agent` stops it first.
 
 | Input | Type | Description |
 | --- | --- | --- |

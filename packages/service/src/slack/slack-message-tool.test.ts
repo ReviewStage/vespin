@@ -13,6 +13,7 @@ import {
 import { agentTable } from "@repo/database/schemas/agent";
 import { attachment } from "@repo/database/schemas/attachment";
 import { user } from "@repo/database/schemas/auth";
+import { inboxMessage } from "@repo/database/schemas/inbox-message";
 import { accountPreference } from "@repo/database/schemas/preferences";
 import { messages } from "@repo/database/schemas/storage";
 import { CONVERSATION_RUNTIME } from "@repo/database/storage-vocabulary";
@@ -21,6 +22,7 @@ import { calledPicturesOf } from "@repo/features/agent-pictures-model";
 import { AGENT_TOOL } from "@repo/features/agent-tools";
 import { AGENT_KIND, AGENT_PAYER, type AgentKind } from "@repo/features/agent-wire";
 import { CONVERSATION_MEDIA_TYPE } from "@repo/features/conversation-picture-wire";
+import { SLACK_UNSENT } from "@repo/features/manager-chat-live";
 import {
   RECORDING_MARK_KIND,
   type RecordingComparisonWire,
@@ -32,14 +34,14 @@ import { eq } from "drizzle-orm";
 import { DateTime, Effect, Option, Predicate } from "effect";
 import { TestClock } from "effect/testing";
 import { AGENT_CALLER } from "../agents/agent-tools.js";
-import { CODER } from "../agents/coder-host/bounds.js";
 import type { InboxSandboxDoor } from "../agents/coder-host/inbox-image.js";
+import { REPOSITORY_SANDBOX_CONTRACT } from "../agents/repository-sandbox-contract.js";
 import { ACTION_RESULT_STATUS, unparsedWire } from "../core.js";
 import { keepStoredPictures } from "../storage/attachment-keeps.js";
 import { connectAgentApiKeys } from "../testing/agent-credentials.js";
 import { type MemoryBlobStore, memoryBlobStore } from "../testing/blob-store-fake.js";
 import { slackFileTransferFake } from "../testing/slack-file-transfer-fake.js";
-import { runListSlackChannels, runReadSlack } from "./slack-agent-tools.js";
+import { runListSlackChannels, runReactSlack, runReadSlack } from "./slack-agent-tools.js";
 import {
   SlackBot,
   SlackBotFailure,
@@ -91,12 +93,12 @@ const recordingSandbox =
   (store: MemoryBlobStore, bytes: Uint8Array): InboxSandboxDoor =>
   () =>
     Promise.resolve({
-      checkout: CODER.CHECKOUT_PATH,
+      checkout: REPOSITORY_SANDBOX_CONTRACT.PATH.CHECKOUT,
       readFile: () => Promise.reject(new Error("the sandbox's file was read whole")),
       selfUpload: {
         probe: (path, headBytes) =>
           Promise.resolve(
-            path === posix.resolve(CODER.CHECKOUT_PATH, RECORDING_PATH)
+            path === posix.resolve(REPOSITORY_SANDBOX_CONTRACT.PATH.CHECKOUT, RECORDING_PATH)
               ? { size: bytes.byteLength, head: bytes.subarray(0, headBytes) }
               : null,
           ),
@@ -237,6 +239,60 @@ it.layer(getTestDB())("send_slack_message's files", (it) => {
       }),
   );
 
+  it.effect("a Manager with no Slack app keeps its unsent message and file in its chat, once", () =>
+    Effect.gen(function* () {
+      const agent = yield* openAgent(AGENT_KIND.MANAGER);
+      const store = memoryBlobStore();
+
+      const send = runSendSlackMessage(
+        { caller: { kind: AGENT_CALLER.AGENT, agent }, clientKey: randomUUID() },
+        unparsedWire({ text: "Here it is.", channel: CHANNEL, files: [RECORDING_PATH] }),
+        recordingSandbox(store, mp4Bytes(4, 3)),
+      ).pipe(Effect.provideService(SlackBot, slackBotOver(undefined)), Effect.provide(store.layer));
+
+      expect(yield* send).toMatchObject({
+        status: ACTION_RESULT_STATUS.REJECTED,
+        reason: expect.stringContaining("stands in your chat"),
+      });
+      yield* send;
+
+      const said = yield* (yield* Database)
+        .select({ text: inboxMessage.text, slackUnsent: inboxMessage.slackUnsent })
+        .from(inboxMessage)
+        .where(eq(inboxMessage.agentId, agent.id));
+
+      expect(said).toEqual([{ text: "Here it is.", slackUnsent: SLACK_UNSENT.MANAGER }]);
+      expect((yield* keptIn(agent)).onChat).toHaveLength(1);
+    }),
+  );
+
+  it.effect("a message Slack took is not marked unsent when its call runs again with no app", () =>
+    Effect.gen(function* () {
+      const agent = yield* openAgent(AGENT_KIND.MANAGER);
+      const store = memoryBlobStore();
+      const clientKey = randomUUID();
+
+      const sendOver = (slack: SlackWebApi | undefined) =>
+        runSendSlackMessage(
+          { caller: { kind: AGENT_CALLER.AGENT, agent }, clientKey },
+          unparsedWire({ text: "Here it is.", channel: CHANNEL }),
+          recordingSandbox(store, mp4Bytes(4, 3)),
+        ).pipe(Effect.provideService(SlackBot, slackBotOver(slack)), Effect.provide(store.layer));
+
+      expect(yield* sendOver(slackWithChannel)).toMatchObject({
+        status: ACTION_RESULT_STATUS.ACCEPTED,
+      });
+      yield* sendOver(undefined);
+
+      const said = yield* (yield* Database)
+        .select({ slackUnsent: inboxMessage.slackUnsent })
+        .from(inboxMessage)
+        .where(eq(inboxMessage.agentId, agent.id));
+
+      expect(said).toEqual([{ slackUnsent: null }]);
+    }),
+  );
+
   it.effect("a video Vespin cannot play inline is still shared to Slack, and kept nowhere", () =>
     Effect.gen(function* () {
       const agent = yield* openAgent(AGENT_KIND.MANAGER);
@@ -306,12 +362,12 @@ it.layer(getTestDB())("send_slack_message's files", (it) => {
 
         const markedSandbox: InboxSandboxDoor = () =>
           Promise.resolve({
-            checkout: CODER.CHECKOUT_PATH,
+            checkout: REPOSITORY_SANDBOX_CONTRACT.PATH.CHECKOUT,
             readFile: () => Promise.reject(new Error("read whole")),
             selfUpload: {
               probe: (path, headBytes) =>
                 Promise.resolve(
-                  path === posix.resolve(CODER.CHECKOUT_PATH, webmPath)
+                  path === posix.resolve(REPOSITORY_SANDBOX_CONTRACT.PATH.CHECKOUT, webmPath)
                     ? { size: rawWebm.byteLength, head: rawWebm.subarray(0, headBytes) }
                     : null,
                 ),
@@ -377,12 +433,12 @@ it.layer(getTestDB())("send_slack_message's files", (it) => {
 
         const unmarkedSandbox: InboxSandboxDoor = () =>
           Promise.resolve({
-            checkout: CODER.CHECKOUT_PATH,
+            checkout: REPOSITORY_SANDBOX_CONTRACT.PATH.CHECKOUT,
             readFile: () => Promise.reject(new Error("read whole")),
             selfUpload: {
               probe: (path, headBytes) =>
                 Promise.resolve(
-                  path === posix.resolve(CODER.CHECKOUT_PATH, webmPath)
+                  path === posix.resolve(REPOSITORY_SANDBOX_CONTRACT.PATH.CHECKOUT, webmPath)
                     ? { size: rawWebm.byteLength, head: rawWebm.subarray(0, headBytes) }
                     : null,
                 ),
@@ -456,8 +512,8 @@ it.layer(getTestDB())("send_slack_message's files", (it) => {
       const afterPath = "after.webm";
 
       const recordings = new Map([
-        [posix.resolve(CODER.CHECKOUT_PATH, beforePath), beforeWebm],
-        [posix.resolve(CODER.CHECKOUT_PATH, afterPath), afterWebm],
+        [posix.resolve(REPOSITORY_SANDBOX_CONTRACT.PATH.CHECKOUT, beforePath), beforeWebm],
+        [posix.resolve(REPOSITORY_SANDBOX_CONTRACT.PATH.CHECKOUT, afterPath), afterWebm],
       ]);
 
       let receivedBeforeLabel: string | undefined;
@@ -465,7 +521,7 @@ it.layer(getTestDB())("send_slack_message's files", (it) => {
 
       const sandbox: InboxSandboxDoor = () =>
         Promise.resolve({
-          checkout: CODER.CHECKOUT_PATH,
+          checkout: REPOSITORY_SANDBOX_CONTRACT.PATH.CHECKOUT,
           readFile: () => Promise.reject(new Error("read whole")),
           selfUpload: {
             probe: (path, headBytes) => {
@@ -744,7 +800,7 @@ const keptBurnSandbox = (store: MemoryBlobStore, seen: KeptBurn): InboxSandboxDo
 
   return () =>
     Promise.resolve({
-      checkout: CODER.CHECKOUT_PATH,
+      checkout: REPOSITORY_SANDBOX_CONTRACT.PATH.CHECKOUT,
       readFile: () => Promise.reject(new Error("a sandbox path was read")),
       writeFile: ({ name, contents }) => {
         const path = `/attachments/${name}`;
@@ -936,6 +992,55 @@ const slackWithPrivateChannel: SlackWebApi = (method, args) => {
 
 it.layer(getTestDB())("the shared Slack bot's private channels", (it) => {
   it.effect(
+    "a Manager's own app joins a public channel to post there but not to react, as no other agent does",
+    () =>
+      Effect.gen(function* () {
+        const joined: unknown[] = [];
+
+        const slack: SlackWebApi = (method, args) => {
+          if (method !== "conversations.join") return slackWithPrivateChannel(method, args);
+          joined.push(args.channel);
+
+          return Effect.succeed({ ok: true });
+        };
+
+        const sent = (kind: AgentKind) =>
+          Effect.flatMap(openAgent(kind), (agent) =>
+            runSendSlackMessage(
+              { caller: { kind: AGENT_CALLER.AGENT, agent }, clientKey: randomUUID() },
+              unparsedWire({ text: "0.24 is out.", channel: "feedback" }),
+              recordingSandbox(memoryBlobStore(), mp4Bytes(4, 3)),
+            ),
+          ).pipe(
+            Effect.provideService(SlackBot, slackBotOver(slack)),
+            Effect.provide(memoryBlobStore().layer),
+          );
+
+        expect(yield* sent(AGENT_KIND.CODER)).toMatchObject({
+          status: ACTION_RESULT_STATUS.REJECTED,
+          reason: SLACK_REACH_REFUSAL.NOT_IN_CHANNEL,
+        });
+
+        const manager = yield* openAgent(AGENT_KIND.MANAGER);
+
+        const reacted = runReactSlack(
+          { caller: { kind: AGENT_CALLER.AGENT, agent: manager } },
+          unparsedWire({ channel: "feedback", message: "1700000000.000003", emoji: "eyes" }),
+        ).pipe(Effect.provideService(SlackBot, slackBotOver(slack)));
+
+        expect(yield* reacted).toMatchObject({
+          status: ACTION_RESULT_STATUS.REJECTED,
+          reason: SLACK_REACH_REFUSAL.MANAGER_NOT_IN_CHANNEL,
+        });
+        expect(joined).toEqual([]);
+        expect(yield* sent(AGENT_KIND.MANAGER)).toMatchObject({
+          status: ACTION_RESULT_STATUS.ACCEPTED,
+        });
+        expect(joined).toEqual([UNJOINED_CHANNEL]);
+      }),
+  );
+
+  it.effect(
     "an agent lists every public channel, joined or not, and no private one, and a private one is not read",
     () =>
       Effect.gen(function* () {
@@ -955,7 +1060,10 @@ it.layer(getTestDB())("the shared Slack bot's private channels", (it) => {
           ],
         });
         expect(
-          yield* listWorkspaceSlackChannels(agent.userId, agent.organizationId).pipe(bot),
+          yield* listWorkspaceSlackChannels(
+            yield* memberDb(agent.userId),
+            agent.organizationId,
+          ).pipe(bot),
         ).toEqual({
           channels: [
             { id: CHANNEL, name: "release", private: false, joined: true },

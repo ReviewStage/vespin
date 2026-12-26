@@ -21,7 +21,7 @@ import {
 } from "../agent-sandbox-open.js";
 import { agentUserCommand } from "../agent-user-command.js";
 import { CHECKOUT_DIFF_OUTCOME, type CheckoutDiffOutcome } from "../machine/agent-machine.js";
-import { REPOSITORY_SANDBOX_CONTRACT } from "../repository-sandbox-contract.js";
+import { foldersOfSession, ownFolderOf } from "../repository-folder.js";
 import { touchAgentSandbox } from "../sandbox-use.js";
 
 const CHECKOUT_DIFF = {
@@ -55,13 +55,14 @@ const ranInCheckout = (
 
     if (running === undefined) return undefined;
     yield* touchAgentSandbox(sandbox.name);
+    const folder = ownFolderOf(yield* foldersOfSession(sessionId));
 
     return yield* sandboxes.run(
       running,
       agentUserCommand({
         command: "sh",
         args: ["-c", script],
-        cwd: REPOSITORY_SANDBOX_CONTRACT.PATH.CHECKOUT,
+        cwd: folder,
         env,
       }),
     );

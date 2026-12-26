@@ -39,7 +39,6 @@ import { BUZZ, buzz } from "./haptics.js";
 import { PictureSetProvider } from "./held-menu.js";
 import { HostedRoom, HostedViews } from "./hosted-views.js";
 import { KeyboardDockArea } from "./keyboard-dock.js";
-import { AGENT_TILE_LOOK } from "./mark-look.js";
 import { AgentTile } from "./marks.js";
 import { SCROLL_BAR, Scroll } from "./scroll.js";
 import { Text } from "./text.js";
@@ -293,12 +292,7 @@ export function DockedTray({
                   SwiftModifiers.contentShape(SwiftModifiers.shapes.rectangle()),
                 ]}
               >
-                <AgentTile
-                  face={place.face}
-                  harness={place.harness}
-                  size={glyphSize}
-                  look={AGENT_TILE_LOOK.BARE}
-                />
+                <AgentTile face={place.face} harness={place.harness} size={glyphSize} />
                 <Text
                   modifiers={[
                     font({ textStyle: TYPE_ROLE.ROW_LINE, weight: "medium" }),

@@ -196,6 +196,7 @@ struct PillRecord: Record {
   @Field var facePicture: String? = nil
   @Field var faceRound: Bool? = nil
   @Field var tint: UIColor? = nil
+  @Field var dot: UIColor? = nil
 }
 
 struct RunRecord: Record {
@@ -257,6 +258,7 @@ struct Pill: Equatable {
   let heard: String
   let thumbnail: String?
   let tint: UIColor?
+  let dot: UIColor?
   let emoji: EmojiFace?
   let face: LetterFace?
 
@@ -284,7 +286,8 @@ struct Pill: Equatable {
     thumbnail: String? = nil,
     emoji: EmojiFace? = nil,
     face: LetterFace? = nil,
-    tint: UIColor? = nil
+    tint: UIColor? = nil,
+    dot: UIColor? = nil
   ) {
     self.markdown = markdown
     self.words = words
@@ -294,6 +297,7 @@ struct Pill: Equatable {
     self.emoji = emoji
     self.face = face
     self.tint = tint
+    self.dot = dot
   }
 
   init(_ record: PillRecord) {
@@ -320,6 +324,7 @@ struct Pill: Equatable {
       self.face = nil
     }
     tint = record.tint
+    dot = record.dot
   }
 }
 
@@ -492,6 +497,10 @@ private let faceLetterScale: CGFloat = 0.56
 
 private let emojiFaceEdgeWidth: CGFloat = 0.5
 
+let statusDotShare: CGFloat = 6 / 16
+
+let statusDotGap: CGFloat = 1.5
+
 func dataURIImage(_ address: String) -> UIImage? {
   guard address.hasPrefix("data:image/"),
     let comma = address.firstIndex(of: ","),
@@ -506,6 +515,7 @@ final class PillView: UIView {
   private let glyph = UIImageView()
   private let face = UILabel()
   private let label = UILabel()
+  private let dot = UIView()
   private let pill: Pill
   private let onPress: ((Pill) -> Void)?
   var activates: (() -> Bool)?
@@ -532,6 +542,10 @@ final class PillView: UIView {
     label.lineBreakMode = .byTruncatingTail
     addSubview(glyph)
     addSubview(label)
+    if let ink = pill.dot {
+      dot.backgroundColor = ink
+      addSubview(dot)
+    }
     showThumbnail()
     showEmojiFace()
     showLetterFace()
@@ -633,6 +647,18 @@ final class PillView: UIView {
     face.layer.borderColor = edge.cgColor
   }
 
+  private func layDot(in square: CGRect) {
+    let side = square.width * statusDotShare
+    dot.frame = CGRect(x: square.maxX - side, y: square.maxY - side, width: side, height: side)
+    dot.layer.cornerRadius = side / 2
+    let path = UIBezierPath(rect: glyph.bounds)
+    path.append(UIBezierPath(ovalIn: convert(dot.frame, to: glyph).insetBy(dx: -statusDotGap, dy: -statusDotGap)))
+    let hole = CAShapeLayer()
+    hole.path = path.cgPath
+    hole.fillRule = .evenOdd
+    glyph.layer.mask = hole
+  }
+
   @objc private func pressed() {
     onPress?(pill)
   }
@@ -678,6 +704,7 @@ final class PillView: UIView {
       face.font = UIFont.systemFont(ofSize: glyphSide * faceLetterScale, weight: .semibold)
       glyph.layer.cornerRadius = radius
     }
+    if pill.dot != nil { layDot(in: square) }
     let wordsStart = glyph.frame.maxX + PillSpace.gap
     label.frame = CGRect(
       x: wordsStart,

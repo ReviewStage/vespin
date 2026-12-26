@@ -621,6 +621,7 @@ function FoundList({
               onMark={mark}
               laterMenu={laterMenu}
               onResolve={resolve}
+              compact
             />
           </ListSection>
         )}
@@ -756,6 +757,7 @@ function useRecentScreen(opens: SearchOpens) {
                           onMark={mark}
                           laterMenu={later.threadMenu}
                           onResolve={resolve}
+                          compact
                         />
                       );
                     case SEARCH_FOUND_KIND.AGENTS:

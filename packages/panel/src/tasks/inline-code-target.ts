@@ -84,12 +84,12 @@ function webTarget(words: string): InlineCodeTarget | undefined {
   return URL.canParse(href) ? { kind: INLINE_CODE_TARGET.WEB, href } : undefined;
 }
 
-function fileTarget(words: string): InlineCodeTarget | undefined {
+function fileTarget(words: string, repository: string | null): InlineCodeTarget | undefined {
   const suffix = LINE_SUFFIX.exec(words);
   const written = suffix === null ? words : words.slice(0, suffix.index);
 
   if (!PATH_ONLY_CHARACTERS.test(written) || written.startsWith("~")) return undefined;
-  const path = checkoutRelativePath(written);
+  const path = checkoutRelativePath(written, repository);
 
   if (path === undefined) return undefined;
   const name = path.slice(path.lastIndexOf("/") + 1);
@@ -109,10 +109,13 @@ function fileTarget(words: string): InlineCodeTarget | undefined {
   return { kind: INLINE_CODE_TARGET.FILE, path, line };
 }
 
-export function inlineCodeTarget(words: string): InlineCodeTarget | undefined {
+export function inlineCodeTarget(
+  words: string,
+  repository: string | null,
+): InlineCodeTarget | undefined {
   if (words.length === 0 || words.length > MAX_CHARS || !PATH_CHARACTERS.test(words)) {
     return undefined;
   }
 
-  return webTarget(words) ?? fileTarget(words);
+  return webTarget(words) ?? fileTarget(words, repository);
 }

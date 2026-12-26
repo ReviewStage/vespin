@@ -1,0 +1,201 @@
+import { Schema as EffectSchema } from "effect";
+import { HOSTED_API_ERROR } from "../hosted-api-error.js";
+import { HTTP_METHOD } from "../json.js";
+import { exactInput } from "../operation/exact-input.js";
+import { mutation, OPERATION_SCOPE, query } from "../operation/operation.js";
+import { WORKSPACES_PATH } from "../tasks/paths.js";
+import { workspaceIdSchema } from "../tasks/task-wire.js";
+import { WORKSPACE_PATH } from "./paths.js";
+import {
+  WORKSPACE_MEMBERS_QUERY,
+  WORKSPACE_PHOTO_BOUNDS,
+  workspaceAnswerSchema,
+  workspaceCreateRequestSchema,
+  workspaceDeleteAnswerSchema,
+  workspaceDeleteRequestSchema,
+  workspaceExperimentSetRequestSchema,
+  workspaceLeaveAnswerSchema,
+  workspaceLeaveRequestSchema,
+  workspaceMachinesAnswerSchema,
+  workspaceMachinesRequestSchema,
+  workspaceMemberRemovalSchema,
+  workspaceMemberRoleSchema,
+  workspaceMembersAnswerSchema,
+  workspacePhotoSetRequestSchema,
+  workspacePullRequestFooterSetRequestSchema,
+  workspaceRenameRequestSchema,
+  workspaceSlugSetRequestSchema,
+  workspacesAnswerSchema,
+  workspaceTransferSchema,
+} from "./workspaces-wire.js";
+
+const BODY_BYTES = 1_024;
+
+const PHOTO_BODY_BYTES = Math.ceil(WORKSPACE_PHOTO_BOUNDS.MAX_BYTES / 3) * 4 + BODY_BYTES;
+
+const CREATED_STATUS = 201;
+
+const workspaceMembersQuerySchema = EffectSchema.Struct({
+  [WORKSPACE_MEMBERS_QUERY.WORKSPACE_ID]: workspaceIdSchema,
+});
+
+const SINCE = 36;
+
+export const workspaceOperations = [
+  query({
+    name: "workspaces.list",
+    scope: OPERATION_SCOPE.ACCOUNT,
+    since: SINCE,
+    method: HTTP_METHOD.GET,
+    path: WORKSPACES_PATH,
+    output: workspacesAnswerSchema,
+  }),
+  mutation({
+    name: "workspaces.create",
+    scope: OPERATION_SCOPE.ACCOUNT,
+    since: SINCE,
+    method: HTTP_METHOD.POST,
+    path: WORKSPACES_PATH,
+    input: exactInput(workspaceCreateRequestSchema),
+    output: workspaceAnswerSchema,
+    successStatus: CREATED_STATUS,
+    bodyCapBytes: BODY_BYTES,
+    refuses: [HOSTED_API_ERROR.NOT_FOUND],
+  }),
+  mutation({
+    name: "workspaces.rename",
+    scope: OPERATION_SCOPE.WORKSPACE,
+    since: SINCE,
+    method: HTTP_METHOD.POST,
+    path: WORKSPACE_PATH.RENAME,
+    input: exactInput(workspaceRenameRequestSchema),
+    output: workspaceAnswerSchema,
+    bodyCapBytes: BODY_BYTES,
+    refuses: [HOSTED_API_ERROR.NOT_FOUND, HOSTED_API_ERROR.NOT_PERMITTED],
+  }),
+  mutation({
+    name: "workspaces.setSlug",
+    scope: OPERATION_SCOPE.WORKSPACE,
+    since: SINCE,
+    method: HTTP_METHOD.POST,
+    path: WORKSPACE_PATH.SLUG_SET,
+    input: exactInput(workspaceSlugSetRequestSchema),
+    output: workspaceAnswerSchema,
+    bodyCapBytes: BODY_BYTES,
+    refuses: [
+      HOSTED_API_ERROR.NOT_FOUND,
+      HOSTED_API_ERROR.NOT_PERMITTED,
+      HOSTED_API_ERROR.WORKSPACE_SLUG_MALFORMED,
+      HOSTED_API_ERROR.WORKSPACE_SLUG_RESERVED,
+      HOSTED_API_ERROR.WORKSPACE_SLUG_TAKEN,
+    ],
+  }),
+  mutation({
+    name: "workspaces.setPhoto",
+    scope: OPERATION_SCOPE.WORKSPACE,
+    since: SINCE,
+    method: HTTP_METHOD.POST,
+    path: WORKSPACE_PATH.PHOTO_SET,
+    input: exactInput(workspacePhotoSetRequestSchema),
+    output: workspaceAnswerSchema,
+    bodyCapBytes: PHOTO_BODY_BYTES,
+    refuses: [HOSTED_API_ERROR.NOT_FOUND, HOSTED_API_ERROR.NOT_PERMITTED],
+  }),
+  mutation({
+    name: "workspaces.setExperiment",
+    scope: OPERATION_SCOPE.WORKSPACE,
+    since: SINCE,
+    method: HTTP_METHOD.POST,
+    path: WORKSPACE_PATH.EXPERIMENT_SET,
+    input: exactInput(workspaceExperimentSetRequestSchema),
+    output: workspaceAnswerSchema,
+    bodyCapBytes: BODY_BYTES,
+    refuses: [HOSTED_API_ERROR.NOT_FOUND, HOSTED_API_ERROR.NOT_PERMITTED],
+  }),
+  mutation({
+    name: "workspaces.setPullRequestFooter",
+    scope: OPERATION_SCOPE.WORKSPACE,
+    since: SINCE,
+    method: HTTP_METHOD.POST,
+    path: WORKSPACE_PATH.PULL_REQUEST_FOOTER_SET,
+    input: exactInput(workspacePullRequestFooterSetRequestSchema),
+    output: workspaceAnswerSchema,
+    bodyCapBytes: BODY_BYTES,
+    refuses: [HOSTED_API_ERROR.NOT_FOUND, HOSTED_API_ERROR.NOT_PERMITTED],
+  }),
+  query({
+    name: "workspaces.members",
+    scope: OPERATION_SCOPE.WORKSPACE,
+    since: SINCE,
+    method: HTTP_METHOD.GET,
+    path: WORKSPACE_PATH.MEMBERS,
+    input: workspaceMembersQuerySchema,
+    output: workspaceMembersAnswerSchema,
+    refuses: [HOSTED_API_ERROR.NOT_FOUND],
+  }),
+  query({
+    name: "workspaces.machines",
+    scope: OPERATION_SCOPE.WORKSPACE,
+    since: SINCE,
+    method: HTTP_METHOD.GET,
+    path: WORKSPACE_PATH.MACHINES,
+    input: workspaceMachinesRequestSchema,
+    output: workspaceMachinesAnswerSchema,
+    refuses: [HOSTED_API_ERROR.NOT_FOUND],
+  }),
+  mutation({
+    name: "workspaces.removeMember",
+    scope: OPERATION_SCOPE.WORKSPACE,
+    since: SINCE,
+    method: HTTP_METHOD.POST,
+    path: WORKSPACE_PATH.MEMBERS_REMOVE,
+    input: exactInput(workspaceMemberRemovalSchema),
+    output: workspaceMembersAnswerSchema,
+    bodyCapBytes: BODY_BYTES,
+    refuses: [HOSTED_API_ERROR.NOT_FOUND, HOSTED_API_ERROR.NOT_PERMITTED],
+  }),
+  mutation({
+    name: "workspaces.changeRole",
+    scope: OPERATION_SCOPE.WORKSPACE,
+    since: SINCE,
+    method: HTTP_METHOD.POST,
+    path: WORKSPACE_PATH.MEMBERS_ROLE,
+    input: exactInput(workspaceMemberRoleSchema),
+    output: workspaceMembersAnswerSchema,
+    bodyCapBytes: BODY_BYTES,
+    refuses: [HOSTED_API_ERROR.NOT_FOUND, HOSTED_API_ERROR.NOT_PERMITTED],
+  }),
+  mutation({
+    name: "workspaces.transfer",
+    scope: OPERATION_SCOPE.WORKSPACE,
+    since: SINCE,
+    method: HTTP_METHOD.POST,
+    path: WORKSPACE_PATH.TRANSFER,
+    input: exactInput(workspaceTransferSchema),
+    output: workspaceMembersAnswerSchema,
+    bodyCapBytes: BODY_BYTES,
+    refuses: [HOSTED_API_ERROR.NOT_FOUND, HOSTED_API_ERROR.NOT_PERMITTED],
+  }),
+  mutation({
+    name: "workspaces.leave",
+    scope: OPERATION_SCOPE.WORKSPACE,
+    since: SINCE,
+    method: HTTP_METHOD.POST,
+    path: WORKSPACE_PATH.LEAVE,
+    input: exactInput(workspaceLeaveRequestSchema),
+    output: workspaceLeaveAnswerSchema,
+    bodyCapBytes: BODY_BYTES,
+    refuses: [HOSTED_API_ERROR.NOT_FOUND, HOSTED_API_ERROR.NOT_PERMITTED],
+  }),
+  mutation({
+    name: "workspaces.delete",
+    scope: OPERATION_SCOPE.WORKSPACE,
+    since: SINCE,
+    method: HTTP_METHOD.POST,
+    path: WORKSPACE_PATH.DELETE,
+    input: exactInput(workspaceDeleteRequestSchema),
+    output: workspaceDeleteAnswerSchema,
+    bodyCapBytes: BODY_BYTES,
+    refuses: [HOSTED_API_ERROR.NOT_FOUND, HOSTED_API_ERROR.NOT_PERMITTED],
+  }),
+] as const;

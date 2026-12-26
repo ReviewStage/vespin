@@ -50,6 +50,7 @@ import {
   getTestDB,
   joinWorkspace,
   madeChiefOfStaffInPlace,
+  madeManagerInPlace,
   openWorkspace,
   startTask,
   updateTask,
@@ -59,7 +60,6 @@ import { accountInboxAnswerSchema } from "@repo/features/account-inbox-wire";
 import { AGENT_PERMISSION_MODE } from "@repo/features/agent-approval-wire";
 import { QUEUE_PAUSE } from "@repo/features/agent-queue-wire";
 import {
-  AGENT_KIND,
   AGENT_MACHINE,
   AGENT_PAYER,
   agentAnswerSchema,
@@ -727,7 +727,7 @@ it.layer(getTestDB())("the developer's inbox", (it) => {
         const { owner, other, task, agent, ask, waiting } = yield* openInbox();
 
         const automation = Option.getOrThrow(
-          yield* createAutomation(owner, {
+          yield* createAutomation(yield* memberDb(owner), {
             organizationId: task.workspaceId,
             repositories: task.repository === null ? [] : [task.repository],
             name: "Nightly flaky-test sweep",
@@ -875,10 +875,7 @@ it.layer(getTestDB())("the developer's inbox", (it) => {
       const { owner, agent, post } = inbox;
       const db = yield* Database;
 
-      yield* db
-        .update(agentTable)
-        .set({ kind: AGENT_KIND.MANAGER })
-        .where(eq(agentTable.id, agent.id));
+      yield* madeManagerInPlace(agent.id);
 
       yield* writeManagerChatMessage(yield* memberDb(owner), {
         agentId: agent.id,
@@ -1179,10 +1176,12 @@ it.layer(getTestDB())("the developer's inbox", (it) => {
 
         const write = (workspaceId: string) =>
           run(
-            writeOwnPreferences(accountProcedureSeams(), owner, {
-              workspaceId,
-              workingStyle: WORKING_STYLE.AUTONOMOUS,
-            }),
+            Effect.flatMap(memberDb(owner), (db) =>
+              writeOwnPreferences(accountProcedureSeams(), db, {
+                workspaceId,
+                workingStyle: WORKING_STYLE.AUTONOMOUS,
+              }),
+            ),
           );
 
         yield* write(yield* openWorkspace(owner));
@@ -1343,7 +1342,7 @@ it.layer(getTestDB())("the developer's inbox", (it) => {
           }),
         );
 
-        const madeOnPress = yield* readAutomation(owner, pressedSubject);
+        const madeOnPress = yield* readAutomation(yield* memberDb(owner), pressedSubject);
 
         assert.deepEqual(
           {
@@ -1352,7 +1351,7 @@ it.layer(getTestDB())("the developer's inbox", (it) => {
             webhook: [
               webhookPressed.status,
               yield* statusOf(webhookItem),
-              Option.isSome(yield* readAutomation(owner, webhookSubject)),
+              Option.isSome(yield* readAutomation(yield* memberDb(owner), webhookSubject)),
             ],
             edited: [before, made.status, yield* statusOf(editedItem)],
           },
@@ -1426,7 +1425,7 @@ it.layer(getTestDB())("the developer's inbox", (it) => {
             );
 
             return Option.map(
-              yield* readAutomation(owner, readMade(made.body).automation.id),
+              yield* readAutomation(yield* memberDb(owner), readMade(made.body).automation.id),
               automationRunsOn,
             );
           });
@@ -1756,99 +1755,114 @@ it.layer(getTestDB())("the developer's inbox", (it) => {
       }),
   );
 
-  it.effect("a resolve edited to a pick posts the answer to the ask's Slack thread", () =>
-    Effect.gen(function* () {
-      const posted: Readonly<Record<string, string>>[] = [];
+  it.effect(
+    "a resolve edited to a pick posts the answer, as the member who connected Slack, to the ask's Slack thread",
+    () =>
+      Effect.gen(function* () {
+        const posted: Readonly<Record<string, string>>[] = [];
 
-      const slack: SlackWebApi = (method, args) => {
-        if (method === "chat.postMessage") posted.push(args);
+        const slack: SlackWebApi = (method, args) => {
+          if (method === "chat.postMessage") posted.push(args);
 
-        return Effect.succeed({ ok: true, channel: "C0001", ts: "1700000000.000300" });
-      };
+          return Effect.succeed({
+            ok: true,
+            team_id: "T0001",
+            user_id: "U0OWNER",
+            channel: "C0001",
+            ts: "1700000000.000300",
+          });
+        };
 
-      const { owner, agent, ask, close, item, askId, db } = yield* askedOnManagerChat(
-        fakeAgentSessions(),
-        slack,
-      );
-
-      const { organizationId } = Option.getOrThrow(yield* readAgent(owner, agent.id));
-      const thread = { organizationId, channelId: "C0001", threadTs: "1700000000.000100" };
-      yield* writeManagerChatMessage(yield* memberDb(owner), {
-        agentId: agent.id,
-        id: "f0f0f0f0",
-        clientKey: randomUUID(),
-        authorKind: MANAGER_CHAT_AUTHOR.PERSON,
-        authorUserId: owner,
-        authorName: "Ada Lovelace",
-        text: "Draw the icon.",
-        attachments: [],
-        inReplyTo: null,
-        broadcast: false,
-        turnId: null,
-        lineId: null,
-        now: new Date(yield* Clock.currentTimeMillis),
-      });
-      yield* linkSlackInstallation({
-        organizationId,
-        teamId: "T0001",
-        teamName: "Team",
-        userId: owner,
-      });
-      yield* recordSlackAgentThread({
-        ...thread,
-        agentId: agent.id,
-        userId: owner,
-        origin: SLACK_THREAD_ORIGIN.START,
-      });
-      yield* claimSlackThreadChatRoot({ ...thread, agentId: agent.id, root: "f0f0f0f0" });
-      yield* recordSlackChatMessage({
-        organizationId,
-        agentId: agent.id,
-        chatId: "a1b2c3d4",
-        channelId: thread.channelId,
-        ts: "1700000000.000200",
-        managerApp: false,
-        direct: false,
-      });
-      yield* db
-        .update(inboxMessage)
-        .set({ threadRoot: "f0f0f0f0" })
-        .where(and(eq(inboxMessage.agentId, agent.id), eq(inboxMessage.chatId, "a1b2c3d4")));
-
-      yield* close(item.id, {
-        revision: item.revision,
-        clientKey: randomUUID(),
-        text: "Handled it myself.",
-      });
-
-      const [note] = yield* db
-        .select({ id: inboxMessage.id })
-        .from(inboxMessage)
-        .where(
-          and(
-            eq(inboxMessage.itemId, item.id),
-            eq(inboxMessage.author, INBOX_MESSAGE_AUTHOR.MEMBER),
-          ),
+        const { owner, agent, ask, close, item, askId, db } = yield* askedOnManagerChat(
+          fakeAgentSessions(),
+          slack,
         );
 
-      expect(posted).toEqual([]);
+        const { organizationId } = Option.getOrThrow(yield* readAgent(owner, agent.id));
+        const thread = { organizationId, channelId: "C0001", threadTs: "1700000000.000100" };
+        yield* writeManagerChatMessage(yield* memberDb(owner), {
+          agentId: agent.id,
+          id: "f0f0f0f0",
+          clientKey: randomUUID(),
+          authorKind: MANAGER_CHAT_AUTHOR.PERSON,
+          authorUserId: owner,
+          authorName: "Ada Lovelace",
+          text: "Draw the icon.",
+          attachments: [],
+          inReplyTo: null,
+          broadcast: false,
+          turnId: null,
+          lineId: null,
+          now: new Date(yield* Clock.currentTimeMillis),
+        });
+        yield* linkSlackInstallation({
+          organizationId,
+          teamId: "T0001",
+          teamName: "Team",
+          userId: owner,
+        });
 
-      yield* ask(
-        request(chatMessagePath(note?.id ?? ""), owner, {
-          method: "PATCH",
-          id: agent.id,
-          body: {
-            text: "Handled it myself.",
-            clientKey: randomUUID(),
-            answers: { ask: askId, reply: INBOX_REPLY.CHOSE, choices: ["Approve the icon"] },
-          },
-        }),
-      );
+        const slackSignIn = { organizationId, userId: owner };
+        yield* beginIntegrationSignIn(
+          slackSignIn,
+          firstIntegrationAccount(owner, INTEGRATION_PROVIDER.SLACK),
+          `s-${owner}`,
+        );
+        yield* completeIntegrationSignIn(slackSignIn, INTEGRATION_PROVIDER.SLACK, `s-${owner}`);
+        yield* recordSlackAgentThread({
+          ...thread,
+          agentId: agent.id,
+          userId: owner,
+          origin: SLACK_THREAD_ORIGIN.START,
+        });
+        yield* claimSlackThreadChatRoot({ ...thread, agentId: agent.id, root: "f0f0f0f0" });
+        yield* recordSlackChatMessage({
+          organizationId,
+          agentId: agent.id,
+          chatId: "a1b2c3d4",
+          channelId: thread.channelId,
+          ts: "1700000000.000200",
+          direct: false,
+        });
+        yield* db
+          .update(inboxMessage)
+          .set({ threadRoot: "f0f0f0f0" })
+          .where(and(eq(inboxMessage.agentId, agent.id), eq(inboxMessage.chatId, "a1b2c3d4")));
 
-      expect(posted).toHaveLength(1);
-      expect(posted[0]).toMatchObject({ channel: "C0001", thread_ts: thread.threadTs });
-      expect(posted[0]?.blocks).toContain("✓ *Approve the icon*");
-    }),
+        yield* close(item.id, {
+          revision: item.revision,
+          clientKey: randomUUID(),
+          text: "Handled it myself.",
+        });
+
+        const [note] = yield* db
+          .select({ id: inboxMessage.id })
+          .from(inboxMessage)
+          .where(
+            and(
+              eq(inboxMessage.itemId, item.id),
+              eq(inboxMessage.author, INBOX_MESSAGE_AUTHOR.MEMBER),
+            ),
+          );
+
+        expect(posted).toEqual([]);
+
+        yield* ask(
+          request(chatMessagePath(note?.id ?? ""), owner, {
+            method: "PATCH",
+            id: agent.id,
+            body: {
+              text: "Handled it myself.",
+              clientKey: randomUUID(),
+              answers: { ask: askId, reply: INBOX_REPLY.CHOSE, choices: ["Approve the icon"] },
+            },
+          }),
+        );
+
+        expect(posted).toHaveLength(1);
+        expect(posted[0]).toMatchObject({ channel: "C0001", thread_ts: thread.threadTs });
+        expect(posted[0]?.blocks).toContain("✓ *Approve the icon*");
+      }),
   );
 
   it.effect(
@@ -2234,7 +2248,7 @@ it.layer(getTestDB())("the developer's inbox", (it) => {
       const delivered = yield* close(id, sent);
       yield* agentPaidBy(agent.id, AGENT_PAYER.API_KEY, null);
       yield* removeProviderKey(
-        owner,
+        yield* memberDb(owner),
         task.workspaceId,
         PROVIDER_KEY_PROVIDER.ANTHROPIC,
         PROVIDER_KEY_KIND.API_KEY,
@@ -2251,10 +2265,7 @@ it.layer(getTestDB())("the developer's inbox", (it) => {
   const managerOpened = Effect.gen(function* () {
     const inbox = yield* openInbox();
     const db = yield* Database;
-    yield* db
-      .update(agentTable)
-      .set({ kind: AGENT_KIND.MANAGER })
-      .where(eq(agentTable.id, inbox.agent.id));
+    yield* madeManagerInPlace(inbox.agent.id);
     const manager = Option.getOrThrow(yield* readAgent(inbox.owner, inbox.agent.id));
 
     const settings = (input: WireBoundaryInput, offered = OFFERED_EVERY_ACCOUNT) =>
@@ -2394,7 +2405,7 @@ it.layer(getTestDB())("the developer's inbox", (it) => {
     Effect.gen(function* () {
       const { owner, manager, db, message, run, transcript } = yield* managerOpened;
 
-      const installed = yield* installSkill(owner, {
+      const installed = yield* installSkill(yield* memberDb(owner), {
         owner: { scope: INSTALLED_SKILL_SCOPE.PERSONAL },
         name: "release-notes",
         description: "Does release notes.",
@@ -2599,7 +2610,7 @@ it.layer(getTestDB())("the developer's inbox", (it) => {
           {
             refused: refused.map((answer) => answer.status),
             cards: cardsBefore.length,
-            made: (yield* listAutomations(owner)).length,
+            made: (yield* listAutomations(yield* memberDb(owner))).length,
           },
           {
             refused: [ACTION_RESULT_STATUS.REJECTED, ACTION_RESULT_STATUS.REJECTED],
@@ -2621,7 +2632,7 @@ it.layer(getTestDB())("the developer's inbox", (it) => {
         const open = Option.getOrThrow(yield* readOpenAsk(yield* memberDb(owner), itemId));
         assert.ok(open.ask.type === INBOX_ASK.SETUP && open.ask.subject !== undefined);
         const subject = open.ask.subject;
-        const before = Option.isSome(yield* readAutomation(owner, subject));
+        const before = Option.isSome(yield* readAutomation(yield* memberDb(owner), subject));
 
         const pressed = yield* message(itemId, {
           text: "",
@@ -2637,7 +2648,10 @@ it.layer(getTestDB())("the developer's inbox", (it) => {
             facts: open.ask.facts,
             before,
             pressed: pressed.status,
-            made: Option.map(yield* readAutomation(owner, subject), (one) => one.name),
+            made: Option.map(
+              yield* readAutomation(yield* memberDb(owner), subject),
+              (one) => one.name,
+            ),
           },
           {
             key: PROPOSAL_SETUP_KEY.AUTOMATION,
@@ -2873,9 +2887,8 @@ it.layer(getTestDB())("the developer's inbox", (it) => {
     Effect.gen(function* () {
       const { owner, manager, run } = yield* managerOpened;
 
-      yield* addCustomMcpServer({
+      yield* addCustomMcpServer(yield* memberDb(owner), {
         id: randomUUID(),
-        userId: owner,
         name: "Docs",
         url: "https://mcp.example.com/sse?key=held-in-the-address",
         auth: CUSTOM_MCP_AUTH.NONE,

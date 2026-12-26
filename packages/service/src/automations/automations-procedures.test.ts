@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { createHash, randomUUID } from "node:crypto";
 import { it } from "@effect/vitest";
 import { Database, type DatabaseServices } from "@repo/database/core/query";
+import { memberDb } from "@repo/database/core/scoped-db";
 import { readAgent } from "@repo/database/models/agent-store";
 import { listAutomations } from "@repo/database/models/automation-store";
 import {
@@ -354,9 +355,13 @@ const newestFirst = (rows: AutomationsLiveRows["automations"]) =>
 
 const listedApart = (userId: string, organizationId?: string) =>
   Effect.gen(function* () {
-    const listed = yield* listAutomations(userId, { organizationId });
+    const listed = yield* listAutomations(yield* memberDb(userId), { organizationId });
 
-    return { automations: yield* Effect.forEach(listed, (each) => summaryOf(userId, each)) };
+    return {
+      automations: yield* Effect.forEach(listed, (each) =>
+        Effect.flatMap(memberDb(userId), (db) => summaryOf(db, each)),
+      ),
+    };
   });
 
 const TRIGGERS = [

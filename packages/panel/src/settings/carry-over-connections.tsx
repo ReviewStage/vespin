@@ -1,4 +1,8 @@
-import { HARNESS_INFO, HARNESSES_DRAWN } from "@repo/features/agent-credentials-model";
+import {
+  CREDENTIAL_WORDS,
+  HARNESS_INFO,
+  HARNESSES_DRAWN,
+} from "@repo/features/agent-credentials-model";
 import {
   type AvailableConnection,
   hasConnectedProvider,
@@ -28,7 +32,7 @@ import { TILE_SIZE, WorkspaceTile } from "../desktop/workspace-tile.js";
 import { selectWorkspaces, useAppStateSlice } from "../use-app-state.js";
 import { rejectedWith, useRefusalToast } from "./instant-writes.js";
 
-export const CONNECT_ANOTHER_PROVIDER = "Connect another provider";
+const CONNECT_ANOTHER_PROVIDER = "Connect another provider";
 
 export function connectionSources(
   answer: ProviderKeysAnswer | undefined,
@@ -47,35 +51,43 @@ export function useCopyConnections(workspaceId: string | undefined) {
   const refusalToast = useRefusalToast(FAILURE_SURFACE.AGENT_KEY_SAVE);
   const failed = () => refusalToast(rejectedWith("Couldn't add your connections. Try again."));
 
+  const copy = (source: OtherWorkspaceProviders, sourceCredentialId?: string) => {
+    if (workspaceId === undefined || mutation.isPending) return;
+    mutation.mutate(
+      {
+        sourceWorkspaceId: source.workspaceId,
+        workspaceId,
+        providers: source.providers,
+        ...(sourceCredentialId === undefined ? undefined : { sourceCredentialId }),
+      },
+      {
+        onError: failed,
+        onSuccess: (answer) => {
+          if ("failure" in answer) return failed();
+
+          if (
+            !source.providers.every((provider) => answer.connectedFromSource?.includes(provider))
+          ) {
+            refusalToast(
+              rejectedWith("Some connections are no longer available. Check your providers."),
+            );
+          }
+        },
+      },
+    );
+  };
+
   return {
     copyingFrom: pending?.sourceWorkspaceId,
     copyingId: pending?.sourceCredentialId,
-    copy(source: OtherWorkspaceProviders, sourceCredentialId?: string) {
-      if (workspaceId === undefined || mutation.isPending) return;
-      mutation.mutate(
-        {
-          sourceWorkspaceId: source.workspaceId,
-          workspaceId,
-          providers: source.providers,
-          ...(sourceCredentialId === undefined ? undefined : { sourceCredentialId }),
-        },
-        {
-          onError: failed,
-          onSuccess: (answer) => {
-            if ("failure" in answer) return failed();
-
-            if (
-              !source.providers.every((provider) => answer.connectedFromSource?.includes(provider))
-            ) {
-              refusalToast(
-                rejectedWith("Some connections are no longer available. Check your providers."),
-              );
-            }
-          },
-        },
-      );
-    },
+    copy,
+    copyOne: ({ sources, provider, id }: AvailableConnection) =>
+      copy({ ...sources[0], providers: [provider] }, id),
   };
+}
+
+export function connectionOrigin({ sources }: AvailableConnection): string {
+  return sources.map((source) => source.workspaceName).join(", ");
 }
 
 export function ConnectionSource({
@@ -123,7 +135,7 @@ export function ConnectionSource({
       variant={BUTTON_VARIANT.PRIMARY}
       aria-describedby={id}
       busy={copyingFrom === source.workspaceId}
-      busyLabel="Adding"
+      busyLabel={CREDENTIAL_WORDS.ADDING}
       disabled={copyingFrom !== undefined && copyingFrom !== source.workspaceId}
       onClick={() => copy(source)}
     >
@@ -156,6 +168,32 @@ export function ConnectionSource({
   );
 }
 
+export function ConnectionMark({
+  connection,
+}: {
+  connection: AvailableConnection;
+}): React.JSX.Element {
+  const workspaces = useAppStateSlice(selectWorkspaces);
+
+  return (
+    <>
+      {connection.sources.slice(0, 3).map(({ workspaceId, workspaceName }) => (
+        <span key={workspaceId} className="inline-flex not-first:-ms-ui-4">
+          <WorkspaceTile
+            workspace={
+              workspaces?.find((one) => one.id === workspaceId) ?? {
+                id: workspaceId,
+                name: workspaceName,
+              }
+            }
+            size={TILE_SIZE.NESTED}
+          />
+        </span>
+      ))}
+    </>
+  );
+}
+
 export type CopyConnections = ReturnType<typeof useCopyConnections>;
 
 export function AddConnection({
@@ -167,9 +205,8 @@ export function AddConnection({
   name: string;
   copying: CopyConnections;
 }): React.JSX.Element {
-  const workspaces = useAppStateSlice(selectWorkspaces);
-  const { sources, id, provider } = connection;
-  const names = sources.map((source) => source.workspaceName).join(", ");
+  const { id } = connection;
+  const names = connectionOrigin(connection);
   const origin = `In ${names}`;
   const busy = copying.copyingId === id;
 
@@ -177,28 +214,16 @@ export function AddConnection({
     <Inline gap={GAP.CONTROL} wrap={false}>
       <Tooltip label={origin}>
         <span className="inline-flex">
-          {sources.slice(0, 3).map(({ workspaceId, workspaceName }) => (
-            <span key={workspaceId} className="inline-flex not-first:-ms-ui-4">
-              <WorkspaceTile
-                workspace={
-                  workspaces?.find((one) => one.id === workspaceId) ?? {
-                    id: workspaceId,
-                    name: workspaceName,
-                  }
-                }
-                size={TILE_SIZE.NESTED}
-              />
-            </span>
-          ))}
+          <ConnectionMark connection={connection} />
         </span>
       </Tooltip>
       <Button
         variant={BUTTON_VARIANT.INK}
         label={`Add ${name} from ${names}`}
         busy={busy}
-        busyLabel="Adding"
+        busyLabel={CREDENTIAL_WORDS.ADDING}
         disabled={copying.copyingFrom !== undefined && !busy}
-        onClick={() => copying.copy({ ...sources[0], providers: [provider] }, id)}
+        onClick={() => copying.copyOne(connection)}
       >
         Add
       </Button>

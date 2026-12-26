@@ -56,6 +56,7 @@ const launched = (opened: Effect.Success<ReturnType<typeof openLocalAgent>>) =>
       userId: opened.userId,
       agentId: opened.agent.id,
       name: found.name,
+      layout: { cwd: "/checkout", checkoutPath: "/checkout" },
       ready: Effect.void,
       mark: { firstSequence: 4 },
       firstLines: () => Effect.succeed(FIRST_LINES),
@@ -185,6 +186,50 @@ it.layer(Layer.mergeAll(getTestDB(), Layer.succeed(HostedEnvironment, ENVIRONMEN
               },
             },
           );
+        }),
+    );
+
+    it.effect(
+      "an agent with its own folder per repository is launched where it started, its line naming every connected repository and the branch to make each at",
+      () =>
+        Effect.gen(function* () {
+          const installation = {
+            ...relayInstallation(34),
+            repositories: [
+              { owner: "Acme", name: "Relay", defaultBranch: "trunk" },
+              { owner: "Acme", name: "Api", defaultBranch: "main" },
+            ],
+          };
+
+          const agentsFolder = `${DEVICE_LAYOUT.home}/.vespin/agents`;
+          const opened = yield* openLocalAgent({ installation, cwd: agentsFolder });
+          const github = githubReaching([installation]);
+          const { handle } = yield* launched(opened).pipe(Effect.provide(github.layer));
+          const db = yield* Database;
+
+          const [row] = yield* db
+            .select({ payload: deviceAgentLine.payload })
+            .from(deviceAgentLine)
+            .where(eq(deviceAgentLine.id, handle.command));
+
+          const { checkoutPath, repository, workspace } = Object(row?.payload);
+          const machine = yield* (yield* deviceMachine).onSession(opened.session);
+
+          assert.deepEqual(
+            { checkoutPath, repository, workspace },
+            {
+              checkoutPath: `${agentsFolder}/${opened.agent.id}/acme/relay`,
+              repository: "Acme/Relay",
+              workspace: {
+                cwd: agentsFolder,
+                repositories: [
+                  { repository: "Acme/Relay", branch: "trunk" },
+                  { repository: "Acme/Api", branch: null },
+                ],
+              },
+            },
+          );
+          assert.equal(yield* machine.checkoutPath, checkoutPath);
         }),
     );
 

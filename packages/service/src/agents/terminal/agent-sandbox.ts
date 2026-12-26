@@ -5,7 +5,6 @@ import {
   readAgent,
   readAgentStarter,
 } from "@repo/database/models/agent-store";
-import { readRunActions } from "@repo/database/models/workspace-sandbox-script-store";
 import { AGENT_MACHINE } from "@repo/features/agent-wire";
 import type { ListeningPortsAnswer } from "@repo/features/listening-ports-wire";
 import {
@@ -14,7 +13,6 @@ import {
   type TerminalSummary,
   type TerminalsAnswer,
 } from "@repo/features/terminal-wire";
-import { RUN_ACTION_PLACE, runActionRunsIn } from "@repo/features/workspace-sandbox-setup-wire";
 import {
   type ListedSandbox,
   SANDBOX_GIT_CREDENTIAL,
@@ -29,6 +27,7 @@ import { Context, Duration, Effect, Layer, Option, Redacted, Result, Schema } fr
 import { HostedEnvironment } from "../../environment.js";
 import { FAN_OUT } from "../../fan-out.js";
 import { afterResponse } from "../../http/after-response.js";
+import { cloudRunActionsOf } from "../agent-run-actions.js";
 import {
   agentSandboxOf,
   openAgentSandboxPromptly,
@@ -47,6 +46,7 @@ import {
 } from "../github-credential.js";
 import { droppedPortProxy, heldPortProxy, sessionRouteLock } from "../held-port-proxy.js";
 import { listedState, SANDBOX_KNOWN } from "../machine/sandbox-state.js";
+import { agentCwdOf, foldersOfSession } from "../repository-folder.js";
 import { boxGitCredential } from "../sandbox-git-credential-token.js";
 import { githubSetupRan } from "../sandbox-github-setup.js";
 import { sessionPlacedSandbox } from "../sandbox-placement.js";
@@ -378,6 +378,7 @@ function startedRunAction(
 export const rerunKeptActions = /* @__PURE__ */ Effect.fnUntraced(function* (
   api: SandboxService,
   running: SandboxRunning,
+  userId: string,
   agent: Agent,
 ) {
   if (!hasRepository(agent)) return;
@@ -385,8 +386,8 @@ export const rerunKeptActions = /* @__PURE__ */ Effect.fnUntraced(function* (
 
   if (kept.length === 0) return;
 
-  const saved = (yield* readRunActions(agent.organizationId, agent.repository)).filter(
-    (action) => kept.includes(action.id) && runActionRunsIn(action, RUN_ACTION_PLACE.CLOUD),
+  const saved = (yield* cloudRunActionsOf(userId, agent)).filter((action) =>
+    kept.includes(action.id),
   );
 
   const gone = kept.filter((id) => !saved.some((action) => action.id === id));
@@ -407,6 +408,7 @@ export const rerunKeptActions = /* @__PURE__ */ Effect.fnUntraced(function* (
         actionId: action.id,
         label: action.label,
         command: action.command,
+        cwd: action.cwd,
         environment,
       };
 
@@ -430,21 +432,27 @@ const sessionAgentOf = (api: SandboxService, sessionId: string) =>
     const recorded = yield* Effect.provideService(recordedSandbox(sessionId), Sandbox, api);
     const agentId = recorded?.agentId;
 
-    if (agentId === undefined) return Option.none<Agent>();
+    if (agentId === undefined) return Option.none();
     const starter = yield* readAgentStarter(agentId);
 
-    return Option.isNone(starter) ? Option.none<Agent>() : yield* readAgent(starter.value, agentId);
+    if (Option.isNone(starter)) return Option.none();
+    const userId = starter.value;
+
+    return Option.map(yield* readAgent(userId, agentId), (agent) => ({ userId, agent }));
   });
 
 const rerunOnWake = (api: SandboxService, sessionId: string, woken: ListedSandbox) =>
   Effect.gen(function* () {
     if (woken.running === undefined) return;
-    const agent = yield* sessionAgentOf(api, sessionId);
+    const found = yield* sessionAgentOf(api, sessionId);
 
     const hosted = yield* Effect.serviceOption(HostedEnvironment);
 
-    if (Option.isNone(agent) || agent.value.archivedAt !== null || Option.isNone(hosted)) return;
-    yield* rerunKeptActions(api, { name: woken.name, running: woken.running }, agent.value).pipe(
+    if (Option.isNone(found) || Option.isNone(hosted)) return;
+    const { userId, agent } = found.value;
+
+    if (agent.archivedAt !== null) return;
+    yield* rerunKeptActions(api, { name: woken.name, running: woken.running }, userId, agent).pipe(
       Effect.provideService(HostedEnvironment, hosted.value),
     );
   }).pipe(
@@ -506,6 +514,9 @@ function agentSandboxOver(
 
       return woken;
     });
+
+  const cwdOf = (sessionId: string) =>
+    Effect.provideContext(Effect.map(foldersOfSession(sessionId), agentCwdOf), context);
 
   const inRunning = <A>(
     sessionId: string,
@@ -637,7 +648,12 @@ function agentSandboxOver(
     start: (sessionId, terminalId, title, environment) =>
       inRunning(sessionId, (running) =>
         Effect.gen(function* () {
-          const started = yield* api.run(running, startTerminal(terminalId, title, environment));
+          const cwd = yield* cwdOf(sessionId);
+
+          const started = yield* api.run(
+            running,
+            startTerminal(terminalId, cwd, title, environment),
+          );
 
           if (started.exitCode !== 0) return yield* Effect.fail(new SandboxUnavailable({}));
           const listed = terminalsOf(yield* api.run(running, listTerminals()));
@@ -771,7 +787,8 @@ function agentSandboxOver(
         }
 
         if (standingShell.exitCode === TMUX_EXIT.NO_SESSION) {
-          yield* api.run(running, startTerminal(terminalId, undefined, environment));
+          const cwd = yield* cwdOf(sessionId);
+          yield* api.run(running, startTerminal(terminalId, cwd, undefined, environment));
         }
 
         yield* heldIn(sandboxName);
@@ -805,7 +822,7 @@ function agentSandboxOver(
           const place = { name: session.name, running: session.sandboxSessionId };
 
           if (api.gitCredential === SANDBOX_GIT_CREDENTIAL.HEADER_FILE) {
-            return yield* api.writeFiles(place, terminalFiles(githubHeaderFiles(credential)));
+            return yield* api.writeFiles(place, terminalFiles(githubHeaderFiles([credential])));
           }
 
           const helper = yield* boxGitCredential({

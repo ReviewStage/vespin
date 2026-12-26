@@ -1,5 +1,7 @@
+import { hostedOperations } from "@repo/features/contract";
 import { pathUuid, type UserIdResolver } from "../http/http-effect.js";
-import { accountMiddleware, hosted, keyRingIfHeld, keyRingMiddleware } from "../orpc/base.js";
+import { accountMiddleware, hosted, hostedKeyRing, keyRingIfHeld } from "../orpc/base.js";
+import { handle } from "../orpc/handle.js";
 import {
   deleteAgentVariable,
   listAgentEnvironment,
@@ -11,27 +13,24 @@ export interface AgentEnvironmentProcedureSeams {
 }
 
 export function agentEnvironmentProcedures(seams: AgentEnvironmentProcedureSeams) {
-  const signedIn = hosted.agentEnvironment.use(accountMiddleware(seams.resolveUserId));
-  const keyed = signedIn.use(keyRingMiddleware);
+  const resource = hosted.agentEnvironment.use(accountMiddleware(seams.resolveUserId));
 
-  return {
-    list: signedIn.list.effect(function* ({ input, context }) {
-      return yield* listAgentEnvironment(
-        yield* keyRingIfHeld,
-        context.userId,
-        yield* pathUuid(input.id),
-      );
+  return resource.router({
+    list: handle(hostedOperations["agentEnvironment.list"], function* ({ input, db }) {
+      return yield* listAgentEnvironment(yield* keyRingIfHeld, db, yield* pathUuid(input.id));
     }),
-    save: keyed.save.effect(function* ({ input, context: { userId, ring } }) {
-      return yield* saveAgentVariables(ring, userId, yield* pathUuid(input.params.id), input.body);
+    save: handle(hostedOperations["agentEnvironment.save"], function* ({ input, db }) {
+      const ring = yield* hostedKeyRing;
+
+      return yield* saveAgentVariables(ring, db, yield* pathUuid(input.params.id), input.body);
     }),
-    delete: signedIn.delete.effect(function* ({ input, context }) {
+    delete: handle(hostedOperations["agentEnvironment.delete"], function* ({ input, db }) {
       return yield* deleteAgentVariable(
         yield* keyRingIfHeld,
-        context.userId,
+        db,
         yield* pathUuid(input.id),
         input.name,
       );
     }),
-  };
+  });
 }

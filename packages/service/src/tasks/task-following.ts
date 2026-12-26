@@ -112,7 +112,8 @@ export function followAsMessaged(
 ): Effect.Effect<void, never, DatabaseServices> {
   const { taskId } = agent;
 
-  if (taskId === null) return followAgentAsMessaged(userId, agent.id);
+  if (taskId === null)
+    return Effect.flatMap(memberDb(userId), (db) => followAgentAsMessaged(db, agent.id));
 
   return Effect.flatMap(memberDb(userId), (db) =>
     followTask(db, { taskId, followerId: userId, machines: true }),

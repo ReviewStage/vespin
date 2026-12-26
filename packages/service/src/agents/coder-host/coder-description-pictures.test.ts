@@ -23,7 +23,7 @@ import { Base64 } from "effect/encoding";
 import { ACTION_RESULT_STATUS } from "../../core.js";
 import { BlobStore } from "../../storage/blob-store.js";
 import { memoryBlobStore } from "../../testing/blob-store-fake.js";
-import { CODER } from "./bounds.js";
+import { REPOSITORY_SANDBOX_CONTRACT } from "../repository-sandbox-contract.js";
 import {
   DESCRIPTION_EDIT_REFUSAL,
   EDIT_DESCRIPTION_TOOL,
@@ -37,12 +37,15 @@ const SCREENSHOT = Uint8Array.from([
 
 function sandboxWith(files: Readonly<Record<string, Uint8Array>>): InboxSandboxDoor {
   const byPath = new Map(
-    Object.entries(files).map(([path, bytes]) => [posix.resolve(CODER.CHECKOUT_PATH, path), bytes]),
+    Object.entries(files).map(([path, bytes]) => [
+      posix.resolve(REPOSITORY_SANDBOX_CONTRACT.PATH.CHECKOUT, path),
+      bytes,
+    ]),
   );
 
   return () =>
     Promise.resolve({
-      checkout: CODER.CHECKOUT_PATH,
+      checkout: REPOSITORY_SANDBOX_CONTRACT.PATH.CHECKOUT,
       readFile: ({ path }: { path: string }) => {
         const bytes = byPath.get(path);
 

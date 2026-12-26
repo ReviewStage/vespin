@@ -1,5 +1,7 @@
+import { hostedOperations } from "@repo/features/contract";
 import { pathUuid, type UserIdResolver } from "../http/http-effect.js";
 import { accountMiddleware, hosted } from "../orpc/base.js";
+import { handle } from "../orpc/handle.js";
 import {
   addAgentFollowerAsked,
   followAgentAsked,
@@ -14,34 +16,30 @@ export interface AgentFollowersProcedureSeams {
 }
 
 export function agentFollowersProcedures(seams: AgentFollowersProcedureSeams) {
-  const followers = hosted.agentFollowers.use(accountMiddleware(seams.resolveUserId));
+  const resource = hosted.agentFollowers.use(accountMiddleware(seams.resolveUserId));
 
-  return {
-    list: followers.list.effect(function* ({ input, context }) {
-      return yield* listAgentFollowersAsked(context.userId, yield* pathUuid(input.id));
+  return resource.router({
+    list: handle(hostedOperations["agentFollowers.list"], function* ({ input, db }) {
+      return yield* listAgentFollowersAsked(db, yield* pathUuid(input.id));
     }),
-    follow: followers.follow.effect(function* ({ input, context }) {
-      return yield* followAgentAsked(context.userId, yield* pathUuid(input.id));
+    follow: handle(hostedOperations["agentFollowers.follow"], function* ({ input, db }) {
+      return yield* followAgentAsked(db, yield* pathUuid(input.id));
     }),
-    unfollow: followers.unfollow.effect(function* ({ input, context }) {
-      return yield* unfollowAgentAsked(context.userId, yield* pathUuid(input.id));
+    unfollow: handle(hostedOperations["agentFollowers.unfollow"], function* ({ input, db }) {
+      return yield* unfollowAgentAsked(db, yield* pathUuid(input.id));
     }),
-    setMachines: followers.setMachines.effect(function* ({ input, context }) {
+    setMachines: handle(hostedOperations["agentFollowers.setMachines"], function* ({ input, db }) {
       const agentId = yield* pathUuid(input.params.id);
 
-      return yield* setAgentFollowerMachinesAsked(context.userId, agentId, input.body.machines);
+      return yield* setAgentFollowerMachinesAsked(db, agentId, input.body.machines);
     }),
-    add: followers.add.effect(function* ({ input, context }) {
+    add: handle(hostedOperations["agentFollowers.add"], function* ({ input, db }) {
       const agentId = yield* pathUuid(input.params.id);
 
-      return yield* addAgentFollowerAsked(context.userId, agentId, input.body.userId);
+      return yield* addAgentFollowerAsked(db, agentId, input.body.userId);
     }),
-    remove: followers.remove.effect(function* ({ input, context }) {
-      return yield* removeAgentFollowerAsked(
-        context.userId,
-        yield* pathUuid(input.id),
-        input.userId,
-      );
+    remove: handle(hostedOperations["agentFollowers.remove"], function* ({ input, db }) {
+      return yield* removeAgentFollowerAsked(db, yield* pathUuid(input.id), input.userId);
     }),
-  };
+  });
 }

@@ -1,9 +1,11 @@
 import type { DatabaseServices } from "@repo/database/core/query";
+import { memberDb } from "@repo/database/core/scoped-db";
 import { SANDBOX_CALL, type SandboxRegistry, SandboxUnavailable } from "@repo/sandbox";
 import { Effect, Option } from "effect";
 import type { HttpClient } from "effect/http";
 import type { AgentImage } from "../agents/coder-host/agent-image.js";
 import { sessionRouteLock, throughPortProxy } from "../agents/held-port-proxy.js";
+import { foldersOfSession, ownFolderOf } from "../agents/repository-folder.js";
 import { sessionPlacedSandbox } from "../agents/sandbox-placement.js";
 import { proxySocket } from "../agents/sandbox-port-proxy.js";
 import { AgentSandbox, agentSandboxLayer } from "../agents/terminal/agent-sandbox.js";
@@ -43,7 +45,7 @@ export const tunnelDependencies: Effect.Effect<TunnelDependencies, never, Tunnel
       reach: (userId, agentId) =>
         run(
           Effect.map(
-            relayReachedAgent(userId, agentId),
+            Effect.flatMap(memberDb(userId), (db) => relayReachedAgent(db, agentId)),
             Option.map(({ sessionId }) => ({ sessionId })),
           ),
         ),
@@ -52,7 +54,9 @@ export const tunnelDependencies: Effect.Effect<TunnelDependencies, never, Tunnel
         Effect.gen(function* () {
           const sandboxes = yield* run(sessionPlacedSandbox(sessionId));
 
-          if (!tunnelBridgeStarted(yield* sandboxes.run(running, startTunnelBridge()))) {
+          const root = ownFolderOf(yield* run(foldersOfSession(sessionId)));
+
+          if (!tunnelBridgeStarted(yield* sandboxes.run(running, startTunnelBridge(root)))) {
             return yield* new SandboxUnavailable({
               call: SANDBOX_CALL.CMD,
               detail: "the tunnel bridge did not start",

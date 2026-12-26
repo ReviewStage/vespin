@@ -65,6 +65,7 @@ export {
   itemKind,
   literalsOrNullReadingUnknown,
   literalsReadingUnknown,
+  nullWhereAbsent,
   optionalReadingUnknown,
   type ReadMark,
   type ReadSetPath,

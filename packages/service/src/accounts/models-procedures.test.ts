@@ -42,7 +42,7 @@ const missingOf = (text: string) => {
 
 it.layer(getTestDB())("the models route", (it) => {
   it.effect(
-    "marks a model runnable from the keys of the workspace it names, of the home workspace when it names none, and refuses a workspace the caller is not in",
+    "marks a model runnable from the keys of the workspace it names, of the home workspace when it names none, and refuses a workspace the caller is not in, and a signed-out caller before reading what it asked",
     () =>
       Effect.gen(function* () {
         const db = yield* Database;
@@ -78,7 +78,7 @@ it.layer(getTestDB())("the models route", (it) => {
           modelCatalogOf(CATALOG),
         );
 
-        const ask = (userId: string, workspaceId?: string) =>
+        const ask = (userId: string | undefined, workspaceId?: string) =>
           Effect.gen(function* () {
             const url = new URL(MODELS_URL);
 
@@ -87,7 +87,9 @@ it.layer(getTestDB())("the models route", (it) => {
             const response = yield* hostedAnswer(
               { models: procedures },
               services,
-              new Request(url, { headers: { authorization: `Bearer ${userId}` } }),
+              new Request(url, {
+                headers: userId === undefined ? {} : { authorization: `Bearer ${userId}` },
+              }),
             );
 
             return {
@@ -103,6 +105,8 @@ it.layer(getTestDB())("the models route", (it) => {
         expect(missingOf(inUnkeyed.text)).toEqual([[OPUS, true]]);
         expect(missingOf((yield* ask(owner)).text)).toEqual([[OPUS, true]]);
         expect((yield* ask(outsider, keyed)).status).toBe(400);
+        expect((yield* ask(owner, "malformed")).status).toBe(400);
+        expect((yield* ask(undefined, "malformed")).status).toBe(401);
       }),
   );
 });

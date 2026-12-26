@@ -14,7 +14,7 @@ export function sentProcedures(seams: SentProcedureSeams) {
   return {
     list: sent.list.effect(function* ({ input, context }) {
       const listed = yield* hostedStoreOrUnavailable(
-        listSentMessages(context.userId, input.workspaceId, SENT_LISTED_MAX),
+        listSentMessages(context.db, input.workspaceId, SENT_LISTED_MAX),
       ).pipe(Effect.withSpan("web/listSentMessages"));
 
       return {

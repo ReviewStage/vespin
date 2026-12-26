@@ -7,6 +7,7 @@ import {
 } from "@repo/features/agent-servers-model";
 import { CONNECTION_REQUEST_WORDS } from "@repo/features/feedback";
 import { type ConnectionHealth, connectionHealth } from "@repo/features/integration-health";
+import { integrationFound } from "@repo/features/integration-search";
 import { INTEGRATIONS_PAGE_WORDS } from "@repo/features/integration-settings-words";
 import {
   INTEGRATION_NAME,
@@ -58,6 +59,7 @@ import { CustomMcpServersSection } from "./custom-mcp-servers.js";
 import { IntegrationProviderPage } from "./integration-provider-page.js";
 import { ReadFailed } from "./marks.js";
 import { SECTION, settingsSectionHead } from "./settings-sections.js";
+import { useConnectedSlacks, YourSlackSection } from "./your-slack-section.js";
 
 export interface IntegrationsFilter {
   readonly query: string;
@@ -143,6 +145,7 @@ function IntegrationRows({
   onOpen: (provider: SettingsSubPage) => void;
 }): React.JSX.Element {
   const statuses = useIntegrationStatuses();
+  const connectedSlacks = useConnectedSlacks();
 
   const { reads, retry } = useIntegrationToolReads(
     namedServers({
@@ -183,6 +186,9 @@ function IntegrationRows({
   const foundProviders = new Set(searchServers(rows, query).map((row) => row.provider));
   const found = providerGroups(rows.filter((row) => foundProviders.has(row.provider)));
 
+  const yourSlackShown =
+    connectedSlacks.length > 0 && integrationFound(INTEGRATION_PROVIDER.SLACK, tokens);
+
   return (
     <Stack gap={GAP.PAGE}>
       {statuses.readFailed ? (
@@ -195,8 +201,13 @@ function IntegrationRows({
           />
         </SettingsSection>
       ) : null}
-      {rows.length === 0 ? <SettingsEmpty>{PAGE_LINE.NONE_OFFERED}</SettingsEmpty> : null}
-      {rows.length > 0 && found.length === 0 ? <NoMatchNote query={query} /> : null}
+      {rows.length === 0 && !yourSlackShown ? (
+        <SettingsEmpty>{PAGE_LINE.NONE_OFFERED}</SettingsEmpty>
+      ) : null}
+      {rows.length > 0 && found.length === 0 && !yourSlackShown ? (
+        <NoMatchNote query={query} />
+      ) : null}
+      {yourSlackShown ? <YourSlackSection connected={connectedSlacks} /> : null}
       {found.map((group) => (
         <SettingsSection
           key={group.heading ?? "unread"}

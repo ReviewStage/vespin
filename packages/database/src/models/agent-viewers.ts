@@ -2,7 +2,9 @@ import { AGENT_VIEWING } from "@repo/features/agent-viewers-wire";
 import { and, asc, eq, exists, gt, lt, ne, or, sql } from "drizzle-orm";
 import { DateTime, Effect, Option, Schema } from "effect";
 import { SqlSchema } from "effect/sql";
+import { MemberDatabaseSchema } from "../core/member-database.js";
 import { Database, type DatabaseServices, queryBuilder, type StoreFailure } from "../core/query.js";
+import type { MemberDatabase } from "../core/scoped-db.js";
 import { agentTable } from "../schemas/agent.js";
 import { agentViewer } from "../schemas/agent-viewer.js";
 import { member } from "../schemas/auth.js";
@@ -17,6 +19,13 @@ export interface AgentViewer {
 }
 
 const KeySchema = Schema.Struct({ agentId: Schema.String, userId: Schema.String });
+
+const findReached = SqlSchema.findOneOption({
+  Request: Schema.Struct({ db: MemberDatabaseSchema, agentId: Schema.String }),
+  Result: Schema.Struct({ id: Schema.String }),
+  execute: ({ db, agentId }) =>
+    db.selectAgents({ id: agentTable.id }, eq(agentTable.id, agentId)).limit(1),
+});
 
 const findVisible = SqlSchema.findOneOption({
   Request: KeySchema,
@@ -92,13 +101,13 @@ const findViewers = SqlSchema.findAll({
 });
 
 export function viewAgent(
-  userId: string,
+  db: MemberDatabase,
   agentId: string,
 ): AgentViewerEffect<Option.Option<readonly AgentViewer[]>> {
-  return Effect.gen(function* () {
-    const visible = yield* findVisible({ agentId, userId });
+  const { userId } = db;
 
-    if (Option.isNone(visible)) return Option.none();
+  return Effect.gen(function* () {
+    if (Option.isNone(yield* findReached({ db, agentId }))) return Option.none();
     const now = yield* DateTime.nowAsDate;
     const since = new Date(now.getTime() - AGENT_VIEWING.WINDOW_MS);
     yield* upsertViewer({ agentId, userId, now });

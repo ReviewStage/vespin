@@ -8,7 +8,6 @@ const AgentTokenScope = Schema.Struct({
 const AgentSide = Schema.Struct({
   soleReader: Schema.NullOr(Schema.String),
   seesPrivate: Schema.Boolean,
-  onPrivateSide: Schema.Boolean,
   privateManagerId: Schema.NullOr(Schema.String),
 });
 

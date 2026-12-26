@@ -4,8 +4,15 @@ import { it } from "@effect/vitest";
 import { eq } from "drizzle-orm";
 import { Effect, Option, Redacted, Result } from "effect";
 import { Database } from "../../core/query.js";
+import { memberDb } from "../../core/scoped-db.js";
 import { slackConfigToken } from "../../schemas/slack-config-token.js";
-import { getTestDB, joinWorkspace, openAccount, openWorkspace } from "../../testing/index.js";
+import {
+  asMember,
+  getTestDB,
+  joinWorkspace,
+  openAccount,
+  openWorkspace,
+} from "../../testing/index.js";
 import { parseKeyRing } from "../provider-key-seal.js";
 import {
   removeSlackConfigToken,
@@ -32,9 +39,8 @@ const openSlackWorkspace = (teamId: string) =>
     return { userId, organizationId };
   });
 
-const tokenOf = (organizationId: string, userId: string, access: string, refresh: string) => ({
-  organizationId,
-  userId,
+const tokenOf = (workspaceId: string, access: string, refresh: string) => ({
+  workspaceId,
   accessToken: Redacted.make(access),
   refreshToken: Redacted.make(refresh),
   accessTokenExpiresAt: EXPIRES_AT,
@@ -54,19 +60,24 @@ it.layer(getTestDB())("a member's Slack config token", (it) => {
       const { userId, organizationId } = yield* openSlackWorkspace("T0001");
 
       assert.equal(
-        yield* saveSlackConfigToken(ring, tokenOf(organizationId, userId, "first", "first")),
+        yield* saveSlackConfigToken(
+          ring,
+          yield* memberDb(userId),
+          tokenOf(organizationId, "first", "first"),
+        ),
         true,
       );
       assert.equal(
         yield* saveSlackConfigToken(
           ring,
-          tokenOf(organizationId, userId, ACCESS_TOKEN, REFRESH_TOKEN),
+          yield* memberDb(userId),
+          tokenOf(organizationId, ACCESS_TOKEN, REFRESH_TOKEN),
         ),
         true,
       );
 
       assert.deepEqual(
-        plainOf(yield* slackConfigTokenOf(ring, organizationId, userId)),
+        plainOf(yield* slackConfigTokenOf(ring, yield* memberDb(userId), organizationId)),
         Option.some({
           organizationId,
           userId,
@@ -90,8 +101,11 @@ it.layer(getTestDB())("a member's Slack config token", (it) => {
         assert.equal(atRest.includes(token), false);
       }
 
-      assert.equal(yield* removeSlackConfigToken(organizationId, userId), true);
-      assert.equal(Option.isNone(yield* slackConfigTokenOf(ring, organizationId, userId)), true);
+      assert.equal(yield* removeSlackConfigToken(yield* memberDb(userId), organizationId), true);
+      assert.equal(
+        Option.isNone(yield* slackConfigTokenOf(ring, yield* memberDb(userId), organizationId)),
+        true,
+      );
     }),
   );
 
@@ -106,25 +120,39 @@ it.layer(getTestDB())("a member's Slack config token", (it) => {
       const unlinked = yield* openWorkspace(unlinkedOwner);
 
       const save = (organizationId: string, userId: string) =>
-        saveSlackConfigToken(ring, tokenOf(organizationId, userId, ACCESS_TOKEN, REFRESH_TOKEN));
+        asMember(userId, (db) =>
+          saveSlackConfigToken(ring, db, tokenOf(organizationId, ACCESS_TOKEN, REFRESH_TOKEN)),
+        );
 
       assert.equal(yield* save(unlinked, unlinkedOwner), false);
       assert.equal(yield* save(theirs.organizationId, ours.userId), false);
       assert.equal(yield* save(ours.organizationId, ours.userId), true);
 
       assert.equal(
-        Option.isNone(yield* slackConfigTokenOf(ring, ours.organizationId, colleague)),
+        Option.isNone(
+          yield* slackConfigTokenOf(ring, yield* memberDb(colleague), ours.organizationId),
+        ),
         true,
       );
       assert.equal(
-        Option.isNone(yield* slackConfigTokenOf(ring, theirs.organizationId, ours.userId)),
+        Option.isNone(
+          yield* slackConfigTokenOf(ring, yield* memberDb(ours.userId), theirs.organizationId),
+        ),
         true,
       );
-      assert.equal(yield* removeSlackConfigToken(ours.organizationId, colleague), false);
-      assert.equal(yield* removeSlackConfigToken(theirs.organizationId, ours.userId), false);
+      assert.equal(
+        yield* removeSlackConfigToken(yield* memberDb(colleague), ours.organizationId),
+        false,
+      );
+      assert.equal(
+        yield* removeSlackConfigToken(yield* memberDb(ours.userId), theirs.organizationId),
+        false,
+      );
 
       assert.equal(
-        Option.isSome(yield* slackConfigTokenOf(ring, ours.organizationId, ours.userId)),
+        Option.isSome(
+          yield* slackConfigTokenOf(ring, yield* memberDb(ours.userId), ours.organizationId),
+        ),
         true,
       );
     }),

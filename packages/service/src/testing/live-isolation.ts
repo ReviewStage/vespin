@@ -1,4 +1,5 @@
 import { Database } from "@repo/database/core/query";
+import { memberDb } from "@repo/database/core/scoped-db";
 import {
   notePullRequestsMoved,
   PULL_REQUEST_MOVE,
@@ -138,12 +139,12 @@ const saveVariables = (tenant: TestTenant) =>
   Effect.gen(function* () {
     const ring = Result.getOrThrow(parseKeyRing(AGENT_KEY_RING));
     const { userId, workspaceId } = tenant;
-    yield* saveWorkspaceVariables(ring, userId, {
+    yield* saveWorkspaceVariables(ring, yield* memberDb(userId), {
       workspaceId,
       variables: [{ name: "SAVED_SECRET", value: secretValueOf(tenant) }],
       secret: true,
     });
-    yield* saveWorkspaceVariables(ring, userId, {
+    yield* saveWorkspaceVariables(ring, yield* memberDb(userId), {
       workspaceId,
       variables: [{ name: "SAVED_CONFIG", value: configValueOf(tenant) }],
       secret: false,

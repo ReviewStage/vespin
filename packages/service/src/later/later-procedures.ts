@@ -14,18 +14,18 @@ export function laterProcedures(seams: LaterProcedureSeams) {
 
   return later.router({
     list: laterServed.first,
-    put: handle(hostedOperations["later.put"], function* ({ input, userId }) {
-      return yield* putLater(userId, input.subject, input.remindAt);
+    put: handle(hostedOperations["later.put"], function* ({ input, db }) {
+      return yield* putLater(db, input.subject, input.remindAt);
     }).use(writeReceiptMiddleware),
-    change: handle(hostedOperations["later.change"], function* ({ input, userId }) {
+    change: handle(hostedOperations["later.change"], function* ({ input, db }) {
       const id = yield* pathUuid(input.params.id);
 
-      return yield* changeLater(userId, id, input.body);
+      return yield* changeLater(db, id, input.body);
     }).use(writeReceiptMiddleware),
-    remove: handle(hostedOperations["later.remove"], function* ({ input, userId }) {
+    remove: handle(hostedOperations["later.remove"], function* ({ input, db }) {
       const id = yield* pathUuid(input.id);
 
-      return yield* removeLater(userId, id);
+      return yield* removeLater(db, id);
     }).use(writeReceiptMiddleware),
   });
 }

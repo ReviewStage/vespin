@@ -1,4 +1,5 @@
 import type { DatabaseServices, StoreFailure } from "@repo/database/core/query";
+import type { MemberDatabase } from "@repo/database/core/scoped-db";
 import {
   type AgentFollower,
   type AgentFollowerIsOwner,
@@ -58,59 +59,59 @@ function ownerRefused(
   });
 }
 
-export function listAgentFollowersAsked(userId: string, agentId: string): FollowingEffect {
+export function listAgentFollowersAsked(db: MemberDatabase, agentId: string): FollowingEffect {
   return Effect.gen(function* () {
-    const viewer = Viewer.cases.Member.make({ userId });
+    const viewer = Viewer.cases.Member.make({ userId: db.userId });
     yield* admitted(LIVE_SCOPE.UNTASKED_AGENT.reached(viewer, agentId));
 
     const followers = yield* hostedStoreOrUnavailable(
-      agentFollowersServed.read({ userId, input: agentId }),
+      agentFollowersServed.read({ userId: db.userId, input: agentId }),
     );
 
     return { agentId, followers };
   });
 }
 
-export function followAgentAsked(userId: string, agentId: string): FollowingEffect {
-  return addAgentFollowerAsked(userId, agentId, userId);
+export function followAgentAsked(db: MemberDatabase, agentId: string): FollowingEffect {
+  return addAgentFollowerAsked(db, agentId, db.userId);
 }
 
 export function addAgentFollowerAsked(
-  userId: string,
+  db: MemberDatabase,
   agentId: string,
   followerId: string,
 ): FollowingEffect {
   return Effect.flatMap(
-    hostedStoreOrUnavailable(followAgent(userId, { agentId, followerId, machines: false })),
+    hostedStoreOrUnavailable(followAgent(db, { agentId, followerId, machines: false })),
     (written) => answerOf(agentId, written),
   );
 }
 
-export function unfollowAgentAsked(userId: string, agentId: string): FollowingEffect {
-  return removeAgentFollowerAsked(userId, agentId, userId);
+export function unfollowAgentAsked(db: MemberDatabase, agentId: string): FollowingEffect {
+  return removeAgentFollowerAsked(db, agentId, db.userId);
 }
 
 export function removeAgentFollowerAsked(
-  userId: string,
+  db: MemberDatabase,
   agentId: string,
   followerId: string,
 ): FollowingEffect {
-  return ownerRefused(agentId, unfollowAgent(userId, agentId, followerId));
+  return ownerRefused(agentId, unfollowAgent(db, agentId, followerId));
 }
 
 export function setAgentFollowerMachinesAsked(
-  userId: string,
+  db: MemberDatabase,
   agentId: string,
   machines: boolean,
 ): FollowingEffect {
-  return ownerRefused(agentId, setAgentFollowerMachines(userId, agentId, machines));
+  return ownerRefused(agentId, setAgentFollowerMachines(db, agentId, machines));
 }
 
 export function followAgentAsMessaged(
-  userId: string,
+  db: MemberDatabase,
   agentId: string,
 ): Effect.Effect<void, never, DatabaseServices> {
-  return followAgent(userId, { agentId, followerId: userId, machines: true }).pipe(
+  return followAgent(db, { agentId, followerId: db.userId, machines: true }).pipe(
     Effect.tapError(logStoreFailure),
     Effect.orElseSucceed(() => Option.none()),
     Effect.asVoid,

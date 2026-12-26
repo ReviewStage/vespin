@@ -1,4 +1,5 @@
 import type { DatabaseServices } from "@repo/database/core/query";
+import type { MemberDatabase } from "@repo/database/core/scoped-db";
 import { AGENT_TOOL } from "@repo/features/agent-tools";
 import { portShareRequestSchema } from "@repo/features/listening-ports-wire";
 import { FORWARD_PORT } from "@repo/features/sandbox-tunnel-wire";
@@ -98,7 +99,7 @@ export const SHARE_PORT_TOOL = {
 } as const;
 
 export interface PortsReach {
-  readonly userId: string;
+  readonly db: MemberDatabase;
   readonly agentId: string;
 }
 
@@ -140,8 +141,8 @@ const SHARE_UNREAD = {
 function listedWithShare(reach: PortsReach, unrouted: UnroutedWords) {
   return answered(
     Effect.zipWith(
-      routedAgentPorts(reach.userId, reach.agentId),
-      sharedAgentPort(reach.userId, reach.agentId).pipe(
+      routedAgentPorts(reach.db, reach.agentId),
+      sharedAgentPort(reach.db, reach.agentId).pipe(
         Effect.catch((refusal) =>
           Effect.as(
             Effect.logWarning(`a port's share was not read: ${refusal.error}`),
@@ -181,11 +182,11 @@ function sharedPortAnswered(
   const { port } = asked.success;
 
   if (port === null) {
-    return answered(unshareAgentPort(reach.userId, reach.agentId), unrouted);
+    return answered(unshareAgentPort(reach.db, reach.agentId), unrouted);
   }
 
   return answered(
-    Effect.map(shareAgentPort(reach.userId, reach.agentId, port), ({ url }) => ({ port, url })),
+    Effect.map(shareAgentPort(reach.db, reach.agentId, port), ({ url }) => ({ port, url })),
     unrouted,
   );
 }

@@ -532,6 +532,9 @@ export type AppSending<Row> = Row & { readonly sending?: true };
 
 export interface AppProviderKeyList {
   readonly keys: readonly AppSending<ProviderKeysAnswer["keys"][number]>[];
+  readonly workspaceKeys?: readonly AppSending<
+    NonNullable<ProviderKeysAnswer["workspaceKeys"]>[number]
+  >[];
   readonly subscriptions?: readonly AppSending<
     NonNullable<ProviderKeysAnswer["subscriptions"]>[number]
   >[];

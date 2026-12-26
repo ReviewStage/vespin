@@ -11,6 +11,7 @@ import { DateTime, Effect, Option, Schema } from "effect";
 import { SqlClient, SqlSchema } from "effect/sql";
 import { Database, type DatabaseServices, type StoreFailure } from "../core/query.js";
 import { findRow, findRowOption } from "../core/rows.js";
+import type { MemberDatabase } from "../core/scoped-db.js";
 import { CURRENT_TXID, TXID_RETURNING, TxidRowSchema } from "../core/txid.js";
 import { accountSound, accountSoundChoice } from "../schemas/account-sound.js";
 
@@ -152,11 +153,13 @@ const findClip = SqlSchema.findOneOption({
 });
 
 export function addSound(
-  userId: string,
+  db: MemberDatabase,
   name: string,
   clip: SoundClip,
   slot?: SoundClipSlot,
 ): SoundEffect<Sound> {
+  const { userId } = db;
+
   return Effect.flatMap(SqlClient.SqlClient, (client) =>
     client.withTransaction(
       Effect.gen(function* () {
@@ -185,32 +188,34 @@ export function addSound(
 }
 
 export function renameSound(
-  userId: string,
+  db: MemberDatabase,
   id: string,
   name: string,
 ): SoundEffect<Option.Option<RenamedSound>> {
   return Effect.map(
-    renameRow({ userId, id, name }),
+    renameRow({ userId: db.userId, id, name }),
     Option.map(({ txid, ...sound }) => ({ sound, txid })),
   );
 }
 
-export function removeSound(userId: string, id: string): SoundEffect<void> {
-  return deleteSound({ userId, id });
+export function removeSound(db: MemberDatabase, id: string): SoundEffect<void> {
+  return deleteSound({ userId: db.userId, id });
 }
 
 export function readSoundClip(
-  userId: string,
+  db: MemberDatabase,
   id: string,
 ): SoundEffect<Option.Option<KeptSoundClip>> {
-  return findClip({ userId, id });
+  return findClip({ userId: db.userId, id });
 }
 
 export function chooseSound(
-  userId: string,
+  db: MemberDatabase,
   slot: SoundClipSlot,
   id: string | null,
 ): SoundEffect<ChosenSound> {
+  const { userId } = db;
+
   return Effect.flatMap(SqlClient.SqlClient, (client) =>
     client.withTransaction(
       Effect.gen(function* () {

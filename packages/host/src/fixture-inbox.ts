@@ -49,6 +49,7 @@ import {
   AGENT_KIND,
   AGENT_RUNTIME,
   AGENT_STATUS,
+  type AgentCredentialSource,
   type AgentPage,
   type AgentQueueChange,
   type AgentStatus,
@@ -147,7 +148,7 @@ import type { LinkPreviewView } from "@repo/features/link-preview-view";
 import { LINK_PREVIEW_REFUSAL } from "@repo/features/link-preview-wire";
 import { LIVE_READ } from "@repo/features/live-wire";
 import type { MachineAskLine } from "@repo/features/machine-ask-live";
-import type { MachineUsage } from "@repo/features/machine-command-wire";
+import { MACHINE_COMMAND_MODE, type MachineUsage } from "@repo/features/machine-command-wire";
 import type { MachineLine } from "@repo/features/machine-live";
 import {
   chatEditPressed,
@@ -198,7 +199,9 @@ import {
   type MessageSearchWireFilters,
   messageSearchFiltersSchema,
 } from "@repo/features/message-search-query";
+import { modelLabel } from "@repo/features/model-label";
 import {
+  AGENT_FALLBACK_CHOICE,
   MODEL_PROVIDER,
   MODEL_SPEED,
   MODEL_SPEED_SUFFIX,
@@ -294,6 +297,7 @@ import {
   fixtureLongTranscript,
   fixtureManagerTranscript,
   fixtureStreamedManager,
+  MESSAGING_AGENT,
 } from "./fixture-agent-transcript.js";
 import {
   FIXTURE_DESCRIPTION_AGENT_ID,
@@ -488,7 +492,7 @@ const AGENT = {
   ROUNDING: "70d19314-5c8e-4fa6-81ce-8d9eafb0c1d7",
   MANAGER: FIXTURE_IDS.MANAGER,
   DOCS_MANAGER: "93f4b637-7e5a-4b19-a3c4-0f1e2d3c4b5a",
-  TRIAGE_MANAGER: "a4a5c748-8f6b-4c2a-b4d5-1a2b3c4d5e6f",
+  TRIAGE_MANAGER: MESSAGING_AGENT.id,
   ALERTS_MANAGER: "b5b6d859-9a7c-4d3b-85e6-2b3c4d5e6f70",
   ALERTS: "c6c7e96a-ab8d-4e4c-96f7-3c4d5e6f7081",
   CHIEF_OF_STAFF: FIXTURE_IDS.CHIEF_OF_STAFF,
@@ -515,7 +519,7 @@ function fromManagerChat(chatId: string): NonNullable<TaskSummary["fromMessage"]
   };
 }
 
-const MODEL = "anthropic/claude-opus-5.5";
+const MODEL = AGENT_FALLBACK_CHOICE[MODEL_PROVIDER.ANTHROPIC].model;
 
 const CODEX_MODEL = "openai/gpt-6.1-sol";
 
@@ -1855,14 +1859,11 @@ const PLACED_MANAGERS: readonly AgentSummary[] = [
     ...agentOn(AGENT.TRIAGE_MANAGER, "", "Triage manager", AGENT_STATUS.COMPLETED, 2 * DAY),
     taskId: null,
     kind: AGENT_KIND.MANAGER,
-    face: {
-      character: MANAGER_FACE_CHARACTER.GHOST,
-      color: MANAGER_FACE_COLOR.PURPLE,
-      glyph: "bug",
-    },
+    face: MESSAGING_AGENT.face,
   },
   {
     ...agentOn(AGENT.ALERTS_MANAGER, "", "Alerts manager", AGENT_STATUS.COMPLETED, 3 * DAY),
+    startedBy: CHARLES,
     taskId: null,
     kind: AGENT_KIND.MANAGER,
     face: { character: MANAGER_FACE_CHARACTER.PLANET, color: MANAGER_FACE_COLOR.ORANGE },
@@ -1877,6 +1878,7 @@ const CHIEF_OF_STAFF: AgentSummary = {
   taskId: null,
   kind: AGENT_KIND.MANAGER,
   managerRole: MANAGER_ROLE.CHIEF_OF_STAFF,
+  isPrivate: true,
   face: { character: MANAGER_FACE_CHARACTER.MUG, color: MANAGER_FACE_COLOR.BLUE },
 };
 
@@ -2410,6 +2412,8 @@ const CHARLES_MACHINE: WorkspaceMachine = {
     { id: AGENT.FLAKE_CHECK, name: RELEASE_FLAKE_CHECK.title, taskId: FLAKE_CHECK_AGENT.taskId },
   ],
   usage: { cpu: 93, memory: 58 },
+  commandMode: MACHINE_COMMAND_MODE.ASK,
+  computerUse: true,
 };
 
 const DEAN_MACHINES: readonly WorkspaceMachine[] = HOSTS.flatMap((host) =>
@@ -3503,7 +3507,11 @@ function noneHeldIn(workspaceIds: readonly string[]): AppHeldById<readonly never
 }
 
 const INVITES_TRANSCRIPT = withQueued(
-  fixtureAgentTranscript(INVITES_STARTED, DEAN, "Build teammate invitations"),
+  fixtureAgentTranscript(INVITES_STARTED, DEAN, {
+    id: AGENT.INVITES,
+    title: "Build teammate invitations",
+    model: MODEL,
+  }),
 );
 
 const ROUNDING_TRANSCRIPT = fixtureLongTranscript(LANDED - 5 * DAY, DEAN, "Fix ledger rounding");
@@ -4785,13 +4793,13 @@ const MODELS: ModelsAnswer = {
   models: [
     {
       id: MODEL,
-      name: "Claude Opus 5.5",
+      name: `Claude ${modelLabel(MODEL)}`,
       provider: MODEL_PROVIDER.ANTHROPIC,
       efforts: ["low", "medium", "high", "xhigh", "max"],
     },
     {
       id: `${MODEL}${MODEL_SPEED_SUFFIX[MODEL_SPEED.FAST]}`,
-      name: "Claude Opus 5.5 Fast",
+      name: `Claude ${modelLabel(MODEL)} Fast`,
       provider: MODEL_PROVIDER.ANTHROPIC,
       efforts: ["low", "medium", "high", "xhigh", "max"],
     },
@@ -5253,6 +5261,23 @@ function pullRequestChipsAsked(message: InboxMessage): InboxMessage {
   };
 }
 
+function messagesLaid(
+  item: InboxItem,
+  messages: readonly { readonly before: string; readonly message: InboxMessage }[],
+): InboxItem {
+  const thread = item.thread ?? [];
+
+  const laid = thread.flatMap((each) => {
+    const placed = messages.find(({ before }) => before === each.id);
+
+    return placed === undefined || thread.some(({ id }) => id === placed.message.id)
+      ? [each]
+      : [placed.message, each];
+  });
+
+  return laid.length === thread.length ? item : { ...item, thread: laid };
+}
+
 function pullRequestChipsLaid(item: InboxItem): InboxItem {
   const thread = item.thread ?? [];
 
@@ -5265,15 +5290,29 @@ function pullRequestChipsLaid(item: InboxItem): InboxItem {
     };
   }
 
-  const laid = thread.flatMap((each) => {
-    const placed = PULL_REQUEST_CHIPS_LAID.find(({ before }) => before === each.id);
+  return messagesLaid(item, PULL_REQUEST_CHIPS_LAID);
+}
 
-    return placed === undefined || thread.some(({ id }) => id === placed.message.id)
-      ? [each]
-      : [placed.message, each];
-  });
+const MACHINE_CHIPS_LAID = [
+  {
+    before: fixtureId(117),
+    message: agentSaid(
+      119,
+      23 * MINUTE + MINUTE / 2,
+      [
+        `[@${CHARLES_MACHINE.name}](mention://machine/${CHARLES_MACHINE.id}) builds the invite screens.`,
+        ...DEAN_MACHINES.map(
+          ({ id, name, online }) =>
+            `[@${name}](mention://machine/${id}) ${online ? "signs them" : "is away until Monday"}.`,
+        ),
+        "[@Nov 24, 2026](mention://date/2026-11-24) is the next build.",
+      ].join("\n\n"),
+    ),
+  },
+];
 
-  return laid.length === thread.length ? item : { ...item, thread: laid };
+export function machineChipsAppState(state: AppStateSnapshot, on: boolean): AppStateSnapshot {
+  return on ? feedItemsChanged(state, (item) => messagesLaid(item, MACHINE_CHIPS_LAID)) : state;
 }
 
 const PULL_REQUEST_CHIPS_REPLY: ManagerChatLiveMessage = {
@@ -5802,6 +5841,7 @@ export interface AgentChange {
   readonly model?: string;
   readonly effort?: string;
   readonly permissionMode?: AgentPermissionMode;
+  readonly credentialSource?: AgentCredentialSource;
   readonly disabledServers?: readonly string[];
   readonly title?: string;
   readonly pinned?: boolean;
@@ -5826,6 +5866,12 @@ export function agentChangeOf(
       const { agentId, permissionMode } = act.payload;
 
       return { agentId, change: { permissionMode } };
+    }
+
+    case ACT_KIND.AGENTS_MANAGER_CHANGE: {
+      const { agentId, ...change } = act.payload;
+
+      return "credentialSource" in change ? { agentId, change } : undefined;
     }
 
     case ACT_KIND.AGENTS_FACE: {
@@ -5880,6 +5926,7 @@ const CHANGED_FIELDS = [
   "model",
   "effort",
   "permissionMode",
+  "credentialSource",
   "disabledServers",
   "title",
   "status",
@@ -5981,7 +6028,11 @@ function stagedAgents(): readonly AgentSummary[] {
   ];
 }
 
-const privateManagers = new Set<string>([AGENT.DOCS_MANAGER]);
+const privateManagers = new Set<string>([
+  AGENT.DOCS_MANAGER,
+  AGENT.CHIEF_OF_STAFF,
+  AGENT.RELAY_CHIEF_OF_STAFF,
+]);
 
 function stagedAgentPage(held: AgentSummary): AgentPage {
   const task = [...OWN_TASKS, ...LISTED_TASKS, INVITES_TASK].find(
@@ -6366,12 +6417,14 @@ function managerSlackRenamed({
 }
 
 const managerPeople = new Map<string, readonly ManagerMemberWire[]>(
-  [AGENT.MANAGER, AGENT.DOCS_MANAGER].map((agentId) => [
+  [
+    { agentId: AGENT.MANAGER, ownerId: DEAN.userId },
+    { agentId: AGENT.DOCS_MANAGER, ownerId: DEAN.userId },
+    { agentId: AGENT.TRIAGE_MANAGER, ownerId: DEAN.userId },
+    { agentId: AGENT.ALERTS_MANAGER, ownerId: CHARLES.userId },
+  ].map(({ agentId, ownerId }) => [
     agentId,
-    [
-      { userId: DEAN.userId, owner: true },
-      { userId: CHARLES.userId, owner: false },
-    ],
+    [DEAN, CHARLES].map(({ userId }) => ({ userId, owner: userId === ownerId })),
   ]),
 );
 
@@ -6385,17 +6438,43 @@ function membersMoved(
   const members = move(held);
   managerPeople.set(agentId, members);
 
-  return { agentId, members };
+  const taskCount = [...OWN_TASKS, ...LISTED_TASKS].filter(
+    (task) => task.manager?.agentId === agentId,
+  ).length;
+
+  return { agentId, members, taskCount };
 }
 
-let privateServers: readonly string[] = [INTEGRATION_PROVIDER.GITHUB, INTEGRATION_PROVIDER.LINEAR];
+const serversOfManager = new Map<string, readonly string[]>([
+  [
+    AGENT.MANAGER,
+    [
+      INTEGRATION_PROVIDER.GITHUB,
+      ...(INTEGRATIONS.accounts ?? []).map((each) => each.connection),
+      "docs-search",
+      "team-wiki",
+    ],
+  ],
+  [AGENT.DOCS_MANAGER, [INTEGRATION_PROVIDER.GITHUB, INTEGRATION_PROVIDER.LINEAR]],
+  [AGENT.TRIAGE_MANAGER, [INTEGRATION_PROVIDER.GITHUB, INTEGRATION_PROVIDER.LINEAR]],
+  [
+    AGENT.ALERTS_MANAGER,
+    [
+      INTEGRATION_PROVIDER.GITHUB,
+      INTEGRATION_PROVIDER.LINEAR,
+      INTEGRATION_PROVIDER.SENTRY,
+      INTEGRATION_PROVIDER.SLACK,
+      INTEGRATION_PROVIDER.POSTHOG,
+    ],
+  ],
+]);
 
 function serversAllowed(
   agentId: string,
-  allowedServers: readonly string[] = privateServers,
+  allowedServers = serversOfManager.get(agentId),
 ): ManagerServersAnswerView {
-  if (agentId !== AGENT.DOCS_MANAGER) return { failure: MANAGER_MEMBER_FAILURE.NOT_FOUND };
-  privateServers = allowedServers;
+  if (allowedServers === undefined) return { failure: MANAGER_MEMBER_FAILURE.NOT_FOUND };
+  serversOfManager.set(agentId, allowedServers);
 
   return { allowedServers };
 }
@@ -6644,6 +6723,7 @@ const FIXTURE_MESSAGE_HITS: readonly FixtureMessageHit[] = [
       items: ROUNDING_ITEMS,
       itemId: fixtureId(22),
       agentName: ROUNDING_AGENT,
+      agent: AGENTS.get(TASK.ROUNDING),
       task: ROUNDING_TASK,
     },
     320,
@@ -6654,6 +6734,7 @@ const FIXTURE_MESSAGE_HITS: readonly FixtureMessageHit[] = [
       items: ROUNDING_ITEMS,
       itemId: fixtureId(23),
       agentName: ROUNDING_AGENT,
+      agent: AGENTS.get(TASK.ROUNDING),
       task: ROUNDING_TASK,
     },
     330,
@@ -7211,11 +7292,13 @@ const ANSWERS: StagedAnswers = {
 
     return { agent: { ...held, face } };
   },
-  [ACT_KIND.AGENTS_INSTRUCTIONS]: ({ agentId, instructions }) => {
+  [ACT_KIND.AGENTS_MANAGER_CHANGE]: ({ agentId, ...change }) => {
     const held = stagedAgent(agentId);
 
     if (held === undefined) return { failure: AGENT_CALL_FAILURE.NOT_FOUND };
-    managerInstructions.set(agentId, instructions);
+
+    if ("credentialSource" in change) return { agent: { ...held, ...change } };
+    managerInstructions.set(agentId, change.instructions);
 
     return { agent: held };
   },
@@ -7273,6 +7356,13 @@ const ANSWERS: StagedAnswers = {
     if (held === undefined) return { failure: AGENT_CALL_FAILURE.NOT_FOUND };
 
     return { agent: { ...held, status: AGENT_STATUS.STARTING } };
+  },
+  [ACT_KIND.AGENTS_RESET_SANDBOX]: ({ agentId }) => {
+    const held = stagedAgent(agentId);
+
+    if (held === undefined) return { failure: AGENT_CALL_FAILURE.NOT_FOUND };
+
+    return { agent: held };
   },
   [ACT_KIND.AGENTS_CREATE_MANAGER]: ({ name, model, effort }) => ({
     agent: {

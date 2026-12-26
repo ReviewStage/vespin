@@ -78,7 +78,7 @@ import { type FieldMenu, FilterChip, type ListScopes, ScopeControl, TextMenu } f
 import { FadingScroll } from "./fading-scroll.js";
 import { FoldCaret } from "./fold-caret.js";
 import { font } from "./font.js";
-import { useDockKeyboard, useDockRoom } from "./glass-bar.js";
+import { useDockRoom } from "./glass-bar.js";
 import { GLYPH, type Glyph, glyphImage, type MarkLook } from "./glyph.js";
 import { actContent } from "./glyph-label.js";
 import {
@@ -278,7 +278,7 @@ function EmptyRow({ children }: { readonly children: ReactNode }) {
 }
 
 function DockEndRoom() {
-  const room = useDockRoom() + useDockKeyboard();
+  const room = useDockRoom();
 
   if (room === 0) return null;
 

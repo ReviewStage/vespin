@@ -298,6 +298,7 @@ export function PullRequestFileScreen() {
       <EmptyState
         title={CHANGES_WORDS.FAILED}
         symbol={GLYPH.FAILED}
+        readFailed
         retry={() => void changes.refresh()}
       />
     ) : (

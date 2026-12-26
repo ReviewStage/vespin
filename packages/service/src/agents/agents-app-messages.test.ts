@@ -39,6 +39,7 @@ import {
   getTestDB,
   joinWorkspace,
   madeChiefOfStaffInPlace,
+  madeManagerInPlace,
   messagePinsOf,
   openWorkspace,
   startTask,
@@ -98,6 +99,10 @@ import { TestClock } from "effect/testing";
 import { expect, vi } from "vitest";
 import { HOSTED_HTTP_STATUS } from "../http/http.js";
 import { postInboxThread } from "../inbox/inbox-store.js";
+import {
+  beginIntegrationSignIn,
+  completeIntegrationSignIn,
+} from "../integrations/integration-store.js";
 import { managerThreadsRead } from "../live/reads/manager-threads.js";
 import type { SlackWebApi } from "../slack/slack-bot.js";
 import { CLIENT_UPLOAD_LANDING_SECONDS } from "../storage/client-uploads.js";
@@ -133,6 +138,7 @@ import {
   userTexts,
 } from "../testing/agents-app-support.js";
 import { movedOntoHostVm } from "../testing/host-vm-agent.js";
+import { firstIntegrationAccount } from "../testing/integration-connect.js";
 import { harnessFor } from "../testing/native-harness-fake.js";
 import { STORED_FILE_OPTION } from "./attached-files.js";
 import { runnerContent } from "./coder-host/runner-message.js";
@@ -814,7 +820,7 @@ it.layer(SUITE)("messaging a coding agent", (it) => {
       const agentSessions = fakeAgentSessions();
       const { owner, agent, ask } = yield* messagedAgent(agentSessions, { running: false });
 
-      yield* (yield* Database).update(agentTable).set({ kind }).where(eq(agentTable.id, agent.id));
+      if (kind === AGENT_KIND.MANAGER) yield* madeManagerInPlace(agent.id);
 
       yield* queueAgentMessage(owner, agent.id, {
         id: randomUUID(),
@@ -887,10 +893,7 @@ it.layer(SUITE)("messaging a coding agent", (it) => {
 
         yield* joinWorkspace(task.workspaceId, other);
 
-        yield* (yield* Database)
-          .update(agentTable)
-          .set({ kind: AGENT_KIND.MANAGER })
-          .where(eq(agentTable.id, agent.id));
+        yield* madeManagerInPlace(agent.id);
 
         const chatAs = (userId: string, text: string, threadRoot?: string) =>
           ask(
@@ -1027,7 +1030,7 @@ it.layer(SUITE)("messaging a coding agent", (it) => {
         );
 
         yield* removeProviderKey(
-          owner,
+          yield* memberDb(owner),
           task.workspaceId,
           PROVIDER_KEY_PROVIDER.OPENAI,
           PROVIDER_KEY_KIND.API_KEY,
@@ -1079,7 +1082,7 @@ it.layer(SUITE)("messaging a coding agent", (it) => {
             .where(eq(agentTable.id, agent.id)),
         );
         yield* removeProviderKey(
-          owner,
+          yield* memberDb(owner),
           task.workspaceId,
           PROVIDER_KEY_PROVIDER.OPENAI,
           PROVIDER_KEY_KIND.API_KEY,
@@ -1410,10 +1413,7 @@ it.layer(SUITE)("messaging a coding agent", (it) => {
           running: false,
         });
 
-        yield* (yield* Database)
-          .update(agentTable)
-          .set({ kind: AGENT_KIND.MANAGER })
-          .where(eq(agentTable.id, agent.id));
+        yield* madeManagerInPlace(agent.id);
 
         const clientKey = randomUUID();
 
@@ -1452,10 +1452,7 @@ it.layer(SUITE)("messaging a coding agent", (it) => {
           running: false,
         });
 
-        yield* (yield* Database)
-          .update(agentTable)
-          .set({ kind: AGENT_KIND.MANAGER })
-          .where(eq(agentTable.id, agent.id));
+        yield* madeManagerInPlace(agent.id);
 
         const id = randomUUID();
 
@@ -1529,10 +1526,7 @@ it.layer(SUITE)("messaging a coding agent", (it) => {
         const db = yield* Database;
         const now = yield* Clock.currentTimeMillis;
 
-        yield* db
-          .update(agentTable)
-          .set({ kind: AGENT_KIND.MANAGER })
-          .where(eq(agentTable.id, agent.id));
+        yield* madeManagerInPlace(agent.id);
         yield* joinWorkspace(task.workspaceId, other);
         yield* db
           .insert(agentBootTable)
@@ -1613,10 +1607,7 @@ it.layer(SUITE)("messaging a coding agent", (it) => {
         const agentSessions = fakeAgentSessions({ refusing: () => refusing });
         const { owner, agent, ask } = yield* messagedAgent(agentSessions, { running: false });
 
-        yield* (yield* Database)
-          .update(agentTable)
-          .set({ kind: AGENT_KIND.MANAGER })
-          .where(eq(agentTable.id, agent.id));
+        yield* madeManagerInPlace(agent.id);
 
         const send = (id: string, text: string, retry?: true) =>
           ask(
@@ -1660,10 +1651,7 @@ it.layer(SUITE)("messaging a coding agent", (it) => {
           running: false,
         });
 
-        yield* (yield* Database)
-          .update(agentTable)
-          .set({ kind: AGENT_KIND.MANAGER })
-          .where(eq(agentTable.id, agent.id));
+        yield* madeManagerInPlace(agent.id);
 
         const sendIn = (text: string, threadRoot?: string) =>
           Effect.map(
@@ -1787,10 +1775,7 @@ it.layer(SUITE)("messaging a coding agent", (it) => {
           running: false,
         });
 
-        yield* (yield* Database)
-          .update(agentTable)
-          .set({ kind: AGENT_KIND.MANAGER })
-          .where(eq(agentTable.id, agent.id));
+        yield* madeManagerInPlace(agent.id);
 
         const sendIn = (text: string, threadRoot?: string) =>
           Effect.map(
@@ -1882,12 +1867,8 @@ it.layer(SUITE)("messaging a coding agent", (it) => {
         const { owner, other, ask } = opened;
         const { agent } = yield* agentStartedOn(opened, agentSessions, { running: false });
         const coder = yield* agentStartedOn(opened, agentSessions, { running: false });
-        const db = yield* Database;
 
-        yield* db
-          .update(agentTable)
-          .set({ kind: AGENT_KIND.MANAGER })
-          .where(eq(agentTable.id, agent.id));
+        yield* madeManagerInPlace(agent.id);
 
         const sends = agentSessions.sent.length;
         const notFound = refusal(HOSTED_HTTP_STATUS.NOT_FOUND, HOSTED_API_ERROR.NOT_FOUND);
@@ -1919,12 +1900,8 @@ it.layer(SUITE)("messaging a coding agent", (it) => {
         const opened = yield* openTask({ agentSessions });
         const { owner, other, ask } = opened;
         const { agent } = yield* agentStartedOn(opened, agentSessions, { running: false });
-        const db = yield* Database;
 
-        yield* db
-          .update(agentTable)
-          .set({ kind: AGENT_KIND.MANAGER })
-          .where(eq(agentTable.id, agent.id));
+        yield* madeManagerInPlace(agent.id);
 
         yield* writeManagerChatMessage(yield* memberDb(owner), {
           agentId: agent.id,
@@ -1998,12 +1975,8 @@ it.layer(SUITE)("messaging a coding agent", (it) => {
         const opened = yield* openTask({ agentSessions });
         const { owner, other, ask } = opened;
         const { agent } = yield* agentStartedOn(opened, agentSessions, { running: false });
-        const db = yield* Database;
 
-        yield* db
-          .update(agentTable)
-          .set({ kind: AGENT_KIND.MANAGER })
-          .where(eq(agentTable.id, agent.id));
+        yield* madeManagerInPlace(agent.id);
 
         yield* writeManagerChatMessage(yield* memberDb(owner), {
           agentId: agent.id,
@@ -2150,10 +2123,7 @@ it.layer(SUITE)("messaging a coding agent", (it) => {
         const db = yield* Database;
         const chosen = randomUUID();
 
-        yield* db
-          .update(agentTable)
-          .set({ kind: AGENT_KIND.MANAGER })
-          .where(eq(agentTable.id, agent.id));
+        yield* madeManagerInPlace(agent.id);
 
         yield* writeManagerChatMessage(yield* memberDb(owner), {
           agentId: agent.id,
@@ -2248,12 +2218,8 @@ it.layer(SUITE)("messaging a coding agent", (it) => {
         const opened = yield* openTask({ agentSessions });
         const { owner, other, ask } = opened;
         const { agent } = yield* agentStartedOn(opened, agentSessions, { running: false });
-        const db = yield* Database;
 
-        yield* db
-          .update(agentTable)
-          .set({ kind: AGENT_KIND.MANAGER })
-          .where(eq(agentTable.id, agent.id));
+        yield* madeManagerInPlace(agent.id);
 
         const now = new Date(yield* Clock.currentTimeMillis);
 
@@ -2331,7 +2297,7 @@ it.layer(SUITE)("messaging a coding agent", (it) => {
   );
 
   it.effect(
-    "a member's edit of their own Manager chat message rewrites its post in Slack without its shared files' markers, and one with no post there changes nothing in Slack",
+    "a member's edit of their own Manager chat message rewrites its post in Slack, and one with no post there changes nothing in Slack",
     () =>
       Effect.gen(function* () {
         const updates: Readonly<Record<string, string>>[] = [];
@@ -2339,19 +2305,15 @@ it.layer(SUITE)("messaging a coding agent", (it) => {
         const slack: SlackWebApi = (method, args) => {
           if (method === "chat.update") updates.push(args);
 
-          return Effect.succeed({ ok: true });
+          return Effect.succeed({ ok: true, team_id: "T0001", user_id: "U0OWNER" });
         };
 
         const agentSessions = fakeAgentSessions();
         const opened = yield* openTask({ agentSessions, slack });
         const { owner, ask } = opened;
         const { agent } = yield* agentStartedOn(opened, agentSessions, { running: false });
-        const db = yield* Database;
 
-        yield* db
-          .update(agentTable)
-          .set({ kind: AGENT_KIND.MANAGER })
-          .where(eq(agentTable.id, agent.id));
+        yield* madeManagerInPlace(agent.id);
 
         const manager = Option.getOrThrow(yield* readAgent(owner, agent.id));
         const { organizationId } = manager;
@@ -2361,6 +2323,14 @@ it.layer(SUITE)("messaging a coding agent", (it) => {
           teamName: "Team",
           userId: owner,
         });
+
+        const slackSignIn = { organizationId, userId: owner };
+        yield* beginIntegrationSignIn(
+          slackSignIn,
+          firstIntegrationAccount(owner, INTEGRATION_PROVIDER.SLACK),
+          `s-${owner}`,
+        );
+        yield* completeIntegrationSignIn(slackSignIn, INTEGRATION_PROVIDER.SLACK, `s-${owner}`);
 
         const write = (id: string) =>
           Effect.flatMap(Clock.currentTimeMillis, (now) =>
@@ -2391,8 +2361,8 @@ it.layer(SUITE)("messaging a coding agent", (it) => {
           organizationId,
           channelId: "C0001",
           ts: "1700000000.000200",
-          managerApp: false,
           direct: false,
+          asMember: true,
         });
 
         const edit = (messageId: string) =>
@@ -2419,7 +2389,7 @@ it.layer(SUITE)("messaging a coding agent", (it) => {
             text,
             blocks?.includes("(edited)"),
           ]),
-          [["C0001", "1700000000.000200", "Send the invites Monday.", true]],
+          [["C0001", "1700000000.000200", "Send the invites Monday.", false]],
         );
       }),
   );

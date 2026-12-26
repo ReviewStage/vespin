@@ -1,14 +1,16 @@
 import type { DatabaseServices } from "@repo/database/core/query";
+import type { MemberDatabase } from "@repo/database/core/scoped-db";
 import { INTEGRATION_INSTALLATION_STATUS } from "@repo/database/integration-vocabulary";
 import {
-  markIntegrationInstallationDeleted,
+  disconnectIntegrationInstallation,
   openIntegrationInstallIntent,
   workspaceIntegrationInstallations,
 } from "@repo/database/models/integration-installation-store";
 import type { WorkspaceLinear } from "@repo/features/linear-install-wire";
 import { TRIGGER_PROVIDER } from "@repo/features/trigger-catalog";
+import { WORKSPACE_ROLE } from "@repo/features/workspace-wire";
 import { Effect, Option, Result } from "effect";
-import { answeredWorkspace, managedWorkspace } from "../../accounts/workspace-access.js";
+import { workspaceAs } from "../../accounts/workspace-access.js";
 import {
   HOSTED_REFUSAL,
   type HostedRefusal,
@@ -24,11 +26,12 @@ export interface LinearInstallProcedureSeams {
 }
 
 const workspaceLinear = Effect.fn("web/workspaceLinear")(function* (
+  db: MemberDatabase,
   workspaceId: string,
 ): Effect.fn.Return<WorkspaceLinear, HostedRefusal, DatabaseServices | LinearApp> {
   const app = yield* LinearApp;
   const configured = Result.isSuccess(yield* Effect.result(app.workspaceSettings(workspaceId)));
-  const rows = yield* hostedStoreOrUnavailable(workspaceIntegrationInstallations(workspaceId));
+  const rows = yield* hostedStoreOrUnavailable(workspaceIntegrationInstallations(db, workspaceId));
 
   const organizations = rows
     .filter(
@@ -46,7 +49,7 @@ const workspaceLinear = Effect.fn("web/workspaceLinear")(function* (
 });
 
 const disconnectWorkspaceLinear = Effect.fn("web/disconnectWorkspaceLinear")(function* (
-  userId: string,
+  db: MemberDatabase,
   workspaceId: string,
   organizationId: string,
 ): Effect.fn.Return<
@@ -54,18 +57,18 @@ const disconnectWorkspaceLinear = Effect.fn("web/disconnectWorkspaceLinear")(fun
   HostedRefusal,
   DatabaseServices | LinearApp
 > {
-  const workspace = yield* managedWorkspace(userId, workspaceId);
-  const before = yield* workspaceLinear(workspace.id);
+  const { workspace } = yield* workspaceAs(db, workspaceId, WORKSPACE_ROLE.ADMIN);
+  const before = yield* workspaceLinear(db, workspace.id);
 
   if (!before.organizations.some((one) => one.organizationId === organizationId)) {
     return yield* Effect.fail(HOSTED_REFUSAL.NOT_FOUND);
   }
 
   const marked = yield* hostedStoreOrUnavailable(
-    markIntegrationInstallationDeleted(TRIGGER_PROVIDER.LINEAR, organizationId, workspace.id),
+    disconnectIntegrationInstallation(db, TRIGGER_PROVIDER.LINEAR, organizationId, workspace.id),
   );
 
-  const linear = yield* workspaceLinear(workspace.id);
+  const linear = yield* workspaceLinear(db, workspace.id);
 
   return Option.match(marked, {
     onNone: () => linear,
@@ -78,14 +81,14 @@ export function linearInstallProcedures(seams: LinearInstallProcedureSeams) {
 
   return {
     install: resource.install.effect(function* ({ input, context }) {
-      const workspace = yield* managedWorkspace(context.userId, input.workspaceId);
+      const { workspace } = yield* workspaceAs(context.db, input.workspaceId, WORKSPACE_ROLE.ADMIN);
 
       const settings = yield* Effect.flatMap(LinearApp, (app) =>
         app.workspaceSettings(workspace.id).pipe(Effect.mapError(() => HOSTED_REFUSAL.UNAVAILABLE)),
       );
 
       const state = yield* hostedStoreOrUnavailable(
-        openIntegrationInstallIntent(TRIGGER_PROVIDER.LINEAR, context.userId, workspace.id),
+        openIntegrationInstallIntent(context.db, TRIGGER_PROVIDER.LINEAR, workspace.id),
       );
 
       const { origin } = new URL(context.request.url);
@@ -93,16 +96,16 @@ export function linearInstallProcedures(seams: LinearInstallProcedureSeams) {
       return { url: linearAuthorizeUrl(settings.clientId, state, linearInstallCallback(origin)) };
     }),
     installations: resource.installations.effect(function* ({ input, context }) {
-      const workspace = yield* answeredWorkspace(context.userId, input.workspaceId);
+      const { workspace } = yield* workspaceAs(
+        context.db,
+        input.workspaceId,
+        WORKSPACE_ROLE.MEMBER,
+      );
 
-      return yield* workspaceLinear(workspace.id);
+      return yield* workspaceLinear(context.db, workspace.id);
     }),
     disconnect: resource.disconnect.effect(function* ({ input, context }) {
-      return yield* disconnectWorkspaceLinear(
-        context.userId,
-        input.workspaceId,
-        input.organizationId,
-      );
+      return yield* disconnectWorkspaceLinear(context.db, input.workspaceId, input.organizationId);
     }),
   };
 }

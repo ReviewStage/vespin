@@ -15,6 +15,7 @@ import {
   agentCallIdSchema,
   agentChatHoldSchema,
   agentChatSendRequestSchema,
+  agentCredentialSourceRequestSchema,
   agentFaceRequestSchema,
   agentInstructionsRequestSchema,
   agentMessageRequestSchema,
@@ -30,21 +31,13 @@ import {
   refusedDeviceSchema,
 } from "./agent-wire.js";
 import { billingRequiredDataSchema } from "./billing-refusal-wire.js";
-import { accountContract } from "./contract/account.js";
-import { agentPullRequestsContract } from "./contract/agent-pull-requests.js";
 import { agentsContract } from "./contract/agents.js";
 import { dictationContract } from "./contract/dictation.js";
-import { githubTokenContract } from "./contract/github-token.js";
 import { hostsContract } from "./contract/hosts.js";
 import { inboxContract } from "./contract/inbox.js";
-import { liveActivitiesContract } from "./contract/live-activities.js";
 import { messagesContract } from "./contract/messages.js";
-import { modelsContract } from "./contract/models.js";
-import { pushDevicesContract } from "./contract/push-devices.js";
+import { operationsContract } from "./contract/operations.js";
 import { sentContract } from "./contract/sent.js";
-import { slackConfigTokenContract } from "./contract/slack-config-token.js";
-import { slackManagerAppContract } from "./contract/slack-manager-app.js";
-import { slackMemberTokenContract } from "./contract/slack-member-token.js";
 import { voiceContract } from "./contract/voice.js";
 import { dictationRequestSchema } from "./dictation-wire.js";
 import { failureFactsSchema } from "./failure-facts.js";
@@ -96,6 +89,7 @@ import {
   providerKeyKindSchema,
   providerKeyResetCreditRequestSchema,
   providerKeySaveInWorkspaceSchema,
+  providerKeyScopeSchema,
   providerKeysCopyRequestSchema,
   subscriptionIdSchema,
   subscriptionLabelRequestSchema,
@@ -132,6 +126,13 @@ import { playableVideoTypeSchema } from "./video-signature.js";
 import { viewChoiceWriteSchema } from "./view-choice-wire.js";
 import { voiceSessionRequestSchema } from "./voice-wire.js";
 
+const {
+  account: accountContract,
+  liveActivities: liveActivitiesContract,
+  models: modelsContract,
+  pushDevices: pushDevicesContract,
+} = operationsContract;
+
 export const AGENT_RENAMES = {
   [HOSTED_API_ERROR.INVALID_REQUEST]: "invalid-choice",
 } as const;
@@ -142,10 +143,10 @@ const AGENT_ACCOUNT_CALLS = {
   voice: voiceContract,
   pushDevices: pushDevicesContract,
   liveActivities: liveActivitiesContract,
-  githubToken: githubTokenContract,
-  slackConfigToken: slackConfigTokenContract,
-  slackManagerApp: slackManagerAppContract,
-  slackMemberToken: slackMemberTokenContract,
+  githubToken: operationsContract.githubToken,
+  slackConfigToken: operationsContract.slackConfigToken,
+  slackManagerApp: operationsContract.slackManagerApp,
+  slackMemberToken: operationsContract.slackMemberToken,
   sent: sentContract,
   account: {
     writePreferences: accountContract.writePreferences,
@@ -264,7 +265,7 @@ const AGENT_PAGE_CALLS = {
     reviewOptions: agentsContract.reviewOptions,
     workspaceTools: agentsContract.workspaceTools,
   },
-  agentPullRequests: agentPullRequestsContract,
+  agentPullRequests: operationsContract.agentPullRequests,
 };
 
 export const AGENT_INBOX_WRITE_RENAMES = {
@@ -424,7 +425,7 @@ export const thisMacHostSetParamsSchema = EffectSchema.Struct({
   deleteFolders: EffectSchema.optionalKey(EffectSchema.Boolean),
 });
 
-export const providerKeysAnswerViewSchema = answerView(accountContract.providerKeys);
+export const providerKeysAnswerViewSchema = answerView(accountContract.saveProviderKey);
 
 export type ProviderKeysAnswerView = typeof providerKeysAnswerViewSchema.Type;
 
@@ -498,6 +499,7 @@ export type ProviderKeysCopyParams = typeof providerKeysCopyParamsSchema.Type;
 export const providerKeyRemoveParamsSchema = EffectSchema.Struct({
   provider: EffectSchema.Literals(Object.values(PROVIDER_KEY_PROVIDER)),
   kind: EffectSchema.optionalKey(providerKeyKindSchema),
+  scope: EffectSchema.optionalKey(providerKeyScopeSchema),
   subscriptionId: EffectSchema.optionalKey(subscriptionIdSchema),
   workspaceId: workspaceIdSchema,
 });
@@ -532,7 +534,7 @@ export const chatGptDeviceStartParamsSchema = inWorkspace(chatGptDeviceStartRequ
 
 export type ChatGptDeviceStartParams = typeof chatGptDeviceStartParamsSchema.Type;
 
-export const githubTokenAnswerViewSchema = answerView(githubTokenContract.read);
+export const githubTokenAnswerViewSchema = answerView(operationsContract.githubToken.read);
 
 export type GitHubTokenAnswerView = typeof githubTokenAnswerViewSchema.Type;
 
@@ -540,7 +542,9 @@ export const githubTokenSaveParamsSchema = githubTokenSaveRequestSchema;
 
 export type GitHubTokenSaveParams = typeof githubTokenSaveParamsSchema.Type;
 
-export const slackConfigTokenAnswerViewSchema = answerView(slackConfigTokenContract.read);
+export const slackConfigTokenAnswerViewSchema = answerView(
+  operationsContract.slackConfigToken.read,
+);
 
 export type SlackConfigTokenAnswerView = typeof slackConfigTokenAnswerViewSchema.Type;
 
@@ -552,11 +556,15 @@ export const slackConfigTokenSaveParamsSchema = slackConfigTokenSaveRequestSchem
 
 export type SlackConfigTokenSaveParams = typeof slackConfigTokenSaveParamsSchema.Type;
 
-export const slackMemberTokenAnswerViewSchema = answerView(slackMemberTokenContract.read);
+export const slackMemberTokenAnswerViewSchema = answerView(
+  operationsContract.slackMemberToken.read,
+);
 
 export type SlackMemberTokenAnswerView = typeof slackMemberTokenAnswerViewSchema.Type;
 
-export const slackMemberTokenConnectAnswerViewSchema = answerView(slackMemberTokenContract.connect);
+export const slackMemberTokenConnectAnswerViewSchema = answerView(
+  operationsContract.slackMemberToken.connect,
+);
 
 export type SlackMemberTokenConnectAnswerView = typeof slackMemberTokenConnectAnswerViewSchema.Type;
 
@@ -572,7 +580,9 @@ export const sentListParamsSchema = sentRequestSchema;
 
 export type SentListParams = typeof sentListParamsSchema.Type;
 
-export const slackManagerAppListAnswerViewSchema = answerView(slackManagerAppContract.list);
+export const slackManagerAppListAnswerViewSchema = answerView(
+  operationsContract.slackManagerApp.list,
+);
 
 export type SlackManagerAppListAnswerView = typeof slackManagerAppListAnswerViewSchema.Type;
 
@@ -580,12 +590,14 @@ export const slackManagerAppListParamsSchema = slackManagerAppListRequestSchema;
 
 export type SlackManagerAppListParams = typeof slackManagerAppListParamsSchema.Type;
 
-export const slackManagerAppCreateAnswerViewSchema = answerView(slackManagerAppContract.create);
+export const slackManagerAppCreateAnswerViewSchema = answerView(
+  operationsContract.slackManagerApp.create,
+);
 
 export type SlackManagerAppCreateAnswerView = typeof slackManagerAppCreateAnswerViewSchema.Type;
 
 export const slackManagerAppInstallUrlAnswerViewSchema = answerView(
-  slackManagerAppContract.installUrl,
+  operationsContract.slackManagerApp.installUrl,
 );
 
 export type SlackManagerAppInstallUrlAnswerView =
@@ -595,7 +607,9 @@ export const slackManagerAppCreateParamsSchema = slackManagerAppCreateRequestSch
 
 export type SlackManagerAppCreateParams = typeof slackManagerAppCreateParamsSchema.Type;
 
-export const slackManagerAppRenameAnswerViewSchema = answerView(slackManagerAppContract.rename);
+export const slackManagerAppRenameAnswerViewSchema = answerView(
+  operationsContract.slackManagerApp.rename,
+);
 
 export type SlackManagerAppRenameAnswerView = typeof slackManagerAppRenameAnswerViewSchema.Type;
 
@@ -1054,12 +1068,14 @@ export const agentFaceParamsSchema = EffectSchema.Struct({
 
 export type AgentFaceParams = typeof agentFaceParamsSchema.Type;
 
-export const agentInstructionsParamsSchema = EffectSchema.Struct({
-  agentId: EffectSchema.NonEmptyString,
-  ...agentInstructionsRequestSchema.fields,
-});
+const managerNamed = { agentId: EffectSchema.NonEmptyString };
 
-export type AgentInstructionsParams = typeof agentInstructionsParamsSchema.Type;
+export const managerChangeParamsSchema = EffectSchema.Union([
+  EffectSchema.Struct({ ...managerNamed, ...agentInstructionsRequestSchema.fields }),
+  EffectSchema.Struct({ ...managerNamed, ...agentCredentialSourceRequestSchema.fields }),
+]);
+
+export type ManagerChangeParams = typeof managerChangeParamsSchema.Type;
 
 export const agentApprovalAnswerParamsSchema = EffectSchema.Struct({
   agentId: EffectSchema.NonEmptyString,
@@ -1158,7 +1174,7 @@ export const managerChatThreadParamsSchema = EffectSchema.Struct({
   root: EffectSchema.NonEmptyString,
 });
 
-export const agentPageAnswerViewSchema = answerView(agentsContract.read);
+export const agentPageAnswerViewSchema = EffectSchema.toType(answerView(agentsContract.read));
 
 export type AgentPageAnswerView = typeof agentPageAnswerViewSchema.Type;
 
@@ -1178,9 +1194,12 @@ export const PULL_REQUEST_PART = {
 
 export type PullRequestPart = (typeof PULL_REQUEST_PART)[keyof typeof PULL_REQUEST_PART];
 
-const agentPullRequestAnswerViewSchema = answerView(agentPullRequestsContract.pullRequest, {
-  as: AGENT_NOT_FOUND_RENAMES,
-});
+const agentPullRequestAnswerViewSchema = answerView(
+  operationsContract.agentPullRequests.pullRequest,
+  {
+    as: AGENT_NOT_FOUND_RENAMES,
+  },
+);
 
 export type AgentPullRequestAnswerView = typeof agentPullRequestAnswerViewSchema.Type;
 
@@ -1197,15 +1216,21 @@ export const agentDefaultMachineParamsSchema = EffectSchema.Struct({
   machineId: EffectSchema.NonEmptyString,
 });
 
-const agentPullRequestWriteAnswerViewSchema = answerView(agentPullRequestsContract.action, {
-  as: PULL_REQUEST_WRITE_VIEW_RENAMES,
-});
+const agentPullRequestWriteAnswerViewSchema = answerView(
+  operationsContract.agentPullRequests.action,
+  {
+    as: PULL_REQUEST_WRITE_VIEW_RENAMES,
+  },
+);
 
 export type AgentPullRequestWriteAnswerView = typeof agentPullRequestWriteAnswerViewSchema.Type;
 
-const agentPullRequestViewedAnswerViewSchema = answerView(agentPullRequestsContract.viewed, {
-  as: PULL_REQUEST_WRITE_VIEW_RENAMES,
-});
+const agentPullRequestViewedAnswerViewSchema = answerView(
+  operationsContract.agentPullRequests.viewed,
+  {
+    as: PULL_REQUEST_WRITE_VIEW_RENAMES,
+  },
+);
 
 export type AgentPullRequestViewedAnswerView = typeof agentPullRequestViewedAnswerViewSchema.Type;
 

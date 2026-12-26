@@ -15,11 +15,14 @@ import { Effect, Option, Schema } from "effect";
 import { SqlClient, SqlSchema } from "effect/sql";
 import { Database, queryBuilder } from "../core/query.js";
 import { findRows } from "../core/rows.js";
+import type { MemberDatabase } from "../core/scoped-db.js";
 import { agentTable } from "../schemas/agent.js";
+import { agentRepository } from "../schemas/agent-repository.js";
 import { member } from "../schemas/auth.js";
 import { githubPersonalToken } from "../schemas/github-personal-token.js";
 import { githubRepositoryRead } from "../schemas/github-repository-read.js";
 import { task } from "../schemas/task.js";
+import { JOINS_PRIMARY_REPOSITORY } from "./primary-repository.js";
 import type { TaskStoreEffect } from "./task-store.js";
 
 export interface RepositoryRead {
@@ -67,16 +70,16 @@ const findUnaskedAgentRepositories = findRows({
   execute: ({ userId, since }) =>
     Database.use((db) =>
       db
-        .selectDistinct({ repository: sql<string>`lower(${agentTable.repository})` })
+        .selectDistinct({ repository: sql<string>`lower(${agentRepository.repository})` })
         .from(member)
         .innerJoin(agentTable, eq(agentTable.organizationId, member.organizationId))
+        .innerJoin(agentRepository, JOINS_PRIMARY_REPOSITORY)
         .where(
           and(
             eq(member.userId, userId),
             eq(agentTable.githubAccess, GITHUB_ACCESS.TOKEN),
             ne(agentTable.userId, userId),
-            isNotNull(agentTable.repository),
-            notExists(askedSince(userId, agentTable.repository, since)),
+            notExists(askedSince(userId, agentRepository.repository, since)),
           ),
         ),
     ),
@@ -123,9 +126,11 @@ const deleteReads = SqlSchema.void({
 });
 
 export function unaskedTokenRepositories(
-  userId: string,
+  db: MemberDatabase,
   since: Date,
 ): TaskStoreEffect<readonly string[]> {
+  const { userId } = db;
+
   return Effect.gen(function* () {
     const tasks = yield* findUnaskedTaskRepositories({ userId, since });
     const agents = yield* findUnaskedAgentRepositories({ userId, since });
@@ -135,11 +140,13 @@ export function unaskedTokenRepositories(
 }
 
 export function recordRepositoryReads(
-  userId: string,
+  db: MemberDatabase,
   sealedToken: string,
   reads: readonly RepositoryRead[],
   now: Date,
 ): TaskStoreEffect<boolean> {
+  const { userId } = db;
+
   return Effect.flatMap(SqlClient.SqlClient, (client) =>
     client.withTransaction(
       Effect.gen(function* () {
@@ -158,6 +165,6 @@ export function recordRepositoryReads(
   );
 }
 
-export function forgetRepositoryReads(userId: string): TaskStoreEffect<void> {
-  return deleteReads(userId);
+export function forgetRepositoryReads(db: MemberDatabase): TaskStoreEffect<void> {
+  return deleteReads(db.userId);
 }

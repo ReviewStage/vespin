@@ -1,5 +1,6 @@
 import { generateKeyPairSync, randomUUID } from "node:crypto";
 import { Database } from "@repo/database/core/query";
+import { memberDb } from "@repo/database/core/scoped-db";
 import { noteGitHubRepositories } from "@repo/database/models/github-repositories";
 import { saveGitHubToken } from "@repo/database/models/github-token-store";
 import { parseKeyRing, sealGitHubToken } from "@repo/database/models/provider-key-seal";
@@ -646,7 +647,7 @@ export const openTokenMember = (options: { readonly token?: string } = {}) =>
     const token = Redacted.make(options.token ?? GITHUB_FIXTURE_MEMBER.TOKEN);
     const now = yield* Clock.currentTimeMillis;
     yield* saveGitHubToken(
-      userId,
+      yield* memberDb(userId),
       sealGitHubToken(ring.success, userId, token),
       {
         hint: "ghp_…oken",

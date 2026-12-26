@@ -84,7 +84,7 @@ import {
   editMemberMessageInSlack,
   mirrorChatReactionToSlack,
   postChatAnswerToSlack,
-  postMemberChatReplyToSlack,
+  postChatReplyToSlack,
   redrawChatAskInSlack,
 } from "../slack/slack-chat-mirror.js";
 import { presignClientUpload } from "../storage/client-uploads.js";
@@ -537,7 +537,7 @@ const sendProcedure = (deps: MessagesProcedureDeps) =>
         retry === true,
       );
 
-      const summary = yield* summaryOf(context.userId, agent);
+      const summary = yield* summaryOf(context.db, agent);
 
       if (outcome === STEER_OUTCOME.QUEUED) {
         return { agent: summary, queued: yield* hostedStoreOrUnavailable(queueOnPage(agent.id)) };
@@ -618,20 +618,18 @@ const chatSendProcedure = (deps: MessagesProcedureDeps) =>
         });
       }
 
-      if (chat.threadRoot !== null && outcome !== STEER_OUTCOME.REPEATED) {
+      if (chat.threadRoot !== null && outcome === STEER_OUTCOME.SENT) {
         yield* afterResponse(
           "a chat reply's Slack post",
-          postMemberChatReplyToSlack(
-            context.userId,
-            agent,
-            chat.threadRoot,
-            outcome === STEER_OUTCOME.QUEUED ? undefined : messageId,
-            words,
-          ),
+          postChatReplyToSlack(agent, chat.threadRoot, words.text, {
+            memberId: context.userId,
+            messageId,
+            attachments: handed,
+          }),
         );
       }
 
-      const summary = yield* summaryOf(context.userId, agent);
+      const summary = yield* summaryOf(context.db, agent);
 
       if (outcome === STEER_OUTCOME.QUEUED) {
         const queued = yield* hostedStoreOrUnavailable(queueOnPage(agent.id));

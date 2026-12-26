@@ -82,6 +82,7 @@ export interface CornerDotOptions {
   readonly color: string;
   readonly size: number;
   readonly gap: number;
+  readonly bottom?: boolean | undefined;
 }
 
 export function cornerDot(options: CornerDotOptions): ModifierConfig {

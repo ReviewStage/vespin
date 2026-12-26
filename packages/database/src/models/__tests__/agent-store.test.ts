@@ -11,7 +11,7 @@ import { Viewer } from "@repo/wire";
 import { count, eq, sql } from "drizzle-orm";
 import { Effect, Option } from "effect";
 import { Database } from "../../core/query.js";
-import { scopedDb } from "../../core/scoped-db.js";
+import { memberDb, scopedDb } from "../../core/scoped-db.js";
 import { agentTable } from "../../schemas/agent.js";
 import { CONVERSATION_RUNTIME } from "../../storage-vocabulary.js";
 import {
@@ -163,10 +163,13 @@ it.layer(getTestDB())("the coding agents of an account's plans", (it) => {
         yield* updateAgentBranch(userId, theirs.id, "agent/invitations");
         yield* openedPullRequest(userId, theirs.id, PULL_REQUEST, "acme/web", "agent/invitations");
         const standing = { ...agent, branch: "agent/invitations" };
-        assert.deepEqual(yield* listAgentLines(userId, taskId), [listedLine(standing)]);
-        assert.deepEqual(yield* listAgentLines(userId, other.taskId), []);
+        const listed = { ...PULL_REQUEST, repository: "acme/web" };
+        assert.deepEqual(yield* listAgentLines(yield* memberDb(userId), taskId), [
+          listedLine(standing),
+        ]);
+        assert.deepEqual(yield* listAgentLines(yield* memberDb(userId), other.taskId), []);
         assert.deepEqual(yield* listPublishedAgentsById(userId, [agent.id, theirs.id]), [
-          { agent: standing, published: PULL_REQUEST, pullRequests: [PULL_REQUEST] },
+          { agent: standing, published: PULL_REQUEST, pullRequests: [listed] },
         ]);
         assert.deepEqual(yield* listPublishedAgentsById(other.userId, [theirs.id]), [
           { agent: theirs, published: null, pullRequests: [] },
@@ -177,7 +180,7 @@ it.layer(getTestDB())("the coding agents of an account's plans", (it) => {
           {
             agent: { ...agent, branch: "agent/next" },
             published: null,
-            pullRequests: [PULL_REQUEST],
+            pullRequests: [listed],
           },
         ]);
       }),
@@ -210,7 +213,9 @@ it.layer(getTestDB())("the coding agents of an account's plans", (it) => {
         assert.equal(agent.userId, starter);
 
         assert.deepEqual(yield* listAgents(teammate, task.id), [agent]);
-        assert.deepEqual(yield* listAgentLines(teammate, task.id), [listedLine(agent)]);
+        assert.deepEqual(yield* listAgentLines(yield* memberDb(teammate), task.id), [
+          listedLine(agent),
+        ]);
         assert.deepEqual(yield* listPublishedAgentsById(teammate, [agent.id]), [
           { agent, published: null, pullRequests: [] },
         ]);
@@ -234,7 +239,7 @@ it.layer(getTestDB())("the coding agents of an account's plans", (it) => {
             briefJsonBytes: Buffer.byteLength(JSON.stringify(prompt ?? descriptionSnapshot ?? "")),
           }),
         );
-        const renamed = yield* renameAgent(teammate, agent.id, "Invite emails");
+        const renamed = yield* renameAgent(yield* memberDb(teammate), agent.id, "Invite emails");
         assert.equal(Option.getOrUndefined(renamed)?.title, "Invite emails");
 
         const chosen = yield* updateAgentChoice(teammate, agent.id, {
@@ -257,7 +262,7 @@ it.layer(getTestDB())("the coding agents of an account's plans", (it) => {
         assert.equal(found(yield* createAgent(starter, asked)).id, agent.id);
 
         assert.deepEqual(yield* listAgents(stranger, task.id), []);
-        assert.deepEqual(yield* listAgentLines(stranger, task.id), []);
+        assert.deepEqual(yield* listAgentLines(yield* memberDb(stranger), task.id), []);
         assert.deepEqual(yield* listPublishedAgentsById(stranger, [agent.id]), []);
         assert.deepEqual(yield* readAgent(stranger, agent.id), Option.none());
         assert.deepEqual(
@@ -268,7 +273,10 @@ it.layer(getTestDB())("the coding agents of an account's plans", (it) => {
           yield* readAgentBriefSizeOfConversation(asRunner(stranger), agent.conversationId),
           Option.none(),
         );
-        assert.deepEqual(yield* renameAgent(stranger, agent.id, "Taken"), Option.none());
+        assert.deepEqual(
+          yield* renameAgent(yield* memberDb(stranger), agent.id, "Taken"),
+          Option.none(),
+        );
         assert.deepEqual(
           yield* updateAgentChoice(stranger, agent.id, { model: "x/y", effort: "low" }),
           Option.none(),

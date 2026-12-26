@@ -35,6 +35,8 @@ import {
   openChiefOfStaff,
   openWorkspace,
   updateTask,
+  WORKSPACE_ROLE,
+  workspaceDb,
 } from "../../testing/index.js";
 import { createAgent, listWorkspaceAgents, readAgent } from "../agent-store.js";
 import { recordRepositoryReads } from "../github-repository-reads.js";
@@ -624,7 +626,10 @@ it.layer(getTestDB())(
               Option.none(),
             );
             assert.deepEqual(yield* taskIdOfNumber(yield* memberDb(dean), slug, 3), Option.none());
-            yield* setWorkspaceSlug(workspace, `renamed-${workspace}`);
+            yield* setWorkspaceSlug(
+              yield* workspaceDb(dean, workspace, WORKSPACE_ROLE.OWNER),
+              `renamed-${workspace}`,
+            );
             assert.deepEqual(
               yield* taskIdOfNumber(yield* memberDb(charles), slug, 2),
               Option.some(sidebar.id),
@@ -1166,7 +1171,7 @@ it.layer(getTestDB())(
           const now = yield* DateTime.nowAsDate;
           const sealedToken = `sealed-${randomUUID()}`;
           yield* saveGitHubToken(
-            userId,
+            yield* memberDb(userId),
             { keyVersion: 1, sealedDataKey: "sealed-key", sealedToken },
             {
               hint: "fixture…abcd",
@@ -1226,13 +1231,21 @@ it.layer(getTestDB())(
             const refusedSeal = yield* keepToken(refused);
             const now = yield* DateTime.nowAsDate;
             const side = (readable: boolean) => [{ repository: "octo-member/side", readable }];
-            assert.equal(yield* recordRepositoryReads(reader, readerSeal, side(true), now), true);
             assert.equal(
-              yield* recordRepositoryReads(refused, refusedSeal, side(false), now),
+              yield* recordRepositoryReads(yield* memberDb(reader), readerSeal, side(true), now),
               true,
             );
             assert.equal(
-              yield* recordRepositoryReads(tokenless, "sealed-gone", side(true), now),
+              yield* recordRepositoryReads(yield* memberDb(refused), refusedSeal, side(false), now),
+              true,
+            );
+            assert.equal(
+              yield* recordRepositoryReads(
+                yield* memberDb(tokenless),
+                "sealed-gone",
+                side(true),
+                now,
+              ),
               false,
             );
 
@@ -1266,18 +1279,31 @@ it.layer(getTestDB())(
               GITHUB_ACCESS.TOKEN,
             );
 
-            const row = yield* readGitHubTokenRow(reader);
+            const row = yield* readGitHubTokenRow(yield* memberDb(reader));
             assert.ok(row !== undefined);
-            yield* setGitHubTokenStatus(reader, row.sealedToken, GITHUB_TOKEN_STATUS.INVALID, now);
+            yield* setGitHubTokenStatus(
+              yield* memberDb(reader),
+              row.sealedToken,
+              GITHUB_TOKEN_STATUS.INVALID,
+              now,
+            );
             assert.deepEqual(yield* sees(reader), seesAppOnly);
             const replaced = yield* keepToken(reader);
             assert.deepEqual(yield* sees(reader), seesAppOnly);
             assert.equal(
-              yield* recordRepositoryReads(reader, row.sealedToken, side(true), now),
+              yield* recordRepositoryReads(
+                yield* memberDb(reader),
+                row.sealedToken,
+                side(true),
+                now,
+              ),
               false,
             );
             assert.deepEqual(yield* sees(reader), seesAppOnly);
-            assert.equal(yield* recordRepositoryReads(reader, replaced, side(true), now), true);
+            assert.equal(
+              yield* recordRepositoryReads(yield* memberDb(reader), replaced, side(true), now),
+              true,
+            );
             assert.deepEqual(yield* sees(reader), seesAll);
           }),
       );

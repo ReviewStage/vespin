@@ -68,7 +68,6 @@ import { taskPageVersion } from "../schemas/task-page.js";
 import { taskPin } from "../schemas/task-pin.js";
 import { taskRead } from "../schemas/task-read.js";
 import { taskSectionEntry } from "../schemas/task-section.js";
-import { VISIBILITY, type Visibility } from "../storage-vocabulary.js";
 import { agentAutomationNameSql } from "./agent-name.js";
 import { AGENT_PLACE, agentPlaceOf } from "./agent-place.js";
 import { deletingAttachments } from "./attachment-blob-tombstones.js";
@@ -96,7 +95,6 @@ import {
   isWorkspaceMember,
   reachesWorkspace,
   readAccountNames,
-  TASK_IS_PRIVATE,
   TASK_PRIVATE_MANAGER_ID,
 } from "./workspace-store.js";
 import { writeReceiptKept } from "./write-receipts.js";
@@ -160,7 +158,6 @@ export interface StoredTask {
   readonly task: Task;
   readonly ownerId: string | null;
   readonly githubAccess: GitHubAccess;
-  readonly isPrivate: boolean;
   readonly privateManagerId: string | null;
   readonly text: string;
   readonly agentEdits: readonly LabeledAgentEdit[];
@@ -248,7 +245,6 @@ const TASK_COLUMNS = {
   description: task.description,
   descriptionEdits: task.descriptionEdits,
   brief: task.brief,
-  isPrivate: TASK_IS_PRIVATE,
   privateManagerId: TASK_PRIVATE_MANAGER_ID,
 };
 
@@ -600,7 +596,6 @@ function storedTaskOf(db: MemberDatabase, row: TaskRow): TaskStoreEffect<StoredT
       task: described,
       ownerId: row.userId,
       githubAccess: row.githubAccess,
-      isPrivate: row.isPrivate,
       privateManagerId: row.privateManagerId,
       text: row.description,
       agentEdits,
@@ -792,7 +787,6 @@ const TaskInsertSchema = Schema.Struct({
   priority: taskPrioritySchema,
   assigneeId: Schema.NullOr(Schema.String),
   managerAgentId: Schema.NullOr(Schema.String),
-  visibility: Schema.Literals(Object.values(VISIBILITY)),
   creatorActor: TaskCreatorActorSchema,
   creatorAgentId: Schema.NullOr(Schema.String),
   fromMessage: FromMessageColumnSchema,
@@ -823,7 +817,6 @@ function taskValues(write: typeof TaskInsertSchema.Type) {
     priority: write.priority,
     assigneeId: write.assigneeId,
     managerAgentId: write.managerAgentId,
-    visibility: write.visibility,
     creatorActor: write.creatorActor,
     creatorAgentId: write.creatorAgentId,
     fromMessage: write.fromMessage,
@@ -962,7 +955,6 @@ const findTaskHeaders = SqlSchema.findAll({
     managerAgentId: Schema.NullOr(Schema.String),
     number: Schema.Number,
     githubAccess: GitHubAccessSchema,
-    isPrivate: Schema.Boolean,
     privateManagerId: Schema.NullOr(Schema.String),
   }),
   execute: ({ db, taskIds }) =>
@@ -980,7 +972,6 @@ const findTaskHeaders = SqlSchema.findAll({
         managerAgentId: task.managerAgentId,
         number: task.number,
         githubAccess: task.githubAccess,
-        isPrivate: TASK_IS_PRIVATE,
         privateManagerId: TASK_PRIVATE_MANAGER_ID,
       },
       inArray(task.id, [...taskIds]),
@@ -1136,10 +1127,7 @@ const renameStanding = findRowOption({
       .returning({ id: task.id }),
 });
 
-const insertOf = (
-  db: MemberDatabase,
-  started: NewTask & { readonly id?: string; readonly visibility: Visibility },
-) =>
+const insertOf = (db: MemberDatabase, started: NewTask & { readonly id?: string }) =>
   Effect.gen(function* () {
     const now = yield* DateTime.nowAsDate;
     const defaults = taskStartDefaults(started);
@@ -1160,7 +1148,6 @@ const insertOf = (
       priority: defaults.priority,
       assigneeId: defaults.assigneeId,
       managerAgentId: defaults.managerAgentId,
-      visibility: started.visibility,
       creatorActor: started.origin?.actor ?? DESCRIPTION_ACTOR.DEVELOPER,
       creatorAgentId: started.origin?.agentId ?? null,
       fromMessage: started.fromMessage ?? null,
@@ -1227,14 +1214,11 @@ export function managerAdmitted(
 
 const findParentStanding = SqlSchema.findOneOption({
   Request: Schema.String,
-  Result: Schema.Struct({
-    isPrivate: Schema.Boolean,
-    privateManagerId: Schema.NullOr(Schema.String),
-  }),
+  Result: Schema.Struct({ privateManagerId: Schema.NullOr(Schema.String) }),
   execute: (taskId) =>
     Database.use((db) =>
       db
-        .select({ isPrivate: TASK_IS_PRIVATE, privateManagerId: TASK_PRIVATE_MANAGER_ID })
+        .select({ privateManagerId: TASK_PRIVATE_MANAGER_ID })
         .from(task)
         .where(eq(task.id, taskId)),
     ),
@@ -1253,20 +1237,11 @@ function privateAssigneeAdmitted(
   );
 }
 
-function onSameSide(
-  standing: { readonly isPrivate: boolean; readonly privateManagerId: string | null },
-  privateManagerId: string | null,
-): boolean {
-  return standing.isPrivate
-    ? standing.privateManagerId !== null && standing.privateManagerId === privateManagerId
-    : privateManagerId === null;
-}
-
 function startAdmitted<T extends NewTask>(
   db: MemberDatabase,
   started: T,
 ): Effect.Effect<
-  T & { readonly visibility: Visibility },
+  T,
   TaskStoreFailure | TaskAssigneeNotMember | TaskManagerRefused,
   DatabaseServices
 > {
@@ -1291,7 +1266,7 @@ function startAdmitted<T extends NewTask>(
         ? Option.none()
         : yield* findParentStanding(started.parentTaskId);
 
-    if (Option.isSome(parent) && !onSameSide(parent.value, privateManagerId)) {
+    if (Option.isSome(parent) && parent.value.privateManagerId !== privateManagerId) {
       return yield* new TaskManagerRefused();
     }
 
@@ -1300,7 +1275,6 @@ function startAdmitted<T extends NewTask>(
     return {
       ...started,
       ...(Option.isSome(inherited) ? { managerAgentId: inheritedManagerAgentId } : undefined),
-      visibility: privateManagerId === null ? VISIBILITY.PUBLIC : VISIBILITY.PRIVATE,
     };
   });
 }
@@ -1570,7 +1544,6 @@ export interface TaskHeader {
   readonly managerAgentId: string | null;
   readonly number: number;
   readonly githubAccess: GitHubAccess;
-  readonly isPrivate: boolean;
   readonly privateManagerId: string | null;
 }
 
@@ -1607,7 +1580,6 @@ export function readTaskHeaders(
             managerAgentId: row.managerAgentId,
             number: row.number,
             githubAccess: row.githubAccess,
-            isPrivate: row.isPrivate,
             privateManagerId: row.privateManagerId,
           },
         ]),
@@ -1979,7 +1951,7 @@ export function updateTaskCommitted<E = never, R = never, RA = never>(
         if (!managerKept && (moved || changes.managerAgentId !== undefined)) {
           const landsUnder = yield* managerAdmitted(db, changes.managerAgentId, landsIn);
 
-          if (!onSameSide(locked.value, landsUnder)) return yield* new TaskManagerRefused();
+          if (locked.value.privateManagerId !== landsUnder) return yield* new TaskManagerRefused();
         }
 
         if (!kept) {
@@ -2132,7 +2104,7 @@ export function setTaskParent(
         if (
           parent === undefined ||
           parent.organizationId !== child.organizationId ||
-          !onSameSide(parent, child.privateManagerId)
+          parent.privateManagerId !== child.privateManagerId
         ) {
           return yield* new TaskParentUnreached();
         }

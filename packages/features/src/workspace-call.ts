@@ -1,14 +1,6 @@
-import { billingContract } from "./contract/billing.js";
-import { githubContract } from "./contract/github.js";
-import { workspaceEnvironmentContract } from "./contract/workspace-environment.js";
-import { workspaceGithubContract } from "./contract/workspace-github.js";
-import { workspaceInvitationsContract } from "./contract/workspace-invitations.js";
+import { operationsContract } from "./contract/operations.js";
 import { workspaceLinearContract } from "./contract/workspace-linear.js";
-import { workspaceSandboxSetupContract } from "./contract/workspace-sandbox-setup.js";
-import { workspaceSandboxSizeContract } from "./contract/workspace-sandbox-size.js";
 import { workspaceSentryContract } from "./contract/workspace-sentry.js";
-import { workspaceSlackBotContract } from "./contract/workspace-slack-bot.js";
-import { workspacesContract } from "./contract/workspaces.js";
 import { failureSetOf } from "./hosted-failure.js";
 import { HOSTED_API_ERROR } from "./service-wire.js";
 
@@ -21,19 +13,19 @@ export const WORKSPACE_RENAMES = {
 } as const;
 
 const WORKSPACE_CALLS = {
-  workspaces: workspacesContract,
-  workspaceInvitations: workspaceInvitationsContract,
-  workspaceEnvironment: workspaceEnvironmentContract,
-  workspaceSandboxSetup: workspaceSandboxSetupContract,
-  workspaceSandboxSize: workspaceSandboxSizeContract,
-  billing: billingContract,
-  workspaceGithub: workspaceGithubContract,
+  workspaces: operationsContract.workspaces,
+  workspaceInvitations: operationsContract.workspaceInvitations,
+  workspaceEnvironment: operationsContract.workspaceEnvironment,
+  workspaceSandboxSetup: operationsContract.workspaceSandboxSetup,
+  workspaceSandboxSize: operationsContract.workspaceSandboxSize,
+  billing: operationsContract.billing,
+  workspaceGithub: operationsContract.workspaceGithub,
   workspaceLinear: workspaceLinearContract,
   workspaceSentry: workspaceSentryContract,
-  workspaceSlackBot: workspaceSlackBotContract,
-  tokenRepositories: githubContract.tokenRepositories,
-  setTokenRepositories: githubContract.setTokenRepositories,
-  setAppRepositories: githubContract.setAppRepositories,
+  workspaceSlackBot: operationsContract.workspaceSlackBot,
+  tokenRepositories: operationsContract.github.tokenRepositories,
+  setTokenRepositories: operationsContract.github.setTokenRepositories,
+  setAppRepositories: operationsContract.github.setAppRepositories,
 };
 
 export const WORKSPACE_CALL_FAILURE = failureSetOf(WORKSPACE_CALLS, { as: WORKSPACE_RENAMES });

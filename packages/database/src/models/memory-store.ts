@@ -4,14 +4,16 @@ import { MEMORY_BOUNDS } from "@repo/features/memory-wire";
 import { and, count, desc, eq, inArray, isNotNull, isNull, or, type SQL, sql } from "drizzle-orm";
 import { DateTime, Effect, Option, Schema } from "effect";
 import { SqlClient, SqlSchema } from "effect/sql";
+import { MemberDatabaseSchema } from "../core/member-database.js";
 import { Database, type DatabaseServices, type StoreFailure } from "../core/query.js";
 import { findRowOption, findRows, type RowOf } from "../core/rows.js";
+import type { MemberDatabase } from "../core/scoped-db.js";
 import { TXID_RETURNING, TxidRowSchema } from "../core/txid.js";
 import { agentTable } from "../schemas/agent.js";
 import { memory, memoryRecall } from "../schemas/memory.js";
 import { task } from "../schemas/task.js";
 import { lockOrganizationRow } from "./organization-store.js";
-import { agentVisibleTo } from "./workspace-store.js";
+import { agentVisibleTo, reachesWorkspace } from "./workspace-store.js";
 
 export type MemoryStoreEffect<A> = Effect.Effect<A, StoreFailure, DatabaseServices>;
 
@@ -96,11 +98,6 @@ export type MemorySourceRead = MemorySource &
     | { readonly taskId: null; readonly managerName: string }
   );
 
-export interface MemoryForgetter {
-  readonly userId: string;
-  readonly manages: boolean;
-}
-
 const ROW_COLUMNS = {
   id: memory.id,
   userId: memory.userId,
@@ -119,6 +116,7 @@ const ScopeSchema = Schema.Struct({
 });
 
 const MemoryKeySchema = Schema.Struct({
+  db: MemberDatabaseSchema,
   organizationId: Schema.String,
   id: Schema.String,
   scope: ScopeSchema,
@@ -137,15 +135,18 @@ function inScope(scope: typeof ScopeSchema.Type): SQL | undefined {
 }
 
 const findMemories = findRows({
-  Request: Schema.Struct({ organizationId: Schema.String, scope: ScopeSchema }),
+  Request: Schema.Struct({
+    db: MemberDatabaseSchema,
+    organizationId: Schema.String,
+    scope: ScopeSchema,
+  }),
   execute: (key) =>
-    Database.use((db) =>
-      db
-        .select(ROW_COLUMNS)
-        .from(memory)
-        .where(and(eq(memory.organizationId, key.organizationId), inScope(key.scope)))
-        .orderBy(desc(memory.updatedAt), desc(memory.createdAt)),
-    ),
+    key.db
+      .selectMemories(
+        ROW_COLUMNS,
+        and(eq(memory.organizationId, key.organizationId), inScope(key.scope)),
+      )
+      .orderBy(desc(memory.updatedAt), desc(memory.createdAt)),
 });
 
 const findPinnedMemories = findRows({
@@ -195,49 +196,51 @@ export type MemoryUnsearchable = (typeof MEMORY_UNSEARCHABLE)[keyof typeof MEMOR
 
 const findMatchingMemories = findRows({
   Request: Schema.Struct({
+    db: MemberDatabaseSchema,
     organizationId: Schema.String,
     scope: ScopeSchema,
     query: Schema.String,
     limit: Schema.Number,
     orRecent: Schema.Boolean,
   }),
-  execute: (key) =>
-    Database.use((db) => {
-      const asked = sql`to_tsquery('english', ${key.query})`;
-      const unsearchable = sql`(${key.orRecent} and numnode(${asked}) = 0)`;
+  execute: (key) => {
+    const asked = sql`to_tsquery('english', ${key.query})`;
+    const unsearchable = sql`(${key.orRecent} and numnode(${asked}) = 0)`;
 
-      return db
-        .select(ROW_COLUMNS)
-        .from(memory)
-        .where(
-          and(
-            eq(memory.organizationId, key.organizationId),
-            inScope(key.scope),
-            or(sql`${memory.search} @@ ${asked}`, unsearchable),
-          ),
-        )
-        .orderBy(
-          desc(sql`ts_rank_cd(${memory.search}, ${asked})`),
-          desc(memory.updatedAt),
-          desc(memory.createdAt),
-        )
-        .limit(key.limit);
-    }),
+    return key.db
+      .selectMemories(
+        ROW_COLUMNS,
+        and(
+          eq(memory.organizationId, key.organizationId),
+          inScope(key.scope),
+          or(sql`${memory.search} @@ ${asked}`, unsearchable),
+        ),
+      )
+      .orderBy(
+        desc(sql`ts_rank_cd(${memory.search}, ${asked})`),
+        desc(memory.updatedAt),
+        desc(memory.createdAt),
+      )
+      .limit(key.limit);
+  },
 });
 
 const countScopedMemories = SqlSchema.findAll({
-  Request: Schema.Struct({ organizationId: Schema.String, scope: ScopeSchema }),
+  Request: Schema.Struct({
+    db: MemberDatabaseSchema,
+    organizationId: Schema.String,
+    scope: ScopeSchema,
+  }),
   Result: Schema.Struct({ count: Schema.Number }),
   execute: (key) =>
-    Database.use((db) =>
-      db
-        .select({ count: count() })
-        .from(memory)
-        .where(and(eq(memory.organizationId, key.organizationId), inScope(key.scope))),
+    key.db.selectMemories(
+      { count: count() },
+      and(eq(memory.organizationId, key.organizationId), inScope(key.scope)),
     ),
 });
 
 const PoolSchema = Schema.Struct({
+  db: MemberDatabaseSchema,
   organizationId: Schema.String,
   managerId: Schema.NullOr(Schema.String),
 });
@@ -252,34 +255,27 @@ function inPool(pool: typeof PoolSchema.Type): SQL | undefined {
 const countPoolMemories = SqlSchema.findAll({
   Request: PoolSchema,
   Result: Schema.Struct({ count: Schema.Number }),
-  execute: (pool) =>
-    Database.use((db) => db.select({ count: count() }).from(memory).where(inPool(pool))),
+  execute: (pool) => pool.db.selectMemories({ count: count() }, inPool(pool)),
 });
 
 const findLeastRecentlyUsed = findRows({
   Request: Schema.Struct({ ...PoolSchema.fields, limit: Schema.Number }),
-  execute: (key) =>
-    Database.use((db) => {
-      const lastRecalled = sql`(select max(${memoryRecall.recalledAt}) from ${memoryRecall} where ${memoryRecall.memoryId} = ${memory.id})`;
+  execute: (key) => {
+    const lastRecalled = sql`(select max(${memoryRecall.recalledAt}) from ${memoryRecall} where ${memoryRecall.memoryId} = ${memory.id})`;
 
-      return db
-        .select(ROW_COLUMNS)
-        .from(memory)
-        .where(and(inPool(key), isNull(memory.pinnedAt)))
-        .orderBy(sql`greatest(${memory.updatedAt}, ${lastRecalled})`, memory.createdAt, memory.id)
-        .limit(key.limit);
-    }),
+    return key.db
+      .selectMemories(ROW_COLUMNS, and(inPool(key), isNull(memory.pinnedAt)))
+      .orderBy(sql`greatest(${memory.updatedAt}, ${lastRecalled})`, memory.createdAt, memory.id)
+      .limit(key.limit);
+  },
 });
 
 const deleteMemories = findRows({
   Request: Schema.Struct({ ...PoolSchema.fields, ids: Schema.Array(Schema.String) }),
   execute: (key) =>
-    Database.use((db) =>
-      db
-        .delete(memory)
-        .where(and(inPool(key), inArray(memory.id, [...key.ids])))
-        .returning(ROW_COLUMNS),
-    ),
+    key.db
+      .deleteMemories(and(inPool(key), inArray(memory.id, [...key.ids])))
+      .returning(ROW_COLUMNS),
 });
 
 const findMemoryHoldingId = findRowOption({
@@ -296,17 +292,9 @@ const findMemoryHoldingId = findRowOption({
 const findMemory = findRowOption({
   Request: MemoryKeySchema,
   execute: (key) =>
-    Database.use((db) =>
-      db
-        .select(ROW_COLUMNS)
-        .from(memory)
-        .where(
-          and(
-            eq(memory.organizationId, key.organizationId),
-            eq(memory.id, key.id),
-            inScope(key.scope),
-          ),
-        ),
+    key.db.selectMemories(
+      ROW_COLUMNS,
+      and(eq(memory.organizationId, key.organizationId), eq(memory.id, key.id), inScope(key.scope)),
     ),
 });
 
@@ -368,10 +356,9 @@ const updateMemory = findRowOption({
     pinned: Schema.optionalKey(Schema.Boolean),
   }),
   execute: (write) =>
-    Database.use((db) =>
-      db
-        .update(memory)
-        .set({
+    write.db
+      .updateMemories(
+        {
           text: write.text,
           userId: write.userId,
           agentId: write.agentId,
@@ -384,65 +371,57 @@ const updateMemory = findRowOption({
                   ? sql`coalesce(${memory.pinnedAt}, ${write.now})`
                   : sql`null`,
               }),
-        })
-        .where(
-          and(
-            eq(memory.organizationId, write.organizationId),
-            eq(memory.id, write.id),
-            inScope(write.scope),
-          ),
-        )
-        .returning(ROW_COLUMNS),
-    ),
+        },
+        and(
+          eq(memory.organizationId, write.organizationId),
+          eq(memory.id, write.id),
+          inScope(write.scope),
+        ),
+      )
+      .returning(ROW_COLUMNS),
 });
 
 const deleteMemory = SqlSchema.findAll({
   Request: MemoryKeySchema,
   Result: TxidRowSchema,
   execute: (key) =>
-    Database.use((db) =>
-      db
-        .delete(memory)
-        .where(
-          and(
-            eq(memory.organizationId, key.organizationId),
-            eq(memory.id, key.id),
-            inScope(key.scope),
-          ),
-        )
-        .returning(TXID_RETURNING),
-    ),
+    key.db
+      .deleteMemories(
+        and(
+          eq(memory.organizationId, key.organizationId),
+          eq(memory.id, key.id),
+          inScope(key.scope),
+        ),
+      )
+      .returning(TXID_RETURNING),
 });
 
 const findMemorySources = findRows({
   Request: Schema.Struct({
-    readerId: Schema.String,
+    db: MemberDatabaseSchema,
     organizationId: Schema.String,
     ids: Schema.Array(Schema.String),
   }),
   execute: (key) =>
-    Database.use((db) =>
-      db
-        .select({
+    key.db
+      .selectMemories(
+        {
           id: memory.id,
           agentId: agentTable.id,
           messageId: memory.messageId,
           taskId: task.id,
           taskName: task.name,
           agentName: sql<string>`coalesce(${agentTable.title}, ${agentTable.model})`,
-        })
-        .from(memory)
-        .innerJoin(agentTable, eq(agentTable.id, memory.agentId))
-        .leftJoin(task, eq(task.id, agentTable.taskId))
-        .where(
-          and(
-            eq(memory.organizationId, key.organizationId),
-            inArray(memory.id, [...key.ids]),
-            agentVisibleTo(key.readerId),
-            or(isNotNull(task.id), eq(agentTable.kind, AGENT_KIND.MANAGER)),
-          ),
+        },
+        and(
+          eq(memory.organizationId, key.organizationId),
+          inArray(memory.id, [...key.ids]),
+          agentVisibleTo(key.db.userId),
+          or(isNotNull(task.id), eq(agentTable.kind, AGENT_KIND.MANAGER)),
         ),
-    ),
+      )
+      .innerJoin(agentTable, eq(agentTable.id, memory.agentId))
+      .leftJoin(task, eq(task.id, agentTable.taskId)),
 });
 
 function sourceReadOf(row: RowOf<typeof findMemorySources>): MemorySourceRead {
@@ -512,11 +491,13 @@ function scopeKey(scope: MemoryScope): typeof ScopeSchema.Type {
 }
 
 export function listMemories(
-  organizationId: string,
+  db: MemberDatabase,
+  workspaceId: string,
   scope: MemoryScope = WORKSPACE_MEMORIES,
 ): MemoryStoreEffect<readonly StoredMemory[]> {
-  return Effect.map(findMemories({ organizationId, scope: scopeKey(scope) }), (rows) =>
-    rows.map(storedOf),
+  return Effect.map(
+    findMemories({ db, organizationId: workspaceId, scope: scopeKey(scope) }),
+    (rows) => rows.map(storedOf),
   );
 }
 
@@ -529,7 +510,8 @@ function searchQueryOf(words: readonly string[]): string {
 }
 
 export function matchMemories(
-  organizationId: string,
+  db: MemberDatabase,
+  workspaceId: string,
   words: readonly string[],
   limit: number,
   scope: MemoryScope = WORKSPACE_MEMORIES,
@@ -541,7 +523,14 @@ export function matchMemories(
   const orRecent = unsearchable === MEMORY_UNSEARCHABLE.RECENT;
 
   return Effect.map(
-    findMatchingMemories({ organizationId, scope: scopeKey(scope), query, limit, orRecent }),
+    findMatchingMemories({
+      db,
+      organizationId: workspaceId,
+      scope: scopeKey(scope),
+      query,
+      limit,
+      orRecent,
+    }),
     (rows) => rows.map(storedOf),
   );
 }
@@ -575,18 +564,19 @@ function pinsFull(
 }
 
 export function countMemoriesIn(
-  organizationId: string,
+  db: MemberDatabase,
+  workspaceId: string,
   scope: MemoryScope = WORKSPACE_MEMORIES,
 ): MemoryStoreEffect<number> {
   return Effect.map(
-    countScopedMemories({ organizationId, scope: scopeKey(scope) }),
+    countScopedMemories({ db, organizationId: workspaceId, scope: scopeKey(scope) }),
     ([held]) => held?.count ?? 0,
   );
 }
 
 export function rememberMemory(
-  organizationId: string,
-  userId: string,
+  db: MemberDatabase,
+  workspaceId: string,
   text: string,
   replaces: string | undefined,
   source?: MemorySource,
@@ -594,6 +584,8 @@ export function rememberMemory(
   id?: string,
   pinned?: boolean,
 ): MemoryStoreEffect<MemoryOutcome> {
+  const { userId } = db;
+
   const writer = {
     userId,
     agentId: source?.agentId ?? null,
@@ -605,12 +597,16 @@ export function rememberMemory(
   return Effect.flatMap(SqlClient.SqlClient, (client) =>
     client.withTransaction(
       Effect.gen(function* () {
-        const workspace = yield* lockOrganizationRow(organizationId);
+        const workspace = yield* lockOrganizationRow(workspaceId);
 
-        if (Option.isNone(workspace)) return { kind: MEMORY_OUTCOME.NOT_FOUND } as const;
+        if (Option.isNone(workspace) || !(yield* reachesWorkspace(db, workspaceId)))
+          return { kind: MEMORY_OUTCOME.NOT_FOUND } as const;
 
         if (key.managerId !== null) {
-          const manager = yield* findManager({ organizationId, managerId: key.managerId });
+          const manager = yield* findManager({
+            organizationId: workspaceId,
+            managerId: key.managerId,
+          });
 
           if (Option.isNone(manager)) return { kind: MEMORY_OUTCOME.NOT_FOUND } as const;
         }
@@ -619,7 +615,7 @@ export function rememberMemory(
 
         if (Option.isSome(held)) {
           const own =
-            held.value.organizationId === organizationId &&
+            held.value.organizationId === workspaceId &&
             held.value.userId === userId &&
             held.value.managerId === key.managerId;
 
@@ -628,7 +624,10 @@ export function rememberMemory(
             : ({ kind: MEMORY_OUTCOME.ID_TAKEN } as const);
         }
 
-        const every = (yield* findMemories({ organizationId, scope: key })).map(storedOf);
+        const every = (yield* findMemories({ db, organizationId: workspaceId, scope: key })).map(
+          storedOf,
+        );
+
         const now = yield* DateTime.nowAsDate;
         const same = every.find((kept) => sameWords(kept.text) === sameWords(text));
 
@@ -642,7 +641,7 @@ export function rememberMemory(
           target !== undefined &&
           (source === undefined || target.text === text);
 
-        if (yield* pinsFull(organizationId, pinned, pinOnly ? [target] : [target, same])) {
+        if (yield* pinsFull(workspaceId, pinned, pinOnly ? [target] : [target, same])) {
           return { kind: MEMORY_OUTCOME.PINS_FULL } as const;
         }
 
@@ -651,7 +650,8 @@ export function rememberMemory(
 
           if (pinOnly) {
             const kept = yield* updateMemory({
-              organizationId,
+              db,
+              organizationId: workspaceId,
               id: target.id,
               scope: key,
               userId: target.userId,
@@ -667,14 +667,15 @@ export function rememberMemory(
           }
 
           if (same !== undefined && same.id !== target.id) {
-            yield* deleteMemory({ organizationId, id: target.id, scope: key });
+            yield* deleteMemory({ db, organizationId: workspaceId, id: target.id, scope: key });
           }
 
           const id = same?.id ?? target.id;
           const keepPin = pinned ?? (target.pinnedAt === null ? undefined : true);
 
           const kept = yield* updateMemory({
-            organizationId,
+            db,
+            organizationId: workspaceId,
             id,
             scope: key,
             ...writer,
@@ -689,7 +690,8 @@ export function rememberMemory(
 
         if (same !== undefined) {
           const kept = yield* updateMemory({
-            organizationId,
+            db,
+            organizationId: workspaceId,
             id: same.id,
             scope: key,
             userId: same.userId,
@@ -704,11 +706,15 @@ export function rememberMemory(
           return outcomeOf(MEMORY_OUTCOME.ALREADY_KEPT, kept);
         }
 
-        const evicted = yield* makeRoom({ organizationId, managerId: key.managerId });
+        const evicted = yield* makeRoom({
+          db,
+          organizationId: workspaceId,
+          managerId: key.managerId,
+        });
 
         const kept = yield* insertMemory({
           ...(id === undefined ? undefined : { id }),
-          organizationId,
+          organizationId: workspaceId,
           ...writer,
           managerId: key.managerId,
           text,
@@ -723,22 +729,23 @@ export function rememberMemory(
 }
 
 export function readMemorySources(
-  readerId: string,
-  organizationId: string,
+  db: MemberDatabase,
+  workspaceId: string,
   ids: readonly string[],
 ): MemoryStoreEffect<ReadonlyMap<string, MemorySourceRead>> {
   if (ids.length === 0) return Effect.succeed(new Map());
 
   return Effect.map(
-    findMemorySources({ readerId, organizationId, ids }),
+    findMemorySources({ db, organizationId: workspaceId, ids }),
     (rows) => new Map(rows.map((row) => [row.id, sourceReadOf(row)])),
   );
 }
 
 export function forgetMemory(
-  organizationId: string,
+  db: MemberDatabase,
+  workspaceId: string,
   id: string,
-  by: MemoryForgetter,
+  manages: boolean,
   scope: MemoryScope = WORKSPACE_MEMORIES,
 ): MemoryStoreEffect<MemoryForgot> {
   const key = scopeKey(scope);
@@ -748,19 +755,19 @@ export function forgetMemory(
   return Effect.flatMap(SqlClient.SqlClient, (client) =>
     client.withTransaction(
       Effect.gen(function* () {
-        if (Option.isNone(yield* lockOrganizationRow(organizationId))) {
+        if (Option.isNone(yield* lockOrganizationRow(workspaceId))) {
           return { outcome: MEMORY_FORGET.FORGOTTEN };
         }
 
-        const found = yield* findMemory({ organizationId, id, scope: key });
+        const found = yield* findMemory({ db, organizationId: workspaceId, id, scope: key });
 
         if (Option.isNone(found)) return { outcome: MEMORY_FORGET.FORGOTTEN };
 
-        if (found.value.userId !== by.userId && !by.manages) {
+        if (found.value.userId !== db.userId && !manages) {
           return { outcome: MEMORY_FORGET.NOT_PERMITTED };
         }
 
-        const [deleted] = yield* deleteMemory({ organizationId, id, scope: key });
+        const [deleted] = yield* deleteMemory({ db, organizationId: workspaceId, id, scope: key });
 
         return deleted === undefined
           ? { outcome: MEMORY_FORGET.FORGOTTEN }

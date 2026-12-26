@@ -1,11 +1,12 @@
 import type { DatabaseServices } from "@repo/database/core/query";
+import { type MemberDatabase, memberDb } from "@repo/database/core/scoped-db";
 import { INSTALL_INTENT_PROVIDER } from "@repo/database/integration-vocabulary";
 import {
   openIntegrationInstallIntent,
   spendIntegrationInstallIntent,
 } from "@repo/database/models/integration-installation-store";
 import type { KeyRing } from "@repo/database/models/provider-key-seal";
-import { workspaceSlackInstallation } from "@repo/database/models/slack-installation-store";
+import { reachedSlackInstallation } from "@repo/database/models/slack-installation-store";
 import {
   installSlackManagerApp,
   type SlackManagerApp,
@@ -48,7 +49,7 @@ import {
 import { setManagerAppIcon } from "./slack-manager-app-icon.js";
 import { SLACK_MANAGER_BOT_SCOPES, slackManagerOAuthPath } from "./slack-manager-app-manifest.js";
 import {
-  type ManagerInstaller,
+  type NamedManager,
   type ReachedManagerApp,
   readManagerApp,
 } from "./slack-manager-app-reach.js";
@@ -66,12 +67,12 @@ function managerRedirectUri(origin: string, agentId: string): string {
 }
 
 export const slackManagerAuthorizeUrl = Effect.fn("web/slackManagerAuthorizeUrl")(function* (
-  userId: string,
+  db: MemberDatabase,
   app: Pick<SlackManagerApp, "organizationId" | "agentId" | "clientId">,
   origin: string,
 ) {
   const state = yield* hostedStoreOrUnavailable(
-    openIntegrationInstallIntent(INSTALL_INTENT_PROVIDER.SLACK_MANAGER, userId, app.organizationId),
+    openIntegrationInstallIntent(db, INSTALL_INTENT_PROVIDER.SLACK_MANAGER, app.organizationId),
   );
 
   return slackAuthorizeUrl(
@@ -84,7 +85,7 @@ export const slackManagerAuthorizeUrl = Effect.fn("web/slackManagerAuthorizeUrl"
 
 const refreshManagerIcon = Effect.fn("web/slackManagerRefreshIcon")(function* (
   ring: KeyRing,
-  installer: ManagerInstaller,
+  db: MemberDatabase,
   reached: ReachedManagerApp,
   origin: string,
 ) {
@@ -92,9 +93,7 @@ const refreshManagerIcon = Effect.fn("web/slackManagerRefreshIcon")(function* (
 
   if (!agent.face) return;
 
-  const token = yield* Effect.option(
-    usableConfigToken(ring, installer.organizationId, installer.userId),
-  );
+  const token = yield* Effect.option(usableConfigToken(ring, db, app.organizationId));
 
   if (Option.isNone(token)) {
     yield* Effect.logWarning("A Manager's Slack app icon was not refreshed: no config token");
@@ -107,7 +106,7 @@ const refreshManagerIcon = Effect.fn("web/slackManagerRefreshIcon")(function* (
 
 const keepManagerBot = Effect.fn("web/slackManagerKeepBot")(function* (
   ring: KeyRing,
-  installer: ManagerInstaller,
+  db: MemberDatabase,
   reached: ReachedManagerApp,
   code: string,
   origin: string,
@@ -118,13 +117,13 @@ const keepManagerBot = Effect.fn("web/slackManagerKeepBot")(function* (
 > {
   const { app } = reached;
 
-  const granted = yield* grantedSlackBot(app, code, managerRedirectUri(origin, installer.agentId));
+  const granted = yield* grantedSlackBot(app, code, managerRedirectUri(origin, app.agentId));
 
   if (Option.isNone(granted)) return INTEGRATION_LANDING_STATUS.NOT_COMPLETED;
   const { access, team, botId } = granted.value;
 
   const installation = yield* hostedStoreOrUnavailable(
-    workspaceSlackInstallation(app.organizationId),
+    reachedSlackInstallation(db, app.organizationId),
   );
 
   if (Option.isNone(installation) || installation.value.teamId !== team.id) {
@@ -146,7 +145,7 @@ const keepManagerBot = Effect.fn("web/slackManagerKeepBot")(function* (
   );
 
   if (!saved) return INTEGRATION_LANDING_STATUS.NOT_COMPLETED;
-  yield* refreshManagerIcon(ring, installer, reached, origin);
+  yield* refreshManagerIcon(ring, db, reached, origin);
 
   return INTEGRATION_LANDING_STATUS.CONNECTED;
 });
@@ -170,17 +169,14 @@ const callbackLanding = Effect.fn("web/slackManagerCallbackLanding")(function* (
   );
 
   if (Option.isNone(intent)) return INTEGRATION_LANDING_STATUS.EXPIRED;
-  const installer: ManagerInstaller = { ...intent.value, agentId: agentId.success };
+  const { userId, organizationId } = intent.value;
+  const named: NamedManager = { organizationId, agentId: agentId.success };
+  const db = yield* memberDb(userId);
   const ring = yield* hostedKeyRing;
-  const app = yield* readManagerApp(ring, installer);
+  const app = yield* readManagerApp(ring, db, named);
 
-  if (Option.isNone(app) || Option.isNone(yield* signedInAs(seams, request, installer.userId))) {
-    return yield* refusedInitiatorLanding(
-      seams,
-      request,
-      installer.userId,
-      INTEGRATION_REFUSED_LANDING,
-    );
+  if (Option.isNone(app) || Option.isNone(yield* signedInAs(seams, request, userId))) {
+    return yield* refusedInitiatorLanding(seams, request, userId, INTEGRATION_REFUSED_LANDING);
   }
 
   const error = query.get(SLACK_CALLBACK_QUERY.ERROR);
@@ -192,7 +188,7 @@ const callbackLanding = Effect.fn("web/slackManagerCallbackLanding")(function* (
     return INTEGRATION_LANDING_STATUS.NOT_COMPLETED;
   }
 
-  const kept = yield* Effect.result(keepManagerBot(ring, installer, app.value, code, url.origin));
+  const kept = yield* Effect.result(keepManagerBot(ring, db, app.value, code, url.origin));
 
   if (Result.isSuccess(kept)) return kept.success;
   const failure = kept.failure;

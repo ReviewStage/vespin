@@ -67,6 +67,8 @@ import {
   openWorkspace,
   startTask,
   takeChatLine,
+  WORKSPACE_ROLE,
+  workspaceDb,
 } from "@repo/database/testing";
 import { AGENT_PERMISSION_MODE } from "@repo/features/agent-approval-wire";
 import { AGENT_TOOL } from "@repo/features/agent-tools";
@@ -351,16 +353,18 @@ async function automationRunsOf(
   count = 1,
 ): Promise<{ readonly runIds: readonly string[]; readonly automationId: string }> {
   const made = await database.run(
-    createAutomation(userId, {
-      organizationId: workspaceId,
-      repositories: [RELAY_FULL_NAME],
-      name: "Flaky-test sweep",
-      trigger: { kind: AUTOMATION_TRIGGER.SCHEDULE, cron: "0 2 * * *", timezone: "UTC" },
-      action: { kind: AUTOMATION_ACTION.AGENT, prompt: "Sweep the flaky tests." },
-      guards: AUTOMATION_DEFAULT_GUARDS,
-      nextRunAt: null,
-      webhookSecretHash: null,
-    }),
+    Effect.flatMap(memberDb(userId), (db) =>
+      createAutomation(db, {
+        organizationId: workspaceId,
+        repositories: [RELAY_FULL_NAME],
+        name: "Flaky-test sweep",
+        trigger: { kind: AUTOMATION_TRIGGER.SCHEDULE, cron: "0 2 * * *", timezone: "UTC" },
+        action: { kind: AUTOMATION_ACTION.AGENT, prompt: "Sweep the flaky tests." },
+        guards: AUTOMATION_DEFAULT_GUARDS,
+        nextRunAt: null,
+        webhookSecretHash: null,
+      }),
+    ),
   );
 
   const automation = Option.getOrThrow(made);
@@ -748,7 +752,7 @@ async function openWorkspaces() {
   assert.equal(await database.run(fillAgentTitle(alice, caller.id, CALLER_TITLE)), true);
   const teammates = await agentOn(bob, billing.id);
   const archived = await agentOn(alice, invitations.id);
-  await database.run(archiveAgent(alice, archived.id, true));
+  await database.run(Effect.flatMap(memberDb(alice), (db) => archiveAgent(db, archived.id, true)));
 
   const elsewhere = await database.run(openWorkspace(carol));
   await database.run(connectAgentApiKeys(carol));
@@ -1137,7 +1141,9 @@ test("a Manager on a turn a teammate opened acts as its own starter: the agent i
 
   assert.equal(kept.status, ACTION_RESULT_STATUS.ACCEPTED, JSON.stringify(kept));
   assert.deepEqual(
-    (await database.run(listMemories(workspaceId))).map((memory) => memory.userId),
+    (
+      await database.run(Effect.flatMap(memberDb(owner), (db) => listMemories(db, workspaceId)))
+    ).map((memory) => memory.userId),
     [owner],
   );
 
@@ -1217,7 +1223,11 @@ test("save_memory pins, or rewrites a pinned memory's words, only on a turn open
   const unopened = await pin("Never force-push to main.", "unopened");
 
   await database.run(openRunningTurn(manager, [{ member: agents.teammates.userId }]));
-  await database.run(removeWorkspaceMember(workspaceId, agents.teammates.userId));
+  await database.run(
+    Effect.flatMap(workspaceDb(agents.teammates.userId, workspaceId, WORKSPACE_ROLE.MEMBER), (db) =>
+      removeWorkspaceMember(db, agents.teammates.userId),
+    ),
+  );
   const byFormerMember = await pin("Never force-push to main.", "left");
 
   expect([byAutomation.status, unopened.status, byFormerMember.status]).toEqual([
@@ -1226,7 +1236,11 @@ test("save_memory pins, or rewrites a pinned memory's words, only on a turn open
     ACTION_RESULT_STATUS.REJECTED,
   ]);
   expect(String(byAutomation.reason)).toContain("Pin this?");
-  expect(await database.run(listMemories(workspaceId))).toEqual([]);
+  expect(
+    await database.run(
+      Effect.flatMap(memberDb(agents.caller.userId), (db) => listMemories(db, workspaceId)),
+    ),
+  ).toEqual([]);
 
   await database.run(openRunningTurn(manager, [{ member: owner }]));
   const byMember = await pin("Never force-push to main.", "member");
@@ -1252,15 +1266,17 @@ test("save_memory pins, or rewrites a pinned memory's words, only on a turn open
 
   for (let at = 1; at < MEMORY_BOUNDS.MAX_PINNED; at += 1) {
     await database.run(
-      rememberMemory(
-        workspaceId,
-        owner,
-        `Pinned memory number ${at}.`,
-        undefined,
-        undefined,
-        WORKSPACE_MEMORIES,
-        undefined,
-        true,
+      Effect.flatMap(memberDb(owner), (db) =>
+        rememberMemory(
+          db,
+          workspaceId,
+          `Pinned memory number ${at}.`,
+          undefined,
+          undefined,
+          WORKSPACE_MEMORIES,
+          undefined,
+          true,
+        ),
       ),
     );
   }
@@ -1279,7 +1295,9 @@ test("a worker a Manager starts naming no permission mode inherits the Manager's
   const agentSessions = await fakeCoderSessions(workspaceId);
   const call = await peerCaller(hostOf(), manager, agentSessions.services);
   await database.run(
-    writeMemberPreferences(owner, workspaceId, { agentPermissionMode: AGENT_PERMISSION_MODE.ASK }),
+    Effect.flatMap(memberDb(owner), (db) =>
+      writeMemberPreferences(db, workspaceId, { agentPermissionMode: AGENT_PERMISSION_MODE.ASK }),
+    ),
   );
 
   const fromFullAccess = await call(
@@ -1343,9 +1361,11 @@ test("start_agent without model resolves to the member's default model for both 
   const defaultModel = "cursor/grok-4.7";
 
   await database.run(
-    writeMemberPreferences(owner, workspaceId, {
-      agent: { model: defaultModel, effort: "high" },
-    }),
+    Effect.flatMap(memberDb(owner), (db) =>
+      writeMemberPreferences(db, workspaceId, {
+        agent: { model: defaultModel, effort: "high" },
+      }),
+    ),
   );
 
   const managerOmitted = await managerCall(
@@ -2658,7 +2678,7 @@ test("an agent whose starter has left the workspace reaches no other agent", asy
   assert.equal(agentSessions.sent.length, 0);
 });
 
-test("an agent whose starter no longer sees its task keeps its own tools: it reads itself and messages an agent its starter still sees, while another agent of that starter reads it no longer", async () => {
+test("an agent whose starter no longer sees its task keeps its own tools: it reads itself and messages an agent its starter still sees, changes nothing of itself, and another agent of that starter reads it no longer", async () => {
   const { workspaceId, plans: tasks, agents } = await openWorkspaces();
   const agentSessions = await fakeCoderSessions(workspaceId);
   const host = hostOf();
@@ -2682,6 +2702,26 @@ test("an agent whose starter no longer sees its task keeps its own tools: it rea
   });
   const sent = await directMessage(host, onBilling, agents.caller, agentSessions.services);
   assert.equal(sent.status, ACTION_RESULT_STATUS.ACCEPTED, JSON.stringify(sent));
+  const stored = () => database.run(readAgent(onBilling.userId, onBilling.id));
+  const standing = await stored();
+
+  const offered: readonly OfferedModel[] = [
+    ...CATALOG,
+    { id: SOL, name: "GPT-6.1 Sol", provider: MODEL_PROVIDER.OPENAI, efforts: ["low", "high"] },
+  ];
+
+  const own = await peerCaller(host, onBilling, agentSessions.services, modelCatalogOf(offered));
+
+  assert.deepEqual(
+    await own(AGENT_TOOL.UPDATE_AGENT, {
+      agentId: onBilling.id,
+      title: "Renamed",
+      model: SOL,
+      effort: "low",
+    }),
+    { status: ACTION_RESULT_STATUS.REJECTED, reason: AGENT_TOOL_REFUSAL.NO_AGENT },
+  );
+  assert.deepEqual(await stored(), standing);
 });
 
 test("archive_agent stops the turn of an agent still working before it archives it, and archives neither the caller itself, an agent of another workspace its starter is also in, nor a stranger's", async () => {
@@ -4545,7 +4585,11 @@ test("list_automations, save_automation, and delete_automation keep the automati
   });
   const onStudioId = automationOf(onStudio).id;
   assert.ok(isWireString(onStudioId));
-  assert.ok(await database.run(deleteAutomation(agents.caller.userId, onStudioId)));
+  assert.ok(
+    await database.run(
+      Effect.flatMap(memberDb(agents.caller.userId), (db) => deleteAutomation(db, onStudioId)),
+    ),
+  );
   const unoffered = await make({ model: SOL, effort: "high" }, "unoffered");
   assert.equal(unoffered.status, ACTION_RESULT_STATUS.REJECTED);
   assert.ok(
@@ -4838,10 +4882,19 @@ test("a coding agent remembers for its workspace, as its starter's words: a team
     [],
   );
   assert.deepEqual(
-    (await database.run(listMemories(workspaceId))).map((memory) => [memory.text, memory.userId]),
+    (
+      await database.run(
+        Effect.flatMap(memberDb(agents.caller.userId), (db) => listMemories(db, workspaceId)),
+      )
+    ).map((memory) => [memory.text, memory.userId]),
     [[fact, agents.caller.userId]],
   );
-  assert.deepEqual(await database.run(listMemories(elsewhere)), []);
+  assert.deepEqual(
+    await database.run(
+      Effect.flatMap(memberDb(agents.otherWorkspaces.userId), (db) => listMemories(db, elsewhere)),
+    ),
+    [],
+  );
 });
 
 test("a teammate's agent corrects a memory in place as its own starter's words, and a credential is never kept", async () => {
@@ -4871,7 +4924,11 @@ test("a teammate's agent corrects a memory in place as its own starter's words, 
   assert.equal(corrected.outcome, "corrected");
   assert.equal(refused.status, ACTION_RESULT_STATUS.REJECTED);
   assert.deepEqual(
-    (await database.run(listMemories(workspaceId))).map((memory) => [memory.text, memory.userId]),
+    (
+      await database.run(
+        Effect.flatMap(memberDb(agents.caller.userId), (db) => listMemories(db, workspaceId)),
+      )
+    ).map((memory) => [memory.text, memory.userId]),
     [["Deploys go out from the release branch.", agents.teammates.userId]],
   );
 });
@@ -4940,7 +4997,11 @@ test("forget_memory is refused for a memory in another member's words where the 
 
   assert.equal(refused.status, ACTION_RESULT_STATUS.REJECTED);
   assert.deepEqual(
-    (await database.run(listMemories(workspaceId))).map((each) => each.text),
+    (
+      await database.run(
+        Effect.flatMap(memberDb(agents.caller.userId), (db) => listMemories(db, workspaceId)),
+      )
+    ).map((each) => each.text),
     ["Deploys go out from main."],
   );
 });
@@ -5124,21 +5185,23 @@ test("a private Manager's tasks, agents, and automations are never named to its 
 
   const sweep = Option.getOrThrow(
     await database.run(
-      createAutomation(alice, {
-        organizationId: workspaceId,
-        repositories: [],
-        name: "Runway sweep",
-        trigger: {
-          kind: AUTOMATION_TRIGGER.SCHEDULE,
-          cron: "0 9 * * 1",
-          timezone: "Europe/London",
-        },
-        action: { kind: AUTOMATION_ACTION.AGENT, prompt: "Check the runway." },
-        guards: AUTOMATION_DEFAULT_GUARDS,
-        nextRunAt: null,
-        webhookSecretHash: null,
-        target: { kind: AUTOMATION_TARGET.SAME_AGENT, agentId: manager.id },
-      }),
+      Effect.flatMap(memberDb(alice), (db) =>
+        createAutomation(db, {
+          organizationId: workspaceId,
+          repositories: [],
+          name: "Runway sweep",
+          trigger: {
+            kind: AUTOMATION_TRIGGER.SCHEDULE,
+            cron: "0 9 * * 1",
+            timezone: "Europe/London",
+          },
+          action: { kind: AUTOMATION_ACTION.AGENT, prompt: "Check the runway." },
+          guards: AUTOMATION_DEFAULT_GUARDS,
+          nextRunAt: null,
+          webhookSecretHash: null,
+          target: { kind: AUTOMATION_TARGET.SAME_AGENT, agentId: manager.id },
+        }),
+      ),
     ),
   );
 
@@ -5373,8 +5436,16 @@ test("what an agent on a private task makes stays under its private Manager, and
   const automationId = String(automation.id);
 
   const bob = agents.teammates.userId;
-  expect(Option.isSome(await database.run(readAutomation(alice, automationId)))).toBe(true);
-  expect(Option.isNone(await database.run(readAutomation(bob, automationId)))).toBe(true);
+  expect(
+    Option.isSome(
+      await database.run(Effect.flatMap(memberDb(alice), (db) => readAutomation(db, automationId))),
+    ),
+  ).toBe(true);
+  expect(
+    Option.isNone(
+      await database.run(Effect.flatMap(memberDb(bob), (db) => readAutomation(db, automationId))),
+    ),
+  ).toBe(true);
 
   expect(await outsider(AGENT_TOOL.DELETE_AUTOMATION, { automationId })).toEqual(
     rejected(AUTOMATION_TOOL_REFUSAL.NO_AUTOMATION),
@@ -5398,7 +5469,13 @@ test("what an agent on a private task makes stays under its private Manager, and
   }
 
   await insider(AGENT_TOOL.SAVE_MEMORY, { text: "The lead is Zed.", replaces: NEW_MEMORY.NEW });
-  expect(await database.run(listMemories(workspaceId, WORKSPACE_MEMORIES))).toEqual([]);
+  expect(
+    await database.run(
+      Effect.flatMap(memberDb(agents.caller.userId), (db) =>
+        listMemories(db, workspaceId, WORKSPACE_MEMORIES),
+      ),
+    ),
+  ).toEqual([]);
   const recalled = await insider(AGENT_TOOL.SEARCH_MEMORY, { query: "lead" });
   expect(JSON.stringify(recalled)).toContain("The lead is Zed.");
 });
@@ -5739,10 +5816,12 @@ test("a request naming a project finds the Manager that owns it and its tasks, a
   await database.run(fillAgentTitle(owner, standingId, "Lumerize Maker"));
 
   await database.run(
-    updateManagerInstructionsCommitted(
-      owner,
-      standingId,
-      "# Builds and fixes the Lumerize app\n\nShip small PRs.",
+    Effect.flatMap(memberDb(owner), (db) =>
+      updateManagerInstructionsCommitted(
+        db,
+        standingId,
+        "# Builds and fixes the Lumerize app\n\nShip small PRs.",
+      ),
     ),
   );
 
@@ -5787,7 +5866,11 @@ test("a request naming a project finds the Manager that owns it and its tasks, a
   ).id;
 
   await database.run(fillAgentTitle(owner, leadId, "Platform Lead"));
-  await database.run(updateManagerInstructionsCommitted(owner, leadId, "Owns the Orbit service."));
+  await database.run(
+    Effect.flatMap(memberDb(owner), (db) =>
+      updateManagerInstructionsCommitted(db, leadId, "Owns the Orbit service."),
+    ),
+  );
 
   const byOwnership = await call(AGENT_TOOL.LIST_AGENTS, { words: "orbit", manager: true });
 

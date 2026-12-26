@@ -1,3 +1,4 @@
+import { type MemberDatabase, memberDb } from "@repo/database/core/scoped-db";
 import type { Agent } from "@repo/database/models/agent-store";
 import { MESSAGE_SENDER } from "@repo/database/storage-vocabulary";
 import type { AgentBrowserTab } from "@repo/features/agent-browser-tab-wire";
@@ -93,7 +94,7 @@ import { afterResponse } from "../http/after-response.js";
 import type { HostedRefusal } from "../http/http-effect.js";
 import { logStoreFailureAmong } from "../http/store-failure.js";
 import { listWorkspaces } from "../live/reads/workspaces.js";
-import { postMemberChatReplyToSlack } from "../slack/slack-chat-mirror.js";
+import { postChatReplyToSlack } from "../slack/slack-chat-mirror.js";
 import { settledTaskRefusal } from "../tasks/task-finish.js";
 import { readAcrossWorkspaces } from "./across-workspaces.js";
 import { AdmittedMember } from "./admission.js";
@@ -567,9 +568,9 @@ export const MAKE_MANAGER_PRIVATE_TOOL = memberMcpTool({
 export const LIST_MANAGER_SERVERS_TOOL = memberMcpTool({
   name: MEMBER_MCP_TOOL.LIST_MANAGER_SERVERS,
   description:
-    "List which of its owner's connections a private Manager the member can open, or a public one " +
-    "that was private, may use, by connection name, as allowedServers. It and its agents are " +
-    "handed no other of them.",
+    "List which of its owner's connections a Manager the member can open may use, by connection " +
+    "name, as allowedServers. It and its agents are handed no other of them. A Manager may use " +
+    "every one, those connected later included, until its owner chooses.",
   input: ManagerInputSchema,
   annotations: READ_ONLY,
   run: ({ agentId }) => listManagerServersAsMember(agentId),
@@ -746,16 +747,10 @@ const memberMessage = (
       if (Result.isFailure(sent)) return agentToolRejected(messageRefusalWords(sent.failure));
       const { outcome } = sent.success;
 
-      if (root !== undefined && outcome !== STEER_OUTCOME.REPEATED) {
+      if (chat !== undefined && root !== undefined && outcome === STEER_OUTCOME.SENT) {
         yield* afterResponse(
           "a chat reply's Slack post",
-          postMemberChatReplyToSlack(
-            userId,
-            agent,
-            root,
-            outcome === STEER_OUTCOME.QUEUED ? undefined : chat?.id,
-            line,
-          ),
+          postChatReplyToSlack(agent, root, text, { memberId: userId, messageId: chat.id }),
         );
       }
 
@@ -1077,12 +1072,12 @@ function lifecycleRefusalWords(refusal: HostedRefusal, verb: LifecycleVerb) {
 
 const lifecycleAsMember = <R>(
   verb: LifecycleVerb,
-  run: (userId: string) => Effect.Effect<WireRecord, HostedRefusal, R>,
+  run: (db: MemberDatabase) => Effect.Effect<WireRecord, HostedRefusal, R>,
 ) =>
   Effect.gen(function* () {
     const member = yield* AdmittedMember;
 
-    return yield* run(member.userId).pipe(
+    return yield* run(yield* memberDb(member.userId)).pipe(
       Effect.catch((refusal) =>
         Effect.succeed(agentToolRejected(lifecycleRefusalWords(refusal, verb))),
       ),
@@ -1114,8 +1109,8 @@ export const REWIND_AGENT_TOOL = memberMcpTool({
   input: RewindAgentInputSchema,
   annotations: { readOnlyHint: false, destructiveHint: true },
   run: ({ agentId, lineId }) =>
-    lifecycleAsMember(LIFECYCLE_VERB.REWOUND, (userId) =>
-      Effect.map(rewoundStoppedAgentById(userId, agentId, lineId), (agent) => ({
+    lifecycleAsMember(LIFECYCLE_VERB.REWOUND, (db) =>
+      Effect.map(rewoundStoppedAgentById(db, agentId, lineId), (agent) => ({
         status: ACTION_RESULT_STATUS.ACCEPTED,
         agent: { id: agent.id, title: agent.title ?? agent.model, status: agent.status },
       })),
@@ -1129,15 +1124,16 @@ export const DELETE_AGENT_TOOL = memberMcpTool({
     "Delete agent would: its transcript is deleted and its session ended, and nothing brings " +
     "it back. It stops nothing: an agent starting or running is refused, and " +
     `${MEMBER_MCP_TOOL.STOP_AGENT} stops it first. Its branch and pull request on ` +
-    "GitHub stay. A member's Chief of Staff is never deleted. Any member who can see an agent " +
+    "GitHub stay, and so do a Manager's tasks, which everyone in the workspace can then open, " +
+    "a private Manager's included. A member's Chief of Staff is never deleted. Any member who can see an agent " +
     "may delete it, as in the app. Delete only an " +
     "agent the member asked you to; to put one away and keep it, archive it with " +
     `${MEMBER_MCP_TOOL.UPDATE_AGENT}'s archived instead.`,
   input: AgentIdInputSchema,
   annotations: DESTRUCTIVE,
   run: ({ agentId }) =>
-    lifecycleAsMember(LIFECYCLE_VERB.DELETED, (userId) =>
-      Effect.as(deletedStoppedAgent(userId, agentId), {
+    lifecycleAsMember(LIFECYCLE_VERB.DELETED, (db) =>
+      Effect.as(deletedStoppedAgent(db, agentId), {
         status: ACTION_RESULT_STATUS.ACCEPTED,
         deleted: true,
       }),
@@ -1155,10 +1151,10 @@ export const WAKE_AGENT_TOOL = memberMcpTool({
   input: AgentIdInputSchema,
   annotations: IDEMPOTENT_CHANGE,
   run: ({ agentId }) =>
-    lifecycleAsMember(LIFECYCLE_VERB.WOKEN, (userId) =>
+    lifecycleAsMember(LIFECYCLE_VERB.WOKEN, (db) =>
       Effect.gen(function* () {
-        const sandbox = yield* resumedAgentSandbox(userId, agentId);
-        yield* warmedAgent(userId, agentId);
+        const sandbox = yield* resumedAgentSandbox(db, agentId);
+        yield* warmedAgent(db, agentId);
 
         return { status: ACTION_RESULT_STATUS.ACCEPTED, sandbox };
       }),
@@ -1169,7 +1165,7 @@ const memberPortsReach = (agentId: string) =>
   Effect.gen(function* () {
     const member = yield* AdmittedMember;
 
-    return { userId: member.userId, agentId };
+    return { db: yield* memberDb(member.userId), agentId };
   });
 
 const ShareAgentPortInputSchema = Schema.Struct({
@@ -1269,13 +1265,13 @@ function browserTabRefusalWords(refusal: HostedRefusal | BrowserUnsupported): st
 }
 
 const browserTabAnswer = <A, R>(
-  operation: (userId: string) => Effect.Effect<A, HostedRefusal | BrowserUnsupported, R>,
+  operation: (db: MemberDatabase) => Effect.Effect<A, HostedRefusal | BrowserUnsupported, R>,
   answered: (answer: A, userId: string) => WireRecord,
 ) =>
   Effect.gen(function* () {
     const member = yield* AdmittedMember;
 
-    return yield* operation(member.userId).pipe(
+    return yield* operation(yield* memberDb(member.userId)).pipe(
       Effect.map((answer) => answered(answer, member.userId)),
       Effect.catch((refusal) => Effect.succeed(agentToolRejected(browserTabRefusalWords(refusal)))),
     );
@@ -1315,7 +1311,7 @@ export const LIST_AGENT_BROWSER_TABS_TOOL = memberMcpTool({
   annotations: READ_ONLY,
   run: ({ agentId }) =>
     browserTabAnswer(
-      (userId) => listAgentBrowserTabs(userId, { agentId }),
+      (db) => listAgentBrowserTabs(db, { agentId }),
       ({ tabs }, userId) => ({
         status: ACTION_RESULT_STATUS.ACCEPTED,
         tabs: tabs.map((tab) => memberBrowserTab(tab, userId)),
@@ -1334,7 +1330,7 @@ export const OPEN_AGENT_BROWSER_TAB_TOOL = memberMcpTool({
   input: OpenAgentBrowserTabInputSchema,
   annotations: ADDITIVE,
   run: ({ agentId, address }) =>
-    browserTabAnswer((userId) => openAgentBrowserTab(userId, { agentId, address }), oneTab),
+    browserTabAnswer((db) => openAgentBrowserTab(db, { agentId, address }), oneTab),
 });
 
 export const TAKE_OVER_AGENT_BROWSER_TAB_TOOL = memberMcpTool({
@@ -1347,7 +1343,7 @@ export const TAKE_OVER_AGENT_BROWSER_TAB_TOOL = memberMcpTool({
   input: AgentBrowserTabInputSchema,
   annotations: IDEMPOTENT_CHANGE,
   run: ({ agentId, tabId }) =>
-    browserTabAnswer((userId) => takeOverAgentBrowserTab(userId, { agentId }, tabId), oneTab),
+    browserTabAnswer((db) => takeOverAgentBrowserTab(db, { agentId }, tabId), oneTab),
 });
 
 export const HAND_BACK_AGENT_BROWSER_TAB_TOOL = memberMcpTool({
@@ -1359,5 +1355,5 @@ export const HAND_BACK_AGENT_BROWSER_TAB_TOOL = memberMcpTool({
   input: AgentBrowserTabInputSchema,
   annotations: IDEMPOTENT_CHANGE,
   run: ({ agentId, tabId }) =>
-    browserTabAnswer((userId) => handBackAgentBrowserTab(userId, { agentId }, tabId), oneTab),
+    browserTabAnswer((db) => handBackAgentBrowserTab(db, { agentId }, tabId), oneTab),
 });

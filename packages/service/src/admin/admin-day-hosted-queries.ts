@@ -5,13 +5,13 @@ import type { AdminMetricsScope } from "@repo/features/admin-wire";
 import { and, asc, count, desc, eq, sum } from "drizzle-orm";
 import { Effect, Option, Schema } from "effect";
 import { SqlSchema } from "effect/sql";
-import { isAdminRole } from "./admin-access.js";
 import { ADMIN_DAY_ACCOUNTS_LIMIT, type AdminDayHostedSource } from "./admin-day.js";
 import {
   ACCOUNT_FACE_COLUMNS,
   ACCOUNT_FACE_FIELDS,
   AdminMetricsScopeSchema,
   AggregateColumnSchema,
+  accountFace,
   keptByScope,
   NullableAggregateColumnSchema,
 } from "./admin-queries.js";
@@ -69,11 +69,7 @@ export function readAdminDayHostedSource(input: {
 
     return {
       accounts: accountRows.map((row) => ({
-        id: row.id,
-        name: row.name,
-        email: row.email,
-        image: row.image,
-        admin: isAdminRole(row.role),
+        ...accountFace(row),
         calls: row.calls,
       })),
       totals: {

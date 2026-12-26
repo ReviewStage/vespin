@@ -1,1 +1,1 @@
-export { AUDIO_TYPE, type AudioType, sniffAudioType } from "@repo/wire/media";
+export { AUDIO_TYPE, sniffAudioType } from "@repo/wire/media";

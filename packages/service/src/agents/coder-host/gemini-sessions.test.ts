@@ -9,6 +9,7 @@ import {
   RUNNER_HARNESS,
 } from "@repo/agent-runner/protocol";
 import { Database } from "@repo/database/core/query";
+import { memberDb } from "@repo/database/core/scoped-db";
 import {
   type Agent,
   archiveAgent,
@@ -346,7 +347,11 @@ it.layer(SUITE)("a coding agent's sessions on Gemini", (it) => {
         assert.equal(JSON.stringify([first.args, api.sandboxes]).includes(API_KEY), false);
 
         assert.equal(yield* recordAgentNativeSession(userId, agent.id, AGY_SESSION), true);
-        yield* updateAgentPermissionModeCommitted(userId, agent.id, AGENT_PERMISSION_MODE.ASK);
+        yield* updateAgentPermissionModeCommitted(
+          yield* memberDb(userId),
+          agent.id,
+          AGENT_PERMISSION_MODE.ASK,
+        );
         const resumed = yield* nextLaunch;
         assert.deepEqual(
           [resumed.session, resumed.permissionMode],
@@ -798,7 +803,7 @@ it.layer(SUITE)("a coding agent's sessions on Gemini", (it) => {
         assert.ok(Result.isSuccess(taken));
         yield* turnsSettled(agent.conversationId);
 
-        yield* archiveAgent(userId, agent.id, true);
+        yield* archiveAgent(yield* memberDb(userId), agent.id, true);
         assert.equal(yield* discardedOrLogged(agent), true);
 
         const waitingDiscard = yield* deviceAgentLinesWaiting(yield* deviceDb(userId, deviceId));
@@ -823,7 +828,7 @@ it.layer(SUITE)("a coding agent's sessions on Gemini", (it) => {
           ),
         );
 
-        yield* archiveAgent(userId, agent.id, false);
+        yield* archiveAgent(yield* memberDb(userId), agent.id, false);
 
         const sent = yield* sessions.send(
           opened.sessionId,

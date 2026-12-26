@@ -170,6 +170,7 @@ export const LAYOUT_SIZE = {
   REACTION: { HEIGHT: 26 },
   CHIP_ROW: { HEIGHT: SPACE.S8, PRESS: PRESS_SIZE },
   RECIPIENT_FIELD: { HEIGHT: SPACE.S12 },
+  RECIPIENT_ROW: { HEIGHT: 56 },
   TITLE_MENU: {
     WIDTH: PRESS_SIZE,
     HEIGHT: 36,
@@ -255,6 +256,12 @@ export const LEAD_COLUMN = {
     width: MARK_SIZE.ROW_MARK,
     mark: MARK_SIZE.ROW_MARK,
     span: MARK_SIZE.ROW_MARK,
+  },
+  RECIPIENT: {
+    gutter: 0,
+    width: MARK_SIZE.MESSAGE_FACE,
+    mark: MARK_SIZE.MESSAGE_FACE,
+    span: MARK_SIZE.MESSAGE_FACE,
   },
 } as const;
 

@@ -3,6 +3,7 @@ import { randomUUID } from "node:crypto";
 import { it } from "@effect/vitest";
 import { RUNNER_END, RUNNER_EVENT } from "@repo/agent-runner/protocol";
 import { Database, type DatabaseServices, type StoreFailure } from "@repo/database/core/query";
+import { memberDb } from "@repo/database/core/scoped-db";
 import { settleRunnerLostTurns } from "@repo/database/models/abandoned-turns";
 import { agentQueueNow, queueSentLine } from "@repo/database/models/agent-queue-store";
 import {
@@ -489,9 +490,10 @@ it.layer(SUITE)("an agent switched to another provider's harness", (it) => {
         );
       }
 
-      yield* agentChoiceWritten(userId, agent, { model: row.to, effort: "high" }).pipe(
-        Effect.provide(reached),
-      );
+      yield* agentChoiceWritten(yield* memberDb(userId), agent, {
+        model: row.to,
+        effort: "high",
+      }).pipe(Effect.provide(reached));
 
       const routing = Option.getOrThrow(yield* readAgentRouting(userId, agent.id));
 
@@ -569,9 +571,10 @@ it.layer(SUITE)("an agent switched to another provider's harness", (it) => {
 
       const kept = keptAfterResponse();
 
-      yield* agentChoiceWritten(userId, agent, { model: GPT, effort: "high" }).pipe(
-        Effect.provide(Layer.merge(harnesses.reached, kept.layer)),
-      );
+      yield* agentChoiceWritten(yield* memberDb(userId), agent, {
+        model: GPT,
+        effort: "high",
+      }).pipe(Effect.provide(Layer.merge(harnesses.reached, kept.layer)));
 
       if (row.followUp) {
         const written = yield* Effect.flatMap(routedSessions<TypedTurn>(userId), (sessions) =>
@@ -654,7 +657,10 @@ it.layer(SUITE)("an agent switched to another provider's harness", (it) => {
 
         const published: string[] = [];
 
-        yield* agentChoiceWritten(userId, agent, { model: GPT, effort: "high" }).pipe(
+        yield* agentChoiceWritten(yield* memberDb(userId), agent, {
+          model: GPT,
+          effort: "high",
+        }).pipe(
           Effect.provide(harnesses.reached),
           Effect.provideService(TurnQueue, {
             publish: (turn) =>
@@ -704,7 +710,7 @@ it.layer(SUITE)("an agent switched to another provider's harness", (it) => {
 
         const turnOn = (sessions: typeof harnesses.claude, model: string, words: string) =>
           Effect.gen(function* () {
-            yield* agentChoiceWritten(userId, yield* agentNow(agent), {
+            yield* agentChoiceWritten(yield* memberDb(userId), yield* agentNow(agent), {
               model,
               effort: "high",
             }).pipe(Effect.provide(harnesses.reached));

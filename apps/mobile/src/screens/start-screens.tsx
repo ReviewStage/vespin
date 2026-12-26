@@ -12,7 +12,6 @@ import type { TaskSummary } from "@repo/features/task-wire";
 import type { VoiceCallInto } from "@repo/features/voice-call-session";
 import {
   BAR_TITLE,
-  type BarMenu,
   BUZZ,
   buzz,
   Chip,
@@ -38,7 +37,7 @@ import {
 import { Stack, useNavigation, useRouter } from "expo-router";
 import { useMemo, useState } from "react";
 import { useShownAgent } from "../agents/use-agent.js";
-import { attachActions } from "../attach-menu.js";
+import { attachMenu } from "../attach-menu.js";
 import { useOnTab } from "../tab-route.js";
 import { useHandedTask } from "../tasks/handed-task.js";
 import { useTaskRow } from "../tasks/task-windows.js";
@@ -81,7 +80,7 @@ const NO_FORK: AgentFork = { agentId: "", opening: "" };
 const AGENT_WORD = "agent";
 
 const TEST_IDS = {
-  NEW_AGENT: { WORDS: "new-agent-words", ATTACH: "new-agent-attach" },
+  NEW_AGENT: { WORDS: "new-agent-words", ATTACH: "new-agent-attach", MACHINE: "new-agent-machine" },
 } as const;
 
 function dictationIdle(dictation: ComposerDictation | undefined): boolean {
@@ -261,19 +260,27 @@ function runsOnChoices(pick: ModelPick, runsOn: string, onRunsOn: (place: string
   }));
 }
 
-function runsOnMenu(
-  pick: ModelPick,
-  runsOn: string,
-  onRunsOn: (place: string) => void,
-): BarMenu | undefined {
-  if (pick.devices.length === 0) return undefined;
+function RunsOnChip({
+  pick,
+  runsOn,
+  onRunsOn,
+}: {
+  readonly pick: ModelPick;
+  readonly runsOn: string;
+  readonly onRunsOn: (place: string) => void;
+}) {
+  if (pick.devices.length === 0) return null;
+  const choices = runsOnChoices(pick, runsOn, onRunsOn);
 
-  return {
-    label: WORDS.RUNS_ON,
-    symbol: runsOnGlyphOf(pick, runsOn),
-    choices: runsOnChoices(pick, runsOn, onRunsOn),
-    actions: [],
-  };
+  return (
+    <MenuChip
+      look={MENU_CHIP_LOOK.COMPOSER}
+      label={choices.find((choice) => choice.on)?.label ?? WORDS.RUNS_ON}
+      symbol={runsOnGlyphOf(pick, runsOn)}
+      menu={{ groups: [{ title: WORDS.RUNS_ON, choices }] }}
+      testId={TEST_IDS.NEW_AGENT.MACHINE}
+    />
+  );
 }
 
 type UseSheetStartResult = {
@@ -492,8 +499,6 @@ export function NewAgentScreen({
     !pictures.reading &&
     dictationIdle(dictated.dictation);
 
-  const machine = fork === undefined ? runsOnMenu(pick, runsOn, setRunsOn) : undefined;
-
   return (
     <>
       <NewAgentBar task={startsOn} kept={kept} talk={fork === undefined ? talk : undefined} />
@@ -518,10 +523,7 @@ export function NewAgentScreen({
         notes={notesOf(dictated.note, note, pick.failed)}
         dictation={dictated.dictation}
         add={{
-          menu: {
-            actions: attachActions(pictures.attach),
-            submenus: machine === undefined ? [] : [machine],
-          },
+          menu: attachMenu(pictures.attach),
         }}
         onTalk={talk === undefined || fork !== undefined || starting ? undefined : talk.onTalk}
         testIds={{ field: TEST_IDS.NEW_AGENT.WORDS, add: TEST_IDS.NEW_AGENT.ATTACH }}
@@ -529,12 +531,17 @@ export function NewAgentScreen({
         ready={ready}
         onStart={start}
         trailing={
-          <StartModelChip
-            pick={pick}
-            look={MENU_CHIP_LOOK.COMPOSER}
-            shown={modelsShown}
-            onShown={setModelsShown}
-          />
+          <>
+            {fork === undefined ? (
+              <RunsOnChip pick={pick} runsOn={runsOn} onRunsOn={setRunsOn} />
+            ) : null}
+            <StartModelChip
+              pick={pick}
+              look={MENU_CHIP_LOOK.COMPOSER}
+              shown={modelsShown}
+              onShown={setModelsShown}
+            />
+          </>
         }
       />
     </>

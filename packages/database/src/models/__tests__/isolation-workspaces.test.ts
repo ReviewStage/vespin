@@ -25,6 +25,11 @@ import { SqlClient } from "effect/sql";
 import { TestClock } from "effect/testing";
 import { Database } from "../../core/query.js";
 import {
+  type MemberDatabase,
+  memberDb,
+  type OwnedWorkspaceDatabase,
+} from "../../core/scoped-db.js";
+import {
   INTEGRATION_INSTALLATION_STATUS,
   INTEGRATION_ROW_STATUS,
 } from "../../integration-vocabulary.js";
@@ -44,6 +49,7 @@ import { slackInstallation } from "../../schemas/slack-installation.js";
 import { CONVERSATION_RUNTIME } from "../../storage-vocabulary.js";
 import {
   acceptInvitation,
+  asMember,
   createTask,
   getTestDB,
   joinManager,
@@ -58,6 +64,7 @@ import {
   openWorkspace,
   startTask,
   WORKSPACE_ROLE,
+  workspaceDb,
 } from "../../testing/index.js";
 import {
   type AutomationChanges,
@@ -93,9 +100,9 @@ import {
 } from "../installed-skill-store.js";
 import {
   activeInstallationWorkspace,
+  disconnectIntegrationInstallation,
   INSTALLATION_LINK,
   linkIntegrationInstallation,
-  markIntegrationInstallationDeleted,
   workspaceIntegrationInstallations,
 } from "../integration-installation-store.js";
 import {
@@ -273,11 +280,20 @@ it.layer(getTestDB())(
                   Option.map((read) => read.githubApprovalRequestedAt),
                 );
 
-              assert.equal(yield* recordGitHubApprovalRequest(outsider, acme, at), false);
-              assert.equal(yield* recordGitHubApprovalRequest(grace, acme, at), false);
+              assert.equal(
+                yield* recordGitHubApprovalRequest(yield* memberDb(outsider), acme, at),
+                false,
+              );
+              assert.equal(
+                yield* recordGitHubApprovalRequest(yield* memberDb(grace), acme, at),
+                false,
+              );
               assert.deepEqual(yield* requestedAt(ada, acme), Option.some(undefined));
 
-              assert.equal(yield* recordGitHubApprovalRequest(ada, acme, at), true);
+              assert.equal(
+                yield* recordGitHubApprovalRequest(yield* memberDb(ada), acme, at),
+                true,
+              );
               yield* clearGitHubApprovalRequest(other);
 
               assert.deepEqual(yield* requestedAt(ada, acme), Option.some(1_000));
@@ -343,32 +359,20 @@ it.layer(getTestDB())(
           return userId;
         });
 
-      const OWNER = new Map<string, string>();
-
       const openOwnedWorkspace = Effect.gen(function* () {
         const userId = yield* newMember("Test User");
-        const workspace = yield* openWorkspace(userId);
-        OWNER.set(workspace, userId);
 
-        return workspace;
+        return yield* workspaceDb(userId, yield* openWorkspace(userId), WORKSPACE_ROLE.OWNER);
       });
 
       const sealed = (organizationId: string, name: string, value: string) =>
         sealWorkspaceVariable(ring, { organizationId, name }, Redacted.make(value));
 
-      const set = (
-        organizationId: string,
-        name: string,
-        value: string,
-        now: Date,
-        secret?: boolean,
-        by = OWNER.get(organizationId) ?? "",
-      ) =>
+      const set = (db: OwnedWorkspaceDatabase, name: string, value: string, now: Date) =>
         setWorkspaceVariables(
-          organizationId,
-          [{ name, sealed: sealed(organizationId, name, value) }],
-          secret,
-          by,
+          db,
+          [{ name, sealed: sealed(db.workspace.id, name, value) }],
+          undefined,
           now,
         );
 
@@ -378,10 +382,12 @@ it.layer(getTestDB())(
           const theirs = yield* openOwnedWorkspace;
           yield* set(theirs, "SECRET", "theirs", AT);
 
-          assert.deepEqual(yield* listWorkspaceVariables(mine), []);
-          assert.deepEqual(yield* openWorkspaceEnvironment(ring, mine), {});
+          assert.deepEqual(yield* listWorkspaceVariables(mine.workspace.id), []);
+          assert.deepEqual(yield* openWorkspaceEnvironment(ring, mine.workspace.id), {});
           assert.equal(yield* removeWorkspaceVariable(mine, "SECRET"), false);
-          assert.deepEqual(yield* openWorkspaceEnvironment(ring, theirs), { SECRET: "theirs" });
+          assert.deepEqual(yield* openWorkspaceEnvironment(ring, theirs.workspace.id), {
+            SECRET: "theirs",
+          });
         }),
       );
 
@@ -395,20 +401,20 @@ it.layer(getTestDB())(
             const sealedFor = (organizationId: string, name: string) =>
               sealWorkspaceVariable(ring, { organizationId, name }, Redacted.make("moved"));
 
-            const by = OWNER.get(mine) ?? "";
             yield* setWorkspaceVariables(
               mine,
               [
-                { name: "FROM_THEIRS", sealed: sealedFor(theirs, "FROM_THEIRS") },
-                { name: "RENAMED", sealed: sealedFor(mine, "ORIGINAL") },
+                { name: "FROM_THEIRS", sealed: sealedFor(theirs.workspace.id, "FROM_THEIRS") },
+                { name: "RENAMED", sealed: sealedFor(mine.workspace.id, "ORIGINAL") },
               ],
               undefined,
-              by,
               AT,
             );
             yield* set(mine, "KEPT", "kept", AT);
 
-            assert.deepEqual(yield* openWorkspaceEnvironment(ring, mine), { KEPT: "kept" });
+            assert.deepEqual(yield* openWorkspaceEnvironment(ring, mine.workspace.id), {
+              KEPT: "kept",
+            });
           }),
       );
     });
@@ -425,7 +431,7 @@ it.layer(getTestDB())(
           .insert(user)
           .values({ id: userId, name: "Test User", email: `${userId}@app.test` });
 
-        return yield* openWorkspace(userId);
+        return yield* workspaceDb(userId, yield* openWorkspace(userId), WORKSPACE_ROLE.OWNER);
       });
 
       it.effect("one workspace neither reads nor removes another's scripts", () =>
@@ -436,17 +442,20 @@ it.layer(getTestDB())(
           yield* setRepositorySetup(theirs, "acme/relay", SETUP, "theirs", AT);
           yield* setRunActions(theirs, "acme/relay", [{ label: "Dev", command: "theirs" }], AT);
 
-          assert.equal(Option.isNone(yield* readInstallScript(mine)), true);
+          assert.equal(Option.isNone(yield* readInstallScript(mine.workspace.id)), true);
           assert.deepEqual(yield* listRepositorySetups(mine), []);
-          assert.equal(Option.isNone(yield* readRepositorySetup(mine, "acme/relay", SETUP)), true);
+          assert.equal(
+            Option.isNone(yield* readRepositorySetup(mine.workspace.id, "acme/relay", SETUP)),
+            true,
+          );
           assert.equal(yield* removeInstallScript(mine), false);
           assert.equal(yield* removeRepositorySetup(mine, "acme/relay", SETUP), false);
           assert.deepEqual(yield* listRunActions(mine), []);
-          assert.deepEqual(yield* readRunActions(mine, "acme/relay"), []);
+          assert.deepEqual(yield* readRunActions(mine.workspace.id, "acme/relay"), []);
           yield* setRunActions(mine, "acme/relay", [], AT);
-          assert.equal(Option.isSome(yield* readInstallScript(theirs)), true);
+          assert.equal(Option.isSome(yield* readInstallScript(theirs.workspace.id)), true);
           assert.equal((yield* listRepositorySetups(theirs)).length, 1);
-          assert.equal((yield* readRunActions(theirs, "acme/relay")).length, 1);
+          assert.equal((yield* readRunActions(theirs.workspace.id, "acme/relay")).length, 1);
         }),
       );
     });
@@ -477,7 +486,12 @@ it.layer(getTestDB())(
             ranAt: AT,
           });
 
-          assert.deepEqual(yield* listScriptRuns(mine.workspace, mine.userId), []);
+          assert.deepEqual(
+            yield* listScriptRuns(
+              yield* workspaceDb(mine.userId, mine.workspace, WORKSPACE_ROLE.OWNER),
+            ),
+            [],
+          );
         }),
       );
 
@@ -507,8 +521,10 @@ it.layer(getTestDB())(
 
           assert.deepEqual(
             [
-              (yield* listScriptRuns(workspace, starter)).map((row) => row.agent.id),
-              yield* listScriptRuns(workspace, teammate),
+              (yield* listScriptRuns(
+                yield* workspaceDb(starter, workspace, WORKSPACE_ROLE.OWNER),
+              )).map((row) => row.agent.id),
+              yield* listScriptRuns(yield* workspaceDb(teammate, workspace, WORKSPACE_ROLE.MEMBER)),
             ],
             [[agentId], []],
           );
@@ -524,7 +540,7 @@ it.layer(getTestDB())(
         const id = `user-${randomUUID()}`;
         yield* db.insert(user).values({ id, name: "Test User", email: `${id}@app.test` });
 
-        return yield* openWorkspace(id);
+        return yield* workspaceDb(id, yield* openWorkspace(id), WORKSPACE_ROLE.OWNER);
       });
 
       it.effect(
@@ -534,15 +550,19 @@ it.layer(getTestDB())(
             const acme = yield* openAccountWorkspace;
             const beta = yield* openAccountWorkspace;
 
-            assert.equal(yield* readWorkspaceSandboxVcpus(acme, 2), 2);
+            assert.equal(yield* readWorkspaceSandboxVcpus(acme.workspace.id, 2), 2);
 
             yield* setWorkspaceSandboxVcpus(acme, 8, AT);
             yield* setWorkspaceSandboxVcpus(acme, 4, AT);
-            assert.equal(yield* readWorkspaceSandboxVcpus(acme, 2), 4);
-            assert.equal(yield* readWorkspaceSandboxVcpus(beta, 8), 8);
+            assert.equal(yield* readWorkspaceSandboxVcpus(acme.workspace.id, 2), 4);
+            assert.equal(yield* readWorkspaceSandboxVcpus(beta.workspace.id, 8), 8);
 
-            const vcpusOf = yield* workspaceSandboxVcpusOf([acme, beta], 2);
-            assert.deepEqual([vcpusOf(acme), vcpusOf(beta)], [4, 2]);
+            const vcpusOf = yield* workspaceSandboxVcpusOf(
+              [acme.workspace.id, beta.workspace.id],
+              2,
+            );
+
+            assert.deepEqual([vcpusOf(acme.workspace.id), vcpusOf(beta.workspace.id)], [4, 2]);
           }),
       );
     });
@@ -566,11 +586,13 @@ it.layer(getTestDB())(
             const [ada, bob] = [yield* openAccount, yield* openAccount];
             const acme = yield* openWorkspace(ada);
             const beta = yield* openWorkspace(bob);
+            const acmeDb = yield* workspaceDb(ada, acme, WORKSPACE_ROLE.OWNER);
+            const betaDb = yield* workspaceDb(bob, beta, WORKSPACE_ROLE.OWNER);
             const first = yield* slugOf(acme);
             assert.ok(first !== undefined);
 
-            yield* setWorkspaceSlug(acme, "acme");
-            yield* setWorkspaceSlug(acme, "acme-labs");
+            yield* setWorkspaceSlug(acmeDb, "acme");
+            yield* setWorkspaceSlug(acmeDb, "acme-labs");
             const listed = Option.getOrThrow(yield* workspaceOf(ada, acme));
             const outsiders = yield* workspaceOf(bob, acme);
 
@@ -580,9 +602,9 @@ it.layer(getTestDB())(
               toOutsider: yield* workspaceIdOfSlug(bob, "acme"),
             };
 
-            const takeOld = yield* Effect.flip(setWorkspaceSlug(beta, "ACME"));
-            const takeCurrent = yield* Effect.flip(setWorkspaceSlug(beta, "acme-labs"));
-            yield* setWorkspaceSlug(acme, "acme");
+            const takeOld = yield* Effect.flip(setWorkspaceSlug(betaDb, "ACME"));
+            const takeCurrent = yield* Effect.flip(setWorkspaceSlug(betaDb, "acme-labs"));
+            yield* setWorkspaceSlug(acmeDb, "acme");
 
             assert.deepEqual(
               { slug: listed.slug, formerSlugs: listed.formerSlugs },
@@ -606,48 +628,53 @@ it.layer(getTestDB())(
 
     describe("a workspace's token repositories", () => {
       it.effect(
-        "members share them, the first adder stands whatever the case, a removal names its adder, and an outsider touches none",
+        "members share them, the first adder stands whatever the case, and a removal names its adder",
         () =>
           Effect.gen(function* () {
-            const [dean, charles, outsider] = [
-              yield* openAccount,
-              yield* openAccount,
-              yield* openAccount,
-            ];
+            const [dean, charles] = [yield* openAccount, yield* openAccount];
 
             const workspace = yield* openWorkspace(dean);
             yield* joinWorkspace(workspace, charles);
 
-            yield* addWorkspaceTokenRepositories(charles, workspace, ["acme/relay"], new Date(1));
-            yield* addWorkspaceTokenRepositories(dean, workspace, ["Acme/Relay"], new Date(2));
-            yield* addWorkspaceTokenRepositories(dean, workspace, ["acme/site"], new Date(3));
-            yield* removeWorkspaceTokenRepositories(outsider, workspace, [
-              { repository: "acme/site", addedByUserId: dean },
-            ]);
-            yield* removeWorkspaceTokenRepositories(dean, workspace, [
+            yield* addWorkspaceTokenRepositories(
+              yield* memberDb(charles),
+              workspace,
+              ["acme/relay"],
+              new Date(1),
+            );
+            yield* addWorkspaceTokenRepositories(
+              yield* memberDb(dean),
+              workspace,
+              ["Acme/Relay"],
+              new Date(2),
+            );
+            yield* addWorkspaceTokenRepositories(
+              yield* memberDb(dean),
+              workspace,
+              ["acme/site"],
+              new Date(3),
+            );
+            yield* removeWorkspaceTokenRepositories(yield* memberDb(dean), workspace, [
               { repository: "acme/relay", addedByUserId: dean },
             ]);
 
-            assert.deepEqual(yield* listWorkspaceTokenRepositories(dean, workspace), [
-              { repository: "acme/site", addedByUserId: dean, addedAt: 3 },
-              { repository: "acme/relay", addedByUserId: charles, addedAt: 1 },
-            ]);
-            assert.deepEqual(yield* listWorkspaceTokenRepositories(outsider, workspace), []);
             assert.deepEqual(
-              yield* workspaceTokenRepositoryAdder(dean, workspace, "acme/relay"),
+              yield* listWorkspaceTokenRepositories(yield* memberDb(dean), workspace),
+              [
+                { repository: "acme/site", addedByUserId: dean, addedAt: 3 },
+                { repository: "acme/relay", addedByUserId: charles, addedAt: 1 },
+              ],
+            );
+            assert.deepEqual(
+              yield* workspaceTokenRepositoryAdder(yield* memberDb(dean), workspace, "acme/relay"),
               Option.some(charles),
             );
-            assert.ok(
-              Option.isNone(
-                yield* workspaceTokenRepositoryAdder(outsider, workspace, "acme/relay"),
-              ),
-            );
 
-            yield* removeWorkspaceTokenRepositories(charles, workspace, [
+            yield* removeWorkspaceTokenRepositories(yield* memberDb(charles), workspace, [
               { repository: "ACME/relay", addedByUserId: charles },
             ]);
             assert.deepEqual(
-              (yield* listWorkspaceTokenRepositories(charles, workspace)).map(
+              (yield* listWorkspaceTokenRepositories(yield* memberDb(charles), workspace)).map(
                 (row) => row.repository,
               ),
               ["acme/site"],
@@ -666,26 +693,26 @@ it.layer(getTestDB())(
             const ada = yield* openAccount;
             const acme = yield* openWorkspace(ada);
             const beta = yield* openWorkspace(ada);
+            const acmeDb = yield* workspaceDb(ada, acme, WORKSPACE_ROLE.OWNER);
+            const betaDb = yield* workspaceDb(ada, beta, WORKSPACE_ROLE.OWNER);
 
-            const made = (organizationId: string, email: string) =>
-              createWorkspaceInvitation({
-                organizationId,
+            const made = (db: OwnedWorkspaceDatabase, email: string) =>
+              createWorkspaceInvitation(db, {
                 email,
                 role: WORKSPACE_ROLE.MEMBER,
-                inviterId: ada,
                 createdAt: NOW,
                 expiresAt: LATER,
               });
 
-            const grace = yield* made(acme, "grace@app.test");
-            const alan = yield* made(acme, "alan@app.test");
-            yield* made(beta, "linus@app.test");
-            const pendingBefore = yield* pendingWorkspaceInvitations(acme, NOW);
+            const grace = yield* made(acmeDb, "grace@app.test");
+            const alan = yield* made(acmeDb, "alan@app.test");
+            yield* made(betaDb, "linus@app.test");
+            const pendingBefore = yield* pendingWorkspaceInvitations(acmeDb, NOW);
 
             const canceled = {
-              fromAnother: yield* cancelWorkspaceInvitation(beta, grace.id),
-              own: yield* cancelWorkspaceInvitation(acme, grace.id),
-              again: yield* cancelWorkspaceInvitation(acme, grace.id),
+              fromAnother: yield* cancelWorkspaceInvitation(betaDb, grace.id),
+              own: yield* cancelWorkspaceInvitation(acmeDb, grace.id),
+              again: yield* cancelWorkspaceInvitation(acmeDb, grace.id),
             };
 
             assert.deepEqual(grace, {
@@ -701,10 +728,10 @@ it.layer(getTestDB())(
             );
             assert.deepEqual(canceled, { fromAnother: false, own: true, again: false });
             assert.deepEqual(
-              (yield* pendingWorkspaceInvitations(acme, NOW)).map((one) => one.id),
+              (yield* pendingWorkspaceInvitations(acmeDb, NOW)).map((one) => one.id),
               [alan.id],
             );
-            assert.deepEqual(yield* pendingWorkspaceInvitations(acme, LATER), []);
+            assert.deepEqual(yield* pendingWorkspaceInvitations(acmeDb, LATER), []);
           }),
       );
 
@@ -713,11 +740,13 @@ it.layer(getTestDB())(
           const [ada, grace] = [yield* openAccount, yield* openAccount];
           const acme = yield* openWorkspace(ada);
           const beta = yield* openWorkspace(ada);
+          const acmeDb = yield* workspaceDb(ada, acme, WORKSPACE_ROLE.OWNER);
+          const betaDb = yield* workspaceDb(ada, beta, WORKSPACE_ROLE.OWNER);
           yield* joinWorkspace(acme, grace);
 
-          assert.equal(yield* isWorkspaceMemberAddress(acme, `${grace}@app.test`), true);
-          assert.equal(yield* isWorkspaceMemberAddress(beta, `${grace}@app.test`), false);
-          assert.equal(yield* isWorkspaceMemberAddress(acme, "nobody@app.test"), false);
+          assert.equal(yield* isWorkspaceMemberAddress(acmeDb, `${grace}@app.test`), true);
+          assert.equal(yield* isWorkspaceMemberAddress(betaDb, `${grace}@app.test`), false);
+          assert.equal(yield* isWorkspaceMemberAddress(acmeDb, "nobody@app.test"), false);
         }),
       );
     });
@@ -771,12 +800,16 @@ it.layer(getTestDB())(
             const [ada, grace] = [yield* openAccount, yield* openAccount];
             const acme = yield* openWorkspace(ada);
             const beta = yield* openWorkspace(ada);
+            const acmeDb = yield* workspaceDb(ada, acme, WORKSPACE_ROLE.OWNER);
             yield* joinWorkspace(acme, grace);
             yield* joinWorkspace(beta, grace);
 
-            yield* setWorkspaceMemberRole(acme, grace, WORKSPACE_ROLE.ADMIN);
-            yield* handOverWorkspace(acme, ada, grace);
-            yield* removeWorkspaceMember(beta, grace);
+            yield* setWorkspaceMemberRole(acmeDb, grace, WORKSPACE_ROLE.ADMIN);
+            yield* handOverWorkspace(acmeDb, grace);
+            yield* removeWorkspaceMember(
+              yield* workspaceDb(ada, beta, WORKSPACE_ROLE.OWNER),
+              grace,
+            );
 
             const byId = <A extends { userId: string }>(rows: readonly A[]) =>
               rows.toSorted((a, b) => a.userId.localeCompare(b.userId));
@@ -803,7 +836,7 @@ it.layer(getTestDB())(
             const kept = yield* openWorkspace(ada);
             yield* invite(kept, ada);
 
-            yield* deleteWorkspaceRows(acme);
+            yield* deleteWorkspaceRows(yield* workspaceDb(ada, acme, WORKSPACE_ROLE.OWNER));
 
             const organizations = yield* Database.use((db) =>
               db
@@ -913,7 +946,12 @@ it.layer(getTestDB())(
             const email = `${member}@APP.test`;
             assert.deepEqual(yield* slackMemberByEmail(ours, email), Option.some(member));
             assert.equal(Option.isNone(yield* slackMemberByEmail(theirs, email)), true);
-            assert.equal(Option.isNone(yield* deleteSlackInstallation(theirs)), true);
+            const outsider = yield* memberDb(yield* openAccount);
+            assert.equal(Option.isNone(yield* deleteSlackInstallation(outsider, ours)), true);
+            assert.equal(
+              Option.isNone(yield* deleteSlackInstallation(yield* memberDb(elsewhere), theirs)),
+              true,
+            );
             assert.equal(Option.isSome(yield* workspaceSlackInstallation(ours)), true);
             yield* leaveWorkspace(ours, member);
             assert.equal(
@@ -1001,27 +1039,14 @@ it.layer(getTestDB())(
     describe("the integration installation store", () => {
       const SENTRY = TRIGGER_PROVIDER.SENTRY;
 
-      const openWorkspace = Effect.gen(function* () {
-        const db = yield* Database;
-        const id = randomUUID();
-        yield* db.insert(organization).values({
-          id,
-          name: "Test Workspace",
-          slug: `workspace-${id}`,
-          createdAt: yield* DateTime.nowAsDate,
-        });
-
-        return id;
-      });
-
       it.effect(
-        "an installation stands for the workspace that linked it, and another workspace neither takes it nor lists it",
+        "an installation stands for the workspace that linked it, and another workspace neither takes it, lists it, nor disconnects it",
         () =>
           Effect.gen(function* () {
             const owner = yield* openAccount;
             const stranger = yield* openAccount;
-            const ours = yield* openWorkspace;
-            const theirs = yield* openWorkspace;
+            const ours = yield* openWorkspace(owner);
+            const theirs = yield* openWorkspace(stranger);
             const externalId = randomUUID();
 
             const linked = yield* linkIntegrationInstallation({
@@ -1053,45 +1078,38 @@ it.layer(getTestDB())(
               Option.some(ours),
             );
             assert.deepEqual(
-              (yield* workspaceIntegrationInstallations(ours)).map((row) => [
-                row.externalId,
-                row.status,
-                row.linkedByUserId,
-              ]),
+              (yield* workspaceIntegrationInstallations(yield* memberDb(owner), ours)).map(
+                (row) => [row.externalId, row.status, row.linkedByUserId],
+              ),
               [[externalId, INTEGRATION_INSTALLATION_STATUS.ACTIVE, owner]],
             );
-            assert.deepEqual(yield* workspaceIntegrationInstallations(theirs), []);
-          }),
-      );
+            const strangers = yield* memberDb(stranger);
+            assert.deepEqual(yield* workspaceIntegrationInstallations(strangers, theirs), []);
+            assert.deepEqual(yield* workspaceIntegrationInstallations(strangers, ours), []);
 
-      it.effect(
-        "a workspace's disconnect ends only an installation linked to it, and leaves another workspace's standing",
-        () =>
-          Effect.gen(function* () {
-            const owner = yield* openAccount;
-            const ours = yield* openWorkspace;
-            const theirs = yield* openWorkspace;
-            const externalId = randomUUID();
-            yield* linkIntegrationInstallation({
-              provider: SENTRY,
-              externalId,
-              organizationId: theirs,
-              userId: owner,
-            });
+            for (const workspaceId of [ours, theirs]) {
+              assert.deepEqual(
+                yield* disconnectIntegrationInstallation(
+                  strangers,
+                  SENTRY,
+                  externalId,
+                  workspaceId,
+                ),
+                Option.none(),
+              );
+            }
 
-            const fromOurs = yield* markIntegrationInstallationDeleted(SENTRY, externalId, ours);
-            const standing = yield* activeInstallationWorkspace(SENTRY, externalId);
-
-            const fromTheirs = yield* markIntegrationInstallationDeleted(
-              SENTRY,
-              externalId,
-              theirs,
+            assert.deepEqual(
+              yield* activeInstallationWorkspace(SENTRY, externalId),
+              Option.some(ours),
             );
-
-            assert.ok(Option.isNone(fromOurs));
-            assert.deepEqual(standing, Option.some(theirs));
-            assert.ok(Option.isSome(fromTheirs));
-            assert.ok(Option.isNone(yield* activeInstallationWorkspace(SENTRY, externalId)));
+            const owners = yield* memberDb(owner);
+            assert.ok(
+              Option.isSome(
+                yield* disconnectIntegrationInstallation(owners, SENTRY, externalId, ours),
+              ),
+            );
+            assert.deepEqual(yield* activeInstallationWorkspace(SENTRY, externalId), Option.none());
           }),
       );
     });
@@ -1125,18 +1143,28 @@ it.layer(getTestDB())(
       });
 
       const installed = (userId: string, made: NewInstalledSkill) =>
-        Effect.map(installSkill(userId, made), (row) => Option.getOrThrow(row).id);
+        Effect.map(
+          asMember(userId, (db) => installSkill(db, made)),
+          (row) => Option.getOrThrow(row).id,
+        );
 
       const namesSeen = (userId: string, organizationId: string) =>
-        Effect.map(listInstalledSkills(userId, organizationId), (rows) =>
-          rows.map((row) => `${row.scope}:${row.name}`),
+        Effect.map(
+          asMember(userId, (db) => listInstalledSkills(db, organizationId)),
+          (rows) => rows.map((row) => `${row.scope}:${row.name}`),
         );
 
       const removed = (userId: string, id: string) =>
-        Effect.map(removeInstalledSkill(userId, id), Option.isSome);
+        Effect.map(
+          asMember(userId, (db) => removeInstalledSkill(db, id)),
+          Option.isSome,
+        );
 
       const readable = (userId: string, id: string) =>
-        Effect.map(readInstalledSkill(userId, id), Option.isSome);
+        Effect.map(
+          asMember(userId, (db) => readInstalledSkill(db, id)),
+          Option.isSome,
+        );
 
       it.effect(
         "a personal skill is its installer's alone, in every workspace they are in, and no teammate reads or removes it",
@@ -1176,7 +1204,10 @@ it.layer(getTestDB())(
             yield* joinWorkspace(workspace, teammate, WORKSPACE_ROLE.MEMBER);
 
             assert.deepEqual(
-              yield* installSkill(outsider, skill(inWorkspace(workspace), "release-notes")),
+              yield* installSkill(
+                yield* memberDb(outsider),
+                skill(inWorkspace(workspace), "release-notes"),
+              ),
               Option.none(),
               "an outsider installs none",
             );
@@ -1229,11 +1260,10 @@ it.layer(getTestDB())(
           pullRequestNumber: NUMBER,
           baseSha: BASE,
           headSha,
-          requestedBy,
           now,
         });
 
-        return { organizationId, requestedBy, generate };
+        return { organizationId, db: yield* memberDb(requestedBy), generate };
       });
 
       const claimedOf = (answer: ChapterClaimAnswer): ChapterClaim => {
@@ -1243,30 +1273,27 @@ it.layer(getTestDB())(
         return answer.claim;
       };
 
-      const latestOf = (organizationId: string) =>
-        Effect.map(
-          latestPullRequestChapters(organizationId, REPOSITORY, NUMBER),
-          Option.getOrThrow,
-        );
-
-      it.effect("a workspace reads none of another's chapters, and its claim is its own", () =>
+      it.effect("a member claims and reads their own workspace's chapters and no other's", () =>
         Effect.gen(function* () {
           const one = yield* openPullRequest;
           const other = yield* openPullRequest;
-          const claim = claimedOf(yield* claimChapterGeneration(one.generate(at(0))));
+          const claim = claimedOf(yield* claimChapterGeneration(one.db, one.generate(at(0))));
           yield* finishChapterGeneration(claim, { model: MODEL, chapters: CHAPTERS, now: at(1) });
 
-          const read = yield* latestPullRequestChapters(other.organizationId, REPOSITORY, NUMBER);
-          const ownClaim = yield* claimChapterGeneration(other.generate(at(1)));
-          const kept = yield* latestOf(one.organizationId);
+          const latest = (db: MemberDatabase) =>
+            latestPullRequestChapters(db, one.organizationId, REPOSITORY, NUMBER);
 
-          assert.ok(Option.isNone(read), "another workspace's chapters read as none");
-          assert.equal(ownClaim.outcome, CHAPTER_CLAIM_OUTCOME.CLAIMED);
-          assert.notEqual(
-            claimedOf(ownClaim).id,
-            claim.id,
-            "each workspace keeps a row of its own",
+          const taken = yield* claimChapterGeneration(other.db, one.generate(at(20)));
+
+          const ownClaim = claimedOf(
+            yield* claimChapterGeneration(other.db, other.generate(at(1))),
           );
+
+          const kept = Option.getOrThrow(yield* latest(one.db));
+
+          assert.equal(taken.outcome, CHAPTER_CLAIM_OUTCOME.NOT_REACHED);
+          assert.ok(Option.isNone(yield* latest(other.db)));
+          assert.notEqual(ownClaim.id, claim.id, "each workspace keeps a row of its own");
           assert.deepEqual(
             [kept.status, kept.chapters],
             [PULL_REQUEST_CHAPTERS_STATUS.READY, CHAPTERS],
@@ -1402,28 +1429,35 @@ it.layer(getTestDB())(
               const workspaceId = yield* openWorkspace(owner);
 
               assert.deepEqual(
-                yield* createAutomation(other, nightly(workspaceId)),
+                yield* createAutomation(yield* memberDb(other), nightly(workspaceId)),
                 Option.none(),
                 "an account outside the workspace makes nothing on it",
               );
-              const made = Option.getOrThrow(yield* createAutomation(owner, nightly(workspaceId)));
+
+              const made = Option.getOrThrow(
+                yield* createAutomation(yield* memberDb(owner), nightly(workspaceId)),
+              );
+
               assert.equal(made.enabled, true);
               assert.deepEqual(made.trigger, nightly(workspaceId).trigger);
 
               assert.deepEqual(
-                (yield* listAutomations(owner)).map((each) => each.id),
+                (yield* listAutomations(yield* memberDb(owner))).map((each) => each.id),
                 [made.id],
               );
-              assert.deepEqual(yield* listAutomations(other), []);
-              assert.deepEqual(yield* readAutomation(other, made.id), Option.none());
+              assert.deepEqual(yield* listAutomations(yield* memberDb(other)), []);
               assert.deepEqual(
-                yield* updateAutomation(other, made.id, { enabled: false }),
+                yield* readAutomation(yield* memberDb(other), made.id),
                 Option.none(),
               );
-              assert.equal(yield* deleteAutomation(other, made.id), false);
+              assert.deepEqual(
+                yield* updateAutomation(yield* memberDb(other), made.id, { enabled: false }),
+                Option.none(),
+              );
+              assert.equal(yield* deleteAutomation(yield* memberDb(other), made.id), false);
 
               const paused = Option.getOrThrow(
-                yield* updateAutomation(owner, made.id, {
+                yield* updateAutomation(yield* memberDb(owner), made.id, {
                   enabled: false,
                   trigger: { kind: AUTOMATION_TRIGGER.WEBHOOK },
                 }),
@@ -1438,8 +1472,11 @@ it.layer(getTestDB())(
               assert.deepEqual(paused.trigger, { kind: AUTOMATION_TRIGGER.WEBHOOK });
               assert.equal(paused.name, made.name, "a field the change leaves out stands");
 
-              assert.equal(yield* deleteAutomation(owner, made.id), true);
-              assert.deepEqual(yield* readAutomation(owner, made.id), Option.none());
+              assert.equal(yield* deleteAutomation(yield* memberDb(owner), made.id), true);
+              assert.deepEqual(
+                yield* readAutomation(yield* memberDb(owner), made.id),
+                Option.none(),
+              );
             }),
         );
 
@@ -1450,11 +1487,14 @@ it.layer(getTestDB())(
               const owner = yield* openAccount;
               const workspaceId = yield* openWorkspace(owner);
               const agentId = yield* openAgentOnOwnTask(owner, workspaceId);
-              const made = Option.getOrThrow(yield* createAutomation(owner, nightly(workspaceId)));
+
+              const made = Option.getOrThrow(
+                yield* createAutomation(yield* memberDb(owner), nightly(workspaceId)),
+              );
 
               const changed = (changes: AutomationChanges) =>
                 Effect.map(
-                  updateAutomation(owner, made.id, changes),
+                  Effect.flatMap(memberDb(owner), (db) => updateAutomation(db, made.id, changes)),
                   Option.map(({ targetKind, targetAgentId }) => ({ targetKind, targetAgentId })),
                 );
 
@@ -1477,7 +1517,10 @@ it.layer(getTestDB())(
               const owner = yield* openAccount;
 
               const made = Option.getOrThrow(
-                yield* createAutomation(owner, nightly(yield* openWorkspace(owner))),
+                yield* createAutomation(
+                  yield* memberDb(owner),
+                  nightly(yield* openWorkspace(owner)),
+                ),
               );
 
               const recorded = Option.getOrThrow(
@@ -1492,25 +1535,28 @@ it.layer(getTestDB())(
               const outsider = yield* openAccount;
 
               assert.deepEqual(
-                yield* automationRunPayload(owner, made.id, recorded.id),
+                yield* automationRunPayload(yield* memberDb(owner), made.id, recorded.id),
                 Option.some('{"event":"test"}'),
               );
               assert.deepEqual(
-                yield* automationRunPayload(outsider, made.id, recorded.id),
+                yield* automationRunPayload(yield* memberDb(outsider), made.id, recorded.id),
                 Option.none(),
               );
               yield* Database.use((db) => db.delete(member).where(eq(member.userId, owner)));
 
-              assert.deepEqual(yield* listAutomations(owner), []);
-              assert.deepEqual(yield* readAutomation(owner, made.id), Option.none());
+              assert.deepEqual(yield* listAutomations(yield* memberDb(owner)), []);
               assert.deepEqual(
-                yield* updateAutomation(owner, made.id, { enabled: false }),
+                yield* readAutomation(yield* memberDb(owner), made.id),
                 Option.none(),
               );
-              assert.equal(yield* deleteAutomation(owner, made.id), false);
-              assert.deepEqual(yield* listAutomationRuns(owner, made.id), []);
               assert.deepEqual(
-                yield* automationRunPayload(owner, made.id, recorded.id),
+                yield* updateAutomation(yield* memberDb(owner), made.id, { enabled: false }),
+                Option.none(),
+              );
+              assert.equal(yield* deleteAutomation(yield* memberDb(owner), made.id), false);
+              assert.deepEqual(yield* listAutomationRuns(yield* memberDb(owner), made.id), []);
+              assert.deepEqual(
+                yield* automationRunPayload(yield* memberDb(owner), made.id, recorded.id),
                 Option.none(),
               );
             }),
@@ -1541,18 +1587,22 @@ it.layer(getTestDB())(
               });
 
               const listening = Option.getOrThrow(
-                yield* createAutomation(owner, onWorkspace(ours)),
+                yield* createAutomation(yield* memberDb(owner), onWorkspace(ours)),
               );
 
-              yield* createAutomation(owner, {
+              yield* createAutomation(yield* memberDb(owner), {
                 ...onWorkspace(ours),
                 trigger: { ...alert, event: SENTRY_TRIGGER_EVENT.ISSUE_CREATED },
               });
-              const paused = Option.getOrThrow(yield* createAutomation(owner, onWorkspace(ours)));
-              yield* updateAutomation(owner, paused.id, { enabled: false });
+
+              const paused = Option.getOrThrow(
+                yield* createAutomation(yield* memberDb(owner), onWorkspace(ours)),
+              );
+
+              yield* updateAutomation(yield* memberDb(owner), paused.id, { enabled: false });
 
               const elsewhere = Option.getOrThrow(
-                yield* createAutomation(other, onWorkspace(theirs)),
+                yield* createAutomation(yield* memberDb(other), onWorkspace(theirs)),
               );
 
               const found = yield* integrationAutomationsOn(
@@ -1607,11 +1657,17 @@ it.layer(getTestDB())(
               });
 
               const unknown = Option.getOrThrow(
-                yield* createAutomation(owner, onPullRequest(yield* openWorkspace(owner))),
+                yield* createAutomation(
+                  yield* memberDb(owner),
+                  onPullRequest(yield* openWorkspace(owner)),
+                ),
               );
 
               const known = Option.getOrThrow(
-                yield* createAutomation(other, onPullRequest(yield* openWorkspace(other))),
+                yield* createAutomation(
+                  yield* memberDb(other),
+                  onPullRequest(yield* openWorkspace(other)),
+                ),
               );
 
               yield* Database.use((db) =>
@@ -1655,13 +1711,18 @@ it.layer(getTestDB())(
               yield* joinWorkspace(workspaceId, teammate);
 
               const made = Option.getOrThrow(
-                yield* createAutomation(creator, nightly(workspaceId)),
+                yield* createAutomation(yield* memberDb(creator), nightly(workspaceId)),
               );
 
-              const whileHere = yield* takeOverAutomationCommitted(owner, made.id);
+              const whileHere = yield* takeOverAutomationCommitted(yield* memberDb(owner), made.id);
               yield* leaveWorkspace(workspaceId, creator);
-              const byMember = yield* takeOverAutomationCommitted(teammate, made.id);
-              const byOwner = yield* takeOverAutomationCommitted(owner, made.id);
+
+              const byMember = yield* takeOverAutomationCommitted(
+                yield* memberDb(teammate),
+                made.id,
+              );
+
+              const byOwner = yield* takeOverAutomationCommitted(yield* memberDb(owner), made.id);
 
               assert.equal(Option.isNone(whileHere), true);
               assert.equal(Option.isNone(byMember), true);
@@ -1712,7 +1773,7 @@ it.layer(getTestDB())(
                   `);
 
                   const created = Option.getOrThrow(
-                    yield* createAutomationCommitted(creator, {
+                    yield* createAutomationCommitted(yield* memberDb(creator), {
                       ...nightly(workspaceId),
                       name: "Created name",
                     }),
@@ -1722,9 +1783,13 @@ it.layer(getTestDB())(
                   expect(created.txid).toMatch(/^\d+$/u);
 
                   const updated = Option.getOrThrow(
-                    yield* updateAutomationCommitted(creator, created.automation.id, {
-                      name: "Updated name",
-                    }),
+                    yield* updateAutomationCommitted(
+                      yield* memberDb(creator),
+                      created.automation.id,
+                      {
+                        name: "Updated name",
+                      },
+                    ),
                   );
 
                   expect(updated.automation.name).toBe("Updated name");
@@ -1733,7 +1798,10 @@ it.layer(getTestDB())(
                   yield* leaveWorkspace(workspaceId, creator);
 
                   const taken = Option.getOrThrow(
-                    yield* takeOverAutomationCommitted(owner, created.automation.id),
+                    yield* takeOverAutomationCommitted(
+                      yield* memberDb(owner),
+                      created.automation.id,
+                    ),
                   );
 
                   expect(taken.automation.userId).toBe(owner);

@@ -20,6 +20,7 @@ import {
   MANAGER_CHAT_THREAD_REPLIERS,
   type ManagerChatAttachment,
   type ManagerChatAuthor,
+  type SlackUnsent,
 } from "@repo/features/manager-chat-live";
 import { MESSAGE_CHANNEL } from "@repo/wire";
 import { type SQL, type SQLWrapper, sql } from "drizzle-orm";
@@ -213,6 +214,7 @@ export const SLACK_THREAD_COLUMNS = {
   slackWritten: SLACK_WRITTEN,
   slackMessageUrl: SLACK_MESSAGE_URL,
   slackAuthorPicture: SLACK_AUTHOR_PICTURE,
+  slackUnsent: sql<SlackUnsent | null>`${inboxMessage.slackUnsent}`,
 };
 
 export function managerChatMessageColumns(userId: string) {

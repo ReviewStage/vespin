@@ -306,7 +306,7 @@ function PageAskTrayLoaded({
         onOpenChange={setOpen}
         context={context}
       >
-        <InboxItemBox listed={listed} readerId={readerId} agentName={asker} inCard />
+        <InboxItemBox listed={listed} readerId={readerId} inCard />
       </DockedTray>
     </LinkWorkspace>
   );

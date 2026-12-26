@@ -912,7 +912,7 @@ function seedCredential(
     });
 
     const marked = yield* setProviderKeyForAgents(
-      owner.userId,
+      yield* memberDb(owner.userId),
       workspaceId,
       owner.provider,
       owner.kind,

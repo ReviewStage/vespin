@@ -40,10 +40,7 @@ export function threadAskOf(item: {
       };
 }
 
-export function samePictures(
-  one: readonly AgentAttachment[],
-  other: readonly AgentAttachment[],
-): boolean {
+function samePictures(one: readonly AgentAttachment[], other: readonly AgentAttachment[]): boolean {
   return (
     one.length === other.length &&
     one.every((each, at) => each.name === other[at]?.name && each.data === other[at]?.data)

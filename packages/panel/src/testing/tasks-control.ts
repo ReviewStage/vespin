@@ -292,6 +292,7 @@ export function agentsControl(overrides: Partial<AgentsControl> = {}): AgentsCon
     onPermissionMode: () => Promise.resolve({ failure: AGENT_CALL_FAILURE.UNANSWERED }),
     onFace: () => Promise.resolve({ failure: AGENT_CALL_FAILURE.UNANSWERED }),
     onInstructions: () => Promise.resolve({ failure: AGENT_CALL_FAILURE.UNANSWERED }),
+    onCredentialSource: () => Promise.resolve({ failure: AGENT_CALL_FAILURE.UNANSWERED }),
     onAnswerApproval: () => Promise.resolve({ failure: AGENT_CALL_FAILURE.UNANSWERED }),
     onOpenIntegrations: ignore,
     onOpenApiKeys: ignore,

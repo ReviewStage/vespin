@@ -839,12 +839,12 @@ export function integrationsProcedures(seams: IntegrationsProcedureSeams) {
 
   return {
     statuses: integrations.statuses.effect(function* ({ context, input }) {
-      const owner = yield* askedIntegrationOwner(context.userId, input?.workspaceId);
+      const owner = yield* askedIntegrationOwner(context.db, input?.workspaceId);
 
       return yield* statusesAnswer(seams, unnamed, owner, hostedCarriesBearer(context.request));
     }),
     settle: integrations.settle.effect(function* ({ context, input }) {
-      const owner = yield* askedIntegrationOwner(context.userId, input?.workspaceId);
+      const owner = yield* askedIntegrationOwner(context.db, input?.workspaceId);
 
       return yield* statusesAnswer(seams, unnamed, owner, true);
     }),
@@ -853,7 +853,7 @@ export function integrationsProcedures(seams: IntegrationsProcedureSeams) {
     }),
     connect: integrations.connect.effect(function* ({ context, input }) {
       const asked = yield* requestedAccount(input);
-      const owner = yield* askedIntegrationOwner(context.userId, input.query?.workspaceId);
+      const owner = yield* askedIntegrationOwner(context.db, input.query?.workspaceId);
       const adding = input.query?.add === INTEGRATION_ADD_ACCOUNT;
 
       return yield* beginConnect(seams, owner, asked, adding, context.request.url);
@@ -864,13 +864,13 @@ export function integrationsProcedures(seams: IntegrationsProcedureSeams) {
         query: { connection: input.connection },
       });
 
-      const owner = yield* askedIntegrationOwner(context.userId, input.workspaceId);
+      const owner = yield* askedIntegrationOwner(context.db, input.workspaceId);
 
       return yield* toolsAnswer(seams, cache, owner, asked);
     }),
     cancel: integrations.cancel.effect(function* ({ context, input }) {
       const { provider, connectionName } = yield* requestedAccount(input);
-      const owner = yield* askedIntegrationOwner(context.userId, input.query?.workspaceId);
+      const owner = yield* askedIntegrationOwner(context.db, input.query?.workspaceId);
 
       const connector = (yield* hostedStoreOrUnavailable(accountIntegrationConnect(owner.userId)))[
         provider
@@ -897,13 +897,13 @@ export function integrationsProcedures(seams: IntegrationsProcedureSeams) {
     }),
     disconnect: integrations.disconnect.effect(function* ({ context, input }) {
       const asked = yield* requestedAccount(input);
-      const owner = yield* askedIntegrationOwner(context.userId, input.query?.workspaceId);
+      const owner = yield* askedIntegrationOwner(context.db, input.query?.workspaceId);
 
       return yield* disconnectAccount(seams, owner, asked);
     }),
     rename: integrations.rename.effect(function* ({ context, input }) {
       const asked = yield* requestedAccount(input);
-      const owner = yield* askedIntegrationOwner(context.userId, input.query?.workspaceId);
+      const owner = yield* askedIntegrationOwner(context.db, input.query?.workspaceId);
 
       return yield* renameAccount(seams, owner, asked, input.body.label);
     }),

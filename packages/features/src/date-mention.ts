@@ -15,8 +15,6 @@ const FRACTION_DIGITS = [1, 2, 3] as const;
 
 const MAX_OFFSET_HOURS = 14;
 
-const MAX_ZONE_CHARS = 64;
-
 const NAMED_DAYS = [
   { word: "today", shift: 0, least: 3 },
   { word: "tomorrow", shift: 1, least: 4 },
@@ -685,11 +683,3 @@ export function readerZone(): string {
   // SAFETY: an `Intl.DateTimeFormat` that says its default zone is FormatJS's polyfill, whose `getDefaultTimeZone` is the zone a new formatter resolves to.
   return (formats as DefaultZoneFormats).getDefaultTimeZone();
 }
-
-export const timeZoneSchema = Schema.String.check(
-  Schema.isMaxLength(MAX_ZONE_CHARS),
-  Schema.makeFilter(
-    (zone) => Option.isSome(DateTime.zoneMakeNamed(zone)),
-    wireRefusal(SCHEMA_REFUSAL.MALFORMED),
-  ),
-);

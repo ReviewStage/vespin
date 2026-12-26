@@ -69,6 +69,16 @@ const UNWATCHED: readonly Unwatched[] = [
     because: "the read serves only an agent on no task, so its task's reach is never asked",
   },
   {
+    tables: ["agent_repository"],
+    because:
+      "its first repository is written with the agent row, and another just before its pull request",
+  },
+  {
+    tables: ["agent"],
+    reads: ["taskComments"],
+    because: "a Manager made private or public writes manager_everyone, which wakes its tasks",
+  },
+  {
     tables: ["agent"],
     reads: ["taskPages", "taskRecord"],
     because: "an agent decides a page's reach only where the page is on no task",

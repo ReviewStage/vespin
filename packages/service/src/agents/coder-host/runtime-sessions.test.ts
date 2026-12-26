@@ -472,7 +472,9 @@ it.layer(Layer.merge(getTestDB(), REACHED))(
           );
 
           const warmed = (hold?: AgentChatHold) =>
-            warmedAgent(owner, agent.id, hold).pipe(Effect.provide(Layer.merge(native, unreached)));
+            Effect.flatMap(memberDb(owner), (db) => warmedAgent(db, agent.id, hold)).pipe(
+              Effect.provide(Layer.merge(native, unreached)),
+            );
 
           yield* warmed({ chat: AGENT_CHAT.SHOWN, holder: "panel" });
           const onBeat = claudeCode.calls.length;
@@ -632,7 +634,7 @@ it.layer(Layer.merge(getTestDB(), REACHED))(
             new Date(0),
           );
 
-          yield* agentChoiceWritten(owner, onClaudeCode, {
+          yield* agentChoiceWritten(yield* memberDb(owner), onClaudeCode, {
             model: "openai/gpt-5.5",
             effort: "high",
           }).pipe(Effect.provide(Layer.merge(native, kept.layer)));

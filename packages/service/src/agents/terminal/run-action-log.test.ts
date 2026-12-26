@@ -67,6 +67,7 @@ it("a stopped run action ends its dev server's children, not only its wrapper", 
     actionId: ACTION,
     label: "Dev server",
     command: DEV_SERVER,
+    cwd: root,
     environment: {},
   });
 

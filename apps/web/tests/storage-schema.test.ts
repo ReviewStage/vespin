@@ -21,7 +21,6 @@ const database = await openHostedStoreTestDatabase();
 afterAll(() => database.close());
 
 const DECLARED_TABLES = [
-  "_cleanup_github_repository_dedupe",
   "account",
   "account_allowed_command",
   "account_chatgpt_device_login",
@@ -68,8 +67,6 @@ const DECLARED_TABLES = [
   "claude_session_blob",
   "claude_session_entries",
   "comment_thread_read",
-  "composer_draft",
-  "composer_draft_clear",
   "conversation_usage",
   "conversation_usage_models",
   "conversations",
@@ -119,6 +116,7 @@ const DECLARED_TABLES = [
   "machine_command_listener",
   "manager_chat_pin",
   "manager_chat_reaction",
+  "manager_everyone",
   "manager_member",
   "memory",
   "memory_recall",

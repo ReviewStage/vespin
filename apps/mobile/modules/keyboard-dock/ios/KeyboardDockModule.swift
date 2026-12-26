@@ -11,6 +11,10 @@ public final class KeyboardDockModule: Module {
       Prop("bottomEdge") { (view: KeyboardDockView, value: Bool?) in
         view.bottomEdge = value ?? true
       }
+
+      Prop("dismissPadding") { (view: KeyboardDockView, value: Double?) in
+        view.keyboardLayoutGuide.keyboardDismissPadding = CGFloat(value ?? 0)
+      }
     }
 
     View(KeyboardDockScrollView.self) {

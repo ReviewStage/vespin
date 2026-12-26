@@ -59,6 +59,13 @@ export {
 } from "./agent-machine.js";
 
 export {
+  AGENT_CREDENTIAL_SOURCE,
+  AGENT_PAYER,
+  type AgentCredentialSource,
+  agentCredentialSourceSchema,
+} from "./agent-payer.js";
+
+export {
   type AgentSandbox,
   agentSandboxSchema,
   SANDBOX_STATE,
@@ -119,13 +126,29 @@ export {
   billingRequiredDataSchema,
 } from "./billing-refusal.js";
 
-export { DEVICE_KIND, DEVICE_PLATFORM, type DevicePlatform } from "./device.js";
+export {
+  DEVICE_KIND,
+  DEVICE_PLATFORM,
+  DEVICE_SETUP,
+  DEVICE_SETUP_FAILURE_MAX_CHARS,
+  type DevicePlatform,
+} from "./device.js";
 
 export {
   LOCAL_AGENT_REFUSAL,
   type LocalAgentRefusal,
   localAgentRefusalSchema,
 } from "./local-agent-refusal.js";
+
+export {
+  MACHINE_COMMAND_MODE,
+  MACHINE_COMMAND_MODE_LIST,
+  MACHINE_USAGE_BOUNDS,
+  type MachineCommandMode,
+  type MachineUsage,
+  machineCommandModeSchema,
+  machineUsageSchema,
+} from "./machine-standing.js";
 
 export {
   MANAGER_FACE_CHARACTER,
@@ -138,13 +161,21 @@ export {
 export {
   CONTEXT_WINDOW,
   type ContextWindow,
-  choiceTextSchema,
   contextWindowSchema,
   type ModelChoice,
   modelChoiceSchema,
 } from "./model-choice.js";
 
-export { MODEL_PROVIDER, type ModelProvider, modelProviderSchema } from "./model-provider.js";
+export {
+  MODEL_API_PROVIDERS,
+  MODEL_PROVIDER,
+  type ModelApiProvider,
+  type ModelProvider,
+  modelApiProviderSchema,
+  modelProviderSchema,
+} from "./model-provider.js";
+
+export { AGENTS_PATH } from "./paths.js";
 
 export {
   CHECK_SUMMARY,

@@ -68,6 +68,26 @@ function rangesMarkdown(text: string, ranges: readonly MatchRange[]): string | u
   return marked + escaped(text.slice(from));
 }
 
+export interface MarkedPart {
+  readonly text: string;
+  readonly marked: boolean;
+}
+
+export function markedParts(words: string, marks: readonly MatchRange[]): readonly MarkedPart[] {
+  const parts: MarkedPart[] = [];
+  let from = 0;
+
+  for (const { start, end } of keptRanges(words, marks)) {
+    parts.push({ text: words.slice(from, start), marked: false });
+    parts.push({ text: words.slice(start, end), marked: true });
+    from = end;
+  }
+
+  parts.push({ text: words.slice(from), marked: false });
+
+  return parts.filter(({ text }) => text !== "");
+}
+
 export function searchedTitleMarkdown(
   title: string,
   searched: readonly string[],
