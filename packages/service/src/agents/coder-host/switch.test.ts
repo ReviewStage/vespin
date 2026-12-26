@@ -67,12 +67,11 @@ import {
 import { runnerSandboxApi } from "../../testing/runner-sandbox-fake.js";
 import { agentChoiceWritten } from "../agent-change.js";
 import { agentMachinesLayer } from "../machine/agent-machines.js";
-import type { TypedTurn } from "../sessions/agent-sessions.js";
 import { AgentImage } from "./agent-image.js";
-import { claudeCodeSessions } from "./claude-code-sessions.js";
-import { codexSessions } from "./codex-sessions.js";
-import { geminiSessions } from "./gemini-sessions.js";
-import type { RunnerSessionsOptions } from "./runner-sessions.js";
+import { claudeCodeAdapter } from "./claude-code-sessions.js";
+import { codexAdapter } from "./codex-sessions.js";
+import { geminiAdapter } from "./gemini-sessions.js";
+import { type RunnerSessionsOptions, runnerSessions } from "./runner-sessions.js";
 import { NativeAgentSessions, routedSessions } from "./runtime-sessions.js";
 import { STEER_OUTCOME, steerAgentWritten } from "./steer.js";
 import { switchedAgent } from "./switch.js";
@@ -227,9 +226,13 @@ const harnessesOf = (userId: string) =>
       }),
     );
 
-    const claude = yield* claudeCodeSessions(options).pipe(Effect.provide(built));
-    const codex = yield* codexSessions(options).pipe(Effect.provide(built));
-    const gemini = yield* geminiSessions(options).pipe(Effect.provide(built));
+    const claude = yield* runnerSessions(claudeCodeAdapter(options), options).pipe(
+      Effect.provide(built),
+    );
+    const codex = yield* runnerSessions(codexAdapter(options), options).pipe(Effect.provide(built));
+    const gemini = yield* runnerSessions(geminiAdapter(options), options).pipe(
+      Effect.provide(built),
+    );
 
     const sessions = Layer.succeed(NativeAgentSessions, {
       sessions: (runtime, account) =>
@@ -577,7 +580,7 @@ it.layer(SUITE)("an agent switched to another provider's harness", (it) => {
       }).pipe(Effect.provide(Layer.merge(harnesses.reached, kept.layer)));
 
       if (row.followUp) {
-        const written = yield* Effect.flatMap(routedSessions<TypedTurn>(userId), (sessions) =>
+        const written = yield* Effect.flatMap(routedSessions(userId), (sessions) =>
           steerAgentWritten(sessions, storeWriter({ tools: CODER_TOOL_SET }), userId, agent, next),
         ).pipe(Effect.provide(harnesses.reached));
 
@@ -727,7 +730,6 @@ it.layer(SUITE)("an agent switched to another provider's harness", (it) => {
 
             const opened = yield* sessions.open({
               conversationId: agent.conversationId,
-              turn: "typed",
               message: words,
               lineId: sentLineId(clientKey),
             });

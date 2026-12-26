@@ -75,7 +75,6 @@ import {
   Effect,
   Exit,
   Fiber,
-  Layer,
   Option,
   Predicate,
   Redacted,
@@ -178,7 +177,6 @@ import { seedGoneForgotten, seedStanding, workspaceFolderOf } from "../workspace
 import { seedBuilderLiveSince } from "../workspace-drive-build.js";
 import { DRIVE_BUILD_LIMIT } from "../workspace-drive-build-vocabulary.js";
 import {
-  AgentMachine,
   type AgentMachineService,
   ATTACHMENT_FILE_MODE,
   type FoundPlace,
@@ -2363,18 +2361,4 @@ export function sandboxMachine(
     launchRunner: (place, launch) =>
       on(launch.agentId, (machine) => machine.launchRunner(place, launch)),
   };
-}
-
-export function sandboxMachineLayer(
-  options: SandboxMachineOptions,
-): Layer.Layer<AgentMachine, never, SandboxRegistry | DatabaseServices> {
-  return Layer.effect(
-    AgentMachine,
-    Effect.gen(function* () {
-      return sandboxMachine(
-        options.run,
-        yield* Effect.context<DatabaseServices | SandboxRegistry>(),
-      );
-    }),
-  );
 }

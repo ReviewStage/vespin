@@ -47,7 +47,6 @@ import { agentTakingMessage, steerAgent } from "../agents/coder-host/steer.js";
 import { titleInboxThread } from "../agents/coder-host/title.js";
 import { CODER_TOOL_SET } from "../agents/coder-host/tool-set.js";
 import { keepQuotesOfSend } from "../agents/message-quotes.js";
-import type { TypedTurn } from "../agents/sessions/agent-sessions.js";
 import { memberSenderOf } from "../auth/caller-connection.js";
 import type { HostedEnvironment } from "../environment.js";
 import { recordServerEvent, recordServerEventIn, SERVER_EVENT } from "../events/server-events.js";
@@ -385,7 +384,7 @@ export const closeAsMember = /* @__PURE__ */ Effect.fnUntraced(function* (
     const agent = yield* agentHearing(db.userId, taken.agentId);
 
     if (Option.isNone(agent)) return yield* Effect.fail(HOSTED_REFUSAL.AGENT_RETIRED);
-    const agentSessions = yield* routedSessions<TypedTurn>(db.userId);
+    const agentSessions = yield* routedSessions(db.userId);
 
     const asChat =
       noted || kept
@@ -615,7 +614,7 @@ export const messageAsMember = /* @__PURE__ */ Effect.fnUntraced(function* (
     const agent = yield* agentHearing(db.userId, item.agentId);
 
     if (Option.isNone(agent)) return yield* Effect.fail(HOSTED_REFUSAL.AGENT_RETIRED);
-    const agentSessions = yield* routedSessions<TypedTurn>(db.userId);
+    const agentSessions = yield* routedSessions(db.userId);
     const note = yield* chatThreadNote(agent.value, item.key);
     const chat = yield* replyChatOf(db.userId, agent.value, item, { text, clientKey });
     yield* steerAgent(agentSessions, writer, db.userId, agent.value, {
@@ -700,7 +699,7 @@ export const startAsMember = /* @__PURE__ */ Effect.fnUntraced(function* (
     );
 
     if (Option.isNone(hearing)) return yield* Effect.fail(HOSTED_REFUSAL.NOT_FOUND);
-    const agentSessions = yield* routedSessions<TypedTurn>(db.userId);
+    const agentSessions = yield* routedSessions(db.userId);
     yield* steerAgent(agentSessions, writer, db.userId, hearing.value, {
       text: inboxThreadMessage(item, text),
       attachments,

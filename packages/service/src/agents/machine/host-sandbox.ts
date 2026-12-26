@@ -54,7 +54,6 @@ import {
   COMMAND_GONE,
   type CommandExit,
   type ListedSandbox,
-  type NetworkPolicy,
   type OpenedSandbox,
   PUT_AWAY,
   redactedTail,
@@ -241,12 +240,10 @@ export interface HostSandboxNeeds {
   readonly image: Effect.Effect<string, unknown>;
 }
 
-type HostDriveOrigin = { readonly base: string } | { readonly ownedBy: string };
-
-type HostSandboxDrive =
-  | { readonly own: true; readonly at: string }
-  | { readonly fork: HostDriveOrigin; readonly at: string }
-  | { readonly fill: string; readonly at: string };
+interface HostSandboxDrive {
+  readonly fork: { readonly base: string };
+  readonly at: string;
+}
 
 interface HostSandboxCreate extends SandboxCreate {
   readonly drive?: HostSandboxDrive;
@@ -255,12 +252,6 @@ interface HostSandboxCreate extends SandboxCreate {
 export interface HostSandboxService extends SandboxService {
   readonly pinnedImage: Effect.Effect<Option.Option<string>>;
   readonly create: (ask: HostSandboxCreate) => Effect.Effect<OpenedSandbox, SandboxError>;
-  readonly ownDriveStands: (name: string) => Effect.Effect<boolean, SandboxError>;
-  readonly deleteDrive: (name: string) => Effect.Effect<void, SandboxError>;
-  readonly updateNetworkPolicy: (
-    target: SandboxTarget,
-    policy: NetworkPolicy,
-  ) => Effect.Effect<void, SandboxError>;
   readonly seedBuilderOpened: (ask: SeedBuilderAsk) => Effect.Effect<OpenedSandbox, SandboxError>;
   readonly seedPublished: (
     name: string,
@@ -293,12 +284,6 @@ function answered<K extends SandboxRequestKind>(
   kind: K,
 ): answer is AnswerOf<K> {
   return answer.kind === kind;
-}
-
-function seedOf(drive: HostSandboxCreate["drive"]): SandboxSeed | undefined {
-  if (drive === undefined || !("fork" in drive) || !("base" in drive.fork)) return undefined;
-
-  return { base: drive.fork.base, mountPath: drive.at };
 }
 
 function pinnedDigestOf(file: string): Option.Option<string> {
@@ -431,10 +416,6 @@ function envAs(user: string, env: Readonly<Record<string, string>> | undefined) 
   const home = user === HOST_SANDBOX.ROOT ? "/root" : `/home/${user}`;
 
   return { HOME: home, ...env };
-}
-
-function shellLine(command: string, args: readonly string[]): readonly [string, ...string[]] {
-  return [command, ...args];
 }
 
 function notYet(call: SandboxCall) {
@@ -836,11 +817,10 @@ export function hostSandboxOf(needs: HostSandboxNeeds): HostSandboxService {
         return yield* Effect.fail(unsupported(call, SANDBOX_CAPABILITY.SNAPSHOT));
       }
 
-      const seed = seedOf(ask.drive);
-
-      if (ask.drive !== undefined && !("own" in ask.drive) && seed === undefined) {
-        return yield* Effect.fail(unsupported(call, SANDBOX_CAPABILITY.DRIVE_FORK));
-      }
+      const seed: SandboxSeed | undefined =
+        ask.drive === undefined
+          ? undefined
+          : { base: ask.drive.fork.base, mountPath: ask.drive.at };
 
       const agentId = ask.tags[AGENT_TAG];
 
@@ -1039,22 +1019,20 @@ export function hostSandboxOf(needs: HostSandboxNeeds): HostSandboxService {
       readonly cwd?: string;
       readonly env?: Readonly<Record<string, string>>;
     },
-    call: SandboxCall = SANDBOX_CALL.RUN,
-    user: string = DEFAULT_USER.name,
   ) =>
     Effect.gen(function* () {
-      const row = yield* targetRow(call, target);
+      const row = yield* targetRow(SANDBOX_CALL.RUN, target);
       const limit = HOST_SANDBOX.RUN_LIMIT;
 
       const read = yield* asked(
-        call,
+        SANDBOX_CALL.RUN,
         row,
         {
           kind: SANDBOX_REQUEST_KIND.RUN,
           args: {
-            command: [...shellLine(ask.command, ask.args)],
-            user,
-            env: envAs(user, ask.env),
+            command: [ask.command, ...ask.args],
+            user: DEFAULT_USER.name,
+            env: envAs(DEFAULT_USER.name, ask.env),
             ...(ask.cwd === undefined ? undefined : { cwd: ask.cwd }),
             timeoutMs: Duration.toMillis(limit),
           },
@@ -1065,35 +1043,30 @@ export function hostSandboxOf(needs: HostSandboxNeeds): HostSandboxService {
       return { exitCode: read.exitCode, stdout: read.stdout, stderr: read.stderr };
     });
 
-  const written = (
-    target: SandboxTarget,
-    files: readonly SandboxFile[],
-    call: SandboxCall = SANDBOX_CALL.FS_WRITE,
-    owner: string = HOST_SANDBOX.ROOT,
-  ) =>
+  const written = (target: SandboxTarget, files: readonly SandboxFile[]) =>
     Effect.gen(function* () {
-      const row = yield* targetRow(call, target);
+      const row = yield* targetRow(SANDBOX_CALL.FS_WRITE, target);
       const sent: SentFile[] = [];
 
       for (const file of files) {
         if (file.contents.byteLength > SANDBOX_REQUEST_BOUNDS.MAX_FILES_DECODED_BYTES) {
-          return yield* Effect.fail(unavailable(call, SAID.TOO_BIG));
+          return yield* Effect.fail(unavailable(SANDBOX_CALL.FS_WRITE, SAID.TOO_BIG));
         }
 
         const contents = sentContents(file.contents);
 
         if (contents.contents.byteLength > SANDBOX_REQUEST_BOUNDS.MAX_FILES_BYTES) {
-          return yield* Effect.fail(unavailable(call, SAID.TOO_BIG));
+          return yield* Effect.fail(unavailable(SANDBOX_CALL.FS_WRITE, SAID.TOO_BIG));
         }
 
         sent.push({
-          file: { path: file.path, ...contents, mode: file.mode, owner },
+          file: { path: file.path, ...contents, mode: file.mode, owner: HOST_SANDBOX.ROOT },
           decodedBytes: file.contents.byteLength,
         });
       }
 
       for (const batch of writeBatchesOf(sent)) {
-        yield* asked(call, row, {
+        yield* asked(SANDBOX_CALL.FS_WRITE, row, {
           kind: SANDBOX_REQUEST_KIND.WRITE_FILES,
           args: { files: batch },
         });
@@ -1161,12 +1134,10 @@ export function hostSandboxOf(needs: HostSandboxNeeds): HostSandboxService {
     },
     putAway: Effect.succeed(PUT_AWAY.PAUSE),
     get: (name) => listed(name),
-    ownDriveStands: (name) => Effect.map(found(SANDBOX_CALL.GET, name), Option.isSome),
     create: (ask) => Effect.map(created(SANDBOX_CALL.CREATE, ask), openedOf),
     getOrCreate: (ask) => openedOrCreated(ask),
     resume: (name) => resumed(name),
     delete: (name) => deleted(SANDBOX_CALL.DELETE, name),
-    deleteDrive: (name) => deleted(SANDBOX_CALL.DELETE, name),
     volumeStands: () => Effect.fail(unsupported(SANDBOX_CALL.VOLUME, SANDBOX_CAPABILITY.VOLUMES)),
     deleteVolume: () => Effect.fail(unsupported(SANDBOX_CALL.VOLUME, SANDBOX_CAPABILITY.VOLUMES)),
     volumeNames: Effect.fail(unsupported(SANDBOX_CALL.VOLUME, SANDBOX_CAPABILITY.VOLUMES)),
@@ -1187,7 +1158,7 @@ export function hostSandboxOf(needs: HostSandboxNeeds): HostSandboxService {
           kind: SANDBOX_REQUEST_KIND.START_COMMAND,
           args: {
             commandId,
-            command: [...shellLine(ask.command, ask.args)],
+            command: [ask.command, ...ask.args],
             user,
             env: envAs(user, ask.env),
             ...(ask.cwd === undefined ? undefined : { cwd: ask.cwd }),
@@ -1233,10 +1204,6 @@ export function hostSandboxOf(needs: HostSandboxNeeds): HostSandboxService {
         (read) =>
           read.exitCode === 0 ? new Uint8Array(Buffer.from(read.stdout, "base64")) : undefined,
       ),
-    updateNetworkPolicy: (_target, policy) =>
-      Object.keys(policy.hosts).length === 0
-        ? Effect.void
-        : Effect.fail(unsupported(SANDBOX_CALL.NETWORK_POLICY, SANDBOX_CAPABILITY.EGRESS_SWAP)),
     snapshot: () => Effect.fail(unsupported(SANDBOX_CALL.SNAPSHOT, SANDBOX_CAPABILITY.SNAPSHOT)),
     snapshotSource: () =>
       Effect.fail(unsupported(SANDBOX_CALL.SNAPSHOT, SANDBOX_CAPABILITY.SNAPSHOT)),

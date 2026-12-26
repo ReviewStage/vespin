@@ -138,7 +138,6 @@ export const openedLine = <R = never>(
     const { content } = sent.line;
 
     const turn = {
-      kind: sent.turn,
       turnId: Option.getOrUndefined(awaited),
       spoken: sent.spoken,
       words: textOf(content),

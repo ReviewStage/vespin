@@ -155,7 +155,6 @@ import {
   type AgentSessions,
   RUNTIME_REFUSAL,
   SESSION_SEND_OUTCOME,
-  type TypedTurn,
 } from "../sessions/agent-sessions.js";
 import { handedFilesOf } from "../uploaded-files.js";
 import { connectedRepositories } from "../workspace-drive.js";
@@ -1084,7 +1083,7 @@ const extrasReached = Effect.fnUntraced(function* (
 
 export const startAgent = /* @__PURE__ */ Effect.fn("web/startAgent")(function* (
   agentSessions: Effect.Effect<
-    AgentSessions<TypedTurn>,
+    AgentSessions,
     HostedRefusal,
     HttpClient.HttpClient | DatabaseServices
   >,
@@ -1452,7 +1451,7 @@ export const requestedChoice = /* @__PURE__ */ Effect.fnUntraced(function* (
 
 export const startRequestedAgent = /* @__PURE__ */ Effect.fnUntraced(function* (
   agentSessions: Effect.Effect<
-    AgentSessions<TypedTurn>,
+    AgentSessions,
     HostedRefusal,
     HttpClient.HttpClient | DatabaseServices
   >,

@@ -18,7 +18,6 @@ import {
 import { PROPOSAL_SETUP_KEY } from "@repo/features/setup-proposal-wire";
 import { Array as Arr, Clock, Effect, Option } from "effect";
 import { routedSessions } from "../agents/coder-host/runtime-sessions.js";
-import type { TypedTurn } from "../agents/sessions/agent-sessions.js";
 import { SERVER_AUTOMATION_SOURCE } from "../events/server-events.js";
 import { HOSTED_HTTP_STATUS } from "../http/http.js";
 import {
@@ -142,7 +141,7 @@ export function automationsProcedures(seams: AutomationsProcedureSeams) {
         db,
         automation.value,
         key,
-        () => routedSessions<TypedTurn>(userId),
+        () => routedSessions(userId),
         memberAskedRun(userId),
         { payload: input.body.payload, replayRunId: input.body.replayRunId },
       );

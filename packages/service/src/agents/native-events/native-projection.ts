@@ -18,16 +18,17 @@ import {
   finishedSentencesOf,
   RUN_EVENT,
   RUN_STATUS,
+  RUN_TURN_ORIGIN,
   type RunEvent,
   type RunEventBody,
   type RunStatus,
   type RunUsage,
   sessionKey,
   TURN_FAILURE,
+  TURN_TRIGGER,
   type TurnFailure,
 } from "../../core.js";
 import { CODER_REFUSAL } from "../coder-host/bounds.js";
-import { SESSION_TURN, SESSION_TURN_KIND } from "../sessions/agent-sessions.js";
 import {
   limitResetAt,
   NATIVE_ENDING,
@@ -416,14 +417,13 @@ class Fold {
       nativeTurnId(this.#context.conversationId, this.#context.sequence);
 
     this.writes.push({ kind: NATIVE_WRITE.ENQUEUE, turnId: id });
-    const { origin, trigger } = SESSION_TURN_KIND[SESSION_TURN.TYPED];
 
     const opened = this.#tell(
       { id, told: 0, steps: 0, calls: {}, running: {}, openedAt: this.#context.now },
       {
         kind: RUN_EVENT.TURN_STARTED,
-        origin,
-        trigger,
+        origin: RUN_TURN_ORIGIN.TYPED,
+        trigger: TURN_TRIGGER.ASK,
         at: this.#context.now,
         attempt: this.#context.attempt,
       },

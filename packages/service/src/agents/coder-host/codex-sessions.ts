@@ -31,7 +31,7 @@ import {
   type RunnerCredential,
 } from "../machine/agent-machine.js";
 import { runsInSandbox, type SandboxedAgent } from "../machine/in-sandbox.js";
-import { PLAN_REFUSAL, type PlanRefusal, type SessionTurn } from "../sessions/agent-sessions.js";
+import { PLAN_REFUSAL, type PlanRefusal } from "../sessions/agent-sessions.js";
 import {
   deploymentKeyRing,
   hostMeets,
@@ -44,14 +44,7 @@ import { usableApiKey } from "./api-key-launch.js";
 import type { LaunchAdapter } from "./harness-adapter.js";
 import { HARNESS_COMMANDS } from "./harness-commands.js";
 import { launchModeOn } from "./permission-mode.js";
-import {
-  type HarnessLaunch,
-  type LaunchConfig,
-  type RunnerServices,
-  type RunnerSessionsOptions,
-  runnerSessions,
-} from "./runner-sessions.js";
-import type { NativeSessions } from "./runtime-sessions.js";
+import type { HarnessLaunch, LaunchConfig, RunnerSessionsOptions } from "./runner-sessions.js";
 
 const CODEX_HOME_ENV = "CODEX_HOME";
 
@@ -300,8 +293,3 @@ export function codexAdapter(options: RunnerSessionsOptions): LaunchAdapter {
     ...HARNESS_COMMANDS[RUNNER_HARNESS.CODEX],
   };
 }
-
-export const codexSessions = <Turn extends SessionTurn = SessionTurn>(
-  options: RunnerSessionsOptions,
-): Effect.Effect<NativeSessions<Turn>, never, RunnerServices> =>
-  runnerSessions<Turn>(codexAdapter(options), options);

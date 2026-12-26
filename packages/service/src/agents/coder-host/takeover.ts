@@ -62,7 +62,7 @@ import { runsInSandbox, runsOnHostVm } from "../machine/in-sandbox.js";
 import { MENTIONED_BOUNDS } from "../mentioned-context.js";
 import { agentCwdOf, ownFolderOf } from "../repository-folder.js";
 import { deploymentSandboxDeletes } from "../session-sandboxes.js";
-import type { AgentSessions, TypedTurn } from "../sessions/agent-sessions.js";
+import type { AgentSessions } from "../sessions/agent-sessions.js";
 import type { AccountKeyRows } from "./agent-runtime-choice.js";
 import { contextWindowOf } from "./context.js";
 import type { NativeRuntime } from "./native-runtime.js";
@@ -779,7 +779,7 @@ export const landedInheriting = <
 
 const stoppedSource = (
   agentSessions: Effect.Effect<
-    AgentSessions<TypedTurn>,
+    AgentSessions,
     HostedRefusal,
     HttpClient.HttpClient | DatabaseServices
   >,
@@ -820,7 +820,7 @@ const archivedSource = (userId: string, source: Agent, archivedBy: StoredArchive
 
 export const openedTakingOver = <E, R>(
   agentSessions: Effect.Effect<
-    AgentSessions<TypedTurn>,
+    AgentSessions,
     HostedRefusal,
     HttpClient.HttpClient | DatabaseServices
   >,

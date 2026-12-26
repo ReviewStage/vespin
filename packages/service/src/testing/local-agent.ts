@@ -11,8 +11,6 @@ import { AGENT_MACHINE, AGENT_PAYER } from "@repo/features/agent-wire";
 import { DEVICE_CAPABILITY } from "@repo/features/device-agent-wire";
 import { eq } from "drizzle-orm";
 import { Effect, Layer, Option } from "effect";
-import { claudeCodeSessions } from "../agents/coder-host/claude-code-sessions.js";
-import { cursorSessions } from "../agents/coder-host/cursor-sessions.js";
 import { HostedEnvironment } from "../environment.js";
 import { LINK_OUTCOME } from "../github/github-installations.js";
 import { AGENT_KEY_RING } from "./agent-credentials.js";
@@ -22,12 +20,10 @@ import { noHostedEnvironment } from "./hosted-environment.js";
 const LOCAL_HARNESS = {
   [CONVERSATION_RUNTIME.CLAUDE_CODE]: {
     model: "anthropic/claude-opus-5.5",
-    sessions: claudeCodeSessions,
     device: {},
   },
   [CONVERSATION_RUNTIME.CURSOR]: {
     model: "cursor/composer-2.5",
-    sessions: cursorSessions,
     device: { cursorSdk: "/Applications/Vespin.app/Contents/Resources/cursor-sdk/index.js" },
   },
 } as const;

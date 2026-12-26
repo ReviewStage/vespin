@@ -34,17 +34,18 @@ import {
   runnerSandboxApi,
 } from "../../testing/runner-sandbox-fake.js";
 import { agentMachinesLayer } from "../machine/agent-machines.js";
-import { sandboxMachineLayer } from "../machine/sandbox-machine.js";
 import { RUNTIME_REFUSAL, SESSION_SEND_OUTCOME } from "../sessions/agent-sessions.js";
 import { AgentImage } from "./agent-image.js";
-import { cursorSessions } from "./cursor-sessions.js";
+import { cursorAdapter } from "./cursor-sessions.js";
+import { type RunnerSessionsOptions, runnerSessions } from "./runner-sessions.js";
 import { CODER_TOOL_SET } from "./tool-set.js";
 
 const SUITE = Layer.merge(getTestDB(), memorySandbox().layer);
 const KEK = `1:${Buffer.alloc(32, 3).toString("base64")}`;
 const INSTRUCTIONS = "You are a Vespin coding agent.";
 
-const OPTIONS = {
+const optionsFor = (userId: string): RunnerSessionsOptions => ({
+  userId,
   eventsUrl: "https://app.test/api/agents/runner-events",
   linesUrl: "https://app.test/api/agents/runner-lines",
   mcpUrl: "https://app.test/api/agents/mcp",
@@ -56,7 +57,7 @@ const OPTIONS = {
   agyToolLists: () => Effect.succeed({}),
   instructions: () => Effect.succeed(instructionsHolding(INSTRUCTIONS)),
   nextSequence: () => Effect.succeed(0),
-};
+});
 
 const NO_KEYS: HostedEnvironmentValues = {
   ...noHostedEnvironment,
@@ -76,7 +77,7 @@ function services(api: ReturnType<typeof runnerSandboxApi>) {
 
   return Layer.mergeAll(
     http,
-    sandboxMachineLayer({ run: (effect) => Effect.runPromise(effect) }).pipe(Layer.provide(http)),
+    agentMachinesLayer({ run: (effect) => Effect.runPromise(effect) }).pipe(Layer.provide(http)),
     GITHUB_APP_WITH_TOKENS.pipe(Layer.provide(http)),
     Layer.succeed(HostedEnvironment, NO_KEYS),
     Layer.succeed(AgentImage, {
@@ -132,9 +133,10 @@ it.layer(SUITE)("a coding agent's sessions on Cursor", (it) => {
 
         const api = runnerSandboxApi();
 
-        const sessions = yield* cursorSessions({ userId, ...OPTIONS }).pipe(
-          Effect.provide(services(api)),
-        );
+        const sessions = yield* runnerSessions(
+          cursorAdapter(optionsFor(userId)),
+          optionsFor(userId),
+        ).pipe(Effect.provide(services(api)));
 
         const clientKey = randomUUID();
         const writer = yield* storeWriter({ tools: CODER_TOOL_SET });
@@ -146,7 +148,6 @@ it.layer(SUITE)("a coding agent's sessions on Cursor", (it) => {
 
         const sent = {
           conversationId: agent.conversationId,
-          turn: "typed" as const,
           message: "Fix the invitations.",
           lineId: sentLineId(clientKey),
         };
@@ -215,10 +216,10 @@ it.layer(SUITE)("a coding agent's sessions on Cursor", (it) => {
           run: () => assert.fail("a Mac's launch runs no sandbox checkout"),
         }).pipe(Layer.provide(http));
 
-        const sessions = yield* cursorSessions({ userId, ...OPTIONS }).pipe(
-          Effect.provide(machines),
-          Effect.provide(services(runnerSandboxApi())),
-        );
+        const sessions = yield* runnerSessions(
+          cursorAdapter(optionsFor(userId)),
+          optionsFor(userId),
+        ).pipe(Effect.provide(machines), Effect.provide(services(runnerSandboxApi())));
 
         const opened = yield* sessions.open(yield* writtenLine(agent, "Fix the invitations."));
 

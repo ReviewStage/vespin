@@ -24,7 +24,6 @@ import { standingContext } from "../agent-runtime/standing-context.js";
 import { recallSource } from "../memory-provenance.js";
 import { recordMemoryRecalls, recordMemorySearch } from "../memory-tools.js";
 import type { AdmittedConversation } from "../sessions/admitted-conversation.js";
-import type { SessionTurn } from "../sessions/agent-sessions.js";
 import { postsThreads, standingOfAgent, TOOL_GATE } from "../tool-catalog/gates.js";
 import { descriptionsDatedFrom } from "../workspace-experiment-on.js";
 import { pinnedMemoriesChangedWords, pinnedMemoriesOf } from "./pinned-memory-lines.js";
@@ -52,7 +51,6 @@ import {
 import { workingStyleChangedWords } from "./working-style-lines.js";
 
 export interface CoderTurn {
-  readonly kind: SessionTurn | undefined;
   readonly turnId: string | undefined;
   readonly spoken?: boolean;
   readonly words?: string;

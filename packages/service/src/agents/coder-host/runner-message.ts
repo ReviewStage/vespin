@@ -20,7 +20,7 @@ import {
   writtenTextLine,
 } from "../attached-files.js";
 import { ATTACHMENT_FILE_MODE, type MachineLayout } from "../machine/agent-machine.js";
-import type { SessionMessage, SessionTurn } from "../sessions/agent-sessions.js";
+import type { SessionMessage } from "../sessions/agent-sessions.js";
 import { COMMAND_ROUTE, type CommandRoute } from "./harness-commands.js";
 import { fileBlocksBytes } from "./replay-summary.js";
 import type { RunnerContext } from "./runner-context.js";
@@ -40,7 +40,6 @@ export interface RunnerMessage {
   readonly files: readonly RunnerFile[];
   readonly fetches: boolean;
   readonly attachments: string;
-  readonly turn: SessionTurn;
   readonly spoken: boolean;
   readonly timeZone: string | undefined;
 }
@@ -332,7 +331,6 @@ export const messageLine = (
     files,
     fetches: layout.fetchesFiles,
     attachments: layout.attachments,
-    turn: message.turn,
     spoken: message.spoken === true,
     timeZone: message.timeZone,
   };

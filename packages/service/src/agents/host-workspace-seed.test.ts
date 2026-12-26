@@ -86,9 +86,6 @@ const openSeedingMac = (reads: string[], installation: InstallationFixture) =>
     const mac = Layer.succeed(HostSandbox, {
       ...sandbox.service,
       pinnedImage: Effect.succeedSome(PINNED),
-      ownDriveStands: () => Effect.succeed(false),
-      deleteDrive: () => Effect.void,
-      updateNetworkPolicy: () => Effect.void,
       seedBuilderOpened: (ask) =>
         Effect.andThen(
           Effect.sync(() => opened.push(ask.base)),

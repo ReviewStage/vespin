@@ -25,7 +25,7 @@ import { HostedEnvironment } from "../../environment.js";
 import { providerModelOf } from "../../providers/model-catalog.js";
 import { LaunchRefused, type MachineLayout } from "../machine/agent-machine.js";
 import type { SandboxedAgent } from "../machine/in-sandbox.js";
-import { PLAN_REFUSAL, type SessionTurn } from "../sessions/agent-sessions.js";
+import { PLAN_REFUSAL } from "../sessions/agent-sessions.js";
 import {
   deploymentKeyRing,
   keyReachOf,
@@ -38,14 +38,7 @@ import { usableApiKey } from "./api-key-launch.js";
 import type { LaunchAdapter } from "./harness-adapter.js";
 import { HARNESS_COMMANDS } from "./harness-commands.js";
 import { launchAllowedCommands, launchModeOn } from "./permission-mode.js";
-import {
-  type HarnessLaunch,
-  type LaunchConfig,
-  type RunnerServices,
-  type RunnerSessionsOptions,
-  runnerSessions,
-} from "./runner-sessions.js";
-import type { NativeSessions } from "./runtime-sessions.js";
+import type { HarnessLaunch, LaunchConfig, RunnerSessionsOptions } from "./runner-sessions.js";
 
 const CLI_CREDENTIAL = {
   PLAN: { variable: RUNNER_ENV.CLAUDE_TOKEN },
@@ -239,8 +232,3 @@ export function claudeCodeAdapter(options: RunnerSessionsOptions): LaunchAdapter
     ahead,
   };
 }
-
-export const claudeCodeSessions = <Turn extends SessionTurn = SessionTurn>(
-  options: RunnerSessionsOptions,
-): Effect.Effect<NativeSessions<Turn>, never, RunnerServices> =>
-  runnerSessions<Turn>(claudeCodeAdapter(options), options);

@@ -461,7 +461,7 @@ async function fakeCoderSessions(
 }
 
 const SESSIONS_PATH = "/sessions";
-const HEADER = { ACCOUNT: "account", CONVERSATION: "conversation", TURN: "turn" } as const;
+const HEADER = { ACCOUNT: "account", CONVERSATION: "conversation" } as const;
 
 interface SentCall {
   readonly path: string;
@@ -484,9 +484,7 @@ function harnessRecording(
       path,
       headers: new Headers({
         [HEADER.ACCOUNT]: account,
-        ...(message === undefined
-          ? undefined
-          : { [HEADER.CONVERSATION]: message.conversationId, [HEADER.TURN]: message.turn }),
+        ...(message === undefined ? undefined : { [HEADER.CONVERSATION]: message.conversationId }),
       }),
       body: JSON.stringify(body),
     });

@@ -32,7 +32,6 @@ import { inboxReplyChat } from "../agents/coder-host/manager-chat-line.js";
 import { chatThreadNote } from "../agents/coder-host/manager-chat-row.js";
 import { routedSessions } from "../agents/coder-host/runtime-sessions.js";
 import { agentTakingMessage, steerAgent } from "../agents/coder-host/steer.js";
-import type { TypedTurn } from "../agents/sessions/agent-sessions.js";
 import { memberSenderOf } from "../auth/caller-connection.js";
 import { reconsiderRunArchive } from "../automations/run-archive.js";
 import { recordServerEventIn, SERVER_EVENT } from "../events/server-events.js";
@@ -151,7 +150,7 @@ export const handedAnswer = /* @__PURE__ */ Effect.fnUntraced(function* (
     const agent = yield* agentHearing(db.userId, agentId);
 
     if (Option.isNone(agent)) return yield* Effect.fail(HOSTED_REFUSAL.AGENT_RETIRED);
-    const agentSessions = yield* routedSessions<TypedTurn>(db.userId);
+    const agentSessions = yield* routedSessions(db.userId);
 
     const heard = yield* heardAs(
       db.userId,

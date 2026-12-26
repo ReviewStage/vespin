@@ -142,7 +142,6 @@ import {
   recordedTerminalOpened,
 } from "./sandbox-use.js";
 import type { SandboxDeleteReach } from "./session-sandboxes.js";
-import type { TypedTurn } from "./sessions/agent-sessions.js";
 import { AgentSandbox } from "./terminal/agent-sandbox.js";
 import {
   listedShells,
@@ -565,7 +564,7 @@ const startProcedure = (deps: AgentsProcedureDeps) =>
     const taskId = yield* pathUuid(input.params.id);
 
     const started = yield* startRequestedAgent(
-      routedSessions<TypedTurn>(userId),
+      routedSessions(userId),
       userId,
       { taskId },
       input.body,
@@ -578,7 +577,7 @@ const startProcedure = (deps: AgentsProcedureDeps) =>
 const createManagerProcedure = handle(
   hostedOperations["agents.createManager"],
   function* ({ input, userId }) {
-    const started = yield* startManager(routedSessions<TypedTurn>(userId), userId, input);
+    const started = yield* startManager(routedSessions(userId), userId, input);
 
     yield* settleProposalAsk(userId, input.workspaceId, PROPOSAL_SETUP_KEY.MANAGER, input.proposal);
 
@@ -615,7 +614,7 @@ const startFromProcedure = (deps: AgentsProcedureDeps) =>
     const { agent: source } = yield* reachedAgentById(db, sourceId);
 
     const started = yield* startRequestedAgent(
-      routedSessions<TypedTurn>(userId),
+      routedSessions(userId),
       userId,
       placeOfAgent(source),
       input.body,
