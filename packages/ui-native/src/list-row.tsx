@@ -829,13 +829,13 @@ export function RowFrame({
 
   const heardGroups: readonly LongPressGroup[] = [heardActs, ...drawn];
 
-  const heardTree =
-    heardActs.length === 0 ? tree : JSON.stringify({ groups: menuTree(heardGroups, inks) });
+  const hearsMore = !plain && heardActs.length > 0;
 
-  const pressHeard =
-    heardActs.length === 0
-      ? pressMenu
-      : (path: readonly number[]) => menuPressAt(heardGroups, path)?.();
+  const heardTree = !hearsMore ? tree : JSON.stringify({ groups: menuTree(heardGroups, inks) });
+
+  const pressHeard = !hearsMore
+    ? pressMenu
+    : (path: readonly number[]) => menuPressAt(heardGroups, path)?.();
 
   const pickedHere = pickedRows?.has(id) === true;
   const sidebarSelected = system && sidebarPicked === id;

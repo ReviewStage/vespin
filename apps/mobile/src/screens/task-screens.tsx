@@ -2615,7 +2615,7 @@ function useAgentRowParts(
               agent,
               pinned,
               onSettings: () => openSettings(agent),
-              onPin: () => agentActs.pin(agent.id, !pinned, agent.taskId),
+              onPin: pin?.onPress,
               onCopyLink: link === undefined ? undefined : () => keeping.copyWords(link),
               onStop: offersStop(agent) ? () => agentActs.stop(agent.id) : undefined,
               onArchive: asked?.archive,

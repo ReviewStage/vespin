@@ -28,7 +28,7 @@ export interface ManagerMenuDoors {
   readonly pinned: boolean;
   readonly stopping?: boolean | undefined;
   readonly onSettings: () => void;
-  readonly onPin: () => void;
+  readonly onPin: (() => void) | undefined;
   readonly onCopyLink: (() => void) | undefined;
   readonly onStop: (() => void) | undefined;
   readonly onArchive: (() => void) | undefined;
@@ -37,7 +37,7 @@ export interface ManagerMenuDoors {
 }
 
 export function managerMenu(doors: ManagerMenuDoors): readonly (readonly RowAction[])[] {
-  const { agent, pinned, onCopyLink, onStop, onArchive, onDelete } = doors;
+  const { agent, pinned, onPin, onCopyLink, onStop, onArchive, onDelete } = doors;
   const archived = doors.archived ?? agent.archivedAt !== undefined;
   const lasting = isChiefOfStaff(agent);
   const tone = ROW_ACTION_TONE.NEUTRAL;
@@ -51,14 +51,14 @@ export function managerMenu(doors: ManagerMenuDoors): readonly (readonly RowActi
   return [
     [
       { label: WORDS.SETTINGS, symbol: GLYPH.SETTINGS, tone, onPress: doors.onSettings },
-      ...(lasting || archived
+      ...(lasting || archived || onPin === undefined
         ? []
         : [
             {
               label: pinned ? WORDS.UNPIN : WORDS.PIN,
               symbol: pinned ? GLYPH.UNPIN : GLYPH.PIN,
               tone,
-              onPress: doors.onPin,
+              onPress: onPin,
             },
           ]),
     ],
