@@ -24,13 +24,7 @@ import {
   withTick,
   withValue,
 } from "@repo/features/inbox-draft";
-import {
-  ANSWER_TONE,
-  type AnswerTone,
-  decideButtons,
-  type InboxKnownAsk,
-  RECOMMENDED,
-} from "@repo/features/inbox-list-model";
+import { decideButtons, type InboxKnownAsk, RECOMMENDED } from "@repo/features/inbox-list-model";
 import { threadAnsweredAsk, threadAnsweredInWords } from "@repo/features/inbox-settled-asks";
 import { stepParts } from "@repo/features/inbox-step-parts";
 import {
@@ -94,7 +88,6 @@ import {
   whileKeptShown,
 } from "@repo/ui";
 import { isComposingKey } from "@repo/ui/composing-key";
-import { CheckIcon, Undo2Icon } from "@repo/ui/icons";
 import { REPLAY_PRIVATE, ReplayPrivate } from "@repo/ui/session-replay-marks";
 import { isWireBoolean } from "@repo/wire";
 import { createContext, Fragment, useCallback, useEffect, useRef } from "react";
@@ -104,7 +97,6 @@ import { MarkdownMessage } from "../markdown-message.js";
 import { usePerson } from "../member-directory.js";
 import { type FormTextDoors, type FormTextProps, InboxFormText } from "./inbox-form-text.js";
 import { OptionCardMedia } from "./inbox-option-media.js";
-import { ANSWER_STATUS_TONE } from "./inbox-stamp.js";
 import { REPLY_SCOPE } from "./reply-to-selection.js";
 import { SentWords } from "./skill-chip.js";
 import { useMentionLink } from "./task-mentions.js";
@@ -589,14 +581,12 @@ interface AskDoors {
 function AskPress({
   label,
   recommended = false,
-  tone,
   pressed,
   disabled = false,
   onPress,
 }: {
   label: string;
   recommended?: boolean;
-  tone: AnswerTone;
   pressed: boolean;
   disabled?: boolean;
   onPress?: (() => void) | undefined;
@@ -609,7 +599,6 @@ function AskPress({
       pressed={pressed}
       disabled={disabled}
       readOnly={onPress === undefined}
-      icon={<ToneGlyph tone={tone} pressed={pressed} />}
       onClick={onPress}
     >
       {label}
@@ -807,7 +796,7 @@ function OpenControls({
     case INBOX_ASK.DECIDE:
       return decideButtons(ask) ? (
         <div className={INBOX_ASK_PRESSES} {...{ [OPTIONS_ATTRIBUTE]: "" }}>
-          {ask.options.map((option, at) => {
+          {ask.options.map((option) => {
             const picked = draft.choices.includes(option.label);
 
             return (
@@ -815,7 +804,6 @@ function OpenControls({
                 key={option.label}
                 label={option.label}
                 recommended={recommendedLabels(ask).includes(option.label)}
-                tone={at === 0 ? ANSWER_TONE.AHEAD : ANSWER_TONE.BACK}
                 pressed={picked}
                 disabled={disabled}
                 onPress={() => onDraft({ ...draft, choices: picked ? [] : [option.label] })}
@@ -864,21 +852,6 @@ function OpenControls({
   }
 }
 
-function ToneGlyph({ tone, pressed }: { tone: AnswerTone; pressed: boolean }): React.JSX.Element {
-  return (
-    <span
-      className="inbox-ask-pressed inline-flex text-tone-ink"
-      data-tone={pressed ? ANSWER_STATUS_TONE[tone] : undefined}
-    >
-      {tone === ANSWER_TONE.AHEAD ? (
-        <CheckIcon aria-hidden="true" />
-      ) : (
-        <Undo2Icon aria-hidden="true" />
-      )}
-    </span>
-  );
-}
-
 export function HeldControls({
   faded = false,
   ...props
@@ -910,12 +883,11 @@ function LeftControls({
     case INBOX_ASK.DECIDE:
       return decideButtons(ask) ? (
         <div className={INBOX_ASK_PRESSES}>
-          {ask.options.map((option, at) => (
+          {ask.options.map((option) => (
             <AskPress
               key={option.label}
               label={option.label}
               recommended={recommendedLabels(ask).includes(option.label)}
-              tone={at === 0 ? ANSWER_TONE.AHEAD : ANSWER_TONE.BACK}
               pressed={draft.choices.includes(option.label)}
             />
           ))}
