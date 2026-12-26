@@ -89,7 +89,7 @@ it.layer(SUITE)("an agent on its starter's own GitHub token", (it) => {
         yield* connectWorkspaceGitHub(workspace, installation);
 
         const unreached = yield* Effect.flip(
-          agentPullRequestReach(tokenless, { ...agent, repository }).pipe(
+          agentPullRequestReach(tokenless, { ...agent, homeRepository: repository }).pipe(
             Effect.provide(githubReaching([installation]).layer),
           ),
         );

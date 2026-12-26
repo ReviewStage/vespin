@@ -614,14 +614,14 @@ const landingOf = Effect.fnUntraced(function* (
       : yield* hostedStoreOrUnavailable(readTask(yield* memberDb(userId), place.taskId));
 
   if (Option.isNone(read)) return yield* Effect.fail(HOSTED_REFUSAL.NOT_FOUND);
-  const { task, ownerId } = read.value;
+  const { task, ownerId, repository } = read.value;
   const mover = ownerId === userId ? userId : undefined;
 
   if (place.blank === true) {
     return {
       startedFrom: undefined,
       workspaceId: task.workspaceId,
-      repository: task.repository,
+      repository,
       extraRepositories: [],
       task,
       mover,
@@ -637,7 +637,7 @@ const landingOf = Effect.fnUntraced(function* (
   return {
     startedFrom: handed.startedFrom,
     workspaceId: task.workspaceId,
-    repository: task.repository,
+    repository,
     extraRepositories: [],
     task,
     mover,
@@ -1106,7 +1106,7 @@ export const startAgent = /* @__PURE__ */ Effect.fn("web/startAgent")(function* 
       agentId: taken.made.id,
       userId: taken.made.userId,
       workspaceId: taken.made.organizationId,
-      repository: taken.made.repository,
+      repository: taken.made.homeRepository,
       harness: undefined,
     });
 
@@ -1238,7 +1238,9 @@ export const startAgent = /* @__PURE__ */ Effect.fn("web/startAgent")(function* 
     extraRepositories,
     disabledServers: rules.disabledServers ?? [],
     mentionedServers:
-      serverWords === undefined ? [] : mentionedServers(serverWords, landing.repository),
+      serverWords === undefined
+        ? []
+        : mentionedServers(serverWords, landing.task?.repository ?? landing.repository),
   });
 
   const { cause } = ask;
@@ -1259,7 +1261,7 @@ export const startAgent = /* @__PURE__ */ Effect.fn("web/startAgent")(function* 
     agentId: agent.id,
     userId: agent.userId,
     workspaceId: agent.organizationId,
-    repository: agent.repository,
+    repository: agent.homeRepository,
     harness: runtime.runtime,
   });
 

@@ -77,6 +77,7 @@ import { readDescriptionFileTypes } from "./description-attachments.js";
 import { readLastEdit, readSectionWriters } from "./description-revisions.js";
 import { type Device, devicesNamed } from "./device-store.js";
 import { transactionArmingDueChecks } from "./due-checks.js";
+import { TASK_HOME_REPOSITORY } from "./home-repository.js";
 import { settleAgentInboxItems, settleTaskInboxItems } from "./inbox-settle.js";
 import { taskMadeByRun } from "./run-tasks.js";
 import {
@@ -157,6 +158,7 @@ export interface LabeledAgentEdit extends DescriptionAgentEdit {
 export interface StoredTask {
   readonly task: Task;
   readonly ownerId: string | null;
+  readonly repository: string | null;
   readonly githubAccess: GitHubAccess;
   readonly privateManagerId: string | null;
   readonly text: string;
@@ -229,6 +231,7 @@ const TASK_SUMMARY_COLUMNS = {
   creatorActor: task.creatorActor,
   creatorAgentId: task.creatorAgentId,
   repository: task.repository,
+  homeRepository: TASK_HOME_REPOSITORY,
   githubAccess: task.githubAccess,
   machine: newestAgentColumn<AgentMachineKind>(agentTable.machine),
   deviceId: newestAgentColumn<string>(agentTable.deviceId),
@@ -595,6 +598,7 @@ function storedTaskOf(db: MemberDatabase, row: TaskRow): TaskStoreEffect<StoredT
     return {
       task: described,
       ownerId: row.userId,
+      repository: row.repository,
       githubAccess: row.githubAccess,
       privateManagerId: row.privateManagerId,
       text: row.description,
@@ -733,7 +737,7 @@ function summaryOf(
     name: row.name,
     createdAt,
     updatedAt: row.updatedAt.getTime(),
-    repository: row.repository,
+    repository: row.homeRepository,
     ...(row.userId === null ? undefined : { ownerId: row.userId }),
     ...(row.userId === null || owner === undefined
       ? undefined
@@ -917,7 +921,7 @@ const findTaskOutlines = findRows({
         {
           id: task.id,
           name: task.name,
-          repository: task.repository,
+          repository: TASK_HOME_REPOSITORY,
           status: task.status,
           assigneeId: task.assigneeId,
           managerAgentId: task.managerAgentId,
@@ -948,6 +952,7 @@ const findTaskHeaders = SqlSchema.findAll({
     userId: Schema.NullOr(Schema.String),
     name: Schema.String,
     repository: Schema.NullOr(Schema.String),
+    homeRepository: Schema.NullOr(Schema.String),
     status: taskStatusSchema,
     parentTaskId: Schema.NullOr(Schema.String),
     mode: taskModeSchema,
@@ -965,6 +970,7 @@ const findTaskHeaders = SqlSchema.findAll({
         userId: task.userId,
         name: task.name,
         repository: task.repository,
+        homeRepository: TASK_HOME_REPOSITORY,
         status: task.status,
         parentTaskId: task.parentTaskId,
         mode: task.mode,
@@ -1537,6 +1543,7 @@ export interface TaskHeader {
   readonly ownerId: string | null;
   readonly name: string;
   readonly repository: string | null;
+  readonly homeRepository: string | null;
   readonly status: TaskStatus;
   readonly parentTaskId: string | null;
   readonly mode: TaskMode;
@@ -1573,6 +1580,7 @@ export function readTaskHeaders(
             ownerId: row.userId,
             name: row.name,
             repository: row.repository,
+            homeRepository: row.homeRepository,
             status: row.status,
             parentTaskId: row.parentTaskId,
             mode: row.mode,

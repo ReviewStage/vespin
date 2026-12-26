@@ -1618,8 +1618,8 @@ const readAgentReading = (
       ? undefined
       : { failureReason: standing.failureReason }),
     ...(standing.waiting === undefined ? undefined : { waiting: standing.waiting }),
-    repository: agent.repository,
-    branch: agent.branch,
+    repository: agent.homeRepository,
+    branch: agent.homeBranch,
     activity: activity ?? null,
     lastActivityAt: newest === undefined ? null : lastTouchedOf(newest).toISOString(),
     ...(owns === null ? undefined : { owns }),
@@ -2954,7 +2954,7 @@ function changesStand(stored: StoredTask, changes: TaskChanges): boolean {
 
   return (
     (changes.name === undefined || changes.name === task.name) &&
-    (changes.repository === undefined || changes.repository === task.repository) &&
+    (changes.repository === undefined || changes.repository === stored.repository) &&
     (changes.githubAccess === undefined || changes.githubAccess === stored.githubAccess) &&
     (changes.pinned === undefined || changes.pinned === (task.pinnedAt !== undefined)) &&
     (changes.status === undefined || changes.status === task.status) &&

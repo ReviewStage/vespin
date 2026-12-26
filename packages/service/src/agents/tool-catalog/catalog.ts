@@ -471,7 +471,7 @@ function setupTool<const Name extends string>(
       return Effect.succeed(agentToolRejected(CODER_REFUSAL.NO_AGENT));
     }
 
-    const { userId, organizationId, repository } = standing.agent.value;
+    const { userId, organizationId, homeRepository: repository } = standing.agent.value;
 
     if (repository === null) return Effect.succeed(agentToolRejected(CODER_REFUSAL.NO_REPOSITORY));
 

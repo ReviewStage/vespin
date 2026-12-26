@@ -13,7 +13,7 @@ import {
   type AgentCommitted,
   type AgentLine,
   ARCHIVED_AGENTS,
-  hasRepository,
+  hasHomeRepository,
   listAgentLines,
   listWorkspaceAgentLines,
   managerInstructionsOf,
@@ -108,7 +108,12 @@ import {
 import { reachedAgentById } from "./agent-reach.js";
 import { withRecordedSandbox } from "./agent-sandbox-open.js";
 import { resetAgentSandboxById } from "./agent-sandbox-reset.js";
-import { askedPullRequest, githubReadRefusal, pullRequestNumberOf } from "./asked-pull-request.js";
+import {
+  askedPullRequest,
+  githubReadRefusal,
+  homeSubjectOf,
+  pullRequestNumberOf,
+} from "./asked-pull-request.js";
 import { queueAtTouch } from "./coder-host/agent-queue.js";
 import { answeredApproval } from "./coder-host/approval-answer.js";
 import { retryBoot } from "./coder-host/boot.js";
@@ -394,13 +399,13 @@ export const agentChangesOf = (
   pullRequest: AgentPullRequest | null,
 ) =>
   Effect.gen(function* () {
-    if (pullRequest === null || !hasRepository(agent)) return { pullRequest: null };
+    if (pullRequest === null || !hasHomeRepository(agent)) return { pullRequest: null };
 
     const changes = yield* githubReadRefusal(
       Effect.gen(function* () {
         const { bearer } = yield* agentPullRequestReach(userId, agent);
 
-        return yield* pullRequestChangesRead(bearer, agent, pullRequest);
+        return yield* pullRequestChangesRead(bearer, homeSubjectOf(agent), pullRequest);
       }),
     );
 
@@ -412,7 +417,7 @@ const otherChangesOf = (userId: string, agent: Agent) =>
     const repositories = yield* hostedStoreOrUnavailable(readAgentRepositories(userId, agent.id));
 
     const read = yield* Effect.forEach(
-      besideOwn(agent.repository, repositories),
+      besideOwn(agent.homeRepository, repositories),
       ({ repository, pullRequest }) => {
         if (pullRequest?.state !== PULL_REQUEST_STATE.OPEN) return Effect.succeed([]);
 
@@ -904,7 +909,8 @@ const reviewOptionsProcedure = handle(
   function* ({ input, db }) {
     const { userId, agent } = yield* reachedAgentById(db, input.id);
 
-    if (!hasRepository(agent)) return yield* Effect.fail(HOSTED_REFUSAL.REPOSITORY_NOT_REACHABLE);
+    if (!hasHomeRepository(agent))
+      return yield* Effect.fail(HOSTED_REFUSAL.REPOSITORY_NOT_REACHABLE);
 
     return yield* githubReadRefusal(
       Effect.gen(function* () {
@@ -912,7 +918,7 @@ const reviewOptionsProcedure = handle(
 
         return yield* namedReviewOptions(
           agent,
-          yield* pullRequestReviewOptions(bearer, agent.repository),
+          yield* pullRequestReviewOptions(bearer, agent.homeRepository),
         );
       }),
     );

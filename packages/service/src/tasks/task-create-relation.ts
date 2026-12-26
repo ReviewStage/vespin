@@ -26,11 +26,7 @@ import {
   type TaskStartCommitted,
 } from "@repo/database/models/task-store";
 import { ORIGIN_SUBJECT } from "@repo/database/origin-vocabulary";
-import {
-  GITHUB_ACCESS,
-  type GitHubAccess,
-  sameTreeRepository,
-} from "@repo/features/github-repositories-wire";
+import { GITHUB_ACCESS, type GitHubAccess } from "@repo/features/github-repositories-wire";
 import {
   TASK_CREATE_RELATION_KIND,
   type TaskBlockRelation,
@@ -51,7 +47,7 @@ import {
 import type { GitHubApp } from "../github/github-app.js";
 import { workspaceRepository } from "../github/workspace-repository.js";
 import type { HostedRefusal } from "../http/http-effect.js";
-import { taskParentOf } from "./task-parent.js";
+import { taskParentOf, treeTakes } from "./task-parent.js";
 
 class TaskRelationUnreached extends Data.TaggedError("TaskRelationUnreached") {}
 
@@ -103,7 +99,7 @@ const relationAsked = /* @__PURE__ */ Effect.fnUntraced(function* (
   if (kind !== TASK_CREATE_RELATION_KIND.PARENT_OF) return { kind, taskId };
   const { repository } = header.value;
 
-  if (repositoryAsked !== undefined && !sameTreeRepository(repositoryAsked, repository)) {
+  if (repositoryAsked !== undefined && !treeTakes(header.value, repositoryAsked)) {
     return yield* new TaskParentRepositoryDiffers({ repository });
   }
 
