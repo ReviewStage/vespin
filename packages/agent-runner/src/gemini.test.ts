@@ -25,6 +25,7 @@ import { withInstructions } from "./launch-loop.js";
 import { AGY_PIN } from "./pins.js";
 import {
   APPROVAL_DECISION,
+  GEMINI_EFFORT,
   GEMINI_EVENT,
   GEMINI_PLAN_SIGNED_OUT_DETAIL,
   GEMINI_SESSION_UPDATE,
@@ -43,7 +44,13 @@ import {
   type RunnerEvent,
 } from "./protocol.js";
 import { runAgent } from "./runner.js";
-import { FAKE_SESSION, type FakeAgyScript, fakeAgy, receivedParams } from "./testing/fake-agy.js";
+import {
+  FAKE_SESSION,
+  type FakeAgyScript,
+  fakeAgy,
+  receivedParams,
+  recordedGeminiSession,
+} from "./testing/fake-agy.js";
 import { fakeCheckoutSnapshots, fakeSnapshotOf } from "./testing/fake-checkout-snapshots.js";
 import { fakeClaudeCode } from "./testing/fake-claude-code.js";
 import { fakeProbe } from "./testing/fake-probe.js";
@@ -188,6 +195,76 @@ function until(done: () => boolean) {
 function postedOf(events: readonly RunnerEvent[], type: string) {
   return messagesOf(events).filter((posted) => JSON.stringify(posted).includes(`"type":"${type}"`));
 }
+
+const RECORDED = {
+  SESSION: "00000000-0000-4000-8000-000000000001",
+  REQUEST_ID: "00000000-0000-4000-8000-000000000004",
+} as const;
+
+it.effect.each([
+  {
+    recorded: "fresh",
+    said: "Write the notes.",
+    uuid: "00000000-0000-4000-8000-000000000002",
+    asks: true,
+    opened: {},
+  },
+  {
+    recorded: "resumed",
+    said: "Where are they?",
+    uuid: "00000000-0000-4000-8000-000000000005",
+    asks: false,
+    opened: { session: RECORDED.SESSION },
+  },
+])(
+  "sends agy what a recorded Gemini session sent it, and posts that session's events as they were recorded: $recorded",
+  ({ recorded, said, uuid, asks, opened }) =>
+    Effect.gen(function* () {
+      const { script, sent, posted } = recordedGeminiSession(recorded);
+      const service = fakeService(RUNNER_EVENT.IDLE);
+      const { agy, write, run } = yield* launch([script], service);
+      const { agentId: _unsnapshotted, ...config } = CONFIG;
+
+      yield* write({
+        ...config,
+        ...opened,
+        cwd: "/workspace/repository",
+        effort: GEMINI_EFFORT.LOW,
+        permissionMode: PERMISSION_MODE.ASK,
+        warm: true,
+      });
+      yield* write(message(said, uuid));
+
+      if (asks) {
+        const asked = () =>
+          messagesOf(service.applied).flatMap((event) =>
+            "type" in event && event.type === RUNNER_EVENT.APPROVAL_REQUESTED
+              ? [event.requestId]
+              : [],
+          )[0];
+
+        yield* until(() => asked() !== undefined);
+        yield* write({
+          type: INPUT_LINE.APPROVAL,
+          requestId: asked() ?? "",
+          decision: APPROVAL_DECISION.ALLOW,
+        });
+      }
+
+      yield* service.seen;
+      yield* write({ type: INPUT_LINE.RETIRE });
+
+      assert.equal(yield* Fiber.join(run), RUNNER_END.IDLED);
+      assert.deepEqual(agy.spawned[0]?.received, sent);
+      assert.deepEqual(
+        service.applied.map(({ sequence, message: event }) => ({
+          sequence,
+          message: "requestId" in event ? { ...event, requestId: RECORDED.REQUEST_ID } : event,
+        })),
+        posted.map((event, index) => ({ sequence: FIRST_SEQUENCE + index, message: event })),
+      );
+    }),
+);
 
 it.effect(
   "runs a multi-turn conversation on the key alone: agy installed and spawned without the bearer or another key, the agent's model and thinking level set through agy's config options, instructions leading the first prompt only, every update and each prompt's usage posted, and the key never posted",
@@ -1022,17 +1099,24 @@ it.effect(
     }),
 );
 
-it.effect(
-  "ends the launch's first request and startup once the prompt is handed to agy, leaving a prompt agy refuses before streaming unanswered on its first chunk alone",
-  () =>
+it.effect.each([
+  {
+    name: "answered on its first chunk where agy streams and ends the prompt at once",
+    prompt: { updates: RECORDED_TURN },
+    chunked: "ok",
+  },
+  {
+    name: "unanswered on its first chunk alone where agy refuses it before streaming",
+    prompt: { error: { code: -32603, message: "the model is unavailable" } },
+    chunked: "error",
+  },
+])(
+  "ends the launch's first request and startup once the prompt is handed to agy, leaving the prompt $name",
+  ({ prompt, chunked }) =>
     Effect.gen(function* () {
       const sentry = yield* fakeSentry;
       const service = fakeService();
-
-      const { write, run } = yield* launch(
-        [{ prompts: [{ error: { code: -32603, message: "the model is unavailable" } }] }],
-        service,
-      );
+      const { write, run } = yield* launch([{ prompts: [prompt] }], service);
 
       yield* write(tracedConfig(sentry.dsn));
       yield* write(message("Still there?", LINE.FIRST));
@@ -1044,7 +1128,7 @@ it.effect(
           sentSpan(sentry.spans, RUNNER_SPAN.STARTUP)?.status,
           sentSpan(sentry.spans, RUNNER_SPAN.FIRST_CHUNK)?.status,
         ],
-        ["ok", "ok", "error"],
+        ["ok", "ok", chunked],
       );
     }),
 );

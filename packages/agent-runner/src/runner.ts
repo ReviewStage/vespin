@@ -17,9 +17,9 @@ import {
 import { checkoutRefresher } from "./checkout-refresh.js";
 import { runCursor } from "./cursor.js";
 import { attachRunner, type EventSink, openEventSink } from "./events.js";
-import { runGemini } from "./gemini.js";
 import { claudeCodeAdapter } from "./harness/claude-code-adapter.js";
 import { codexAdapter } from "./harness/codex-adapter.js";
+import { geminiAdapter } from "./harness/gemini-adapter.js";
 import { type HarnessAdapter, type HarnessOpening, openingOf } from "./harness/harness-adapter.js";
 import {
   harnessEnvOf,
@@ -303,7 +303,7 @@ const runLaunch = Effect.fn("agent-runner/runLaunch")(function* (read: ReadLaunc
       : config.harness === RUNNER_HARNESS.CURSOR
         ? yield* runCursor({ ...context, config })
         : config.harness === RUNNER_HARNESS.GEMINI
-          ? yield* runGemini({ ...context, config })
+          ? yield* runAdapter(geminiAdapter, openingOf(config.session, {}), { ...context, config })
           : yield* runAdapter(claudeCodeAdapter, openingOf(config.resume, config), {
               ...context,
               config,
