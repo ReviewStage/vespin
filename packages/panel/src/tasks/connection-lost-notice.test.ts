@@ -1,9 +1,9 @@
 // @vitest-environment jsdom
 
+import { TimeTicks } from "@repo/ui";
 import { act, createElement } from "react";
 import { createRoot } from "react-dom/client";
 import { afterEach, expect, test, vi } from "vitest";
-import { TimeTicks } from "../time/time-clock.js";
 import { ConnectionLostNotice } from "./connection-lost-notice.js";
 
 declare global {

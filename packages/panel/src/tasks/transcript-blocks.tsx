@@ -171,7 +171,6 @@ import {
   UnlinkIcon,
   WrenchIcon,
 } from "@repo/ui/icons";
-import { MANAGER_FACE_SIZE, ManagerFace } from "@repo/ui/manager-face";
 import {
   MARKDOWN_STEP,
   type MarkdownComponents,
@@ -223,6 +222,7 @@ import { useDrawnDark } from "../drawn-dark.js";
 import { EntityGlyph } from "../entities/entity-glyph.js";
 import { FIND_DETAIL, FindDetailFolds } from "../find-in-tab.js";
 import { useThisMac } from "../machine-name.js";
+import { MANAGER_FACE_SIZE, ManagerFace } from "../manager-face/manager-face.js";
 import { OUTSIDE_GLYPH_CLASS } from "../picture-block.js";
 import { StateGlyph } from "../state-glyph.js";
 import { TextLink } from "../text-link.js";

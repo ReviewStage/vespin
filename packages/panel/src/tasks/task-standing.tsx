@@ -43,11 +43,11 @@ import {
   Text,
 } from "@repo/ui";
 import { GLYPH } from "@repo/ui/icons";
-import { MANAGER_FACE_SIZE, ManagerFace } from "@repo/ui/manager-face";
 import { type ReactNode, useState } from "react";
 import { ACTOR_SIZE, ActorMark, UnassignedMark } from "../actor-ref.js";
 import { useAppCommand } from "../app-commands.js";
 import { failureShown } from "../failure-report.js";
+import { MANAGER_FACE_SIZE, ManagerFace } from "../manager-face/manager-face.js";
 import { useMemberDirectory, usePerson } from "../member-directory.js";
 import { memberReadNote, memberRows } from "../member-rows.js";
 import { Highlighted } from "../search-field.js";

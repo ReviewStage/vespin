@@ -1,11 +1,18 @@
 import { APPROVAL_PRESS_WORDS, DENY_WHY_WORDS } from "@repo/features/agent-approval-model";
+import {
+  BUTTON_VARIANT,
+  Button,
+  ErrorLine,
+  GAP,
+  Inline,
+  Stack,
+  TEXT_FONT,
+  TEXT_VARIANT,
+  Text,
+} from "@repo/ui";
+import type { ShownError } from "@repo/ui/reported-failure";
+import { ReplayPrivate } from "@repo/ui/session-replay-marks";
 import { type ReactNode, useState } from "react";
-import type { ShownError } from "../../reported-failure.js";
-import { ReplayPrivate } from "../../session-replay-marks.js";
-import { BUTTON_VARIANT, Button } from "../button/button.js";
-import { ErrorLine } from "../error-line/error-line.js";
-import { GAP, Inline, Stack } from "../layout/layout.js";
-import { TEXT_FONT, TEXT_VARIANT, Text } from "../text/text.js";
 
 export const APPROVAL_ACTION = {
   ALLOW: "allow",

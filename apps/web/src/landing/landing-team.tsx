@@ -11,6 +11,7 @@ import {
 } from "@repo/features/manager-overview-model";
 import { TASK_STATUS, type TaskStatus } from "@repo/features/task-wire";
 import { FeedCard } from "@repo/panel/feed-card";
+import { MANAGER_FACE_SIZE } from "@repo/panel/manager-face";
 import {
   AVATAR_SIZE,
   Avatar,
@@ -61,7 +62,6 @@ import {
   PlugIcon,
   Undo2Icon,
 } from "@repo/ui/icons";
-import { MANAGER_FACE_SIZE } from "@repo/ui/manager-face";
 import type { ReactNode } from "react";
 import { TypingCaret } from "./landing-caret";
 import {

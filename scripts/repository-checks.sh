@@ -47,7 +47,7 @@ pnpm --dir "$APP_REPO_ROOT/packages/ui" exec tsx scripts/loop-frames.ts --check
 
 (cd "$APP_REPO_ROOT" && node --import tsx tools/polish/tip-clips-check.ts)
 
-pnpm --dir "$APP_REPO_ROOT/packages/ui" exec tsx scripts/native-manager-faces.ts --check
+pnpm --dir "$APP_REPO_ROOT/packages/panel" exec tsx --tsconfig ../../tsconfig.base.json scripts/native-manager-faces.ts --check
 
 pnpm --dir "$APP_REPO_ROOT/packages/features" exec tsx scripts/emoji-data.ts --check
 

@@ -1,5 +1,5 @@
 import type { CoachRect } from "@repo/settings/mac-permissions";
-import { cssCustomProperties } from "../../css.js";
+import { cssCustomProperties } from "@repo/ui";
 
 const COACH_SIDE = {
   TOP: "top",

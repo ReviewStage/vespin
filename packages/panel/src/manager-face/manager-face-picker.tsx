@@ -12,31 +12,31 @@ import {
   managerFaceName,
 } from "@repo/features/manager-face";
 import { noMatchWords } from "@repo/features/words";
-import { type RefObject, useCallback, useId, useMemo, useRef, useState } from "react";
-import { SmilePlusIcon } from "../../icons/icons.js";
-import { BUTTON_SIZE, type ButtonSize } from "../button/button.js";
-import { CHOICE_BAR_LOOK, CHOICE_BAR_SIZE, ChoiceBar } from "../choice-bar/choice-bar.js";
 import {
+  BUTTON_SIZE,
+  type ButtonSize,
+  CHOICE_BAR_LOOK,
+  CHOICE_BAR_SIZE,
+  ChoiceBar,
   ICON_PICKER_HEIGHT,
   IconPicker,
   IconPickerChoice,
+  type IconPickerColor,
+  IconPickerColors,
+  IconPickerEmoji,
+  type IconPickerEmojiColors,
+  type IconPickerGlyphColors,
+  IconPickerGlyphs,
   IconPickerGroup,
   type IconPickerHeight,
   IconPickerMenuPanel,
-} from "../icon-picker/icon-picker.js";
-import { type IconPickerColor, IconPickerColors } from "../icon-picker/icon-picker-colors.js";
-import {
-  IconPickerEmoji,
-  type IconPickerEmojiColors,
-  useEmojiGroups,
-} from "../icon-picker/icon-picker-emoji.js";
-import {
-  type IconPickerGlyphColors,
-  IconPickerGlyphs,
   type IconPickerOpenedGlyph,
+  PopoverIconButton,
+  useEmojiGroups,
   useGlyphsFound,
-} from "../icon-picker/icon-picker-glyphs.js";
-import { PopoverIconButton } from "../popover-icon-button/popover-icon-button.js";
+} from "@repo/ui";
+import { SmilePlusIcon } from "@repo/ui/icons";
+import { type RefObject, useCallback, useId, useMemo, useRef, useState } from "react";
 import { MANAGER_FACE_SIZE, ManagerFace } from "./manager-face.js";
 
 const FACE_KIND = {

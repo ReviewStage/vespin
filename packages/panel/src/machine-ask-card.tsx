@@ -7,10 +7,12 @@ import {
 } from "@repo/features/machine-ask-wire";
 import { FAILURE_SURFACE } from "@repo/features/shown-failure";
 import { ACT_KIND } from "@repo/host/acts";
-import { AppAsk, CommandAsk, STATUS_TONE, useSecond } from "@repo/ui";
+import { STATUS_TONE, useSecond } from "@repo/ui";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { useEffect, useState } from "react";
 import { pressMutation } from "./act-mutations.js";
+import { AppAsk } from "./app-ask.js";
+import { CommandAsk } from "./command-ask.js";
 import { copyThroughShell } from "./copy-feedback.js";
 import { machinesQuery } from "./live-reads.js";
 import { useOtherMachinesAsks } from "./machine-asks.js";

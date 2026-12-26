@@ -10,6 +10,7 @@ import {
 import { MODEL_PROVIDER, type ModelProvider } from "@repo/features/models-wire";
 import { PRODUCT_NAME } from "@repo/features/product-name";
 import { STATUS_TONE } from "@repo/features/status-tone";
+import { MANAGER_FACE_SIZE, ManagerFace, type ManagerFaceSize } from "@repo/panel/manager-face";
 import { APP_COMMAND, APP_SHORTCUTS } from "@repo/settings/shortcuts";
 import {
   ArrowLeftIcon,
@@ -53,7 +54,6 @@ import {
   WorkspaceTilePress,
 } from "@repo/ui";
 import { ChevronDownIcon, InboxIcon } from "@repo/ui/icons";
-import { MANAGER_FACE_SIZE, ManagerFace, type ManagerFaceSize } from "@repo/ui/manager-face";
 import { createContext, type ReactNode, useContext } from "react";
 import { MINUTE, STORY_NOW, still } from "./landing-story";
 

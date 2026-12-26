@@ -3,9 +3,8 @@ import { ACCOUNT_WORDS_EXAMPLE } from "./examples/account-words";
 import { ADDRESS_FIELDS_EXAMPLE } from "./examples/address-fields";
 import { ANCHORED_POPOVER_EXAMPLE } from "./examples/anchored-popover";
 import { ANNOUNCER_EXAMPLE } from "./examples/announcer";
-import { APP_ASK_EXAMPLE } from "./examples/app-ask";
-import { APPROVAL_ACTIONS_EXAMPLE } from "./examples/approval-actions";
 import { ARTWORK_EXAMPLE } from "./examples/artwork";
+import { ASK_DEADLINE_EXAMPLE } from "./examples/ask-deadline";
 import { ATTACHMENT_CHIPS_EXAMPLE } from "./examples/attachment-chips";
 import { AUDIO_PLAYER_EXAMPLE } from "./examples/audio-player";
 import { AUTH_PAGE_EXAMPLE } from "./examples/auth-page";
@@ -34,7 +33,6 @@ import { CHOICE_LIST_EXAMPLE } from "./examples/choice-list";
 import { CODE_CARDS_EXAMPLE } from "./examples/code-cards";
 import { COLLECTION_PAGE_EXAMPLE } from "./examples/collection-page";
 import { COMBOBOX_EXAMPLE } from "./examples/combobox";
-import { COMMAND_ASK_EXAMPLE } from "./examples/command-ask";
 import { COMMAND_DIALOG_EXAMPLE } from "./examples/command-dialog";
 import { COMMENTS_EXAMPLE } from "./examples/comments";
 import { COMPLETION_SOUNDS_EXAMPLE } from "./examples/completion-sounds";
@@ -91,9 +89,8 @@ import { LINE_BUTTONS_EXAMPLE } from "./examples/line-buttons";
 import { LINK_FIELD_EXAMPLE } from "./examples/link-field";
 import { LIST_ROW_EXAMPLE } from "./examples/list-row";
 import { LOADING_INDICATORS_EXAMPLE } from "./examples/loading-indicators";
+import { MAC_APPS_EXAMPLE } from "./examples/mac-apps";
 import { MAC_DOWNLOAD_LINK_EXAMPLE } from "./examples/mac-download-link";
-import { MANAGER_FACE_PICKER_EXAMPLE } from "./examples/manager-face-picker";
-import { MANAGER_FACES_EXAMPLE } from "./examples/manager-faces";
 import { MARKDOWN_EXAMPLE } from "./examples/markdown";
 import { MENU_EXAMPLE } from "./examples/menu";
 import { MENU_SECTIONS_EXAMPLE } from "./examples/menu-sections";
@@ -113,7 +110,6 @@ import { PAGERS_EXAMPLE } from "./examples/pagers";
 import { PAGINATION_EXAMPLE } from "./examples/pagination";
 import { PANE_BARS_EXAMPLE } from "./examples/pane-bars";
 import { PANE_PINS_EXAMPLE } from "./examples/pane-pins";
-import { PERMISSION_COACH_EXAMPLE } from "./examples/permission-coach";
 import { PERMISSION_GUIDE_EXAMPLE } from "./examples/permission-guide";
 import { PERMISSION_ROWS_EXAMPLE } from "./examples/permission-rows";
 import { PICK_OUTLINE_EXAMPLE } from "./examples/pick-outline";
@@ -191,7 +187,6 @@ export const EXAMPLES: readonly Example[] = [
   ARTWORK_EXAMPLE,
   ANCHORED_POPOVER_EXAMPLE,
   ANNOUNCER_EXAMPLE,
-  APPROVAL_ACTIONS_EXAMPLE,
   TYPOGRAPHY_EXAMPLE,
   LAYOUT_EXAMPLE,
   WRITING_GLYPHS_EXAMPLE,
@@ -235,8 +230,8 @@ export const EXAMPLES: readonly Example[] = [
   CONNECT_FORMS_EXAMPLE,
   COPY_BUTTONS_EXAMPLE,
   CODE_CARDS_EXAMPLE,
-  COMMAND_ASK_EXAMPLE,
-  APP_ASK_EXAMPLE,
+  ASK_DEADLINE_EXAMPLE,
+  MAC_APPS_EXAMPLE,
   COMMAND_DIALOG_EXAMPLE,
   COMMENTS_EXAMPLE,
   COMPLETION_SOUNDS_EXAMPLE,
@@ -291,10 +286,8 @@ export const EXAMPLES: readonly Example[] = [
   EVENT_NOTES_EXAMPLE,
   SIDEBAR_PARTS_EXAMPLE,
   ROW_MARKS_EXAMPLE,
-  MANAGER_FACES_EXAMPLE,
   ICON_PICKER_EXAMPLE,
   ICON_PICKER_GLYPHS_EXAMPLE,
-  MANAGER_FACE_PICKER_EXAMPLE,
   REACTION_PICKER_EXAMPLE,
   SELECTION_EXAMPLE,
   ROVING_KEYS_EXAMPLE,
@@ -316,7 +309,6 @@ export const EXAMPLES: readonly Example[] = [
   PAGE_EMBEDS_EXAMPLE,
   THUMB_STRIPS_EXAMPLE,
   PANE_BARS_EXAMPLE,
-  PERMISSION_COACH_EXAMPLE,
   PERMISSION_GUIDE_EXAMPLE,
   PERMISSION_ROWS_EXAMPLE,
   PICTURE_SETS_EXAMPLE,

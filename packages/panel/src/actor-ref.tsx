@@ -54,13 +54,17 @@ import {
   SOMEONE_REASON,
 } from "@repo/ui/actor-model";
 import { GLYPH } from "@repo/ui/icons";
-import { MANAGER_FACE_SIZE, ManagerFace, type ManagerFaceSize } from "@repo/ui/manager-face";
 import { ReplayPrivate } from "@repo/ui/session-replay-marks";
 import { HistoryIcon, type LucideIcon, UserRoundIcon, UserRoundXIcon } from "lucide-react";
 import type { ReactNode } from "react";
 import { ActorAgentCard } from "./actor-agent-card.js";
 import { useAutomation } from "./automation-directory.js";
 import { EntityGlyph } from "./entities/entity-glyph.js";
+import {
+  MANAGER_FACE_SIZE,
+  ManagerFace,
+  type ManagerFaceSize,
+} from "./manager-face/manager-face.js";
 import { useCreator } from "./member-directory.js";
 import { useActorDoor, usePreloadedPerson } from "./person-door.js";
 import { StateGlyph } from "./state-glyph.js";

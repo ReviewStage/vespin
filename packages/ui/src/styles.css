@@ -44,7 +44,6 @@
 @import "./components/error-state/error-state.css";
 @import "./components/note-line/note-line.css";
 @import "./components/number-input/number-input.css";
-@import "./components/session-line/session-line.css";
 @import "./face/glyphs.css";
 @import "./components/one-line/one-line.css";
 @import "./components/context-lines/context-lines.css";
@@ -89,7 +88,6 @@
 @import "./components/settings-row/settings-row.css";
 @import "./components/permission-row/permission-row.css";
 @import "./components/permission-guide/permission-guide.css";
-@import "./components/permission-coach/permission-coach.css";
 @import "./components/settings-ordered-rows/settings-ordered-rows.css";
 @import "./components/tile-column/tile-column.css";
 @import "./components/auth-page/auth-page.css";
@@ -102,7 +100,6 @@
 @import "./components/remote-surface/remote-surface.css";
 @import "./components/agent-pointer/agent-pointer.css";
 @import "./components/working-mark/working-mark.css";
-@import "./components/manager-face/manager-face.css";
 @import "./components/editable-block/editable-block.css";
 @import "./components/editable-heading/editable-heading.css";
 @import "./components/block-menu/block-menu.css";

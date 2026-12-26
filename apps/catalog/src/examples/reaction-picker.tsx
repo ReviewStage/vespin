@@ -1,7 +1,8 @@
 import { EMOJI_DATA } from "@repo/features/emoji-data";
 import { type EmojiGroup, emojiGroups } from "@repo/features/emoji-model";
-import { MANAGER_FACE_CHARACTER, MANAGER_FACE_COLOR } from "@repo/features/manager-face";
 import {
+  AVATAR_SIZE,
+  Avatar,
   BUTTON_SIZE,
   ChannelMessage,
   IconButton,
@@ -16,7 +17,6 @@ import {
   Time,
 } from "@repo/ui";
 import { SmilePlusIcon } from "@repo/ui/icons";
-import { MANAGER_FACE_SIZE, ManagerFace } from "@repo/ui/manager-face";
 import { type RefObject, useRef, useState } from "react";
 import type { Example } from "../example";
 import { CatalogSection } from "../section";
@@ -100,12 +100,7 @@ function ReactionPickers(): React.JSX.Element {
       >
         <div className="catalog-frame">
           <ChannelMessage
-            avatar={
-              <ManagerFace
-                face={{ character: MANAGER_FACE_CHARACTER.GHOST, color: MANAGER_FACE_COLOR.PURPLE }}
-                size={MANAGER_FACE_SIZE.MESSAGE}
-              />
-            }
+            avatar={<Avatar name="Iris" size={AVATAR_SIZE.CARD} decorative />}
             name="Iris"
             at={<Time at={SENT_AT} look={TIME_LOOK.DAY} />}
             held={open}

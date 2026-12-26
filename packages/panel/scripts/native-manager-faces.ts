@@ -9,7 +9,7 @@ import {
 } from "@repo/features/manager-face";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
-import { MANAGER_FACE_SIZE, ManagerFace } from "../src/components/manager-face/manager-face.js";
+import { MANAGER_FACE_SIZE, ManagerFace } from "../src/manager-face/manager-face.js";
 
 const OUT = fileURLToPath(new URL("../../ui-native/assets/manager-faces/", import.meta.url));
 
@@ -79,7 +79,7 @@ if (argv.includes("--check")) {
 
   if (drifted.length > 0) {
     console.error(
-      `error: the iOS app's Manager faces no longer match @repo/ui's (${drifted.join(", ")}); run pnpm --dir packages/ui exec tsx scripts/native-manager-faces.ts`,
+      `error: the iOS app's Manager faces no longer match @repo/panel's (${drifted.join(", ")}); run pnpm --dir packages/panel exec tsx --tsconfig ../../tsconfig.base.json scripts/native-manager-faces.ts`,
     );
     exit(1);
   }

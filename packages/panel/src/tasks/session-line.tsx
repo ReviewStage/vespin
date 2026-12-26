@@ -1,18 +1,19 @@
 import { compactedWords, movedWords, NEW_SESSION_WORDS } from "@repo/features/agent-notice-words";
-import type { CompactedNotice } from "@repo/wire/ui-messages";
-import { ICON_SIZE } from "../../icons/icon-size.js";
-import { GLYPH } from "../../icons/icons.js";
-import { ReplayPrivate } from "../../session-replay-marks.js";
 import {
   DISCLOSURE_BODY,
   Disclosure,
   DisclosureBody,
+  GLYPH_INK,
+  GlyphSlot,
+  LineSummary,
+  NOTE_LINE_LOOK,
+  NoteLine,
+  Tooltip,
   useDisclosureState,
-} from "../disclosure/disclosure.js";
-import { GLYPH_INK, GlyphSlot } from "../glyph-slot/glyph-slot.js";
-import { LineSummary } from "../line-button/line-button.js";
-import { NOTE_LINE_LOOK, NoteLine } from "../note-line/note-line.js";
-import { Tooltip } from "../tooltip/hint.js";
+} from "@repo/ui";
+import { GLYPH, ICON_SIZE } from "@repo/ui/icons";
+import { ReplayPrivate } from "@repo/ui/session-replay-marks";
+import type { CompactedNotice } from "@repo/wire/ui-messages";
 
 export function CompactedLine({ notice }: { notice: CompactedNotice }): React.JSX.Element {
   return (

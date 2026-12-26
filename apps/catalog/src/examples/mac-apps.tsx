@@ -2,12 +2,9 @@ import {
   AGENT_POINTER_KIND,
   AgentPointer,
   APP_ICON_SIZE,
-  AppAsk,
   AppIcon,
   AppStackPill,
   AppWindowStack,
-  BUTTON_VARIANT,
-  Button,
   INLINE_REF_LOOK,
   Inline,
   InlineRef,
@@ -18,7 +15,6 @@ import {
 } from "@repo/ui";
 import { GLYPH } from "@repo/ui/icons";
 import { PICTURE_STATE } from "@repo/ui/picture-read";
-import { useState } from "react";
 import { CATALOG_FAILURE } from "../catalog-failure";
 import type { Example } from "../example";
 import { CatalogSection } from "../section";
@@ -85,45 +81,7 @@ const MORE_APPS = ["Notes", "Calculator", "Maps", "Music", "Preview"].map((name)
   iconSrc: ICON,
 }));
 
-const ASK_LEFT_MS = 252_000;
-
-const NOTE_MAX_LENGTH = 2000;
-
-function Asking({
-  label,
-  app,
-}: {
-  label: string;
-  app: { name: string; bundleId?: string; iconSrc?: string };
-}): React.JSX.Element {
-  const [open, setOpen] = useState(false);
-  const [expiresAt, setExpiresAt] = useState(0);
-  const close = () => setOpen(false);
-
-  const ask = () => {
-    setExpiresAt(Date.now() + ASK_LEFT_MS);
-    setOpen(true);
-  };
-
-  return (
-    <>
-      <Button variant={BUTTON_VARIANT.OUTLINE} aria-haspopup="dialog" onClick={ask}>
-        {label}
-      </Button>
-      <AppAsk
-        open={open}
-        app={app}
-        onAllowOnce={close}
-        onAllowAlways={close}
-        onDeny={close}
-        expiresAt={expiresAt}
-        noteMaxLength={NOTE_MAX_LENGTH}
-      />
-    </>
-  );
-}
-
-function AppAsks(): React.JSX.Element {
+function MacApps(): React.JSX.Element {
   return (
     <>
       <CatalogSection id="app-icon-seats" title="An app's icon at each seat, and none to draw">
@@ -258,21 +216,12 @@ function AppAsks(): React.JSX.Element {
           />
         </Inline>
       </CatalogSection>
-      <CatalogSection id="app-ask-states" title="An app asked about">
-        <Inline>
-          <Asking
-            label="Simulator…"
-            app={{ name: "Simulator", bundleId: "com.apple.iphonesimulator", iconSrc: ICON }}
-          />
-          <Asking label="An app with no icon…" app={{ name: "Untitled Tool" }} />
-        </Inline>
-      </CatalogSection>
     </>
   );
 }
 
-export const APP_ASK_EXAMPLE: Example = {
-  id: "app-ask",
-  title: "App ask",
-  Render: AppAsks,
+export const MAC_APPS_EXAMPLE: Example = {
+  id: "mac-apps",
+  title: "Mac apps",
+  Render: MacApps,
 };

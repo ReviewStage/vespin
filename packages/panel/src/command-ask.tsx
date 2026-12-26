@@ -1,12 +1,21 @@
+import {
+  AskDeadline,
+  BUTTON_VARIANT,
+  Button,
+  CHOICE_LOOK,
+  ChoiceList,
+  CODE_CARD_TITLE,
+  CodeCard,
+  DIALOG_ROLE,
+  DIALOG_SIZE,
+  Dialog,
+  FILE_TEXT_EXTENT,
+  FILE_TEXT_FRAME,
+  FileText,
+} from "@repo/ui";
+import { GLYPH } from "@repo/ui/icons";
 import { useRef, useState } from "react";
-import { GLYPH } from "../../icons/glyph-registry.js";
-import { AskDeadline } from "../ask-deadline/ask-deadline.js";
-import { AskNoteField, useAskNote } from "../ask-note/ask-note.js";
-import { BUTTON_VARIANT, Button } from "../button/button.js";
-import { CHOICE_LOOK, ChoiceList } from "../choice-list/choice-list.js";
-import { CODE_CARD_TITLE, CodeCard } from "../code-card/code-card.js";
-import { DIALOG_ROLE, DIALOG_SIZE, Dialog } from "../dialog/dialog.js";
-import { FILE_TEXT_EXTENT, FILE_TEXT_FRAME, FileText } from "../file-text/file-text.js";
+import { AskNoteField, useAskNote } from "./ask-note.js";
 
 const TITLE = "Run on this Mac?";
 
