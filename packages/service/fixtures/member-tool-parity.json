@@ -360,13 +360,11 @@
       "byteEqual": false,
       "rootNotAnObject": true,
       "handWrittenInputs": [
-        "workspace",
         "emoji"
       ],
       "generatedInputs": [
         "kind",
         "id",
-        "workspaceId",
         "icon",
         "position",
         "taskId",
@@ -377,6 +375,7 @@
         "title"
       ],
       "changedRequired": [
+        "workspace",
         "title"
       ]
     },

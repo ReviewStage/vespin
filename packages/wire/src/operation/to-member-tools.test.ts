@@ -49,7 +49,20 @@ const read = query({
   expose: { memberTool: { name: "read_note", description: "Reads a note." } },
 });
 
-const table = defineOperations([rename, remove, read]);
+const write = mutation({
+  ...shared,
+  name: "notes.write",
+  method: HTTP_METHOD.PUT,
+  path: "/fixture/notes",
+  input: Schema.Union([
+    Schema.Struct({ workspaceId: Schema.String, title: Schema.String }),
+    Schema.Struct({ id: Schema.String }),
+  ]),
+  output: Schema.String,
+  expose: { memberTool: { name: "write_note", description: "Writes a note." } },
+});
+
+const table = defineOperations([rename, remove, read, write]);
 
 const viewer = Viewer.cases.Member.make({ userId: "member" });
 
@@ -61,6 +74,8 @@ const dispatch = memberToolDispatcher(
     "notes.remove": (_viewer, { query: { workspaceId = "every", id } }) =>
       Effect.succeed(`${workspaceId} ${id}`),
     "notes.read": (_viewer, { id }) => Effect.succeed(id),
+    "notes.write": (_viewer, note) =>
+      Effect.succeed("id" in note ? note.id : `${note.workspaceId} ${note.title}`),
   },
   ({ userId }, slug) =>
     slug === "acme" ? Effect.succeed(`${userId}'s acme`) : Effect.fail("not theirs"),
@@ -97,6 +112,15 @@ describe("toMemberTools", () => {
         },
       ],
       ["read_note", { ...strict, properties: { id: text }, required: ["id"] }],
+      [
+        "write_note",
+        {
+          anyOf: [
+            { ...strict, properties: { workspace, title: text }, required: ["workspace", "title"] },
+            { ...strict, properties: { id: text }, required: ["id"] },
+          ],
+        },
+      ],
     ]);
   });
 });
@@ -114,6 +138,8 @@ describe("memberToolDispatcher", () => {
     );
     expect(await answer("remove_note", { query: { id: "n" } })).toBe("every n");
     expect(await answer("read_note", { id: "n" })).toBe("n");
+    expect(await answer("write_note", { workspace: "acme", title: "t" })).toBe("member's acme t");
+    expect(await answer("write_note", { id: "n" })).toBe("n");
   });
 
   it("refuses a slug the viewer does not reach, a workspace's id, and a missing workspace", async () => {

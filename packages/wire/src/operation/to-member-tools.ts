@@ -26,6 +26,8 @@ const QUERY_PART = "query";
 
 const WORKSPACE_PLACE = { INPUT: "input", QUERY: "query" } as const;
 
+type ObjectNode = Extract<JsonSchemaNode, { readonly properties: unknown }>;
+
 type WorkspacePlace = (typeof WORKSPACE_PLACE)[keyof typeof WORKSPACE_PLACE];
 
 const WorkspaceSlugSchema = describeWire(
@@ -55,8 +57,7 @@ function workspacePlaceOf({ input }: Operation): WorkspacePlace | undefined {
     : undefined;
 }
 
-function withoutWorkspaceId(node: JsonSchemaNode) {
-  if (!("properties" in node)) return { node, required: false };
+function withoutWorkspaceId(node: ObjectNode) {
   const { [WORKSPACE_ID]: _id, ...properties } = node.properties;
 
   return {
@@ -65,9 +66,7 @@ function withoutWorkspaceId(node: JsonSchemaNode) {
   };
 }
 
-function takingWorkspace(node: JsonSchemaNode, required: boolean): JsonSchemaNode {
-  if (!("properties" in node)) return node;
-
+function takingWorkspace(node: ObjectNode, required: boolean): JsonSchemaNode {
   return {
     ...node,
     properties: { [WORKSPACE_ARGUMENT]: emitJsonSchema(WorkspaceSlugSchema), ...node.properties },
@@ -75,31 +74,29 @@ function takingWorkspace(node: JsonSchemaNode, required: boolean): JsonSchemaNod
   };
 }
 
-function memberInputNode(operation: Operation): JsonSchemaNode {
-  const node = inputNode(operation);
+function namingWorkspace(node: JsonSchemaNode): JsonSchemaNode {
+  if ("anyOf" in node) return { ...node, anyOf: node.anyOf.map(namingWorkspace) };
 
-  switch (workspacePlaceOf(operation)) {
-    case WORKSPACE_PLACE.INPUT: {
-      const rest = withoutWorkspaceId(node);
+  if (!("properties" in node)) return node;
 
-      return takingWorkspace(rest.node, rest.required);
-    }
+  if (WORKSPACE_ID in node.properties) {
+    const rest = withoutWorkspaceId(node);
 
-    case WORKSPACE_PLACE.QUERY: {
-      const query = "properties" in node ? node.properties[QUERY_PART] : undefined;
-
-      if (!("properties" in node) || query === undefined) return node;
-      const rest = withoutWorkspaceId(query);
-
-      return takingWorkspace(
-        { ...node, properties: { ...node.properties, [QUERY_PART]: rest.node } },
-        rest.required,
-      );
-    }
-
-    case undefined:
-      return node;
+    return takingWorkspace(rest.node, rest.required);
   }
+
+  const query = node.properties[QUERY_PART];
+
+  if (query === undefined || !("properties" in query) || !(WORKSPACE_ID in query.properties)) {
+    return node;
+  }
+
+  const rest = withoutWorkspaceId(query);
+
+  return takingWorkspace(
+    { ...node, properties: { ...node.properties, [QUERY_PART]: rest.node } },
+    rest.required,
+  );
 }
 
 export function toMemberTools(table: OperationTable): readonly ToolDefinition[] {
@@ -107,7 +104,7 @@ export function toMemberTools(table: OperationTable): readonly ToolDefinition[] 
     operation: operation.name,
     name: operation.expose.memberTool.name,
     description: operation.expose.memberTool.description,
-    inputSchema: Result.try(() => memberInputNode(operation)),
+    inputSchema: Result.try(() => namingWorkspace(inputNode(operation))),
   }));
 }
 
