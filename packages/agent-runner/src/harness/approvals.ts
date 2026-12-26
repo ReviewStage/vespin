@@ -10,7 +10,7 @@ import {
   type WireBoundaryInput,
 } from "@repo/wire";
 import { Array as Arr, Deferred, Effect, Option, Predicate, Ref, Schema, Stream } from "effect";
-import type { EventSink } from "./events.js";
+import type { EventSink } from "../events.js";
 import {
   APPROVAL_BY,
   APPROVAL_DECISION,
@@ -19,9 +19,11 @@ import {
   type ApprovalDecision,
   CLAUDE_CODE_TOOL,
   type ContentBlock,
+  type INPUT_LINE,
+  type InputLine,
   RUNNER_EVENT,
   type RunnerApprovalRequested,
-} from "./protocol.js";
+} from "../protocol.js";
 
 const readPrefix = Schema.decodeUnknownOption(CommandPrefixSchema);
 
@@ -34,6 +36,10 @@ type Settle = (
 ) => Effect.Effect<void>;
 
 type Waiting = ReadonlyMap<string, Settle>;
+
+interface Asked extends Omit<RunnerApprovalRequested, "type" | "input"> {
+  readonly input: Readonly<ToolInput>;
+}
 
 export interface Approvals {
   readonly sink: Pick<EventSink, "emit">;
@@ -84,22 +90,17 @@ function suggestedPrefix(
   return Option.getOrUndefined(readPrefix(words));
 }
 
-function requested(
-  toolName: string,
-  input: ToolInput,
-  options: AskOptions,
-): RunnerApprovalRequested {
+function askedOf(toolName: string, input: ToolInput, options: AskOptions): Asked {
   const prefix = suggestedPrefix(toolName, options.suggestions ?? []);
 
   return {
-    type: RUNNER_EVENT.APPROVAL_REQUESTED,
     requestId: options.requestId,
     toolUseId: options.toolUseID,
     ...(options.agentID === undefined ? undefined : { agentId: options.agentID }),
     toolName,
     title: options.title ?? toolName,
     ...(options.description === undefined ? undefined : { description: options.description }),
-    input: cutInput(input),
+    input,
     ...(prefix === undefined ? undefined : { commandPrefix: prefix }),
   };
 }
@@ -174,6 +175,15 @@ export const settleAsk = Effect.fn("agent-runner/settleAsk")(function* (
   );
 });
 
+export const takeApproval = Effect.fn("agent-runner/takeApproval")(function* (
+  approvals: Approvals,
+  { requestId, decision, message }: Extract<InputLine, { type: typeof INPUT_LINE.APPROVAL }>,
+) {
+  if (!(yield* settleAsk(approvals, requestId, decision, APPROVAL_BY.MEMBER, message))) {
+    yield* Effect.logWarning("agent-runner: skipped an approval for no waiting call");
+  }
+});
+
 export const denyWaiting = Effect.fn("agent-runner/denyWaiting")(function* (
   approvals: Approvals,
   by: ApprovalBy,
@@ -198,19 +208,23 @@ export const denyForMessage = Effect.fn("agent-runner/denyForMessage")(function*
 
 export function holdAsk<A>(
   approvals: Approvals,
-  requested: RunnerApprovalRequested,
+  asked: Asked,
   answer: (decision: ApprovalDecision, by: ApprovalBy, message: string | undefined) => A,
   withdrawn?: Effect.Effect<void>,
 ): Effect.Effect<A> {
   return Effect.gen(function* () {
-    const { requestId } = requested;
+    const { requestId } = asked;
     const answered = yield* Deferred.make<A>();
 
     const settle: Settle = (decision, by, message) =>
       Deferred.succeed(answered, answer(decision, by, message)).pipe(Effect.asVoid);
 
     yield* Ref.update(approvals.waiting, (waiting) => new Map(waiting).set(requestId, settle));
-    yield* approvals.sink.emit(requested);
+    yield* approvals.sink.emit({
+      ...asked,
+      type: RUNNER_EVENT.APPROVAL_REQUESTED,
+      input: cutInput(asked.input),
+    });
 
     if (withdrawn !== undefined) {
       const gone = yield* Effect.raceFirst(
@@ -235,7 +249,7 @@ const ask = Effect.fn("agent-runner/ask")(function* (
 
   return yield* holdAsk(
     approvals,
-    requested(toolName, input, options),
+    askedOf(toolName, input, options),
     (decision, _by, message) => answerOf(input, suggestions, decision, message),
     abortOf(options.signal),
   );

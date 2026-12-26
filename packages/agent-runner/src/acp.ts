@@ -12,17 +12,24 @@ import {
   type Scope,
   Struct,
 } from "effect";
+import { CheckoutSnapshots } from "./checkout-snapshot.js";
+import type { EventSink } from "./events.js";
 import {
   type Approvals,
-  cutInput,
   denyForMessage,
   denyWaiting,
   holdAsk,
   openApprovals,
-  settleAsk,
-} from "./approvals.js";
-import { CheckoutSnapshots } from "./checkout-snapshot.js";
-import type { EventSink } from "./events.js";
+  takeApproval,
+} from "./harness/approvals.js";
+import {
+  forwardLines,
+  type LineOf,
+  LOOP_SIGNAL,
+  type MessageQueue,
+  messageQueue,
+  takeInputLine,
+} from "./harness/input-queue.js";
 import {
   type JsonRpcChild,
   type JsonRpcCommand,
@@ -36,9 +43,7 @@ import {
   cancelUnanswered,
   controlLoop,
   ended,
-  forwardLines,
   INSTRUCTIONS_OPENING,
-  LOOP_SIGNAL,
   type Heard as LoopHeard,
   merged,
   monotonicMillis,
@@ -58,13 +63,10 @@ import {
   type ApprovalDecision,
   type CheckoutSnapshot,
   checkoutOf,
-  INPUT_LINE,
-  type InputLine,
-  InputLineSchema,
+  type INPUT_LINE,
   RUNNER_CONTROL,
   RUNNER_END,
   RUNNER_EVENT,
-  type RunnerApprovalRequested,
   type RunnerMessage,
   type TurnFilesSummary,
 } from "./protocol.js";
@@ -116,8 +118,6 @@ const OPTION_KINDS_OF: Record<OptionChoice, readonly OptionKind[]> = {
 };
 
 const CANCELED_OUTCOME = { outcome: { outcome: "cancelled" } } as const;
-
-const decodeLine = Schema.decodeUnknownOption(Schema.fromJsonString(InputLineSchema));
 
 const CALL_UNDER_WAY: ReadonlySet<string> = new Set(["pending", "in_progress"]);
 
@@ -401,7 +401,7 @@ interface AcpLaunch {
   readonly session: AcpSession;
   readonly approvals: Approvals;
   state: LaunchState;
-  waiting: Outgoing[];
+  readonly queue: MessageQueue<Outgoing>;
   compactNext: Outgoing | undefined;
   superseded: Superseded | undefined;
   inputClosed: boolean;
@@ -410,7 +410,6 @@ interface AcpLaunch {
   applied: AcpModel | undefined;
   instructionsDue: boolean;
   conversed: boolean;
-  readonly accepted: Set<string>;
   open: boolean;
   readonly snapshot: (lineId: string) => Effect.Effect<CheckoutSnapshot | undefined>;
   opening: string | undefined;
@@ -473,16 +472,15 @@ function answerPermission(
 
   const toolName = toolCall.name ?? toolCall.kind ?? "tool";
 
-  const requested: RunnerApprovalRequested = {
-    type: RUNNER_EVENT.APPROVAL_REQUESTED,
+  const asked = {
     requestId: randomUUID(),
     toolUseId: toolCall.toolCallId,
     toolName,
     title: toolCall.title ?? toolName,
-    input: cutInput(toolCall.rawInput ?? {}),
+    input: toolCall.rawInput ?? {},
   };
 
-  return holdAsk(approvals, requested, (decision: ApprovalDecision, by: ApprovalBy) => ({
+  return holdAsk(approvals, asked, (decision: ApprovalDecision, by: ApprovalBy) => ({
     decision,
     by,
   })).pipe(
@@ -714,23 +712,6 @@ const connectAcp = Effect.fn("agent-runner/acp/connect")(function* (
   } satisfies AcpAgent;
 });
 
-const accepted = Effect.fn("agent-runner/acp/accepted")(function* (
-  launch: AcpLaunch,
-  lines: readonly string[],
-  snapshot: CheckoutSnapshot | undefined,
-) {
-  for (const uuid of lines) {
-    if (launch.accepted.has(uuid)) continue;
-    launch.accepted.add(uuid);
-    const opening = uuid === lines[0] ? snapshot : undefined;
-    yield* launch.context.sink.emit({
-      type: RUNNER_EVENT.ACCEPTED,
-      uuid,
-      ...(opening === undefined ? undefined : { snapshot: opening }),
-    });
-  }
-});
-
 function hear(heard: Heard, update: Schema.Json, now: number) {
   heard.at = now;
   const read = decodeHeardUpdate(update);
@@ -867,7 +848,7 @@ const sendPrompt = Effect.fn("agent-runner/acp/sendPrompt")(function* (
   if (!compact && !launch.open && launch.opening === undefined) launch.opening = snapshot?.commit;
 
   if (!compact) launch.open = true;
-  yield* accepted(launch, outgoing.lines, snapshot);
+  yield* launch.queue.accept(outgoing.lines, snapshot);
 
   const instructions = launch.instructionsDue ? (launch.context.config.instructions ?? "") : "";
 
@@ -899,7 +880,7 @@ const steer = Effect.fn("agent-runner/acp/steer")(function* (
   running: Prompt,
   outgoing: Outgoing,
 ) {
-  yield* accepted(launch, outgoing.lines, undefined);
+  yield* launch.queue.accept(outgoing.lines, undefined);
   running.heard.said = "";
 
   const prompt: Prompt = {
@@ -918,9 +899,7 @@ function steerable(launch: AcpLaunch, running: Prompt, asked: boolean): boolean 
 
   const modelStands = isApplied(launch);
 
-  return (
-    !asked && !running.compact && !unsettledSteer && modelStands && launch.waiting.length === 0
-  );
+  return !asked && !running.compact && !unsettledSteer && modelStands && launch.queue.isEmpty();
 }
 
 const startCompact = Effect.fn("agent-runner/acp/startCompact")(function* (
@@ -928,7 +907,7 @@ const startCompact = Effect.fn("agent-runner/acp/startCompact")(function* (
   outgoing: Outgoing,
 ) {
   if (!launch.conversed) {
-    yield* accepted(launch, outgoing.lines, undefined);
+    yield* launch.queue.accept(outgoing.lines, undefined);
 
     return yield* turnOver(launch);
   }
@@ -946,7 +925,7 @@ const cancel = Effect.fn("agent-runner/acp/cancel")(function* (launch: AcpLaunch
 
 const takeMessage = Effect.fn("agent-runner/acp/takeMessage")(function* (
   launch: AcpLaunch,
-  line: Extract<InputLine, { type: typeof INPUT_LINE.MESSAGE }>,
+  line: LineOf<typeof INPUT_LINE.MESSAGE>,
 ) {
   yield* launch.context.trace.taken;
   const asked = (yield* Ref.get(launch.approvals.waiting)).size > 0;
@@ -955,7 +934,7 @@ const takeMessage = Effect.fn("agent-runner/acp/takeMessage")(function* (
 
   if (launch.session.lost) {
     const opening = line.uuid === undefined ? undefined : yield* launch.snapshot(line.uuid);
-    yield* accepted(launch, outgoing.lines, opening);
+    yield* launch.queue.accept(outgoing.lines, opening);
 
     return ended(RUNNER_END.FAILED, launch.harness.sessionLostDetail);
   }
@@ -982,21 +961,12 @@ const takeMessage = Effect.fn("agent-runner/acp/takeMessage")(function* (
     return undefined;
   }
 
-  launch.waiting.push(outgoing);
+  launch.queue.hold(outgoing);
 
   return undefined;
 });
 
-const takeStop = Effect.fn("agent-runner/acp/takeStop")(function* (
-  launch: AcpLaunch,
-  line: Extract<InputLine, { type: typeof INPUT_LINE.STOP }>,
-) {
-  if (line.launch !== undefined && line.launch !== launch.context.config.firstSequence) {
-    yield* Effect.logWarning("agent-runner: skipped a stop for another launch");
-
-    return undefined;
-  }
-
+const takeStop = Effect.fn("agent-runner/acp/takeStop")(function* (launch: AcpLaunch) {
   const { state } = launch;
 
   if (state.kind !== LAUNCH_STATE.PROMPT) return ended(RUNNER_END.STOPPED);
@@ -1006,21 +976,9 @@ const takeStop = Effect.fn("agent-runner/acp/takeStop")(function* (
   return undefined;
 });
 
-const takeRetire = Effect.fn("agent-runner/acp/takeRetire")(function* (launch: AcpLaunch) {
-  const { state } = launch;
-
-  if (state.kind === LAUNCH_STATE.IDLE && state.warm && launch.waiting.length === 0) {
-    return ended(RUNNER_END.IDLED);
-  }
-
-  yield* Effect.logWarning("agent-runner: skipped a retire for a launch at work");
-
-  return undefined;
-});
-
 const takeModel = Effect.fn("agent-runner/acp/takeModel")(function* (
   launch: AcpLaunch,
-  line: Extract<InputLine, { type: typeof INPUT_LINE.MODEL }>,
+  line: LineOf<typeof INPUT_LINE.MODEL>,
 ) {
   if (line.model !== undefined) launch.model = line.model;
 
@@ -1033,51 +991,27 @@ const takeModel = Effect.fn("agent-runner/acp/takeModel")(function* (
     );
 });
 
-const takeLine = Effect.fn("agent-runner/acp/takeLine")(function* (
-  launch: AcpLaunch,
-  text: string,
-) {
-  const line = decodeLine(text);
+function isWarm({ state }: AcpLaunch): boolean {
+  return state.kind === LAUNCH_STATE.IDLE && state.warm;
+}
 
-  if (Option.isNone(line)) {
-    yield* Effect.logWarning("agent-runner: skipped a stdin line it could not read");
-
-    return undefined;
-  }
-
-  const value = line.value;
-
-  switch (value.type) {
-    case INPUT_LINE.MESSAGE:
-      return yield* takeMessage(launch, value);
-    case INPUT_LINE.STOP:
-      return yield* takeStop(launch, value);
-    case INPUT_LINE.RETIRE:
-      return yield* takeRetire(launch);
-    case INPUT_LINE.WARM:
-      return undefined;
-    case INPUT_LINE.APPROVAL: {
-      const { requestId, decision, message } = value;
-
-      if (!(yield* settleAsk(launch.approvals, requestId, decision, APPROVAL_BY.MEMBER, message))) {
-        yield* Effect.logWarning("agent-runner: skipped an approval for no waiting call");
-      }
-
-      return undefined;
-    }
-
-    case INPUT_LINE.MODEL:
-      yield* takeModel(launch, value);
-
-      return undefined;
-  }
-});
+function takeLine(launch: AcpLaunch, text: string) {
+  return takeInputLine<LaunchOutcome, AcpFailed, Scope.Scope>(text, {
+    firstSequence: launch.context.config.firstSequence,
+    message: (line) => takeMessage(launch, line),
+    stop: takeStop(launch),
+    retire: Effect.succeed(
+      isWarm(launch) && launch.queue.isEmpty() ? ended(RUNNER_END.IDLED) : undefined,
+    ),
+    warm: Effect.void,
+    approval: (line) => takeApproval(launch.approvals, line),
+    model: (line) => takeModel(launch, line),
+  });
+}
 
 const settle = Effect.fn("agent-runner/acp/settle")(function* (launch: AcpLaunch) {
-  if (launch.waiting.length > 0) {
-    const waiting = launch.waiting;
-    launch.waiting = [];
-    yield* sendPrompt(launch, waiting, false);
+  if (!launch.queue.isEmpty()) {
+    yield* sendPrompt(launch, launch.queue.takeAll(), false);
 
     return undefined;
   }
@@ -1160,7 +1094,7 @@ const takePromptEnded = Effect.fn("agent-runner/acp/takePromptEnded")(function* 
   const refusedSteer = signal.refused && steered !== undefined;
 
   if (refusedSteer) {
-    launch.waiting.unshift(steered.outgoing);
+    launch.queue.holdFirst(steered.outgoing);
     yield* denyWaiting(
       launch.approvals,
       APPROVAL_BY.MESSAGE,
@@ -1192,8 +1126,7 @@ const takePromptEnded = Effect.fn("agent-runner/acp/takePromptEnded")(function* 
   );
 
   if (state.stopping) {
-    const waiting = launch.waiting;
-    launch.waiting = [];
+    const waiting = launch.queue.takeAll();
 
     if (waiting.length === 0) return ended(RUNNER_END.STOPPED);
     yield* sendPrompt(launch, waiting, false);
@@ -1255,7 +1188,7 @@ function takeSignal(
 
       const idle =
         launch.state.kind === LAUNCH_STATE.IDLE &&
-        launch.waiting.length === 0 &&
+        launch.queue.isEmpty() &&
         launch.compactNext === undefined;
 
       return Effect.succeed(idle ? ended(RUNNER_END.INPUT_CLOSED) : undefined);
@@ -1350,7 +1283,7 @@ const openLaunch = Effect.fn("agent-runner/acp/openLaunch")(function* <R>(
     session,
     approvals,
     state: { kind: LAUNCH_STATE.IDLE, warm: config.warm === true },
-    waiting: [],
+    queue: messageQueue(context.sink),
     compactNext: undefined,
     superseded: undefined,
     inputClosed: false,
@@ -1359,7 +1292,6 @@ const openLaunch = Effect.fn("agent-runner/acp/openLaunch")(function* <R>(
     applied: undefined,
     instructionsDue: session.made || !hearing.replayedInstructions,
     conversed: !session.made && hearing.replayedMember,
-    accepted: new Set(),
     open: false,
     snapshot: (lineId) =>
       config.agentId === undefined
@@ -1379,7 +1311,7 @@ const openLaunch = Effect.fn("agent-runner/acp/openLaunch")(function* <R>(
     );
   }
 
-  yield* forwardLines(context, signals);
+  yield* forwardLines(context.lines, signals);
 
   return launch;
 });
@@ -1389,7 +1321,7 @@ const control = Effect.fn("agent-runner/acp/control")(
     return yield* controlLoop({
       signals: launch.signals,
       config: launch.context.config,
-      warm: () => launch.state.kind === LAUNCH_STATE.IDLE && launch.state.warm,
+      warm: () => isWarm(launch),
       take: (signal: Signal) => takeSignal(launch, signal),
     });
   },

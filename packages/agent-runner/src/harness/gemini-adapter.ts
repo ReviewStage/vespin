@@ -48,7 +48,7 @@ import {
   type PermissionRules,
   permissionAnswer,
 } from "../gemini-permissions.js";
-import { runsOnHost, toolEnvOf, withheldExcept } from "../launch.js";
+import { runsOnHost, toolEnvOf } from "../launch.js";
 import { detailOf, ended } from "../launch-loop.js";
 import { mcpServersOf } from "../mcp-servers.js";
 import { AGY_FOLDER, AGY_PIN } from "../pins.js";
@@ -67,6 +67,7 @@ import {
   RUNNER_ENV,
   type RunnerMessage,
 } from "../protocol.js";
+import { handedValue, withheldExcept } from "./credentials.js";
 import {
   HARNESS_OPENING,
   type HarnessAdapter,
@@ -235,10 +236,10 @@ function copyMachineSignIn(machineHome: string, home: string): void {
 
 function writePlanSignIn(env: Readonly<Record<string, string | undefined>>, home: string): void {
   for (const [variable, file] of Object.entries(PLAN_SIGN_IN)) {
-    const contents = env[variable];
+    const contents = handedValue(env, variable);
     const to = join(home, AGY_FOLDER.IN_HOME, file);
 
-    if (contents === undefined || contents === "") rmSync(to, { force: true });
+    if (contents === undefined) rmSync(to, { force: true });
     else writePrivately(to, contents);
   }
 }
@@ -517,13 +518,13 @@ const prepareAgy = Effect.fn("agent-runner/gemini/prepareAgy")(function* (
 const runGemini = Effect.fn("agent-runner/runGemini")(function* (context: SessionContext) {
   const { env, config } = context;
 
-  const apiKey = env[RUNNER_ENV.GEMINI_API_KEY];
+  const apiKey = handedValue(env, RUNNER_ENV.GEMINI_API_KEY);
 
   const login: Login | undefined = runsOnHost(env)
     ? { kind: GEMINI_LOGIN.MACHINE }
     : config.plan === true
       ? { kind: GEMINI_LOGIN.PLAN }
-      : apiKey === undefined || apiKey === ""
+      : apiKey === undefined
         ? undefined
         : { kind: GEMINI_LOGIN.API_KEY, apiKey };
 
@@ -557,7 +558,6 @@ const launchGemini = Effect.fn("agent-runner/launchGemini")(function* (
   launch: HarnessLaunch<AdaptedConfig>,
 ) {
   const { opening } = launch;
-  const lines = yield* Queue.unbounded<string, Cause.Done>();
   const events = yield* Queue.unbounded<Emitted, Cause.Done>();
   const stopped = yield* Deferred.make<string>();
 
@@ -573,7 +573,6 @@ const launchGemini = Effect.fn("agent-runner/launchGemini")(function* (
       opening.kind === HARNESS_OPENING.FRESH
         ? launch.config
         : { ...launch.config, session: opening.session },
-    lines,
     sink: { emit: emitObserved },
     cutOff: Deferred.await(stopped),
   };
@@ -584,8 +583,6 @@ const launchGemini = Effect.fn("agent-runner/launchGemini")(function* (
   );
 
   return {
-    send: (line) => Effect.asVoid(Queue.offer(lines, line)),
-    closeInput: Effect.asVoid(Queue.end(lines)),
     events: Stream.fromQueue(events).pipe(
       Stream.flatMap(({ message, observed }) =>
         Stream.concat(
