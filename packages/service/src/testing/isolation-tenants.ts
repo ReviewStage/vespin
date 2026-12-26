@@ -7,12 +7,12 @@ import { recordApprovalAsked } from "@repo/database/models/agent-approvals";
 import { beginChatGptDeviceLogin } from "@repo/database/models/chatgpt-device-login-store";
 import { addCustomMcpServer } from "@repo/database/models/custom-mcp-server-store";
 import { registerDevice } from "@repo/database/models/device-store";
-import { beginGeminiPlanLogin } from "@repo/database/models/gemini-plan-login-store";
 import { openHostPairing } from "@repo/database/models/host-pairing-store";
 import {
   claimMachineCommand,
   queueMachineCommand,
 } from "@repo/database/models/machine-command-store";
+import { beginPlanLogin } from "@repo/database/models/plan-login-store";
 import { parseKeyRing } from "@repo/database/models/provider-key-seal";
 import { registerPushDevice } from "@repo/database/models/push-device-store";
 import {
@@ -44,6 +44,7 @@ import {
 import { HOST_WIRE } from "@repo/features/host-wire";
 import { COMPUTER_ACTION, MACHINE_COMMAND_KIND } from "@repo/features/machine-command-wire";
 import { PAGE_SANDBOX_ORIGIN } from "@repo/features/page-frame";
+import { PLAN_LOGIN_KINDS } from "@repo/features/provider-key-wire";
 import { PUSH_ENVIRONMENT } from "@repo/features/push-device-wire";
 import { SANDBOX_REQUEST_KIND } from "@repo/features/sandbox-request-wire";
 import { memorySandbox, memorySandboxSessions, memoryVercelSnapshots } from "@repo/sandbox/testing";
@@ -247,13 +248,15 @@ const seedLogins = ({ mark, userId, workspaceId, now }: TestTenant) =>
       expiresAt,
       now,
     );
-    yield* beginGeminiPlanLogin(
-      { userId, loginId: `${mark}-gemini` },
-      workspaceId,
-      `${mark}-login`,
-      {},
-      expiresAt,
-      now,
+    yield* Effect.forEach(PLAN_LOGIN_KINDS, (kind) =>
+      beginPlanLogin(
+        { userId, loginId: `${mark}-${kind}`, kind },
+        workspaceId,
+        `${mark}-${kind}-login`,
+        {},
+        expiresAt,
+        now,
+      ),
     );
   });
 
@@ -450,6 +453,7 @@ function routerOver({ plugin, bearers }: IsolationTenants["Service"]) {
   const image = Layer.succeed(AgentImage, fixtureAgentImage());
 
   return hostedRouter({
+    agentBase: (create) => create({ snapshotId: "snap_isolation" }),
     ...accountProcedureSeams(),
     ...hostedAdminSeams(plugin.api),
     ...integrationsAppSeams(),

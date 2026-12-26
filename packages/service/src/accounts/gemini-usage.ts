@@ -24,15 +24,10 @@ import { DateTime, Duration, Effect, Option, Redacted } from "effect";
 import { agentUserCommand } from "../agents/agent-user-command.js";
 import type { AgentBaseSeam } from "../agents/coder-host/agent-image.js";
 import { onAccountSandbox } from "../agents/sandbox-placement.js";
-import {
-  AGY_BOX_ENV,
-  AGY_FILES,
-  AGY_HOME,
-  AGY_INSTALLED,
-  planBoxClaimed,
-  planBoxDeletedLater,
-} from "./gemini-plan-box.js";
+import { AGY_BOX_ENV, AGY_FILES, AGY_HOME, AGY_INSTALLED } from "./gemini-plan-box.js";
 import { type GeminiPlanFiles, openGeminiPlan } from "./gemini-plan-credential.js";
+import { planBoxClaimed, planBoxDeletedLater } from "./plan-login-box.js";
+import type { SignedInPlan } from "./sandbox-plan-login.js";
 
 const USAGE_BOX = {
   LABEL: "gemini-usage-",
@@ -94,18 +89,13 @@ const signedInEnv = ({ token, authState }: GeminiPlanFiles) => ({
     : { [RUNNER_ENV.AGY_AUTH_STATE]: Redacted.value(authState) }),
 });
 
-export interface SignedInPlan {
-  readonly subscriptionId: string;
-  readonly savedAt: Date;
-}
-
 export const keepSignedInUsage = /* @__PURE__ */ Effect.fnUntraced(
-  function* (userId: string, plan: SignedInPlan, sandboxName: string) {
+  function* ({ userId, subscriptionId, savedAt, sandboxName }: SignedInPlan) {
     const asked = yield* DateTime.nowAsDate;
     const windows = yield* usagePrinted(sandboxName, USAGE_SCRIPT, READ_WITHIN.SIGNED_IN);
 
     if (windows.length === 0) return;
-    yield* setPlanUsageWindows(userId, plan.subscriptionId, windows, asked, null, plan.savedAt);
+    yield* setPlanUsageWindows(userId, subscriptionId, windows, asked, null, savedAt);
   },
   Effect.catch((failure) =>
     Effect.logWarning(`A Google AI plan's first usage read failed: ${failure._tag}`),

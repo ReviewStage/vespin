@@ -1,7 +1,8 @@
 import {
   type ChatGptDeviceSettled,
   type FastAccess,
-  type GeminiPlanLoginSettled,
+  type PlanLoginKind,
+  type PlanLoginSettled,
   PROVIDER_KEY_KIND,
   type ProviderKeyKind,
   type ProviderKeyProvider,
@@ -111,10 +112,11 @@ export const accountChatGptDeviceLogin = pgTable(
   ],
 );
 
-export const accountGeminiPlanLogin = pgTable(
+export const accountPlanLogin = pgTable(
   "account_gemini_plan_login",
   {
     loginId: text("login_id").primaryKey(),
+    kind: text("kind").$type<PlanLoginKind>().notNull().default(PROVIDER_KEY_KIND.GEMINI_PLAN),
     organizationId: text("organization_id").notNull(),
     userId: text("user_id")
       .notNull()
@@ -124,7 +126,7 @@ export const accountGeminiPlanLogin = pgTable(
     codeSentAt: timestamptz("code_sent_at"),
     adds: boolean("adds").notNull().default(false),
     replaces: text("replaces"),
-    outcome: text("outcome").$type<GeminiPlanLoginSettled>(),
+    outcome: text("outcome").$type<PlanLoginSettled>(),
     expiresAt: timestamptz("expires_at").notNull(),
     createdAt: timestamptz("created_at").notNull(),
   },

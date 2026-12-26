@@ -1,33 +1,46 @@
-import { GEMINI_PLAN_LOGIN, type GeminiPlanLoginSettled } from "@repo/features/provider-key-wire";
+import {
+  PLAN_LOGIN,
+  PLAN_LOGIN_KINDS,
+  type PlanLoginKind,
+  type PlanLoginSettled,
+} from "@repo/features/provider-key-wire";
 import { and, eq, isNull, ne, or } from "drizzle-orm";
 import { Effect, Option, Schema } from "effect";
 import { SqlClient, SqlSchema } from "effect/sql";
 import { Database, type DatabaseServices } from "../core/query.js";
 import { findRowOption, type RowOf } from "../core/rows.js";
-import { accountGeminiPlanLogin } from "../schemas/account-provider-key.js";
+import { accountPlanLogin } from "../schemas/account-provider-key.js";
 import type { TaskStoreEffect, TaskStoreFailure } from "./task-store.js";
 
-export interface GeminiPlanLoginOwner {
+export interface PlanLoginOwner {
   readonly userId: string;
   readonly loginId: string;
+  readonly kind: PlanLoginKind;
 }
 
 const LOGIN_LOCK = 53;
 
 const SettledSchema = Schema.Literals([
-  GEMINI_PLAN_LOGIN.CONNECTED,
-  GEMINI_PLAN_LOGIN.EXPIRED,
-  GEMINI_PLAN_LOGIN.REFUSED,
+  PLAN_LOGIN.CONNECTED,
+  PLAN_LOGIN.EXPIRED,
+  PLAN_LOGIN.REFUSED,
 ]);
 
-const OwnerSchema = Schema.Struct({ userId: Schema.String, loginId: Schema.String });
+const KindSchema = Schema.Literals(PLAN_LOGIN_KINDS);
 
-export type GeminiPlanLoginRow = RowOf<typeof readLogin>;
+const OwnerSchema = Schema.Struct({
+  userId: Schema.String,
+  loginId: Schema.String,
+  kind: KindSchema,
+});
 
-const ownLogin = (owner: GeminiPlanLoginOwner) =>
+export type PlanLoginRow = RowOf<typeof readLogin>;
+
+const ownLogin = (owner: PlanLoginOwner) =>
   and(
-    eq(accountGeminiPlanLogin.userId, owner.userId),
-    eq(accountGeminiPlanLogin.loginId, owner.loginId),
+    eq(accountPlanLogin.userId, owner.userId),
+    eq(accountPlanLogin.loginId, owner.loginId),
+    eq(accountPlanLogin.kind, owner.kind),
   );
 
 const insertLogin = SqlSchema.void({
@@ -42,8 +55,9 @@ const insertLogin = SqlSchema.void({
   }),
   execute: (write) =>
     Database.use((db) =>
-      db.insert(accountGeminiPlanLogin).values({
+      db.insert(accountPlanLogin).values({
         loginId: write.loginId,
+        kind: write.kind,
         organizationId: write.workspaceId,
         userId: write.userId,
         sandboxName: write.sandboxName,
@@ -64,42 +78,41 @@ const deleteOthers = SqlSchema.findAll({
   execute: (owner) =>
     Database.use((db) =>
       db
-        .delete(accountGeminiPlanLogin)
+        .delete(accountPlanLogin)
         .where(
           and(
-            eq(accountGeminiPlanLogin.userId, owner.userId),
-            eq(accountGeminiPlanLogin.organizationId, owner.workspaceId),
-            ne(accountGeminiPlanLogin.loginId, owner.loginId),
+            eq(accountPlanLogin.userId, owner.userId),
+            eq(accountPlanLogin.organizationId, owner.workspaceId),
+            eq(accountPlanLogin.kind, owner.kind),
+            ne(accountPlanLogin.loginId, owner.loginId),
           ),
         )
-        .returning({ sandboxName: accountGeminiPlanLogin.sandboxName }),
+        .returning({ sandboxName: accountPlanLogin.sandboxName }),
     ),
 });
 
 const loginColumns = {
-  organizationId: accountGeminiPlanLogin.organizationId,
-  sandboxName: accountGeminiPlanLogin.sandboxName,
-  adds: accountGeminiPlanLogin.adds,
-  replaces: accountGeminiPlanLogin.replaces,
-  commandId: accountGeminiPlanLogin.commandId,
-  codeSentAt: accountGeminiPlanLogin.codeSentAt,
-  outcome: accountGeminiPlanLogin.outcome,
-  expiresAt: accountGeminiPlanLogin.expiresAt,
+  organizationId: accountPlanLogin.organizationId,
+  sandboxName: accountPlanLogin.sandboxName,
+  adds: accountPlanLogin.adds,
+  replaces: accountPlanLogin.replaces,
+  commandId: accountPlanLogin.commandId,
+  codeSentAt: accountPlanLogin.codeSentAt,
+  outcome: accountPlanLogin.outcome,
+  expiresAt: accountPlanLogin.expiresAt,
 };
 
 const readLogin = findRowOption({
   Request: OwnerSchema,
   execute: (owner) =>
-    Database.use((db) =>
-      db.select(loginColumns).from(accountGeminiPlanLogin).where(ownLogin(owner)),
-    ),
+    Database.use((db) => db.select(loginColumns).from(accountPlanLogin).where(ownLogin(owner))),
 });
 
 const lockLogin = findRowOption({
   Request: OwnerSchema,
   execute: (owner) =>
     Database.use((db) =>
-      db.select(loginColumns).from(accountGeminiPlanLogin).where(ownLogin(owner)).for("update"),
+      db.select(loginColumns).from(accountPlanLogin).where(ownLogin(owner)).for("update"),
     ),
 });
 
@@ -113,10 +126,10 @@ const writeCommand = SqlSchema.findAll({
   execute: ({ commandId, sandboxName, ...owner }) =>
     Database.use((db) =>
       db
-        .update(accountGeminiPlanLogin)
+        .update(accountPlanLogin)
         .set({ commandId, sandboxName })
-        .where(and(ownLogin(owner), isNull(accountGeminiPlanLogin.outcome)))
-        .returning({ loginId: accountGeminiPlanLogin.loginId }),
+        .where(and(ownLogin(owner), isNull(accountPlanLogin.outcome)))
+        .returning({ loginId: accountPlanLogin.loginId }),
     ),
 });
 
@@ -126,16 +139,16 @@ const claimCode = SqlSchema.findAll({
   execute: ({ now, ...owner }) =>
     Database.use((db) =>
       db
-        .update(accountGeminiPlanLogin)
+        .update(accountPlanLogin)
         .set({ codeSentAt: now })
         .where(
           and(
             ownLogin(owner),
-            isNull(accountGeminiPlanLogin.codeSentAt),
-            isNull(accountGeminiPlanLogin.outcome),
+            isNull(accountPlanLogin.codeSentAt),
+            isNull(accountPlanLogin.outcome),
           ),
         )
-        .returning({ loginId: accountGeminiPlanLogin.loginId }),
+        .returning({ loginId: accountPlanLogin.loginId }),
     ),
 });
 
@@ -145,27 +158,28 @@ const settleLogin = SqlSchema.findAll({
   execute: ({ outcome, ...owner }) =>
     Database.use((db) =>
       db
-        .update(accountGeminiPlanLogin)
+        .update(accountPlanLogin)
         .set({ outcome })
-        .where(and(ownLogin(owner), isNull(accountGeminiPlanLogin.outcome)))
-        .returning({ loginId: accountGeminiPlanLogin.loginId }),
+        .where(and(ownLogin(owner), isNull(accountPlanLogin.outcome)))
+        .returning({ loginId: accountPlanLogin.loginId }),
     ),
 });
 
 const deleteAll = SqlSchema.findAll({
-  Request: Schema.Struct({ userId: Schema.String, workspaceId: Schema.String }),
+  Request: Schema.Struct({ userId: Schema.String, workspaceId: Schema.String, kind: KindSchema }),
   Result: Schema.Struct({ sandboxName: Schema.String }),
-  execute: ({ userId, workspaceId }) =>
+  execute: ({ userId, workspaceId, kind }) =>
     Database.use((db) =>
       db
-        .delete(accountGeminiPlanLogin)
+        .delete(accountPlanLogin)
         .where(
           and(
-            eq(accountGeminiPlanLogin.userId, userId),
-            eq(accountGeminiPlanLogin.organizationId, workspaceId),
+            eq(accountPlanLogin.userId, userId),
+            eq(accountPlanLogin.organizationId, workspaceId),
+            eq(accountPlanLogin.kind, kind),
           ),
         )
-        .returning({ sandboxName: accountGeminiPlanLogin.sandboxName }),
+        .returning({ sandboxName: accountPlanLogin.sandboxName }),
     ),
 });
 
@@ -173,24 +187,26 @@ const deleteLandingOn = SqlSchema.findAll({
   Request: Schema.Struct({
     userId: Schema.String,
     workspaceId: Schema.String,
+    kind: KindSchema,
     subscriptionId: Schema.String,
   }),
   Result: Schema.Struct({ sandboxName: Schema.String }),
-  execute: ({ userId, workspaceId, subscriptionId }) =>
+  execute: ({ userId, workspaceId, kind, subscriptionId }) =>
     Database.use((db) =>
       db
-        .delete(accountGeminiPlanLogin)
+        .delete(accountPlanLogin)
         .where(
           and(
-            eq(accountGeminiPlanLogin.userId, userId),
-            eq(accountGeminiPlanLogin.organizationId, workspaceId),
+            eq(accountPlanLogin.userId, userId),
+            eq(accountPlanLogin.organizationId, workspaceId),
+            eq(accountPlanLogin.kind, kind),
             or(
-              eq(accountGeminiPlanLogin.replaces, subscriptionId),
-              and(eq(accountGeminiPlanLogin.adds, false), isNull(accountGeminiPlanLogin.replaces)),
+              eq(accountPlanLogin.replaces, subscriptionId),
+              and(eq(accountPlanLogin.adds, false), isNull(accountPlanLogin.replaces)),
             ),
           ),
         )
-        .returning({ sandboxName: accountGeminiPlanLogin.sandboxName }),
+        .returning({ sandboxName: accountPlanLogin.sandboxName }),
     ),
 });
 
@@ -200,22 +216,22 @@ const deleteLogin = SqlSchema.findAll({
   execute: (owner) =>
     Database.use((db) =>
       db
-        .delete(accountGeminiPlanLogin)
+        .delete(accountPlanLogin)
         .where(ownLogin(owner))
-        .returning({ sandboxName: accountGeminiPlanLogin.sandboxName }),
+        .returning({ sandboxName: accountPlanLogin.sandboxName }),
     ),
 });
 
-export interface GeminiPlanLanding {
+export interface PlanLoginLanding {
   readonly add?: boolean;
   readonly subscriptionId?: string;
 }
 
-export function beginGeminiPlanLogin(
-  owner: GeminiPlanLoginOwner,
+export function beginPlanLogin(
+  owner: PlanLoginOwner,
   workspaceId: string,
   sandboxName: string,
-  landing: GeminiPlanLanding,
+  landing: PlanLoginLanding,
   expiresAt: Date,
   now: Date,
 ): TaskStoreEffect<readonly string[]> {
@@ -240,60 +256,54 @@ export function beginGeminiPlanLogin(
   );
 }
 
-export function readGeminiPlanLogin(
-  owner: GeminiPlanLoginOwner,
-): TaskStoreEffect<Option.Option<GeminiPlanLoginRow>> {
+export function readPlanLogin(owner: PlanLoginOwner): TaskStoreEffect<Option.Option<PlanLoginRow>> {
   return readLogin(owner);
 }
 
-export function withGeminiPlanLoginLocked<A, E>(
-  owner: GeminiPlanLoginOwner,
-  body: (row: Option.Option<GeminiPlanLoginRow>) => Effect.Effect<A, E, DatabaseServices>,
+export function withPlanLoginLocked<A, E>(
+  owner: PlanLoginOwner,
+  body: (row: Option.Option<PlanLoginRow>) => Effect.Effect<A, E, DatabaseServices>,
 ): Effect.Effect<A, E | TaskStoreFailure, DatabaseServices> {
   return Effect.flatMap(SqlClient.SqlClient, (client) =>
     client.withTransaction(Effect.flatMap(lockLogin(owner), body)),
   );
 }
 
-export function recordGeminiPlanLoginCommand(
-  owner: GeminiPlanLoginOwner,
+export function recordPlanLoginCommand(
+  owner: PlanLoginOwner,
   sandboxName: string,
   commandId: string,
 ): TaskStoreEffect<boolean> {
   return Effect.map(writeCommand({ ...owner, commandId, sandboxName }), (rows) => rows.length > 0);
 }
 
-export function claimGeminiPlanLoginCode(
-  owner: GeminiPlanLoginOwner,
-  now: Date,
-): TaskStoreEffect<boolean> {
+export function claimPlanLoginCode(owner: PlanLoginOwner, now: Date): TaskStoreEffect<boolean> {
   return Effect.map(claimCode({ ...owner, now }), (rows) => rows.length > 0);
 }
 
-export function settleGeminiPlanLogin(
-  owner: GeminiPlanLoginOwner,
-  outcome: GeminiPlanLoginSettled,
+export function settlePlanLogin(
+  owner: PlanLoginOwner,
+  outcome: PlanLoginSettled,
 ): TaskStoreEffect<boolean> {
   return Effect.map(settleLogin({ ...owner, outcome }), (rows) => rows.length > 0);
 }
 
-export function dropGeminiPlanLogin(
-  owner: GeminiPlanLoginOwner,
-): TaskStoreEffect<Option.Option<string>> {
+export function dropPlanLogin(owner: PlanLoginOwner): TaskStoreEffect<Option.Option<string>> {
   return Effect.map(deleteLogin(owner), (rows) =>
     Option.fromUndefinedOr(rows[0]).pipe(Option.map((row) => row.sandboxName)),
   );
 }
 
-export function dropGeminiPlanLogins(
+export function dropPlanLogins(
   userId: string,
   workspaceId: string,
+  kind: PlanLoginKind,
   subscriptionId?: string,
 ): TaskStoreEffect<readonly string[]> {
   const deleted =
     subscriptionId === undefined
-      ? deleteAll({ userId, workspaceId })
-      : deleteLandingOn({ userId, workspaceId, subscriptionId });
+      ? deleteAll({ userId, workspaceId, kind })
+      : deleteLandingOn({ userId, workspaceId, kind, subscriptionId });
 
   return Effect.map(deleted, (rows) => rows.map((row) => row.sandboxName));
 }

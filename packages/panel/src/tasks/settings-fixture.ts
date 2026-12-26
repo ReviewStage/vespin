@@ -1531,6 +1531,12 @@ const ANSWERS: StagedAnswers = {
   [ACT_KIND.COMPUTER_USE_STATUS]: () => ({
     permissions: { screenRecording: true, accessibility: false, fullDiskAccess: false },
   }),
+  [ACT_KIND.CLAUDE_PLAN_START]: () => ({
+    loginId: "fixture-claude-login",
+    intervalSeconds: 3,
+    expiresAt: NOW + 10 * MINUTE,
+    loginUrl: "https://claude.ai/oauth/authorize?state=fixture",
+  }),
   [ACT_KIND.HOSTS_PAIRING_READ]: () => ({
     name: "fra-02",
     platform: DEVICE_PLATFORM.LINUX,

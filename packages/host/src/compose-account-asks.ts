@@ -2,11 +2,15 @@ import type { HostedAgentClient } from "@repo/features";
 import type {
   ChatGptDevicePollAnswerView,
   ChatGptDeviceStartAnswerView,
-  GeminiPlanPollAnswerView,
-  GeminiPlanStartAnswerView,
   GitHubTokenAnswerView,
   GitHubTokenSaveParams,
   MemorySaveParams,
+  PlanLoginCodeParams,
+  PlanLoginParams,
+  PlanLoginPollAnswerView,
+  PlanLoginStartAnswerView,
+  PlanLoginStartParams,
+  PlanLoginWaitParams,
   ProviderKeyRemoveParams,
   ProviderKeySaveParams,
   ProviderKeysAnswerView,
@@ -139,6 +143,10 @@ export type AccountAsksClient = Pick<
   | "pollGeminiPlanLogin"
   | "sendGeminiPlanLoginCode"
   | "cancelGeminiPlanLogin"
+  | "startClaudePlanLogin"
+  | "pollClaudePlanLogin"
+  | "sendClaudePlanLoginCode"
+  | "cancelClaudePlanLogin"
   | "readGitHubToken"
   | "readAllowedCommands"
   | "saveGitHubToken"
@@ -250,10 +258,14 @@ function deviceSettled(answer: ChatGptDevicePollAnswerView): boolean {
   return "failure" in answer || answer.outcome !== CHATGPT_DEVICE_LOGIN.PENDING;
 }
 
-function geminiPlanMoved(
-  since: GeminiPlanPollAnswerView,
-  answer: GeminiPlanPollAnswerView,
-): boolean {
+interface PlanLoginCalls {
+  readonly start: AccountAsksClient["startGeminiPlanLogin"];
+  readonly poll: AccountAsksClient["pollGeminiPlanLogin"];
+  readonly code: AccountAsksClient["sendGeminiPlanLoginCode"];
+  readonly cancel: AccountAsksClient["cancelGeminiPlanLogin"];
+}
+
+function planLoginMoved(since: PlanLoginPollAnswerView, answer: PlanLoginPollAnswerView): boolean {
   return "failure" in answer || "failure" in since || answer.outcome !== since.outcome;
 }
 
@@ -536,7 +548,7 @@ function writesAnswered(
 
         return dependencies.accountId() === sentFor ? answer : SIGNED_OUT_SINCE;
       }),
-    deviceAnswered: <A extends ChatGptDevicePollAnswerView | GeminiPlanPollAnswerView>(
+    deviceAnswered: <A extends ChatGptDevicePollAnswerView | PlanLoginPollAnswerView>(
       workspaceId: string,
       answer: A,
     ) =>
@@ -635,14 +647,14 @@ function actsOf(
   const loginsIn = new Map<string, string>();
 
   const loginStarted = (
-    answer: ChatGptDeviceStartAnswerView | GeminiPlanStartAnswerView,
+    answer: ChatGptDeviceStartAnswerView | PlanLoginStartAnswerView,
     workspaceId: string,
   ) =>
     Effect.sync(() => {
       if ("loginId" in answer) loginsIn.set(answer.loginId, workspaceId);
     });
 
-  const loginAnswered = <A extends ChatGptDevicePollAnswerView | GeminiPlanPollAnswerView>(
+  const loginAnswered = <A extends ChatGptDevicePollAnswerView | PlanLoginPollAnswerView>(
     loginId: string,
     answer: A,
   ) => {
@@ -650,6 +662,42 @@ function actsOf(
 
     return workspaceId === undefined ? Effect.succeed(answer) : deviceAnswered(workspaceId, answer);
   };
+
+  const planLogin = (calls: PlanLoginCalls) => ({
+    start: (start: PlanLoginStartParams) =>
+      Effect.tap(asked(calls.start(start)), (answer) => loginStarted(answer, start.workspaceId)),
+    wait: ({ loginId, intervalSeconds, since }: PlanLoginWaitParams) => {
+      const interval = Duration.seconds(intervalSeconds);
+      const poll = Effect.suspend(() => asked(calls.poll({ loginId })));
+      const drawn: PlanLoginPollAnswerView = { outcome: since };
+
+      return Effect.andThen(
+        Effect.sleep(interval),
+        Effect.repeat(poll, {
+          schedule: Schedule.spaced(interval),
+          until: (answer) => planLoginMoved(drawn, answer),
+        }),
+      ).pipe(Effect.flatMap((answer) => loginAnswered(loginId, answer)));
+    },
+    code: (code: PlanLoginCodeParams) =>
+      Effect.flatMap(asked(calls.code(code)), (answer) => loginAnswered(code.loginId, answer)),
+    cancel: (login: PlanLoginParams) =>
+      Effect.flatMap(asked(calls.cancel(login)), (answer) => loginAnswered(login.loginId, answer)),
+  });
+
+  const geminiPlan = planLogin({
+    start: (start) => client.startGeminiPlanLogin(start),
+    poll: (login) => client.pollGeminiPlanLogin(login),
+    code: (code) => client.sendGeminiPlanLoginCode(code),
+    cancel: (login) => client.cancelGeminiPlanLogin(login),
+  });
+
+  const claudePlan = planLogin({
+    start: (start) => client.startClaudePlanLogin(start),
+    poll: (login) => client.pollClaudePlanLogin(login),
+    code: (code) => client.sendClaudePlanLoginCode(code),
+    cancel: (login) => client.cancelClaudePlanLogin(login),
+  });
 
   const spendResetCredit = client.useResetCredit.bind(client);
 
@@ -711,31 +759,14 @@ function actsOf(
       Effect.flatMap(asked(client.cancelChatGptDeviceLogin(login)), (answer) =>
         loginAnswered(login.loginId, answer),
       ),
-    GEMINI_PLAN_START: (start) =>
-      Effect.tap(asked(client.startGeminiPlanLogin(start)), (answer) =>
-        loginStarted(answer, start.workspaceId),
-      ),
-    GEMINI_PLAN_WAIT: ({ loginId, intervalSeconds, since }) => {
-      const interval = Duration.seconds(intervalSeconds);
-      const poll = Effect.suspend(() => asked(client.pollGeminiPlanLogin({ loginId })));
-      const drawn: GeminiPlanPollAnswerView = { outcome: since };
-
-      return Effect.andThen(
-        Effect.sleep(interval),
-        Effect.repeat(poll, {
-          schedule: Schedule.spaced(interval),
-          until: (answer) => geminiPlanMoved(drawn, answer),
-        }),
-      ).pipe(Effect.flatMap((answer) => loginAnswered(loginId, answer)));
-    },
-    GEMINI_PLAN_CODE: (code) =>
-      Effect.flatMap(asked(client.sendGeminiPlanLoginCode(code)), (answer) =>
-        loginAnswered(code.loginId, answer),
-      ),
-    GEMINI_PLAN_CANCEL: (login) =>
-      Effect.flatMap(asked(client.cancelGeminiPlanLogin(login)), (answer) =>
-        loginAnswered(login.loginId, answer),
-      ),
+    GEMINI_PLAN_START: geminiPlan.start,
+    GEMINI_PLAN_WAIT: geminiPlan.wait,
+    GEMINI_PLAN_CODE: geminiPlan.code,
+    GEMINI_PLAN_CANCEL: geminiPlan.cancel,
+    CLAUDE_PLAN_START: claudePlan.start,
+    CLAUDE_PLAN_WAIT: claudePlan.wait,
+    CLAUDE_PLAN_CODE: claudePlan.code,
+    CLAUDE_PLAN_CANCEL: claudePlan.cancel,
     GITHUB_TOKEN_SAVE: instantly(
       githubTokenSaved(tokenSave, dependencies.kernel),
       SIGNED_OUT_SINCE,

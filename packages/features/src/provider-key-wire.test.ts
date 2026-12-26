@@ -191,55 +191,33 @@ it("hints a Cursor key by its prefix and last four characters", () => {
 
 it("gives actionable copy for credential mix-ups", () => {
   expect(
-    pastedKeyRejectionWords(
-      { provider: PROVIDER_KEY_PROVIDER.ANTHROPIC, kind: PROVIDER_KEY_KIND.CLAUDE_SETUP_TOKEN },
-      {
-        reason: PASTED_KEY_REJECTION.WRONG_KIND,
-        detected: {
-          provider: PROVIDER_KEY_PROVIDER.ANTHROPIC,
-          kind: PROVIDER_KEY_KIND.API_KEY,
-        },
+    pastedKeyRejectionWords(PROVIDER_KEY_PROVIDER.ANTHROPIC, {
+      reason: PASTED_KEY_REJECTION.WRONG_KIND,
+      detected: {
+        provider: PROVIDER_KEY_PROVIDER.ANTHROPIC,
+        kind: PROVIDER_KEY_KIND.CLAUDE_SETUP_TOKEN,
       },
-    ),
-  ).toMatch(/Anthropic API key.*API key/i);
-
-  expect(
-    pastedKeyRejectionWords(
-      { provider: PROVIDER_KEY_PROVIDER.ANTHROPIC, kind: PROVIDER_KEY_KIND.API_KEY },
-      {
-        reason: PASTED_KEY_REJECTION.WRONG_KIND,
-        detected: {
-          provider: PROVIDER_KEY_PROVIDER.ANTHROPIC,
-          kind: PROVIDER_KEY_KIND.CLAUDE_SETUP_TOKEN,
-        },
-      },
-    ),
+    }),
   ).toMatch(/Claude setup-token.*Claude plan/i);
 
   expect(
-    pastedKeyRejectionWords(
-      { provider: PROVIDER_KEY_PROVIDER.ANTHROPIC, kind: PROVIDER_KEY_KIND.API_KEY },
-      {
-        reason: PASTED_KEY_REJECTION.WRONG_KIND,
-        detected: {
-          provider: PROVIDER_KEY_PROVIDER.OPENAI,
-          kind: PROVIDER_KEY_KIND.API_KEY,
-        },
+    pastedKeyRejectionWords(PROVIDER_KEY_PROVIDER.ANTHROPIC, {
+      reason: PASTED_KEY_REJECTION.WRONG_KIND,
+      detected: {
+        provider: PROVIDER_KEY_PROVIDER.OPENAI,
+        kind: PROVIDER_KEY_KIND.API_KEY,
       },
-    ),
+    }),
   ).toMatch(/OpenAI key.*Codex/i);
 
   expect(
-    pastedKeyRejectionWords(
-      { provider: PROVIDER_KEY_PROVIDER.OPENAI, kind: PROVIDER_KEY_KIND.API_KEY },
-      {
-        reason: PASTED_KEY_REJECTION.WRONG_KIND,
-        detected: {
-          provider: PROVIDER_KEY_PROVIDER.GOOGLE,
-          kind: PROVIDER_KEY_KIND.API_KEY,
-        },
+    pastedKeyRejectionWords(PROVIDER_KEY_PROVIDER.OPENAI, {
+      reason: PASTED_KEY_REJECTION.WRONG_KIND,
+      detected: {
+        provider: PROVIDER_KEY_PROVIDER.GOOGLE,
+        kind: PROVIDER_KEY_KIND.API_KEY,
       },
-    ),
+    }),
   ).toMatch(/Gemini key.*Gemini/i);
 });
 

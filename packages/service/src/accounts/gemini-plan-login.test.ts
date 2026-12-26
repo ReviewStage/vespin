@@ -8,53 +8,35 @@ import { listProviderKeyRows } from "@repo/database/models/provider-key-store";
 import { sandboxReleaseTombstoneTable } from "@repo/database/schemas";
 import { accountProviderKey } from "@repo/database/schemas/account-provider-key";
 import { member, organization } from "@repo/database/schemas/auth";
-import { getTestDB, openAccount, openWorkspace } from "@repo/database/testing";
+import { getTestDB, openWorkspace } from "@repo/database/testing";
 import {
-  GEMINI_PLAN_LOGIN,
+  PLAN_LOGIN,
   PROVIDER_KEY_KIND,
   PROVIDER_KEY_PROVIDER,
   PROVIDER_KEY_STATUS,
 } from "@repo/features/provider-key-wire";
 import { SandboxRegistry, SandboxUnavailable } from "@repo/sandbox";
-import { MEMORY_CALL, type MemoryCommand, memorySandbox } from "@repo/sandbox/testing";
-import type { WireBoundaryInput } from "@repo/wire";
-import {
-  HTTP_STATUS,
-  jsonResponse,
-  type RecordedRequest,
-  recordingHttpClient,
-} from "@repo/wire/testing";
+import { MEMORY_CALL, memorySandbox } from "@repo/sandbox/testing";
+import { HTTP_STATUS, jsonResponse, type RecordedRequest } from "@repo/wire/testing";
 import { eq } from "drizzle-orm";
-import {
-  Cause,
-  Clock,
-  Deferred,
-  Effect,
-  Fiber,
-  Layer,
-  Logger,
-  Predicate,
-  Redacted,
-  Result,
-} from "effect";
-import { SqlClient } from "effect/sql";
+import { Clock, Deferred, Effect, Fiber, Layer, Predicate, Redacted, Result } from "effect";
 import { TestClock } from "effect/testing";
 import { expect } from "vitest";
 import type { AgentBaseSeam } from "../agents/coder-host/agent-image.js";
 import { deploymentSandboxLayer } from "../agents/deployment-sandboxes.js";
-import { HostedEnvironment, type HostedEnvironmentValues } from "../environment.js";
-import { recordingProductAnalytics, SERVER_EVENT } from "../events/server-events.js";
-import { keptAfterResponse } from "../http/after-response.js";
-import { sessionOfBearer } from "../testing/bearer-session.js";
-import { noHostedEnvironment } from "../testing/hosted-environment.js";
-import { hostedAnswer } from "../testing/hosted-route.js";
-import { providerKeysProcedures } from "./provider-keys-procedures.js";
-
-const ORIGIN = "https://app.test";
+import { SERVER_EVENT } from "../events/server-events.js";
+import {
+  ANALYTICS,
+  baseGiven,
+  countedRejections,
+  loginCommand,
+  openPlanLogins,
+  PLAN_LOGIN_BASE,
+  PLAN_LOGIN_RING,
+  waitedOut,
+} from "../testing/plan-login-rig.js";
 
 const PREVIEW = { VERCEL_ENV: "preview", DATABASE_URL: "postgres://preview.test/vespin" };
-const RING = `1:${Buffer.alloc(32, 3).toString("base64")}`;
-const BASE = { snapshotId: "snap_base" } as const;
 
 const SIGN_IN_URL =
   "https://accounts.google.com/o/oauth2/auth?access_type=offline&client_id=test&state=abc";
@@ -101,21 +83,6 @@ function jwtWithPayload(payload: { readonly email?: string }): string {
 
   return `${header}.${body}.signature`;
 }
-
-const ENVIRONMENT: HostedEnvironmentValues = {
-  ...noHostedEnvironment,
-  providerKeyEncryptionKeys: Redacted.make(RING),
-};
-
-const ANALYTICS = recordingProductAnalytics();
-
-const countedRejections = (userId: string) =>
-  ANALYTICS.recorded
-    .filter((event) => event.userId === userId && event.name === SERVER_EVENT.PROVIDER_KEY_REJECT)
-    .map((event) => event.properties);
-
-const loginCommand = (commands: readonly MemoryCommand[]) =>
-  commands.find((command) => command.detached);
 
 const agySandbox = (
   agy: {
@@ -167,12 +134,10 @@ const agySandbox = (
 
 const BASE_REFUSED = "the agent base snapshot could not be read";
 
-const baseGiven: AgentBaseSeam = (create) => create(BASE);
-
 const REBUILT = { snapshotId: "snap_rebuilt" } as const;
 
 const baseRebuiltWhenGone: AgentBaseSeam = (create) =>
-  create(BASE).pipe(
+  create(PLAN_LOGIN_BASE).pipe(
     Effect.catchIf(
       (failure) => Predicate.isTagged(failure, "SnapshotGone"),
       () => create(REBUILT),
@@ -190,24 +155,6 @@ const openAccounts = (
     jsonResponse({ email: "alice@example.com" }),
 ) =>
   Effect.gen(function* () {
-    const db = yield* Database;
-    const [owner, other] = [yield* openAccount, yield* openAccount];
-
-    const workspace = `org-${randomUUID()}`;
-    yield* db
-      .insert(organization)
-      .values({ id: workspace, name: "Workspace", slug: workspace, createdAt: new Date() });
-
-    for (const id of [owner, other]) {
-      yield* db.insert(member).values({
-        id: randomUUID(),
-        organizationId: workspace,
-        userId: id,
-        role: "member",
-        createdAt: new Date(),
-      });
-    }
-
     const agy: Parameters<typeof agySandbox>[0] = {
       writesLogin,
       tokenFile: TOKEN_FILE,
@@ -217,67 +164,8 @@ const openAccounts = (
     };
 
     const sandbox = agySandbox(agy, starts);
-    const http = recordingHttpClient(userinfo);
-    const deferred = keptAfterResponse();
-    const logged: string[] = [];
 
-    const procedures = providerKeysProcedures({
-      resolveUserId: sessionOfBearer,
-      agentBase,
-    });
-
-    const ask = (
-      userId: string,
-      path: string,
-      body?: WireBoundaryInput,
-      method = "POST",
-      later = false,
-      sandboxes: Layer.Layer<SandboxRegistry> = sandbox.layer,
-    ) =>
-      Effect.gen(function* () {
-        const recorder = Logger.make(({ message, cause }) => {
-          logged.push(`${JSON.stringify(message)} ${Cause.pretty(cause)}`);
-        });
-
-        const services = Layer.mergeAll(
-          Layer.succeed(SqlClient.SqlClient, yield* SqlClient.SqlClient),
-          Layer.succeed(Database, db),
-          Layer.succeed(Clock.Clock, yield* Clock.Clock),
-          Layer.succeed(HostedEnvironment, ENVIRONMENT),
-          sandboxes,
-          http.layer,
-          ANALYTICS.layer,
-          Logger.layer([recorder]),
-          later ? deferred.layer : Layer.empty,
-        );
-
-        const request = new Request(new URL(path, ORIGIN), {
-          method,
-          headers: {
-            authorization: `Bearer ${userId}`,
-            ...(body === undefined ? undefined : { "content-type": "application/json" }),
-          },
-          ...(body === undefined ? undefined : { body: JSON.stringify(body) }),
-        });
-
-        const response = yield* hostedAnswer({ account: procedures }, services, request);
-        const text = yield* Effect.promise(() => response.text());
-        // SAFETY: the route answers JSON; the test compares it as the wire value it is.
-        const answered = JSON.parse(text) as Record<string, WireBoundaryInput>;
-
-        return { status: response.status, body: answered, text };
-      });
-
-    return { owner, other, workspace, sandbox, agy, http, ask, logged, deferred };
-  });
-
-const waitedOut = <A, E, R>(asked: Effect.Effect<A, E, R>) =>
-  Effect.gen(function* () {
-    const asking = yield* Effect.forkChild(asked);
-
-    while (asking.pollUnsafe() === undefined) yield* TestClock.adjust("1 second");
-
-    return yield* Fiber.join(asking);
+    return { sandbox, agy, ...(yield* openPlanLogins(sandbox, userinfo, agentBase)) };
   });
 
 const PATH = {
@@ -301,12 +189,12 @@ it.layer(getTestDB())("a Google AI plan's login through agy", (it) => {
 
         const waiting = yield* ask(owner, PATH.POLL, { loginId });
         assert.deepEqual(waiting.body, {
-          outcome: GEMINI_PLAN_LOGIN.AWAITING_CODE,
+          outcome: PLAN_LOGIN.AWAITING_CODE,
           loginUrl: SIGN_IN_URL,
         });
 
         const theirs = yield* ask(other, PATH.POLL, { loginId });
-        assert.equal(theirs.body.outcome, GEMINI_PLAN_LOGIN.CANCELED);
+        assert.equal(theirs.body.outcome, PLAN_LOGIN.CANCELED);
         yield* ask(other, PATH.CODE, { loginId, code: "4/someone-else" });
         yield* ask(other, PATH.CANCEL, { loginId });
         assert.equal(sandbox.state.deleted.length, 0, "another account's cancel drops nothing");
@@ -336,7 +224,7 @@ it.layer(getTestDB())("a Google AI plan's login through agy", (it) => {
         );
 
         const coded = yield* ask(owner, PATH.CODE, { loginId, code: ` ${CODE}\n` });
-        assert.equal(coded.body.outcome, GEMINI_PLAN_LOGIN.CONNECTED);
+        assert.equal(coded.body.outcome, PLAN_LOGIN.CONNECTED);
         assert.deepEqual(login?.input, [`${CODE}\n`]);
         assert.ok(
           !sandbox.state.commands.some((command) => command.ask.args.join(" ").includes(CODE)),
@@ -353,14 +241,14 @@ it.layer(getTestDB())("a Google AI plan's login through agy", (it) => {
         );
 
         const connected = yield* ask(owner, PATH.POLL, { loginId });
-        assert.equal(connected.body.outcome, GEMINI_PLAN_LOGIN.CONNECTED);
+        assert.equal(connected.body.outcome, PLAN_LOGIN.CONNECTED);
         assert.equal(sandbox.state.deleted.length, 1);
         assert.equal(sandbox.state.sandboxes.size, 0);
 
         const [row] = yield* listProviderKeyRows(owner, workspace, PROVIDER_KEY_KIND.GEMINI_PLAN);
 
         const opened = openProviderKey(
-          { current: 1, keys: new Map([[1, Redacted.make(Buffer.alloc(32, 3))]]) },
+          PLAN_LOGIN_RING,
           {
             userId: owner,
             provider: PROVIDER_KEY_PROVIDER.GOOGLE,
@@ -482,7 +370,7 @@ it.layer(getTestDB())("a Google AI plan's login through agy", (it) => {
       assert.equal(kept.length, 1);
 
       for (const answer of [coded, again]) {
-        assert.equal(answer.body.outcome, GEMINI_PLAN_LOGIN.CONNECTED);
+        assert.equal(answer.body.outcome, PLAN_LOGIN.CONNECTED);
         assert.ok(answer.text.includes(`"id":"${kept[0]?.id}"`));
       }
 
@@ -534,10 +422,10 @@ it.layer(getTestDB())("a Google AI plan's login through agy", (it) => {
       assert.deepEqual(
         [opening, waiting, coded, connected].map((answer) => answer.body.outcome),
         [
-          GEMINI_PLAN_LOGIN.STARTING,
-          GEMINI_PLAN_LOGIN.AWAITING_CODE,
-          GEMINI_PLAN_LOGIN.SIGNING_IN,
-          GEMINI_PLAN_LOGIN.CONNECTED,
+          PLAN_LOGIN.STARTING,
+          PLAN_LOGIN.AWAITING_CODE,
+          PLAN_LOGIN.SIGNING_IN,
+          PLAN_LOGIN.CONNECTED,
         ],
       );
     }),
@@ -557,11 +445,11 @@ it.layer(getTestDB())("a Google AI plan's login through agy", (it) => {
   it.effect("a base gone between the lookup and the box is read again, and the login goes on", () =>
     Effect.gen(function* () {
       const { owner, sandbox, ask } = yield* openAccounts(true, true, baseRebuiltWhenGone);
-      sandbox.state.goneSnapshots.add(BASE.snapshotId);
+      sandbox.state.goneSnapshots.add(PLAN_LOGIN_BASE.snapshotId);
       const started = yield* ask(owner, PATH.START);
       const waiting = yield* ask(owner, PATH.POLL, { loginId: String(started.body.loginId) });
 
-      assert.equal(waiting.body.outcome, GEMINI_PLAN_LOGIN.AWAITING_CODE);
+      assert.equal(waiting.body.outcome, PLAN_LOGIN.AWAITING_CODE);
       assert.deepEqual(
         sandbox.state.made.map((made) => made.from),
         [{ snapshotId: REBUILT.snapshotId }],
@@ -612,15 +500,15 @@ it.layer(getTestDB())("a Google AI plan's login through agy", (it) => {
       const answeredIn = (yield* Clock.currentTimeMillis) - sentAt;
       const connected = yield* ask(owner, PATH.POLL, { loginId });
 
-      assert.equal(coded.body.outcome, GEMINI_PLAN_LOGIN.SIGNING_IN);
+      assert.equal(coded.body.outcome, PLAN_LOGIN.SIGNING_IN);
       assert.ok(answeredIn <= 5_000, `answered in ${answeredIn} ms`);
-      assert.equal(connected.body.outcome, GEMINI_PLAN_LOGIN.CONNECTED);
+      assert.equal(connected.body.outcome, PLAN_LOGIN.CONNECTED);
     }),
   );
 
   it.effect.each([
-    { path: "agy is still signing in", writesLogin: false, standing: GEMINI_PLAN_LOGIN.SIGNING_IN },
-    { path: "it connected", writesLogin: true, standing: GEMINI_PLAN_LOGIN.CONNECTED },
+    { path: "agy is still signing in", writesLogin: false, standing: PLAN_LOGIN.SIGNING_IN },
+    { path: "it connected", writesLogin: true, standing: PLAN_LOGIN.CONNECTED },
   ])(
     "a poll stalled on its box neither holds up a code nor refuses the login once $path",
     ({ writesLogin, standing }) =>
@@ -689,7 +577,7 @@ it.layer(getTestDB())("a Google AI plan's login through agy", (it) => {
         const firstLoginId = String((yield* ask(owner, PATH.START)).body.loginId);
         const first = yield* ask(owner, PATH.CODE, { loginId: firstLoginId, code: CODE });
 
-        expect(first.body.outcome).toBe(GEMINI_PLAN_LOGIN.CONNECTED);
+        expect(first.body.outcome).toBe(PLAN_LOGIN.CONNECTED);
         expect(http.requests).toHaveLength(0);
 
         const [jwtRow] = yield* listProviderKeyRows(
@@ -709,7 +597,7 @@ it.layer(getTestDB())("a Google AI plan's login through agy", (it) => {
         const secondLoginId = String((yield* ask(owner, PATH.START, { add: true })).body.loginId);
         const second = yield* ask(owner, PATH.CODE, { loginId: secondLoginId, code: CODE });
 
-        expect(second.body.outcome).toBe(GEMINI_PLAN_LOGIN.CONNECTED);
+        expect(second.body.outcome).toBe(PLAN_LOGIN.CONNECTED);
         expect(http.requests).toHaveLength(0);
 
         const rows = yield* listProviderKeyRows(owner, workspace, PROVIDER_KEY_KIND.GEMINI_PLAN);
@@ -729,7 +617,7 @@ it.layer(getTestDB())("a Google AI plan's login through agy", (it) => {
         const firstLoginId = String((yield* ask(owner, PATH.START)).body.loginId);
         const first = yield* ask(owner, PATH.CODE, { loginId: firstLoginId, code: CODE });
 
-        expect(first.body.outcome).toBe(GEMINI_PLAN_LOGIN.CONNECTED);
+        expect(first.body.outcome).toBe(PLAN_LOGIN.CONNECTED);
         expect(http.requests).toHaveLength(1);
         expect(http.requests[0]?.url).toBe(GOOGLE_USERINFO_URL);
         expect(http.requests[0]?.headers.get("authorization")).toBe("Bearer ya29.test-access");
@@ -746,7 +634,7 @@ it.layer(getTestDB())("a Google AI plan's login through agy", (it) => {
         const secondLoginId = String((yield* ask(owner, PATH.START, { add: true })).body.loginId);
         const second = yield* ask(owner, PATH.CODE, { loginId: secondLoginId, code: CODE });
 
-        expect(second.body.outcome).toBe(GEMINI_PLAN_LOGIN.CONNECTED);
+        expect(second.body.outcome).toBe(PLAN_LOGIN.CONNECTED);
 
         const after = yield* listProviderKeyRows(owner, workspace, PROVIDER_KEY_KIND.GEMINI_PLAN);
         expect(after).toHaveLength(1);
@@ -769,7 +657,7 @@ it.layer(getTestDB())("a Google AI plan's login through agy", (it) => {
         const loginId = String((yield* ask(owner, PATH.START)).body.loginId);
         const coded = yield* ask(owner, PATH.CODE, { loginId, code: CODE });
 
-        expect(coded.body.outcome).toBe(GEMINI_PLAN_LOGIN.CONNECTED);
+        expect(coded.body.outcome).toBe(PLAN_LOGIN.CONNECTED);
 
         const [row] = yield* listProviderKeyRows(owner, workspace, PROVIDER_KEY_KIND.GEMINI_PLAN);
         expect(row?.accountEmail).toBeNull();
@@ -798,7 +686,7 @@ it.layer(getTestDB())("a Google AI plan's login through agy", (it) => {
       );
 
       const unread = yield* connect;
-      expect(unread.body.outcome).toBe(GEMINI_PLAN_LOGIN.CONNECTED);
+      expect(unread.body.outcome).toBe(PLAN_LOGIN.CONNECTED);
       expect(yield* keptWindows).toEqual([null]);
 
       agy.usage = usagePrinted(0.625);

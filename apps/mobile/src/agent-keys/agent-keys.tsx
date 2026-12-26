@@ -11,6 +11,7 @@ import {
   keyRemovalWords,
   keysOf,
   PLAN_DISCONNECT_WORDS,
+  PLAN_LOGIN_WORDS,
   planProblemWords,
   plansOf,
 } from "@repo/features/agent-credentials-model";
@@ -47,7 +48,7 @@ import { useWrite } from "../use-write.js";
 
 const WORDS = {
   CONNECTED: INTEGRATION_STATUS_WORDS[INTEGRATION_STATUS.CONNECTED],
-  ADD_CLAUDE_PLAN: "Paste a Claude token",
+  ADD_CLAUDE_PLAN: PLAN_LOGIN_WORDS[PROVIDER_KEY_PROVIDER.ANTHROPIC].SIGN_IN,
   ADD_CODEX_PLAN: "Sign in with ChatGPT",
   ADD_KEY: (provider: CredentialProvider) => `Add an ${HARNESS_INFO[provider].keyName} API key`,
   READING: "Loading your keys",
@@ -56,18 +57,8 @@ const WORDS = {
 const AGENT_KEY_ROUTE = {
   PASTE: "/agent-key",
   CHATGPT: "/chatgpt-sign-in",
+  CLAUDE: "/claude-sign-in",
 } as const;
-
-export const PASTE_KIND = {
-  TOKEN: "token",
-  KEY: "key",
-} as const;
-
-export type PasteKind = (typeof PASTE_KIND)[keyof typeof PASTE_KIND];
-
-function agentKeyPasteRoute(provider: CredentialProvider, kind: PasteKind) {
-  return { pathname: AGENT_KEY_ROUTE.PASTE, params: { provider, kind } } as const;
-}
 
 export interface Removal {
   readonly provider: CredentialProvider;
@@ -133,8 +124,6 @@ function HarnessSection({
   const plans = plansOf(answer, provider);
   const names = planNamesOf(provider, plans);
 
-  const paste = (kind: PasteKind) => router.push(agentKeyPasteRoute(provider, kind));
-
   const planRows = keepsPlan(provider)
     ? plans.map((plan) => (
         <NoteRow
@@ -190,7 +179,7 @@ function HarnessSection({
         <ActionRow
           label={WORDS.ADD_CLAUDE_PLAN}
           symbol={GLYPH.ADD}
-          onPress={() => paste(PASTE_KIND.TOKEN)}
+          onPress={() => router.push(AGENT_KEY_ROUTE.CLAUDE)}
         />
       ) : null}
       {provider === PROVIDER_KEY_PROVIDER.OPENAI ? (
@@ -203,7 +192,7 @@ function HarnessSection({
       <ActionRow
         label={WORDS.ADD_KEY(provider)}
         symbol={GLYPH.ADD}
-        onPress={() => paste(PASTE_KIND.KEY)}
+        onPress={() => router.push({ pathname: AGENT_KEY_ROUTE.PASTE, params: { provider } })}
       />
     </ListSection>
   );

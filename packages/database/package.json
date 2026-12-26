@@ -48,7 +48,7 @@
     "./models/attachment-body": "./src/models/attachment-body.js",
     "./models/attachment-reach": "./src/models/attachment-reach.js",
     "./models/chatgpt-device-login-store": "./src/models/chatgpt-device-login-store.js",
-    "./models/gemini-plan-login-store": "./src/models/gemini-plan-login-store.js",
+    "./models/plan-login-store": "./src/models/plan-login-store.js",
     "./models/child-titles": "./src/models/child-titles.js",
     "./models/agent-environment-store": "./src/models/agent-environment-store.js",
     "./models/agent-follower-store": "./src/models/agent-follower-store.js",

@@ -500,7 +500,7 @@ export const chatGptDevicePollAnswerSchema = EffectSchema.Struct({
 
 export type ChatGptDevicePollAnswer = typeof chatGptDevicePollAnswerSchema.Type;
 
-export const GEMINI_PLAN_LOGIN = {
+export const PLAN_LOGIN = {
   STARTING: "starting",
   AWAITING_CODE: "awaiting_code",
   SIGNING_IN: "signing_in",
@@ -510,54 +510,54 @@ export const GEMINI_PLAN_LOGIN = {
   CANCELED: "canceled",
 } as const;
 
-export type GeminiPlanLoginOutcome = (typeof GEMINI_PLAN_LOGIN)[keyof typeof GEMINI_PLAN_LOGIN];
+export type PlanLoginOutcome = (typeof PLAN_LOGIN)[keyof typeof PLAN_LOGIN];
 
-export type GeminiPlanLoginSettled =
-  | typeof GEMINI_PLAN_LOGIN.CONNECTED
-  | typeof GEMINI_PLAN_LOGIN.EXPIRED
-  | typeof GEMINI_PLAN_LOGIN.REFUSED;
+export type PlanLoginSettled =
+  | typeof PLAN_LOGIN.CONNECTED
+  | typeof PLAN_LOGIN.EXPIRED
+  | typeof PLAN_LOGIN.REFUSED;
 
-const GEMINI_PLAN_LOGIN_ID_MAX_CHARS = 64;
+const PLAN_LOGIN_ID_MAX_CHARS = 64;
 
-const GEMINI_PLAN_CODE_MAX_CHARS = 4096;
+const PLAN_LOGIN_CODE_MAX_CHARS = 4096;
 
-export const geminiPlanLoginStartAnswerSchema = EffectSchema.Struct({
+export const planLoginStartAnswerSchema = EffectSchema.Struct({
   loginId: EffectSchema.String,
   intervalSeconds: countedNumber,
   expiresAt: countedNumber,
   loginUrl: EffectSchema.optionalKey(EffectSchema.String),
 });
 
-export type GeminiPlanLoginStartAnswer = typeof geminiPlanLoginStartAnswerSchema.Type;
+export type PlanLoginStartAnswer = typeof planLoginStartAnswerSchema.Type;
 
-export const geminiPlanLoginStartRequestSchema = EffectSchema.Struct({
+export const planLoginStartRequestSchema = EffectSchema.Struct({
   ...keysWorkspaceField,
   add: EffectSchema.optionalKey(EffectSchema.Boolean),
   subscriptionId: EffectSchema.optionalKey(subscriptionIdSchema),
 });
 
-export type GeminiPlanLoginStartRequest = typeof geminiPlanLoginStartRequestSchema.Type;
+export type PlanLoginStartRequest = typeof planLoginStartRequestSchema.Type;
 
-export const geminiPlanLoginRequestSchema = EffectSchema.Struct({
+export const planLoginRequestSchema = EffectSchema.Struct({
   loginId: EffectSchema.String.check(
     EffectSchema.isMinLength(1),
-    EffectSchema.isMaxLength(GEMINI_PLAN_LOGIN_ID_MAX_CHARS),
+    EffectSchema.isMaxLength(PLAN_LOGIN_ID_MAX_CHARS),
   ),
 });
 
-export const geminiPlanLoginCodeRequestSchema = EffectSchema.Struct({
-  ...geminiPlanLoginRequestSchema.fields,
+export const planLoginCodeRequestSchema = EffectSchema.Struct({
+  ...planLoginRequestSchema.fields,
   code: EffectSchema.String.check(
     EffectSchema.isMinLength(1),
-    EffectSchema.isMaxLength(GEMINI_PLAN_CODE_MAX_CHARS),
+    EffectSchema.isMaxLength(PLAN_LOGIN_CODE_MAX_CHARS),
   ),
 });
 
-export const geminiPlanLoginPollAnswerSchema = EffectSchema.Struct({
-  outcome: literalsReadingUnknown(Object.values(GEMINI_PLAN_LOGIN), GEMINI_PLAN_LOGIN.REFUSED),
+export const planLoginPollAnswerSchema = EffectSchema.Struct({
+  outcome: literalsReadingUnknown(Object.values(PLAN_LOGIN), PLAN_LOGIN.REFUSED),
   loginUrl: EffectSchema.optionalKey(EffectSchema.String),
   message: EffectSchema.optionalKey(EffectSchema.String),
   keys: EffectSchema.optionalKey(providerKeysAnswerSchema),
 });
 
-export type GeminiPlanLoginPollAnswer = typeof geminiPlanLoginPollAnswerSchema.Type;
+export type PlanLoginPollAnswer = typeof planLoginPollAnswerSchema.Type;

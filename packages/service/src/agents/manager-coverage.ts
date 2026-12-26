@@ -225,6 +225,10 @@ export const MANAGER_EXCLUSIONS = {
     pollGeminiPlanLogin: NEEDS_BROWSER,
     sendGeminiPlanLoginCode: NEEDS_BROWSER,
     cancelGeminiPlanLogin: NEEDS_BROWSER,
+    startClaudePlanLogin: NEEDS_BROWSER,
+    pollClaudePlanLogin: NEEDS_BROWSER,
+    sendClaudePlanLoginCode: NEEDS_BROWSER,
+    cancelClaudePlanLogin: NEEDS_BROWSER,
   },
   admin: {
     billing: INTERNAL,
