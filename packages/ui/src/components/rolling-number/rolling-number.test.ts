@@ -8,6 +8,9 @@ import { RollingNumber } from "./rolling-number.js";
 
 const ROLL_MS = 900;
 
+const rounded = (digits: readonly number[]) =>
+  digits.map((digit) => Math.round(digit * 1000) / 1000);
+
 function mountRolling(t: { onTestFinished: (done: () => void) => void }) {
   vi.useFakeTimers();
   const container = document.body.appendChild(document.createElement("div"));
@@ -22,8 +25,8 @@ function mountRolling(t: { onTestFinished: (done: () => void) => void }) {
 
   return {
     container,
-    show: (value: number, text: string) =>
-      act(() => root.render(createElement(RollingNumber, { value, text }))),
+    show: (value: number, text: string, countsIn?: boolean) =>
+      act(() => root.render(createElement(RollingNumber, { value, text, countsIn }))),
     wait: (ms: number) => act(() => vi.advanceTimersByTime(ms)),
     drawn: () =>
       Array.from(container.querySelectorAll<HTMLElement>(".ui-rolling-number-stack"), (stack) => {
@@ -36,7 +39,7 @@ function mountRolling(t: { onTestFinished: (done: () => void) => void }) {
 
 test("a figure counts in from zero, then each digit rolls the way the value moved", (t) => {
   const { show, wait, drawn } = mountRolling(t);
-  const settled = () => drawn().map((digit) => Math.round(digit * 1000) / 1000);
+  const settled = () => rounded(drawn());
 
   show(18, "$18");
   expect(drawn()).toEqual([0, 0]);
@@ -58,6 +61,21 @@ test("a figure counts in from zero, then each digit rolls the way the value move
   show(1_029.5, "$1,029.50");
   wait(ROLL_MS + 50);
   expect(settled()).toEqual([1, 0, 2, 9, 5, 0]);
+});
+
+test("a figure that does not count in stands at its value, and rolls only once it moves", (t) => {
+  const { show, wait, drawn } = mountRolling(t);
+
+  show(18, "18", false);
+  expect(rounded(drawn())).toEqual([1, 8]);
+  wait(100);
+  expect(rounded(drawn())).toEqual([1, 8]);
+
+  show(19, "19", false);
+  wait(100);
+  expect(drawn()[0]).toBeCloseTo(1);
+  expect(drawn()[1]).toBeGreaterThan(8);
+  expect(drawn()[1]).toBeLessThan(9);
 });
 
 test("a figure reads as its text alone, and session replay never records its digits", (t) => {
