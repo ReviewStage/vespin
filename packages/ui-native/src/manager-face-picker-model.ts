@@ -7,6 +7,7 @@ import {
   emojiVariants,
   findEmoji,
   wearsEmoji,
+  withTypedTone,
 } from "@repo/features/emoji-model";
 import { emojiPresentation, emojiSchema } from "@repo/features/emoji-wire";
 import {
@@ -193,20 +194,27 @@ function charactersFound(tokens: readonly string[]): readonly ManagerFaceCharact
 function foundGroups(state: FacePickerState): readonly FaceGroup[] {
   const tokens = searchTokens(state.query);
   const typed = state.query.trim();
+  const typedDrawn = emojiPresentation(typed);
 
   const listed = (state.emoji ?? [])
     .flatMap((group) => group.emojis)
-    .find((one) => one.emoji === emojiPresentation(typed));
+    .find((one) => wearsEmoji(one, typedDrawn));
 
   const typedOne = isEmoji(typed) ? [listed ?? { emoji: typed }] : [];
 
   const named = findEmoji(state.emoji ?? [], state.query).filter(
-    (one) => emojiPresentation(one.emoji) !== emojiPresentation(typed),
+    (one) => emojiPresentation(one.emoji) !== typedDrawn,
   );
 
   const characters = charactersFound(tokens).map((one) => characterCell(one, state));
   const icons = findGlyphs(state.glyphs, state.query).map((one) => glyphCell(one.glyph, state));
-  const emoji = [...typedOne, ...named].map((one) => emojiCell(one, state));
+
+  const emoji = [
+    ...typedOne.map((one) =>
+      emojiCell(one, { ...state, tones: withTypedTone(one, typedDrawn, state.tones) }),
+    ),
+    ...named.map((one) => emojiCell(one, state)),
+  ];
 
   return [
     { key: FACE_TAB.CHARACTERS, name: FACE_PICKER_WORDS.CHARACTERS, cells: characters },

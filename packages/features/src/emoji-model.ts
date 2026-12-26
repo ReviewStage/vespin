@@ -218,6 +218,12 @@ export function wearsEmoji(choice: TonedEmoji, worn: string | undefined): worn i
   return choice.emoji === worn || emojiVariants(choice).some((one) => one.emoji === worn);
 }
 
+export function withTypedTone(choice: TonedEmoji, typed: string, tones: EmojiToneOf): EmojiToneOf {
+  const variant = emojiVariants(choice).find((one) => one.emoji === typed);
+
+  return variant === undefined ? tones : new Map([...tones, [choice.emoji, variant.tone]]);
+}
+
 export function findEmoji(groups: readonly EmojiGroup[], query: string): readonly EmojiChoice[] {
   const term = queryTerm(query);
   const tokens = wordsOf(term);

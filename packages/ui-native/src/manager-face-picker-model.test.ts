@@ -242,6 +242,20 @@ describe("manager-face-picker-model", () => {
       "👋",
       ...Object.values(tones),
     ]);
+
+    const [pasted] = faceGroups({
+      tab: FACE_TAB.EMOJI,
+      query: "👋🏽",
+      color: MANAGER_FACE_COLOR.BLUE,
+      recent: [],
+      standing: undefined,
+      glyphs: [],
+      emoji,
+      tones: new Map([["👋", EMOJI_SKIN_TONE.DARK]]),
+    });
+
+    expect(pasted?.cells).toMatchObject([{ key: "👋", face: { emoji: "👋🏽" } }]);
+    expect(pasted?.cells[0]?.variants).toHaveLength(6);
   });
 
   it("normalizes opening face and updates color live", () => {

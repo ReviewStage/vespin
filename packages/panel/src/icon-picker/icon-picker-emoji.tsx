@@ -10,6 +10,7 @@ import {
   emojiVariants,
   findEmoji,
   wearsEmoji,
+  withTypedTone,
 } from "@repo/features/emoji-model";
 import { emojiSchema } from "@repo/features/emoji-wire";
 import { loadingWords, noMatchWords } from "@repo/features/words";
@@ -308,7 +309,10 @@ function FoundEmoji({
   beside: IconPickerEmojiBeside | undefined;
 }): React.JSX.Element {
   const typed = query.trim();
-  const listed = loaded.groups?.flatMap((group) => group.emojis).find((one) => one.emoji === typed);
+
+  const listed = loaded.groups
+    ?.flatMap((group) => group.emojis)
+    .find((one) => (press.colors === undefined ? one.emoji === typed : wearsEmoji(one, typed)));
 
   const typedOne: readonly EmojiOne[] = isOneEmoji(typed)
     ? [listed ?? { emoji: typed, name: typed }]
@@ -334,7 +338,12 @@ function FoundEmoji({
     <>
       {firstEmoji ? (
         <IconPickerGroup name={TYPED_EMOJI}>
-          {typedOne.map((one) => choice(one, true))}
+          {typedOne.map((one) =>
+            emojiCell(one, chosen, true, {
+              ...press,
+              tones: withTypedTone(one, typed, press.tones),
+            }),
+          )}
         </IconPickerGroup>
       ) : null}
       {besideFound?.(!firstEmoji)}
