@@ -2,7 +2,7 @@
 
 import assert from "node:assert/strict";
 import { MOTION_DELAY_MS } from "@repo/brand";
-import { act, createElement } from "react";
+import { act, createElement, useState } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, test, vi } from "vitest";
 import { POPOVER_ALIGN, POPOVER_BOUNDS, type PopoverBounds } from "../../index.js";
@@ -240,6 +240,43 @@ test("the arrows pass over a row that cannot be picked, wrap both ways, and Ente
   assert.equal(document.activeElement, keys());
   assert.deepEqual([first, passed, wrapped, back], ["Opus", "Haiku", "Opus", "Haiku"]);
   assert.deepEqual(asked.said, ["pick haiku"]);
+});
+
+test("a switch under the list that adds rows keeps the highlight, so a second Enter turns it back", () => {
+  const root = createRoot(document.body.appendChild(document.createElement("div")));
+  roots.push(root);
+  const picked: string[] = [];
+
+  function Listing() {
+    const [all, setAll] = useState(false);
+
+    return createElement(SearchableMenu, {
+      id: "menu",
+      label: "Model",
+      placeholder: "Search models",
+      rows: [
+        { id: "opus", label: "Opus" },
+        { id: "haiku", label: "Haiku", searchOnly: !all },
+        { id: "argon", label: "Argon", searchOnly: !all },
+      ],
+      value: undefined,
+      search: STAND_IN_ROW_SEARCH,
+      noMatch: "No models match",
+      onPick: (id) => picked.push(id),
+      onClose: () => undefined,
+      onLeave: () => undefined,
+      foot: [{ id: "all", label: "Show all", toggle: { on: all, onToggle: () => setAll(!all) } }],
+      align: POPOVER_ALIGN.START,
+    });
+  }
+
+  act(() => root.render(createElement(Listing)));
+  press({ key: "ArrowUp" });
+  press({ key: "Enter" });
+  assert.deepEqual(listed(), ["Opus", "Haiku", "Argon"]);
+  press({ key: "Enter" });
+  assert.deepEqual(listed(), ["Opus"]);
+  assert.deepEqual(picked, []);
 });
 
 test("an Enter held with Command picks the highlighted row as a bare one does", () => {

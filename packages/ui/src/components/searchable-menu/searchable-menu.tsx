@@ -515,13 +515,12 @@ export function SearchableMenu(
   const answered = props.onSearch !== undefined;
   const matches = answered ? rows : matchingRows(rows, query, props.search);
   const foot = props.foot ?? [];
-  const [highlight, setHighlightAt] = useState<{ index: number; id: string | undefined }>();
 
-  const setHighlight = (index: number | undefined) =>
-    setHighlightAt(index === undefined ? undefined : { index, id: matches[index]?.id });
-
-  const movedRow =
-    highlight?.id === undefined ? -1 : matches.findIndex((row) => row.id === highlight.id);
+  const [highlight, setHighlightAt] = useState<{
+    index: number;
+    id: string | undefined;
+    pinned: boolean;
+  }>();
 
   const chosen = matches.findIndex((row) => row.id === value);
 
@@ -532,6 +531,20 @@ export function SearchableMenu(
       ? { pinned: true, row: foot[footIndex], footIndex }
       : { pinned: false, row: matches[index], footIndex: undefined };
   };
+
+  const setHighlight = (index: number | undefined) => {
+    if (index === undefined) return setHighlightAt(undefined);
+    const { pinned, row } = rowAt(index);
+
+    setHighlightAt({ index, id: row?.id, pinned });
+  };
+
+  const movedRow = [...matches, ...foot].findIndex(
+    (row, index) =>
+      highlight?.id !== undefined &&
+      row.id === highlight.id &&
+      index >= matches.length === highlight.pinned,
+  );
 
   const blocked = (index: number) => rowAt(index).row?.disabled !== undefined;
 

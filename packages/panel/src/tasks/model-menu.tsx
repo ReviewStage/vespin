@@ -18,6 +18,7 @@ import {
   fastRestingNote,
   MODELS_NO_MATCH,
   MODELS_SEARCH_PROMPT,
+  MODELS_SHOW_ALL,
   type ModelChoiceRead,
   modelSearchRows,
   offeredModels,
@@ -44,6 +45,7 @@ import {
   SearchableMenu,
   Spinner,
 } from "@repo/ui";
+import { useState } from "react";
 import { unreadShown } from "../failure-report.js";
 import { HarnessMark } from "../harness-mark.js";
 import { OPEN_SETTINGS_LABEL } from "../open-settings.js";
@@ -72,6 +74,7 @@ const MENU_NOTE = {
 } as const;
 
 const FOOT_ROW = {
+  SHOW_ALL: "show-all",
   EFFORT: "effort",
   CONTEXT: "context",
   FAST: "fast",
@@ -149,6 +152,8 @@ export function ModelMenu(props: {
 }): React.JSX.Element {
   const { models, chosen, onChoose, onClose } = props;
   const remedy = useRepositoryRemedy();
+  const [showsAll, setShowsAll] = useState(false);
+  const rows = models === undefined ? [] : modelRows(models, chosen, props.grouped === true);
 
   const read =
     models !== undefined && chosen !== undefined
@@ -335,11 +340,20 @@ export function ModelMenu(props: {
     ];
   };
 
-  const foot: FootRow[] | undefined =
+  const showAllRow = (): FootRow[] =>
+    rows.some((row) => row.searchOnly === true)
+      ? [
+          {
+            id: FOOT_ROW.SHOW_ALL,
+            label: MODELS_SHOW_ALL,
+            toggle: { on: showsAll, onToggle: () => setShowsAll(!showsAll) },
+          },
+        ]
+      : [];
+
+  const choiceRows: FootRow[] =
     chosen === undefined || read === undefined || models === undefined
-      ? props.permissions === undefined
-        ? undefined
-        : permissionsRow()
+      ? permissionsRow()
       : [
           ...connectRow(),
           ...effortRow(chosen),
@@ -356,7 +370,7 @@ export function ModelMenu(props: {
       label="Model"
       placeholder={MODELS_SEARCH_PROMPT}
       align={props.align}
-      rows={models === undefined ? [] : modelRows(models, chosen, props.grouped === true)}
+      rows={showsAll ? rows.map((row) => ({ ...row, searchOnly: false })) : rows}
       value={read?.base}
       note={modelsNote(models, props.failed === true, props.onRetry)}
       noMatch={MODELS_NO_MATCH}
@@ -379,7 +393,7 @@ export function ModelMenu(props: {
       }}
       onClose={onClose}
       onLeave={props.onLeave}
-      foot={foot}
+      foot={[...showAllRow(), ...choiceRows]}
       lastLine={unrunnable === undefined ? props.lastLine : { words: unrunnable.text }}
       leaving={props.leaving}
       ref={props.ref}
