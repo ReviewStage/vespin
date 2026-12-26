@@ -70,7 +70,7 @@ If the script stops with `✗`, its message says what's missing and how to fix i
 
 An Apple silicon Mac, or a Linux server with KVM, runs each agent in its own VM. The agent gets your workspace's [cloud environment](/cloud-environment) variables and setup scripts, and the same model and GitHub access as a cloud agent. It reaches the internet and any model gateway you set. It can't reach the machine's files, its local network, or a service the machine serves only on a private or loopback address. The VM stops when the agent is idle and is deleted when the agent is archived. An agent in a VM doesn't have [Ports](/ports-and-terminal) or a terminal yet, and can't be continued or forked elsewhere.
 
-A machine that can't run VMs runs its agents in folders. That covers a Linux server without KVM, a Mac where the VM fails to start, and a machine whose Vespin hasn't updated yet. Each agent gets a folder in `~/.vespin/agents` with a worktree of each repository the workspace connects. It runs as the machine's user and reaches anything that user can:
+A machine that can't run VMs runs its agents in folders. That covers a Linux server without KVM, a Mac where the VM fails to start, and a machine whose Vespin hasn't updated yet. Each agent gets a folder in `~/.vespin/agents` with a worktree of the repository. It runs as the machine's user and reaches anything that user can:
 
 - Claude Code and Codex use the logins on the machine.
 - `git` and `gh` use that user's GitHub sign-in and SSH keys.
