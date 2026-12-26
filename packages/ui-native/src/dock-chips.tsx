@@ -15,6 +15,7 @@ import {
   resizable,
   tint,
 } from "@expo/ui/swift-ui/modifiers";
+import { NEW_ITEMS_TOWARD } from "@repo/brand/new-below";
 import type { ReactNode } from "react";
 import { useScaledSize } from "./accessibility.js";
 import { type DockAsk, useDockAsk, useDockLatest } from "./dock-latest.js";
@@ -23,7 +24,7 @@ import { font } from "./font.js";
 import { BAR_MARGIN, DockedRow } from "./glass-bar.js";
 import { GLYPH, type Glyph, glyphImage, type MarkLook } from "./glyph.js";
 import { BUZZ, buzz } from "./haptics.js";
-import { NEW_ITEMS_TOWARD, NewItemsPill } from "./new-above.js";
+import { NewItemsPill } from "./new-above.js";
 import { Text } from "./text.js";
 import { type StatusTone, toneColor, useColors } from "./tokens/colors.js";
 import { GLASS_SHADOW_ROOM, GLYPH_GAP, MARK_SIZE, SPACE } from "./tokens/space.js";
