@@ -1,6 +1,7 @@
 import { literalsOrNullReadingUnknown, literalsReadingUnknown } from "@repo/wire";
+import { MANAGER_CHAT_AUTHOR, managerChatReactionKindSchema } from "@repo/wire/messages";
 import { Schema as EffectSchema, Equal, Struct } from "effect";
-import { AGENT_BOUNDS, type UploadedAttachment } from "./agent-wire.js";
+import type { UploadedAttachment } from "./agent-wire.js";
 import { refuses } from "./contract/base.js";
 import { inboxOfLiveRows, SCOPE_INBOX_PARTS } from "./inbox-live.js";
 import {
@@ -23,15 +24,24 @@ import { recordingComparisonSchema, recordingMarksReadSchema } from "./recording
 import { HOSTED_SERVICE_PATH } from "./service-paths.js";
 import { countedNumber, HOSTED_API_ERROR } from "./service-wire.js";
 import type { SlackEmoji, SlackEmojiIndex } from "./slack-emoji.js";
-import { trimmedText } from "./text-schema.js";
 import { writeViaRowFields } from "./write-via.js";
 
-export const MANAGER_CHAT_AUTHOR = {
-  PERSON: "person",
-  AGENT: "agent",
-} as const;
-
-export type ManagerChatAuthor = (typeof MANAGER_CHAT_AUTHOR)[keyof typeof MANAGER_CHAT_AUTHOR];
+export {
+  MANAGER_CHAT_AUTHOR,
+  type ManagerChatAuthor,
+  type ManagerChatEditRequest,
+  type ManagerChatPinRequest,
+  type ManagerChatReactRequest,
+  type ManagerChatThreadDeleteRequest,
+  managerChatEditAnswerSchema,
+  managerChatEditRequestSchema,
+  managerChatPinAnswerSchema,
+  managerChatPinRequestSchema,
+  managerChatReactAnswerSchema,
+  managerChatReactionKindSchema,
+  managerChatReactRequestSchema,
+  managerChatThreadDeleteRequestSchema,
+} from "@repo/wire/messages";
 
 export const MANAGER_CHAT_INTENT = {
   ASK: "ask",
@@ -59,12 +69,6 @@ export const MANAGER_CHAT_REACTION = {
 export type ManagerChatReaction =
   (typeof MANAGER_CHAT_REACTION)[keyof typeof MANAGER_CHAT_REACTION];
 
-const MAX_REACTION_KIND_LENGTH = 100;
-
-export const managerChatReactionKindSchema = EffectSchema.NonEmptyString.check(
-  EffectSchema.isMaxLength(MAX_REACTION_KIND_LENGTH),
-);
-
 export const isOfferedReaction = EffectSchema.is(
   EffectSchema.Literals(Object.values(MANAGER_CHAT_REACTION)),
 );
@@ -81,65 +85,6 @@ const managerChatReactionCountSchema = EffectSchema.Struct({
 });
 
 export type ManagerChatReactionCount = typeof managerChatReactionCountSchema.Type;
-
-export const managerChatReactRequestSchema = EffectSchema.Struct({
-  kind: managerChatReactionKindSchema,
-  reacted: EffectSchema.Boolean,
-});
-
-export type ManagerChatReactRequest = typeof managerChatReactRequestSchema.Type;
-
-export const managerChatReactAnswerSchema = EffectSchema.Struct({
-  changed: EffectSchema.Boolean,
-});
-
-export const managerChatPinRequestSchema = EffectSchema.Struct({
-  pinned: EffectSchema.Boolean,
-});
-
-export type ManagerChatPinRequest = typeof managerChatPinRequestSchema.Type;
-
-export const managerChatPinAnswerSchema = EffectSchema.Struct({
-  changed: EffectSchema.Boolean,
-  txid: EffectSchema.optionalKey(EffectSchema.String),
-});
-
-export const managerChatSuggestRequestSchema = EffectSchema.Struct({});
-
-export const managerChatSuggestAnswerSchema = EffectSchema.Struct({
-  started: EffectSchema.Boolean,
-});
-
-export const managerChatEditRequestSchema = EffectSchema.Struct({
-  text: EffectSchema.Trim.check(EffectSchema.isMaxLength(AGENT_BOUNDS.MAX_MESSAGE_CHARS)),
-  clientKey: trimmedText(AGENT_BOUNDS.MAX_KEY_CHARS),
-  answers: EffectSchema.optionalKey(inboxAnswersSchema),
-}).check(EffectSchema.makeFilter(({ text, answers }) => text !== "" || answers !== undefined));
-
-export type ManagerChatEditRequest = typeof managerChatEditRequestSchema.Type;
-
-export const managerChatEditAnswerSchema = EffectSchema.Struct({
-  changed: EffectSchema.Boolean,
-});
-
-const managerChatVersionSchema = EffectSchema.Struct({
-  text: EffectSchema.String,
-  writtenAt: countedNumber,
-});
-
-export const managerChatVersionsAnswerSchema = EffectSchema.Struct({
-  versions: EffectSchema.Array(managerChatVersionSchema),
-});
-
-export const managerChatThreadDeleteRequestSchema = EffectSchema.Struct({
-  clientKey: trimmedText(AGENT_BOUNDS.MAX_KEY_CHARS),
-});
-
-export type ManagerChatThreadDeleteRequest = typeof managerChatThreadDeleteRequestSchema.Type;
-
-export const managerChatThreadDeleteAnswerSchema = EffectSchema.Struct({
-  deleted: EffectSchema.Boolean,
-});
 
 const REACTION_ORDER: readonly string[] = Object.values(MANAGER_CHAT_REACTION);
 

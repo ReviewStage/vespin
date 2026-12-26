@@ -1,25 +1,20 @@
 import {
   arrayReadingKnown,
-  COMMENT_LINE_BOUNDS,
   itemKind,
   keepIdentity,
   LEGACY_APP_WORD,
   literalsReadingLegacy,
-  MESSAGE_CHANNEL,
-  MESSAGE_ROLE,
   nullWhereAbsent,
   optionalReadingUnknown,
-  TURN_ORIGIN,
   TURN_STATUS,
   type TurnStatus,
-  WireValueSchema,
 } from "@repo/wire";
 import {
   AGENT_BOUNDS,
   AGENT_FAILURE,
   AGENT_MACHINE,
   AGENT_OWNER,
-  AGENT_PAYER,
+  type AGENT_PAYER,
   AGENT_STATUS,
   type AgentFailure,
   type AgentMachineKind,
@@ -27,7 +22,6 @@ import {
   type AgentRunsOnRequest,
   type AgentStartFrom,
   type AgentStatus,
-  agentAttachmentSchema,
   agentCredentialSourceSchema,
   agentFailureSchema,
   agentRunsOnRequestSchema,
@@ -39,18 +33,12 @@ import {
   type ContextWindow,
   contextWindowSchema,
   disabledServersSchema,
-  hasWordsOrFiles,
   MANAGER_ROLE,
-  messageAttachmentsSchema,
-  messageWordsSchema,
   startBrief,
-  uploadedAttachmentTypeSchema,
-  uploadedByteCountSchema,
-  withinAttachmentBounds,
-  withinUploadedTypeBytes,
 } from "@repo/wire/agents";
-import { readEither, verbatimJsonSchema, wireKeys } from "@repo/wire/effect";
+import { readEither, wireKeys } from "@repo/wire/effect";
 import { AGENT_ATTACHMENT_TYPE, type AgentAttachmentType } from "@repo/wire/media";
+import { type AgentTranscriptMessage, turnRecordFields } from "@repo/wire/messages";
 import {
   type AgentPullRequest,
   CHANGES_BOUNDS,
@@ -59,22 +47,13 @@ import {
 } from "@repo/wire/pull-requests";
 import { Schema as EffectSchema, Result } from "effect";
 import { permissionModeAppliesSchema } from "./agent-approval-wire.js";
-import { agentBootSchema } from "./agent-boot.js";
-import { AGENT_QUEUE_BOUNDS, agentQueueSchema } from "./agent-queue-wire.js";
-import { composerDraftClearSchema } from "./composer-draft-clear.js";
-import {
-  DEVICE_LAUNCH_STEP,
-  DEVICE_LAUNCH_UNSTARTED,
-  deviceVmsUnavailableSchema,
-} from "./device-agent-wire.js";
-import { managerFacePickSchema, managerFaceSchema } from "./manager-face.js";
+import { deviceVmsUnavailableSchema } from "./device-agent-wire.js";
+import { managerFacePickSchema } from "./manager-face.js";
 import { pinPositionSchema } from "./pin-order.js";
 import { readMarkSchema } from "./read-mark.js";
-import { chosenIdSchema, countedNumber, memberRefSchema, wireUuidSchema } from "./service-wire.js";
+import { countedNumber, memberRefSchema, wireUuidSchema } from "./service-wire.js";
 import { trimmedText } from "./text-schema.js";
 import { TRIGGER_PROVIDER } from "./trigger-catalog.js";
-import { TurnFilesSummarySchema } from "./turn-files-wire.js";
-import { writeViaSchema } from "./write-via.js";
 
 export {
   AGENT_ARCHIVER,
@@ -100,7 +79,9 @@ export {
   type AgentTurn,
   agentArchiverSchema,
   agentAttachmentSchema,
+  agentAttachmentsSchema,
   agentCredentialSourceSchema,
+  agentPayerSchema,
   agentSourceSchema,
   agentStartRequestFields,
   agentSummarySchema,
@@ -141,6 +122,60 @@ export {
 } from "@repo/wire/agents";
 
 export { AGENT_ATTACHMENT_TYPE, type AgentAttachmentType } from "@repo/wire/media";
+
+export {
+  AGENT_LAUNCH,
+  AGENT_SENDER,
+  type AgentChatSendRequest,
+  type AgentContext,
+  type AgentDelegationStart,
+  type AgentLaunch,
+  type AgentMessageReaction,
+  type AgentMessageRequest,
+  type AgentMessagesAnswer,
+  type AgentNewestAnswer,
+  type AgentOlderAnswer,
+  type AgentPartAnswer,
+  type AgentQueueChange,
+  type AgentSender,
+  type AgentStandingCall,
+  type AgentSubagentStanding,
+  type AgentSubagentTitle,
+  type AgentSwitchReach,
+  type AgentTranscriptMessage,
+  type AgentUsage,
+  type AttachmentUploadAnswer,
+  type AttachmentUploadRequest,
+  agentBeforeSchema,
+  agentCallIdSchema,
+  agentChatSendAnswerSchema,
+  agentChatSendRequestSchema,
+  agentCursorSchema,
+  agentMessageAnswerSchema,
+  agentMessageRequestSchema,
+  agentMessagesAnswerSchema,
+  agentNewestAnswerSchema,
+  agentOlderAnswerSchema,
+  agentPartAnswerSchema,
+  agentQueueAnswerSchema,
+  agentQueueChangeSchema,
+  agentTranscriptMessageSchema,
+  attachmentUploadAnswerSchema,
+  attachmentUploadRequestSchema,
+  type HostAsleep,
+  type MessageComment,
+  messageCommentSchema,
+  PART_CUT_FIELD,
+  type PartCut,
+  type PartCutField,
+  QUEUE_CHANGE,
+  storedObjectSchema,
+  TURN_ENDING,
+  type TurnEnding,
+  type TurnTokens,
+  VOICE_SPEAKER,
+  type VoiceSpeaker,
+} from "@repo/wire/messages";
 
 export {
   AGENT_AUTHOR,
@@ -219,12 +254,6 @@ export {
 
 export type AgentPayer = (typeof AGENT_PAYER)[keyof typeof AGENT_PAYER];
 
-export const agentPayerSchema = literalsReadingLegacy(
-  Object.values(AGENT_PAYER),
-  LEGACY_APP_WORD,
-  AGENT_PAYER.APP,
-);
-
 export const refusedDeviceSchema = EffectSchema.Struct({
   name: EffectSchema.String,
   owner: EffectSchema.optionalKey(EffectSchema.String),
@@ -302,25 +331,6 @@ export function spellsText(bytes: Uint8Array): boolean {
   }
 }
 
-export const attachmentUploadRequestSchema = EffectSchema.Struct({
-  mediaType: uploadedAttachmentTypeSchema,
-  byteCount: uploadedByteCountSchema,
-}).check(withinUploadedTypeBytes);
-
-export type AttachmentUploadRequest = typeof attachmentUploadRequestSchema.Type;
-
-export const attachmentUploadAnswerSchema = EffectSchema.Struct({
-  upload: EffectSchema.String,
-  url: EffectSchema.String,
-  headers: EffectSchema.Record(EffectSchema.String, EffectSchema.String),
-});
-
-export type AttachmentUploadAnswer = typeof attachmentUploadAnswerSchema.Type;
-
-export const agentAttachmentsSchema = EffectSchema.Array(agentAttachmentSchema).check(
-  ...withinAttachmentBounds,
-);
-
 const startBranchAfresh = EffectSchema.makeFilter(
   ({ from, branch }: { readonly from?: AgentStartFrom; readonly branch?: string }) =>
     from === undefined || branch === undefined,
@@ -342,157 +352,6 @@ export const agentStartRequestOnWire = (request: AgentStartRequest) =>
     readEither(agentStartRequestValueSchema)(request),
     EffectSchema.encodeUnknownResult(agentStartRequestSchema),
   );
-
-export const VOICE_SPEAKER = {
-  CALLER: "caller",
-  VOICE: "voice",
-} as const;
-
-export type VoiceSpeaker = (typeof VOICE_SPEAKER)[keyof typeof VOICE_SPEAKER];
-
-export const VOICE_LINE_BOUNDS = {
-  TEXT_CHARS: 8_000,
-  LINES: 200,
-} as const;
-
-const spokenFields = {
-  channel: EffectSchema.optionalKey(EffectSchema.Literal(MESSAGE_CHANNEL.VOICE)),
-  delegationId: EffectSchema.optionalKey(trimmedText(AGENT_BOUNDS.MAX_KEY_CHARS)),
-  lines: EffectSchema.optionalKey(
-    EffectSchema.Array(wireUuidSchema).check(
-      EffectSchema.isMinLength(1),
-      EffectSchema.isMaxLength(VOICE_LINE_BOUNDS.LINES),
-    ),
-  ),
-};
-
-const spokenFilter = EffectSchema.makeFilter(
-  ({
-    channel,
-    delegationId,
-    lines,
-  }: {
-    channel?: unknown;
-    delegationId?: unknown;
-    lines?: unknown;
-  }) =>
-    (delegationId === undefined || channel === MESSAGE_CHANNEL.VOICE) &&
-    (lines === undefined || delegationId !== undefined),
-);
-
-export const agentVoiceLineRequestSchema = EffectSchema.Struct({
-  id: wireUuidSchema,
-  callId: wireUuidSchema,
-  speaker: EffectSchema.Literals(Object.values(VOICE_SPEAKER)),
-  text: trimmedText(VOICE_LINE_BOUNDS.TEXT_CHARS),
-});
-
-export const agentVoiceLineAnswerSchema = EffectSchema.Struct({
-  txid: EffectSchema.optionalKey(EffectSchema.String),
-});
-
-export const messageCommentSchema = EffectSchema.Struct({
-  title: EffectSchema.String.check(EffectSchema.isMaxLength(COMMENT_LINE_BOUNDS.TITLE_CHARS)),
-  words: trimmedText(COMMENT_LINE_BOUNDS.WORDS_CHARS),
-});
-
-export type MessageComment = typeof messageCommentSchema.Type;
-
-export const agentMessageRequestSchema = EffectSchema.Struct({
-  text: messageWordsSchema,
-  clientKey: trimmedText(AGENT_BOUNDS.MAX_KEY_CHARS),
-  attachments: EffectSchema.optionalKey(messageAttachmentsSchema),
-  retry: EffectSchema.optionalKey(EffectSchema.Literal(true)),
-  comment: EffectSchema.optionalKey(messageCommentSchema),
-  clearsDraft: EffectSchema.optionalKey(composerDraftClearSchema),
-  ...spokenFields,
-}).check(
-  EffectSchema.makeFilter(({ text, attachments }) => hasWordsOrFiles(text, attachments)),
-  spokenFilter,
-);
-
-export type AgentMessageRequest = typeof agentMessageRequestSchema.Type;
-
-export const agentChatSendRequestSchema = EffectSchema.Struct({
-  id: EffectSchema.optionalKey(chosenIdSchema),
-  text: messageWordsSchema,
-  clientKey: trimmedText(AGENT_BOUNDS.MAX_KEY_CHARS),
-  attachments: EffectSchema.optionalKey(messageAttachmentsSchema),
-  retry: EffectSchema.optionalKey(EffectSchema.Literal(true)),
-  threadRoot: EffectSchema.optionalKey(trimmedText(AGENT_BOUNDS.MAX_KEY_CHARS)),
-  broadcast: EffectSchema.optionalKey(EffectSchema.Boolean),
-  showLinked: EffectSchema.optionalKey(EffectSchema.Literal(true)),
-  clearsDraft: EffectSchema.optionalKey(composerDraftClearSchema),
-}).check(
-  EffectSchema.makeFilter(
-    ({ id, text, clientKey, attachments }) =>
-      hasWordsOrFiles(text, attachments) && (id === undefined || id === clientKey),
-  ),
-);
-
-export type AgentChatSendRequest = typeof agentChatSendRequestSchema.Type;
-
-export const QUEUE_CHANGE = {
-  ADD: "add",
-  EDIT: "edit",
-  HOLD: "hold",
-  DELETE: "delete",
-  STEER: "steer",
-  REORDER: "reorder",
-  RESUME: "resume",
-} as const;
-
-const queuedMessageIdSchema = wireUuidSchema;
-
-export const agentQueueChangeSchema = EffectSchema.Union([
-  EffectSchema.Struct({
-    change: EffectSchema.Literal(QUEUE_CHANGE.ADD),
-    id: queuedMessageIdSchema,
-    text: messageWordsSchema,
-    attachments: EffectSchema.optionalKey(messageAttachmentsSchema),
-    clearsDraft: EffectSchema.optionalKey(composerDraftClearSchema),
-    ...spokenFields,
-  }).check(
-    EffectSchema.makeFilter(({ text, attachments }) => hasWordsOrFiles(text, attachments)),
-    spokenFilter,
-  ),
-  EffectSchema.Struct({
-    change: EffectSchema.Literal(QUEUE_CHANGE.EDIT),
-    messageId: queuedMessageIdSchema,
-    text: messageWordsSchema,
-    attachments: EffectSchema.optionalKey(messageAttachmentsSchema),
-  }).check(EffectSchema.makeFilter(({ text, attachments }) => hasWordsOrFiles(text, attachments))),
-  EffectSchema.Struct({
-    change: EffectSchema.Literal(QUEUE_CHANGE.DELETE),
-    messageId: queuedMessageIdSchema,
-  }),
-  EffectSchema.Struct({
-    change: EffectSchema.Literal(QUEUE_CHANGE.STEER),
-    messageId: queuedMessageIdSchema,
-    text: EffectSchema.optionalKey(messageWordsSchema),
-    attachments: EffectSchema.optionalKey(messageAttachmentsSchema),
-  }).check(
-    EffectSchema.makeFilter(({ text, attachments }) =>
-      text === undefined ? attachments === undefined : hasWordsOrFiles(text, attachments),
-    ),
-  ),
-  EffectSchema.Struct({
-    change: EffectSchema.Literal(QUEUE_CHANGE.HOLD),
-    messageId: queuedMessageIdSchema,
-    held: EffectSchema.Boolean,
-  }),
-  EffectSchema.Struct({
-    change: EffectSchema.Literal(QUEUE_CHANGE.REORDER),
-    order: EffectSchema.Array(queuedMessageIdSchema).check(
-      EffectSchema.isMaxLength(AGENT_QUEUE_BOUNDS.MAX_MESSAGES),
-    ),
-  }),
-  EffectSchema.Struct({ change: EffectSchema.Literal(QUEUE_CHANGE.RESUME) }),
-]);
-
-export type AgentQueueChange = typeof agentQueueChangeSchema.Type;
-
-export const agentQueueAnswerSchema = EffectSchema.Struct({ queue: agentQueueSchema });
 
 export const agentRewindRequestSchema = EffectSchema.Struct({
   messageId: trimmedText(AGENT_BOUNDS.MAX_KEY_CHARS),
@@ -631,17 +490,6 @@ export const agentAnswerSchema = EffectSchema.Struct({
   agent: agentSummarySchema,
   txid: EffectSchema.optionalKey(agentTxidSchema),
   permissionModeApplies: optionalReadingUnknown(permissionModeAppliesSchema),
-});
-
-export const agentMessageAnswerSchema = EffectSchema.Struct({
-  agent: agentSummarySchema,
-  txid: EffectSchema.optionalKey(EffectSchema.String),
-  queued: EffectSchema.optionalKey(agentQueueSchema),
-});
-
-export const agentChatSendAnswerSchema = EffectSchema.Struct({
-  ...agentMessageAnswerSchema.fields,
-  messageId: EffectSchema.String,
 });
 
 export const AGENT_CHAT = {
@@ -854,8 +702,6 @@ export function agentMessageWords(text: string): string | undefined {
   return words.join("\n\n").trim();
 }
 
-export const agentCallIdSchema = trimmedText(AGENT_BOUNDS.MAX_CALL_ID_CHARS);
-
 export const AGENT_TODOS_TOOL = "write_todos";
 
 export const AGENT_TODO_STATUS = {
@@ -880,41 +726,6 @@ export const agentTodosInputSchema = EffectSchema.Struct({
 
 export type AgentTodos = typeof agentTodosInputSchema.Type;
 
-export const storedObjectSchema = verbatimJsonSchema(WireValueSchema, {
-  type: "object",
-  additionalProperties: true,
-});
-
-export const TURN_ENDING = {
-  STOPPED: "stopped",
-  FAILED: "failed",
-  ABANDONED: "abandoned",
-} as const;
-
-export type TurnEnding = (typeof TURN_ENDING)[keyof typeof TURN_ENDING];
-
-const turnTokensSchema = EffectSchema.Struct({
-  inputTokens: countedNumber,
-  outputTokens: countedNumber,
-  cachedInputTokens: countedNumber,
-  cacheWriteTokens: EffectSchema.optionalKey(countedNumber),
-});
-
-export type TurnTokens = typeof turnTokensSchema.Type;
-
-const recordedChoice = EffectSchema.String.check(
-  EffectSchema.isMaxLength(AGENT_BOUNDS.MAX_CHOICE_CHARS),
-);
-
-const turnRecordFields = {
-  model: EffectSchema.optionalKey(recordedChoice),
-  effort: EffectSchema.optionalKey(recordedChoice),
-  tokens: EffectSchema.optionalKey(turnTokensSchema),
-  ending: optionalReadingUnknown(EffectSchema.Literals(Object.values(TURN_ENDING))),
-  fastRefused: EffectSchema.optionalKey(EffectSchema.Boolean),
-  changedFiles: EffectSchema.optionalKey(TurnFilesSummarySchema),
-};
-
 const turnRecordSchema = EffectSchema.Struct(turnRecordFields);
 
 export type TurnRecord = typeof turnRecordSchema.Type;
@@ -936,222 +747,9 @@ export const messageSenderSchema = literalsReadingLegacy(
   MESSAGE_SENDER.APP,
 );
 
-export const AGENT_SENDER = {
-  MEMBER: "member",
-  FORMER: "former",
-  APP: "app",
-  AUTOMATION: "automation",
-  GITHUB: "github",
-  SLACK: "slack",
-} as const;
-
-const agentSenderSchema = EffectSchema.Struct({
-  name: EffectSchema.String,
-  userId: EffectSchema.optionalKey(EffectSchema.String),
-  kind: optionalReadingUnknown(EffectSchema.Literals(Object.values(AGENT_SENDER))),
-  agent: EffectSchema.optionalKey(EffectSchema.Literal(true)),
-  model: EffectSchema.optionalKey(recordedChoice),
-  agentId: EffectSchema.optionalKey(wireUuidSchema),
-  automationId: EffectSchema.optionalKey(wireUuidSchema),
-  via: EffectSchema.optionalKey(writeViaSchema),
-});
-
-export type AgentSender = typeof agentSenderSchema.Type;
-
-export const PART_CUT_FIELD = {
-  OUTPUT: "output",
-  TEXT: "text",
-} as const;
-
-export type PartCutField = (typeof PART_CUT_FIELD)[keyof typeof PART_CUT_FIELD];
-
 export const TRANSCRIPT_PARTS_QUERY = { PARTS: "parts", CUT: "cut" } as const;
 
-const partCutSchema = EffectSchema.Struct({
-  index: countedNumber,
-  field: itemKind(EffectSchema.Literals(Object.values(PART_CUT_FIELD))),
-  bytes: countedNumber,
-  head: EffectSchema.String,
-  tail: EffectSchema.String,
-});
-
-export type PartCut = typeof partCutSchema.Type;
-
-export const agentPartAnswerSchema = EffectSchema.Struct({
-  part: storedObjectSchema,
-});
-
-export type AgentPartAnswer = typeof agentPartAnswerSchema.Type;
-
-export const agentTranscriptMessageSchema = EffectSchema.Struct({
-  id: EffectSchema.String,
-  seq: EffectSchema.optionalKey(countedNumber),
-  origin: optionalReadingUnknown(EffectSchema.Literals(Object.values(TURN_ORIGIN))),
-  earlierOmitted: EffectSchema.optionalKey(EffectSchema.Boolean),
-  role: itemKind(EffectSchema.Literals(Object.values(MESSAGE_ROLE))),
-  parts: EffectSchema.Array(storedObjectSchema),
-  cutParts: EffectSchema.optionalKey(arrayReadingKnown(partCutSchema)),
-  metadata: EffectSchema.optionalKey(storedObjectSchema),
-  sentBy: EffectSchema.optionalKey(agentSenderSchema),
-  clientId: EffectSchema.optionalKey(
-    EffectSchema.String.check(EffectSchema.isMaxLength(AGENT_BOUNDS.MAX_LINE_ID_CHARS)),
-  ),
-  sentAt: EffectSchema.optionalKey(countedNumber),
-  arrivedIn: EffectSchema.optionalKey(
-    EffectSchema.Struct({ journalId: EffectSchema.String, afterStep: countedNumber }),
-  ),
-  filesRestorable: EffectSchema.optionalKey(EffectSchema.Literal(true)),
-  startedAt: EffectSchema.optionalKey(countedNumber),
-  finishedAt: EffectSchema.optionalKey(countedNumber),
-  ...turnRecordFields,
-});
-
-export type AgentTranscriptMessage = typeof agentTranscriptMessageSchema.Type;
-
-const CURSOR_PATTERN = /^\d+:\d+$/u;
-
-export const agentCursorSchema = EffectSchema.String.check(EffectSchema.isPattern(CURSOR_PATTERN));
-
 export const AGENT_CURSOR_START = "0:0";
-
-const agentUsageSchema = EffectSchema.Struct({
-  inputTokens: countedNumber,
-  outputTokens: countedNumber,
-  cachedInputTokens: EffectSchema.optionalKey(countedNumber),
-  costUsd: EffectSchema.optionalKey(countedNumber),
-  payer: optionalReadingUnknown(agentPayerSchema),
-});
-
-export type AgentUsage = typeof agentUsageSchema.Type;
-
-const agentSwitchReachSchema = EffectSchema.Struct({
-  paidProviders: arrayReadingKnown(EffectSchema.String),
-  macProviders: EffectSchema.optionalKey(arrayReadingKnown(EffectSchema.String)),
-});
-
-export type AgentSwitchReach = typeof agentSwitchReachSchema.Type;
-
-const agentContextSchema = EffectSchema.Struct({
-  windowTokens: countedNumber,
-  compactionThresholdTokens: countedNumber,
-  inputTokens: countedNumber,
-  outputTokens: countedNumber,
-  cachedInputTokens: EffectSchema.optionalKey(countedNumber),
-  cacheWriteTokens: EffectSchema.optionalKey(countedNumber),
-  estimated: EffectSchema.Struct({
-    systemPromptTokens: countedNumber,
-    toolDefinitionTokens: countedNumber,
-    briefTokens: EffectSchema.optionalKey(countedNumber),
-  }),
-  measuredAt: countedNumber,
-  compactedAt: EffectSchema.optionalKey(countedNumber),
-});
-
-export type AgentContext = typeof agentContextSchema.Type;
-
-const agentDelegationStartSchema = EffectSchema.Struct({
-  callId: agentCallIdSchema,
-  startedAt: countedNumber,
-});
-
-export type AgentDelegationStart = typeof agentDelegationStartSchema.Type;
-
-const agentSubagentStandingSchema = EffectSchema.Struct({
-  callId: agentCallIdSchema,
-  status: agentStatusSchema,
-  model: EffectSchema.String,
-  effort: EffectSchema.String,
-  startedAt: countedNumber,
-});
-
-export type AgentSubagentStanding = typeof agentSubagentStandingSchema.Type;
-
-const agentSubagentTitleSchema = EffectSchema.Struct({
-  callId: agentCallIdSchema,
-  title: EffectSchema.String,
-});
-
-export type AgentSubagentTitle = typeof agentSubagentTitleSchema.Type;
-
-const agentMessageReactionSchema = EffectSchema.Struct({
-  messageId: EffectSchema.String,
-  kind: EffectSchema.String,
-  emoji: EffectSchema.String,
-  agentId: EffectSchema.String,
-  name: EffectSchema.String,
-  model: EffectSchema.optionalKey(EffectSchema.String),
-  face: EffectSchema.optionalKey(managerFaceSchema),
-});
-
-export type AgentMessageReaction = typeof agentMessageReactionSchema.Type;
-
-const agentStandingCallSchema = EffectSchema.Struct({
-  callId: EffectSchema.String,
-  callerId: EffectSchema.String,
-  startedAt: countedNumber,
-});
-
-export type AgentStandingCall = typeof agentStandingCallSchema.Type;
-
-export const AGENT_LAUNCH = {
-  WAITING: "waiting",
-  ...DEVICE_LAUNCH_STEP,
-} as const;
-
-export type AgentLaunch = (typeof AGENT_LAUNCH)[keyof typeof AGENT_LAUNCH];
-
-const hostAsleepSchema = EffectSchema.Struct({
-  host: EffectSchema.optionalKey(EffectSchema.String),
-});
-
-export type HostAsleep = typeof hostAsleepSchema.Type;
-
-export const agentMessagesAnswerSchema = EffectSchema.Struct({
-  messages: arrayReadingKnown(agentTranscriptMessageSchema),
-  cursor: agentCursorSchema,
-  queue: EffectSchema.optionalKey(agentQueueSchema),
-  boot: EffectSchema.optionalKey(agentBootSchema),
-  earlier: EffectSchema.optionalKey(EffectSchema.String),
-  status: agentStatusSchema,
-  runStartedAt: EffectSchema.optionalKey(countedNumber),
-  launch: optionalReadingUnknown(EffectSchema.Literals(Object.values(AGENT_LAUNCH))),
-  launchUnstarted: optionalReadingUnknown(
-    EffectSchema.Literals(Object.values(DEVICE_LAUNCH_UNSTARTED)),
-  ),
-  delegations: EffectSchema.optionalKey(EffectSchema.Array(agentDelegationStartSchema)),
-  subagentTitles: EffectSchema.optionalKey(EffectSchema.Array(agentSubagentTitleSchema)),
-  subagents: EffectSchema.optionalKey(EffectSchema.Array(agentSubagentStandingSchema)),
-  calls: EffectSchema.optionalKey(EffectSchema.Array(agentStandingCallSchema)),
-  reactions: EffectSchema.optionalKey(EffectSchema.Array(agentMessageReactionSchema)),
-  title: EffectSchema.NullOr(EffectSchema.String),
-  failureReason: EffectSchema.optionalKey(agentFailureSchema),
-  hostLost: EffectSchema.optionalKey(EffectSchema.Struct({ host: EffectSchema.String })),
-  hostAsleep: EffectSchema.optionalKey(hostAsleepSchema),
-  usage: EffectSchema.optionalKey(agentUsageSchema),
-  payer: optionalReadingUnknown(agentPayerSchema),
-  payerSubscriptionId: EffectSchema.optionalKey(EffectSchema.String),
-  context: EffectSchema.optionalKey(agentContextSchema),
-  rewound: EffectSchema.optionalKey(countedNumber),
-  switchReach: EffectSchema.optionalKey(agentSwitchReachSchema),
-});
-
-export type AgentMessagesAnswer = typeof agentMessagesAnswerSchema.Type;
-
-export const agentBeforeSchema = EffectSchema.String.check(EffectSchema.isPattern(/^\d+$/u));
-
-export const agentNewestAnswerSchema = EffectSchema.Struct({
-  ...agentMessagesAnswerSchema.fields,
-  before: EffectSchema.optionalKey(agentBeforeSchema),
-});
-
-export type AgentNewestAnswer = typeof agentNewestAnswerSchema.Type;
-
-export const agentOlderAnswerSchema = EffectSchema.Struct({
-  messages: arrayReadingKnown(agentTranscriptMessageSchema),
-  before: EffectSchema.optionalKey(agentBeforeSchema),
-});
-
-export type AgentOlderAnswer = typeof agentOlderAnswerSchema.Type;
 
 export function movedLater(held: AgentTranscriptMessage, again: AgentTranscriptMessage): boolean {
   return held.seq !== undefined && again.seq !== undefined && again.seq > held.seq;

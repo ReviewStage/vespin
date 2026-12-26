@@ -26,6 +26,7 @@ import { readPageById } from "@repo/database/models/task-pages";
 import { readTaskHeader } from "@repo/database/models/task-store";
 import { TOPIC } from "@repo/database/sync/notification";
 import type { AgentAttachment } from "@repo/features/agent-wire";
+import { hostedOperations } from "@repo/features/contract";
 import { agentsInThread } from "@repo/features/description-comment-model";
 import {
   DESCRIPTION_COMMENT_ACTION,
@@ -55,6 +56,7 @@ import {
 } from "../http/http-effect.js";
 import { logStoreFailure } from "../http/store-failure.js";
 import { accountMiddleware, hosted } from "../orpc/base.js";
+import { handle } from "../orpc/handle.js";
 import {
   askableAgent,
   type CommentRecipient,
@@ -756,8 +758,8 @@ const reviewAsked = /* @__PURE__ */ Effect.fnUntraced(function* (
 export function descriptionCommentsProcedures(seams: DescriptionCommentsProcedureSeams) {
   const member = hosted.descriptionComments.use(accountMiddleware(seams.resolveUserId));
 
-  return {
-    read: member.read.effect(function* ({ input, context }) {
+  return member.router({
+    read: handle(hostedOperations["descriptionComments.read"], function* ({ input, db }) {
       const taskId = yield* pathUuid(input.id);
 
       if (input.page !== undefined && input.media !== undefined) {
@@ -773,7 +775,7 @@ export function descriptionCommentsProcedures(seams: DescriptionCommentsProcedur
 
       const read = yield* hostedStoreOrUnavailable(
         descriptionCommentsPast(
-          context.db,
+          db,
           taskId,
           input.after ?? DESCRIPTION_COMMENTS_CURSOR_START,
           subject,
@@ -784,26 +786,29 @@ export function descriptionCommentsProcedures(seams: DescriptionCommentsProcedur
 
       return read.value;
     }),
-    mediaCounts: member.mediaCounts.effect(function* ({ input, context }) {
-      const taskId = yield* pathUuid(input.id);
+    mediaCounts: handle(
+      hostedOperations["descriptionComments.mediaCounts"],
+      function* ({ input, db }) {
+        const taskId = yield* pathUuid(input.id);
 
-      const read = yield* hostedStoreOrUnavailable(readTaskMediaCommentCounts(context.db, taskId));
+        const read = yield* hostedStoreOrUnavailable(readTaskMediaCommentCounts(db, taskId));
 
-      if (Option.isNone(read)) return yield* Effect.fail(HOSTED_REFUSAL.NOT_FOUND);
+        if (Option.isNone(read)) return yield* Effect.fail(HOSTED_REFUSAL.NOT_FOUND);
 
-      return { counts: read.value };
-    }),
-    start: member.start.effect(function* ({ input, context }) {
+        return { counts: read.value };
+      },
+    ),
+    start: handle(hostedOperations["descriptionComments.start"], function* ({ input, userId }) {
       const start = input.body;
       const taskId = yield* pathUuid(input.params.id);
-      const writer = { actor: DESCRIPTION_COMMENT_ACTOR.MEMBER, userId: context.userId } as const;
+      const writer = { actor: DESCRIPTION_COMMENT_ACTOR.MEMBER, userId } as const;
 
       const outcome = yield* hostedStoreOrUnavailable(
         startDescriptionCommentThread(writer, taskId, start),
       );
 
       const body = yield* commentAnswer(outcome, {
-        userId: context.userId,
+        userId,
         words: start.words,
         clientKey: start.clientKey,
         isReply: false,
@@ -815,18 +820,18 @@ export function descriptionCommentsProcedures(seams: DescriptionCommentsProcedur
         body: withTxid(body, outcome),
       };
     }),
-    act: member.act.effect(function* ({ input, context }) {
+    act: handle(hostedOperations["descriptionComments.act"], function* ({ input, db, userId }) {
       const action = input.body;
       const taskId = yield* pathUuid(input.params.id);
       const threadId = yield* pathUuid(input.params.thread);
-      const writer = { actor: DESCRIPTION_COMMENT_ACTOR.MEMBER, userId: context.userId } as const;
+      const writer = { actor: DESCRIPTION_COMMENT_ACTOR.MEMBER, userId } as const;
 
       if (
         action.action === DESCRIPTION_COMMENT_ACTION.REPLY &&
         (action.held === true || action.along !== undefined)
       ) {
         const read = yield* hostedStoreOrUnavailable(
-          readDescriptionCommentThread(context.db, taskId, threadId),
+          readDescriptionCommentThread(db, taskId, threadId),
         );
 
         if (Option.isNone(read)) return yield* Effect.fail(HOSTED_REFUSAL.NOT_FOUND);
@@ -843,7 +848,7 @@ export function descriptionCommentsProcedures(seams: DescriptionCommentsProcedur
       }
 
       const body = yield* commentAnswer(outcome, {
-        userId: context.userId,
+        userId,
         words: action.words,
         clientKey: action.clientKey,
         isReply: true,
@@ -852,5 +857,5 @@ export function descriptionCommentsProcedures(seams: DescriptionCommentsProcedur
 
       return withTxid(body, outcome);
     }),
-  };
+  });
 }

@@ -9,9 +9,11 @@ import { agentViewerOperations } from "@repo/wire/agent-viewers";
 import { automationOperations } from "@repo/wire/automations";
 import { billingOperations } from "@repo/wire/billing";
 import { customMcpServerOperations } from "@repo/wire/custom-mcp-servers";
+import { descriptionCommentOperations } from "@repo/wire/description-comments";
 import { eventOperations } from "@repo/wire/events";
 import { githubOperations } from "@repo/wire/github";
 import { githubTokenOperations } from "@repo/wire/github-token";
+import { inboxOperations } from "@repo/wire/inbox";
 import { installedSkillOperations } from "@repo/wire/installed-skills";
 import { integrationOperations } from "@repo/wire/integrations";
 import { laterOperations } from "@repo/wire/later";
@@ -19,6 +21,8 @@ import { linkPreviewOperations } from "@repo/wire/link-previews";
 import { liveActivityOperations } from "@repo/wire/live-activities";
 import { managerMemberOperations } from "@repo/wire/manager-members";
 import { mcpClientOperations } from "@repo/wire/mcp-clients";
+import { mediaCommentOperations } from "@repo/wire/media-comments";
+import { messageOperations } from "@repo/wire/messages";
 import { modelOperations } from "@repo/wire/models";
 import {
   defineOperations,
@@ -26,6 +30,7 @@ import {
   type OperationTable,
   toContract,
 } from "@repo/wire/operation";
+import { pageCommentOperations } from "@repo/wire/page-comments";
 import { pullRequestChapterOperations } from "@repo/wire/pull-request-chapters";
 import { pullRequestOperations } from "@repo/wire/pull-requests";
 import { pushDeviceOperations } from "@repo/wire/push-devices";
@@ -95,6 +100,11 @@ type HostedOperations = OperationTable<
     ...typeof workspaceLinearOperations,
     ...typeof workspaceSentryOperations,
     ...typeof linkPreviewOperations,
+    ...typeof messageOperations,
+    ...typeof inboxOperations,
+    ...typeof descriptionCommentOperations,
+    ...typeof mediaCommentOperations,
+    ...typeof pageCommentOperations,
   ]
 >;
 
@@ -142,6 +152,11 @@ export const hostedOperations: HostedOperations = defineOperations([
   ...workspaceLinearOperations,
   ...workspaceSentryOperations,
   ...linkPreviewOperations,
+  ...messageOperations,
+  ...inboxOperations,
+  ...descriptionCommentOperations,
+  ...mediaCommentOperations,
+  ...pageCommentOperations,
 ]);
 
 type DeclaredRefusals = (typeof declaredProcedure)["~orpc"]["errorMap"];

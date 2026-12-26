@@ -1,89 +1,134 @@
 import {
-  arrayReadingKnown,
   isWireBoolean,
   isWireNumber,
   isWireString,
-  itemKind,
-  literalsReadingUnknown,
-  optionalReadingUnknown,
   THREAD_LINE_EVENT,
   type ThreadLineMetadata,
-  WireValueSchema,
 } from "@repo/wire";
-import { Record as EffectRecord, Schema as EffectSchema, Predicate } from "effect";
 import {
-  AGENT_ATTACHMENT_TYPE,
-  AGENT_BOUNDS,
-  type AgentAttachment,
-  agentAttachmentsSchema,
-  fromMessageSchema,
-  hasWordsOrFiles,
-} from "./agent-wire.js";
+  ANSWER_FIELDS,
+  answerFields,
+  DECIDE_FIELDS,
+  DO_FIELDS,
+  INBOX_ASK,
+  INBOX_ASK_STATUS,
+  INBOX_BOUNDS,
+  INBOX_FIELD,
+  INBOX_OPTION_MEDIA,
+  INBOX_REPLY,
+  INBOX_STATUS,
+  type InboxAnswerFile,
+  type InboxAnswers,
+  type InboxAskStatus,
+  type InboxField,
+  type InboxFieldValue,
+  type InboxFormValues,
+  type InboxItem,
+  type InboxMessage,
+  type InboxOption,
+  type InboxReadAsk,
+  type InboxReadOptionMedia,
+  type InboxReply,
+  type InboxReplyKind,
+  type InboxStatus,
+  inboxFieldSchema,
+  inboxMessageSchema,
+  inboxOptionSchema,
+  KNOWN_OPTION_MEDIA,
+  RECOMMENDED_FIELDS,
+  SETUP_CARD,
+  SETUP_FIELDS,
+  WEB_ADDRESS,
+} from "@repo/wire/inbox";
+import { Record as EffectRecord, Schema as EffectSchema, Predicate } from "effect";
+import { AGENT_ATTACHMENT_TYPE, type AgentAttachment } from "./agent-wire.js";
 import { AUDIO_TYPE } from "./audio-signature.js";
 import { taskRefSchema } from "./cli-task-ref.js";
-import { composerDraftClearSchema } from "./composer-draft-clear.js";
 import { fileMarkers, unescapedMarkers } from "./file-marker.js";
 import { githubRepositoryFullNameSchema } from "./github-repositories-wire.js";
 import { commitShaSchema } from "./link-grammar.js";
 import { fenceOpened } from "./markdown-fence.js";
 import { LINK_PIECE, type LinkPiece, linkLabels, linkPieces, linkSpans } from "./mention-link.js";
-import { agentPagePlaceSchema, pageVersionNumberSchema, taskPagePlaceSchema } from "./page-wire.js";
+import { pageVersionNumberSchema } from "./page-wire.js";
 import { parsedUrl } from "./parsed-url.js";
-import { readMarkSchema } from "./read-mark.js";
-import {
-  type RecordingComparisonWire,
-  type RecordingMark,
-  recordingComparisonSchema,
-  recordingMarksReadSchema,
-} from "./recording-wire.js";
-import {
-  chosenIdSchema,
-  countedNumber,
-  LATEST_INSTANT,
-  memberRefSchema,
-  wireUuidSchema,
-} from "./service-wire.js";
-import { CODE_PATH_MAX_CHARS, codeLineSchema, workspaceIdSchema } from "./task-wire.js";
+import type { RecordingComparisonWire, RecordingMark } from "./recording-wire.js";
+import { wireUuidSchema } from "./service-wire.js";
+import { CODE_PATH_MAX_CHARS, codeLineSchema } from "./task-wire.js";
 import { boundedText, filledText } from "./text-schema.js";
 import { MP4_TYPE, WEBM_TYPE } from "./video-signature.js";
-import { writeViaSchema } from "./write-via.js";
+
+export {
+  INBOX_ASK,
+  INBOX_ASK_STATUS,
+  INBOX_BOUNDS,
+  INBOX_FIELD,
+  INBOX_MESSAGE_AUTHOR,
+  INBOX_OPTION_MEDIA,
+  INBOX_REPLY,
+  INBOX_STATUS,
+  INBOX_TAKE_BACK,
+  type InboxAcknowledgeRequest,
+  type InboxAnswer,
+  type InboxAnswers,
+  type InboxAskStatus,
+  type InboxCloseRequest,
+  type InboxField,
+  type InboxFieldValue,
+  type InboxFormValue,
+  type InboxHandOffRequest,
+  type InboxItem,
+  type InboxItemHome,
+  type InboxItemRemindRequest,
+  type InboxMessage,
+  type InboxMessageAuthor,
+  type InboxMessageRequest,
+  type InboxOption,
+  type InboxReadAllRequest,
+  type InboxReadAsk,
+  type InboxReadMarkRequest,
+  type InboxRemindRequest,
+  type InboxReplacement,
+  type InboxReply,
+  type InboxReplyKind,
+  type InboxSlackAuthor,
+  type InboxStartRequest,
+  type InboxStatus,
+  type InboxTakeBackRequest,
+  inboxAcknowledgeRequestSchema,
+  inboxAnsweredSchema,
+  inboxAnswerFileSchema,
+  inboxAnswerSchema,
+  inboxAnswersSchema,
+  inboxCloseRequestSchema,
+  inboxFormValueSchema,
+  inboxHandOffRequestSchema,
+  inboxItemHomeSchema,
+  inboxItemSchema,
+  inboxMessagedSchema,
+  inboxMessageRequestSchema,
+  inboxMessageSchema,
+  inboxPictureSideSchema,
+  inboxRankNowSchema,
+  inboxReadAllRequestSchema,
+  inboxReadAllSchema,
+  inboxReadAskSchema,
+  inboxReadStateSchema,
+  inboxRemindRequestSchema,
+  inboxReplacementSchema,
+  inboxSlackAuthorSchema,
+  inboxStartRequestSchema,
+  inboxTakeBackRequestSchema,
+  inboxTakenBackSchema,
+  SETUP_CARD,
+  SETUP_WORDS,
+  type SetupCard,
+  type SetupDestination,
+  setupChangeSchema,
+} from "@repo/wire/inbox";
 
 export { INBOX_IMAGE_TYPE, type InboxImageType } from "@repo/wire/media";
 
 export const INBOX_WIRE_VERSION = 5;
-
-export const INBOX_BOUNDS = {
-  MAX_KEY_CHARS: 80,
-  MAX_TITLE_CHARS: 160,
-  MAX_BLOCKS: 8,
-  MAX_MARKDOWN_CHARS: 8_000,
-  MAX_URL_CHARS: 2_000,
-  MAX_CODE_LINES: 60,
-  MAX_PATH_CHARS: 1_024,
-  MAX_ALT_CHARS: 300,
-  MAX_IMAGE_BYTES: AGENT_BOUNDS.MAX_IMAGE_BYTES,
-  MAX_LABEL_CHARS: 160,
-  MAX_OPTIONS: 6,
-  MAX_OPTION_DETAIL_CHARS: 600,
-  MAX_FIELDS: 50,
-  MAX_FIELD_VALUE_CHARS: 1_000,
-  MAX_NOTE_CHARS: 4_000,
-  MAX_REASON_CHARS: 600,
-  MAX_ITEMS_READ: 200,
-  MAX_SETTLED_TOLD: 20,
-  MAX_CURSOR_CHARS: 64,
-  MAX_CLIENT_KEY_CHARS: 128,
-  MAX_MESSAGE_CHARS: 8_000,
-  MAX_MESSAGES_READ: 50,
-  MAX_MESSAGE_PICTURES: 8,
-  MAX_STEPS: 50,
-  MAX_STEP_CHARS: 600,
-  MAX_SETUP_FACTS: 4,
-  MAX_ADDRESSEE_CHARS: 512,
-  MAX_OPTION_MEDIA: 12,
-  MAX_POSTED_OPTION_MEDIA: 4,
-  MAX_ASK_MEDIA: 12,
-} as const;
 
 export const INBOX_TOOL = {
   POST: "inbox_post",
@@ -117,13 +162,6 @@ export const INBOX_RESPONSE = {
   NONE: "none",
 } as const;
 
-export const INBOX_FIELD = {
-  TEXT: "text",
-  NUMBER: "number",
-  SELECT: "select",
-  BOOLEAN: "boolean",
-} as const;
-
 export const BOOLEAN_ANSWER = {
   YES: "Yes",
   NO: "No",
@@ -139,14 +177,6 @@ export function answerOfBoolean(value: boolean): BooleanAnswer {
   return value ? BOOLEAN_ANSWER.YES : BOOLEAN_ANSWER.NO;
 }
 
-export const INBOX_STATUS = {
-  OPEN: "open",
-  ANSWERED: "answered",
-  CLOSED: "closed",
-} as const;
-
-export type InboxStatus = (typeof INBOX_STATUS)[keyof typeof INBOX_STATUS];
-
 export const INBOX_STATUS_MOVES = {
   [INBOX_STATUS.OPEN]: [INBOX_STATUS.OPEN, INBOX_STATUS.ANSWERED, INBOX_STATUS.CLOSED],
   [INBOX_STATUS.ANSWERED]: [INBOX_STATUS.OPEN],
@@ -154,44 +184,6 @@ export const INBOX_STATUS_MOVES = {
 } as const satisfies Record<InboxStatus, readonly InboxStatus[]>;
 
 export const NONE_OF_THESE = "None of these";
-
-export const INBOX_REPLY = {
-  CHOSE: "chose",
-  APPROVED: "approved",
-  DECLINED: "declined",
-  ANSWERED: "answered",
-  DONE: "done",
-  NOT_DONE: "not-done",
-  SUBMITTED: "submitted",
-  ACKNOWLEDGED: "acknowledged",
-} as const;
-
-export type InboxReplyKind = (typeof INBOX_REPLY)[keyof typeof INBOX_REPLY];
-
-export const INBOX_ASK = {
-  DECIDE: "decide",
-  DO: "do",
-  ANSWER: "answer",
-  SETUP: "setup",
-} as const;
-
-export const SETUP_CARD = {
-  CONNECT: "connect",
-  MAC: "mac",
-  CONFIRM: "confirm",
-  HAND_OFF: "hand-off",
-} as const;
-
-export type SetupCard = (typeof SETUP_CARD)[keyof typeof SETUP_CARD];
-
-export const INBOX_ASK_STATUS = {
-  OPEN: "open",
-  ANSWERED: "answered",
-  REPLACED: "replaced",
-  WITHDRAWN: "withdrawn",
-} as const;
-
-export type InboxAskStatus = (typeof INBOX_ASK_STATUS)[keyof typeof INBOX_ASK_STATUS];
 
 export const INBOX_ASK_STATUS_MOVES = {
   [INBOX_ASK_STATUS.OPEN]: [
@@ -231,8 +223,6 @@ const inboxKeySchema = EffectSchema.String.check(
   EffectSchema.isMaxLength(INBOX_BOUNDS.MAX_KEY_CHARS),
   EffectSchema.isPattern(/^[a-z0-9][a-z0-9._-]*$/u),
 );
-
-const WEB_ADDRESS = /^https?:\/\/\S+$/u;
 
 const SECURE_WEB_ADDRESS = /^https:\/\/\S+$/u;
 
@@ -276,50 +266,7 @@ const inboxPostBlocksSchema = EffectSchema.Array(inboxPostBlockSchema).check(
   EffectSchema.isMaxLength(INBOX_BOUNDS.MAX_BLOCKS),
 );
 
-export const INBOX_OPTION_MEDIA = {
-  FILE: "file",
-  PAGE: "page",
-  LINK: "link",
-  AGENT_PAGE: "agent-page",
-} as const;
-
-const KNOWN_OPTION_MEDIA = [
-  EffectSchema.Struct({
-    type: itemKind(EffectSchema.Literal(INBOX_OPTION_MEDIA.FILE)),
-    attachmentId: wireUuidSchema,
-    mediaType: EffectSchema.String,
-    caption: EffectSchema.optionalKey(EffectSchema.String),
-    marks: EffectSchema.optionalKey(recordingMarksReadSchema),
-  }),
-  EffectSchema.Struct({
-    type: itemKind(EffectSchema.Literal(INBOX_OPTION_MEDIA.PAGE)),
-    pageId: wireUuidSchema,
-    version: pageVersionNumberSchema,
-    title: EffectSchema.String,
-    place: taskPagePlaceSchema,
-  }),
-  EffectSchema.Struct({
-    type: itemKind(EffectSchema.Literal(INBOX_OPTION_MEDIA.AGENT_PAGE)),
-    pageId: wireUuidSchema,
-    version: pageVersionNumberSchema,
-    title: EffectSchema.String,
-    place: agentPagePlaceSchema,
-  }),
-  EffectSchema.Struct({
-    type: itemKind(EffectSchema.Literal(INBOX_OPTION_MEDIA.LINK)),
-    url: EffectSchema.String.check(EffectSchema.isPattern(WEB_ADDRESS)),
-    label: EffectSchema.optionalKey(EffectSchema.String),
-  }),
-] as const;
-
 export type InboxOptionMedia = (typeof KNOWN_OPTION_MEDIA)[number]["Type"];
-
-const inboxOptionMediaSchema = EffectSchema.Union([
-  ...KNOWN_OPTION_MEDIA,
-  EffectSchema.Struct({ type: unknownTypeOf(Object.values(INBOX_OPTION_MEDIA)) }),
-]);
-
-export type InboxReadOptionMedia = typeof inboxOptionMediaSchema.Type;
 
 const isKnownOptionMedia = EffectSchema.is(EffectSchema.Union(KNOWN_OPTION_MEDIA));
 
@@ -383,39 +330,6 @@ export function isOptionPage(media: InboxOptionMedia): media is InboxOptionPage 
   return media.type === INBOX_OPTION_MEDIA.PAGE || media.type === INBOX_OPTION_MEDIA.AGENT_PAGE;
 }
 
-const inboxOptionSchema = EffectSchema.Struct({
-  label: filledText(INBOX_BOUNDS.MAX_LABEL_CHARS),
-  detail: EffectSchema.optionalKey(boundedText(INBOX_BOUNDS.MAX_OPTION_DETAIL_CHARS)),
-  media: EffectSchema.optionalKey(
-    arrayReadingKnown(inboxOptionMediaSchema).check(
-      EffectSchema.isMinLength(1),
-      EffectSchema.isMaxLength(INBOX_BOUNDS.MAX_OPTION_MEDIA),
-    ),
-  ),
-});
-
-export type InboxOption = typeof inboxOptionSchema.Type;
-
-const inboxFieldSchema = EffectSchema.Struct({
-  type: EffectSchema.Literals(Object.values(INBOX_FIELD)),
-  label: filledText(INBOX_BOUNDS.MAX_LABEL_CHARS),
-  required: EffectSchema.optionalKey(EffectSchema.Boolean),
-  options: EffectSchema.optionalKey(
-    EffectSchema.Array(filledText(INBOX_BOUNDS.MAX_LABEL_CHARS)).check(
-      EffectSchema.isMinLength(2),
-      EffectSchema.isMaxLength(INBOX_BOUNDS.MAX_OPTIONS),
-    ),
-  ),
-  recommended: EffectSchema.optionalKey(EffectSchema.String),
-});
-
-export type InboxField = typeof inboxFieldSchema.Type;
-
-const inboxReadFieldSchema = EffectSchema.Struct({
-  ...inboxFieldSchema.fields,
-  type: literalsReadingUnknown(Object.values(INBOX_FIELD), INBOX_FIELD.TEXT),
-});
-
 const FIELD_INPUT_KEYS = {
   label: inboxFieldSchema.fields.label,
   required: inboxFieldSchema.fields.required,
@@ -444,16 +358,6 @@ const recommendedInputSchema = EffectSchema.Union([
     EffectSchema.isMaxLength(INBOX_BOUNDS.MAX_OPTIONS),
   ),
 ]);
-
-const RECOMMENDED_FIELDS = {
-  recommended: EffectSchema.optionalKey(EffectSchema.String),
-  recommendations: EffectSchema.optionalKey(
-    EffectSchema.Array(EffectSchema.String).check(
-      EffectSchema.isMinLength(2),
-      EffectSchema.isMaxLength(INBOX_BOUNDS.MAX_OPTIONS),
-    ),
-  ),
-};
 
 interface Recommending {
   readonly recommended?: string | readonly string[];
@@ -538,124 +442,6 @@ export const inboxReadThreadInputSchema = EffectSchema.Struct({
   threadId: wireUuidSchema,
   before: EffectSchema.optionalKey(wireUuidSchema),
 });
-
-const inboxFieldValueSchema = EffectSchema.Union([
-  boundedText(INBOX_BOUNDS.MAX_FIELD_VALUE_CHARS),
-  EffectSchema.Finite,
-  EffectSchema.Boolean,
-]);
-
-export type InboxFieldValue = typeof inboxFieldValueSchema.Type;
-
-export const inboxFormValueSchema = EffectSchema.Struct({
-  label: filledText(INBOX_BOUNDS.MAX_LABEL_CHARS),
-  value: inboxFieldValueSchema,
-});
-
-export type InboxFormValue = typeof inboxFormValueSchema.Type;
-
-const inboxFormValuesSchema = EffectSchema.Array(inboxFormValueSchema).check(
-  EffectSchema.isMaxLength(INBOX_BOUNDS.MAX_FIELDS),
-);
-
-type InboxFormValues = typeof inboxFormValuesSchema.Type;
-
-const inboxReplySchema = EffectSchema.Struct({
-  reply: EffectSchema.Literals(Object.values(INBOX_REPLY)),
-  choices: EffectSchema.optionalKey(
-    EffectSchema.Array(EffectSchema.String).check(
-      EffectSchema.isMaxLength(INBOX_BOUNDS.MAX_OPTIONS),
-    ),
-  ),
-  values: EffectSchema.optionalKey(inboxFormValuesSchema),
-  note: EffectSchema.optionalKey(boundedText(INBOX_BOUNDS.MAX_NOTE_CHARS)),
-});
-
-export type InboxReply = typeof inboxReplySchema.Type;
-
-function unknownTypeOf(known: readonly string[]) {
-  const knownTypes: ReadonlySet<string> = new Set(known);
-
-  return EffectSchema.String.check(EffectSchema.makeFilter((type) => !knownTypes.has(type))).pipe(
-    EffectSchema.brand("UnknownInboxType"),
-  );
-}
-
-const stepIndexSchema = EffectSchema.Int.check(
-  EffectSchema.isGreaterThanOrEqualTo(0),
-  EffectSchema.isLessThan(INBOX_BOUNDS.MAX_STEPS),
-);
-
-const DECIDE_FIELDS = {
-  type: EffectSchema.Literal(INBOX_ASK.DECIDE),
-  options: EffectSchema.Array(inboxOptionSchema).check(
-    EffectSchema.isMinLength(2),
-    EffectSchema.isMaxLength(INBOX_BOUNDS.MAX_OPTIONS),
-  ),
-  multiple: EffectSchema.optionalKey(EffectSchema.Boolean),
-  ...RECOMMENDED_FIELDS,
-};
-
-const DO_FIELDS = {
-  type: EffectSchema.Literal(INBOX_ASK.DO),
-  steps: EffectSchema.Array(filledText(INBOX_BOUNDS.MAX_STEP_CHARS)).check(
-    EffectSchema.isMaxLength(INBOX_BOUNDS.MAX_STEPS),
-  ),
-};
-
-const ANSWER_FIELDS = answerFields(inboxFieldSchema);
-
-export const setupChangeSchema = EffectSchema.Struct({
-  from: inboxFieldValueSchema,
-  to: inboxFieldValueSchema,
-});
-
-export const SETUP_WORDS = {
-  key: filledText(INBOX_BOUNDS.MAX_LABEL_CHARS),
-  title: filledText(INBOX_BOUNDS.MAX_TITLE_CHARS),
-  detail: EffectSchema.optionalKey(boundedText(INBOX_BOUNDS.MAX_OPTION_DETAIL_CHARS)),
-};
-
-const setupWireName = filledText(INBOX_BOUNDS.MAX_LABEL_CHARS);
-
-const setupDestinationSchema = EffectSchema.Struct({
-  page: setupWireName,
-  sub: EffectSchema.optionalKey(setupWireName),
-  anchor: EffectSchema.optionalKey(setupWireName),
-  workspaceId: EffectSchema.optionalKey(setupWireName),
-});
-
-export type SetupDestination = typeof setupDestinationSchema.Type;
-
-const SETUP_FIELDS = {
-  type: EffectSchema.Literal(INBOX_ASK.SETUP),
-  card: EffectSchema.Literals(Object.values(SETUP_CARD)),
-  ...SETUP_WORDS,
-  change: EffectSchema.optionalKey(setupChangeSchema),
-  destination: EffectSchema.optionalKey(setupDestinationSchema),
-  subject: EffectSchema.optionalKey(filledText(INBOX_BOUNDS.MAX_FIELD_VALUE_CHARS)),
-  facts: EffectSchema.optionalKey(
-    EffectSchema.Array(
-      EffectSchema.Struct({
-        label: setupWireName,
-        words: filledText(INBOX_BOUNDS.MAX_OPTION_DETAIL_CHARS),
-      }),
-    ).check(EffectSchema.isMaxLength(INBOX_BOUNDS.MAX_SETUP_FACTS)),
-  ),
-  proposal: EffectSchema.optionalKey(WireValueSchema),
-};
-
-function answerFields<F extends EffectSchema.Top>(field: F) {
-  return {
-    type: EffectSchema.Literal(INBOX_ASK.ANSWER),
-    fields: EffectSchema.optionalKey(
-      EffectSchema.Array(field).check(
-        EffectSchema.isMinLength(1),
-        EffectSchema.isMaxLength(INBOX_BOUNDS.MAX_FIELDS),
-      ),
-    ),
-  };
-}
 
 const inboxAskSchema = EffectSchema.Union([
   EffectSchema.Struct(DECIDE_FIELDS),
@@ -770,68 +556,6 @@ export const inboxWithdrawInputSchema = EffectSchema.Struct({
   reason: filledText(INBOX_BOUNDS.MAX_REASON_CHARS),
 });
 
-const ASK_STANDING_FIELDS = {
-  status: literalsReadingUnknown(Object.values(INBOX_ASK_STATUS), INBOX_ASK_STATUS.REPLACED),
-  withdrawnReason: EffectSchema.optionalKey(EffectSchema.String),
-  withdrawnAt: EffectSchema.optionalKey(countedNumber),
-  withdrawnBy: EffectSchema.optionalKey(EffectSchema.String),
-  withdrawnNote: EffectSchema.optionalKey(
-    EffectSchema.Struct({ id: EffectSchema.String, chatId: EffectSchema.String }),
-  ),
-};
-
-export const inboxReadAskSchema = EffectSchema.Union([
-  EffectSchema.Struct({
-    ...DECIDE_FIELDS,
-    type: itemKind(DECIDE_FIELDS.type),
-    ...ASK_STANDING_FIELDS,
-  }),
-  EffectSchema.Struct({ ...DO_FIELDS, type: itemKind(DO_FIELDS.type), ...ASK_STANDING_FIELDS }),
-  EffectSchema.Struct({
-    ...answerFields(inboxReadFieldSchema),
-    type: itemKind(ANSWER_FIELDS.type),
-    ...ASK_STANDING_FIELDS,
-  }),
-  EffectSchema.Struct({
-    ...SETUP_FIELDS,
-    type: itemKind(SETUP_FIELDS.type),
-    card: literalsReadingUnknown(Object.values(SETUP_CARD), SETUP_CARD.HAND_OFF),
-    ...ASK_STANDING_FIELDS,
-  }),
-  EffectSchema.Struct({
-    type: unknownTypeOf(Object.values(INBOX_ASK)),
-    ...ASK_STANDING_FIELDS,
-  }),
-]);
-
-export type InboxReadAsk = typeof inboxReadAskSchema.Type;
-
-export const inboxAnswersSchema = EffectSchema.Struct({
-  ask: wireUuidSchema,
-  reply: literalsReadingUnknown(Object.values(INBOX_REPLY), INBOX_REPLY.ANSWERED),
-  choices: inboxReplySchema.fields.choices,
-  values: EffectSchema.optionalKey(inboxFormValuesSchema),
-  steps: EffectSchema.optionalKey(
-    EffectSchema.Array(stepIndexSchema).check(EffectSchema.isMaxLength(INBOX_BOUNDS.MAX_STEPS)),
-  ),
-});
-
-export type InboxAnswers = typeof inboxAnswersSchema.Type;
-
-export const inboxPictureSideSchema = EffectSchema.Int.check(EffectSchema.isGreaterThan(0));
-
-export const inboxAnswerFileSchema = EffectSchema.Struct({
-  attachmentId: wireUuidSchema,
-  name: EffectSchema.String,
-  mediaType: EffectSchema.String,
-  width: EffectSchema.optionalKey(inboxPictureSideSchema),
-  height: EffectSchema.optionalKey(inboxPictureSideSchema),
-  marks: EffectSchema.optionalKey(recordingMarksReadSchema),
-  comparison: EffectSchema.optionalKey(recordingComparisonSchema),
-});
-
-type InboxAnswerFile = typeof inboxAnswerFileSchema.Type;
-
 interface InboxFileRow {
   readonly attachmentId: string;
   readonly name: string;
@@ -856,13 +580,6 @@ export function inboxFileOfRow(row: InboxFileRow): InboxAnswerFile {
     ...(comparison === undefined || comparison === null ? undefined : { comparison }),
   };
 }
-
-export const INBOX_MESSAGE_AUTHOR = {
-  MEMBER: "member",
-  AGENT: "agent",
-} as const;
-
-export type InboxMessageAuthor = (typeof INBOX_MESSAGE_AUTHOR)[keyof typeof INBOX_MESSAGE_AUTHOR];
 
 export function inboxThreadOrder(
   one: { readonly createdAt: number; readonly id: string },
@@ -913,30 +630,6 @@ export function inboxThreadLetGo<
     .slice(wasRun)
     .filter((message) => !carried.has(message.id) && inboxThreadOrder(message, start) < 0);
 }
-
-export const inboxSlackAuthorSchema = EffectSchema.Struct({
-  name: EffectSchema.String,
-  picture: EffectSchema.optionalKey(EffectSchema.String),
-});
-
-export type InboxSlackAuthor = typeof inboxSlackAuthorSchema.Type;
-
-export const inboxMessageSchema = EffectSchema.Struct({
-  id: wireUuidSchema,
-  author: literalsReadingUnknown(Object.values(INBOX_MESSAGE_AUTHOR), INBOX_MESSAGE_AUTHOR.AGENT),
-  member: EffectSchema.optionalKey(memberRefSchema),
-  via: EffectSchema.optionalKey(writeViaSchema),
-  slackAuthor: EffectSchema.optionalKey(inboxSlackAuthorSchema),
-  text: EffectSchema.String,
-  files: EffectSchema.optionalKey(EffectSchema.Array(inboxAnswerFileSchema)),
-  ask: optionalReadingUnknown(inboxReadAskSchema),
-  answers: EffectSchema.optionalKey(inboxAnswersSchema),
-  addressedTo: EffectSchema.optionalKey(memberRefSchema),
-  clientKey: EffectSchema.optionalKey(EffectSchema.String),
-  createdAt: countedNumber,
-});
-
-export type InboxMessage = typeof inboxMessageSchema.Type;
 
 export function addressedToOf(row: {
   readonly addresseeId?: string | null | undefined;
@@ -1097,48 +790,6 @@ export function inboxThreadSeen(
   };
 }
 
-export const inboxReplacementSchema = EffectSchema.Struct({
-  id: wireUuidSchema,
-  key: EffectSchema.String,
-  title: EffectSchema.String,
-});
-
-export type InboxReplacement = typeof inboxReplacementSchema.Type;
-
-export const inboxItemSchema = EffectSchema.Struct({
-  id: wireUuidSchema,
-  agentId: wireUuidSchema,
-  key: EffectSchema.String,
-  revision: countedNumber,
-  version: countedNumber,
-  title: EffectSchema.String,
-  needsReply: EffectSchema.Boolean,
-  status: literalsReadingUnknown(Object.values(INBOX_STATUS), INBOX_STATUS.CLOSED),
-  startedBy: EffectSchema.optionalKey(memberRefSchema),
-  waitsOn: EffectSchema.optionalKey(memberRefSchema),
-  addressed: EffectSchema.optionalKey(EffectSchema.Boolean),
-  answeredBy: EffectSchema.optionalKey(memberRefSchema),
-  closedReason: EffectSchema.optionalKey(EffectSchema.String),
-  closedBy: EffectSchema.optionalKey(memberRefSchema),
-  replacedBy: optionalReadingUnknown(inboxReplacementSchema),
-  fromMessage: optionalReadingUnknown(fromMessageSchema),
-  chatThread: EffectSchema.optionalKey(EffectSchema.String),
-  thread: EffectSchema.optionalKey(EffectSchema.Array(inboxMessageSchema)),
-  postedAt: countedNumber,
-  settledAt: EffectSchema.optionalKey(countedNumber),
-  updatedAt: countedNumber,
-  touched: EffectSchema.optionalKey(countedNumber),
-  unread: EffectSchema.optionalKey(EffectSchema.Boolean),
-  markedUnread: EffectSchema.optionalKey(EffectSchema.Boolean),
-  readThrough: EffectSchema.optionalKey(countedNumber),
-  remindAt: EffectSchema.optionalKey(countedNumber),
-  remindMessageId: EffectSchema.optionalKey(EffectSchema.String),
-  setAside: EffectSchema.optionalKey(EffectSchema.Boolean),
-  snoozedUntil: EffectSchema.optionalKey(countedNumber),
-});
-
-export type InboxItem = typeof inboxItemSchema.Type;
-
 export type InboxPerson = NonNullable<InboxItem["startedBy"]>;
 
 export interface InboxAsking {
@@ -1166,73 +817,7 @@ export function inboxAddressedTo(
 
 export const INBOX_CURSOR_START = "0";
 
-export const inboxCursorSchema = filledText(INBOX_BOUNDS.MAX_CURSOR_CHARS);
-
-export const inboxAnswerSchema = EffectSchema.Struct({
-  items: EffectSchema.Array(inboxItemSchema),
-  cursor: EffectSchema.String,
-});
-
-export type InboxAnswer = typeof inboxAnswerSchema.Type;
-
-export const inboxAcknowledgeRequestSchema = EffectSchema.Struct({
-  revision: countedNumber,
-  reply: EffectSchema.Literal(INBOX_REPLY.ACKNOWLEDGED),
-  clientKey: filledText(INBOX_BOUNDS.MAX_CLIENT_KEY_CHARS),
-});
-
-export type InboxAcknowledgeRequest = typeof inboxAcknowledgeRequestSchema.Type;
-
-const writtenIn = { txid: EffectSchema.optionalKey(EffectSchema.String) };
-
-export const inboxAnsweredSchema = EffectSchema.Struct({
-  item: inboxItemSchema,
-  taken: EffectSchema.Boolean,
-  ...writtenIn,
-});
-
 const INBOX_ANSWER_LEAD = "Thread answer";
-
-export const inboxCloseRequestSchema = EffectSchema.Struct({
-  id: EffectSchema.optionalKey(chosenIdSchema),
-  revision: countedNumber,
-  clientKey: filledText(INBOX_BOUNDS.MAX_CLIENT_KEY_CHARS),
-  text: EffectSchema.optionalKey(
-    EffectSchema.Trim.check(EffectSchema.isMaxLength(INBOX_BOUNDS.MAX_MESSAGE_CHARS)),
-  ),
-  attachments: EffectSchema.optionalKey(agentAttachmentsSchema),
-}).check(
-  EffectSchema.makeFilter(
-    ({ id, clientKey, text, attachments }) =>
-      id === undefined || (id === clientKey && hasWordsOrFiles(text ?? "", attachments)),
-  ),
-);
-
-export type InboxCloseRequest = typeof inboxCloseRequestSchema.Type;
-
-export const inboxTakeBackRequestSchema = EffectSchema.Struct({
-  clientKey: filledText(INBOX_BOUNDS.MAX_CLIENT_KEY_CHARS),
-});
-
-export type InboxTakeBackRequest = typeof inboxTakeBackRequestSchema.Type;
-
-export const inboxHandOffRequestSchema = EffectSchema.Struct({
-  revision: countedNumber,
-  clientKey: filledText(INBOX_BOUNDS.MAX_CLIENT_KEY_CHARS),
-});
-
-export type InboxHandOffRequest = typeof inboxHandOffRequestSchema.Type;
-
-export const INBOX_TAKE_BACK = {
-  TAKEN: "taken",
-  TOLD: "told",
-  MOVED_ON: "moved-on",
-} as const;
-
-export const inboxTakenBackSchema = EffectSchema.Struct({
-  item: inboxItemSchema,
-  outcome: literalsReadingUnknown(Object.values(INBOX_TAKE_BACK), INBOX_TAKE_BACK.MOVED_ON),
-});
 
 export const INBOX_CLOSE_LEAD = "Thread closed";
 
@@ -1242,49 +827,6 @@ export function inboxClosedMessage(item: Pick<InboxItem, "key" | "title">, note 
 
   return note.trim() === "" ? header : `${header}\n\n${note.trim()}`;
 }
-
-export const inboxMessageRequestSchema = EffectSchema.Struct({
-  id: EffectSchema.optionalKey(chosenIdSchema),
-  text: EffectSchema.Trim.check(EffectSchema.isMaxLength(INBOX_BOUNDS.MAX_MESSAGE_CHARS)),
-  attachments: EffectSchema.optionalKey(agentAttachmentsSchema),
-  clientKey: filledText(INBOX_BOUNDS.MAX_CLIENT_KEY_CHARS),
-  answers: EffectSchema.optionalKey(inboxAnswersSchema),
-  revision: EffectSchema.optionalKey(countedNumber),
-  broadcast: EffectSchema.optionalKey(EffectSchema.Boolean),
-  showLinked: EffectSchema.optionalKey(EffectSchema.Literal(true)),
-  clearsDraft: EffectSchema.optionalKey(composerDraftClearSchema),
-}).check(
-  EffectSchema.makeFilter(
-    ({ id, text, clientKey, attachments, answers }) =>
-      (answers !== undefined || hasWordsOrFiles(text, attachments)) &&
-      (id === undefined || id === clientKey),
-  ),
-);
-
-export type InboxMessageRequest = typeof inboxMessageRequestSchema.Type;
-
-export const inboxMessagedSchema = EffectSchema.Struct({ item: inboxItemSchema, ...writtenIn });
-
-export const inboxStartRequestSchema = EffectSchema.Struct({
-  agentId: wireUuidSchema,
-  title: EffectSchema.optionalKey(
-    EffectSchema.Trim.check(
-      EffectSchema.isNonEmpty(),
-      EffectSchema.isMaxLength(INBOX_BOUNDS.MAX_TITLE_CHARS),
-    ),
-  ),
-  text: inboxMessageRequestSchema.fields.text,
-  attachments: inboxMessageRequestSchema.fields.attachments,
-  clientKey: inboxMessageRequestSchema.fields.clientKey,
-  id: EffectSchema.optionalKey(chosenIdSchema),
-}).check(
-  EffectSchema.makeFilter(
-    ({ id, clientKey, text, attachments }) =>
-      hasWordsOrFiles(text, attachments) && (id === undefined || id === clientKey),
-  ),
-);
-
-export type InboxStartRequest = typeof inboxStartRequestSchema.Type;
 
 const STARTED_TITLE_CHARS = 60;
 
@@ -1530,56 +1072,6 @@ export function inboxStartTitle(request: StartTitleRequest): string {
       .trim()
   );
 }
-
-export const inboxItemHomeSchema = EffectSchema.Struct({
-  agentId: wireUuidSchema,
-  taskId: EffectSchema.NullOr(wireUuidSchema),
-  workspaceId: EffectSchema.NonEmptyString,
-  messageId: EffectSchema.optionalKey(EffectSchema.String),
-});
-
-export type InboxItemHome = typeof inboxItemHomeSchema.Type;
-
-export const inboxReadStateSchema = EffectSchema.Struct({
-  id: wireUuidSchema,
-  unread: EffectSchema.Boolean,
-  ...writtenIn,
-});
-
-export const inboxReadMarkRequestSchema = EffectSchema.Struct({
-  readMark: readMarkSchema,
-  unreadFrom: EffectSchema.optionalKey(EffectSchema.NonEmptyString),
-});
-
-export type InboxReadMarkRequest = typeof inboxReadMarkRequestSchema.Type;
-
-export const inboxRemindRequestSchema = EffectSchema.Struct({
-  until: EffectSchema.NullOr(countedNumber.check(EffectSchema.isLessThanOrEqualTo(LATEST_INSTANT))),
-  messageId: EffectSchema.optionalKey(EffectSchema.NonEmptyString),
-});
-
-export type InboxRemindRequest = typeof inboxRemindRequestSchema.Type;
-
-export const inboxItemRemindRequestSchema = EffectSchema.Struct({
-  ...inboxRemindRequestSchema.fields,
-  dueAt: EffectSchema.optionalKey(
-    countedNumber.check(EffectSchema.isLessThanOrEqualTo(LATEST_INSTANT)),
-  ),
-});
-
-export type InboxItemRemindRequest = typeof inboxItemRemindRequestSchema.Type;
-
-export const inboxReadAllRequestSchema = EffectSchema.Struct({
-  workspaceId: EffectSchema.optionalKey(workspaceIdSchema),
-});
-
-export type InboxReadAllRequest = typeof inboxReadAllRequestSchema.Type;
-
-export const inboxRankNowRequestSchema = EffectSchema.Struct({ workspaceId: workspaceIdSchema });
-
-export const inboxRankNowSchema = EffectSchema.Struct({ queued: EffectSchema.Boolean });
-
-export const inboxReadAllSchema = EffectSchema.Struct({ marked: countedNumber, ...writtenIn });
 
 const INBOX_MESSAGE_LEAD = "Thread message";
 

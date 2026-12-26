@@ -1,4 +1,5 @@
 import { Schema as EffectSchema } from "effect";
+import { LEGACY_APP_WORD, literalsReadingLegacy } from "../legacy-app-word.js";
 
 export const AGENT_PAYER = {
   CLAUDE_SUBSCRIPTION: "claude_plan",
@@ -19,4 +20,10 @@ export type AgentCredentialSource =
 
 export const agentCredentialSourceSchema = EffectSchema.Literals(
   Object.values(AGENT_CREDENTIAL_SOURCE),
+);
+
+export const agentPayerSchema = literalsReadingLegacy(
+  Object.values(AGENT_PAYER),
+  LEGACY_APP_WORD,
+  AGENT_PAYER.APP,
 );

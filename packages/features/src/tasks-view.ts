@@ -5,8 +5,6 @@ import { browserTabsPlaceSchema } from "./agent-browser-tab-wire.js";
 import { agentAtWork } from "./agent-status.js";
 import { agentAgentAnswerSchema } from "./agent-view.js";
 import { type ListedAgent, listedAgentSchema, localAgentRefusalSchema } from "./agent-wire.js";
-import { descriptionCommentsContract } from "./contract/description-comments.js";
-import { mediaCommentsContract } from "./contract/media-comments.js";
 import { operationsContract } from "./contract/operations.js";
 import {
   descriptionAttachmentTypeSchema,
@@ -938,7 +936,9 @@ export type TasksGitHubPageAnswer = typeof tasksGitHubPageAnswerSchema.Type;
 
 export const GITHUB_DISCONNECT_FAILURE = failureSetOf(operationsContract.github.disconnect);
 
-export const DESCRIPTION_COMMENT_CALL_FAILURE = failureSetOf(descriptionCommentsContract);
+export const DESCRIPTION_COMMENT_CALL_FAILURE = failureSetOf(
+  operationsContract.descriptionComments,
+);
 
 export const COMMENT_SUBJECT = {
   DESCRIPTION: "description",
@@ -976,13 +976,13 @@ export const tasksCommentMarkReadParamsSchema = EffectSchema.Struct({
 
 export type TasksCommentMarkReadParams = typeof tasksCommentMarkReadParamsSchema.Type;
 
-const tasksCommentMarkAnswerSchema = answerView(mediaCommentsContract.markRead);
+const tasksCommentMarkAnswerSchema = answerView(operationsContract.mediaComments.markRead);
 
 export type TasksCommentMarkAnswer = typeof tasksCommentMarkAnswerSchema.Type;
 
 export const tasksCommentAnswerSchema = EffectSchema.Union([
-  answerView(descriptionCommentsContract.act),
-  answerView(descriptionCommentsContract.start),
+  answerView(operationsContract.descriptionComments.act),
+  answerView(operationsContract.descriptionComments.start),
 ]);
 
 export type TasksCommentAnswer = typeof tasksCommentAnswerSchema.Type;

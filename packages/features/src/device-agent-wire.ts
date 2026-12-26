@@ -6,7 +6,14 @@ import {
   itemKind,
   optionalReadingUnknown,
 } from "@repo/wire";
-import { DEVICE_PLATFORM, DEVICE_SETUP, DEVICE_SETUP_FAILURE_MAX_CHARS } from "@repo/wire/agents";
+import {
+  DEVICE_LAUNCH_STEP,
+  DEVICE_LAUNCH_UNSTARTED,
+  DEVICE_PLATFORM,
+  DEVICE_SETUP,
+  DEVICE_SETUP_FAILURE_MAX_CHARS,
+  type DeviceLaunchStep,
+} from "@repo/wire/agents";
 import { Schema as EffectSchema } from "effect";
 import { checkoutIdentitySchema } from "./checkout-identity.js";
 import { DEVICE_AGENT_FOLDER } from "./checkout-path.js";
@@ -15,9 +22,13 @@ import { wireUuidSchema } from "./service-wire.js";
 
 export {
   DEVICE_KIND,
+  DEVICE_LAUNCH_STEP,
+  DEVICE_LAUNCH_UNSTARTED,
   DEVICE_PLATFORM,
   DEVICE_SETUP,
   DEVICE_SETUP_FAILURE_MAX_CHARS,
+  type DeviceLaunchStep,
+  type DeviceLaunchUnstarted,
   type DevicePlatform,
 } from "@repo/wire/agents";
 
@@ -48,22 +59,7 @@ export const DEVICE_AGENT_LINE_KIND = {
 export type DeviceAgentLineKind =
   (typeof DEVICE_AGENT_LINE_KIND)[keyof typeof DEVICE_AGENT_LINE_KIND];
 
-export const DEVICE_LAUNCH_STEP = {
-  PREPARING: "preparing",
-  FETCHING: "fetching",
-  STARTING: "starting",
-} as const;
-
-export type DeviceLaunchStep = (typeof DEVICE_LAUNCH_STEP)[keyof typeof DEVICE_LAUNCH_STEP];
-
 export const DEVICE_LAUNCH_STEPS: readonly DeviceLaunchStep[] = Object.values(DEVICE_LAUNCH_STEP);
-
-export const DEVICE_LAUNCH_UNSTARTED = {
-  GITHUB_SIGN_IN: "github-sign-in",
-} as const;
-
-export type DeviceLaunchUnstarted =
-  (typeof DEVICE_LAUNCH_UNSTARTED)[keyof typeof DEVICE_LAUNCH_UNSTARTED];
 
 export const DEVICE_AGENT_REQUEST_KIND = {
   READ_FILE: "read_file",

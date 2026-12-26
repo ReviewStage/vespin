@@ -1,0 +1,328 @@
+import { Schema as EffectSchema } from "effect";
+import { MAXIMUM_ATTACHMENTS_BODY_BYTES } from "../agents/agent-attachments.js";
+import { AGENT_BOUNDS } from "../agents/agent-bounds.js";
+import { AGENTS_PATH } from "../agents/paths.js";
+import { HOSTED_API_ERROR } from "../hosted-api-error.js";
+import { INBOX_BOUNDS } from "../inbox/inbox-wire.js";
+import { HTTP_METHOD } from "../json.js";
+import { exactBodyInput } from "../operation/exact-input.js";
+import {
+  call,
+  mutation,
+  OPERATION_SCOPE,
+  OPERATION_STRUCTURE,
+  query,
+} from "../operation/operation.js";
+import {
+  managerChatReadingAnswerSchema,
+  managerChatReadingQuerySchema,
+} from "./manager-chat-reading-wire.js";
+import {
+  managerChatEditAnswerSchema,
+  managerChatEditRequestSchema,
+  managerChatPinAnswerSchema,
+  managerChatPinRequestSchema,
+  managerChatReactAnswerSchema,
+  managerChatReactRequestSchema,
+  managerChatSuggestAnswerSchema,
+  managerChatSuggestRequestSchema,
+  managerChatThreadDeleteAnswerSchema,
+  managerChatThreadDeleteRequestSchema,
+  managerChatVersionsAnswerSchema,
+} from "./manager-chat-wire.js";
+import { messagePreviewAnswerSchema } from "./message-preview-wire.js";
+import {
+  agentChatSendAnswerSchema,
+  agentChatSendRequestSchema,
+  agentMessageAnswerSchema,
+  agentMessageRequestSchema,
+  agentQueueAnswerSchema,
+  agentQueueChangeSchema,
+  agentVoiceLineAnswerSchema,
+  agentVoiceLineRequestSchema,
+  attachmentUploadAnswerSchema,
+  attachmentUploadRequestSchema,
+  VOICE_LINE_BOUNDS,
+} from "./messages-wire.js";
+import { MESSAGE_REFUSALS } from "./refusals.js";
+import { sentTurnAnswerSchema } from "./sent-turn-wire.js";
+import {
+  agentNewestAnswerSchema,
+  agentOlderAnswerSchema,
+  agentPartAnswerSchema,
+  transcriptNowAnswerSchema,
+} from "./transcript-wire.js";
+
+const MESSAGE_BODY_BYTES =
+  6 * AGENT_BOUNDS.MAX_MESSAGE_CHARS + MAXIMUM_ATTACHMENTS_BODY_BYTES + 1_024;
+
+const EDIT_BODY_BYTES =
+  6 *
+    (AGENT_BOUNDS.MAX_MESSAGE_CHARS +
+      INBOX_BOUNDS.MAX_FIELDS *
+        (INBOX_BOUNDS.MAX_LABEL_CHARS + INBOX_BOUNDS.MAX_FIELD_VALUE_CHARS) +
+      INBOX_BOUNDS.MAX_OPTIONS * INBOX_BOUNDS.MAX_LABEL_CHARS) +
+  2_048;
+
+const VOICE_LINE_BODY_BYTES = 6 * VOICE_LINE_BOUNDS.TEXT_CHARS + 1_024;
+
+const ATTACHMENT_UPLOAD_BODY_BYTES = 1_024;
+
+const ACCEPTED = 202;
+
+const AGENT_PATH = `${AGENTS_PATH}/{id}` as const;
+
+const MESSAGES_PATH = `${AGENT_PATH}/messages` as const;
+
+const MESSAGE_PATH = `${MESSAGES_PATH}/{message}` as const;
+
+const CHAT_MESSAGES_PATH = `${AGENT_PATH}/chat-messages` as const;
+
+const CHAT_MESSAGE_PATH = `${CHAT_MESSAGES_PATH}/{message}` as const;
+
+const WORKER_MESSAGES_PATH = `${AGENT_PATH}/subagents/{call}/messages` as const;
+
+const queryValue = EffectSchema.optionalKey(EffectSchema.String);
+
+const byId = { id: EffectSchema.String };
+
+const byChatMessage = { id: EffectSchema.String, message: EffectSchema.String };
+
+const byCall = { id: EffectSchema.String, call: EffectSchema.String };
+
+const agentTranscriptQuery = { after: queryValue, wait: queryValue, parts: queryValue };
+
+const byPart = { message: EffectSchema.String, index: EffectSchema.String };
+
+const agentTranscriptAnswerSchema = EffectSchema.Struct({
+  ...transcriptNowAnswerSchema.fields,
+  holds: EffectSchema.optionalKey(EffectSchema.Boolean),
+});
+
+const holderQuery = { holderAgent: queryValue, holder: queryValue };
+
+const newestQuery = { before: queryValue, parts: queryValue };
+
+const newestAnswerSchema = EffectSchema.Union([agentNewestAnswerSchema, agentOlderAnswerSchema]);
+
+const SINCE = 36;
+
+export const messageOperations = [
+  query({
+    name: "messages.agent",
+    scope: OPERATION_SCOPE.AGENT,
+    since: SINCE,
+    method: HTTP_METHOD.GET,
+    path: MESSAGES_PATH,
+    input: EffectSchema.Struct({ ...byId, ...agentTranscriptQuery }),
+    output: agentTranscriptAnswerSchema,
+    refuses: [HOSTED_API_ERROR.NOT_FOUND],
+  }),
+  mutation({
+    name: "messages.send",
+    scope: OPERATION_SCOPE.AGENT,
+    since: SINCE,
+    method: HTTP_METHOD.POST,
+    path: MESSAGES_PATH,
+    input: exactBodyInput(EffectSchema.Struct(byId), agentMessageRequestSchema),
+    output: agentMessageAnswerSchema,
+    inputStructure: OPERATION_STRUCTURE.DETAILED,
+    successStatus: ACCEPTED,
+    bodyCapBytes: MESSAGE_BODY_BYTES,
+    refuses: MESSAGE_REFUSALS,
+  }),
+  call({
+    name: "messages.attachmentUpload",
+    scope: OPERATION_SCOPE.ACCOUNT,
+    since: SINCE,
+    method: HTTP_METHOD.POST,
+    path: `${AGENTS_PATH}/attachment-uploads`,
+    input: attachmentUploadRequestSchema,
+    output: attachmentUploadAnswerSchema,
+    bodyCapBytes: ATTACHMENT_UPLOAD_BODY_BYTES,
+  }),
+  mutation({
+    name: "messages.chatSend",
+    scope: OPERATION_SCOPE.AGENT,
+    since: SINCE,
+    method: HTTP_METHOD.POST,
+    path: CHAT_MESSAGES_PATH,
+    input: exactBodyInput(EffectSchema.Struct(byId), agentChatSendRequestSchema),
+    output: agentChatSendAnswerSchema,
+    inputStructure: OPERATION_STRUCTURE.DETAILED,
+    successStatus: ACCEPTED,
+    bodyCapBytes: MESSAGE_BODY_BYTES,
+    refuses: [...MESSAGE_REFUSALS, HOSTED_API_ERROR.ID_TAKEN],
+  }),
+  query({
+    name: "messages.chatRead",
+    scope: OPERATION_SCOPE.AGENT,
+    since: SINCE,
+    method: HTTP_METHOD.GET,
+    path: CHAT_MESSAGES_PATH,
+    input: EffectSchema.Struct({ ...byId, ...managerChatReadingQuerySchema.fields }),
+    output: managerChatReadingAnswerSchema,
+    refuses: [HOSTED_API_ERROR.NOT_FOUND, HOSTED_API_ERROR.INVALID_REQUEST],
+  }),
+  mutation({
+    name: "messages.chatReact",
+    scope: OPERATION_SCOPE.AGENT,
+    since: SINCE,
+    method: HTTP_METHOD.POST,
+    path: `${CHAT_MESSAGE_PATH}/reactions`,
+    input: exactBodyInput(EffectSchema.Struct(byChatMessage), managerChatReactRequestSchema),
+    output: managerChatReactAnswerSchema,
+    inputStructure: OPERATION_STRUCTURE.DETAILED,
+    refuses: [HOSTED_API_ERROR.NOT_FOUND, HOSTED_API_ERROR.NOT_PERMITTED],
+  }),
+  mutation({
+    name: "messages.chatPin",
+    scope: OPERATION_SCOPE.AGENT,
+    since: SINCE,
+    method: HTTP_METHOD.POST,
+    path: `${CHAT_MESSAGE_PATH}/pin`,
+    input: exactBodyInput(EffectSchema.Struct(byChatMessage), managerChatPinRequestSchema),
+    output: managerChatPinAnswerSchema,
+    inputStructure: OPERATION_STRUCTURE.DETAILED,
+    refuses: [HOSTED_API_ERROR.NOT_FOUND],
+  }),
+  call({
+    name: "messages.chatSuggest",
+    scope: OPERATION_SCOPE.AGENT,
+    since: SINCE,
+    method: HTTP_METHOD.POST,
+    path: `${CHAT_MESSAGE_PATH}/suggestion`,
+    input: exactBodyInput(EffectSchema.Struct(byChatMessage), managerChatSuggestRequestSchema),
+    output: managerChatSuggestAnswerSchema,
+    inputStructure: OPERATION_STRUCTURE.DETAILED,
+    successStatus: ACCEPTED,
+    refuses: [HOSTED_API_ERROR.NOT_FOUND],
+  }),
+  mutation({
+    name: "messages.chatEdit",
+    scope: OPERATION_SCOPE.AGENT,
+    since: SINCE,
+    method: HTTP_METHOD.PATCH,
+    path: CHAT_MESSAGE_PATH,
+    input: exactBodyInput(EffectSchema.Struct(byChatMessage), managerChatEditRequestSchema),
+    output: managerChatEditAnswerSchema,
+    inputStructure: OPERATION_STRUCTURE.DETAILED,
+    bodyCapBytes: EDIT_BODY_BYTES,
+    refuses: MESSAGE_REFUSALS,
+  }),
+  query({
+    name: "messages.chatVersions",
+    scope: OPERATION_SCOPE.AGENT,
+    since: SINCE,
+    method: HTTP_METHOD.GET,
+    path: `${CHAT_MESSAGE_PATH}/versions`,
+    input: EffectSchema.Struct(byChatMessage),
+    output: managerChatVersionsAnswerSchema,
+    refuses: [HOSTED_API_ERROR.NOT_FOUND],
+  }),
+  query({
+    name: "messages.chatSent",
+    scope: OPERATION_SCOPE.AGENT,
+    since: SINCE,
+    method: HTTP_METHOD.GET,
+    path: `${CHAT_MESSAGE_PATH}/sent`,
+    input: EffectSchema.Struct(byChatMessage),
+    output: sentTurnAnswerSchema,
+    refuses: [HOSTED_API_ERROR.NOT_FOUND],
+  }),
+  mutation({
+    name: "messages.chatThreadDelete",
+    scope: OPERATION_SCOPE.AGENT,
+    since: SINCE,
+    method: HTTP_METHOD.DELETE,
+    path: `${CHAT_MESSAGE_PATH}/thread`,
+    input: exactBodyInput(EffectSchema.Struct(byChatMessage), managerChatThreadDeleteRequestSchema),
+    output: managerChatThreadDeleteAnswerSchema,
+    inputStructure: OPERATION_STRUCTURE.DETAILED,
+    refuses: MESSAGE_REFUSALS,
+  }),
+  mutation({
+    name: "messages.queue",
+    scope: OPERATION_SCOPE.AGENT,
+    since: SINCE,
+    method: HTTP_METHOD.POST,
+    path: `${AGENT_PATH}/queue`,
+    input: exactBodyInput(EffectSchema.Struct(byId), agentQueueChangeSchema),
+    output: agentQueueAnswerSchema,
+    inputStructure: OPERATION_STRUCTURE.DETAILED,
+    bodyCapBytes: MESSAGE_BODY_BYTES,
+    refuses: MESSAGE_REFUSALS,
+  }),
+  mutation({
+    name: "messages.recordVoiceLine",
+    scope: OPERATION_SCOPE.AGENT,
+    since: SINCE,
+    method: HTTP_METHOD.POST,
+    path: `${AGENT_PATH}/voice-lines`,
+    input: exactBodyInput(EffectSchema.Struct(byId), agentVoiceLineRequestSchema),
+    output: agentVoiceLineAnswerSchema,
+    inputStructure: OPERATION_STRUCTURE.DETAILED,
+    bodyCapBytes: VOICE_LINE_BODY_BYTES,
+    refuses: [HOSTED_API_ERROR.NOT_FOUND, HOSTED_API_ERROR.NOT_PERMITTED],
+  }),
+  query({
+    name: "messages.agentWorker",
+    scope: OPERATION_SCOPE.AGENT,
+    since: SINCE,
+    method: HTTP_METHOD.GET,
+    path: WORKER_MESSAGES_PATH,
+    input: EffectSchema.Struct({ ...byCall, ...agentTranscriptQuery }),
+    output: agentTranscriptAnswerSchema,
+    refuses: [HOSTED_API_ERROR.NOT_FOUND],
+  }),
+  query({
+    name: "messages.agentNewest",
+    scope: OPERATION_SCOPE.AGENT,
+    since: SINCE,
+    method: HTTP_METHOD.GET,
+    path: `${MESSAGES_PATH}/newest`,
+    input: EffectSchema.Struct({ ...byId, ...newestQuery }),
+    output: newestAnswerSchema,
+    refuses: [HOSTED_API_ERROR.NOT_FOUND],
+  }),
+  query({
+    name: "messages.agentWorkerNewest",
+    scope: OPERATION_SCOPE.AGENT,
+    since: SINCE,
+    method: HTTP_METHOD.GET,
+    path: `${WORKER_MESSAGES_PATH}/newest`,
+    input: EffectSchema.Struct({ ...byCall, ...newestQuery }),
+    output: newestAnswerSchema,
+    refuses: [HOSTED_API_ERROR.NOT_FOUND],
+  }),
+  query({
+    name: "messages.preview",
+    scope: OPERATION_SCOPE.AGENT,
+    since: SINCE,
+    method: HTTP_METHOD.GET,
+    path: `${MESSAGE_PATH}/preview`,
+    input: EffectSchema.Struct({ ...byChatMessage, ...holderQuery }),
+    output: messagePreviewAnswerSchema,
+    refuses: [HOSTED_API_ERROR.NOT_FOUND],
+  }),
+  query({
+    name: "messages.agentPart",
+    scope: OPERATION_SCOPE.AGENT,
+    since: SINCE,
+    method: HTTP_METHOD.GET,
+    path: `${MESSAGE_PATH}/parts/{index}`,
+    input: EffectSchema.Struct({ ...byId, ...byPart }),
+    output: agentPartAnswerSchema,
+    refuses: [HOSTED_API_ERROR.NOT_FOUND],
+  }),
+  query({
+    name: "messages.agentWorkerPart",
+    scope: OPERATION_SCOPE.AGENT,
+    since: SINCE,
+    method: HTTP_METHOD.GET,
+    path: `${WORKER_MESSAGES_PATH}/{message}/parts/{index}`,
+    input: EffectSchema.Struct({ ...byCall, ...byPart }),
+    output: agentPartAnswerSchema,
+    refuses: [HOSTED_API_ERROR.NOT_FOUND],
+  }),
+] as const;

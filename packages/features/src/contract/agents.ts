@@ -1,6 +1,7 @@
 import { openapi } from "@orpc/openapi";
 import { HTTP_METHOD } from "@repo/wire";
 import { STOP_REFUSALS } from "@repo/wire/agents";
+import { MESSAGE_REFUSALS } from "@repo/wire/messages";
 import { Schema as EffectSchema } from "effect";
 import {
   agentPermissionModeRequestSchema,
@@ -56,7 +57,6 @@ import {
   workspaceToolsAnswerSchema,
 } from "../workspace-tools-wire.js";
 import { bodyCap, declaredProcedure, exactBodyInput, exactInput, refuses } from "./base.js";
-import { MESSAGE_REFUSALS } from "./messages.js";
 
 const CHOICE_BODY_BYTES = 4_096 + 6 * AGENT_BOUNDS.MAX_INSTRUCTIONS_CHARS;
 
