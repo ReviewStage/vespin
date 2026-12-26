@@ -33,5 +33,12 @@ export const taskSectionOperations = [
     output: taskSectionsWrittenSchema,
     bodyCapBytes: BODY_BYTES,
     refuses: [HOSTED_API_ERROR.ALREADY_WRITTEN, HOSTED_API_ERROR.ID_TAKEN],
+    expose: {
+      agentTool: {
+        name: "create_section",
+        description:
+          "Make a section in your workspace's sidebar, for the developer you work for, to keep tasks in: it stands in their sidebar alone, as one they made from the sidebar would, with the title and the emoji given, and holds no task until update_task's sectionId moves one in. Make one when the developer asks for it, or to keep together the tasks you make for one piece of work that stands apart from yours; never otherwise on your own.",
+      },
+    },
   }),
 ] as const;

@@ -132,6 +132,13 @@ export const workspaceOperations = [
     input: workspaceMembersQuerySchema,
     output: workspaceMembersAnswerSchema,
     refuses: [HOSTED_API_ERROR.NOT_FOUND],
+    expose: {
+      agentTool: {
+        name: "list_workspace_members",
+        description:
+          "List the members of your workspace, owners first, then admins, then members: each with their account id (`userId`), name, role (owner, admin, or member), and `mention`, their mention link, which inbox_post's `to` and a task's `assignee` take as it is written. Answers `accepted` with them, or `rejected` and why.",
+      },
+    },
   }),
   query({
     name: "workspaces.machines",
@@ -142,6 +149,13 @@ export const workspaceOperations = [
     input: workspaceMachinesRequestSchema,
     output: workspaceMachinesAnswerSchema,
     refuses: [HOSTED_API_ERROR.NOT_FOUND],
+    expose: {
+      agentTool: {
+        name: "list_machines",
+        description:
+          "List the machines you may name: runsOn, each place start_agent may run an agent, the cloud, each Mac and host of the member who started you, and each teammate's Mac that runs agents, online and not paused, by id, name, and a teammate's by owner, with the runsOn value to pass as it stands and whether it is online; an agent started on a teammate's Mac is theirs; and macTools, each machine run_on_mac and computer may reach from this conversation (your task's assignee's, or your starter's where it has none, and those of followers of your task, or of you where you are a Manager, who let its agents use theirs), by id, name, and owner, with whether it is online, its command mode (never, ask, or always), and whether it lets agents use its apps (on, off, or decided-on-the-mac). Pass a machine's id or name as `machine` to those tools to run there, as their `machine` says. Where your task's assignee or starter has no Mac connected at all, connectMac names them and says what they need; carry on with what you can do without their Mac.",
+      },
+    },
   }),
   mutation({
     name: "workspaces.removeMember",

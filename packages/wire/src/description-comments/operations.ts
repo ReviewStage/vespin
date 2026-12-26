@@ -52,6 +52,13 @@ export const descriptionCommentOperations = [
     input: readQuerySchema,
     output: descriptionCommentsAnswerSchema,
     refuses: [HOSTED_API_ERROR.NOT_FOUND],
+    expose: {
+      agentTool: {
+        name: "read_comments",
+        description:
+          "Read the comment threads on the description of the task taskId names, your own task or any other of your workspace, or on one of its pages or media attachments where you name page or media, or on a page or a picture or video alone where you name page or media without taskId: each thread's id, the words of the description it is on and their section, whether those words were since deleted, and every comment with who wrote it, when, and the names of the files it carries. A page's thread names the version it was left on and the element it is on, by its words and its path, or none for the whole page. A media thread names mediaId, normalized mediaRegion when pinned to a box or point, and mediaTimestampMs when left on a video timestamp. The open threads or the resolved ones, as status names. Reading asks nothing of you: reply only to a thread someone sent you.",
+      },
+    },
   }),
   query({
     name: "descriptionComments.mediaCounts",
@@ -87,5 +94,12 @@ export const descriptionCommentOperations = [
     inputStructure: OPERATION_STRUCTURE.DETAILED,
     bodyCapBytes: COMMENT_ACTION_BODY_BYTES,
     refuses: [HOSTED_API_ERROR.NOT_FOUND],
+    expose: {
+      agentTool: {
+        name: "reply_to_comment",
+        description:
+          "Reply in one comment thread, by the thread's id, as yourself: on the description, a page, or a picture of the task taskId names, or, leaving taskId out, on any thread you can open in your workspace, such as one on a picture in a Manager's chat; whoever can open what it is on sees it beside it. Reply where someone sent you the thread, answering what it asks; your replies send the thread to no one.",
+      },
+    },
   }),
 ] as const;

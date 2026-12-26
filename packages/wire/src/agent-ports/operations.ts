@@ -59,6 +59,13 @@ export const agentPortOperations = [
     input: portsQuerySchema,
     output: listeningPortsAnswerSchema,
     refuses: PORTS_REFUSALS,
+    expose: {
+      agentTool: {
+        name: "list_ports",
+        description:
+          "List the TCP ports a server listens on in your own sandbox, such as a dev server you started, the lowest first, each labeled with what serves it where that could be read, to choose one to share with share_port, and the port shared now with its link, null where none is, or left out where it could not be read.",
+      },
+    },
   }),
   mutation({
     name: "agentPorts.share",
@@ -71,6 +78,13 @@ export const agentPortOperations = [
     inputStructure: OPERATION_STRUCTURE.DETAILED,
     bodyCapBytes: SHARE_BODY_BYTES,
     refuses: [...PORTS_REFUSALS, HOSTED_API_ERROR.SANDBOX_STOPPED],
+    expose: {
+      agentTool: {
+        name: "share_port",
+        description:
+          "Share a port of your own sandbox by a link, so the developer can open a running app, such as a dev server you started, from their own browser: a member of your workspace who can reach you opens it signed in. One port is shared at a time: sharing another replaces the first, and the link lives only while your sandbox runs. Pass null to stop sharing.",
+      },
+    },
   }),
   mutation({
     name: "agentPorts.unshare",

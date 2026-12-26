@@ -113,6 +113,13 @@ export const inboxOperations = [
     input: pastCursorSchema,
     output: inboxAnswerSchema,
     refuses: [HOSTED_API_ERROR.NOT_FOUND],
+    expose: {
+      agentTool: {
+        name: "inbox_list_threads",
+        description:
+          "List threads one line each: every one still open, then the latest 20 settled, each the latest changed first, with its id, which inbox_read_thread takes, where it stands, and an open ask or an answer. of names whose threads: an agent of your workspace as {agentId}, your own agentId for your own threads, or a task as {taskId}, by its id or its key, such as ACME-42; status lists only those standing there. You only read another agent's threads: inbox_post and inbox_withdraw_ask keep to your own, and a member's answer there reaches that agent, never you. List them to learn what the developer already decided or is still asked, rather than asking again.",
+      },
+    },
   }),
   query({
     name: "inbox.home",
