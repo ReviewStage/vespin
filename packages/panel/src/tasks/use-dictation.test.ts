@@ -284,3 +284,31 @@ test("⌃⇧V opens no microphone in a held composer", async () => {
   assert.equal(microphone.live, false);
   assert.equal(host.querySelector(".dictation-strip"), null);
 });
+
+test("the speech button starts, stops, and waits on dictation, and Cancel stands while it transcribes", async () => {
+  const answer = Promise.withResolvers<{ status: typeof FAKE_ANSWER.REFUSED; reason: string }>();
+
+  fakeActs({ act: () => answer.promise });
+  standMicrophone();
+  const host = await drawBox();
+
+  const named = (name: string) =>
+    host.querySelector<HTMLButtonElement>(`button[aria-label="${name}"]`);
+
+  const drawn = () => host.querySelector(".speech-input")?.getAttribute("data-state");
+
+  assert.equal(drawn(), "idle");
+  act(() => named("Dictate")?.click());
+  await settleQueries();
+  assert.equal(drawn(), "listening");
+  assert.equal(microphone.live, true);
+
+  act(() => named("Done")?.click());
+  await vi.waitFor(() => assert.equal(drawn(), "processing"));
+  assert.equal(microphone.live, false);
+  assert.equal(named("Transcribing")?.disabled, true);
+  assert.notEqual(named("Cancel"), null);
+
+  answer.resolve({ status: FAKE_ANSWER.REFUSED, reason: "Not here." });
+  await vi.waitFor(() => assert.equal(drawn(), "idle"));
+});

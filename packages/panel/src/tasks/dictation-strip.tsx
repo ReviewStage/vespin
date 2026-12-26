@@ -1,13 +1,10 @@
 import { playheadText } from "@repo/features/time-format";
 import { IN_CONTEXT_KEY, inContextKeys } from "@repo/settings/shortcuts";
 import {
-  BUTTON_CORNERS,
-  BUTTON_VARIANT,
+  ANNOUNCE,
+  announce,
   CloseIcon,
   IconButton,
-  MicrophoneIcon,
-  SPINNER_MEANS,
-  Spinner,
   TEXT_ELEMENT,
   TEXT_TONE,
   TEXT_VARIANT,
@@ -15,8 +12,12 @@ import {
   Tooltip,
   useMotionHeld,
 } from "@repo/ui";
-import { CheckIcon } from "lucide-react";
 import { memo, useEffect, useRef, useState } from "react";
+import {
+  SPEECH_INPUT_STATE,
+  SpeechInput,
+  type SpeechInputState,
+} from "../ai-elements/speech-input.js";
 import { frameLevel } from "./frame-level.js";
 import { DICTATION_PHASE, type DictationControl } from "./use-dictation.js";
 
@@ -49,12 +50,11 @@ export const DictateButton = memo(function DictateButton({
   return (
     <span className="dictate-button flex">
       <Tooltip label={LABEL.DICTATE} keys={keys} fixedCopy>
-        <IconButton
-          icon={<MicrophoneIcon />}
+        <SpeechInput
+          state={SPEECH_INPUT_STATE.IDLE}
           label={LABEL.DICTATE}
           aria-keyshortcuts={keys?.aria}
           disabled={disabled}
-          keepFocus
           onClick={onStart}
         />
       </Tooltip>
@@ -144,8 +144,21 @@ function DictationClock({ startedAt }: { startedAt: number | undefined }): React
   );
 }
 
+function speechState(dictation: DictationControl): SpeechInputState {
+  if (dictation.phase === DICTATION_PHASE.TRANSCRIBING) return SPEECH_INPUT_STATE.PROCESSING;
+
+  return dictation.startedAt === undefined
+    ? SPEECH_INPUT_STATE.OPENING
+    : SPEECH_INPUT_STATE.LISTENING;
+}
+
 export function DictationStrip({ dictation }: { dictation: DictationControl }): React.JSX.Element {
   const transcribing = dictation.phase === DICTATION_PHASE.TRANSCRIBING;
+  const finishLabel = transcribing ? LABEL.TRANSCRIBING : LABEL.FINISH;
+
+  useEffect(() => {
+    if (transcribing) announce(ANNOUNCE.POLITE, LABEL.TRANSCRIBING);
+  }, [transcribing]);
 
   return (
     <div
@@ -153,13 +166,10 @@ export function DictationStrip({ dictation }: { dictation: DictationControl }): 
       data-phase={dictation.phase}
     >
       {transcribing ? (
-        <span className="dictation-transcribing flex min-w-0 flex-1 items-center gap-icon-gap">
-          <Spinner delay={false} label={LABEL.TRANSCRIBING} means={SPINNER_MEANS.PROGRESS} />
-          <span aria-hidden="true">
-            <Text variant={TEXT_VARIANT.CAPTION} as={TEXT_ELEMENT.SPAN} tone={TEXT_TONE.MUTED}>
-              {LABEL.TRANSCRIBING}
-            </Text>
-          </span>
+        <span className="dictation-transcribing flex min-w-0 flex-1 items-center">
+          <Text variant={TEXT_VARIANT.CAPTION} as={TEXT_ELEMENT.SPAN} tone={TEXT_TONE.MUTED}>
+            {LABEL.TRANSCRIBING}
+          </Text>
         </span>
       ) : (
         <>
@@ -175,19 +185,13 @@ export function DictationStrip({ dictation }: { dictation: DictationControl }): 
           onClick={dictation.cancel}
         />
       </Tooltip>
-      {transcribing ? null : (
-        <Tooltip label={LABEL.FINISH} fixedCopy>
-          <IconButton
-            icon={<CheckIcon />}
-            label={LABEL.FINISH}
-            variant={BUTTON_VARIANT.INK}
-            corners={BUTTON_CORNERS.ROUND}
-            disabled={dictation.startedAt === undefined}
-            keepFocus
-            onClick={dictation.finish}
-          />
-        </Tooltip>
-      )}
+      <Tooltip label={finishLabel} fixedCopy>
+        <SpeechInput
+          state={speechState(dictation)}
+          label={finishLabel}
+          onClick={dictation.finish}
+        />
+      </Tooltip>
     </div>
   );
 }

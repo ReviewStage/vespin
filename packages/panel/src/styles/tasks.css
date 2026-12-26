@@ -1611,6 +1611,35 @@ li:is(:hover, [data-dragging]) .agent-queue-lead[data-queue-handle] .agent-queue
   min-width: 0;
 }
 
+.speech-input-ring {
+  border: 1px solid var(--ui-color-danger-fill);
+  opacity: 0;
+  animation: speech-input-pulse 2s var(--ui-motion-exit) infinite;
+  animation-play-state: var(--ui-loop-motion);
+}
+
+.speech-input-ring:nth-child(2) {
+  animation: speech-input-pulse 2s var(--ui-motion-exit) 300ms infinite;
+  animation-play-state: var(--ui-loop-motion);
+}
+
+.speech-input-ring:nth-child(3) {
+  animation: speech-input-pulse 2s var(--ui-motion-exit) 600ms infinite;
+  animation-play-state: var(--ui-loop-motion);
+}
+
+@keyframes speech-input-pulse {
+  from {
+    opacity: 0.6;
+  }
+
+  75%,
+  to {
+    transform: scale(1.5);
+    opacity: 0;
+  }
+}
+
 @container composer (width < 400px) {
   .message-box .agent-context-button,
   .message-box-actions:has(.agent-context-button) .dictate-button {
