@@ -6,7 +6,7 @@ import { DailyBars } from "@repo/ui/daily-bars";
 import { seriesHasNoData } from "@repo/ui/daily-series";
 import { retiredTitle } from "../chrome/notes.js";
 import { barTopRadius } from "./bar-radius.js";
-import { ChartEmpty, ChartFrame, ChartFrameSkeleton, SeriesLegend } from "./chart-frame.js";
+import { ChartEmpty, ChartFrame, ChartFrameSkeleton, LEGEND, LEGEND_ENTRY } from "./chart-frame.js";
 
 const COST_CHART = {
   [COST_SOURCE.AGENTS]: { label: "Agents", color: "var(--ui-color-chart-1)" },
@@ -23,7 +23,27 @@ const COST_TITLE = "Daily list-price equivalent by source, USD";
 
 const COST_PLOT_HEIGHT = "12rem";
 
-const LEGEND_SERIES = SOURCES.map((source) => ({ key: source, ...COST_CHART[source] }));
+const SWATCH = {
+  [COST_SOURCE.AGENTS]: "bg-(--ui-color-chart-1)",
+  [COST_SOURCE.APP]: "bg-(--ui-color-chart-2)",
+  [COST_SOURCE.DICTATION]: "bg-(--ui-color-chart-3)",
+} as const;
+
+function CostLegend(): React.JSX.Element {
+  return (
+    <span className={LEGEND}>
+      {SOURCES.map((source) => (
+        <span key={source} className={LEGEND_ENTRY}>
+          <span
+            className={`inline-block size-2.5 rounded-sm ${SWATCH[source]}`}
+            aria-hidden="true"
+          />
+          {COST_CHART[source].label}
+        </span>
+      ))}
+    </span>
+  );
+}
 
 export function CostChart({
   daily,
@@ -48,7 +68,7 @@ export function CostChart({
   }));
 
   return (
-    <ChartFrame title={COST_TITLE} legend={<SeriesLegend series={LEGEND_SERIES} />}>
+    <ChartFrame title={COST_TITLE} legend={<CostLegend />}>
       <DailyBars
         config={COST_CHART}
         data={data}
@@ -64,11 +84,5 @@ export function CostChart({
 }
 
 export function CostChartSkeleton(): React.JSX.Element {
-  return (
-    <ChartFrameSkeleton
-      title={COST_TITLE}
-      legend={<SeriesLegend series={LEGEND_SERIES} />}
-      plot={COST_PLOT_HEIGHT}
-    />
-  );
+  return <ChartFrameSkeleton title={COST_TITLE} legend={<CostLegend />} plot={COST_PLOT_HEIGHT} />;
 }

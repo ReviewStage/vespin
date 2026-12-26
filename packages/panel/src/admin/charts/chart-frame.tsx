@@ -23,9 +23,9 @@ const TREND_TONE = {
 
 const CHART_EMPTY = "py-(--ui-space-24) text-center";
 
-const LEGEND = "flex flex-wrap gap-x-(--ui-field-gap) gap-y-(--ui-space-4)";
+export const LEGEND = "flex flex-wrap gap-x-(--ui-field-gap) gap-y-(--ui-space-4)";
 
-const LEGEND_ENTRY = "inline-flex items-center gap-(--ui-space-6)";
+export const LEGEND_ENTRY = "inline-flex items-center gap-(--ui-space-6)";
 
 const SKELETON_TITLE_WIDTH = "144px";
 
