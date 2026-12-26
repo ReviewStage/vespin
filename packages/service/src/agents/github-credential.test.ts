@@ -167,6 +167,7 @@ it.effect(
       const git = async (...args: string[]) =>
         (
           await run("git", args, {
+            cwd: root,
             env: { PATH: process.env.PATH ?? "", HOME: root, GIT_CONFIG_GLOBAL: config },
           })
         ).stdout.trim();
@@ -214,7 +215,10 @@ it.effect(
           const { stdout } = await run(
             "git",
             ["ls-remote", "--get-url", `https://github.com/${name}.git`],
-            { env: { PATH: process.env.PATH ?? "", HOME: root, GIT_CONFIG_GLOBAL: config } },
+            {
+              cwd: root,
+              env: { PATH: process.env.PATH ?? "", HOME: root, GIT_CONFIG_GLOBAL: config },
+            },
           );
 
           return stdout.trim();
