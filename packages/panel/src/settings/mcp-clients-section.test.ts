@@ -64,10 +64,12 @@ function holding(clients: readonly McpClient[]): Parameters<typeof handState>[1]
 
 test("Cancel and new MCP grants close setup, including a reconnect with the same client ID", async () => {
   const listed = client("chatgpt", "ChatGPT");
+
   const signedIn = [
     { ...listed, lastRefreshedAt: 1_700_000_000_500 },
     client(FIRST_PARTY_OAUTH_CLIENT_ID.CLI, "Vespin CLI"),
   ];
+
   handState({}, holding([listed]));
   fakeActPort({
     [ACT_KIND.MCP_CLIENTS_REVOKE]: async () => ({ serverUrl: SERVER_URL, clients: signedIn }),
