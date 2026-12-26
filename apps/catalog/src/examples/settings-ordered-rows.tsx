@@ -7,7 +7,6 @@ import {
   MoreButton,
   PROGRESS_TONE,
   type ProgressTone,
-  SETTINGS_ROW_STATE,
   SettingsOrderedRows,
   SettingsRow,
   SettingsRowAction,
@@ -23,7 +22,6 @@ interface Plan {
   readonly id: string;
   readonly name: string;
   readonly state?: string;
-  readonly limited?: boolean;
   readonly meter?: { readonly value: number; readonly tone: ProgressTone };
   readonly offer?: string;
 }
@@ -34,7 +32,6 @@ const PLANS: readonly Plan[] = [
   {
     id: "work",
     name: "ana@work.example",
-    limited: true,
     meter: { value: 100, tone: PROGRESS_TONE.ATTENTION },
     offer: "Use reset",
   },
@@ -47,20 +44,14 @@ const PLANS: readonly Plan[] = [
   { id: "key", name: "API key · sk-proj-…a91F", state: "Ready" },
 ];
 
-function PlanRow({ name, state, limited = false, meter, offer }: Plan): React.JSX.Element {
+function PlanRow({ name, state, meter, offer }: Plan): React.JSX.Element {
   return (
     <SettingsRow
       leading={<SettingsRowMark>{CODEX}</SettingsRowMark>}
       label={name}
       description={
         <>
-          {state === undefined ? null : (
-            <SettingsRowStateLine
-              state={limited ? SETTINGS_ROW_STATE.ATTENTION : SETTINGS_ROW_STATE.PLAIN}
-            >
-              {state}
-            </SettingsRowStateLine>
-          )}
+          {state === undefined ? null : <SettingsRowStateLine>{state}</SettingsRowStateLine>}
           {meter === undefined ? null : <SettingsRowMeter value={meter.value} tone={meter.tone} />}
           {offer === undefined ? null : (
             <SettingsRowAction>

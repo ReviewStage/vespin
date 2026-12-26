@@ -46,21 +46,18 @@ const RUNS: readonly Run[] = [
 
 const column = createDataTableColumnHelper<Run>();
 
-function runColumns(onOpen?: (run: Run) => void): DataTableColumns<Run> {
+function runColumns(onOpen: (run: Run) => void): DataTableColumns<Run> {
   return column.columns([
     column.accessor((run) => run.name, {
       id: "name",
       header: "Run",
       sortFn: "text",
       sortDescFirst: true,
-      cell: ({ row: { original: run } }) =>
-        onOpen ? (
-          <Button variant={BUTTON_VARIANT.QUIET} onClick={() => onOpen(run)}>
-            {run.name}
-          </Button>
-        ) : (
-          run.name
-        ),
+      cell: ({ row: { original: run } }) => (
+        <Button variant={BUTTON_VARIANT.QUIET} onClick={() => onOpen(run)}>
+          {run.name}
+        </Button>
+      ),
     }),
     column.display({
       id: "owner",

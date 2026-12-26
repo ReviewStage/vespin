@@ -58,7 +58,6 @@ type View =
       readonly kind: typeof VIEW.SIGN_IN;
       readonly title: string;
       readonly body: string;
-      readonly footnote?: string;
     }
   | {
       readonly kind: typeof VIEW.SAID;
@@ -99,10 +98,8 @@ function said(title: string, body: string, tone?: LandingTone): View {
   return { kind: VIEW.SAID, title, body, tone };
 }
 
-function signIn(title: string, body: string, footnote?: string): View {
-  return footnote === undefined
-    ? { kind: VIEW.SIGN_IN, title, body }
-    : { kind: VIEW.SIGN_IN, title, body, footnote };
+function signIn(title: string, body: string): View {
+  return { kind: VIEW.SIGN_IN, title, body };
 }
 
 function inWorkspace(title: string, workspace: JoinedWorkspace): View {
@@ -350,22 +347,13 @@ function WaysIn({ platform }: { platform: LinkPlatform }): React.JSX.Element {
   );
 }
 
-function SignInCard({
-  title,
-  body,
-  footnote,
-}: {
-  title: string;
-  body: string;
-  footnote: string | undefined;
-}): React.JSX.Element {
+function SignInCard({ title, body }: { title: string; body: string }): React.JSX.Element {
   const { pending, failed, lastUsed, begin } = useSocialSignIn(authClient);
 
   return (
     <SocialSignInCard
       title={title}
       description={body}
-      footnote={footnote}
       lastUsed={lastUsed}
       pending={pending}
       error={failed ? { words: SIGN_IN_UNFINISHED, failure: UNREPORTED.NO_REPORTER } : undefined}
@@ -399,7 +387,7 @@ function AcceptInvitation(): React.JSX.Element {
   };
 
   if (view.kind === VIEW.SIGN_IN) {
-    return <SignInCard title={view.title} body={view.body} footnote={view.footnote} />;
+    return <SignInCard title={view.title} body={view.body} />;
   }
 
   return (

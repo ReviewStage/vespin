@@ -458,23 +458,18 @@ export function createWindowService(dependencies: WindowServiceDependencies): Wi
     panels.focusExpanded();
   };
 
-  const wake = (eventName: "resume" | "unlock-screen" | "user-did-become-active") => () => {
+  const handleUnlock = (): void => {
     handleDisplayChange();
-
-    if (eventName === "resume") hostedConnection.reconnect();
-
-    if (eventName === "resume") void run(operator.host.terminalWake());
-
-    if (eventName === "resume") void run(operator.acts.HOSTS_PRESENCE_FOLLOW.retry(undefined));
-
-    if (eventName !== "user-did-become-active") void run(operator.host.tasksResync());
+    void run(operator.host.tasksResync());
   };
 
-  const wakeHandlers = {
-    resume: wake("resume"),
-    "unlock-screen": wake("unlock-screen"),
-    "user-did-become-active": wake("user-did-become-active"),
-  } as const;
+  const handleResume = (): void => {
+    handleDisplayChange();
+    hostedConnection.reconnect();
+    void run(operator.host.terminalWake());
+    void run(operator.acts.HOSTS_PRESENCE_FOLLOW.retry(undefined));
+    void run(operator.host.tasksResync());
+  };
 
   return {
     name: "windows",
@@ -558,9 +553,9 @@ export function createWindowService(dependencies: WindowServiceDependencies): Wi
       screen.on("display-added", handleDisplayChange);
       screen.on("display-removed", handleDisplayChange);
       screen.on("display-metrics-changed", handleDisplayChange);
-      powerMonitor.on("resume", wakeHandlers.resume);
-      powerMonitor.on("unlock-screen", wakeHandlers["unlock-screen"]);
-      powerMonitor.on("user-did-become-active", wakeHandlers["user-did-become-active"]);
+      powerMonitor.on("resume", handleResume);
+      powerMonitor.on("unlock-screen", handleUnlock);
+      powerMonitor.on("user-did-become-active", handleDisplayChange);
     },
     stop: async () => {
       config.appLinks.close();
@@ -572,9 +567,9 @@ export function createWindowService(dependencies: WindowServiceDependencies): Wi
       screen.removeListener("display-added", handleDisplayChange);
       screen.removeListener("display-removed", handleDisplayChange);
       screen.removeListener("display-metrics-changed", handleDisplayChange);
-      powerMonitor.removeListener("resume", wakeHandlers.resume);
-      powerMonitor.removeListener("unlock-screen", wakeHandlers["unlock-screen"]);
-      powerMonitor.removeListener("user-did-become-active", wakeHandlers["user-did-become-active"]);
+      powerMonitor.removeListener("resume", handleResume);
+      powerMonitor.removeListener("unlock-screen", handleUnlock);
+      powerMonitor.removeListener("user-did-become-active", handleDisplayChange);
 
       for (const wait of pendingWaits) clearTimeout(wait);
       pendingWaits.clear();

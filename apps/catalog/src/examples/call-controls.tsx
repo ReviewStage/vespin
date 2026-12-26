@@ -80,28 +80,13 @@ function OwnedBar({
   share?: CallShareState;
 }): React.JSX.Element {
   const mutes = useMutes(muted);
+  const shared = useShare(share === CALL_SHARE_STATE.SHARING ? SHARED_WINDOW : undefined);
 
   return (
     <div style={{ width }}>
-      {share === undefined ? (
-        <CallBar {...mutes} onEnd={stay} />
-      ) : (
-        <SharedBar mutes={mutes} share={share} />
-      )}
+      <CallBar {...mutes} share={share === undefined ? undefined : shared.share} onEnd={stay} />
     </div>
   );
-}
-
-function SharedBar({
-  mutes,
-  share,
-}: {
-  mutes: ReturnType<typeof useMutes>;
-  share: CallShareState;
-}): React.JSX.Element {
-  const shared = useShare(share === CALL_SHARE_STATE.SHARING ? SHARED_WINDOW : undefined);
-
-  return <CallBar {...mutes} share={shared.share} onEnd={stay} />;
 }
 
 function AgentTile({ working }: { working: boolean }): React.JSX.Element {
