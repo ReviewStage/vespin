@@ -121,6 +121,7 @@ const INSTALLATION_TOKEN_PERMISSIONS = {
   LIST: { metadata: "read" },
   READ: { contents: "read" },
   ISSUES: { issues: "read" },
+  ISSUES_WRITE: { issues: "write" },
   PULL_REQUESTS: { contents: "read", pull_requests: "read" },
   PULL_REQUESTS_READING_CI: { contents: "read", pull_requests: "read", ...CI_READ_PERMISSIONS },
   WRITE: { contents: "write", pull_requests: "write" },
@@ -593,11 +594,18 @@ function installationOf(record: InstallationRecord): GitHubInstallation {
   };
 }
 
+function issuePermissionsOn(installation: GitHubInstallation): InstallationTokenPermissions {
+  if (installation.issuesWritable) return INSTALLATION_TOKEN_PERMISSIONS.ISSUES_WRITE;
+
+  return installation.issuesReadable ? INSTALLATION_TOKEN_PERMISSIONS.ISSUES : {};
+}
+
 function writePermissionsOn(installation: GitHubInstallation) {
   return {
     ...(installation.ciReadable
       ? INSTALLATION_TOKEN_PERMISSIONS.WRITE_READING_CI
       : INSTALLATION_TOKEN_PERMISSIONS.WRITE),
+    ...issuePermissionsOn(installation),
     ...(installation.mergeQueuesWritable && MERGE_QUEUE_WRITE_PERMISSIONS),
   };
 }

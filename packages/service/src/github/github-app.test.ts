@@ -252,6 +252,57 @@ it.layer(getTestDB())("a workspace's repositories through its installation", (it
         ]);
       }).pipe(Effect.provide(overNoGitHub(fixtureGitHubApp(GITHUB_APP_SETTINGS)))),
   );
+
+  it.effect(
+    "a write token asks issues at the level its installation granted, write or read, and leaves them out where it granted none",
+    () =>
+      Effect.gen(function* () {
+        const base = { contents: "write", metadata: "read", pull_requests: "write" };
+
+        const writable: InstallationFixture = {
+          id: 220,
+          login: "octo-writes",
+          permissions: { ...base, issues: "write" },
+          repositories: [{ owner: "octo-writes", name: "relay" }],
+        };
+
+        const readOnly: InstallationFixture = {
+          id: 221,
+          login: "octo-reads",
+          permissions: { ...base, issues: "read" },
+          repositories: [{ owner: "octo-reads", name: "relay" }],
+        };
+
+        const ungranted: InstallationFixture = {
+          id: 222,
+          login: "octo-none",
+          permissions: base,
+          repositories: [{ owner: "octo-none", name: "relay" }],
+        };
+
+        const fake = githubReaching([writable, readOnly, ungranted]);
+        const owner = yield* openGithubUser();
+        const workspace = yield* openWorkspace(owner);
+        yield* connectWorkspaceGitHub(workspace, writable);
+        yield* connectWorkspaceGitHub(workspace, readOnly);
+        yield* connectWorkspaceGitHub(workspace, ungranted);
+        const app = yield* GitHubApp.pipe(Effect.provide(fake.layer));
+
+        yield* Effect.forEach(["octo-writes", "octo-reads", "octo-none"], (login) =>
+          app
+            .repositoryWriteToken(workspace, `${login}/relay`, undefined)
+            .pipe(Effect.provide(fake.layer)),
+        );
+
+        const write = { contents: "write", pull_requests: "write" };
+
+        expect(repositoryMints(fake.sent)).toEqual([
+          { ...write, issues: "write" },
+          { ...write, issues: "read" },
+          write,
+        ]);
+      }).pipe(Effect.provide(overNoGitHub(fixtureGitHubApp(GITHUB_APP_SETTINGS)))),
+  );
 });
 
 const MEMBER_REPOSITORIES = new Map([
