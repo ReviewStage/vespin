@@ -32,7 +32,6 @@ import {
   CONFIRM_LOSS,
   ConfirmConsequences,
   ConfirmDialog,
-  MacDownloadLink,
   ProductMark,
   useConfirmDialog,
 } from "@repo/ui";
@@ -49,6 +48,7 @@ import { TILE_SIZE, WorkspaceTile } from "../desktop/workspace-tile.js";
 import { useHoldExpiredServerToasts } from "../expired-server-toasts.js";
 import { confirmFailure } from "../failure-report.js";
 import { providerKeysQuery, workspaceMembersQuery } from "../live-reads.js";
+import { MacDownloadLink } from "../mac-download-link.js";
 import { signOutSayingFailure } from "../settings/account-section.js";
 import { AgentConnectSection } from "../settings/agent-auth-section.js";
 import { DELETE_WORDS } from "../settings/workspace-page.js";

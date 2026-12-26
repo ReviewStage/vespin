@@ -35,7 +35,6 @@ import { ACT_KIND } from "@repo/host/acts";
 import {
   ConfirmDialog,
   FailedMark,
-  FiringGlyph,
   GAP,
   Inline,
   ListRow,
@@ -48,15 +47,16 @@ import {
   Tooltip,
   VisuallyHidden,
 } from "@repo/ui";
-import { ACTOR_KIND, actorName, SOMEONE_REASON } from "@repo/ui/actor-model";
 import { GLYPH, PowerIcon, PowerOffIcon } from "@repo/ui/icons";
 import { ReplayPrivate } from "@repo/ui/session-replay-marks";
 import { useMutation } from "@tanstack/react-query";
 import { toastFailure, unreachedAs } from "../act.js";
 import { actMutation } from "../act-mutations.js";
+import { ACTOR_KIND, actorName, SOMEONE_REASON } from "../actor-model.js";
 import { ACTOR_SIZE, ActorMark, AutomationCard, automationActor } from "../actor-ref.js";
 import { useCoarsePointer } from "../coarse-pointer.js";
 import { useLinkItems, useOpenInTab } from "../copy-link-item.js";
+import { FiringGlyph } from "../firing-glyph.js";
 import { useCreator } from "../member-directory.js";
 import { StateGlyph, stateEndMark } from "../state-glyph.js";
 import { agentActor } from "../tasks/agent-model.js";

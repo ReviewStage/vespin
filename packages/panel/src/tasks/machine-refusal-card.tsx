@@ -20,11 +20,9 @@ import {
   BUTTON_VARIANT,
   Button,
   type ButtonSize,
-  MacDownloadLink,
   NoticeCard,
   STATUS_TONE,
 } from "@repo/ui";
-import { personActor } from "@repo/ui/actor-model";
 import { GLYPH } from "@repo/ui/icons";
 import { ReplayPrivate } from "@repo/ui/session-replay-marks";
 import { rejectionWords, useAsyncAction } from "@repo/ui/use-async-action";
@@ -33,10 +31,12 @@ import { useMutation, useQuery } from "@tanstack/react-query";
 import { type ReactNode, useContext, useRef, useState } from "react";
 import { type ActResult, askAct, toastActFailure, toastFailure } from "../act.js";
 import { sendMutation } from "../act-mutations.js";
+import { personActor } from "../actor-model.js";
 import { ACTOR_SIZE, ActorMark, ActorRef } from "../actor-ref.js";
 import { browserOnMac } from "../app-platform.js";
 import { LINK_COPY, useCopyToast } from "../copy-feedback.js";
 import { machinesQuery, workspaceToolsQuery } from "../live-reads.js";
+import { MacDownloadLink } from "../mac-download-link.js";
 import { useThisMac } from "../machine-name.js";
 import { useMemberDirectory } from "../member-directory.js";
 import { SetupCard } from "../setup-card.js";

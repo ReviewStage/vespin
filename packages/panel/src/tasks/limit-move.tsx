@@ -2,19 +2,12 @@ import { RETRY_LINE } from "@repo/features/agent-end-line";
 import { chooseFailureNote } from "@repo/features/agent-refusal-words";
 import type { ListedAgent } from "@repo/features/agent-wire";
 import type { CatalogModel, ModelChoice } from "@repo/features/models-wire";
-import {
-  ANNOUNCE,
-  BUTTON_VARIANT,
-  HarnessMark,
-  POPOVER_ALIGN,
-  SplitButton,
-  TEXT_TONE,
-  Text,
-} from "@repo/ui";
+import { ANNOUNCE, BUTTON_VARIANT, POPOVER_ALIGN, SplitButton, TEXT_TONE, Text } from "@repo/ui";
 import { ArrowRightIcon } from "@repo/ui/icons";
 import { useAsyncAction } from "@repo/ui/use-async-action";
 import { useDisclosure } from "@repo/ui/use-disclosure";
 import { useId, useRef, useState } from "react";
+import { HarnessMark } from "../harness-mark.js";
 import { useAnnounceShown } from "../use-announce-shown.js";
 import { modelLabel, providerOf } from "./agent-model.js";
 import { ModelMenu, settledChoice } from "./model-menu.js";

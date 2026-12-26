@@ -1,12 +1,20 @@
 import { SITE_DOWNLOAD_PATH } from "@repo/features/desktop-download";
 import { PRODUCT_NAME } from "@repo/features/product-name";
+import {
+  BUTTON_VARIANT,
+  ButtonLink,
+  DIALOG_SIZE,
+  Dialog,
+  DownloadIcon,
+  IconButton,
+  ProductMark,
+  TEXT_ELEMENT,
+  TEXT_TONE,
+  TEXT_VARIANT,
+  Text,
+} from "@repo/ui";
+import { GLYPH } from "@repo/ui/icons";
 import { useId } from "react";
-import { GLYPH } from "../../icons/glyph-registry.js";
-import { DownloadIcon } from "../../icons/lucide-glyphs.js";
-import { ProductMark } from "../../marks/product-mark.js";
-import { BUTTON_VARIANT, ButtonLink, IconButton } from "../button/button.js";
-import { DIALOG_SIZE, Dialog } from "../dialog/dialog.js";
-import { TEXT_ELEMENT, TEXT_TONE, TEXT_VARIANT, Text } from "../text/text.js";
 
 const INVITE = {
   TITLE: `Download ${PRODUCT_NAME} to get started`,

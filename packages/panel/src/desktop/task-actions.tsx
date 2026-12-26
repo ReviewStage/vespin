@@ -29,12 +29,12 @@ import {
   useConfirmDialog,
   useMinute,
 } from "@repo/ui";
-import { accountActor, creatorActor } from "@repo/ui/actor-model";
 import { confirmAsked } from "@repo/ui/confirm-state";
 import { GLYPH } from "@repo/ui/icons";
 import { ReplayPrivate } from "@repo/ui/session-replay-marks";
 import { useMutation } from "@tanstack/react-query";
 import { type RefObject, useEffect, useId, useState } from "react";
+import { accountActor, creatorActor } from "../actor-model.js";
 import { ActorRef } from "../actor-ref.js";
 import { FOCUSED_OFFER, useAppCommand } from "../app-commands.js";
 import { viaMarkOf } from "../app-marks.js";

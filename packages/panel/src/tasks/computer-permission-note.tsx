@@ -16,12 +16,12 @@ import { HELD_STANDING, heldValue } from "@repo/host/held-read";
 import { HOST_CAPABILITY } from "@repo/settings";
 import { type GuidedPermission, MAC_PERMISSION } from "@repo/settings/mac-permissions";
 import { ErrorState } from "@repo/ui";
-import { ACTOR_KIND, type Actor, actorName } from "@repo/ui/actor-model";
 import { UNREPORTED } from "@repo/ui/reported-failure";
 import type { UnparsedWireValue } from "@repo/wire";
 import { useMutation } from "@tanstack/react-query";
 import type { ReactNode } from "react";
 import { actFailureWords, askAct } from "../act.js";
+import { ACTOR_KIND, type Actor, actorName } from "../actor-model.js";
 import { useHeld, workspaceToolsQuery } from "../live-reads.js";
 import {
   selectCapability,

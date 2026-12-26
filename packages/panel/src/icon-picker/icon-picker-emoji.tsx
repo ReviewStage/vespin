@@ -7,15 +7,20 @@ import {
 } from "@repo/features/emoji-model";
 import { emojiSchema } from "@repo/features/emoji-wire";
 import { loadingWords, noMatchWords } from "@repo/features/words";
+import {
+  IconPickerCategories,
+  type IconPickerCategory,
+  IconPickerChoice,
+  IconPickerGroup,
+  NOTE_LINE_LOOK,
+  NoteLine,
+  useIconPickerFrame,
+} from "@repo/ui";
+import { GLYPH } from "@repo/ui/icons";
 import { queryOptions, type UseQueryResult, useQuery } from "@tanstack/react-query";
 import { Schema } from "effect";
 import { memo, type ReactNode, useRef } from "react";
 import { createPortal } from "react-dom";
-import { GLYPH } from "../../icons/glyph-registry.js";
-import { NOTE_LINE_LOOK, NoteLine } from "../note-line/note-line.js";
-import { IconPickerChoice, IconPickerGroup } from "./icon-picker.js";
-import { IconPickerCategories, type IconPickerCategory } from "./icon-picker-categories.js";
-import { useIconPickerFrame } from "./icon-picker-frame.js";
 
 const EMOJI_KEY = ["icon-picker-emoji"] as const;
 

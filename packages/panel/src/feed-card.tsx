@@ -17,8 +17,6 @@ import {
   KeptShownWithin,
   MetaReasonWords,
   OneLine,
-  REMINDER_MARK_TONE,
-  ReminderMark,
   Skeleton,
   STATUS_TONE,
   Tooltip,
@@ -26,6 +24,7 @@ import {
 } from "@repo/ui";
 import { ICON_SIZE } from "@repo/ui/icons";
 import { type ReactNode, type Ref, useState } from "react";
+import { REMINDER_MARK_TONE, ReminderMark } from "./tasks/reminder-mark.js";
 
 export interface FeedCardReminder {
   readonly at?: number | undefined;

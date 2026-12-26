@@ -1,8 +1,7 @@
 import { WRITE_VIA_WORDS } from "@repo/features/write-via";
+import { GlyphSlot, OneLine } from "@repo/ui";
+import { ReplayWords } from "@repo/ui/session-replay-marks";
 import type { ReactNode } from "react";
-import { ReplayWords } from "../../session-replay-marks.js";
-import { GlyphSlot } from "../glyph-slot/glyph-slot.js";
-import { OneLine } from "../one-line/one-line.js";
 
 export function ViaMark({
   app,

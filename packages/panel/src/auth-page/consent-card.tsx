@@ -1,11 +1,17 @@
 import { PRODUCT_NAME } from "@repo/features/product-name";
-import { ICON_SIZE } from "../../icons/icon-size.js";
-import { CheckIcon } from "../../icons/lucide-glyphs.js";
-import { BUTTON_VARIANT, Button } from "../button/button.js";
-import { CARD_CORNER, CARD_PADDING, Card } from "../card/card.js";
-import { GLYPH_INK, GlyphSlot } from "../glyph-slot/glyph-slot.js";
+import {
+  AuthPage,
+  BUTTON_VARIANT,
+  Button,
+  CARD_CORNER,
+  CARD_PADDING,
+  Card,
+  CheckIcon,
+  GLYPH_INK,
+  GlyphSlot,
+} from "@repo/ui";
+import { ICON_SIZE } from "@repo/ui/icons";
 import { AuthMark } from "./auth-mark.js";
-import { AuthPage } from "./auth-page.js";
 
 export const CONSENT_ANSWER = {
   ALLOW: "allow",

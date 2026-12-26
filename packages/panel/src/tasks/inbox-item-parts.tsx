@@ -31,17 +31,16 @@ import {
   HoverCardRule,
   INLINE_REF_LOOK,
   InlineRef,
-  ReminderDue,
-  TaskStatusMark,
   Time,
   VisuallyHidden,
 } from "@repo/ui";
-import { ACTOR_KIND, ACTOR_STATE, type Actor, actorName, personActor } from "@repo/ui/actor-model";
 import { CheckIcon, GLYPH, PenLineIcon, SquareCheckIcon } from "@repo/ui/icons";
 import type { ReactNode } from "react";
+import { ACTOR_KIND, ACTOR_STATE, type Actor, actorName, personActor } from "../actor-model.js";
 import { ACTOR_SIZE, ActorMark } from "../actor-ref.js";
 import { useInboxItemDrafted } from "../composer-drafts.js";
 import { HolderGlyph } from "../entities/holder-glyph.js";
+import { TaskStatusMark } from "../entities/task-marks.js";
 import { useMemberDirectory } from "../member-directory.js";
 import { StateGlyph } from "../state-glyph.js";
 import { selectWorkspaces, useAppStateSlice } from "../use-app-state.js";
@@ -51,6 +50,7 @@ import { TaskChipCard } from "./chip-cards.js";
 import { HOME_ROW_META } from "./home-row.js";
 import { ReadAgentModel } from "./mentioned-agent-card.js";
 import { PrivateName } from "./private-name.js";
+import { ReminderDue } from "./reminder-mark.js";
 import { PlanGlyph } from "./tab-look.js";
 import { TASK_CARD_STANDING, TaskKey } from "./task-standing.js";
 import { useOpenPlace } from "./use-open-link.js";

@@ -72,7 +72,6 @@ import {
   cssCustomProperties,
   type DialogQuestion,
   DRAFT_WORD,
-  EditedMark,
   EmptyState,
   ERROR_STATE_PLACEMENT,
   ErrorState,
@@ -116,18 +115,7 @@ import {
   usePressAway,
   VisuallyHidden,
 } from "@repo/ui";
-import { type Actor, DELETED_ACCOUNT_ACTOR } from "@repo/ui/actor-model";
 import { neverBusyAct } from "@repo/ui/confirm-state";
-import {
-  commentsHome,
-  type DescriptionCommentsControl,
-  hungTop,
-  type MarginView,
-  marginTops,
-  openThread,
-  PENDING_THREAD,
-  type PendingThread,
-} from "@repo/ui/description-comments";
 import {
   CheckIcon,
   CircleCheckIcon,
@@ -155,6 +143,7 @@ import {
   useState,
 } from "react";
 import { createPortal } from "react-dom";
+import { type Actor, DELETED_ACCOUNT_ACTOR } from "../actor-model.js";
 import { ActorMark, ActorRef, commentAuthor } from "../actor-ref.js";
 import { useAppCommand } from "../app-commands.js";
 import { coarsePointerNow, FINGER_SELECTION_GAP } from "../coarse-pointer.js";
@@ -211,7 +200,18 @@ import {
   useCommentFileChips,
   useCommentFileEntries,
 } from "./description-comment-files.js";
+import {
+  commentsHome,
+  type DescriptionCommentsControl,
+  hungTop,
+  type MarginView,
+  marginTops,
+  openThread,
+  PENDING_THREAD,
+  type PendingThread,
+} from "./description-comments-control.js";
 import { EDITOR_ROOM_CLASS } from "./description-document-editor.js";
+import { EditedMark } from "./edit-history.js";
 import type { EditAgents } from "./edit-ref.js";
 import { useWordFiles, type WordFiles } from "./file-chips.js";
 import { useMediaReview } from "./media-review.js";

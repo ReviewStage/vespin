@@ -14,6 +14,7 @@ import {
 } from "@repo/features/task-wire";
 import { agoText } from "@repo/features/time-format";
 import { useMinute } from "@repo/ui";
+import { useMemo, useRef } from "react";
 import {
   ACTOR_KIND,
   ACTOR_STATE,
@@ -26,8 +27,7 @@ import {
   type EditReader,
   editActor,
   latestActivity,
-} from "@repo/ui/actor-model";
-import { useMemo, useRef } from "react";
+} from "../actor-model.js";
 import { ActorRef, PersonCard } from "../actor-ref.js";
 import { useMemberDirectory } from "../member-directory.js";
 import { useTaskListCollections, useTaskListRow } from "../task-list-collections.js";

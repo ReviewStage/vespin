@@ -12,8 +12,8 @@ import {
   type TaskPriority,
   type TaskStatus,
 } from "@repo/features/task-wire";
+import type { StatusTone } from "@repo/ui";
 import React from "react";
-import type { StatusTone } from "../status-tone.js";
 
 void React;
 

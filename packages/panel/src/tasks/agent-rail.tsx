@@ -1,5 +1,4 @@
 import { QuietWords, TIME_LOOK, Time, TranscriptRail, type TranscriptRailMark } from "@repo/ui";
-import { type Actor, actorName } from "@repo/ui/actor-model";
 import { land } from "@repo/ui/landed";
 import type { VirtualRowsHandle } from "@repo/ui/virtual-rows";
 import {
@@ -13,6 +12,7 @@ import {
   useState,
 } from "react";
 import { createPortal, flushSync } from "react-dom";
+import { type Actor, actorName } from "../actor-model.js";
 import { ACTOR_SIZE, ActorMark, BotBadge } from "../actor-ref.js";
 import { useMemberDirectory, usePerson } from "../member-directory.js";
 import { usePhoneRoom } from "../stage-room.js";

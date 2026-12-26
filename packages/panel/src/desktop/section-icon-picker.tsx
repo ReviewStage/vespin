@@ -26,21 +26,25 @@ import {
   IconPickerChoice,
   type IconPickerColor,
   IconPickerColors,
-  IconPickerEmoji,
-  IconPickerEmojiChoice,
-  type IconPickerGlyphColors,
-  IconPickerGlyphs,
   IconPickerGroup,
-  type IconPickerOpenedGlyph,
-  NamedGlyph,
   PopoverIconButton,
-  useEmojiGroups,
-  useGlyphsFound,
 } from "@repo/ui";
 import { drawnDark } from "@repo/ui/appearance";
 import { SmilePlusIcon } from "@repo/ui/icons";
 import { Schema } from "effect";
 import { memo, type RefObject, useCallback, useId, useMemo, useRef, useState } from "react";
+import {
+  IconPickerEmoji,
+  IconPickerEmojiChoice,
+  useEmojiGroups,
+} from "../icon-picker/icon-picker-emoji.js";
+import {
+  type IconPickerGlyphColors,
+  IconPickerGlyphs,
+  type IconPickerOpenedGlyph,
+  NamedGlyph,
+  useGlyphsFound,
+} from "../icon-picker/icon-picker-glyphs.js";
 import { selectFixtureStaged, useAppStateSlice } from "../use-app-state.js";
 import { keptKey, useKeptLeaving } from "../use-kept.js";
 import { useAccountChoice } from "../view-choices.js";

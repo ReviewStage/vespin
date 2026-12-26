@@ -5,7 +5,6 @@ import {
   type ReviewState,
 } from "@repo/features/agent-wire";
 import { REVIEW_WORDS } from "@repo/features/pull-request-model";
-import { type Actor, githubActor } from "@repo/ui/actor-model";
 import {
   CheckIcon,
   CircleDashedIcon,
@@ -16,6 +15,7 @@ import {
   XIcon,
 } from "lucide-react";
 import { type ReactNode, useCallback } from "react";
+import { type Actor, githubActor } from "../actor-model.js";
 import { ActorRef, ActorStack, type StackFace } from "../actor-ref.js";
 import { useMemberDirectory } from "../member-directory.js";
 

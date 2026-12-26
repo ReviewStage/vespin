@@ -1,7 +1,7 @@
-import type { AccountSnapshot } from "@repo/credentials/snapshot";
 import {
   ACCOUNT_PROVIDER,
   type ACCOUNT_STATUS,
+  type AccountSnapshot,
   signedInAccountId,
 } from "@repo/credentials/snapshot";
 import { INTEGRATION_PROVIDER } from "@repo/features/integration-wire";
@@ -27,13 +27,13 @@ import {
   useConfirmDialog,
   wholeWordsHint,
 } from "@repo/ui";
-import { accountActor } from "@repo/ui/actor-model";
 import { ReplayPrivate } from "@repo/ui/session-replay-marks";
 import { rejectionWords, useAsyncAction } from "@repo/ui/use-async-action";
 import { ACTION_RESULT_STATUS, type ActionResult } from "@repo/wire";
 import { mutationOptions, useMutation } from "@tanstack/react-query";
 import { useEffect, useState } from "react";
 import { sendAct } from "../act.js";
+import { accountActor } from "../actor-model.js";
 import { ACTOR_SIZE, ActorMark } from "../actor-ref.js";
 import { useConfirmAct } from "../confirm-act.js";
 import { confirmFailure, failureShown } from "../failure-report.js";

@@ -55,12 +55,12 @@ import {
   useMinute,
   usePageScroll,
 } from "@repo/ui";
-import { memberActor } from "@repo/ui/actor-model";
 import { GLYPH } from "@repo/ui/icons";
 import { ReplayPrivate } from "@repo/ui/session-replay-marks";
 import type { VirtualRowMeasurements, VirtualRowPlace } from "@repo/ui/virtual-rows";
 import { useSelector } from "@tanstack/react-store";
 import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { memberActor } from "../actor-model.js";
 import { ACTOR_SIZE, ActorMark } from "../actor-ref.js";
 import { FOCUSED_OFFER, useAppCommand } from "../app-commands.js";
 import { EntityGlyph } from "../entities/entity-glyph.js";

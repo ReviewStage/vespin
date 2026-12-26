@@ -24,7 +24,6 @@ import { HELD_STANDING, heldValue } from "@repo/host/held-read";
 import { POOL_INDEX, POOL_KIND, type PoolKindRows } from "@repo/host/pool-rows";
 import { windowRows } from "@repo/host/read-window";
 import { STATUS_TONE } from "@repo/ui";
-import type { DescriptionCommentsControl } from "@repo/ui/description-comments";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { actMutation } from "../act-mutations.js";
@@ -40,6 +39,7 @@ import {
 } from "../surface-open-span.js";
 import { useToast } from "../toast.js";
 import { selectSyncApplied, useAppStateSlice } from "../use-app-state.js";
+import type { DescriptionCommentsControl } from "./description-comments-control.js";
 import { useRecountMediaComment } from "./media-comment-counts.js";
 
 const UNANSWERED = { failure: DESCRIPTION_COMMENT_CALL_FAILURE.UNANSWERED } as const;

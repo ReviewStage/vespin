@@ -8,10 +8,6 @@ import { DESCRIPTION_ACTOR, type Task } from "@repo/features/task-wire";
 import { TASK_CALL_FAILURE, type TasksEditAnswer } from "@repo/features/tasks-view";
 import { ACT_KIND } from "@repo/host/acts";
 import { NO_EXPERIMENTS } from "@repo/settings";
-import {
-  type DescriptionCommentsControl,
-  DescriptionCommentsProvider,
-} from "@repo/ui/description-comments";
 import { DIAGRAM_DRAWING, type DiagramModule } from "@repo/ui/diagram-contract";
 import { loadMarkdown } from "@repo/ui/markdown-load";
 import { Effect } from "effect";
@@ -43,6 +39,10 @@ import { newestToastAction, newestToastSays } from "../testing/toast.js";
 import { letGoOfWords, WordsOwner } from "../testing/words-owner.js";
 import { ToastHost } from "../toast-host.js";
 import { DescriptionBody } from "./description-body.js";
+import {
+  type DescriptionCommentsControl,
+  DescriptionCommentsProvider,
+} from "./description-comments-control.js";
 import { descriptionEditMutation } from "./description-edit-mutation.js";
 import { useDescriptionWordsUnsaved } from "./use-description-editing.js";
 

@@ -11,7 +11,8 @@ import {
   LANDING_TONE,
   landingWords,
 } from "@repo/features/landing-outcome";
-import { AuthMark, AuthPage } from "@repo/ui";
+import { AuthMark } from "@repo/panel/auth-page/auth-mark";
+import { AuthPage } from "@repo/ui";
 import { useState } from "react";
 import { startSiteAnalytics } from "./analytics";
 import { landingDescription, useConnectReturn } from "./connect-return";

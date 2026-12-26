@@ -54,7 +54,17 @@
     "./tasks/pull-request-mark": "./src/tasks/pull-request-mark.js",
     "./testing/app-bridge": "./src/testing/app-bridge.js",
     "./update-toast": "./src/update-toast.js",
-    "./use-app-state": "./src/use-app-state.js"
+    "./use-app-state": "./src/use-app-state.js",
+    "./auth-page/auth-mark": "./src/auth-page/auth-mark.js",
+    "./auth-page/consent-card": "./src/auth-page/consent-card.js",
+    "./auth-page/social-sign-in": "./src/auth-page/social-sign-in.js",
+    "./completion-sound": "./src/completion-sound.js",
+    "./harness-mark": "./src/harness-mark.js",
+    "./harness-mark.css": "./src/styles/harness-mark.css",
+    "./entities/task-marks": "./src/entities/task-marks.js",
+    "./task-marks.css": "./src/styles/task-marks.css",
+    "./tasks/channel-message": "./src/tasks/channel-message.js",
+    "./entities/pull-request-glyph": "./src/entities/pull-request-glyph.js"
   },
   "scripts": {
     "test:vitest": "tu-select-js vitest",
@@ -111,7 +121,9 @@
   },
   "devDependencies": {
     "@effect/vitest": "catalog:",
+    "@fontsource-variable/geist": "catalog:",
     "@repo/gateway": "workspace:*",
+    "@tailwindcss/node": "catalog:",
     "@tailwindcss/vite": "catalog:",
     "@types/hast": "catalog:",
     "@types/mdast": "catalog:",

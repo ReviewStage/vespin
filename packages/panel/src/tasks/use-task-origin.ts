@@ -2,9 +2,9 @@ import type { AgentStatus } from "@repo/features/agent-wire";
 import type { ManagerFace } from "@repo/features/manager-face";
 import { agentName } from "@repo/features/model-label";
 import type { TaskSummary } from "@repo/features/task-wire";
-import { type Actor, type OriginAgent, originActor } from "@repo/ui/actor-model";
 import { useLiveQuery } from "@tanstack/react-db";
 import { useCallback, useMemo } from "react";
+import { type Actor, type OriginAgent, originActor } from "../actor-model.js";
 import { useTaskListCollections, useTaskListRow } from "../task-list-collections.js";
 import { agentActorState, providerOf } from "./agent-model.js";
 

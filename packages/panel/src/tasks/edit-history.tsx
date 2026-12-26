@@ -7,32 +7,43 @@ import {
   editVersionChanges,
   editVersionDeletedWords,
 } from "@repo/features/manager-chat-view";
-import { type ReactNode, useId, useRef, useState } from "react";
-import { GLYPH } from "../../icons/glyph-registry.js";
-import { ReplayPrivate } from "../../session-replay-marks.js";
-import { Badge } from "../badge/badge.js";
-import { BUTTON_SIZE, IconButton } from "../button/button.js";
 import {
+  Badge,
+  BUTTON_SIZE,
   CHOICE_BAR_LOOK,
   CHOICE_BAR_SIZE,
   ChoiceBar,
   type ChoiceItem,
-} from "../choice-bar/choice-bar.js";
-import { DIALOG_SIZE, Dialog, type DialogHandle } from "../dialog/dialog.js";
-import { NAV_CURRENT, NAV_ITEM_VARIANT, NavItem } from "../nav-item/nav-item.js";
-import { ClippedLine, ONE_LINE_ELEMENT, ONE_LINE_END } from "../one-line/clipped-line.js";
-import { useRovingKeys } from "../roving-keys/roving-keys.js";
-import { ScrollArea } from "../scroll-area/scroll-area.js";
-import { TEXT_ELEMENT, TEXT_TONE, TEXT_VARIANT, Text } from "../text/text.js";
-import { TextButton } from "../text-button/text-button.js";
-import { TIME_LOOK, Time } from "../time/time.js";
+  ClippedLine,
+  DIALOG_SIZE,
+  Dialog,
+  type DialogHandle,
+  IconButton,
+  NAV_CURRENT,
+  NAV_ITEM_VARIANT,
+  NavItem,
+  ONE_LINE_ELEMENT,
+  ONE_LINE_END,
+  ScrollArea,
+  TEXT_ELEMENT,
+  TEXT_TONE,
+  TEXT_VARIANT,
+  Text,
+  TextButton,
+  TIME_LOOK,
+  Time,
+  useRovingKeys,
+} from "@repo/ui";
+import { GLYPH } from "@repo/ui/icons";
+import { ReplayPrivate } from "@repo/ui/session-replay-marks";
+import { type ReactNode, useId, useRef, useState } from "react";
 
 export const EDIT_HISTORY_VIEW = {
   DIFF: "diff",
   FULL: "full",
 } as const;
 
-export type EditHistoryView = (typeof EDIT_HISTORY_VIEW)[keyof typeof EDIT_HISTORY_VIEW];
+type EditHistoryView = (typeof EDIT_HISTORY_VIEW)[keyof typeof EDIT_HISTORY_VIEW];
 
 export interface EditHistoryBody {
   readonly version: EditVersion;

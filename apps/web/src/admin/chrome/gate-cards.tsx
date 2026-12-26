@@ -1,15 +1,9 @@
 import { PRODUCT_NAME } from "@repo/features/product-name";
 import { ADMIN_GATE_WORDS } from "@repo/panel/admin/gate-words";
 import { SIGN_IN_CHOSEN } from "@repo/panel/admin/prefs";
-import {
-  AuthMark,
-  AuthPage,
-  BUTTON_VARIANT,
-  Button,
-  SIGN_IN_UNFINISHED,
-  SocialSignInCard,
-  ViewingAsBanner,
-} from "@repo/ui";
+import { AuthMark } from "@repo/panel/auth-page/auth-mark";
+import { SIGN_IN_UNFINISHED, SocialSignInCard } from "@repo/panel/auth-page/social-sign-in";
+import { AuthPage, BUTTON_VARIANT, Button, ViewingAsBanner } from "@repo/ui";
 import { UNREPORTED } from "@repo/ui/reported-failure";
 import { useMutation } from "@tanstack/react-query";
 import { authClient, stopImpersonating } from "../../auth-client";

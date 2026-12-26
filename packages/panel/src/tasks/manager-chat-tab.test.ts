@@ -37,7 +37,6 @@ import { VERB } from "@repo/features/words";
 import { WORKSPACE_SETUP_KEY } from "@repo/features/workspace-setup-wire";
 import { ACT_KIND } from "@repo/host/acts";
 import { POOL_INDEX, POOL_KIND, type PoolKindRows, UNSEQUENCED } from "@repo/host/pool-rows";
-import { ThreadReplies } from "@repo/ui";
 import { MESSAGE_ROLE, TURN_STATUS, type TurnStatus } from "@repo/wire";
 import { act, createElement, createRef, type ReactNode } from "react";
 import { createRoot, type Root } from "react-dom/client";
@@ -51,6 +50,7 @@ import { installEditorLayout, pressInComposer } from "../testing/composer.js";
 import { settleQueries, testQueryClientNow, withQueryClient } from "../testing/copy-feedback.js";
 import { installScrollIntoView } from "../testing/scroll-into-view.js";
 import { agentsControl, pushedTranscripts } from "../testing/tasks-control.js";
+import { ThreadReplies } from "./channel-message.js";
 import { CHIEF_START } from "./chief-welcome-model.js";
 import {
   AsksInThreadProvider,

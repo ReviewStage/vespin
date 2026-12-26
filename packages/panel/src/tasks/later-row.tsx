@@ -8,20 +8,18 @@ import {
 } from "@repo/features/later-wire";
 import { LATER_WORDS } from "@repo/features/later-words";
 import {
-  LATER_MARK,
-  LaterMarkShown,
   LIST_ROW_META,
   LIST_ROW_TITLE_LINES,
   ListRow,
   type MenuAction,
   type MenuEntry,
-  ReminderDue,
   Skeleton,
   TIME_LOOK,
   Time,
 } from "@repo/ui";
 import { GLYPH } from "@repo/ui/icons";
 import { type ReactNode, useCallback, useRef } from "react";
+import { LATER_MARK, LaterMarkShown, ReminderDue } from "./reminder-mark.js";
 
 const LATER_ROW_WORDS = {
   THING: "Later item",

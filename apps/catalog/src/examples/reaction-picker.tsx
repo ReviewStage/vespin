@@ -1,37 +1,28 @@
-import { EMOJI_DATA } from "@repo/features/emoji-data";
-import { type EmojiGroup, emojiGroups } from "@repo/features/emoji-model";
 import {
-  AVATAR_SIZE,
-  Avatar,
   BUTTON_SIZE,
-  ChannelMessage,
   IconButton,
   IconPicker,
-  IconPickerEmoji,
+  IconPickerChoice,
+  IconPickerGroup,
   IconPickerMenuPanel,
+  MessageActions,
   PopoverIconButton,
   ReactionChip,
   ReactionRow,
   Text,
-  TIME_LOOK,
-  Time,
 } from "@repo/ui";
 import { SmilePlusIcon } from "@repo/ui/icons";
 import { type RefObject, useRef, useState } from "react";
 import type { Example } from "../example";
 import { CatalogSection } from "../section";
 
-const SENT_AT = new Date(2026, 10, 26, 10, 42).getTime();
-
-const EMOJI = emojiGroups(EMOJI_DATA);
-
-const QUICK: EmojiGroup = {
-  name: "Quick reactions",
-  emojis: [
-    { emoji: "👍", name: "thumbs up", terms: [], words: [] },
-    { emoji: "👎", name: "thumbs down", terms: [], words: [] },
-  ],
-};
+const EMOJI = [
+  { emoji: "👍", name: "Thumbs up" },
+  { emoji: "👎", name: "Thumbs down" },
+  { emoji: "🎉", name: "Party popper" },
+  { emoji: "👀", name: "Eyes" },
+  { emoji: "🚀", name: "Rocket" },
+] as const;
 
 function ReactionEmojiPicker({
   search,
@@ -41,6 +32,8 @@ function ReactionEmojiPicker({
   onEmoji: (emoji: string) => void;
 }): React.JSX.Element {
   const [query, setQuery] = useState("");
+  const words = query.trim().toLowerCase();
+  const found = EMOJI.filter((one) => one.name.toLowerCase().includes(words));
 
   return (
     <IconPicker
@@ -50,14 +43,18 @@ function ReactionEmojiPicker({
       onQuery={setQuery}
       legend="Emoji"
     >
-      <IconPickerEmoji
-        groups={EMOJI}
-        failed={false}
-        query={query}
-        chosen={undefined}
-        onEmoji={onEmoji}
-        lead={QUICK}
-      />
+      <IconPickerGroup name="Emoji">
+        {found.map((one, at) => (
+          <IconPickerChoice
+            key={one.emoji}
+            label={one.name}
+            pressed={false}
+            stop={at === 0}
+            face={<span className="font-emoji">{one.emoji}</span>}
+            onPress={() => onEmoji(one.emoji)}
+          />
+        ))}
+      </IconPickerGroup>
     </IconPicker>
   );
 }
@@ -99,60 +96,49 @@ function ReactionPickers(): React.JSX.Element {
         title="A message's actions, 👍 and 👎 then Add reaction, and the reactions it wears"
       >
         <div className="catalog-frame">
-          <ChannelMessage
-            avatar={<Avatar name="Iris" size={AVATAR_SIZE.CARD} decorative />}
-            name="Iris"
-            at={<Time at={SENT_AT} look={TIME_LOOK.DAY} />}
-            held={open}
-            actions={
-              <>
-                {["👍", "👎"].map((emoji) => (
-                  <IconButton
-                    key={emoji}
-                    icon={<span aria-hidden="true">{emoji}</span>}
-                    label={emoji === "👍" ? "Thumbs up" : "Thumbs down"}
-                    size={BUTTON_SIZE.COMPACT}
-                    pressed={reacted(emoji)}
-                    onClick={() => react(emoji)}
-                  />
-                ))}
-                <PopoverIconButton
-                  icon={<SmilePlusIcon aria-hidden="true" />}
-                  label="Add reaction"
-                  title="Add reaction"
-                  hint="Add reaction"
-                  open={open}
-                  onOpenChange={(next) => setOpen(next)}
-                  size={BUTTON_SIZE.COMPACT}
-                  initialFocus={search}
-                >
-                  <ReactionEmojiPicker
-                    search={search}
-                    onEmoji={(emoji) => {
-                      react(emoji);
-                      setOpen(false);
-                    }}
-                  />
-                </PopoverIconButton>
-              </>
-            }
-            under={
-              <ReactionRow>
-                {worn.map((one) => (
-                  <ReactionChip
-                    key={one.emoji}
-                    emoji={one.emoji}
-                    count={one.count}
-                    label={`${one.count} reacted with ${one.emoji}`}
-                    reacted={one.reacted}
-                    onPress={() => react(one.emoji)}
-                  />
-                ))}
-              </ReactionRow>
-            }
-          >
-            <Text>The invite flow shipped to staging.</Text>
-          </ChannelMessage>
+          <Text>The invite flow shipped to staging.</Text>
+          <MessageActions>
+            {["👍", "👎"].map((emoji) => (
+              <IconButton
+                key={emoji}
+                icon={<span aria-hidden="true">{emoji}</span>}
+                label={emoji === "👍" ? "Thumbs up" : "Thumbs down"}
+                size={BUTTON_SIZE.COMPACT}
+                pressed={reacted(emoji)}
+                onClick={() => react(emoji)}
+              />
+            ))}
+            <PopoverIconButton
+              icon={<SmilePlusIcon aria-hidden="true" />}
+              label="Add reaction"
+              title="Add reaction"
+              hint="Add reaction"
+              open={open}
+              onOpenChange={(next) => setOpen(next)}
+              size={BUTTON_SIZE.COMPACT}
+              initialFocus={search}
+            >
+              <ReactionEmojiPicker
+                search={search}
+                onEmoji={(emoji) => {
+                  react(emoji);
+                  setOpen(false);
+                }}
+              />
+            </PopoverIconButton>
+          </MessageActions>
+          <ReactionRow>
+            {worn.map((one) => (
+              <ReactionChip
+                key={one.emoji}
+                emoji={one.emoji}
+                count={one.count}
+                label={`${one.count} reacted with ${one.emoji}`}
+                reacted={one.reacted}
+                onPress={() => react(one.emoji)}
+              />
+            ))}
+          </ReactionRow>
         </div>
       </CatalogSection>
       <CatalogSection

@@ -21,15 +21,9 @@ import {
   landingWords,
 } from "@repo/features/landing-outcome";
 import { SOCIAL_PROVIDER } from "@repo/features/sign-in-provider";
-import {
-  AuthMark,
-  AuthPage,
-  MARK_PROVIDER,
-  SIGN_IN_UNFINISHED,
-  SocialSignInCard,
-  TEXT_LINK_LOOK,
-  TextLink,
-} from "@repo/ui";
+import { AuthMark } from "@repo/panel/auth-page/auth-mark";
+import { SIGN_IN_UNFINISHED, SocialSignInCard } from "@repo/panel/auth-page/social-sign-in";
+import { AuthPage, MARK_PROVIDER, TEXT_LINK_LOOK, TextLink } from "@repo/ui";
 import { useMutation } from "@tanstack/react-query";
 import { createAuthClient } from "better-auth/react";
 import { useEffect, useRef, useState } from "react";

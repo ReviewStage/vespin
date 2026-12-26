@@ -11,11 +11,11 @@ import {
   CARD_PADDING,
   CARD_SHADOW,
   Card,
-  HarnessMark,
   NoticeCard,
   PlugIcon,
 } from "@repo/ui";
 import { useProviderKeys } from "../account-choices.js";
+import { HarnessMark } from "../harness-mark.js";
 import { useOpenSettings } from "../open-settings.js";
 import {
   ConnectionSource,

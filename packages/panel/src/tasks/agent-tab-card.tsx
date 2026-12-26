@@ -29,9 +29,9 @@ import {
   useMinute,
   VisuallyHidden,
 } from "@repo/ui";
-import type { Actor } from "@repo/ui/actor-model";
 import { GLYPH } from "@repo/ui/icons";
 import { ReplayPrivate } from "@repo/ui/session-replay-marks";
+import type { Actor } from "../actor-model.js";
 import {
   ACTOR_SIZE,
   ActorMark,

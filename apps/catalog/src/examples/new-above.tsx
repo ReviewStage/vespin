@@ -5,9 +5,9 @@ import {
   BUTTON_VARIANT,
   Button,
   Card,
-  ChannelMessage,
   List,
   ListRow,
+  MessageHead,
   NEW_ITEMS_TOWARD,
   NewAboveFrame,
   NewItemsPill,
@@ -28,16 +28,15 @@ const PLACES = [
   "Draw the pill over the feed",
 ];
 
-const ADA_AVATAR = <Avatar name="Ada Lovelace" size={AVATAR_SIZE.CARD} decorative />;
+const ADA_AVATAR = <Avatar name="Ada Lovelace" size={AVATAR_SIZE.CARD} />;
 
 function ThreadCard({ place }: { place: string }): React.JSX.Element {
   return (
     <div data-place-key={place}>
       <Card>
         <Text>{place}</Text>
-        <ChannelMessage avatar={ADA_AVATAR} name="Ada Lovelace">
-          <Text>Should this land before the release, or after it?</Text>
-        </ChannelMessage>
+        <MessageHead sender={ADA_AVATAR} />
+        <Text>Should this land before the release, or after it?</Text>
       </Card>
     </div>
   );

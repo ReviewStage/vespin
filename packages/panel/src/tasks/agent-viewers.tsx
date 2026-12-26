@@ -1,8 +1,8 @@
 import { AGENT_VIEWING } from "@repo/features/agent-viewers-wire";
 import { ACT_KIND } from "@repo/host/acts";
-import { personActor } from "@repo/ui/actor-model";
 import { queryOptions, useQuery } from "@tanstack/react-query";
 import { askAct } from "../act.js";
+import { personActor } from "../actor-model.js";
 import { ActorStack } from "../actor-ref.js";
 import { useMemberDirectory } from "../member-directory.js";
 import { QUERY_ROOT } from "../query-keys.js";

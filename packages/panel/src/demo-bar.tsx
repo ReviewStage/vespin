@@ -1,10 +1,14 @@
 import { SITE_DOWNLOAD_PATH } from "@repo/features/desktop-download";
 import { PRODUCT_NAME } from "@repo/features/product-name";
-import { DownloadIcon } from "../../icons/lucide-glyphs.js";
-import { ProductMark } from "../../marks/product-mark.js";
-import { STATUS_TONE } from "../../status-tone.js";
-import { BackLink } from "../back-button/back-button.js";
-import { BUTTON_SIZE, BUTTON_VARIANT, ButtonLink } from "../button/button.js";
+import {
+  BackLink,
+  BUTTON_SIZE,
+  BUTTON_VARIANT,
+  ButtonLink,
+  DownloadIcon,
+  ProductMark,
+  STATUS_TONE,
+} from "@repo/ui";
 
 const DEMO_WORDS = "Demo workspace";
 

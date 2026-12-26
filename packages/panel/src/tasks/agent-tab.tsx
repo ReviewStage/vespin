@@ -168,9 +168,6 @@ import { replyFromWords } from "@repo/features/words";
 import type { AppTranscriptGap } from "@repo/host/app-state";
 import {
   ANNOUNCE,
-  CHAT_RUN,
-  CHAT_SIDE,
-  ChatBubble,
   CodeCard,
   DisclosureChevron,
   DocumentIcon,
@@ -187,13 +184,11 @@ import {
   STATUS_TONE,
   SUBJECT_FIT,
   SubjectLine,
-  TaskStatusMark,
   TEXT_ELEMENT,
   TEXT_VARIANT,
   Text,
   useKeptAnnounce,
 } from "@repo/ui";
-import { ACTOR_KIND, ACTOR_STATE, type Actor } from "@repo/ui/actor-model";
 import {
   Conversation,
   ConversationContent,
@@ -230,6 +225,7 @@ import {
   useRef,
   useState,
 } from "react";
+import { ACTOR_KIND, ACTOR_STATE, type Actor } from "../actor-model.js";
 import {
   ActorLine,
   ActorRef,
@@ -251,6 +247,7 @@ import { AutomationsWanted, useAutomation } from "../automation-directory.js";
 import { useConnected } from "../connection.js";
 import { copyThroughShell, useCopyToast } from "../copy-feedback.js";
 import { EntityGlyph } from "../entities/entity-glyph.js";
+import { TaskStatusMark } from "../entities/task-marks.js";
 import { FIND_DETAIL, FindDetailFolds, useFindDetails, useFindOpen } from "../find-in-tab.js";
 import { useShownWhileKept } from "../kept-pool.js";
 import { agentOriginQuery } from "../live-reads.js";
@@ -322,6 +319,7 @@ import { AgentRail, type RailLine } from "./agent-rail.js";
 import { AgentHoverCard, listedActor, SendingAgent } from "./agent-ref.js";
 import type { HeldTranscript } from "./agent-tab-card.js";
 import { AgentTabFoot, AgentTabFrame } from "./agent-tab-frame.js";
+import { CHAT_RUN, CHAT_SIDE, ChatBubble } from "./chat-bubble.js";
 import { ComputerDock, useAppsDocked } from "./computer-dock.js";
 import { ComputerPermissionNote } from "./computer-permission-note.js";
 import { ConnectionLostNotice } from "./connection-lost-notice.js";

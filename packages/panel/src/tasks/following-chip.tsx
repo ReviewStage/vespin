@@ -29,7 +29,6 @@ import {
   Text,
   VisuallyHidden,
 } from "@repo/ui";
-import { type Actor, actorName, personActor } from "@repo/ui/actor-model";
 import { GLYPH } from "@repo/ui/icons";
 import { ReplayPrivate } from "@repo/ui/session-replay-marks";
 import type { TaskFollowerWire } from "@repo/wire";
@@ -37,6 +36,7 @@ import { useMutation, useQuery } from "@tanstack/react-query";
 import { useState } from "react";
 import { askAct, toastFailure, type Unreached, unreachedAs } from "../act.js";
 import { actMutation } from "../act-mutations.js";
+import { type Actor, actorName, personActor } from "../actor-model.js";
 import { ACTOR_SIZE, ActorHead, ActorMark, ActorStack } from "../actor-ref.js";
 import { machinesQuery } from "../live-reads.js";
 import { useMemberDirectory } from "../member-directory.js";

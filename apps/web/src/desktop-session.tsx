@@ -4,7 +4,9 @@ import {
   desktopSessionReturnUrl,
 } from "@repo/features/desktop-session-wire";
 import { LANDING_TONE } from "@repo/features/landing-outcome";
-import { AuthMark, AuthPage, SIGN_IN_UNFINISHED, SocialSignInCard } from "@repo/ui";
+import { AuthMark } from "@repo/panel/auth-page/auth-mark";
+import { SIGN_IN_UNFINISHED, SocialSignInCard } from "@repo/panel/auth-page/social-sign-in";
+import { AuthPage } from "@repo/ui";
 import { useMutation } from "@tanstack/react-query";
 import { createAuthClient } from "better-auth/react";
 import { Schema } from "effect";

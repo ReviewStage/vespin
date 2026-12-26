@@ -19,7 +19,6 @@ import {
   type AvatarSize,
   type CommentAuthor,
   cn,
-  FiringGlyph,
   HOVER_CARD_ROW_LOOK,
   HoverCard,
   HoverCardHead,
@@ -41,6 +40,11 @@ import {
   useMinute,
   VisuallyHidden,
 } from "@repo/ui";
+import { GLYPH } from "@repo/ui/icons";
+import { ReplayPrivate } from "@repo/ui/session-replay-marks";
+import { HistoryIcon, type LucideIcon, UserRoundIcon, UserRoundXIcon } from "lucide-react";
+import type { ReactNode } from "react";
+import { ActorAgentCard } from "./actor-agent-card.js";
 import {
   ACTOR_KIND,
   ACTOR_STATE,
@@ -52,14 +56,10 @@ import {
   type PersonActor,
   ROLE_WORDS,
   SOMEONE_REASON,
-} from "@repo/ui/actor-model";
-import { GLYPH } from "@repo/ui/icons";
-import { ReplayPrivate } from "@repo/ui/session-replay-marks";
-import { HistoryIcon, type LucideIcon, UserRoundIcon, UserRoundXIcon } from "lucide-react";
-import type { ReactNode } from "react";
-import { ActorAgentCard } from "./actor-agent-card.js";
+} from "./actor-model.js";
 import { useAutomation } from "./automation-directory.js";
 import { EntityGlyph } from "./entities/entity-glyph.js";
+import { FiringGlyph } from "./firing-glyph.js";
 import {
   MANAGER_FACE_SIZE,
   ManagerFace,

@@ -17,10 +17,10 @@ import {
   ListRow,
   STATUS_TONE,
 } from "@repo/ui";
-import { personActor } from "@repo/ui/actor-model";
 import { Schema } from "effect";
 import { memo, type ReactNode, useState } from "react";
 import { askAct, toastActFailure } from "../act.js";
+import { personActor } from "../actor-model.js";
 import { ACTOR_SIZE, ActorMark } from "../actor-ref.js";
 import { useMemberDirectory } from "../member-directory.js";
 import { useTaskListCollections, useTaskListRow } from "../task-list-collections.js";

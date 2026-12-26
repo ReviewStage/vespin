@@ -6,8 +6,6 @@ import {
   Banner,
   BUTTON_VARIANT,
   Button,
-  DemoBanner,
-  DemoInviteDialog,
   GAP,
   NoticeCard,
   PauseIcon,
@@ -17,7 +15,6 @@ import {
   Text,
   ViewingAsBanner,
 } from "@repo/ui";
-import { useState } from "react";
 import type { Example } from "../example";
 import { CatalogSection } from "../section";
 
@@ -125,21 +122,6 @@ function Banners(): React.JSX.Element {
           />
         </Stack>
       </CatalogSection>
-      <CatalogSection id="banner-demo" title="Demo workspace">
-        <DemoBanner webHref="/app" />
-        <DemoInviteExample />
-      </CatalogSection>
-    </>
-  );
-}
-
-function DemoInviteExample(): React.JSX.Element {
-  const [open, setOpen] = useState(false);
-
-  return (
-    <>
-      <Button onClick={() => setOpen(true)}>Show the demo invite</Button>
-      <DemoInviteDialog open={open} webHref="/app" onDismiss={() => setOpen(false)} />
     </>
   );
 }

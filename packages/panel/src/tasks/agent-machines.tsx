@@ -16,7 +16,6 @@ import {
   TEXT_VARIANT,
   Text,
 } from "@repo/ui";
-import { personActor } from "@repo/ui/actor-model";
 import { GLYPH } from "@repo/ui/icons";
 import { ReplayPrivate } from "@repo/ui/session-replay-marks";
 import {
@@ -29,6 +28,7 @@ import {
 import { useMemo } from "react";
 import { type ActResult, type ActVariables, toastActFailure } from "../act.js";
 import { actMutation } from "../act-mutations.js";
+import { personActor } from "../actor-model.js";
 import { ACTOR_SIZE, ActorMark } from "../actor-ref.js";
 import { workspaceToolsQuery } from "../live-reads.js";
 import { useThisMac } from "../machine-name.js";

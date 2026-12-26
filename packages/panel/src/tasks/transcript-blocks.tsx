@@ -113,13 +113,6 @@ import {
   useDisclosureState,
 } from "@repo/ui";
 import {
-  ACTOR_KIND,
-  ACTOR_STATE,
-  type Actor,
-  actorName,
-  slackPersonActor,
-} from "@repo/ui/actor-model";
-import {
   githubRedress,
   INLINE_PICTURE,
   inlinePictures,
@@ -196,6 +189,13 @@ import {
   useMemo,
   useState,
 } from "react";
+import {
+  ACTOR_KIND,
+  ACTOR_STATE,
+  type Actor,
+  actorName,
+  slackPersonActor,
+} from "../actor-model.js";
 import { ACTOR_SIZE, ActorGlyph, ActorMark, ActorRef } from "../actor-ref.js";
 import { FoldBody } from "../ai-elements/fold.js";
 import { MessageResponse } from "../ai-elements/message.js";

@@ -55,7 +55,6 @@ import {
   type VideoPlayerHandle,
   ZoomImage,
 } from "@repo/ui";
-import { type DescriptionCommentsControl, openThread } from "@repo/ui/description-comments";
 import { DIAGRAM_DRAWING } from "@repo/ui/diagram-contract";
 import { GLYPH, MessageSquarePlusIcon, MessageSquareTextIcon } from "@repo/ui/icons";
 import { ReplayPrivate } from "@repo/ui/session-replay-marks";
@@ -106,6 +105,7 @@ import {
   useCommentsEdge,
 } from "./comments-column.js";
 import type { PendingMediaComment } from "./description-comments.js";
+import { type DescriptionCommentsControl, openThread } from "./description-comments-control.js";
 import { FileTypeIcon } from "./file-type-icon.js";
 import { useRecountMediaComments } from "./media-comment-counts.js";
 import {

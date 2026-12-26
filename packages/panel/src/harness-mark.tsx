@@ -7,8 +7,8 @@ import {
   OPENAI_VIEW_BOX,
 } from "@repo/brand/provider-marks";
 import { MODEL_PROVIDER, type ModelProvider } from "@repo/features/models-wire";
+import { GeminiSpark } from "@repo/ui";
 import React from "react";
-import { GeminiSpark } from "./gemini-spark.js";
 
 void React;
 

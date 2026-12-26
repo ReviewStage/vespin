@@ -20,7 +20,7 @@ import type { NewLineMark } from "@repo/features/new-line-model";
 import type { AppHostRead, AppStateSnapshot } from "@repo/host/app-state";
 import { HELD_STANDING, heldValue } from "@repo/host/held-read";
 import { type POOL_KIND, type PoolKindRows, type PoolRow, UNSEQUENCED } from "@repo/host/pool-rows";
-import { STATUS_TONE, ThreadReplies, ThreadRule } from "@repo/ui";
+import { STATUS_TONE } from "@repo/ui";
 import type { ConversationPlace } from "@repo/ui/conversation";
 import { createContext, type ReactNode, use, useMemo } from "react";
 import { ACTOR_SIZE, ActorMark } from "../actor-ref.js";
@@ -35,6 +35,7 @@ import {
   selectPoolThread,
   useAppStateSlice,
 } from "../use-app-state.js";
+import { ThreadReplies, ThreadRule } from "./channel-message.js";
 import { useChatAsks, useThreadMark, useThreadReplies } from "./manager-chat-ask.js";
 import { useOpenLink } from "./use-open-link.js";
 

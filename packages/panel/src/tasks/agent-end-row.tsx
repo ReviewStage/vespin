@@ -11,11 +11,12 @@ import {
   FAILURE_SURFACE,
   type FailureAbout,
 } from "@repo/features/shown-failure";
-import { ANNOUNCE, BUTTON_VARIANT, Button, HarnessMark, TurnEnd, useAnnounce } from "@repo/ui";
+import { ANNOUNCE, BUTTON_VARIANT, Button, TurnEnd, useAnnounce } from "@repo/ui";
 import { GLYPH } from "@repo/ui/icons";
 import { rejectionWords, useAsyncAction } from "@repo/ui/use-async-action";
 import { type ReactNode, useRef, useState } from "react";
 import { failureShown } from "../failure-report.js";
+import { HarnessMark } from "../harness-mark.js";
 
 const TURN_FAILURE_CAUSE: ReadonlyMap<AgentFailure, { readonly code: AgentFailure }> = new Map(
   Object.values(AGENT_FAILURE).map((failure) => [failure, { code: failure }]),

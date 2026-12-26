@@ -1,9 +1,7 @@
-import { MODEL_PROVIDER } from "@repo/features/models-wire";
 import {
   BUTTON_SIZE,
   BUTTON_VARIANT,
   Button,
-  HarnessMark,
   MoreButton,
   PROGRESS_TONE,
   type ProgressTone,
@@ -16,6 +14,7 @@ import {
   SettingsRowStateLine,
   SettingsSection,
 } from "@repo/ui";
+import { GLYPH } from "@repo/ui/icons";
 import type { Example } from "../example";
 import { CatalogSection } from "../section";
 
@@ -28,7 +27,7 @@ interface Plan {
   readonly offer?: string;
 }
 
-const CODEX = <HarnessMark provider={MODEL_PROVIDER.OPENAI} />;
+const CODEX = <GLYPH.AGENT />;
 
 const PLANS: readonly Plan[] = [
   {

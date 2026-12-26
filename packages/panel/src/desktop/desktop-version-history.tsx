@@ -52,7 +52,6 @@ import {
   usePlaceKept,
   useRovingKeys,
 } from "@repo/ui";
-import { type Actor, actorName } from "@repo/ui/actor-model";
 import { ArrowUpRightIcon, GLYPH, RotateCcwIcon } from "@repo/ui/icons";
 import { ReplayPrivate } from "@repo/ui/session-replay-marks";
 import {
@@ -64,6 +63,7 @@ import {
 } from "@repo/ui/virtual-rows";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { type ComponentProps, type RefObject, useEffect, useMemo, useRef } from "react";
+import { type Actor, actorName } from "../actor-model.js";
 import { ACTOR_SIZE, ActorMark, actorCard, LeftWords } from "../actor-ref.js";
 import { useAppCommand } from "../app-commands.js";
 import { viaMarkOf } from "../app-marks.js";

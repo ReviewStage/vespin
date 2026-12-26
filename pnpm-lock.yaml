@@ -459,12 +459,6 @@ importers:
       '@repo/ui':
         specifier: workspace:*
         version: link:../../packages/ui
-      '@repo/wire':
-        specifier: workspace:*
-        version: link:../../packages/wire
-      '@tanstack/react-query':
-        specifier: 'catalog:'
-        version: 5.108.9(@types/react@19.2.18)(react@19.2.8)
       effect:
         specifier: 'catalog:'
         version: 4.0.4
@@ -1688,9 +1682,15 @@ importers:
       '@effect/vitest':
         specifier: 'catalog:'
         version: 4.0.4(effect@4.0.4)(vitest@5.1.2)
+      '@fontsource-variable/geist':
+        specifier: 'catalog:'
+        version: 5.3.1
       '@repo/gateway':
         specifier: workspace:*
         version: link:../gateway
+      '@tailwindcss/node':
+        specifier: 'catalog:'
+        version: 4.3.5
       '@tailwindcss/vite':
         specifier: 'catalog:'
         version: 4.3.5(vite@8.4.2)
@@ -2096,12 +2096,6 @@ importers:
         specifier: 3.7.3
         version: 3.7.3
     devDependencies:
-      '@fontsource-variable/geist':
-        specifier: 'catalog:'
-        version: 5.3.1
-      '@tailwindcss/node':
-        specifier: 'catalog:'
-        version: 4.3.5
       '@types/hast':
         specifier: 'catalog:'
         version: 3.0.5

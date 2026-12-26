@@ -12,17 +12,17 @@ import { INBOX_MESSAGE_AUTHOR, type InboxMessage, optionFileIds } from "@repo/fe
 import { MEDIA_READ_WORDS } from "@repo/features/media-read-words";
 import { FAILURE_SURFACE } from "@repo/features/shown-failure";
 import { ErrorState, PictureSet } from "@repo/ui";
+import { PICTURE_STATE, type PictureRead } from "@repo/ui/picture-read";
+import { type UseQueryResult, useQueries } from "@tanstack/react-query";
+import { Predicate } from "effect";
+import { useMemo } from "react";
 import {
   ACTOR_KIND,
   type Actor,
   accountActor,
   memberActor,
   SOMEONE_REASON,
-} from "@repo/ui/actor-model";
-import { PICTURE_STATE, type PictureRead } from "@repo/ui/picture-read";
-import { type UseQueryResult, useQueries } from "@tanstack/react-query";
-import { Predicate } from "effect";
-import { useMemo } from "react";
+} from "../actor-model.js";
 import { unreadShown } from "../failure-report.js";
 import { useMemberDirectory } from "../member-directory.js";
 import { knownPictureSize } from "../picture-block.js";

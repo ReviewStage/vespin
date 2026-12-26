@@ -1,20 +1,13 @@
-import { LANDING_TONE } from "@repo/features/landing-outcome";
-import { APP_HOME_LINK } from "@repo/features/link-home";
-import { ON_THIS_COMPUTER, oauthScopeLines } from "@repo/features/oauth-consent";
 import { PRODUCT_NAME } from "@repo/features/product-name";
 import { inviteesOf } from "@repo/features/workspace-invitation-wire";
 import { SETUP_AUDIENCE, type SetupAudience, setupSteps } from "@repo/settings";
 import {
-  AuthMark,
   AuthPage,
   AuthStepFoot,
-  AuthWorkspaceMark,
   BUTTON_VARIANT,
   Button,
   ChoiceList,
   type ChoiceOption,
-  CONSENT_ANSWER,
-  ConsentCard,
   EMAIL_CHIP_STATE,
   type EmailChip,
   EmailChipsField,
@@ -22,8 +15,6 @@ import {
   MARK_PROVIDER,
   ProductMark,
   ProviderButton,
-  SIGN_IN_UNFINISHED,
-  SocialSignInCard,
   TEXT_FIELD_TYPE,
   TextField,
 } from "@repo/ui";
@@ -173,48 +164,14 @@ function EmailForm(): React.JSX.Element {
 function AuthPages(): React.JSX.Element {
   return (
     <>
-      <CatalogSection id="auth-providers" title="Sign-in, GitHub used last, on a Mac">
-        <div className="catalog-screen">
-          <SocialSignInCard
-            title={`Sign in to ${PRODUCT_NAME}`}
-            lastUsed={MARK_PROVIDER.GITHUB}
-            macAppLink={APP_HOME_LINK}
-            pending={undefined}
-            onPress={IGNORE}
-          />
-        </div>
-      </CatalogSection>
-      <CatalogSection id="auth-social-card" title="Social sign-in card, opening and failed">
-        <div className="catalog-screens">
-          <div className="catalog-screen catalog-screen-phone">
-            <SocialSignInCard
-              title={`${PRODUCT_NAME} admin`}
-              pending={undefined}
-              onPress={() => undefined}
-            />
-          </div>
-          <div className="catalog-screen catalog-screen-phone">
-            <SocialSignInCard
-              title="Sign in to accept your invitation"
-              description="Sign in with the account that uses someone@acme-corporation.example."
-              pending="github"
-              error={{ words: SIGN_IN_UNFINISHED, failure: CATALOG_FAILURE }}
-              onPress={() => undefined}
-            />
-          </div>
-        </div>
-      </CatalogSection>
       <CatalogSection id="auth-landing" title="Landing, on its way, settled, and failed">
         <div className="catalog-screens">
           <div className="catalog-screen catalog-screen-phone">
-            <AuthPage
-              mark={<AuthMark provider={MARK_PROVIDER.GITHUB} />}
-              title="Connecting GitHub…"
-            />
+            <AuthPage mark={<Mark />} title="Connecting GitHub…" />
           </div>
           <div className="catalog-screen catalog-screen-phone">
             <AuthPage
-              mark={<AuthMark provider={MARK_PROVIDER.GITHUB} tone={LANDING_TONE.COMPLETE} />}
+              mark={<Mark />}
               title="GitHub is connected to your workspace"
               description="Everyone in the workspace can use it. You can close this tab."
               action={OPEN_APP}
@@ -222,76 +179,10 @@ function AuthPages(): React.JSX.Element {
           </div>
           <div className="catalog-screen catalog-screen-phone">
             <AuthPage
-              mark={<AuthMark provider={MARK_PROVIDER.NOTION} tone={LANDING_TONE.DANGER} />}
+              mark={<Mark />}
               title={`${PRODUCT_NAME} could not reach Notion`}
               description="Try again in a moment."
               action={OPEN_APP}
-            />
-          </div>
-        </div>
-      </CatalogSection>
-      <CatalogSection id="auth-workspace" title="A workspace's own mark, offered and joined">
-        <div className="catalog-screens">
-          <div className="catalog-screen catalog-screen-phone">
-            <AuthPage
-              mark={<AuthWorkspaceMark name="Character Quilt" />}
-              title="Join Character Quilt"
-              description={`Dean invited you to join Character Quilt on ${PRODUCT_NAME}.`}
-            />
-          </div>
-          <div className="catalog-screen catalog-screen-phone">
-            <AuthPage
-              mark={<AuthWorkspaceMark name="Character Quilt" tone={LANDING_TONE.COMPLETE} />}
-              title="You joined Character Quilt"
-              description={`Open ${PRODUCT_NAME} on your Mac to get started.`}
-            />
-          </div>
-        </div>
-      </CatalogSection>
-      <CatalogSection
-        id="auth-open-app"
-        title={`${PRODUCT_NAME}'s own mark, on its way and failed, with no Open ${PRODUCT_NAME}`}
-      >
-        <div className="catalog-screens">
-          <div className="catalog-screen catalog-screen-phone">
-            <AuthPage mark={<AuthMark />} title="Finishing sign-in…" />
-          </div>
-          <div className="catalog-screen catalog-screen-phone">
-            <AuthPage
-              mark={<AuthMark tone={LANDING_TONE.DANGER} />}
-              title={`${PRODUCT_NAME} could not be reached`}
-              description="Sign in again."
-            />
-          </div>
-        </div>
-      </CatalogSection>
-      <CatalogSection id="auth-consent" title="A client's consent, asking, allowing, and failed">
-        <div className="catalog-screens">
-          <div className="catalog-screen">
-            <ConsentCard
-              client="Acme Notes"
-              account="someone@acme-corporation.example"
-              abilities={oauthScopeLines("openid profile email offline_access acme:notes")}
-              destination="notes.acme-corporation.example"
-              answering={undefined}
-              onAnswer={IGNORE}
-            />
-          </div>
-          <div className="catalog-screen catalog-screen-phone">
-            <ConsentCard
-              client="Acme Desktop Assistant for Engineering Teams"
-              account="someone@acme-corporation.example"
-              abilities={oauthScopeLines("openid email")}
-              destination={ON_THIS_COMPUTER}
-              answering={CONSENT_ANSWER.ALLOW}
-              onAnswer={IGNORE}
-            />
-          </div>
-          <div className="catalog-screen catalog-screen-phone">
-            <AuthPage
-              mark={<AuthMark mcpClient tone={LANDING_TONE.DANGER} />}
-              title="The agent was not connected"
-              description="Start again from the agent. You can close this tab."
             />
           </div>
         </div>

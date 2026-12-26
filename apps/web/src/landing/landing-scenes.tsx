@@ -8,6 +8,7 @@ import {
 import { MODEL_PROVIDER } from "@repo/features/models-wire";
 import { PRODUCT_NAME } from "@repo/features/product-name";
 import { dayRuleText } from "@repo/features/time-format";
+import { HarnessMark } from "@repo/panel/harness-mark";
 import { MANAGER_FACE_SIZE, ManagerFace, ManagerFaceNewSeat } from "@repo/panel/manager-face";
 import { THEME } from "@repo/settings";
 import {
@@ -32,7 +33,6 @@ import {
   Comment,
   type CommentAuthor,
   FormField,
-  HarnessMark,
   LabeledRule,
   MARK_PROVIDER,
   PROFILE,

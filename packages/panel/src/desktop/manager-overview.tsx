@@ -15,7 +15,6 @@ import type { PersonAgent } from "@repo/features/person-page-model";
 import type { TaskSummary } from "@repo/features/task-wire";
 import { countWords, type Noun, TERM } from "@repo/features/words";
 import {
-  CheckGlyph,
   DETAIL_PAGE_INSET,
   DetailPage,
   FailedMark,
@@ -36,16 +35,17 @@ import {
   useMinute,
   VisuallyHidden,
 } from "@repo/ui";
-import { actorName, personActor } from "@repo/ui/actor-model";
 import { ICON_SIZE } from "@repo/ui/icons";
 import { ReplayPrivate } from "@repo/ui/session-replay-marks";
 import { changesTab } from "@repo/ui/tab-strip-model";
 import { useQueryClient } from "@tanstack/react-query";
 import { type ComponentProps, type ReactNode, useMemo, useState } from "react";
+import { actorName, personActor } from "../actor-model.js";
 import { useCoarsePointer } from "../coarse-pointer.js";
 import { MemberDirectory, useMemberDirectory } from "../member-directory.js";
 import { useTaskListCollections, useTaskListRow, useTasksAbout } from "../task-list-collections.js";
 import { AgentCard, listedRowSubject } from "../tasks/agent-ref.js";
+import { CheckGlyph } from "../tasks/check-glyph.js";
 import { inboxLineGlyph } from "../tasks/inbox-item-parts.js";
 import { PullRequestMark } from "../tasks/pull-request-mark.js";
 import { ReviewBadge } from "../tasks/pull-request-people.js";

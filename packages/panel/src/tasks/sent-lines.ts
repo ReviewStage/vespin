@@ -4,8 +4,8 @@ import { sentMessageWords } from "@repo/features/transcript-copy";
 import { carryOnLineOf, isWakeupLine } from "@repo/features/transcript-lines";
 import { opensTurn, spokenLineOf } from "@repo/features/voice-call-lines";
 import type { FormerMember, WorkspaceMember } from "@repo/features/workspace-wire";
-import type { Actor } from "@repo/ui/actor-model";
 import { MESSAGE_ROLE } from "@repo/wire";
+import type { Actor } from "../actor-model.js";
 import { messageSender } from "./agent-model.js";
 
 export interface SentLine {

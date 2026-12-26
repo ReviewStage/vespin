@@ -1,7 +1,7 @@
 import { CHECK_STATE, type CheckState } from "@repo/features/agent-wire";
+import { SpinnerRing } from "@repo/ui";
+import { CheckIcon, CircleSlashIcon, XIcon } from "@repo/ui/icons";
 import type { ReactNode } from "react";
-import { CheckIcon, CircleSlashIcon, XIcon } from "../../icons/icons.js";
-import { SpinnerRing } from "../spinner/spinner.js";
 
 const CHECK_GLYPHS = {
   [CHECK_STATE.FAILED]: <XIcon />,

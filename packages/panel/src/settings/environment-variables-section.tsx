@@ -75,7 +75,6 @@ import {
   useFilePicker,
   useMenu,
 } from "@repo/ui";
-import { ACTOR_KIND, type Actor, personActor } from "@repo/ui/actor-model";
 import {
   ArrowDownAZIcon,
   CalendarPlusIcon,
@@ -91,6 +90,7 @@ import { Schema } from "effect";
 import { useRef, useState } from "react";
 import { actFailureWords } from "../act.js";
 import { actMutation } from "../act-mutations.js";
+import { ACTOR_KIND, type Actor, personActor } from "../actor-model.js";
 import { ActorLine, ActorRef } from "../actor-ref.js";
 import { useConfirmAct } from "../confirm-act.js";
 import { copyThroughShell } from "../copy-feedback.js";

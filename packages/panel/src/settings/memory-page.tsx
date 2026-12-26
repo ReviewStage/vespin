@@ -77,7 +77,6 @@ import {
   useConfirmDialog,
   usePageScroll,
 } from "@repo/ui";
-import { ACTOR_KIND, type Actor, DELETED_ACCOUNT_ACTOR, personActor } from "@repo/ui/actor-model";
 import { GLYPH } from "@repo/ui/icons";
 import { ReplayPrivate } from "@repo/ui/session-replay-marks";
 import { VIRTUAL_ROWS_ANCHOR, VirtualRows } from "@repo/ui/virtual-rows";
@@ -87,6 +86,7 @@ import { Predicate } from "effect";
 import { type RefObject, useId, useMemo, useRef, useState } from "react";
 import { actFailureWords, sendAct } from "../act.js";
 import { actMutation } from "../act-mutations.js";
+import { ACTOR_KIND, type Actor, DELETED_ACCOUNT_ACTOR, personActor } from "../actor-model.js";
 import { ActorLine, ActorRef } from "../actor-ref.js";
 import { useAppCommand } from "../app-commands.js";
 import { ANSWER_ACCEPTED, useConfirmAct } from "../confirm-act.js";

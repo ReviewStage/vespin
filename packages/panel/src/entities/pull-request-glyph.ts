@@ -8,7 +8,7 @@ import {
   GitPullRequestClosedIcon,
   GitPullRequestDraftIcon,
   GitPullRequestIcon,
-} from "../icons/icons.js";
+} from "@repo/ui/icons";
 
 export const PULL_REQUEST_GLYPH = {
   [PULL_REQUEST_STATE.OPEN]: GitPullRequestIcon,

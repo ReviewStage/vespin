@@ -1,7 +1,7 @@
 import { CHAT_RUN, CHAT_SIDE, type ChatRun, type ChatSide } from "@repo/features/chat-place";
+import { type ContextMenuProps, withContextMenu, yieldingToInner } from "@repo/ui";
+import { REPLAY_PRIVATE } from "@repo/ui/session-replay-marks";
 import type { ReactNode } from "react";
-import { REPLAY_PRIVATE } from "../../session-replay-marks.js";
-import { type ContextMenuProps, withContextMenu, yieldingToInner } from "../menu/context-menu.js";
 
 export { CHAT_RUN, CHAT_SIDE, type ChatRun, type ChatSide };
 
@@ -36,12 +36,6 @@ const AVATAR_SHOWN: Record<ChatRun, boolean> = {
   [CHAT_RUN.MIDDLE]: false,
   [CHAT_RUN.LAST]: true,
 };
-
-export function chatRunOf(opens: boolean, closes: boolean): ChatRun {
-  if (opens) return closes ? CHAT_RUN.ALONE : CHAT_RUN.FIRST;
-
-  return closes ? CHAT_RUN.LAST : CHAT_RUN.MIDDLE;
-}
 
 export function ChatBubble({
   side,

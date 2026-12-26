@@ -3,11 +3,11 @@
 import { AGENT_PART, type AgentPart } from "@repo/features/agent-parts";
 import { AGENT_TOOL } from "@repo/features/agent-tools";
 import { DEVICE_PLATFORM } from "@repo/features/device-agent-wire";
-import { personActor } from "@repo/ui/actor-model";
 import { TOOL_PART_STATE } from "@repo/wire/ui-messages";
 import { act, createElement, type ReactNode } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, expect, test } from "vitest";
+import { personActor } from "../actor-model.js";
 import { FAKE_ANSWER, fakeActs } from "../testing/app-bridge.js";
 import { handState } from "../testing/app-state.js";
 import { settleQueries, withQueryClient } from "../testing/copy-feedback.js";

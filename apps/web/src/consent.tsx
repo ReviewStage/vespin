@@ -1,8 +1,14 @@
 import { oauthProviderClient } from "@better-auth/oauth-provider/client";
 import { LANDING_CLOSE_TAB, LANDING_TONE } from "@repo/features/landing-outcome";
 import { oauthRedirectDestination, oauthScopeLines } from "@repo/features/oauth-consent";
+import { AuthMark } from "@repo/panel/auth-page/auth-mark";
+import {
+  CONSENT_ANSWER,
+  type ConsentAnswer,
+  ConsentCard,
+} from "@repo/panel/auth-page/consent-card";
 import { QUERY_ROOT } from "@repo/panel/query-keys";
-import { AuthMark, AuthPage, CONSENT_ANSWER, type ConsentAnswer, ConsentCard } from "@repo/ui";
+import { AuthPage } from "@repo/ui";
 import { queryOptions, useMutation, useQuery } from "@tanstack/react-query";
 import { createAuthClient } from "better-auth/react";
 import { useState } from "react";
