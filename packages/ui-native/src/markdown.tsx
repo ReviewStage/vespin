@@ -64,6 +64,12 @@ import {
   usePictureView,
 } from "./held-menu.js";
 import { inlineChipDrop } from "./inline-chip-model.js";
+import {
+  INLINE_CODE_PAD,
+  INLINE_CODE_PAD_TRIM,
+  INLINE_CODE_SCALE,
+  inlineCodeWords,
+} from "./inline-code-model.js";
 import { KEPT_KIND, type Kept } from "./keep-model.js";
 import { LinkCard } from "./link-card.js";
 import { linkCardFacts } from "./link-card-model.js";
@@ -627,20 +633,28 @@ function RunView({ run, drawing }: { readonly run: MarkdownRun; readonly drawing
 
     case MARKDOWN_RUN.CODE: {
       const look = markedLook(run.marked, drawing);
+      const size = drawing.lineSize * INLINE_CODE_SCALE;
+
+      const pad: TextStyle = {
+        letterSpacing: -size * INLINE_CODE_PAD_TRIM * drawing.fontScale,
+        textDecorationLine: "none",
+      };
 
       return (
         <Text
           style={[
             {
               fontFamily: MONOSPACE_FONT,
-              fontSize: ROLE_SIZE.ROW_LINE,
+              fontSize: size,
               backgroundColor: colors.FILL_STRONG,
             },
             look.style,
           ]}
           onPress={look.onPress}
         >
-          {run.text}
+          <Text style={pad}>{INLINE_CODE_PAD}</Text>
+          {inlineCodeWords(run.text)}
+          <Text style={pad}>{INLINE_CODE_PAD}</Text>
         </Text>
       );
     }
