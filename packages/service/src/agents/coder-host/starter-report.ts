@@ -1,18 +1,28 @@
 import type { DatabaseServices } from "@repo/database/core/query";
-import { type Agent, readStandingStarter } from "@repo/database/models/agent-store";
+import {
+  type Agent,
+  readAgentOfConversation,
+  readStandingStarter,
+} from "@repo/database/models/agent-store";
 import { agentWakeupBooked } from "@repo/database/models/agent-wakeups";
 import {
   readMessageByClientId,
   readRecords,
   type StoredMessageRecord,
 } from "@repo/database/models/message-reads";
-import { type SettledAgentTurn, storeWriter } from "@repo/database/models/writer";
+import { waitedTurnOf } from "@repo/database/models/turn-state";
+import {
+  type PausedAgentTurn,
+  type SettledAgentTurn,
+  storeWriter,
+  TURN_PAUSE,
+} from "@repo/database/models/writer";
 import { agentFailureWords } from "@repo/features/agent-failure-words";
 import { AGENT_TOOL } from "@repo/features/agent-tools";
 import { AGENT_FAILURE, AGENT_MESSAGE_LEAD } from "@repo/features/agent-wire";
 import { redactCredentials } from "@repo/features/credential-redaction";
 import { MENTION_KIND, withoutMemberLinks } from "@repo/features/mention-link";
-import { agentName } from "@repo/features/model-label";
+import { agentName, modelLabel } from "@repo/features/model-label";
 import { causeKind } from "@repo/runtime/effect";
 import type { SandboxRegistry } from "@repo/sandbox";
 import { TURN_STATUS } from "@repo/wire";
@@ -33,7 +43,7 @@ import { settledTaskRefusal } from "../../tasks/task-finish.js";
 import { workspaceStepOf, writtenMention } from "../written-mentions.js";
 import { MAX_MESSAGE_WORDS_CHARS } from "./agent-message.js";
 import { AGENT_WAKEUP } from "./agent-wakeup-bounds.js";
-import { agentLineSender, steerAgent } from "./steer.js";
+import { agentLineSender, type SteerLine, steerAgent } from "./steer.js";
 import { CODER_TOOL_SET } from "./tool-set.js";
 
 const REPORT_HEAD_ROOM_CHARS = 500;
@@ -134,6 +144,25 @@ function reportLine(
   );
 }
 
+const mentionOf = (agent: Agent) =>
+  Effect.map(workspaceStepOf(agent.userId, agent.organizationId), (step) =>
+    writtenMention({ kind: MENTION_KIND.AGENT, agentId: agent.id }, agentName(agent), step),
+  );
+
+const toldStarter = (
+  sessionsFor: SessionsForAccount,
+  starter: Agent,
+  agent: Agent,
+  line: Pick<SteerLine, "text" | "mentionWords" | "clientKey">,
+) =>
+  Effect.flatMap(sessionsFor(starter.userId), (agentSessions) =>
+    steerAgent(agentSessions, storeWriter({ tools: CODER_TOOL_SET }), starter.userId, starter, {
+      ...line,
+      sender: agentLineSender(agent),
+      metadata: { channel: MESSAGE_CHANNEL.AGENT_MESSAGE },
+    }),
+  );
+
 export function reportToStarter(
   sessionsFor: SessionsForAccount,
   turn: SettledAgentTurn,
@@ -178,31 +207,71 @@ export function reportToStarter(
         ? undefined
         : finalWords(newest.message, room);
 
-    const step = yield* workspaceStepOf(turn.userId, agent.value.organizationId);
+    const mention = yield* mentionOf(agent.value);
 
-    const mention = writtenMention(
-      { kind: MENTION_KIND.AGENT, agentId: agent.value.id },
-      agentName(agent.value),
-      step,
-    );
-
-    const agentSessions = yield* sessionsFor(starter.value.userId);
-    yield* steerAgent(
-      agentSessions,
-      storeWriter({ tools: CODER_TOOL_SET }),
-      starter.value.userId,
-      starter.value,
-      {
-        text: reportLine(mention, turn, why, words),
-        mentionWords: withoutMemberLinks(reportLine(mention, turn, undefined, words)),
-        clientKey: turn.turnId,
-        sender: agentLineSender(agent.value),
-        metadata: { channel: MESSAGE_CHANNEL.AGENT_MESSAGE },
-      },
-    );
+    yield* toldStarter(sessionsFor, starter.value, agent.value, {
+      text: reportLine(mention, turn, why, words),
+      mentionWords: withoutMemberLinks(reportLine(mention, turn, undefined, words)),
+      clientKey: turn.turnId,
+    });
   }).pipe(
     Effect.catchCause((cause) =>
       Effect.logWarning("a started agent's final message was not handed to its starter", {
+        failure: causeKind(cause),
+      }),
+    ),
+  );
+}
+
+const LIMIT_WORDS = {
+  [TURN_PAUSE.PLAN_LIMIT]: "its plan's usage limit is reached",
+  [TURN_PAUSE.USAGE_CAP]: "every plan it can use is at the usage cap its member set",
+} as const;
+
+function pauseLine(mention: string, model: string, limit: string, resumesAt: string): string {
+  return [
+    `${AGENT_MESSAGE_LEAD} · ${mention}, an agent you started, is paused: ${limit}.`,
+    `It runs on ${modelLabel(model)} (${model}) and resumes on its own at ${resumesAt}. ` +
+      `To have it go on sooner, move it to another provider's model with ${AGENT_TOOL.UPDATE_AGENT}.`,
+  ].join("\n\n");
+}
+
+export function reportPauseToStarter(
+  sessionsFor: SessionsForAccount,
+  turn: PausedAgentTurn,
+): Effect.Effect<
+  void,
+  never,
+  DatabaseServices | HttpClient.HttpClient | GitHubApp | SandboxRegistry
+> {
+  return Effect.gen(function* () {
+    if (turn.reason === TURN_PAUSE.DEVICE_OFFLINE) return;
+    const agent = yield* readAgentOfConversation(turn.userId, turn.conversationId);
+
+    if (Option.isNone(agent)) return;
+    const starter = yield* readStandingStarter(agent.value);
+
+    if (Option.isNone(starter)) return;
+
+    if (Option.isSome(yield* settledTaskRefusal(starter.value.userId, starter.value.taskId))) {
+      return;
+    }
+
+    const waited = yield* waitedTurnOf(turn.turnId);
+
+    if (Option.isNone(waited)) return;
+    const resumesAt = waited.value.waitsUntil.toISOString();
+    const mention = yield* mentionOf(agent.value);
+    const text = pauseLine(mention, agent.value.model, LIMIT_WORDS[turn.reason], resumesAt);
+
+    yield* toldStarter(sessionsFor, starter.value, agent.value, {
+      text,
+      mentionWords: withoutMemberLinks(text),
+      clientKey: `${turn.turnId}:paused:${resumesAt}`,
+    });
+  }).pipe(
+    Effect.catchCause((cause) =>
+      Effect.logWarning("a started agent's pause was not handed to its starter", {
         failure: causeKind(cause),
       }),
     ),

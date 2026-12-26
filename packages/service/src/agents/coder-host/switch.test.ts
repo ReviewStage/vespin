@@ -44,7 +44,7 @@ import {
 import { sentLineId } from "@repo/wire/host-ids";
 import { noNetwork } from "@repo/wire/testing";
 import { GOAL_PART } from "@repo/wire/ui-messages";
-import { eq, sql } from "drizzle-orm";
+import { and, eq, isNull, sql } from "drizzle-orm";
 import { Clock, Duration, Effect, Layer, Option, Redacted, Result } from "effect";
 import { afterEach, vi } from "vitest";
 import { USER_ROLE } from "../../admin/admin-access.js";
@@ -635,6 +635,101 @@ it.layer(SUITE)("an agent switched to another provider's harness", (it) => {
         },
       );
     }),
+  );
+
+  it.effect.each([
+    { name: "whose turn waits out the limit", idle: false },
+    { name: "idle between turns", idle: true },
+  ])(
+    "a capped agent $name keeps other agents' messages in one waiting turn until a switch",
+    (row) =>
+      Effect.gen(function* () {
+        const { userId, agent } = yield* accountWith({
+          keys: [PROVIDER_KEY_PROVIDER.OPENAI],
+          model: CLAUDE,
+        });
+
+        yield* claudePlan(userId, agent.organizationId);
+        const harnesses = yield* harnessesOf(userId);
+        const post = yield* eventsRoute(harnesses.sessions);
+        const sent = yield* writtenLine(agent, PROMPT);
+        const opened = yield* harnesses.claude.open(sent);
+        assert.ok("sessionId" in opened, JSON.stringify(opened));
+        yield* harnesses.claude.deliverTurn(opened.sessionId, agent.conversationId);
+        const [limitedOn] = harnesses.api.commands;
+        assert.ok(limitedOn !== undefined);
+        const first = yield* sandboxLaunch(userId, limitedOn);
+        const resetsAt = (yield* Clock.currentTimeMillis) + Duration.toMillis(Duration.hours(1));
+        const limited = numbered(first.firstSequence, claudeLimited(sent.lineId, resetsAt));
+        harnesses.sequence.next = first.firstSequence + limited.length;
+        assert.equal(yield* post(first, limited), 200);
+
+        if (row.idle) {
+          yield* Effect.flatMap(Database, (db) =>
+            db
+              .update(turns)
+              .set({ status: TURN_STATUS.SETTLED, waitsUntil: null, settledAt: new Date(0) })
+              .where(eq(turns.conversationId, agent.conversationId)),
+          );
+        }
+
+        const notices = ["The first worker is paused.", "The second worker is paused."];
+
+        for (const text of notices) {
+          const outcome = yield* Effect.flatMap(routedSessions(userId), (sessions) =>
+            steerAgentWritten(sessions, storeWriter({ tools: CODER_TOOL_SET }), userId, agent, {
+              text,
+              clientKey: randomUUID(),
+              sender: {
+                kind: MESSAGE_SENDER.AGENT,
+                agentId: agent.id,
+                name: "Worker",
+                model: CLAUDE,
+              },
+            }),
+          ).pipe(Effect.provide(harnesses.reached));
+
+          assert.equal(outcome.outcome, STEER_OUTCOME.SENT);
+          yield* harnesses.claude.deliverTurn(opened.sessionId, agent.conversationId);
+        }
+
+        const unfinished = yield* Effect.flatMap(Database, (db) =>
+          db
+            .select({ status: turns.status, waitsUntil: turns.waitsUntil })
+            .from(turns)
+            .where(and(eq(turns.conversationId, agent.conversationId), isNull(turns.settledAt))),
+        );
+
+        assert.deepEqual(unfinished, [
+          { status: TURN_STATUS.PAUSED, waitsUntil: new Date(resetsAt) },
+        ]);
+        assert.equal(harnesses.api.commands.length, 1, "a capped agent is not launched again");
+
+        const kept = keptAfterResponse();
+
+        yield* agentChoiceWritten(yield* memberDb(userId), agent, {
+          model: GPT,
+          effort: "high",
+        }).pipe(Effect.provide(Layer.merge(harnesses.reached, kept.layer)));
+        yield* Effect.repeat(kept.run, { times: 3 });
+        yield* harnesses.codex.deliverTurn(opened.sessionId, agent.conversationId);
+
+        const resumedOn = harnesses.api.commands.at(-1);
+        assert.ok(resumedOn !== undefined && resumedOn !== limitedOn);
+        const second = yield* sandboxLaunch(userId, resumedOn);
+
+        const handed = (yield* runnerLinesPast(userId, agent.id, {
+          launch: second.firstSequence,
+          after: 0,
+          limit: 50,
+        }))
+          .map((line) => line.text)
+          .join("\n");
+
+        for (const text of notices) {
+          assert.ok(second.texts.join("\n").includes(text) || handed.includes(text), text);
+        }
+      }),
   );
 
   it.effect(

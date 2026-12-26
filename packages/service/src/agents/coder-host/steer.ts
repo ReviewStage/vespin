@@ -92,6 +92,7 @@ import { readMentioned } from "../mentioned-reads.js";
 import { REPOSITORY_REFUSAL } from "../repository-shell.js";
 import {
   type AgentSessions,
+  PLAN_REFUSAL,
   RUNTIME_REFUSAL,
   SESSION_SEND_OUTCOME,
   type SessionMessage,
@@ -331,11 +332,18 @@ interface HandOverOutcome {
   refused: HostedRefusal | undefined;
   kept: LineRefused | undefined;
   waitsOnDevice: boolean;
+  waitsForReset: boolean;
   ended: boolean;
 }
 
 function nothingHandedOver(): HandOverOutcome {
-  return { refused: undefined, kept: undefined, waitsOnDevice: false, ended: false };
+  return {
+    refused: undefined,
+    kept: undefined,
+    waitsOnDevice: false,
+    waitsForReset: false,
+    ended: false,
+  };
 }
 
 function handOverFailed(
@@ -345,6 +353,8 @@ function handOverFailed(
   outcome.refused = failedCallRefusal(failed);
   outcome.kept = refusedLineEnd(failed);
   outcome.waitsOnDevice = failed.runtimeRefusal === RUNTIME_REFUSAL.DEVICE_AWAY;
+  outcome.waitsForReset =
+    failed.planRefusal === PLAN_REFUSAL.LIMIT_REACHED && failed.planResetsAt !== undefined;
 
   return false;
 }
@@ -645,6 +655,7 @@ export const steerAgentWritten = /* @__PURE__ */ Effect.fn("web/steerAgent")(fun
 
   const services = yield* Effect.context<DatabaseServices>();
   const keepsRefused = line.sender.kind === MESSAGE_SENDER.MEMBER || line.pressedBy !== undefined;
+  const waitsOutLimit = line.sender.kind === MESSAGE_SENDER.AGENT && !keepsRefused;
 
   const servers =
     reviewers || !sentByOwner(userId, agent, line.sender)
@@ -666,6 +677,7 @@ export const steerAgentWritten = /* @__PURE__ */ Effect.fn("web/steerAgent")(fun
     Effect.map(
       (taken): LineDispatched =>
         taken ||
+        (waitsOutLimit && outcome.waitsForReset) ||
         (outcome.waitsOnDevice && LINE_WAITS_ON_DEVICE) ||
         (keepsRefused ? (outcome.kept ?? false) : false),
     ),
