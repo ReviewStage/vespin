@@ -77,7 +77,7 @@ import {
   heldFetch,
   unfetched,
 } from "./held-fetch.js";
-import { type HeldKeeping, type HeldKeptStore, keptHeld } from "./held-kept.js";
+import { type HeldKeeping, type HeldKeptStore, keptAsIs } from "./held-kept.js";
 import { type HostActTable, liveTold } from "./host-acts.js";
 import type { HostKernel } from "./host-kernel.js";
 import { heldHosts, hostRemove } from "./hosts-follow.js";
@@ -176,27 +176,19 @@ export type AccountAsksClient = Pick<
   | "endLiveActivity"
 >;
 
-const NO_PREFERENCE_ROWS: PreferenceRows = { shown: () => [], held: () => [] };
-
-function preferenceRowsOf(dependencies: AccountAsksDependencies): PreferenceRows {
-  return dependencies.preferenceRows ?? NO_PREFERENCE_ROWS;
-}
-
 export interface AccountAsksDependencies extends AccountGateDependencies {
   readonly kernel: Pick<HostKernel, "emit" | "now" | "createId"> &
     AccountGateDependencies["kernel"];
   readonly client: AccountAsksClient;
   readonly accountId: () => string | undefined;
-  readonly preferenceRows?: PreferenceRows | undefined;
+  readonly preferenceRows: PreferenceRows;
   readonly focus: WindowFocus;
   readonly pool: EntityPool;
   readonly modelsMoved: Effect.Effect<void>;
-  readonly repositoriesMoved?: Effect.Effect<void>;
+  readonly repositoriesMoved: Effect.Effect<void>;
   readonly keysWorkspace: ShownWorkspace;
   readonly held?: HeldKeptStore | undefined;
-  readonly member?:
-    | (() => { readonly userId: string; readonly name: string } | undefined)
-    | undefined;
+  readonly member: () => { readonly userId: string; readonly name: string } | undefined;
 }
 
 export type AccountAsksAgentAct =
@@ -281,23 +273,17 @@ function keyListOf(answer: ProviderKeysAnswer): AppProviderKeyList {
 
 const keptGitHubTokenSchema = Schema.Struct({ token: githubTokenAnswerSchema.fields.token });
 
-function keptAccountRead<Rows, Kept>(
+function keptAccountRead<Rows>(
   dependencies: Pick<AccountAsksDependencies, "held">,
   read: string,
-  schema: Schema.Codec<Kept, unknown>,
-  keptOf: (rows: Rows) => Kept,
-  rowsOf: (kept: Kept) => Rows,
+  schema: Schema.Codec<Rows, unknown>,
 ): HeldKeeping<string, Rows> {
-  const store = dependencies.held;
-
-  return keptHeld(store, {
+  return keptAsIs(dependencies.held, {
     read,
     version: 1,
     entries: 1,
     keyOf: (userId: string) => userId,
     schema,
-    keptOf,
-    rowsOf,
   });
 }
 
@@ -470,13 +456,7 @@ function fetchedReads(
     });
 
     const token = yield* heldFetch<typeof LIVE_READ.GITHUB_TOKEN, string>({
-      kept: keptAccountRead(
-        dependencies,
-        "githubToken",
-        keptGitHubTokenSchema,
-        (held: AppGitHubToken) => held,
-        (kept): AppGitHubToken => kept,
-      ),
+      kept: keptAccountRead(dependencies, "githubToken", keptGitHubTokenSchema),
       empty: NO_KEYS_HELD,
       path: (userId) => [userId],
       gate,
@@ -495,13 +475,7 @@ function fetchedReads(
     });
 
     const commands = yield* heldFetch<typeof LIVE_READ.ALLOWED_COMMANDS, string>({
-      kept: keptAccountRead(
-        dependencies,
-        "allowedCommands",
-        allowedCommandsAnswerSchema,
-        (list: AppAllowedCommandList) => list,
-        (kept): AppAllowedCommandList => kept,
-      ),
+      kept: keptAccountRead(dependencies, "allowedCommands", allowedCommandsAnswerSchema),
       empty: NO_KEYS_HELD,
       path: (userId) => [userId],
       gate,
@@ -581,7 +555,7 @@ function writesAnswered(
           const userId = dependencies.accountId();
 
           return Effect.andThen(
-            dependencies.repositoriesMoved ?? Effect.void,
+            dependencies.repositoriesMoved,
             userId === undefined ? Effect.void : token.answered(userId, { token: answer.token }),
           );
         }),
@@ -616,7 +590,7 @@ function memorySaved(
   }
 
   const { kernel } = dependencies;
-  const drawn = memoryDrawn(save, kernel.createId(), dependencies.member?.(), kernel.now());
+  const drawn = memoryDrawn(save, kernel.createId(), dependencies.member(), kernel.now());
 
   made.set(drawn.id, new MemoriesKey({ workspaceId: save.workspaceId, managerId: save.managerId }));
 
@@ -699,7 +673,7 @@ function actsOf(
   const tokenRemove = () => Effect.flatMap(asked(client.removeGitHubToken()), tokenWritten);
 
   const soundAddNow = instantly(
-    soundAdded((sent) => asked(client.addSound(sent)), preferenceRowsOf(dependencies)),
+    soundAdded((sent) => asked(client.addSound(sent)), dependencies.preferenceRows),
     SIGNED_OUT_SINCE,
   );
 
@@ -790,7 +764,7 @@ function actsOf(
     SOUND_ADD: soundAdd,
     SOUND_RENAME: declaredWrite(
       pool,
-      soundRenamed((rename) => asked(client.renameSound(rename)), preferenceRowsOf(dependencies)),
+      soundRenamed((rename) => asked(client.renameSound(rename)), dependencies.preferenceRows),
     ),
     SOUND_REMOVE: (removal) => asked(client.removeSound(removal)),
     VIEW_CHOICE_WRITE: declaredWrite(
@@ -822,7 +796,7 @@ function actsOf(
     },
     SOUND_CHOOSE: declaredWrite(
       pool,
-      soundChosen((choice) => asked(client.chooseSound(choice)), preferenceRowsOf(dependencies)),
+      soundChosen((choice) => asked(client.chooseSound(choice)), dependencies.preferenceRows),
     ),
     DICTATION_TRANSCRIBE: (clip) => asked(client.transcribeDictation(clip)),
     VOICE_OPEN: (offer) => asked(client.openVoiceSession(offer)),

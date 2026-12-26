@@ -416,7 +416,7 @@ export function firstRead<Sealing extends Effect.Effect<object, unknown, unknown
   >;
 }
 
-function liveAnswers<Part extends string>(
+export function liveAnswers<Part extends string>(
   dependencies: LiveFollowDependencies<Part>,
   first: FirstRead<SealedRead<Part>>,
 ): Stream.Stream<LiveAnswer<Part>, LiveBroken> {
@@ -525,13 +525,6 @@ function liveAnswers<Part extends string>(
       );
     }),
   );
-}
-
-export function liveRows<Part extends string>(
-  dependencies: StreamedFollowDependencies<Part>,
-  first: FirstRead<SealedRead<Part>>,
-): Stream.Stream<LiveAnswer<Part>, LiveBroken> {
-  return liveAnswers(dependencies, first);
 }
 
 const reportedReads = new WeakMap<HostReporter, Set<string>>();

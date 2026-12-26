@@ -493,7 +493,7 @@ const composedMobile = (options: MobileHostOptions) =>
         services,
       );
 
-      const operator = yield* createOperatorClient({
+      const operator = createOperatorClient({
         report,
         gateway: assembly.gateway,
         acts: assembly.acts,

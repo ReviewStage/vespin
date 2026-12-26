@@ -131,7 +131,7 @@ describe("the cookie account source", () => {
       const session = yield* open;
       yield* session.initialize;
 
-      const account = yield* session.signOut({ revokeRemote: true });
+      const account = yield* session.signOut();
 
       assert.deepEqual(account, { status: ACCOUNT_STATUS.SIGNED_OUT });
       assert.deepEqual(session.snapshot(), account);

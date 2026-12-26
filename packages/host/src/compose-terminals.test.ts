@@ -7,7 +7,7 @@ import {
   terminalStateEventSchema,
 } from "@repo/features/terminal-view";
 import type { RunActionOutputAnswer } from "@repo/features/terminal-wire";
-import { GATEWAY_CLIENT_ROLE, GATEWAY_EVENT, GATEWAY_METHOD } from "@repo/gateway";
+import { GATEWAY_EVENT, GATEWAY_METHOD } from "@repo/gateway";
 import { noNetwork } from "@repo/wire/testing";
 import { Duration, Effect, Schema } from "effect";
 import { TestClock } from "effect/testing";
@@ -75,14 +75,11 @@ const followedFor = (answers: RunActionOutputAnswer[], after: Duration.Duration)
 
     const connect = composed.methods[GATEWAY_METHOD.TERMINALS_CONNECT];
     assert.ok(connect !== undefined);
-    yield* connect(
-      {
-        connectionId: "connection-fixture",
-        agentId: "agent-fixture",
-        terminalId: "8b3c7a1e-2f4d-4c6b-9e0a-1d2f3a4b5c6d",
-      },
-      { client: { clientId: "panel-fixture", role: GATEWAY_CLIENT_ROLE.OPERATOR } },
-    );
+    yield* connect({
+      connectionId: "connection-fixture",
+      agentId: "agent-fixture",
+      terminalId: "8b3c7a1e-2f4d-4c6b-9e0a-1d2f3a4b5c6d",
+    });
     yield* TestClock.adjust(after);
 
     return { asked, shown: shown.join(""), states };

@@ -5,7 +5,7 @@ import {
 } from "@repo/features/task-list-live";
 import { taskFinishedAt } from "@repo/features/task-wire";
 import { Effect, Schema, Semaphore } from "effect";
-import { type HeldKept, type HeldKeptStore, keptHeld } from "./held-kept.js";
+import { type HeldKept, type HeldKeptStore, keptAsIs } from "./held-kept.js";
 import type { LogPage, LogWindow } from "./kept-log.js";
 import {
   keptPages,
@@ -86,15 +86,13 @@ interface SettledPagesKeep {
 }
 
 export function keptSettledPages(store: HeldKeptStore): HeldKept<string, KeptSettledPages> {
-  return keptHeld(store, {
+  return keptAsIs(store, {
     read: "settled-tasks",
     version: 1,
     entries: KEPT_WORKSPACES,
     characters: KEPT_CHARACTERS,
     keyOf: (workspaceId) => workspaceId,
     schema: keptSettledSchema,
-    keptOf: (kept) => kept,
-    rowsOf: (kept) => kept,
   });
 }
 

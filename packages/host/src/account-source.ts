@@ -30,9 +30,7 @@ export interface AccountSession {
   readonly beginSignIn: (provider: AccountProvider) => Effect.Effect<AccountSnapshot, Error>;
   readonly signInAgain: (provider: AccountProvider) => Effect.Effect<boolean, Error>;
   readonly cancelSignIn: () => void;
-  readonly signOut: (options: {
-    readonly revokeRemote?: boolean;
-  }) => Effect.Effect<AccountSnapshot, Error>;
+  readonly signOut: () => Effect.Effect<AccountSnapshot, Error>;
   readonly deleteEverywhere: () => Effect.Effect<AccountSnapshot, Error>;
   readonly refreshOnce: () => Effect.Effect<void>;
   readonly confirmAccount?: (() => Effect.Effect<void>) | undefined;
