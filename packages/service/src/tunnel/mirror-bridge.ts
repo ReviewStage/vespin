@@ -172,7 +172,7 @@ const workspaceSession = (root, say, stop) => {
   let opening;
   let quiet;
   const foldersIn = (folder) => fs.readdirSync(path.join(root, folder), { withFileTypes: true })
-    .filter((entry) => entry.isDirectory() && !entry.name.startsWith("."))
+    .filter((entry) => entry.isDirectory())
     .map((entry) => entry.name);
   const watch = (folder) => {
     if (watched.has(folder)) return;
@@ -181,7 +181,7 @@ const workspaceSession = (root, say, stop) => {
   };
   const look = () => {
     watch("");
-    for (const owner of foldersIn("")) {
+    for (const owner of foldersIn("").filter((name) => !name.startsWith("."))) {
       watch(owner);
       for (const name of foldersIn(owner)) {
         const repository = owner + "/" + name;

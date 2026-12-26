@@ -215,6 +215,12 @@ it.effect("a workspace's mirror tells each repository apart, one that lands late
       assert.equal(landed.repository, "acme/web");
       assert.equal((yield* next).type, MIRROR_FRAME.MANIFEST);
 
+      clonedRepository(join(home, "origin-dot"), join(root, "acme", ".github"));
+      const dotted = yield* next;
+      assert.ok(dotted.type === MIRROR_FRAME.HEADER);
+      assert.equal(dotted.repository, "acme/.github");
+      assert.equal((yield* next).type, MIRROR_FRAME.MANIFEST);
+
       clonedRepository(join(home, "origin-late"), join(home, "late"));
       cpSync(join(home, "late", ".git"), join(root, "acme", "empty", ".git"), { recursive: true });
       const filled = yield* next;

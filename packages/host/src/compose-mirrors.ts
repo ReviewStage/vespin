@@ -356,16 +356,6 @@ export function composeMirrors(
     const worktreeStands = (worktree: string) =>
       Effect.orElseSucceed(fileSystem.exists(path.join(worktree, ".git")), () => false);
 
-    const folderStanding = (agentId: string) =>
-      Effect.gen(function* () {
-        if (yield* worktreeStands(worktreeOf(agentId))) return worktreeOf(agentId);
-        const workspace = workspaceOf(agentId);
-
-        return (yield* Effect.orElseSucceed(fileSystem.exists(workspace), () => false))
-          ? workspace
-          : undefined;
-      });
-
     const foldersIn = (folder: string) =>
       Effect.map(
         Effect.orElseSucceed(fileSystem.readDirectory(folder), () => []),
@@ -379,6 +369,14 @@ export function composeMirrors(
         ),
         (beside) => [worktreeOf(agentId), ...beside.flat()],
       );
+
+    const folderStanding = (agentId: string) =>
+      Effect.gen(function* () {
+        if (yield* worktreeStands(worktreeOf(agentId))) return worktreeOf(agentId);
+        const stand = yield* Effect.forEach(yield* worktreesOf(agentId), worktreeStands);
+
+        return stand.includes(true) ? workspaceOf(agentId) : undefined;
+      });
 
     const told = Effect.sync(() => {
       const standings: Record<string, MirrorStanding> = {};

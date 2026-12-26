@@ -374,3 +374,49 @@ it.effect(
       expect(counted).toEqual([PRODUCT_EVENT.MIRROR_FAIL, PRODUCT_EVENT.MIRROR_READY]);
     }).pipe(Effect.provide(NodeServices.layer)),
 );
+
+it.effect("a workspace whose every clone failed is refused again, not opened empty", () =>
+  Effect.gen(function* () {
+    const fileSystem = yield* FileSystem.FileSystem;
+    const path = yield* Path.Path;
+    const folder = yield* fileSystem.makeTempDirectoryScoped();
+    const agentId = randomUUID();
+    const base = "a".repeat(40);
+
+    const mirrors = yield* composeMirrors({
+      kernel: {
+        hostedServiceBaseUrl: "https://app.test",
+        emit: () => undefined,
+        runMode: { sendsNetwork: true },
+      },
+      account: { credential: fixedBearer("token-fixture") },
+      openSocket: () =>
+        Effect.succeed({
+          socket: {
+            arrivals: Stream.make(
+              { text: frameText({ type: MIRROR_FRAME.HEADER, base, repository: "acme/api" }) },
+              { text: frameText({ type: MIRROR_FRAME.WORKSPACE }) },
+            ),
+            send: () => Effect.void,
+          },
+        }),
+      platform: {
+        folder,
+        prefetchScript: SCRIPT_FAILS,
+        worktreeScript: ({ worktree }) => `mkdir -p '${path.dirname(worktree)}'; exit 1`,
+        listScript: SCRIPT_FAILS,
+        removeScript: SCRIPT_FAILS,
+      },
+      agentListed: () => ({ repository: null, cwd: "/workspace" }),
+      listDrawn: () => true,
+      listings: Effect.succeed(Stream.never),
+      recordProductEvent: () => undefined,
+    });
+
+    const ensured = Effect.exit(mirrors.methods[GATEWAY_METHOD.MIRRORS_ENSURE]({ agentId }));
+
+    expect((yield* ensured)._tag).toBe("Failure");
+    expect(yield* fileSystem.exists(path.join(folder, agentId, "workspace", "acme"))).toBe(true);
+    expect((yield* ensured)._tag).toBe("Failure");
+  }).pipe(Effect.provide(NodeServices.layer)),
+);
