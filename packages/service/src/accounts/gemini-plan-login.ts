@@ -63,7 +63,7 @@ import {
   planBoxDeletedLater,
 } from "./gemini-plan-box.js";
 import { sealGeminiPlan } from "./gemini-plan-credential.js";
-import { keepSignedInUsage } from "./gemini-usage.js";
+import { keepSignedInUsage, type SignedInPlan } from "./gemini-usage.js";
 import { readWithinWait } from "./plan-usage-refresh.js";
 import { providerKeyRejected } from "./provider-key-rejected.js";
 
@@ -478,12 +478,9 @@ const answerIn = (
 
 const CANCELED: GeminiPlanPoll = { outcome: GEMINI_PLAN_LOGIN.CANCELED, connectedNow: false };
 
-const firstUsageKept = (userId: string, subscriptionId: string, sandboxName: string) =>
+const firstUsageKept = (userId: string, plan: SignedInPlan, sandboxName: string) =>
   readWithinWait(
-    Effect.ensuring(
-      keepSignedInUsage(userId, subscriptionId, sandboxName),
-      planBoxDeletedLater(sandboxName),
-    ),
+    Effect.ensuring(keepSignedInUsage(userId, plan, sandboxName), planBoxDeletedLater(sandboxName)),
     FIRST_USAGE_WAIT,
   );
 
@@ -491,15 +488,19 @@ const loginSettled = Effect.fnUntraced(function* (
   owner: GeminiPlanLoginOwner,
   seen: GeminiPlanLoginRow,
   outcome: GeminiPlanLoginSettled,
-  kept: Effect.Effect<string | undefined, TaskStoreFailure, DatabaseServices> = Effect.undefined,
+  kept: Effect.Effect<
+    SignedInPlan | undefined,
+    TaskStoreFailure,
+    DatabaseServices
+  > = Effect.undefined,
 ) {
-  const { answer, settledNow, subscriptionId } = yield* withGeminiPlanLoginLocked(
+  const { answer, settledNow, plan } = yield* withGeminiPlanLoginLocked(
     owner,
     Effect.fnUntraced(function* (locked) {
       const standing = (answer: GeminiPlanPoll) => ({
         answer,
         settledNow: false,
-        subscriptionId: undefined,
+        plan: undefined,
       });
 
       if (Option.isNone(locked)) return standing(CANCELED);
@@ -511,17 +512,17 @@ const loginSettled = Effect.fnUntraced(function* (
         return standing(answerIn(row, GEMINI_PLAN_LOGIN.SIGNING_IN));
       }
 
-      const subscriptionId = yield* kept;
+      const plan = yield* kept;
       yield* settleGeminiPlanLogin(owner, outcome);
 
-      return { answer: answerIn(row, outcome), settledNow: true, subscriptionId };
+      return { answer: answerIn(row, outcome), settledNow: true, plan };
     }),
   );
 
   if (!settledNow) return answer;
 
-  if (subscriptionId === undefined) yield* planBoxDeletedLater(seen.sandboxName);
-  else yield* firstUsageKept(owner.userId, subscriptionId, seen.sandboxName);
+  if (plan === undefined) yield* planBoxDeletedLater(seen.sandboxName);
+  else yield* firstUsageKept(owner.userId, plan, seen.sandboxName);
 
   if (outcome === GEMINI_PLAN_LOGIN.CONNECTED) return { ...answer, connectedNow: true };
   yield* planLoginRejected(owner.userId, outcome);
@@ -587,7 +588,10 @@ export const pollGeminiPlanLogin = /* @__PURE__ */ Effect.fnUntraced(function* (
       owner,
       row,
       GEMINI_PLAN_LOGIN.CONNECTED,
-      signInKept(owner, row, ring, files.value, now, accountEmail),
+      Effect.map(
+        signInKept(owner, row, ring, files.value, now, accountEmail),
+        (subscriptionId) => ({ subscriptionId, savedAt: now }),
+      ),
     );
   }
 

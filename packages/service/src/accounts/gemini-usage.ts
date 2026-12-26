@@ -94,13 +94,18 @@ const signedInEnv = ({ token, authState }: GeminiPlanFiles) => ({
     : { [RUNNER_ENV.AGY_AUTH_STATE]: Redacted.value(authState) }),
 });
 
+export interface SignedInPlan {
+  readonly subscriptionId: string;
+  readonly savedAt: Date;
+}
+
 export const keepSignedInUsage = /* @__PURE__ */ Effect.fnUntraced(
-  function* (userId: string, subscriptionId: string, sandboxName: string) {
+  function* (userId: string, plan: SignedInPlan, sandboxName: string) {
     const asked = yield* DateTime.nowAsDate;
     const windows = yield* usagePrinted(sandboxName, USAGE_SCRIPT, READ_WITHIN.SIGNED_IN);
 
     if (windows.length === 0) return;
-    yield* setPlanUsageWindows(userId, subscriptionId, windows, asked, null, asked);
+    yield* setPlanUsageWindows(userId, plan.subscriptionId, windows, asked, null, plan.savedAt);
   },
   Effect.catch((failure) =>
     Effect.logWarning(`A Google AI plan's first usage read failed: ${failure._tag}`),
@@ -130,7 +135,7 @@ export const rereadGeminiUsage = /* @__PURE__ */ Effect.fnUntraced(
     const windows = yield* usageInFreshBox(files.value, fromBase);
 
     if (windows.length === 0) return;
-    yield* setPlanUsageWindows(userId, row.id, windows, asked, null, asked);
+    yield* setPlanUsageWindows(userId, row.id, windows, asked, null, row.createdAt);
 
     const gemini = windows.filter(isGeminiWindow);
 
@@ -144,7 +149,8 @@ export const rereadGeminiUsage = /* @__PURE__ */ Effect.fnUntraced(
       kind: PROVIDER_KEY_KIND.GEMINI_PLAN,
       status: PROVIDER_KEY_STATUS.VERIFIED,
       limitResetsAt: undefined,
-      savedBy: asked,
+      savedBy: row.createdAt,
+      statusBy: asked,
       now: yield* DateTime.nowAsDate,
       subscriptionId: row.id,
     });

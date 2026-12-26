@@ -5,6 +5,7 @@ import { RUNNER_ENV } from "@repo/agent-runner/protocol";
 import { Database, type DatabaseServices } from "@repo/database/core/query";
 import { openProviderKey } from "@repo/database/models/provider-key-seal";
 import { listProviderKeyRows } from "@repo/database/models/provider-key-store";
+import { sandboxReleaseTombstoneTable } from "@repo/database/schemas";
 import { accountProviderKey } from "@repo/database/schemas/account-provider-key";
 import { member, organization } from "@repo/database/schemas/auth";
 import { getTestDB, openAccount, openWorkspace } from "@repo/database/testing";
@@ -122,12 +123,18 @@ const agySandbox = (
     tokenFile: string;
     authStateFile: string;
     usage: string | undefined;
+    deletes: boolean;
   },
   starts: boolean,
 ) => {
   const sandbox = memorySandbox({
-    refuse: (call) =>
-      call === MEMORY_CALL.START && !starts ? { message: "the box ran nothing" } : undefined,
+    refuse: (call) => {
+      if (call === MEMORY_CALL.START && !starts) return { message: "the box ran nothing" };
+
+      return call === MEMORY_CALL.DESTROY && !agy.deletes
+        ? { message: "the box was not deleted" }
+        : undefined;
+    },
     run: (command) => {
       const script = command.ask.args.at(-1) ?? "";
       const coded = loginCommand(sandbox.state.commands)?.input.includes(`${CODE}\n`) === true;
@@ -206,6 +213,7 @@ const openAccounts = (
       tokenFile: TOKEN_FILE,
       authStateFile: AUTH_STATE_FILE,
       usage: undefined,
+      deletes: true,
     };
 
     const sandbox = agySandbox(agy, starts);
@@ -805,8 +813,28 @@ it.layer(getTestDB())("a Google AI plan's login through agy", (it) => {
     }),
   );
 
+  it.effect("a first usage read that ends after its plan was replaced is dropped", () =>
+    Effect.gen(function* () {
+      const { owner, workspace, agy, ask, deferred } = yield* openAccounts();
+      const first = String((yield* ask(owner, PATH.START)).body.loginId);
+      yield* waitedOut(ask(owner, PATH.CODE, { loginId: first, code: CODE }, "POST", true));
+
+      agy.deletes = false;
+      yield* TestClock.adjust("1 second");
+      const second = String((yield* ask(owner, PATH.START)).body.loginId);
+      yield* ask(owner, PATH.CODE, { loginId: second, code: CODE });
+      yield* TestClock.adjust("1 second");
+
+      agy.usage = usagePrinted(0.625);
+      yield* deferred.run;
+
+      const rows = yield* listProviderKeyRows(owner, workspace, PROVIDER_KEY_KIND.GEMINI_PLAN);
+      expect(rows.map((row) => row.usageWindows)).toEqual([null]);
+    }),
+  );
+
   it.effect(
-    "a refresh reads the owner's plan alone in a box of its own, lifts a limit the plan has room past, and always deletes the box",
+    "a refresh reads the owner's plan alone in a box of its own, lifts a limit the plan has room past, and always deletes the box or leaves it to the release sweep",
     () =>
       Effect.gen(function* () {
         const db = yield* Database;
@@ -859,6 +887,16 @@ it.layer(getTestDB())("a Google AI plan's login through agy", (it) => {
         ]);
         expect(sandbox.state.made).toHaveLength(4);
         expect(sandbox.state.sandboxes.size).toBe(0);
+
+        agy.deletes = false;
+        yield* refresh(owner);
+        const [left] = sandbox.state.sandboxes.keys();
+        expect(
+          yield* db
+            .select({ instanceId: sandboxReleaseTombstoneTable.instanceId })
+            .from(sandboxReleaseTombstoneTable)
+            .where(eq(sandboxReleaseTombstoneTable.instanceId, left ?? "")),
+        ).toEqual([{ instanceId: left }]);
 
         const read = sandbox.state.commands.at(-1) ?? assert.fail("agy never ran");
         expect(read.ask.env).toMatchObject({

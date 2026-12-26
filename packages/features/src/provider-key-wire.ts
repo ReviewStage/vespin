@@ -83,7 +83,7 @@ export {
   modelApiProviderSchema,
 } from "@repo/wire/agents";
 
-export const PLAN_USAGE_READ_KINDS = [
+const PLAN_USAGE_READ_KINDS = [
   PROVIDER_KEY_KIND.CLAUDE_SETUP_TOKEN,
   PROVIDER_KEY_KIND.CHATGPT_OAUTH,
   PROVIDER_KEY_KIND.GEMINI_PLAN,
