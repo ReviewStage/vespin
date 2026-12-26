@@ -1,3 +1,4 @@
+import type { AgentRepository } from "@repo/features/agent-wire";
 import { sameRepository } from "@repo/wire";
 import { and, asc, eq, sql } from "drizzle-orm";
 import { Effect, Option, Schema } from "effect";
@@ -13,10 +14,7 @@ import {
 } from "./agent-store.js";
 import { agentReachableBy } from "./workspace-store.js";
 
-export interface AgentRepositoryEntry {
-  readonly repository: string;
-  readonly baseBranch: string | null;
-  readonly headBranch: string | null;
+export interface AgentRepositoryEntry extends AgentRepository {
   readonly pullRequest: StoredPullRequest | null;
 }
 
@@ -49,6 +47,10 @@ export function readAgentRepositories(
 ): AgentStoreEffect<readonly AgentRepositoryEntry[]> {
   return findAgentRepositories({ userId, agentId });
 }
+
+export const REPOSITORIES_OF_AGENT = sql<
+  readonly AgentRepository[]
+>`array(select jsonb_build_object('repository', ${agentRepository.repository}, 'baseBranch', ${agentRepository.baseBranch}, 'headBranch', ${agentRepository.headBranch}) from ${agentRepository} where ${agentRepository.agentId} = ${agentTable.id} order by ${agentRepository.position})`;
 
 export function besideOwn(
   own: string | null,

@@ -30,6 +30,7 @@ import {
   type AgentFailure,
   type AgentOrigin,
   type AgentPage,
+  type AgentRepository,
   type AgentStatus,
   type AgentSummary,
   type AgentTurn,
@@ -554,9 +555,9 @@ export function agentPage(
   standing: AgentTurnStanding,
   now: number,
   names: ReadonlyMap<string, string>,
-  continuedBy: readonly AgentStartedFromIt[] = [],
-  macs: ReadonlyMap<string, Device> = NO_MACS,
-  repositories: readonly string[] = agent.repository === null ? [] : [agent.repository],
+  continuedBy: readonly AgentStartedFromIt[],
+  macs: ReadonlyMap<string, Device>,
+  repositories: readonly AgentRepository[],
 ): AgentPage {
   const instructions = resolvedManagerInstructions(agent, names.get(agent.userId));
 
@@ -570,7 +571,12 @@ export function agentPage(
       : { origin: originOf(agent.automationOrigin, names) }),
     workspaceId: agent.organizationId,
     repository: agent.repository,
-    repositories,
+    repositories: repositories.map((each) => each.repository),
+    repositoryBranches: repositories.map(({ repository, baseBranch, headBranch }) => ({
+      repository,
+      baseBranch,
+      headBranch,
+    })),
     ...(agent.branch === null ? undefined : { branch: agent.branch }),
     ...(instructions !== null && instructions !== "" ? { instructions } : undefined),
   };

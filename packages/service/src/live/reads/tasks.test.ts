@@ -6,6 +6,8 @@ import { Database } from "@repo/database/core/query";
 import { memberDb } from "@repo/database/core/scoped-db";
 import { beginAgentBoot, failAgentBoot } from "@repo/database/models/agent-boot-store";
 import { stampManagerNotice } from "@repo/database/models/agent-chat-reads";
+import { recordAgentPullRequests } from "@repo/database/models/agent-pull-requests";
+import { recordAgentRepositoryHead } from "@repo/database/models/agent-repositories";
 import {
   archiveAgent,
   createAgent,
@@ -353,6 +355,7 @@ const worksForOf = (userId: string, workspaceId: string, personId: string) =>
 const summaryOf = ({
   workspaceId: _workspaceId,
   repository: _repository,
+  repositories: _repositories,
   settledAt: _settledAt,
   milestones: _milestones,
   worksFor: _worksFor,
@@ -898,6 +901,20 @@ it.layer(getTestDB())("the plan list's live statements", (it) => {
         assert.deepEqual(yield* taskRowsOf(teammate, plan.id), whole);
         assert.deepEqual(yield* taskRowsOf(teammate, second.id), whole);
         assert.deepEqual(yield* taskRowsOf(outsider, plan.id), { plans: [], agents: [] });
+
+        const web = { repository: "acme/web", headBranch: "invite-page" };
+        yield* recordAgentRepositoryHead(owner, first.id, web.repository, web.headBranch);
+        yield* recordAgentPullRequests(yield* memberDb(owner), first.id, [
+          { ...web, pullRequest: PUBLISHED, failedChecks: [] },
+        ]);
+
+        const listed = (yield* liveRowsOf(teammate)).agents.find(({ id }) => id === first.id);
+        assert.equal(listed?.repository, "acme/relay");
+        assert.deepEqual(listed?.repositories, [
+          { repository: "acme/relay", baseBranch: null, headBranch: null },
+          { ...web, baseBranch: null },
+        ]);
+        assert.deepEqual(listed?.pullRequests, [{ ...PUBLISHED, repository: web.repository }]);
         assert.deepEqual(yield* taskRowsOf(outsider, first.id), { plans: [], agents: [] });
       }),
   );

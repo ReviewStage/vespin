@@ -7,7 +7,7 @@ import {
   markAgentSeen,
   markAgentUnread,
 } from "@repo/database/models/agent-chat-reads";
-import { readAgentRepositories } from "@repo/database/models/agent-repositories";
+import { besideOwn, readAgentRepositories } from "@repo/database/models/agent-repositories";
 import {
   type Agent,
   type AgentCommitted,
@@ -52,12 +52,14 @@ import {
   type AgentSummary,
   type AgentThreadDoneAnswer,
   type AgentThreadRemindAnswer,
+  PULL_REQUEST_STATE,
 } from "@repo/features/agent-wire";
 import { AGENT_START_STATUS, type HostedContract } from "@repo/features/contract";
 import { READ_MARK, unreadThroughOf } from "@repo/features/read-mark";
 import { PROPOSAL_SETUP_KEY } from "@repo/features/setup-proposal-wire";
 import { isChiefOfStaff } from "@repo/features/workspace-managers-model";
 import { WORKSPACE_ROLE } from "@repo/features/workspace-wire";
+import { failureKind } from "@repo/runtime/effect";
 import type { SandboxRegistry } from "@repo/sandbox";
 import { and, eq, or } from "drizzle-orm";
 import { Clock, Effect, type Layer, Option, Result } from "effect";
@@ -66,6 +68,7 @@ import { apiKeyLookupOf } from "../accounts/own-api-key.js";
 import { workspaceAs } from "../accounts/workspace-access.js";
 import { HostedEnvironment } from "../environment.js";
 import { recordServerEventIn, SERVER_AGENT_TOOL, SERVER_EVENT } from "../events/server-events.js";
+import { FAN_OUT } from "../fan-out.js";
 import { namedReviewOptions } from "../github/github-people.js";
 import { pullRequestReviewOptions } from "../github/pull-requests.js";
 import { afterResponse } from "../http/after-response.js";
@@ -110,7 +113,7 @@ import { retryBoot } from "./coder-host/boot.js";
 import { ownsOf } from "./coder-host/manager-match.js";
 import { startManager } from "./coder-host/manager-start.js";
 import { harnessTakesMode } from "./coder-host/permission-mode.js";
-import { agentPullRequestReach } from "./coder-host/published.js";
+import { agentPullRequestReach, repositoryPullRequestReach } from "./coder-host/published.js";
 import { productionSummaryModel, type SummaryModelOf } from "./coder-host/replay-summary.js";
 import { sandboxLetGo } from "./coder-host/runner-sessions.js";
 import { routedSessions } from "./coder-host/runtime-sessions.js";
@@ -404,6 +407,37 @@ export const agentChangesOf = (
     return { pullRequest: changes };
   });
 
+const otherChangesOf = (userId: string, agent: Agent) =>
+  Effect.gen(function* () {
+    const repositories = yield* hostedStoreOrUnavailable(readAgentRepositories(userId, agent.id));
+
+    const read = yield* Effect.forEach(
+      besideOwn(agent.repository, repositories),
+      ({ repository, pullRequest }) => {
+        if (pullRequest?.state !== PULL_REQUEST_STATE.OPEN) return Effect.succeed([]);
+
+        return Effect.gen(function* () {
+          const { bearer } = yield* repositoryPullRequestReach(userId, agent, repository);
+          const subject = { organizationId: agent.organizationId, repository, author: null };
+
+          return [yield* pullRequestChangesRead(bearer, subject, pullRequest)];
+        }).pipe(
+          Effect.catch((cause) =>
+            Effect.as(
+              Effect.logWarning(
+                `another repository's changes could not be read: ${failureKind(cause)}`,
+              ),
+              [],
+            ),
+          ),
+        );
+      },
+      { concurrency: FAN_OUT.GITHUB },
+    );
+
+    return read.flat();
+  });
+
 const signedInAgents = (seams: AgentsProcedureSeams) =>
   hosted.agents.use(accountMiddleware(seams.resolveUserId));
 
@@ -632,7 +666,7 @@ const readProcedure = (deps: AgentsProcedureDeps) =>
         names,
         continuedBy(agent.id),
         macs,
-        repositories.map((each) => each.repository),
+        repositories,
       ),
     };
   });
@@ -862,7 +896,15 @@ const changesProcedure = (deps: AgentsProcedureDeps) =>
     const number = yield* pullRequestNumberOf(input.number === undefined ? [] : [input.number]);
     const pullRequest = yield* askedPullRequest(userId, agent, number);
 
-    return yield* agentChangesOf(userId, agent, pullRequest);
+    const [changes, otherPullRequests] = yield* Effect.all(
+      [
+        agentChangesOf(userId, agent, pullRequest),
+        number === undefined ? otherChangesOf(userId, agent) : Effect.succeed([]),
+      ],
+      { concurrency: "unbounded" },
+    );
+
+    return { ...changes, otherPullRequests };
   });
 
 const reviewOptionsProcedure = (deps: AgentsProcedureDeps) =>

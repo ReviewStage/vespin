@@ -736,6 +736,7 @@ export const refusal = (status: number, error: string): Answer => ({ status, bod
 export const openTask = (
   options: {
     readonly repository?: string | null;
+    readonly repositories?: InstallationFixture["repositories"];
     readonly agentSessions?: ReturnType<typeof fakeAgentSessions>;
     readonly github?: RepositoryScript;
     readonly otherToken?: string | null;
@@ -760,7 +761,7 @@ export const openTask = (
     yield* connectAgentApiKeys(other);
 
     yield* saveDescriptionText(yield* memberDb(owner), task.id, SAVED);
-    const installation = freshInstallation();
+    const installation = freshInstallation(options.repositories);
     assert.equal(
       yield* connectWorkspaceGitHub(task.workspaceId, installation),
       LINK_OUTCOME.LINKED,
@@ -872,6 +873,7 @@ const publishedPullRequestDrafted =
 
 const publishedPullRequest = publishedPullRequestDrafted(() => false);
 
+export const AGENT_CHANGES = "/api/agents/changes";
 export const AGENT_PULL_REQUEST = "/api/agents/pull-request";
 export const AGENT_PULL_REQUEST_ACTION = "/api/agents/pull-request-action";
 export const AGENT_PULL_REQUEST_VIEWED = "/api/agents/pull-request-viewed";
