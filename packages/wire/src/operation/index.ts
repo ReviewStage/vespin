@@ -24,6 +24,7 @@ export {
   OPERATION_STRUCTURE,
   type Operation,
   query,
+  servedSince,
   stream,
 } from "./operation.js";
 

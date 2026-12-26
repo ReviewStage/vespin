@@ -83,6 +83,13 @@ export function isAnsweredOnce(operation: Operation): operation is AnsweredOnce 
   return operation.kind !== OPERATION_KIND.STREAM;
 }
 
+export function servedSince(
+  operation: Pick<Operation, "since">,
+  clientVersion: number | undefined,
+): boolean {
+  return clientVersion !== undefined && clientVersion >= operation.since;
+}
+
 export function query<const Declaration extends QueryDeclaration>(declaration: Declaration) {
   return { ...declaration, kind: OPERATION_KIND.QUERY };
 }
