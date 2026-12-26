@@ -1,0 +1,28 @@
+@layer components {
+  .ui-shimmer {
+    display: inline-block;
+    background-image:
+      linear-gradient(
+        90deg,
+        transparent calc(50% - var(--shimmer-spread)),
+        var(--ui-color-ground),
+        transparent calc(50% + var(--shimmer-spread))
+      ),
+      linear-gradient(var(--ui-color-text-muted), var(--ui-color-text-muted));
+    background-position: 100% center;
+    background-repeat: no-repeat, repeat;
+    background-size:
+      250% 100%,
+      auto;
+    background-clip: text;
+    color: transparent;
+    animation: ui-shimmer-sweep 2s steps(20) infinite;
+    animation-play-state: var(--ui-loop-motion);
+  }
+
+  @keyframes ui-shimmer-sweep {
+    to {
+      background-position: 0% center;
+    }
+  }
+}

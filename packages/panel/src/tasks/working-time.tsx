@@ -20,6 +20,7 @@ import {
   useSecond,
 } from "@repo/ui";
 import type { ReactNode } from "react";
+import { Shimmer } from "../ai-elements/shimmer.js";
 import { Time } from "../time.js";
 import { TurnCard } from "./turn-card.js";
 
@@ -94,10 +95,10 @@ export function WorkingLine({
   return (
     <NoteLine look={NOTE_LINE_LOOK.INSET} selectable data-working="">
       {after === undefined ? (
-        words
+        <Shimmer>{words}</Shimmer>
       ) : (
         <span>
-          {words.trimEnd()} {after}
+          <Shimmer>{words.trimEnd()}</Shimmer> {after}
         </span>
       )}
       {startedAt === undefined ? null : <WorkingTime startedAt={startedAt} />}
