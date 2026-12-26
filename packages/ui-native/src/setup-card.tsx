@@ -10,7 +10,7 @@ import type { ReactNode } from "react";
 import { useScaledSize } from "./accessibility.js";
 import { GlyphPress } from "./ask-card.js";
 import { AskNote } from "./ask-note.js";
-import { BUTTON_LOOK, BUTTON_SIZE, Button } from "./button.js";
+import { BUTTON_LOOK, BUTTON_SIZE, Button, type ButtonLook } from "./button.js";
 import { Card } from "./card.js";
 import { GLYPH, type Glyph, glyphImage } from "./glyph.js";
 import type { IntegrationMarkAsset } from "./integration-marks.js";
@@ -33,6 +33,7 @@ export type SetupCardMark =
 
 export interface SetupCardAct {
   readonly label: string;
+  readonly primary?: boolean | undefined;
   readonly quiet?: boolean | undefined;
   readonly disabled?: boolean | undefined;
   readonly onPress: () => void;
@@ -58,11 +59,20 @@ function SetupLead({ mark }: { readonly mark: SetupCardMark }) {
   );
 }
 
+function actLook(act: SetupCardAct): ButtonLook {
+  if (act.primary === true) return BUTTON_LOOK.PROMINENT;
+
+  return act.quiet === true ? BUTTON_LOOK.PLAIN : BUTTON_LOOK.BORDERED;
+}
+
 function SetupActButton({ act }: { readonly act: SetupCardAct }) {
+  const colors = useColors();
+
   return (
     <Button
       label={act.label}
-      look={act.quiet === true ? BUTTON_LOOK.PLAIN : BUTTON_LOOK.BORDERED}
+      look={actLook(act)}
+      accent={{ fill: colors.TEXT, ink: colors.GROUND }}
       size={BUTTON_SIZE.SMALL}
       disabled={act.disabled}
       onPress={act.onPress}

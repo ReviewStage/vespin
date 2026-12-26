@@ -17,6 +17,7 @@ import {
   SETUP_STANDING,
   type SetupAsked,
   type SetupCardView,
+  setupActPrimary,
   setupAskCard,
   setupItemAsked,
   setupManagerFace,
@@ -184,6 +185,7 @@ function DrawnSetupCard({
       ? undefined
       : {
           label: view.actLabel,
+          primary: setupActPrimary(view),
           quiet: view.quiet,
           disabled: pending === true,
           onPress: onAct,
