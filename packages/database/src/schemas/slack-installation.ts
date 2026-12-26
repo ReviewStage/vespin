@@ -25,7 +25,6 @@ export const slackInstallation = pgTable(
       .references(() => organization.id, { onDelete: "cascade" }),
     teamId: text("team_id").notNull(),
     teamName: text("team_name").notNull(),
-    defaultRepository: text("default_repository"),
     linkedByUserId: text("linked_by_user_id").references(() => user.id, {
       onDelete: "set null",
     }),
@@ -101,19 +100,6 @@ export const slackAgentThread = pgTable(
       .on(t.agentId, t.chatRoot)
       .where(sql`${t.chatRoot} is not null`),
   ],
-);
-
-export const slackChannelRepository = pgTable(
-  "slack_channel_repository",
-  {
-    organizationId: text("organization_id")
-      .notNull()
-      .references(() => slackInstallation.organizationId, { onDelete: "cascade" }),
-    channelId: text("channel_id").notNull(),
-    repository: text("repository").notNull(),
-    updatedAt: timestamptz("updated_at").notNull(),
-  },
-  (t) => [primaryKey({ columns: [t.organizationId, t.channelId] })],
 );
 
 export const slackChatMessage = pgTable(
