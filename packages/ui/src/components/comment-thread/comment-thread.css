@@ -1,0 +1,325 @@
+@layer components {
+  .ui-ct,
+  .ui-ct__fold {
+    --ui-type-body-size: var(--ui-thread-text-size);
+    --ui-type-body-leading: var(--ui-thread-text-leading);
+    --ui-type-label-size: var(--ui-thread-text-size);
+    --ui-type-label-leading: var(--ui-thread-text-leading);
+    --ui-type-caption-size: var(--ui-thread-meta-size);
+    --ui-type-caption-leading: var(--ui-thread-meta-leading);
+    --ui-color-text: var(--ui-thread-ink);
+    --ui-color-text-muted: var(--ui-thread-muted);
+    box-sizing: border-box;
+    width: 100%;
+    border-radius: var(--ui-thread-radius);
+    background: var(--ui-thread-card);
+    box-shadow: var(--ui-thread-shadow);
+    color: var(--ui-thread-ink);
+    font-family: var(--ui-font-sans);
+    font-size: var(--ui-thread-text-size);
+    line-height: var(--ui-thread-text-leading);
+  }
+
+  .ui-ct {
+    display: flex;
+    flex-direction: column;
+    container: comment-thread / inline-size;
+  }
+
+  .ui-ct__head {
+    display: flex;
+    min-height: var(--ui-thread-head);
+    box-sizing: border-box;
+    flex: none;
+    align-items: center;
+    gap: var(--ui-thread-gap);
+    padding: var(--ui-space-10) var(--ui-space-10) var(--ui-space-10) var(--ui-thread-inset);
+    border-bottom: var(--ui-thread-hairline) solid var(--ui-thread-line);
+  }
+
+  .ui-ct__title {
+    display: -webkit-box;
+    min-width: 0;
+    margin: 0;
+    overflow: hidden;
+    color: var(--ui-thread-strong);
+    font-size: var(--ui-thread-text-size);
+    font-weight: var(--ui-weight-medium);
+    line-height: var(--ui-thread-text-leading);
+    overflow-wrap: anywhere;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
+  }
+
+  .ui-ct__count {
+    flex: none;
+    color: var(--ui-thread-muted);
+    font-size: var(--ui-thread-meta-size);
+    font-variant-numeric: tabular-nums;
+    line-height: var(--ui-thread-meta-leading);
+    white-space: nowrap;
+  }
+
+  .ui-ct__actions {
+    display: flex;
+    flex: none;
+    margin-left: auto;
+    --ui-control-radius: var(--ui-thread-control-radius);
+    --ui-color-fill-hover: var(--ui-thread-wash);
+  }
+
+  .ui-ct__scroll {
+    display: grid;
+    min-height: 0;
+    max-height: var(--ui-thread-most);
+    align-content: start;
+    gap: var(--ui-space-16);
+    grid-template-columns: minmax(0, 1fr);
+    overflow-y: auto;
+    padding: var(--ui-space-16) var(--ui-thread-inset) var(--ui-space-12);
+    mask-image: linear-gradient(
+      transparent,
+      black var(--ui-thread-fade-top),
+      black calc(100% - var(--ui-thread-fade-bottom)),
+      transparent
+    );
+    scroll-behavior: var(--ui-scroll-glide);
+    scrollbar-width: none;
+  }
+
+  .ui-ct[data-whole="true"] .ui-ct__scroll {
+    max-height: none;
+    mask-image: none;
+  }
+
+  .ui-ct__msg {
+    min-width: 0;
+  }
+
+  .ui-ct:not([data-whole="true"]) .ui-ct__msg > * {
+    animation: ui-ct-in var(--ui-thread-in) var(--ui-thread-ease) backwards;
+  }
+
+  .ui-ct:not([data-whole="true"]) .ui-ct__msg > :nth-child(2) {
+    animation-delay: var(--ui-thread-in-step);
+  }
+
+  .ui-ct__meta {
+    display: flex;
+    min-width: 0;
+    align-items: center;
+    gap: var(--ui-thread-gap);
+  }
+
+  .ui-ct__avatar {
+    display: flex;
+    width: var(--ui-thread-avatar);
+    height: var(--ui-thread-avatar);
+    flex: none;
+    align-items: center;
+    justify-content: center;
+  }
+
+  .ui-ct__name {
+    min-width: 0;
+    color: var(--ui-thread-strong);
+    font-size: var(--ui-thread-text-size);
+    font-weight: var(--ui-weight-medium);
+    line-height: var(--ui-thread-text-leading);
+  }
+
+  .ui-ct__note {
+    display: inline-flex;
+    flex: none;
+    align-items: center;
+    gap: var(--ui-space-6);
+    color: var(--ui-thread-muted);
+    font-size: var(--ui-thread-meta-size);
+    line-height: var(--ui-thread-meta-leading);
+    white-space: nowrap;
+  }
+
+  .ui-ct__end {
+    display: grid;
+    flex: none;
+    align-items: center;
+    margin-left: auto;
+  }
+
+  .ui-ct__end > * {
+    grid-area: 1 / 1;
+  }
+
+  .ui-ct__time {
+    color: var(--ui-thread-muted);
+    font-size: var(--ui-thread-meta-size);
+    font-variant-numeric: tabular-nums;
+    justify-self: end;
+    line-height: var(--ui-thread-meta-leading);
+    white-space: nowrap;
+  }
+
+  .ui-ct__trailing {
+    display: flex;
+    height: var(--ui-thread-text-leading);
+    align-items: center;
+    justify-content: flex-end;
+    opacity: 0;
+    background: var(--ui-thread-card);
+  }
+
+  .ui-ct__trailing:is(:focus-within, [data-open="true"]) {
+    opacity: 1;
+  }
+
+  @media (hover: hover) {
+    .ui-ct__msg:hover .ui-ct__trailing {
+      opacity: 1;
+    }
+  }
+
+  @media (hover: none) {
+    .ui-ct__end {
+      display: flex;
+      gap: var(--ui-thread-gap);
+    }
+
+    .ui-ct__trailing {
+      opacity: 1;
+    }
+  }
+
+  .ui-ct__text {
+    margin: var(--ui-space-4) 0 0 var(--ui-thread-indent);
+    color: var(--ui-thread-ink);
+    font-size: var(--ui-thread-text-size);
+    line-height: var(--ui-thread-text-leading);
+    overflow-wrap: anywhere;
+    text-align: start;
+    --ui-color-text-body: var(--ui-thread-ink);
+  }
+
+  .ui-ct__status {
+    display: inline-flex;
+    min-width: 0;
+    align-items: center;
+    gap: var(--ui-thread-gap);
+    font-size: var(--ui-thread-text-size);
+    font-weight: var(--ui-weight-medium);
+  }
+
+  .ui-ct__check {
+    display: flex;
+    width: var(--ui-icon-16);
+    height: var(--ui-icon-16);
+    flex: none;
+    margin-inline: calc((var(--ui-thread-avatar) - var(--ui-icon-16)) / 2);
+    border-radius: var(--ui-radius-full);
+    background: var(--ui-thread-muted);
+    color: var(--ui-thread-card);
+    align-items: center;
+    justify-content: center;
+  }
+
+  .ui-ct__check[data-tone="ok"] {
+    background: var(--ui-thread-ok);
+  }
+
+  .ui-ct__check svg {
+    width: var(--ui-icon-12);
+    height: var(--ui-icon-12);
+  }
+
+  .ui-ct__status-text {
+    display: flex;
+    min-width: 0;
+    gap: 0.3em;
+    white-space: nowrap;
+  }
+
+  .ui-ct__chevron {
+    display: grid;
+    flex: none;
+    color: var(--ui-thread-muted);
+  }
+
+  .ui-ct__chevron svg {
+    width: var(--ui-icon-16);
+    height: var(--ui-icon-16);
+  }
+
+  .ui-ct__replies {
+    display: flex;
+    height: var(--ui-thread-control);
+    align-items: center;
+    gap: var(--ui-space-6);
+    margin: var(--ui-space-4) 0 0 var(--ui-thread-indent);
+    font-size: var(--ui-thread-text-size);
+    font-weight: var(--ui-weight-medium);
+    white-space: nowrap;
+  }
+
+  .ui-ct__replies {
+    display: flex;
+    height: var(--ui-thread-control);
+    align-items: center;
+    gap: var(--ui-space-6);
+    margin: var(--ui-space-4) 0 0 var(--ui-thread-indent);
+    font-size: var(--ui-thread-text-size);
+    font-weight: var(--ui-weight-medium);
+    white-space: nowrap;
+  }
+
+  .ui-ct__fold {
+    position: relative;
+    padding: var(--ui-thread-inset-narrow);
+    cursor: var(--ui-cursor-press);
+  }
+
+  .ui-ct__fold[data-lit="true"] {
+    background:
+      linear-gradient(var(--ui-thread-wash), var(--ui-thread-wash)), var(--ui-thread-card);
+  }
+
+  @media (hover: hover) {
+    .ui-ct__fold:hover {
+      background:
+        linear-gradient(var(--ui-thread-wash), var(--ui-thread-wash)), var(--ui-thread-card);
+    }
+  }
+
+  .ui-ct__composer {
+    flex: none;
+    padding: var(--ui-space-4) var(--ui-space-10) var(--ui-space-10) var(--ui-thread-inset);
+    caret-color: var(--ui-color-accent);
+    --ui-control-height: var(--ui-thread-control);
+    --ui-control-radius: var(--ui-thread-control-radius);
+  }
+
+  .ui-ct__head + .ui-ct__composer {
+    padding-top: var(--ui-space-10);
+  }
+
+  .ui-ct__composer .ui-button[data-submit]:not(:disabled, [aria-disabled="true"]) {
+    --ui-button-fill: var(--ui-color-accent);
+    --ui-button-ink: var(--ui-color-on-accent);
+  }
+
+  @container comment-thread (width <= 340px) {
+    .ui-ct__head,
+    .ui-ct__composer {
+      padding-left: var(--ui-thread-inset-narrow);
+    }
+
+    .ui-ct__scroll {
+      padding-inline: var(--ui-thread-inset-narrow);
+    }
+  }
+}
+
+@keyframes ui-ct-in {
+  from {
+    opacity: 0;
+    transform: translateY(var(--ui-space-4));
+  }
+}

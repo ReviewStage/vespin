@@ -292,7 +292,6 @@ const TASK_SURFACES = {
     "picture-glyph",
     "comment-margin",
     "comment-card",
-    "comment-indent",
   ],
   shadow: ["floating-edge"],
 } as const;

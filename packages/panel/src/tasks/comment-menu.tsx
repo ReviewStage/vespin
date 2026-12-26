@@ -1,16 +1,22 @@
 import { BUTTON_SIZE, MoreButton, moreLabel, useMenu } from "@repo/ui";
-import type { ReactNode } from "react";
+import { type ReactNode, useEffect } from "react";
 import { ActionMenu, type MenuAction } from "../desktop/action-menu.js";
 
 const THING = "Comment";
 
 export function CommentMenu({
   groups,
+  onOpenChange,
 }: {
   groups: readonly MenuAction[][];
+  onOpenChange?: ((open: boolean) => void) | undefined;
 }): React.JSX.Element | null {
   const menu = useMenu(true);
   const trigger = menu.trigger();
+  const open = menu.open !== undefined;
+  useEffect(() => {
+    onOpenChange?.(open);
+  }, [open, onOpenChange]);
 
   if (groups.length === 0) return null;
 

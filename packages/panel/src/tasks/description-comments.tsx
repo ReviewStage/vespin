@@ -43,23 +43,19 @@ import {
   BUTTON_SIZE,
   BUTTON_VARIANT,
   Button,
-  CARD_CORNER,
-  CARD_HOVER,
   CARD_LOOK,
   CARD_PADDING,
   CARD_PRESS_CORNER,
   CARD_PRESS_REACH,
   CARD_SHADOW,
   Card,
-  type CardHover,
-  type CardLook,
   CardPress,
-  type CardShadow,
   CHOICE_BAR_LOOK,
   CHOICE_BAR_SIZE,
   ChoiceBar,
   COMMENT_PIN_LOOK,
   COMMENT_PIN_STANDS,
+  COMPOSER_LOOK,
   CONFIRM_LOSS,
   Comment,
   type CommentAuthor,
@@ -67,6 +63,11 @@ import {
   type CommentPinStands,
   CommentQuote,
   CommentsIcon,
+  CommentThread,
+  CommentThreadFold,
+  CommentThreadMessage,
+  CommentThreadReplies,
+  CommentThreadStatus,
   ConfirmDialog,
   CornerCount,
   cssCustomProperties,
@@ -203,7 +204,7 @@ import {
   threadsByElement,
   useCommentFocus,
 } from "./comment-focus.js";
-import { CommentMenu, CommentTools } from "./comment-menu.js";
+import { CommentMenu } from "./comment-menu.js";
 import { CommentsTo, ReviewTo } from "./comment-recipients.js";
 import { REPLY_LOOK, REPLY_VARIANT, type ReplyVariant } from "./comment-variant.js";
 import {
@@ -505,36 +506,39 @@ function useWriter(
 function WrittenComment({
   writer,
   agents,
-  said,
   at,
   now,
+  edited,
   unread = false,
   trailing,
+  trailingOpen,
   children,
 }: {
   writer: DescriptionCommentWriter;
   agents: EditAgents | undefined;
-  said?: string;
   at: number;
   now: number;
+  edited?: ReactNode;
   unread?: boolean;
   trailing?: ReactNode;
+  trailingOpen?: boolean;
   children?: ReactNode;
 }): React.JSX.Element {
   const { author, nameRef } = useWriter(writer, agents);
 
   return (
-    <Comment
+    <CommentThreadMessage
       author={author}
       nameRef={nameRef}
-      said={said}
       at={at}
       now={now}
+      edited={edited}
       unread={unread ? COMMENT_WORDS.UNREAD : undefined}
       trailing={trailing}
+      trailingOpen={trailingOpen}
     >
       {children}
-    </Comment>
+    </CommentThreadMessage>
   );
 }
 
@@ -569,20 +573,16 @@ function EventLine({
   agents: EditAgents | undefined;
   now: number;
 }): React.JSX.Element {
+  const { author, nameRef } = useWriter(entry.writer, agents);
+  const resolved = entry.kind === DESCRIPTION_COMMENT_ENTRY.RESOLVED;
+
   return (
-    <div className="comment-event py-tight-gap" data-kind={entry.kind}>
-      <WrittenComment
-        writer={entry.writer}
-        agents={agents}
-        said={
-          entry.kind === DESCRIPTION_COMMENT_ENTRY.RESOLVED
-            ? COMMENT_WORDS.RESOLVED_IT
-            : COMMENT_WORDS.REOPENED_IT
-        }
-        at={entry.at}
-        now={now}
-      />
-    </div>
+    <CommentThreadStatus icon={resolved ? undefined : <RotateCcwIcon />} at={entry.at} now={now}>
+      <Text variant={TEXT_VARIANT.INHERIT} as={TEXT_ELEMENT.SPAN} truncate>
+        {nameRef ?? author.name}
+      </Text>
+      {resolved ? COMMENT_WORDS.RESOLVED_IT : COMMENT_WORDS.REOPENED_IT}
+    </CommentThreadStatus>
   );
 }
 
@@ -654,11 +654,7 @@ function CommentEdited({
     <WriterMark writer={entry.writer} agents={agents} />,
   );
 
-  return (
-    <Text variant={TEXT_VARIANT.CAPTION} tone={TEXT_TONE.MUTED} as={TEXT_ELEMENT.SPAN}>
-      <EditedMark history={history} label={COMMENT_WORDS.EDITED} />
-    </Text>
-  );
+  return <EditedMark history={history} label={COMMENT_WORDS.EDITED} />;
 }
 
 function taskHolderOf(taskId: string | undefined): CommentHolder | undefined {
@@ -681,6 +677,7 @@ function CommentEntry({
   unread?: boolean;
 }): React.JSX.Element {
   const [editing, setEditing] = useState<string | undefined>(undefined);
+  const [menuOpen, setMenuOpen] = useState(false);
 
   const edited = useDraft({
     kind: DRAFT_PLACE.DESCRIPTION_COMMENT,
@@ -755,13 +752,6 @@ function CommentEntry({
   ];
 
   const groups = [copies, edits, deletes].filter((group) => group.length > 0);
-  const settle = first && openThread(thread);
-
-  const settleThread = () =>
-    void doors.control.act(thread.id, {
-      action: settle ? DESCRIPTION_COMMENT_ACTION.RESOLVE : DESCRIPTION_COMMENT_ACTION.REOPEN,
-    });
-
   const openDate = useWordsDatePicker();
   const latestWords = useRef(entry.words);
   latestWords.current = entry.words;
@@ -841,39 +831,29 @@ function CommentEntry({
   };
 
   return (
-    <div className="comment-entry relative py-tight-gap" data-entry={entry.id}>
+    <div className="comment-entry" data-entry={entry.id}>
       <WrittenComment
         writer={entry.writer}
         agents={doors.agents}
         at={entry.at}
         now={now}
+        edited={
+          entry.editedAt === undefined ? undefined : (
+            <CommentEdited
+              thread={thread}
+              entry={entry}
+              editedAt={entry.editedAt}
+              first={first}
+              agents={doors.agents}
+              words={shown}
+            />
+          )
+        }
         unread={unread}
+        trailingOpen={menuOpen}
         trailing={
           <>
-            {entry.editedAt === undefined ? null : (
-              <CommentEdited
-                thread={thread}
-                entry={entry}
-                editedAt={entry.editedAt}
-                first={first}
-                agents={doors.agents}
-                words={shown}
-              />
-            )}
-            <CommentTools>
-              {first ? (
-                <Tooltip label={settle ? COMMENT_WORDS.RESOLVE : COMMENT_WORDS.REOPEN} fixedCopy>
-                  <IconButton
-                    size={BUTTON_SIZE.COMPACT}
-                    icon={settle ? <CheckIcon /> : <RotateCcwIcon />}
-                    label={settle ? COMMENT_WORDS.RESOLVE : COMMENT_WORDS.REOPEN}
-                    busy={false}
-                    onClick={settleThread}
-                  />
-                </Tooltip>
-              ) : null}
-              <CommentMenu groups={groups} />
-            </CommentTools>
+            <CommentMenu groups={groups} onOpenChange={setMenuOpen} />
             <ConfirmDialog
               open
               confirm={deleting}
@@ -1291,14 +1271,18 @@ function ReplyField({
   );
 
   return (
-    <div className="flex flex-col gap-tight-gap">
+    <div className="ui-ct__composer flex flex-col gap-tight-gap">
       {toOf(words)}
       <MessageBox
         box={box}
-        look={REPLY_LOOK[variant]}
+        look={COMPOSER_LOOK.BARE}
         className="comment-field"
         data-variant={variant}
         data-held={files.attachments.length > 0 || files.reading || box.dictating}
+        data-words={words !== ""}
+        data-row={
+          other === undefined && !(files.attachments.length > 0 || files.reading || box.dictating)
+        }
         {...files.drop.target}
         head={
           unsent.length === 0 ? null : (
@@ -1443,53 +1427,43 @@ function ThreadQuote({
   );
 }
 
-function threadFrame(place: ThreadPlace, open: boolean): { look: CardLook; shadow: CardShadow } {
-  const raised = place === THREAD_PLACE.FLOAT || (open && place === THREAD_PLACE.MARGIN);
-
-  return raised
-    ? { look: CARD_LOOK.RAISED, shadow: CARD_SHADOW.MENU }
-    : { look: CARD_LOOK.OUTLINE, shadow: CARD_SHADOW.NONE };
-}
-
-function CommentCard({
-  place,
-  open,
-  hover = CARD_HOVER.NONE,
-  lit,
-  children,
-  ...data
+function SettleThread({
+  thread,
+  control,
 }: {
-  place: ThreadPlace;
-  open: boolean;
-  hover?: CardHover;
-  lit?: boolean | undefined;
-  "data-thread"?: string | undefined;
-  "data-pointed"?: boolean | undefined;
-  children: ReactNode;
+  thread: DescriptionCommentThread;
+  control: DescriptionCommentsControl;
 }): React.JSX.Element {
+  const settle = openThread(thread);
+  const label = settle ? COMMENT_WORDS.RESOLVE : COMMENT_WORDS.REOPEN;
+
   return (
-    <Card
-      {...threadFrame(place, open)}
-      corner={CARD_CORNER.MENU}
-      padding={CARD_PADDING.NONE}
-      hover={hover}
-      lit={lit}
-      className="comment-card px-list-inset py-row-inset text-body text-foreground data-[open=false]:cursor-press"
-      data-open={String(open)}
-      {...data}
-    >
-      {children}
-    </Card>
+    <Tooltip label={label} fixedCopy>
+      <IconButton
+        size={BUTTON_SIZE.COMPACT}
+        icon={settle ? <CheckIcon /> : <RotateCcwIcon />}
+        label={label}
+        busy={false}
+        onClick={() =>
+          void control.act(thread.id, {
+            action: settle ? DESCRIPTION_COMMENT_ACTION.RESOLVE : DESCRIPTION_COMMENT_ACTION.REOPEN,
+          })
+        }
+      />
+    </Tooltip>
   );
 }
 
-function CardHead({ children }: { children: ReactNode }): React.JSX.Element | null {
-  if (children === undefined || children === null) return null;
-
+function CloseThread({ onClose }: { onClose: () => void }): React.JSX.Element {
   return (
-    <ScrollArea size={SCROLL_SIZE.CONTENT} overscroll={SCROLL_OVERSCROLL.CHAIN}>
-      {children}
-    </ScrollArea>
+    <Tooltip label={COMMENT_WORDS.CLOSE_THREAD} fixedCopy>
+      <IconButton
+        size={BUTTON_SIZE.COMPACT}
+        icon={<GLYPH.CLOSE />}
+        label={COMMENT_WORDS.CLOSE_THREAD}
+        onClick={onClose}
+      />
+    </Tooltip>
   );
 }
 
@@ -1620,10 +1594,8 @@ function ThreadCard({
     ];
 
     return (
-      <CommentCard
-        place={place}
-        open={false}
-        hover={CARD_HOVER.WASH}
+      <CommentThreadFold
+        className="comment-card"
         lit={pointed}
         data-pointed={pointed}
         data-thread={thread.id}
@@ -1653,7 +1625,7 @@ function ThreadCard({
           {replies.length === 0 ? (
             <VisuallyHidden>{COMMENT_WORDS.OPEN_THREAD}</VisuallyHidden>
           ) : (
-            <span className="mt-list-gap mr-0 mb-0 ml-comment-indent flex items-center gap-item-gap text-caption-inline text-muted-foreground">
+            <CommentThreadReplies>
               <span className="inline-flex">
                 {faces.map((writer) => (
                   <WriterMark key={JSON.stringify(writer)} writer={writer} agents={doors.agents} />
@@ -1661,81 +1633,92 @@ function ThreadCard({
               </span>
               {countWords(replies.length, TERM.REPLY)}
               <span className="comment-time">
-                {" · "}
                 <Time at={replies.at(-1)?.at ?? thread.updatedAt} now={now} />
               </span>
-            </span>
+            </CommentThreadReplies>
           )}
         </CardPress>
-      </CommentCard>
+      </CommentThreadFold>
     );
   }
 
   return (
-    <CommentCard place={place} open data-thread={thread.id}>
-      <CardHead>{head}</CardHead>
-      <ScrollArea size={SCROLL_SIZE.CONTENT} overscroll={SCROLL_OVERSCROLL.CHAIN}>
-        <div className="comment-entries">
-          {thread.entries.map((entry) =>
-            entry.kind === DESCRIPTION_COMMENT_ENTRY.COMMENT ? (
-              <CommentEntry
-                key={entry.id}
-                thread={thread}
-                entry={entry}
-                first={entry.id === first?.id}
-                doors={doors}
-                now={now}
-                unread={unread && entry.id === first?.id}
-              />
-            ) : entry.kind === DESCRIPTION_COMMENT_ENTRY.ASKED ? null : (
-              <EventLine key={entry.id} entry={entry} agents={doors.agents} now={now} />
-            ),
-          )}
-          {review === undefined
-            ? null
-            : heldReplies.map((comment) => (
-                <PendingPageComment
-                  key={comment.clientKey}
-                  comment={comment}
-                  review={review}
-                  busy={review.sending}
-                />
-              ))}
-        </div>
-      </ScrollArea>
-      {thread.status === DESCRIPTION_COMMENT_STATUS.OPEN ? (
-        <ReplyField
-          label={COMMENT_WORDS.REPLY}
-          place={{
-            kind: DRAFT_PLACE.DESCRIPTION_COMMENT,
-            taskId: commentHome(doors.control),
-            on: { threadId: thread.id },
-          }}
-          toOf={(words) => (
-            <CommentsTo control={doors.control} comments={[{ thread, words }]} belowThread />
-          )}
-          autoFocus={pressed}
-          failure={note}
-          review={
-            review === undefined || (thread.page === undefined && thread.media === undefined)
-              ? undefined
-              : {
-                  open: review.held.length > 0,
-                  onHold: (words, attachments) => review.holdReply(thread, words, attachments),
-                }
-          }
-          onCancel={onClose}
-          onSend={(words, clientKey, attachments) =>
-            doors.control.act(thread.id, {
-              action: DESCRIPTION_COMMENT_ACTION.REPLY,
-              clientKey,
-              words,
-              ...(attachments.length === 0 ? undefined : { attachments }),
-            })
-          }
-        />
-      ) : null}
-    </CommentCard>
+    <CommentThread
+      title={COMMENT_WORDS.COMMENT}
+      count={countWords(comments.length, TERM.MESSAGE)}
+      messages={thread.entries.length + heldReplies.length}
+      whole={place === THREAD_PLACE.LIST}
+      className="comment-card"
+      data-open="true"
+      data-thread={thread.id}
+      actions={
+        <>
+          <SettleThread thread={thread} control={doors.control} />
+          {onClose === undefined ? null : <CloseThread onClose={onClose} />}
+        </>
+      }
+      composer={
+        thread.status === DESCRIPTION_COMMENT_STATUS.OPEN ? (
+          <ReplyField
+            label={COMMENT_WORDS.REPLY}
+            place={{
+              kind: DRAFT_PLACE.DESCRIPTION_COMMENT,
+              taskId: commentHome(doors.control),
+              on: { threadId: thread.id },
+            }}
+            toOf={(words) => (
+              <CommentsTo control={doors.control} comments={[{ thread, words }]} belowThread />
+            )}
+            autoFocus={pressed}
+            failure={note}
+            review={
+              review === undefined || (thread.page === undefined && thread.media === undefined)
+                ? undefined
+                : {
+                    open: review.held.length > 0,
+                    onHold: (words, attachments) => review.holdReply(thread, words, attachments),
+                  }
+            }
+            onCancel={onClose}
+            onSend={(words, clientKey, attachments) =>
+              doors.control.act(thread.id, {
+                action: DESCRIPTION_COMMENT_ACTION.REPLY,
+                clientKey,
+                words,
+                ...(attachments.length === 0 ? undefined : { attachments }),
+              })
+            }
+          />
+        ) : null
+      }
+    >
+      {head === undefined ? null : <div>{head}</div>}
+      {thread.entries.map((entry) =>
+        entry.kind === DESCRIPTION_COMMENT_ENTRY.COMMENT ? (
+          <CommentEntry
+            key={entry.id}
+            thread={thread}
+            entry={entry}
+            first={entry.id === first?.id}
+            doors={doors}
+            now={now}
+            unread={unread && entry.id === first?.id}
+          />
+        ) : entry.kind === DESCRIPTION_COMMENT_ENTRY.ASKED ? null : (
+          <EventLine key={entry.id} entry={entry} agents={doors.agents} now={now} />
+        ),
+      )}
+      {review === undefined
+        ? null
+        : heldReplies.map((comment) => (
+            <PendingPageComment
+              key={comment.clientKey}
+              comment={comment}
+              review={review}
+              busy={review.sending}
+            />
+          ))}
+    </CommentThread>
   );
 }
 
@@ -1748,7 +1731,6 @@ interface FirstComment {
 
 export function NewCommentCard({
   draft,
-  place = THREAD_PLACE.FLOAT,
   head,
   onSend,
   onCancel,
@@ -1757,7 +1739,6 @@ export function NewCommentCard({
   toOf,
 }: {
   draft: CommentPlace;
-  place?: ThreadPlace;
   head?: ReactNode;
   onSend: (
     words: string,
@@ -1770,32 +1751,40 @@ export function NewCommentCard({
   toOf: (words: string) => ReactNode;
 }): React.JSX.Element {
   return (
-    <CommentCard place={place} open data-thread={PENDING_THREAD}>
-      <CardHead>{head}</CardHead>
-      <ReplyField
-        label={COMMENT_WORDS.ADD}
-        place={draft}
-        files={files}
-        toOf={toOf}
-        autoFocus
-        onCancel={onCancel}
-        variant={REPLY_VARIANT.FIRST}
-        review={
-          review === undefined
-            ? undefined
-            : {
-                open: review.open,
-                onHold: (words, attachments) => {
-                  if (!review.onHold(words, attachments)) return false;
-                  onCancel();
+    <CommentThread
+      title={COMMENT_WORDS.COMMENT}
+      className="comment-card"
+      data-open="true"
+      data-thread={PENDING_THREAD}
+      actions={<CloseThread onClose={onCancel} />}
+      composer={
+        <ReplyField
+          label={COMMENT_WORDS.ADD}
+          place={draft}
+          files={files}
+          toOf={toOf}
+          autoFocus
+          onCancel={onCancel}
+          variant={REPLY_VARIANT.FIRST}
+          review={
+            review === undefined
+              ? undefined
+              : {
+                  open: review.open,
+                  onHold: (words, attachments) => {
+                    if (!review.onHold(words, attachments)) return false;
+                    onCancel();
 
-                  return true;
-                },
-              }
-        }
-        onSend={onSend}
-      />
-    </CommentCard>
+                    return true;
+                  },
+                }
+          }
+          onSend={onSend}
+        />
+      }
+    >
+      {head}
+    </CommentThread>
   );
 }
 
@@ -1805,7 +1794,6 @@ export function NoteQuote({ words }: { words: string }): React.JSX.Element {
 
 function PendingCard({
   on,
-  place = THREAD_PLACE.MARGIN,
   head,
   doors,
   begin,
@@ -1815,7 +1803,6 @@ function PendingCard({
   files,
 }: {
   on: { readonly quote: string; readonly scope: DescriptionCommentThread["scope"] };
-  place?: ThreadPlace;
   head?: ReactNode;
   doors: ThreadDoors;
   begin: (first: FirstComment) => DescriptionCommentStart;
@@ -1827,7 +1814,6 @@ function PendingCard({
   return (
     <NewCommentCard
       draft={{ kind: DRAFT_PLACE.DESCRIPTION_COMMENT, taskId: commentHome(doors.control), on }}
-      place={place}
       head={head}
       files={files}
       toOf={(words) => <CommentsTo control={doors.control} comments={[{ words }]} />}
@@ -2929,12 +2915,12 @@ function CommentsSkeleton(): React.JSX.Element {
     <SkeletonRegion label={loadingWords("the comments")}>
       {COMMENTS_SKELETON.map((card) => (
         <CommentsRow key={card.author}>
-          <CommentCard place={THREAD_PLACE.LIST} open={false}>
+          <CommentThreadFold>
             <Skeleton width={card.author} />
             {card.words.map((width) => (
               <Skeleton key={width} width={width} />
             ))}
-          </CommentCard>
+          </CommentThreadFold>
         </CommentsRow>
       ))}
     </SkeletonRegion>
@@ -3211,11 +3197,11 @@ function DescriptionCommentList({
       {threads}
     </div>
   ) : (
-    <div className="comment-float" style={{ top }}>
+    <div className="comment-float" style={{ top }} data-list>
       <Card
         look={CARD_LOOK.WELL}
         shadow={CARD_SHADOW.MENU}
-        padding={CARD_PADDING.SNUG}
+        padding={CARD_PADDING.THIN}
         className="comment-list comment-list-float"
       >
         {choice}
@@ -3599,6 +3585,7 @@ export function PendingPageComment({
 }): React.JSX.Element {
   const { author, nameRef } = useReaderWriter();
   const [editing, setEditing] = useState<string | undefined>(undefined);
+  const [menuOpen, setMenuOpen] = useState(false);
   const words = heldWords(comment);
   const open = editing !== undefined;
   const { markEditing } = review;
@@ -3650,18 +3637,17 @@ export function PendingPageComment({
   };
 
   return (
-    <div className="comment-entry relative py-tight-gap" data-pending={clientKey}>
-      <Comment
+    <div className="comment-entry" data-pending={clientKey}>
+      <CommentThreadMessage
         author={author}
         nameRef={nameRef}
         status={<PendingWords />}
         trailing={
           editing === undefined ? (
-            <CommentTools>
-              <CommentMenu groups={groups} />
-            </CommentTools>
+            <CommentMenu groups={groups} onOpenChange={setMenuOpen} />
           ) : undefined
         }
+        trailingOpen={menuOpen}
       >
         {quoted === undefined ? null : (
           <QuoteLine
@@ -3684,7 +3670,7 @@ export function PendingPageComment({
             onCancel={() => setEditing(undefined)}
           />
         )}
-      </Comment>
+      </CommentThreadMessage>
     </div>
   );
 }
@@ -3700,7 +3686,13 @@ export function HeldComments({
     <div className="page-comment-float page-comment-threads">
       <ScrollArea size={SCROLL_SIZE.CONTENT} overscroll={SCROLL_OVERSCROLL.CHAIN}>
         <div className="comment-float-cards">
-          <CommentCard place={THREAD_PLACE.FLOAT} open>
+          <CommentThread
+            title={COMMENT_WORDS.COMMENT}
+            count={countWords(held.length, TERM.MESSAGE)}
+            messages={held.length}
+            className="comment-card"
+            data-open="true"
+          >
             {held.map((comment) => (
               <PendingPageComment
                 key={comment.clientKey}
@@ -3709,7 +3701,7 @@ export function HeldComments({
                 busy={review.sending}
               />
             ))}
-          </CommentCard>
+          </CommentThread>
         </div>
       </ScrollArea>
     </div>
@@ -4117,7 +4109,6 @@ export function PageCommentLayer({
           <div ref={starting} className="page-comment-float">
             <PendingCard
               on={pageDraftOn(page.id)}
-              place={THREAD_PLACE.FLOAT}
               head={
                 pending.element === undefined || pending.element.words === true ? undefined : (
                   <QuoteLine words={pending.element.quote} label={COMMENT_WORDS.SHOW_ELEMENT} />
@@ -4601,7 +4592,6 @@ export function MediaCommentLayer({
           <div ref={starting} className="page-comment-float">
             <PendingCard
               on={mediaDraftOn(mediaId)}
-              place={THREAD_PLACE.FLOAT}
               head={
                 pending.timestampMs === undefined ? undefined : (
                   <MediaTimestampHead timestampMs={pending.timestampMs} />

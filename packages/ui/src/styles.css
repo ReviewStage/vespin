@@ -65,6 +65,7 @@
 @import "./components/pdf-pages/pdf-pages.css";
 @import "./components/upload-cover/upload-cover.css";
 @import "./components/audio-player/audio-player.css";
+@import "./components/comment-thread/comment-thread.css";
 @import "./components/comment/media-comment-surface.css";
 @import "./components/video-player/before-after-player.css";
 @import "./components/video-player/recording-step-rail.css";
