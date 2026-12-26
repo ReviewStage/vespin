@@ -49,6 +49,7 @@ import { slackInstallation } from "../../schemas/slack-installation.js";
 import { CONVERSATION_RUNTIME } from "../../storage-vocabulary.js";
 import {
   acceptInvitation,
+  asMember,
   createTask,
   getTestDB,
   joinManager,
@@ -99,9 +100,9 @@ import {
 } from "../installed-skill-store.js";
 import {
   activeInstallationWorkspace,
+  disconnectIntegrationInstallation,
   INSTALLATION_LINK,
   linkIntegrationInstallation,
-  markIntegrationInstallationDeleted,
   workspaceIntegrationInstallations,
 } from "../integration-installation-store.js";
 import {
@@ -945,7 +946,12 @@ it.layer(getTestDB())(
             const email = `${member}@APP.test`;
             assert.deepEqual(yield* slackMemberByEmail(ours, email), Option.some(member));
             assert.equal(Option.isNone(yield* slackMemberByEmail(theirs, email)), true);
-            assert.equal(Option.isNone(yield* deleteSlackInstallation(theirs)), true);
+            const outsider = yield* memberDb(yield* openAccount);
+            assert.equal(Option.isNone(yield* deleteSlackInstallation(outsider, ours)), true);
+            assert.equal(
+              Option.isNone(yield* deleteSlackInstallation(yield* memberDb(elsewhere), theirs)),
+              true,
+            );
             assert.equal(Option.isSome(yield* workspaceSlackInstallation(ours)), true);
             yield* leaveWorkspace(ours, member);
             assert.equal(
@@ -1033,27 +1039,14 @@ it.layer(getTestDB())(
     describe("the integration installation store", () => {
       const SENTRY = TRIGGER_PROVIDER.SENTRY;
 
-      const openWorkspace = Effect.gen(function* () {
-        const db = yield* Database;
-        const id = randomUUID();
-        yield* db.insert(organization).values({
-          id,
-          name: "Test Workspace",
-          slug: `workspace-${id}`,
-          createdAt: yield* DateTime.nowAsDate,
-        });
-
-        return id;
-      });
-
       it.effect(
-        "an installation stands for the workspace that linked it, and another workspace neither takes it nor lists it",
+        "an installation stands for the workspace that linked it, and another workspace neither takes it, lists it, nor disconnects it",
         () =>
           Effect.gen(function* () {
             const owner = yield* openAccount;
             const stranger = yield* openAccount;
-            const ours = yield* openWorkspace;
-            const theirs = yield* openWorkspace;
+            const ours = yield* openWorkspace(owner);
+            const theirs = yield* openWorkspace(stranger);
             const externalId = randomUUID();
 
             const linked = yield* linkIntegrationInstallation({
@@ -1085,45 +1078,38 @@ it.layer(getTestDB())(
               Option.some(ours),
             );
             assert.deepEqual(
-              (yield* workspaceIntegrationInstallations(ours)).map((row) => [
-                row.externalId,
-                row.status,
-                row.linkedByUserId,
-              ]),
+              (yield* workspaceIntegrationInstallations(yield* memberDb(owner), ours)).map(
+                (row) => [row.externalId, row.status, row.linkedByUserId],
+              ),
               [[externalId, INTEGRATION_INSTALLATION_STATUS.ACTIVE, owner]],
             );
-            assert.deepEqual(yield* workspaceIntegrationInstallations(theirs), []);
-          }),
-      );
+            const strangers = yield* memberDb(stranger);
+            assert.deepEqual(yield* workspaceIntegrationInstallations(strangers, theirs), []);
+            assert.deepEqual(yield* workspaceIntegrationInstallations(strangers, ours), []);
 
-      it.effect(
-        "a workspace's disconnect ends only an installation linked to it, and leaves another workspace's standing",
-        () =>
-          Effect.gen(function* () {
-            const owner = yield* openAccount;
-            const ours = yield* openWorkspace;
-            const theirs = yield* openWorkspace;
-            const externalId = randomUUID();
-            yield* linkIntegrationInstallation({
-              provider: SENTRY,
-              externalId,
-              organizationId: theirs,
-              userId: owner,
-            });
+            for (const workspaceId of [ours, theirs]) {
+              assert.deepEqual(
+                yield* disconnectIntegrationInstallation(
+                  strangers,
+                  SENTRY,
+                  externalId,
+                  workspaceId,
+                ),
+                Option.none(),
+              );
+            }
 
-            const fromOurs = yield* markIntegrationInstallationDeleted(SENTRY, externalId, ours);
-            const standing = yield* activeInstallationWorkspace(SENTRY, externalId);
-
-            const fromTheirs = yield* markIntegrationInstallationDeleted(
-              SENTRY,
-              externalId,
-              theirs,
+            assert.deepEqual(
+              yield* activeInstallationWorkspace(SENTRY, externalId),
+              Option.some(ours),
             );
-
-            assert.ok(Option.isNone(fromOurs));
-            assert.deepEqual(standing, Option.some(theirs));
-            assert.ok(Option.isSome(fromTheirs));
-            assert.ok(Option.isNone(yield* activeInstallationWorkspace(SENTRY, externalId)));
+            const owners = yield* memberDb(owner);
+            assert.ok(
+              Option.isSome(
+                yield* disconnectIntegrationInstallation(owners, SENTRY, externalId, ours),
+              ),
+            );
+            assert.deepEqual(yield* activeInstallationWorkspace(SENTRY, externalId), Option.none());
           }),
       );
     });
@@ -1157,18 +1143,28 @@ it.layer(getTestDB())(
       });
 
       const installed = (userId: string, made: NewInstalledSkill) =>
-        Effect.map(installSkill(userId, made), (row) => Option.getOrThrow(row).id);
+        Effect.map(
+          asMember(userId, (db) => installSkill(db, made)),
+          (row) => Option.getOrThrow(row).id,
+        );
 
       const namesSeen = (userId: string, organizationId: string) =>
-        Effect.map(listInstalledSkills(userId, organizationId), (rows) =>
-          rows.map((row) => `${row.scope}:${row.name}`),
+        Effect.map(
+          asMember(userId, (db) => listInstalledSkills(db, organizationId)),
+          (rows) => rows.map((row) => `${row.scope}:${row.name}`),
         );
 
       const removed = (userId: string, id: string) =>
-        Effect.map(removeInstalledSkill(userId, id), Option.isSome);
+        Effect.map(
+          asMember(userId, (db) => removeInstalledSkill(db, id)),
+          Option.isSome,
+        );
 
       const readable = (userId: string, id: string) =>
-        Effect.map(readInstalledSkill(userId, id), Option.isSome);
+        Effect.map(
+          asMember(userId, (db) => readInstalledSkill(db, id)),
+          Option.isSome,
+        );
 
       it.effect(
         "a personal skill is its installer's alone, in every workspace they are in, and no teammate reads or removes it",
@@ -1208,7 +1204,10 @@ it.layer(getTestDB())(
             yield* joinWorkspace(workspace, teammate, WORKSPACE_ROLE.MEMBER);
 
             assert.deepEqual(
-              yield* installSkill(outsider, skill(inWorkspace(workspace), "release-notes")),
+              yield* installSkill(
+                yield* memberDb(outsider),
+                skill(inWorkspace(workspace), "release-notes"),
+              ),
               Option.none(),
               "an outsider installs none",
             );

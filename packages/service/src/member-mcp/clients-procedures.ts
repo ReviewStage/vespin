@@ -12,10 +12,10 @@ export function mcpClientsProcedures(seams: McpClientsProcedureSeams) {
 
   return {
     list: signedIn.list.effect(function* ({ context }) {
-      return yield* mcpClientsRead(context.userId, seams.memberMcpServerUrl);
+      return yield* mcpClientsRead(context.db, seams.memberMcpServerUrl);
     }),
     revoke: signedIn.revoke.effect(function* ({ context, input }) {
-      return yield* mcpClientRevoke(context.userId, input.query.clientId, seams.memberMcpServerUrl);
+      return yield* mcpClientRevoke(context.db, input.query.clientId, seams.memberMcpServerUrl);
     }),
   };
 }

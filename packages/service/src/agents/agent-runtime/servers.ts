@@ -1,4 +1,5 @@
 import type { DatabaseServices, StoreFailure } from "@repo/database/core/query";
+import { memberDb } from "@repo/database/core/scoped-db";
 import { INTEGRATION_ROW_STATUS } from "@repo/database/integration-vocabulary";
 import {
   readAgentHeaderOfConversation,
@@ -185,7 +186,7 @@ export const everyServerNameOf = Effect.fnUntraced(function* (
   userId: string,
 ) {
   const { handed } = yield* connectionsOf(organizationId, userId);
-  const custom = yield* listConnectedCustomMcpServers(userId);
+  const custom = yield* listConnectedCustomMcpServers(yield* memberDb(userId));
 
   return [...handed.map(({ connectionName }) => connectionName), ...custom.map(({ name }) => name)];
 });
@@ -235,7 +236,7 @@ export function turnServers(
     const switchedOn = ({ connectionName }: { readonly connectionName: string }) =>
       !disabledServers.includes(connectionName) || mentioned.includes(connectionName);
 
-    const custom = yield* listConnectedCustomMcpServers(caller);
+    const custom = yield* listConnectedCustomMcpServers(yield* memberDb(caller));
 
     return {
       on: true,

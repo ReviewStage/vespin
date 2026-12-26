@@ -105,6 +105,7 @@ import {
 import { inboxItemSync } from "@repo/database/sync/tables";
 import {
   acceptInvitation,
+  asMember,
   createTask,
   DEVICE_LAYOUT,
   deleteTask,
@@ -2765,19 +2766,21 @@ it.layer(getTestDB())("the installed skills' live read", (it) => {
         yield* openWorkspace(outsider);
 
         const install = (userId: string, name: string, owned: InstalledSkillOwner) =>
-          installSkill(userId, {
-            owner: owned,
-            name,
-            description: `Does ${name}.`,
-            userInvocable: true,
-            source: { type: INSTALLED_SKILL_SOURCE.TEXT },
-            files: [
-              {
-                path: "SKILL.md",
-                bytes: new TextEncoder().encode(`---\nname: ${name}\n---\n# ${name}\n`),
-              },
-            ],
-          });
+          asMember(userId, (db) =>
+            installSkill(db, {
+              owner: owned,
+              name,
+              description: `Does ${name}.`,
+              userInvocable: true,
+              source: { type: INSTALLED_SKILL_SOURCE.TEXT },
+              files: [
+                {
+                  path: "SKILL.md",
+                  bytes: new TextEncoder().encode(`---\nname: ${name}\n---\n# ${name}\n`),
+                },
+              ],
+            }),
+          );
 
         yield* install(installer, "release-notes", {
           scope: INSTALLED_SKILL_SCOPE.WORKSPACE,

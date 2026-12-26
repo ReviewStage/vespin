@@ -24,28 +24,22 @@ export function slackConfigTokenProcedures(seams: SlackConfigTokenProcedureSeams
   const resource = hosted.slackConfigToken.use(accountMiddleware(seams.resolveUserId));
 
   return resource.router({
-    read: handle(hostedOperations["slackConfigToken.read"], function* ({ input, db, userId }) {
+    read: handle(hostedOperations["slackConfigToken.read"], function* ({ input, db }) {
       const ring = yield* hostedKeyRing;
       const { workspace } = yield* workspaceAs(db, input.workspaceId, WORKSPACE_ROLE.MEMBER);
-      const { id: organizationId } = workspace;
 
-      const token = yield* hostedStoreOrUnavailable(
-        slackConfigTokenOf(ring, organizationId, userId),
-      );
+      const token = yield* hostedStoreOrUnavailable(slackConfigTokenOf(ring, db, workspace.id));
 
       return { saved: Option.isSome(token) } satisfies SlackConfigTokenAnswer;
     }),
 
-    save: handle(hostedOperations["slackConfigToken.save"], function* ({ input, db, userId }) {
+    save: handle(hostedOperations["slackConfigToken.save"], function* ({ input, db }) {
       const ring = yield* hostedKeyRing;
-      const { workspace } = yield* workspaceAs(db, input.workspaceId, WORKSPACE_ROLE.MEMBER);
-      const { id: organizationId } = workspace;
       const now = yield* DateTime.now;
 
       const saved = yield* hostedStoreOrUnavailable(
-        saveSlackConfigToken(ring, {
-          organizationId,
-          userId,
+        saveSlackConfigToken(ring, db, {
+          workspaceId: input.workspaceId,
           accessToken: Redacted.make(input.accessToken),
           refreshToken: Redacted.make(input.refreshToken),
           accessTokenExpiresAt: DateTime.toDateUtc(now),
@@ -57,11 +51,10 @@ export function slackConfigTokenProcedures(seams: SlackConfigTokenProcedureSeams
       return { saved } satisfies SlackConfigTokenAnswer;
     }),
 
-    remove: handle(hostedOperations["slackConfigToken.remove"], function* ({ input, db, userId }) {
+    remove: handle(hostedOperations["slackConfigToken.remove"], function* ({ input, db }) {
       yield* hostedKeyRing;
       const { workspace } = yield* workspaceAs(db, input.workspaceId, WORKSPACE_ROLE.MEMBER);
-      const { id: organizationId } = workspace;
-      yield* hostedStoreOrUnavailable(removeSlackConfigToken(organizationId, userId));
+      yield* hostedStoreOrUnavailable(removeSlackConfigToken(db, workspace.id));
 
       return { saved: false } satisfies SlackConfigTokenAnswer;
     }),

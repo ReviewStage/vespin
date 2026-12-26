@@ -2411,7 +2411,7 @@ it.layer(getTestDB())("the developer's inbox", (it) => {
     Effect.gen(function* () {
       const { owner, manager, db, message, run, transcript } = yield* managerOpened;
 
-      const installed = yield* installSkill(owner, {
+      const installed = yield* installSkill(yield* memberDb(owner), {
         owner: { scope: INSTALLED_SKILL_SCOPE.PERSONAL },
         name: "release-notes",
         description: "Does release notes.",
@@ -2890,9 +2890,8 @@ it.layer(getTestDB())("the developer's inbox", (it) => {
     Effect.gen(function* () {
       const { owner, manager, run } = yield* managerOpened;
 
-      yield* addCustomMcpServer({
+      yield* addCustomMcpServer(yield* memberDb(owner), {
         id: randomUUID(),
-        userId: owner,
         name: "Docs",
         url: "https://mcp.example.com/sse?key=held-in-the-address",
         auth: CUSTOM_MCP_AUTH.NONE,

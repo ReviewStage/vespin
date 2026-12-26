@@ -1,5 +1,6 @@
 import type { DatabaseServices, StoreFailure } from "@repo/database/core/query";
 import { Database } from "@repo/database/core/query";
+import { memberDb } from "@repo/database/core/scoped-db";
 import type { Agent } from "@repo/database/models/agent-store";
 import { readAgent } from "@repo/database/models/agent-store";
 import type { HandedFile } from "@repo/database/models/attached-file-parts";
@@ -405,7 +406,7 @@ function memberVoiceRefused(
       return { disconnected: false };
     }
 
-    yield* removeSlackMemberToken(organizationId, userId, grant);
+    yield* removeSlackMemberToken(yield* memberDb(userId), organizationId, grant);
 
     return { disconnected: true };
   });

@@ -107,7 +107,7 @@ import {
   releaseLiveActivityStart,
 } from "../live-activity-store.js";
 import { keepMacAppIcon, readMacAppIcon } from "../mac-app-icon-store.js";
-import { revokeOAuthClient } from "../oauth-grants.js";
+import { listOAuthGrants, revokeOAuthClient } from "../oauth-grants.js";
 import { readLastActive, stampPresence } from "../presence-store.js";
 import { sealProviderKey } from "../provider-key-seal.js";
 import {
@@ -1370,7 +1370,7 @@ it.layer(getTestDB())("one account's own rows, which no other account reads or w
       });
 
     it.effect(
-      "a revoke deletes that member's tokens and Allow for that client and nobody else's",
+      "a member lists only their own grants, and a revoke deletes their tokens and Allow for that client and nobody else's",
       () =>
         Effect.gen(function* () {
           const { owner, other, claude, codex } = yield* openGrants;
@@ -1382,7 +1382,21 @@ it.layer(getTestDB())("one account's own rows, which no other account reads or w
           yield* mint(owner, codex);
           yield* mint(other, claude);
 
-          yield* revokeOAuthClient(owner, claude);
+          const listed = (userId: string) =>
+            Effect.gen(function* () {
+              const grants = yield* listOAuthGrants(yield* memberDb(userId), {
+                except: [],
+                tokenOnly: [DESKTOP],
+              });
+
+              return grants.map((grant) => grant.clientId).toSorted();
+            });
+
+          yield* mint(owner, DESKTOP, { mintedAt: ALLOWED_AT });
+          assert.deepEqual(yield* listed(owner), [claude, codex, DESKTOP].toSorted());
+          assert.deepEqual(yield* listed(other), [claude]);
+
+          yield* revokeOAuthClient(yield* memberDb(owner), claude);
 
           assert.deepEqual(yield* held(owner, claude), { refresh: 0, access: 0, consents: 0 });
           assert.deepEqual(yield* held(owner, codex), { refresh: 1, access: 1, consents: 1 });
