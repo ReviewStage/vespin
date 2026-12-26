@@ -10,6 +10,7 @@ import type { SkillForm } from "@repo/features/skill-form";
 import type { SkillOption } from "@repo/features/skill-mention";
 import {
   failureLine,
+  removeSkillQuestion,
   SKILL_ACTION,
   SKILLS_LINE,
   type SkillAction,
@@ -24,6 +25,7 @@ import { HELD_STANDING, heldValue } from "@repo/host/held-read";
 import {
   BUTTON_VARIANT,
   Button,
+  CONFIRM_LOSS,
   ConfirmDialog,
   PencilIcon,
   PlusIcon,
@@ -60,7 +62,6 @@ import { shownWorkspace } from "./settings-rows.js";
 import { SECTION, settingsSectionHead } from "./settings-sections.js";
 import { SkillFileDialog } from "./skill-file-dialog.js";
 import { SkillFormDialog, type SkillFormSubject } from "./skill-form-dialog.js";
-import { removeQuestion } from "./skills-model.js";
 import type { WorkspaceSettingsControl } from "./workspace-page.js";
 
 const SKILL_ROW_SKELETON: SettingsRowSkeletonLayout = {
@@ -86,9 +87,10 @@ function rejected(reason: string): ActionResult {
   return { status: ACTION_RESULT_STATUS.REJECTED, reason };
 }
 
-const SKILL_NAMED_IN_REPLAY = {
+const REMOVE_SKILL_ASK = {
   titleReplayMasked: true,
   bodyReplayMasked: true,
+  loss: CONFIRM_LOSS.IRREVERSIBLE,
 } as const;
 
 const UNANSWERED_LINE = failureLine({ failure: INSTALLED_SKILL_CALL_FAILURE.UNANSWERED });
@@ -202,7 +204,7 @@ function SkillRowView({
       <ConfirmDialog
         open
         confirm={removal}
-        question={{ ...removeQuestion(skill, workspace), ...SKILL_NAMED_IN_REPLAY }}
+        question={{ ...removeSkillQuestion(skill, workspace), ...REMOVE_SKILL_ASK }}
       />
       {viewed.drawn ? (
         <SkillFileDialog

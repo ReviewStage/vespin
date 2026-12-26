@@ -103,13 +103,7 @@ function GitHubTokenRow({ accountId }: { accountId: string | undefined }): React
         }}
       />
       {token ? disconnect.question : null}
-      {token === null ? (
-        <GitHubTokenDialog
-          open={adding}
-          onClose={() => setAdding(false)}
-          onExited={() => setAdding(false)}
-        />
-      ) : null}
+      {token === null ? <GitHubTokenDialog open={adding} onClose={() => setAdding(false)} /> : null}
     </div>
   );
 }

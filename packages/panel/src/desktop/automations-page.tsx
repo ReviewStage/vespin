@@ -47,7 +47,7 @@ import { managesWorkspace } from "@repo/features/workspace-role";
 import type { Workspace } from "@repo/features/workspace-wire";
 import { ACT_KIND } from "@repo/host/acts";
 import { HELD_STANDING, heldValue } from "@repo/host/held-read";
-import { type Experiment, experimentOn, INTRO } from "@repo/settings";
+import { INTRO } from "@repo/settings";
 import {
   BackButton,
   BUTTON_VARIANT,
@@ -111,7 +111,6 @@ import { useChiefOfStaff, useManagerChoices } from "../tasks/workspace-managers.
 import { selectFixtureStaged, useAppStateSlice } from "../use-app-state.js";
 import { keptKey, useKeptLeaving } from "../use-kept.js";
 import { useAccountChoice, useDeviceFold } from "../view-choices.js";
-import { useExperimentsIn } from "../workspace-experiments.js";
 import { useWorkspacesRead } from "../workspaces-read.js";
 import type { MenuEntry } from "./action-menu.js";
 import { openRunAgent } from "./automation-agent-run.js";
@@ -441,7 +440,6 @@ function AutomationsHead({
 const SUGGESTIONS: readonly {
   readonly preset: AutomationPresetName;
   readonly glyph: React.ReactNode;
-  readonly experiment?: Experiment;
   readonly integration?: TriggerProvider;
 }[] = [
   {
@@ -458,14 +456,6 @@ const SUGGESTIONS: readonly {
     integration: TRIGGER_PROVIDER.SENTRY,
   },
 ];
-
-function useOfferedPresets(workspaceId: string | undefined): readonly AutomationPresetName[] {
-  const experiments = useExperimentsIn(workspaceId);
-
-  return SUGGESTIONS.flatMap(({ experiment, preset }) =>
-    experiment === undefined || experimentOn(experiments, experiment) ? [preset] : [],
-  );
-}
 
 interface SuggestionStanding {
   readonly needs?: SuggestionNeeds;
@@ -498,7 +488,6 @@ function SuggestedAutomations({
 }): React.JSX.Element | null {
   const door = useAutomationsDoor(tasks);
   const workspace = tasks.workspace;
-  const offered = useOfferedPresets(workspace?.id);
   const sentry = useWorkspaceSentry(workspace?.id);
 
   const taken = new Set(
@@ -510,7 +499,7 @@ function SuggestedAutomations({
   );
 
   const cards = SUGGESTIONS.flatMap(({ preset, glyph, integration }) => {
-    if (!offered.includes(preset) || taken.has(preset)) return [];
+    if (taken.has(preset)) return [];
 
     const standing: SuggestionStanding | undefined =
       integration === undefined ? {} : sentryNeeds(sentry, workspace);
@@ -880,18 +869,6 @@ function GonePage({ onBack, phone }: { onBack: () => void; phone: boolean }): Re
   return <NotFound thing={NOT_FOUND_THING.AUTOMATION} bar={backBar(onBack, phone)} />;
 }
 
-function ReadingPage({
-  onBack,
-  room,
-  offersOwner,
-}: {
-  onBack: () => void;
-  room: ShellRoom;
-  offersOwner: boolean;
-}): React.JSX.Element {
-  return <AutomationPageSkeleton room={room} offersOwner={offersOwner} onBack={onBack} />;
-}
-
 export function AutomationsPage({
   tasks,
   room,
@@ -979,7 +956,6 @@ function AutomationsPages({
   const workspace = tasks.workspace;
   const automations = useAutomations(workspace?.id);
   const workspacesRead = useWorkspacesRead();
-  const offered = useOfferedPresets(workspace?.id);
   const [made, setMade] = useState<{ automationId: string; editor: string } | undefined>(undefined);
 
   const keptProposal = useProposedAutomation(
@@ -1045,7 +1021,7 @@ function AutomationsPages({
 
   if (place.kind === AUTOMATIONS_PAGE.EDIT && opened === undefined) {
     return read === undefined ? (
-      <ReadingPage onBack={crumbBack} room={room} offersOwner={offersOwner} />
+      <AutomationPageSkeleton room={room} offersOwner={offersOwner} onBack={crumbBack} />
     ) : (
       <GonePage onBack={back} phone={room === SHELL_ROOM.NARROW} />
     );
@@ -1054,12 +1030,7 @@ function AutomationsPages({
   const editing =
     opened === undefined || opened.id === made?.automationId ? AUTOMATIONS_PAGE.NEW : opened.id;
 
-  const preset =
-    place.kind === AUTOMATIONS_PAGE.NEW &&
-    place.preset !== undefined &&
-    offered.includes(place.preset)
-      ? place.preset
-      : undefined;
+  const preset = place.kind === AUTOMATIONS_PAGE.NEW ? place.preset : undefined;
 
   const asked = place.kind === AUTOMATIONS_PAGE.NEW ? place.target : newTarget;
 

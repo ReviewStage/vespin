@@ -128,10 +128,6 @@ function glyphIcon(glyph: string, color: TaskSectionIconColor | undefined): Task
   };
 }
 
-function iconLabel(icon: TaskSectionIcon): string {
-  return icon.kind === TASK_SECTION_ICON_KIND.EMOJI ? icon.emoji : sectionGlyphWords(icon.glyph);
-}
-
 function chosenGlyphOf(icon: TaskSectionIcon | undefined): string | undefined {
   return icon?.kind === TASK_SECTION_ICON_KIND.GLYPH ? icon.glyph : undefined;
 }
@@ -199,7 +195,7 @@ function recentChoice(one: TaskSectionIcon, props: GridProps, stop: boolean): Re
     );
   }
 
-  const label = iconLabel(one);
+  const label = sectionGlyphWords(one.glyph);
   const open = props.opened?.group === RECENT && props.opened.glyph === one.glyph;
 
   return (

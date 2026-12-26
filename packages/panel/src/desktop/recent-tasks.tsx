@@ -52,12 +52,10 @@ function cellsOf(face: boolean): readonly (TaskRowCell & ListColumn)[] {
 function GlanceRows({
   label,
   cells,
-  joinsWalk,
   children,
 }: {
   label: string;
   cells: readonly (TaskRowCell & ListColumn)[];
-  joinsWalk: boolean;
   children: (cells: readonly TaskRowCell[], more: boolean) => ReactNode;
 }): React.JSX.Element {
   const [list, setList] = useState<HTMLDivElement | null>(null);
@@ -71,7 +69,7 @@ function GlanceRows({
         cells={fitted}
         more={more}
         edges={TASK_ROW_EDGES.UNCHOSEN}
-        joinsWalk={joinsWalk}
+        joinsWalk={false}
       >
         {children(fitted, more)}
       </TaskRows>
@@ -131,7 +129,6 @@ export function RecentTasks({
   unread,
   onOpen,
   face = true,
-  joinsWalk = false,
 }: {
   tasks: TasksControl;
   label: string;
@@ -139,7 +136,6 @@ export function RecentTasks({
   unread: (task: TaskSummary) => boolean;
   onOpen: (taskId: string) => void;
   face?: boolean | undefined;
-  joinsWalk?: boolean | undefined;
 }): React.JSX.Element {
   const standing = useStandingDoor(tasks);
   const open = useSteadyDoor(onOpen);
@@ -147,7 +143,7 @@ export function RecentTasks({
 
   return (
     <>
-      <GlanceRows label={label} cells={cellsOf(face)} joinsWalk={joinsWalk}>
+      <GlanceRows label={label} cells={cellsOf(face)}>
         {(cells, more) =>
           listed.map((handed) => (
             <GlanceTaskRow
@@ -190,7 +186,7 @@ export function RecentTasksSkeleton({
   return (
     <SectionSkeleton fold={fold}>
       <SkeletonRegion label={label}>
-        <GlanceRows label={label} cells={cellsOf(face)} joinsWalk={false}>
+        <GlanceRows label={label} cells={cellsOf(face)}>
           {(cells) =>
             SKELETON_NAMES.map((name) => (
               <TaskRowSkeleton key={name} cells={cells} name={name} content={blocks} />

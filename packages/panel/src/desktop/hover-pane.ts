@@ -10,8 +10,6 @@ export const PANE_FLOAT = {
 
 export type PaneFloat = (typeof PANE_FLOAT)[keyof typeof PANE_FLOAT];
 
-const alwaysFloats = () => true;
-
 const POPUP_OPEN = '[aria-haspopup]:not([aria-haspopup="false"])[aria-expanded="true"]';
 
 function raisesPopup(pane: HTMLElement): boolean {
@@ -25,10 +23,7 @@ export interface FloatState {
 
 export interface HoverPane {
   readonly ref: React.RefObject<HTMLElement | null>;
-  readonly floating: boolean;
   readonly chosen: <A extends unknown[]>(go: (...args: A) => void) => (...args: A) => void;
-  readonly close: () => void;
-  readonly open: () => void;
   readonly onPointerLeave: (event: { readonly relatedTarget: EventTarget | null }) => void;
   readonly onKeyDown: (event: React.KeyboardEvent<HTMLElement>) => void;
 }
@@ -38,18 +33,15 @@ export function useHoverPane(
   look: {
     readonly focusAt: (pane: HTMLElement) => HTMLElement | null;
     readonly stays: string;
-    readonly ref?: React.RefObject<HTMLElement | null>;
-    readonly floatsNow?: (pane: HTMLElement) => boolean;
   },
 ): HoverPane {
-  const own = useRef<HTMLElement | null>(null);
-  const ref = look.ref ?? own;
+  const ref = useRef<HTMLElement | null>(null);
   const handBack = useRef<HTMLElement | null>(null);
   const returning = useRef(false);
   const { state, onState } = float;
   const was = useRef<PaneFloat>(PANE_FLOAT.CLOSED);
   const floating = state !== PANE_FLOAT.CLOSED;
-  const { focusAt, stays, floatsNow = alwaysFloats } = look;
+  const { focusAt, stays } = look;
   const drawn = useRef(state);
   drawn.current = state;
 
@@ -58,18 +50,9 @@ export function useHoverPane(
     onState(PANE_FLOAT.CLOSED);
   }, [onState]);
 
-  const toggled = useRef(false);
-
-  const open = useCallback(() => {
-    toggled.current = true;
-    onState(PANE_FLOAT.OPEN);
-  }, [onState]);
-
   useEffect(() => {
     const from = was.current;
     was.current = state;
-    const fromToggle = toggled.current;
-    toggled.current = false;
 
     if (state === PANE_FLOAT.CLOSED && returning.current) {
       returning.current = false;
@@ -83,11 +66,11 @@ export function useHoverPane(
 
     if (state !== PANE_FLOAT.OPEN || held === null) return;
 
-    if (from !== PANE_FLOAT.CLOSED && !(from === PANE_FLOAT.PEEK && fromToggle)) return;
+    if (from !== PANE_FLOAT.CLOSED) return;
     handBack.current =
       document.activeElement instanceof HTMLElement ? document.activeElement : null;
     focusAt(held)?.focus();
-  }, [state, focusAt, ref]);
+  }, [state, focusAt]);
   useEffect(() => () => onState(PANE_FLOAT.CLOSED), [onState]);
   useEffect(() => {
     const held = ref.current;
@@ -126,7 +109,7 @@ export function useHoverPane(
       document.removeEventListener("pointerover", came);
       document.removeEventListener("pointerout", left);
     };
-  }, [state, onState, ref]);
+  }, [state, onState]);
   useEffect(() => {
     const held = ref.current;
 
@@ -146,8 +129,7 @@ export function useHoverPane(
 
       if (held.contains(to) || to.closest(KEY_LAYERS) !== null) return;
 
-      if (floatsNow(held)) focusAt(held)?.focus();
-      else close();
+      focusAt(held)?.focus();
     };
 
     held.addEventListener("keydown", tab);
@@ -157,7 +139,7 @@ export function useHoverPane(
       held.removeEventListener("keydown", tab);
       document.removeEventListener("focusin", hold);
     };
-  }, [state, focusAt, floatsNow, close, ref]);
+  }, [state, focusAt]);
   useEffect(() => {
     if (!floating) return;
 
@@ -172,19 +154,16 @@ export function useHoverPane(
     document.addEventListener("keydown", putAway);
 
     return () => document.removeEventListener("keydown", putAway);
-  }, [floating, close, ref]);
+  }, [floating, close]);
 
   return {
     ref,
-    floating,
     chosen:
       (go) =>
       (...args) => {
         if (floating) close();
         go(...args);
       },
-    close,
-    open,
     onPointerLeave: (event) => {
       if (state !== PANE_FLOAT.PEEK) return;
       const to = event.relatedTarget;

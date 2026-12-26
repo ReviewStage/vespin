@@ -90,10 +90,6 @@ export function adminSection(view: AdminView): boolean {
   return Object.values(ADMIN_TAB).some((tab) => tab === view.kind);
 }
 
-export function adminSectionView(tab: AdminTab): AdminView {
-  return { kind: tab };
-}
-
 export function adminSectionOf(view: AdminView): AdminTab {
   if (view.kind === ADMIN_PAGE.ACCOUNT) return ADMIN_TAB.USERS;
 

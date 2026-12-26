@@ -225,12 +225,8 @@ const STAGED_READS: Readonly<Record<AdminReadParams["procedure"], StagedRead>> =
   [ADMIN_READ.DAY]: answered(stagedAdminDay),
 };
 
-function adminReadAt({ procedure, query }: AdminReadParams, now: number): AdminReadAnswer {
-  return STAGED_READS[procedure](query, now);
-}
-
-export function fixtureAdminRead(params: AdminReadParams): AdminReadAnswer {
-  return adminReadAt(params, NOW);
+export function fixtureAdminRead({ procedure, query }: AdminReadParams): AdminReadAnswer {
+  return STAGED_READS[procedure](query, NOW);
 }
 
 export interface AdminFixture {
