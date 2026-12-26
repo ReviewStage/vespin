@@ -55,7 +55,7 @@ import {
   type LiveSealError,
 } from "./app-state.js";
 import { PlatformLoopStalls } from "./effect/seams.js";
-import { type HeldKept, type HeldKeptStore, keptHeld } from "./held-kept.js";
+import { type HeldKept, type HeldKeptStore, keptAsIs } from "./held-kept.js";
 import {
   keptRun,
   type LogPage,
@@ -671,15 +671,13 @@ export function keptTranscripts(store: HeldKeptStore): HeldKept<TranscriptKey, A
     characters: number,
     keyOf: (key: TranscriptKey) => string,
   ): HeldKept<TranscriptKey, AppTranscript> => {
-    const kept = keptHeld(store, {
+    const kept = keptAsIs(store, {
       read,
       version: 1,
       entries,
       characters,
       keyOf,
       schema: keptLogSchema,
-      keptOf: (log: KeptLog) => log,
-      rowsOf: (log: KeptLog) => log,
     });
 
     return {

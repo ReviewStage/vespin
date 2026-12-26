@@ -9,7 +9,7 @@ import { refusedFacts } from "@repo/features/failure-facts";
 import { type LIVE_READ, LIVE_SIGNED_OUT } from "@repo/features/live-wire";
 import { Effect, Option, Schema, type Scope } from "effect";
 import { type AppAgentOrigins, NO_AGENT_ORIGINS } from "./app-state.js";
-import { type HeldKeptStore, keptHeld, keptWhile } from "./held-kept.js";
+import { type HeldKeptStore, keptAsIs, keptWhile } from "./held-kept.js";
 import { type HeldAnswers, type HeldSlice, heldSlice } from "./live-collection.js";
 import { pushedFailure, pushLive } from "./live-push.js";
 
@@ -72,14 +72,12 @@ export function heldAgentOrigins(
 ): Effect.Effect<HeldSlice<string>, never, Scope.Scope> {
   return heldSlice<typeof LIVE_READ.AGENT_ORIGINS, string>({
     kept: keptWhile(
-      keptHeld(dependencies.held, {
+      keptAsIs(dependencies.held, {
         read: "agent-origin",
         version: 1,
         entries: KEPT_ORIGINS,
         keyOf: (agentId: string) => agentId,
         schema: Schema.NullOr(agentOriginSchema),
-        keptOf: (origin: AgentOrigin | null) => origin,
-        rowsOf: (origin): AgentOrigin | null => origin,
       }),
       dependencies.reaches,
     ),

@@ -15,7 +15,7 @@ import {
 } from "@repo/sync";
 import { Effect, Equal, Predicate, Schema, type Scope } from "effect";
 import { type AppViewChoices, NO_KEYS_HELD } from "./app-state.js";
-import { type HeldKeeping, type HeldKeptStore, keptHeld } from "./held-kept.js";
+import { type HeldKeeping, type HeldKeptStore, keptAsIs } from "./held-kept.js";
 import { type HeldSlice, heldSlice } from "./live-collection.js";
 import { followLiveRead, type LiveReadUnanswered } from "./live-read-follow.js";
 
@@ -26,14 +26,12 @@ const keptChoicesSchema = Schema.Array(VIEW_CHOICES_READ.parts.choices.row);
 function keptViewChoices(
   store: HeldKeptStore | undefined,
 ): HeldKeeping<string, readonly ViewChoiceLiveRow[]> {
-  return keptHeld(store, {
+  return keptAsIs(store, {
     read: "viewChoices",
     version: 1,
     entries: KEPT_ACCOUNTS,
     keyOf: (userId: string) => userId,
     schema: keptChoicesSchema,
-    keptOf: (rows: readonly ViewChoiceLiveRow[]) => rows,
-    rowsOf: (rows) => rows,
   });
 }
 

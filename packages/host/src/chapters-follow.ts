@@ -13,7 +13,7 @@ import {
 } from "@repo/features/pull-request-chapters-wire";
 import { Effect, Option, type Scope } from "effect";
 import { type AppRepositoryPullRequestHeld, NO_KEYS_HELD } from "./app-state.js";
-import { type HeldKeeping, type HeldKeptStore, keptHeld } from "./held-kept.js";
+import { type HeldKeeping, type HeldKeptStore, keptAsIs } from "./held-kept.js";
 import { type HeldAnswers, type HeldSlice, heldSlice } from "./live-collection.js";
 import { pushedFailure, pushLive } from "./live-push.js";
 import {
@@ -46,14 +46,12 @@ const KEPT_CHAPTERS = 20;
 function keptChapters(
   store: HeldKeptStore | undefined,
 ): HeldKeeping<RepositoryPullRequestKey, PullRequestChaptersAnswer> {
-  return keptHeld(store, {
+  return keptAsIs(store, {
     read: KEPT_PULL_REQUEST_READ.CHAPTERS,
     version: 1,
     entries: KEPT_CHAPTERS,
     keyOf: keptKeyOf,
     schema: pullRequestChaptersAnswerSchema,
-    keptOf: (answer: PullRequestChaptersAnswer) => answer,
-    rowsOf: (answer): PullRequestChaptersAnswer => answer,
   });
 }
 

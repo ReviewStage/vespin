@@ -453,10 +453,7 @@ export const createAgentNotices = /* @__PURE__ */ Effect.fn("desktop/createAgent
     function sliceOf(answer: InboxAnswered): AppInboxSlice {
       return {
         waiting: waitingTasks(answer.items),
-        tasks: answer.tasks.map(({ taskId, ...holding }) => ({
-          ...holding,
-          taskId,
-        })),
+        tasks: answer.tasks,
         failedRuns: answer.failedRuns ?? [],
       };
     }

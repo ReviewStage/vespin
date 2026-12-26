@@ -32,7 +32,7 @@ import {
 import { INBOX_MESSAGE } from "./inbox-messages.js";
 import { type InboxThreadRead, threadsLaid } from "./inbox-threads-laid.js";
 import { KEPT_LIST } from "./kept-lists.js";
-import { type KeptWords, keptWordsInMemory } from "./kept-words.js";
+import type { KeptWords } from "./kept-words.js";
 import {
   confirmationOf,
   droppedParts,
@@ -125,17 +125,17 @@ export interface AccountItemsDependencies {
     page: string | undefined,
     settledFrom: string | undefined,
   ) => Effect.Effect<AccountInboxItemsLiveAnswer | LiveFailure>;
-  readonly pins?: SettledPins;
-  readonly thread?: (userId: string) => InboxThreadRead;
+  readonly pins: SettledPins;
+  readonly thread: (userId: string) => InboxThreadRead;
   readonly pool: EntityPool;
   readonly accountWide: AccountWideReads;
-  readonly tasksListed?: (taskIds: readonly string[]) => readonly TaskSummary[];
-  readonly dropped?: (part: AccountItemsPart, count: number) => void;
-  readonly inboxKeeping?: () => InboxKeeping;
-  readonly keptWords?: KeptWords;
-  readonly carried?: (ids: readonly string[]) => void;
-  readonly leftLive?: (userId: string, dropped: readonly PlacedInboxItem[]) => Effect.Effect<void>;
-  readonly answers?: Pick<InboxAnswers, "told" | "cleared">;
+  readonly tasksListed: (taskIds: readonly string[]) => readonly TaskSummary[];
+  readonly dropped: (part: AccountItemsPart, count: number) => void;
+  readonly inboxKeeping: () => InboxKeeping;
+  readonly keptWords: KeptWords;
+  readonly carried: (ids: readonly string[]) => void;
+  readonly leftLive: (userId: string, dropped: readonly PlacedInboxItem[]) => Effect.Effect<void>;
+  readonly answers: Pick<InboxAnswers, "told" | "cleared">;
 }
 
 export type AccountItemsPart = keyof typeof INBOX_ITEMS_READ.parts;
@@ -205,10 +205,6 @@ const decodeHolder = Schema.decodeUnknownOption(taskSummarySchema);
 function keptHoldersOf(kept: KeptInbox | undefined): readonly TaskSummary[] {
   return (kept?.holders ?? []).flatMap((holder) => Option.toArray(decodeHolder(holder)));
 }
-
-const noneListed = (): readonly TaskSummary[] => [];
-
-const unreadThread: InboxThreadRead = () => Effect.succeed({ failure: "no thread read" });
 
 function holderIdsOf(held: Held): readonly string[] {
   const latest = new Map<string, number>();
@@ -361,7 +357,7 @@ export function followAccountItems(
   let keptHolders: readonly TaskSummary[] = [];
   let readWhole = false;
   let boundaryMoved = false;
-  const threadRead = dependencies.thread?.(userId) ?? unreadThread;
+  const threadRead = dependencies.thread(userId);
 
   const updateReadWhole = (whole: boolean, standing: SyncStanding | undefined) => {
     if (standing?.past === undefined) readWhole = false;
@@ -383,19 +379,19 @@ export function followAccountItems(
   const sealed = (sync: string | undefined, page?: string) =>
     Effect.gen(function* () {
       const from = readWhole ? "" : sync;
-      const before = dependencies.pins?.held(userId);
+      const before = dependencies.pins.held(userId);
       const fresh = (from ?? "") === "" && page === undefined;
-      dependencies.pins?.expect(userId);
+      dependencies.pins.expect(userId);
       const answer = yield* dependencies.seal(userId, from, page, fresh ? undefined : before);
 
       if ("failure" in answer || answer.settledSince === undefined) {
-        dependencies.pins?.missed(userId);
+        dependencies.pins.missed(userId);
 
         return answer;
       }
 
       const settledFrom = String(answer.settledSince);
-      dependencies.pins?.hold(userId, settledFrom);
+      dependencies.pins.hold(userId, settledFrom);
 
       if (before !== undefined && before !== settledFrom) boundaryMoved = true;
 
@@ -449,10 +445,10 @@ export function followAccountItems(
       const answerer: InboxAnswerer = Symbol("inbox attempt");
 
       const recorded = (collection: InboxRowsCollection) =>
-        dependencies.answers?.told(userId, collection, answerer);
+        dependencies.answers.told(userId, collection, answerer);
 
       yield* Effect.addFinalizer(() =>
-        Effect.sync(() => dependencies.answers?.cleared(userId, answerer)),
+        Effect.sync(() => dependencies.answers.cleared(userId, answerer)),
       );
 
       const toldNow = Effect.suspend(() => {
@@ -479,7 +475,7 @@ export function followAccountItems(
           return toldNow;
         });
 
-      if (dependencies.inboxKeeping?.() === INBOX_KEEPING.LEAN) {
+      if (dependencies.inboxKeeping() === INBOX_KEEPING.LEAN) {
         const threads = yield* dependencies.pool.stand(INBOX_THREAD, {
           redraw: () => Effect.void,
           confirmation: () => confirmationOf(wait),
@@ -507,23 +503,21 @@ export function followAccountItems(
           pool: dependencies.pool,
           items: threads,
           messages,
-          words: dependencies.keptWords ?? keptWordsInMemory(),
-          tasksListed: dependencies.tasksListed ?? noneListed,
+          words: dependencies.keptWords,
+          tasksListed: dependencies.tasksListed,
           onTxWait: (handed) => {
             wait = handed;
           },
           decoded: (rows, read) => {
             for (const [part, count] of droppedParts(ACCOUNT_ITEMS_PARTS, read, rows)) {
-              dependencies.dropped?.(part, count);
+              dependencies.dropped(part, count);
             }
 
-            dependencies.carried?.(rows.stamps.map((stamp) => stamp.id));
+            dependencies.carried(rows.stamps.map((stamp) => stamp.id));
           },
           readerId: userId,
-          ...(dependencies.pins === undefined ? undefined : { pins: dependencies.pins }),
-          ...(dependencies.leftLive === undefined
-            ? undefined
-            : { leftLive: (dropped) => dependencies.leftLive?.(userId, dropped) ?? Effect.void }),
+          pins: dependencies.pins,
+          leftLive: (dropped) => dependencies.leftLive(userId, dropped),
           tell: (told) =>
             Effect.suspend(() => {
               answered = true;
@@ -573,19 +567,19 @@ export function followAccountItems(
           const moved = yield* items.answer(sent, {
             held: inboxInOrder([...after.values()].map((each) => each.item)).map((item) => item.id),
             ...(at === undefined ? undefined : { at }),
-            cursor: keptOf(after, keptAt, dependencies.tasksListed ?? noneListed, keptHolders),
+            cursor: keptOf(after, keptAt, dependencies.tasksListed, keptHolders),
           });
 
           told = inboxItemsPatched(told, [...moved, ...placed], was, after, toldRow);
           yield* toldNow;
         });
 
-      dependencies.pins?.expect(userId);
+      dependencies.pins.expect(userId);
       const stored = items.synced();
 
       const kept = items.loaded
         ? Option.getOrElse(decodeKept(items.stored), () =>
-            keptOfPlaced(stored, dependencies.tasksListed ?? noneListed),
+            keptOfPlaced(stored, dependencies.tasksListed),
           )
         : undefined;
 
@@ -600,8 +594,7 @@ export function followAccountItems(
 
       const every = kept !== undefined && stored.length === Object.keys(kept.plans).length;
 
-      const pinned =
-        dependencies.pins === undefined || dependencies.pins.held(userId) !== undefined;
+      const pinned = dependencies.pins.held(userId) !== undefined;
 
       const from = every && pinned ? (kept.at ?? "") : "";
 
@@ -634,7 +627,7 @@ export function followAccountItems(
           const moved = takeBoundaryMoved(standing);
 
           if (dropped.length > 0 || moved) {
-            yield* dependencies.leftLive?.(userId, dropped) ?? Effect.void;
+            yield* dependencies.leftLive(userId, dropped);
           }
         });
 
@@ -650,10 +643,10 @@ export function followAccountItems(
         INBOX_ITEMS_ROWS,
         (decoded, standing, read) => {
           for (const [part, count] of droppedParts(ACCOUNT_ITEMS_PARTS, read, decoded)) {
-            dependencies.dropped?.(part, count);
+            dependencies.dropped(part, count);
           }
 
-          dependencies.carried?.(decoded.stamps.map((stamp) => stamp.id));
+          dependencies.carried(decoded.stamps.map((stamp) => stamp.id));
 
           return landed(decoded, standing);
         },

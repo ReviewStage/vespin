@@ -237,7 +237,7 @@ interface SandboxRequestsDependencies {
   readonly decider: GatewayDecider;
   readonly seeds: string;
   readonly image: (digest: string) => Effect.Effect<AgentImage>;
-  readonly machines?: string | undefined;
+  readonly machines: string;
   readonly diskFreeBytes?: DiskFreeBytes | undefined;
   readonly arch: DeviceArch;
   readonly capacity: HostCapacity;
@@ -785,10 +785,6 @@ interface SeedFiles {
   readonly emptyWritten: Effect.Effect<void, VmStepFailed>;
 }
 
-interface DiskGuard {
-  readonly availableForSeed: () => Effect.Effect<number | undefined>;
-}
-
 const seedFilesIn = (fileSystem: FileSystem.FileSystem, folder: string): SeedFiles => {
   const empty = path.join(folder, SEED_DISK.EMPTY_BASE);
   const partial = `${empty}.partial`;
@@ -811,7 +807,7 @@ const vmAnswers = (
   following: CommandFollowing,
   seeds: SeedFiles,
   image: SandboxRequestsDependencies["image"],
-  disk: DiskGuard | undefined,
+  availableForSeed: Effect.Effect<number | undefined>,
 ) => {
   const seedLock = Semaphore.makeUnsafe(1);
 
@@ -1206,23 +1202,21 @@ const vmAnswers = (
   };
 
   const seedSpaceChecked = (base: string) =>
-    disk === undefined
-      ? Effect.void
-      : Effect.gen(function* () {
-          const available = yield* disk.availableForSeed();
+    Effect.gen(function* () {
+      const available = yield* availableForSeed;
 
-          if (available === undefined || available >= SMOLVM_DISK.SEED_MIN_FREE_BYTES) return;
-          const { report } = yield* Reporter;
+      if (available === undefined || available >= SMOLVM_DISK.SEED_MIN_FREE_BYTES) return;
+      const { report } = yield* Reporter;
 
-          report(
-            `${PRODUCT_NAME} host: refused publishing seed ${base} because free disk space is low.`,
-            {
-              reason: `${available} bytes free, ${SMOLVM_DISK.SEED_MIN_FREE_BYTES} bytes required`,
-            },
-          );
+      report(
+        `${PRODUCT_NAME} host: refused publishing seed ${base} because free disk space is low.`,
+        {
+          reason: `${available} bytes free, ${SMOLVM_DISK.SEED_MIN_FREE_BYTES} bytes required`,
+        },
+      );
 
-          return yield* new VmStepFailed({ reason: REASON.DISK_LOW });
-        });
+      return yield* new VmStepFailed({ reason: REASON.DISK_LOW });
+    });
 
   const published = (name: string, base: string) =>
     seedSpaceChecked(base).pipe(
@@ -1510,13 +1504,6 @@ export function composeSandboxRequests(
       const answering = yield* FiberSet.make();
       const followers = yield* FiberSet.make();
 
-      const diskGuard: DiskGuard | undefined =
-        machines === undefined
-          ? undefined
-          : {
-              availableForSeed: () => (readDiskFree ?? diskFreeBytes)(seeds),
-            };
-
       const outcomeOf = vmAnswers(
         socket,
         decider,
@@ -1525,7 +1512,7 @@ export function composeSandboxRequests(
         commandFollowing(socket, followers),
         seedFilesIn(fileSystem, seeds),
         image,
-        diskGuard,
+        (readDiskFree ?? diskFreeBytes)(seeds),
       );
 
       const { loop, guard } = followed(answering, outcomeOf);

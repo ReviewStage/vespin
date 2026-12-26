@@ -6,7 +6,7 @@ import {
   firstRead,
   LiveBroken,
   type LiveFailure,
-  liveRows,
+  liveAnswers,
   reportingDecoder,
   resealWait,
   type SealedRead,
@@ -57,7 +57,7 @@ export function pushLive<Part extends string, Value>(
 
     let published = false;
 
-    const rows = liveRows({ poll: (after) => dependencies.seal(true, after) }, sealed);
+    const rows = liveAnswers({ poll: (after) => dependencies.seal(true, after) }, sealed);
 
     yield* Stream.runForEach(rows, (read) =>
       Effect.andThen(
