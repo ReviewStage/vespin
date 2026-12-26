@@ -33,7 +33,7 @@ The presses that matter most:
 
 ```sh
 STAGE='/app?fixture=tasks-open&scale=large&move=none&every=0'
-AGENTS='li[data-row-key*="-000000004e"]:not([data-current]) .ui-list-row-main'
+AGENTS=':is([data-row-key$="4e21"], [data-row-key$="4e24"], [data-row-key$="4e27"]):not([data-current]) .ui-list-row-main'
 node tools/bench/bench.ts \
   --build before=http://localhost:4310 --build after=http://localhost:4311 \
   --scene "open=$STAGE" --press "open=$AGENTS" \
@@ -43,8 +43,8 @@ node tools/bench/bench.ts \
   --warm 5 --steps 15 --settle 400 --rounds 3 --top 20
 ```
 
-`$AGENTS` are the generated agents that have a transcript; the rest open an empty page. `$CHATS`, below, are the two
-Managers with a chat.
+`$AGENTS` are generated agents with a transcript, each on its own task. `$CHATS`,
+below, are the two Managers with a chat.
 
 A press that opens what the app holds must draw it in under 100 ms. `--budget`
 reads the `surface.open` measure the app takes, to the first frame with content:
@@ -60,9 +60,9 @@ node tools/bench/bench.ts --build after=http://localhost:4311 \
   --warm 5 --steps 15 --settle 400 --rounds 3
 ```
 
-It fails where the median is over, or where an open drew nothing held or a
-placeholder first. A sandbox is slower than a member's machine: judge the
-number on a Mac, and compare it with the base build's in a sandbox.
+It fails where the median is over, or where a press opened nothing, drew nothing
+held, or drew a placeholder first. A sandbox is slower than a member's machine:
+judge the number on a Mac, and compare it with the base build's in a sandbox.
 
 For a row moving on its own, use `move=task` in the address and no `--press`.
 

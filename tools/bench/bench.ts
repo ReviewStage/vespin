@@ -27,6 +27,7 @@ interface SurfaceOpen {
   readonly kind: string;
   readonly source: string;
   readonly placeholder: string;
+  readonly rows: number;
   readonly endedAt: number;
 }
 
@@ -94,6 +95,8 @@ interface CdpSession {
 const VIEWPORT = { width: 1280, height: 840 } as const;
 
 const PRESS_WAIT_MS = 5000;
+
+const PRESS_INSET_PX = 40;
 
 const WHOLE_COUNT = /^\d+$/;
 
@@ -168,6 +171,7 @@ const PRESS_SHIM = `(() => {
       kind: detail["surface.kind"],
       source: detail["surface.source"],
       placeholder: detail["surface.placeholder"],
+      rows: detail["surface.rows"],
       endedAt: startTime + duration,
     });
   }).observe({ type: "measure" });
@@ -203,7 +207,7 @@ function pressPlace(selector: string, at: number): string {
   const element = matched[${at} % matched.length];
   element.scrollIntoView({ block: "nearest" });
   const box = element.getBoundingClientRect();
-  return { x: box.left + box.width / 2, y: box.top + box.height / 2 };
+  return { x: box.left + Math.min(box.width / 2, ${PRESS_INSET_PX}), y: box.top + box.height / 2 };
 })()`;
 }
 
@@ -543,7 +547,7 @@ function timedOpens(cost: StepCost, kind: string): readonly TimedOpen[] {
     .filter((open) => open.kind === kind)
     .map((open) => ({
       ms: Math.max(open.endedAt - startedAt, press?.paintMs ?? 0),
-      held: open.source !== "network" && open.placeholder === "none",
+      held: open.source !== "network" && open.placeholder === "none" && open.rows > 0,
     }));
 }
 
@@ -562,9 +566,13 @@ function heldBudgets(
       const steps = (rounds.get(build.label) ?? []).flat();
       const opens = steps.flatMap((cost) => timedOpens(cost, kind));
 
-      if (opens.length === 0) {
+      const silent = steps.filter((cost) => timedOpens(cost, kind).length === 0).length;
+
+      if (steps.length === 0 || silent > 0) {
         held = false;
-        say(`BROKEN: ${label} · ${build.label} no press opened \`${kind}\`: check the kind`);
+        say(
+          `BROKEN: ${label} · ${build.label} ${silent} of ${steps.length} presses opened no \`${kind}\` before the step settled`,
+        );
         continue;
       }
 
@@ -574,7 +582,7 @@ function heldBudgets(
       const kept = unheld === 0 && middle < mostMs;
       held &&= kept;
       say(
-        `${kept ? "held" : "BROKEN"}: ${label} · ${build.label} press → \`${kind}\` content ${middle.toFixed(0)} ms at the median, ${Math.max(...times).toFixed(0)} ms at worst, over ${opens.length} opens in ${steps.length} presses (under ${mostMs})${unheld === 0 ? "" : `, and ${unheld} drew nothing held or a placeholder first`}`,
+        `${kept ? "held" : "BROKEN"}: ${label} · ${build.label} press → \`${kind}\` content ${middle.toFixed(0)} ms at the median, ${Math.max(...times).toFixed(0)} ms at worst, over ${opens.length} opens (under ${mostMs})${unheld === 0 ? "" : `, and ${unheld} drew nothing held or a placeholder first`}`,
       );
     }
   }
@@ -619,7 +627,7 @@ if (values.help || values.build === undefined || values.scene === undefined) {
   --top      list each build's N components rendered most per step (0)
   --expect   label=Component:most fails the run when a step of that scene re-renders Component more than most times
   --expect-drawn  label=Component:most the same, counting every render, mounts included
-  --budget   label=kind:ms fails the run when the presses' median to that surface.kind's content is ms or more, or one drew nothing held or a placeholder first
+  --budget   label=kind:ms fails the run when the presses' median to that surface.kind's content is ms or more, or one drew nothing held, drew a placeholder first, or never opened
 
 See tools/bench/README.md.`);
   process.exit(values.help ? 0 : 1);
