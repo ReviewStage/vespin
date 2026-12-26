@@ -215,6 +215,13 @@ it.layer(getTestDB())("a default agent on a fast model", (it) => {
         );
 
       assert.deepEqual(yield* saved(home), { ...agent, model: OPUS.id });
+      const refused = yield* ask(request(owner, { workspaceId: second, agent }));
+      assert.equal(refused.status, HOSTED_HTTP_STATUS.BAD_REQUEST);
+
+      yield* connectAgentApiKeys(owner, {
+        workspaceId: second,
+        anthropicFast: FAST_ACCESS.ENABLED,
+      });
       assert.deepEqual(yield* saved(second), agent);
     }),
   );
