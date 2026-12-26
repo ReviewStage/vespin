@@ -1,6 +1,5 @@
 import { it } from "@effect/vitest";
 import {
-  FAST_ACCESS,
   PROVIDER_KEY_PROVIDER,
   PROVIDER_KEY_STATUS,
   type ProviderKeyProvider,
@@ -9,7 +8,7 @@ import { jsonResponse, recordingHttpClient } from "@repo/wire/testing";
 import { Effect, Fiber, Redacted } from "effect";
 import { TestClock } from "effect/testing";
 import { describe, expect } from "vitest";
-import { validateProviderApiKey } from "./provider-key-check.js";
+import { type ProviderKeyChecked, validateProviderApiKey } from "./provider-key-check.js";
 
 const KEY = "test-key-0000000000000000000000000000abcd";
 
@@ -45,13 +44,25 @@ const scopeMissing = {
 
 const anthropicError = (type: string, message: string) => ({
   type: "error",
-  error: { type, message },
+  error: { type, message, details: { error_code: type } },
 });
 
-describe.each([
+interface ProviderAnswers {
+  readonly provider: ProviderKeyProvider;
+  readonly url: string;
+  readonly header: string;
+  readonly sent: string;
+  readonly answers: readonly {
+    readonly said: string;
+    readonly status: number;
+    readonly body: Parameters<typeof jsonResponse>[0];
+    readonly reads: ProviderKeyChecked;
+  }[];
+}
+
+describe.each<ProviderAnswers>([
   {
     provider: PROVIDER_KEY_PROVIDER.OPENAI,
-    method: "GET",
     url: "https://api.openai.com/v1/models",
     header: "authorization",
     sent: `Bearer ${KEY}`,
@@ -67,7 +78,6 @@ describe.each([
   },
   {
     provider: PROVIDER_KEY_PROVIDER.GOOGLE,
-    method: "GET",
     url: "https://generativelanguage.googleapis.com/v1beta/models",
     header: "x-goog-api-key",
     sent: KEY,
@@ -88,7 +98,6 @@ describe.each([
   },
   {
     provider: PROVIDER_KEY_PROVIDER.CURSOR,
-    method: "GET",
     url: "https://api.cursor.com/v1/models",
     header: "authorization",
     sent: `Bearer ${KEY}`,
@@ -112,18 +121,11 @@ describe.each([
   },
   {
     provider: PROVIDER_KEY_PROVIDER.ANTHROPIC,
-    method: "POST",
-    url: "https://api.anthropic.com/v1/messages",
+    url: "https://api.anthropic.com/v1/models",
     header: "x-api-key",
     sent: KEY,
     answers: [
-      { said: "a message", status: 200, body: {}, reads: { fastAccess: FAST_ACCESS.ENABLED } },
-      {
-        said: "no fast mode",
-        status: 429,
-        body: anthropicError("rate_limit_error", "This exceeds your rate limit of 0 fast mode"),
-        reads: { fastAccess: FAST_ACCESS.NOT_ENABLED },
-      },
+      { said: "a model list", status: 200, body: { data: [] }, reads: {} },
       {
         said: "a wrong key",
         status: 401,
@@ -137,16 +139,11 @@ describe.each([
         reads: INVALID,
       },
       { said: "a 403 that names no key error", status: 403, body: {}, reads: {} },
-      {
-        said: "spent credit",
-        status: 400,
-        body: anthropicError("invalid_request_error", "Your credit balance is too low"),
-        reads: { refused: PROVIDER_KEY_STATUS.QUOTA_EXCEEDED },
-      },
+      { said: "a rate limit", status: 429, body: {}, reads: {} },
       { said: "an outage", status: 503, body: {}, reads: {} },
     ],
   },
-])("checking a key with $provider", ({ provider, method, url, header, sent, answers }) => {
+])("checking a key with $provider", ({ provider, url, header, sent, answers }) => {
   it.effect.each(answers)("reads $status, $said", ({ status, body, reads }) =>
     Effect.gen(function* () {
       const { check, requests } = checked(provider, () => jsonResponse(body, status));
@@ -154,7 +151,7 @@ describe.each([
       expect(yield* check).toEqual(reads);
       expect(
         requests.map((request) => [request.method, request.url, request.headers.get(header)]),
-      ).toEqual([[method, url, sent]]);
+      ).toEqual([["GET", url, sent]]);
     }),
   );
 

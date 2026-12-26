@@ -17,7 +17,6 @@ import {
   type ChatGptDeviceStartAnswer,
   chatGptDevicePollAnswerSchema,
   chatGptDeviceStartAnswerSchema,
-  FAST_ACCESS,
   PROVIDER_KEY_KIND,
   PROVIDER_KEY_PROVIDER,
   PROVIDER_KEY_QUERY,
@@ -116,7 +115,9 @@ const openAiAuth =
     return new Response(null, { status: HTTP_STATUS.OK });
   };
 
-const FAST_CHECK_URL = "https://api.anthropic.com/v1/messages";
+const ANTHROPIC_MODELS_URL = "https://api.anthropic.com/v1/models";
+
+const CLAUDE_USAGE_URL = "https://api.anthropic.com/v1/messages";
 
 const CURSOR_MODELS_URL = "https://api.cursor.com/v1/models";
 
@@ -147,13 +148,13 @@ function keyOf(headers: Headers): string {
   );
 }
 
-type FastAnswers = ReadonlyMap<string, Response>;
+type ClaudeUsageAnswers = ReadonlyMap<string, Response>;
 
 const openAccounts = (
   options: {
     ring?: string;
     provider?: ProviderAnswers;
-    fast?: FastAnswers;
+    claudeUsage?: ClaudeUsageAnswers;
     cursor?: Response;
     auth?: (request: RecordedRequest) => Response;
     usage?: (request: RecordedRequest) => Response;
@@ -182,8 +183,8 @@ const openAccounts = (
         ? (options.auth ?? openAiAuth())(request)
         : request.url === CHATGPT_USAGE_URL
           ? (options.usage?.(request) ?? jsonResponse({}, HTTP_STATUS.UNAUTHORIZED))
-          : request.url === FAST_CHECK_URL
-            ? (options.fast?.get(keyOf(request.headers))?.clone() ?? jsonResponse({}))
+          : request.url === CLAUDE_USAGE_URL
+            ? (options.claudeUsage?.get(keyOf(request.headers))?.clone() ?? jsonResponse({}))
             : request.url === CURSOR_MODELS_URL && options.cursor !== undefined
               ? options.cursor.clone()
               : jsonResponse({}, answers.get(keyOf(request.headers)) ?? HTTP_STATUS.UNAUTHORIZED),
@@ -445,10 +446,9 @@ const countedRejections = (userId: string) =>
 
 it.layer(getTestDB())("the provider keys route", (it) => {
   it.effect(
-    "a key is kept and answered as its hint, unverified, at the instant it was saved, and never as itself; an Anthropic key is asked about fast mode alone",
+    "a key is kept and answered as its hint, unverified, at the instant it was saved, and never as itself; its provider is asked for its model list alone",
     () =>
       Effect.gen(function* () {
-        const db = yield* Database;
         const { owner, ask, checks } = yield* openAccounts({ ring: KEK.ONE });
         yield* TestClock.adjust("1 hour");
         const savedAt = yield* Clock.currentTimeMillis;
@@ -476,16 +476,8 @@ it.layer(getTestDB())("the provider keys route", (it) => {
         assert.deepEqual(countedProviders(owner), [{ provider: PROVIDER_KEY_PROVIDER.ANTHROPIC }]);
         assert.deepEqual(
           checks.map((check) => [check.url, keyOf(check.headers)]),
-          [[FAST_CHECK_URL, KEY.ANTHROPIC]],
-          "the provider is asked once, about fast mode, and never whether it accepts the key",
+          [[ANTHROPIC_MODELS_URL, KEY.ANTHROPIC]],
         );
-
-        const rows = yield* db
-          .select({ fastAccess: accountProviderKey.fastAccess })
-          .from(accountProviderKey)
-          .where(eq(accountProviderKey.userId, owner));
-
-        assert.deepEqual(rows, [{ fastAccess: FAST_ACCESS.ENABLED }]);
       }),
   );
 
@@ -523,7 +515,6 @@ it.layer(getTestDB())("the provider keys route", (it) => {
         const { owner, ask, checks, logged } = yield* openAccounts({
           ring: KEK.ONE,
           provider: refusing,
-          fast: new Map([[KEY.ANTHROPIC, jsonResponse({}, HTTP_STATUS.FORBIDDEN)]]),
         });
 
         const unnamed = keysOf(
@@ -560,50 +551,32 @@ it.layer(getTestDB())("the provider keys route", (it) => {
 
         assert.deepEqual(
           checks.map((check) => check.url),
-          [FAST_CHECK_URL, OPENAI_MODELS_URL, CURSOR_MODELS_URL, GEMINI_MODELS_URL],
+          [ANTHROPIC_MODELS_URL, OPENAI_MODELS_URL, CURSOR_MODELS_URL, GEMINI_MODELS_URL],
           "each provider is asked once about its own key",
         );
       }),
   );
 
   it.effect.each([
-    {
-      status: 402,
-      type: "billing_error",
-      message: "There is an issue with your billing.",
-      stands: PROVIDER_KEY_STATUS.QUOTA_EXCEEDED,
-    },
-    {
-      status: 400,
-      type: "invalid_request_error",
-      message: "Your credit balance is too low to access the Anthropic API.",
-      stands: PROVIDER_KEY_STATUS.QUOTA_EXCEEDED,
-    },
-    {
-      status: 529,
-      type: "overloaded_error",
-      message: "Overloaded",
-      stands: PROVIDER_KEY_STATUS.UNVERIFIED,
-    },
+    { status: HTTP_STATUS.UNAUTHORIZED, rejected: PROVIDER_KEY_REJECTION.INVALID, stands: [] },
+    { status: 529, rejected: undefined, stands: [PROVIDER_KEY_STATUS.UNVERIFIED] },
   ])(
-    "an Anthropic key answered $status $type is kept, and the save itself answers it $stands",
-    ({ status, type, message, stands }) =>
+    "an Anthropic key answered $status is rejected as $rejected and stands as $stands",
+    ({ status, rejected, stands }) =>
       Effect.gen(function* () {
         const { owner, ask } = yield* openAccounts({
           ring: KEK.ONE,
-          fast: new Map([
-            [KEY.ANTHROPIC, jsonResponse({ type: "error", error: { type, message } }, status)],
-          ]),
+          provider: new Map([[KEY.ANTHROPIC, status]]),
         });
 
         const saved = keysOf(
           yield* ask(save(owner, PROVIDER_KEY_PROVIDER.ANTHROPIC, KEY.ANTHROPIC)),
         );
 
-        assert.equal(saved.rejected, undefined);
+        assert.equal(saved.rejected, rejected);
         assert.deepEqual(
           saved.keys.map((kept) => kept.status),
-          [stands],
+          stands,
         );
       }),
   );
@@ -945,8 +918,8 @@ it.layer(getTestDB())("the provider keys route", (it) => {
         );
         assert.deepEqual(
           askedUrls(),
-          [FAST_CHECK_URL],
-          "a key without a gateway is asked about fast mode alone",
+          [ANTHROPIC_MODELS_URL],
+          "a key without a gateway is checked with the provider",
         );
         assert.ok(logged.every((line) => !line.includes(token) && !line.includes(gateway)));
       }),
@@ -963,7 +936,7 @@ it.layer(getTestDB())("the provider keys route", (it) => {
 
         const { owner, other, ask, checks, logged } = yield* openAccounts({
           ring: KEK.ONE,
-          fast: new Map([
+          claudeUsage: new Map([
             [
               SETUP_TOKEN,
               new Response("{}", {
@@ -1026,7 +999,7 @@ it.layer(getTestDB())("the provider keys route", (it) => {
         assert.deepEqual(removed, { keys: [] });
         assert.deepEqual(
           checks.map((check) => check.url),
-          [FAST_CHECK_URL],
+          [CLAUDE_USAGE_URL],
           "the save reads the plan's usage once",
         );
         assert.ok(!saved.text.includes(SETUP_TOKEN));

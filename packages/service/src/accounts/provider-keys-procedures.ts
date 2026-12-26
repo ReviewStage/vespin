@@ -509,7 +509,7 @@ export function providerKeysProcedures(seams: ProviderKeysProcedureSeams) {
         const saved = {
           provider,
           hint: baseUrl === null ? providerKeyHint(key) : gatewayTokenHint(Redacted.value(key)),
-          fastAccess: checked.fastAccess ?? null,
+          fastAccess: null,
           now: yield* DateTime.nowAsDate,
           placement: {
             ...(input.subscriptionId === undefined
