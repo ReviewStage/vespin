@@ -10,6 +10,7 @@ export const TURN_DELIVERY = {
   MAX_DURATION_SECONDS: 300,
   RETENTION: Duration.millis(TURN_DEADLINE.PICKUP_MS),
   GUARD_AFTER: DISPATCH_CLAIM.EXPIRY,
+  GATHER_FOR: Duration.seconds(30),
   BUSY_AGAIN: Duration.seconds(5),
   TAKE_GRACE: Duration.seconds(30),
   PUBLISH_WAIT: Duration.seconds(5),

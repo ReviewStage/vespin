@@ -12,7 +12,8 @@ import { underDispatchClaim } from "@repo/database/models/dispatch-claim";
 import { holdingAgentLines, runnerLineWaitingSince } from "@repo/database/models/runner-line-store";
 import { turnStarted } from "@repo/database/models/turn-standing";
 import { storeWriter, unsentTurnLines } from "@repo/database/models/writer";
-import { AGENT_MACHINE } from "@repo/features/agent-wire";
+import { MESSAGE_SENDER } from "@repo/database/storage-vocabulary";
+import { AGENT_KIND, AGENT_MACHINE } from "@repo/features/agent-wire";
 import { HARNESS_SPEC } from "@repo/features/harness-spec";
 import { TURN_FAILURE } from "@repo/features/turn-run";
 import { causeKind, failureKind } from "@repo/runtime/effect";
@@ -226,7 +227,10 @@ const unsentLinesSent = (ctx: RunnerContext, sessionId: string, agent: Agent) =>
 
           if (taken.outcome !== SESSION_SEND_OUTCOME.ACCEPTED) return Option.none<string>();
           session = taken.sessionId;
-          yield* Effect.logWarning("a queued turn's line had never been sent and was sent again");
+
+          if (line.sender !== MESSAGE_SENDER.AGENT || agent.kind !== AGENT_KIND.MANAGER) {
+            yield* Effect.logWarning("a queued turn's line had never been sent and was sent again");
+          }
         }
 
         return Option.some(session);
