@@ -2357,7 +2357,7 @@ function ManagerThreadTabBody({
   useMessageReveal({
     agentId: agent.id,
     shown,
-    caughtUp: rootLine !== undefined && (ready || holdsReplies),
+    caughtUp: rootLine !== undefined && ready,
     whole: before === undefined && (thread?.gaps?.length ?? 0) === 0,
     olderFailed,
     loadOlder: () => {
