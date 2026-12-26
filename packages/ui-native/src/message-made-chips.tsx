@@ -1,8 +1,4 @@
-import {
-  inboxItemPlace,
-  LINK_DESTINATION,
-  pullRequestAddressOf,
-} from "@repo/features/link-grammar";
+import { LINK_DESTINATION, pullRequestAddressOf } from "@repo/features/link-grammar";
 import {
   MADE_KIND,
   MADE_LEAD_WORDS,
@@ -69,7 +65,6 @@ function canDrawThing(thing: MadeThing, stepOf: WorkspaceStepOf): boolean {
   switch (thing.kind) {
     case MADE_KIND.TASK:
     case MADE_KIND.AGENT:
-    case MADE_KIND.THREAD:
       return stepOf(thing.workspaceId) !== undefined;
     case MADE_KIND.PULL_REQUEST:
       return pullRequestAddressOf(thing.url) !== undefined;
@@ -116,25 +111,6 @@ function MadeChip({
 
     case MADE_KIND.PULL_REQUEST:
       return <PullRequestLinkChip url={thing.url} onOpenLink={onOpenLink} />;
-
-    case MADE_KIND.THREAD: {
-      const workspace = stepOf(thing.workspaceId);
-
-      if (workspace === undefined) return null;
-
-      return (
-        <PlaceLinkChip
-          place={inboxItemPlace({
-            itemId: thing.itemId,
-            taskId: thing.taskId,
-            agentId: thing.agentId,
-          })}
-          workspace={workspace}
-          fallback={thing.title}
-          onOpenLink={onOpenLink}
-        />
-      );
-    }
   }
 }
 

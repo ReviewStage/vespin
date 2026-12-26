@@ -1,13 +1,6 @@
 import { describe, expect, test } from "vitest";
 import { FROM_MESSAGE_HOW } from "./agent-wire.js";
-import {
-  MADE_KIND,
-  madeCountsWords,
-  madeLines,
-  madeThreadsAmong,
-  madeThreadsIn,
-  messagesMade,
-} from "./message-made-model.js";
+import { MADE_KIND, madeCountsWords, madeLines, messagesMade } from "./message-made-model.js";
 
 const MANAGER = "manager";
 const OTHER_MANAGER = "other-manager";
@@ -296,93 +289,9 @@ test("what a thread's reply started rolls up to its root once rolled, and stays 
   expect(messagesMade({ ...rows, rolled: true })).toEqual(new Map([["root", [root, reply]]]));
 });
 
-test("a thread joins the message it came from, under what posted it or on its own", () => {
-  const thread = (id: string, agentId: string, taskId: string | null, chatId: string) => ({
-    id,
-    title: `Title of ${id}`,
-    workspaceId: HOME,
-    createdAt: 5,
-    agentId,
-    taskId,
-    fromMessage: from(chatId === "elsewhere" ? OTHER_MANAGER : MANAGER, chatId),
-  });
-
-  const made = messagesMade({
-    managerId: MANAGER,
-    tasks: [
-      { id: "task-ship", workspaceId: HOME, createdAt: 1, fromMessage: from(MANAGER, "ask") },
-    ],
-    agents: [
-      {
-        id: "agent-ship",
-        workspaceId: HOME,
-        taskId: "task-ship",
-        createdAt: 2,
-        fromMessage: from(MANAGER, "ask"),
-      },
-    ],
-    pullRequests: [
-      { url: "https://github.com/a/b/pull/1", agentId: "agent-ship", taskId: "task-ship" },
-    ],
-    threads: [
-      thread("thread-asked", "agent-ship", "task-ship", "ask"),
-      thread("thread-own", MANAGER, null, "later"),
-      thread("thread-other", "agent-ship", "task-ship", "elsewhere"),
-    ],
-  });
-
-  expect(made).toEqual(
-    new Map([
-      [
-        "ask",
-        [
-          {
-            kind: MADE_KIND.TASK,
-            taskId: "task-ship",
-            workspaceId: HOME,
-            under: [
-              { kind: MADE_KIND.PULL_REQUEST, url: "https://github.com/a/b/pull/1" },
-              {
-                kind: MADE_KIND.THREAD,
-                itemId: "thread-asked",
-                title: "Title of thread-asked",
-                agentId: "agent-ship",
-                taskId: "task-ship",
-                workspaceId: HOME,
-              },
-            ],
-          },
-        ],
-      ],
-      [
-        "later",
-        [
-          {
-            kind: MADE_KIND.THREAD,
-            itemId: "thread-own",
-            title: "Title of thread-own",
-            agentId: MANAGER,
-            taskId: null,
-            workspaceId: HOME,
-          },
-        ],
-      ],
-    ]),
-  );
-});
-
-test("each started task or agent is its own line, followed by the PRs and asks it opened", () => {
+test("each started task or agent is its own line, followed by the PRs it opened", () => {
   const shipPull = { kind: MADE_KIND.PULL_REQUEST, url: "https://github.com/a/b/pull/1" } as const;
   const subPull = { kind: MADE_KIND.PULL_REQUEST, url: "https://github.com/a/b/pull/2" } as const;
-
-  const ask = {
-    kind: MADE_KIND.THREAD,
-    itemId: "ask",
-    title: "Ship it?",
-    agentId: "agent-elsewhere",
-    taskId: null,
-    workspaceId: HOME,
-  } as const;
 
   const subAgent = {
     kind: MADE_KIND.AGENT,
@@ -405,11 +314,10 @@ test("each started task or agent is its own line, followed by the PRs and asks i
     under: [shipPull, subTask],
   } as const;
 
-  expect(madeLines([shipTask, ask], () => true)).toEqual([
+  expect(madeLines([shipTask], () => true)).toEqual([
     { thing: shipTask, follows: [shipPull] },
     { thing: subTask, follows: [] },
     { thing: subAgent, follows: [subPull] },
-    { thing: ask, follows: [] },
   ]);
 });
 
@@ -421,56 +329,7 @@ describe("madeCountsWords", () => {
         { kind: MADE_KIND.TASK, taskId: "t1", workspaceId: HOME },
         { kind: MADE_KIND.TASK, taskId: "t2", workspaceId: HOME },
         { kind: MADE_KIND.AGENT, agentId: "a1", workspaceId: HOME },
-        {
-          kind: MADE_KIND.THREAD,
-          itemId: "i1",
-          title: "Ask",
-          agentId: "a1",
-          taskId: null,
-          workspaceId: HOME,
-        },
-        {
-          kind: MADE_KIND.THREAD,
-          itemId: "i2",
-          title: "Ask 2",
-          agentId: "a1",
-          taskId: null,
-          workspaceId: HOME,
-        },
       ]),
-    ).toBe("2 tasks, 1 agent, 1 PR, 2 asks");
-  });
-});
-
-describe("the threads a Manager's messages made", () => {
-  const theirs = {
-    id: "ask",
-    title: "Which color?",
-    postedAt: 1,
-    agentId: "agent-1",
-    fromMessage: from(MANAGER, "chat"),
-  };
-
-  const others = { ...theirs, id: "other", fromMessage: from(OTHER_MANAGER, "chat") };
-  const unasked = { ...theirs, id: "unasked", fromMessage: undefined };
-
-  test("are read off the feed with the task each stands on", () => {
-    const posted = {
-      task: { "task-1": [theirs, others] },
-      agents: { "agent-1": [unasked, { ...theirs, id: "loose" }] },
-    };
-
-    expect(madeThreadsIn(posted, MANAGER)).toEqual([
-      { ...theirs, taskId: "task-1" },
-      { ...theirs, id: "loose", taskId: null },
-    ]);
-    expect(madeThreadsIn(posted, undefined)).toEqual([]);
-    expect(madeThreadsIn(undefined, MANAGER)).toEqual([]);
-  });
-
-  test("are picked from rows that already name their task", () => {
-    const row = { ...theirs, taskId: "task-1" };
-
-    expect(madeThreadsAmong([row, { ...others, taskId: null }], MANAGER)).toEqual([row]);
+    ).toBe("2 tasks, 1 agent, 1 PR");
   });
 });

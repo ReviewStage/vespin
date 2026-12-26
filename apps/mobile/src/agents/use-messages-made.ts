@@ -1,50 +1,27 @@
 import { linkWorkspaceStep } from "@repo/features/link-grammar";
-import { LIVE_READ } from "@repo/features/live-wire";
 import {
   MADE_TREE,
   type MadeAgentRow,
   type MadePullRequest,
   type MadeTaskRow,
-  type MadeThreadRow,
-  type MadeThreadSource,
   type MessagesMade,
-  madeThreadRowsOf,
-  madeThreadsAmong,
-  madeThreadsIn,
   messagesMade,
   NOTHING_MADE,
 } from "@repo/features/message-made-model";
-import type { AppInboxItems, AppState } from "@repo/host/app-state";
-import { selectInboxHoldings, selectWorkspaces } from "@repo/host/app-state-reads";
-import { INBOX_REACH, type InboxReach } from "@repo/host/inbox-rows";
+import { selectWorkspaces } from "@repo/host/app-state-reads";
 import { AGENT_WINDOW, TASK_WINDOW } from "@repo/host/task-list-windows";
 import type { WorkspaceStepOf } from "@repo/ui-native";
 import { useQuery } from "@tanstack/react-query";
 import { useCallback, useMemo } from "react";
 import { appStateQuery } from "../host/app-state-query.js";
-import { useInboxRows } from "../inbox/inbox-rows.js";
 import {
   useAgentPullRequestsOf,
-  useAgentRowsOf,
   useAgentWindow,
   useTaskPullRequestsOf,
-  useTaskRowsOf,
   useTaskWindow,
 } from "../tasks/task-windows.js";
 
 const NO_IDS: readonly string[] = [];
-
-const NO_THREADS: readonly MadeThreadSource[] = [];
-
-const WHOLE_INBOX: InboxReach = { kind: INBOX_REACH.WHOLE };
-
-function selectNothing(): undefined {
-  return undefined;
-}
-
-function selectInboxRows(state: AppState): AppInboxItems | undefined {
-  return state[LIVE_READ.INBOX_ITEMS].rows ?? undefined;
-}
 
 export interface ChatMade {
   readonly own: MessagesMade;
@@ -143,53 +120,6 @@ export function useMessagesMade(managerId: string | undefined): ChatMade {
     [byAgent, byTask],
   );
 
-  const { data: told } = useQuery({
-    ...appStateQuery,
-    enabled: managerId !== undefined,
-    select: managerId === undefined ? selectNothing : selectInboxHoldings,
-  });
-
-  const stored = told?.stored === true;
-  const storedRows = useInboxRows(stored && managerId !== undefined ? WHOLE_INBOX : undefined);
-
-  const { data: inboxRows } = useQuery({
-    ...appStateQuery,
-    enabled: managerId !== undefined,
-    select: managerId === undefined ? selectNothing : selectInboxRows,
-  });
-
-  const posted = useMemo((): readonly MadeThreadSource[] => {
-    if (managerId === undefined) return NO_THREADS;
-
-    return stored
-      ? madeThreadsAmong(storedRows ?? [], managerId)
-      : madeThreadsIn(inboxRows, managerId);
-  }, [stored, storedRows, inboxRows, managerId]);
-
-  const threadTaskIds = useMemo(() => {
-    const ids = [...new Set(posted.flatMap(({ taskId }) => (taskId === null ? [] : [taskId])))];
-
-    return ids.length === 0 ? NO_IDS : ids;
-  }, [posted]);
-
-  const threadAgentIds = useMemo(() => {
-    if (managerId === undefined || posted.length === 0) return NO_IDS;
-
-    return [...new Set([managerId, ...posted.map((thread) => thread.agentId)])];
-  }, [posted, managerId]);
-
-  const placedTasks = useTaskRowsOf(threadTaskIds);
-  const placedAgents = useAgentRowsOf(threadAgentIds);
-
-  const threads: readonly MadeThreadRow[] = useMemo(() => {
-    if (posted.length === 0) return [];
-    const taskWorkspaces = new Map(placedTasks.map((task) => [task.id, task.workspaceId]));
-    const agentWorkspaces = new Map(placedAgents.map((agent) => [agent.id, agent.workspaceId]));
-    const managerWorkspace = managerId === undefined ? undefined : agentWorkspaces.get(managerId);
-
-    return madeThreadRowsOf(posted, taskWorkspaces, agentWorkspaces, managerWorkspace);
-  }, [posted, placedTasks, placedAgents, managerId]);
-
   return useMemo(() => {
     if (managerId === undefined) return NOTHING_IN_CHAT;
 
@@ -199,9 +129,8 @@ export function useMessagesMade(managerId: string | undefined): ChatMade {
       tasks: madeTasks,
       agents: madeAgents,
       pullRequests,
-      threads,
     };
 
     return { own: messagesMade(rows), rolled: messagesMade({ ...rows, rolled: true }) };
-  }, [managerId, madeTasks, madeAgents, pullRequests, threads]);
+  }, [managerId, madeTasks, madeAgents, pullRequests]);
 }
