@@ -5,6 +5,7 @@ export interface Parking {
 
 export interface Parked<Database> extends Parking {
   readonly use: <A>(step: (database: Database) => Promise<A>) => Promise<A>;
+  readonly now: () => Database | undefined;
   readonly close: () => Promise<void>;
 }
 
@@ -56,6 +57,8 @@ export function parked<Database>(
   let current: Database | undefined = opened;
   let gate = openGate(opened);
   let ended = false;
+  let draining: Database | undefined;
+  let away = false;
   let refused = false;
   let using = 0;
   let idle: (() => void) | undefined;
@@ -89,6 +92,36 @@ export function parked<Database>(
     await closed(database);
   };
 
+  const parkNow = async () => {
+    const standing = current;
+
+    if (standing === undefined || !away) return;
+    current = undefined;
+    draining = standing;
+    const waiting = gateOf<Database>();
+    gate = waiting;
+    await drained();
+
+    if (draining === undefined) return;
+    draining = undefined;
+
+    try {
+      await closed(standing);
+    } catch {
+      current = standing;
+      waiting.open(standing);
+    }
+  };
+
+  const keptOpen = () => {
+    if (draining === undefined) return;
+    current = draining;
+    draining = undefined;
+    gate.open(current);
+    idle?.();
+    idle = undefined;
+  };
+
   const use = async <A>(step: (database: Database) => Promise<A>): Promise<A> => {
     const database = await gate.opened;
 
@@ -102,25 +135,17 @@ export function parked<Database>(
     }
   };
 
-  const park = () =>
-    inTurn(async () => {
-      const standing = current;
+  const park = () => {
+    away = true;
 
-      if (standing === undefined) return;
-      current = undefined;
-      const waiting = gateOf<Database>();
-      gate = waiting;
+    return inTurn(parkNow);
+  };
 
-      try {
-        await shut(standing);
-      } catch {
-        current = standing;
-        waiting.open(standing);
-      }
-    });
+  const resume = () => {
+    away = false;
+    keptOpen();
 
-  const resume = () =>
-    inTurn(async () => {
+    return inTurn(async () => {
       if (ended || current !== undefined) return;
 
       if (refused) {
@@ -139,6 +164,7 @@ export function parked<Database>(
         waiting.refuse(cause);
       }
     });
+  };
 
   const close = () =>
     inTurn(async () => {
@@ -153,5 +179,5 @@ export function parked<Database>(
       if (standing !== undefined) await shut(standing).catch(() => undefined);
     });
 
-  return { use, park, resume, close };
+  return { use, now: () => current, park, resume, close };
 }

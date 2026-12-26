@@ -3,7 +3,7 @@ import { Database } from "@repo/database/core/query";
 import { baseSnapshotBuilt, claimBaseSnapshotBuild } from "@repo/database/models/base-snapshots";
 import { sandboxPoolTable, sandboxReleaseTombstoneTable } from "@repo/database/schemas";
 import { getTestDB } from "@repo/database/testing";
-import { SandboxRegistry, type SandboxRegistryService } from "@repo/sandbox";
+import { isStartLimited, SandboxRegistry, type SandboxRegistryService } from "@repo/sandbox";
 import {
   MEMORY_CALL,
   type MemorySandbox,
@@ -141,6 +141,33 @@ it.layer(getTestDB())("a pool of paused sandboxes", (it) => {
 
       expect(yield* opened(pool, "own")).toBe("own");
       expect(pool.state.deleted).toEqual([ready?.sandboxName]);
+    }),
+  );
+
+  it.effect("a rate-limited resume keeps the pooled box and starts no other", () =>
+    Effect.gen(function* () {
+      let limited = false;
+
+      const pool = instabox({
+        refuse: (call) =>
+          limited && (call === MEMORY_CALL.RESUME || call === MEMORY_CALL.CREATE)
+            ? { status: 429, message: "the start limit is reached", retryAfterSeconds: 31 }
+            : undefined,
+      });
+
+      yield* opened(pool, "warm");
+      const ready = yield* rowsOf(pool);
+      const made = pool.state.made.length;
+      limited = true;
+
+      const failure = yield* Effect.flip(opened(pool, "own"));
+      expect(isStartLimited(failure) && failure.retryAfterSeconds).toBe(31);
+      expect(pool.state.deleted).toEqual([]);
+      expect(pool.state.made).toHaveLength(made);
+      expect(yield* rowsOf(pool)).toEqual(ready);
+
+      limited = false;
+      expect(yield* opened(pool, "own")).toBe(ready[0]?.sandboxName);
     }),
   );
 

@@ -40,6 +40,8 @@ import {
   inboxThreadOlderDrawn,
   inboxThreadOlderOrReading,
   inboxThreadOlderSlidOn,
+  inboxThreadPostInputSchema,
+  inboxThreadPostReadSchema,
   inboxThreadSlideOf,
   inboxThreadWithOlder,
   inboxTodoTicks,
@@ -636,4 +638,13 @@ test("foldedDraft keeps existing picks, takes incoming picks over empty or blank
     press: INBOX_REPLY.CHOSE,
     revision: 3,
   });
+});
+
+test("a new do ask names a step, while one posted before without any still reads", () => {
+  const post = { key: "seats", body: "Raise it.", ask: { type: INBOX_ASK.DO, steps: [] } };
+  const named = { ...post, ask: { ...post.ask, steps: ["Raise the seat limit"] } };
+
+  assert.equal(EffectSchema.is(inboxThreadPostInputSchema)(post), false);
+  assert.equal(EffectSchema.is(inboxThreadPostInputSchema)(named), true);
+  assert.equal(EffectSchema.is(inboxThreadPostReadSchema)(post), true);
 });

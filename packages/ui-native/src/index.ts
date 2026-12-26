@@ -22,7 +22,6 @@ export {
   ASK_GLYPH,
   type AskAct,
   AskActs,
-  type AskStep,
   HeadedAsk,
   OpenAskCard,
   StepList,
@@ -154,6 +153,7 @@ export {
   type ComposerDictation,
   ComposerFoot,
   ComposerInCard,
+  ComposerInDeck,
   type ComposerMenu,
   type ComposerPills,
   type ComposerSaving,
@@ -688,9 +688,9 @@ export {
   cardChoice,
   cardFields,
   chatAnswerParts,
+  doSteps,
   type OptionMediaDoors,
   SettledAskCard,
-  stepOf,
 } from "./settled-ask.js";
 
 export {

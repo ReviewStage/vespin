@@ -120,37 +120,21 @@ export const ANSWER_TONE = {
   BACK: "back",
 } as const;
 
-export type AnswerTone = (typeof ANSWER_TONE)[keyof typeof ANSWER_TONE];
+type AnswerTone = (typeof ANSWER_TONE)[keyof typeof ANSWER_TONE];
 
 export interface AnswerStamp {
   readonly tone: AnswerTone;
   readonly words: string;
 }
 
-function buttonTone(answers: InboxAnswers, ask: InboxReadAsk | undefined): AnswerTone | undefined {
-  if (ask === undefined || !knownAsk(ask) || ask.type !== INBOX_ASK.DECIDE) return undefined;
-
-  if (!decideButtons(ask) || answers.reply !== INBOX_REPLY.CHOSE) return undefined;
-  const label = answers.choices?.[0];
-  const at = ask.options.findIndex((option) => option.label === label);
-
-  if (label === undefined || at < 0) return undefined;
-
-  return at === 0 ? ANSWER_TONE.AHEAD : ANSWER_TONE.BACK;
-}
-
-function toneOf(answers: InboxAnswers, ask: InboxReadAsk | undefined): AnswerTone {
-  const button = buttonTone(answers, ask);
-
-  if (button !== undefined) return button;
-
+function toneOf(answers: InboxAnswers): AnswerTone {
   return answers.reply === INBOX_REPLY.NOT_DONE || answers.reply === INBOX_REPLY.DECLINED
     ? ANSWER_TONE.BACK
     : ANSWER_TONE.AHEAD;
 }
 
 export function sentStamp(answers: InboxAnswers, ask: InboxReadAsk | undefined): AnswerStamp {
-  return { tone: toneOf(answers, ask), words: answerWords(answeredAsk(ask, answers)) };
+  return { tone: toneOf(answers), words: answerWords(answeredAsk(ask, answers)) };
 }
 
 export function answerPicksNothing(answers: InboxAnswers): boolean {

@@ -532,6 +532,12 @@ export function heldSlice<Slice extends SliceKeyed, Key>(options: {
       );
     }
 
+    const relay = (key: Key, rows: AppHostReads[Slice]) => {
+      const read = readOf(key);
+
+      lay(key, read?.kept === true ? { ...read, rows } : { rows });
+    };
+
     const answers = (key: Key): HeldAnswers<AppHostReads[Slice]> => ({
       answered: (rows, confirmedRows) => {
         MutableHashMap.set(
@@ -545,7 +551,7 @@ export function heldSlice<Slice extends SliceKeyed, Key>(options: {
           Queue.offerUnsafe(keeping, { key, forget: options.denied?.(rows) === true });
         }
       },
-      redrawn: (rows) => lay(key, readOf(key)?.kept === true ? { rows, kept: true } : { rows }),
+      redrawn: (rows) => relay(key, rows),
       painted: (rows) => lay(key, { rows, kept: true }),
       refused: (cause) => {
         MutableHashMap.remove(served, key);
@@ -722,7 +728,7 @@ export function heldSlice<Slice extends SliceKeyed, Key>(options: {
       rowsOf: (key) => answers(key).rows(),
       lay: (key, rows) => {
         MutableHashMap.remove(sizes, key);
-        lay(key, readOf(key)?.kept === true ? { rows, kept: true } : { rows });
+        relay(key, rows);
       },
       paged: (key, step) => {
         const rows = step(answers(key).rows());
@@ -733,7 +739,7 @@ export function heldSlice<Slice extends SliceKeyed, Key>(options: {
 
         if (answered !== undefined) MutableHashMap.set(served, key, answered);
         MutableHashMap.remove(sizes, key);
-        lay(key, readOf(key)?.kept === true ? { rows, kept: true } : { rows });
+        relay(key, rows);
 
         if (keptAnswers !== undefined && answered !== undefined) {
           Queue.offerUnsafe(keeping, { key, forget: false });

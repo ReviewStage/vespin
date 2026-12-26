@@ -1,7 +1,7 @@
 import { ACCOUNT_STATUS } from "@repo/credentials/snapshot";
-import { FAILURE_CONDITION, FAILURE_SURFACE } from "@repo/features/shown-failure";
+import { FAILURE_SURFACE } from "@repo/features/shown-failure";
 import { FOLLOWING_WORDS } from "@repo/features/task-followers-model";
-import { CHOOSE_REPOSITORY, repositoryLabel } from "@repo/features/task-list-model";
+import { repositoryLabel } from "@repo/features/task-list-model";
 import type { TaskRelationSubject } from "@repo/features/task-relation-model";
 import {
   DESCRIPTION_ACTOR,
@@ -24,7 +24,6 @@ import {
   type DialogQuestion,
   type MenuRow,
   nextRowOrHead,
-  STATUS_TONE,
   useConfirmDialog,
   useMinute,
 } from "@repo/ui";
@@ -61,7 +60,6 @@ import {
 import { lastEditOf } from "../tasks/description-body.js";
 import { EditedBy, type EditPlace, editAgentsOf, useEditReader } from "../tasks/edit-ref.js";
 import { useFollowerWrites } from "../tasks/following-chip.js";
-import { RepositoryMenuPanel } from "../tasks/repository-chip.js";
 import { PRIORITY_ROWS } from "../tasks/standing-rows.js";
 import { useTaskDelete } from "../tasks/task-delete.js";
 import {
@@ -73,7 +71,6 @@ import {
   versionHistoryItem,
 } from "../tasks/task-menu-items.js";
 import { type TaskRelationDoor, taskRelationMenuPanel } from "../tasks/task-relation-menu.js";
-import { useRepositoryChooser } from "../tasks/task-repository-menus.js";
 import {
   NO_ASSIGNEE,
   NO_MANAGER,
@@ -90,7 +87,6 @@ import {
 } from "../tasks/use-task-relation-writes.js";
 import type { TasksControl } from "../tasks/use-tasks-tab.js";
 import { Time } from "../time.js";
-import { useToast } from "../toast.js";
 import { selectAccount, useAppStateSlice } from "../use-app-state.js";
 import {
   type MenuAction,
@@ -107,14 +103,7 @@ import { type StandingDoor, taskSubject, useStandingDoor } from "./task-row-part
 export interface TaskRowTab
   extends Pick<
     TasksControl,
-    | "shown"
-    | "signedIn"
-    | "me"
-    | "workspaces"
-    | "typedNamesNow"
-    | "onChangeRepository"
-    | "onMoveTask"
-    | "moveTask"
+    "shown" | "signedIn" | "me" | "workspaces" | "typedNamesNow" | "onMoveTask" | "moveTask"
   > {
   readonly onCopyDescription: () => void;
   readonly onOpenHistory: TasksControl["onOpenHistory"];
@@ -132,7 +121,6 @@ export function taskRowTab(tasks: RowTabTasks): TaskRowTab {
     me: tasks.me,
     workspaces: tasks.workspaces,
     typedNamesNow: tasks.typedNamesNow,
-    onChangeRepository: tasks.onChangeRepository,
     onMoveTask: tasks.onMoveTask,
     moveTask: tasks.moveTask,
     onCopyDescription: tasks.copy.onPress,
@@ -337,48 +325,6 @@ function relationDoor(
   };
 }
 
-function TaskRepositoryPanel({
-  task,
-  writes,
-  onBack,
-  onClose,
-}: {
-  task: TaskSummary;
-  writes: Pick<TaskRelationWrites, "onSetRepository">;
-  onBack: () => void;
-  onClose: () => void;
-}): React.JSX.Element {
-  const chooser = useRepositoryChooser(task.workspaceId);
-  const toast = useToast();
-
-  const choose = (repository: string) => {
-    if (repository === task.repository) return;
-    void writes.onSetRepository(task.id, repository).then((note) => {
-      if (note === undefined) return;
-      toast({
-        words: note,
-        tone: STATUS_TONE.DANGER,
-        failure: {
-          surface: FAILURE_SURFACE.REPOSITORY_PIN,
-          cause: FAILURE_CONDITION.REFUSED,
-          refused: true,
-          about: { taskId: task.id },
-        },
-      });
-    });
-  };
-
-  return (
-    <RepositoryMenuPanel
-      value={task.repository}
-      chooser={chooser}
-      onChoose={choose}
-      onBack={onBack}
-      onClose={onClose}
-    />
-  );
-}
-
 export const TASK_MENU_LABEL = "Task actions";
 
 export const TASK_MENU_KIND = {
@@ -454,23 +400,6 @@ function taskActionGroups(
 
   const versions: MenuAction[] = [versionHistoryItem(() => tasks.onOpenHistory(taskId), subject)];
 
-  const change = commandAction(
-    PANEL_COMMAND.CHANGE_REPOSITORY,
-    () => tasks.onChangeRepository(taskId),
-    subject,
-  );
-
-  const repository: MenuEntry =
-    task === undefined
-      ? change
-      : {
-          label: task.repository === null ? CHOOSE_REPOSITORY : change.label,
-          icon: <GLYPH.REPOSITORY />,
-          panel: ({ back, close }) => (
-            <TaskRepositoryPanel task={task} writes={writes} onBack={back} onClose={close} />
-          ),
-        };
-
   const move =
     doors.askMove === undefined
       ? []
@@ -487,7 +416,7 @@ function taskActionGroups(
     const more: MenuPage = {
       label: MORE,
       groups: filled([
-        [...relate, ...move, repository],
+        [...relate, ...move],
         [...link, ...copy],
         [...versions, ...unparent, ...doors.follow],
       ]),
@@ -502,7 +431,7 @@ function taskActionGroups(
     standing: doors.standing,
     relations: [...relate, ...unparent],
     keeping: [...doors.follow, ...move],
-    work: [repository],
+    work: [],
     removal: [remove],
   });
 }

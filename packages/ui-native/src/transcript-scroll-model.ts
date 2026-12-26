@@ -104,3 +104,15 @@ export function nextIntent(intent: ScrollIntent, event: ScrollEvent): ScrollInte
       return "key" in intent && !event.keys.includes(intent.key) ? FREE : intent;
   }
 }
+
+export function rowInView(
+  row: { readonly bottom: number; readonly end: number },
+  view: { readonly height: number; readonly foot: number },
+  scrolledTo: number | undefined,
+  reach: number,
+): boolean {
+  const clear = view.height - view.foot;
+  const below = scrolledTo === undefined ? clear - (row.end - row.bottom) : row.bottom - scrolledTo;
+
+  return below > reach && below < clear + reach;
+}

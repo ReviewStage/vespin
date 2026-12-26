@@ -53,6 +53,7 @@
         "note",
         "images",
         "title",
+        "repository",
         "branch",
         "model",
         "effort",
@@ -119,7 +120,8 @@
       "byteEqual": false,
       "handWrittenInputs": [
         "agentId",
-        "path"
+        "path",
+        "repository"
       ],
       "generatedInputs": [
         "id",
@@ -221,7 +223,6 @@
       "handWrittenInputs": [
         "taskId",
         "name",
-        "repository",
         "pinned",
         "status",
         "priority",
@@ -464,11 +465,14 @@
       ],
       "generatedInputs": [
         "workspaceId",
-        "repository",
         "kind"
       ],
       "changedInputs": [
+        "repository",
         "script"
+      ],
+      "changedRequired": [
+        "repository"
       ]
     },
     "edit_run_action": {
@@ -479,7 +483,6 @@
       ],
       "generatedInputs": [
         "workspaceId",
-        "repository",
         "actionId",
         "remove",
         "label",
@@ -488,7 +491,12 @@
         "isDefault",
         "position"
       ],
-      "changedInputs": []
+      "changedInputs": [
+        "repository"
+      ],
+      "changedRequired": [
+        "repository"
+      ]
     },
     "list_slack_channels": {
       "operation": "workspaceSlackBot.channels",

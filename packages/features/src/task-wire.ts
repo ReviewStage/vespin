@@ -185,27 +185,19 @@ export interface TaskStartAsked {
   readonly name?: string | undefined;
   readonly status?: TaskStatus | undefined;
   readonly priority?: TaskPriority | undefined;
-  readonly repository?: string | null | undefined;
   readonly assigneeId?: string | null | undefined;
   readonly managerAgentId?: string | null | undefined;
 }
 
-export interface TaskStartTree {
-  readonly parent?:
-    | {
-        readonly repository: string | null;
-        readonly assigneeId: string | null;
-        readonly managerAgentId: string | null;
-      }
-    | undefined;
-  readonly child?: { readonly repository: string | null } | undefined;
+export interface TaskStartParent {
+  readonly assigneeId: string | null;
+  readonly managerAgentId: string | null;
 }
 
 export interface TaskStartDefaults {
   readonly name: string;
   readonly status: TaskStatus;
   readonly priority: TaskPriority;
-  readonly repository: string | null;
   readonly assigneeId: string | null;
   readonly managerAgentId: string | null;
   readonly inheritedManagerAgentId: string | null;
@@ -213,10 +205,8 @@ export interface TaskStartDefaults {
 
 export function taskStartDefaults(
   asked: TaskStartAsked,
-  tree: TaskStartTree = {},
+  parent?: TaskStartParent,
 ): TaskStartDefaults {
-  const { parent } = tree;
-  const joined = parent ?? tree.child;
   const named = asked.name?.trim() ?? "";
   const inherited = asked.managerAgentId === undefined ? parent?.managerAgentId : undefined;
 
@@ -224,7 +214,6 @@ export function taskStartDefaults(
     name: named.length > 0 ? named : UNTITLED_TASK_NAME,
     status: asked.status ?? TASK_STATUS.TODO,
     priority: asked.priority ?? TASK_PRIORITY.NONE,
-    repository: joined === undefined ? (asked.repository ?? null) : joined.repository,
     assigneeId: (asked.assigneeId === undefined ? parent?.assigneeId : asked.assigneeId) ?? null,
     managerAgentId: asked.managerAgentId ?? null,
     inheritedManagerAgentId: inherited ?? null,

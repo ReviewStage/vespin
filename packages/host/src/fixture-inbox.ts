@@ -100,7 +100,6 @@ import { inboxRowOf } from "@repo/features/inbox-digest";
 import { inboxLineKind } from "@repo/features/inbox-list-model";
 import type { InboxSearchPlace } from "@repo/features/inbox-service-search";
 import {
-  INBOX_APPROVAL_OPTION,
   INBOX_ASK,
   INBOX_ASK_STATUS,
   INBOX_FIELD,
@@ -814,11 +813,8 @@ const INVITES_ITEMS: readonly InboxItem[] = [
       "The migration adds `state` to `memberships`, defaulting every row to `active`. It's safe to rerun, and preview holds no real members.",
       {
         type: INBOX_ASK.DECIDE,
-        options: [
-          { label: INBOX_APPROVAL_OPTION.APPROVE },
-          { label: INBOX_APPROVAL_OPTION.DECLINE },
-        ],
-        recommended: INBOX_APPROVAL_OPTION.APPROVE,
+        options: [{ label: "Approve" }, { label: "Decline" }],
+        recommended: "Approve",
         ...OPEN,
       },
     ),
@@ -1068,7 +1064,13 @@ const DIGEST_ITEMS: readonly InboxItem[] = [
         type: INBOX_ASK.DO,
         steps: [
           `Open the task ${linkOf({ kind: LINK_DESTINATION.TASK, taskId: "42" }, FIXTURE_WORKSPACE_SLUG)} for the provider's login, then add \`relay.example.com\` on its **Domains** page.`,
-          "Add the three DNS records it shows at your registrar.",
+          [
+            "Add the three DNS records it shows at your registrar.",
+            "```bash",
+            "dig +short TXT relay.example.com _dmarc.relay.example.com",
+            "```",
+            "`dig` prints each record once your registrar serves it.",
+          ].join("\n"),
           "Press **Verify** once they've spread, which can take an hour.",
         ],
         ...OPEN,

@@ -62,6 +62,16 @@ interface DrawnComments {
   readonly retry: () => void;
 }
 
+function coversEvery(
+  stored: readonly DescriptionCommentThread[],
+  held: readonly DescriptionCommentThread[] | undefined,
+): boolean {
+  if (held === undefined) return true;
+  const ids = new Set(stored.map((thread) => thread.id));
+
+  return held.every((thread) => ids.has(thread.id));
+}
+
 function storedThreads(
   rows: readonly StoredThread[],
   subject: CommentSubject | undefined,
@@ -99,7 +109,7 @@ function useDrawnComments(subject: CommentSubject | undefined): DrawnComments {
     standing === HELD_STANDING.NEVER_FAILED && held.cause?._tag === FAILURE_FACT.HOSTED_REFUSED;
 
   return useMemo(() => {
-    if (rows === undefined && !refused && stored !== undefined) {
+    if (stored !== undefined && !refused && !heldLive && coversEvery(stored, rows)) {
       return {
         threads: stored,
         read: true,

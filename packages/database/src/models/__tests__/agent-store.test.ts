@@ -162,7 +162,7 @@ it.layer(getTestDB())("the coding agents of an account's plans", (it) => {
         yield* openedPullRequest(userId, agent.id, PULL_REQUEST, "acme/web", "agent/invitations");
         yield* updateAgentBranch(userId, theirs.id, "agent/invitations");
         yield* openedPullRequest(userId, theirs.id, PULL_REQUEST, "acme/web", "agent/invitations");
-        const standing = { ...agent, branch: "agent/invitations" };
+        const standing = { ...agent, branch: "agent/invitations", homeBranch: "agent/invitations" };
         const listed = { ...PULL_REQUEST, repository: "acme/web" };
         assert.deepEqual(yield* listAgentLines(yield* memberDb(userId), taskId), [
           listedLine(standing),
@@ -178,7 +178,7 @@ it.layer(getTestDB())("the coding agents of an account's plans", (it) => {
         yield* updateAgentBranch(userId, agent.id, "agent/next");
         assert.deepEqual(yield* listPublishedAgentsById(userId, [agent.id]), [
           {
-            agent: { ...agent, branch: "agent/next" },
+            agent: { ...agent, branch: "agent/next", homeBranch: "agent/next" },
             published: null,
             pullRequests: [listed],
           },

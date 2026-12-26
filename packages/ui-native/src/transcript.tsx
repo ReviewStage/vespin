@@ -128,6 +128,7 @@ import { ReactionSheet, type ReactionSheetLook } from "./reaction-sheet.js";
 import { readingSides } from "./reading-width.js";
 import { RecycledRow, useRecycledRow, useRecycledRowState } from "./recycled-row.js";
 import type { MessageReminded } from "./reminder-mark.js";
+import { ListOpeningProvider, RowHost } from "./row-host.js";
 import type { LongPressGroup } from "./row-menu-model.js";
 import { chatAnswerParts, type OptionMediaDoors } from "./settled-ask.js";
 import { useStackSideInset } from "./stack-side-inset.js";
@@ -175,7 +176,7 @@ import {
 } from "./transcript-model.js";
 import { NoticeRow, type UsageLimitReset } from "./transcript-notice.js";
 import { REVEAL_TOP, useTranscriptScroll } from "./transcript-scroll.js";
-import { ANCHOR_REACH, SCROLL_EVENT } from "./transcript-scroll-model.js";
+import { ANCHOR_REACH, rowInView, SCROLL_EVENT } from "./transcript-scroll-model.js";
 import { TurnEndLine } from "./turn-end-line.js";
 import { type UndeliveredLine, UndeliveredMark } from "./undelivered-mark.js";
 import { Video } from "./video.js";
@@ -520,11 +521,11 @@ function InboxReplyBody({
       {reply.stamp === undefined &&
       reply.answered === undefined &&
       reply.values === undefined ? null : (
-        <InlineHost matchContents={{ vertical: true }}>
+        <RowHost>
           <HostedRoom width={width}>
             <MessageAnswer message={reply} />
           </HostedRoom>
-        </InlineHost>
+        </RowHost>
       )}
       <MessageMenu
         words={reply.words}
@@ -658,7 +659,7 @@ function ChannelSaid({
             const media = itemId === undefined ? undefined : drawing.chatAskMedia?.(itemId);
 
             const answered = (
-              <InlineHost matchContents={{ vertical: true }}>
+              <RowHost>
                 <HostedRoom width={width}>
                   <MessageAnswer
                     message={chatAnswerParts(
@@ -668,7 +669,7 @@ function ChannelSaid({
                     )}
                   />
                 </HostedRoom>
-              </InlineHost>
+              </RowHost>
             );
 
             return media?.scope === undefined ? answered : media.scope(answered);
@@ -756,7 +757,9 @@ function ChannelSaid({
           )}
       {chatAsk === undefined || chatAsk === null ? null : (
         <OwnPresses>
-          <InlineHost matchContents={{ vertical: true }}>{chatAsk}</InlineHost>
+          <RowHost>
+            <HostedRoom width={width}>{chatAsk}</HostedRoom>
+          </RowHost>
         </OwnPresses>
       )}
       <ChatReactionChips item={item} drawing={drawing} />
@@ -1007,7 +1010,7 @@ function AskInCallPlace({
 
   return (
     <View ref={place} style={[styles.row, rowInset(item, drawing)]}>
-      <InlineHost matchContents={{ vertical: true }}>{children}</InlineHost>
+      <RowHost>{children}</RowHost>
     </View>
   );
 }
@@ -1178,7 +1181,7 @@ function CallRow({
       )}
       {held === undefined ? null : (
         <View style={styles.body}>
-          <InlineHost matchContents={{ vertical: true }}>
+          <RowHost>
             {held.waiting ? (
               <Card>
                 <HeldCallBody held={held} />
@@ -1186,7 +1189,7 @@ function CallRow({
             ) : (
               <HeldCallBody held={held} />
             )}
-          </InlineHost>
+          </RowHost>
         </View>
       )}
       {item.open && opensWhole === undefined ? (
@@ -1940,6 +1943,7 @@ function ShownMediaView({
           key={row}
           source={source}
           label={shown.label}
+          caption={shown.caption}
           marks={shown.marks}
           onOpenElsewhere={onOpenElsewhere}
           onRetry={onRetry}
@@ -2657,7 +2661,7 @@ function RowBody({
         <View
           style={[styles.row, rowInset(item, drawing), { paddingVertical: SPACE_OFF_GRID.S1_5 }]}
         >
-          <InlineHost matchContents={{ vertical: true }}>
+          <RowHost>
             <PullRequestCard
               state={item.state}
               number={item.number}
@@ -2696,7 +2700,7 @@ function RowBody({
                     ],
               ]}
             />
-          </InlineHost>
+          </RowHost>
         </View>
       );
     case TRANSCRIPT_ITEM.SETUP: {
@@ -2710,7 +2714,7 @@ function RowBody({
             { paddingVertical: SPACE_OFF_GRID.S1_5 },
           ]}
         >
-          <InlineHost matchContents={{ vertical: true }}>{card}</InlineHost>
+          <RowHost>{card}</RowHost>
         </View>
       );
     }
@@ -3145,6 +3149,7 @@ export function AgentTranscript({
     holdEnd,
     holdRow,
     keepPlace,
+    settleReveal,
     rowTop,
     toLatest,
   } = useTranscriptScroll({ list, keys, opensAtEnd: reveal === undefined, reduceMotion });
@@ -3238,26 +3243,34 @@ export function AgentTranscript({
     if (at === undefined || at < 0) return undefined;
 
     const layout = list.current?.getLayout(at);
+    const last = list.current?.getLayout(itemsNow.current.length - 1);
     const first = list.current?.getFirstItemOffset();
     const window = list.current?.getWindowSize().height;
 
-    return layout === undefined || first === undefined || window === undefined
+    return layout === undefined || last === undefined || first === undefined || window === undefined
       ? undefined
-      : { at, bottom: layout.y + first + layout.height, height: layout.height, window };
+      : {
+          at,
+          bottom: layout.y + first + layout.height,
+          end: last.y + first + last.height,
+          height: layout.height,
+          window,
+        };
   }, []);
 
   const lookForAsk = useCallback(() => {
     const bounds = askBounds();
-    const below = bounds === undefined ? undefined : bounds.bottom - scrolledTo.current;
 
     setAskShown(
-      askIndexNow.current === undefined ||
-        (bounds !== undefined &&
-          below !== undefined &&
-          below > ASK_SEEN_REACH &&
-          below < bounds.window - footNow.current + ASK_SEEN_REACH),
+      bounds === undefined ||
+        rowInView(
+          bounds,
+          { height: bounds.window, foot: footNow.current },
+          isFollowingEnd() ? undefined : scrolledTo.current,
+          ASK_SEEN_REACH,
+        ),
     );
-  }, [askBounds, scrolledTo]);
+  }, [askBounds, isFollowingEnd, scrolledTo]);
 
   useOwnSend(items, sending, toLatest);
 
@@ -3309,14 +3322,17 @@ export function AgentTranscript({
     lookForAsk();
   }, [askingId, items, lookForAsk]);
 
-  const onContentSize = useCallback(
-    (_width: number, height: number) => {
-      keepPlace(height + footNow.current);
-      setPlaced(hasRows);
-      lookForAsk();
-    },
-    [keepPlace, hasRows, lookForAsk],
-  );
+  const onContentSize = useCallback(() => {
+    keepPlace();
+    lookForAsk();
+  }, [keepPlace, lookForAsk]);
+
+  const onLoad = useCallback(() => {
+    keepPlace();
+    settleReveal(footNow.current + CONTENT_EDGE);
+    setPlaced(hasRows);
+    lookForAsk();
+  }, [keepPlace, settleReveal, hasRows, lookForAsk]);
 
   const onScrollBegin = useCallback(() => {
     intend({ kind: SCROLL_EVENT.READER_DRAGGED });
@@ -3441,62 +3457,65 @@ export function AgentTranscript({
         {measured ? (
           <GapReach value={gapReach}>
             <Landed value={landed}>
-              <RowLifts value={arrivals.lifts}>
-                <KeyboardDockScroll
-                  follows={followsEnd}
-                  arrivals={arrivals.count}
-                  style={styles.list}
-                >
-                  <FlashList
-                    key={hasRows ? LIST_HOLDS.ROWS : LIST_HOLDS.EMPTY}
-                    ref={list}
-                    style={hasRows && !placed ? styles.unplaced : undefined}
-                    data={items}
-                    keyExtractor={itemKey}
-                    getItemType={transcriptItemType}
-                    renderItem={renderItem}
-                    ListHeaderComponent={
-                      <>
-                        {head}
-                        {older === undefined ? null : <OlderRow older={older} />}
-                      </>
-                    }
-                    ListEmptyComponent={
-                      empty === undefined || hasRows ? undefined : (
-                        <InlineHost style={styles.emptyHost}>
-                          <EmptyState {...empty} />
-                        </InlineHost>
-                      )
-                    }
-                    contentContainerStyle={[
-                      styles.content,
-                      hasRows ? undefined : styles.emptyContent,
-                      { paddingLeft: sides, paddingRight: sides },
-                      bar === undefined ? undefined : { paddingTop: bar + CONTENT_EDGE },
-                    ]}
-                    contentInsetAdjustmentBehavior={bar === undefined ? "automatic" : "never"}
-                    initialScrollIndex={
-                      !hasRows ? undefined : revealOpening >= 0 ? revealOpening : items.length - 1
-                    }
-                    initialScrollIndexParams={
-                      revealOpening >= 0 ? OPEN_AT_REVEAL : { viewOffset: OPEN_PAST_NEWEST }
-                    }
-                    maintainVisibleContentPosition={followsEnd ? FOLLOWING_END : HOLDING_PLACE}
-                    keyboardDismissMode="interactive"
-                    onScroll={onScroll}
-                    onScrollBeginDrag={onScrollBegin}
-                    onContentSizeChange={onContentSize}
-                    onScrollEndDrag={onDragEnd}
-                    onMomentumScrollEnd={(event) => {
-                      onScrollSettled(event);
-                      focusSentTo();
-                    }}
-                    scrollEventThrottle={64}
-                    onViewableItemsChanged={onShown}
-                    accessibilityLabel="Transcript"
-                  />
-                </KeyboardDockScroll>
-              </RowLifts>
+              <ListOpeningProvider value={!placed}>
+                <RowLifts value={arrivals.lifts}>
+                  <KeyboardDockScroll
+                    follows={followsEnd}
+                    arrivals={arrivals.count}
+                    style={styles.list}
+                  >
+                    <FlashList
+                      key={hasRows ? LIST_HOLDS.ROWS : LIST_HOLDS.EMPTY}
+                      ref={list}
+                      style={hasRows && !placed ? styles.unplaced : undefined}
+                      data={items}
+                      keyExtractor={itemKey}
+                      getItemType={transcriptItemType}
+                      renderItem={renderItem}
+                      ListHeaderComponent={
+                        <>
+                          {head}
+                          {older === undefined ? null : <OlderRow older={older} />}
+                        </>
+                      }
+                      ListEmptyComponent={
+                        empty === undefined || hasRows ? undefined : (
+                          <InlineHost style={styles.emptyHost}>
+                            <EmptyState {...empty} />
+                          </InlineHost>
+                        )
+                      }
+                      contentContainerStyle={[
+                        styles.content,
+                        hasRows ? undefined : styles.emptyContent,
+                        { paddingLeft: sides, paddingRight: sides },
+                        bar === undefined ? undefined : { paddingTop: bar + CONTENT_EDGE },
+                      ]}
+                      contentInsetAdjustmentBehavior={bar === undefined ? "automatic" : "never"}
+                      initialScrollIndex={
+                        !hasRows ? undefined : revealOpening >= 0 ? revealOpening : items.length - 1
+                      }
+                      initialScrollIndexParams={
+                        revealOpening >= 0 ? OPEN_AT_REVEAL : { viewOffset: OPEN_PAST_NEWEST }
+                      }
+                      maintainVisibleContentPosition={followsEnd ? FOLLOWING_END : HOLDING_PLACE}
+                      keyboardDismissMode="interactive"
+                      onScroll={onScroll}
+                      onScrollBeginDrag={onScrollBegin}
+                      onContentSizeChange={onContentSize}
+                      onLoad={onLoad}
+                      onScrollEndDrag={onDragEnd}
+                      onMomentumScrollEnd={(event) => {
+                        onScrollSettled(event);
+                        focusSentTo();
+                      }}
+                      scrollEventThrottle={64}
+                      onViewableItemsChanged={onShown}
+                      accessibilityLabel="Transcript"
+                    />
+                  </KeyboardDockScroll>
+                </RowLifts>
+              </ListOpeningProvider>
             </Landed>
           </GapReach>
         ) : null}

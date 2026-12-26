@@ -1,7 +1,7 @@
 import type { DatabaseServices } from "@repo/database/core/query";
 import { memberDb } from "@repo/database/core/scoped-db";
 import { readQueuedFile } from "@repo/database/models/agent-queue-store";
-import { hasRepository } from "@repo/database/models/agent-store";
+import { hasHomeRepository } from "@repo/database/models/agent-store";
 import { readServedConversationPicture } from "@repo/database/models/conversation-pictures";
 import { childConversationId } from "@repo/database/models/ids";
 import { agentCallIdSchema } from "@repo/features/agent-wire";
@@ -93,12 +93,12 @@ const githubImageEndpoint = /* @__PURE__ */ Effect.fn("web/agentGitHubImageEndpo
   if (image === undefined) return yield* Effect.fail(HOSTED_REFUSAL.INVALID_REQUEST);
   const { userId, agent } = yield* reachedAgent(seams, request);
 
-  if (!hasRepository(agent)) return yield* Effect.fail(HOSTED_REFUSAL.NOT_FOUND);
+  if (!hasHomeRepository(agent)) return yield* Effect.fail(HOSTED_REFUSAL.NOT_FOUND);
 
   const read = yield* Effect.gen(function* () {
     const { bearer } = yield* agentPullRequestReach(userId, agent);
 
-    return yield* githubImage(bearer, agent.repository, image);
+    return yield* githubImage(bearer, agent.homeRepository, image);
   }).pipe(githubReadRefusal);
 
   if (Option.isNone(read)) return yield* Effect.fail(HOSTED_REFUSAL.NOT_FOUND);

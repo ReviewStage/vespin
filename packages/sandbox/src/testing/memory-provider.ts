@@ -59,6 +59,7 @@ export interface MemoryRefusal {
   readonly message: string;
   readonly limit?: string;
   readonly retryable?: boolean;
+  readonly retryAfterSeconds?: number;
 }
 
 export interface MemorySandboxRecord {
@@ -226,7 +227,7 @@ const memorySnapshotOf = Schema.decodeUnknownOption(Schema.Struct({ status: Sche
 function refusal(
   status: number | undefined,
   message: string,
-  said: Pick<MemoryRefusal, "limit" | "retryable"> = {},
+  said: Pick<MemoryRefusal, "limit" | "retryable" | "retryAfterSeconds"> = {},
 ): Error {
   const answered = status ?? (said.limit === undefined ? undefined : ANSWER.PAYMENT_REQUIRED);
   const words = answered === undefined ? message : `Status code ${answered} is not ok: ${message}`;
@@ -236,6 +237,7 @@ function refusal(
     answered === undefined ? {} : { status: answered },
     said.limit === undefined ? {} : { code: said.limit },
     said.retryable === undefined ? {} : { retryable: said.retryable },
+    said.retryAfterSeconds === undefined ? {} : { retryAfterSeconds: said.retryAfterSeconds },
   );
 }
 
@@ -344,6 +346,9 @@ export function memoryProvider({ state, hooks, now }: MemoryProviderOptions): Me
       throw refusal(refusing.status, refusing.message, {
         ...(refusing.limit === undefined ? undefined : { limit: refusing.limit }),
         ...(refusing.retryable === undefined ? undefined : { retryable: refusing.retryable }),
+        ...(refusing.retryAfterSeconds === undefined
+          ? undefined
+          : { retryAfterSeconds: refusing.retryAfterSeconds }),
       });
     }
   };

@@ -1,5 +1,6 @@
 import type { TestTenant } from "@repo/database/testing";
 import { AUTOMATION_ACTION, AUTOMATION_TRIGGER } from "@repo/features/automation-wire";
+import { INBOX_REPLY } from "@repo/features/inbox-wire";
 import { LINK_ORIGIN } from "@repo/features/link-home";
 import { THREAD_KEY } from "@repo/features/messages-live";
 import { TASK_STATUS } from "@repo/features/task-wire";
@@ -97,6 +98,14 @@ export const INPUTS_NO_SCHEMA_SAYS = new Map<
   ],
   ["memberTools.change_agent_queue", ({ agentId }) => ({ agentId, change: { change: "resume" } })],
   ["memberTools.update_agent", ({ agentId }) => ({ agentId, title: "words" })],
+  [
+    "memberTools.answer_ask",
+    ({ itemId, askId }) => ({
+      threadId: itemId,
+      askId,
+      answer: { reply: INBOX_REPLY.CHOSE, choices: ["Approve"] },
+    }),
+  ],
   ["memberTools.save_automation", ({ automationId }) => ({ automationId, name: "words" })],
   [
     "memberTools.save_message",

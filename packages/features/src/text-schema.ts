@@ -1,1 +1,1 @@
-export { boundedText, filledText, trimmedText } from "@repo/wire";
+export { filledText, trimmedText } from "@repo/wire";

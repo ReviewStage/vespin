@@ -152,6 +152,7 @@ function useRefusedOnce(source: PictureSource | null | undefined, failed: boolea
 type VideoProps = {
   readonly source: PictureRef | null | undefined;
   readonly label: string;
+  readonly caption: string | undefined;
   readonly marks?: readonly RecordingMark[] | undefined;
   readonly onOpenElsewhere?: (() => void) | undefined;
   readonly tileAspect?: number | undefined;
@@ -334,6 +335,7 @@ export function Video(props: VideoProps) {
 function PlayingVideo({
   source: ref,
   label,
+  caption,
   marks,
   onOpenElsewhere,
   tileAspect,
@@ -376,7 +378,7 @@ function PlayingVideo({
       : { kind: KEPT_KIND.VIDEO, source, name: label, plays: status === "readyToPlay" },
   );
 
-  const viewAmong = useMediaView(useViewedVideo(failed ? null : source), label, drawn);
+  const viewAmong = useMediaView(useViewedVideo(failed ? null : source), label, drawn, caption);
 
   if (source === null) {
     return (

@@ -15,7 +15,7 @@ import { emitJsonSchema } from "@repo/wire/effect";
 import { Effect, Option, Predicate, Schema } from "effect";
 import { SqlClient } from "effect/sql";
 import { describe, expect, it } from "vitest";
-import { loadsFirst, offeredTools, offers, TOOL_CATALOG } from "./catalog.js";
+import { listedTool, loadsFirst, offeredTools, offers, TOOL_CATALOG } from "./catalog.js";
 import { type AgentStanding, standingOfAgent, TOOL_GATE, type ToolGate } from "./gates.js";
 
 const NOT_RE2 = /\(\?(?:[=!]|<[=!]|>)|\\[1-9]|\\k</u;
@@ -233,6 +233,30 @@ describe("offeredTools", () => {
         expect(offers(standingWith(own), name)).toBe(true);
         expect(offers(standingWith([TOOL_GATE.MANAGER, ...own]), name)).toBe(false);
       }
+    }
+  });
+
+  it("offers settings to a coding agent as the plan usage it reads, and to a Manager whole", () => {
+    const settings = TOOL_CATALOG.get(AGENT_TOOL.SETTINGS) ?? assert.fail("settings is served");
+    const coder = standingWith([]);
+    const manager = standingWith([TOOL_GATE.MANAGER]);
+
+    expect(offers(coder, AGENT_TOOL.SETTINGS)).toBe(true);
+    expect(offers(manager, AGENT_TOOL.SETTINGS)).toBe(true);
+    expect(offers(standingWith([TOOL_GATE.PRIVATE_MANAGER]), AGENT_TOOL.SETTINGS)).toBe(false);
+    expect(listedTool(settings, coder).description).toMatch(/^Read the member's plan usage\./u);
+    expect(listedTool(settings, manager).description).toMatch(/^Read and change the member's/u);
+  });
+
+  it("offers the cloud setup tools to an agent in a sandbox with no repository of its own", () => {
+    const standing = standingWith([TOOL_GATE.SANDBOX, TOOL_GATE.SETUP_MANAGER]);
+
+    for (const name of [
+      AGENT_TOOL.READ_SANDBOX_SETUP,
+      AGENT_TOOL.EDIT_SANDBOX_SETUP,
+      AGENT_TOOL.EDIT_RUN_ACTION,
+    ]) {
+      expect(offers(standing, name)).toBe(true);
     }
   });
 

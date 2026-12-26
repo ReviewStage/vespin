@@ -7,6 +7,7 @@ import { claimRuntimeSession } from "@repo/database/models/recorded-session";
 import { saveDescriptionText } from "@repo/database/models/task-store";
 import { queuedTurnOf } from "@repo/database/models/turn-state";
 import { storeWriter } from "@repo/database/models/writer";
+import { agentTable } from "@repo/database/schemas/agent";
 import { user } from "@repo/database/schemas/auth";
 import { messages } from "@repo/database/schemas/storage";
 import { fakeWorkspaceSeams, openWorkspace, startTask } from "@repo/database/testing";
@@ -23,6 +24,7 @@ import { AGENT_DEFAULT_CHOICE, MODEL_PROVIDER } from "@repo/features/models-wire
 import { memorySandbox } from "@repo/sandbox/testing";
 import { unparsedWire, type WireBoundaryInput } from "@repo/wire";
 import { readEither } from "@repo/wire/effect";
+import { eq } from "drizzle-orm";
 import {
   Array as Arr,
   Clock,
@@ -47,6 +49,8 @@ import { NATIVE_SESSION_PREFIX } from "../agents/coder-host/native-runtime.js";
 import type { SummaryModelOf } from "../agents/coder-host/replay-summary.js";
 import { type ApprovalLine, RUNNER_ANSWER } from "../agents/coder-host/runtime-sessions.js";
 import { CODER_TOOL_SET } from "../agents/coder-host/tool-set.js";
+import { hostsProcedures } from "../agents/hosts-procedures.js";
+import { machineCommandsProcedures } from "../agents/machine-commands-procedures.js";
 import { messagesProcedures } from "../agents/messages-procedures.js";
 import { type SandboxDeleteReach, sessionSandboxesLayer } from "../agents/session-sandboxes.js";
 import {
@@ -485,7 +489,9 @@ export const standing = (
         ),
       }),
       automations: automationsProcedures(seams),
+      hosts: hostsProcedures(seams),
       inbox: inboxProcedures(seams),
+      machineCommands: machineCommandsProcedures(seams),
       messages: messagesProcedures(seams),
       tasks: tasksProcedures(seams),
     });
@@ -539,6 +545,8 @@ export const standing = (
           pathname === WORKSPACE_AGENTS ||
           pathname === HOSTED_SERVICE_PATH.MANAGERS ||
           pathname === HOSTED_SERVICE_PATH.AUTOMATIONS ||
+          pathname === HOSTED_SERVICE_PATH.MACHINE_CHANGE ||
+          pathname === HOSTED_SERVICE_PATH.MACHINE_COMMAND_DEVICE_SETTINGS ||
           pathname === AGENT_ATTACHMENT_UPLOADS ||
           TRANSCRIPT_PART_PATH.test(pathname) ||
           MESSAGE_PREVIEW_PATH.test(pathname) ||
@@ -903,6 +911,11 @@ export const startedAgent = (
 
     return { agent, target: { userId: owner, conversationId: stored.value.conversationId } };
   });
+
+export const placedInRelay = (agentId: string) =>
+  Database.use((db) =>
+    db.update(agentTable).set({ repository: RELAY_FULL_NAME }).where(eq(agentTable.id, agentId)),
+  );
 
 export function startAs(
   bearer: string | undefined,

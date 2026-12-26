@@ -1,6 +1,6 @@
 import { ALERT_KIND, ALERT_TITLE, type AlertKind } from "@repo/brand/markdown-alert";
 import { CHIP_REACH, type ChipReach, reachedChipName } from "@repo/features/chip-reach";
-import { CODE_ROW, type CodeRow, type FenceRow } from "@repo/features/code-fence";
+import { CODE_ROW, type CodeRow, type FenceRow, fenceTitle } from "@repo/features/code-fence";
 import { dateDistance, dateWhole, readerZone } from "@repo/features/date-mention";
 import { ENTITY_KIND, entityWordHeard } from "@repo/features/entity-kind";
 import type { LinkStanding } from "@repo/features/link-standing-model";
@@ -49,6 +49,7 @@ import { chipStanding } from "./chip-standing-model.js";
 import { type ChipWithin, chipWithin } from "./chip-within-model.js";
 import { closedChipMenu } from "./closed-chip-model.js";
 import { ContextMenu } from "./context-menu.js";
+import { COPY_BAR_PADDING, CopyPress } from "./copy-press.js";
 import { DiagramBlock, DiagramRenderer } from "./diagram.js";
 import { type ExcerptRow, excerptGutter, excerptRowHeard } from "./diff-excerpt-model.js";
 import { DraftCard } from "./draft-card.js";
@@ -58,12 +59,19 @@ import { ALERT_GLYPH, GLYPH, glyphSymbol } from "./glyph.js";
 import {
   HeldMenu,
   PictureSetProvider,
+  useCopyWords,
   useKeptActs,
   useLeadActs,
   usePicturesView,
   usePictureView,
 } from "./held-menu.js";
 import { inlineChipDrop } from "./inline-chip-model.js";
+import {
+  INLINE_CODE_PAD,
+  INLINE_CODE_PAD_TRIM,
+  INLINE_CODE_SCALE,
+  inlineCodeWords,
+} from "./inline-code-model.js";
 import { KEPT_KIND, type Kept } from "./keep-model.js";
 import { LinkCard } from "./link-card.js";
 import { linkCardFacts } from "./link-card-model.js";
@@ -101,7 +109,7 @@ import {
   pictureUri,
   usePictureRef,
 } from "./picture-source.js";
-import { Press } from "./press.js";
+import { OwnPresses, Press } from "./press.js";
 import { useRecycledRow, useRecycledRowState } from "./recycled-row.js";
 import { type LongPressGroup, ROW_ACTION_TONE } from "./row-menu-model.js";
 import { datePreview } from "./row-preview-model.js";
@@ -191,8 +199,21 @@ const styles = StyleSheet.create({
     paddingVertical: SPACE_OFF_GRID.S2_5,
     overflow: "hidden",
   },
-  wellLines: { paddingHorizontal: SPACE_OFF_GRID.S2_5 },
-  wellTitle: { paddingHorizontal: SPACE_OFF_GRID.S2_5, paddingBottom: SPACE.S1 },
+  codeCard: {
+    borderWidth: StyleSheet.hairlineWidth,
+    borderRadius: RADIUS_OFF_GRID.BLOCK,
+    overflow: "hidden",
+  },
+  codeBar: {
+    flexDirection: "row",
+    alignItems: "center",
+    paddingHorizontal: SPACE_OFF_GRID.S2_5,
+    paddingVertical: COPY_BAR_PADDING,
+    borderBottomWidth: StyleSheet.hairlineWidth,
+  },
+  codeBarTitle: { flex: 1 },
+  codeCardLines: { padding: SPACE_OFF_GRID.S2_5 },
+  codeCardRows: { paddingVertical: SPACE_OFF_GRID.S2_5 },
   rows: { alignSelf: "flex-start", minWidth: "100%" },
   codeRow: { paddingHorizontal: SPACE_OFF_GRID.S2_5 },
   excerptRow: { flexDirection: "row", borderLeftWidth: MARK_SIZE.CHANGE_BAR },
@@ -627,20 +648,28 @@ function RunView({ run, drawing }: { readonly run: MarkdownRun; readonly drawing
 
     case MARKDOWN_RUN.CODE: {
       const look = markedLook(run.marked, drawing);
+      const size = drawing.lineSize * INLINE_CODE_SCALE;
+
+      const pad: TextStyle = {
+        letterSpacing: -size * INLINE_CODE_PAD_TRIM * drawing.fontScale,
+        textDecorationLine: "none",
+      };
 
       return (
         <Text
           style={[
             {
               fontFamily: MONOSPACE_FONT,
-              fontSize: ROLE_SIZE.ROW_LINE,
+              fontSize: size,
               backgroundColor: colors.FILL_STRONG,
             },
             look.style,
           ]}
           onPress={look.onPress}
         >
-          {run.text}
+          <Text style={pad}>{INLINE_CODE_PAD}</Text>
+          {inlineCodeWords(run.text)}
+          <Text style={pad}>{INLINE_CODE_PAD}</Text>
         </Text>
       );
     }
@@ -1237,35 +1266,44 @@ function gutterTint(kind: CodeRow, colors: BrandColors): string | undefined {
   return kind === CODE_ROW.REMOVED ? `${colors.DANGER}${GUTTER_TINT_ALPHA}` : undefined;
 }
 
+const COPY_CODE = "code";
+
 function CodeView({
   text,
-  title,
+  copied = text,
+  title = fenceTitle(""),
   rows,
   drawing,
 }: {
   readonly text: string;
+  readonly copied?: string | undefined;
   readonly title?: string | undefined;
   readonly rows?: readonly FenceRow[] | undefined;
   readonly drawing: Drawing;
 }) {
   const { colors } = drawing;
+  const copyWords = useCopyWords();
+  const edge = { borderColor: colors.CHIP_EDGE };
   const face = { fontFamily: MONOSPACE_FONT, fontSize: ROLE_SIZE.TIME, color: colors.TEXT };
 
   return (
-    <View style={[styles.well, { backgroundColor: colors.WELL }]}>
-      {title === undefined ? null : (
-        <Text style={[styles.wellTitle, { fontSize: ROLE_SIZE.TIME, color: colors.TEXT_MUTED }]}>
+    <OwnPresses style={[styles.codeCard, edge, { backgroundColor: colors.WELL }]}>
+      <View style={[styles.codeBar, edge]}>
+        <Text style={[styles.codeBarTitle, { fontSize: ROLE_SIZE.TIME, color: colors.TEXT_MUTED }]}>
           {title}
         </Text>
-      )}
+        {copyWords === undefined ? null : (
+          <CopyPress what={COPY_CODE} onCopy={(onCopied) => copyWords(copied, onCopied)} />
+        )}
+      </View>
       {rows === undefined ? (
-        <SidewaysScroll ground={colors.WELL} lines={styles.wellLines}>
+        <SidewaysScroll ground={colors.WELL} lines={styles.codeCardLines}>
           <Text selectable style={face}>
             {text}
           </Text>
         </SidewaysScroll>
       ) : (
-        <SidewaysScroll ground={colors.WELL}>
+        <SidewaysScroll ground={colors.WELL} lines={styles.codeCardRows}>
           <View style={styles.rows}>
             {rows.map((row, at) => (
               <Text
@@ -1279,7 +1317,7 @@ function CodeView({
           </View>
         </SidewaysScroll>
       )}
-    </View>
+    </OwnPresses>
   );
 }
 
@@ -1509,6 +1547,7 @@ function PictureBlock({
     <Video
       source={video.source}
       label={label}
+      caption={caption}
       marks={video.marks}
       onOpenElsewhere={video.onOpenElsewhere}
       onRetry={video.onRetry}
@@ -1666,7 +1705,15 @@ function BlockView({
     case MARKDOWN_BLOCK.TABLE:
       return <RecycledTableView block={block} drawing={drawing} />;
     case MARKDOWN_BLOCK.CODE:
-      return <CodeView text={block.text} title={block.title} rows={block.rows} drawing={drawing} />;
+      return (
+        <CodeView
+          text={block.text}
+          copied={block.copied}
+          title={block.title}
+          rows={block.rows}
+          drawing={drawing}
+        />
+      );
     case MARKDOWN_BLOCK.DIAGRAM:
       return (
         <DiagramBlock
@@ -1683,7 +1730,11 @@ function BlockView({
         />
       );
     case MARKDOWN_BLOCK.DRAFT:
-      return <DraftCard draft={block.draft} onOpenLink={drawing.openLink} />;
+      return (
+        <OwnPresses>
+          <DraftCard draft={block.draft} onOpenLink={drawing.openLink} />
+        </OwnPresses>
+      );
     case MARKDOWN_BLOCK.RULE:
       return (
         <View style={{ height: StyleSheet.hairlineWidth, backgroundColor: colors.CHIP_EDGE }} />

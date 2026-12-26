@@ -7,12 +7,11 @@ import {
   type RowCollection,
   type RowKind,
   readByField,
-  rowOf,
 } from "@repo/sync";
 import { createLiveQueryCollection, eq } from "@tanstack/db";
 import { Effect, Schema, type Scope } from "effect";
 import type { HeldKeeping, HeldKept } from "./held-kept.js";
-import { ownedRows, pooledOrElse, preloadedRows } from "./pooled-kept.js";
+import { ownedRows, pooledOrElse, windowRows } from "./pooled-kept.js";
 import { SWITCHED_STORED } from "./sync-switches.js";
 
 const WARMED_TASK = "";
@@ -38,12 +37,15 @@ const isTask = Schema.is(taskSchema);
 const orElse = pooledOrElse("host.taskRecord.pooledUnread");
 
 function loadedFromDisk(
+  pool: EntityPool,
   collection: RowCollection<Task, string>,
   taskId: string,
 ): Effect.Effect<Task | undefined> {
   return Effect.map(
-    preloadedRows(() => recordWindow(collection, taskId)),
-    ([found]) => (found === undefined ? undefined : rowOf<Task, object>(found)),
+    windowRows(pool, TASK_RECORD, { where: { id: taskId } }, () =>
+      recordWindow(collection, taskId),
+    ),
+    ([found]) => found,
   );
 }
 
@@ -63,7 +65,7 @@ export function pooledDescriptions(
           if (!onDisk()) return undefined;
 
           const found =
-            pool.row(TASK_RECORD, taskId) ?? (yield* loadedFromDisk(collection, taskId));
+            pool.row(TASK_RECORD, taskId) ?? (yield* loadedFromDisk(pool, collection, taskId));
 
           return isTask(found) ? found : undefined;
         }),
@@ -89,6 +91,7 @@ export function pooledDescriptions(
 
               if (!onDisk()) return yield* besideKept(taskId, held);
               yield* rows.answer([held.task], { gone: [] });
+              yield* kept?.forget(taskId) ?? Effect.void;
             }),
           ),
           besideKept(taskId, held),

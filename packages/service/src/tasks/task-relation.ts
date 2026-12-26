@@ -14,7 +14,6 @@ import {
   readTaskHeader,
   setTaskParent,
   type TaskParentCycle,
-  type TaskParentRepositoryDiffers,
   type TaskParentUnreached,
 } from "@repo/database/models/task-store";
 import {
@@ -30,7 +29,6 @@ export type TaskRelationRefused =
   | TaskBlockAcrossWorkspaces
   | TaskBlockCycle
   | TaskParentUnreached
-  | TaskParentRepositoryDiffers
   | TaskParentCycle;
 
 type Written = Effect.Effect<Option.Option<TaskBlockWritten>, StoreFailure, DatabaseServices>;
@@ -47,7 +45,7 @@ const parentWritten = (
   parentTaskId: string | null,
 ): Effect.Effect<
   Option.Option<TaskBlockWritten>,
-  StoreFailure | TaskParentUnreached | TaskParentRepositoryDiffers | TaskParentCycle,
+  StoreFailure | TaskParentUnreached | TaskParentCycle,
   DatabaseServices
 > =>
   Effect.map(
@@ -63,7 +61,6 @@ const parentCleared = (db: MemberDatabase, childId: string, parentTaskId: string
 
     return Effect.catchTags(parentWritten(db, childId, null), {
       TaskParentUnreached: Effect.die,
-      TaskParentRepositoryDiffers: Effect.die,
       TaskParentCycle: Effect.die,
     });
   });

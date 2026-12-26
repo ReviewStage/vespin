@@ -96,7 +96,7 @@ function unconnectedLines(
   const names = andList(unconnected.map((provider) => INTEGRATION_NAME[provider]));
   const said = `The developer hasn't connected these integrations, so you have no tools for them: ${names}.`;
 
-  if (offers(standing, AGENT_TOOL.SETTINGS)) {
+  if (standing.open.has(TOOL_GATE.MANAGER) && offers(standing, AGENT_TOOL.SETTINGS)) {
     return [
       `${said} Only when one blocks what the developer asked for, or they ask to connect it, offer its Connect card with \`${AGENT_TOOL.SETTINGS}({ action: "set", key: "<provider>" })\`, such as \`key: "${first}"\`, and offer at most one a turn unless they asked to connect several. Where one would only help, or they asked you to report missing access or to work with what you have, name it in your reply instead. Never apologize or hand the developer manual steps.`,
     ];
@@ -590,7 +590,7 @@ function chiefOfStaffLines(place: ManagerPlace): readonly string[] {
 }
 
 function startWorkLines(place: ManagerPlace): readonly string[] {
-  const start = `make a task with \`${AGENT_TOOL.CREATE_TASK}\`: named, assigned to whoever asked, in the right repository, then start an agent on it with \`${AGENT_TOOL.START_AGENT}\`.`;
+  const start = `make a task with \`${AGENT_TOOL.CREATE_TASK}\`: named, assigned to whoever asked, then start an agent on it with \`${AGENT_TOOL.START_AGENT}\`.`;
 
   if (place.role !== MANAGER_ROLE.CHIEF_OF_STAFF) return [`To start work, first ${start}`];
   const roster = place.roster ?? [];

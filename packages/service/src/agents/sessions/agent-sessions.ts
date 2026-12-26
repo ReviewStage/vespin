@@ -111,12 +111,17 @@ export const MACHINE_UP = {
 
 export type MachineUp = (typeof MACHINE_UP)[keyof typeof MACHINE_UP];
 
+export interface StartLimited {
+  readonly retryAfterSeconds: number;
+  readonly said: string;
+}
+
 export type MachineBoot =
   | SessionFailed
   | {
       readonly outcome: typeof SESSION_SEND_OUTCOME.ACCEPTED;
       readonly sessionId: string;
-      readonly up: Effect.Effect<BootFailure | MachineUp>;
+      readonly up: Effect.Effect<BootFailure | MachineUp | StartLimited>;
     };
 
 export interface AgentSessions {

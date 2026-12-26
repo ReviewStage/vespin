@@ -1,3 +1,4 @@
+import { isGeminiWindow } from "@repo/agent-runner/agy-usage-windows";
 import {
   GEMINI_EVENT,
   GEMINI_PLAN_SIGNED_OUT_DETAIL,
@@ -40,8 +41,6 @@ const QUOTA_DAY_ZONE = DateTime.zoneMakeNamedUnsafe("America/Los_Angeles");
 const ROLLING_LIMIT = Duration.minutes(10);
 
 const FULL_PERCENT = 100;
-
-const GEMINI_GROUP = /gemini/i;
 
 type KeyRefusal = Omit<Extract<NativeMoment, { kind: typeof NATIVE_MOMENT.PLAN }>, "kind">;
 
@@ -110,6 +109,13 @@ const readQuota = Schema.decodeUnknownOption(
     type: Schema.Literal(GEMINI_EVENT.QUOTA),
     windows: Schema.Array(WireValueSchema),
     failed: Schema.optionalKey(Schema.Boolean),
+  }),
+);
+
+const readModels = Schema.decodeUnknownOption(
+  Schema.Struct({
+    type: Schema.Literal(GEMINI_EVENT.MODELS),
+    models: Schema.NonEmptyArray(Schema.String),
   }),
 );
 
@@ -260,10 +266,6 @@ function promptEndedMoments(
   ];
 }
 
-function isGeminiWindow(window: QuotaWindow): boolean {
-  return window.model === undefined || GEMINI_GROUP.test(window.model);
-}
-
 function quotaResetOf(windows: readonly QuotaWindow[]): number | undefined {
   const resets = windows.flatMap((window) =>
     window.usedPercent >= FULL_PERCENT && isGeminiWindow(window) && window.resetsAt !== undefined
@@ -357,6 +359,12 @@ export function geminiMoments(message: WireValue, held: NativeHeld): readonly Na
   const quota = readQuota(message);
 
   if (Option.isSome(quota)) return quotaMoments(quota.value.windows, quota.value.failed === true);
+  const offered = readModels(message);
+
+  if (Option.isSome(offered)) {
+    return [{ kind: NATIVE_MOMENT.PLAN_MODELS_READ, models: offered.value.models }];
+  }
+
   const opened = readSessionOpened(message);
 
   if (Option.isSome(opened)) return inSession(opened.value.sessionId, held, []);

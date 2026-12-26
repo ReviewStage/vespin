@@ -139,12 +139,12 @@ env:
                 duration: 1000
 - tapOn: "Select all"
 - assertVisible: ".*the provider's login.*, ticked"
-- assertVisible: ".*your registrar\\., ticked"
+- assertVisible: ".*your registrar\\..*, ticked"
 - waitForAnimationToEnd
 - takeScreenshot: unpick-do-all
 - tapOn: "Select none"
 - assertNotVisible: ".*the provider's login.*, ticked"
-- assertNotVisible: ".*your registrar\\., ticked"
+- assertNotVisible: ".*your registrar\\..*, ticked"
 - assertVisible:
     text: "Send"
     enabled: true

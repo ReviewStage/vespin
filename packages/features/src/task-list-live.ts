@@ -162,6 +162,7 @@ const agentLiveRowSchema = EffectSchema.Struct({
   brief: literalsReadingUnknown(Object.values(AGENT_BRIEF), AGENT_BRIEF.PROMPT),
   repository: listedAgentSchema.fields.repository,
   repositories: listedAgentSchema.fields.repositories,
+  cwd: EffectSchema.optionalKey(EffectSchema.NullOr(EffectSchema.String)),
   sandboxVcpus: EffectSchema.optionalKey(countedNumber),
   starterId: EffectSchema.String,
   starterName: EffectSchema.NullOr(EffectSchema.String),
@@ -793,6 +794,7 @@ export function listedAgentOf(
     workspaceId: row.workspaceId,
     repository: row.repository,
     ...(row.repositories === undefined ? undefined : { repositories: row.repositories }),
+    ...(row.cwd == null ? undefined : { cwd: row.cwd }),
     ...(settledAt === null ? undefined : { settledAt }),
     ...(row.messagedAt === undefined || row.messagedAt === null
       ? undefined

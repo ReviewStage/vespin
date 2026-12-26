@@ -27,7 +27,6 @@ import {
   refreshable,
   scrollContentBackground,
   scrollDismissesKeyboard,
-  scrollEdgeEffectStyle,
 } from "@expo/ui/swift-ui/modifiers";
 import { standsInView } from "@repo/features/feed-view-dwell";
 import { INBOX_FEED_WORDS } from "@repo/features/inbox-feed-model";
@@ -80,7 +79,7 @@ import { GLYPH, type Glyph } from "./glyph.js";
 import { GlyphImage } from "./glyph-label.js";
 import { PictureOriginProvider, PictureSetProvider } from "./held-menu.js";
 import { HostedRoom, HostedViews } from "./hosted-views.js";
-import { holdsPlace, keepsFieldInView, stackScrollEdge } from "./interactions.js";
+import { holdsPlace, keepsFieldInView, softTopEdge, stackScrollEdge } from "./interactions.js";
 import { useRowInset } from "./layout-margin.js";
 import { RowTime, useRowSwipes } from "./list-row.js";
 import {
@@ -715,7 +714,7 @@ export function FeedList<Entry>({
               background(colors.GROUND),
               scrollDismissesKeyboard("interactively"),
               stackScrollEdge({ inline: true }),
-              scrollEdgeEffectStyle("hard", "top"),
+              softTopEdge(),
               holdsPlace(
                 shown
                   ? {

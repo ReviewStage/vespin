@@ -75,7 +75,7 @@ export interface TieredSetting {
 
 export type SettingValue = string | number | boolean;
 
-const TOGGLE_WORDS = { ON: "On", OFF: "Off" } as const;
+const TOGGLE_WORDS = { ON: "On", OFF: "Off", TURN_ON: "Turn on", TURN_OFF: "Turn off" } as const;
 
 const isToggle = Schema.is(Schema.Boolean);
 
@@ -132,6 +132,7 @@ function anchoredSetting([key, row]: readonly [string, AnchoredSetting]): Tiered
     },
     ...(row.role === undefined ? undefined : { role: row.role }),
     ...(row.handOff === undefined ? undefined : { handOff: row.handOff }),
+    ...(row.options === undefined ? undefined : { options: row.options }),
   };
 }
 
@@ -233,4 +234,21 @@ export function settingValueLabel(key: string, value: SettingValue): string {
   const option = BY_KEY.get(key)?.options?.find((each) => each.value === String(value));
 
   return option?.label ?? String(value);
+}
+
+const FREE_TEXT_ROWS: ReadonlySet<string> = new Set([
+  SETTINGS_SEARCH_ROW.WORKSPACE_RENAME,
+  SETTINGS_SEARCH_ROW.WORKSPACE_SLUG,
+]);
+
+export function settingActLabel(key: string, value: SettingValue): string | undefined {
+  const setting = BY_KEY.get(key);
+
+  if (setting === undefined || FREE_TEXT_ROWS.has(key)) return undefined;
+
+  if (isToggle(value) && setting.options === undefined) {
+    return value ? TOGGLE_WORDS.TURN_ON : TOGGLE_WORDS.TURN_OFF;
+  }
+
+  return settingValueLabel(key, value);
 }

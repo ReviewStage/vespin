@@ -1,15 +1,25 @@
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { it } from "@effect/vitest";
-import { Database } from "@repo/database/core/query";
-import { agentBootOf } from "@repo/database/models/agent-boot-store";
-import { createAgent, readAgentOfConversation } from "@repo/database/models/agent-store";
+import { Database, type DatabaseServices } from "@repo/database/core/query";
+import { agentBootOf, failAgentBoot } from "@repo/database/models/agent-boot-store";
+import {
+  type Agent,
+  createAgent,
+  readAgentOfConversation,
+} from "@repo/database/models/agent-store";
 import { bookAgentWakeup } from "@repo/database/models/agent-wakeups";
 import { claimRuntimeSession } from "@repo/database/models/recorded-session";
-import { type SettledAgentTurn, SettledTurnListener } from "@repo/database/models/writer";
+import { releaseWaitedTurn } from "@repo/database/models/turn-state";
+import {
+  type SettledAgentTurn,
+  SettledTurnListener,
+  storeWriter,
+} from "@repo/database/models/writer";
 import { agentTable } from "@repo/database/schemas/agent";
 import { user } from "@repo/database/schemas/auth";
-import { messages } from "@repo/database/schemas/storage";
+import { messages, turns } from "@repo/database/schemas/storage";
+import { task as taskRow } from "@repo/database/schemas/task";
 import { CONVERSATION_RUNTIME, MESSAGE_SENDER } from "@repo/database/storage-vocabulary";
 import {
   createTask,
@@ -21,20 +31,27 @@ import {
 import { BOOT_FAILURE, BOOT_PHASE, BOOT_STEP } from "@repo/features/agent-boot";
 import { AGENT_PAYER } from "@repo/features/agent-wire";
 import { GITHUB_ACCESS } from "@repo/features/github-repositories-wire";
+import { TASK_STATUS } from "@repo/features/task-wire";
 import { RUN_STATUS, TURN_FAILURE } from "@repo/features/turn-run";
 import { memorySandbox } from "@repo/sandbox/testing";
+
+import { TURN_ORIGIN, TURN_STATUS } from "@repo/wire";
+import { noNetwork } from "@repo/wire/testing";
 import { eq, sql } from "drizzle-orm";
-import { Clock, Duration, Effect, Layer, Option } from "effect";
+import { Clock, DateTime, Duration, Effect, ErrorReporter, Layer, Option } from "effect";
 import { TestClock } from "effect/testing";
 import { expect } from "vitest";
 import { connectAgentApiKeys } from "../../testing/agent-credentials.js";
 import { endedAt } from "../../testing/agent-turns.js";
 import { githubReaching } from "../../testing/github-app-fake.js";
+import { scriptedHarnessLayer } from "../../testing/native-harness-fake.js";
 import { recordingSessions } from "../../testing/recording-sessions.js";
 import { MACHINE_UP, SESSION_SEND_OUTCOME } from "../sessions/agent-sessions.js";
-import { bootFailureReported, imageAskedAgain, startBoot } from "./boot.js";
+import { bootAskedAgain, bootFailureReported, startBoot } from "./boot.js";
+import { pausedTurnListener } from "./paused-turns.js";
 import { agentBootChecks } from "./reconcile.js";
 import { reportToStarter } from "./starter-report.js";
+import { CODER_TOOL_SET } from "./tool-set.js";
 
 const SUITE = Layer.merge(getTestDB(), memorySandbox().layer);
 
@@ -291,6 +308,141 @@ it.layer(SUITE)("a started agent's final message handed to its starter", (it) =>
   );
 });
 
+const RESETS_AT = new Date(T0 + 3 * 60 * 60_000);
+
+const LATER_RESET = new Date(T0 + 8 * 60 * 60_000);
+
+const pauseReporting = (agentSessions: ReturnType<typeof recordingSessions>) =>
+  Layer.merge(
+    pausedTurnListener.pipe(
+      Layer.provide(Layer.mergeAll(githubReaching([]).layer, memorySandbox().layer, noNetwork)),
+    ),
+    scriptedHarnessLayer(() => agentSessions.sessions),
+  );
+
+const targetOf = (agent: Agent) => ({
+  userId: agent.userId,
+  conversationId: agent.conversationId,
+});
+
+const turnRunningOn = (agent: Agent) =>
+  Effect.gen(function* () {
+    const id = randomUUID();
+    yield* (yield* Database).insert(turns).values({
+      id,
+      ...targetOf(agent),
+      origin: TURN_ORIGIN.TYPED,
+      status: TURN_STATUS.RUNNING,
+      queuedAt: new Date(T0),
+      startedAt: new Date(T0),
+    });
+
+    return id;
+  });
+
+const heldUntil = (agent: Agent, turnId: string, until: Date) =>
+  Effect.flatMap(storeWriter({ tools: CODER_TOOL_SET }), (writer) =>
+    writer.holdTurn(targetOf(agent), { turnId, until }),
+  );
+
+it.layer(SUITE)("a started agent's pause at its usage limit handed to its starter", (it) => {
+  it.effect("names the agent, its model, and when it resumes, once for each limit it meets", () =>
+    Effect.gen(function* () {
+      yield* TestClock.setTime(T0);
+      const agentSessions = recordingSessions();
+      const { agent, sessionId } = yield* openStarted();
+      const hearing = Effect.provide(pauseReporting(agentSessions));
+      const turnId = yield* turnRunningOn(agent);
+
+      yield* heldUntil(agent, turnId, RESETS_AT).pipe(hearing);
+      yield* heldUntil(agent, turnId, RESETS_AT).pipe(hearing);
+
+      const notice = said(agentSessions);
+      expect(agentSessions.sent.map((each) => each.sessionId)).toEqual([sessionId]);
+      expect(notice).toContain(agent.id);
+      expect(notice).toContain("anthropic/claude-opus-5.5");
+      expect(notice).toContain(RESETS_AT.toISOString());
+
+      yield* releaseWaitedTurn(turnId, RESETS_AT, true);
+      yield* heldUntil(agent, turnId, RESETS_AT).pipe(hearing);
+      expect(agentSessions.sent).toHaveLength(1);
+
+      yield* releaseWaitedTurn(turnId, RESETS_AT, true);
+      yield* heldUntil(agent, turnId, LATER_RESET).pipe(hearing);
+      expect(agentSessions.sent).toHaveLength(2);
+
+      const next = yield* turnRunningOn(agent);
+      yield* heldUntil(agent, next, LATER_RESET).pipe(hearing);
+      expect(agentSessions.sent).toHaveLength(3);
+    }),
+  );
+
+  it.effect("wakes the starter for one turn when several agents pause together", () =>
+    Effect.gen(function* () {
+      yield* TestClock.setTime(T0);
+      const agentSessions = recordingSessions();
+      const { member, starter, agent } = yield* openStarted();
+
+      const second = Option.getOrThrow(
+        yield* createAgent(member, {
+          taskId: agent.taskId ?? "",
+          descriptionSnapshot: null,
+          repository: null,
+          prompt: "Second.",
+          idempotencyKey: randomUUID(),
+          startedByAgentId: starter.id,
+          model: agent.model,
+          effort: "high",
+          runtime: CONVERSATION_RUNTIME.CLAUDE_CODE,
+          payer: AGENT_PAYER.API_KEY,
+        }),
+      ).agent;
+
+      yield* Effect.forEach(
+        [agent, second],
+        (each) =>
+          Effect.flatMap(turnRunningOn(each), (turnId) => heldUntil(each, turnId, RESETS_AT)),
+        { discard: true },
+      ).pipe(Effect.provide(pauseReporting(agentSessions)));
+
+      const woken = yield* (yield* Database)
+        .select({ id: turns.id })
+        .from(turns)
+        .where(eq(turns.conversationId, starter.conversationId));
+
+      expect(said(agentSessions)).toContain(agent.id);
+      expect(said(agentSessions)).toContain(second.id);
+      expect(woken).toHaveLength(1);
+    }),
+  );
+
+  it.effect("says nothing for a device that is offline, or to a starter whose task is done", () =>
+    Effect.gen(function* () {
+      yield* TestClock.setTime(T0);
+      const agentSessions = recordingSessions();
+      const hearing = Effect.provide(pauseReporting(agentSessions));
+      const { agent } = yield* openStarted();
+      const writer = yield* storeWriter({ tools: CODER_TOOL_SET });
+      yield* writer.enqueueTurn(targetOf(agent), {
+        turnId: randomUUID(),
+        origin: TURN_ORIGIN.TYPED,
+        runtimeTurnId: "t0",
+      });
+      yield* writer.holdQueuedTurnsForDevice(targetOf(agent)).pipe(hearing);
+
+      const done = yield* openStarted();
+      yield* (yield* Database)
+        .update(taskRow)
+        .set({ status: TASK_STATUS.DONE })
+        .where(eq(taskRow.id, done.starter.taskId ?? ""));
+      const turnId = yield* turnRunningOn(done.agent);
+      yield* heldUntil(done.agent, turnId, RESETS_AT).pipe(hearing);
+
+      expect(agentSessions.sent).toEqual([]);
+    }),
+  );
+});
+
 it.layer(SUITE)("a started agent's failed boot handed to its starter", (it) => {
   it.effect("a first launch that fails to boot tells its starter why", () =>
     Effect.gen(function* () {
@@ -390,7 +542,7 @@ it.layer(SUITE)("a started agent's failed boot handed to its starter", (it) => {
 
       const checks = agentBootChecks(
         (failed, boot) => bootFailureReported(failed, boot, sessionsFor),
-        (waiting, attempt) => imageAskedAgain(waiting, attempt, sessionsFor),
+        (waiting, attempt) => bootAskedAgain(waiting, attempt, sessionsFor),
       );
 
       yield* TestClock.setTime(agent.createdAt.getTime());
@@ -417,6 +569,121 @@ it.layer(SUITE)("a started agent's failed boot handed to its starter", (it) => {
       expect(booted).toBe(downloads + 1);
       expect(Option.getOrThrow(yield* agentBootOf(agent.id)).phase).toBe(BOOT_PHASE.STARTING);
       expect(agentSessions.sent).toEqual([]);
+    }),
+  );
+
+  it.effect.each([
+    {
+      name: "boots once the limit lifts",
+      limitedFor: 2,
+      settledElsewhere: false,
+      boots: 3,
+      failure: undefined,
+      told: 0,
+    },
+    {
+      name: "fails once, at the boot's own deadline, if the limit never lifts",
+      limitedFor: Number.POSITIVE_INFINITY,
+      settledElsewhere: false,
+      boots: 10,
+      failure: BOOT_FAILURE.SANDBOX_REFUSED,
+      told: 1,
+    },
+    {
+      name: "says nothing once another worker settled it",
+      limitedFor: Number.POSITIVE_INFINITY,
+      settledElsewhere: true,
+      boots: 1,
+      failure: BOOT_FAILURE.MACHINE_UNAVAILABLE,
+      told: 0,
+    },
+  ])("a rate-limited boot $name", ({ limitedFor, settledElsewhere, boots, failure, told }) =>
+    Effect.gen(function* () {
+      const agentSessions = recordingSessions();
+      const { member, agent } = yield* openStarted();
+      const database = yield* Effect.context<DatabaseServices>();
+      const reports: string[] = [];
+
+      const reporter = ErrorReporter.make(({ error }) => {
+        reports.push(error.message);
+      });
+
+      let booted = 0;
+
+      const sessions = {
+        ...agentSessions.sessions,
+        boot: () =>
+          Effect.sync(() => {
+            booted += 1;
+
+            return {
+              outcome: SESSION_SEND_OUTCOME.ACCEPTED,
+              sessionId: `wrun_${randomUUID()}`,
+              up: Effect.gen(function* () {
+                if (settledElsewhere) {
+                  yield* failAgentBoot(
+                    agent.id,
+                    BOOT_FAILURE.MACHINE_UNAVAILABLE,
+                    yield* DateTime.nowAsDate,
+                    1,
+                  ).pipe(Effect.provideContext(database), Effect.orDie);
+                }
+
+                return booted > limitedFor
+                  ? MACHINE_UP.AWAITS_HOST
+                  : { retryAfterSeconds: 60, said: "the start limit is reached" };
+              }),
+            } as const;
+          }),
+      };
+
+      const sessionsFor = () => Effect.succeed(sessions);
+
+      const checks = agentBootChecks(
+        (failed, boot) => bootFailureReported(failed, boot, sessionsFor),
+        (waiting, attempt) => bootAskedAgain(waiting, attempt, sessionsFor),
+      );
+
+      yield* TestClock.setTime(agent.createdAt.getTime());
+      yield* startBoot(sessions, agent, {
+        id: randomUUID(),
+        sendKey: randomUUID(),
+        text: "Record the starter.",
+        attachments: [],
+        line: { sender: { kind: MESSAGE_SENDER.MEMBER, userId: member } },
+      }).pipe(
+        Effect.provide(githubReaching([]).layer),
+        Effect.provideService(ErrorReporter.CurrentErrorReporters, new Set([reporter])),
+      );
+
+      yield* TestClock.adjust(Duration.seconds(59));
+      yield* checks
+        .handle(agent.id, yield* Clock.currentTimeMillis)
+        .pipe(
+          Effect.provide(githubReaching([]).layer),
+          Effect.provideService(ErrorReporter.CurrentErrorReporters, new Set([reporter])),
+        );
+      expect(booted).toBe(1);
+      yield* TestClock.adjust(Duration.seconds(1));
+
+      for (let minute = 1; minute < boots; minute += 1) {
+        yield* checks
+          .handle(agent.id, yield* Clock.currentTimeMillis)
+          .pipe(
+            Effect.provide(githubReaching([]).layer),
+            Effect.provideService(ErrorReporter.CurrentErrorReporters, new Set([reporter])),
+          );
+        yield* TestClock.adjust(Duration.minutes(1));
+      }
+
+      const boot = Option.getOrThrow(yield* agentBootOf(agent.id));
+      expect({ booted, attempt: boot.attempt, failure: boot.failure }).toEqual({
+        booted: boots,
+        attempt: 1,
+        failure,
+      });
+      expect(agentSessions.sent).toHaveLength(told);
+      expect(reports).toHaveLength(told);
     }),
   );
 

@@ -33,9 +33,6 @@ const CHANGE_TASK_RELATION_REFUSAL = {
   PARENT_CYCLE:
     "Not run: that parent would make a task descend from itself; take the task out from " +
     "under the other first.",
-  PARENT_REPOSITORY:
-    "Not run: a child task always works in its parent's repository, so a task cannot be put " +
-    "under a parent working in another.",
 } as const;
 
 export const CHANGE_TASK_RELATION_INPUT = Schema.Struct({
@@ -127,8 +124,6 @@ export function runChangeTaskRelation(
             Effect.succeed(Result.fail(CHANGE_TASK_RELATION_REFUSAL.BLOCK_CYCLE)),
           TaskParentCycle: () =>
             Effect.succeed(Result.fail(CHANGE_TASK_RELATION_REFUSAL.PARENT_CYCLE)),
-          TaskParentRepositoryDiffers: () =>
-            Effect.succeed(Result.fail(CHANGE_TASK_RELATION_REFUSAL.PARENT_REPOSITORY)),
         }),
       );
 

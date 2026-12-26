@@ -35,7 +35,6 @@ import {
   listTaskOutlines,
   listTasks,
   readTask,
-  readTaskHeader,
   readTaskWorkspace,
   type StoredTask,
   setTaskParent,
@@ -99,7 +98,6 @@ import { mentionMarkdownLink } from "@repo/features/link-grammar";
 import { cleanMachineName, machineName } from "@repo/features/machine-name";
 import { type ManagerFace, managerFacePickSchema } from "@repo/features/manager-face";
 import { resolvedManagerInstructions } from "@repo/features/manager-templates";
-import { MEMBER_MCP_TOOL } from "@repo/features/member-mcp-tool";
 import { contextWindowsOf, windowOf } from "@repo/features/model-effort";
 import { agentName, modelLabel, providerOf } from "@repo/features/model-label";
 import {
@@ -327,24 +325,12 @@ export const UPDATE_TASK_REFUSAL = {
     "Not run: that assignee is no member of the task's workspace, or that manager is no " +
     "unarchived Manager of it; name each by the mention link the reads hand you, or null for " +
     "none.",
-  NOT_REACHABLE:
-    "Not run: the GitHub installation connected to the workspace does not reach that " +
-    "repository; name one it reaches, or null for none.",
-  GITHUB_UNANSWERED:
-    "Not run: GitHub did not answer whether the workspace reaches that repository. The call " +
-    "may be made again.",
-  TREE_REPOSITORY:
-    "Not run: a task with a parent or with children works in its tree's repository, so it " +
-    "cannot be given another; leave the repository as it is.",
   NO_SECTION:
     "Not run: the developer you work for keeps no section of this workspace under that id; " +
     `${AGENT_TOOL.LIST_TASKS} names the sections.`,
   NO_PARENT:
     "Not run: no task of your workspace has that id to be its parent; " +
     `${AGENT_TOOL.LIST_TASKS} names them, or null takes it out from under its parent.`,
-  PARENT_REPOSITORY:
-    "Not run: a child task always works in its parent's repository, so a task cannot be put " +
-    "under a parent working in another; leave the parent as it is.",
   PARENT_CYCLE:
     "Not run: that parent is the task itself or one of its sub-tasks, under which the task " +
     "would descend from itself; take that task out from under this one first.",
@@ -380,17 +366,12 @@ const START_FROM_MODE = {
   FORK: "fork",
 } as const;
 
-const START_BRANCH_MISSING_WORDS =
-  "And name the branch of its repository to clone the agent's checkout at as branch, such as " +
-  "the repository's default branch, which `gh api repos/<owner>/<name> --jq .default_branch` " +
-  "answers; every start on a task with a repository names it but one with from.";
-
 export const START_AGENT_REFUSAL = {
   UNREADABLE:
     "Not started: give a prompt as text of at most " +
     `${AGENT_BOUNDS.MAX_START_WORDS_CHARS} characters, or none to start on the description, a note ` +
     `bounded the same or none, a title of at most ${AGENT_BOUNDS.MAX_TITLE_CHARS} ` +
-    "characters or none, a branch as one git branch name, a model with its effort, " +
+    "characters or none, a repository as owner/name with a branch as one git branch name, or neither, a model with its effort, " +
     `both or neither, a taskId, a permissionMode of ${Object.values(AGENT_PERMISSION_MODE).join(", ")}, runsOn as ` +
     `${IN_THE_CLOUD_WORDS} or a device of the member's by its name or its id, and images as ` +
     `at most ${AGENT_BOUNDS.MAX_ATTACHMENTS} attachment ids or none.`,
@@ -413,20 +394,12 @@ export const START_AGENT_REFUSAL = {
     "Not started: name the task to start the agent on as taskId: your own is the taskId in your " +
     `instructions' own values, another the id ${AGENT_TOOL.LIST_TASKS} answered, and with from the ` +
     "task of the agent it starts from.",
-  NO_TASK_NOR_BRANCH:
-    "Not started: name the task to start the agent on as taskId: your own is the taskId in your " +
-    `instructions' own values, another the id ${AGENT_TOOL.LIST_TASKS} answered, and with from the ` +
-    `task of the agent it starts from. ${START_BRANCH_MISSING_WORDS}`,
-  BRANCH_NO_REPOSITORY:
-    "Not started: the task works in no repository, so there is no branch to clone; leave branch " +
-    `out, or give the task a repository with ${AGENT_TOOL.UPDATE_TASK} first.`,
+  REPOSITORY_WITH_BRANCH:
+    "Not started: give repository and branch together, the repository as owner/name and the " +
+    "branch of it to start from, or leave both out to start each repository on its default branch.",
   NO_OWN_TASK:
     "Not started: you work on no task, so name the task to start the agent on by its taskId; " +
     `${AGENT_TOOL.CREATE_TASK} makes one, and ${AGENT_TOOL.LIST_TASKS} names those that stand.`,
-  NO_OWN_TASK_NOR_BRANCH:
-    "Not started: you work on no task, so name the task to start the agent on by its taskId; " +
-    `${AGENT_TOOL.CREATE_TASK} makes one, and ${AGENT_TOOL.LIST_TASKS} names those that stand. ` +
-    START_BRANCH_MISSING_WORDS,
   CALLER_PLACE_GONE:
     "Not started: the device or machine you run on is gone, so there is no place of yours to " +
     `run it; name runsOn: ${IN_THE_CLOUD_WORDS} for the cloud, or a device or machine as ` +
@@ -437,13 +410,13 @@ export const START_AGENT_REFUSAL = {
   TASK_KEY: "Not started: start_agent takes no task; pass what the agent should do as prompt.",
   NO_SUCH_TASK: `Not started: no task of your workspace has that id; ${AGENT_TOOL.LIST_TASKS} names them.`,
   NO_BRANCH:
-    "Not started: the task's repository has no such branch on GitHub. Push it first, or name a " +
+    "Not started: the repository has no such branch on GitHub. Push it first, or name a " +
     "branch that exists there, such as the repository's default branch or the head branch of " +
     "the pull request to build on.",
   GITHUB_UNANSWERED:
     "Not started: GitHub did not answer whether the branch exists. The call may be made again.",
   NOT_REACHABLE:
-    "Not started: the GitHub installation connected to the workspace does not reach the repository the agent would work in.",
+    "Not started: the GitHub installation connected to the workspace does not reach that repository.",
   UNAVAILABLE:
     "Not started: the service could not start an agent just now. The call may be made again.",
   PLAN_SIGNED_OUT:
@@ -468,7 +441,7 @@ export const START_AGENT_REFUSAL = {
     `works on, as ${AGENT_TOOL.LIST_AGENTS} answers it, as taskId.`,
   FROM_WITH_PROMPT:
     "Not started: an agent started from another is handed that agent's brief, transcript, and " +
-    "work on that agent's own task, so it takes no prompt, no branch, and no new task; put what it " +
+    "work on that agent's own task, so it takes no prompt, repository, or branch, and no new task; put what it " +
     "should hear beyond them in the note.",
   NO_MESSAGE:
     "Not started: that messageId is none of that agent's own messages; " +
@@ -497,7 +470,6 @@ export const LIST_MODELS_REFUSAL = {
 } as const;
 
 const START_REFUSAL_WORDS: ReadonlyMap<string, string> = new Map([
-  [HOSTED_API_ERROR.NO_REPOSITORY, START_AGENT_REFUSAL.BRANCH_NO_REPOSITORY],
   [HOSTED_API_ERROR.BRANCH_NOT_FOUND, START_AGENT_REFUSAL.NO_BRANCH],
   [HOSTED_API_ERROR.GITHUB_UNANSWERED, START_AGENT_REFUSAL.GITHUB_UNANSWERED],
   [HOSTED_API_ERROR.REPOSITORY_NOT_REACHABLE, START_AGENT_REFUSAL.NOT_REACHABLE],
@@ -891,14 +863,20 @@ const START_AGENT_INPUT = Schema.Struct({
         "leave it out to have it named from what it is told.",
     ),
   ),
+  repository: Schema.optionalKey(
+    describeWire(
+      githubRepositoryFullNameSchema,
+      "The repository to start from another branch than its default, as owner/name, one the " +
+        "workspace reaches; given with branch or not at all.",
+    ),
+  ),
   branch: Schema.optionalKey(
     describeWire(
       START_BRANCH,
-      "The branch of the task's repository to clone the agent's checkout at and cut its own " +
-        "branch from, such as the repository's default branch or the head branch of a pull " +
-        "request it builds on; it must already be on GitHub. Required on a task with a " +
-        "repository, except with from; leave it out for a task with no repository or a start " +
-        "from another agent.",
+      "The branch of repository to clone it at and cut the agent's own branch from, such as " +
+        "the head branch of a pull request it builds on; it must already be on GitHub. Given " +
+        "with repository or not at all: leave both out to start each repository on its default " +
+        "branch, or with from.",
     ),
   ),
   ...START_CHOICE_FIELDS.inherited,
@@ -908,7 +886,7 @@ const START_AGENT_INPUT = Schema.Struct({
       "Another agent of your workspace to take over from, on its own task: the new agent is " +
         `handed its brief, its transcript (with ${PRODUCT_NAME}'s summary of the steps that do not fit), ` +
         "and a copy of its work, runs on its model unless you name one, and hears the note after them; " +
-        `it takes no prompt and no branch. mode ${START_FROM_MODE.CONTINUE} continues the agent, ` +
+        `it takes no prompt, repository, or branch. mode ${START_FROM_MODE.CONTINUE} continues the agent, ` +
         `which is archived unless it ran in a device's folder; mode ${START_FROM_MODE.FORK} forks it at messageId, and it goes on.`,
     ),
   ),
@@ -927,13 +905,6 @@ const UPDATE_TASK_INPUT = Schema.Struct({
     describeWire(
       Schema.Trim.check(Schema.isNonEmpty(), Schema.isMaxLength(TASK_BOUNDS.MAX_NAME_CHARS)),
       `Its new name, as the sidebar shows it, which its description's heading follows: ${NAME_WORDS.TASK}.`,
-    ),
-  ),
-  repository: Schema.optionalKey(
-    describeWire(
-      Schema.NullOr(githubRepositoryFullNameSchema),
-      "The GitHub repository its agents work in, as owner/name, which the workspace's GitHub " +
-        "installation must reach; null for none.",
     ),
   ),
   pinned: Schema.optionalKey(
@@ -960,7 +931,7 @@ const UPDATE_TASK_INPUT = Schema.Struct({
     describeWire(
       Schema.NullOr(TASK_REF_INPUT),
       `The task to make it a child of, by ${TASK_REF_WORDS}: a task of ` +
-        "your workspace working in the same repository, and neither this task nor one of its " +
+        "your workspace, and neither this task nor one of its " +
         "sub-tasks; where its agents run stays its own. null takes it out from under its parent, " +
         "to stand at the top.",
     ),
@@ -1104,9 +1075,8 @@ export const UPDATE_TASK_TOOL = {
     "work, you included, as its turn ends; Canceled does the same. A change of its status off Done brings those agents back, their " +
     "asks left withdrawn, while a turn that reopens the task does not. Never change a teammate's task still " +
     "in use unless the developer asked for it. A task is never archived: a settled one stands Done " +
-    "or Canceled. A block is advice, never a lock. A child task works in its parent's " +
-    "repository, so a parent working in another is refused, as is one under which the task would " +
-    "descend from itself. A task's Manager stands apart from its assignee: name another Manager " +
+    "or Canceled. A block is advice, never a lock. A parent under which the task would " +
+    "descend from itself is refused. A task's Manager stands apart from its assignee: name another Manager " +
     "to hand the task to it, or null to take it from under its Manager. Answers the task as it " +
     "now stands, `already` true where every change named already stood. Then say which tasks " +
     "you changed and how.",
@@ -1173,8 +1143,6 @@ export const UPDATE_AGENT_REFUSAL = {
   UNAVAILABLE: "Not changed: the models could not be read just now. The call may be made again.",
   NOT_A_MANAGER:
     "Not changed: only a Manager wears a face or keeps instructions, and that agent is a coding agent; leave face and instructions out.",
-  CHIEF_OF_STAFF_NAME:
-    "Not changed: a Chief of Staff's name is fixed; leave title out. Its face and model may change.",
   SWITCH_BUSY:
     "Not changed: that agent is working, or its goal runs, so it cannot move to another provider's model now; try again once it is idle.",
   SWITCH_MODE:
@@ -1618,8 +1586,8 @@ const readAgentReading = (
       ? undefined
       : { failureReason: standing.failureReason }),
     ...(standing.waiting === undefined ? undefined : { waiting: standing.waiting }),
-    repository: agent.repository,
-    branch: agent.branch,
+    repository: agent.homeRepository,
+    branch: agent.homeBranch,
     activity: activity ?? null,
     lastActivityAt: newest === undefined ? null : lastTouchedOf(newest).toISOString(),
     ...(owns === null ? undefined : { owns }),
@@ -1769,31 +1737,6 @@ const taskOfCallerWorkspace = (caller: AgentCaller, taskId: string) =>
     return Option.isSome(owning) && owning.value === workspace.value;
   });
 
-const branchNeededRefusal = (
-  caller: AgentCaller,
-  taskId: string,
-  branch: string | undefined,
-  refused: string,
-) =>
-  Effect.gen(function* () {
-    if (branch !== undefined) return undefined;
-    const task = yield* readTaskHeader(yield* memberDb(callerUserId(caller)), taskId);
-
-    if (Option.isNone(task) || task.value.repository === null) return undefined;
-    const repository = task.value.repository;
-
-    const answers =
-      callerAgent(caller) === undefined
-        ? `${MEMBER_MCP_TOOL.LIST_REPOSITORIES} answers as defaultBranch`
-        : `\`gh api repos/${repository} --jq .default_branch\` answers`;
-
-    return (
-      `${refused}: the task works in ${repository}, so name the branch to clone the agent's ` +
-      `checkout at as branch, such as the repository's default branch, which ${answers}, or ` +
-      "the head branch of a pull request it builds on."
-    );
-  });
-
 export function agentToolRejected(reason: string): WireRecord {
   return { status: ACTION_RESULT_STATUS.REJECTED, reason };
 }
@@ -1870,6 +1813,13 @@ function unrunnableRefusal(
   offered: readonly OfferedModel[],
   lead = "Not started",
 ): string {
+  if (model.credentials?.includes(PROVIDER_KEY_KIND.GEMINI_PLAN) === true) {
+    return (
+      `${lead}: ${model.name} is not offered by the Gemini plan that pays for your ` +
+      `${harnessNameOf(model.provider)} agents. ${offeredChoicesWords(offered)}`
+    );
+  }
+
   const runs = (model.credentials ?? [])
     .map((kind) => credentialWords(model.provider, kind))
     .join(" or ");
@@ -2554,7 +2504,7 @@ function startInputRefusal(
 
   if (from === undefined) return undefined;
 
-  if (start.prompt !== undefined || start.branch !== undefined) {
+  if (start.prompt !== undefined || start.repository !== undefined || start.branch !== undefined) {
     return START_AGENT_REFUSAL.FROM_WITH_PROMPT;
   }
 
@@ -2672,18 +2622,9 @@ export function runStartAgent(
 
   if (taskRef === undefined) {
     const taskless = calling !== undefined && callerTask(call.caller) === null;
-    const branchless = from === undefined && asked.success.branch === undefined;
 
     return Effect.succeed(
-      agentToolRejected(
-        taskless
-          ? branchless
-            ? START_AGENT_REFUSAL.NO_OWN_TASK_NOR_BRANCH
-            : START_AGENT_REFUSAL.NO_OWN_TASK
-          : branchless
-            ? START_AGENT_REFUSAL.NO_TASK_NOR_BRANCH
-            : START_AGENT_REFUSAL.NO_TASK,
-      ),
+      agentToolRejected(taskless ? START_AGENT_REFUSAL.NO_OWN_TASK : START_AGENT_REFUSAL.NO_TASK),
     );
   }
 
@@ -2695,7 +2636,13 @@ export function runStartAgent(
   const refused = startInputRefusal(caller, asked.success);
 
   if (refused !== undefined) return Effect.succeed(agentToolRejected(refused));
-  const { prompt } = asked.success;
+  const { prompt, repository, branch } = asked.success;
+
+  if ((repository === undefined) !== (branch === undefined)) {
+    return Effect.succeed(agentToolRejected(START_AGENT_REFUSAL.REPOSITORY_WITH_BRANCH));
+  }
+
+  const base = branch === undefined ? undefined : { repository, branch };
   const ownTask = callerTask(caller);
   const userId = callerUserId(caller);
 
@@ -2727,17 +2674,6 @@ export function runStartAgent(
       );
 
       if (sideRefused !== undefined) return agentToolRejected(sideRefused);
-
-      const branchless =
-        from === undefined
-          ? yield* branchNeededRefusal(caller, taskId, asked.success.branch, "Not started")
-          : undefined;
-
-      if (branchless !== undefined) {
-        const before = yield* startedBefore(call, userId);
-
-        return Option.isSome(before) ? before.value : agentToolRejected(branchless);
-      }
 
       const landing = from === undefined ? undefined : yield* sourceLanding(caller, from, taskId);
 
@@ -2794,7 +2730,7 @@ export function runStartAgent(
         note,
         attachments: images.success,
         title: asked.success.title,
-        branch: asked.success.branch,
+        base,
         from,
         archivesSource: archiverOf(caller, CONTINUED_ARCHIVE_REASON),
         runsOn: runsOn.success,
@@ -2954,8 +2890,6 @@ function changesStand(stored: StoredTask, changes: TaskChanges): boolean {
 
   return (
     (changes.name === undefined || changes.name === task.name) &&
-    (changes.repository === undefined || changes.repository === task.repository) &&
-    (changes.githubAccess === undefined || changes.githubAccess === stored.githubAccess) &&
     (changes.pinned === undefined || changes.pinned === (task.pinnedAt !== undefined)) &&
     (changes.status === undefined || changes.status === task.status) &&
     (changes.priority === undefined || changes.priority === task.priority) &&
@@ -2963,16 +2897,6 @@ function changesStand(stored: StoredTask, changes: TaskChanges): boolean {
     (changes.managerAgentId === undefined ||
       changes.managerAgentId === (task.manager?.agentId ?? null))
   );
-}
-
-export function repositoryRefusalWords(refusal: HostedRefusal): string {
-  if (refusal.error === HOSTED_API_ERROR.REPOSITORY_NOT_REACHABLE) {
-    return UPDATE_TASK_REFUSAL.NOT_REACHABLE;
-  }
-
-  return refusal.error === HOSTED_API_ERROR.GITHUB_UNANSWERED
-    ? UPDATE_TASK_REFUSAL.GITHUB_UNANSWERED
-    : AGENT_TOOL_REFUSAL.STORE;
 }
 
 function switchRefusalWords(refusal: HostedRefusal): string {
@@ -3029,10 +2953,8 @@ function changeRefusalWords(refusal: HostedRefusal, named: ChangeRefusable): str
       return UPDATE_TASK_REFUSAL.NO_TASK;
     case HOSTED_API_ERROR.INVALID_REQUEST:
       return invalidChangeWords(named);
-    case HOSTED_API_ERROR.CHILD_REPOSITORY_LOCKED:
-      return UPDATE_TASK_REFUSAL.TREE_REPOSITORY;
     default:
-      return repositoryRefusalWords(refusal);
+      return AGENT_TOOL_REFUSAL.STORE;
   }
 }
 
@@ -3231,8 +3153,6 @@ export function runUpdateTask(
           TaskChangeRefused: ({ words }) => Effect.succeed(Result.fail(words)),
           TaskBlockRefused: ({ words }) => Effect.succeed(Result.fail(words)),
           TaskParentUnreached: () => Effect.succeed(Result.fail(UPDATE_TASK_REFUSAL.NO_PARENT)),
-          TaskParentRepositoryDiffers: () =>
-            Effect.succeed(Result.fail(UPDATE_TASK_REFUSAL.PARENT_REPOSITORY)),
           TaskParentCycle: () => Effect.succeed(Result.fail(UPDATE_TASK_REFUSAL.PARENT_CYCLE)),
         }),
       );
@@ -3460,10 +3380,6 @@ export function runUpdateAgent(
 
       if (Result.isFailure(found)) return agentToolRejected(found.failure);
       const { task } = found.success;
-
-      if (title !== undefined && isChiefOfStaff(found.success.agent)) {
-        return agentToolRejected(UPDATE_AGENT_REFUSAL.CHIEF_OF_STAFF_NAME);
-      }
 
       if (
         (face !== undefined || instructions !== undefined) &&
@@ -3730,7 +3646,7 @@ const modelsListed = (
         name: modelLabel(model.id, offered),
         efforts: [...model.efforts],
         contextWindows: contextWindowsListed(model.contextWindows),
-        payers: [...modelPayerKinds(model, payers.get(model.provider) ?? [])],
+        payers: [...modelPayerKinds(model, payers.get(model.provider))],
       })),
       default: {
         model: defaultChoice.model,

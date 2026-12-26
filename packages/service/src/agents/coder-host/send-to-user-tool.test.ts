@@ -24,6 +24,7 @@ import { storeWriter } from "@repo/database/models/writer";
 import { ORIGIN_KIND, ORIGIN_SUBJECT } from "@repo/database/origin-vocabulary";
 import { agentTable } from "@repo/database/schemas/agent";
 import { attachmentBlobTombstone } from "@repo/database/schemas/attachment-blob-tombstone";
+import { inboxMessage } from "@repo/database/schemas/inbox-message";
 import { origin, originLink } from "@repo/database/schemas/origin";
 import { messages } from "@repo/database/schemas/storage";
 import {
@@ -1672,6 +1673,138 @@ it.layer(Layer.merge(getTestDB(), blobs.layer))("chat_send's asks", (it) => {
         );
 
         expect(item.fromMessage?.chatId).toBe("a1a1a1a1");
+      }),
+  );
+});
+
+it.layer(Layer.merge(getTestDB(), blobs.layer))("chat_send's default thread", (it) => {
+  const openThreadedTurn = Effect.gen(function* () {
+    const manager = yield* openManager;
+    const target = { userId: manager.userId, conversationId: manager.conversationId };
+    const topId = "a1a1a1a1";
+    const replyId = "b2b2b2b2";
+
+    const askedTurn = yield* openRunningTurn(target, []);
+    yield* takeChatLine(manager, { member: manager.userId, chatId: topId, turnId: askedTurn });
+    yield* takeChatLine(manager, { member: manager.userId, chatId: replyId, turnId: askedTurn });
+    yield* Database.use((db) =>
+      db
+        .update(inboxMessage)
+        .set({ threadRoot: topId })
+        .where(and(eq(inboxMessage.agentId, manager.id), eq(inboxMessage.chatId, replyId))),
+    );
+
+    return { manager, target, topId, replyId };
+  });
+
+  it.effect(
+    "a message without thread_ts goes in the thread of the member message fromMessage names, and at the top for none or no single cause",
+    () =>
+      Effect.gen(function* () {
+        const { manager, topId, replyId } = yield* openThreadedTurn;
+
+        const said = (fields: Record<string, WireBoundaryInput>) =>
+          Effect.map(asked(manager, { text: "On it.", ...fields }), (sent) => sent.thread_ts);
+
+        expect({
+          top: yield* said({ fromMessage: topId }),
+          reply: yield* said({ fromMessage: replyId }),
+          none: yield* said({ fromMessage: "none" }),
+          several: yield* said({}),
+        }).toEqual({ top: topId, reply: topId, none: null, several: null });
+      }),
+  );
+
+  it.effect(
+    "a message naming another Manager's member message goes at the top, not in that thread or the turn's own",
+    () =>
+      Effect.gen(function* () {
+        const { manager, target } = yield* openThreadedTurn;
+        const other = yield* openManager;
+        const otherId = "c3c3c3c3";
+        yield* takeChatLine(other, { member: other.userId, chatId: otherId, turnId: null });
+
+        const ownId = "d4d4d4d4";
+        const turnId = yield* openRunningTurn(target, []);
+        yield* takeChatLine(manager, { member: manager.userId, chatId: ownId, turnId });
+
+        const unnamed = yield* asked(manager, { text: "On it." });
+        const named = yield* asked(manager, { text: "On it.", fromMessage: otherId });
+
+        const theirs = yield* readManagerChatPage(yield* memberDb(other.userId), other.id, {
+          limit: 10,
+        });
+
+        expect([unnamed.thread_ts, named.status, named.thread_ts]).toEqual([
+          ownId,
+          ACTION_RESULT_STATUS.ACCEPTED,
+          null,
+        ]);
+        expect(theirs.map((line) => line.id)).toEqual([otherId]);
+      }),
+  );
+
+  it.effect(
+    "a follow-up on a worker's relay lands in the member's thread, named or not, and at the top once that message is gone",
+    () =>
+      Effect.gen(function* () {
+        const { manager, target, topId } = yield* openThreadedTurn;
+        const worker = yield* openAgentOnOwnTask(manager.userId, manager.organizationId);
+
+        const initiativeId = yield* recordOrigin({
+          source: { kind: ORIGIN_KIND.INITIATIVE, agentId: manager.id },
+          requesterUserId: null,
+        });
+
+        const originId = yield* recordOrigin({
+          source: { kind: ORIGIN_KIND.MEMBER_MESSAGE, managerId: manager.id, chatId: topId },
+          requesterUserId: manager.userId,
+        });
+
+        const turnId = yield* openRunningTurn(target, []);
+        yield* takeRelayedLine(target, {
+          sender: worker,
+          turnId,
+          origins: [initiativeId, originId],
+        });
+
+        const unnamed = yield* asked(manager, { text: "The queue drains again." });
+
+        const first = yield* asked(manager, {
+          text: "Which queue?",
+          ask: QUEUE_ASK,
+          fromMessage: topId,
+        });
+
+        const beside = yield* asked(manager, {
+          text: "Which region?",
+          ask: REGION_ASK,
+          fromMessage: topId,
+        });
+
+        const folded = yield* asked(manager, {
+          text: "Which queue and region?",
+          ask: { type: INBOX_ASK.ANSWER },
+          fromMessage: topId,
+          replaces: String(first.message_id),
+        });
+
+        expect([unnamed.thread_ts, first.thread_ts, folded.thread_ts]).toEqual([
+          topId,
+          topId,
+          topId,
+        ]);
+        expect(beside.status).toBe(ACTION_RESULT_STATUS.REJECTED);
+        expect(String(beside.reason)).toContain(String(first.message_id));
+
+        yield* Database.use((db) =>
+          db
+            .delete(inboxMessage)
+            .where(and(eq(inboxMessage.agentId, manager.id), eq(inboxMessage.chatId, topId))),
+        );
+        const gone = yield* asked(manager, { text: "Done.", fromMessage: topId });
+
+        expect([gone.status, gone.thread_ts]).toEqual([ACTION_RESULT_STATUS.ACCEPTED, null]);
       }),
   );
 });

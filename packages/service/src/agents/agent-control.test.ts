@@ -89,7 +89,7 @@ it.layer(SUITE)("an agent on its starter's own GitHub token", (it) => {
         yield* connectWorkspaceGitHub(workspace, installation);
 
         const unreached = yield* Effect.flip(
-          agentPullRequestReach(tokenless, { ...agent, repository }).pipe(
+          agentPullRequestReach(tokenless, { ...agent, homeRepository: repository }).pipe(
             Effect.provide(githubReaching([installation]).layer),
           ),
         );
@@ -137,6 +137,7 @@ it.layer(SUITE)("an agent on its starter's own Mac", (it) => {
         assert.deepEqual(from.told.work, {
           on: TAKEN_ON.COPY,
           copy: { copied: false, miss: SNAPSHOT_MISS.ON_DEVICE },
+          beside: [],
         });
       }).pipe(Effect.provide(NO_GITHUB)),
   );

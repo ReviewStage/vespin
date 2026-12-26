@@ -68,45 +68,52 @@ export function useTranscriptScroll<Item>({
     [list, rowTop],
   );
 
-  const restsAtEnd = useCallback(
-    (key: string, contentEnd: number) => {
-      const top = rowTop(key);
-      const windowHeight = list.current?.getWindowSize().height;
+  const keepPlace = useCallback(() => {
+    const now = intent.current;
 
-      return (
-        top !== undefined &&
-        windowHeight !== undefined &&
-        top - REVEAL_TOP >= contentEnd - windowHeight
-      );
-    },
-    [list, rowTop],
-  );
+    switch (now.kind) {
+      case SCROLL_INTENT.FOLLOW_END:
+        holdEnd();
 
-  const keepPlace = useCallback(
-    (contentEnd: number) => {
+        return;
+      case SCROLL_INTENT.HOLD_ROW:
+        keepRowAt(now.key, now.at);
+
+        return;
+      case SCROLL_INTENT.REVEAL:
+        keepRowAt(now.key, REVEAL_TOP);
+
+        return;
+      case SCROLL_INTENT.DRAGGED:
+      case SCROLL_INTENT.FREE:
+        return;
+    }
+  }, [holdEnd, keepRowAt]);
+
+  const settleReveal = useCallback(
+    (foot: number) => {
       const now = intent.current;
 
-      switch (now.kind) {
-        case SCROLL_INTENT.FOLLOW_END:
-          holdEnd();
+      if (now.kind !== SCROLL_INTENT.REVEAL) return;
+      const last = keysNow.current.length - 1;
+      const top = rowTop(now.key);
+      const first = list.current?.getFirstItemOffset();
+      const newest = list.current?.getLayout(last);
+      const windowHeight = list.current?.getWindowSize().height;
 
-          return;
-        case SCROLL_INTENT.HOLD_ROW:
-          keepRowAt(now.key, now.at);
+      if (
+        top === undefined ||
+        first === undefined ||
+        newest === undefined ||
+        windowHeight === undefined
+      )
+        return;
+      const end = newest.y + first + newest.height + foot;
 
-          return;
-        case SCROLL_INTENT.REVEAL:
-          keepRowAt(now.key, REVEAL_TOP);
-
-          if (restsAtEnd(now.key, contentEnd)) intend({ kind: SCROLL_EVENT.SETTLED, fromEnd: 0 });
-
-          return;
-        case SCROLL_INTENT.DRAGGED:
-        case SCROLL_INTENT.FREE:
-          return;
-      }
+      if (top - REVEAL_TOP >= end - windowHeight)
+        intend({ kind: SCROLL_EVENT.SETTLED, fromEnd: 0 });
     },
-    [holdEnd, keepRowAt, restsAtEnd, intend],
+    [intend, list, rowTop],
   );
 
   const holdRow = useCallback(
@@ -135,6 +142,7 @@ export function useTranscriptScroll<Item>({
     holdEnd,
     holdRow,
     keepPlace,
+    settleReveal,
     rowTop,
     toLatest,
   };

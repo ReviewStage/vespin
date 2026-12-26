@@ -148,18 +148,8 @@ const REPOSITORY_FAILURE_NOTES = {
   [TASK_CALL_FAILURE.REPOSITORY_NOT_REACHABLE]: `${PRODUCT_NAME} cannot see that repository on GitHub. Choose which repositories ${PRODUCT_NAME} can see.`,
 } as const satisfies Record<RepositoryCallFailure, string>;
 
-const REPOSITORY_CHANGE_FAILURE_NOTES = {
-  [TASK_CALL_FAILURE.UNANSWERED]:
-    "Could not connect. Check your internet connection and try again.",
-  [TASK_CALL_FAILURE.REPOSITORY_NOT_REACHABLE]: `${PRODUCT_NAME} cannot see that repository on GitHub. Choose which repositories ${PRODUCT_NAME} can see, then try again.`,
-} as const satisfies Record<RepositoryCallFailure, string>;
-
 export function repositoryFailureNote(failure: RepositoryCallFailure): string {
   return REPOSITORY_FAILURE_NOTES[failure];
-}
-
-export function repositoryChangeFailureNote(failure: RepositoryCallFailure): string {
-  return REPOSITORY_CHANGE_FAILURE_NOTES[failure];
 }
 
 const DEVICE_START_FAILED_NOTE =
@@ -167,9 +157,6 @@ const DEVICE_START_FAILED_NOTE =
 
 const RELATION_START_FAILED_NOTE =
   "That workspace or task is gone, or you're no longer a member of the workspace.";
-
-const TREE_REPOSITORY_START_FAILED_NOTE =
-  "A task works in its tree's repository, so the two must share one.";
 
 const PARENT_HELD_START_FAILED_NOTE = "That task already has a parent. Choose another relation.";
 
@@ -179,8 +166,6 @@ export function startFailureNote(failure: StartCallFailure): string {
       return RELATION_START_FAILED_NOTE;
     case TASK_CALL_FAILURE.LOCAL_AGENT_REFUSED:
       return DEVICE_START_FAILED_NOTE;
-    case TASK_PARENT_FAILURE.REPOSITORY_DIFFERS:
-      return TREE_REPOSITORY_START_FAILED_NOTE;
     case TASK_PARENT_FAILURE.HELD:
       return PARENT_HELD_START_FAILED_NOTE;
     default:

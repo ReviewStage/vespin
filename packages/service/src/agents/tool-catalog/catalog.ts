@@ -175,7 +175,7 @@ import {
   type SetupReach,
 } from "../sandbox-setup-tools.js";
 import type { AdmittedConversation } from "../sessions/admitted-conversation.js";
-import { runSettings, SETTINGS_TOOL } from "../settings-tool.js";
+import { runSettings, SETTINGS_TOOL, settingsToolOf } from "../settings-tool.js";
 import { runSkills, SKILLS_TOOL } from "../skills-tool.js";
 import {
   CREATE_SECTION_TOOL,
@@ -473,14 +473,12 @@ function setupTool<const Name extends string>(
 
     const { userId, organizationId, repository } = standing.agent.value;
 
-    if (repository === null) return Effect.succeed(agentToolRejected(CODER_REFUSAL.NO_REPOSITORY));
-
     return run({ userId, workspaceId: organizationId, repository }, input);
   };
 
   return served(spec, door, {
     ...options,
-    gates: [TOOL_GATE.REPOSITORY, TOOL_GATE.SANDBOX, ...(options.gates ?? [])],
+    gates: [TOOL_GATE.SANDBOX, ...(options.gates ?? [])],
   });
 }
 
@@ -702,7 +700,10 @@ const CATALOG = [
     ...PUBLIC_ONLY,
     gates: [TOOL_GATE.MANAGER],
   }),
-  agentTool(SETTINGS_TOOL, runSettings, { ...PUBLIC_ONLY, gates: [TOOL_GATE.MANAGER] }),
+  agentTool(SETTINGS_TOOL, runSettings, {
+    ...PUBLIC_ONLY,
+    variant: (open) => settingsToolOf(open.has(TOOL_GATE.MANAGER)),
+  }),
   agentTool(LIST_OPEN_ASKS_TOOL, runListOpenAsks, { gates: [TOOL_GATE.CHIEF_OF_STAFF] }),
   agentTool(SKILLS_TOOL, runSkills, { ...PUBLIC_ONLY, gates: [TOOL_GATE.MANAGER] }),
   agentTool(WORKSPACE_SETUP_TOOL, runWorkspaceSetup, {

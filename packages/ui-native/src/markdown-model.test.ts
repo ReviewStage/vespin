@@ -1,6 +1,7 @@
 import { ENTITY_KIND } from "@repo/features/entity-kind";
 import { describe, expect, it } from "vitest";
 import {
+  heardLine,
   lineLinkCard,
   MARKDOWN_BLOCK,
   MARKDOWN_RUN,
@@ -34,6 +35,16 @@ describe("lineLinkCard", () => {
   });
 });
 
+describe("heardLine", () => {
+  it("reads inline code as written, on one line", () => {
+    const [block] = markdownBlocks("Run `git push\n--force` now", READING);
+
+    expect(block?.kind === MARKDOWN_BLOCK.PARAGRAPH && heardLine(block.runs)).toBe(
+      "Run git push --force now",
+    );
+  });
+});
+
 describe("markdownPlain", () => {
   it.each([
     ["a bare web address", "www.example.com", false],
@@ -46,6 +57,15 @@ describe("markdownPlain", () => {
 });
 
 describe("markdownBlocks", () => {
+  it("titles every fence, and copies a suggestion's added lines alone", () => {
+    expect(markdownBlocks("```\nls\n```", READING)).toMatchObject([
+      { kind: MARKDOWN_BLOCK.CODE, text: "ls", title: "text", copied: undefined },
+    ]);
+    expect(markdownBlocks("```suggested-change\n-old\n+new\n```", READING)).toMatchObject([
+      { kind: MARKDOWN_BLOCK.CODE, title: "Suggested change", copied: "new" },
+    ]);
+  });
+
   it("keeps a quote's lines apart where a paragraph's run on, only where quote lines are asked", () => {
     const words = "Changes\nbelow:\n\n> Merged it:\n> • pinned";
 

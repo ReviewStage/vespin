@@ -4,7 +4,7 @@ import { AGENT_KIND } from "@repo/features/agent-wire";
 import { agentName } from "@repo/features/model-label";
 
 function agentIntroduction(agent: Agent): string {
-  const working = agent.repository === null ? "" : `, working in ${agent.repository}`;
+  const working = agent.homeRepository === null ? "" : `, working in ${agent.homeRepository}`;
 
   return `"${agentName(agent)}" (agent id ${agent.id})${working}`;
 }

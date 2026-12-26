@@ -17,7 +17,12 @@ type RefusalCode = (typeof REFUSAL)[keyof typeof REFUSAL];
 type AnsweredCode = Exclude<RefusalCode, typeof REFUSAL.UNSUPPORTED>;
 
 export type ProviderRefusal =
-  | { readonly code: AnsweredCode; readonly retryable: boolean; readonly limit?: string }
+  | {
+      readonly code: AnsweredCode;
+      readonly retryable: boolean;
+      readonly limit?: string;
+      readonly retryAfterSeconds?: number;
+    }
   | {
       readonly code: typeof REFUSAL.UNSUPPORTED;
       readonly retryable: false;
@@ -75,6 +80,10 @@ const responseOf = Schema.decodeUnknownOption(
 const codeOf = Schema.decodeUnknownOption(Schema.Struct({ code: Schema.String }));
 
 const retryableOf = Schema.decodeUnknownOption(Schema.Struct({ retryable: Schema.Boolean }));
+
+const retryAfterOf = Schema.decodeUnknownOption(
+  Schema.Struct({ retryAfterSeconds: Schema.Finite.check(Schema.isGreaterThan(0)) }),
+);
 
 const bodyOf = Schema.decodeUnknownOption(Schema.Struct({ body: Schema.Unknown }));
 
@@ -137,6 +146,12 @@ function planLimitOf(
     : { code: REFUSAL.PLAN_LIMIT, retryable: false, limit };
 }
 
+function rateLimitRefusal(cause: unknown): ProviderRefusal {
+  const told = Option.getOrUndefined(retryAfterOf(cause));
+
+  return { ...refused(REFUSAL.UNAVAILABLE, true), ...told };
+}
+
 function statusRefusal(status: number, said: string, retryable: boolean): ProviderRefusal {
   if (GONE_STATUSES.has(status) || (status === ANSWERED.CONFLICT && GONE_SAID.test(said))) {
     return refused(REFUSAL.GONE);
@@ -146,9 +161,7 @@ function statusRefusal(status: number, said: string, retryable: boolean): Provid
 
   if (CREDENTIAL_STATUSES.has(status)) return refused(REFUSAL.CREDENTIAL);
 
-  if (status === ANSWERED.TOO_MANY_REQUESTS || status >= ANSWERED.SERVER_ERROR) {
-    return refused(REFUSAL.UNAVAILABLE, true);
-  }
+  if (status >= ANSWERED.SERVER_ERROR) return refused(REFUSAL.UNAVAILABLE, true);
 
   return refused(REFUSAL.UNAVAILABLE, retryable);
 }
@@ -163,6 +176,8 @@ export function sandboxRefusal(cause: unknown): ProviderRefusal {
   if (limited !== undefined) return limited;
 
   if (codes.includes(SNAPSHOT_NOT_FOUND)) return refused(REFUSAL.SNAPSHOT_GONE);
+
+  if (status === ANSWERED.TOO_MANY_REQUESTS) return rateLimitRefusal(cause);
 
   return status === undefined
     ? refused(REFUSAL.UNAVAILABLE, retryable)

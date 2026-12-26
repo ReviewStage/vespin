@@ -354,7 +354,6 @@ export interface TasksControl {
   onReopenClosedTab: (() => void) | undefined;
   openMenu: TaskOpenMenu | undefined;
   onCloseMenu: () => void;
-  onChangeRepository: (taskId: string) => void;
   onAddRelation: (taskId: string, kind: TaskRelationKind) => void;
   onMoveTask: (
     taskId: string,

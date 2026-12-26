@@ -1,9 +1,12 @@
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
+import { writeFileSync } from "node:fs";
+import { join } from "node:path";
 import { expect, it } from "@effect/vitest";
 import { Database } from "@repo/database/core/query";
 import { memberDb } from "@repo/database/core/scoped-db";
 import { writeMemberPreferences } from "@repo/database/models/account-store";
+import { readAgentRepositories } from "@repo/database/models/agent-repositories";
 import { adoptedSessionSandbox } from "@repo/database/models/agent-session-sandboxes";
 import {
   type Agent,
@@ -19,6 +22,7 @@ import {
   recordedRuntimeSession,
 } from "@repo/database/models/recorded-session";
 import { setAppRepositoriesChecked } from "@repo/database/models/workspace-repositories";
+import { addWorkspaceTokenRepositories } from "@repo/database/models/workspace-token-repository-store";
 import { accountProviderKey } from "@repo/database/schemas/account-provider-key";
 import { agentTable } from "@repo/database/schemas/agent";
 import { user } from "@repo/database/schemas/auth";
@@ -56,9 +60,11 @@ import { PROVIDER_KEY_KIND, PROVIDER_KEY_PROVIDER } from "@repo/features/provide
 import { REPOSITORY_UNREACHED } from "@repo/features/repository-reach-wire";
 import { memorySandbox } from "@repo/sandbox/testing";
 import { SANDBOX_PROVIDER } from "@repo/wire";
+import { temporaryDirectory } from "@repo/wire/testing";
 import { FOLDER_FALLBACK_PART } from "@repo/wire/ui-messages";
 import { and, asc, eq, sql } from "drizzle-orm";
 import { Effect, Layer, Option, Redacted, Result } from "effect";
+import { vi } from "vitest";
 import { USER_ROLE } from "../../admin/admin-access.js";
 import { MESSAGE_CHANNEL } from "../../core.js";
 import { HostedEnvironment } from "../../environment.js";
@@ -78,12 +84,17 @@ import { AGENT_KEY_RING, connectAgentApiKeys } from "../../testing/agent-credent
 import { agentUserAsk } from "../../testing/agent-user-command.js";
 import {
   connectWorkspaceGitHub,
+  GITHUB_APP_WITH_TOKENS,
+  GITHUB_FIXTURE_MEMBER,
   githubReaching,
   type InstallationFixture,
+  memberRepositoryJson,
   openGithubUser,
+  openTokenMember,
   repositoryIdOf,
 } from "../../testing/github-app-fake.js";
 import { noHostedEnvironment } from "../../testing/hosted-environment.js";
+import { ranInWorkspace, workspaceCheckout } from "../../testing/source-sandbox.js";
 import { putAwaySandbox } from "../agent-sandbox-open.js";
 import { startRefusalWords } from "../agent-tools.js";
 import {
@@ -100,11 +111,16 @@ import { acceptedAgentChoice, type StartAsk, startAgent, startRequestedAgent } f
 
 const COPIED = { commit: "c".repeat(40), head: "a".repeat(40) } as const;
 
+let workspaceRoot: string | undefined;
+
 const sandboxes = memorySandbox({
-  run: (ran) =>
-    agentUserAsk(ran.ask)?.command === "sh"
+  run: (ran) => {
+    if (agentUserAsk(ran.ask)?.command !== "sh") return undefined;
+
+    return workspaceRoot === undefined
       ? { exitCode: 0, stdout: `${COPIED.commit} ${COPIED.head}\n`, stderr: "" }
-      : undefined,
+      : ranInWorkspace(workspaceRoot, ran.ask);
+  },
 });
 
 const SUITE = Layer.merge(getTestDB(), sandboxes.layer);
@@ -112,7 +128,7 @@ const SUITE = Layer.merge(getTestDB(), sandboxes.layer);
 const RELAY = { owner: "Acme", name: "Relay" } as const;
 const RELAY_REPOSITORY = `${RELAY.owner}/${RELAY.name}`;
 
-const INSTALLATIONS: readonly InstallationFixture[] = Array.from({ length: 20 }, (_, index) => ({
+const INSTALLATIONS: readonly InstallationFixture[] = Array.from({ length: 23 }, (_, index) => ({
   id: 8_000 + index,
   login: RELAY.owner,
   accountId: 80_000 + index,
@@ -860,7 +876,12 @@ it.layer(SUITE)("an agent started on a prompt", (it) => {
               ...DEVICE_LAYOUT,
               capabilities: [DEVICE_CAPABILITY.RUNS_VMS],
             });
-            const ask = yield* promptAsk(userId, organizationId, repository);
+
+            const ask = {
+              ...(yield* promptAsk(userId, organizationId)),
+              repository: repository === undefined ? RELAY_REPOSITORY : repository,
+            };
+
             const inCloud = yield* startAgent(agentSessions, userId, ask);
 
             const onMac = yield* startAgent(agentSessions, userId, {
@@ -911,6 +932,7 @@ it.layer(SUITE)("an agent started on a prompt", (it) => {
 
             const started = yield* startAgent(agentSessions, owner, {
               ...ask,
+              repository: RELAY_REPOSITORY,
               runsOn: { machine: AGENT_MACHINE.DEVICE, deviceId },
             }).pipe(Effect.provide(services));
 
@@ -922,6 +944,43 @@ it.layer(SUITE)("an agent started on a prompt", (it) => {
 
         expect(apart.cwd).toBe(`${DEVICE_LAYOUT.home}/.vespin/agents/${apart.id}/acme/relay`);
         expect(older.cwd).toBeNull();
+      }),
+  );
+
+  it.effect(
+    "an agent started on a Mac from a branch of a repository, with none of its own, is placed in its folder there with the branch recorded for its launch to make the worktree at",
+    () =>
+      Effect.gen(function* () {
+        const { owner, workspaceId, installation } = yield* openConnectedWorkspace;
+        const { agentSessions } = fakeAgentSessions();
+        const deviceId = randomUUID();
+        yield* registerDevice(owner, {
+          id: deviceId,
+          name: "Studio",
+          ...DEVICE_LAYOUT,
+          capabilities: [DEVICE_CAPABILITY.GITHUB_SIGN_IN, DEVICE_CAPABILITY.REPOSITORY_WORKTREES],
+        });
+
+        const github = githubReaching([installation], undefined, undefined, (request) =>
+          new URL(request.url).pathname.includes("/git/ref/heads")
+            ? Response.json({ object: { type: "commit", sha: "a".repeat(40) } })
+            : undefined,
+        );
+
+        const started = yield* startAgent(agentSessions, owner, {
+          ...(yield* promptAsk(owner, workspaceId)),
+          base: { repository: RELAY_REPOSITORY, branch: "luke/expiry" },
+          runsOn: { machine: AGENT_MACHINE.DEVICE, deviceId },
+        }).pipe(Effect.provide(Layer.merge(github.layer, catalog)));
+
+        const agent = Option.getOrThrow(yield* readAgent(owner, started.agent.id));
+        const repositories = yield* readAgentRepositories(owner, agent.id);
+        expect(agent.repository).toBeNull();
+        expect(agent.cwd).toBe(`${DEVICE_LAYOUT.home}/.vespin/agents/${agent.id}/acme/relay`);
+        assert.deepEqual(
+          repositories.map((each) => [each.repository, each.baseBranch]),
+          [[RELAY_REPOSITORY, "luke/expiry"]],
+        );
       }),
   );
 
@@ -965,7 +1024,12 @@ it.layer(SUITE)("an agent started on a prompt", (it) => {
           capabilities: [DEVICE_CAPABILITY.RUNS_VMS],
         });
         const ask = yield* promptAsk(owner, workspaceId);
-        const started = yield* startAgent(agentSessions, owner, ask).pipe(Effect.provide(services));
+
+        const started = yield* startAgent(agentSessions, owner, {
+          ...ask,
+          repository: RELAY_REPOSITORY,
+        }).pipe(Effect.provide(services));
+
         const source = started.agent;
         yield* sandboxPutAway(owner, source);
 
@@ -993,6 +1057,135 @@ it.layer(SUITE)("an agent started on a prompt", (it) => {
           ],
           [AGENT_MACHINE.DEVICE, SANDBOX_PROVIDER.HOST, pushed, undefined],
         );
+      }),
+  );
+
+  it.effect(
+    "an agent with no repository of its own, continued from the cloud onto a Mac, has each repository it left work in copied to a branch it is told of, one it never touched left alone, one only its member's token reaches pushed without that token entering the sandbox, and hands those branches on when it is continued before taking them up",
+    (t) =>
+      Effect.gen(function* () {
+        const root = yield* Effect.promise(() => temporaryDirectory(t, "workspace-"));
+        const relay = workspaceCheckout(root, "acme/relay");
+        const api = workspaceCheckout(root, "acme/api");
+        const site = workspaceCheckout(root, "acme/site");
+        writeFileSync(join(relay.checkout, "invites.ts"), "export const ttl = 7;\n");
+        writeFileSync(join(api.checkout, "mailer.ts"), "export const from = 'b';\n");
+        api.sh(api.checkout, "git", "commit", "--quiet", "-am", "Send from b");
+
+        const installation: InstallationFixture = {
+          id: 8_901,
+          login: RELAY.owner,
+          accountId: 80_901,
+          repositories: ["Relay", "Api", "Site"].map((name) => ({ owner: RELAY.owner, name })),
+        };
+
+        const side = { owner: GITHUB_FIXTURE_MEMBER.LOGIN, name: "side" };
+        const sideName = `${side.owner}/${side.name}`;
+        const onToken = workspaceCheckout(root, sideName);
+        writeFileSync(join(onToken.checkout, "invites.ts"), "export const ttl = 9;\n");
+        vi.stubEnv("BETTER_AUTH_SECRET", "fixture-session-secret-of-the-carry-test");
+        t.onTestFinished(() => {
+          vi.unstubAllEnvs();
+        });
+
+        const github = githubReaching([installation], GITHUB_APP_WITH_TOKENS, {}, (request) =>
+          new URL(request.url).pathname.toLowerCase() === `/repos/${sideName}` &&
+          request.headers.get("authorization") === `Bearer ${GITHUB_FIXTURE_MEMBER.TOKEN}`
+            ? Response.json(memberRepositoryJson(side, true))
+            : undefined,
+        );
+
+        const deployed = Layer.succeed(HostedEnvironment, {
+          ...noHostedEnvironment,
+          providerKeyEncryptionKeys: AGENT_KEY_RING,
+          deploymentOrigin: "https://vespin.example",
+        });
+
+        const reaching = Layer.mergeAll(github.layer, catalog, deployed);
+        const owner = yield* openTokenMember();
+        const workspaceId = yield* openWorkspace(owner);
+        yield* addWorkspaceTokenRepositories(
+          yield* memberDb(owner),
+          workspaceId,
+          [sideName],
+          new Date(0),
+        );
+        yield* connectAgentApiKeys(owner);
+        yield* connectWorkspaceGitHub(workspaceId, installation);
+        const deviceId = randomUUID();
+        yield* registerDevice(owner, {
+          id: deviceId,
+          name: "Studio",
+          ...DEVICE_LAYOUT,
+          capabilities: [DEVICE_CAPABILITY.GITHUB_SIGN_IN, DEVICE_CAPABILITY.REPOSITORY_WORKTREES],
+        });
+        const { opened, agentSessions } = fakeAgentSessions();
+        const ask = yield* promptAsk(owner, workspaceId, null);
+        const started = yield* startAgent(agentSessions, owner, ask).pipe(Effect.provide(reaching));
+        yield* sandboxPutAway(owner, started.agent);
+        workspaceRoot = root;
+        t.onTestFinished(() => {
+          workspaceRoot = undefined;
+        });
+
+        const continuedOnMac = (agentId: string) =>
+          Effect.gen(function* () {
+            const made = yield* startAgent(agentSessions, owner, {
+              ...ask,
+              prompt: undefined,
+              from: { agentId },
+              idempotencyKey: randomUUID(),
+              runsOn: { machine: AGENT_MACHINE.DEVICE, deviceId },
+            }).pipe(Effect.provide(reaching));
+
+            return {
+              agent: Option.getOrThrow(yield* readAgent(owner, made.agent.id)),
+              told: JSON.stringify(opened.at(-1)),
+            };
+          });
+
+        const onMac = yield* continuedOnMac(started.agent.id);
+        const copies = onMac.agent.startedFrom?.copies ?? [];
+        const branch = copies[0]?.branch;
+        assert.ok(branch !== undefined);
+
+        const named = ["Acme/Relay", "Acme/Api", sideName].map((repository) => ({
+          repository,
+          branch,
+        }));
+
+        expect(copies).toHaveLength(3);
+        expect(copies).toEqual(expect.arrayContaining(named));
+
+        expect(relay.sh(relay.remote, "git", "show", `${branch}:invites.ts`)).toBe(
+          "export const ttl = 7;",
+        );
+        expect(api.sh(api.remote, "git", "show", `${branch}:mailer.ts`)).toBe(
+          "export const from = 'b';",
+        );
+        expect(onToken.sh(onToken.remote, "git", "show", `${branch}:invites.ts`)).toBe(
+          "export const ttl = 9;",
+        );
+
+        const basic = Buffer.from(
+          `${GITHUB_FIXTURE_MEMBER.LOGIN}:${GITHUB_FIXTURE_MEMBER.TOKEN}`,
+        ).toString("base64");
+
+        const handed = JSON.stringify(sandboxes.state.commands.map(({ ask: ran }) => ran));
+        expect(handed).toContain("/api/sandbox/git-proxy/");
+        expect(handed).not.toContain(GITHUB_FIXTURE_MEMBER.TOKEN);
+        expect(handed).not.toContain(basic);
+        expect(site.sh(site.remote, "git", "branch", "--list", branch)).toBe("");
+
+        const again = yield* continuedOnMac(onMac.agent.id);
+        expect(again.agent.startedFrom?.copies).toEqual(copies);
+
+        for (const { told } of [onMac, again]) {
+          expect(told).toContain("In `Acme/Relay`");
+          expect(told).toContain("In `Acme/Api`");
+          expect(told).toContain(branch);
+          expect(told).not.toContain("In `Acme/Site`");
+        }
       }),
   );
 
@@ -1095,7 +1288,125 @@ it.layer(SUITE)("an agent started on a prompt", (it) => {
   );
 
   it.effect(
-    "a Start on a task whose repository a member unchecked in the workspace since it was written is refused as not reachable and starts nothing",
+    "an agent started from a branch of a repository hands that branch to the agent that continues it, and once it is gone from GitHub leaves it out and answers a retry of the start with the agent made",
+    () =>
+      Effect.gen(function* () {
+        const { owner, workspaceId, installation } = yield* openConnectedWorkspace;
+        const { agentSessions } = fakeAgentSessions();
+        let standing = true;
+
+        const github = githubReaching([installation], undefined, undefined, (request) =>
+          standing && new URL(request.url).pathname.includes("/git/ref/heads")
+            ? Response.json({ object: { type: "commit", sha: "a".repeat(40) } })
+            : undefined,
+        );
+
+        const reaching = Layer.merge(github.layer, catalog);
+        const ask = yield* promptAsk(owner, workspaceId);
+
+        const basesOf = (agentId: string) =>
+          Effect.map(readAgentRepositories(owner, agentId), (repositories) =>
+            repositories.map((each) => [each.repository, each.baseBranch]),
+          );
+
+        const continuedFrom = (agentId: string) =>
+          Effect.map(
+            startAgent(agentSessions, owner, {
+              ...ask,
+              prompt: undefined,
+              from: { agentId },
+              idempotencyKey: randomUUID(),
+            }).pipe(Effect.provide(reaching)),
+            (started) => started.agent.id,
+          );
+
+        const branched = startAgent(agentSessions, owner, {
+          ...ask,
+          base: { repository: RELAY_REPOSITORY, branch: "luke/expiry" },
+        }).pipe(Effect.provide(reaching));
+
+        const first = yield* branched;
+
+        const second = yield* continuedFrom(first.agent.id);
+        assert.deepEqual(yield* basesOf(second), [[RELAY_REPOSITORY, "luke/expiry"]]);
+
+        standing = false;
+        const third = yield* continuedFrom(second);
+        assert.deepEqual(yield* basesOf(third), []);
+        const again = yield* branched;
+        assert.deepEqual([again.created, again.agent.id], [false, first.agent.id]);
+      }),
+  );
+
+  it.effect(
+    "an agent that has a repository, continued from a branch, takes the branch in its own and is refused one in a repository only the member's token reaches, which an agent with none may start from once the workspace lists it",
+    () =>
+      Effect.gen(function* () {
+        const owner = yield* openTokenMember();
+        const workspaceId = yield* openWorkspace(owner);
+        yield* connectAgentApiKeys(owner);
+        const side = { owner: GITHUB_FIXTURE_MEMBER.LOGIN, name: "side" };
+        const sideName = `${side.owner}/${side.name}`;
+        const installation = INSTALLATIONS[installationsConnected++];
+        assert.ok(installation);
+        yield* connectWorkspaceGitHub(workspaceId, installation);
+
+        const github = githubReaching([installation], GITHUB_APP_WITH_TOKENS, {}, (request) => {
+          const { pathname } = new URL(request.url);
+
+          if (pathname.includes("/git/ref/heads")) {
+            return Response.json({ object: { type: "commit", sha: "a".repeat(40) } });
+          }
+
+          return pathname.toLowerCase() === `/repos/${sideName}` &&
+            request.headers.get("authorization") === `Bearer ${GITHUB_FIXTURE_MEMBER.TOKEN}`
+            ? Response.json(memberRepositoryJson(side, true))
+            : undefined;
+        });
+
+        const { agentSessions } = fakeAgentSessions();
+        const ask = yield* promptAsk(owner, workspaceId);
+
+        const start = (asked: Partial<Pick<StartAsk, "prompt" | "from" | "base" | "repository">>) =>
+          startAgent(agentSessions, owner, {
+            ...ask,
+            idempotencyKey: randomUUID(),
+            ...asked,
+          }).pipe(Effect.provide(Layer.merge(github.layer, catalog)));
+
+        const source = (yield* start({ repository: RELAY_REPOSITORY })).agent;
+        const continued = { prompt: undefined, from: { agentId: source.id } };
+        const sideBase = { repository: sideName, branch: "main" };
+
+        const refused = yield* Effect.result(start({ ...continued, base: sideBase }));
+        assert.ok(Result.isFailure(refused));
+        assert.equal(refused.failure, HOSTED_REFUSAL.REPOSITORY_NOT_REACHABLE);
+
+        const basesOf = (agentId: string) =>
+          Effect.map(readAgentRepositories(owner, agentId), (repositories) =>
+            repositories.map((each) => [each.repository, each.baseBranch]),
+          );
+
+        const own = yield* start({ ...continued, base: { branch: "luke/expiry" } });
+        assert.deepEqual(yield* basesOf(own.agent.id), [[RELAY_REPOSITORY, "luke/expiry"]]);
+
+        const unlisted = yield* Effect.result(start({ base: sideBase }));
+        assert.ok(Result.isFailure(unlisted));
+        assert.equal(unlisted.failure, HOSTED_REFUSAL.REPOSITORY_NOT_REACHABLE);
+
+        yield* addWorkspaceTokenRepositories(
+          yield* memberDb(owner),
+          workspaceId,
+          [sideName],
+          new Date(0),
+        );
+        const alone = yield* start({ base: sideBase });
+        assert.deepEqual(yield* basesOf(alone.agent.id), [[sideName, "main"]]);
+      }),
+  );
+
+  it.effect(
+    "a Start from a branch of a repository a member unchecked in the workspace is refused as not reachable and starts nothing",
     () =>
       Effect.gen(function* () {
         const { owner, workspaceId } = yield* openConnectedWorkspace;
@@ -1116,7 +1427,9 @@ it.layer(SUITE)("an agent started on a prompt", (it) => {
         const { opened, agentSessions } = fakeAgentSessions();
 
         const refused = yield* Effect.result(
-          startAgent(agentSessions, owner, ask).pipe(Effect.provide(services)),
+          startAgent(agentSessions, owner, { ...ask, base: { branch: "main" } }).pipe(
+            Effect.provide(services),
+          ),
         );
 
         assert.ok(Result.isFailure(refused));
@@ -1287,7 +1600,6 @@ it.layer(SUITE)("an agent started on a prompt", (it) => {
           owner,
           { taskId: task.id },
           { idempotencyKey: randomUUID(), prompt: TASK },
-          undefined,
           undefined,
           undefined,
           manager,

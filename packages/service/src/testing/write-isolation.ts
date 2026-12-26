@@ -1,10 +1,12 @@
+import { readdirSync } from "node:fs";
+import path from "node:path";
 import { expect, it, vi } from "@effect/vitest";
 import { getOpenAPIMeta } from "@orpc/openapi";
 import type { TestTenant } from "@repo/database/testing";
 import { hostedContract } from "@repo/features/contract";
 import type { UnparsedWireValue, WireValue } from "@repo/wire";
 import { Effect, Schema } from "effect";
-import { TOOL_CATALOG } from "../agents/tool-catalog/catalog.js";
+import { type ServedTool, TOOL_CATALOG } from "../agents/tool-catalog/catalog.js";
 import { HOSTED_HTTP_STATUS } from "../http/http.js";
 import { MEMBER_MCP_TOOLS } from "../member-mcp/tools.js";
 import { encodedCases } from "./contract-cases.js";
@@ -77,13 +79,59 @@ const TOOLS: readonly Procedure[] = MEMBER_MCP_TOOLS.map(({ name, input }) => ({
   open: openToolCaller,
 }));
 
-const TOOLS_OF_AGENTS: readonly Procedure[] = [...TOOL_CATALOG.values()].map(({ name, input }) => ({
+const AGENT_TOOL_FILES = Array.from(
+  { length: 13 },
+  (_, index) => `write-isolation-agent-tools-${index + 1}.test.ts`,
+);
+
+const SLOW_AGENT_TOOL_CI_SECONDS: Partial<Record<ServedTool, number>> = {
+  update_task: 37,
+  start_agent: 34,
+  inbox_list_threads: 29,
+  save_automation: 26,
+  read_agent: 20,
+  list_agents: 16,
+  create_task: 15,
+  update_comment: 15,
+  chat_send: 13,
+  message_agent: 13,
+  read_comments: 13,
+  read_agent_changes: 12,
+  computer: 10,
+  inbox_post: 10,
+  list_tasks: 10,
+  update_agent: 10,
+  create_manager: 9,
+  reply_to_comment: 9,
+  post_pull_request_evidence: 8,
+};
+
+const OTHER_AGENT_TOOL_CI_SECONDS = 2;
+
+const TOOLS_OF_AGENTS = [...TOOL_CATALOG.values()].map(({ name, input }) => ({
   name: `${AGENT_TOOLS}.${name}`,
-  path: [AGENT_TOOLS, name],
+  path: [AGENT_TOOLS, name] as const,
   input,
-  segments: new Map(),
+  segments: new Map<string, string>(),
   open: openAgentToolCaller,
+  seconds: SLOW_AGENT_TOOL_CI_SECONDS[name] ?? OTHER_AGENT_TOOL_CI_SECONDS,
 }));
+
+function agentToolsByFile(): ReadonlyMap<string, readonly Procedure[]> {
+  const files = AGENT_TOOL_FILES.map((file) => {
+    const tools: Procedure[] = [];
+
+    return { file, seconds: 0, tools };
+  });
+
+  for (const tool of TOOLS_OF_AGENTS.toSorted((a, b) => b.seconds - a.seconds)) {
+    const lightest = files.reduce((least, each) => (each.seconds < least.seconds ? each : least));
+    lightest.seconds += tool.seconds;
+    lightest.tools.push(tool);
+  }
+
+  return new Map(files.map(({ file, tools }) => [file, tools]));
+}
 
 const UUIDS = /[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}/g;
 
@@ -181,6 +229,8 @@ function asksOf(
 const ANSWERS_WHAT_IT_KEPT: ReadonlySet<string> = new Set([
   "workspaceSandboxSetup.putRunActions",
   "memberTools.edit_run_action",
+  "agentTools.edit_run_action",
+  "agentTools.edit_sandbox_setup",
 ]);
 
 const worded = (input: UnparsedWireValue) => JSON.stringify(input) ?? "";
@@ -272,12 +322,27 @@ export function provesMemberTools(part: number, parts: number) {
   register(TOOLS.filter((_, index) => index % parts === part));
 }
 
-export function provesAgentTools(part: number, parts: number) {
-  register(TOOLS_OF_AGENTS.filter((_, index) => index % parts === part));
+export function provesAgentTools(testUrl: string) {
+  const file = path.basename(testUrl);
+  const tools = agentToolsByFile().get(file);
+
+  if (tools === undefined) throw new Error(`Count ${file} in AGENT_TOOL_FILES.`);
+  register(tools);
 }
 
 export function provesEveryOtherFamily() {
   register(PROCEDURES.filter(({ path: [resource] }) => !CLAIMED.has(resource)));
+
+  it("the agent tool files on disk are the ones the whole catalog is dealt to", () => {
+    const onDisk = readdirSync(new URL("../orpc/__tests__/", import.meta.url)).filter((file) =>
+      file.startsWith("write-isolation-agent-tools-"),
+    );
+
+    const dealt = [...agentToolsByFile().values()].flat().map(({ path: [, name] }) => name);
+
+    expect(onDisk.toSorted()).toEqual(AGENT_TOOL_FILES.toSorted());
+    expect(dealt.toSorted()).toEqual([...TOOL_CATALOG.keys()].toSorted());
+  });
 
   it("UNREACHED names only procedures the router registers, and never more than it did", () => {
     const registered = new Set(

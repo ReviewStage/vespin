@@ -175,7 +175,7 @@ it.effect("a call the store's process answers in another call's shape fails", ()
     const store = yield* Effect.promise(() => portedKeptStore(misanswering, "", UNBOUNDED));
 
     const [sized, claimed] = yield* Effect.promise(() =>
-      Promise.allSettled([store.sized?.(), store.adapter.claimCacheGeneration?.(KIND.name)]),
+      Promise.allSettled([store.sized?.(), store.adapterAt(1).claimCacheGeneration?.(KIND.name)]),
     );
 
     expect([sized?.status, claimed?.status]).toEqual(["rejected", "rejected"]);
@@ -239,13 +239,14 @@ it.effect("a close lets the calls the store took before it finish first", () =>
     const store = yield* Effect.promise(() => portedKeptStore(releasedOnClose, file, UNBOUNDED));
 
     const claim = yield* Effect.promise(async () =>
-      store.adapter.claimCacheGeneration?.(KIND.name),
+      store.adapterAt(1).claimCacheGeneration?.(KIND.name),
     );
 
     assert.ok(claim);
     held.hold();
 
-    const read = store.adapter
+    const read = store
+      .adapterAt(1)
       .loadSubset(
         managedStorageTarget(claim.storageCollectionId, claim.claimId),
         {},

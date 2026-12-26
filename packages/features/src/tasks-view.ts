@@ -244,13 +244,6 @@ export const tasksWriteSectionParamsSchema = EffectSchema.Struct({
 
 export type TasksWriteSectionParams = typeof tasksWriteSectionParamsSchema.Type;
 
-export const tasksSetRepositoryParamsSchema = EffectSchema.Struct({
-  taskId: EffectSchema.NonEmptyString,
-  repository: EffectSchema.NullOr(githubRepositoryFullNameSchema),
-});
-
-export type TasksSetRepositoryParams = typeof tasksSetRepositoryParamsSchema.Type;
-
 function namesAStanding(params: {
   status?: unknown;
   priority?: unknown;
@@ -336,7 +329,6 @@ export type TasksChangeRelationParams = typeof tasksChangeRelationParamsSchema.T
 export const TASK_RENAMES = {
   [HOSTED_API_ERROR.TASK_PARENT_CYCLE]: "parent-cycle",
   [HOSTED_API_ERROR.TASK_PARENT_HELD]: "parent-held",
-  [HOSTED_API_ERROR.CHILD_REPOSITORY_LOCKED]: "parent-repository-differs",
   [HOSTED_API_ERROR.TASK_BLOCK_CYCLE]: "block-cycle",
 } as const;
 
@@ -376,11 +368,8 @@ const REPOSITORY_CALL_FAILURES = [
 
 export type RepositoryCallFailure = (typeof REPOSITORY_CALL_FAILURES)[number];
 
-const repositoryCallFailureSchema = EffectSchema.Literals(REPOSITORY_CALL_FAILURES);
-
 export const TASK_PARENT_FAILURE = {
   CYCLE: TASK_RENAMES[HOSTED_API_ERROR.TASK_PARENT_CYCLE],
-  REPOSITORY_DIFFERS: TASK_RENAMES[HOSTED_API_ERROR.CHILD_REPOSITORY_LOCKED],
   HELD: TASK_RENAMES[HOSTED_API_ERROR.TASK_PARENT_HELD],
 } as const;
 
@@ -388,7 +377,6 @@ const START_CALL_FAILURES = [
   ...REPOSITORY_CALL_FAILURES,
   TASK_CALL_FAILURE.NOT_FOUND,
   TASK_CALL_FAILURE.LOCAL_AGENT_REFUSED,
-  TASK_PARENT_FAILURE.REPOSITORY_DIFFERS,
   TASK_PARENT_FAILURE.HELD,
 ] as const;
 
@@ -411,13 +399,6 @@ export type TasksStartAnswer = typeof tasksStartAnswerSchema.Type;
 const REPOSITORY_LIST_FAILURES = [TASK_CALL_FAILURE.UNANSWERED] as const;
 
 export type RepositoryListFailure = (typeof REPOSITORY_LIST_FAILURES)[number];
-
-export const tasksSetRepositoryAnswerSchema = EffectSchema.Union([
-  EffectSchema.Struct({ repository: EffectSchema.NullOr(EffectSchema.String) }),
-  EffectSchema.Struct({ failure: repositoryCallFailureSchema }),
-]);
-
-export type TasksSetRepositoryAnswer = typeof tasksSetRepositoryAnswerSchema.Type;
 
 export const tasksMoveAnswerSchema = EffectSchema.Union([
   EffectSchema.Struct({ workspaceId: EffectSchema.String }),

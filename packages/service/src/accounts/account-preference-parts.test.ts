@@ -190,20 +190,18 @@ it.layer(getTestDB())("a default agent on a fast model", (it) => {
       const second = yield* openWorkspace(owner);
       const agent = { model: OPUS_FAST.id, effort: "high" };
 
-      const saved = (workspaceId: string) =>
-        Effect.map(ask(request(owner, { workspaceId, agent })), (answered) =>
-          partOf(answered, "agent"),
-        );
+      const save = (workspaceId: string, model = agent.model) =>
+        ask(request(owner, { workspaceId, agent: { ...agent, model } }));
 
-      assert.deepEqual(yield* saved(home), { ...agent, model: OPUS.id });
-      const refused = yield* ask(request(owner, { workspaceId: second, agent }));
-      assert.equal(refused.status, HOSTED_HTTP_STATUS.BAD_REQUEST);
+      assert.equal((yield* save(home)).status, HOSTED_HTTP_STATUS.BAD_REQUEST);
+      assert.deepEqual(partOf(yield* save(home, OPUS.id), "agent"), { ...agent, model: OPUS.id });
+      assert.equal((yield* save(second)).status, HOSTED_HTTP_STATUS.BAD_REQUEST);
 
       yield* connectAgentApiKeys(owner, {
         workspaceId: second,
         anthropicFast: FAST_ACCESS.ENABLED,
       });
-      assert.deepEqual(yield* saved(second), agent);
+      assert.deepEqual(partOf(yield* save(second), "agent"), agent);
     }),
   );
 });

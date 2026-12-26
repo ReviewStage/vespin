@@ -95,7 +95,6 @@ import {
   useRef,
   useState,
 } from "react";
-import { FaceAsking } from "../agents/face-ask.js";
 import { useWorkspaceManagers } from "../agents/use-managers.js";
 import { AUTOMATIONS_ROUTE, automationRoute } from "../automations/automation-routes.js";
 import { useLaunchSettled } from "../host/host-provider.js";
@@ -1176,17 +1175,9 @@ export function SearchScreen() {
   const shared = useContext(SearchWordsContext);
   const regular = useWindowSizeClass() === WINDOW_SIZE_CLASS.REGULAR;
 
-  return (
-    <FaceAsking>
-      {shared === undefined ? (
-        <SearchOwnRoot />
-      ) : regular ? (
-        <SearchPageScreen {...shared} />
-      ) : (
-        <SearchStackScreen {...shared} />
-      )}
-    </FaceAsking>
-  );
+  if (shared === undefined) return <SearchOwnRoot />;
+
+  return regular ? <SearchPageScreen {...shared} /> : <SearchStackScreen {...shared} />;
 }
 
 function SearchOwnRoot() {

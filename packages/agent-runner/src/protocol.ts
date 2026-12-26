@@ -949,6 +949,7 @@ export const GEMINI_EVENT = {
   SESSION: "gemini_session",
   PROMPT_ENDED: "gemini_prompt_ended",
   QUOTA: "gemini_quota",
+  MODELS: "gemini_models",
 } as const;
 
 export interface GeminiSessionOpened {
@@ -979,6 +980,11 @@ export interface GeminiQuotaRead {
   readonly failed?: true;
 }
 
+export interface GeminiModelsRead {
+  readonly type: typeof GEMINI_EVENT.MODELS;
+  readonly models: readonly string[];
+}
+
 export const ACP_SESSION_UPDATE = "session/update";
 
 export const ACP_UPDATE = {
@@ -1007,7 +1013,8 @@ export type GeminiMessage =
   | GeminiNotification
   | GeminiSessionOpened
   | GeminiPromptEnded
-  | GeminiQuotaRead;
+  | GeminiQuotaRead
+  | GeminiModelsRead;
 
 export type RunnerMessage =
   | ClaudeCodeMessage

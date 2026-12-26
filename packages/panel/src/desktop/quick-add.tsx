@@ -125,7 +125,6 @@ export function useQuickAdd(tasks: Pick<TasksControl, "workspace">, into: QuickA
     setNote(undefined);
 
     const asked = {
-      ...(into.repository === undefined ? undefined : { repository: into.repository }),
       ...(into.parentTaskId === undefined ? undefined : { parentTaskId: into.parentTaskId }),
       standing: askedOf(draft),
     };

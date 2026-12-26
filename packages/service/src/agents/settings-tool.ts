@@ -1,5 +1,8 @@
 import { memberDb } from "@repo/database/core/scoped-db";
+import type { Agent } from "@repo/database/models/agent-store";
+import { commandMachinesOf } from "@repo/database/models/machine-command-store";
 import { AGENT_TOOL } from "@repo/features/agent-tools";
+import { AGENT_KIND } from "@repo/features/agent-wire";
 import {
   INBOX_ASK,
   INBOX_BOUNDS,
@@ -15,6 +18,7 @@ import {
   INTEGRATION_PROVIDER_LIST,
   INTEGRATION_STATUS,
 } from "@repo/features/integration-wire";
+import { MACHINE_COMMAND_MODE } from "@repo/features/machine-command-wire";
 import { MENTION_KIND } from "@repo/features/mention-link";
 import { PRODUCT_NAME } from "@repo/features/product-name";
 import { SETUP_RESULT } from "@repo/features/tool-call-model";
@@ -34,11 +38,18 @@ import {
   type TieredSetting,
   tieredSettingOf,
 } from "@repo/settings/setting-tiers";
+import { SETTINGS_SEARCH_ROW } from "@repo/settings/settings-anchors";
 import { SETTINGS_PAGE_TITLE } from "@repo/settings/settings-views";
 import { ACTION_RESULT_STATUS, type UnparsedWireValue, unparsedWire } from "@repo/wire";
 import { describeWire } from "@repo/wire/effect";
-import { Effect, Result, Schema } from "effect";
+import { Effect, Option, Result, Schema } from "effect";
 import { isAgentDefaultKey } from "../accounts/agent-default-setting.js";
+import {
+  type CommandsMachine,
+  commandsMachinesOf,
+  machinesNamed,
+} from "../accounts/machine-commands-setting.js";
+import { planUsageRead } from "../accounts/plan-usage-setting.js";
 import {
   roleRefusal,
   type SettingReach,
@@ -57,6 +68,7 @@ import { githubIntegrationStatus } from "../integrations/github-integration.js";
 import { accountIntegrationConnect } from "../integrations/integration-connect.js";
 import { readIntegrationConnections } from "../integrations/integration-store.js";
 import { type AgentCall, agentToolRejected, callerAgent } from "./agent-tools.js";
+import { soleAskerOf } from "./coder-host/from-message.js";
 import type { InboxSandboxDoor } from "./coder-host/inbox-image.js";
 import { turnThreadOf } from "./coder-host/manager-chat-row.js";
 import { type ChatSend, sentToUser } from "./coder-host/send-to-user-tool.js";
@@ -92,6 +104,13 @@ const SETTINGS_INPUT = Schema.Struct({
         "name. An integration or a credential takes none.",
     ),
   ),
+  machine: Schema.optionalKey(
+    describeWire(
+      Schema.String.check(Schema.isNonEmpty(), Schema.isMaxLength(INBOX_BOUNDS.MAX_LABEL_CHARS)),
+      `For set on ${SETTINGS_SEARCH_ROW.MACHINE_COMMANDS}: the member's machine to change, by its ` +
+        "id or name; leave it out where they have one.",
+    ),
+  ),
   reason: Schema.optionalKey(
     describeWire(
       Schema.String.check(Schema.isNonEmpty(), Schema.isMaxLength(CONNECT_REASON_MAX_CHARS)),
@@ -103,31 +122,61 @@ const SETTINGS_INPUT = Schema.Struct({
 
 const readInput = Schema.decodeUnknownResult(SETTINGS_INPUT);
 
+const PLAN_USAGE_WORDS =
+  `get ${SETTINGS_SEARCH_ROW.PLAN_USAGE} answers each plan and key the member who asked connected in this ` +
+  "workspace: its status, whether agents may use it, the percent used of each window (300 " +
+  "minutes is the 5-hour one, 10080 the 7-day one) with when it resets, the percent they stop " +
+  "it at, and its reset credits. usageHeardAt says how old the numbers are. It is read-only.";
+
 export const SETTINGS_TOOL = {
   name: AGENT_TOOL.SETTINGS,
   description:
     `Read and change the member's ${PRODUCT_NAME} settings and integrations, as Settings would. ` +
     "Each setting's tier decides what set does, never you: just-do changes it at once and " +
     "answers it done, with Undo on its card; ask posts a card in your chat, and nothing " +
-    "changes until they press Change; click-elsewhere posts a card that opens the sign-in or " +
+    "changes until they press its button; click-elsewhere posts a card that opens the sign-in or " +
     "the field, since a secret never passes through you (an integration's key is its " +
     "provider, such as gmail); never, or a setting their role cannot change, answers " +
-    "can't-here with where it lives. A card's answer reaches you as a message. Offer a " +
+    "can't-here with where it lives. The member can change a setting themselves at any time, so " +
+    "get it again right before you ask them to change it: " +
+    `get on ${SETTINGS_SEARCH_ROW.MACHINE_COMMANDS} answers each of their machines with its ` +
+    "commandMode now (never, ask, or always). A card's answer reaches you as a message. Never write " +
+    "steps to follow in Settings for a change set can make. Offer a " +
     "setting only when they ask for it, or right after a call failed for lack of it. Offer a " +
     "Connect card only when the missing integration blocks what they asked for, or they ask " +
     "to connect it, and at most one a turn unless they asked for several; name access that " +
-    "would merely help in plain words instead.",
+    `would merely help in plain words instead. ${PLAN_USAGE_WORDS}`,
   inputSchema: SETTINGS_INPUT,
 } as const;
+
+const CODER_SETTINGS_TOOL = {
+  name: AGENT_TOOL.SETTINGS,
+  description: `Read the member's plan usage. ${PLAN_USAGE_WORDS} Only a Manager reads or changes any other setting.`,
+  inputSchema: SETTINGS_INPUT,
+} as const;
+
+export function settingsToolOf(manager: boolean) {
+  return manager ? SETTINGS_TOOL : CODER_SETTINGS_TOOL;
+}
 
 const SETTINGS_REFUSAL = {
   UNREADABLE: "Not run: the input could not be read; check it against the tool's schema.",
   NO_KEY: "Not run: get and set name a setting's key, as list answers it.",
   UNKNOWN: "Not run: no setting has that key; list names them.",
   NOT_TAKEN: "Not set: the setting does not take that value; get lists what it takes.",
+  NO_MACHINE: "Not set: the member has no machine that takes commands.",
+  WHICH_MACHINE: (machines: readonly CommandsMachine[]) =>
+    `Not set: name one of the member's machines in \`machine\`: ${machines
+      .map(({ shownName, id }) => `${shownName}, id "${id}"`)
+      .join("; ")}.`,
   UNNAMED_REASON:
     "Not posted: a reason names the integration, as Slack shows the reason without the card's title.",
   NO_MANAGER: "Not run: only a Manager changes settings.",
+  CODER_KEY: `Not run: a coding agent reads only ${SETTINGS_SEARCH_ROW.PLAN_USAGE}; only a Manager reads or changes other settings.`,
+  NO_SOLE_ASKER:
+    "Not run: plan usage is answered only to the member who asks, and this turn was asked by " +
+    "several people, or by someone in Slack with no account here. Have the member ask again on " +
+    "their own, or open Settings › Agents.",
   UNAVAILABLE: "Not run: the setting could not be reached just now. The call may be made again.",
 } as const;
 
@@ -148,6 +197,10 @@ function cantHere(setting: TieredSetting, reason: string) {
     reason,
     setup: { kind: SETUP_RESULT.CANT, key: setting.key, title: setting.label, reason },
   };
+}
+
+function reachedBy(agent: Agent, setting: TieredSetting): boolean {
+  return agent.kind === AGENT_KIND.MANAGER || setting.key === SETTINGS_SEARCH_ROW.PLAN_USAGE;
 }
 
 function whereItLives(setting: TieredSetting): string {
@@ -195,7 +248,7 @@ function changeWords(setting: TieredSetting, change: NonNullable<InboxSetupAsk["
     return `Change ${setting.label} to what this card shows?`;
   }
 
-  return `Change ${setting.label} to ${words(setting, change.to)}? It is ${words(setting, change.from)} now.`;
+  return `Change ${setting.label} to ${words(setting, change.to)}?`;
 }
 
 function destinationOf(setting: TieredSetting, workspaceId: string): SetupDestination {
@@ -227,7 +280,7 @@ function cardOf(
         type: INBOX_ASK.SETUP,
         card: SETUP_CARD.CONFIRM,
         key: setting.key,
-        title: `Change ${setting.label}`,
+        title: setting.label,
         change,
         destination,
       },
@@ -250,6 +303,24 @@ function cardOf(
         ? (reason ?? `${title} to use it here.`)
         : `${title} in Settings.`,
   };
+}
+
+const TITLE_ELLIPSIS = "…";
+
+function machineCommandsQuestion(machine: string, value: SettingValue): string {
+  if (value === MACHINE_COMMAND_MODE.ALWAYS) {
+    return `Let agents run commands on ${machine} without asking you?`;
+  }
+
+  return value === MACHINE_COMMAND_MODE.NEVER
+    ? `Stop agents running commands on ${machine}?`
+    : `Ask you before agents run commands on ${machine}?`;
+}
+
+export function setupTitle(words: string): string {
+  return words.length <= INBOX_BOUNDS.MAX_TITLE_CHARS
+    ? words
+    : `${words.slice(0, INBOX_BOUNDS.MAX_TITLE_CHARS - TITLE_ELLIPSIS.length)}${TITLE_ELLIPSIS}`;
 }
 
 export function setupCardPosted(
@@ -341,13 +412,60 @@ function changeTier(
   return setting.tier;
 }
 
+const machineCommandsSet = /* @__PURE__ */ Effect.fnUntraced(function* (
+  call: AgentCall,
+  reach: SettingReach,
+  setting: TieredSetting,
+  value: SettingValue | undefined,
+  sandbox: InboxSandboxDoor,
+  named: string | undefined,
+) {
+  if (value === undefined || !(yield* settingAccepts(reach, setting, value))) {
+    return agentToolRejected(SETTINGS_REFUSAL.NOT_TAKEN);
+  }
+
+  const machines = yield* commandsMachinesOf(reach.db);
+
+  if (machines.length === 0) return agentToolRejected(SETTINGS_REFUSAL.NO_MACHINE);
+  const [machine, ...others] = named === undefined ? machines : machinesNamed(machines, named);
+
+  if (machine === undefined || others.length > 0) {
+    return agentToolRejected(SETTINGS_REFUSAL.WHICH_MACHINE(machines));
+  }
+
+  const title = setupTitle(`${setting.label} on ${machine.shownName}`);
+  const change = { from: machine.commandMode, to: value };
+
+  if (change.from === change.to) {
+    return {
+      status: ACTION_RESULT_STATUS.ACCEPTED,
+      already: `${title} is ${words(setting, value)}.`,
+    };
+  }
+
+  return yield* setupCardPosted(
+    call,
+    {
+      type: INBOX_ASK.SETUP,
+      card: SETUP_CARD.CONFIRM,
+      key: setting.key,
+      title,
+      subject: machine.id,
+      change,
+      destination: destinationOf(setting, reach.workspaceId),
+    },
+    machineCommandsQuestion(machine.shownName, value),
+    sandbox,
+  );
+});
+
 const runSet = /* @__PURE__ */ Effect.fnUntraced(function* (
   call: AgentCall,
   reach: SettingReach,
   setting: TieredSetting,
   value: SettingValue | undefined,
   sandbox: InboxSandboxDoor,
-  reason: string | undefined,
+  { machine, reason }: { readonly machine?: string; readonly reason?: string },
 ) {
   const cant = cantReason(setting);
 
@@ -392,6 +510,10 @@ const runSet = /* @__PURE__ */ Effect.fnUntraced(function* (
     return yield* cardPosted(call, reach.workspaceId, setting, sandbox, undefined, reason);
   }
 
+  if (setting.key === SETTINGS_SEARCH_ROW.MACHINE_COMMANDS) {
+    return yield* machineCommandsSet(call, reach, setting, value, sandbox, machine);
+  }
+
   if (
     value === undefined ||
     !settingWritable(setting) ||
@@ -423,6 +545,28 @@ const runSet = /* @__PURE__ */ Effect.fnUntraced(function* (
   };
 });
 
+const runPlanUsage = /* @__PURE__ */ Effect.fnUntraced(function* (
+  agent: Agent,
+  setting: TieredSetting,
+) {
+  const asker = yield* hostedStoreOrUnavailable(soleAskerOf(agent));
+
+  if (Option.isNone(asker)) return agentToolRejected(SETTINGS_REFUSAL.NO_SOLE_ASKER);
+
+  const reach = { db: yield* memberDb(asker.value), workspaceId: agent.organizationId };
+
+  return {
+    status: ACTION_RESULT_STATUS.ACCEPTED,
+    setting: { ...settingRow(setting), value: yield* planUsageRead(reach) },
+  };
+});
+
+function commandModesOf(userId: string) {
+  return Effect.map(hostedStoreOrUnavailable(commandMachinesOf([userId])), (machines) =>
+    machines.map(({ id, name, commandMode }) => ({ id, name, commandMode })),
+  );
+}
+
 const runGet = /* @__PURE__ */ Effect.fnUntraced(function* (
   reach: SettingReach,
   setting: TieredSetting,
@@ -430,30 +574,38 @@ const runGet = /* @__PURE__ */ Effect.fnUntraced(function* (
   const value = yield* settingRead(reach, setting);
   const choices = yield* settingChoices(reach, setting);
 
+  const machines =
+    setting.key === SETTINGS_SEARCH_ROW.MACHINE_COMMANDS
+      ? yield* commandModesOf(reach.db.userId)
+      : undefined;
+
   return {
     status: ACTION_RESULT_STATUS.ACCEPTED,
     setting: {
       ...settingRow(setting),
       ...(value === undefined ? undefined : { value }),
       ...(choices === undefined ? undefined : { options: choices }),
+      ...(machines === undefined ? undefined : { machines }),
     },
   };
 });
 
 export function runSettings(call: AgentCall, input: UnparsedWireValue, sandbox: InboxSandboxDoor) {
   const read = readInput(input);
-  const manager = callerAgent(call.caller);
+  const agent = callerAgent(call.caller);
 
   if (Result.isFailure(read)) return Effect.succeed(agentToolRejected(SETTINGS_REFUSAL.UNREADABLE));
 
-  if (manager === undefined) return Effect.succeed(agentToolRejected(SETTINGS_REFUSAL.NO_MANAGER));
-  const { action, key, value, reason } = read.success;
+  if (agent === undefined) return Effect.succeed(agentToolRejected(SETTINGS_REFUSAL.NO_MANAGER));
+  const { action, key, value } = read.success;
 
   if (action === SETTINGS_ACTION.LIST) {
     return Effect.catch(
-      Effect.map(offeredSettings(manager.userId), (offered) => ({
+      Effect.map(offeredSettings(agent.userId), (offered) => ({
         status: ACTION_RESULT_STATUS.ACCEPTED,
-        settings: TIERED_SETTINGS.filter(offered).map(settingRow),
+        settings: TIERED_SETTINGS.filter(
+          (setting) => reachedBy(agent, setting) && offered(setting),
+        ).map(settingRow),
       })),
       () => Effect.succeed(agentToolRejected(SETTINGS_REFUSAL.UNAVAILABLE)),
     );
@@ -464,21 +616,29 @@ export function runSettings(call: AgentCall, input: UnparsedWireValue, sandbox: 
 
   if (setting === undefined) return Effect.succeed(agentToolRejected(SETTINGS_REFUSAL.UNKNOWN));
 
+  if (!reachedBy(agent, setting)) {
+    return Effect.succeed(agentToolRejected(SETTINGS_REFUSAL.CODER_KEY));
+  }
+
   const answered = Effect.gen(function* () {
     const reach = {
-      db: yield* memberDb(manager.userId),
-      workspaceId: manager.organizationId,
+      db: yield* memberDb(agent.userId),
+      workspaceId: agent.organizationId,
     };
 
-    const offered = yield* offeredSettings(manager.userId);
+    const offered = yield* offeredSettings(agent.userId);
 
     if (!offered(setting)) {
       return cantHere(setting, `${setting.label} is not offered to this account.`);
     }
 
+    if (action === SETTINGS_ACTION.GET && setting.key === SETTINGS_SEARCH_ROW.PLAN_USAGE) {
+      return yield* runPlanUsage(agent, setting);
+    }
+
     return action === SETTINGS_ACTION.GET
       ? yield* runGet(reach, setting)
-      : yield* runSet(call, reach, setting, value, sandbox, reason);
+      : yield* runSet(call, reach, setting, value, sandbox, read.success);
   });
 
   return Effect.catch(answered, (refusal) =>

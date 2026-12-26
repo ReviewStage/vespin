@@ -123,7 +123,7 @@ export const workspaceSlackBotOperations = [
       memberTool: {
         name: "update_slack_bot",
         description:
-          "Set the member's own notifications from the workspace's own Slack bot, as its Settings do. An agent started from Slack works in the repository its message names, else the member's last one. Connecting and disconnecting the bot is not done here, and the bot is added to a channel from Slack with /invite. A refusal changes nothing unless it says the change is not confirmed.",
+          "Set the member's own notifications from the workspace's own Slack bot, as its Settings do. Connecting and disconnecting the bot is not done here, and the bot is added to a channel from Slack with /invite. A refusal changes nothing unless it says the change is not confirmed.",
       },
     },
   }),

@@ -107,36 +107,16 @@ env:
 - waitForAnimationToEnd
 - longPressOn: "Release manager"
 - extendedWaitUntil:
-    visible: "Change face…"
+    visible: "Rename"
     timeout: 10000
 - waitForAnimationToEnd
+- assertNotVisible: "Change face…"
 - takeScreenshot: managers-preview
-- tapOn: "Change face…"
-- extendedWaitUntil:
-    visible: "Speech bubble"
-    timeout: 10000
-- assertVisible: "Edit Manager"
-- assertVisible:
-    id: "manager-face-name"
-- waitForAnimationToEnd:
-    timeout: 5000
-- takeScreenshot: managers-change-face
-- tapOn:
-    id: "manager-face-name"
-- waitForAnimationToEnd:
-    timeout: 5000
-- takeScreenshot: managers-change-face-name-focused
-- pressKey: Enter
-- waitForAnimationToEnd:
-    timeout: 5000
-- tapOn: "Pink"
-- tapOn: "Cat"
-- assertVisible: "Pink cat"
-- tapOn:
-    id: "manager-face-save"
-- waitForAnimationToEnd:
-    timeout: 5000
-- takeScreenshot: managers-list-face
+- runFlow:
+    file: subflows/dismiss.yaml
+    env:
+      POINT: "97%, 50%"
+- assertNotVisible: "Rename"
 - runFlow:
     when:
       true: ${FLOATING_TABS == 'true'}
@@ -179,8 +159,6 @@ env:
 - extendedWaitUntil:
     visible: "Speech bubble"
     timeout: 10000
-- assertNotVisible:
-    id: "manager-face-name"
 - waitForAnimationToEnd:
     timeout: 5000
 - takeScreenshot: managers-new-face
@@ -277,28 +255,7 @@ env:
     visible: "Model.*"
     timeout: 10000
 - waitForAnimationToEnd
-- takeScreenshot: managers-title-menu
-- tapOn: "Change face…"
-- extendedWaitUntil:
-    visible: "Speech bubble"
-    timeout: 10000
-- assertVisible: "Recent"
-- waitForAnimationToEnd:
-    timeout: 5000
-- takeScreenshot: managers-page-face
-- tapOn: "Pink cat"
-- tapOn:
-    id: "manager-face-save"
-- extendedWaitUntil:
-    notVisible: "Speech bubble"
-    timeout: 5000
-- tapOn:
-    id: "agent-title-menu"
-- extendedWaitUntil:
-    visible: "Settings…"
-    timeout: 10000
-- waitForAnimationToEnd:
-    timeout: 5000
+- assertNotVisible: "Change face…"
 - takeScreenshot: managers-title-menu
 - tapOn: "Settings…"
 - extendedWaitUntil:
@@ -316,6 +273,7 @@ env:
 - waitForAnimationToEnd:
     timeout: 5000
 - takeScreenshot: managers-face-picker
+- tapOn: "Cat"
 - tapOn: "Teal"
 - assertVisible: "Teal cat"
 - tapOn: "Done"
@@ -395,6 +353,9 @@ env:
     timeout: 5000
 - tapOn:
     id: "manager-face"
+- extendedWaitUntil:
+    visible: "Recent"
+    timeout: 10000
 - tapOn: "Emoji"
 - extendedWaitUntil:
     visible: "Smileys & People"

@@ -11,17 +11,24 @@ import { askSeededChat } from "@repo/features/manager-chat-ask";
 import type { ManagerChatReactionPress } from "@repo/features/manager-chat-live";
 import {
   anchoredThreadRead,
+  HELD_GAP,
+  heldThreadRead,
+  missesHeldReplies,
   rootOfThreadRead,
+  THREAD_ASK_SEAT,
   THREAD_LANDING,
+  threadAskSeat,
   threadGapsOf,
   threadLandingOf,
   threadMessagesOf,
+  withHeldReplies,
   withThreadReplies,
 } from "@repo/features/manager-chat-thread-read";
 import { CHAT_THREAD_WORDS, managerChatView } from "@repo/features/manager-chat-view";
 import { messageReactionsOf } from "@repo/features/message-reactions";
 import { agentName as agentNameOf } from "@repo/features/model-label";
 import { PICTURE_OWNER } from "@repo/features/picture-source-wire";
+import { isAgentGone } from "@repo/features/shown-agent-read";
 import type { AppManagerChat } from "@repo/host/app-state";
 import { selectInboxReader, shareAppState } from "@repo/host/app-state-reads";
 import { HELD_STANDING, heldValue } from "@repo/host/held-read";
@@ -85,6 +92,7 @@ import {
   useManagerChat,
   useManagerChatThread,
   useManagerChatThreadRetry,
+  useManagerChatThreadUnanswered,
   useSentFiles,
   useShownAgent,
   useThreadGaps,
@@ -134,8 +142,6 @@ import { InboxItemBox } from "./inbox-item-box.js";
 const NO_CHAT: AppManagerChat = { messages: [] };
 
 const NO_ROWS: readonly TranscriptItem[] = [];
-
-const ANCHOR_GAP = Number.MAX_SAFE_INTEGER;
 
 const TEST_IDS = { FIELD: "thread-composer-field", ATTACH: "thread-composer-attach" } as const;
 
@@ -318,17 +324,31 @@ export function ManagerThread({
   const askId = askMessage ?? named;
   const askRow = useManagerAskRows(id).get(askId);
   const threadHeld = useManagerChatThread(id, named);
-  const threadRead = heldValue(threadHeld);
+  const threadLive = threadHeld.standing === HELD_STANDING.LIVE;
   const threadFailed = threadHeld.standing === HELD_STANDING.NEVER_FAILED;
+
+  const threadGone =
+    threadHeld.standing === HELD_STANDING.NEVER_FAILED && isAgentGone(threadHeld.cause);
+
+  const threadUnanswered = useManagerChatThreadUnanswered(id, named);
   const retryThread = useManagerChatThreadRetry(id, named);
   const threadGaps = useThreadGaps(id, named);
 
-  const listed = useManagerThreads(false).page?.threads.find(
-    (each) => each.agentId === id && each.rootId === named,
+  const threads = useManagerThreads(false).page?.threads;
+
+  const heldThread = useMemo(
+    () =>
+      threadLive || threadGone ? undefined : heldThreadRead(id, named, kept?.messages, threads),
+    [threadLive, threadGone, id, named, kept?.messages, threads],
   );
 
-  const askOnReply = askId !== named;
-  const askListed = !askOnReply || listed?.replies.some((reply) => reply.id === askId) === true;
+  const landedRead = heldValue(threadHeld);
+
+  const threadRead = useMemo(
+    () => (landedRead === undefined ? undefined : withHeldReplies(landedRead, heldThread)),
+    [landedRead, heldThread],
+  );
+
   const [anchor, setAnchor] = useState<string | undefined>(undefined);
   const [released, setReleased] = useState(false);
 
@@ -336,14 +356,19 @@ export function ManagerThread({
     () =>
       threadRead === undefined || anchor === undefined || released
         ? undefined
-        : anchoredThreadRead(threadRead, anchor, ANCHOR_GAP),
+        : anchoredThreadRead(threadRead, anchor),
     [threadRead, anchor, released],
   );
 
   if (threadRead !== undefined && anchor !== undefined && !released && anchoredRead === undefined)
     setReleased(true);
 
-  const drawnRead = anchoredRead ?? threadRead;
+  const askHeld =
+    threadRead === undefined && heldThread?.messages.some((each) => each.id === askId) === true;
+
+  if (askHeld && anchor === undefined) setAnchor(heldThread.messages.at(-1)?.id);
+
+  const drawnRead = anchoredRead ?? threadRead ?? heldThread;
 
   const read = useMemo(
     () =>
@@ -356,29 +381,19 @@ export function ManagerThread({
     [drawnRead, kept],
   );
 
-  const seeded = useMemo(() => {
-    if (threadRead !== undefined || threadFailed || askRow === undefined || !askListed)
-      return undefined;
+  const seeded = useMemo(
+    () =>
+      drawnRead !== undefined || threadFailed || askRow === undefined || askId !== named
+        ? undefined
+        : askSeededChat(read ?? NO_CHAT, {
+            id: askId,
+            digest: askRow.digest,
+            authorName: managerName,
+          }),
+    [drawnRead, threadFailed, askRow, askId, named, read, managerName],
+  );
 
-    const rooted =
-      listed === undefined || read?.messages.some((each) => each.id === named) === true
-        ? (read ?? NO_CHAT)
-        : { ...(read ?? NO_CHAT), messages: withThreadReplies(read?.messages, [listed.root]) };
-
-    return askSeededChat(rooted, named, {
-      id: askId,
-      digest: askRow.digest,
-      authorName: managerName,
-    });
-  }, [threadRead, threadFailed, askRow, askListed, read, listed, named, askId, managerName]);
-
-  const seededAsk = askOnReply
-    ? seeded?.page.messages.find((each) => each.id === askId && each.threadRoot === named)
-    : undefined;
-
-  if (seededAsk !== undefined && anchor === undefined) setAnchor(seededAsk.id);
-
-  const chatPage = seeded === undefined || seeded.page === NO_CHAT ? read : seeded.page;
+  const chatPage = seeded === undefined || seeded === NO_CHAT ? read : seeded;
 
   const root =
     chatPage?.messages.find((each) => each.id === named)?.threadRoot ??
@@ -422,6 +437,7 @@ export function ManagerThread({
   );
 
   const [workAt] = useState(() => new Map<string, string>());
+  const missesReplies = missesHeldReplies(threadRead ?? heldThread);
 
   const chatView = useMemo(
     () =>
@@ -430,9 +446,9 @@ export function ManagerThread({
         : managerChatView(reacting.drawn(chatPage.messages), messages ?? [], {
             running,
             sending: chatPage.sending ?? [],
-            workAt: threadRead === undefined ? undefined : workAt,
+            workAt: drawnRead === undefined || missesReplies ? undefined : workAt,
           }),
-    [chatPage, reacting, messages, running, threadRead, workAt],
+    [chatPage, reacting, messages, running, drawnRead, missesReplies, workAt],
   );
 
   const threadReasons = useChatThreadReasons(id, chatView);
@@ -450,36 +466,30 @@ export function ManagerThread({
   const rootSeq = rootLine?.message.seq;
   const [heads] = useState(() => new Set<string>());
 
-  const seedsGap = threadRead === undefined && seededAsk !== undefined;
+  const gaps = useMemo(() => threadGapsOf(drawnRead, rootSeq), [drawnRead, rootSeq]);
 
-  const gaps = useMemo(
-    () =>
-      threadGapsOf(
-        drawnRead ?? (seedsGap ? { messages: [], before: ANCHOR_GAP } : undefined),
-        rootSeq,
-      ),
-    [drawnRead, seedsGap, rootSeq],
-  );
+  const gapReads = useMemo((): GapReads => {
+    const anchored = anchoredRead !== undefined;
 
-  const anchorGap = seedsGap || drawnRead !== threadRead ? ANCHOR_GAP : undefined;
-
-  const gapReads = useMemo(
-    (): GapReads =>
-      anchorGap === undefined
-        ? threadGaps
-        : {
-            ...threadGaps,
-            standing: (before) =>
-              before === anchorGap && threadRead === undefined
-                ? GAP_STANDING.READING
-                : threadGaps.standing(before),
-            onRead: (before) => {
-              if (before !== anchorGap) threadGaps.onRead(before);
-              else if (threadRead !== undefined) setReleased(true);
-            },
-          },
-    [anchorGap, threadGaps, threadRead],
-  );
+    return {
+      standing: (before) =>
+        before !== HELD_GAP
+          ? threadGaps.standing(before)
+          : anchored
+            ? GAP_STANDING.WAITING
+            : threadUnanswered
+              ? GAP_STANDING.FAILED
+              : GAP_STANDING.READING,
+      onRead: (before) => {
+        if (before !== HELD_GAP) threadGaps.onRead(before);
+        else if (anchored) setReleased(true);
+      },
+      onRetry: (before) => {
+        if (before === HELD_GAP) retryThread();
+        else threadGaps.onRetry(before);
+      },
+    };
+  }, [anchoredRead, threadUnanswered, threadGaps, retryThread]);
 
   const threadIds = useMemo(
     () =>
@@ -550,7 +560,9 @@ export function ManagerThread({
 
   const items = useMemo(
     () =>
-      !(ready || seeded !== undefined) || chatPage === undefined || chatView === undefined
+      !(ready || heldThread !== undefined || seeded !== undefined) ||
+      chatPage === undefined ||
+      chatView === undefined
         ? undefined
         : managerThreadItems(chatView, root, messages ?? [], {
             writing: false,
@@ -575,6 +587,7 @@ export function ManagerThread({
           }),
     [
       ready,
+      heldThread,
       seeded,
       chatPage,
       chatView,
@@ -601,8 +614,6 @@ export function ManagerThread({
   const chipPullRequests = useChipPullRequests(shown?.taskId ?? undefined);
   const [reveal, setReveal] = useState<TranscriptReveal | undefined>(undefined);
 
-  const threadLive = threadHeld.standing === HELD_STANDING.LIVE;
-
   const landing =
     message === undefined || reveal !== undefined
       ? undefined
@@ -616,7 +627,7 @@ export function ManagerThread({
 
   const seekAt = landing?.kind === THREAD_LANDING.SEEK ? landing.before : undefined;
 
-  const readGap = threadGaps.onRead;
+  const readGap = gapReads.onRead;
   useEffect(() => {
     if (seekAt !== undefined) readGap(seekAt);
   }, [seekAt, readGap]);
@@ -733,11 +744,26 @@ export function ManagerThread({
   const { ask } = useChatThreadAsk(id, threadMessages);
   const askHead = ask === undefined ? undefined : threadAskHead(ask.listed.item);
 
-  const askInThread =
-    ask !== undefined && chatFaces !== undefined && drawnMessages.includes(ask.messageId);
+  const seat =
+    ask === undefined
+      ? undefined
+      : threadAskSeat({
+          askedAt: ask.listed.item.postedAt,
+          drawn: chatFaces !== undefined && drawnMessages.includes(ask.messageId),
+          read: threadRead,
+          failed: threadFailed,
+          seeking:
+            chatFaces === undefined ||
+            (message === ask.messageId &&
+              (seekAt === undefined
+                ? !threadLive && !threadUnanswered
+                : threadGaps.standing(seekAt) !== GAP_STANDING.FAILED)),
+        });
 
   const transcriptAsking =
-    !askInThread || askHead === undefined ? undefined : { messageId: ask.messageId, head: askHead };
+    ask === undefined || askHead === undefined || seat !== THREAD_ASK_SEAT.THREAD
+      ? undefined
+      : { messageId: ask.messageId, head: askHead };
 
   const composedAskId = transcriptAsking?.messageId;
   const drawnChatAsk = askDrawing.chatAsk;
@@ -787,7 +813,7 @@ export function ManagerThread({
             editMessage={editMessage}
             undeliveredActs={undeliveredActs}
             ask={ask}
-            askInThread={transcriptAsking !== undefined}
+            askInThread={seat !== THREAD_ASK_SEAT.COMPOSER}
             onUnarchive={onUnarchive}
           />
         }

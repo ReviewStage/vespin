@@ -33,9 +33,8 @@ struct AgentsLiveActivity: Widget {
         }
       } compactLeading: {
         Image("ProductMark")
-          .resizable()
-          .scaledToFit()
-          .frame(width: LiveMetric.compactMark, height: LiveMetric.compactMark)
+          .font(.system(size: LiveMetric.compactMarkFont))
+          .imageScale(.small)
           .foregroundStyle(Color("Text"))
           .accessibilityHidden(true)
       } compactTrailing: {
@@ -373,7 +372,7 @@ enum LiveMetric {
   static let lockVertical: CGFloat = 16
   static let islandSide: CGFloat = 10
   static let islandTop: CGFloat = 6
-  static let compactMark: CGFloat = 18
+  static let compactMarkFont: CGFloat = 25.3
   static let rows = 3
 }
 
