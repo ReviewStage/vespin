@@ -1491,7 +1491,7 @@ export const startRequestedAgent = /* @__PURE__ */ Effect.fnUntraced(function* (
     startedFor,
   }).pipe(Effect.catchTag("ModelChoiceRefused", () => Effect.fail(HOSTED_REFUSAL.INVALID_REQUEST)));
 
-  const summary = yield* summaryOf(userId, agent);
+  const summary = yield* summaryOf(yield* memberDb(userId), agent);
 
   return { agent: summary, created, ...(txid === undefined ? undefined : { txid }) };
 });

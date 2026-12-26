@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { expect, it } from "@effect/vitest";
+import { memberDb } from "@repo/database/core/scoped-db";
 import { claimRuntimeSession } from "@repo/database/models/recorded-session";
 import { getTestDB, openManagerAgent } from "@repo/database/testing";
 import { SandboxUnavailable } from "@repo/sandbox";
@@ -67,7 +68,7 @@ it.layer(getTestDB())("agent ports", (it) => {
     Effect.gen(function* () {
       const { userId, manager } = yield* openManagerSession;
 
-      const shared = yield* shareAgentPort(userId, manager.id, 3000).pipe(
+      const shared = yield* shareAgentPort(yield* memberDb(userId), manager.id, 3000).pipe(
         Effect.provide(Layer.merge(Layer.succeed(AgentSandbox, SHARING), PREVIEWS)),
       );
 
@@ -79,7 +80,7 @@ it.layer(getTestDB())("agent ports", (it) => {
     Effect.gen(function* () {
       const { userId, manager } = yield* openManagerSession;
 
-      const listed = yield* runListPorts({ userId, agentId: manager.id }).pipe(
+      const listed = yield* runListPorts({ db: yield* memberDb(userId), agentId: manager.id }).pipe(
         Effect.provide(Layer.merge(Layer.succeed(AgentSandbox, SHARE_UNREADABLE), PREVIEWS)),
       );
 
@@ -97,7 +98,7 @@ it.layer(getTestDB())("agent ports", (it) => {
       const { userId, manager } = yield* openManagerSession;
 
       const outcome = yield* Effect.exit(
-        shareAgentPort(userId, manager.id, SANDBOX_BROWSER.DEVTOOLS_PORT).pipe(
+        shareAgentPort(yield* memberDb(userId), manager.id, SANDBOX_BROWSER.DEVTOOLS_PORT).pipe(
           Effect.provide(Layer.merge(Layer.succeed(AgentSandbox, SHARING), PREVIEWS)),
         ),
       );

@@ -3038,12 +3038,12 @@ const RUN_ACTION_REFUSAL_WORDS = new Map<HostedRefusal["error"], string>([
 ]);
 
 const runActionAnswer = <A extends object, R>(
-  operation: (userId: string) => Effect.Effect<A, HostedRefusal, R>,
+  operation: (db: MemberDatabase) => Effect.Effect<A, HostedRefusal, R>,
 ) =>
   Effect.gen(function* () {
     const member = yield* AdmittedMember;
 
-    return yield* operation(member.userId).pipe(
+    return yield* operation(yield* memberDb(member.userId)).pipe(
       Effect.map((answer): WireRecord => ({ status: ACTION_RESULT_STATUS.ACCEPTED, ...answer })),
       Effect.catch((refusal) =>
         Effect.succeed(
@@ -3078,8 +3078,7 @@ const RUN_ACTION_TOOL = memberMcpTool({
     `${MEMBER_MCP_TOOL.LIST_AGENT_PORTS} then names a server it started.`,
   input: AgentRunActionInputSchema,
   annotations: ADDITIVE,
-  run: ({ agentId, actionId }) =>
-    runActionAnswer((userId) => ranRunAction(userId, agentId, actionId)),
+  run: ({ agentId, actionId }) => runActionAnswer((db) => ranRunAction(db, agentId, actionId)),
 });
 
 const STOP_RUN_ACTION_TOOL = memberMcpTool({
@@ -3090,8 +3089,7 @@ const STOP_RUN_ACTION_TOOL = memberMcpTool({
     "from its repository's list since it started; its Terminal tab stays open. Only the member who started an agent stops one on their own GitHub token.",
   input: AgentRunActionInputSchema,
   annotations: DESTRUCTIVE,
-  run: ({ agentId, actionId }) =>
-    runActionAnswer((userId) => stoppedRunAction(userId, agentId, actionId)),
+  run: ({ agentId, actionId }) => runActionAnswer((db) => stoppedRunAction(db, agentId, actionId)),
 });
 
 const SKILL_TOOL_REFUSAL = {

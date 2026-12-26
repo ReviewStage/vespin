@@ -372,7 +372,11 @@ it.layer(SUITE)("a coding agent's sessions on Codex", (it) => {
         assert.equal(routing.runnerTokenHash, runnerTokenDigest(bearer));
         assert.equal(plan.stored.includes(bearer), false, "a secret in the row in the clear");
         const asking = yield* localAgent(AGENT_PAYER.CHATGPT_SUBSCRIPTION);
-        yield* updateAgentPermissionModeCommitted(userId, asking.id, AGENT_PERMISSION_MODE.ASK);
+        yield* updateAgentPermissionModeCommitted(
+          yield* memberDb(userId),
+          asking.id,
+          AGENT_PERMISSION_MODE.ASK,
+        );
 
         const unasked = yield* Effect.gen(function* () {
           const sessions = yield* sessionsFor(userId).pipe(
@@ -407,7 +411,11 @@ it.layer(SUITE)("a coding agent's sessions on Codex", (it) => {
           capabilities: [DEVICE_CAPABILITY.PERMISSION_MODES],
         });
         const onKept = yield* localAgent(AGENT_PAYER.CHATGPT_SUBSCRIPTION);
-        yield* updateAgentPermissionModeCommitted(userId, onKept.id, AGENT_PERMISSION_MODE.ASK);
+        yield* updateAgentPermissionModeCommitted(
+          yield* memberDb(userId),
+          onKept.id,
+          AGENT_PERMISSION_MODE.ASK,
+        );
         const kept = yield* launched(onKept);
         assert.equal(kept.config.permissionMode, PERMISSION_MODE.ASK);
 
@@ -451,7 +459,11 @@ it.layer(SUITE)("a coding agent's sessions on Codex", (it) => {
         const openai = openAi();
         const { userId, agent } = yield* openAgent;
         yield* signIn(userId, 60);
-        yield* updateAgentPermissionModeCommitted(userId, agent.id, AGENT_PERMISSION_MODE.AUTO);
+        yield* updateAgentPermissionModeCommitted(
+          yield* memberDb(userId),
+          agent.id,
+          AGENT_PERMISSION_MODE.AUTO,
+        );
         const sessions = yield* sessionsFor(userId).pipe(Effect.provide(services(api, openai)));
         const line = yield* writtenLine(agent, "Fix the invitations.");
         const { lineId } = line;

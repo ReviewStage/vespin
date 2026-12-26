@@ -77,7 +77,7 @@ export const pullRequestChaptersRead = bindLiveRead(PULL_REQUEST_CHAPTERS_READ, 
     const read = yield* pullRequestNumberOf([number]);
 
     if (read === undefined) return yield* Effect.fail(HOSTED_REFUSAL.INVALID_REQUEST);
-    const { agent } = yield* reachedAgentById(userId, id);
+    const { agent } = yield* reachedAgentById(yield* memberDb(userId), id);
     yield* keptUnder(userId, agent);
 
     return { workspaceId: agent.organizationId };

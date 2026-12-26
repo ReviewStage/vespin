@@ -136,7 +136,7 @@ const startedBefore = /* @__PURE__ */ Effect.fnUntraced(function* (
     return yield* Effect.fail(HOSTED_REFUSAL.INVALID_REQUEST);
   }
 
-  return Option.some({ task: task.value, agent: yield* summaryOf(db.userId, made.value) });
+  return Option.some({ task: task.value, agent: yield* summaryOf(db, made.value) });
 });
 
 const managerOfStart = /* @__PURE__ */ Effect.fnUntraced(function* (
@@ -162,13 +162,13 @@ const managerOfStart = /* @__PURE__ */ Effect.fnUntraced(function* (
   return manager.value;
 });
 
-const agentMadeOn = (userId: string, taskId: string, idempotencyKey: string) =>
+const agentMadeOn = (db: MemberDatabase, taskId: string, idempotencyKey: string) =>
   Effect.gen(function* () {
-    const made = yield* readAgentByKey(userId, idempotencyKey);
+    const made = yield* readAgentByKey(db.userId, idempotencyKey);
 
     if (Option.isNone(made) || made.value.taskId !== taskId) return Option.none();
 
-    return Option.some(yield* summaryOf(userId, made.value));
+    return Option.some(yield* summaryOf(db, made.value));
   }).pipe(
     Effect.tapError(logStoreFailureAmong),
     Effect.orElseSucceed(() => Option.none()),
@@ -212,7 +212,7 @@ const startedAgentOn = (
     ),
     Effect.catch((refusal) =>
       Effect.gen(function* () {
-        const made = yield* agentMadeOn(db.userId, task.id, agent.idempotencyKey);
+        const made = yield* agentMadeOn(db, task.id, agent.idempotencyKey);
 
         if (Option.isSome(made)) {
           const plan = yield* taskAfterStart(db, task);

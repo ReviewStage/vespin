@@ -1,4 +1,5 @@
 import type { DatabaseServices, StoreFailure } from "@repo/database/core/query";
+import { memberDb } from "@repo/database/core/scoped-db";
 import {
   reserveTurnDescriptionNotes,
   settleTurnDescriptionNotes,
@@ -449,7 +450,7 @@ function portTool<const Name extends string>(
 
     const { userId, id } = standing.agent.value;
 
-    return run({ userId, agentId: id }, input);
+    return Effect.flatMap(memberDb(userId), (db) => run({ db, agentId: id }, input));
   };
 
   return served(spec, door, {

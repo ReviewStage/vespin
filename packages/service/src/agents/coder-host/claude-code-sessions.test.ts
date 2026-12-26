@@ -1265,9 +1265,9 @@ it.layer(SUITE)("a coding agent's sessions on Claude Code", (it) => {
         yield* TestClock.withLive(Effect.sleep(Duration.millis(50)));
 
         const resetting = yield* Effect.forkChild(
-          resetAgentSandboxById(storeWriter({ tools: CODER_TOOL_SET }), userId, agent.id).pipe(
-            Effect.provide(services(api)),
-          ),
+          Effect.flatMap(memberDb(userId), (db) =>
+            resetAgentSandboxById(storeWriter({ tools: CODER_TOOL_SET }), db, agent.id),
+          ).pipe(Effect.provide(services(api))),
         );
 
         while (resetting.pollUnsafe() === undefined || opening.pollUnsafe() === undefined) {
@@ -1327,9 +1327,9 @@ it.layer(SUITE)("a coding agent's sessions on Claude Code", (it) => {
         const reset = Effect.gen(function* () {
           const going = yield* Effect.forkChild(
             Effect.exit(
-              resetAgentSandboxById(storeWriter({ tools: CODER_TOOL_SET }), userId, agent.id).pipe(
-                Effect.provide(services(api)),
-              ),
+              Effect.flatMap(memberDb(userId), (db) =>
+                resetAgentSandboxById(storeWriter({ tools: CODER_TOOL_SET }), db, agent.id),
+              ).pipe(Effect.provide(services(api))),
             ),
           );
 
@@ -1561,7 +1561,11 @@ it.layer(SUITE)("a coding agent's sessions on Claude Code", (it) => {
         assert.equal(env[RUNNER_ENV.CLAUDE_TOKEN], undefined);
         assert.equal(launch.payload.fingerprint, "5848af67a1abf5b30a6027d72819f54c");
 
-        yield* updateAgentPermissionModeCommitted(userId, agent.id, AGENT_PERMISSION_MODE.ASK);
+        yield* updateAgentPermissionModeCommitted(
+          yield* memberDb(userId),
+          agent.id,
+          AGENT_PERMISSION_MODE.ASK,
+        );
 
         const asked = () =>
           Effect.flatMap(
@@ -3491,7 +3495,11 @@ it.layer(SUITE)("a coding agent's sessions on Claude Code", (it) => {
         );
 
         yield* warmStart.reached;
-        yield* updateAgentPermissionModeCommitted(userId, agent.id, AGENT_PERMISSION_MODE.ASK);
+        yield* updateAgentPermissionModeCommitted(
+          yield* memberDb(userId),
+          agent.id,
+          AGENT_PERMISSION_MODE.ASK,
+        );
 
         const sent = yield* sessions.send(
           opened.sessionId,
@@ -3538,7 +3546,11 @@ it.layer(SUITE)("a coding agent's sessions on Claude Code", (it) => {
         );
 
         yield* start.reached;
-        yield* updateAgentPermissionModeCommitted(userId, agent.id, AGENT_PERMISSION_MODE.ASK);
+        yield* updateAgentPermissionModeCommitted(
+          yield* memberDb(userId),
+          agent.id,
+          AGENT_PERMISSION_MODE.ASK,
+        );
 
         const sent = yield* sessions.send(
           opened.sessionId,
@@ -3594,7 +3606,11 @@ it.layer(SUITE)("a coding agent's sessions on Claude Code", (it) => {
         );
 
         assert.equal(sent.outcome, SESSION_SEND_OUTCOME.ACCEPTED);
-        yield* updateAgentPermissionModeCommitted(userId, agent.id, AGENT_PERMISSION_MODE.ASK);
+        yield* updateAgentPermissionModeCommitted(
+          yield* memberDb(userId),
+          agent.id,
+          AGENT_PERMISSION_MODE.ASK,
+        );
         const warm = api.commands[0];
         assert.ok(warm !== undefined);
         assert.deepEqual((yield* sandboxLaunch(userId, warm)).texts, []);
@@ -3637,9 +3653,9 @@ it.layer(SUITE)("a coding agent's sessions on Claude Code", (it) => {
             }),
         };
 
-        yield* changedAgent(userId, agent, { permissionMode: AGENT_PERMISSION_MODE.ASK }).pipe(
-          Effect.provideService(TurnQueue, queue),
-        );
+        yield* changedAgent(yield* memberDb(userId), agent, {
+          permissionMode: AGENT_PERMISSION_MODE.ASK,
+        }).pipe(Effect.provideService(TurnQueue, queue));
 
         const first = api.commands[0];
         assert.ok(first !== undefined);

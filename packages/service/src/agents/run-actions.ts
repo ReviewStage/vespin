@@ -1,3 +1,4 @@
+import type { MemberDatabase } from "@repo/database/core/scoped-db";
 import type { Agent } from "@repo/database/models/agent-store";
 import { AGENT_SANDBOX_BEAT_KIND } from "@repo/database/schemas/agent-sandbox";
 import { AGENT_MACHINE } from "@repo/features/agent-wire";
@@ -39,12 +40,12 @@ const runActionOf = /* @__PURE__ */ Effect.fnUntraced(function* (
 });
 
 export const ranRunAction = Effect.fn("web/ranRunAction")(function* (
-  userId: string,
+  db: MemberDatabase,
   agentId: string,
   actionId: string,
 ) {
-  const { sessionId, agent } = yield* reachedAgentSession(userId, agentId);
-  const action = yield* runActionOf(userId, agent, actionId);
+  const { sessionId, agent } = yield* reachedAgentSession(db, agentId);
+  const action = yield* runActionOf(db.userId, agent, actionId);
 
   if (sessionId === undefined) return yield* Effect.fail(HOSTED_REFUSAL.AGENT_NOT_READY);
 
@@ -87,11 +88,11 @@ export const ranRunAction = Effect.fn("web/ranRunAction")(function* (
 });
 
 export const stoppedRunAction = Effect.fn("web/stoppedRunAction")(function* (
-  userId: string,
+  db: MemberDatabase,
   agentId: string,
   actionId: string,
 ) {
-  const { sessionId, agent } = yield* reachedAgentSession(userId, agentId);
+  const { sessionId, agent } = yield* reachedAgentSession(db, agentId);
   yield* runsActions(agent);
 
   if (sessionId === undefined) return yield* Effect.fail(HOSTED_REFUSAL.NOT_FOUND);
@@ -104,12 +105,12 @@ export const stoppedRunAction = Effect.fn("web/stoppedRunAction")(function* (
 });
 
 export const runActionOutput = Effect.fn("web/runActionOutput")(function* (
-  userId: string,
+  db: MemberDatabase,
   agentId: string,
   actionId: string,
   at: number | undefined,
 ) {
-  const { sessionId, agent } = yield* reachedAgentSession(userId, agentId);
+  const { sessionId, agent } = yield* reachedAgentSession(db, agentId);
   yield* runsActions(agent);
 
   if (sessionId === undefined) return yield* Effect.fail(HOSTED_REFUSAL.AGENT_NOT_READY);

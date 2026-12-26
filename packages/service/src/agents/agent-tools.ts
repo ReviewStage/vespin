@@ -1713,13 +1713,13 @@ export const callerWorkspace = (
 const agentRouteOf = (agent: Agent) =>
   Effect.map(nativeRouteOfReached(agent.conversationId), Option.getOrUndefined);
 
-export const workspaceAgentOf = (caller: AgentCaller, agentId: string) =>
+const agentReachedAs = (caller: AgentCaller, agentId: string, selfId: string | undefined) =>
   Effect.gen(function* () {
     const workspace = yield* callerWorkspace(caller);
 
     if (Option.isNone(workspace)) return Option.none();
     const userId = callerUserId(caller);
-    const found = yield* workspaceAgent(userId, workspace.value, agentId, callerAgent(caller)?.id);
+    const found = yield* workspaceAgent(userId, workspace.value, agentId, selfId);
 
     if (Option.isNone(found) || privateToAnother(viewerOf(callerAgent(caller)), found.value)) {
       return Option.none();
@@ -1735,8 +1735,11 @@ export const workspaceAgentOf = (caller: AgentCaller, agentId: string) =>
     });
   });
 
+export const workspaceAgentOf = (caller: AgentCaller, agentId: string) =>
+  agentReachedAs(caller, agentId, callerAgent(caller)?.id);
+
 const writableAgentOf = (caller: AgentCaller, agentId: string) =>
-  Effect.map(workspaceAgentOf(caller, agentId), (found) => {
+  Effect.map(agentReachedAs(caller, agentId, undefined), (found) => {
     if (Option.isNone(found)) return Result.fail(AGENT_TOOL_REFUSAL.NO_AGENT);
 
     return writesAgent(viewerOf(callerAgent(caller)), found.value.agent)
@@ -2383,7 +2386,9 @@ const earlierContinuationsOf = (
   upTo?: string,
 ) =>
   Effect.gen(function* () {
-    const continuations = (yield* continuationsOf(at.userId, [sourceId])).get(sourceId) ?? [];
+    const continuations =
+      (yield* continuationsOf(yield* memberDb(at.userId), [sourceId])).get(sourceId) ?? [];
+
     const whole = continuations.filter((each) => each.messageId === undefined);
     const cut = whole.findIndex((each) => each.agentId === upTo);
     const earlier = cut < 0 ? whole : whole.slice(0, cut);
@@ -3384,7 +3389,7 @@ const archiveOrBringBack = (
         archivedAgent(
           deploymentSandboxDeletes,
           call.writer,
-          callerUserId(caller),
+          yield* memberDb(callerUserId(caller)),
           agent,
           archived,
           archiverOf(caller, reason),
@@ -3520,12 +3525,13 @@ export function runUpdateAgent(
       const choice = accepted === undefined ? undefined : Result.getOrUndefined(accepted);
       const member = callerUserId(caller);
 
+      const db = yield* memberDb(member);
       const changes = { title, pinned, disabledServers, face, instructions };
 
       const chosen = yield* Effect.result(
         choice === undefined
-          ? changedAgent(member, found.success.agent, changes)
-          : agentChoiceWritten(member, found.success.agent, choice, changes),
+          ? changedAgent(db, found.success.agent, changes)
+          : agentChoiceWritten(db, found.success.agent, choice, changes),
       );
 
       if (Result.isFailure(chosen)) return yield* choiceWriteRejected(chosen.failure);

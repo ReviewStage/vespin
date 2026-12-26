@@ -750,7 +750,7 @@ async function openWorkspaces() {
   assert.equal(await database.run(fillAgentTitle(alice, caller.id, CALLER_TITLE)), true);
   const teammates = await agentOn(bob, billing.id);
   const archived = await agentOn(alice, invitations.id);
-  await database.run(archiveAgent(alice, archived.id, true));
+  await database.run(Effect.flatMap(memberDb(alice), (db) => archiveAgent(db, archived.id, true)));
 
   const elsewhere = await database.run(openWorkspace(carol));
   await database.run(connectAgentApiKeys(carol));
@@ -2668,7 +2668,7 @@ test("an agent whose starter has left the workspace reaches no other agent", asy
   assert.equal(agentSessions.sent.length, 0);
 });
 
-test("an agent whose starter no longer sees its task keeps its own tools: it reads itself and messages an agent its starter still sees, while another agent of that starter reads it no longer", async () => {
+test("an agent whose starter no longer sees its task keeps its own tools: it reads itself and messages an agent its starter still sees, changes nothing of itself, and another agent of that starter reads it no longer", async () => {
   const { workspaceId, plans: tasks, agents } = await openWorkspaces();
   const agentSessions = await fakeCoderSessions(workspaceId);
   const host = hostOf();
@@ -2692,6 +2692,26 @@ test("an agent whose starter no longer sees its task keeps its own tools: it rea
   });
   const sent = await directMessage(host, onBilling, agents.caller, agentSessions.services);
   assert.equal(sent.status, ACTION_RESULT_STATUS.ACCEPTED, JSON.stringify(sent));
+  const stored = () => database.run(readAgent(onBilling.userId, onBilling.id));
+  const standing = await stored();
+
+  const offered: readonly OfferedModel[] = [
+    ...CATALOG,
+    { id: SOL, name: "GPT-6.1 Sol", provider: MODEL_PROVIDER.OPENAI, efforts: ["low", "high"] },
+  ];
+
+  const own = await peerCaller(host, onBilling, agentSessions.services, modelCatalogOf(offered));
+
+  assert.deepEqual(
+    await own(AGENT_TOOL.UPDATE_AGENT, {
+      agentId: onBilling.id,
+      title: "Renamed",
+      model: SOL,
+      effort: "low",
+    }),
+    { status: ACTION_RESULT_STATUS.REJECTED, reason: AGENT_TOOL_REFUSAL.NO_AGENT },
+  );
+  assert.deepEqual(await stored(), standing);
 });
 
 test("archive_agent stops the turn of an agent still working before it archives it, and archives neither the caller itself, an agent of another workspace its starter is also in, nor a stranger's", async () => {
@@ -5749,10 +5769,12 @@ test("a request naming a project finds the Manager that owns it and its tasks, a
   await database.run(fillAgentTitle(owner, standingId, "Lumerize Maker"));
 
   await database.run(
-    updateManagerInstructionsCommitted(
-      owner,
-      standingId,
-      "# Builds and fixes the Lumerize app\n\nShip small PRs.",
+    Effect.flatMap(memberDb(owner), (db) =>
+      updateManagerInstructionsCommitted(
+        db,
+        standingId,
+        "# Builds and fixes the Lumerize app\n\nShip small PRs.",
+      ),
     ),
   );
 
@@ -5797,7 +5819,11 @@ test("a request naming a project finds the Manager that owns it and its tasks, a
   ).id;
 
   await database.run(fillAgentTitle(owner, leadId, "Platform Lead"));
-  await database.run(updateManagerInstructionsCommitted(owner, leadId, "Owns the Orbit service."));
+  await database.run(
+    Effect.flatMap(memberDb(owner), (db) =>
+      updateManagerInstructionsCommitted(db, leadId, "Owns the Orbit service."),
+    ),
+  );
 
   const byOwnership = await call(AGENT_TOOL.LIST_AGENTS, { words: "orbit", manager: true });
 

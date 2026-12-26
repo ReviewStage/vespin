@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { expect, it } from "@effect/vitest";
 import { Database } from "@repo/database/core/query";
+import { memberDb } from "@repo/database/core/scoped-db";
 import { agentSandboxHeld, WORK_BEATS } from "@repo/database/models/agent-sandbox-holds";
 import { recordAgentSandboxOpen } from "@repo/database/models/agent-sandboxes";
 import { adoptedSessionSandbox } from "@repo/database/models/agent-session-sandboxes";
@@ -86,7 +87,9 @@ it.layer(getTestDB())("a run action's output", (it) => {
         sandboxes.stand({ name: sandboxName });
 
         const polled = (running: boolean) =>
-          runActionOutput(userId, agentId, "dev", undefined).pipe(
+          Effect.flatMap(memberDb(userId), (db) =>
+            runActionOutput(db, agentId, "dev", undefined),
+          ).pipe(
             Effect.provide(
               Layer.merge(Layer.succeed(AgentSandbox, outputOf(running)), sandboxes.layer),
             ),

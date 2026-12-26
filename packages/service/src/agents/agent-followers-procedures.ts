@@ -18,30 +18,26 @@ export function agentFollowersProcedures(seams: AgentFollowersProcedureSeams) {
 
   return {
     list: followers.list.effect(function* ({ input, context }) {
-      return yield* listAgentFollowersAsked(context.userId, yield* pathUuid(input.id));
+      return yield* listAgentFollowersAsked(context.db, yield* pathUuid(input.id));
     }),
     follow: followers.follow.effect(function* ({ input, context }) {
-      return yield* followAgentAsked(context.userId, yield* pathUuid(input.id));
+      return yield* followAgentAsked(context.db, yield* pathUuid(input.id));
     }),
     unfollow: followers.unfollow.effect(function* ({ input, context }) {
-      return yield* unfollowAgentAsked(context.userId, yield* pathUuid(input.id));
+      return yield* unfollowAgentAsked(context.db, yield* pathUuid(input.id));
     }),
     setMachines: followers.setMachines.effect(function* ({ input, context }) {
       const agentId = yield* pathUuid(input.params.id);
 
-      return yield* setAgentFollowerMachinesAsked(context.userId, agentId, input.body.machines);
+      return yield* setAgentFollowerMachinesAsked(context.db, agentId, input.body.machines);
     }),
     add: followers.add.effect(function* ({ input, context }) {
       const agentId = yield* pathUuid(input.params.id);
 
-      return yield* addAgentFollowerAsked(context.userId, agentId, input.body.userId);
+      return yield* addAgentFollowerAsked(context.db, agentId, input.body.userId);
     }),
     remove: followers.remove.effect(function* ({ input, context }) {
-      return yield* removeAgentFollowerAsked(
-        context.userId,
-        yield* pathUuid(input.id),
-        input.userId,
-      );
+      return yield* removeAgentFollowerAsked(context.db, yield* pathUuid(input.id), input.userId);
     }),
   };
 }

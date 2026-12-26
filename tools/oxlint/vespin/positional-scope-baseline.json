@@ -16,12 +16,6 @@
     "rebootAgent",
     "resumeAgentBoot"
   ],
-  "packages/database/src/models/agent-browser-tabs.ts": [
-    "handBackBrowserTab",
-    "readBrowserTab",
-    "renewBrowserTabTakeover",
-    "takeOverBrowserTab"
-  ],
   "packages/database/src/models/agent-chat-reads.ts": [
     "markAgentRead",
     "markAgentSeen",
@@ -36,14 +30,8 @@
     "renewDesktopTakeover",
     "takeOverDesktop"
   ],
-  "packages/database/src/models/agent-environment-store.ts": [
-    "listAgentVariables",
-    "openAgentEnvironment",
-    "removeAgentVariable",
-    "setAgentVariables"
-  ],
+  "packages/database/src/models/agent-environment-store.ts": ["openAgentEnvironment"],
   "packages/database/src/models/agent-follower-store.ts": [
-    "followAgent",
     "setAgentFollowerMachines",
     "unfollowAgent"
   ],
@@ -108,14 +96,12 @@
     "archiveAgent",
     "archiveAgentCommitted",
     "archiveUnmovedAgent",
-    "continuationsOf",
     "createAgent",
     "deleteAgent",
     "discardAgent",
     "dispatchMentioningServers",
     "fillAgentTitle",
     "forgetAgentPublishedRead",
-    "listAgentLines",
     "listAgents",
     "listAgentsOfDeletedWorkspace",
     "listAgentsOfLeaver",
@@ -123,7 +109,6 @@
     "listVisibleAgentsByIdPrefix",
     "listWorkspaceAgentLines",
     "listWorkspaceAgents",
-    "managerInstructionsOf",
     "pinAgent",
     "pinAgentCommitted",
     "pullRequestOfBranch",

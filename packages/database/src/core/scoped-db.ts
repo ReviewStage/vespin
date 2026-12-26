@@ -102,6 +102,8 @@ function throughItem(viewer: Viewer, on: SQL): SQL {
 }
 
 const SCOPED_THROUGH_PARENT = {
+  browserTab: (viewer: Viewer) =>
+    throughAgent(viewer, eq(agentTable.conversationId, agentBrowserTab.conversationId)),
   conversations: (viewer: Viewer) =>
     throughAgent(viewer, eq(agentTable.conversationId, conversations.id)),
   descriptionRevision: (viewer: Viewer) =>
@@ -291,6 +293,18 @@ function scopedWrites(db: DatabaseClient, viewer: Viewer) {
         .set(set)
         .where(and(taskScope(viewer), where)),
     deleteTasks: (where: SQL) => db.delete(task).where(and(taskScope(viewer), where)),
+    updateAgents: (set: PgUpdateSetSource<typeof agentTable>, where?: SQL) =>
+      db
+        .update(agentTable)
+        .set(set)
+        .where(and(agentScope(viewer), agentTaskReached(viewer), where)),
+    deleteAgents: (where: SQL) =>
+      db.delete(agentTable).where(and(agentScope(viewer), agentTaskReached(viewer), where)),
+    updateBrowserTabs: (set: PgUpdateSetSource<typeof agentBrowserTab>, where?: SQL) =>
+      db
+        .update(agentBrowserTab)
+        .set(set)
+        .where(and(SCOPED_THROUGH_PARENT.browserTab(viewer), where)),
   };
 }
 

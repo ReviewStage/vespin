@@ -1,4 +1,5 @@
 import type { DatabaseServices } from "@repo/database/core/query";
+import { memberDb } from "@repo/database/core/scoped-db";
 import { SANDBOX_CALL, type SandboxRegistry, SandboxUnavailable } from "@repo/sandbox";
 import { Effect, Option } from "effect";
 import type { HttpClient } from "effect/http";
@@ -44,7 +45,7 @@ export const tunnelDependencies: Effect.Effect<TunnelDependencies, never, Tunnel
       reach: (userId, agentId) =>
         run(
           Effect.map(
-            relayReachedAgent(userId, agentId),
+            Effect.flatMap(memberDb(userId), (db) => relayReachedAgent(db, agentId)),
             Option.map(({ sessionId }) => ({ sessionId })),
           ),
         ),

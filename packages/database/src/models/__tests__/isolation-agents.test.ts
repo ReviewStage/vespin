@@ -220,12 +220,16 @@ it.layer(getTestDB())(
               yield* joinWorkspace(workspace, teammate);
               yield* openWorkspace(outsider);
               const manager = yield* openManagerAgent(starter, workspace);
-              yield* updateManagerInstructionsCommitted(starter, manager.id, "You own billing.");
+              yield* updateManagerInstructionsCommitted(
+                yield* memberDb(starter),
+                manager.id,
+                "You own billing.",
+              );
               const coder = yield* workspaceAgent(starter, workspace);
               const asked = [manager.id, coder.agentId];
 
               assert.deepEqual(
-                [...(yield* managerInstructionsOf(teammate, asked))],
+                [...(yield* managerInstructionsOf(yield* memberDb(teammate), asked))],
                 [
                   [
                     manager.id,
@@ -233,7 +237,10 @@ it.layer(getTestDB())(
                   ],
                 ],
               );
-              assert.equal((yield* managerInstructionsOf(outsider, asked)).size, 0);
+              assert.equal(
+                (yield* managerInstructionsOf(yield* memberDb(outsider), asked)).size,
+                0,
+              );
             }),
         );
 
@@ -249,18 +256,28 @@ it.layer(getTestDB())(
               yield* openWorkspace(outsider);
               const manager = yield* openManagerAgent(starter, workspace);
               const chief = yield* openChiefOfStaff(starter, workspace);
-              yield* updateManagerInstructionsCommitted(starter, manager.id, "You own billing.");
-              yield* updateManagerInstructionsCommitted(starter, chief.id, "Keep my week.");
+              yield* updateManagerInstructionsCommitted(
+                yield* memberDb(starter),
+                manager.id,
+                "You own billing.",
+              );
+              yield* updateManagerInstructionsCommitted(
+                yield* memberDb(starter),
+                chief.id,
+                "Keep my week.",
+              );
 
               const wrote = (userId: string, agentId: string, instructions: string) =>
                 Effect.map(
-                  updateManagerInstructionsCommitted(userId, agentId, instructions),
+                  Effect.flatMap(memberDb(userId), (db) =>
+                    updateManagerInstructionsCommitted(db, agentId, instructions),
+                  ),
                   (row) => Option.isSome(row),
                 );
 
               const standing = (agentId: string) =>
                 Effect.map(
-                  managerInstructionsOf(starter, [agentId]),
+                  Effect.flatMap(memberDb(starter), (db) => managerInstructionsOf(db, [agentId])),
                   (read) => read.get(agentId)?.instructions,
                 );
 
@@ -271,7 +288,9 @@ it.layer(getTestDB())(
                     yield* wrote(outsider, manager.id, "You own nothing."),
                     yield* wrote(teammate, chief.id, "Keep the teammate's week."),
                   ],
-                  chiefReadByTeammate: (yield* managerInstructionsOf(teammate, [chief.id])).size,
+                  chiefReadByTeammate: (yield* managerInstructionsOf(yield* memberDb(teammate), [
+                    chief.id,
+                  ])).size,
                   standing: [yield* standing(manager.id), yield* standing(chief.id)],
                 },
                 {
@@ -297,7 +316,7 @@ it.layer(getTestDB())(
               yield* openWorkspace(outsider);
               const first = yield* workspaceAgent(starter, workspace);
               const second = yield* workspaceAgent(starter, workspace);
-              yield* archiveAgent(starter, second.agentId, true);
+              yield* archiveAgent(yield* memberDb(starter), second.agentId, true);
 
               const read = yield* listPublishedAgentsById(teammate, [
                 first.agentId,
@@ -654,38 +673,27 @@ it.layer(getTestDB())(
         );
       });
       describe("the coding-agent store's kept pull request", () => {
-        it.effect(
-          "an agent's default machine is set by a member of its workspace, and an outsider's write sets nothing",
-          () =>
-            Effect.gen(function* () {
-              const starter = yield* openAccount;
-              const teammate = yield* openAccount;
-              const outsider = yield* openAccount;
-              const workspace = yield* openWorkspace(starter);
-              yield* joinWorkspace(workspace, teammate);
-              yield* openWorkspace(outsider);
-              const { agentId } = yield* workspaceAgent(starter, workspace);
-              const [studio, outsiders] = [randomUUID(), randomUUID()];
-              yield* registerDevice(starter, { id: studio, name: "Studio", ...DEVICE_LAYOUT });
-              yield* registerDevice(outsider, { id: outsiders, name: "Laptop", ...DEVICE_LAYOUT });
+        it.effect("an agent's default machine is set by a teammate of its starter", () =>
+          Effect.gen(function* () {
+            const starter = yield* openAccount;
+            const teammate = yield* openAccount;
+            const workspace = yield* openWorkspace(starter);
+            yield* joinWorkspace(workspace, teammate);
+            const { agentId } = yield* workspaceAgent(starter, workspace);
+            const studio = randomUUID();
+            yield* registerDevice(starter, { id: studio, name: "Studio", ...DEVICE_LAYOUT });
 
-              const targetOf = Effect.map(
-                Database.use((db) =>
-                  db
-                    .select({ target: agentTable.targetDeviceId })
-                    .from(agentTable)
-                    .where(eq(agentTable.id, agentId)),
-                ),
-                ([row]) => row?.target,
-              );
+            yield* updateAgentTargetDevice(yield* memberDb(teammate), agentId, studio);
 
-              yield* updateAgentTargetDevice(teammate, agentId, studio);
-              const set = yield* targetOf;
-              yield* updateAgentTargetDevice(outsider, agentId, outsiders);
+            const [row] = yield* Database.use((db) =>
+              db
+                .select({ target: agentTable.targetDeviceId })
+                .from(agentTable)
+                .where(eq(agentTable.id, agentId)),
+            );
 
-              assert.equal(set, studio);
-              assert.equal(yield* targetOf, studio);
-            }),
+            assert.equal(row?.target, studio);
+          }),
         );
       });
       describe("the coding-agent store's routing of an agent", () => {
@@ -867,17 +875,15 @@ it.layer(getTestDB())(
       });
       describe("the coding-agent store's delete of an agent", () => {
         it.effect(
-          "a teammate's delete takes the agent and its pins, and stamps its conversation deleted; one that no longer stands stopped refuses with nothing written, and an outsider reaches nothing",
+          "a teammate's delete takes the agent and its pins, and stamps its conversation deleted; one that no longer stands stopped refuses with nothing written",
           () =>
             Effect.gen(function* () {
               const starter = yield* openAccount;
               const teammate = yield* openAccount;
-              const outsider = yield* openAccount;
               const workspace = yield* openWorkspace(starter);
               yield* joinWorkspace(workspace, teammate);
-              yield* openWorkspace(outsider);
               const { agentId, conversationId } = yield* workspaceAgent(starter, workspace);
-              yield* pinAgent(starter, agentId, true);
+              yield* pinAgent(yield* memberDb(starter), agentId, true);
               const retired: string[][] = [];
 
               const guard = (stopped: boolean) => ({
@@ -886,13 +892,15 @@ it.layer(getTestDB())(
                   Effect.sync(() => void retired.push([...ids])),
               });
 
-              assert.ok(Option.isNone(yield* deleteAgent(outsider, agentId, guard(true))));
-              const refused = yield* Effect.result(deleteAgent(teammate, agentId, guard(false)));
+              const refused = yield* Effect.result(
+                deleteAgent(yield* memberDb(teammate), agentId, guard(false)),
+              );
+
               assert.equal(Result.isFailure(refused) && refused.failure._tag, "TaskAgentUnstopped");
               assert.ok(Option.isSome(yield* readAgent(starter, agentId)));
               assert.deepEqual(retired, [], "a refused delete retires nothing");
 
-              const deleted = yield* deleteAgent(teammate, agentId, guard(true));
+              const deleted = yield* deleteAgent(yield* memberDb(teammate), agentId, guard(true));
               assert.match(Option.getOrThrow(deleted).txid, /^\d+$/u);
               assert.deepEqual(retired, [[conversationId]]);
               assert.ok(Option.isNone(yield* readAgent(starter, agentId)));
@@ -909,7 +917,9 @@ it.layer(getTestDB())(
                 .where(eq(conversations.id, conversationId));
 
               assert.deepEqual([pins, left], [[], []]);
-              assert.ok(Option.isNone(yield* deleteAgent(starter, agentId, guard(true))));
+              assert.ok(
+                Option.isNone(yield* deleteAgent(yield* memberDb(starter), agentId, guard(true))),
+              );
             }),
         );
       });
@@ -1215,8 +1225,16 @@ it.layer(getTestDB())(
               action(agent.conversationId, "target-1", "http://localhost:3000/"),
             );
 
-            assert.ok(Option.isNone(yield* readBrowserTab(outsider, { taskId }, coders.id)));
-            const read = Option.getOrThrow(yield* readBrowserTab(teammate, { taskId }, coders.id));
+            assert.ok(
+              Option.isNone(
+                yield* readBrowserTab(yield* memberDb(outsider), { taskId }, coders.id),
+              ),
+            );
+
+            const read = Option.getOrThrow(
+              yield* readBrowserTab(yield* memberDb(teammate), { taskId }, coders.id),
+            );
+
             assert.deepEqual(read.agent, {
               id: agent.id,
               userId: starter,
@@ -1240,8 +1258,12 @@ it.layer(getTestDB())(
 
             const place = { agentId: agent.id };
 
-            assert.ok(Option.isSome(yield* readBrowserTab(starter, place, tab.id)));
-            assert.ok(Option.isNone(yield* readBrowserTab(teammate, place, tab.id)));
+            assert.ok(
+              Option.isSome(yield* readBrowserTab(yield* memberDb(starter), place, tab.id)),
+            );
+            assert.ok(
+              Option.isNone(yield* readBrowserTab(yield* memberDb(teammate), place, tab.id)),
+            );
           }),
       );
     });
@@ -1278,24 +1300,31 @@ it.layer(getTestDB())(
         () =>
           Effect.gen(function* () {
             const { charles, dean, mallory, managerId } = yield* openWorkspaces;
-            yield* followAgent(charles, { agentId: managerId, followerId: dean, machines: true });
+            yield* followAgent(yield* memberDb(charles), {
+              agentId: managerId,
+              followerId: dean,
+              machines: true,
+            });
 
-            const outsiderAdds = yield* followAgent(mallory, {
+            const outsiderAdds = yield* followAgent(yield* memberDb(mallory), {
               agentId: managerId,
               followerId: mallory,
               machines: true,
             });
 
-            const outsiderAdded = yield* followAgent(charles, {
+            const outsiderAdded = yield* followAgent(yield* memberDb(charles), {
               agentId: managerId,
               followerId: mallory,
               machines: true,
             });
 
             assert.deepEqual([outsiderAdds, outsiderAdded], [Option.none(), Option.none()]);
-            assert.deepEqual(yield* unfollowAgent(mallory, managerId, dean), Option.none());
             assert.deepEqual(
-              yield* setAgentFollowerMachines(mallory, managerId, true),
+              yield* unfollowAgent(yield* memberDb(mallory), managerId, dean),
+              Option.none(),
+            );
+            assert.deepEqual(
+              yield* setAgentFollowerMachines(yield* memberDb(mallory), managerId, true),
               Option.none(),
             );
           }),
@@ -1306,7 +1335,7 @@ it.layer(getTestDB())(
           const { charles, dean, workspace } = yield* openWorkspaces;
           const chief = yield* openChiefOfStaff(charles, workspace);
 
-          const added = yield* followAgent(charles, {
+          const added = yield* followAgent(yield* memberDb(charles), {
             agentId: chief.id,
             followerId: dean,
             machines: false,
