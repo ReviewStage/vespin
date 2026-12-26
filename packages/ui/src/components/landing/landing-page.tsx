@@ -1,7 +1,8 @@
-import { type ReactNode, useId } from "react";
+import { type ReactNode, useEffect, useId, useRef, useState } from "react";
 import { ICON_SIZE } from "../../icons/icons.js";
 import { MarkOrb } from "../../marks/mark-orb.js";
 import { GLYPH_INK, GlyphSlot } from "../glyph-slot/glyph-slot.js";
+import { TextReveal } from "../text-reveal/text-reveal.js";
 import { type LandingCast, LandingCastProvider } from "./landing-desktop.js";
 import { LANDING_FIELD, LandingField, type LandingFieldPattern } from "./landing-field.js";
 import { LandingHeroApp } from "./landing-hero.js";
@@ -173,7 +174,7 @@ export function LandingPage({
   bar: ReactNode;
   barCall?: ReactNode;
   badge?: ReactNode;
-  title: ReactNode;
+  title: string;
   lead?: ReactNode;
   actions: ReactNode;
   children: ReactNode;
@@ -182,15 +183,43 @@ export function LandingPage({
   cast?: LandingCast | undefined;
 }): React.JSX.Element {
   const closeId = `${useId()}close`;
+  const heroRef = useRef<HTMLDivElement>(null);
+  const [heroShown, setHeroShown] = useState(false);
+
+  useEffect(() => {
+    const el = heroRef.current;
+
+    if (!el || typeof IntersectionObserver === "undefined") {
+      setHeroShown(true);
+
+      return undefined;
+    }
+
+    const io = new IntersectionObserver(
+      (entries) => {
+        for (const e of entries) {
+          if (e.isIntersecting) {
+            setHeroShown(true);
+            io.disconnect();
+          }
+        }
+      },
+      { threshold: 0 },
+    );
+
+    io.observe(el);
+
+    return () => io.disconnect();
+  }, []);
 
   return (
     <SiteFrame bar={bar} barCall={barCall} footer={footer}>
       <LandingCastScope cast={cast}>
         <main>
-          <div className="ui-landing-hero">
+          <div ref={heroRef} className="ui-landing-hero" data-shown={heroShown ? "" : undefined}>
             <div className="ui-landing-hero-words">
               {badge === undefined ? null : <div className="ui-landing-hero-badge">{badge}</div>}
-              <h1 className="ui-landing-title">{title}</h1>
+              <TextReveal as="h1" className="ui-landing-title" text={title} />
               <div className="ui-landing-hero-row">
                 {lead === undefined ? null : <p className="ui-landing-hero-lead">{lead}</p>}
                 <div className="ui-landing-actions">{actions}</div>

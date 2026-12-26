@@ -1,3 +1,5 @@
+@import "../text-reveal/text-reveal.css";
+
 @layer components {
   .ui-landing-page {
     position: relative;
@@ -87,6 +89,82 @@
     position: relative;
     display: flex;
     flex-direction: column;
+  }
+
+  .ui-landing-hero
+    :is(
+      .ui-landing-hero-badge,
+      .ui-landing-hero-lead,
+      .ui-landing-actions,
+      .ui-landing-hero-stage
+    ) {
+    opacity: 0;
+    filter: blur(var(--ui-display-reveal-blur));
+    transform: translateY(var(--ui-display-reveal-block-rise));
+    will-change: opacity, filter, transform;
+  }
+
+  .ui-landing-hero[data-shown]
+    :is(
+      .ui-landing-hero-badge,
+      .ui-landing-hero-lead,
+      .ui-landing-actions,
+      .ui-landing-hero-stage
+    ) {
+    animation: ui-landing-hero-reveal var(--ui-display-reveal-duration)
+      var(--ui-display-reveal-motion) both;
+  }
+
+  .ui-landing-hero[data-shown] .ui-landing-hero-badge {
+    animation-delay: 0ms;
+  }
+
+  .ui-landing-hero[data-shown] .ui-landing-hero-lead {
+    animation-delay: var(--ui-display-reveal-lead-delay);
+  }
+
+  .ui-landing-hero[data-shown] .ui-landing-actions {
+    animation-delay: var(--ui-display-reveal-actions-delay);
+  }
+
+  .ui-landing-hero[data-shown] .ui-landing-hero-stage {
+    animation-delay: var(--ui-display-reveal-stage-delay);
+  }
+
+  @keyframes ui-landing-hero-reveal {
+    from {
+      opacity: 0;
+      filter: blur(var(--ui-display-reveal-blur));
+      transform: translateY(var(--ui-display-reveal-block-rise));
+    }
+
+    to {
+      opacity: 1;
+      filter: none;
+      transform: none;
+    }
+  }
+
+  @media (prefers-reduced-motion: reduce), (scripting: none) {
+    .ui-landing-hero
+      :is(
+        .ui-landing-hero-badge,
+        .ui-landing-hero-lead,
+        .ui-landing-actions,
+        .ui-landing-hero-stage
+      ),
+    .ui-landing-hero[data-shown]
+      :is(
+        .ui-landing-hero-badge,
+        .ui-landing-hero-lead,
+        .ui-landing-actions,
+        .ui-landing-hero-stage
+      ) {
+      opacity: 1;
+      filter: none;
+      transform: none;
+      animation: none;
+    }
   }
 
   .ui-landing-hero-words {
