@@ -14,7 +14,6 @@ import { DarkTheme, DefaultTheme, Slot, ThemeProvider } from "expo-router";
 import { SplitView } from "expo-router/unstable-split-view";
 import { type ReactNode, useEffect, useLayoutEffect, useMemo } from "react";
 import { StyleSheet, useColorScheme, View } from "react-native";
-import { FaceAsking } from "../agents/face-ask.js";
 import { withTapTraces } from "../crash-reports.js";
 import { timeFirstFrame } from "../first-frame.js";
 import { HostProvider } from "../host/host-provider.js";
@@ -151,9 +150,7 @@ function AppSplitView({ placesStand }: { readonly placesStand: boolean }) {
         <SplitView.Column>
           {placesStand ? (
             <CoveredBySheets>
-              <FaceAsking>
-                <AppSidebarPane />
-              </FaceAsking>
+              <AppSidebarPane />
             </CoveredBySheets>
           ) : null}
         </SplitView.Column>
