@@ -168,16 +168,12 @@ import { replyFromWords } from "@repo/features/words";
 import type { AppTranscriptGap } from "@repo/host/app-state";
 import {
   ANNOUNCE,
-  CarryOnLine,
   CHAT_RUN,
   CHAT_SIDE,
   ChatBubble,
   CodeCard,
-  CompactedLine,
-  ConnectionLostNotice,
   DisclosureChevron,
   DocumentIcon,
-  FolderFallbackLine,
   GlyphSlot,
   INLINE_REF_LOOK,
   InlineRef,
@@ -186,8 +182,6 @@ import {
   MESSAGE_LINE_INSET,
   MessageHead,
   MessageLine,
-  MovedLine,
-  NewSessionLine,
   OneLine,
   PlaceholderScope,
   STATUS_TONE,
@@ -197,9 +191,7 @@ import {
   TEXT_ELEMENT,
   TEXT_VARIANT,
   Text,
-  UsageLimitNotice,
   useKeptAnnounce,
-  WorkerUsageLimit,
 } from "@repo/ui";
 import { ACTOR_KIND, ACTOR_STATE, type Actor } from "@repo/ui/actor-model";
 import {
@@ -332,6 +324,7 @@ import type { HeldTranscript } from "./agent-tab-card.js";
 import { AgentTabFoot, AgentTabFrame } from "./agent-tab-frame.js";
 import { ComputerDock, useAppsDocked } from "./computer-dock.js";
 import { ComputerPermissionNote } from "./computer-permission-note.js";
+import { ConnectionLostNotice } from "./connection-lost-notice.js";
 import { ConnectionNames, useNamedServer } from "./connection-names.js";
 import { CopyMessageAction } from "./copy-message.js";
 import { DescriptionPictures } from "./description-pictures.js";
@@ -382,6 +375,13 @@ import {
 import { RewindProvider, useEditingMessageId, useMessageEdit } from "./rewind-action.js";
 import { type SentLine as RailSentLine, sentLineOf } from "./sent-lines.js";
 import { MentionedServers, SentToAgent } from "./server-card.js";
+import {
+  CarryOnLine,
+  CompactedLine,
+  FolderFallbackLine,
+  MovedLine,
+  NewSessionLine,
+} from "./session-line.js";
 import { SetupCallCard } from "./setup-call-card.js";
 import { ShownPage } from "./shown-page.js";
 import { SentMessage, type SentMessageBody, useSkill } from "./skill-chip.js";
@@ -421,6 +421,7 @@ import {
   useUnsentLines,
 } from "./undelivered-mark.js";
 import { UsageHoldDock, usagePayingHarness } from "./usage-hold.js";
+import { UsageLimitNotice, WorkerUsageLimit } from "./usage-limit-notice.js";
 import { type HeldComposer, useAgentComposer } from "./use-agent-composer.js";
 import { useAgentEndDoors } from "./use-agent-end-doors.js";
 import { useAgentPullRequest } from "./use-agent-pull-request.js";

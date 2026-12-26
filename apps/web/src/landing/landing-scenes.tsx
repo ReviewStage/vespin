@@ -8,6 +8,7 @@ import {
 import { MODEL_PROVIDER } from "@repo/features/models-wire";
 import { PRODUCT_NAME } from "@repo/features/product-name";
 import { dayRuleText } from "@repo/features/time-format";
+import { MANAGER_FACE_SIZE, ManagerFace, ManagerFaceNewSeat } from "@repo/panel/manager-face";
 import { THEME } from "@repo/settings";
 import {
   AVATAR_SIZE,
@@ -48,7 +49,6 @@ import {
   TextField,
 } from "@repo/ui";
 import { GLYPH, InboxIcon, ListTodoIcon, ZapIcon } from "@repo/ui/icons";
-import { MANAGER_FACE_SIZE, ManagerFace, ManagerFaceNewSeat } from "@repo/ui/manager-face";
 import { type ReactNode, useRef } from "react";
 import {
   DESKTOP_PLACE,

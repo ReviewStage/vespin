@@ -38,26 +38,18 @@ import { FAILURE_SURFACE } from "@repo/features/shown-failure";
 import type { AppStateSnapshot } from "@repo/host/app-state";
 import { PERMISSION_MODE_HINT, PERMISSION_MODE_LABEL, PERMISSION_MODE_WORDS } from "@repo/settings";
 import {
-  APPROVAL_ACTION,
-  APPROVAL_OFFER,
-  type ApprovalAction,
-  ApprovalActions,
-  type ApprovalOffer,
   AskFirstIcon,
   AutoApproveIcon,
   BUTTON_VARIANT,
   Button,
   COMPOSER_LOOK,
   COMPOSER_SEND_TONE,
-  DENY_NOTE_WORDS,
-  type DenyNoteDoors,
   FullAccessIcon,
   type MenuRow,
   STATUS_TONE,
 } from "@repo/ui";
 import type { ShownError } from "@repo/ui/reported-failure";
 import { TOOL_PART_STATE } from "@repo/wire/ui-messages";
-
 import { Predicate } from "effect";
 import {
   createContext,
@@ -72,6 +64,15 @@ import type { AgentActAnswer, Unreached } from "../act.js";
 import { failureShown } from "../failure-report.js";
 import { showToast } from "../toast.js";
 import { selectAppSettingsView, useAppStateSlice } from "../use-app-state.js";
+import {
+  APPROVAL_ACTION,
+  APPROVAL_OFFER,
+  type ApprovalAction,
+  ApprovalActions,
+  type ApprovalOffer,
+  DENY_NOTE_WORDS,
+  type DenyNoteDoors,
+} from "./approval-actions.js";
 import { useHandedWords } from "./box-words.js";
 import { MessageBox, useMessageBox } from "./message-box.js";
 import type { HeldCall } from "./transcript-blocks.js";

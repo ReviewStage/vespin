@@ -1,6 +1,6 @@
+import { TextField } from "@repo/ui";
 import { useState } from "react";
-import { DENY_NOTE_WORDS } from "../approval-actions/approval-actions.js";
-import { TextField } from "../text-field/text-field.js";
+import { DENY_NOTE_WORDS } from "./tasks/approval-actions.js";
 
 const DENY_WITH_NOTE = "Deny with note";
 

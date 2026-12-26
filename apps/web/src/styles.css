@@ -2,6 +2,7 @@
 
 @import "@repo/ui/tokens.css";
 @import "@repo/ui/styles.css";
+@import "@repo/panel/manager-face.css";
 @import "./landing/public-page.css";
 @import "./landing/landing.css";
 @import "@repo/ui/tailwind/sources.css";
@@ -12,6 +13,7 @@
 @import "@fontsource-variable/bricolage-grotesque/wght.css";
 
 @source "../../../packages/panel/src/feed-card.tsx";
+@source "../../../packages/panel/src/manager-face/manager-face.tsx";
 
 @theme inline {
   --radius-sm: var(--ui-radius-6);

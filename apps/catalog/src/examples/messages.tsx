@@ -1,5 +1,4 @@
 import { SETTLED_SAID } from "@repo/features/inbox-list-model";
-import { MANAGER_FACE_CHARACTER, MANAGER_FACE_COLOR } from "@repo/features/manager-face";
 import { MODEL_PROVIDER } from "@repo/features/models-wire";
 import {
   AVATAR_SIZE,
@@ -47,17 +46,11 @@ import {
   Time,
   ViaMark,
 } from "@repo/ui";
-import { MANAGER_FACE_SIZE, ManagerFace } from "@repo/ui/manager-face";
 import { CATALOG_FAILURE } from "../catalog-failure";
 import type { Example } from "../example";
 import { CatalogSection } from "../section";
 
-const MANAGER_AVATAR = (
-  <ManagerFace
-    face={{ character: MANAGER_FACE_CHARACTER.GHOST, color: MANAGER_FACE_COLOR.PURPLE }}
-    size={MANAGER_FACE_SIZE.MESSAGE}
-  />
-);
+const MANAGER_AVATAR = <Avatar name="Release manager" size={AVATAR_SIZE.CARD} decorative />;
 
 const SENT_AT = new Date(2026, 9, 14, 15, 42).getTime();
 

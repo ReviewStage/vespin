@@ -35,6 +35,9 @@
     "./last-sign-in": "./src/last-sign-in.js",
     "./live-reads": "./src/live-reads.js",
     "./panel-root": "./src/panel-root.js",
+    "./manager-face": "./src/manager-face/manager-face.js",
+    "./manager-face-picture": "./src/manager-face/manager-face-picture.js",
+    "./manager-face.css": "./src/styles/manager-face.css",
     "./markdown-landing": "./src/markdown-landing.js",
     "./panel-router": "./src/panel-router.js",
     "./panel-spans": "./src/panel-spans.js",
@@ -102,6 +105,7 @@
     "posthog-js": "catalog:",
     "react": "catalog:",
     "react-dom": "catalog:",
+    "react-kawaii": "1.6.0",
     "recharts": "catalog:",
     "rehype-raw": "7.0.0"
   },

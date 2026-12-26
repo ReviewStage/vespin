@@ -1,5 +1,5 @@
+import { managerFacePictureSvg } from "@repo/panel/manager-face-picture";
 import { managerFacePictureApp } from "@repo/service/slack/manager-face-picture-app";
-import { managerFacePictureSvg } from "@repo/ui/manager-face-picture";
 import { initWasm, Resvg } from "@resvg/resvg-wasm";
 import resvgWasm from "@resvg/resvg-wasm/index_bg.wasm";
 import { routeFromHttpRouter } from "../../route-effect.js";

@@ -1,10 +1,7 @@
 import { connectionLostCaption, connectionLostWords } from "@repo/features/agent-notice-words";
+import { BANNER_GLYPH, NoticeCard, STATUS_TONE, useMinute } from "@repo/ui";
+import { GLYPH } from "@repo/ui/icons";
 import type { ConnectionLostNotice as Notice } from "@repo/wire/ui-messages";
-import { GLYPH } from "../../icons/icons.js";
-import { STATUS_TONE } from "../../status-tone.js";
-import { useMinute } from "../time/time-clock.js";
-import { BANNER_GLYPH } from "./banner.js";
-import { NoticeCard } from "./notice-card.js";
 
 export function ConnectionLostNotice({ notice }: { notice: Notice }): React.JSX.Element {
   return (

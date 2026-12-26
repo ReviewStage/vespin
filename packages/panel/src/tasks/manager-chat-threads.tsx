@@ -22,12 +22,11 @@ import { HELD_STANDING, heldValue } from "@repo/host/held-read";
 import { type POOL_KIND, type PoolKindRows, type PoolRow, UNSEQUENCED } from "@repo/host/pool-rows";
 import { STATUS_TONE, ThreadReplies, ThreadRule } from "@repo/ui";
 import type { ConversationPlace } from "@repo/ui/conversation";
-import { MANAGER_FACE_SIZE, ManagerFace } from "@repo/ui/manager-face";
-
 import { createContext, type ReactNode, use, useMemo } from "react";
 import { ACTOR_SIZE, ActorMark } from "../actor-ref.js";
 import { useThreadDrafted } from "../composer-drafts.js";
 import { managerThreadsQuery, useHeld } from "../live-reads.js";
+import { MANAGER_FACE_SIZE, ManagerFace } from "../manager-face/manager-face.js";
 import { usePerson } from "../member-directory.js";
 import { SlackThreadMark } from "../slack-thread.js";
 import {

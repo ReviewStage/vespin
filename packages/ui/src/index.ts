@@ -12,17 +12,11 @@ export * from "./components/anchored-popover/press-away.js";
 
 export * from "./components/announcer/announcer.js";
 
-export * from "./components/app-ask/app-ask.js";
-
 export * from "./components/app-icon/app-icon.js";
 
 export * from "./components/app-window-stack/app-window-stack.js";
 
-export * from "./components/approval-actions/approval-actions.js";
-
 export * from "./components/ask-deadline/ask-deadline.js";
-
-export * from "./components/ask-note/ask-note.js";
 
 export * from "./components/attachment-chip/attachment-chip.js";
 
@@ -50,15 +44,11 @@ export * from "./components/badge/badge.js";
 
 export * from "./components/banner/banner.js";
 
-export * from "./components/banner/connection-lost-notice.js";
-
 export * from "./components/banner/demo-banner.js";
 
 export * from "./components/banner/demo-invite-dialog.js";
 
 export * from "./components/banner/notice-card.js";
-
-export * from "./components/banner/usage-limit-notice.js";
 
 export * from "./components/banner/viewing-as-banner.js";
 
@@ -119,8 +109,6 @@ export * from "./components/collection-page/collection-page.js";
 export * from "./components/combobox/combobox.js";
 
 export * from "./components/combobox/use-combobox-field.js";
-
-export * from "./components/command-ask/command-ask.js";
 
 export * from "./components/comment/comment.js";
 
@@ -356,8 +344,6 @@ export * from "./components/pane-pin/pane-pin.js";
 
 export * from "./components/pdf-pages/pdf-pages-skeleton.js";
 
-export * from "./components/permission-coach/permission-coach.js";
-
 export * from "./components/permission-guide/permission-guide.js";
 
 export * from "./components/permission-row/permission-row.js";
@@ -445,8 +431,6 @@ export * from "./components/selection/selection-menu.js";
 export * from "./components/selection/selection-region.js";
 
 export * from "./components/separator/separator.js";
-
-export * from "./components/session-line/session-line.js";
 
 export * from "./components/settings-dialog/settings-dialog.js";
 

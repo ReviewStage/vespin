@@ -1,12 +1,19 @@
 import { usageLimitLine, usageLimitTitle } from "@repo/features/usage-limit-words";
+import {
+  CHAT_RUN,
+  CHAT_SIDE,
+  ChatBubble,
+  GLYPH_INK,
+  GlyphSlot,
+  TEXT_ELEMENT,
+  TEXT_TONE,
+  TEXT_VARIANT,
+  Text,
+  Tooltip,
+  useMinute,
+} from "@repo/ui";
+import { GLYPH, ICON_SIZE } from "@repo/ui/icons";
 import type { UsageLimitNotice as Notice } from "@repo/wire/ui-messages";
-import { ICON_SIZE } from "../../icons/icon-size.js";
-import { GLYPH } from "../../icons/icons.js";
-import { GLYPH_INK, GlyphSlot } from "../glyph-slot/glyph-slot.js";
-import { CHAT_RUN, CHAT_SIDE, ChatBubble } from "../message/chat-bubble.js";
-import { TEXT_ELEMENT, TEXT_TONE, TEXT_VARIANT, Text } from "../text/text.js";
-import { useMinute } from "../time/time-clock.js";
-import { Tooltip } from "../tooltip/hint.js";
 
 export function UsageLimitNotice({ notice }: { notice: Notice }): React.JSX.Element {
   const { said, next, names } = usageLimitLine(notice, useMinute());

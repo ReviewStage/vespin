@@ -50,11 +50,6 @@ import {
   TextField,
   useConfirmDialog,
 } from "@repo/ui";
-import {
-  MANAGER_FACE_SIZE,
-  ManagerFace as ManagerFaceMark,
-  ManagerFaceNewSeat,
-} from "@repo/ui/manager-face";
 import { ACTION_RESULT_STATUS, type ActionResult } from "@repo/wire";
 import { useMutation } from "@tanstack/react-query";
 import { useMemo, useRef, useState } from "react";
@@ -64,6 +59,11 @@ import { actMutation } from "../act-mutations.js";
 import { refusedWith, useConfirmAct } from "../confirm-act.js";
 import { inviteFromDemo, useInDemo } from "../demo-invite.js";
 import { confirmFailure, unreadShown } from "../failure-report.js";
+import {
+  MANAGER_FACE_SIZE,
+  ManagerFace as ManagerFaceMark,
+  ManagerFaceNewSeat,
+} from "../manager-face/manager-face.js";
 import { PromptEditor } from "../prompt-editor.js";
 import { modelsRunOn } from "../tasks/agent-model.js";
 import { AgentModelChip } from "../tasks/agent-model-chip.js";

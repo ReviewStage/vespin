@@ -1,12 +1,23 @@
+import {
+  APP_ICON_SIZE,
+  AppIcon,
+  AskDeadline,
+  BUTTON_VARIANT,
+  Button,
+  CHOICE_LOOK,
+  ChoiceList,
+  DIALOG_ROLE,
+  DIALOG_SIZE,
+  Dialog,
+  GAP,
+  Inline,
+  Stack,
+  TEXT_TONE,
+  TEXT_VARIANT,
+  Text,
+} from "@repo/ui";
 import { useRef, useState } from "react";
-import { APP_ICON_SIZE, AppIcon } from "../app-icon/app-icon.js";
-import { AskDeadline } from "../ask-deadline/ask-deadline.js";
-import { AskNoteField, useAskNote } from "../ask-note/ask-note.js";
-import { BUTTON_VARIANT, Button } from "../button/button.js";
-import { CHOICE_LOOK, ChoiceList } from "../choice-list/choice-list.js";
-import { DIALOG_ROLE, DIALOG_SIZE, Dialog } from "../dialog/dialog.js";
-import { GAP, Inline, Stack } from "../layout/layout.js";
-import { TEXT_TONE, TEXT_VARIANT, Text } from "../text/text.js";
+import { AskNoteField, useAskNote } from "./ask-note.js";
 
 const SUBTITLE = "An agent wants to see and control an app.";
 

@@ -40,11 +40,11 @@ import {
   Time,
 } from "@repo/ui";
 import { ACTOR_KIND, ACTOR_STATE, type Actor } from "@repo/ui/actor-model";
-import { MANAGER_FACE_SIZE, ManagerFace } from "@repo/ui/manager-face";
 import { type ComponentProps, type ReactNode, useCallback, useMemo } from "react";
 import { askAct } from "../act.js";
 import { ACTOR_SIZE, ActorMark, ActorRef } from "../actor-ref.js";
 import { viaMarkOf } from "../app-marks.js";
+import { MANAGER_FACE_SIZE, ManagerFace } from "../manager-face/manager-face.js";
 import { namedCloser, useMemberDirectory, usePerson } from "../member-directory.js";
 import {
   type AgentPictureDoor,

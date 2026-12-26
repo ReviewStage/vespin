@@ -5,9 +5,10 @@ import {
   MACHINE_COMMAND_NOTE_MAX_CHARS,
   type MachineCommandDecision,
 } from "@repo/host/contract";
-import { AppAsk, CommandAsk } from "@repo/ui";
 import { useMutation } from "@tanstack/react-query";
 import { pressMutation } from "./act-mutations.js";
+import { AppAsk } from "./app-ask.js";
+import { CommandAsk } from "./command-ask.js";
 import { copyThroughShell } from "./copy-feedback.js";
 import { selectMachineCommands, useAppStateSlice } from "./use-app-state.js";
 import { useHeldThroughExit } from "./use-held-through-exit.js";
