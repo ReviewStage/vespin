@@ -197,6 +197,7 @@ import {
   ReasoningContent,
   ReasoningTrigger,
 } from "../ai-elements/reasoning.js";
+import { Task, TaskContent, TaskItem, TaskTrigger } from "../ai-elements/task.js";
 import {
   Tool,
   ToolContent,
@@ -1872,7 +1873,7 @@ const TODO_LOOK = {
   [AGENT_TODO_STATUS.DONE]: { Icon: CircleCheckIcon, label: "Done" },
 } as const satisfies Record<AgentTodoStatus, { Icon: LucideIcon; label: string }>;
 
-export type TranscriptTodosProps = Omit<ComponentProps<typeof Tool>, "children"> &
+export type TranscriptTodosProps = Omit<ComponentProps<typeof Task>, "children"> &
   Pick<ToolHeaderProps, "state" | "subject"> & {
     todos: AgentTodos["todos"];
     errorText: string | undefined;
@@ -1909,7 +1910,7 @@ function TodoItem({ todo, live }: { todo: AgentTodos["todos"][number]; live: boo
   const done = todo.status === AGENT_TODO_STATUS.DONE;
 
   return (
-    <li className="todo-item flex items-start gap-icon-gap" data-todo-status={todo.status}>
+    <TaskItem data-todo-status={todo.status}>
       <GlyphSlot
         key={todo.status}
         line
@@ -1928,7 +1929,7 @@ function TodoItem({ todo, live }: { todo: AgentTodos["todos"][number]; live: boo
       >
         <ReplayPrivate>{todo.content}</ReplayPrivate>
       </span>
-    </li>
+    </TaskItem>
   );
 }
 
@@ -1940,22 +1941,19 @@ export function TranscriptTodos({
   live,
   ...props
 }: TranscriptTodosProps): ReactNode {
-  const words = CALL_WORDS[CALL_KIND.TODOS];
-
   return (
-    <Tool data-todos="" {...props}>
-      <ToolHeader
-        state={state}
+    <Task defaultOpen={false} data-todos="" {...props}>
+      <TaskTrigger
         icon={<GLYPH.TODOS />}
-        label={words.verb}
-        subject={subject}
-        subjectIsCode={words.code}
+        title={CALL_WORDS[CALL_KIND.TODOS].verb}
+        preview={subject}
+        status={<ToolStateMark state={state} />}
       />
-      <FoldBody className="mt-list-gap mr-0 mb-tight-gap ml-transcript-gutter select-text">
+      <TaskContent>
         <TodoItems todos={todos} live={live} />
         <ToolOutput block={undefined} errorText={errorText} markdown={toolMarkdown} />
-      </FoldBody>
-    </Tool>
+      </TaskContent>
+    </Task>
   );
 }
 
