@@ -23,7 +23,7 @@ export type NativeButtonLook = Exclude<
   typeof BUTTON_LOOK.GLASS | typeof BUTTON_LOOK.GLASS_PROMINENT
 >;
 
-const BORDERED_FILL_ALPHA = { light: "26", dark: "40" } as const;
+const BORDERED_FILL_ALPHA = { light: "2E", dark: "40" } as const;
 
 const DISABLED_OPACITY = 0.4;
 
