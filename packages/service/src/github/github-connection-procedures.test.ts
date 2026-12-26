@@ -1,14 +1,12 @@
 import assert from "node:assert/strict";
 import { it } from "@effect/vitest";
 import { Database, type DatabaseServices } from "@repo/database/core/query";
-import { account } from "@repo/database/schemas/auth";
 import { openMigratedPglite, sqlClientOverPglite } from "@repo/database/testing";
 import { GITHUB_CONNECT_CLAIM, GITHUB_CONNECT_PAGE } from "@repo/features/github-connection-wire";
 import type { WireBoundaryInput } from "@repo/wire";
 import { betterAuth } from "better-auth";
 import { makeSignature } from "better-auth/crypto";
 import { bearer } from "better-auth/plugins";
-import { eq } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
 import { type Context, Duration, Effect, Layer, Option } from "effect";
 import { SqlClient } from "effect/sql";
@@ -254,19 +252,6 @@ const openService = Effect.gen(function* () {
 
   const connection = (bearer: string) => ask("/api/github/connection", { method: "GET", bearer });
 
-  const revokeTokens = (userId: string) =>
-    Database.use((db) =>
-      db
-        .update(account)
-        .set({
-          accessToken: null,
-          refreshToken: null,
-          accessTokenExpiresAt: null,
-          refreshTokenExpiresAt: null,
-        })
-        .where(eq(account.userId, userId)),
-    ).pipe(Effect.provide(database));
-
   const providers = (browser: Browser) =>
     Effect.gen(function* () {
       const listed = yield* toAuth(browser, "/list-accounts");
@@ -283,7 +268,6 @@ const openService = Effect.gen(function* () {
     linkGitHub,
     ask,
     connection,
-    revokeTokens,
     sessionBearerOf,
     providers,
   };

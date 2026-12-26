@@ -1,18 +1,15 @@
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { it } from "@effect/vitest";
-import { memberDb } from "@repo/database/core/scoped-db";
 import { recordAgentRepositoryHead } from "@repo/database/models/agent-repositories";
 import { createAgent, readAgent } from "@repo/database/models/agent-store";
-import { recordRepositoryReads } from "@repo/database/models/github-repository-reads";
-import { readGitHubTokenRow } from "@repo/database/models/github-token-store";
 import { storeWriter } from "@repo/database/models/writer";
 import { CONVERSATION_RUNTIME, MESSAGE_SENDER } from "@repo/database/storage-vocabulary";
 import { createTask, getTestDB, joinWorkspace, openWorkspace } from "@repo/database/testing";
 import { AGENT_MACHINE } from "@repo/features/agent-wire";
 import { GITHUB_ACCESS } from "@repo/features/github-repositories-wire";
 import { memorySandbox } from "@repo/sandbox/testing";
-import { DateTime, Effect, Layer, Option } from "effect";
+import { Effect, Layer, Option } from "effect";
 import { expect } from "vitest";
 import { HOSTED_REFUSAL } from "../http/http-effect.js";
 import {
@@ -21,7 +18,6 @@ import {
   type InstallationFixture,
   NO_GITHUB,
   openGithubUser,
-  openTokenMember,
 } from "../testing/github-app-fake.js";
 import { movedOntoHostVm } from "../testing/host-vm-agent.js";
 import { agentPullRequestReach } from "./coder-host/published.js";
@@ -34,17 +30,11 @@ import { CODER_TOOL_SET } from "./coder-host/tool-set.js";
 
 const SUITE = Layer.merge(getTestDB(), memorySandbox().layer);
 
-const openTokenAgent = Effect.gen(function* () {
+const openTokenTask = Effect.gen(function* () {
   const owner = yield* openGithubUser();
-  const reader = yield* openTokenMember({ token: "fixture-reader-token" });
   const tokenless = yield* openGithubUser();
   const workspace = yield* openWorkspace(owner);
-
-  for (const each of [reader, tokenless]) yield* joinWorkspace(workspace, each);
-  const now = yield* DateTime.nowAsDate;
-  const sealed = (yield* readGitHubTokenRow(yield* memberDb(reader)))?.sealedToken ?? "";
-  const side = [{ repository: "octo-member/side", readable: true }];
-  yield* recordRepositoryReads(yield* memberDb(reader), sealed, side, now);
+  yield* joinWorkspace(workspace, tokenless);
 
   const task = yield* createTask(owner, {
     organizationId: workspace,
@@ -52,19 +42,7 @@ const openTokenAgent = Effect.gen(function* () {
     githubAccess: GITHUB_ACCESS.TOKEN,
   });
 
-  const started = yield* createAgent(owner, {
-    taskId: task.id,
-    idempotencyKey: randomUUID(),
-    model: "anthropic/claude-opus-5.5",
-    effort: "high",
-    descriptionSnapshot: "# Side\n",
-    prompt: null,
-    repository: "octo-member/side",
-    githubAccess: GITHUB_ACCESS.TOKEN,
-    runtime: CONVERSATION_RUNTIME.CLAUDE_CODE,
-  });
-
-  return { owner, reader, tokenless, workspace, task, agent: Option.getOrThrow(started).agent };
+  return { owner, tokenless, workspace, task };
 });
 
 it.layer(SUITE)("an agent on its starter's own GitHub token", (it) => {
@@ -72,7 +50,7 @@ it.layer(SUITE)("an agent on its starter's own GitHub token", (it) => {
     "a teammate who reaches the agent but not its task's GitHub visibility is refused its messages and its pull requests",
     () =>
       Effect.gen(function* () {
-        const { owner, tokenless, workspace, task } = yield* openTokenAgent;
+        const { owner, tokenless, workspace, task } = yield* openTokenTask;
         const repository = "octo-member/app-side";
 
         const started = yield* createAgent(owner, {

@@ -53,7 +53,6 @@ it.layer(Layer.mergeAll(getTestDB(), fakePortProxyKey))("an agent's browser", (i
     Effect.gen(function* () {
       const sandbox = fakeSandboxApi({
         status: SANDBOX_STATUS.STOPPED,
-        sessionId: REFUSED_SESSION,
         resumeRefusal: failure,
         resumeRefusals: 1,
       });
@@ -78,7 +77,7 @@ it.layer(Layer.mergeAll(getTestDB(), fakePortProxyKey))("an agent's browser", (i
   );
   it.effect("never starts in a running sandbox whose put-away's snapshot is marked", () =>
     Effect.gen(function* () {
-      const sandbox = fakeSandboxApi({ status: "running", sessionId: MARKED_SESSION });
+      const sandbox = fakeSandboxApi({ status: "running" });
       yield* recordedFakeSandbox(yield* openAccount, MARKED_SESSION);
 
       yield* markSessionSnapshotTaking(
@@ -108,7 +107,7 @@ it.layer(Layer.mergeAll(getTestDB(), fakePortProxyKey))("an agent's browser", (i
 it.layer(Layer.mergeAll(getTestDB(), fakePortProxyKey))("a browser connect", (it) => {
   it.effect("starts the browser and the port proxy once each", () =>
     Effect.gen(function* () {
-      const sandbox = fakeSandboxApi({ status: "running", sessionId: SESSION });
+      const sandbox = fakeSandboxApi({ status: "running" });
       yield* recordedFakeSandbox(yield* openAccount, SESSION);
 
       const browser = agentBrowserOver(
@@ -137,7 +136,6 @@ it.layer(Layer.mergeAll(getTestDB(), fakePortProxyKey))("a browser connect", (it
       Effect.gen(function* () {
         const sandbox = fakeSandboxApi({
           status: SANDBOX_STATUS.STOPPED,
-          sessionId: RETRIED_SESSION,
         });
 
         yield* recordedFakeSandbox(yield* openAccount, RETRIED_SESSION);

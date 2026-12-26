@@ -132,7 +132,7 @@ import {
   SNAPSHOT,
   sessionCookieOf,
   startAs,
-  startedAgentOf,
+  startedAgent,
   TASK,
   TASK_AGENTS,
   userTexts,
@@ -1248,8 +1248,8 @@ it.layer(SUITE)("messaging a coding agent", (it) => {
         });
 
         const billing = yield* startTask(owner, { name: "Billing", repository: RELAY_FULL_NAME });
-        const onBilling = yield* startedAgentOf(owner, billing.id, ask);
-        const foreign = yield* startedAgentOf(owner, task.id, ask);
+        const onBilling = yield* startedAgent(owner, billing.id, ask);
+        const foreign = yield* startedAgent(owner, task.id, ask);
         const elsewhere = yield* openWorkspace(other);
         yield* joinWorkspace(elsewhere, owner);
         const elsewhereTask = yield* createTask(other, { organizationId: elsewhere });

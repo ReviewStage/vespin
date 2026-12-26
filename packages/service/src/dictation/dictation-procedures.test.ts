@@ -38,24 +38,12 @@ interface Answer {
   readonly body: WireBoundaryInput;
 }
 
-type ModelAnswer =
-  | { readonly text: string; readonly seconds?: number }
-  | { readonly status: number }
-  | { readonly unreachable: true };
+type ModelAnswer = { readonly text: string } | { readonly status: number };
 
 function modelResponse(answer: ModelAnswer): Response {
-  if ("unreachable" in answer) throw new Error("connection refused");
-
   if ("status" in answer) return jsonResponse({ error: { message: SAID } }, answer.status);
 
-  const usage =
-    answer.seconds === undefined ? undefined : { type: "duration", seconds: answer.seconds };
-
-  return jsonResponse({
-    text: answer.text,
-    languages: ["en"],
-    ...(usage === undefined ? undefined : { usage }),
-  });
+  return jsonResponse({ text: answer.text, languages: ["en"] });
 }
 
 const saveOwnKey = (userId: string, key: string) =>
@@ -160,17 +148,15 @@ const answer = (
 
 function clipRequest(
   userId: string | undefined,
-  init: { method?: string; body?: WireBoundaryInput; raw?: string } = {},
+  init: { method?: string; body?: WireBoundaryInput } = {},
 ) {
-  const body = init.raw ?? (init.body === undefined ? undefined : JSON.stringify(init.body));
-
   return new Request(new URL(DICTATION_PATH, ORIGIN), {
     method: init.method ?? "POST",
     headers: {
       "content-type": "application/json",
       ...(userId === undefined ? undefined : { authorization: `Bearer ${userId}` }),
     },
-    ...(body === undefined ? undefined : { body }),
+    ...(init.body === undefined ? undefined : { body: JSON.stringify(init.body) }),
   });
 }
 
