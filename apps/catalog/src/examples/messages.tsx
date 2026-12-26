@@ -34,7 +34,6 @@ import {
   ReminderGlyph,
   ReminderMark,
   RetryIcon,
-  SlackThreadMark,
   STATUS_TONE,
   SUBJECT_FIT,
   SubjectLine,
@@ -572,47 +571,6 @@ function Messages(): React.JSX.Element {
             open
             onOpen={() => {}}
           />
-        </div>
-      </CatalogSection>
-      <CatalogSection
-        id="message-slack-thread"
-        title="A thread a Slack thread mirrors: Slack's mark in its root's header, the same Slack chip beside the time of a reply written in Slack, and none on one written here"
-      >
-        <div className="catalog-frame">
-          <ChannelMessage
-            avatar={MANAGER_AVATAR}
-            name="Release manager"
-            at={<Time at={SENT_AT} look={TIME_LOOK.DAY} />}
-            mark={<SlackThreadMark href="https://slack.com/archives/C0FIXTURE/p1760000000000100" />}
-            under={
-              <>
-                <ThreadReplies
-                  count={2}
-                  faces={[
-                    <Avatar key="ada" name="Ada Lovelace" size={AVATAR_SIZE.INLINE} decorative />,
-                  ]}
-                  onOpen={() => {}}
-                />
-              </>
-            }
-          >
-            <Text>The 0.25 release is cut. Anyone see a blocker before I tag it?</Text>
-          </ChannelMessage>
-          <ChannelMessage
-            avatar={<Avatar name="Ada Lovelace" size={AVATAR_SIZE.CARD} decorative />}
-            name="Ada Lovelace"
-            at={<Time at={SENT_AT} look={TIME_LOOK.DAY} />}
-            mark={<SlackThreadMark />}
-          >
-            <Text>None from me, ship it.</Text>
-          </ChannelMessage>
-          <ChannelMessage
-            avatar={<Avatar name="Grace Hopper" size={AVATAR_SIZE.CARD} decorative />}
-            name="Grace Hopper"
-            at={<Time at={SENT_AT} look={TIME_LOOK.DAY} />}
-          >
-            <Text>Same here.</Text>
-          </ChannelMessage>
         </div>
       </CatalogSection>
     </>

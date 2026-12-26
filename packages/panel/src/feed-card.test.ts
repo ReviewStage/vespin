@@ -1,10 +1,9 @@
 // @vitest-environment jsdom
 
+import { DisclosureFind, useKeptShown, whileKeptShown } from "@repo/ui";
 import { act, createElement, useEffect, useState } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, expect, test } from "vitest";
-import { DisclosureFind } from "../disclosure/disclosure.js";
-import { useKeptShown, whileKeptShown } from "../kept-pane/kept-pane.js";
 import { FeedCard } from "./feed-card.js";
 
 declare global {

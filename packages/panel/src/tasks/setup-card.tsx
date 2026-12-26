@@ -64,7 +64,6 @@ import {
   InlineRef,
   MacDownloadLink,
   ProviderMark,
-  SetupCard,
 } from "@repo/ui";
 import { GLYPH } from "@repo/ui/icons";
 import { ReplayPrivate } from "@repo/ui/session-replay-marks";
@@ -80,6 +79,7 @@ import { useProposalEdit } from "../proposal-edit.js";
 import { settingsPageOf } from "../settings/pages.js";
 import { settingsRowsInput } from "../settings/settings-rows.js";
 import { landOnSettingsRow } from "../settings-search.js";
+import { SetupCard } from "../setup-card.js";
 import {
   memoizedSelect,
   selectAccount,

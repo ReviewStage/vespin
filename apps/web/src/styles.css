@@ -11,6 +11,8 @@
 @import "@fontsource-variable/geist-mono/wght.css";
 @import "@fontsource-variable/bricolage-grotesque/wght.css";
 
+@source "../../../packages/panel/src/feed-card.tsx";
+
 @theme inline {
   --radius-sm: var(--ui-radius-6);
   --radius-md: var(--ui-control-radius);

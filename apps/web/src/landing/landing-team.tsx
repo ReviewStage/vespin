@@ -10,6 +10,7 @@ import {
   managerViewsShown,
 } from "@repo/features/manager-overview-model";
 import { TASK_STATUS, type TaskStatus } from "@repo/features/task-wire";
+import { FeedCard } from "@repo/panel/feed-card";
 import {
   AVATAR_SIZE,
   Avatar,
@@ -29,7 +30,6 @@ import {
   ComposerBody,
   ComposerFoot,
   ComposerFrame,
-  FeedCard,
   GearIcon,
   IconButton,
   INLINE_REF_LOOK,

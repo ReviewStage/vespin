@@ -1,6 +1,7 @@
 import type { PlanUsage, SubscriptionKeySummary } from "@repo/features/provider-key-wire";
 import { agoText } from "@repo/features/time-format";
-import { PROGRESS_TONE, type UsageMeterRow } from "@repo/ui";
+import { PROGRESS_TONE } from "@repo/ui";
+import type { UsageMeterRow } from "./usage-meters.js";
 
 const MINUTES = { HOUR: 60, DAY: 24 * 60, WEEK: 7 * 24 * 60 } as const;
 
