@@ -260,6 +260,21 @@ env:
 - waitForAnimationToEnd:
     timeout: 5000
 - takeScreenshot: managers-settings
+- assertVisible: "Permissions"
+- tapOn: "Full access"
+- extendedWaitUntil:
+    visible: "Approve for me"
+    timeout: 10000
+- waitForAnimationToEnd
+- takeScreenshot: managers-settings-permissions-menu
+- tapOn: "Ask for approval"
+- extendedWaitUntil:
+    notVisible: "Full access"
+    timeout: 10000
+- assertVisible: "Ask for approval"
+- waitForAnimationToEnd:
+    timeout: 5000
+- takeScreenshot: managers-settings-permissions-picked
 - tapOn:
     id: "manager-face"
 - extendedWaitUntil:

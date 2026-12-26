@@ -15,7 +15,6 @@ import {
   ModelChoicePopover,
   ModelChoiceSheet,
   type ModelChoices,
-  PERMISSION_MODE_GLYPH,
   runsOnGlyph,
   useWindowSizeClass,
   WINDOW_SIZE_CLASS,
@@ -23,7 +22,7 @@ import {
 import { useRouter } from "expo-router";
 import { type ReactNode, useState } from "react";
 import { useDevicePlatform } from "../tasks/use-start.js";
-import { type AgentMode, useAgentMode } from "./use-agent-mode.js";
+import { type AgentMode, useComposerMode } from "./use-agent-mode.js";
 import { type AgentModelPick, useAgentModelPick } from "./use-agent-model.js";
 import { useAgentHasPorts, useAgentSharedPort } from "./use-agent-ports.js";
 import { useAgentSandboxReset } from "./use-agent-sandbox-reset.js";
@@ -95,16 +94,9 @@ function agentModelChoices(pick: AgentModelPick, mode: AgentMode | undefined): M
         ? undefined
         : {
             title: PERMISSION_MODE_WORDS.QUESTION,
-            options: mode.modes.map((option) => ({
-              ...option,
-              symbol: PERMISSION_MODE_GLYPH[option.id],
-            })),
+            options: mode.modes,
             picked: mode.mode,
-            onPick: (picked) => {
-              const chosen = mode.modes.find((option) => option.id === picked);
-
-              if (chosen !== undefined) mode.choose(chosen.id);
-            },
+            onPick: mode.choose,
             footer: PERMISSION_MODE_WORDS.APPLIES,
             note: mode.note,
           },
@@ -146,7 +138,7 @@ export interface AgentBox {
 }
 
 export function useAgentBox(id: string, agent: FollowedAgent | undefined): AgentBox {
-  const mode = useAgentMode(id, agent);
+  const mode = useComposerMode(id, agent);
   const pick = useAgentModelPick(id, agent);
   const servers = useAgentServers(id, agent);
   const commands = useAgentCommandsPlace(id);
