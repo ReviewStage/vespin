@@ -37,6 +37,15 @@ export {
 } from "./to-agent-tools.js";
 
 export {
+  CLI_OUTPUT,
+  CLI_VALUE,
+  type CliCommandDefinition,
+  type CliInput,
+  cliRequest,
+  toCli,
+} from "./to-cli.js";
+
+export {
   type HostedErrorMap,
   type OperationContract,
   type OperationInput,

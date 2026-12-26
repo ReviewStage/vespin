@@ -5,6 +5,7 @@ import { AGENTS_PATH } from "../agents/paths.js";
 import { HOSTED_API_ERROR } from "../hosted-api-error.js";
 import { INBOX_BOUNDS } from "../inbox/inbox-wire.js";
 import { HTTP_METHOD } from "../json.js";
+import { CLI_INPUT } from "../operation/cli-input.js";
 import { exactBodyInput } from "../operation/exact-input.js";
 import {
   call,
@@ -136,6 +137,15 @@ export const messageOperations = [
         description:
           'Send another agent of your workspace a message, by its id, on any task. It lands in that agent\'s conversation under your name, opening with your mention link and closing with how to answer you where it can reach you, and only the two of you see it: a running agent reads it at its next step, and an idle one starts a turn on it; an archived agent is refused: bring it back with unarchive_agent first. An agent whose task is done or canceled is refused, since a tool never reopens a task: move the task with update_task first. Hand it pictures by images: a picture a member put in your chat, by the attachment id its line names, or one show_media answered. The call answers once its session took it, without waiting for a reply. Every message wakes its receiver, so never send one that only acknowledges, such as "On it", "Got it", or "Thanks": react 👍 to the message with react_to_agent instead, which wakes no one.',
       },
+      cli: {
+        command: ["agent", "send"],
+        description:
+          "Message a coding agent or a Manager; it reads it at its next step, or starts a turn on it. A Manager answers in its chat, which `vespin agent chat` reads; --thread replies in one of its threads",
+        flagByInput: {
+          "params.id": CLI_INPUT.AGENT,
+          "body.text": { name: "file", description: "The message, from a file or - for stdin" },
+        },
+      },
     },
   }),
   call({
@@ -175,6 +185,24 @@ export const messageOperations = [
         name: "chat_read_messages",
         description:
           "Read your chat's messages, newest first. Detailed format includes thread info (reply count, latest reply). Use chat_read_thread with message_id to read thread replies. Use chat_search to search.",
+      },
+      cli: {
+        command: ["agent", "chat"],
+        description:
+          "Read a Manager's chat, the newest first, or one of its threads with --thread; a message that asks you names its Inbox thread, which `vespin inbox answer` answers",
+        flagByInput: {
+          id: CLI_INPUT.AGENT,
+          threadRoot: {
+            name: "thread",
+            description:
+              "Read one thread, by the id of any of its messages: its root, then its replies",
+          },
+          cursor: {
+            name: "cursor",
+            description: "The nextCursor a previous read printed, for the page before it",
+          },
+          limit: { name: "limit", description: "How many messages, 1 to 100; 20 by default" },
+        },
       },
     },
   }),
@@ -280,6 +308,16 @@ export const messageOperations = [
     inputStructure: OPERATION_STRUCTURE.DETAILED,
     bodyCapBytes: MESSAGE_BODY_BYTES,
     refuses: MESSAGE_REFUSALS,
+    expose: {
+      cli: {
+        command: ["agent", "queue", "resume"],
+        description:
+          "Resume an agent's paused queue, which a Stop, a failed turn, or a refused hand-off pauses",
+        flagByInput: {
+          "params.id": CLI_INPUT.AGENT,
+        },
+      },
+    },
   }),
   mutation({
     name: "messages.recordVoiceLine",
@@ -312,6 +350,16 @@ export const messageOperations = [
     input: EffectSchema.Struct({ ...byId, ...newestQuery }),
     output: newestAnswerSchema,
     refuses: [HOSTED_API_ERROR.NOT_FOUND],
+    expose: {
+      cli: {
+        command: ["agent", "logs"],
+        description:
+          "Print an agent's transcript, or one of its workers' with --worker, or one call of it whole with --call; --follow streams the turn under way (with --json, the whole transcript once it ends)",
+        flagByInput: {
+          id: CLI_INPUT.AGENT,
+        },
+      },
+    },
   }),
   query({
     name: "messages.agentWorkerNewest",

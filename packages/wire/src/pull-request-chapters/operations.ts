@@ -3,6 +3,7 @@ import { AGENTS_PATH } from "../agents/paths.js";
 import { numberedQuerySchema } from "../github/repository-query.js";
 import { HOSTED_API_ERROR } from "../hosted-api-error.js";
 import { HTTP_METHOD } from "../json.js";
+import { CLI_INPUT } from "../operation/cli-input.js";
 import { exactInput } from "../operation/exact-input.js";
 import { mutation, OPERATION_SCOPE, OPERATION_STRUCTURE, query } from "../operation/operation.js";
 import { PULL_REQUESTS_PATH } from "../pull-requests/paths.js";
@@ -81,6 +82,17 @@ export const pullRequestChapterOperations = [
     input: numberedQuerySchema,
     output: pullRequestChaptersAnswerSchema,
     refuses: [HOSTED_API_ERROR.NOT_FOUND, HOSTED_API_ERROR.REPOSITORY_NOT_REACHABLE],
+    expose: {
+      cli: {
+        command: ["pr", "chapters"],
+        description:
+          "Read a pull request's chapters, the story of its diff in reading order; --generate makes them",
+        flagByInput: {
+          repository: CLI_INPUT.REPO,
+          number: CLI_INPUT.NUMBER,
+        },
+      },
+    },
   }),
   mutation({
     name: "pullRequestChapters.repositoryGenerate",

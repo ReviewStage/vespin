@@ -14,6 +14,14 @@ export const mcpClientOperations = [
     method: HTTP_METHOD.GET,
     path: MCP_CLIENTS_PATH,
     output: mcpClientsAnswerSchema,
+    expose: {
+      cli: {
+        command: ["mcp", "clients"],
+        description:
+          "List the coding agents you allowed on Vespin's MCP server; mcp revoke revokes one",
+        flagByInput: {},
+      },
+    },
   }),
   mutation({
     name: "mcpClients.revoke",
@@ -26,5 +34,18 @@ export const mcpClientOperations = [
     }),
     output: mcpClientsAnswerSchema,
     inputStructure: OPERATION_STRUCTURE.DETAILED,
+    expose: {
+      cli: {
+        command: ["mcp", "revoke"],
+        description:
+          "Revoke a coding agent you allowed on Vespin's MCP server: your consent and its tokens",
+        flagByInput: {
+          "query.clientId": {
+            name: "client",
+            description: "The client, by its id as mcp clients prints it",
+          },
+        },
+      },
+    },
   }),
 ] as const;

@@ -2,6 +2,7 @@ import { Schema as EffectSchema } from "effect";
 import { AGENTS_PATH } from "../agents/paths.js";
 import { HOSTED_API_ERROR } from "../hosted-api-error.js";
 import { HTTP_METHOD } from "../json.js";
+import { CLI_INPUT } from "../operation/cli-input.js";
 import { exactBodyInput } from "../operation/exact-input.js";
 import { mutation, OPERATION_SCOPE, OPERATION_STRUCTURE, query } from "../operation/operation.js";
 import { VARIABLES_SAVE_BODY_BYTES } from "../workspace-environment/operations.js";
@@ -32,6 +33,16 @@ export const agentEnvironmentOperations = [
     input: managerParams,
     output: workspaceEnvironmentAnswerSchema,
     refuses: [HOSTED_API_ERROR.NOT_FOUND],
+    expose: {
+      cli: {
+        command: ["manager", "env"],
+        description:
+          "List a Manager's own environment variables by name, with when each was last set; never a value",
+        flagByInput: {
+          id: CLI_INPUT.MANAGER,
+        },
+      },
+    },
   }),
   mutation({
     name: "agentEnvironment.save",
@@ -44,6 +55,16 @@ export const agentEnvironmentOperations = [
     inputStructure: OPERATION_STRUCTURE.DETAILED,
     bodyCapBytes: VARIABLES_SAVE_BODY_BYTES,
     refuses: [HOSTED_API_ERROR.NOT_FOUND],
+    expose: {
+      cli: {
+        command: ["manager", "env", "set"],
+        description:
+          "Set a variable a Manager alone is handed in its sandbox, and not where it runs directly on a device; its value is read from stdin and never shown again",
+        flagByInput: {
+          "params.id": CLI_INPUT.MANAGER,
+        },
+      },
+    },
   }),
   mutation({
     name: "agentEnvironment.delete",
@@ -54,5 +75,15 @@ export const agentEnvironmentOperations = [
     input: variableParams,
     output: workspaceEnvironmentAnswerSchema,
     refuses: [HOSTED_API_ERROR.NOT_FOUND],
+    expose: {
+      cli: {
+        command: ["manager", "env", "delete"],
+        description: "Delete one of a Manager's own variables",
+        flagByInput: {
+          id: CLI_INPUT.MANAGER,
+          name: CLI_INPUT.VARIABLE,
+        },
+      },
+    },
   }),
 ] as const;

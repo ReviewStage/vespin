@@ -22,6 +22,13 @@ export const repositoryPinOperations = [
     method: HTTP_METHOD.GET,
     path: REPOSITORY_PINS_PATH,
     output: repositoryPinsAnswerSchema,
+    expose: {
+      cli: {
+        command: ["repo", "pins"],
+        description: "List the repositories you pinned in your sidebar, newest first",
+        flagByInput: {},
+      },
+    },
   }),
   mutation({
     name: "repositoryPins.set",
@@ -33,5 +40,14 @@ export const repositoryPinOperations = [
     output: repositoryPinsWrittenSchema,
     bodyCapBytes: BODY_BYTES,
     refuses: [HOSTED_API_ERROR.ALREADY_WRITTEN],
+    expose: {
+      cli: {
+        command: ["repo", "pin"],
+        description: "Pin a repository in your sidebar",
+        flagByInput: {
+          repository: { name: "repository", description: "The repository, as owner/name" },
+        },
+      },
+    },
   }),
 ] as const;
