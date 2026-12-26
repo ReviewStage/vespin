@@ -90,15 +90,11 @@ export function useTranscriptScroll<Item>({
     }
   }, [holdEnd, keepRowAt]);
 
-  const settleReveal = useCallback(
-    (foot: number) => {
-      const now = intent.current;
-
-      if (now.kind !== SCROLL_INTENT.REVEAL) return;
-      const last = keysNow.current.length - 1;
-      const top = rowTop(now.key);
+  const restsAtEnd = useCallback(
+    (key: string, foot: number) => {
+      const top = rowTop(key);
       const first = list.current?.getFirstItemOffset();
-      const newest = list.current?.getLayout(last);
+      const newest = list.current?.getLayout(keysNow.current.length - 1);
       const windowHeight = list.current?.getWindowSize().height;
 
       if (
@@ -107,13 +103,21 @@ export function useTranscriptScroll<Item>({
         newest === undefined ||
         windowHeight === undefined
       )
-        return;
-      const end = newest.y + first + newest.height + foot;
+        return false;
 
-      if (top - REVEAL_TOP >= end - windowHeight)
+      return top - REVEAL_TOP >= newest.y + first + newest.height + foot - windowHeight;
+    },
+    [list, rowTop],
+  );
+
+  const settleReveal = useCallback(
+    (foot: number) => {
+      const now = intent.current;
+
+      if (now.kind === SCROLL_INTENT.REVEAL && restsAtEnd(now.key, foot))
         intend({ kind: SCROLL_EVENT.SETTLED, fromEnd: 0 });
     },
-    [intend, list, rowTop],
+    [intend, restsAtEnd],
   );
 
   const holdRow = useCallback(
@@ -143,6 +147,7 @@ export function useTranscriptScroll<Item>({
     holdRow,
     keepPlace,
     settleReveal,
+    restsAtEnd,
     rowTop,
     toLatest,
   };

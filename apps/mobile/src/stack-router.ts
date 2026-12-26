@@ -3,6 +3,7 @@ import type { NativeStackNavigatorProps, NavigationAction, NavigationState } fro
 
 const PUSH_ACTION = "PUSH";
 const INTERNAL_PARAM_PREFIX = "__internal_";
+const THREAD_ROUTE = "agents/[id]/thread/[root]";
 
 type ParamMap = { readonly [key: string]: ParamValue };
 
@@ -114,21 +115,44 @@ function sameRouteTarget(current: ShallowRoute, target: ShallowRoute): boolean {
   return sameRouteTarget(currentChild, targetChild);
 }
 
-export function isDuplicatePush(state: NavigationState, action: NavigationAction): boolean {
-  if (action.type !== PUSH_ACTION) return false;
+type StandingPush = { readonly current: ShallowRoute; readonly target: ShallowRoute };
 
-  if (action.target !== undefined && action.target !== state.key) return false;
+function standingPushOf(
+  state: NavigationState,
+  action: NavigationAction,
+): StandingPush | undefined {
+  if (action.type !== PUSH_ACTION) return undefined;
+
+  if (action.target !== undefined && action.target !== state.key) return undefined;
 
   const top = state.routes[state.index];
 
-  if (top === undefined) return false;
+  if (top === undefined) return undefined;
 
   const current = Option.getOrUndefined(decodeShallowRoute(top));
   const target = Option.getOrUndefined(decodeShallowRoute(action.payload));
 
-  if (current === undefined || target === undefined) return false;
+  return current === undefined || target === undefined ? undefined : { current, target };
+}
 
-  return sameRouteTarget(current, target);
+export function isDuplicatePush(state: NavigationState, action: NavigationAction): boolean {
+  const push = standingPushOf(state, action);
+
+  return push !== undefined && sameRouteTarget(push.current, push.target);
+}
+
+function openThreadParams(state: NavigationState, action: NavigationAction): ParamMap | undefined {
+  const push = standingPushOf(state, action);
+
+  if (push === undefined) return undefined;
+  const { current, target } = push;
+
+  return current.name === THREAD_ROUTE &&
+    target.name === THREAD_ROUTE &&
+    current.params?.["id"] === target.params?.["id"] &&
+    current.params?.["root"] === target.params?.["root"]
+    ? target.params
+    : undefined;
 }
 
 export const deduplicatePushRouter: StackRouterOverride = (original) => ({
@@ -137,6 +161,14 @@ export const deduplicatePushRouter: StackRouterOverride = (original) => ({
 
     if (top !== undefined && isDuplicatePush(state, action)) {
       return { state, affectedRouteKey: top.key };
+    }
+
+    const params = openThreadParams(state, action);
+
+    if (top !== undefined && params !== undefined) {
+      const routes = state.routes.map((route) => (route === top ? { ...top, params } : route));
+
+      return { state: { ...state, routes }, affectedRouteKey: top.key };
     }
 
     return original.getStateForAction(state, action, options);

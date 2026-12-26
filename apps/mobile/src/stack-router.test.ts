@@ -293,6 +293,31 @@ describe("deduplicatePushRouter", () => {
     ).toBe(false);
   });
 
+  it("takes an open Manager thread to a new message, and pushes another thread", () => {
+    const router = deduplicatePushRouter(baseRouter());
+    const name = "agents/[id]/thread/[root]";
+
+    const state = stackState([
+      { key: "agents-0", name: "agents/index" },
+      { key: "thread-1", name, params: { id: "manager", root: "root-a", message: "one" } },
+    ]);
+
+    const asked = { id: "manager", root: "root-a", message: "two", opened: "item" };
+
+    expect(router.getStateForAction?.(state, pushAction(name, asked), configOptions)).toEqual({
+      state: { ...state, routes: [state.routes[0], { key: "thread-1", name, params: asked }] },
+      affectedRouteKey: "thread-1",
+    });
+
+    expect(
+      router.getStateForAction?.(
+        state,
+        pushAction(name, { ...asked, root: "root-b" }),
+        configOptions,
+      ),
+    ).toMatchObject({ state: { index: 2 } });
+  });
+
   it("lets a push into a route that holds a navigator through before its nested state is resolved", () => {
     const tabs = stackState([{ key: "agents-index-0", name: "agents/index" }], {
       key: "tabs-stack-1",

@@ -61,7 +61,6 @@ import {
   TRANSCRIPT_LOOK,
   TRY_AGAIN_WORDS,
   type TranscriptItem,
-  type TranscriptReveal,
   type TranscriptToggles,
   toggledAt,
   type UndeliveredLine,
@@ -612,10 +611,17 @@ export function ManagerThread({
   const rows = useKept(items ?? NO_ROWS, shareAppState);
 
   const chipPullRequests = useChipPullRequests(shown?.taskId ?? undefined);
-  const [reveal, setReveal] = useState<TranscriptReveal | undefined>(undefined);
+
+  const [reveal, setReveal] = useState<
+    { readonly messageId: string; readonly serial: number } | undefined
+  >(undefined);
+
+  const revealed = reveal !== undefined && reveal.messageId === message;
+
+  if (message !== undefined && reveal !== undefined && !revealed && !released) setReleased(true);
 
   const landing =
-    message === undefined || reveal !== undefined
+    message === undefined || revealed
       ? undefined
       : threadLandingOf(
           rows.some((item) => item.place.row === message),
@@ -623,7 +629,7 @@ export function ManagerThread({
         );
 
   if (message !== undefined && landing?.kind === THREAD_LANDING.REVEAL)
-    setReveal({ messageId: message, serial: 1 });
+    setReveal({ messageId: message, serial: (reveal?.serial ?? 0) + 1 });
 
   const seekAt = landing?.kind === THREAD_LANDING.SEEK ? landing.before : undefined;
 

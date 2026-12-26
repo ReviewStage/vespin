@@ -3150,6 +3150,7 @@ export function AgentTranscript({
     holdRow,
     keepPlace,
     settleReveal,
+    restsAtEnd,
     rowTop,
     toLatest,
   } = useTranscriptScroll({ list, keys, opensAtEnd: reveal === undefined, reduceMotion });
@@ -3426,11 +3427,11 @@ export function AgentTranscript({
       wholeAtEnd || reveal === openedOn
         ? undefined
         : requestAnimationFrame(() => {
-            void list.current?.scrollToIndex({
-              index,
-              viewOffset: -REVEAL_TOP,
-              animated: !reduceMotion,
-            });
+            const animated = !reduceMotion;
+
+            if (restsAtEnd(itemKey(row), footNow.current + CONTENT_EDGE))
+              void list.current?.scrollToEnd({ animated });
+            else void list.current?.scrollToIndex({ index, viewOffset: -REVEAL_TOP, animated });
           });
 
     const settling = setTimeout(focusSentTo, reduceMotion ? 0 : REVEAL_SETTLE_MS);
@@ -3439,7 +3440,7 @@ export function AgentTranscript({
       if (frame !== undefined) cancelAnimationFrame(frame);
       clearTimeout(settling);
     };
-  }, [reveal, openedOn, measured, reduceMotion, focusSentTo, rowTop, intend]);
+  }, [reveal, openedOn, measured, reduceMotion, focusSentTo, rowTop, restsAtEnd, intend]);
 
   return (
     <SafeAreaView
