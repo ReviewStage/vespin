@@ -31,8 +31,8 @@ export function useAgentUsage(
   const word = useHeldTranscript(agentId)?.rows?.word;
   const { data: readerId } = useQuery({ ...appStateQuery, select: selectInboxReader });
   const teammate = teammateStarter(agent?.startedBy, readerId);
-  const own = agent !== undefined && teammate === undefined;
-  const subscriptions = useAgentKeys(own).answer?.subscriptions;
+  const own = readerId !== undefined && agent?.startedBy?.userId === readerId;
+  const subscriptions = useAgentKeys(own, agent?.workspaceId).answer?.subscriptions;
 
   if (agent === undefined) return undefined;
   const { payer, usage, payerSubscriptionId, context } = word ?? {};
@@ -45,8 +45,13 @@ export function useAgentUsage(
 
   if (word !== undefined && parts === undefined && context === undefined) return undefined;
 
+  const known = own || teammate !== undefined;
+
   return {
-    payer: parts === undefined ? undefined : { ...parts, whose: payerWords(parts, teammate) },
+    payer:
+      parts === undefined
+        ? undefined
+        : { ...parts, whose: known ? payerWords(parts, teammate) : parts.words },
     provider,
     plan,
     context,

@@ -92,10 +92,11 @@ interface AgentKeyRemoval {
   readonly remove: (removal: Removal) => void;
 }
 
-export function useAgentKeys(followed = true): AgentKeysRead {
+export function useAgentKeys(followed = true, workspace?: string | undefined): AgentKeysRead {
   const acts = useHostActs();
   const accountId = signedInAccountId(useQuery({ ...appStateQuery, select: selectAccount }).data);
-  const workspaceId = useTasksWorkspace()?.id;
+  const chosen = useTasksWorkspace()?.id;
+  const workspaceId = workspace ?? chosen;
   useLiveFollow(followed ? accountId : undefined, () => acts[ACT_KIND.PROVIDER_KEYS_FOLLOW]());
 
   const held = useQuery({
