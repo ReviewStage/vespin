@@ -367,6 +367,7 @@ export function useAgentActions(
   const listed = useTaskListRow(useTaskListCollections().agents, agent.id);
   const named = useAppStateSlice(selectCapability(HOST_CAPABILITY.REPOSITORY_FOLDERS)) === true;
   const repository = named ? listed?.repository : undefined;
+  const cwd = named ? listed?.cwd : undefined;
   const onThisMac = thisMac?.deviceId !== undefined && agent.mac?.deviceId === thisMac.deviceId;
 
   const terminal =
@@ -375,6 +376,7 @@ export function useAgentActions(
           openMacTerminal({
             agentId: agent.id,
             ...(repository != null && { repository }),
+            ...(cwd !== undefined && { cwd }),
           })
       : undefined;
 
