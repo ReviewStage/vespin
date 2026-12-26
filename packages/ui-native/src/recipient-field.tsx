@@ -25,6 +25,7 @@ import { font } from "./font.js";
 import { BAR_GLASS } from "./glass-bar.js";
 import { type Glyph, glyphImage } from "./glyph.js";
 import { InlineHost } from "./inline-host.js";
+import { KeyboardDockHead } from "./keyboard-dock.js";
 import { useRowInset } from "./layout-margin.js";
 import { AgentTile } from "./marks.js";
 import { replayPrivate } from "./replay-private.js";
@@ -150,62 +151,69 @@ export function RecipientField(props: RecipientFieldProps) {
         : ROOM_EDGES.ROW;
 
   return (
-    <SafeAreaView
-      edges={edges}
-      style={[styles.floats, barRoom === undefined ? undefined : { paddingTop: barRoom }]}
+    <KeyboardDockHead
+      stands={acts !== undefined}
+      style={styles.floats}
       onLayout={(event) => onRoom?.(event.nativeEvent.layout.height)}
     >
-      <InlineHost matchContents={{ vertical: true }} style={styles.stands}>
-        <HStack
-          spacing={SPACE.S2}
-          modifiers={[padding({ horizontal: margin, top: SPACE_OFF_GRID.S2_5, bottom: SPACE.S2 })]}
-        >
-          {acts?.back === undefined ? null : <RoundAct act={acts.back} side={scaledHeight} />}
+      <SafeAreaView
+        edges={edges}
+        style={barRoom === undefined ? undefined : { paddingTop: barRoom }}
+      >
+        <InlineHost matchContents={{ vertical: true }} style={styles.stands}>
           <HStack
             spacing={SPACE.S2}
             modifiers={[
-              padding({ horizontal: SPACE_OFF_GRID.S3_5, vertical: SPACE.S1 }),
-              frame({
-                maxWidth: Number.POSITIVE_INFINITY,
-                minHeight: scaledHeight,
-                alignment: "leading",
-              }),
-              ...BAR_GLASS,
+              padding({ horizontal: margin, top: SPACE_OFF_GRID.S2_5, bottom: SPACE.S2 }),
             ]}
           >
-            <Text modifiers={[type, foregroundStyle(colors.TEXT_MUTED)]}>{lead}</Text>
-            {picked === undefined ? null : (
-              <Chip
-                label={picked.name}
-                mark={
-                  <AgentTile face={picked.face} harness={picked.harness} size={MARK_SIZE.LEAD} />
-                }
-                onPress={onUnpick}
-              />
-            )}
-            <TextField
-              ref={field}
-              text={text}
-              autoFocus={autoFocus}
-              onTextChange={onText}
-              onFocusChange={(holds) => {
-                if (field.current !== null) noteFieldFocus(field.current, holds);
-              }}
+            {acts?.back === undefined ? null : <RoundAct act={acts.back} side={scaledHeight} />}
+            <HStack
+              spacing={SPACE.S2}
               modifiers={[
-                replayPrivate(),
-                type,
-                layoutPriority(-1),
-                textFieldStyle("plain"),
-                autocorrectionDisabled(),
-                textInputAutocapitalization("never"),
-                accessibilityLabel(lead),
-                ...(testId === undefined ? [] : [accessibilityIdentifier(testId)]),
+                padding({ horizontal: SPACE_OFF_GRID.S3_5, vertical: SPACE.S1 }),
+                frame({
+                  maxWidth: Number.POSITIVE_INFINITY,
+                  minHeight: scaledHeight,
+                  alignment: "leading",
+                }),
+                ...BAR_GLASS,
               ]}
-            />
+            >
+              <Text modifiers={[type, foregroundStyle(colors.TEXT_MUTED)]}>{lead}</Text>
+              {picked === undefined ? null : (
+                <Chip
+                  label={picked.name}
+                  mark={
+                    <AgentTile face={picked.face} harness={picked.harness} size={MARK_SIZE.LEAD} />
+                  }
+                  onPress={onUnpick}
+                />
+              )}
+              <TextField
+                ref={field}
+                text={text}
+                autoFocus={autoFocus}
+                onTextChange={onText}
+                onFocusChange={(holds) => {
+                  if (field.current !== null) noteFieldFocus(field.current, holds);
+                }}
+                modifiers={[
+                  replayPrivate(),
+                  type,
+                  layoutPriority(-1),
+                  textFieldStyle("plain"),
+                  autocorrectionDisabled(),
+                  textInputAutocapitalization("never"),
+                  accessibilityLabel(lead),
+                  ...(testId === undefined ? [] : [accessibilityIdentifier(testId)]),
+                ]}
+              />
+            </HStack>
+            {acts?.close === undefined ? null : <RoundAct act={acts.close} side={scaledHeight} />}
           </HStack>
-          {acts?.close === undefined ? null : <RoundAct act={acts.close} side={scaledHeight} />}
-        </HStack>
-      </InlineHost>
-    </SafeAreaView>
+        </InlineHost>
+      </SafeAreaView>
+    </KeyboardDockHead>
   );
 }

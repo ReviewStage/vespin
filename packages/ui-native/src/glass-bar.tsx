@@ -80,48 +80,41 @@ function currentKeyboardHeight(): number {
   return Keyboard.isVisible() ? (Keyboard.metrics()?.height ?? 0) : 0;
 }
 
-const NO_OP = () => {};
+function useKeyboardHeight(): number {
+  const height = useRef(currentKeyboardHeight());
 
-export function useKeyboardHeight(enabled = true): number {
-  const height = useRef(enabled ? currentKeyboardHeight() : 0);
+  const subscribe = useCallback((notify: () => void) => {
+    const update = (next: number) => {
+      if (height.current === next) return;
+      height.current = next;
+      notify();
+    };
 
-  const subscribe = useCallback(
-    (notify: () => void) => {
-      if (!enabled) return NO_OP;
+    update(currentKeyboardHeight());
 
-      const update = (next: number) => {
-        if (height.current === next) return;
-        height.current = next;
-        notify();
-      };
+    const rising = Keyboard.addListener("keyboardWillShow", (event) =>
+      update(event.endCoordinates.height),
+    );
 
-      update(currentKeyboardHeight());
+    const falling = Keyboard.addListener("keyboardWillHide", () => update(0));
 
-      const rising = Keyboard.addListener("keyboardWillShow", (event) =>
-        update(event.endCoordinates.height),
-      );
+    const stood = Keyboard.addListener("keyboardDidShow", (event) =>
+      update(event.endCoordinates.height),
+    );
 
-      const falling = Keyboard.addListener("keyboardWillHide", () => update(0));
+    const gone = Keyboard.addListener("keyboardDidHide", () => update(0));
 
-      const stood = Keyboard.addListener("keyboardDidShow", (event) =>
-        update(event.endCoordinates.height),
-      );
-
-      const gone = Keyboard.addListener("keyboardDidHide", () => update(0));
-
-      return () => {
-        rising.remove();
-        falling.remove();
-        stood.remove();
-        gone.remove();
-      };
-    },
-    [enabled],
-  );
+    return () => {
+      rising.remove();
+      falling.remove();
+      stood.remove();
+      gone.remove();
+    };
+  }, []);
 
   return useSyncExternalStore(
     subscribe,
-    () => (enabled ? height.current : 0),
+    () => height.current,
     () => 0,
   );
 }
@@ -386,14 +379,14 @@ export function GlassDock({ children, bar }: DockProps) {
           <DockRoom value={room}>
             <DockRoomKnown value>{children}</DockRoomKnown>
           </DockRoom>
+          <View style={styles.docked} collapsable={false}>
+            <DockInset value={inset}>
+              <DockBarMeasure value={setBarHeight}>
+                <DockColumn bar={bar} onRoom={measure} />
+              </DockBarMeasure>
+            </DockInset>
+          </View>
         </DockKeyboard>
-        <View style={styles.docked} collapsable={false}>
-          <DockInset value={inset}>
-            <DockBarMeasure value={setBarHeight}>
-              <DockColumn bar={bar} onRoom={measure} />
-            </DockBarMeasure>
-          </DockInset>
-        </View>
       </KeyboardDockArea>
     </DockLatestProvider>
   );

@@ -59,7 +59,7 @@ import {
   BarHead,
   DECK_BAR_MARGIN,
   GlassBar,
-  useKeyboardHeight,
+  useDockKeyboard,
 } from "./glass-bar.js";
 import { GLYPH, type Glyph, glyphImage } from "./glyph.js";
 import { actContent } from "./glyph-label.js";
@@ -1087,7 +1087,7 @@ function PillEnd({
 function useOneLine(props: ComposerProps): boolean {
   const short = useShortWindow();
   const box = props.look === COMPOSER_LOOK.BOX;
-  const keyboard = useKeyboardHeight(box) > 0;
+  const keyboard = useDockKeyboard() > 0;
 
   return box && keyboard && short;
 }
