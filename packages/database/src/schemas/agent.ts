@@ -64,12 +64,18 @@ export interface StoredAutomationOrigin {
   readonly taskName?: string;
 }
 
+export interface RepositoryBranch {
+  readonly repository: string;
+  readonly branch: string;
+}
+
 export interface StoredStartedFrom {
   readonly agentId: string;
   readonly messageId?: string;
   readonly steps: number;
   readonly totalSteps: number;
   readonly branch?: string;
+  readonly copies?: readonly RepositoryBranch[];
   readonly snapshot?: string;
   readonly snapshotNamespace?: string;
   readonly snapshotProvider?: SandboxProviderKey;
