@@ -167,7 +167,6 @@ export function registerDesktopIpc(services: DesktopServices): void {
       home: os.homedir(),
       openInTerminal: (folder) =>
         execFile("/usr/bin/open", ["-a", "Terminal", folder], () => undefined),
-      exists: (folder) => fs.statSync(folder, { throwIfNoEntry: false })?.isDirectory() === true,
     }),
     ...terminalProcedures<WebContents>({
       host: operator.host,
