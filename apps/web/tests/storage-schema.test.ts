@@ -122,6 +122,7 @@ const DECLARED_TABLES = [
   "memory_recall",
   "member",
   "member_presence",
+  "message_part",
   "message_quote",
   "messages",
   "native_call_key",
