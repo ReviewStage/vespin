@@ -21,11 +21,9 @@ import { keptAfterResponse } from "../http/after-response.js";
 import {
   connectWorkspaceGitHub,
   GITHUB_APP_WITH_TOKENS,
-  GITHUB_FIXTURE_MEMBER,
   githubReaching,
   type InstallationFixture,
-  memberRepositoryJson,
-  openTokenMember,
+  openGithubUser,
 } from "../testing/github-app-fake.js";
 import { hostSandboxOver } from "../testing/host-sandbox-fake.js";
 import {
@@ -61,13 +59,9 @@ function ownInstallation(): InstallationFixture {
   };
 }
 
-const openSeedingMac = (
-  reads: string[],
-  memberReads: ReadonlySet<string>,
-  installation: InstallationFixture,
-) =>
+const openSeedingMac = (reads: string[], installation: InstallationFixture) =>
   Effect.gen(function* () {
-    const userId = yield* openTokenMember();
+    const userId = yield* openGithubUser();
     const host = yield* openHost(userId);
     const key = { userId, deviceId: host.deviceId, organizationId: host.organizationId };
     yield* connectWorkspaceGitHub(host.organizationId, installation);
@@ -85,20 +79,7 @@ const openSeedingMac = (
           : undefined,
     });
 
-    const github = githubReaching([installation], GITHUB_APP_WITH_TOKENS, undefined, (sent) => {
-      if (sent.headers.get("authorization")?.includes(GITHUB_FIXTURE_MEMBER.TOKEN) !== true) {
-        return undefined;
-      }
-
-      const read = installation.repositories.find(
-        (each) => memberReads.has(each.name) && sent.url.endsWith(`/repos/Acme/${each.name}`),
-      );
-
-      return read === undefined
-        ? Response.json({ message: "Not Found" }, { status: 404 })
-        : Response.json(memberRepositoryJson(read, false));
-    });
-
+    const github = githubReaching([installation], GITHUB_APP_WITH_TOKENS);
     const opened: string[] = [];
     const published: string[] = [];
 
@@ -131,9 +112,9 @@ const openSeedingMac = (
     return { key, sandbox, services, opened, published };
   });
 
-const macSeedBuilt = (reads: string[], memberReads: ReadonlySet<string>) =>
+const macSeedBuilt = (reads: string[]) =>
   Effect.gen(function* () {
-    const mac = yield* openSeedingMac(reads, memberReads, ownInstallation());
+    const mac = yield* openSeedingMac(reads, ownInstallation());
     const { key, services } = mac;
     const builder = yield* seedBuildOpened(key).pipe(Effect.provide(services));
     assert.ok(builder !== null);
@@ -151,7 +132,7 @@ it.layer(getTestDB())("a Mac's workspace seed build", (it) => {
     () =>
       Effect.gen(function* () {
         const installation = ownInstallation();
-        const { userId, deviceId, organizationId } = yield* openHost(yield* openTokenMember());
+        const { userId, deviceId, organizationId } = yield* openHost(yield* openGithubUser());
         const key = { userId, deviceId, organizationId };
         yield* connectWorkspaceGitHub(organizationId, installation);
         yield* Database.use((db) =>
@@ -207,10 +188,9 @@ it.layer(getTestDB())("a Mac's workspace seed build", (it) => {
 
   it.effect("takes a new image in place, copying and publishing nothing again", () =>
     Effect.gen(function* () {
-      const { key, sandbox, services, builder, opened, published } = yield* macSeedBuilt(
-        ["acme/relay\nlanded\n\0acme/monolith\nlanded\n\0done"],
-        new Set(["Relay", "Monolith"]),
-      );
+      const { key, sandbox, services, builder, opened, published } = yield* macSeedBuilt([
+        "acme/relay\nlanded\n\0acme/monolith\nlanded\n\0done",
+      ]);
 
       const built = yield* hostWorkspaceSeed(key);
       const base = published[0] ?? "";
@@ -251,7 +231,7 @@ it.layer(getTestDB())("a Mac's workspace seed build", (it) => {
 
   it.effect("publishes an empty seed once on a Mac whose workspace has no repositories", () =>
     Effect.gen(function* () {
-      const { key, services, opened, published } = yield* openSeedingMac([], new Set(), {
+      const { key, services, opened, published } = yield* openSeedingMac([], {
         ...ownInstallation(),
         repositories: [],
       });
@@ -291,21 +271,20 @@ it.layer(getTestDB())("a Mac's workspace seed build", (it) => {
   );
 
   it.effect(
-    "copies only the repositories its member reads on GitHub and publishes them as the seed's next generation",
+    "copies every repository its workspace connects for a member with no saved GitHub token, and publishes them as the seed's next generation",
     () =>
       Effect.gen(function* () {
-        const { key, sandbox, builder, round, opened, published } = yield* macSeedBuilt(
-          ["acme/relay\nlanded\n\0done"],
-          new Set(["Relay"]),
-        );
+        const { key, sandbox, builder, round, opened, published } = yield* macSeedBuilt([
+          "acme/relay\nlanded\n\0acme/monolith\nlanded\n\0done",
+        ]);
 
         const seed = yield* hostWorkspaceSeed(key);
 
         assert.deepEqual(opened, ["vespin-seed-empty-v1.qcow2"]);
-        assert.deepEqual(
-          round.copies.map((copy) => copy.folder),
-          ["acme/relay"],
-        );
+        assert.deepEqual(round.copies.map((copy) => copy.folder).toSorted(), [
+          "acme/monolith",
+          "acme/relay",
+        ]);
         assert.deepEqual(
           Option.map(seed, ({ generation, base, repositories, sizeBytes }) => ({
             generation,
@@ -316,15 +295,12 @@ it.layer(getTestDB())("a Mac's workspace seed build", (it) => {
           Option.some({
             generation: 1,
             base: published[0],
-            repositories: ["acme/relay"],
+            repositories: ["acme/monolith", "acme/relay"],
             sizeBytes: SEED_BYTES,
           }),
         );
         assert.match(published[0] ?? "", /^ws-[0-9a-f]{32}-g1\.qcow2$/u);
-        assert.deepEqual(
-          (yield* hostWorkspaceSeedFailures(key, EPOCH)).map((each) => each.repository),
-          ["acme/monolith"],
-        );
+        assert.deepEqual(yield* hostWorkspaceSeedFailures(key, EPOCH), []);
         assert.deepEqual(
           sandbox.state.commands.flatMap((command) => (command.detached ? [command.ask.cwd] : [])),
           ["/seed"],
@@ -337,10 +313,7 @@ it.layer(getTestDB())("a Mac's workspace seed build", (it) => {
     "a copy that says it is done without saying how a repository went fails that repository and still publishes what landed",
     () =>
       Effect.gen(function* () {
-        const { key, published } = yield* macSeedBuilt(
-          ["acme/relay\nlanded\n\0done"],
-          new Set(["Relay", "Monolith"]),
-        );
+        const { key, published } = yield* macSeedBuilt(["acme/relay\nlanded\n\0done"]);
 
         expect({
           repositories: Option.map(yield* hostWorkspaceSeed(key), (seed) => seed.repositories),
@@ -371,7 +344,6 @@ it.layer(getTestDB())("a Mac's workspace seed build", (it) => {
             "copying-kib 40\0acme/relay\nlanded\n\0",
             "copying-kib 40\0acme/relay\nlanded\n\0",
           ],
-          new Set(["Relay", "Monolith"]),
           ownInstallation(),
         );
 

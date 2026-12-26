@@ -65,7 +65,6 @@ const HOST_SEED = {
   BASE_PREFIX: "ws-",
   GENERATION: "-g",
   KEPT_GENERATIONS: 3,
-  READ_CONCURRENCY: 8,
   RENEW_AFTER: Duration.minutes(45),
   ROUND_LIMIT: Duration.hours(6),
 } as const;
@@ -79,8 +78,6 @@ const heldIn = (seed: Option.Option<HostWorkspaceSeed>) =>
   });
 
 const SEED_FAILURE = {
-  UNREADABLE: "the member cannot read it on GitHub",
-  UNREAD: "GitHub could not say whether the member reads it",
   DIED: "the copy stopped before it copied the repository",
   OVERRAN: "the copy ran past six hours before it copied the repository",
   STALLED: "the copy stopped making progress before it copied the repository",
@@ -172,32 +169,6 @@ const connectedOf = (organizationId: string) =>
     return yield* connectedRepositories(owner.value);
   });
 
-const readableBy = (userId: string, connected: readonly ConnectedRepository[]) =>
-  Effect.gen(function* () {
-    const app = yield* GitHubApp;
-
-    const read = yield* Effect.forEach(
-      connected,
-      (each) =>
-        app.memberRepositoryReadable(userId, each.fullName).pipe(
-          Effect.map((readable) =>
-            Option.getOrElse(readable, () => false)
-              ? { each, why: undefined }
-              : { each, why: SEED_FAILURE.UNREADABLE },
-          ),
-          Effect.orElseSucceed(() => ({ each, why: SEED_FAILURE.UNREAD })),
-        ),
-      { concurrency: HOST_SEED.READ_CONCURRENCY },
-    );
-
-    return {
-      readable: read.flatMap(({ each, why }) => (why === undefined ? [each] : [])),
-      unreadable: read.flatMap(({ each, why }) =>
-        why === undefined ? [] : [{ repository: workspaceFolderOf(each.fullName), failure: why }],
-      ),
-    };
-  });
-
 const failuresRecorded = (
   key: HostWorkspaceSeedKey,
   failures: readonly { readonly repository: string; readonly failure: string }[],
@@ -257,12 +228,7 @@ export const seedBuildOpened = Effect.fn("web/seedBuildOpened")(function* (
 
   if (!Option.exists(machine, (each) => each.seeds)) return null;
 
-  const { readable, unreadable } = yield* readableBy(
-    key.userId,
-    yield* connectedOf(key.organizationId),
-  );
-
-  yield* failuresRecorded(key, unreadable);
+  const connected = yield* connectedOf(key.organizationId);
   const api = yield* HostSandbox;
   const pinned = yield* api.pinnedImage;
 
@@ -277,9 +243,9 @@ export const seedBuildOpened = Effect.fn("web/seedBuildOpened")(function* (
   const seed = yield* hostWorkspaceSeed(key);
   const held = heldIn(seed);
 
-  const wanted = new Set(readable.map((each) => workspaceFolderOf(each.fullName)));
+  const wanted = new Set(connected.map((each) => workspaceFolderOf(each.fullName)));
   const prune = held.filter((folder) => !wanted.has(folder));
-  const missing = readable.filter((each) => !held.includes(workspaceFolderOf(each.fullName)));
+  const missing = connected.filter((each) => !held.includes(workspaceFolderOf(each.fullName)));
 
   const whole = prune.length === 0 && missing.length === 0;
 
@@ -327,7 +293,7 @@ export const seedBuildOpened = Effect.fn("web/seedBuildOpened")(function* (
     generation: Option.match(seed, { onNone: () => 1, onSome: (each) => each.generation + 1 }),
     imageDigest,
     held: standing.filter((folder) => wanted.has(folder)),
-    missing: readable.filter((each) => !standing.includes(workspaceFolderOf(each.fullName))),
+    missing: connected.filter((each) => !standing.includes(workspaceFolderOf(each.fullName))),
     pruned: pruned.length > 0 || fromSeed === undefined,
   } satisfies SeedBuilder;
 });
