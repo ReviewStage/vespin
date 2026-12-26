@@ -1,6 +1,12 @@
 import { type AlertKind, alertMarkerOf } from "@repo/brand/markdown-alert";
 import { markdownTooDeep } from "@repo/brand/markdown-nesting";
-import { type FenceRow, fenceRows, fenceTitle } from "@repo/features/code-fence";
+import {
+  addedText,
+  type FenceRow,
+  fenceRows,
+  fenceTitle,
+  suggests,
+} from "@repo/features/code-fence";
 import { dateChipText } from "@repo/features/date-mention";
 import { type Draft, draftKindOf, readDraft } from "@repo/features/draft-text";
 import {
@@ -216,6 +222,7 @@ export type MarkdownBlock =
   | {
       readonly kind: typeof MARKDOWN_BLOCK.CODE;
       readonly text: string;
+      readonly copied?: string | undefined;
       readonly title?: string | undefined;
       readonly rows?: readonly FenceRow[] | undefined;
     }
@@ -741,11 +748,14 @@ function codeBlock(node: Code, reading: MarkdownReading): MarkdownBlock {
   const kind = draftKindOf(language);
 
   if (kind === undefined) {
+    const rows = fenceRows(language, node.value);
+
     return {
       kind: MARKDOWN_BLOCK.CODE,
       text: node.value,
-      title: language === "" ? undefined : fenceTitle(language),
-      rows: fenceRows(language, node.value),
+      copied: suggests(language) ? addedText(rows ?? []) : undefined,
+      title: fenceTitle(language),
+      rows,
     };
   }
 

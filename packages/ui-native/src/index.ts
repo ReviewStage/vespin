@@ -22,7 +22,6 @@ export {
   ASK_GLYPH,
   type AskAct,
   AskActs,
-  type AskStep,
   HeadedAsk,
   OpenAskCard,
   StepList,

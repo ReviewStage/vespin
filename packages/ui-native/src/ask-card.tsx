@@ -32,14 +32,13 @@ import {
 import { stepsDoneWords } from "@repo/features/inbox-ask-words";
 import { ALL_STEPS, type AllSteps } from "@repo/features/inbox-draft";
 import { RECOMMENDED } from "@repo/features/inbox-list-model";
-import { STEP_PART, type StepPart } from "@repo/features/inbox-step-parts";
 import {
   answerOfBoolean,
   BOOLEAN_ANSWER,
   INBOX_ASK,
   type InboxAsk,
 } from "@repo/features/inbox-wire";
-import { linkLabels } from "@repo/features/mention-link";
+import { plainWords } from "@repo/features/plain-words";
 import { FIELD_WORDS, SELECTION_WORDS } from "@repo/features/words";
 import { Predicate } from "effect";
 import {
@@ -51,7 +50,7 @@ import {
   useRef,
   useState,
 } from "react";
-import { Pressable, StyleSheet, View } from "react-native";
+import { Pressable } from "react-native";
 import { ASK_ACTS_LAYOUT, askActsLayout } from "./ask-acts-fit-model.js";
 import { AskNote } from "./ask-note.js";
 import { RecommendedTag } from "./ask-recommended-tag.js";
@@ -62,7 +61,7 @@ import { GLYPH, type Glyph, glyphImage } from "./glyph.js";
 import { BUZZ, buzz } from "./haptics.js";
 import { heldValue, useHeldValue } from "./held-value.js";
 import { HostedRoomInset, HostedViews } from "./hosted-views.js";
-import { FenceCard, MARKDOWN_LOOK, Markdown } from "./markdown.js";
+import { MARKDOWN_LOOK, Markdown } from "./markdown.js";
 import { PickedCheck } from "./picked-check.js";
 import { replayPrivate } from "./replay-private.js";
 import { useSteppedBack } from "./stepped-back.js";
@@ -76,8 +75,6 @@ const ROW_SIDE = { BARE: 0, CARDED: CARD_SIZE.PADDING } as const;
 const ROW_VERTICAL = ROW_INSET.VERTICAL;
 
 const OPEN_ASK_CARD_ID = "open-ask-card";
-
-const styles = StyleSheet.create({ stepParts: { gap: SPACE.S3 } });
 
 const OPENS_THREAD_HINT = "Opens the thread";
 
@@ -168,11 +165,6 @@ export type AskAct = {
   readonly pressed?: boolean | undefined;
   readonly recommended?: boolean | undefined;
   readonly onPress?: (() => void) | undefined;
-};
-
-export type AskStep = {
-  readonly words: string;
-  readonly rest: readonly StepPart[];
 };
 
 export function AskRows({
@@ -469,14 +461,14 @@ function StepRow({
   repository,
   onOpenLink,
 }: {
-  readonly step: AskStep;
+  readonly step: string;
   readonly ticked: boolean;
   readonly onPress: (() => void) | undefined;
   readonly repository: string | null | undefined;
   readonly onOpenLink: (address: string) => void;
 }) {
   const rowPadding = useAskRowPadding();
-  const heard = linkLabels(step.words);
+  const heard = plainWords(step);
   const stepped = useSteppedBack();
   const heardAs = accessibilityLabel(ticked ? `${heard}, ${TICKED}` : heard);
   const tick = useRowMarkWidth(ROW_MARK.TICK, MARK_SIZE.LEAD);
@@ -501,22 +493,14 @@ function StepRow({
       )}
       <HostedRoomInset inset={rowPadding.horizontal * 2 + GLYPH_GAP.ROW + tick.width}>
         <HostedViews matchContents={{ vertical: true }}>
-          <View style={styles.stepParts}>
-            {[{ kind: STEP_PART.WORDS, words: step.words }, ...step.rest].map((part, at) =>
-              part.kind === STEP_PART.WORDS ? (
-                <Pressable key={at} accessible={false} onPress={onPress}>
-                  <Markdown
-                    words={part.words}
-                    look={stepped ? MARKDOWN_LOOK.STEPPED_BACK : MARKDOWN_LOOK.MESSAGE}
-                    repository={repository}
-                    onOpenLink={onOpenLink}
-                  />
-                </Pressable>
-              ) : (
-                <FenceCard key={at} language={part.lang} code={part.code} onOpenLink={onOpenLink} />
-              ),
-            )}
-          </View>
+          <Pressable accessible={false} onPress={onPress}>
+            <Markdown
+              words={step}
+              look={stepped ? MARKDOWN_LOOK.STEPPED_BACK : MARKDOWN_LOOK.MESSAGE}
+              repository={repository}
+              onOpenLink={onOpenLink}
+            />
+          </Pressable>
         </HostedViews>
       </HostedRoomInset>
     </HStack>
@@ -533,7 +517,7 @@ export function StepList({
   repository,
   onOpenLink,
 }: {
-  readonly steps: readonly AskStep[];
+  readonly steps: readonly string[];
   readonly ticked: readonly number[];
   readonly all: AllSteps;
   readonly onToggle?: ((index: number) => void) | undefined;

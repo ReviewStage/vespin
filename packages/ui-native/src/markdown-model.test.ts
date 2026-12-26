@@ -57,6 +57,15 @@ describe("markdownPlain", () => {
 });
 
 describe("markdownBlocks", () => {
+  it("titles every fence, and copies a suggestion's added lines alone", () => {
+    expect(markdownBlocks("```\nls\n```", READING)).toMatchObject([
+      { kind: MARKDOWN_BLOCK.CODE, text: "ls", title: "text", copied: undefined },
+    ]);
+    expect(markdownBlocks("```suggested-change\n-old\n+new\n```", READING)).toMatchObject([
+      { kind: MARKDOWN_BLOCK.CODE, title: "Suggested change", copied: "new" },
+    ]);
+  });
+
   it("keeps a quote's lines apart where a paragraph's run on, only where quote lines are asked", () => {
     const words = "Changes\nbelow:\n\n> Merged it:\n> • pinned";
 

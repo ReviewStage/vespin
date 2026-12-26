@@ -88,13 +88,7 @@ function DraftLink({ url, children }: { url: string; children: ReactNode }): Rea
   );
 }
 
-export function DraftFence({
-  language,
-  code,
-}: {
-  language: string | undefined;
-  code: string;
-}): ReactNode {
+function DraftFence({ language, code }: { language: string | undefined; code: string }): ReactNode {
   const draft = draftKindOf(language ?? "");
 
   if (draft === undefined) return null;

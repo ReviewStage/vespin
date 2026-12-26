@@ -25,6 +25,25 @@ function WithDetail(): React.JSX.Element {
   );
 }
 
+function WithWordsBeside(): React.JSX.Element {
+  const [checked, setChecked] = useState(false);
+
+  return (
+    <Checkbox
+      label="On your Mac, store the notarization profile"
+      checked={checked}
+      onChange={setChecked}
+      beside={
+        <>
+          On your Mac, store the notarization profile:
+          <CodeCard title="Shell" code="xcrun notarytool history" copy={copyToClipboard} />
+          It lists the uploads it can read.
+        </>
+      }
+    />
+  );
+}
+
 function Held({ start, children }: { start: boolean; children: string }): React.JSX.Element {
   const [checked, setChecked] = useState(start);
 
@@ -80,9 +99,14 @@ function Checkboxes(): React.JSX.Element {
           ))}
         </Stack>
       </CatalogSection>
-      <CatalogSection id="checkbox-detail" title="A detail under its words, a to-do step's command">
+      <CatalogSection id="checkbox-detail" title="A detail under its words">
         <div className="catalog-narrow">
           <WithDetail />
+        </div>
+      </CatalogSection>
+      <CatalogSection id="checkbox-beside" title="Words beside it, holding a card of their own">
+        <div className="catalog-narrow">
+          <WithWordsBeside />
         </div>
       </CatalogSection>
       <CatalogSection id="checkbox-narrow" title="Narrow column, long words">

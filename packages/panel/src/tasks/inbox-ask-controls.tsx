@@ -1,11 +1,9 @@
-import { draftKindOf } from "@repo/features/draft-text";
 import {
   INBOX_MISSING,
   type InboxMissing,
   STEP_WORDS,
   stepsDoneWords,
   stepsTallyWords,
-  unnamedStep,
   unpickedAskWords,
 } from "@repo/features/inbox-ask-words";
 import {
@@ -32,7 +30,6 @@ import {
   RECOMMENDED,
 } from "@repo/features/inbox-list-model";
 import { threadAnsweredAsk, threadAnsweredInWords } from "@repo/features/inbox-settled-asks";
-import { STEP_PART, stepParts } from "@repo/features/inbox-step-parts";
 import {
   answeredAsk,
   answerOfBoolean,
@@ -57,6 +54,8 @@ import {
   recommendedLabels,
   threadAnswered,
 } from "@repo/features/inbox-wire";
+import { namedPlainLinks } from "@repo/features/place-chip-model";
+import { plainWords } from "@repo/features/plain-words";
 import { SELECTION_WORDS } from "@repo/features/words";
 import {
   BUTTON_SIZE,
@@ -68,7 +67,6 @@ import {
   ChoiceList,
   type ChoiceOption,
   COMPOSER_LOOK,
-  CodeCard,
   ComposerFrame,
   DISCLOSURE_SUMMARY,
   Disclosure,
@@ -97,9 +95,8 @@ import { isComposingKey } from "@repo/ui/composing-key";
 import { CheckIcon, Undo2Icon } from "@repo/ui/icons";
 import { REPLAY_PRIVATE, ReplayPrivate } from "@repo/ui/session-replay-marks";
 import { isWireBoolean } from "@repo/wire";
-import { createContext, Fragment, useCallback, useEffect, useRef } from "react";
+import { createContext, useCallback, useEffect, useRef } from "react";
 import { ActorRef } from "../actor-ref.js";
-import { copyThroughShell } from "../copy-feedback.js";
 import { MarkdownMessage } from "../markdown-message.js";
 import { usePerson } from "../member-directory.js";
 import { type FormTextDoors, type FormTextProps, InboxFormText } from "./inbox-form-text.js";
@@ -108,7 +105,7 @@ import { ANSWER_STATUS_TONE } from "./inbox-stamp.js";
 import { REPLY_SCOPE } from "./reply-to-selection.js";
 import { SentWords } from "./skill-chip.js";
 import { useMentionLink } from "./task-mentions.js";
-import { DraftFence } from "./transcript-markdown.js";
+import { usePlainLinkNames } from "./use-link-standing.js";
 import { useOpenLink } from "./use-open-link.js";
 
 const INBOX_ASK_PRESSES = "inbox-ask-presses flex flex-wrap gap-control-gap";
@@ -617,64 +614,36 @@ function AskPress({
   );
 }
 
-const STEP_CODE_TITLE = "code";
-
 function StepBox({
   step,
-  at,
   checked,
   disabled,
   readOnly,
   onChange,
 }: {
   step: string;
-  at: number;
   checked: boolean;
   disabled?: boolean | undefined;
   readOnly?: boolean | undefined;
-  onChange?: (() => void) | undefined;
+  onChange: () => void;
 }): React.JSX.Element {
   const openLink = useOpenLink();
   const link = useMentionLink();
-  const { lead, rest } = stepParts(step);
-
-  const said = (words: string) => (
-    <ReplayPrivate>
-      <MarkdownMessage words={words} inline link={link} openLink={openLink} />
-    </ReplayPrivate>
-  );
-
-  const detail =
-    rest.length === 0 ? undefined : (
-      <Stack gap={GAP.CONTROL}>
-        {rest.map((part, place) => (
-          <Fragment key={place}>
-            {part.kind === STEP_PART.WORDS ? (
-              <Text as={TEXT_ELEMENT.DIV}>{said(part.words)}</Text>
-            ) : draftKindOf(part.lang ?? "") === undefined ? (
-              <CodeCard
-                title={part.lang ?? STEP_CODE_TITLE}
-                code={part.code}
-                copy={copyThroughShell}
-              />
-            ) : (
-              <DraftFence language={part.lang} code={part.code} />
-            )}
-          </Fragment>
-        ))}
-      </Stack>
-    );
+  const names = usePlainLinkNames();
 
   return (
     <Checkbox
+      label={namedPlainLinks(plainWords(step), names)}
+      beside={
+        <ReplayPrivate>
+          <MarkdownMessage words={step} link={link} openLink={openLink} />
+        </ReplayPrivate>
+      }
       checked={checked}
       disabled={disabled}
       readOnly={readOnly}
-      onChange={() => onChange?.()}
-      detail={detail}
-    >
-      {lead === undefined ? unnamedStep(at) : said(lead)}
-    </Checkbox>
+      onChange={onChange}
+    />
   );
 }
 
@@ -751,7 +720,6 @@ function StepItems({
         <li key={at} data-inbox-step="">
           <StepBox
             step={step}
-            at={at}
             checked={ticked.has(at)}
             disabled={disabled}
             readOnly={readOnly}
