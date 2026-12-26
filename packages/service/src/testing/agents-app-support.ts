@@ -47,6 +47,8 @@ import { NATIVE_SESSION_PREFIX } from "../agents/coder-host/native-runtime.js";
 import type { SummaryModelOf } from "../agents/coder-host/replay-summary.js";
 import { type ApprovalLine, RUNNER_ANSWER } from "../agents/coder-host/runtime-sessions.js";
 import { CODER_TOOL_SET } from "../agents/coder-host/tool-set.js";
+import { hostsProcedures } from "../agents/hosts-procedures.js";
+import { machineCommandsProcedures } from "../agents/machine-commands-procedures.js";
 import { messagesProcedures } from "../agents/messages-procedures.js";
 import { type SandboxDeleteReach, sessionSandboxesLayer } from "../agents/session-sandboxes.js";
 import {
@@ -485,7 +487,9 @@ export const standing = (
         ),
       }),
       automations: automationsProcedures(seams),
+      hosts: hostsProcedures(seams),
       inbox: inboxProcedures(seams),
+      machineCommands: machineCommandsProcedures(seams),
       messages: messagesProcedures(seams),
       tasks: tasksProcedures(seams),
     });
@@ -539,6 +543,8 @@ export const standing = (
           pathname === WORKSPACE_AGENTS ||
           pathname === HOSTED_SERVICE_PATH.MANAGERS ||
           pathname === HOSTED_SERVICE_PATH.AUTOMATIONS ||
+          pathname === HOSTED_SERVICE_PATH.MACHINE_CHANGE ||
+          pathname === HOSTED_SERVICE_PATH.MACHINE_COMMAND_DEVICE_SETTINGS ||
           pathname === AGENT_ATTACHMENT_UPLOADS ||
           TRANSCRIPT_PART_PATH.test(pathname) ||
           MESSAGE_PREVIEW_PATH.test(pathname) ||

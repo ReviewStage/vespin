@@ -45,6 +45,11 @@ import { Effect, Option, Result, Schema } from "effect";
 import { isAgentDefaultKey } from "../accounts/agent-default-setting.js";
 import { planUsageRead } from "../accounts/plan-usage-setting.js";
 import {
+  type CommandsMachine,
+  commandsMachinesOf,
+  machinesNamed,
+} from "../accounts/machine-commands-setting.js";
+import {
   roleRefusal,
   type SettingReach,
   settingAccepts,
@@ -98,6 +103,13 @@ const SETTINGS_INPUT = Schema.Struct({
         "name. An integration or a credential takes none.",
     ),
   ),
+  machine: Schema.optionalKey(
+    describeWire(
+      Schema.String.check(Schema.isNonEmpty(), Schema.isMaxLength(INBOX_BOUNDS.MAX_LABEL_CHARS)),
+      `For set on ${SETTINGS_SEARCH_ROW.MACHINE_COMMANDS}: the member's machine to change, by its ` +
+        "id or name; leave it out where they have one.",
+    ),
+  ),
   reason: Schema.optionalKey(
     describeWire(
       Schema.String.check(Schema.isNonEmpty(), Schema.isMaxLength(CONNECT_REASON_MAX_CHARS)),
@@ -127,7 +139,8 @@ export const SETTINGS_TOOL = {
     "can't-here with where it lives. The member can change a setting themselves at any time, so " +
     "get it again right before you ask them to change it: " +
     `get on ${SETTINGS_SEARCH_ROW.MACHINE_COMMANDS} answers each of their machines with its ` +
-    "commandMode now (never, ask, or always). A card's answer reaches you as a message. Offer a " +
+    "commandMode now (never, ask, or always). A card's answer reaches you as a message. Never write " +
+    "steps to follow in Settings for a change set can make. Offer a " +
     "setting only when they ask for it, or right after a call failed for lack of it. Offer a " +
     "Connect card only when the missing integration blocks what they asked for, or they ask " +
     "to connect it, and at most one a turn unless they asked for several; name access that " +
@@ -150,6 +163,11 @@ const SETTINGS_REFUSAL = {
   NO_KEY: "Not run: get and set name a setting's key, as list answers it.",
   UNKNOWN: "Not run: no setting has that key; list names them.",
   NOT_TAKEN: "Not set: the setting does not take that value; get lists what it takes.",
+  NO_MACHINE: "Not set: the member has no machine that takes commands.",
+  WHICH_MACHINE: (machines: readonly CommandsMachine[]) =>
+    `Not set: name one of the member's machines in \`machine\`: ${machines
+      .map(({ shownName, id }) => `${shownName}, id "${id}"`)
+      .join("; ")}.`,
   UNNAMED_REASON:
     "Not posted: a reason names the integration, as Slack shows the reason without the card's title.",
   NO_MANAGER: "Not run: only a Manager changes settings.",
@@ -286,6 +304,14 @@ function cardOf(
   };
 }
 
+const TITLE_ELLIPSIS = "…";
+
+export function setupTitle(words: string): string {
+  return words.length <= INBOX_BOUNDS.MAX_TITLE_CHARS
+    ? words
+    : `${words.slice(0, INBOX_BOUNDS.MAX_TITLE_CHARS - TITLE_ELLIPSIS.length)}${TITLE_ELLIPSIS}`;
+}
+
 export function setupCardPosted(
   call: AgentCall,
   ask: InboxSetupAsk,
@@ -375,13 +401,60 @@ function changeTier(
   return setting.tier;
 }
 
+const machineCommandsSet = /* @__PURE__ */ Effect.fnUntraced(function* (
+  call: AgentCall,
+  reach: SettingReach,
+  setting: TieredSetting,
+  value: SettingValue | undefined,
+  sandbox: InboxSandboxDoor,
+  named: string | undefined,
+) {
+  if (value === undefined || !(yield* settingAccepts(reach, setting, value))) {
+    return agentToolRejected(SETTINGS_REFUSAL.NOT_TAKEN);
+  }
+
+  const machines = yield* commandsMachinesOf(reach.db);
+
+  if (machines.length === 0) return agentToolRejected(SETTINGS_REFUSAL.NO_MACHINE);
+  const [machine, ...others] = named === undefined ? machines : machinesNamed(machines, named);
+
+  if (machine === undefined || others.length > 0) {
+    return agentToolRejected(SETTINGS_REFUSAL.WHICH_MACHINE(machines));
+  }
+
+  const title = setupTitle(`${setting.label} on ${machine.shownName}`);
+  const change = { from: machine.commandMode, to: value };
+
+  if (change.from === change.to) {
+    return {
+      status: ACTION_RESULT_STATUS.ACCEPTED,
+      already: `${title} is ${words(setting, value)}.`,
+    };
+  }
+
+  return yield* setupCardPosted(
+    call,
+    {
+      type: INBOX_ASK.SETUP,
+      card: SETUP_CARD.CONFIRM,
+      key: setting.key,
+      title,
+      subject: machine.id,
+      change,
+      destination: destinationOf(setting, reach.workspaceId),
+    },
+    `Change ${title} to ${words(setting, change.to)}? It is ${words(setting, change.from)} now.`,
+    sandbox,
+  );
+});
+
 const runSet = /* @__PURE__ */ Effect.fnUntraced(function* (
   call: AgentCall,
   reach: SettingReach,
   setting: TieredSetting,
   value: SettingValue | undefined,
   sandbox: InboxSandboxDoor,
-  reason: string | undefined,
+  { machine, reason }: { readonly machine?: string; readonly reason?: string },
 ) {
   const cant = cantReason(setting);
 
@@ -424,6 +497,10 @@ const runSet = /* @__PURE__ */ Effect.fnUntraced(function* (
     }
 
     return yield* cardPosted(call, reach.workspaceId, setting, sandbox, undefined, reason);
+  }
+
+  if (setting.key === SETTINGS_SEARCH_ROW.MACHINE_COMMANDS) {
+    return yield* machineCommandsSet(call, reach, setting, value, sandbox, machine);
   }
 
   if (
@@ -550,7 +627,7 @@ export function runSettings(call: AgentCall, input: UnparsedWireValue, sandbox: 
 
     return action === SETTINGS_ACTION.GET
       ? yield* runGet(reach, setting)
-      : yield* runSet(call, reach, setting, value, sandbox, reason);
+      : yield* runSet(call, reach, setting, value, sandbox, read.success);
   });
 
   return Effect.catch(answered, (refusal) =>

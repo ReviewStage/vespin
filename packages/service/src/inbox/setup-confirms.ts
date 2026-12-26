@@ -7,6 +7,7 @@ import {
   type InboxAsk,
 } from "@repo/features/inbox-wire";
 import { Effect, Option } from "effect";
+import { MACHINE_COMMANDS_CONFIRMS } from "../accounts/machine-commands-setting.js";
 import { confirmedSettingWrite } from "../accounts/setting-writes.js";
 import { WORKSPACE_SETUP_CONFIRMS } from "../accounts/workspace-setup-confirms.js";
 import { HOSTED_REFUSAL, hostedStoreOrUnavailable } from "../http/http-effect.js";
@@ -18,6 +19,7 @@ const CONFIRMS: ReadonlyMap<string, SetupConfirm> = new Map([
   ...SKILL_CONFIRMS,
   ...WORKSPACE_SETUP_CONFIRMS,
   ...PROPOSAL_CONFIRMS,
+  ...MACHINE_COMMANDS_CONFIRMS,
 ]);
 
 export const confirmedSetupWrite = /* @__PURE__ */ Effect.fnUntraced(function* (

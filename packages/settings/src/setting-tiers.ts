@@ -132,6 +132,7 @@ function anchoredSetting([key, row]: readonly [string, AnchoredSetting]): Tiered
     },
     ...(row.role === undefined ? undefined : { role: row.role }),
     ...(row.handOff === undefined ? undefined : { handOff: row.handOff }),
+    ...(row.options === undefined ? undefined : { options: row.options }),
   };
 }
 

@@ -3,9 +3,11 @@ import { bySyncSwitch } from "@repo/features/sync-families";
 import { NEW_WORKSPACE_WORDS } from "@repo/features/workspace-settings-words";
 import { WORKSPACE_ROLE } from "@repo/features/workspace-wire";
 import { EXPERIMENT, type Experiment } from "./experiments.js";
+import { MACHINE_COMMAND_MODE_OPTIONS } from "./machine-commands.js";
 import {
   SETTING_TIER,
   SETTINGS_PAGE,
+  type SettingOption,
   type SettingsPage,
   type SettingTier,
 } from "./schema-types.js";
@@ -86,6 +88,7 @@ export interface AnchoredSetting {
   readonly role?: ManagingRole;
   readonly anchor?: SettingsSearchRow;
   readonly handOff?: string;
+  readonly options?: readonly SettingOption[];
 }
 
 export const ANCHORED_SETTING = {
@@ -144,9 +147,9 @@ export const ANCHORED_SETTING = {
   [SETTINGS_SEARCH_ROW.MACHINE_COMMANDS]: {
     label: "Machine commands",
     page: SETTINGS_PAGE.HOSTS,
-    tier: SETTING_TIER.CLICK_ELSEWHERE,
+    tier: SETTING_TIER.ASK,
     anchor: SETTINGS_SEARCH_ROW.HOSTS,
-    handOff: "Choose how agents run commands on your machines",
+    options: MACHINE_COMMAND_MODE_OPTIONS,
   },
   [SETTINGS_SEARCH_ROW.MACHINE_APPS]: {
     label: "Computer use apps",
