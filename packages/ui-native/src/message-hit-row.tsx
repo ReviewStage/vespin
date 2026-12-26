@@ -1,4 +1,4 @@
-import { Circle, HStack, Spacer, VStack, ZStack } from "@expo/ui/swift-ui";
+import { Circle, HStack, VStack, ZStack } from "@expo/ui/swift-ui";
 import {
   accessibilityHidden,
   foregroundStyle,
@@ -140,6 +140,7 @@ export function MessageHitRow(props: MessageHitRowProps) {
         font({ textStyle: TYPE_ROLE.WRITER, weight: "bold" }),
         foregroundStyle(colors.TEXT),
         lineLimit(large ? LINES.TITLE.ACCESSIBILITY : LINES.TITLE.STANDARD),
+        frame({ maxWidth: Number.POSITIVE_INFINITY, alignment: "leading" }),
       ]}
     >
       <Text>{who}</Text>
@@ -174,7 +175,6 @@ export function MessageHitRow(props: MessageHitRowProps) {
           ) : (
             <HStack alignment="firstTextBaseline" spacing={GLYPH_GAP.MESSAGE}>
               {title}
-              <Spacer />
               {time}
             </HStack>
           )}
