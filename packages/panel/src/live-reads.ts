@@ -15,8 +15,7 @@ import {
 import { AUTOMATION_FOLLOW, type AutomationFollow } from "@repo/features/automation-view";
 import type { FailureFacts } from "@repo/features/failure-facts";
 import type { InboxSearchPlace } from "@repo/features/inbox-service-search";
-import type { IntegrationProviderParams } from "@repo/features/integration-view";
-import { integrationConnectionOf } from "@repo/features/integration-wire";
+import { integrationServerOf } from "@repo/features/integration-view";
 import { LIVE_READ } from "@repo/features/live-wire";
 import { PAGE_OWNER, type PagePlace } from "@repo/features/page-wire";
 import type { RepositoryPullRequestParams } from "@repo/features/pull-request-view";
@@ -179,16 +178,6 @@ function pullRequestPart(part: PullRequestPart) {
     ACT_KIND.PULL_REQUESTS_PART_RETRY,
     (ids) => ({ part, ...repositoryPullRequestOf(ids) }),
   );
-}
-
-export type IntegrationServer = Pick<IntegrationProviderParams, "provider" | "connection">;
-
-export function integrationServerOf(name: string): IntegrationServer | undefined {
-  const provider = integrationConnectionOf(name)?.provider;
-
-  if (provider === undefined) return undefined;
-
-  return name === provider ? { provider } : { provider, connection: name };
 }
 
 function repositoryScope(workspace: string): { readonly workspaceId?: string } {
