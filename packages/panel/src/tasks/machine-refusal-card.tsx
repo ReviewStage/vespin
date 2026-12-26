@@ -337,7 +337,7 @@ function MacConnectCard({
           refused ? (
             <Button
               size={BUTTON_SIZE.COMPACT}
-              variant={BUTTON_VARIANT.OUTLINE}
+              variant={BUTTON_VARIANT.INK}
               {...(pressing(mac)
                 ? { busy: true, busyLabel: MACHINE_REFUSAL_WORDS.USING }
                 : undefined)}
@@ -368,11 +368,11 @@ function MacConnectCard({
       actions={
         <>
           {onMac ? (
-            <MacDownloadLink size={BUTTON_SIZE.COMPACT} />
+            <MacDownloadLink size={BUTTON_SIZE.COMPACT} variant={BUTTON_VARIANT.INK} />
           ) : (
             <Button
               size={BUTTON_SIZE.COMPACT}
-              variant={BUTTON_VARIANT.OUTLINE}
+              variant={BUTTON_VARIANT.INK}
               icon={<GLYPH.LINK />}
               onClick={() => copyLink(DESKTOP_DOWNLOAD_URL, LINK_COPY.COPIED)}
             >

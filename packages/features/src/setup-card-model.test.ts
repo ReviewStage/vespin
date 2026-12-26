@@ -13,6 +13,7 @@ import {
   SETUP_ACT,
   SETUP_NAMED,
   type SetupAct,
+  setupActPrimary,
   setupAnsweredWords,
   setupAskCard,
   setupManagerFace,
@@ -151,6 +152,21 @@ describe("setupAskCard", () => {
       dismissable: drawn.dismissable,
       gear: drawn.gear,
     }).toEqual({ account: undefined, act: undefined, gear: true, ...shows });
+  });
+});
+
+describe("setupActPrimary", () => {
+  it("fills the act a waiting card asks for, and no act that removes, undoes, or was dismissed", () => {
+    const primary = (card: InboxSetupReadAsk["card"], key: string, reply?: InboxReplyKind) =>
+      setupActPrimary(setupAskCard(ask(card, key, "Card", reply !== undefined), reply));
+
+    expect(primary(SETUP_CARD.CONNECT, "gmail")).toBe(true);
+    expect(primary(SETUP_CARD.CONFIRM, "environment-sandbox")).toBe(true);
+    expect(primary(SETUP_CARD.HAND_OFF, "api-key-openai")).toBe(true);
+    expect(primary(SETUP_CARD.CONFIRM, WORKSPACE_SETUP_KEY.MEMBER_REMOVE)).toBe(false);
+    expect(primary(SETUP_CARD.CONFIRM, WORKSPACE_SETUP_KEY.MCP_CLIENT_REVOKE)).toBe(false);
+    expect(primary(SETUP_CARD.CONNECT, "gmail", INBOX_REPLY.DECLINED)).toBe(false);
+    expect(setupActPrimary({ act: SETUP_ACT.UNDO, quiet: false })).toBe(false);
   });
 });
 
