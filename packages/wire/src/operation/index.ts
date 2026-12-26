@@ -30,6 +30,13 @@ export {
 } from "./operation.js";
 
 export {
+  type AgentToolDefinition,
+  agentToolDispatcher,
+  toAgentTools,
+  UnknownAgentTool,
+} from "./to-agent-tools.js";
+
+export {
   type HostedErrorMap,
   type OperationContract,
   type OperationInput,

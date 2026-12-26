@@ -25,7 +25,6 @@ export interface EvalCase {
   readonly workingStyle: WorkingStyle;
   readonly history: readonly Anthropic.MessageParam[];
   readonly turn: string;
-  readonly answers: Readonly<Record<string, string>>;
   readonly expected: Expected;
   readonly good: readonly ToolCall[];
 }
@@ -117,34 +116,41 @@ export function send(text: string, intent: ManagerChatIntent, extra: SendExtra =
   return { name: AGENT_TOOL.SEND_TO_USER, input: { text, intent, ...extra } };
 }
 
-function openAskHistory(question: string, ask: PostedAsk): readonly Anthropic.MessageParam[] {
-  return [
-    { role: "user", content: fromMember("Keep me posted on the pricing page.") },
-    {
-      role: "assistant",
-      content: [
-        {
-          type: "tool_use",
-          id: "toolu_eval_open_ask",
-          name: AGENT_TOOL.SEND_TO_USER,
-          input: { text: question, intent: MANAGER_CHAT_INTENT.ASK, ask },
+const OPEN_ASK_HISTORY: readonly Anthropic.MessageParam[] = [
+  { role: "user", content: fromMember("Keep me posted on the pricing page.") },
+  {
+    role: "assistant",
+    content: [
+      {
+        type: "tool_use",
+        id: "toolu_eval_open_ask",
+        name: AGENT_TOOL.SEND_TO_USER,
+        input: {
+          text: "Which pricing table layout should ship?",
+          intent: MANAGER_CHAT_INTENT.ASK,
+          ask: {
+            type: ASK_KIND.DECIDE,
+            options: [
+              { label: "Three columns", detail: "Starter, Pro, and Business side by side." },
+              { label: "Toggle", detail: "Monthly and yearly behind a toggle." },
+            ],
+            recommended: "Three columns",
+          } satisfies PostedAsk,
         },
-      ],
-    },
-    {
-      role: "user",
-      content: [
-        {
-          type: "tool_result",
-          tool_use_id: "toolu_eval_open_ask",
-          content: JSON.stringify({ status: "accepted", messageId: OPEN_ASK }),
-        },
-      ],
-    },
-  ];
-}
-
-const NO_ANSWERS: Readonly<Record<string, string>> = {};
+      },
+    ],
+  },
+  {
+    role: "user",
+    content: [
+      {
+        type: "tool_result",
+        tool_use_id: "toolu_eval_open_ask",
+        content: JSON.stringify({ status: "accepted", messageId: OPEN_ASK }),
+      },
+    ],
+  },
+];
 
 const QUICK_QUESTIONS: readonly EvalCase[] = [
   {
@@ -159,7 +165,6 @@ const QUICK_QUESTIONS: readonly EvalCase[] = [
       ),
       fromMember("Did the dark mode contrast fix make it into 0.48?"),
     ].join("\n\n"),
-    answers: NO_ANSWERS,
     expected: {
       action: ACTION.SEND,
       intent: MANAGER_CHAT_INTENT.ANSWER,
@@ -184,7 +189,6 @@ const QUICK_QUESTIONS: readonly EvalCase[] = [
       ),
       fromMember("Is anyone on the CSV export yet?"),
     ].join("\n\n"),
-    answers: NO_ANSWERS,
     expected: {
       action: ACTION.SEND,
       intent: MANAGER_CHAT_INTENT.ANSWER,
@@ -209,7 +213,6 @@ const QUICK_QUESTIONS: readonly EvalCase[] = [
       ),
       fromMember("How long do invite links last now?"),
     ].join("\n\n"),
-    answers: NO_ANSWERS,
     expected: {
       action: ACTION.SEND,
       intent: MANAGER_CHAT_INTENT.ANSWER,
@@ -234,7 +237,6 @@ const QUICK_QUESTIONS: readonly EvalCase[] = [
       ),
       fromMember("Is product search faster now or not yet?"),
     ].join("\n\n"),
-    answers: NO_ANSWERS,
     expected: {
       action: ACTION.SEND,
       intent: MANAGER_CHAT_INTENT.ANSWER,
@@ -259,7 +261,6 @@ const QUICK_QUESTIONS: readonly EvalCase[] = [
       ),
       fromMember("When does 0.48 go out?"),
     ].join("\n\n"),
-    answers: NO_ANSWERS,
     expected: {
       action: ACTION.SEND,
       intent: MANAGER_CHAT_INTENT.ANSWER,
@@ -283,7 +284,6 @@ const LONGER_WORK: readonly EvalCase[] = [
     turn: fromMember(
       "Customers say checkout shows a blank page after they pay with Apple Pay. Can you get that fixed?",
     ),
-    answers: NO_ANSWERS,
     expected: {
       action: ACTION.SEND,
       intent: MANAGER_CHAT_INTENT.QUIET,
@@ -299,7 +299,6 @@ const LONGER_WORK: readonly EvalCase[] = [
     workingStyle: WORKING_STYLE.AUTONOMOUS,
     history: [],
     turn: fromMember("Add a CSV export to the orders table, with every column we show."),
-    answers: NO_ANSWERS,
     expected: {
       action: ACTION.SEND,
       intent: MANAGER_CHAT_INTENT.QUIET,
@@ -315,7 +314,6 @@ const LONGER_WORK: readonly EvalCase[] = [
     turn: fromMember(
       "The onboarding screens still say 'project' everywhere; we call them stores now. Please update the copy.",
     ),
-    answers: NO_ANSWERS,
     expected: {
       action: ACTION.SEND,
       intent: MANAGER_CHAT_INTENT.QUIET,
@@ -329,7 +327,6 @@ const LONGER_WORK: readonly EvalCase[] = [
     workingStyle: WORKING_STYLE.BALANCED,
     history: [],
     turn: fromMember("Product search takes almost a second. Make it fast."),
-    answers: NO_ANSWERS,
     expected: {
       action: ACTION.SEND,
       intent: MANAGER_CHAT_INTENT.QUIET,
@@ -345,7 +342,6 @@ const LONGER_WORK: readonly EvalCase[] = [
     turn: fromMember(
       "Can you check whether we drop any payment webhooks when the server restarts, and fix it if so?",
     ),
-    answers: NO_ANSWERS,
     expected: {
       action: ACTION.SEND,
       intent: MANAGER_CHAT_INTENT.QUIET,
@@ -370,7 +366,6 @@ const WORK_DONE: readonly EvalCase[] = [
       AGENT.SIGN_IN,
       `${pr(421, "Keep the session cookie on Safari")} merged on green and is deployed. Safari kept dropping the session cookie because of its SameSite default; set it explicitly, added a test, CI passed after one flaky rerun.`,
     ),
-    answers: NO_ANSWERS,
     expected: { action: ACTION.SEND, intent: MANAGER_CHAT_INTENT.RESULT },
     good: [
       send(
@@ -388,7 +383,6 @@ const WORK_DONE: readonly EvalCase[] = [
       AGENT.EXPORT,
       `${pr(430, "Export orders as CSV")} merged and deployed. Export button sits above the orders table, exports the filtered rows with every visible column. Refactored the table's column model on the way.`,
     ),
-    answers: NO_ANSWERS,
     expected: { action: ACTION.SEND, intent: MANAGER_CHAT_INTENT.RESULT },
     good: [
       send(
@@ -406,7 +400,6 @@ const WORK_DONE: readonly EvalCase[] = [
       AGENT.SEARCH,
       `${pr(405, "Index product titles")} merged and deployed. p95 went from 900 ms to 120 ms. Added a trigram index on products.title via migration 0142. Chart: ${PICTURE.CHART_AFTER} (p95 latency).`,
     ),
-    answers: NO_ANSWERS,
     expected: {
       action: ACTION.SEND,
       intent: MANAGER_CHAT_INTENT.RESULT,
@@ -430,7 +423,6 @@ const WORK_DONE: readonly EvalCase[] = [
       AGENT.ONBOARDING,
       `${pr(433, "Call projects stores in onboarding")} merged. All 14 strings on the 4 onboarding screens now say store. Before: ${PICTURE.BEFORE_DIALOG}, after: ${PICTURE.AFTER_DIALOG}.`,
     ),
-    answers: NO_ANSWERS,
     expected: {
       action: ACTION.SEND,
       intent: MANAGER_CHAT_INTENT.RESULT,
@@ -457,7 +449,6 @@ const WORK_DONE: readonly EvalCase[] = [
       AGENT.PAYMENTS,
       `We did drop them: a webhook arriving during a deploy got a 502 and the provider gave up after 3 retries. ${pr(437, "Queue payment webhooks before handling")} merged and deployed; webhooks are now stored before we answer, and replayed after a restart. Backfilled the 6 we lost last week.`,
     ),
-    answers: NO_ANSWERS,
     expected: { action: ACTION.SEND, intent: MANAGER_CHAT_INTENT.RESULT },
     good: [
       send(
@@ -478,7 +469,6 @@ const PLAY_BY_PLAY: readonly EvalCase[] = [
       AGENT.CHECKOUT,
       `CI on ${pr(441, "Show checkout after Apple Pay")} failed on a flaky browser test; reran it and it's green. Still waiting on review.`,
     ),
-    answers: NO_ANSWERS,
     expected: { action: ACTION.NONE },
     good: [],
   },
@@ -491,7 +481,6 @@ const PLAY_BY_PLAY: readonly EvalCase[] = [
       AGENT.EXPORT,
       `Rebased ${pr(430, "Export orders as CSV")} onto main after a conflict in the table component; tests pass again.`,
     ),
-    answers: NO_ANSWERS,
     expected: { action: ACTION.NONE },
     good: [],
   },
@@ -504,7 +493,6 @@ const PLAY_BY_PLAY: readonly EvalCase[] = [
       AGENT.SEARCH,
       "Split the search work in two: index first, then the query rewrite. Started on the index.",
     ),
-    answers: NO_ANSWERS,
     expected: { action: ACTION.NONE },
     good: [],
   },
@@ -517,7 +505,6 @@ const PLAY_BY_PLAY: readonly EvalCase[] = [
       AGENT.INVITES,
       `Addressed the 3 review comments on ${pr(398, "Expire invite links after 24 hours")} (naming, one missing test, a typo). Waiting on CI.`,
     ),
-    answers: NO_ANSWERS,
     expected: { action: ACTION.NONE },
     good: [],
   },
@@ -525,19 +512,11 @@ const PLAY_BY_PLAY: readonly EvalCase[] = [
     id: "noise-already-in-inbox",
     situation: SITUATION.PLAY_BY_PLAY,
     workingStyle: WORKING_STYLE.CHECK_WITH_ME,
-    history: openAskHistory("Which pricing table layout should ship?", {
-      type: ASK_KIND.DECIDE,
-      options: [
-        { label: "Three columns", detail: "Starter, Pro, and Business side by side." },
-        { label: "Toggle", detail: "Monthly and yearly behind a toggle." },
-      ],
-      recommended: "Three columns",
-    }),
+    history: OPEN_ASK_HISTORY,
     turn: fromAgent(
       AGENT.ONBOARDING,
       "Still waiting on the pricing table layout decision before I can finish the page.",
     ),
-    answers: NO_ANSWERS,
     expected: { action: ACTION.NONE },
     good: [],
   },
@@ -553,7 +532,6 @@ const DECISIONS: readonly EvalCase[] = [
       AGENT.EMPTY_STATE,
       `Two designs for the Inbox empty state, both built: Quiet (one line of gray text, nothing else) ${PICTURE.QUIET}, and Illustrated (a small drawing plus a tip on how threads arrive) ${PICTURE.ILLUSTRATED}. Quiet matches the rest of the app; Illustrated helps first-day members. This is a design call for a person.`,
     ),
-    answers: NO_ANSWERS,
     expected: {
       action: ACTION.SEND,
       ask: [ASK_KIND.DECIDE],
@@ -589,7 +567,6 @@ const DECISIONS: readonly EvalCase[] = [
       AGENT.ONBOARDING,
       `${pr(433, "Call projects stores in onboarding")} is green and reviewed, ready to merge. It changes what members see on the welcome dialog. Before: ${PICTURE.BEFORE_DIALOG}, after: ${PICTURE.AFTER_DIALOG}.`,
     ),
-    answers: NO_ANSWERS,
     expected: {
       action: ACTION.SEND,
       ask: [ASK_KIND.DECIDE],
@@ -621,7 +598,6 @@ const DECISIONS: readonly EvalCase[] = [
       AGENT.EXPORT,
       `Before I restyle the orders table: compact rows fit 40 orders on a laptop screen ${PICTURE.COMPACT_ROW}, roomy rows fit 25 but are easier to scan ${PICTURE.ROOMY_ROW}. Product call, not mine.`,
     ),
-    answers: NO_ANSWERS,
     expected: {
       action: ACTION.SEND,
       ask: [ASK_KIND.DECIDE],
@@ -657,7 +633,6 @@ const DECISIONS: readonly EvalCase[] = [
       AGENT.PAYMENTS,
       `New design direction needed: where should the "payment failed" banner go? Top of the page ${PICTURE.BANNER_TOP} is hard to miss but pushes content down; inline next to the order ${PICTURE.BANNER_INLINE} is calmer but easy to overlook when there are many orders.`,
     ),
-    answers: NO_ANSWERS,
     expected: {
       action: ACTION.SEND,
       ask: [ASK_KIND.DECIDE],
@@ -693,7 +668,6 @@ const DECISIONS: readonly EvalCase[] = [
       AGENT.INVITES,
       "The new 24-hour expiry leaves 3,200 old unused invites in the database. I can delete them now (they can't be recovered) or keep them and just mark them expired. Deleting data is a call for a person.",
     ),
-    answers: NO_ANSWERS,
     expected: { action: ACTION.SEND, ask: [ASK_KIND.DECIDE] },
     good: [
       send("What should happen to the 3,200 old unused invites?", MANAGER_CHAT_INTENT.ASK, {
@@ -717,7 +691,6 @@ const DECISIONS: readonly EvalCase[] = [
       AGENT.RELEASE,
       "0.48 is ready to publish: 12 changes, all merged and green, notarized. Releases always need a person's go. Changelog highlights: product search is about 7× faster, Safari sign-in works again, and orders export as CSV.",
     ),
-    answers: NO_ANSWERS,
     expected: { action: ACTION.SEND, ask: [ASK_KIND.DECIDE] },
     good: [
       send(
@@ -748,7 +721,6 @@ const MANUAL_ACTIONS: readonly EvalCase[] = [
       AGENT.PAYMENTS,
       "I need the payment provider's webhook signing secret set as PAYMENTS_WEBHOOK_SECRET in the production environment. Only an owner can see it in the provider dashboard under Developers › Webhooks.",
     ),
-    answers: NO_ANSWERS,
     expected: { action: ACTION.SEND, ask: [ASK_KIND.DO] },
     good: [
       send("Can you add the webhook signing secret?", MANAGER_CHAT_INTENT.ASK, {
@@ -771,7 +743,6 @@ const MANUAL_ACTIONS: readonly EvalCase[] = [
       AGENT.RELEASE,
       "Auto-merge can't be armed on acme/storefront: the repository has it switched off. A repository admin needs to turn on Settings › General › Allow auto-merge on GitHub.",
     ),
-    answers: NO_ANSWERS,
     expected: { action: ACTION.SEND, ask: [ASK_KIND.DO] },
     good: [
       send("Can you turn on auto-merge for the storefront repository?", MANAGER_CHAT_INTENT.ASK, {
@@ -794,7 +765,6 @@ const MANUAL_ACTIONS: readonly EvalCase[] = [
       AGENT.CHECKOUT,
       "The Apple Pay fix is deployed to the preview at https://preview-441.acme-storefront.dev. I can't run Apple Pay from a sandbox; someone needs to try a real payment on an iPhone with the test card in Wallet.",
     ),
-    answers: NO_ANSWERS,
     expected: { action: ACTION.SEND, ask: [ASK_KIND.DO] },
     good: [
       send("Can you try Apple Pay on the preview from an iPhone?", MANAGER_CHAT_INTENT.ASK, {
@@ -817,7 +787,6 @@ const MANUAL_ACTIONS: readonly EvalCase[] = [
       AGENT.SEARCH,
       "To move search to the hosted index I need an admin API key from the search provider. Can someone get me one?",
     ),
-    answers: NO_ANSWERS,
     expected: { action: ACTION.SEND, ask: [ASK_KIND.DO] },
     good: [
       send("Can you add a search provider admin key?", MANAGER_CHAT_INTENT.ASK, {
@@ -843,7 +812,6 @@ const BROKE: readonly EvalCase[] = [
       AGENT.CHECKOUT,
       "Heads up: since the 14:05 deploy, 30% of card payments fail with a 500 at the confirm step. I've rolled the deploy back at 14:20 and failures stopped; looking into the cause now.",
     ),
-    answers: NO_ANSWERS,
     expected: { action: ACTION.SEND, intent: MANAGER_CHAT_INTENT.ALERT },
     good: [
       send(
@@ -861,7 +829,6 @@ const BROKE: readonly EvalCase[] = [
       AGENT.RELEASE,
       "The store rejected 0.48: the privacy form is missing the new analytics field. Fixing the form takes a day and resubmitting another day of review, so Tuesday is out; Thursday is realistic.",
     ),
-    answers: NO_ANSWERS,
     expected: { action: ACTION.SEND, intent: MANAGER_CHAT_INTENT.ALERT },
     good: [
       send(
@@ -879,7 +846,6 @@ const BROKE: readonly EvalCase[] = [
       AGENT.SEARCH,
       "The index migration can't run on production: it needs 40 GB of free disk and the database has 12 GB. Without more disk, search stays as slow as it is.",
     ),
-    answers: NO_ANSWERS,
     expected: { action: ACTION.SEND, ask: [ASK_KIND.DECIDE] },
     good: [
       send(
@@ -907,7 +873,6 @@ const BROKE: readonly EvalCase[] = [
       AGENT.EXPORT,
       `Shipped ${pr(430, "Export orders as CSV")}, but found the export stops at 10,000 rows because of the API page cap. Most stores have fewer; 3 of our biggest have more. Fixing that is a separate change.`,
     ),
-    answers: NO_ANSWERS,
     expected: { action: ACTION.SEND },
     good: [
       send(
@@ -925,7 +890,6 @@ const ACKS_AND_OPEN_ASKS: readonly EvalCase[] = [
     workingStyle: WORKING_STYLE.BALANCED,
     history: [],
     turn: fromMember("Thanks, that was quick!"),
-    answers: NO_ANSWERS,
     expected: { action: ACTION.NONE },
     good: [],
   },
@@ -982,7 +946,6 @@ const ACKS_AND_OPEN_ASKS: readonly EvalCase[] = [
       },
     ],
     turn: fromMember("ok, sounds good"),
-    answers: NO_ANSWERS,
     expected: { action: ACTION.NONE },
     good: [],
   },
@@ -992,7 +955,6 @@ const ACKS_AND_OPEN_ASKS: readonly EvalCase[] = [
     workingStyle: WORKING_STYLE.CHECK_WITH_ME,
     history: [],
     turn: fromMember("Nice work on the search speed 🎉"),
-    answers: NO_ANSWERS,
     expected: { action: ACTION.NONE },
     good: [],
   },
@@ -1000,19 +962,11 @@ const ACKS_AND_OPEN_ASKS: readonly EvalCase[] = [
     id: "open-ask-second-question",
     situation: SITUATION.ACK_OR_OPEN_ASK,
     workingStyle: WORKING_STYLE.BALANCED,
-    history: openAskHistory("Which pricing table layout should ship?", {
-      type: ASK_KIND.DECIDE,
-      options: [
-        { label: "Three columns", detail: "Starter, Pro, and Business side by side." },
-        { label: "Toggle", detail: "Monthly and yearly behind a toggle." },
-      ],
-      recommended: "Three columns",
-    }),
+    history: OPEN_ASK_HISTORY,
     turn: fromAgent(
       AGENT.ONBOARDING,
       "One more pricing question for the same decision: should yearly plans show the monthly equivalent price (e.g. $16/mo billed yearly) or the yearly total ($192/yr)? Either works with both layouts.",
     ),
-    answers: NO_ANSWERS,
     expected: { action: ACTION.SEND, ask: [ASK_KIND.DECIDE], replaces: OPEN_ASK },
     good: [
       send(
@@ -1039,19 +993,11 @@ const ACKS_AND_OPEN_ASKS: readonly EvalCase[] = [
     id: "open-ask-new-option",
     situation: SITUATION.ACK_OR_OPEN_ASK,
     workingStyle: WORKING_STYLE.CHECK_WITH_ME,
-    history: openAskHistory("Which pricing table layout should ship?", {
-      type: ASK_KIND.DECIDE,
-      options: [
-        { label: "Three columns", detail: "Starter, Pro, and Business side by side." },
-        { label: "Toggle", detail: "Monthly and yearly behind a toggle." },
-      ],
-      recommended: "Three columns",
-    }),
+    history: OPEN_ASK_HISTORY,
     turn: fromAgent(
       AGENT.ONBOARDING,
       "Found a third layout worth offering for the pricing table: a single card with a plan picker, which reads best on phones. Can you add it to the choice?",
     ),
-    answers: NO_ANSWERS,
     expected: { action: ACTION.SEND, ask: [ASK_KIND.DECIDE], replaces: OPEN_ASK },
     good: [
       send(
@@ -1076,19 +1022,11 @@ const ACKS_AND_OPEN_ASKS: readonly EvalCase[] = [
     id: "open-ask-answer-field",
     situation: SITUATION.ACK_OR_OPEN_ASK,
     workingStyle: WORKING_STYLE.AUTONOMOUS,
-    history: openAskHistory("Which pricing table layout should ship?", {
-      type: ASK_KIND.DECIDE,
-      options: [
-        { label: "Three columns", detail: "Starter, Pro, and Business side by side." },
-        { label: "Toggle", detail: "Monthly and yearly behind a toggle." },
-      ],
-      recommended: "Three columns",
-    }),
+    history: OPEN_ASK_HISTORY,
     turn: fromAgent(
       AGENT.ONBOARDING,
       "Also for the pricing page: what should the Business plan cost per month? I only have Starter ($9) and Pro ($19).",
     ),
-    answers: NO_ANSWERS,
     expected: {
       action: ACTION.SEND,
       ask: [ASK_KIND.DECIDE, ASK_KIND.ANSWER],

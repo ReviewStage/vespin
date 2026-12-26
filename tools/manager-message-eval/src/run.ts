@@ -99,10 +99,6 @@ function historyTrace(message: Anthropic.MessageParam): readonly TraceTurn[] {
   });
 }
 
-function answerOf(evalCase: EvalCase, name: string): string {
-  return evalCase.answers[name] ?? DEFAULT_ANSWER;
-}
-
 export async function runCase(
   client: Anthropic,
   evalCase: EvalCase,
@@ -160,10 +156,9 @@ export async function runCase(
     if (used.length === 0 || used.some((block) => ENDS_THE_CASE.has(block.name))) break;
 
     const results = used.map((block) => {
-      const content = answerOf(evalCase, block.name);
-      trace.push({ role: TRACE_ROLE.TOOL_RESULT, name: block.name, content });
+      trace.push({ role: TRACE_ROLE.TOOL_RESULT, name: block.name, content: DEFAULT_ANSWER });
 
-      return { type: "tool_result" as const, tool_use_id: block.id, content };
+      return { type: "tool_result" as const, tool_use_id: block.id, content: DEFAULT_ANSWER };
     });
 
     messages.push({ role: "user", content: results });

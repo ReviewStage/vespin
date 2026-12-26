@@ -44,6 +44,13 @@ export const workspaceSlackBotOperations = [
     input: workspaceSlackBotQuerySchema,
     output: workspaceSlackBotChannelsAnswerSchema,
     refuses: [HOSTED_API_ERROR.NOT_FOUND],
+    expose: {
+      agentTool: {
+        name: "list_slack_channels",
+        description:
+          "List the Slack team's channels as the Slack bot sees them: each with its `id`, `name`, whether it is `private`, whether the bot has `joined` it, and its `topic`, and your own current Slack thread where you have one. You may post and read as the bot only where it has joined; ask a person to add it elsewhere. A Manager's own Slack app joins a public channel when the Manager first posts there. An automation save_automation makes on a public channel's messages joins that channel itself. Private channels are listed only for a Manager with its own Slack app, and only those the app is in; a person adds the bot to one with /invite. Answers `accepted` with them, or `rejected` and why.",
+      },
+    },
   }),
   mutation({
     name: "workspaceSlackBot.install",

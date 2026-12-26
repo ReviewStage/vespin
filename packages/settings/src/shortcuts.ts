@@ -218,28 +218,18 @@ const MODIFIER_GLYPHS = ["⌃", "⌥", "⇧", "⌘"] as const;
 
 const MODIFIER_GLYPH = {
   Control: "⌃",
-  Ctrl: "⌃",
   Alt: "⌥",
-  Option: "⌥",
   Shift: "⇧",
   Command: "⌘",
-  Cmd: "⌘",
-  CommandOrControl: "⌘",
-  CmdOrCtrl: "⌘",
 } as const satisfies Record<string, (typeof MODIFIER_GLYPHS)[number]>;
 
 const MODIFIER_WORDS = ["Ctrl", "Alt", "Shift"] as const;
 
 const MODIFIER_WORD = {
   Control: "Ctrl",
-  Ctrl: "Ctrl",
   Alt: "Alt",
-  Option: "Alt",
   Shift: "Shift",
   Command: "Ctrl",
-  Cmd: "Ctrl",
-  CommandOrControl: "Ctrl",
-  CmdOrCtrl: "Ctrl",
 } as const satisfies Record<keyof typeof MODIFIER_GLYPH, (typeof MODIFIER_WORDS)[number]>;
 
 const MODIFIER_SPELLING = {

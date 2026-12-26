@@ -208,7 +208,7 @@ function storedSignIn(options: CliSignInOptions, tokens: AccountTokens) {
       yield* Effect.ignore(options.client.revoke(replaced.refreshToken));
     }
 
-    return { ...tokens, ...identity } satisfies CliAccount;
+    return identity;
   });
 }
 
@@ -220,20 +220,20 @@ export function cliSignIn(
   return Effect.gen(function* () {
     const services = yield* Effect.context<HttpClient.HttpClient>();
 
-    const consent = options.openConsent<CliAccount>({
+    const consent = options.openConsent<CliIdentity>({
       callbackPath: CALLBACK_PATH,
       pages: CLI_SIGN_IN_PAGES,
       reasons: { refused: "Sign-in was not completed.", timedOut: "Sign-in timed out." },
       authorizationUrl: ({ state, redirectUri, codeChallenge }) =>
         client.authorizeUrl({ state, redirectUri, codeChallenge }),
       exchange: (input) =>
-        withIssuedAccountTokens<CliAccount, CliAccountFailed>({
+        withIssuedAccountTokens<CliIdentity, CliAccountFailed>({
           issue: client.exchangeCode(input),
           use: (tokens) => Effect.provideContext(storedSignIn(options, tokens), services),
           revoke: (refreshToken) => client.revoke(refreshToken),
         }).pipe(
           Effect.catch(
-            (failed): Effect.Effect<LoopbackConsentOutcome<CliAccount>> =>
+            (failed): Effect.Effect<LoopbackConsentOutcome<CliIdentity>> =>
               Effect.succeed({ reason: accountFailed(failed).message }),
           ),
         ),
@@ -246,11 +246,7 @@ export function cliSignIn(
       return yield* new CliAccountFailed({ exit: CLI_EXIT.AUTH, message: outcome.reason });
     }
 
-    return {
-      ...(outcome.id === undefined ? undefined : { id: outcome.id }),
-      email: outcome.email,
-      ...(outcome.name === undefined ? undefined : { name: outcome.name }),
-    } satisfies CliIdentity;
+    return outcome;
   });
 }
 
