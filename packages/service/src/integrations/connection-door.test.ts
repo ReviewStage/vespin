@@ -14,15 +14,11 @@ import { memberDb } from "@repo/database/core/scoped-db";
 import { answerApproval } from "@repo/database/models/agent-approvals";
 import { createAgent, recordAgentRunnerToken } from "@repo/database/models/agent-store";
 import { addCustomMcpServer } from "@repo/database/models/custom-mcp-server-store";
+import { closeToEveryone } from "@repo/database/models/manager-everyone-store";
 import { allowManagerServers } from "@repo/database/models/manager-member-store";
 import { parseKeyRing } from "@repo/database/models/provider-key-seal";
-import { agentTable } from "@repo/database/schemas/agent";
 import { user } from "@repo/database/schemas/auth";
-import {
-  CONVERSATION_RUNTIME,
-  MANAGER_MEMBER_ROLE,
-  VISIBILITY,
-} from "@repo/database/storage-vocabulary";
+import { CONVERSATION_RUNTIME, MANAGER_MEMBER_ROLE } from "@repo/database/storage-vocabulary";
 import {
   getTestDB,
   joinManager,
@@ -39,7 +35,6 @@ import { CUSTOM_MCP_AUTH, CUSTOM_MCP_STATUS } from "@repo/features/custom-mcp-wi
 import { INTEGRATION_PROVIDER, type IntegrationProvider } from "@repo/features/integration-wire";
 import { memorySandbox } from "@repo/sandbox/testing";
 import { fakeHttpClientLayer } from "@repo/wire/testing";
-import { eq } from "drizzle-orm";
 import {
   DateTime,
   Duration,
@@ -165,12 +160,7 @@ const managerAskedByDean = Effect.gen(function* () {
 
 const madePrivate = (managerId: string, owner: string) =>
   Effect.gen(function* () {
-    yield* Database.use((db) =>
-      db
-        .update(agentTable)
-        .set({ visibility: VISIBILITY.PRIVATE })
-        .where(eq(agentTable.id, managerId)),
-    );
+    yield* closeToEveryone(managerId);
     yield* joinManager(managerId, owner, MANAGER_MEMBER_ROLE.OWNER);
   });
 

@@ -96,6 +96,7 @@ const PAYROLL_MEMBERS = {
     { userId: ADA.userId, owner: true },
     { userId: LIN.userId, owner: false },
   ],
+  taskCount: 2,
 };
 
 function answerOf(path: string, workspaceId: string | null): Response {
@@ -119,7 +120,11 @@ function answerOf(path: string, workspaceId: string | null): Response {
         },
       });
     case `${BILLING_PATH}/members`:
-      return Response.json({ agentId: MANAGER.id, members: [{ userId: ADA.userId, owner: true }] });
+      return Response.json({
+        agentId: MANAGER.id,
+        members: [{ userId: ADA.userId, owner: true }],
+        taskCount: 0,
+      });
     case REWIND_PATH:
       return Response.json({ agent: PAYROLL });
     case `${PAYROLL_PATH}/pull-request`:
@@ -460,6 +465,16 @@ it.effect.each([
     const refused = yield* Effect.flip(runVespin(["manager", ...args]));
 
     expect(refused).toMatchObject({ exit: CLI_EXIT.USAGE });
+  }),
+);
+
+it.effect("deleting a private Manager says how many tasks open to everyone", () =>
+  Effect.gen(function* () {
+    const refused = yield* Effect.flip(runVespin(["agent", "delete", PAYROLL.id]));
+
+    expect(refused).toMatchObject({
+      message: expect.stringContaining("Its 2 tasks will be visible to everyone in the workspace."),
+    });
   }),
 );
 

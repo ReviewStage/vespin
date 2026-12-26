@@ -140,6 +140,7 @@ it.layer(services)("a private Manager's members", (it) => {
           { userId: starter, owner: true },
           { userId: teammate, owner: false },
         ]),
+        taskCount: 0,
       });
       expect(
         yield* Effect.flip(
@@ -151,6 +152,7 @@ it.layer(services)("a private Manager's members", (it) => {
       ).toEqual({
         agentId: manager.id,
         members: [{ userId: starter, owner: true }],
+        taskCount: 0,
       });
     }),
   );
@@ -368,6 +370,7 @@ it.layer(services)("a private Manager's members", (it) => {
           {
             agentId: left.id,
             members: [],
+            taskCount: 0,
           },
         );
         expect(yield* closed(left.id, onLeft.id)).toEqual({ archived: true, enabled: false });

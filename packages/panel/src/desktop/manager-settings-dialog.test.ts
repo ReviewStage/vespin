@@ -474,6 +474,7 @@ test("an owner leaving a private Manager is told who takes it over before anythi
             { userId: READER.userId, owner: true },
             { userId: HEIR.userId, owner: false },
           ],
+          taskCount: 0,
         },
       });
     }
@@ -483,7 +484,7 @@ test("an owner leaving a private Manager is told who takes it over before anythi
 
       return Promise.resolve({
         status: FAKE_ANSWER.DONE,
-        value: { agentId: MANAGER.id, members: [] },
+        value: { agentId: MANAGER.id, members: [], taskCount: 0 },
       });
     }
 
@@ -513,7 +514,11 @@ test("a Manager's Sharing says so when whether its agents may use the reader's m
       request.kind === ACT_KIND.AGENTS_MEMBERS
         ? Promise.resolve({
             status: FAKE_ANSWER.DONE,
-            value: { agentId: MANAGER.id, members: [{ userId: READER.userId, owner: true }] },
+            value: {
+              agentId: MANAGER.id,
+              members: [{ userId: READER.userId, owner: true }],
+              taskCount: 0,
+            },
           })
         : shared(request),
     [TEAM],
@@ -542,7 +547,11 @@ test("removing Everyone makes a Manager private at once, and says why where it i
     if (request.kind === ACT_KIND.AGENTS_MEMBERS) {
       return Promise.resolve({
         status: FAKE_ANSWER.DONE,
-        value: { agentId: MANAGER.id, members: [{ userId: HEIR.userId, owner: true }] },
+        value: {
+          agentId: MANAGER.id,
+          members: [{ userId: HEIR.userId, owner: true }],
+          taskCount: 0,
+        },
       });
     }
 
@@ -592,6 +601,7 @@ function connectionsAnswer(
               { userId: ownerId, owner: true },
               { userId: ownerId === READER.userId ? HEIR.userId : READER.userId, owner: false },
             ],
+            taskCount: 0,
           },
         });
       case ACT_KIND.AGENTS_ALLOW_SERVERS:

@@ -114,7 +114,6 @@ import {
   MESSAGE_SENDER,
   messageSenderSchema,
   NATIVE_RUNTIMES,
-  VISIBILITY,
 } from "../storage-vocabulary.js";
 import { agentAutomationNameSql, agentAutomationRunSql } from "./agent-name.js";
 import { deletingAttachments } from "./attachment-blob-tombstones.js";
@@ -128,6 +127,7 @@ import {
   switchPendingSql,
 } from "./handed-switch.js";
 import { settleAgentInboxItems } from "./inbox-settle.js";
+import { closeToEveryone, openToEveryone } from "./manager-everyone-store.js";
 import { pickManagerFace } from "./manager-faces.js";
 import {
   type LatestTurn,
@@ -630,7 +630,6 @@ const insertAgent = findRow({
     sandboxProvider: Schema.NullOr(Schema.Literals(SANDBOX_PROVIDER_KEYS)),
     permissionMode: agentPermissionModeSchema,
     managerRole: Schema.NullOr(Schema.Literals(Object.values(MANAGER_ROLE))),
-    visibility: Schema.Literals(Object.values(VISIBILITY)),
     managerTemplate: Schema.NullOr(Schema.Literals(MANAGER_TEMPLATES)),
     instructions: Schema.NullOr(Schema.String),
     now: Schema.Date,
@@ -671,7 +670,6 @@ const insertAgent = findRow({
           sandboxProvider: write.sandboxProvider,
           permissionMode: write.permissionMode,
           managerRole: write.managerRole,
-          visibility: write.visibility,
           managerTemplate: write.managerTemplate,
           servesUserId: write.managerRole === MANAGER_ROLE.CHIEF_OF_STAFF ? write.userId : null,
           instructions: write.instructions,
@@ -2672,7 +2670,6 @@ export function createAgent(
           sandboxProvider: started.sandboxProvider ?? null,
           permissionMode: started.permissionMode ?? AGENT_PERMISSION_MODE.FULL_ACCESS,
           managerRole: started.managerRole ?? null,
-          visibility: isPrivate ? VISIBILITY.PRIVATE : VISIBILITY.PUBLIC,
           managerTemplate:
             (started.kind === AGENT_KIND.MANAGER ? started.managerTemplate : undefined) ?? null,
           instructions:
@@ -2682,6 +2679,9 @@ export function createAgent(
 
         if (isPrivate) {
           yield* insertManagerMembers({ agentId: row.id, ownerId: userId, memberIds, now });
+          yield* closeToEveryone(row.id);
+        } else if (row.kind === AGENT_KIND.MANAGER) {
+          yield* openToEveryone(row.id);
         }
 
         if (row.kind === AGENT_KIND.MANAGER) {

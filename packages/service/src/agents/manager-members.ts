@@ -10,6 +10,7 @@ import {
 import {
   addManagerMember,
   allowManagerServers,
+  countManagerTasks,
   handOverManager,
   leaveWorkspaceManagers,
   listManagerMembers,
@@ -59,14 +60,18 @@ const STOPPER = storeWriter({ tools: CODER_TOOL_SET });
 
 const LAST_MEMBER_LEFT = "Its last member left.";
 
-function answerOf(agentId: string, members: readonly ManagerMember[]): ManagerMembersAnswer {
-  return {
+function answerOf(
+  agentId: string,
+  members: readonly ManagerMember[],
+): Effect.Effect<ManagerMembersAnswer, HostedRefusal, DatabaseServices> {
+  return Effect.map(hostedStoreOrUnavailable(countManagerTasks(agentId)), (taskCount) => ({
     agentId,
     members: members.map(({ userId, role }) => ({
       userId,
       owner: role === MANAGER_MEMBER_ROLE.OWNER,
     })),
-  };
+    taskCount,
+  }));
 }
 
 export const visibleManager = Effect.fn("web/visibleManager")(function* (
@@ -112,7 +117,7 @@ export const listManagerMembersAsked = Effect.fn("web/listManagerMembers")(funct
 ) {
   yield* visibleManager(db.userId, managerId);
 
-  return answerOf(managerId, yield* hostedStoreOrUnavailable(listManagerPeople(managerId)));
+  return yield* answerOf(managerId, yield* hostedStoreOrUnavailable(listManagerPeople(managerId)));
 });
 
 export const addManagerMemberAsked = Effect.fn("web/addManagerMember")(function* (
@@ -125,7 +130,7 @@ export const addManagerMemberAsked = Effect.fn("web/addManagerMember")(function*
 
   if (Option.isNone(members)) return yield* Effect.fail(HOSTED_REFUSAL.NOT_FOUND);
 
-  return answerOf(managerId, members.value);
+  return yield* answerOf(managerId, members.value);
 });
 
 const sessionEnded = Effect.fn("web/managerSessionEnded")(function* (manager: Agent) {
@@ -269,7 +274,7 @@ export const removeManagerMemberAsked = Effect.fn("web/removeManagerMember")(fun
   if (Option.isNone(departure)) return yield* Effect.fail(HOSTED_REFUSAL.NOT_FOUND);
   yield* heirTold(removedId, departure.value);
 
-  return answerOf(
+  return yield* answerOf(
     managerId,
     isPrivate && removedId === db.userId
       ? []
@@ -286,7 +291,7 @@ export const managerMadePrivateAsked = Effect.fn("web/makeManagerPrivate")(funct
   if (manager.privateManagerId !== null) return yield* listManagerMembersAsked(db, managerId);
   yield* permitted(managerToMakePrivate(managerId));
 
-  return answerOf(managerId, yield* permitted(makeManagerPrivate(db, managerId)));
+  return yield* answerOf(managerId, yield* permitted(makeManagerPrivate(db, managerId)));
 });
 
 export const managerMadePublicAsked = Effect.fn("web/makeManagerPublic")(function* (
@@ -297,7 +302,7 @@ export const managerMadePublicAsked = Effect.fn("web/makeManagerPublic")(functio
 
   if (manager.privateManagerId === null) return yield* listManagerMembersAsked(db, managerId);
 
-  return answerOf(managerId, yield* permitted(makeManagerPublic(db, managerId)));
+  return yield* answerOf(managerId, yield* permitted(makeManagerPublic(db, managerId)));
 });
 
 export const managerHandedOverAsked = Effect.fn("web/handOverManager")(function* (
@@ -327,7 +332,7 @@ export const managerHandedOverAsked = Effect.fn("web/handOverManager")(function*
       `${former} handed this Manager over to ${heir}, who now owns it. It runs on their subscriptions and API keys.`,
   );
 
-  return answerOf(managerId, handed.value);
+  return yield* answerOf(managerId, handed.value);
 });
 
 type ServersServices = DatabaseServices | IntegrationConnect | GitHubApp;

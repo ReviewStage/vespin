@@ -6436,7 +6436,11 @@ function membersMoved(
   const members = move(held);
   managerPeople.set(agentId, members);
 
-  return { agentId, members };
+  const taskCount = [...OWN_TASKS, ...LISTED_TASKS].filter(
+    (task) => task.manager?.agentId === agentId,
+  ).length;
+
+  return { agentId, members, taskCount };
 }
 
 const serversOfManager = new Map<string, readonly string[]>([

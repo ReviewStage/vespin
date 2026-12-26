@@ -15,7 +15,6 @@ import { agentPageOwner, PAGE_SHOWER, taskPageOwner } from "@repo/features/page-
 import { WORKSPACE_ROLE } from "@repo/features/workspace-wire";
 import { and, eq, inArray } from "drizzle-orm";
 import { Effect, Option, Schema, Stream } from "effect";
-import { SqlClient } from "effect/sql";
 import { Database } from "../../core/query.js";
 import { memberDb } from "../../core/scoped-db.js";
 import { agentTable } from "../../schemas/agent.js";
@@ -32,7 +31,7 @@ import { task as taskTable } from "../../schemas/task.js";
 import { taskBlock } from "../../schemas/task-block.js";
 import { taskFollower } from "../../schemas/task-follower.js";
 import { taskPageVersion } from "../../schemas/task-page.js";
-import { MANAGER_MEMBER_ROLE, VISIBILITY } from "../../storage-vocabulary.js";
+import { MANAGER_MEMBER_ROLE } from "../../storage-vocabulary.js";
 import { SyncListener } from "../../sync/listener.js";
 import { SyncNotificationSchema, TOPIC } from "../../sync/notification.js";
 import {
@@ -41,7 +40,6 @@ import {
   joinManager,
   joinWorkspace,
   leaveWorkspace,
-  migrationStatements,
   openAccount,
   openChiefOfStaff,
   openInboxItem,
@@ -78,6 +76,7 @@ import {
 import {
   addManagerMember,
   allowManagerServers,
+  countManagerTasks,
   handOverManager,
   listManagerMembers,
   listManagerPeople,
@@ -283,21 +282,25 @@ it.layer(getTestDB())(
         }),
       );
 
-      it.effect(
-        "a private task whose Manager is deleted is read by no one, never by everyone",
-        () =>
-          Effect.gen(function* () {
-            const { manager, task, coder, creator, members, others } = yield* openPrivateWork;
-            expect(Option.isSome(yield* deleteAgent(creator, manager.id, removed))).toBe(true);
+      it.effect("a private task whose Manager is deleted opens to its workspace alone", () =>
+        Effect.gen(function* () {
+          const { manager, task, coder, creator, members, others } = yield* openPrivateWork;
+          const stranger = yield* openAccount;
+          yield* openWorkspace(stranger);
+          expect(yield* countManagerTasks(manager.id)).toBe(1);
+          expect(Option.isSome(yield* deleteAgent(creator, manager.id, removed))).toBe(true);
 
-            for (const userId of [...members, ...others]) {
-              expect(Option.isNone(yield* readTask(yield* memberDb(userId), task.id))).toBe(true);
-              expect(Option.isNone(yield* readVisibleAgent(userId, coder))).toBe(true);
-            }
+          for (const userId of [...members, ...others]) {
+            expect(Option.isSome(yield* readTask(yield* memberDb(userId), task.id))).toBe(true);
+            expect(Option.isSome(yield* readVisibleAgent(userId, coder))).toBe(true);
+          }
 
-            const left = Option.getOrThrow(yield* readChosenIdHolder(coder));
-            expect([left.isPrivate, left.privateManagerId]).toEqual([true, task.id]);
-          }),
+          expect(Option.isNone(yield* readTask(yield* memberDb(stranger), task.id))).toBe(true);
+          expect(Option.isNone(yield* readVisibleAgent(stranger, coder))).toBe(true);
+
+          const left = Option.getOrThrow(yield* readChosenIdHolder(coder));
+          expect([left.isPrivate, left.privateManagerId]).toEqual([false, null]);
+        }),
       );
     });
 
@@ -1006,28 +1009,6 @@ it.layer(getTestDB())(
             expect(yield* reads(teammate)).toEqual([true, true]);
           }),
       );
-
-      it.effect("is filled in by the migration for public Managers alone, run twice or not", () =>
-        Effect.gen(function* () {
-          const client = yield* SqlClient.SqlClient;
-          const db = yield* Database;
-          const { workspace, creator, manager: closed, others } = yield* openTeam;
-          const [, , teammate = ""] = others;
-          const shared = yield* openManagerAgent(creator, workspace);
-          const chief = yield* openChiefOfStaff(creator, workspace);
-          yield* db.delete(managerEveryone);
-          expect(yield* opens(teammate, shared.id)).toBe(false);
-
-          const backfill = (yield* migrationStatements("20261225204633_manager_everyone")).at(-1);
-          yield* client.unsafe(backfill ?? "");
-          yield* client.unsafe(backfill ?? "");
-
-          expect(yield* opens(teammate, shared.id)).toBe(true);
-          expect(
-            yield* Effect.forEach([shared, closed, chief], ({ id }) => opensToEveryone(id)),
-          ).toEqual([true, false, false]);
-        }),
-      );
     });
 
     describe("a Chief of Staff", () => {
@@ -1042,42 +1023,22 @@ it.layer(getTestDB())(
           const standing = (agentId: string) =>
             db
               .select({
-                visibility: agentTable.visibility,
+                everyone: managerEveryone.agentId,
                 userId: managerMember.userId,
                 role: managerMember.role,
               })
               .from(agentTable)
               .leftJoin(managerMember, eq(managerMember.agentId, agentTable.id))
+              .leftJoin(managerEveryone, eq(managerEveryone.agentId, agentTable.id))
               .where(eq(agentTable.id, agentId));
 
           expect(yield* standing(chief.id)).toEqual([
-            { visibility: VISIBILITY.PRIVATE, userId: owner, role: MANAGER_MEMBER_ROLE.OWNER },
+            { everyone: null, userId: owner, role: MANAGER_MEMBER_ROLE.OWNER },
           ]);
           expect(yield* standing(shared.id)).toEqual([
-            { visibility: VISIBILITY.PUBLIC, userId: null, role: null },
+            { everyone: shared.id, userId: null, role: null },
           ]);
         }),
-      );
-
-      it.effect(
-        "written by a release from before visibility stays its member's alone, though public and memberless",
-        () =>
-          Effect.gen(function* () {
-            const db = yield* Database;
-            const owner = yield* openAccount;
-            const teammate = yield* openAccount;
-            const workspace = yield* openWorkspace(owner);
-            yield* joinWorkspace(workspace, teammate);
-            const chief = yield* openChiefOfStaff(owner, workspace);
-            yield* db.delete(managerMember).where(eq(managerMember.agentId, chief.id));
-            yield* db
-              .update(agentTable)
-              .set({ visibility: VISIBILITY.PUBLIC })
-              .where(eq(agentTable.id, chief.id));
-
-            expect(Option.isSome(yield* readVisibleAgent(owner, chief.id))).toBe(true);
-            expect(Option.isNone(yield* readVisibleAgent(teammate, chief.id))).toBe(true);
-          }),
       );
     });
 
@@ -1157,7 +1118,7 @@ it.layer(getTestDB())(
             yield* deleteAgent(creator, manager.id, removed);
 
             for (const userId of [...members, ...others]) {
-              expect(yield* reads(userId)).toEqual([false, false]);
+              expect(yield* reads(userId)).toEqual([false, true]);
             }
 
             const kept = yield* db

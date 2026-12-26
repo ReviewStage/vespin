@@ -3,6 +3,7 @@ import { randomUUID } from "node:crypto";
 import { expect, it } from "@effect/vitest";
 import { Database } from "@repo/database/core/query";
 import { readAgent } from "@repo/database/models/agent-store";
+import { closeToEveryone } from "@repo/database/models/manager-everyone-store";
 import { parseKeyRing } from "@repo/database/models/provider-key-seal";
 import { saveSlackConfigToken } from "@repo/database/models/slack-config-token-store";
 import { linkSlackInstallation } from "@repo/database/models/slack-installation-store";
@@ -13,7 +14,7 @@ import {
 } from "@repo/database/models/slack-manager-app-store";
 import { agentTable } from "@repo/database/schemas/agent";
 import { user } from "@repo/database/schemas/auth";
-import { MANAGER_MEMBER_ROLE, VISIBILITY } from "@repo/database/storage-vocabulary";
+import { MANAGER_MEMBER_ROLE } from "@repo/database/storage-vocabulary";
 import {
   getTestDB,
   joinManager,
@@ -322,10 +323,7 @@ const openManagerWithToken = (
 
     const madePrivate = Effect.gen(function* () {
       yield* joinManager(agent.id, userId, MANAGER_MEMBER_ROLE.OWNER);
-      yield* db
-        .update(agentTable)
-        .set({ visibility: VISIBILITY.PRIVATE })
-        .where(eq(agentTable.id, agent.id));
+      yield* closeToEveryone(agent.id);
     });
 
     const creatorLeaves = leaveWorkspace(workspaceId, userId);

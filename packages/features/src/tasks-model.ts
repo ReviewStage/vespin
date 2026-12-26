@@ -303,8 +303,30 @@ export function deleteTaskWords(task: Pick<TaskSummary, "status"> | undefined): 
   };
 }
 
-export function deleteAgentWords(name: string, archived: boolean): StopAgentsWords {
-  const lost = `“${name}” and its transcript will be deleted. ${IRREVERSIBLE_WORDS}`;
+export interface TasksOpened {
+  readonly taskCount: number | undefined;
+  readonly workspace: string | undefined;
+}
+
+export function tasksOpenedLine({ taskCount, workspace }: TasksOpened): string | undefined {
+  if (taskCount === 0) return undefined;
+
+  const tasks =
+    taskCount === undefined ? "tasks" : taskCount === 1 ? "1 task" : `${taskCount} tasks`;
+
+  return `Its ${tasks} will be visible to everyone ${workspace === undefined ? "in the workspace" : `at ${workspace}`}.`;
+}
+
+export function deleteAgentWords(
+  name: string,
+  archived: boolean,
+  opened?: TasksOpened,
+): StopAgentsWords {
+  const line = opened === undefined ? undefined : tasksOpenedLine(opened);
+
+  const lost = [`“${name}” and its transcript will be deleted.`, line, IRREVERSIBLE_WORDS]
+    .filter((each) => each !== undefined)
+    .join(" ");
 
   return {
     title: "Permanently delete agent?",
