@@ -41,6 +41,7 @@ import {
 import { TEXT_ELEMENT, TEXT_TONE, Text } from "../text/text.js";
 import { TEXT_VARIANT } from "../text/text-role.js";
 import { TextArea, TextField } from "../text-field/text-field.js";
+import { IntegrationGrid } from "./integration-grid.js";
 import {
   DESKTOP_PLACE,
   DesktopFrame,
@@ -80,6 +81,7 @@ export const LANDING_SCENE = {
   INBOX: "inbox",
   STARTS: "starts",
   KEYS: "keys",
+  INTEGRATIONS: "integrations",
   DEVICES: "devices",
 } as const;
 
@@ -794,6 +796,14 @@ function KeysScene(): React.JSX.Element {
   );
 }
 
+function IntegrationsScene(): React.JSX.Element {
+  return (
+    <div className="ui-landing-scene" {...DESKTOP_SURFACE}>
+      <IntegrationGrid />
+    </div>
+  );
+}
+
 function DesktopChief(): React.JSX.Element {
   return (
     <DesktopFrame
@@ -877,6 +887,7 @@ const SCENES: Readonly<Record<LandingScene, () => React.JSX.Element>> = {
   [LANDING_SCENE.INBOX]: InboxScene,
   [LANDING_SCENE.STARTS]: StartsScene,
   [LANDING_SCENE.KEYS]: KeysScene,
+  [LANDING_SCENE.INTEGRATIONS]: IntegrationsScene,
   [LANDING_SCENE.DEVICES]: DevicesScene,
 };
 
