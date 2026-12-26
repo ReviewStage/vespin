@@ -1,4 +1,4 @@
-import { paidByOf } from "@repo/features/agent-payer-model";
+import { payingOf } from "@repo/features/agent-payer-model";
 import { runtimeModelRule, runtimeModels, switchModels } from "@repo/features/agent-runtime-models";
 import { AGENT_RUNTIME, type AgentPayer, type AgentUsage } from "@repo/features/agent-wire";
 import type { CatalogModel } from "@repo/features/models-wire";
@@ -74,7 +74,13 @@ export function AgentModelChip({
     shown === undefined ? modelWords : `${modelWords} · ${PERMISSION_MODE_LABEL[shown]}`;
 
   const paidBy = payer ?? usage?.payer;
-  const paying = paidByOf(payer, usage, model.runtime);
+
+  const paying = payingOf({
+    recorded: paidBy,
+    subscriptionId: payerSubscriptionId,
+    runtime: model.runtime,
+    provider,
+  });
 
   const reach =
     model.runtime === undefined || model.runtime === AGENT_RUNTIME.RETIRED
@@ -88,7 +94,7 @@ export function AgentModelChip({
         ? switchModels(models, model.runtime, reach, paidBy)
         : runtimeModels(models, model.runtime, paidBy);
 
-  const plan = usePayerPlan(paying, payerSubscriptionId, paidBy === undefined, owner);
+  const plan = usePayerPlan(paying.payer, paying.subscriptionId, paying.next, owner);
 
   useEffect(() => {
     if (asked !== undefined && asked > 0) setOpen(true);
@@ -134,7 +140,7 @@ export function AgentModelChip({
           permissions={permissions}
           grouped={reach !== undefined}
           onChoose={model.choose}
-          lastLine={payerLastLine(paying, provider, usage, owner, plan)}
+          lastLine={payerLastLine(paying.payer, provider, usage, owner, plan)}
           onClose={close}
           onLeave={(left) => {
             if (!(left instanceof Node && root.current?.contains(left))) setOpen(false);

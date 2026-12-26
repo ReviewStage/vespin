@@ -1,4 +1,4 @@
-import { agentPayerParts, paidByOf } from "@repo/features/agent-payer-model";
+import { agentPayerParts, payingOf } from "@repo/features/agent-payer-model";
 import type { AgentBrief, AgentContext, AgentPayer, AgentUsage } from "@repo/features/agent-wire";
 import {
   AnchoredPopover,
@@ -85,10 +85,16 @@ function ContextBody({
   const now = useMinute();
   const rows = contextRows(context, brief);
   const { usage, payer, payerSubscriptionId, spender, owner } = spending;
-  const paying = paidByOf(payer, usage, spender?.runtime);
-  const unread = (payer ?? usage?.payer) === undefined;
-  const paidFrom = usePayerPlan(paying, payerSubscriptionId, unread, owner);
-  const paid = agentPayerParts(paying, spender?.provider, usage?.costUsd, paidFrom?.words);
+
+  const paying = payingOf({
+    recorded: payer ?? usage?.payer,
+    subscriptionId: payerSubscriptionId,
+    runtime: spender?.runtime,
+    provider: spender?.provider,
+  });
+
+  const paidFrom = usePayerPlan(paying.payer, paying.subscriptionId, paying.next, owner);
+  const paid = agentPayerParts(paying.payer, spender?.provider, usage?.costUsd, paidFrom?.words);
 
   return (
     <>
