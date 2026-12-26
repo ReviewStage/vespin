@@ -105,12 +105,16 @@ export const agentDefaultWriteSchema = EffectSchema.Struct({
 });
 
 export function agentFallbackChoice(
-  models: readonly Pick<CatalogModel, "id" | "credentialMissing">[],
+  models: readonly (SuccessorModel & Pick<CatalogModel, "credentialMissing">)[],
 ): ModelChoice {
-  return connectedDefaultChoice((provider) =>
-    models.some(
-      (model) =>
-        model.id === AGENT_FALLBACK_CHOICE[provider].model && model.credentialMissing !== true,
+  const runnable = models.filter((model) => model.credentialMissing !== true);
+
+  return defaultChoiceIn(
+    runnable,
+    connectedDefaultChoice((provider) =>
+      runnable.some(
+        (model) => model.provider === provider && modelSpeedOf(model.id) === MODEL_SPEED.STANDARD,
+      ),
     ),
   );
 }
@@ -144,7 +148,7 @@ function successorOf<Model extends SuccessorModel>(
   const fallback = AGENT_FALLBACK_CHOICE[provider].model;
   const kin = family === "" ? undefined : standard.find((model) => familyOf(model.id) === family);
 
-  return kin ?? standard.find((model) => model.id === fallback);
+  return kin ?? standard.find((model) => model.id === fallback) ?? standard[0];
 }
 
 export function successorChoiceOf(

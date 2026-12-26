@@ -57,6 +57,7 @@ export const accountProviderKey = pgTable(
     usageHeardAt: timestamptz("usage_heard_at"),
     usageAskedAt: timestamptz("usage_asked_at"),
     resetCredits: jsonb("reset_credits").$type<StoredResetCredits>(),
+    offeredModels: jsonb("offered_models").$type<readonly string[]>(),
     stopAtPercent: integer("stop_at_percent"),
     position: integer("position").notNull().default(0),
     label: text("label"),

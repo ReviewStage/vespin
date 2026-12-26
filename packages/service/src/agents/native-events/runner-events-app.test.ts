@@ -1602,7 +1602,7 @@ it.layer(SUITE)("the runner events route, on Codex", (it) => {
   );
 
   it.effect(
-    "a Gemini runner launched before a plan is reconnected cannot overwrite the reconnected plan's usage windows",
+    "a Gemini runner launched before a plan is reconnected cannot overwrite the reconnected plan's usage windows or offered models",
     () =>
       Effect.gen(function* () {
         const post = yield* standing;
@@ -1654,6 +1654,7 @@ it.layer(SUITE)("the runner events route, on Codex", (it) => {
                 windows: [{ usedPercent: 100, windowMins: 300, model: "Gemini" }],
                 failed: false,
               },
+              { type: GEMINI_EVENT.MODELS, models: ["gemini-4-hydrogen"] },
             ] satisfies readonly WireValue[]
           ).map(
             // SAFETY: each message above is one the Gemini runner emits, written in its JSON shape.
@@ -1667,8 +1668,8 @@ it.layer(SUITE)("the runner events route, on Codex", (it) => {
           PROVIDER_KEY_KIND.GEMINI_PLAN,
         );
 
-        expect(rows.map((row) => [row.sealedKey, row.usageWindows])).toEqual([
-          ["sealed-new-plan", null],
+        expect(rows.map((row) => [row.sealedKey, row.usageWindows, row.offeredModels])).toEqual([
+          ["sealed-new-plan", null, null],
         ]);
       }),
   );
@@ -1770,7 +1771,7 @@ it.layer(SUITE)("the runner events route, on Codex", (it) => {
       issues: 1,
     },
   ])(
-    "a launch agy $said a Gemini plan before it takes its line reads as $word and leaves the plan's status alone",
+    "a launch agy $said a Gemini plan before it takes its line reads as $word, keeps the models agy listed, and leaves the plan's status alone",
     ({ detail, failure, word, issues }) =>
       Effect.gen(function* () {
         const reported: unknown[] = [];
@@ -1797,13 +1798,18 @@ it.layer(SUITE)("the runner events route, on Codex", (it) => {
 
         yield* agentPaidBy(agent.agentId, AGENT_PAYER.GEMINI_SUBSCRIPTION, plan);
 
-        yield* post(agent.bearer, [
-          // SAFETY: the message is one the Gemini runner emits, written in its JSON shape.
-          {
-            sequence: 0,
-            message: { type: RUNNER_EVENT.END, reason: RUNNER_END.FAILED, detail },
-          } as RunnerEvent,
-        ]);
+        const offered = ["gemini-3.1-pro", "gemini-3-flash"];
+
+        yield* post(
+          agent.bearer,
+          [
+            { type: GEMINI_EVENT.MODELS, models: offered },
+            { type: RUNNER_EVENT.END, reason: RUNNER_END.FAILED, detail },
+          ].map(
+            // SAFETY: each message is one the Gemini runner emits, written in its JSON shape.
+            (message, sequence) => ({ sequence, message }) as RunnerEvent,
+          ),
+        );
 
         const db = yield* Database;
 
@@ -1827,7 +1833,9 @@ it.layer(SUITE)("the runner events route, on Codex", (it) => {
         ]);
         expect(written.map(agentFailureOf)).toEqual([word]);
         expect(written[0]?.failureDetail).toContain(detail);
-        expect(rows.map((row) => row.status)).toEqual([PROVIDER_KEY_STATUS.UNVERIFIED]);
+        expect(rows.map((row) => [row.status, row.offeredModels])).toEqual([
+          [PROVIDER_KEY_STATUS.UNVERIFIED, offered],
+        ]);
         expect(reported).toHaveLength(issues);
       }),
   );

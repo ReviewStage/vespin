@@ -194,6 +194,14 @@ const keyRowsOf = (
   );
 };
 
+function planOffers(row: ProviderKeyRow, model: string): boolean {
+  const named = providerModelOf(model);
+
+  return (
+    row.offeredModels === null || named === undefined || row.offeredModels.includes(named.modelId)
+  );
+}
+
 function keptPlans(
   userId: string,
   provider: ModelProvider,
@@ -674,6 +682,7 @@ const payersOf = Effect.fnUntraced(function* (
   provider: ModelProvider,
   reach: KeyReach,
   lookup: ApiKeyLookup,
+  model: string | undefined,
 ): Effect.fn.Return<
   {
     readonly rows: AccountKeyRows;
@@ -689,7 +698,11 @@ const payersOf = Effect.fnUntraced(function* (
   const rows = yield* keyRowsOf(userId, workspaceId, undefined, lookup);
   const environment = yield* deploymentEnvironment;
   const now = yield* Clock.currentTimeMillis;
-  const plans = keptPlans(userId, provider, environment?.providerKeyEncryptionKeys, rows);
+
+  const plans = keptPlans(userId, provider, environment?.providerKeyEncryptionKeys, rows).filter(
+    (row) => model === undefined || planOffers(row, model),
+  );
+
   const reached = keysOf(provider, rows).filter(keyReachedFrom(reach));
   const ring = parseKeyRing(environment?.providerKeyEncryptionKeys);
 
@@ -737,12 +750,13 @@ export const nextTurnPayerOf = /* @__PURE__ */ Effect.fnUntraced(function* (
   provider: ModelProvider,
   reach: KeyReach = KEY_REACH.CLOUD,
   lookup: ApiKeyLookup = API_KEY_LOOKUP.ACCOUNT_THEN_WORKSPACE,
+  model?: string,
 ): Effect.fn.Return<TurnPayer, StoreFailure, DatabaseServices | HttpClient.HttpClient> {
-  const stood = yield* payersOf(userId, workspaceId, provider, reach, lookup);
+  const stood = yield* payersOf(userId, workspaceId, provider, reach, lookup, model);
   const asked = yield* refreshStalePlanUsage(userId, plansToRead(stood.ordered, stood.now));
 
   const { rows, plans, keys, ordered, environment, now } = asked
-    ? yield* payersOf(userId, workspaceId, provider, reach, lookup)
+    ? yield* payersOf(userId, workspaceId, provider, reach, lookup, model)
     : stood;
 
   const first = firstPayerRow(ordered, now) ?? keys[0];
@@ -788,7 +802,16 @@ const machineOrderOf = Effect.fnUntraced(function* (
   }
 
   const reach = yield* keyReachOf(userId, { machine: AGENT_MACHINE.DEVICE, deviceId });
-  const { rows, ordered } = yield* payersOf(userId, workspaceId, provider, reach, lookup);
+
+  const { rows, ordered } = yield* payersOf(
+    userId,
+    workspaceId,
+    provider,
+    reach,
+    lookup,
+    undefined,
+  );
+
   const handed = ordered.filter((row) => HANDED_TO_MACHINE.has(row.kind));
 
   return { loginLimitedUntil, handed, rows, now };
@@ -818,7 +841,7 @@ const machineTurnPayerOf = Effect.fnUntraced(function* (
 
 export const launchPayerOf = /* @__PURE__ */ Effect.fnUntraced(function* (
   userId: string,
-  agent: Pick<Agent, "id" | "deviceId" | "organizationId"> &
+  agent: Pick<Agent, "id" | "deviceId" | "organizationId" | "model"> &
     Partial<Pick<Agent, "kind" | "credentialSource">> &
     SandboxedAgent,
   provider: ModelProvider,
@@ -852,6 +875,7 @@ export const launchPayerOf = /* @__PURE__ */ Effect.fnUntraced(function* (
       provider,
       yield* keyReachOf(userId, agent),
       lookup,
+      agent.model,
     );
   }
 
@@ -884,6 +908,7 @@ export const roomAfterLimit = /* @__PURE__ */ Effect.fnUntraced(function* (
   provider: ModelProvider,
   limitedSubscriptionId: string | undefined,
   lookup: ApiKeyLookup,
+  model: string,
 ): Effect.fn.Return<UsageLimitMove | undefined, StoreFailure, DatabaseServices> {
   const { rows, ordered, environment, now } = yield* payersOf(
     userId,
@@ -891,6 +916,7 @@ export const roomAfterLimit = /* @__PURE__ */ Effect.fnUntraced(function* (
     provider,
     KEY_REACH.CLOUD,
     lookup,
+    model,
   );
 
   const limited = rows.find((row) => row.id === limitedSubscriptionId);
@@ -914,6 +940,7 @@ export const soonestResetBeside = /* @__PURE__ */ Effect.fnUntraced(function* (
   provider: ModelProvider,
   limitedSubscriptionId: string | undefined,
   lookup: ApiKeyLookup,
+  model: string,
 ): Effect.fn.Return<number | undefined, StoreFailure, DatabaseServices> {
   const rows = yield* keyRowsOf(userId, workspaceId, undefined, lookup);
   const environment = yield* deploymentEnvironment;
@@ -921,7 +948,10 @@ export const soonestResetBeside = /* @__PURE__ */ Effect.fnUntraced(function* (
   const plans = keptPlans(userId, provider, environment?.providerKeyEncryptionKeys, rows);
 
   const resets = plans.flatMap((row) => {
-    const resetsAt = row.id === limitedSubscriptionId ? undefined : planRoomResetsAt(row, now);
+    const resetsAt =
+      row.id === limitedSubscriptionId || !planOffers(row, model)
+        ? undefined
+        : planRoomResetsAt(row, now);
 
     return resetsAt === undefined ? [] : [resetsAt];
   });
@@ -1070,7 +1100,7 @@ export const recordedPayer = (
 
 export const planStandsAhead = <E, R>(
   userId: string,
-  agent: Pick<Agent, "id" | "organizationId"> &
+  agent: Pick<Agent, "id" | "organizationId" | "model"> &
     Partial<Pick<Agent, "kind" | "credentialSource">> &
     SandboxedAgent,
   provider: ModelProvider,
@@ -1103,6 +1133,7 @@ export const planStandsAhead = <E, R>(
             provider,
             recorded.subscriptionId,
             apiKeyLookupOf(agent),
+            agent.model,
           ),
           (room) => (room ? Effect.void : Effect.fail(refused)),
         ),
@@ -1163,32 +1194,36 @@ const PAYER_KIND = {
 
 export type PayerKind = (typeof PAYER_KIND)[keyof typeof PAYER_KIND];
 
+export interface ProviderPayers {
+  readonly kinds: readonly PayerKind[];
+  readonly planOffers: (model: string) => boolean;
+}
+
 export const providerPayerKinds = /* @__PURE__ */ Effect.fnUntraced(function* (
   userId: string,
   workspaceId: string,
   read?: AccountKeyRows,
-): Effect.fn.Return<
-  ReadonlyMap<ModelProvider, readonly PayerKind[]>,
-  StoreFailure,
-  DatabaseServices
-> {
+): Effect.fn.Return<ReadonlyMap<ModelProvider, ProviderPayers>, StoreFailure, DatabaseServices> {
   const rows = yield* keyRowsOf(userId, workspaceId, read);
   const environment = yield* deploymentEnvironment;
   const ring = environment?.providerKeyEncryptionKeys;
-  const kinds = new Map<ModelProvider, readonly PayerKind[]>();
+  const payers = new Map<ModelProvider, ProviderPayers>();
 
   for (const provider of Object.values(MODEL_PROVIDER)) {
-    const plan = keptPlans(userId, provider, ring, rows).length > 0;
+    const plans = keptPlans(userId, provider, ring, rows);
 
     const key = yield* keepsApiKey(userId, provider, rows, environment);
 
-    kinds.set(provider, [
-      ...(plan ? [PAYER_KIND.SUBSCRIPTION] : []),
-      ...(key ? [PAYER_KIND.API_KEY] : []),
-    ]);
+    payers.set(provider, {
+      kinds: [
+        ...(plans.length > 0 ? [PAYER_KIND.SUBSCRIPTION] : []),
+        ...(key ? [PAYER_KIND.API_KEY] : []),
+      ],
+      planOffers: (model) => plans.some((row) => planOffers(row, model)),
+    });
   }
 
-  return kinds;
+  return payers;
 });
 
 function payerCredentialOf(provider: ModelProvider, kind: PayerKind): ProviderKeyKind {
@@ -1197,32 +1232,35 @@ function payerCredentialOf(provider: ModelProvider, kind: PayerKind): ProviderKe
     : PROVIDER_KEY_KIND.API_KEY;
 }
 
-function payingCredentialOf(
-  provider: ModelProvider,
-  kinds: readonly PayerKind[],
-): ProviderKeyKind | undefined {
-  const paying = kinds[0];
+interface PaidModel {
+  readonly id: string;
+  readonly provider: ModelProvider;
+  readonly credentials?: readonly ProviderKeyKind[];
+}
 
-  return paying === undefined ? undefined : payerCredentialOf(provider, paying);
+function kindsOffering(model: PaidModel, payers: ProviderPayers): readonly PayerKind[] {
+  return payers.kinds.filter(
+    (kind) => kind !== PAYER_KIND.SUBSCRIPTION || payers.planOffers(model.id),
+  );
+}
+
+function runsOnCredential(model: PaidModel, kind: PayerKind): boolean {
+  return (
+    model.credentials === undefined ||
+    model.credentials.includes(payerCredentialOf(model.provider, kind))
+  );
 }
 
 export function modelPayerKinds(
-  model: { readonly provider: ModelProvider; readonly credentials?: readonly ProviderKeyKind[] },
-  kinds: readonly PayerKind[],
+  model: PaidModel,
+  payers: ProviderPayers | undefined,
 ): readonly PayerKind[] {
-  const { credentials } = model;
+  if (payers === undefined) return [];
 
-  if (credentials === undefined) return kinds;
-
-  return kinds.filter((kind) => credentials.includes(payerCredentialOf(model.provider, kind)));
+  return kindsOffering(model, payers).filter((kind) => runsOnCredential(model, kind));
 }
 
-export const markedRunnable = /* @__PURE__ */ Effect.fnUntraced(function* <
-  Model extends {
-    readonly provider: ModelProvider;
-    readonly credentials?: readonly ProviderKeyKind[];
-  },
->(
+export const markedRunnable = /* @__PURE__ */ Effect.fnUntraced(function* <Model extends PaidModel>(
   userId: string,
   workspaceId: string,
   offered: readonly Model[],
@@ -1231,11 +1269,15 @@ export const markedRunnable = /* @__PURE__ */ Effect.fnUntraced(function* <
   const payers = yield* providerPayerKinds(userId, workspaceId, rows);
 
   return offered.flatMap((model) => {
-    const paying = payingCredentialOf(model.provider, payers.get(model.provider) ?? []);
+    const paid = payers.get(model.provider);
 
-    if (paying === undefined) return [{ ...model, credentialMissing: true }];
+    if (paid === undefined || paid.kinds.length === 0) {
+      return [{ ...model, credentialMissing: true }];
+    }
 
-    return model.credentials === undefined || model.credentials.includes(paying) ? [model] : [];
+    const paying = kindsOffering(model, paid)[0];
+
+    return paying !== undefined && runsOnCredential(model, paying) ? [model] : [];
   });
 });
 

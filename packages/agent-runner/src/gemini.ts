@@ -332,6 +332,15 @@ const sayQuota = Effect.fn("agent-runner/gemini/sayQuota")(function* (
   });
 });
 
+const sayModels = Effect.fn("agent-runner/gemini/sayModels")(function* (
+  { sink }: LaunchContext<GeminiConfig>,
+  session: AcpSession,
+) {
+  const models = session.offered(CONFIG_OPTION.MODEL) ?? [];
+
+  if (models.length > 0) yield* sink.emit({ type: GEMINI_EVENT.MODELS, models });
+});
+
 const awaitServers = Effect.fn("agent-runner/gemini/awaitServers")(function* (
   listed: string,
   plan: AgyToolPlan,
@@ -447,7 +456,10 @@ const prepareAgy = Effect.fn("agent-runner/gemini/prepareAgy")(function* (
     sessionLostDetail: GEMINI_SESSION_LOST_DETAIL,
     sessionReady: () => awaitServers(listed, plan),
     applyMode,
-    applyModel,
+    applyModel: (session, chosen) =>
+      login.kind === GEMINI_LOGIN.PLAN
+        ? Effect.andThen(sayModels(context, session), applyModel(session, chosen))
+        : applyModel(session, chosen),
     rewriteUpdate: (update) => withFiledAnswers(home, update),
     refusedSteer: ({ code, detail }) => code === JSON_RPC_INTERNAL && STEER_REFUSED.test(detail),
     errorSaid: agyErrorOf,

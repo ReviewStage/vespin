@@ -1,4 +1,10 @@
-import { defaultChoiceIn, PERSISTENT_EFFORT, standardModelIdOf } from "@repo/features/models-wire";
+import {
+  agentFallbackChoice,
+  defaultChoiceIn,
+  MODEL_PROVIDER,
+  PERSISTENT_EFFORT,
+  standardModelIdOf,
+} from "@repo/features/models-wire";
 import { describe, expect, it } from "vitest";
 import { currentChoiceOf, tokensCostUsd } from "./model-catalog.js";
 import { RETIRED_MODEL_PRICES, SUPPORTED_MODELS } from "./supported-models.js";
@@ -34,6 +40,19 @@ describe("a stored default the member's list does not offer", () => {
         effort: "none",
       }),
     ).toEqual({ model: "anthropic/claude-opus-5.6", effort: "medium" });
+  });
+
+  it("moves off Gemini 4 Neon, stored or fallen back to, to a Google model the list holds", () => {
+    const offered = SUPPORTED_MODELS.filter((model) => model.id !== "google/gemini-4-neon").map(
+      (model) =>
+        model.provider === MODEL_PROVIDER.GOOGLE ? model : { ...model, credentialMissing: true },
+    );
+
+    expect(defaultChoiceIn(offered, { model: "google/gemini-4-neon", effort: "low" })).toEqual({
+      model: "google/gemini-4-hydrogen",
+      effort: "low",
+    });
+    expect(agentFallbackChoice(offered).model).toBe("google/gemini-4-hydrogen");
   });
 });
 
