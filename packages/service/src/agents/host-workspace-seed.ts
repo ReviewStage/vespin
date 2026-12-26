@@ -31,7 +31,7 @@ import { Clock, Context, DateTime, Duration, Effect, Option } from "effect";
 import { GitHubApp } from "../github/github-app.js";
 import { afterResponse } from "../http/after-response.js";
 import { logStoreFailure } from "../http/store-failure.js";
-import { seedGitProxy } from "./box-git-env.js";
+import { seedCredentials } from "./box-git-env.js";
 import { HostSandbox } from "./machine/host-sandbox.js";
 import { handoverWarned, WORKSPACE_TO_AGENT } from "./machine/sandbox-checkout.js";
 import {
@@ -152,14 +152,6 @@ const runningOf = (builder: SeedBuilder): SandboxRunning => ({
   name: builder.name,
   running: builder.running,
 });
-
-const gitProxyOf = (builder: SeedBuilder) =>
-  seedGitProxy({
-    workspaceId: builder.organizationId,
-    provider: SANDBOX_PROVIDER.HOST,
-    name: builder.name,
-    running: builder.running,
-  });
 
 const keptUp = (builder: SeedBuilder) =>
   Effect.flatMap(HostSandbox, (api) => {
@@ -306,16 +298,29 @@ export const seedBuildOpened = Effect.fn("web/seedBuildOpened")(function* (
   } satisfies SeedBuilder;
 });
 
+const cloneCredentials = (
+  builder: SeedBuilder,
+  reached: Effect.Success<ReturnType<typeof credentialsOf>>["reached"],
+) =>
+  seedCredentials(
+    {
+      workspaceId: builder.organizationId,
+      provider: SANDBOX_PROVIDER.HOST,
+      name: builder.name,
+      running: builder.running,
+    },
+    reached.map(({ token }) => ({
+      token: token.bearer.token,
+      fullName: token.repository.fullName,
+      access: token.access,
+    })),
+  );
+
 export const seedRoundStarted = Effect.fn("web/seedRoundStarted")(function* (builder: SeedBuilder) {
   yield* keptUp(builder);
 
   if (builder.missing.length === 0) return null;
-
-  const { reached, unreached } = yield* credentialsOf(
-    builder.organizationId,
-    builder.missing,
-    gitProxyOf(builder),
-  );
+  const { reached, unreached } = yield* credentialsOf(builder.organizationId, builder.missing);
 
   yield* failuresRecorded(
     builder,
@@ -328,10 +333,10 @@ export const seedRoundStarted = Effect.fn("web/seedRoundStarted")(function* (bui
   if (reached.length === 0) return null;
 
   const copies = reached.map(
-    ({ each, repository }): SeedCopy => ({
-      folder: workspaceFolderOf(repository.fullName),
-      url: cloneUrl(repository.fullName),
-      branch: repository.defaultBranch,
+    ({ each, token }): SeedCopy => ({
+      folder: workspaceFolderOf(token.repository.fullName),
+      url: cloneUrl(token.repository.fullName),
+      branch: token.repository.defaultBranch,
       fullName: each.fullName,
       member: each.member,
     }),
@@ -342,7 +347,7 @@ export const seedRoundStarted = Effect.fn("web/seedRoundStarted")(function* (bui
     runningOf(builder),
     builder.mark,
     copies,
-    reached.map(({ credential }) => credential),
+    yield* cloneCredentials(builder, reached),
     COPY_HELD.REFRESH,
     REPOSITORY_SANDBOX_CONTRACT.PATH.SEED,
   );
@@ -381,11 +386,7 @@ export const seedRoundPolled = Effect.fn("web/seedRoundPolled")(function* (
   yield* keptUp(builder);
   const now = (yield* DateTime.nowAsDate).getTime();
   const due = now - round.credentialsAt >= Duration.toMillis(HOST_SEED.RENEW_AFTER);
-
-  const minted = due
-    ? yield* credentialsOf(builder.organizationId, round.copies, gitProxyOf(builder))
-    : undefined;
-
+  const minted = due ? yield* credentialsOf(builder.organizationId, round.copies) : undefined;
   const renewed = minted !== undefined && minted.unreached.length === 0;
 
   if (minted !== undefined && minted.reached.length > 0) {
@@ -393,7 +394,7 @@ export const seedRoundPolled = Effect.fn("web/seedRoundPolled")(function* (
       api,
       runningOf(builder),
       round.run,
-      minted.reached.map(({ credential }) => credential),
+      yield* cloneCredentials(builder, minted.reached),
     );
   }
 

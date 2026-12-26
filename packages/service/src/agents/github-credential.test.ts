@@ -14,11 +14,11 @@ import { boxShellToolsOnPath } from "../testing/box-shell-tools.js";
 import {
   type BoxHelper,
   boxRunnerEnv,
-  cloneConfigFile,
   GITHUB_SETUP_MODE,
   GITHUB_SETUP_SCRIPT,
   githubCredentialSetup,
   githubHeaderFiles,
+  sandboxCredentialOf,
 } from "./github-credential.js";
 
 const run = promisify(execFile);
@@ -26,10 +26,6 @@ const run = promisify(execFile);
 const SERVICE_URL = "https://app.test/api/agents/git-credential";
 
 const BOX_TOKEN = "box-token-fixture";
-
-const PROXY_URL = "https://app.test/api/sandbox/git-proxy/";
-
-const PROXY_TOKEN = "proxy-token-fixture";
 
 const CURL_SHIM = [
   "#!/bin/sh",
@@ -146,94 +142,78 @@ it.effect(
 );
 
 it.effect(
-  "git reading the header file sends the App's token to GitHub, each other owner's own token to that owner, and a repository held on a member's token to the service's proxy",
+  "git reading the header file sends the App's token to the agent's repository and each other owner's own token to that owner, and a repository on a member's token to the proxy",
   (t) =>
     Effect.promise(async () => {
       const root = await temporaryDirectory(t, "git-header-file-");
       const config = join(root, "github.gitconfig");
       const app = { kind: GITHUB_ACCESS.APP } as const;
-      const proxy = { url: PROXY_URL, token: Redacted.make(PROXY_TOKEN) };
+
+      const proxied = sandboxCredentialOf(
+        {
+          token: Redacted.make("ghp_member_fixture"),
+          fullName: "Acme/Held",
+          access: {
+            kind: GITHUB_ACCESS.TOKEN,
+            githubLogin: "octo-member",
+            githubUserId: "4242",
+            markInvalid: Effect.void,
+          },
+        },
+        { url: "https://app.test/proxy/", token: Redacted.make("proxy_fixture") },
+      );
+
+      assert.ok(proxied !== undefined);
 
       const files = githubHeaderFiles([
         { token: Redacted.make("own_fixture"), fullName: "Acme/Relay", access: app },
+        proxied,
         { token: Redacted.make("beta_fixture"), fullName: "Beta", access: app },
-        { fullName: "Side/Held", proxy },
       ]);
 
       const written = files.find((file) => file.path.endsWith("github.gitconfig"))?.contents;
       assert.ok(written !== undefined);
       await writeFile(config, Redacted.value(written));
 
-      const git = async (...args: string[]) =>
-        (
-          await run("git", args, {
-            cwd: root,
-            env: { PATH: process.env.PATH ?? "", HOME: root, GIT_CONFIG_GLOBAL: config },
-          })
-        ).stdout.trim();
+      const headerFor = async (repository: string) => {
+        const { stdout } = await run("git", [
+          "config",
+          "--file",
+          config,
+          "--get-urlmatch",
+          "http.extraheader",
+          `https://github.com/${repository}.git/info/refs`,
+        ]);
 
-      const headerFor = (url: string) =>
-        git("config", "--get-urlmatch", "http.extraheader", `${url}.git/info/refs`);
+        return stdout.trim();
+      };
 
-      const basic = (token: string) =>
-        `Authorization: Basic ${Buffer.from(`x-access-token:${token}`).toString("base64")}`;
+      const basic = (user: string, token: string) =>
+        `Authorization: Basic ${Buffer.from(`${user}:${token}`).toString("base64")}`;
 
-      expect([
-        await headerFor("https://github.com/Acme/Relay"),
-        await headerFor("https://github.com/Beta/Core"),
-        await git("ls-remote", "--get-url", "https://github.com/Side/Held.git"),
-        await headerFor(`${PROXY_URL}Side/Held`),
-      ]).toEqual([
-        basic("own_fixture"),
-        basic("beta_fixture"),
-        `${PROXY_URL}Side/Held.git`,
-        `Authorization: Bearer ${PROXY_TOKEN}`,
-      ]);
-    }),
-);
-
-it.effect(
-  "git reading a copy's credential file sends only the repository held on a member's token to the proxy, not an App repository whose name starts with its name",
-  (t) =>
-    Effect.promise(async () => {
-      const root = await temporaryDirectory(t, "git-copy-file-");
-      const config = join(root, "credentials.gitconfig");
-      const app = { kind: GITHUB_ACCESS.APP } as const;
-      const proxy = { url: PROXY_URL, token: Redacted.make(PROXY_TOKEN) };
-      const names = ["Acme/Api", "Acme/Api-docs", "Acme/Api.github.io"];
-
-      const written = cloneConfigFile([
-        { fullName: "Acme/Api", proxy },
-        { token: Redacted.make("docs_fixture"), fullName: "Acme/Api-docs", access: app },
-        { token: Redacted.make("site_fixture"), fullName: "Acme/Api.github.io", access: app },
+      expect([await headerFor("Acme/Relay"), await headerFor("Beta/Core")]).toEqual([
+        basic("x-access-token", "own_fixture"),
+        basic("x-access-token", "beta_fixture"),
       ]);
 
-      await writeFile(config, Redacted.value(written));
-
-      const reached = await Promise.all(
-        names.map(async (name) => {
-          const { stdout } = await run(
-            "git",
-            ["ls-remote", "--get-url", `https://github.com/${name}.git`],
-            {
-              cwd: root,
-              env: { PATH: process.env.PATH ?? "", HOME: root, GIT_CONFIG_GLOBAL: config },
-            },
-          );
-
-          return stdout.trim();
-        }),
+      const held = await run(
+        "git",
+        ["ls-remote", "--get-url", "https://github.com/Acme/Held.git"],
+        {
+          cwd: root,
+          env: { ...process.env, GIT_CONFIG_GLOBAL: config },
+        },
       );
 
-      expect(reached).toEqual([
-        `${PROXY_URL}Acme/Api.git`,
-        "https://github.com/Acme/Api-docs.git",
-        "https://github.com/Acme/Api.github.io.git",
-      ]);
+      expect(held.stdout.trim()).toBe("https://app.test/proxy/Acme/Held.git");
+      expect(Redacted.value(written)).toContain("Bearer proxy_fixture");
+      expect(Redacted.value(written)).not.toContain("ghp_member_fixture");
     }),
 );
 
 const READ_TOKEN = "ghs_read_only_fixture";
+
+const PROXY_TOKEN = "proxy-token-fixture";
 
 const credentialServer = async (t: TestContext) => {
   const asked: { url: string | undefined; authorization: string | undefined; body: string }[] = [];
@@ -280,19 +260,16 @@ it.effect(
       const service = await credentialServer(t);
       const helperUrl = `${service.origin}/api/agents/git-credential`;
 
-      const proxy = `${service.origin}/api/sandbox/git-proxy/`;
-
-      const held = {
-        fullName: "Acme/Held",
-        proxy: { url: proxy, token: Redacted.make(PROXY_TOKEN) },
-      };
-
       const env = {
         PATH: process.env.PATH ?? "",
         HOME: home,
         GIT_CONFIG_NOSYSTEM: "1",
         GIT_TERMINAL_PROMPT: "0",
-        ...boxRunnerEnv({ url: helperUrl, token: Redacted.make(BOX_TOKEN) }, held.proxy, [held]),
+        ...boxRunnerEnv(
+          { url: helperUrl, token: Redacted.make(BOX_TOKEN) },
+          Redacted.make(PROXY_TOKEN),
+          ["Acme/Held"],
+        ),
       };
 
       const git = async (args: readonly string[], input = "") =>
@@ -308,6 +285,7 @@ it.effect(
       await git(["init", "--quiet"]);
       await git(["remote", "add", "origin", "https://github.com/Acme/Relay.git"]);
       await git(["remote", "add", "held", "https://github.com/Acme/Held.git"]);
+      const proxy = `${service.origin}/api/sandbox/git-proxy/`;
 
       t.onTestFinished(() =>
         git(["credential-cache", "exit"]).then(
@@ -381,7 +359,7 @@ it.effect(
         ...env,
         ...boxRunnerEnv(
           { url: SERVICE_URL, token: Redacted.make(BOX_TOKEN) },
-          { url: PROXY_URL, token: Redacted.make(PROXY_TOKEN) },
+          Redacted.make("proxy-token-fixture"),
         ),
       };
 

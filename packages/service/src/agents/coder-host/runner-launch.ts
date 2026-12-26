@@ -33,13 +33,13 @@ import {
   type AgentMachineKind,
   MANAGER_ROLE,
 } from "@repo/features/agent-wire";
+import { GITHUB_ACCESS } from "@repo/features/github-repositories-wire";
 import { resolvedManagerInstructions } from "@repo/features/manager-templates";
 import type { SandboxFile } from "@repo/sandbox";
 import { Duration, Effect, Option, Redacted, Ref } from "effect";
 import { logStoreFailure } from "../../http/store-failure.js";
 import { agentSpanAttributes, sentryRunnerTrace } from "../../observability/sentry.js";
-import { withProxiedRepositories } from "../box-git-env.js";
-import type { AppCredential } from "../github-credential.js";
+import type { RepositoryCredential } from "../github-credential.js";
 import {
   LaunchRefused,
   type MachineLayout,
@@ -61,10 +61,12 @@ import {
 import { launchUrl, runnerTokenDigest } from "../workspace-mcp/bearer.js";
 import { CODER } from "./bounds.js";
 import {
+  type AgentRepositoryRead,
   agentGitHubCredentials,
   type CheckoutRefused,
   type CheckoutServices,
   launchGitHubCredential,
+  repositoryCredentialOf,
 } from "./checkout.js";
 import { permissionModeOf } from "./permission-mode.js";
 import type { HarnessLaunch, PaidLaunch, RunnerContext } from "./runner-context.js";
@@ -153,11 +155,27 @@ function launchFingerprint(
 }
 
 export const launchCredentials = (
+  ctx: RunnerContext,
   agent: Agent,
-): Effect.Effect<readonly AppCredential[], CheckoutRefused, CheckoutServices> =>
-  runsInSandbox(agent)
-    ? agentGitHubCredentials(agent, launchGitHubCredential(agent))
-    : Effect.succeed([]);
+  repositoryToken?: Effect.Effect<AgentRepositoryRead | undefined, CheckoutRefused>,
+) => {
+  const target: ConversationTarget = { userId: ctx.userId, conversationId: agent.conversationId };
+
+  if (!runsInSandbox(agent)) return Effect.succeed([]);
+
+  if (repositoryToken === undefined || agent.githubAccess !== GITHUB_ACCESS.TOKEN) {
+    return agentGitHubCredentials(agent, launchGitHubCredential(target, agent));
+  }
+
+  return agentGitHubCredentials(
+    agent,
+    Effect.flatMap(repositoryToken, (read) =>
+      read === undefined
+        ? launchGitHubCredential(target, agent)
+        : Effect.succeed(repositoryCredentialOf(read)),
+    ),
+  );
+};
 
 const LAUNCH_SPAN = "web/agentLaunch";
 
@@ -172,10 +190,10 @@ export const prepared = <FE, FR>(
   from: Effect.Effect<ResumedSession, FE, FR>,
   queuedFirst?: OpenedLine,
   github: Effect.Effect<
-    readonly AppCredential[],
+    readonly RepositoryCredential[],
     CheckoutRefused,
     CheckoutServices
-  > = launchCredentials(agent),
+  > = launchCredentials(ctx, agent),
 ) =>
   Effect.gen(function* () {
     const bearer = randomBytes(BEARER_BYTES).toString("base64url");
@@ -370,10 +388,7 @@ export const launch = <AE, AR>(
         place.booted === true
           ? Effect.void
           : ctx.machine
-              .writeGitHubCredentials(
-                place.running,
-                withProxiedRepositories(place.running, agent, made.github),
-              )
+              .writeGitHubCredentials(place.running, made.github)
               .pipe(launchStepTimed(LAUNCH_STEP.GITHUB_TOKEN)),
       ],
       { concurrency: "unbounded", discard: true },

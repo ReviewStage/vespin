@@ -279,35 +279,36 @@ const proxyStanding = (options: ProxyHarnessOptions) =>
 
     const record = sandbox.stand({ name: options.name });
 
-    const github =
-      options.memberToken || options.teammateHolds !== undefined
-        ? githubReaching([installation], GITHUB_APP_WITH_TOKENS, {}, (sent) => {
-            const { pathname } = new URL(sent.url);
-            const named = /^\/repos\/([^/]+)\/([^/]+)$/u.exec(pathname);
+    const reachesOnToken = options.memberToken || options.teammateHolds !== undefined;
 
-            if (
-              named === null ||
-              !sent.headers.get("authorization")?.endsWith(` ${GITHUB_FIXTURE_MEMBER.TOKEN}`)
-            ) {
-              return undefined;
-            }
+    const github = reachesOnToken
+      ? githubReaching([installation], GITHUB_APP_WITH_TOKENS, {}, (sent) => {
+          const { pathname } = new URL(sent.url);
+          const named = /^\/repos\/([^/]+)\/([^/]+)$/u.exec(pathname);
 
-            const [, login, name] = named;
+          if (
+            named === null ||
+            !sent.headers.get("authorization")?.endsWith(` ${GITHUB_FIXTURE_MEMBER.TOKEN}`)
+          ) {
+            return undefined;
+          }
 
-            return Response.json({
-              id: 12_345,
-              name,
-              full_name: `${login}/${name}`,
-              owner: { login, type: "Organization" },
-              private: true,
-              default_branch: "main",
-              updated_at: "2026-10-01T00:00:00Z",
-              pushed_at: "2026-10-01T00:00:00Z",
-              html_url: `https://github.com/${login}/${name}`,
-              permissions: { admin: false, push: true, pull: true },
-            });
-          })
-        : githubReaching([installation]);
+          const [, login, name] = named;
+
+          return Response.json({
+            id: 12_345,
+            name,
+            full_name: `${login}/${name}`,
+            owner: { login, type: "Organization" },
+            private: true,
+            default_branch: "main",
+            updated_at: "2026-10-01T00:00:00Z",
+            pushed_at: "2026-10-01T00:00:00Z",
+            html_url: `https://github.com/${login}/${name}`,
+            permissions: { admin: false, push: true, pull: true },
+          });
+        })
+      : githubReaching([installation]);
 
     const forwarded: CapturedUpstream[] = [];
     const logs: string[] = [];

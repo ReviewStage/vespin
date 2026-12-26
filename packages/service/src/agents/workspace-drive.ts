@@ -25,7 +25,6 @@ import { FAN_OUT } from "../fan-out.js";
 import { GitHubApp } from "../github/github-app.js";
 import { afterResponse } from "../http/after-response.js";
 import { AgentImage } from "./coder-host/agent-image.js";
-import { type GitProxy, sandboxCredentialOf } from "./github-credential.js";
 import { forkStartSnapshot, sandboxHome } from "./sandbox-home.js";
 import {
   agentSandboxPlacement,
@@ -175,38 +174,23 @@ const workspaceDriveWanted = Effect.fn("web/workspaceDriveWanted")(function* (wo
 
 const UNREACHED = "the workspace's GitHub no longer reaches it";
 
-const UNPROXIED = "it is held on a member's token, and the deployment has no git proxy";
-
-export const credentialsOf = <R>(
-  workspaceId: string,
-  repositories: readonly ConnectedRepository[],
-  gitProxy: Effect.Effect<GitProxy | undefined, never, R>,
-) =>
+export const credentialsOf = (workspaceId: string, repositories: readonly ConnectedRepository[]) =>
   Effect.gen(function* () {
     const app = yield* GitHubApp;
-    const proxy = yield* gitProxy;
 
     const minted = yield* Effect.forEach(
       repositories,
       (each) =>
         app.repositoryReadToken(workspaceId, each.fullName, each.member).pipe(
-          Effect.map((read) => {
-            if (Option.isNone(read)) return { each, held: undefined, why: UNREACHED };
-            const { repository, bearer, access } = read.value;
-
-            const credential = sandboxCredentialOf(
-              { token: bearer.token, fullName: repository.fullName, access },
-              proxy,
-            );
-
-            return credential === undefined
-              ? { each, held: undefined, why: UNPROXIED }
-              : { each, held: { repository, credential }, why: undefined };
-          }),
+          Effect.map((token) =>
+            Option.isSome(token)
+              ? { each, token: token.value, why: undefined }
+              : { each, token: undefined, why: UNREACHED },
+          ),
           Effect.catch((failure) =>
             Effect.succeed({
               each,
-              held: undefined,
+              token: undefined,
               why: `GitHub could not be read for it: ${failure._tag}`,
             }),
           ),
@@ -215,7 +199,7 @@ export const credentialsOf = <R>(
     );
 
     return {
-      reached: minted.flatMap(({ each, held }) => (held === undefined ? [] : [{ each, ...held }])),
+      reached: minted.flatMap(({ each, token }) => (token === undefined ? [] : [{ each, token }])),
       unreached: minted.flatMap(({ each, why }) => (why === undefined ? [] : [{ each, why }])),
     };
   });

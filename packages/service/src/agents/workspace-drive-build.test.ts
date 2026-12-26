@@ -51,7 +51,6 @@ import {
 } from "effect";
 import { SqlClient } from "effect/sql";
 import { TestClock } from "effect/testing";
-import { HostedEnvironment } from "../environment.js";
 import { FIXTURE_BASE_SNAPSHOT, fixtureAgentImage } from "../testing/agent-image-fake.js";
 import { agentUserAsk } from "../testing/agent-user-command.js";
 import {
@@ -60,7 +59,7 @@ import {
   type InstallationFixture,
   openGithubUser,
 } from "../testing/github-app-fake.js";
-import { noHostedEnvironment } from "../testing/hosted-environment.js";
+import { LOCAL_AGENT_ENVIRONMENT } from "../testing/local-agent.js";
 import { AgentImage, type AgentSnapshotSource } from "./coder-host/agent-image.js";
 import { seedStanding } from "./workspace-drive.js";
 import {
@@ -80,12 +79,7 @@ const RELAY = "acme/relay";
 
 const MONOLITH = "acme/monolith";
 
-const IMAGE = Layer.succeed(AgentImage, fixtureAgentImage());
-
-const DEPLOYED = Layer.succeed(HostedEnvironment, {
-  ...noHostedEnvironment,
-  deploymentOrigin: "https://app.test",
-});
+const IMAGE = Layer.merge(Layer.succeed(AgentImage, fixtureAgentImage()), LOCAL_AGENT_ENVIRONMENT);
 
 const PRODUCTION_HOME = { provider: MEMORY_PROVIDER, namespace: "" };
 
@@ -132,11 +126,14 @@ function baseOf(vcpus: number | undefined): AgentSnapshotSource {
   return { snapshotId };
 }
 
-const SIZED_IMAGE = Layer.succeed(AgentImage, {
-  ...fixtureAgentImage(),
-  base: (vcpus) => Effect.succeed(baseOf(vcpus)),
-  fromBase: (vcpus) => (create) => create(baseOf(vcpus)),
-});
+const SIZED_IMAGE = Layer.merge(
+  Layer.succeed(AgentImage, {
+    ...fixtureAgentImage(),
+    base: (vcpus) => Effect.succeed(baseOf(vcpus)),
+    fromBase: (vcpus) => (create) => create(baseOf(vcpus)),
+  }),
+  LOCAL_AGENT_ENVIRONMENT,
+);
 
 const CLEAR_REFUSED = { UNELEVATED: "unelevated", ALWAYS: "always" } as const;
 
@@ -185,12 +182,7 @@ function copyingSandbox(
   return {
     sandbox,
     pruned,
-    services: Layer.mergeAll(
-      sandbox.layer,
-      githubReaching([installation]).layer,
-      sized.image,
-      DEPLOYED,
-    ),
+    services: Layer.mergeAll(sandbox.layer, githubReaching([installation]).layer, sized.image),
   };
 }
 
@@ -625,9 +617,7 @@ it.layer(getTestDB())("a workspace seed's build", (it) => {
 
         const next = yield* Effect.exit(
           driveBuildOpened(workspaceId, MEMORY_PROVIDER, DRIVE_BASE_MISSING.WAIT).pipe(
-            Effect.provide(
-              Layer.mergeAll(sandbox.layer, githubReaching([relayOnly]).layer, IMAGE, DEPLOYED),
-            ),
+            Effect.provide(Layer.mergeAll(sandbox.layer, githubReaching([relayOnly]).layer, IMAGE)),
           ),
         );
 
@@ -747,7 +737,7 @@ it.layer(getTestDB())("a workspace seed's build", (it) => {
           return undefined;
         });
 
-        const services = Layer.mergeAll(sandbox.layer, github.layer, IMAGE, DEPLOYED);
+        const services = Layer.mergeAll(sandbox.layer, github.layer, IMAGE);
 
         const builder = yield* driveBuildOpened(
           workspaceId,
@@ -898,13 +888,7 @@ it.layer(getTestDB())("a workspace seed's build", (it) => {
         const workspaceId = yield* openConnectedWorkspace(installation);
         const closing = { now: false };
         const sandbox = memorySandbox(row.hooks(() => closing.now));
-
-        const services = Layer.mergeAll(
-          sandbox.layer,
-          githubReaching([installation]).layer,
-          IMAGE,
-          DEPLOYED,
-        );
+        const services = Layer.mergeAll(sandbox.layer, githubReaching([installation]).layer, IMAGE);
 
         const builder = yield* builderOpened(workspaceId, services);
         closing.now = true;
@@ -932,13 +916,7 @@ it.layer(getTestDB())("a workspace seed's build", (it) => {
               : undefined,
         });
 
-        const services = Layer.mergeAll(
-          sandbox.layer,
-          githubReaching([installation]).layer,
-          IMAGE,
-          DEPLOYED,
-        );
-
+        const services = Layer.mergeAll(sandbox.layer, githubReaching([installation]).layer, IMAGE);
         const builder = yield* builderOpened(workspaceId, services);
         closing.now = true;
 

@@ -280,14 +280,14 @@ export function runInSandbox(
 
 const underCloneCredential = /* @__PURE__ */ Effect.fn("web/underCloneCredential")(function* (
   sandbox: RepositorySandbox,
-  credential: SandboxCredential,
+  credentials: readonly SandboxCredential[],
   options: SandboxRunOptions,
 ): Effect.fn.Return<void, RepositoryRefusal> {
   const ran = yield* runInSandbox(
     sandbox,
     {
       ...options,
-      env: { ...options.env, ...cloneCommandEnv(credential) },
+      env: { ...options.env, ...cloneCommandEnv(credentials) },
       within: REPOSITORY_SHELL_BOUNDS.CHECKOUT_TIMEOUT,
     },
     REPOSITORY_REFUSAL.CHECKOUT_FAILED,
@@ -304,9 +304,9 @@ const underCloneCredential = /* @__PURE__ */ Effect.fn("web/underCloneCredential
 export const cloneRepository = /* @__PURE__ */ Effect.fn("web/cloneRepository")(function* (
   sandbox: RepositorySandbox,
   confirmed: CheckoutRepository,
-  credential: SandboxCredential,
+  credentials: readonly SandboxCredential[],
 ): Effect.fn.Return<void, RepositoryRefusal> {
-  yield* underCloneCredential(sandbox, credential, {
+  yield* underCloneCredential(sandbox, credentials, {
     command: CHECKOUT_SCRIPT,
     workingDirectory: SANDBOX_PATH.WORKSPACE,
     env: {

@@ -25,7 +25,7 @@ import type {
   CheckoutRefused,
   CheckoutServices,
 } from "../coder-host/checkout.js";
-import type { AppCredential, SandboxCredential } from "../github-credential.js";
+import type { RepositoryCredential } from "../github-credential.js";
 import type { KeyRefusal, PlanRefusal, RuntimeRefusal } from "../sessions/agent-sessions.js";
 import type { FileProbe, SandboxUpload } from "./sandbox-upload.js";
 
@@ -161,7 +161,7 @@ export interface MachineOpen<B, EB, RB> {
   readonly repositoryToken: Effect.Effect<AgentRepositoryRead | undefined, CheckoutRefused>;
   readonly setup?: Effect.Effect<SandboxSetup | undefined> | undefined;
   readonly skills?: Effect.Effect<readonly SandboxFile[], StoreFailure>;
-  readonly credentials?: Effect.Effect<readonly AppCredential[], CheckoutRefused>;
+  readonly credentials?: Effect.Effect<readonly RepositoryCredential[], CheckoutRefused>;
 }
 
 export interface OpenedPlace {
@@ -257,8 +257,8 @@ export interface AgentMachineService {
   ) => Effect.Effect<void, SandboxError | StoreFailure, DatabaseServices>;
   readonly writeGitHubCredentials: <E, R>(
     place: MachinePlace,
-    credentials: Effect.Effect<readonly SandboxCredential[], E, R>,
-  ) => Effect.Effect<void, E | SandboxError, R>;
+    credentials: Effect.Effect<readonly RepositoryCredential[], E, R>,
+  ) => Effect.Effect<void, E | SandboxError, R | HostedEnvironment>;
   readonly resume: (
     found: FoundPlace,
     agent: Agent,

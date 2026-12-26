@@ -13,7 +13,7 @@ import { agentMember } from "../github/workspace-repository.js";
 import { afterResponse } from "../http/after-response.js";
 import { recordedSandboxName } from "./agent-sandbox-open.js";
 import { agentUserCommand } from "./agent-user-command.js";
-import { boxGitProxy } from "./box-git-env.js";
+import { boxCredentials } from "./box-git-env.js";
 import { runsInCloudSandbox } from "./machine/in-sandbox.js";
 import {
   COPY_HELD,
@@ -31,6 +31,7 @@ import {
 } from "./repository-copies.js";
 import { copyFailedMarkOf, ownFolderOf } from "./repository-folder.js";
 import { inWorkspace, REPOSITORY_SANDBOX_CONTRACT } from "./repository-sandbox-contract.js";
+import type { BoxClaims } from "./sandbox-git-credential-token.js";
 import { sessionPlacedSandbox } from "./sandbox-placement.js";
 import { touchAgentSandbox } from "./sandbox-use.js";
 import { savedSetups } from "./worked-repositories.js";
@@ -209,6 +210,26 @@ const copiesNeverStarted = (agentId: string, userId: string, sessionId: string) 
     ),
   );
 
+const mintedFor = (
+  claims: BoxClaims,
+  workspaceId: string,
+  repositories: readonly ConnectedRepository[],
+) =>
+  Effect.gen(function* () {
+    const { reached, unreached } = yield* credentialsOf(workspaceId, repositories);
+
+    const credentials = yield* boxCredentials(
+      claims,
+      reached.map(({ token }) => ({
+        token: token.bearer.token,
+        fullName: token.repository.fullName,
+        access: token.access,
+      })),
+    );
+
+    return { credentials, reached, unreached };
+  });
+
 const copyHeld = (sessionId: string) =>
   Effect.gen(function* () {
     const recorded = yield* recordedSandboxName(sessionId);
@@ -282,35 +303,35 @@ const copyStartedIn = Effect.fn("web/copyStartedIn")(function* (
     }),
   ];
 
-  const { reached, unreached } = yield* credentialsOf(
+  const { credentials, reached, unreached } = yield* mintedFor(
+    { session: sessionId, ...place },
     workspaceId,
     missing,
-    boxGitProxy({ session: sessionId, ...place }),
   );
 
   const ownReached = reached.find(({ each }) => each === ownEntry);
 
   const ownFolder =
-    ownReached === undefined ? undefined : workspaceFolderOf(ownReached.repository.fullName);
+    ownReached === undefined ? undefined : workspaceFolderOf(ownReached.token.repository.fullName);
 
   const distinct = reached.filter(
-    ({ each, repository }) =>
-      each === ownEntry || workspaceFolderOf(repository.fullName) !== ownFolder,
+    ({ each, token }) =>
+      each === ownEntry || workspaceFolderOf(token.repository.fullName) !== ownFolder,
   );
 
   const baseBranches = new Map(
     repositories.map((each) => [workspaceFolderOf(each.repository), each.baseBranch]),
   );
 
-  const copies = distinct.map(({ each, repository }): AgentCopyRepository => {
-    const folder = workspaceFolderOf(repository.fullName);
-    const { defaultBranch } = repository;
+  const copies = distinct.map(({ each, token }): AgentCopyRepository => {
+    const folder = workspaceFolderOf(token.repository.fullName);
+    const { defaultBranch } = token.repository;
 
     const isOwn = each === ownEntry;
 
     return {
       folder,
-      url: `https://github.com/${repository.fullName}.git`,
+      url: `https://github.com/${token.repository.fullName}.git`,
       branch: baseBranches.get(workspaceFolderOf(each.fullName)) ?? defaultBranch,
       fullName: each.fullName,
       member: each.member,
@@ -358,8 +379,6 @@ const copyStartedIn = Effect.fn("web/copyStartedIn")(function* (
 
   if (copies.length === 0) return null;
   const now = yield* DateTime.nowAsDate;
-
-  const credentials = reached.map(({ credential }) => credential);
 
   yield* copiesStarted(api, place, run, copies, credentials, COPY_HELD.KEEP).pipe(
     Effect.onError(() =>
@@ -415,22 +434,17 @@ export const agentCopyPolled = Effect.fn("web/agentCopyPolled")(function* (copy:
   const agent = due ? yield* readAgent(copy.userId, copy.agentId) : Option.none();
 
   const minted = Option.isSome(agent)
-    ? yield* credentialsOf(
+    ? yield* mintedFor(
+        { session: copy.sessionId, ...place },
         agent.value.organizationId,
         copy.copies,
-        boxGitProxy({ session: copy.sessionId, ...place }),
       )
     : undefined;
 
   const renewed = minted !== undefined && minted.unreached.length === 0;
 
   if (renewed)
-    yield* copyCredentialsWritten(
-      api,
-      place,
-      copy.run,
-      minted.reached.map(({ credential }) => credential),
-    );
+    yield* copyCredentialsWritten(opened.api, opened.place, copy.run, minted.credentials);
 
   const progress = yield* copyProgress(api, place, copy.run);
   const recorded = new Set(copy.recorded);
