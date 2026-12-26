@@ -7,7 +7,7 @@ A shell in React, drawn by SwiftUI through `@expo/ui`. Its logic lives in
 | Command | What it does |
 | --- | --- |
 | `pnpm ios -- --device "iPhone 18 Pro"` | Build a Debug app, install it, and start Metro |
-| `xcrun simctl launch booted dev.vespin.ios -fixture inbox` | Open it on fixtures, reading no server. `-agent <id>`, `-refuseWrites true`, and `-holdNotices true` go after it |
+| `xcrun simctl launch booted dev.vespin.ios -fixture inbox` | Open it on fixtures, reading no server. `-agent <id>`, `-refuseWrites true`, `-offline true`, and `-holdNotices true` go after it |
 | `xcrun simctl launch booted dev.vespin.ios -authServer stub` | Open it signed out |
 | `scripts/simulator-build.sh` | Build a Release app for the simulator, named on its last line |
 | `scripts/simulator-bundle.sh <base .app> <output .app>` | Put this checkout's JavaScript into an app already built: a minute, not thirty |
