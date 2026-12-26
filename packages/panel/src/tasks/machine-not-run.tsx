@@ -5,9 +5,9 @@ import {
   NOT_RUN_OUTCOME,
 } from "@repo/features/tool-call-model";
 import { NOTE_LINE_LOOK, NoteLine } from "@repo/ui";
-import { personActor } from "@repo/ui/actor-model";
 import { ReplayPrivate } from "@repo/ui/session-replay-marks";
 import type { ReactNode } from "react";
+import { personActor } from "../actor-model.js";
 import { ActorRef } from "../actor-ref.js";
 import { useThisMac } from "../machine-name.js";
 import { useMemberDirectory } from "../member-directory.js";

@@ -305,16 +305,8 @@ function unseen(each: ChapterHunk): boolean {
   return each.hunk === null || ignoredForChapters(each.ref.path);
 }
 
-export function chaptersModelOf(
-  own: OwnKey,
-  modelId: ChaptersModelId,
-  fetch?: typeof globalThis.fetch,
-): ChaptersModel {
-  const settings = {
-    apiKey: Redacted.value(own.key),
-    ...(fetch === undefined ? undefined : { fetch }),
-  };
-
+export function chaptersModelOf(own: OwnKey, modelId: ChaptersModelId): ChaptersModel {
+  const settings = { apiKey: Redacted.value(own.key) };
   const id = chaptersModelOn(own.provider, modelId);
 
   if (own.provider === MODEL_PROVIDER.ANTHROPIC) {

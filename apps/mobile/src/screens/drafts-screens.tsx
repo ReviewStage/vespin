@@ -19,7 +19,7 @@ import {
 } from "@repo/features/drafts-sent-model";
 import type { SentRow } from "@repo/features/sent-wire";
 import { UNSENT_SEND_KIND, UNSENT_SEND_STATE, type UnsentSend } from "@repo/features/unsent-sends";
-import { selectWorkspaces } from "@repo/host/app-state-reads";
+import { inboxItemAt, selectWorkspaces } from "@repo/host/app-state-reads";
 import {
   ConfirmAsk,
   DraftRow,
@@ -41,7 +41,6 @@ import { useChosenWorkspace } from "../chosen-workspace.js";
 import {
   agentLookOf,
   agentPlaceName,
-  findWorkspaceInboxItem,
   unsentInboxIdsOf,
   useDraftsSentActions,
   useDraftsSentAgents,
@@ -171,9 +170,7 @@ export function DraftsScreen() {
 
   const renderUnsentRow = (send: UnsentSend) => {
     const item =
-      send.kind === UNSENT_SEND_KIND.INBOX_MESSAGE
-        ? findWorkspaceInboxItem(inboxItems, send.itemId, undefined, send.taskId)
-        : undefined;
+      send.kind === UNSENT_SEND_KIND.INBOX_MESSAGE ? inboxItemAt(inboxItems, send) : undefined;
 
     const agentId = unsentAgentId(send, item?.agentId);
     const agent = agentId === undefined ? undefined : agents.get(agentId);
@@ -242,12 +239,7 @@ export function DraftsScreen() {
 
                   const item =
                     draft.place.kind === COMPOSER_DRAFT_PLACE.INBOX
-                      ? findWorkspaceInboxItem(
-                          inboxItems,
-                          draft.place.itemId,
-                          draft.place.agentId,
-                          draft.place.taskId,
-                        )
+                      ? inboxItemAt(inboxItems, draft.place)
                       : undefined;
 
                   return (

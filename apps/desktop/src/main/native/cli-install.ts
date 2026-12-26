@@ -1,6 +1,6 @@
 import os from "node:os";
 import path from "node:path";
-import { NodeChildProcessSpawner, NodeFileSystem, NodePath } from "@effect/platform-node";
+import { NodeServices } from "@effect/platform-node";
 import { CLI_INSTALL_MODE } from "@repo/features/cli-release";
 import { HOST_WIRE } from "@repo/features/host-wire";
 import { CLI_INSTALL_OUTCOME, type CliInstallAnswer } from "@repo/host/contract";
@@ -31,11 +31,13 @@ export const printed = (
   args: readonly string[],
   within: Duration.Duration,
   input?: string,
+  env?: Readonly<Record<string, string>>,
 ): Effect.Effect<Result.Result<string, string>, never, ChildProcessSpawner.ChildProcessSpawner> =>
   Effect.scoped(
     Effect.gen(function* () {
       const handle = yield* ChildProcess.make(command, [...args], {
         stdin: input === undefined ? "ignore" : Stream.make(new TextEncoder().encode(input)),
+        ...(env === undefined ? undefined : { env: { ...env }, extendEnv: true }),
       });
 
       const [out, said] = yield* Effect.all(
@@ -94,13 +96,7 @@ function loginShell(): string {
   }
 }
 
-const layers = Layer.mergeAll(
-  Layer.provideMerge(
-    NodeChildProcessSpawner.layer,
-    Layer.mergeAll(NodeFileSystem.layer, NodePath.layer),
-  ),
-  FetchHttpClient.layer,
-);
+const layers = Layer.merge(NodeServices.layer, FetchHttpClient.layer);
 
 export function installCli(serviceBaseUrl: string): Effect.Effect<CliInstallAnswer> {
   const folder = path.join(os.homedir(), ...LINK_FOLDER);

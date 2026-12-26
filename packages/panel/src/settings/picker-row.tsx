@@ -1,3 +1,4 @@
+import { ROW_SEARCH } from "@repo/features/search-score";
 import { searchAnchorProps } from "@repo/settings/settings-anchors";
 import {
   CHIP_LOOK,
@@ -53,8 +54,6 @@ interface PickerProps {
   anchor?: string | undefined;
   disabled?: boolean | undefined;
   locked?: string | undefined;
-  hint?: string | undefined;
-  card?: React.ReactNode;
   align?: PopoverAlign | undefined;
   width?: ChipWidth | undefined;
   look?: typeof CHIP_LOOK.FIELD | typeof CHIP_LOOK.TOOLBAR | undefined;
@@ -87,8 +86,6 @@ export function Picker({
   anchor,
   disabled,
   locked,
-  hint,
-  card,
   align = POPOVER_ALIGN.END,
   width = CHIP_WIDTH.FIELD,
   look = CHIP_LOOK.FIELD,
@@ -143,10 +140,7 @@ export function Picker({
       className={`settings-picker relative inline-flex min-w-0 items-center ${width === CHIP_WIDTH.FILL ? "w-full" : "flex-initial"}`}
       ref={row}
     >
-      <Tooltip
-        label={open ? undefined : (locked ?? hint ?? (iconOnly ? valueLabel : undefined))}
-        card={open ? undefined : card}
-      >
+      <Tooltip label={open ? undefined : (locked ?? (iconOnly ? valueLabel : undefined))}>
         {look === CHIP_LOOK.FIELD && !iconOnly ? (
           <SelectTrigger {...button} className={FIELD_WIDTH[width]} icon={valueIcon}>
             {words}
@@ -166,6 +160,7 @@ export function Picker({
       </Tooltip>
       {drawn.mounted ? (
         <SearchableMenu
+          search={ROW_SEARCH}
           leaving={drawn.leaving}
           ref={drawn.ref}
           id={menuId}

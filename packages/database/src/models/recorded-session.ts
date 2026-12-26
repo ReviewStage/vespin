@@ -123,18 +123,6 @@ const claimSession = SqlSchema.void({
     ),
 });
 
-const findRecordedSession = SqlSchema.findOneOption({
-  Request: Schema.String,
-  Result: StandingSessionSchema,
-  execute: (conversationId) =>
-    Database.use((db) =>
-      db
-        .select({ runtimeSessionId: conversations.runtimeSessionId })
-        .from(conversations)
-        .where(eq(conversations.id, conversationId)),
-    ),
-});
-
 const findStandingSessions = findRows({
   Request: Schema.Struct({
     userId: Schema.NullOr(Schema.String),
@@ -203,7 +191,6 @@ export const claimRuntimeSession = /* @__PURE__ */ Effect.fn("web/claimRuntimeSe
   now: Date,
 ): Effect.fn.Return<boolean, StoreFailure, DatabaseServices> {
   yield* claimSession({ ...target, runtimeSessionId, now });
-  const recorded = yield* findRecordedSession(target.conversationId);
 
-  return Option.isSome(recorded) && recorded.value.runtimeSessionId === runtimeSessionId;
+  return (yield* recordedRuntimeSession(target)) === runtimeSessionId;
 });

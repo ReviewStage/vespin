@@ -30,7 +30,7 @@ type ListedSchemaNode =
   | { readonly type: "object"; readonly description?: string; readonly additionalProperties: true }
   | { readonly anyOf: readonly ListedSchemaNode[]; readonly description?: string };
 
-function listedNode(node: JsonSchemaNode): ListedSchemaNode {
+export function listedNode(node: JsonSchemaNode): ListedSchemaNode {
   if ("anyOf" in node) return { ...node, anyOf: node.anyOf.map(listedNode) };
 
   if (node.type === "string") {

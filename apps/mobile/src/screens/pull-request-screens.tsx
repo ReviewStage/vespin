@@ -1202,6 +1202,7 @@ function PullRequestPage({
   return page(
     <RowList
       look={LIST_LOOK.PLAIN}
+      headersPin
       holdsRows={older !== undefined}
       onSelect={(row) => {
         const route = pushes.get(row);

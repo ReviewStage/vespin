@@ -1,5 +1,5 @@
 import { waitingOnYouWords } from "./agent-approval-model.js";
-import { AGENT_PART, type AgentPart, agentParts, isShownSet } from "./agent-parts.js";
+import { AGENT_PART, type AgentPart, agentParts, isShownSet, isUsageHold } from "./agent-parts.js";
 import { isChatSendTool } from "./agent-tools.js";
 import type { AgentTranscriptMessage } from "./agent-wire.js";
 import { type WordChange, wordChanges } from "./description-diff.js";
@@ -210,13 +210,17 @@ export function chatSendingPlaces(
 function turnWork(
   transcript: readonly AgentTranscriptMessage[],
   running: string | undefined,
+  holdDocked: boolean,
 ): Pick<ManagerChatView, "work" | "live"> {
   const work = new Map<string, readonly AgentPart[]>();
   let live: readonly AgentPart[] = [];
 
   for (const message of transcript) {
     if (!isAgentTurn(message)) continue;
-    const parts = agentParts(message).filter(isWork);
+
+    const parts = agentParts(message).filter(
+      (part) => isWork(part) && !(holdDocked && isUsageHold(part)),
+    );
 
     if (message.id === running) live = parts;
     else if (parts.length > 0) work.set(message.id, parts);
@@ -464,9 +468,10 @@ export function managerChatView(
     readonly running: string | undefined;
     readonly sending?: readonly ChatSendingMark[];
     readonly workAt?: Map<string, string> | undefined;
+    readonly holdDocked?: boolean;
   },
 ): ManagerChatView {
-  const { work, live } = turnWork(transcript, options.running);
+  const { work, live } = turnWork(transcript, options.running, options.holdDocked === true);
   const ordered = rows.toReversed();
   const firstOfTurn = new Map<string, ManagerChatLiveMessage>();
   const held = options.workAt;

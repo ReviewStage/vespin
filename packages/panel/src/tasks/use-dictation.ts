@@ -55,6 +55,7 @@ export interface DictationControl {
   start: () => void;
   finish: () => void;
   cancel: () => void;
+  toggle: () => void;
   onFieldKey: (event: KeyboardEvent) => boolean;
 }
 
@@ -298,6 +299,12 @@ export function useDictation(input: {
       });
   };
 
+  const toggle = () => {
+    if (phase === DICTATION_PHASE.IDLE) start();
+    else if (phase === DICTATION_PHASE.RECORDING && recording.current === undefined) cancel();
+    else finish();
+  };
+
   const onFieldKey = (event: KeyboardEvent): boolean => {
     if (phase === DICTATION_PHASE.IDLE) return false;
 
@@ -320,5 +327,5 @@ export function useDictation(input: {
     return false;
   };
 
-  return { phase, analyzer, startedAt, start, finish, cancel, onFieldKey };
+  return { phase, analyzer, startedAt, start, finish, cancel, toggle, onFieldKey };
 }

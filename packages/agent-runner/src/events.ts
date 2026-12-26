@@ -23,6 +23,7 @@ import {
 import * as HttpClient from "effect/http/HttpClient";
 import * as HttpClientRequest from "effect/http/HttpClientRequest";
 import {
+  RUNNER_EVENT,
   RUNNER_EVENTS_MAX_BYTES,
   RUNNER_HEARTBEAT,
   RUNNER_KEPT_PICTURE_KEY,
@@ -65,6 +66,16 @@ export interface EventSink {
   readonly drainStopped: Effect.Effect<void, EventsUndelivered>;
   readonly undelivered: Effect.Effect<EventsUndelivered>;
   readonly withhold: (secret: Redacted.Redacted) => Effect.Effect<void>;
+}
+
+const LOGGED_TYPES: ReadonlySet<string> = new Set([RUNNER_EVENT.END, "result", "status", "system"]);
+
+const TASK_NOTIFICATION = "task_notification";
+
+function reachesLogs(message: RunnerMessage): boolean {
+  if (!("type" in message) || !LOGGED_TYPES.has(message.type)) return false;
+
+  return !("subtype" in message) || message.subtype !== TASK_NOTIFICATION;
 }
 
 const BYTES_LEFT_OUT = "";
@@ -135,28 +146,28 @@ class EventWalk {
   room = EVENT_WORDS_MAX;
 
   constructor(
-    readonly secrets: readonly string[],
+    readonly shown: (text: string) => string,
     readonly keep: KeepPicture,
   ) {}
 
   words(text: string): string {
-    const scrubbed = redactedText(text, this.secrets);
-    const bytes = Buffer.byteLength(scrubbed, "utf8");
+    const shown = this.shown(text);
+    const bytes = Buffer.byteLength(shown, "utf8");
 
     if (bytes <= WORDS_KEPT_WHOLE || bytes <= this.room) {
       this.room = Math.max(0, this.room - bytes);
 
-      return scrubbed;
+      return shown;
     }
 
-    const cut = cutWords(scrubbed, this.room);
+    const cut = cutWords(shown, this.room);
     this.room = 0;
 
     return cut;
   }
 }
 
-const redacted = Effect.fnUntraced(function* (
+const boundedJson = Effect.fnUntraced(function* (
   value: Json,
   walk: EventWalk,
 ): Effect.fn.Return<Json> {
@@ -165,7 +176,7 @@ const redacted = Effect.fnUntraced(function* (
   if (isWireArray(value)) {
     const each: Json[] = [];
 
-    for (const item of value) each.push(yield* redacted(item, walk));
+    for (const item of value) each.push(yield* boundedJson(item, walk));
 
     return each;
   }
@@ -182,7 +193,7 @@ const redacted = Effect.fnUntraced(function* (
   const walked: [string, Json][] = [];
 
   for (const [key, each] of Object.entries(inline?.leftOut ?? object)) {
-    walked.push([redactedText(key, walk.secrets), yield* redacted(each, walk)]);
+    walked.push([walk.shown(key), yield* boundedJson(each, walk)]);
   }
 
   return Object.fromEntries(walked);
@@ -228,9 +239,13 @@ const eventText = Effect.fnUntraced(function* (
 ): Effect.fn.Return<string> {
   const values = longestFirst(secrets.map((secret) => Redacted.value(secret)));
 
+  const shown = reachesLogs(event.message)
+    ? (text: string) => redactedText(text, values)
+    : (text: string) => text;
+
   const json: Json = JSON.parse(JSON.stringify(event));
 
-  return JSON.stringify(yield* redacted(json, new EventWalk(values, keep)));
+  return JSON.stringify(yield* boundedJson(json, new EventWalk(shown, keep)));
 });
 
 const decodePictureAnswer = Schema.decodeUnknownOption(Schema.Struct({ picture: WireValueSchema }));

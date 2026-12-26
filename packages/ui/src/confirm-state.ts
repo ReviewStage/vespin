@@ -1,4 +1,3 @@
-import { ACTION_RESULT_STATUS, type ActionResult } from "@repo/wire";
 import { useCallback, useInsertionEffect, useMemo, useRef, useState } from "react";
 import { useKeptShownWhile } from "./components/kept-pane/kept-pane.js";
 import type { ReportedFailure } from "./reported-failure.js";
@@ -42,12 +41,18 @@ export interface ConfirmRejection {
   readonly failure: ReportedFailure;
 }
 
-export type ConfirmFailure = (refused: ActionResult) => ReportedFailure;
+const ACCEPTED = "accepted";
+
+type ConfirmAnswer =
+  | { readonly status: typeof ACCEPTED }
+  | { readonly status: "rejected" | "unsupported"; readonly reason: string };
+
+export type ConfirmFailure = (refused: ConfirmAnswer) => ReportedFailure;
 
 export interface ConfirmAct {
   readonly run: () => Promise<void>;
   readonly busy: boolean;
-  readonly refused: ActionResult | undefined;
+  readonly refused: ConfirmAnswer | undefined;
   readonly reset: () => void;
 }
 
@@ -149,7 +154,7 @@ export function useConfirm(
 
   const rejection = useMemo(
     () =>
-      refused === undefined || refused.status === ACTION_RESULT_STATUS.ACCEPTED
+      refused === undefined || refused.status === ACCEPTED
         ? undefined
         : { words: refused.reason, failure: newestFailure.current(refused) },
     [refused],

@@ -4,10 +4,12 @@ import type {
   SessionCronSummary,
 } from "@anthropic-ai/claude-agent-sdk";
 import type { SDKMessage as CursorSdkMessage, ModelCallCompletedUpdate } from "@cursor/sdk";
-import { UUID_PATTERN, type WireValue } from "@repo/wire";
+import { type Harness, RUNNER_HARNESS, UUID_PATTERN, type WireValue } from "@repo/wire";
 import type { GoalNotice } from "@repo/wire/ui-messages";
 import { Option, Predicate, Schema } from "effect";
 import type { CodexErrorInfo, ServerNotification } from "./codex-protocol/index.js";
+
+export { type Harness, RUNNER_HARNESS };
 
 export const RUNNER_ENV = {
   BEARER: "APP_RUNNER_TOKEN",
@@ -64,7 +66,7 @@ export const INSTALLED_SKILLS = {
   PLUGIN: "workspace",
 } as const;
 
-export const MCP_SERVER = "team";
+export { MCP_SERVER } from "@repo/wire";
 
 const MCP_TOOL_NAME = { LEAD: "mcp__", SEPARATOR: "__" } as const;
 
@@ -176,15 +178,6 @@ export const CLAUDE_CODE_UNASKED_TOOLS = [
 ] as const;
 
 const AllowedCommandsSchema = Schema.Array(Schema.Array(Schema.String));
-
-export const RUNNER_HARNESS = {
-  CLAUDE_CODE: "claude_code",
-  CODEX: "codex",
-  CURSOR: "cursor",
-  GEMINI: "gemini",
-} as const;
-
-export type Harness = (typeof RUNNER_HARNESS)[keyof typeof RUNNER_HARNESS];
 
 export const LAUNCH_PATH = {
   SOURCE_SNAPSHOT: "source_snapshot",
@@ -431,6 +424,7 @@ export type RunnerTrace = typeof RunnerTraceSchema.Type;
 export const ClaudeCodeConfigSchema = Schema.Struct({
   harness: Schema.optionalKey(Schema.Literal(RUNNER_HARNESS.CLAUDE_CODE)),
   cwd: Schema.String,
+  checkout: Schema.optionalKey(Schema.String),
   manager: Schema.optionalKey(Schema.Literal(true)),
   agentId: Schema.optionalKey(Schema.String),
   executable: Schema.String,
@@ -462,6 +456,7 @@ export type ClaudeCodeConfig = typeof ClaudeCodeConfigSchema.Type;
 export const CodexConfigSchema = Schema.Struct({
   harness: Schema.Literal(RUNNER_HARNESS.CODEX),
   cwd: Schema.String,
+  checkout: Schema.optionalKey(Schema.String),
   manager: Schema.optionalKey(Schema.Literal(true)),
   agentId: Schema.optionalKey(Schema.String),
   executable: Schema.String,
@@ -510,6 +505,7 @@ export const CURSOR_AGENT_PREFIX = "agent-";
 export const CursorConfigSchema = Schema.Struct({
   harness: Schema.Literal(RUNNER_HARNESS.CURSOR),
   cwd: Schema.String,
+  checkout: Schema.optionalKey(Schema.String),
   manager: Schema.optionalKey(Schema.Literal(true)),
   agentId: Schema.optionalKey(Schema.String),
   sdk: Schema.String,
@@ -561,6 +557,7 @@ export type AgyToolListing = typeof AgyToolListingSchema.Type;
 export const GeminiConfigSchema = Schema.Struct({
   harness: Schema.Literal(RUNNER_HARNESS.GEMINI),
   cwd: Schema.String,
+  checkout: Schema.optionalKey(Schema.String),
   manager: Schema.optionalKey(Schema.Literal(true)),
   executable: Schema.optionalKey(Schema.String),
   agentId: Schema.optionalKey(Schema.String),
@@ -593,6 +590,10 @@ export const RunnerConfigSchema = Schema.Union([
 ]);
 
 export type RunnerConfig = typeof RunnerConfigSchema.Type;
+
+export function checkoutOf(config: Pick<RunnerConfig, "cwd" | "checkout">): string {
+  return config.checkout ?? config.cwd;
+}
 
 const TextBlockSchema = Schema.Struct({ type: Schema.Literal("text"), text: Schema.String });
 
@@ -783,7 +784,7 @@ export const CONNECTION_LOST_DETAIL = {
 
 export const CURSOR_LOGIN_COMMAND = "cursor-login";
 
-export const CURSOR_SIGNED_OUT_DETAIL = `Cursor isn't signed in on this Mac. Run vespin-host ${CURSOR_LOGIN_COMMAND} in Terminal there and approve the sign-in in your browser, then send a message.`;
+export const CURSOR_SIGNED_OUT_DETAIL = `Grok Build isn't signed in on this Mac. Run vespin-host ${CURSOR_LOGIN_COMMAND} in Terminal there and approve the sign-in in your browser, then send a message.`;
 
 export const CURSOR_KEY_REFUSED = "cursor_key_refused";
 
@@ -842,7 +843,7 @@ export const RUNNER_UNANSWERED = {
   SILENCE_MS: 5 * 60 * 1_000,
 } as const;
 
-export const CURSOR_SILENT_DETAIL = `Cursor stopped answering for ${RUNNER_UNANSWERED.SILENCE_MS / 60_000} minutes, so the turn was ended. Send a message to try again.`;
+export const CURSOR_SILENT_DETAIL = `Grok Build stopped answering for ${RUNNER_UNANSWERED.SILENCE_MS / 60_000} minutes, so the turn was ended. Send a message to try again.`;
 
 export const GEMINI_UNANSWERED = {
   SILENCE_MS: 12 * 60 * 1_000,
@@ -948,6 +949,7 @@ export const GEMINI_EVENT = {
   SESSION: "gemini_session",
   PROMPT_ENDED: "gemini_prompt_ended",
   QUOTA: "gemini_quota",
+  MODELS: "gemini_models",
 } as const;
 
 export interface GeminiSessionOpened {
@@ -978,28 +980,41 @@ export interface GeminiQuotaRead {
   readonly failed?: true;
 }
 
-export const GEMINI_SESSION_UPDATE = "session/update";
+export interface GeminiModelsRead {
+  readonly type: typeof GEMINI_EVENT.MODELS;
+  readonly models: readonly string[];
+}
 
-export const GEMINI_UPDATE = {
+export const ACP_SESSION_UPDATE = "session/update";
+
+export const ACP_UPDATE = {
   USER_MESSAGE_CHUNK: "user_message_chunk",
   AGENT_MESSAGE_CHUNK: "agent_message_chunk",
   AGENT_THOUGHT_CHUNK: "agent_thought_chunk",
   TOOL_CALL: "tool_call",
   TOOL_CALL_UPDATE: "tool_call_update",
+  PLAN: "plan",
   USAGE_UPDATE: "usage_update",
 } as const;
 
-export interface GeminiNotification {
+export interface AcpNotification {
   readonly jsonrpc?: "2.0";
-  readonly method: typeof GEMINI_SESSION_UPDATE;
+  readonly method: typeof ACP_SESSION_UPDATE;
   readonly params: { readonly sessionId: string; readonly update: WireValue };
 }
+
+export const GEMINI_SESSION_UPDATE = ACP_SESSION_UPDATE;
+
+export const GEMINI_UPDATE = ACP_UPDATE;
+
+export type GeminiNotification = AcpNotification;
 
 export type GeminiMessage =
   | GeminiNotification
   | GeminiSessionOpened
   | GeminiPromptEnded
-  | GeminiQuotaRead;
+  | GeminiQuotaRead
+  | GeminiModelsRead;
 
 export type RunnerMessage =
   | ClaudeCodeMessage

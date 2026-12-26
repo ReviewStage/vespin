@@ -1,9 +1,7 @@
 import assert from "node:assert/strict";
-import { randomUUID } from "node:crypto";
 import { it } from "@effect/vitest";
 import { Database } from "@repo/database/core/query";
-import { user } from "@repo/database/schemas/auth";
-import { getTestDB, openInstallationWorkspace } from "@repo/database/testing";
+import { getTestDB, openAccount, openInstallationWorkspace } from "@repo/database/testing";
 import { GITHUB_REPOSITORIES_QUERY } from "@repo/features";
 import {
   PULL_REQUEST_ACTION,
@@ -16,6 +14,7 @@ import { SqlClient } from "effect/sql";
 import { pullRequestChaptersProcedures } from "../chapters/pull-request-chapters-procedures.js";
 import { HOSTED_HTTP_STATUS } from "../http/http.js";
 import type { WebServices } from "../runtime.js";
+import { sessionOfBearer } from "../testing/bearer-session.js";
 import { githubReaching, openGithubUser, standingGithubRow } from "../testing/github-app-fake.js";
 import { hostedFetchAsClient } from "../testing/hosted-client.js";
 import type { GitHubApp } from "./github-app.js";
@@ -40,6 +39,11 @@ const NUMBERED_ASKS = [
 const REVIEW_OPTIONS_READ = {
   method: HTTP_METHOD.GET,
   path: "/api/pull-requests/review-options",
+} as const;
+
+const EDIT_HISTORY_READ = {
+  method: HTTP_METHOD.GET,
+  path: "/api/pull-requests/edit-history?subject=IC_ours",
 } as const;
 
 const CHAPTERS_READ = { method: HTTP_METHOD.GET, path: "/api/pull-requests/chapters" } as const;
@@ -153,48 +157,47 @@ function editedRead(sent: { readonly url: string; readonly body: string }): Resp
   return Response.json({ data: { node: EDITED_NODES.get(asked.variables?.id ?? "") ?? null } });
 }
 
+const openRelay = (
+  installationId: number,
+  reply: (sent: { readonly url: string; readonly body: string }) => Response | undefined,
+) =>
+  Effect.gen(function* () {
+    const github = githubReaching(
+      [{ id: installationId, login: "acme", repositories: [{ owner: "acme", name: "relay" }] }],
+      undefined,
+      {},
+      reply,
+    );
+
+    const member = yield* openGithubUser();
+    const outsider = yield* openAccount;
+
+    const workspace = yield* openInstallationWorkspace(member, {
+      installationId,
+      accountId: installationId + 2_000,
+      accountLogin: "acme",
+    });
+
+    const services = Layer.mergeAll(
+      Layer.succeed(SqlClient.SqlClient, yield* SqlClient.SqlClient),
+      Layer.succeed(Database, yield* Database),
+      Layer.succeed(Clock.Clock, yield* Clock.Clock),
+      github.layer,
+    );
+
+    return { github, member, outsider, workspace, services };
+  });
+
 it.layer(getTestDB())("a pull request by its repository and number", (it) => {
   it.effect(
     "a non-member is refused on every read and write exactly as a pull request the repository does not hold",
     () =>
       Effect.gen(function* () {
-        const github = githubReaching(
-          [{ id: 7802, login: "acme", repositories: [{ owner: "acme", name: "relay" }] }],
-          undefined,
-          {},
-          relayRead,
-        );
-
-        const member = yield* openGithubUser();
-        const outsider = `user-${randomUUID()}`;
-        yield* (yield* Database)
-          .insert(user)
-          .values({ id: outsider, name: "Test User", email: `${outsider}@app.test` });
-
-        const workspace = yield* openInstallationWorkspace(member, {
-          installationId: 7802,
-          accountId: 9802,
-          accountLogin: "acme",
-        });
-
-        const services = yield* Effect.context<GitHubApp>().pipe(
-          Effect.provide(
-            Layer.mergeAll(
-              Layer.succeed(SqlClient.SqlClient, yield* SqlClient.SqlClient),
-              Layer.succeed(Database, yield* Database),
-              Layer.succeed(Clock.Clock, yield* Clock.Clock),
-              github.layer,
-            ),
-          ),
-        );
+        const { github, member, outsider, workspace, services } = yield* openRelay(7802, relayRead);
+        const context = yield* Effect.context<GitHubApp>().pipe(Effect.provide(services));
 
         const seams = {
-          resolveUserId: (incoming: Request) =>
-            Effect.succeed(
-              Option.fromNullishOr(
-                incoming.headers.get("authorization")?.match(/^Bearer (user-.+)$/u)?.[1],
-              ),
-            ),
+          resolveUserId: sessionOfBearer,
         };
 
         const handle = hostedFetchAsClient({
@@ -221,7 +224,7 @@ it.layer(getTestDB())("a pull request by its repository and number", (it) => {
 
             // SAFETY: the procedures yield the database, the clock, the GitHub App, and its HTTP client alone, which is all a test provides of the web runtime's services.
             const response = yield* Effect.promise(() =>
-              handle(request, services as Context.Context<WebServices>),
+              handle(request, context as Context.Context<WebServices>),
             );
 
             return { status: response.status, text: yield* Effect.promise(() => response.text()) };
@@ -258,6 +261,7 @@ it.layer(getTestDB())("a pull request by its repository and number", (it) => {
         }
 
         assert.deepEqual(yield* ask(CHAPTERS_READ, outsider, 42), notFound);
+        assert.deepEqual(yield* ask(EDIT_HISTORY_READ, outsider, 42), notFound);
         const options = yield* ask(REVIEW_OPTIONS_READ, member, 99);
         assert.equal(options.status, HOSTED_HTTP_STATUS.OK);
         assert.deepEqual(JSON.parse(options.text), {
@@ -272,40 +276,11 @@ it.layer(getTestDB())("a pull request by its repository and number", (it) => {
     "an image a pull request's overview names is served to a member of the workspace, and refused to anyone else before it is read",
     () =>
       Effect.gen(function* () {
-        const github = githubReaching(
-          [{ id: 7803, login: "acme", repositories: [{ owner: "acme", name: "relay" }] }],
-          undefined,
-          {},
-          relayRead,
-        );
-
-        const member = yield* openGithubUser();
-        const outsider = `user-${randomUUID()}`;
-        yield* (yield* Database)
-          .insert(user)
-          .values({ id: outsider, name: "Test User", email: `${outsider}@app.test` });
-
-        const workspace = yield* openInstallationWorkspace(member, {
-          installationId: 7803,
-          accountId: 9803,
-          accountLogin: "acme",
-        });
-
-        const services = Layer.mergeAll(
-          Layer.succeed(SqlClient.SqlClient, yield* SqlClient.SqlClient),
-          Layer.succeed(Database, yield* Database),
-          Layer.succeed(Clock.Clock, yield* Clock.Clock),
-          github.layer,
-        );
+        const { github, member, outsider, workspace, services } = yield* openRelay(7803, relayRead);
 
         const { handler, dispose } = HttpRouter.toWebHandler(
           pullRequestsApp({
-            resolveUserId: (incoming: Request) =>
-              Effect.succeed(
-                Option.fromNullishOr(
-                  incoming.headers.get("authorization")?.match(/^Bearer (user-.+)$/u)?.[1],
-                ),
-              ),
+            resolveUserId: sessionOfBearer,
           }).pipe(HttpRouter.provideRequest(services)),
           { disableLogger: true },
         );
@@ -339,31 +314,8 @@ it.layer(getTestDB())("a pull request by its repository and number", (it) => {
     "an edit history is read newest first with its deleted versions, once each, and only for a body of the pull request asked",
     () =>
       Effect.gen(function* () {
-        const github = githubReaching(
-          [{ id: 7804, login: "acme", repositories: [{ owner: "acme", name: "relay" }] }],
-          undefined,
-          {},
-          editedRead,
-        );
-
-        const member = yield* openGithubUser();
-
-        const workspace = yield* openInstallationWorkspace(member, {
-          installationId: 7804,
-          accountId: 9804,
-          accountLogin: "acme",
-        });
-
-        const services = yield* Effect.context<GitHubApp>().pipe(
-          Effect.provide(
-            Layer.mergeAll(
-              Layer.succeed(SqlClient.SqlClient, yield* SqlClient.SqlClient),
-              Layer.succeed(Database, yield* Database),
-              Layer.succeed(Clock.Clock, yield* Clock.Clock),
-              github.layer,
-            ),
-          ),
-        );
+        const { member, workspace, services } = yield* openRelay(7804, editedRead);
+        const context = yield* Effect.context<GitHubApp>().pipe(Effect.provide(services));
 
         const handle = hostedFetchAsClient({
           pullRequests: repositoryPullRequestProcedures({
@@ -381,7 +333,7 @@ it.layer(getTestDB())("a pull request by its repository and number", (it) => {
 
             // SAFETY: the procedures yield the database, the clock, the GitHub App, and its HTTP client alone, which is all a test provides of the web runtime's services.
             const response = yield* Effect.promise(() =>
-              handle(new Request(url), services as Context.Context<WebServices>),
+              handle(new Request(url), context as Context.Context<WebServices>),
             );
 
             return JSON.parse(yield* Effect.promise(() => response.text()));

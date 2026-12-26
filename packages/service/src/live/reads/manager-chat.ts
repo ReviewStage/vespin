@@ -181,12 +181,7 @@ export const managerChatThreadRead = bindLiveRead(MANAGER_CHAT_THREAD_READ, {
   statements: ({ userId, id, root, before }, reached) => {
     const spans = threadSpans(id, root, before);
 
-    const replies = queryBuilder
-      .select({ id: chatColumns.id })
-      .from(inboxMessage)
-      .where(and(eq(chatColumns.agentId, id), spans.replies.from))
-      .orderBy(desc(chatColumns.seq))
-      .limit(spans.replies.limit);
+    const replies = pageMessageIds(id, spans.replies);
 
     const asked: PageSpan = {
       from: or(inArray(chatColumns.id, replies), spans.root.from),

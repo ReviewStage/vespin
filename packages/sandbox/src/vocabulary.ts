@@ -109,6 +109,7 @@ function asked(call: SandboxCall | undefined): string {
 export class SandboxUnavailable extends Data.TaggedError("SandboxUnavailable")<{
   readonly call?: SandboxCall;
   readonly retryable?: boolean;
+  readonly retryAfterSeconds?: number;
   readonly detail?: string;
   readonly hostOffline?: true;
   readonly hostRemoved?: true;
@@ -119,6 +120,12 @@ export class SandboxUnavailable extends Data.TaggedError("SandboxUnavailable")<{
 
     return this.detail === undefined ? answer : `${answer}: ${this.detail}`;
   }
+}
+
+export function isStartLimited(
+  failure: unknown,
+): failure is SandboxUnavailable & { readonly retryAfterSeconds: number } {
+  return failure instanceof SandboxUnavailable && failure.retryAfterSeconds !== undefined;
 }
 
 export class SandboxGone extends Data.TaggedError("SandboxGone")<{

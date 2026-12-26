@@ -159,10 +159,6 @@ export const SHOW_MORE_WORDS = "Show more";
 
 export const SHOW_LESS_WORDS = "Show less";
 
-export function selectedWords(count: number): string {
-  return `${formatCount(count)} selected`;
-}
-
 export const SELECTION_WORDS = {
   SELECTED: "Selected",
   CLEAR: "Clear",

@@ -187,7 +187,7 @@ export function ReviewPress({
 }: {
   className: string;
   words: ReviewWords;
-  to: ReactNode;
+  to?: ReactNode;
   count: number;
   open: boolean;
   onOpen: (open: boolean) => void;

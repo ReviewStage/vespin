@@ -1,6 +1,10 @@
 import { signedInAccountId } from "@repo/credentials/snapshot";
-import { teammateStarter } from "@repo/features/agent-starter";
-import { AGENT_BOUNDS } from "@repo/features/agent-wire";
+import { firstNameOf } from "@repo/features/agent-starter";
+import {
+  AGENT_BOUNDS,
+  AGENT_CREDENTIAL_SOURCE,
+  type AgentCredentialSource,
+} from "@repo/features/agent-wire";
 import { DEFAULT_AUTOMATIONS_ORDER } from "@repo/features/automation-list-model";
 import { AUTOMATION_TARGET, type AutomationSummary } from "@repo/features/automation-wire";
 import { READING_AUTOMATIONS } from "@repo/features/automation-words";
@@ -10,11 +14,15 @@ import { MANAGER_FACE_FAILED, type ManagerFace } from "@repo/features/manager-fa
 import { MEMORY_SCOPE } from "@repo/features/memory-settings-words";
 import { FAILURE_SURFACE } from "@repo/features/shown-failure";
 import { loadingWords } from "@repo/features/words";
+import { managesWorkspace } from "@repo/features/workspace-role";
+import { PERMISSION_MODE_HINT, PERMISSION_MODE_LABEL } from "@repo/settings";
 import {
   BUTTON_VARIANT,
   Button,
   CHIP_LOOK,
   CHIP_WIDTH,
+  CHOICE_BAR_LOOK,
+  ChoiceBar,
   EditActions,
   EmptyState,
   ErrorState,
@@ -43,7 +51,9 @@ import { renameWrite } from "../rename-write.js";
 import { ManagerSlackAppRow } from "../settings/manager-slack-app-row.js";
 import { replayMaskedError } from "../settings/marks.js";
 import { MemorySection } from "../settings/memory-page.js";
+import { SelectRow } from "../settings/select-row.js";
 import { usePhoneRoom } from "../stage-room.js";
+import { MODE_GLYPH, MODE_GROUP } from "../tasks/agent-approvals.js";
 import { type AgentBox, useAgentBox } from "../tasks/agent-box.js";
 import { RENAME_FAILED } from "../tasks/agent-model.js";
 import { AgentModelChip } from "../tasks/agent-model-chip.js";
@@ -89,10 +99,16 @@ const WORDS = {
   NO_AUTOMATIONS: "No automations send it work yet.",
   AUTOMATIONS_UNREAD: "Couldn't load the automations.",
   MANAGER_UNREAD: "Couldn't load this Manager.",
-  RUNS_ON_YOURS: "Runs on your subscriptions.",
-  RUNS_ON_PREFIX: "Runs on ",
-  RUNS_ON_SUFFIX: "'s subscriptions.",
-  STARTS_ON_YOURS: " Agents it starts for you run on yours.",
+  USAGE: "Usage",
+  USAGE_YOU: "You",
+  USAGE_OWNER: "Owner",
+  USAGE_WORKSPACE: "Workspace",
+  USAGE_YOU_LINE: "Counts against your plans and keys.",
+  USAGE_OWNER_LINE: "Counts against the owner's plans and keys.",
+  USAGE_PREFIX: "Counts against ",
+  USAGE_SUFFIX: "'s plans and keys.",
+  USAGE_WORKSPACE_LINE: "Uses workspace API keys in Settings › Agents.",
+  USAGE_FAILED: "The usage setting was not saved.",
 } as const;
 
 type SettingsManager = ManagerSettingsSubject & {
@@ -117,11 +133,9 @@ function renamedTo(typed: string | undefined, standing: string): string | undefi
 function IdentityRow({
   agent,
   agents,
-  renamable,
 }: {
   agent: SettingsManager;
   agents: Pick<AgentsControl, "rename" | "onFace">;
-  renamable: boolean;
 }): React.JSX.Element {
   const name = agent.title ?? "";
   const renaming = useMutation(agents.rename.options);
@@ -153,7 +167,7 @@ function IdentityRow({
             value={rename.asked ?? name}
             label={WORDS.NAME}
             editing={rename.editing}
-            onBegin={renamable ? rename.begin : undefined}
+            onBegin={rename.begin}
             onEnd={({ value }) => rename.end(renamedTo(value, name))}
           />
         </ReplayPrivate>
@@ -166,43 +180,97 @@ function IdentityRow({
   );
 }
 
-function PayerLine({
-  agent,
-  me,
+function UsageLine({
+  source,
+  yours,
+  owner,
 }: {
-  agent: SettingsManager;
-  me: string | undefined;
+  source: AgentCredentialSource;
+  yours: boolean;
+  owner: string | undefined;
 }): React.JSX.Element {
-  const owner = teammateStarter(agent.startedBy, me);
+  if (source === AGENT_CREDENTIAL_SOURCE.WORKSPACE) return <>{WORDS.USAGE_WORKSPACE_LINE}</>;
 
-  if (owner === undefined) return <>{WORDS.RUNS_ON_YOURS}</>;
+  if (yours) return <>{WORDS.USAGE_YOU_LINE}</>;
+
+  if (owner === undefined) return <>{WORDS.USAGE_OWNER_LINE}</>;
 
   return (
     <>
-      {WORDS.RUNS_ON_PREFIX}
+      {WORDS.USAGE_PREFIX}
       <ReplayPrivate>{owner}</ReplayPrivate>
-      {WORDS.RUNS_ON_SUFFIX}
-      {WORDS.STARTS_ON_YOURS}
+      {WORDS.USAGE_SUFFIX}
     </>
   );
 }
 
-function ModelRow({
+function UsageRow({
   agent,
   me,
-  box,
+  agents,
 }: {
   agent: SettingsManager;
   me: string | undefined;
-  box: AgentBox;
+  agents: Pick<AgentsControl, "onCredentialSource">;
 }): React.JSX.Element {
+  const workspaces = useAppStateSlice(selectWorkspaces);
+  const workspace = workspaces?.find((each) => each.id === agent.workspaceId);
+  const [saves, setSaves] = useState(0);
+  const [refused, setRefused] = useState(false);
+
+  const value = agent.credentialSource ?? AGENT_CREDENTIAL_SOURCE.OWNER;
+  const yours = agent.startedBy === undefined || agent.startedBy.userId === me;
+  const owner = yours ? undefined : firstNameOf(agent.startedBy?.name);
+  const canChange = yours || (workspace !== undefined && managesWorkspace(workspace));
+
+  const choose = (next: AgentCredentialSource) => {
+    if (!canChange || next === value) return;
+    setRefused(false);
+    void agents.onCredentialSource(agent.id, next).then((answer) => {
+      if ("failure" in answer) setRefused(true);
+      else setSaves((count) => count + 1);
+    });
+  };
+
+  return (
+    <SettingsRow
+      label={WORDS.USAGE}
+      adornment={<SavedTick saves={saves} />}
+      description={<UsageLine source={value} yours={yours} owner={owner} />}
+      error={refusedShown(
+        refused ? WORDS.USAGE_FAILED : undefined,
+        FAILURE_SURFACE.MANAGER_SETTINGS,
+        { agentId: agent.id },
+      )}
+    >
+      {() => (
+        <ChoiceBar
+          label={WORDS.USAGE}
+          items={[
+            {
+              value: AGENT_CREDENTIAL_SOURCE.OWNER,
+              label: yours ? WORDS.USAGE_YOU : (owner ?? WORDS.USAGE_OWNER),
+              replayMasked: owner !== undefined,
+            },
+            { value: AGENT_CREDENTIAL_SOURCE.WORKSPACE, label: WORDS.USAGE_WORKSPACE },
+          ]}
+          value={value}
+          look={CHOICE_BAR_LOOK.SEGMENTED}
+          disabled={!canChange}
+          onChange={choose}
+        />
+      )}
+    </SettingsRow>
+  );
+}
+
+function ModelRow({ agent, box }: { agent: SettingsManager; box: AgentBox }): React.JSX.Element {
   const { model } = box;
   const agentId = agent.id;
 
   return (
     <SettingsRow
       label={WORDS.MODEL}
-      description={<PayerLine agent={agent} me={me} />}
       error={refusedShown(model?.note, FAILURE_SURFACE.MANAGER_SETTINGS, { agentId })}
     >
       {() =>
@@ -214,13 +282,44 @@ function ModelRow({
             readModels={box.readModels}
             usage={undefined}
             owner={box.owner}
-            permissions={box.mode}
             look={CHIP_LOOK.FIELD}
             width={CHIP_WIDTH.FIELD}
           />
         )
       }
     </SettingsRow>
+  );
+}
+
+function PermissionsRow({
+  agent,
+  box,
+}: {
+  agent: SettingsManager;
+  box: AgentBox;
+}): React.JSX.Element | null {
+  const control = box.managerMode;
+
+  if (control === undefined) return null;
+
+  return (
+    <SelectRow
+      label={MODE_GROUP}
+      value={control.mode}
+      options={control.modes.map((mode) => {
+        const Glyph = MODE_GLYPH[mode];
+
+        return {
+          value: mode,
+          label: PERMISSION_MODE_LABEL[mode],
+          icon: <Glyph />,
+          hint: PERMISSION_MODE_HINT[mode],
+        };
+      })}
+      parse={(token) => control.modes.find((mode) => mode === token)}
+      error={refusedShown(control.note, FAILURE_SURFACE.MANAGER_SETTINGS, { agentId: agent.id })}
+      onChange={control.choose}
+    />
   );
 }
 
@@ -376,9 +475,11 @@ function GeneralSection({
   return (
     <>
       <SettingsSection>
-        <IdentityRow agent={agent} agents={agents} renamable={acts.renamable} />
+        <IdentityRow agent={agent} agents={agents} />
         <SettingsRow label={WORDS.MACHINE}>{() => box.place(false)}</SettingsRow>
-        <ModelRow agent={agent} me={agents.me} box={box} />
+        <ModelRow agent={agent} box={box} />
+        <PermissionsRow agent={agent} box={box} />
+        <UsageRow agent={agent} me={agents.me} agents={agents} />
         <InstructionsRow agent={agent} agents={agents} onSaved={onReread} />
         {agent.workspaceId === undefined ? null : (
           <ManagerSlackAppRow workspaceId={agent.workspaceId} agentId={agent.id} />

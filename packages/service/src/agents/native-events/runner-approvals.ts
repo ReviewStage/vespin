@@ -9,6 +9,7 @@ import {
   RunnerApprovalResolvedSchema,
 } from "@repo/agent-runner/protocol";
 import type { DatabaseServices, StoreFailure } from "@repo/database/core/query";
+import { memberDb } from "@repo/database/core/scoped-db";
 import { addAllowedCommand } from "@repo/database/models/account-allowed-commands";
 import { recordApprovalAsked, settleApprovalByRunner } from "@repo/database/models/agent-approvals";
 import {
@@ -24,6 +25,7 @@ import {
   agentPendingApprovalSchema,
 } from "@repo/features/agent-approval-wire";
 import { CommandPrefixSchema, cutText, type WireBoundaryInput, type WireValue } from "@repo/wire";
+import { wellFormedText } from "@repo/wire/well-formed";
 import { Array as Arr, Effect, Option, Predicate, Schema } from "effect";
 
 const ANSWER_OF_DECISION = {
@@ -57,19 +59,13 @@ const readInput = Schema.decodeUnknownOption(agentPendingApprovalSchema.fields.i
 
 const readPrefix = Schema.decodeUnknownOption(CommandPrefixSchema);
 
-const LONE_SURROGATE = /[\uD800-\uDFFF]/gu;
-
 const APPROVAL_EVENTS: ReadonlySet<unknown> = new Set([
   RUNNER_EVENT.APPROVAL_REQUESTED,
   RUNNER_EVENT.APPROVAL_RESOLVED,
 ]);
 
-function wellFormed(text: string): string {
-  return text.replace(LONE_SURROGATE, "\uFFFD");
-}
-
 function cutWellFormed(text: string, max: number): string {
-  return wellFormed(cutText(text, max));
+  return wellFormedText(cutText(text, max));
 }
 
 function cutValue<Value>(value: Value, depth: number): WireBoundaryInput {
@@ -87,7 +83,7 @@ function cutValue<Value>(value: Value, depth: number): WireBoundaryInput {
   }
 
   return Object.fromEntries(
-    Object.entries(value).map(([key, each]) => [wellFormed(key), cutValue(each, depth + 1)]),
+    Object.entries(value).map(([key, each]) => [wellFormedText(key), cutValue(each, depth + 1)]),
   );
 }
 
@@ -138,8 +134,8 @@ export function landApprovalEvent(
         conversationId,
         turnId: runningTurnId,
         requestId: ask.requestId,
-        toolUseId: wellFormed(ask.toolUseId),
-        subagentId: ask.agentId === undefined ? null : wellFormed(ask.agentId),
+        toolUseId: wellFormedText(ask.toolUseId),
+        subagentId: ask.agentId === undefined ? null : wellFormedText(ask.agentId),
         toolName: cutWellFormed(ask.toolName, APPROVAL_BOUNDS.MAX_TEXT_CHARS),
         title: cutWellFormed(ask.title, APPROVAL_BOUNDS.MAX_TEXT_CHARS),
         description:
@@ -173,6 +169,10 @@ export function landApprovalEvent(
     const prefix = readPrefix(commandPrefix);
 
     if (!first || decidedByUserId === null || Option.isNone(prefix)) return;
-    yield* addAllowedCommand({ userId: decidedByUserId, prefix: prefix.value, agentId, at });
+    yield* addAllowedCommand(yield* memberDb(decidedByUserId), {
+      prefix: prefix.value,
+      agentId,
+      at,
+    });
   });
 }

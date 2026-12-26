@@ -675,6 +675,7 @@ body,
 
 :is(.desktop-agent, .side-panel-content, .manager-thread-pane)
   :is(
+    .carry-dock,
     .agent-todos-dock,
     .agent-published-dock,
     .agent-threads-dock,

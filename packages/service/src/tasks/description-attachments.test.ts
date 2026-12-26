@@ -6,8 +6,13 @@ import { memberDb } from "@repo/database/core/scoped-db";
 import { DESCRIPTION_COMMENT_OUTCOME } from "@repo/database/models/comment-thread-writes";
 import { DESCRIPTION_ATTACHMENT_KEEP } from "@repo/database/models/description-attachments";
 import { saveDescriptionText } from "@repo/database/models/task-store";
-import { user } from "@repo/database/schemas/auth";
-import { createTask, getTestDB, joinWorkspace, openWorkspace } from "@repo/database/testing";
+import {
+  createTask,
+  getTestDB,
+  joinWorkspace,
+  openAccount,
+  openWorkspace,
+} from "@repo/database/testing";
 import { AGENT_ATTACHMENT_TYPE } from "@repo/features/agent-wire";
 import {
   DESCRIPTION_FILE_TYPE,
@@ -53,14 +58,6 @@ interface Answered {
   readonly bytes: Uint8Array;
   readonly location: string | null;
 }
-
-const openAccount = Effect.gen(function* () {
-  const db = yield* Database;
-  const id = `user-${randomUUID()}`;
-  yield* db.insert(user).values({ id, name: "Test User", email: `${id}@app.test` });
-
-  return id;
-});
 
 const SUITE_BLOBS = memoryBlobStore();
 

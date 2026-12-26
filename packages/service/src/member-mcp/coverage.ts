@@ -242,6 +242,7 @@ export const MEMBER_MCP_EXCLUSIONS = {
     removeAllowedCommand: NOT_YET_BUILT,
     providerKeys: SECRET,
     saveProviderKey: SECRET,
+    copyProviderKeys: SECRET,
     setProviderKeyForAgents: SECRET,
     useResetCredit: SECRET,
     refreshPlanUsage: SECRET,
@@ -286,6 +287,7 @@ export const MEMBER_MCP_EXCLUSIONS = {
     endTerminal: SCREEN_ONLY,
     runActionOutput: SCREEN_ONLY,
     clear: NOT_YET_BUILT,
+    sandboxReset: NOT_YET_BUILT,
     remindThread: NOT_YET_BUILT,
     doneThread: NOT_YET_BUILT,
     readButton: SCREEN_ONLY,
@@ -399,12 +401,6 @@ export const MEMBER_MCP_EXCLUSIONS = {
   },
   later: {
     change: NOT_YET_BUILT,
-  },
-  composerDrafts: {
-    file: SCREEN_ONLY,
-    list: SCREEN_ONLY,
-    put: SCREEN_ONLY,
-    remove: SCREEN_ONLY,
   },
   descriptionComments: { mediaCounts: SCREEN_ONLY },
   mediaComments: {

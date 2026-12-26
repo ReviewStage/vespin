@@ -23,13 +23,11 @@ export function InboxItemRows({
   listed,
   tasks,
   needsYouShown = false,
-  joinsWalk = false,
 }: {
   label: string;
   listed: readonly InboxListed<InboxAnyHolder>[];
   tasks: TasksControl;
   needsYouShown?: boolean;
-  joinsWalk?: boolean;
 }): React.JSX.Element {
   const drafts = useInboxRowDrafts();
   const rows = useInboxRowPresses();
@@ -75,7 +73,7 @@ export function InboxItemRows({
         <List
           label={label}
           inset={LIST_INSET.ROW}
-          joinsWalk={joinsWalk}
+          joinsWalk={false}
           run={{
             scroller,
             shiftedBy,
@@ -92,8 +90,7 @@ export function InboxItemRows({
                   ref={rows.hold(each.item.id)}
                   place={place}
                   listed={each}
-                  chosen={false}
-                  {...inboxRowDraft(inboxRowDraftOf(drafts, each.item), each.item, false)}
+                  {...inboxRowDraft(inboxRowDraftOf(drafts, each.item), each.item)}
                   models={tasks.agents.models}
                   readerId={tasks.me}
                   needsYouShown={needsYouShown}

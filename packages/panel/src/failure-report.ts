@@ -143,10 +143,6 @@ function sameFailure(one: ShownFailure, other: ShownFailure): boolean {
   );
 }
 
-function now(): number {
-  return Date.now();
-}
-
 function readOfConnection(failure: ShownFailure): boolean {
   return READ_SURFACES.has(failure.surface) && kindOf(failure) !== FAILURE_KIND.REFUSED;
 }
@@ -158,7 +154,7 @@ function keptFailure(failure: ShownFailure): ReportedFailure {
 
   return {
     shown: () => {
-      const at = now();
+      const at = Date.now();
       const lapsed = standing === 0 && hiddenAt !== undefined && at - hiddenAt >= LAPSE_MS;
 
       if (details === undefined || lapsed) details = { copied: reportShownFailure(failure, at) };
@@ -170,7 +166,7 @@ function keptFailure(failure: ShownFailure): ReportedFailure {
     hidden: () => {
       standing = Math.max(0, standing - 1);
 
-      if (standing === 0) hiddenAt = now();
+      if (standing === 0) hiddenAt = Date.now();
     },
     copy: (text) => appPlatform().copyText(text),
     saidByConnection: readOfConnection(failure),

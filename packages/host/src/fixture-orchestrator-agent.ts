@@ -1,12 +1,13 @@
 import { AGENT_TOOL } from "@repo/features/agent-tools";
 import {
-  AGENT_SENDER,
   AGENT_STATUS,
   type AgentSummary,
   type AgentTranscriptMessage,
 } from "@repo/features/agent-wire";
 import { MESSAGE_ROLE, type WireRecord } from "@repo/wire";
 import type { AppTranscript } from "./app-state.js";
+import { toolPart } from "./fixture-agent-transcript.js";
+import { said } from "./fixture-notices-agent.js";
 
 const MINUTE = 60_000;
 
@@ -18,10 +19,6 @@ const CALLED = {
   INVITES: { id: "5ebf7192-3a6c-4d84-8fac-6b7c8d9eafb5", title: "Build teammate invitations" },
   DIGEST: { id: "6fc08203-4b7d-4e95-90bd-7c8d9eafb0c6", title: "Send the weekly digest" },
 } as const;
-
-function toolPart(tool: string, callId: string, input: WireRecord, output: WireRecord): WireRecord {
-  return { type: `tool-${tool}`, toolCallId: callId, state: "output-available", input, output };
-}
 
 function answeredAgent(agent: { readonly id: string; readonly title: string }): WireRecord {
   return { status: "accepted", agent: { ...agent, onYourTask: false } };
@@ -50,18 +47,12 @@ export function fixtureOrchestratorTranscript(
   starter: { readonly userId: string; readonly name: string },
 ): AppTranscript {
   const messages: readonly AgentTranscriptMessage[] = [
-    {
-      id: "fixture-orchestrator-ask",
-      role: MESSAGE_ROLE.USER,
-      parts: [
-        {
-          type: "text",
-          text: "Get this week's digest out, and make sure it counts pending invites right.",
-        },
-      ],
-      sentAt: startedAt,
-      sentBy: { kind: AGENT_SENDER.MEMBER, userId: starter.userId, name: starter.name },
-    },
+    said(
+      "fixture-orchestrator-ask",
+      startedAt,
+      "Get this week's digest out, and make sure it counts pending invites right.",
+      starter,
+    ),
     {
       id: "fixture-orchestrator-work",
       role: MESSAGE_ROLE.ASSISTANT,

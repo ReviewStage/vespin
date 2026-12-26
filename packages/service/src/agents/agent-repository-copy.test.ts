@@ -2,9 +2,11 @@ import assert from "node:assert/strict";
 import { randomInt } from "node:crypto";
 import { it } from "@effect/vitest";
 import { Database } from "@repo/database/core/query";
+import { recordAgentRepositoryHead } from "@repo/database/models/agent-repositories";
 import { agentSandboxHeld } from "@repo/database/models/agent-sandbox-holds";
 import { adoptedSessionSandbox } from "@repo/database/models/agent-session-sandboxes";
 import { createAgent } from "@repo/database/models/agent-store";
+import { setRepositorySetup } from "@repo/database/models/workspace-sandbox-script-store";
 import { agentTable } from "@repo/database/schemas/agent";
 import { CONVERSATION_RUNTIME } from "@repo/database/storage-vocabulary";
 import {
@@ -12,7 +14,10 @@ import {
   openAgentOnOwnTask,
   openManagerAgent,
   openWorkspace,
+  WORKSPACE_ROLE,
+  workspaceDb,
 } from "@repo/database/testing";
+import { REPOSITORY_SCRIPT_KIND } from "@repo/features/workspace-sandbox-setup-wire";
 import { MEMORY_PROVIDER, memorySandbox } from "@repo/sandbox/testing";
 import { eq } from "drizzle-orm";
 import { Clock, Duration, Effect, Layer, Logger, Option } from "effect";
@@ -438,6 +443,69 @@ it.layer(getTestDB())("a cloud coding agent's background repository copy", (it) 
   );
 
   it.effect(
+    "copies the one repository of an agent in none into the folder it already works in, and marks no repository the workspace does not connect",
+    () =>
+      Effect.gen(function* () {
+        const id = randomInt(100_000, 1_000_000_000);
+
+        const installation: InstallationFixture = {
+          id,
+          login: "Acme",
+          accountId: id + 1,
+          repositories: [{ owner: "Acme", name: "Api" }],
+        };
+
+        const owner = yield* openGithubUser();
+        const workspaceId = yield* openWorkspace(owner);
+        yield* connectWorkspaceGitHub(workspaceId, installation);
+        const agentId = yield* openAgentOnOwnTask(owner, workspaceId);
+        yield* Database.use((db) =>
+          db
+            .update(agentTable)
+            .set({ repository: null, cwd: "/workspace/acme/api" })
+            .where(eq(agentTable.id, agentId)),
+        );
+
+        const sandbox = memorySandbox({
+          run: (command) =>
+            command.ask.args[1]?.includes("/.git") === true
+              ? { exitCode: 0, stdout: "checkout-awaited\n", stderr: "" }
+              : undefined,
+        });
+
+        const managed = yield* workspaceDb(owner, workspaceId, WORKSPACE_ROLE.OWNER);
+
+        yield* setRepositorySetup(
+          managed,
+          "Acme/Disconnected",
+          REPOSITORY_SCRIPT_KIND.SETUP,
+          "true",
+          new Date(0),
+        );
+
+        yield* recordedSandbox(agentId);
+        sandbox.stand({ name: SANDBOX_NAME });
+
+        const started = yield* agentCopyStarted(agentId, owner, SESSION, "run-1").pipe(
+          Effect.provide(
+            Layer.mergeAll(
+              sandbox.layer,
+              githubReaching([installation]).layer,
+              LOCAL_AGENT_ENVIRONMENT,
+            ),
+          ),
+        );
+
+        expect(started?.copies.map(({ folder, checkout }) => [folder, checkout?.into])).toEqual([
+          ["acme/api", "acme/api"],
+        ]);
+        expect(sandbox.state.commands.flatMap((each) => each.ask.args).join(" ")).not.toContain(
+          "disconnected",
+        );
+      }),
+  );
+
+  it.effect(
     "copies a renamed repository once, into the working folder, though the workspace lists it under its new name",
     () =>
       Effect.gen(function* () {
@@ -492,7 +560,7 @@ it.layer(getTestDB())("a cloud coding agent's background repository copy", (it) 
 });
 
 it.layer(getTestDB())("a cloud coding agent's unreachable repository", (it) => {
-  it.effect("marks the checkout failed so its setup and the agent stop waiting for it", () =>
+  it.effect("marks every repository no copy reaches as failed, so nothing waits for it", () =>
     Effect.gen(function* () {
       const id = randomInt(100_000, 1_000_000_000);
 
@@ -507,6 +575,8 @@ it.layer(getTestDB())("a cloud coding agent's unreachable repository", (it) => {
       const workspaceId = yield* openWorkspace(owner);
       yield* connectWorkspaceGitHub(workspaceId, installation);
       const agentId = yield* openAgentOnOwnTask(owner, workspaceId);
+      yield* recordAgentRepositoryHead(owner, agentId, "Acme/Monolith", "agent/work");
+      yield* recordAgentRepositoryHead(owner, agentId, "Acme/Gone", "agent/work");
 
       const sandbox = memorySandbox({
         run: (command) =>
@@ -530,10 +600,13 @@ it.layer(getTestDB())("a cloud coding agent's unreachable repository", (it) => {
 
       expect({
         copied: started?.copies.map(({ folder }) => folder),
-        marked: sandbox.state.commands.some((each) =>
-          each.ask.args.some((arg) => arg.includes("/workspace/.agent/checkout-failed")),
-        ),
-      }).toEqual({ copied: ["acme/monolith"], marked: true });
+        marked: sandbox.state.commands
+          .flatMap((each) => each.ask.args)
+          .filter((arg) => arg.startsWith("/workspace/.agent/")),
+      }).toEqual({
+        copied: ["acme/monolith"],
+        marked: ["/workspace/.agent/checkout-failed", "/workspace/.agent/copy-failed/acme/gone"],
+      });
     }),
   );
 });

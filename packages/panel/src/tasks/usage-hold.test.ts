@@ -19,12 +19,6 @@ import { withQueryClient, writeAppState } from "../testing/copy-feedback.js";
 import { inShown, inShownWorkspace } from "../testing/shown-workspace.js";
 import { UsageHoldDock, usagePayingHarness } from "./usage-hold.js";
 
-declare global {
-  var IS_REACT_ACT_ENVIRONMENT: boolean | undefined;
-}
-
-globalThis.IS_REACT_ACT_ENVIRONMENT = true;
-
 const NOW = Date.parse("2026-12-07T15:00:00Z");
 const RESETS_AT = NOW + 47 * 60_000;
 

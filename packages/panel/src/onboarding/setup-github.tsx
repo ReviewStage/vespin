@@ -94,12 +94,6 @@ function HeldElsewhereNotice({
   const moveGitHub = useMutation(actMutation(ACT_KIND.WORKSPACE_GITHUB_MOVE));
   const refusal = moveGitHub.error?.message;
 
-  const move = () => {
-    void moveGitHub
-      .mutateAsync({ workspaceId, sourceWorkspaceId: held.workspaceId })
-      .catch(() => undefined);
-  };
-
   return (
     <Stack gap={GAP.CONTROL}>
       <NoticeCard
@@ -128,7 +122,9 @@ function HeldElsewhereNotice({
               variant={BUTTON_VARIANT.OUTLINE}
               busy={moveGitHub.isPending}
               busyLabel={GITHUB_HELD_WORDS.MOVING}
-              onClick={move}
+              onClick={() =>
+                moveGitHub.mutate({ workspaceId, sourceWorkspaceId: held.workspaceId })
+              }
             >
               {GITHUB_HELD_WORDS.MOVE_PREFIX}
               <ReplayPrivate>{held.name}</ReplayPrivate>

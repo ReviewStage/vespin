@@ -1,6 +1,6 @@
 import { managerCreateRefusalWords, startFailureWords } from "@repo/features/agent-refusal-words";
 import { AGENT_CALL_FAILURE, type AgentCallFailure } from "@repo/features/agent-view";
-import { AGENT_BOUNDS, type AgentRuntime } from "@repo/features/agent-wire";
+import { AGENT_BOUNDS } from "@repo/features/agent-wire";
 import type { ManagerFace } from "@repo/features/manager-face";
 import {
   MANAGER_TEMPLATE_DRAFT,
@@ -18,6 +18,7 @@ import type { ManagerProposal } from "@repo/features/setup-proposal-wire";
 import { FAILURE_SURFACE } from "@repo/features/shown-failure";
 import type { TaskRunsOnRequest } from "@repo/features/task-wire";
 import { loadingWords, readFailedWords } from "@repo/features/words";
+import type { Workspace } from "@repo/features/workspace-wire";
 import { ACT_KIND } from "@repo/host/acts";
 import { selectAccountId } from "@repo/host/app-state-reads";
 import {
@@ -30,6 +31,7 @@ import {
   DIALOG_SIZE,
   DIALOG_TONE,
   DISCLOSURE_BODY,
+  DISCLOSURE_SUMMARY,
   Dialog,
   DialogActions,
   DialogColumns,
@@ -48,11 +50,6 @@ import {
   TextField,
   useConfirmDialog,
 } from "@repo/ui";
-import {
-  MANAGER_FACE_SIZE,
-  ManagerFace as ManagerFaceMark,
-  ManagerFaceNewSeat,
-} from "@repo/ui/manager-face";
 import { ACTION_RESULT_STATUS, type ActionResult } from "@repo/wire";
 import { useMutation } from "@tanstack/react-query";
 import { useMemo, useRef, useState } from "react";
@@ -62,6 +59,11 @@ import { actMutation } from "../act-mutations.js";
 import { refusedWith, useConfirmAct } from "../confirm-act.js";
 import { inviteFromDemo, useInDemo } from "../demo-invite.js";
 import { confirmFailure, unreadShown } from "../failure-report.js";
+import {
+  MANAGER_FACE_SIZE,
+  ManagerFace as ManagerFaceMark,
+  ManagerFaceNewSeat,
+} from "../manager-face/manager-face.js";
 import { PromptEditor } from "../prompt-editor.js";
 import { modelsRunOn } from "../tasks/agent-model.js";
 import { AgentModelChip } from "../tasks/agent-model-chip.js";
@@ -75,16 +77,14 @@ import { useNewTaskShown } from "../tasks/use-new-task.js";
 import type { TasksControl } from "../tasks/use-tasks-tab.js";
 import { useToast } from "../toast.js";
 import { useAppStateSlice } from "../use-app-state.js";
+import { ManagerAccessField } from "./manager-access-field.js";
 import { RecentManagerFacePicker } from "./manager-face-recent.js";
-import { ManagerVisibilityField } from "./manager-visibility-field.js";
 import { managerAsked, managerLetGo, managerMade } from "./pending-managers.js";
 import { type FormDialog, useFormDialog } from "./use-form-dialog.js";
 
 export const NEW_MANAGER = "New Manager";
 
 const NO_DEVICES: readonly never[] = [];
-
-const NAME_ASKED = "Name the Manager.";
 
 const EDIT_AGAIN = "Edit";
 
@@ -114,7 +114,6 @@ const CARD_WORDS = {
 const NAME_WORDS = {
   LABEL: "Name",
   PLACEHOLDER: "Name your Manager",
-  ASKED: "Give it a name to create it.",
 } as const;
 
 const INSTRUCTIONS_WORDS = {
@@ -166,13 +165,10 @@ interface ManagerSent {
 interface ManagerCardModel {
   readonly choice: ModelChoice | undefined;
   readonly choose: (next: ModelChoice) => void;
-  readonly runtime: AgentRuntime | undefined;
   readonly models: readonly CatalogModel[] | undefined;
   readonly modelsFailed: boolean;
   readonly readModels: () => void;
-  readonly defaultRead?:
-    | { readonly failed: boolean; readonly retry: () => Promise<void> }
-    | undefined;
+  readonly defaultRead: { readonly failed: boolean; readonly retry: () => Promise<void> };
 }
 
 interface ManagerCardMachine {
@@ -189,7 +185,7 @@ function ManagerModelField({ model }: { model: ManagerCardModel }): React.JSX.El
       {() =>
         choice !== undefined ? (
           <AgentModelChip
-            model={{ choice, note: undefined, choose: model.choose, runtime: model.runtime }}
+            model={{ choice, note: undefined, choose: model.choose, runtime: undefined }}
             models={model.models}
             modelsFailed={model.modelsFailed}
             readModels={model.readModels}
@@ -198,7 +194,7 @@ function ManagerModelField({ model }: { model: ManagerCardModel }): React.JSX.El
             width={CHIP_WIDTH.FIELD}
             startsNew
           />
-        ) : defaultRead?.failed === true ? (
+        ) : defaultRead.failed ? (
           <ErrorState
             failure={unreadShown(FAILURE_SURFACE.AGENT_DEFAULTS_READ)}
             onRetry={() => void defaultRead.retry()}
@@ -222,12 +218,12 @@ function ManagerAdvanced({
   machine: ManagerCardMachine;
   model: ManagerCardModel;
 }): React.JSX.Element {
-  const modelUnread = model.choice === undefined && model.defaultRead?.failed === true;
+  const modelUnread = model.choice === undefined && model.defaultRead.failed;
 
   return (
     <Disclosure key={String(modelUnread)} defaultOpen={modelUnread}>
-      <DisclosureSummary>{ADVANCED}</DisclosureSummary>
-      <DisclosureBody inset={DISCLOSURE_BODY.FLUSH}>
+      <DisclosureSummary look={DISCLOSURE_SUMMARY.FIELD}>{ADVANCED}</DisclosureSummary>
+      <DisclosureBody inset={DISCLOSURE_BODY.NONE}>
         <Stack>
           <FormField label="Machine">
             {() => (
@@ -256,7 +252,7 @@ function ManagerCard({
   name,
   instructions,
   privateTo,
-  workspaceId,
+  workspace,
   face,
   machine,
   model,
@@ -270,7 +266,7 @@ function ManagerCard({
     readonly value: readonly string[] | undefined;
     readonly onChange: (next: readonly string[] | undefined) => void;
   };
-  workspaceId: string | undefined;
+  workspace: Workspace | undefined;
   face: {
     readonly value: ManagerFace | undefined;
     readonly onChange: (next: ManagerFace) => void;
@@ -278,13 +274,11 @@ function ManagerCard({
   machine: ManagerCardMachine;
   model: ManagerCardModel;
 }): React.JSX.Element {
-  const words = CARD_WORDS;
-
   return (
     <Dialog
       open={form.open}
-      title={words.title}
-      subtitle={words.subtitle}
+      title={CARD_WORDS.title}
+      subtitle={CARD_WORDS.subtitle}
       size={DIALOG_SIZE.SPLIT}
       busy={form.settling}
       refused={form.refusal !== undefined}
@@ -294,9 +288,9 @@ function ManagerCard({
         <DialogActions
           onCancel={form.dismiss}
           act={{
-            verb: words.verb,
+            verb: CARD_WORDS.verb,
             tone: DIALOG_TONE.PRIMARY,
-            running: words.running,
+            running: CARD_WORDS.running,
             ...form.act,
           }}
         />
@@ -308,6 +302,7 @@ function ManagerCard({
             legend={START_WORDS.LEGEND}
             look={CHOICE_LOOK.ROWS}
             density={CHOICE_DENSITY.COMPACT}
+            flush
             value={[start.from]}
             options={START_OPTIONS}
             disabled={form.settling}
@@ -318,7 +313,7 @@ function ManagerCard({
           <>
             <FormField
               label={NAME_WORDS.LABEL}
-              description={name.value.trim() === "" ? NAME_WORDS.ASKED : undefined}
+              count={{ length: name.value.length, limit: AGENT_BOUNDS.MAX_TITLE_CHARS }}
               error={form.refusal}
             >
               {(control) => (
@@ -327,7 +322,6 @@ function ManagerCard({
                   field={control}
                   spellCheck={false}
                   placeholder={NAME_WORDS.PLACEHOLDER}
-                  counter
                   maxLength={AGENT_BOUNDS.MAX_TITLE_CHARS}
                   value={name.value}
                   disabled={form.settling}
@@ -336,12 +330,6 @@ function ManagerCard({
                 />
               )}
             </FormField>
-            <ManagerVisibilityField
-              value={privateTo.value}
-              onChange={privateTo.onChange}
-              workspaceId={workspaceId}
-              disabled={form.settling}
-            />
             <FormField label="Face">
               {() => (
                 <RecentManagerFacePicker
@@ -366,6 +354,14 @@ function ManagerCard({
                 />
               )}
             </FormField>
+            {workspace === undefined ? null : (
+              <ManagerAccessField
+                value={privateTo.value}
+                onChange={privateTo.onChange}
+                workspace={workspace}
+                disabled={form.settling}
+              />
+            )}
             <ManagerAdvanced form={form} machine={machine} model={model} />
           </>
         }
@@ -494,8 +490,6 @@ export function useNewManagerDialog({
     mutationFn: async (): Promise<ActionResult> => {
       const trimmed = name.trim();
 
-      if (trimmed === "") return refused(NAME_ASKED);
-
       if (workspaceId === undefined || choice === undefined) {
         return refused(createFailureWords(AGENT_CALL_FAILURE.UNANSWERED));
       }
@@ -584,7 +578,7 @@ export function useNewManagerDialog({
           changed();
         },
       }}
-      workspaceId={workspaceId}
+      workspace={tasks.workspaces.find((each) => each.id === workspaceId)}
       face={{
         value: face,
         onChange: (next) => {
@@ -607,7 +601,6 @@ export function useNewManagerDialog({
           setPicked(next);
           changed();
         },
-        runtime: undefined,
         models,
         modelsFailed: newTask.modelsFailed,
         readModels: newTask.readModels,

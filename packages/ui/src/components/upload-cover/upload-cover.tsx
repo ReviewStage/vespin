@@ -1,5 +1,5 @@
-import { VERB } from "@repo/features/words";
 import type { ReactNode } from "react";
+import { TRY_AGAIN } from "../../action-words.js";
 import { AlertIcon, RetryIcon } from "../../icons/lucide-glyphs.js";
 import type { ReportedFailure, Unreported } from "../../reported-failure.js";
 import { BUTTON_VARIANT, Button } from "../button/button.js";
@@ -84,7 +84,7 @@ function BlockFailure({
         </span>
         <span className={ACTIONS}>
           {onRetry === undefined ? null : (
-            <RetryButton name={`${VERB.TRY_AGAIN}: ${name}`} onRetry={onRetry} />
+            <RetryButton name={`${TRY_AGAIN}: ${name}`} onRetry={onRetry} />
           )}
           <FailureCopy failure={failure} />
           {onRemove === undefined ? null : (

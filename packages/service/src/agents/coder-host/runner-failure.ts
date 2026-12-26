@@ -34,7 +34,7 @@ import { TURN_DELIVERY } from "./turn-delivery-bounds.js";
 
 export const FAILED_STATUS = { UNAVAILABLE: 503, REFUSED: 422 } as const;
 
-export function failedStatus(failure: { readonly _tag: string }): number {
+function failedStatus(failure: { readonly _tag: string }): number {
   if (failure instanceof LaunchRefused) {
     return failure.planRefusal === PLAN_REFUSAL.UNREACHABLE
       ? FAILED_STATUS.UNAVAILABLE
@@ -193,6 +193,7 @@ export const failed = (ctx: RunnerContext, call: string) => (failure: { readonly
     {
       outcome: SESSION_SEND_OUTCOME.FAILED,
       status: failedStatus(failure),
+      provider: HARNESS_SPEC[ctx.harness.harness].provider,
       ...launchRefusalsOf(failure),
     } as const,
   );

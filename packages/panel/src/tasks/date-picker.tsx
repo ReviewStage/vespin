@@ -10,6 +10,7 @@ import {
   readerZone,
 } from "@repo/features/date-mention";
 import { encodeMention, MENTION_KIND, type MentionPlace } from "@repo/features/mention-link";
+import { ROW_SEARCH } from "@repo/features/search-score";
 import {
   ALIGN,
   BUTTON_VARIANT,
@@ -507,6 +508,7 @@ function DatePickerPanel({
 
     return (
       <SearchableMenu
+        search={ROW_SEARCH}
         replayUnmasked
         id={zoneMenuId}
         ref={(element) => {

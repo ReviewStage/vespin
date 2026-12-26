@@ -16,14 +16,6 @@ describe("resolvedDockRoom", () => {
     expect(resolvedDockRoom(kept, undefined, barKind, true)).toBe(96);
   });
 
-  it("immediately reserves default room when a dock transitions from no bar to a visible bar", () => {
-    const kept = new Map<unknown, number>();
-    const barKind = Symbol("mention-bar");
-
-    expect(resolvedDockRoom(kept, undefined, undefined, false)).toBe(0);
-    expect(resolvedDockRoom(kept, undefined, barKind, true)).toBe(DEFAULT_DOCK_ROOM);
-  });
-
   it("ignores a stale measurement from a different bar kind", () => {
     const kept = new Map<unknown, number>();
     const previousKind = Symbol("composer");

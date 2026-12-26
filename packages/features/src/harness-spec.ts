@@ -88,15 +88,15 @@ export const HARNESS_SPEC = {
     },
   },
   [RUNNER_HARNESS.CURSOR]: {
-    name: "Cursor",
-    shortName: "Cursor",
+    name: "Grok Build",
+    shortName: "Grok Build",
     provider: MODEL_PROVIDER.CURSOR,
     modes: [AGENT_PERMISSION_MODE.AUTO, AGENT_PERMISSION_MODE.FULL_ACCESS],
     goal: GOAL_REACH.NONE,
     runs: { fast: true, ultrafast: false, contextWindow: true },
     plan: undefined,
     messageBytes: undefined,
-    keyName: "Cursor API key",
+    keyName: "Grok Build API key",
     onMac: true,
     notices: {
       connection: CONNECTION_LOST_PROVIDER.CURSOR,
@@ -145,6 +145,12 @@ export function planPayerOfHarness(harness: Harness): AgentPayer {
   const { plan } = HARNESS_SPEC[harness];
 
   return plan === undefined ? AGENT_PAYER.API_KEY : PLAN_PAYER[plan];
+}
+
+export function providerOfRuntime(runtime: AgentRuntime | undefined): ModelProvider | undefined {
+  return runtime === undefined || runtime === AGENT_RUNTIME.RETIRED
+    ? undefined
+    : HARNESS_SPEC[runtime].provider;
 }
 
 export function planPayerOf(runtime: AgentRuntime | undefined): AgentPayer | undefined {

@@ -220,7 +220,6 @@ describe("a host's daemon", () => {
           platform: platformOn(FRA_01, stateRoot),
           vms: Effect.succeed({
             unavailable: DEVICE_VMS_UNAVAILABLE.NO_KVM,
-            restarted: false,
             serve: Stream.empty,
           }),
         }).pipe(Effect.provide(Layer.merge(layer, http.layer)), Effect.forkScoped);
@@ -264,7 +263,6 @@ describe("a host's daemon", () => {
           platform: platformOn(FRA_01, stateRoot),
           vms: Effect.succeed({
             unavailable: DEVICE_VMS_UNAVAILABLE.NO_KVM,
-            restarted: false,
             serve: Stream.empty,
           }),
         }).pipe(Effect.provide(Layer.merge(layer, http.layer)), Effect.forkScoped);
@@ -343,7 +341,6 @@ describe("a host's daemon", () => {
           seeds: places.cacheDisks,
           machines: places.machines,
           images: places.images,
-          restarted: false,
           serve: Stream.empty,
         }),
       }).pipe(Effect.provide(Layer.merge(layer, http.layer)), Effect.forkScoped);

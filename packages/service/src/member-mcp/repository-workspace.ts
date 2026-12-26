@@ -1,3 +1,4 @@
+import { memberDb } from "@repo/database/core/scoped-db";
 import { workspaceTokenRepositoryAdder } from "@repo/database/models/workspace-token-repository-store";
 import { MEMBER_MCP_TOOL } from "@repo/features/member-mcp-tool";
 import type { Workspace } from "@repo/features/workspace-wire";
@@ -35,6 +36,7 @@ const reachesThroughApp = (one: Workspace, repository: string) =>
 
 export const repositoryWorkspace = (userId: string, repository: string) =>
   Effect.gen(function* () {
+    const db = yield* memberDb(userId);
     const workspaces = yield* listWorkspaces(userId);
     const [only] = workspaces;
 
@@ -44,7 +46,7 @@ export const repositoryWorkspace = (userId: string, repository: string) =>
     const holding = yield* Effect.filter(workspaces, (one) =>
       installedOnOwner(one, owner)
         ? Effect.succeed(true)
-        : Effect.map(workspaceTokenRepositoryAdder(userId, one.id, repository), Option.isSome),
+        : Effect.map(workspaceTokenRepositoryAdder(db, one.id, repository), Option.isSome),
     );
 
     const reaching =

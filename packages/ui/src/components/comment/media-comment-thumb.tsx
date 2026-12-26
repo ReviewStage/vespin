@@ -34,13 +34,12 @@ function clamp(value: number, min: number, max: number): number {
 }
 
 function frameSizeForAspect(aspect: number): MediaThumbDimensions {
-  const safeAspect = Number.isFinite(aspect) && aspect > 0 ? aspect : 1;
   let height = THUMB_MAX_HEIGHT;
-  let width = height * safeAspect;
+  let width = height * aspect;
 
   if (width > THUMB_MAX_WIDTH) {
     width = THUMB_MAX_WIDTH;
-    height = width / safeAspect;
+    height = width / aspect;
   }
 
   return {
@@ -53,15 +52,8 @@ export function mediaRegionThumbLayout(
   natural: MediaThumbDimensions | undefined,
   region: MediaRegionBox | undefined,
 ): MediaThumbLayout {
-  const natW =
-    natural !== undefined && Number.isFinite(natural.width) && natural.width > 0
-      ? natural.width
-      : DEFAULT_NATURAL_WIDTH;
-
-  const natH =
-    natural !== undefined && Number.isFinite(natural.height) && natural.height > 0
-      ? natural.height
-      : DEFAULT_NATURAL_HEIGHT;
+  const natW = natural?.width ?? DEFAULT_NATURAL_WIDTH;
+  const natH = natural?.height ?? DEFAULT_NATURAL_HEIGHT;
 
   if (region !== undefined && isBoxRegion(region)) {
     const x = clamp(region.x, 0, 1);

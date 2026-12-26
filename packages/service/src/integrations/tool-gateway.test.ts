@@ -246,15 +246,27 @@ describe("the gateway's tools", () => {
       );
 
       expect(answer.isError).toBe(true);
+      expect(answeredJson(answer).error).toContain("`arguments` is missing or invalid");
       expect(heard).toEqual([]);
     }),
   );
 
-  it.effect("call_tool refuses input without a server and a tool", () =>
+  it.effect("call_tool names the field it refuses and the shape it takes", () =>
     Effect.gen(function* () {
-      const answer = yield* answerCallTool(doorOver(SERVERS, []), { tool: "x" }, undefined);
+      const refused = [
+        { input: { tool: "x" }, named: "`server`" },
+        { input: { server: "vercel" }, named: "`tool`" },
+        { input: { server: "vercel", tool: "" }, named: "`tool`" },
+        { input: "x", named: "input" },
+      ];
 
-      expect(answer.isError).toBe(true);
+      for (const { input, named } of refused) {
+        const answer = yield* answerCallTool(doorOver(SERVERS, []), input, undefined);
+
+        expect(answer.isError).toBe(true);
+        expect(answeredJson(answer).error).toContain(`call_tool's ${named} is missing or invalid`);
+        expect(answeredJson(answer).error).toContain("{ server, tool, arguments }");
+      }
     }),
   );
 });

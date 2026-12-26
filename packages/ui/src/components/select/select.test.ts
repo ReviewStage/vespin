@@ -6,12 +6,6 @@ import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, test, vi } from "vitest";
 import { Select, type SelectProps } from "../../index.js";
 
-declare global {
-  var IS_REACT_ACT_ENVIRONMENT: boolean | undefined;
-}
-
-globalThis.IS_REACT_ACT_ENVIRONMENT = true;
-
 const roots: Root[] = [];
 
 beforeEach(() => {
@@ -118,4 +112,21 @@ test("a member's own words are masked in the field and in its option", () => {
   press("Enter");
   assert.equal(box.querySelectorAll(".ph-mask").length, 2);
   assert.equal(box.querySelector("[title]"), null);
+});
+
+test("an option that acts opens from a typed letter without running, and runs again when picked while selected", () => {
+  const { picked, press, open } = drawn({
+    options: [
+      { value: "apple", label: "Apple" },
+      { value: "slack", label: "Slack", act: "Connect" },
+    ],
+  });
+
+  press("s");
+  assert.equal(open(), true);
+  assert.deepEqual(picked, []);
+  press("Enter");
+  press("ArrowDown");
+  press("Enter");
+  assert.deepEqual(picked, ["slack", "slack"]);
 });

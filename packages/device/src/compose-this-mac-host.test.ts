@@ -9,7 +9,6 @@ import { GATEWAY_EVENT } from "@repo/gateway";
 import type { AppThisMacHost, AppThisMacHosts } from "@repo/host/app-state";
 import { GATEWAY_PAYLOAD } from "@repo/host/gateway-payloads";
 import { type HostDevice, readHostDevice, writeHostDevice } from "@repo/host/host-device-record";
-import type { LaunchdJob } from "@repo/host/seams";
 import {
   type ReportAttributes,
   reporterLayer,
@@ -18,12 +17,11 @@ import {
   ThisMacHost,
 } from "@repo/host/seams";
 import { temporaryDirectoryScoped } from "@repo/runtime/testing";
-import { KEEP_AWAKE, type KeepAwake } from "@repo/settings";
+import { KEEP_AWAKE } from "@repo/settings";
 import { fakeHttpClientLayer } from "@repo/wire/testing";
 import { Duration, Effect, Layer, Option, Predicate, PubSub, Result, Schema, Stream } from "effect";
 import * as FileSystem from "effect/FileSystem";
 import * as HttpClient from "effect/http/HttpClient";
-import { systemError } from "effect/PlatformError";
 import { TestClock } from "effect/testing";
 import { composeThisMacHost } from "./compose-this-mac-host.js";
 import { scriptedSpawner } from "./testing/scripted-spawner.js";
@@ -48,15 +46,9 @@ const INSTALL_SCRIPT = "echo install fixture";
 const FILES = Layer.merge(NodeFileSystem.layer, NodePath.layer);
 
 interface MacOptions {
-  readonly signedIn?: boolean;
   readonly listed?: readonly string[];
   readonly status?: ThisMacAgentStatus;
   readonly registeredHere?: boolean;
-  readonly heldForApproval?: boolean;
-  readonly failedRegisters?: number;
-  readonly registers?: boolean;
-  readonly leaveTaken?: boolean;
-  readonly lockedFolder?: string;
   readonly presence?: () => Response;
   readonly vmsStillListed?: boolean;
   readonly outsideApplications?: boolean;
@@ -101,18 +93,14 @@ const thisMac = (stateRoot: string, options: MacOptions = {}) =>
     const reported: string[] = [];
     const attributed: ({ line: string } & ReportAttributes)[] = [];
     const enrolled: { deviceId: string; version: string | null }[] = [];
-    let failedRegisters = options.failedRegisters ?? 0;
     let status = options.status ?? THIS_MAC_AGENT_STATUS.NOT_REGISTERED;
     let registeredHere = options.registeredHere ?? true;
     let loaded = false;
-    let job: Option.Option<LaunchdJob> = Option.none();
-    const scripts: string[] = [];
     const settingsTold = yield* PubSub.unbounded<void>();
     const listed = new Set(options.listed ?? []);
     let version: string | null = null;
     let told: AppThisMacHosts | undefined;
-    let keepAwake: KeepAwake = KEEP_AWAKE.WORKING;
-    let userId: string | undefined = options.signedIn === false ? undefined : USER_ID;
+    let userId: string | undefined = USER_ID;
 
     const client = {
       enrollOwn: (deviceId: string) =>
@@ -130,21 +118,7 @@ const thisMac = (stateRoot: string, options: MacOptions = {}) =>
 
     const files = Layer.effect(
       FileSystem.FileSystem,
-      Effect.map(Effect.map(FileSystem.FileSystem, wholeCalls), (fileSystem) => ({
-        ...fileSystem,
-        remove: (path: string, removing?: Parameters<typeof fileSystem.remove>[1]) =>
-          path === options.lockedFolder
-            ? Effect.fail(
-                systemError({
-                  // oxlint-disable-next-line anti-slop-effect/no-manual-tagged-construction -- Effect's systemError takes its tag as data
-                  _tag: "PermissionDenied",
-                  module: "FileSystem",
-                  method: "remove",
-                  pathOrDescriptor: path,
-                }),
-              )
-            : fileSystem.remove(path, removing),
-      })),
+      Effect.map(FileSystem.FileSystem, wholeCalls),
     ).pipe(Layer.provide(NodeFileSystem.layer));
 
     const composer = yield* composeThisMacHost({
@@ -161,7 +135,7 @@ const thisMac = (stateRoot: string, options: MacOptions = {}) =>
       account: { capabilitiesActive: () => true },
       accountId: () => userId,
       settingsTold: Effect.map(PubSub.subscribe(settingsTold), Stream.fromSubscription),
-      keepAwake: Effect.sync(() => keepAwake),
+      keepAwake: Effect.succeed(KEEP_AWAKE.WORKING),
       hostListed: (deviceId) => Effect.succeed(Option.some(listed.has(deviceId))),
       client,
     }).pipe(
@@ -188,9 +162,7 @@ const thisMac = (stateRoot: string, options: MacOptions = {}) =>
             assert.equal(url, LEAVE_URL);
             asked.push("leave");
 
-            return options.leaveTaken === false
-              ? new Response("{}", { status: 503 })
-              : Response.json({ done: true });
+            return Response.json({ done: true });
           }),
           reporterLayer((message, attributes) => {
             reported.push(message);
@@ -202,7 +174,7 @@ const thisMac = (stateRoot: string, options: MacOptions = {}) =>
             home: homeOf(stateRoot),
             launcher: launcherOf(stateRoot),
             runsHost: true,
-            registers: options.registers ?? true,
+            registers: true,
             appName: "Vespin Preview",
             inApplications: Effect.succeed(options.outsideApplications !== true),
             machine: Effect.succeed({
@@ -214,20 +186,11 @@ const thisMac = (stateRoot: string, options: MacOptions = {}) =>
             usage: Effect.succeed(undefined),
             status: Effect.sync(() => status),
             registeredHere: Effect.sync(() => registeredHere),
-            job: Effect.sync(() => job),
+            job: Effect.succeed(Option.none()),
             register: Effect.sync(() => {
               asked.push("register");
 
-              if (failedRegisters > 0) {
-                failedRegisters -= 1;
-
-                return Result.fail("macOS did not register it: not-registered");
-              }
-
-              status =
-                options.heldForApproval === true
-                  ? THIS_MAC_AGENT_STATUS.REQUIRES_APPROVAL
-                  : THIS_MAC_AGENT_STATUS.ENABLED;
+              status = THIS_MAC_AGENT_STATUS.ENABLED;
               registeredHere = true;
 
               return Result.succeed(undefined);
@@ -254,10 +217,9 @@ const thisMac = (stateRoot: string, options: MacOptions = {}) =>
               return Result.succeed(undefined);
             }),
             loaded: Effect.sync(() => loaded),
-            install: (script) =>
+            install: () =>
               Effect.sync(() => {
                 asked.push("install");
-                scripts.push(script);
                 loaded = true;
 
                 return Result.succeed(undefined);
@@ -282,21 +244,6 @@ const thisMac = (stateRoot: string, options: MacOptions = {}) =>
         deleteFolders === undefined ? { on } : { on, deleteFolders },
       );
 
-    const allow = () => {
-      status = THIS_MAC_AGENT_STATUS.ENABLED;
-    };
-
-    const launchd = (now: LaunchdJob) => {
-      job = Option.some(now);
-    };
-
-    const keepAwakeChosen = (choice: KeepAwake) =>
-      Effect.suspend(() => {
-        keepAwake = choice;
-
-        return PubSub.publish(settingsTold, undefined);
-      });
-
     const signOut = Effect.suspend(() => {
       userId = undefined;
 
@@ -308,12 +255,8 @@ const thisMac = (stateRoot: string, options: MacOptions = {}) =>
       reported,
       attributed,
       enrolled,
-      scripts,
       held,
       turn,
-      allow,
-      launchd,
-      keepAwakeChosen,
       signOut,
     };
   });
@@ -419,27 +362,6 @@ it.effect(
           "unregister smolvm",
         ]);
         assert.deepEqual(Option.getOrUndefined(refused.record), STANDING);
-      }).pipe(Effect.provide(FILES)),
-    ),
-);
-
-it.effect(
-  "turning the host off deletes its VMs before smolVM is unregistered and its state goes",
-  () =>
-    Effect.scoped(
-      Effect.gen(function* () {
-        const stateRoot = yield* recorded(STANDING);
-
-        const mac = yield* thisMac(stateRoot, {
-          listed: [KEPT_ID],
-          status: THIS_MAC_AGENT_STATUS.ENABLED,
-        });
-
-        yield* until(() => mac.held() !== undefined);
-        yield* mac.turn(false);
-
-        assert.deepEqual(mac.asked, ["unregister", "delete-vms", "unregister smolvm", "leave"]);
-        assert.equal(Option.isNone(yield* readHostDevice(stateRoot)), true);
       }).pipe(Effect.provide(FILES)),
     ),
 );

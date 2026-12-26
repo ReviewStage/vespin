@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { expect, it } from "@effect/vitest";
 import { Database } from "@repo/database/core/query";
+import { memberDb } from "@repo/database/core/scoped-db";
 import { recordAgentSandboxOpen } from "@repo/database/models/agent-sandboxes";
 import { adoptedSessionSandbox } from "@repo/database/models/agent-session-sandboxes";
 import { agentTable } from "@repo/database/schemas/agent";
@@ -203,7 +204,7 @@ it.layer(getTestDB())("a deployment's sandboxes", (it) => {
         });
         const production = watchedSandbox(PRODUCTION_SANDBOX);
 
-        yield* warmedAgent(userId, agentId, {
+        yield* warmedAgent(yield* memberDb(userId), agentId, {
           chat: AGENT_CHAT.HIDDEN,
           holder: "panel-fixture",
         }).pipe(

@@ -1,4 +1,4 @@
-import { markdownTooDeep } from "@repo/features/markdown-nesting";
+import { markdownTooDeep } from "@repo/brand/markdown-nesting";
 import type { Element, ElementContent, Root } from "hast";
 import type { Root as MarkdownRoot, PhrasingContent, RootContent } from "mdast";
 import { newlineToBreak } from "mdast-util-newline-to-break";
@@ -12,7 +12,6 @@ import {
   defaultRehypePlugins,
   defaultRemarkPlugins,
   Streamdown,
-  type UrlTransform,
 } from "streamdown";
 import { cn } from "../cn.js";
 import { FileText } from "../components/file-text/file-text.js";
@@ -24,13 +23,12 @@ import {
   MARKDOWN_STEP,
   type MarkdownProps,
   type MarkdownSteps,
+  serialOf,
 } from "./markdown.js";
 import { alertKindOf, alertQuotes, MarkdownAlert } from "./markdown-alerts.js";
 import { MARKDOWN_CLASS, markdownClass } from "./markdown-class.js";
 import { keptLineIndents } from "./markdown-indents.js";
 import {
-  type MarkdownTaskBox,
-  type MarkdownTaskTick,
   orderedTaskInput,
   placeTaskItems,
   readTaskInput,
@@ -82,13 +80,7 @@ const TRANSCRIPT_REMARK_STEPS: MarkdownSteps = [
   quoteLineBreaks,
 ];
 
-interface MarkdownHtmlSteps {
-  readonly PARSE: MarkdownStep;
-  readonly SANITIZE: MarkdownStep;
-  readonly HARDEN: MarkdownStep;
-}
-
-const HTML_STEP: MarkdownHtmlSteps = {
+const HTML_STEP = {
   PARSE: streamdownStep(STREAMDOWN_STEP.RAW),
   SANITIZE: streamdownStep(STREAMDOWN_STEP.SANITIZE),
   HARDEN: hardenStep(),
@@ -157,11 +149,7 @@ const NOTE_COMPONENTS: Components = {
 
 const NO_WRITE: TaskWrite = { run: () => undefined, asked: undefined };
 
-const untickable: MarkdownTaskBox = ({ label, checked }) => (
-  <TaskBox label={label} checked={checked} write={NO_WRITE} />
-);
-
-const untickableOrdinal: MarkdownTaskTick = ({ label, checked }) => (
+const untickable = ({ label, checked }: { label: string; checked: boolean }) => (
   <TaskBox label={label} checked={checked} write={NO_WRITE} />
 );
 
@@ -257,21 +245,6 @@ const runOnOneLine = () => (tree: MarkdownRoot) => {
 
 const oneBlock = (markdown: string): string[] => [markdown];
 
-let nextTransformSerial = 0;
-
-const transformSerials = new WeakMap<UrlTransform, number>();
-
-function transformKey(transform: UrlTransform | undefined): number {
-  if (transform === undefined) return 0;
-  const held = transformSerials.get(transform);
-
-  if (held !== undefined) return held;
-  nextTransformSerial += 1;
-  transformSerials.set(transform, nextTransformSerial);
-
-  return nextTransformSerial;
-}
-
 function WholeWords({
   words,
   look,
@@ -309,7 +282,7 @@ function WholeWords({
 
   return (
     <Block
-      key={transformKey(urlTransform)}
+      key={urlTransform === undefined ? 0 : serialOf(urlTransform)}
       content={words}
       index={0}
       isIncomplete={false}
@@ -362,7 +335,7 @@ function ParsedMarkdown({
 
   const transcriptComponents = useMemo<Components>(() => {
     const input = ticks
-      ? orderedTaskInput((item) => ticker.current?.(item) ?? untickableOrdinal(item))
+      ? orderedTaskInput((item) => ticker.current?.(item) ?? untickable(item))
       : readTaskInput;
 
     return { ...FLOW_COMPONENTS, input, ...components };

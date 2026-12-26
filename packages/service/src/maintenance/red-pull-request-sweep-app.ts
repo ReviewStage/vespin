@@ -1,6 +1,6 @@
 import { type DatabaseServices, inTransaction } from "@repo/database/core/query";
 import { memberDb } from "@repo/database/core/scoped-db";
-import { hasRepository, readAgent } from "@repo/database/models/agent-store";
+import { readAgent } from "@repo/database/models/agent-store";
 import {
   claimedRedPullRequestNotice,
   prunedRedPullRequestNotices,
@@ -15,7 +15,7 @@ import { failureKind } from "@repo/runtime/effect";
 import type { SandboxRegistry } from "@repo/sandbox";
 import { Clock, Duration, Effect, Option } from "effect";
 import type * as HttpClient from "effect/http/HttpClient";
-import { agentPullRequestReach } from "../agents/coder-host/published.js";
+import { repositoryPullRequestReach } from "../agents/coder-host/published.js";
 import { routedSessions } from "../agents/coder-host/runtime-sessions.js";
 import { steerAgent } from "../agents/coder-host/steer.js";
 import { CODER_TOOL_SET } from "../agents/coder-host/tool-set.js";
@@ -67,9 +67,9 @@ const readOnGitHub = (candidate: RedPullRequestCandidate) =>
   Effect.gen(function* () {
     const agent = yield* readAgent(candidate.agentUserId, candidate.agentId);
 
-    if (Option.isNone(agent) || !hasRepository(agent.value)) return [];
+    if (Option.isNone(agent)) return [];
 
-    const { bearer } = yield* agentPullRequestReach(
+    const { bearer } = yield* repositoryPullRequestReach(
       candidate.agentUserId,
       agent.value,
       candidate.repository,

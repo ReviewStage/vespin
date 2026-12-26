@@ -29,7 +29,13 @@ class ConnectionsUnread extends Error {}
 export interface ManagerConnections {
   readonly servers: readonly ManagerServer[] | undefined;
   readonly allowed: readonly string[];
-  readonly owner: { readonly name: string | undefined; readonly you: boolean } | undefined;
+  readonly owner:
+    | {
+        readonly name: string | undefined;
+        readonly picture: string | undefined;
+        readonly you: boolean;
+      }
+    | undefined;
   readonly failed: boolean;
   readonly retry: () => void;
   readonly saving: boolean;
@@ -62,6 +68,7 @@ export function useManagerConnections(agentId: string): ManagerConnections {
   });
 
   const ownerId = read.members?.find((member) => member.owner)?.userId;
+  const ownerPerson = read.people?.find((person) => person.userId === ownerId);
   const you = ownerId !== undefined && ownerId === read.readerId;
   const standing = connections.data;
   const statuses = integrations?.rows;
@@ -106,7 +113,7 @@ export function useManagerConnections(agentId: string): ManagerConnections {
     owner:
       ownerId === undefined
         ? undefined
-        : { name: read.people?.find((person) => person.userId === ownerId)?.name, you },
+        : { name: ownerPerson?.name, picture: ownerPerson?.pictureUrl, you },
     failed:
       connections.isError ||
       read.failed ||

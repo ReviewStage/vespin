@@ -106,12 +106,8 @@ const runnerFilesWritten = (
     return stored.length > 0 ? yield* ctx.machine.fetchFiles(place, stored) : [];
   });
 
-export const filesWritten = (
-  ctx: RunnerContext,
-  place: MachinePlace,
-  message: RunnerMessage,
-  named: readonly RunnerFile[] = [],
-) => runnerFilesWritten(ctx, place, [...message.files, ...named], message.fetches);
+export const filesWritten = (ctx: RunnerContext, place: MachinePlace, message: RunnerMessage) =>
+  runnerFilesWritten(ctx, place, message.files, message.fetches);
 
 export const waitingFilesWritten = (
   ctx: RunnerContext,

@@ -1,5 +1,6 @@
 import type { ESTree } from "@oxlint/plugins";
 import { defineRule } from "@oxlint/plugins";
+import { moduleName } from "../shared/jsx.ts";
 
 import { repositoryPathOf, TYPESCRIPT_SOURCE } from "../shared/repository-path.ts";
 import {
@@ -143,10 +144,7 @@ export const storeFailureLoggedRule = defineRule({
         const fromModel = isStoreModelModule(source);
         for (const specifier of node.specifiers) {
           if (specifier.type !== "ImportSpecifier" || specifier.importKind === "type") continue;
-          const imported =
-            specifier.imported.type === "Identifier"
-              ? specifier.imported.name
-              : String(specifier.imported.value);
+          const imported = moduleName(specifier.imported);
           if (source === "effect" && imported === "Effect") effects.add(specifier.local.name);
           if (fromModel) reads.add(specifier.local.name);
         }

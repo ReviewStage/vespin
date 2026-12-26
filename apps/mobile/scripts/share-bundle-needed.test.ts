@@ -313,39 +313,46 @@ describe("simulator-bundle.sh", () => {
     return { baseApp, outputApp, logFile, binDir };
   }
 
-  it("skips ShareExtension in auto mode when the base app fingerprint matches", async (context) => {
-    const computed = computeShareBundleFingerprint(repositoryRoot);
-    expect(computed.ok).toBe(true);
-
-    if (!computed.ok) return;
-
-    const { baseApp, outputApp, logFile, binDir } = await setupBundleHarness(
-      context,
-      computed.fingerprint,
-    );
-
-    const stdout = execFileSync(scriptPath, [baseApp, outputApp], {
+  async function runBundle(
+    { baseApp, outputApp, logFile, binDir }: Awaited<ReturnType<typeof setupBundleHarness>>,
+    ...flags: readonly string[]
+  ) {
+    const stdout = execFileSync(scriptPath, [...flags, baseApp, outputApp], {
       encoding: "utf8",
       env: { ...process.env, PATH: `${binDir}:${process.env.PATH ?? ""}` },
     });
 
     expect(stdout.trim()).toBe(outputApp);
     expect(await readFile(join(outputApp, "main.jsbundle"), "utf8")).toBe("rebuilt");
-    expect(
-      await readFile(join(outputApp, "PlugIns/ShareExtension.appex/share.jsbundle"), "utf8"),
-    ).toBe("old-share");
-    expect(
-      await readFile(join(outputApp, "PlugIns/ShareExtension.appex/share.fingerprint"), "utf8"),
-    ).toBe(`${computed.fingerprint}\n`);
 
+    const extension = join(outputApp, "PlugIns/ShareExtension.appex");
     const calls = (await readFile(logFile, "utf8")).trim().split("\n");
 
-    const signedTargets = calls
-      .filter((line) => line.startsWith("codesign "))
-      .map((line) => line.split(" ").at(-1));
+    return {
+      outputApp,
+      extension,
+      shareBundle: await readFile(join(extension, "share.jsbundle"), "utf8"),
+      sharedRebuilt: calls.some((line) => line.includes("VESPIN_BUNDLE=share")),
+      signedTargets: calls
+        .filter((line) => line.startsWith("codesign "))
+        .map((line) => line.split(" ").at(-1)),
+    };
+  }
 
-    expect(calls.some((line) => line.includes("VESPIN_BUNDLE=share"))).toBe(false);
-    expect(signedTargets).toEqual([outputApp]);
+  it("skips ShareExtension in auto mode when the base app fingerprint matches", async (context) => {
+    const computed = computeShareBundleFingerprint(repositoryRoot);
+    expect(computed.ok).toBe(true);
+
+    if (!computed.ok) return;
+
+    const bundled = await runBundle(await setupBundleHarness(context, computed.fingerprint));
+
+    expect(bundled.shareBundle).toBe("old-share");
+    expect(await readFile(join(bundled.extension, "share.fingerprint"), "utf8")).toBe(
+      `${computed.fingerprint}\n`,
+    );
+    expect(bundled.sharedRebuilt).toBe(false);
+    expect(bundled.signedTargets).toEqual([bundled.outputApp]);
   });
 
   it("re-bundles ShareExtension in auto mode when the base app fingerprint is missing or stale", async (context) => {
@@ -355,61 +362,24 @@ describe("simulator-bundle.sh", () => {
     if (!computed.ok) return;
 
     for (const baseFingerprint of [undefined, "stale-fingerprint"]) {
-      const { baseApp, outputApp, logFile, binDir } = await setupBundleHarness(
-        context,
-        baseFingerprint,
+      const bundled = await runBundle(await setupBundleHarness(context, baseFingerprint));
+
+      expect(bundled.shareBundle).toBe("rebuilt");
+      expect(await readFile(join(bundled.extension, "share.fingerprint"), "utf8")).toBe(
+        `${computed.fingerprint}\n`,
       );
-
-      const stdout = execFileSync(scriptPath, [baseApp, outputApp], {
-        encoding: "utf8",
-        env: { ...process.env, PATH: `${binDir}:${process.env.PATH ?? ""}` },
-      });
-
-      expect(stdout.trim()).toBe(outputApp);
-      expect(await readFile(join(outputApp, "main.jsbundle"), "utf8")).toBe("rebuilt");
-      expect(
-        await readFile(join(outputApp, "PlugIns/ShareExtension.appex/share.jsbundle"), "utf8"),
-      ).toBe("rebuilt");
-      expect(
-        await readFile(join(outputApp, "PlugIns/ShareExtension.appex/share.fingerprint"), "utf8"),
-      ).toBe(`${computed.fingerprint}\n`);
-
-      const calls = (await readFile(logFile, "utf8")).trim().split("\n");
-
-      const signedTargets = calls
-        .filter((line) => line.startsWith("codesign "))
-        .map((line) => line.split(" ").at(-1));
-
-      expect(calls.some((line) => line.includes("VESPIN_BUNDLE=share"))).toBe(true);
-      expect(signedTargets).toEqual([join(outputApp, "PlugIns/ShareExtension.appex"), outputApp]);
+      expect(bundled.sharedRebuilt).toBe(true);
+      expect(bundled.signedTargets).toEqual([bundled.extension, bundled.outputApp]);
     }
   });
 
   it("skips ShareExtension when --skip-share is passed", async (context) => {
-    const { baseApp, outputApp, logFile, binDir } = await setupBundleHarness(context);
+    const bundled = await runBundle(await setupBundleHarness(context), "--skip-share");
 
-    const stdout = execFileSync(scriptPath, ["--skip-share", baseApp, outputApp], {
-      encoding: "utf8",
-      env: { ...process.env, PATH: `${binDir}:${process.env.PATH ?? ""}` },
-    });
-
-    expect(stdout.trim()).toBe(outputApp);
-    expect(await readFile(join(outputApp, "main.jsbundle"), "utf8")).toBe("rebuilt");
-    expect(
-      await readFile(join(outputApp, "PlugIns/ShareExtension.appex/share.jsbundle"), "utf8"),
-    ).toBe("old-share");
-    expect(
-      await readFile(join(outputApp, "PlugIns/ShareExtension.appex/assets/icon.png"), "utf8"),
-    ).toBe("old-asset");
-
-    const calls = (await readFile(logFile, "utf8")).trim().split("\n");
-
-    const signedTargets = calls
-      .filter((line) => line.startsWith("codesign "))
-      .map((line) => line.split(" ").at(-1));
-
-    expect(calls.some((line) => line.includes("VESPIN_BUNDLE=share"))).toBe(false);
-    expect(signedTargets).toEqual([outputApp]);
+    expect(bundled.shareBundle).toBe("old-share");
+    expect(await readFile(join(bundled.extension, "assets/icon.png"), "utf8")).toBe("old-asset");
+    expect(bundled.sharedRebuilt).toBe(false);
+    expect(bundled.signedTargets).toEqual([bundled.outputApp]);
   });
 
   it("re-bundles ShareExtension when --with-share is passed even with a matching fingerprint", async (context) => {
@@ -418,33 +388,17 @@ describe("simulator-bundle.sh", () => {
 
     if (!computed.ok) return;
 
-    const { baseApp, outputApp, logFile, binDir } = await setupBundleHarness(
-      context,
-      computed.fingerprint,
+    const bundled = await runBundle(
+      await setupBundleHarness(context, computed.fingerprint),
+      "--with-share",
     );
 
-    const stdout = execFileSync(scriptPath, ["--with-share", baseApp, outputApp], {
-      encoding: "utf8",
-      env: { ...process.env, PATH: `${binDir}:${process.env.PATH ?? ""}` },
-    });
-
-    expect(stdout.trim()).toBe(outputApp);
-    expect(await readFile(join(outputApp, "main.jsbundle"), "utf8")).toBe("rebuilt");
-    expect(
-      await readFile(join(outputApp, "PlugIns/ShareExtension.appex/share.jsbundle"), "utf8"),
-    ).toBe("rebuilt");
-    expect(
-      await readFile(join(outputApp, "PlugIns/ShareExtension.appex/share.fingerprint"), "utf8"),
-    ).toBe(`${computed.fingerprint}\n`);
-
-    const calls = (await readFile(logFile, "utf8")).trim().split("\n");
-
-    const signedTargets = calls
-      .filter((line) => line.startsWith("codesign "))
-      .map((line) => line.split(" ").at(-1));
-
-    expect(calls.some((line) => line.includes("VESPIN_BUNDLE=share"))).toBe(true);
-    expect(signedTargets).toEqual([join(outputApp, "PlugIns/ShareExtension.appex"), outputApp]);
+    expect(bundled.shareBundle).toBe("rebuilt");
+    expect(await readFile(join(bundled.extension, "share.fingerprint"), "utf8")).toBe(
+      `${computed.fingerprint}\n`,
+    );
+    expect(bundled.sharedRebuilt).toBe(true);
+    expect(bundled.signedTargets).toEqual([bundled.extension, bundled.outputApp]);
   });
 
   it("rejects conflicting or unknown flags with exit 64", () => {

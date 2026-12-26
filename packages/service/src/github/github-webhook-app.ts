@@ -111,15 +111,6 @@ const GRANT_CHANGE_ACTION = {
   REMOVED: "removed",
 } as const;
 
-const DRIVE_CHANGE_ACTIONS: ReadonlyMap<string, ReadonlySet<string>> = new Map([
-  [GITHUB_WEBHOOK_EVENT.INSTALLATION, new Set<string>([GRANT_CHANGE_ACTION.DELETED])],
-  [GITHUB_WEBHOOK_EVENT.INSTALLATION_REPOSITORIES, new Set<string>([GRANT_CHANGE_ACTION.REMOVED])],
-]);
-
-const MAC_SEED_CHANGE_ACTIONS: ReadonlyMap<string, ReadonlySet<string>> = new Map([
-  [GITHUB_WEBHOOK_EVENT.INSTALLATION_REPOSITORIES, new Set<string>([GRANT_CHANGE_ACTION.ADDED])],
-]);
-
 const PULL_REQUEST_ACTIONS: ReadonlySet<string> = new Set([
   "opened",
   "reopened",
@@ -351,16 +342,6 @@ const noteSighting = /* @__PURE__ */ Effect.fnUntraced(function* (
   yield* hostedStoreOrUnavailable(noteGitHubRepository(sighting));
   yield* Cache.set(noted, sighting.id, Option.some(sighting.fullName));
 });
-
-type InstallationDelivery = GitHubDelivery<typeof GITHUB_WEBHOOK_EVENT.INSTALLATION>;
-
-function installationChanged(
-  changes: ReadonlyMap<string, ReadonlySet<string>>,
-  event: string,
-  { action, installation }: InstallationDelivery,
-): number | undefined {
-  return changes.get(event)?.has(action) === true ? installation.id : undefined;
-}
 
 const readAgainOnBranches = /* @__PURE__ */ Effect.fn("web/githubWebhookReadAgain")(function* (
   target: DeliveryTarget,
@@ -596,12 +577,16 @@ const actOnDelivery = /* @__PURE__ */ Effect.fnUntraced(function* ({
       yield* hostedStoreOrUnavailable(setInstallationStatus(read.installation.id, status));
     }
 
-    const withdrawn = installationChanged(DRIVE_CHANGE_ACTIONS, event, read);
+    if (
+      read.action === GRANT_CHANGE_ACTION.DELETED ||
+      read.action === GRANT_CHANGE_ACTION.REMOVED
+    ) {
+      yield* installationSeedsBuilt(read.installation.id);
+    }
 
-    if (withdrawn !== undefined) yield* installationSeedsBuilt(withdrawn);
-    const granted = installationChanged(MAC_SEED_CHANGE_ACTIONS, event, read);
-
-    if (granted !== undefined) yield* installationMacSeedsWarmed(granted);
+    if (read.action === GRANT_CHANGE_ACTION.ADDED) {
+      yield* installationMacSeedsWarmed(read.installation.id);
+    }
 
     return hostedJsonResponse(200, { read: 0 });
   }

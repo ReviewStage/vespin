@@ -1,6 +1,36 @@
 import { CLI_EXIT } from "@repo/features/cli-exit";
-import { TASK_FILE_REFUSAL, type TaskFileRefusal } from "@repo/features/task-wire";
-import { CommandFailed } from "./output.js";
+import {
+  TASK_FILE_REFUSAL,
+  TASK_TREE_ENTRY,
+  type TaskFileAnswer,
+  type TaskFileRefusal,
+  type TaskTreeAnswer,
+} from "@repo/features/task-wire";
+import { Effect } from "effect";
+import { Argument, Flag } from "effect/cli";
+import { answer, CommandFailed, note } from "./output.js";
+
+export const filePathArgument = Argument.String("path").pipe(
+  Argument.withDescription("The file's path from the repository's root"),
+);
+
+export const commitFlag = Flag.String("commit").pipe(
+  Flag.withDescription(
+    "Read at this commit, by its full SHA, rather than the default branch's head",
+  ),
+  Flag.optional,
+);
+
+export const folderPathArgument = Argument.String("path").pipe(
+  Argument.withDescription("The folder's path from the repository's root; the root where left out"),
+  Argument.optional,
+);
+
+export const recursiveFlag = Flag.Boolean("recursive").pipe(
+  Flag.withAlias("r"),
+  Flag.withDefault(false),
+  Flag.withDescription("List everything under the folder, each by its path from it"),
+);
 
 export const FILE_REFUSAL_WORDS = {
   [TASK_FILE_REFUSAL.SECRET]: "The file may hold a secret, so its contents are never read.",
@@ -24,3 +54,28 @@ export function fileRefused(
     message: refused.branch === undefined ? said : `${said} (read on ${refused.branch})`,
   });
 }
+
+export const fileAnswer = Effect.fnUntraced(function* (
+  read: TaskFileAnswer,
+  words?: Readonly<Record<TaskFileRefusal, string>>,
+) {
+  if ("refusal" in read) return yield* fileRefused(read, words);
+
+  if (!("text" in read)) return yield* fileRefused({ refusal: TASK_FILE_REFUSAL.NOT_TEXT }, words);
+  yield* answer({ json: read.text, lines: [read.text.text], ids: [read.text.path] });
+});
+
+export const folderAnswer = Effect.fnUntraced(function* (
+  listed: TaskTreeAnswer,
+  words?: Readonly<Record<TaskFileRefusal, string>>,
+) {
+  if ("refusal" in listed) return yield* fileRefused(listed, words);
+  const { folder } = listed;
+
+  const names = folder.entries.map((entry) =>
+    entry.kind === TASK_TREE_ENTRY.FOLDER ? `${entry.name}/` : entry.name,
+  );
+
+  if (folder.truncated) yield* note("The folder holds more entries than one listing carries.");
+  yield* answer({ json: folder, lines: names, ids: names });
+});

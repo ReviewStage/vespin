@@ -5,7 +5,7 @@ import type {
   AdminWorkspaceMember,
   AdminWorkspaceRow,
 } from "@repo/features/admin-answer-wire";
-import { type AdminWorkspaceQuery, adminWorkspaceId } from "@repo/features/admin-wire";
+import { type AdminWorkspaceQuery, adminId } from "@repo/features/admin-wire";
 import { WORKSPACE_ROLE } from "@repo/features/workspace-wire";
 import { Clock, Effect } from "effect";
 import { ADMIN_WORKSPACES_ACTIVITY_DAYS } from "./admin-workspaces.js";
@@ -44,7 +44,7 @@ export interface AdminWorkspaceOptions {
 export function handleAdminWorkspace(
   options: AdminWorkspaceOptions,
 ): Effect.Effect<AdminWorkspaceDetail, AdminRefusal, DatabaseServices> {
-  const id = adminWorkspaceId(options.query.id);
+  const id = adminId(options.query.id);
 
   if (id === undefined) return Effect.fail(ADMIN_REFUSAL.MISSING_WORKSPACE_ID);
 

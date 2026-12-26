@@ -88,26 +88,6 @@ export function CornerDot({
   );
 }
 
-export function CornerBadge({
-  mark,
-  children,
-}: {
-  mark: ReactNode;
-  children: ReactNode;
-}): React.JSX.Element {
-  return (
-    <span className="ui-corner-badge relative inline-flex min-w-0">
-      {children}
-      <span
-        className="ui-corner-badge-mark pointer-events-none absolute -top-ui-6 -right-ui-6 inline-grid size-corner-badge place-items-center rounded-disc border border-border-strong bg-ground text-muted-foreground [&>svg]:size-corner-badge-glyph"
-        aria-hidden="true"
-      >
-        {mark}
-      </span>
-    </span>
-  );
-}
-
 export function PictureCommentCount({
   count,
   unread,

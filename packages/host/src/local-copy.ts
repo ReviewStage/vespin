@@ -14,13 +14,8 @@ import type { DraftStore } from "./description-drafts.js";
 import type { HeldKeptStore } from "./held-kept.js";
 import { INBOX_KEEPING, INBOX_THREAD, type InboxKeeping } from "./inbox-collections.js";
 import { INBOX_MESSAGE } from "./inbox-messages.js";
-import {
-  type HeardWords,
-  heardWords,
-  type KeptWords,
-  keptWordsInMemory,
-  keptWordsOnceOpen,
-} from "./kept-words.js";
+import { keptRowsNow } from "./kept-rows-now.js";
+import { heardWords, type KeptWords, keptWordsInMemory, keptWordsOnceOpen } from "./kept-words.js";
 import {
   KEEPS_EVERY_KIND,
   KEPT_KINDS,
@@ -119,19 +114,6 @@ export interface LocalOpening {
   readonly keeps?: KeepsKind;
 }
 
-interface LocalCopy {
-  readonly store: PoolStore & { readonly forget: Effect.Effect<void> };
-  readonly open: (
-    accountId: string,
-    refused: RefusedMessages,
-    opening?: LocalOpening,
-  ) => Effect.Effect<readonly QueuedEntry[] | undefined>;
-  readonly keepsInbox: KeepsInbox;
-  readonly words: HeardWords;
-  readonly held: HeldKeptStore;
-  readonly drafts: DraftStore;
-}
-
 interface Opened {
   readonly rows: RowsStore;
   readonly outbox: OutboxStore | undefined;
@@ -192,7 +174,12 @@ const keptOpened = (
 
     settle(
       {
-        collections: { keep: keep.keep, scope, heldRows: keep.heldRows },
+        collections: {
+          keep: keep.keep,
+          rowsNow: keep.readNow === undefined ? undefined : keptRowsNow(keep.readNow),
+          scope,
+          heldRows: keep.heldRows,
+        },
         unparked: keep.unparked ?? Effect.void,
       },
       keep.words,
@@ -254,7 +241,7 @@ export const localCopy = Effect.fn("host/localCopy")(function* (backend: LocalSt
       .pipe(Effect.catch((failure) => reported(LOCAL_DATABASE_REPORT.FORGET_FAILED, failure)));
   });
 
-  const store: LocalCopy["store"] = {
+  const store: PoolStore & { readonly forget: Effect.Effect<void> } = {
     outbox: {
       added: (entry: QueuedEntry) => opened?.outbox?.added(entry) ?? Effect.void,
       removed: (entry: QueuedEntry) => opened?.outbox?.removed(entry) ?? Effect.void,
@@ -436,5 +423,5 @@ export const localCopy = Effect.fn("host/localCopy")(function* (backend: LocalSt
     words,
     held,
     drafts,
-  } satisfies LocalCopy;
+  };
 });

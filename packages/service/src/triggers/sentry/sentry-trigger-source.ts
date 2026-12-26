@@ -11,8 +11,10 @@ import {
 import { Effect, Option, Result, Schema } from "effect";
 import {
   boundedSummary,
+  field,
   type HmacSignature,
   type NormalizedEvent,
+  present,
   readDelivery,
   type TriggerSource,
   type WebhookDelivery,
@@ -38,8 +40,6 @@ const SENTRY_ACTION = {
   CREATED: "created",
   DELETED: "deleted",
 } as const;
-
-const SUMMARY_VALUE_CHARS = 512;
 
 const SUMMARY_FRAMES = 5;
 
@@ -130,13 +130,6 @@ type Issue = typeof IssueSchema.Type;
 
 type Frame = typeof FrameSchema.Type;
 
-function present(value: string | number | null | undefined): string | undefined {
-  if (value === null || value === undefined) return undefined;
-  const text = String(value).trim();
-
-  return text.length === 0 ? undefined : text;
-}
-
 function projectOfEventUrl(url: string | undefined): string | undefined {
   if (url === undefined) return undefined;
 
@@ -174,12 +167,6 @@ function topFrames(exception: EventAlert["data"]["event"]["exception"]): readonl
     .slice(-SUMMARY_FRAMES)
     .reverse()
     .map(frameLine);
-}
-
-function field(label: string, value: string | number | null | undefined): readonly string[] {
-  const text = present(value);
-
-  return text === undefined ? [] : [`${label}: ${text.slice(0, SUMMARY_VALUE_CHARS)}`];
 }
 
 function alertEvent(alert: EventAlert, dedupeKey: string): NormalizedEvent {

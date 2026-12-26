@@ -7,7 +7,6 @@ import {
   liveSocketAskSchema,
 } from "@repo/features/live-wire";
 import { failureKind } from "@repo/runtime/effect";
-import { Viewer } from "@repo/wire";
 import { readEither } from "@repo/wire/effect";
 import { type Cause, type Context, Effect, FiberSet, Option, Result, type Scope } from "effect";
 import { CREDENTIAL_HEADER } from "../auth/session-credential.js";
@@ -57,10 +56,6 @@ function askHeaders(credential: RelayCredential, named: URLSearchParams): Header
 interface AskedUpgrade {
   readonly credential: RelayCredential;
   readonly named: URLSearchParams;
-}
-
-interface AdmittedUpgrade extends AskedUpgrade {
-  readonly viewer: Viewer;
 }
 
 export interface LiveSocketAnswerer {
@@ -173,13 +168,11 @@ export function standLiveSocket(
       server: options.server,
       sockets: { maxPayload: MAXIMUM_FRAME_BYTES, perMessageDeflate: true },
       admit: (request) => admitLiveSocketUpgrade(request.url, request.headers, options.ownOrigins),
-      accept: (asked): Effect.Effect<{ readonly status: number } | AdmittedUpgrade> =>
+      accept: (asked): Effect.Effect<{ readonly status: number } | AskedUpgrade> =>
         Effect.match(options.resolveUserId(asked.credential), {
           onFailure: () => ({ status: RELAY_UPGRADE_STATUS.SERVICE_UNAVAILABLE }),
           onSuccess: (account) =>
-            Option.isNone(account)
-              ? { status: RELAY_UPGRADE_STATUS.UNAUTHORIZED }
-              : { ...asked, viewer: Viewer.cases.Member.make({ userId: account.value }) },
+            Option.isNone(account) ? { status: RELAY_UPGRADE_STATUS.UNAUTHORIZED } : asked,
         }),
       relay: (admitted, socket) =>
         answerLiveSocket(socket, admitted.credential, answerer, admitted.named),

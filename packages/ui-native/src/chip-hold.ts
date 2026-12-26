@@ -6,7 +6,12 @@ import { useChipPullRequest } from "./chip-pull-requests.js";
 import { GLYPH } from "./glyph.js";
 import { useKeeping } from "./held-menu.js";
 import { type LongPressGroup, ROW_ACTION_TONE } from "./row-menu-model.js";
-import { type PreviewTree, previewTree, pullRequestChipPreview } from "./row-preview-model.js";
+import {
+  type PreviewTree,
+  previewTree,
+  pullRequestChipPreview,
+  type RowPreview,
+} from "./row-preview-model.js";
 import { type StatusTone, toneColor, useColors } from "./tokens/colors.js";
 
 export interface ChipPreview {
@@ -42,6 +47,23 @@ export function useLinkHoldMenu(
   ];
 }
 
+export function useHoldPreview(
+  preview: RowPreview | undefined,
+  onPress: () => void,
+): ChipPreview | undefined {
+  const colors = useColors();
+  const scale = useSizeScale();
+  const dark = useColorScheme() === "dark";
+
+  if (preview === undefined) return undefined;
+  const tone = (each: StatusTone) => toneColor(colors, each);
+  const look = { colors, tone, scale, dark, pixelRatio: PixelRatio.get() };
+
+  return { tree: previewTree(preview, look), onPress };
+}
+
+export const NOTHING_OPENS = (): void => undefined;
+
 export function usePullRequestHoldPreview({
   page,
   written,
@@ -54,16 +76,11 @@ export function usePullRequestHoldPreview({
   readonly onOpen: (() => void) | undefined;
 }): ChipPreview | undefined {
   const synced = useChipPullRequest(page);
-  const colors = useColors();
-  const scale = useSizeScale();
-  const dark = useColorScheme() === "dark";
 
-  if (page === undefined || onOpen === undefined) return undefined;
-  const preview = pullRequestChipPreview({ page, written, standing, synced });
+  const preview =
+    page === undefined || onOpen === undefined
+      ? undefined
+      : pullRequestChipPreview({ page, written, standing, synced });
 
-  if (preview === undefined) return undefined;
-  const tone = (each: StatusTone) => toneColor(colors, each);
-  const look = { colors, tone, scale, dark, pixelRatio: PixelRatio.get() };
-
-  return { tree: previewTree(preview, look), onPress: onOpen };
+  return useHoldPreview(preview, onOpen ?? NOTHING_OPENS);
 }

@@ -10,7 +10,7 @@ import { jsonResponse, type RecordedRequest, recordingHttpClient } from "@repo/w
 import { Context, Effect, Layer } from "effect";
 import * as HttpClient from "effect/http/HttpClient";
 import { afterEach, vi } from "vitest";
-import { type AppStateSnapshot, RUN_PROFILE } from "../app-state.js";
+import type { AppStateSnapshot } from "../app-state.js";
 import { AppStateStore, initialAppState } from "../client/index.js";
 import {
   ACCOUNT_ACT_KIND,
@@ -21,8 +21,8 @@ import {
   SETTINGS_ACT_KIND,
   TASKS_ACT_KIND,
 } from "../contract/index.js";
-import { runModeFor } from "../run-mode.js";
 import { SERVICE_CALL_AS, serviceCalls } from "../service-calls.js";
+import { TEST_RUN } from "../testing/app-state.js";
 import { memoryStorage } from "../web-store/index.js";
 import {
   messagePortEnd,
@@ -81,20 +81,7 @@ function shellState(
 ): AppStateSnapshot {
   return {
     window: { fullScreen: false },
-    ...new AppStateStore(
-      initialAppState(
-        {
-          launch: { profile: RUN_PROFILE.IDLE, captureMode: false, fixtureMode: false },
-          runMode: runModeFor({ capture: false, fixture: false }),
-          appVersion: "1.2.3",
-          packaged: true,
-          platform: "darwin",
-        },
-        false,
-        [],
-      ),
-      Context.empty(),
-    ).snapshot(),
+    ...new AppStateStore(initialAppState(TEST_RUN, false, []), Context.empty()).snapshot(),
     account,
     ...patch,
   };

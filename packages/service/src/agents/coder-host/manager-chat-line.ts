@@ -26,7 +26,7 @@ import { type AwaitingLineMetadata, MESSAGE_CHANNEL } from "@repo/wire";
 import { Effect, Option } from "effect";
 import { HOSTED_REFUSAL, hostedStoreOrUnavailable } from "../../http/http-effect.js";
 import { logStoreFailure } from "../../http/store-failure.js";
-import type { WithdrawChat } from "../../inbox/inbox-store.js";
+import type { ChatAnswer, WithdrawChat } from "../../inbox/inbox-store.js";
 import type { SteerChat, SteerLine } from "./steer.js";
 
 const TYPED: AwaitingLineMetadata = { channel: MESSAGE_CHANNEL.TYPED };
@@ -95,6 +95,15 @@ function answerSnapshotWords(ask: InboxAsk | undefined, answers: InboxAnswers, t
 
 export function chatAnswerWords(ask: InboxAsk | undefined, answers: InboxAnswers): string {
   return answerSnapshotWords(ask, answers, "");
+}
+
+export function chatAnswerOf(
+  message: ManagerChatMessage,
+  answers: ReadonlyMap<string, ChatAnswer>,
+): string | undefined {
+  const answer = message.inboxMessageId === null ? undefined : answers.get(message.inboxMessageId);
+
+  return answer === undefined ? undefined : chatAnswerWords(answer.ask, answer.answers);
 }
 
 function snapshotWords(ask: InboxAsk | undefined, snapshot: MessageSnapshot): string {

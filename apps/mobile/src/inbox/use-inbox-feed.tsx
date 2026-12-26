@@ -10,9 +10,7 @@ import {
   feedEntriesKept,
   feedEntryHandled,
   feedLay,
-  feedNeedsYouCount,
   feedOrder,
-  feedUnreadCount,
   inboxFeedEntries,
 } from "@repo/features/inbox-feed-model";
 import {
@@ -52,8 +50,6 @@ export interface InboxFeedShown {
   readonly fresh: readonly PhoneFeedEntry[];
   readonly earlier: readonly PhoneFeedEntry[];
   readonly handled: readonly PhoneFeedEntry[];
-  readonly unreads: number;
-  readonly needing: number;
   readonly held: number;
   readonly standing: HeldStanding;
   readonly inbox: HeldStanding;
@@ -338,8 +334,6 @@ export function useInboxFeed(agent?: string): InboxFeedShown {
       fresh: laidOut.fresh,
       earlier: laidOut.earlier,
       handled: laidOut.handled,
-      unreads: feedUnreadCount(ordered.entries),
-      needing: feedNeedsYouCount(ordered.entries),
       held: ordered.entries.length,
       standing: drawnFrom,
       inbox,

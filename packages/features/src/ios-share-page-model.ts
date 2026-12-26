@@ -1,28 +1,19 @@
 import {
   SHARE_DESTINATION_KIND,
   type ShareDestination,
-  type ShareDestinationKind,
+  type ShareDestinations,
 } from "./ios-share-wire.js";
 import { matchesTokens, searchTokens } from "./search-tokens.js";
-
-const RECENT_COUNT = 5;
 
 export const SHARE_PAGE_WORDS = {
   TITLE: "New message",
   TO_LEAD: "To:",
   PLACEHOLDER: "Add a message",
-  RECENT: "Recent",
   NO_MATCH: "No matches",
   CANCEL: "Cancel",
   BACK: "Back",
   NOT_SENT: "It didn't go. Send again to try it.",
 } as const;
-
-const KIND_ORDER: readonly ShareDestinationKind[] = [
-  SHARE_DESTINATION_KIND.MANAGER,
-  SHARE_DESTINATION_KIND.THREAD,
-  SHARE_DESTINATION_KIND.AGENT,
-];
 
 export interface SharePicked extends Pick<ShareDestination, "id" | "kind"> {
   readonly thread?: string | undefined;
@@ -45,55 +36,42 @@ export function sharePickedOf(
     : { id, kind };
 }
 
-interface ShareKindSection {
-  readonly kind: ShareDestinationKind;
-  readonly rows: readonly ShareDestination[];
+export type ShareRecipient = Exclude<
+  ShareDestination,
+  { readonly kind: typeof SHARE_DESTINATION_KIND.THREAD }
+>;
+
+function isRecipient(row: ShareDestination): row is ShareRecipient {
+  return row.kind !== SHARE_DESTINATION_KIND.THREAD;
 }
 
-export interface ShareSections {
-  readonly recent: readonly ShareDestination[];
-  readonly kinds: readonly ShareKindSection[];
+const KIND_RANK = {
+  [SHARE_DESTINATION_KIND.MANAGER]: 0,
+  [SHARE_DESTINATION_KIND.AGENT]: 1,
+} as const satisfies Record<ShareRecipient["kind"], number>;
+
+export function shareRecipients(
+  destinations: ShareDestinations | undefined,
+): readonly ShareRecipient[] {
+  if (destinations === undefined) return [];
+  const { chief, rows } = destinations;
+
+  const ranked = rows
+    .filter(isRecipient)
+    .toSorted((a, b) => KIND_RANK[a.kind] - KIND_RANK[b.kind] || b.at - a.at);
+
+  return chief === undefined ? ranked : [chief, ...ranked];
 }
 
-function rowWords(row: ShareDestination): readonly string[] {
-  switch (row.kind) {
-    case SHARE_DESTINATION_KIND.MANAGER:
-      return [row.name];
-    case SHARE_DESTINATION_KIND.AGENT:
-      return [row.name, row.task];
-    case SHARE_DESTINATION_KIND.THREAD:
-      return [row.title, row.holder];
-  }
+function recipientWords(row: ShareRecipient): readonly string[] {
+  return row.kind === SHARE_DESTINATION_KIND.AGENT ? [row.name, row.task] : [row.name];
 }
 
-function ofKind(
-  rows: readonly ShareDestination[],
-  kind: ShareDestinationKind,
-  left: ReadonlySet<string>,
-): ShareKindSection {
-  return {
-    kind,
-    rows: rows
-      .filter((row) => row.kind === kind && !left.has(row.id))
-      .toSorted((a, b) => b.at - a.at),
-  };
-}
-
-export function shareSections(rows: readonly ShareDestination[], search: string): ShareSections {
+export function matchingShareRecipients(
+  recipients: readonly ShareRecipient[],
+  search: string,
+): readonly ShareRecipient[] {
   const tokens = searchTokens(search);
-  const searching = tokens.length > 0;
 
-  const found = searching ? rows.filter((row) => matchesTokens(rowWords(row), tokens)) : rows;
-
-  const recent = searching ? [] : found.toSorted((a, b) => b.at - a.at).slice(0, RECENT_COUNT);
-
-  const shown = new Set(recent.map((row) => row.id));
-
-  const kinds = KIND_ORDER.flatMap((kind) => {
-    const section = ofKind(found, kind, shown);
-
-    return section.rows.length > 0 ? [section] : [];
-  });
-
-  return { recent, kinds };
+  return recipients.filter((row) => matchesTokens(recipientWords(row), tokens));
 }

@@ -1,3 +1,4 @@
+import type { MemberDatabase } from "@repo/database/core/scoped-db";
 import {
   ALLOWED_COMMAND_ADDED,
   type AllowedCommandRow,
@@ -10,6 +11,7 @@ import {
   ALLOWED_COMMAND_QUERY,
   type AllowedCommandsAnswer,
 } from "@repo/features/allowed-command-wire";
+import { hostedOperations } from "@repo/features/contract";
 import { DateTime, Effect } from "effect";
 import {
   HOSTED_REFUSAL,
@@ -17,7 +19,8 @@ import {
   type UserIdResolver,
 } from "../http/http-effect.js";
 import { settleSetupAsks } from "../inbox/setup-asks.js";
-import { accountMiddleware, hosted } from "../orpc/base.js";
+import { accountMiddleware, hostedPart } from "../orpc/base.js";
+import { handle } from "../orpc/handle.js";
 
 const RETIRED_SETUP_KEY = "always-allowed";
 
@@ -37,49 +40,58 @@ function answerOf(rows: readonly AllowedCommandRow[]): AllowedCommandsAnswer {
 }
 
 export function allowedCommandsProcedures(seams: AllowedCommandsProcedureSeams) {
-  const signedIn = hosted.account.use(accountMiddleware(seams.resolveUserId));
+  const signedIn = hostedPart.use(accountMiddleware(seams.resolveUserId));
 
-  const listed = (userId: string) =>
-    Effect.map(hostedStoreOrUnavailable(listAllowedCommands(userId)), answerOf);
+  const listed = (db: MemberDatabase) =>
+    Effect.map(hostedStoreOrUnavailable(listAllowedCommands(db)), answerOf);
 
-  const changed = (userId: string) =>
-    Effect.andThen(settleSetupAsks(userId, RETIRED_SETUP_KEY), listed(userId));
+  const changed = (db: MemberDatabase) =>
+    Effect.andThen(settleSetupAsks(db.userId, RETIRED_SETUP_KEY), listed(db));
 
-  return {
-    allowedCommands: signedIn.allowedCommands.effect(function* ({ context }) {
-      return yield* listed(context.userId);
+  return signedIn.router({
+    allowedCommands: handle(hostedOperations["account.allowedCommands"], function* ({ db }) {
+      return yield* listed(db);
     }),
 
-    addAllowedCommand: signedIn.addAllowedCommand.effect(function* ({ context, input }) {
-      const at = yield* DateTime.nowAsDate;
+    addAllowedCommand: handle(
+      hostedOperations["account.addAllowedCommand"],
+      function* ({ input, db }) {
+        const at = yield* DateTime.nowAsDate;
 
-      const added = yield* hostedStoreOrUnavailable(
-        addAllowedCommand({ userId: context.userId, prefix: input.prefix, agentId: null, at }),
-      );
+        const added = yield* hostedStoreOrUnavailable(
+          addAllowedCommand(db, { prefix: input.prefix, agentId: null, at }),
+        );
 
-      if (added === ALLOWED_COMMAND_ADDED.FULL) {
-        return yield* Effect.fail(HOSTED_REFUSAL.ALLOWED_COMMANDS_FULL);
-      }
+        if (added === ALLOWED_COMMAND_ADDED.FULL) {
+          return yield* Effect.fail(HOSTED_REFUSAL.ALLOWED_COMMANDS_FULL);
+        }
 
-      return yield* changed(context.userId);
-    }),
+        return yield* changed(db);
+      },
+    ),
 
-    editAllowedCommand: signedIn.editAllowedCommand.effect(function* ({ context, input }) {
-      const at = yield* DateTime.nowAsDate;
+    editAllowedCommand: handle(
+      hostedOperations["account.editAllowedCommand"],
+      function* ({ input, db }) {
+        const at = yield* DateTime.nowAsDate;
 
-      yield* hostedStoreOrUnavailable(
-        editAllowedCommand({ userId: context.userId, id: input.id, prefix: input.prefix, at }),
-      );
+        yield* hostedStoreOrUnavailable(
+          editAllowedCommand(db, { id: input.id, prefix: input.prefix, at }),
+        );
 
-      return yield* changed(context.userId);
-    }),
+        return yield* changed(db);
+      },
+    ),
 
-    removeAllowedCommand: signedIn.removeAllowedCommand.effect(function* ({ context, input }) {
-      yield* hostedStoreOrUnavailable(
-        removeAllowedCommand(context.userId, input.query[ALLOWED_COMMAND_QUERY.ID]),
-      );
+    removeAllowedCommand: handle(
+      hostedOperations["account.removeAllowedCommand"],
+      function* ({ input, db }) {
+        yield* hostedStoreOrUnavailable(
+          removeAllowedCommand(db, input.query[ALLOWED_COMMAND_QUERY.ID]),
+        );
 
-      return yield* changed(context.userId);
-    }),
-  };
+        return yield* changed(db);
+      },
+    ),
+  });
 }

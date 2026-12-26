@@ -6,12 +6,6 @@ import { afterEach, expect, test } from "vitest";
 import { SLASH_INSERT, type SlashChoice } from "../description-editor/contract.js";
 import { type BlockPicker, useBlockPicker } from "./block-picker.js";
 
-declare global {
-  var IS_REACT_ACT_ENVIRONMENT: boolean | undefined;
-}
-
-globalThis.IS_REACT_ACT_ENVIRONMENT = true;
-
 const TABLE_TYPED = { start: 0, query: "table", rect: { left: 0, top: 0, bottom: 0 } };
 
 const OFFERS = { pictures: false, mentions: false };

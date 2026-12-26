@@ -2,7 +2,7 @@ import { cliIdentity } from "@repo/credentials/cli";
 import { CLI_EXIT } from "@repo/features/cli-exit";
 import { cliTaskRefOf } from "@repo/features/cli-task-ref";
 import { Effect } from "effect";
-import { CommandFailed } from "./output.js";
+import { CommandFailed, usage } from "./output.js";
 import { accountBaseUrl, askService, session } from "./session.js";
 import { resolveWorkspace } from "./workspace.js";
 
@@ -11,10 +11,9 @@ export function resolveTaskId(argument: string) {
     const ref = cliTaskRefOf(argument);
 
     if (ref === undefined) {
-      return yield* new CommandFailed({
-        exit: CLI_EXIT.USAGE,
-        message: `${argument} names no task. Name one by its id, its number, or its key, such as ACME-42.`,
-      });
+      return yield* usage(
+        `${argument} names no task. Name one by its id, its number, or its key, such as ACME-42.`,
+      );
     }
 
     if ("id" in ref) return ref.id;

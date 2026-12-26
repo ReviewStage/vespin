@@ -80,7 +80,6 @@ const MARKS: InboxReadMarks = {
   onMark: unasked,
   onMarkUnreadFrom: unasked,
   onOpenRead: unasked,
-  onMarkAll: unasked,
   onMarkEach: unasked,
 };
 

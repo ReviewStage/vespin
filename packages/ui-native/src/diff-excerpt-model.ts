@@ -9,7 +9,6 @@ export interface ExcerptRow {
 }
 
 export interface ExcerptGutter {
-  readonly digits: number;
   readonly rows: readonly string[];
 }
 
@@ -23,46 +22,31 @@ function padLine(line: number | undefined, digits: number): string {
 }
 
 export function excerptRowHeard(row: ExcerptRow): string {
-  if (row.kind === CODE_ROW.ADDED) {
-    return row.newLine === undefined
-      ? `${ROW_HEARD[CODE_ROW.ADDED]}, ${row.text}`
-      : `${ROW_HEARD[CODE_ROW.ADDED]}, ${row.newLine} ${row.text}`;
-  }
+  const numbers =
+    row.kind === CODE_ROW.ADDED
+      ? [row.newLine]
+      : row.kind === CODE_ROW.REMOVED
+        ? [row.oldLine]
+        : [row.oldLine, row.newLine];
 
-  if (row.kind === CODE_ROW.REMOVED) {
-    return row.oldLine === undefined
-      ? `${ROW_HEARD[CODE_ROW.REMOVED]}, ${row.text}`
-      : `${ROW_HEARD[CODE_ROW.REMOVED]}, ${row.oldLine} ${row.text}`;
-  }
+  const words = [...numbers.filter((line) => line !== undefined), row.text].join(" ");
 
-  const numbers = [row.oldLine, row.newLine].filter((line) => line !== undefined);
-
-  return numbers.length === 0 ? row.text : `${numbers.join(" ")} ${row.text}`;
+  return row.kind === CODE_ROW.ADDED || row.kind === CODE_ROW.REMOVED
+    ? `${ROW_HEARD[row.kind]}, ${words}`
+    : words;
 }
 
 export function excerptGutter(
   rows: readonly Pick<ExcerptRow, "oldLine" | "newLine">[],
 ): ExcerptGutter | undefined {
-  let highest = 0;
-  let hasLine = false;
+  const lines = rows
+    .flatMap((row) => [row.oldLine, row.newLine])
+    .filter((line) => line !== undefined);
 
-  for (const row of rows) {
-    if (row.oldLine !== undefined) {
-      hasLine = true;
-      highest = Math.max(highest, row.oldLine);
-    }
-
-    if (row.newLine !== undefined) {
-      hasLine = true;
-      highest = Math.max(highest, row.newLine);
-    }
-  }
-
-  if (!hasLine) return undefined;
-  const digits = Math.max(String(highest).length, 1);
+  if (lines.length === 0) return undefined;
+  const digits = String(lines.reduce((most, line) => Math.max(most, line))).length;
 
   return {
-    digits,
     rows: rows.map((row) => `${padLine(row.oldLine, digits)}  ${padLine(row.newLine, digits)}`),
   };
 }

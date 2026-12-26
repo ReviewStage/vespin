@@ -1,4 +1,4 @@
-import { APP_COMMAND, SHORTCUT_KEY } from "@repo/settings/shortcuts";
+import { APP_COMMAND, commandKeys, SHORTCUT_KEY, shortcutKeys } from "@repo/settings/shortcuts";
 import { BUTTON_VARIANT, Button, GAP, Inline, TEXT_TONE, Text, Tooltip } from "@repo/ui";
 import { useRef } from "react";
 import type { Example } from "../example";
@@ -34,10 +34,10 @@ function Tooltips(): React.JSX.Element {
     <>
       <CatalogSection id="tooltip-pills" title="Pills">
         <Inline gap={GAP.CONTROL}>
-          <Tooltip label="New task" command={APP_COMMAND.NEW_TASK}>
+          <Tooltip label="New task" keys={commandKeys(APP_COMMAND.NEW_TASK)}>
             <Button variant={BUTTON_VARIANT.OUTLINE}>New</Button>
           </Tooltip>
-          <Tooltip label="Zoom in" chord={{ key: SHORTCUT_KEY.EQUALS, bare: true }}>
+          <Tooltip label="Zoom in" keys={shortcutKeys({ key: SHORTCUT_KEY.EQUALS, bare: true })}>
             <Button variant={BUTTON_VARIANT.OUTLINE}>Zoom</Button>
           </Tooltip>
           <Tooltip label="Copy link">

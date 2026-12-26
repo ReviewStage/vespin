@@ -15,6 +15,7 @@ import {
   queryBuilder,
   type StoreFailure,
 } from "../core/query.js";
+import type { MemberDatabase } from "../core/scoped-db.js";
 import { device } from "../schemas/device.js";
 import { HOST_PAIRING_STATUS, hostPairing, hostPairingGuess } from "../schemas/host-pairing.js";
 
@@ -461,17 +462,19 @@ export function pollHostPairing(
 }
 
 export function readHostPairing(
-  userId: string,
+  db: MemberDatabase,
   userCode: string,
 ): PairingEffect<HostPairingGuessed<HostPairingPending>> {
-  return guessed(userId, (now) => findPending({ userCode, now }));
+  return guessed(db.userId, (now) => findPending({ userCode, now }));
 }
 
 export function approveHostPairing(
-  userId: string,
+  db: MemberDatabase,
   userCode: string,
   deviceId: string,
 ): PairingEffect<HostPairingGuessed<string>> {
+  const { userId } = db;
+
   return guessed(userId, (now) =>
     Effect.gen(function* () {
       const collectBy = new Date(now.getTime() + Duration.toMillis(HOST_PAIRING.COLLECT_GRACE));
@@ -488,9 +491,11 @@ export function approveHostPairing(
 }
 
 export function denyHostPairing(
-  userId: string,
+  db: MemberDatabase,
   userCode: string,
 ): PairingEffect<HostPairingGuessed<true>> {
+  const { userId } = db;
+
   return guessed(userId, (now) =>
     Effect.map(
       settleDenied({ userCode, userId, now }),

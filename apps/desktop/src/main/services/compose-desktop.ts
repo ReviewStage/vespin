@@ -206,7 +206,7 @@ export function composeDesktop(
       yield* followUsageDataInReports(state);
       const native = createNativeNode({ config, state });
 
-      const operator = yield* createOperatorClient({
+      const operator = createOperatorClient({
         report: config.report,
         gateway: host.gateway,
         acts: host.acts,

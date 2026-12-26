@@ -10,6 +10,7 @@ import {
   INBOX_REPLY,
   INBOX_STATUS,
   INBOX_WIRE_VERSION,
+  type InboxAsk,
   type InboxMessage,
 } from "@repo/features/inbox-wire";
 import { taskListFollowing } from "@repo/host/task-list-following";
@@ -154,11 +155,11 @@ const TODO = {
   steps: ["Add the TXT record", "Add the CNAME record", "Verify the domain"],
 } as const;
 
-function HeldTodo(): React.JSX.Element {
+function HeldTodo({ ask = TODO }: { ask?: InboxAsk }): React.JSX.Element {
   const [draft, setDraft] = useState<InboxDraft>(EMPTY_INBOX_DRAFT);
 
   return createElement(AskControls, {
-    ask: TODO,
+    ask,
     title: undefined,
     numbered: false,
     doors: {
@@ -220,6 +221,54 @@ test("a to-do's Select all ticks every step, reads mixed when some are ticked, c
 
   await act(async () => tally("3 of 3 done")?.click());
   expect(states()).toEqual(["false", "false", "false", "false"]);
+  act(() => root.unmount());
+  page.remove();
+});
+
+test("a to-do step draws its command between the words around it, and only a press on the words ticks it", async () => {
+  const page = document.createElement("div");
+  document.body.append(page);
+  const root = createRoot(page);
+
+  const ask = {
+    type: INBOX_ASK.DO,
+    steps: ["On the host, run:\n```bash\nsudo killall relayd\n```\n`launchd` restarts it."],
+  } as const;
+
+  await act(async () =>
+    root.render(
+      createElement(
+        QueryClientProvider,
+        { client: new QueryClient() },
+        createElement(TaskListCollectionsProvider, {
+          collections: taskListFollowing().collections,
+          children: createElement(
+            OpenLinkProvider,
+            { value: () => {} },
+            createElement(HeldTodo, { ask }),
+          ),
+        }),
+      ),
+    ),
+  );
+
+  const box = page.querySelector<HTMLElement>('[role="checkbox"]');
+  const ticked = () => box?.getAttribute("aria-checked");
+  const said = page.textContent ?? "";
+
+  expect(said.indexOf("On the host")).toBeLessThan(said.indexOf("sudo killall relayd"));
+  expect(said.indexOf("sudo killall relayd")).toBeLessThan(said.indexOf("restarts it."));
+  expect(box?.getAttribute("aria-label")).toContain("On the host, run:");
+
+  await act(async () => page.querySelector<HTMLElement>("pre code")?.click());
+  await act(async () => page.querySelector<HTMLElement>("figure button")?.click());
+  expect(ticked()).toBe("false");
+
+  await act(async () => page.querySelector<HTMLElement>("p")?.click());
+  expect(ticked()).toBe("true");
+
+  await act(async () => box?.click());
+  expect(ticked()).toBe("false");
   act(() => root.unmount());
   page.remove();
 });

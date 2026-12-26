@@ -9,6 +9,7 @@ import {
   deviceAgentFetchArgsSchema,
   deviceAgentProbeArgsSchema,
   deviceAgentReadArgsSchema,
+  deviceAgentRepositoryPath,
   deviceAgentUploadArgsSchema,
 } from "@repo/features/device-agent-wire";
 import { MAX_MEDIA_FILE_BYTES } from "@repo/features/video-signature";
@@ -19,7 +20,7 @@ import * as HttpClient from "effect/http/HttpClient";
 import * as HttpClientRequest from "effect/http/HttpClientRequest";
 import type { PlatformError } from "effect/PlatformError";
 import { ChildProcess, type ChildProcessSpawner } from "effect/process";
-import { agentOnBox } from "./local-agent-box.js";
+import { agentOnBox, parentOf } from "./local-agent-box.js";
 
 const decodeReadArgs = Schema.decodeUnknownOption(deviceAgentReadArgsSchema);
 const decodeDiffArgs = Schema.decodeUnknownOption(deviceAgentDiffArgsSchema);
@@ -74,10 +75,6 @@ const sharedFilesHeld = (
 export const sharedFilesOwned = (layout: DeviceAgentLayout) => sharedFilesHeld(layout, false);
 
 const sharedFilesPrivate = (layout: DeviceAgentLayout) => sharedFilesHeld(layout, true);
-
-function parentOf(path: string): string {
-  return path.slice(0, Math.max(path.lastIndexOf("/"), 1));
-}
 
 const isLink = (path: string): Effect.Effect<boolean, never, FileSystem.FileSystem> =>
   Effect.gen(function* () {
@@ -249,6 +246,7 @@ const answeredDiff = (
     };
 
     if (Option.isNone(range)) return failed;
+    const { repository } = range.value;
 
     const run = agentOnBox(
       {
@@ -262,7 +260,10 @@ const answeredDiff = (
     return yield* Effect.scoped(
       Effect.gen(function* () {
         const handle = yield* ChildProcess.make(run.command, [...run.args], {
-          cwd: layout.checkoutPath,
+          cwd:
+            repository === undefined
+              ? layout.checkoutPath
+              : deviceAgentRepositoryPath(layout.folder, repository),
           env: run.env,
           extendEnv: false,
           stdin: "ignore",

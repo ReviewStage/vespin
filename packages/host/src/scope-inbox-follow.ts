@@ -13,11 +13,11 @@ import {
   type InboxItem,
   inboxItemSchema,
 } from "@repo/features/inbox-wire";
-import { type LIVE_READ, LIVE_SIGNED_OUT } from "@repo/features/live-wire";
-import { type EntityPool, ephemeral, type HeldRows, NOT_KEPT, type RowKind } from "@repo/sync";
+import type { LIVE_READ } from "@repo/features/live-wire";
+import { type EntityPool, ephemeral, type HeldRows, NOT_KEPT } from "@repo/sync";
 import { Data, Effect, Equal, RcMap, Schema, type Scope, Stream, SubscriptionRef } from "effect";
 import { type AppHolderInboxes, NO_HOLDER_INBOXES } from "./app-state.js";
-import { type HeldKeeping, type HeldKeptStore, keptHeld } from "./held-kept.js";
+import { type HeldKeeping, type HeldKeptStore, keptAsIs } from "./held-kept.js";
 import {
   INBOX_ITEM,
   type InboxChange,
@@ -114,14 +114,12 @@ export function keptScopeInboxes(
   cursors: ScopeInboxCursors,
   accountId: () => string | undefined,
 ): HeldKeeping<InboxScopeKey, readonly InboxItem[]> {
-  const kept = keptHeld(store, {
+  const kept = keptAsIs(store, {
     read: "taskInbox",
     version: 1,
     entries: KEPT_INBOXES,
     keyOf: (scope: InboxScopeKey) => JSON.stringify([scope.kind, scope.id]),
     schema: syncedInboxSchema,
-    keptOf: (synced: SyncedInbox) => synced,
-    rowsOf: (synced): SyncedInbox => synced,
   });
 
   if ("ephemeral" in kept) return kept;
@@ -195,11 +193,7 @@ interface ScopeSync {
   readonly synced: () => boolean;
 }
 
-function scopeSync(
-  bySync: boolean,
-  from: SyncedInbox | undefined,
-  stand: (synced: SyncedInbox) => void,
-): ScopeSync {
+function scopeSync(from: SyncedInbox | undefined, stand: (synced: SyncedInbox) => void): ScopeSync {
   let held = from === undefined ? undefined : new Map(from.items.map((item) => [item.id, item]));
   let synced = false;
 
@@ -207,7 +201,6 @@ function scopeSync(
     standing: (rows, stood) => {
       const answer = inboxOfLiveRows(rows);
 
-      if (!bySync) return answer;
       synced = stood !== undefined;
 
       const joined =
@@ -236,8 +229,7 @@ export interface ScopeInboxDependencies {
   ) => Effect.Effect<ScopeInboxLiveAnswer | { readonly failure: string }>;
   readonly accountId: () => string | undefined;
   readonly pool: EntityPool;
-  readonly kind?: RowKind<PlacedInboxItem, InboxChange>;
-  readonly cursors?: ScopeInboxCursors;
+  readonly cursors: ScopeInboxCursors;
 }
 
 export type ScopeInboxes = RcMap.RcMap<InboxScopeKey, Standing>;
@@ -250,18 +242,22 @@ export function scopeInboxes(
       Effect.gen(function* () {
         const userId = dependencies.accountId();
         const cursors = dependencies.cursors;
-        const bySync = userId !== undefined;
-        const stood = bySync ? cursors?.synced(userId, scope) : undefined;
+
+        if (userId === undefined) {
+          return {
+            kind: LIVE_STATE.REFUSED,
+            failure: AGENT_CALL_FAILURE.UNANSWERED,
+            forgets: false,
+          } as const;
+        }
+
+        const stood = cursors.synced(userId, scope);
         const from = stood !== undefined && /^\d+$/.test(stood.at) ? stood : undefined;
 
-        const sync = scopeSync(bySync, from, (synced) => {
-          if (userId !== undefined) cursors?.stand(userId, scope, synced);
-        });
+        const sync = scopeSync(from, (synced) => cursors.stand(userId, scope, synced));
 
         const seal = (poll: boolean, after?: string, sync?: string) =>
-          userId === undefined
-            ? Effect.succeed(LIVE_SIGNED_OUT)
-            : dependencies.seal(scope, poll, userId, after, sync);
+          dependencies.seal(scope, poll, userId, after, sync);
 
         const inbox = yield* SubscriptionRef.make<ScopeInboxState>({ kind: LIVE_STATE.WAITING });
         let wait: TxWait | undefined;
@@ -283,7 +279,7 @@ export function scopeInboxes(
         );
 
         const items: HeldRows<PlacedInboxItem, InboxChange> = yield* dependencies.pool.stand(
-          dependencies.kind ?? INBOX_ITEM,
+          INBOX_ITEM,
           {
             kept: ephemeral(NOT_KEPT.HOLDER),
             redraw: () => drawn,
@@ -301,9 +297,7 @@ export function scopeInboxes(
           yield* drawn;
         }
 
-        const first = yield* firstRead(
-          seal(false, undefined, bySync ? (from?.at ?? "") : undefined),
-        );
+        const first = yield* firstRead(seal(false, undefined, from?.at ?? ""));
 
         if ("failure" in first) {
           const failure =
@@ -311,17 +305,16 @@ export function scopeInboxes(
               ? AGENT_CALL_FAILURE.NOT_FOUND
               : AGENT_CALL_FAILURE.UNANSWERED;
 
-          const forgets = bySync && failure === AGENT_CALL_FAILURE.NOT_FOUND;
+          const forgets = failure === AGENT_CALL_FAILURE.NOT_FOUND;
 
-          if (forgets && userId !== undefined) cursors?.stand(userId, scope, undefined);
+          if (forgets) cursors.stand(userId, scope, undefined);
 
           return { kind: LIVE_STATE.REFUSED, failure, forgets } as const;
         }
 
         const taken = followTakingRows(
           {
-            poll: (after, _cursor, past) =>
-              seal(true, sync.synced() ? undefined : after, bySync ? past : undefined),
+            poll: (after, _cursor, past) => seal(true, sync.synced() ? undefined : after, past),
             onTxWait: (handed) => {
               wait = handed;
             },

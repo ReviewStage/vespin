@@ -1,3 +1,4 @@
+import { TIME_LOOK } from "@repo/features/time-look";
 import {
   Badge,
   TEXT_ELEMENT,
@@ -6,13 +7,12 @@ import {
   TEXT_TRUNCATE,
   TEXT_VARIANT,
   Text,
-  TIME_LOOK,
-  Time,
   VISUALLY_HIDDEN_UNDER,
   VisuallyHidden,
 } from "@repo/ui";
 import type { Example } from "../example";
 import { CatalogSection } from "../section";
+import { Time } from "./time";
 
 const JOBS = [
   { job: "A document's title in the page", variant: TEXT_VARIANT.TITLE },

@@ -21,8 +21,6 @@ import {
   AppIcon,
   type AppIconSize,
   type AppIconStandIn,
-  isAudioDataUrl,
-  isVideoDataUrl,
   PICTURE_SET_SHOWN,
   PictureSet,
   PictureSetTile,
@@ -37,6 +35,7 @@ import { useQueries } from "@tanstack/react-query";
 import { createContext, type ReactNode, useCallback, useContext, useMemo, useState } from "react";
 import { askAct } from "../act.js";
 import { pictureUnread } from "../failure-report.js";
+import { isAudioDataUrl, isVideoDataUrl } from "../media-data-url.js";
 import { knownPictureSize, PICTURE_FIT, PictureBlock } from "../picture-block.js";
 import { type PictureReader, pictureQuery } from "../picture-query.js";
 import { recordingComparisonOf } from "../recording-comparison.js";

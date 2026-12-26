@@ -1,18 +1,15 @@
 import type { LiveVoice } from "@repo/features/voices";
-import { readEither } from "@repo/wire/effect";
-import { Data, Duration, Effect, Option, Redacted, Result, Schema } from "effect";
-import * as HttpClient from "effect/http/HttpClient";
-import type * as HttpClientError from "effect/http/HttpClientError";
-import * as HttpClientRequest from "effect/http/HttpClientRequest";
-import type * as HttpClientResponse from "effect/http/HttpClientResponse";
-import { EXCESS_KEYS, type UnparsedWireValue, unparsedWire } from "../core.js";
+import { Data, Duration, Effect, Option, Redacted, Schema } from "effect";
+import { FetchHttpClient } from "effect/http";
+import OpenAI from "openai";
+import type { InitialItem, LiveCreateParams } from "openai/resources/live/live";
 import { HOSTED_OPENAI_DEFAULTS } from "../providers/openai.js";
 
-export const LIVE_SESSION = {
+const LIVE_SESSION = {
   MODEL: "gpt-live-1.2",
-  PATH: "/live/sessions",
   TRANSPORT: "webrtc",
   DELEGATION: "client",
+  ACKNOWLEDGMENT_DELAY_MS: 800,
   WAKE_POLICY: "speech",
   IDLE_TIMEOUT_S: 10,
 } as const;
@@ -31,20 +28,12 @@ export const LIVE_INPUT_ROLE = {
 
 export type LiveInputRole = (typeof LIVE_INPUT_ROLE)[keyof typeof LIVE_INPUT_ROLE];
 
-const LIVE_INPUT_CONTENT = {
-  [LIVE_INPUT_ROLE.USER]: "input_text",
-  [LIVE_INPUT_ROLE.ASSISTANT]: "output_text",
-  [LIVE_INPUT_ROLE.DEVELOPER]: "input_text",
-} as const;
-
 export interface LiveInputMessage {
   readonly role: LiveInputRole;
   readonly text: string;
 }
 
 const CREATE_TIMEOUT = Duration.seconds(20);
-
-const SUCCESS_STATUS = { LEAST: 200, MOST: 299 } as const;
 
 const PANEL_DATA_CHANNEL = {
   CLIENT_EVENTS: [
@@ -70,6 +59,8 @@ const LiveSessionAnswerSchema = Schema.Struct({
   }),
 });
 
+const readLiveSessionAnswer = Schema.decodeUnknownOption(LiveSessionAnswerSchema);
+
 export class LiveSessionFailed extends Data.TaggedError("LiveSessionFailed")<{
   readonly status: number | undefined;
 }> {}
@@ -82,55 +73,45 @@ export interface LiveSessionInput {
   readonly history: readonly LiveInputMessage[];
 }
 
-function sessionBody(input: LiveSessionInput) {
+export function liveClient(key: Redacted.Redacted, fetch?: typeof globalThis.fetch): OpenAI {
+  return new OpenAI({
+    apiKey: Redacted.value(key),
+    baseURL: HOSTED_OPENAI_DEFAULTS.BASE_URL,
+    maxRetries: 0,
+    logLevel: "off",
+    fetch,
+  });
+}
+
+function inputItem({ role, text }: LiveInputMessage): InitialItem {
+  return role === LIVE_INPUT_ROLE.ASSISTANT
+    ? { type: "message", role, content: [{ type: "output_text", text }] }
+    : { type: "message", role, content: [{ type: "input_text", text }] };
+}
+
+function sessionParams(input: LiveSessionInput): LiveCreateParams {
   return {
     session: {
       model: LIVE_SESSION.MODEL,
       instructions: input.instructions,
-      input: input.history.map((message) => ({
-        type: "message",
-        role: message.role,
-        content: [{ type: LIVE_INPUT_CONTENT[message.role], text: message.text }],
-      })),
-      delegation: { type: LIVE_SESSION.DELEGATION },
+      input: input.history.map(inputItem),
+      delegation: {
+        type: LIVE_SESSION.DELEGATION,
+        acknowledgement_delay_ms: LIVE_SESSION.ACKNOWLEDGMENT_DELAY_MS,
+      },
       store: false,
       audio: { output: { voice: input.voice } },
       wake_policy: { type: LIVE_SESSION.WAKE_POLICY },
       idle_timeout_s: LIVE_SESSION.IDLE_TIMEOUT_S,
       client: {
         data_channel: {
-          allowed_client_events: PANEL_DATA_CHANNEL.CLIENT_EVENTS,
+          allowed_client_events: [...PANEL_DATA_CHANNEL.CLIENT_EVENTS],
           allowed_server_events: PANEL_DATA_CHANNEL.SERVER_EVENTS.map((type) => ({ type })),
         },
       },
     },
     transport: { type: LIVE_SESSION.TRANSPORT, sdp: input.offer },
   };
-}
-
-function sessionRequest(input: LiveSessionInput): HttpClientRequest.HttpClientRequest {
-  return HttpClientRequest.post(`${HOSTED_OPENAI_DEFAULTS.BASE_URL}${LIVE_SESSION.PATH}`).pipe(
-    HttpClientRequest.bearerToken(Redacted.value(input.key)),
-    HttpClientRequest.bodyJsonUnsafe(sessionBody(input)),
-  );
-}
-
-interface SessionReply {
-  readonly status: number;
-  readonly body: UnparsedWireValue;
-}
-
-function replyOf(
-  response: HttpClientResponse.HttpClientResponse,
-): Effect.Effect<SessionReply, HttpClientError.HttpClientError> {
-  if (response.status < SUCCESS_STATUS.LEAST || response.status > SUCCESS_STATUS.MOST) {
-    return Effect.succeed({ status: response.status, body: unparsedWire(undefined) });
-  }
-
-  return Effect.map(response.json, (body) => ({
-    status: response.status,
-    body: unparsedWire(body),
-  }));
 }
 
 export interface LiveSessionCreated {
@@ -140,21 +121,25 @@ export interface LiveSessionCreated {
 
 export const createLiveSession = /* @__PURE__ */ Effect.fnUntraced(function* (
   input: LiveSessionInput,
-): Effect.fn.Return<LiveSessionCreated, LiveSessionFailed, HttpClient.HttpClient> {
-  const client = yield* HttpClient.HttpClient;
+): Effect.fn.Return<LiveSessionCreated, LiveSessionFailed> {
+  const client = liveClient(input.key, yield* FetchHttpClient.Fetch);
 
-  const answered = yield* client.execute(sessionRequest(input)).pipe(
-    Effect.flatMap((response) => replyOf(response)),
-    Effect.scoped,
-    Effect.timeout(CREATE_TIMEOUT),
-    Effect.option,
+  const created = yield* Effect.tryPromise({
+    try: (signal) => client.live.create(sessionParams(input), { signal }),
+    catch: (cause) =>
+      new LiveSessionFailed({
+        status: cause instanceof OpenAI.APIError ? cause.status : undefined,
+      }),
+  }).pipe(
+    Effect.timeoutOrElse({
+      duration: CREATE_TIMEOUT,
+      orElse: () => Effect.fail(new LiveSessionFailed({ status: undefined })),
+    }),
   );
 
-  if (Option.isNone(answered)) return yield* new LiveSessionFailed({ status: undefined });
-  const { status, body } = answered.value;
-  const read = readEither(LiveSessionAnswerSchema, { excess: EXCESS_KEYS.DROP })(body);
+  const read = readLiveSessionAnswer(created);
 
-  if (Result.isFailure(read)) return yield* new LiveSessionFailed({ status });
+  if (Option.isNone(read)) return yield* new LiveSessionFailed({ status: undefined });
 
-  return { sessionId: read.success.session.id, sdp: read.success.transport.sdp };
+  return { sessionId: read.value.session.id, sdp: read.value.transport.sdp };
 });

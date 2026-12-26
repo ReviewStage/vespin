@@ -23,6 +23,7 @@ import { withWriteReceipt } from "@repo/database/models/write-receipts";
 import { turnOpeningLine, turnWaitingLines } from "@repo/database/models/writer";
 import type { ConversationRuntime } from "@repo/database/storage-vocabulary";
 import { AGENT_GOAL_STATE, readGoal } from "@repo/features/agent-goal-model";
+import { runtimeTakesMode } from "@repo/features/agent-runtime-modes";
 import {
   AGENT_BOUNDS,
   AGENT_MACHINE,
@@ -55,7 +56,7 @@ import {
   placedRuntimeChoice,
 } from "./agent-runtime-choice.js";
 import { harnessOf } from "./native-runtime.js";
-import { harnessTakesMode, permissionModeOf } from "./permission-mode.js";
+import { permissionModeOf } from "./permission-mode.js";
 import { HALT_BEARER, runnerHalted } from "./runtime-sessions.js";
 import {
   asSummaryReads,
@@ -279,7 +280,7 @@ export const switchedAgent = /* @__PURE__ */ Effect.fn("web/switchedAgent")(func
       Effect.fail(refusal),
     );
 
-  if (!harnessTakesMode(to, permissionModeOf(agent))) {
+  if (!runtimeTakesMode(to, permissionModeOf(agent))) {
     return yield* refused(SERVER_SWITCH_REFUSAL.MODE, HOSTED_REFUSAL.PERMISSION_MODE_REFUSED);
   }
 
@@ -356,7 +357,7 @@ const appliedPendingSwitch = /* @__PURE__ */ Effect.fn("web/appliedPendingSwitch
     from !== undefined &&
     pending.value.to !== from &&
     agent.archivedAt === null &&
-    harnessTakesMode(pending.value.to, permissionModeOf(agent));
+    runtimeTakesMode(pending.value.to, permissionModeOf(agent));
 
   if (!stands) {
     yield* hostedStoreOrUnavailable(recordPendingSwitch(target, null));

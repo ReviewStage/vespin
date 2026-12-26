@@ -25,9 +25,6 @@ export const SHARE_DESTINATION_KIND = {
   THREAD: "thread",
 } as const;
 
-export type ShareDestinationKind =
-  (typeof SHARE_DESTINATION_KIND)[keyof typeof SHARE_DESTINATION_KIND];
-
 export const SHARE_DESTINATION_BOUNDS = {
   MANAGERS: 10,
   THREADS: 15,
