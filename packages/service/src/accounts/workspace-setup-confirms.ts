@@ -96,14 +96,14 @@ const variableDeleted: SetupConfirm = ({ db, workspaceId }, ask) =>
   );
 
 const serverDeleted: SetupConfirm = ({ db }, ask) =>
-  Effect.map(subjectOf(ask), (name) => deleteCustomMcpServer(db.userId, name));
+  Effect.map(subjectOf(ask), (name) => deleteCustomMcpServer(db, name));
 
 const clientRevoked: SetupConfirm = ({ db }, ask) =>
   Effect.gen(function* () {
     const clientId = yield* subjectOf(ask);
     const origin = yield* deploymentOrigin;
 
-    return Effect.asVoid(mcpClientRevoke(db.userId, clientId, memberMcpResourceUrl(origin)));
+    return Effect.asVoid(mcpClientRevoke(db, clientId, memberMcpResourceUrl(origin)));
   });
 
 export const WORKSPACE_SETUP_CONFIRMS: ReadonlyMap<string, SetupConfirm> = new Map([

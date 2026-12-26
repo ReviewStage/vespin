@@ -1,4 +1,5 @@
 import type { DatabaseServices } from "@repo/database/core/query";
+import type { MemberDatabase } from "@repo/database/core/scoped-db";
 import {
   type InstalledSkill,
   type InstalledSkillFilesRefused,
@@ -25,9 +26,10 @@ import {
 } from "@repo/features/installed-skill-wire";
 import type { SkillForm } from "@repo/features/skill-form";
 import { parseSkillPaste } from "@repo/features/skill-paste";
-import type { WorkspaceRole } from "@repo/features/workspace-wire";
+import { WORKSPACE_ROLE } from "@repo/features/workspace-wire";
 import { Data, Effect, Option, Result } from "effect";
 import { SqlClient } from "effect/sql";
+import { workspaceAs } from "../accounts/workspace-access.js";
 import {
   recordServerEvent,
   SERVER_EVENT,
@@ -42,7 +44,6 @@ import {
   pathUuid,
 } from "../http/http-effect.js";
 import { installedSkillsServed } from "../live/reads/installed-skills.js";
-import { listWorkspaces } from "../live/reads/workspaces.js";
 import { madeFromMac } from "./skill-import.js";
 import {
   draftOfPaste,
@@ -55,25 +56,17 @@ import {
 
 interface MemberWorkspace {
   readonly id: string;
-  readonly role: WorkspaceRole;
   readonly personal: boolean;
 }
 
 const memberWorkspace = /* @__PURE__ */ Effect.fnUntraced(function* (
-  userId: string,
+  db: MemberDatabase,
   workspaceId: string,
 ): Effect.fn.Return<MemberWorkspace, HostedRefusal, DatabaseServices> {
-  const workspaces = yield* hostedStoreOrUnavailable(listWorkspaces(userId));
-  const workspace = workspaces.find((one) => one.id === workspaceId);
+  const { workspace } = yield* workspaceAs(db, workspaceId, WORKSPACE_ROLE.MEMBER);
+  const personal = yield* hostedStoreOrUnavailable(personalWorkspaceOf(db.userId));
 
-  if (workspace === undefined) return yield* Effect.fail(HOSTED_REFUSAL.NOT_FOUND);
-  const personal = yield* hostedStoreOrUnavailable(personalWorkspaceOf(userId));
-
-  return {
-    id: workspace.id,
-    role: workspace.role,
-    personal: Option.contains(personal, workspace.id),
-  };
+  return { id: workspace.id, personal: Option.contains(personal, workspace.id) };
 });
 
 const checkedScope = /* @__PURE__ */ Effect.fnUntraced(function* (
@@ -149,10 +142,10 @@ function storeWrite<A, R>(
 }
 
 const refusedWrite = /* @__PURE__ */ Effect.fnUntraced(function* (
-  userId: string,
+  db: MemberDatabase,
   id: string,
 ): Effect.fn.Return<never, HostedRefusal, DatabaseServices> {
-  const readable = yield* hostedStoreOrUnavailable(readInstalledSkill(userId, id));
+  const readable = yield* hostedStoreOrUnavailable(readInstalledSkill(db, id));
 
   return yield* Effect.fail(
     Option.isSome(readable) ? HOSTED_REFUSAL.NOT_PERMITTED : HOSTED_REFUSAL.NOT_FOUND,
@@ -173,29 +166,32 @@ export interface SkillInstallAsked extends SkillPasteAsked, InstallAsked {
 }
 
 export const listSkills = /* @__PURE__ */ Effect.fnUntraced(function* (
-  userId: string,
+  db: MemberDatabase,
   workspaceId: string,
 ) {
-  const workspace = yield* memberWorkspace(userId, workspaceId);
+  const workspace = yield* memberWorkspace(db, workspaceId);
 
   return {
     skills: yield* hostedStoreOrUnavailable(
-      installedSkillsServed.read({ userId, input: { workspaceId: workspace.id } }),
+      installedSkillsServed.read({ userId: db.userId, input: { workspaceId: workspace.id } }),
     ),
   };
 });
 
 export const checkedInstallScope = /* @__PURE__ */ Effect.fnUntraced(function* (
-  userId: string,
+  db: MemberDatabase,
   workspaceId: string,
   scope: InstalledSkillScope,
 ) {
-  yield* checkedScope(yield* memberWorkspace(userId, workspaceId), scope);
+  yield* checkedScope(yield* memberWorkspace(db, workspaceId), scope);
 });
 
-export const readSkill = /* @__PURE__ */ Effect.fnUntraced(function* (userId: string, id: string) {
+export const readSkill = /* @__PURE__ */ Effect.fnUntraced(function* (
+  db: MemberDatabase,
+  id: string,
+) {
   const uuid = yield* pathUuid(id);
-  const read = yield* hostedStoreOrUnavailable(readInstalledSkill(userId, uuid));
+  const read = yield* hostedStoreOrUnavailable(readInstalledSkill(db, uuid));
 
   if (Option.isNone(read)) return yield* Effect.fail(HOSTED_REFUSAL.NOT_FOUND);
 
@@ -203,16 +199,16 @@ export const readSkill = /* @__PURE__ */ Effect.fnUntraced(function* (userId: st
 });
 
 export const previewSkillPaste = /* @__PURE__ */ Effect.fnUntraced(function* (
-  userId: string,
+  db: MemberDatabase,
   asked: SkillPasteAsked,
 ) {
-  const workspace = yield* memberWorkspace(userId, asked.workspaceId);
+  const workspace = yield* memberWorkspace(db, asked.workspaceId);
 
-  return yield* previewOfPaste(userId, workspace.id, parseSkillPaste(asked.text));
+  return yield* previewOfPaste(db.userId, workspace.id, parseSkillPaste(asked.text));
 });
 
 const installMade = /* @__PURE__ */ Effect.fnUntraced(function* (
-  userId: string,
+  db: MemberDatabase,
   workspace: MemberWorkspace,
   scope: InstalledSkillScope,
   made: readonly MadeSkill[],
@@ -226,7 +222,7 @@ const installMade = /* @__PURE__ */ Effect.fnUntraced(function* (
     Effect.flatMap(SqlClient.SqlClient, (client) =>
       client.withTransaction(
         Effect.forEach(made, (skill) =>
-          Effect.flatMap(installSkill(userId, { ...skill, owner }), (written) =>
+          Effect.flatMap(installSkill(db, { ...skill, owner }), (written) =>
             Option.isSome(written)
               ? Effect.succeed(written.value)
               : Effect.fail(new InstallNotPermitted()),
@@ -237,7 +233,7 @@ const installMade = /* @__PURE__ */ Effect.fnUntraced(function* (
     made.length === 1 ? made[0]?.name : undefined,
   );
 
-  yield* skillChanged(userId, SERVER_SKILL_ACTION.INSTALL);
+  yield* skillChanged(db.userId, SERVER_SKILL_ACTION.INSTALL);
 
   return {
     skills: installed.map((skill) => summaryOf(skill, true)),
@@ -246,44 +242,44 @@ const installMade = /* @__PURE__ */ Effect.fnUntraced(function* (
 });
 
 export const installSkills = /* @__PURE__ */ Effect.fnUntraced(function* (
-  userId: string,
+  db: MemberDatabase,
   asked: SkillInstallAsked,
 ) {
-  const workspace = yield* memberWorkspace(userId, asked.workspaceId);
+  const workspace = yield* memberWorkspace(db, asked.workspaceId);
   yield* checkedScope(workspace, asked.scope);
-  const made = yield* madeFromPaste(userId, workspace.id, parseSkillPaste(asked.text), asked);
+  const made = yield* madeFromPaste(db.userId, workspace.id, parseSkillPaste(asked.text), asked);
 
-  return yield* installMade(userId, workspace, asked.scope, made);
+  return yield* installMade(db, workspace, asked.scope, made);
 });
 
 export const importSkill = /* @__PURE__ */ Effect.fnUntraced(function* (
-  userId: string,
+  db: MemberDatabase,
   asked: InstalledSkillImportRequest,
 ) {
-  const workspace = yield* memberWorkspace(userId, asked.workspaceId);
+  const workspace = yield* memberWorkspace(db, asked.workspaceId);
   yield* checkedScope(workspace, asked.scope);
   const made = yield* madeFromMac(asked);
 
-  return yield* installMade(userId, workspace, asked.scope, [made]);
+  return yield* installMade(db, workspace, asked.scope, [made]);
 });
 
 export const draftSkillPaste = /* @__PURE__ */ Effect.fnUntraced(function* (
-  userId: string,
+  db: MemberDatabase,
   asked: InstalledSkillDraftRequest,
 ) {
-  const workspace = yield* memberWorkspace(userId, asked.workspaceId);
+  const workspace = yield* memberWorkspace(db, asked.workspaceId);
 
-  return yield* draftOfPaste(userId, workspace.id, parseSkillPaste(asked.text), asked.skill);
+  return yield* draftOfPaste(db.userId, workspace.id, parseSkillPaste(asked.text), asked.skill);
 });
 
 export const createSkill = /* @__PURE__ */ Effect.fnUntraced(function* (
-  userId: string,
+  db: MemberDatabase,
   asked: InstalledSkillCreateRequest,
 ) {
-  const workspace = yield* memberWorkspace(userId, asked.workspaceId);
+  const workspace = yield* memberWorkspace(db, asked.workspaceId);
   yield* checkedScope(workspace, asked.scope);
   const made = yield* madeFromForm(asked.form);
-  const { skills, txid } = yield* installMade(userId, workspace, asked.scope, [made]);
+  const { skills, txid } = yield* installMade(db, workspace, asked.scope, [made]);
   const [skill] = skills;
 
   if (skill === undefined) return yield* Effect.die(new Error("A skill created wrote none"));
@@ -292,29 +288,29 @@ export const createSkill = /* @__PURE__ */ Effect.fnUntraced(function* (
 });
 
 export const updateSkill = /* @__PURE__ */ Effect.fnUntraced(function* (
-  userId: string,
+  db: MemberDatabase,
   id: string,
   form: SkillForm,
 ) {
   const uuid = yield* pathUuid(id);
   const made = yield* madeFromForm(form);
-  const written = yield* storeWrite(updateInstalledSkill(userId, uuid, made), made.name);
+  const written = yield* storeWrite(updateInstalledSkill(db, uuid, made), made.name);
 
-  if (Option.isNone(written)) return yield* refusedWrite(userId, uuid);
-  yield* skillChanged(userId, SERVER_SKILL_ACTION.UPDATE);
+  if (Option.isNone(written)) return yield* refusedWrite(db, uuid);
+  yield* skillChanged(db.userId, SERVER_SKILL_ACTION.UPDATE);
 
   return { skill: summaryOf(written.value, true), txid: written.value.txid };
 });
 
 export const removeSkill = /* @__PURE__ */ Effect.fnUntraced(function* (
-  userId: string,
+  db: MemberDatabase,
   id: string,
 ) {
   const uuid = yield* pathUuid(id);
-  const removed = yield* hostedStoreOrUnavailable(removeInstalledSkill(userId, uuid));
+  const removed = yield* hostedStoreOrUnavailable(removeInstalledSkill(db, uuid));
 
-  if (Option.isNone(removed)) return yield* refusedWrite(userId, uuid);
-  yield* skillChanged(userId, SERVER_SKILL_ACTION.REMOVE);
+  if (Option.isNone(removed)) return yield* refusedWrite(db, uuid);
+  yield* skillChanged(db.userId, SERVER_SKILL_ACTION.REMOVE);
 
   return { id: uuid, txid: removed.value };
 });

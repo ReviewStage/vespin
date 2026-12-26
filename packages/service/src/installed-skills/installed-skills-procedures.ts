@@ -20,40 +20,40 @@ export function installedSkillsProcedures(seams: InstalledSkillsProcedureSeams) 
   const skills = hosted.installedSkills.use(accountMiddleware(seams.resolveUserId));
 
   return {
-    list: skills.list.effect(function* ({ input, context: { userId } }) {
-      return yield* listSkills(userId, input.workspaceId);
+    list: skills.list.effect(function* ({ input, context: { db } }) {
+      return yield* listSkills(db, input.workspaceId);
     }),
 
-    read: skills.read.effect(function* ({ input, context: { userId } }) {
-      return yield* readSkill(userId, input.id);
+    read: skills.read.effect(function* ({ input, context: { db } }) {
+      return yield* readSkill(db, input.id);
     }),
 
-    preview: skills.preview.effect(function* ({ input, context: { userId } }) {
-      return yield* previewSkillPaste(userId, input);
+    preview: skills.preview.effect(function* ({ input, context: { db } }) {
+      return yield* previewSkillPaste(db, input);
     }),
 
-    install: skills.install.effect(function* ({ input, context: { userId } }) {
-      return yield* installSkills(userId, input);
+    install: skills.install.effect(function* ({ input, context: { db } }) {
+      return yield* installSkills(db, input);
     }),
 
-    importFolder: skills.importFolder.effect(function* ({ input, context: { userId } }) {
-      return yield* importSkill(userId, input);
+    importFolder: skills.importFolder.effect(function* ({ input, context: { db } }) {
+      return yield* importSkill(db, input);
     }),
 
-    draft: skills.draft.effect(function* ({ input, context: { userId } }) {
-      return yield* draftSkillPaste(userId, input);
+    draft: skills.draft.effect(function* ({ input, context: { db } }) {
+      return yield* draftSkillPaste(db, input);
     }),
 
-    create: skills.create.effect(function* ({ input, context: { userId } }) {
-      return yield* createSkill(userId, input);
+    create: skills.create.effect(function* ({ input, context: { db } }) {
+      return yield* createSkill(db, input);
     }),
 
-    update: skills.update.effect(function* ({ input: { params, body }, context: { userId } }) {
-      return yield* updateSkill(userId, params.id, body.form);
+    update: skills.update.effect(function* ({ input: { params, body }, context: { db } }) {
+      return yield* updateSkill(db, params.id, body.form);
     }),
 
-    remove: skills.remove.effect(function* ({ input, context: { userId } }) {
-      return yield* removeSkill(userId, input.id);
+    remove: skills.remove.effect(function* ({ input, context: { db } }) {
+      return yield* removeSkill(db, input.id);
     }),
   };
 }

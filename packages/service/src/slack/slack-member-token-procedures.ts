@@ -2,9 +2,9 @@ import { INSTALL_INTENT_PROVIDER } from "@repo/database/integration-vocabulary";
 import { openIntegrationInstallIntent } from "@repo/database/models/integration-installation-store";
 import {
   heldSlackMemberToken,
+  reachedSlackInstallation,
   removeSlackMemberToken,
   slackMemberTokenSaved,
-  workspaceSlackInstallation,
 } from "@repo/database/models/slack-installation-store";
 import { hostedOperations } from "@repo/features/contract";
 import type { SlackMemberTokenAnswer } from "@repo/features/slack-member-token-wire";
@@ -39,7 +39,7 @@ export function slackMemberTokenProcedures(seams: SlackMemberTokenProcedureSeams
       const { workspace } = yield* workspaceAs(db, input.workspaceId, WORKSPACE_ROLE.MEMBER);
       const { id: organizationId } = workspace;
 
-      const saved = yield* hostedStoreOrUnavailable(slackMemberTokenSaved(organizationId, userId));
+      const saved = yield* hostedStoreOrUnavailable(slackMemberTokenSaved(db, organizationId));
 
       if (saved) return { connected: true } satisfies SlackMemberTokenAnswer;
       const slack = yield* Effect.serviceOption(SlackBot);
@@ -58,10 +58,8 @@ export function slackMemberTokenProcedures(seams: SlackMemberTokenProcedureSeams
     connect: handle(
       hostedOperations["slackMemberToken.connect"],
       function* ({ input, db, userId, request }) {
-        const { workspace } = yield* workspaceAs(db, input.workspaceId, WORKSPACE_ROLE.MEMBER);
-
         const installation = yield* hostedStoreOrUnavailable(
-          workspaceSlackInstallation(workspace.id),
+          reachedSlackInstallation(db, input.workspaceId),
         );
 
         if (Option.isNone(installation)) return yield* Effect.fail(HOSTED_REFUSAL.NOT_FOUND);
@@ -71,7 +69,7 @@ export function slackMemberTokenProcedures(seams: SlackMemberTokenProcedureSeams
         );
 
         const state = yield* hostedStoreOrUnavailable(
-          openIntegrationInstallIntent(INSTALL_INTENT_PROVIDER.SLACK_MEMBER, userId, workspace.id),
+          openIntegrationInstallIntent(db, INSTALL_INTENT_PROVIDER.SLACK_MEMBER, input.workspaceId),
         );
 
         const { origin } = new URL(request.url);
@@ -98,10 +96,10 @@ export function slackMemberTokenProcedures(seams: SlackMemberTokenProcedureSeams
         const sql = yield* SqlClient.SqlClient;
 
         const detached = Effect.gen(function* () {
-          const held = yield* heldSlackMemberToken(ring, organizationId, userId);
+          const held = yield* heldSlackMemberToken(ring, db, organizationId);
 
           if (Option.isSome(held)) {
-            yield* removeSlackMemberToken(organizationId, userId, held.value.grant);
+            yield* removeSlackMemberToken(db, organizationId, held.value.grant);
           }
 
           return held;

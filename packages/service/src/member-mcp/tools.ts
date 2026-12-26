@@ -3268,7 +3268,10 @@ const LIST_INSTALLED_SKILLS_TOOL = memberMcpTool({
   annotations: READ_ONLY,
   run: ({ workspace }) =>
     asMemberInWorkspace(workspace, (userId, workspaceId) =>
-      skillAnswer(listSkills(userId, workspaceId), ABOUT_WORKSPACE),
+      skillAnswer(
+        Effect.flatMap(memberDb(userId), (db) => listSkills(db, workspaceId)),
+        ABOUT_WORKSPACE,
+      ),
     ),
 });
 
@@ -3280,7 +3283,12 @@ const READ_INSTALLED_SKILL_TOOL = memberMcpTool({
   input: SkillIdInputSchema,
   annotations: READ_ONLY,
   run: ({ skillId }) =>
-    skillAsMember((userId) => skillAnswer(readSkill(userId, skillId), ABOUT_SKILL)),
+    skillAsMember((userId) =>
+      skillAnswer(
+        Effect.flatMap(memberDb(userId), (db) => readSkill(db, skillId)),
+        ABOUT_SKILL,
+      ),
+    ),
 });
 
 const PREVIEW_SKILL_INSTALL_TOOL = memberMcpTool({
@@ -3298,7 +3306,12 @@ const PREVIEW_SKILL_INSTALL_TOOL = memberMcpTool({
   run: ({ workspace, source }) =>
     asMemberInWorkspace(workspace, (userId, workspaceId) =>
       Effect.map(
-        skillAnswer(previewSkillPaste(userId, { text: source, workspaceId }), ABOUT_WORKSPACE),
+        skillAnswer(
+          Effect.flatMap(memberDb(userId), (db) =>
+            previewSkillPaste(db, { text: source, workspaceId }),
+          ),
+          ABOUT_WORKSPACE,
+        ),
         (answer) =>
           answer.kind === SKILL_PASTE_KIND.UNSUPPORTED
             ? agentToolRejected(SKILL_TOOL_REFUSAL.UNSUPPORTED)
@@ -3330,7 +3343,9 @@ const INSTALL_SKILL_TOOL = memberMcpTool({
       : asMemberInWorkspace(workspace, (userId, workspaceId) =>
           skillAnswer(
             Effect.map(
-              installSkills(userId, { ...installAsked(install), scope, text: source, workspaceId }),
+              Effect.flatMap(memberDb(userId), (db) =>
+                installSkills(db, { ...installAsked(install), scope, text: source, workspaceId }),
+              ),
               (installed) => ({ skills: installed.skills }),
             ),
             ABOUT_WORKSPACE,
@@ -3353,7 +3368,10 @@ const REMOVE_INSTALLED_SKILL_TOOL = memberMcpTool({
   run: ({ skillId }) =>
     skillAsMember((userId) =>
       skillAnswer(
-        Effect.map(removeSkill(userId, skillId), (removed) => ({ removed: removed.id })),
+        Effect.map(
+          Effect.flatMap(memberDb(userId), (db) => removeSkill(db, skillId)),
+          (removed) => ({ removed: removed.id }),
+        ),
         ABOUT_SKILL,
       ),
     ),

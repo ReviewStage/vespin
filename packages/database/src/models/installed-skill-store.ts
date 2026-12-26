@@ -13,6 +13,7 @@ import { Data, DateTime, Effect, Option, Schema } from "effect";
 import { SqlSchema } from "effect/sql";
 import { Database, type DatabaseServices, inTransaction, queryBuilder } from "../core/query.js";
 import { findRows, type RowOf } from "../core/rows.js";
+import type { MemberDatabase } from "../core/scoped-db.js";
 import { TXID_RETURNING, TxidRowSchema } from "../core/txid.js";
 import { member } from "../schemas/auth.js";
 import { installedSkill, installedSkillFile } from "../schemas/installed-skill.js";
@@ -366,18 +367,18 @@ function groupedFiles(
 }
 
 export function listInstalledSkills(
-  userId: string,
-  organizationId: string,
+  db: MemberDatabase,
+  workspaceId: string,
 ): TaskStoreEffect<readonly InstalledSkill[]> {
-  return findOffered({ userId, organizationId });
+  return findOffered({ userId: db.userId, organizationId: workspaceId });
 }
 
 export function readInstalledSkill(
-  userId: string,
+  db: MemberDatabase,
   id: string,
   access: InstalledSkillAccess = INSTALLED_SKILL_ACCESS.READ,
 ): TaskStoreEffect<Option.Option<InstalledSkillRead>> {
-  return Effect.map(findSkillWithFiles({ userId, id, access }), (rows) => {
+  return Effect.map(findSkillWithFiles({ userId: db.userId, id, access }), (rows) => {
     const [first] = rows;
 
     if (first === undefined) return Option.none();
@@ -396,13 +397,15 @@ export function readInstalledSkill(
 }
 
 export function installSkill(
-  userId: string,
+  db: MemberDatabase,
   made: NewInstalledSkill,
 ): Effect.Effect<
   Option.Option<WrittenSkill>,
   TaskStoreFailure | InstalledSkillNameTaken | InstalledSkillFilesRefused,
   DatabaseServices
 > {
+  const { userId } = db;
+
   return Effect.gen(function* () {
     yield* checkedFiles(made.files);
 
@@ -443,7 +446,7 @@ export function installSkill(
 export type InstalledSkillChange = Omit<NewInstalledSkill, "owner">;
 
 export function updateInstalledSkill(
-  userId: string,
+  db: MemberDatabase,
   id: string,
   change: InstalledSkillChange,
 ): Effect.Effect<
@@ -456,7 +459,7 @@ export function updateInstalledSkill(
 
     return yield* inTransaction(
       Effect.gen(function* () {
-        const [held] = yield* findManaged({ userId, id });
+        const [held] = yield* findManaged({ userId: db.userId, id });
 
         if (held === undefined) return Option.none();
         const holders = yield* findNameHolder({ ...held, name: change.name });
@@ -484,19 +487,22 @@ export function updateInstalledSkill(
 }
 
 export function removeInstalledSkill(
-  userId: string,
+  db: MemberDatabase,
   id: string,
 ): TaskStoreEffect<Option.Option<string>> {
-  return Effect.map(removeSkill({ userId, id }), (rows) =>
+  return Effect.map(removeSkill({ userId: db.userId, id }), (rows) =>
     Option.map(Option.fromUndefinedOr(rows[0]), (removed) => removed.txid),
   );
 }
 
 export function sessionInstalledSkills(
-  userId: string,
-  organizationId: string | null,
+  db: MemberDatabase,
+  workspaceId: string | null,
 ): TaskStoreEffect<readonly InstalledSkillWithFiles[]> {
-  return Effect.map(findOfferedWithFiles({ userId, organizationId }), groupedFiles);
+  return Effect.map(
+    findOfferedWithFiles({ userId: db.userId, organizationId: workspaceId }),
+    groupedFiles,
+  );
 }
 
 export function manageableBy(userId: string): SQL<boolean> {

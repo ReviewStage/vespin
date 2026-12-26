@@ -214,7 +214,7 @@ const seedWorkspace = ({ mark, userId, workspaceId, repository, now }: TenantPla
     yield* setRepositorySetup(owned, repository, REPOSITORY_SCRIPT_KIND.SETUP, `echo ${mark}`, now);
     yield* setRunActions(owned, repository, [{ label: mark, command: `echo ${mark}` }], now);
     yield* rememberMemory(workspaceId, userId, `${mark} ships from main.`, undefined);
-    yield* installSkill(userId, {
+    yield* installSkill(yield* memberDb(userId), {
       owner: { scope: INSTALLED_SKILL_SCOPE.WORKSPACE, organizationId: workspaceId },
       name: `${mark}-notes`,
       description: `Writes ${mark} notes.`,

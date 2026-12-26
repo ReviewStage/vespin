@@ -24,6 +24,7 @@ import {
   VISIBILITY,
 } from "@repo/database/storage-vocabulary";
 import {
+  asMember,
   getTestDB,
   joinManager,
   joinWorkspace,
@@ -220,17 +221,18 @@ const trackerOf = (userId: string) => {
   const ring = Result.getOrThrow(parseKeyRing(AGENT_KEY_RING));
   const header = { kind: CUSTOM_MCP_AUTH.HEADER, header: "x-api-key", value: TRACKER_KEY };
 
-  return addCustomMcpServer({
-    id: serverId,
-    userId,
-    name: "tracker",
-    url: TRACKER,
-    auth: CUSTOM_MCP_AUTH.HEADER,
-    status: CUSTOM_MCP_STATUS.CONNECTED,
-    sealed: sealCredential(ring, { userId, serverId }, header),
-    tools: [],
-    at: new Date(0),
-  });
+  return asMember(userId, (db) =>
+    addCustomMcpServer(db, {
+      id: serverId,
+      name: "tracker",
+      url: TRACKER,
+      auth: CUSTOM_MCP_AUTH.HEADER,
+      status: CUSTOM_MCP_STATUS.CONNECTED,
+      sealed: sealCredential(ring, { userId, serverId }, header),
+      tools: [],
+      at: new Date(0),
+    }),
+  );
 };
 
 const POSTHOG_REVOKED = "pha_revoked";
