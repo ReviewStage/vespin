@@ -3,8 +3,13 @@ import {
   Button,
   CHOICE_LOOK,
   ChoiceList,
-  CODE_CARD_TITLE,
-  CodeCard,
+  CodeBlockActions,
+  CodeBlockContainer,
+  CodeBlockCopyButton,
+  CodeBlockGlyph,
+  CodeBlockHeader,
+  CodeBlockLabel,
+  CodeBlockTitle,
   DIALOG_ROLE,
   DIALOG_SIZE,
   Dialog,
@@ -95,21 +100,25 @@ export function CommandAsk({
         </>
       }
     >
-      <CodeCard
-        glyph={<GLYPH.TERMINAL />}
-        title="Shell"
-        titleIs={CODE_CARD_TITLE.WORDS}
-        body={
-          <FileText
-            text={command}
-            label={COMMAND_LABEL}
-            extent={FILE_TEXT_EXTENT.BRIEF}
-            frame={FILE_TEXT_FRAME.CARD_BODY}
-          />
-        }
-        copied={command}
-        copy={copy}
-      />
+      <CodeBlockContainer>
+        <CodeBlockHeader>
+          <CodeBlockTitle>
+            <CodeBlockGlyph>
+              <GLYPH.TERMINAL />
+            </CodeBlockGlyph>
+            <CodeBlockLabel>Shell</CodeBlockLabel>
+          </CodeBlockTitle>
+          <CodeBlockActions>
+            <CodeBlockCopyButton text={command} copy={copy} />
+          </CodeBlockActions>
+        </CodeBlockHeader>
+        <FileText
+          text={command}
+          label={COMMAND_LABEL}
+          extent={FILE_TEXT_EXTENT.BRIEF}
+          frame={FILE_TEXT_FRAME.CARD_BODY}
+        />
+      </CodeBlockContainer>
       <ChoiceList
         legend="How often to allow"
         look={CHOICE_LOOK.MARKED}

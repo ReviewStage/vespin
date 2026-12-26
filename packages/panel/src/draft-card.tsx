@@ -11,13 +11,16 @@ import {
   readDraft,
 } from "@repo/features/draft-text";
 import {
-  BlockCardHeader,
   CARD_CORNER,
   CARD_ELEMENT,
   CARD_LOOK,
   CARD_PADDING,
   Card,
-  CODE_CARD_TITLE,
+  CodeBlockActions,
+  CodeBlockGlyph,
+  CodeBlockHeader,
+  CodeBlockLabel,
+  CodeBlockTitle,
   CopyButton,
   DraftIcon,
   MARK_PROVIDER,
@@ -90,12 +93,17 @@ export function DraftCard({
       className="ui-draft-card m-0"
       data-draft={kind}
     >
-      <BlockCardHeader
-        glyph={<Glyph />}
-        title={TITLE[kind]}
-        titleIs={CODE_CARD_TITLE.WORDS}
-        actions={<CopyButton text={rich.text} what={COPY_WHAT.BODY} copy={() => copy(rich)} />}
-      />
+      <CodeBlockHeader>
+        <CodeBlockTitle>
+          <CodeBlockGlyph>
+            <Glyph />
+          </CodeBlockGlyph>
+          <CodeBlockLabel>{TITLE[kind]}</CodeBlockLabel>
+        </CodeBlockTitle>
+        <CodeBlockActions>
+          <CopyButton text={rich.text} what={COPY_WHAT.BODY} copy={() => copy(rich)} />
+        </CodeBlockActions>
+      </CodeBlockHeader>
       {draft.subject === undefined ? null : (
         <div className="ui-draft-card-subject flex min-w-0 items-center gap-control-gap border-b border-border pl-list-inset">
           <span className="ui-draft-card-subject-label flex-none text-muted-foreground">

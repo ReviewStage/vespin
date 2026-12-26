@@ -86,11 +86,11 @@ export * from "./components/choice-bar/choice-bar.js";
 
 export * from "./components/choice-list/choice-list.js";
 
-export * from "./components/code-card/code-card.js";
+export * from "./components/code-block/code-block.js";
 
-export * from "./components/code-card/code-editor.js";
+export * from "./components/code-block/code-editor.js";
 
-export * from "./components/code-card/code-preview.js";
+export * from "./components/code-block/code-preview.js";
 
 export * from "./components/collection-page/collection-page.js";
 

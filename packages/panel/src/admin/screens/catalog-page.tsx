@@ -1,7 +1,12 @@
 import type { AdminCatalog } from "@repo/features/admin-catalog-wire";
 import { readFailedWords } from "@repo/features/words";
 import {
-  CodeCard,
+  CodeBlock,
+  CodeBlockActions,
+  CodeBlockCopyButton,
+  CodeBlockFilename,
+  CodeBlockHeader,
+  CodeBlockTitle,
   DIALOG_SIZE,
   Dialog,
   DialogActions,
@@ -109,12 +114,16 @@ export function CatalogDetailDialog({
         </Facts>
         {detail.prose === undefined ? null : <Text>{detail.prose}</Text>}
         {detail.blocks.map((block) => (
-          <CodeCard
-            key={block.title}
-            title={block.title}
-            code={block.code}
-            copy={copyThroughShell}
-          />
+          <CodeBlock key={block.title} code={block.code}>
+            <CodeBlockHeader>
+              <CodeBlockTitle>
+                <CodeBlockFilename>{block.title}</CodeBlockFilename>
+              </CodeBlockTitle>
+              <CodeBlockActions>
+                <CodeBlockCopyButton copy={copyThroughShell} />
+              </CodeBlockActions>
+            </CodeBlockHeader>
+          </CodeBlock>
         ))}
       </Stack>
     </Dialog>

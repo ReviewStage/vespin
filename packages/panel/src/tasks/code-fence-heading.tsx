@@ -7,9 +7,14 @@ import {
 } from "@repo/features/code-fence";
 import { ROW_SEARCH } from "@repo/features/search-score";
 import {
-  CODE_CARD_TITLE,
-  CodeCardHeader,
-  type CodeCardTitle,
+  CodeBlockActions,
+  CodeBlockCopyButton,
+  CodeBlockFilename,
+  CodeBlockGlyph,
+  CodeBlockHeader,
+  CodeBlockLabel,
+  CodeBlockLanguageSelector,
+  CodeBlockTitle,
   type MenuRow,
   POPOVER_ALIGN,
   POPOVER_SIDE,
@@ -28,24 +33,22 @@ const LANGUAGE_MENU = {
   NO_MATCH: "No language matches",
 } as const;
 
-export interface FenceHeading {
-  readonly glyph: ReactNode;
-  readonly title: string;
-  readonly titleIs: CodeCardTitle;
-}
+export function FenceTitle({ language }: { language: string }): ReactNode {
+  const title = fenceTitle(language);
 
-export function fenceHeading(language: string): FenceHeading {
-  if (suggests(language)) {
-    return { glyph: undefined, title: fenceTitle(language), titleIs: CODE_CARD_TITLE.WORDS };
-  }
-
+  if (suggests(language)) return <CodeBlockLabel>{title}</CodeBlockLabel>;
   const { extension, name } = codeLanguage(language);
 
-  return {
-    glyph: name === undefined ? undefined : <FileTypeIcon name={`code.${extension}`} />,
-    title: fenceTitle(language),
-    titleIs: name === undefined ? CODE_CARD_TITLE.NAME : CODE_CARD_TITLE.WORDS,
-  };
+  if (name === undefined) return <CodeBlockFilename>{title}</CodeBlockFilename>;
+
+  return (
+    <>
+      <CodeBlockGlyph>
+        <FileTypeIcon name={`code.${extension}`} />
+      </CodeBlockGlyph>
+      <CodeBlockLabel>{title}</CodeBlockLabel>
+    </>
+  );
 }
 
 const LANGUAGE_ROWS: readonly MenuRow[] = CODE_LANGUAGE_CHOICES.map(({ id, name }) =>
@@ -59,7 +62,6 @@ export function EditorCodeHeader({ block }: { block: EditorCodeBlock }): React.J
   const drawn = useDisclosure(open);
   const menuId = useId();
   const held = useRef<HTMLSpanElement>(null);
-  const heading = fenceHeading(block.language);
 
   const close = () => {
     setOpen(false);
@@ -68,44 +70,48 @@ export function EditorCodeHeader({ block }: { block: EditorCodeBlock }): React.J
 
   return (
     <span ref={held} className="contents">
-      <CodeCardHeader
-        glyph={heading.glyph}
-        title={heading.title}
-        titleIs={heading.titleIs}
-        copied={block.code}
-        copy={copyThroughShell}
-        picker={{
-          label: `${LANGUAGE_MENU.LABEL}: ${heading.title}`,
-          open,
-          menuId,
-          onPress: () => setOpen(!open),
-          menu: drawn.mounted ? (
-            <SearchableMenu
-              search={ROW_SEARCH}
-              leaving={drawn.leaving}
-              ref={drawn.ref}
-              id={menuId}
-              label={LANGUAGE_MENU.LABEL}
-              placeholder={LANGUAGE_MENU.PLACEHOLDER}
-              rows={LANGUAGE_ROWS}
-              value={codeLanguageChoice(block.language)?.id}
-              noMatch={LANGUAGE_MENU.NO_MATCH}
-              align={POPOVER_ALIGN.START}
-              side={POPOVER_SIDE.BELOW}
-              width={POPOVER_WIDTH.NARROW}
-              replayUnmasked
-              onPick={(id) => {
-                setOpen(false);
-                block.setLanguage(id);
-              }}
-              onClose={close}
-              onLeave={(left) => {
-                if (!(left instanceof Node && held.current?.contains(left))) setOpen(false);
-              }}
-            />
-          ) : null,
-        }}
-      />
+      <CodeBlockHeader>
+        <CodeBlockTitle>
+          <CodeBlockLanguageSelector
+            label={`${LANGUAGE_MENU.LABEL}: ${fenceTitle(block.language)}`}
+            open={open}
+            menuId={menuId}
+            onPress={() => setOpen(!open)}
+            menu={
+              drawn.mounted ? (
+                <SearchableMenu
+                  search={ROW_SEARCH}
+                  leaving={drawn.leaving}
+                  ref={drawn.ref}
+                  id={menuId}
+                  label={LANGUAGE_MENU.LABEL}
+                  placeholder={LANGUAGE_MENU.PLACEHOLDER}
+                  rows={LANGUAGE_ROWS}
+                  value={codeLanguageChoice(block.language)?.id}
+                  noMatch={LANGUAGE_MENU.NO_MATCH}
+                  align={POPOVER_ALIGN.START}
+                  side={POPOVER_SIDE.BELOW}
+                  width={POPOVER_WIDTH.NARROW}
+                  replayUnmasked
+                  onPick={(id) => {
+                    setOpen(false);
+                    block.setLanguage(id);
+                  }}
+                  onClose={close}
+                  onLeave={(left) => {
+                    if (!(left instanceof Node && held.current?.contains(left))) setOpen(false);
+                  }}
+                />
+              ) : null
+            }
+          >
+            <FenceTitle language={block.language} />
+          </CodeBlockLanguageSelector>
+        </CodeBlockTitle>
+        <CodeBlockActions>
+          <CodeBlockCopyButton text={block.code} copy={copyThroughShell} />
+        </CodeBlockActions>
+      </CodeBlockHeader>
     </span>
   );
 }

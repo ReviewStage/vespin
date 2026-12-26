@@ -1,4 +1,16 @@
-import { ALIGN, CHECKBOX_SIZE, Checkbox, CodeCard, GAP, Stack } from "@repo/ui";
+import {
+  ALIGN,
+  CHECKBOX_SIZE,
+  Checkbox,
+  CodeBlock,
+  CodeBlockActions,
+  CodeBlockCopyButton,
+  CodeBlockFilename,
+  CodeBlockHeader,
+  CodeBlockTitle,
+  GAP,
+  Stack,
+} from "@repo/ui";
 import { useState } from "react";
 import type { Example } from "../example";
 import { CatalogSection } from "../section";
@@ -13,11 +25,16 @@ function WithDetail(): React.JSX.Element {
       checked={checked}
       onChange={setChecked}
       detail={
-        <CodeCard
-          title="sh"
-          code={"xcrun notarytool store-credentials vespin \\\n  --team-id ABCD1234"}
-          copy={copyToClipboard}
-        />
+        <CodeBlock code={"xcrun notarytool store-credentials vespin \\\n  --team-id ABCD1234"}>
+          <CodeBlockHeader>
+            <CodeBlockTitle>
+              <CodeBlockFilename>sh</CodeBlockFilename>
+            </CodeBlockTitle>
+            <CodeBlockActions>
+              <CodeBlockCopyButton copy={copyToClipboard} />
+            </CodeBlockActions>
+          </CodeBlockHeader>
+        </CodeBlock>
       }
     >
       On your Mac, store the notarization profile:
@@ -36,7 +53,16 @@ function WithWordsBeside(): React.JSX.Element {
       beside={
         <>
           On your Mac, store the notarization profile:
-          <CodeCard title="Shell" code="xcrun notarytool history" copy={copyToClipboard} />
+          <CodeBlock code="xcrun notarytool history">
+            <CodeBlockHeader>
+              <CodeBlockTitle>
+                <CodeBlockFilename>Shell</CodeBlockFilename>
+              </CodeBlockTitle>
+              <CodeBlockActions>
+                <CodeBlockCopyButton copy={copyToClipboard} />
+              </CodeBlockActions>
+            </CodeBlockHeader>
+          </CodeBlock>
           It lists the uploads it can read.
         </>
       }

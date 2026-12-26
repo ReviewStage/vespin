@@ -3,7 +3,14 @@ import { draftKindOf } from "@repo/features/draft-text";
 import { fenceCloses, fenceOpened } from "@repo/features/markdown-fence";
 import { DIAGRAM_LANGUAGE } from "@repo/features/mermaid-diagram";
 import type { CodeLines } from "@repo/features/tasks-view";
-import { CodeCard, InlineCode } from "@repo/ui";
+import {
+  CodeBlock,
+  CodeBlockActions,
+  CodeBlockCopyButton,
+  CodeBlockHeader,
+  CodeBlockTitle,
+  InlineCode,
+} from "@repo/ui";
 import type { MarkdownComponents, MarkdownNodeProps } from "@repo/ui/markdown";
 import { useQuery } from "@tanstack/react-query";
 import { type ComponentProps, createContext, type ReactNode, useContext, useMemo } from "react";
@@ -12,7 +19,7 @@ import { copyRichThroughShell, copyThroughShell } from "../copy-feedback.js";
 import { DescriptionDiagram } from "../description-diagram.js";
 import { DraftCard } from "../draft-card.js";
 import { TextLink } from "../text-link.js";
-import { fenceHeading } from "./code-fence-heading.js";
+import { FenceTitle } from "./code-fence-heading.js";
 import { useOpenLink } from "./use-open-link.js";
 
 const LANGUAGE_CLASS = /(?:^|\s)language-(\S+)/u;
@@ -58,19 +65,25 @@ function CodeFence({ language, code }: { language: string; code: string }): Reac
   const suggesting = suggests(language);
   const lines = useColoredLines(language, code, whole && !suggesting);
   const rows = fenceRows(language, code);
-  const heading = fenceHeading(language);
 
   return (
-    <CodeCard
-      glyph={heading.glyph}
-      title={heading.title}
-      titleIs={heading.titleIs}
+    <CodeBlock
       code={rows === undefined ? code : rows.map((row) => row.text).join("\n")}
       lines={lines}
       rows={rows?.map((row) => row.kind)}
-      copied={suggesting ? addedText(rows ?? []) : code}
-      copy={copyThroughShell}
-    />
+    >
+      <CodeBlockHeader>
+        <CodeBlockTitle>
+          <FenceTitle language={language} />
+        </CodeBlockTitle>
+        <CodeBlockActions>
+          <CodeBlockCopyButton
+            text={suggesting ? addedText(rows ?? []) : code}
+            copy={copyThroughShell}
+          />
+        </CodeBlockActions>
+      </CodeBlockHeader>
+    </CodeBlock>
   );
 }
 

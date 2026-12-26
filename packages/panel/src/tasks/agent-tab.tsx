@@ -169,7 +169,12 @@ import { replyFromWords } from "@repo/features/words";
 import type { AppTranscriptGap } from "@repo/host/app-state";
 import {
   ANNOUNCE,
-  CodeCard,
+  CodeBlock,
+  CodeBlockActions,
+  CodeBlockCopyButton,
+  CodeBlockFilename,
+  CodeBlockHeader,
+  CodeBlockTitle,
   DisclosureChevron,
   DocumentIcon,
   GlyphSlot,
@@ -1212,7 +1217,16 @@ function OriginBody({ body }: { body: string }): React.JSX.Element {
         {WEBHOOK_BODY_LABEL}
       </LineSummary>
       <FoldBody>
-        <CodeCard title={WEBHOOK_BODY_KIND} code={body} copy={copyThroughShell} />
+        <CodeBlock code={body}>
+          <CodeBlockHeader>
+            <CodeBlockTitle>
+              <CodeBlockFilename>{WEBHOOK_BODY_KIND}</CodeBlockFilename>
+            </CodeBlockTitle>
+            <CodeBlockActions>
+              <CodeBlockCopyButton copy={copyThroughShell} />
+            </CodeBlockActions>
+          </CodeBlockHeader>
+        </CodeBlock>
       </FoldBody>
     </Fold>
   );

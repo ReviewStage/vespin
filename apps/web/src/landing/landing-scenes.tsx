@@ -29,8 +29,13 @@ import {
   ChoiceBar,
   ChoiceList,
   type ChoiceOption,
-  CODE_CARD_TITLE,
-  CodeCard,
+  CodeBlock,
+  CodeBlockActions,
+  CodeBlockCopyButton,
+  CodeBlockGlyph,
+  CodeBlockHeader,
+  CodeBlockLabel,
+  CodeBlockTitle,
   Comment,
   type CommentAuthor,
   FormField,
@@ -729,14 +734,19 @@ function StartTerminal({ step }: { step: number }): React.JSX.Element {
   const printed = step >= STARTS_STORY.LAST ? START.ANSWER : START.ANSWER.map(() => " ");
 
   return (
-    <CodeCard
-      glyph={<GLYPH.TERMINAL />}
-      title="Terminal"
-      titleIs={CODE_CARD_TITLE.WORDS}
-      code={[`$ ${START.COMMAND}`, ...printed].join("\n")}
-      copied={START.COMMAND}
-      copy={stillCopy}
-    />
+    <CodeBlock code={[`$ ${START.COMMAND}`, ...printed].join("\n")}>
+      <CodeBlockHeader>
+        <CodeBlockTitle>
+          <CodeBlockGlyph>
+            <GLYPH.TERMINAL />
+          </CodeBlockGlyph>
+          <CodeBlockLabel>Terminal</CodeBlockLabel>
+        </CodeBlockTitle>
+        <CodeBlockActions>
+          <CodeBlockCopyButton text={START.COMMAND} copy={stillCopy} />
+        </CodeBlockActions>
+      </CodeBlockHeader>
+    </CodeBlock>
   );
 }
 

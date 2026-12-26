@@ -29,7 +29,7 @@ import { CHIP_POPOVERS_EXAMPLE } from "./examples/chip-popovers";
 import { CHIPS_EXAMPLE } from "./examples/chips";
 import { CHOICE_BAR_EXAMPLE } from "./examples/choice-bar";
 import { CHOICE_LIST_EXAMPLE } from "./examples/choice-list";
-import { CODE_CARDS_EXAMPLE } from "./examples/code-cards";
+import { CODE_BLOCKS_EXAMPLE } from "./examples/code-blocks";
 import { COLLECTION_PAGE_EXAMPLE } from "./examples/collection-page";
 import { COMBOBOX_EXAMPLE } from "./examples/combobox";
 import { COMMAND_DIALOG_EXAMPLE } from "./examples/command-dialog";
@@ -222,7 +222,7 @@ export const EXAMPLES: readonly Example[] = [
   CONFIRM_DIALOGS_EXAMPLE,
   CONNECT_FORMS_EXAMPLE,
   COPY_BUTTONS_EXAMPLE,
-  CODE_CARDS_EXAMPLE,
+  CODE_BLOCKS_EXAMPLE,
   ASK_DEADLINE_EXAMPLE,
   MAC_APPS_EXAMPLE,
   COMMAND_DIALOG_EXAMPLE,

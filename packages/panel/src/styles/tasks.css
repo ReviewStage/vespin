@@ -122,7 +122,7 @@
 
 .description-document-text .description-code-head,
 .description-document-text .description-code-head > *,
-.description-document-text .description-code-head .ui-code-card-header {
+.description-document-text .description-code-head .ui-code-block-header {
   border-start-start-radius: inherit;
   border-start-end-radius: inherit;
 }

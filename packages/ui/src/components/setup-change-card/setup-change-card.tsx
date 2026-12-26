@@ -4,7 +4,15 @@ import { ReplayPrivate } from "../../session-replay-marks.js";
 import { AVATAR_SIZE } from "../avatar/avatar.js";
 import { BUTTON_SIZE, BUTTON_VARIANT, Button } from "../button/button.js";
 import { CHIP_LOOK, CHIP_SIZE, ChipName, StaticChip } from "../chip/chip.js";
-import { CODE_CARD_TITLE, CodeCard } from "../code-card/code-card.js";
+import {
+  CodeBlockActions,
+  CodeBlockContainer,
+  CodeBlockCopyButton,
+  CodeBlockFooter,
+  CodeBlockGlyph,
+  CodeBlockHeader,
+  CodeBlockTitle,
+} from "../code-block/code-block.js";
 import { OneLine } from "../one-line/one-line.js";
 import {
   RepositoryCard,
@@ -24,7 +32,8 @@ const SETUP_CHANGE_STATE = {
   REFUSED: "refused",
 } as const;
 
-const TITLE_CLASS = "ui-setup-change-card-title flex min-w-0 items-center gap-icon-gap";
+const TITLE_CLASS =
+  "ui-setup-change-card-title flex min-w-0 items-center gap-icon-gap font-label text-foreground";
 
 const REFUSAL_CLASS = "ui-setup-change-card-refusal flex min-w-0 items-center gap-icon-gap";
 
@@ -108,36 +117,37 @@ export function SetupChangeCard({
   copy: (text: string) => Promise<void>;
 }): React.JSX.Element {
   return (
-    <CodeCard
-      glyph={glyph}
-      titleIs={CODE_CARD_TITLE.WORDS}
-      title={
-        <span className={TITLE_CLASS}>
-          {title}
-          {chip}
-        </span>
-      }
+    <CodeBlockContainer
       label={title}
-      body={body}
-      copied={copied}
       data={{
         "data-setup-change":
           refusal === undefined ? SETUP_CHANGE_STATE.SAVED : SETUP_CHANGE_STATE.REFUSED,
       }}
-      foot={
-        <>
-          {refusal === undefined ? <span /> : <RefusalLine refusal={refusal} />}
-          <Button
-            variant={BUTTON_VARIANT.QUIET}
-            size={BUTTON_SIZE.COMPACT}
-            icon={<GLYPH.SETTINGS />}
-            onClick={onSettings}
-          >
-            {SETUP_CHANGE_CARD_WORDS.SETTINGS}
-          </Button>
-        </>
-      }
-      copy={copy}
-    />
+    >
+      <CodeBlockHeader>
+        <CodeBlockTitle>
+          <CodeBlockGlyph>{glyph}</CodeBlockGlyph>
+          <span className={TITLE_CLASS}>
+            {title}
+            {chip}
+          </span>
+        </CodeBlockTitle>
+        <CodeBlockActions>
+          {copied === undefined ? null : <CodeBlockCopyButton text={copied} copy={copy} />}
+        </CodeBlockActions>
+      </CodeBlockHeader>
+      {body}
+      <CodeBlockFooter>
+        {refusal === undefined ? <span /> : <RefusalLine refusal={refusal} />}
+        <Button
+          variant={BUTTON_VARIANT.QUIET}
+          size={BUTTON_SIZE.COMPACT}
+          icon={<GLYPH.SETTINGS />}
+          onClick={onSettings}
+        >
+          {SETUP_CHANGE_CARD_WORDS.SETTINGS}
+        </Button>
+      </CodeBlockFooter>
+    </CodeBlockContainer>
   );
 }

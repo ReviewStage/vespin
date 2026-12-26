@@ -1,9 +1,15 @@
 import { CODE_ROW } from "@repo/features/code-fence";
 import {
-  BlockCardHeader,
-  CODE_CARD_TITLE,
-  CodeCard,
-  CodeCardHeader,
+  CodeBlock,
+  CodeBlockActions,
+  CodeBlockContainer,
+  CodeBlockCopyButton,
+  CodeBlockFilename,
+  CodeBlockGlyph,
+  CodeBlockHeader,
+  CodeBlockLabel,
+  CodeBlockLanguageSelector,
+  CodeBlockTitle,
   CodeEditor,
   CodePreview,
   SetupChangeCard,
@@ -49,7 +55,7 @@ const SCRIPT = [
 ].join("\n");
 
 const COLORED = [
-  'import { CODE_CARD_TITLE, CODE_ROW, CodeCard, TextButton } from "@repo/ui";',
+  'import { CodeBlock, CodeBlockHeader } from "@repo/ui";',
   "",
   "export const cut = 40;",
 ].join("\n");
@@ -57,7 +63,7 @@ const COLORED = [
 const COLORED_LINES = [
   [
     { text: "import", color: "#ff7b72", lightColor: "#cf222e" },
-    { text: " { CodeCard } " },
+    { text: " { CodeBlock, CodeBlockHeader } " },
     { text: "from", color: "#ff7b72", lightColor: "#cf222e" },
     { text: " " },
     { text: '"@repo/ui"', color: "#a5d6ff", lightColor: "#0a3069" },
@@ -105,45 +111,69 @@ function PickedLanguage(): React.JSX.Element {
   const [open, setOpen] = useState(false);
 
   return (
-    <CodeCardHeader
-      glyph={<TerminalIcon />}
-      title="Shell"
-      titleIs={CODE_CARD_TITLE.WORDS}
-      copied={SHORT}
-      copy={copyToClipboard}
-      picker={{
-        label: "Language: Shell",
-        open,
-        menuId: "catalog-code-language",
-        onPress: () => setOpen(!open),
-        menu: null,
-      }}
-    />
+    <CodeBlockHeader>
+      <CodeBlockTitle>
+        <CodeBlockLanguageSelector
+          label="Language: Shell"
+          open={open}
+          menuId="catalog-code-language"
+          menu={null}
+          onPress={() => setOpen(!open)}
+        >
+          <CodeBlockGlyph>
+            <TerminalIcon />
+          </CodeBlockGlyph>
+          <CodeBlockLabel>Shell</CodeBlockLabel>
+        </CodeBlockLanguageSelector>
+      </CodeBlockTitle>
+      <CodeBlockActions>
+        <CodeBlockCopyButton text={SHORT} copy={copyToClipboard} />
+      </CodeBlockActions>
+    </CodeBlockHeader>
   );
 }
 
-function CodeCards(): React.JSX.Element {
+function CodeBlocks(): React.JSX.Element {
   return (
     <>
-      <CatalogSection id="code-card-language" title="Headed by its language">
-        <CodeCard title="shell" code={SHORT} copy={copyToClipboard} />
+      <CatalogSection id="code-block-language" title="Headed by its language">
+        <CodeBlock code={SHORT}>
+          <CodeBlockHeader>
+            <CodeBlockTitle>
+              <CodeBlockFilename>shell</CodeBlockFilename>
+            </CodeBlockTitle>
+            <CodeBlockActions>
+              <CodeBlockCopyButton copy={copyToClipboard} />
+            </CodeBlockActions>
+          </CodeBlockHeader>
+        </CodeBlock>
       </CatalogSection>
-      <CatalogSection id="code-card-glyph" title="Headed by its language's name, after its glyph">
-        <CodeCard
-          glyph={<TerminalIcon />}
-          title="Shell"
-          titleIs={CODE_CARD_TITLE.WORDS}
-          code={SHORT}
-          copy={copyToClipboard}
-        />
+      <CatalogSection id="code-block-glyph" title="Headed by its language's name, after its glyph">
+        <CodeBlock code={SHORT}>
+          <CodeBlockHeader>
+            <CodeBlockTitle>
+              <CodeBlockGlyph>
+                <TerminalIcon />
+              </CodeBlockGlyph>
+              <CodeBlockLabel>Shell</CodeBlockLabel>
+            </CodeBlockTitle>
+            <CodeBlockActions>
+              <CodeBlockCopyButton copy={copyToClipboard} />
+            </CodeBlockActions>
+          </CodeBlockHeader>
+        </CodeBlock>
       </CatalogSection>
-      <CatalogSection id="code-card-file" title="Headed by its file, colored by the host">
-        <CodeCard
-          title="packages/ui/src/cut.ts"
-          code={COLORED}
-          lines={COLORED_LINES}
-          copy={copyToClipboard}
-        />
+      <CatalogSection id="code-block-file" title="Headed by its file, colored by the host">
+        <CodeBlock code={COLORED} lines={COLORED_LINES}>
+          <CodeBlockHeader>
+            <CodeBlockTitle>
+              <CodeBlockFilename>packages/ui/src/cut.ts</CodeBlockFilename>
+            </CodeBlockTitle>
+            <CodeBlockActions>
+              <CodeBlockCopyButton copy={copyToClipboard} />
+            </CodeBlockActions>
+          </CodeBlockHeader>
+        </CodeBlock>
       </CatalogSection>
       <CatalogSection
         id="code-preview"
@@ -153,41 +183,65 @@ function CodeCards(): React.JSX.Element {
         <CodePreview code={COLORED} lines={COLORED_LINES} />
         <CodePreview code={SHORT} />
       </CatalogSection>
-      <CatalogSection id="code-card-cut" title="Cut at 40 lines, with Show all">
-        <CodeCard title="yaml" code={LONG} copy={copyToClipboard} />
+      <CatalogSection id="code-block-cut" title="Cut at 40 lines, with Show all">
+        <CodeBlock code={LONG}>
+          <CodeBlockHeader>
+            <CodeBlockTitle>
+              <CodeBlockFilename>yaml</CodeBlockFilename>
+            </CodeBlockTitle>
+            <CodeBlockActions>
+              <CodeBlockCopyButton copy={copyToClipboard} />
+            </CodeBlockActions>
+          </CodeBlockHeader>
+        </CodeBlock>
       </CatalogSection>
-      <CatalogSection id="code-card-rows" title="Drawn as rows, copying its new lines">
-        <CodeCard
-          title="Suggested change"
-          titleIs={CODE_CARD_TITLE.WORDS}
+      <CatalogSection id="code-block-rows" title="Drawn as rows, copying its new lines">
+        <CodeBlock
           code={SUGGESTION.join("\n")}
           rows={[CODE_ROW.REMOVED, CODE_ROW.ADDED, CODE_ROW.ADDED]}
-          copied={SUGGESTION.slice(1).join("\n")}
-          copy={copyToClipboard}
-        />
+        >
+          <CodeBlockHeader>
+            <CodeBlockTitle>
+              <CodeBlockLabel>Suggested change</CodeBlockLabel>
+            </CodeBlockTitle>
+            <CodeBlockActions>
+              <CodeBlockCopyButton text={SUGGESTION.slice(1).join("\n")} copy={copyToClipboard} />
+            </CodeBlockActions>
+          </CodeBlockHeader>
+        </CodeBlock>
       </CatalogSection>
-      <CatalogSection id="code-card-body" title="A body of the caller's own, with an action">
-        <CodeCard
-          title="packages/ui/src/cut.ts"
-          body="Drawn by the caller, not cut."
-          copied={COLORED}
-          actions={<TextButton onClick={() => {}}>Open file</TextButton>}
-          copy={copyToClipboard}
-        />
+      <CatalogSection id="code-block-body" title="A body of the caller's own, with an action">
+        <CodeBlockContainer>
+          <CodeBlockHeader>
+            <CodeBlockTitle>
+              <CodeBlockFilename>packages/ui/src/cut.ts</CodeBlockFilename>
+            </CodeBlockTitle>
+            <CodeBlockActions>
+              <TextButton onClick={() => {}}>Open file</TextButton>
+              <CodeBlockCopyButton text={COLORED} copy={copyToClipboard} />
+            </CodeBlockActions>
+          </CodeBlockHeader>
+          Drawn by the caller, not cut.
+        </CodeBlockContainer>
       </CatalogSection>
-      <CatalogSection id="code-card-header-picker" title="The header alone, its language a press">
+      <CatalogSection id="code-block-header-picker" title="The header alone, its language a press">
         <PickedLanguage />
       </CatalogSection>
       <CatalogSection
-        id="code-card-header-actions"
+        id="code-block-header-actions"
         title="The header alone, with the caller's actions"
       >
-        <BlockCardHeader
-          glyph={<ScrollTextIcon />}
-          title="Draft"
-          titleIs={CODE_CARD_TITLE.WORDS}
-          actions={<TextButton onClick={() => {}}>Copy</TextButton>}
-        />
+        <CodeBlockHeader>
+          <CodeBlockTitle>
+            <CodeBlockGlyph>
+              <ScrollTextIcon />
+            </CodeBlockGlyph>
+            <CodeBlockLabel>Draft</CodeBlockLabel>
+          </CodeBlockTitle>
+          <CodeBlockActions>
+            <TextButton onClick={() => {}}>Copy</TextButton>
+          </CodeBlockActions>
+        </CodeBlockHeader>
       </CatalogSection>
       <CatalogSection
         id="setup-change-card"
@@ -232,8 +286,8 @@ function CodeCards(): React.JSX.Element {
   );
 }
 
-export const CODE_CARDS_EXAMPLE: Example = {
-  id: "code-cards",
-  title: "Code cards",
-  Render: CodeCards,
+export const CODE_BLOCKS_EXAMPLE: Example = {
+  id: "code-blocks",
+  title: "Code blocks",
+  Render: CodeBlocks,
 };

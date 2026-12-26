@@ -4,7 +4,12 @@ import type { InboxItem } from "@repo/features/inbox-wire";
 import { readFailed } from "@repo/features/read-failed";
 import { ACT_KIND } from "@repo/host/acts";
 import {
-  CodeCard,
+  CodeBlock,
+  CodeBlockActions,
+  CodeBlockCopyButton,
+  CodeBlockFilename,
+  CodeBlockHeader,
+  CodeBlockTitle,
   DeveloperMark,
   DIALOG_SIZE,
   Dialog,
@@ -127,13 +132,16 @@ function SentToModel({ sent }: { sent: SentMessage }): ReactNode {
 
 function RawBlocks({ blocks }: { blocks: readonly RawBlock[] }): ReactNode {
   return blocks.map((block) => (
-    <CodeCard
-      key={block.title}
-      title={block.title}
-      code={block.text}
-      wrap
-      copy={copyThroughShell}
-    />
+    <CodeBlock key={block.title} code={block.text} wrap>
+      <CodeBlockHeader>
+        <CodeBlockTitle>
+          <CodeBlockFilename>{block.title}</CodeBlockFilename>
+        </CodeBlockTitle>
+        <CodeBlockActions>
+          <CodeBlockCopyButton copy={copyThroughShell} />
+        </CodeBlockActions>
+      </CodeBlockHeader>
+    </CodeBlock>
   ));
 }
 

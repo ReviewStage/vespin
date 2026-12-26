@@ -15,8 +15,12 @@ import {
   CARD_LOOK,
   CARD_PADDING,
   Card,
-  CODE_CARD_TITLE,
-  CodeCard,
+  CodeBlock,
+  CodeBlockActions,
+  CodeBlockCopyButton,
+  CodeBlockHeader,
+  CodeBlockLabel,
+  CodeBlockTitle,
   cn,
   DISCLOSURE_BODY,
   DisclosureBody,
@@ -246,15 +250,22 @@ function BlockCard({
   const isCommand = block.kind === TOOL_BLOCK.COMMAND;
 
   return (
-    <CodeCard
-      title={title}
-      titleIs={CODE_CARD_TITLE.WORDS}
+    <CodeBlock
       code={isCommand ? `${COMMAND_PROMPT}${block.text}` : block.text}
-      copied={block.text === "" ? undefined : block.text}
       rows={block.kind === TOOL_BLOCK.PATCH ? block.text.split("\n").map(patchRow) : undefined}
       data={{ [data]: "" }}
-      copy={copyThroughShell}
-    />
+    >
+      <CodeBlockHeader>
+        <CodeBlockTitle>
+          <CodeBlockLabel>{title}</CodeBlockLabel>
+        </CodeBlockTitle>
+        <CodeBlockActions>
+          {block.text === "" ? null : (
+            <CodeBlockCopyButton text={block.text} copy={copyThroughShell} />
+          )}
+        </CodeBlockActions>
+      </CodeBlockHeader>
+    </CodeBlock>
   );
 }
 
@@ -327,13 +338,20 @@ export function ToolTerminal({ input, block, errorText }: ToolTerminalProps): Re
   );
 
   return (
-    <CodeCard
-      title={BLOCK_TITLE.TERMINAL}
-      titleIs={CODE_CARD_TITLE.WORDS}
+    <CodeBlock
       code={[`${COMMAND_PROMPT}${input.text}`, ...printed].join("\n")}
-      copied={input.text === "" ? undefined : input.text}
       data={{ "data-tool-terminal": "" }}
-      copy={copyThroughShell}
-    />
+    >
+      <CodeBlockHeader>
+        <CodeBlockTitle>
+          <CodeBlockLabel>{BLOCK_TITLE.TERMINAL}</CodeBlockLabel>
+        </CodeBlockTitle>
+        <CodeBlockActions>
+          {input.text === "" ? null : (
+            <CodeBlockCopyButton text={input.text} copy={copyThroughShell} />
+          )}
+        </CodeBlockActions>
+      </CodeBlockHeader>
+    </CodeBlock>
   );
 }
