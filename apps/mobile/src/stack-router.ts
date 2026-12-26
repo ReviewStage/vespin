@@ -35,8 +35,6 @@ const paramValueSchema: Schema.Codec<ParamValue> = Schema.suspend(() =>
 
 const paramMapSchema: Schema.Codec<ParamMap> = Schema.Record(Schema.String, paramValueSchema);
 
-const routeNameSchema = Schema.Struct({ name: Schema.String });
-
 const shallowStateSchema: Schema.Codec<ShallowState> = Schema.Struct({
   index: Schema.optional(Schema.Number),
   routes: Schema.Array(Schema.Unknown),
@@ -48,7 +46,6 @@ const shallowRouteSchema: Schema.Codec<ShallowRoute> = Schema.Struct({
   state: Schema.optional(shallowStateSchema),
 });
 
-const decodeRouteName = Schema.decodeUnknownOption(routeNameSchema);
 const decodeShallowRoute = Schema.decodeUnknownOption(shallowRouteSchema);
 
 function isParamList(value: ParamValue): value is readonly ParamValue[] {
@@ -125,16 +122,6 @@ export function isDuplicatePush(state: NavigationState, action: NavigationAction
   const top = state.routes[state.index];
 
   if (top === undefined) return false;
-
-  const targetName = Option.getOrUndefined(decodeRouteName(action.payload));
-
-  if (
-    targetName === undefined ||
-    targetName.name !== top.name ||
-    !state.routeNames.includes(targetName.name)
-  ) {
-    return false;
-  }
 
   const current = Option.getOrUndefined(decodeShallowRoute(top));
   const target = Option.getOrUndefined(decodeShallowRoute(action.payload));

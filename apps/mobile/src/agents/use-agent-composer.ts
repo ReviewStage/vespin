@@ -250,11 +250,7 @@ export function useAgentComposer(
   const ownWords = editing?.words ?? rewriting?.words ?? words;
 
   useEffect(() => {
-    keepDraft(
-      agentId,
-      draftAs,
-      ownWords === "" ? undefined : { words: ownWords, laidFor: undefined },
-    );
+    keepDraft(agentId, draftAs, ownWords === "" ? undefined : { words: ownWords });
   }, [agentId, draftAs, ownWords]);
 
   const [note, setNote] = useState<string | undefined>(undefined);

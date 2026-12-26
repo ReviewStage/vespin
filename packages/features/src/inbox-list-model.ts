@@ -832,13 +832,6 @@ const EVERYONES: InboxWhose = { kind: INBOX_WHOSE.EVERYONE };
 
 export const MINE: InboxWhose = { kind: INBOX_WHOSE.MINE };
 
-export interface InboxCounts {
-  readonly [INBOX_SHOW.NEEDS_ME]: number;
-  readonly [INBOX_SHOW.OPEN]: number;
-  readonly [INBOX_SHOW.ALL]: number;
-  readonly [INBOX_SHOW.REMINDERS]: number;
-}
-
 export interface InboxGroup<
   Holder extends InboxAnyHolder = InboxHolder,
   Item extends InboxFields = InboxRow,
@@ -933,7 +926,6 @@ export const INBOX_RUN_LABEL = {
 } as const satisfies Record<InboxRun, string>;
 
 interface InboxRunsView {
-  readonly counts: Readonly<Record<InboxRun, number>>;
   readonly folded: ReadonlySet<InboxRun>;
 }
 
@@ -1237,19 +1229,14 @@ export function inboxList<Holder extends InboxAnyHolder>(
     )
     .toSorted((a, b) => rank(b) - rank(a) || at(b.item) - at(a.item));
 
-  const pinned = pinnedFirst ? items.filter(({ holder }) => isPinned(holder)).length : 0;
-
-  if (pinned === 0) return { items, readerId };
+  if (!pinnedFirst || !items.some(({ holder }) => isPinned(holder))) return { items, readerId };
 
   const folded = (search?.tokens.length ?? 0) > 0 ? NO_FOLDS : (view.folded ?? NO_FOLDS);
 
   return {
     items,
     readerId,
-    runs: {
-      counts: { [INBOX_RUN.PINNED]: pinned, [INBOX_RUN.REST]: items.length - pinned },
-      folded,
-    },
+    runs: { folded },
   };
 }
 
@@ -1260,41 +1247,6 @@ function isPinned(holder: InboxAnyHolder): boolean {
 function inboxRunOf({ holder }: InboxListed<InboxAnyHolder>): InboxRun {
   return isPinned(holder) ? INBOX_RUN.PINNED : INBOX_RUN.REST;
 }
-
-export interface InboxPinnedRun<Holder extends InboxAnyHolder = InboxHolder> {
-  readonly run: InboxRun;
-  readonly items: readonly InboxListed<Holder>[];
-  readonly count: number;
-  readonly folded: boolean;
-}
-
-export function inboxPinnedRuns<Holder extends InboxAnyHolder>(
-  view: InboxListView<Holder>,
-): readonly InboxPinnedRun<Holder>[] | undefined {
-  const { runs } = view;
-
-  if (runs === undefined) return undefined;
-
-  // SAFETY: an empty list holds no item, so it is a list of any holder's kind.
-  const none = NO_LISTED as readonly InboxListed<Holder>[];
-
-  return INBOX_RUNS.flatMap((run) =>
-    runs.counts[run] === 0
-      ? []
-      : [
-          {
-            run,
-            items: runs.folded.has(run)
-              ? none
-              : view.items.filter((listed) => inboxRunOf(listed) === run),
-            count: runs.counts[run],
-            folded: runs.folded.has(run),
-          },
-        ],
-  );
-}
-
-const NO_LISTED: readonly InboxListed<InboxAnyHolder>[] = [];
 
 export function inboxShownItems<Holder extends InboxAnyHolder>(
   view: InboxListView<Holder>,
@@ -1322,7 +1274,7 @@ export function isUnread(item: InboxFields): boolean {
   return item.unread === true && !inboxItemQuietlySettled(item);
 }
 
-export function hasReminder(item: InboxFields): boolean {
+function hasReminder(item: InboxFields): boolean {
   return item.remindAt !== undefined;
 }
 
@@ -1378,26 +1330,6 @@ function showsItem(show: InboxShow, item: InboxRow, readerId: string | undefined
     case INBOX_SHOW.REMINDERS:
       return heldForLater(item);
   }
-}
-
-export function inboxCounts(
-  tasks: readonly InboxGroup<InboxAnyHolder>[],
-  readerId: string | undefined,
-  whose: InboxWhose = EVERYONES,
-): InboxCounts {
-  const items = tasks.flatMap(({ holder, items }) =>
-    items.map((item) => inboxListed(holder, item)),
-  );
-
-  const count = (show: InboxShow) =>
-    items.filter(({ item }) => scopedItem(show, whose, item, readerId)).length;
-
-  return {
-    [INBOX_SHOW.NEEDS_ME]: count(INBOX_SHOW.NEEDS_ME),
-    [INBOX_SHOW.OPEN]: count(INBOX_SHOW.OPEN),
-    [INBOX_SHOW.ALL]: count(INBOX_SHOW.ALL),
-    [INBOX_SHOW.REMINDERS]: count(INBOX_SHOW.REMINDERS),
-  };
 }
 
 type InboxMessageFile = NonNullable<InboxMessage["files"]>[number];

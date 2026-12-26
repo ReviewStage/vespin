@@ -96,10 +96,7 @@ function inboxItemAgentId(
 }
 
 export interface WorkspaceUnsentSends {
-  readonly queued: readonly UnsentSend[];
-  readonly failed: readonly UnsentSend[];
   readonly all: readonly UnsentSend[];
-  readonly queuedCount: number;
   readonly failedCount: number;
   readonly totalCount: number;
 }
@@ -124,17 +121,6 @@ export function useWorkspaceUnsentSends(
   const agents = useAgentRowsOf(candidateAgentIds);
 
   return useMemo(() => {
-    if (unsent.totalCount === 0) {
-      return {
-        queued: [],
-        failed: [],
-        all: [],
-        queuedCount: 0,
-        failedCount: 0,
-        totalCount: 0,
-      };
-    }
-
     const agentWorkspace = new Map(agents.map((agent) => [agent.id, agent.workspaceId]));
 
     const workspaceOf = (send: UnsentSend): string | undefined => {
@@ -148,10 +134,7 @@ export function useWorkspaceUnsentSends(
     const all = [...failed, ...queued];
 
     return {
-      queued,
-      failed,
       all,
-      queuedCount: queued.length,
       failedCount: failed.length,
       totalCount: all.length,
     };

@@ -149,12 +149,6 @@ export function useMenuPictures(addresses: readonly string[]): MenuPictures {
   );
 }
 
-export function useMenuPictureFiles(
-  addresses: readonly string[],
-): (address: string) => MenuPhotoFile | undefined {
-  return useMenuPictures(addresses).fileOf;
-}
-
 export function useMenuPhotos(
   pictureOf: PictureOf,
   userIds: readonly string[],
@@ -172,7 +166,7 @@ export function useMenuPhotos(
   }, [pictureOf, userIds]);
 
   const addresses = useMemo(() => [...byUser.values()], [byUser]);
-  const fileOf = useMenuPictureFiles(addresses);
+  const { fileOf } = useMenuPictures(addresses);
 
   return useCallback(
     (userId: string) => {
@@ -204,7 +198,7 @@ export function useMenuRepositoryPictures(
   }, [repositories]);
 
   const addresses = useMemo(() => [...byRepository.values()], [byRepository]);
-  const fileOf = useMenuPictureFiles(addresses);
+  const { fileOf } = useMenuPictures(addresses);
 
   return useCallback(
     (repository: string) => {

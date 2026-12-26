@@ -159,20 +159,10 @@ export default function FeedbackScreen() {
 
   const kept = useKeptWords(drafted);
 
-  const held = useRef({
-    words,
-    feedback: feedbackPictures.attached,
-    prompt: promptPictures.attached,
-    reading: feedbackPictures.reading || promptPictures.reading,
-  });
+  const held = useRef(words);
 
   useEffect(() => {
-    held.current = {
-      words,
-      feedback: feedbackPictures.attached,
-      prompt: promptPictures.attached,
-      reading: feedbackPictures.reading || promptPictures.reading,
-    };
+    held.current = words;
   });
 
   const send = () => {
@@ -219,7 +209,7 @@ export default function FeedbackScreen() {
       setSending(false);
 
       if (!went) return;
-      const edited = held.current.words[kind] !== message;
+      const edited = held.current[kind] !== message;
 
       for (const id of sent) detach(id);
 
@@ -255,10 +245,7 @@ export default function FeedbackScreen() {
             label={FEEDBACK_COPY[kind].field}
             initialWords={message}
             onWords={(typed) => {
-              held.current = {
-                ...held.current,
-                words: { ...held.current.words, [kind]: typed },
-              };
+              held.current = { ...held.current, [kind]: typed };
               setWords((current) => ({ ...current, [kind]: typed }));
               setNote(undefined);
               setThanked(undefined);
