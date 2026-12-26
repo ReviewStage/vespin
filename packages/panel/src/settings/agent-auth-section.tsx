@@ -112,7 +112,6 @@ import {
   Text,
   TextField,
   Tooltip,
-  useConfirmDialog,
   useMenu,
   useMinute,
 } from "@repo/ui";
@@ -127,11 +126,11 @@ import { type ReactNode, useEffect, useRef, useState } from "react";
 import { usePreferencesWorkspace, useProviderKeys } from "../account-choices.js";
 import { actMutation } from "../act-mutations.js";
 import { appPlatform } from "../app-platform.js";
-import { ANSWER_ACCEPTED, useConfirmAct } from "../confirm-act.js";
+import { ANSWER_ACCEPTED, useConfirmAtOnce } from "../confirm-act.js";
 import { copyThroughShell } from "../copy-feedback.js";
 import { ActionMenu, type MenuAction, type MenuEntry } from "../desktop/action-menu.js";
 import { useRowDrag } from "../desktop/use-row-drag.js";
-import { confirmFailure, refusalCause, refusedShown } from "../failure-report.js";
+import { refusalCause, refusedShown } from "../failure-report.js";
 import { HarnessMark } from "../harness-mark.js";
 import { type PlanUsageMeters, planUsageMeters } from "../plan-usage.js";
 import { renameWrite } from "../rename-write.js";
@@ -761,20 +760,18 @@ function usePlanRemoval(
   );
 
   const refused = PLAN_DISCONNECT_REFUSED[provider];
-  const refusalToast = useRefusalToast(FAILURE_SURFACE.AGENT_KEY_REMOVE);
   const workspaceId = useKeysWorkspace();
 
   const answered = (answer: NonNullable<typeof removing.data>): ActionResult =>
     "failure" in answer ? refused : ANSWER_ACCEPTED;
 
-  const removalAct = useConfirmAct(
-    removing,
+  return useConfirmAtOnce(
     {
       send: () => sendRemoval({ provider, kind: plan.kind, subscriptionId: plan.id, workspaceId }),
-      answered,
       failed: () => refused,
     },
     {
+      surface: FAILURE_SURFACE.AGENT_KEY_REMOVE,
       answered: (sent) => {
         if (sent === undefined) return refused;
 
@@ -782,14 +779,8 @@ function usePlanRemoval(
 
         return answered(sent);
       },
-      said: refusalToast,
+      ...surroundings,
     },
-  );
-
-  return useConfirmDialog(
-    removalAct,
-    confirmFailure(FAILURE_SURFACE.AGENT_KEY_REMOVE),
-    surroundings,
   );
 }
 
@@ -804,14 +795,12 @@ function useKeyRemoval(
   );
 
   const keyId = key.id;
-  const refusalToast = useRefusalToast(FAILURE_SURFACE.AGENT_KEY_REMOVE);
   const workspaceId = useKeysWorkspace();
 
   const answered = (answer: NonNullable<typeof removing.data>): ActionResult =>
     "failure" in answer ? KEY_REMOVE_REFUSED : ANSWER_ACCEPTED;
 
-  const removalAct = useConfirmAct(
-    removing,
+  return useConfirmAtOnce(
     {
       send: () =>
         sendRemoval({
@@ -820,19 +809,13 @@ function useKeyRemoval(
           ...(scope === undefined ? undefined : { scope }),
           ...(keyId === undefined ? undefined : { subscriptionId: keyId }),
         }),
-      answered,
       failed: () => KEY_REMOVE_REFUSED,
     },
     {
+      surface: FAILURE_SURFACE.AGENT_KEY_REMOVE,
       answered: (sent) => (sent === undefined ? KEY_REMOVE_REFUSED : answered(sent)),
-      said: refusalToast,
+      ...surroundings,
     },
-  );
-
-  return useConfirmDialog(
-    removalAct,
-    confirmFailure(FAILURE_SURFACE.AGENT_KEY_REMOVE),
-    surroundings,
   );
 }
 

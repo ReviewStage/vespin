@@ -54,14 +54,14 @@ import { useMutation } from "@tanstack/react-query";
 import { useRef, useState } from "react";
 import { actMutation } from "../act-mutations.js";
 import { appMark } from "../app-marks.js";
-import { useConfirmAct } from "../confirm-act.js";
+import { ANSWER_ACCEPTED, useConfirmAct } from "../confirm-act.js";
 import { copyThroughShell } from "../copy-feedback.js";
 import { ActionMenu } from "../desktop/action-menu.js";
 import { confirmFailure } from "../failure-report.js";
 import { mcpClientsQuery, useLiveRead } from "../live-reads.js";
 import { linkPressOf, useOpenLink } from "../tasks/use-open-link.js";
 import { selectAccount, useAppStateSlice } from "../use-app-state.js";
-import { DRAWN_AT_ONCE, useRefusalToast } from "./instant-writes.js";
+import { useRefusalToast } from "./instant-writes.js";
 import { ReadFailed } from "./marks.js";
 import { MenuRow } from "./menu-row.js";
 import { SECTION as SECTION_HEAD, settingsSectionHead } from "./settings-sections.js";
@@ -152,7 +152,7 @@ export function useMcpClientRevoke(
       if ("failure" in answer) takenBack();
     }, takenBack);
 
-    return Promise.resolve(DRAWN_AT_ONCE);
+    return Promise.resolve(ANSWER_ACCEPTED);
   };
 
   const confirmAct = useConfirmAct(revoking, {
