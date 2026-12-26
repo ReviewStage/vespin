@@ -18,11 +18,7 @@ import {
 import type { TaskSection } from "@repo/features/task-section-wire";
 import { NEW_SECTION, SECTION_ICON_ACT } from "@repo/features/task-sections-model";
 import { loadingWords, readFailedWords } from "@repo/features/words";
-import {
-  isChiefOfStaff,
-  MANAGER_SORT,
-  MANAGER_SORT_WORDS,
-} from "@repo/features/workspace-managers-model";
+import { MANAGER_SORT, MANAGER_SORT_WORDS } from "@repo/features/workspace-managers-model";
 import { HELD_STANDING, taskListStanding } from "@repo/host/held-read";
 import {
   AgentTree,
@@ -519,12 +515,6 @@ export const AgentListSections = memo(function AgentListSections({
     onHold: (managerIds) => setHeld((was) => withRevealsHeld(was, dms.shown, managerIds)),
   };
 
-  const chiefWork: LongPressGroup = [
-    ...headActs(acts),
-    acts.sortBy,
-    ...foldAllActs(dms, list, reveal),
-  ];
-
   return (
     <AgentTree
       groups={agentGroups(dms, list, unreadOnly, placing, askIcon, acts, reveal)}
@@ -532,7 +522,6 @@ export const AgentListSections = memo(function AgentListSections({
       row={(agent, nest) => (
         <AgentListRow
           nest={nest}
-          work={isChiefOfStaff(agent) ? chiefWork : undefined}
           line={{
             agent,
             unread: dms.unread(agent),
