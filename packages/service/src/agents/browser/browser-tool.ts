@@ -30,6 +30,7 @@ import {
 import { CONVERSATION_MEDIA_TYPE } from "@repo/features/conversation-picture-wire";
 import { RECORDING_FAILURE, RECORDING_MARK_KIND } from "@repo/features/recording-wire";
 import { MAX_MEDIA_FILE_BYTES, webmDimensions } from "@repo/features/video-signature";
+import { andList } from "@repo/features/words";
 import { cutText, isRecord, isWireArray, type UnparsedWireValue, unparsedWire } from "@repo/wire";
 import { describeWire, readEither } from "@repo/wire/effect";
 import { DateTime, Duration, Effect, Predicate, Result, Schema } from "effect";
@@ -47,6 +48,7 @@ import {
   type BrowserRecorder,
   type BrowserRunOptions,
   isRecordingAction,
+  NAVIGATING_ACTIONS,
   runBrowserActions,
 } from "./browser-agent-cdp.js";
 import type { CdpSession, PageTarget } from "./browser-cdp.js";
@@ -129,12 +131,7 @@ const BLANK_ADDRESS = "about:blank";
 
 const MOVING_ACTIONS: ReadonlySet<string> = new Set([
   BROWSER_AGENT_ACTION.OPEN,
-  BROWSER_AGENT_ACTION.NAVIGATE,
-  BROWSER_AGENT_ACTION.BACK,
-  BROWSER_AGENT_ACTION.FORWARD,
-  BROWSER_AGENT_ACTION.CLICK,
-  BROWSER_AGENT_ACTION.SELECT,
-  BROWSER_AGENT_ACTION.KEY,
+  ...NAVIGATING_ACTIONS,
 ]);
 
 const TITLE_SETTLE_MS = 5_000;
@@ -152,16 +149,6 @@ const TARGET_WORDS: ReadonlyMap<string, string> = new Map([
   [BROWSER_AGENT_ACTION.SCROLL, "`by` ({ref} or {deltaX, deltaY})"],
 ]);
 
-function listed(words: readonly string[]): string {
-  const last = words.at(-1);
-
-  if (last === undefined) return "";
-
-  if (words.length === 1) return last;
-
-  return `${words.slice(0, -1).join(", ")}${words.length > 2 ? "," : ""} and ${last}`;
-}
-
 function fieldWords(action: BrowserAgentActionName, field: BrowserActionField): string {
   const aimed = field === "target" || field === "by" ? TARGET_WORDS.get(action) : undefined;
 
@@ -170,8 +157,8 @@ function fieldWords(action: BrowserAgentActionName, field: BrowserActionField): 
 
 function takes(action: BrowserAgentActionName): string {
   const { needs, may }: BrowserActionFields = BROWSER_ACTION_FIELDS[action];
-  const needed = listed(needs.map((field) => fieldWords(action, field)));
-  const optional = listed(may.map((field) => fieldWords(action, field)));
+  const needed = andList(needs.map((field) => fieldWords(action, field)));
+  const optional = andList(may.map((field) => fieldWords(action, field)));
 
   if (needed === "" && optional === "") return `${action} takes no other field.`;
 
@@ -223,10 +210,10 @@ function misfit(action: BrowserAgentActionInput, index: number): string | undefi
   const why = [
     missing.length === 0
       ? undefined
-      : `${action.action} needs ${listed(missing.map((field) => `\`${field}\``))}`,
+      : `${action.action} needs ${andList(missing.map((field) => `\`${field}\``))}`,
     extra.length === 0
       ? undefined
-      : `${action.action} takes no ${listed(extra.map((field) => `\`${field}\``))}`,
+      : `${action.action} takes no ${andList(extra.map((field) => `\`${field}\``))}`,
     chapterNote ? "a chapter mark takes no `note`, only a step mark does" : undefined,
   ].filter(Predicate.isNotUndefined);
 

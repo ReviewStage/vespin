@@ -50,43 +50,28 @@ export const boxGitCredentialKey: Effect.Effect<Option.Option<Redacted.Redacted<
     Effect.orElseSucceed(() => Option.none()),
   );
 
-export function boxGitCredentialToken(
-  key: Redacted.Redacted<string>,
-  claims: BoxClaims,
-): Redacted.Redacted<string> {
-  return Redacted.make(signToken(key, BOX_TOKEN_PURPOSE, Schema.encodeSync(BoxClaimsJson)(claims)));
-}
+const tokenFor =
+  (purpose: string) =>
+  (key: Redacted.Redacted<string>, claims: BoxClaims): Redacted.Redacted<string> =>
+    Redacted.make(signToken(key, purpose, Schema.encodeSync(BoxClaimsJson)(claims)));
 
-export function boxGitCredentialClaims(
-  key: Redacted.Redacted<string>,
-  token: string,
-): BoxClaims | undefined {
-  const claims = verifyToken(key, BOX_TOKEN_PURPOSE, token);
+const claimsFor =
+  (purpose: string) =>
+  (key: Redacted.Redacted<string>, token: string): BoxClaims | undefined => {
+    const claims = verifyToken(key, purpose, token);
 
-  if (claims === undefined) return undefined;
+    if (claims === undefined) return undefined;
 
-  return Option.getOrUndefined(Schema.decodeUnknownOption(BoxClaimsJson)(claims));
-}
+    return Option.getOrUndefined(Schema.decodeUnknownOption(BoxClaimsJson)(claims));
+  };
 
-export function boxGitProxyToken(
-  key: Redacted.Redacted<string>,
-  claims: BoxClaims,
-): Redacted.Redacted<string> {
-  return Redacted.make(
-    signToken(key, BOX_PROXY_TOKEN_PURPOSE, Schema.encodeSync(BoxClaimsJson)(claims)),
-  );
-}
+export const boxGitCredentialToken = tokenFor(BOX_TOKEN_PURPOSE);
 
-export function boxGitProxyClaims(
-  key: Redacted.Redacted<string>,
-  token: string,
-): BoxClaims | undefined {
-  const claims = verifyToken(key, BOX_PROXY_TOKEN_PURPOSE, token);
+export const boxGitCredentialClaims = claimsFor(BOX_TOKEN_PURPOSE);
 
-  if (claims === undefined) return undefined;
+export const boxGitProxyToken = tokenFor(BOX_PROXY_TOKEN_PURPOSE);
 
-  return Option.getOrUndefined(Schema.decodeUnknownOption(BoxClaimsJson)(claims));
-}
+export const boxGitProxyClaims = claimsFor(BOX_PROXY_TOKEN_PURPOSE);
 
 export const boxGitCredential = (
   claims: BoxClaims,

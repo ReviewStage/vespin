@@ -40,8 +40,6 @@ function apiKeyCredential(key: Redacted.Redacted<string>): RunnerCredential {
   return { variable: RUNNER_ENV.GEMINI_API_KEY, value: key };
 }
 
-const ON_MACHINE_LOGIN: HarnessLaunch = { env: {} };
-
 function geminiModelOf(agent: Agent): string | undefined {
   const model = providerModelOf(agent.model);
 
@@ -100,8 +98,6 @@ export function geminiAdapter(options: RunnerSessionsOptions): LaunchAdapter {
   const launch = (agent: Agent, _layout: MachineLayout) =>
     Effect.gen(function* () {
       const turn = yield* launchPayerOf(userId, agent, MODEL_PROVIDER.GOOGLE);
-
-      if (turn.payer === AGENT_PAYER.MAC_SIGN_IN) return { ...ON_MACHINE_LOGIN, paidBy: turn };
 
       if (turn.payer !== AGENT_PAYER.GEMINI_SUBSCRIPTION) {
         return yield* apiKeyLaunchOn(userId, turn, MODEL_PROVIDER.GOOGLE, apiKeyCredential, agent);

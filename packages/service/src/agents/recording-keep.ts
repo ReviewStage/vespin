@@ -72,12 +72,6 @@ export interface RecordingTake {
   readonly path?: string | undefined;
 }
 
-interface ToldTake {
-  seconds: number;
-  caption?: string;
-  path?: string;
-}
-
 export type KeptRecording<Type extends RecordingType> = {
   readonly seconds: number;
   readonly caption?: string;
@@ -92,11 +86,13 @@ export function keepRecording<Type extends RecordingType>(
   video: RecordingVideo<Type>,
   take: RecordingTake,
 ): Effect.Effect<KeptRecording<Type>, string, DatabaseServices> {
-  const told: ToldTake = { seconds: take.seconds };
+  const { seconds, caption, path } = take;
 
-  if (take.caption !== undefined) told.caption = take.caption;
-
-  if (take.path !== undefined) told.path = take.path;
+  const told = {
+    seconds,
+    ...(caption === undefined ? undefined : { caption }),
+    ...(path === undefined ? undefined : { path }),
+  };
 
   return keptVideo(transcript, video).pipe(
     Effect.tapError(logStoreFailure),

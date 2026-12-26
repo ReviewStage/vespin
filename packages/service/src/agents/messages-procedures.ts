@@ -431,6 +431,15 @@ const tooLongMiddleware = middlewareGen<HostedContext>(function* ({ next }, inpu
   );
 });
 
+const transcriptRead = (now: boolean, ...asked: Parameters<typeof transcriptNow>) =>
+  now
+    ? hostedStoreOrUnavailable(transcriptNow(...asked))
+    : Effect.map(hostedStoreOrUnavailable(transcriptPast(...asked)), (page) => ({
+        page,
+        holds: undefined,
+        wakeIn: undefined,
+      }));
+
 const agentProcedure = handle(hostedOperations["messages.agent"], function* ({ input, userId }) {
   const after = (yield* cursorNamed(input.after)) ?? AGENT_CURSOR_START;
   const { agent, target } = yield* reachedAgent(userId, input.id);
@@ -440,32 +449,15 @@ const agentProcedure = handle(hostedOperations["messages.agent"], function* ({ i
   const rewound = yield* hostedStoreOrUnavailable(readRewoundRevision(target));
   const stale = rewound !== undefined && cursor.revision < rewound;
 
-  const { page, holds, wakeIn } =
-    readsNow(input.wait) || stale
-      ? yield* hostedStoreOrUnavailable(
-          transcriptNow(
-            target,
-            cursor,
-            standing,
-            agent,
-            titleAwaited,
-            titleEdgeOf(target, agent.organizationId),
-          ),
-        )
-      : {
-          page: yield* hostedStoreOrUnavailable(
-            transcriptPast(
-              target,
-              cursor,
-              standing,
-              agent,
-              titleAwaited,
-              titleEdgeOf(target, agent.organizationId),
-            ),
-          ),
-          holds: undefined,
-          wakeIn: undefined,
-        };
+  const { page, holds, wakeIn } = yield* transcriptRead(
+    readsNow(input.wait) || stale,
+    target,
+    cursor,
+    standing,
+    agent,
+    titleAwaited,
+    titleEdgeOf(target, agent.organizationId),
+  );
 
   const titled = yield* hostedStoreOrUnavailable(readAgent(userId, agent.id));
   const calls = yield* hostedStoreOrUnavailable(agentBesideOf(userId, agent.id));
@@ -1009,31 +1001,15 @@ const agentWorkerProcedure = handle(
     const cursor = cursorOfWire(after);
     const started = { createdAt: read.delegation.createdAt };
 
-    const { page, holds, wakeIn } = now
-      ? yield* hostedStoreOrUnavailable(
-          transcriptNow(
-            worker,
-            cursor,
-            started,
-            undefined,
-            titleAwaited,
-            titleEdgeOf(target, agent.organizationId, conversationId),
-          ),
-        )
-      : {
-          page: yield* hostedStoreOrUnavailable(
-            transcriptPast(
-              worker,
-              cursor,
-              started,
-              undefined,
-              titleAwaited,
-              titleEdgeOf(target, agent.organizationId, conversationId),
-            ),
-          ),
-          holds: undefined,
-          wakeIn: undefined,
-        };
+    const { page, holds, wakeIn } = yield* transcriptRead(
+      now,
+      worker,
+      cursor,
+      started,
+      undefined,
+      titleAwaited,
+      titleEdgeOf(target, agent.organizationId, conversationId),
+    );
 
     const titles = yield* hostedStoreOrUnavailable(childTitlesOf(target, [conversationId]));
 

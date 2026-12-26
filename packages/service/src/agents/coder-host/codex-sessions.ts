@@ -16,13 +16,7 @@ import { MODEL_PROVIDER, MODEL_SPEED } from "@repo/features/models-wire";
 import { PROVIDER_KEY_PROVIDER } from "@repo/features/provider-key-wire";
 import { Duration, Effect, type Redacted } from "effect";
 import { CHATGPT_ACCESS, refreshChatGptAccess } from "../../accounts/chatgpt-credentials.js";
-import {
-  type AgentApiKey,
-  agentApiKeyOf,
-  apiKeyLookupOf,
-  keyEnvironmentOn,
-} from "../../accounts/own-api-key.js";
-import { HostedEnvironment } from "../../environment.js";
+import type { AgentApiKey } from "../../accounts/own-api-key.js";
 import { providerModelOf } from "../../providers/model-catalog.js";
 import { SUPPORTED_MODELS } from "../../providers/supported-models.js";
 import {
@@ -30,17 +24,16 @@ import {
   type MachineLayout,
   type RunnerCredential,
 } from "../machine/agent-machine.js";
-import { runsInSandbox, type SandboxedAgent } from "../machine/in-sandbox.js";
+import { runsInSandbox } from "../machine/in-sandbox.js";
 import { PLAN_REFUSAL, type PlanRefusal } from "../sessions/agent-sessions.js";
 import {
   deploymentKeyRing,
   hostMeets,
-  keyReachOf,
   launchPayerOf,
   planStandsAhead,
   subscriptionStanding,
 } from "./agent-runtime-choice.js";
-import { usableApiKey } from "./api-key-launch.js";
+import { usableAgentKey } from "./api-key-launch.js";
 import type { LaunchAdapter } from "./harness-adapter.js";
 import { HARNESS_COMMANDS } from "./harness-commands.js";
 import { launchModeOn } from "./permission-mode.js";
@@ -167,30 +160,6 @@ export function codexAdapter(options: RunnerSessionsOptions): LaunchAdapter {
     return access.plan;
   });
 
-  const apiKeyEnv = (
-    keyId: string | undefined,
-    layout: Pick<MachineLayout, "codexHome">,
-    agent: Pick<Agent, "deviceId" | "organizationId" | "kind" | "credentialSource"> &
-      SandboxedAgent,
-  ) =>
-    Effect.gen(function* () {
-      const environment = keyEnvironmentOn(agent, yield* HostedEnvironment);
-
-      const key = yield* usableApiKey(
-        yield* agentApiKeyOf(
-          userId,
-          agent.organizationId,
-          PROVIDER_KEY_PROVIDER.OPENAI,
-          environment,
-          yield* keyReachOf(userId, agent),
-          keyId,
-          apiKeyLookupOf(agent),
-        ),
-      );
-
-      return apiKeyLaunch(key, layout);
-    });
-
   const planEnv = (
     workspaceId: string,
     subscriptionId: string | undefined,
@@ -209,7 +178,10 @@ export function codexAdapter(options: RunnerSessionsOptions): LaunchAdapter {
       }
 
       const credential = yield* turn.payer === AGENT_PAYER.API_KEY
-        ? apiKeyEnv(turn.subscriptionId, layout, agent)
+        ? Effect.map(
+            usableAgentKey(userId, agent, PROVIDER_KEY_PROVIDER.OPENAI, turn.subscriptionId),
+            (key) => apiKeyLaunch(key, layout),
+          )
         : planEnv(agent.organizationId, turn.subscriptionId, layout);
 
       return { ...credential, paidBy: turn };

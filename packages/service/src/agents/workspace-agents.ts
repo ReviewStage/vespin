@@ -19,7 +19,7 @@ import {
   type AgentStatus,
 } from "@repo/features/agent-wire";
 import { githubRepositoryFullNameSchema } from "@repo/features/link-grammar";
-import { type TaskStatus, taskStatusSchema } from "@repo/features/task-wire";
+import { taskStatusSchema } from "@repo/features/task-wire";
 import { isChiefOfStaff } from "@repo/features/workspace-managers-model";
 import { TURN_UNFINISHED } from "@repo/wire";
 import { describeWire } from "@repo/wire/effect";
@@ -174,18 +174,10 @@ export interface WorkspaceAgents {
   readonly nextOffset: number | null;
 }
 
-export interface AgentListFilter {
-  readonly taskId: string | undefined;
-  readonly words: string | undefined;
-  readonly repository: string | undefined;
-  readonly archived: boolean | undefined;
-  readonly startedBy: string | undefined;
-  readonly manager: boolean | undefined;
-  readonly automation: boolean | undefined;
-  readonly automationId: string | undefined;
-  readonly status: readonly AgentStatus[] | undefined;
-  readonly taskStatus: TaskStatus | undefined;
-  readonly pullRequest: { readonly repository: string; readonly number: number } | undefined;
+export interface AgentListFilter
+  extends Omit<typeof AGENT_LIST_INPUT.Type, "taskId" | "startedBy" | "offset"> {
+  readonly taskId?: string | undefined;
+  readonly startedBy?: string;
   readonly offset: number;
 }
 
@@ -211,17 +203,8 @@ export function listedFilter(input: UnparsedWireValue): Result.Result<AgentListF
   }
 
   return Result.succeed({
-    taskId: narrowed.taskId,
-    words: narrowed.words,
-    repository: narrowed.repository,
-    archived: narrowed.archived,
-    startedBy: starter,
-    manager: narrowed.manager,
-    automation: narrowed.automation,
-    automationId: narrowed.automationId,
-    status: narrowed.status,
-    taskStatus: narrowed.taskStatus,
-    pullRequest: narrowed.pullRequest,
+    ...narrowed,
+    ...(starter === undefined ? undefined : { startedBy: starter }),
     offset: offset ?? 0,
   });
 }
@@ -230,30 +213,6 @@ function archivedAgentsOf(archived: boolean | undefined): ArchivedAgents {
   if (archived === undefined) return ARCHIVED_AGENTS.INCLUDE;
 
   return archived ? ARCHIVED_AGENTS.ONLY : ARCHIVED_AGENTS.EXCLUDE;
-}
-
-function storeNarrowingOf(filter: AgentListFilter) {
-  const {
-    archived,
-    repository,
-    startedBy,
-    manager,
-    automation,
-    automationId,
-    taskStatus,
-    pullRequest,
-  } = filter;
-
-  return {
-    archived: archivedAgentsOf(archived),
-    ...(repository === undefined ? undefined : { repository }),
-    ...(startedBy === undefined ? undefined : { startedBy }),
-    ...(manager === undefined ? undefined : { manager }),
-    ...(automation === undefined ? undefined : { automation }),
-    ...(automationId === undefined ? undefined : { automationId }),
-    ...(taskStatus === undefined ? undefined : { taskStatus }),
-    ...(pullRequest === undefined ? undefined : { pullRequest }),
-  };
 }
 
 export interface ListedPage<A> {
@@ -305,10 +264,12 @@ const listedOf = (
   caller: Agent | undefined,
   filter: AgentListFilter,
 ): Effect.Effect<readonly Agent[], StoreFailure | StatusScanSpent, DatabaseServices> => {
+  const { taskId, archived, status, offset, ...narrowed } = filter;
+
   const asked = {
-    ...(filter.taskId === undefined ? undefined : { taskId: filter.taskId }),
-    ...(filter.words === undefined ? undefined : { words: filter.words }),
-    ...storeNarrowingOf(filter),
+    ...narrowed,
+    ...(taskId === undefined ? undefined : { taskId }),
+    archived: archivedAgentsOf(archived),
     ...(caller === undefined
       ? undefined
       : {
@@ -322,12 +283,11 @@ const listedOf = (
   };
 
   const wanted = WORKSPACE_AGENTS_LIST_LIMIT + 1;
-  const { status } = filter;
 
   if (status === undefined) {
     return listWorkspaceAgents(userId, workspaceId, {
       ...asked,
-      offset: filter.offset,
+      offset,
       limit: wanted,
     });
   }
@@ -348,8 +308,8 @@ const listedOf = (
 
       matching.push(...(yield* standingIn(caller, rows, statuses)));
 
-      if (rows.length < STATUS_SCAN_ROWS || matching.length >= filter.offset + wanted) {
-        return matching.slice(filter.offset, filter.offset + wanted);
+      if (rows.length < STATUS_SCAN_ROWS || matching.length >= offset + wanted) {
+        return matching.slice(offset, offset + wanted);
       }
     }
 

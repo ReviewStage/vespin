@@ -932,26 +932,14 @@ export function transcriptNewest<A, E, R>(
       { concurrency: CODER.READ_CONCURRENCY },
     );
 
-    const { status, runStartedAt, failureReason, hostLost, hostAsleep, turn, boot } = standing;
-
-    const unlisted: TranscriptPage = {
-      messages: [],
-      cursor,
-      status,
-      runStartedAt,
-      ...(failureReason === undefined ? undefined : { failureReason }),
-      ...(hostLost === undefined ? undefined : { hostLost }),
-      ...(hostAsleep === undefined ? undefined : { hostAsleep }),
-      ...(boot === undefined ? undefined : { boot }),
-    };
-
+    const unlisted = pageOfStanding([], cursor, standing);
     const permits = yield* Semaphore.make(CODER.READ_CONCURRENCY);
     const gate = Semaphore.withPermit(permits);
 
     const { older, page, after } = yield* Effect.all(
       {
         older: olderPageOf(target, read, CODER.NEWEST_PAGE, gate),
-        page: withUsage(target, unlisted, turn, own, gate),
+        page: withUsage(target, unlisted, standing.turn, own, gate),
         after: afterRows(gate),
       },
       { concurrency: "unbounded" },

@@ -180,6 +180,24 @@ function routed(
       Effect.annotateLogs(agentLogIds({ conversationId })),
     );
 
+  const reaching = <A>(
+    conversationId: string,
+    call: (reached: NativeSessions) => Effect.Effect<A>,
+  ) =>
+    Effect.gen(function* () {
+      const read = yield* routeOrUnread(conversationId);
+
+      if (Option.isNone(read)) return UNREAD;
+      const route = read.value;
+
+      if ("ended" in route) return ENDED;
+      const reached = harness(route.runtime, route.starter);
+
+      if (Option.isNone(reached)) return NOT_HERE;
+
+      return yield* call(yield* reached.value);
+    });
+
   const runtimeOfSession = (sessionId: string, minted: NativeRuntime) =>
     recordedSessionRuntime(account, sessionId).pipe(
       Effect.map((runtime) => harnessOf(runtime) ?? minted),
@@ -195,49 +213,12 @@ function routed(
 
   const sessions: AgentSessions = {
     boot: (conversationId, attempt) =>
-      Effect.gen(function* () {
-        const read = yield* routeOrUnread(conversationId);
+      reaching(conversationId, (reached) => reached.boot(conversationId, attempt)),
 
-        if (Option.isNone(read)) return UNREAD;
-        const route = read.value;
-
-        if ("ended" in route) return ENDED;
-        const reached = harness(route.runtime, route.starter);
-
-        if (Option.isNone(reached)) return NOT_HERE;
-
-        return yield* (yield* reached.value).boot(conversationId, attempt);
-      }),
-
-    open: (message) =>
-      Effect.gen(function* () {
-        const read = yield* routeOrUnread(message.conversationId);
-
-        if (Option.isNone(read)) return UNREAD;
-        const route = read.value;
-
-        if ("ended" in route) return ENDED;
-        const reached = harness(route.runtime, route.starter);
-
-        if (Option.isNone(reached)) return NOT_HERE;
-
-        return yield* (yield* reached.value).open(message);
-      }),
+    open: (message) => reaching(message.conversationId, (reached) => reached.open(message)),
 
     send: (sessionId, message) =>
-      Effect.gen(function* () {
-        const read = yield* routeOrUnread(message.conversationId);
-
-        if (Option.isNone(read)) return UNREAD;
-        const route = read.value;
-
-        if ("ended" in route) return ENDED;
-        const reached = harness(route.runtime, route.starter);
-
-        if (Option.isNone(reached)) return NOT_HERE;
-
-        return yield* (yield* reached.value).send(sessionId, message);
-      }),
+      reaching(message.conversationId, (reached) => reached.send(sessionId, message)),
 
     cancel: (sessionId, turnId) =>
       Effect.gen(function* () {
