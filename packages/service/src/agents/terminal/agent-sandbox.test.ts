@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import { appendFileSync, mkdirSync, writeFileSync } from "node:fs";
 import { it } from "@effect/vitest";
+import { Database } from "@repo/database/core/query";
 import {
   adoptedSessionSandbox,
   markSessionSnapshotTaking,
@@ -10,6 +11,7 @@ import {
   readRunActions,
   setRunActions,
 } from "@repo/database/models/workspace-sandbox-script-store";
+import { agentTable } from "@repo/database/schemas/agent";
 import {
   getTestDB,
   openAccount,
@@ -31,6 +33,7 @@ import {
 } from "@repo/sandbox";
 import { MEMORY_PROVIDER, memorySandbox } from "@repo/sandbox/testing";
 import { temporaryDirectory } from "@repo/wire/testing";
+import { eq } from "drizzle-orm";
 import { DateTime, Effect, Layer, Result } from "effect";
 import { fixtureAgentImage } from "../../testing/agent-image-fake.js";
 import { LOCAL_AGENT_ENVIRONMENT } from "../../testing/local-agent.js";
@@ -305,13 +308,29 @@ it.layer(getTestDB())("a coding agent's sandbox", (it) => {
       }),
   );
 
-  it.effect(
-    "a woken sandbox runs the kept run action of any of the workspace's repositories in that repository's folder",
-    () =>
+  it.effect.each([
+    {
+      title: "an agent with a repository",
+      session: "wrun_woken_own",
+      repository: "acme/api",
+      cwd: null,
+    },
+    {
+      title: "an agent with no repository",
+      session: "wrun_woken_none",
+      repository: null,
+      cwd: "/workspace",
+    },
+  ])(
+    "a woken sandbox runs the kept run action of any of the workspace's repositories in that repository's folder, for $title",
+    ({ session, repository: own, cwd }) =>
       Effect.gen(function* () {
         const userId = yield* openAccount;
         const task = yield* startTask(userId, { name: "Teammate invitations" });
         const agentId = yield* openTaskAgent(userId, task.workspaceId, task.id);
+        yield* Database.use((db) =>
+          db.update(agentTable).set({ repository: own, cwd }).where(eq(agentTable.id, agentId)),
+        );
         const now = yield* DateTime.nowAsDate;
 
         const kept = yield* Effect.forEach(["acme/api", "acme/web"], (repository) =>
@@ -332,13 +351,13 @@ it.layer(getTestDB())("a coding agent's sandbox", (it) => {
         const { layer, sandbox } = woken(kept.join("\n"), "");
         sandbox.stand({ name: SANDBOX, status: SANDBOX_STATUS.STOPPED });
         yield* adoptedSessionSandbox(
-          { sessionId: "wrun_woken_repositories", agentId, recordedAt: now },
+          { sessionId: session, agentId, recordedAt: now },
           { provider: MEMORY_PROVIDER, namespace: "", instanceId: SANDBOX },
         );
 
-        yield* Effect.flatMap(AgentSandbox, (agent) =>
-          agent.resume("wrun_woken_repositories"),
-        ).pipe(Effect.provide(layer));
+        yield* Effect.flatMap(AgentSandbox, (agent) => agent.resume(session)).pipe(
+          Effect.provide(layer),
+        );
 
         assert.deepEqual(
           sandbox.state.commands
@@ -346,7 +365,7 @@ it.layer(getTestDB())("a coding agent's sandbox", (it) => {
             .map(({ ask }) => [ask.args.find((arg) => arg.startsWith("serve ")), ask.cwd])
             .toSorted(),
           [
-            ["serve acme/api", "/workspace/repository"],
+            ["serve acme/api", own === null ? "/workspace/acme/api" : "/workspace/repository"],
             ["serve acme/web", "/workspace/acme/web"],
           ],
         );

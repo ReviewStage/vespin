@@ -1,5 +1,5 @@
 import { sameRepository } from "@repo/wire";
-import { AGENT_MACHINE, type AgentMachineKind } from "./agent-wire.js";
+import { AGENT_KIND, AGENT_MACHINE, type AgentKind, type AgentMachineKind } from "./agent-wire.js";
 import { repositoryLabel } from "./task-list-model.js";
 import { SANDBOX_STATE, type TerminalsAnswer } from "./terminal-wire.js";
 import {
@@ -24,15 +24,11 @@ export const RUN_ACTION_WORDS = {
 
 export const SHELLS_LOOK_EVERY_MS = 5_000;
 
-export function runActionsAsked(input: {
-  readonly machine: AgentMachineKind | undefined;
-  readonly repository: string | null | undefined;
+export function offersRunActions(agent: {
+  readonly kind?: AgentKind | undefined;
+  readonly repository: string | null;
 }): boolean {
-  return (
-    input.machine !== AGENT_MACHINE.DEVICE &&
-    input.repository !== null &&
-    input.repository !== undefined
-  );
+  return agent.kind !== AGENT_KIND.MANAGER || agent.repository !== null;
 }
 
 export function agentShellPlace(agent: {
@@ -53,14 +49,14 @@ export interface RunActionGroup {
 
 export function runActionsBeside(
   lists: readonly RepositoryRunActions[] | undefined,
-  own: string,
+  own: string | null,
 ): boolean {
   return (lists ?? []).some((each) => !sameRepository(each.repository, own));
 }
 
 export function runActionGroups(input: {
   readonly lists: readonly RepositoryRunActions[] | undefined;
-  readonly own: string;
+  readonly own: string | null;
   readonly connected: readonly string[];
   readonly place: RunActionPlace;
 }): readonly RunActionGroup[] {

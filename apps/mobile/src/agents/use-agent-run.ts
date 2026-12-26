@@ -1,8 +1,9 @@
+import { AGENT_MACHINE } from "@repo/features/agent-wire";
 import { LIVE_READ } from "@repo/features/live-wire";
 import {
+  offersRunActions,
   RUN_ACTION_WORDS,
   runActionGroups,
-  runActionsAsked,
   runActionsBeside,
   runningActions,
   SHELLS_LOOK_EVERY_MS,
@@ -78,7 +79,8 @@ export function useAgentRun(agentId: string | undefined): readonly OfferedRunGro
     agentId !== undefined &&
     agent !== undefined &&
     workspaceId !== undefined &&
-    runActionsAsked({ machine: agent.machine, repository: agent.repository });
+    agent.machine !== AGENT_MACHINE.DEVICE &&
+    offersRunActions(agent);
 
   const heldId = asks ? workspaceId : undefined;
 
@@ -94,19 +96,18 @@ export function useAgentRun(agentId: string | undefined): readonly OfferedRunGro
     ),
   );
 
-  const own = asks ? (agent?.repository ?? undefined) : undefined;
-  const beside = own !== undefined && runActionsBeside(setup?.runActions, own);
+  const own = agent?.repository ?? null;
+  const beside = asks && runActionsBeside(setup?.runActions, own);
   const connected = useWorkspaceRepositories(beside ? workspaceId : undefined).listed;
 
-  const groups =
-    own === undefined
-      ? []
-      : runActionGroups({
-          lists: setup?.runActions,
-          own,
-          connected,
-          place: RUN_ACTION_PLACE.CLOUD,
-        });
+  const groups = asks
+    ? runActionGroups({
+        lists: setup?.runActions,
+        own,
+        connected,
+        place: RUN_ACTION_PLACE.CLOUD,
+      })
+    : [];
 
   const offered = groups.length > 0;
   const shellsKey = [QUERY_ROOT.SHELLS, accountId, agentId];
