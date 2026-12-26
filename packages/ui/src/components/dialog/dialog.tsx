@@ -67,7 +67,7 @@ export type DialogSize = (typeof DIALOG_SIZE)[keyof typeof DIALOG_SIZE];
 type DialogName =
   | {
       title: ReactNode;
-      subtitle?: ReactNode;
+      subtitle?: string | undefined;
       closeLabel?: string | undefined;
       labelledBy?: undefined;
     }
@@ -166,16 +166,14 @@ function DialogHead({
   subtitle,
   closeLabel,
   titleReplayMasked,
-  subtitleReplayMasked,
   onClose,
 }: {
   titleId: string;
   subtitleId: string;
   title: ReactNode;
-  subtitle: ReactNode;
+  subtitle: string | undefined;
   closeLabel: string | undefined;
   titleReplayMasked: boolean;
-  subtitleReplayMasked: boolean;
   onClose: () => void;
 }): React.JSX.Element {
   const words = (
@@ -192,7 +190,7 @@ function DialogHead({
         {words}
         {subtitle === undefined ? null : (
           <Text id={subtitleId} variant={TEXT_VARIANT.CAPTION} tone={TEXT_TONE.MUTED}>
-            <ReplayWords masked={subtitleReplayMasked}>{subtitle}</ReplayWords>
+            {subtitle}
           </Text>
         )}
       </div>
@@ -257,7 +255,6 @@ export type DialogProps = DialogName & {
   size?: DialogSize | undefined;
   describedBy?: string | undefined;
   titleReplayMasked?: boolean | undefined;
-  subtitleReplayMasked?: boolean | undefined;
   busy?: boolean | undefined;
   refused?: boolean | undefined;
   holding?: boolean | undefined;
@@ -448,7 +445,6 @@ export function Dialog({
   labelledBy,
   describedBy,
   titleReplayMasked = false,
-  subtitleReplayMasked = false,
   busy = false,
   refused = false,
   holding = false,
@@ -637,7 +633,6 @@ export function Dialog({
             subtitle={subtitle}
             closeLabel={closeLabel}
             titleReplayMasked={titleReplayMasked}
-            subtitleReplayMasked={subtitleReplayMasked}
             onClose={dismiss}
           />
         )}

@@ -10,7 +10,7 @@ import {
   Dialog,
 } from "@repo/ui";
 import { useRef, useState } from "react";
-import { AskMachine } from "./ask-machine.js";
+import { AskTitle } from "./ask-machine.js";
 import { AskNoteField, useAskNote } from "./ask-note.js";
 import { AskTimeLeft } from "./ask-time-left.js";
 import type { NamedMachine } from "./tasks/on-machine.js";
@@ -65,19 +65,12 @@ export function AppAsk({
       role={DIALOG_ROLE.ALERT_DIALOG}
       size={DIALOG_SIZE.WIDE}
       title={
-        <span className="flex min-w-0 items-center gap-control-gap">
-          <AppIcon src={app.iconSrc} size={APP_ICON_SIZE.LEAD} />
-          <span>Let agents use {app.name}?</span>
-        </span>
+        <AskTitle
+          words={`Let agents use ${app.name}?`}
+          machine={machine}
+          icon={<AppIcon src={app.iconSrc} size={APP_ICON_SIZE.CARD} />}
+        />
       }
-      subtitle={
-        machine === undefined ? undefined : (
-          <>
-            On <AskMachine machine={machine} />
-          </>
-        )
-      }
-      subtitleReplayMasked={machine !== undefined}
       initialFocus={deny}
       onDismiss={() => onDeny(undefined)}
       onExited={onExited}
