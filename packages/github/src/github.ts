@@ -107,7 +107,7 @@ export interface GitHubOAuthClient {
   readonly clientSecret: Redacted.Redacted<string>;
 }
 
-export interface GitHubWebFlowCode {
+interface GitHubWebFlowCode {
   readonly code: string;
   readonly redirectUrl: string;
   readonly codeVerifier: string;
@@ -148,7 +148,7 @@ type PageMetadataKey =
 
 type PageData<R extends keyof PaginatingEndpoints> = PaginatingEndpoints[R]["response"]["data"];
 
-export type GitHubPageItem<R extends keyof PaginatingEndpoints> =
+type GitHubPageItem<R extends keyof PaginatingEndpoints> =
   PageData<R> extends ReadonlyArray<infer Item>
     ? Item
     : PageData<R>[Exclude<keyof PageData<R>, PageMetadataKey>] extends ReadonlyArray<infer Item>
@@ -160,12 +160,12 @@ interface PageOf<Item> {
   readonly headers: { readonly link?: string };
 }
 
-export interface GitHubPaging<Item> {
+interface GitHubPaging<Item> {
   readonly maxPages: number;
   readonly enough?: (items: ReadonlyArray<Item>) => boolean;
 }
 
-export interface GitHubRequestOptions {
+interface GitHubRequestOptions {
   readonly headers?: Readonly<Record<string, string>>;
   readonly parseSuccessResponseBody?: false;
 }
@@ -192,12 +192,12 @@ export interface GitHubClient {
   ) => Effect.Effect<GraphqlPartial<A>, GitHubFailure>;
 }
 
-export interface GraphqlError {
+interface GraphqlError {
   readonly type?: string;
   readonly message: string;
 }
 
-export interface GraphqlPartial<A> {
+interface GraphqlPartial<A> {
   readonly data: A | undefined;
   readonly errors: ReadonlyArray<GraphqlError>;
 }

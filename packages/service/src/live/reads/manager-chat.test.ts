@@ -541,6 +541,7 @@ it.layer(getTestDB())("a Manager's chat followed live", (it) => {
           organizationId: workspace,
           teamId: "T0001",
           teamName: "Acme",
+          teamUrl: "https://acme.slack.com/",
           createdAt: SENT_AT,
           updatedAt: SENT_AT,
         });
@@ -566,7 +567,6 @@ it.layer(getTestDB())("a Manager's chat followed live", (it) => {
           organizationId: workspace,
           channelId: "C0001",
           ts: "1764000000.000200",
-          managerApp: false,
           direct: false,
         });
 
@@ -589,7 +589,7 @@ it.layer(getTestDB())("a Manager's chat followed live", (it) => {
             {
               id: mirrored.id,
               slackMirrored: true,
-              slackThreadUrl: "https://slack.com/archives/C0001/p1764000000000100",
+              slackThreadUrl: "https://acme.slack.com/archives/C0001/p1764000000000100",
               slackWritten: undefined,
             },
           ],
@@ -627,7 +627,7 @@ it.layer(getTestDB())("a Manager's chat followed live", (it) => {
                 slackMirrored: undefined,
                 slackWritten: undefined,
                 slackMessageUrl:
-                  "https://slack.com/archives/C0001/p1764000000000200?thread_ts=1764000000.000100&cid=C0001",
+                  "https://acme.slack.com/archives/C0001/p1764000000000200?thread_ts=1764000000.000100&cid=C0001",
               },
             ],
           ],

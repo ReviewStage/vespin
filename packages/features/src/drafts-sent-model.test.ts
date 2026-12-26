@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { AGENT_KIND } from "./agent-wire.js";
-import { COMPOSER_DRAFT_PLACE, type ComposerDraftRow } from "./composer-draft-wire.js";
+import { COMPOSER_DRAFT_PLACE } from "./composer-draft-wire.js";
 import {
   DRAFTS_SENT_WORDS,
   DRAFTS_TAB,
@@ -11,7 +11,6 @@ import {
   inboxOpening,
   initialDraftsTab,
   type ListedComposerDraft,
-  mergeWorkspaceDrafts,
   sentDestination,
   sentPlaceTitle,
   sentPreviewText,
@@ -21,6 +20,7 @@ import {
   unsentPlaceTitle,
   unsentPreviewText,
   unsentStatusLine,
+  workspaceDrafts,
   workspaceUnsentSends,
 } from "./drafts-sent-model.js";
 import { UNDELIVERED_FILES_LOST, UNDELIVERED_WORDS } from "./inbox-undelivered.js";
@@ -51,18 +51,14 @@ function sentRow(overrides: Partial<SentRow> = {}): SentRow {
   };
 }
 
-function cloudRow(overrides: Partial<ComposerDraftRow> = {}): ComposerDraftRow {
+function draftOf(overrides: Partial<ListedComposerDraft> = {}): ListedComposerDraft {
   return {
-    id: "draft-1",
-    workspaceId: WORKSPACE_1,
     placeKey: `agent:${AGENT_1}`,
     place: { kind: COMPOSER_DRAFT_PLACE.AGENT, taskId: null, agentId: AGENT_1 },
     text: "Unsent note",
-    choices: null,
-    values: null,
-    steps: null,
-    press: null,
-    revision: null,
+    attachmentCount: 0,
+    choices: [],
+    values: [],
     updatedAt: 1000,
     ...overrides,
   };
@@ -235,7 +231,7 @@ describe("sentPlaceTitle and sentPreviewText", () => {
   });
 });
 
-describe("draft helpers and mergeWorkspaceDrafts", () => {
+describe("draft helpers and workspaceDrafts", () => {
   it("formats pick summaries and titles", () => {
     expect(
       draftPickSummary({
@@ -266,65 +262,35 @@ describe("draft helpers and mergeWorkspaceDrafts", () => {
     ).toBe(DRAFTS_SENT_WORDS.THREAD);
   });
 
-  it("merges cloud and local drafts, filters by workspace/agent/inbox, honors clears, and sorts newest first", () => {
-    const local: readonly ListedComposerDraft[] = [
-      {
-        placeKey: `agent:${AGENT_1}`,
-        place: { kind: COMPOSER_DRAFT_PLACE.AGENT, taskId: null, agentId: AGENT_1 },
-        text: "Newer local text",
-        attachmentCount: 1,
-        choices: [],
-        values: [],
-        updatedAt: 3000,
-      },
-    ];
-
-    const cloud: readonly ComposerDraftRow[] = [
-      cloudRow({ text: "Stale cloud text", updatedAt: 1000 }),
-      cloudRow({
-        id: "draft-2",
-        placeKey: `inbox:item-1`,
-        place: {
-          kind: COMPOSER_DRAFT_PLACE.INBOX,
-          taskId: null,
-          agentId: AGENT_2,
-          itemId: "item-1",
-        },
-        text: "Inbox reply draft",
-        updatedAt: 2000,
-      }),
-      cloudRow({
-        id: "draft-cleared",
-        placeKey: `agent:${AGENT_2}:thread-1`,
-        place: {
-          kind: COMPOSER_DRAFT_PLACE.AGENT,
-          taskId: null,
-          agentId: AGENT_2,
-          thread: "thread-1",
-        },
-        text: "Deleted locally",
-        updatedAt: 1500,
-      }),
-      cloudRow({
-        id: "draft-other-ws",
-        workspaceId: "workspace-other",
-        placeKey: `agent:${AGENT_2}`,
-        place: { kind: COMPOSER_DRAFT_PLACE.AGENT, taskId: null, agentId: AGENT_2 },
-        text: "Other workspace",
-        updatedAt: 5000,
-      }),
-    ];
-
-    const merged = mergeWorkspaceDrafts({
-      workspaceId: WORKSPACE_1,
-      cloud,
-      local,
-      clearedLocal: new Map([[`agent:${AGENT_2}:thread-1`, 2500]]),
+  it("lists the drafts of the workspace's agents, newest first", () => {
+    const listed = workspaceDrafts({
+      drafts: [
+        draftOf({
+          placeKey: "inbox:item-1",
+          place: {
+            kind: COMPOSER_DRAFT_PLACE.INBOX,
+            taskId: null,
+            agentId: AGENT_2,
+            itemId: "item-1",
+          },
+          text: "Inbox reply draft",
+          updatedAt: 2000,
+        }),
+        draftOf({ text: "Agent note", attachmentCount: 1, updatedAt: 3000 }),
+        draftOf({
+          placeKey: "agent:agent-elsewhere",
+          place: { kind: COMPOSER_DRAFT_PLACE.AGENT, taskId: null, agentId: "agent-elsewhere" },
+          text: "Other workspace",
+          updatedAt: 5000,
+        }),
+      ],
       agentIds: new Set([AGENT_1, AGENT_2]),
+      inboxItemOf: () => undefined,
+      threadAskOf: () => undefined,
     });
 
-    expect(merged.map((d) => [d.placeKey, d.text, d.attachmentCount])).toEqual([
-      [`agent:${AGENT_1}`, "Newer local text", 1],
+    expect(listed.map((d) => [d.placeKey, d.text, d.attachmentCount])).toEqual([
+      [`agent:${AGENT_1}`, "Agent note", 1],
       ["inbox:item-1", "Inbox reply draft", 0],
     ]);
   });
@@ -358,8 +324,7 @@ describe("draft helpers and mergeWorkspaceDrafts", () => {
   });
 
   it("hides pick-only inbox drafts whose item moved past the draft revision or closed, while keeping worded drafts without their lapsed picks", () => {
-    const lapsedRevision = cloudRow({
-      id: "draft-lapsed-rev",
+    const lapsedRevision = draftOf({
       placeKey: "inbox:item-lapsed",
       place: {
         kind: COMPOSER_DRAFT_PLACE.INBOX,
@@ -373,8 +338,7 @@ describe("draft helpers and mergeWorkspaceDrafts", () => {
       updatedAt: 2000,
     });
 
-    const resolvedItem = cloudRow({
-      id: "draft-resolved",
+    const resolvedItem = draftOf({
       placeKey: "inbox:item-resolved",
       place: {
         kind: COMPOSER_DRAFT_PLACE.INBOX,
@@ -388,8 +352,7 @@ describe("draft helpers and mergeWorkspaceDrafts", () => {
       updatedAt: 2100,
     });
 
-    const activePick = cloudRow({
-      id: "draft-active",
+    const activePick = draftOf({
       placeKey: "inbox:item-open",
       place: {
         kind: COMPOSER_DRAFT_PLACE.INBOX,
@@ -403,8 +366,7 @@ describe("draft helpers and mergeWorkspaceDrafts", () => {
       updatedAt: 2200,
     });
 
-    const wordedWithLapsedPick = cloudRow({
-      id: "draft-worded",
+    const wordedWithLapsedPick = draftOf({
       placeKey: "inbox:item-worded",
       place: {
         kind: COMPOSER_DRAFT_PLACE.INBOX,
@@ -418,8 +380,7 @@ describe("draft helpers and mergeWorkspaceDrafts", () => {
       updatedAt: 2300,
     });
 
-    const revisionlessPickOnly = cloudRow({
-      id: "draft-legacy-pick",
+    const revisionlessPickOnly = draftOf({
       placeKey: "inbox:item-legacy-pick",
       place: {
         kind: COMPOSER_DRAFT_PLACE.INBOX,
@@ -429,12 +390,10 @@ describe("draft helpers and mergeWorkspaceDrafts", () => {
       },
       text: "",
       choices: ["Old iOS pick"],
-      revision: null,
       updatedAt: 2400,
     });
 
-    const revisionlessWorded = cloudRow({
-      id: "draft-legacy-worded",
+    const revisionlessWorded = draftOf({
       placeKey: "inbox:item-legacy-worded",
       place: {
         kind: COMPOSER_DRAFT_PLACE.INBOX,
@@ -444,7 +403,6 @@ describe("draft helpers and mergeWorkspaceDrafts", () => {
       },
       text: "Legacy note",
       choices: ["Old iOS pick"],
-      revision: null,
       updatedAt: 2500,
     });
 
@@ -457,9 +415,8 @@ describe("draft helpers and mergeWorkspaceDrafts", () => {
       ["item-legacy-worded", { revision: 2, status: INBOX_STATUS.OPEN }],
     ]);
 
-    const merged = mergeWorkspaceDrafts({
-      workspaceId: WORKSPACE_1,
-      cloud: [
+    const listed = workspaceDrafts({
+      drafts: [
         lapsedRevision,
         resolvedItem,
         activePick,
@@ -467,12 +424,12 @@ describe("draft helpers and mergeWorkspaceDrafts", () => {
         revisionlessPickOnly,
         revisionlessWorded,
       ],
-      local: [],
       agentIds: new Set([AGENT_1]),
       inboxItemOf: (place) => items.get(place.itemId),
+      threadAskOf: () => undefined,
     });
 
-    expect(merged.map((d) => [d.placeKey, d.text, d.choices])).toEqual([
+    expect(listed.map((d) => [d.placeKey, d.text, d.choices])).toEqual([
       ["inbox:item-legacy-worded", "Legacy note", []],
       ["inbox:item-worded", "Still typing a note", []],
       ["inbox:item-open", "", ["Continue"]],
@@ -483,8 +440,7 @@ describe("draft helpers and mergeWorkspaceDrafts", () => {
     const threadPlace = (thread: string) =>
       ({ kind: COMPOSER_DRAFT_PLACE.AGENT, taskId: null, agentId: AGENT_1, thread }) as const;
 
-    const missingAsk = cloudRow({
-      id: "draft-missing",
+    const missingAsk = draftOf({
       placeKey: "inbox:item-missing",
       place: {
         kind: COMPOSER_DRAFT_PLACE.INBOX,
@@ -498,8 +454,7 @@ describe("draft helpers and mergeWorkspaceDrafts", () => {
       updatedAt: 3000,
     });
 
-    const settledThread = cloudRow({
-      id: "draft-settled-thread",
+    const settledThread = draftOf({
       placeKey: `agent:${AGENT_1}:thread-settled`,
       place: threadPlace("thread-settled"),
       text: "",
@@ -508,8 +463,7 @@ describe("draft helpers and mergeWorkspaceDrafts", () => {
       updatedAt: 3100,
     });
 
-    const openThread = cloudRow({
-      id: "draft-open-thread",
+    const openThread = draftOf({
       placeKey: `agent:${AGENT_1}:thread-open`,
       place: threadPlace("thread-open"),
       text: "Plain text, please",
@@ -523,16 +477,14 @@ describe("draft helpers and mergeWorkspaceDrafts", () => {
       ["thread-open", { revision: 5, status: INBOX_STATUS.OPEN }],
     ]);
 
-    const merged = mergeWorkspaceDrafts({
-      workspaceId: WORKSPACE_1,
-      cloud: [missingAsk, settledThread, openThread],
-      local: [],
+    const listed = workspaceDrafts({
+      drafts: [missingAsk, settledThread, openThread],
       agentIds: new Set([AGENT_1]),
       inboxItemOf: () => undefined,
       threadAskOf: (place) => (place.thread === undefined ? undefined : asks.get(place.thread)),
     });
 
-    expect(merged.map((d) => [d.placeKey, d.text, d.choices])).toEqual([
+    expect(listed.map((d) => [d.placeKey, d.text, d.choices])).toEqual([
       [`agent:${AGENT_1}:thread-open`, "Plain text, please", ["Rendered markdown"]],
     ]);
   });

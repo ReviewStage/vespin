@@ -8,7 +8,11 @@ export * from "./host-sandboxes.js";
 
 export * from "./hosted-store-database.js";
 
+export * from "./manager-chat-pins.js";
+
 export * from "./migrations.js";
+
+export * from "./pending-approvals.js";
 
 export * from "./pull-requests.js";
 

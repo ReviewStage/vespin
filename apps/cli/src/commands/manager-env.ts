@@ -1,6 +1,7 @@
 import { HOSTED_DEADLINE } from "@repo/features/hosted-link";
 import { Effect } from "effect";
-import { Command, Flag } from "effect/cli";
+import { Command } from "effect/cli";
+import { yesFlag } from "../flags.js";
 import { confirmOrYes, readSecret } from "../output.js";
 import { askService, session } from "../session.js";
 import { NAME_ARGUMENT, namesAnswer, variableName } from "./env.js";
@@ -45,11 +46,7 @@ const deleteCommand = Command.make(
   {
     manager: managerArgument,
     name: NAME_ARGUMENT,
-    yes: Flag.Boolean("yes").pipe(
-      Flag.withAlias("y"),
-      Flag.withDefault(false),
-      Flag.withDescription("Delete without asking; required when stdin is not a terminal"),
-    ),
+    yes: yesFlag("Delete"),
   },
   ({ manager: id, name, yes }) =>
     Effect.gen(function* () {

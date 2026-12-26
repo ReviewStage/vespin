@@ -54,6 +54,7 @@ import { useDraftWriter } from "../composer-drafts.js";
 import type { MenuAction } from "../desktop/action-menu.js";
 import { managerThreadsQuery, useHeld } from "../live-reads.js";
 import { useTaskListCollections, useTaskListRow } from "../task-list-collections.js";
+import type { AgentUsageRead } from "./agent-context.js";
 import { ComposerFocusApart, ComposerFocusCarry } from "./composer-field.js";
 import { useDeckSent } from "./deck-sent.js";
 import { HeldReplies } from "./held-reply.js";
@@ -334,6 +335,7 @@ export function ItemReplyBox({
   keywords,
   replyScope,
   takesFocus,
+  read,
 }: {
   inbox: TaskInboxControl;
   agents: AgentsControl;
@@ -345,6 +347,7 @@ export function ItemReplyBox({
   keywords: readonly string[];
   replyScope: RefObject<HTMLElement | null>;
   takesFocus?: boolean | undefined;
+  read?: AgentUsageRead | undefined;
 }): React.JSX.Element {
   const pane = useRef<HTMLDivElement>(null);
   const wordsAlone = ask?.type === INBOX_ASK.ANSWER && ask.fields === undefined;
@@ -398,6 +401,7 @@ export function ItemReplyBox({
         keywords={keywords}
         replyScope={replyScope}
         takesFocus={takesFocus}
+        read={read}
         onUnarchiveAgent={() => agents.onArchive(item.agentId, false)}
       />
     </div>
@@ -505,6 +509,7 @@ function AskBox({
   replyScope,
   inThread,
   takesFocus,
+  read,
 }: {
   asks: ManagerAsks;
   item: InboxItem;
@@ -513,6 +518,7 @@ function AskBox({
   replyScope: RefObject<HTMLElement | null>;
   inThread: ThreadSender;
   takesFocus?: boolean | undefined;
+  read: AgentUsageRead;
 }): React.JSX.Element {
   const { inbox: asked, agents, readerId } = asks;
   const writer = useDraftWriter();
@@ -566,6 +572,7 @@ function AskBox({
         keywords={agents.keywords}
         replyScope={replyScope}
         takesFocus={takesFocus}
+        read={read}
       />
     </InboxPictures>
   );
@@ -594,6 +601,7 @@ export function ChatThreadBox({
   inThread,
   askAt,
   takesFocus,
+  read,
 }: {
   messages: readonly string[];
   shown: boolean;
@@ -603,6 +611,7 @@ export function ChatThreadBox({
   inThread: ThreadSender;
   askAt?: HTMLElement | null | undefined;
   takesFocus?: boolean | undefined;
+  read: AgentUsageRead;
 }): ReactNode {
   const asks = useContext(ManagerAsksContext);
   const asking = asks === undefined ? undefined : readerAskOf(asks, messages);
@@ -635,6 +644,7 @@ export function ChatThreadBox({
             replyScope={replyScope}
             inThread={inThread}
             takesFocus={takesFocus}
+            read={read}
           />
         </MovingBox>
       )}

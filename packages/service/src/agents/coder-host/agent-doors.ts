@@ -3,7 +3,6 @@ import type { DatabaseServices } from "@repo/database/core/query";
 import { memberDb } from "@repo/database/core/scoped-db";
 import {
   type Agent,
-  hasRepository,
   readAgentOfConversation,
   readVisibleAgent,
 } from "@repo/database/models/agent-store";
@@ -264,8 +263,6 @@ export function runAgentOpenPullRequest(
 
     if (Result.isFailure(found)) return pullRequestRejected(found.failure);
 
-    if (!hasRepository(found.success)) return pullRequestRejected(CODER_REFUSAL.NO_REPOSITORY);
-
     return yield* openPullRequest(admitted.target, found.success, input);
   }).pipe(
     Effect.tapError(logStoreFailure),
@@ -282,8 +279,6 @@ export function runAgentPostPullRequestEvidence(
     const found = yield* agentOfConversation(admitted);
 
     if (Result.isFailure(found)) return evidenceRejected(found.failure);
-
-    if (!hasRepository(found.success)) return evidenceRejected(CODER_REFUSAL.NO_REPOSITORY);
 
     return yield* postPullRequestEvidence(admitted.target, found.success, input, sandbox);
   }).pipe(

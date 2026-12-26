@@ -6,12 +6,6 @@ import { afterEach, expect, test } from "vitest";
 import { DisclosureFind } from "../disclosure/disclosure.js";
 import { GROUP_LOOK, GroupHeader } from "./group-header.js";
 
-declare global {
-  var IS_REACT_ACT_ENVIRONMENT: boolean | undefined;
-}
-
-globalThis.IS_REACT_ACT_ENVIRONMENT = true;
-
 const FOLDED_WORDS = "Ship the handled release notes";
 
 const roots: Root[] = [];

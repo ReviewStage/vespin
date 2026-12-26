@@ -1,7 +1,6 @@
 import type { ReactNode } from "react";
 import { drawsSomething } from "../../said.js";
 import { STATUS_TONE } from "../../status-tone.js";
-import { TIME_LOOK, Time } from "../time/time.js";
 
 export const MESSAGE_LINE_ALIGN = {
   START: "start",
@@ -35,7 +34,7 @@ function timeInset(named: boolean, align: MessageLineAlign, inset: MessageLineIn
 export function MessageLine({
   sender,
   status,
-  at,
+  time,
   actions,
   align = MESSAGE_LINE_ALIGN.END,
   inset = MESSAGE_LINE_INSET.BUBBLE,
@@ -43,7 +42,7 @@ export function MessageLine({
 }: {
   sender?: ReactNode;
   status?: ReactNode;
-  at?: number | undefined;
+  time?: ReactNode;
   actions?: ReactNode;
   align?: MessageLineAlign;
   inset?: MessageLineInset;
@@ -59,7 +58,7 @@ export function MessageLine({
 
   const named = drawsSomething(lead);
 
-  if (!named && at === undefined && !drawsSomething(actions)) return null;
+  if (!named && time === undefined && !drawsSomething(actions)) return null;
   const actionsFirst = align === MESSAGE_LINE_ALIGN.END;
 
   return (
@@ -76,12 +75,12 @@ export function MessageLine({
           {lead}
         </span>
       ) : null}
-      {at === undefined ? null : (
+      {time === undefined ? null : (
         <span
           className={`ui-message-line-time flex flex-none items-center gap-ui-6 whitespace-nowrap tabular-nums ${timeInset(named, align, inset)}`}
         >
           {named ? <span aria-hidden="true">·</span> : null}
-          <Time at={at} look={TIME_LOOK.DAY} />
+          {time}
         </span>
       )}
       {actionsFirst ? null : actions}

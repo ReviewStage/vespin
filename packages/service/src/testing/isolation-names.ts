@@ -1,6 +1,7 @@
-import { INBOX_APPROVAL_OPTION } from "@repo/features/inbox-wire";
 import { WORKSPACE_EXPERIMENT_LIST } from "@repo/settings";
 import type { WireValue } from "@repo/wire";
+import { mp4Bytes } from "@repo/wire/testing";
+import { Base64 } from "effect/encoding";
 
 type Source = readonly [table: string, column: string];
 
@@ -24,6 +25,7 @@ const SUBSCRIPTIONS: Source = ["account_provider_key", "id"];
 const RUN_ACTIONS: Source = ["workspace_repository_run_action", "id"];
 const MCP_SERVERS: Source = ["custom_mcp_server", "id"];
 const REPOSITORIES: Source = ["repository_pin", "repository"];
+const TOKEN_REPOSITORIES: Source = ["workspace_token_repository", "repository"];
 
 export const PATH_IDS = new Map<string, readonly Source[]>([
   ["tasks", [TASKS]],
@@ -73,6 +75,7 @@ export const INPUT_IDS = new Map<string, readonly Source[]>([
   ["media", [PICTURES]],
   ["page", [PAGES]],
   ["subscriptionId", [SUBSCRIPTIONS]],
+  ["sourceCredentialId", [SUBSCRIPTIONS]],
   ["subscriptionIds", [SUBSCRIPTIONS]],
   ["actionId", [RUN_ACTIONS]],
   ["memberTools.workspace", [["organization", "slug"]]],
@@ -98,6 +101,8 @@ export const INPUT_IDS = new Map<string, readonly Source[]>([
   ["installationId", [["integration_installation", "external_id"]]],
   ["repository", [REPOSITORIES]],
   ["repositories", [REPOSITORIES]],
+  ["github.repository", [REPOSITORIES, TOKEN_REPOSITORIES]],
+  ["github.repositories", [REPOSITORIES, TOKEN_REPOSITORIES]],
   ["replaces", [MEMORIES]],
   ["server", [["custom_mcp_server", "name"]]],
   [
@@ -122,7 +127,6 @@ export const INPUT_IDS = new Map<string, readonly Source[]>([
     ],
   ],
   ["replayRunId", [["automation_run", "id"]]],
-  ["fileId", [PICTURES]],
   ["beforeId", [TASKS]],
   ["before", [["automation_run", "id"]]],
   ["token", [["push_device", "token"]]],
@@ -133,12 +137,8 @@ export const INPUT_IDS = new Map<string, readonly Source[]>([
   ["customMcpServers.id", [MCP_SERVERS]],
   ["mediaComments.ids", [PICTURES]],
   ["pageComments.ids", [PAGES]],
-  ["pageComments.id", [PAGES]],
-  ["mediaComments.id", [PICTURES]],
-  ["composerDrafts.id", [["composer_draft", "id"]]],
   ["workspaceSandboxSetup.id", [RUN_ACTIONS]],
   ["taskSections.id", [SECTIONS]],
-  ["later.id", [["later_item", "id"]]],
   ["tasks.id", [TASKS]],
   ["agents.id", [AGENTS]],
   ["live.id", [TASKS, AGENTS, ITEMS, PICTURES, PAGES, ["automation", "id"]]],
@@ -213,11 +213,12 @@ export const INPUT_VALUES = new Map<string, readonly WireValue[]>([
   ["pushDevices.register.token", ["ab".repeat(32)]],
   ["account.writeViewChoice.id", [ID_OF_NOTHING]],
   ["button", [ID_OF_NOTHING]],
-  ["memberTools.answer_ask.choices", [INBOX_APPROVAL_OPTION.APPROVE]],
+  ["memberTools.answer_ask.choices", ["Approve"]],
   ["memberTools.agent_pull_request_action.threadId", ["PRRT_words"]],
   ["live.before", []],
   ["tasks.find.number", ["1"]],
   ["account.addSound.clip", ["data:audio/wav;base64,UklGRgQAAABXQVZF"]],
+  ["machineCommands.recording.mp4", [Base64.encode(mp4Bytes(4, 3))]],
   ["messages.chatReact.kind", ["+1"]],
   ["hosts.code", ["BCDF-GHJK"]],
   ["poll", []],

@@ -7,7 +7,7 @@ import { integrationInstallationSync, slackInstallationSync } from "@repo/databa
 import { TRIGGER_PROVIDER } from "@repo/features/trigger-catalog";
 import { WORKSPACE_INTEGRATIONS_READ } from "@repo/features/workspace-integrations-live";
 import { and, eq, sql } from "drizzle-orm";
-import { Effect, Result } from "effect";
+import { Effect } from "effect";
 import { slackBotConfigured } from "../../slack/slack-bot.js";
 import { LinearApp } from "../../triggers/linear/linear-app-config.js";
 import { SentryApp } from "../../triggers/sentry/sentry-app-config.js";
@@ -105,12 +105,8 @@ export const workspaceIntegrationsRead = bindLiveRead(WORKSPACE_INTEGRATIONS_REA
       const linear = yield* LinearApp;
 
       return {
-        linearConfigured: Result.isSuccess(
-          yield* Effect.result(linear.workspaceSettings(params.workspaceId)),
-        ),
-        sentryConfigured: Result.isSuccess(
-          yield* Effect.result(sentry.workspaceSettings(params.workspaceId)),
-        ),
+        linearConfigured: yield* linear.configured(params.workspaceId),
+        sentryConfigured: yield* sentry.configured(params.workspaceId),
         slackConfigured: yield* slackBotConfigured,
       };
     }),

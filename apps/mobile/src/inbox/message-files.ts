@@ -5,7 +5,12 @@ import {
   type InboxThreadMessage,
 } from "@repo/features/inbox-list-model";
 import type { InboxOptionPage } from "@repo/features/inbox-wire";
-import { LINK_DESTINATION, linkOf, linkWorkspaceStep } from "@repo/features/link-grammar";
+import {
+  inboxItemPlace,
+  LINK_DESTINATION,
+  linkOf,
+  linkWorkspaceStep,
+} from "@repo/features/link-grammar";
 import { selectWorkspaces } from "@repo/host/app-state-reads";
 import {
   type MarkdownWordPicture,
@@ -124,9 +129,7 @@ export function useOpenThreadOnWeb(
 
       openInSafari(
         linkOf(
-          taskId === undefined
-            ? { kind: LINK_DESTINATION.INBOX_ITEM, itemId }
-            : { kind: LINK_DESTINATION.INBOX_ITEM, taskId, itemId },
+          inboxItemPlace({ itemId, taskId }),
           linkWorkspaceStep(workspaceId, workspaces ?? []),
         ),
       );

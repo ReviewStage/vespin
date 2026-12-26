@@ -15,7 +15,6 @@ import {
   SESSION_CANCEL_OUTCOME,
   SESSION_RESET_OUTCOME,
   SESSION_SEND_OUTCOME,
-  type SessionTurn,
 } from "../agents/sessions/agent-sessions.js";
 
 export type ScriptedSessions = Omit<AgentSessions, "boot"> &
@@ -30,17 +29,13 @@ export const bootedAtOnce: AgentSessions["boot"] = () =>
     up: Effect.succeed(MACHINE_UP.READY),
   } as const);
 
-export function openedOnBoot<Turn extends SessionTurn>(
-  sessions: Omit<AgentSessions<Turn>, "boot">,
-): AgentSessions<Turn> {
-  const booted = BOOTED;
-
+export function openedOnBoot(sessions: Omit<AgentSessions, "boot">): AgentSessions {
   return {
     ...sessions,
     boot: () =>
       Effect.sync(() => {
         const sessionId = `${NATIVE_SESSION_PREFIX.claude_code}${randomUUID()}`;
-        booted.add(sessionId);
+        BOOTED.add(sessionId);
 
         return {
           outcome: SESSION_SEND_OUTCOME.ACCEPTED,
@@ -49,7 +44,7 @@ export function openedOnBoot<Turn extends SessionTurn>(
         } as const;
       }),
     send: (sessionId, message) =>
-      booted.delete(sessionId)
+      BOOTED.delete(sessionId)
         ? Effect.map(sessions.open(message), (opened) =>
             opened.outcome === SESSION_SEND_OUTCOME.ACCEPTED
               ? { outcome: opened.outcome, sessionId, deliveryId: randomUUID() }
@@ -66,40 +61,12 @@ export function harnessFor(account: string): string {
 export function scriptedHarness(
   script: (account: string) => ScriptedSessions,
 ): NativeAgentSessionsService {
-  const booted = BOOTED;
-
-  const bootedScript = (account: string): ScriptedSessions => {
-    const scripted = script(account);
-
-    if (scripted.boot !== undefined) return scripted;
-
-    return {
-      ...scripted,
-      boot: () =>
-        Effect.sync(() => {
-          const sessionId = `${NATIVE_SESSION_PREFIX.claude_code}${randomUUID()}`;
-          booted.add(sessionId);
-
-          return {
-            outcome: SESSION_SEND_OUTCOME.ACCEPTED,
-            sessionId,
-            up: Effect.succeed(MACHINE_UP.READY),
-          } as const;
-        }),
-      send: (sessionId, message) =>
-        booted.delete(sessionId)
-          ? Effect.map(scripted.open(message), (opened) =>
-              opened.outcome === SESSION_SEND_OUTCOME.ACCEPTED
-                ? { outcome: opened.outcome, sessionId, deliveryId: randomUUID() }
-                : opened,
-            )
-          : scripted.send(sessionId, message),
-    };
-  };
-
   return {
     sessions: (_runtime, account) => {
-      const scripted = bootedScript(account);
+      const written = script(account);
+
+      const scripted =
+        written.boot === undefined ? { ...written, ...openedOnBoot(written) } : written;
 
       return Option.some(
         Effect.succeed({

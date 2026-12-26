@@ -14,6 +14,7 @@ import {
 import { alias } from "drizzle-orm/pg-core";
 import { attachmentReadableBy } from "../models/attachment-reach.js";
 import { automationReachedBy } from "../models/automation-store.js";
+import { PRIMARY_REPOSITORY } from "../models/primary-repository.js";
 import {
   AGENT_IS_PRIVATE,
   AGENT_PRIVATE_MANAGER_ID,
@@ -27,11 +28,21 @@ import {
   workspaceReachableBy,
 } from "../models/workspace-store.js";
 import { agentTable } from "../schemas/agent.js";
+import { member } from "../schemas/auth.js";
 import { automation } from "../schemas/automation.js";
-import { deviceAgentRequest } from "../schemas/device-agent.js";
+import { device } from "../schemas/device.js";
+import type {
+  deviceAgentLine,
+  deviceAgentRequest,
+  sandboxRequest,
+} from "../schemas/device-agent.js";
+import type { hostSandboxTable } from "../schemas/host-sandbox.js";
 import { inboxItem } from "../schemas/inbox.js";
+import type { pullRequestChapters } from "../schemas/pull-request-chapters.js";
 import { task } from "../schemas/task.js";
 import { taskPageVersion } from "../schemas/task-page.js";
+import type { workspaceRepository } from "../schemas/workspace-repository.js";
+import type { workspaceTokenRepository } from "../schemas/workspace-token-repository.js";
 import { queryBuilder } from "./query.js";
 
 type AgentViewer = Extract<Viewer, { readonly _tag: "Agent" }>;
@@ -88,20 +99,19 @@ function onSide(
 function throughToken(
   { scope: { repository }, side: { soleReader } }: AgentViewer,
   row: typeof task | typeof agentTable,
+  named: SQLWrapper,
 ): SQL | undefined {
   const byToken = eq(row.githubAccess, GITHUB_ACCESS.TOKEN);
 
   return or(
     eq(row.githubAccess, GITHUB_ACCESS.APP),
-    soleReader === null
-      ? undefined
-      : and(byToken, eq(row.userId, soleReader), isNotNull(row.repository)),
+    soleReader === null ? undefined : and(byToken, eq(row.userId, soleReader), isNotNull(named)),
     repository === null
       ? undefined
       : and(
           byToken,
           eq(row.userId, repository.ownerId),
-          eq(sql`lower(${row.repository})`, repository.repository),
+          eq(sql`lower(${named})`, repository.repository),
         ),
   );
 }
@@ -113,7 +123,10 @@ function ownTask({ scope: { taskId } }: AgentViewer, column: SQLWrapper): SQL | 
 function taskAnswered(agent: AgentViewer): SQL | undefined {
   return or(
     ownTask(agent, task.id),
-    and(onSide(agent, TASK_IS_PRIVATE, TASK_PRIVATE_MANAGER_ID), throughToken(agent, task)),
+    and(
+      onSide(agent, TASK_IS_PRIVATE, TASK_PRIVATE_MANAGER_ID),
+      throughToken(agent, task, task.repository),
+    ),
   );
 }
 
@@ -137,7 +150,7 @@ function agentAnswered(agent: AgentViewer): SQL | undefined {
         ownTask(agent, agentTable.taskId),
         onSide(agent, AGENT_IS_PRIVATE, AGENT_PRIVATE_MANAGER_ID),
       ),
-      throughToken(agent, agentTable),
+      throughToken(agent, agentTable, PRIMARY_REPOSITORY),
       onAnsweredTask(agent, agentTable.taskId),
     ),
   );
@@ -175,6 +188,19 @@ export function workspaceScope(viewer: Viewer, organizationId: string | SQLWrapp
   );
 }
 
+type RepositoryRow =
+  | typeof pullRequestChapters
+  | typeof workspaceRepository
+  | typeof workspaceTokenRepository;
+
+export function repositoryScope(viewer: Viewer, row: RepositoryRow): SQL {
+  return scopeOf(
+    viewer,
+    (userId) => workspaceReachableBy(userId, row.organizationId),
+    () => REACHES_NOTHING,
+  );
+}
+
 export function automationScope(viewer: Viewer): SQL {
   return scopeOf(
     viewer,
@@ -203,13 +229,63 @@ export function joinedAgentScope(viewer: Viewer, agent: AgentReachColumns): SQL 
   );
 }
 
-export function deviceRequestScope(viewer: Viewer): SQL {
+const lender = alias(member, "lender");
+
+const borrower = alias(member, "borrower");
+
+function lentTo(userId: string, within?: SQL): SQL | undefined {
+  return and(
+    isNull(device.agentsPausedAt),
+    exists(
+      queryBuilder
+        .select({ one: lender.id })
+        .from(lender)
+        .innerJoin(borrower, eq(borrower.organizationId, lender.organizationId))
+        .where(and(eq(lender.userId, device.userId), eq(borrower.userId, userId), within)),
+    ),
+  );
+}
+
+const ownDeviceRow: MachineReach = {
+  runner: () => REACHES_NOTHING,
+  device: ({ deviceId, userId }) => and(eq(device.userId, userId), eq(device.id, deviceId)),
+};
+
+export function deviceScope(viewer: Viewer): SQL {
+  return scopeOf(
+    viewer,
+    (userId) => or(eq(device.userId, userId), lentTo(userId)) ?? REACHES_NOTHING,
+    ({ userId, scope }) =>
+      or(
+        eq(device.userId, userId),
+        lentTo(userId, withinTaskWorkspace(scope, lender.organizationId)),
+      ),
+    ownDeviceRow,
+  );
+}
+
+export function ownDeviceScope(viewer: Viewer): SQL {
+  return scopeOf(
+    viewer,
+    (userId) => eq(device.userId, userId),
+    () => REACHES_NOTHING,
+    ownDeviceRow,
+  );
+}
+
+export function deviceWorkScope(
+  viewer: Viewer,
+  row:
+    | typeof deviceAgentLine
+    | typeof deviceAgentRequest
+    | typeof sandboxRequest
+    | typeof hostSandboxTable,
+): SQL {
   const nothing = () => REACHES_NOTHING;
 
   return scopeOf(viewer, nothing, nothing, {
     runner: nothing,
-    device: ({ deviceId, userId }) =>
-      and(eq(deviceAgentRequest.userId, userId), eq(deviceAgentRequest.deviceId, deviceId)),
+    device: ({ deviceId, userId }) => and(eq(row.userId, userId), eq(row.deviceId, deviceId)),
   });
 }
 

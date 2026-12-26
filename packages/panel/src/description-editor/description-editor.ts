@@ -1,4 +1,5 @@
 import { WRITING_ACTIONS, WRITING_BLOCK, WRITING_SHORTCUTS } from "@repo/settings/shortcuts";
+import { isComposingKey } from "@repo/ui/composing-key";
 import { linkMarkAttributes } from "@repo/ui/link-face";
 import { MARKDOWN_CLASS } from "@repo/ui/markdown-class";
 import {
@@ -81,8 +82,6 @@ import { lineAboveQuote, quoteNode } from "./quote-node.js";
 import { SoftBreak } from "./soft-break.js";
 import { editorFormatting, formatReports } from "./writing-format.js";
 import { blockRulesOutOfCells, withoutTipTapChords, writingKeys } from "./writing-keys.js";
-
-const COMPOSING_KEY_CODE = 229;
 
 const EDITOR_CLASS = "description-document-text";
 
@@ -672,12 +671,7 @@ export function mountDescriptionEditor(
       transformPasted: (slice) =>
         pictures === undefined ? slice : copiedPictures(slice, pictures),
       handleKeyDown: (view, event) => {
-        if (
-          breaking ||
-          event.isComposing ||
-          view.composing ||
-          event.keyCode === COMPOSING_KEY_CODE
-        ) {
+        if (breaking || view.composing || isComposingKey(event)) {
           return false;
         }
 

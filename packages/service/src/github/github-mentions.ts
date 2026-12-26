@@ -365,7 +365,6 @@ const mentionTaskOf = Effect.fnUntraced(function* (
   const made = yield* createTaskOnce(yield* memberDb(userId), {
     id,
     organizationId,
-    repository: mention.repository,
     status: TASK_STATUS.IN_PROGRESS,
     assigneeId: userId,
     text: "",

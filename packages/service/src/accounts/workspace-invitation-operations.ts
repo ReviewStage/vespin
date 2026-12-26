@@ -1,3 +1,4 @@
+import type { ManagedWorkspaceDatabase, MemberDatabase } from "@repo/database/core/scoped-db";
 import {
   cancelWorkspaceInvitation,
   createWorkspaceInvitation,
@@ -31,7 +32,7 @@ import { logStoreFailure } from "../http/store-failure.js";
 import { workspaceInvitationsServed } from "../live/reads/workspace-invitations.js";
 import { readAccountPerson, readAccountPicture } from "./account-person.js";
 import { InvitationMail } from "./invitation-mail.js";
-import { managedWorkspace } from "./workspace-access.js";
+import { workspaceAs } from "./workspace-access.js";
 import { workspaceMarkUrl } from "./workspace-logo.js";
 
 const PENDING_INVITATION_LIMIT = 100;
@@ -56,12 +57,14 @@ function pendingInvitations(
 }
 
 const pendingOf = Effect.fn("web/workspacePendingInvitations")(function* (
-  userId: string,
-  workspaceId: string,
+  db: ManagedWorkspaceDatabase,
   origin: string,
 ) {
   return yield* hostedStoreOrUnavailable(
-    workspaceInvitationsServed.read({ userId, input: { workspaceId } }, { origin }),
+    workspaceInvitationsServed.read(
+      { userId: db.userId, input: { workspaceId: db.workspace.id } },
+      { origin },
+    ),
   );
 });
 
@@ -109,17 +112,17 @@ const emailInvitations = Effect.fn("web/emailWorkspaceInvitations")(function* (
 });
 
 export const workspaceInvitationsRead = Effect.fn("web/workspaceInvitationsRead")(function* (
-  userId: string,
+  db: MemberDatabase,
   workspaceId: string,
   origin: string,
 ) {
-  const workspace = yield* managedWorkspace(userId, workspaceId);
+  const scoped = yield* workspaceAs(db, workspaceId, WORKSPACE_ROLE.ADMIN);
 
-  return { invitations: yield* pendingOf(userId, workspace.id, origin) };
+  return { invitations: yield* pendingOf(scoped, origin) };
 });
 
 export const workspaceInvite = Effect.fn("web/workspaceInvite")(function* (
-  userId: string,
+  db: MemberDatabase,
   input: {
     readonly workspaceId: string;
     readonly email: string;
@@ -127,7 +130,8 @@ export const workspaceInvite = Effect.fn("web/workspaceInvite")(function* (
   },
   origin: string,
 ) {
-  const workspace = yield* managedWorkspace(userId, input.workspaceId);
+  const scoped = yield* workspaceAs(db, input.workspaceId, WORKSPACE_ROLE.ADMIN);
+  const { workspace } = scoped;
 
   if (input.role === INVITATION_ROLE.ADMIN && workspace.role !== WORKSPACE_ROLE.OWNER) {
     return yield* Effect.fail(HOSTED_REFUSAL.NOT_PERMITTED);
@@ -138,12 +142,12 @@ export const workspaceInvite = Effect.fn("web/workspaceInvite")(function* (
   if (!isInvitableEmail(email)) return yield* Effect.fail(HOSTED_REFUSAL.NOT_PERMITTED);
   const now = yield* Clock.currentTimeMillis;
 
-  if (yield* hostedStoreOrUnavailable(isWorkspaceMemberAddress(workspace.id, email))) {
+  if (yield* hostedStoreOrUnavailable(isWorkspaceMemberAddress(scoped, email))) {
     return yield* Effect.fail(HOSTED_REFUSAL.ALREADY_INVITED);
   }
 
   const pending = yield* hostedStoreOrUnavailable(
-    pendingWorkspaceInvitations(workspace.id, new Date(now)),
+    pendingWorkspaceInvitations(scoped, new Date(now)),
   );
 
   if (pending.some((one) => one.email === email)) {
@@ -155,11 +159,9 @@ export const workspaceInvite = Effect.fn("web/workspaceInvite")(function* (
   }
 
   const made = yield* hostedStoreOrUnavailable(
-    createWorkspaceInvitation({
-      organizationId: workspace.id,
+    createWorkspaceInvitation(scoped, {
       email,
       role: input.role,
-      inviterId: userId,
       createdAt: new Date(now),
       expiresAt: new Date(now + INVITATION_EXPIRES_IN_MS),
     }),
@@ -167,19 +169,19 @@ export const workspaceInvite = Effect.fn("web/workspaceInvite")(function* (
 
   yield* recordServerEvent(
     SERVER_EVENT.WORKSPACE_INVITE_SEND,
-    { userId, workspaceId: workspace.id },
+    { userId: db.userId, workspaceId: workspace.id },
     { role: input.role },
   );
   const [invitation] = pendingInvitations([made], origin, now);
 
   if (invitation === undefined) return yield* Effect.fail(HOSTED_REFUSAL.UNAVAILABLE);
-  yield* emailInvitations([invitation], workspace, userId, new URL(invitation.acceptUrl).origin);
+  yield* emailInvitations([invitation], workspace, db.userId, new URL(invitation.acceptUrl).origin);
 
   return { invitation };
 });
 
 export const workspaceInviteBatch = Effect.fn("web/workspaceInviteBatch")(function* (
-  userId: string,
+  db: MemberDatabase,
   input: {
     readonly workspaceId: string;
     readonly emails: readonly string[];
@@ -187,7 +189,8 @@ export const workspaceInviteBatch = Effect.fn("web/workspaceInviteBatch")(functi
   },
   origin: string,
 ) {
-  const workspace = yield* managedWorkspace(userId, input.workspaceId);
+  const scoped = yield* workspaceAs(db, input.workspaceId, WORKSPACE_ROLE.ADMIN);
+  const { workspace } = scoped;
 
   if (input.role === INVITATION_ROLE.ADMIN && workspace.role !== WORKSPACE_ROLE.OWNER) {
     return yield* Effect.fail(HOSTED_REFUSAL.NOT_PERMITTED);
@@ -196,7 +199,7 @@ export const workspaceInviteBatch = Effect.fn("web/workspaceInviteBatch")(functi
   const now = yield* Clock.currentTimeMillis;
 
   const pending = yield* hostedStoreOrUnavailable(
-    pendingWorkspaceInvitations(workspace.id, new Date(now)),
+    pendingWorkspaceInvitations(scoped, new Date(now)),
   );
 
   const pendingEmails = new Set(pending.map((one) => one.email.toLowerCase()));
@@ -208,7 +211,7 @@ export const workspaceInviteBatch = Effect.fn("web/workspaceInviteBatch")(functi
   ];
 
   const memberEmails = new Set(
-    yield* hostedStoreOrUnavailable(workspaceMemberAddresses(workspace.id, candidates)),
+    yield* hostedStoreOrUnavailable(workspaceMemberAddresses(scoped, candidates)),
   );
 
   let pendingCount = pending.length;
@@ -238,16 +241,14 @@ export const workspaceInviteBatch = Effect.fn("web/workspaceInviteBatch")(functi
     pendingEmails.add(email);
     pendingCount += 1;
     toCreate.push({
-      organizationId: workspace.id,
       email,
       role: input.role,
-      inviterId: userId,
       createdAt,
       expiresAt,
     });
   }
 
-  const createdRows = yield* hostedStoreOrUnavailable(createWorkspaceInvitations(toCreate));
+  const createdRows = yield* hostedStoreOrUnavailable(createWorkspaceInvitations(scoped, toCreate));
   const invitations = pendingInvitations(createdRows, origin, now);
 
   if (invitations.length !== createdRows.length) {
@@ -257,35 +258,36 @@ export const workspaceInviteBatch = Effect.fn("web/workspaceInviteBatch")(functi
   for (const invitation of invitations) {
     yield* recordServerEvent(
       SERVER_EVENT.WORKSPACE_INVITE_SEND,
-      { userId, workspaceId: workspace.id },
+      { userId: db.userId, workspaceId: workspace.id },
       { role: invitation.role },
     );
   }
 
-  yield* emailInvitations(invitations, workspace, userId, origin);
+  yield* emailInvitations(invitations, workspace, db.userId, origin);
 
   return { invitations, refused };
 });
 
 export const workspaceInvitationCancel = Effect.fn("web/workspaceInvitationCancel")(function* (
-  userId: string,
+  db: MemberDatabase,
   workspaceId: string,
   invitationId: string,
   origin: string,
 ) {
-  const workspace = yield* managedWorkspace(userId, workspaceId);
-  const pending = yield* pendingOf(userId, workspace.id, origin);
+  const scoped = yield* workspaceAs(db, workspaceId, WORKSPACE_ROLE.ADMIN);
+  const { workspace } = scoped;
+  const pending = yield* pendingOf(scoped, origin);
 
   if (!pending.some((one) => one.id === invitationId)) {
     return yield* Effect.fail(HOSTED_REFUSAL.NOT_FOUND);
   }
 
-  yield* hostedStoreOrUnavailable(cancelWorkspaceInvitation(workspace.id, invitationId));
+  yield* hostedStoreOrUnavailable(cancelWorkspaceInvitation(scoped, invitationId));
   yield* recordServerEvent(
     SERVER_EVENT.WORKSPACE_MEMBER_CHANGE,
-    { userId, workspaceId: workspace.id },
+    { userId: db.userId, workspaceId: workspace.id },
     { action: SERVER_WORKSPACE_MEMBER_ACTION.INVITE_CANCEL },
   );
 
-  return { invitations: yield* pendingOf(userId, workspace.id, origin) };
+  return { invitations: yield* pendingOf(scoped, origin) };
 });

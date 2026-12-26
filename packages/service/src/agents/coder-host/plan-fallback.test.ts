@@ -3,6 +3,7 @@ import { randomUUID } from "node:crypto";
 import { it } from "@effect/vitest";
 import { GEMINI_EVENT, RUNNER_END, RUNNER_ENV, RUNNER_EVENT } from "@repo/agent-runner/protocol";
 import { Database } from "@repo/database/core/query";
+import { memberDb } from "@repo/database/core/scoped-db";
 import {
   type Agent,
   createAgent,
@@ -11,10 +12,13 @@ import {
 } from "@repo/database/models/agent-store";
 import { deviceAgentLinesWaiting } from "@repo/database/models/device-agent-store";
 import { beatDevice, registerDevice } from "@repo/database/models/device-store";
-import { sealProviderKey } from "@repo/database/models/provider-key-seal";
+import { sealProviderKey, sealWorkspaceProviderKey } from "@repo/database/models/provider-key-seal";
 import {
   listProviderKeyRows,
   saveProviderKey,
+  saveWorkspaceProviderKey,
+  setPlanOfferedModels,
+  setPlanStatus,
   setPlanUsage,
   setSubscriptionStopAt,
 } from "@repo/database/models/provider-key-store";
@@ -22,9 +26,23 @@ import { accountProviderKey } from "@repo/database/schemas/account-provider-key"
 import { user } from "@repo/database/schemas/auth";
 import { turns } from "@repo/database/schemas/storage";
 import { CONVERSATION_RUNTIME } from "@repo/database/storage-vocabulary";
-import { DEVICE_LAYOUT, getTestDB, openWorkspace, startTask } from "@repo/database/testing";
+import {
+  DEVICE_LAYOUT,
+  deviceDb,
+  getTestDB,
+  openAccount,
+  openWorkspace,
+  startTask,
+  WORKSPACE_ROLE,
+  workspaceDb,
+} from "@repo/database/testing";
 import { HOSTED_API_ERROR } from "@repo/features";
-import { AGENT_MACHINE, AGENT_PAYER, type AgentPayer } from "@repo/features/agent-wire";
+import {
+  AGENT_FAILURE,
+  AGENT_MACHINE,
+  AGENT_PAYER,
+  type AgentPayer,
+} from "@repo/features/agent-wire";
 import {
   DEVICE_AGENT_LINE_KIND,
   DEVICE_CAPABILITY,
@@ -39,7 +57,7 @@ import {
 import { memorySandbox } from "@repo/sandbox/testing";
 import { TURN_STATUS, type WireRecord, type WireValue } from "@repo/wire";
 import { HTTP_STATUS, jsonResponse, noNetwork, recordingHttpClient } from "@repo/wire/testing";
-import { and, eq, ne } from "drizzle-orm";
+import { and, eq, ne, type SQL } from "drizzle-orm";
 import {
   Clock,
   DateTime,
@@ -58,11 +76,18 @@ import { expect } from "vitest";
 import { sealCodexDeviceCredentials } from "../../accounts/chatgpt-credentials.js";
 import { spentResetCredit } from "../../accounts/chatgpt-reset-credits.js";
 import { sealGeminiPlan } from "../../accounts/gemini-plan-credential.js";
-import { agentApiKeyOf, KEY_REACH } from "../../accounts/own-api-key.js";
+import {
+  API_KEY_LOOKUP,
+  type ApiKeyLookup,
+  agentApiKeyOf,
+  KEY_REACH,
+} from "../../accounts/own-api-key.js";
 import { USER_ROLE } from "../../admin/admin-access.js";
 import { TURN_FAILURE } from "../../core.js";
 import { dueCheckListener } from "../../due-checks/due-checks.js";
 import { HostedEnvironment } from "../../environment.js";
+import { keptAfterResponse } from "../../http/after-response.js";
+import { credentialMissing, HOSTED_REFUSAL, planLimitReached } from "../../http/http-effect.js";
 import { fixtureAgentImage } from "../../testing/agent-image-fake.js";
 import { NO_GITHUB } from "../../testing/github-app-fake.js";
 import {
@@ -88,6 +113,7 @@ import { claimedDeviceAgentLine } from "../device-agent.js";
 import { agentMachinesLayer } from "../machine/agent-machines.js";
 import { KEY_REFUSAL, PLAN_REFUSAL, SESSION_SEND_OUTCOME } from "../sessions/agent-sessions.js";
 import { AgentImage } from "./agent-image.js";
+import { MESSAGE_AGENT_REFUSAL, messageRefusalWords } from "./agent-message.js";
 import {
   AgentCredentialMissing,
   agentRuntimeChoice,
@@ -97,12 +123,13 @@ import {
   subscriptionStanding,
   unconnectedProviders,
 } from "./agent-runtime-choice.js";
-import { claudeCodeSessions } from "./claude-code-sessions.js";
-import { codexSessions } from "./codex-sessions.js";
-import { geminiSessions } from "./gemini-sessions.js";
-import type { RunnerSessionsOptions } from "./runner-sessions.js";
+import { claudeCodeAdapter } from "./claude-code-sessions.js";
+import { codexAdapter } from "./codex-sessions.js";
+import { geminiAdapter } from "./gemini-sessions.js";
+import { type RunnerSessionsOptions, runnerSessions } from "./runner-sessions.js";
 import { failedCallRefusal, NativeAgentSessions } from "./runtime-sessions.js";
 import { agentFailureOf } from "./status.js";
+import { WAITED_TURN_DUE_CHECK } from "./waited-turn-due-check.js";
 
 const SUITE = Layer.merge(getTestDB(), memorySandbox().layer);
 
@@ -363,7 +390,7 @@ type Harness = keyof typeof HARNESS;
 const macLaunch = (userId: string, deviceId: string, lineId: string) =>
   Effect.gen(function* () {
     const claimed = Option.getOrThrow(
-      yield* claimedDeviceAgentLine(userId, deviceId, lineId).pipe(
+      yield* claimedDeviceAgentLine(yield* deviceDb(userId, deviceId), lineId).pipe(
         Effect.provide(Layer.succeed(HostedEnvironment, RIG_ENVIRONMENT)),
       ),
     );
@@ -478,10 +505,10 @@ const accountWith = (harness: Harness, onMac: boolean, fallback: Fallback) =>
 
     const built =
       harness === CONVERSATION_RUNTIME.CODEX
-        ? codexSessions(options)
+        ? runnerSessions(codexAdapter(options), options)
         : harness === CONVERSATION_RUNTIME.GEMINI
-          ? geminiSessions(options)
-          : claudeCodeSessions(options);
+          ? runnerSessions(geminiAdapter(options), options)
+          : runnerSessions(claudeCodeAdapter(options), options);
 
     const environment = Layer.succeed(HostedEnvironment, RIG_ENVIRONMENT);
 
@@ -507,7 +534,7 @@ const accountWith = (harness: Harness, onMac: boolean, fallback: Fallback) =>
 
     const launches = onMac
       ? Effect.gen(function* () {
-          const waiting = yield* deviceAgentLinesWaiting(userId, deviceId);
+          const waiting = yield* deviceAgentLinesWaiting(yield* deviceDb(userId, deviceId));
           const after: string[][] = claimed.map(() => []);
 
           for (const line of waiting) {
@@ -538,7 +565,7 @@ const accountWith = (harness: Harness, onMac: boolean, fallback: Fallback) =>
             : Effect.succeed(read);
         });
 
-    const beat = onMac ? Effect.asVoid(beatDevice(userId, deviceId)) : Effect.void;
+    const beat = onMac ? Effect.asVoid(beatDevice(yield* deviceDb(userId, deviceId))) : Effect.void;
 
     return { userId, workspaceId, agent, api, sessions, sequence, launches, beat };
   });
@@ -683,6 +710,72 @@ it.layer(SUITE)("a turn its plan's limit cuts short", (it) => {
   );
 
   it.effect(
+    "waits on a plan's reset beside a refused API key, and goes on with the key once a later turn finished on it",
+    () =>
+      Effect.gen(function* () {
+        const spec = HARNESS[CONVERSATION_RUNTIME.CLAUDE_CODE];
+
+        const launchesAfterLimit = (finishedSince: boolean) =>
+          Effect.gen(function* () {
+            const run = yield* accountWith(
+              CONVERSATION_RUNTIME.CLAUDE_CODE,
+              false,
+              FALLBACK.API_KEY,
+            );
+
+            const [key] = yield* listProviderKeyRows(
+              run.userId,
+              run.workspaceId,
+              PROVIDER_KEY_KIND.API_KEY,
+            );
+
+            assert.ok(key !== undefined);
+
+            const keyFound = (
+              status: typeof PROVIDER_KEY_STATUS.INVALID | typeof PROVIDER_KEY_STATUS.VERIFIED,
+            ) =>
+              Effect.gen(function* () {
+                yield* TestClock.adjust(Duration.minutes(1));
+                const now = yield* DateTime.nowAsDate;
+
+                yield* setPlanStatus({
+                  userId: run.userId,
+                  provider: spec.keyProvider,
+                  kind: PROVIDER_KEY_KIND.API_KEY,
+                  status,
+                  limitResetsAt: undefined,
+                  savedBy: now,
+                  now,
+                  subscriptionId: key.id,
+                });
+              });
+
+            yield* keyFound(PROVIDER_KEY_STATUS.INVALID);
+
+            if (finishedSince) yield* keyFound(PROVIDER_KEY_STATUS.VERIFIED);
+
+            const post = yield* eventsRoute(reaching(run.userId, run.sessions));
+            const sent = yield* writtenLine(run.agent, "Fix the invitations.");
+            const opened = yield* run.sessions.open(sent);
+            assert.ok(opened.outcome === SESSION_SEND_OUTCOME.ACCEPTED);
+            yield* run.sessions.deliverTurn(opened.sessionId, run.agent.conversationId);
+            const [first] = yield* run.launches;
+            assert.ok(first !== undefined);
+            const resetsAt = (yield* Clock.currentTimeMillis) + Duration.toMillis(LIMIT_FOR);
+            const limited = numbered(first.firstSequence, spec.limited(sent.lineId, resetsAt));
+            run.sequence.next = first.firstSequence + limited.length;
+            assert.equal(yield* post(first, limited), 200);
+            const routing = Option.getOrThrow(yield* readAgentRouting(run.userId, run.agent.id));
+
+            return [(yield* run.launches).length, routing.payer];
+          });
+
+        assert.deepEqual(yield* launchesAfterLimit(false), [1, spec.planPayer]);
+        assert.deepEqual(yield* launchesAfterLimit(true), [2, AGENT_PAYER.API_KEY]);
+      }),
+  );
+
+  it.effect(
     "a Google AI plan's limit Google named no reset for is passed over for 10 minutes, as a key's is",
     () =>
       Effect.gen(function* () {
@@ -723,6 +816,95 @@ it.layer(SUITE)("a turn its plan's limit cuts short", (it) => {
           [onKey.payer, onPlan.payer],
           [AGENT_PAYER.API_KEY, AGENT_PAYER.GEMINI_SUBSCRIPTION],
         );
+      }),
+  );
+
+  it.effect(
+    "a model a Google AI plan doesn't offer is paid by the next key, and one it offers by the plan",
+    () =>
+      Effect.gen(function* () {
+        const run = yield* accountWith(CONVERSATION_RUNTIME.GEMINI, false, FALLBACK.API_KEY);
+        const { userId, workspaceId } = run;
+
+        const [plan] = yield* listProviderKeyRows(
+          userId,
+          workspaceId,
+          PROVIDER_KEY_KIND.GEMINI_PLAN,
+        );
+
+        assert.ok(plan !== undefined);
+
+        const payerOf = (model: string) =>
+          nextTurnPayerOf(
+            userId,
+            workspaceId,
+            MODEL_PROVIDER.GOOGLE,
+            KEY_REACH.CLOUD,
+            API_KEY_LOOKUP.ACCOUNT_THEN_WORKSPACE,
+            model,
+          ).pipe(
+            Effect.provideService(HostedEnvironment, RIG_ENVIRONMENT),
+            Effect.provide(recordingHttpClient(() => jsonResponse({})).layer),
+            Effect.map((turn) => turn.payer),
+          );
+
+        const unread = yield* payerOf("google/gemini-4-neon");
+        yield* setPlanOfferedModels({
+          userId,
+          provider: PROVIDER_KEY_PROVIDER.GOOGLE,
+          kind: PROVIDER_KEY_KIND.GEMINI_PLAN,
+          models: ["gemini-helium", "gemini-4-hydrogen"],
+          savedBy: plan.createdAt,
+          subscriptionId: plan.id,
+        });
+
+        assert.deepEqual(
+          [
+            unread,
+            yield* payerOf("google/gemini-4-neon"),
+            yield* payerOf("google/gemini-4-hydrogen"),
+          ],
+          [AGENT_PAYER.GEMINI_SUBSCRIPTION, AGENT_PAYER.API_KEY, AGENT_PAYER.GEMINI_SUBSCRIPTION],
+        );
+      }),
+  );
+
+  it.effect(
+    "a model no Google AI plan offers, with no key to pay, is tried on the plan by its id, so the launch refreshes its models",
+    () =>
+      Effect.gen(function* () {
+        const userId = yield* openAccount;
+        const workspaceId = yield* openWorkspace(userId);
+        yield* HARNESS[CONVERSATION_RUNTIME.GEMINI].savePlan(userId, workspaceId, false);
+        const kind = PROVIDER_KEY_KIND.GEMINI_PLAN;
+        const [plan] = yield* listProviderKeyRows(userId, workspaceId, kind);
+        assert.ok(plan !== undefined);
+
+        yield* setPlanOfferedModels({
+          userId,
+          provider: PROVIDER_KEY_PROVIDER.GOOGLE,
+          kind,
+          models: ["gemini-4-hydrogen"],
+          savedBy: plan.createdAt,
+          subscriptionId: plan.id,
+        });
+
+        const turn = yield* nextTurnPayerOf(
+          userId,
+          workspaceId,
+          MODEL_PROVIDER.GOOGLE,
+          KEY_REACH.CLOUD,
+          API_KEY_LOOKUP.ACCOUNT_THEN_WORKSPACE,
+          "google/gemini-4-neon",
+        ).pipe(
+          Effect.provideService(HostedEnvironment, RIG_ENVIRONMENT),
+          Effect.provide(recordingHttpClient(() => jsonResponse({})).layer),
+        );
+
+        assert.deepEqual(turn, {
+          payer: AGENT_PAYER.GEMINI_SUBSCRIPTION,
+          subscriptionId: plan.id,
+        });
       }),
   );
 });
@@ -981,7 +1163,7 @@ it.layer(SUITE)("a plan's stop-at cap", (it) => {
 
         yield* used(shared, 20, 75, inHours(2));
         yield* used(own, 55, 10, inHours(1), inHours(72));
-        yield* setSubscriptionStopAt(userId, workspaceId, shared, 70);
+        yield* setSubscriptionStopAt(yield* memberDb(userId), workspaceId, shared, 70);
 
         const next = nextTurnPayerOf(userId, workspaceId, spec.keyProvider).pipe(
           Effect.provideService(HostedEnvironment, RIG_ENVIRONMENT),
@@ -989,7 +1171,7 @@ it.layer(SUITE)("a plan's stop-at cap", (it) => {
         );
 
         const passedOver = yield* next;
-        yield* setSubscriptionStopAt(userId, workspaceId, own, 50);
+        yield* setSubscriptionStopAt(yield* memberDb(userId), workspaceId, own, 50);
         const everyCapped = yield* next;
 
         const standing = yield* Effect.result(
@@ -1037,7 +1219,7 @@ it.layer(SUITE)("a plan's stop-at cap", (it) => {
             })
             .where(eq(accountProviderKey.id, plan.id)),
         );
-        yield* setSubscriptionStopAt(run.userId, run.workspaceId, plan.id, 70);
+        yield* setSubscriptionStopAt(yield* memberDb(run.userId), run.workspaceId, plan.id, 70);
 
         const sent = yield* writtenLine(run.agent, "Fix the invitations.");
         const opened = yield* run.sessions.open(sent);
@@ -1052,6 +1234,220 @@ it.layer(SUITE)("a plan's stop-at cap", (it) => {
           launches: 0,
           refused: { error: HOSTED_API_ERROR.AGENT_PLAN_LIMIT_REACHED, resetsAt, capped: true },
         });
+      }),
+  );
+});
+
+const OUT_OF_ROOM = {
+  LAN_GATEWAY: "a gateway key the cloud cannot reach",
+  REJECTED_KEY: "an API key its provider rejected",
+  SIGNED_OUT_PLAN: "a signed-out plan ahead of one capped with no named reset",
+  NO_PLAN: "a gateway key the cloud cannot reach and no plan",
+} as const;
+
+it("tells an agent whose message was refused that the payer's saved API key cannot be read", () => {
+  expect(messageRefusalWords(HOSTED_REFUSAL.AGENT_API_KEY_UNREADABLE)).toBe(
+    MESSAGE_AGENT_REFUSAL.API_KEY_UNREADABLE,
+  );
+});
+
+it.layer(SUITE)("a first message no payer has room for", (it) => {
+  it.effect.each(Object.values(OUT_OF_ROOM))(
+    "is refused for the plan at its limit, and for a missing credential only where no plan is, naming its provider: %s",
+    (beside) =>
+      Effect.gen(function* () {
+        const harness = CONVERSATION_RUNTIME.CLAUDE_CODE;
+        const spec = HARNESS[harness];
+
+        const { userId, workspaceId, agent, sessions, launches } = yield* accountWith(
+          harness,
+          false,
+          FALLBACK.NONE,
+        );
+
+        const [plan] = yield* listProviderKeyRows(
+          userId,
+          workspaceId,
+          PROVIDER_KEY_KIND.CLAUDE_SETUP_TOKEN,
+        );
+
+        assert.ok(plan !== undefined);
+        const now = yield* Clock.currentTimeMillis;
+        const resetsAt = now + Duration.toMillis(Duration.hours(2));
+
+        const written = (id: string, values: Partial<typeof accountProviderKey.$inferInsert>) =>
+          Effect.flatMap(Database, (db) =>
+            db.update(accountProviderKey).set(values).where(eq(accountProviderKey.id, id)),
+          );
+
+        if (beside === OUT_OF_ROOM.NO_PLAN) {
+          yield* Effect.flatMap(Database, (db) =>
+            db.delete(accountProviderKey).where(eq(accountProviderKey.id, plan.id)),
+          );
+        } else {
+          yield* written(plan.id, {
+            status: PROVIDER_KEY_STATUS.LIMIT_REACHED,
+            limitResetsAt: new Date(resetsAt),
+          });
+        }
+
+        if (beside === OUT_OF_ROOM.SIGNED_OUT_PLAN) {
+          const capped = yield* spec.savePlan(userId, workspaceId, true);
+          yield* written(plan.id, { status: PROVIDER_KEY_STATUS.INVALID, limitResetsAt: null });
+          yield* written(capped, {
+            usageWindows: [{ usedPercent: 72, windowMins: 300 }],
+            usageHeardAt: new Date(now),
+          });
+          yield* setSubscriptionStopAt(yield* memberDb(userId), workspaceId, capped, 70);
+        } else {
+          const owner = { userId, provider: spec.keyProvider, kind: PROVIDER_KEY_KIND.API_KEY };
+
+          const key = yield* saveProviderKey({
+            userId,
+            workspaceId,
+            provider: owner.provider,
+            kind: owner.kind,
+            sealed: sealProviderKey(rigKeyRing(), owner, Redacted.make(`fixture-${randomUUID()}`)),
+            hint: "…ture",
+            fastAccess: null,
+            now: new Date(0),
+            ...(beside === OUT_OF_ROOM.REJECTED_KEY
+              ? undefined
+              : { placement: { baseUrl: "http://192.168.1.20:8317", add: true } }),
+          });
+
+          if (beside === OUT_OF_ROOM.REJECTED_KEY) {
+            yield* written(key, { status: PROVIDER_KEY_STATUS.INVALID });
+          }
+        }
+
+        const opened = yield* sessions.open(yield* writtenLine(agent, "Fix the invitations."));
+
+        expect({
+          launches: (yield* launches).length,
+          refused:
+            opened.outcome === SESSION_SEND_OUTCOME.FAILED ? failedCallRefusal(opened) : undefined,
+        }).toEqual({
+          launches: 0,
+          refused:
+            beside === OUT_OF_ROOM.NO_PLAN
+              ? credentialMissing(MODEL_PROVIDER.ANTHROPIC)
+              : beside === OUT_OF_ROOM.SIGNED_OUT_PLAN
+                ? planLimitReached(undefined, true)
+                : planLimitReached(resetsAt),
+        });
+      }),
+  );
+});
+
+it.layer(SUITE)("a message into a running turn whose every plan is at its limit", (it) => {
+  it.effect.each([CONVERSATION_RUNTIME.CLAUDE_CODE, CONVERSATION_RUNTIME.CODEX])(
+    "is refused until the soonest reset of them, not the reset of the %s plan it last ran on",
+    (harness) =>
+      Effect.gen(function* () {
+        const { userId, agent, sessions, launches } = yield* accountWith(
+          harness,
+          false,
+          FALLBACK.NEXT_PLAN,
+        );
+
+        const post = yield* eventsRoute(reaching(userId, sessions));
+        const first = yield* writtenLine(agent, "Fix the invitations.");
+        const opened = yield* sessions.open(first);
+        assert.ok(opened.outcome === SESSION_SEND_OUTCOME.ACCEPTED, JSON.stringify(opened));
+        yield* sessions.deliverTurn(opened.sessionId, agent.conversationId);
+        const [launched] = yield* launches;
+        assert.ok(launched !== undefined);
+        const started = HARNESS[harness].finished(first.lineId).slice(0, 2);
+        assert.equal(yield* post(launched, numbered(launched.firstSequence, started)), 200);
+        const { subscriptionId } = Option.getOrThrow(yield* readAgentRouting(userId, agent.id));
+        assert.ok(subscriptionId !== null);
+
+        const now = yield* Clock.currentTimeMillis;
+        const soonest = now + Duration.toMillis(Duration.hours(1));
+        const later = now + Duration.toMillis(Duration.days(5));
+
+        const limitedUntil = (resetsAt: number, plan: SQL) =>
+          Effect.flatMap(Database, (db) =>
+            db
+              .update(accountProviderKey)
+              .set({
+                status: PROVIDER_KEY_STATUS.LIMIT_REACHED,
+                limitResetsAt: new Date(resetsAt),
+              })
+              .where(and(eq(accountProviderKey.userId, userId), plan)),
+          );
+
+        yield* limitedUntil(later, eq(accountProviderKey.id, subscriptionId));
+        yield* limitedUntil(soonest, ne(accountProviderKey.id, subscriptionId));
+
+        const sent = yield* sessions.send(
+          opened.sessionId,
+          yield* writtenLine(agent, "And the reminders."),
+        );
+
+        expect(
+          sent.outcome === SESSION_SEND_OUTCOME.FAILED ? failedCallRefusal(sent) : sent.outcome,
+        ).toEqual(planLimitReached(soonest));
+      }),
+  );
+});
+
+it.layer(SUITE)("a turn let go at its limit's reset while its plan is still at a limit", (it) => {
+  it.effect.each([CONVERSATION_RUNTIME.CLAUDE_CODE, CONVERSATION_RUNTIME.CODEX])(
+    "ends on the plan's limit at once on %s rather than reading as at work",
+    (harness) =>
+      Effect.gen(function* () {
+        const { userId, agent, sessions, sequence, launches } = yield* accountWith(
+          harness,
+          false,
+          FALLBACK.NONE,
+        );
+
+        const reached = reaching(userId, sessions);
+        const post = yield* eventsRoute(reached);
+        const sent = yield* writtenLine(agent, "Fix the invitations.");
+        const opened = yield* sessions.open(sent);
+        assert.ok(opened.outcome === SESSION_SEND_OUTCOME.ACCEPTED, JSON.stringify(opened));
+        yield* sessions.deliverTurn(opened.sessionId, agent.conversationId);
+        const [first] = yield* launches;
+        assert.ok(first !== undefined);
+        const resetsAt = (yield* Clock.currentTimeMillis) + Duration.toMillis(LIMIT_FOR);
+
+        const limited = numbered(
+          first.firstSequence,
+          HARNESS[harness].limited(sent.lineId, resetsAt),
+        );
+
+        sequence.next = first.firstSequence + limited.length;
+        assert.equal(yield* post(first, limited), 200);
+
+        yield* Effect.flatMap(Database, (db) =>
+          db
+            .update(accountProviderKey)
+            .set({ limitResetsAt: new Date(resetsAt + Duration.toMillis(Duration.days(3))) })
+            .where(eq(accountProviderKey.userId, userId)),
+        );
+
+        const latest = Effect.map(latestTurnsOfReached([agent.conversationId]), (read) =>
+          read.get(agent.conversationId),
+        );
+
+        const waiting = yield* latest;
+        assert.ok(waiting !== undefined);
+        assert.equal(waiting.status, TURN_STATUS.PAUSED);
+        yield* TestClock.adjust(LIMIT_FOR);
+        const kept = keptAfterResponse();
+        yield* WAITED_TURN_DUE_CHECK.handle(waiting.id, resetsAt).pipe(
+          Effect.provide(Layer.mergeAll(reached, noNetwork, kept.layer)),
+        );
+        yield* kept.run;
+
+        const ended = yield* latest;
+        assert.deepEqual(
+          [ended?.id, agentFailureOf(ended)],
+          [waiting.id, AGENT_FAILURE.PLAN_LIMIT],
+        );
       }),
   );
 });
@@ -1262,9 +1658,14 @@ it.layer(SUITE)("a limit on an Anthropic account with a gateway key", (it) => {
           });
 
         const roomAfter = (limited: string) =>
-          roomAfterLimit(userId, workspaceId, MODEL_PROVIDER.ANTHROPIC, limited).pipe(
-            Effect.provideService(HostedEnvironment, RIG_ENVIRONMENT),
-          );
+          roomAfterLimit(
+            userId,
+            workspaceId,
+            MODEL_PROVIDER.ANTHROPIC,
+            limited,
+            API_KEY_LOOKUP.ACCOUNT_THEN_WORKSPACE,
+            HARNESS[CONVERSATION_RUNTIME.CLAUDE_CODE].model,
+          ).pipe(Effect.provideService(HostedEnvironment, RIG_ENVIRONMENT));
 
         yield* savedGateway("http://192.168.1.20:8317");
         const offPlan = yield* roomAfter(plan);
@@ -1531,6 +1932,7 @@ it.layer(SUITE)("an admin's agent on a Preview", (it) => {
           organizationId: workspaceId,
           deviceId: null,
           machine: AGENT_MACHINE.VERCEL,
+          model: HARNESS[CONVERSATION_RUNTIME.CLAUDE_CODE].model,
         };
 
         const paidOn = (environment: typeof RIG_ENVIRONMENT) =>
@@ -1550,6 +1952,7 @@ it.layer(SUITE)("an admin's agent on a Preview", (it) => {
               environment,
               KEY_REACH.CLOUD,
               undefined,
+              API_KEY_LOOKUP.ACCOUNT_THEN_WORKSPACE,
             );
 
             return {
@@ -1675,6 +2078,7 @@ const paidOnDeployment = (
       organizationId: workspaceId,
       deviceId: null,
       machine: AGENT_MACHINE.VERCEL,
+      model: HARNESS[harness].model,
     };
 
     const choice = yield* Effect.result(
@@ -1690,6 +2094,7 @@ const paidOnDeployment = (
       environment,
       KEY_REACH.CLOUD,
       undefined,
+      API_KEY_LOOKUP.ACCOUNT_THEN_WORKSPACE,
     );
 
     return {
@@ -1785,6 +2190,52 @@ it.layer(SUITE)("a cloud agent's payer on Anthropic, OpenAI, and Gemini", (it) =
             });
           }
         }
+      }),
+  );
+
+  it.effect(
+    "is the workspace's API key where the personal key it saved no longer opens, for a coding agent and never for a Manager on its owner's keys",
+    () =>
+      Effect.gen(function* () {
+        const userId = `user-${randomUUID()}`;
+        yield* Effect.flatMap(Database, (db) =>
+          db.insert(user).values({ id: userId, name: "Test User", email: `${userId}@app.test` }),
+        );
+        const workspaceId = yield* openWorkspace(userId);
+        const provider = PROVIDER_KEY_PROVIDER.ANTHROPIC;
+        const kind = PROVIDER_KEY_KIND.API_KEY;
+        const key = Redacted.make("sk-ant-fixture-key-0001");
+        const placed = { provider, hint: "…0001", fastAccess: null, now: new Date(0) };
+
+        const personal = yield* saveProviderKey({
+          ...placed,
+          userId,
+          workspaceId,
+          kind,
+          sealed: sealProviderKey(rigKeyRing(), { userId: "user-gone", provider, kind }, key),
+        });
+
+        const admin = yield* workspaceDb(userId, workspaceId, WORKSPACE_ROLE.ADMIN);
+
+        const shared = yield* saveWorkspaceProviderKey(admin, {
+          ...placed,
+          sealed: sealWorkspaceProviderKey(
+            rigKeyRing(),
+            { organizationId: workspaceId, provider },
+            key,
+          ),
+        });
+
+        const payerWith = (lookup: ApiKeyLookup) =>
+          nextTurnPayerOf(userId, workspaceId, provider, KEY_REACH.CLOUD, lookup).pipe(
+            Effect.provideService(HostedEnvironment, RIG_ENVIRONMENT),
+            Effect.provide(recordingHttpClient(() => jsonResponse({})).layer),
+          );
+
+        expect((yield* payerWith(API_KEY_LOOKUP.ACCOUNT_THEN_WORKSPACE)).subscriptionId).toBe(
+          shared,
+        );
+        expect((yield* payerWith(API_KEY_LOOKUP.ACCOUNT_ONLY)).subscriptionId).toBe(personal);
       }),
   );
 });

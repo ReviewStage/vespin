@@ -1,5 +1,5 @@
 import { memberDb } from "@repo/database/core/scoped-db";
-import { hasRepository, readAgent } from "@repo/database/models/agent-store";
+import { readAgent } from "@repo/database/models/agent-store";
 import {
   openManagedPullRequestCandidates,
   type RedPullRequestCandidate,
@@ -8,7 +8,7 @@ import { readTaskHeaders } from "@repo/database/models/task-store";
 import { APP_LINE, storeWriter } from "@repo/database/models/writer";
 import { failureKind } from "@repo/runtime/effect";
 import { Array as Arr, Clock, Duration, Effect, Option } from "effect";
-import { agentPullRequestReach } from "../agents/coder-host/published.js";
+import { repositoryPullRequestReach } from "../agents/coder-host/published.js";
 import { routedSessions } from "../agents/coder-host/runtime-sessions.js";
 import { STEER_OUTCOME, steerAgent } from "../agents/coder-host/steer.js";
 import { CODER_TOOL_SET } from "../agents/coder-host/tool-set.js";
@@ -60,9 +60,9 @@ const bearerThrough = (candidate: RedPullRequestCandidate) =>
   Effect.gen(function* () {
     const agent = yield* readAgent(candidate.agentUserId, candidate.agentId);
 
-    if (Option.isNone(agent) || !hasRepository(agent.value)) return Option.none<GitHubBearer>();
+    if (Option.isNone(agent)) return Option.none<GitHubBearer>();
 
-    const reached = yield* agentPullRequestReach(
+    const reached = yield* repositoryPullRequestReach(
       candidate.agentUserId,
       agent.value,
       candidate.repository,

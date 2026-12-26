@@ -1,5 +1,7 @@
 export const NEWEST_EMOJI_VERSION = 15.1;
 
+export const EMOJI_TONES_MOST = 100;
+
 const WORD_BREAK = /[^\p{L}\p{N}+\-'’]+/u;
 
 const EMOJI_RANK = {
@@ -46,12 +48,55 @@ const UNICODE_CATEGORY = new Map<string, EmojiCategory>([
   ["Flags", EMOJI_CATEGORY.FLAGS],
 ]);
 
+export const EMOJI_SKIN_TONE = {
+  DEFAULT: "default",
+  LIGHT: "light",
+  MEDIUM_LIGHT: "medium-light",
+  MEDIUM: "medium",
+  MEDIUM_DARK: "medium-dark",
+  DARK: "dark",
+} as const;
+
+type EmojiSkinTone = (typeof EMOJI_SKIN_TONE)[keyof typeof EMOJI_SKIN_TONE];
+
+const SKIN_TONE_NAME = {
+  [EMOJI_SKIN_TONE.DEFAULT]: "Default skin tone",
+  [EMOJI_SKIN_TONE.LIGHT]: "Light skin tone",
+  [EMOJI_SKIN_TONE.MEDIUM_LIGHT]: "Medium-light skin tone",
+  [EMOJI_SKIN_TONE.MEDIUM]: "Medium skin tone",
+  [EMOJI_SKIN_TONE.MEDIUM_DARK]: "Medium-dark skin tone",
+  [EMOJI_SKIN_TONE.DARK]: "Dark skin tone",
+} as const satisfies Record<EmojiSkinTone, string>;
+
+export interface EmojiVariant {
+  readonly tone: EmojiSkinTone;
+  readonly emoji: string;
+  readonly name: string;
+}
+
+export type EmojiTones = Readonly<
+  Record<Exclude<EmojiSkinTone, typeof EMOJI_SKIN_TONE.DEFAULT>, string>
+>;
+
+export interface EmojiToneKept {
+  readonly emoji: string;
+  readonly tone: EmojiSkinTone;
+}
+
+export interface EmojiToneMemory {
+  readonly kept: readonly EmojiToneKept[];
+  readonly keep: (picked: EmojiToneKept) => void;
+}
+
+export type EmojiToneOf = ReadonlyMap<string, EmojiSkinTone>;
+
 export interface EmojiDataEmoji {
   readonly emoji: string;
   readonly name: string;
   readonly version: number;
   readonly keywords: readonly string[];
   readonly shortcodes: readonly string[];
+  readonly tones?: EmojiTones;
 }
 
 export interface EmojiDataGroup {
@@ -64,6 +109,7 @@ export interface EmojiChoice {
   readonly name: string;
   readonly terms: readonly string[];
   readonly words: readonly string[];
+  readonly tones?: EmojiTones | undefined;
 }
 
 export interface EmojiGroup {
@@ -92,7 +138,13 @@ function choiceOf(one: EmojiDataEmoji): EmojiChoice {
   const said = [one.name, ...one.keywords, ...one.shortcodes];
   const terms = said.map((term) => term.toLowerCase().replace(/_/gu, " "));
 
-  return { emoji: one.emoji, name: one.name, terms, words: [...new Set(said.flatMap(wordsOf))] };
+  return {
+    emoji: one.emoji,
+    name: one.name,
+    terms,
+    words: [...new Set(said.flatMap(wordsOf))],
+    tones: one.tones,
+  };
 }
 
 function rankOf(
@@ -130,6 +182,46 @@ export function emojiGroups(groups: readonly EmojiDataGroup[]): EmojiGroup[] {
   }
 
   return drawn;
+}
+
+type TonedEmoji = Pick<EmojiChoice, "emoji" | "tones">;
+
+export function emojiVariants({ emoji, tones }: TonedEmoji): EmojiVariant[] {
+  if (tones === undefined) return [];
+  const worn = { ...tones, [EMOJI_SKIN_TONE.DEFAULT]: emoji };
+
+  return Object.values(EMOJI_SKIN_TONE).map((tone) => ({
+    tone,
+    emoji: worn[tone],
+    name: SKIN_TONE_NAME[tone],
+  }));
+}
+
+export function withEmojiTone(
+  kept: readonly EmojiToneKept[],
+  picked: EmojiToneKept,
+): EmojiToneKept[] {
+  return [picked, ...kept.filter((one) => one.emoji !== picked.emoji)].slice(0, EMOJI_TONES_MOST);
+}
+
+export function emojiToneOf(kept: readonly EmojiToneKept[]): EmojiToneOf {
+  return new Map(kept.map((one) => [one.emoji, one.tone]));
+}
+
+export function emojiInKeptTone(choice: TonedEmoji, tones: EmojiToneOf): string {
+  const tone = tones.get(choice.emoji);
+
+  return emojiVariants(choice).find((one) => one.tone === tone)?.emoji ?? choice.emoji;
+}
+
+export function wearsEmoji(choice: TonedEmoji, worn: string | undefined): worn is string {
+  return choice.emoji === worn || emojiVariants(choice).some((one) => one.emoji === worn);
+}
+
+export function withTypedTone(choice: TonedEmoji, typed: string, tones: EmojiToneOf): EmojiToneOf {
+  const variant = emojiVariants(choice).find((one) => one.emoji === typed);
+
+  return variant === undefined ? tones : new Map([...tones, [choice.emoji, variant.tone]]);
 }
 
 export function findEmoji(groups: readonly EmojiGroup[], query: string): readonly EmojiChoice[] {

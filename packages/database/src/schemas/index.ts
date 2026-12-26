@@ -64,8 +64,6 @@ export * from "./claude-session-entry.js";
 
 export * from "./comment-thread-read.js";
 
-export * from "./composer-draft.js";
-
 export * from "./conversation-usage.js";
 
 export * from "./custom-mcp-server.js";
@@ -141,6 +139,8 @@ export * from "./machine-command-ask.js";
 export * from "./manager-chat-pin.js";
 
 export * from "./manager-chat-reaction.js";
+
+export * from "./manager-everyone.js";
 
 export * from "./manager-member.js";
 

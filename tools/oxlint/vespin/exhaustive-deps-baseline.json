@@ -14,7 +14,6 @@
   "apps/mobile/src/later/use-later.tsx": 1,
   "apps/mobile/src/screens/agent-screens.tsx": 1,
   "apps/mobile/src/screens/inbox-feed.tsx": 1,
-  "apps/mobile/src/screens/manager-thread-screens.tsx": 1,
   "apps/mobile/src/screens/page-screens.tsx": 1,
   "apps/mobile/src/screens/pull-request-files-screens.tsx": 1,
   "apps/mobile/src/split-columns.tsx": 1,

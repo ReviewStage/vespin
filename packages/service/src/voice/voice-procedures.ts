@@ -1,8 +1,10 @@
-import { readAgentRouting, readVisibleAgent } from "@repo/database/models/agent-store";
+import type { MemberDatabase } from "@repo/database/core/scoped-db";
+import { readAgentRouting, readReachedAgent } from "@repo/database/models/agent-store";
 import { listRecentMessages } from "@repo/database/models/message-reads";
 import { readTaskHeader, type TaskHeader } from "@repo/database/models/task-store";
 import { deleteVoiceCall, insertVoiceCall } from "@repo/database/models/voice-calls";
 import { readAccountName } from "@repo/database/models/workspace-store";
+import { hostedOperations } from "@repo/features/contract";
 import { Clock, Effect, Option } from "effect";
 import { messageCredentialMissing } from "../agents/coder-host/agent-runtime-choice.js";
 import { harnessOf } from "../agents/coder-host/native-runtime.js";
@@ -14,6 +16,7 @@ import {
   type UserIdResolver,
 } from "../http/http-effect.js";
 import { accountMiddleware, hosted } from "../orpc/base.js";
+import { handle } from "../orpc/handle.js";
 import { createLiveSession, LIVE_INPUT } from "./live-session.js";
 import { VOICE_CALL_LEASE } from "./voice-call-bounds.js";
 import { VoiceCallLeases } from "./voice-call-lease.js";
@@ -26,11 +29,14 @@ export interface VoiceProcedureSeams {
   resolveUserId: UserIdResolver;
 }
 
-const reachedAgent = /* @__PURE__ */ Effect.fnUntraced(function* (userId: string, agentId: string) {
-  const agent = yield* hostedStoreOrUnavailable(readVisibleAgent(userId, agentId));
+const reachedAgent = /* @__PURE__ */ Effect.fnUntraced(function* (
+  db: MemberDatabase,
+  agentId: string,
+) {
+  const agent = yield* hostedStoreOrUnavailable(readReachedAgent(db, agentId));
 
   if (Option.isNone(agent)) return yield* Effect.fail(HOSTED_REFUSAL.NOT_FOUND);
-  const routing = yield* hostedStoreOrUnavailable(readAgentRouting(userId, agentId));
+  const routing = yield* hostedStoreOrUnavailable(readAgentRouting(db.userId, agentId));
 
   if (Option.isNone(routing)) return yield* Effect.fail(HOSTED_REFUSAL.NOT_FOUND);
 
@@ -44,8 +50,8 @@ const reachedAgent = /* @__PURE__ */ Effect.fnUntraced(function* (userId: string
 export function voiceProcedures(seams: VoiceProcedureSeams) {
   const signedIn = hosted.voice.use(accountMiddleware(seams.resolveUserId));
 
-  return {
-    open: signedIn.open.effect(function* ({ input, context }) {
+  return signedIn.router({
+    open: handle(hostedOperations["voice.open"], function* ({ input, userId, db }) {
       const key = yield* vespinVoiceKey;
 
       if (Option.isNone(key)) {
@@ -54,7 +60,7 @@ export function voiceProcedures(seams: VoiceProcedureSeams) {
         return yield* Effect.fail(HOSTED_REFUSAL.UNAVAILABLE);
       }
 
-      const { agent, harness, payer } = yield* reachedAgent(context.userId, input.agentId);
+      const { agent, harness, payer } = yield* reachedAgent(db, input.agentId);
 
       if (harness === undefined) return yield* Effect.fail(HOSTED_REFUSAL.AGENT_RETIRED);
 
@@ -74,14 +80,14 @@ export function voiceProcedures(seams: VoiceProcedureSeams) {
       const task =
         agent.taskId === null
           ? Option.none<TaskHeader>()
-          : yield* hostedStoreOrUnavailable(readTaskHeader(context.db, agent.taskId));
+          : yield* hostedStoreOrUnavailable(readTaskHeader(db, agent.taskId));
 
       const instructions = voiceInstructions({
         agent,
         taskName: Option.match(task, { onNone: () => "", onSome: (header) => header.name }),
       });
 
-      const name = yield* hostedStoreOrUnavailable(readAccountName(context.userId));
+      const name = yield* hostedStoreOrUnavailable(readAccountName(userId));
 
       const history = voiceHistory(
         recent.ok ? recent.value.map((record) => record.message) : [],
@@ -104,9 +110,8 @@ export function voiceProcedures(seams: VoiceProcedureSeams) {
       const now = yield* Clock.currentTimeMillis;
 
       const call = yield* hostedStoreOrUnavailable(
-        insertVoiceCall({
+        insertVoiceCall(db, {
           liveSessionId: created.sessionId,
-          callerId: context.userId,
           agentId: agent.id,
           voice: input.voice,
           startedAt: new Date(now),
@@ -124,7 +129,7 @@ export function voiceProcedures(seams: VoiceProcedureSeams) {
           ),
           Effect.catch(() =>
             Effect.andThen(
-              hostedStoreOrUnavailable(deleteVoiceCall(call.callerId, call.id)),
+              hostedStoreOrUnavailable(deleteVoiceCall(db, call.id)),
               Effect.fail(HOSTED_REFUSAL.UNAVAILABLE),
             ),
           ),
@@ -132,5 +137,5 @@ export function voiceProcedures(seams: VoiceProcedureSeams) {
 
       return { callId: call.id, sdp: created.sdp };
     }),
-  };
+  });
 }

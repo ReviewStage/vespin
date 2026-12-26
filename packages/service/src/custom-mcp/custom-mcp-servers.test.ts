@@ -5,6 +5,7 @@ import { Server } from "@modelcontextprotocol/sdk/server/index.js";
 import { WebStandardStreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/webStandardStreamableHttp.js";
 import { ListToolsRequestSchema } from "@modelcontextprotocol/sdk/types.js";
 import { Database } from "@repo/database/core/query";
+import { type MemberDatabase, memberDb } from "@repo/database/core/scoped-db";
 import { parseKeyRing } from "@repo/database/models/provider-key-seal";
 import { user } from "@repo/database/schemas/auth";
 import { getTestDB } from "@repo/database/testing";
@@ -143,8 +144,8 @@ function memberCall(member: string) {
   return { caller: { kind: AGENT_CALLER.MEMBER, userId: member, workspaceId: "", clientId: "" } };
 }
 
-const namesAndStatuses = (member: string) =>
-  Effect.map(listCustomMcpServersAnswer(ring, member), ({ servers }) =>
+const namesAndStatuses = (db: MemberDatabase) =>
+  Effect.map(listCustomMcpServersAnswer(ring, db), ({ servers }) =>
     servers.map(({ name, status }) => ({ name, status })),
   );
 
@@ -182,28 +183,24 @@ it.layer(getTestDB())("a member's own MCP server", (it) => {
   it.effect("is saved only once it lists its tools under the header it was given", () =>
     Effect.gen(function* () {
       const member = yield* openAccount;
+      const db = yield* memberDb(member);
 
-      assert.deepEqual(
-        yield* addCustomMcpServer(ring, member, withKey("tracker", "wrong"), SERVICE),
-        {
-          added: false,
-          reason: CUSTOM_MCP_ADD_FAILURE.REFUSED,
-        },
-      );
-      assert.deepEqual(yield* listCustomMcpServersAnswer(ring, member), { servers: [] });
+      assert.deepEqual(yield* addCustomMcpServer(ring, db, withKey("tracker", "wrong"), SERVICE), {
+        added: false,
+        reason: CUSTOM_MCP_ADD_FAILURE.REFUSED,
+      });
+      assert.deepEqual(yield* listCustomMcpServersAnswer(ring, db), { servers: [] });
 
-      const added = yield* addCustomMcpServer(ring, member, withKey("tracker", KEY), SERVICE);
+      const added = yield* addCustomMcpServer(ring, db, withKey("tracker", KEY), SERVICE);
 
       assert.equal(added.added, true);
       assert.deepEqual(
-        (yield* listCustomMcpServersAnswer(ring, member)).servers.map(
-          ({ name, url, auth, tools }) => ({
-            name,
-            url,
-            auth,
-            tools,
-          }),
-        ),
+        (yield* listCustomMcpServersAnswer(ring, db)).servers.map(({ name, url, auth, tools }) => ({
+          name,
+          url,
+          auth,
+          tools,
+        })),
         [{ name: "tracker", url: SERVER_URL, auth: CUSTOM_MCP_AUTH.HEADER, tools: 2 }],
       );
     }).pipe(Effect.provide(keyedServer)),
@@ -212,12 +209,13 @@ it.layer(getTestDB())("a member's own MCP server", (it) => {
   it.effect("keeps a server whose tools run past half a megabyte when listed", () =>
     Effect.gen(function* () {
       const member = yield* openAccount;
+      const db = yield* memberDb(member);
 
-      const added = yield* addCustomMcpServer(ring, member, withKey("wide", KEY), SERVICE);
+      const added = yield* addCustomMcpServer(ring, db, withKey("wide", KEY), SERVICE);
 
       assert.equal(added.added, true);
       assert.deepEqual(
-        (yield* listCustomMcpServersAnswer(ring, member)).servers.map(({ name, tools }) => ({
+        (yield* listCustomMcpServersAnswer(ring, db)).servers.map(({ name, tools }) => ({
           name,
           tools,
         })),
@@ -229,12 +227,13 @@ it.layer(getTestDB())("a member's own MCP server", (it) => {
   it.effect("sends nothing to an address that is not public", () =>
     Effect.gen(function* () {
       const member = yield* openAccount;
+      const db = yield* memberDb(member);
 
       for (const url of ["https://10.0.0.7/mcp", "https://[::1]/mcp", "http://93.184.215.14/mcp"]) {
         assert.deepEqual(
           yield* addCustomMcpServer(
             ring,
-            member,
+            db,
             {
               name: "internal",
               url,
@@ -253,11 +252,12 @@ it.layer(getTestDB())("a member's own MCP server", (it) => {
     () =>
       Effect.gen(function* () {
         const member = yield* openAccount;
+        const db = yield* memberDb(member);
         const stranger = yield* openAccount;
 
         const added = yield* addCustomMcpServer(
           ring,
-          member,
+          db,
           { name: "tracker", url: SERVER_URL, auth: CUSTOM_MCP_AUTH.OAUTH },
           SERVICE,
         );
@@ -297,31 +297,34 @@ it.layer(getTestDB())("a member's own MCP server", (it) => {
           INTEGRATION_LANDING_STATUS.NOT_PERMITTED,
         );
         assert.deepEqual(
-          (yield* listCustomMcpServersAnswer(ring, member)).servers.map(({ status, tools }) => ({
+          (yield* listCustomMcpServersAnswer(ring, db)).servers.map(({ status, tools }) => ({
             status,
             tools,
           })),
           [{ status: CUSTOM_MCP_STATUS.SIGN_IN, tools: 0 }],
         );
 
-        assert.deepEqual(yield* signInCustomMcpServer(ring, stranger, "tracker", SERVICE), {
-          started: false,
-          reason: CUSTOM_MCP_ADD_FAILURE.NO_SIGN_IN,
-        });
+        assert.deepEqual(
+          yield* signInCustomMcpServer(ring, yield* memberDb(stranger), "tracker", SERVICE),
+          {
+            started: false,
+            reason: CUSTOM_MCP_ADD_FAILURE.NO_SIGN_IN,
+          },
+        );
 
-        const again = yield* signInCustomMcpServer(ring, member, "tracker", SERVICE);
+        const again = yield* signInCustomMcpServer(ring, db, "tracker", SERVICE);
         const state = new URL(again.started ? again.signInUrl : "").searchParams.get("state");
         const own = { ...callback, state, browserAccount: member };
 
         assert.equal(yield* settleCustomMcpSignIn(ring, own), INTEGRATION_LANDING_STATUS.CONNECTED);
         assert.equal(yield* settleCustomMcpSignIn(ring, own), INTEGRATION_LANDING_STATUS.EXPIRED);
 
-        assert.deepEqual(yield* signInCustomMcpServer(ring, member, "tracker", SERVICE), {
+        assert.deepEqual(yield* signInCustomMcpServer(ring, db, "tracker", SERVICE), {
           started: false,
           reason: CUSTOM_MCP_ADD_FAILURE.NO_SIGN_IN,
         });
         assert.deepEqual(
-          (yield* listCustomMcpServersAnswer(ring, member)).servers.map(({ status, tools }) => ({
+          (yield* listCustomMcpServersAnswer(ring, db)).servers.map(({ status, tools }) => ({
             status,
             tools,
           })),
@@ -336,10 +339,11 @@ it.layer(getTestDB())("a member's own MCP server", (it) => {
 
       return Effect.gen(function* () {
         const member = yield* openAccount;
+        const db = yield* memberDb(member);
 
         const added = yield* addCustomMcpServer(
           ring,
-          member,
+          db,
           { name: "tracker", url: SERVER_URL, auth: CUSTOM_MCP_AUTH.OAUTH },
           SERVICE,
         );
@@ -376,6 +380,7 @@ it.layer(getTestDB())("a member's own MCP server", (it) => {
   it.effect("an agent's draft is kept once, at a public address alone", () =>
     Effect.gen(function* () {
       const member = yield* openAccount;
+      const db = yield* memberDb(member);
       const call = memberCall(member);
 
       const drafted = yield* runDraftMcpServer(call, { name: "tracker", url: SERVER_URL });
@@ -389,7 +394,7 @@ it.layer(getTestDB())("a member's own MCP server", (it) => {
       assert.equal(drafted.status, "accepted");
       assert.deepEqual(again, { status: "rejected", reason: DRAFT_REFUSAL.TAKEN });
       assert.deepEqual(internal, { status: "rejected", reason: DRAFT_REFUSAL.PRIVATE });
-      assert.deepEqual(yield* namesAndStatuses(member), [
+      assert.deepEqual(yield* namesAndStatuses(db), [
         { name: "tracker", status: CUSTOM_MCP_STATUS.DRAFT },
       ]);
     }).pipe(Effect.provide(noNetwork)),
@@ -398,17 +403,18 @@ it.layer(getTestDB())("a member's own MCP server", (it) => {
   it.effect("a member's add under a draft's name replaces their own draft and no one else's", () =>
     Effect.gen(function* () {
       const member = yield* openAccount;
+      const db = yield* memberDb(member);
       const other = yield* openAccount;
       yield* runDraftMcpServer(memberCall(member), { name: "tracker", url: SERVER_URL });
       yield* runDraftMcpServer(memberCall(other), { name: "tracker", url: SERVER_URL });
 
-      const added = yield* addCustomMcpServer(ring, member, withKey("tracker", KEY), SERVICE);
+      const added = yield* addCustomMcpServer(ring, db, withKey("tracker", KEY), SERVICE);
 
       assert.equal(added.added, true);
-      assert.deepEqual(yield* namesAndStatuses(member), [
+      assert.deepEqual(yield* namesAndStatuses(db), [
         { name: "tracker", status: CUSTOM_MCP_STATUS.CONNECTED },
       ]);
-      assert.deepEqual(yield* namesAndStatuses(other), [
+      assert.deepEqual(yield* namesAndStatuses(yield* memberDb(other)), [
         { name: "tracker", status: CUSTOM_MCP_STATUS.DRAFT },
       ]);
     }).pipe(Effect.provide(keyedServer)),
@@ -417,10 +423,11 @@ it.layer(getTestDB())("a member's own MCP server", (it) => {
   it.effect("refuses an OAuth authorization endpoint that is not https", () =>
     Effect.gen(function* () {
       const member = yield* openAccount;
+      const db = yield* memberDb(member);
 
       const added = yield* addCustomMcpServer(
         ring,
-        member,
+        db,
         { name: "tracker", url: SERVER_URL, auth: CUSTOM_MCP_AUTH.OAUTH },
         SERVICE,
       );
@@ -441,7 +448,8 @@ it.layer(getTestDB())("a member's own MCP server", (it) => {
     () =>
       Effect.gen(function* () {
         const member = yield* openAccount;
-        yield* addCustomMcpServer(ring, member, withKey("tracker", KEY), SERVICE);
+        const db = yield* memberDb(member);
+        yield* addCustomMcpServer(ring, db, withKey("tracker", KEY), SERVICE);
 
         const edit = {
           server: "tracker",
@@ -451,7 +459,7 @@ it.layer(getTestDB())("a member's own MCP server", (it) => {
           headerName: "X-API-Key",
         } as const;
 
-        const moved = yield* updateCustomMcpServer(ring, member, edit, SERVICE);
+        const moved = yield* updateCustomMcpServer(ring, db, edit, SERVICE);
 
         expect(moved).toMatchObject({
           updated: true,
@@ -460,35 +468,25 @@ it.layer(getTestDB())("a member's own MCP server", (it) => {
 
         const refused = yield* updateCustomMcpServer(
           ring,
-          member,
+          db,
           { ...edit, headerValue: "wrong" },
           SERVICE,
         );
 
         expect(refused).toEqual({ updated: false, reason: CUSTOM_MCP_ADD_FAILURE.REFUSED });
 
-        const back = yield* updateCustomMcpServer(
-          ring,
-          member,
-          { ...edit, url: SERVER_URL },
-          SERVICE,
-        );
+        const back = yield* updateCustomMcpServer(ring, db, { ...edit, url: SERVER_URL }, SERVICE);
 
         expect(back).toMatchObject({ updated: true, servers: [{ url: SERVER_URL, tools: 2 }] });
 
         const rotated = yield* updateCustomMcpServer(
           ring,
-          member,
+          db,
           { ...edit, headerValue: ROTATED },
           SERVICE,
         );
 
-        const kept = yield* updateCustomMcpServer(
-          ring,
-          member,
-          { ...edit, url: ROTATED_URL },
-          SERVICE,
-        );
+        const kept = yield* updateCustomMcpServer(ring, db, { ...edit, url: ROTATED_URL }, SERVICE);
 
         expect(kept).toMatchObject({ updated: true, servers: [{ url: ROTATED_URL, tools: 2 }] });
         expect(JSON.stringify([moved, rotated, kept])).not.toMatch(
@@ -500,22 +498,18 @@ it.layer(getTestDB())("a member's own MCP server", (it) => {
   it.effect("an edit moves a server to no name its member already holds", () =>
     Effect.gen(function* () {
       const member = yield* openAccount;
-      yield* addCustomMcpServer(ring, member, withKey("tracker", KEY), SERVICE);
-      yield* addCustomMcpServer(ring, member, withKey("docs", KEY), SERVICE);
+      const db = yield* memberDb(member);
+      yield* addCustomMcpServer(ring, db, withKey("tracker", KEY), SERVICE);
+      yield* addCustomMcpServer(ring, db, withKey("docs", KEY), SERVICE);
 
       const edit = { server: "docs", name: "tracker" };
 
-      expect(yield* updateCustomMcpServer(ring, member, edit, SERVICE)).toEqual({
+      expect(yield* updateCustomMcpServer(ring, db, edit, SERVICE)).toEqual({
         updated: false,
         reason: CUSTOM_MCP_ADD_FAILURE.NAME_TAKEN,
       });
 
-      const renamed = yield* updateCustomMcpServer(
-        ring,
-        member,
-        { ...edit, name: "wiki" },
-        SERVICE,
-      );
+      const renamed = yield* updateCustomMcpServer(ring, db, { ...edit, name: "wiki" }, SERVICE);
 
       expect(renamed).toMatchObject({
         updated: true,
@@ -530,19 +524,20 @@ it.layer(getTestDB())("a member's own MCP server", (it) => {
   it.effect("no member edits another's server", () =>
     Effect.gen(function* () {
       const member = yield* openAccount;
+      const db = yield* memberDb(member);
       const stranger = yield* openAccount;
-      yield* addCustomMcpServer(ring, member, withKey("tracker", KEY), SERVICE);
-      const before = yield* listCustomMcpServersAnswer(ring, member);
+      yield* addCustomMcpServer(ring, db, withKey("tracker", KEY), SERVICE);
+      const before = yield* listCustomMcpServersAnswer(ring, db);
 
       expect(
         yield* updateCustomMcpServer(
           ring,
-          stranger,
+          yield* memberDb(stranger),
           { server: "tracker", name: "taken", url: SERVER_URL, auth: CUSTOM_MCP_AUTH.NONE },
           SERVICE,
         ),
       ).toEqual({ updated: false, reason: CUSTOM_MCP_ADD_FAILURE.GONE });
-      expect(yield* listCustomMcpServersAnswer(ring, member)).toEqual(before);
+      expect(yield* listCustomMcpServersAnswer(ring, db)).toEqual(before);
     }).pipe(Effect.provide(keyedServer)),
   );
 
@@ -551,11 +546,12 @@ it.layer(getTestDB())("a member's own MCP server", (it) => {
     () =>
       Effect.gen(function* () {
         const member = yield* openAccount;
+        const db = yield* memberDb(member);
         const client = { id: "own-client", secret: "own-secret" };
 
         const added = yield* addCustomMcpServer(
           ring,
-          member,
+          db,
           { name: "wiki", url: SERVER_URL, auth: CUSTOM_MCP_AUTH.OAUTH, client },
           SERVICE,
         );
@@ -572,7 +568,7 @@ it.layer(getTestDB())("a member's own MCP server", (it) => {
 
         const renamed = yield* updateCustomMcpServer(
           ring,
-          member,
+          db,
           { server: "wiki", name: "tracker" },
           SERVICE,
         );
@@ -593,7 +589,7 @@ it.layer(getTestDB())("a member's own MCP server", (it) => {
 
         const reclient = yield* updateCustomMcpServer(
           ring,
-          member,
+          db,
           {
             server: "tracker",
             name: "tracker",
@@ -623,7 +619,8 @@ it.layer(getTestDB())("a member's own MCP server", (it) => {
 
     return Effect.gen(function* () {
       const member = yield* openAccount;
-      yield* addCustomMcpServer(ring, member, withKey("tracker", KEY), SERVICE);
+      const db = yield* memberDb(member);
+      yield* addCustomMcpServer(ring, db, withKey("tracker", KEY), SERVICE);
       sent.length = 0;
 
       const edit = {
@@ -634,7 +631,7 @@ it.layer(getTestDB())("a member's own MCP server", (it) => {
       } as const;
 
       for (const url of ["https://93.184.215.16/mcp", "https://93.184.215.14:8443/mcp"]) {
-        expect(yield* updateCustomMcpServer(ring, member, { ...edit, url }, SERVICE)).toEqual({
+        expect(yield* updateCustomMcpServer(ring, db, { ...edit, url }, SERVICE)).toEqual({
           updated: false,
           reason: CUSTOM_MCP_ADD_FAILURE.REFUSED,
         });
@@ -655,18 +652,19 @@ it.layer(getTestDB())("a member's own MCP server", (it) => {
   it.effect("an edit keeps a saved client secret for no other origin", () =>
     Effect.gen(function* () {
       const member = yield* openAccount;
+      const db = yield* memberDb(member);
       const client = { id: "own-client", secret: "own-secret" };
       const oauth = { name: "tracker", auth: CUSTOM_MCP_AUTH.OAUTH } as const;
 
-      yield* addCustomMcpServer(ring, member, { ...oauth, url: SERVER_URL, client }, SERVICE);
+      yield* addCustomMcpServer(ring, db, { ...oauth, url: SERVER_URL, client }, SERVICE);
 
       const edit = { ...oauth, server: "tracker", client: { id: client.id } };
 
       expect(
-        yield* updateCustomMcpServer(ring, member, { ...edit, url: SERVER_URL }, SERVICE),
+        yield* updateCustomMcpServer(ring, db, { ...edit, url: SERVER_URL }, SERVICE),
       ).toMatchObject({ servers: [{ client: { id: client.id, secretSaved: true } }] });
       expect(
-        yield* updateCustomMcpServer(ring, member, { ...edit, url: `${ISSUER}/mcp` }, SERVICE),
+        yield* updateCustomMcpServer(ring, db, { ...edit, url: `${ISSUER}/mcp` }, SERVICE),
       ).toMatchObject({
         servers: [{ url: `${ISSUER}/mcp`, client: { id: client.id, secretSaved: false } }],
       });

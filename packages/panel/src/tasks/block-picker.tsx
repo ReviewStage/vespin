@@ -1,10 +1,11 @@
 import {
   APP_COMMAND,
-  APP_SHORTCUTS,
+  commandKeys,
   WRITING_BLOCK,
   WRITING_INSERT,
   type WritingBlock,
   type WritingInsert,
+  writingChoice,
 } from "@repo/settings/shortcuts";
 import {
   BLOCK_MENU_GROUP,
@@ -19,7 +20,7 @@ import {
   TableIcon,
   UserIcon,
   useComboboxField,
-  writingRow,
+  WritingGlyph,
 } from "@repo/ui";
 import { type ReactNode, type RefObject, useEffect, useId, useState } from "react";
 import {
@@ -55,7 +56,13 @@ export interface OwnBlock {
 }
 
 function vocabulary(block: WritingBlock | WritingInsert, aliases: readonly string[]): SlashEntry {
-  return { block, row: writingRow(block), aliases };
+  const { action, label, markdown, keys } = writingChoice(block);
+
+  return {
+    block,
+    row: { id: action, label, icon: <WritingGlyph action={action} />, markdown, keys },
+    aliases,
+  };
 }
 
 const DIAGRAM: SlashEntry = {
@@ -70,16 +77,18 @@ const TABLE: SlashEntry = {
   aliases: ["grid"],
 };
 
-const PICTURE: SlashEntry = {
-  block: SLASH_INSERT.PICTURE,
-  row: {
-    id: SLASH_INSERT.PICTURE,
-    label: "Picture",
-    icon: <ImageIcon />,
-    chord: APP_SHORTCUTS[APP_COMMAND.INSERT_PICTURE].chord,
-  },
-  aliases: ["image", "img", "photo"],
-};
+function pictureEntry(): SlashEntry {
+  return {
+    block: SLASH_INSERT.PICTURE,
+    row: {
+      id: SLASH_INSERT.PICTURE,
+      label: "Picture",
+      icon: <ImageIcon />,
+      keys: commandKeys(APP_COMMAND.INSERT_PICTURE),
+    },
+    aliases: ["image", "img", "photo"],
+  };
+}
 
 const MENTION: SlashEntry = {
   block: SLASH_INSERT.MENTION,
@@ -87,42 +96,44 @@ const MENTION: SlashEntry = {
   aliases: ["at", "person", "page"],
 };
 
-const SLASH_GROUPS: readonly SlashGroup[] = [
-  {
-    label: BLOCK_MENU_GROUP.BASIC,
-    entries: [
-      vocabulary(WRITING_BLOCK.TEXT, ["paragraph", "plain"]),
-      vocabulary(WRITING_BLOCK.HEADING_1, ["h1", "title"]),
-      vocabulary(WRITING_BLOCK.HEADING_2, ["h2", "subtitle"]),
-      vocabulary(WRITING_BLOCK.HEADING_3, ["h3"]),
-    ],
-  },
-  {
-    label: BLOCK_MENU_GROUP.LISTS,
-    entries: [
-      vocabulary(WRITING_BLOCK.BULLETED_LIST, ["ul", "bullet", "unordered"]),
-      vocabulary(WRITING_BLOCK.NUMBERED_LIST, ["ol", "ordered"]),
-      vocabulary(WRITING_BLOCK.TODO_LIST, ["todo", "task", "checkbox", "checklist"]),
-    ],
-  },
-  {
-    label: BLOCK_MENU_GROUP.BLOCKS,
-    entries: [
-      vocabulary(WRITING_BLOCK.QUOTE, ["blockquote"]),
-      vocabulary(WRITING_BLOCK.CODE_BLOCK, ["pre", "snippet"]),
-    ],
-  },
-  {
-    label: BLOCK_MENU_GROUP.INSERT,
-    entries: [
-      DIAGRAM,
-      TABLE,
-      vocabulary(WRITING_INSERT.DIVIDER, ["hr", "rule", "separator"]),
-      PICTURE,
-      MENTION,
-    ],
-  },
-];
+function everyGroup(): readonly SlashGroup[] {
+  return [
+    {
+      label: BLOCK_MENU_GROUP.BASIC,
+      entries: [
+        vocabulary(WRITING_BLOCK.TEXT, ["paragraph", "plain"]),
+        vocabulary(WRITING_BLOCK.HEADING_1, ["h1", "title"]),
+        vocabulary(WRITING_BLOCK.HEADING_2, ["h2", "subtitle"]),
+        vocabulary(WRITING_BLOCK.HEADING_3, ["h3"]),
+      ],
+    },
+    {
+      label: BLOCK_MENU_GROUP.LISTS,
+      entries: [
+        vocabulary(WRITING_BLOCK.BULLETED_LIST, ["ul", "bullet", "unordered"]),
+        vocabulary(WRITING_BLOCK.NUMBERED_LIST, ["ol", "ordered"]),
+        vocabulary(WRITING_BLOCK.TODO_LIST, ["todo", "task", "checkbox", "checklist"]),
+      ],
+    },
+    {
+      label: BLOCK_MENU_GROUP.BLOCKS,
+      entries: [
+        vocabulary(WRITING_BLOCK.QUOTE, ["blockquote"]),
+        vocabulary(WRITING_BLOCK.CODE_BLOCK, ["pre", "snippet"]),
+      ],
+    },
+    {
+      label: BLOCK_MENU_GROUP.INSERT,
+      entries: [
+        DIAGRAM,
+        TABLE,
+        vocabulary(WRITING_INSERT.DIVIDER, ["hr", "rule", "separator"]),
+        pictureEntry(),
+        MENTION,
+      ],
+    },
+  ];
+}
 
 function folded(words: string): string {
   return words.toLowerCase().replace(/[^\p{L}\p{N}]/gu, "");
@@ -152,7 +163,7 @@ function slashGroups(
   offers: BlockPickerOffers,
   ownBlocks: readonly OwnBlock[],
 ): readonly SlashGroup[] {
-  return SLASH_GROUPS.flatMap((group) => {
+  return everyGroup().flatMap((group) => {
     const entries = [
       ...group.entries,
       ...ownBlocks.flatMap((own) => (own.group === group.label ? [documentEntry(own)] : [])),

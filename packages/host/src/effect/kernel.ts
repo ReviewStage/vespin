@@ -25,22 +25,13 @@ export interface LateService<A> {
 }
 
 export const lateService = <A>(): Effect.Effect<LateService<A>> =>
-  Effect.map(Deferred.make<A>(), (deferred) => {
-    let held: Option.Option<A> = Option.none();
-
-    return {
-      value: Deferred.await(deferred),
-      set: (value) =>
-        Effect.sync(() => {
-          if (Option.isSome(held)) return false;
-          held = Option.some(value);
-          Deferred.doneUnsafe(deferred, Effect.succeed(value));
-
-          return true;
-        }),
-      peek: Effect.sync(() => held),
-    };
-  });
+  Effect.map(Deferred.make<A>(), (deferred) => ({
+    value: Deferred.await(deferred),
+    set: (value) => Deferred.succeed(deferred, value),
+    peek: Effect.flatMap(Deferred.isDone(deferred), (done) =>
+      done ? Effect.asSome(Deferred.await(deferred)) : Effect.succeedNone,
+    ),
+  }));
 
 const kernelEmit = /* @__PURE__ */ Effect.fnUntraced(function* (
   service: LateService<GatewayService>,

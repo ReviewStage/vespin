@@ -12,6 +12,7 @@ import {
   DisclosureFrame,
   DisclosureSummary,
   FoldChevronIcon,
+  GroundPress,
   IconButton,
   MoreButton,
   Stack,
@@ -96,6 +97,17 @@ function HeldDisclosure(): React.JSX.Element {
         <Text>The retry loop starts here, before the first request is sent.</Text>
       </DisclosureBody>
     </Disclosure>
+  );
+}
+
+function PressedGround(): React.JSX.Element {
+  const [presses, setPresses] = useState(0);
+
+  return (
+    <GroundPress className="cursor-press" onPress={() => setPresses((was) => was + 1)}>
+      <Text>Ground pressed {presses} times</Text>
+      <TextButton onClick={() => {}}>Its own press</TextButton>
+    </GroundPress>
   );
 }
 
@@ -225,6 +237,12 @@ function Disclosures(): React.JSX.Element {
             </DisclosureBody>
           </Disclosure>
         </div>
+      </CatalogSection>
+      <CatalogSection
+        id="ground-press"
+        title="A ground that hears a press its controls do not take"
+      >
+        <PressedGround />
       </CatalogSection>
       <CatalogSection id="disclosure-long" title="Long summary, narrow pane">
         <div className="catalog-frame">

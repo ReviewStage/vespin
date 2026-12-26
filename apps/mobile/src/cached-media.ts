@@ -6,11 +6,6 @@ import { Directory, File, Paths } from "expo-file-system";
 
 const WRITING_SUFFIX = ".writing";
 
-const KEPT_EXTENSIONS: readonly string[] = [
-  ...PICTURE_FILE_EXTENSIONS,
-  ...new Set(PLAYED_EXTENSION.values()),
-];
-
 export const KEPT_MEDIA = {
   PICTURE: "picture",
   VIDEO: "video",
@@ -31,10 +26,6 @@ export interface KeptMedia {
   readonly uri: string;
   readonly bytes: number;
   readonly kind: KeptMediaKind;
-}
-
-function keptOf(file: File, extension: string): KeptMedia {
-  return { uri: file.uri, bytes: file.size, kind: KEPT_KIND.get(extension) ?? KEPT_MEDIA.PICTURE };
 }
 
 const writing = new Map<string, Promise<string>>();
@@ -77,10 +68,10 @@ export async function cachedPlayed(
 }
 
 export function keptMedia(prefix: string, id: string): KeptMedia | undefined {
-  for (const extension of KEPT_EXTENSIONS) {
+  for (const [extension, kind] of KEPT_KIND) {
     const file = new File(Paths.cache, `${prefix}-${id}.${extension}`);
 
-    if (file.exists) return keptOf(file, extension);
+    if (file.exists) return { uri: file.uri, bytes: file.size, kind };
   }
 
   return undefined;

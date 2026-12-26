@@ -26,7 +26,6 @@ import { PRODUCT_PICTURE_FROM, PRODUCT_PICTURE_KIND } from "@repo/features/analy
 import { isPlayedType } from "@repo/features/conversation-picture-wire";
 import { LIVE_READ } from "@repo/features/live-wire";
 import type { ManagerChatThreadSummary } from "@repo/features/manager-chat-live";
-import { MANAGER_FACE_FAILED, type ManagerFace } from "@repo/features/manager-face";
 import { OLDER_READ, olderAnswerStanding, olderReads } from "@repo/features/older-reads";
 import type { PagePlace } from "@repo/features/page-wire";
 import { PICTURE_OWNER } from "@repo/features/picture-source-wire";
@@ -308,7 +307,6 @@ export function useUnarchive(
 export function useAgentRowActs(): {
   readonly stop: (agentId: string) => void;
   readonly rename: (agentId: string, title: string) => void;
-  readonly changeFace: (agentId: string, face: ManagerFace) => void;
   readonly archive: (agentId: string) => void;
   readonly unarchive: (agentId: string) => Promise<boolean>;
   readonly remove: (agentId: string) => void;
@@ -332,14 +330,6 @@ export function useAgentRowActs(): {
           refused: (answer) => ("failure" in answer ? RENAME_FAILED : undefined),
           unanswered: RENAME_FAILED,
           subject: { kind: WRITE_SUBJECT.AGENT_NAME, id: agentId },
-          retry: true,
-          went: BUZZ.SUCCESS,
-        });
-      },
-      changeFace: (agentId, face) => {
-        write(() => acts[ACT_KIND.AGENTS_FACE]({ agentId, face }), {
-          refused: (answer) => ("failure" in answer ? MANAGER_FACE_FAILED : undefined),
-          unanswered: MANAGER_FACE_FAILED,
           retry: true,
           went: BUZZ.SUCCESS,
         });
@@ -548,6 +538,16 @@ export function useManagerChatThread(
   );
 
   return useHeld(select);
+}
+
+export function useManagerChatThreadUnanswered(agentId: string, root: string): boolean {
+  const select = useMemo(() => {
+    const read = selectManagerChatThread(agentId, root);
+
+    return (state: AppStateSnapshot) => read(state)?.failed === true;
+  }, [agentId, root]);
+
+  return useQuery({ ...appStateQuery, select }).data === true;
 }
 
 export function useManagerChatThreadRetry(agentId: string, root: string): () => void {

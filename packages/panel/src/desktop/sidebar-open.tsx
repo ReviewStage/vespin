@@ -25,7 +25,6 @@ const SIDEBAR_FIELDS = [
   "me",
   "moveTask",
   "newTask",
-  "onChangeRepository",
   "onChooseWorkspace",
   "onMoveTask",
   "onOpenHistory",

@@ -3,6 +3,7 @@ import { WORKSPACE_ROLE, type WorkspaceRole } from "@repo/features/workspace-wir
 import { and, eq } from "drizzle-orm";
 import { Cause, DateTime, Effect } from "effect";
 import { Database } from "../core/query.js";
+import { memberDb } from "../core/scoped-db.js";
 import {
   GITHUB_ACCOUNT_TYPE,
   GITHUB_INSTALLATION_STATUS,
@@ -32,6 +33,12 @@ export const joinWorkspace = (
       .insert(member)
       .values({ id: randomUUID(), organizationId, userId, role, createdAt: now });
   });
+
+export const workspaceDb = <Role extends WorkspaceRole>(
+  userId: string,
+  workspaceId: string,
+  role: Role,
+) => Effect.orDie(Effect.flatMap(memberDb(userId), (db) => db.requireRole(workspaceId, role)));
 
 export const acceptInvitation = (
   organizationId: string,

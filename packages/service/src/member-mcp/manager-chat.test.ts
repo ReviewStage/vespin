@@ -20,12 +20,7 @@ import {
   openWorkspace,
 } from "@repo/database/testing";
 import { QUEUE_CHANGE } from "@repo/features/agent-wire";
-import {
-  INBOX_APPROVAL_OPTION,
-  INBOX_MESSAGE_AUTHOR,
-  INBOX_REPLY,
-  INBOX_STATUS,
-} from "@repo/features/inbox-wire";
+import { INBOX_MESSAGE_AUTHOR, INBOX_REPLY, INBOX_STATUS } from "@repo/features/inbox-wire";
 import { MANAGER_CHAT_AUTHOR } from "@repo/features/manager-chat-live";
 import { managerChatReadingAnswerSchema } from "@repo/features/manager-chat-reading-wire";
 import { ACTION_RESULT_STATUS } from "@repo/wire";
@@ -150,7 +145,7 @@ it.effect(
           answers: {
             ask: question?.id ?? expect.unreachable("the ask was not written"),
             reply: INBOX_REPLY.CHOSE,
-            choices: [INBOX_APPROVAL_OPTION.APPROVE],
+            choices: ["Approve"],
           },
           createdAt: new Date("2026-12-15T09:06:00Z"),
         });
@@ -224,7 +219,7 @@ it.effect(
         {
           threadId: rows.settled,
           open: false,
-          answer: `Chose "${INBOX_APPROVAL_OPTION.APPROVE}".`,
+          answer: 'Chose "Approve".',
         },
         { threadId: rows.teammates, open: true, waitsOnYou: false },
         { threadId: rows.asking, open: true, waitsOnYou: true },

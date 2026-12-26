@@ -46,13 +46,7 @@ function answerOf(
 }
 
 export function followTaskAsked(db: MemberDatabase, taskId: string): FollowingEffect {
-  return Effect.gen(function* () {
-    const written = yield* hostedStoreOrUnavailable(
-      followTask(db, { taskId, followerId: db.userId, machines: false }),
-    );
-
-    return yield* answerOf(taskId, written);
-  });
+  return addTaskFollowerAsked(db, taskId, db.userId);
 }
 
 export function addTaskFollowerAsked(
@@ -112,7 +106,8 @@ export function followAsMessaged(
 ): Effect.Effect<void, never, DatabaseServices> {
   const { taskId } = agent;
 
-  if (taskId === null) return followAgentAsMessaged(userId, agent.id);
+  if (taskId === null)
+    return Effect.flatMap(memberDb(userId), (db) => followAgentAsMessaged(db, agent.id));
 
   return Effect.flatMap(memberDb(userId), (db) =>
     followTask(db, { taskId, followerId: userId, machines: true }),

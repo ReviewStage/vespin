@@ -29,7 +29,7 @@ export const agentInboxSearchParamsSchema = EffectSchema.Struct({
   ),
 });
 
-export type AgentInboxSearchParams = typeof agentInboxSearchParamsSchema.Type;
+type AgentInboxSearchParams = typeof agentInboxSearchParamsSchema.Type;
 
 export const agentInboxSearchAnswerSchema = EffectSchema.Union([
   EffectSchema.Struct({ failure: EffectSchema.Literal(AGENT_CALL_FAILURE.UNANSWERED) }),

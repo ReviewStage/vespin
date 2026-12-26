@@ -1,4 +1,5 @@
 import type { DatabaseServices } from "@repo/database/core/query";
+import type { MemberDatabase } from "@repo/database/core/scoped-db";
 import type { InboxSetupAsk } from "@repo/features/inbox-wire";
 import type { SandboxRegistry } from "@repo/sandbox";
 import type { Effect } from "effect";
@@ -13,7 +14,7 @@ import type { LinearApp } from "../triggers/linear/linear-app-config.js";
 import type { SentryApp } from "../triggers/sentry/sentry-app-config.js";
 
 interface SetupConfirmReach {
-  readonly userId: string;
+  readonly db: MemberDatabase;
   readonly workspaceId: string;
 }
 

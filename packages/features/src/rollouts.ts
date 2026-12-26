@@ -1,5 +1,4 @@
 import type { WireRecord } from "@repo/wire";
-import { Schema } from "effect";
 
 export const ROLLOUT = {
   DESKTOP_RENDERER_CLIENT: "desktop-renderer-client",
@@ -18,7 +17,3 @@ export function rolloutsFrom(value: WireRecord): Rollouts {
     [ROLLOUT.DESKTOP_RENDERER_CLIENT]: value[ROLLOUT.DESKTOP_RENDERER_CLIENT] === true,
   };
 }
-
-export const rolloutsAnswerSchema = Schema.Struct({
-  rollouts: Schema.optionalKey(Schema.Record(Schema.String, Schema.Boolean)),
-});

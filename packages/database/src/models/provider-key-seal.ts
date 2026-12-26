@@ -19,6 +19,10 @@ const SEAL = {
 
 const SEAL_PURPOSE = {
   PROVIDER_KEY: { DATA_KEY: "luke/provider-key/data-key", SECRET: "luke/provider-key/key" },
+  WORKSPACE_PROVIDER_KEY: {
+    DATA_KEY: "luke/workspace-provider-key/data-key",
+    SECRET: "luke/workspace-provider-key/key",
+  },
   GITHUB_TOKEN: { DATA_KEY: "luke/github-token/data-key", SECRET: "luke/github-token/token" },
   MAC_LAUNCH: { DATA_KEY: "luke/mac-launch/data-key", SECRET: "luke/mac-launch/secrets" },
   CHATGPT_DEVICE_LOGIN: {
@@ -206,6 +210,11 @@ export interface SealOwner {
   readonly userId: string;
   readonly provider: ProviderKeyProvider;
   readonly kind: ProviderKeyKind;
+}
+
+export interface WorkspaceSealOwner {
+  readonly organizationId: string;
+  readonly provider: ProviderKeyProvider;
 }
 
 export const PROVIDER_KEY_UNREADABLE = "unreadable";
@@ -428,6 +437,58 @@ export function rewrapProviderKey(
   sealed: SealedProviderKey,
 ): Result.Result<SealedProviderKey, ProviderKeyUnreadable> {
   const wrapped = rewrapSecret(ring, SEAL_PURPOSE.PROVIDER_KEY, providerNames(owner), sealed);
+
+  return wrapped === undefined
+    ? Result.fail(PROVIDER_KEY_UNREADABLE)
+    : Result.succeed({ ...wrapped, sealedKey: sealed.sealedKey });
+}
+
+function workspaceProviderNames(owner: WorkspaceSealOwner): SealNames {
+  return [owner.organizationId, owner.provider];
+}
+
+export function sealWorkspaceProviderKey(
+  ring: KeyRing,
+  owner: WorkspaceSealOwner,
+  key: Redacted.Redacted<string>,
+): SealedProviderKey {
+  const { sealed, ...wrapped } = sealSecret(
+    ring,
+    SEAL_PURPOSE.WORKSPACE_PROVIDER_KEY,
+    workspaceProviderNames(owner),
+    key,
+  );
+
+  return { ...wrapped, sealedKey: sealed };
+}
+
+export function openWorkspaceProviderKey(
+  ring: KeyRing,
+  owner: WorkspaceSealOwner,
+  sealed: SealedProviderKey,
+): Result.Result<Redacted.Redacted<string>, ProviderKeyUnreadable> {
+  const key = openSecret(
+    ring,
+    SEAL_PURPOSE.WORKSPACE_PROVIDER_KEY,
+    workspaceProviderNames(owner),
+    sealed,
+    sealed.sealedKey,
+  );
+
+  return key === undefined ? Result.fail(PROVIDER_KEY_UNREADABLE) : Result.succeed(key);
+}
+
+export function rewrapWorkspaceProviderKey(
+  ring: KeyRing,
+  owner: WorkspaceSealOwner,
+  sealed: SealedProviderKey,
+): Result.Result<SealedProviderKey, ProviderKeyUnreadable> {
+  const wrapped = rewrapSecret(
+    ring,
+    SEAL_PURPOSE.WORKSPACE_PROVIDER_KEY,
+    workspaceProviderNames(owner),
+    sealed,
+  );
 
   return wrapped === undefined
     ? Result.fail(PROVIDER_KEY_UNREADABLE)

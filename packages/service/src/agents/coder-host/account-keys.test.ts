@@ -1,10 +1,22 @@
 import assert from "node:assert/strict";
 import { Database } from "@repo/database/core/query";
-import { parseKeyRing, sealProviderKey } from "@repo/database/models/provider-key-seal";
-import { saveProviderKey } from "@repo/database/models/provider-key-store";
+import {
+  parseKeyRing,
+  sealProviderKey,
+  sealWorkspaceProviderKey,
+} from "@repo/database/models/provider-key-seal";
+import {
+  saveProviderKey,
+  saveWorkspaceProviderKey,
+} from "@repo/database/models/provider-key-store";
 import { user } from "@repo/database/schemas/auth";
-import { openHostedStoreTestDatabase, openWorkspace } from "@repo/database/testing";
-import { AGENT_MACHINE } from "@repo/features/agent-wire";
+import {
+  openHostedStoreTestDatabase,
+  openWorkspace,
+  WORKSPACE_ROLE,
+  workspaceDb,
+} from "@repo/database/testing";
+import { AGENT_CREDENTIAL_SOURCE, AGENT_KIND, AGENT_MACHINE } from "@repo/features/agent-wire";
 import {
   type ModelApiProvider,
   PROVIDER_KEY_KIND,
@@ -15,7 +27,14 @@ import { SANDBOX_PROVIDER } from "@repo/wire";
 import { eq } from "drizzle-orm";
 import { Redacted, Result } from "effect";
 import { afterAll, test } from "vitest";
-import { keyEnvironmentOn, ownApiKeyOf } from "../../accounts/own-api-key.js";
+import {
+  agentApiKeyOf,
+  apiKeyLookupOf,
+  isOpened,
+  KEY_REACH,
+  keyEnvironmentOn,
+  ownApiKeyOf,
+} from "../../accounts/own-api-key.js";
 import { USER_ROLE } from "../../admin/admin-access.js";
 import type { SandboxedAgent } from "../machine/in-sandbox.js";
 import { ownKeyOf } from "./account-keys.js";
@@ -34,10 +53,37 @@ const ACCOUNT_KEY = {
   OPENAI: "sk-proj-account-own-key-1111",
 } as const;
 
+const WORKSPACE_KEY = {
+  ALPHA: "sk-ant-workspace-alpha-key-2222",
+  BETA: "sk-ant-workspace-beta-key-3333",
+} as const;
+
 interface Account {
   readonly userId: string;
   readonly workspaceId: string;
 }
+
+const savedKey = (
+  { userId, workspaceId }: Account,
+  provider: ProviderKeyProvider,
+  key: string,
+  options: Partial<Pick<Parameters<typeof saveProviderKey>[0], "kind" | "placement">> = {},
+) => {
+  const ring = Result.getOrThrow(parseKeyRing(Redacted.make(RING.HELD)));
+  const owner = { userId, provider, kind: options.kind ?? PROVIDER_KEY_KIND.API_KEY };
+
+  return database.run(
+    saveProviderKey({
+      ...options,
+      ...owner,
+      workspaceId,
+      sealed: sealProviderKey(ring, owner, Redacted.make(key)),
+      hint: "…test",
+      fastAccess: null,
+      now: new Date(0),
+    }),
+  );
+};
 
 async function accountWithKeys(
   saved: Partial<Record<ProviderKeyProvider, string>>,
@@ -48,32 +94,10 @@ async function accountWithKeys(
   await database.run(
     Database.use((db) => db.update(user).set({ role }).where(eq(user.id, userId))),
   );
-  const ring = parseKeyRing(Redacted.make(RING.HELD));
-
-  if (Result.isFailure(ring)) return assert.fail("not a ring");
 
   for (const [named, key] of Object.entries(saved)) {
     // SAFETY: the entries are the record's own, keyed by the providers above.
-    const providerId = named as ProviderKeyProvider;
-
-    const sealed = sealProviderKey(
-      ring.success,
-      { userId, provider: providerId, kind: PROVIDER_KEY_KIND.API_KEY },
-      Redacted.make(key),
-    );
-
-    await database.run(
-      saveProviderKey({
-        userId,
-        workspaceId,
-        provider: providerId,
-        kind: PROVIDER_KEY_KIND.API_KEY,
-        sealed,
-        hint: "sk-…test",
-        fastAccess: null,
-        now: new Date(0),
-      }),
-    );
+    await savedKey({ userId, workspaceId }, named as ProviderKeyProvider, key);
   }
 
   return { userId, workspaceId };
@@ -108,28 +132,11 @@ async function ownKey(
 async function accountWithSetupToken(): Promise<Account> {
   const userId = await database.createUser();
   const workspaceId = await database.run(openWorkspace(userId));
-  const ring = parseKeyRing(Redacted.make(RING.HELD));
-
-  if (Result.isFailure(ring)) return assert.fail("not a ring");
-
-  const owner = {
-    userId,
-    provider: PROVIDER_KEY_PROVIDER.ANTHROPIC,
-    kind: PROVIDER_KEY_KIND.CLAUDE_SETUP_TOKEN,
-  };
-
-  const token = "sk-ant-oat01-account-setup-token-1111";
-  await database.run(
-    saveProviderKey({
-      userId,
-      workspaceId,
-      provider: owner.provider,
-      kind: owner.kind,
-      sealed: sealProviderKey(ring.success, owner, Redacted.make(token)),
-      hint: "sk-ant-…1111",
-      fastAccess: null,
-      now: new Date(0),
-    }),
+  await savedKey(
+    { userId, workspaceId },
+    PROVIDER_KEY_PROVIDER.ANTHROPIC,
+    "sk-ant-oat01-account-setup-token-1111",
+    { kind: PROVIDER_KEY_KIND.CLAUDE_SETUP_TOKEN },
   );
 
   return { userId, workspaceId };
@@ -205,9 +212,6 @@ test("a Preview's stand-in key reaches an admin's cloud agent ahead of any key o
 test("a call straight to a provider, such as dictation, a chapter, or a replay's summary, never spends a key saved for a gateway, and takes the account's plain key past it", async () => {
   const userId = await database.createUser();
   const workspaceId = await database.run(openWorkspace(userId));
-  const ring = parseKeyRing(Redacted.make(RING.HELD));
-
-  if (Result.isFailure(ring)) return assert.fail("not a ring");
 
   const saved = [
     [PROVIDER_KEY_PROVIDER.ANTHROPIC, "gateway-token-anthropic", { baseUrl: "https://gw.test" }],
@@ -216,21 +220,7 @@ test("a call straight to a provider, such as dictation, a chapter, or a replay's
   ] as const;
 
   for (const [provider, key, placement] of saved) {
-    const owner = { userId, provider, kind: PROVIDER_KEY_KIND.API_KEY };
-
-    await database.run(
-      saveProviderKey({
-        userId,
-        workspaceId,
-        provider,
-        kind: owner.kind,
-        sealed: sealProviderKey(ring.success, owner, Redacted.make(key)),
-        hint: "…test",
-        fastAccess: null,
-        now: new Date(0),
-        placement,
-      }),
-    );
+    await savedKey({ userId, workspaceId }, provider, key, { placement });
   }
 
   const dictation = await database.run(
@@ -245,4 +235,139 @@ test("a call straight to a provider, such as dictation, a chapter, or a replay's
     provider: PROVIDER_KEY_PROVIDER.ANTHROPIC,
     key: ACCOUNT_KEY.ANTHROPIC,
   });
+});
+
+test("workspace API key resolution: coding agents prefer personal keys then fall back to workspace keys; Managers stay on owner keys until switched to workspace, and a side call never spends a workspace key", async () => {
+  const withPersonal = await accountWithKeys({
+    [PROVIDER_KEY_PROVIDER.ANTHROPIC]: ACCOUNT_KEY.ANTHROPIC,
+  });
+
+  const withoutPersonal = await accountWithKeys({});
+  const otherWorkspace = await accountWithKeys({});
+
+  const ring = parseKeyRing(Redacted.make(RING.HELD));
+
+  if (Result.isFailure(ring)) return assert.fail("not a ring");
+
+  for (const [{ userId, workspaceId }, key, baseUrl] of [
+    [withPersonal, WORKSPACE_KEY.ALPHA, "https://gw.alpha.test/v1"],
+    [withoutPersonal, WORKSPACE_KEY.ALPHA, "https://gw.alpha.test/v1"],
+    [otherWorkspace, WORKSPACE_KEY.BETA, null],
+  ] as const) {
+    const admin = await database.run(workspaceDb(userId, workspaceId, WORKSPACE_ROLE.ADMIN));
+
+    await database.run(
+      saveWorkspaceProviderKey(admin, {
+        provider: PROVIDER_KEY_PROVIDER.ANTHROPIC,
+        sealed: sealWorkspaceProviderKey(
+          ring.success,
+          { organizationId: workspaceId, provider: PROVIDER_KEY_PROVIDER.ANTHROPIC },
+          Redacted.make(key),
+        ),
+        hint: "sk-ant-…ws",
+        fastAccess: null,
+        now: new Date(0),
+        placement: { baseUrl },
+      }),
+    );
+  }
+
+  const env = {
+    providerKeyEncryptionKeys: Redacted.make(RING.HELD),
+    previewApiKeys: {},
+  };
+
+  const coderLookup = apiKeyLookupOf({
+    kind: AGENT_KIND.CODER,
+    credentialSource: AGENT_CREDENTIAL_SOURCE.OWNER,
+  });
+
+  const defaultManagerLookup = apiKeyLookupOf({
+    kind: AGENT_KIND.MANAGER,
+    credentialSource: AGENT_CREDENTIAL_SOURCE.OWNER,
+  });
+
+  const workspaceManagerLookup = apiKeyLookupOf({
+    kind: AGENT_KIND.MANAGER,
+    credentialSource: AGENT_CREDENTIAL_SOURCE.WORKSPACE,
+  });
+
+  const coderPersonalWins = await database.run(
+    agentApiKeyOf(
+      withPersonal.userId,
+      withPersonal.workspaceId,
+      PROVIDER_KEY_PROVIDER.ANTHROPIC,
+      env,
+      KEY_REACH.CLOUD,
+      undefined,
+      coderLookup,
+    ),
+  );
+
+  assert.ok(isOpened(coderPersonalWins));
+  assert.equal(coderPersonalWins.baseUrl, undefined);
+  assert.equal(Redacted.value(coderPersonalWins.key), ACCOUNT_KEY.ANTHROPIC);
+
+  const coderFallbackWorkspace = await database.run(
+    agentApiKeyOf(
+      withoutPersonal.userId,
+      withoutPersonal.workspaceId,
+      PROVIDER_KEY_PROVIDER.ANTHROPIC,
+      env,
+      KEY_REACH.CLOUD,
+      undefined,
+      coderLookup,
+    ),
+  );
+
+  assert.ok(isOpened(coderFallbackWorkspace));
+  assert.equal(coderFallbackWorkspace.baseUrl, "https://gw.alpha.test/v1");
+  assert.equal(Redacted.value(coderFallbackWorkspace.key), WORKSPACE_KEY.ALPHA);
+
+  const defaultManagerNoPersonal = await database.run(
+    agentApiKeyOf(
+      withoutPersonal.userId,
+      withoutPersonal.workspaceId,
+      PROVIDER_KEY_PROVIDER.ANTHROPIC,
+      env,
+      KEY_REACH.CLOUD,
+      undefined,
+      defaultManagerLookup,
+    ),
+  );
+
+  assert.equal(defaultManagerNoPersonal, undefined);
+
+  const workspaceManagerUsesWorkspace = await database.run(
+    agentApiKeyOf(
+      withPersonal.userId,
+      withPersonal.workspaceId,
+      PROVIDER_KEY_PROVIDER.ANTHROPIC,
+      env,
+      KEY_REACH.CLOUD,
+      undefined,
+      workspaceManagerLookup,
+    ),
+  );
+
+  assert.ok(isOpened(workspaceManagerUsesWorkspace));
+  assert.equal(workspaceManagerUsesWorkspace.baseUrl, "https://gw.alpha.test/v1");
+  assert.equal(Redacted.value(workspaceManagerUsesWorkspace.key), WORKSPACE_KEY.ALPHA);
+
+  const otherWorkspaceIsolated = await database.run(
+    agentApiKeyOf(
+      otherWorkspace.userId,
+      otherWorkspace.workspaceId,
+      PROVIDER_KEY_PROVIDER.ANTHROPIC,
+      env,
+      KEY_REACH.CLOUD,
+      undefined,
+      workspaceManagerLookup,
+    ),
+  );
+
+  assert.ok(isOpened(otherWorkspaceIsolated));
+  assert.equal(Redacted.value(otherWorkspaceIsolated.key), WORKSPACE_KEY.BETA);
+
+  assert.equal(await ownKey(withoutPersonal, PROVIDER_KEY_PROVIDER.ANTHROPIC), undefined);
 });

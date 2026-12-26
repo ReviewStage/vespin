@@ -9,7 +9,7 @@ import {
   type CallWindowSurface,
   callWindowPosition,
 } from "./call-window-presence";
-import { hardenedWebPreferences, refuseForeignNavigation } from "./hardened-window";
+import { refuseForeignNavigation, sidePanelOptions } from "./hardened-window";
 
 export interface CallWindowOptions {
   runMode: RunMode;
@@ -74,30 +74,18 @@ export class CallWindow implements CallWindowSurface {
     });
 
     const window = new BrowserWindow({
+      ...sidePanelOptions({
+        preloadPath: this.#options.preloadPath,
+        runMode: this.#options.runMode,
+      }),
       title: `${PRODUCT_NAME} call`,
-      show: false,
       x,
       y,
       width: CALL_WINDOW_BOUNDS.WIDTH,
       height: CALL_WINDOW_BOUNDS.HEIGHT,
-      type: "panel",
-      frame: false,
-      transparent: true,
       backgroundColor: "#00000000",
-      hasShadow: false,
-      resizable: false,
-      minimizable: false,
-      maximizable: false,
-      fullscreenable: false,
       focusable: true,
       acceptFirstMouse: true,
-      skipTaskbar: true,
-      hiddenInMissionControl: true,
-      alwaysOnTop: true,
-      webPreferences: hardenedWebPreferences({
-        preloadPath: this.#options.preloadPath,
-        runMode: this.#options.runMode,
-      }),
     });
 
     this.#window = window;

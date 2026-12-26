@@ -14,6 +14,7 @@ import {
   type FootRow,
   type MenuLastLine,
   type MenuRow,
+  type RowSearch,
   SearchableMenu,
 } from "../searchable-menu/searchable-menu.js";
 
@@ -38,6 +39,7 @@ export interface ChipPopoverFact {
 export interface ChipPopoverMenu {
   readonly heading?: string | undefined;
   readonly rows: readonly MenuRow[];
+  readonly search: RowSearch;
   readonly value?: string | undefined;
   readonly checked?: ReadonlySet<string> | undefined;
   readonly placeholder?: string | undefined;
@@ -194,6 +196,7 @@ export function ChipPopover({
             section: menu.heading ?? row.section,
             submenu: row.submenu === undefined ? undefined : closingOnPick(row.submenu, close),
           }))}
+          search={menu.search}
           value={menu.value}
           checked={menu.checked}
           placeholder={menu.placeholder}

@@ -1,17 +1,17 @@
-import { MANAGER_ROLE, type ManagerRole } from "@repo/features/agent-wire";
+import type { ManagerRole } from "@repo/features/agent-wire";
+import { LINK_ORIGIN } from "@repo/features/link-home";
 import { PRODUCT_NAME } from "@repo/features/product-name";
 import {
   SLACK_MANAGER_HANDLE_MAX_CHARS,
   slackHandleClashingChannel,
 } from "@repo/features/slack-manager-app-wire";
+import { CHIEF_OF_STAFF_NAME, isChiefOfStaff } from "@repo/features/workspace-managers-model";
 import type { SLACK_BOT_SCOPES } from "./slack-app.js";
 import { slackShownName } from "./slack-sender.js";
 
 const UNTITLED_MANAGER = "Manager";
 
 const FALLBACK_HANDLE_SUFFIX = " Manager";
-
-const CHIEF_OF_STAFF_TITLE = "Chief of Staff";
 
 const SLACK_MANIFEST_LIMIT = {
   DESCRIPTION: 140,
@@ -28,12 +28,13 @@ const SLACK_MANAGER_PATH_LEAF = {
 
 type SlackManagerPathLeaf = (typeof SLACK_MANAGER_PATH_LEAF)[keyof typeof SLACK_MANAGER_PATH_LEAF];
 
-type SlackBotScope = (typeof SLACK_BOT_SCOPES)[number];
+type SlackManagerBotScope = (typeof SLACK_BOT_SCOPES)[number] | "chat:write.customize";
 
 export const SLACK_MANAGER_BOT_SCOPES = [
   "app_mentions:read",
   "assistant:write",
   "channels:history",
+  "channels:join",
   "channels:read",
   "chat:write",
   "chat:write.customize",
@@ -48,7 +49,7 @@ export const SLACK_MANAGER_BOT_SCOPES = [
   "usergroups:read",
   "users:read",
   "users:read.email",
-] as const satisfies readonly SlackBotScope[];
+] as const satisfies readonly SlackManagerBotScope[];
 
 const SLACK_MANAGER_BOT_EVENT = {
   APP_MENTION: "app_mention",
@@ -61,52 +62,14 @@ const SLACK_MANAGER_BOT_EVENT = {
   TOKENS_REVOKED: "tokens_revoked",
 } as const;
 
-type SlackManagerBotEvent = (typeof SLACK_MANAGER_BOT_EVENT)[keyof typeof SLACK_MANAGER_BOT_EVENT];
-
 export interface SlackManagerAppManifestInput {
   readonly agentId: string;
   readonly title: string;
   readonly handle: string | null;
   readonly memberNames: readonly string[];
+  readonly creatorName: string | undefined;
+  readonly pageLink: string;
   readonly origin: string;
-}
-
-export interface SlackManagerAppManifest {
-  readonly display_information: {
-    readonly name: string;
-    readonly description: string;
-  };
-  readonly features: {
-    readonly bot_user: {
-      readonly display_name: string;
-      readonly always_online: boolean;
-    };
-    readonly agent_view: {
-      readonly agent_description: string;
-    };
-    readonly app_home: {
-      readonly home_tab_enabled: boolean;
-      readonly messages_tab_enabled: boolean;
-      readonly messages_tab_read_only_enabled: boolean;
-    };
-  };
-  readonly oauth_config: {
-    readonly redirect_urls: readonly string[];
-    readonly scopes: {
-      readonly bot: readonly SlackBotScope[];
-    };
-  };
-  readonly settings: {
-    readonly event_subscriptions: {
-      readonly request_url: string;
-      readonly bot_events: readonly SlackManagerBotEvent[];
-    };
-    readonly interactivity: {
-      readonly is_enabled: boolean;
-      readonly request_url: string;
-    };
-    readonly org_deploy_enabled: boolean;
-  };
 }
 
 function slackManagerPath(agentId: string, leaf: SlackManagerPathLeaf): string {
@@ -146,9 +109,10 @@ export function slackManagerTitle(
   manager: SlackManagerNamed,
   members: readonly SlackManagerMember[],
 ): string {
-  const title = manager.title?.trim() || UNTITLED_MANAGER;
+  if (!isChiefOfStaff(manager)) return manager.title?.trim() || UNTITLED_MANAGER;
+  const title = manager.title?.trim() || CHIEF_OF_STAFF_NAME;
 
-  if (manager.managerRole !== MANAGER_ROLE.CHIEF_OF_STAFF) return title;
+  if (title !== CHIEF_OF_STAFF_NAME) return title;
   const served = members.find((member) => member.userId === manager.userId);
 
   if (served === undefined || served.name.trim() === "") return title;
@@ -158,7 +122,7 @@ export function slackManagerTitle(
     (member) => member.userId !== served.userId && firstNameOf(member.name) === firstName,
   );
 
-  return `${shared ? served.name.trim() : firstName}'s ${CHIEF_OF_STAFF_TITLE}`;
+  return `${shared ? served.name.trim() : firstName}'s ${CHIEF_OF_STAFF_NAME}`;
 }
 
 function slackManagerBotName(title: string, memberNames: readonly string[]): string {
@@ -191,24 +155,43 @@ export function slackManagerDefaultHandle(
   return memberTaken || channelTaken ? slackManagerFallbackHandle(title) : name;
 }
 
-export function slackManagerAppManifest(
-  input: SlackManagerAppManifestInput,
-): SlackManagerAppManifest {
+function slackManagerDescription(
+  creatorName: string | undefined,
+  pageLink: string,
+  limit: number,
+): string {
+  const creator = creatorName?.trim();
+  const words = `${PRODUCT_NAME} Manager${creator ? ` created by ${creator}` : ""}`;
+  const whole = `${words}. ${pageLink}`;
+
+  if (whole.length <= limit) return whole;
+  const ending = `. ${LINK_ORIGIN}`;
+
+  return `${words.slice(0, limit - ending.length).trimEnd()}${ending}`;
+}
+
+export function slackManagerAppManifest(input: SlackManagerAppManifestInput) {
   const title = input.title.trim();
   const name = slackManagerShownHandle(input.handle, title, input.memberNames);
-  const about = `${title}, a ${PRODUCT_NAME} Manager.`;
+  const { creatorName, pageLink } = input;
 
   return {
     display_information: {
       name,
-      description: about.slice(0, SLACK_MANIFEST_LIMIT.DESCRIPTION),
+      description: slackManagerDescription(creatorName, pageLink, SLACK_MANIFEST_LIMIT.DESCRIPTION),
     },
     features: {
       bot_user: {
         display_name: name,
         always_online: true,
       },
-      agent_view: { agent_description: about.slice(0, SLACK_MANIFEST_LIMIT.AGENT_DESCRIPTION) },
+      agent_view: {
+        agent_description: slackManagerDescription(
+          creatorName,
+          pageLink,
+          SLACK_MANIFEST_LIMIT.AGENT_DESCRIPTION,
+        ),
+      },
       app_home: {
         home_tab_enabled: false,
         messages_tab_enabled: true,
@@ -232,3 +215,5 @@ export function slackManagerAppManifest(
     },
   };
 }
+
+export type SlackManagerAppManifest = ReturnType<typeof slackManagerAppManifest>;

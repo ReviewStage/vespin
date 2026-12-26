@@ -1,11 +1,12 @@
 import { INBOX_FEED, selectInboxFeed } from "@repo/host/app-state-reads";
 import { useMinute } from "@repo/ui-native";
 import { useQuery } from "@tanstack/react-query";
-import { useEffect, useRef } from "react";
+import { useEffect } from "react";
 import { AppState } from "react-native";
 import { appStateQuery } from "../host/app-state-query.js";
 import { useChosenInbox } from "../inbox/inbox-groups.js";
 import { useInboxNeedsYou } from "../inbox/use-inbox-feed.js";
+import { useOnSignOut } from "../use-on-sign-out.js";
 import { forgetInboxWidget, keepInboxWidgetNow, keepInboxWidgetSoon } from "./inbox-widget-file.js";
 
 export function useInboxWidget(signedIn: boolean): void {
@@ -32,10 +33,5 @@ export function useInboxWidget(signedIn: boolean): void {
 
     return () => subscription.remove();
   }, []);
-  const wasSignedIn = useRef(false);
-  useEffect(() => {
-    if (wasSignedIn.current && !signedIn) forgetInboxWidget();
-
-    wasSignedIn.current = signedIn;
-  }, [signedIn]);
+  useOnSignOut(signedIn, forgetInboxWidget);
 }

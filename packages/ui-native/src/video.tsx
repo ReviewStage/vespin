@@ -51,10 +51,6 @@ import { ROLE_SIZE } from "./tokens/type.js";
 
 const CANNOT_PLAY = "This video can't play here.";
 
-function chapterText(chapter: { readonly text: string }): string {
-  return chapter.text;
-}
-
 const VIDEO_PLAYER_ID = "video-player";
 
 const OPENS_IN_BROWSER = "Opens the video in the browser";
@@ -156,6 +152,7 @@ function useRefusedOnce(source: PictureSource | null | undefined, failed: boolea
 type VideoProps = {
   readonly source: PictureRef | null | undefined;
   readonly label: string;
+  readonly caption: string | undefined;
   readonly marks?: readonly RecordingMark[] | undefined;
   readonly onOpenElsewhere?: (() => void) | undefined;
   readonly tileAspect?: number | undefined;
@@ -176,7 +173,7 @@ function VideoStepList({
   const colors = useColors();
   const large = useAccessibilitySize();
   const steps = useMemo(() => recordingSteps(marks), [marks]);
-  const groups = useMemo(() => groupRecordingMarks(marks, chapterText), [marks]);
+  const groups = useMemo(() => groupRecordingMarks(marks), [marks]);
   const active = activeStepIndex(steps, currentTimeMs);
   const [closedChapters, setClosedChapters] = useState<ReadonlySet<string>>(() => new Set());
 
@@ -338,6 +335,7 @@ export function Video(props: VideoProps) {
 function PlayingVideo({
   source: ref,
   label,
+  caption,
   marks,
   onOpenElsewhere,
   tileAspect,
@@ -380,7 +378,7 @@ function PlayingVideo({
       : { kind: KEPT_KIND.VIDEO, source, name: label, plays: status === "readyToPlay" },
   );
 
-  const viewAmong = useMediaView(useViewedVideo(failed ? null : source), label, drawn);
+  const viewAmong = useMediaView(useViewedVideo(failed ? null : source), label, drawn, caption);
 
   if (source === null) {
     return (

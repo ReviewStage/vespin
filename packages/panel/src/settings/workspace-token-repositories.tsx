@@ -12,6 +12,7 @@ import {
   CONFIRM_LOSS,
   ConfirmDialog,
   type MenuRow,
+  type RepositoryPictures,
   repositoryMenuRow,
   SETTINGS_ROW_MARK_WIDTH,
   SETTINGS_SKELETON_CONTROL,
@@ -139,7 +140,7 @@ type Candidates =
 function candidatesOf(
   held: HeldRead<GitHubRepositoriesAnswer>,
   listed: readonly { readonly fullName: string }[],
-  pictures: boolean,
+  pictures: RepositoryPictures,
 ): Candidates {
   const list = heldValue(held);
 

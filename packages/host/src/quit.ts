@@ -11,7 +11,6 @@ type QuitStage = (typeof QUIT_STAGE)[keyof typeof QUIT_STAGE];
 export interface DesktopQuit {
   readonly stage: () => QuitStage;
   readonly launchStanding: () => boolean;
-  readonly beforeTeardown: (step: () => void) => void;
   readonly holdWhile: (hold: () => boolean) => void;
   readonly held: () => boolean;
   readonly teardown: () => Promise<void>;
@@ -22,15 +21,11 @@ export function desktopQuit(): DesktopQuit {
   let stage: QuitStage = QUIT_STAGE.STANDING;
   let close: (() => Promise<void>) | undefined;
   let tearingDown: Promise<void> | undefined;
-  const preamble: (() => void)[] = [];
   const holds: (() => boolean)[] = [];
 
   return {
     stage: () => stage,
     launchStanding: () => stage === QUIT_STAGE.STANDING,
-    beforeTeardown: (step) => {
-      preamble.push(step);
-    },
     holdWhile: (hold) => {
       holds.push(hold);
     },
@@ -48,8 +43,6 @@ export function desktopQuit(): DesktopQuit {
     teardown: () => {
       if (tearingDown) return tearingDown;
       stage = QUIT_STAGE.TEARING_DOWN;
-
-      for (const step of preamble) step();
       tearingDown = (close?.() ?? Promise.resolve()).finally(() => {
         stage = QUIT_STAGE.TORN_DOWN;
       });

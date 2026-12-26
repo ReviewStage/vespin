@@ -1,7 +1,7 @@
 import { Schema as EffectSchema } from "effect";
 import { agentGitHubImageParamsSchema, PULL_REQUEST_PART } from "./agent-view.js";
 import { OVERVIEW_BOUNDS } from "./agent-wire.js";
-import { pullRequestsContract } from "./contract/pull-requests.js";
+import { operationsContract } from "./contract/operations.js";
 import {
   githubPullRequestNumberSchema,
   githubRepositoryFullNameSchema,
@@ -11,7 +11,7 @@ import { pullRequestActionRequestSchema } from "./pull-request-write-wire.js";
 import { workspaceIdSchema } from "./task-wire.js";
 
 export const REPOSITORY_PULL_REQUEST_CALL_FAILURE = failureSetOf({
-  pullRequests: pullRequestsContract,
+  pullRequests: operationsContract.pullRequests,
 });
 
 const repositoryPlaceFields = {
@@ -63,28 +63,34 @@ export const repositoryGitHubImageParamsSchema = EffectSchema.Struct({
   src: agentGitHubImageParamsSchema.fields.src,
 });
 
-const repositoryPullRequestAnswerViewSchema = answerView(pullRequestsContract.pullRequest);
+const repositoryPullRequestAnswerViewSchema = answerView(
+  operationsContract.pullRequests.pullRequest,
+);
 
 export type RepositoryPullRequestAnswerView = typeof repositoryPullRequestAnswerViewSchema.Type;
 
-export const repositoryChangesAnswerViewSchema = answerView(pullRequestsContract.changes);
+export const repositoryChangesAnswerViewSchema = answerView(
+  operationsContract.pullRequests.changes,
+);
 
 export type RepositoryChangesAnswerView = typeof repositoryChangesAnswerViewSchema.Type;
 
 const repositoryOverviewPullRequestAnswerViewSchema = answerView(
-  pullRequestsContract.overviewPullRequest,
+  operationsContract.pullRequests.overviewPullRequest,
 );
 
 export type RepositoryOverviewPullRequestAnswerView =
   typeof repositoryOverviewPullRequestAnswerViewSchema.Type;
 
-const repositoryOverviewChecksAnswerViewSchema = answerView(pullRequestsContract.overviewChecks);
+const repositoryOverviewChecksAnswerViewSchema = answerView(
+  operationsContract.pullRequests.overviewChecks,
+);
 
 export type RepositoryOverviewChecksAnswerView =
   typeof repositoryOverviewChecksAnswerViewSchema.Type;
 
 const repositoryOverviewConversationAnswerViewSchema = answerView(
-  pullRequestsContract.overviewConversation,
+  operationsContract.pullRequests.overviewConversation,
 );
 
 export type RepositoryOverviewConversationAnswerView =
@@ -99,20 +105,28 @@ export const repositoryConversationOlderAnswerSchema = EffectSchema.Union([
 
 export type RepositoryConversationOlderAnswer = typeof repositoryConversationOlderAnswerSchema.Type;
 
-export const repositoryEditHistoryAnswerViewSchema = answerView(pullRequestsContract.editHistory);
+export const repositoryEditHistoryAnswerViewSchema = answerView(
+  operationsContract.pullRequests.editHistory,
+);
 
 export type RepositoryEditHistoryAnswerView = typeof repositoryEditHistoryAnswerViewSchema.Type;
 
-const repositoryReviewOptionsAnswerViewSchema = answerView(pullRequestsContract.reviewOptions);
+const repositoryReviewOptionsAnswerViewSchema = answerView(
+  operationsContract.pullRequests.reviewOptions,
+);
 
 export type RepositoryReviewOptionsAnswerView = typeof repositoryReviewOptionsAnswerViewSchema.Type;
 
-export const repositoryPullRequestWriteAnswerViewSchema = answerView(pullRequestsContract.action);
+export const repositoryPullRequestWriteAnswerViewSchema = answerView(
+  operationsContract.pullRequests.action,
+);
 
 export type RepositoryPullRequestWriteAnswerView =
   typeof repositoryPullRequestWriteAnswerViewSchema.Type;
 
-const repositoryPullRequestViewedAnswerViewSchema = answerView(pullRequestsContract.viewed);
+const repositoryPullRequestViewedAnswerViewSchema = answerView(
+  operationsContract.pullRequests.viewed,
+);
 
 export type RepositoryPullRequestViewedAnswerView =
   typeof repositoryPullRequestViewedAnswerViewSchema.Type;

@@ -10,6 +10,7 @@ import { HOST_NAMED_HANDOVER_BOUND } from "./sandbox-checkout.js";
 export const BOOT_STAGE = {
   HANDOVER: "handover",
   CHECKOUT: "checkout",
+  IDENTITY: "identity",
   CREDENTIAL: "credential",
   READY: "ready",
 } as const;
@@ -19,6 +20,7 @@ type BootStage = (typeof BOOT_STAGE)[keyof typeof BOOT_STAGE];
 const LAUNCH_STEP_OF = {
   [BOOT_STAGE.HANDOVER]: LAUNCH_STEP.WORKSPACE_HANDOVER,
   [BOOT_STAGE.CHECKOUT]: LAUNCH_STEP.CHECKOUT,
+  [BOOT_STAGE.IDENTITY]: LAUNCH_STEP.GIT_IDENTITY,
   [BOOT_STAGE.CREDENTIAL]: LAUNCH_STEP.GITHUB_TOKEN,
   [BOOT_STAGE.READY]: LAUNCH_STEP.READY_SCRIPT,
 } as const satisfies Record<BootStage, LaunchStep>;

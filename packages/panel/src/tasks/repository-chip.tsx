@@ -1,6 +1,7 @@
 import type { GitHubRepository } from "@repo/features";
 import { GITHUB_ACCESS } from "@repo/features/github-repositories-wire";
 import { INTEGRATION_PROVIDER } from "@repo/features/integration-wire";
+import { ROW_SEARCH } from "@repo/features/search-score";
 import { FAILURE_SURFACE } from "@repo/features/shown-failure";
 import { CHOOSE_REPOSITORY, NO_REPOSITORY } from "@repo/features/task-list-model";
 import type { TaskSummary } from "@repo/features/task-wire";
@@ -29,8 +30,8 @@ import {
   ProviderMark,
   RepositoryCard,
   RepositoryPicture,
+  type RepositoryPictures,
   repositoryMenuRow,
-  SEARCHABLE_MENU_LAYER,
   SearchableMenu,
   Spinner,
   Tooltip,
@@ -60,7 +61,7 @@ export interface RepositoryChooser {
   recent: () => readonly string[];
   reading?: boolean | undefined;
   openGitHub: (url: string) => void;
-  pictures: boolean;
+  pictures: RepositoryPictures;
   scope?: string | undefined;
   manages: boolean;
   connected?: boolean | undefined;
@@ -159,7 +160,7 @@ function listedIn(reached: readonly GitHubRepository[], repository: string): boo
 function repositoryRows(
   recent: readonly string[],
   reached: readonly GitHubRepository[] | undefined,
-  pictures: boolean,
+  pictures: RepositoryPictures,
 ): MenuRow[] {
   const names =
     reached === undefined ? [...recent] : recent.filter((each) => listedIn(reached, each));
@@ -253,6 +254,7 @@ function repositoryMenu(
 ): React.ReactNode {
   return place.drawn.mounted ? (
     <SearchableMenu
+      search={ROW_SEARCH}
       {...repositoryMenuProps(menu, place.menuId)}
       align={menu.align}
       leaving={place.drawn.leaving}
@@ -263,7 +265,7 @@ function repositoryMenu(
   ) : null;
 }
 
-function firstPicture(repository: string, pictures: boolean): React.JSX.Element {
+function firstPicture(repository: string, pictures: RepositoryPictures): React.JSX.Element {
   return <RepositoryPicture repository={repository} pictures={pictures} size={AVATAR_SIZE.GLYPH} />;
 }
 
@@ -462,30 +464,6 @@ export function useRepositoryMenu(props: RepositoryMenuProps): RepositoryMenu {
       ),
     menu: repositoryMenu(place, { ...listing.menu, align: props.align ?? POPOVER_ALIGN.END }),
   };
-}
-
-export function RepositoryMenuPanel(
-  props: RepositoryMenuProps & {
-    onBack: () => void;
-    onClose: () => void;
-  },
-): React.JSX.Element {
-  const { onBack, onClose } = props;
-  const id = useId();
-
-  const listing = useRepositoryListing(props, true, (pick) => {
-    onClose();
-    pick();
-  });
-
-  return (
-    <SearchableMenu
-      {...repositoryMenuProps(listing.menu, id)}
-      layer={SEARCHABLE_MENU_LAYER.EMBEDDED}
-      onClose={onBack}
-      onLeave={() => undefined}
-    />
-  );
 }
 
 interface ChipStanding {

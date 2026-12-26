@@ -1,12 +1,11 @@
-import { randomUUID } from "node:crypto";
 import { it } from "@effect/vitest";
 import { Database } from "@repo/database/core/query";
 import { agentTable } from "@repo/database/schemas/agent";
-import { user } from "@repo/database/schemas/auth";
 import { hostedUsage } from "@repo/database/schemas/usage";
 import {
   getTestDB,
   joinWorkspace,
+  openAccount,
   openAgentOnOwnTask,
   openedPullRequest,
   openWorkspace,
@@ -31,14 +30,6 @@ import { readAdminWorkspaceSource, readAdminWorkspacesSource } from "./admin-wor
 const MERGED_DAY = "2026-11-10";
 const MERGED_AT = Date.parse(`${MERGED_DAY}T12:00:00Z`);
 const NOW = Date.parse("2026-11-12T12:00:00Z");
-
-const openAccount = Effect.gen(function* () {
-  const db = yield* Database;
-  const id = `user-${randomUUID()}`;
-  yield* db.insert(user).values({ id, name: "Test User", email: `${id}@app.test` });
-
-  return id;
-});
 
 function mergedPullRequest(number: number) {
   return {

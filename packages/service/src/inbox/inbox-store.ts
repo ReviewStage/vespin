@@ -23,6 +23,7 @@ import {
 import { InstantColumnSchema } from "@repo/database/models/columns";
 import { transactionArmingDueChecks } from "@repo/database/models/due-checks";
 import { fromMessageReachedBy, threadFromMessage } from "@repo/database/models/from-message";
+import { AGENT_HOME_REPOSITORY } from "@repo/database/models/home-repository";
 import {
   dropInboxMessageVersion,
   keepInboxMessageVersions,
@@ -256,8 +257,6 @@ type FileContent = HeldFile | LandedFile;
 type InboxImage = { readonly contentType: ConversationMediaType } & FileContent;
 
 export type StoredInboxImage = InboxImage & { readonly stored: StoredAttachment };
-
-export type InboxNamedImage = InboxImage & { readonly name: string };
 
 interface MessageFile {
   readonly name: string;
@@ -1011,9 +1010,10 @@ const findOpenSetupAsks = SqlSchema.findAll({
     workspaceId: Schema.NullOr(Schema.String),
     agentId: Schema.NullOr(Schema.String),
     subject: Schema.NullOr(Schema.String),
+    to: Schema.NullOr(Schema.String),
   }),
   Result: Schema.Struct({ itemId: Schema.String, askId: Schema.String }),
-  execute: ({ userId, key, workspaceId, agentId, subject }) =>
+  execute: ({ userId, key, workspaceId, agentId, subject, to }) =>
     Database.use((db) =>
       db
         .select({ itemId: inboxItem.id, askId: inboxMessage.id })
@@ -1029,6 +1029,7 @@ const findOpenSetupAsks = SqlSchema.findAll({
             workspaceId === null ? undefined : eq(inboxItem.organizationId, workspaceId),
             agentId === null ? undefined : eq(inboxItem.agentId, agentId),
             subject === null ? undefined : sql`${inboxMessage.ask} ->> 'subject' = ${subject}`,
+            to === null ? undefined : sql`${inboxMessage.ask} -> 'change' ->> 'to' = ${to}`,
           ),
         ),
     ),
@@ -1040,8 +1041,9 @@ export function readOpenSetupAsks(
   workspaceId: string | null,
   agentId: string | null = null,
   subject: string | null = null,
+  to: string | null = null,
 ): InboxStoreEffect<readonly { readonly itemId: string; readonly askId: string }[]> {
-  return findOpenSetupAsks({ userId, key, workspaceId, agentId, subject });
+  return findOpenSetupAsks({ userId, key, workspaceId, agentId, subject, to });
 }
 
 const findAnsweringMessage = SqlSchema.findOneOption({
@@ -1796,7 +1798,7 @@ export function accountInboxLiveStatements(userId: string, reached: SQL) {
         waitsOn: WAITS_ON,
         automationId: outerJoined(automation.id),
         automationName: outerJoined(automation.name),
-        repository: agentTable.repository,
+        repository: AGENT_HOME_REPOSITORY,
         workspaceId: sql<string | null>`${agentTable.organizationId}`,
         title: inboxItem.title,
         revision: inboxItem.revision,
@@ -2007,7 +2009,6 @@ export function accountItemsLiveStatements(reader: AccountItemsReader, since: Da
 }
 
 export const UNREAD_CARRIED = {
-  NONE: "none",
   WAITING_ON_READER: "waiting-on-reader",
   ANY: "any",
 } as const;
@@ -2020,10 +2021,8 @@ export interface AccountItemsReader extends InboxReader {
   readonly unreadCarried: UnreadCarried;
 }
 
-function unreadCarriedFor(userId: string, carried: UnreadCarried): SQL | undefined {
+function unreadCarriedFor(userId: string, carried: UnreadCarried): SQL {
   switch (carried) {
-    case UNREAD_CARRIED.NONE:
-      return undefined;
     case UNREAD_CARRIED.WAITING_ON_READER:
       return sql`(${WAITS_ON} = ${userId} and ${unreadFor(userId)})`;
     case UNREAD_CARRIED.ANY:
@@ -2035,11 +2034,7 @@ export function accountItemsCarried(reader: AccountItemsReader): SQL {
   return and(reader.reached, withinWindow(reader)) ?? sql`true`;
 }
 
-function settledWithin({ userId, settledSince, unreadCarried }: AccountItemsReader): SQL {
-  if (unreadCarried === UNREAD_CARRIED.NONE) {
-    return sql`greatest(${inboxItem.updatedAt}, ${inboxItem.settledAt}, ${remindAtFor(userId)}) >= ${settledSince}`;
-  }
-
+function settledWithin({ userId, settledSince }: AccountItemsReader): SQL {
   return (
     or(
       isNotNull(remindAtFor(userId)),
@@ -2069,7 +2064,7 @@ export function accountSettledFrom(db: MemberDatabase): InboxStoreEffect<number>
       and(
         ne(inboxItem.status, INBOX_STATUS.OPEN),
         isNull(remindAtFor(db.userId)),
-        carried === undefined ? undefined : sql`not coalesce(${carried}, false)`,
+        sql`not coalesce(${carried}, false)`,
       ),
     )
     .orderBy(desc(key))
@@ -2275,9 +2270,7 @@ function movedMessagesOf(read: SQL | undefined, moved: SyncMoved): SQL | undefin
 }
 
 function movesReader(reader: AccountItemsReader): AccountItemsReader {
-  return reader.unreadCarried === UNREAD_CARRIED.NONE
-    ? reader
-    : { ...reader, unreadCarried: UNREAD_CARRIED.ANY };
+  return { ...reader, unreadCarried: UNREAD_CARRIED.ANY };
 }
 
 export function accountItemsDeltaStatements(
@@ -5628,26 +5621,22 @@ export function replyInboxItem(
   agent: Pick<InboxAgent, "userId" | "agentId">,
   key: string,
   text: string,
-  pictures: readonly InboxNamedImage[] = [],
-): InboxFileWriteEffect<Option.Option<InboxItem>> {
-  return withAttachmentUploads(
-    Effect.gen(function* () {
-      const found = yield* findAgentItem({ ...agent, key });
+): InboxStoreEffect<Option.Option<InboxItem>> {
+  return Effect.gen(function* () {
+    const found = yield* findAgentItem({ ...agent, key });
 
-      if (Option.isNone(found)) return Option.none();
-      const files = yield* Effect.forEach(pictures, messageFileOf);
+    if (Option.isNone(found)) return Option.none();
 
-      const written = yield* writeInboxMessage(
-        agent.userId,
-        found.value.id,
-        { author: INBOX_MESSAGE_AUTHOR.AGENT, addresseeId: null },
-        text,
-        files,
-      );
+    const written = yield* writeInboxMessage(
+      agent.userId,
+      found.value.id,
+      { author: INBOX_MESSAGE_AUTHOR.AGENT, addresseeId: null },
+      text,
+      [],
+    );
 
-      return Option.map(written, (each) => each.item);
-    }),
-  );
+    return Option.map(written, (each) => each.item);
+  });
 }
 
 export function withdrawInboxMessage(

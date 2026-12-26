@@ -1,11 +1,20 @@
-import { formatCount } from "@repo/features/number-format";
-import { andListParts } from "@repo/features/words";
 import { Fragment, type ReactNode } from "react";
+import { countText } from "../../number-text.js";
 import { Badge } from "../badge/badge.js";
 import { CHIP_LOOK, CHIP_SIZE, Chip } from "../chip/chip.js";
 import { HoverCard, HoverCardHead } from "../hover-card/hover-card.js";
 import { GAP, Inline, LAYOUT_ELEMENT } from "../layout/layout.js";
 import { Tooltip } from "../tooltip/hint.js";
+
+const AND = new Intl.ListFormat("en-US", { style: "long", type: "conjunction" });
+
+type ListPart = { readonly item: number } | { readonly words: string };
+
+function listParts(count: number): readonly ListPart[] {
+  return AND.formatToParts(Array.from({ length: count }, (_, at) => String(at))).map((part) =>
+    part.type === "element" ? { item: Number(part.value) } : { words: part.value },
+  );
+}
 
 const REACTIONS_WORDS = "Reactions";
 
@@ -29,7 +38,7 @@ export interface ReactionChipProps {
 function ReactorWords({ reactors }: { reactors: readonly ReactNode[] }): React.JSX.Element {
   return (
     <>
-      {andListParts(reactors.length).map((part, at) => (
+      {listParts(reactors.length).map((part, at) => (
         <Fragment key={at}>{"words" in part ? part.words : reactors[part.item]}</Fragment>
       ))}
     </>
@@ -71,7 +80,7 @@ export function ReactionChip({
         {emoji}
       </span>
       <span className="tabular-nums" aria-hidden="true">
-        {formatCount(count)}
+        {countText(count)}
       </span>
     </>
   );

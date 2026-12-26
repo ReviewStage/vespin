@@ -2,11 +2,6 @@ import { useState } from "react";
 
 export interface SendQueue {
   readonly after: (key: string, send: () => Promise<void>) => void;
-  readonly settled: (key: string) => Promise<void>;
-}
-
-function done(): undefined {
-  return undefined;
 }
 
 function sendQueue(): SendQueue {
@@ -17,7 +12,6 @@ function sendQueue(): SendQueue {
       const before = newest.get(key) ?? Promise.resolve();
       newest.set(key, before.then(send));
     },
-    settled: (key) => (newest.get(key) ?? Promise.resolve()).then(done, done),
   };
 }
 

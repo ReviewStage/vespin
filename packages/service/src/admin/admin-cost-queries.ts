@@ -9,11 +9,7 @@ import { user } from "@repo/database/schemas/auth";
 import { conversations, turns } from "@repo/database/schemas/storage";
 import { hostedUsage } from "@repo/database/schemas/usage";
 import { CONVERSATION_KIND, CONVERSATION_RUNTIME } from "@repo/database/storage-vocabulary";
-import {
-  type AdminCost,
-  type AdminCostAccountInfo,
-  COST_SOURCE,
-} from "@repo/features/admin-cost-wire";
+import { type AdminCost, COST_SOURCE } from "@repo/features/admin-cost-wire";
 import type { AdminMetricsScope, AdminMetricsWindow } from "@repo/features/admin-wire";
 import { and, eq, gt, gte, isNotNull, lt, sql, sum } from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
@@ -21,7 +17,6 @@ import { Effect, Option, Result, Schema } from "effect";
 import { SqlSchema } from "effect/sql";
 import { DAY_MS } from "../core.js";
 import { ModelCatalog } from "../providers/model-catalog.js";
-import { isAdminRole } from "./admin-access.js";
 import { utcDay } from "./admin-activity-queries.js";
 import {
   type AdminCostSecondsRow,
@@ -35,7 +30,7 @@ import { dayStart } from "./admin-metrics.js";
 import {
   AdminMetricsScopeSchema,
   AggregateColumnSchema,
-  findAccountFaces,
+  accountFacesById,
   keptByScope,
   NullableAggregateColumnSchema,
 } from "./admin-queries.js";
@@ -44,7 +39,6 @@ const UsageFilterSchema = Schema.Struct({
   fetchStart: Schema.Date,
   fetchStartDay: Schema.String,
   scope: AdminMetricsScopeSchema,
-  userId: Schema.NullOr(Schema.String),
 });
 
 type UsageFilter = typeof UsageFilterSchema.Type;
@@ -53,18 +47,7 @@ const MergedWindowFilterSchema = Schema.Struct({
   windowStart: Schema.Date,
   windowEnd: Schema.Date,
   scope: AdminMetricsScopeSchema,
-  userId: Schema.NullOr(Schema.String),
 });
-
-function keptAccounts(filter: {
-  readonly scope: AdminMetricsScope;
-  readonly userId: string | null;
-}) {
-  return and(
-    keptByScope(filter.scope),
-    filter.userId === null ? undefined : eq(user.id, filter.userId),
-  );
-}
 
 const parentConversation = alias(conversations, "parent_conversation");
 
@@ -111,7 +94,11 @@ const findTokenUsage = SqlSchema.findAll({
         .innerJoin(conversations, eq(conversations.id, turns.conversationId))
         .leftJoin(parentConversation, eq(parentConversation.id, conversations.parentConversationId))
         .where(
-          and(isNotNull(turns.usage), gte(TURN_INSTANT, filter.fetchStart), keptAccounts(filter)),
+          and(
+            isNotNull(turns.usage),
+            gte(TURN_INSTANT, filter.fetchStart),
+            keptByScope(filter.scope),
+          ),
         )
         .as("shares");
 
@@ -169,7 +156,7 @@ const findDictationSeconds = SqlSchema.findAll({
           and(
             gte(hostedUsage.day, filter.fetchStartDay),
             gt(hostedUsage.dictationSeconds, 0),
-            keptAccounts(filter),
+            keptByScope(filter.scope),
           ),
         )
         .groupBy(hostedUsage.day, hostedUsage.userId),
@@ -192,7 +179,7 @@ const findMergedPullRequestsTotal = SqlSchema.findOneOption({
           and(
             gte(PULL_REQUEST_MERGED_AT_MS, filter.windowStart.getTime()),
             lt(PULL_REQUEST_MERGED_AT_MS, filter.windowEnd.getTime()),
-            keptAccounts(filter),
+            keptByScope(filter.scope),
           ),
         ),
     ),
@@ -218,7 +205,7 @@ const findMergedPullRequestsByAccount = SqlSchema.findAll({
           and(
             gte(PULL_REQUEST_MERGED_AT_MS, filter.windowStart.getTime()),
             lt(PULL_REQUEST_MERGED_AT_MS, filter.windowEnd.getTime()),
-            keptAccounts(filter),
+            keptByScope(filter.scope),
           ),
         )
         .groupBy(agentTable.userId),
@@ -236,7 +223,6 @@ function readAdminCostUsage(input: {
   now: number;
   windowDays: AdminMetricsWindow;
   scope: AdminMetricsScope;
-  userId?: string | undefined;
 }): Effect.Effect<AdminCostUsage, StoreFailure, DatabaseServices> {
   return Effect.gen(function* () {
     const keys = costWindowKeys(input.now, input.windowDays);
@@ -248,14 +234,12 @@ function readAdminCostUsage(input: {
       fetchStart: dayStart(fetchStartDay),
       fetchStartDay,
       scope: input.scope,
-      userId: input.userId ?? null,
     };
 
     const mergedFilter = {
       windowStart: dayStart(windowStartDay),
       windowEnd: new Date(dayStart(windowEndDay).getTime() + DAY_MS),
       scope: input.scope,
-      userId: input.userId ?? null,
     };
 
     const [tokens, dictation, mergedTotal, mergedByAccount] = yield* Effect.all(
@@ -302,20 +286,7 @@ export function readAdminCost(input: {
     const offered = Result.isSuccess(read) ? read.success : [];
     const priced = priceCostUsage(usage, offered);
     const ids = topCostAccountIds(priced, input.now, input.windowDays);
-    const rows = ids.length === 0 ? [] : yield* findAccountFaces(ids);
-
-    const accounts = new Map<string, AdminCostAccountInfo>(
-      rows.map((row) => [
-        row.id,
-        {
-          id: row.id,
-          name: row.name,
-          email: row.email,
-          image: row.image,
-          admin: isAdminRole(row.role),
-        },
-      ]),
-    );
+    const accounts = yield* accountFacesById(ids);
 
     return buildAdminCost({
       priced,

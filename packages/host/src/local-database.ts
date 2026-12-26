@@ -1,6 +1,7 @@
 import type { KeepCollection, StoredKind } from "@repo/sync";
 import { Context, Data, Effect, Option, Path, Predicate, Schema, type Scope } from "effect";
 import * as FileSystem from "effect/FileSystem";
+import { type CacheGenerations, generationDropped } from "./cache-generations.js";
 import { INBOX_THREAD } from "./inbox-collections.js";
 import { INBOX_MESSAGE } from "./inbox-messages.js";
 import { keptRowSchemas } from "./kept-lists.js";
@@ -37,6 +38,17 @@ export const META_KEY = {
   SCHEMA_HASH: "schemaHash",
   ROWS_GENERATION: "rowsGeneration",
 } as const;
+
+const heldReadTable = (name: string) => `CREATE TABLE ${name} (
+  read TEXT NOT NULL,
+  key TEXT NOT NULL,
+  version INTEGER NOT NULL,
+  at INTEGER NOT NULL,
+  size INTEGER NOT NULL DEFAULT 0,
+  json TEXT NOT NULL,
+  PRIMARY KEY (read, key)
+) WITHOUT ROWID;
+`;
 
 const CREATE_TABLES = `
 CREATE TABLE IF NOT EXISTS row (
@@ -75,16 +87,7 @@ CREATE TABLE IF NOT EXISTS draft (
   task TEXT PRIMARY KEY,
   draft TEXT NOT NULL
 ) WITHOUT ROWID;
-CREATE TABLE IF NOT EXISTS held_read (
-  read TEXT NOT NULL,
-  key TEXT NOT NULL,
-  version INTEGER NOT NULL,
-  at INTEGER NOT NULL,
-  size INTEGER NOT NULL DEFAULT 0,
-  json TEXT NOT NULL,
-  PRIMARY KEY (read, key)
-) WITHOUT ROWID;
-CREATE TABLE IF NOT EXISTS meta (
+${heldReadTable("IF NOT EXISTS held_read")}CREATE TABLE IF NOT EXISTS meta (
   key TEXT PRIMARY KEY,
   value TEXT NOT NULL
 ) WITHOUT ROWID;
@@ -101,17 +104,7 @@ DELETE FROM held WHERE NOT EXISTS (SELECT 1 FROM row WHERE row.kind = held.kind 
 UPDATE cursor SET cursor = NULL;
 `;
 
-const HELD_READ_SIZED = `
-CREATE TABLE held_read_sized (
-  read TEXT NOT NULL,
-  key TEXT NOT NULL,
-  version INTEGER NOT NULL,
-  at INTEGER NOT NULL,
-  size INTEGER NOT NULL DEFAULT 0,
-  json TEXT NOT NULL,
-  PRIMARY KEY (read, key)
-) WITHOUT ROWID;
-`;
+const HELD_READ_SIZED = heldReadTable("held_read_sized");
 
 const HELD_READ_SIZED_IN_PLACE = `
 DROP TABLE held_read;
@@ -176,23 +169,19 @@ export interface KeptStoreSize {
   readonly evictedKinds: number;
 }
 
+export type KeptReadNow = (
+  sql: string,
+  parameters: readonly LocalDatabaseValue[],
+) => readonly LocalDatabaseRow[] | undefined;
+
 export interface KeptCollectionsDatabase {
   readonly keep: (stored: StoredKind) => KeepCollection;
+  readonly readNow?: KeptReadNow | undefined;
   readonly close: () => Promise<void>;
   readonly generations?: CacheGenerations | undefined;
   readonly words?: ((file: string) => Promise<KeptWordsDatabase>) | undefined;
   readonly parking?: Parking | undefined;
   readonly sized?: (() => Promise<KeptStoreSize>) | undefined;
-}
-
-interface CacheGenerations {
-  readonly claimCacheGeneration?: (collectionId: string) => Promise<{ readonly claimId: string }>;
-  readonly rotateCacheGeneration?: (
-    collectionId: string,
-    claimId: string,
-  ) => Promise<{ readonly claimId: string }>;
-  readonly releaseCacheGenerationClaim?: (claimId: string) => Promise<void>;
-  readonly settleCacheClaims?: () => Promise<void>;
 }
 
 const RETIRED_STORED = ["inboxItem", "pin", "managerPin"] as const;
@@ -240,6 +229,7 @@ export type { KeptWordsDatabase } from "./kept-words.js";
 
 export interface KeptCollections {
   readonly keep: (stored: StoredKind) => KeepCollection | undefined;
+  readonly readNow?: KeptReadNow | undefined;
   readonly words: KeptWords;
   readonly retired: Effect.Effect<void, LocalDatabaseFailed>;
   readonly settled: Effect.Effect<void, LocalDatabaseFailed>;
@@ -464,12 +454,7 @@ function retiredCollectionsDropped(
   return Effect.tryPromise({
     try: async () => {
       for (const name of retired) {
-        const claim = await generations.claimCacheGeneration?.(name);
-
-        if (claim === undefined) continue;
-        const rotated = await generations.rotateCacheGeneration?.(name, claim.claimId);
-
-        if (rotated !== undefined) await generations.releaseCacheGenerationClaim?.(rotated.claimId);
+        await generationDropped(generations, name);
       }
     },
     catch: (cause) => new LocalDatabaseFailed({ accountId, cause }),
@@ -569,6 +554,7 @@ export const keptCollectionsAt = Effect.fn("host/keptCollectionsAt")(function* (
 
   return {
     keep,
+    readNow: opened.readNow,
     words:
       wordsParked === undefined
         ? keptWordsInMemory()

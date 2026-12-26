@@ -2,12 +2,12 @@ import { INBOX_SCOPE_KIND } from "@repo/features/agent-view";
 import type { InboxFields } from "@repo/features/inbox-digest";
 import { inboxRowOf } from "@repo/features/inbox-digest";
 import { type InboxListed, NEEDS_YOU, taskHolder } from "@repo/features/inbox-list-model";
-import type { AppInboxItems, AppInboxSlice, AppInboxWaitingItem } from "@repo/host/app-state";
+import type { AppInboxItems, AppInboxWaitingItem } from "@repo/host/app-state";
 import { heldValue } from "@repo/host/held-read";
-import { HoverCard, HoverCardHead, HoverCardNote, Time, useMinute } from "@repo/ui";
-
+import { HoverCard, HoverCardHead, HoverCardNote, useMinute } from "@repo/ui";
 import { type ReactNode, useMemo } from "react";
 import { useTaskListCollections, useTaskListRow } from "../task-list-collections.js";
+import { Time } from "../time.js";
 import { selectInbox, useAppStateSlice } from "../use-app-state.js";
 import { InboxItemCard } from "./inbox-item-parts.js";
 import { useMentionedPlace } from "./mentioned-place.js";
@@ -17,10 +17,6 @@ type InboxItemPlace =
   | { readonly taskId: string; readonly itemId: string }
   | { readonly agentId: string; readonly itemId: string }
   | { readonly itemId: string };
-
-function waitingTaskOf(inbox: AppInboxSlice | undefined, itemId: string): string | undefined {
-  return inbox?.waiting.find((task) => task.items.some((each) => each.id === itemId))?.taskId;
-}
 
 interface FedItem {
   readonly item: InboxFields;
@@ -54,7 +50,6 @@ function useLinkedItem(place: InboxItemPlace): InboxListed | undefined {
   const namedAgent = "agentId" in place ? place.agentId : undefined;
   const { itemId } = place;
   const fed = heldValue(useInboxItems(INBOX_ITEMS_REACH.WHOLE));
-  const inbox = useAppStateSlice(selectInbox);
 
   const found = useMemo(() => {
     if (namedTask !== undefined) return fedItemOf(fed, { taskId: namedTask, itemId });
@@ -63,8 +58,7 @@ function useLinkedItem(place: InboxItemPlace): InboxListed | undefined {
   }, [fed, namedTask, namedAgent, itemId]);
 
   const item = found?.item;
-  const taskId = namedTask ?? found?.taskId ?? waitingTaskOf(inbox, itemId);
-  const task = useTaskListRow(useTaskListCollections().tasks, taskId);
+  const task = useTaskListRow(useTaskListCollections().tasks, found?.taskId);
 
   return useMemo(() => {
     if (item === undefined || task === undefined) return undefined;

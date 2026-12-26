@@ -160,7 +160,6 @@ export const MEMBER_READ_TASK_TOOL = memberMcpTool({
 const CreateTaskInputSchema = Schema.Struct({
   workspace: WORKSPACE_INPUT,
   name: CREATE_TASK_TOOL.inputSchema.fields.name,
-  repository: CREATE_TASK_TOOL.inputSchema.fields.repository,
   brief: CREATE_TASK_TOOL.inputSchema.fields.brief,
   description: CREATE_TASK_TOOL.inputSchema.fields.description,
   status: CREATE_TASK_TOOL.inputSchema.fields.status,
@@ -175,11 +174,11 @@ const CreateTaskInputSchema = Schema.Struct({
 
 const MEMBER_CREATE_TASK_WORDS =
   "Make a task (issue, ticket) in a workspace the member belongs to, as the member's own sidebar New task " +
-  "would: owned by them, on the repository named or none, with their brief and a description to start from where given, and no agent on it; the desktop shows it as one they made. Give " +
+  "would: owned by them, with their brief and a description to start from where given, and no agent on it; the desktop shows it as one they made. Give " +
   "it a status, a priority, and an assignee where the member said them, and a manager to put " +
   "it under one of the workspace's Managers. Give it a " +
-  "parentTaskId to make it a child task of another, to any depth: a child always works in " +
-  "its parent's repository, so leave repository out for one. Give it subTaskIds to make it " +
+  "parentTaskId to make it a child task of another, to any depth. " +
+  "Give it subTaskIds to make it " +
   "the parent of tasks that have none, and blockedBy and blocks for the tasks it waits on and " +
   `the tasks that wait on it, as ${MEMBER_MCP_TOOL.UPDATE_TASK} names them, all written in the ` +
   "same call: a child that waits on a sibling takes a parentTaskId and a blockedBy. " +
@@ -225,7 +224,7 @@ const UPDATE_TASK_WORDS = { opening: "Not run", noTask: UPDATE_TASK_REFUSAL.NO_T
 const MEMBER_UPDATE_TASK_WORDS =
   "Change a task the member can open, by its id or its key, a " +
   "teammate's included, as the member's own " +
-  "task menu would: rename it, set or clear its repository, set where it stands (its status) " +
+  "task menu would: rename it, set where it stands (its status) " +
   "or how much it matters (its priority), assign it to a member of its workspace or to no " +
   "one, put it under one of the workspace's Managers or none (manager), pin or unpin it in the member's sidebar, move it into one of their sidebar sections " +
   "or back out of it (sectionId), put it under a parent task or take it out from under one, " +
@@ -237,9 +236,8 @@ const MEMBER_UPDATE_TASK_WORDS =
   "agents back, their asks left withdrawn. " +
   "A block is Linear's: the blocker's work comes first and the task it blocks waits on it. " +
   "Both tasks must be in one workspace, a task never blocks itself, and a block that would " +
-  "close a cycle is refused. A child task works in its parent's repository, so a parent " +
-  "working in another is refused, as is one under which the task would descend from " +
-  "itself.";
+  "close a cycle is refused. A parent under which the task would descend from itself " +
+  "is refused.";
 
 export const MEMBER_UPDATE_TASK_TOOL = memberMcpTool({
   name: MEMBER_MCP_TOOL.UPDATE_TASK,
@@ -262,8 +260,7 @@ export const MEMBER_CHANGE_TASK_RELATION_TOOL = memberMcpTool({
     "sub-task, or a block turned around. The old relation is taken away and the new one added " +
     "together, so either both land or neither does; one that did not stand in the kind it " +
     "leaves is left alone, and the new one is added still. A block that would close a cycle " +
-    "is refused, as is a parent under which a task would descend from itself, or one working " +
-    "in another repository than its child.",
+    "is refused, as is a parent under which a task would descend from itself.",
   input: Schema.Struct({ workspace: TASK_WORKSPACE_INPUT, ...CHANGE_TASK_RELATION_INPUT.fields }),
   annotations: IDEMPOTENT_CHANGE,
   run: ({ workspace, ...asked }) =>

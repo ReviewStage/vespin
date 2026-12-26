@@ -58,22 +58,10 @@ export const pageThemeAskSchema = EffectSchema.Struct({
   type: EffectSchema.Literal(PAGE_THEME_ASK_TYPE),
 });
 
-type PageThemeMessageResult = {
-  readonly type: typeof PAGE_THEME_TYPE;
-  readonly scheme: PageThemeScheme;
-  readonly variables: Readonly<Record<string, string>>;
-  readonly inset: string;
-  readonly narrowInset: string;
-};
-
-export function pageThemeMessage(theme: PageTheme): PageThemeMessageResult {
-  return {
-    type: PAGE_THEME_TYPE,
-    scheme: theme.scheme,
-    variables: theme.variables,
-    inset: theme.inset,
-    narrowInset: theme.narrowInset,
-  };
+export function pageThemeMessage(
+  theme: PageTheme,
+): PageTheme & { readonly type: typeof PAGE_THEME_TYPE } {
+  return { type: PAGE_THEME_TYPE, ...theme };
 }
 
 export const PAGE_DEFAULT_LAYER = "vespin-page-defaults";

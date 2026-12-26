@@ -4,6 +4,7 @@ import {
   RECORDING_MARK_KIND,
   type RecordingMark,
 } from "@repo/features/recording-wire";
+import { cutText } from "@repo/wire";
 
 export interface RecordingNavigation {
   readonly timeMs: number;
@@ -25,14 +26,6 @@ function sanitizePathname(pathname: string): string {
     .join("/");
 }
 
-function truncateMarkText(text: string): string {
-  const singleLine = text.replace(/[\r\n]+/gu, " ").trim();
-
-  if (singleLine.length <= RECORDING_LIMITS.MARK_TEXT_MAX_CHARS) return singleLine;
-
-  return `${singleLine.slice(0, RECORDING_LIMITS.MARK_TEXT_MAX_CHARS - 1)}…`;
-}
-
 export function navigationStepText(rawUrl: string): string | undefined {
   const parsed = parsedUrl(rawUrl);
 
@@ -42,9 +35,7 @@ export function navigationStepText(rawUrl: string): string | undefined {
 
   const target = pathname === "/" && !LOCAL_HOSTS.has(parsed.hostname) ? parsed.hostname : pathname;
 
-  const text = truncateMarkText(`Open ${target}`);
-
-  return text === "" ? undefined : text;
+  return cutText(`Open ${target}`, RECORDING_LIMITS.MARK_TEXT_MAX_CHARS);
 }
 
 function clampTimeMs(timeMs: number, durationMs: number): number {

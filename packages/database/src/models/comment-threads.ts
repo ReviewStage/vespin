@@ -27,10 +27,10 @@ import {
   type DescriptionCommentOutcome,
   type EntryPlace,
   type HeldHome,
-  inTransaction,
   movedOn,
   type StoredDescriptionCommentAction,
 } from "./comment-thread-writes.js";
+import { transactionArmingDueChecks } from "./due-checks.js";
 import { findPicture, lockPicture, pictureReached, readCommentPicture } from "./media-comments.js";
 import { findPage, pageReached } from "./page-comments.js";
 import type { TaskStoreEffect } from "./task-store.js";
@@ -120,6 +120,7 @@ function threadReached(
   workspaceId: string | undefined,
 ): TaskStoreEffect<Option.Option<EntryPlace>> {
   return Effect.gen(function* () {
+    if (!isUuid(threadId)) return Option.none();
     const found = yield* findThreadHome({ threadId });
 
     if (Option.isNone(found)) return Option.none();
@@ -140,11 +141,10 @@ export function actOnCommentThread(
   request: StoredDescriptionCommentAction,
   workspaceId?: string,
 ): TaskStoreEffect<DescriptionCommentOutcome> {
-  return inTransaction(
+  return transactionArmingDueChecks(
     Effect.gen(function* () {
-      const place = isUuid(threadId)
-        ? yield* threadReached(yield* memberDb(writer.userId), threadId, REACH.WRITE, workspaceId)
-        : Option.none();
+      const db = yield* memberDb(writer.userId);
+      const place = yield* threadReached(db, threadId, REACH.WRITE, workspaceId);
 
       if (Option.isNone(place)) return { status: DESCRIPTION_COMMENT_OUTCOME.NO_THREAD } as const;
 
@@ -159,9 +159,7 @@ export function readCommentThread(
   workspaceId?: string,
 ): TaskStoreEffect<Option.Option<DescriptionCommentThread>> {
   return Effect.gen(function* () {
-    const place = isUuid(threadId)
-      ? yield* threadReached(db, threadId, REACH.READ, workspaceId)
-      : Option.none();
+    const place = yield* threadReached(db, threadId, REACH.READ, workspaceId);
 
     if (Option.isNone(place)) return Option.none();
     const [thread] = yield* threadsOf(place.value.home, { ids: [threadId], readerId: db.userId });
@@ -195,7 +193,7 @@ export function withdrawCommentThreadAsk(
   threadId: string,
   clientKey: string,
 ): TaskStoreEffect<void> {
-  return inTransaction(
+  return transactionArmingDueChecks(
     Effect.gen(function* () {
       const withdrawn = yield* Database.use((db) =>
         db
@@ -227,9 +225,7 @@ export function readCommentThreadHome(
   workspaceId?: string,
 ): TaskStoreEffect<Option.Option<CommentThreadHome>> {
   return Effect.gen(function* () {
-    const place = isUuid(threadId)
-      ? yield* threadReached(db, threadId, REACH.READ, workspaceId)
-      : Option.none();
+    const place = yield* threadReached(db, threadId, REACH.READ, workspaceId);
 
     return Option.map(place, ({ taskId, workspaceId: homedIn }) => ({
       taskId,
@@ -248,9 +244,7 @@ export function readCommentThreadHolder(
   threadId: string,
 ): TaskStoreEffect<Option.Option<CommentThreadHolder>> {
   return Effect.gen(function* () {
-    const place = isUuid(threadId)
-      ? yield* threadReached(db, threadId, REACH.READ, undefined)
-      : Option.none();
+    const place = yield* threadReached(db, threadId, REACH.READ, undefined);
 
     if (Option.isNone(place)) return Option.none();
     const { home, taskId } = place.value;
@@ -322,7 +316,7 @@ export function markCommentThread(
   mark: ReadMark,
   workspaceId?: string,
 ): TaskStoreEffect<Option.Option<CommentThreadReadMark>> {
-  return inTransaction(
+  return transactionArmingDueChecks(
     Effect.gen(function* () {
       const home = yield* readCommentThreadHome(db, threadId, workspaceId);
 

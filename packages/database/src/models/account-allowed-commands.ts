@@ -5,6 +5,7 @@ import { Effect, Schema } from "effect";
 import { SqlClient, SqlSchema } from "effect/sql";
 import { Database, type DatabaseServices, type StoreFailure } from "../core/query.js";
 import { findRows, type RowOf } from "../core/rows.js";
+import type { MemberDatabase } from "../core/scoped-db.js";
 import { accountAllowedCommand } from "../schemas/account-allowed-command.js";
 
 type AllowedCommandEffect<A> = Effect.Effect<A, StoreFailure, DatabaseServices>;
@@ -125,30 +126,34 @@ const deleteOfUser = SqlSchema.void({
 });
 
 export function listAllowedCommands(
-  userId: string,
+  db: MemberDatabase,
 ): AllowedCommandEffect<readonly AllowedCommandRow[]> {
-  return findOfUser({ userId });
+  return findOfUser({ userId: db.userId });
 }
 
-export function addAllowedCommand(add: {
-  readonly userId: string;
-  readonly prefix: CommandPrefix;
-  readonly agentId: string | null;
-  readonly at: Date;
-}): AllowedCommandEffect<AllowedCommandAdded> {
+export function addAllowedCommand(
+  db: MemberDatabase,
+  add: {
+    readonly prefix: CommandPrefix;
+    readonly agentId: string | null;
+    readonly at: Date;
+  },
+): AllowedCommandEffect<AllowedCommandAdded> {
+  const { userId } = db;
+
   return Effect.flatMap(SqlClient.SqlClient, (client) =>
     client.withTransaction(
       Effect.gen(function* () {
-        yield* client`select pg_advisory_xact_lock(hashtextextended(${add.userId}, ${ADD_LOCK_SEED}))`;
-        const [counted] = yield* countOfUser({ userId: add.userId });
+        yield* client`select pg_advisory_xact_lock(hashtextextended(${userId}, ${ADD_LOCK_SEED}))`;
+        const [counted] = yield* countOfUser({ userId });
 
         if ((counted?.kept ?? 0) >= ALLOWED_COMMAND_BOUNDS.MAX_COMMANDS) {
-          const found = yield* findPrefix({ userId: add.userId, prefix: add.prefix });
+          const found = yield* findPrefix({ userId, prefix: add.prefix });
 
           return found.length > 0 ? ALLOWED_COMMAND_ADDED.KEPT : ALLOWED_COMMAND_ADDED.FULL;
         }
 
-        const inserted = yield* insertPrefix(add);
+        const inserted = yield* insertPrefix({ ...add, userId });
 
         return inserted.length > 0 ? ALLOWED_COMMAND_ADDED.ADDED : ALLOWED_COMMAND_ADDED.KEPT;
       }),
@@ -156,31 +161,35 @@ export function addAllowedCommand(add: {
   );
 }
 
-export function editAllowedCommand(edit: {
-  readonly userId: string;
-  readonly id: string;
-  readonly prefix: CommandPrefix;
-  readonly at: Date;
-}): AllowedCommandEffect<void> {
+export function editAllowedCommand(
+  db: MemberDatabase,
+  edit: {
+    readonly id: string;
+    readonly prefix: CommandPrefix;
+    readonly at: Date;
+  },
+): AllowedCommandEffect<void> {
+  const { userId } = db;
+
   return Effect.flatMap(SqlClient.SqlClient, (client) =>
     client.withTransaction(
       Effect.gen(function* () {
-        yield* client`select pg_advisory_xact_lock(hashtextextended(${edit.userId}, ${ADD_LOCK_SEED}))`;
-        const found = yield* findPrefix({ userId: edit.userId, prefix: edit.prefix });
+        yield* client`select pg_advisory_xact_lock(hashtextextended(${userId}, ${ADD_LOCK_SEED}))`;
+        const found = yield* findPrefix({ userId, prefix: edit.prefix });
         const keptElsewhere = found.some((each) => each.id !== edit.id);
 
         if (keptElsewhere) {
-          yield* deleteOfUser({ userId: edit.userId, id: edit.id });
+          yield* deleteOfUser({ userId, id: edit.id });
 
           return;
         }
 
-        yield* updateOfUser(edit);
+        yield* updateOfUser({ ...edit, userId });
       }),
     ),
   );
 }
 
-export function removeAllowedCommand(userId: string, id: string): AllowedCommandEffect<void> {
-  return deleteOfUser({ userId, id });
+export function removeAllowedCommand(db: MemberDatabase, id: string): AllowedCommandEffect<void> {
+  return deleteOfUser({ userId: db.userId, id });
 }

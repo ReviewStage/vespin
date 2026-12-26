@@ -496,16 +496,26 @@ test.each([
     assert.deepEqual(older, [], "no page is read above the drawn rows as the chat opens");
     const log = container.querySelector("[role='log']") ?? assert.fail("the log stands");
 
-    await act(async () => {
-      log.dispatchEvent(new WheelEvent("wheel", { deltaY: -40 }));
-
-      for (let tick = 0; tick < 6; tick += 1) await Promise.resolve();
-    });
-    await settleQueries();
+    await wheelUp(log);
 
     assert.deepEqual(older, wheeled, "the reader's wheel near the top reads the page above");
   },
 );
+
+async function moved(gesture: () => void = () => undefined): Promise<void> {
+  await act(async () => {
+    gesture();
+
+    for (let tick = 0; tick < 6; tick += 1) await Promise.resolve();
+  });
+  await settleQueries();
+}
+
+function wheelUp(log: Element): Promise<void> {
+  return moved(() => {
+    log.dispatchEvent(new WheelEvent("wheel", { deltaY: -40 }));
+  });
+}
 
 function scrollLogTo(log: Element, top: number): void {
   log.scrollTop = top;
@@ -529,13 +539,10 @@ test("a chat the reader pressed in asks for no older page as a row above re-meas
     row.dispatchEvent(new PointerEvent("pointerup", { bubbles: true }));
   });
 
-  await act(async () => {
+  await moved(() => {
     scrollLogTo(log, 300);
     scrollLogTo(log, 260);
-
-    for (let tick = 0; tick < 6; tick += 1) await Promise.resolve();
   });
-  await settleQueries();
 
   assert.deepEqual(
     older,
@@ -573,12 +580,9 @@ test.each([
 
     assert.deepEqual(older, [], "nothing is read as the chat opens");
 
-    await act(async () => {
+    await moved(() => {
       move(log);
-
-      for (let tick = 0; tick < 6; tick += 1) await Promise.resolve();
     });
-    await settleQueries();
 
     assert.deepEqual(older, [11], "the reader reaches the page above without a wheel");
   },
@@ -590,14 +594,11 @@ test("a chat asks for no older page as a shortcut pressed in it reflows the log 
   const log = container.querySelector("[role='log']") ?? assert.fail("the log stands");
   const row = log.querySelector("[data-row-key]") ?? assert.fail("a row stands");
 
-  await act(async () => {
+  await moved(() => {
     row.dispatchEvent(new KeyboardEvent("keydown", { bubbles: true, key: "\\", metaKey: true }));
     scrollLogTo(log, 300);
     scrollLogTo(log, 260);
-
-    for (let tick = 0; tick < 6; tick += 1) await Promise.resolve();
   });
-  await settleQueries();
 
   assert.deepEqual(older, [], "no page is read above the drawn rows by a key that scrolls nothing");
 });
@@ -610,12 +611,7 @@ test("a gap the reader's wheel read once asks for no next page as that page land
 
   const log = container.querySelector("[role='log']") ?? assert.fail("the log stands");
 
-  await act(async () => {
-    log.dispatchEvent(new WheelEvent("wheel", { deltaY: -40 }));
-
-    for (let tick = 0; tick < 6; tick += 1) await Promise.resolve();
-  });
-  await settleQueries();
+  await wheelUp(log);
 
   assert.deepEqual(older, [151], "the reader's wheel reads the gap's page");
 
@@ -628,53 +624,12 @@ test("a gap the reader's wheel read once asks for no next page as that page land
       gaps: [{ above: 101, below: 3 }],
     }),
   }));
-  await act(async () => {
-    for (let tick = 0; tick < 6; tick += 1) await Promise.resolve();
-  });
-  await settleQueries();
+  await moved();
 
   assert.deepEqual(
     older,
     [151],
     "no next page is read above the drawn rows without the reader's input",
-  );
-});
-
-test("a gap the reader's wheel read once reads no page after the reader's moment ends, however fast its pages land", async () => {
-  let now = 10_000;
-  vi.spyOn(performance, "now").mockImplementation(() => now);
-
-  const { container, older } = await openKept(
-    { messages: [...said_(152, 151), ...said_(3, 1)], gaps: [{ above: 151, below: 3 }] },
-    [],
-  );
-
-  const log = container.querySelector("[role='log']") ?? assert.fail("the log stands");
-
-  await act(async () => {
-    log.dispatchEvent(new WheelEvent("wheel", { deltaY: -40 }));
-
-    for (let tick = 0; tick < 6; tick += 1) await Promise.resolve();
-  });
-  await settleQueries();
-
-  for (const above of [101, 51, 21]) {
-    now += 400;
-    await lay(() => ({
-      [LIVE_READ.MANAGER_CHAT]: chatSlice({
-        messages: [...said_(152, above), ...said_(3, 1)],
-        gaps: [{ above, below: 3 }],
-      }),
-    }));
-    await act(async () => {
-      for (let tick = 0; tick < 6; tick += 1) await Promise.resolve();
-    });
-    await settleQueries();
-  }
-
-  assert.ok(
-    older.length <= 2,
-    `a page landing never extends the reader's moment, so the gap stops reading once it ends: read ${JSON.stringify(older)}`,
   );
 });
 
@@ -688,12 +643,7 @@ test("one wheel turn reads one page of a gap, however fast its pages land", asyn
 
   const log = container.querySelector("[role='log']") ?? assert.fail("the log stands");
 
-  await act(async () => {
-    log.dispatchEvent(new WheelEvent("wheel", { deltaY: -40 }));
-
-    for (let tick = 0; tick < 6; tick += 1) await Promise.resolve();
-  });
-  await settleQueries();
+  await wheelUp(log);
 
   for (const above of [101, 51, 21]) {
     await lay(() => ({
@@ -702,10 +652,7 @@ test("one wheel turn reads one page of a gap, however fast its pages land", asyn
         gaps: [{ above, below: 3 }],
       }),
     }));
-    await act(async () => {
-      for (let tick = 0; tick < 6; tick += 1) await Promise.resolve();
-    });
-    await settleQueries();
+    await moved();
   }
 
   assert.deepEqual(older, [151], "the reader's one wheel turn reads one page");
@@ -723,17 +670,14 @@ test("a chat asks for no older page as its own scrolls run on past the reader's 
     scrollLogTo(log, 340);
   });
 
-  await act(async () => {
+  await moved(() => {
     now += 400;
     scrollLogTo(log, 360);
     now += 400;
     scrollLogTo(log, 380);
     now += 400;
     scrollLogTo(log, 260);
-
-    for (let tick = 0; tick < 6; tick += 1) await Promise.resolve();
   });
-  await settleQueries();
 
   assert.deepEqual(
     older,
@@ -761,14 +705,11 @@ test.each([
     const { container, older } = await openKept({ messages: said_(60, 11), before: 11 }, []);
     const log = container.querySelector("[role='log']") ?? assert.fail("the log stands");
 
-    await act(async () => {
+    await moved(() => {
       move(log);
       scrollLogTo(log, 300);
       scrollLogTo(log, 260);
-
-      for (let tick = 0; tick < 6; tick += 1) await Promise.resolve();
     });
-    await settleQueries();
 
     assert.deepEqual(older, [], "no page is read above the drawn rows by a move away from it");
   },
@@ -829,12 +770,7 @@ test("a gap in a log that does not scroll is read as the reader turns the wheel 
   assert.ok(!older.includes(151), "the gap is not read as the chat opens");
   const log = container.querySelector("[role='log']") ?? assert.fail("the log stands");
 
-  await act(async () => {
-    log.dispatchEvent(new WheelEvent("wheel", { deltaY: -40 }));
-
-    for (let tick = 0; tick < 6; tick += 1) await Promise.resolve();
-  });
-  await settleQueries();
+  await wheelUp(log);
 
   assert.ok(older.includes(151), "the gap is read below the oldest message over it");
   assert.match(container.textContent ?? "", /Try again/u);
@@ -905,21 +841,12 @@ test("an agent's log with an older page out leaves the reader's wheel to the gap
   await settleQueries();
   const log = container.querySelector("[role='log']") ?? assert.fail("the log stands");
 
-  const wheelUp = async () => {
-    await act(async () => {
-      log.dispatchEvent(new WheelEvent("wheel", { deltaY: -40 }));
-
-      for (let tick = 0; tick < 6; tick += 1) await Promise.resolve();
-    });
-    await settleQueries();
-  };
-
-  await wheelUp();
+  await wheelUp(log);
   act(() =>
     transcripts.lay(key, { rows: { messages, pages: 2, before: top, cursor: "2:0", gaps: [gap] } }),
   );
   await settleQueries();
-  await wheelUp();
+  await wheelUp(log);
 
   assert.deepEqual(
     older,
@@ -1059,12 +986,7 @@ test("a long thread opened beside the chat draws its root over its newest replie
   const logs = [...container.querySelectorAll("[role='log']")];
   const thread = logs.at(-1) ?? assert.fail("the thread's log stands");
 
-  await act(async () => {
-    thread.dispatchEvent(new WheelEvent("wheel", { deltaY: -40 }));
-
-    for (let tick = 0; tick < 6; tick += 1) await Promise.resolve();
-  });
-  await settleQueries();
+  await wheelUp(thread);
 
   assert.deepEqual(asked, [98], "the reader's wheel reads the replies under the newest page held");
 });

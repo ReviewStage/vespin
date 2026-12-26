@@ -105,6 +105,7 @@ function ChoiceMediaTile({ piece }: { readonly piece: ChoiceMedia }) {
         <Video
           source={piece.source}
           label={piece.title}
+          caption={piece.caption}
           marks={piece.marks}
           onOpenElsewhere={piece.onOpen}
           tileAspect={TILE_ASPECT}

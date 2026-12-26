@@ -154,35 +154,13 @@ simulator_udid() {
     printf '%s' "$udid"
 }
 
-simulator_is_ipad() {
+simulator_type() {
     simctl list devices --json |
         node -e '
           const udid = process.argv[1];
           const { devices } = JSON.parse(require("fs").readFileSync(0, "utf8"));
           const found = Object.values(devices).flat().find((device) => device.udid === udid);
-          process.stdout.write(String(/\.iPad/.test(found?.deviceTypeIdentifier ?? "")));
-        ' "$1"
-}
-
-simulator_has_island() {
-    simctl list devices --json |
-        node -e '
-          const udid = process.argv[1];
-          const { devices } = JSON.parse(require("fs").readFileSync(0, "utf8"));
-          const found = Object.values(devices).flat().find((device) => device.udid === udid);
-          const type = found?.deviceTypeIdentifier ?? "";
-          process.stdout.write(String(!/\.iPad|\.iPhone-SE|\.iPhone-\d+e$|Duo/.test(type)));
-        ' "$1"
-}
-
-simulator_rotates() {
-    simctl list devices --json |
-        node -e '
-          const udid = process.argv[1];
-          const { devices } = JSON.parse(require("fs").readFileSync(0, "utf8"));
-          const found = Object.values(devices).flat().find((device) => device.udid === udid);
-          const type = found?.deviceTypeIdentifier ?? "";
-          process.stdout.write(String(!/Duo/.test(type)));
+          process.stdout.write(found?.deviceTypeIdentifier ?? "");
         ' "$1"
 }
 
@@ -197,28 +175,6 @@ shutdown_simulator() {
         ' "$1") || return 1
     [[ "$state" == Shutdown ]] && return 0
     simctl shutdown "$1"
-}
-
-simulator_side_rail() {
-    simctl list devices --json |
-        node -e '
-          const udid = process.argv[1];
-          const { devices } = JSON.parse(require("fs").readFileSync(0, "utf8"));
-          const found = Object.values(devices).flat().find((device) => device.udid === udid);
-          const type = found?.deviceTypeIdentifier ?? "";
-          process.stdout.write(String(/Duo/.test(type)));
-        ' "$1"
-}
-
-simulator_migrates() {
-    simctl list devices --json |
-        node -e '
-          const udid = process.argv[1];
-          const { devices } = JSON.parse(require("fs").readFileSync(0, "utf8"));
-          const found = Object.values(devices).flat().find((device) => device.udid === udid);
-          const type = found?.deviceTypeIdentifier ?? "";
-          process.stdout.write(String(!/Duo/.test(type)));
-        ' "$1"
 }
 
 udid=""
@@ -237,7 +193,7 @@ boot_simulator() {
     said=$(simctl bootstatus "$1" -b 2>&1) || { printf '%s\n' "$said" >&2; return 1; }
     printf '%s\n' "$said" >&2
     grep -q 'Data Migration Failed' <<<"$said" || return 0
-    if [[ "$(simulator_migrates "$1")" == false ]]; then
+    if [[ "$(simulator_type "$1")" == *Duo* ]]; then
         echo "==> the data migration failed on $1, as it does on every iPhone Duo; going on" >&2
         return 0
     fi
@@ -719,10 +675,11 @@ for name in "$@"; do
     granted=0
     slug=$(printf '%s' "$name" | sed 's/@/ iOS /' | tr '[:upper:] ' '[:lower:]-')
     udid=$(simulator_udid "$name")
-    floating_tabs=$(simulator_is_ipad "$udid")
-    dynamic_island=$(simulator_has_island "$udid")
-    rotates=$(simulator_rotates "$udid")
-    side_rail=$(simulator_side_rail "$udid")
+    device_type=$(simulator_type "$udid")
+    floating_tabs=false dynamic_island=true rotates=true side_rail=false
+    [[ "$device_type" == *.iPad* ]] && floating_tabs=true
+    [[ "$device_type" =~ \.iPad|\.iPhone-SE|\.iPhone-[0-9]+e$|Duo ]] && dynamic_island=false
+    [[ "$device_type" == *Duo* ]] && rotates=false side_rail=true
     device_output="$output/$slug"
     mkdir -p "$device_output"
     echo "==> $name ($udid)"

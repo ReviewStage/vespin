@@ -15,7 +15,7 @@ import { liveRowsInSlices } from "@repo/features/live-read";
 import type { TaskListLiveRows } from "@repo/features/task-list-live";
 import { type EntityPool, type Ephemeral, ephemeral, NOT_KEPT, type PoolRead } from "@repo/sync";
 import { Clock, Duration, Effect, Queue, RcMap, type Scope, Stream, SubscriptionRef } from "effect";
-import { type HeldKept, type HeldKeptStore, keptHeld } from "./held-kept.js";
+import { type HeldKept, type HeldKeptStore, keptAsIs } from "./held-kept.js";
 import {
   type AccountWideReads,
   changedIds,
@@ -86,14 +86,12 @@ export interface AccountInboxes {
 }
 
 export function keptAccountInbox(store: HeldKeptStore): HeldKept<string, AccountInboxAnswer> {
-  return keptHeld(store, {
+  return keptAsIs(store, {
     read: "account-inbox",
     version: 1,
     entries: 1,
     keyOf: (userId) => userId,
     schema: accountInboxAnswerSchema,
-    keptOf: (answer) => answer,
-    rowsOf: (answer) => answer,
   });
 }
 
@@ -292,8 +290,7 @@ function standingInboxes(
 
         const shown = (): Changeable => {
           const held: Changeable = {
-            // SAFETY: each collection holds only the rows of its own part, which the read answered.
-            items: rowsOf(items.collection) as AccountInboxLiveRows["items"],
+            items: rowsOf(items.collection),
             tasks: rowsOf(tasks.collection),
           };
 

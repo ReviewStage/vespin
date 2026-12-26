@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { expect, it } from "@effect/vitest";
 import { Database } from "@repo/database/core/query";
+import { memberDb } from "@repo/database/core/scoped-db";
 import { registerDevice } from "@repo/database/models/device-store";
 import type { HostWorkspaceSeedKey } from "@repo/database/models/host-workspace-seeds";
 import { checkedAppRepositoryIds } from "@repo/database/models/workspace-repositories";
@@ -58,7 +59,7 @@ import { SqlClient } from "effect/sql";
 import { TestClock } from "effect/testing";
 import { NativeAgentSessions, type NativeSessions } from "../agents/coder-host/runtime-sessions.js";
 import { HostSeedBuilds } from "../agents/host-workspace-seed.js";
-import { SESSION_RESET_OUTCOME, type SessionTurn } from "../agents/sessions/agent-sessions.js";
+import { SESSION_RESET_OUTCOME } from "../agents/sessions/agent-sessions.js";
 import { recordingProductAnalytics, SERVER_EVENT } from "../events/server-events.js";
 import { GitHubApp } from "../github/github-app.js";
 import { githubInstallApp } from "../github/github-install-app.js";
@@ -120,7 +121,7 @@ const RECORDED_RESETS = Layer.succeed(NativeAgentSessions, {
     Option.some(
       Effect.succeed(
         // SAFETY: a delete only resets a session here, and any other call fails the test.
-        new Proxy<Partial<NativeSessions<SessionTurn>>>(
+        new Proxy<Partial<NativeSessions>>(
           {
             reset: (sessionId: string) =>
               Effect.sync(() => {
@@ -133,7 +134,7 @@ const RECORDED_RESETS = Layer.succeed(NativeAgentSessions, {
             get: (target, key) =>
               key === "reset" ? target.reset : () => assert.fail(`a delete asked ${String(key)}`),
           },
-        ) as NativeSessions<SessionTurn>,
+        ) as NativeSessions,
       ),
     ),
 });
@@ -858,7 +859,7 @@ it.effect(
         assert.deepEqual([...(yield* checkedAppRepositoryIds(workspace.id))], []);
         expect(SEEDS_ASKED).toEqual([]);
 
-        yield* setWorkspaceAppRepositories(ada, {
+        yield* setWorkspaceAppRepositories(yield* memberDb(ada), {
           workspaceId: workspace.id,
           repositories: ["acme/relay"],
           checked: true,

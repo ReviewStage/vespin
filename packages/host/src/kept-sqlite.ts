@@ -6,6 +6,7 @@ import {
   SingleProcessCoordinator,
   type SQLiteDriver,
 } from "@tanstack/db-sqlite-persistence-core";
+import { type CacheGenerations, generationDropped } from "./cache-generations.js";
 import type { KeptCollectionsDatabase, KeptStoreSize } from "./local-database.js";
 
 const MEBIBYTE = 1024 * 1024;
@@ -26,6 +27,8 @@ export const IOS_COLLECTIONS_BUDGET_BYTES = Math.min(
 export const WEB_COLLECTIONS_BUDGET_BYTES = IOS_COLLECTIONS_BUDGET_BYTES;
 
 export const DESKTOP_HELD_ROWS = 40_000;
+
+export const GENERATIONS_VERSION = 1;
 
 const OPENED_TABLE = `
 CREATE TABLE IF NOT EXISTS kind_opened (
@@ -65,11 +68,6 @@ const SHRINK_STEP_BYTES = 256 * 1024;
 interface OpenedRow {
   readonly name: string;
 }
-
-type Generations = Pick<
-  PersistenceAdapter,
-  "claimCacheGeneration" | "rotateCacheGeneration" | "releaseCacheGenerationClaim"
->;
 
 function bound(params: readonly unknown[]): readonly SqliteValue[] {
   // SAFETY: the persistence binds text, numbers, and null alone, its rows and metadata being JSON text.
@@ -200,18 +198,9 @@ async function shrunk(driver: SQLiteDriver): Promise<void> {
   }
 }
 
-async function dropped(generations: Generations, name: string): Promise<void> {
-  const claim = await generations.claimCacheGeneration?.(name);
-
-  if (claim === undefined) return;
-  const rotated = await generations.rotateCacheGeneration?.(name, claim.claimId);
-
-  if (rotated !== undefined) await generations.releaseCacheGenerationClaim?.(rotated.claimId);
-}
-
 async function evictedOverBudget(
   driver: SQLiteDriver,
-  generations: Generations,
+  generations: CacheGenerations,
   budgetBytes: number,
 ): Promise<number> {
   const oldestFirst = await driver.query<OpenedRow>("SELECT name FROM kind_opened ORDER BY at");
@@ -219,7 +208,7 @@ async function evictedOverBudget(
 
   for (const { name } of oldestFirst) {
     if ((await usedBytes(driver)) <= budgetBytes) break;
-    await dropped(generations, name);
+    await generationDropped(generations, name);
     await driver.run("DELETE FROM kind_opened WHERE name = ?", [name]);
     evictedKinds += 1;
   }
@@ -234,7 +223,7 @@ async function madeFresh(driver: SQLiteDriver, sizes: KeptSqliteSizes): Promise<
 
 async function prepared(
   driver: SQLiteDriver,
-  generations: Generations,
+  generations: CacheGenerations,
   sizes: KeptSqliteSizes,
 ): Promise<number> {
   const [pages] = await driver.query<SizeRow>("PRAGMA page_count");
@@ -253,11 +242,52 @@ export interface KeptSqliteSizes {
 }
 
 export interface KeptSqliteStore {
-  readonly adapter: PersistenceAdapter;
+  readonly adapterAt: (version: number) => PersistenceAdapter;
+  readonly generations: CacheGenerations;
   readonly sized?: (() => Promise<KeptStoreSize>) | undefined;
   readonly opened: (name: string) => Promise<void>;
   readonly close: () => Promise<void>;
   readonly words?: (file: string) => Promise<SqlitePrimitives>;
+}
+
+function versionedAdapters(
+  driver: SQLiteDriver,
+): Pick<KeptSqliteStore, "adapterAt" | "generations"> {
+  const adapters = new Map<number, ReturnType<typeof createSQLiteCorePersistenceAdapter>>();
+  let settled = false;
+
+  const adapterAt = (version: number) => {
+    const standing = adapters.get(version);
+
+    if (standing !== undefined) return standing;
+
+    const made = createSQLiteCorePersistenceAdapter({
+      driver,
+      schemaVersion: version,
+      appliedTxPruneMaxRows: DEFAULT_APPLIED_TX_PRUNE_MAX_ROWS,
+    });
+
+    adapters.set(version, made);
+
+    if (settled) made.settleCacheClaims?.().catch(() => undefined);
+
+    return made;
+  };
+
+  const named = adapterAt(GENERATIONS_VERSION);
+
+  return {
+    adapterAt,
+    generations: {
+      claimCacheGeneration: named.claimCacheGeneration?.bind(named),
+      rotateCacheGeneration: named.rotateCacheGeneration?.bind(named),
+      releaseCacheGenerationClaim: named.releaseCacheGenerationClaim?.bind(named),
+      settleCacheClaims: async () => {
+        settled = true;
+        await Promise.all([...adapters.values()].map((adapter) => adapter.settleCacheClaims?.()));
+      },
+    },
+  };
 }
 
 export async function keptSqliteStore(
@@ -267,18 +297,16 @@ export async function keptSqliteStore(
   const opening = new Set<string>();
   const driver = queuedSqliteDriver(primitives, opening);
 
-  const adapter = createSQLiteCorePersistenceAdapter({
-    driver,
-    appliedTxPruneMaxRows: DEFAULT_APPLIED_TX_PRUNE_MAX_ROWS,
-  });
+  const { adapterAt, generations } = versionedAdapters(driver);
 
-  const evictedKinds = await prepared(driver, adapter, sizes).catch(async (cause: unknown) => {
+  const evictedKinds = await prepared(driver, generations, sizes).catch(async (cause: unknown) => {
     await primitives.close();
     throw cause;
   });
 
   return {
-    adapter,
+    adapterAt,
+    generations,
     sized: async () => {
       if ((await fileBytes(driver)) > sizes.budgetBytes) await shrunk(driver);
 
@@ -301,7 +329,7 @@ export async function keptSqliteStore(
 }
 
 export function keptCollectionsOver(store: KeptSqliteStore): KeptCollectionsDatabase {
-  const persistence = { adapter: store.adapter, coordinator: new SingleProcessCoordinator() };
+  const coordinator = new SingleProcessCoordinator();
 
   return {
     keep: (stored) => (config) => {
@@ -310,13 +338,12 @@ export function keptCollectionsOver(store: KeptSqliteStore): KeptCollectionsData
       return persistedCollectionOptions({
         ...config,
         id: stored.name,
-        schemaVersion: stored.version,
-        persistence,
+        persistence: { adapter: store.adapterAt(stored.version), coordinator },
         syncMode: "on-demand",
       });
     },
     close: store.close,
-    generations: store.adapter,
+    generations: store.generations,
     words: store.words,
     sized: store.sized,
   };

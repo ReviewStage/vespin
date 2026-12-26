@@ -14,6 +14,7 @@ export const BOOT_WORDS = {
 
 const STEP_WORDS = {
   [BOOT_STEP.SANDBOX]: "Opening a sandbox…",
+  [BOOT_STEP.SANDBOX_LIMIT]: "Opening a sandbox…",
   [BOOT_STEP.IMAGE]: "Setting up…",
   [BOOT_STEP.REPOSITORY]: "Checking out the repository…",
   [BOOT_STEP.AGENT]: "Starting the agent…",

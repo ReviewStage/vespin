@@ -1,3 +1,5 @@
+import { decodedStep } from "./link-grammar.js";
+
 export const LINK_SITE = {
   GOOGLE_MAPS: "google-maps",
   GOOGLE_DOCS: "google-docs",
@@ -119,16 +121,10 @@ function named(words: string): string | undefined {
   return name.length <= MAX_NAME_CHARS ? name : `${name.slice(0, MAX_NAME_CHARS - 1)}${FOLD}`;
 }
 
-function decodedStep(step: string): string {
-  try {
-    return decodeURIComponent(step);
-  } catch {
-    return step;
-  }
-}
-
 function stepWords(step: string): string {
-  return decodedStep(step.replaceAll("+", " "));
+  const spaced = step.replaceAll("+", " ");
+
+  return decodedStep(spaced) ?? spaced;
 }
 
 function routeName(stops: readonly (string | null)[]): string | undefined {
@@ -212,7 +208,7 @@ function youtubeName(url: URL): string | undefined {
   const [first, ...rest] = pathSteps(url);
 
   if (first === undefined || rest.length > 1) return undefined;
-  const handle = decodedStep(first);
+  const handle = decodedStep(first) ?? first;
 
   return YOUTUBE_HANDLE.test(handle) ? named(handle) : undefined;
 }

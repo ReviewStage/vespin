@@ -38,8 +38,6 @@ export type BlobStoreFailureReason = (typeof BLOB_STORE_FAILURE)[keyof typeof BL
 
 const BLOB_PRESIGN_MAX_SECONDS = 7 * 24 * 60 * 60;
 
-const RANGE_NOT_SATISFIABLE = "416";
-
 const ACCESS = "private";
 const PUBLIC_ACCESS = "public";
 const PUBLIC_CACHE_MAX_AGE_SECONDS = 365 * 24 * 60 * 60;
@@ -106,10 +104,6 @@ export interface BlobStoreValues {
   readonly stream: (
     pathname: string,
   ) => Effect.Effect<Option.Option<BlobObjectStream>, BlobStoreFailure>;
-  readonly getFirstBytes: (
-    pathname: string,
-    byteCount: number,
-  ) => Effect.Effect<Option.Option<Uint8Array>, BlobStoreFailure>;
   readonly presignGet: (
     pathname: string,
     options: PresignGetOptions,
@@ -154,43 +148,6 @@ export function assertPresignLifetime(validForSeconds: number): void {
   }
 }
 
-function assertByteCount(byteCount: number): void {
-  if (!Number.isInteger(byteCount) || byteCount <= 0) {
-    throw new Error("BlobStore: a ranged read takes a whole number of bytes above zero.");
-  }
-}
-
-async function readUpTo(stream: ReadableStream<Uint8Array>, limit: number): Promise<Uint8Array> {
-  const reader = stream.getReader();
-  const chunks: Uint8Array[] = [];
-  let length = 0;
-
-  while (length < limit) {
-    const { done, value } = await reader.read();
-
-    if (done) break;
-    chunks.push(value);
-    length += value.length;
-  }
-
-  await reader.cancel();
-  const bytes = new Uint8Array(Math.min(length, limit));
-  let offset = 0;
-
-  for (const chunk of chunks) {
-    const take = chunk.subarray(0, bytes.length - offset);
-
-    bytes.set(take, offset);
-    offset += take.length;
-  }
-
-  return bytes;
-}
-
-function isRangeNotSatisfiable(cause: unknown): boolean {
-  return cause instanceof Error && cause.message.includes(RANGE_NOT_SATISFIABLE);
-}
-
 function unconfiguredStore(): BlobStoreValues {
   const refuse = (operation: BlobStoreOperation, pathnames: ReadonlyArray<string>) =>
     Effect.fail(
@@ -203,7 +160,6 @@ function unconfiguredStore(): BlobStoreValues {
     head: (pathname) => refuse(BLOB_STORE_OPERATION.HEAD, [pathname]),
     get: (pathname) => refuse(BLOB_STORE_OPERATION.GET, [pathname]),
     stream: (pathname) => refuse(BLOB_STORE_OPERATION.GET, [pathname]),
-    getFirstBytes: (pathname) => refuse(BLOB_STORE_OPERATION.GET, [pathname]),
     presignGet: (pathname) => refuse(BLOB_STORE_OPERATION.PRESIGN_GET, [pathname]),
     presignPut: (pathname) => refuse(BLOB_STORE_OPERATION.PRESIGN_PUT, [pathname]),
     copy: (from, to) => refuse(BLOB_STORE_OPERATION.COPY, [from, to]),
@@ -289,29 +245,6 @@ function vercelBlobStore(storeId: string): BlobStoreValues {
           stream: found.stream,
           size: found.blob.size,
           contentType: found.blob.contentType,
-        });
-      }),
-
-    getFirstBytes: (pathname, byteCount) =>
-      Effect.suspend(() => {
-        assertByteCount(byteCount);
-
-        return call(BLOB_STORE_OPERATION.GET, [pathname], async (abortSignal) => {
-          try {
-            const found = await get(pathname, {
-              access: ACCESS,
-              storeId,
-              abortSignal,
-              headers: { Range: `bytes=0-${byteCount - 1}` },
-            });
-
-            if (found === null || found.statusCode !== 200) return Option.none();
-
-            return Option.some(await readUpTo(found.stream, byteCount));
-          } catch (cause) {
-            if (isRangeNotSatisfiable(cause)) return Option.some(new Uint8Array(0));
-            throw cause;
-          }
         });
       }),
 

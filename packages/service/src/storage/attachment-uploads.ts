@@ -16,7 +16,7 @@ import {
 } from "@repo/features/video-signature";
 import { Context, Effect, Option, Schedule } from "effect";
 import { SqlClient } from "effect/sql";
-import { ATTACHMENT_BLOB_VARIANT, attachmentBlobPath } from "./attachment-blob-paths.js";
+import { attachmentBlobPath } from "./attachment-blob-paths.js";
 import {
   BLOB_STORE_FAILURE,
   BLOB_STORE_OPERATION,
@@ -69,7 +69,7 @@ export function recordedUpload(
 ): Effect.Effect<ReservedUpload, never, AttachmentUploads> {
   return Effect.gen(function* () {
     const blobKey = attachmentBlobPath(id);
-    const phoneBlobKey = attachmentBlobPath(id, ATTACHMENT_BLOB_VARIANT.PHONE);
+    const phoneBlobKey = `${blobKey}/phone`;
     const uploads = yield* AttachmentUploads;
     yield* uploads.record({ id, keys: [blobKey] });
 

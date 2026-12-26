@@ -92,11 +92,9 @@ export function startBrowser(): CommandAsk {
 }
 
 export type BrowserStart =
-  | { readonly ok: true; readonly started: boolean }
+  | { readonly ok: true }
   | { readonly ok: false; readonly exitCode: number };
 
 export function browserStartOf(run: CommandRun): BrowserStart {
-  if (run.exitCode !== 0) return { ok: false, exitCode: run.exitCode };
-
-  return { ok: true, started: run.stdout.trim() === BROWSER_START_OUTPUT.STARTED };
+  return run.exitCode === 0 ? { ok: true } : { ok: false, exitCode: run.exitCode };
 }

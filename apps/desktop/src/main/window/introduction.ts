@@ -6,7 +6,7 @@ import type { MarkTarget } from "@repo/ui/daybreak";
 import { BrowserWindow, nativeTheme, screen } from "electron";
 import { INTRODUCTION } from "../../introduction";
 import type { DesktopConfig } from "../services/desktop-config";
-import { hardenedWebPreferences, refuseForeignNavigation } from "./hardened-window";
+import { refuseForeignNavigation, sidePanelOptions } from "./hardened-window";
 
 export const MAIN_WINDOW_FILE = "main-window.json";
 
@@ -40,29 +40,18 @@ export function introduce(panel: BrowserWindow, config: DesktopConfig): BrowserW
   const file = path.join(config.resourceDirectory, "renderer", "introduction.html");
 
   const overlay = new BrowserWindow({
-    ...display,
-    show: false,
-    type: "panel",
-    frame: false,
-    transparent: !solid,
-    ...(solid ? { backgroundColor: "#060608" } : { vibrancy: "hud", visualEffectState: "active" }),
-    roundedCorners: false,
-    hasShadow: false,
-    resizable: false,
-    movable: false,
-    minimizable: false,
-    maximizable: false,
-    fullscreenable: false,
-    focusable: true,
-    acceptFirstMouse: true,
-    skipTaskbar: true,
-    hiddenInMissionControl: true,
-    enableLargerThanScreen: true,
-    alwaysOnTop: true,
-    webPreferences: hardenedWebPreferences({
+    ...sidePanelOptions({
       preloadPath: path.join(config.resourceDirectory, "introduction-preload.js"),
       runMode: config.runMode,
     }),
+    ...display,
+    transparent: !solid,
+    ...(solid ? { backgroundColor: "#060608" } : { vibrancy: "hud", visualEffectState: "active" }),
+    roundedCorners: false,
+    movable: false,
+    focusable: true,
+    acceptFirstMouse: true,
+    enableLargerThanScreen: true,
   });
 
   overlay.excludedFromShownWindowsMenu = true;

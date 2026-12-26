@@ -8,15 +8,6 @@
   "references": [
     {
       "path": "../brand"
-    },
-    {
-      "path": "../features"
-    },
-    {
-      "path": "../settings"
-    },
-    {
-      "path": "../wire"
     }
   ]
 }

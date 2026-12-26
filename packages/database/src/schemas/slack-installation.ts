@@ -25,6 +25,7 @@ export const slackInstallation = pgTable(
       .references(() => organization.id, { onDelete: "cascade" }),
     teamId: text("team_id").notNull(),
     teamName: text("team_name").notNull(),
+    teamUrl: text("team_url"),
     defaultRepository: text("default_repository"),
     linkedByUserId: text("linked_by_user_id").references(() => user.id, {
       onDelete: "set null",
@@ -126,7 +127,6 @@ export const slackChatMessage = pgTable(
       .references(() => slackInstallation.organizationId, { onDelete: "cascade" }),
     channelId: text("channel_id").notNull(),
     ts: text("ts").notNull(),
-    managerApp: boolean("manager_app").notNull(),
     direct: boolean("direct").notNull().default(false),
     asMember: boolean("as_member").notNull().default(false),
     createdAt: timestamptz("created_at").notNull(),
@@ -157,7 +157,6 @@ export const slackHeardMessage = pgTable(
       .notNull()
       .references(() => user.id, { onDelete: "cascade" }),
     chatId: text("chat_id"),
-    managerApp: boolean("manager_app").notNull(),
     createdAt: timestamptz("created_at").notNull(),
   },
   (t) => [

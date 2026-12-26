@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { expect, it } from "@effect/vitest";
+import { memberDb } from "@repo/database/core/scoped-db";
 import {
   writeAccountPreferences,
   writeMemberPreferences,
@@ -8,7 +9,12 @@ import { writeAccountTimeZone } from "@repo/database/models/account-time-zone";
 import { readAgent } from "@repo/database/models/agent-store";
 import { listAutomations } from "@repo/database/models/automation-store";
 import { parseKeyRing } from "@repo/database/models/provider-key-seal";
-import { saveProviderKey, setProviderKeyStatus } from "@repo/database/models/provider-key-store";
+import {
+  listProviderKeyRows,
+  saveProviderKey,
+  setPlanOfferedModels,
+  setProviderKeyStatus,
+} from "@repo/database/models/provider-key-store";
 import { getTestDB, openAccount, openWorkspace } from "@repo/database/testing";
 import { AGENT_TOOL, RETIRED_TOOL } from "@repo/features/agent-tools";
 import { MANAGER_ROLE } from "@repo/features/agent-wire";
@@ -42,8 +48,8 @@ const REFUSING_CADENCE = {
 const madeChief = Effect.gen(function* () {
   const userId = yield* openAccount;
   const workspaceId = yield* openWorkspace(userId);
-  yield* writeAccountPreferences(userId, { setupFinished: true });
-  yield* writeAccountTimeZone(userId, "America/New_York");
+  yield* writeAccountPreferences(yield* memberDb(userId), { setupFinished: true });
+  yield* writeAccountTimeZone(yield* memberDb(userId), "America/New_York");
 
   return { userId, workspaceId };
 });
@@ -74,7 +80,11 @@ const geminiPlanSaved = (userId: string, workspaceId: string) => {
 const chiefChoice = (userId: string, workspaceId: string) =>
   Effect.gen(function* () {
     yield* chiefOfStaffEnsured({ userId, workspaceId });
-    const [checkIn] = yield* listAutomations(userId, { organizationId: workspaceId });
+
+    const [checkIn] = yield* listAutomations(yield* memberDb(userId), {
+      organizationId: workspaceId,
+    });
+
     assert.ok(checkIn?.targetAgentId != null);
     const chief = Option.getOrThrow(yield* readAgent(userId, checkIn.targetAgentId));
 
@@ -95,7 +105,10 @@ it.layer(services)("a new Chief of Staff", (it) => {
 
       yield* chiefOfStaffEnsured({ userId, workspaceId });
 
-      const [checkIn, ...others] = yield* listAutomations(userId, { organizationId: workspaceId });
+      const [checkIn, ...others] = yield* listAutomations(yield* memberDb(userId), {
+        organizationId: workspaceId,
+      });
+
       assert.ok(checkIn !== undefined);
       assert.equal(others.length, 0);
       assert.deepEqual(checkIn.trigger, {
@@ -127,7 +140,10 @@ it.layer(services)("a new Chief of Staff", (it) => {
         yield* TestClock.adjust(Duration.minutes(1));
         yield* Fiber.join(ensuring);
 
-        const [checkIn] = yield* listAutomations(userId, { organizationId: workspaceId });
+        const [checkIn] = yield* listAutomations(yield* memberDb(userId), {
+          organizationId: workspaceId,
+        });
+
         assert.ok(checkIn !== undefined);
         assert.equal(checkIn.enabled, false);
       }),
@@ -136,7 +152,7 @@ it.layer(services)("a new Chief of Staff", (it) => {
   it.effect("runs a saved Sonnet 5.5 default on Sonnet 5.6, its successor", () =>
     Effect.gen(function* () {
       const { userId, workspaceId } = yield* madeChief;
-      yield* writeMemberPreferences(userId, workspaceId, {
+      yield* writeMemberPreferences(yield* memberDb(userId), workspaceId, {
         agent: { model: "anthropic/claude-sonnet-5.5", effort: "high" },
       });
       yield* connectAgentApiKeys(userId, { providers: [PROVIDER_KEY_PROVIDER.ANTHROPIC] });
@@ -161,12 +177,35 @@ it.layer(services)("a new Chief of Staff", (it) => {
     }),
   );
 
+  it.effect("runs on a Gemini model its owner's plan offers where the default is not one", () =>
+    Effect.gen(function* () {
+      const { userId, workspaceId } = yield* madeChief;
+      yield* geminiPlanSaved(userId, workspaceId);
+      const kind = PROVIDER_KEY_KIND.GEMINI_PLAN;
+      const [plan] = yield* listProviderKeyRows(userId, workspaceId, kind);
+      assert.ok(plan !== undefined);
+      yield* setPlanOfferedModels({
+        userId,
+        provider: plan.provider,
+        kind,
+        models: ["gemini-4-hydrogen"],
+        savedBy: plan.createdAt,
+        subscriptionId: plan.id,
+      });
+
+      assert.deepEqual(yield* chiefChoice(userId, workspaceId), {
+        model: "google/gemini-4-hydrogen",
+        effort: "medium",
+      });
+    }),
+  );
+
   it.effect(
     "leaves a saved Gemini default whose plan Google signed out for a working Claude key",
     () =>
       Effect.gen(function* () {
         const { userId, workspaceId } = yield* madeChief;
-        yield* writeMemberPreferences(userId, workspaceId, {
+        yield* writeMemberPreferences(yield* memberDb(userId), workspaceId, {
           agent: { model: "google/gemini-4-neon", effort: "high" },
         });
         yield* connectAgentApiKeys(userId, { providers: [PROVIDER_KEY_PROVIDER.ANTHROPIC] });
@@ -193,7 +232,10 @@ it.layer(services)("a new Chief of Staff", (it) => {
 
       yield* chiefOfStaffEnsured({ userId, workspaceId });
 
-      const [checkIn] = yield* listAutomations(userId, { organizationId: workspaceId });
+      const [checkIn] = yield* listAutomations(yield* memberDb(userId), {
+        organizationId: workspaceId,
+      });
+
       expect(checkIn).toBeDefined();
       const prompt = checkIn?.action.prompt ?? "";
 

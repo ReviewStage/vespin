@@ -1,5 +1,5 @@
 import type { DatabaseServices } from "@repo/database/core/query";
-import { adminUserId } from "@repo/features/admin-wire";
+import { adminId } from "@repo/features/admin-wire";
 import { Effect } from "effect";
 import type { AdminViewer } from "./admin-access.js";
 import { ADMIN_REFUSAL, type AdminRefusal } from "./http-effect.js";
@@ -17,7 +17,7 @@ export function handleAdminFavorite(
 ): Effect.Effect<{ favorite: boolean }, AdminRefusal, DatabaseServices> {
   const { favorite, query } = options;
 
-  const userId = adminUserId(query.id);
+  const userId = adminId(query.id);
 
   if (userId === undefined) return Effect.fail(ADMIN_REFUSAL.MISSING_USER_ID);
 

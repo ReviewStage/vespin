@@ -41,6 +41,7 @@ import {
   recordingMarkNoteSchema,
 } from "@repo/features/recording-wire";
 import { mp4Dimensions, webmDimensions } from "@repo/features/video-signature";
+import { andList } from "@repo/features/words";
 import { isRecord, type UnparsedWireValue, unparsedWire } from "@repo/wire";
 import { describeWire, readEither } from "@repo/wire/effect";
 import { Data, DateTime, Effect, Option, Predicate, Result, Schema } from "effect";
@@ -287,14 +288,7 @@ function fieldWords(field: ActionField): string {
 }
 
 function listed(fields: readonly ActionField[]): string {
-  const words = fields.map(fieldWords);
-  const last = words.pop();
-
-  if (last === undefined) return "";
-
-  if (words.length === 0) return last;
-
-  return `${words.join(", ")}${words.length > 1 ? "," : ""} and ${last}`;
+  return andList(fields.map(fieldWords));
 }
 
 function takes(action: ComputerAction): string {
