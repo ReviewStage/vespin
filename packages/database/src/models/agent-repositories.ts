@@ -15,6 +15,7 @@ import { agentReachableBy } from "./workspace-store.js";
 
 export interface AgentRepositoryEntry {
   readonly repository: string;
+  readonly baseBranch: string | null;
   readonly headBranch: string | null;
   readonly pullRequest: StoredPullRequest | null;
 }
@@ -27,6 +28,7 @@ const findAgentRepositories = findRows({
       db
         .select({
           repository: agentRepository.repository,
+          baseBranch: agentRepository.baseBranch,
           headBranch: agentRepository.headBranch,
           pullRequest: pullRequestOfBranch(
             agentTable.id,

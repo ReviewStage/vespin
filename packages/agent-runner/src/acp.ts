@@ -56,6 +56,7 @@ import {
   type ApprovalBy,
   type ApprovalDecision,
   type CheckoutSnapshot,
+  checkoutOf,
   INPUT_LINE,
   type InputLine,
   InputLineSchema,
@@ -1357,9 +1358,9 @@ const openLaunch = Effect.fn("agent-runner/acp/openLaunch")(function* <R>(
     snapshot: (lineId) =>
       config.agentId === undefined
         ? Effect.succeed(undefined)
-        : snapshots.take(config.cwd, config.agentId, lineId),
+        : snapshots.take(checkoutOf(config), config.agentId, lineId),
     opening: undefined,
-    filesSince: (from) => snapshots.summarize(config.cwd, from),
+    filesSince: (from) => snapshots.summarize(checkoutOf(config), from),
   };
 
   yield* harness.applyMode(session);

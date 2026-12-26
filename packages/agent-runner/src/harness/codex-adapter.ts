@@ -97,6 +97,7 @@ import {
   type CodexEffort,
   type CodexNotification,
   type ContentBlock,
+  checkoutOf,
   codexErrorKind,
   connectionLostFailure,
   GATEWAY_ENV,
@@ -1790,9 +1791,9 @@ const runCodex = Effect.fn("agent-runner/runCodex")(function* (
     snapshot: (lineId) =>
       config.agentId === undefined
         ? Effect.succeed(undefined)
-        : snapshots.take(config.cwd, config.agentId, lineId),
+        : snapshots.take(checkoutOf(config), config.agentId, lineId),
     opening: undefined,
-    filesSince: (from) => snapshots.summarize(config.cwd, from),
+    filesSince: (from) => snapshots.summarize(checkoutOf(config), from),
   };
 
   yield* forwardLines(context, signals);

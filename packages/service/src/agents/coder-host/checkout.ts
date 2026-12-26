@@ -44,6 +44,7 @@ import {
   type GitCredentialAccess,
   type RepositoryCredential,
 } from "../github-credential.js";
+import { ownFolderOf } from "../repository-folder.js";
 import { REPOSITORY_SANDBOX_CONTRACT } from "../repository-sandbox-contract.js";
 import {
   type BootCheckout,
@@ -58,7 +59,7 @@ import {
   setCheckoutIdentity,
   stderrSaid,
 } from "../repository-shell.js";
-import { CODER, CODER_REFUSAL, type CoderRefusal } from "./bounds.js";
+import { CODER_REFUSAL, type CoderRefusal } from "./bounds.js";
 
 export class CheckoutRefused extends Data.TaggedError("CheckoutRefused")<{
   readonly reason: CoderRefusal | string;
@@ -501,7 +502,7 @@ type CheckoutRepositoryRead = Pick<AgentRepositoryRead, "fullName" | "defaultBra
 
 export const cloneAgentRepository = /* @__PURE__ */ Effect.fn("web/cloneAgentRepository")(
   function* (
-    agent: Pick<WithRepository<Agent>, "repository" | "startBranch">,
+    agent: Pick<WithRepository<Agent>, "repository" | "startBranch" | "cwd">,
     sandbox: RepositorySandbox,
     read: CheckoutRepositoryRead,
   ): Effect.fn.Return<void, CheckoutRefused> {
@@ -511,6 +512,7 @@ export const cloneAgentRepository = /* @__PURE__ */ Effect.fn("web/cloneAgentRep
         {
           fullName: read.fullName,
           defaultBranch,
+          folder: ownFolderOf(agent),
           recordedAs: agent.repository,
         },
         read.bearer.token,
@@ -531,7 +533,7 @@ export const cloneAgentRepository = /* @__PURE__ */ Effect.fn("web/cloneAgentRep
 );
 
 export function agentBootCheckout(
-  agent: Pick<WithRepository<Agent>, "repository" | "startBranch">,
+  agent: Pick<WithRepository<Agent>, "repository" | "startBranch" | "cwd">,
   read: Pick<AgentRepositoryRead, "fullName" | "defaultBranch">,
   plan: AgentCheckoutPlan,
   source: CheckoutSource,
@@ -539,6 +541,7 @@ export function agentBootCheckout(
   return {
     fullName: read.fullName,
     recordedAs: agent.repository,
+    folder: ownFolderOf(agent),
     branch: agent.startBranch ?? read.defaultBranch,
     defaultBranch: read.defaultBranch,
     identity: plan.identity,
@@ -555,20 +558,21 @@ export function bootCheckoutRefused(ran: CommandRun): CheckoutRefused {
   return refusedWith(gitRefusal(ran));
 }
 
-const MAKE_WORKING_FOLDER = `mkdir -p ${CODER.CHECKOUT_PATH}`;
-
 export const openWorkingFolder = /* @__PURE__ */ Effect.fn("web/openWorkingFolder")(function* (
   sandbox: RepositorySandbox,
+  folder: string,
 ): Effect.fn.Return<void, CheckoutRefused> {
+  const command = `mkdir -p ${folder}`;
+
   const made = yield* runInSandbox(
     sandbox,
-    { command: MAKE_WORKING_FOLDER, workingDirectory: REPOSITORY_SANDBOX_CONTRACT.PATH.WORKSPACE },
+    { command, workingDirectory: REPOSITORY_SANDBOX_CONTRACT.PATH.WORKSPACE },
     REPOSITORY_REFUSAL.SANDBOX_UNAVAILABLE,
   ).pipe(Effect.mapError(refusedWith));
 
   if (made.exitCode !== 0) {
     const said = stderrSaid(made);
-    const exited = `\`${MAKE_WORKING_FOLDER}\` exited ${made.exitCode}`;
+    const exited = `\`${command}\` exited ${made.exitCode}`;
 
     return yield* new CheckoutRefused({ reason: said === "" ? exited : `${exited}: ${said}` });
   }
@@ -628,7 +632,8 @@ export const launchCheckoutRead = /* @__PURE__ */ Effect.fn("web/launchCheckoutR
 
 export const finishCheckoutWith = /* @__PURE__ */ Effect.fn("web/finishCheckoutWith")(function* (
   sandbox: RepositorySandbox,
+  folder: string,
   plan: AgentCheckoutPlan,
 ): Effect.fn.Return<void, CheckoutRefused> {
-  yield* setCheckoutIdentity(sandbox, plan.identity).pipe(Effect.mapError(refusedWith));
+  yield* setCheckoutIdentity(sandbox, folder, plan.identity).pipe(Effect.mapError(refusedWith));
 });

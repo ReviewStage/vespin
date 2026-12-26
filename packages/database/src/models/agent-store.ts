@@ -240,6 +240,7 @@ export type NewAgent = AgentPlace & {
   readonly contextWindow?: ContextWindow | undefined;
   readonly repository: string | null;
   readonly startBranch?: string | undefined;
+  readonly cwd?: string | undefined;
   readonly extraRepositories?: readonly NewAgentRepository[] | undefined;
   readonly disabledServers?: readonly string[] | undefined;
   readonly mentionedServers?: readonly string[] | undefined;
@@ -298,6 +299,7 @@ const AGENT_COLUMNS = {
   repository: PRIMARY_REPOSITORY,
   branch: PRIMARY_HEAD_BRANCH,
   startBranch: PRIMARY_BASE_BRANCH,
+  cwd: agentTable.cwd,
   title: agentTable.title,
   archivedAt: agentTable.archivedAt,
   archivedBy: agentTable.archivedBy,
@@ -617,6 +619,7 @@ const insertAgent = findRow({
     prompt: Schema.NullOr(Schema.String),
     repository: Schema.NullOr(Schema.String),
     startBranch: Schema.NullOr(Schema.String),
+    cwd: Schema.NullOr(Schema.String),
     disabledServers: Schema.NullOr(Schema.Array(agentServerNameSchema)),
     mentionedServers: Schema.NullOr(Schema.Array(agentServerNameSchema)),
     githubAccess: Schema.Literals(Object.values(GITHUB_ACCESS)),
@@ -657,6 +660,7 @@ const insertAgent = findRow({
           prompt: write.prompt,
           repository: write.repository,
           startBranch: write.startBranch,
+          cwd: write.cwd,
           disabledServers: write.disabledServers,
           mentionedServers: write.mentionedServers,
           githubAccess: write.githubAccess,
@@ -2657,6 +2661,7 @@ export function createAgent(
           prompt: started.prompt,
           repository: started.repository,
           startBranch: started.startBranch ?? null,
+          cwd: started.cwd ?? null,
           disabledServers: storedServers(started.disabledServers ?? []),
           mentionedServers: storedServers(started.mentionedServers ?? []),
           githubAccess: started.githubAccess ?? GITHUB_ACCESS.APP,

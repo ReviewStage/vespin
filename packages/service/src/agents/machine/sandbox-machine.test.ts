@@ -71,6 +71,8 @@ const run = promisify(execFile);
 
 const NO_HOSTED = Layer.succeed(HostedEnvironment, noHostedEnvironment);
 
+const OLD_LAYOUT = { cwd: "/workspace/repository", checkoutPath: "/workspace/repository" };
+
 const AGENT_HOME = "/home/agent";
 
 const CREDENTIAL_FOLDER = ".config/vespin";
@@ -536,6 +538,7 @@ it.effect("starts no runner for a launch whose readying failed", () =>
           userId,
           agentId,
           name: nameOf(standing.name),
+          layout: OLD_LAYOUT,
           ready: Effect.fail(new Error("the launch's files could not be written")),
           mark: { firstSequence: 0 },
           firstLines: () => Effect.succeed(undefined),
@@ -595,6 +598,7 @@ it.effect(
         userId,
         agentId,
         name: nameOf(standing.name),
+        layout: OLD_LAYOUT,
         ready: Effect.succeed("ready"),
         mark: { firstSequence: 0 },
         firstLines: () => Effect.succeed(undefined),
@@ -671,6 +675,7 @@ it.effect("a runner whose first lines die is killed rather than left running", (
           userId,
           agentId,
           name: nameOf(standing.name),
+          layout: OLD_LAYOUT,
           ready: Effect.succeed("ready"),
           mark: { firstSequence: 0 },
           firstLines: () => Effect.die(new Error("the runner's first lines broke")),
@@ -694,6 +699,25 @@ it.effect("a runner whose first lines die is killed rather than left running", (
       ),
     ),
   ),
+);
+
+it.effect(
+  "a file an agent names by a relative path is read from its repository's folder, though the agent starts above it",
+  () =>
+    Effect.gen(function* () {
+      const { agentId, session, context } = yield* forkStanding(undefined);
+
+      yield* Database.use((db) =>
+        db
+          .update(agentTable)
+          .set({ cwd: "/workspace", repository: "Acme/Relay" })
+          .where(eq(agentTable.id, agentId)),
+      );
+
+      const machine = yield* sandboxLifecycle(context).onSession(session);
+
+      expect(yield* machine.checkoutPath).toBe("/workspace/acme/relay");
+    }).pipe(Effect.provide(getTestDB())),
 );
 
 it.effect(
@@ -835,6 +859,7 @@ const readiedStanding = Effect.gen(function* () {
         userId: standing.userId,
         agentId: standing.agentId,
         name: nameOf(standing.standing.name),
+        layout: OLD_LAYOUT,
         ready: Effect.succeed("ready"),
         mark: { firstSequence: 0 },
         firstLines: () => Effect.succeed(undefined),
@@ -959,6 +984,7 @@ it.effect.each([
           name: nameOf(standing.name),
           runnerDigests: digests,
           skills: Effect.succeed([SKILL_FILE]),
+          layout: OLD_LAYOUT,
           ready: Effect.succeed("ready"),
           mark: { firstSequence: 0 },
           firstLines: () => Effect.succeed(undefined),
@@ -1085,6 +1111,7 @@ const checkoutStanding = (cloned: boolean) =>
           userId,
           agentId,
           name: nameOf(standing.name),
+          layout: OLD_LAYOUT,
           ready: Effect.succeed("ready"),
           mark: { firstSequence: 0 },
           firstLines: () => Effect.succeed(undefined),
@@ -1268,6 +1295,7 @@ const freshBoot = (bootstrap: CommandRun, setup = SETUP_SCRIPTS) =>
               userId,
               agentId,
               name: place.name,
+              layout: OLD_LAYOUT,
               ready: Effect.succeed("ready"),
               mark: { firstSequence: 0 },
               firstLines: () => Effect.succeed(undefined),

@@ -6,6 +6,10 @@ import {
 } from "@repo/agent-runner/protocol";
 import { memberDb } from "@repo/database/core/scoped-db";
 import { readMemberPreferences } from "@repo/database/models/account-store";
+import {
+  type AgentRepositoryEntry,
+  readAgentRepositories,
+} from "@repo/database/models/agent-repositories";
 import { type Agent, hasRepository } from "@repo/database/models/agent-store";
 import { readNativeSequence } from "@repo/database/models/native-projection-store";
 import { readTaskHeader } from "@repo/database/models/task-store";
@@ -93,7 +97,7 @@ const nativeCoderInstructions = (
   userId: string,
   agent: Agent,
   harness: Harness,
-  place: Pick<MachineLayout, "checkoutPath" | "sharedFiles">,
+  place: Pick<MachineLayout, "cwd" | "checkoutPath" | "sharedFiles">,
 ) =>
   coderInstructionsWith(
     userId,
@@ -113,7 +117,7 @@ export const coderInstructionsWith = <R>(
   userId: string,
   agent: Agent,
   harness: Harness,
-  place: Pick<MachineLayout, "checkoutPath" | "sharedFiles">,
+  place: Pick<MachineLayout, "cwd" | "checkoutPath" | "sharedFiles">,
   outside: Effect.Effect<OutsideInstructions, never, R>,
 ) =>
   Effect.gen(function* () {
@@ -126,6 +130,7 @@ export const coderInstructionsWith = <R>(
       preferences,
       rules,
       roster,
+      repositories,
     ] = yield* Effect.all(
       [
         outside,
@@ -144,6 +149,10 @@ export const coderInstructionsWith = <R>(
         ),
         pinnedRules(agent),
         managerRoster(agent),
+        readAgentRepositories(userId, agent.id).pipe(
+          Effect.tapError(logStoreFailure),
+          Effect.orElseSucceed((): readonly AgentRepositoryEntry[] => []),
+        ),
       ],
       { concurrency: "unbounded" },
     );
@@ -158,6 +167,7 @@ export const coderInstructionsWith = <R>(
       standing,
       harness,
       place,
+      repositories,
       roster,
       unconnected,
       connections,

@@ -34,8 +34,8 @@ import { eq } from "drizzle-orm";
 import { DateTime, Effect, Option, Predicate } from "effect";
 import { TestClock } from "effect/testing";
 import { AGENT_CALLER } from "../agents/agent-tools.js";
-import { CODER } from "../agents/coder-host/bounds.js";
 import type { InboxSandboxDoor } from "../agents/coder-host/inbox-image.js";
+import { REPOSITORY_SANDBOX_CONTRACT } from "../agents/repository-sandbox-contract.js";
 import { ACTION_RESULT_STATUS, unparsedWire } from "../core.js";
 import { keepStoredPictures } from "../storage/attachment-keeps.js";
 import { connectAgentApiKeys } from "../testing/agent-credentials.js";
@@ -93,12 +93,12 @@ const recordingSandbox =
   (store: MemoryBlobStore, bytes: Uint8Array): InboxSandboxDoor =>
   () =>
     Promise.resolve({
-      checkout: CODER.CHECKOUT_PATH,
+      checkout: REPOSITORY_SANDBOX_CONTRACT.PATH.CHECKOUT,
       readFile: () => Promise.reject(new Error("the sandbox's file was read whole")),
       selfUpload: {
         probe: (path, headBytes) =>
           Promise.resolve(
-            path === posix.resolve(CODER.CHECKOUT_PATH, RECORDING_PATH)
+            path === posix.resolve(REPOSITORY_SANDBOX_CONTRACT.PATH.CHECKOUT, RECORDING_PATH)
               ? { size: bytes.byteLength, head: bytes.subarray(0, headBytes) }
               : null,
           ),
@@ -362,12 +362,12 @@ it.layer(getTestDB())("send_slack_message's files", (it) => {
 
         const markedSandbox: InboxSandboxDoor = () =>
           Promise.resolve({
-            checkout: CODER.CHECKOUT_PATH,
+            checkout: REPOSITORY_SANDBOX_CONTRACT.PATH.CHECKOUT,
             readFile: () => Promise.reject(new Error("read whole")),
             selfUpload: {
               probe: (path, headBytes) =>
                 Promise.resolve(
-                  path === posix.resolve(CODER.CHECKOUT_PATH, webmPath)
+                  path === posix.resolve(REPOSITORY_SANDBOX_CONTRACT.PATH.CHECKOUT, webmPath)
                     ? { size: rawWebm.byteLength, head: rawWebm.subarray(0, headBytes) }
                     : null,
                 ),
@@ -433,12 +433,12 @@ it.layer(getTestDB())("send_slack_message's files", (it) => {
 
         const unmarkedSandbox: InboxSandboxDoor = () =>
           Promise.resolve({
-            checkout: CODER.CHECKOUT_PATH,
+            checkout: REPOSITORY_SANDBOX_CONTRACT.PATH.CHECKOUT,
             readFile: () => Promise.reject(new Error("read whole")),
             selfUpload: {
               probe: (path, headBytes) =>
                 Promise.resolve(
-                  path === posix.resolve(CODER.CHECKOUT_PATH, webmPath)
+                  path === posix.resolve(REPOSITORY_SANDBOX_CONTRACT.PATH.CHECKOUT, webmPath)
                     ? { size: rawWebm.byteLength, head: rawWebm.subarray(0, headBytes) }
                     : null,
                 ),
@@ -512,8 +512,8 @@ it.layer(getTestDB())("send_slack_message's files", (it) => {
       const afterPath = "after.webm";
 
       const recordings = new Map([
-        [posix.resolve(CODER.CHECKOUT_PATH, beforePath), beforeWebm],
-        [posix.resolve(CODER.CHECKOUT_PATH, afterPath), afterWebm],
+        [posix.resolve(REPOSITORY_SANDBOX_CONTRACT.PATH.CHECKOUT, beforePath), beforeWebm],
+        [posix.resolve(REPOSITORY_SANDBOX_CONTRACT.PATH.CHECKOUT, afterPath), afterWebm],
       ]);
 
       let receivedBeforeLabel: string | undefined;
@@ -521,7 +521,7 @@ it.layer(getTestDB())("send_slack_message's files", (it) => {
 
       const sandbox: InboxSandboxDoor = () =>
         Promise.resolve({
-          checkout: CODER.CHECKOUT_PATH,
+          checkout: REPOSITORY_SANDBOX_CONTRACT.PATH.CHECKOUT,
           readFile: () => Promise.reject(new Error("read whole")),
           selfUpload: {
             probe: (path, headBytes) => {
@@ -800,7 +800,7 @@ const keptBurnSandbox = (store: MemoryBlobStore, seen: KeptBurn): InboxSandboxDo
 
   return () =>
     Promise.resolve({
-      checkout: CODER.CHECKOUT_PATH,
+      checkout: REPOSITORY_SANDBOX_CONTRACT.PATH.CHECKOUT,
       readFile: () => Promise.reject(new Error("a sandbox path was read")),
       writeFile: ({ name, contents }) => {
         const path = `/attachments/${name}`;

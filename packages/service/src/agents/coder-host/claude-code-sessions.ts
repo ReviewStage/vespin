@@ -166,7 +166,7 @@ export function claudeCodeAdapter(options: RunnerSessionsOptions): LaunchAdapter
 
       const written: ClaudeCodeConfig = {
         harness: RUNNER_HARNESS.CLAUDE_CODE,
-        cwd: layout.checkoutPath,
+        cwd: layout.cwd,
         agentId: agent.id,
         executable: layout.claudeExecutable ?? CLAUDE_EXECUTABLE,
         model: model.modelId,

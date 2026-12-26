@@ -136,6 +136,7 @@ export const agentTable = pgTable(
     repository: text("repository"),
     branch: text("branch"),
     startBranch: text("start_branch"),
+    cwd: text("cwd"),
     title: text("title"),
     lastStep: jsonb("last_step").$type<StoredAgentStep>(),
     compactedAt: timestamptz("compacted_at"),

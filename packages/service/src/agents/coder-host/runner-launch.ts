@@ -251,6 +251,7 @@ export const prepared = <FE, FR>(
         return {
           config: {
             ...config,
+            ...(layout.checkoutPath === layout.cwd ? undefined : { checkout: layout.checkoutPath }),
             eventsUrl: named(config.eventsUrl),
             picturesUrl: named(ctx.options.picturesUrl),
             ...("tokenUrl" in config ? { tokenUrl: named(config.tokenUrl) } : undefined),
@@ -400,6 +401,7 @@ export const launch = <AE, AR>(
       agentId: agent.id,
       name: place.name,
       runnerDigests: place.runnerDigests,
+      layout,
       skills,
       started,
       ready,

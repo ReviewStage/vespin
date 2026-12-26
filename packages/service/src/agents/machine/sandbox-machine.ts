@@ -95,7 +95,6 @@ import { agentSetupRecorded, setupResultsFile } from "../agent-setup-record.js";
 import { AGENT_USER_SUDO, agentUserCommand } from "../agent-user-command.js";
 import { AgentImage, type AgentSnapshotSource, type ImageFile } from "../coder-host/agent-image.js";
 import { keptFailureWords } from "../coder-host/agent-log.js";
-import { CODER } from "../coder-host/bounds.js";
 import {
   type AgentCheckoutPlan,
   type AgentRepositoryRead,
@@ -124,7 +123,12 @@ import {
 } from "../github-credential.js";
 import { launchSeedLost, launchSeedOf } from "../host-workspace-seed.js";
 import { BURN_LAYOUT } from "../recording-burn.js";
-import { copyFailedMarkOf } from "../repository-folder.js";
+import {
+  agentCwdOf,
+  copyFailedMarkOf,
+  foldersOfSession,
+  ownFolderOf,
+} from "../repository-folder.js";
 import { REPOSITORY_SANDBOX_CONTRACT } from "../repository-sandbox-contract.js";
 import {
   bootCheckoutScript,
@@ -247,8 +251,7 @@ const STATE_FOLDERS_MADE = [
   `[ -e ${SHARED_FILES_DIRECTORY} ] || [ -L ${SHARED_FILES_DIRECTORY} ] || ln -s ${STATE_SHARED_FILES} ${SHARED_FILES_DIRECTORY}`,
 ];
 
-export const SANDBOX_LAYOUT: MachineLayout = {
-  checkoutPath: CODER.CHECKOUT_PATH,
+export const SANDBOX_LAYOUT: Omit<MachineLayout, "cwd" | "checkoutPath"> = {
   installedSkills: NATIVE_SKILLS_PATH.INSTALLED,
   skillsUpload: NATIVE_SKILLS_PATH.UPLOAD,
   attachments: ATTACHMENT_DIRECTORY,
@@ -265,10 +268,16 @@ export const SANDBOX_LAYOUT: MachineLayout = {
   fileImages: true,
 };
 
-const HOST_VM_LAYOUT: MachineLayout = {
-  ...SANDBOX_LAYOUT,
-  claudeExecutable: CLAUDE_CODE_PIN.LINK,
-};
+export function sandboxLayoutOf(agent: Agent): MachineLayout {
+  return {
+    ...SANDBOX_LAYOUT,
+    ...(runsOnHostVm(agent) ? { claudeExecutable: CLAUDE_CODE_PIN.LINK } : undefined),
+    cwd: agentCwdOf(agent),
+    checkoutPath: ownFolderOf(agent),
+  };
+}
+
+type LayoutFolders = Pick<MachineLayout, "cwd" | "checkoutPath">;
 
 const RUNNER_SCRIPT = `${RUNNER_DIRECTORY}/${RUNNER_UNIT.BUNDLE}`;
 
@@ -287,10 +296,6 @@ const JOIN_DOCKER_GROUP = `if getent group docker > /dev/null && ! id -nG ${AGEN
 function sharedCheckout(path: string): string {
   return `if [ -d ${path}/.git ] && ! git -C ${path} config --get core.sharedRepository | grep -Fxq group; then git -C ${path} config core.sharedRepository group; fi`;
 }
-
-const CHECKOUT_GIT_PATH = `${CODER.CHECKOUT_PATH}/.git`;
-
-const CHECKOUT_CONFIG_PATH = `${CHECKOUT_GIT_PATH}/config`;
 
 const CHECKOUT_AWAIT = {
   SECONDS: Duration.toSeconds(Duration.hours(6)),
@@ -318,17 +323,18 @@ function checkoutAwaited(
   ].join("\n");
 }
 
-const IDENTITY_AWAITED_SCRIPT = checkoutAwaited(
-  [
-    "tries=0",
-    'until bash -c "$1"; do',
-    "  tries=$((tries + 1))",
-    `  if [ "$tries" -ge ${CHECKOUT_AWAIT.IDENTITY_TRIES} ]; then exit 1; fi`,
-    `  sleep ${CHECKOUT_AWAIT.STEP_SECONDS}`,
-    "done",
-  ].join("\n"),
-  { folder: CODER.CHECKOUT_PATH },
-);
+const identityAwaitedScript = (folder: string) =>
+  checkoutAwaited(
+    [
+      "tries=0",
+      'until bash -c "$1"; do',
+      "  tries=$((tries + 1))",
+      `  if [ "$tries" -ge ${CHECKOUT_AWAIT.IDENTITY_TRIES} ]; then exit 1; fi`,
+      `  sleep ${CHECKOUT_AWAIT.STEP_SECONDS}`,
+      "done",
+    ].join("\n"),
+    { folder },
+  );
 
 const RESTORE_PLAN_UNREAD = "the restored checkout's commit identity could not be read";
 
@@ -435,9 +441,7 @@ const checkoutForgotten = (session: string, name: string) =>
     ),
   );
 
-const WORKING_FOLDER_MADE = `sudo ${AGENT_USER_SUDO.join(" ")} -- mkdir -p ${CODER.CHECKOUT_PATH}`;
-
-function readyScript(uploaded: boolean): string {
+function readyScript(uploaded: boolean, { cwd, checkoutPath }: LayoutFolders): string {
   return [
     "set -euo pipefail",
     LINK_TOOLS_DIRECTORY,
@@ -448,8 +452,8 @@ function readyScript(uploaded: boolean): string {
     `rm -rf ${RUNNER_UPLOAD}`,
     `if [ -d ${NATIVE_SKILLS_PATH.UPLOAD} ]; then rm -rf ${NATIVE_SKILLS_PATH.INSTALLED} && mkdir -p $(dirname ${NATIVE_SKILLS_PATH.INSTALLED}) && mv ${NATIVE_SKILLS_PATH.UPLOAD} ${NATIVE_SKILLS_PATH.INSTALLED} && chown -R root:root ${NATIVE_SKILLS_PATH.INSTALLED} && chmod -R u=rwX,go=rX ${NATIVE_SKILLS_PATH.INSTALLED}; fi`,
     SAFE_DIRECTORY_DECLARED,
-    sharedCheckout(CODER.CHECKOUT_PATH),
-    WORKING_FOLDER_MADE,
+    sharedCheckout(checkoutPath),
+    `sudo ${AGENT_USER_SUDO.join(" ")} -- mkdir -p ${cwd} ${checkoutPath}`,
     ...STATE_FOLDERS_MADE,
     `install -d -m 0755 $(dirname ${READIED_MARK}) && : > ${READIED_MARK}`,
   ].join("\n");
@@ -468,7 +472,7 @@ function setupFileOf(index: number): string {
 }
 
 function setupRanMarkOf({ repository, folder }: RepositorySetup): string {
-  return folder === CODER.CHECKOUT_PATH
+  return folder === REPOSITORY_SANDBOX_CONTRACT.PATH.CHECKOUT
     ? SETUP_RAN_MARK
     : `${SETUP_RAN_MARK}-${workspaceFolderOf(repository).replace("/", "+")}`;
 }
@@ -501,7 +505,7 @@ function setupRunScript(
   repositories: readonly RepositorySetup[],
   preserved: readonly string[],
   results: string,
-  awaitsCheckout: boolean,
+  awaited: string | undefined,
 ): string {
   const install = sudoCommand(["-n"], preserved, ["bash", "-e", "-o", "pipefail", INSTALL_FILE])
     .map(shellQuoted)
@@ -511,12 +515,12 @@ function setupRunScript(
     GROUP_WRITES,
     `: > ${SETUP_LOG}`,
     "installed=0",
-    ...(awaitsCheckout
+    ...(awaited !== undefined
       ? [
           "(",
           checkoutAwaited(":", {
-            folder: CODER.CHECKOUT_PATH,
-            failedMark: copyFailedMarkOf(CODER.CHECKOUT_PATH),
+            folder: awaited,
+            failedMark: copyFailedMarkOf(awaited),
           }),
           ") > /dev/null || :",
         ]
@@ -1155,7 +1159,10 @@ function lifecycleOver(
             api.readFile(running, path, bound + 1),
           ),
 
-        checkoutPath: Effect.succeed(CODER.CHECKOUT_PATH),
+        checkoutPath: Effect.map(
+          Effect.provideContext(foldersOfSession(session), context),
+          ownFolderOf,
+        ),
 
         writeFile: (file) =>
           Effect.gen(function* () {
@@ -1361,13 +1368,13 @@ function machineOver(
         setup.repositories,
         Object.keys(held),
         results,
-        landed?.awaitsCheckout === true,
+        landed?.awaitsCheckout === true ? ownFolderOf(agent) : undefined,
       );
 
       const commandId = yield* api.start(opened, {
         command: "bash",
         args: ["-c", script],
-        cwd: CODER.CHECKOUT_PATH,
+        cwd: ownFolderOf(agent),
         env: environment,
         user: AGENT_USER,
       });
@@ -1413,6 +1420,7 @@ function machineOver(
     );
 
   const bootstrapped = (
+    agent: Agent,
     checkout: AgentCheckoutReads | undefined,
     attempt: CreateAttempt,
     opened: SandboxRunning,
@@ -1467,7 +1475,10 @@ function machineOver(
                 ],
               },
             ]),
-        { stage: BOOT_STAGE.READY, command: ["bash", "-c", readyScript(true)] },
+        {
+          stage: BOOT_STAGE.READY,
+          command: ["bash", "-c", readyScript(true, sandboxLayoutOf(agent))],
+        },
       ]);
 
       const landing = yield* api
@@ -1517,14 +1528,15 @@ function machineOver(
 
   const identityAwaited = (
     opened: SandboxRunning,
+    folder: string,
     plan: AgentCheckoutPlan,
     recorded: Effect.Effect<void>,
   ) =>
     Effect.gen(function* () {
       const commandId = yield* api.start(opened, {
         command: "bash",
-        args: ["-c", IDENTITY_AWAITED_SCRIPT, "identity", CHECKOUT_IDENTITY_SCRIPT],
-        cwd: CODER.CHECKOUT_PATH,
+        args: ["-c", identityAwaitedScript(folder), "identity", CHECKOUT_IDENTITY_SCRIPT],
+        cwd: folder,
         env: checkoutIdentityEnv(plan.identity),
         user: AGENT_USER,
       });
@@ -1611,7 +1623,7 @@ function machineOver(
               }
 
               const held = yield* boot;
-              yield* bootstrapped(checkout, attempt, opened, held, cloning);
+              yield* bootstrapped(agent, checkout, attempt, opened, held, cloning);
               yield* readiedRecorded(place, runnerDigestOf(held.runner));
 
               return held;
@@ -1784,13 +1796,16 @@ function machineOver(
     agent: WithRepository<Agent>,
   ) =>
     Effect.gen(function* () {
+      const folder = ownFolderOf(agent);
+      const gitPath = `${folder}/.git`;
+
       const finished = yield* api.run(place, {
         command: "git",
-        args: ["config", "--file", CHECKOUT_CONFIG_PATH, "--get", "user.email"],
+        args: ["config", "--file", `${gitPath}/config`, "--get", "user.email"],
       });
 
       if (finished.exitCode === 0) return false;
-      const holds = yield* api.run(place, { command: "test", args: ["-d", CHECKOUT_GIT_PATH] });
+      const holds = yield* api.run(place, { command: "test", args: ["-d", gitPath] });
       const read = yield* agentRepositoryRead(target, agent);
       const sandbox = checkoutIn(place);
 
@@ -1808,7 +1823,7 @@ function machineOver(
         { concurrency: "unbounded" },
       );
 
-      yield* finishCheckoutWith(sandbox, plan);
+      yield* finishCheckoutWith(sandbox, folder, plan);
       yield* Effect.logWarning(
         holds.exitCode === 0
           ? "A relaunch found its agent's checkout unfinished and finished it"
@@ -1821,7 +1836,7 @@ function machineOver(
   return {
     ...lifecycleOver(api, context),
 
-    layout: (agent) => Effect.succeed(runsOnHostVm(agent) ? HOST_VM_LAYOUT : SANDBOX_LAYOUT),
+    layout: (agent) => Effect.succeed(sandboxLayoutOf(agent)),
 
     open: (ask, use) =>
       launchStepsSummed((launching) =>
@@ -1895,7 +1910,7 @@ function machineOver(
             const read = yield* plan;
 
             if (read === undefined) return;
-            yield* finishCheckoutWith(checkoutIn(opened), read);
+            yield* finishCheckoutWith(checkoutIn(opened), ownFolderOf(agent), read);
             yield* checkoutFinished;
           });
 
@@ -1925,6 +1940,7 @@ function machineOver(
                       cloning && booted.plan !== undefined
                         ? identityAwaited(
                             opened,
+                            ownFolderOf(agent),
                             booted.plan,
                             Effect.provideContext(checkoutFinished, services),
                           )
@@ -1943,7 +1959,7 @@ function machineOver(
                 {
                   place: sandboxPlace(ask.session, name, running),
                   name: nameOfSandbox(name),
-                  checkoutPath: SANDBOX_LAYOUT.checkoutPath,
+                  checkoutPath: ownFolderOf(agent),
                   finishCheckout: Effect.provideContext(finishCheckout, services),
                   path: created ? LAUNCH_PATH_OF[from] : LAUNCH_PATH.RESUMED,
                   booted: booted !== undefined,
@@ -2038,7 +2054,8 @@ function machineOver(
 
     checkOutMissing: (place, target, agent, setup, setUpDue) =>
       Effect.gen(function* () {
-        if (!hasRepository(agent) && setUpDue) yield* openWorkingFolder(checkoutIn(place));
+        if (!hasRepository(agent) && setUpDue)
+          yield* openWorkingFolder(checkoutIn(place), agentCwdOf(agent));
         const checkedOut = hasRepository(agent) && !setUpDue && (yield* checkoutRecorded(place));
 
         if (hasRepository(agent) && !checkedOut) {
@@ -2137,8 +2154,8 @@ function machineOver(
             .run(
               place,
               wrote.landing === undefined
-                ? { command: "sudo", args: ["-n", "bash", "-c", readyScript(false)] }
-                : landedThenRoot(wrote.landing, ["bash", "-c", readyScript(true)]),
+                ? { command: "sudo", args: ["-n", "bash", "-c", readyScript(false, launch.layout)] }
+                : landedThenRoot(wrote.landing, ["bash", "-c", readyScript(true, launch.layout)]),
             )
             .pipe(
               Effect.flatMap((readied) =>
@@ -2170,7 +2187,7 @@ function machineOver(
               user: AGENT_USER,
               command: "node",
               args: [RUNNER_SCRIPT],
-              cwd: CODER.CHECKOUT_PATH,
+              cwd: launch.layout.cwd,
               env: {
                 HOME: `/home/${AGENT_USER}`,
                 USER: AGENT_USER,
@@ -2289,7 +2306,7 @@ export function sandboxMachine(
   return {
     ...sandboxLifecycle(context),
 
-    layout: (agent) => Effect.succeed(runsOnHostVm(agent) ? HOST_VM_LAYOUT : SANDBOX_LAYOUT),
+    layout: (agent) => Effect.succeed(sandboxLayoutOf(agent)),
 
     open: (ask, use) => placing(ask.agent.id, (machine) => machine.open(ask, use)),
 

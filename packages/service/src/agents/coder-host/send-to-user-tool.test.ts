@@ -88,7 +88,7 @@ import { openGithubUser } from "../../testing/github-app-fake.js";
 import { slackFileTransferFake } from "../../testing/slack-file-transfer-fake.js";
 import { AGENT_CALLER, type AgentCall } from "../agent-tools.js";
 import { keptHandedImages } from "../attached-files.js";
-import { CODER } from "./bounds.js";
+import { REPOSITORY_SANDBOX_CONTRACT } from "../repository-sandbox-contract.js";
 import type { InboxSandboxDoor } from "./inbox-image.js";
 import { spokenLineChat } from "./manager-chat-line.js";
 import { runEditChat } from "./manager-chat-tools.js";
@@ -101,9 +101,9 @@ const NO_SLACK = slackBotOver(() => Effect.die("Slack was called"));
 
 const sandboxWithScreenshot: InboxSandboxDoor = () =>
   Promise.resolve({
-    checkout: CODER.CHECKOUT_PATH,
+    checkout: REPOSITORY_SANDBOX_CONTRACT.PATH.CHECKOUT,
     readFile: ({ path }: { path: string }) => {
-      if (path !== posix.resolve(CODER.CHECKOUT_PATH, SCREENSHOT_PATH)) {
+      if (path !== posix.resolve(REPOSITORY_SANDBOX_CONTRACT.PATH.CHECKOUT, SCREENSHOT_PATH)) {
         return Promise.resolve(null);
       }
 
@@ -147,7 +147,7 @@ const burningSandbox =
     };
 
     return Promise.resolve({
-      checkout: CODER.CHECKOUT_PATH,
+      checkout: REPOSITORY_SANDBOX_CONTRACT.PATH.CHECKOUT,
       readFile: () => Promise.resolve(null),
       writeFile: ({ name }) => Promise.resolve(`/attachments/${name}`),
       selfUpload: {
@@ -634,7 +634,7 @@ it.layer(Layer.merge(getTestDB(), blobs.layer))("chat_send's pictures", (it) => 
 
         const emptied: InboxSandboxDoor = () =>
           Promise.resolve({
-            checkout: CODER.CHECKOUT_PATH,
+            checkout: REPOSITORY_SANDBOX_CONTRACT.PATH.CHECKOUT,
             readFile: () => Promise.resolve(null),
             writeFile: ({ name }) => Promise.resolve(`/attachments/${name}`),
           });

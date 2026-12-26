@@ -46,6 +46,7 @@ import {
 } from "../github-credential.js";
 import { droppedPortProxy, heldPortProxy, sessionRouteLock } from "../held-port-proxy.js";
 import { listedState, SANDBOX_KNOWN } from "../machine/sandbox-state.js";
+import { agentCwdOf, foldersOfSession } from "../repository-folder.js";
 import { boxGitCredential } from "../sandbox-git-credential-token.js";
 import { githubSetupRan } from "../sandbox-github-setup.js";
 import { sessionPlacedSandbox } from "../sandbox-placement.js";
@@ -514,6 +515,9 @@ function agentSandboxOver(
       return woken;
     });
 
+  const cwdOf = (sessionId: string) =>
+    Effect.provideContext(Effect.map(foldersOfSession(sessionId), agentCwdOf), context);
+
   const inRunning = <A>(
     sessionId: string,
     then: (running: SandboxRunning) => Effect.Effect<Result.Result<A, ShellRefusal>, SandboxError>,
@@ -644,7 +648,12 @@ function agentSandboxOver(
     start: (sessionId, terminalId, title, environment) =>
       inRunning(sessionId, (running) =>
         Effect.gen(function* () {
-          const started = yield* api.run(running, startTerminal(terminalId, title, environment));
+          const cwd = yield* cwdOf(sessionId);
+
+          const started = yield* api.run(
+            running,
+            startTerminal(terminalId, cwd, title, environment),
+          );
 
           if (started.exitCode !== 0) return yield* Effect.fail(new SandboxUnavailable({}));
           const listed = terminalsOf(yield* api.run(running, listTerminals()));
@@ -778,7 +787,8 @@ function agentSandboxOver(
         }
 
         if (standingShell.exitCode === TMUX_EXIT.NO_SESSION) {
-          yield* api.run(running, startTerminal(terminalId, undefined, environment));
+          const cwd = yield* cwdOf(sessionId);
+          yield* api.run(running, startTerminal(terminalId, cwd, undefined, environment));
         }
 
         yield* heldIn(sandboxName);

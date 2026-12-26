@@ -892,7 +892,8 @@ function TranscriptInlineCode({
   node,
 }: ComponentProps<"code"> & MarkdownNodeProps): ReactNode {
   const words = node === undefined ? "" : wordsOf(node);
-  const target = useMemo(() => inlineCodeTarget(words), [words]);
+  const { repository } = useMentionDoors().place;
+  const target = useMemo(() => inlineCodeTarget(words, repository), [words, repository]);
   const code = <InlineCode>{children}</InlineCode>;
 
   if (target === undefined) return code;

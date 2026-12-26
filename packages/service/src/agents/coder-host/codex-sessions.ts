@@ -247,7 +247,7 @@ export function codexAdapter(options: RunnerSessionsOptions): LaunchAdapter {
 
       const written: CodexConfig = {
         harness: RUNNER_HARNESS.CODEX,
-        cwd: layout.checkoutPath,
+        cwd: layout.cwd,
         agentId: agent.id,
         executable: layout.codexExecutable,
         model,
