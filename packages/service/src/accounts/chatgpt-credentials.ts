@@ -314,6 +314,12 @@ export function sealCodexDeviceCredentials(
   return { sealed, hint: CHATGPT_HINT };
 }
 
+export const CHATGPT_ID_TOKEN = {
+  VERIFIED: "verified",
+  UNVERIFIED: "unverified",
+  UNREACHABLE: "unreachable",
+} as const;
+
 export interface ChatGptSigningKeys {
   held: { readonly keys: readonly SigningKey[]; readonly readAt: number } | undefined;
 }
@@ -378,15 +384,25 @@ function jwtPart(token: string, index: number): string | undefined {
   return part === undefined ? undefined : Buffer.from(part, "base64url").toString("utf8");
 }
 
-export const verifyCodexDeviceIdToken = /* @__PURE__ */ Effect.fnUntraced(function* (
+type IdTokenClaims = typeof IdTokenClaimsJson.Type;
+
+type IdTokenCheck =
+  | { readonly verdict: typeof CHATGPT_ID_TOKEN.VERIFIED; readonly claims: IdTokenClaims }
+  | {
+      readonly verdict: typeof CHATGPT_ID_TOKEN.UNVERIFIED | typeof CHATGPT_ID_TOKEN.UNREACHABLE;
+    };
+
+const checkIdToken = /* @__PURE__ */ Effect.fnUntraced(function* (
   idToken: string,
+  clientId: string,
   cache: ChatGptSigningKeys,
 ) {
+  const unverified: IdTokenCheck = { verdict: CHATGPT_ID_TOKEN.UNVERIFIED };
   const header = Schema.decodeUnknownOption(IdTokenHeaderJson)(jwtPart(idToken, 0));
   const claims = Schema.decodeUnknownOption(IdTokenClaimsJson)(jwtPart(idToken, 1));
 
   if (Option.isNone(header) || Option.isNone(claims) || header.value.alg !== "RS256") {
-    return undefined;
+    return unverified;
   }
 
   const { kid } = header.value;
@@ -403,31 +419,47 @@ export const verifyCodexDeviceIdToken = /* @__PURE__ */ Effect.fnUntraced(functi
   if (keys === undefined) {
     const read = yield* readSigningKeys();
 
-    if (Option.isNone(read)) return undefined;
+    if (Option.isNone(read)) {
+      const unreachable: IdTokenCheck = { verdict: CHATGPT_ID_TOKEN.UNREACHABLE };
+
+      return unreachable;
+    }
+
     cache.held = { keys: read.value, readAt: now };
     keys = read.value;
   }
 
   const key = keys.find((one) => one.kid === kid);
 
-  if (key === undefined || !signedBy(idToken, key)) return undefined;
-  const { iss, aud, exp, sub, email } = claims.value;
+  if (key === undefined || !signedBy(idToken, key)) return unverified;
+  const { iss, aud, exp } = claims.value;
 
   const unexpired =
     Duration.toMillis(Duration.seconds(exp)) + Duration.toMillis(ID_TOKEN_LEEWAY) > now;
 
-  if (
-    iss !== CHATGPT_OAUTH.ISSUER ||
-    ![aud].flat().includes(CODEX_DEVICE_OAUTH.CLIENT_ID) ||
-    !unexpired
-  ) {
-    return undefined;
+  if (iss !== CHATGPT_OAUTH.ISSUER || ![aud].flat().includes(clientId) || !unexpired) {
+    return unverified;
   }
 
+  const verified: IdTokenCheck = { verdict: CHATGPT_ID_TOKEN.VERIFIED, claims: claims.value };
+
+  return verified;
+});
+
+export const verifyCodexDeviceIdToken = /* @__PURE__ */ Effect.fnUntraced(function* (
+  idToken: string,
+  cache: ChatGptSigningKeys,
+) {
+  const checked = yield* checkIdToken(idToken, CODEX_DEVICE_OAUTH.CLIENT_ID, cache);
+
+  if (checked.verdict !== CHATGPT_ID_TOKEN.VERIFIED) return checked;
+  const auth = checked.claims[CODEX_DEVICE_OAUTH.AUTH_CLAIM];
+
   return {
-    accountId: sub,
-    email,
-    chatgptAccountId: claims.value[CODEX_DEVICE_OAUTH.AUTH_CLAIM]?.chatgpt_account_id,
+    verdict: checked.verdict,
+    accountId: checked.claims.sub,
+    email: checked.claims.email,
+    chatgptAccountId: auth?.chatgpt_account_id,
   };
 });
 

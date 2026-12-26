@@ -22,6 +22,7 @@ import {
 import { HTTP_STATUS } from "@repo/wire";
 import { DateTime, Duration, Effect, Option, Predicate, Redacted, Result, Schema } from "effect";
 import {
+  CHATGPT_ID_TOKEN,
   type ChatGptSigningKeys,
   CODEX_DEVICE_OAUTH,
   codexAccessExpiryOf,
@@ -145,7 +146,7 @@ const exchangeCode = /* @__PURE__ */ Effect.fnUntraced(function* (
   if (Option.isNone(tokens)) return undefined;
   const checked = yield* verifyCodexDeviceIdToken(tokens.value.id_token, cache);
 
-  if (checked === undefined) return undefined;
+  if (checked.verdict !== CHATGPT_ID_TOKEN.VERIFIED) return undefined;
   const now = yield* DateTime.nowAsDate;
 
   const accessExpiresAt = codexAccessExpiryOf(
