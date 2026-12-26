@@ -543,7 +543,6 @@ function TaskSub({
           {" · "}
         </>
       ) : null}
-      {task.repository === null ? null : `${task.repository} · `}
       <Time at={taskTime(task, TASK_ORDER.UPDATED)} now={now} hint={false} />
     </span>
   );

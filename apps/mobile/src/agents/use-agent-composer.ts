@@ -10,6 +10,8 @@ import {
   messageFailureWords,
   messageRefusalWords,
   NOT_HEARD_BACK,
+  type RefusedAgent,
+  type RefusedCall,
   STOP_FAILED,
   STOP_NOTHING_YET,
 } from "@repo/features/agent-refusal-words";
@@ -18,7 +20,6 @@ import { teammateStarter } from "@repo/features/agent-starter";
 import { agentAtWork, offersStop, queuedMayGoNow, turnUnderWay } from "@repo/features/agent-status";
 import {
   AGENT_CALL_FAILURE,
-  type AgentCallFailure,
   type ManagerChatSending,
   type SendingMessage,
 } from "@repo/features/agent-view";
@@ -99,6 +100,8 @@ import {
 
 const PLACEHOLDER = "Send a follow-up";
 
+const UNANSWERED: RefusedCall = { failure: AGENT_CALL_FAILURE.UNANSWERED };
+
 type MessageAct =
   | typeof ACT_KIND.AGENTS_CHAT_EDIT
   | typeof ACT_KIND.AGENTS_CHAT_SEND
@@ -130,10 +133,15 @@ export interface UndeliveredActs {
   readonly drop: (lineId: string) => void;
 }
 
-function queueRefusalWords(change: AgentQueueChange["change"], failure: AgentCallFailure): string {
-  const words = QUEUE_REFUSED_WORDS[change] ?? messageFailureWords(failure);
+function queueRefusalWords(
+  change: AgentQueueChange["change"],
+  refused: RefusedCall,
+  agent: RefusedAgent | undefined,
+  readerId: string | undefined,
+): string {
+  const words = QUEUE_REFUSED_WORDS[change] ?? messageRefusalWords(refused, agent, readerId);
 
-  return failure === AGENT_CALL_FAILURE.NOT_FOUND ? `${words} ${QUEUE_LEFT_WORDS}` : words;
+  return refused.failure === AGENT_CALL_FAILURE.NOT_FOUND ? `${words} ${QUEUE_LEFT_WORDS}` : words;
 }
 
 export interface AgentComposer {
@@ -524,8 +532,10 @@ export function useAgentComposer(
       write(() => acts[ACT_KIND.AGENTS_QUEUE]({ agentId, change }), {
         ...saying,
         refused: (answer) =>
-          "failure" in answer ? queueRefusalWords(change.change, answer.failure) : undefined,
-        unanswered: queueRefusalWords(change.change, AGENT_CALL_FAILURE.UNANSWERED),
+          "failure" in answer
+            ? queueRefusalWords(change.change, answer, agent, readerId)
+            : undefined,
+        unanswered: queueRefusalWords(change.change, UNANSWERED, agent, readerId),
       });
 
       return true;
@@ -814,8 +824,8 @@ export function useAgentComposer(
 
     return write(() => acts[ACT_KIND.AGENTS_QUEUE]({ agentId, change: next }), {
       refused: (answer) =>
-        "failure" in answer ? queueRefusalWords(next.change, answer.failure) : undefined,
-      unanswered: queueRefusalWords(next.change, AGENT_CALL_FAILURE.UNANSWERED),
+        "failure" in answer ? queueRefusalWords(next.change, answer, agent, readerId) : undefined,
+      unanswered: queueRefusalWords(next.change, UNANSWERED, agent, readerId),
       inPlace: setNote,
     });
   };

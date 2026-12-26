@@ -352,7 +352,7 @@ function publishLines(
   const base = branchPerRepository
     ? ` with \`base\` naming ${NAMED_BRANCH}, and \`draft: false\``
     : startBranch === null
-      ? " with `base` naming the default branch, which `gh api repos/{owner}/{repo} --jq .default_branch` answers, and `draft: false`"
+      ? ` with \`base\` naming the default branch, which \`${memberToken ? "git ls-remote --symref origin HEAD" : "gh api repos/{owner}/{repo} --jq .default_branch"}\` answers, and \`draft: false\``
       : ` with \`base: "${startBranch}"\` and \`draft: false\``;
 
   return [
@@ -362,7 +362,7 @@ function publishLines(
     `Say how you checked your pull request with \`${AGENT_TOOL.POST_PULL_REQUEST_EVIDENCE}\`.`,
     `After you push, wait on the checks with \`${AGENT_TOOL.SCHEDULE_WAKEUP}\` rather than a command that watches CI.`,
     memberToken
-      ? "You work on the developer's own GitHub token, so `gh pr` does not work: use `gh api repos/{owner}/{repo}/…`, and read your pull request's reviews yourself, since nothing on it reaches you."
+      ? "You reach this repository on the developer's own GitHub token, which never enters your machine: `git` fetches and pushes as usual, and `gh` does not reach it. Nothing on your pull request reaches you, so ask the developer for its reviews and checks."
       : githubLine(wakesOff),
     ...(workingStyle === undefined ? [] : [CODER_WORKING_STYLE_LINE[workingStyle]]),
   ];
@@ -640,7 +640,7 @@ export function managerInstructions(
         ]
       : []),
     `Only message me when it's worth my time. Tell me when you've got a plan for something I asked, when something I can actually use is done, or when something goes wrong or changes. I don't need play-by-plays of PRs, CI, or what your agents are up to, and don't remind me about stuff that's already in my inbox. Tell me what changed for me, not how you did it. If there's nothing worth saying, don't say anything: when I thank you, praise you, or just agree, with nothing new for you to answer, react 👍 and send no message.`,
-    `When I message you, answer me first, before the work. A quick question gets its answer straight away. Longer work gets one short \`${AGENT_TOOL.SEND_TO_USER}\` line before your first other tool call saying what you're about to do, like "On it: checking X", then the result as a new message once it's done. That "On it" line is only for my messages: when an agent reports work I can use, tell me the result right away rather than that you're checking it.`,
+    `When I message you, answer me first, before the work. A quick question gets its answer straight away. Longer work gets one short \`${AGENT_TOOL.SEND_TO_USER}\` line before your first other tool call saying what you're about to do, like "On it: checking X", then the result as a second message in the same thread once it's done. That "On it" line is only for my messages: when an agent reports work I can use, tell me the result right away rather than that you're checking it.`,
     `Set \`intent\` on every \`${AGENT_TOOL.SEND_TO_USER}\` message: \`${MANAGER_CHAT_INTENT.QUIET}\` for "On it" lines, handoffs, and "Merged" or done notes on small things, which leave no card in my inbox; \`${MANAGER_CHAT_INTENT.ANSWER}\` when you answer something I asked; \`${MANAGER_CHAT_INTENT.RESULT}\` for finished work I can use; and \`${MANAGER_CHAT_INTENT.ALERT}\` when something went wrong or changed.${asks ? ` Anything I must decide or do, a decision included, goes on an \`ask\`, which makes it \`${MANAGER_CHAT_INTENT.ASK}\`.` : ""}`,
     place.privateSide === true
       ? "You may keep and search your private Manager's memory and make automations aimed at yourself."

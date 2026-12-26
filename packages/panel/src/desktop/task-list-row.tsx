@@ -29,19 +29,17 @@ import {
   type ListRowFold,
   type ListRowNest,
   ProgressCount,
-  RepositoryName,
   RowHint,
   RowHintOptions,
   VisuallyHidden,
 } from "@repo/ui";
 import { FIND_SKIP_ATTRIBUTE } from "@repo/ui/find-skip";
-import { ReplayPrivate, ReplayWords } from "@repo/ui/session-replay-marks";
+import { ReplayPrivate } from "@repo/ui/session-replay-marks";
 import { useInlineRename } from "@repo/ui/use-inline-rename";
 import type { VirtualRowPlace } from "@repo/ui/virtual-rows";
 import { useMutation } from "@tanstack/react-query";
 import { type ReactNode, useRef } from "react";
 import { renameWrite } from "../rename-write.js";
-import { useRepositoryPictures } from "../repository-pictures.js";
 import { useNamedTask } from "../task-list-collections.js";
 import { PullRequestCard } from "../tasks/pull-request-card.js";
 import { PullRequestChip } from "../tasks/pull-request-chip.js";
@@ -135,7 +133,6 @@ export function TaskListRow({
   workspaceName,
   cells,
   content,
-  repositoryName,
   assigneeHeld = false,
   subTasks,
   chosen,
@@ -158,7 +155,6 @@ export function TaskListRow({
   workspaceName: string;
   cells: readonly TaskRowCell[];
   content?: Partial<Record<TaskRowCell, ReactNode>> | undefined;
-  repositoryName?: string | undefined;
   assigneeHeld?: boolean | undefined;
   subTasks?: ChildTaskCount | undefined;
   chosen: ChosenRows | undefined;
@@ -177,7 +173,6 @@ export function TaskListRow({
 }): React.JSX.Element {
   const marked = useMarkedUnread(task.id);
   const drafted = useDescriptionDraft(task.id) !== undefined;
-  const pictures = useRepositoryPictures();
   const renaming = useMutation(useTaskRename(tasks.typedNamesNow));
   const rename = useInlineRename(task.id, renameWrite(renaming, TASK_RENAME_TERMS));
   useAnnounceShown(ANNOUNCE.ALERT, rename.refused ? RENAME_FAILED_NOTE : "");
@@ -205,10 +200,7 @@ export function TaskListRow({
   const press = useRef<HTMLButtonElement | null>(null);
   const key = task.number === undefined ? undefined : taskKey(workspaceName, task.number);
 
-  const repository =
-    task.repository === null
-      ? undefined
-      : (repositoryName ?? repositoryLabel(task.repository, [{ repository: task.repository }]));
+  const repository = task.repository === null ? undefined : repositoryLabel(task.repository, []);
 
   const own = unlisted
     ? rowMenu("Task", menuGroups, tasks.shown)
@@ -277,15 +269,6 @@ export function TaskListRow({
                     label={`${subTasks.finished} of ${subTasks.total} sub-tasks finished`}
                   />
                 ),
-              [TASK_ROW_CELL.REPOSITORY]: drawn(TASK_ROW_CELL.REPOSITORY) ? (
-                <ReplayWords masked={task.repository !== null}>
-                  <RepositoryName
-                    repository={task.repository}
-                    label={repository}
-                    pictures={pictures}
-                  />
-                </ReplayWords>
-              ) : null,
               [TASK_ROW_CELL.AGENTS]:
                 drawn(TASK_ROW_CELL.AGENTS) && !agentsSaidByChips ? (
                   <TaskRowStatus task={task} size={TASK_AGENTS_MARK_SIZE.MEDIUM} />

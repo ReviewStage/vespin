@@ -1805,6 +1805,7 @@ it.layer(getTestDB())("the developer's inbox", (it) => {
           organizationId,
           teamId: "T0001",
           teamName: "Team",
+          teamUrl: "https://team.slack.com/",
           userId: owner,
         });
 
@@ -2715,6 +2716,7 @@ it.layer(getTestDB())("the developer's inbox", (it) => {
           organizationId: manager.organizationId,
           teamId: "T0001",
           teamName: "Team",
+          teamUrl: "https://team.slack.com/",
           userId: owner,
         });
 

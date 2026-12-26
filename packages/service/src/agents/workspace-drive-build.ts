@@ -26,8 +26,8 @@ import { bookSandboxUsageCheck } from "../billing/usage-queues.js";
 import { ORGANIZATION_TAG } from "./agent-sandbox-open.js";
 import { agentUserCommand } from "./agent-user-command.js";
 import { builderDeleted } from "./base-snapshots.js";
+import { seedCredentials } from "./box-git-env.js";
 import { AgentImage, type AgentSnapshotSource } from "./coder-host/agent-image.js";
-import type { RepositoryCredential } from "./github-credential.js";
 import { handoverWarned, WORKSPACE_TO_AGENT } from "./machine/sandbox-checkout.js";
 import {
   COPY_HELD,
@@ -382,13 +382,22 @@ export const seedBuilderLiveSince = Effect.fn("web/seedBuilderLiveSince")(functi
 });
 
 const cloneCredentials = (
+  builder: DriveBuilder,
   reached: Effect.Success<ReturnType<typeof credentialsOf>>["reached"],
-): readonly RepositoryCredential[] =>
-  reached.map(({ token }) => ({
-    token: token.bearer.token,
-    fullName: token.repository.fullName,
-    access: token.access,
-  }));
+) =>
+  seedCredentials(
+    {
+      workspaceId: builder.workspaceId,
+      provider: builder.provider,
+      name: builder.name,
+      running: builder.running,
+    },
+    reached.map(({ token }) => ({
+      token: token.bearer.token,
+      fullName: token.repository.fullName,
+      access: token.access,
+    })),
+  );
 
 const failuresRecorded = (
   workspaceId: string,
@@ -461,7 +470,7 @@ const driveRoundStartedOn = Effect.fn("web/driveRoundStarted")(function* (
     runningOf(builder),
     run,
     copies,
-    cloneCredentials(reached),
+    yield* cloneCredentials(builder, reached),
     COPY_HELD.REFRESH,
   );
   const now = (yield* DateTime.nowAsDate).getTime();
@@ -531,7 +540,12 @@ const driveRoundPolledOn = Effect.fn("web/driveRoundPolled")(function* (
 
   if (renewed) {
     const { reached } = yield* credentialsOf(builder.workspaceId, round.copies);
-    yield* copyCredentialsWritten(api, runningOf(builder), round.run, cloneCredentials(reached));
+    yield* copyCredentialsWritten(
+      api,
+      runningOf(builder),
+      round.run,
+      yield* cloneCredentials(builder, reached),
+    );
   }
 
   const progress = yield* copyProgress(api, runningOf(builder), round.run);

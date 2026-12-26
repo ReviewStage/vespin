@@ -2321,6 +2321,7 @@ it.layer(SUITE)("messaging a coding agent", (it) => {
           organizationId,
           teamId: "T0001",
           teamName: "Team",
+          teamUrl: "https://team.slack.com/",
           userId: owner,
         });
 

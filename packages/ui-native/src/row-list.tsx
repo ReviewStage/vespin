@@ -1483,6 +1483,25 @@ export function ListSection({
       </VStack>
     );
 
+  const partRow =
+    header !== undefined ||
+    !plainList ||
+    !parted ||
+    sectionLook !== SECTION_LOOK.GROUP ? undefined : (
+      <VStack
+        spacing={0}
+        modifiers={[
+          edges,
+          padding({ top: LAYOUT_SIZE.SECTION_PART.UNHEADED_GAP }),
+          listRowBackground("clear"),
+          listRowSeparator("hidden"),
+          accessibilityHidden(true),
+        ]}
+      >
+        <Divider modifiers={[overlay({ color: colors.CHIP_EDGE })]} />
+      </VStack>
+    );
+
   const grounded =
     headRow !== undefined ? undefined : header === undefined || !plainList ? (
       header
@@ -1524,6 +1543,7 @@ export function ListSection({
           })}
     >
       {headRow}
+      {partRow}
       {folds && folded ? [] : children}
     </Section>
   );

@@ -103,7 +103,7 @@ import {
 } from "../agent-sandbox-open.js";
 import { agentSetupRecorded, setupResultsFile } from "../agent-setup-record.js";
 import { AGENT_USER_SUDO, agentUserCommand } from "../agent-user-command.js";
-import { boxGitEnv } from "../box-git-env.js";
+import { boxCredentials, boxGitEnv } from "../box-git-env.js";
 import { AgentImage, type AgentSnapshotSource, type ImageFile } from "../coder-host/agent-image.js";
 import { keptFailureWords } from "../coder-host/agent-log.js";
 import {
@@ -991,13 +991,18 @@ const homeFilesWritten = (api: SandboxService, place: SandboxRunning, files: rea
     files.map((file) => ({ path: file.path, contents: homeFileContents(file) })),
   );
 
+const claimsOf = ({ session, name, running }: MachinePlace) => ({ session, name, running });
+
 const githubCredentialsWritten = <E, R>(
   api: SandboxService,
   place: MachinePlace,
   credentials: Effect.Effect<readonly RepositoryCredential[], E, R>,
 ) =>
   api.gitCredential === SANDBOX_GIT_CREDENTIAL.HEADER_FILE
-    ? Effect.flatMap(credentials, (held) => homeFilesWritten(api, place, githubHeaderFiles(held)))
+    ? credentials.pipe(
+        Effect.flatMap((held) => boxCredentials(claimsOf(place), held)),
+        Effect.flatMap((held) => homeFilesWritten(api, place, githubHeaderFiles(held))),
+      )
     : Effect.void;
 
 const boxEnv = (
@@ -1007,10 +1012,9 @@ const boxEnv = (
 ) =>
   Effect.gen(function* () {
     if (api.gitCredential !== SANDBOX_GIT_CREDENTIAL.HELPER) return undefined;
-    const claims = { session: place.session, name: place.name, running: place.running };
     const agent = yield* readAgent(userId, agentId);
 
-    return yield* boxGitEnv(claims, Option.getOrUndefined(agent));
+    return yield* boxGitEnv(claimsOf(place), Option.getOrUndefined(agent));
   });
 
 function lifecycleOver(
@@ -1357,7 +1361,13 @@ function machineOver(
     Effect.gen(function* () {
       if (setup === undefined) return;
       const ranAt = yield* DateTime.nowAsDate;
-      const held = github === undefined ? {} : githubCommandEnv(github);
+
+      const [credential] = yield* boxCredentials(
+        claimsOf(opened),
+        github === undefined ? [] : [github],
+      );
+
+      const held = githubCommandEnv(credential);
       const environment = { ...setup.environment, ...held };
       const results = setupResultsFile();
 
@@ -1411,7 +1421,7 @@ function machineOver(
     agent: Agent,
     checkout: AgentCheckoutReads | undefined,
     attempt: CreateAttempt,
-    opened: SandboxRunning,
+    opened: MachinePlace,
     boot: BoxBoot,
     cloning: boolean,
   ) =>
@@ -1421,17 +1431,21 @@ function machineOver(
 
       const credential =
         api.gitCredential === SANDBOX_GIT_CREDENTIAL.HEADER_FILE
-          ? githubHeaderFiles(boot.credentials).map((file) => ({
-              path: file.path,
-              contents: homeFileContents(file),
-            }))
+          ? githubHeaderFiles(yield* boxCredentials(claimsOf(opened), boot.credentials)).map(
+              (file) => ({
+                path: file.path,
+                contents: homeFileContents(file),
+              }),
+            )
           : [];
 
       const cloned =
         checkout === undefined || boot.identity === undefined || cloning
           ? undefined
           : {
-              env: cloneCommandEnv([repositoryCredentialOf(checkout.read)]),
+              env: cloneCommandEnv(
+                yield* boxCredentials(claimsOf(opened), [repositoryCredentialOf(checkout.read)]),
+              ),
               script: bootCheckoutScript(
                 agentBootCheckout(
                   checkout.agent,
@@ -1626,7 +1640,7 @@ function machineOver(
               }
 
               const held = yield* boot;
-              yield* bootstrapped(agent, checkout, attempt, opened, held, cloning);
+              yield* bootstrapped(agent, checkout, attempt, place, held, cloning);
               yield* readiedRecorded(place, runnerDigestOf(held.runner));
 
               return held;
@@ -1789,7 +1803,7 @@ function machineOver(
     });
 
   const ownCheckoutRestored = (
-    place: SandboxRunning,
+    place: MachinePlace,
     target: ConversationTarget,
     agent: WithRepository<Agent>,
   ) =>
@@ -1809,7 +1823,12 @@ function machineOver(
 
       const [, identity] = yield* Effect.all(
         [
-          holds.exitCode === 0 ? Effect.void : cloneAgentRepository(agent, sandbox, read),
+          holds.exitCode === 0
+            ? Effect.void
+            : Effect.flatMap(
+                boxCredentials(claimsOf(place), [repositoryCredentialOf(read)]),
+                (credentials) => cloneAgentRepository(agent, sandbox, read, credentials),
+              ),
           identityOn(target, agent, read).pipe(
             Effect.mapError((failure) =>
               failure instanceof CheckoutRefused

@@ -312,12 +312,14 @@ it.layer(getTestDB())("a workspace's integrations live read", (it) => {
           organizationId: workspaceId,
           teamId: "T0001",
           teamName: "Acme",
+          teamUrl: "https://team.slack.com/",
           userId: owner,
         });
         yield* linkSlackInstallation({
           organizationId: elsewhere,
           teamId: "T0001",
           teamName: "Acme",
+          teamUrl: "https://team.slack.com/",
           userId: outsider,
         });
         const path = `/api/live/workspace-integrations?workspaceId=${workspaceId}`;

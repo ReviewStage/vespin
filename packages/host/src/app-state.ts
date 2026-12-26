@@ -14,6 +14,7 @@ import {
   type AgentTranscriptPage,
   INBOX_SCOPE_KIND,
   type InboxScopeKind,
+  type ManagerChatRefusal,
   type ManagerChatSending,
   PULL_REQUEST_PART,
   type PullRequestPart,
@@ -289,10 +290,11 @@ export interface AppQueuedChatSend {
 
 export type AppQueuedMessageSend = AppQueuedInboxMessageSend | AppQueuedChatSend;
 
-export type AppRefusedMessageSend = AppQueuedMessageSend & {
-  readonly failure: AgentCallFailure;
-  readonly cause?: FailureFacts | undefined;
-};
+export type AppRefusedMessageSend = AppQueuedMessageSend &
+  Omit<ManagerChatRefusal, "failure" | "cause"> & {
+    readonly failure: AgentCallFailure;
+    readonly cause?: FailureFacts | undefined;
+  };
 
 export interface AppMessageSends {
   readonly queued: readonly AppQueuedMessageSend[];

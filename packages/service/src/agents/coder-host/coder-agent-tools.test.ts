@@ -3406,6 +3406,8 @@ test("show_media from a Manager keeps the picture and answers its id with no cha
     AGENT_TOOL.SEND_TO_USER,
     {
       text: `The form now reads well.\n\n![The form](${isRecord(picture) ? String(picture.id) : ""})`,
+      thread_ts: "new",
+      intent: "result",
     },
     "call-chat-send",
     sandbox,

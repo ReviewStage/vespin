@@ -2143,6 +2143,7 @@ export function settingsAppState(profile: string, state: AppStateSnapshot): AppS
   const held = {
     ...state,
     [LIVE_READ.WORKSPACE_MEMBERS]: HELD_MEMBERS,
+    ...(profile === RUN_PROFILE.INBOX ? { [LIVE_READ.PROVIDER_KEYS]: keysStaged() } : undefined),
   };
 
   if (ACCOUNT_PROFILES.has(profile)) return { ...held, account: ACCOUNT };

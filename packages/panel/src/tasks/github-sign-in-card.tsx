@@ -16,7 +16,7 @@ import {
 import { GLYPH } from "@repo/ui/icons";
 import { rejectionWords, useAsyncAction } from "@repo/ui/use-async-action";
 import { useRef, useState } from "react";
-import { OnMachine } from "./transcript-blocks.js";
+import { OnMachine } from "./on-machine.js";
 
 const GITHUB_SIGN_IN_WORDS = {
   UNNAMED_MAC: "This Mac",

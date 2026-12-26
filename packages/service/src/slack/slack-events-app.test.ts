@@ -572,6 +572,7 @@ const openAppOf = Effect.fnUntraced(function* <E, R>(
     organizationId: workspaceId,
     teamId: "T0001",
     teamName: "Team",
+    teamUrl: "https://team.slack.com/",
     userId: owner,
   });
 
@@ -734,6 +735,7 @@ const openThreadAgent = (threadTs: string) =>
       organizationId: task.workspaceId,
       teamId: "T0001",
       teamName: "Team",
+      teamUrl: "https://team.slack.com/",
       userId: owner,
     });
     yield* recordSlackAgentThread({
@@ -786,6 +788,7 @@ it.layer(SUITE)("our Slack route", (it) => {
           organizationId,
           teamId: "T0001",
           teamName: "Team",
+          teamUrl: "https://team.slack.com/",
           userId: owner,
         });
 
@@ -1440,6 +1443,7 @@ it.layer(SUITE)("our Slack route", (it) => {
         organizationId: workspaceId,
         teamId: "T0001",
         teamName: "Team",
+        teamUrl: "https://team.slack.com/",
         userId: owner,
       });
 
@@ -1689,6 +1693,7 @@ it.layer(SUITE)("our Slack route", (it) => {
           organizationId: task.workspaceId,
           teamId: "T0001",
           teamName: "Team",
+          teamUrl: "https://team.slack.com/",
           userId: owner,
         });
         yield* connectWorkspaceGitHub(task.workspaceId, RELAY_INSTALLATION);
@@ -1831,6 +1836,7 @@ it.layer(SUITE)("our Slack route", (it) => {
           organizationId: workspaceId,
           teamId: "T0001",
           teamName: "Team",
+          teamUrl: "https://team.slack.com/",
           userId: owner,
         });
         const manager = yield* openManagerAgent(owner, workspaceId);
@@ -1934,6 +1940,7 @@ it.layer(SUITE)("our Slack route", (it) => {
             unparsedWire({
               text: `Friday, as planned, [@Hunter](mention://slack-user/U0OUTSIDE/https%3A%2F%2Favatars.slack-edge.com%2Fhunter_192.png), cc [@team](mention://slack-usergroup/S0123456789), <!subteam^S0123456790> <#C0123456789>. <@U0OUTSIDE> and <@U0NOBODY>, can you confirm, not \`<@U0NOBODY>\`? <@U0PRODUCT> and <@U0CHARLES> too.`,
               thread_ts: root,
+              intent: "answer",
             }),
             () => Promise.reject(new Error("no sandbox")),
           ).pipe(Effect.provide(bot));
@@ -2049,6 +2056,7 @@ it.layer(SUITE)("our Slack route", (it) => {
           organizationId: workspaceId,
           teamId: "T0001",
           teamName: "Team",
+          teamUrl: "https://team.slack.com/",
           userId: owner,
         });
         const manager = { ...(yield* openManagerAgent(owner, workspaceId)), title: "Pricing" };
@@ -2356,6 +2364,7 @@ it.layer(SUITE)("our Slack route", (it) => {
           organizationId: task.workspaceId,
           teamId: "T0001",
           teamName: "Team",
+          teamUrl: "https://team.slack.com/",
           userId: owner,
         });
         const manager = yield* openManagerAgent(owner, task.workspaceId);
@@ -2665,6 +2674,7 @@ it.layer(SUITE)("our Slack route", (it) => {
         organizationId: workspaceId,
         teamId: "T0001",
         teamName: "Team",
+        teamUrl: "https://team.slack.com/",
         userId: owner,
       });
       const manager = yield* openManagerAgent(owner, workspaceId);
@@ -2734,6 +2744,7 @@ it.layer(SUITE)("our Slack route", (it) => {
           organizationId: task.workspaceId,
           teamId: "T0001",
           teamName: "Team",
+          teamUrl: "https://team.slack.com/",
           userId: owner,
         });
         const manager = yield* openManagerAgent(owner, task.workspaceId);
@@ -2889,6 +2900,7 @@ it.layer(SUITE)("our Slack route", (it) => {
           organizationId: task.workspaceId,
           teamId: "T0001",
           teamName: "Team",
+          teamUrl: "https://team.slack.com/",
           userId: owner,
         });
 
@@ -2898,6 +2910,7 @@ it.layer(SUITE)("our Slack route", (it) => {
           organizationId: otherTask.workspaceId,
           teamId: "T_OTHER",
           teamName: "Other",
+          teamUrl: "https://team.slack.com/",
           userId: outsider,
         });
 
@@ -3083,6 +3096,7 @@ it.layer(SUITE)("our Slack route", (it) => {
           organizationId: task.workspaceId,
           teamId: "T0001",
           teamName: "Team",
+          teamUrl: "https://team.slack.com/",
           userId: owner,
         });
         const manager = yield* openManagerAgent(owner, task.workspaceId);
@@ -3273,6 +3287,7 @@ it.layer(SUITE)("our Slack route", (it) => {
           organizationId,
           teamId: "T0001",
           teamName: "Team",
+          teamUrl: "https://team.slack.com/",
           userId: owner,
         });
         const manager = yield* openManagerAgent(owner, organizationId);

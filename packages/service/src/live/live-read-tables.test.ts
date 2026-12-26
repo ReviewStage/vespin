@@ -43,6 +43,11 @@ const UNWATCHED: readonly Unwatched[] = [
     because: "it only adds a message's Slack link, which waits for the message's next change",
   },
   {
+    tables: ["slack_installation"],
+    because:
+      "it only names the workspace in a message's Slack link, which waits for the message's next change",
+  },
+  {
     tables: ["messages", "origin_link"],
     reads: [
       "inboxItems",

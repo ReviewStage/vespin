@@ -9,6 +9,7 @@ import {
   slackMemberTokenSaved,
   workspaceSlackInstallation,
 } from "@repo/database/models/slack-installation-store";
+import { slackInstallation } from "@repo/database/schemas/slack-installation";
 import { getTestDB, joinWorkspace, leaveWorkspace, WORKSPACE_ROLE } from "@repo/database/testing";
 import { HOSTED_API_ERROR, HOSTED_SERVICE_PATH } from "@repo/features";
 import {
@@ -19,6 +20,7 @@ import {
 } from "@repo/features/integration-wire";
 import type { WireBoundaryInput } from "@repo/wire";
 import { fakeHttpClientLayer } from "@repo/wire/testing";
+import { eq } from "drizzle-orm";
 import { Clock, type Context, Effect, Layer, Option, Redacted } from "effect";
 import { HttpRouter } from "effect/http";
 import { SqlClient } from "effect/sql";
@@ -51,6 +53,7 @@ const ENVIRONMENT: HostedEnvironmentValues = {
 };
 
 const TEAM = { id: "T0TEAM", name: "Acme" };
+const TEAM_URL = "https://acme.slack.com/";
 const CODE = "1234.5678.abcd";
 const BOT_TOKEN = "xoxb-test-token";
 const MEMBER_CODE = "9876.5432.dcba";
@@ -121,7 +124,13 @@ function slackApi() {
     if (bearer !== `Bearer ${BOT_TOKEN}`) return Response.json({ ok: false, error: "not_authed" });
 
     if (method === "auth.test") {
-      return Response.json({ ok: true, team_id: TEAM.id, user_id: "U0BOT", bot_id: "B0BOT" });
+      return Response.json({
+        ok: true,
+        url: TEAM_URL,
+        team_id: TEAM.id,
+        user_id: "U0BOT",
+        bot_id: "B0BOT",
+      });
     }
 
     return Response.json({ ok: false, error: "unknown_method" });
@@ -302,6 +311,13 @@ it.layer(getTestDB())("Add to Slack", (it) => {
 
       assert.equal(landing, landed(INTEGRATION_LANDING_STATUS.CONNECTED));
       assert.deepEqual(yield* slackMemberOf(workspaceId, TEAM.id, "U0ADMIN"), Option.some(admin));
+
+      const [kept] = yield* (yield* Database)
+        .select({ teamUrl: slackInstallation.teamUrl })
+        .from(slackInstallation)
+        .where(eq(slackInstallation.organizationId, workspaceId));
+
+      assert.equal(kept?.teamUrl, TEAM_URL);
       assert.equal(Option.isNone(yield* slackMemberLookup(workspaceId, member)), true);
     }),
   );
@@ -323,6 +339,7 @@ it.layer(getTestDB())("Add to Slack", (it) => {
           organizationId: workspaceId,
           teamId: TEAM.id,
           teamName: TEAM.name,
+          teamUrl: "https://team.slack.com/",
           userId: owner,
         });
 
