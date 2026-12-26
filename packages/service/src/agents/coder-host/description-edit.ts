@@ -107,7 +107,7 @@ export const EDIT_DESCRIPTION_TOOL = {
   name: AGENT_TOOL.EDIT_DESCRIPTION,
   description:
     "Edit the description of a task of your workspace, your own or another: add a point under a " +
-    `heading, or replace text copied exactly from it. Read it first with ${AGENT_TOOL.READ_TASK}. ` +
+    `heading, or replace text copied exactly from it, which ${AGENT_TOOL.READ_TASK} reads. ` +
     "Name a file, a pull request, or an issue in it as a mention, such as " +
     "[@store.ts](https://github.com/<owner>/<name>/blob/HEAD/<path>). A call's notes and pictures land " +
     "together or not at all: where one names text or a heading the description does not hold exactly " +

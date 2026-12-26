@@ -326,7 +326,7 @@ export const taskOperations = [
       agentTool: {
         name: "edit_description",
         description:
-          "Edit the description of a task of your workspace, your own or another: add a point under a heading, or replace text copied exactly from it. Read it first with read_task. Name a file, a pull request, or an issue in it as a mention, such as [@store.ts](https://github.com/<owner>/<name>/blob/HEAD/<path>). A call's notes and pictures land together or not at all: where one names text or a heading the description does not hold exactly once, nothing is saved and the call answers the description as it stands, to retry from. A turn may take at most 40 notes across all its calls, each picture one: replace a whole section rather than line by line.",
+          "Edit the description of a task of your workspace, your own or another: add a point under a heading, or replace text copied exactly from it, which read_task reads. Name a file, a pull request, or an issue in it as a mention, such as [@store.ts](https://github.com/<owner>/<name>/blob/HEAD/<path>). A call's notes and pictures land together or not at all: where one names text or a heading the description does not hold exactly once, nothing is saved and the call answers the description as it stands, to retry from. A turn may take at most 40 notes across all its calls, each picture one: replace a whole section rather than line by line.",
       },
       cli: {
         command: ["description", "edit"],
