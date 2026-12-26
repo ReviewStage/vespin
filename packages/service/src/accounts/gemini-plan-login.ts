@@ -157,7 +157,7 @@ const geminiSignIn = (sandboxName: string) =>
           accountEmail: yield* geminiPlanEmailOf(files.value),
         });
 
-    return { credential, refused: false };
+    return { credential, refusedFor: undefined };
   });
 
 export const geminiPlanLogin = /* @__PURE__ */ sandboxPlanLogin({

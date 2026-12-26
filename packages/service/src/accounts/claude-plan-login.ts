@@ -19,9 +19,33 @@ const SIGN_IN_ADDRESS =
 
 const SETUP_TOKEN = /sk-ant-oat[\w-]+(?=[\s\p{Cc}])/u;
 
-const CODE_REFUSED = /OAuth error:|doesn't look like the full code/u;
-
 const COLUMN_MOVE = /\p{Cc}\[\d+G/gu;
+
+const CODE_REFUSED = [
+  { said: /doesn't look like the full code/u, why: () => "the code was incomplete" },
+  { said: /OAuth error: That code wasn't accepted/u, why: () => "the code was not accepted" },
+  {
+    said: /OAuth error: [^(]*\(HTTP (\d{3})\)/u,
+    why: (status = "") => `the token request answered ${status}`,
+  },
+  {
+    said: /OAuth error: Couldn't get an answer/u,
+    why: () => "the token request got no answer",
+  },
+  { said: /OAuth error:/u, why: () => "an OAuth error it does not name" },
+] as const;
+
+function codeRefusedFor(printed: string): string | undefined {
+  const spaced = printed.replace(COLUMN_MOVE, " ");
+
+  for (const { said, why } of CODE_REFUSED) {
+    const match = said.exec(spaced);
+
+    if (match !== null) return why(match[1]);
+  }
+
+  return undefined;
+}
 
 const PASTE = { OPEN: "\u001b[200~", CLOSE: "\u001b[201~" } as const;
 
@@ -52,7 +76,7 @@ export const claudePlanLogin = /* @__PURE__ */ sandboxPlanLogin({
         Option.filter((token) => token.length >= PROVIDER_KEY_BOUNDS.MIN_KEY_CHARS),
         Option.map(Redacted.make),
       ),
-      refused: CODE_REFUSED.test(printed.replace(COLUMN_MOVE, " ")),
+      refusedFor: codeRefusedFor(printed),
     })),
   saved: (token, save) => saveClaudeSetupToken({ ...save, token }),
   firstUsage: ({ userId, workspaceId, subscriptionId }) =>

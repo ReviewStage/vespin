@@ -41,6 +41,8 @@ const PRINTED = {
   ADDRESS: `\u001b[2mOpen this link\u001b[22m\r\n\u001b]8;;${SIGN_IN_URL}\u0007${SIGN_IN_URL}\u001b]8;;\u0007\r\n\r\nPaste code here if prompted > `,
   TOKEN: `\r\nYour OAuth token (valid for 1 year):\r\n\r\n\u001b[33m${TOKEN}\u001b[39m\r\n\r\nStore this token securely.\r\n`,
   REFUSED: "\r\nOAuth error: That code wasn't accepted.\r\nPress Enter to retry",
+  UNAVAILABLE:
+    "\r\nOAuth error: The sign-in service couldn't finish signing you in (HTTP 503). Try again in a moment.\r\n",
   INCOMPLETE:
     "\u001b[2G\u001b[38;5;211m✘\u001b[4GThat\u001b[9Gdoesn't\u001b[17Glook\u001b[22Glike\u001b[27Gthe\u001b[31Gfull\u001b[36Gcode.\u001b[39m\r\n",
 } as const;
@@ -188,9 +190,22 @@ it.layer(getTestDB())("a Claude plan's login through claude setup-token", (it) =
   );
 
   it.effect.each([
-    { turnedDown: "a code Anthropic refuses", printed: PRINTED.REFUSED },
-    { turnedDown: "a code claude finds incomplete", printed: PRINTED.INCOMPLETE },
-  ])("$turnedDown fails the login at once though claude keeps running", ({ printed }) =>
+    {
+      turnedDown: "a code Anthropic refuses",
+      printed: PRINTED.REFUSED,
+      why: "the code was not accepted",
+    },
+    {
+      turnedDown: "a code claude finds incomplete",
+      printed: PRINTED.INCOMPLETE,
+      why: "the code was incomplete",
+    },
+    {
+      turnedDown: "a token request that fails",
+      printed: PRINTED.UNAVAILABLE,
+      why: "the token request answered 503",
+    },
+  ])("$turnedDown fails the login at once though claude keeps running", ({ printed, why }) =>
     Effect.gen(function* () {
       const { owner, workspace, sandbox, ask, logged } = yield* openClaude(printed);
       const loginId = String((yield* ask(owner, PATH.START)).body.loginId);
@@ -200,12 +215,27 @@ it.layer(getTestDB())("a Claude plan's login through claude setup-token", (it) =
       expect(countedRejections(owner)).toEqual([
         { provider: "anthropic", kind: "claude_setup_token", rejection: "refused" },
       ]);
-      expect(logged.join("\n")).toContain("its command turned the code down");
+      expect(logged.join("\n")).toContain(`refused: ${why}`);
       expect(logged.join("\n")).not.toContain(CODE);
       expect(sandbox.state.sandboxes.size).toBe(0);
       expect(
         yield* listProviderKeyRows(owner, workspace, PROVIDER_KEY_KIND.CLAUDE_SETUP_TOKEN),
       ).toEqual([]);
+    }),
+  );
+
+  it.effect("a login polled as often as it asks to be, for a minute, is never turned away", () =>
+    Effect.gen(function* () {
+      const { owner, ask } = yield* openClaude("");
+      const started = yield* ask(owner, PATH.START);
+      const loginId = String(started.body.loginId);
+      yield* ask(owner, PATH.CODE, { loginId, code: CODE });
+      const polls = 60 / Number(started.body.intervalSeconds);
+
+      for (let polled = 0; polled < polls; polled += 1) {
+        const answer = yield* ask(owner, PATH.POLL, { loginId });
+        expect(answer.body.outcome).toBe(PLAN_LOGIN.SIGNING_IN);
+      }
     }),
   );
 

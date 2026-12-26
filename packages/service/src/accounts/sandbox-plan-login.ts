@@ -58,6 +58,14 @@ const SIGN_IN_WAIT = Duration.minutes(1);
 
 const POLL_INTERVAL_SECONDS = 1;
 
+const POLL_WINDOW = Duration.minutes(1);
+
+export const PLAN_LOGIN_BRAKE = {
+  windowMs: Duration.toMillis(POLL_WINDOW),
+  maxRequestsPerWindow: (2 * Duration.toSeconds(POLL_WINDOW)) / POLL_INTERVAL_SECONDS,
+  maxTrackedUsers: 10_000,
+} as const;
+
 const EXIT_READ = Duration.millis(500);
 
 const ADDRESS_WAIT = { WHOLE: Duration.seconds(10), EACH: Duration.millis(200) } as const;
@@ -68,11 +76,8 @@ const FIRST_USAGE_WAIT = Duration.seconds(4);
 
 const REFUSED_FOR = {
   EXITED: "its command ended",
-  REJECTED: "its command turned the code down",
   UNANSWERED: "its command said nothing of the code for a minute",
 } as const;
-
-type RefusedFor = (typeof REFUSED_FOR)[keyof typeof REFUSED_FOR];
 
 const LOGIN_STEP = {
   OUTPUT_READ: "output-read",
@@ -90,7 +95,7 @@ export type PlanLoginBoxFailure = LoginCommandFailed | SandboxError;
 
 interface PlanSignIn<Credential> {
   readonly credential: Option.Option<Credential>;
-  readonly refused: boolean;
+  readonly refusedFor: string | undefined;
 }
 
 export interface PlanSave {
@@ -432,7 +437,7 @@ export function sandboxPlanLogin<Credential, SignInServices, UsageServices>(
 
     const ended = Option.isSome(exit) && exit.value !== null;
 
-    const refused = (why: RefusedFor) =>
+    const refused = (why: string) =>
       Effect.logWarning(`A ${planName} login was refused: ${why}`).pipe(
         Effect.andThen(exitLogged(exit)),
         Effect.andThen(loginSettled(owner, row, PLAN_LOGIN.REFUSED)),
@@ -490,9 +495,9 @@ export function sandboxPlanLogin<Credential, SignInServices, UsageServices>(
       return yield* refused(REFUSED_FOR.EXITED);
     }
 
-    if (Option.exists(read, (signIn) => signIn.refused)) {
-      return yield* refused(REFUSED_FOR.REJECTED);
-    }
+    const refusedFor = Option.getOrUndefined(read)?.refusedFor;
+
+    if (refusedFor !== undefined) return yield* refused(refusedFor);
 
     const waited = now.getTime() - row.codeSentAt.getTime() >= Duration.toMillis(SIGN_IN_WAIT);
 

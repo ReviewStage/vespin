@@ -90,7 +90,7 @@ import { geminiPlanLogin } from "./gemini-plan-login.js";
 import { rereadGeminiUsage } from "./gemini-usage.js";
 import { standingOf, usageOf } from "./plan-usage-setting.js";
 import { type KeyRejection, providerKeyRejected } from "./provider-key-rejected.js";
-import { type PlanLoginPoll, planLoginsDropped } from "./sandbox-plan-login.js";
+import { PLAN_LOGIN_BRAKE, type PlanLoginPoll, planLoginsDropped } from "./sandbox-plan-login.js";
 import { workspaceAs } from "./workspace-access.js";
 
 const SAVE_BRAKE = {
@@ -403,11 +403,12 @@ const planLoginAnswered = /* @__PURE__ */ Effect.fnUntraced(function* (
 export function providerKeysProcedures(seams: ProviderKeysProcedureSeams) {
   const brake = createRateBrake(SAVE_BRAKE);
   const pollBrake = createRateBrake(DEVICE_POLL_BRAKE);
+  const planLoginBrake = createRateBrake(PLAN_LOGIN_BRAKE);
   const signingKeys = chatGptSigningKeys();
   const keyed = hostedPart.use(accountMiddleware(seams.resolveUserId)).use(keyRingMiddleware);
 
   const polledWithinBrake = Effect.fnUntraced(function* (userId: string) {
-    if (!(yield* pollBrake.check(userId))) {
+    if (!(yield* planLoginBrake.check(userId))) {
       return yield* Effect.fail(HOSTED_REFUSAL.QUOTA_EXHAUSTED);
     }
   });
