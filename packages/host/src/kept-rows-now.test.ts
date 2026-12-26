@@ -6,7 +6,8 @@ import { PAGE_OWNER } from "@repo/features/page-wire";
 import { temporaryDirectoryScoped } from "@repo/runtime/testing";
 import type { RowCollection } from "@repo/sync";
 import { Effect, Queue } from "effect";
-import { expect } from "vitest";
+import { TestClock } from "effect/testing";
+import { expect, vi } from "vitest";
 import type { AppState } from "./app-state.js";
 import { selectMessageSlice } from "./app-state-reads.js";
 import { initialAppState } from "./client/app-state-store.js";
@@ -88,8 +89,11 @@ function heldIn({ pool, messages }: Effect.Success<ReturnType<typeof openedOn>>)
     let state: AppState = { ...initialAppState(TEST_RUN, true, []), version: 1 };
     const moves = yield* Queue.unbounded<void>();
 
+    const states: AppState[] = [];
+
     const tell = (slice: Partial<AppState>) => {
       state = { ...state, ...slice };
+      states.push(state);
       Queue.offerUnsafe(moves, undefined);
     };
 
@@ -114,7 +118,7 @@ function heldIn({ pool, messages }: Effect.Success<ReturnType<typeof openedOn>>)
         which(state) ? Effect.void : Effect.andThen(Queue.take(moves), until(which)),
       );
 
-    return { rows, threads, state: () => state, until };
+    return { rows, threads, state: () => state, states, until };
   });
 }
 
@@ -179,6 +183,40 @@ it.effect.each([
 
       yield* held.until((state) => selectMessageSlice({ agentId: AGENT })(state).items.length > 0);
       expect(idsOf(selectMessageSlice({ agentId: AGENT })(held.state()).items)).toEqual(newestTop);
+      yield* opened.close;
+    }),
+);
+
+it.effect(
+  "a chat whose live read keeps failing stays failed, and is not drawn again from the device",
+  () =>
+    Effect.gen(function* () {
+      const file = join(yield* folder, "pool.sqlite");
+      yield* seeded(file);
+      const opened = yield* openedOn(file, AT_ONCE);
+      const attempts = yield* Queue.unbounded<void>();
+
+      vi.spyOn(opened.messages, "drawn").mockImplementation(() =>
+        Effect.suspend(() => {
+          Queue.offerUnsafe(attempts, undefined);
+
+          return Effect.die(new Error("the live read failed"));
+        }),
+      );
+
+      const held = yield* heldIn(opened);
+      yield* held.rows.hold(CHAT);
+      yield* held.until((state) => selectMessageSlice({ agentId: AGENT })(state).failed);
+      yield* Queue.take(attempts);
+      const before = held.states.length;
+      yield* TestClock.adjust("1 minute");
+      yield* Queue.take(attempts);
+
+      expect(
+        held.states
+          .slice(before)
+          .filter((state) => selectMessageSlice({ agentId: AGENT })(state).items.length > 0),
+      ).toEqual([]);
       yield* opened.close;
     }),
 );

@@ -374,21 +374,23 @@ function followedOf<Row extends PoolRow>(
         }),
   );
 
-  const once = Effect.andThen(paintedNow, read(answered)).pipe(
-    Effect.as(true),
-    Effect.catchCause((cause) =>
-      Cause.hasInterruptsOnly(cause) ? Effect.failCause(cause) : Effect.as(failed(cause), false),
-    ),
-  );
-
-  const following = (failures: number): Effect.Effect<void> =>
-    Effect.flatMap(once, (read) =>
-      read
-        ? following(0)
-        : Effect.andThen(Effect.sleep(rereadAfter(failures)), following(failures + 1)),
+  const following = (attempt: Effect.Effect<void>, failures: number): Effect.Effect<void> =>
+    attempt.pipe(
+      Effect.as(true),
+      Effect.catchCause((cause) =>
+        Cause.hasInterruptsOnly(cause) ? Effect.failCause(cause) : Effect.as(failed(cause), false),
+      ),
+      Effect.flatMap((wasRead) =>
+        wasRead
+          ? following(read(answered), 0)
+          : Effect.andThen(
+              Effect.sleep(rereadAfter(failures)),
+              following(read(answered), failures + 1),
+            ),
+      ),
     );
 
-  return following(0);
+  return following(Effect.andThen(paintedNow, read(answered)), 0);
 }
 
 function indexedOf<Row extends PoolRow, Index extends string>(
