@@ -7,6 +7,7 @@ import {
 import { ANY_LAUNCH } from "@repo/database/models/runner-line-store";
 import { HARNESS_SPEC } from "@repo/features/harness-spec";
 import { failureKind } from "@repo/runtime/effect";
+import { isStartLimited } from "@repo/sandbox";
 import { Clock, Effect } from "effect";
 import {
   MACHINE_UP,
@@ -140,6 +141,14 @@ export const bootSession = (ctx: RunnerContext, conversationId: string, attempt:
       ).pipe(
         Effect.as(layout.linesRead ? MACHINE_UP.READY : MACHINE_UP.AWAITS_HOST),
         Effect.catchIf(imageDownloading, () => Effect.succeed(MACHINE_UP.AWAITS_IMAGE)),
+        Effect.catchIf(isStartLimited, (failure) => {
+          const said = `A ${HARNESS_SPEC[ctx.harness.harness].name} boot waits for a sandbox start: ${keptFailureWords(failure.message)}`;
+
+          return Effect.as(Effect.logWarning(said), {
+            retryAfterSeconds: failure.retryAfterSeconds,
+            said,
+          });
+        }),
         Effect.catch((failure) => {
           const bootFailure = bootFailureOf(failure);
 

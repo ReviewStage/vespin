@@ -12,7 +12,7 @@ import {
 import { QUEUE_PAUSE } from "@repo/features/agent-queue-wire";
 import type { AgentAttachment } from "@repo/features/agent-wire";
 import { literalsReadingUnknown } from "@repo/wire";
-import { and, asc, eq, inArray, lte, sql } from "drizzle-orm";
+import { and, asc, eq, gt, inArray, lte, sql } from "drizzle-orm";
 import { Effect, Option, Schema } from "effect";
 import { SqlSchema } from "effect/sql";
 import { Database, type DatabaseServices, type StoreFailure } from "../core/query.js";
@@ -184,6 +184,30 @@ const updateAwaitingImage = findRows({
     ),
 });
 
+const updateAwaitingStart = findRows({
+  Request: Schema.Struct({
+    agentId: Schema.String,
+    attempt: Schema.Number,
+    startAt: Schema.Date,
+  }),
+  decode: BOOT_ROW_DECODERS,
+  execute: ({ agentId, attempt, startAt }) =>
+    Database.use((db) =>
+      db
+        .update(agentBootTable)
+        .set({ step: BOOT_STEP.SANDBOX_LIMIT, deadlineAt: startAt })
+        .where(
+          and(
+            eq(agentBootTable.agentId, agentId),
+            eq(agentBootTable.attempt, attempt),
+            inArray(agentBootTable.phase, BOOTING_PHASES),
+            gt(agentBootTable.phaseAt, movedSince(startAt)),
+          ),
+        )
+        .returning(BOOT_COLUMNS),
+    ),
+});
+
 const deleteReady = SqlSchema.void({
   Request: Schema.Struct({ agentId: Schema.String }),
   execute: ({ agentId }) =>
@@ -316,6 +340,19 @@ export function agentBootAwaitsImage(
   return Effect.flatMap(updateAwaitingImage({ agentId, at, attempt }), ([row]) =>
     armedIfMoved(Option.map(Option.fromNullishOr(row), bootOf)),
   );
+}
+
+export function agentBootAwaitsStart(
+  { agentId, attempt }: Pick<AgentBootRow, "agentId" | "attempt">,
+  startAt: Date,
+): AgentBootEffect<boolean> {
+  return Effect.gen(function* () {
+    const [row] = yield* updateAwaitingStart({ agentId, startAt, attempt });
+    const waiting = Option.map(Option.fromNullishOr(row), bootOf);
+    yield* armedIfMoved(waiting);
+
+    return Option.isSome(waiting);
+  });
 }
 
 export function agentBootRunnerUp(
