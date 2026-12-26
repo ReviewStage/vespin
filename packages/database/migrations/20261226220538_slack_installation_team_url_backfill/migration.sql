@@ -1,6 +1,6 @@
--- backfill: an install made before team_url takes its workspace's address from the Slack permalinks its agents' messages already keep. An install with no such permalink, or with more than one address, is left null until Slack is connected again, and a filled one is not read, so a second run writes nothing.
+-- backfill: an install made before team_url takes its workspace's address from the Slack permalinks its agents' messages already keep, reading only those to a channel one of the install's own threads is in, since messages outlive a switch to another Slack workspace and threads do not. An install with no such permalink, or with more than one address, is left null until Slack is connected again, and a filled one is not read, so a second run writes nothing.
 WITH "threaded" AS (
-	SELECT DISTINCT "slack_agent_thread"."organization_id", "slack_agent_thread"."agent_id"
+	SELECT DISTINCT "slack_agent_thread"."organization_id", "slack_agent_thread"."agent_id", "slack_agent_thread"."channel_id"
 	FROM "slack_agent_thread"
 	JOIN "slack_installation" ON "slack_installation"."organization_id" = "slack_agent_thread"."organization_id"
 	WHERE "slack_installation"."team_url" IS NULL
@@ -11,7 +11,7 @@ WITH "threaded" AS (
 	JOIN "agent" ON "agent"."id" = "threaded"."agent_id"
 	JOIN "messages" ON "messages"."conversation_id" = "agent"."conversation_id"
 	CROSS JOIN LATERAL (
-		SELECT substring("messages"."metadata" ->> 'url' FROM '^https://[a-z0-9-]+(?:\.enterprise)?\.slack\.com/') AS "url"
+		SELECT substring("messages"."metadata" ->> 'url' FROM '^(https://[a-z0-9-]+(?:\.enterprise)?\.slack\.com/)archives/' || "threaded"."channel_id" || '/') AS "url"
 	) AS "kept"
 	WHERE "messages"."metadata" ->> 'channel' = 'slack' AND "kept"."url" IS NOT NULL
 	GROUP BY "threaded"."organization_id"

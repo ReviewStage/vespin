@@ -79,19 +79,21 @@ const teamUrlOf = (organizationId: string) =>
 
 it.layer(getTestDB())("the Slack workspace address backfill", (it) => {
   it.effect(
-    "fills an install from the one address its messages' permalinks name, and leaves one that names two, and one already filled, as they stand on every run",
+    "fills an install from the one address its messages' permalinks name, and leaves one that names two, one whose permalinks are to another workspace's channel, and one already filled, as they stand on every run",
     () =>
       Effect.gen(function* () {
         const acme = "https://acme.slack.com/archives/C0001/p1764000000000100";
         const other = "https://other.slack.com/archives/C0001/p1764000000000200";
+        const former = "https://former.slack.com/archives/C0FORMER/p1764000000000300";
 
         const installs = [
-          yield* installHearing(null, [acme, acme]),
+          yield* installHearing(null, [acme, former]),
           yield* installHearing(null, [acme, other]),
+          yield* installHearing(null, [former]),
           yield* installHearing("https://kept.slack.com/", [acme]),
         ];
 
-        const expected = ["https://acme.slack.com/", null, "https://kept.slack.com/"];
+        const expected = ["https://acme.slack.com/", null, null, "https://kept.slack.com/"];
 
         yield* runBackfill;
         expect(yield* Effect.forEach(installs, teamUrlOf)).toEqual(expected);
