@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
-import { execFile } from "node:child_process";
+import { execFile, spawnSync } from "node:child_process";
 import { createHash, randomInt, randomUUID } from "node:crypto";
+import { mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import {
   chmod,
   mkdir,
@@ -50,6 +51,7 @@ import { fixtureAgentImage } from "../../testing/agent-image-fake.js";
 import { memoryBlobStore } from "../../testing/blob-store-fake.js";
 import {
   connectWorkspaceGitHub,
+  GITHUB_FIXTURE_BOT,
   githubReaching,
   type InstallationFixture,
   NO_GITHUB,
@@ -63,12 +65,14 @@ import {
   boxGitCredentialKey,
   boxGitProxyClaims,
 } from "../sandbox-git-credential-token.js";
-import type { MachineName, MachinePlace, MachineRunning } from "./agent-machine.js";
+import type { MachineName, MachinePlace, MachineRunning, SandboxSetup } from "./agent-machine.js";
 import { sandboxLifecycle, sandboxMachine } from "./sandbox-machine.js";
 
 const run = promisify(execFile);
 
 const NO_HOSTED = Layer.succeed(HostedEnvironment, noHostedEnvironment);
+
+const OLD_LAYOUT = { cwd: "/workspace/repository", checkoutPath: "/workspace/repository" };
 
 const AGENT_HOME = "/home/agent";
 
@@ -535,6 +539,7 @@ it.effect("starts no runner for a launch whose readying failed", () =>
           userId,
           agentId,
           name: nameOf(standing.name),
+          layout: OLD_LAYOUT,
           ready: Effect.fail(new Error("the launch's files could not be written")),
           mark: { firstSequence: 0 },
           firstLines: () => Effect.succeed(undefined),
@@ -582,7 +587,7 @@ it.effect(
 
       const before = [sandboxes.state.commands.length, sandboxes.state.files.length];
 
-      yield* sandboxLifecycle(context).writeGitHubCredential(
+      yield* sandboxLifecycle(context).writeGitHubCredentials(
         place,
         Effect.die(new Error("a ComputeSDK launch never waits on a GitHub token")),
       );
@@ -594,6 +599,7 @@ it.effect(
         userId,
         agentId,
         name: nameOf(standing.name),
+        layout: OLD_LAYOUT,
         ready: Effect.succeed("ready"),
         mark: { firstSequence: 0 },
         firstLines: () => Effect.succeed(undefined),
@@ -670,6 +676,7 @@ it.effect("a runner whose first lines die is killed rather than left running", (
           userId,
           agentId,
           name: nameOf(standing.name),
+          layout: OLD_LAYOUT,
           ready: Effect.succeed("ready"),
           mark: { firstSequence: 0 },
           firstLines: () => Effect.die(new Error("the runner's first lines broke")),
@@ -693,6 +700,25 @@ it.effect("a runner whose first lines die is killed rather than left running", (
       ),
     ),
   ),
+);
+
+it.effect(
+  "a file an agent names by a relative path is read from its repository's folder, though the agent starts above it",
+  () =>
+    Effect.gen(function* () {
+      const { agentId, session, context } = yield* forkStanding(undefined);
+
+      yield* Database.use((db) =>
+        db
+          .update(agentTable)
+          .set({ cwd: "/workspace", repository: "Acme/Relay" })
+          .where(eq(agentTable.id, agentId)),
+      );
+
+      const machine = yield* sandboxLifecycle(context).onSession(session);
+
+      expect(yield* machine.checkoutPath).toBe("/workspace/acme/relay");
+    }).pipe(Effect.provide(getTestDB())),
 );
 
 it.effect(
@@ -834,6 +860,7 @@ const readiedStanding = Effect.gen(function* () {
         userId: standing.userId,
         agentId: standing.agentId,
         name: nameOf(standing.standing.name),
+        layout: OLD_LAYOUT,
         ready: Effect.succeed("ready"),
         mark: { firstSequence: 0 },
         firstLines: () => Effect.succeed(undefined),
@@ -958,6 +985,7 @@ it.effect.each([
           name: nameOf(standing.name),
           runnerDigests: digests,
           skills: Effect.succeed([SKILL_FILE]),
+          layout: OLD_LAYOUT,
           ready: Effect.succeed("ready"),
           mark: { firstSequence: 0 },
           firstLines: () => Effect.succeed(undefined),
@@ -1084,6 +1112,7 @@ const checkoutStanding = (cloned: boolean) =>
           userId,
           agentId,
           name: nameOf(standing.name),
+          layout: OLD_LAYOUT,
           ready: Effect.succeed("ready"),
           mark: { firstSequence: 0 },
           firstLines: () => Effect.succeed(undefined),
@@ -1180,9 +1209,25 @@ it.effect(
 
 const BOOT_SECRET = "runner-secret-fixture";
 
-const SETUP_SCRIPTS = { install: "echo installed", repository: "echo set up", environment: {} };
+const setupOf = (folder: string, repository: string, script: string) => ({
+  repository,
+  folder,
+  script,
+});
 
-const freshBoot = (bootstrap: CommandRun) =>
+const SETUP_SCRIPTS: SandboxSetup = {
+  install: "echo installed",
+  repositories: [setupOf("/workspace/repository", "Acme/Api", "echo set up")],
+  environment: {},
+};
+
+const BOOTED: CommandRun = {
+  exitCode: 0,
+  stdout: "\nVESPIN_BOOT_MS handover=40 checkout=2100 ready=90\n",
+  stderr: "",
+};
+
+const freshBoot = (bootstrap: CommandRun, setup = SETUP_SCRIPTS) =>
   Effect.gen(function* () {
     const id = randomInt(100_000, 1_000_000_000);
 
@@ -1242,7 +1287,7 @@ const freshBoot = (bootstrap: CommandRun) =>
             harness: "Claude Code",
             beside: Effect.void,
             repositoryToken: Effect.succeed(read),
-            setup: Effect.succeed(SETUP_SCRIPTS),
+            setup: Effect.succeed(setup),
             skills: Effect.succeed([SKILL_FILE]),
           },
           (place) =>
@@ -1251,6 +1296,7 @@ const freshBoot = (bootstrap: CommandRun) =>
               userId,
               agentId,
               name: place.name,
+              layout: OLD_LAYOUT,
               ready: Effect.succeed("ready"),
               mark: { firstSequence: 0 },
               firstLines: () => Effect.succeed(undefined),
@@ -1277,11 +1323,7 @@ it.effect(
   "a new repository box boots in one write and one command, then starts its setup and its runner with the runner's secrets in no file and no other command",
   () =>
     Effect.gen(function* () {
-      const { opened, sandboxes, calls, logged } = yield* freshBoot({
-        exitCode: 0,
-        stdout: "\nVESPIN_BOOT_MS handover=40 checkout=2100 ready=90\n",
-        stderr: "",
-      });
+      const { opened, sandboxes, calls, logged } = yield* freshBoot(BOOTED);
 
       const { commands, files } = sandboxes.state;
       const paths = files.map((each) => each.file.path);
@@ -1308,9 +1350,16 @@ it.effect(
           RUNNER_UPLOAD_PATH,
           SKILL_FILE.path,
           "/tmp/vespin-setup/install.sh",
-          "/tmp/vespin-setup/setup.sh",
+          "/tmp/vespin-setup/setup-0.sh",
         ]),
       );
+      expect(
+        files.some(({ file }) => {
+          const boot = new TextDecoder().decode(file.contents);
+
+          return boot.includes("own=--global") && boot.includes(GITHUB_FIXTURE_BOT.login);
+        }),
+      ).toBe(true);
       expect(runner?.ask.env?.SECRET).toBe(BOOT_SECRET);
       expect(elsewhere).not.toContain(BOOT_SECRET);
       expect(logged).toEqual(
@@ -1320,6 +1369,72 @@ it.effect(
           "launch step ready script: 90 ms, done",
         ]),
       );
+    }).pipe(Effect.provide(Layer.merge(getTestDB(), NO_HOSTED))),
+);
+
+it.effect(
+  "each repository's setup runs in its own folder, one whose copy failed fails at once, and only the failed run again",
+  (t) =>
+    Effect.gen(function* () {
+      const root = yield* Effect.promise(() => temporaryDirectory(t, "setup-"));
+
+      const { sandboxes } = yield* freshBoot(BOOTED, {
+        repositories: [
+          setupOf("/workspace/repository", "Acme/Api", "pwd; exit 7"),
+          setupOf("/workspace/acme/gone", "Acme/Gone", "pwd"),
+          setupOf("/workspace/acme/web", "Acme/Web", "pwd"),
+        ],
+        environment: {},
+      });
+
+      const here = (text: string) =>
+        text
+          .replaceAll("/workspace", `${root}/workspace`)
+          .replaceAll("/tmp/vespin", `${root}/vespin`);
+
+      for (const { file } of sandboxes.state.files) {
+        if (!file.path.startsWith("/tmp/vespin-setup/")) continue;
+        mkdirSync(dirname(here(file.path)), { recursive: true });
+        writeFileSync(here(file.path), file.contents);
+      }
+
+      for (const folder of ["/workspace/repository", "/workspace/acme/web"]) {
+        mkdirSync(`${here(folder)}/.git`, { recursive: true });
+      }
+
+      const failedMark = here("/workspace/.agent/copy-failed/acme/gone");
+      mkdirSync(dirname(failedMark), { recursive: true });
+      writeFileSync(failedMark, "fatal: not found\n");
+
+      const started = sandboxes.state.commands.find(
+        (each) => each.detached && each.ask.command === "bash",
+      );
+
+      const setUp = () => {
+        spawnSync("bash", (started?.ask.args ?? []).map(here), { timeout: 10_000 });
+
+        const results = readdirSync(root)
+          .filter((name) => name.startsWith("vespin-setup-results-"))
+          .map((name) => join(root, name));
+
+        const exits = results.map((path) => readFileSync(path, "utf8")).join("");
+
+        for (const path of results) rmSync(path);
+
+        return {
+          exits,
+          log: readFileSync(here("/tmp/vespin-setup.log"), "utf8").replaceAll(root, ""),
+        };
+      };
+
+      expect(setUp()).toEqual({
+        exits: "0 7\n1 1\n2 0\n",
+        log: "--- setup script Acme/Api\n/workspace/repository\n--- setup script Acme/Gone\nthe repository was not copied:\nfatal: not found\n--- setup script Acme/Web\n/workspace/acme/web\n--- exit 1\n",
+      });
+      expect(setUp()).toEqual({
+        exits: "0 7\n1 1\n",
+        log: "--- setup script Acme/Api\n/workspace/repository\n--- setup script Acme/Gone\nthe repository was not copied:\nfatal: not found\n--- exit 1\n",
+      });
     }).pipe(Effect.provide(Layer.merge(getTestDB(), NO_HOSTED))),
 );
 

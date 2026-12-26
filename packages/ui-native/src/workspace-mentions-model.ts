@@ -5,6 +5,7 @@ import { DEVICE_PLATFORM_NAME } from "@repo/features/device-platform";
 import type { InboxRow } from "@repo/features/inbox-digest";
 import { inboxLineKind } from "@repo/features/inbox-list-model";
 import { LINK_DESTINATION, type LinkDestination } from "@repo/features/link-grammar";
+import { machineOnlineWords, machineWhose } from "@repo/features/machine-card-model";
 import { readerLast } from "@repo/features/member-order";
 import { MENTION_FROM } from "@repo/features/mention-kind";
 import { encodeMention, MENTION_KIND } from "@repo/features/mention-link";
@@ -61,6 +62,7 @@ export interface WorkspaceMentionsRead {
   readonly rows: WorkspaceMentions;
   readonly named: ReadonlyMap<string, LinkDestination>;
   readonly marks: ReadonlyMap<string, ChipMark>;
+  readonly heard: ReadonlyMap<string, string>;
   readonly tasks: ReadonlyMap<string, TaskSummary>;
   readonly agentNames: ReadonlyMap<string, string>;
   readonly workspaceName: string | undefined;
@@ -211,22 +213,29 @@ function mentionsOf(reads: WorkspaceMentionReads, earlier: KeptRows | undefined)
     return row;
   });
 
+  const heard = new Map<string, string>();
+
   const machines = (reads.machines ?? []).map((machine) => {
+    const owner = reads.members.find((member) => member.userId === machine.userId);
+
     const target = encodeMention(
       { kind: MENTION_KIND.MACHINE, machineId: machine.id },
       { workspace: step, repository: null },
     );
 
     marks.set(target, machineChipMark(machine));
+    heard.set(
+      target,
+      `${machineWhose(machine, { isThis: false, yours: owner?.you === true, owner: owner?.name })}, ${machineOnlineWords(machine.online)}`,
+    );
 
     return {
       id: machine.id,
       name: machine.name,
       ownerId: machine.userId,
-      terms: [
-        reads.members.find((member) => member.userId === machine.userId)?.name,
-        DEVICE_PLATFORM_NAME[machine.platform],
-      ].filter((term) => term !== undefined),
+      terms: [owner?.name, DEVICE_PLATFORM_NAME[machine.platform]].filter(
+        (term) => term !== undefined,
+      ),
     };
   });
 
@@ -248,6 +257,7 @@ function mentionsOf(reads: WorkspaceMentionReads, earlier: KeptRows | undefined)
       rows,
       named: namedOf([...agents, ...taskRows, ...people]),
       marks,
+      heard,
       tasks,
       agentNames,
       workspaceName,

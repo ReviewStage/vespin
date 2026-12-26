@@ -97,12 +97,6 @@ export function isChiefOfStaff(agent: {
   return agent.managerRole === MANAGER_ROLE.CHIEF_OF_STAFF;
 }
 
-export function managerShownPrivate(
-  agent: Pick<AgentSummary, "isPrivate" | "managerRole">,
-): boolean {
-  return agent.isPrivate === true || isChiefOfStaff(agent);
-}
-
 export function managersFirst<Agent>(
   agents: readonly Agent[],
   summaryOf: (agent: Agent) => Pick<AgentSummary, "kind" | "managerRole" | "taskId"> | undefined,

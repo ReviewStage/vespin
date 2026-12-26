@@ -62,6 +62,7 @@
         "server/orpc-route.ts",
         "server/workflows/workspace-drive-build.ts",
         "server/workflows/agent-repository-copy.ts",
+        "server/workflows/agent-setup-record.ts",
         "server/workflows/host-seed-build.ts",
         "server/workflows/web-workflow-steps.ts",
         "src/*.tsx",

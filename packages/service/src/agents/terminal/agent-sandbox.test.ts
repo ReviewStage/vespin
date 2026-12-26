@@ -6,6 +6,7 @@ import { access, mkdir, writeFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import { promisify } from "node:util";
 import { it } from "@effect/vitest";
+import { Database } from "@repo/database/core/query";
 import {
   adoptedSessionSandbox,
   markSessionSnapshotTaking,
@@ -15,7 +16,14 @@ import {
   readRunActions,
   setRunActions,
 } from "@repo/database/models/workspace-sandbox-script-store";
-import { getTestDB, openAccount, openTaskAgent, startTask } from "@repo/database/testing";
+import {
+  getTestDB,
+  openAccount,
+  openTaskAgent,
+  startTask,
+  WORKSPACE_ROLE,
+  workspaceDb,
+} from "@repo/database/testing";
 import { GITHUB_ACCESS } from "@repo/features/github-repositories-wire";
 import { SANDBOX_STATE } from "@repo/features/terminal-wire";
 import {
@@ -30,6 +38,7 @@ import {
 } from "@repo/sandbox";
 import { MEMORY_PROVIDER, memorySandbox, sandboxRegistryOver } from "@repo/sandbox/testing";
 import { temporaryDirectory } from "@repo/wire/testing";
+import { sql } from "drizzle-orm";
 import { DateTime, Effect, Layer, Option, Redacted, Result } from "effect";
 import { SqlClient } from "effect/sql";
 import { type TestContext, vi } from "vitest";
@@ -552,7 +561,7 @@ it.layer(getTestDB())("a coding agent's sandbox", (it) => {
         const task = yield* startTask(userId, { name: "Teammate invitations" });
         const agentId = yield* openTaskAgent(userId, task.workspaceId, task.id);
         yield* setRunActions(
-          task.workspaceId,
+          yield* workspaceDb(userId, task.workspaceId, WORKSPACE_ROLE.OWNER),
           "acme/api",
           [
             { label: "Dev server", command: "pnpm dev:cloud" },
@@ -584,6 +593,59 @@ it.layer(getTestDB())("a coding agent's sandbox", (it) => {
         assert.equal(asked.filter((each) => each.includes("pnpm dev:cloud")).length, 1);
         assert.equal(asked.filter((each) => each.includes("pnpm db:seed")).length, 0);
         assert.equal(asked.filter((each) => each.includes("vespin-setup")).length, 0);
+      }),
+  );
+
+  it.effect(
+    "a woken sandbox runs each repository's kept run action in that repository's folder",
+    () =>
+      Effect.gen(function* () {
+        const userId = yield* openAccount;
+        const task = yield* startTask(userId, { name: "Teammate invitations" });
+        const agentId = yield* openTaskAgent(userId, task.workspaceId, task.id);
+        const now = yield* DateTime.nowAsDate;
+        yield* Database.use((db) =>
+          db.execute(
+            sql`insert into agent_repository (agent_id, position, repository) values (${agentId}, 1, 'Acme/Web')`,
+          ),
+        );
+
+        const kept = yield* Effect.forEach(["acme/api", "acme/web"], (repository) =>
+          Effect.gen(function* () {
+            yield* setRunActions(
+              yield* workspaceDb(userId, task.workspaceId, WORKSPACE_ROLE.OWNER),
+              repository,
+              [{ label: "Dev server", command: `serve ${repository}` }],
+              now,
+            );
+            const [action] = yield* readRunActions(task.workspaceId, repository);
+            assert.ok(action !== undefined);
+
+            return action.id;
+          }),
+        );
+
+        const { layer, sandbox } = woken(kept.join("\n"), "");
+        sandbox.stand({ name: SANDBOX, status: SANDBOX_STATUS.STOPPED });
+        yield* adoptedSessionSandbox(
+          { sessionId: "wrun_woken_repositories", agentId, recordedAt: now },
+          { provider: MEMORY_PROVIDER, namespace: "", instanceId: SANDBOX },
+        );
+
+        yield* Effect.flatMap(AgentSandbox, (agent) =>
+          agent.resume("wrun_woken_repositories"),
+        ).pipe(Effect.provide(layer));
+
+        assert.deepEqual(
+          sandbox.state.commands
+            .filter((each) => each.detached)
+            .map(({ ask }) => [ask.args.find((arg) => arg.startsWith("serve ")), ask.cwd])
+            .toSorted(),
+          [
+            ["serve acme/api", "/workspace/repository"],
+            ["serve acme/web", "/workspace/acme/web"],
+          ],
+        );
       }),
   );
 

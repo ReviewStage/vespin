@@ -1,5 +1,5 @@
 import type { DatabaseServices } from "@repo/database/core/query";
-import type { MemberDatabase } from "@repo/database/core/scoped-db";
+import { type MemberDatabase, memberDb } from "@repo/database/core/scoped-db";
 import { accountChaptersProvider } from "@repo/database/models/account-store";
 import { type Agent, hasRepository } from "@repo/database/models/agent-store";
 import {
@@ -91,8 +91,8 @@ type ChaptersServices =
   | GitHubApp
   | HttpClient.HttpClient;
 
-const reachedAgent = /* @__PURE__ */ Effect.fnUntraced(function* (userId: string, id: string) {
-  const { agent } = yield* reachedAgentById(userId, id);
+const reachedAgent = /* @__PURE__ */ Effect.fnUntraced(function* (db: MemberDatabase, id: string) {
+  const { agent } = yield* reachedAgentById(db, id);
 
   return agent;
 });
@@ -231,7 +231,9 @@ const generatingNow = /* @__PURE__ */ Effect.fnUntraced(function* (
 const ownKeysFor = (userId: string, workspaceId: string, named: ModelApiProvider | undefined) =>
   Effect.gen(function* () {
     const environment = yield* HostedEnvironment;
-    const preferred = named ?? (yield* hostedStoreOrUnavailable(accountChaptersProvider(userId)));
+
+    const preferred =
+      named ?? (yield* hostedStoreOrUnavailable(accountChaptersProvider(yield* memberDb(userId))));
 
     return yield* hostedStoreOrUnavailable(ownKeysOf(userId, workspaceId, preferred, environment));
   });
@@ -523,8 +525,8 @@ export function pullRequestChaptersProcedures(seams: PullRequestChaptersProcedur
   const signedIn = hosted.pullRequestChapters.use(accountMiddleware(seams.resolveUserId));
 
   return signedIn.router({
-    read: handle(hostedOperations["pullRequestChapters.read"], function* ({ input, userId, db }) {
-      const agent = yield* reachedAgent(userId, input.id);
+    read: handle(hostedOperations["pullRequestChapters.read"], function* ({ input, db }) {
+      const agent = yield* reachedAgent(db, input.id);
       const number = yield* pullRequestNumberOf([input.number]);
 
       if (number === undefined) return yield* Effect.fail(HOSTED_REFUSAL.INVALID_REQUEST);
@@ -532,14 +534,11 @@ export function pullRequestChaptersProcedures(seams: PullRequestChaptersProcedur
       return yield* agentChaptersRead(db, agent, number);
     }),
 
-    generate: handle(
-      hostedOperations["pullRequestChapters.generate"],
-      function* ({ input, userId, db }) {
-        const agent = yield* reachedAgent(userId, input.params.id);
+    generate: handle(hostedOperations["pullRequestChapters.generate"], function* ({ input, db }) {
+      const agent = yield* reachedAgent(db, input.params.id);
 
-        return yield* agentChaptersGenerate(seams, db, agent, input.query?.number, undefined);
-      },
-    ),
+      return yield* agentChaptersGenerate(seams, db, agent, input.query?.number, undefined);
+    }),
 
     repositoryRead: handle(
       hostedOperations["pullRequestChapters.repositoryRead"],

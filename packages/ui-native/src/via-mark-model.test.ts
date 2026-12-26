@@ -15,11 +15,13 @@ test("a write an outside app made names that app with the mark Settings draws fo
     heard: "via Claude Code",
   });
 
-  expect(viaLookOf({ clientId: "client-codex", name: "codex" }).mark).toEqual({
-    kind: VIA_MARK.ASSET,
-    asset: HARNESS_MARK_ASSET[MODEL_PROVIDER.OPENAI],
-    inked: true,
-  });
+  for (const name of ["codex", "ChatGPT"]) {
+    expect(viaLookOf({ clientId: "client-openai", name }).mark).toEqual({
+      kind: VIA_MARK.ASSET,
+      asset: HARNESS_MARK_ASSET[MODEL_PROVIDER.OPENAI],
+      inked: true,
+    });
+  }
 
   for (const name of ["Cursor", "Grok Build"]) {
     expect(viaLookOf({ clientId: "client-cursor", name }).mark).toEqual({

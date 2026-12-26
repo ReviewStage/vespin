@@ -12,15 +12,14 @@ import {
   type MessageHitOpening,
   messageHitAuthor,
   messageHitIcon,
-  messageHitMarks,
   messageHitPlaceHeading,
   messageHitPlaces,
+  messageHitSnippet,
   messageHitWho,
   type OpenedMessageHit,
 } from "@repo/features/message-search-model";
 import { MESSAGE_SEARCH_SORT, type MessageSearchSort } from "@repo/features/message-search-query";
 import { agentName, providerOf } from "@repo/features/model-label";
-import { agoText } from "@repo/features/time-format";
 import {
   type FieldMenu,
   GLYPH,
@@ -127,9 +126,8 @@ function FoundMessageRow({
     <MessageHitRow
       id={hit.id}
       who={messageHitWho(hit)}
-      place={`${hitHeading(opened, workspaceName)} · ${agoText(hit.at, Date.now())}`}
-      snippet={hit.snippet}
-      marks={messageHitMarks(hit)}
+      place={hitHeading(opened, workspaceName)}
+      {...messageHitSnippet(hit)}
       wraps={wraps}
       lead={authorLead(opened, pictureOf)}
       at={hit.at}

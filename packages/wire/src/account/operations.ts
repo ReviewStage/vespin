@@ -59,6 +59,7 @@ import {
   providerKeyKindSchema,
   providerKeyResetCreditRequestSchema,
   providerKeySaveRequestSchema,
+  providerKeyScopeSchema,
   providerKeysAnswerSchema,
   providerKeysCopyRequestSchema,
   providerKeysRequestSchema,
@@ -184,6 +185,7 @@ export const accountOperations = [
     path: ACCOUNT_PATH.PROVIDER_KEYS,
     input: exactInput(providerKeySaveRequestSchema),
     output: providerKeysAnswerSchema,
+    refuses: [HOSTED_API_ERROR.NOT_FOUND, HOSTED_API_ERROR.NOT_PERMITTED],
     bodyCapBytes: PROVIDER_KEY_BODY_BYTES,
   }),
   mutation({
@@ -261,11 +263,13 @@ export const accountOperations = [
       query: EffectSchema.Struct({
         [PROVIDER_KEY_QUERY.PROVIDER]: EffectSchema.Literals(Object.values(PROVIDER_KEY_PROVIDER)),
         [PROVIDER_KEY_QUERY.KIND]: EffectSchema.optionalKey(providerKeyKindSchema),
+        [PROVIDER_KEY_QUERY.SCOPE]: EffectSchema.optionalKey(providerKeyScopeSchema),
         [PROVIDER_KEY_QUERY.SUBSCRIPTION_ID]: EffectSchema.optionalKey(subscriptionIdSchema),
         [PROVIDER_KEY_QUERY.WORKSPACE_ID]: EffectSchema.optionalKey(workspaceIdSchema),
       }),
     }),
     output: providerKeysAnswerSchema,
+    refuses: [HOSTED_API_ERROR.NOT_FOUND, HOSTED_API_ERROR.NOT_PERMITTED],
     inputStructure: OPERATION_STRUCTURE.DETAILED,
   }),
   query({

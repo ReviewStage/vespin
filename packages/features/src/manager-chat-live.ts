@@ -317,7 +317,19 @@ const managerChatThreadSummaryFields = {
   ),
 };
 
+export const SLACK_UNSENT = {
+  MANAGER: "manager",
+  MEMBER: "member",
+} as const;
+
+export type SlackUnsent = (typeof SLACK_UNSENT)[keyof typeof SLACK_UNSENT];
+
+export const slackUnsentRowField = {
+  slackUnsent: EffectSchema.optionalKey(literalsOrNullReadingUnknown(Object.values(SLACK_UNSENT))),
+};
+
 export const slackMirroredField = {
+  ...slackUnsentRowField,
   slackMirrored: EffectSchema.optionalKey(EffectSchema.Boolean),
   slackWritten: EffectSchema.optionalKey(EffectSchema.Boolean),
   slackMessageUrl: EffectSchema.optionalKey(EffectSchema.NullOr(EffectSchema.String)),
@@ -405,8 +417,14 @@ export interface ManagerChatThreadSummary {
 
 export type ManagerChatLiveMessage = Omit<
   ManagerChatLiveRow,
-  ReactionLists | ThreadLists | "slackThreadUrl" | "slackMessageUrl" | "slackAuthorPicture"
+  | ReactionLists
+  | ThreadLists
+  | "slackThreadUrl"
+  | "slackMessageUrl"
+  | "slackAuthorPicture"
+  | "slackUnsent"
 > & {
+  readonly slackUnsent?: SlackUnsent;
   readonly reactions?: readonly ManagerChatReactionCount[];
   readonly thread?: ManagerChatThreadSummary;
   readonly slackThreadUrl?: string;
@@ -462,6 +480,7 @@ export const managerChatLiveMessageSchema = EffectSchema.Struct(
   slackWritten: EffectSchema.optionalKey(EffectSchema.Boolean),
   slackMessageUrl: EffectSchema.optionalKey(EffectSchema.String),
   slackAuthorPicture: EffectSchema.optionalKey(EffectSchema.String),
+  slackUnsent: EffectSchema.optionalKey(EffectSchema.Literals(Object.values(SLACK_UNSENT))),
 }));
 
 export const managerChatPageViewSchema = EffectSchema.Struct({
@@ -614,6 +633,13 @@ function slackPictureOf<Rest extends object>(
     : { ...rest, slackAuthorPicture };
 }
 
+function slackUnsentOf<Rest extends object>(
+  rest: Rest,
+  slackUnsent: SlackUnsent | null | undefined,
+): Rest & { readonly slackUnsent?: SlackUnsent } {
+  return slackUnsent === undefined || slackUnsent === null ? rest : { ...rest, slackUnsent };
+}
+
 export function managerChatMessageOf<Row extends ManagerChatMessageRow>(
   row: Row,
 ): Omit<
@@ -626,6 +652,7 @@ export function managerChatMessageOf<Row extends ManagerChatMessageRow>(
   | "slackAuthorPicture"
   | "slackWritten"
   | "slackMessageUrl"
+  | "slackUnsent"
 > & {
   readonly reactions?: readonly ManagerChatReactionCount[];
   readonly thread?: ManagerChatThreadSummary;
@@ -634,6 +661,7 @@ export function managerChatMessageOf<Row extends ManagerChatMessageRow>(
   readonly slackWritten?: true;
   readonly slackMessageUrl?: string;
   readonly slackAuthorPicture?: string;
+  readonly slackUnsent?: SlackUnsent;
   readonly pinnedAt?: number;
   readonly pinnedByName?: string | null;
   readonly pinnedById?: string | null;
@@ -659,6 +687,7 @@ export function managerChatMessageOf<Row extends ManagerChatMessageRow>(
     slackWritten,
     slackMessageUrl,
     slackAuthorPicture,
+    slackUnsent,
     pinnedAt,
     pinnedByName,
     pinnedById,
@@ -686,12 +715,15 @@ export function managerChatMessageOf<Row extends ManagerChatMessageRow>(
     ...(askedReplyIds === undefined ? undefined : { askedReplyIds }),
   });
 
-  const marked = slackMessageUrlOf(
-    slackWrittenOf(
-      slackPictureOf(slackMarkOf(rest, slackMirrored, slackThreadUrl), slackAuthorPicture),
-      slackWritten,
+  const marked = slackUnsentOf(
+    slackMessageUrlOf(
+      slackWrittenOf(
+        slackPictureOf(slackMarkOf(rest, slackMirrored, slackThreadUrl), slackAuthorPicture),
+        slackWritten,
+      ),
+      slackMessageUrl,
     ),
-    slackMessageUrl,
+    slackUnsent,
   );
 
   const message = thread === undefined ? marked : { ...marked, thread };

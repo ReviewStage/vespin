@@ -465,7 +465,6 @@ function DeckThreadCard({
                 id={id}
                 item={item}
                 answer={answer}
-                agentName={thread.agentName}
                 place={{
                   workspaceId: thread.workspaceId,
                   taskId: task?.id,
@@ -474,7 +473,6 @@ function DeckThreadCard({
                 doors={thread.askDoors}
                 askInThread
                 inColumn
-                allowNewThread={false}
                 sendable={sending.kind === CATCH_UP_SEND.SENDS}
                 onSend={sendFromComposer}
                 onFocusChange={setComposerFocused}
@@ -711,14 +709,7 @@ export function CatchUpScreen() {
     });
   }, [stillAsks]);
 
-  const kept = useMemo(() => {
-    if (restoring.size === 0 || stillAsks === undefined) return undefined;
-    const missing = new Set([...restoring].filter((id) => !stillAsks.has(id)));
-
-    return missing.size === 0 ? undefined : missing;
-  }, [restoring, stillAsks]);
-
-  const deck = run === undefined ? undefined : catchUpDeck(run, stillAsks, kept);
+  const deck = run === undefined ? undefined : catchUpDeck(run, stillAsks, restoring, stillOpen);
   const front = deck?.front;
 
   useLayoutEffect(() => {

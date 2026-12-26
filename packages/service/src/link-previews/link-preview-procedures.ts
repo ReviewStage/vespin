@@ -1,3 +1,4 @@
+import { hostedOperations } from "@repo/features/contract";
 import { linkPreviewRouteOf } from "@repo/features/link-preview-route";
 import { LINK_PREVIEW_REFUSAL, type LinkPreviewAnswer } from "@repo/features/link-preview-wire";
 import { Cache, Duration, Effect, Exit, Option, Semaphore } from "effect";
@@ -5,6 +6,7 @@ import { HOSTED_REFUSAL, type UserIdResolver } from "../http/http-effect.js";
 import { createRateBrake } from "../http/rate-brake.js";
 import { askedIntegrationOwner } from "../integrations/integration-owner.js";
 import { accountMiddleware, hosted } from "../orpc/base.js";
+import { handle } from "../orpc/handle.js";
 import { webPageAddressOf } from "./link-address.js";
 import { readConnectionPreview, readThroughOwnConnections } from "./link-connection-read.js";
 import { type HopTransport, readLinkPreview } from "./link-preview-read.js";
@@ -72,11 +74,11 @@ export function linkPreviewsProcedures(seams: LinkPreviewsProcedureSeams) {
   const previews = instanceLinkPreviewCache(seams.linkReach);
   const connectionReads = Semaphore.makeUnsafe(PREVIEWS_KEPT.CONCURRENT_CONNECTION_READS);
   const brake = createRateBrake(ASK_BRAKE);
-  const signedIn = hosted.linkPreviews.use(accountMiddleware(seams.resolveUserId));
+  const resource = hosted.linkPreviews.use(accountMiddleware(seams.resolveUserId));
 
-  return {
-    read: signedIn.read.effect(function* ({ input, context }) {
-      if (!(yield* brake.check(context.userId))) {
+  return resource.router({
+    read: handle(hostedOperations["linkPreviews.read"], function* ({ input, userId, db }) {
+      if (!(yield* brake.check(userId))) {
         return yield* Effect.fail(HOSTED_REFUSAL.QUOTA_EXHAUSTED);
       }
 
@@ -89,7 +91,7 @@ export function linkPreviewsProcedures(seams: LinkPreviewsProcedureSeams) {
       const owner =
         route === undefined
           ? undefined
-          : yield* Effect.option(askedIntegrationOwner(context.userId, input.workspaceId));
+          : yield* Effect.option(askedIntegrationOwner(db, input.workspaceId));
 
       if (route !== undefined && owner !== undefined && Option.isSome(owner)) {
         const own = yield* withinDeadline(
@@ -105,5 +107,5 @@ export function linkPreviewsProcedures(seams: LinkPreviewsProcedureSeams) {
 
       return "preview" in answer ? { preview: { ...answer.preview, url: input.url } } : answer;
     }),
-  };
+  });
 }

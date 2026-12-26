@@ -13,6 +13,7 @@ import { DateTime, Effect, Option, Schema } from "effect";
 import { SqlSchema } from "effect/sql";
 import { Database, type DatabaseServices, queryBuilder, type StoreFailure } from "../core/query.js";
 import { findRows } from "../core/rows.js";
+import type { ManagedWorkspaceDatabase } from "../core/scoped-db.js";
 import { TXID_RETURNING, TxidRowSchema } from "../core/txid.js";
 import { organization } from "../schemas/auth.js";
 import { workspaceExperiment } from "../schemas/workspace-experiment.js";
@@ -59,10 +60,8 @@ export const SERVED_EXPERIMENT_ROWS = queryBuilder
   .as("served_experiment");
 
 export interface WorkspaceExperimentChange {
-  readonly organizationId: string;
   readonly experiment: WorkspaceExperiment;
   readonly on: boolean;
-  readonly by: string;
 }
 
 const WorkspaceExperimentSchema = Schema.Literals(WORKSPACE_EXPERIMENT_LIST);
@@ -149,11 +148,18 @@ export function workspaceExperimentOn(
 }
 
 export function setWorkspaceExperiment(
+  db: ManagedWorkspaceDatabase,
   change: WorkspaceExperimentChange,
 ): Effect.Effect<{ readonly txid: string | undefined }, StoreFailure, DatabaseServices> {
   return Effect.gen(function* () {
     const now = yield* DateTime.nowAsDate;
-    const rows = yield* upsertStanding({ ...change, now });
+
+    const rows = yield* upsertStanding({
+      ...change,
+      organizationId: db.workspace.id,
+      by: db.userId,
+      now,
+    });
 
     return { txid: rows[0]?.txid };
   });

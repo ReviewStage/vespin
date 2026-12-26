@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { it } from "@effect/vitest";
 import { Database } from "@repo/database/core/query";
+import { memberDb } from "@repo/database/core/scoped-db";
 import { parseKeyRing } from "@repo/database/models/provider-key-seal";
 import { saveSlackConfigToken } from "@repo/database/models/slack-config-token-store";
 import { linkSlackInstallation } from "@repo/database/models/slack-installation-store";
@@ -97,6 +98,7 @@ function slackApi(installedTeam: string, appId: string, redirectUri: string) {
             team: { id: installedTeam, name: "Team" },
             enterprise: null,
             is_enterprise_install: false,
+            authed_user: { id: "U0ADMIN" },
           })
         : Response.json({ ok: false, error: "invalid_code" });
     }
@@ -129,15 +131,14 @@ const managerInstall = (installedTeam: string) =>
       userId,
     });
 
-    yield* saveSlackConfigToken(ring, {
-      organizationId: workspaceId,
-      userId,
+    yield* saveSlackConfigToken(ring, yield* memberDb(userId), {
+      workspaceId,
       accessToken: Redacted.make(CONFIG_TOKEN),
       refreshToken: Redacted.make("xoxe-config-refresh-fixture-0000"),
       accessTokenExpiresAt: new Date(Date.UTC(2100, 0, 1)),
     });
 
-    yield* createSlackManagerApp(ring, {
+    yield* createSlackManagerApp(ring, yield* memberDb(userId), {
       organizationId: workspaceId,
       agentId: agent.id,
       appId,
@@ -145,7 +146,6 @@ const managerInstall = (installedTeam: string) =>
       clientId: CLIENT_ID,
       clientSecret: Redacted.make(CLIENT_SECRET),
       signingSecret: Redacted.make("manager-signing-secret-fixture"),
-      createdByUserId: userId,
       handle: "release-bot",
     });
 
@@ -196,7 +196,12 @@ const managerInstall = (installedTeam: string) =>
       ),
     );
 
-    const stored = Option.getOrThrow(yield* slackManagerAppOfAgent(ring, workspaceId, agent.id));
+    const stored = Option.getOrThrow(
+      yield* slackManagerAppOfAgent(ring, yield* memberDb(userId), {
+        organizationId: workspaceId,
+        agentId: agent.id,
+      }),
+    );
 
     return {
       appId,

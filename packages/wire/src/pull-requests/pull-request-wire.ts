@@ -6,6 +6,7 @@ import {
   arrayReadingKnown,
   itemKind,
   literalsReadingUnknown,
+  nullWhereAbsent,
   optionalReadingUnknown,
   readingUnknownAs,
 } from "../lenient-read.js";
@@ -54,12 +55,13 @@ export const agentPullRequestSchema = EffectSchema.Struct({
   author: EffectSchema.optionalKey(EffectSchema.String),
   authorAvatarUrl: EffectSchema.optionalKey(EffectSchema.String),
   authorBot: EffectSchema.optionalKey(EffectSchema.Boolean),
+  repository: EffectSchema.optionalKey(EffectSchema.String),
 });
 
 export type AgentPullRequest = typeof agentPullRequestSchema.Type;
 
 export const agentPullRequestAnswerSchema = EffectSchema.Struct({
-  repository: EffectSchema.NullOr(EffectSchema.String),
+  repository: nullWhereAbsent(EffectSchema.NullOr(EffectSchema.String)),
   branch: EffectSchema.NullOr(EffectSchema.String),
   pullRequest: EffectSchema.NullOr(agentPullRequestSchema),
 });
@@ -109,6 +111,7 @@ export const changedFileSchema = EffectSchema.Struct({
     literalsReadingUnknown(Object.values(PATCH_OMITTED), PATCH_OMITTED.TOO_LARGE),
   ),
   blobSha: EffectSchema.optionalKey(commitShaSchema),
+  repository: EffectSchema.optionalKey(EffectSchema.String),
 });
 
 export type AgentChangedFile = typeof changedFileSchema.Type;
@@ -139,33 +142,35 @@ const reviewCommentSchema = EffectSchema.Struct({
   at: countedNumber,
 });
 
-export const agentChangesAnswerSchema = EffectSchema.Struct({
-  pullRequest: EffectSchema.NullOr(
-    EffectSchema.Struct({
-      url: EffectSchema.String,
-      headSha: EffectSchema.optionalKey(commitShaSchema),
-      baseSha: EffectSchema.optionalKey(commitShaSchema),
-      files: EffectSchema.Array(changedFileSchema).check(
-        EffectSchema.isMaxLength(CHANGES_BOUNDS.MAX_FILES),
-      ),
-      truncated: EffectSchema.Boolean,
-      author: EffectSchema.optionalKey(githubPersonSchema),
-      writtenAs: optionalReadingUnknown(EffectSchema.Literals(Object.values(AGENT_AUTHOR))),
-      reviewers: EffectSchema.optionalKey(
-        EffectSchema.Array(pullRequestReviewerSchema).check(
-          EffectSchema.isMaxLength(CHANGES_BOUNDS.MAX_PEOPLE),
-        ),
-      ),
-      comments: EffectSchema.optionalKey(
-        EffectSchema.Array(reviewCommentSchema).check(
-          EffectSchema.isMaxLength(CHANGES_BOUNDS.MAX_PEOPLE),
-        ),
-      ),
-    }),
+const pullRequestChangesSchema = EffectSchema.Struct({
+  repository: EffectSchema.optionalKey(EffectSchema.String),
+  url: EffectSchema.String,
+  headSha: EffectSchema.optionalKey(commitShaSchema),
+  baseSha: EffectSchema.optionalKey(commitShaSchema),
+  files: EffectSchema.Array(changedFileSchema).check(
+    EffectSchema.isMaxLength(CHANGES_BOUNDS.MAX_FILES),
+  ),
+  truncated: EffectSchema.Boolean,
+  author: EffectSchema.optionalKey(githubPersonSchema),
+  writtenAs: optionalReadingUnknown(EffectSchema.Literals(Object.values(AGENT_AUTHOR))),
+  reviewers: EffectSchema.optionalKey(
+    EffectSchema.Array(pullRequestReviewerSchema).check(
+      EffectSchema.isMaxLength(CHANGES_BOUNDS.MAX_PEOPLE),
+    ),
+  ),
+  comments: EffectSchema.optionalKey(
+    EffectSchema.Array(reviewCommentSchema).check(
+      EffectSchema.isMaxLength(CHANGES_BOUNDS.MAX_PEOPLE),
+    ),
   ),
 });
 
-type AgentChanges = NonNullable<(typeof agentChangesAnswerSchema.Type)["pullRequest"]>;
+export const agentChangesAnswerSchema = EffectSchema.Struct({
+  pullRequest: EffectSchema.NullOr(pullRequestChangesSchema),
+  otherPullRequests: EffectSchema.optionalKey(EffectSchema.Array(pullRequestChangesSchema)),
+});
+
+type AgentChanges = typeof pullRequestChangesSchema.Type;
 
 export type AgentChangesPeople = Pick<
   AgentChanges,

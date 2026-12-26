@@ -846,11 +846,11 @@ function fakeService() {
 
         return { agent: { ...AGENT, face: request.face } };
       }),
-    changeInstructions: (agentId) =>
+    changeManager: (agentId, request) =>
       Effect.map(changeGate, () => {
-        asked.push(`instructions:${agentId}`);
+        asked.push(`manager:${agentId}`);
 
-        return { agent: AGENT };
+        return { agent: { ...AGENT, ...("credentialSource" in request ? request : undefined) } };
       }),
     followers: () => Effect.succeed(UNANSWERED_CALL),
     viewers: () => Effect.succeed(UNANSWERED_CALL),
@@ -904,6 +904,12 @@ function fakeService() {
     clear: (agentId) =>
       Effect.sync(() => {
         asked.push(`clear:${agentId}`);
+
+        return { agent: AGENT };
+      }),
+    resetSandbox: (agentId) =>
+      Effect.sync(() => {
+        asked.push(`resetSandbox:${agentId}`);
 
         return { agent: AGENT };
       }),

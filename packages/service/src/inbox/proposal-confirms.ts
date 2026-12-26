@@ -34,7 +34,7 @@ const proposalConfirmed: SetupConfirm = (reach, ask) => {
     const { name } = proposal.request;
 
     return Effect.succeed(
-      startManager(routedSessions<TypedTurn>(reach.userId), reach.userId, {
+      startManager(routedSessions<TypedTurn>(reach.db.userId), reach.db.userId, {
         ...proposal.request,
         id,
         idempotencyKey: id,
@@ -54,11 +54,11 @@ const proposalConfirmed: SetupConfirm = (reach, ask) => {
   }
 
   return Effect.gen(function* () {
-    yield* ownRunsOn(reach.userId, runsOn);
+    yield* ownRunsOn(reach.db.userId, runsOn);
 
     return Effect.flatMap(
       createAutomationAs(
-        reach.userId,
+        reach.db,
         { ...request, id, workspaceId: reach.workspaceId },
         SERVER_AUTOMATION_SOURCE.MEMBER,
         runsOn,

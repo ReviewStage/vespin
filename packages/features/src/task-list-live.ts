@@ -20,6 +20,7 @@ import {
 import { agentTurnView, archivedByView } from "./agent-turn-view.js";
 import {
   AGENT_BRIEF,
+  AGENT_CREDENTIAL_SOURCE,
   AGENT_KIND,
   AGENT_MACHINE,
   AGENT_STATUS,
@@ -36,8 +37,10 @@ import {
   agentSourceSchema,
   agentSummarySchema,
   CONTEXT_WINDOW,
+  closedToSome,
   fromMessageSchema,
   type ListedAgent,
+  listedAgentSchema,
   MANAGER_ROLE,
   managerNoticeSchema,
   NATIVE_AGENT_RUNTIMES,
@@ -157,7 +160,8 @@ const agentLiveRowSchema = EffectSchema.Struct({
     literalsReadingUnknown(Object.values(AGENT_KIND), AGENT_KIND.CODER),
   ),
   brief: literalsReadingUnknown(Object.values(AGENT_BRIEF), AGENT_BRIEF.PROMPT),
-  repository: EffectSchema.NullOr(EffectSchema.String),
+  repository: listedAgentSchema.fields.repository,
+  repositories: listedAgentSchema.fields.repositories,
   sandboxVcpus: EffectSchema.optionalKey(countedNumber),
   starterId: EffectSchema.String,
   starterName: EffectSchema.NullOr(EffectSchema.String),
@@ -209,6 +213,7 @@ const agentLiveRowSchema = EffectSchema.Struct({
   deviceName: EffectSchema.optionalKey(EffectSchema.NullOr(EffectSchema.String)),
   sandboxOpen: EffectSchema.optionalKey(EffectSchema.Boolean),
   permissionMode: EffectSchema.optionalKey(EffectSchema.String),
+  credentialSource: EffectSchema.optionalKey(EffectSchema.String),
   pendingApprovals: EffectSchema.optionalKey(EffectSchema.Array(agentPendingApprovalSchema)),
   sandboxState: EffectSchema.optionalKey(EffectSchema.NullOr(agentSandboxSchema.fields.state)),
   sandboxStateAt: EffectSchema.optionalKey(EffectSchema.NullOr(countedNumber)),
@@ -695,6 +700,10 @@ function agentSummaryOf(
     (each) => each === row.permissionMode,
   );
 
+  const credentialSource = Object.values(AGENT_CREDENTIAL_SOURCE).find(
+    (each) => each === row.credentialSource,
+  );
+
   const mac = macOf(row);
   const managerRole = Object.values(MANAGER_ROLE).find((each) => each === row.managerRole);
 
@@ -729,7 +738,7 @@ function agentSummaryOf(
       : undefined),
     ...(row.kind === AGENT_KIND.MANAGER && row.notice != null ? { notice: row.notice } : undefined),
     ...(row.kind === AGENT_KIND.MANAGER && managerRole !== undefined ? { managerRole } : undefined),
-    ...(row.isPrivate === true ? { isPrivate: true } : undefined),
+    ...(closedToSome(row) ? { isPrivate: true } : undefined),
     ...(row.machine === AGENT_MACHINE.DEVICE
       ? { machine: AGENT_MACHINE.DEVICE }
       : { sandboxVcpus: row.sandboxVcpus ?? SANDBOX_SIZE.VCPUS }),
@@ -761,6 +770,9 @@ function agentSummaryOf(
     ...(permissionMode === undefined || permissionMode === AGENT_PERMISSION_MODE.FULL_ACCESS
       ? undefined
       : { permissionMode }),
+    ...(credentialSource === undefined || credentialSource === AGENT_CREDENTIAL_SOURCE.OWNER
+      ? undefined
+      : { credentialSource }),
     ...(row.pendingApprovals === undefined || row.pendingApprovals.length === 0
       ? undefined
       : { pendingApprovals: row.pendingApprovals }),
@@ -780,6 +792,7 @@ export function listedAgentOf(
     ...(row.markedUnread === true ? { markedUnread: true as const } : undefined),
     workspaceId: row.workspaceId,
     repository: row.repository,
+    ...(row.repositories === undefined ? undefined : { repositories: row.repositories }),
     ...(settledAt === null ? undefined : { settledAt }),
     ...(row.messagedAt === undefined || row.messagedAt === null
       ? undefined

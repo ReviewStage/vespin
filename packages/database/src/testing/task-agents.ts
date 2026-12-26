@@ -17,6 +17,7 @@ import {
   type SessionSandboxInstance,
 } from "../models/agent-session-sandboxes.js";
 import { createAgent } from "../models/agent-store.js";
+import { closeToEveryone, openToEveryone } from "../models/manager-everyone-store.js";
 import { agentTable } from "../schemas/agent.js";
 import { inboxItem } from "../schemas/inbox.js";
 import { managerMember } from "../schemas/manager-member.js";
@@ -26,7 +27,6 @@ import {
   CONVERSATION_RUNTIME,
   MANAGER_MEMBER_ROLE,
   type ManagerMemberRole,
-  VISIBILITY,
 } from "../storage-vocabulary.js";
 import { createTask } from "./tasks.js";
 import { openWorkspace } from "./workspaces.js";
@@ -109,13 +109,9 @@ export const joinManager = (
 
 export const openPrivateManager = (userId: string, workspaceId: string) =>
   Effect.gen(function* () {
-    const db = yield* Database;
     const manager = yield* openManagerAgent(userId, workspaceId);
     yield* joinManager(manager.id, userId, MANAGER_MEMBER_ROLE.OWNER);
-    yield* db
-      .update(agentTable)
-      .set({ visibility: VISIBILITY.PRIVATE })
-      .where(eq(agentTable.id, manager.id));
+    yield* closeToEveryone(manager.id);
 
     return { ...manager, isPrivate: true, privateManagerId: manager.id };
   });
@@ -146,6 +142,22 @@ export const openChiefOfStaff = (userId: string, workspaceId: string) =>
     return { ...Option.getOrThrow(started).agent, managerRole: MANAGER_ROLE.CHIEF_OF_STAFF };
   });
 
+export const madeManagerInPlace = (
+  agentId: string,
+  values: Pick<
+    Partial<typeof agentTable.$inferInsert>,
+    "permissionMode" | "repository" | "sandboxProvider" | "taskId"
+  > = {},
+) =>
+  Effect.gen(function* () {
+    const db = yield* Database;
+    yield* db
+      .update(agentTable)
+      .set({ ...values, kind: AGENT_KIND.MANAGER })
+      .where(eq(agentTable.id, agentId));
+    yield* openToEveryone(agentId);
+  });
+
 export const madeChiefOfStaffInPlace = (agentId: string) =>
   Effect.gen(function* () {
     const sql = yield* SqlClient.SqlClient;
@@ -154,6 +166,7 @@ export const madeChiefOfStaffInPlace = (agentId: string) =>
     yield* sql`update "agent" set "manager_role" = ${MANAGER_ROLE.CHIEF_OF_STAFF}, "serves_user_id" = "user_id" where "id" = ${agentId}`.pipe(
       Effect.ensuring(Effect.orDie(sql`alter table "agent" enable trigger "agent_role_fixed"`)),
     );
+    yield* closeToEveryone(agentId);
   });
 
 export const openInboxItem = (

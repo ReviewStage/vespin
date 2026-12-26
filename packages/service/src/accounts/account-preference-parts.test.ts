@@ -25,7 +25,7 @@ import {
   type WireBoundaryInput,
 } from "@repo/wire";
 import { COMPLETION_SOUND } from "@repo/wire/app-settings";
-import { noNetwork } from "@repo/wire/testing";
+import { jsonResponse, noNetwork, recordingHttpClient } from "@repo/wire/testing";
 import { Clock, Effect, Layer, Option } from "effect";
 import { SqlClient } from "effect/sql";
 import { TestClock } from "effect/testing";
@@ -87,10 +87,18 @@ const openAccounts = Effect.gen(function* () {
       ),
   });
 
-  return { owner, other, ask: (request: Request) => answer(procedures, request) };
+  return {
+    owner,
+    other,
+    ask: (request: Request, network = noNetwork) => answer(procedures, request, network),
+  };
 });
 
-const answer = (procedures: ReturnType<typeof accountProcedures>, request: Request) =>
+const answer = (
+  procedures: ReturnType<typeof accountProcedures>,
+  request: Request,
+  network: typeof noNetwork,
+) =>
   Effect.gen(function* () {
     const client = yield* SqlClient.SqlClient;
 
@@ -99,7 +107,7 @@ const answer = (procedures: ReturnType<typeof accountProcedures>, request: Reque
       Layer.succeed(Database, yield* Database),
       Layer.succeed(Clock.Clock, yield* Clock.Clock),
       Layer.succeed(HostedEnvironment, noHostedEnvironment),
-      noNetwork,
+      network,
       modelCatalogOf([OPUS, OPUS_FAST, SOL]),
       integrationConnectOf(() => CONNECTOR_ASKED_NOTHING),
       ANALYTICS.layer,
@@ -207,6 +215,13 @@ it.layer(getTestDB())("a default agent on a fast model", (it) => {
         );
 
       assert.deepEqual(yield* saved(home), { ...agent, model: OPUS.id });
+      const refused = yield* ask(request(owner, { workspaceId: second, agent }));
+      assert.equal(refused.status, HOSTED_HTTP_STATUS.BAD_REQUEST);
+
+      yield* connectAgentApiKeys(owner, {
+        workspaceId: second,
+        anthropicFast: FAST_ACCESS.ENABLED,
+      });
       assert.deepEqual(yield* saved(second), agent);
     }),
   );
@@ -321,6 +336,30 @@ it.layer(getTestDB())("the preferences a write keeps as sent", (it) => {
       }
 
       expect((yield* ask(request(owner))).body).toMatchObject(chosen);
+    }),
+  );
+});
+
+it.layer(getTestDB())("the account's feedback", (it) => {
+  it.effect("is sent as the bearer's own account", () =>
+    Effect.gen(function* () {
+      const { owner, other, ask } = yield* openAccounts;
+      const studio = recordingHttpClient(() => jsonResponse({}));
+
+      const sent = yield* ask(
+        new Request(new URL("/api/account/feedback", ORIGIN), {
+          method: HTTP_METHOD.POST,
+          headers: { authorization: `Bearer ${owner}`, "content-type": "application/json" },
+          body: JSON.stringify({ feedback: "The list jumps" }),
+        }),
+        studio.layer,
+      );
+
+      assert.equal(sent.status, HOSTED_HTTP_STATUS.OK, JSON.stringify(sent.body));
+      assert.equal(studio.requests.length, 1);
+      const delivered = JSON.stringify(studio.requests[0]?.body);
+      assert.ok(delivered.includes(`${owner}@app.test`));
+      assert.ok(!delivered.includes(other));
     }),
   );
 });

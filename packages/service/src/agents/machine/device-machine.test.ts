@@ -9,6 +9,7 @@ import {
   deviceAgentRequestsWaiting,
 } from "@repo/database/models/device-agent-store";
 import { registerDevice } from "@repo/database/models/device-store";
+import { agentTable } from "@repo/database/schemas/agent";
 import { device } from "@repo/database/schemas/device";
 import { deviceAgentLine } from "@repo/database/schemas/device-agent";
 import { DEVICE_LAYOUT, deviceDb, getTestDB } from "@repo/database/testing";
@@ -19,7 +20,7 @@ import {
 } from "@repo/features/device-agent-wire";
 import { memorySandbox } from "@repo/sandbox/testing";
 import { Viewer } from "@repo/wire";
-import { eq } from "drizzle-orm";
+import { eq, sql } from "drizzle-orm";
 import { Effect, Exit, Fiber, Layer, Option, Redacted, Schema } from "effect";
 import { TestClock } from "effect/testing";
 import { HostedEnvironment, type HostedEnvironmentValues } from "../../environment.js";
@@ -56,6 +57,7 @@ const launched = (opened: Effect.Success<ReturnType<typeof openLocalAgent>>) =>
       userId: opened.userId,
       agentId: opened.agent.id,
       name: found.name,
+      layout: { cwd: "/checkout", checkoutPath: "/checkout" },
       ready: Effect.void,
       mark: { firstSequence: 4 },
       firstLines: () => Effect.succeed(FIRST_LINES),
@@ -185,6 +187,72 @@ it.layer(Layer.mergeAll(getTestDB(), Layer.succeed(HostedEnvironment, ENVIRONMEN
               },
             },
           );
+        }),
+    );
+
+    it.effect.each([
+      { in: "a repository", installation: 34, repository: "Acme/Relay" },
+      { in: "no repository", installation: 35, repository: null },
+    ])(
+      "an agent in $in with its own folder per repository is launched where it started, its line naming every connected repository and the branch to make each at",
+      ({ installation: id, repository: own }) =>
+        Effect.gen(function* () {
+          const installation = {
+            ...relayInstallation(id),
+            repositories: [
+              { owner: "Acme", name: "Relay", defaultBranch: "trunk" },
+              { owner: "Acme", name: "Api", defaultBranch: "main" },
+            ],
+          };
+
+          const agentsFolder = `${DEVICE_LAYOUT.home}/.vespin/agents`;
+          const opened = yield* openLocalAgent({ installation, cwd: agentsFolder });
+
+          const folder = `${agentsFolder}/${opened.agent.id}`;
+          const cwd = own === null ? folder : agentsFolder;
+          const [first, second] = own === null ? ["Acme/Api", "Acme/Relay"] : [own, "Acme/Api"];
+
+          if (own === null) {
+            yield* Database.use((db) =>
+              db
+                .update(agentTable)
+                .set({ repository: null, cwd })
+                .where(eq(agentTable.id, opened.agent.id)),
+            );
+            yield* Database.use((db) =>
+              db.execute(
+                sql`insert into agent_repository (agent_id, repository, position, base_branch) values (${opened.agent.id}, 'Acme/Api', 1, 'release'), (${opened.agent.id}, 'Acme/Relay', 2, 'beta')`,
+              ),
+            );
+          }
+
+          const github = githubReaching([installation]);
+          const { handle } = yield* launched(opened).pipe(Effect.provide(github.layer));
+          const db = yield* Database;
+
+          const [row] = yield* db
+            .select({ payload: deviceAgentLine.payload })
+            .from(deviceAgentLine)
+            .where(eq(deviceAgentLine.id, handle.command));
+
+          const { checkoutPath, repository, workspace } = Object(row?.payload);
+          const machine = yield* (yield* deviceMachine).onSession(opened.session);
+
+          assert.deepEqual(
+            { checkoutPath, repository, workspace },
+            {
+              checkoutPath: `${folder}/${first.toLowerCase()}`,
+              repository: first,
+              workspace: {
+                cwd,
+                repositories: [
+                  { repository: first, branch: own === null ? "release" : "trunk" },
+                  { repository: second, branch: own === null ? "beta" : null },
+                ],
+              },
+            },
+          );
+          assert.equal(yield* machine.checkoutPath, own === null ? folder : checkoutPath);
         }),
     );
 

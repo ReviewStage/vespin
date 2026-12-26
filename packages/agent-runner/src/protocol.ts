@@ -66,7 +66,7 @@ export const INSTALLED_SKILLS = {
   PLUGIN: "workspace",
 } as const;
 
-export const MCP_SERVER = "team";
+export { MCP_SERVER } from "@repo/wire";
 
 const MCP_TOOL_NAME = { LEAD: "mcp__", SEPARATOR: "__" } as const;
 
@@ -424,6 +424,7 @@ export type RunnerTrace = typeof RunnerTraceSchema.Type;
 export const ClaudeCodeConfigSchema = Schema.Struct({
   harness: Schema.optionalKey(Schema.Literal(RUNNER_HARNESS.CLAUDE_CODE)),
   cwd: Schema.String,
+  checkout: Schema.optionalKey(Schema.String),
   manager: Schema.optionalKey(Schema.Literal(true)),
   agentId: Schema.optionalKey(Schema.String),
   executable: Schema.String,
@@ -455,6 +456,7 @@ export type ClaudeCodeConfig = typeof ClaudeCodeConfigSchema.Type;
 export const CodexConfigSchema = Schema.Struct({
   harness: Schema.Literal(RUNNER_HARNESS.CODEX),
   cwd: Schema.String,
+  checkout: Schema.optionalKey(Schema.String),
   manager: Schema.optionalKey(Schema.Literal(true)),
   agentId: Schema.optionalKey(Schema.String),
   executable: Schema.String,
@@ -503,6 +505,7 @@ export const CURSOR_AGENT_PREFIX = "agent-";
 export const CursorConfigSchema = Schema.Struct({
   harness: Schema.Literal(RUNNER_HARNESS.CURSOR),
   cwd: Schema.String,
+  checkout: Schema.optionalKey(Schema.String),
   manager: Schema.optionalKey(Schema.Literal(true)),
   agentId: Schema.optionalKey(Schema.String),
   sdk: Schema.String,
@@ -554,6 +557,7 @@ export type AgyToolListing = typeof AgyToolListingSchema.Type;
 export const GeminiConfigSchema = Schema.Struct({
   harness: Schema.Literal(RUNNER_HARNESS.GEMINI),
   cwd: Schema.String,
+  checkout: Schema.optionalKey(Schema.String),
   manager: Schema.optionalKey(Schema.Literal(true)),
   executable: Schema.optionalKey(Schema.String),
   agentId: Schema.optionalKey(Schema.String),
@@ -586,6 +590,10 @@ export const RunnerConfigSchema = Schema.Union([
 ]);
 
 export type RunnerConfig = typeof RunnerConfigSchema.Type;
+
+export function checkoutOf(config: Pick<RunnerConfig, "cwd" | "checkout">): string {
+  return config.checkout ?? config.cwd;
+}
 
 const TextBlockSchema = Schema.Struct({ type: Schema.Literal("text"), text: Schema.String });
 

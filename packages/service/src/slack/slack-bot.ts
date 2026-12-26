@@ -3,7 +3,7 @@ import {
   parseKeyRing,
 } from "@repo/database/models/provider-key-seal";
 import { openSlackBot } from "@repo/database/models/slack-installation-store";
-import { slackManagerAppOfAgent } from "@repo/database/models/slack-manager-app-store";
+import { slackManagerAppByAgentId } from "@repo/database/models/slack-manager-app-store";
 import { SLACK_MANAGER_APP_STATE } from "@repo/database/storage-vocabulary";
 import { AGENT_KIND } from "@repo/features/agent-wire";
 import { INTEGRATION_PROVIDER } from "@repo/features/integration-wire";
@@ -99,7 +99,7 @@ export const slackBotFromEnvironment: Layer.Layer<
       Effect.gen(function* () {
         if (agent.kind !== AGENT_KIND.MANAGER) return yield* forWorkspace(agent.organizationId);
 
-        const app = yield* slackManagerAppOfAgent(ring.value, agent.organizationId, agent.id).pipe(
+        const app = yield* slackManagerAppByAgentId(ring.value, agent.id).pipe(
           Effect.catch((failure) =>
             Effect.as(
               Effect.logWarning("The Slack bot could not read a Manager's app", failure._tag),
@@ -109,7 +109,12 @@ export const slackBotFromEnvironment: Layer.Layer<
         );
 
         const installed = Option.flatMap(
-          Option.filter(app, ({ state }) => state === SLACK_MANAGER_APP_STATE.INSTALLED),
+          Option.filter(
+            app,
+            ({ organizationId, state }) =>
+              organizationId === agent.organizationId &&
+              state === SLACK_MANAGER_APP_STATE.INSTALLED,
+          ),
           ({ bot }) => bot,
         );
 

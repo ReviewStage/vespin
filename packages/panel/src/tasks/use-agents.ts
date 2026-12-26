@@ -13,6 +13,7 @@ import { agentAtWork } from "@repo/features/agent-status";
 import { AGENT_CALL_FAILURE } from "@repo/features/agent-view";
 import {
   type AgentChangesPeople,
+  type AgentCredentialSource,
   type AgentPullRequest,
   type AgentRunsOnRequest,
   type AgentSummary,
@@ -738,6 +739,10 @@ export interface AgentsControl {
   onPermissionMode: PermissionModeWriter;
   onFace: (agentId: string, face: ManagerFace) => Promise<AgentActAnswer>;
   onInstructions: (agentId: string, instructions: string) => Promise<AgentActAnswer>;
+  onCredentialSource: (
+    agentId: string,
+    credentialSource: AgentCredentialSource,
+  ) => Promise<AgentActAnswer>;
   onAnswerApproval: ApprovalAnswerWriter;
   onOpenIntegrations: () => void;
   onOpenApiKeys: (provider: ModelProvider | undefined) => void;
@@ -1013,8 +1018,8 @@ export function useAgents(input: {
 
   const { mutateAsync: sendFace } = useMutationCalls(actMutation(ACT_KIND.AGENTS_FACE));
 
-  const { mutateAsync: sendInstructions } = useMutationCalls(
-    actMutation(ACT_KIND.AGENTS_INSTRUCTIONS),
+  const { mutateAsync: sendManagerChange } = useMutationCalls(
+    actMutation(ACT_KIND.AGENTS_MANAGER_CHANGE),
   );
 
   const { mutateAsync: sendApprovalAnswer } = useMutationCalls(
@@ -1720,8 +1725,14 @@ export function useAgents(input: {
 
   const onInstructions = useCallback(
     (agentId: string, instructions: string) =>
-      sendInstructions({ agentId, instructions }).catch(agentUnreached),
-    [sendInstructions],
+      sendManagerChange({ agentId, instructions }).catch(agentUnreached),
+    [sendManagerChange],
+  );
+
+  const onCredentialSource = useCallback(
+    (agentId: string, credentialSource: AgentCredentialSource) =>
+      sendManagerChange({ agentId, credentialSource }).catch(agentUnreached),
+    [sendManagerChange],
   );
 
   const onAnswerApproval = useCallback<ApprovalAnswerWriter>(
@@ -1991,6 +2002,7 @@ export function useAgents(input: {
     onPermissionMode,
     onFace,
     onInstructions,
+    onCredentialSource,
     onAnswerApproval,
     onOpenIntegrations: () => latest.current.onOpenIntegrations(),
     me: input.me,

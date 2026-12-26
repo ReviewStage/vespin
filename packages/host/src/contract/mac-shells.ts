@@ -4,6 +4,7 @@ import {
   terminalShellParamsSchema,
 } from "@repo/features/terminal-acts";
 import { WORKSPACE_SANDBOX_SETUP_BOUNDS } from "@repo/features/workspace-sandbox-setup-wire";
+import { githubRepositoryFullNameSchema } from "@repo/wire";
 import { Schema as EffectSchema } from "effect";
 import { actProcedure, exactInput } from "./base.js";
 import { MAC_SHELL_ACT_KIND } from "./kinds.js";
@@ -29,6 +30,7 @@ const macShellOpenedSchema = EffectSchema.Struct({
 const macRunActionParamsSchema = EffectSchema.Struct({
   agentId: terminalShellParamsSchema.fields.agentId,
   actionId: terminalShellParamsSchema.fields.agentId,
+  repository: EffectSchema.optionalKey(githubRepositoryFullNameSchema),
   title: EffectSchema.String.check(
     EffectSchema.isMinLength(1),
     EffectSchema.isMaxLength(WORKSPACE_SANDBOX_SETUP_BOUNDS.MAX_RUN_ACTION_LABEL_CHARS),

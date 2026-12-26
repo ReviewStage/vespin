@@ -6,7 +6,12 @@ import {
 import { AGENT_PAYER } from "@repo/features/agent-wire";
 import type { ModelProvider } from "@repo/features/models-wire";
 import { Effect, type Redacted } from "effect";
-import { GATEWAY_UNREACHED, keyEnvironmentOn, ownApiKeyOf } from "../../accounts/own-api-key.js";
+import {
+  apiKeyLookupOf,
+  GATEWAY_UNREACHED,
+  keyEnvironmentOn,
+  ownApiKeyOf,
+} from "../../accounts/own-api-key.js";
 import { HostedEnvironment } from "../../environment.js";
 import { LaunchRefused, type RunnerCredential } from "../machine/agent-machine.js";
 import type { SandboxedAgent } from "../machine/in-sandbox.js";
@@ -46,7 +51,9 @@ export const apiKeyLaunchOn = (
   turn: TurnPayer,
   provider: ModelProvider,
   wire: (key: Redacted.Redacted<string>) => RunnerCredential,
-  agent: Pick<Agent, "organizationId"> & SandboxedAgent,
+  agent: Pick<Agent, "organizationId"> &
+    Partial<Pick<Agent, "kind" | "credentialSource">> &
+    SandboxedAgent,
 ) =>
   Effect.gen(function* () {
     if (turn.payer === AGENT_PAYER.MAC_SIGN_IN) {
@@ -58,7 +65,14 @@ export const apiKeyLaunchOn = (
     const environment = keyEnvironmentOn(agent, yield* HostedEnvironment);
 
     const key = yield* usableApiKey(
-      yield* ownApiKeyOf(userId, agent.organizationId, provider, environment, turn.subscriptionId),
+      yield* ownApiKeyOf(
+        userId,
+        agent.organizationId,
+        provider,
+        environment,
+        turn.subscriptionId,
+        apiKeyLookupOf(agent),
+      ),
     );
 
     const launched: PaidLaunch = { env: {}, credentials: [wire(key)], paidBy: turn };

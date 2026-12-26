@@ -15,7 +15,6 @@ import { agentPageOwner, PAGE_SHOWER, taskPageOwner } from "@repo/features/page-
 import { WORKSPACE_ROLE } from "@repo/features/workspace-wire";
 import { and, eq, inArray } from "drizzle-orm";
 import { Effect, Option, Schema, Stream } from "effect";
-import { SqlClient } from "effect/sql";
 import { Database } from "../../core/query.js";
 import { memberDb } from "../../core/scoped-db.js";
 import { agentTable } from "../../schemas/agent.js";
@@ -32,7 +31,7 @@ import { task as taskTable } from "../../schemas/task.js";
 import { taskBlock } from "../../schemas/task-block.js";
 import { taskFollower } from "../../schemas/task-follower.js";
 import { taskPageVersion } from "../../schemas/task-page.js";
-import { MANAGER_MEMBER_ROLE, VISIBILITY } from "../../storage-vocabulary.js";
+import { MANAGER_MEMBER_ROLE } from "../../storage-vocabulary.js";
 import { SyncListener } from "../../sync/listener.js";
 import { SyncNotificationSchema, TOPIC } from "../../sync/notification.js";
 import {
@@ -41,7 +40,6 @@ import {
   joinManager,
   joinWorkspace,
   leaveWorkspace,
-  migrationStatements,
   openAccount,
   openChiefOfStaff,
   openInboxItem,
@@ -52,6 +50,7 @@ import {
   openTaskAgent,
   openWorkspace,
   updateTask,
+  workspaceDb,
 } from "../../testing/index.js";
 import {
   listAgentVariables,
@@ -77,6 +76,7 @@ import {
 import {
   addManagerMember,
   allowManagerServers,
+  countManagerTasks,
   handOverManager,
   listManagerMembers,
   listManagerPeople,
@@ -157,7 +157,9 @@ const openPrivateWork = Effect.gen(function* () {
 const SEALED = { keyVersion: 1, sealedDataKey: "sealed-key", sealedValue: "sealed-value" };
 
 const savedBy = (userId: string, managerId: string, name = "BANK_TOKEN") =>
-  setAgentVariables(userId, managerId, [{ name, sealed: SEALED }], true, new Date(0));
+  Effect.flatMap(memberDb(userId), (db) =>
+    setAgentVariables(db, managerId, [{ name, sealed: SEALED }], true, new Date(0)),
+  );
 
 const storedNames = (managerId: string) =>
   Effect.map(
@@ -282,21 +284,27 @@ it.layer(getTestDB())(
         }),
       );
 
-      it.effect(
-        "a private task whose Manager is deleted is read by no one, never by everyone",
-        () =>
-          Effect.gen(function* () {
-            const { manager, task, coder, creator, members, others } = yield* openPrivateWork;
-            expect(Option.isSome(yield* deleteAgent(creator, manager.id, removed))).toBe(true);
+      it.effect("a private task whose Manager is deleted opens to its workspace alone", () =>
+        Effect.gen(function* () {
+          const { manager, task, coder, creator, members, others } = yield* openPrivateWork;
+          const stranger = yield* openAccount;
+          yield* openWorkspace(stranger);
+          expect(yield* countManagerTasks(manager.id)).toBe(1);
+          expect(
+            Option.isSome(yield* deleteAgent(yield* memberDb(creator), manager.id, removed)),
+          ).toBe(true);
 
-            for (const userId of [...members, ...others]) {
-              expect(Option.isNone(yield* readTask(yield* memberDb(userId), task.id))).toBe(true);
-              expect(Option.isNone(yield* readVisibleAgent(userId, coder))).toBe(true);
-            }
+          for (const userId of [...members, ...others]) {
+            expect(Option.isSome(yield* readTask(yield* memberDb(userId), task.id))).toBe(true);
+            expect(Option.isSome(yield* readVisibleAgent(userId, coder))).toBe(true);
+          }
 
-            const left = Option.getOrThrow(yield* readChosenIdHolder(coder));
-            expect([left.isPrivate, left.privateManagerId]).toEqual([true, task.id]);
-          }),
+          expect(Option.isNone(yield* readTask(yield* memberDb(stranger), task.id))).toBe(true);
+          expect(Option.isNone(yield* readVisibleAgent(stranger, coder))).toBe(true);
+
+          const left = Option.getOrThrow(yield* readChosenIdHolder(coder));
+          expect([left.isPrivate, left.privateManagerId]).toEqual([false, null]);
+        }),
       );
     });
 
@@ -413,15 +421,21 @@ it.layer(getTestDB())(
           const outsider = yield* openAccount;
 
           for (const userId of others) {
-            expect(Option.isNone(yield* addManagerMember(userId, manager.id, userId))).toBe(true);
+            expect(
+              Option.isNone(yield* addManagerMember(yield* memberDb(userId), manager.id, userId)),
+            ).toBe(true);
           }
 
-          expect(Option.isNone(yield* addManagerMember(invited, manager.id, outsider))).toBe(true);
+          expect(
+            Option.isNone(yield* addManagerMember(yield* memberDb(invited), manager.id, outsider)),
+          ).toBe(true);
           expect(yield* memberIds(manager.id)).toHaveLength(2);
 
-          expect(Option.isSome(yield* addManagerMember(invited, manager.id, teammate ?? ""))).toBe(
-            true,
-          );
+          expect(
+            Option.isSome(
+              yield* addManagerMember(yield* memberDb(invited), manager.id, teammate ?? ""),
+            ),
+          ).toBe(true);
           expect(yield* memberIds(manager.id)).toEqual(
             expect.arrayContaining([
               [creator, OWNER],
@@ -442,12 +456,14 @@ it.layer(getTestDB())(
           yield* db.insert(agentFollower).values({ agentId: manager.id, userId: invited });
 
           for (const userId of others) {
-            expect(Option.isNone(yield* removeManagerMember(userId, manager.id, invited))).toBe(
-              true,
-            );
+            expect(
+              Option.isNone(
+                yield* removeManagerMember(yield* memberDb(userId), manager.id, invited),
+              ),
+            ).toBe(true);
           }
 
-          expect(yield* removeManagerMember(creator, manager.id, invited)).toEqual(
+          expect(yield* removeManagerMember(yield* memberDb(creator), manager.id, invited)).toEqual(
             Option.some({ managerId: manager.id, heirId: null }),
           );
           expect(yield* memberIds(manager.id)).toEqual([[creator, OWNER]]);
@@ -492,9 +508,12 @@ it.layer(getTestDB())(
                 );
             }
 
-            expect(yield* removeWorkspaceMember(workspace, creator)).toEqual([
-              { managerId: manager.id, heirId: teammate },
-            ]);
+            expect(
+              yield* removeWorkspaceMember(
+                yield* workspaceDb(creator, workspace, WORKSPACE_ROLE.MEMBER),
+                creator,
+              ),
+            ).toEqual([{ managerId: manager.id, heirId: teammate }]);
             expect(yield* memberIds(manager.id)).toEqual([
               [teammate, OWNER],
               [invited, MEMBER],
@@ -538,15 +557,21 @@ it.layer(getTestDB())(
           expect(yield* savedBy(invited, manager.id)).toBe(true);
 
           for (const userId of others) {
-            expect(yield* listAgentVariables(userId, manager.id)).toEqual([]);
+            expect(yield* listAgentVariables(yield* memberDb(userId), manager.id)).toEqual([]);
             expect(yield* savedBy(userId, manager.id, "PLANTED")).toBe(false);
-            expect(yield* removeAgentVariable(userId, manager.id, "BANK_TOKEN")).toBe(false);
+            expect(
+              yield* removeAgentVariable(yield* memberDb(userId), manager.id, "BANK_TOKEN"),
+            ).toBe(false);
           }
 
-          expect((yield* listAgentVariables(creator, manager.id)).map(({ name }) => name)).toEqual([
-            "BANK_TOKEN",
-          ]);
-          expect(yield* removeAgentVariable(creator, manager.id, "BANK_TOKEN")).toBe(true);
+          expect(
+            (yield* listAgentVariables(yield* memberDb(creator), manager.id)).map(
+              ({ name }) => name,
+            ),
+          ).toEqual(["BANK_TOKEN"]);
+          expect(
+            yield* removeAgentVariable(yield* memberDb(creator), manager.id, "BANK_TOKEN"),
+          ).toBe(true);
           expect(yield* storedNames(manager.id)).toEqual([]);
         }),
       );
@@ -562,8 +587,8 @@ it.layer(getTestDB())(
           const chief = yield* openChiefOfStaff(owner, workspace);
 
           expect(yield* savedBy(teammate, shared.id)).toBe(true);
-          expect(yield* listAgentVariables(owner, shared.id)).toHaveLength(1);
-          expect(yield* listAgentVariables(stranger, shared.id)).toEqual([]);
+          expect(yield* listAgentVariables(yield* memberDb(owner), shared.id)).toHaveLength(1);
+          expect(yield* listAgentVariables(yield* memberDb(stranger), shared.id)).toEqual([]);
           expect(yield* savedBy(stranger, shared.id, "PLANTED")).toBe(false);
           expect(yield* savedBy(owner, chief.id)).toBe(false);
         }),
@@ -574,10 +599,13 @@ it.layer(getTestDB())(
           const { manager, creator, invited, workspace } = yield* openTeam;
           yield* savedBy(creator, manager.id);
 
-          yield* removeWorkspaceMember(workspace, creator);
+          yield* removeWorkspaceMember(
+            yield* workspaceDb(creator, workspace, WORKSPACE_ROLE.MEMBER),
+            creator,
+          );
           expect(yield* storedNames(manager.id)).toEqual(["BANK_TOKEN"]);
 
-          yield* removeManagerMember(invited, manager.id, invited);
+          yield* removeManagerMember(yield* memberDb(invited), manager.id, invited);
           expect(yield* storedNames(manager.id)).toEqual([]);
         }),
       );
@@ -587,7 +615,7 @@ it.layer(getTestDB())(
           const { manager, creator, invited } = yield* openTeam;
           const db = yield* Database;
           yield* savedBy(creator, manager.id);
-          yield* removeManagerMember(creator, manager.id, creator);
+          yield* removeManagerMember(yield* memberDb(creator), manager.id, creator);
 
           yield* db.delete(user).where(eq(user.id, invited));
           expect(yield* storedNames(manager.id)).toEqual([]);
@@ -604,16 +632,24 @@ it.layer(getTestDB())(
             expect(yield* allowed).toEqual(Option.none());
 
             for (const userId of [invited, ...others]) {
-              expect(yield* allowManagerServers(userId, manager.id, ["linear"])).toBe(false);
+              expect(
+                yield* allowManagerServers(yield* memberDb(userId), manager.id, ["linear"]),
+              ).toBe(false);
             }
 
-            expect(yield* allowManagerServers(creator, manager.id, ["linear"])).toBe(true);
+            expect(
+              yield* allowManagerServers(yield* memberDb(creator), manager.id, ["linear"]),
+            ).toBe(true);
             expect(yield* allowed).toEqual(Option.some(["linear"]));
 
-            yield* removeManagerMember(creator, manager.id, creator);
+            yield* removeManagerMember(yield* memberDb(creator), manager.id, creator);
             expect(yield* allowed).toEqual(Option.none());
-            expect(yield* allowManagerServers(creator, manager.id, ["linear"])).toBe(false);
-            expect(yield* allowManagerServers(invited, manager.id, ["linear"])).toBe(true);
+            expect(
+              yield* allowManagerServers(yield* memberDb(creator), manager.id, ["linear"]),
+            ).toBe(false);
+            expect(
+              yield* allowManagerServers(yield* memberDb(invited), manager.id, ["linear"]),
+            ).toBe(true);
           }),
       );
     });
@@ -664,13 +700,18 @@ it.layer(getTestDB())(
             const coder = yield* openTaskAgent(teammate, workspace, under.id);
 
             const automated = (target: string) =>
-              Effect.map(createAutomation(starter, sweep(workspace, target)), Option.getOrThrow);
+              Effect.map(
+                Effect.flatMap(memberDb(starter), (db) =>
+                  createAutomation(db, sweep(workspace, target)),
+                ),
+                Option.getOrThrow,
+              );
 
             const onManager = yield* automated(manager.id);
             const onCoder = yield* automated(coder);
             const onOther = yield* automated(other.id);
 
-            yield* makeManagerPrivate(owner, manager.id);
+            yield* makeManagerPrivate(yield* memberDb(owner), manager.id);
 
             expect(yield* memberIds(manager.id)).toEqual(
               expect.arrayContaining([
@@ -682,7 +723,7 @@ it.layer(getTestDB())(
             const reads = (userId: string) =>
               Effect.gen(function* () {
                 const tasks = yield* listTasks(yield* memberDb(userId), workspace);
-                const automations = yield* listAutomations(userId);
+                const automations = yield* listAutomations(yield* memberDb(userId));
 
                 return {
                   manager: Option.isSome(yield* readVisibleAgent(userId, manager.id)),
@@ -744,7 +785,7 @@ it.layer(getTestDB())(
               [open.id, within.id].toSorted(),
             );
 
-            yield* makeManagerPublic(owner, manager.id);
+            yield* makeManagerPublic(yield* memberDb(owner), manager.id);
             expect(yield* reads(teammate)).toEqual(everything);
             expect(yield* followers).toContain(teammate);
           }),
@@ -755,10 +796,10 @@ it.layer(getTestDB())(
           const owner = yield* openAccount;
           const workspace = yield* openWorkspace(owner);
           const manager = yield* openManagerAgent(owner, workspace);
-          yield* createAutomation(owner, sweep(workspace, manager.id));
+          yield* createAutomation(yield* memberDb(owner), sweep(workspace, manager.id));
           const { payloads } = yield* (yield* SyncListener).listen;
 
-          yield* makeManagerPrivate(owner, manager.id);
+          yield* makeManagerPrivate(yield* memberDb(owner), manager.id);
 
           const woken = yield* payloads.pipe(
             Stream.mapEffect((payload) => Schema.decodeEffect(SyncNotificationSchema)(payload)),
@@ -787,7 +828,7 @@ it.layer(getTestDB())(
           yield* leaveWorkspace(workspace, starter);
 
           for (const { id } of [chief, left]) {
-            const refused = yield* Effect.flip(makeManagerPrivate(owner, id));
+            const refused = yield* Effect.flip(makeManagerPrivate(yield* memberDb(owner), id));
             expect(refused._tag).toBe("ManagerNotMadePrivate");
           }
 
@@ -810,20 +851,23 @@ it.layer(getTestDB())(
           });
 
           const automated = Option.getOrThrow(
-            yield* createAutomation(creator, sweep(workspace, manager.id)),
+            yield* createAutomation(yield* memberDb(creator), sweep(workspace, manager.id)),
           );
 
           const coder = yield* openTaskAgent(creator, workspace, under.id);
           yield* savedBy(creator, manager.id);
-          yield* allowManagerServers(creator, manager.id, ["linear"]);
+          yield* allowManagerServers(yield* memberDb(creator), manager.id, ["linear"]);
+
+          const refused = yield* Effect.flip(
+            makeManagerPublic(yield* memberDb(teammate), manager.id),
+          );
 
           const started = { id: coder, kind: AGENT_KIND.CODER, taskId: under.id };
           expect(yield* readServersOverAgent(creator, started)).toEqual(Option.some(["linear"]));
           expect(yield* readServersOverAgent(invited, started)).toEqual(Option.none());
 
-          const refused = yield* Effect.flip(makeManagerPublic(teammate, manager.id));
           expect(refused._tag).toBe("ManagerNotMadePublic");
-          yield* makeManagerPublic(invited, manager.id);
+          yield* makeManagerPublic(yield* memberDb(invited), manager.id);
 
           const reads = (userId: string) =>
             Effect.gen(function* () {
@@ -831,7 +875,9 @@ it.layer(getTestDB())(
                 manager: Option.isSome(yield* readVisibleAgent(userId, manager.id)),
                 coder: Option.isSome(yield* readVisibleAgent(userId, coder)),
                 task: Option.isSome(yield* readTask(yield* memberDb(userId), under.id)),
-                automation: Option.isSome(yield* readAutomation(userId, automated.id)),
+                automation: Option.isSome(
+                  yield* readAutomation(yield* memberDb(userId), automated.id),
+                ),
               };
             });
 
@@ -854,7 +900,7 @@ it.layer(getTestDB())(
             [invited, MANAGER_MEMBER_ROLE.MEMBER],
           ]);
 
-          yield* removeManagerMember(teammate, manager.id, invited);
+          yield* removeManagerMember(yield* memberDb(teammate), manager.id, invited);
           expect(yield* storedNames(manager.id)).toEqual(["BANK_TOKEN"]);
 
           expect(
@@ -874,13 +920,15 @@ it.layer(getTestDB())(
         Effect.gen(function* () {
           const { manager, creator, invited } = yield* openTeam;
 
-          yield* makeManagerPublic(creator, manager.id);
+          yield* makeManagerPublic(yield* memberDb(creator), manager.id);
           expect(yield* readManagerServers(manager.id)).toEqual(Option.none());
 
-          yield* makeManagerPrivate(creator, manager.id);
+          yield* makeManagerPrivate(yield* memberDb(creator), manager.id);
           expect(yield* readManagerServers(manager.id)).toEqual(Option.none());
 
-          expect(Option.isSome(yield* handOverManager(creator, manager.id, invited))).toBe(true);
+          expect(
+            Option.isSome(yield* handOverManager(yield* memberDb(creator), manager.id, invited)),
+          ).toBe(true);
           expect(yield* readManagerServers(manager.id)).toEqual(Option.none());
         }),
       );
@@ -888,16 +936,23 @@ it.layer(getTestDB())(
       it.effect("keeps its new owner after a hand over, and lets no leaver back in", () =>
         Effect.gen(function* () {
           const { manager, creator, invited, workspace } = yield* openTeam;
-          yield* allowManagerServers(creator, manager.id, ["linear"]);
-          yield* makeManagerPublic(creator, manager.id);
+          yield* allowManagerServers(yield* memberDb(creator), manager.id, ["linear"]);
+          yield* makeManagerPublic(yield* memberDb(creator), manager.id);
 
-          expect(Option.isNone(yield* handOverManager(invited, manager.id, invited))).toBe(true);
-          expect(Option.isSome(yield* handOverManager(creator, manager.id, invited))).toBe(true);
+          expect(
+            Option.isNone(yield* handOverManager(yield* memberDb(invited), manager.id, invited)),
+          ).toBe(true);
+          expect(
+            Option.isSome(yield* handOverManager(yield* memberDb(creator), manager.id, invited)),
+          ).toBe(true);
           expect(yield* readManagerServers(manager.id)).toEqual(Option.some(["linear"]));
 
-          yield* removeWorkspaceMember(workspace, creator);
+          yield* removeWorkspaceMember(
+            yield* workspaceDb(creator, workspace, WORKSPACE_ROLE.MEMBER),
+            creator,
+          );
           yield* joinWorkspace(workspace, creator);
-          yield* makeManagerPrivate(invited, manager.id);
+          yield* makeManagerPrivate(yield* memberDb(invited), manager.id);
 
           expect(yield* memberIds(manager.id)).toEqual([[invited, MANAGER_MEMBER_ROLE.OWNER]]);
           expect(Option.isNone(yield* readVisibleAgent(creator, manager.id))).toBe(true);
@@ -945,48 +1000,31 @@ it.layer(getTestDB())(
             expect(yield* opensToEveryone(shared.id)).toBe(true);
             expect(yield* reads(teammate)).toEqual([true, true]);
             expect(yield* reads(stranger)).toEqual([false, false]);
-            expect(Option.isNone(yield* addManagerMember(stranger, shared.id, stranger))).toBe(
-              true,
-            );
+            expect(
+              Option.isNone(
+                yield* addManagerMember(yield* memberDb(stranger), shared.id, stranger),
+              ),
+            ).toBe(true);
 
             for (const userId of [stranger, teammate]) {
-              const refused = yield* Effect.flip(makeManagerPublic(userId, closed.id));
+              const refused = yield* Effect.flip(
+                makeManagerPublic(yield* memberDb(userId), closed.id),
+              );
+
               expect(refused._tag).toBe("ManagerNotMadePublic");
             }
 
             expect(yield* opensToEveryone(closed.id)).toBe(false);
 
-            yield* makeManagerPrivate(admin, shared.id);
+            yield* makeManagerPrivate(yield* memberDb(admin), shared.id);
             expect(yield* opensToEveryone(shared.id)).toBe(false);
             expect(yield* reads(teammate)).toEqual([false, false]);
             expect(yield* reads(admin)).toEqual([true, true]);
 
-            yield* makeManagerPublic(admin, shared.id);
+            yield* makeManagerPublic(yield* memberDb(admin), shared.id);
             expect(yield* opensToEveryone(shared.id)).toBe(true);
             expect(yield* reads(teammate)).toEqual([true, true]);
           }),
-      );
-
-      it.effect("is filled in by the migration for public Managers alone, run twice or not", () =>
-        Effect.gen(function* () {
-          const client = yield* SqlClient.SqlClient;
-          const db = yield* Database;
-          const { workspace, creator, manager: closed, others } = yield* openTeam;
-          const [, , teammate = ""] = others;
-          const shared = yield* openManagerAgent(creator, workspace);
-          const chief = yield* openChiefOfStaff(creator, workspace);
-          yield* db.delete(managerEveryone);
-          expect(yield* opens(teammate, shared.id)).toBe(false);
-
-          const backfill = (yield* migrationStatements("20261225204633_manager_everyone")).at(-1);
-          yield* client.unsafe(backfill ?? "");
-          yield* client.unsafe(backfill ?? "");
-
-          expect(yield* opens(teammate, shared.id)).toBe(true);
-          expect(
-            yield* Effect.forEach([shared, closed, chief], ({ id }) => opensToEveryone(id)),
-          ).toEqual([true, false, false]);
-        }),
       );
     });
 
@@ -1002,42 +1040,22 @@ it.layer(getTestDB())(
           const standing = (agentId: string) =>
             db
               .select({
-                visibility: agentTable.visibility,
+                everyone: managerEveryone.agentId,
                 userId: managerMember.userId,
                 role: managerMember.role,
               })
               .from(agentTable)
               .leftJoin(managerMember, eq(managerMember.agentId, agentTable.id))
+              .leftJoin(managerEveryone, eq(managerEveryone.agentId, agentTable.id))
               .where(eq(agentTable.id, agentId));
 
           expect(yield* standing(chief.id)).toEqual([
-            { visibility: VISIBILITY.PRIVATE, userId: owner, role: MANAGER_MEMBER_ROLE.OWNER },
+            { everyone: null, userId: owner, role: MANAGER_MEMBER_ROLE.OWNER },
           ]);
           expect(yield* standing(shared.id)).toEqual([
-            { visibility: VISIBILITY.PUBLIC, userId: null, role: null },
+            { everyone: shared.id, userId: null, role: null },
           ]);
         }),
-      );
-
-      it.effect(
-        "written by a release from before visibility stays its member's alone, though public and memberless",
-        () =>
-          Effect.gen(function* () {
-            const db = yield* Database;
-            const owner = yield* openAccount;
-            const teammate = yield* openAccount;
-            const workspace = yield* openWorkspace(owner);
-            yield* joinWorkspace(workspace, teammate);
-            const chief = yield* openChiefOfStaff(owner, workspace);
-            yield* db.delete(managerMember).where(eq(managerMember.agentId, chief.id));
-            yield* db
-              .update(agentTable)
-              .set({ visibility: VISIBILITY.PUBLIC })
-              .where(eq(agentTable.id, chief.id));
-
-            expect(Option.isSome(yield* readVisibleAgent(owner, chief.id))).toBe(true);
-            expect(Option.isNone(yield* readVisibleAgent(teammate, chief.id))).toBe(true);
-          }),
       );
     });
 
@@ -1114,10 +1132,10 @@ it.layer(getTestDB())(
               expect(yield* reads(userId)).toEqual([false, false]);
             }
 
-            yield* deleteAgent(creator, manager.id, removed);
+            yield* deleteAgent(yield* memberDb(creator), manager.id, removed);
 
             for (const userId of [...members, ...others]) {
-              expect(yield* reads(userId)).toEqual([false, false]);
+              expect(yield* reads(userId)).toEqual([false, true]);
             }
 
             const kept = yield* db
@@ -1136,7 +1154,7 @@ it.layer(getTestDB())(
             const { db, workspace, manager, creator, invited, others } = yield* openPrivateWork;
 
             const made = Option.getOrThrow(
-              yield* createAutomation(creator, sweep(workspace, manager.id)),
+              yield* createAutomation(yield* memberDb(creator), sweep(workspace, manager.id)),
             );
 
             yield* db.insert(automationRun).values({
@@ -1157,22 +1175,32 @@ it.layer(getTestDB())(
                 .innerJoin(automation, eq(automation.id, automationRun.automationId))
                 .where(failedRunToldTo(userId));
 
-            expect((yield* listAutomations(invited)).map(({ id }) => id)).toEqual([made.id]);
+            expect((yield* listAutomations(yield* memberDb(invited))).map(({ id }) => id)).toEqual([
+              made.id,
+            ]);
             expect((yield* told(creator)).length).toBe(1);
             yield* leaveWorkspace(workspace, creator);
 
             for (const userId of others) {
-              expect(yield* listAutomations(userId)).toEqual([]);
-              expect(Option.isNone(yield* readAutomation(userId, made.id))).toBe(true);
+              expect(yield* listAutomations(yield* memberDb(userId))).toEqual([]);
+              expect(Option.isNone(yield* readAutomation(yield* memberDb(userId), made.id))).toBe(
+                true,
+              );
               expect(
-                Option.isNone(yield* updateAutomation(userId, made.id, { name: "Theirs" })),
+                Option.isNone(
+                  yield* updateAutomation(yield* memberDb(userId), made.id, { name: "Theirs" }),
+                ),
               ).toBe(true);
-              expect(Option.isNone(yield* takeOverAutomationCommitted(userId, made.id))).toBe(true);
-              expect(yield* deleteAutomation(userId, made.id)).toBe(false);
+              expect(
+                Option.isNone(yield* takeOverAutomationCommitted(yield* memberDb(userId), made.id)),
+              ).toBe(true);
+              expect(yield* deleteAutomation(yield* memberDb(userId), made.id)).toBe(false);
               expect(yield* told(userId)).toEqual([]);
             }
 
-            expect(Option.isSome(yield* readAutomation(invited, made.id))).toBe(true);
+            expect(Option.isSome(yield* readAutomation(yield* memberDb(invited), made.id))).toBe(
+              true,
+            );
           }),
       );
 
@@ -1186,7 +1214,7 @@ it.layer(getTestDB())(
             const shared = yield* openManagerAgent(creator, workspace);
 
             const starting = Option.getOrThrow(
-              yield* createAutomation(creator, {
+              yield* createAutomation(yield* memberDb(creator), {
                 ...sweep(workspace, manager.id),
                 target: { kind: AUTOMATION_TARGET.NEW_AGENT },
                 privateManagerId: manager.id,
@@ -1194,21 +1222,23 @@ it.layer(getTestDB())(
             );
 
             const onCoder = Option.getOrThrow(
-              yield* createAutomation(creator, sweep(workspace, coder)),
+              yield* createAutomation(yield* memberDb(creator), sweep(workspace, coder)),
             );
 
             yield* db.delete(agentTable).where(eq(agentTable.id, coder));
 
             for (const { id } of [starting, onCoder]) {
-              expect(Option.isSome(yield* readAutomation(invited, id))).toBe(true);
+              expect(Option.isSome(yield* readAutomation(yield* memberDb(invited), id))).toBe(true);
 
               for (const userId of others) {
-                expect(Option.isNone(yield* readAutomation(userId, id))).toBe(true);
+                expect(Option.isNone(yield* readAutomation(yield* memberDb(userId), id))).toBe(
+                  true,
+                );
               }
 
               expect(
                 Option.isNone(
-                  yield* updateAutomation(creator, id, {
+                  yield* updateAutomation(yield* memberDb(creator), id, {
                     target: { kind: AUTOMATION_TARGET.SAME_AGENT, agentId: shared.id },
                   }),
                 ),
@@ -1223,14 +1253,16 @@ it.layer(getTestDB())(
           const shared = yield* openManagerAgent(creator, workspace);
 
           const kept = Option.getOrThrow(
-            yield* createAutomation(invited, sweep(workspace, shared.id)),
+            yield* createAutomation(yield* memberDb(invited), sweep(workspace, shared.id)),
           );
 
-          yield* createAutomation(invited, sweep(workspace, manager.id));
+          yield* createAutomation(yield* memberDb(invited), sweep(workspace, manager.id));
           yield* db.delete(user).where(eq(user.id, creator));
 
           for (const userId of [invited, ...others]) {
-            expect((yield* listAutomations(userId)).map(({ id }) => id)).toEqual([kept.id]);
+            expect((yield* listAutomations(yield* memberDb(userId))).map(({ id }) => id)).toEqual([
+              kept.id,
+            ]);
           }
         }),
       );

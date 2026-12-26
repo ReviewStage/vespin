@@ -1,5 +1,6 @@
 import type { DatabaseServices } from "@repo/database/core/query";
-import { type Agent, readAgentStarter, readVisibleAgent } from "@repo/database/models/agent-store";
+import { type MemberDatabase, memberDb } from "@repo/database/core/scoped-db";
+import { type Agent, readAgentStarter, readReachedAgent } from "@repo/database/models/agent-store";
 import { isWorkspaceMember } from "@repo/database/models/workspace-store";
 import type { ConversationTarget, LineSender } from "@repo/database/models/writer";
 import { MESSAGE_SENDER } from "@repo/database/storage-vocabulary";
@@ -34,19 +35,19 @@ export const reachedAgent = /* @__PURE__ */ Effect.fnUntraced(function* (
   const agentId = yield* uuidOf(request, AGENT_ID_QUERY);
   const userId = yield* resolvedUserId(seams, request);
 
-  return yield* reachedAgentById(userId, agentId);
+  return yield* reachedAgentById(yield* memberDb(userId), agentId);
 });
 
 export const reachedAgentById = /* @__PURE__ */ Effect.fnUntraced(function* (
-  userId: string,
+  db: MemberDatabase,
   id: string,
 ): Effect.fn.Return<ReachedAgent, HostedRefusal, DatabaseServices> {
-  const agent = yield* hostedStoreOrUnavailable(readVisibleAgent(userId, yield* pathUuid(id)));
+  const agent = yield* hostedStoreOrUnavailable(readReachedAgent(db, yield* pathUuid(id)));
 
   if (Option.isNone(agent)) return yield* Effect.fail(HOSTED_REFUSAL.NOT_FOUND);
 
   return {
-    userId,
+    userId: db.userId,
     agent: agent.value,
     target: { userId: agent.value.userId, conversationId: agent.value.conversationId },
   };

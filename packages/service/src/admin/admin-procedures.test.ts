@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { it } from "@effect/vitest";
-import type { DatabaseServices } from "@repo/database/core/query";
+import { Database, type DatabaseServices } from "@repo/database/core/query";
 import { noDatabase } from "@repo/database/testing/no-database";
 import type {
   AdminMetrics,
@@ -168,6 +168,27 @@ it.effect("the gate answers 503, 401, and 403 as distinct refusals, each no-stor
       refused(403, ADMIN_ERROR.NOT_AUTHORIZED),
     );
     assert.deepEqual(asked, []);
+  }),
+);
+
+it.effect("what the gate admits runs on the admin's own system handle", () =>
+  Effect.gen(function* () {
+    const jobs: unknown[] = [];
+
+    const reading: AdminProcedureSeams = {
+      ...seams([]),
+      readMetrics: () =>
+        Database.use((db) =>
+          Effect.sync(() => {
+            jobs.push("job" in db ? db.job : undefined);
+
+            return METRICS;
+          }),
+        ),
+    };
+
+    assert.equal((yield* send(reading, request("/api/admin/metrics"))).status, 200);
+    assert.deepEqual(jobs, ["admin"]);
   }),
 );
 

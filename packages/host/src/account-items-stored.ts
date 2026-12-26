@@ -383,12 +383,12 @@ export function followStoredItems(
           : yield* goneThreads(pool, standing.gone);
 
         if (whole) {
-          yield* messages.answer([...earlier.messages, ...carried]);
           yield* wordsWritten(follow.words.replaced([...earlier.words, ...said]));
+          yield* messages.answer([...earlier.messages, ...carried]);
         } else {
           const gone = yield* movedMessages(pool, keys, carried, standing.gone);
-          yield* messages.answer(carried, { gone });
           yield* wordsWritten(follow.words.rewritten([...keys, ...standing.gone], said));
+          yield* messages.answer(carried, { gone });
         }
 
         yield* whole

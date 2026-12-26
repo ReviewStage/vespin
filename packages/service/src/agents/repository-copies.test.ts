@@ -1,5 +1,15 @@
 import { execFile, spawn } from "node:child_process";
-import { chmod, mkdir, readFile, readlink, rm, stat, writeFile } from "node:fs/promises";
+import {
+  chmod,
+  lstat,
+  mkdir,
+  readdir,
+  readFile,
+  readlink,
+  rm,
+  stat,
+  writeFile,
+} from "node:fs/promises";
 import { dirname, join } from "node:path";
 import { promisify } from "node:util";
 import { it } from "@effect/vitest";
@@ -50,7 +60,9 @@ function under(root: string, path: string): string {
 }
 
 function placedArgs(root: string, args: readonly string[]): string[] {
-  return args.map((arg) => (arg.startsWith("/") ? under(root, arg) : arg));
+  return args.map((arg) =>
+    arg.startsWith("/") ? under(root, arg) : arg.replaceAll("/seed/", `${under(root, "/seed")}/`),
+  );
 }
 
 async function agentOwned(root: string): Promise<ReadonlySet<string>> {
@@ -258,6 +270,11 @@ it.effect(
       );
       expect(
         yield* Effect.promise(() =>
+          readFile(join(root, "workspace", ".agent", "copy-failed", "acme", "gone"), "utf8"),
+        ),
+      ).toMatch(/does not appear to be a git repository|not found|unable/iu);
+      expect(
+        yield* Effect.promise(() =>
           readFile(join(root, "workspace", "acme", "relay", "README.md"), "utf8"),
         ),
       ).toBe("relay\n");
@@ -266,6 +283,63 @@ it.effect(
           readFile(join(root, "workspace", "acme", "kept", "mark"), "utf8"),
         ),
       ).toBe("untouched");
+    }),
+);
+
+it.effect(
+  "a copy takes a repository the seed beside the workspace holds from there, brought up to its branch on origin",
+  (t) =>
+    Effect.gen(function* () {
+      const root = yield* Effect.promise(() => temporaryDirectory(t, "copies-"));
+      const url = yield* bareRepository(root, "relay");
+      const held = join(root, "seed", "acme", "relay");
+      const landed = join(root, "workspace", "acme", "relay");
+      const source = join(root, "sources", "relay");
+      const bare = join(root, "remotes", "relay.git");
+
+      yield* Effect.promise(async () => {
+        await mkdir(join(root, "workspace"), { recursive: true });
+        await run("git", ["clone", "--quiet", "--single-branch", url, held]);
+        await run("git", ["-C", held, "config", "fixture.from", "seed"]);
+        await run("git", ["-C", source, "checkout", "--quiet", "-b", "release"]);
+        await writeFile(join(source, "README.md"), "released\n");
+        await run("git", [
+          "-C",
+          source,
+          "-c",
+          "user.name=Fixture",
+          "-c",
+          "user.email=fixture@example.com",
+          "commit",
+          "--quiet",
+          "-am",
+          "second",
+        ]);
+        await run("git", ["-C", source, "push", "--quiet", bare, "release"]);
+      });
+
+      const sandbox = localSandbox(root);
+      const copies: readonly RepositoryCopy[] = [{ folder: "acme/relay", url, branch: "release" }];
+      yield* copiesStarted(sandbox.api, sandbox.target, "run-1", copies, [], COPY_HELD.KEEP);
+      yield* sandbox.ended;
+      const progress = yield* copyProgress(sandbox.api, sandbox.target, "run-1");
+
+      const read = (...args: string[]) =>
+        Effect.promise(async () => (await run("git", ["-C", landed, ...args])).stdout.trim());
+
+      expect({
+        outcomes: progress.outcomes.map(({ outcome }) => outcome),
+        from: yield* read("config", "fixture.from"),
+        branch: yield* read("rev-parse", "--abbrev-ref", "HEAD"),
+        status: yield* read("status", "--porcelain"),
+        readme: yield* Effect.promise(() => readFile(join(landed, "README.md"), "utf8")),
+      }).toEqual({
+        outcomes: [COPY_OUTCOME.LANDED],
+        from: "seed",
+        branch: "release",
+        status: "",
+        readme: "released\n",
+      });
     }),
 );
 
@@ -641,12 +715,14 @@ it.effect(
         linked: checkout,
       });
 
+      yield* Effect.promise(() => rm(checkout, { recursive: true }));
+
       const failed: readonly RepositoryCopy[] = [
         {
           folder: "acme/gone",
           url: `file://${join(root, "remotes", "gone.git")}`,
           branch: "main",
-          checkout: { into: "elsewhere", recordedAs: "acme/gone", fallback: "main" },
+          checkout: { into: "repository", recordedAs: "acme/gone", fallback: "main" },
         },
       ];
 
@@ -664,6 +740,47 @@ it.effect(
         outcomes: [{ folder: "acme/gone", outcome: COPY_OUTCOME.FAILED }],
         marked: true,
       });
+    }),
+);
+
+it.effect(
+  "a copy of the agent's own repository into its own folder lands there with nothing linked, and marks a failed clone by that folder",
+  (t) =>
+    Effect.gen(function* () {
+      const root = yield* Effect.promise(() => temporaryDirectory(t, "copies-"));
+      const workspace = join(root, "workspace");
+      yield* Effect.promise(() => mkdir(join(workspace, "acme", "relay"), { recursive: true }));
+      const sandbox = localSandbox(root);
+
+      const copies: readonly RepositoryCopy[] = [
+        {
+          folder: "acme/relay",
+          url: yield* bareRepository(root, "relay"),
+          branch: "main",
+          checkout: { into: "acme/relay", recordedAs: "Acme/Relay", fallback: "main" },
+        },
+        {
+          folder: "acme/gone",
+          url: `file://${join(root, "remotes", "gone.git")}`,
+          branch: "main",
+          checkout: { into: "acme/gone", recordedAs: "Acme/Gone", fallback: "main" },
+        },
+      ];
+
+      yield* copiesStarted(sandbox.api, sandbox.target, "run-1", copies, [], COPY_HELD.KEEP);
+      yield* sandbox.ended;
+      const own = yield* Effect.promise(() => lstat(join(workspace, "acme", "relay")));
+
+      expect({
+        folder: own.isDirectory(),
+        readme: yield* Effect.promise(() =>
+          readFile(join(workspace, "acme", "relay", "README.md"), "utf8"),
+        ),
+        marked: yield* Effect.promise(() =>
+          stat(join(workspace, ".agent", "copy-failed", "acme", "gone")).then(() => true),
+        ),
+        top: (yield* Effect.promise(() => readdir(workspace))).sort(),
+      }).toEqual({ folder: true, readme: "relay\n", marked: true, top: [".agent", "acme"] });
     }),
 );
 

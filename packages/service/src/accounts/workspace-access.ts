@@ -1,9 +1,8 @@
 import type { DatabaseServices } from "@repo/database/core/query";
+import type { MemberDatabase, WorkspaceDatabase } from "@repo/database/core/scoped-db";
 import type { OrganizationRefused } from "@repo/database/models/workspace-seams";
-import { type Workspace, workspaceOf } from "@repo/database/models/workspace-store";
-import { managesWorkspace } from "@repo/features/workspace-role";
-import { WORKSPACE_ROLE } from "@repo/features/workspace-wire";
-import { type Cause, Effect, Option } from "effect";
+import type { WorkspaceRole } from "@repo/features/workspace-wire";
+import { type Cause, Effect } from "effect";
 import { HOSTED_HTTP_STATUS } from "../http/http.js";
 import {
   HOSTED_REFUSAL,
@@ -41,37 +40,18 @@ export function pluginCallOrRefused<A, R>(
   );
 }
 
-export const answeredWorkspace = Effect.fn("web/answeredWorkspace")(function* (
-  userId: string,
-  organizationId: string,
-): Effect.fn.Return<Workspace, HostedRefusal, DatabaseServices> {
-  const workspace = yield* hostedStoreOrUnavailable(workspaceOf(userId, organizationId));
-
-  if (Option.isNone(workspace)) return yield* Effect.fail(HOSTED_REFUSAL.NOT_FOUND);
-
-  return workspace.value;
-});
-
-export const ownedWorkspace = Effect.fn("web/ownedWorkspace")(function* (
-  userId: string,
-  organizationId: string,
-): Effect.fn.Return<Workspace, HostedRefusal, DatabaseServices> {
-  const workspace = yield* answeredWorkspace(userId, organizationId);
-
-  if (workspace.role !== WORKSPACE_ROLE.OWNER) {
-    return yield* Effect.fail(HOSTED_REFUSAL.NOT_PERMITTED);
-  }
-
-  return workspace;
-});
-
-export const managedWorkspace = Effect.fn("web/managedWorkspace")(function* (
-  userId: string,
-  organizationId: string,
-): Effect.fn.Return<Workspace, HostedRefusal, DatabaseServices> {
-  const workspace = yield* answeredWorkspace(userId, organizationId);
-
-  if (!managesWorkspace(workspace)) return yield* Effect.fail(HOSTED_REFUSAL.NOT_PERMITTED);
-
-  return workspace;
+export const workspaceAs = Effect.fn("web/workspaceAs")(function* <Role extends WorkspaceRole>(
+  db: MemberDatabase,
+  workspaceId: string,
+  role: Role,
+): Effect.fn.Return<WorkspaceDatabase<Role>, HostedRefusal, DatabaseServices> {
+  return yield* db.requireRole(workspaceId, role).pipe(
+    Effect.catchTags(
+      {
+        WorkspaceUnreached: () => Effect.fail(HOSTED_REFUSAL.NOT_FOUND),
+        WorkspaceRoleRequired: () => Effect.fail(HOSTED_REFUSAL.NOT_PERMITTED),
+      },
+      (failure) => hostedStoreOrUnavailable(Effect.fail(failure)),
+    ),
+  );
 });

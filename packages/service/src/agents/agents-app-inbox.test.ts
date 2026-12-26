@@ -50,6 +50,7 @@ import {
   getTestDB,
   joinWorkspace,
   madeChiefOfStaffInPlace,
+  madeManagerInPlace,
   openWorkspace,
   startTask,
   updateTask,
@@ -59,7 +60,6 @@ import { accountInboxAnswerSchema } from "@repo/features/account-inbox-wire";
 import { AGENT_PERMISSION_MODE } from "@repo/features/agent-approval-wire";
 import { QUEUE_PAUSE } from "@repo/features/agent-queue-wire";
 import {
-  AGENT_KIND,
   AGENT_MACHINE,
   AGENT_PAYER,
   agentAnswerSchema,
@@ -727,7 +727,7 @@ it.layer(getTestDB())("the developer's inbox", (it) => {
         const { owner, other, task, agent, ask, waiting } = yield* openInbox();
 
         const automation = Option.getOrThrow(
-          yield* createAutomation(owner, {
+          yield* createAutomation(yield* memberDb(owner), {
             organizationId: task.workspaceId,
             repositories: task.repository === null ? [] : [task.repository],
             name: "Nightly flaky-test sweep",
@@ -875,10 +875,7 @@ it.layer(getTestDB())("the developer's inbox", (it) => {
       const { owner, agent, post } = inbox;
       const db = yield* Database;
 
-      yield* db
-        .update(agentTable)
-        .set({ kind: AGENT_KIND.MANAGER })
-        .where(eq(agentTable.id, agent.id));
+      yield* madeManagerInPlace(agent.id);
 
       yield* writeManagerChatMessage(yield* memberDb(owner), {
         agentId: agent.id,
@@ -1179,10 +1176,12 @@ it.layer(getTestDB())("the developer's inbox", (it) => {
 
         const write = (workspaceId: string) =>
           run(
-            writeOwnPreferences(accountProcedureSeams(), owner, {
-              workspaceId,
-              workingStyle: WORKING_STYLE.AUTONOMOUS,
-            }),
+            Effect.flatMap(memberDb(owner), (db) =>
+              writeOwnPreferences(accountProcedureSeams(), db, {
+                workspaceId,
+                workingStyle: WORKING_STYLE.AUTONOMOUS,
+              }),
+            ),
           );
 
         yield* write(yield* openWorkspace(owner));
@@ -1343,7 +1342,7 @@ it.layer(getTestDB())("the developer's inbox", (it) => {
           }),
         );
 
-        const madeOnPress = yield* readAutomation(owner, pressedSubject);
+        const madeOnPress = yield* readAutomation(yield* memberDb(owner), pressedSubject);
 
         assert.deepEqual(
           {
@@ -1352,7 +1351,7 @@ it.layer(getTestDB())("the developer's inbox", (it) => {
             webhook: [
               webhookPressed.status,
               yield* statusOf(webhookItem),
-              Option.isSome(yield* readAutomation(owner, webhookSubject)),
+              Option.isSome(yield* readAutomation(yield* memberDb(owner), webhookSubject)),
             ],
             edited: [before, made.status, yield* statusOf(editedItem)],
           },
@@ -1426,7 +1425,7 @@ it.layer(getTestDB())("the developer's inbox", (it) => {
             );
 
             return Option.map(
-              yield* readAutomation(owner, readMade(made.body).automation.id),
+              yield* readAutomation(yield* memberDb(owner), readMade(made.body).automation.id),
               automationRunsOn,
             );
           });
@@ -2249,7 +2248,7 @@ it.layer(getTestDB())("the developer's inbox", (it) => {
       const delivered = yield* close(id, sent);
       yield* agentPaidBy(agent.id, AGENT_PAYER.API_KEY, null);
       yield* removeProviderKey(
-        owner,
+        yield* memberDb(owner),
         task.workspaceId,
         PROVIDER_KEY_PROVIDER.ANTHROPIC,
         PROVIDER_KEY_KIND.API_KEY,
@@ -2266,10 +2265,7 @@ it.layer(getTestDB())("the developer's inbox", (it) => {
   const managerOpened = Effect.gen(function* () {
     const inbox = yield* openInbox();
     const db = yield* Database;
-    yield* db
-      .update(agentTable)
-      .set({ kind: AGENT_KIND.MANAGER })
-      .where(eq(agentTable.id, inbox.agent.id));
+    yield* madeManagerInPlace(inbox.agent.id);
     const manager = Option.getOrThrow(yield* readAgent(inbox.owner, inbox.agent.id));
 
     const settings = (input: WireBoundaryInput, offered = OFFERED_EVERY_ACCOUNT) =>
@@ -2409,7 +2405,7 @@ it.layer(getTestDB())("the developer's inbox", (it) => {
     Effect.gen(function* () {
       const { owner, manager, db, message, run, transcript } = yield* managerOpened;
 
-      const installed = yield* installSkill(owner, {
+      const installed = yield* installSkill(yield* memberDb(owner), {
         owner: { scope: INSTALLED_SKILL_SCOPE.PERSONAL },
         name: "release-notes",
         description: "Does release notes.",
@@ -2614,7 +2610,7 @@ it.layer(getTestDB())("the developer's inbox", (it) => {
           {
             refused: refused.map((answer) => answer.status),
             cards: cardsBefore.length,
-            made: (yield* listAutomations(owner)).length,
+            made: (yield* listAutomations(yield* memberDb(owner))).length,
           },
           {
             refused: [ACTION_RESULT_STATUS.REJECTED, ACTION_RESULT_STATUS.REJECTED],
@@ -2636,7 +2632,7 @@ it.layer(getTestDB())("the developer's inbox", (it) => {
         const open = Option.getOrThrow(yield* readOpenAsk(yield* memberDb(owner), itemId));
         assert.ok(open.ask.type === INBOX_ASK.SETUP && open.ask.subject !== undefined);
         const subject = open.ask.subject;
-        const before = Option.isSome(yield* readAutomation(owner, subject));
+        const before = Option.isSome(yield* readAutomation(yield* memberDb(owner), subject));
 
         const pressed = yield* message(itemId, {
           text: "",
@@ -2652,7 +2648,10 @@ it.layer(getTestDB())("the developer's inbox", (it) => {
             facts: open.ask.facts,
             before,
             pressed: pressed.status,
-            made: Option.map(yield* readAutomation(owner, subject), (one) => one.name),
+            made: Option.map(
+              yield* readAutomation(yield* memberDb(owner), subject),
+              (one) => one.name,
+            ),
           },
           {
             key: PROPOSAL_SETUP_KEY.AUTOMATION,
@@ -2888,9 +2887,8 @@ it.layer(getTestDB())("the developer's inbox", (it) => {
     Effect.gen(function* () {
       const { owner, manager, run } = yield* managerOpened;
 
-      yield* addCustomMcpServer({
+      yield* addCustomMcpServer(yield* memberDb(owner), {
         id: randomUUID(),
-        userId: owner,
         name: "Docs",
         url: "https://mcp.example.com/sse?key=held-in-the-address",
         auth: CUSTOM_MCP_AUTH.NONE,

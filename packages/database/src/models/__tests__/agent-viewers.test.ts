@@ -6,6 +6,7 @@ import { eq } from "drizzle-orm";
 import { Duration, Effect, Option } from "effect";
 import { TestClock } from "effect/testing";
 import { Database } from "../../core/query.js";
+import { memberDb } from "../../core/scoped-db.js";
 import { agentViewer } from "../../schemas/agent-viewer.js";
 import { task } from "../../schemas/task.js";
 import { CONVERSATION_RUNTIME } from "../../storage-vocabulary.js";
@@ -67,7 +68,7 @@ const keptAgentsOf = (userId: string) =>
 
 const viewersOf = (userId: string, agentId: string) =>
   Effect.map(
-    viewAgent(userId, agentId),
+    Effect.flatMap(memberDb(userId), (db) => viewAgent(db, agentId)),
     Option.map((viewers) => viewers.map((v) => v.userId)),
   );
 
@@ -125,9 +126,9 @@ it.layer(getTestDB())("the members viewing an agent", (it) => {
     it.effect("lets go of the reader's lapsed viewing of another agent when it views one", () =>
       Effect.gen(function* () {
         const { starter, agentId, otherId } = yield* openTask;
-        yield* viewAgent(starter, agentId);
+        yield* viewAgent(yield* memberDb(starter), agentId);
         yield* TestClock.adjust(Duration.millis(AGENT_VIEWING.WINDOW_MS + 1));
-        yield* viewAgent(starter, otherId);
+        yield* viewAgent(yield* memberDb(starter), otherId);
 
         expect(yield* keptAgentsOf(starter)).toEqual([otherId]);
       }),

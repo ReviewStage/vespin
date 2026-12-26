@@ -1,31 +1,4 @@
 {
-  "packages/database/src/models/account-allowed-commands.ts": [
-    "listAllowedCommands",
-    "removeAllowedCommand"
-  ],
-  "packages/database/src/models/account-sounds.ts": [
-    "addSound",
-    "chooseSound",
-    "readSoundClip",
-    "removeSound",
-    "renameSound"
-  ],
-  "packages/database/src/models/account-store.ts": [
-    "accountChaptersProvider",
-    "accountExperimentOn",
-    "readAccountAccess",
-    "readAccountCreatedAt",
-    "readAccountCredit",
-    "readAccountPreferences",
-    "readMemberPreferences",
-    "writeAccountPreferences",
-    "writeMemberPreferences"
-  ],
-  "packages/database/src/models/account-time-zone.ts": [
-    "readAccountTimeZone",
-    "writeAccountTimeZone"
-  ],
-  "packages/database/src/models/account-view-choices.ts": ["writeViewChoice"],
   "packages/database/src/models/agent-approvals.ts": ["readApproval"],
   "packages/database/src/models/agent-boot-store.ts": [
     "agentBootAwaitsImage",
@@ -43,12 +16,6 @@
     "rebootAgent",
     "resumeAgentBoot"
   ],
-  "packages/database/src/models/agent-browser-tabs.ts": [
-    "handBackBrowserTab",
-    "readBrowserTab",
-    "renewBrowserTabTakeover",
-    "takeOverBrowserTab"
-  ],
   "packages/database/src/models/agent-chat-reads.ts": [
     "markAgentRead",
     "markAgentSeen",
@@ -63,14 +30,8 @@
     "renewDesktopTakeover",
     "takeOverDesktop"
   ],
-  "packages/database/src/models/agent-environment-store.ts": [
-    "listAgentVariables",
-    "openAgentEnvironment",
-    "removeAgentVariable",
-    "setAgentVariables"
-  ],
+  "packages/database/src/models/agent-environment-store.ts": ["openAgentEnvironment"],
   "packages/database/src/models/agent-follower-store.ts": [
-    "followAgent",
     "setAgentFollowerMachines",
     "unfollowAgent"
   ],
@@ -135,14 +96,12 @@
     "archiveAgent",
     "archiveAgentCommitted",
     "archiveUnmovedAgent",
-    "continuationsOf",
     "createAgent",
     "deleteAgent",
     "discardAgent",
     "dispatchMentioningServers",
     "fillAgentTitle",
     "forgetAgentPublishedRead",
-    "listAgentLines",
     "listAgents",
     "listAgentsOfDeletedWorkspace",
     "listAgentsOfLeaver",
@@ -150,7 +109,6 @@
     "listVisibleAgentsByIdPrefix",
     "listWorkspaceAgentLines",
     "listWorkspaceAgents",
-    "managerInstructionsOf",
     "pinAgent",
     "pinAgentCommitted",
     "pullRequestOfBranch",
@@ -210,31 +168,16 @@
     "adoptAutomationAgent",
     "attachRunAgent",
     "automationReachedBy",
-    "automationRunByKey",
-    "automationRunPayload",
-    "createAutomation",
-    "createAutomationCommitted",
     "currentAutomationRun",
-    "dailyAutomationRuns",
-    "deleteAutomation",
-    "deleteAutomationCommitted",
     "failStartedRun",
     "failedRunToldTo",
     "idlePausedAutomations",
     "integrationAutomationListens",
     "integrationAutomationsOn",
-    "listAutomationRuns",
-    "listAutomationRunsBefore",
-    "listAutomations",
-    "listWorkspaceRunsBefore",
     "ownFailedAutomationRuns",
     "pauseAutomationsOfLeaver",
-    "readAutomation",
     "runArchivableAgentsOf",
     "startedRunNeverCompleted",
-    "takeOverAutomationCommitted",
-    "updateAutomation",
-    "updateAutomationCommitted",
     "workspaceScheduledAutomations"
   ],
   "packages/database/src/models/base-drive-repositories.ts": ["workspaceDriveOwner"],
@@ -268,15 +211,6 @@
     "commentThreadWritten"
   ],
   "packages/database/src/models/conversation-usage.ts": ["conversationUsageOf"],
-  "packages/database/src/models/custom-mcp-server-store.ts": [
-    "beginCustomMcpSignIn",
-    "listConnectedCustomMcpServers",
-    "listCustomMcpServers",
-    "readConnectedCustomMcpServer",
-    "readCustomMcpServer",
-    "removeCustomMcpServer",
-    "renameCustomMcpServer"
-  ],
   "packages/database/src/models/description-attachments.ts": [
     "readDescriptionAttachment",
     "readServedDescriptionAttachment"
@@ -331,41 +265,15 @@
   ],
   "packages/database/src/models/inbox-message-reach.ts": ["inboxMessageReachableBy"],
   "packages/database/src/models/inbox-message-versions.ts": ["readInboxMessageVersions"],
-  "packages/database/src/models/installed-skill-store.ts": [
-    "installSkill",
-    "listInstalledSkills",
-    "manageableBy",
-    "offeredIn",
-    "readInstalledSkill",
-    "removeInstalledSkill",
-    "sessionInstalledSkills",
-    "updateInstalledSkill"
-  ],
-  "packages/database/src/models/integration-installation-store.ts": [
-    "markIntegrationInstallationDeleted",
-    "openIntegrationInstallIntent",
-    "workspaceIntegrationInstallations"
-  ],
-  "packages/database/src/models/invitation-store.ts": [
-    "cancelWorkspaceInvitation",
-    "isWorkspaceMemberAddress",
-    "pendingWorkspaceInvitations",
-    "workspaceMemberAddresses"
-  ],
+  "packages/database/src/models/installed-skill-store.ts": ["manageableBy", "offeredIn"],
   "packages/database/src/models/later-items.ts": [
-    "completeLaterItem",
     "listLaterItems",
     "nextLaterReminder",
-    "putLaterItem",
     "readNotifiedLaterItem",
-    "remindLaterItem",
-    "removeLaterItem",
-    "takeDueLaterItems",
-    "uncompleteLaterItem"
+    "takeDueLaterItems"
   ],
   "packages/database/src/models/live-activity-store.ts": [
     "claimLiveActivityStart",
-    "endLiveActivityOnPhone",
     "forgetLiveActivityToken",
     "listLiveActivityPhones",
     "listRunningAgentTurns",
@@ -376,7 +284,6 @@
     "recordLiveActivityEnded",
     "recordLiveActivityPushed",
     "recordLiveActivityRefreshDue",
-    "registerLiveActivityToken",
     "releaseLiveActivityStart"
   ],
   "packages/database/src/models/mac-app-icon-store.ts": [
@@ -415,22 +322,11 @@
   ],
   "packages/database/src/models/manager-faces.ts": ["pickManagerFace"],
   "packages/database/src/models/manager-member-store.ts": [
-    "addManagerMember",
     "leaveWorkspaceManagers",
-    "makeManagerPublic",
-    "managersOwnedBy",
-    "removeManagerMember"
+    "managersOwnedBy"
   ],
   "packages/database/src/models/memory-recall-store.ts": ["logMemoryRecalls", "tallyMemoryRecalls"],
-  "packages/database/src/models/memory-store.ts": [
-    "countMemoriesIn",
-    "forgetMemory",
-    "listMemories",
-    "listPinnedMemories",
-    "matchMemories",
-    "readMemorySources",
-    "rememberMemory"
-  ],
+  "packages/database/src/models/memory-store.ts": ["listPinnedMemories"],
   "packages/database/src/models/message-previews.ts": ["readLinkedAgentLine", "readLinkedMessage"],
   "packages/database/src/models/message-quotes.ts": [
     "deleteChatThreadsQuotes",
@@ -459,15 +355,6 @@
     "turnsNamed"
   ],
   "packages/database/src/models/native-call-keys.ts": ["nativeCallKeyOf"],
-  "packages/database/src/models/oauth-grants.ts": ["listOAuthGrants", "revokeOAuthClient"],
-  "packages/database/src/models/organization-store.ts": [
-    "deleteWorkspaceRows",
-    "handOverWorkspace",
-    "removeWorkspaceMember",
-    "renameWorkspace",
-    "setWorkspaceLogo",
-    "setWorkspaceMemberRole"
-  ],
   "packages/database/src/models/origins.ts": [
     "agentRowWorksFor",
     "agentWorksFor",
@@ -489,23 +376,12 @@
     "claimPlanUsageAsk",
     "listAccountProviderKeyRows",
     "listProviderKeyRows",
-    "removeProviderKey",
-    "reorderSubscriptions",
     "resealProviderKey",
     "setPlanUsageWindows",
-    "setProviderKeyForAgents",
     "setProviderKeyStatus",
-    "setSubscriptionLabel",
-    "setSubscriptionStopAt",
     "withProviderKeyLocked"
   ],
-  "packages/database/src/models/push-device-store.ts": [
-    "listPushDevices",
-    "readPushDeviceStatus",
-    "registerPushDevice",
-    "setPushDeviceNotify",
-    "unregisterPushDevice"
-  ],
+  "packages/database/src/models/push-device-store.ts": ["listPushDevices"],
   "packages/database/src/models/recorded-session.ts": [
     "recordedSessionRuntime",
     "standingSessionsOf"
@@ -538,21 +414,12 @@
     "withdrawSandboxRequest",
     "withdrawWaitingSandboxRequests"
   ],
-  "packages/database/src/models/sent-messages.ts": ["listSentMessages"],
-  "packages/database/src/models/slack-config-token-store.ts": [
-    "lockSlackConfigToken",
-    "removeSlackConfigToken",
-    "slackConfigTokenOf"
-  ],
   "packages/database/src/models/slack-installation-store.ts": [
     "claimSlackThreadTurn",
     "currentSlackThread",
-    "deleteSlackInstallation",
-    "heldSlackMemberToken",
     "lockSlackMemberAs",
     "openSlackBot",
     "recordSlackMemberLookup",
-    "removeSlackMemberToken",
     "slackAgentThreadAt",
     "slackBotHeld",
     "slackChatMessagesAt",
@@ -562,20 +429,15 @@
     "slackMemberByEmail",
     "slackMemberLookup",
     "slackMemberOf",
-    "slackMemberTokenSaved",
     "slackMessagePostedAs",
     "slackPostOfChatMessage",
     "slackStartRepository",
     "slackThreadOfChatRoot",
     "slackUnresolvedConnections",
-    "workspaceSlackInstallation",
-    "writeSlackNotifications"
+    "workspaceSlackInstallation"
   ],
   "packages/database/src/models/slack-manager-app-store.ts": [
     "slackManagerAppByAgentId",
-    "slackManagerAppOfAgent",
-    "slackManagerAppStandings",
-    "slackManagerOfBotUser",
     "uninstallSlackManagerApp"
   ],
   "packages/database/src/models/task-block-store.ts": ["taskBlockIdsFor", "taskBlockedFor"],
@@ -596,21 +458,10 @@
     "workspaceTurnQueued"
   ],
   "packages/database/src/models/usage-charges.ts": [
-    "earliestWorkspaceUsage",
-    "workspaceMonthDayTotals",
     "workspaceMonthMemberTotals",
-    "workspaceMonthRepositoryTotals",
-    "workspaceMonthTopAgents",
-    "workspaceMonthTotals",
-    "workspaceRangeSandboxDayTotals"
+    "workspaceMonthTotals"
   ],
   "packages/database/src/models/voice-calls.ts": ["listStandingVoiceCalls"],
-  "packages/database/src/models/workspace-activity.ts": [
-    "earliestWorkspaceAgent",
-    "workspaceAgentsStarted",
-    "workspaceAgentsStartedByDay",
-    "workspaceMergedPullRequests"
-  ],
   "packages/database/src/models/workspace-billing.ts": [
     "recordMetronomeContract",
     "recordMetronomeCustomer",
@@ -627,11 +478,8 @@
   ],
   "packages/database/src/models/workspace-environment-store.ts": [
     "listWorkspaceVariables",
-    "openWorkspaceConfigsFor",
     "openWorkspaceEnvironment",
-    "openWorkspaceEnvironmentNamingSecrets",
-    "removeWorkspaceVariable",
-    "setWorkspaceVariables"
+    "openWorkspaceEnvironmentNamingSecrets"
   ],
   "packages/database/src/models/workspace-experiment-store.ts": [
     "graduatedOnSince",
@@ -646,31 +494,19 @@
     "readWorkspaceSandboxProvider",
     "setWorkspaceSandboxProvider"
   ],
-  "packages/database/src/models/workspace-sandbox-script-run-store.ts": ["listScriptRuns"],
   "packages/database/src/models/workspace-sandbox-script-store.ts": [
-    "editRunActions",
-    "listRepositorySetups",
-    "listRunActions",
     "readInstallScript",
     "readRepositorySetup",
-    "readRunActions",
-    "removeInstallScript",
-    "removeRepositorySetup",
-    "setInstallScript",
-    "setRepositorySetup",
-    "setRunActions"
+    "readRunActions"
   ],
-  "packages/database/src/models/workspace-sandbox-size-store.ts": [
-    "readWorkspaceSandboxVcpus",
-    "setWorkspaceSandboxVcpus"
-  ],
+  "packages/database/src/models/workspace-sandbox-size-store.ts": ["readWorkspaceSandboxVcpus"],
   "packages/database/src/models/workspace-seeds.ts": [
     "forgetWorkspaceSeed",
     "recordWorkspaceSeed",
     "workspaceSeedOf",
     "workspaceSeedsIn"
   ],
-  "packages/database/src/models/workspace-slug-store.ts": ["setWorkspaceSlug", "workspaceIdOfSlug"],
+  "packages/database/src/models/workspace-slug-store.ts": ["workspaceIdOfSlug"],
   "packages/database/src/models/workspace-store.ts": [
     "agentReachableBy",
     "agentReadableBy",
@@ -703,7 +539,6 @@
     "workspaceReachableBy",
     "workspacesWithTasks"
   ],
-  "packages/database/src/models/workspace-token-usage.ts": ["workspaceTokenTotals"],
   "packages/database/src/models/write-receipts.ts": ["keepWriteReceipt", "writeReceiptStands"],
   "packages/database/src/models/writer.ts": ["unsentTurnLines"]
 }

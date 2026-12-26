@@ -28,6 +28,7 @@ import {
   INBOX_REPLY,
   INBOX_SETTLED_REASON,
   INBOX_STATUS,
+  type InboxAskStatus,
   type InboxItem,
 } from "@repo/features/inbox-wire";
 import {
@@ -96,6 +97,7 @@ import { INBOX_KEEPING, INBOX_THREAD, type InboxKeeping } from "./inbox-collecti
 import { INBOX_MESSAGE } from "./inbox-messages.js";
 import { threadsLaid } from "./inbox-threads-laid.js";
 import { KEPT_LIST } from "./kept-lists.js";
+import type { KeptWords } from "./kept-words.js";
 import { localCopy } from "./local-copy.js";
 import { KEPT_KINDS, LocalDatabaseDriver, openLocalDatabase } from "./local-database.js";
 import { sqliteBackend } from "./local-sqlite.js";
@@ -1409,6 +1411,7 @@ interface KeptLaunchOptions {
   readonly known?: Effect.Effect<void>;
   readonly messagesOn?: () => boolean;
   readonly tasksListed?: typeof LISTED.tasksListed;
+  readonly words?: (kept: KeptWords) => KeptWords;
 }
 
 function keptLaunch(root: string, options: KeptLaunchOptions = {}) {
@@ -1429,7 +1432,7 @@ function keptLaunch(root: string, options: KeptLaunchOptions = {}) {
       inboxKeeping: options.keeping ?? (() => INBOX_KEEPING.LEAN),
       inboxKeepingKnown: options.known ?? Effect.void,
       ...(options.messagesOn === undefined ? undefined : { messagesOn: options.messagesOn }),
-      keptWords: local.words,
+      keptWords: options.words?.(local.words) ?? local.words,
       accountId: options.signedIn ?? (() => account),
       ...(options.tasksListed === undefined ? undefined : { tasksListed: options.tasksListed }),
     });
@@ -1516,6 +1519,75 @@ it.effect(
       const next = yield* keptLaunch(root);
 
       assert.deepEqual(yield* searchedThreads(next, ["said"]), [HELD_ITEM.id]);
+    }).pipe(Effect.provide(keptPlatform)),
+);
+
+it.effect(
+  "an ask its agent withdrew never reads withdrawn in its messages while its thread's row still reads open, however long its words take to keep",
+  () =>
+    Effect.gen(function* () {
+      const held = yield* Deferred.make<void>();
+      let holding = false;
+
+      const until = <A>(write: () => Promise<A>) =>
+        holding ? Effect.runPromise(Deferred.await(held)).then(write) : write();
+
+      const harness = yield* keptLaunch(
+        yield* temporaryDirectoryScoped("compose-agents-withdrawn-"),
+        {
+          words: (kept) => ({
+            ...kept,
+            replaced: (rows) => until(() => kept.replaced(rows)),
+            rewritten: (ids, rows) => until(() => kept.rewritten(ids, rows)),
+          }),
+        },
+      );
+
+      const asked = "2f3a4b5c-6d7e-4f8a-9b0c-1d2e3f4a5b6c";
+
+      const ask = {
+        type: INBOX_ASK.DECIDE,
+        options: [{ label: "Fix it" }, { label: "Wait" }],
+        status: INBOX_ASK_STATUS.OPEN,
+      };
+
+      const lay = (item: InboxItem, status: InboxAskStatus) =>
+        harness.live.items.set({
+          stamps: [stampOf(item, TASK_ID)],
+          items: [{ ...ITEM_ROW, ...item, openAskMessageId: asked }],
+          messages: [{ ...messageRowOf(item, asked, 1), ask: { ...ask, status } }],
+          files: [],
+        });
+
+      const standing = Effect.gen(function* () {
+        const threads = yield* harness.pool.collection(INBOX_THREAD);
+        const messages = yield* harness.pool.collection(INBOX_MESSAGE);
+
+        return {
+          row: threads.get(HELD_ITEM.id)?.status,
+          ask: messages.get(asked)?.ask?.status,
+        };
+      });
+
+      const open = { ...HELD_ITEM, status: INBOX_STATUS.OPEN };
+      harness.sealItems(LIVE_ANSWERED);
+      yield* harness.open;
+      yield* settled;
+      lay(open, INBOX_ASK_STATUS.OPEN);
+      yield* toldTimes(harness.accountItems, 1);
+      assert.deepEqual(yield* standing, { row: "open", ask: "open" });
+
+      holding = true;
+      lay(
+        { ...open, status: INBOX_STATUS.CLOSED, updatedAt: open.updatedAt + 1 },
+        INBOX_ASK_STATUS.WITHDRAWN,
+      );
+      yield* nextPoll;
+      assert.deepEqual(yield* standing, { row: "open", ask: "open" });
+
+      yield* Deferred.succeed(held, undefined);
+      yield* toldTimes(harness.accountItems, 2);
+      assert.deepEqual(yield* standing, { row: "closed", ask: "withdrawn" });
     }).pipe(Effect.provide(keptPlatform)),
 );
 

@@ -1,7 +1,12 @@
 import type Anthropic from "@anthropic-ai/sdk";
 import { RUNNER_HARNESS } from "@repo/agent-runner/protocol";
 import type { Agent } from "@repo/database/models/agent-store";
-import { AGENT_KIND, AGENT_MACHINE, CONTEXT_WINDOW } from "@repo/features/agent-wire";
+import {
+  AGENT_CREDENTIAL_SOURCE,
+  AGENT_KIND,
+  AGENT_MACHINE,
+  CONTEXT_WINDOW,
+} from "@repo/features/agent-wire";
 import { GITHUB_ACCESS } from "@repo/features/github-repositories-wire";
 import { agentCoderInstructions } from "@repo/service/agents/coder-host/instructions";
 import { listedTool, loadsFirst, offeredTools } from "@repo/service/agents/tool-catalog/catalog";
@@ -35,6 +40,7 @@ const MANAGER: Agent = {
   repository: null,
   branch: null,
   startBranch: null,
+  cwd: null,
   title: MANAGER_NAME,
   archivedAt: null,
   archivedBy: null,
@@ -42,6 +48,7 @@ const MANAGER: Agent = {
   author: null,
   githubAccess: GITHUB_ACCESS.APP,
   kind: AGENT_KIND.MANAGER,
+  credentialSource: AGENT_CREDENTIAL_SOURCE.OWNER,
   managerRole: null,
   isPrivate: false,
   privateManagerId: null,

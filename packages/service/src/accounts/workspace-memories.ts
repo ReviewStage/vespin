@@ -1,4 +1,5 @@
-import { type Agent, readVisibleAgent } from "@repo/database/models/agent-store";
+import type { MemberDatabase } from "@repo/database/core/scoped-db";
+import { type Agent, readReachedAgent } from "@repo/database/models/agent-store";
 import {
   type MemoryRecallTally,
   tallyMemoryRecalls,
@@ -87,16 +88,19 @@ const COMMON_WORDS: ReadonlySet<string> = new Set([
 ]);
 
 function roleIn(
-  userId: string,
+  db: MemberDatabase,
   workspaceId: string,
   scope: MemoryScope,
 ): WorkspaceStoreEffect<Option.Option<WorkspaceRole>> {
   return Effect.gen(function* () {
-    const role = Option.map(yield* workspaceOf(userId, workspaceId), (workspace) => workspace.role);
+    const role = Option.map(
+      yield* workspaceOf(db.userId, workspaceId),
+      (workspace) => workspace.role,
+    );
 
     if (Option.isNone(role) || scope.kind === MEMORY_SCOPE.WORKSPACE) return role;
 
-    const manager = yield* readVisibleAgent(userId, scope.managerId);
+    const manager = yield* readReachedAgent(db, scope.managerId);
 
     return Option.isSome(manager) && manager.value.organizationId === workspaceId
       ? role
@@ -130,7 +134,7 @@ interface MemoryReadings {
 }
 
 function readingsOf(
-  userId: string,
+  db: MemberDatabase,
   workspaceId: string,
   stored: readonly StoredMemory[],
 ): WorkspaceStoreEffect<MemoryReadings> {
@@ -140,7 +144,7 @@ function readingsOf(
   return Effect.all(
     {
       names: readAccountNames(members),
-      sources: readMemorySources(userId, workspaceId, ids),
+      sources: readMemorySources(db, workspaceId, ids),
       tallies: tallyMemoryRecalls(workspaceId, ids),
     },
     { concurrency: "unbounded" },
@@ -148,13 +152,13 @@ function readingsOf(
 }
 
 function summariesFor(
-  userId: string,
+  db: MemberDatabase,
   workspaceId: string,
   manages: boolean,
   stored: readonly StoredMemory[],
 ): WorkspaceStoreEffect<readonly MemorySummary[]> {
-  return Effect.map(readingsOf(userId, workspaceId, stored), (readings) =>
-    stored.map((kept) => summaryOf(userId, manages, readings, kept)),
+  return Effect.map(readingsOf(db, workspaceId, stored), (readings) =>
+    stored.map((kept) => summaryOf(db.userId, manages, readings, kept)),
   );
 }
 
@@ -192,17 +196,17 @@ function summaryOf(
 }
 
 export function readWorkspaceMemories(
-  userId: string,
+  db: MemberDatabase,
   workspaceId: string,
   scope: MemoryScope = WORKSPACE_MEMORIES,
 ): WorkspaceStoreEffect<WorkspaceMemoryAnswer> {
   return Effect.gen(function* () {
-    const role = yield* roleIn(userId, workspaceId, scope);
+    const role = yield* roleIn(db, workspaceId, scope);
 
     if (Option.isNone(role)) return { kind: WORKSPACE_MEMORY.NOT_MEMBER } as const;
 
     const memories = yield* workspaceMemoriesServed.read({
-      userId,
+      userId: db.userId,
       input: { workspaceId, scope },
     });
 
@@ -211,23 +215,23 @@ export function readWorkspaceMemories(
 }
 
 export function forgetWorkspaceMemory(
-  userId: string,
+  db: MemberDatabase,
   workspaceId: string,
   id: string,
   scope: MemoryScope = WORKSPACE_MEMORIES,
 ): WorkspaceStoreEffect<WorkspaceMemoryAnswer> {
   return Effect.gen(function* () {
-    const role = yield* roleIn(userId, workspaceId, scope);
+    const role = yield* roleIn(db, workspaceId, scope);
 
     if (Option.isNone(role)) return { kind: WORKSPACE_MEMORY.NOT_MEMBER } as const;
     const manages = managesAs(role.value);
-    const forgot = yield* forgetMemory(workspaceId, id, { userId, manages }, scope);
+    const forgot = yield* forgetMemory(db, workspaceId, id, manages, scope);
 
     if (forgot.outcome === MEMORY_FORGET.NOT_PERMITTED)
       return { kind: WORKSPACE_MEMORY.NOT_PERMITTED } as const;
 
     const memories = yield* workspaceMemoriesServed.read({
-      userId,
+      userId: db.userId,
       input: { workspaceId, scope },
     });
 
@@ -277,7 +281,7 @@ export type WorkspaceMemorySearchAnswer =
   | { readonly kind: typeof WORKSPACE_MEMORY.NOT_MEMBER };
 
 export function saveWorkspaceMemory(
-  userId: string,
+  db: MemberDatabase,
   workspaceId: string,
   text: string,
   replaces: string | undefined,
@@ -287,15 +291,15 @@ export function saveWorkspaceMemory(
   pinned?: boolean,
 ): WorkspaceStoreEffect<WorkspaceMemorySaveAnswer> {
   return Effect.gen(function* () {
-    const role = yield* roleIn(userId, workspaceId, scope);
+    const role = yield* roleIn(db, workspaceId, scope);
 
     if (Option.isNone(role)) return { kind: WORKSPACE_MEMORY_SAVE.NOT_MEMBER } as const;
 
     if (looksLikeCredential(text)) return { kind: WORKSPACE_MEMORY_SAVE.CREDENTIAL } as const;
 
     const outcome = yield* rememberMemory(
+      db,
       workspaceId,
-      userId,
       text,
       replaces,
       source,
@@ -313,11 +317,11 @@ export function saveWorkspaceMemory(
         return { kind: WORKSPACE_MEMORY_SAVE.PINS_FULL } as const;
       default: {
         const kept = outcome.memory;
-        const readings = yield* readingsOf(userId, workspaceId, [kept]);
-        const memory = summaryOf(userId, managesAs(role.value), readings, kept);
+        const readings = yield* readingsOf(db, workspaceId, [kept]);
+        const memory = summaryOf(db.userId, managesAs(role.value), readings, kept);
         yield* recordServerEvent(
           SERVER_EVENT.MEMORY_SAVE,
-          { userId, workspaceId },
+          { userId: db.userId, workspaceId },
           {
             outcome: outcome.kind,
             by: source === undefined ? SERVER_MEMORY_KEEPER.MEMBER : SERVER_MEMORY_KEEPER.AGENT,
@@ -343,45 +347,46 @@ export function saveWorkspaceMemory(
 }
 
 export function searchWorkspaceMemories(
-  userId: string,
+  db: MemberDatabase,
   workspaceId: string,
   query: string | undefined,
   scope: MemoryScope = WORKSPACE_MEMORIES,
 ): WorkspaceStoreEffect<WorkspaceMemorySearchAnswer> {
   return Effect.gen(function* () {
-    const role = yield* roleIn(userId, workspaceId, scope);
+    const role = yield* roleIn(db, workspaceId, scope);
 
     if (Option.isNone(role)) return { kind: WORKSPACE_MEMORY.NOT_MEMBER } as const;
     const asked = askedWords(query ?? "");
 
     const { found, total } =
       asked.length === 0
-        ? yield* Effect.map(listMemories(workspaceId, scope), (stored) => ({
+        ? yield* Effect.map(listMemories(db, workspaceId, scope), (stored) => ({
             found: stored.slice(0, MEMORY_SEARCH_BOUNDS.RECALL_RESULTS),
             total: stored.length,
           }))
         : yield* Effect.all(
             {
               found: matchMemories(
+                db,
                 workspaceId,
                 asked,
                 MEMORY_SEARCH_BOUNDS.RECALL_RESULTS,
                 scope,
                 MEMORY_UNSEARCHABLE.RECENT,
               ),
-              total: countMemoriesIn(workspaceId, scope),
+              total: countMemoriesIn(db, workspaceId, scope),
             },
             { concurrency: "unbounded" },
           );
 
-    const memories = yield* summariesFor(userId, workspaceId, managesAs(role.value), found);
+    const memories = yield* summariesFor(db, workspaceId, managesAs(role.value), found);
 
     return { kind: WORKSPACE_MEMORY.READ, memories, total } as const;
   });
 }
 
 export function matchWorkspaceMemories(
-  userId: string,
+  db: MemberDatabase,
   workspaceId: string,
   text: string,
   scope: MemoryScope = WORKSPACE_MEMORIES,
@@ -391,32 +396,32 @@ export function matchWorkspaceMemories(
 
     if (asked.length === 0) return Option.none();
 
-    if (Option.isNone(yield* roleIn(userId, workspaceId, scope))) return Option.none();
+    if (Option.isNone(yield* roleIn(db, workspaceId, scope))) return Option.none();
 
     return Option.some(
-      yield* matchMemories(workspaceId, asked, MEMORY_SEARCH_BOUNDS.TURN_RESULTS, scope),
+      yield* matchMemories(db, workspaceId, asked, MEMORY_SEARCH_BOUNDS.TURN_RESULTS, scope),
     );
   });
 }
 
 export function listWorkspaceMemoriesSince(
-  userId: string,
+  db: MemberDatabase,
   workspaceId: string,
   since: number,
   page: { readonly offset: number; readonly limit: number },
   scope: MemoryScope = WORKSPACE_MEMORIES,
 ): WorkspaceStoreEffect<WorkspaceMemoryPageAnswer> {
   return Effect.gen(function* () {
-    const role = yield* roleIn(userId, workspaceId, scope);
+    const role = yield* roleIn(db, workspaceId, scope);
 
     if (Option.isNone(role)) return { kind: WORKSPACE_MEMORY.NOT_MEMBER } as const;
 
-    const recent = (yield* listMemories(workspaceId, scope)).filter(
+    const recent = (yield* listMemories(db, workspaceId, scope)).filter(
       (kept) => kept.updatedAt >= since,
     );
 
     const memories = yield* summariesFor(
-      userId,
+      db,
       workspaceId,
       managesAs(role.value),
       recent.slice(page.offset, page.offset + page.limit),
@@ -447,6 +452,7 @@ export function memoriesRecalledBy(
 }
 
 export function correctionScope(
+  db: MemberDatabase,
   workspaceId: string,
   managerId: string,
   replaces: string | undefined,
@@ -454,7 +460,7 @@ export function correctionScope(
 ): WorkspaceStoreEffect<MemoryKeepScope> {
   if (replaces === undefined) return Effect.succeed(chosen);
 
-  return Effect.map(listMemories(workspaceId, managerMemories(managerId)), (recalled) => {
+  return Effect.map(listMemories(db, workspaceId, managerMemories(managerId)), (recalled) => {
     const target = recalled.find((kept) => kept.id === replaces.toLowerCase());
 
     if (target === undefined) return chosen;

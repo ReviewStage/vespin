@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { memberDb } from "@repo/database/core/scoped-db";
-import { type AgentWithoutText, hasRepository } from "@repo/database/models/agent-store";
+import type { AgentWithoutText } from "@repo/database/models/agent-store";
 import {
   type BaseDriveWorkspace,
   workspaceDriveOwner,
@@ -16,7 +16,7 @@ import {
   workspaceSeedOf,
 } from "@repo/database/models/workspace-seeds";
 import { listWorkspaceTokenRepositories } from "@repo/database/models/workspace-token-repository-store";
-import { AGENT_KIND, AGENT_MACHINE } from "@repo/features/agent-wire";
+import { AGENT_MACHINE } from "@repo/features/agent-wire";
 import { failureKind } from "@repo/runtime/effect";
 import { Sandbox, SandboxRegistry } from "@repo/sandbox";
 import type { SandboxProviderKey, SandboxVcpus } from "@repo/wire";
@@ -292,9 +292,7 @@ const launchDriveBuilt = Effect.fn("web/launchDriveBuilt")(function* (
 export const startedTurnDriveBuilt = Effect.fn("web/startedTurnDriveBuilt")(function* (
   agent: AgentWithoutText,
 ) {
-  const seeding = hasRepository(agent) || agent.kind === AGENT_KIND.MANAGER;
-
-  if (agent.machine === AGENT_MACHINE.DEVICE || !seeding) return;
+  if (agent.machine === AGENT_MACHINE.DEVICE) return;
   const { namespace } = yield* SandboxRegistry;
 
   const placement = yield* Effect.option(

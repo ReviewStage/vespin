@@ -7,6 +7,7 @@ import {
   literalsReadingLegacy,
   MESSAGE_CHANNEL,
   MESSAGE_ROLE,
+  nullWhereAbsent,
   optionalReadingUnknown,
   TURN_ORIGIN,
   TURN_STATUS,
@@ -27,6 +28,7 @@ import {
   type AgentStartFrom,
   type AgentStatus,
   agentAttachmentSchema,
+  agentCredentialSourceSchema,
   agentFailureSchema,
   agentRunsOnRequestSchema,
   agentStartRequestFields,
@@ -38,6 +40,7 @@ import {
   contextWindowSchema,
   disabledServersSchema,
   hasWordsOrFiles,
+  MANAGER_ROLE,
   messageAttachmentsSchema,
   messageWordsSchema,
   startBrief,
@@ -77,6 +80,7 @@ export {
   AGENT_ARCHIVER,
   AGENT_BOUNDS,
   AGENT_BRIEF,
+  AGENT_CREDENTIAL_SOURCE,
   AGENT_KIND,
   AGENT_OWNER,
   AGENT_PAYER,
@@ -86,6 +90,7 @@ export {
   type AgentArchiver,
   type AgentAttachment,
   type AgentBrief,
+  type AgentCredentialSource,
   type AgentKind,
   type AgentOwner,
   type AgentRuntime,
@@ -95,6 +100,7 @@ export {
   type AgentTurn,
   agentArchiverSchema,
   agentAttachmentSchema,
+  agentCredentialSourceSchema,
   agentSourceSchema,
   agentStartRequestFields,
   agentSummarySchema,
@@ -507,7 +513,16 @@ export const agentInstructionsRequestSchema = EffectSchema.Struct({
   instructions: managerInstructionsSchema,
 });
 
-export type AgentInstructionsRequest = typeof agentInstructionsRequestSchema.Type;
+export const agentCredentialSourceRequestSchema = EffectSchema.Struct({
+  credentialSource: agentCredentialSourceSchema,
+});
+
+export const managerChangeRequestSchema = EffectSchema.Union([
+  agentInstructionsRequestSchema,
+  agentCredentialSourceRequestSchema,
+]);
+
+export type ManagerChangeRequest = typeof managerChangeRequestSchema.Type;
 
 export const agentFaceRequestSchema = EffectSchema.Struct({ face: managerFacePickSchema });
 
@@ -676,13 +691,22 @@ export const agentOriginSchema = EffectSchema.Struct({
 
 export type AgentOrigin = typeof agentOriginSchema.Type;
 
+export const agentRepositorySchema = EffectSchema.Struct({
+  repository: EffectSchema.String,
+  baseBranch: EffectSchema.NullOr(EffectSchema.String),
+  headBranch: EffectSchema.NullOr(EffectSchema.String),
+});
+
+export type AgentRepository = typeof agentRepositorySchema.Type;
+
 const agentPageSchema = EffectSchema.Struct({
   ...agentSummarySchema.fields,
   automationId: EffectSchema.NullOr(wireUuidSchema),
   origin: EffectSchema.optionalKey(agentOriginSchema),
   workspaceId: EffectSchema.String,
-  repository: EffectSchema.NullOr(EffectSchema.String),
+  repository: nullWhereAbsent(EffectSchema.NullOr(EffectSchema.String)),
   repositories: EffectSchema.optionalKey(EffectSchema.Array(EffectSchema.String)),
+  repositoryBranches: EffectSchema.optionalKey(EffectSchema.Array(agentRepositorySchema)),
   instructions: EffectSchema.optionalKey(EffectSchema.String),
   branch: EffectSchema.optionalKey(EffectSchema.String),
 });
@@ -751,6 +775,7 @@ export const listedAgentSchema = EffectSchema.Struct({
   ...agentSummarySchema.fields,
   workspaceId: agentPageSchema.fields.workspaceId,
   repository: agentPageSchema.fields.repository,
+  repositories: EffectSchema.optionalKey(EffectSchema.Array(agentRepositorySchema)),
   settledAt: EffectSchema.optionalKey(countedNumber),
   messagedAt: EffectSchema.optionalKey(countedNumber),
   milestones: EffectSchema.optionalKey(arrayReadingKnown(agentMilestoneSchema)),
@@ -767,17 +792,30 @@ export function agentWorksForPerson(
     : agent.worksFor.includes(userId);
 }
 
+export function closedToSome(agent: {
+  readonly isPrivate?: boolean | undefined;
+  readonly managerRole?: string | null | undefined;
+}): boolean {
+  return agent.isPrivate === true || agent.managerRole === MANAGER_ROLE.CHIEF_OF_STAFF;
+}
+
 export function listedAgentOfPage(page: AgentPage): ListedAgent {
   const {
     automationId,
     origin: _origin,
     branch: _branch,
     repositories: _repositories,
+    repositoryBranches: repositories,
     instructions: _instructions,
-    ...agent
+    ...rest
   } = page;
 
-  return automationId === null ? agent : { ...agent, automationId };
+  return {
+    ...rest,
+    ...(closedToSome(rest) ? { isPrivate: true } : undefined),
+    ...(repositories === undefined ? undefined : { repositories }),
+    ...(automationId === null ? undefined : { automationId }),
+  };
 }
 
 export const agentTurnChangesAnswerSchema = EffectSchema.Struct({

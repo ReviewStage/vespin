@@ -5,7 +5,13 @@ import { it } from "@effect/vitest";
 import { Database, type DatabaseServices } from "@repo/database/core/query";
 import { sessionInstalledSkills } from "@repo/database/models/installed-skill-store";
 import { personalWorkspace } from "@repo/database/schemas/personal-workspace";
-import { getTestDB, joinWorkspace, openWorkspace, WORKSPACE_ROLE } from "@repo/database/testing";
+import {
+  asMember,
+  getTestDB,
+  joinWorkspace,
+  openWorkspace,
+  WORKSPACE_ROLE,
+} from "@repo/database/testing";
 import { HOSTED_API_ERROR, HOSTED_SERVICE_PATH, installedSkillPath } from "@repo/features";
 import { CLIENT_HEADER, CLIENT_PLATFORM, HOSTED_API_VERSION } from "@repo/features/client-identity";
 import {
@@ -384,11 +390,14 @@ function sourcePreview(answer: Answer) {
 const FAKE_GITHUB_TOKEN = ["gh", "p_", "x".repeat(36)].join("");
 
 const storedText = (userId: string, id: string, path: string) =>
-  Effect.map(sessionInstalledSkills(userId, null), (skills) => {
-    const file = skills.find((one) => one.id === id)?.files.find((one) => one.path === path);
+  Effect.map(
+    asMember(userId, (db) => sessionInstalledSkills(db, null)),
+    (skills) => {
+      const file = skills.find((one) => one.id === id)?.files.find((one) => one.path === path);
 
-    return file === undefined ? undefined : new TextDecoder().decode(file.bytes);
-  });
+      return file === undefined ? undefined : new TextDecoder().decode(file.bytes);
+    },
+  );
 
 it.layer(getTestDB())("the installed skills routes", (it) => {
   it.effect(

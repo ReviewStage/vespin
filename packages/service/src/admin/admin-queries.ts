@@ -1,11 +1,12 @@
 import { Database } from "@repo/database/core/query";
 import { NumberFromBigIntColumn } from "@repo/database/models/columns";
 import { account, user } from "@repo/database/schemas/auth";
+import type { AdminAccountFace } from "@repo/features/admin-answer-wire";
 import { ADMIN_METRICS_SCOPE, type AdminMetricsScope } from "@repo/features/admin-wire";
 import { count, eq, inArray, isNull, ne, or } from "drizzle-orm";
-import { Option, Schema } from "effect";
+import { Effect, Option, Schema } from "effect";
 import { SqlSchema } from "effect/sql";
-import { USER_ROLE } from "./admin-access.js";
+import { isAdminRole, USER_ROLE } from "./admin-access.js";
 
 export const AggregateColumnSchema = Schema.Union([
   Schema.Number,
@@ -33,9 +34,21 @@ export const ACCOUNT_FACE_COLUMNS = {
   role: user.role,
 };
 
-export const findAccountFaces = SqlSchema.findAll({
+const AccountFaceRowSchema = Schema.Struct(ACCOUNT_FACE_FIELDS);
+
+export function accountFace(row: typeof AccountFaceRowSchema.Type): AdminAccountFace {
+  return {
+    id: row.id,
+    name: row.name,
+    email: row.email,
+    image: row.image,
+    admin: isAdminRole(row.role),
+  };
+}
+
+const findAccountFaces = SqlSchema.findAll({
   Request: Schema.Array(Schema.String),
-  Result: Schema.Struct(ACCOUNT_FACE_FIELDS),
+  Result: AccountFaceRowSchema,
   execute: (ids) =>
     Database.use((db) =>
       db
@@ -43,6 +56,14 @@ export const findAccountFaces = SqlSchema.findAll({
         .from(user)
         .where(inArray(user.id, [...ids])),
     ),
+});
+
+export const accountFacesById = /* @__PURE__ */ Effect.fnUntraced(function* (
+  ids: readonly string[],
+) {
+  const rows = ids.length === 0 ? [] : yield* findAccountFaces(ids);
+
+  return new Map(rows.map((row) => [row.id, accountFace(row)]));
 });
 
 export const CountRowSchema = Schema.Struct({ value: AggregateColumnSchema });

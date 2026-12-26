@@ -1,7 +1,6 @@
 import { createHash } from "node:crypto";
 import { TUNNEL_KIND } from "@repo/features/sandbox-tunnel-wire";
 import type { CommandAsk, CommandRun } from "@repo/sandbox";
-import { CODER } from "../agents/coder-host/bounds.js";
 import { SANDBOX_SERVICE_PORT } from "../agents/sandbox-port-proxy.js";
 import { LINK_SANDBOX_STATE_FOLDER, SANDBOX_STATE_FOLDER } from "../agents/sandbox-state-folder.js";
 import { MIRROR_SESSION_SOURCE } from "./mirror-bridge.js";
@@ -238,7 +237,7 @@ const START_SCRIPT = [
   "done",
 ].join("\n");
 
-export function startTunnelBridge(): CommandAsk {
+export function startTunnelBridge(root: string): CommandAsk {
   return {
     command: "bash",
     args: [
@@ -249,7 +248,7 @@ export function startTunnelBridge(): CommandAsk {
       SOURCE_HASH,
       String(TUNNEL_BRIDGE.PORT),
       TUNNEL_BRIDGE.STATE_DIRECTORY,
-      CODER.CHECKOUT_PATH,
+      root,
     ],
   };
 }

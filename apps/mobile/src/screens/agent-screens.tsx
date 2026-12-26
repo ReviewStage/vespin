@@ -63,6 +63,7 @@ import {
   type ManagerView,
   managerViewOnInbox,
 } from "@repo/features/manager-overview-model";
+import { messageReactionsOf } from "@repo/features/message-reactions";
 import { agentName, providerOf } from "@repo/features/model-label";
 import { PERSISTENT_EFFORT } from "@repo/features/models-wire";
 import { ORIGIN_ROOT } from "@repo/features/origin-trail-model";
@@ -80,10 +81,11 @@ import {
 import { RUN_ACTION_WORDS, runActionMenuLabel } from "@repo/features/run-actions-model";
 import { SEARCH_FOUND_KIND } from "@repo/features/search-found-model";
 import { SURFACE_FAMILY, SURFACE_KIND } from "@repo/features/surface-open";
+import type { StopAgentsWords } from "@repo/features/tasks-model";
 import { TRANSCRIPT_COPY, type TranscriptCopy } from "@repo/features/transcript-copy";
 import { blankAgentLine } from "@repo/features/voice-call-words";
 import { PATH_OPENS } from "@repo/features/words";
-import { isChiefOfStaff, managerShownPrivate } from "@repo/features/workspace-managers-model";
+import { isChiefOfStaff } from "@repo/features/workspace-managers-model";
 import { selectInboxReader, selectWorkspaces, shareAppState } from "@repo/host/app-state-reads";
 import { HELD_STANDING, heldValue, standingHolds } from "@repo/host/held-read";
 import { APP_COMMAND, APP_SHORTCUTS } from "@repo/settings/shortcuts";
@@ -1044,6 +1046,9 @@ const AgentConversation = memo(function AgentConversation({
     [id, managerThreads.standing, managerThreads.page, inspectorRoot, inspectorSummary],
   );
 
+  const given = transcript?.word?.reactions;
+  const messageReactions = useMemo(() => messageReactionsOf(given), [given]);
+
   const chatItems = useMemo(
     () =>
       chatView !== undefined && chatPage !== undefined
@@ -1055,6 +1060,8 @@ const AgentConversation = memo(function AgentConversation({
             pullRequests,
             wholePart: whole.read,
             placeAddress,
+            agentId: id,
+            messageReactions,
             waitingCalls,
             askingThreads: askDrawing.askingThreads,
             sending: chatPage.sending,
@@ -1082,6 +1089,8 @@ const AgentConversation = memo(function AgentConversation({
       pullRequests,
       whole.read,
       placeAddress,
+      id,
+      messageReactions,
       waitingCalls,
       askDrawing.askingThreads,
       shown,
@@ -1134,6 +1143,8 @@ const AgentConversation = memo(function AgentConversation({
             origin,
             brief: fromStart ? shown?.brief : undefined,
             placeAddress,
+            agentId: id,
+            messageReactions,
             waitingCalls,
             askingThreads: askDrawing.askingThreads,
             workers,
@@ -1159,6 +1170,8 @@ const AgentConversation = memo(function AgentConversation({
       fromStart,
       shown?.brief,
       placeAddress,
+      id,
+      messageReactions,
       workers,
       delegations,
       calls,
@@ -1368,9 +1381,8 @@ const AgentConversation = memo(function AgentConversation({
     });
 
   const [archiving, setArchiving] = useState(false);
-  const [deleting, setDeleting] = useState(false);
+  const [deleting, setDeleting] = useState<StopAgentsWords>();
   const [facePicking, setFacePicking] = useState(false);
-  const deleteQuestion = actions.deleteQuestion(title);
 
   const leave = () => {
     if (!navigation.isFocused()) return;
@@ -1796,18 +1808,18 @@ const AgentConversation = memo(function AgentConversation({
           onDismiss={() => setArchiving(false)}
         />
       ) : null}
-      {deleting ? (
+      {deleting !== undefined ? (
         <ConfirmAsk
-          title={deleteQuestion.title}
-          message={deleteQuestion.body}
-          act={deleteQuestion.verb}
+          title={deleting.title}
+          message={deleting.body}
+          act={deleting.verb}
           destructive
           presented
           onAct={() => {
-            setDeleting(false);
+            setDeleting(undefined);
             actions.remove(leave);
           }}
-          onDismiss={() => setDeleting(false)}
+          onDismiss={() => setDeleting(undefined)}
         />
       ) : null}
       <FaceSheet
@@ -2035,7 +2047,7 @@ const AgentConversation = memo(function AgentConversation({
                       label: MENU_WORDS.DELETE,
                       symbol: GLYPH.DELETE,
                       destructive: true,
-                      onPress: () => setDeleting(true),
+                      onPress: () => void actions.deleteQuestion(title).then(setDeleting),
                     },
                   ],
           },
@@ -2125,7 +2137,7 @@ const AgentConversation = memo(function AgentConversation({
     face: shown?.face,
     harness: agent === undefined ? undefined : providerOf(agent.model),
     working: status !== undefined && agentGlyphState(status) === GLYPH_STATE.WORKING,
-    isPrivate: shown !== undefined && managerShownPrivate(shown),
+    isPrivate: shown?.isPrivate,
   };
 
   const barOptions = {

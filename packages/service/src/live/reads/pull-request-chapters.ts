@@ -1,5 +1,6 @@
 import { queryBuilder } from "@repo/database/core/query";
 import { memberDb } from "@repo/database/core/scoped-db";
+import { PRIMARY_REPOSITORY } from "@repo/database/models/primary-repository";
 import { NEWEST_CLAIM } from "@repo/database/models/pull-request-chapters-store";
 import { agentTable } from "@repo/database/schemas/agent";
 import { pullRequestChapters } from "@repo/database/schemas/pull-request-chapters";
@@ -57,7 +58,7 @@ export const pullRequestChaptersRead = bindLiveRead(PULL_REQUEST_CHAPTERS_READ, 
               agentTable,
               and(
                 eq(agentTable.organizationId, pullRequestChapters.organizationId),
-                eq(agentTable.repository, pullRequestChapters.repository),
+                eq(PRIMARY_REPOSITORY, pullRequestChapters.repository),
               ),
             )
             .where(
@@ -76,7 +77,7 @@ export const pullRequestChaptersRead = bindLiveRead(PULL_REQUEST_CHAPTERS_READ, 
     const read = yield* pullRequestNumberOf([number]);
 
     if (read === undefined) return yield* Effect.fail(HOSTED_REFUSAL.INVALID_REQUEST);
-    const { agent } = yield* reachedAgentById(userId, id);
+    const { agent } = yield* reachedAgentById(yield* memberDb(userId), id);
     yield* keptUnder(userId, agent);
 
     return { workspaceId: agent.organizationId };

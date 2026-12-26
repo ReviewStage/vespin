@@ -362,9 +362,13 @@ it.layer(getTestDB())("which machine an agent's call goes to", (it) => {
 
         yield* setAgent(managerId, { targetDeviceId: bens });
         const notFollowing = yield* route(target, {});
-        yield* followAgent(teammate, { agentId: managerId, followerId: teammate, machines: false });
+        yield* followAgent(yield* memberDb(teammate), {
+          agentId: managerId,
+          followerId: teammate,
+          machines: false,
+        });
         const switchedOff = yield* route(target, {});
-        yield* setAgentFollowerMachines(teammate, managerId, true);
+        yield* setAgentFollowerMachines(yield* memberDb(teammate), managerId, true);
         const following = yield* route(target, {});
         yield* setAgent(managerId, { targetDeviceId: eves });
         const outside = yield* route(target, {});
@@ -415,10 +419,10 @@ it.layer(getTestDB())("which machine an agent's call goes to", (it) => {
         );
 
         const open = yield* reached;
-        yield* makeManagerPrivate(owner, managerId);
+        yield* makeManagerPrivate(yield* memberDb(owner), managerId);
         const hidden = yield* reached;
         const ran = routedTo(yield* route(theirs, {}));
-        yield* makeManagerPublic(owner, managerId);
+        yield* makeManagerPublic(yield* memberDb(owner), managerId);
 
         assert.ok(open.every((ids) => ids.includes(studio)));
         assert.deepEqual(hidden, [[laptop], [laptop]]);

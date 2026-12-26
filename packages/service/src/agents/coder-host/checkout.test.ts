@@ -10,6 +10,7 @@ import {
 } from "@repo/database/models/agent-store";
 import { linkOrigins, recordOrigin } from "@repo/database/models/origins";
 import { setAppRepositoriesChecked } from "@repo/database/models/workspace-repositories";
+import { addWorkspaceTokenRepositories } from "@repo/database/models/workspace-token-repository-store";
 import { ORIGIN_KIND, ORIGIN_LINK_HOW, ORIGIN_SUBJECT } from "@repo/database/origin-vocabulary";
 import { CONVERSATION_RUNTIME } from "@repo/database/storage-vocabulary";
 import {
@@ -35,6 +36,7 @@ import {
   githubReaching,
   handedRepositoryMint,
   type InstallationFixture,
+  memberRepositoryJson,
   openGithubUser,
   openTokenMember,
   repositoryIdOf,
@@ -42,16 +44,20 @@ import {
 } from "../../testing/github-app-fake.js";
 import { sandboxDouble } from "../../testing/repository-sandbox.js";
 import { GIT_CREDENTIAL_ACCESS } from "../github-credential.js";
+import { ownFolderOf } from "../repository-folder.js";
 import { REPOSITORY_SANDBOX_CONTRACT } from "../repository-sandbox-contract.js";
 import {
   type AgentRepositoryRead,
   agentAuthorship,
   agentCheckoutPlan,
   agentGitHubCredential,
+  agentGitHubCredentials,
   agentRepositoryRead,
   cloneAgentRepository,
   finishCheckoutWith,
   openWorkingFolder,
+  proxiedGitHubCredential,
+  workspaceCheckoutPlan,
 } from "./checkout.js";
 
 const RELAY = { owner: "Acme", name: "Relay", defaultBranch: "trunk" } as const;
@@ -177,7 +183,7 @@ const finish = (
   read: AgentRepositoryRead,
 ) =>
   Effect.flatMap(agentCheckoutPlan(target, agent, read), (plan) =>
-    finishCheckoutWith(sandbox, plan),
+    finishCheckoutWith(sandbox, ownFolderOf(agent), plan),
   );
 
 const checkOutAndFinish = (
@@ -304,7 +310,9 @@ it.layer(getTestDB())("a coding agent's checkout", (it) => {
         const { agent, target, workspaceId } = yield* openAgent(installation, openAccount);
         const declining = yield* openGithubUser();
 
-        yield* writeAccountPreferences(declining, { commitAuthor: COMMIT_AUTHOR.APP });
+        yield* writeAccountPreferences(yield* memberDb(declining), {
+          commitAuthor: COMMIT_AUTHOR.APP,
+        });
         yield* askedBy(agent, workspaceId, yield* openGithubUser(), "1.000");
         yield* askedBy(agent, workspaceId, yield* openGithubUser(), "2.000");
         yield* askedBy(agent, workspaceId, declining, "3.000");
@@ -462,6 +470,13 @@ it.layer(getTestDB())("a coding agent's checkout", (it) => {
           multiGithub.sent.some((sent) => sent.url.endsWith("/installations/52/access_tokens")),
         ).toBe(true);
 
+        const everyOwner = yield* agentGitHubCredentials(
+          betaAgent,
+          agentGitHubCredential(betaTarget, betaAgent),
+        ).pipe(Effect.provide(multiGithub.layer));
+
+        expect(everyOwner.map((each) => each.fullName)).toEqual(["Beta", "Acme"]);
+
         const patOwner = yield* openTokenMember();
         const patWorkspace = yield* openWorkspace(patOwner);
 
@@ -518,6 +533,72 @@ it.layer(getTestDB())("a coding agent's checkout", (it) => {
         );
       }),
   );
+
+  it.effect(
+    "an agent in no repository reaches a repository its workspace holds on a member's token through the git proxy alone, and never one the workspace does not hold",
+    () =>
+      Effect.gen(function* () {
+        const owner = yield* openTokenMember();
+        const workspaceId = yield* openWorkspace(owner);
+
+        yield* addWorkspaceTokenRepositories(
+          yield* memberDb(owner),
+          workspaceId,
+          [RELAY_FULL_NAME],
+          new Date(0),
+        );
+
+        const task = yield* createTask(owner, { name: "Any work", organizationId: workspaceId });
+
+        const started = yield* createAgent(owner, {
+          taskId: task.id,
+          idempotencyKey: "start-repoless-1",
+          model: "anthropic/claude-opus-5.5",
+          effort: "high",
+          descriptionSnapshot: "# Any work\n",
+          prompt: null,
+          repository: null,
+          runtime: CONVERSATION_RUNTIME.CLAUDE_CODE,
+        });
+
+        const { agent } = Option.getOrThrow(started);
+        const target = { userId: owner, conversationId: agent.conversationId };
+
+        const github = githubReaching([], GITHUB_APP_WITH_TOKENS, {}, (sent) => {
+          const named = /^\/repos\/([^/]+)\/([^/]+)$/u.exec(new URL(sent.url).pathname);
+
+          return named === null
+            ? undefined
+            : Response.json(
+                memberRepositoryJson({ owner: named[1] ?? "", name: named[2] ?? "" }, true),
+              );
+        });
+
+        const held = yield* Effect.all({
+          proxied: proxiedGitHubCredential(target, agent, RELAY_FULL_NAME),
+          intoTheBox: agentGitHubCredential(
+            target,
+            agent,
+            GIT_CREDENTIAL_ACCESS.READ,
+            RELAY_FULL_NAME,
+          ),
+          outside: proxiedGitHubCredential(target, agent, "Outside/Secret"),
+          plan: workspaceCheckoutPlan(target, agent),
+        }).pipe(Effect.provide(github.layer));
+
+        expect({
+          proxied: held.proxied && Redacted.value(held.proxied.token),
+          intoTheBox: held.intoTheBox,
+          outside: held.outside,
+          commitsAsSomeone: held.plan !== undefined,
+        }).toEqual({
+          proxied: GITHUB_FIXTURE_MEMBER.TOKEN,
+          intoTheBox: undefined,
+          outside: undefined,
+          commitsAsSomeone: true,
+        });
+      }),
+  );
 });
 
 it.effect("a refused working folder says what the machine answered", () =>
@@ -526,7 +607,7 @@ it.effect("a refused working folder says what the machine answered", () =>
 
     const machine = { run: () => Promise.resolve({ exitCode: 1, stdout: "", stderr: denied }) };
 
-    const refused = yield* Effect.flip(openWorkingFolder(machine));
+    const refused = yield* Effect.flip(openWorkingFolder(machine, "/workspace/repository"));
 
     assert.ok(refused.reason.includes(denied));
   }),

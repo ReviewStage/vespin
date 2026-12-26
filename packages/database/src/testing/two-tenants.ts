@@ -87,7 +87,7 @@ import { DEVICE_LAYOUT } from "./devices.js";
 import { openInboxItem, openManagerAgent, openPrivateManager } from "./task-agents.js";
 import { createTask } from "./tasks.js";
 import { openRunningTurn } from "./turns.js";
-import { joinWorkspace, openWorkspace, WORKSPACE_ROLE } from "./workspaces.js";
+import { joinWorkspace, openWorkspace, WORKSPACE_ROLE, workspaceDb } from "./workspaces.js";
 
 const TWO_TENANTS = { ONE: "tenantone", TWO: "tenanttwo" } as const;
 
@@ -132,15 +132,16 @@ type TenantPlace = Effect.Success<ReturnType<typeof openTenantPlace>>;
 const seedAccount = ({ mark, userId, workspaceId, now }: TenantPlace) =>
   Effect.gen(function* () {
     const db = yield* Database;
+    const member = yield* memberDb(userId);
     const deviceId = randomUUID();
-    yield* writeAccountPreferences(userId, { preferences: {} });
+    yield* writeAccountPreferences(member, { preferences: {} });
     yield* addSound(
-      userId,
+      member,
       `${mark} chime`,
       { contentType: SOUND_CLIP_TYPE.WAV, bytes: new Uint8Array(WAV_BYTES) },
       SOUND_CLIP_SLOT.FINISH,
     );
-    yield* writeViewChoice(userId, {
+    yield* writeViewChoice(member, {
       id: randomUUID(),
       key: VIEW_CHOICE_KEY.SIDEBAR_FOLDED_GROUPS,
       organizationId: workspaceId,
@@ -207,18 +208,18 @@ const seedAccount = ({ mark, userId, workspaceId, now }: TenantPlace) =>
 const seedWorkspace = ({ mark, userId, workspaceId, repository, now }: TenantPlace) =>
   Effect.gen(function* () {
     const db = yield* Database;
-    yield* setWorkspaceSandboxVcpus(workspaceId, 8, now);
-    yield* setInstallScript(workspaceId, `echo ${mark}`, now);
-    yield* setRepositorySetup(
+    const owned = yield* workspaceDb(userId, workspaceId, WORKSPACE_ROLE.OWNER);
+    yield* setWorkspaceSandboxVcpus(owned, 8, now);
+    yield* setInstallScript(owned, `echo ${mark}`, now);
+    yield* setRepositorySetup(owned, repository, REPOSITORY_SCRIPT_KIND.SETUP, `echo ${mark}`, now);
+    yield* setRunActions(owned, repository, [{ label: mark, command: `echo ${mark}` }], now);
+    yield* rememberMemory(
+      yield* memberDb(userId),
       workspaceId,
-      repository,
-      REPOSITORY_SCRIPT_KIND.SETUP,
-      `echo ${mark}`,
-      now,
+      `${mark} ships from main.`,
+      undefined,
     );
-    yield* setRunActions(workspaceId, repository, [{ label: mark, command: `echo ${mark}` }], now);
-    yield* rememberMemory(workspaceId, userId, `${mark} ships from main.`, undefined);
-    yield* installSkill(userId, {
+    yield* installSkill(yield* memberDb(userId), {
       owner: { scope: INSTALLED_SKILL_SCOPE.WORKSPACE, organizationId: workspaceId },
       name: `${mark}-notes`,
       description: `Writes ${mark} notes.`,
@@ -422,7 +423,11 @@ const seedManager = ({ mark, userId, teammateId, workspaceId, now }: TenantPlace
       .update(agentTable)
       .set({ title: `${mark} manager` })
       .where(eq(agentTable.id, manager.id));
-    yield* followAgent(userId, { agentId: manager.id, followerId: teammateId, machines: false });
+    yield* followAgent(yield* memberDb(userId), {
+      agentId: manager.id,
+      followerId: teammateId,
+      machines: false,
+    });
     const chatId = randomUUID();
     const replyId = randomUUID();
 
@@ -478,8 +483,8 @@ const seedManager = ({ mark, userId, teammateId, workspaceId, now }: TenantPlace
     }
 
     yield* rememberMemory(
+      yield* memberDb(userId),
       workspaceId,
-      userId,
       `${mark} managers report daily.`,
       undefined,
       undefined,
@@ -538,7 +543,7 @@ const seedPrivateManager = ({ mark, userId, workspaceId, now }: TenantPlace) =>
 const seedAutomation = ({ mark, userId, workspaceId, now }: TenantPlace) =>
   Effect.gen(function* () {
     const made = Option.getOrThrow(
-      yield* createAutomation(userId, {
+      yield* createAutomation(yield* memberDb(userId), {
         organizationId: workspaceId,
         name: `${mark} sweep`,
         trigger: { kind: AUTOMATION_TRIGGER.SCHEDULE, cron: "0 9 * * *", timezone: "UTC" },
@@ -600,7 +605,11 @@ const seedInbox = (
       .returning({ id: inboxMessage.id });
 
     if (message === undefined) return yield* Effect.die("the item holds no message");
-    yield* putLaterItem(userId, { kind: LATER_SUBJECT.MESSAGE, messageId: message.id }, null);
+    yield* putLaterItem(
+      yield* memberDb(userId),
+      { kind: LATER_SUBJECT.MESSAGE, messageId: message.id },
+      null,
+    );
 
     const [picture] = yield* db
       .insert(attachment)

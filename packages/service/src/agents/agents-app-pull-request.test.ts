@@ -5,19 +5,25 @@ import {
   readAgentPullRequests,
   recordAgentPullRequests,
 } from "@repo/database/models/agent-pull-requests";
+import { recordAgentRepositoryHead } from "@repo/database/models/agent-repositories";
 import { updateAgentBranch } from "@repo/database/models/agent-store";
 import { getTestDB, joinWorkspace } from "@repo/database/testing";
 import { HOSTED_API_ERROR } from "@repo/features";
 import {
+  agentChangesAnswerSchema,
   agentOverviewConversationAnswerSchema,
+  agentPageAnswerSchema,
   agentPullRequestAnswerSchema,
+  listedAgentOfPage,
   PULL_REQUEST_STATE,
 } from "@repo/features/agent-wire";
 import { REACTION } from "@repo/features/pull-request-write-wire";
-import { Effect } from "effect";
+import { Effect, Schema } from "effect";
 import { SERVER_EVENT } from "../events/server-events.js";
 import { HOSTED_HTTP_STATUS } from "../http/http.js";
 import {
+  AGENT,
+  AGENT_CHANGES,
   AGENT_OVERVIEW,
   AGENT_PULL_REQUEST,
   AGENT_PULL_REQUEST_ACTION,
@@ -30,6 +36,7 @@ import {
   PUBLISHED,
   PULL_REQUEST_NODE_ID,
   RELAY,
+  RELAY_FULL_NAME,
   readAnswer,
   refusal,
   request,
@@ -584,6 +591,118 @@ it.layer(getTestDB())("changing an agent's pull request", (it) => {
         );
 
         expect(yield* stateRead).toBe(PULL_REQUEST_STATE.MERGED);
+      }),
+  );
+
+  it.effect(
+    "an agent's page and changes name each of its repositories, its own first, in a shape a released client still reads, and nobody outside reads either",
+    () =>
+      Effect.gen(function* () {
+        const web = { owner: RELAY.owner, name: "Web" };
+        const webName = `${web.owner}/${web.name}`;
+        const headSha = "c".repeat(40);
+        const answering = graphqlAnswering([]);
+
+        const github: RepositoryScript = async (sent) => {
+          const { pathname } = new URL(sent.url);
+
+          if (pathname.endsWith("/files")) {
+            return Response.json([
+              {
+                changes: 5,
+                filename: "README.md",
+                status: "modified",
+                additions: 4,
+                deletions: 1,
+                patch: "@@",
+              },
+            ]);
+          }
+
+          const named = pathname.startsWith(`/repos/${webName}/`) ? webName : RELAY_FULL_NAME;
+
+          const url = sent.url.replace(named, RELAY_FULL_NAME).replace(headSha, PUBLISHED.headSha);
+
+          const answered = await answering({ ...sent, url });
+
+          if (answered === undefined) return undefined;
+          const text = await answered.text();
+
+          return new Response(
+            text.replaceAll(RELAY_FULL_NAME, named).replaceAll(PUBLISHED.headSha, headSha),
+            answered,
+          );
+        };
+
+        const { owner, other, task, ask } = yield* openTask({
+          github,
+          repositories: [RELAY, web],
+        });
+
+        const { agent } = yield* startedAgent(owner, task.id, ask);
+        yield* updateAgentBranch(owner, agent.id, PUBLISHED.branch);
+        yield* recordAgentRepositoryHead(owner, agent.id, webName, PUBLISHED.branch);
+
+        const paged = yield* ask(request(AGENT, owner, { id: agent.id }));
+        const page = readAnswer(agentPageAnswerSchema, HOSTED_HTTP_STATUS.OK, paged).agent;
+
+        assert.deepEqual(
+          page.repositoryBranches?.map(({ repository, headBranch }) => [repository, headBranch]),
+          [
+            [RELAY_FULL_NAME, PUBLISHED.branch],
+            [webName, PUBLISHED.branch],
+          ],
+        );
+        assert.deepEqual(listedAgentOfPage(page).repositories, page.repositoryBranches);
+
+        const released = Schema.Struct({
+          agent: Schema.Struct({
+            repository: Schema.NullOr(Schema.String),
+            repositories: Schema.optionalKey(Schema.Array(Schema.String)),
+          }),
+        });
+
+        assert.deepEqual(Schema.decodeUnknownSync(released)(paged.body).agent, {
+          repository: RELAY_FULL_NAME,
+          repositories: [RELAY_FULL_NAME, webName],
+        });
+
+        const changesOf = (bearer: string, number?: string) =>
+          ask(
+            request(AGENT_CHANGES, bearer, {
+              id: agent.id,
+              ...(number === undefined ? undefined : { number }),
+            }),
+          );
+
+        const read = (answered: Effect.Success<ReturnType<typeof ask>>) =>
+          readAnswer(agentChangesAnswerSchema, HOSTED_HTTP_STATUS.OK, answered);
+
+        const filesOf = (changes: {
+          readonly repository?: string;
+          readonly files: readonly { readonly repository?: string; readonly path: string }[];
+        }) => [changes.repository, changes.files.map((file) => [file.repository, file.path])];
+
+        const whole = read(yield* changesOf(owner));
+        assert.ok(whole.pullRequest);
+        assert.deepEqual([whole.pullRequest, ...(whole.otherPullRequests ?? [])].map(filesOf), [
+          [RELAY_FULL_NAME, [[RELAY_FULL_NAME, "README.md"]]],
+          [webName, [[webName, "README.md"]]],
+        ]);
+
+        const one = read(yield* changesOf(owner, String(PUBLISHED.number)));
+        assert.equal(one.pullRequest?.repository, RELAY_FULL_NAME);
+        assert.deepEqual(one.otherPullRequests, []);
+
+        for (const refused of [
+          yield* changesOf(other),
+          yield* ask(request(AGENT, other, { id: agent.id })),
+        ]) {
+          assert.deepEqual(
+            refused,
+            refusal(HOSTED_HTTP_STATUS.NOT_FOUND, HOSTED_API_ERROR.NOT_FOUND),
+          );
+        }
       }),
   );
 });

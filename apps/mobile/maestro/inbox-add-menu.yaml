@@ -1,0 +1,27 @@
+appId: dev.vespin.ios
+tags: [composer, inbox]
+---
+- launchApp:
+    clearState: true
+    arguments:
+      fixture: inbox
+- extendedWaitUntil:
+    visible: "Chief of Staff|Weekly digest email"
+    timeout: 30000
+- runFlow:
+    file: subflows/open-item.yaml
+    env:
+      ITEM: "81e2a425-6d9f-4ab7-92df-000000000004"
+- waitForAnimationToEnd
+- assertVisible: "Reply"
+- waitForAnimationToEnd
+- tapOn:
+    id: "composer-add"
+- assertVisible: "Take Photo or Video"
+- assertVisible: "Photo Library"
+- assertVisible: "Choose Files"
+- assertNotVisible: "Machine"
+- assertNotVisible: "MCP servers"
+- assertNotVisible: "Send as a new thread.*"
+- waitForAnimationToEnd
+- takeScreenshot: inbox-add-menu

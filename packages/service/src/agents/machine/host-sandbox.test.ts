@@ -1404,9 +1404,9 @@ it.layer(getTestDB())("a host sandbox", (it) => {
           );
 
         yield* through(
-          sandboxMachine(() => assert.fail("no checkout runs"), context).writeGitHubCredential(
+          sandboxMachine(() => assert.fail("no checkout runs"), context).writeGitHubCredentials(
             place,
-            Effect.succeed(github),
+            Effect.succeed([github]),
           ),
         );
         yield* through(copyCredentialsWritten(api, place, "run-1", [clone]));

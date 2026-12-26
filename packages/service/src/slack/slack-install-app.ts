@@ -1,11 +1,13 @@
 import type { DatabaseServices, StoreFailure } from "@repo/database/core/query";
+import { memberDb } from "@repo/database/core/scoped-db";
 import { INSTALL_INTENT_PROVIDER } from "@repo/database/integration-vocabulary";
 import { spendIntegrationInstallIntent } from "@repo/database/models/integration-installation-store";
 import {
   linkSlackInstallation,
+  lockSlackMemberAs,
+  reachedSlackInstallation,
   saveSlackBotToken,
   saveSlackMemberToken,
-  workspaceSlackInstallation,
 } from "@repo/database/models/slack-installation-store";
 import { workspaceOf } from "@repo/database/models/workspace-store";
 import { HOSTED_SERVICE_PATH } from "@repo/features";
@@ -80,6 +82,7 @@ const AccessSchema = Schema.Struct({
   team: Schema.NullOr(Schema.Struct({ id: Schema.String, name: Schema.String })),
   enterprise: Schema.NullOr(Schema.Struct({ id: Schema.String })),
   is_enterprise_install: Schema.Boolean,
+  authed_user: Schema.Struct({ id: Schema.String }),
 });
 
 type SlackAccess = typeof AccessSchema.Type;
@@ -216,6 +219,8 @@ const keepInstall = Effect.fn("web/slackKeepInstall")(function* (
         userId,
       });
 
+      yield* lockSlackMemberAs(organizationId, userId, access.authed_user.id);
+
       return yield* saveSlackBotToken(ring, {
         organizationId,
         teamId: team.id,
@@ -313,7 +318,9 @@ const memberGrantedLanding = Effect.fn("web/slackMemberGrantedLanding")(function
     SLACK_CALL_AUTH.client(settings.clientId, settings.clientSecret),
   );
 
-  const installation = yield* hostedStoreOrUnavailable(workspaceSlackInstallation(organizationId));
+  const installation = yield* hostedStoreOrUnavailable(
+    reachedSlackInstallation(yield* memberDb(userId), organizationId),
+  );
 
   if (
     Option.isNone(installation) ||

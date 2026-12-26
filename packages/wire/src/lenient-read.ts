@@ -1,5 +1,6 @@
 import {
   Array as Arr,
+  Effect,
   Match,
   Option,
   Predicate,
@@ -297,3 +298,7 @@ export function strictReadSets(schema: Schema.Top): ReadonlyArray<ReadSetPath> {
 }
 
 export const STRICT_READ_ANNOTATION = { [READ_MARK]: { tolerant: false } satisfies ReadMark };
+
+export function nullWhereAbsent<Item extends Schema.Top>(schema: Schema.NullOr<Item>) {
+  return schema.pipe(Schema.withDecodingDefaultKey(Effect.succeed(null)));
+}

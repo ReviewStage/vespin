@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { it } from "@effect/vitest";
 import { Database } from "@repo/database/core/query";
+import { memberDb } from "@repo/database/core/scoped-db";
 import { writeAccountPreferences } from "@repo/database/models/account-store";
 import { createAgent, readAgent, updateAgentBranch } from "@repo/database/models/agent-store";
 import { registerDevice } from "@repo/database/models/device-store";
@@ -421,7 +422,7 @@ it.layer(getTestDB())("a new agent's servers", (it) => {
   it.effect("a member's stored new-agent servers pick no longer turns any server off", () =>
     Effect.gen(function* () {
       const { owner, task, ask } = yield* openTask();
-      yield* writeAccountPreferences(owner, {
+      yield* writeAccountPreferences(yield* memberDb(owner), {
         newAgentServersOff: JSON.stringify([INTEGRATION_PROVIDER.LINEAR]),
       });
 

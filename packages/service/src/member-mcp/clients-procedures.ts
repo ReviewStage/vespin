@@ -1,5 +1,7 @@
+import { hostedOperations } from "@repo/features/contract";
 import type { UserIdResolver } from "../http/http-effect.js";
 import { accountMiddleware, hosted } from "../orpc/base.js";
+import { handle } from "../orpc/handle.js";
 import { mcpClientRevoke, mcpClientsRead } from "./mcp-client-operations.js";
 
 export interface McpClientsProcedureSeams {
@@ -8,14 +10,14 @@ export interface McpClientsProcedureSeams {
 }
 
 export function mcpClientsProcedures(seams: McpClientsProcedureSeams) {
-  const signedIn = hosted.mcpClients.use(accountMiddleware(seams.resolveUserId));
+  const resource = hosted.mcpClients.use(accountMiddleware(seams.resolveUserId));
 
-  return {
-    list: signedIn.list.effect(function* ({ context }) {
-      return yield* mcpClientsRead(context.userId, seams.memberMcpServerUrl);
+  return resource.router({
+    list: handle(hostedOperations["mcpClients.list"], function* ({ db }) {
+      return yield* mcpClientsRead(db, seams.memberMcpServerUrl);
     }),
-    revoke: signedIn.revoke.effect(function* ({ context, input }) {
-      return yield* mcpClientRevoke(context.userId, input.query.clientId, seams.memberMcpServerUrl);
+    revoke: handle(hostedOperations["mcpClients.revoke"], function* ({ input, db }) {
+      return yield* mcpClientRevoke(db, input.query.clientId, seams.memberMcpServerUrl);
     }),
-  };
+  });
 }

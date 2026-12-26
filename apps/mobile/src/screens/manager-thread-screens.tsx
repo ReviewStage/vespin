@@ -19,6 +19,7 @@ import {
   withThreadReplies,
 } from "@repo/features/manager-chat-thread-read";
 import { CHAT_THREAD_WORDS, managerChatView } from "@repo/features/manager-chat-view";
+import { messageReactionsOf } from "@repo/features/message-reactions";
 import { agentName as agentNameOf } from "@repo/features/model-label";
 import { PICTURE_OWNER } from "@repo/features/picture-source-wire";
 import type { AppManagerChat } from "@repo/host/app-state";
@@ -116,7 +117,6 @@ import { useInboxThread } from "../inbox/use-inbox.js";
 import { useItemMarks } from "../inbox/use-item-marks.js";
 import { useInboxItemSeen } from "../inbox/use-item-seen.js";
 import { useManagerThreads } from "../inbox/use-manager-threads.js";
-import { useStartsAsNew } from "../inbox/use-thread-answer.js";
 import { useNewestNote } from "../newest-note.js";
 import { useOpenDrawnCount } from "../open-drawn.js";
 import { openInSafari, useOpenLink } from "../open-link.js";
@@ -256,7 +256,6 @@ function ManagerThreadComposerArea({
   editMessage,
   undeliveredActs,
   ask,
-  managerName,
   askInThread,
   onUnarchive,
 }: {
@@ -269,7 +268,6 @@ function ManagerThreadComposerArea({
   readonly editMessage: RefObject<AgentComposer["editMessage"] | undefined>;
   readonly undeliveredActs: RefObject<UndeliveredActs | undefined>;
   readonly ask: ReturnType<typeof useChatThreadAsk>["ask"];
-  readonly managerName: string;
   readonly askInThread: boolean;
   readonly onUnarchive: (() => Promise<boolean>) | undefined;
 }) {
@@ -289,14 +287,7 @@ function ManagerThreadComposerArea({
     return <ChatThreadComposer composer={composer} note={undefined} onUnarchive={onUnarchive} />;
   }
 
-  return (
-    <InboxItemBox
-      listed={ask.listed}
-      readerId={ask.readerId}
-      agentName={managerName}
-      askInThread={askInThread}
-    />
-  );
+  return <InboxItemBox listed={ask.listed} readerId={ask.readerId} askInThread={askInThread} />;
 }
 
 export function ManagerThread({
@@ -554,6 +545,9 @@ export function ManagerThread({
     [itemMarks],
   );
 
+  const given = transcript?.word?.reactions;
+  const messageReactions = useMemo(() => messageReactionsOf(given), [given]);
+
   const items = useMemo(
     () =>
       !(ready || seeded !== undefined) || chatPage === undefined || chatView === undefined
@@ -568,6 +562,8 @@ export function ManagerThread({
             sending: chatPage.sending,
             managerName: chatFaces?.managerName,
             managerAgentId: id,
+            agentId: id,
+            messageReactions,
             readerName: chatFaces?.readerName,
             placeAddress,
             threadReasons,
@@ -589,6 +585,8 @@ export function ManagerThread({
       whole.read,
       chatFaces,
       placeAddress,
+      id,
+      messageReactions,
       threadReasons,
       askDrawing.asks,
       inboxReactions,
@@ -734,7 +732,6 @@ export function ManagerThread({
 
   const { ask } = useChatThreadAsk(id, threadMessages);
   const askHead = ask === undefined ? undefined : threadAskHead(ask.listed.item);
-  const askAsNew = useStartsAsNew(ask?.listed.item.id);
 
   const seat =
     ask === undefined
@@ -752,7 +749,7 @@ export function ManagerThread({
         });
 
   const transcriptAsking =
-    ask === undefined || askHead === undefined || askAsNew || seat !== THREAD_ASK_SEAT.THREAD
+    ask === undefined || askHead === undefined || seat !== THREAD_ASK_SEAT.THREAD
       ? undefined
       : { messageId: ask.messageId, head: askHead };
 
@@ -806,7 +803,6 @@ export function ManagerThread({
             editMessage={editMessage}
             undeliveredActs={undeliveredActs}
             ask={ask}
-            managerName={managerName}
             askInThread={seat !== THREAD_ASK_SEAT.COMPOSER}
             onUnarchive={onUnarchive}
           />

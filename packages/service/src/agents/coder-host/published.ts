@@ -9,6 +9,7 @@ import {
 } from "@repo/database/models/agent-pull-requests";
 import {
   type AgentRepositoryEntry,
+  besideOwn,
   readAgentRepositories,
 } from "@repo/database/models/agent-repositories";
 import {
@@ -53,7 +54,7 @@ import {
   pullRequestByNumber,
   pullRequestOfBranch,
 } from "../../github/pull-requests.js";
-import { agentMember, agentWorkspace } from "../../github/workspace-repository.js";
+import { agentWorkspace, repositoryMember } from "../../github/workspace-repository.js";
 import { CODER } from "./bounds.js";
 import { causeCarriedBy, inheritedAll, linkCause } from "./from-message.js";
 
@@ -158,17 +159,18 @@ function nothing(agent: Agent): Published {
   };
 }
 
-export const agentPullRequestReach = /* @__PURE__ */ Effect.fnUntraced(function* (
+export const repositoryPullRequestReach = /* @__PURE__ */ Effect.fnUntraced(function* (
   userId: string,
-  agent: WithRepository<Agent>,
-  repository: string = agent.repository,
+  agent: Agent,
+  repository: string,
 ): Effect.fn.Return<GitHubRepositoryToken, PublishedReadFailure, PublishedServices> {
   const workspace = yield* agentWorkspace(userId, agent);
   const app = yield* GitHubApp;
+  const member = yield* repositoryMember(agent, repository);
 
   const reached = Option.isNone(workspace)
     ? Option.none()
-    : yield* app.repositoryPullRequestToken(workspace.value, repository, agentMember(agent));
+    : yield* app.repositoryPullRequestToken(workspace.value, repository, member);
 
   if (Option.isNone(reached)) {
     return yield* new RepositoryNotReachable({ repository });
@@ -176,6 +178,9 @@ export const agentPullRequestReach = /* @__PURE__ */ Effect.fnUntraced(function*
 
   return reached.value;
 });
+
+export const agentPullRequestReach = (userId: string, agent: WithRepository<Agent>) =>
+  repositoryPullRequestReach(userId, agent, agent.repository);
 
 const publishedOnGitHub = /* @__PURE__ */ Effect.fnUntraced(function* (
   userId: string,
@@ -225,7 +230,7 @@ function readAgain(row: AgentPullRequestRow, delivered: readonly string[]): bool
 
 const linkedOnGitHub = (
   userId: string,
-  agent: WithRepository<Agent>,
+  agent: Agent,
   repository: string,
   rows: readonly AgentPullRequestRow[],
   delivered: readonly string[],
@@ -234,7 +239,7 @@ const linkedOnGitHub = (
     const asked = rows.filter((row) => readAgain(row, delivered));
 
     if (asked.length === 0) return [];
-    const { bearer } = yield* agentPullRequestReach(userId, agent, repository);
+    const { bearer } = yield* repositoryPullRequestReach(userId, agent, repository);
 
     const read = yield* Effect.forEach(
       asked,
@@ -294,7 +299,7 @@ const linkNewPullRequests = (agent: Agent, made: readonly AgentPullRequestRead[]
 
 const recordRepository = (
   userId: string,
-  agent: WithRepository<Agent>,
+  agent: Agent,
   repository: string,
   found: Published,
   delivered: readonly string[],
@@ -387,7 +392,7 @@ const afterRecorded = (
 
 const extraPublishedOnGitHub = /* @__PURE__ */ Effect.fnUntraced(function* (
   userId: string,
-  agent: WithRepository<Agent>,
+  agent: Agent,
   extra: AgentRepositoryEntry & { readonly headBranch: string },
 ): Effect.fn.Return<Published, PublishedReadFailure, PublishedServices> {
   const none: Published = {
@@ -397,7 +402,7 @@ const extraPublishedOnGitHub = /* @__PURE__ */ Effect.fnUntraced(function* (
     ended: undefined,
   };
 
-  const reached = yield* agentPullRequestReach(userId, agent, extra.repository);
+  const reached = yield* repositoryPullRequestReach(userId, agent, extra.repository);
 
   if (extra.headBranch === reached.repository.defaultBranch) return none;
   const ofBranch = yield* pullRequestOfBranch(reached.bearer, extra.repository, extra.headBranch);
@@ -409,8 +414,7 @@ const extraPublishedOnGitHub = /* @__PURE__ */ Effect.fnUntraced(function* (
 
 const extrasPublished = (userId: string, agent: Agent, delivered: readonly string[]) =>
   Effect.gen(function* () {
-    if (!hasRepository(agent)) return;
-    const [, ...extras] = yield* readAgentRepositories(userId, agent.id);
+    const extras = besideOwn(agent.repository, yield* readAgentRepositories(userId, agent.id));
     yield* Effect.forEach(
       extras,
       (extra) => {

@@ -22,6 +22,7 @@ import {
 import { agentTurnView, archivedByView } from "@repo/features/agent-turn-view";
 import {
   AGENT_BRIEF,
+  AGENT_CREDENTIAL_SOURCE,
   AGENT_FAILURE,
   AGENT_KIND,
   AGENT_MACHINE,
@@ -29,6 +30,7 @@ import {
   type AgentFailure,
   type AgentOrigin,
   type AgentPage,
+  type AgentRepository,
   type AgentStatus,
   type AgentSummary,
   type AgentTurn,
@@ -441,6 +443,10 @@ function summaryFields(
     ...(agent.kind === AGENT_KIND.MANAGER && agent.isPrivate && !isChiefOfStaff(agent)
       ? { isPrivate: true }
       : undefined),
+    ...(agent.kind === AGENT_KIND.MANAGER &&
+    agent.credentialSource !== AGENT_CREDENTIAL_SOURCE.OWNER
+      ? { credentialSource: agent.credentialSource }
+      : undefined),
     ...(agent.machine === AGENT_MACHINE.DEVICE
       ? { machine: agent.machine }
       : { sandboxVcpus: standing.sandboxVcpus ?? UNCHOSEN_SANDBOX_VCPUS }),
@@ -549,9 +555,9 @@ export function agentPage(
   standing: AgentTurnStanding,
   now: number,
   names: ReadonlyMap<string, string>,
-  continuedBy: readonly AgentStartedFromIt[] = [],
-  macs: ReadonlyMap<string, Device> = NO_MACS,
-  repositories: readonly string[] = agent.repository === null ? [] : [agent.repository],
+  continuedBy: readonly AgentStartedFromIt[],
+  macs: ReadonlyMap<string, Device>,
+  repositories: readonly AgentRepository[],
 ): AgentPage {
   const instructions = resolvedManagerInstructions(agent, names.get(agent.userId));
 
@@ -565,7 +571,12 @@ export function agentPage(
       : { origin: originOf(agent.automationOrigin, names) }),
     workspaceId: agent.organizationId,
     repository: agent.repository,
-    repositories,
+    repositories: repositories.map((each) => each.repository),
+    repositoryBranches: repositories.map(({ repository, baseBranch, headBranch }) => ({
+      repository,
+      baseBranch,
+      headBranch,
+    })),
     ...(agent.branch === null ? undefined : { branch: agent.branch }),
     ...(instructions !== null && instructions !== "" ? { instructions } : undefined),
   };

@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { expect, it } from "@effect/vitest";
 import { Database } from "@repo/database/core/query";
+import { memberDb } from "@repo/database/core/scoped-db";
 import { agentSandboxRelease, recordAgentSandboxOpen } from "@repo/database/models/agent-sandboxes";
 import {
   archiveAgent,
@@ -204,7 +205,7 @@ const openAutomation = (
     yield* connectWorkspaceGitHub(task.workspaceId, installation);
     const now = yield* Clock.currentTimeMillis;
 
-    const made = yield* createAutomation(owner, {
+    const made = yield* createAutomation(yield* memberDb(owner), {
       organizationId: task.workspaceId,
       repositories: task.repository === null ? [] : [task.repository],
       name: "Flaky-test sweep",
@@ -487,7 +488,7 @@ it.layer(SUITE)("an automation's runs", (it) => {
           "the turn that takes the run's line comes from the run",
         );
 
-        yield* archiveAgent(owner, first, true);
+        yield* archiveAgent(yield* memberDb(owner), first, true);
         const replacing = yield* runNow(same);
         const replaced = yield* agentOfRun(agentSessions, replacing);
         assert.notEqual(replaced, first);
@@ -499,7 +500,7 @@ it.layer(SUITE)("an automation's runs", (it) => {
           "the automation keeps the fresh agent",
         );
 
-        const kept = (yield* listAutomationRuns(owner, automation.id)).find(
+        const kept = (yield* listAutomationRuns(yield* memberDb(owner), automation.id)).find(
           (each) => each.id === replacing.id,
         );
 
@@ -762,11 +763,11 @@ it.layer(SUITE)("an automation's runs", (it) => {
         const archivedSince = yield* openedAgent("archived-since-sandbox");
         const unarchived = yield* openedAgent("unarchived-sandbox");
 
-        yield* archiveAgent(owner, archivedLong, true);
-        yield* archiveAgent(owner, unarchived, true);
-        yield* archiveAgent(owner, unarchived, false);
+        yield* archiveAgent(yield* memberDb(owner), archivedLong, true);
+        yield* archiveAgent(yield* memberDb(owner), unarchived, true);
+        yield* archiveAgent(yield* memberDb(owner), unarchived, false);
         yield* TestClock.adjust("59 minutes");
-        yield* archiveAgent(owner, archivedSince, true);
+        yield* archiveAgent(yield* memberDb(owner), archivedSince, true);
         yield* TestClock.adjust("1 minute");
         yield* releaseUnusedSandboxes(yield* Clock.currentTimeMillis);
 

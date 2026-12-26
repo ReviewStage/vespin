@@ -12,12 +12,12 @@ export function workspaceSandboxSizeProcedures(seams: WorkspaceSandboxSizeProced
   const signedIn = hosted.workspaceSandboxSize.use(accountMiddleware(seams.resolveUserId));
 
   return signedIn.router({
-    read: handle(hostedOperations["workspaceSandboxSize.read"], function* ({ input, userId }) {
-      return yield* readSandboxSize(userId, input.workspaceId);
+    read: handle(hostedOperations["workspaceSandboxSize.read"], function* ({ input, db }) {
+      return yield* readSandboxSize(db, input.workspaceId);
     }),
 
-    put: handle(hostedOperations["workspaceSandboxSize.put"], function* ({ input, userId }) {
-      return yield* sandboxResized(userId, input.workspaceId, input.vcpus);
+    put: handle(hostedOperations["workspaceSandboxSize.put"], function* ({ input, db }) {
+      return yield* sandboxResized(db, input.workspaceId, input.vcpus);
     }),
   });
 }

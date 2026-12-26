@@ -87,16 +87,18 @@ const openTeam = Effect.gen(function* () {
 
 const automatedOn = (userId: string, organizationId: string, targetAgentId: string) =>
   Effect.map(
-    createAutomation(userId, {
-      organizationId,
-      name: "Runway sweep",
-      trigger: { kind: AUTOMATION_TRIGGER.SCHEDULE, cron: "0 2 * * *", timezone: "UTC" },
-      action: { kind: AUTOMATION_ACTION.AGENT, prompt: "Check the runway." },
-      guards: AUTOMATION_DEFAULT_GUARDS,
-      nextRunAt: null,
-      webhookSecretHash: null,
-      target: { kind: AUTOMATION_TARGET.SAME_AGENT, agentId: targetAgentId },
-    }),
+    Effect.flatMap(memberDb(userId), (db) =>
+      createAutomation(db, {
+        organizationId,
+        name: "Runway sweep",
+        trigger: { kind: AUTOMATION_TRIGGER.SCHEDULE, cron: "0 2 * * *", timezone: "UTC" },
+        action: { kind: AUTOMATION_ACTION.AGENT, prompt: "Check the runway." },
+        guards: AUTOMATION_DEFAULT_GUARDS,
+        nextRunAt: null,
+        webhookSecretHash: null,
+        target: { kind: AUTOMATION_TARGET.SAME_AGENT, agentId: targetAgentId },
+      }),
+    ),
     Option.getOrThrow,
   );
 
@@ -125,28 +127,34 @@ it.layer(services)("a private Manager's members", (it) => {
 
       for (const userId of [owner, admin]) {
         for (const asked of [
-          Effect.flip(listManagerMembersAsked(userId, manager.id)),
-          Effect.flip(addManagerMemberAsked(userId, manager.id, userId)),
-          Effect.flip(removeManagerMemberAsked(userId, manager.id, starter)),
-          Effect.flip(managerMadePrivateAsked(userId, manager.id)),
+          Effect.flip(listManagerMembersAsked(yield* memberDb(userId), manager.id)),
+          Effect.flip(addManagerMemberAsked(yield* memberDb(userId), manager.id, userId)),
+          Effect.flip(removeManagerMemberAsked(yield* memberDb(userId), manager.id, starter)),
+          Effect.flip(managerMadePrivateAsked(yield* memberDb(userId), manager.id)),
         ]) {
           expect(yield* asked).toEqual(HOSTED_REFUSAL.NOT_FOUND);
         }
       }
 
-      expect(yield* addManagerMemberAsked(starter, manager.id, teammate)).toEqual({
+      expect(yield* addManagerMemberAsked(yield* memberDb(starter), manager.id, teammate)).toEqual({
         agentId: manager.id,
         members: expect.arrayContaining([
           { userId: starter, owner: true },
           { userId: teammate, owner: false },
         ]),
+        taskCount: 0,
       });
-      expect(yield* Effect.flip(removeManagerMemberAsked(teammate, manager.id, starter))).toEqual(
-        HOSTED_REFUSAL.NOT_PERMITTED,
-      );
-      expect(yield* removeManagerMemberAsked(starter, manager.id, teammate)).toEqual({
+      expect(
+        yield* Effect.flip(
+          removeManagerMemberAsked(yield* memberDb(teammate), manager.id, starter),
+        ),
+      ).toEqual(HOSTED_REFUSAL.NOT_PERMITTED);
+      expect(
+        yield* removeManagerMemberAsked(yield* memberDb(starter), manager.id, teammate),
+      ).toEqual({
         agentId: manager.id,
         members: [{ userId: starter, owner: true }],
+        taskCount: 0,
       });
     }),
   );
@@ -157,9 +165,9 @@ it.layer(services)("a private Manager's members", (it) => {
       const stranger = yield* openAccount;
       const manager = yield* openManagerAgent(starter, workspace);
 
-      expect(yield* Effect.flip(managerMadePrivateAsked(stranger, manager.id))).toEqual(
-        HOSTED_REFUSAL.NOT_FOUND,
-      );
+      expect(
+        yield* Effect.flip(managerMadePrivateAsked(yield* memberDb(stranger), manager.id)),
+      ).toEqual(HOSTED_REFUSAL.NOT_FOUND);
 
       const [queued] = yield* Database.use((db) =>
         db
@@ -196,7 +204,7 @@ it.layer(services)("a private Manager's members", (it) => {
 
       expect(yield* waitsOn).toEqual([admin]);
 
-      const made = yield* managerMadePrivateAsked(teammate, manager.id);
+      const made = yield* managerMadePrivateAsked(yield* memberDb(teammate), manager.id);
       expect(yield* waitsOn).toEqual([starter]);
 
       const standing = Database.use((db) =>
@@ -216,19 +224,21 @@ it.layer(services)("a private Manager's members", (it) => {
       );
 
       for (const asked of [
-        listManagerMembersAsked(admin, manager.id),
-        managerMadePublicAsked(admin, manager.id),
+        listManagerMembersAsked(yield* memberDb(admin), manager.id),
+        managerMadePublicAsked(yield* memberDb(admin), manager.id),
       ]) {
         expect(yield* Effect.flip(asked)).toEqual(HOSTED_REFUSAL.NOT_FOUND);
       }
 
-      expect((yield* managerMadePublicAsked(teammate, manager.id)).members).toEqual([
+      expect(
+        (yield* managerMadePublicAsked(yield* memberDb(teammate), manager.id)).members,
+      ).toEqual([
         { userId: starter, owner: true },
         { userId: teammate, owner: false },
       ]);
       expect(yield* waitsOn).toEqual([admin]);
       expect(yield* standing).toEqual([{ status: TURN_STATUS.QUEUED }]);
-      expect(yield* listManagerMembersAsked(admin, manager.id)).toMatchObject({
+      expect(yield* listManagerMembersAsked(yield* memberDb(admin), manager.id)).toMatchObject({
         agentId: manager.id,
       });
     }),
@@ -298,7 +308,7 @@ it.layer(services)("a private Manager's members", (it) => {
         );
 
       expect(yield* named(admin)).toEqual([["Hidden"]]);
-      yield* managerMadePrivateAsked(starter, manager.id);
+      yield* managerMadePrivateAsked(yield* memberDb(starter), manager.id);
       expect(yield* named(admin)).toEqual([[]]);
       expect(yield* named(starter)).toEqual([["Hidden"]]);
     }),
@@ -309,14 +319,16 @@ it.layer(services)("a private Manager's members", (it) => {
       const { admin, starter, teammate, workspace } = yield* openTeam;
       const manager = yield* openManagerAgent(starter, workspace);
 
-      expect(yield* Effect.flip(managerHandedOverAsked(starter, manager.id, teammate))).toEqual(
-        HOSTED_REFUSAL.NOT_FOUND,
-      );
-      yield* addManagerMemberAsked(admin, manager.id, teammate);
-      expect(yield* Effect.flip(managerHandedOverAsked(admin, manager.id, teammate))).toEqual(
-        HOSTED_REFUSAL.NOT_PERMITTED,
-      );
-      expect((yield* managerHandedOverAsked(starter, manager.id, teammate)).members).toEqual([
+      expect(
+        yield* Effect.flip(managerHandedOverAsked(yield* memberDb(starter), manager.id, teammate)),
+      ).toEqual(HOSTED_REFUSAL.NOT_FOUND);
+      yield* addManagerMemberAsked(yield* memberDb(admin), manager.id, teammate);
+      expect(
+        yield* Effect.flip(managerHandedOverAsked(yield* memberDb(admin), manager.id, teammate)),
+      ).toEqual(HOSTED_REFUSAL.NOT_PERMITTED);
+      expect(
+        (yield* managerHandedOverAsked(yield* memberDb(starter), manager.id, teammate)).members,
+      ).toEqual([
         { userId: teammate, owner: true },
         { userId: starter, owner: false },
       ]);
@@ -333,11 +345,11 @@ it.layer(services)("a private Manager's members", (it) => {
       yield* joinManager(manager.id, teammate);
       const kept = yield* automatedOn(teammate, workspace, manager.id);
 
-      yield* workspaceMemberRemove(owner, workspace, starter);
+      yield* workspaceMemberRemove(yield* memberDb(owner), workspace, starter);
 
-      expect((yield* listManagerMembersAsked(teammate, manager.id)).members).toEqual([
-        { userId: teammate, owner: true },
-      ]);
+      expect(
+        (yield* listManagerMembersAsked(yield* memberDb(teammate), manager.id)).members,
+      ).toEqual([{ userId: teammate, owner: true }]);
       const said = yield* queryManagerChat(yield* memberDb(teammate), manager.id, { limit: 10 });
       expect(said.map(({ text }) => text)).toEqual([
         "Ada left, so Grace now owns this Manager, and it runs on their subscriptions and API keys.",
@@ -356,17 +368,20 @@ it.layer(services)("a private Manager's members", (it) => {
         const stranded = yield* openPrivateManager(starter, workspace);
         const onStranded = yield* automatedOn(starter, workspace, stranded.id);
 
-        expect(yield* removeManagerMemberAsked(starter, left.id, starter)).toEqual({
-          agentId: left.id,
-          members: [],
-        });
+        expect(yield* removeManagerMemberAsked(yield* memberDb(starter), left.id, starter)).toEqual(
+          {
+            agentId: left.id,
+            members: [],
+            taskCount: 0,
+          },
+        );
         expect(yield* closed(left.id, onLeft.id)).toEqual({ archived: true, enabled: false });
         expect(yield* closed(stranded.id, onStranded.id)).toEqual({
           archived: false,
           enabled: true,
         });
 
-        yield* workspaceMemberRemove(owner, workspace, starter);
+        yield* workspaceMemberRemove(yield* memberDb(owner), workspace, starter);
         expect(yield* closed(stranded.id, onStranded.id)).toEqual({
           archived: true,
           enabled: false,
@@ -385,14 +400,14 @@ it.layer(services)("a private Manager's members", (it) => {
         yield* sql`create function refuse_archive() returns trigger language plpgsql as $$ begin raise exception 'refused'; end $$`;
         yield* sql`create trigger refuse_archive before update of archived_at on agent for each row execute function refuse_archive()`;
 
-        yield* Effect.flip(workspaceMemberRemove(owner, workspace, starter));
+        yield* Effect.flip(workspaceMemberRemove(yield* memberDb(owner), workspace, starter));
         yield* sql`drop function refuse_archive cascade`;
 
-        expect((yield* listManagerMembersAsked(starter, manager.id)).members).toEqual([
-          { userId: starter, owner: true },
-        ]);
+        expect(
+          (yield* listManagerMembersAsked(yield* memberDb(starter), manager.id)).members,
+        ).toEqual([{ userId: starter, owner: true }]);
 
-        yield* workspaceMemberRemove(owner, workspace, starter);
+        yield* workspaceMemberRemove(yield* memberDb(owner), workspace, starter);
         expect(yield* closed(manager.id, kept.id)).toEqual({ archived: true, enabled: false });
       }),
   );
@@ -417,8 +432,9 @@ it.layer(services)("a Manager's connections", (it) => {
       const manager = yield* openManagerAgent(starter, workspace);
 
       const read = (userId: string) =>
-        Effect.map(managerServersAsked(userId, manager.id), ({ allowedServers }) =>
-          allowedServers.toSorted(),
+        Effect.map(
+          Effect.flatMap(memberDb(userId), (db) => managerServersAsked(db, manager.id)),
+          ({ allowedServers }) => allowedServers.toSorted(),
         );
 
       yield* connected(workspace, teammate, INTEGRATION_PROVIDER.SENTRY);
@@ -428,16 +444,16 @@ it.layer(services)("a Manager's connections", (it) => {
       expect(yield* read(teammate)).toEqual(["linear", "notion"]);
 
       for (const userId of [owner, teammate]) {
-        expect(yield* Effect.flip(managerServersAllowed(userId, manager.id, []))).toEqual(
-          HOSTED_REFUSAL.NOT_PERMITTED,
-        );
+        expect(
+          yield* Effect.flip(managerServersAllowed(yield* memberDb(userId), manager.id, [])),
+        ).toEqual(HOSTED_REFUSAL.NOT_PERMITTED);
       }
 
-      yield* managerServersAllowed(starter, manager.id, ["notion"]);
+      yield* managerServersAllowed(yield* memberDb(starter), manager.id, ["notion"]);
       yield* connected(workspace, starter, INTEGRATION_PROVIDER.SENTRY);
       expect(yield* read(teammate)).toEqual(["notion"]);
 
-      yield* managerServersAllowed(starter, manager.id, []);
+      yield* managerServersAllowed(yield* memberDb(starter), manager.id, []);
       expect(yield* read(starter)).toEqual([]);
     }),
   );
@@ -451,7 +467,7 @@ it.layer(services)("a Manager's connections", (it) => {
         const chosen = yield* openManagerAgent(starter, workspace);
         yield* connected(workspace, teammate, INTEGRATION_PROVIDER.SENTRY);
         yield* connected(workspace, starter, INTEGRATION_PROVIDER.NOTION);
-        yield* managerServersAllowed(starter, chosen.id, ["notion"]);
+        yield* managerServersAllowed(yield* memberDb(starter), chosen.id, ["notion"]);
 
         const standingFor = (caller: string, { conversationId }: typeof chosen) =>
           turnServers(
@@ -466,7 +482,11 @@ it.layer(services)("a Manager's connections", (it) => {
 
         const handedTo = (manager: typeof chosen) =>
           Effect.gen(function* () {
-            const { allowedServers } = yield* managerServersAsked(starter, manager.id);
+            const { allowedServers } = yield* managerServersAsked(
+              yield* memberDb(starter),
+              manager.id,
+            );
+
             const standing = yield* standingFor(starter, manager);
 
             const handed = standing.on
@@ -478,14 +498,16 @@ it.layer(services)("a Manager's connections", (it) => {
             return handed.toSorted();
           });
 
-        for (const { id } of [unchosen, chosen]) yield* managerMadePrivateAsked(teammate, id);
+        for (const { id } of [unchosen, chosen])
+          yield* managerMadePrivateAsked(yield* memberDb(teammate), id);
 
         yield* connected(workspace, starter, INTEGRATION_PROVIDER.LINEAR);
         expect(yield* handedTo(unchosen)).toEqual(["linear", "notion"]);
         expect(yield* handedTo(chosen)).toEqual(["notion"]);
         expect((yield* standingFor(admin, unchosen)).on).toBe(false);
 
-        for (const { id } of [unchosen, chosen]) yield* managerMadePublicAsked(teammate, id);
+        for (const { id } of [unchosen, chosen])
+          yield* managerMadePublicAsked(yield* memberDb(teammate), id);
 
         expect(yield* handedTo(unchosen)).toEqual(["linear", "notion"]);
         expect(yield* handedTo(chosen)).toEqual(["notion"]);

@@ -1,5 +1,6 @@
 import { LIVE_COUNT } from "@repo/database/core/live-statement";
 import { queryBuilder } from "@repo/database/core/query";
+import { memberDb } from "@repo/database/core/scoped-db";
 import { readAgent, readAgentRouting } from "@repo/database/models/agent-store";
 import { childConversationId } from "@repo/database/models/ids";
 import { type MessageCursor, messageStandingNow } from "@repo/database/models/message-reads";
@@ -621,7 +622,7 @@ export const agentTranscriptRead = bindLiveRead(AGENT_TRANSCRIPT_READ, {
         return yield* Effect.fail(HOSTED_REFUSAL.INVALID_REQUEST);
       }
 
-      const { agent, target } = yield* reachedAgentById(userId, id);
+      const { agent, target } = yield* reachedAgentById(yield* memberDb(userId), id);
 
       return {
         ownerId: target.userId,
@@ -637,7 +638,10 @@ export const agentTranscriptRead = bindLiveRead(AGENT_TRANSCRIPT_READ, {
     params[TRANSCRIPT_HEAD.QUERY] !== TRANSCRIPT_HEAD.ASKED
       ? Effect.succeed({})
       : Effect.gen(function* () {
-          const { agent, target } = yield* reachedAgentById(params.userId, params.id);
+          const { agent, target } = yield* reachedAgentById(
+            yield* memberDb(params.userId),
+            params.id,
+          );
 
           const head =
             params.call === ""

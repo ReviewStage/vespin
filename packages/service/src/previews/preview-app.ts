@@ -229,7 +229,7 @@ const handedOff = (sandbox: PageSandbox, name: PreviewName, userId: string, retu
 
     if (Option.isNone(found)) return yield* Effect.fail<HostedRefusal>(HOSTED_REFUSAL.NOT_FOUND);
     const agentId = found.value;
-    yield* reachedAgentSession(userId, agentId);
+    yield* reachedAgentSession(yield* memberDb(userId), agentId);
 
     const token = mintPreviewHandoff(sandbox, { userId, agentId }, yield* Clock.currentTimeMillis);
     const target = new URL(PREVIEW_LINK.SESSION_PATH, previewOrigin(sandbox, name));
@@ -528,7 +528,10 @@ const proxyEndpoint = (seams: PreviewProxySeams) =>
       return signInFirst(sandbox, name, request, asked);
     }
 
-    const { sessionId } = yield* reachedAgentSession(member.userId, member.agentId);
+    const { sessionId } = yield* reachedAgentSession(
+      yield* memberDb(member.userId),
+      member.agentId,
+    );
 
     if (sessionId === undefined) return yield* noPreviewFor(request, PREVIEW_PAGE_CAUSE.NO_SESSION);
 
@@ -597,7 +600,10 @@ const upstreamOf = (seams: PreviewProxySeams, name: PreviewName, member: Preview
       return { status: HOSTED_HTTP_STATUS.UNAUTHORIZED };
     }
 
-    const { sessionId } = yield* reachedAgentSession(member.userId, member.agentId);
+    const { sessionId } = yield* reachedAgentSession(
+      yield* memberDb(member.userId),
+      member.agentId,
+    );
 
     if (sessionId === undefined) return { status: HOSTED_HTTP_STATUS.NOT_FOUND };
 

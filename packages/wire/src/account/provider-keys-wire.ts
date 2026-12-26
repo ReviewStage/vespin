@@ -24,6 +24,13 @@ export const PROVIDER_KEY_KIND = {
 
 export type ProviderKeyKind = (typeof PROVIDER_KEY_KIND)[keyof typeof PROVIDER_KEY_KIND];
 
+export const PROVIDER_KEY_SCOPE = {
+  ACCOUNT: "account",
+  WORKSPACE: "workspace",
+} as const;
+
+export const providerKeyScopeSchema = EffectSchema.Literals(Object.values(PROVIDER_KEY_SCOPE));
+
 export const PROVIDER_KEY_STATUS = {
   VERIFIED: "verified",
   INVALID: "invalid",
@@ -77,6 +84,7 @@ export const PROVIDER_KEY_QUERY = {
   KIND: "kind",
   SUBSCRIPTION_ID: "subscriptionId",
   WORKSPACE_ID: "workspaceId",
+  SCOPE: "scope",
 } as const;
 
 const keysWorkspaceField = { workspaceId: EffectSchema.optionalKey(workspaceIdSchema) };
@@ -176,6 +184,7 @@ export type OtherWorkspaceProviders = typeof otherWorkspaceProvidersSchema.Type;
 
 export const providerKeysAnswerSchema = EffectSchema.Struct({
   keys: arrayReadingKnown(providerKeySummarySchema),
+  workspaceKeys: EffectSchema.optionalKey(arrayReadingKnown(providerKeySummarySchema)),
   subscriptions: EffectSchema.optionalKey(arrayReadingKnown(subscriptionKeySummarySchema)),
   connectedFromSource: EffectSchema.optionalKey(arrayReadingKnown(itemKind(providerSchema))),
   availableConnections: EffectSchema.optionalKey(arrayReadingKnown(availableConnectionSchema)),
@@ -327,6 +336,7 @@ export function normalizePastedSecret(pasted: string): string {
 const providerKeySaveFields = {
   provider: providerSchema,
   kind: EffectSchema.optionalKey(providerKeyKindSchema),
+  scope: EffectSchema.optionalKey(providerKeyScopeSchema),
   subscriptionId: EffectSchema.optionalKey(subscriptionIdSchema),
   add: EffectSchema.optionalKey(EffectSchema.Boolean),
   baseUrl: EffectSchema.optionalKey(

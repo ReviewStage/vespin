@@ -292,6 +292,7 @@ export const MANAGER_EXCLUSIONS = {
     workspaceTools: SCREEN_ONLY,
     setDefaultMachine: SECURITY,
     sandboxResume: SCREEN_ONLY,
+    sandboxReset: DESTRUCTIVE,
     terminals: SCREEN_ONLY,
     openTerminal: SCREEN_ONLY,
     renameTerminal: SCREEN_ONLY,

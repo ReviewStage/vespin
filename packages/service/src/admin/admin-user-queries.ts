@@ -9,13 +9,13 @@ import { and, count, eq, gte, max, min, sum } from "drizzle-orm";
 import { Effect, Option, Schema } from "effect";
 import { SqlSchema } from "effect/sql";
 import { standingSupportAccess } from "../auth/auth-policy.js";
-import { isAdminRole } from "./admin-access.js";
 import { meaningfulActions, utcDay } from "./admin-activity-queries.js";
 import { dayStart, lastNDayKeys, windowFetchDays } from "./admin-metrics.js";
 import {
   ACCOUNT_FACE_COLUMNS,
   ACCOUNT_FACE_FIELDS,
   AggregateColumnSchema,
+  accountFace,
   NullableAggregateColumnSchema,
 } from "./admin-queries.js";
 import { type AdminUserSource, calendarDayKeys } from "./admin-user.js";
@@ -152,11 +152,7 @@ export function readAdminUserSource(input: {
 
     return {
       account: {
-        id: row.id,
-        name: row.name,
-        email: row.email,
-        image: row.image,
-        admin: isAdminRole(row.role),
+        ...accountFace(row),
         createdAt: row.createdAt.getTime(),
         signInMethods: signInMethods.map((linked) => linked.providerId),
         supportAccessUntil: standingSupportAccess(row.supportAccessUntil, input.now),

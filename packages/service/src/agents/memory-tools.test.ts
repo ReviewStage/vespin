@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { expect, it } from "@effect/vitest";
 import { Database } from "@repo/database/core/query";
+import { memberDb } from "@repo/database/core/scoped-db";
 import { listMemories, MEMORY_OUTCOME } from "@repo/database/models/memory-store";
 import { user } from "@repo/database/schemas/auth";
 import { getTestDB, openAgentOnOwnTask, openWorkspace } from "@repo/database/testing";
@@ -66,7 +67,9 @@ it.layer(getTestDB())("the coding agent's memory tools", (it) => {
       assert.equal(saved.outcome, MEMORY_OUTCOME.KEPT);
 
       assert.deepEqual(
-        (yield* listMemories(call.workspaceId)).map((kept) => kept.text),
+        (yield* listMemories(yield* memberDb(call.userId), call.workspaceId)).map(
+          (kept) => kept.text,
+        ),
         [fact],
       );
     }),

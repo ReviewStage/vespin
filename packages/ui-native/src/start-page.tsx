@@ -211,9 +211,25 @@ export function MenuChip(props: MenuChipProps) {
   const found = testId === undefined ? [] : [accessibilityIdentifier(testId)];
   const compact = useWindowSizeClass() === WINDOW_SIZE_CLASS.COMPACT;
 
-  if (props.onOpen !== undefined) {
-    const marked = compact && look === MENU_CHIP_LOOK.COMPOSER;
+  const marked =
+    compact &&
+    look === MENU_CHIP_LOOK.COMPOSER &&
+    (props.onOpen !== undefined || props.symbol !== undefined);
 
+  const opens = (
+    <HStack spacing={SPACE.S1}>
+      {marked ? <ChipMark {...leadOf(props)} /> : content}
+      <Image
+        {...glyphImage(GLYPH.MENU_OPENS)}
+        modifiers={[
+          font({ textStyle: TYPE_ROLE.ROW_LINE }),
+          replayShownGlyph(glyphImage(GLYPH.MENU_OPENS), colors.TEXT),
+        ]}
+      />
+    </HStack>
+  );
+
+  if (props.onOpen !== undefined) {
     return (
       <SwiftUIButton
         onPress={props.onOpen}
@@ -224,16 +240,7 @@ export function MenuChip(props: MenuChipProps) {
           ...found,
         ]}
       >
-        <HStack spacing={SPACE.S1}>
-          {marked ? <ChipMark {...leadOf(props)} /> : content}
-          <Image
-            {...glyphImage(GLYPH.MENU_OPENS)}
-            modifiers={[
-              font({ textStyle: TYPE_ROLE.ROW_LINE }),
-              replayShownGlyph(glyphImage(GLYPH.MENU_OPENS), colors.TEXT),
-            ]}
-          />
-        </HStack>
+        {opens}
       </SwiftUIButton>
     );
   }
@@ -258,8 +265,14 @@ export function MenuChip(props: MenuChipProps) {
 
   return (
     <Menu
-      label={content}
-      modifiers={[...chipStyle(look), menuIndicator("visible"), tint(colors.TEXT), ...found]}
+      label={marked ? opens : content}
+      modifiers={[
+        ...chipStyle(look),
+        menuIndicator(marked ? "hidden" : "visible"),
+        tint(colors.TEXT),
+        ...(marked ? [accessibilityLabel(label)] : []),
+        ...found,
+      ]}
     >
       {menu.groups.map((group, at) => (
         <GroupChoices key={at} group={group} />

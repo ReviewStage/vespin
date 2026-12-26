@@ -9,7 +9,6 @@ import { and, desc, eq, gte, lt, sql, sum } from "drizzle-orm";
 import { Effect, Option, Schema } from "effect";
 import { SqlSchema } from "effect/sql";
 import { exemptFromBilling } from "../billing/billing-gate.js";
-import { isAdminRole } from "./admin-access.js";
 import {
   type AdminBillingSource,
   type AdminBillingWorkspaceSource,
@@ -18,7 +17,7 @@ import {
   buildAdminBilling,
   buildAdminWorkspaceBilling,
 } from "./admin-billing.js";
-import { AggregateColumnSchema, findAccountFaces } from "./admin-queries.js";
+import { AggregateColumnSchema, accountFacesById } from "./admin-queries.js";
 import { PERSONAL } from "./admin-workspaces-queries.js";
 import type { AdminSeamEffect } from "./seam.js";
 
@@ -154,11 +153,7 @@ function readWorkspaceBillingSource(
     );
 
     const userIds = memberTotals.flatMap((row) => (row.userId === null ? [] : [row.userId]));
-    const faces = userIds.length === 0 ? [] : yield* findAccountFaces(userIds);
-
-    const faceById = new Map(
-      faces.map(({ role, ...face }) => [face.id, { ...face, admin: isAdminRole(role) }]),
-    );
+    const faceById = yield* accountFacesById(userIds);
 
     return {
       months,

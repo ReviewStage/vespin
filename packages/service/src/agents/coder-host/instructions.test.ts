@@ -3,6 +3,7 @@ import { randomUUID } from "node:crypto";
 import { it } from "@effect/vitest";
 import { RUNNER_HARNESS } from "@repo/agent-runner/protocol";
 import { Database } from "@repo/database/core/query";
+import { memberDb } from "@repo/database/core/scoped-db";
 import {
   type Agent,
   archiveAgent,
@@ -54,7 +55,13 @@ const ON_THE_MAC = "You run straight on the developer's own machine";
 
 const NEVER_ASK_FOR_A_TOKEN = "Never ask anyone for a GitHub token";
 
-const cloudCoderInstructions = (repository: string | null, startBranch?: string) =>
+const cloudCoderInstructions = (
+  repository: string | null,
+  startBranch?: string,
+  cwd?: string,
+  extras: readonly string[] = [],
+  placed: Partial<Pick<Agent, "machine" | "sandboxProvider">> = {},
+) =>
   Effect.gen(function* () {
     const userId = yield* openAccount;
     const task = yield* startTask(userId, { name: "Landing page" });
@@ -68,13 +75,20 @@ const cloudCoderInstructions = (repository: string | null, startBranch?: string)
       prompt: null,
       repository,
       ...(startBranch === undefined ? undefined : { startBranch }),
+      cwd,
       runtime: CONVERSATION_RUNTIME.CLAUDE_CODE,
       machine: AGENT_MACHINE.VERCEL,
     });
 
-    const agent = Option.getOrThrow(started).agent;
+    const agent = { ...Option.getOrThrow(started).agent, ...placed };
 
     return agentCoderInstructions(agent, {
+      repositories: extras.map((each) => ({
+        repository: each,
+        headBranch: null,
+        pullRequest: null,
+        baseBranch: "release",
+      })),
       authorship: undefined,
       workspace: "acme",
       developerName: undefined,
@@ -83,7 +97,7 @@ const cloudCoderInstructions = (repository: string | null, startBranch?: string)
     });
   });
 
-const instructionsOn = (onHostVm: boolean) =>
+const instructionsOn = (onHostVm: boolean, folder?: string, cwd = folder) =>
   Effect.gen(function* () {
     const userId = `user-${randomUUID()}`;
     yield* Effect.flatMap(Database, (db) =>
@@ -106,7 +120,8 @@ const instructionsOn = (onHostVm: boolean) =>
       effort: "high",
       descriptionSnapshot: "# Invitations\n",
       prompt: null,
-      repository: null,
+      repository: folder === undefined ? null : "Acme/Relay",
+      cwd,
       runtime: CONVERSATION_RUNTIME.CLAUDE_CODE,
       machine: AGENT_MACHINE.DEVICE,
       deviceId,
@@ -116,6 +131,21 @@ const instructionsOn = (onHostVm: boolean) =>
     const agent = Option.getOrThrow(started).agent;
 
     return agentCoderInstructions(agent, {
+      ...(folder !== undefined && {
+        place: {
+          cwd: cwd ?? folder,
+          checkoutPath: `${folder}/acme/relay`,
+          sharedFiles: "/tmp/one",
+        },
+        repositories: [
+          {
+            repository: "Acme/Api",
+            headBranch: null,
+            pullRequest: null,
+            baseBranch: "release",
+          },
+        ],
+      }),
       authorship: undefined,
       workspace: "acme",
       developerName: undefined,
@@ -140,6 +170,93 @@ it.layer(getTestDB())("a coding agent's instructions", (it) => {
       Effect.gen(function* () {
         expect(yield* cloudCoderInstructions(null)).not.toContain(NEVER_ASK_FOR_A_TOKEN);
         expect(yield* cloudCoderInstructions("acme/relay")).not.toContain(NEVER_ASK_FOR_A_TOKEN);
+      }),
+  );
+
+  it.effect(
+    "an agent in a sandbox is told the folder each of its repositories is in, and to run git there where its shell starts above them",
+    () =>
+      Effect.gen(function* () {
+        const alone = yield* cloudCoderInstructions("Acme/Relay", "main", "/workspace/acme/relay");
+
+        const among = yield* cloudCoderInstructions("Acme/Relay", "main", "/workspace", [
+          "Acme/Api",
+        ]);
+
+        const onHostVm = yield* cloudCoderInstructions(
+          "Acme/Relay",
+          "main",
+          "/workspace",
+          ["Acme/Api"],
+          { machine: AGENT_MACHINE.DEVICE, sandboxProvider: SANDBOX_PROVIDER.HOST },
+        );
+
+        expect(onHostVm).toContain("`Acme/Api`, at `/workspace/acme/api` on `release`.");
+        expect(alone).toContain(
+          "`Acme/Relay` is checked out at `/workspace/acme/relay` on `main`; Bash starts there.",
+        );
+        expect(among).toContain(
+          "`Acme/Relay` is checked out at `/workspace/acme/relay` on `main`.",
+        );
+        expect(among).toContain("`Acme/Api`, at `/workspace/acme/api` on `release`.");
+        expect(among).toContain("cut your branch from the branch named for it above");
+        expect(among).toContain("Bash starts in `/workspace`, which is no repository itself");
+        expect(alone + among).not.toContain("/workspace/repository");
+      }),
+  );
+
+  it.effect(
+    "an agent in no repository is told every repository's folder, how to open a pull request, and how to work",
+    () =>
+      Effect.gen(function* () {
+        const own = yield* cloudCoderInstructions("Acme/Relay", "main", "/workspace");
+
+        const none = yield* cloudCoderInstructions(null, undefined, "/workspace", [
+          "Acme/Relay",
+          "Acme/Api",
+        ]);
+
+        expect(none).toContain("`Acme/Relay` at `/workspace/acme/relay` on `release`");
+        expect(none).toContain("`Acme/Api` at `/workspace/acme/api`");
+
+        for (const line of [
+          AGENT_TOOL.OPEN_PULL_REQUEST,
+          AGENT_TOOL.POST_PULL_REQUEST_EVIDENCE,
+          "never merge or arm auto-merge",
+        ]) {
+          expect(own).toContain(line);
+          expect(none).toContain(line);
+        }
+
+        expect(none).toContain(
+          "with `base` naming the branch named for that repository above, or its default branch where none is named",
+        );
+        expect(none).not.toContain("null");
+      }),
+  );
+
+  it.effect(
+    "an agent on a Mac whose shell starts above its repositories is told the folder each is in there, and none in the cloud's",
+    () =>
+      Effect.gen(function* () {
+        const folder = "/Users/fixture/.vespin/agents/one";
+        const told = yield* instructionsOn(false, folder);
+
+        expect(told).toContain(`\`Acme/Relay\` is checked out at \`${folder}/acme/relay\``);
+        expect(told).toContain(`\`Acme/Api\`, at \`${folder}/acme/api\` on \`release\`.`);
+        expect(told).toContain(`repositories are at \`${folder}/<owner>/<name>\``);
+        expect(told).not.toContain("/workspace");
+      }),
+  );
+
+  it.effect(
+    "an agent on a Mac started with one repository is told the folder of one connected since",
+    () =>
+      Effect.gen(function* () {
+        const folder = "/Users/fixture/.vespin/agents/one";
+        const told = yield* instructionsOn(false, folder, `${folder}/acme/relay`);
+
+        expect(told).toContain(`\`Acme/Api\`, at \`${folder}/acme/api\` on \`release\`.`);
       }),
   );
 
@@ -198,7 +315,9 @@ it.layer(getTestDB())("a coding agent's instructions", (it) => {
         );
 
         const customizedChief = Option.getOrThrow(
-          yield* changedAgent(userId, chief, { instructions: "Focus on reliability." }),
+          yield* changedAgent(yield* memberDb(userId), chief, {
+            instructions: "Focus on reliability.",
+          }),
         ).agent;
 
         expect(yield* renderFor(customizedChief, "Ada")).toContain(
@@ -206,7 +325,7 @@ it.layer(getTestDB())("a coding agent's instructions", (it) => {
         );
 
         const clearedChief = Option.getOrThrow(
-          yield* changedAgent(userId, customizedChief, { instructions: "" }),
+          yield* changedAgent(yield* memberDb(userId), customizedChief, { instructions: "" }),
         ).agent;
 
         expect(yield* renderFor(clearedChief, "Ada")).not.toContain("<instructions>");
@@ -234,7 +353,9 @@ it.layer(getTestDB())("a coding agent's instructions", (it) => {
         );
 
         const customizedTemplate = Option.getOrThrow(
-          yield* changedAgent(userId, templated, { instructions: "Own billing APIs." }),
+          yield* changedAgent(yield* memberDb(userId), templated, {
+            instructions: "Own billing APIs.",
+          }),
         ).agent;
 
         expect(customizedTemplate.managerTemplate).toBeNull();
@@ -379,7 +500,11 @@ it.layer(getTestDB())("a coding agent's instructions", (it) => {
         yield* joinWorkspace(workspaceId, ben);
 
         const named = (userId: string, manager: Agent, title: string, instructions: string) =>
-          Effect.asVoid(changedAgent(userId, manager, { title, instructions }));
+          Effect.asVoid(
+            Effect.flatMap(memberDb(userId), (db) =>
+              changedAgent(db, manager, { title, instructions }),
+            ),
+          );
 
         const shared = yield* openManagerAgent(ada, workspaceId);
         yield* named(ada, shared, "frontend", "# You own the **web UI**.\n\n- Reuse components.");
@@ -391,7 +516,7 @@ it.layer(getTestDB())("a coding agent's instructions", (it) => {
         yield* named(ben, both, "qa", "");
         yield* joinManager(both.id, ada);
         const archived = yield* openManagerAgent(ada, workspaceId);
-        yield* archiveAgent(ada, archived.id, true);
+        yield* archiveAgent(yield* memberDb(ada), archived.id, true);
         const elsewhere = yield* openManagerAgent(ada);
 
         const adasChief = yield* openChiefOfStaff(ada, workspaceId);
@@ -606,8 +731,8 @@ it.layer(getTestDB())("a coding agent's instructions", (it) => {
             yield* TestClock.adjust("1 second");
 
             const kept = yield* rememberMemory(
+              yield* memberDb(userId),
               workspaceId,
-              userId,
               text,
               replaces,
               undefined,
@@ -641,8 +766,8 @@ it.layer(getTestDB())("a coding agent's instructions", (it) => {
         }
 
         const over = yield* rememberMemory(
+          yield* memberDb(userId),
           workspaceId,
-          userId,
           "One more pinned memory.",
           undefined,
           undefined,

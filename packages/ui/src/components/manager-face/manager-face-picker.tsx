@@ -15,7 +15,7 @@ import { noMatchWords } from "@repo/features/words";
 import { type RefObject, useCallback, useId, useMemo, useRef, useState } from "react";
 import { SmilePlusIcon } from "../../icons/icons.js";
 import { BUTTON_SIZE, type ButtonSize } from "../button/button.js";
-import { CHOICE_BAR_LOOK, ChoiceBar } from "../choice-bar/choice-bar.js";
+import { CHOICE_BAR_LOOK, CHOICE_BAR_SIZE, ChoiceBar } from "../choice-bar/choice-bar.js";
 import {
   ICON_PICKER_HEIGHT,
   IconPicker,
@@ -501,6 +501,7 @@ export function ManagerFacePicker({
             setKind(next);
           }}
           look={CHOICE_BAR_LOOK.SEGMENTED}
+          size={height === ICON_PICKER_HEIGHT.HUG ? CHOICE_BAR_SIZE.COMPACT : undefined}
           panels={(each) => ({ tab: tabIds[each], panel: panelId })}
         />
       }

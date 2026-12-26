@@ -3732,11 +3732,6 @@ export const composeTasks = /* @__PURE__ */ Effect.fn("host/composeTasks")(funct
 
         return end ?? (yield* settledRunRead(workspaceId, userId, collections));
       }),
-    TASKS_PERSON_PAGE: ({ workspaceId, personId }) =>
-      Effect.map(
-        readPersonPage(workspaceId, personId),
-        (read) => read ?? { failure: TASK_CALL_FAILURE.UNANSWERED },
-      ),
     TASKS_REVISIONS: ({ taskId, before }) =>
       Effect.gen(function* () {
         if (!gate()) return { failure: TASK_CALL_FAILURE.UNANSWERED };

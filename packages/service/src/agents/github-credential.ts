@@ -144,6 +144,12 @@ function heldToRepository(credential: RepositoryCredential): HeaderScope {
   return { url: repositoryUrl(credential.fullName), header: gitHeader(credential) };
 }
 
+function heldToOwner(credential: RepositoryCredential): HeaderScope {
+  const [owner] = credential.fullName.split("/");
+
+  return { url: `${GITHUB_ORIGIN}${owner}/`, header: gitHeader(credential) };
+}
+
 function agentScope(credential: RepositoryCredential): HeaderScope {
   return credential.access.kind === GITHUB_ACCESS.TOKEN
     ? heldToRepository(credential)
@@ -169,15 +175,18 @@ export function cloneCommandEnv(
   return gitConfigEnv(credentials.map(heldToRepository));
 }
 
-export function cloneConfigFile(
-  credentials: readonly RepositoryCredential[],
-): Redacted.Redacted<string> {
+function configFile(scopes: readonly HeaderScope[]): Redacted.Redacted<string> {
   return Redacted.make(
-    credentials
-      .map(heldToRepository)
+    scopes
       .map(({ url, header }) => `[http "${url}"]\n\textraheader =\n\textraheader = ${header}\n`)
       .join(""),
   );
+}
+
+export function cloneConfigFile(
+  credentials: readonly RepositoryCredential[],
+): Redacted.Redacted<string> {
+  return configFile(credentials.map(heldToRepository));
 }
 
 export function includedConfigEnv(path: string) {
@@ -193,10 +202,6 @@ export function githubCommandEnv(credential: RepositoryCredential) {
     ...gitConfigEnv([agentScope(credential)]),
     [GH_TOKEN_ENV]: Redacted.value(credential.token),
   };
-}
-
-export function githubSecrets(credential: RepositoryCredential): readonly string[] {
-  return [Redacted.value(credential.token), gitHeader(credential)];
 }
 
 export function gitCredentialUrl(url: string, access: GitCredentialAccess): string {
@@ -228,7 +233,11 @@ function configEnv(entries: readonly (readonly [string, string])[]): Record<stri
   ]);
 }
 
-export function boxRunnerEnv(helper: BoxHelper, proxyToken: Redacted.Redacted<string>) {
+export function boxRunnerEnv(
+  helper: BoxHelper,
+  proxyToken: Redacted.Redacted<string>,
+  proxied: readonly string[] = [],
+) {
   const proxy = new URL(GIT_PROXY_PATH, helper.url).href;
 
   return {
@@ -241,6 +250,10 @@ export function boxRunnerEnv(helper: BoxHelper, proxyToken: Redacted.Redacted<st
       [HTTP_PATH_KEY, "true"],
       ["push.negotiate", "true"],
       [`http.${proxy}.postBuffer`, String(PROXY_POST_BUFFER_BYTES)],
+      ...proxied.map(
+        (repository) =>
+          [`url.${proxy}${repository}.insteadOf`, `${GITHUB_ORIGIN}${repository}`] as const,
+      ),
     ]),
     [RUNNER_ENV.GIT_CREDENTIAL_URL]: helper.url,
     [RUNNER_ENV.GIT_CREDENTIAL_TOKEN]: Redacted.value(helper.token),
@@ -309,17 +322,17 @@ export function githubCredentialSetup(
 }
 
 export function githubHeaderFiles(
-  credential: RepositoryCredential | undefined,
+  credentials: readonly RepositoryCredential[],
 ): readonly GitHubCredentialFile[] {
-  if (credential === undefined) return RETIRED_HOME_FILES.map(removed);
+  const [first, ...others] = credentials;
 
-  const { url, header } = agentScope(credential);
+  if (first === undefined) return RETIRED_HOME_FILES.map(removed);
 
   return [
-    { path: HEADER_HOME_FILE.TOKEN, contents: Redacted.make(Redacted.value(credential.token)) },
+    { path: HEADER_HOME_FILE.TOKEN, contents: Redacted.make(Redacted.value(first.token)) },
     {
       path: HEADER_HOME_FILE.GIT_CONFIG,
-      contents: Redacted.make(`[http "${url}"]\n\textraheader = ${header}\n`),
+      contents: configFile([agentScope(first), ...others.map(heldToOwner)]),
     },
   ];
 }

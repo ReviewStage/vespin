@@ -291,7 +291,7 @@ it.layer(getTestDB())("the message a Manager's call came from", (it) => {
         const caller = callerOf(manager);
 
         const auto = Option.getOrThrow(
-          yield* createAutomation(owner, {
+          yield* createAutomation(yield* memberDb(owner), {
             organizationId: workspaceId,
             name: "Nightly check",
             trigger: { kind: AUTOMATION_TRIGGER.SCHEDULE, cron: "0 9 * * *", timezone: "UTC" },

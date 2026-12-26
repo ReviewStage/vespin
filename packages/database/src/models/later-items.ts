@@ -1,8 +1,10 @@
 import { and, asc, desc, eq, inArray, isNotNull, isNull, lte, min, sql } from "drizzle-orm";
 import { Clock, DateTime, Effect, Option, Schema } from "effect";
 import { SqlSchema } from "effect/sql";
+import { MemberDatabaseSchema } from "../core/member-database.js";
 import { Database, type DatabaseServices, type StoreFailure } from "../core/query.js";
 import { findRowOption, findRows, type RowOf } from "../core/rows.js";
+import type { MemberDatabase } from "../core/scoped-db.js";
 import { CURRENT_TXID, TXID_RETURNING, TxidRowSchema } from "../core/txid.js";
 import { LATER_SUBJECT } from "../later-vocabulary.js";
 import { inboxMessage } from "../schemas/inbox-message.js";
@@ -64,6 +66,8 @@ const PENDING = and(
   isNull(laterItem.notifiedAt),
 );
 
+const ReachedRowSchema = Schema.Struct({ db: MemberDatabaseSchema, id: Schema.String });
+
 const OwnRowSchema = Schema.Struct({ userId: Schema.String, id: Schema.String });
 
 const upsertMessageItem = SqlSchema.findOne({
@@ -94,29 +98,19 @@ const upsertMessageItem = SqlSchema.findOne({
 });
 
 const updateRemindAt = SqlSchema.findAll({
-  Request: Schema.Struct({ ...OwnRowSchema.fields, remindAt: Schema.NullOr(Schema.Date) }),
+  Request: Schema.Struct({ ...ReachedRowSchema.fields, remindAt: Schema.NullOr(Schema.Date) }),
   Result: TxidRowSchema,
-  execute: ({ userId, id, remindAt }) =>
-    Database.use((db) =>
-      db
-        .update(laterItem)
-        .set({ remindAt, notifiedAt: null })
-        .where(and(eq(laterItem.userId, userId), eq(laterItem.id, id)))
-        .returning(TXID_RETURNING),
-    ),
+  execute: ({ db, id, remindAt }) =>
+    db
+      .updateLaterItems({ remindAt, notifiedAt: null }, eq(laterItem.id, id))
+      .returning(TXID_RETURNING),
 });
 
 const updateCompletedAt = SqlSchema.findAll({
-  Request: Schema.Struct({ ...OwnRowSchema.fields, completedAt: Schema.NullOr(Schema.Date) }),
+  Request: Schema.Struct({ ...ReachedRowSchema.fields, completedAt: Schema.NullOr(Schema.Date) }),
   Result: TxidRowSchema,
-  execute: ({ userId, id, completedAt }) =>
-    Database.use((db) =>
-      db
-        .update(laterItem)
-        .set({ completedAt })
-        .where(and(eq(laterItem.userId, userId), eq(laterItem.id, id)))
-        .returning(TXID_RETURNING),
-    ),
+  execute: ({ db, id, completedAt }) =>
+    db.updateLaterItems({ completedAt }, eq(laterItem.id, id)).returning(TXID_RETURNING),
 });
 
 const completeOnMessages = SqlSchema.void({
@@ -131,15 +125,9 @@ const completeOnMessages = SqlSchema.void({
 });
 
 const deleteOwnItem = SqlSchema.findAll({
-  Request: OwnRowSchema,
+  Request: ReachedRowSchema,
   Result: TxidRowSchema,
-  execute: ({ userId, id }) =>
-    Database.use((db) =>
-      db
-        .delete(laterItem)
-        .where(and(eq(laterItem.userId, userId), eq(laterItem.id, id)))
-        .returning(TXID_RETURNING),
-    ),
+  execute: ({ db, id }) => db.deleteLaterItems(eq(laterItem.id, id)).returning(TXID_RETURNING),
 });
 
 const findOwnItems = findRows({
@@ -250,14 +238,14 @@ function armingNextReminder<A>(userId: string, write: LaterItemsEffect<A>): Late
 }
 
 export function putLaterItem(
-  userId: string,
+  db: MemberDatabase,
   subject: LaterSubject,
   remindAt: Date | null,
 ): LaterItemsEffect<LaterItemPut> {
   return armingNextReminder(
-    userId,
+    db.userId,
     Effect.flatMap(DateTime.nowAsDate, (now) =>
-      upsertMessageItem({ userId, messageId: subject.messageId, remindAt, now }).pipe(
+      upsertMessageItem({ userId: db.userId, messageId: subject.messageId, remindAt, now }).pipe(
         Effect.catchTag("NoSuchElementError", Effect.die),
       ),
     ),
@@ -265,34 +253,37 @@ export function putLaterItem(
 }
 
 export function remindLaterItem(
-  userId: string,
+  db: MemberDatabase,
   id: string,
   remindAt: Date | null,
 ): LaterItemsEffect<string | undefined> {
-  return armingNextReminder(userId, Effect.map(updateRemindAt({ userId, id, remindAt }), txidOf));
+  return armingNextReminder(db.userId, Effect.map(updateRemindAt({ db, id, remindAt }), txidOf));
 }
 
 export function completeLaterItem(
-  userId: string,
+  db: MemberDatabase,
   id: string,
 ): LaterItemsEffect<string | undefined> {
   return Effect.flatMap(DateTime.nowAsDate, (now) =>
-    Effect.map(updateCompletedAt({ userId, id, completedAt: now }), txidOf),
+    Effect.map(updateCompletedAt({ db, id, completedAt: now }), txidOf),
   );
 }
 
 export function uncompleteLaterItem(
-  userId: string,
+  db: MemberDatabase,
   id: string,
 ): LaterItemsEffect<string | undefined> {
   return armingNextReminder(
-    userId,
-    Effect.map(updateCompletedAt({ userId, id, completedAt: null }), txidOf),
+    db.userId,
+    Effect.map(updateCompletedAt({ db, id, completedAt: null }), txidOf),
   );
 }
 
-export function removeLaterItem(userId: string, id: string): LaterItemsEffect<string | undefined> {
-  return Effect.map(deleteOwnItem({ userId, id }), txidOf);
+export function removeLaterItem(
+  db: MemberDatabase,
+  id: string,
+): LaterItemsEffect<string | undefined> {
+  return Effect.map(deleteOwnItem({ db, id }), txidOf);
 }
 
 export function completeLaterItemsOn(

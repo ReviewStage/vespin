@@ -3,6 +3,7 @@ export const HOST_CAPABILITY = {
   MICROPHONE: "microphone",
   MACHINE_COMMANDS: "macCommands",
   MAC_TERMINAL: "macTerminal",
+  REPOSITORY_FOLDERS: "repositoryFolders",
   TERMINALS: "terminals",
   LOCAL_TERMINALS: "localTerminals",
   PORT_FORWARDS: "portForwards",

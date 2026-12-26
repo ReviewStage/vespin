@@ -1,7 +1,9 @@
+import { hostedOperations } from "@repo/features/contract";
 import { SETTINGS_PAGE } from "@repo/settings";
 import type { UserIdResolver } from "../http/http-effect.js";
 import { settleSetupAsks } from "../inbox/setup-asks.js";
-import { accountMiddleware, hosted, keyRingIfHeld, keyRingMiddleware } from "../orpc/base.js";
+import { accountMiddleware, hosted, hostedKeyRing, keyRingIfHeld } from "../orpc/base.js";
+import { handle } from "../orpc/handle.js";
 import {
   addCustomMcpServer,
   deleteCustomMcpServer,
@@ -16,34 +18,38 @@ export interface CustomMcpProcedureSeams {
 }
 
 export function customMcpProcedures(seams: CustomMcpProcedureSeams) {
-  const signedIn = hosted.customMcpServers.use(accountMiddleware(seams.resolveUserId));
-  const keyed = signedIn.use(keyRingMiddleware);
+  const resource = hosted.customMcpServers.use(accountMiddleware(seams.resolveUserId));
 
-  return {
-    list: signedIn.list.effect(function* ({ context: { userId } }) {
-      return yield* listCustomMcpServersAnswer(yield* keyRingIfHeld, userId);
+  return resource.router({
+    list: handle(hostedOperations["customMcpServers.list"], function* ({ db }) {
+      return yield* listCustomMcpServersAnswer(yield* keyRingIfHeld, db);
     }),
 
-    add: keyed.add.effect(function* ({ input, context: { userId, ring, request } }) {
-      const answer = yield* onPublicFetch(addCustomMcpServer(ring, userId, input, request.url));
+    add: handle(hostedOperations["customMcpServers.add"], function* ({ input, db, request }) {
+      const ring = yield* hostedKeyRing;
+      const answer = yield* onPublicFetch(addCustomMcpServer(ring, db, input, request.url));
 
-      if (answer.added) yield* settleSetupAsks(userId, SETTINGS_PAGE.CONNECTED_ACCOUNTS);
+      if (answer.added) yield* settleSetupAsks(db.userId, SETTINGS_PAGE.CONNECTED_ACCOUNTS);
 
       return answer;
     }),
 
-    update: keyed.update.effect(function* ({ input, context: { userId, ring, request } }) {
-      return yield* onPublicFetch(updateCustomMcpServer(ring, userId, input, request.url));
+    update: handle(hostedOperations["customMcpServers.update"], function* ({ input, db, request }) {
+      const ring = yield* hostedKeyRing;
+
+      return yield* onPublicFetch(updateCustomMcpServer(ring, db, input, request.url));
     }),
 
-    delete: signedIn.delete.effect(function* ({ input, context: { userId } }) {
-      yield* deleteCustomMcpServer(userId, input.name);
+    delete: handle(hostedOperations["customMcpServers.delete"], function* ({ input, db }) {
+      yield* deleteCustomMcpServer(db, input.name);
 
-      return yield* listCustomMcpServersAnswer(yield* keyRingIfHeld, userId);
+      return yield* listCustomMcpServersAnswer(yield* keyRingIfHeld, db);
     }),
 
-    signIn: keyed.signIn.effect(function* ({ input, context: { userId, ring, request } }) {
-      return yield* onPublicFetch(signInCustomMcpServer(ring, userId, input.name, request.url));
+    signIn: handle(hostedOperations["customMcpServers.signIn"], function* ({ input, db, request }) {
+      const ring = yield* hostedKeyRing;
+
+      return yield* onPublicFetch(signInCustomMcpServer(ring, db, input.name, request.url));
     }),
-  };
+  });
 }
