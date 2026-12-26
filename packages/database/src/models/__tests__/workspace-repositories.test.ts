@@ -19,7 +19,11 @@ import {
   workspaceDb,
 } from "../../testing/index.js";
 import { noteGitHubRepositories, noteGitHubRepository } from "../github-repositories.js";
-import { checkedAppRepositoryIds, setAppRepositoriesChecked } from "../workspace-repositories.js";
+import {
+  checkedAppRepositoryIds,
+  moveAppRepositories,
+  setAppRepositoriesChecked,
+} from "../workspace-repositories.js";
 import {
   removeRepositorySetup,
   setRepositorySetup,
@@ -27,6 +31,7 @@ import {
 } from "../workspace-sandbox-script-store.js";
 import {
   addWorkspaceTokenRepositories,
+  listWorkspaceTokenRepositories,
   removeWorkspaceTokenRepositories,
 } from "../workspace-token-repository-store.js";
 
@@ -124,6 +129,43 @@ it.layer(getTestDB())("a workspace's repositories by GitHub id", (it) => {
 
       expect(yield* rowsOf(workspace)).toEqual([{ ...NOTHING, repository, archive: "pnpm clean" }]);
       expect(yield* rowsOf(elsewhere)).toEqual([{ ...NOTHING, repository, setup: "theirs" }]);
+    }),
+  );
+
+  it.effect("a repository the App takes over is no longer connected on a member's token", () =>
+    Effect.gen(function* () {
+      const [owner, stranger] = [yield* openAccount, yield* openAccount];
+      const workspace = yield* openWorkspace(owner);
+      const target = yield* openWorkspace(owner);
+      const elsewhere = yield* openWorkspace(stranger);
+      const owners = yield* memberDb(owner);
+      const strangers = yield* memberDb(stranger);
+      const login = `Acme-${randomUUID()}`;
+      const [name, kept] = [`${login}/taken`, `${login}/kept`];
+      const sighting = { id: yield* registered(name), fullName: name, updatedAt: new Date(1) };
+      yield* registered(kept);
+
+      const connectedIn = (db: typeof owners, place: string) =>
+        Effect.map(listWorkspaceTokenRepositories(db, place), (rows) =>
+          rows.map((row) => row.repository).toSorted(),
+        );
+
+      const names = [name.toLowerCase(), kept];
+      yield* addWorkspaceTokenRepositories(owners, workspace, names, new Date(1));
+      yield* addWorkspaceTokenRepositories(owners, target, names, new Date(1));
+      yield* addWorkspaceTokenRepositories(strangers, elsewhere, [name], new Date(1));
+
+      yield* setAppRepositoriesChecked(strangers, workspace, [sighting], true, new Date(2));
+      expect(yield* connectedIn(owners, workspace)).toHaveLength(2);
+
+      yield* setAppRepositoriesChecked(owners, workspace, [sighting], true, new Date(2));
+      expect(yield* connectedIn(owners, workspace)).toEqual([kept]);
+      expect((yield* rowsOf(workspace))[0]).toEqual({ ...NOTHING, repository: sighting.id });
+      expect(yield* connectedIn(owners, target)).toHaveLength(2);
+
+      yield* moveAppRepositories(workspace, target, [login]);
+      expect(yield* connectedIn(owners, target)).toEqual([kept]);
+      expect(yield* connectedIn(strangers, elsewhere)).toEqual([name]);
     }),
   );
 
