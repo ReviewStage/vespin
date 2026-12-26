@@ -81,11 +81,17 @@ import {
 import { RUN_ACTION_WORDS, runActionMenuLabel } from "@repo/features/run-actions-model";
 import { SEARCH_FOUND_KIND } from "@repo/features/search-found-model";
 import { SURFACE_FAMILY, SURFACE_KIND } from "@repo/features/surface-open";
+import { SYNC_FAMILY } from "@repo/features/sync-families";
 import type { StopAgentsWords } from "@repo/features/tasks-model";
 import { TRANSCRIPT_COPY, type TranscriptCopy } from "@repo/features/transcript-copy";
 import { blankAgentLine } from "@repo/features/voice-call-words";
 import { PATH_OPENS } from "@repo/features/words";
-import { selectInboxReader, selectWorkspaces, shareAppState } from "@repo/host/app-state-reads";
+import {
+  selectInboxReader,
+  selectSyncApplied,
+  selectWorkspaces,
+  shareAppState,
+} from "@repo/host/app-state-reads";
 import { HELD_STANDING, heldValue, standingHolds } from "@repo/host/held-read";
 import { APP_COMMAND, APP_SHORTCUTS } from "@repo/settings/shortcuts";
 import {
@@ -314,8 +320,9 @@ function keptMembersHeld(
 const TRANSCRIPT_OPEN = {
   family: SURFACE_FAMILY.TRANSCRIPTS,
   kind: SURFACE_KIND.TRANSCRIPT,
-  switched: false,
 } as const;
+
+const SELECT_TRANSCRIPTS_APPLIED = selectSyncApplied(SYNC_FAMILY.TRANSCRIPTS.switch);
 
 const UNLISTED_AGENT = "Agent";
 
@@ -894,13 +901,20 @@ const AgentConversation = memo(function AgentConversation({
 
   const timesTranscript = shown !== undefined && shown.kind !== AGENT_KIND.MANAGER;
 
+  const { data: switched = false } = useQuery({
+    ...appStateQuery,
+    select: SELECT_TRANSCRIPTS_APPLIED,
+  });
+
+  const timed = useMemo(() => ({ ...TRANSCRIPT_OPEN, switched }), [switched]);
+
   const surfaceOpenDrawn = useSurfaceOpenSpan(
     id,
     {
       heldSome: (transcript?.messages.length ?? 0) > 0 || (transcript?.pages ?? 0) > 0,
       heldNewest: transcript?.word?.caughtUp === true,
     },
-    timesTranscript ? TRANSCRIPT_OPEN : undefined,
+    timesTranscript ? timed : undefined,
     timesTranscript
       ? { newest: transcript?.word?.caughtUp === true, rows: transcript?.messages.length ?? 0 }
       : undefined,
