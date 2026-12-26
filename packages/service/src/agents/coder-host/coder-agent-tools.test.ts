@@ -110,6 +110,7 @@ import {
   DESCRIPTION_ACTOR,
   TASK_BOUNDS,
   TASK_PRIORITY,
+  TASK_RELATION_KIND,
   TASK_STATUS,
 } from "@repo/features/task-wire";
 import { memorySandbox } from "@repo/sandbox/testing";
@@ -206,6 +207,7 @@ import {
   type SessionMessage,
 } from "../sessions/agent-sessions.js";
 import { TASK_BLOCK_REFUSAL } from "../task-block-changes.js";
+import { runChangeTaskRelation } from "../task-relation-tools.js";
 import { NO_SECTION_DELETED, TASK_SECTION_TOOL_REFUSAL } from "../task-section-tools.js";
 import {
   CREATE_TASK_REFUSAL,
@@ -3905,6 +3907,19 @@ test("update_task names its task and the tasks it blocks by their keys, read in 
   );
 });
 
+const withoutTable = async (table: string, asking: () => Promise<WireRecord>) => {
+  const rename = (from: string, to: string) =>
+    database.run(Database.use((db) => db.execute(sql.raw(`alter table ${from} rename to ${to}`))));
+
+  await rename(table, `${table}_away`);
+
+  try {
+    return await asking();
+  } finally {
+    await rename(`${table}_away`, table);
+  }
+};
+
 test("create_task and read_task refuse in the task's own words when the store fails, and create_task asks for a changed call when its id is taken", async () => {
   const { workspaceId, elsewhere, plans: tasks, agents } = await openWorkspaces();
   const { caller, otherWorkspaces } = agents;
@@ -3915,21 +3930,6 @@ test("create_task and read_task refuse in the task's own words when the store fa
   const notSaved = {
     status: ACTION_RESULT_STATUS.REJECTED,
     reason: "Not run: the task could not be saved just now. The call may be made again.",
-  };
-
-  const withoutTable = async (table: string, asking: () => Promise<WireRecord>) => {
-    const rename = (from: string, to: string) =>
-      database.run(
-        Database.use((db) => db.execute(sql.raw(`alter table ${from} rename to ${to}`))),
-      );
-
-    await rename(table, `${table}_away`);
-
-    try {
-      return await asking();
-    } finally {
-      await rename(`${table}_away`, table);
-    }
   };
 
   expect(
@@ -3964,6 +3964,80 @@ test("create_task and read_task refuse in the task's own words when the store fa
       "the same id; change the name or description and call again.",
   });
   expect(await tasksNamed(caller.userId, workspaceId, "Unsaved")).toEqual([]);
+});
+
+test("list_tasks, update_task, change_task_relation, create_section, and delete_section refuse in their own words when the store fails", async () => {
+  const { workspaceId, plans: tasks, agents } = await openWorkspaces();
+  const { caller } = agents;
+  const agentSessions = await fakeCoderSessions(workspaceId);
+  const call = await peerCaller(hostOf(), caller, agentSessions.services);
+
+  const refused = (reason: string) => ({ status: ACTION_RESULT_STATUS.REJECTED, reason });
+
+  const taskNotSaved = refused(
+    "Not run: the task could not be saved just now. The call may be made again.",
+  );
+
+  const sectionsNotWritten = refused(
+    "Not run: the sections could not be written just now. The call may be made again.",
+  );
+
+  const changeRelation = () =>
+    database.run(
+      Effect.gen(function* () {
+        const agentSessionsAs = yield* sessionsRouter;
+
+        return yield* runChangeTaskRelation(
+          {
+            caller: {
+              kind: AGENT_CALLER.MEMBER,
+              userId: caller.userId,
+              workspaceId,
+              clientId: "test-client",
+            },
+            agentSessions: agentSessionsAs(caller.userId),
+            agentSessionsAs,
+            writer: storeWriter({ tools: CODER_TOOL_SET }),
+            clientKey: randomUUID(),
+          },
+          unparsedWire({
+            taskId: tasks.billing,
+            otherTaskId: tasks.invitations,
+            from: TASK_RELATION_KIND.BLOCKS,
+            to: TASK_RELATION_KIND.BLOCKED_BY,
+          }),
+        );
+      }).pipe(
+        Effect.provide(
+          Layer.mergeAll(agentSessions.services, modelCatalogOf(CATALOG), memorySandbox().layer),
+        ),
+      ),
+    );
+
+  expect(await withoutTable("task_follower", () => call(AGENT_TOOL.LIST_TASKS, {}))).toEqual(
+    refused("Not listed: the tasks could not be read just now. The call may be made again."),
+  );
+  expect(
+    await withoutTable("task_section", () =>
+      call(AGENT_TOOL.UPDATE_TASK, { taskId: tasks.billing, sectionId: null }),
+    ),
+  ).toEqual(taskNotSaved);
+  expect(
+    await withoutTable("inbox_item", () =>
+      call(AGENT_TOOL.UPDATE_TASK, { taskId: tasks.billing, status: TASK_STATUS.DONE }),
+    ),
+  ).toEqual(taskNotSaved);
+  expect(await withoutTable("task_block", changeRelation)).toEqual(
+    refused("Not run: the relation could not be saved just now. The call may be made again."),
+  );
+  expect(
+    await withoutTable("task_section", () => call(AGENT_TOOL.CREATE_SECTION, { title: "Growth" })),
+  ).toEqual(sectionsNotWritten);
+  expect(
+    await withoutTable("task_section", () =>
+      call(AGENT_TOOL.DELETE_SECTION, { sectionId: randomUUID() }),
+    ),
+  ).toEqual(sectionsNotWritten);
 });
 
 test("read_task reads a teammate's task of the caller's workspace by its id or its key with its description as saved, reads a long description on from each nextOffset, and reads no task of another workspace", async () => {

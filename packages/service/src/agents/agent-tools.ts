@@ -286,6 +286,7 @@ export const AGENT_TOOL_REFUSAL = {
     "manager as a Manager's id or mention link or null, by a status " +
     `(${Object.values(TASK_STATUS).join(", ")}), and by an assignee as a member's mention link ` +
     "or null, and page them by an offset of 0 or more.",
+  STORE_TASKS: "Not listed: the tasks could not be read just now. The call may be made again.",
   NO_AGENT: `Not run: no agent of your workspace has that id; ${AGENT_TOOL.LIST_AGENTS} names them.`,
   NO_WORKSPACE:
     "Not run: your workspace could not be read for you, so no agent is reached from here.",
@@ -338,6 +339,7 @@ export const UPDATE_TASK_REFUSAL = {
     `Not run: ${AGENT_TOOL.UPDATE_TASK} takes no archived; a task is never archived. Move it with status ` +
     `(${Object.values(TASK_STATUS).join(", ")}), and archive or bring back its agents with ` +
     `${AGENT_TOOL.ARCHIVE_AGENT} or ${AGENT_TOOL.UNARCHIVE_AGENT}, each by its agentId.`,
+  STORE: "Not run: the task could not be saved just now. The call may be made again.",
 } as const;
 
 const UPDATE_TASK_ID = { opening: "Not run", field: "taskId" } as const;
@@ -2954,7 +2956,7 @@ function changeRefusalWords(refusal: HostedRefusal, named: ChangeRefusable): str
     case HOSTED_API_ERROR.INVALID_REQUEST:
       return invalidChangeWords(named);
     default:
-      return AGENT_TOOL_REFUSAL.STORE;
+      return UPDATE_TASK_REFUSAL.STORE;
   }
 }
 
@@ -3170,6 +3172,7 @@ export function runUpdateTask(
         blocksNamed: blocking !== undefined,
       });
     }),
+    UPDATE_TASK_REFUSAL.STORE,
   );
 }
 
@@ -3593,6 +3596,7 @@ export function runListTasks(
         };
       }),
     ),
+    AGENT_TOOL_REFUSAL.STORE_TASKS,
   );
 }
 
