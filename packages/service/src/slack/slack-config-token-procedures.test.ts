@@ -48,6 +48,7 @@ const openSlackMember = Effect.gen(function* () {
     organizationId: workspaceId,
     teamId: "T0001",
     teamName: "Team",
+    teamUrl: "https://team.slack.com/",
     userId,
   });
 

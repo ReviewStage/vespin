@@ -202,6 +202,7 @@ const openManagerWithToken = (
       organizationId: workspaceId,
       teamId: TEAM_ID,
       teamName: "Team",
+      teamUrl: "https://team.slack.com/",
       userId,
     });
 

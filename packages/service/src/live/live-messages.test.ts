@@ -1415,6 +1415,7 @@ it.layer(getTestDB())("the messages read", (it) => {
           organizationId: workspaceId,
           teamId: "T0001",
           teamName: "Team",
+          teamUrl: "https://team.slack.com/",
           userId: dana,
         });
         yield* recordSlackAgentThread({
