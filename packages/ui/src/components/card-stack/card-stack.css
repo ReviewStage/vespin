@@ -38,11 +38,11 @@
   }
 
   .ui-card-stack-deck[data-behind="1"] {
-    --ui-card-stack-reserve: var(--ui-space-8);
+    --ui-card-stack-reserve: var(--ui-space-12);
   }
 
   .ui-card-stack-deck[data-behind="2"] {
-    --ui-card-stack-reserve: var(--ui-space-16);
+    --ui-card-stack-reserve: var(--ui-space-24);
   }
 
   .ui-card-stack-behind {
@@ -53,18 +53,21 @@
     border-radius: var(--ui-card-radius);
     background: var(--ui-color-surface);
     pointer-events: none;
+    animation: ui-card-stack-step-up var(--ui-duration-pane) var(--ui-motion-pane);
   }
 
   .ui-card-stack-behind[data-depth="1"] {
-    transform: translateY(var(--ui-space-8)) scale(0.97);
+    --ui-card-stack-from: translateY(var(--ui-space-24)) scale(0.9);
+    transform: translateY(var(--ui-space-12)) scale(0.95);
     transform-origin: bottom center;
-    opacity: 0.8;
   }
 
   .ui-card-stack-behind[data-depth="2"] {
-    transform: translateY(var(--ui-space-16)) scale(0.94);
+    z-index: -1;
+    --ui-card-stack-from: translateY(var(--ui-space-24)) scale(0.9);
+    --ui-card-stack-from-opacity: 0;
+    transform: translateY(var(--ui-space-24)) scale(0.9);
     transform-origin: bottom center;
-    opacity: 0.5;
   }
 
   .ui-card-stack-card {
@@ -99,10 +102,16 @@
     gap: var(--ui-space-8);
   }
 
+  @keyframes ui-card-stack-step-up {
+    from {
+      transform: var(--ui-card-stack-from);
+      opacity: var(--ui-card-stack-from-opacity, 1);
+    }
+  }
+
   @keyframes ui-card-stack-in {
     from {
-      transform: translateY(var(--ui-space-8)) scale(0.97);
-      opacity: 0.6;
+      transform: translateY(var(--ui-space-12)) scale(0.95);
     }
   }
 }

@@ -332,6 +332,8 @@ export * from "./components/new-above/new-above.js";
 
 export * from "./components/note-line/note-line.js";
 
+export * from "./components/notification-stack/notification-stack.js";
+
 export * from "./components/number-input/number-input.js";
 
 export * from "./components/one-line/one-line.js";
@@ -547,10 +549,6 @@ export * from "./components/time-picker/time-picker.js";
 export * from "./components/title-search/title-search.js";
 
 export * from "./components/toast/toast.js";
-
-export * from "./components/toast/toast-actions.js";
-
-export * from "./components/toast/toast-stack.js";
 
 export * from "./components/toolbar/toolbar.js";
 

@@ -275,6 +275,29 @@ test("another account signing in sends the last one's toasts away", () => {
   assert.deepEqual(standing(), []);
 });
 
+test("only the front toast can be reached, and dismissing it brings the next one forward", () => {
+  mount();
+  const dismissed: string[] = [];
+
+  for (const words of ["Retry the webhook finished", "Update ready"]) {
+    act(() => show?.({ ...persisting(words), onDismiss: () => dismissed.push(words) }));
+  }
+
+  const reachable = () =>
+    [...document.querySelectorAll<HTMLButtonElement>('button[aria-label="Dismiss"]')].filter(
+      (button) => button.closest("[inert]") === null,
+    );
+
+  for (const words of ["Update ready", "Retry the webhook finished"]) {
+    const [front, ...others] = reachable();
+    assert.deepEqual(others, []);
+    act(() => front?.click());
+    assert.equal(dismissed.at(-1), words);
+  }
+
+  assert.deepEqual(standing(), []);
+});
+
 test("a working toast that settles with a chip keeps the focus it held", () => {
   mount();
   let settle: ((notice: ToastNotice) => void) | undefined;
@@ -282,7 +305,7 @@ test("a working toast that settles with a chip keeps the focus it held", () => {
     settle = work?.("Opening the task");
   });
 
-  const dismiss = document.querySelector<HTMLButtonElement>(".ui-toast button");
+  const dismiss = document.querySelector<HTMLButtonElement>(".ui-ns__close");
   assert.ok(dismiss);
   act(() => dismiss.focus());
 

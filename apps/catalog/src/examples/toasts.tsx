@@ -8,15 +8,14 @@ import {
   GAP,
   Inline,
   type MarkProvider,
+  NotificationCard,
+  NotificationStack,
   STATUS_TONE,
   type StandingToast,
   TaskStatusMark,
   TOAST_TYPE,
-  Toast,
-  ToastActions,
   type ToastChip,
   type ToastCopy,
-  ToastStack,
   type ToastStackManager,
   type ToastTone,
 } from "@repo/ui";
@@ -50,12 +49,11 @@ function CatalogToast({
   const notice = toast.data;
 
   if (notice === undefined) return null;
-  const { action, copy } = notice;
+  const { action } = notice;
   const href = action?.href;
 
   return (
-    <Toast
-      toast={toast}
+    <NotificationCard
       tone={notice.tone}
       glyph={notice.glyph}
       mark={notice.mark}
@@ -63,21 +61,17 @@ function CatalogToast({
       chip={notice.chip}
       afterChip={notice.afterChip}
       detail={notice.detail}
-      actions={
-        <ToastActions
-          {...(action === undefined
-            ? {}
-            : {
-                label: action.label,
-                href,
-                onPress:
-                  href === undefined ? noop : () => window.open(href, "_blank", "noreferrer"),
-              })}
-          copy={copy}
-          dismissLabel="Dismiss"
-          onDismiss={() => manager.close(toast.id)}
-        />
+      action={
+        action === undefined
+          ? undefined
+          : {
+              label: action.label,
+              href,
+              onPress: href === undefined ? noop : () => window.open(href, "_blank", "noreferrer"),
+            }
       }
+      copy={notice.copy}
+      onDismiss={() => manager.close(toast.id)}
     />
   );
 }
@@ -101,9 +95,9 @@ function CatalogStack({
   return (
     <div className="catalog-toast-stage" ref={setFrame}>
       {frame === null ? null : (
-        <ToastStack manager={manager} label={label} container={frame}>
+        <NotificationStack manager={manager} label={label} container={frame}>
           {(toast) => <CatalogToast key={toast.id} toast={toast} manager={manager} />}
-        </ToastStack>
+        </NotificationStack>
       )}
     </div>
   );
@@ -270,31 +264,6 @@ function Working(): React.JSX.Element {
   );
 }
 
-function Swiped(): React.JSX.Element {
-  const manager = useCatalogManager();
-  const [shown] = useState<readonly CatalogNotice[]>(() => [swipeable()]);
-
-  return (
-    <CatalogSection id="toast-swipe" title="Swiped away">
-      <Button variant={BUTTON_VARIANT.OUTLINE} onClick={() => manager.add(standing(swipeable()))}>
-        Show again
-      </Button>
-      <CatalogStack label="Swipeable notifications" shown={shown} manager={manager} />
-    </CatalogSection>
-  );
-}
-
-function swipeable(): CatalogNotice {
-  return {
-    id: crypto.randomUUID(),
-    tone: STATUS_TONE.COMPLETE,
-    glyph: GLYPH.ARCHIVE,
-    words: "Agent archived",
-    detail: "Swipe it sideways",
-    action: { label: "Undo" },
-  };
-}
-
 function AllToasts(): React.JSX.Element {
   return (
     <>
@@ -302,7 +271,6 @@ function AllToasts(): React.JSX.Element {
       <Acting />
       <Failures />
       <Working />
-      <Swiped />
     </>
   );
 }

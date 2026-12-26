@@ -51,7 +51,6 @@ export const CARD_SHADOW = {
   CARD: "card",
   MENU: "menu",
   DIALOG: "dialog",
-  TOAST: "toast",
 } as const;
 
 export type CardShadow = (typeof CARD_SHADOW)[keyof typeof CARD_SHADOW];
@@ -94,7 +93,6 @@ const SHADOW_CLASS: Record<CardShadow, string> = {
   [CARD_SHADOW.CARD]: "shadow-card",
   [CARD_SHADOW.MENU]: "shadow-menu",
   [CARD_SHADOW.DIALOG]: "shadow-dialog",
-  [CARD_SHADOW.TOAST]: "shadow-toast",
 };
 
 const HOVER_CLASS: Record<CardHover, string> = {

@@ -1,5 +1,5 @@
 import { namedPlainLinks, type PlainLinkNames } from "@repo/features/place-chip-model";
-import { type StandingToast, Toast, ToastActions, type ToastCopy, ToastStack } from "@repo/ui";
+import { NotificationCard, NotificationStack, type StandingToast, type ToastCopy } from "@repo/ui";
 import {
   createContext,
   memo,
@@ -22,29 +22,7 @@ import {
 
 const DETAILS_WHAT = "details";
 
-const DISMISS_LABEL = "Dismiss";
-
 const STACK_LABEL = "Notifications";
-
-function noticeActions(notice: KeptNotice, toastId: string): React.JSX.Element {
-  const { action, details } = notice;
-
-  const copy: ToastCopy | undefined =
-    details === undefined
-      ? undefined
-      : { text: details, what: DETAILS_WHAT, copy: copyThroughShell };
-
-  return (
-    <ToastActions
-      {...(action === undefined
-        ? {}
-        : { label: action.label, href: action.href, onPress: action.onPress })}
-      copy={copy}
-      dismissLabel={DISMISS_LABEL}
-      onDismiss={() => toastManager.close(toastId)}
-    />
-  );
-}
 
 interface ToastLinks {
   readonly now: () => PlainLinkNames | undefined;
@@ -114,11 +92,15 @@ function NoticeToast({
     [notice.chip, label],
   );
 
-  const actions = useMemo(() => noticeActions(notice, toast.id), [notice, toast.id]);
+  const { details } = notice;
+
+  const copy: ToastCopy | undefined =
+    details === undefined
+      ? undefined
+      : { text: details, what: DETAILS_WHAT, copy: copyThroughShell };
 
   return (
-    <Toast
-      toast={toast}
+    <NotificationCard
       tone={notice.tone}
       glyph={notice.glyph}
       mark={notice.mark}
@@ -127,7 +109,9 @@ function NoticeToast({
       afterChip={notice.afterChip}
       detail={notice.detail}
       replayMasked={notice.replayMasked}
-      actions={actions}
+      action={notice.action}
+      copy={copy}
+      onDismiss={() => toastManager.close(toast.id)}
     />
   );
 }
@@ -156,9 +140,9 @@ export function ToastHost(): React.JSX.Element {
   return (
     <ToastLinksContext value={links}>
       <ToastLinkNames links={links} />
-      <ToastStack manager={toastManager} label={STACK_LABEL}>
+      <NotificationStack manager={toastManager} label={STACK_LABEL}>
         {(toast) => <ToastCard key={toast.id} toast={toast} />}
-      </ToastStack>
+      </NotificationStack>
     </ToastLinksContext>
   );
 }
