@@ -363,7 +363,9 @@ export function useAgentActions(
   const { mutate: openMacTerminal } = useMutation(pressMutation(ACT_KIND.MAC_TERMINAL_LOCAL_AGENT));
   const thisMac = useThisMac();
   const local = agent.machine === AGENT_MACHINE.DEVICE;
-  const repository = useTaskListRow(useTaskListCollections().agents, agent.id)?.repository;
+  const listed = useTaskListRow(useTaskListCollections().agents, agent.id);
+  const named = useAppStateSlice(selectCapability(HOST_CAPABILITY.REPOSITORY_FOLDERS)) === true;
+  const repository = named ? listed?.repository : undefined;
   const onThisMac = thisMac?.deviceId !== undefined && agent.mac?.deviceId === thisMac.deviceId;
 
   const terminal =

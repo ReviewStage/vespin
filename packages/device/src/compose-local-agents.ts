@@ -70,6 +70,7 @@ import {
 } from "effect";
 import * as FileSystem from "effect/FileSystem";
 import type * as HttpClient from "effect/http/HttpClient";
+import type { PlatformError } from "effect/PlatformError";
 import { ChildProcess, type ChildProcessSpawner } from "effect/process";
 import { agentOnBox } from "./local-agent-box.js";
 import { LAUNCH_NOTE, notedFirstLines, sessionResumed } from "./local-agent-first-lines.js";
@@ -172,6 +173,12 @@ function gatewayPrinted(printed: string): Readonly<Record<string, string>> {
 type DeviceSetupRegister = Pick<DeviceAgentDevice, "setup" | "setupFailure">;
 
 const decodeLaunch = Schema.decodeUnknownOption(deviceAgentLaunchPayloadSchema);
+
+const foundOr = <A>(read: Effect.Effect<A, PlatformError>, absent: A) =>
+  read.pipe(
+    Effect.catchReason("PlatformError", "NotFound", () => Effect.succeed(absent)),
+    Effect.catchReason("PlatformError", "BadResource", () => Effect.succeed(absent)),
+  );
 
 type LaunchPayload = typeof deviceAgentLaunchPayloadSchema.Type;
 
@@ -851,9 +858,8 @@ export function composeLocalAgents(
           });
 
         const sharedGitOf = (worktree: string) =>
-          Effect.map(
-            Effect.option(fileSystem.readFileString(path.join(worktree, ".git"))),
-            Option.flatMap((text) => {
+          foundOr(fileSystem.readFileString(path.join(worktree, ".git")), "").pipe(
+            Effect.map((text) => {
               const linked = /^gitdir: (.+)$/mu.exec(text)?.[1];
 
               return linked === undefined
@@ -864,16 +870,14 @@ export function composeLocalAgents(
 
         const worktreesBeside = (layout: DeviceAgentLayout) =>
           Effect.gen(function* () {
-            const owners = yield* fileSystem
-              .readDirectory(layout.folder)
-              .pipe(Effect.catchReason("PlatformError", "NotFound", () => Effect.succeed([])));
+            const owners = yield* foundOr(fileSystem.readDirectory(layout.folder), []);
 
             const worktrees: string[] = [];
 
             for (const owner of owners) {
-              const names = yield* Effect.orElseSucceed(
+              const names = yield* foundOr(
                 fileSystem.readDirectory(path.join(layout.folder, owner)),
-                () => [],
+                [],
               );
 
               for (const name of names) {

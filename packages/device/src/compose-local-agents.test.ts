@@ -124,6 +124,7 @@ const followingDevice = (
     readonly worktreeTakes?: Duration.Input;
     readonly worktreeFails?: boolean;
     readonly removeFails?: SystemErrorTag;
+    readonly worktreeUnreadable?: boolean;
     readonly clock?: Clock.Clock;
     readonly update?: LocalAgentsUpdate;
     readonly writingTakes?: Duration.Input;
@@ -138,7 +139,24 @@ const followingDevice = (
     const links = new Map<string, string>();
     const removed: string[] = [];
 
+    const beside = new Map([
+      [LAYOUT.folder, ["acme"]],
+      [`${LAYOUT.folder}/acme`, ["api"]],
+    ]);
+
     const disk = memoryFileSystem({
+      ...(options.worktreeUnreadable === true && {
+        readDirectory: (path: string) => Effect.succeed(beside.get(path) ?? []),
+        readFileString: (path: string) =>
+          Effect.fail(
+            systemError({
+              _tag: path.startsWith(`${LAYOUT.folder}/acme/api`) ? "PermissionDenied" : "NotFound",
+              module: "FileSystem",
+              method: "readFileString",
+              pathOrDescriptor: path,
+            }),
+          ),
+      }),
       remove: (path) =>
         Effect.suspend(() => {
           removed.push(path);
@@ -661,6 +679,36 @@ it.effect(
 
         assert.deepEqual(inside, [{ id: LINE_ID, exitCode: 0 }]);
         assert.deepEqual(outside, [{ id: GONE_LINE_ID, exitCode: 1 }]);
+      }).pipe(Effect.provide(NODE)),
+    ),
+);
+
+it.effect(
+  "a discard that cannot read one of the agent's worktrees removes nothing and says why",
+  () =>
+    Effect.scoped(
+      Effect.gen(function* () {
+        const discard: DeviceAgentLine = {
+          id: LINE_ID,
+          agentId: AGENT_ID,
+          seq: 1,
+          kind: DEVICE_AGENT_LINE_KIND.DISCARD,
+          payload: {},
+        };
+
+        const { settled, removed, reported } = yield* followingDevice(() => Effect.void, {
+          lines: [discard],
+          claim: () => Effect.succeed({ line: discard }),
+          worktreeUnreadable: true,
+        });
+
+        yield* until(() => settled.length > 0);
+
+        assert.deepEqual(removed, []);
+        assert.deepEqual(
+          reported.map((each) => each.attributes),
+          [{ reason: "PermissionDenied" }],
+        );
       }).pipe(Effect.provide(NODE)),
     ),
 );

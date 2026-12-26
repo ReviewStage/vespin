@@ -60,7 +60,14 @@ function useRepositoryRunActions(agentId: string, reached: boolean) {
   const setup = heldValue(useHeld(sandboxSetupHeldQuery(asks ? place?.workspaceId : undefined)));
   const actions = asks ? repositoryRunActions(setup?.runActions, repository) : [];
 
-  return { place, repository: repository ?? undefined, actions, read: setup !== undefined };
+  const named = useAppStateSlice(selectCapability(HOST_CAPABILITY.REPOSITORY_FOLDERS)) === true;
+
+  return {
+    place,
+    repository: named ? (repository ?? undefined) : undefined,
+    actions,
+    read: setup !== undefined,
+  };
 }
 
 function useRunPlace(agentId: string) {
