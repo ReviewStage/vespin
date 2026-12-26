@@ -29,11 +29,8 @@ import { Effect, Match, Option, Predicate, Result, Schema } from "effect";
 import { ACTION_RESULT_STATUS, type UnparsedWireValue, type WireRecord } from "../core.js";
 import { SERVER_TASK_SOURCE } from "../events/server-events.js";
 import type { HostedRefusal } from "../http/http-effect.js";
-import {
-  createTaskAsked,
-  type TaskCreateAsked,
-  type TaskCreateRelationRefused,
-} from "../tasks/task-create-relation.js";
+import { startWork } from "../intake/start-work.js";
+import type { TaskCreateAsked, TaskCreateRelationRefused } from "../tasks/task-create-relation.js";
 import { followerReadingsOf } from "../tasks/task-following.js";
 import {
   AGENT_TOOL_REFUSAL,
@@ -52,6 +49,7 @@ import {
   TASK_PRIORITY_WORDS,
   taskStandingOf,
   textChunkFrom,
+  workViewerOf,
 } from "./agent-tools.js";
 import { answerableTaskIds, privateToAnother, taskWriteRefusal, viewerOf } from "./answer-reach.js";
 import { calledId } from "./called-id.js";
@@ -625,9 +623,9 @@ export function runCreateTask(
 
       const fromMessage = fromMessageOfCause(cause.success);
 
-      const made = yield* createTaskAsked(
-        yield* memberDb(userId),
-        {
+      const made = yield* startWork(workViewerOf(call.caller), {
+        source: SERVER_TASK_SOURCE.AGENT,
+        task: {
           id,
           organizationId: workspace.value,
           name,
@@ -644,8 +642,7 @@ export function runCreateTask(
           relations,
           cause: cause.success,
         },
-        SERVER_TASK_SOURCE.AGENT,
-      ).pipe(
+      }).pipe(
         Effect.map((created) => created.task.task),
         Effect.catch(madeRefusal(parentTaskId !== undefined)),
       );
