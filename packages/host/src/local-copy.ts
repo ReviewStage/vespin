@@ -14,6 +14,7 @@ import type { DraftStore } from "./description-drafts.js";
 import type { HeldKeptStore } from "./held-kept.js";
 import { INBOX_KEEPING, INBOX_THREAD, type InboxKeeping } from "./inbox-collections.js";
 import { INBOX_MESSAGE } from "./inbox-messages.js";
+import { keptRowsNow } from "./kept-rows-now.js";
 import { heardWords, type KeptWords, keptWordsInMemory, keptWordsOnceOpen } from "./kept-words.js";
 import {
   KEEPS_EVERY_KIND,
@@ -173,7 +174,12 @@ const keptOpened = (
 
     settle(
       {
-        collections: { keep: keep.keep, scope, heldRows: keep.heldRows },
+        collections: {
+          keep: keep.keep,
+          rowsNow: keep.readNow === undefined ? undefined : keptRowsNow(keep.readNow),
+          scope,
+          heldRows: keep.heldRows,
+        },
         unparked: keep.unparked ?? Effect.void,
       },
       keep.words,

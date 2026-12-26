@@ -169,7 +169,7 @@ export interface KeptStoreSize {
   readonly evictedKinds: number;
 }
 
-type KeptReadNow = (
+export type KeptReadNow = (
   sql: string,
   parameters: readonly LocalDatabaseValue[],
 ) => readonly LocalDatabaseRow[] | undefined;

@@ -15,7 +15,7 @@ import {
 import { createLiveQueryCollection, eq } from "@tanstack/db";
 import { Effect, Option, Schema, type Scope, Semaphore } from "effect";
 import { type HeldKeeping, type HeldKept, type HeldKeptStore, keptHeld } from "./held-kept.js";
-import { ownedRows, pooledOrElse, preloadedRows } from "./pooled-kept.js";
+import { ownedRows, pooledOrElse, preloadedRows, windowRows } from "./pooled-kept.js";
 import { SWITCHED_STORED } from "./sync-switches.js";
 
 const KEPT_HISTORY = { TASKS: 20, POOLED_TASKS: 40, PAGES: 3 } as const;
@@ -106,12 +106,15 @@ export function keptHistories(
 }
 
 function revisionsOnDisk(
+  pool: EntityPool,
   collection: RowCollection<PooledRevisions, string>,
   taskId: string,
 ): Effect.Effect<PooledRevisions | undefined> {
   return Effect.map(
-    preloadedRows(() => revisionsWindow(collection, taskId)),
-    (found) => found.map((each) => rowOf<PooledRevisions, object>(each)).find(isPooledRevisions),
+    windowRows(pool, REVISION, { where: { id: taskId } }, () =>
+      revisionsWindow(collection, taskId),
+    ),
+    (found) => found.find(isPooledRevisions),
   );
 }
 
@@ -187,7 +190,7 @@ export function pooledRevisions(
 
           if (!onDisk()) return undefined;
           const held = pool.row(REVISION, taskId);
-          const found = held ?? (yield* revisionsOnDisk(collection, taskId));
+          const found = held ?? (yield* revisionsOnDisk(pool, collection, taskId));
 
           return found !== undefined && isPooledRevisions(found) ? historyOfRow(found) : undefined;
         }),

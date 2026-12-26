@@ -1,4 +1,4 @@
-import { DatabaseSync, type SQLInputValue } from "node:sqlite";
+import { DatabaseSync, type SQLInputValue, type SQLOutputValue } from "node:sqlite";
 import {
   createSQLiteCorePersistenceAdapter,
   persistedCollectionOptions,
@@ -75,6 +75,7 @@ function nodeDriver(database: DatabaseSync): SQLiteDriver {
 
 export interface NodeKeptCollections {
   readonly keep: (stored: StoredKind) => KeepCollection;
+  readonly readNow: (sql: string, params: readonly unknown[]) => Record<string, SQLOutputValue>[];
   readonly close: () => Promise<void>;
   readonly generations: ReturnType<typeof createSQLiteCorePersistenceAdapter>;
 }
@@ -83,6 +84,9 @@ export function nodeKeptCollections(file: string): NodeKeptCollections {
   const database = new DatabaseSync(file);
   database.exec("PRAGMA journal_mode = WAL");
   database.exec("PRAGMA synchronous = NORMAL");
+
+  const reader = new DatabaseSync(file);
+  reader.exec("PRAGMA query_only = ON");
 
   const driver = nodeDriver(database);
   const coordinator = new SingleProcessCoordinator();
@@ -98,7 +102,11 @@ export function nodeKeptCollections(file: string): NodeKeptCollections {
         },
         syncMode: "on-demand",
       }),
-    close: async () => database.close(),
+    readNow: (sql, params) => reader.prepare(sql).all(...bound(params)),
+    close: async () => {
+      reader.close();
+      database.close();
+    },
     generations: createSQLiteCorePersistenceAdapter({ driver }),
   };
 }
