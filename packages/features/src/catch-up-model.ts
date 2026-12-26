@@ -441,13 +441,16 @@ export function catchUpUndo(
 export function catchUpDeck(
   run: CatchUpRun,
   stillAsks: ReadonlySet<string> | undefined,
-  kept?: ReadonlySet<string> | undefined,
+  restoring?: ReadonlySet<string> | undefined,
+  stillOpen?: ReadonlySet<string> | undefined,
 ): CatchUpDeck {
+  const restores = (id: string) =>
+    restoring?.has(id) === true && (stillOpen === undefined || stillOpen.has(id));
+
   const waiting = run.order.filter(
     (id) =>
       run.recalled.has(id) ||
-      (!run.left.has(id) &&
-        (stillAsks === undefined || stillAsks.has(id) || kept?.has(id) === true)),
+      (!run.left.has(id) && (stillAsks === undefined || stillAsks.has(id) || restores(id))),
   );
 
   const kinds = [...run.left.values()];
