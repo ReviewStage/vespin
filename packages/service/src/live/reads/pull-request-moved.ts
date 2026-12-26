@@ -53,7 +53,7 @@ export const repositoryPullRequestMovedRead = bindLiveRead(REPOSITORY_PULL_REQUE
     ),
   }),
   serve: Effect.fnUntraced(function* ({ userId, workspaceId, repository, number }) {
-    const read = yield* pullRequestNumberOf([number]);
+    const read = yield* pullRequestNumberOf(number);
 
     if (read === undefined) return yield* Effect.fail(HOSTED_REFUSAL.INVALID_REQUEST);
 

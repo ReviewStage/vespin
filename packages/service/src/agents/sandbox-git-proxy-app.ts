@@ -93,15 +93,8 @@ function stripGitSuffix(segment: string): string {
   return segment.endsWith(".git") ? segment.slice(0, -".git".length) : segment;
 }
 
-function validRepoSegment(raw: string, stripped: string): boolean {
-  return (
-    raw !== "." &&
-    raw !== ".." &&
-    stripped.length > 0 &&
-    stripped !== "." &&
-    stripped !== ".." &&
-    REPO_SEGMENT.test(stripped)
-  );
+function validRepoSegment(stripped: string): boolean {
+  return stripped !== "." && stripped !== ".." && REPO_SEGMENT.test(stripped);
 }
 
 function parseGitSegments(
@@ -117,7 +110,7 @@ function parseGitSegments(
 
   const repo = stripGitSuffix(rawRepo);
 
-  if (!OWNER_SEGMENT.test(owner) || !validRepoSegment(rawRepo, repo)) {
+  if (!OWNER_SEGMENT.test(owner) || !validRepoSegment(repo)) {
     return { refusal: HOSTED_REFUSAL.INVALID_REQUEST };
   }
 

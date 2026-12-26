@@ -11,7 +11,7 @@ import {
   type WireValue,
   WireValueSchema,
 } from "@repo/wire";
-import type { ConnectionLostNotice, UsageLimitMove } from "@repo/wire/ui-messages";
+import type { UsageLimitMove } from "@repo/wire/ui-messages";
 import { Effect, Schema } from "effect";
 import {
   addModelUsage,
@@ -787,10 +787,6 @@ class Fold {
     this.#setTurn(undefined);
   }
 
-  #provider(): ConnectionLostNotice["provider"] {
-    return connectionLostProviderOf(this.#context.harness);
-  }
-
   #limitNotice(turn: Turn, resetsAt: number | null, moved?: UsageLimitMove): Turn {
     return this.#tell(turn, {
       kind: RUN_EVENT.USAGE_LIMIT_REACHED,
@@ -1111,7 +1107,7 @@ class Fold {
 
         const told = this.#tell(kept, {
           kind: RUN_EVENT.CONNECTION_LOST,
-          notice: { provider: this.#provider(), restoredAt: null },
+          notice: { provider: connectionLostProviderOf(this.#context.harness), restoredAt: null },
         });
 
         this.#setTurn({ ...told, reconnecting: told.told });

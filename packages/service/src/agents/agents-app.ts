@@ -63,12 +63,6 @@ export type AgentsAppServices =
 
 type AgentsServices = AgentsAppServices | HttpServerRequest.HttpServerRequest | Scope.Scope;
 
-const idOf = (request: Request) => uuidOf(request, QUERY.ID);
-
-const attachmentIdOf = (request: Request) => uuidOf(request, QUERY.ATTACHMENT);
-
-const pictureIdOf = (request: Request) => uuidOf(request, QUERY.PICTURE);
-
 const callIdOf = /* @__PURE__ */ Effect.fnUntraced(function* (
   request: Request,
 ): Effect.fn.Return<string, HostedRefusal> {
@@ -122,8 +116,8 @@ const inboxAttachmentEndpoint = /* @__PURE__ */ Effect.fn("web/inboxAttachmentEn
   }
 
   const request = yield* Effect.orDie(HttpServerRequest.toWeb(incoming));
-  const itemId = yield* idOf(request);
-  const attachmentId = yield* attachmentIdOf(request);
+  const itemId = yield* uuidOf(request, QUERY.ID);
+  const attachmentId = yield* uuidOf(request, QUERY.ATTACHMENT);
   const userId = yield* resolvedUserId(seams, request);
 
   const found = yield* hostedStoreOrUnavailable(
@@ -147,7 +141,7 @@ const pictureEndpoint = /* @__PURE__ */ Effect.fn("web/agentPictureEndpoint")(fu
   }
 
   const request = yield* Effect.orDie(HttpServerRequest.toWeb(incoming));
-  const pictureId = yield* pictureIdOf(request);
+  const pictureId = yield* uuidOf(request, QUERY.PICTURE);
   const worker = new URL(request.url).searchParams.has(QUERY.CALL);
   const callId = worker ? yield* callIdOf(request) : undefined;
   const { agent } = yield* reachedAgent(seams, request);

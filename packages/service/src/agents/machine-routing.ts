@@ -361,10 +361,6 @@ export function routeOf(
       (machine) => machine.userId === routing.userId && machine.isDefault,
     );
 
-    if (ownersDefault !== undefined && whyNotHere(ownersDefault) === undefined) {
-      return to(ownersDefault);
-    }
-
     if (ownersDefault !== undefined) return to(ownersDefault);
 
     const owners = candidates.filter((machine) => machine.userId === routing.userId);

@@ -285,15 +285,13 @@ export function setupCardPosted(
 
 function cardPosted(
   call: AgentCall,
+  workspaceId: string,
   setting: TieredSetting,
   sandbox: InboxSandboxDoor,
   change?: InboxSetupAsk["change"],
   reason?: string,
 ) {
-  const manager = callerAgent(call.caller);
-
-  if (manager === undefined) return Effect.succeed(agentToolRejected(SETTINGS_REFUSAL.NO_MANAGER));
-  const { ask, text } = cardOf(setting, manager.organizationId, change, reason);
+  const { ask, text } = cardOf(setting, workspaceId, change, reason);
 
   return setupCardPosted(call, ask, text, sandbox);
 }
@@ -391,7 +389,7 @@ const runSet = /* @__PURE__ */ Effect.fnUntraced(function* (
       };
     }
 
-    return yield* cardPosted(call, setting, sandbox, undefined, reason);
+    return yield* cardPosted(call, reach.workspaceId, setting, sandbox, undefined, reason);
   }
 
   if (
@@ -414,7 +412,7 @@ const runSet = /* @__PURE__ */ Effect.fnUntraced(function* (
   const change = { from, to: value };
 
   if (changeTier(setting, change) === SETTING_TIER.ASK) {
-    return yield* cardPosted(call, setting, sandbox, change);
+    return yield* cardPosted(call, reach.workspaceId, setting, sandbox, change);
   }
 
   yield* settingWrite(reach, setting, value);

@@ -144,11 +144,6 @@ const REPLAY_WORDS = {
   ATTACHED: "Attached file",
 } as const;
 
-const NOTE_SPEAKER: ReadonlyMap<StartNoteHeading, string> = new Map([
-  [START_NOTE_HEADING.DEVELOPER, REPLAY_WORDS.DEVELOPER],
-  [START_NOTE_HEADING.AGENT, REPLAY_WORDS.STARTING_AGENT],
-]);
-
 const isAgentAttachmentType = Schema.is(Schema.Literals(Object.values(AGENT_ATTACHMENT_TYPE)));
 
 const NO_BRANCH_WORDS =
@@ -421,12 +416,9 @@ function briefOf(handed: string, sentAt: Date | undefined): HandedBrief {
 }
 
 function noteStep(heading: StartNoteHeading, text: string, sentAt: Date | undefined): ReplayStep {
-  const sender =
-    heading === START_NOTE_HEADING.AGENT
-      ? { kind: REPLAY_SENDER.AGENT }
-      : { kind: REPLAY_SENDER.DEVELOPER };
-
-  return lineStep(NOTE_SPEAKER.get(heading) ?? REPLAY_WORDS.DEVELOPER, sender, text, sentAt);
+  return heading === START_NOTE_HEADING.AGENT
+    ? lineStep(REPLAY_WORDS.STARTING_AGENT, { kind: REPLAY_SENDER.AGENT }, text, sentAt)
+    : lineStep(REPLAY_WORDS.DEVELOPER, { kind: REPLAY_SENDER.DEVELOPER }, text, sentAt);
 }
 
 function attachmentOf(url: string, mediaType: string, name: string): AgentAttachment | undefined {
