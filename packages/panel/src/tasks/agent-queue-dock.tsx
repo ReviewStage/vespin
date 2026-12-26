@@ -10,11 +10,6 @@ import {
   CONFIRM_LOSS,
   ConfirmDialog,
   type DialogQuestion,
-  IconButton,
-  LIST_ROW_ACTIONS,
-  LIST_VARIANT,
-  List,
-  ListRow,
   OneLine,
   PauseIcon,
   PlayIcon,
@@ -27,6 +22,22 @@ import type { ActionResult } from "@repo/wire";
 import { memo, useState } from "react";
 import { ACTOR_KIND, type Actor, personActor, SOMEONE_REASON } from "../actor-model.js";
 import { ActorRef } from "../actor-ref.js";
+import {
+  QUEUE_HANDLE,
+  Queue,
+  QueueItem,
+  QueueItemAction,
+  QueueItemActions,
+  QueueItemAttachment,
+  QueueItemContent,
+  QueueItemIndicator,
+  QueueItemRow,
+  QueueList,
+  QueueSection,
+  QueueSectionContent,
+  QueueSectionLabel,
+  QueueSectionTrigger,
+} from "../ai-elements/queue.js";
 import { useRowDrag } from "../desktop/use-row-drag.js";
 import { confirmFailure } from "../failure-report.js";
 import { type Directory, useMemberDirectory } from "../member-directory.js";
@@ -92,7 +103,7 @@ export const AgentQueueDock = memo(function AgentQueueDock({
   onDelete: (message: QueuedMessage) => Promise<ActionResult>;
   onResume: () => void;
 }): React.JSX.Element | null {
-  const drag = useRowDrag(onMove, { handle: "[data-queue-handle]" });
+  const drag = useRowDrag(onMove, { handle: QUEUE_HANDLE });
   const directory = useMemberDirectory();
   const [doomed, setDoomed] = useState<QueuedMessage>();
   const asked = doomed !== undefined && messages.some((message) => message.id === doomed.id);
@@ -109,7 +120,7 @@ export const AgentQueueDock = memo(function AgentQueueDock({
   const movable = messages.length > 1;
 
   return (
-    <div className={`agent-queue-dock ${COMPOSER_DOCK_CLASS}`}>
+    <Queue className={`agent-queue-dock ${COMPOSER_DOCK_CLASS}`}>
       {paused === undefined || paused.because === QUEUE_PAUSE.BOOT_FAILED ? null : (
         <Banner
           look={BANNER_LOOK.INSET}
@@ -129,90 +140,83 @@ export const AgentQueueDock = memo(function AgentQueueDock({
           {pausedWords(paused)}
         </Banner>
       )}
-      <div className="agent-queue-rows">
-        <List label={QUEUE_WORDS.LIST} variant={LIST_VARIANT.CARD} fingerTall onPointerDown={drag}>
-          {messages.map((message) => {
-            const edited = message.id === editing || message.editing === true;
-            const queuer = queuerOf(message, directory);
-            const files = queuedFileChips(message);
-            const beside = filesBesideWords(files, message.text);
+      <QueueSection>
+        <QueueSectionTrigger>
+          <QueueSectionLabel count={messages.length} label={QUEUE_WORDS.QUEUED} />
+        </QueueSectionTrigger>
+        <QueueSectionContent>
+          <QueueList aria-label={QUEUE_WORDS.LIST} onPointerDown={drag}>
+            {messages.map((message) => {
+              const edited = message.id === editing || message.editing === true;
+              const queuer = queuerOf(message, directory);
+              const files = queuedFileChips(message);
+              const beside = filesBesideWords(files, message.text);
 
-            return (
-              <ListRow
-                key={message.id}
-                leading={
-                  <span
-                    className="agent-queue-lead"
-                    {...(movable && !edited ? { "data-queue-handle": "" } : undefined)}
-                  >
-                    <span className="agent-queue-glyph">
-                      <GLYPH.QUEUED />
-                    </span>
-                    <span className="agent-queue-grip">
-                      <GLYPH.DRAG_HANDLE />
-                    </span>
-                  </span>
-                }
-                title={
-                  <WordFilesOf files={files} words={message.text}>
-                    <OneLine words={message.text}>
-                      <SentWords text={message.text} line />
-                    </OneLine>
-                  </WordFilesOf>
-                }
-                attachments={beside.length === 0 ? undefined : <KeptFileChips files={beside} />}
-                attachmentsOpen
-                meta={queuer === undefined ? undefined : <ActorRef actor={queuer} faceOnly />}
-                muted={edited}
-                actionsAt={edited ? LIST_ROW_ACTIONS.ALWAYS : LIST_ROW_ACTIONS.HOVER}
-                actions={
-                  edited ? (
-                    <Button
-                      size={BUTTON_SIZE.COMPACT}
-                      variant={BUTTON_VARIANT.QUIET}
-                      onClick={() => onCancelEdit(message)}
-                    >
-                      {QUEUE_WORDS.CANCEL}
-                    </Button>
-                  ) : (
-                    <>
-                      {onSteer === undefined ? null : (
+              return (
+                <QueueItem key={message.id}>
+                  <QueueItemRow>
+                    <QueueItemIndicator movable={movable && !edited} />
+                    <QueueItemContent muted={edited}>
+                      <WordFilesOf files={files} words={message.text}>
+                        <OneLine className="min-w-0 flex-1" words={message.text}>
+                          <SentWords text={message.text} line />
+                        </OneLine>
+                      </WordFilesOf>
+                    </QueueItemContent>
+                    {queuer === undefined ? null : <ActorRef actor={queuer} faceOnly />}
+                    <QueueItemActions always={edited}>
+                      {edited ? (
                         <Button
                           size={BUTTON_SIZE.COMPACT}
                           variant={BUTTON_VARIANT.QUIET}
-                          icon={<GLYPH.STEER />}
-                          onClick={() => onSteer(message)}
+                          onClick={() => onCancelEdit(message)}
                         >
-                          {QUEUE_WORDS.STEER}
+                          {QUEUE_WORDS.CANCEL}
                         </Button>
+                      ) : (
+                        <>
+                          {onSteer === undefined ? null : (
+                            <Button
+                              size={BUTTON_SIZE.COMPACT}
+                              variant={BUTTON_VARIANT.QUIET}
+                              icon={<GLYPH.STEER />}
+                              onClick={() => onSteer(message)}
+                            >
+                              {QUEUE_WORDS.STEER}
+                            </Button>
+                          )}
+                          {onEdit === undefined ? null : (
+                            <QueueItemAction
+                              label={QUEUE_WORDS.EDIT}
+                              icon={<GLYPH.RENAME />}
+                              onClick={() => onEdit(message)}
+                            />
+                          )}
+                          <QueueItemAction
+                            variant={BUTTON_VARIANT.DANGER_QUIET}
+                            label={QUEUE_WORDS.DELETE}
+                            icon={<GLYPH.DELETE />}
+                            onClick={() => {
+                              setDoomed(message);
+                              confirm.ask();
+                            }}
+                          />
+                        </>
                       )}
-                      {onEdit === undefined ? null : (
-                        <IconButton
-                          size={BUTTON_SIZE.COMPACT}
-                          label={QUEUE_WORDS.EDIT}
-                          icon={<GLYPH.RENAME />}
-                          onClick={() => onEdit(message)}
-                        />
-                      )}
-                      <IconButton
-                        variant={BUTTON_VARIANT.DANGER_QUIET}
-                        size={BUTTON_SIZE.COMPACT}
-                        label={QUEUE_WORDS.DELETE}
-                        icon={<GLYPH.DELETE />}
-                        onClick={() => {
-                          setDoomed(message);
-                          confirm.ask();
-                        }}
-                      />
-                    </>
-                  )
-                }
-              />
-            );
-          })}
-        </List>
-      </div>
+                    </QueueItemActions>
+                  </QueueItemRow>
+                  {beside.length === 0 ? null : (
+                    <QueueItemAttachment>
+                      <KeptFileChips files={beside} />
+                    </QueueItemAttachment>
+                  )}
+                </QueueItem>
+              );
+            })}
+          </QueueList>
+        </QueueSectionContent>
+      </QueueSection>
       <ConfirmDialog open confirm={confirm} question={DELETE_QUESTION} />
-    </div>
+    </Queue>
   );
 });

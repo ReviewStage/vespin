@@ -4,6 +4,7 @@ import { IRREVERSIBLE_WORDS } from "./words.js";
 
 export const QUEUE_WORDS = {
   LIST: "Queued messages",
+  QUEUED: "queued",
   STEER: "Steer",
   EDIT: "Edit",
   DELETE: "Delete",

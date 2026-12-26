@@ -1378,31 +1378,6 @@ summary button[data-tool-agent-ref]:focus-visible {
   opacity: 0.6;
 }
 
-.agent-queue-lead {
-  display: inline-flex;
-}
-.agent-queue-glyph,
-.agent-queue-grip {
-  display: inline-flex;
-}
-.agent-queue-lead svg {
-  width: var(--ui-control-icon);
-  height: var(--ui-control-icon);
-}
-.agent-queue-grip,
-li:is(:hover, [data-dragging]) .agent-queue-lead[data-queue-handle] .agent-queue-glyph,
-[data-lifted] .agent-queue-lead[data-queue-handle] .agent-queue-glyph {
-  display: none;
-}
-li:is(:hover, [data-dragging]) .agent-queue-lead[data-queue-handle] .agent-queue-grip,
-[data-lifted] .agent-queue-lead[data-queue-handle] .agent-queue-grip {
-  display: inline-flex;
-  cursor: grab;
-}
-.agent-queue-rows > ul > li[data-dragging="true"] {
-  opacity: 0.4;
-}
-
 [data-worked] > :is([data-worked-length], time) {
   white-space: nowrap;
 }

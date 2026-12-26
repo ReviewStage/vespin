@@ -630,6 +630,26 @@ const HELD_TRANSCRIPT: AppTranscript = {
     runStartedAt: PICTURE_COMMENTS_ASKED_AT,
     title: AGENT_TITLE,
     caughtUp: true,
+    queue: {
+      messages: [
+        {
+          id: "fixture-queued-outline",
+          text: "Keep the outline drawn while its thread is open.",
+          queuedBy: FIXTURE_PERSON.CHARLES.userId,
+        },
+        {
+          id: "fixture-queued-tests",
+          text: "Add a test for a region dragged from its bottom right corner to its top left, then run the picture comment tests again and push.",
+          queuedBy: FIXTURE_PERSON.CHARLES.userId,
+        },
+        {
+          id: "fixture-queued-recording",
+          text: "Record the whole path once it passes.",
+          queuedBy: FIXTURE_PERSON.CHARLES.userId,
+        },
+      ],
+      revision: 1,
+    },
   },
 };
 
