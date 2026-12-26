@@ -57,7 +57,7 @@ export function slackMemberTokenProcedures(seams: SlackMemberTokenProcedureSeams
 
     connect: handle(
       hostedOperations["slackMemberToken.connect"],
-      function* ({ input, db, userId, request }) {
+      function* ({ input, db, request }) {
         const installation = yield* hostedStoreOrUnavailable(
           reachedSlackInstallation(db, input.workspaceId),
         );
@@ -86,31 +86,28 @@ export function slackMemberTokenProcedures(seams: SlackMemberTokenProcedureSeams
       },
     ),
 
-    disconnect: handle(
-      hostedOperations["slackMemberToken.disconnect"],
-      function* ({ input, db, userId }) {
-        const ring = yield* hostedKeyRing;
-        const { workspace } = yield* workspaceAs(db, input.workspaceId, WORKSPACE_ROLE.MEMBER);
-        const { id: organizationId } = workspace;
+    disconnect: handle(hostedOperations["slackMemberToken.disconnect"], function* ({ input, db }) {
+      const ring = yield* hostedKeyRing;
+      const { workspace } = yield* workspaceAs(db, input.workspaceId, WORKSPACE_ROLE.MEMBER);
+      const { id: organizationId } = workspace;
 
-        const sql = yield* SqlClient.SqlClient;
+      const sql = yield* SqlClient.SqlClient;
 
-        const detached = Effect.gen(function* () {
-          const held = yield* heldSlackMemberToken(ring, db, organizationId);
+      const detached = Effect.gen(function* () {
+        const held = yield* heldSlackMemberToken(ring, db, organizationId);
 
-          if (Option.isSome(held)) {
-            yield* removeSlackMemberToken(db, organizationId, held.value.grant);
-          }
+        if (Option.isSome(held)) {
+          yield* removeSlackMemberToken(db, organizationId, held.value.grant);
+        }
 
-          return held;
-        });
+        return held;
+      });
 
-        const token = yield* hostedStoreOrUnavailable(sql.withTransaction(detached));
+      const token = yield* hostedStoreOrUnavailable(sql.withTransaction(detached));
 
-        if (Option.isSome(token)) yield* revokeSlackToken(token.value.token);
+      if (Option.isSome(token)) yield* revokeSlackToken(token.value.token);
 
-        return { connected: false } satisfies SlackMemberTokenAnswer;
-      },
-    ),
+      return { connected: false } satisfies SlackMemberTokenAnswer;
+    }),
   });
 }
