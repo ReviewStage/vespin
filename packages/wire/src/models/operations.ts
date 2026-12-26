@@ -27,6 +27,12 @@ export const modelOperations = [
         description:
           "List the models you may start an agent on with start_agent, as the member you act for is offered them: each with its catalog id, its name, its efforts, and its contextWindows, the standard and the long with each one's size in tokens and what the long one costs as a multiple of the standard price, or none where it runs on one window; and its payers, the kinds of credential the member keeps that pay for it (subscription, api_key, both, or none where nothing does), which a start never picks between, since each turn of a cloud agent takes the first with room; and the member's default, with the window it runs on, which the app's own Starts and start_agent without model run on. Call it before you name a model, an effort, or a context window, which you name only where the developer asked for one or their instructions or memory name it. Name an agentId to list instead what that agent may move to with update_agent: its own provider's models alone, and only the speeds and context windows its harness takes.",
       },
+      cli: {
+        command: ["models"],
+        description:
+          "List the models and efforts `vespin agent start` takes, your default marked *",
+        flagByInput: {},
+      },
       memberTool: {
         name: "list_models",
         description:

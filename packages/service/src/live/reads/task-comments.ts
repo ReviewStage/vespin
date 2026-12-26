@@ -31,41 +31,25 @@ import {
 const EMPTY_SUBJECT_PARAM = "";
 
 interface TaskCommentsSubject {
-  readonly taskId: string;
-  readonly pageId?: string;
-  readonly mediaId?: string;
+  readonly id: string;
+  readonly page: string;
+  readonly media: string;
 }
 
-function ofSubject({ taskId, pageId, mediaId }: TaskCommentsSubject): SQL | undefined {
+function ofSubject({ id, page, media }: TaskCommentsSubject): SQL | undefined {
   return and(
-    eq(descriptionCommentThread.taskId, taskId),
-    pageId === undefined
+    eq(descriptionCommentThread.taskId, id),
+    page === EMPTY_SUBJECT_PARAM
       ? isNull(descriptionCommentThread.pageId)
-      : eq(descriptionCommentThread.pageId, pageId),
-    mediaId === undefined
+      : eq(descriptionCommentThread.pageId, page),
+    media === EMPTY_SUBJECT_PARAM
       ? isNull(descriptionCommentThread.mediaId)
-      : eq(descriptionCommentThread.mediaId, mediaId),
+      : eq(descriptionCommentThread.mediaId, media),
   );
 }
 
 function offSubject(subject: TaskCommentsSubject): SQL {
   return not(sql`coalesce(${ofSubject(subject)}, false)`);
-}
-
-function subjectOf({
-  id,
-  page,
-  media,
-}: {
-  readonly id: string;
-  readonly page: string;
-  readonly media: string;
-}): TaskCommentsSubject {
-  return {
-    taskId: id,
-    ...(page === EMPTY_SUBJECT_PARAM ? undefined : { pageId: page }),
-    ...(media === EMPTY_SUBJECT_PARAM ? undefined : { mediaId: media }),
-  };
 }
 
 function threadsStatement(
@@ -82,14 +66,14 @@ function threadsStatement(
 function entriesStatement(subject: TaskCommentsSubject, reached: SQL, narrowed?: SQL) {
   return commentEntriesStatement(TASK_COMMENTS_READ.parts.entries, (rows) =>
     rows.where(
-      and(eq(descriptionComment.taskId, subject.taskId), ofSubject(subject), reached, narrowed),
+      and(eq(descriptionComment.taskId, subject.id), ofSubject(subject), reached, narrowed),
     ),
   );
 }
 
 function filesStatement(subject: TaskCommentsSubject, reached: SQL, narrowed?: SQL) {
   return commentFilesStatement(TASK_COMMENTS_READ.parts.files, (rows) =>
-    rows.where(and(eq(attachment.taskId, subject.taskId), ofSubject(subject), reached, narrowed)),
+    rows.where(and(eq(attachment.taskId, subject.id), ofSubject(subject), reached, narrowed)),
   );
 }
 
@@ -129,39 +113,30 @@ export const taskCommentsRead = bindLiveRead(TASK_COMMENTS_READ, {
     [TOPIC.TASK, id],
     [TOPIC.ACCOUNT, userId],
   ],
-  statements: (params, reached) => {
-    const subject = subjectOf(params);
-
-    return {
-      threads: threadsStatement(params.userId, subject, reached),
-      entries: entriesStatement(subject, reached),
-      files: filesStatement(subject, reached),
-    };
-  },
+  statements: (params, reached) => ({
+    threads: threadsStatement(params.userId, params, reached),
+    entries: entriesStatement(params, reached),
+    files: filesStatement(params, reached),
+  }),
   delta: {
     anyTopic: [],
     own: {
       threads: descriptionCommentThreadSync,
       entries: descriptionCommentSync,
     },
-    withheld: (params, moved) => withheldOf(subjectOf(params), moved),
+    withheld: withheldOf,
     statements: (params, moved, reached) => {
-      const subject = subjectOf(params);
       const keys = movedCommentKeys(moved);
 
       return {
         threads: threadsStatement(
           params.userId,
-          subject,
+          params,
           reached,
           liveKeysIn(descriptionCommentThread.id, keys.threads),
         ),
-        entries: entriesStatement(
-          subject,
-          reached,
-          liveKeysIn(descriptionComment.id, keys.entries),
-        ),
-        files: filesStatement(subject, reached, movedCommentFiles(keys)),
+        entries: entriesStatement(params, reached, liveKeysIn(descriptionComment.id, keys.entries)),
+        files: filesStatement(params, reached, movedCommentFiles(keys)),
       };
     },
   },

@@ -12,6 +12,7 @@ import {
 } from "@repo/database/models/agent-store";
 import { fromMessageReachedBy } from "@repo/database/models/from-message";
 import { HANDED_SWITCH_KEY } from "@repo/database/models/handed-switch";
+import { lastMessagedByReaderAt, lastSettledTurnAt } from "@repo/database/models/message-reads";
 import { agentWorksForSeenBy } from "@repo/database/models/origins";
 import { PRIMARY_REPOSITORY } from "@repo/database/models/primary-repository";
 import { taskMadeByRun } from "@repo/database/models/run-tasks";
@@ -83,12 +84,7 @@ import { alias } from "drizzle-orm/pg-core";
 import { Duration } from "effect";
 import { failureWordOf } from "../../agents/coder-host/status.js";
 import { UNCHOSEN_SANDBOX_VCPUS } from "../../agents/sandbox-home.js";
-import {
-  lastSettledAtIn,
-  latestTurnOf,
-  readerMessagedAtIn,
-  sessionEndedOf,
-} from "../agent-standing.js";
+import { latestTurnOf, sessionEndedOf } from "../agent-standing.js";
 import { liveRowsStatement, outerJoined } from "../live-read-binding.js";
 import { TASK_ADMISSION_TABLES } from "./task-reach.js";
 
@@ -354,7 +350,7 @@ export function agentsStatement(
         pinnedAt: outerJoined(agentPin.pinnedAt),
         readThrough: sql<Date>`coalesce(${agentRead.readThrough}, ${agentTable.createdAt})`,
         saidAt: agentTable.saidAt,
-        messagedAt: readerMessagedAtIn(agentTable.conversationId, userId),
+        messagedAt: lastMessagedByReaderAt(agentTable.conversationId, userId),
         createdAt: agentTable.createdAt,
         cancelRequestedAt: latest.cancelRequestedAt,
         queuedAt: outerJoined(latest.queuedAt),
@@ -363,7 +359,7 @@ export function agentsStatement(
         leaseUntil: latest.leaseUntil,
         waitsUntil: latest.waitsUntil,
         awaitingLineAt: sql<Date | null>`null::timestamptz`,
-        lastSettledAt: lastSettledAtIn(agentTable.conversationId),
+        lastSettledAt: lastSettledTurnAt(agentTable.conversationId),
         sandboxStateAt: SANDBOX_STATE_AT_OF_AGENT,
       },
     },

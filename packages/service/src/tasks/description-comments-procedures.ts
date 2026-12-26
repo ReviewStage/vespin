@@ -139,15 +139,6 @@ function threadHomeOf(comment: MentioningComment, thread: DescriptionCommentThre
   );
 }
 
-function reviewedOn(
-  home: CommentThreadHome,
-  comment: MentioningComment,
-): CommentThreadHome | undefined {
-  if (comment.along === undefined || comment.along.length === 0) return undefined;
-
-  return home;
-}
-
 export const memberCommentAnswer = /* @__PURE__ */ Effect.fnUntraced(function* (
   outcome: DescriptionCommentDone,
   comment: MentioningComment,
@@ -183,12 +174,12 @@ export const memberCommentAnswer = /* @__PURE__ */ Effect.fnUntraced(function* (
     return unreached.length === 0 ? answer : { thread, unsent: unreached };
   }
 
-  const reviewed = reviewedOn(home, comment);
+  const { along = [] } = comment;
 
   const unsent =
-    reviewed === undefined || comment.along === undefined
+    along.length === 0
       ? yield* mentionsHandedOver(thread, comment, home)
-      : yield* reviewHandedOver(thread, comment, reviewed, comment.along);
+      : yield* reviewHandedOver(thread, comment, home, along);
 
   return unsent.length === 0 ? answer : { thread, unsent };
 });

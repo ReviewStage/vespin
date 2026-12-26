@@ -35,6 +35,11 @@ export const workspaceSlackBotOperations = [
     output: workspaceSlackBotAnswerSchema,
     refuses: [HOSTED_API_ERROR.NOT_FOUND],
     expose: {
+      cli: {
+        command: ["slack", "show"],
+        description: "Show the workspace's Slack bot: its team and your notifications",
+        flagByInput: {},
+      },
       memberTool: {
         name: "read_slack_bot",
         description:
@@ -81,6 +86,12 @@ export const workspaceSlackBotOperations = [
     bodyCapBytes: BODY_BYTES,
     refuses: [HOSTED_API_ERROR.NOT_FOUND, HOSTED_API_ERROR.NOT_PERMITTED],
     expose: {
+      cli: {
+        command: ["slack", "disconnect"],
+        description:
+          "Disconnect the workspace's Slack bot; it stays installed in Slack until its admins remove it",
+        flagByInput: {},
+      },
       memberTool: {
         name: "disconnect_slack_bot",
         description:
@@ -99,6 +110,16 @@ export const workspaceSlackBotOperations = [
     bodyCapBytes: BODY_BYTES,
     refuses: [HOSTED_API_ERROR.NOT_FOUND],
     expose: {
+      cli: {
+        command: ["slack", "set"],
+        description: "Set your Slack notifications",
+        flagByInput: {
+          notifications: {
+            name: "notifications",
+            description: "Whether the bot writes you, in Slack, the threads that wait on you",
+          },
+        },
+      },
       memberTool: {
         name: "update_slack_bot",
         description:

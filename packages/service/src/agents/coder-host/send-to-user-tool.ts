@@ -7,6 +7,7 @@ import {
   type StoredAttachment,
 } from "@repo/database/models/attachment-body";
 import {
+  keepConversationPictures,
   type PictureToKeep,
   readConversationPicture,
 } from "@repo/database/models/conversation-pictures";
@@ -68,7 +69,7 @@ import {
 import type { SlackBot, SlackUpload } from "../../slack/slack-bot.js";
 import { managerWordsNamed, postChatReplyToSlack } from "../../slack/slack-chat-mirror.js";
 import { attachmentBytes } from "../../storage/attachment-bytes.js";
-import { keepStoredPictures, pictureToKeep } from "../../storage/attachment-keeps.js";
+import { pictureToKeep } from "../../storage/attachment-keeps.js";
 import {
   type AttachmentUploads,
   copyAttachment,
@@ -336,7 +337,7 @@ function chatAttachmentsOf(
     const alts = altsOf(text);
     const befores = drawn.flatMap((each) => (each.pair === undefined ? [] : [each.pair.before]));
 
-    const kept = yield* keepStoredPictures(target, [
+    const kept = yield* keepConversationPictures(target, [
       ...drawn.map((each) => each.picture),
       ...befores,
     ]);

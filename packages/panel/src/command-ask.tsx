@@ -37,6 +37,7 @@ function scopeOptions(machineName: string | undefined) {
       label: "Always allow",
       detail: `Agents run commands on ${machineName ?? "this Mac"} without asking`,
       badge: "Recommended",
+      replayMasked: machineName !== undefined,
     },
     { value: ALLOW_SCOPE.ONCE, label: "Just this once" },
   ] as const;
@@ -77,6 +78,7 @@ export function CommandAsk({
       role={DIALOG_ROLE.ALERT_DIALOG}
       size={DIALOG_SIZE.WIDE}
       title={machineName === undefined ? TITLE : `Run on ${machineName}?`}
+      titleReplayMasked={machineName !== undefined}
       subtitle={SUBTITLE}
       initialFocus={deny}
       onDismiss={() => onDeny(undefined)}

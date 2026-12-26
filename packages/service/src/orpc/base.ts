@@ -46,11 +46,7 @@ import {
   presentedHostVersion,
   presentedPollSecret,
 } from "../auth/device-secret.js";
-import {
-  droppedLateSessionCookies,
-  SessionCookies,
-  withoutSessionCookies,
-} from "../auth/session-cookies.js";
+import { droppedLateSessionCookies, SessionCookies } from "../auth/session-cookies.js";
 import { sessionCredential } from "../auth/session-credential.js";
 import { HostedEnvironment } from "../environment.js";
 import {
@@ -216,7 +212,7 @@ export const hostedPart = os.$context<HostedContext>().use(procedureTraced);
 export const heldReadMiddleware = middlewareGen<HostedContext, WithEffectContext<WebServices>>(
   function* ({ context, next }) {
     return yield* next({
-      context: { "effect/context": withoutSessionCookies(context["effect/context"]) },
+      context: { "effect/context": Context.omit(SessionCookies)(context["effect/context"]) },
     });
   },
 );

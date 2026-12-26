@@ -53,6 +53,11 @@ export const installedSkillOperations = [
     output: installedSkillListAnswerSchema,
     refuses: [HOSTED_API_ERROR.NOT_FOUND],
     expose: {
+      cli: {
+        command: ["skills", "list"],
+        description: "List the skills installed for your agents: the workspace's, then yours",
+        flagByInput: {},
+      },
       memberTool: {
         name: "list_installed_skills",
         description:
@@ -70,6 +75,13 @@ export const installedSkillOperations = [
     output: installedSkillContentSchema,
     refuses: [HOSTED_API_ERROR.NOT_FOUND],
     expose: {
+      cli: {
+        command: ["skills", "view"],
+        description: "Print a skill's SKILL.md and list its files",
+        flagByInput: {
+          id: { name: "skill", description: "The skill, by its id" },
+        },
+      },
       memberTool: {
         name: "read_installed_skill",
         description:
@@ -119,6 +131,31 @@ export const installedSkillOperations = [
       HOSTED_API_ERROR.SKILL_NAME_TAKEN,
     ],
     expose: {
+      cli: {
+        command: ["skills", "install"],
+        description: "Install skills from GitHub or a skill's text, after previewing them",
+        flagByInput: {
+          text: {
+            name: "source",
+            description:
+              "A GitHub repository (owner/name or its address), a link to one of its folders, an `npx skills add` line, or - for a skill's text on stdin",
+          },
+          scope: {
+            name: "scope",
+            description: "personal (yours alone) or workspace (every member's agents)",
+          },
+          skills: {
+            name: "skill",
+            description:
+              "From a repository, a skill to install by name; repeat it for several. Defaults to the ones the source names, or the one there is",
+          },
+          name: { name: "name", description: "For a skill's text, the name to install it by" },
+          description: {
+            name: "description",
+            description: "For a skill's text, the description to install it by",
+          },
+        },
+      },
       memberTool: {
         name: "install_skill",
         description:
@@ -203,6 +240,13 @@ export const installedSkillOperations = [
     bodyCapBytes: SMALL_BODY_BYTES,
     refuses: [HOSTED_API_ERROR.NOT_FOUND, HOSTED_API_ERROR.NOT_PERMITTED],
     expose: {
+      cli: {
+        command: ["skills", "remove"],
+        description: "Remove an installed skill and its files",
+        flagByInput: {
+          id: { name: "skill", description: "The skill, by its id" },
+        },
+      },
       memberTool: {
         name: "remove_installed_skill",
         description:

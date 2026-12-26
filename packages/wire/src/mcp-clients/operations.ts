@@ -15,6 +15,12 @@ export const mcpClientOperations = [
     path: MCP_CLIENTS_PATH,
     output: mcpClientsAnswerSchema,
     expose: {
+      cli: {
+        command: ["mcp", "clients"],
+        description:
+          "List the coding agents you allowed on Vespin's MCP server; mcp revoke revokes one",
+        flagByInput: {},
+      },
       memberTool: {
         name: "list_mcp_clients",
         description:
@@ -34,6 +40,17 @@ export const mcpClientOperations = [
     output: mcpClientsAnswerSchema,
     inputStructure: OPERATION_STRUCTURE.DETAILED,
     expose: {
+      cli: {
+        command: ["mcp", "revoke"],
+        description:
+          "Revoke a coding agent you allowed on Vespin's MCP server: your consent and its tokens",
+        flagByInput: {
+          "query.clientId": {
+            name: "client",
+            description: "The client, by its id as mcp clients prints it",
+          },
+        },
+      },
       memberTool: {
         name: "revoke_mcp_client",
         description:

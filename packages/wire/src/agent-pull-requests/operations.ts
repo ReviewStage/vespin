@@ -2,6 +2,7 @@ import { Schema as EffectSchema } from "effect";
 import { AGENTS_PATH } from "../agents/paths.js";
 import { HOSTED_API_ERROR } from "../hosted-api-error.js";
 import { HTTP_METHOD } from "../json.js";
+import { CLI_INPUT } from "../operation/cli-input.js";
 import { exactInput } from "../operation/exact-input.js";
 import { mutation, OPERATION_SCOPE, OPERATION_STRUCTURE, query } from "../operation/operation.js";
 import {
@@ -59,6 +60,24 @@ export const agentPullRequestOperations = [
     bodyCapBytes: PULL_REQUEST_ACTION_BODY_BYTES,
     refuses: [HOSTED_API_ERROR.NOT_FOUND, HOSTED_API_ERROR.REPOSITORY_NOT_REACHABLE],
     expose: {
+      cli: {
+        command: ["agent", "pr"],
+        description:
+          "Change an agent's pull request on GitHub as you: mark it ready, turn it back into a draft, merge it, or turn auto-merge on or off",
+        flagByInput: {
+          "params.id": CLI_INPUT.AGENT,
+          "body.action": { name: "change", description: "The change to make" },
+          "query.number": {
+            name: "number",
+            description: "Another pull request of the agent's repository, by its number",
+          },
+          "body.method": { name: "method", description: "How a merge or auto-merge merges" },
+          "body.headSha": {
+            name: "head",
+            description: "The head commit a merge or auto-merge is made against",
+          },
+        },
+      },
       memberTool: {
         name: "agent_pull_request_action",
         description:

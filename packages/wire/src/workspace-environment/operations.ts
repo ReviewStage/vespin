@@ -1,6 +1,7 @@
 import { Schema as EffectSchema } from "effect";
 import { HOSTED_API_ERROR } from "../hosted-api-error.js";
 import { HTTP_METHOD } from "../json.js";
+import { CLI_INPUT } from "../operation/cli-input.js";
 import { exactInput } from "../operation/exact-input.js";
 import { mutation, OPERATION_SCOPE, query } from "../operation/operation.js";
 import { WORKSPACES_PATH } from "../tasks/paths.js";
@@ -39,6 +40,12 @@ export const workspaceEnvironmentOperations = [
     output: workspaceEnvironmentAnswerSchema,
     refuses: [HOSTED_API_ERROR.NOT_FOUND],
     expose: {
+      cli: {
+        command: ["env", "list"],
+        description:
+          "List the workspace's environment variables by name, with when each was last set; never a value",
+        flagByInput: {},
+      },
       memberTool: {
         name: "list_environment_variables",
         description:
@@ -57,6 +64,14 @@ export const workspaceEnvironmentOperations = [
     bodyCapBytes: PUT_BODY_BYTES,
     refuses: [HOSTED_API_ERROR.NOT_FOUND, HOSTED_API_ERROR.NOT_PERMITTED],
     expose: {
+      cli: {
+        command: ["env", "set"],
+        description:
+          "Set a variable every cloud agent in the workspace is handed, its value read from stdin and never shown again",
+        flagByInput: {
+          name: CLI_INPUT.VARIABLE,
+        },
+      },
       memberTool: {
         name: "set_environment_variable",
         description:
@@ -86,6 +101,13 @@ export const workspaceEnvironmentOperations = [
     bodyCapBytes: DELETE_BODY_BYTES,
     refuses: [HOSTED_API_ERROR.NOT_FOUND, HOSTED_API_ERROR.NOT_PERMITTED],
     expose: {
+      cli: {
+        command: ["env", "delete"],
+        description: "Delete a variable; cloud agents started from then on are not handed it",
+        flagByInput: {
+          name: CLI_INPUT.VARIABLE,
+        },
+      },
       memberTool: {
         name: "delete_environment_variable",
         description:

@@ -6,6 +6,7 @@ import { Database } from "@repo/database/core/query";
 import { memberDb } from "@repo/database/core/scoped-db";
 import { type Agent, createAgent } from "@repo/database/models/agent-store";
 import { createAutomation, recordAutomationRun } from "@repo/database/models/automation-store";
+import { keepConversationPictures } from "@repo/database/models/conversation-pictures";
 import {
   MANAGER_CHAT_OUTCOME,
   readManagerChatMessageByKey,
@@ -77,7 +78,6 @@ import { agentInboxItemOfKey, memberAgentInboxItems } from "../../inbox/inbox-st
 import { AGENT_WAIT_OUTCOME, runWaitForAgent } from "../../member-mcp/wait.js";
 import { modelCatalogOf } from "../../providers/model-catalog.js";
 import { SlackBot, type SlackWebApi, slackBotOver } from "../../slack/slack-bot.js";
-import { keepStoredPictures } from "../../storage/attachment-keeps.js";
 import {
   BLOB_STORE_FAILURE,
   BLOB_STORE_OPERATION,
@@ -361,7 +361,7 @@ const keptRecording = (worker: Agent, bytes: Uint8Array, marks: readonly Recordi
     const blobKey = `kept/${randomUUID()}.webm`;
     blobs.objects.set(blobKey, { bytes, contentType: CONVERSATION_MEDIA_TYPE.WEBM, etag: '"1"' });
 
-    const kept = yield* keepStoredPictures(
+    const kept = yield* keepConversationPictures(
       { userId: worker.userId, conversationId: worker.conversationId },
       [
         {
@@ -409,7 +409,7 @@ const pictureShownBy = (worker: Agent) =>
     const blobKey = `kept/${randomUUID()}.png`;
     blobs.objects.set(blobKey, { bytes, contentType: CONVERSATION_MEDIA_TYPE.PNG, etag: '"1"' });
 
-    const kept = yield* keepStoredPictures(
+    const kept = yield* keepConversationPictures(
       { userId: worker.userId, conversationId: worker.conversationId },
       [
         {

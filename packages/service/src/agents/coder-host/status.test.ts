@@ -33,7 +33,7 @@ const CASES: readonly (readonly [string, Turn | undefined, AgentFailure | undefi
   ],
   [
     "a failure neither settled nor the model's",
-    { status: TURN_STATUS.FAILED, failure: TURN_FAILURE.PERSISTENCE, failureDetail: null },
+    { status: TURN_STATUS.FAILED, failure: "persistence", failureDetail: null },
     AGENT_FAILURE.OTHER,
   ],
   ["the model's failure with no detail", modelFailed(null), AGENT_FAILURE.MODEL],

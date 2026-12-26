@@ -423,10 +423,8 @@ export function slackWorkspaceBotOver(
       transfer === undefined
         ? Effect.succeedNone
         : Effect.scoped(
-            Effect.flatMap(transfer.open(url, maxBytes).pipe(Effect.map(Option.some)), (opened) =>
-              Option.isNone(opened)
-                ? Effect.succeedNone
-                : Effect.map(into(opened.value), Option.some),
+            Effect.flatMap(transfer.open(url, maxBytes), (opened) =>
+              Effect.map(into(opened), Option.some),
             ),
           ),
   };

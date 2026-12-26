@@ -39,6 +39,11 @@ export const workspaceInvitationOperations = [
     output: workspaceInvitationsAnswerSchema,
     refuses: [HOSTED_API_ERROR.NOT_FOUND, HOSTED_API_ERROR.NOT_PERMITTED],
     expose: {
+      cli: {
+        command: ["workspace", "invitations"],
+        description: "List the workspace's pending invitations (owners and admins)",
+        flagByInput: {},
+      },
       memberTool: {
         name: "list_workspace_invitations",
         description:
@@ -62,6 +67,14 @@ export const workspaceInvitationOperations = [
       HOSTED_API_ERROR.ALREADY_INVITED,
     ],
     expose: {
+      cli: {
+        command: ["workspace", "invite"],
+        description: "Invite an address to the workspace, emailed where the service sends mail",
+        flagByInput: {
+          email: { name: "email", description: "The address to invite" },
+          role: { name: "role", description: "member, or admin, which only the owner may offer" },
+        },
+      },
       memberTool: {
         name: "invite_to_workspace",
         description:
@@ -92,6 +105,16 @@ export const workspaceInvitationOperations = [
     bodyCapBytes: BODY_BYTES,
     refuses: [HOSTED_API_ERROR.NOT_FOUND, HOSTED_API_ERROR.NOT_PERMITTED],
     expose: {
+      cli: {
+        command: ["workspace", "uninvite"],
+        description: "Cancel a pending invitation, so its accept link stops working",
+        flagByInput: {
+          invitationId: {
+            name: "invitation",
+            description: "The invitation, by its id as invitations prints it",
+          },
+        },
+      },
       memberTool: {
         name: "cancel_workspace_invitation",
         description:

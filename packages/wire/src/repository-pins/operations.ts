@@ -23,6 +23,11 @@ export const repositoryPinOperations = [
     path: REPOSITORY_PINS_PATH,
     output: repositoryPinsAnswerSchema,
     expose: {
+      cli: {
+        command: ["repo", "pins"],
+        description: "List the repositories you pinned in your sidebar, newest first",
+        flagByInput: {},
+      },
       memberTool: {
         name: "list_repository_pins",
         description:
@@ -41,6 +46,13 @@ export const repositoryPinOperations = [
     bodyCapBytes: BODY_BYTES,
     refuses: [HOSTED_API_ERROR.ALREADY_WRITTEN],
     expose: {
+      cli: {
+        command: ["repo", "pin"],
+        description: "Pin a repository in your sidebar",
+        flagByInput: {
+          repository: { name: "repository", description: "The repository, as owner/name" },
+        },
+      },
       memberTool: {
         name: "pin_repository",
         description:

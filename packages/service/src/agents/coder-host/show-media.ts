@@ -1,5 +1,6 @@
 import type { StoredAttachment } from "@repo/database/models/attachment-body";
 import type { PictureToKeep } from "@repo/database/models/conversation-pictures";
+import { keepConversationPictures } from "@repo/database/models/conversation-pictures";
 import type { ConversationTarget } from "@repo/database/models/writer";
 import { asPictureList } from "@repo/features/agent-pictures-model";
 import { AGENT_TOOL } from "@repo/features/agent-tools";
@@ -21,7 +22,6 @@ import { describeWire, readEither } from "@repo/wire/effect";
 import { Effect, Option, Result, Schema } from "effect";
 import { ACTION_RESULT_STATUS, type UnparsedWireValue, type WireRecord } from "../../core.js";
 import { logStoreFailure } from "../../http/store-failure.js";
-import { keepStoredPictures } from "../../storage/attachment-keeps.js";
 import { type AttachmentUploads, withAttachmentUploads } from "../../storage/attachment-uploads.js";
 import { type BlobStoreFailure, isBlobStoreUnconfigured } from "../../storage/blob-store.js";
 import type { CheckoutServices } from "./checkout.js";
@@ -333,7 +333,7 @@ export function runShowMedia(
       }
     }
 
-    const kept = yield* keepStoredPictures(binding.target, [
+    const kept = yield* keepConversationPictures(binding.target, [
       ...primaryPictures,
       ...beforePictures.map((entry) => entry.picture),
     ]);

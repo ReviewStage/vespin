@@ -236,7 +236,6 @@ const POSTHOG_REFRESHING_CONNECT = integrationConnectOf((provider) =>
         token: (_subject, { fresh }) =>
           Effect.succeed({
             token: Redacted.make(fresh ? POSTHOG_REFRESHED : POSTHOG_REVOKED),
-            expiresAt: Infinity,
           }),
       }
     : { ...CONNECTOR_ASKED_NOTHING, configured: false },
@@ -289,7 +288,7 @@ const GMAIL_CONNECT = integrationConnectOf((provider) =>
   provider === GMAIL
     ? {
         ...CONNECTOR_ASKED_NOTHING,
-        token: () => Effect.succeed({ token: Redacted.make(GMAIL_TOKEN), expiresAt: Infinity }),
+        token: () => Effect.succeed({ token: Redacted.make(GMAIL_TOKEN) }),
       }
     : { ...CONNECTOR_ASKED_NOTHING, configured: false },
 );

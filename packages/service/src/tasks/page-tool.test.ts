@@ -57,7 +57,7 @@ const openTask = Effect.gen(function* () {
 function sandboxWith(files: Readonly<Record<string, string>>) {
   const reads: string[] = [];
 
-  const sandbox: NonNullable<PageToolBinding["sandbox"]> = () =>
+  const sandbox: PageToolBinding["sandbox"] = () =>
     Promise.resolve({
       checkout: CHECKOUT,
       readFile: ({ path }: { path: string }) => {
@@ -112,7 +112,7 @@ it.layer(getTestDB())("show_page", (it) => {
     Effect.gen(function* () {
       const task = yield* openTask;
 
-      const sandbox: NonNullable<PageToolBinding["sandbox"]> = () =>
+      const sandbox: PageToolBinding["sandbox"] = () =>
         Promise.resolve({
           checkout: CHECKOUT,
           readFile: () => Promise.reject(new Error("read cut short")),

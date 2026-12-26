@@ -1,6 +1,7 @@
 import { Schema as EffectSchema } from "effect";
 import { HOSTED_API_ERROR } from "../hosted-api-error.js";
 import { HTTP_METHOD } from "../json.js";
+import { CLI_INPUT } from "../operation/cli-input.js";
 import { exactInput } from "../operation/exact-input.js";
 import {
   call,
@@ -72,6 +73,11 @@ export const integrationOperations = [
     output: integrationStatusesReadSchema,
     refuses: [HOSTED_API_ERROR.NOT_FOUND],
     expose: {
+      cli: {
+        command: ["integrations", "list"],
+        description: "List your integrations' accounts, each by its connection name",
+        flagByInput: {},
+      },
       memberTool: {
         name: "list_integrations",
         description:
@@ -108,6 +114,20 @@ export const integrationOperations = [
     inputStructure: OPERATION_STRUCTURE.DETAILED,
     refuses: [HOSTED_API_ERROR.NOT_FOUND],
     expose: {
+      cli: {
+        command: ["integrations", "connect"],
+        description: "Begin connecting an integration: prints the link to sign in at",
+        flagByInput: {
+          "params.provider": {
+            name: "provider",
+            description: "The provider to sign in to, such as notion or linear",
+          },
+          "query.connection": {
+            name: "account",
+            description: "An account you hold, by its connection name, to sign it in again",
+          },
+        },
+      },
       memberTool: {
         name: "connect_integration",
         description:
@@ -125,6 +145,14 @@ export const integrationOperations = [
     output: integrationToolsAnswerSchema,
     refuses: [HOSTED_API_ERROR.NOT_FOUND],
     expose: {
+      cli: {
+        command: ["integrations", "tools"],
+        description: "List the tools one of your integration accounts offers your agents",
+        flagByInput: {
+          provider: CLI_INPUT.PROVIDER,
+          connection: CLI_INPUT.CONNECTION,
+        },
+      },
       memberTool: {
         name: "list_integration_tools",
         description:
@@ -154,6 +182,14 @@ export const integrationOperations = [
     inputStructure: OPERATION_STRUCTURE.DETAILED,
     refuses: [HOSTED_API_ERROR.NOT_FOUND],
     expose: {
+      cli: {
+        command: ["integrations", "disconnect"],
+        description: "Disconnect one of your integration accounts and revoke its grant",
+        flagByInput: {
+          "params.provider": CLI_INPUT.PROVIDER,
+          "query.connection": CLI_INPUT.CONNECTION,
+        },
+      },
       memberTool: {
         name: "disconnect_integration",
         description:
@@ -173,6 +209,15 @@ export const integrationOperations = [
     bodyCapBytes: RENAME_BODY_BYTES,
     refuses: [HOSTED_API_ERROR.NOT_FOUND],
     expose: {
+      cli: {
+        command: ["integrations", "rename"],
+        description: "Rename one of your integration accounts",
+        flagByInput: {
+          "params.provider": CLI_INPUT.PROVIDER,
+          "query.connection": CLI_INPUT.CONNECTION,
+          "body.label": { name: "label", description: "What you call the account" },
+        },
+      },
       memberTool: {
         name: "rename_integration",
         description:

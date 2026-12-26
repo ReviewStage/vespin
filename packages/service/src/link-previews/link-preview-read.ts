@@ -128,12 +128,8 @@ function pictureRead(
   maxBytes: number,
   connect: HopTransport,
 ): Effect.Effect<LinkPreviewPicture | undefined> {
-  const url = webPageAddressOf(address);
-
-  if (url === undefined) return Effect.succeed(undefined);
-
   return Effect.map(
-    reached(url, ACCEPT.PICTURE, maxBytes, connect),
+    reached(new URL(address), ACCEPT.PICTURE, maxBytes, connect),
     (reach): LinkPreviewPicture | undefined => {
       if (reach.outcome !== READ_OUTCOME.ANSWERED || reach.answer.cut) return undefined;
       const { status, bytes } = reach.answer;
@@ -169,20 +165,6 @@ const firstPictureOf = Effect.fnUntraced(function* (
   return undefined;
 });
 
-function pictureAt(
-  addresses: readonly string[],
-  maxBytes: number,
-  connect: HopTransport,
-): Effect.Effect<LinkPreviewPicture | undefined> {
-  return Effect.map(
-    Effect.timeoutOption(
-      firstPictureOf(addresses, maxBytes, connect),
-      LINK_PREVIEW_READ.PICTURE_DEADLINE,
-    ),
-    (picture) => Option.getOrUndefined(picture),
-  );
-}
-
 export const readLinkPreview = /* @__PURE__ */ Effect.fn("web/linkPreview")(function* (
   href: string,
   connect: HopTransport,
@@ -213,8 +195,8 @@ export const readLinkPreview = /* @__PURE__ */ Effect.fn("web/linkPreview")(func
 
   const [icon, image] = yield* Effect.all(
     [
-      pictureAt(head.iconUrls, LINK_PREVIEW_BOUNDS.MAX_ICON_BYTES, connect),
-      pictureAt(
+      firstPictureOf(head.iconUrls, LINK_PREVIEW_BOUNDS.MAX_ICON_BYTES, connect),
+      firstPictureOf(
         head.imageUrl === undefined ? [] : [head.imageUrl],
         LINK_PREVIEW_BOUNDS.MAX_IMAGE_BYTES,
         connect,

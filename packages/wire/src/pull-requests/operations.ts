@@ -2,6 +2,7 @@ import { Schema as EffectSchema } from "effect";
 import { numberedQuerySchema } from "../github/repository-query.js";
 import { HOSTED_API_ERROR } from "../hosted-api-error.js";
 import { HTTP_METHOD } from "../json.js";
+import { CLI_INPUT } from "../operation/cli-input.js";
 import { exactInput } from "../operation/exact-input.js";
 import { mutation, OPERATION_SCOPE, OPERATION_STRUCTURE, query } from "../operation/operation.js";
 import { PULL_REQUESTS_PATH } from "./paths.js";
@@ -93,6 +94,18 @@ export const pullRequestOperations = [
     bodyCapBytes: PULL_REQUEST_ACTION_BODY_BYTES,
     refuses: [HOSTED_API_ERROR.NOT_FOUND, HOSTED_API_ERROR.REPOSITORY_NOT_REACHABLE],
     expose: {
+      cli: {
+        command: ["pr", "viewed"],
+        description: "Mark files of a pull request viewed on GitHub as you, or unmark them",
+        flagByInput: {
+          "query.repository": CLI_INPUT.REPO,
+          "query.number": CLI_INPUT.NUMBER,
+          "body.path": {
+            name: "path",
+            description: "The file, by its path from the repository's root",
+          },
+        },
+      },
       memberTool: {
         name: "mark_pull_request_files_viewed",
         description:
@@ -129,6 +142,17 @@ export const pullRequestOperations = [
     input: numberedQuerySchema,
     output: agentOverviewPullRequestAnswerSchema,
     refuses: [HOSTED_API_ERROR.NOT_FOUND, HOSTED_API_ERROR.REPOSITORY_NOT_REACHABLE],
+    expose: {
+      cli: {
+        command: ["pr", "view"],
+        description:
+          "Read an agent's pull request, or any of a repository the workspace reaches: its overview, checks, conversation, or diff",
+        flagByInput: {
+          repository: CLI_INPUT.REPO,
+          number: CLI_INPUT.NUMBER,
+        },
+      },
+    },
   }),
   query({
     name: "pullRequests.overviewChecks",

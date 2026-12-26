@@ -2,6 +2,7 @@ import { Schema as EffectSchema } from "effect";
 import { AGENTS_PATH } from "../agents/paths.js";
 import { HOSTED_API_ERROR } from "../hosted-api-error.js";
 import { HTTP_METHOD } from "../json.js";
+import { CLI_INPUT } from "../operation/cli-input.js";
 import { exactBodyInput } from "../operation/exact-input.js";
 import { mutation, OPERATION_SCOPE, OPERATION_STRUCTURE, query } from "../operation/operation.js";
 import {
@@ -39,6 +40,14 @@ export const managerMemberOperations = [
     output: managerMembersAnswerSchema,
     refuses: [HOSTED_API_ERROR.NOT_FOUND],
     expose: {
+      cli: {
+        command: ["manager", "members"],
+        description:
+          "List who can open a Manager: everyone in the workspace, its owner, and the people added to it; and add or remove one",
+        flagByInput: {
+          id: CLI_INPUT.MANAGER,
+        },
+      },
       memberTool: {
         name: "list_manager_members",
         description:
@@ -58,6 +67,18 @@ export const managerMemberOperations = [
     bodyCapBytes: MEMBER_BODY_BYTES,
     refuses: [HOSTED_API_ERROR.NOT_FOUND],
     expose: {
+      cli: {
+        command: ["manager", "members", "add"],
+        description:
+          "Add a member of the workspace to a Manager, so they can open it whether or not everyone can",
+        flagByInput: {
+          "params.id": CLI_INPUT.MANAGER,
+          "body.userId": {
+            name: "member",
+            description: "The member, by email, name, or account id",
+          },
+        },
+      },
       memberTool: {
         name: "add_manager_member",
         description:
@@ -75,6 +96,15 @@ export const managerMemberOperations = [
     output: managerMembersAnswerSchema,
     refuses: [HOSTED_API_ERROR.NOT_FOUND, HOSTED_API_ERROR.NOT_PERMITTED],
     expose: {
+      cli: {
+        command: ["manager", "members", "remove"],
+        description:
+          "Remove someone added to a Manager, or leave it yourself; an owner who leaves a private one hands it to its longest-standing member, and the last to leave archives it",
+        flagByInput: {
+          id: CLI_INPUT.MANAGER,
+          userId: { name: "member", description: "The member, by email, name, or account id" },
+        },
+      },
       memberTool: {
         name: "remove_manager_member",
         description:
@@ -92,6 +122,13 @@ export const managerMemberOperations = [
     output: managerMembersAnswerSchema,
     refuses: [HOSTED_API_ERROR.NOT_FOUND, HOSTED_API_ERROR.NOT_PERMITTED],
     expose: {
+      cli: {
+        command: ["manager", "make-private"],
+        description: "Make a Manager private to its owner, the people added to it, and you",
+        flagByInput: {
+          id: CLI_INPUT.MANAGER,
+        },
+      },
       memberTool: {
         name: "make_manager_private",
         description:
@@ -131,6 +168,13 @@ export const managerMemberOperations = [
     output: managerServersSchema,
     refuses: [HOSTED_API_ERROR.NOT_FOUND],
     expose: {
+      cli: {
+        command: ["manager", "servers"],
+        description: "List which of its owner's MCP servers a Manager may use, and set them",
+        flagByInput: {
+          id: CLI_INPUT.MANAGER,
+        },
+      },
       memberTool: {
         name: "list_manager_servers",
         description:
@@ -150,6 +194,18 @@ export const managerMemberOperations = [
     bodyCapBytes: SERVERS_BODY_BYTES,
     refuses: [HOSTED_API_ERROR.NOT_FOUND, HOSTED_API_ERROR.NOT_PERMITTED],
     expose: {
+      cli: {
+        command: ["manager", "servers", "set"],
+        description: "Set which of your MCP servers a Manager may use (owner only)",
+        flagByInput: {
+          "params.id": CLI_INPUT.MANAGER,
+          "body.allowedServers": {
+            name: "servers",
+            description:
+              "An MCP server it may use, replacing the list: your connections as `vespin integrations list` prints them, or your custom servers' names; again for each",
+          },
+        },
+      },
       memberTool: {
         name: "set_manager_servers",
         description:

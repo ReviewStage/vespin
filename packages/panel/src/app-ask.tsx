@@ -85,6 +85,7 @@ export function AppAsk({
           ? SUBTITLE
           : `An agent wants to see and control an app on ${machineName}.`
       }
+      subtitleReplayMasked={machineName !== undefined}
       initialFocus={deny}
       onDismiss={() => onDeny(undefined)}
       onExited={onExited}

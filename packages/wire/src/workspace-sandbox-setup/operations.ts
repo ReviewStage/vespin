@@ -55,6 +55,12 @@ export const workspaceSandboxSetupOperations = [
         description:
           "Read your workspace's cloud setup, as Settings › Cloud environment shows it: the install script, which every new sandbox of every repository runs with sudo; each repository's setup script, which each new sandbox of it runs once after its checkout with the workspace's variables; each script with when it was saved and how it last ran; and each repository's run actions, the commands in its agents' Run menu, each with its id. Your own sandbox ran them as it was made, and /tmp/vespin-setup.log holds what they printed and how they exited.",
       },
+      cli: {
+        command: ["setup", "show"],
+        description:
+          "Print the workspace's cloud sandbox install script, each repository's setup script, and its run actions",
+        flagByInput: {},
+      },
       memberTool: {
         name: "read_sandbox_setup",
         description:
@@ -89,6 +95,22 @@ export const workspaceSandboxSetupOperations = [
         description:
           "Save the workspace's install script or your repository's setup script, as an owner or an admin would in Settings › Cloud environment, for the member who started you; it is refused where they are neither. The script replaces the one that stood whole, so read it first with read_sandbox_setup; an empty script removes it. Sandboxes already running keep what they ran; each new one runs what is saved. Answers `accepted` with the setup as it then stands, or `rejected` and why.",
       },
+      cli: {
+        command: ["setup", "edit"],
+        description:
+          "Replace the workspace's install script, or a repository's setup script, from a file or stdin",
+        flagByInput: {
+          repository: {
+            name: "repo",
+            description:
+              "A repository's setup script, as owner/name, rather than the install script",
+          },
+          script: {
+            name: "file",
+            description: "The whole script, from a file or - for stdin; an empty one removes it",
+          },
+        },
+      },
       memberTool: {
         name: "edit_sandbox_setup",
         description:
@@ -122,6 +144,34 @@ export const workspaceSandboxSetupOperations = [
         name: "edit_run_action",
         description:
           "Add, change, move, or remove one of your repository's run actions, as an owner or an admin would in Settings › Cloud environment, for the member who started you; it is refused where they are neither. A run action is a command a member runs from the Run menu of the repository's cloud agents, such as its dev server, each only when pressed. The service edits the list as it stands, and an action keeps its id as it changes. Answers `accepted` with the setup as it then stands, or `rejected` and why.",
+      },
+      cli: {
+        command: ["setup", "actions", "edit"],
+        description: "Change one run action in only what the flags name; its id stays",
+        flagByInput: {
+          actionId: {
+            name: "action",
+            description: "The action's id, as `vespin setup actions` lists it",
+          },
+          repository: { name: "repo", description: "The repository, as owner/name, in any casing" },
+          label: {
+            name: "label",
+            description: "What the Run menu and the action's Terminal tab call it",
+          },
+          command: {
+            name: "command",
+            description: "The bash it runs from the checkout, such as 'pnpm dev'",
+          },
+          position: {
+            name: "position",
+            description: "Its place in the list, from 0; past the end is the last",
+          },
+          isDefault: {
+            name: "default",
+            description:
+              "Make it the default, which the Run button runs; --no-default makes it no longer the default",
+          },
+        },
       },
       memberTool: {
         name: "edit_run_action",

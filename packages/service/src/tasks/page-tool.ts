@@ -36,12 +36,11 @@ export interface PageToolBinding {
   readonly userId: string;
   readonly home: PageOwner;
   readonly viewer?: AgentViewer;
-  readonly sandbox?: () => Promise<PageSandbox>;
+  readonly sandbox: () => Promise<PageSandbox>;
 }
 
 export const SHOW_PAGE_REFUSAL = {
   UNREADABLE_PATH: `Not shown: give a title of at most ${PAGE_BOUNDS.MAX_TITLE_CHARS} characters and the \`path\` of the page's HTML file in your sandbox. Write the page as a file and pass its path; \`html\` is not taken.`,
-  NO_SANDBOX: "Not shown: you have no sandbox to read a path from.",
   SECRET: "Not shown: that file holds secrets, such as a `.env`, and is never shown.",
   NO_FILE: "Not shown: no such file in your sandbox:",
   EMPTY: "Not shown: the page is empty.",
@@ -156,7 +155,7 @@ const readBoundedText = Effect.fnUntraced(function* (stream: ReadableStream<Uint
 });
 
 function readPageFile(
-  sandbox: NonNullable<PageToolBinding["sandbox"]>,
+  sandbox: PageToolBinding["sandbox"],
   path: string,
 ): Effect.Effect<Result.Result<string, string>> {
   return Effect.gen(function* () {
@@ -174,16 +173,6 @@ function readPageFile(
       onSome: (html) => Result.succeed(html),
     });
   }).pipe(Effect.catch(() => Effect.succeed(Result.fail(SHOW_PAGE_REFUSAL.UNAVAILABLE))));
-}
-
-function htmlOf(
-  binding: PageToolBinding,
-  path: string,
-): Effect.Effect<Result.Result<string, string>> {
-  if (binding.sandbox === undefined)
-    return Effect.succeed(Result.fail(SHOW_PAGE_REFUSAL.NO_SANDBOX));
-
-  return readPageFile(binding.sandbox, path);
 }
 
 function htmlRefusal(html: string): string | undefined {
@@ -241,7 +230,7 @@ export function runShowPage(
       if (shut !== undefined) return showPageRejected(shut);
     }
 
-    const html = yield* htmlOf(binding, read.success.path);
+    const html = yield* readPageFile(binding.sandbox, read.success.path);
 
     if (Result.isFailure(html)) return showPageRejected(html.failure);
     const refusal = htmlRefusal(html.success);
