@@ -1,19 +1,12 @@
 import {
-  ADMIN_DAY_PARAM,
   ADMIN_METRICS_SCOPE,
-  ADMIN_METRICS_SCOPE_PARAM,
   ADMIN_METRICS_WINDOW,
   ADMIN_METRICS_WINDOW_DEFAULT,
-  ADMIN_METRICS_WINDOW_PARAM,
-  ADMIN_MONTH_PARAM,
   ADMIN_PAGE_PATH,
+  ADMIN_QUERY,
   ADMIN_RELIABILITY_WINDOWS,
-  ADMIN_USER_ID_PARAM,
   ADMIN_USERS_SEARCH_MAX_LENGTH,
-  ADMIN_USERS_SEARCH_PARAM,
-  ADMIN_WORKSPACE_ID_PARAM,
   ADMIN_WORKSPACES_KIND,
-  ADMIN_WORKSPACES_KIND_PARAM,
   type AdminBillingQuery,
   type AdminDayQuery,
   type AdminMetricsWindow,
@@ -230,10 +223,10 @@ export function windowedReadQuery(
   windowDays: AdminMetricsWindow,
 ): AdminWindowedQuery {
   return {
-    ...(hideAdmins ? undefined : { [ADMIN_METRICS_SCOPE_PARAM]: ADMIN_METRICS_SCOPE.ALL }),
+    ...(hideAdmins ? undefined : { [ADMIN_QUERY.SCOPE]: ADMIN_METRICS_SCOPE.ALL }),
     ...(windowDays === ADMIN_METRICS_WINDOW_DEFAULT
       ? undefined
-      : { [ADMIN_METRICS_WINDOW_PARAM]: String(windowDays) }),
+      : { [ADMIN_QUERY.WINDOW]: String(windowDays) }),
   };
 }
 
@@ -244,31 +237,31 @@ export function usersReadQuery(
 ): AdminUsersQuery {
   return {
     ...windowedReadQuery(hideAdmins, windowDays),
-    ...(search === undefined ? undefined : { [ADMIN_USERS_SEARCH_PARAM]: search }),
+    ...(search === undefined ? undefined : { [ADMIN_QUERY.SEARCH]: search }),
   };
 }
 
 export function accountReadQuery(id: string, windowDays: AdminMetricsWindow): AdminUserQuery {
   return {
-    [ADMIN_USER_ID_PARAM]: id,
+    [ADMIN_QUERY.USER_ID]: id,
     ...(windowDays === ADMIN_METRICS_WINDOW_DEFAULT
       ? undefined
-      : { [ADMIN_METRICS_WINDOW_PARAM]: String(windowDays) }),
+      : { [ADMIN_QUERY.WINDOW]: String(windowDays) }),
   };
 }
 
 export function billingReadQuery(month: string | undefined): AdminBillingQuery {
-  return month === undefined ? {} : { [ADMIN_MONTH_PARAM]: month };
+  return month === undefined ? {} : { [ADMIN_QUERY.MONTH]: month };
 }
 
 export function workspaceReadQuery(id: string): AdminWorkspaceQuery {
-  return { [ADMIN_WORKSPACE_ID_PARAM]: id };
+  return { [ADMIN_QUERY.WORKSPACE_ID]: id };
 }
 
 export function dayReadQuery(day: string, hideAdmins: boolean): AdminDayQuery {
   return {
-    [ADMIN_DAY_PARAM]: day,
-    ...(hideAdmins ? undefined : { [ADMIN_METRICS_SCOPE_PARAM]: ADMIN_METRICS_SCOPE.ALL }),
+    [ADMIN_QUERY.DAY]: day,
+    ...(hideAdmins ? undefined : { [ADMIN_QUERY.SCOPE]: ADMIN_METRICS_SCOPE.ALL }),
   };
 }
 
@@ -278,9 +271,9 @@ export function workspacesReadQuery(
   search: string | undefined,
 ): AdminWorkspacesQuery {
   return {
-    ...(hideAdmins ? undefined : { [ADMIN_METRICS_SCOPE_PARAM]: ADMIN_METRICS_SCOPE.ALL }),
-    ...(sharedOnly ? undefined : { [ADMIN_WORKSPACES_KIND_PARAM]: ADMIN_WORKSPACES_KIND.ALL }),
-    ...(search === undefined ? undefined : { [ADMIN_USERS_SEARCH_PARAM]: search }),
+    ...(hideAdmins ? undefined : { [ADMIN_QUERY.SCOPE]: ADMIN_METRICS_SCOPE.ALL }),
+    ...(sharedOnly ? undefined : { [ADMIN_QUERY.KIND]: ADMIN_WORKSPACES_KIND.ALL }),
+    ...(search === undefined ? undefined : { [ADMIN_QUERY.SEARCH]: search }),
   };
 }
 

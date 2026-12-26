@@ -5,7 +5,6 @@ import {
   dueText,
   momentText,
   provenanceText,
-  repliedText,
   scheduledText,
   sinceText,
   timeLeftText,
@@ -19,7 +18,6 @@ export const TIME_LOOK = {
   SINCE: "since",
   AGO: "ago",
   PROVENANCE: "provenance",
-  REPLIED: "replied",
   DAY: "day",
   DUE: "due",
   UNTIL: "until",
@@ -57,8 +55,6 @@ function wordsOf(look: TimeLook, at: number, now: number): string {
       return agoText(at, now);
     case TIME_LOOK.PROVENANCE:
       return provenanceText(at, now);
-    case TIME_LOOK.REPLIED:
-      return repliedText(at, now);
     case TIME_LOOK.DAY:
       return callHeading(at, now);
     case TIME_LOOK.DUE:

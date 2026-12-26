@@ -343,11 +343,6 @@ export function liveRead<
   const own = (spec.refuses ?? {}) as Refuses;
   const search: LiveSearch | undefined = spec.search;
 
-  if (search !== undefined && spec.parts[search.hits] === undefined)
-    throw new Error(
-      `the live read ${spec.name} finds its hits in ${search.hits}, which is no part`,
-    );
-
   const query: Readonly<Record<string, Schema.Top | undefined>> = spec.query ?? {};
 
   const askedField = (key: string, param: AskedParam): Schema.Top =>

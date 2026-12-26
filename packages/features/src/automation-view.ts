@@ -26,13 +26,6 @@ export const AUTOMATION_CALL_FAILURE = failureSetOf(automationsContract, {
 export type AutomationCallFailure =
   (typeof AUTOMATION_CALL_FAILURE)[keyof typeof AUTOMATION_CALL_FAILURE];
 
-const automationListParamsSchema = EffectSchema.Struct({
-  taskId: EffectSchema.optionalKey(wireUuidSchema),
-  workspaceId: EffectSchema.optionalKey(EffectSchema.NonEmptyString),
-});
-
-export type AutomationListParams = typeof automationListParamsSchema.Type;
-
 export const automationCreateParamsSchema = automationCreateRequestSchema;
 
 export type AutomationCreateParams = typeof automationCreateParamsSchema.Type;
@@ -60,12 +53,6 @@ export const automationRunParamsSchema = EffectSchema.Struct({
 );
 
 export type AutomationRunParams = typeof automationRunParamsSchema.Type;
-
-const automationListViewSchema = answerView(automationsContract.list, {
-  as: AUTOMATION_RENAMES,
-});
-
-export type AutomationListView = typeof automationListViewSchema.Type;
 
 export const automationViewSchema = answerView(automationsContract.change, {
   as: AUTOMATION_RENAMES,

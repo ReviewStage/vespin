@@ -6,7 +6,6 @@ export {
   type DescriptionEditAnswer,
   type DescriptionEditConflict,
   type DescriptionEditRequest,
-  type DescriptionEditValue,
   descriptionEditAnswerSchema,
   descriptionEditConflictSchema,
   descriptionEditRequestSchema,

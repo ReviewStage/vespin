@@ -2,7 +2,6 @@ import { LANDING_TONE, type LandingTone } from "@repo/features/landing-outcome";
 import { APP_HOME_LINK, IOS_APP_HOME_LINK } from "@repo/features/link-home";
 import { LINK_PLATFORM, type LinkPlatform, OPEN_IN_APP } from "@repo/features/link-open";
 import {
-  INVITATION_OFFER_QUERY,
   INVITATION_OFFER_REFUSAL,
   type InvitationAcceptQuery,
   invitationAcceptQuery,
@@ -164,7 +163,7 @@ function invitationOfferQuery(
     queryFn:
       id === undefined || signedIn === undefined
         ? skipToken
-        : () => browserClient.workspaceInvitations.offer({ [INVITATION_OFFER_QUERY.ID]: id }),
+        : () => browserClient.workspaceInvitations.offer({ id }),
     staleTime: Infinity,
     retry: false,
   });

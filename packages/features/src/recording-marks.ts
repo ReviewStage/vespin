@@ -36,7 +36,6 @@ export function recordingSteps<Mark extends TimedRecordingMark>(
 
 export function groupRecordingMarks<Mark extends TimedRecordingMark>(
   marks: readonly Mark[],
-  chapterLabel: (chapter: ChapterOf<Mark>) => string,
 ): readonly RecordingMarkGroup<ChapterOf<Mark>, StepOf<Mark>>[] {
   const groups: RecordingMarkGroup<ChapterOf<Mark>, StepOf<Mark>>[] = [];
 
@@ -53,7 +52,7 @@ export function groupRecordingMarks<Mark extends TimedRecordingMark>(
   for (const [markIndex, mark] of marks.entries()) {
     if (isRecordingChapter(mark)) {
       current = {
-        key: `chapter-${String(markIndex)}-${chapterLabel(mark)}`,
+        key: `chapter-${String(markIndex)}`,
         chapter: mark,
         steps: [],
       };

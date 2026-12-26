@@ -3,10 +3,6 @@ import { MENTION_OFFER_KIND, type MentionCandidate } from "./mention-offer.js";
 
 const CLOSING = new Set([".", ",", ";", ":", "!", "?", ")", "]", "}"]);
 
-const LEADING_BOUNDARY = /^$|[\s(["'“‘]$/u;
-
-const BARE_TOKEN = /[\p{L}\p{M}\p{N}]+(?:['’-][\p{L}\p{M}\p{N}]+)*/u;
-
 const TRAILING_ONE = /(^|[\s(["'“‘])([\p{L}\p{M}\p{N}]+(?:['’-][\p{L}\p{M}\p{N}]+)*)$/u;
 
 const TRAILING_TWO =
@@ -197,14 +193,7 @@ function trailingWord(before: string, pattern: RegExp): BareWord | undefined {
   const match = pattern.exec(before);
   const query = match?.[2];
 
-  if (query === undefined || query === "") return undefined;
-
-  const start = before.length - query.length;
-  const preceding = start === 0 ? "" : before.slice(0, start);
-
-  if (!LEADING_BOUNDARY.test(preceding)) return undefined;
-
-  return { query, length: query.length };
+  return query === undefined ? undefined : { query, length: query.length };
 }
 
 export function bareWordsAround(before: string, after: string): readonly BareWord[] {
@@ -229,9 +218,7 @@ function scoreCandidate(
 ): number {
   const foldedQuery = fold(query);
 
-  if (foldedQuery.length < MIN_EXACT_CHARS) return 0;
-
-  if (!BARE_TOKEN.test(foldedQuery)) return 0;
+  if (foldedQuery.length < MIN_EXACT_CHARS || STOPWORDS.has(foldedQuery)) return 0;
 
   const foldedName = fold(candidate.name);
 
@@ -241,8 +228,6 @@ function scoreCandidate(
 
   if (parts.length === 0) return 0;
 
-  const stopword = STOPWORDS.has(foldedQuery);
-
   const tie =
     candidate.kind === MENTION_OFFER_KIND.PERSON
       ? candidate.id === selfId
@@ -250,11 +235,7 @@ function scoreCandidate(
         : KIND_TIEBREAK.PERSON
       : KIND_TIEBREAK.MANAGER;
 
-  if (foldedName === foldedQuery) {
-    if (stopword && foldedQuery.length <= MIN_PREFIX_CHARS) return 0;
-
-    return MATCH_SCORE.EXACT_FULL + tie;
-  }
+  if (foldedName === foldedQuery) return MATCH_SCORE.EXACT_FULL + tie;
 
   const firstPart = parts[0] ?? "";
   const firstSubs = subPartsOf(firstPart);
@@ -266,20 +247,17 @@ function scoreCandidate(
   });
 
   if (firstPart === foldedQuery || firstSubs[0] === foldedQuery) {
-    if (stopword && foldedQuery.length <= MIN_PREFIX_CHARS) return 0;
-
     return MATCH_SCORE.EXACT_FIRST + tie;
   }
 
   if (
     foldedQuery.length >= MIN_PREFIX_CHARS &&
-    !stopword &&
     (firstSubs.slice(1).includes(foldedQuery) || restParts.includes(foldedQuery))
   ) {
     return MATCH_SCORE.EXACT_PART + tie;
   }
 
-  if (foldedQuery.length < MIN_PREFIX_CHARS || stopword) return 0;
+  if (foldedQuery.length < MIN_PREFIX_CHARS) return 0;
 
   if (foldedQuery.includes(" ") && foldedName.startsWith(foldedQuery)) {
     return MATCH_SCORE.PREFIX_FULL + tie;

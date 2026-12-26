@@ -1,11 +1,6 @@
 import { diffArrays } from "diff";
-import { Schema } from "effect";
 import type { DescriptionCommentAnchors } from "./description-comment-wire.js";
-import {
-  DESCRIPTION_EDIT_REFUSAL,
-  type DescriptionEditRequest,
-  type DescriptionEditValue,
-} from "./description-edit.js";
+import { DESCRIPTION_EDIT_REFUSAL, type DescriptionEditRequest } from "./description-edit.js";
 import { type DescriptionLastEdit, TASK_BOUNDS } from "./task-wire.js";
 import { TASK_CALL_FAILURE, type TasksEditAnswer, type TasksEditFailure } from "./tasks-view.js";
 
@@ -42,8 +37,6 @@ const FAILURE_NOTE = {
 function tooLong(text: string): boolean {
   return text.length > TASK_BOUNDS.MAX_BODY_CHARS;
 }
-
-const isText = Schema.is(Schema.String);
 
 interface LineChange {
   readonly from: number;
@@ -134,10 +127,6 @@ function keptOver(base: string, mine: string, theirs: string): string {
   merged.push(...lines.slice(at));
 
   return merged.join("\n");
-}
-
-function currentOr(base: string, current: DescriptionEditValue): string {
-  return isText(current) ? current : base;
 }
 
 export function editorOpened(text: string): DocumentEditor {
@@ -236,8 +225,7 @@ export function editorAnswered(editor: DocumentEditor, answer: TasksEditAnswer):
   }
 
   if ("conflict" in answer) {
-    const current = currentOr(editor.base, answer.conflict.current);
-    const { by } = answer.conflict;
+    const { current, by } = answer.conflict;
     const kind = DOCUMENT_EDITOR_STATE.CONFLICT;
 
     return { ...rest, state: by === undefined ? { kind, current } : { kind, current, by } };
