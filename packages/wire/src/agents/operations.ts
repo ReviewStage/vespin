@@ -226,6 +226,13 @@ export const agentOperations = [
     }),
     output: agentWorkspaceListAnswerSchema,
     refuses: [HOSTED_API_ERROR.NOT_FOUND],
+    expose: {
+      agentTool: {
+        name: "list_agents",
+        description:
+          "List the agents of your workspace, on any task and started by any member, yourself left out: each with its id, title, model and effort, status (starting, running, completed, failed, cancelled; completed means idle between turns, an agent never sent a message included) and why where it failed, its branch, one line of what it last did, its task and whether that is yours, whether it is archived, whether it is private (isPrivate: a private Manager or an agent on its tasks, which only that Manager's members see), and a Manager's face. The agents that matter to you come first: the agent that started you and the agents you started, then those on your task, then the rest, the newest started first, at most 50 a page, with nextOffset where more stand. Failed covers a session that ended for good, which no message reaches again: tell the developer, or start a new agent to go on from its work. An agent still running long after its last activity may have lost its session; a message to it refused as ended for good settles it as failed.",
+      },
+    },
   }),
   query({
     name: "agents.listOfTask",
@@ -252,6 +259,13 @@ export const agentOperations = [
     outputStructure: OPERATION_STRUCTURE.DETAILED,
     bodyCapBytes: MAXIMUM_START_BODY_BYTES,
     refuses: START_REFUSALS,
+    expose: {
+      agentTool: {
+        name: "start_agent",
+        description:
+          "Start a new agent on a task of your workspace, on its description or on the prompt given in its place. The start leaves the task's assignee and status as they stand, and the agent's first turn moves the task to In progress from any other status, as every agent's turn does. Start it on the task you work on, by your own taskId, for any part of that task's work, even one that runs apart from yours, so its branch, pull request, and transcript stand under that task; name another task only for work unrelated to it, or where the developer asked for that, and for work that should stand as a task of its own, make it with create_task first. Look first with list_agents and list_tasks by a word of the project's name, and reuse a Manager or task that fits rather than making another. This one call carries everything the agent is told as it starts, and it sets to work at once, so never follow it with a message to the agent unless there is something new to say. It answers the agent's model, effort, permissionMode, and runsOn, whether named or your own. The agent messages you when it finishes or needs you. It carries the connected apps and MCP servers of the developer you work for, or on a teammate's Mac that teammate's, whoever asked for the work. A rejected model or effort lists the choices, which list_models lists beforehand. Use from to continue an agent that failed, ended, or ran out of context, again if need be, or to fork one; that start copies its work and summarizes its transcript, so it may take a minute to answer.",
+      },
+    },
   }),
   mutation({
     name: "agents.createManager",
@@ -264,6 +278,13 @@ export const agentOperations = [
     outputStructure: OPERATION_STRUCTURE.DETAILED,
     bodyCapBytes: MANAGER_CREATE_BODY_BYTES,
     refuses: START_REFUSALS,
+    expose: {
+      agentTool: {
+        name: "create_manager",
+        description:
+          "Make a new Manager in your workspace, owned by the member who started you, only when a member asks you for one. A Manager such as the Chief of Staff may make one from a starter template, as when it suggests a team; the template fills in what you leave out. Pass privateTo for a private Manager, which only a member's Chief of Staff makes. To suggest one they didn't ask for, pass propose: true, which sends them a card to approve it or edit it first. It introduces itself to the member when made; to hand it work, message it with message_agent after. Look first with list_agents and list_tasks by a word of the project's name, and reuse a Manager or task that fits rather than making another. It answers the new Manager's id and mention link.",
+      },
+    },
   }),
   mutation({
     name: "agents.startFrom",
@@ -308,6 +329,13 @@ export const agentOperations = [
     input: idParams,
     output: agentPageAnswerSchema,
     refuses: [HOSTED_API_ERROR.NOT_FOUND],
+    expose: {
+      agentTool: {
+        name: "read_agent",
+        description:
+          "Read one agent of your workspace by its id, on any task and started by any member: what list_agents says of it, the branch it pushed and its pull request, whose mention is its link ready to paste, and a page of its whole transcript: each line sent to it under who sent it, what it said, and which tools it called on what, outputs left out, each entry cut to 4000 characters and the page to 16000, each of its own with the messageId of the message it stands in. The newest page comes first; pass the page's older as before to read back, its newer as after to read on, or from start for its first page. Pass includeInstructions: true to also read a Manager's resolved standing instructions on agent.instructions (for example, before editing them with update_agent). Read one to learn why an agent went quiet, what it is stuck on, or what was said to it, before you message it or decide what comes next. A status of completed means idle between turns, an agent never sent a message included. The agent is not told.",
+      },
+    },
   }),
   mutation({
     name: "agents.change",
@@ -320,6 +348,13 @@ export const agentOperations = [
     inputStructure: OPERATION_STRUCTURE.DETAILED,
     bodyCapBytes: CHOICE_BODY_BYTES,
     refuses: CHANGE_REFUSALS,
+    expose: {
+      agentTool: {
+        name: "update_agent",
+        description:
+          "Change an agent of your workspace by its id, as the developer's own menu, model chip, and composer would, for the developer you work for: rename it, move it to another model, effort, and context window from its next step, the window named wherever the model's list_models contextWindows are not empty, pin it, or replace the MCP servers switched off for it, or change a Manager's face or instructions as its Settings would (read another Manager's standing instructions first with read_agent and includeInstructions: true); the changes land together or not at all. Change a teammate's agent still in use only where the developer asked for it. A rejected model or effort lists the choices. Then say which agent you changed and how.",
+      },
+    },
   }),
   mutation({
     name: "agents.remindThread",
@@ -376,6 +411,13 @@ export const agentOperations = [
     input: idParams,
     output: agentAnswerSchema,
     refuses: AGENT_STOP_REFUSALS,
+    expose: {
+      agentTool: {
+        name: "stop_agent",
+        description:
+          "Stop an agent of your workspace by its id, as the developer's Stop button would: its turn under way is canceled, while the agent, its transcript, and its branch stay, and a later message starts a new turn. Stop an agent you or the developer started that is going the wrong way, or one the developer asked you to stop; never a teammate's agent still in use unless the developer asked for it. No agent stops itself. Every stop also cancels the agent's booked wakeup and pauses the messages queued for it until a member resumes them, even where `stopped` is false, an agent already idle. Then say which agent you stopped and why.",
+      },
+    },
   }),
   mutation({
     name: "agents.clear",
@@ -450,6 +492,13 @@ export const agentOperations = [
     }),
     output: agentChangesAnswerSchema,
     refuses: [HOSTED_API_ERROR.NOT_FOUND, HOSTED_API_ERROR.REPOSITORY_NOT_REACHABLE],
+    expose: {
+      agentTool: {
+        name: "read_agent_changes",
+        description:
+          "Read what an agent of your workspace published, by its id, on any task and started by any member, your own agent id included, as its Pull request and Changes tabs show it: the repository it works in, the branch it pushed, and the pull request from it as GitHub holds it now, with its number, title, link, mention ready to paste, state (open, draft, merged, closed), the head commit it stands on (headSha), which a merge names, its checks (pending, passing, failing, none), the lines it adds and removes, who opened it, its reviewers and where each stands, its reviews that said something, and every file it changes in the order GitHub lists them, each with what became of it (added, modified, deleted, renamed) and the lines it adds and removes, truncated true where the list was cut short; the pull request is null where the agent opened none yet. Name a path among its files to read that file's patch as well, cut on a line at 40000 characters with how many were left out, or why GitHub carried none. It only reads: the agent is not told.",
+      },
+    },
   }),
   query({
     name: "agents.turnChanges",

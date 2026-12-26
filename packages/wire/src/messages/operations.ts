@@ -130,6 +130,13 @@ export const messageOperations = [
     successStatus: ACCEPTED,
     bodyCapBytes: MESSAGE_BODY_BYTES,
     refuses: MESSAGE_REFUSALS,
+    expose: {
+      agentTool: {
+        name: "message_agent",
+        description:
+          'Send another agent of your workspace a message, by its id, on any task. It lands in that agent\'s conversation under your name, opening with your mention link and closing with how to answer you where it can reach you, and only the two of you see it: a running agent reads it at its next step, and an idle one starts a turn on it; an archived agent is refused: bring it back with unarchive_agent first. An agent whose task is done or canceled is refused, since a tool never reopens a task: move the task with update_task first. Hand it pictures by images: a picture a member put in your chat, by the attachment id its line names, or one show_media answered. The call answers once its session took it, without waiting for a reply. Every message wakes its receiver, so never send one that only acknowledges, such as "On it", "Got it", or "Thanks": react 👍 to the message with react_to_agent instead, which wakes no one.',
+      },
+    },
   }),
   call({
     name: "messages.attachmentUpload",
@@ -163,6 +170,13 @@ export const messageOperations = [
     input: EffectSchema.Struct({ ...byId, ...managerChatReadingQuerySchema.fields }),
     output: managerChatReadingAnswerSchema,
     refuses: [HOSTED_API_ERROR.NOT_FOUND, HOSTED_API_ERROR.INVALID_REQUEST],
+    expose: {
+      agentTool: {
+        name: "chat_read_messages",
+        description:
+          "Read your chat's messages, newest first. Detailed format includes thread info (reply count, latest reply). Use chat_read_thread with message_id to read thread replies. Use chat_search to search.",
+      },
+    },
   }),
   mutation({
     name: "messages.chatReact",
@@ -174,6 +188,13 @@ export const messageOperations = [
     output: managerChatReactAnswerSchema,
     inputStructure: OPERATION_STRUCTURE.DETAILED,
     refuses: [HOSTED_API_ERROR.NOT_FOUND, HOSTED_API_ERROR.NOT_PERMITTED],
+    expose: {
+      agentTool: {
+        name: "chat_react",
+        description:
+          "Add a reaction to a message in your chat, or take yours off with `remove`. An acknowledgment with nothing new to add is a `thumbsup` reaction, never a message.",
+      },
+    },
   }),
   mutation({
     name: "messages.chatPin",
@@ -209,6 +230,13 @@ export const messageOperations = [
     inputStructure: OPERATION_STRUCTURE.DETAILED,
     bodyCapBytes: EDIT_BODY_BYTES,
     refuses: MESSAGE_REFUSALS,
+    expose: {
+      agentTool: {
+        name: "chat_edit",
+        description:
+          'Correct a message you sent with chat_send or send_slack_message by editing it, never with a second "Correction:" message: a typo, a wrong link or chip, or a wrong fact. An edit mirrors to Slack too and shows (edited), but marks nothing unread and notifies no one, in Vespin or Slack. Never edit an acknowledgment into an outcome: a status outcome or result goes in a new chat_send message, with an ask where they must act. An edit changes only the words, even once its ask is answered or it has replies; the ask itself stays as sent, and changing it is a new ask with `replaces`. You edit only your own messages, and never a line spoken on a voice call.',
+      },
+    },
   }),
   query({
     name: "messages.chatVersions",

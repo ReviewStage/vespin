@@ -49,6 +49,13 @@ export const workspaceSandboxSetupOperations = [
     input: workspaceSandboxSetupQuerySchema,
     output: workspaceSandboxSetupAnswerSchema,
     refuses: [HOSTED_API_ERROR.NOT_FOUND],
+    expose: {
+      agentTool: {
+        name: "read_sandbox_setup",
+        description:
+          "Read your workspace's cloud setup, as Settings › Cloud environment shows it: the install script, which every new sandbox of every repository runs with sudo; each repository's setup script, which each new sandbox of it runs once after its checkout with the workspace's variables; each script with when it was saved and how it last ran; and each repository's run actions, the commands in its agents' Run menu, each with its id. Your own sandbox ran them as it was made, and /tmp/vespin-setup.log holds what they printed and how they exited.",
+      },
+    },
   }),
   mutation({
     name: "workspaceSandboxSetup.putInstall",
@@ -71,6 +78,13 @@ export const workspaceSandboxSetupOperations = [
     output: workspaceSandboxSetupAnswerSchema,
     bodyCapBytes: PUT_BODY_BYTES,
     refuses: [HOSTED_API_ERROR.NOT_FOUND, HOSTED_API_ERROR.NOT_PERMITTED],
+    expose: {
+      agentTool: {
+        name: "edit_sandbox_setup",
+        description:
+          "Save the workspace's install script or your repository's setup script, as an owner or an admin would in Settings › Cloud environment, for the member who started you; it is refused where they are neither. The script replaces the one that stood whole, so read it first with read_sandbox_setup; an empty script removes it. Sandboxes already running keep what they ran; each new one runs what is saved. Answers `accepted` with the setup as it then stands, or `rejected` and why.",
+      },
+    },
   }),
   mutation({
     name: "workspaceSandboxSetup.putRunActions",
@@ -93,5 +107,12 @@ export const workspaceSandboxSetupOperations = [
     output: workspaceRunActionEditAnswerSchema,
     bodyCapBytes: RUN_ACTION_EDIT_BODY_BYTES,
     refuses: [HOSTED_API_ERROR.NOT_FOUND, HOSTED_API_ERROR.NOT_PERMITTED],
+    expose: {
+      agentTool: {
+        name: "edit_run_action",
+        description:
+          "Add, change, move, or remove one of your repository's run actions, as an owner or an admin would in Settings › Cloud environment, for the member who started you; it is refused where they are neither. A run action is a command a member runs from the Run menu of the repository's cloud agents, such as its dev server, each only when pressed. The service edits the list as it stands, and an action keeps its id as it changes. Answers `accepted` with the setup as it then stands, or `rejected` and why.",
+      },
+    },
   }),
 ] as const;
