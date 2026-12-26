@@ -48,12 +48,6 @@ import type { ManagerSettingsPage } from "./manager-settings-page.js";
 import { MANAGER_SETTINGS_SECTION } from "./manager-settings-section.js";
 import { prefetchManagerSettings } from "./pages-on-demand.js";
 
-declare global {
-  var IS_REACT_ACT_ENVIRONMENT: boolean | undefined;
-}
-
-globalThis.IS_REACT_ACT_ENVIRONMENT = true;
-
 const MANAGER: AgentSummary = {
   id: "5e6f7a8b-9c0d-4e1f-8a2b-3c4d5e6f7a8b",
   taskId: null,

@@ -5,12 +5,6 @@ import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { useNearView } from "./near-view.js";
 
-declare global {
-  var IS_REACT_ACT_ENVIRONMENT: boolean | undefined;
-}
-
-globalThis.IS_REACT_ACT_ENVIRONMENT = true;
-
 const roots: Root[] = [];
 
 let report: (near: boolean, height: number) => void = () => undefined;
@@ -49,14 +43,6 @@ function standingAt(top: number, height: number): void {
 }
 
 beforeEach(() => {
-  vi.stubGlobal(
-    "ResizeObserver",
-    class {
-      observe(): void {}
-      disconnect(): void {}
-    },
-  );
-
   vi.stubGlobal(
     "IntersectionObserver",
     class {

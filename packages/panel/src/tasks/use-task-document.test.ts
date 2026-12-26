@@ -12,7 +12,7 @@ import type { Task } from "@repo/features/task-wire";
 import { POOL_INDEX, POOL_KIND } from "@repo/host/pool-rows";
 import { act, createElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
-import { afterEach, beforeAll, test, vi } from "vitest";
+import { afterEach, test, vi } from "vitest";
 import type { PanelSpan } from "../panel-spans.js";
 import { FIRST_DRAW, installSurfaceOpenRecorder } from "../surface-open-span.js";
 import { fakeActPort, fakeAppBridge } from "../testing/app-bridge.js";
@@ -20,10 +20,6 @@ import { stateWith } from "../testing/app-state.js";
 import { withQueryClient } from "../testing/copy-feedback.js";
 import { DOCUMENT_TASK } from "../testing/document-task.js";
 import { type TaskDocument, useTaskDocument, useTaskOpenSpan } from "./use-task-document.js";
-
-declare global {
-  var IS_REACT_ACT_ENVIRONMENT: boolean | undefined;
-}
 
 const READING = "reading";
 
@@ -34,10 +30,6 @@ const ANSWERED = "Answered by the service";
 let root: Root | undefined;
 
 let uninstall: (() => void) | undefined;
-
-beforeAll(() => {
-  globalThis.IS_REACT_ACT_ENVIRONMENT = true;
-});
 
 afterEach(() => {
   act(() => root?.unmount());

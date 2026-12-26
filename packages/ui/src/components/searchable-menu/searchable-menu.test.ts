@@ -5,7 +5,7 @@ import { MOTION_DELAY_MS } from "@repo/brand";
 import { readFailedWords } from "@repo/features/words";
 import { act, createElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
-import { afterEach, beforeEach, test, vi } from "vitest";
+import { afterEach, test, vi } from "vitest";
 import { POPOVER_ALIGN, POPOVER_BOUNDS, type PopoverBounds } from "../../index.js";
 import { ErrorState } from "../error-state/error-state.js";
 import {
@@ -15,32 +15,15 @@ import {
   SearchableMenu,
 } from "./searchable-menu.js";
 
-declare global {
-  var IS_REACT_ACT_ENVIRONMENT: boolean | undefined;
-}
-
-globalThis.IS_REACT_ACT_ENVIRONMENT = true;
-
 Element.prototype.scrollIntoView ??= () => undefined;
 
-class StandInResizeObserver {
-  observe(): void {}
-  unobserve(): void {}
-  disconnect(): void {}
-}
-
 const roots: Root[] = [];
-
-beforeEach(() => {
-  vi.stubGlobal("ResizeObserver", StandInResizeObserver);
-});
 
 afterEach(() => {
   for (const root of roots.splice(0)) act(() => root.unmount());
   document.body.replaceChildren();
   document.documentElement.removeAttribute("data-ui-room");
   vi.restoreAllMocks();
-  vi.unstubAllGlobals();
 });
 
 const ROWS: readonly MenuRow[] = [

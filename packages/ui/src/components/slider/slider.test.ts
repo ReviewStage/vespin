@@ -1,37 +1,15 @@
 // @vitest-environment jsdom
 
 import { act, createElement } from "react";
-import { createRoot, type Root } from "react-dom/client";
-import { afterEach, expect, test } from "vitest";
+import { expect, test } from "vitest";
+import { mount } from "../../testing/mount.js";
 import { SLIDER_LOOK, Slider, type SliderSegment } from "./slider.js";
-
-declare global {
-  var IS_REACT_ACT_ENVIRONMENT: boolean | undefined;
-}
-
-globalThis.IS_REACT_ACT_ENVIRONMENT = true;
-
-const roots: Root[] = [];
-
-afterEach(() => {
-  for (const root of roots.splice(0)) act(() => root.unmount());
-  document.body.replaceChildren();
-});
 
 const SEGMENTS: readonly SliderSegment[] = [
   { label: "Sign in", start: 0, end: 18, valueText: "0:00" },
   { label: "Create workspace", start: 18, end: 42, valueText: "0:18" },
   { label: "Verify invite", start: 42, end: 60, valueText: "0:42" },
 ];
-
-function mount(element: React.JSX.Element): HTMLDivElement {
-  const container = document.body.appendChild(document.createElement("div"));
-  const root = createRoot(container);
-  roots.push(root);
-  act(() => root.render(element));
-
-  return container;
-}
 
 test("segmented slider renders one jump button per chapter and seeks to its start on click", () => {
   const sought: number[] = [];

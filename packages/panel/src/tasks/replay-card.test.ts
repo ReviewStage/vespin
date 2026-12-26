@@ -12,12 +12,6 @@ import { handState } from "../testing/app-state.js";
 import { settleQueries, withQueryClient } from "../testing/copy-feedback.js";
 import { ReplayCard, type ReplayPlace } from "./replay-card.js";
 
-declare global {
-  var IS_REACT_ACT_ENVIRONMENT: boolean | undefined;
-}
-
-globalThis.IS_REACT_ACT_ENVIRONMENT = true;
-
 const SOURCE = "7c1d2e3f-4a5b-4c6d-8e7f-9a0b1c2d3e4f";
 
 const PLACE: ReplayPlace = {

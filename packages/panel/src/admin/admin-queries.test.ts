@@ -2,20 +2,12 @@
 
 import { act, createElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
-import { afterEach, beforeAll, expect, test } from "vitest";
+import { afterEach, expect, test } from "vitest";
 import { settleQueries, withQueryClient } from "../testing/copy-feedback.js";
 import { AdminDoorsProvider, adminReadsAnswering } from "./admin-doors.js";
 import { adminBillingQuery, useAdminRead } from "./admin-queries.js";
 
-declare global {
-  var IS_REACT_ACT_ENVIRONMENT: boolean | undefined;
-}
-
 let root: Root | undefined;
-
-beforeAll(() => {
-  globalThis.IS_REACT_ACT_ENVIRONMENT = true;
-});
 
 afterEach(() => {
   act(() => root?.unmount());

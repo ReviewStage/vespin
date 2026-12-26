@@ -20,7 +20,7 @@ import {
 } from "@repo/host/pool-rows";
 import { act, createElement, Fragment } from "react";
 import { createRoot, type Root } from "react-dom/client";
-import { afterEach, beforeAll, test, vi } from "vitest";
+import { afterEach, test, vi } from "vitest";
 import { LiveReadSubscription } from "../live-reads.js";
 import { fakeActPort, heldUntilClosed } from "../testing/app-bridge.js";
 import { signedInAs } from "../testing/app-state.js";
@@ -31,10 +31,6 @@ import {
   writeAppState,
 } from "../testing/copy-feedback.js";
 import { type ItemThreadRows, itemThreadDrawn, useItemThreadRows } from "./item-thread-rows.js";
-
-declare global {
-  var IS_REACT_ACT_ENVIRONMENT: boolean | undefined;
-}
 
 type Message = PoolKindRows[typeof POOL_KIND.MESSAGE];
 
@@ -214,10 +210,6 @@ test("the answer box answers against the item as carried until the pool holds a 
 const OTHER = "b2c3d4e5-0000-4000-8000-000000000002";
 const document = signedInAs({ id: "user-dana", email: "dana@example.com", name: "Dana" });
 let root: Root | undefined;
-
-beforeAll(() => {
-  globalThis.IS_REACT_ACT_ENVIRONMENT = true;
-});
 
 afterEach(() => {
   act(() => root?.unmount());

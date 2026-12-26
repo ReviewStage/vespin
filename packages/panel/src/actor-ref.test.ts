@@ -8,12 +8,6 @@ import { ACTOR_KIND, ACTOR_STATE, APP_ACTOR, slackPersonActor } from "./actor-mo
 import { ACTOR_SIZE, ActorMark, ActorRef, actorCard, commentAuthor } from "./actor-ref.js";
 import { OpenLinkProvider } from "./tasks/use-open-link.js";
 
-declare global {
-  var IS_REACT_ACT_ENVIRONMENT: boolean | undefined;
-}
-
-globalThis.IS_REACT_ACT_ENVIRONMENT = true;
-
 const roots: Root[] = [];
 
 afterEach(() => {

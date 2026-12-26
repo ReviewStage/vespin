@@ -8,17 +8,13 @@ import { ACTION_RESULT_STATUS } from "@repo/wire";
 import { useQuery } from "@tanstack/react-query";
 import { act, createElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
-import { afterEach, beforeAll, test, vi } from "vitest";
+import { afterEach, test, vi } from "vitest";
 import { fakeActPort, fakeAppBridge } from "../testing/app-bridge.js";
 import { fakeAppPlatform, QUIET_PANEL } from "../testing/app-platform.js";
 import { deliveryOf, stateWith } from "../testing/app-state.js";
 import { settleQueries, withQueryClient } from "../testing/copy-feedback.js";
 import { appStateQuery } from "../use-app-state.js";
 import { useWorkspaceOrder, type WorkspaceOrder } from "./workspace-order.js";
-
-declare global {
-  var IS_REACT_ACT_ENVIRONMENT: boolean | undefined;
-}
 
 const WORKSPACES: readonly Workspace[] = ["Personal", "Acme", "Beta"].map((name) => ({
   id: name.toLowerCase(),
@@ -28,10 +24,6 @@ const WORKSPACES: readonly Workspace[] = ["Personal", "Acme", "Beta"].map((name)
 }));
 
 let root: Root | undefined;
-
-beforeAll(() => {
-  globalThis.IS_REACT_ACT_ENVIRONMENT = true;
-});
 
 afterEach(() => {
   act(() => root?.unmount());

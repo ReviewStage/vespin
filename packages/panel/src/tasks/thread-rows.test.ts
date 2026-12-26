@@ -23,7 +23,7 @@ import {
 import { KeptPane } from "@repo/ui";
 import { act, createElement, Fragment } from "react";
 import { createRoot, type Root } from "react-dom/client";
-import { afterEach, beforeAll, expect, test, vi } from "vitest";
+import { afterEach, expect, test, vi } from "vitest";
 import { LiveReadSubscription } from "../live-reads.js";
 import type { PanelSpan } from "../panel-spans.js";
 import { installSurfaceOpenRecorder } from "../surface-open-span.js";
@@ -36,10 +36,6 @@ import {
   writeAppState,
 } from "../testing/copy-feedback.js";
 import { type ThreadRows, useMessagesOpenSpan, useThreadRows } from "./thread-rows.js";
-
-declare global {
-  var IS_REACT_ACT_ENVIRONMENT: boolean | undefined;
-}
 
 type Message = PoolKindRows[typeof POOL_KIND.MESSAGE];
 
@@ -138,10 +134,6 @@ const REFUSED = message("local-refused", UNSEQUENCED, {
 type ChatOlder = { readonly agentId: string; readonly before: number };
 
 let root: Root | undefined;
-
-beforeAll(() => {
-  globalThis.IS_REACT_ACT_ENVIRONMENT = true;
-});
 
 afterEach(() => {
   act(() => root?.unmount());

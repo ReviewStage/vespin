@@ -4,21 +4,13 @@ import { LATER_SUBJECT } from "@repo/features/later-wire";
 import { List } from "@repo/ui";
 import { act, createElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
-import { afterEach, beforeAll, expect, test, vi } from "vitest";
+import { afterEach, expect, test, vi } from "vitest";
 import { type LaterKnownRow, LaterRow } from "./later-row.js";
-
-declare global {
-  var IS_REACT_ACT_ENVIRONMENT: boolean | undefined;
-}
 
 const NOW = Date.UTC(2026, 11, 8, 14, 0);
 const HOUR = 60 * 60 * 1000;
 
 const roots: Root[] = [];
-
-beforeAll(() => {
-  globalThis.IS_REACT_ACT_ENVIRONMENT = true;
-});
 
 afterEach(() => {
   for (const root of roots.splice(0)) act(() => root.unmount());

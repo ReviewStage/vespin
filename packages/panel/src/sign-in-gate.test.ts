@@ -9,9 +9,9 @@ import {
 } from "@repo/credentials/snapshot";
 import { type ShownFailureSentry, sendShownFailure } from "@repo/features/shown-failure";
 import { SIGN_IN_FAILURE } from "@repo/features/words";
+import { mountRoot } from "@repo/ui/testing/mount";
 import { act, createElement } from "react";
-import { createRoot, type Root } from "react-dom/client";
-import { afterEach, beforeEach, test } from "vitest";
+import { beforeEach, test } from "vitest";
 import { installShownFailureReporter } from "./failure-report.js";
 import { SignInGate } from "./sign-in-gate.js";
 import { fakeAppBridge } from "./testing/app-bridge.js";
@@ -20,32 +20,13 @@ import { testQueryClientNow } from "./testing/copy-feedback.js";
 const ignore = () => undefined;
 const SIGNED_OUT: AccountSnapshot = { status: ACCOUNT_STATUS.SIGNED_OUT };
 
-const mounted: Root[] = [];
-
 beforeEach(() => {
   window.localStorage.clear();
   fakeAppBridge({});
 });
 
-afterEach(() => {
-  act(() => {
-    for (const root of mounted.splice(0)) root.unmount();
-  });
-  document.body.innerHTML = "";
-});
-
 function mount(element: React.ReactElement): HTMLElement {
   return mountRoot(element).container;
-}
-
-function mountRoot(element: React.ReactElement) {
-  const container = document.createElement("div");
-  document.body.append(container);
-  const root = createRoot(container);
-  mounted.push(root);
-  act(() => root.render(element));
-
-  return { container, root };
 }
 
 function gate(

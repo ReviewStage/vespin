@@ -2,16 +2,10 @@
 
 import { RECORDING_MARK_KIND, type RecordingMark } from "@repo/features/recording-wire";
 import { act, createElement } from "react";
-import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { mount } from "../../testing/mount.js";
 import { BeforeAfterPlayer } from "./before-after-player.js";
 import { VIDEO_PLAYER_PLACE } from "./video-player.js";
-
-declare global {
-  var IS_REACT_ACT_ENVIRONMENT: boolean | undefined;
-}
-
-globalThis.IS_REACT_ACT_ENVIRONMENT = true;
 
 const SAMPLE_VIDEO_DATA_URL = "data:video/mp4;base64,AAAAIGZ0eXBpc29tAAACAGlzb21pc28y";
 
@@ -37,18 +31,6 @@ const AFTER_MARKS: readonly RecordingMark[] = [
   },
 ];
 
-const roots: Root[] = [];
-
-function mount(element: React.ReactElement): HTMLDivElement {
-  const host = document.createElement("div");
-  document.body.append(host);
-  const root = createRoot(host);
-  roots.push(root);
-  act(() => root.render(element));
-
-  return host;
-}
-
 describe("BeforeAfterPlayer", () => {
   beforeEach(() => {
     vi.spyOn(URL, "createObjectURL").mockReturnValue("blob:mock-video");
@@ -56,8 +38,6 @@ describe("BeforeAfterPlayer", () => {
   });
 
   afterEach(() => {
-    for (const root of roots.splice(0)) act(() => root.unmount());
-    document.body.replaceChildren();
     vi.restoreAllMocks();
   });
 

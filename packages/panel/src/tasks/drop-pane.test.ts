@@ -6,12 +6,6 @@ import { afterEach, expect, test } from "vitest";
 import { PaneDropScope, usePaneDrop, useTakesPaneDrops } from "./drop-pane.js";
 import type { HandedDrop } from "./handed-drops.js";
 
-declare global {
-  var IS_REACT_ACT_ENVIRONMENT: boolean | undefined;
-}
-
-globalThis.IS_REACT_ACT_ENVIRONMENT = true;
-
 const roots: Root[] = [];
 
 afterEach(() => {

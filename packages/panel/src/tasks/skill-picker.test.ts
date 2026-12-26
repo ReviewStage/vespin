@@ -9,12 +9,6 @@ import { afterEach, expect, test } from "vitest";
 import { useHandedWords } from "./box-words.js";
 import { type SkillPicker, useSkillPicker } from "./skill-picker.js";
 
-declare global {
-  var IS_REACT_ACT_ENVIRONMENT: boolean | undefined;
-}
-
-globalThis.IS_REACT_ACT_ENVIRONMENT = true;
-
 const SLASH_TYPED = { start: 0, query: "", rect: { left: 0, top: 0, bottom: 0 } };
 
 let root: Root | undefined;

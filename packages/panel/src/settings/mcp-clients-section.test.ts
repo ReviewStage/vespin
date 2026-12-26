@@ -17,12 +17,6 @@ import { McpSection } from "./mcp-clients-section.js";
 
 const SERVER_URL = "https://app.example.com/api/mcp";
 
-declare global {
-  var IS_REACT_ACT_ENVIRONMENT: boolean | undefined;
-}
-
-globalThis.IS_REACT_ACT_ENVIRONMENT = true;
-
 const roots: Root[] = [];
 
 afterEach(() => {
