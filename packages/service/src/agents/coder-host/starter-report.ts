@@ -38,11 +38,13 @@ import type { HttpClient } from "effect/http";
 import type { SessionsForAccount } from "../../automations/automation-runs.js";
 import { ACTION_RESULT_STATUS, MESSAGE_CHANNEL, TURN_FAILURE } from "../../core.js";
 import type { GitHubApp } from "../../github/github-app.js";
+import { afterResponse } from "../../http/after-response.js";
 import { logStoreFailure } from "../../http/store-failure.js";
 import { settledTaskRefusal } from "../../tasks/task-finish.js";
 import { workspaceStepOf, writtenMention } from "../written-mentions.js";
 import { MAX_MESSAGE_WORDS_CHARS } from "./agent-message.js";
 import { AGENT_WAKEUP } from "./agent-wakeup-bounds.js";
+import { outsideTransaction } from "./outside-transaction.js";
 import { agentLineSender, type SteerLine, steerAgent } from "./steer.js";
 import { CODER_TOOL_SET } from "./tool-set.js";
 
@@ -163,6 +165,11 @@ const toldStarter = (
       waitsOutLimit: true,
     }),
   );
+
+export const starterTold = (
+  label: string,
+  report: Effect.Effect<void, never, DatabaseServices>,
+): Effect.Effect<void, never, DatabaseServices> => afterResponse(label, outsideTransaction(report));
 
 export function reportToStarter(
   sessionsFor: SessionsForAccount,

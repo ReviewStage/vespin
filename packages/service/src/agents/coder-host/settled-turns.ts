@@ -22,7 +22,7 @@ import { chiefOfStaffRoundsMoved } from "../chief-of-staff-round-clock.js";
 import { queueAfterSettle } from "./agent-queue.js";
 import { outsideTransaction } from "./outside-transaction.js";
 import { routedSessions } from "./runtime-sessions.js";
-import { reportToStarter } from "./starter-report.js";
+import { reportToStarter, starterTold } from "./starter-report.js";
 import { waitedTurnsResumed } from "./steer.js";
 import { agentAfterPendingSwitch } from "./switch.js";
 
@@ -50,12 +50,9 @@ export const settledTurnListenerReading = (
       const apns = yield* Effect.serviceOption(ApnsSender);
 
       const reported = (turn: SettledAgentTurn, agent: Option.Option<Agent>) =>
-        afterResponse(
+        starterTold(
           "a started agent's final message",
-          reportToStarter(routedSessions, turn, agent).pipe(
-            Effect.provideContext(reach),
-            outsideTransaction,
-          ),
+          reportToStarter(routedSessions, turn, agent).pipe(Effect.provideContext(reach)),
         );
 
       const posted = (turn: SettledAgentTurn, agent: Option.Option<Agent>) =>
