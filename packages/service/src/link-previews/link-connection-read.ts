@@ -221,7 +221,7 @@ const toolThroughConnection = Effect.fnUntraced(function* (
 
   return yield* readMcpTool(
     INTEGRATION[provider].MCP_URL,
-    bearerCredential(token.success.token),
+    bearerCredential(token.success),
     tool,
     input,
     CONNECTION_READ.TOOL_DEADLINE,
