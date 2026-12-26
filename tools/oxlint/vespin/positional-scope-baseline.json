@@ -236,7 +236,7 @@
   ],
   "packages/database/src/models/device-store.ts": ["registerDevice"],
   "packages/database/src/models/from-message.ts": ["fromMessageReachedBy", "threadFromMessage"],
-  "packages/database/src/models/gemini-plan-login-store.ts": ["dropGeminiPlanLogins"],
+  "packages/database/src/models/plan-login-store.ts": ["dropPlanLogins"],
   "packages/database/src/models/github-approval-request-store.ts": ["clearGitHubApprovalRequest"],
   "packages/database/src/models/github-mention-store.ts": [
     "claimGitHubMentionTurn",

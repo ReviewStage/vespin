@@ -1,16 +1,14 @@
 import { HARNESSES } from "@repo/features/agent-credentials-model";
 import { Redirect, useLocalSearchParams } from "expo-router";
 import { AgentKeyPaste } from "../../../agent-keys/agent-key-paste.js";
-import { PASTE_KIND } from "../../../agent-keys/agent-keys.js";
 
 export { ScreenBoundary as ErrorBoundary } from "../../../screen-boundary.js";
 
 export default function AgentKeyRoute() {
-  const { provider = "", kind = "" } = useLocalSearchParams<{ provider: string; kind: string }>();
+  const { provider = "" } = useLocalSearchParams<{ provider: string }>();
   const harness = HARNESSES.find((one) => one === provider);
-  const paste = Object.values(PASTE_KIND).find((one) => one === kind);
 
-  if (harness === undefined || paste === undefined) return <Redirect href="/" />;
+  if (harness === undefined) return <Redirect href="/" />;
 
-  return <AgentKeyPaste provider={harness} kind={paste} />;
+  return <AgentKeyPaste provider={harness} />;
 }

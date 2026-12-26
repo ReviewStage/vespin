@@ -6,7 +6,8 @@ import { GITHUB_CONNECT_CLAIM } from "@repo/features/github-connection-wire";
 import { GITHUB_TOKEN_STATUS } from "@repo/features/github-token-wire";
 import {
   CHATGPT_DEVICE_LOGIN,
-  GEMINI_PLAN_LOGIN,
+  PLAN_LOGIN,
+  PLAN_LOGIN_KINDS,
   PROVIDER_KEY_KIND,
   PROVIDER_KEY_PROVIDER,
   PROVIDER_KEY_STATUS,
@@ -66,16 +67,6 @@ import {
   withChatGptDeviceLoginLocked,
 } from "../chatgpt-device-login-store.js";
 import {
-  beginGeminiPlanLogin,
-  claimGeminiPlanLoginCode,
-  dropGeminiPlanLogin,
-  dropGeminiPlanLogins,
-  readGeminiPlanLogin,
-  recordGeminiPlanLoginCommand,
-  settleGeminiPlanLogin,
-  withGeminiPlanLoginLocked,
-} from "../gemini-plan-login-store.js";
-import {
   claimGitHubConnectIntent,
   githubConnection,
   openGitHubConnectIntent,
@@ -107,6 +98,16 @@ import {
 } from "../live-activity-store.js";
 import { keepMacAppIcon, readMacAppIcon } from "../mac-app-icon-store.js";
 import { listOAuthGrants, revokeOAuthClient } from "../oauth-grants.js";
+import {
+  beginPlanLogin,
+  claimPlanLoginCode,
+  dropPlanLogin,
+  dropPlanLogins,
+  readPlanLogin,
+  recordPlanLoginCommand,
+  settlePlanLogin,
+  withPlanLoginLocked,
+} from "../plan-login-store.js";
 import { readLastActive, stampPresence } from "../presence-store.js";
 import { sealProviderKey } from "../provider-key-seal.js";
 import {
@@ -1243,12 +1244,12 @@ it.layer(getTestDB())("one account's own rows, which no other account reads or w
     );
   });
 
-  describe("a pending Google AI plan login", () => {
+  describe.each(PLAN_LOGIN_KINDS)("a pending plan login of kind %s", (kind) => {
     const AT = new Date("2026-12-01T19:00:00Z");
     const LAPSES = new Date("2026-12-01T19:10:00Z");
 
     const readLogin = (userId: string, loginId: string) =>
-      Effect.map(readGeminiPlanLogin({ userId, loginId }), Option.getOrUndefined);
+      Effect.map(readPlanLogin({ userId, loginId, kind }), Option.getOrUndefined);
 
     it.effect(
       "a login started or dropped in one workspace leaves the member's pending login in another",
@@ -1257,8 +1258,8 @@ it.layer(getTestDB())("one account's own rows, which no other account reads or w
           const owner = yield* openAccount;
           const [here, elsewhere] = [yield* openWorkspace(owner), yield* openWorkspace(owner)];
           const loginId = randomUUID();
-          yield* beginGeminiPlanLogin(
-            { userId: owner, loginId },
+          yield* beginPlanLogin(
+            { userId: owner, loginId, kind },
             here,
             "sandbox-here",
             {},
@@ -1266,8 +1267,8 @@ it.layer(getTestDB())("one account's own rows, which no other account reads or w
             AT,
           );
 
-          const dropped = yield* beginGeminiPlanLogin(
-            { userId: owner, loginId: randomUUID() },
+          const dropped = yield* beginPlanLogin(
+            { userId: owner, loginId: randomUUID(), kind },
             elsewhere,
             "sandbox-elsewhere",
             {},
@@ -1276,9 +1277,31 @@ it.layer(getTestDB())("one account's own rows, which no other account reads or w
           );
 
           assert.deepEqual(dropped, []);
-          assert.deepEqual(yield* dropGeminiPlanLogins(owner, elsewhere), ["sandbox-elsewhere"]);
+          assert.deepEqual(yield* dropPlanLogins(owner, elsewhere, kind), ["sandbox-elsewhere"]);
           assert.equal((yield* readLogin(owner, loginId))?.sandboxName, "sandbox-here");
         }),
+    );
+
+    it.effect("one kind's start, read, and drop leave the member's login of another kind", () =>
+      Effect.gen(function* () {
+        const owner = yield* openAccount;
+        const workspace = yield* openWorkspace(owner);
+        const login = { userId: owner, loginId: randomUUID(), kind };
+        const others = PLAN_LOGIN_KINDS.filter((each) => each !== kind);
+        yield* beginPlanLogin(login, workspace, "sandbox-own", {}, LAPSES, AT);
+
+        for (const each of others) {
+          const beside = { userId: owner, loginId: randomUUID(), kind: each };
+          assert.deepEqual(
+            yield* beginPlanLogin(beside, workspace, "sandbox-beside", {}, LAPSES, AT),
+            [],
+          );
+          assert.deepEqual(yield* readPlanLogin({ ...login, kind: each }), Option.none());
+          assert.deepEqual(yield* dropPlanLogins(owner, workspace, each), ["sandbox-beside"]);
+        }
+
+        assert.equal((yield* readLogin(owner, login.loginId))?.sandboxName, "sandbox-own");
+      }),
     );
 
     it.effect("one account neither reads, moves, nor drops another's login", () =>
@@ -1287,8 +1310,8 @@ it.layer(getTestDB())("one account's own rows, which no other account reads or w
         const other = yield* openAccount;
         const ownerWorkspace = yield* openWorkspace(owner);
         const loginId = randomUUID();
-        yield* beginGeminiPlanLogin(
-          { userId: owner, loginId },
+        yield* beginPlanLogin(
+          { userId: owner, loginId, kind },
           ownerWorkspace,
           "sandbox-own",
           { add: true },
@@ -1296,18 +1319,15 @@ it.layer(getTestDB())("one account's own rows, which no other account reads or w
           AT,
         );
 
-        const theirs = { userId: other, loginId };
+        const theirs = { userId: other, loginId, kind };
         assert.equal(yield* readLogin(other, loginId), undefined);
-        assert.deepEqual(yield* withGeminiPlanLoginLocked(theirs, Effect.succeed), Option.none());
-        assert.equal(
-          yield* recordGeminiPlanLoginCommand(theirs, "sandbox-other", "cmd-other"),
-          false,
-        );
-        assert.equal(yield* claimGeminiPlanLoginCode(theirs, AT), false);
-        yield* settleGeminiPlanLogin(theirs, GEMINI_PLAN_LOGIN.REFUSED);
-        assert.deepEqual(yield* dropGeminiPlanLogin(theirs), Option.none());
-        yield* beginGeminiPlanLogin(
-          { userId: other, loginId: randomUUID() },
+        assert.deepEqual(yield* withPlanLoginLocked(theirs, Effect.succeed), Option.none());
+        assert.equal(yield* recordPlanLoginCommand(theirs, "sandbox-other", "cmd-other"), false);
+        assert.equal(yield* claimPlanLoginCode(theirs, AT), false);
+        yield* settlePlanLogin(theirs, PLAN_LOGIN.REFUSED);
+        assert.deepEqual(yield* dropPlanLogin(theirs), Option.none());
+        yield* beginPlanLogin(
+          { userId: other, loginId: randomUUID(), kind },
           yield* openWorkspace(other),
           "sandbox-other",
           {},

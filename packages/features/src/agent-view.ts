@@ -70,12 +70,12 @@ import { modelChoiceSchema, modelProviderSchema } from "./models-wire.js";
 import {
   chatGptDeviceLoginRequestSchema,
   chatGptDeviceStartRequestSchema,
-  GEMINI_PLAN_LOGIN,
-  geminiPlanLoginCodeRequestSchema,
-  geminiPlanLoginRequestSchema,
-  geminiPlanLoginStartRequestSchema,
   modelApiProviderSchema,
+  PLAN_LOGIN,
   PROVIDER_KEY_PROVIDER,
+  planLoginCodeRequestSchema,
+  planLoginRequestSchema,
+  planLoginStartRequestSchema,
   planUsageRefreshRequestSchema,
   providerKeyKindSchema,
   providerKeyResetCreditRequestSchema,
@@ -164,6 +164,10 @@ const AGENT_ACCOUNT_CALLS = {
     pollGeminiPlanLogin: accountContract.pollGeminiPlanLogin,
     sendGeminiPlanLoginCode: accountContract.sendGeminiPlanLoginCode,
     cancelGeminiPlanLogin: accountContract.cancelGeminiPlanLogin,
+    startClaudePlanLogin: accountContract.startClaudePlanLogin,
+    pollClaudePlanLogin: accountContract.pollClaudePlanLogin,
+    sendClaudePlanLoginCode: accountContract.sendClaudePlanLoginCode,
+    cancelClaudePlanLogin: accountContract.cancelClaudePlanLogin,
     sound: accountContract.sound,
     addSound: accountContract.addSound,
     renameSound: accountContract.renameSound,
@@ -449,40 +453,42 @@ export const chatGptDevicePollAnswerViewSchema = answerView(accountContract.poll
 
 export type ChatGptDevicePollAnswerView = typeof chatGptDevicePollAnswerViewSchema.Type;
 
-export const geminiPlanStartAnswerViewSchema = answerView(accountContract.startGeminiPlanLogin);
+export const planLoginStartAnswerViewSchema = answerView(accountContract.startGeminiPlanLogin);
 
-export type GeminiPlanStartAnswerView = typeof geminiPlanStartAnswerViewSchema.Type;
+export type PlanLoginStartAnswerView = typeof planLoginStartAnswerViewSchema.Type;
 
 const inWorkspace = EffectSchema.fieldsAssign({ workspaceId: workspaceIdSchema });
 
-export const geminiPlanStartParamsSchema = inWorkspace(geminiPlanLoginStartRequestSchema);
+export const planLoginStartParamsSchema = inWorkspace(planLoginStartRequestSchema);
 
-export type GeminiPlanStartParams = typeof geminiPlanStartParamsSchema.Type;
+export type PlanLoginStartParams = typeof planLoginStartParamsSchema.Type;
 
-export const geminiPlanLoginParamsSchema = geminiPlanLoginRequestSchema;
+export const planLoginParamsSchema = planLoginRequestSchema;
 
-export type GeminiPlanLoginParams = typeof geminiPlanLoginParamsSchema.Type;
+export type PlanLoginParams = typeof planLoginParamsSchema.Type;
 
-export const geminiPlanCodeParamsSchema = geminiPlanLoginCodeRequestSchema;
+export const planLoginCodeParamsSchema = planLoginCodeRequestSchema;
 
-export type GeminiPlanCodeParams = typeof geminiPlanCodeParamsSchema.Type;
+export type PlanLoginCodeParams = typeof planLoginCodeParamsSchema.Type;
 
-export const geminiPlanWaitParamsSchema = EffectSchema.Struct({
-  ...geminiPlanLoginRequestSchema.fields,
+export const planLoginWaitParamsSchema = EffectSchema.Struct({
+  ...planLoginRequestSchema.fields,
   intervalSeconds: EffectSchema.Int.check(
     EffectSchema.isGreaterThan(0),
     EffectSchema.isLessThanOrEqualTo(CHATGPT_DEVICE_INTERVAL_MAX_SECONDS),
   ),
   since: EffectSchema.Literals([
-    GEMINI_PLAN_LOGIN.STARTING,
-    GEMINI_PLAN_LOGIN.AWAITING_CODE,
-    GEMINI_PLAN_LOGIN.SIGNING_IN,
+    PLAN_LOGIN.STARTING,
+    PLAN_LOGIN.AWAITING_CODE,
+    PLAN_LOGIN.SIGNING_IN,
   ]),
 });
 
-export const geminiPlanPollAnswerViewSchema = answerView(accountContract.pollGeminiPlanLogin);
+export type PlanLoginWaitParams = typeof planLoginWaitParamsSchema.Type;
 
-export type GeminiPlanPollAnswerView = typeof geminiPlanPollAnswerViewSchema.Type;
+export const planLoginPollAnswerViewSchema = answerView(accountContract.pollGeminiPlanLogin);
+
+export type PlanLoginPollAnswerView = typeof planLoginPollAnswerViewSchema.Type;
 
 export const providerKeySaveParamsSchema = providerKeySaveInWorkspaceSchema;
 

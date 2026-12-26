@@ -20,7 +20,7 @@ import type { IntegrationProvider } from "@repo/features/integration-wire";
 import type { MEMORY_SAVED } from "@repo/features/memory-wire";
 import type {
   CHATGPT_DEVICE_LOGIN,
-  GEMINI_PLAN_LOGIN,
+  PLAN_LOGIN,
   ProviderKeyKind,
   ProviderKeyProvider,
   ProviderKeyRejection,
@@ -104,8 +104,8 @@ export const SERVER_EVENT = {
 export type ProviderLoginRejection =
   | typeof CHATGPT_DEVICE_LOGIN.REFUSED
   | typeof CHATGPT_DEVICE_LOGIN.EXPIRED
-  | typeof GEMINI_PLAN_LOGIN.REFUSED
-  | typeof GEMINI_PLAN_LOGIN.EXPIRED;
+  | typeof PLAN_LOGIN.REFUSED
+  | typeof PLAN_LOGIN.EXPIRED;
 
 type ServerEventName = (typeof SERVER_EVENT)[keyof typeof SERVER_EVENT];
 

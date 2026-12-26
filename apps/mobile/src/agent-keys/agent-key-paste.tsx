@@ -4,7 +4,6 @@ import {
   HARNESS_INFO,
   keyRejectionWords,
   pastedKeyRejectionWords,
-  tokenRejectionWords,
 } from "@repo/features/agent-credentials-model";
 import { PRODUCT_SURFACE_EVENT } from "@repo/features/analytics";
 import {
@@ -16,7 +15,6 @@ import {
 } from "@repo/features/provider-key-wire";
 import { ACT_KIND } from "@repo/host/acts";
 import {
-  CodeRow,
   footerToneOf,
   ListSection,
   PUSH_ROW_GOES,
@@ -35,13 +33,9 @@ import { useHostActs, useHostCount } from "../host/host-provider.js";
 import { SheetBar } from "../sheet-bar.js";
 import { useTasksWorkspace } from "../tasks/tasks-workspace.js";
 import { useWrite } from "../use-write.js";
-import { PASTE_KIND, type PasteKind } from "./agent-keys.js";
 
 const WORDS = {
-  TOKEN_TITLE: "Claude plan",
   KEY_TITLE: (provider: CredentialProvider) => `${HARNESS_INFO[provider].keyName} API key`,
-  TOKEN_FOOTER:
-    "Run it on any computer with Claude Code installed. It signs in with your Claude plan and prints a token.",
   KEY_FOOTER: (provider: CredentialProvider) =>
     `Make one on ${HARNESS_INFO[provider].keySite}, then copy it.`,
   SAVE: "Save",
@@ -49,74 +43,49 @@ const WORDS = {
 
 const SECRET_FIELD_ID = "agent-key-field";
 
-export function AgentKeyPaste({
-  provider,
-  kind,
-}: {
-  readonly provider: CredentialProvider;
-  readonly kind: PasteKind;
-}) {
+export function AgentKeyPaste({ provider }: { readonly provider: CredentialProvider }) {
   const colors = useColors();
   const acts = useHostActs();
   const count = useHostCount();
   const write = useWrite();
   const close = useCloseSheet();
   const [pasted, setPasted] = useState("");
-  const token = kind === PASTE_KIND.TOKEN && provider === PROVIDER_KEY_PROVIDER.ANTHROPIC;
-  const failedWords = token ? CREDENTIAL_WORDS.SAVE_TOKEN_FAILED : CREDENTIAL_WORDS.SAVE_KEY_FAILED;
+  const failedWords = CREDENTIAL_WORDS.SAVE_KEY_FAILED;
   const save = useAsyncAction<string>(() => failedWords);
   const sentAtOnce = useRef(false);
   const workspaceId = useTasksWorkspace()?.id;
 
   const note =
-    !token && provider === PROVIDER_KEY_PROVIDER.ANTHROPIC
-      ? CREDENTIAL_WORDS.ANTHROPIC_KEY_CHECK
-      : undefined;
-
-  const refused = token
-    ? tokenRejectionWords
-    : (rejection: Parameters<typeof tokenRejectionWords>[0]) =>
-        keyRejectionWords(provider, rejection);
+    provider === PROVIDER_KEY_PROVIDER.ANTHROPIC ? CREDENTIAL_WORDS.ANTHROPIC_KEY_CHECK : undefined;
 
   const send = () => {
     const trimmed = pasted.trim();
 
     if (trimmed === "" || workspaceId === undefined) return;
 
-    const keyKind = token ? PROVIDER_KEY_KIND.CLAUDE_SETUP_TOKEN : PROVIDER_KEY_KIND.API_KEY;
-    const checked = validatePastedKey(trimmed, { provider, kind: keyKind });
+    const checked = validatePastedKey(trimmed, { provider, kind: PROVIDER_KEY_KIND.API_KEY });
 
     if (!checked.ok) {
       count(PRODUCT_SURFACE_EVENT.PROVIDER_KEY_CLIENT_REJECT, {
         provider,
-        credential_kind: token ? CREDENTIAL_SAVE_KIND.SETUP_TOKEN : CREDENTIAL_SAVE_KIND.API_KEY,
+        credential_kind: CREDENTIAL_SAVE_KIND.API_KEY,
         rejection_stage: KEY_REJECTION_STAGE.CLIENT_FORMAT_CHECK,
         rejection_reason: checked.reason,
       });
-      save.refuse(pastedKeyRejectionWords({ provider, kind: keyKind }, checked));
+      save.refuse(pastedKeyRejectionWords(provider, checked));
 
       return;
     }
 
     const sent = () =>
-      acts[ACT_KIND.PROVIDER_KEYS_SAVE](
-        token
-          ? {
-              provider,
-              kind: PROVIDER_KEY_KIND.CLAUDE_SETUP_TOKEN,
-              key: checked.key,
-              add: true,
-              workspaceId,
-            }
-          : { provider, key: checked.key, workspaceId },
-      );
+      acts[ACT_KIND.PROVIDER_KEYS_SAVE]({ provider, key: checked.key, workspaceId });
 
     const refusedIn = (answer: Awaited<ReturnType<typeof sent>>) =>
       "failure" in answer
         ? failedWords
         : answer.rejected === undefined
           ? undefined
-          : refused(answer.rejected);
+          : keyRejectionWords(provider, answer.rejected);
 
     if (sentAtOnce.current) return;
     sentAtOnce.current = true;
@@ -127,41 +96,33 @@ export function AgentKeyPaste({
   return (
     <>
       <SheetBar
-        title={token ? WORDS.TOKEN_TITLE : WORDS.KEY_TITLE(provider)}
+        title={WORDS.KEY_TITLE(provider)}
         act={{ words: WORDS.SAVE, disabled: pasted.trim() === "", onPress: send }}
         onCancel={close}
       />
       <Screen>
         <SettingsForm>
-          {token ? (
-            <ListSection title={CREDENTIAL_WORDS.RUN_SETUP_TOKEN} footer={WORDS.TOKEN_FOOTER}>
-              <CodeRow code={CREDENTIAL_WORDS.SETUP_TOKEN_COMMAND} />
-            </ListSection>
-          ) : (
-            <ListSection footer={WORDS.KEY_FOOTER(provider)}>
-              <PushRow
-                label={CREDENTIAL_WORDS.CREATE_KEY}
-                goes={PUSH_ROW_GOES.OUT}
-                onPress={() =>
-                  void openBrowserAsync(HARNESS_INFO[provider].keyUrl, {
-                    controlsColor: colors.ACCENT,
-                  }).catch((cause: unknown) =>
-                    console.error("The provider's key page did not open.", cause),
-                  )
-                }
-              />
-            </ListSection>
-          )}
+          <ListSection footer={WORDS.KEY_FOOTER(provider)}>
+            <PushRow
+              label={CREDENTIAL_WORDS.CREATE_KEY}
+              goes={PUSH_ROW_GOES.OUT}
+              onPress={() =>
+                void openBrowserAsync(HARNESS_INFO[provider].keyUrl, {
+                  controlsColor: colors.ACCENT,
+                }).catch((cause: unknown) =>
+                  console.error("The provider's key page did not open.", cause),
+                )
+              }
+            />
+          </ListSection>
           <ListSection
-            title={token ? CREDENTIAL_WORDS.PASTE_TOKEN : CREDENTIAL_WORDS.PASTE_KEY}
+            title={CREDENTIAL_WORDS.PASTE_KEY}
             footer={save.refusal ?? note}
             footerTone={footerToneOf(save.refusal)}
           >
             <WordsField
               look={WORDS_LOOK.SECRET}
-              placeholder={
-                token ? CREDENTIAL_WORDS.TOKEN_EXAMPLE : HARNESS_INFO[provider].keyExample
-              }
+              placeholder={HARNESS_INFO[provider].keyExample}
               onWords={(words) => {
                 setPasted(words);
                 save.clear();

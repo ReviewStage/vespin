@@ -8,15 +8,13 @@ tags: [settings]
 - tapOn:
     id: "settings-agents"
 - waitForAnimationToEnd
-- assertVisible: "Paste a Claude token"
+- assertVisible: "Sign in with Claude"
 - assertVisible: "Sign in with ChatGPT"
 - takeScreenshot: settings-agent-keys
-- tapOn: "Paste a Claude token"
+- tapOn: "Sign in with Claude"
 - waitForAnimationToEnd
-- assertVisible: "Run this in a terminal"
-- assertVisible:
-    id: "agent-key-field"
-- takeScreenshot: settings-agent-key-token
+- assertVisible: "Claude plan"
+- takeScreenshot: settings-claude-sign-in
 - tapOn: "Cancel"
 - waitForAnimationToEnd
 - tapOn: "Add an Anthropic API key"
@@ -33,4 +31,4 @@ tags: [settings]
 - takeScreenshot: settings-chatgpt-sign-in
 - tapOn: "Cancel"
 - waitForAnimationToEnd
-- assertVisible: "Paste a Claude token"
+- assertVisible: "Sign in with Claude"

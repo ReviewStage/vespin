@@ -2,11 +2,11 @@ import {
   CHATGPT_DEVICE_LOGIN,
   type ChatGptDeviceLoginOutcome,
   GATEWAY_TOKEN_MIN_CHARS,
-  GEMINI_PLAN_LOGIN,
-  type GeminiPlanLoginOutcome,
   KEY_PREFIX,
   normalizePastedSecret,
   type PastedKeyKind,
+  PLAN_LOGIN,
+  type PlanLoginOutcome,
   PROVIDER_KEY_BOUNDS,
   PROVIDER_KEY_KIND,
   PROVIDER_KEY_PROVIDER,
@@ -32,19 +32,16 @@ export {
   chatGptDeviceStartAnswerSchema,
   chatGptDeviceStartRequestSchema,
   GATEWAY_BASE_URL_MAX_CHARS,
-  GEMINI_PLAN_LOGIN,
-  type GeminiPlanLoginOutcome,
-  type GeminiPlanLoginPollAnswer,
-  type GeminiPlanLoginSettled,
-  type GeminiPlanLoginStartAnswer,
-  type GeminiPlanLoginStartRequest,
-  geminiPlanLoginCodeRequestSchema,
-  geminiPlanLoginRequestSchema,
-  geminiPlanLoginStartRequestSchema,
   normalizePastedSecret,
   type OtherWorkspaceProviders,
   type PastedKeyKind,
+  PLAN_LOGIN,
   PLAN_STOP_AT,
+  type PlanLoginOutcome,
+  type PlanLoginPollAnswer,
+  type PlanLoginSettled,
+  type PlanLoginStartAnswer,
+  type PlanLoginStartRequest,
   type PlanUsage,
   PROVIDER_KEY_BOUNDS,
   PROVIDER_KEY_KIND,
@@ -59,6 +56,9 @@ export {
   type ProviderKeyStatus,
   type ProviderKeySummary,
   type ProviderKeysAnswer,
+  planLoginCodeRequestSchema,
+  planLoginRequestSchema,
+  planLoginStartRequestSchema,
   planUsageRefreshRequestSchema,
   providerKeyKindSchema,
   providerKeyResetCreditRequestSchema,
@@ -254,8 +254,6 @@ export const CREDENTIAL_SAVE_KIND = {
   GEMINI_PLAN: "gemini_plan",
 } as const;
 
-export type CredentialSaveKind = (typeof CREDENTIAL_SAVE_KIND)[keyof typeof CREDENTIAL_SAVE_KIND];
-
 export const KEY_REJECTION_STAGE = {
   CLIENT_FORMAT_CHECK: "client_format_check",
   SERVER: "server",
@@ -424,34 +422,57 @@ export const CHATGPT_DEVICE_FAILURE_MESSAGE = {
   string
 >;
 
-export function geminiPlanLoginPending(
-  outcome: GeminiPlanLoginOutcome,
+export function planLoginPending(
+  outcome: PlanLoginOutcome,
 ): outcome is
-  | typeof GEMINI_PLAN_LOGIN.STARTING
-  | typeof GEMINI_PLAN_LOGIN.AWAITING_CODE
-  | typeof GEMINI_PLAN_LOGIN.SIGNING_IN {
+  | typeof PLAN_LOGIN.STARTING
+  | typeof PLAN_LOGIN.AWAITING_CODE
+  | typeof PLAN_LOGIN.SIGNING_IN {
   return (
-    outcome === GEMINI_PLAN_LOGIN.STARTING ||
-    outcome === GEMINI_PLAN_LOGIN.AWAITING_CODE ||
-    outcome === GEMINI_PLAN_LOGIN.SIGNING_IN
+    outcome === PLAN_LOGIN.STARTING ||
+    outcome === PLAN_LOGIN.AWAITING_CODE ||
+    outcome === PLAN_LOGIN.SIGNING_IN
   );
 }
 
-export const GEMINI_PLAN_LOGIN_FAILURE_MESSAGE = {
-  [GEMINI_PLAN_LOGIN.EXPIRED]: "The sign-in took too long and lapsed. Start again.",
-  [GEMINI_PLAN_LOGIN.REFUSED]:
-    "Gemini did not sign in with that code. Start again to try once more.",
-  [GEMINI_PLAN_LOGIN.CANCELED]: "This sign-in was canceled. Start again.",
-} as const satisfies Record<
-  Exclude<
-    GeminiPlanLoginOutcome,
-    | typeof GEMINI_PLAN_LOGIN.STARTING
-    | typeof GEMINI_PLAN_LOGIN.AWAITING_CODE
-    | typeof GEMINI_PLAN_LOGIN.SIGNING_IN
-    | typeof GEMINI_PLAN_LOGIN.CONNECTED
-  >,
-  string
->;
+export const PLAN_LOGIN_KINDS = [
+  PROVIDER_KEY_KIND.CLAUDE_SETUP_TOKEN,
+  PROVIDER_KEY_KIND.GEMINI_PLAN,
+] as const;
+
+export type PlanLoginKind = (typeof PLAN_LOGIN_KINDS)[number];
+
+export function signsInWithCode(kind: ProviderKeyKind): kind is PlanLoginKind {
+  return PLAN_LOGIN_KINDS.some((signsIn) => signsIn === kind);
+}
+
+export type PlanLoginProvider =
+  | typeof PROVIDER_KEY_PROVIDER.ANTHROPIC
+  | typeof PROVIDER_KEY_PROVIDER.GOOGLE;
+
+const PLAN_LOGIN_NAME = {
+  [PROVIDER_KEY_PROVIDER.ANTHROPIC]: "Claude",
+  [PROVIDER_KEY_PROVIDER.GOOGLE]: "Gemini",
+} as const satisfies Record<PlanLoginProvider, string>;
+
+export type PlanLoginFailure =
+  | typeof PLAN_LOGIN.EXPIRED
+  | typeof PLAN_LOGIN.REFUSED
+  | typeof PLAN_LOGIN.CANCELED;
+
+export function planLoginFailureMessage(
+  provider: PlanLoginProvider,
+  outcome: PlanLoginFailure,
+): string {
+  switch (outcome) {
+    case PLAN_LOGIN.EXPIRED:
+      return "The sign-in took too long and lapsed. Start again.";
+    case PLAN_LOGIN.REFUSED:
+      return `${PLAN_LOGIN_NAME[provider]} did not sign in with that code. Start again to try once more.`;
+    case PLAN_LOGIN.CANCELED:
+      return "This sign-in was canceled. Start again.";
+  }
+}
 
 export const PLAN_NAME = {
   [PROVIDER_KEY_PROVIDER.ANTHROPIC]: "Claude plan",

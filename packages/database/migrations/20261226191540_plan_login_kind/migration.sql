@@ -1,0 +1,1 @@
+ALTER TABLE "account_gemini_plan_login" ADD COLUMN "kind" text DEFAULT 'gemini_plan' NOT NULL;

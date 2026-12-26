@@ -45,7 +45,7 @@ it.effect(
     }),
 );
 
-it.effect("a Google AI login's start and code each outlast the usual deadline", () =>
+it.effect("a plan login's start and code each outlast the usual deadline", () =>
   Effect.gen(function* () {
     const client = agentClient();
 
@@ -56,6 +56,14 @@ it.effect("a Google AI login's start and code each outlast the usual deadline", 
       ),
       Effect.map(
         client.sendGeminiPlanLoginCode({ loginId: "login-1", code: "4/code" }),
+        (answer) => "failure" in answer,
+      ),
+      Effect.map(
+        client.startClaudePlanLogin({ workspaceId: "00000000-0000-4000-8000-000000000001" }),
+        (answer) => "failure" in answer,
+      ),
+      Effect.map(
+        client.sendClaudePlanLoginCode({ loginId: "login-1", code: "code#state" }),
         (answer) => "failure" in answer,
       ),
     ]) {

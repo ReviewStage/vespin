@@ -9,9 +9,9 @@ import {
   type DetectedPastedKey,
   type NamedPlan,
   PASTED_KEY_REJECTION,
-  type PastedKeyKind,
   type PastedKeyRejection,
   PLAN_NAME,
+  type PlanLoginProvider,
   PROVIDER_KEY_KIND,
   PROVIDER_KEY_PROVIDER,
   PROVIDER_KEY_REJECTION,
@@ -159,8 +159,6 @@ export const CREDENTIAL_WORDS = {
   CUSTOM_ENDPOINT: "Custom endpoint",
   ADD_CUSTOM_ENDPOINT: "Add custom endpoint",
   CANCEL: "Cancel",
-  TOKEN_EXAMPLE: "sk-ant-oat01-…",
-  SAVING_TOKEN: "Saving the token",
   CHECKING: "Checking",
   ACCEPTED: "Connected",
   DISCONNECT: "Disconnect",
@@ -168,13 +166,8 @@ export const CREDENTIAL_WORDS = {
   DELETE_KEY: "Delete key",
   DELETING: "Deleting",
   REPLACE_KEY: "Replace key",
-  REPLACE_TOKEN: "Replace token",
-  RUN_SETUP_TOKEN: "Run this in a terminal",
-  PASTE_TOKEN: "Paste the token it prints",
   CREATE_KEY: "Create an API key",
   PASTE_KEY: "Paste the key",
-  RUN_THEN_PASTE: "Run in a terminal, then paste the token",
-  TOKEN: "Token",
   KEY: "Key",
   ANTHROPIC_KEY_CHECK: `${PRODUCT_NAME} sends Anthropic a small request to check the key.`,
   AUTH_TOKEN: "Auth token",
@@ -183,12 +176,9 @@ export const CREDENTIAL_WORDS = {
   ENDPOINT_BASE_URL: "Base URL",
   BASE_URL_EXAMPLE: "https://gateway.example.com",
   BASE_URL_INVALID: "Enter an http or https address.",
-  SETUP_TOKEN_COMMAND: "claude setup-token",
-  SETUP_TOKEN_COMMAND_LABEL: "Setup-token command",
-  COMMAND: "command",
-  TOKEN_INVALID: "Anthropic rejected this token. Paste a new one.",
+  TOKEN_INVALID: "Anthropic no longer takes this sign-in. Sign in again.",
   TOKEN_QUOTA: "Out of usage on your Claude plan.",
-  TOKEN_UNREADABLE: "This token can no longer be read. Paste a new one.",
+  TOKEN_UNREADABLE: "This sign-in can no longer be read. Sign in again.",
   TOKEN_REFUSED_BY_ORG:
     "Your organization turned off Claude subscription access for Claude Code. Ask an Anthropic admin to turn it back on, or add an API key.",
   CHATGPT_EXPIRED: INTEGRATION_STATUS_WORDS[INTEGRATION_STATUS.EXPIRED],
@@ -200,7 +190,6 @@ export const CREDENTIAL_WORDS = {
     "This key's Google Cloud project is on the free tier, which can't run this model. Set up billing for it in AI Studio, then paste the key again.",
   CURSOR_FREE_PLAN: "Paid Grok Build plan required",
   REVOCATION_UNCONFIRMED: `${PRODUCT_NAME} signed out of Codex, but OpenAI didn't confirm it ended. To end it there too, remove ${PRODUCT_NAME} in your ChatGPT settings.`,
-  SAVE_TOKEN_FAILED: "Couldn't save the token. Try again.",
   SAVE_KEY_FAILED: "Couldn't save the key. Try again.",
   DELETE_KEY_FAILED: "Couldn't delete the key. Try again.",
   CLAUDE_DISCONNECT_FAILED: "Couldn't disconnect your Claude plan. Try again.",
@@ -439,14 +428,8 @@ export function keyRejectionWords(
   }
 }
 
-export function tokenRejectionWords(rejection: ProviderKeyRejection): string {
-  return rejection === PROVIDER_KEY_REJECTION.TOO_MANY_TRIES
-    ? "Too many tries in the last hour. Try again later."
-    : "That isn't a Claude setup-token. Run claude setup-token and paste what it prints.";
-}
-
 export function pastedKeyRejectionWords(
-  target: { readonly provider: CredentialProvider; readonly kind: PastedKeyKind },
+  provider: CredentialProvider,
   problem: {
     readonly reason: PastedKeyRejection;
     readonly detected?: DetectedPastedKey | undefined;
@@ -455,31 +438,37 @@ export function pastedKeyRejectionWords(
   if (problem.reason === PASTED_KEY_REJECTION.WRONG_KIND && problem.detected !== undefined) {
     const { detected } = problem;
 
-    if (target.kind === PROVIDER_KEY_KIND.CLAUDE_SETUP_TOKEN) {
-      if (detected.provider === PROVIDER_KEY_PROVIDER.ANTHROPIC) {
-        return "That's an Anthropic API key, not a Claude setup-token. Paste it under Claude's API key option instead.";
-      }
-
-      const other = HARNESS_INFO[detected.provider];
-
-      return `That's ${other.keyNoun}, not a Claude setup-token. Paste it under ${other.name}'s API key option instead.`;
-    }
-
     if (detected.kind === PROVIDER_KEY_KIND.CLAUDE_SETUP_TOKEN) {
-      return target.provider === PROVIDER_KEY_PROVIDER.ANTHROPIC
-        ? "That's a Claude setup-token, not an Anthropic API key. Connect your Claude plan and paste it there instead."
-        : `That's a Claude setup-token, not ${HARNESS_INFO[target.provider].keyNoun}. Connect your Claude plan under Claude and paste it there instead.`;
+      return provider === PROVIDER_KEY_PROVIDER.ANTHROPIC
+        ? "That's a Claude setup-token, not an Anthropic API key. Add your Claude plan and sign in instead."
+        : `That's a Claude setup-token, not ${HARNESS_INFO[provider].keyNoun}. Add your Claude plan under Claude and sign in instead.`;
     }
 
     const other = HARNESS_INFO[detected.provider];
 
-    return `That's ${other.keyNoun}, not ${HARNESS_INFO[target.provider].keyNoun}. Paste it under ${other.name}'s API key option instead.`;
+    return `That's ${other.keyNoun}, not ${HARNESS_INFO[provider].keyNoun}. Paste it under ${other.name}'s API key option instead.`;
   }
 
-  return target.kind === PROVIDER_KEY_KIND.CLAUDE_SETUP_TOKEN
-    ? tokenRejectionWords(PROVIDER_KEY_REJECTION.INVALID)
-    : keyRejectionWords(target.provider, PROVIDER_KEY_REJECTION.INVALID);
+  return keyRejectionWords(provider, PROVIDER_KEY_REJECTION.INVALID);
 }
+
+const planLoginWords = (company: string, name: string) =>
+  ({
+    STARTING: `Starting ${company} sign in. This may take a few seconds.`,
+    SIGN_IN: `Sign in with ${company}`,
+    CODE: "Code",
+    SENDING: "Signing in",
+    SIGNING_IN: `Waiting for ${name} to sign in`,
+    START_FAILED: `Couldn't start ${name}'s sign-in. Try again.`,
+    START_UNSUPPORTED: `${name}'s sign-in can't run on this deployment's sandboxes.`,
+    WAIT_FAILED: `Couldn't reach ${name} to finish connecting. Try again.`,
+    CODE_FAILED: "Couldn't send the code. Try again.",
+  }) as const;
+
+export const PLAN_LOGIN_WORDS = {
+  [PROVIDER_KEY_PROVIDER.ANTHROPIC]: planLoginWords("Claude", "Claude"),
+  [PROVIDER_KEY_PROVIDER.GOOGLE]: planLoginWords("Google", "Gemini"),
+} as const satisfies Record<PlanLoginProvider, ReturnType<typeof planLoginWords>>;
 
 export const CHATGPT_SECURITY_SETTINGS_URL = "https://chatgpt.com/settings/security";
 

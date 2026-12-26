@@ -70,10 +70,29 @@ const insertLeftBehind = SqlSchema.void({
     provider: Schema.String,
     namespace: Schema.String,
     instanceId: Schema.String,
+    dueAt: Schema.optionalKey(Schema.Date),
+  }),
+  execute: (tombstone) =>
+    Database.use((db) => db.insert(sandboxReleaseTombstoneTable).values(tombstone)),
+});
+
+const deleteLeftBehind = SqlSchema.void({
+  Request: Schema.Struct({
+    provider: Schema.String,
+    namespace: Schema.String,
+    instanceId: Schema.String,
   }),
   execute: ({ provider, namespace, instanceId }) =>
     Database.use((db) =>
-      db.insert(sandboxReleaseTombstoneTable).values({ provider, namespace, instanceId }),
+      db
+        .delete(sandboxReleaseTombstoneTable)
+        .where(
+          and(
+            eq(sandboxReleaseTombstoneTable.provider, provider),
+            eq(sandboxReleaseTombstoneTable.namespace, namespace),
+            eq(sandboxReleaseTombstoneTable.instanceId, instanceId),
+          ),
+        ),
     ),
 });
 
@@ -115,11 +134,28 @@ export function deferSnapshotRelease(release: DeferredSnapshotRelease): Tombston
   return insertSnapshotTombstone(release);
 }
 
+type SandboxHome = Pick<SandboxReleaseTombstone, "provider" | "namespace">;
+
 export function recordSandboxLeftBehind(
-  home: { readonly provider: string; readonly namespace: string },
+  home: SandboxHome,
   instanceId: string,
 ): TombstoneEffect<void> {
   return insertLeftBehind({ ...home, instanceId });
+}
+
+export function recordSandboxReleaseDue(
+  home: SandboxHome,
+  instanceId: string,
+  dueAt: Date,
+): TombstoneEffect<void> {
+  return insertLeftBehind({ ...home, instanceId, dueAt });
+}
+
+export function dropSandboxReleaseDue(
+  home: SandboxHome,
+  instanceId: string,
+): TombstoneEffect<void> {
+  return deleteLeftBehind({ ...home, instanceId });
 }
 
 export function dropSandboxReleaseTombstone(id: string): TombstoneEffect<void> {

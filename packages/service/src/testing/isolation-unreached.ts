@@ -9,7 +9,6 @@ const REFUSED_TO_ITS_OWNER = {
     "account.saveProviderKey",
     "account.sendFeedback",
     "account.startChatGptDeviceLogin",
-    "account.startGeminiPlanLogin",
     "billing.portal",
     "billing.setup",
     "dictation.transcribe",
@@ -97,4 +96,4 @@ const REFUSED_TO_ITS_OWNER = {
 
 export const UNREACHED: ReadonlySet<string> = new Set(Object.values(REFUSED_TO_ITS_OWNER).flat());
 
-export const MOST_UNREACHED = 82;
+export const MOST_UNREACHED = 81;

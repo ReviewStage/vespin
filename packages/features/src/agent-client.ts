@@ -75,11 +75,6 @@ import {
   type DevicePresenceAnswerView,
   type DictationTranscribeAnswerView,
   type DictationTranscribeParams,
-  type GeminiPlanCodeParams,
-  type GeminiPlanLoginParams,
-  type GeminiPlanPollAnswerView,
-  type GeminiPlanStartAnswerView,
-  type GeminiPlanStartParams,
   type GitHubTokenAnswerView,
   type GitHubTokenSaveParams,
   type HostDoneAnswerView,
@@ -103,6 +98,11 @@ import {
   type MemorySaveAnswerView,
   type MemorySaveParams,
   type MessagePreviewAnswerView,
+  type PlanLoginCodeParams,
+  type PlanLoginParams,
+  type PlanLoginPollAnswerView,
+  type PlanLoginStartAnswerView,
+  type PlanLoginStartParams,
   type PlanUsageRefreshParams,
   type ProviderKeyRemoveParams,
   type ProviderKeyResetCreditParams,
@@ -269,11 +269,11 @@ import {
 } from "./models-wire.js";
 import {
   chatGptDeviceLoginRequestSchema,
-  geminiPlanLoginCodeRequestSchema,
-  geminiPlanLoginRequestSchema,
-  geminiPlanLoginStartRequestSchema,
   type ModelApiProvider,
   PROVIDER_KEY_QUERY,
+  planLoginCodeRequestSchema,
+  planLoginRequestSchema,
+  planLoginStartRequestSchema,
   planUsageRefreshRequestSchema,
   providerKeyResetCreditRequestSchema,
   providerKeySaveRequestSchema,
@@ -733,9 +733,9 @@ export class HostedAgentClient {
   }
 
   startGeminiPlanLogin(
-    params: GeminiPlanStartParams,
-  ): Effect.Effect<GeminiPlanStartAnswerView, never, HttpClient.HttpClient> {
-    return admittedCall(geminiPlanLoginStartRequestSchema, params, (admitted) =>
+    params: PlanLoginStartParams,
+  ): Effect.Effect<PlanLoginStartAnswerView, never, HttpClient.HttpClient> {
+    return admittedCall(planLoginStartRequestSchema, params, (admitted) =>
       hostedCall(this.#hosted.account.startGeminiPlanLogin, admitted, {
         deadline: HOSTED_DEADLINE.WHOLE,
       }),
@@ -743,17 +743,17 @@ export class HostedAgentClient {
   }
 
   pollGeminiPlanLogin(
-    params: GeminiPlanLoginParams,
-  ): Effect.Effect<GeminiPlanPollAnswerView, never, HttpClient.HttpClient> {
-    return admittedCall(geminiPlanLoginRequestSchema, params, (admitted) =>
+    params: PlanLoginParams,
+  ): Effect.Effect<PlanLoginPollAnswerView, never, HttpClient.HttpClient> {
+    return admittedCall(planLoginRequestSchema, params, (admitted) =>
       hostedCall(this.#hosted.account.pollGeminiPlanLogin, admitted),
     );
   }
 
   sendGeminiPlanLoginCode(
-    params: GeminiPlanCodeParams,
-  ): Effect.Effect<GeminiPlanPollAnswerView, never, HttpClient.HttpClient> {
-    return admittedCall(geminiPlanLoginCodeRequestSchema, params, (admitted) =>
+    params: PlanLoginCodeParams,
+  ): Effect.Effect<PlanLoginPollAnswerView, never, HttpClient.HttpClient> {
+    return admittedCall(planLoginCodeRequestSchema, params, (admitted) =>
       hostedCall(this.#hosted.account.sendGeminiPlanLoginCode, admitted, {
         deadline: HOSTED_DEADLINE.WHOLE,
       }),
@@ -761,10 +761,46 @@ export class HostedAgentClient {
   }
 
   cancelGeminiPlanLogin(
-    params: GeminiPlanLoginParams,
-  ): Effect.Effect<GeminiPlanPollAnswerView, never, HttpClient.HttpClient> {
-    return admittedCall(geminiPlanLoginRequestSchema, params, (admitted) =>
+    params: PlanLoginParams,
+  ): Effect.Effect<PlanLoginPollAnswerView, never, HttpClient.HttpClient> {
+    return admittedCall(planLoginRequestSchema, params, (admitted) =>
       hostedCall(this.#hosted.account.cancelGeminiPlanLogin, admitted),
+    );
+  }
+
+  startClaudePlanLogin(
+    params: PlanLoginStartParams,
+  ): Effect.Effect<PlanLoginStartAnswerView, never, HttpClient.HttpClient> {
+    return admittedCall(planLoginStartRequestSchema, params, (admitted) =>
+      hostedCall(this.#hosted.account.startClaudePlanLogin, admitted, {
+        deadline: HOSTED_DEADLINE.WHOLE,
+      }),
+    );
+  }
+
+  pollClaudePlanLogin(
+    params: PlanLoginParams,
+  ): Effect.Effect<PlanLoginPollAnswerView, never, HttpClient.HttpClient> {
+    return admittedCall(planLoginRequestSchema, params, (admitted) =>
+      hostedCall(this.#hosted.account.pollClaudePlanLogin, admitted),
+    );
+  }
+
+  sendClaudePlanLoginCode(
+    params: PlanLoginCodeParams,
+  ): Effect.Effect<PlanLoginPollAnswerView, never, HttpClient.HttpClient> {
+    return admittedCall(planLoginCodeRequestSchema, params, (admitted) =>
+      hostedCall(this.#hosted.account.sendClaudePlanLoginCode, admitted, {
+        deadline: HOSTED_DEADLINE.WHOLE,
+      }),
+    );
+  }
+
+  cancelClaudePlanLogin(
+    params: PlanLoginParams,
+  ): Effect.Effect<PlanLoginPollAnswerView, never, HttpClient.HttpClient> {
+    return admittedCall(planLoginRequestSchema, params, (admitted) =>
+      hostedCall(this.#hosted.account.cancelClaudePlanLogin, admitted),
     );
   }
 
