@@ -1,4 +1,3 @@
-import { createHash } from "node:crypto";
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { dirname, join, posix, relative } from "node:path";
 import { pathToFileURL } from "node:url";
@@ -25,7 +24,7 @@ const SHARED_PROVISION_FILES = [
 
 const SOURCE = {
   DIRECTORY: join(WEB, "agent-image"),
-  COMMITTED: ["Dockerfile", ...SHARED_PROVISION_FILES],
+  COMMITTED: SHARED_PROVISION_FILES,
   PROVISION: { name: "provision.sh", source: "cloud-provision.sh" },
   HOST_PIN: join(WEB, "agent-image", "host-image.json"),
   RUNNER_DIST: join(WEB, "..", "..", "packages", "agent-runner", "dist"),
@@ -49,8 +48,6 @@ const HOST_RUNNER_FILES = Object.values(LINUX_ARCH).flatMap((arch) =>
     inContext: posix.join(AGENT_RUNNER_FOLDER, DEBIAN_ARCH[arch], name),
   })),
 );
-
-const TAG_DIGITS = 24;
 
 export interface ContextFile {
   readonly name: string;
@@ -115,15 +112,6 @@ async function hostImageContext(): Promise<readonly ContextFile[]> {
   ];
 }
 
-function agentImageTag(context: readonly ContextFile[]): string {
-  const digest = createHash("sha256");
-
-  for (const file of context)
-    digest.update(file.name).update("\0").update(file.contents).update("\0");
-
-  return digest.digest("hex").slice(0, TAG_DIGITS);
-}
-
 function contextFile(context: readonly ContextFile[], name: string): ContextFile {
   const file = context.find((each) => each.name === name);
 
@@ -160,7 +148,7 @@ export function shippedBesideFunctions(
   ];
 }
 
-async function stageImage(context: readonly ContextFile[], directory: string): Promise<string> {
+async function stageImage(context: readonly ContextFile[], directory: string): Promise<void> {
   await Promise.all(
     context.map(async (file) => {
       const path = join(directory, file.name);
@@ -168,19 +156,15 @@ async function stageImage(context: readonly ContextFile[], directory: string): P
       await writeFile(path, file.contents);
     }),
   );
-
-  return agentImageTag(context);
 }
 
 const executedPath = process.argv[1];
 
 if (executedPath && import.meta.url === pathToFileURL(executedPath).href) {
-  const host = process.argv[2] === HOST_FLAG;
-  const directory = process.argv[host ? 3 : 2];
+  const [, , flag, directory] = process.argv;
 
-  if (directory === undefined)
-    throw new Error(`usage: tsx scripts/agent-image.ts [${HOST_FLAG}] <directory>`);
-  const context = host ? await hostImageContext() : await agentImageContext();
-  // biome-ignore lint/suspicious/noConsole: the tag is the script's answer, which CI reads off its output.
-  console.log(await stageImage(context, directory));
+  if (flag !== HOST_FLAG || directory === undefined)
+    throw new Error(`usage: tsx scripts/agent-image.ts ${HOST_FLAG} <directory>`);
+
+  await stageImage(await hostImageContext(), directory);
 }
