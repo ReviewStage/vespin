@@ -2,6 +2,7 @@ import { randomUUID } from "node:crypto";
 import { expect, it } from "@effect/vitest";
 import { Database } from "@repo/database/core/query";
 import { memberDb } from "@repo/database/core/scoped-db";
+import { readAgentRepositories } from "@repo/database/models/agent-repositories";
 import { agentSandboxHeld, WORK_BEATS } from "@repo/database/models/agent-sandbox-holds";
 import { recordAgentSandboxOpen } from "@repo/database/models/agent-sandboxes";
 import { adoptedSessionSandbox } from "@repo/database/models/agent-session-sandboxes";
@@ -148,6 +149,8 @@ it.layer(getTestDB())("a run action's output", (it) => {
             );
           },
         });
+
+        expect(yield* readAgentRepositories(userId, agentId)).toEqual([]);
 
         const pressed = ranRunAction(asked, agentId, action.id).pipe(
           Effect.provide(Layer.mergeAll(sandbox, sandboxes.layer, LOCAL_AGENT_ENVIRONMENT)),
