@@ -1,4 +1,4 @@
-import { type Agent, hasRepository } from "@repo/database/models/agent-store";
+import { type Agent, hasHomeRepository } from "@repo/database/models/agent-store";
 import { AGENT_TOOL } from "@repo/features/agent-tools";
 import {
   AGENT_STATUS,
@@ -27,7 +27,7 @@ import {
   pullRequestMention,
   standingsOf,
 } from "./agent-tools.js";
-import { githubReadRefusal } from "./asked-pull-request.js";
+import { githubReadRefusal, homeSubjectOf } from "./asked-pull-request.js";
 import { agentPublishedUnwritten, agentPullRequestReach } from "./coder-host/published.js";
 import { pullRequestChangesRead } from "./pull-request-changes.js";
 
@@ -131,7 +131,7 @@ export function runReadAgentChanges(
 
       const { repository, branch, pullRequest } = published.success;
 
-      if (pullRequest === null || !hasRepository(agent)) {
+      if (pullRequest === null || !hasHomeRepository(agent)) {
         const unpushed = branch === null && (yield* midTurn(agent));
 
         return {
@@ -148,7 +148,7 @@ export function runReadAgentChanges(
           Effect.gen(function* () {
             const { bearer } = yield* agentPullRequestReach(userId, agent);
 
-            return yield* pullRequestChangesRead(bearer, agent, pullRequest);
+            return yield* pullRequestChangesRead(bearer, homeSubjectOf(agent), pullRequest);
           }),
         ),
       );

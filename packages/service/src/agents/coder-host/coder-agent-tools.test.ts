@@ -2482,7 +2482,7 @@ test("create_task makes a task in the caller's workspace for the member the agen
   );
 
   assert.ok(isRecord(bare.task), JSON.stringify(bare));
-  assert.equal(bare.task.repository, null);
+  assert.equal(bare.task.repository, "Acme/Relay");
   assert.deepEqual(
     await call(
       AGENT_TOOL.CREATE_TASK,

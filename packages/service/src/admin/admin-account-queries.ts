@@ -11,7 +11,7 @@ import {
   PULL_REQUEST_OF_AGENT_BRANCH,
 } from "@repo/database/models/agent-store";
 import { InstantColumnSchema } from "@repo/database/models/columns";
-import { PRIMARY_REPOSITORY } from "@repo/database/models/primary-repository";
+import { AGENT_HOME_REPOSITORY } from "@repo/database/models/home-repository";
 import { utcDayKey } from "@repo/database/models/quota";
 import { agentPullRequest } from "@repo/database/schemas";
 import { accountProviderKey } from "@repo/database/schemas/account-provider-key";
@@ -138,7 +138,7 @@ const AGENT_COLUMNS = {
   id: agentTable.id,
   conversationId: agentTable.conversationId,
   createdAt: agentTable.createdAt,
-  repository: PRIMARY_REPOSITORY,
+  repository: AGENT_HOME_REPOSITORY,
   model: agentTable.model,
   effort: agentTable.effort,
   contextWindow: agentTable.contextWindow,

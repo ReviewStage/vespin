@@ -313,7 +313,7 @@ const admittedRuntime = /* @__PURE__ */ Effect.fnUntraced(function* (
     agentId: agent.id,
     userId,
     workspaceId: agent.organizationId,
-    repository: agent.repository,
+    repository: agent.homeRepository,
     harness: runtime,
   });
 
@@ -651,7 +651,7 @@ export const steerAgentWritten = /* @__PURE__ */ Effect.fn("web/steerAgent")(fun
       ? []
       : mentionedServers(
           line.serverWords ?? line.text,
-          task === undefined ? agent.repository : (task.repository ?? null),
+          task === undefined ? agent.homeRepository : (task.repository ?? null),
         );
 
   const dispatch = dispatchMentioningServers(userId, agent.id, servers, handOver).pipe(

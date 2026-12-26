@@ -1618,8 +1618,8 @@ const readAgentReading = (
       ? undefined
       : { failureReason: standing.failureReason }),
     ...(standing.waiting === undefined ? undefined : { waiting: standing.waiting }),
-    repository: agent.repository,
-    branch: agent.branch,
+    repository: agent.homeRepository,
+    branch: agent.homeBranch,
     activity: activity ?? null,
     lastActivityAt: newest === undefined ? null : lastTouchedOf(newest).toISOString(),
     ...(owns === null ? undefined : { owns }),

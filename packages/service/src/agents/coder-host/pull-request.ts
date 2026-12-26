@@ -2,6 +2,7 @@ import type { DatabaseServices } from "@repo/database/core/query";
 import { recordAgentRepositoryHead } from "@repo/database/models/agent-repositories";
 import {
   type Agent,
+  readAgent,
   recordAgentAuthor,
   updateAgentBranch,
 } from "@repo/database/models/agent-store";
@@ -396,15 +397,13 @@ const recordOpened = (
   { fullName, own }: OpeningReach,
 ) =>
   Effect.gen(function* () {
-    if (own) {
-      yield* updateAgentBranch(target.userId, agent.id, head);
-      yield* agentPublished(target.userId, { ...agent, branch: head });
+    yield* own
+      ? updateAgentBranch(target.userId, agent.id, head)
+      : recordAgentRepositoryHead(target.userId, agent.id, fullName, head);
 
-      return;
-    }
+    const recorded = yield* readAgent(target.userId, agent.id);
 
-    yield* recordAgentRepositoryHead(target.userId, agent.id, fullName, head);
-    yield* agentPublished(target.userId, agent);
+    if (Option.isSome(recorded)) yield* agentPublished(target.userId, recorded.value);
   }).pipe(
     Effect.catch((failure) =>
       Effect.logWarning(
