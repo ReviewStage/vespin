@@ -20,7 +20,6 @@ import {
   accountPreferencesParts,
   DIFF_DISPLAY_FIELDS,
   experimentChoicesFrom,
-  GRADUATED_ACCOUNT_EXPERIMENTS_ON,
   introsSeenAnswered,
   NO_EXPERIMENTS,
   onboardingSurveyFrom,
@@ -166,7 +165,7 @@ function snapshotAnswer(
     ),
     agent,
     chaptersModel: row?.chaptersModel ?? CHAPTERS_MODEL_DEFAULT,
-    experiments: { ...(row?.experiments ?? NO_EXPERIMENTS), ...GRADUATED_ACCOUNT_EXPERIMENTS_ON },
+    experiments: row?.experiments ?? NO_EXPERIMENTS,
     ...(updatedAt === undefined ? undefined : { updatedAt: updatedAt.getTime() }),
   };
 }

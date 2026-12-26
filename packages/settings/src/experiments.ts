@@ -29,24 +29,6 @@ export type RetiredWorkspaceExperiment =
 export type GraduatedWorkspaceExperiment =
   (typeof GRADUATED_WORKSPACE_EXPERIMENT)[keyof typeof GRADUATED_WORKSPACE_EXPERIMENT];
 
-const GRADUATED_ACCOUNT_EXPERIMENT = {
-  SKILLS: "skills",
-  INBOX_FEED: "inbox-feed",
-  CURSOR: "cursor",
-  TIPS: "tips",
-} as const;
-
-type GraduatedAccountExperiment =
-  (typeof GRADUATED_ACCOUNT_EXPERIMENT)[keyof typeof GRADUATED_ACCOUNT_EXPERIMENT];
-
-export const GRADUATED_ACCOUNT_EXPERIMENTS_ON: Readonly<Record<GraduatedAccountExperiment, true>> =
-  {
-    [GRADUATED_ACCOUNT_EXPERIMENT.SKILLS]: true,
-    [GRADUATED_ACCOUNT_EXPERIMENT.INBOX_FEED]: true,
-    [GRADUATED_ACCOUNT_EXPERIMENT.CURSOR]: true,
-    [GRADUATED_ACCOUNT_EXPERIMENT.TIPS]: true,
-  };
-
 export const DESCRIPTIONS_GRADUATED_AT = Date.parse("2026-11-30T00:00:00Z");
 
 export const HARNESS_SWITCH_GRADUATED_AT = Date.parse("2026-12-04T00:00:00Z");
