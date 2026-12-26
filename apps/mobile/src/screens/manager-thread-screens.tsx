@@ -434,6 +434,7 @@ export function ManagerThread({
   );
 
   const [workAt] = useState(() => new Map<string, string>());
+  const missesReplies = threadRead === undefined && heldThread?.before !== undefined;
 
   const chatView = useMemo(
     () =>
@@ -442,9 +443,9 @@ export function ManagerThread({
         : managerChatView(reacting.drawn(chatPage.messages), messages ?? [], {
             running,
             sending: chatPage.sending ?? [],
-            workAt: drawnRead === undefined ? undefined : workAt,
+            workAt: drawnRead === undefined || missesReplies ? undefined : workAt,
           }),
-    [chatPage, reacting, messages, running, drawnRead, workAt],
+    [chatPage, reacting, messages, running, drawnRead, missesReplies, workAt],
   );
 
   const threadReasons = useChatThreadReasons(id, chatView);
