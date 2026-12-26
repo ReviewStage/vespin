@@ -85,7 +85,6 @@ import type { StopAgentsWords } from "@repo/features/tasks-model";
 import { TRANSCRIPT_COPY, type TranscriptCopy } from "@repo/features/transcript-copy";
 import { blankAgentLine } from "@repo/features/voice-call-words";
 import { PATH_OPENS } from "@repo/features/words";
-import { isChiefOfStaff } from "@repo/features/workspace-managers-model";
 import { selectInboxReader, selectWorkspaces, shareAppState } from "@repo/host/app-state-reads";
 import { HELD_STANDING, heldValue, standingHolds } from "@repo/host/held-read";
 import { APP_COMMAND, APP_SHORTCUTS } from "@repo/settings/shortcuts";
@@ -195,7 +194,6 @@ import {
   useAgentDock,
 } from "../agents/agent-dock.js";
 import { useDraftedThreads } from "../agents/composer-drafts.js";
-import { CHANGE_FACE, FaceSheet } from "../agents/face-ask.js";
 import { useHandAgent } from "../agents/handed-agent.js";
 import type { ManagerViews } from "../agents/manager-views.js";
 import { useMessageLink } from "../agents/message-link.js";
@@ -1382,7 +1380,6 @@ const AgentConversation = memo(function AgentConversation({
 
   const [archiving, setArchiving] = useState(false);
   const [deleting, setDeleting] = useState<StopAgentsWords>();
-  const [facePicking, setFacePicking] = useState(false);
 
   const leave = () => {
     if (!navigation.isFocused()) return;
@@ -1822,14 +1819,6 @@ const AgentConversation = memo(function AgentConversation({
           onDismiss={() => setDeleting(undefined)}
         />
       ) : null}
-      <FaceSheet
-        face={agent?.face}
-        name={agent !== undefined && !isChiefOfStaff(agent) ? actions.title : undefined}
-        presented={facePicking}
-        onDismiss={() => setFacePicking(false)}
-        onPick={actions.changeFace}
-        onRename={agent !== undefined && !isChiefOfStaff(agent) ? actions.rename : undefined}
-      />
     </>
   );
 
@@ -1911,22 +1900,9 @@ const AgentConversation = memo(function AgentConversation({
             : []),
           {
             items: [
-              ...(agent === undefined
+              ...(agent === undefined || chat
                 ? []
-                : [
-                    ...(chat
-                      ? []
-                      : [{ label: MENU_WORDS.RENAME, symbol: GLYPH.RENAME, onPress: askRename }]),
-                    ...(chat && !archived && agent.face !== undefined
-                      ? [
-                          {
-                            label: CHANGE_FACE,
-                            symbol: GLYPH.CHANGE_FACE,
-                            onPress: () => setFacePicking(true),
-                          },
-                        ]
-                      : []),
-                  ]),
+                : [{ label: MENU_WORDS.RENAME, symbol: GLYPH.RENAME, onPress: askRename }]),
               ...(box.openModels === undefined
                 ? []
                 : [
