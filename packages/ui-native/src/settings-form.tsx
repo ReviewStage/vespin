@@ -817,7 +817,7 @@ export function ReadFailedSection({
   words,
   onRetry,
 }: {
-  readonly title: string;
+  readonly title?: string | undefined;
   readonly words: string;
   readonly onRetry: () => void;
 }) {

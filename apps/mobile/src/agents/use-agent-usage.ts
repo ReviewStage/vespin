@@ -43,7 +43,7 @@ export function useAgentUsage(
   const provider = providerOf(agent.model);
   const parts = agentPayerParts(paying, provider, usage?.costUsd, planWords);
 
-  if (parts === undefined && context === undefined) return undefined;
+  if (word !== undefined && parts === undefined && context === undefined) return undefined;
 
   return {
     payer: parts === undefined ? undefined : { ...parts, whose: payerWords(parts, teammate) },

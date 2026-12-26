@@ -2,23 +2,28 @@ import { PAYER_MARK } from "@repo/features/agent-payer-model";
 import { contextFullLine, contextTotalLine, USAGE_WORDS } from "@repo/features/agent-usage-model";
 import { percentWords, planUsageMeters } from "@repo/features/plan-usage-model";
 import { untilText } from "@repo/features/time-format";
+import { loadingWords, readFailedWords } from "@repo/features/words";
 import {
   GLYPH,
   ListSection,
+  LoadingRow,
   MeterRow,
   NO_GROUND,
   NoteRow,
+  ReadFailedSection,
   Screen,
   SettingsForm,
   useMinute,
   ValueRow,
 } from "@repo/ui-native";
 import { useHandedAgent } from "../agents/handed-agent.js";
-import { useAgentTranscript, useShownAgent } from "../agents/use-agent.js";
+import { useAgentTranscript, useShownAgent, useTranscriptRetry } from "../agents/use-agent.js";
 import { useAgentUsage } from "../agents/use-agent-usage.js";
 import { useCloseSheet } from "../close-sheet.js";
 import { SheetBar } from "../sheet-bar.js";
 import { useSheetAtHalf } from "../sheet-stack.js";
+
+const READING = "this Manager's usage";
 
 export function ManagerUsageScreen({ agentId }: { readonly agentId: string }) {
   const half = useSheetAtHalf();
@@ -26,7 +31,9 @@ export function ManagerUsageScreen({ agentId }: { readonly agentId: string }) {
   const now = useMinute();
   const handed = useHandedAgent(agentId);
   const agent = useShownAgent(agentId) ?? handed;
-  useAgentTranscript(agentId);
+  const read = useAgentTranscript(agentId);
+  const retry = useTranscriptRetry(agentId);
+  const unread = read?.rows?.word === undefined;
   const { payer, provider, plan, context } = useAgentUsage(agentId, agent) ?? {};
   const meters = plan === undefined ? undefined : planUsageMeters(plan, now);
 
@@ -56,6 +63,13 @@ export function ManagerUsageScreen({ agentId }: { readonly agentId: string }) {
                   }
                 />
               ))}
+            </ListSection>
+          )}
+          {!unread ? null : read?.failed === true ? (
+            <ReadFailedSection words={readFailedWords(READING)} onRetry={retry} />
+          ) : (
+            <ListSection>
+              <LoadingRow words={loadingWords(READING)} />
             </ListSection>
           )}
           {payer?.cost === undefined && context === undefined ? null : (
