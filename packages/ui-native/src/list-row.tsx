@@ -674,6 +674,14 @@ export function useKeptInsetSelection(id: string | undefined) {
   };
 }
 
+function menuInks(colors: BrandColors, dark: boolean): MenuInks {
+  return {
+    act: colors.TEXT_MUTED,
+    tone: (tone) => toneColor(colors, tone),
+    section: (color) => sectionInk(color, dark),
+  };
+}
+
 export function longPressTree(
   groups: readonly LongPressGroup[],
   title: string | undefined,
@@ -683,11 +691,7 @@ export function longPressTree(
 ): string {
   return JSON.stringify({
     title,
-    groups: menuTree(groups, {
-      act: colors.TEXT_MUTED,
-      tone: (tone) => toneColor(colors, tone),
-      section: (color) => sectionInk(color, dark),
-    }),
+    groups: menuTree(groups, menuInks(colors, dark)),
     preview,
   });
 }
@@ -797,11 +801,7 @@ export function RowFrame({
 
   const plain = choosing || (filledGroups(groups).length === 0 && preview === undefined);
 
-  const inks: MenuInks = {
-    act: colors.TEXT_MUTED,
-    tone: (tone) => toneColor(colors, tone),
-    section: (color) => sectionInk(color, dark),
-  };
+  const inks = menuInks(colors, dark);
 
   const tree = plain
     ? EMPTY_TREE
@@ -929,11 +929,7 @@ export function useRowSwipes(
 
   if (trailing.length + leading.length === 0) return undefined;
 
-  const inks: MenuInks = {
-    act: colors.TEXT_MUTED,
-    tone: (tone) => toneColor(colors, tone),
-    section: (color) => sectionInk(color, dark),
-  };
+  const inks = menuInks(colors, dark);
 
   return swipesOf(trailing, leading, fills, inks);
 }

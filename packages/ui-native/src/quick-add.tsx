@@ -1,4 +1,4 @@
-import { HStack, Overlay, TextField, type TextFieldRef, useNativeState } from "@expo/ui/swift-ui";
+import { HStack, Overlay, TextField, useNativeState } from "@expo/ui/swift-ui";
 import {
   accessibilityHidden,
   accessibilityIdentifier,
@@ -11,9 +11,9 @@ import {
   textFieldStyle,
 } from "@expo/ui/swift-ui/modifiers";
 import { TASK_STATUS } from "@repo/features/task-wire";
-import { type Key, type ReactNode, useContext, useEffect, useRef, useState } from "react";
+import { type Key, type ReactNode, useContext, useEffect, useState } from "react";
 import { useScaledSize } from "./accessibility.js";
-import { forgetField, noteFieldFocus } from "./field-focus.js";
+import { noteFieldFocus, useTrackedField } from "./field-focus.js";
 import { font } from "./font.js";
 import { useRowInset } from "./layout-margin.js";
 import { ROW_HEAD_LOOK, RowHead, rowPlacement, StatusRing } from "./list-row.js";
@@ -56,17 +56,9 @@ type TitleFieldProps = {
 
 function TitleField({ words, onWords, onAdd, onClose, maxLength }: TitleFieldProps) {
   const text = useNativeState(words);
-  const field = useRef<TextFieldRef>(null);
+  const field = useTrackedField();
   const [added, setAdded] = useState(0);
   const [refocusing, setRefocusing] = useState(false);
-
-  useEffect(() => {
-    const drawn = field.current;
-
-    return () => {
-      if (drawn !== null) forgetField(drawn);
-    };
-  }, []);
 
   useEffect(() => {
     if (added === 0) return;

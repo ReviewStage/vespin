@@ -146,14 +146,14 @@ function PictureOverLetters({
 
 const LETTER_SCALE = 0.5;
 
-function ProviderMarkImage({
+function MarkImage({
   asset,
-  template,
+  template = false,
   size,
   colors,
 }: {
   readonly asset: string;
-  readonly template: boolean;
+  readonly template?: boolean;
   readonly size: number;
   readonly colors: BrandColors;
 }) {
@@ -251,18 +251,17 @@ export function ChipMarkView({
         );
 
       return (
-        <Photo
-          source={{ uri: managerFaceAsset(mark.face, mark.working && showsWork) }}
-          style={{ width: size, height: size }}
-          resizeMode="contain"
-          accessibilityElementsHidden
+        <MarkImage
+          asset={managerFaceAsset(mark.face, mark.working && showsWork)}
+          size={size}
+          colors={colors}
         />
       );
     }
 
     case CHIP_MARK.PROVIDER:
       return (
-        <ProviderMarkImage
+        <MarkImage
           asset={INTEGRATION_MARK_ASSET[mark.provider]}
           template={INTEGRATION_MARK_TEMPLATE.has(mark.provider)}
           size={size}
@@ -271,7 +270,7 @@ export function ChipMarkView({
       );
     case CHIP_MARK.SITE:
       return (
-        <ProviderMarkImage
+        <MarkImage
           asset={LINK_SITE_MARK_ASSET[mark.site]}
           template={INTEGRATION_MARK_TEMPLATE.has(mark.site)}
           size={size}
@@ -288,7 +287,7 @@ export function ChipMarkView({
       }
 
       return mark.firing.kind === FIRING_MARK.PROVIDER ? (
-        <ProviderMarkImage
+        <MarkImage
           asset={INTEGRATION_MARK_ASSET[mark.firing.provider]}
           template={INTEGRATION_MARK_TEMPLATE.has(mark.firing.provider)}
           size={size}
@@ -298,14 +297,7 @@ export function ChipMarkView({
         <ChipSymbol glyph={firingLook(mark.firing).symbol} size={size} color={colors.TEXT_MUTED} />
       );
     case CHIP_MARK.FILE:
-      return (
-        <Photo
-          source={{ uri: mark.asset }}
-          style={{ width: size, height: size }}
-          resizeMode="contain"
-          accessibilityElementsHidden
-        />
-      );
+      return <MarkImage asset={mark.asset} size={size} colors={colors} />;
     case CHIP_MARK.MACHINE:
       return (
         <InlineHost style={{ width: size, height: size }}>
@@ -313,14 +305,7 @@ export function ChipMarkView({
         </InlineHost>
       );
     case CHIP_MARK.BRAND:
-      return (
-        <Photo
-          source={{ uri: BRAND_MARK_ASSET }}
-          style={{ width: size, height: size }}
-          resizeMode="contain"
-          accessibilityElementsHidden
-        />
-      );
+      return <MarkImage asset={BRAND_MARK_ASSET} size={size} colors={colors} />;
     case CHIP_MARK.APP_ICON:
       return <AppIconMark app={mark.app} icon={mark.icon} size={size} colors={colors} />;
     case CHIP_MARK.TILE:

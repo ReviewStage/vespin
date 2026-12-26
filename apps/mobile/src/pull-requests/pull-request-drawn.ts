@@ -9,9 +9,7 @@ import { useFocusEffect } from "expo-router";
 import { useCallback, useLayoutEffect, useRef, useState } from "react";
 import { AppState } from "react-native";
 import { useHostCount } from "../host/host-provider.js";
-import { INSTALLED_BUILD_NUMBER } from "../installed-build.js";
-
-const BUILD_NUMBER = INSTALLED_BUILD_NUMBER;
+import { APP_BUILD } from "../installed-build.js";
 
 export interface PullRequestPartsDrawn {
   readonly pullRequest: boolean;
@@ -58,7 +56,7 @@ export function usePullRequestDrawnCount(
       ...(pullRequestMs === undefined ? undefined : { pull_request_ms: pullRequestMs }),
       ...(checksMs === undefined ? undefined : { checks_ms: checksMs }),
       ...(conversationMs === undefined ? undefined : { conversation_ms: conversationMs }),
-      ...(BUILD_NUMBER === undefined ? undefined : { app_build: BUILD_NUMBER }),
+      ...APP_BUILD,
     });
   });
 

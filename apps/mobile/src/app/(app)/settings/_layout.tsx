@@ -3,11 +3,8 @@ import { HOST_CONNECT_WORDS } from "@repo/features/host-connect-words";
 import { PUSH_NOTIFICATIONS_TITLE } from "@repo/features/push-device-model";
 import { SETTINGS_PAGE_TITLE, SETTINGS_VIEW } from "@repo/settings/settings-views";
 import {
-  BAR_TITLE,
   SheetFitContext,
   type SheetFitGeometry,
-  useBarScheme,
-  useColors,
   useWindowSizeClass,
   WINDOW_SIZE_CLASS,
 } from "@repo/ui-native";
@@ -22,6 +19,7 @@ import {
 } from "react-native";
 import { GITHUB_WORDS } from "../../../github/github-connection.js";
 import { IntegrationsProvider } from "../../../integrations/use-integrations-page.js";
+import { useGroupedPageOptions } from "../../../sheet-stack.js";
 import { deduplicatePushRouter } from "../../../stack-router.js";
 
 export { ScreenBoundary as ErrorBoundary } from "../../../screen-boundary.js";
@@ -95,8 +93,7 @@ function useFittedHeight(regular: boolean) {
 }
 
 export default function SettingsLayout() {
-  const colors = useColors();
-  const scheme = useBarScheme();
+  const options = useGroupedPageOptions();
   const regular = useWindowSizeClass() === WINDOW_SIZE_CLASS.REGULAR;
   const { report, focus, onLayout } = useFittedHeight(regular);
 
@@ -122,15 +119,7 @@ export default function SettingsLayout() {
           UNSTABLE_router={deduplicatePushRouter}
           {...(regular ? { screenLayout } : {})}
           screenListeners={{ focus: (event) => focus(event.target) }}
-          screenOptions={{
-            title: "",
-            headerUserInterfaceStyle: scheme,
-            headerTintColor: colors.TEXT,
-            headerTitleStyle: { ...BAR_TITLE.SCREEN, color: colors.TEXT },
-            headerBackButtonDisplayMode: "minimal",
-            headerShadowVisible: false,
-            contentStyle: { backgroundColor: colors.GROUPED },
-          }}
+          screenOptions={options}
         >
           <Stack.Screen name="index" options={{ title: "Settings" }} />
           <Stack.Screen

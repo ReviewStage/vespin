@@ -481,12 +481,7 @@ export function useCommentSettle(taskId: string): (thread: DescriptionCommentThr
           action: { action },
         }),
       {
-        refused: (answer) =>
-          "thread" in answer || "deleted" in answer
-            ? undefined
-            : "refused" in answer
-              ? commentRefusalNote(answer.refused)
-              : COMMENT_NOTE.NOT_CHANGED,
+        refused: changeRefusal,
         unanswered: COMMENT_NOTE.NOT_CHANGED,
         retry: true,
         subject: { kind: WRITE_SUBJECT.TASK_COMMENT, id: thread.id },
@@ -528,6 +523,14 @@ function changeRefusal(answer: CommentActAnswer): string | undefined {
   if ("thread" in answer || "deleted" in answer) return undefined;
 
   return "refused" in answer ? commentRefusalNote(answer.refused) : COMMENT_NOTE.NOT_CHANGED;
+}
+
+export function startRefusal(
+  answer: Awaited<ReturnType<ActPortClient[typeof ACT_KIND.TASKS_COMMENT_START]>>,
+): string | undefined {
+  if ("thread" in answer) return undefined;
+
+  return "refused" in answer ? commentRefusalNote(answer.refused) : COMMENT_NOTE.NOT_POSTED;
 }
 
 export function useCommentActs(
@@ -817,12 +820,7 @@ export function useCommentStart(
             },
           }),
         {
-          refused: (answer) =>
-            "thread" in answer
-              ? undefined
-              : "refused" in answer
-                ? commentRefusalNote(answer.refused)
-                : COMMENT_NOTE.NOT_POSTED,
+          refused: startRefusal,
           unanswered: COMMENT_NOTE.NOT_POSTED,
           inPlace: (why, noticed) => {
             if (forgotten !== startDraftGeneration()) return;

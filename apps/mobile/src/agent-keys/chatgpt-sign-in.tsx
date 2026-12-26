@@ -12,13 +12,10 @@ import type { ChatGptDeviceStartAnswer } from "@repo/features/provider-key-wire"
 import { ACT_KIND } from "@repo/host/acts";
 import {
   ActionRow,
-  BAR_TITLE,
   BUZZ,
   buzz,
   CodeRow,
   FOOTER_TONE,
-  GLYPH,
-  glyphSymbol,
   ListSection,
   LOADING_ROW_LOOK,
   LoadingRow,
@@ -30,16 +27,15 @@ import {
   useColors,
 } from "@repo/ui-native";
 import { setStringAsync } from "expo-clipboard";
-import { Stack } from "expo-router";
 import { dismissBrowser, openBrowserAsync } from "expo-web-browser";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useCloseSheet } from "../close-sheet.js";
 import { useHostActs } from "../host/host-provider.js";
+import { SheetBar } from "../sheet-bar.js";
 import { useTasksWorkspace } from "../tasks/tasks-workspace.js";
 
 const WORDS = {
   TITLE: "Codex plan",
-  CANCEL: "Cancel",
   TRY_AGAIN: TRY_AGAIN_WORDS,
   STEPS:
     "Sign in with your Codex account, select your workspace if prompted, and enter this code. It's copied when the page opens.",
@@ -162,25 +158,7 @@ export function ChatGptSignIn() {
 
   return (
     <>
-      <Stack.Screen
-        options={{
-          headerShown: true,
-          title: WORDS.TITLE,
-          headerTintColor: colors.TEXT,
-          headerTitleStyle: { ...BAR_TITLE.SCREEN, color: colors.TEXT },
-          headerShadowVisible: false,
-          contentStyle: { backgroundColor: colors.GROUPED },
-        }}
-      />
-      <Stack.Toolbar placement="left">
-        <Stack.Toolbar.Button
-          icon={glyphSymbol(GLYPH.CLOSE)}
-          accessibilityLabel={WORDS.CANCEL}
-          onPress={close}
-        >
-          {WORDS.CANCEL}
-        </Stack.Toolbar.Button>
-      </Stack.Toolbar>
+      <SheetBar title={WORDS.TITLE} onCancel={close} />
       <Screen>
         <SettingsForm>{body}</SettingsForm>
       </Screen>

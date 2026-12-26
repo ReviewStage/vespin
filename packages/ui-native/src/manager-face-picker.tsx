@@ -11,7 +11,6 @@ import {
   Spacer,
   Button as SwiftUIButton,
   TextField,
-  type TextFieldRef,
   Toolbar,
   ToolbarItem,
   useNativeState,
@@ -61,15 +60,16 @@ import {
   type ManagerFaceColor,
   managerFaceName,
 } from "@repo/features/manager-face";
-import { memo, type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { memo, type ReactNode, useCallback, useMemo, useState } from "react";
 import { useColorScheme } from "react-native";
 import { useScaledSize } from "./accessibility.js";
 import { useEmoji } from "./emoji-read.js";
-import { forgetField, noteFieldFocus } from "./field-focus.js";
+import { noteFieldFocus, useTrackedField } from "./field-focus.js";
 import { font } from "./font.js";
 import { GLYPH, type Glyph, glyphImage, glyphSymbol } from "./glyph.js";
 import { readGlyphs } from "./glyph-choices.js";
 import { GlyphImage } from "./glyph-label.js";
+import { GridGroupHeading } from "./grid-group-heading.js";
 import { BUZZ, buzz } from "./haptics.js";
 import { useHeldSelection } from "./held-selection.js";
 import {
@@ -275,16 +275,8 @@ function NameEditor({
   const colors = useColors();
   const clearSide = useScaledSize(MARK_SIZE.CLEAR_FIELD);
   const text = useNativeState(initialName);
-  const fieldRef = useRef<TextFieldRef>(null);
+  const fieldRef = useTrackedField();
   const [focused, setFocused] = useState(false);
-
-  useEffect(() => {
-    const drawn = fieldRef.current;
-
-    return () => {
-      if (drawn !== null) forgetField(drawn);
-    };
-  }, []);
 
   const showClear = focused && draftName.length > 0;
 
@@ -473,15 +465,7 @@ function SearchBar({
   const colors = useColors();
   const clearSide = useScaledSize(MARK_SIZE.CLEAR_FIELD);
   const text = useNativeState(query);
-  const fieldRef = useRef<TextFieldRef>(null);
-
-  useEffect(() => {
-    const drawn = fieldRef.current;
-
-    return () => {
-      if (drawn !== null) forgetField(drawn);
-    };
-  }, []);
+  const fieldRef = useTrackedField();
 
   const clear = () => {
     void fieldRef.current?.clear();
@@ -637,25 +621,6 @@ const FaceChoiceCell = memo(function FaceChoiceCell({
   );
 });
 
-function GroupHeading({ name }: { readonly name: string }) {
-  const colors = useColors();
-
-  return (
-    <HStack modifiers={[padding({ top: SPACE.S3, bottom: SPACE.S1 })]}>
-      <Text
-        modifiers={[
-          font({ textStyle: TYPE_ROLE.GROUP_HEADER, weight: "semibold" }),
-          foregroundStyle(colors.TEXT_MUTED),
-          accessibilityAddTraits(["isHeader"]),
-        ]}
-      >
-        {name}
-      </Text>
-      <Spacer />
-    </HStack>
-  );
-}
-
 function GridRowItem({
   row,
   columns,
@@ -665,7 +630,7 @@ function GridRowItem({
   readonly columns: number;
   readonly onSelect: (cell: FaceCell) => void;
 }) {
-  if (row.kind === GRID_ROW.NAME) return <GroupHeading name={row.name} />;
+  if (row.kind === GRID_ROW.NAME) return <GridGroupHeading top={SPACE.S3} name={row.name} />;
 
   const lacking = columns - row.cells.length;
 

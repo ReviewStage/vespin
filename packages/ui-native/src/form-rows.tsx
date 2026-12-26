@@ -8,7 +8,6 @@ import {
   Picker,
   SecureField,
   TextField,
-  type TextFieldRef,
   Toggle,
   useNativeState,
 } from "@expo/ui/swift-ui";
@@ -30,7 +29,7 @@ import {
 } from "@expo/ui/swift-ui/modifiers";
 import { useEffect, useRef } from "react";
 import { type AttachedPicture, AttachedPictures } from "./composer-head.js";
-import { forgetField, noteFieldFocus } from "./field-focus.js";
+import { noteFieldFocus, useTrackedField } from "./field-focus.js";
 import { font } from "./font.js";
 import { GLYPH, glyphImage } from "./glyph.js";
 import { LookIcon, PickOption as PickedOption, PickedValue } from "./glyph-label.js";
@@ -85,15 +84,7 @@ export function WordsField({
   const colors = useColors();
   const text = useNativeState(words ?? initialWords);
   const shown = useRef(words ?? initialWords);
-  const field = useRef<TextFieldRef>(null);
-
-  useEffect(() => {
-    const drawn = field.current;
-
-    return () => {
-      if (drawn !== null) forgetField(drawn);
-    };
-  }, []);
+  const field = useTrackedField();
 
   useEffect(() => {
     if (words === undefined || words === shown.current) return;

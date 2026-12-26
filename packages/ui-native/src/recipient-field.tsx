@@ -1,4 +1,4 @@
-import { HStack, TextField, type TextFieldRef, useNativeState } from "@expo/ui/swift-ui";
+import { HStack, TextField, useNativeState } from "@expo/ui/swift-ui";
 import {
   accessibilityIdentifier,
   accessibilityLabel,
@@ -17,7 +17,7 @@ import { StyleSheet } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { useScaledSize } from "./accessibility.js";
 import { Chip } from "./button.js";
-import { forgetField, noteFieldFocus } from "./field-focus.js";
+import { noteFieldFocus, useTrackedField } from "./field-focus.js";
 import { font } from "./font.js";
 import { BAR_GLASS } from "./glass-bar.js";
 import { InlineHost } from "./inline-host.js";
@@ -61,17 +61,9 @@ export function RecipientField(props: RecipientFieldProps) {
   const holding = picked !== undefined;
   const text = useNativeState(holding ? HOLD : typed);
   const holds = useRef(holding);
-  const field = useRef<TextFieldRef>(null);
+  const field = useTrackedField();
   const type = font({ textStyle: TYPE_ROLE.ROW_TITLE });
   const scaledHeight = useScaledSize(LAYOUT_SIZE.RECIPIENT_FIELD.HEIGHT);
-
-  useEffect(() => {
-    const drawn = field.current;
-
-    return () => {
-      if (drawn !== null) forgetField(drawn);
-    };
-  }, []);
 
   useEffect(() => {
     if (holds.current === holding) return;

@@ -77,10 +77,10 @@ const SEND_SIZE = MARK_SIZE.ROUND_BUTTON;
 
 const DICTATION_SWAP = Animation.smooth({ duration: 0.3 });
 
-function useDictationSwap(dictating: boolean): ModifierConfig[] {
+function useMotion(motion: typeof DICTATION_SWAP, value: boolean): ModifierConfig[] {
   const reduced = useReduceMotion();
 
-  return reduced ? [] : [animation(DICTATION_SWAP, dictating)];
+  return reduced ? [] : [animation(motion, value)];
 }
 
 const PRESS_FRAME = [
@@ -123,7 +123,13 @@ function subtleRoundModifiers(colors: ReturnType<typeof useColors>, round: numbe
   ];
 }
 
-function DisabledSend({ testId }: { readonly testId?: string | undefined }) {
+function DisabledSend({
+  label = "Send",
+  testId,
+}: {
+  readonly label?: string;
+  readonly testId?: string | undefined;
+}) {
   const colors = useColors();
   const round = useScaledSize(SEND_SIZE);
   const sendSize = useScaledSize(MARK_SIZE.GLYPH);
@@ -137,7 +143,7 @@ function DisabledSend({ testId }: { readonly testId?: string | undefined }) {
         SwiftModifiers.background(colors.FILL_STRONG, SwiftModifiers.shapes.circle()),
         ...roundFrame(round),
         SwiftModifiers.disabled(true),
-        accessibilityLabel("Send"),
+        accessibilityLabel(label),
         ...(testId === undefined ? [] : [accessibilityIdentifier(testId)]),
       ]}
     >
@@ -175,12 +181,6 @@ const FIELD_ROW_GAP = BAR_FOOT_GAP;
 const FIELD_TRAILING = SPACE.S1;
 
 const COMPOSER_MOTION = Animation.snappy({ duration: 0.28 });
-
-function useComposerMotion(apart: boolean): ModifierConfig[] {
-  const reduceMotion = useReduceMotion();
-
-  return reduceMotion ? [] : [animation(COMPOSER_MOTION, apart)];
-}
 
 const FIELD_LINES = { REGULAR: 6, LARGE: 3, ONE_LINE: 1 } as const;
 
@@ -412,22 +412,7 @@ function DictationSendButton({
   }
 
   if (disabled || onPress === undefined) {
-    return (
-      <Button
-        modifiers={[
-          buttonStyle("plain"),
-          foregroundStyle(colors.TEXT_MUTED),
-          frame({ width: round, height: round }),
-          SwiftModifiers.background(colors.FILL_STRONG, SwiftModifiers.shapes.circle()),
-          ...roundFrame(round),
-          SwiftModifiers.disabled(true),
-          accessibilityLabel(label),
-          accessibilityIdentifier(DICTATION_TEST_ID.SEND),
-        ]}
-      >
-        <Image {...glyphImage(GLYPH.SEND)} size={sendSize} modifiers={roundMark(round)} />
-      </Button>
-    );
+    return <DisabledSend label={label} testId={DICTATION_TEST_ID.SEND} />;
   }
 
   return (
@@ -539,12 +524,12 @@ function DictationStrip({
   );
 }
 
-function useDictationSend(
-  dictation: ComposerDictation | undefined,
-  onSend: ComposerSendLater | undefined,
-  sendHeld: boolean | undefined,
-  saving: ComposerSaving | undefined,
-): (() => void) | undefined {
+function useDictationSend({
+  dictation,
+  onSend,
+  sendHeld,
+  saving,
+}: ComposerProps): (() => void) | undefined {
   const saySent = useSaySent();
   const act = saving?.onSave ?? onSend;
 
@@ -1121,7 +1106,7 @@ function FieldLine({
   const calling = parts.call !== null;
   const dictating = props.dictation !== undefined && props.dictation.phase !== DICTATION_PHASE.IDLE;
   const pickedApart = pill && large && props.trailing !== undefined && !calling && !dictating;
-  const motion = useComposerMotion(parts.apart);
+  const motion = useMotion(COMPOSER_MOTION, parts.apart);
 
   const add = pill ? <AddPress menu={props.addMenu} testId={props.testIds?.add} /> : null;
 
@@ -1155,19 +1140,14 @@ export function Composer(props: ComposerProps) {
   const oneLine = useOneLine(props);
   const standing = oneLine ? { ...props, look: COMPOSER_LOOK.PILL } : props;
   const parts = useComposerParts(standing, oneLine);
-  const motion = useComposerMotion(parts.apart);
+  const motion = useMotion(COMPOSER_MOTION, parts.apart);
   const above = useDockAbove(props.above);
   const box = props.look === COMPOSER_LOOK.BOX;
   const dictating = props.dictation !== undefined && props.dictation.phase !== DICTATION_PHASE.IDLE;
 
-  const sendDictation = useDictationSend(
-    props.dictation,
-    props.onSend,
-    props.sendHeld,
-    props.saving,
-  );
+  const sendDictation = useDictationSend(props);
 
-  const swap = useDictationSwap(dictating);
+  const swap = useMotion(DICTATION_SWAP, dictating);
   const row = oneLine || dictating ? null : <ComposerRow props={props} parts={parts} />;
 
   return (
@@ -1213,18 +1193,13 @@ function GlassComposer({
 }) {
   const { onDropPictures } = props;
   const parts = useComposerParts(props);
-  const motion = useComposerMotion(parts.apart);
+  const motion = useMotion(COMPOSER_MOTION, parts.apart);
   const box = props.look === COMPOSER_LOOK.BOX;
   const dictating = props.dictation !== undefined && props.dictation.phase !== DICTATION_PHASE.IDLE;
 
-  const sendDictation = useDictationSend(
-    props.dictation,
-    props.onSend,
-    props.sendHeld,
-    props.saving,
-  );
+  const sendDictation = useDictationSend(props);
 
-  const swap = useDictationSwap(dictating);
+  const swap = useMotion(DICTATION_SWAP, dictating);
 
   const glass = [
     padding({ all: BAR_EDGE }),

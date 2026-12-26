@@ -46,22 +46,24 @@ function mayRetry(answer: TasksFollowersAnswer): boolean {
   return "failure" in answer && answer.failure === FOLLOWER_CALL_FAILURE.UNANSWERED;
 }
 
+function followSaying(taskId: string) {
+  return {
+    refused: refusedNote,
+    retry: mayRetry,
+    subject: { kind: WRITE_SUBJECT.TASK_FOLLOWING, id: taskId },
+    went: BUZZ.SELECTION,
+  } as const;
+}
+
 export function useFollowWrite(): (taskId: string, on: boolean) => void {
   const acts = useHostActs();
   const write = useWrite();
 
   return useCallback(
     (taskId: string, on: boolean) => {
-      const saying = {
-        refused: refusedNote,
-        retry: mayRetry,
-        subject: { kind: WRITE_SUBJECT.TASK_FOLLOWING, id: taskId },
-        went: BUZZ.SELECTION,
-      } as const;
-
       void write(
         () => acts[on ? ACT_KIND.TASKS_FOLLOW : ACT_KIND.TASKS_UNFOLLOW]({ taskId }),
-        saying,
+        followSaying(taskId),
       );
     },
     [acts, write],
@@ -103,13 +105,6 @@ export function useTaskFollowing(
       };
     });
 
-    const saying = {
-      refused: refusedNote,
-      retry: mayRetry,
-      subject: { kind: WRITE_SUBJECT.TASK_FOLLOWING, id: taskId },
-      went: BUZZ.SELECTION,
-    } as const;
-
     return {
       task,
       settled,
@@ -117,16 +112,18 @@ export function useTaskFollowing(
       reader: drawn.reader,
       chipWords: drawn.chipWords,
       follow: () => {
-        if (settled) void write(() => acts[ACT_KIND.TASKS_FOLLOW]({ taskId }), saying);
+        if (settled)
+          void write(() => acts[ACT_KIND.TASKS_FOLLOW]({ taskId }), followSaying(taskId));
       },
       unfollow: () => {
-        if (settled) void write(() => acts[ACT_KIND.TASKS_UNFOLLOW]({ taskId }), saying);
+        if (settled)
+          void write(() => acts[ACT_KIND.TASKS_UNFOLLOW]({ taskId }), followSaying(taskId));
       },
       setMachines: (machines) => {
         if (settled) {
           void write(
             () => acts[ACT_KIND.TASKS_SET_FOLLOWER_MACHINES]({ taskId, machines }),
-            saying,
+            followSaying(taskId),
           );
         }
       },

@@ -356,16 +356,12 @@ export function OriginTrailStrip({
                 </Text>
               ) : null}
               <View style={styles.inlineWrap}>
-                <PlaceLinkChip
-                  place={{
-                    kind: LINK_DESTINATION.MESSAGE,
-                    agentId: root.from.agentId,
-                    messageId: root.from.chatId,
-                  }}
+                <OriginFrom
+                  root={root}
+                  message={message}
                   workspace={workspace}
                   onOpenLink={onOpenLink}
                 />
-                <SlackMark from={root.from} message={message} onOpenLink={onOpenLink} />
               </View>
             </View>
           ) : null}

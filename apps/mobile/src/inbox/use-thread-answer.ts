@@ -85,6 +85,7 @@ import { replyLetGo, replyPressed } from "../reply-drawn.js";
 import { registerShakeUndo } from "../shake-undo/shake-undo.js";
 import { donateManagerSuggestion } from "../share-suggestion.js";
 import { heldPictureOf } from "../use-attached-pictures.js";
+import { useOnSignOut } from "../use-on-sign-out.js";
 import { useWrite } from "../use-write.js";
 import { threadAskOf } from "./ask-draft.js";
 import {
@@ -280,12 +281,7 @@ export function clearInboxDrafts(): void {
 }
 
 export function useInboxDraftsSignOut(signedIn: boolean): void {
-  const wasSignedIn = useRef(signedIn);
-
-  useEffect(() => {
-    if (wasSignedIn.current && !signedIn) clearInboxDrafts();
-    wasSignedIn.current = signedIn;
-  }, [signedIn]);
+  useOnSignOut(signedIn, clearInboxDrafts);
 }
 
 function useReader(): InboxReader | undefined {

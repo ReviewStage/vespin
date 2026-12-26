@@ -1,4 +1,5 @@
 import type { TextFieldRef } from "@expo/ui/swift-ui";
+import { type RefObject, useEffect, useRef } from "react";
 
 const RELEASE_TIMEOUT_MS = 300;
 
@@ -9,8 +10,18 @@ export function noteFieldFocus(field: TextFieldRef, holds: boolean): void {
   else focused.delete(field);
 }
 
-export function forgetField(field: TextFieldRef): void {
-  focused.delete(field);
+export function useTrackedField(): RefObject<TextFieldRef | null> {
+  const field = useRef<TextFieldRef>(null);
+
+  useEffect(() => {
+    const drawn = field.current;
+
+    return () => {
+      if (drawn !== null) focused.delete(drawn);
+    };
+  }, []);
+
+  return field;
 }
 
 export async function releaseFields(): Promise<void> {
