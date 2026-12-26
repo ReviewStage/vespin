@@ -44,7 +44,7 @@ export function excerptGutter(
     .filter((line) => line !== undefined);
 
   if (lines.length === 0) return undefined;
-  const digits = String(Math.max(...lines)).length;
+  const digits = String(lines.reduce((most, line) => Math.max(most, line))).length;
 
   return {
     rows: rows.map((row) => `${padLine(row.oldLine, digits)}  ${padLine(row.newLine, digits)}`),
