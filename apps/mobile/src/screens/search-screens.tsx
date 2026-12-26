@@ -113,7 +113,7 @@ import {
   useSearchRecent,
 } from "../search/use-search.js";
 import { SEARCH_FOCUS_PARAM, useRefilledSearchField } from "../search-field.js";
-import { SettingsBarButton, useOpenSettings, useRailSwitcher } from "../settings-button.js";
+import { SwitcherBarLead, useOpenSettings, useRailSwitcher } from "../settings-button.js";
 import { phonePage, phonePageTitle, useFoundSettingsPages } from "../settings-pages.js";
 import { useAppSidebar } from "../sidebar-shown.js";
 import { showPickedPage, TabColumns, useListOverEmptyPage } from "../split-columns.js";
@@ -1029,7 +1029,7 @@ function SearchStackScreen(words: SearchWords) {
           onCancelButtonPress={() => setQuery("")}
         />
       </Stack.Screen>
-      {pushed ? null : <SettingsBarButton switcher={switcher} />}
+      {pushed ? null : <SwitcherBarLead switcher={switcher} />}
       <Stack.Toolbar placement="right">{railSwitcher}</Stack.Toolbar>
       {query.trim() !== "" ? (
         <SearchStackFound

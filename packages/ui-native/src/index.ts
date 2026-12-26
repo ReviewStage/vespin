@@ -946,11 +946,8 @@ export {
 
 export {
   adminAction,
-  BarLeadTitle,
   newWorkspaceAction,
   SWITCHER_LOOK,
-  SWITCHER_SETTINGS,
-  type SwitcherAccount,
   type SwitcherAction,
   type SwitcherLook,
   switcherHeard,
@@ -958,7 +955,6 @@ export {
   WorkspaceSwitcher,
   WorkspaceSwitcherItem,
   WorkspaceSwitcherRow,
-  workspaceSettingsAction,
 } from "./workspace-switcher.js";
 
 export { type SwitcherWorkspace, WorkspaceTile } from "./workspace-tile.js";
