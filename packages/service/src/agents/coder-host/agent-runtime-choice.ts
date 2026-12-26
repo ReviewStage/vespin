@@ -699,9 +699,8 @@ const payersOf = Effect.fnUntraced(function* (
   const environment = yield* deploymentEnvironment;
   const now = yield* Clock.currentTimeMillis;
 
-  const plans = keptPlans(userId, provider, environment?.providerKeyEncryptionKeys, rows).filter(
-    (row) => model === undefined || planOffers(row, model),
-  );
+  const kept = keptPlans(userId, provider, environment?.providerKeyEncryptionKeys, rows);
+  const offering = kept.filter((row) => model === undefined || planOffers(row, model));
 
   const reached = keysOf(provider, rows).filter(keyReachedFrom(reach));
   const ring = parseKeyRing(environment?.providerKeyEncryptionKeys);
@@ -711,6 +710,7 @@ const payersOf = Effect.fnUntraced(function* (
     : reached.filter((row) => Result.isSuccess(openStoredProviderKey(ring.success, userId, row)));
 
   const keys = readable.length > 0 ? readable : reached;
+  const plans = offering.length > 0 || keys.length > 0 ? offering : kept;
   const ordered = [...plans, ...keys].toSorted(byPlace);
 
   return { rows, plans, keys, ordered, environment, now };

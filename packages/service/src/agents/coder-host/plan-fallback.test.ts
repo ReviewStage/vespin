@@ -30,6 +30,7 @@ import {
   DEVICE_LAYOUT,
   deviceDb,
   getTestDB,
+  openAccount,
   openWorkspace,
   startTask,
   WORKSPACE_ROLE,
@@ -856,6 +857,45 @@ it.layer(SUITE)("a turn its plan's limit cuts short", (it) => {
           ],
           [AGENT_PAYER.GEMINI_SUBSCRIPTION, AGENT_PAYER.API_KEY, AGENT_PAYER.GEMINI_SUBSCRIPTION],
         );
+      }),
+  );
+
+  it.effect(
+    "a model no Google AI plan offers, with no key to pay, is tried on the plan by its id, so the launch refreshes its models",
+    () =>
+      Effect.gen(function* () {
+        const userId = yield* openAccount;
+        const workspaceId = yield* openWorkspace(userId);
+        yield* HARNESS[CONVERSATION_RUNTIME.GEMINI].savePlan(userId, workspaceId, false);
+        const kind = PROVIDER_KEY_KIND.GEMINI_PLAN;
+        const [plan] = yield* listProviderKeyRows(userId, workspaceId, kind);
+        assert.ok(plan !== undefined);
+
+        yield* setPlanOfferedModels({
+          userId,
+          provider: PROVIDER_KEY_PROVIDER.GOOGLE,
+          kind,
+          models: ["gemini-4-hydrogen"],
+          savedBy: plan.createdAt,
+          subscriptionId: plan.id,
+        });
+
+        const turn = yield* nextTurnPayerOf(
+          userId,
+          workspaceId,
+          MODEL_PROVIDER.GOOGLE,
+          KEY_REACH.CLOUD,
+          API_KEY_LOOKUP.ACCOUNT_THEN_WORKSPACE,
+          "google/gemini-4-neon",
+        ).pipe(
+          Effect.provideService(HostedEnvironment, RIG_ENVIRONMENT),
+          Effect.provide(recordingHttpClient(() => jsonResponse({})).layer),
+        );
+
+        assert.deepEqual(turn, {
+          payer: AGENT_PAYER.GEMINI_SUBSCRIPTION,
+          subscriptionId: plan.id,
+        });
       }),
   );
 });
