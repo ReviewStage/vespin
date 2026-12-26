@@ -44,3 +44,43 @@ export const BREATH_CELLS: readonly BreathCell[] = Array.from(
 export function breathStep(share: number): number {
   return Math.floor(share * BREATH.FRAMES) / BREATH.FRAMES;
 }
+
+export interface BreathLoop {
+  readonly start: () => void;
+  readonly stop: () => void;
+  readonly appActive: () => boolean;
+  readonly onAppChange: (heard: () => void) => () => void;
+}
+
+export function sharedBreath(loop: BreathLoop): () => () => void {
+  let marks = 0;
+  let running = false;
+  let unwatch: (() => void) | undefined;
+
+  const settle = () => {
+    const runs = marks > 0 && loop.appActive();
+
+    if (runs === running) return;
+    running = runs;
+
+    if (runs) loop.start();
+    else loop.stop();
+  };
+
+  return () => {
+    marks += 1;
+    unwatch ??= loop.onAppChange(settle);
+    settle();
+
+    return () => {
+      marks -= 1;
+
+      if (marks === 0) {
+        unwatch?.();
+        unwatch = undefined;
+      }
+
+      settle();
+    };
+  };
+}

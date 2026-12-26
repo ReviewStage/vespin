@@ -1,8 +1,8 @@
 import { GLYPH_STATE, GLYPH_STATE_WORDS } from "@repo/features/glyph-state";
 import type { ManagerFace } from "@repo/features/manager-face";
 import { requireNativeView } from "expo";
-import { type ComponentType, useEffect } from "react";
-import { Animated, StyleSheet, View, type ViewStyle } from "react-native";
+import { type ComponentType, createContext, type ReactNode, useContext, useEffect } from "react";
+import { Animated, AppState, StyleSheet, View, type ViewStyle } from "react-native";
 import { useReduceMotion, useScaledSize } from "./accessibility.js";
 import { type Glyph, glyphSymbol } from "./glyph.js";
 import { STATUS_DOT_SCALE, WORKING_SIDE } from "./mark-look.js";
@@ -11,7 +11,13 @@ import { NativeManagerFace } from "./message-row.js";
 import { toneColor, useColors } from "./tokens/colors.js";
 import { MARK_SIZE } from "./tokens/space.js";
 import type { StatusTone } from "./tokens/status-tone.js";
-import { BREATH, BREATH_CELLS, BREATH_FRAMES, breathStep } from "./working-breath-model.js";
+import {
+  BREATH,
+  BREATH_CELLS,
+  BREATH_FRAMES,
+  breathStep,
+  sharedBreath,
+} from "./working-breath-model.js";
 
 interface DottedGlyphProps {
   readonly glyph: string;
@@ -49,29 +55,39 @@ const CELL_INK = BREATH_CELLS.map(({ inks }) =>
   breath.interpolate({ inputRange: [...BREATH_FRAMES], outputRange: [...inks] }),
 );
 
-let marksBreathing = 0;
+const breathe = sharedBreath({
+  start: () => breathing.start(),
+  stop: () => breathing.reset(),
+  appActive: () => AppState.currentState === "active",
+  onAppChange: (heard) => {
+    const watched = AppState.addEventListener("change", heard);
 
-function breathe(): () => void {
-  marksBreathing += 1;
+    return () => watched.remove();
+  },
+});
 
-  if (marksBreathing === 1) breathing.start();
+const MarksInFrontContext = createContext(true);
 
-  return () => {
-    marksBreathing -= 1;
-
-    if (marksBreathing === 0) breathing.reset();
-  };
+export function MarksInFront({
+  inFront,
+  children,
+}: {
+  readonly inFront: boolean;
+  readonly children: ReactNode;
+}) {
+  return <MarksInFrontContext value={inFront}>{children}</MarksInFrontContext>;
 }
 
 export function NativeWorkingMark({ side: given }: { readonly side?: number | undefined } = {}) {
   const colors = useColors();
   const scaled = useScaledSize(WORKING_SIDE);
   const still = useReduceMotion();
+  const inFront = useContext(MarksInFrontContext);
   const side = given ?? scaled;
   const scale = side / MARK_SIZE.WORKING.SIDE;
   const cell = MARK_SIZE.WORKING.CELL * scale;
 
-  useEffect(() => (still ? undefined : breathe()), [still]);
+  useEffect(() => (still || !inFront ? undefined : breathe()), [still, inFront]);
 
   return (
     <View

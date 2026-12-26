@@ -4,6 +4,7 @@ import {
   BAR_TITLE,
   type BarAction,
   glyphSymbol,
+  MarksInFront,
   StackSideInset,
   StackSubtitle,
   useBarScheme,
@@ -11,8 +12,8 @@ import {
   useWindowSizeClass,
   WINDOW_SIZE_CLASS,
 } from "@repo/ui-native";
-import { Stack } from "expo-router";
-import type { ReactElement } from "react";
+import { Stack, useIsFocused } from "expo-router";
+import type { ReactElement, ReactNode } from "react";
 import { SafeAreaProvider, useSafeAreaInsets } from "react-native-safe-area-context";
 import { standsAsDetailRoot } from "./menu-commands/window-back.js";
 import { agentRouteBar, useAgentRouteBarReads } from "./screens/agent-screens.js";
@@ -84,16 +85,24 @@ type ScreenLayoutProps = {
   readonly children: ReactElement;
 };
 
+function TabScreen({ children }: { readonly children: ReactNode }): ReactElement {
+  return (
+    <MarksInFront inFront={useIsFocused()}>
+      <StackSideInset>{children}</StackSideInset>
+    </MarksInFront>
+  );
+}
+
 function insetLayout({ children }: ScreenLayoutProps): ReactElement {
-  return <StackSideInset>{children}</StackSideInset>;
+  return <TabScreen>{children}</TabScreen>;
 }
 
 function leadingTitleLayout({ options, children }: ScreenLayoutProps): ReactElement {
   return (
-    <StackSideInset>
+    <TabScreen>
       {options.headerLargeTitleEnabled === true ? null : <StackSubtitle words="" leading />}
       {children}
-    </StackSideInset>
+    </TabScreen>
   );
 }
 

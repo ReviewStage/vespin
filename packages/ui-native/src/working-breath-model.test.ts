@@ -1,6 +1,12 @@
 import { describe, expect, it } from "vitest";
 import { MARK_SIZE } from "./tokens/space.js";
-import { BREATH, BREATH_CELLS, breathInk, breathStep } from "./working-breath-model.js";
+import {
+  BREATH,
+  BREATH_CELLS,
+  breathInk,
+  breathStep,
+  sharedBreath,
+} from "./working-breath-model.js";
 
 describe("the working mark's breath", () => {
   it("runs from its rest ink to full ink and back", () => {
@@ -28,5 +34,58 @@ describe("the working mark's breath", () => {
   it("holds each frame rather than gliding between them", () => {
     expect(breathStep(0.99 / BREATH.FRAMES)).toBe(0);
     expect(breathStep(1)).toBe(1);
+  });
+});
+
+function breathingApp() {
+  let active = true;
+  const listeners = new Set<() => void>();
+  const ran: string[] = [];
+
+  const hold = sharedBreath({
+    start: () => ran.push("start"),
+    stop: () => ran.push("stop"),
+    appActive: () => active,
+    onAppChange: (heard) => {
+      listeners.add(heard);
+
+      return () => listeners.delete(heard);
+    },
+  });
+
+  const turn = (now: boolean) => {
+    active = now;
+
+    for (const heard of listeners) heard();
+  };
+
+  return { hold, ran, listeners, turn };
+}
+
+describe("the loop every working mark shares", () => {
+  it("runs from the first mark in front to the last", () => {
+    const { hold, ran, listeners } = breathingApp();
+    const first = hold();
+    const second = hold();
+    first();
+    expect(ran).toEqual(["start"]);
+
+    second();
+    expect(ran).toEqual(["start", "stop"]);
+    expect(listeners.size).toBe(0);
+  });
+
+  it("rests while the app is not active", () => {
+    const { hold, ran, turn } = breathingApp();
+    const release = hold();
+    turn(false);
+    expect(ran).toEqual(["start", "stop"]);
+
+    turn(true);
+    expect(ran).toEqual(["start", "stop", "start"]);
+
+    turn(false);
+    release();
+    expect(ran).toEqual(["start", "stop", "start", "stop"]);
   });
 });
