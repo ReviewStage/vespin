@@ -2995,7 +2995,21 @@ test("a Chief of Staff and a teammate's public Manager message each other, while
 
   expect(answered.status, JSON.stringify(answered)).toBe(ACTION_RESULT_STATUS.ACCEPTED);
   expect(answered).not.toHaveProperty("note");
-  expect(lastWords().endsWith(`${NOTE}\n\n${agentMessageReplyLine(managerId)}`)).toBe(true);
+
+  const [gathered] = await database.run(
+    Database.use((db) =>
+      db
+        .select({ parts: messages.parts })
+        .from(messages)
+        .where(eq(messages.conversationId, chief.conversationId))
+        .orderBy(desc(messages.seq))
+        .limit(1),
+    ),
+  );
+
+  const [reported] = gathered?.parts ?? [];
+  assert.ok(reported?.type === "text");
+  expect(reported.text.endsWith(`${NOTE}\n\n${agentMessageReplyLine(managerId)}`)).toBe(true);
 
   const oneWay = await asChief(
     AGENT_TOOL.MESSAGE_AGENT,
