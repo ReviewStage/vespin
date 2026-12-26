@@ -23,7 +23,7 @@ import {
 } from "@repo/features/live-wire";
 import { MANAGER_FACE_CHARACTER, MANAGER_FACE_COLOR } from "@repo/features/manager-face";
 import { READ_MARK } from "@repo/features/read-mark";
-import { SYNC_FAMILY } from "@repo/features/sync-families";
+import { bySyncSwitch, SYNC_FAMILY } from "@repo/features/sync-families";
 import { revisionsOf } from "@repo/features/task-history-live";
 import {
   PERSON_PAGE_TASKS,
@@ -2355,6 +2355,8 @@ it.effect.each(
 
 const TASKS_ON = { [SYNC_FAMILY.TASKS.switch]: true };
 
+const EVERY_FAMILY_OFF = bySyncSwitch(() => false);
+
 function switchedLaunch(directory: string, service: FakeService, choices: ExperimentChoices) {
   return Effect.gen(function* () {
     const quit = yield* Scope.make();
@@ -2421,11 +2423,16 @@ function keptStoresUnder(directory: string) {
 }
 
 it.effect.each([
-  ["with every family off", {}, false, SYNCED_PLATFORM],
-  ["with every family off and its store not removable", {}, true, REMOVE_REFUSED_PLATFORM],
+  ["with every family off", EVERY_FAMILY_OFF, false, SYNCED_PLATFORM],
+  [
+    "with every family off and its store not removable",
+    EVERY_FAMILY_OFF,
+    true,
+    REMOVE_REFUSED_PLATFORM,
+  ],
   [
     "with only the messages family on",
-    { [SYNC_FAMILY.MESSAGES.switch]: true },
+    { ...EVERY_FAMILY_OFF, [SYNC_FAMILY.MESSAGES.switch]: true },
     true,
     SYNCED_PLATFORM,
   ],

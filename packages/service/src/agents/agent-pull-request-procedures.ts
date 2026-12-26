@@ -1,5 +1,5 @@
 import type { MemberDatabase } from "@repo/database/core/scoped-db";
-import { type Agent, hasRepository } from "@repo/database/models/agent-store";
+import { type Agent, hasHomeRepository } from "@repo/database/models/agent-store";
 import type { ConversationPaging } from "@repo/features/agent-wire";
 import {
   type AgentPullRequest,
@@ -74,6 +74,7 @@ import {
   askedPublished,
   forgetPublished,
   githubReadRefusal,
+  homeSubjectOf,
   type PullRequestSubject,
   pullRequestNumberOf,
 } from "./asked-pull-request.js";
@@ -120,12 +121,12 @@ export const overviewPart = <A, R>(
   read: OverviewRead<A, R>,
 ) =>
   Effect.gen(function* () {
-    if (pullRequest === null || !hasRepository(agent)) return { pullRequest: null };
+    if (pullRequest === null || !hasHomeRepository(agent)) return { pullRequest: null };
 
     const part = yield* Effect.gen(function* () {
       const { bearer } = yield* agentPullRequestReach(userId, agent);
 
-      return yield* read(bearer, agent, pullRequest, userId);
+      return yield* read(bearer, homeSubjectOf(agent), pullRequest, userId);
     }).pipe(githubReadRefusal);
 
     return { pullRequest: part };
@@ -390,7 +391,7 @@ export const actionOnAgentPullRequest = /* @__PURE__ */ Effect.fnUntraced(functi
   pullRequest: AgentPullRequest | null,
   request: PullRequestActionRequest,
 ) {
-  if (pullRequest === null || !hasRepository(agent)) {
+  if (pullRequest === null || !hasHomeRepository(agent)) {
     return yield* Effect.fail(HOSTED_REFUSAL.NOT_FOUND);
   }
 
@@ -444,7 +445,7 @@ export const viewedOfAgent = (
   agent: Agent,
   pullRequest: AgentPullRequest | null,
 ) =>
-  pullRequest === null || !hasRepository(agent)
+  pullRequest === null || !hasHomeRepository(agent)
     ? Effect.succeed(NONE_VIEWED)
     : Effect.map(
         memberPullRequestWrite(userId, agent, pullRequest.number, viewedRead),

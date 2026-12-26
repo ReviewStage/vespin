@@ -95,6 +95,11 @@ export function serveKeptStore(
       case KEPT_STORE_CALL.SIZED:
         return (await held()).sized?.();
 
+      case KEPT_STORE_CALL.SETTLE_CACHE_CLAIMS:
+        await (await held()).generations.settleCacheClaims?.();
+
+        return undefined;
+
       case KEPT_WORDS_CALL.OPEN: {
         const [file] = request.args;
 
@@ -141,7 +146,7 @@ export function serveKeptStore(
       default:
         // SAFETY: the request's arguments are those the main process's adapter method of this name was handed.
         return calledOn(
-          (await held()).adapter,
+          (await held()).adapterAt(request.version),
           request.call,
           request.args as readonly KeptStoreArgument[],
         );

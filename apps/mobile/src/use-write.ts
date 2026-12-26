@@ -62,7 +62,6 @@ export const WRITE_SUBJECT = {
   AGENT_READ: "agent-read",
   TASK_READ: "task-read",
   TASK_NAME: "task-name",
-  TASK_REPOSITORY: "task-repository",
   TASK_PARENT: "task-parent",
   TASK_SECTION: "task-section",
   TASK_FOLLOWING: "task-following",

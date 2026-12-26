@@ -4,7 +4,7 @@ import { TASK_RELATION_KIND } from "@repo/features/task-wire";
 import { act, createElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, expect, test } from "vitest";
-import { TASK_OPEN_MENU, type TaskMenus, useTaskMenus } from "./task-repository-menus.js";
+import { type TaskMenus, useTaskMenus } from "./task-repository-menus.js";
 
 declare global {
   var IS_REACT_ACT_ENVIRONMENT: boolean | undefined;
@@ -55,12 +55,12 @@ test("useTaskMenus switches to overview, sets openMenu, and clears it on close",
   draw("task-1", false);
   expect(menus?.openMenu).toBeUndefined();
 
-  act(() => menus?.onChangeRepository("task-1"));
+  act(() => menus?.onAddRelation("task-1", TASK_RELATION_KIND.BLOCKED_BY));
   expect(shown).toEqual(["task-1"]);
-  expect(menus?.openMenu).toEqual({ taskId: "task-1", kind: TASK_OPEN_MENU.REPOSITORY });
+  expect(menus?.openMenu).toEqual({ taskId: "task-1", kind: TASK_RELATION_KIND.BLOCKED_BY });
 
   draw("task-1", true);
-  expect(menus?.openMenu).toEqual({ taskId: "task-1", kind: TASK_OPEN_MENU.REPOSITORY });
+  expect(menus?.openMenu).toEqual({ taskId: "task-1", kind: TASK_RELATION_KIND.BLOCKED_BY });
 
   act(() => menus?.onCloseMenu());
   expect(menus?.openMenu).toBeUndefined();

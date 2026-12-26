@@ -49,6 +49,7 @@ export const CARD_SIZE = {
   RADIUS: RADIUS.M,
   EDGE: 1,
   PADDING: SPACE.S3,
+  SIDES: SPACE.S3 * 2,
   GAP: SPACE.S2,
   TILE_WIDTH: 120,
 } as const;

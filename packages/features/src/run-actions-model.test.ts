@@ -19,7 +19,7 @@ test("a host VM agent is offered no shell, so no run action or terminal, while a
   );
 });
 
-test("run actions stand under each connected repository, the agent's own first, and carry no label while only its own has any", () => {
+test("run actions stand under each connected repository, the agent's own first or by name where it has none, and carry no label while only its own has any", () => {
   const list = (repository: string, availableIn: RunActionAvailability) => ({
     repository,
     actions: [{ id: repository, label: "Dev server", command: "pnpm dev", availableIn }],
@@ -34,7 +34,7 @@ test("run actions stand under each connected repository, the agent's own first, 
     list("other/web", RUN_ACTION_AVAILABILITY.BOTH),
   ];
 
-  const labels = (own: string, connected: readonly string[]) =>
+  const labels = (own: string | null, connected: readonly string[]) =>
     runActionGroups({ lists, own, connected, place: RUN_ACTION_PLACE.CLOUD }).map((group) => [
       group.repository,
       group.label,
@@ -46,6 +46,8 @@ test("run actions stand under each connected repository, the agent's own first, 
       labels("acme/web", ["other/web"]),
       labels("acme/web", ["acme/docs"]),
       labels("acme/docs", ["acme/api"]),
+      labels(null, ["acme/web", "acme/docs", "acme/api"]),
+      labels(null, ["acme/web"]),
     ],
     [
       [
@@ -58,6 +60,11 @@ test("run actions stand under each connected repository, the agent's own first, 
       ],
       [["acme/web", undefined]],
       [["acme/api", "api"]],
+      [
+        ["acme/api", "api"],
+        ["acme/web", "web"],
+      ],
+      [["acme/web", "web"]],
     ],
   );
 });

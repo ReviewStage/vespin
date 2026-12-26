@@ -43,7 +43,7 @@ const keptHistorySchema = Schema.Struct({
   earlier: Schema.optionalKey(descriptionRevisionSeqSchema),
 });
 
-const pooledRevisionsSchema = Schema.Struct({
+export const pooledRevisionsSchema = Schema.Struct({
   id: Schema.String,
   ...keptHistorySchema.fields,
 });

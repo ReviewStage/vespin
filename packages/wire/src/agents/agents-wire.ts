@@ -260,6 +260,7 @@ export const listedAgentSchema = EffectSchema.Struct({
   workspaceId: agentPageSchema.fields.workspaceId,
   repository: agentPageSchema.fields.repository,
   repositories: EffectSchema.optionalKey(EffectSchema.Array(agentRepositorySchema)),
+  cwd: EffectSchema.optionalKey(EffectSchema.String),
   settledAt: EffectSchema.optionalKey(countedNumber),
   messagedAt: EffectSchema.optionalKey(countedNumber),
   milestones: EffectSchema.optionalKey(arrayReadingKnown(agentMilestoneSchema)),

@@ -89,6 +89,7 @@ export function pooledDescriptions(
 
               if (!onDisk()) return yield* besideKept(taskId, held);
               yield* rows.answer([held.task], { gone: [] });
+              yield* kept?.forget(taskId) ?? Effect.void;
             }),
           ),
           besideKept(taskId, held),

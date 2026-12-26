@@ -2,6 +2,7 @@ import type { MemberDatabase } from "@repo/database/core/scoped-db";
 import type { Agent } from "@repo/database/models/agent-store";
 import { AGENT_SANDBOX_BEAT_KIND } from "@repo/database/schemas/agent-sandbox";
 import { AGENT_MACHINE } from "@repo/features/agent-wire";
+import { offersRunActions } from "@repo/features/run-actions-model";
 import { Effect, Result } from "effect";
 import { HOSTED_REFUSAL, hostedStoreOrUnavailable } from "../http/http-effect.js";
 import { cloudRunActionsOf } from "./agent-run-actions.js";
@@ -22,8 +23,8 @@ import {
 } from "./terminal/sandbox-reach.js";
 import { workspaceEnvironmentOf } from "./workspace-environment.js";
 
-const runsActions = (agent: Pick<Agent, "machine" | "repository">) =>
-  agent.machine === AGENT_MACHINE.DEVICE || agent.repository === null
+const runsActions = (agent: Pick<Agent, "machine" | "kind" | "repository">) =>
+  agent.machine === AGENT_MACHINE.DEVICE || !offersRunActions(agent)
     ? Effect.fail(HOSTED_REFUSAL.NOT_FOUND)
     : Effect.void;
 

@@ -17,10 +17,8 @@ import { agentName } from "@repo/features/model-label";
 import type { ManagerProposal } from "@repo/features/setup-proposal-wire";
 import { SHOWN_AGENT } from "@repo/features/shown-agent-read";
 import { FOLLOWING_WORDS } from "@repo/features/task-followers-model";
-import { NO_REPOSITORY } from "@repo/features/task-list-model";
 import { ACT_UNREACHED_WORDS, loadingWords, readFailedWords } from "@repo/features/words";
 import { isChiefOfStaff } from "@repo/features/workspace-managers-model";
-import { managesWorkspace } from "@repo/features/workspace-role";
 import type { Workspace } from "@repo/features/workspace-wire";
 import { ACT_KIND } from "@repo/host/acts";
 import { selectWorkspaces } from "@repo/host/app-state-reads";
@@ -76,17 +74,10 @@ import { useHostActs } from "../host/host-provider.js";
 import { type Proposed, useProposedManager } from "../inbox/proposal-edit-route.js";
 import { useHeldMembers, useListedMembers, useMemberPictures } from "../member-pictures.js";
 import { heldNote } from "../refusal-place.js";
-import { SETTINGS_ROUTE } from "../settings-button.js";
 import { SheetBar } from "../sheet-bar.js";
 import { useAgentRow } from "../tasks/task-windows.js";
 import { useTasksWorkspace } from "../tasks/tasks-workspace.js";
-import {
-  CLOUD,
-  runsOnOptions,
-  runsOnPicked,
-  useModelPick,
-  useRepositoryPick,
-} from "../tasks/use-start.js";
+import { CLOUD, runsOnOptions, runsOnPicked, useModelPick } from "../tasks/use-start.js";
 import { useWrite } from "../use-write.js";
 import { ManagerSlackAppSection } from "./manager-slack-app-section.js";
 
@@ -99,7 +90,6 @@ const WORDS = {
   FACE_UNPICKED: "Picked for you",
   FACE_PICKED_FOR_YOU: "One no other Manager here wears is picked for you, unless you choose one.",
   REPOSITORIES: "Repositories",
-  REPOSITORIES_HINT: "The first picked is its checkout. Pick none for a Manager in no repository.",
   MACHINE: "Machine",
   MODEL: "Model",
   EFFORT: "Effort",
@@ -107,10 +97,6 @@ const WORDS = {
   CREATING: "Creating",
   DONE: "Done",
   FIXED_AFTER_CREATE: "Fixed once the Manager is made.",
-  NO_REPOSITORIES: "This workspace reaches no repositories yet.",
-  ASK_FOR_GITHUB:
-    "This workspace reaches no repositories yet. Ask an owner or admin to connect GitHub or give it access to a repository.",
-  SET_UP_GITHUB: "Set up GitHub",
   CLOUD: "Cloud",
   INSTRUCTIONS: "Instructions",
   INSTRUCTIONS_LINE: "What it follows on every turn, from its next one on.",
@@ -119,9 +105,6 @@ const WORDS = {
 } as const;
 
 const EVERYONE = "everyone";
-
-const NO_REPOSITORY_ID = "no-repository";
-const NO_REPOSITORY_OPTION = { id: NO_REPOSITORY_ID, label: NO_REPOSITORY } as const;
 
 const REPOSITORIES_ROUTE = "/manager-settings/repositories";
 
@@ -322,8 +305,6 @@ function NewManagerForm({
   const asked = proposed?.request;
   const router = useRouter();
   const leave = useCloseSheet();
-  const repositories = useRepositoryPick(workspace);
-  const manages = workspace !== undefined && managesWorkspace(workspace);
 
   const model = useModelPick(
     workspace?.id,
@@ -336,32 +317,17 @@ function NewManagerForm({
 
   const making = useAsyncAction(() => ACT_UNREACHED_WORDS);
   const [name, setName] = useState(asked?.name ?? "");
-  const [picks, setPicks] = useState(asked === undefined ? undefined : (asked.repositories ?? []));
   const [runsOn, setRunsOn] = useState(asked === undefined ? CLOUD : runsOnPicked(asked.runsOn));
   const [face, setFace] = useState<ManagerFace | undefined>(asked?.face);
   const [facePicking, setFacePicking] = useState(false);
   const [privateTo, setPrivateTo] = useState<readonly string[] | undefined>(asked?.privateTo);
 
-  const chosen = picks ?? (repositories.picked === undefined ? [] : [repositories.picked]);
-
   const choice = model.shown;
   const trimmed = name.trim();
 
-  const ready =
-    trimmed !== "" && (picks !== undefined || chosen.length > 0) && choice !== undefined;
+  const ready = trimmed !== "" && choice !== undefined;
 
   const changed = () => making.clear();
-
-  const toggle = (repository: string) => {
-    if (repository === NO_REPOSITORY_ID) setPicks([]);
-    else
-      setPicks(
-        chosen.includes(repository)
-          ? chosen.filter((each) => each !== repository)
-          : [...chosen, repository],
-      );
-    changed();
-  };
 
   const make = () => {
     if (!ready || choice === undefined) return;
@@ -369,7 +335,6 @@ function NewManagerForm({
     void making.run(() =>
       create({
         name: trimmed,
-        repositories: chosen,
         runsOn,
         choice,
         face,
@@ -432,41 +397,6 @@ function NewManagerForm({
               workspace={workspace}
             />
           )}
-          <ListSection
-            title={WORDS.REPOSITORIES}
-            footer={
-              repositories.failed ??
-              (repositories.live && repositories.options.length === 0
-                ? manages
-                  ? WORDS.NO_REPOSITORIES
-                  : WORDS.ASK_FOR_GITHUB
-                : WORDS.REPOSITORIES_HINT)
-            }
-            footerTone={repositories.failed === undefined ? undefined : FOOTER_TONE.FAILURE}
-          >
-            {repositories.read || repositories.options.length > 0 ? null : repositories.failed ===
-              undefined ? (
-              <LoadingRow words={loadingWords("the repositories")} />
-            ) : (
-              <FailedReadRow
-                label={repositories.failed}
-                act={TRY_AGAIN_WORDS}
-                onPress={repositories.retry}
-              />
-            )}
-            {manages && repositories.live && repositories.options.length === 0 ? (
-              <PushRow
-                label={WORDS.SET_UP_GITHUB}
-                goes={PUSH_ROW_GOES.PAGE}
-                onPress={() => router.push(SETTINGS_ROUTE.GITHUB)}
-              />
-            ) : null}
-            <PickRows
-              options={[...repositories.options, NO_REPOSITORY_OPTION]}
-              picked={chosen.length === 0 && picks !== undefined ? [NO_REPOSITORY_ID] : chosen}
-              onPick={toggle}
-            />
-          </ListSection>
           <ListSection title={WORDS.MACHINE}>
             <MenuPickRow
               label={WORDS.MACHINE}

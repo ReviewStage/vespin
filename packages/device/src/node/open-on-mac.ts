@@ -21,7 +21,7 @@ const SNAPSHOT_IDENTITY = [
 
 const MIRRORS_FOLDER = "mirrors";
 
-const MIRROR_MAKING_SUFFIX = ".making";
+const MIRROR_MAKING_SUFFIX = "~making";
 
 function mirrorsFolder(home: string): string {
   return path.join(worktreesRoot(home), MIRRORS_FOLDER);

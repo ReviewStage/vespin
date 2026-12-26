@@ -211,8 +211,14 @@ export function experimentFlags(experiment: Experiment): readonly Experiment[] {
   return entry?.flags ?? [experiment];
 }
 
+const isSyncSwitch = Schema.is(Schema.Literals(SYNC_SWITCHES));
+
+export function flagOn(choices: ExperimentChoices, flag: Experiment): boolean {
+  return isSyncSwitch(flag) ? choices[flag] !== false : choices[flag] === true;
+}
+
 export function experimentSwitchOn(choices: ExperimentChoices, experiment: Experiment): boolean {
-  return experimentFlags(experiment).every((flag) => choices[flag] === true);
+  return experimentFlags(experiment).every((flag) => flagOn(choices, flag));
 }
 
 export function experimentOn<Key extends Experiment>(

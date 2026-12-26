@@ -463,7 +463,7 @@ export const launch = <AE, AR>(
           agentId: agent.id,
           userId: agent.userId,
           workspaceId: agent.organizationId,
-          repository: agent.repository,
+          repository: agent.homeRepository,
           harness: ctx.harness.harness,
         }),
         machine: place.running.machine,

@@ -129,8 +129,6 @@ import {
   type TasksSetFollowerMachinesParams,
   type TasksSetParentAnswer,
   type TasksSetParentParams,
-  type TasksSetRepositoryAnswer,
-  type TasksSetRepositoryParams,
   type TasksSetStandingParams,
   type TasksStartAnswer,
   type TasksStartRequest,
@@ -480,7 +478,6 @@ export type TasksClient = Pick<
   | "readCommentFile"
   | "restore"
   | "repositories"
-  | "setRepository"
   | "setStanding"
   | "move"
   | "edit"
@@ -3341,16 +3338,6 @@ export const composeTasks = /* @__PURE__ */ Effect.fn("host/composeTasks")(funct
         : Effect.succeed({ refused: declared.refused(TASK_CALL_FAILURE.UNANSWERED) }),
   });
 
-  const repositorySet = taskChanged({
-    keys: ({ taskId }: TasksSetRepositoryParams) => [taskId],
-    drawn:
-      ({ repository }) =>
-      () => ({ repository }),
-    call: ({ taskId, repository }) => client.setRepository(taskId, repository),
-    answered: (task): TasksSetRepositoryAnswer => ({ repository: task.repository }),
-    refused: (failure): TasksSetRepositoryAnswer => ({ failure }),
-  });
-
   const moved = taskChanged({
     keys: ({ taskId, workspaceId, from }: TasksMoveParams & MoveRead) => {
       const listed = view.tasks.find((row) => row.id === taskId);
@@ -3833,7 +3820,6 @@ export const composeTasks = /* @__PURE__ */ Effect.fn("host/composeTasks")(funct
       read: (read) =>
         Effect.sync(() => ({ ...read, ownerId: dependencies.accountId(), at: kernel.now() })),
     }),
-    TASKS_SET_REPOSITORY: declaredWrite(dependencies.pool, repositorySet),
     TASKS_MOVE: declaredWrite(dependencies.pool, moved, {
       read: (read) =>
         Effect.sync(() => ({

@@ -53,6 +53,7 @@ import { LIVE_READ } from "@repo/features/live-wire";
 import { PAGE_OWNER, type PagePlace } from "@repo/features/page-wire";
 import type { PullRequestChaptersAnswer } from "@repo/features/pull-request-chapters-wire";
 import type {
+  RepositoryChangesAnswerView,
   RepositoryOverviewChecksAnswerView,
   RepositoryOverviewConversationAnswerView,
   RepositoryOverviewPullRequestAnswerView,
@@ -1002,7 +1003,11 @@ const BRANCH = {
 
 function stagedBranch(state: AppStateSnapshot): Partial<AppStateSnapshot> {
   return {
-    [LIVE_READ.REPOSITORY_FILE]: { ...state[LIVE_READ.REPOSITORY_FILE], [TASK_ID]: BRANCH.files },
+    [LIVE_READ.REPOSITORY_FILE]: {
+      ...state[LIVE_READ.REPOSITORY_FILE],
+      [TASK_ID]: BRANCH.files,
+      [LIVED_IN_WORKSPACE_ID]: BRANCH.files,
+    },
     [LIVE_READ.REPOSITORY_FOLDER]: {
       ...state[LIVE_READ.REPOSITORY_FOLDER],
       [TASK_ID]: { [REPOSITORY]: BRANCH.folders },
@@ -1148,6 +1153,7 @@ function stagedPublished(
 }
 
 const STAGED_PARTS = {
+  [LIVE_READ.REPOSITORY_PULL_REQUEST_CHANGES]: stagedPart<RepositoryChangesAnswerView>(CHANGES),
   [LIVE_READ.REPOSITORY_PULL_REQUEST]:
     stagedPart<RepositoryOverviewPullRequestAnswerView>(PICTURE_COMMENTS_OVERVIEW),
   [LIVE_READ.REPOSITORY_PULL_REQUEST_CHECKS]:
@@ -1225,6 +1231,9 @@ export function agentAppState(state: AppStateSnapshot): AppStateSnapshot {
     [LIVE_READ.REPOSITORY_PULL_REQUEST_CONVERSATION]: STAGED_PARTS[
       LIVE_READ.REPOSITORY_PULL_REQUEST_CONVERSATION
     ](state[LIVE_READ.REPOSITORY_PULL_REQUEST_CONVERSATION], LIVED_IN_WORKSPACE_ID),
+    [LIVE_READ.REPOSITORY_PULL_REQUEST_CHANGES]: STAGED_PARTS[
+      LIVE_READ.REPOSITORY_PULL_REQUEST_CHANGES
+    ](state[LIVE_READ.REPOSITORY_PULL_REQUEST_CHANGES], LIVED_IN_WORKSPACE_ID),
     [LIVE_READ.REPOSITORY_PULL_REQUEST_PUBLISHED]: STAGED_PARTS[
       LIVE_READ.REPOSITORY_PULL_REQUEST_PUBLISHED
     ](state[LIVE_READ.REPOSITORY_PULL_REQUEST_PUBLISHED], LIVED_IN_WORKSPACE_ID),

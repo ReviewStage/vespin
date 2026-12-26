@@ -143,8 +143,6 @@ export const NO_REPOSITORY = "No repository";
 
 export const CHOOSE_REPOSITORY = "Choose a repository";
 
-export const CHANGE_REPOSITORY = "Change repository";
-
 function nameOf(repository: string): string {
   return repositoryParts(repository).repo;
 }

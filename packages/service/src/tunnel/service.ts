@@ -30,6 +30,7 @@ const PortSchema = Schema.NumberFromString.pipe(
 const readId = readEither(wireUuidSchema);
 const readKind = readEither(Schema.Literals(Object.values(TUNNEL_KIND)));
 const readPort = readEither(PortSchema);
+const readWorkspace = readEither(Schema.Literal(SANDBOX_TUNNEL.WORKSPACE));
 
 type TunnelUpgrade =
   | { readonly status: number }
@@ -42,7 +43,13 @@ function bridgeOf(
 
   if (Result.isFailure(kind)) return undefined;
 
-  if (kind.success === TUNNEL_KIND.MIRROR) return { kind: kind.success };
+  if (kind.success === TUNNEL_KIND.MIRROR) {
+    return {
+      kind: kind.success,
+      workspace: Result.isSuccess(readWorkspace(query(SANDBOX_TUNNEL.QUERY.WORKSPACE))),
+    };
+  }
+
   const port = readPort(query(SANDBOX_TUNNEL.QUERY.PORT));
 
   return Result.isFailure(port) ? undefined : { kind: kind.success, port: port.success };

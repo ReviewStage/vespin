@@ -3,7 +3,7 @@ import { INBOX_READ_MARK } from "@repo/features/inbox-list-model";
 
 import { INTEGRATION_PROVIDER } from "@repo/features/integration-wire";
 import { PRODUCT_NAME } from "@repo/features/product-name";
-import { ASSIGNED_TO_WORDS, CHANGE_REPOSITORY } from "@repo/features/task-list-model";
+import { ASSIGNED_TO_WORDS } from "@repo/features/task-list-model";
 import { REMOVE_PARENT } from "@repo/features/task-relation-model";
 import { MOVE_TO_SECTION } from "@repo/features/task-sections-model";
 import { TASK_STATUS } from "@repo/features/task-wire";
@@ -117,7 +117,6 @@ export const PANEL_COMMAND = {
   ORDER_BY: unkeyed(TASKS_VIEW_WORDS.ORDER_BY, <ClockIcon />),
   ASSIGNED_TO: unkeyed(ASSIGNED_TO_WORDS.HEAD, <UserCheckIcon />),
   CANCEL_TASK: unkeyed("Cancel task", <TaskStatusMark status={TASK_STATUS.CANCELED} />),
-  CHANGE_REPOSITORY: unkeyed(CHANGE_REPOSITORY, <GLYPH.REPOSITORY />),
   MOVE_TO_WORKSPACE: unkeyed("Move to workspace", <GLYPH.MOVE />),
   ADD_RELATION: unkeyed("Add task relation", <NetworkIcon />),
   REMOVE_PARENT: unkeyed(REMOVE_PARENT, <UnlinkIcon />),
