@@ -540,6 +540,16 @@ export function useManagerChatThread(
   return useHeld(select);
 }
 
+export function useManagerChatThreadUnanswered(agentId: string, root: string): boolean {
+  const select = useMemo(() => {
+    const read = selectManagerChatThread(agentId, root);
+
+    return (state: AppStateSnapshot) => read(state)?.failed === true;
+  }, [agentId, root]);
+
+  return useQuery({ ...appStateQuery, select }).data === true;
+}
+
 export function useManagerChatThreadRetry(agentId: string, root: string): () => void {
   const acts = useHostActs();
 

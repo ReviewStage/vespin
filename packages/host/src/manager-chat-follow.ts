@@ -743,6 +743,7 @@ export function heldManagerChats(
       },
       tell: (held) => dependencies.tellThreads?.(held),
       pause: true,
+      keptFails: true,
       kept: threadsKept ?? NOT_STORED,
     });
 

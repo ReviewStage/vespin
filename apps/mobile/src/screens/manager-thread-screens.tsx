@@ -88,6 +88,7 @@ import {
   useManagerChat,
   useManagerChatThread,
   useManagerChatThreadRetry,
+  useManagerChatThreadUnanswered,
   useSentFiles,
   useShownAgent,
   useThreadGaps,
@@ -321,6 +322,7 @@ export function ManagerThread({
   const threadHeld = useManagerChatThread(id, named);
   const threadLive = threadHeld.standing === HELD_STANDING.LIVE;
   const threadFailed = threadHeld.standing === HELD_STANDING.NEVER_FAILED;
+  const threadUnanswered = useManagerChatThreadUnanswered(id, named);
   const retryThread = useManagerChatThreadRetry(id, named);
   const threadGaps = useThreadGaps(id, named);
 
@@ -465,7 +467,7 @@ export function ManagerThread({
           ? threadGaps.standing(before)
           : anchored
             ? GAP_STANDING.WAITING
-            : threadFailed
+            : threadUnanswered
               ? GAP_STANDING.FAILED
               : GAP_STANDING.READING,
       onRead: (before) => {
@@ -477,7 +479,7 @@ export function ManagerThread({
         else threadGaps.onRetry(before);
       },
     };
-  }, [anchoredRead, threadFailed, threadGaps, retryThread]);
+  }, [anchoredRead, threadUnanswered, threadGaps, retryThread]);
 
   const threadIds = useMemo(
     () =>
@@ -614,7 +616,7 @@ export function ManagerThread({
     message !== undefined &&
     reveal === undefined &&
     !rows.some((item) => item.place.row === message)
-      ? (threadRead?.gaps?.[0]?.above ?? threadRead?.before)
+      ? (threadRead?.gaps?.find((gap) => gap.above !== HELD_GAP)?.above ?? threadRead?.before)
       : undefined;
 
   const readGap = gapReads.onRead;

@@ -3738,6 +3738,36 @@ it.effect(
     }).pipe(Effect.provide(localPlatform)),
 );
 
+it.effect(
+  "a stored thread whose read is unanswered after a relaunch keeps its rows and says so",
+  () =>
+    Effect.gen(function* () {
+      const stateRoot = yield* temporaryDirectoryScoped("compose-agents-thread-");
+      const named = { agentId: AGENT_ID, root: "message-1" };
+      const before = yield* chatLaunch(stateRoot);
+      before.live.managerChatThread.set({ ...chatRows(3, 2), root: [chatRow(1)] });
+      yield* Effect.scoped(
+        Effect.andThen(before.acts.AGENTS_MANAGER_CHAT_THREAD_FOLLOW.hold(named), settled),
+      );
+      yield* before.quit;
+
+      const after = yield* chatLaunch(stateRoot);
+      after.live.managerChatThread.refuse(OFFLINE);
+      yield* after.acts.AGENTS_MANAGER_CHAT_THREAD_FOLLOW.hold(named);
+      yield* settled;
+      const thread = after.managerChatThreads().at(-1)?.[AGENT_ID]?.["message-1"];
+
+      assert.deepEqual(
+        {
+          kept: thread?.kept,
+          failed: thread?.failed,
+          seqs: thread?.rows?.messages.map((message) => message.seq),
+        },
+        { kept: true, failed: true, seqs: [3, 2] },
+      );
+    }).pipe(Effect.provide(localPlatform)),
+);
+
 function pinnedRows(...seqs: readonly number[]) {
   return {
     threads: seqs.map((seq) => ({ ...threadRow(`root-${seq}`, seq), pinnedAt: NOW })),

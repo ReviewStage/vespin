@@ -106,6 +106,13 @@ describe("heldThreadRead", () => {
     expect(held?.messages.map(({ id }) => id)).toEqual([later.id, REPLY.id]);
   });
 
+  it("counts no note that settles an ask toward a whole thread", () => {
+    const settling = said(5, { threadRoot: ROOT.id, settlesAsk: true });
+    const listed = { ...CARD, replyCount: 2, replies: [{ ...REPLY, agentId: MANAGER }] };
+
+    expect(heldThreadRead(MANAGER, ROOT.id, [settling], [listed])?.before).toBe(HELD_GAP);
+  });
+
   it("holds nothing of a thread neither read names, or of another Manager's", () => {
     expect(heldThreadRead("manager-2", ROOT.id, [], [CARD])).toBeUndefined();
   });

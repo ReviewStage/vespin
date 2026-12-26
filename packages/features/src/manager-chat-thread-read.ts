@@ -128,7 +128,7 @@ export function heldThreadRead(
 
   const messages = withThreadReplies(
     listed?.replies,
-    chat?.filter((message) => message.threadRoot === rootId),
+    chat?.filter((message) => message.threadRoot === rootId && message.settlesAsk !== true),
   );
 
   const counts = [listed?.replyCount, root.thread?.count].filter((count) => count !== undefined);

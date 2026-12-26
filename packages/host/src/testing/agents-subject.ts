@@ -258,7 +258,10 @@ function fakeService() {
       noAsks,
     ),
     managerChatOlder: polledLive(CHAT_PARTS, noAsks),
-    managerChatThread: polledLive([...CHAT_PARTS, "root"], noAsks),
+    managerChatThread: polledLive<
+      ChatPart | "root",
+      { readonly failure: string; readonly cause?: FailureFacts }
+    >([...CHAT_PARTS, "root"], noAsks),
     managerChatPins: polledLive(["threads", "messages"]),
     managerThreads: polledLive<"threads" | "messages", typeof LIVE_SIGNED_OUT>([
       "threads",
