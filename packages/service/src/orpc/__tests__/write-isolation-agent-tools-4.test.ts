@@ -1,3 +1,3 @@
 import { provesAgentTools } from "../../testing/write-isolation.js";
 
-provesAgentTools(3, 8);
+provesAgentTools(import.meta.url);
