@@ -127,7 +127,6 @@ export {
 } from "./pull-request-open.js";
 
 export {
-  APP_SETTING_ID,
   APP_SETTING_SCHEMA,
   isAppSettingId,
   SETTING_SECTION,
@@ -168,7 +167,6 @@ export {
   settingLabel,
   settingRowsDrawnForPage,
   settingRowsForPage,
-  settingVisible,
   snapshotAccountPreferences,
   WORKSPACE_PREFERENCE_FIELDS,
 } from "./schema-access.js";
@@ -197,7 +195,6 @@ export {
   type SetupAudience,
   type SetupPlace,
   setupPlaceFrom,
-  setupPlaceSchema,
   setupPlaceStored,
   setupPlacesJson,
 } from "./setup-place.js";
@@ -208,7 +205,7 @@ export { SOUND_WHEN, SOUND_WHEN_LIST, type SoundWhen } from "./sound-when.js";
 
 export { syncFamiliesOn } from "./sync-families.js";
 
-export { isTheme, THEME, type Theme } from "./theme.js";
+export { THEME, type Theme } from "./theme.js";
 
 export { voiceSamplePath } from "./voice-choice.js";
 
