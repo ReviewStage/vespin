@@ -14,6 +14,7 @@ env:
 - scrollUntilVisible:
     element: "Billing manager"
     direction: DOWN
+- assertVisible: ".*At usage limit. Resets.*"
 - waitForAnimationToEnd
 - takeScreenshot: manager-usage-limit-row
 - launchApp:
@@ -24,5 +25,7 @@ env:
 - extendedWaitUntil:
     visible: "On it. I'll compare invoices first, then payouts."
     timeout: 30000
+- assertVisible: "Claude at usage limit. Resets.*"
+- assertNotVisible: "Billing manager is working…"
 - waitForAnimationToEnd
 - takeScreenshot: manager-usage-limit

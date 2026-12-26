@@ -26,6 +26,7 @@ import {
   padding,
   redacted,
 } from "@expo/ui/swift-ui/modifiers";
+import type { UsageHold } from "@repo/features/agent-status";
 import type { PullRequestState } from "@repo/features/agent-wire";
 import {
   VERSION_CHANGE_HEARD,
@@ -48,6 +49,7 @@ import {
 import { TASK_STATUS_WORDS } from "@repo/features/task-standing-words";
 import type { TaskPriority, TaskStatus } from "@repo/features/task-wire";
 import { dueText, sinceHeard } from "@repo/features/time-format";
+import { usageHoldWords } from "@repo/features/usage-limit-words";
 import { type WriteVia, writeViaWords } from "@repo/features/write-via";
 import { type ReactElement, type ReactNode, useContext, useRef, useState } from "react";
 import {
@@ -120,6 +122,7 @@ import {
   SPACE_OFF_GRID,
 } from "./tokens/space.js";
 import { TYPE_ROLE, type TypeRole } from "./tokens/type.js";
+import { UsageHoldMark } from "./usage-hold-mark.js";
 import { ViaMark } from "./via-mark.js";
 
 const WORDS_SKELETON = {
@@ -307,13 +310,13 @@ export function TaskHead(props: TaskHeadProps) {
   );
 }
 
-export const AGENT_ROW_STATE = {
+const AGENT_ROW_STATE = {
   WORKING: "working",
   FAILED: "failed",
   REST: "rest",
 } as const;
 
-export type AgentRowState = (typeof AGENT_ROW_STATE)[keyof typeof AGENT_ROW_STATE];
+type AgentRowState = (typeof AGENT_ROW_STATE)[keyof typeof AGENT_ROW_STATE];
 
 type AgentRowProps = {
   readonly id: string;
@@ -321,6 +324,7 @@ type AgentRowProps = {
   readonly harness?: ModelProvider | undefined;
   readonly face?: ManagerFace | undefined;
   readonly state: AgentRowState;
+  readonly usageHold?: UsageHold | undefined;
   readonly runsOn?: string | undefined;
   readonly runsOnGlyph?: Glyph | undefined;
   readonly task?: string | undefined;
@@ -356,7 +360,7 @@ function startedFold(name: string): FoldWords {
 }
 
 function agentHeard(props: AgentRowProps) {
-  const { name, state, runsOn, task, started, pullRequest, fold, unread } = props;
+  const { name, state, usageHold, runsOn, task, started, pullRequest, fold, unread } = props;
 
   return {
     label: name,
@@ -364,6 +368,7 @@ function agentHeard(props: AgentRowProps) {
       unread === true && AGENT_UNREAD,
       state === AGENT_ROW_STATE.WORKING && GLYPH_STATE_WORDS[GLYPH_STATE.WORKING],
       state === AGENT_ROW_STATE.FAILED && GLYPH_STATE_WORDS[GLYPH_STATE.FAILED],
+      usageHold !== undefined && usageHoldWords(undefined, usageHold, Date.now()),
       runsOn,
       task,
       (started?.working ?? 0) > 0 && startedHeard(started?.working ?? 0, STARTED_STANDING.WORKING),
@@ -446,14 +451,20 @@ function AgentStateWords({
 }
 
 export function AgentRow(props: AgentRowProps) {
-  const { id, name, harness, state, runsOn, pullRequest, task, fold, started } = props;
+  const { id, name, harness, state, usageHold, runsOn, pullRequest, task, fold, started } = props;
   const depth = props.depth ?? 0;
   const colors = useColors();
   const grouped = useContext(RowGroupedContext);
   const resting = state === AGENT_ROW_STATE.REST;
   const startedWorking = started?.working ?? 0;
   const startedFailed = started?.failed ?? 0;
-  const told = !resting || pullRequest !== undefined || startedWorking + startedFailed > 0;
+
+  const told =
+    !resting ||
+    usageHold !== undefined ||
+    pullRequest !== undefined ||
+    startedWorking + startedFailed > 0;
+
   const stacked = useAccessibilitySize();
   const home = useOnHomeColumn();
   const look = home ? ROW_HEAD_LOOK.AGENTS : ROW_HEAD_LOOK.LIST;
@@ -529,6 +540,7 @@ export function AgentRow(props: AgentRowProps) {
               }
             />
           )}
+          {usageHold === undefined ? null : <UsageHoldMark hold={usageHold} />}
           {startedWorking === 0 ? null : (
             <AgentStateWords
               working

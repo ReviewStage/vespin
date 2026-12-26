@@ -789,9 +789,7 @@ export { takeDropped } from "./take-dropped.js";
 
 export {
   AddRow,
-  AGENT_ROW_STATE,
   AgentRow,
-  type AgentRowState,
   FailedReadRow,
   FieldRow,
   LINK_ROW_LOOK,
@@ -903,6 +901,7 @@ export {
   toggledAt,
   transcriptItems,
   transcriptOriginOf,
+  type UsageHoldReading,
   withEndLine,
   withSending,
   withWaitingLine,

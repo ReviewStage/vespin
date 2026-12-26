@@ -15,8 +15,9 @@ import {
   messageRefusalWords,
   type RefusedAgent,
 } from "@repo/features/agent-refusal-words";
+import { usageLimitAgentOf, usagePayingHarness } from "@repo/features/agent-runtime-models";
 import { teammateStarter } from "@repo/features/agent-starter";
-import { agentAtWork, offersStop } from "@repo/features/agent-status";
+import { agentAtWork, offersStop, usageHoldOf } from "@repo/features/agent-status";
 import {
   AGENT_BRIEF,
   AGENT_KIND,
@@ -84,6 +85,7 @@ import { SURFACE_FAMILY, SURFACE_KIND } from "@repo/features/surface-open";
 import { SYNC_FAMILY } from "@repo/features/sync-families";
 import type { StopAgentsWords } from "@repo/features/tasks-model";
 import { TRANSCRIPT_COPY, type TranscriptCopy } from "@repo/features/transcript-copy";
+import { usageHoldWords } from "@repo/features/usage-limit-words";
 import { blankAgentLine } from "@repo/features/voice-call-words";
 import { PATH_OPENS } from "@repo/features/words";
 import { selectInboxReader, selectWorkspaces, shareAppState } from "@repo/host/app-state-reads";
@@ -156,6 +158,7 @@ import {
   transcriptItems,
   transcriptOriginOf,
   type UndeliveredLine,
+  type UsageHoldReading,
   useAnnounced,
   useChipMarkOf,
   useColors,
@@ -1032,6 +1035,21 @@ const AgentConversation = memo(function AgentConversation({
 
   const writing = status !== undefined && agentAtWork(status);
   const running = writing ? (agent?.turnId ?? undefined) : undefined;
+  const turn = shown?.turn;
+  const payer = transcript?.word?.payer;
+
+  const payingHarness = shown === undefined ? undefined : usagePayingHarness(payer, shown);
+
+  const usageHold = useMemo((): UsageHoldReading | undefined => {
+    const hold = usageHoldOf(turn);
+
+    return hold === undefined
+      ? undefined
+      : {
+          hold,
+          agent: payingHarness === undefined ? undefined : usageLimitAgentOf(payingHarness),
+        };
+  }, [turn, payingHarness]);
 
   const chatView = useMemo(
     () =>
@@ -1071,6 +1089,7 @@ const AgentConversation = memo(function AgentConversation({
       chatView !== undefined && chatPage !== undefined
         ? managerChatItems(chatView, messages ?? [], {
             writing,
+            usageHold,
             readerId,
             toggles,
             now: Date.now(),
@@ -1101,6 +1120,7 @@ const AgentConversation = memo(function AgentConversation({
       chatPage,
       messages,
       writing,
+      usageHold,
       readerId,
       toggles,
       pullRequests,
@@ -1148,6 +1168,7 @@ const AgentConversation = memo(function AgentConversation({
         ? undefined
         : transcriptItems(withSending(messages ?? [], sending ?? [], heldFiles), {
             writing,
+            usageHold,
             persistent:
               shown?.effort === PERSISTENT_EFFORT.EFFORT
                 ? { startedAt: shown.runStartedAt }
@@ -1177,6 +1198,7 @@ const AgentConversation = memo(function AgentConversation({
       messages,
       sending,
       writing,
+      usageHold,
       shown?.effort,
       shown?.runStartedAt,
       readerId,
@@ -1374,7 +1396,12 @@ const AgentConversation = memo(function AgentConversation({
       : { kind: SEARCH_FOUND_KIND.AGENTS, id, workspaceId: shown.workspaceId },
   );
 
-  const statusWords = status === undefined ? undefined : agentStateWords(status);
+  const statusWords =
+    usageHold !== undefined
+      ? usageHoldWords(usageHold.agent, usageHold.hold, Date.now())
+      : status === undefined
+        ? undefined
+        : agentStateWords(status);
 
   useAnnounced(statusWords);
 
@@ -2112,7 +2139,10 @@ const AgentConversation = memo(function AgentConversation({
   const titleFace: StackTitleFace = {
     face: shown?.face,
     harness: agent === undefined ? undefined : providerOf(agent.model),
-    working: status !== undefined && agentGlyphState(status) === GLYPH_STATE.WORKING,
+    working:
+      status !== undefined &&
+      usageHold === undefined &&
+      agentGlyphState(status) === GLYPH_STATE.WORKING,
     isPrivate: shown?.isPrivate,
   };
 

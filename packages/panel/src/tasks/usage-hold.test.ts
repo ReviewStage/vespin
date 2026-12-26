@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 
 import { RUNNER_HARNESS } from "@repo/agent-runner/protocol";
+import { usagePayingHarness } from "@repo/features/agent-runtime-models";
 import { AGENT_PAYER } from "@repo/features/agent-wire";
 import { LIVE_READ } from "@repo/features/live-wire";
 import { MODEL_PROVIDER, type ModelProvider } from "@repo/features/models-wire";
@@ -17,7 +18,7 @@ import { fakeAppPlatform, QUIET_PANEL } from "../testing/app-platform.js";
 import { signedInAs, stateWith } from "../testing/app-state.js";
 import { withQueryClient, writeAppState } from "../testing/copy-feedback.js";
 import { inShown, inShownWorkspace } from "../testing/shown-workspace.js";
-import { UsageHoldDock, usagePayingHarness } from "./usage-hold.js";
+import { UsageHoldDock } from "./usage-hold.js";
 
 const NOW = Date.parse("2026-12-07T15:00:00Z");
 const RESETS_AT = NOW + 47 * 60_000;

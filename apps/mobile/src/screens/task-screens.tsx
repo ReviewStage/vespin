@@ -1,11 +1,5 @@
-import { agentAtWork, offersStop } from "@repo/features/agent-status";
-import {
-  AGENT_KIND,
-  AGENT_MACHINE,
-  AGENT_STATUS,
-  type AgentStatus,
-  type ListedAgent,
-} from "@repo/features/agent-wire";
+import { agentAtWork, offersStop, usageHoldOf } from "@repo/features/agent-status";
+import { AGENT_KIND, AGENT_MACHINE, type ListedAgent } from "@repo/features/agent-wire";
 import {
   PRODUCT_PICTURE_KIND,
   PRODUCT_STANDING_FIELD,
@@ -19,7 +13,7 @@ import {
 } from "@repo/features/description-comment-wire";
 import { VERSION_HISTORY_WORDS } from "@repo/features/description-history-words";
 import { COPY_DESCRIPTION, descriptionMarkdown } from "@repo/features/description-markdown";
-import { agentGlyphState, GLYPH_STATE } from "@repo/features/glyph-state";
+import { GLYPH_STATE, shownGlyphState } from "@repo/features/glyph-state";
 import {
   ADD_TASK,
   HOME_RUN,
@@ -123,6 +117,7 @@ import {
 } from "@repo/features/task-wire";
 import { deleteAgentWords, type StopAgentsWords } from "@repo/features/tasks-model";
 import { provenanceText } from "@repo/features/time-format";
+import { usageHoldWords } from "@repo/features/usage-limit-words";
 import {
   CHIEF_OF_STAFF_WORDS,
   countWords,
@@ -142,9 +137,7 @@ import { selectInboxReader, selectWorkspaces } from "@repo/host/app-state-reads"
 import { HELD_STANDING, type HeldRead, heldValue } from "@repo/host/held-read";
 import {
   AddRow,
-  AGENT_ROW_STATE,
   AgentRow,
-  type AgentRowState,
   type AgentTreeNest,
   agentPreview,
   askForName,
@@ -785,6 +778,7 @@ function taskRowPreview(task: TaskSummary, listing: TasksListing) {
       name: agentName(agent),
       harness: providerOf(agent.model),
       status: agent.status,
+      held: heldWords(agent),
     })),
   });
 }
@@ -1792,10 +1786,10 @@ export function useTaskRowDoors(): TaskRowDoors {
   return { history, moveDoor };
 }
 
-function agentState(status: AgentStatus): AgentRowState {
-  if (agentAtWork(status)) return AGENT_ROW_STATE.WORKING;
+function heldWords(agent: Pick<ListedAgent, "turn">): string | undefined {
+  const hold = usageHoldOf(agent.turn);
 
-  return status === AGENT_STATUS.FAILED ? AGENT_ROW_STATE.FAILED : AGENT_ROW_STATE.REST;
+  return hold === undefined ? undefined : usageHoldWords(undefined, hold, Date.now());
 }
 
 function standingMenus(
@@ -2556,6 +2550,7 @@ function useManagerPreviewFacts(agent: ListedAgent, name: string) {
   return {
     name,
     status: agent.status,
+    held: heldWords(agent),
     archived: agent.archivedAt !== undefined,
     runStartedAt: agent.runStartedAt,
     movedAt: agentLastMovedAt(agent),
@@ -2591,7 +2586,7 @@ export function ManagerTaskRow({
   readonly nest?: AgentTreeNest | undefined;
 }) {
   const name = agentName(agent);
-  const state = agentGlyphState(agent.status);
+  const state = shownGlyphState(agent);
   const { link, acts } = useAgentRowParts(agent, name, asking);
   const preview = useManagerPreviewFacts(agent, name);
   const { face } = agent;
@@ -2621,6 +2616,7 @@ export function ManagerTaskRow({
       unread={unread}
       agents={state === GLYPH_STATE.FAILED ? { kind: TASK_AGENTS_STATUS.FAILED } : undefined}
       at={agentLastMovedAt(agent)}
+      usageHold={usageHoldOf(agent.turn)}
       link={link}
       {...acts}
       preview={managerPreview({ ...preview, face })}
@@ -2709,7 +2705,7 @@ function AgentLineRow({
   const onOwnTab = useOnOwnTab();
   const name = agentName(agent);
   const harness = providerOf(agent.model);
-  const state = agentGlyphState(agent.status);
+  const state = shownGlyphState(agent);
   const step = useHeldAgentStep(agent.id, agent.status);
   const pullRequest = useAgentPullRequestRow(agent.id)?.pullRequest;
   const { link, acts } = useAgentRowParts(agent, name, asking);
@@ -2760,6 +2756,7 @@ function AgentLineRow({
       agents={state === GLYPH_STATE.FAILED ? { kind: TASK_AGENTS_STATUS.FAILED } : undefined}
       pullRequest={pullRequest}
       at={agentLastMovedAt(agent)}
+      usageHold={usageHoldOf(agent.turn)}
       link={link}
       {...acts}
       menu={[...pullRequestMenu, ...acts.menu]}
@@ -2772,6 +2769,7 @@ function AgentLineRow({
         harness,
         face: agent.face,
         status: agent.status,
+        held: heldWords(agent),
         task: undefined,
         model: modelLabel(agent.model),
         runsOn: agentRunsOnWords(agent),
@@ -2817,7 +2815,8 @@ export function TaskAgentRow({
       name={name}
       harness={harness}
       face={agent.face}
-      state={agentState(agent.status)}
+      state={shownGlyphState(agent)}
+      usageHold={usageHoldOf(agent.turn)}
       runsOn={runsOn}
       runsOnGlyph={placeGlyph}
       depth={nest?.depth}
@@ -2855,6 +2854,7 @@ export function TaskAgentRow({
         harness,
         face: agent.face,
         status: agent.status,
+        held: heldWords(agent),
         task: task === undefined ? undefined : { name: task.name, status: task.status },
         model: modelLabel(agent.model),
         runsOn,
