@@ -113,7 +113,12 @@ import {
   useSearchRecent,
 } from "../search/use-search.js";
 import { SEARCH_FOCUS_PARAM, useRefilledSearchField } from "../search-field.js";
-import { SwitcherBarLead, useOpenSettings, useRailSwitcher } from "../settings-button.js";
+import {
+  SwitcherBarLead,
+  useAccountBarItem,
+  useOpenSettings,
+  useRailSwitcher,
+} from "../settings-button.js";
 import { phonePage, phonePageTitle, useFoundSettingsPages } from "../settings-pages.js";
 import { useAppSidebar } from "../sidebar-shown.js";
 import { showPickedPage, TabColumns, useListOverEmptyPage } from "../split-columns.js";
@@ -982,6 +987,7 @@ function SearchStackScreen(words: SearchWords) {
   const field = useRefilledSearchField(query);
   const switcher = useWorkspaceSwitcher();
   const railSwitcher = useRailSwitcher(switcher);
+  const account = useAccountBarItem();
   const regular = useWindowSizeClass() !== WINDOW_SIZE_CLASS.COMPACT;
   const rail = useSideRail();
   const router = useRouter();
@@ -1030,7 +1036,10 @@ function SearchStackScreen(words: SearchWords) {
         />
       </Stack.Screen>
       {pushed ? null : <SwitcherBarLead switcher={switcher} />}
-      <Stack.Toolbar placement="right">{railSwitcher}</Stack.Toolbar>
+      <Stack.Toolbar placement="right">
+        {railSwitcher}
+        {pushed || appSidebar ? null : account}
+      </Stack.Toolbar>
       {query.trim() !== "" ? (
         <SearchStackFound
           {...words}

@@ -269,7 +269,7 @@ import { openInSafari, useOpenLink } from "../open-link.js";
 import { usePushStarted, usePushStood } from "../push-stood.js";
 import { useNoteOpened } from "../search/recent-opened.js";
 import { TAB_ROOT_SEARCH, useListSearchField } from "../search-field.js";
-import { SwitcherBarLead, useRailSwitcher } from "../settings-button.js";
+import { SwitcherBarLead, useAccountBarItem, useRailSwitcher } from "../settings-button.js";
 import { useAppSidebar } from "../sidebar-shown.js";
 import { TabColumns } from "../split-columns.js";
 import { SPLIT_TAB, useHandToSplit, useSplitSelection } from "../split-route.js";
@@ -3632,6 +3632,7 @@ function TasksStackList({
   const ownBar = !pushed && !appSidebar;
   const switcher = useWorkspaceSwitcher();
   const railSwitcher = useRailSwitcher(switcher);
+  const account = useAccountBarItem();
   const pageLead = useDetailColumnBar(undefined).lead ?? [];
   const { search, setSearch, listing, refreshTasks, viewMenu } = screen;
   const { field, placement } = useListSearchField(search, setSearch);
@@ -3656,6 +3657,7 @@ function TasksStackList({
       <Stack.Toolbar placement="right">
         {pushed ? null : railSwitcher}
         {stackBarMenu(viewMenu)}
+        {ownBar ? account : null}
       </Stack.Toolbar>
       <Screen>
         <TasksTree

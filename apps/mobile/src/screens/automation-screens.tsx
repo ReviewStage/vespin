@@ -98,7 +98,12 @@ import { useChosenWorkspace } from "../chosen-workspace.js";
 import { deviceFold, useDeviceFold } from "../device-folds.js";
 import { appStateQuery } from "../host/app-state-query.js";
 import { TAB_ROOT_SEARCH, useListSearchField } from "../search-field.js";
-import { SwitcherBarLead, useRailSwitcher, useSettingsAccount } from "../settings-button.js";
+import {
+  SwitcherBarLead,
+  useAccountBarItem,
+  useRailSwitcher,
+  useSettingsAccount,
+} from "../settings-button.js";
 import { useAppSidebar } from "../sidebar-shown.js";
 import { StackBarLead } from "../stack-column-bar.js";
 import { useSurfaceOpen } from "../surface-open.js";
@@ -213,6 +218,7 @@ function AutomationsStackScreen({ pushed }: { readonly pushed: boolean }) {
   const { chosen } = useChosenWorkspace(workspaces);
   const switcher = useWorkspaceSwitcher();
   const railSwitcher = useRailSwitcher(switcher);
+  const account = useAccountBarItem();
   const { order, setOrder } = useAutomationsOrder();
   const [tab, setTab] = useState<AutomationsTab>(AUTOMATIONS_TAB.LIST);
   const [search, setSearch] = useState("");
@@ -255,6 +261,7 @@ function AutomationsStackScreen({ pushed }: { readonly pushed: boolean }) {
         >
           {NEW_AUTOMATION}
         </Stack.Toolbar.Button>
+        {ownBar ? account : null}
       </Stack.Toolbar>
       <Screen>
         {chosen === undefined ? null : tab === AUTOMATIONS_TAB.RUNS ? (
