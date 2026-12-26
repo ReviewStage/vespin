@@ -18,7 +18,7 @@ export const endAnchoredRunInConversationRule = defineRule({
     },
     messages: {
       endAnchor:
-        "A run anchored to its end is a log: draw it through `@repo/ui/conversation`'s `ConversationRows`, which keeps it at its end until the reader scrolls away (`@repo/ui/end-anchor`).",
+        "A run anchored to its end is a log: draw it through `@repo/ui/conversation`'s `ConversationRows`, which keeps it at its end until the reader scrolls away.",
     },
   },
   createOnce(context) {

@@ -12,7 +12,6 @@
     "./daybreak": "./src/marks/daybreak.js",
     "./fit-canvas": "./src/marks/fit-canvas.js",
     "./said": "./src/said.js",
-    "./end-anchor": "./src/components/end-anchor/end-anchor.js",
     "./list-row-presses": "./src/components/list-row/list-row-presses.js",
     "./reported-failure": "./src/reported-failure.js",
     "./appearance": "./src/tokens/appearance.js",
