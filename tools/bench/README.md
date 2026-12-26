@@ -52,6 +52,9 @@ timed to its newest rows; a task to the first copy drawn, though a kept one may
 still be refreshing:
 
 ```sh
+FEED="document.querySelector('.sidebar-places > button:first-child').click();
+  setTimeout(() => [...document.querySelectorAll('[role=radio]')]
+    .find((view) => view.textContent === 'Feed' && view.checkVisibility()).click(), 1000)"
 CHATS=':is([data-row-key^="d7d8fa7b"], [data-row-key^="81e2a425"]):not([data-current]) .ui-list-row-main'
 node tools/bench/bench.ts --build after=http://localhost:4311 \
   --scene "agent=$STAGE" --press "agent=$AGENTS" \
@@ -59,8 +62,12 @@ node tools/bench/bench.ts --build after=http://localhost:4311 \
   --scene "chat=$STAGE" --press "chat=$CHATS" --budget chat=chat:100 \
   --scene "inbox=$STAGE" --press 'inbox=.sidebar-places > button:first-child' \
   --back "inbox=$AGENTS" --budget inbox=threads:100 \
+  --once "inbox=$FEED" \
   --warm 5 --steps 15 --settle 400 --rounds 3
 ```
+
+`$FEED` turns the Inbox to its Feed, which times `threads`. The Inbox opens on
+Focus, which times none.
 
 It fails where the median is over, or where a press opened nothing, drew nothing
 held, or drew a placeholder first. A sandbox is slower than a member's machine:
