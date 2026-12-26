@@ -161,7 +161,7 @@ export function createHostOperator(options: HostOperatorOptions): HostOperator {
       Effect.flatMap(Clock.currentTimeMillis, (at) =>
         fire(
           client.call(GATEWAY_METHOD.ANALYTICS_RECORD, {
-            event: { name, at, properties: properties },
+            event: { name, at, properties },
           }),
         ),
       ),
@@ -170,12 +170,7 @@ export function createHostOperator(options: HostOperatorOptions): HostOperator {
     workspacesRefresh: () => fire(client.call(GATEWAY_METHOD.WORKSPACES_REFRESH)),
     tasksPage: (params) =>
       Effect.map(
-        client.call(
-          GATEWAY_METHOD.TASKS_PAGE,
-          "taskId" in params
-            ? { taskId: params.taskId, pageId: params.pageId, version: params.version }
-            : { agentId: params.agentId, pageId: params.pageId, version: params.version },
-        ),
+        client.call(GATEWAY_METHOD.TASKS_PAGE, params),
         answerOf(tasksPageAnswerSchema, TASK_UNANSWERED),
       ),
     onInboxWordsMoved: (listener) =>
@@ -188,33 +183,22 @@ export function createHostOperator(options: HostOperatorOptions): HostOperator {
       on(GATEWAY_EVENT.MACHINE_COMMAND_DEVICE_CHANGED, ({ deviceId }) => listener(deviceId)),
     terminalList: (params) =>
       Effect.map(
-        client.call(GATEWAY_METHOD.TERMINALS_LIST, { agentId: params.agentId }),
+        client.call(GATEWAY_METHOD.TERMINALS_LIST, params),
         answerOf(terminalsActAnswerSchema, undefined),
       ),
     terminalKill: (params) =>
       Effect.map(
-        client.call(GATEWAY_METHOD.TERMINALS_KILL, {
-          agentId: params.agentId,
-          terminalId: params.terminalId,
-        }),
+        client.call(GATEWAY_METHOD.TERMINALS_KILL, params),
         answerOf(terminalsActAnswerSchema, undefined),
       ),
     terminalResume: (params) =>
       Effect.map(
-        client.call(GATEWAY_METHOD.TERMINALS_RESUME, { agentId: params.agentId }),
+        client.call(GATEWAY_METHOD.TERMINALS_RESUME, params),
         answerOf(terminalResumedActAnswerSchema, undefined),
       ),
     terminalConnect: (params) =>
-      Effect.map(
-        client.call(GATEWAY_METHOD.TERMINALS_CONNECT, {
-          connectionId: params.connectionId,
-          agentId: params.agentId,
-          terminalId: params.terminalId,
-        }),
-        (answer) => answer.ok,
-      ),
-    terminalDisconnect: (params) =>
-      fire(client.call(GATEWAY_METHOD.TERMINALS_DISCONNECT, { connectionId: params.connectionId })),
+      Effect.map(client.call(GATEWAY_METHOD.TERMINALS_CONNECT, params), (answer) => answer.ok),
+    terminalDisconnect: (params) => fire(client.call(GATEWAY_METHOD.TERMINALS_DISCONNECT, params)),
     terminalWake: () => fire(client.call(GATEWAY_METHOD.TERMINALS_WAKE)),
     onTerminalOutput: (listener) =>
       on(GATEWAY_EVENT.TERMINAL_OUTPUT, ({ connectionId, data }) => {
@@ -224,29 +208,14 @@ export function createHostOperator(options: HostOperatorOptions): HostOperator {
       }),
     mirrorEnsure: (params) =>
       Effect.map(
-        client.call(GATEWAY_METHOD.MIRRORS_ENSURE, { agentId: params.agentId }),
+        client.call(GATEWAY_METHOD.MIRRORS_ENSURE, params),
         (answer) => answerOf(mirrorAnswerSchema, undefined)(answer)?.folder,
       ),
     browserLiveConnect: (params) =>
-      Effect.map(
-        client.call(GATEWAY_METHOD.BROWSER_LIVE_CONNECT, {
-          connectionId: params.connectionId,
-          agentId: params.agentId,
-          tabId: params.tabId,
-        }),
-        (answer) => answer.ok,
-      ),
-    browserLiveSend: (params) =>
-      fire(
-        client.call(GATEWAY_METHOD.BROWSER_LIVE_SEND, {
-          connectionId: params.connectionId,
-          text: params.text,
-        }),
-      ),
+      Effect.map(client.call(GATEWAY_METHOD.BROWSER_LIVE_CONNECT, params), (answer) => answer.ok),
+    browserLiveSend: (params) => fire(client.call(GATEWAY_METHOD.BROWSER_LIVE_SEND, params)),
     browserLiveDisconnect: (params) =>
-      fire(
-        client.call(GATEWAY_METHOD.BROWSER_LIVE_DISCONNECT, { connectionId: params.connectionId }),
-      ),
+      fire(client.call(GATEWAY_METHOD.BROWSER_LIVE_DISCONNECT, params)),
     onSyncAppliedChanged: (listener) =>
       on(GATEWAY_EVENT.SYNC_APPLIED_CHANGED, ({ families }) => listener(families)),
   };

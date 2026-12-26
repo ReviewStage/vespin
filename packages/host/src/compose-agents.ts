@@ -260,6 +260,7 @@ import {
   type HeldKeeping,
   type HeldKept,
   type HeldKeptStore,
+  keptAsIs,
   keptHeld,
   keptWhile,
   NOT_STORED,
@@ -1245,14 +1246,12 @@ const KEPT_WORKSPACE_TOOLS = 50;
 function keptWorkspaceTools(
   store: HeldKeptStore | undefined,
 ): HeldKeeping<string, WorkspaceToolsAnswer> {
-  return keptHeld(store, {
+  return keptAsIs(store, {
     read: "workspace-tools",
     version: 1,
     entries: KEPT_WORKSPACE_TOOLS,
     keyOf: (agentId: string) => agentId,
     schema: workspaceToolsAnswerSchema,
-    keptOf: (tools: WorkspaceToolsAnswer) => tools,
-    rowsOf: (tools): WorkspaceToolsAnswer => tools,
   });
 }
 

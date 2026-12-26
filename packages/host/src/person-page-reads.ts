@@ -9,7 +9,7 @@ import {
 } from "@repo/features/workspace-wire";
 import { Data, Schema } from "effect";
 import type { AppPersonPage } from "./app-state.js";
-import { type HeldKeeping, type HeldKeptStore, keptHeld } from "./held-kept.js";
+import { type HeldKeeping, type HeldKeptStore, keptAsIs, keptHeld } from "./held-kept.js";
 
 export class PersonMachinesKey extends Data.Class<{
   readonly workspaceId: string;
@@ -60,15 +60,13 @@ export function keptPersonPages({
   store,
   readerId,
 }: PersonKeeping): HeldKeeping<PersonPageKey, AppPersonPage> {
-  return keptHeld(store, {
+  return keptAsIs(store, {
     read: "person-page",
     version: 1,
     entries: KEPT_PEOPLE,
     keyOf: ({ workspaceId, personId }: PersonPageKey) =>
       JSON.stringify([readerId() ?? "", workspaceId, personId]),
     schema: personPageSchema,
-    keptOf: (page: AppPersonPage) => page,
-    rowsOf: (page): AppPersonPage => page,
   });
 }
 

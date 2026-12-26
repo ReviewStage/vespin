@@ -634,12 +634,3 @@ export function writtenPieces(
     return ending === CRLF ? printed.replaceAll("\n", CRLF) : printed;
   });
 }
-
-export function writtenDocument(
-  markdown: string,
-  edited: readonly EditedBlock[],
-  files: ReadonlySet<string> = new Set(),
-  read: readonly DocumentBlock[] = documentBlocks(markdown, files),
-): string {
-  return writtenPieces(markdown, edited, files, read).join("");
-}

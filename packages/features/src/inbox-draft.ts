@@ -107,10 +107,6 @@ function sentValues(form: Pick<InboxForm, "fields">, draft: InboxDraft): readonl
   });
 }
 
-function formFilledIn(form: Pick<InboxForm, "fields">, draft: InboxDraft): boolean {
-  return sentValues(form, draft).length > 0;
-}
-
 export function inboxMissing(
   thread: readonly InboxMessage[],
   draft: InboxDraft,
@@ -213,21 +209,6 @@ export function shownTicks(
   return draft.press === INBOX_REPLY.DONE ? everyStep(ask) : tickedSteps(draft);
 }
 
-export function withStep(
-  ask: Pick<InboxDoAsk, "steps">,
-  draft: InboxDraft,
-  at: number,
-): InboxDraft {
-  const ticked = shownTicks(ask, draft);
-
-  if (!ticked.includes(at)) return { ...draft, steps: [...ticked, at] };
-  const steps = ticked.filter((each) => each !== at);
-
-  return draft.press === INBOX_REPLY.DONE
-    ? { ...draft, steps, press: undefined }
-    : { ...draft, steps };
-}
-
 export const ALL_STEPS = {
   NONE: "none",
   SOME: "some",
@@ -259,7 +240,10 @@ export function withTick(
   draft: InboxDraft,
   at: number,
 ): InboxDraft {
-  return { ...withStep(ask, draft, at), press: undefined };
+  const ticked = shownTicks(ask, draft);
+  const steps = ticked.includes(at) ? ticked.filter((each) => each !== at) : [...ticked, at];
+
+  return { ...draft, steps, press: undefined };
 }
 
 function pickedAnswers(asking: InboxAsking, draft: InboxDraft): InboxAnswers | undefined {
@@ -294,14 +278,12 @@ function pickedAnswers(asking: InboxAsking, draft: InboxDraft): InboxAnswers | u
         : { ask: id, reply: INBOX_REPLY.ANSWERED, steps: ticked };
     }
 
-    case INBOX_ASK.ANSWER:
-      return ask.fields !== undefined && formFilledIn({ fields: ask.fields }, draft)
-        ? {
-            ask: id,
-            reply: INBOX_REPLY.SUBMITTED,
-            values: sentValues({ fields: ask.fields }, draft),
-          }
-        : undefined;
+    case INBOX_ASK.ANSWER: {
+      const values = sentValues({ fields: ask.fields ?? [] }, draft);
+
+      return values.length === 0 ? undefined : { ask: id, reply: INBOX_REPLY.SUBMITTED, values };
+    }
+
     case INBOX_ASK.SETUP:
       return draft.press === undefined ? undefined : { ask: id, reply: draft.press };
   }

@@ -71,12 +71,7 @@ import {
   type Workspace,
   type WorkspaceMachinesAnswer,
 } from "@repo/features/workspace-wire";
-import {
-  GATEWAY_CLIENT_ROLE,
-  GATEWAY_EVENT,
-  type GatewayEventKind,
-  type GatewayMethod,
-} from "@repo/gateway";
+import { GATEWAY_EVENT, type GatewayEventKind, type GatewayMethod } from "@repo/gateway";
 import { type EntityPool, entityPool } from "@repo/sync";
 import type { WireBoundaryInput, WireRecord, WireValue } from "@repo/wire";
 import { readEither } from "@repo/wire/effect";
@@ -1186,8 +1181,6 @@ export function fakeService(tasks: Task[]): FakeService {
   return service;
 }
 
-const context = { client: { clientId: "desktop", role: GATEWAY_CLIENT_ROLE.OPERATOR } };
-
 const nextPoll = (settled: Effect.Effect<void>) =>
   Effect.andThen(settled, Effect.andThen(TestClock.adjust(Duration.millis(500)), settled));
 
@@ -1301,7 +1294,7 @@ export function subject(
       assert.ok(handler, `no handler for ${name}`);
 
       // SAFETY: a Gateway method is called with a record, as its overload takes.
-      return Effect.orDie(handler(params as WireRecord, context));
+      return Effect.orDie(handler(params as WireRecord));
     }
 
     const windowHolds = yield* FiberMap.make<WindowHold>();

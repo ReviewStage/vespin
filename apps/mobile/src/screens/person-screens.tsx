@@ -294,22 +294,14 @@ function PersonPage({
     useMemo(() => theirAgents.map(({ id }) => id), [theirAgents]),
   );
 
-  const listedAgents = theirAgents;
-
   const managers = useWorkspaceManagers(workspaceId);
 
   const page = useMemo(
-    () =>
-      personPage(
-        userId,
-        tasks,
-        listedAgents,
-        workspaceId === undefined ? undefined : { id: workspaceId, managers },
-      ),
-    [userId, tasks, listedAgents, workspaceId, managers],
+    () => personPage(userId, tasks, theirAgents, { id: workspaceId, managers }),
+    [userId, tasks, theirAgents, workspaceId, managers],
   );
 
-  const name = (member ?? personRef(userId, tasks, listedAgents) ?? left)?.name;
+  const name = (member ?? personRef(userId, tasks, theirAgents) ?? left)?.name;
 
   const groups = useInboxGroupsIn(workspaceId);
 

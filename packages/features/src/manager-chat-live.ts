@@ -523,7 +523,9 @@ function threadSummaryOf({
   replierFirstAts,
   replierPictures,
   askedReplyIds,
-}: Partial<Pick<ManagerChatLiveRow, ThreadLists>>): ManagerChatThreadSummary | undefined {
+}: { readonly [List in ThreadLists]?: ManagerChatLiveRow[List] | undefined }):
+  | ManagerChatThreadSummary
+  | undefined {
   if (replyCount === undefined || replyCount === null) return undefined;
 
   const repliers = (replierKinds ?? []).map((kind, at): ManagerChatReplier => {
@@ -538,51 +540,6 @@ function threadSummaryOf({
   });
 
   return { count: replyCount, lastAt: lastReplyAt ?? null, repliers, asked: askedReplyIds ?? [] };
-}
-
-function slackWrittenOf<Rest extends object>(
-  rest: Rest,
-  slackWritten: boolean | undefined,
-): Rest & { readonly slackWritten?: true } {
-  return slackWritten === true ? { ...rest, slackWritten: true as const } : rest;
-}
-
-function slackMessageUrlOf<Rest extends object>(
-  rest: Rest,
-  slackMessageUrl: string | null | undefined,
-): Rest & { readonly slackMessageUrl?: string } {
-  return slackMessageUrl === undefined || slackMessageUrl === null
-    ? rest
-    : { ...rest, slackMessageUrl };
-}
-
-function slackMarkOf<Rest extends object>(
-  rest: Rest,
-  slackMirrored: boolean | undefined,
-  slackThreadUrl: string | null | undefined,
-): Rest & { readonly slackMirrored?: true; readonly slackThreadUrl?: string } {
-  if (slackMirrored !== true) return rest;
-  const marked = { ...rest, slackMirrored: true as const };
-
-  return slackThreadUrl === undefined || slackThreadUrl === null
-    ? marked
-    : { ...marked, slackThreadUrl };
-}
-
-function slackPictureOf<Rest extends object>(
-  rest: Rest,
-  slackAuthorPicture: string | null | undefined,
-): Rest & { readonly slackAuthorPicture?: string } {
-  return slackAuthorPicture === undefined || slackAuthorPicture === null
-    ? rest
-    : { ...rest, slackAuthorPicture };
-}
-
-function slackUnsentOf<Rest extends object>(
-  rest: Rest,
-  slackUnsent: SlackUnsent | null | undefined,
-): Rest & { readonly slackUnsent?: SlackUnsent } {
-  return slackUnsent === undefined || slackUnsent === null ? rest : { ...rest, slackUnsent };
 }
 
 export function managerChatMessageOf<Row extends ManagerChatMessageRow>(
@@ -650,26 +607,25 @@ export function managerChatMessageOf<Row extends ManagerChatMessageRow>(
         };
 
   const thread = threadSummaryOf({
-    ...(replyCount === undefined ? undefined : { replyCount }),
-    ...(lastReplyAt === undefined ? undefined : { lastReplyAt }),
-    ...(replierKinds === undefined ? undefined : { replierKinds }),
-    ...(replierUserIds === undefined ? undefined : { replierUserIds }),
-    ...(replierNames === undefined ? undefined : { replierNames }),
-    ...(replierFirstAts === undefined ? undefined : { replierFirstAts }),
-    ...(replierPictures === undefined ? undefined : { replierPictures }),
-    ...(askedReplyIds === undefined ? undefined : { askedReplyIds }),
+    replyCount,
+    lastReplyAt,
+    replierKinds,
+    replierUserIds,
+    replierNames,
+    replierFirstAts,
+    replierPictures,
+    askedReplyIds,
   });
 
-  const marked = slackUnsentOf(
-    slackMessageUrlOf(
-      slackWrittenOf(
-        slackPictureOf(slackMarkOf(rest, slackMirrored, slackThreadUrl), slackAuthorPicture),
-        slackWritten,
-      ),
-      slackMessageUrl,
-    ),
-    slackUnsent,
-  );
+  const marked = {
+    ...rest,
+    ...(slackMirrored === true ? { slackMirrored } : undefined),
+    ...(slackMirrored === true && slackThreadUrl != null ? { slackThreadUrl } : undefined),
+    ...(slackAuthorPicture == null ? undefined : { slackAuthorPicture }),
+    ...(slackWritten === true ? { slackWritten } : undefined),
+    ...(slackMessageUrl == null ? undefined : { slackMessageUrl }),
+    ...(slackUnsent == null ? undefined : { slackUnsent }),
+  };
 
   const message = thread === undefined ? marked : { ...marked, thread };
 

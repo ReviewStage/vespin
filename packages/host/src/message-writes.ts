@@ -407,9 +407,9 @@ function unanswered(refused: MessageRefusal): boolean {
 function sendDeclaration<Params extends { readonly clientKey: string }, Answer extends object>(
   plan: SendPlan<Params, Answer>,
   refusalOf: (answer: Answer) => MessageRefusal | undefined,
-  queue?: SendQueue<Params, Answer>,
-  beside?: (params: Params) => readonly AnyBeside<Params, Answer>[],
-  onSettled?: (input: SendInput<Params>, refused?: MessageRefusal) => void,
+  queue: SendQueue<Params, Answer>,
+  beside: ((params: Params) => readonly AnyBeside<Params, Answer>[]) | undefined,
+  onSettled: (input: SendInput<Params>, refused?: MessageRefusal) => void,
 ): WriteDeclaration<PooledMessage, MessageChange, SendInput<Params>, Answer> {
   return {
     kind: MESSAGE,
@@ -423,7 +423,7 @@ function sendDeclaration<Params extends { readonly clientKey: string }, Answer e
         const refused = refusalOf(answer);
 
         if (refused === undefined) {
-          onSettled?.(input);
+          onSettled(input);
 
           return {
             answer,
@@ -434,24 +434,20 @@ function sendDeclaration<Params extends { readonly clientKey: string }, Answer e
 
         const taken = standsAs(plan, input, refused);
 
-        if (queue !== undefined && unanswered(refused)) {
+        if (unanswered(refused)) {
           return { refused: answer, unanswered: true as const, taken };
         }
 
-        onSettled?.(input, refused);
+        onSettled(input, refused);
 
         return { refused: answer, taken };
       }),
-    ...(queue === undefined
-      ? undefined
-      : {
-          queue: {
-            name: queue.name,
-            input: Schema.Struct({ params: queue.params, at: Schema.Number, sender: senderSchema }),
-            queued: () => queue.queued,
-            holds: () => true,
-          },
-        }),
+    queue: {
+      name: queue.name,
+      input: Schema.Struct({ params: queue.params, at: Schema.Number, sender: senderSchema }),
+      queued: () => queue.queued,
+      holds: () => true,
+    },
   };
 }
 

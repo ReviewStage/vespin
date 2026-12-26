@@ -28,7 +28,6 @@ import { SCROLL_SIZE, ScrollArea } from "../scroll-area/scroll-area.js";
 import {
   chapterCommentCounts,
   RECORDING_COMMENT_NOUN,
-  type RecordingChapterMark,
   type RecordingMark,
   type RecordingStepMark,
   recordingChapters,
@@ -37,10 +36,6 @@ import {
 const NO_COMMENTS: readonly number[] = [];
 
 const RAIL_LABEL = "Recording steps";
-
-function chapterTitle(chapter: RecordingChapterMark): string {
-  return chapter.title;
-}
 
 export const RECORDING_STEP_RAIL_VIEW = {
   EXPANDED: "expanded",
@@ -102,7 +97,7 @@ export function RecordingStepRail({
   commentTimesMs?: readonly number[] | undefined;
 }): React.JSX.Element {
   const steps = useMemo(() => recordingSteps(marks), [marks]);
-  const groups = useMemo(() => groupRecordingMarks(marks, chapterTitle), [marks]);
+  const groups = useMemo(() => groupRecordingMarks(marks), [marks]);
 
   const comments = useMemo(
     () => chapterCommentCounts(recordingChapters(marks), commentTimesMs),

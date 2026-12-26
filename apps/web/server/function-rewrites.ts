@@ -7,7 +7,6 @@ import { escapePattern } from "@repo/features/text-escape";
 import { APPLE_APP_SITE_ASSOCIATION } from "@repo/service/auth/apple-app-site-association";
 import { AUTH_SERVER_METADATA_PATHS } from "@repo/service/auth/auth-app";
 import { MEMBER_MCP_METADATA_PATHS, MEMBER_MCP_METADATA_ROUTE } from "@repo/service/member-mcp/app";
-import { isRecord, unparsedWire, type WireBoundaryInput } from "@repo/wire";
 import { Schema } from "effect";
 import { functionAliasPath } from "./build-output.js";
 import { DISPATCH_QUERY, ORPC_ROUTE_KEY } from "./function-dispatch.js";
@@ -338,36 +337,8 @@ const decodeVercelConfig = Schema.decodeUnknownSync(Schema.fromJsonString(Vercel
   onExcessProperty: "error",
 });
 
-function hasTopLevelRoutesBesideServices(source: string): boolean {
-  let parsed: WireBoundaryInput;
-
-  try {
-    // SAFETY: the file is this app's own vercel.json; the strict decode that follows is what holds it to a shape.
-    parsed = JSON.parse(source) as WireBoundaryInput;
-  } catch {
-    return false;
-  }
-
-  const value = unparsedWire(parsed);
-
-  return isRecord(value) && "services" in value && "routes" in value;
-}
-
-class TopLevelRoutesBesideServicesError extends Error {
-  override readonly name = "TopLevelRoutesBesideServicesError";
-  constructor() {
-    super(
-      "vercel.json declares services, so its routes belong under services.web.routes; Vercel ignores a top-level routes key in services mode",
-    );
-  }
-}
-
 export async function readVercelConfig(web: string): Promise<VercelConfig> {
-  const source = await readFile(join(web, VERCEL_CONFIG_FILE), "utf8");
-
-  if (hasTopLevelRoutesBesideServices(source)) throw new TopLevelRoutesBesideServicesError();
-
-  return decodeVercelConfig(source);
+  return decodeVercelConfig(await readFile(join(web, VERCEL_CONFIG_FILE), "utf8"));
 }
 
 const PUBLIC_REWRITE_SOURCES: ReadonlySet<string> = new Set(

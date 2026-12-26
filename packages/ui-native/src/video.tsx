@@ -51,10 +51,6 @@ import { ROLE_SIZE } from "./tokens/type.js";
 
 const CANNOT_PLAY = "This video can't play here.";
 
-function chapterText(chapter: { readonly text: string }): string {
-  return chapter.text;
-}
-
 const VIDEO_PLAYER_ID = "video-player";
 
 const OPENS_IN_BROWSER = "Opens the video in the browser";
@@ -176,7 +172,7 @@ function VideoStepList({
   const colors = useColors();
   const large = useAccessibilitySize();
   const steps = useMemo(() => recordingSteps(marks), [marks]);
-  const groups = useMemo(() => groupRecordingMarks(marks, chapterText), [marks]);
+  const groups = useMemo(() => groupRecordingMarks(marks), [marks]);
   const active = activeStepIndex(steps, currentTimeMs);
   const [closedChapters, setClosedChapters] = useState<ReadonlySet<string>>(() => new Set());
 

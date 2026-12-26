@@ -191,10 +191,6 @@ function threadLines(item: InboxItem): readonly string[] {
   ];
 }
 
-function clientKey(): string {
-  return randomUUID();
-}
-
 function changedFirst(thread: string): CommandFailed {
   return new CommandFailed({
     exit: CLI_EXIT.REFUSED,
@@ -306,7 +302,7 @@ const answerCommand = Command.make(
             body: {
               revision: item.revision,
               reply: INBOX_REPLY.ACKNOWLEDGED,
-              clientKey: clientKey(),
+              clientKey: randomUUID(),
             },
           },
           HOSTED_DEADLINE.STEER,
@@ -328,7 +324,7 @@ const answerCommand = Command.make(
         hosted.inbox.message,
         {
           params: { id: thread },
-          body: { text: made.text, answers: made.answers, clientKey: clientKey() },
+          body: { text: made.text, answers: made.answers, clientKey: randomUUID() },
         },
         HOSTED_DEADLINE.STEER,
       );
@@ -373,7 +369,7 @@ const replyCommand = Command.make(
         hosted.inbox.message,
         {
           params: { id: thread },
-          body: { text, clientKey: clientKey() },
+          body: { text, clientKey: randomUUID() },
         },
         HOSTED_DEADLINE.STEER,
       );
@@ -414,7 +410,7 @@ const closeCommand = Command.make(
           params: { id: thread },
           body: {
             revision: item.revision,
-            clientKey: clientKey(),
+            clientKey: randomUUID(),
             ...(note === "" ? undefined : { text: note }),
           },
         },
@@ -563,7 +559,7 @@ const startCommand = Command.make(
         {
           agentId: agent,
           text,
-          clientKey: clientKey(),
+          clientKey: randomUUID(),
           ...(subject === undefined || subject === "" ? undefined : { title: subject }),
         },
         HOSTED_DEADLINE.STEER,

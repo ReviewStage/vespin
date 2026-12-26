@@ -97,14 +97,3 @@ export const GATEWAY_EVENT = {
 } as const;
 
 export type GatewayEventKind = (typeof GATEWAY_EVENT)[keyof typeof GATEWAY_EVENT];
-
-export const GATEWAY_CLIENT_ROLE = {
-  OPERATOR: "operator",
-} as const;
-
-export type GatewayClientRole = (typeof GATEWAY_CLIENT_ROLE)[keyof typeof GATEWAY_CLIENT_ROLE];
-
-export interface GatewayClientIdentity {
-  clientId: string;
-  role: GatewayClientRole;
-}

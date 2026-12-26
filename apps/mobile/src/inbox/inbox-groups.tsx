@@ -379,14 +379,7 @@ export function useInboxWaiting(workspaceId: string | undefined): InboxWaiting {
   );
 }
 
-export function useInboxWholeGroupsIn(
-  workspaceId: string | undefined,
-  reach: InboxReach = INBOX_ATTENTION,
-): readonly InboxGroup<InboxAnyHolder, InboxItem>[] {
-  return useWholeGroupsOf(workspaceId, reach);
-}
-
-function useWholeGroupsOf(
+export function useWholeGroupsOf(
   workspaceId: string | undefined,
   reach: InboxReach | undefined,
 ): readonly InboxGroup<InboxAnyHolder, InboxItem>[] {

@@ -14,7 +14,6 @@ import {
   accessibilityValue,
   buttonStyle,
   clipped,
-  disabled,
   foregroundStyle,
   frame,
   layoutPriority,
@@ -256,7 +255,6 @@ type TaskHeadProps = {
   readonly status: TaskStatus | undefined;
   readonly priority: TaskPriority | undefined;
   readonly assignee: Face & { readonly nobody: boolean };
-  readonly createdBy?: string | undefined;
   readonly following?: PageFollowing | undefined;
   readonly menus?: StandingMenus | undefined;
   readonly onUnderBar?: ((under: boolean) => void) | undefined;
@@ -283,7 +281,7 @@ function useUnderBar(onUnderBar: ((under: boolean) => void) | undefined) {
 }
 
 export function TaskHead(props: TaskHeadProps) {
-  const { name, status, priority, assignee, createdBy, following, menus } = props;
+  const { name, status, priority, assignee, following, menus } = props;
   const watched = useUnderBar(props.onUnderBar);
 
   return (
@@ -303,7 +301,6 @@ export function TaskHead(props: TaskHeadProps) {
         priority={priority}
         assignee={assignee}
         following={following}
-        byline={createdBy}
         menus={menus}
       />
     </VStack>
@@ -729,7 +726,6 @@ type LinkRowProps = {
   readonly label: string;
   readonly detail?: string | undefined;
   readonly tone?: LinkRowTone | undefined;
-  readonly disabled?: boolean | undefined;
   readonly onPress: () => void;
   readonly menu?: readonly LongPressGroup[] | undefined;
   readonly look?: LinkRowLook | undefined;
@@ -740,7 +736,6 @@ export function LinkRow({
   label,
   detail,
   tone = LINK_ROW_TONE.PLAIN,
-  disabled: off = false,
   onPress,
   menu,
   look: given,
@@ -772,7 +767,6 @@ export function LinkRow({
     <SwiftUIButton
       onPress={onPress}
       modifiers={[
-        disabled(off),
         ...placed,
         buttonStyle("borderless"),
         accessibilityLabel(label),
@@ -1208,24 +1202,15 @@ export function WordsRowSkeleton({ heard }: { readonly heard: string }) {
   return <WordsRow words="" onOpenLink={OPENS_NOTHING} reading={heard} />;
 }
 
-export function FieldRow({
-  room,
-  children,
-}: {
-  readonly room?: number | undefined;
-  readonly children: ReactNode;
-}) {
-  const insets = { top: SPACE.S1, bottom: SPACE.S5 };
-
+export function FieldRow({ children }: { readonly children: ReactNode }) {
   return (
     <VStack
       modifiers={[
         listRowBackground("clear"),
         listRowSeparator("hidden"),
-        listRowInsets({ leading: SPACE.S4, trailing: SPACE.S4, ...insets }),
+        listRowInsets({ leading: SPACE.S4, trailing: SPACE.S4, top: SPACE.S1, bottom: SPACE.S5 }),
         frame({
           maxWidth: Number.POSITIVE_INFINITY,
-          minHeight: Math.max(0, (room ?? 0) - insets.top - insets.bottom),
           alignment: "topLeading",
         }),
       ]}

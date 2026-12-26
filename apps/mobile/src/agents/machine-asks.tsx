@@ -11,7 +11,7 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import { appStateQuery } from "../host/app-state-query.js";
 import { useHostActs } from "../host/host-provider.js";
 import { useLiveFollow } from "../host/live-follow.js";
-import { useMenuPictureFiles } from "../menu-photos.js";
+import { useMenuPictures } from "../menu-photos.js";
 import { useWrite } from "../use-write.js";
 
 const MACHINE_ASK_WORDS = {
@@ -75,7 +75,7 @@ export function MachineAsks({
   const iconAddress =
     app?.iconPng === undefined ? undefined : `data:image/png;base64,${app.iconPng}`;
 
-  const iconFileOf = useMenuPictureFiles(
+  const { fileOf: iconFileOf } = useMenuPictures(
     useMemo(() => (iconAddress === undefined ? NO_ADDRESSES : [iconAddress]), [iconAddress]),
   );
 

@@ -51,14 +51,6 @@ function oldestOf<Row extends LogRow>(rows: readonly Row[], timeOf: RowTime<Row>
   );
 }
 
-function reconciled<Row extends LogRow, Cursor>(
-  drawn: readonly Row[],
-  window: LogWindow<Row, Cursor>,
-  timeOf: RowTime<Row>,
-): Reconciled<Row> {
-  return reconciledWithin(drawn, window, undefined, timeOf);
-}
-
 export function reconciledBelow<Row extends LogRow, Cursor>(
   drawn: readonly Row[],
   page: LogPage<Row, Cursor>,
@@ -117,7 +109,7 @@ export function spanReadAgain<Row extends LogRow, Cursor, E, R>(
 
     if (window === undefined) return undefined;
 
-    return { window, ...reconciled(drawn, window, timeOf) };
+    return { window, ...reconciledWithin(drawn, window, undefined, timeOf) };
   });
 }
 

@@ -15,7 +15,6 @@ import {
 } from "@repo/features/analytics";
 import {
   type BillingDailyUsageAnswer,
-  type BillingStatusAnswer,
   billingDailyUsageAnswerSchema,
   billingStatusAnswerSchema,
 } from "@repo/features/billing-wire";
@@ -121,6 +120,7 @@ import { heldFetch, unfetched } from "./held-fetch.js";
 import {
   type HeldKeeping,
   type HeldKeptStore,
+  keptAsIs,
   keptHeld,
   keptWhile,
   type Reaches,
@@ -1496,14 +1496,12 @@ function workspaceBilling({ dependencies, served, gate }: WorkspacesReach) {
 
   return heldFetch<typeof LIVE_READ.WORKSPACE_BILLING, string>({
     kept: keptWhile(
-      keptHeld(store, {
+      keptAsIs(store, {
         read: "workspace-billing",
         version: 1,
         entries: KEPT_BILLING,
         keyOf: (workspaceId: string) => JSON.stringify([accountId() ?? "", workspaceId]),
         schema: billingStatusAnswerSchema,
-        keptOf: (status: BillingStatusAnswer) => status,
-        rowsOf: (status): BillingStatusAnswer => status,
       }),
       (workspaceId) => dependencies.tasks.reaches.workspace(workspaceId),
     ),
@@ -1545,14 +1543,12 @@ function usageSeen(
 function workspaceBillingUsage({ dependencies, served, gate }: WorkspacesReach) {
   const { kernel, client, held: store, accountId } = dependencies;
 
-  const stored = keptHeld(store, {
+  const stored = keptAsIs(store, {
     read: "workspace-billing-usage",
     version: 1,
     entries: KEPT_BILLING,
     keyOf: (workspaceId: string) => JSON.stringify([accountId() ?? "", workspaceId]),
     schema: billingDailyUsageAnswerSchema,
-    keptOf: (usage: BillingDailyUsageAnswer) => usage,
-    rowsOf: (usage): BillingDailyUsageAnswer => usage,
   });
 
   const seen: HeldKeeping<string, BillingDailyUsageAnswer> =

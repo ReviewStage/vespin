@@ -2,7 +2,6 @@ import { LANDING_TONE, type LandingTone } from "@repo/features/landing-outcome";
 import { APP_HOME_LINK, IOS_APP_HOME_LINK } from "@repo/features/link-home";
 import { LINK_PLATFORM, type LinkPlatform, OPEN_IN_APP } from "@repo/features/link-open";
 import {
-  INVITATION_OFFER_QUERY,
   INVITATION_OFFER_REFUSAL,
   type InvitationAcceptQuery,
   invitationAcceptQuery,
@@ -58,7 +57,6 @@ type View =
       readonly kind: typeof VIEW.SIGN_IN;
       readonly title: string;
       readonly body: string;
-      readonly footnote?: string;
     }
   | {
       readonly kind: typeof VIEW.SAID;
@@ -99,10 +97,8 @@ function said(title: string, body: string, tone?: LandingTone): View {
   return { kind: VIEW.SAID, title, body, tone };
 }
 
-function signIn(title: string, body: string, footnote?: string): View {
-  return footnote === undefined
-    ? { kind: VIEW.SIGN_IN, title, body }
-    : { kind: VIEW.SIGN_IN, title, body, footnote };
+function signIn(title: string, body: string): View {
+  return { kind: VIEW.SIGN_IN, title, body };
 }
 
 function inWorkspace(title: string, workspace: JoinedWorkspace): View {
@@ -164,7 +160,7 @@ function invitationOfferQuery(
     queryFn:
       id === undefined || signedIn === undefined
         ? skipToken
-        : () => browserClient.workspaceInvitations.offer({ [INVITATION_OFFER_QUERY.ID]: id }),
+        : () => browserClient.workspaceInvitations.offer({ id }),
     staleTime: Infinity,
     retry: false,
   });
@@ -350,22 +346,13 @@ function WaysIn({ platform }: { platform: LinkPlatform }): React.JSX.Element {
   );
 }
 
-function SignInCard({
-  title,
-  body,
-  footnote,
-}: {
-  title: string;
-  body: string;
-  footnote: string | undefined;
-}): React.JSX.Element {
+function SignInCard({ title, body }: { title: string; body: string }): React.JSX.Element {
   const { pending, failed, lastUsed, begin } = useSocialSignIn(authClient);
 
   return (
     <SocialSignInCard
       title={title}
       description={body}
-      footnote={footnote}
       lastUsed={lastUsed}
       pending={pending}
       error={failed ? { words: SIGN_IN_UNFINISHED, failure: UNREPORTED.NO_REPORTER } : undefined}
@@ -399,7 +386,7 @@ function AcceptInvitation(): React.JSX.Element {
   };
 
   if (view.kind === VIEW.SIGN_IN) {
-    return <SignInCard title={view.title} body={view.body} footnote={view.footnote} />;
+    return <SignInCard title={view.title} body={view.body} />;
   }
 
   return (

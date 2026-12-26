@@ -9,7 +9,7 @@ import {
   mirrorFrameSchema,
 } from "@repo/features/sandbox-mirror-wire";
 import { TUNNEL_CLOSE, TUNNEL_FRAME } from "@repo/features/sandbox-tunnel-wire";
-import { GATEWAY_CLIENT_ROLE, GATEWAY_METHOD } from "@repo/gateway";
+import { GATEWAY_METHOD } from "@repo/gateway";
 import type { WireBoundaryInput } from "@repo/wire";
 import { Deferred, Duration, Effect, Fiber, FileSystem, Path, Schema, Stream } from "effect";
 import { TestClock } from "effect/testing";
@@ -81,12 +81,7 @@ it.effect("a listed agent's refused mirror is counted", () =>
   Effect.gen(function* () {
     const { agentId, counted, mirrors, refused } = yield* refusedMirror(true);
     const ensure = mirrors.methods[GATEWAY_METHOD.MIRRORS_ENSURE];
-    yield* Effect.exit(
-      ensure(
-        { agentId },
-        { client: { clientId: "panel-fixture", role: GATEWAY_CLIENT_ROLE.OPERATOR } },
-      ),
-    );
+    yield* Effect.exit(ensure({ agentId }));
     yield* refused;
 
     expect(counted).toEqual([PRODUCT_EVENT.MIRROR_FAIL]);
@@ -183,10 +178,7 @@ it.effect("a closed mirror's hashes are dropped, and its root matches again from
     });
 
     const openedAndClosed = Effect.gen(function* () {
-      yield* mirrors.methods[GATEWAY_METHOD.MIRRORS_ENSURE](
-        { agentId },
-        { client: { clientId: "panel-fixture", role: GATEWAY_CLIENT_ROLE.OPERATOR } },
-      );
+      yield* mirrors.methods[GATEWAY_METHOD.MIRRORS_ENSURE]({ agentId });
 
       while (yield* fileSystem.exists(path.join(folder, agentId))) yield* Effect.yieldNow;
     });
@@ -260,10 +252,7 @@ const standingMirror = Effect.gen(function* () {
     checked,
     isOpen: () => open,
     reset: mirrors.reset,
-    ensured: mirrors.methods[GATEWAY_METHOD.MIRRORS_ENSURE](
-      { agentId },
-      { client: { clientId: "panel-fixture", role: GATEWAY_CLIENT_ROLE.OPERATOR } },
-    ),
+    ensured: mirrors.methods[GATEWAY_METHOD.MIRRORS_ENSURE]({ agentId }),
   };
 });
 

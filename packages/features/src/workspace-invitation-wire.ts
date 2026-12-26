@@ -184,5 +184,3 @@ export function inviteesOf(text: string): readonly TypedInvitee[] {
 }
 
 export const INVITATION_EXPIRES_IN_MS = 48 * 60 * 60 * 1_000;
-
-export const INVITATION_OFFER_QUERY = { ID: "id" } as const;

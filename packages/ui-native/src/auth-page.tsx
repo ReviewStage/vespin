@@ -32,7 +32,6 @@ type AuthPageProps = {
   readonly title: string;
   readonly children: ReactNode;
   readonly error?: string | undefined;
-  readonly footnote?: string | undefined;
 };
 
 function AuthHead({ title }: Pick<AuthPageProps, "title">) {
@@ -56,11 +55,7 @@ function AuthHead({ title }: Pick<AuthPageProps, "title">) {
   );
 }
 
-function AuthFoot({
-  children,
-  error,
-  footnote,
-}: Pick<AuthPageProps, "children" | "error" | "footnote">) {
+function AuthFoot({ children, error }: Pick<AuthPageProps, "children" | "error">) {
   const colors = useColors();
   const centered = multilineTextAlignment("center");
 
@@ -78,22 +73,11 @@ function AuthFoot({
           {error}
         </Text>
       )}
-      {footnote === undefined ? null : (
-        <Text
-          modifiers={[
-            font({ textStyle: TYPE_ROLE.ROW_LINE }),
-            foregroundStyle(colors.TEXT_MUTED),
-            centered,
-          ]}
-        >
-          {footnote}
-        </Text>
-      )}
     </VStack>
   );
 }
 
-export function AuthPage({ title, children, error, footnote }: AuthPageProps) {
+export function AuthPage({ title, children, error }: AuthPageProps) {
   const { width, height } = useWindowDimensions();
   const large = useAccessibilitySize() || height < SHORT_WINDOW;
   useAnnounced(error);
@@ -106,11 +90,7 @@ export function AuthPage({ title, children, error, footnote }: AuthPageProps) {
 
   const head = <AuthHead title={title} />;
 
-  const foot = (
-    <AuthFoot error={error} footnote={footnote}>
-      {children}
-    </AuthFoot>
-  );
+  const foot = <AuthFoot error={error}>{children}</AuthFoot>;
 
   if (large) {
     return (

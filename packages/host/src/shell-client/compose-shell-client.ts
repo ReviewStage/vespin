@@ -190,7 +190,7 @@ const composedShellClient = (options: ShellClientOptions) =>
         services,
       );
 
-      const operator = yield* createOperatorClient({
+      const operator = createOperatorClient({
         report,
         gateway: assembly.gateway,
         acts: assembly.acts,

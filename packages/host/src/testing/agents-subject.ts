@@ -1495,6 +1495,7 @@ export function subject(
       modelsMoved: composer.modelsMoved,
       member: () => ({ userId: accountId() ?? "user-dana", name: "Dana" }),
       repositoriesMoved: Effect.void,
+      preferenceRows: { shown: () => [], held: () => [] },
     }).pipe(Effect.provide(noNetwork));
 
     const transcripts = (

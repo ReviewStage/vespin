@@ -314,21 +314,12 @@ export function useCommentMedia(
   const pictures = usePictures(PICTURE_OWNER.TASK, taskId ?? "", pictureIds);
   const [round, setRound] = useState(0);
   const asked = useRef(new Set<string>());
-  const mounted = useRef(true);
-
-  useEffect(() => {
-    mounted.current = true;
-
-    return () => {
-      mounted.current = false;
-    };
-  }, []);
 
   useEffect(() => {
     if (taskId === undefined || thread === undefined) return;
 
     const landed = (id: string, file: CommentFileRead) => {
-      if (mounted.current) setRead((held) => new Map(held).set(id, file));
+      setRead((held) => new Map(held).set(id, file));
     };
 
     for (const file of threadFiles(thread).filter((each) => !pictured(each))) {

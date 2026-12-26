@@ -252,7 +252,6 @@ export const WEBHOOK_WORDS = {
   NEW_SECRET_RUNNING: "Making",
   CURL_LABEL: "Example request",
   CURL_DETAIL: "Replace <YOUR_SECRET> with the secret you copied.",
-  CURL_WHAT: "curl command",
   SECRET_PLACEHOLDER: "<YOUR_SECRET>",
   TEST_LABEL: "Test",
   SEND_TEST: "Send test payload",

@@ -55,20 +55,16 @@ export function descriptionHead(text: string): string {
 }
 
 export function descriptionBlocks(text: string): readonly DescriptionBlock[] {
-  return blocksIn(text, keptMarkdownTree(text));
+  return descriptionBlocksIn(text, keptMarkdownTree(text));
 }
 
 export function descriptionHeadBlocks(text: string): readonly DescriptionBlock[] {
   const head = descriptionHead(text);
 
-  return blocksIn(head, markdownTree(head));
+  return descriptionBlocksIn(head, markdownTree(head));
 }
 
 export function descriptionBlocksIn(text: string, tree: Root): readonly DescriptionBlock[] {
-  return blocksIn(text, tree);
-}
-
-function blocksIn(text: string, tree: Root): readonly DescriptionBlock[] {
   const nodes = tree.children;
   const shift = text.startsWith(BYTE_ORDER_MARK) ? BYTE_ORDER_MARK.length : 0;
 

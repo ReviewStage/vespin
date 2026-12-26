@@ -1,6 +1,5 @@
 import { PRODUCT_PICTURE_KIND } from "@repo/features/analytics";
 import { CHAT_PIECE, chatPieces } from "@repo/features/chat-picture-places";
-import { isAudioType, isVideoType } from "@repo/features/conversation-picture-wire";
 import { inboxAttachmentOf, inboxPictureDestination } from "@repo/features/inbox-attachment-link";
 import { inboxAskingThread } from "@repo/features/inbox-digest";
 import { FEED_NEED, FEED_NEED_WORDS } from "@repo/features/inbox-feed-model";
@@ -61,12 +60,7 @@ type ManagerChatPicture = Extract<
 function isManagerPicture(
   attachment: ManagerThreadMessage["attachments"][number],
 ): attachment is ManagerChatPicture {
-  return (
-    "id" in attachment &&
-    !isVideoType(attachment.mediaType) &&
-    !isAudioType(attachment.mediaType) &&
-    attachment.mediaType.startsWith("image/")
-  );
+  return "id" in attachment && attachment.mediaType.startsWith("image/");
 }
 
 function ManagerAskContext({

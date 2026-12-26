@@ -17,13 +17,10 @@ const SCREEN_RECT = Schema.Struct({
 export type ScreenRect = typeof SCREEN_RECT.Type;
 
 const SETTINGS_WINDOW = Schema.Struct({
-  x: Schema.Finite,
-  y: Schema.Finite,
-  width: Schema.Finite,
-  height: Schema.Finite,
+  ...SCREEN_RECT.fields,
   front: Schema.Boolean,
   pressed: Schema.Boolean,
-  list: Schema.optionalKey(Schema.NullOr(SCREEN_RECT)),
+  list: Schema.NullOr(SCREEN_RECT),
 });
 
 export type SettingsWindow = typeof SETTINGS_WINDOW.Type;
@@ -43,9 +40,9 @@ const HELPER_LINE = Schema.Union([
   Schema.Struct({
     kind: Schema.Literal(HELPER_LINE_KIND.SETTINGS),
     window: Schema.NullOr(SETTINGS_WINDOW),
-    banner: Schema.optionalKey(Schema.NullOr(SCREEN_RECT)),
-    releases: Schema.optionalKey(Schema.Finite),
-    running: Schema.optionalKey(Schema.Boolean),
+    banner: Schema.NullOr(SCREEN_RECT),
+    releases: Schema.Finite,
+    running: Schema.Boolean,
   }),
   Schema.Struct({
     kind: Schema.Literal(HELPER_LINE_KIND.SYMBOLS),
@@ -93,9 +90,9 @@ export function permissionGuideHelper(): PermissionGuideHelper {
     if (line.kind === HELPER_LINE_KIND.SETTINGS) {
       const watched = {
         settings: line.window,
-        banner: line.banner ?? null,
-        releases: line.releases ?? 0,
-        running: line.running ?? line.window !== null,
+        banner: line.banner,
+        releases: line.releases,
+        running: line.running,
       };
 
       for (const listener of watching) listener(watched);

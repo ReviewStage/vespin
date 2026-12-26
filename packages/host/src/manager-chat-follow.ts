@@ -67,6 +67,7 @@ import {
   type HeldKeeping,
   type HeldKeptNested,
   type HeldKeptStore,
+  keptAsIs,
   keptHeld,
   keptNested,
   NOT_STORED,
@@ -644,15 +645,13 @@ function keptThreads(
 }
 
 function keptPins(store: HeldKeptStore | undefined): HeldKeeping<string, AppManagerChatPins> {
-  return keptHeld(store, {
+  return keptAsIs(store, {
     read: "managerChatPins",
     version: 1,
     entries: KEPT_CHATS,
     characters: KEPT_RUN_CHARACTERS,
     keyOf: (agentId: string) => agentId,
     schema: managerThreadsPageViewSchema,
-    keptOf: (pins: AppManagerChatPins) => pins,
-    rowsOf: (kept): AppManagerChatPins => kept,
   });
 }
 

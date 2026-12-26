@@ -61,6 +61,7 @@ import {
   HELD_KEPT_CHARACTERS_EACH,
   type HeldKept,
   type HeldKeptStore,
+  keptAsIs,
   keptHeld,
   keptWhile,
   NOT_STORED,
@@ -484,14 +485,12 @@ function keptParts(store: HeldKeptStore) {
 export function keptAgentPublished(
   store: HeldKeptStore,
 ): HeldKept<string, AgentPullRequestAnswerView> {
-  const kept = keptHeld(store, {
+  const kept = keptAsIs(store, {
     read: KEPT_AGENT_PUBLISHED_READ,
     version: 1,
     entries: KEPT_AGENT_PUBLISHED,
     keyOf: (agentId: string) => agentId,
     schema: agentPullRequestAnswerSchema,
-    keptOf: (answer: Answered<AgentPullRequestAnswerView>) => answer,
-    rowsOf: (answer: Answered<AgentPullRequestAnswerView>) => answer,
   });
 
   return {

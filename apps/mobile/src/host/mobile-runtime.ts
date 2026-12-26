@@ -23,7 +23,6 @@ export type MobileHostStartOptions = Omit<
   MobileHostOptions,
   "httpClient" | "fork" | "watchServiceCalls" | "watchGate" | "firstDrawn"
 > & {
-  readonly httpClient?: Layer.Layer<HttpClient.HttpClient>;
   readonly errorReporting?: Layer.Layer<never>;
 };
 
@@ -100,8 +99,7 @@ function launchDrawn(): LaunchDrawn {
 export async function startMobileHost(
   options: MobileHostStartOptions,
 ): Promise<StandingMobileHost> {
-  const { errorReporting, httpClient: given, ...launch } = options;
-  const httpClient = given ?? FetchHttpClient.layer;
+  const { errorReporting, ...launch } = options;
   let runtime: ManagedRuntime.ManagedRuntime<MobileHostTag, unknown>;
   const firstDrawn = launchDrawn();
 
@@ -113,7 +111,7 @@ export async function startMobileHost(
     Layer.provideMerge(
       composeMobile({
         ...launch,
-        httpClient,
+        httpClient: FetchHttpClient.layer,
         watchServiceCalls: notingInboxRead,
         watchGate: notingGateStep,
         firstDrawn: firstDrawn.drawn,

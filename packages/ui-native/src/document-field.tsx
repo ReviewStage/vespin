@@ -200,7 +200,6 @@ interface DocumentFieldProps {
   readonly ref?: Ref<DocumentFieldHandle> | undefined;
   readonly value: string;
   readonly onChange: (markdown: string) => void;
-  readonly files?: ReadonlySet<string> | undefined;
   readonly repository?: string | null | undefined;
   readonly placeholder?: string | undefined;
   readonly editable?: boolean | undefined;
@@ -580,7 +579,7 @@ function nativeRun(
   };
 }
 
-function toldRun(run: NativeToldRun, files: ReadonlySet<string>): InlineRun {
+function toldRun(run: NativeToldRun): InlineRun {
   if ("text" in run) {
     const marks = run.marks.filter((mark): mark is InlineMark => MARKS.has(mark));
 
@@ -594,7 +593,7 @@ function toldRun(run: NativeToldRun, files: ReadonlySet<string>): InlineRun {
   if ("media" in run) return { kind: INLINE_RUN.RAW, source: run.media.source };
 
   if ("table" in run) return { kind: INLINE_RUN.RAW, source: run.table.source };
-  const [only, ...rest] = pillRuns(run.pill.markdown, files);
+  const [only, ...rest] = pillRuns(run.pill.markdown, NO_FILES);
 
   if (only?.kind === PILL_RUN.PILL && rest.length === 0)
     return { kind: INLINE_RUN.PILL, pill: only.pill };
@@ -614,13 +613,13 @@ const LIST_MARKERS: ReadonlyMap<string, ListMarker> = new Map(
   Object.values(LIST_MARKER).map((marker) => [marker, marker]),
 );
 
-function toldLine(line: NativeToldLine, files: ReadonlySet<string>): FieldLine {
+function toldLine(line: NativeToldLine): FieldLine {
   return {
     ...line,
     kind: BLOCK_KINDS.get(line.kind) ?? BLOCK_KIND.PARAGRAPH,
     locked: line.locked === undefined ? undefined : LOCKED_KINDS.get(line.locked),
     marker: line.marker === undefined ? undefined : LIST_MARKERS.get(line.marker),
-    runs: line.runs.map((run) => toldRun(run, files)),
+    runs: line.runs.map((run) => toldRun(run)),
   };
 }
 
@@ -628,7 +627,6 @@ function FieldWords({
   ref,
   value,
   onChange,
-  files = NO_FILES,
   repository = null,
   placeholder,
   editable,
@@ -664,10 +662,7 @@ function FieldWords({
     return () => cancelAnimationFrame(frame);
   }, [ready]);
 
-  const read = useMemo(
-    () => (ready ? documentBlocks(base, files) : NO_BLOCKS),
-    [ready, base, files],
-  );
+  const read = useMemo(() => (ready ? documentBlocks(base) : NO_BLOCKS), [ready, base]);
 
   const drawn = useMemo(
     () =>
@@ -888,8 +883,8 @@ function FieldWords({
       return undefined;
     }
 
-    const edited = editedBlocks(told.lines.map((line) => toldLine(line, files)));
-    const pieces = writtenPieces(handed.markdown, edited, files, read);
+    const edited = editedBlocks(told.lines.map((line) => toldLine(line)));
+    const pieces = writtenPieces(handed.markdown, edited, NO_FILES, read);
 
     const wrote = writtenSpans(
       pieces,

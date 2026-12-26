@@ -2,7 +2,6 @@ import type { WireRecord } from "@repo/wire";
 import { Effect } from "effect";
 import type { GatewayMethodTable } from "./methods.js";
 import {
-  type GatewayClientIdentity,
   type GatewayError,
   type GatewayEventKind,
   type GatewayMethod,
@@ -30,7 +29,6 @@ export interface GatewayHost extends GatewayClient {
 
 export interface GatewayHostOptions {
   methods: GatewayMethodTable;
-  client: GatewayClientIdentity;
 }
 
 function refused(refusal: GatewayRefusal): GatewayCallResult {
@@ -39,7 +37,6 @@ function refused(refusal: GatewayRefusal): GatewayCallResult {
 
 export function gatewayHost(options: GatewayHostOptions): GatewayHost {
   const listeners = new Map<GatewayEventKind, Set<GatewayEventListener>>();
-  const context = { client: options.client };
 
   return {
     call: (method, params = {}) =>
@@ -52,7 +49,7 @@ export function gatewayHost(options: GatewayHostOptions): GatewayHost {
           );
         }
 
-        return Effect.suspend(() => handler(params, context)).pipe(
+        return Effect.suspend(() => handler(params)).pipe(
           Effect.withErrorReporting({ defectsOnly: true }),
           Effect.map((result): GatewayCallResult => ({ ok: true, result })),
           Effect.catch((refusal) => Effect.succeed(refused(refusal))),

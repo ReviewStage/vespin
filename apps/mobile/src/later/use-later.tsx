@@ -7,20 +7,16 @@ import {
   type LaterKnownSubject,
   type LaterSubject,
 } from "@repo/features/later-wire";
-import { LATER_WORDS, laterRowOn } from "@repo/features/later-words";
+import { laterRowOn } from "@repo/features/later-words";
 import { LIVE_READ } from "@repo/features/live-wire";
-import { VERB } from "@repo/features/words";
 import { ACT_KIND } from "@repo/host/acts";
 import type { AppStateSnapshot } from "@repo/host/app-state";
 import { selectAccount } from "@repo/host/app-state-reads";
 import { type HeldStanding, heldValue, standingHolds } from "@repo/host/held-read";
 import {
-  GLYPH,
   type LongPressGroup,
   MESSAGE_MARK_LOOK,
   type MessageReminded,
-  ROW_ACTION_TONE,
-  type RowAction,
   useMinute,
 } from "@repo/ui-native";
 import { useQuery } from "@tanstack/react-query";
@@ -89,14 +85,6 @@ export interface Later {
   ) => LaterMenu;
   readonly clearDue: (on: (subject: LaterKnownSubject) => boolean) => boolean;
   readonly marked: (subject: LaterSubject) => MessageReminded | undefined;
-  readonly rowMenu: (
-    row: LaterShownRow,
-    onOpen: (row: LaterShownRow) => void,
-  ) => readonly LongPressGroup[];
-  readonly rowSwipes: (row: LaterShownRow) => {
-    readonly leading: readonly LaterMenu[];
-    readonly trailing: readonly RowAction[];
-  };
   readonly sheet: ReactNode;
 }
 
@@ -186,27 +174,6 @@ export function useLater(): Later {
     [menuOf, retime, laterOn, removeRow],
   );
 
-  const rowTimes = useCallback(
-    (row: LaterShownRow): LaterMenu =>
-      menuOf({
-        onLater: (until) => retime(row, row.subject, until),
-        onRemove: undefined,
-        standing: row.remindAt ?? undefined,
-      }),
-    [menuOf, retime],
-  );
-
-  const removeAct = useCallback(
-    (row: LaterShownRow, tone: RowAction["tone"]): RowAction => ({
-      label: LATER_WORDS.REMOVE,
-      heard: LATER_WORDS.REMOVE,
-      symbol: GLYPH.INBOX,
-      tone,
-      onPress: () => removeRow(row),
-    }),
-    [removeRow],
-  );
-
   return useMemo((): Later => {
     const on = (subject: LaterSubject) => laterRowOn(rows, subject);
 
@@ -265,36 +232,7 @@ export function useLater(): Later {
             }
           : { look: MESSAGE_MARK_LOOK.UPCOMING, at: row.remindAt };
       },
-      rowMenu: (row, onOpen) => [
-        [rowTimes(row)],
-        [
-          {
-            label: VERB.OPEN,
-            heard: VERB.OPEN,
-            symbol: GLYPH.OPEN,
-            tone: ROW_ACTION_TONE.NEUTRAL,
-            onPress: () => onOpen(row),
-          },
-          removeAct(row, ROW_ACTION_TONE.NEUTRAL),
-        ],
-      ],
-      rowSwipes: (row) => ({
-        leading: [rowTimes(row)],
-        trailing: [removeAct(row, ROW_ACTION_TONE.DESTRUCTIVE)],
-      }),
       sheet,
     };
-  }, [
-    rows,
-    held.standing,
-    acts,
-    laterOn,
-    pickOf,
-    laterMenu,
-    rowTimes,
-    removeRow,
-    removeAct,
-    now,
-    sheet,
-  ]);
+  }, [rows, held.standing, acts, laterOn, pickOf, laterMenu, removeRow, now, sheet]);
 }
