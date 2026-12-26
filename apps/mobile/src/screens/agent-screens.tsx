@@ -86,12 +86,7 @@ import type { StopAgentsWords } from "@repo/features/tasks-model";
 import { TRANSCRIPT_COPY, type TranscriptCopy } from "@repo/features/transcript-copy";
 import { blankAgentLine } from "@repo/features/voice-call-words";
 import { PATH_OPENS } from "@repo/features/words";
-import {
-  selectInboxReader,
-  selectSyncApplied,
-  selectWorkspaces,
-  shareAppState,
-} from "@repo/host/app-state-reads";
+import { selectInboxReader, selectWorkspaces, shareAppState } from "@repo/host/app-state-reads";
 import { HELD_STANDING, heldValue, standingHolds } from "@repo/host/held-read";
 import { APP_COMMAND, APP_SHORTCUTS } from "@repo/settings/shortcuts";
 import {
@@ -254,6 +249,7 @@ import { useTranscriptWriters } from "../agents/use-transcript-writers.js";
 import { useWarmAgent } from "../agents/use-warm-agent.js";
 import { AppReadyCount } from "../app-ready.js";
 import { attachMenu } from "../attach-menu.js";
+import { recordSurfaceOpen } from "../crash-reports.js";
 import { appStateQuery } from "../host/app-state-query.js";
 import { useTitleLinkNames } from "../inbox/preview-link-names.js";
 import { drawSetupResult } from "../inbox/setup-cards.js";
@@ -320,9 +316,8 @@ function keptMembersHeld(
 const TRANSCRIPT_OPEN = {
   family: SURFACE_FAMILY.TRANSCRIPTS,
   kind: SURFACE_KIND.TRANSCRIPT,
+  sync: SYNC_FAMILY.TRANSCRIPTS.switch,
 } as const;
-
-const SELECT_TRANSCRIPTS_APPLIED = selectSyncApplied(SYNC_FAMILY.TRANSCRIPTS.switch);
 
 const UNLISTED_AGENT = "Agent";
 
@@ -901,23 +896,17 @@ const AgentConversation = memo(function AgentConversation({
 
   const timesTranscript = shown !== undefined && shown.kind !== AGENT_KIND.MANAGER;
 
-  const { data: switched = false } = useQuery({
-    ...appStateQuery,
-    select: SELECT_TRANSCRIPTS_APPLIED,
-  });
-
-  const timed = useMemo(() => ({ ...TRANSCRIPT_OPEN, switched }), [switched]);
-
   const surfaceOpenDrawn = useSurfaceOpenSpan(
     id,
     {
       heldSome: (transcript?.messages.length ?? 0) > 0 || (transcript?.pages ?? 0) > 0,
       heldNewest: transcript?.word?.caughtUp === true,
     },
-    timesTranscript ? timed : undefined,
+    timesTranscript ? TRANSCRIPT_OPEN : undefined,
     timesTranscript
       ? { newest: transcript?.word?.caughtUp === true, rows: transcript?.messages.length ?? 0 }
       : undefined,
+    recordSurfaceOpen,
   );
 
   const transcriptDrawn = useCallback(() => {

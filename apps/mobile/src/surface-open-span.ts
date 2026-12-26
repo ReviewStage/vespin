@@ -2,12 +2,16 @@ import {
   coldOpens,
   placeholderDrawnWithin,
   SURFACE_PLATFORM,
+  type SurfaceOpenAttributes,
   type SurfaceOpenStart,
   surfaceOpenAttributes,
   visitedOpens,
 } from "@repo/features/surface-open";
+import type { SyncSwitch } from "@repo/features/sync-families";
+import type { AppStateSnapshot } from "@repo/host/app-state";
+import { useQuery } from "@tanstack/react-query";
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
-import { recordSurfaceOpen } from "./crash-reports.js";
+import { appStateQuery } from "./host/app-state-query.js";
 import { picksBetween } from "./row-picks.js";
 import { lastPressInBetween, lastTouchBetween } from "./taps.js";
 
@@ -21,7 +25,9 @@ interface SurfaceOpening {
 
 type SurfaceHeld = Pick<SurfaceOpenStart, "heldSome" | "heldNewest">;
 
-type SurfaceTimed = Pick<SurfaceOpenStart, "family" | "kind" | "switched">;
+interface SurfaceTimed extends Pick<SurfaceOpenStart, "family" | "kind"> {
+  readonly sync: SyncSwitch;
+}
 
 interface OpenSnapshot {
   readonly of: string;
@@ -34,10 +40,20 @@ interface FirstDraw {
   readonly newest: boolean;
 }
 
+export type RecordSurfaceOpen = (
+  startedAt: number,
+  endedAt: number,
+  attributes: SurfaceOpenAttributes,
+) => void;
+
 export interface SurfaceOpenDraw {
   readonly newest: boolean;
   readonly rows: number;
 }
+
+const NO_SWITCHES: readonly SyncSwitch[] = [];
+
+const selectApplied = (state: AppStateSnapshot) => state.syncApplied;
 
 let lastOpenAt = Number.NEGATIVE_INFINITY;
 
@@ -67,7 +83,9 @@ export function useSurfaceOpenSpan(
   held: SurfaceHeld,
   timed: SurfaceTimed | undefined,
   draw: SurfaceOpenDraw | undefined,
+  record: RecordSurfaceOpen,
 ): () => void {
+  const { data: applied = NO_SWITCHES } = useQuery({ ...appStateQuery, select: selectApplied });
   const [snapshot, setSnapshot] = useState(() => snapshotOf(of, held));
   const [drawn, setDrawn] = useState<FirstDraw | undefined>(undefined);
   const [opening, setOpening] = useState<SurfaceOpening | undefined>(undefined);
@@ -88,12 +106,20 @@ export function useSurfaceOpenSpan(
   useEffect(() => {
     if (timed === undefined || opening !== undefined) return;
     lastOpenAt = Math.max(lastOpenAt, performance.now());
+    const { family, kind, sync } = timed;
+
     setOpening({
-      start: { ...timed, ...snapshot.held, visited: wasVisited(timed.kind, snapshot.of) },
+      start: {
+        family,
+        kind,
+        switched: applied.includes(sync),
+        ...snapshot.held,
+        visited: wasVisited(kind, snapshot.of),
+      },
       startedAt: snapshot.startedAt,
-      cold: isCold(timed.kind),
+      cold: isCold(kind),
     });
-  }, [timed, opening, snapshot]);
+  }, [timed, opening, snapshot, applied]);
 
   useEffect(() => {
     if (opening === undefined || ended.current === opening || drawn === undefined) return;
@@ -102,7 +128,7 @@ export function useSurfaceOpenSpan(
     ended.current = opening;
 
     const end = (endedAt: number) =>
-      recordSurfaceOpen(
+      record(
         epochOf(opening.startedAt),
         epochOf(endedAt),
         surfaceOpenAttributes(opening.start, {
@@ -120,7 +146,7 @@ export function useSurfaceOpenSpan(
     }
 
     requestAnimationFrame(() => end(performance.now()));
-  }, [opening, drawn, draw]);
+  }, [opening, drawn, draw, record]);
 
   return useCallback(() => {
     setDrawn((was) => was ?? { at: performance.now(), newest: drawNow.current?.newest === true });
