@@ -15,6 +15,8 @@ const STATE_FOLDER = `${WORKSPACE}/${SANDBOX_STATE_FOLDER}`;
 
 const STATE_FOLDER_TO_AGENT = `if [ -d ${STATE_FOLDER} ] && [ ! -L ${STATE_FOLDER} ]; then chown ${AGENT_USER} ${STATE_FOLDER}; fi`;
 
+const COPY_FAILURES_CLEARED = `rm -rf ${WORKSPACE}/${REPOSITORY_SANDBOX_CONTRACT.PATH.CHECKOUT_FAILED} ${WORKSPACE}/${REPOSITORY_SANDBOX_CONTRACT.PATH.COPIES_FAILED}`;
+
 export const SAFE_DIRECTORY_DECLARED = `{ git config --system --get-all safe.directory 2>/dev/null | grep -Fxq '*' || git config --system --add safe.directory '*'; }; chmod a+r "\${GIT_CONFIG_SYSTEM:-/etc/gitconfig}"`;
 
 function foldersToAgent(root: string): readonly string[] {
@@ -34,6 +36,7 @@ const TO_AGENT = [
   "set -e",
   `chown ${AGENT_USER} ${WORKSPACE}`,
   STATE_FOLDER_TO_AGENT,
+  COPY_FAILURES_CLEARED,
   SAFE_DIRECTORY_DECLARED,
   ...foldersToAgent(WORKSPACE),
   `if mountpoint -q ${SEED}; then`,
@@ -59,6 +62,7 @@ export const WORKSPACE_OPENED_TO_AGENT: CommandAsk = asRoot([
   "set -e",
   `chown ${AGENT_USER} ${WORKSPACE}`,
   STATE_FOLDER_TO_AGENT,
+  COPY_FAILURES_CLEARED,
   SAFE_DIRECTORY_DECLARED,
 ]);
 

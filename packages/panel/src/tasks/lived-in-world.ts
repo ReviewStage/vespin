@@ -490,6 +490,7 @@ const CHIEF_OF_STAFF: ListedAgent = {
   workspaceId: LIVED_IN_WORKSPACE_ID,
   kind: AGENT_KIND.MANAGER,
   managerRole: MANAGER_ROLE.CHIEF_OF_STAFF,
+  isPrivate: true,
   face: {
     character: MANAGER_FACE_CHARACTER.GHOST,
     color: MANAGER_FACE_COLOR.ORANGE,

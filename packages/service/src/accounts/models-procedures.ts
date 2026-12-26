@@ -20,9 +20,9 @@ export function modelsProcedures(seams: ModelsProcedureSeams) {
   const signedIn = hosted.models.use(accountMiddleware(seams.resolveUserId));
 
   return signedIn.router({
-    list: handle(hostedOperations["models.list"], function* ({ input, userId }) {
+    list: handle(hostedOperations["models.list"], function* ({ input, db, userId }) {
       const read = yield* (yield* ModelCatalog).read;
-      const workspaceId = yield* keysWorkspaceOf(userId, input?.workspaceId);
+      const workspaceId = yield* keysWorkspaceOf(db, input?.workspaceId);
 
       const fastOffer = yield* hostedStoreOrUnavailable(accountFastOffer(userId, workspaceId));
 

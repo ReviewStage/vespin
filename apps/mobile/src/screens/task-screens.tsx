@@ -149,11 +149,7 @@ import {
   VERB,
 } from "@repo/features/words";
 import { taskKey } from "@repo/features/workspace-key";
-import {
-  isChiefOfStaff,
-  managerChatUnread,
-  managerShownPrivate,
-} from "@repo/features/workspace-managers-model";
+import { isChiefOfStaff, managerChatUnread } from "@repo/features/workspace-managers-model";
 import type { Workspace } from "@repo/features/workspace-wire";
 import { selectInboxReader, selectWorkspaces } from "@repo/host/app-state-reads";
 import { HELD_STANDING, type HeldRead, heldValue } from "@repo/host/held-read";
@@ -269,6 +265,7 @@ import { useAgentRowActs, useHeldAgentStep } from "../agents/use-agent.js";
 import { useArchiveAsk } from "../agents/use-agent-actions.js";
 import { useMarkManagerRead, useWorkspaceManagers } from "../agents/use-managers.js";
 import { useWorkspaceStepOf } from "../agents/use-messages-made.js";
+import { useTasksOpened } from "../agents/use-tasks-opened.js";
 import { appStateQuery } from "../host/app-state-query.js";
 import { useWholeListRead } from "../host/host-provider.js";
 import { useInboxWaiting } from "../inbox/inbox-groups.js";
@@ -2479,12 +2476,15 @@ export function useAgentRowAsk(): AgentAsking {
   const [asked, setAsked] = useState<AskedAgent>();
   const archiveAsk = useArchiveAsk(asked?.agentId ?? "");
   const archiveAskNow = useRef(archiveAsk);
+  const readOpened = useTasksOpened();
+  const tasksOpened = useRef(readOpened);
   const raised = useRef(0);
   const { title, message, act } = archiveAsk.question;
 
   useEffect(() => {
     archiveAskNow.current = archiveAsk;
-  }, [archiveAsk]);
+    tasksOpened.current = readOpened;
+  }, [archiveAsk, readOpened]);
 
   return useMemo(() => {
     const letGo = () => setAsked((was) => (was === undefined ? was : { ...was, presented: false }));
@@ -2502,7 +2502,13 @@ export function useAgentRowAsk(): AgentAsking {
       },
       remove: ({ agentId, name, archived }, asker) => {
         raised.current += 1;
-        setAsked({ agentId, asker, presented: true, deleting: deleteAgentWords(name, archived) });
+        const mine = raised.current;
+        letGo();
+        void tasksOpened.current(agentId).then((opened) => {
+          if (raised.current !== mine) return;
+          const deleting = deleteAgentWords(name, archived, opened);
+          setAsked({ agentId, asker, presented: true, deleting });
+        });
       },
       question: (agentId, asker) => {
         if (asked === undefined || asked.agentId !== agentId || asked.asker !== asker) {
@@ -2732,7 +2738,7 @@ export function ManagerTaskRow({
         badged: among === MANAGER_ROW_AMONG.OTHERS,
         face,
         working: state === GLYPH_STATE.WORKING,
-        isPrivate: managerShownPrivate(agent),
+        isPrivate: agent.isPrivate,
       }}
       unread={unread}
       agents={state === GLYPH_STATE.FAILED ? { kind: TASK_AGENTS_STATUS.FAILED } : undefined}

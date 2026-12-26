@@ -1,10 +1,12 @@
 import { createHash, randomBytes } from "node:crypto";
 import { TRIGGER_PROVIDER, type TriggerProvider } from "@repo/features/trigger-catalog";
-import { and, asc, eq, gt, lte, sql } from "drizzle-orm";
+import { and, asc, eq, gt, lte, type SQL, sql } from "drizzle-orm";
 import { DateTime, Duration, Effect, Option, Schema } from "effect";
 import { SqlSchema } from "effect/sql";
+import { MemberDatabaseSchema } from "../core/member-database.js";
 import { Database } from "../core/query.js";
 import { findRows, type RowOf } from "../core/rows.js";
+import type { MemberDatabase } from "../core/scoped-db.js";
 import { TXID_RETURNING, TxidRowSchema } from "../core/txid.js";
 import {
   INSTALL_INTENT_PROVIDER,
@@ -87,31 +89,48 @@ const upsertInstallation = SqlSchema.findAll({
     ),
 });
 
-const writeDeleted = SqlSchema.findAll({
-  Request: Schema.Struct({
-    provider: ProviderSchema,
-    externalId: Schema.String,
-    organizationId: Schema.optionalKey(Schema.String),
-    now: Schema.Date,
-  }),
-  Result: TxidRowSchema,
-  execute: ({ provider, externalId, organizationId, now }) =>
+const NamedInstallationSchema = Schema.Struct({
+  provider: ProviderSchema,
+  externalId: Schema.String,
+  now: Schema.Date,
+});
+
+function standingInstallation(provider: TriggerProvider, externalId: string): SQL | undefined {
+  return and(
+    eq(integrationInstallation.provider, provider),
+    eq(integrationInstallation.externalId, externalId),
+    eq(integrationInstallation.status, INTEGRATION_INSTALLATION_STATUS.ACTIVE),
+  );
+}
+
+const writeDeleted = SqlSchema.void({
+  Request: NamedInstallationSchema,
+  execute: ({ provider, externalId, now }) =>
     Database.use((db) =>
       db
         .update(integrationInstallation)
         .set({ status: INTEGRATION_INSTALLATION_STATUS.DELETED, updatedAt: now })
-        .where(
-          and(
-            eq(integrationInstallation.provider, provider),
-            eq(integrationInstallation.externalId, externalId),
-            eq(integrationInstallation.status, INTEGRATION_INSTALLATION_STATUS.ACTIVE),
-            organizationId === undefined
-              ? undefined
-              : eq(integrationInstallation.organizationId, organizationId),
-          ),
-        )
-        .returning(TXID_RETURNING),
+        .where(standingInstallation(provider, externalId)),
     ),
+});
+
+const writeDisconnected = SqlSchema.findAll({
+  Request: Schema.Struct({
+    ...NamedInstallationSchema.fields,
+    db: MemberDatabaseSchema,
+    workspaceId: Schema.String,
+  }),
+  Result: TxidRowSchema,
+  execute: ({ db, provider, externalId, workspaceId, now }) =>
+    db
+      .updateIntegrationInstallations(
+        { status: INTEGRATION_INSTALLATION_STATUS.DELETED, updatedAt: now },
+        and(
+          standingInstallation(provider, externalId),
+          eq(integrationInstallation.organizationId, workspaceId),
+        ),
+      )
+      .returning(TXID_RETURNING),
 });
 
 const findActiveWorkspace = SqlSchema.findOneOption({
@@ -122,22 +141,16 @@ const findActiveWorkspace = SqlSchema.findOneOption({
       db
         .select({ organizationId: integrationInstallation.organizationId })
         .from(integrationInstallation)
-        .where(
-          and(
-            eq(integrationInstallation.provider, provider),
-            eq(integrationInstallation.externalId, externalId),
-            eq(integrationInstallation.status, INTEGRATION_INSTALLATION_STATUS.ACTIVE),
-          ),
-        ),
+        .where(standingInstallation(provider, externalId)),
     ),
 });
 
 const findWorkspaceInstallations = findRows({
-  Request: Schema.String,
-  execute: (organizationId) =>
-    Database.use((db) =>
-      db
-        .select({
+  Request: Schema.Struct({ db: MemberDatabaseSchema, workspaceId: Schema.String }),
+  execute: ({ db, workspaceId }) =>
+    db
+      .selectIntegrationInstallations(
+        {
           provider: integrationInstallation.provider,
           externalId: integrationInstallation.externalId,
           status: integrationInstallation.status,
@@ -145,11 +158,10 @@ const findWorkspaceInstallations = findRows({
           linkedByUserId: integrationInstallation.linkedByUserId,
           createdAt: integrationInstallation.createdAt,
           updatedAt: integrationInstallation.updatedAt,
-        })
-        .from(integrationInstallation)
-        .where(eq(integrationInstallation.organizationId, organizationId))
-        .orderBy(asc(integrationInstallation.createdAt), asc(integrationInstallation.externalId)),
-    ),
+        },
+        eq(integrationInstallation.organizationId, workspaceId),
+      )
+      .orderBy(asc(integrationInstallation.createdAt), asc(integrationInstallation.externalId)),
 });
 
 const insertIntent = SqlSchema.void({
@@ -230,17 +242,19 @@ export function linkIntegrationInstallation(
 export function markIntegrationInstallationDeleted(
   provider: TriggerProvider,
   externalId: string,
-  organizationId?: string,
+): TaskStoreEffect<void> {
+  return Effect.flatMap(DateTime.nowAsDate, (now) => writeDeleted({ provider, externalId, now }));
+}
+
+export function disconnectIntegrationInstallation(
+  db: MemberDatabase,
+  provider: TriggerProvider,
+  externalId: string,
+  workspaceId: string,
 ): TaskStoreEffect<Option.Option<string>> {
   return Effect.flatMap(DateTime.nowAsDate, (now) =>
-    Effect.map(
-      writeDeleted({
-        provider,
-        externalId,
-        now,
-        ...(organizationId === undefined ? undefined : { organizationId }),
-      }),
-      (rows) => Option.map(Option.fromNullishOr(rows[0]), (row) => row.txid),
+    Effect.map(writeDisconnected({ db, provider, externalId, workspaceId, now }), (rows) =>
+      Option.map(Option.fromNullishOr(rows[0]), (row) => row.txid),
     ),
   );
 }
@@ -255,25 +269,26 @@ export function activeInstallationWorkspace(
 }
 
 export function workspaceIntegrationInstallations(
-  organizationId: string,
+  db: MemberDatabase,
+  workspaceId: string,
 ): TaskStoreEffect<readonly IntegrationInstallation[]> {
-  return findWorkspaceInstallations(organizationId);
+  return findWorkspaceInstallations({ db, workspaceId });
 }
 
 export function openIntegrationInstallIntent(
+  db: MemberDatabase,
   provider: InstallIntentProvider,
-  userId: string,
-  organizationId: string,
+  workspaceId: string,
 ): TaskStoreEffect<string> {
   return Effect.gen(function* () {
     const state = randomBytes(STATE_BYTES).toString("base64url");
     const now = yield* DateTime.now;
-    yield* deleteExpiredIntents({ userId, now: DateTime.toDateUtc(now) });
+    yield* deleteExpiredIntents({ userId: db.userId, now: DateTime.toDateUtc(now) });
     yield* insertIntent({
       stateHash: stateHashOf(state),
       provider,
-      userId,
-      organizationId,
+      userId: db.userId,
+      organizationId: workspaceId,
       expiresAt: DateTime.toDateUtc(DateTime.addDuration(now, INTEGRATION_INSTALL_INTENT_LIFETIME)),
       now: DateTime.toDateUtc(now),
     });

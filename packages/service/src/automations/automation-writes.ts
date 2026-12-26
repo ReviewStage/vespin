@@ -1,5 +1,6 @@
 import { createHash, randomBytes } from "node:crypto";
 import type { DatabaseServices, StoreFailure } from "@repo/database/core/query";
+import { type MemberDatabase, memberDb } from "@repo/database/core/scoped-db";
 import { INTEGRATION_INSTALLATION_STATUS } from "@repo/database/integration-vocabulary";
 import { readVisibleAgent } from "@repo/database/models/agent-store";
 import {
@@ -19,7 +20,7 @@ import {
 } from "@repo/database/models/automation-store";
 import { workspaceIntegrationInstallations } from "@repo/database/models/integration-installation-store";
 import { recordOrigin } from "@repo/database/models/origins";
-import { workspaceSlackInstallation } from "@repo/database/models/slack-installation-store";
+import { reachedSlackInstallation } from "@repo/database/models/slack-installation-store";
 import { isWorkspaceMember, personalWorkspaceOf } from "@repo/database/models/workspace-store";
 import { ORIGIN_KIND } from "@repo/database/origin-vocabulary";
 import { AGENT_STATUS, type AgentRunsOnRequest } from "@repo/features/agent-wire";
@@ -288,17 +289,18 @@ const triggerConfigured = /* @__PURE__ */ Effect.fnUntraced(function* (
 });
 
 const triggerConnected = /* @__PURE__ */ Effect.fnUntraced(function* (
+  db: MemberDatabase,
   organizationId: string,
   provider: TriggerProvider,
 ): Effect.fn.Return<boolean, HostedRefusal, DatabaseServices> {
   if (provider === TRIGGER_PROVIDER.SLACK) {
     return Option.isSome(
-      yield* hostedStoreOrUnavailable(workspaceSlackInstallation(organizationId)),
+      yield* hostedStoreOrUnavailable(reachedSlackInstallation(db, organizationId)),
     );
   }
 
   const installations = yield* hostedStoreOrUnavailable(
-    workspaceIntegrationInstallations(organizationId),
+    workspaceIntegrationInstallations(db, organizationId),
   );
 
   return installations.some(
@@ -307,6 +309,7 @@ const triggerConnected = /* @__PURE__ */ Effect.fnUntraced(function* (
 });
 
 const checkTriggerIntegration = /* @__PURE__ */ Effect.fnUntraced(function* (
+  db: MemberDatabase,
   organizationId: string,
   trigger: AutomationTrigger,
   saved?: AutomationTrigger,
@@ -320,7 +323,7 @@ const checkTriggerIntegration = /* @__PURE__ */ Effect.fnUntraced(function* (
     return yield* Effect.fail(HOSTED_REFUSAL.TRIGGER_UNAVAILABLE);
   }
 
-  if (!(yield* triggerConnected(organizationId, provider))) {
+  if (!(yield* triggerConnected(db, organizationId, provider))) {
     return yield* Effect.fail(HOSTED_REFUSAL.TRIGGER_NOT_CONNECTED);
   }
 });
@@ -393,7 +396,12 @@ const changesOf = /* @__PURE__ */ Effect.fnUntraced(function* (
     newTrigger !== undefined || (asked.enabled !== undefined && asked.enabled !== standing.enabled);
 
   const due = yield* firstDue(trigger, now, reschedules && enabled);
-  yield* checkTriggerIntegration(standing.organizationId, trigger, standing.trigger);
+  yield* checkTriggerIntegration(
+    yield* memberDb(userId),
+    standing.organizationId,
+    trigger,
+    standing.trigger,
+  );
 
   const kept =
     asked.action === undefined ||
@@ -478,7 +486,7 @@ export const checkedAutomationCreate = /* @__PURE__ */ Effect.fnUntraced(functio
   const now = yield* Clock.currentTimeMillis;
   const nextRunAt = yield* firstDue(made.trigger, now, true);
   const standing = yield* standingOf(userId, made);
-  yield* checkTriggerIntegration(standing.organizationId, made.trigger);
+  yield* checkTriggerIntegration(yield* memberDb(userId), standing.organizationId, made.trigger);
   const action = yield* checkedAction(userId, standing.organizationId, made.action);
   yield* checkTriggerRepositories(made.trigger, standing.repositories);
 

@@ -107,8 +107,8 @@ const memberAwayPhone = Effect.gen(function* () {
     environment: PUSH_ENVIRONMENT.SANDBOX,
   };
 
-  yield* registerPushDevice(userId, { ...phone, bundleId: "dev.vespin.ios" });
-  yield* setPushDeviceNotify(userId, phone, PUSH_NOTIFY.AWAY);
+  yield* registerPushDevice(yield* memberDb(userId), { ...phone, bundleId: "dev.vespin.ios" });
+  yield* setPushDeviceNotify(yield* memberDb(userId), phone, PUSH_NOTIFY.AWAY);
 
   return userId;
 });
@@ -277,7 +277,7 @@ it.layer(getTestDB())("a finished turn's phone alert", (it) => {
 
     return Effect.gen(function* () {
       const userId = yield* memberAwayPhone;
-      yield* writeAccountPreferences(userId, { inbox: false });
+      yield* writeAccountPreferences(yield* memberDb(userId), { inbox: false });
       const conversationId = yield* agentConversationOf(userId);
       const agent = Option.getOrThrow(yield* readAgentOfConversation(userId, conversationId));
 
@@ -480,18 +480,18 @@ it.layer(getTestDB())("a thread's phone alert", (it) => {
           environment: PUSH_ENVIRONMENT.SANDBOX,
         };
 
-        yield* registerPushDevice(userId, {
+        yield* registerPushDevice(yield* memberDb(userId), {
           ...currentPhone,
           bundleId: "dev.vespin.ios",
           apiVersion: HOSTED_API_VERSION,
         });
-        yield* registerPushDevice(userId, {
+        yield* registerPushDevice(yield* memberDb(userId), {
           ...olderPhone,
           bundleId: "dev.vespin.ios",
           apiVersion: 25,
         });
-        yield* setPushDeviceNotify(userId, currentPhone, PUSH_NOTIFY.AWAY);
-        yield* setPushDeviceNotify(userId, olderPhone, PUSH_NOTIFY.AWAY);
+        yield* setPushDeviceNotify(yield* memberDb(userId), currentPhone, PUSH_NOTIFY.AWAY);
+        yield* setPushDeviceNotify(yield* memberDb(userId), olderPhone, PUSH_NOTIFY.AWAY);
 
         yield* pushThreadPost({
           item: {
@@ -710,8 +710,11 @@ it.layer(getTestDB())("a Later reminder's phone alert", (it) => {
           environment: PUSH_ENVIRONMENT.SANDBOX,
         };
 
-        yield* registerPushDevice(userId, { ...always, bundleId: "dev.vespin.ios" });
-        yield* setPushDeviceNotify(userId, always, PUSH_NOTIFY.ALWAYS);
+        yield* registerPushDevice(yield* memberDb(userId), {
+          ...always,
+          bundleId: "dev.vespin.ios",
+        });
+        yield* setPushDeviceNotify(yield* memberDb(userId), always, PUSH_NOTIFY.ALWAYS);
         const workspaceId = yield* openWorkspace(userId);
         const manager = yield* openManagerAgent(userId, workspaceId);
 

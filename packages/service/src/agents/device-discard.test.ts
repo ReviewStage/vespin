@@ -115,7 +115,7 @@ it.layer(getTestDB())("an archived agent's host VMs", (it) => {
       const standing = yield* hostVmAgent(yield* openHost(userId));
 
       standingOn(onHost, [...archived.vms, ...standing.vms]);
-      yield* archiveAgent(userId, archived.id, true);
+      yield* archiveAgent(yield* memberDb(userId), archived.id, true);
 
       yield* Effect.forEach([archived, standing], hostVmsDeletedOrLogged).pipe(
         Effect.provideService(SandboxRegistry, sandbox),
@@ -145,7 +145,7 @@ it.layer(getTestDB())("an archived agent's host VMs", (it) => {
       const archived = yield* hostVmAgent(yield* openHost(userId), 2);
 
       standingOn(onHost, archived.vms);
-      yield* archiveAgent(userId, archived.id, true);
+      yield* archiveAgent(yield* memberDb(userId), archived.id, true);
       yield* hostVmsDeletedOrLogged(archived).pipe(Effect.provideService(SandboxRegistry, sandbox));
 
       assert.deepEqual(
@@ -268,7 +268,7 @@ it.layer(getTestDB())("an archived agent's host VMs", (it) => {
 
       standingOn(onHost, [...deleted.vms, ...standing.vms]);
 
-      yield* deletedStoppedAgent(userId, deleted.id).pipe(
+      yield* deletedStoppedAgent(yield* memberDb(userId), deleted.id).pipe(
         Effect.provideService(SandboxRegistry, sandbox),
         Effect.provide(fakeHttpClientLayer(() => assert.fail("a delete reaches no network"))),
       );
@@ -321,8 +321,8 @@ it.layer(getTestDB())("an archived agent's host VMs", (it) => {
           ],
         );
 
-        yield* archiveAgent(userId, diskOnly.id, true);
-        yield* archiveAgent(userId, stored.id, true);
+        yield* archiveAgent(yield* memberDb(userId), diskOnly.id, true);
+        yield* archiveAgent(yield* memberDb(userId), stored.id, true);
         assert.equal(yield* discardedOrLogged(diskOnly), true);
         assert.equal(yield* discardedOrLogged(stored), true);
 

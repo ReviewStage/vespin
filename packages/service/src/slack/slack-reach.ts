@@ -39,7 +39,7 @@ export interface ReachedChannel {
   readonly name?: string;
 }
 
-export const SLACK_USE = { POST: "post", READ: "read" } as const;
+export const SLACK_USE = { POST: "post", REACT: "react", READ: "read" } as const;
 
 type SlackUse = (typeof SLACK_USE)[keyof typeof SLACK_USE];
 
@@ -66,7 +66,7 @@ export const reachSlack = Effect.fn("web/reachSlack")(function* (
 
   if (!bot.connected) {
     return Result.fail(
-      manager && use === SLACK_USE.POST
+      manager && use !== SLACK_USE.READ
         ? SLACK_REACH_REFUSAL.MANAGER_NOT_CONNECTED
         : SLACK_REACH_REFUSAL.NOT_CONNECTED,
     );
@@ -105,7 +105,7 @@ export const reachChannel = Effect.fn("web/reachSlackChannel")(function* (
   const inCurrent =
     current !== undefined &&
     current.channelId === named &&
-    (use === SLACK_USE.POST || threadTs === current.threadTs);
+    (use !== SLACK_USE.READ || threadTs === current.threadTs);
 
   if (inCurrent) return Result.succeed({ id: named });
   const listed = yield* reachedChannels(reach.bot);
@@ -113,7 +113,12 @@ export const reachChannel = Effect.fn("web/reachSlackChannel")(function* (
   if (Option.isNone(listed)) return Result.fail(SLACK_REACH_REFUSAL.UNREACHABLE);
   const channel = slackChannelNamed(listed.value, named);
 
-  if (channel === undefined || !channel.member)
+  const joins = use === SLACK_USE.POST && reach.ownApp && channel?.private === false;
+
+  const inChannel =
+    channel !== undefined && (channel.member || (joins && (yield* reach.bot.join(channel.id))));
+
+  if (!inChannel)
     return Result.fail(
       reach.ownApp
         ? SLACK_REACH_REFUSAL.MANAGER_NOT_IN_CHANNEL

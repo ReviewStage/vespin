@@ -2,6 +2,7 @@ import { and, eq, sql } from "drizzle-orm";
 import { DateTime, Effect, Option, type Redacted, Result, Schema } from "effect";
 import { SqlSchema } from "effect/sql";
 import { Database } from "../core/query.js";
+import type { MemberDatabase } from "../core/scoped-db.js";
 import { member } from "../schemas/auth.js";
 import { slackConfigToken } from "../schemas/slack-config-token.js";
 import { slackInstallation } from "../schemas/slack-installation.js";
@@ -14,12 +15,8 @@ import {
 } from "./provider-key-seal.js";
 import type { TaskStoreEffect } from "./task-store.js";
 
-interface SlackConfigTokenMember {
-  readonly organizationId: string;
-  readonly userId: string;
-}
-
-export interface SlackConfigTokenToSave extends SlackConfigTokenMember {
+export interface SlackConfigTokenToSave {
+  readonly workspaceId: string;
   readonly accessToken: Redacted.Redacted<string>;
   readonly refreshToken: Redacted.Redacted<string>;
   readonly accessTokenExpiresAt: Date;
@@ -171,23 +168,19 @@ const deleteToken = SqlSchema.findAll({
 
 export function saveSlackConfigToken(
   ring: KeyRing,
+  db: MemberDatabase,
   token: SlackConfigTokenToSave,
 ): TaskStoreEffect<boolean> {
+  const slackMember = { organizationId: token.workspaceId, userId: db.userId };
+
   return Effect.gen(function* () {
-    const team = yield* findMemberTeam({
-      organizationId: token.organizationId,
-      userId: token.userId,
-    });
+    const team = yield* findMemberTeam(slackMember);
 
     if (Option.isNone(team)) return false;
 
     const now = yield* DateTime.nowAsDate;
 
-    const owner = {
-      organizationId: token.organizationId,
-      userId: token.userId,
-      teamId: team.value.teamId,
-    };
+    const owner = { ...slackMember, teamId: team.value.teamId };
 
     const written = yield* upsertToken({
       ...owner,
@@ -213,16 +206,18 @@ export function saveSlackConfigToken(
 
 export function slackConfigTokenOf(
   ring: KeyRing,
-  organizationId: string,
-  userId: string,
+  db: MemberDatabase,
+  workspaceId: string,
 ): TaskStoreEffect<Option.Option<SlackConfigToken>> {
+  const slackMember = { organizationId: workspaceId, userId: db.userId };
+
   return Effect.gen(function* () {
-    const found = yield* findToken({ organizationId, userId });
+    const found = yield* findToken(slackMember);
 
     if (Option.isNone(found)) return Option.none();
 
     const row = found.value;
-    const owner = { organizationId, userId, teamId: row.teamId };
+    const owner = { ...slackMember, teamId: row.teamId };
 
     const accessToken = openSlackConfigToken(
       ring,
@@ -239,7 +234,7 @@ export function slackConfigTokenOf(
     );
 
     if (Result.isFailure(accessToken) || Result.isFailure(refreshToken)) {
-      yield* Effect.logWarning(`The Slack config token of member ${userId} cannot be opened.`);
+      yield* Effect.logWarning(`The Slack config token of member ${db.userId} cannot be opened.`);
 
       return Option.none();
     }
@@ -254,15 +249,21 @@ export function slackConfigTokenOf(
 }
 
 export function lockSlackConfigToken(
-  organizationId: string,
-  userId: string,
+  db: MemberDatabase,
+  workspaceId: string,
 ): TaskStoreEffect<boolean> {
-  return Effect.map(lockToken({ organizationId, userId }), (locked) => locked.length > 0);
+  return Effect.map(
+    lockToken({ organizationId: workspaceId, userId: db.userId }),
+    (locked) => locked.length > 0,
+  );
 }
 
 export function removeSlackConfigToken(
-  organizationId: string,
-  userId: string,
+  db: MemberDatabase,
+  workspaceId: string,
 ): TaskStoreEffect<boolean> {
-  return Effect.map(deleteToken({ organizationId, userId }), (deleted) => deleted.length > 0);
+  return Effect.map(
+    deleteToken({ organizationId: workspaceId, userId: db.userId }),
+    (deleted) => deleted.length > 0,
+  );
 }

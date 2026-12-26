@@ -1,4 +1,5 @@
 import type { DatabaseServices } from "@repo/database/core/query";
+import type { MemberDatabase } from "@repo/database/core/scoped-db";
 import { type Agent, deleteAgent } from "@repo/database/models/agent-store";
 import { standingSessionsOf } from "@repo/database/models/recorded-session";
 import type { StoreWriter } from "@repo/database/models/writer";
@@ -42,10 +43,10 @@ function agentStandsStopped(agent: Agent) {
 }
 
 const deletableAgentById = /* @__PURE__ */ Effect.fnUntraced(function* (
-  account: string,
+  db: MemberDatabase,
   id: string,
 ) {
-  const reached = yield* reachedAgentById(account, id);
+  const reached = yield* reachedAgentById(db, id);
 
   if (isChiefOfStaff(reached.agent)) return yield* Effect.fail(HOSTED_REFUSAL.INVALID_REQUEST);
 
@@ -54,36 +55,36 @@ const deletableAgentById = /* @__PURE__ */ Effect.fnUntraced(function* (
 
 export const deletedAgent = /* @__PURE__ */ Effect.fnUntraced(function* (
   writer: Effect.Effect<StoreWriter>,
-  account: string,
+  db: MemberDatabase,
   id: string,
 ): Effect.fn.Return<
   { readonly deleted: true; readonly txid: string },
   HostedRefusal,
   DatabaseServices | HttpClient.HttpClient | SandboxRegistry
 > {
-  const { userId, agent } = yield* deletableAgentById(account, id);
+  const { userId, agent } = yield* deletableAgentById(db, id);
   const retiring = yield* retiringReach(userId);
   yield* stoppedForGood(writer, userId, agent);
 
-  return yield* deletedStopped(userId, agent, retiring);
+  return yield* deletedStopped(db, agent, retiring);
 });
 
 export const deletedStoppedAgent = /* @__PURE__ */ Effect.fnUntraced(function* (
-  account: string,
+  db: MemberDatabase,
   id: string,
 ): Effect.fn.Return<
   { readonly deleted: true; readonly txid: string },
   HostedRefusal,
   DatabaseServices | HttpClient.HttpClient | SandboxRegistry
 > {
-  const { userId, agent } = yield* deletableAgentById(account, id);
+  const { userId, agent } = yield* deletableAgentById(db, id);
   const retiring = yield* retiringReach(userId);
 
-  return yield* deletedStopped(userId, agent, retiring);
+  return yield* deletedStopped(db, agent, retiring);
 });
 
 const deletedStopped = /* @__PURE__ */ Effect.fnUntraced(function* (
-  userId: string,
+  db: MemberDatabase,
   agent: Agent,
   retiring: Retiring,
 ): Effect.fn.Return<
@@ -92,7 +93,7 @@ const deletedStopped = /* @__PURE__ */ Effect.fnUntraced(function* (
   DatabaseServices | HttpClient.HttpClient | SandboxRegistry
 > {
   const deleted = yield* hostedStoreOrUnavailable(
-    deleteAgent(userId, agent.id, {
+    deleteAgent(db, agent.id, {
       standsStopped: agentStandsStopped,
       beforeDelete: retiredBeforeDelete(retiring),
     }).pipe(Effect.catchTag("TaskAgentUnstopped", () => Effect.succeed(undefined))),
@@ -108,17 +109,17 @@ const deletedStopped = /* @__PURE__ */ Effect.fnUntraced(function* (
 
 export const clearedAgentById = /* @__PURE__ */ Effect.fnUntraced(function* (
   writer: Effect.Effect<StoreWriter>,
-  account: string,
+  db: MemberDatabase,
   id: string,
 ): Effect.fn.Return<AgentSummary, HostedRefusal, DatabaseServices> {
-  const { userId, agent } = yield* reachedAgentById(account, id);
+  const { agent } = yield* reachedAgentById(db, id);
   yield* clearedAgent(writer, agent);
 
-  return yield* summaryOf(userId, agent);
+  return yield* summaryOf(db, agent);
 });
 
 export const rewoundAgentById = /* @__PURE__ */ Effect.fnUntraced(function* (
-  account: string,
+  db: MemberDatabase,
   id: string,
   messageId: string,
   restoreFiles = false,
@@ -127,14 +128,14 @@ export const rewoundAgentById = /* @__PURE__ */ Effect.fnUntraced(function* (
   HostedRefusal,
   DatabaseServices | HttpClient.HttpClient | SandboxRegistry | AgentSandbox
 > {
-  const { userId, agent } = yield* reachedAgentById(account, id);
+  const { userId, agent } = yield* reachedAgentById(db, id);
   yield* rewoundAgent(userId, agent, messageId, restoreFiles);
 
-  return yield* summaryOf(userId, agent);
+  return yield* summaryOf(db, agent);
 });
 
 export const rewoundStoppedAgentById = /* @__PURE__ */ Effect.fnUntraced(function* (
-  account: string,
+  db: MemberDatabase,
   id: string,
   messageId: string,
 ): Effect.fn.Return<
@@ -142,7 +143,7 @@ export const rewoundStoppedAgentById = /* @__PURE__ */ Effect.fnUntraced(functio
   HostedRefusal,
   DatabaseServices | HttpClient.HttpClient | SandboxRegistry | AgentSandbox
 > {
-  const { userId, agent } = yield* reachedAgentById(account, id);
+  const { userId, agent } = yield* reachedAgentById(db, id);
   const status = yield* statusOf(agent);
 
   if (agentAtWork(status)) {
@@ -151,11 +152,11 @@ export const rewoundStoppedAgentById = /* @__PURE__ */ Effect.fnUntraced(functio
 
   yield* rewoundAgent(userId, agent, messageId);
 
-  return yield* summaryOf(userId, agent);
+  return yield* summaryOf(db, agent);
 });
 
 export const warmedAgent = /* @__PURE__ */ Effect.fnUntraced(function* (
-  account: string,
+  db: MemberDatabase,
   id: string,
   hold?: AgentChatHold,
 ): Effect.fn.Return<
@@ -163,7 +164,7 @@ export const warmedAgent = /* @__PURE__ */ Effect.fnUntraced(function* (
   HostedRefusal,
   DatabaseServices | SandboxRegistry | HttpClient.HttpClient
 > {
-  const { agent } = yield* reachedAgentById(account, id);
+  const { agent } = yield* reachedAgentById(db, id);
 
   if (hold?.chat === AGENT_CHAT.HIDDEN) {
     const [session] = yield* hostedStoreOrUnavailable(
@@ -184,7 +185,7 @@ export const warmedAgent = /* @__PURE__ */ Effect.fnUntraced(function* (
   if (hold === undefined) return yield* runnerWarmed(agent);
 
   if (runsInCloudSandbox(agent)) return;
-  const { sessionId } = yield* reachedAgentSession(account, id);
+  const { sessionId } = yield* reachedAgentSession(db, id);
   const beat = { kind: AGENT_SANDBOX_BEAT_KIND.CHAT, holder: hold.holder };
 
   if (sessionId === undefined) {
@@ -203,10 +204,10 @@ export const warmedAgent = /* @__PURE__ */ Effect.fnUntraced(function* (
 });
 
 export const resumedAgentSandbox = /* @__PURE__ */ Effect.fnUntraced(function* (
-  account: string,
+  db: MemberDatabase,
   id: string,
 ): Effect.fn.Return<SandboxState, HostedRefusal, DatabaseServices | AgentSandbox> {
-  const { sessionId } = yield* reachedAgentSession(account, id);
+  const { sessionId } = yield* reachedAgentSession(db, id);
 
   if (sessionId === undefined) return SANDBOX_STATE.STARTING;
   const sandbox = yield* AgentSandbox;

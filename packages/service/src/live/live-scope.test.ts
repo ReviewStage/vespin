@@ -16,7 +16,13 @@ import { laterItem } from "@repo/database/schemas/later-item";
 import { task } from "@repo/database/schemas/task";
 import { taskPageVersion } from "@repo/database/schemas/task-page";
 import { TOPIC } from "@repo/database/sync/notification";
-import { inboxItemSync, managerMemberSync, memberSync, taskSync } from "@repo/database/sync/tables";
+import {
+  inboxItemSync,
+  managerEveryoneSync,
+  managerMemberSync,
+  memberSync,
+  taskSync,
+} from "@repo/database/sync/tables";
 import {
   getTestDB,
   joinWorkspace,
@@ -304,7 +310,6 @@ it("only a member's own viewer reaches the rows of an account", () => {
   const side = {
     soleReader: null,
     seesPrivate: false,
-    onPrivateSide: false,
     privateManagerId: null,
   };
 
@@ -328,7 +333,7 @@ it("a task's inbox is lost when an item moves, not when its task does, and whole
 
   expect(taskInboxRead.delta?.lost?.(params, movedIn(taskSync))).toBeUndefined();
   expect(taskInboxRead.delta?.lost?.(params, movedIn(inboxItemSync))).toBeDefined();
-  expect(taskInboxRead.delta?.whole).toEqual([managerMemberSync]);
+  expect(taskInboxRead.delta?.whole).toEqual([managerEveryoneSync, managerMemberSync]);
 });
 
 it.layer(getTestDB())("a live read's scope", (it) => {

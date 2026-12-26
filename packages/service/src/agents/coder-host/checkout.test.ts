@@ -42,12 +42,14 @@ import {
 } from "../../testing/github-app-fake.js";
 import { sandboxDouble } from "../../testing/repository-sandbox.js";
 import { GIT_CREDENTIAL_ACCESS } from "../github-credential.js";
+import { ownFolderOf } from "../repository-folder.js";
 import { REPOSITORY_SANDBOX_CONTRACT } from "../repository-sandbox-contract.js";
 import {
   type AgentRepositoryRead,
   agentAuthorship,
   agentCheckoutPlan,
   agentGitHubCredential,
+  agentGitHubCredentials,
   agentRepositoryRead,
   cloneAgentRepository,
   finishCheckoutWith,
@@ -177,7 +179,7 @@ const finish = (
   read: AgentRepositoryRead,
 ) =>
   Effect.flatMap(agentCheckoutPlan(target, agent, read), (plan) =>
-    finishCheckoutWith(sandbox, plan),
+    finishCheckoutWith(sandbox, ownFolderOf(agent), plan),
   );
 
 const checkOutAndFinish = (
@@ -304,7 +306,9 @@ it.layer(getTestDB())("a coding agent's checkout", (it) => {
         const { agent, target, workspaceId } = yield* openAgent(installation, openAccount);
         const declining = yield* openGithubUser();
 
-        yield* writeAccountPreferences(declining, { commitAuthor: COMMIT_AUTHOR.APP });
+        yield* writeAccountPreferences(yield* memberDb(declining), {
+          commitAuthor: COMMIT_AUTHOR.APP,
+        });
         yield* askedBy(agent, workspaceId, yield* openGithubUser(), "1.000");
         yield* askedBy(agent, workspaceId, yield* openGithubUser(), "2.000");
         yield* askedBy(agent, workspaceId, declining, "3.000");
@@ -462,6 +466,13 @@ it.layer(getTestDB())("a coding agent's checkout", (it) => {
           multiGithub.sent.some((sent) => sent.url.endsWith("/installations/52/access_tokens")),
         ).toBe(true);
 
+        const everyOwner = yield* agentGitHubCredentials(
+          betaAgent,
+          agentGitHubCredential(betaTarget, betaAgent),
+        ).pipe(Effect.provide(multiGithub.layer));
+
+        expect(everyOwner.map((each) => each.fullName)).toEqual(["Beta", "Acme"]);
+
         const patOwner = yield* openTokenMember();
         const patWorkspace = yield* openWorkspace(patOwner);
 
@@ -526,7 +537,7 @@ it.effect("a refused working folder says what the machine answered", () =>
 
     const machine = { run: () => Promise.resolve({ exitCode: 1, stdout: "", stderr: denied }) };
 
-    const refused = yield* Effect.flip(openWorkingFolder(machine));
+    const refused = yield* Effect.flip(openWorkingFolder(machine, "/workspace/repository"));
 
     assert.ok(refused.reason.includes(denied));
   }),

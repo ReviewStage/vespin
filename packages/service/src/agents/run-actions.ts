@@ -1,19 +1,10 @@
-import type { DatabaseServices } from "@repo/database/core/query";
-import { readRunActions } from "@repo/database/models/workspace-sandbox-script-store";
+import type { MemberDatabase } from "@repo/database/core/scoped-db";
+import type { Agent } from "@repo/database/models/agent-store";
 import { AGENT_SANDBOX_BEAT_KIND } from "@repo/database/schemas/agent-sandbox";
 import { AGENT_MACHINE } from "@repo/features/agent-wire";
-import {
-  RUN_ACTION_AVAILABILITY,
-  RUN_ACTION_PLACE,
-  type RunAction,
-  runActionRunsIn,
-} from "@repo/features/workspace-sandbox-setup-wire";
 import { Effect, Result } from "effect";
-import {
-  HOSTED_REFUSAL,
-  type HostedRefusal,
-  hostedStoreOrUnavailable,
-} from "../http/http-effect.js";
+import { HOSTED_REFUSAL, hostedStoreOrUnavailable } from "../http/http-effect.js";
+import { cloudRunActionsOf } from "./agent-run-actions.js";
 import { withPlacedRecordedSandbox, withRecordedSandbox } from "./agent-sandbox-open.js";
 import {
   recordedSandboxBeat,
@@ -31,53 +22,30 @@ import {
 } from "./terminal/sandbox-reach.js";
 import { workspaceEnvironmentOf } from "./workspace-environment.js";
 
-interface RunActionAgent {
-  readonly machine?: string | undefined;
-  readonly organizationId: string;
-  readonly repository: string | null;
-}
-
-const runActionRepositoryOf = /* @__PURE__ */ Effect.fnUntraced(function* (agent: RunActionAgent) {
-  const repository = agent.repository;
-
-  if (agent.machine === AGENT_MACHINE.DEVICE || repository === null) {
-    return yield* Effect.fail(HOSTED_REFUSAL.NOT_FOUND);
-  }
-
-  return repository;
-});
+const runsActions = (agent: Pick<Agent, "machine" | "repository">) =>
+  agent.machine === AGENT_MACHINE.DEVICE || agent.repository === null
+    ? Effect.fail(HOSTED_REFUSAL.NOT_FOUND)
+    : Effect.void;
 
 const runActionOf = /* @__PURE__ */ Effect.fnUntraced(function* (
-  agent: RunActionAgent,
+  userId: string,
+  agent: Agent,
   actionId: string,
-): Effect.fn.Return<RunAction, HostedRefusal, DatabaseServices> {
-  const repository = yield* runActionRepositoryOf(agent);
-  const actions = yield* hostedStoreOrUnavailable(readRunActions(agent.organizationId, repository));
+) {
+  yield* runsActions(agent);
+  const actions = yield* hostedStoreOrUnavailable(cloudRunActionsOf(userId, agent));
   const action = actions.find((each) => each.id === actionId);
 
-  if (action === undefined || !runActionRunsIn(action, RUN_ACTION_PLACE.CLOUD)) {
-    return yield* Effect.fail(HOSTED_REFUSAL.NOT_FOUND);
-  }
-
-  return {
-    id: action.id,
-    label: action.label,
-    command: action.command,
-    ...(action.icon === null ? undefined : { icon: action.icon }),
-    ...(action.isDefault ? { isDefault: true } : undefined),
-    ...(action.availableIn === RUN_ACTION_AVAILABILITY.BOTH
-      ? undefined
-      : { availableIn: action.availableIn }),
-  };
+  return action ?? (yield* Effect.fail(HOSTED_REFUSAL.NOT_FOUND));
 });
 
 export const ranRunAction = Effect.fn("web/ranRunAction")(function* (
-  userId: string,
+  db: MemberDatabase,
   agentId: string,
   actionId: string,
 ) {
-  const { sessionId, agent } = yield* reachedAgentSession(userId, agentId);
-  const action = yield* runActionOf(agent, actionId);
+  const { sessionId, agent } = yield* reachedAgentSession(db, agentId);
+  const action = yield* runActionOf(db.userId, agent, actionId);
 
   if (sessionId === undefined) return yield* Effect.fail(HOSTED_REFUSAL.AGENT_NOT_READY);
 
@@ -98,6 +66,7 @@ export const ranRunAction = Effect.fn("web/ranRunAction")(function* (
         actionId: action.id,
         label: action.label,
         command: action.command,
+        cwd: action.cwd,
         environment,
       }),
     ),
@@ -119,12 +88,12 @@ export const ranRunAction = Effect.fn("web/ranRunAction")(function* (
 });
 
 export const stoppedRunAction = Effect.fn("web/stoppedRunAction")(function* (
-  userId: string,
+  db: MemberDatabase,
   agentId: string,
   actionId: string,
 ) {
-  const { sessionId, agent } = yield* reachedAgentSession(userId, agentId);
-  yield* runActionRepositoryOf(agent);
+  const { sessionId, agent } = yield* reachedAgentSession(db, agentId);
+  yield* runsActions(agent);
 
   if (sessionId === undefined) return yield* Effect.fail(HOSTED_REFUSAL.NOT_FOUND);
   const sandbox = yield* AgentSandbox;
@@ -136,13 +105,13 @@ export const stoppedRunAction = Effect.fn("web/stoppedRunAction")(function* (
 });
 
 export const runActionOutput = Effect.fn("web/runActionOutput")(function* (
-  userId: string,
+  db: MemberDatabase,
   agentId: string,
   actionId: string,
   at: number | undefined,
 ) {
-  const { sessionId, agent } = yield* reachedAgentSession(userId, agentId);
-  yield* runActionRepositoryOf(agent);
+  const { sessionId, agent } = yield* reachedAgentSession(db, agentId);
+  yield* runsActions(agent);
 
   if (sessionId === undefined) return yield* Effect.fail(HOSTED_REFUSAL.AGENT_NOT_READY);
   const sandbox = yield* AgentSandbox;

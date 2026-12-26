@@ -261,10 +261,13 @@ const seedReached = ({ mark, userId, teammateId, workspaceId, deviceId, now }: T
   Effect.gen(function* () {
     const db = yield* Database;
     yield* registerDevice(userId, { id: deviceId, name: `${mark} box`, ...DEVICE_LAYOUT });
-    yield* addAllowedCommand({ userId, prefix: ["echo", mark], agentId: null, at: now });
-    yield* addCustomMcpServer({
+    yield* addAllowedCommand(yield* memberDb(userId), {
+      prefix: ["echo", mark],
+      agentId: null,
+      at: now,
+    });
+    yield* addCustomMcpServer(yield* memberDb(userId), {
       id: randomUUID(),
-      userId,
       name: `${mark}-server`,
       url: `https://${mark}.test/mcp`,
       auth: CUSTOM_MCP_AUTH.NONE,
@@ -276,7 +279,7 @@ const seedReached = ({ mark, userId, teammateId, workspaceId, deviceId, now }: T
     const manager = yield* openPrivateManager(userId, workspaceId);
     yield* joinManager(manager.id, teammateId);
     yield* openChiefOfStaff(userId, workspaceId);
-    yield* registerPushDevice(userId, {
+    yield* registerPushDevice(yield* memberDb(userId), {
       token: Buffer.from(mark.padEnd(32)).toString("hex"),
       environment: PUSH_ENVIRONMENT.SANDBOX,
       bundleId: "dev.app.test",
@@ -340,6 +343,7 @@ const openTenants = (plugin: WorkspacePlugin) =>
       });
       yield* seedLogins(tenant);
       bearers.set(tenant.userId, yield* plugin.sessionBearerOf(tenant.userId));
+      bearers.set(tenant.teammateId, yield* plugin.sessionBearerOf(tenant.teammateId));
     }
 
     yield* openHostPairing({

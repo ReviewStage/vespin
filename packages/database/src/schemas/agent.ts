@@ -3,10 +3,12 @@ import {
   type AgentPermissionMode,
 } from "@repo/features/agent-approval-wire";
 import {
+  AGENT_CREDENTIAL_SOURCE,
   AGENT_KIND,
   AGENT_MACHINE,
   type AgentArchiver,
   type AgentAuthor,
+  type AgentCredentialSource,
   type AgentKind,
   type AgentMachineKind,
   type AgentPayer,
@@ -35,7 +37,6 @@ import {
   uniqueIndex,
   uuid,
 } from "drizzle-orm/pg-core";
-import { VISIBILITY, type Visibility } from "../storage-vocabulary.js";
 import { createdAt, literal, timestamptz } from "./_helpers.js";
 import { accountProviderKey } from "./account-provider-key.js";
 import { organization, user } from "./auth.js";
@@ -134,6 +135,7 @@ export const agentTable = pgTable(
     repository: text("repository"),
     branch: text("branch"),
     startBranch: text("start_branch"),
+    cwd: text("cwd"),
     title: text("title"),
     lastStep: jsonb("last_step").$type<StoredAgentStep>(),
     compactedAt: timestamptz("compacted_at"),
@@ -155,13 +157,16 @@ export const agentTable = pgTable(
     author: text("author").$type<AgentAuthor>(),
     githubAccess: text("github_access").$type<GitHubAccess>().notNull().default(GITHUB_ACCESS.APP),
     payer: text("payer").$type<AgentPayer>(),
+    credentialSource: text("credential_source")
+      .$type<AgentCredentialSource>()
+      .notNull()
+      .default(AGENT_CREDENTIAL_SOURCE.OWNER),
     subscriptionId: text("subscription_id").references(() => accountProviderKey.id, {
       onDelete: "set null",
     }),
     runnerTokenHash: text("runner_token_hash"),
     runnerLaunch: bigint("runner_launch", { mode: "number" }).notNull().default(0),
     runnerLaunchedAt: timestamptz("runner_launched_at"),
-    visibility: text("visibility").$type<Visibility>().notNull().default(VISIBILITY.PUBLIC),
     kind: text("kind").$type<AgentKind>().notNull().default(AGENT_KIND.CODER),
     machine: text("machine").$type<AgentMachineKind>().notNull().default(AGENT_MACHINE.VERCEL),
     deviceId: uuid("device_id").references(() => device.id, { onDelete: "set null" }),

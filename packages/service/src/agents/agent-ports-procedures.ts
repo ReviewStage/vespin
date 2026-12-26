@@ -33,8 +33,8 @@ export function agentPortsProcedures(seams: AgentPortsProcedureSeams) {
     list: signedIn.list.effect(function* ({ input, context }) {
       const answer = yield* Effect.provide(
         input.forwarding === undefined || input.forwarder === undefined
-          ? listAgentPorts(context.userId, input.id)
-          : forwardedAgentPorts(context.userId, input.id, {
+          ? listAgentPorts(context.db, input.id)
+          : forwardedAgentPorts(context.db, input.id, {
               forwarding: input.forwarding,
               forwarder: input.forwarder,
             }),
@@ -42,7 +42,7 @@ export function agentPortsProcedures(seams: AgentPortsProcedureSeams) {
       );
 
       if (input.forwarding === AGENT_PORTS_FORWARDING.OFF && answer.running) {
-        const { sessionId } = yield* reachedAgentSession(context.userId, input.id);
+        const { sessionId } = yield* reachedAgentSession(context.db, input.id);
 
         if (sessionId !== undefined) yield* sandboxLetGo(sessionId);
       }
@@ -51,7 +51,7 @@ export function agentPortsProcedures(seams: AgentPortsProcedureSeams) {
     }),
     share: signedIn.share.effect(function* ({ input, context }) {
       return yield* Effect.provide(
-        shareAgentPort(context.userId, input.params.id, input.body.port).pipe(
+        shareAgentPort(context.db, input.params.id, input.body.port).pipe(
           Effect.catchTag("PortsUnrouted", () => Effect.fail(HOSTED_REFUSAL.UPSTREAM_ERROR)),
           Effect.catchTag("PreviewLinksMissing", () => Effect.fail(HOSTED_REFUSAL.NOT_PERMITTED)),
         ),
@@ -60,14 +60,14 @@ export function agentPortsProcedures(seams: AgentPortsProcedureSeams) {
     }),
     unshare: signedIn.unshare.effect(function* ({ input, context }) {
       return yield* Effect.provide(
-        unshareAgentPort(context.userId, input.id).pipe(
+        unshareAgentPort(context.db, input.id).pipe(
           Effect.catchTag("PortsUnrouted", () => Effect.fail(HOSTED_REFUSAL.UPSTREAM_ERROR)),
         ),
         seams.sandbox,
       );
     }),
     shared: signedIn.shared.effect(function* ({ input, context }) {
-      return yield* Effect.provide(sharedAgentPort(context.userId, input.id), seams.sandbox);
+      return yield* Effect.provide(sharedAgentPort(context.db, input.id), seams.sandbox);
     }),
   };
 }

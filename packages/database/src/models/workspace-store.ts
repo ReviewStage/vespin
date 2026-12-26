@@ -57,7 +57,8 @@ import { conversations } from "../schemas/storage.js";
 import { task } from "../schemas/task.js";
 import { taskPageVersion } from "../schemas/task-page.js";
 import { workspaceFormerSlug } from "../schemas/workspace-former-slug.js";
-import { INVITATION_STATUS, VISIBILITY } from "../storage-vocabulary.js";
+import { INVITATION_STATUS } from "../storage-vocabulary.js";
+import { PRIMARY_REPOSITORY, primaryRepositoryOf } from "./primary-repository.js";
 import { SERVED_EXPERIMENT_ROWS } from "./workspace-experiment-store.js";
 import {
   PERSONAL_WORKSPACE_METADATA,
@@ -293,7 +294,7 @@ const findWorkspaceAgentConversations = SqlSchema.findAll({
           userId: agentTable.userId,
           conversationId: agentTable.conversationId,
           sessionId: conversations.runtimeSessionId,
-          repository: agentTable.repository,
+          repository: PRIMARY_REPOSITORY,
           deviceId: sql<
             string | null
           >`case when ${agentTable.machine} = ${AGENT_MACHINE.DEVICE} then ${agentTable.deviceId} end`,
@@ -675,7 +676,6 @@ export interface AgentReachColumns {
   readonly kind: SQLWrapper;
   readonly githubAccess: SQLWrapper;
   readonly userId: SQLWrapper;
-  readonly repository: SQLWrapper;
   readonly organizationId: SQLWrapper;
   readonly managerRole: SQLWrapper;
   readonly servesUserId: SQLWrapper;
@@ -685,7 +685,7 @@ function agentSeenThroughGitHubBy(userId: string, agent: AgentReachColumns = age
   return seenThroughGitHub(userId, {
     access: agent.githubAccess,
     owner: agent.userId,
-    repository: agent.repository,
+    repository: primaryRepositoryOf(agent),
   });
 }
 
@@ -698,7 +698,7 @@ export function memberOfManager(userId: string | SQLWrapper, managerId: SQLWrapp
   );
 }
 
-function everyoneOpens(managerId: SQLWrapper): SQL {
+export function everyoneOpens(managerId: SQLWrapper): SQL {
   return exists(
     queryBuilder
       .select({ one: managerEveryone.agentId })
@@ -721,7 +721,7 @@ const UNDER_CHIEF_OF_STAFF = exists(
     ),
 );
 
-export const TASK_IS_PRIVATE = sql<boolean>`(case when ${task.managerAgentId} is null then ${task.visibility} <> ${VISIBILITY.PUBLIC} when ${everyoneOpens(task.managerAgentId)} then false else not ${UNDER_CHIEF_OF_STAFF} end)`;
+export const TASK_IS_PRIVATE = sql<boolean>`(case when ${task.managerAgentId} is null or ${everyoneOpens(task.managerAgentId)} then false else not ${UNDER_CHIEF_OF_STAFF} end)`;
 
 export function taskReadableBy(userId: string | SQLWrapper): SQL {
   return sql`(not ${TASK_IS_PRIVATE} or ${memberOfManager(userId, task.managerAgentId)})`;
@@ -760,9 +760,9 @@ export const TASK_PRIVATE_MANAGER_ID = sql<
 >`(case when ${TASK_IS_PRIVATE} then ${task.managerAgentId} end)`;
 
 const AGENT_TASK_PRIVATE_MANAGER_ID = queryBuilder
-  .select({ managerId: task.managerAgentId })
+  .select({ managerId: TASK_PRIVATE_MANAGER_ID })
   .from(task)
-  .where(and(eq(task.id, agentTable.taskId), TASK_IS_PRIVATE));
+  .where(eq(task.id, agentTable.taskId));
 
 export const AGENT_PRIVATE_MANAGER_ID = sql<
   string | null
@@ -772,7 +772,7 @@ export function agentReadableBy(
   userId: string | SQLWrapper,
   agent: AgentReachColumns = agentTable,
 ): SQL {
-  const ownReadable = sql`(${agent.kind} <> ${AGENT_KIND.MANAGER} or ${everyoneOpens(agent.id)} or ${agent.servesUserId} = ${userId} or ${memberOfManager(userId, agent.id)})`;
+  const ownReadable = sql`(${agent.kind} <> ${AGENT_KIND.MANAGER} or ${agent.servesUserId} = ${userId} or ${everyoneOpens(agent.id)} or ${memberOfManager(userId, agent.id)})`;
 
   const taskReadable = exists(
     queryBuilder

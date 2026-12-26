@@ -1074,7 +1074,7 @@ const onOpenTask = ({ userId, agent: { taskId } }: OwnedAgent) =>
 
 const starterTakes = (wake: AgentWake, { agent }: OwnedAgent) =>
   Effect.map(
-    readAccountPreferences(agent.userId),
+    Effect.flatMap(memberDb(agent.userId), readAccountPreferences),
     (row) =>
       !githubWakesOffFrom(row?.preferences.githubWakesOff).includes(PREFERENCE_OF_WAKE[wake.kind]),
   );

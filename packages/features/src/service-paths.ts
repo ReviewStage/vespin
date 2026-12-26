@@ -2,12 +2,14 @@ import { ACCOUNT_PATH } from "@repo/wire/account";
 import { AGENTS_PATH } from "@repo/wire/agents";
 import { AUTOMATION_WORKSPACE_RUNS_PATH, AUTOMATIONS_PATH } from "@repo/wire/automations";
 import { EVENTS_PATH } from "@repo/wire/events";
+import { GITHUB_PATH } from "@repo/wire/github";
 import { LATER_PATH } from "@repo/wire/later";
 import { REPOSITORY_PINS_PATH } from "@repo/wire/repository-pins";
 import { SLACK_MEMBER_TOKEN_PATH } from "@repo/wire/slack-member-token";
 import { SUPPORT_ACCESS_PATH } from "@repo/wire/support-access";
 import { TASK_SECTIONS_PATH } from "@repo/wire/task-sections";
 import { TASKS_PATH, WORKSPACES_PATH } from "@repo/wire/tasks";
+import { WORKSPACE_GITHUB_PATH } from "@repo/wire/workspace-github";
 import { WORKSPACE_INVITATION_PATH } from "@repo/wire/workspace-invitations";
 import { WORKSPACE_SLACK_BOT_PATH } from "@repo/wire/workspace-slack-bot";
 import { WORKSPACE_PATH } from "@repo/wire/workspaces";
@@ -141,29 +143,24 @@ export const HOSTED_SERVICE_PATH = {
   PAGE_COMMENT_COUNTS: "/api/pages/comments/counts",
   REPOSITORY_PINS: REPOSITORY_PINS_PATH,
   TASK_SECTIONS: TASK_SECTIONS_PATH,
-  GITHUB_REPOSITORIES: "/api/github/repositories",
-  GITHUB_REPOSITORY_TREE: "/api/github/repositories/tree",
-  GITHUB_REPOSITORY_FILE: "/api/github/repositories/file",
-  GITHUB_REPOSITORY_SKILLS: "/api/github/repositories/skills",
-  GITHUB_REPOSITORY_PULL_REQUEST: "/api/github/repositories/pull-request",
-  GITHUB_REPOSITORY_ISSUE: "/api/github/repositories/issue",
+  GITHUB_REPOSITORIES: GITHUB_PATH.REPOSITORIES,
+  GITHUB_REPOSITORY_TREE: GITHUB_PATH.REPOSITORY_TREE,
+  GITHUB_REPOSITORY_FILE: GITHUB_PATH.REPOSITORY_FILE,
+  GITHUB_REPOSITORY_SKILLS: GITHUB_PATH.REPOSITORY_SKILLS,
+  GITHUB_REPOSITORY_PULL_REQUEST: GITHUB_PATH.REPOSITORY_PULL_REQUEST,
+  GITHUB_REPOSITORY_ISSUE: GITHUB_PATH.REPOSITORY_ISSUE,
   LINK_PREVIEW: "/api/link-previews",
   GITHUB_INSTALL: "/api/github/install",
   GITHUB_INSTALLED: "/api/github/installed",
   GITHUB_INSTALLED_AUTHORIZED: "/api/github/installed/authorized",
-  GITHUB_CONNECT: "/api/github/connect",
-  GITHUB_CONNECT_CLAIM: "/api/github/connect/claim",
-  GITHUB_TOKEN: "/api/github/token",
-  GITHUB_TOKEN_REPOSITORIES: "/api/github/token-repositories",
-  GITHUB_TOKEN_REPOSITORIES_SET: "/api/github/token-repositories/set",
-  GITHUB_APP_REPOSITORIES: "/api/github/app-repositories",
-  GITHUB_APP_REPOSITORIES_SET: "/api/github/app-repositories/set",
-  GITHUB_CONNECTION: "/api/github/connection",
-  GITHUB_DISCONNECT: "/api/github/disconnect",
+  GITHUB_TOKEN_REPOSITORIES: GITHUB_PATH.TOKEN_REPOSITORIES,
+  GITHUB_TOKEN_REPOSITORIES_SET: GITHUB_PATH.TOKEN_REPOSITORIES_SET,
+  GITHUB_APP_REPOSITORIES: GITHUB_PATH.APP_REPOSITORIES,
+  GITHUB_APP_REPOSITORIES_SET: GITHUB_PATH.APP_REPOSITORIES_SET,
   WORKSPACES: WORKSPACES_PATH,
-  WORKSPACE_GITHUB_CONNECT: "/api/workspaces/github/connect",
-  WORKSPACE_GITHUB_DISCONNECT: "/api/workspaces/github/disconnect",
-  WORKSPACE_GITHUB_MOVE: "/api/workspaces/github/move",
+  WORKSPACE_GITHUB_CONNECT: WORKSPACE_GITHUB_PATH.CONNECT,
+  WORKSPACE_GITHUB_DISCONNECT: WORKSPACE_GITHUB_PATH.DISCONNECT,
+  WORKSPACE_GITHUB_MOVE: WORKSPACE_GITHUB_PATH.MOVE,
   WORKSPACE_SENTRY_INSTALL: "/api/workspaces/sentry/install",
   WORKSPACE_SENTRY_INSTALLATIONS: "/api/workspaces/sentry/installations",
   WORKSPACE_SENTRY_DISCONNECT: "/api/workspaces/sentry/disconnect",

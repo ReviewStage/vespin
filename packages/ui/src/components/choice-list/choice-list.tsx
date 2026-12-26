@@ -110,6 +110,8 @@ const ROWS_ROW = "ui-choice-card flex flex-col gap-2 px-settings-row-inline py-s
 
 const ROWS_ROW_COMPACT = "ui-choice-card flex flex-col gap-2 px-settings-row-inline py-row-inset";
 
+const ROWS_ROW_FLUSH = "px-0";
+
 const ROWS_BODY_INSET = "ps-[calc(var(--ui-space-16)+var(--ui-space-12))]";
 
 const CARD_RING = {
@@ -161,6 +163,7 @@ export interface ChoiceListOpen<Value extends string> extends ChoiceListBase<Val
   readOnly?: boolean | undefined;
   look?: ChoiceLook | undefined;
   density?: ChoiceDensity | undefined;
+  flush?: boolean | undefined;
   numbered?: boolean | undefined;
   flow?: ChoiceFlow | undefined;
   focusRef?: React.RefObject<HTMLButtonElement | null> | undefined;
@@ -384,6 +387,7 @@ function ChoiceRow({
   dims,
   look,
   compact = false,
+  flush,
   across,
   number,
   focusRef,
@@ -399,6 +403,7 @@ function ChoiceRow({
   dims: boolean;
   look: ChoiceLook;
   compact?: boolean;
+  flush: boolean;
   across: boolean;
   number: number | undefined;
   focusRef: React.RefObject<HTMLButtonElement | null> | undefined;
@@ -467,6 +472,7 @@ function ChoiceRow({
     <div
       className={cn(
         rows ? (compact ? ROWS_ROW_COMPACT : ROWS_ROW) : CARD,
+        rows && flush && ROWS_ROW_FLUSH,
         !rows && (checked ? CARD_RING.picked : CARD_RING.rest),
         option.detail !== undefined && "opacity-55",
       )}
@@ -510,6 +516,7 @@ function OpenChoices<Value extends string>(props: ChoiceListOpen<Value>): React.
     select = CHOICE_SELECT.ONE,
     look = CHOICE_LOOK.PLAIN,
     density = CHOICE_DENSITY.REGULAR,
+    flush = false,
     numbered = false,
     flow = CHOICE_FLOW.DOWN,
   } = props;
@@ -558,6 +565,7 @@ function OpenChoices<Value extends string>(props: ChoiceListOpen<Value>): React.
       dims={!readOnly && !held(look)}
       look={look}
       compact={density === CHOICE_DENSITY.COMPACT}
+      flush={flush}
       across={flow === CHOICE_FLOW.ACROSS}
       number={numbered && index < CHOICE_NUMBERED_ROWS ? index + 1 : undefined}
       focusRef={option === landing ? focusRef : undefined}

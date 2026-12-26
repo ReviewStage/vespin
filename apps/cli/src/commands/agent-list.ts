@@ -5,6 +5,7 @@ import {
   AGENT_LIST_KIND,
   type AgentListKind,
   type AgentSummary,
+  closedToSome,
 } from "@repo/features/agent-wire";
 import { CLI_EXIT } from "@repo/features/cli-exit";
 import { cliPullRequestRefOf } from "@repo/features/cli-pull-request-ref";
@@ -97,10 +98,10 @@ function present<A>(key: string, value: Option.Option<A>) {
   return Option.match(value, { onNone: () => ({}), onSome: (found) => ({ [key]: found }) });
 }
 
-function kindWord({ kind, isPrivate }: AgentSummary): string {
-  if (kind !== AGENT_KIND.MANAGER) return "";
+function kindWord(agent: AgentSummary): string {
+  if (agent.kind !== AGENT_KIND.MANAGER) return "";
 
-  return isPrivate === true ? PRIVATE_MANAGER_WORD : MANAGER_WORD;
+  return closedToSome(agent) ? PRIVATE_MANAGER_WORD : MANAGER_WORD;
 }
 
 function listedLines(agents: readonly (AgentSummary & { readonly owns?: string })[]): string[] {

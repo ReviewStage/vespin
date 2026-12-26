@@ -9,6 +9,7 @@ import {
   deviceAgentFetchArgsSchema,
   deviceAgentProbeArgsSchema,
   deviceAgentReadArgsSchema,
+  deviceAgentRepositoryPath,
   deviceAgentUploadArgsSchema,
 } from "@repo/features/device-agent-wire";
 import { MAX_MEDIA_FILE_BYTES } from "@repo/features/video-signature";
@@ -249,6 +250,7 @@ const answeredDiff = (
     };
 
     if (Option.isNone(range)) return failed;
+    const { repository } = range.value;
 
     const run = agentOnBox(
       {
@@ -262,7 +264,10 @@ const answeredDiff = (
     return yield* Effect.scoped(
       Effect.gen(function* () {
         const handle = yield* ChildProcess.make(run.command, [...run.args], {
-          cwd: layout.checkoutPath,
+          cwd:
+            repository === undefined
+              ? layout.checkoutPath
+              : deviceAgentRepositoryPath(layout.folder, repository),
           env: run.env,
           extendEnv: false,
           stdin: "ignore",

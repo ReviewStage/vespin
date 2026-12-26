@@ -59,7 +59,7 @@ export function ContextMenu({
   const dark = useColorScheme() === "dark";
 
   const menu =
-    filledGroups(groups).length === 0
+    filledGroups(groups).length === 0 && preview === undefined
       ? NO_MENU
       : longPressTree(groups, title, colors, dark, preview?.tree);
 

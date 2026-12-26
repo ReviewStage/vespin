@@ -91,6 +91,7 @@ import {
   laterRemoveKept,
   MEMORY_SAVE_REFUSED,
   machineAskAppState,
+  machineChipsAppState,
   managerChatThreadsAppState,
   managerGapAnswer,
   managerGapAppState,
@@ -222,6 +223,8 @@ const SETUP_OWED = new WeakSet<object>();
 const LONG_LISTS = new WeakSet<object>();
 
 const PULL_REQUEST_CHIPS = new WeakSet<object>();
+
+const MACHINE_CHIPS = new WeakSet<object>();
 
 const LONG_LIST_AUTOMATIONS = [
   { id: "9a1b2c3d-4e5f-4a6b-8c7d-0e1f2a3b4d01", name: "Triage new issues" },
@@ -896,6 +899,8 @@ export function stageFixture(
 ): void {
   if (scenario.pullRequestChips) PULL_REQUEST_CHIPS.add(state);
 
+  if (scenario.machineChips) MACHINE_CHIPS.add(state);
+
   if (scenario.inboxStored) INBOX_STORED.add(state);
 
   if (scenario.queuedAnswers) QUEUED_ANSWERS.add(state);
@@ -929,7 +934,10 @@ export function stageFixture(
 
   if (stagedInbox === held) return;
 
-  const inbox = pullRequestChipsAppState(stagedInbox, PULL_REQUEST_CHIPS.has(state));
+  const inbox = machineChipsAppState(
+    pullRequestChipsAppState(stagedInbox, PULL_REQUEST_CHIPS.has(state)),
+    MACHINE_CHIPS.has(state),
+  );
 
   const parts = queuedAppState(
     olderPageAppState(

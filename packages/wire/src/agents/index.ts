@@ -58,7 +58,12 @@ export {
   agentRunsOnRequestSchema,
 } from "./agent-machine.js";
 
-export { AGENT_PAYER } from "./agent-payer.js";
+export {
+  AGENT_CREDENTIAL_SOURCE,
+  AGENT_PAYER,
+  type AgentCredentialSource,
+  agentCredentialSourceSchema,
+} from "./agent-payer.js";
 
 export {
   type AgentSandbox,
@@ -161,7 +166,14 @@ export {
   modelChoiceSchema,
 } from "./model-choice.js";
 
-export { MODEL_PROVIDER, type ModelProvider, modelProviderSchema } from "./model-provider.js";
+export {
+  MODEL_API_PROVIDERS,
+  MODEL_PROVIDER,
+  type ModelApiProvider,
+  type ModelProvider,
+  modelApiProviderSchema,
+  modelProviderSchema,
+} from "./model-provider.js";
 
 export { AGENTS_PATH } from "./paths.js";
 

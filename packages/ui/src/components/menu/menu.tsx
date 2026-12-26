@@ -43,6 +43,7 @@ import { ROVING_STOP, rovingItem, useRovingKeys } from "../roving-keys/roving-ke
 import { SCROLL_SIZE, ScrollArea } from "../scroll-area/scroll-area.js";
 import { SPINNER_SIZE, SpinnerRing } from "../spinner/spinner.js";
 import { SwitchMark } from "../switch/switch.js";
+import { TEXT_ELEMENT, TEXT_VARIANT, Text } from "../text/text.js";
 import { hintedControlOf, Tooltip } from "../tooltip/hint.js";
 import type { ContextMenuProps } from "./context-menu.js";
 import { inNarrowRoom, MenuSheetFrame } from "./menu-sheet.js";
@@ -137,6 +138,7 @@ export interface MenuAction {
   opens?: boolean | undefined;
   stays?: boolean | undefined;
   row?: string | undefined;
+  section?: string | undefined;
   card?: React.ReactNode;
   replayMasked?: boolean | undefined;
   detailMasked?: boolean | undefined;
@@ -742,6 +744,8 @@ function Carded({
   );
 }
 
+const MENU_SECTION = "px-row-inset py-ui-4";
+
 type GroupLine<E extends MenuEntry> =
   | { readonly entry: E }
   | { readonly row: string; readonly actions: readonly MenuAction[] };
@@ -791,6 +795,31 @@ function ActionRow({
         </OneLine>
       </span>
       {actions.map(item)}
+    </div>
+  );
+}
+
+function GroupSection({
+  group,
+  children,
+}: {
+  group: readonly MenuEntry[];
+  children: React.ReactNode;
+}): React.JSX.Element {
+  const first = group[0];
+  const section = first !== undefined && "onSelect" in first ? first.section : undefined;
+
+  if (section === undefined) return <>{children}</>;
+
+  return (
+    // biome-ignore lint/a11y/useSemanticElements: a group of a menu's items is ARIA's group within its menu, not a form's fieldset.
+    <div role="group" aria-label={section} className="ui-menu-group flex flex-col">
+      <div className={MENU_SECTION} aria-hidden="true">
+        <Text as={TEXT_ELEMENT.SPAN} variant={TEXT_VARIANT.GROUP}>
+          {section}
+        </Text>
+      </div>
+      {children}
     </div>
   );
 }
@@ -1652,25 +1681,27 @@ function FloatingMenu({
           {groups.map((group, index) => (
             <Fragment key={groupKey(group)}>
               {index > 0 ? <DropdownMenuSeparator className="ui-menu-rule" /> : null}
-              {groupLines(group).map((line) =>
-                "row" in line ? (
-                  <ActionRow
-                    key={line.row}
-                    row={line.row}
-                    actions={line.actions}
-                    item={(action) => (
-                      <MenuItem
-                        key={entryKey(action)}
-                        action={action}
-                        inRow
-                        onChoose={() => choose(action)}
-                      />
-                    )}
-                  />
-                ) : (
-                  entryLine(line.entry)
-                ),
-              )}
+              <GroupSection group={group}>
+                {groupLines(group).map((line) =>
+                  "row" in line ? (
+                    <ActionRow
+                      key={line.row}
+                      row={line.row}
+                      actions={line.actions}
+                      item={(action) => (
+                        <MenuItem
+                          key={entryKey(action)}
+                          action={action}
+                          inRow
+                          onChoose={() => choose(action)}
+                        />
+                      )}
+                    />
+                  ) : (
+                    entryLine(line.entry)
+                  ),
+                )}
+              </GroupSection>
             </Fragment>
           ))}
           {footer === undefined ? null : (
@@ -1827,43 +1858,45 @@ function SheetRows({
       {groups.map((group, index) => (
         <Fragment key={groupKey(group)}>
           {index > 0 ? <hr className={cn("ui-menu-rule", DROPDOWN_MENU_RULE)} /> : null}
-          {groupLines(group).map((line) => {
-            if ("row" in line) {
-              return (
-                <ActionRow
-                  key={line.row}
-                  row={line.row}
-                  actions={line.actions}
-                  item={(action) => (
-                    <SheetItem
-                      key={entryKey(action)}
-                      action={action}
-                      inRow
-                      onChoose={() => onChoose(action)}
-                    />
-                  )}
+          <GroupSection group={group}>
+            {groupLines(group).map((line) => {
+              if ("row" in line) {
+                return (
+                  <ActionRow
+                    key={line.row}
+                    row={line.row}
+                    actions={line.actions}
+                    item={(action) => (
+                      <SheetItem
+                        key={entryKey(action)}
+                        action={action}
+                        inRow
+                        onChoose={() => onChoose(action)}
+                      />
+                    )}
+                  />
+                );
+              }
+
+              const { entry } = line;
+
+              return !("onSelect" in entry) ? (
+                <SheetItem
+                  key={entry.label}
+                  action={{
+                    ...entry,
+                    detailPlace: MENU_DETAIL.BESIDE,
+                    opens: true,
+                    onSelect: () => undefined,
+                  }}
+                  submenu={entry.label}
+                  onChoose={() => onOpen(entry.label)}
                 />
+              ) : (
+                <SheetItem key={entryKey(entry)} action={entry} onChoose={() => onChoose(entry)} />
               );
-            }
-
-            const { entry } = line;
-
-            return !("onSelect" in entry) ? (
-              <SheetItem
-                key={entry.label}
-                action={{
-                  ...entry,
-                  detailPlace: MENU_DETAIL.BESIDE,
-                  opens: true,
-                  onSelect: () => undefined,
-                }}
-                submenu={entry.label}
-                onChoose={() => onOpen(entry.label)}
-              />
-            ) : (
-              <SheetItem key={entryKey(entry)} action={entry} onChoose={() => onChoose(entry)} />
-            );
-          })}
+            })}
+          </GroupSection>
         </Fragment>
       ))}
     </>

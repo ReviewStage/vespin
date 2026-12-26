@@ -1,5 +1,6 @@
 import { randomInt, randomUUID } from "node:crypto";
 import { expect, it } from "@effect/vitest";
+import { AGENT_BROWSER_TAB_OPENER } from "@repo/features/agent-browser-tab-wire";
 import { DEVICE_AGENT_REQUEST_KIND } from "@repo/features/device-agent-wire";
 import { GITHUB_ACCESS } from "@repo/features/github-repositories-wire";
 import { INBOX_MESSAGE_AUTHOR } from "@repo/features/inbox-wire";
@@ -8,6 +9,7 @@ import { DESCRIPTION_ACTOR } from "@repo/features/task-wire";
 import { Viewer } from "@repo/wire";
 import { and, eq, inArray, isNotNull } from "drizzle-orm";
 import { DateTime, Effect, Option, Record } from "effect";
+import { upsertBrowserTab } from "../models/agent-browser-tabs.js";
 import { claimDeviceAgentRequest } from "../models/device-agent-store.js";
 import { registerDevice } from "../models/device-store.js";
 import { claimChapterGeneration } from "../models/pull-request-chapters-store.js";
@@ -15,6 +17,7 @@ import { writePage } from "../models/task-pages.js";
 import { itemVisibleTo, taskReachableBy, workspaceReachableBy } from "../models/workspace-store.js";
 import { addWorkspaceTokenRepositories } from "../models/workspace-token-repository-store.js";
 import { agentTable } from "../schemas/agent.js";
+import { agentBrowserTab } from "../schemas/agent-browser-tab.js";
 import { organization } from "../schemas/auth.js";
 import { automation } from "../schemas/automation.js";
 import { descriptionRevision } from "../schemas/description-revision.js";
@@ -46,6 +49,7 @@ import {
   openTaskAgent,
   openTwoTenants,
   openWorkspace,
+  WORKSPACE_ROLE,
 } from "../testing/index.js";
 import { Database } from "./query.js";
 import { memberDb, runAsSystem, scopedDb } from "./scoped-db.js";
@@ -57,7 +61,6 @@ type AgentSide = (typeof Viewer.cases.Agent.Type)["side"];
 const PUBLIC_SIDE: AgentSide = {
   soleReader: null,
   seesPrivate: false,
-  onPrivateSide: false,
   privateManagerId: null,
 };
 
@@ -331,10 +334,7 @@ it.layer(getTestDB())("a database handle scoped to its viewer", (it) => {
       });
 
       expect(yield* reads({})).toEqual(joined());
-      expect(yield* reads({ onPrivateSide: true })).toEqual(joined());
-      expect(yield* reads({ onPrivateSide: true, privateManagerId: mine.id })).toEqual(
-        joined(mine),
-      );
+      expect(yield* reads({ privateManagerId: mine.id })).toEqual(joined(mine));
       expect(yield* reads({ seesPrivate: true })).toEqual(joined(mine, theirs));
     }),
   );
@@ -714,6 +714,106 @@ it.layer(getTestDB())("a database handle scoped to its viewer", (it) => {
           .from(workspaceTokenRepository)
           .where(everywhere),
       ).toEqual([{ id: foreign.workspace }]);
+    }),
+  );
+
+  it.effect("answers a workspace's handle only to a member who holds the role asked for", () =>
+    Effect.gen(function* () {
+      const [owner, admin, plain, outsider] = [
+        yield* openAccount,
+        yield* openAccount,
+        yield* openAccount,
+        yield* openAccount,
+      ];
+
+      const workspaceId = yield* openWorkspace(owner);
+      yield* joinWorkspace(workspaceId, admin, WORKSPACE_ROLE.ADMIN);
+      yield* joinWorkspace(workspaceId, plain, WORKSPACE_ROLE.MEMBER);
+
+      const answered = (userId: string) =>
+        Effect.forEach(
+          [WORKSPACE_ROLE.MEMBER, WORKSPACE_ROLE.ADMIN, WORKSPACE_ROLE.OWNER],
+          (role) =>
+            memberDb(userId).pipe(
+              Effect.flatMap((db) => db.requireRole(workspaceId, role)),
+              Effect.match({
+                onSuccess: (db) => [db.workspace.id, db.userId],
+                onFailure: (refused) => refused._tag,
+              }),
+            ),
+        );
+
+      const REQUIRED = "WorkspaceRoleRequired";
+      const UNREACHED = "WorkspaceUnreached";
+      const held = (userId: string) => [workspaceId, userId];
+
+      expect(yield* answered(owner)).toEqual([held(owner), held(owner), held(owner)]);
+      expect(yield* answered(admin)).toEqual([held(admin), held(admin), REQUIRED]);
+      expect(yield* answered(plain)).toEqual([held(plain), REQUIRED, REQUIRED]);
+      expect(yield* answered(outsider)).toEqual([UNREACHED, UNREACHED, UNREACHED]);
+    }),
+  );
+
+  it.effect("updates and deletes a member's own agents and tabs and none of another's", () =>
+    Effect.gen(function* () {
+      const own = yield* openTenant;
+      const foreign = yield* openTenant;
+      const db = scopedDb(yield* Database).forMember(own.userId);
+      const both = inArray(agentTable.id, [own.agent, foreign.agent]);
+
+      const tabOf = Effect.fnUntraced(function* ({ userId, agent }: typeof own) {
+        const { conversationId } = yield* targetOf(userId, agent);
+
+        return yield* upsertBrowserTab({
+          conversationId,
+          targetId: randomUUID(),
+          address: "https://app.test",
+          title: "App",
+          openedBy: { kind: AGENT_BROWSER_TAB_OPENER.AGENT },
+        });
+      });
+
+      const ownTab = yield* tabOf(own);
+      const foreignTab = yield* tabOf(foreign);
+
+      const renamed = yield* db
+        .updateAgents({ title: "Renamed" }, both)
+        .returning({ id: agentTable.id });
+
+      const retitled = yield* db
+        .updateBrowserTabs(
+          { title: "Retitled" },
+          inArray(agentBrowserTab.id, [ownTab.id, foreignTab.id]),
+        )
+        .returning({ id: agentBrowserTab.id });
+
+      const deleted = yield* db.deleteAgents(both).returning({ id: agentTable.id });
+
+      expect({ renamed, retitled, deleted }).toEqual({
+        renamed: [{ id: own.agent }],
+        retitled: [{ id: ownTab.id }],
+        deleted: [{ id: own.agent }],
+      });
+    }),
+  );
+
+  it.effect("keeps a teammate's writes from the agent of a task closed to them", () =>
+    Effect.gen(function* () {
+      const starter = yield* openAccount;
+      const teammate = yield* openAccount;
+      const workspace = yield* openWorkspace(starter);
+      yield* joinWorkspace(workspace, teammate);
+      const rows = yield* openTaskRows(starter, workspace);
+      const all = yield* Database;
+      yield* all
+        .update(task)
+        .set({ githubAccess: GITHUB_ACCESS.TOKEN })
+        .where(eq(task.id, rows.task));
+      const db = scopedDb(all).forMember(teammate);
+      const agent = eq(agentTable.id, rows.agent);
+
+      expect(yield* db.updateAgents({ title: "Renamed" }, agent).returning()).toEqual([]);
+      expect(yield* db.deleteAgents(agent).returning()).toEqual([]);
     }),
   );
 

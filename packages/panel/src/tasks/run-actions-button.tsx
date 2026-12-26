@@ -60,7 +60,14 @@ function useRepositoryRunActions(agentId: string, reached: boolean) {
   const setup = heldValue(useHeld(sandboxSetupHeldQuery(asks ? place?.workspaceId : undefined)));
   const actions = asks ? repositoryRunActions(setup?.runActions, repository) : [];
 
-  return { place, actions, read: setup !== undefined };
+  const named = useAppStateSlice(selectCapability(HOST_CAPABILITY.REPOSITORY_FOLDERS)) === true;
+
+  return {
+    place,
+    repository: named ? (repository ?? undefined) : undefined,
+    actions,
+    read: setup !== undefined,
+  };
 }
 
 function useRunPlace(agentId: string) {
@@ -108,12 +115,14 @@ function heldOf(action: HeldAction): HeldAction {
 async function runLocalAction(
   queries: QueryClient,
   agentId: string,
+  repository: string | undefined,
   action: RunAction,
   onShowShell: ((terminal: ShownShell) => void) | undefined,
 ): Promise<void> {
   const answer = await askAct(ACT_KIND.MAC_SHELL_RUN_ACTION, {
     agentId,
     actionId: action.id,
+    ...(repository !== undefined && { repository }),
     title: action.label,
     command: action.command,
   }).catch((cause: unknown) => ({ cause }));
@@ -199,7 +208,7 @@ type UseRunActionPressResult = {
 export function useRunActionPress(agentId: string, local: boolean): UseRunActionPressResult {
   const queries = useQueryClient();
   const [busy, setBusy] = useState(false);
-  const { actions, read } = useRepositoryRunActions(agentId, local);
+  const { actions, read, repository } = useRepositoryRunActions(agentId, local);
 
   const pressed = (press: Promise<void>) => {
     setBusy(true);
@@ -225,7 +234,7 @@ export function useRunActionPress(agentId: string, local: boolean): UseRunAction
       return undefined;
     }
 
-    return () => runLocalAction(queries, agentId, action, undefined);
+    return () => runLocalAction(queries, agentId, repository, action, undefined);
   };
 
   const stopOf = (held: HeldAction): Promise<boolean> =>
@@ -286,7 +295,7 @@ export function useRunActions(
     runPlace !== undefined &&
     (!local || (macShells && thisMac !== undefined && agent?.mac?.deviceId === thisMac));
 
-  const { place, actions: kept } = useRepositoryRunActions(agentId, reached);
+  const { place, repository, actions: kept } = useRepositoryRunActions(agentId, reached);
   const actions = runActionsIn(kept, local ? RUN_ACTION_PLACE.LOCAL : RUN_ACTION_PLACE.CLOUD);
   const offered = actions.length > 0;
   const live = useKeptShownWhile(agent !== undefined) && shown;
@@ -310,7 +319,7 @@ export function useRunActions(
     if (local) {
       return runs
         ? stopLocalAction(queries, agentId, action).then(() => undefined)
-        : runLocalAction(queries, agentId, action, onShowShell);
+        : runLocalAction(queries, agentId, repository, action, onShowShell);
     }
 
     return runs

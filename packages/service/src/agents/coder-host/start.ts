@@ -27,7 +27,10 @@ import type { HandedFile } from "@repo/database/models/attached-file-parts";
 import { deviceReachedBy } from "@repo/database/models/device-store";
 import { hostMachineOf } from "@repo/database/models/host-sandboxes";
 import { hostRemoved } from "@repo/database/models/host-store";
-import { listAccountProviderKeyRows } from "@repo/database/models/provider-key-store";
+import {
+  listAccountProviderKeyRows,
+  listWorkspaceProviderKeyRows,
+} from "@repo/database/models/provider-key-store";
 import { keepRunsOnPick, readRunsOnPick } from "@repo/database/models/runs-on-pick";
 import {
   assignUnassignedTaskCommitted,
@@ -106,6 +109,7 @@ import {
 import { Cause, Effect, Option, Predicate, Result } from "effect";
 import type * as HttpClient from "effect/http/HttpClient";
 import { SqlClient } from "effect/sql";
+import { API_KEY_LOOKUP, type ApiKeyLookup } from "../../accounts/own-api-key.js";
 import { cloudStartGate } from "../../billing/billing-gate.js";
 import {
   recordServerEvent,
@@ -142,9 +146,11 @@ import {
   signInRefusalOf,
   validateModelChoice,
 } from "../../providers/model-catalog.js";
+import { macWorktreesFolder } from "../machine/device-machine.js";
 import { runsInSandbox, type SandboxedAgent } from "../machine/in-sandbox.js";
 import { mentionedServers } from "../mentioned-context.js";
 import { readMentioned } from "../mentioned-reads.js";
+import { startingCwd } from "../repository-folder.js";
 import {
   type AgentSessions,
   RUNTIME_REFUSAL,
@@ -152,6 +158,7 @@ import {
   type TypedTurn,
 } from "../sessions/agent-sessions.js";
 import { handedFilesOf } from "../uploaded-files.js";
+import { connectedRepositories } from "../workspace-drive.js";
 import { agentFailureSaid, agentLogIds } from "./agent-log.js";
 import {
   type AccountKeyRows,
@@ -287,6 +294,7 @@ const modelChoicesRead = /* @__PURE__ */ Effect.fnUntraced(function* (
   workspaceId: string,
   cursorWanted: (stored: ModelChoice | undefined) => boolean = () => true,
   persistent = false,
+  lookup: ApiKeyLookup = API_KEY_LOOKUP.ACCOUNT_THEN_WORKSPACE,
 ): Effect.fn.Return<
   {
     readonly choices: AccountModelChoices;
@@ -300,10 +308,25 @@ const modelChoicesRead = /* @__PURE__ */ Effect.fnUntraced(function* (
 > {
   const catalog = yield* ModelCatalog;
 
+  const readKeys =
+    lookup === API_KEY_LOOKUP.ACCOUNT_ONLY
+      ? listAccountProviderKeyRows(userId, workspaceId)
+      : lookup === API_KEY_LOOKUP.WORKSPACE_ONLY
+        ? listWorkspaceProviderKeyRows(workspaceId)
+        : Effect.map(
+            Effect.all([
+              listAccountProviderKeyRows(userId, workspaceId),
+              listWorkspaceProviderKeyRows(workspaceId),
+            ]),
+            ([account, workspace]) => [...account, ...workspace],
+          );
+
   const { preferences, keys, read } = yield* Effect.all(
     {
-      preferences: hostedStoreOrUnavailable(readMemberPreferences(userId, workspaceId)),
-      keys: hostedStoreOrUnavailable(listAccountProviderKeyRows(userId, workspaceId)),
+      preferences: hostedStoreOrUnavailable(
+        readMemberPreferences(yield* memberDb(userId), workspaceId),
+      ),
+      keys: hostedStoreOrUnavailable(readKeys),
       read: catalog.read,
     },
     { concurrency: READ_CONCURRENCY },
@@ -346,9 +369,10 @@ export const acceptedAgentChoice = (
   workspaceId: string,
   named: ModelChoice | undefined,
   persistent = false,
+  lookup: ApiKeyLookup = API_KEY_LOOKUP.ACCOUNT_THEN_WORKSPACE,
 ) =>
   Effect.map(
-    acceptedChoiceRead(userId, workspaceId, named, persistent),
+    acceptedChoiceRead(userId, workspaceId, named, persistent, lookup),
     (accepted) => accepted.choice,
   );
 
@@ -357,6 +381,7 @@ const acceptedChoiceRead = /* @__PURE__ */ Effect.fnUntraced(function* (
   workspaceId: string,
   named: ModelChoice | undefined,
   persistent = false,
+  lookup: ApiKeyLookup = API_KEY_LOOKUP.ACCOUNT_THEN_WORKSPACE,
 ): Effect.fn.Return<
   {
     readonly choice: ModelChoice;
@@ -374,6 +399,7 @@ const acceptedChoiceRead = /* @__PURE__ */ Effect.fnUntraced(function* (
     workspaceId,
     (stored) => runsOnCursor(named ?? stored),
     persistent,
+    lookup,
   );
 
   const unpaidDefault =
@@ -384,7 +410,7 @@ const acceptedChoiceRead = /* @__PURE__ */ Effect.fnUntraced(function* (
     );
 
   const read = unpaidDefault
-    ? yield* modelChoicesRead(userId, workspaceId, undefined, persistent)
+    ? yield* modelChoicesRead(userId, workspaceId, undefined, persistent, lookup)
     : first;
 
   const { choices, keys, permissionMode } = read;
@@ -402,7 +428,7 @@ const acceptedChoiceRead = /* @__PURE__ */ Effect.fnUntraced(function* (
 
   const whole = read.complete
     ? read
-    : yield* modelChoicesRead(userId, workspaceId, undefined, persistent);
+    : yield* modelChoicesRead(userId, workspaceId, undefined, persistent, lookup);
 
   return yield* Effect.fail(
     choiceRefusedFor(whole.listed, whole.choices.offered, choice, validated.failure),
@@ -999,6 +1025,39 @@ const startedAsOf = Effect.fnUntraced(function* (
   );
 });
 
+const startingCwdOf = Effect.fnUntraced(function* (
+  userId: string,
+  landing: StartLanding,
+  source: Agent | undefined,
+  placed: SandboxedAgent & { readonly deviceId?: string | undefined },
+  agentId: string,
+): Effect.fn.Return<
+  string | undefined,
+  HostedRefusal,
+  DatabaseServices | HttpClient.HttpClient | GitHubApp
+> {
+  const { repository, startedFrom, workspaceId } = landing;
+
+  if (repository === null) return undefined;
+
+  const inSandbox = runsInSandbox(placed);
+
+  if (inSandbox && source !== undefined && startedFrom?.snapshot !== undefined) {
+    return source.cwd ?? undefined;
+  }
+
+  const macFolder =
+    inSandbox || placed.deviceId === undefined
+      ? Option.none()
+      : yield* hostedStoreOrUnavailable(macWorktreesFolder(userId, placed.deviceId, agentId));
+
+  if (!inSandbox && Option.isNone(macFolder)) return undefined;
+
+  const connected = yield* githubReachOrRefusal(connectedRepositories({ workspaceId, userId }));
+
+  return startingCwd(repository, connected.length, Option.getOrUndefined(macFolder));
+});
+
 const extrasReached = Effect.fnUntraced(function* (
   landing: StartLanding,
   member: string | undefined,
@@ -1147,6 +1206,13 @@ export const startAgent = /* @__PURE__ */ Effect.fn("web/startAgent")(function* 
 
   if (placed.machine === AGENT_MACHINE.VERCEL) yield* cloudStartGate(userId, landing.workspaceId);
 
+  const agentId = ask.id ?? randomUUID();
+
+  const cwd =
+    ask.kind === AGENT_KIND.MANAGER
+      ? undefined
+      : yield* startingCwdOf(userId, landing, rules.source, placed, agentId);
+
   const creating = createAgent(userId, {
     ...brief,
     automationId: ask.automationId,
@@ -1162,7 +1228,7 @@ export const startAgent = /* @__PURE__ */ Effect.fn("web/startAgent")(function* 
     managerTemplate: ask.managerTemplate,
     instructions: ask.instructions,
     privateTo: ask.privateTo,
-    id: ask.id,
+    id: agentId,
     idempotencyKey: ask.idempotencyKey,
     model: choice.model,
     effort: choice.effort,
@@ -1176,6 +1242,7 @@ export const startAgent = /* @__PURE__ */ Effect.fn("web/startAgent")(function* 
     permissionMode: startingMode,
     githubAccess: reached?.access,
     startBranch: branch,
+    cwd,
     extraRepositories,
     disabledServers: rules.disabledServers ?? [],
     mentionedServers:
@@ -1440,7 +1507,7 @@ export const startRequestedAgent = /* @__PURE__ */ Effect.fnUntraced(function* (
     startedFor,
   }).pipe(Effect.catchTag("ModelChoiceRefused", () => Effect.fail(HOSTED_REFUSAL.INVALID_REQUEST)));
 
-  const summary = yield* summaryOf(userId, agent);
+  const summary = yield* summaryOf(yield* memberDb(userId), agent);
 
   return { agent: summary, created, ...(txid === undefined ? undefined : { txid }) };
 });

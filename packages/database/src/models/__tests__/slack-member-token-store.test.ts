@@ -3,8 +3,15 @@ import { expect, it } from "@effect/vitest";
 import { eq } from "drizzle-orm";
 import { Effect, Option, Redacted, Result } from "effect";
 import { Database } from "../../core/query.js";
+import { memberDb } from "../../core/scoped-db.js";
 import { slackMember } from "../../schemas/slack-installation.js";
-import { getTestDB, joinWorkspace, openAccount, openWorkspace } from "../../testing/index.js";
+import {
+  asMember,
+  getTestDB,
+  joinWorkspace,
+  openAccount,
+  openWorkspace,
+} from "../../testing/index.js";
 import { parseKeyRing } from "../provider-key-seal.js";
 import {
   heldSlackMemberToken,
@@ -47,7 +54,7 @@ const tokenOf = (
 
 const grantOf = (organizationId: string, userId: string) =>
   Effect.map(
-    heldSlackMemberToken(ring, organizationId, userId),
+    asMember(userId, (db) => heldSlackMemberToken(ring, db, organizationId)),
     (held) => Option.getOrThrow(held).grant,
   );
 
@@ -60,7 +67,7 @@ it.layer(getTestDB())("a member's own Slack token", (it) => {
       expect(yield* saveSlackMemberToken(ring, tokenOf(ours, userId))).toBe(true);
       yield* recordSlackMemberLookup(organizationId, userId, "UOTHER");
 
-      const held = yield* heldSlackMemberToken(ring, organizationId, userId);
+      const held = yield* heldSlackMemberToken(ring, yield* memberDb(userId), organizationId);
 
       expect(
         Option.map(held, ({ token, slackUserId, scopes }) => ({
@@ -80,13 +87,19 @@ it.layer(getTestDB())("a member's own Slack token", (it) => {
       const replaced = yield* grantOf(organizationId, userId);
       expect(yield* saveSlackMemberToken(ring, tokenOf(ours, userId))).toBe(true);
 
-      expect(yield* removeSlackMemberToken(organizationId, userId, replaced)).toBe(false);
-      expect(yield* slackMemberTokenSaved(organizationId, userId)).toBe(true);
+      expect(yield* removeSlackMemberToken(yield* memberDb(userId), organizationId, replaced)).toBe(
+        false,
+      );
+      expect(yield* slackMemberTokenSaved(yield* memberDb(userId), organizationId)).toBe(true);
 
       const current = yield* grantOf(organizationId, userId);
-      expect(yield* removeSlackMemberToken(organizationId, userId, current)).toBe(true);
-      expect(yield* slackMemberTokenSaved(organizationId, userId)).toBe(false);
-      expect(Option.isNone(yield* heldSlackMemberToken(ring, organizationId, userId))).toBe(true);
+      expect(yield* removeSlackMemberToken(yield* memberDb(userId), organizationId, current)).toBe(
+        true,
+      );
+      expect(yield* slackMemberTokenSaved(yield* memberDb(userId), organizationId)).toBe(false);
+      expect(
+        Option.isNone(yield* heldSlackMemberToken(ring, yield* memberDb(userId), organizationId)),
+      ).toBe(true);
     }),
   );
 
@@ -105,11 +118,17 @@ it.layer(getTestDB())("a member's own Slack token", (it) => {
 
       expect(yield* saveSlackMemberToken(ring, tokenOf(ours, ours.userId))).toBe(true);
 
-      expect(yield* slackMemberTokenSaved(ours.organizationId, colleague)).toBe(false);
-      expect(Option.isNone(yield* heldSlackMemberToken(ring, ours.organizationId, colleague))).toBe(
-        true,
+      expect(yield* slackMemberTokenSaved(yield* memberDb(colleague), ours.organizationId)).toBe(
+        false,
       );
-      expect(yield* slackMemberTokenSaved(theirs.organizationId, ours.userId)).toBe(false);
+      expect(
+        Option.isNone(
+          yield* heldSlackMemberToken(ring, yield* memberDb(colleague), ours.organizationId),
+        ),
+      ).toBe(true);
+      expect(
+        yield* slackMemberTokenSaved(yield* memberDb(ours.userId), theirs.organizationId),
+      ).toBe(false);
     }),
   );
 
@@ -123,7 +142,9 @@ it.layer(getTestDB())("a member's own Slack token", (it) => {
       expect(yield* saveSlackMemberToken(ring, tokenOf(ours, ours.userId, "UCOLLEAGUE"))).toBe(
         false,
       );
-      expect(yield* slackMemberTokenSaved(ours.organizationId, ours.userId)).toBe(false);
+      expect(yield* slackMemberTokenSaved(yield* memberDb(ours.userId), ours.organizationId)).toBe(
+        false,
+      );
       expect(yield* lockSlackMemberAs(ours.organizationId, ours.userId, "UCOLLEAGUE")).toBe(false);
       expect(yield* lockSlackMemberAs(ours.organizationId, colleague, "UCOLLEAGUE")).toBe(true);
       expect(yield* saveSlackMemberToken(ring, tokenOf(ours, colleague, "UCOLLEAGUE"))).toBe(true);

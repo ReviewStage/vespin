@@ -2,9 +2,11 @@ import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { it } from "@effect/vitest";
 import { Database } from "@repo/database/core/query";
+import { memberDb } from "@repo/database/core/scoped-db";
 import {
   linkSlackInstallation,
   slackMemberLookup,
+  slackMemberOf,
   slackMemberTokenSaved,
   workspaceSlackInstallation,
 } from "@repo/database/models/slack-installation-store";
@@ -326,6 +328,20 @@ it.layer(getTestDB())("Add to Slack", (it) => {
     }),
   );
 
+  it.effect("installing links the admin who installed to their own Slack account", () =>
+    Effect.gen(function* () {
+      const group = yield* standing(SETTINGS);
+      const { admin, member, workspaceId } = yield* team;
+
+      const state = (yield* group.install(admin, workspaceId)).state ?? assert.fail("no state");
+      const landing = yield* group.returned({ code: CODE, state }, admin);
+
+      assert.equal(landing, landed(INTEGRATION_LANDING_STATUS.CONNECTED));
+      assert.deepEqual(yield* slackMemberOf(workspaceId, TEAM.id, "U0ADMIN"), Option.some(admin));
+      assert.equal(Option.isNone(yield* slackMemberLookup(workspaceId, member)), true);
+    }),
+  );
+
   it.effect(
     "any member connects their own Slack account for the workspace's team, and disconnecting revokes it, while a grant for another team or from another browser keeps nothing",
     () =>
@@ -377,14 +393,14 @@ it.layer(getTestDB())("Add to Slack", (it) => {
           yield* group.returned({ code: MEMBER_CODE, state: otherBrowser }, owner),
           landed(INTEGRATION_LANDING_STATUS.EXPIRED),
         );
-        assert.equal(yield* slackMemberTokenSaved(workspaceId, member), false);
+        assert.equal(yield* slackMemberTokenSaved(yield* memberDb(member), workspaceId), false);
 
         assert.equal(
           yield* group.returned({ code: MEMBER_CODE, state: begun.state ?? "" }, member),
           landed(INTEGRATION_LANDING_STATUS.CONNECTED),
         );
-        assert.equal(yield* slackMemberTokenSaved(workspaceId, member), true);
-        assert.equal(yield* slackMemberTokenSaved(workspaceId, owner), false);
+        assert.equal(yield* slackMemberTokenSaved(yield* memberDb(member), workspaceId), true);
+        assert.equal(yield* slackMemberTokenSaved(yield* memberDb(owner), workspaceId), false);
         assert.deepEqual(
           Option.map(yield* slackMemberLookup(workspaceId, member), (found) => found.slackUserId),
           Option.some("U0MEMBER"),
@@ -392,7 +408,7 @@ it.layer(getTestDB())("Add to Slack", (it) => {
         assert.equal(Option.isSome(yield* workspaceSlackInstallation(workspaceId)), true);
 
         assert.deepEqual((yield* group.disconnect(member, workspaceId)).body, { connected: false });
-        assert.equal(yield* slackMemberTokenSaved(workspaceId, member), false);
+        assert.equal(yield* slackMemberTokenSaved(yield* memberDb(member), workspaceId), false);
         assert.ok(
           group.slack.heard.some(({ method }) => method === "auth.revoke"),
           "the member's token is revoked in Slack too",

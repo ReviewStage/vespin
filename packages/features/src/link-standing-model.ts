@@ -163,6 +163,13 @@ export interface LinkWorkspaceAround {
   readonly id: string | undefined;
 }
 
+export function linkWorkspaceId(
+  around: LinkWorkspaceAround | undefined,
+  chosenId: string | undefined,
+): string | undefined {
+  return around === undefined ? chosenId : around.id;
+}
+
 type StandingsWorkspace = Pick<Workspace, "id" | "github">;
 
 export function standingsWorkspaceId(
@@ -170,8 +177,8 @@ export function standingsWorkspaceId(
   around: LinkWorkspaceAround | undefined,
   chosen: StandingsWorkspace | undefined,
 ): string | undefined {
-  const workspace =
-    around === undefined ? chosen : workspaces.find((each) => each.id === around.id);
+  const id = linkWorkspaceId(around, chosen?.id);
+  const workspace = workspaces.find((each) => each.id === id);
 
   return workspace?.github?.active === true ? workspace.id : undefined;
 }

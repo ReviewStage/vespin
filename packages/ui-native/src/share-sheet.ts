@@ -12,11 +12,7 @@ export { BUZZ, buzz } from "./haptics.js";
 
 export { CopyWordsProvider } from "./held-menu.js";
 
-export { KIND_BADGE } from "./kind-badge.js";
-
 export { ReadLinkStandingsProvider } from "./link-standings.js";
-
-export { TaskRow } from "./list-row.js";
 
 export { MEDIA_PLAYERS, MediaPlayersProvider } from "./media-players.js";
 
@@ -26,13 +22,13 @@ export type { PillFieldHandle } from "./pill-field.js";
 
 export { RecipientField } from "./recipient-field.js";
 
+export { RecipientRow } from "./recipient-row.js";
+
 export { LIST_LOOK, ListSection, RowList } from "./row-list.js";
 
 export { Screen } from "./screen.js";
 
 export { useColors } from "./tokens/colors.js";
-
-export { LEAD_COLUMN } from "./tokens/space.js";
 
 export { AgentTranscript, TRANSCRIPT_LOOK } from "./transcript.js";
 

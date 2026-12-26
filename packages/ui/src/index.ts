@@ -98,6 +98,10 @@ export * from "./components/chip/chip.js";
 
 export * from "./components/chip-popover/chip-popover.js";
 
+export type { FieldChip } from "./components/chips-field/chips-field.js";
+
+export * from "./components/chips-field/pick-chips-field.js";
+
 export * from "./components/choice/count-part.js";
 
 export * from "./components/choice-bar/choice-bar.js";

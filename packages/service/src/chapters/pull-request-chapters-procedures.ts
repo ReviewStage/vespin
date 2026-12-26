@@ -1,5 +1,5 @@
 import type { DatabaseServices } from "@repo/database/core/query";
-import type { MemberDatabase } from "@repo/database/core/scoped-db";
+import { type MemberDatabase, memberDb } from "@repo/database/core/scoped-db";
 import { accountChaptersProvider } from "@repo/database/models/account-store";
 import { type Agent, hasRepository } from "@repo/database/models/agent-store";
 import {
@@ -23,6 +23,7 @@ import {
   type ChaptersModelId,
   chaptersModelOn,
 } from "@repo/features/chapters-model-choice";
+import { hostedOperations } from "@repo/features/contract";
 import { MODEL_PROVIDER, type ModelProvider } from "@repo/features/models-wire";
 import type { ModelApiProvider } from "@repo/features/provider-key-wire";
 import { chapterSchema } from "@repo/features/pull-request-chapters";
@@ -67,6 +68,7 @@ import {
   type UserIdResolver,
 } from "../http/http-effect.js";
 import { accountMiddleware, hosted } from "../orpc/base.js";
+import { handle } from "../orpc/handle.js";
 import type { ModelCatalog } from "../providers/model-catalog.js";
 import {
   type ChaptersModel,
@@ -89,8 +91,8 @@ type ChaptersServices =
   | GitHubApp
   | HttpClient.HttpClient;
 
-const reachedAgent = /* @__PURE__ */ Effect.fnUntraced(function* (userId: string, id: string) {
-  const { agent } = yield* reachedAgentById(userId, id);
+const reachedAgent = /* @__PURE__ */ Effect.fnUntraced(function* (db: MemberDatabase, id: string) {
+  const { agent } = yield* reachedAgentById(db, id);
 
   return agent;
 });
@@ -229,7 +231,9 @@ const generatingNow = /* @__PURE__ */ Effect.fnUntraced(function* (
 const ownKeysFor = (userId: string, workspaceId: string, named: ModelApiProvider | undefined) =>
   Effect.gen(function* () {
     const environment = yield* HostedEnvironment;
-    const preferred = named ?? (yield* hostedStoreOrUnavailable(accountChaptersProvider(userId)));
+
+    const preferred =
+      named ?? (yield* hostedStoreOrUnavailable(accountChaptersProvider(yield* memberDb(userId))));
 
     return yield* hostedStoreOrUnavailable(ownKeysOf(userId, workspaceId, preferred, environment));
   });
@@ -520,28 +524,34 @@ export const repositoryChaptersGenerate = /* @__PURE__ */ Effect.fnUntraced(func
 export function pullRequestChaptersProcedures(seams: PullRequestChaptersProcedureSeams) {
   const signedIn = hosted.pullRequestChapters.use(accountMiddleware(seams.resolveUserId));
 
-  return {
-    read: signedIn.read.effect(function* ({ input, context }) {
-      const agent = yield* reachedAgent(context.userId, input.id);
+  return signedIn.router({
+    read: handle(hostedOperations["pullRequestChapters.read"], function* ({ input, db }) {
+      const agent = yield* reachedAgent(db, input.id);
       const number = yield* pullRequestNumberOf([input.number]);
 
       if (number === undefined) return yield* Effect.fail(HOSTED_REFUSAL.INVALID_REQUEST);
 
-      return yield* agentChaptersRead(context.db, agent, number);
+      return yield* agentChaptersRead(db, agent, number);
     }),
 
-    generate: signedIn.generate.effect(function* ({ input, context }) {
-      const agent = yield* reachedAgent(context.userId, input.params.id);
+    generate: handle(hostedOperations["pullRequestChapters.generate"], function* ({ input, db }) {
+      const agent = yield* reachedAgent(db, input.params.id);
 
-      return yield* agentChaptersGenerate(seams, context.db, agent, input.query?.number, undefined);
+      return yield* agentChaptersGenerate(seams, db, agent, input.query?.number, undefined);
     }),
 
-    repositoryRead: signedIn.repositoryRead.effect(function* ({ input, context }) {
-      return yield* repositoryChaptersRead(context.db, input);
-    }),
+    repositoryRead: handle(
+      hostedOperations["pullRequestChapters.repositoryRead"],
+      function* ({ input, db }) {
+        return yield* repositoryChaptersRead(db, input);
+      },
+    ),
 
-    repositoryGenerate: signedIn.repositoryGenerate.effect(function* ({ input, context }) {
-      return yield* repositoryChaptersGenerate(seams, context.db, input.query, undefined);
-    }),
-  };
+    repositoryGenerate: handle(
+      hostedOperations["pullRequestChapters.repositoryGenerate"],
+      function* ({ input, db }) {
+        return yield* repositoryChaptersGenerate(seams, db, input.query, undefined);
+      },
+    ),
+  });
 }

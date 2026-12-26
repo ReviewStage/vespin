@@ -42,6 +42,8 @@ const COMMENT_THREAD = "fixture-steered-comment";
 
 const WAKEUP_PROMPT = "Check the preview deploy and send a test invite.";
 
+const CONFLICT_PROMPT = "Pull request #131 conflicts with main. Merge main in and push.";
+
 const WORDS = {
   LIMITS: "Ten pending invites per member is plenty; owners can lift it.",
   COMMENT: "Nine expired is more than I expected. Is the seven-day window too short?",
@@ -184,6 +186,16 @@ export function fixtureSteeredTranscript(
     ),
     turn("fixture-steered-carried", at(21), at(23), [
       { type: "text", text: "The test invite went out on preview, signed by who sent it." },
+    ]),
+    steered(
+      "fixture-steered-conflict",
+      at(30),
+      CONFLICT_PROMPT,
+      { channel: MESSAGE_CHANNEL.APP },
+      { kind: AGENT_SENDER.APP, name: PRODUCT_NAME },
+    ),
+    turn("fixture-steered-merged", at(30), at(32), [
+      { type: "text", text: "Merged main in, and the sender line still reads right." },
     ]),
   ];
 

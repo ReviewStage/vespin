@@ -271,6 +271,32 @@ export function messageHitWho(hit: MessageSearchHit): string {
     : who;
 }
 
+const SNIPPET_LEAD_CHARS = 40;
+
+const SNIPPET_CUT = "… ";
+
+export interface ShownSnippet {
+  readonly snippet: string;
+  readonly marks: readonly MatchRange[];
+}
+
+export function messageHitSnippet(hit: MessageSearchHit): ShownSnippet {
+  const { snippet } = hit;
+  const marks = messageHitMarks(hit);
+  const first = marks[0]?.start ?? 0;
+
+  if (first <= SNIPPET_LEAD_CHARS) return { snippet, marks };
+
+  const space = snippet.indexOf(" ", first - SNIPPET_LEAD_CHARS);
+  const from = space === -1 || space >= first ? first : space + 1;
+  const moved = SNIPPET_CUT.length - from;
+
+  return {
+    snippet: `${SNIPPET_CUT}${snippet.slice(from)}`,
+    marks: marks.map(({ start, end }) => ({ start: start + moved, end: end + moved })),
+  };
+}
+
 export function messageHitMarks(hit: MessageSearchHit): readonly MatchRange[] {
   const length = hit.snippet.length;
   let reached = 0;

@@ -14,6 +14,7 @@ import {
   agentSync,
   githubPersonalTokenSync,
   githubRepositoryReadSync,
+  managerEveryoneSync,
   managerMemberSync,
   memoryRecallSync,
   memorySync,
@@ -135,6 +136,7 @@ export const workspaceMemoriesServed = serveRows(
       taskSync,
       githubPersonalTokenSync,
       githubRepositoryReadSync,
+      managerEveryoneSync,
       managerMemberSync,
     ],
     topics: ({ userId, workspaceId }) => [

@@ -5,6 +5,7 @@ import { INBOX_ASK, type InboxMessage, openAskOf } from "@repo/features/inbox-wi
 import { CHAT_ASK, chatAskOf, managerAskMessage } from "@repo/features/manager-chat-ask";
 import type { ManagerChatLiveMessage } from "@repo/features/manager-chat-live";
 import { PAGE_ASK_WORDS } from "@repo/features/page-ask";
+import { inboxItemsIn } from "@repo/host/app-state-reads";
 import { heldValue } from "@repo/host/held-read";
 import { DockedTray } from "@repo/ui";
 import { ReplayPrivate } from "@repo/ui/session-replay-marks";
@@ -19,7 +20,6 @@ import { InboxPictures } from "./inbox-pictures.js";
 import { ItemReplyBox } from "./manager-chat-ask.js";
 import {
   chatMessageIn,
-  heldItems,
   messageNamesPage,
   type PlacedPageAsk,
   placedPageAskOf,
@@ -76,7 +76,7 @@ export function ChosenPageAsk({
       ...(summary?.replies ?? []).map((each) => each.id),
     ];
 
-    return threadAskOf({ items: heldItems(held), managerId: thread.managerId, messageIds });
+    return threadAskOf({ items: inboxItemsIn(held), managerId: thread.managerId, messageIds });
   }, [item, thread, held, summary]);
 
   return <ChosenPageAskContext value={chosen}>{children}</ChosenPageAskContext>;

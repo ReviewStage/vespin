@@ -1,0 +1,41 @@
+appId: dev.vespin.ios
+tags: [agents]
+---
+- launchApp:
+    clearState: true
+    arguments:
+      fixture: inbox
+      agent: 5ebf7192-3a6c-4d84-8fac-6b7c8d9eafb5
+- extendedWaitUntil:
+    visible: "Waiting for approval"
+    timeout: 30000
+- tapOn:
+    id: "agent-title-menu"
+- tapOn: "Machine"
+- assertVisible: "Agent runs in"
+- assertVisible: "Reset sandbox"
+- waitForAnimationToEnd
+- takeScreenshot: agent-machine-menu
+- tapOn: "Reset sandbox"
+- assertVisible: "Reset sandbox\\?"
+- waitForAnimationToEnd
+- takeScreenshot: agent-sandbox-reset-ask
+- tapOn: "Reset sandbox"
+- assertNotVisible: "Reset sandbox\\?"
+- assertNotVisible: "The sandbox could not be reset.*"
+- waitForAnimationToEnd
+- takeScreenshot: agent-sandbox-reset-done
+- launchApp:
+    clearState: true
+    arguments:
+      fixture: inbox
+      agent: 81e2a425-6d3f-4a07-92df-9eafb0c1d2e8
+- extendedWaitUntil:
+    visible: "Clear the release backlog.*"
+    timeout: 30000
+- tapOn:
+    id: "agent-title-menu"
+- tapOn: "Machine"
+- assertVisible: "Reset sandbox"
+- waitForAnimationToEnd
+- takeScreenshot: manager-machine-menu

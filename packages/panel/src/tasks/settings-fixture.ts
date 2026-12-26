@@ -1767,6 +1767,17 @@ const STAGED_MCP_CLIENTS: AppMcpClients = {
 
 const STAGED_KEY_ROWS: AppProviderKeyList = {
   keys: [],
+  workspaceKeys: [
+    {
+      provider: MODEL_PROVIDER.ANTHROPIC,
+      hint: "…5c1e",
+      addedAt: NOW - 6 * DAY,
+      status: PROVIDER_KEY_STATUS.VERIFIED,
+      statusAt: NOW - HOUR,
+      id: "workspace-key-claude",
+      position: 0,
+    },
+  ],
   subscriptions: [
     {
       provider: MODEL_PROVIDER.ANTHROPIC,
@@ -1825,7 +1836,7 @@ function keysStaged(): AppProviderKeys {
   const shift = Date.now() - NOW;
 
   const rows: AppProviderKeyList = {
-    keys: STAGED_KEY_ROWS.keys,
+    ...STAGED_KEY_ROWS,
     subscriptions: (STAGED_KEY_ROWS.subscriptions ?? []).map((plan) => ({
       ...plan,
       ...(plan.usageHeardAt === undefined

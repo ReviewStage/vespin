@@ -21,42 +21,36 @@ export function managerMembersProcedures(seams: ManagerMembersProcedureSeams) {
   const members = hosted.managerMembers.use(accountMiddleware(seams.resolveUserId));
 
   return members.router({
-    list: handle(hostedOperations["managerMembers.list"], function* ({ input, userId }) {
-      return yield* listManagerMembersAsked(userId, yield* pathUuid(input.id));
+    list: handle(hostedOperations["managerMembers.list"], function* ({ input, db }) {
+      return yield* listManagerMembersAsked(db, yield* pathUuid(input.id));
     }),
-    add: handle(hostedOperations["managerMembers.add"], function* ({ input, userId }) {
+    add: handle(hostedOperations["managerMembers.add"], function* ({ input, db }) {
       const managerId = yield* pathUuid(input.params.id);
 
-      return yield* addManagerMemberAsked(userId, managerId, input.body.userId);
+      return yield* addManagerMemberAsked(db, managerId, input.body.userId);
     }),
-    remove: handle(hostedOperations["managerMembers.remove"], function* ({ input, userId }) {
-      return yield* removeManagerMemberAsked(userId, yield* pathUuid(input.id), input.userId);
+    remove: handle(hostedOperations["managerMembers.remove"], function* ({ input, db }) {
+      return yield* removeManagerMemberAsked(db, yield* pathUuid(input.id), input.userId);
     }),
-    makePrivate: handle(
-      hostedOperations["managerMembers.makePrivate"],
-      function* ({ input, userId }) {
-        return yield* managerMadePrivateAsked(userId, yield* pathUuid(input.id));
-      },
-    ),
-    makePublic: handle(
-      hostedOperations["managerMembers.makePublic"],
-      function* ({ input, userId }) {
-        return yield* managerMadePublicAsked(userId, yield* pathUuid(input.id));
-      },
-    ),
-    handOver: handle(hostedOperations["managerMembers.handOver"], function* ({ input, userId }) {
+    makePrivate: handle(hostedOperations["managerMembers.makePrivate"], function* ({ input, db }) {
+      return yield* managerMadePrivateAsked(db, yield* pathUuid(input.id));
+    }),
+    makePublic: handle(hostedOperations["managerMembers.makePublic"], function* ({ input, db }) {
+      return yield* managerMadePublicAsked(db, yield* pathUuid(input.id));
+    }),
+    handOver: handle(hostedOperations["managerMembers.handOver"], function* ({ input, db }) {
       const managerId = yield* pathUuid(input.params.id);
 
-      return yield* managerHandedOverAsked(userId, managerId, input.body.userId);
+      return yield* managerHandedOverAsked(db, managerId, input.body.userId);
     }),
-    servers: handle(hostedOperations["managerMembers.servers"], function* ({ input, userId }) {
-      return yield* managerServersAsked(userId, yield* pathUuid(input.id));
+    servers: handle(hostedOperations["managerMembers.servers"], function* ({ input, db }) {
+      return yield* managerServersAsked(db, yield* pathUuid(input.id));
     }),
     allowServers: handle(
       hostedOperations["managerMembers.allowServers"],
-      function* ({ input, userId }) {
+      function* ({ input, db }) {
         return yield* managerServersAllowed(
-          userId,
+          db,
           yield* pathUuid(input.params.id),
           input.body.allowedServers,
         );

@@ -50,7 +50,14 @@ import {
   storeWriter,
 } from "@repo/database/models/writer";
 import { CONVERSATION_RUNTIME, type ConversationRuntime } from "@repo/database/storage-vocabulary";
-import { AGENT_PAYER, type AgentMachineKind, type AgentPayer } from "@repo/features/agent-wire";
+import {
+  AGENT_CREDENTIAL_SOURCE,
+  AGENT_PAYER,
+  type AgentCredentialSource,
+  type AgentKind,
+  type AgentMachineKind,
+  type AgentPayer,
+} from "@repo/features/agent-wire";
 import { MODEL_PROVIDER } from "@repo/features/models-wire";
 import { PRODUCT_NAME } from "@repo/features/product-name";
 import {
@@ -96,6 +103,7 @@ import {
   type HttpServerResponse,
 } from "effect/http";
 import type * as HttpClient from "effect/http/HttpClient";
+import { apiKeyLookupOf } from "../../accounts/own-api-key.js";
 import { RUN_EVENT, type RunEvent, TURN_FAILURE, TURN_ORIGIN } from "../../core.js";
 import type { GitHubApp } from "../../github/github-app.js";
 import { afterResponse } from "../../http/after-response.js";
@@ -235,6 +243,8 @@ interface Posting {
   readonly machine: AgentMachineKind | undefined;
   readonly sandboxProvider: SandboxProviderKey | null | undefined;
   readonly deviceId: string | null | undefined;
+  readonly kind?: AgentKind | undefined;
+  readonly credentialSource?: AgentCredentialSource | undefined;
 }
 
 interface Applying extends Posting {
@@ -605,6 +615,7 @@ function landWrite(
 
       return setPlanStatus({
         userId: target.userId,
+        workspaceId: applying.workspaceId,
         provider: row.provider,
         kind: row.kind,
         status:
@@ -762,6 +773,11 @@ function roomAfterLimitOf(applying: Applying, loginResetsAt: number | undefined)
 
     if (provider === undefined || applying.payer === undefined) return {};
 
+    const lookup = apiKeyLookupOf({
+      kind: applying.kind,
+      credentialSource: applying.credentialSource ?? AGENT_CREDENTIAL_SOURCE.OWNER,
+    });
+
     if (!runsInSandbox(applying)) {
       const { payer, subscriptionId } = applying;
       const cutShort = { payer, subscriptionId };
@@ -773,6 +789,7 @@ function roomAfterLimitOf(applying: Applying, loginResetsAt: number | undefined)
         provider,
         cutShort,
         loginResetsAt,
+        lookup,
       );
     }
 
@@ -790,7 +807,14 @@ function roomAfterLimitOf(applying: Applying, loginResetsAt: number | undefined)
 
     const { userId } = applying.target;
     const { workspaceId } = applying;
-    const moved = yield* roomAfterLimit(userId, workspaceId, provider, applying.subscriptionId);
+
+    const moved = yield* roomAfterLimit(
+      userId,
+      workspaceId,
+      provider,
+      applying.subscriptionId,
+      lookup,
+    );
 
     if (moved !== undefined) return { moved } satisfies AfterLimit;
 
@@ -800,6 +824,7 @@ function roomAfterLimitOf(applying: Applying, loginResetsAt: number | undefined)
         workspaceId,
         provider,
         applying.subscriptionId,
+        lookup,
       ),
     } satisfies AfterLimit;
   });
@@ -1295,6 +1320,8 @@ const runnerEventsEndpoint = /* @__PURE__ */ Effect.fn("web/runnerEventsEndpoint
     machine: agent.value.machine,
     sandboxProvider: agent.value.sandboxProvider,
     deviceId: agent.value.deviceId,
+    kind: agent.value.kind,
+    credentialSource: agent.value.credentialSource,
   };
 
   const restored = runnerEventsOf(batch.value, null, RUNNER_EVENT.CONNECTION_RESTORED).length > 0;

@@ -280,12 +280,10 @@ function FeedFootSlot({
 
 function ItemCardBox({
   itemId,
-  agentName,
   asked,
   press,
 }: {
   readonly itemId: string;
-  readonly agentName: string;
   readonly asked: boolean;
   readonly press: ReactNode;
 }) {
@@ -297,7 +295,6 @@ function ItemCardBox({
     <InboxItemBox
       listed={listed}
       readerId={readerId}
-      agentName={agentName}
       askInThread={!asked}
       inCard
       onSent={lowerKeyboard}
@@ -892,7 +889,6 @@ function TaskThreadCard({
               <ItemCardBox
                 key={item.id}
                 itemId={item.id}
-                agentName={agentName}
                 asked={asked !== undefined}
                 press={press}
               />
@@ -1648,13 +1644,7 @@ function ManagerThreadCard({
                   onSent={lowerKeyboard}
                 />
               ) : (
-                <ItemCardBox
-                  key={asked.item.id}
-                  itemId={asked.item.id}
-                  agentName={name}
-                  asked
-                  press={press}
-                />
+                <ItemCardBox key={asked.item.id} itemId={asked.item.id} asked press={press} />
               )
             }
           />

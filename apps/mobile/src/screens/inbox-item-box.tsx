@@ -21,14 +21,12 @@ import {
 export function InboxItemBox({
   listed,
   readerId,
-  agentName,
   askInThread = false,
   inCard = false,
   onSent,
 }: {
   readonly listed: InboxThreadHeld;
   readonly readerId: string | undefined;
-  readonly agentName: string;
   readonly askInThread?: boolean | undefined;
   readonly inCard?: boolean | undefined;
   readonly onSent?: (() => void) | undefined;
@@ -76,7 +74,6 @@ export function InboxItemBox({
       <AskComposer
         item={item}
         answer={answer}
-        agentName={agentName}
         place={{ workspaceId, taskId: task?.id, repository: holderRepository(holder) }}
         doors={doors}
         askInThread={askInThread}

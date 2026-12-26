@@ -373,7 +373,6 @@ export {
   type LongPressGroup,
   LongPressMenu,
   ROW_ACTION_TONE,
-  ROW_AT_LOOK,
   type RowAction,
   type RowActionTone,
   RowDisclosure,
@@ -620,6 +619,7 @@ export { RowPickContext } from "./row-open.js";
 export {
   agentPreview,
   latestStep,
+  machinePreview,
   managerPreview,
   type PreviewAgent,
   type PreviewMessage,
@@ -809,6 +809,7 @@ export {
   RelationRow,
   SectionMoreRow,
   TaskHead,
+  ThreadLinkRow,
   VERSION_WRITER,
   VersionRow,
   type VersionWriter,

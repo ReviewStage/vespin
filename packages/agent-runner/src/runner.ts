@@ -33,6 +33,7 @@ import {
 import { ended } from "./launch-loop.js";
 import { readLines } from "./lines.js";
 import {
+  checkoutOf,
   GATEWAY_CREDENTIALS,
   GATEWAY_ENV,
   InputLineSchema,
@@ -292,7 +293,7 @@ const runLaunch = Effect.fn("agent-runner/runLaunch")(function* (read: ReadLaunc
     const now = yield* Clock.currentTimeMillis;
     const temp = env.TMPDIR !== undefined && env.TMPDIR !== "" ? env.TMPDIR : tmpdir();
     yield* Effect.sync(() =>
-      reclaimSandboxTemps({ checkout: config.cwd, home: env.HOME, temp }, now),
+      reclaimSandboxTemps({ checkout: checkoutOf(config), home: env.HOME, temp }, now),
     );
   }
 

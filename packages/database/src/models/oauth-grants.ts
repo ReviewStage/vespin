@@ -2,6 +2,7 @@ import { and, desc, eq, exists, inArray, max, min, not, notInArray, sql } from "
 import { Effect, Schema } from "effect";
 import { SqlClient, SqlSchema } from "effect/sql";
 import { Database, type DatabaseServices, type StoreFailure } from "../core/query.js";
+import type { MemberDatabase } from "../core/scoped-db.js";
 import { oauthAccessToken, oauthClient, oauthConsent, oauthRefreshToken } from "../schemas/auth.js";
 import { InstantColumnSchema } from "./columns.js";
 
@@ -143,9 +144,11 @@ const deleteConsents = SqlSchema.void({
 });
 
 export function listOAuthGrants(
-  userId: string,
+  db: MemberDatabase,
   clients: { readonly except: readonly string[]; readonly tokenOnly: readonly string[] },
 ): Effect.Effect<readonly OAuthGrant[], StoreFailure, DatabaseServices> {
+  const { userId } = db;
+
   return Effect.gen(function* () {
     const consented = yield* findConsentedClients({ userId, except: clients.except });
     const tokenOnly = yield* findTokenOnlyClients({ userId, clients: clients.tokenOnly });
@@ -159,9 +162,11 @@ export function listOAuthGrants(
 }
 
 export function revokeOAuthClient(
-  userId: string,
+  db: MemberDatabase,
   clientId: string,
 ): Effect.Effect<void, StoreFailure, DatabaseServices> {
+  const { userId } = db;
+
   return Effect.flatMap(SqlClient.SqlClient, (client) =>
     client.withTransaction(
       Effect.gen(function* () {

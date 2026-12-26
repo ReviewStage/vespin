@@ -296,7 +296,6 @@ struct AgentRow: View {
 }
 
 struct AgentTileMark: View {
-  static let rounding: CGFloat = 0.28
   static let markScale: CGFloat = 0.72
   static let glyphScale: CGFloat = 0.5
 
@@ -312,7 +311,6 @@ struct AgentTileMark: View {
 
   var body: some View {
     ZStack {
-      RoundedRectangle(cornerRadius: size * Self.rounding).fill(Color("Well"))
       if let mark = harness.flatMap({ Self.marks[$0] }) {
         Image(mark)
           .resizable()
@@ -453,9 +451,11 @@ struct LiveRows: View {
 }
 
 struct NeedsYouTile: View {
+  static let rounding: CGFloat = 0.28
+
   var body: some View {
     ZStack {
-      RoundedRectangle(cornerRadius: LiveMetric.mark * AgentTileMark.rounding).fill(Color("Well"))
+      RoundedRectangle(cornerRadius: LiveMetric.mark * Self.rounding).fill(Color("Well"))
       Image("Inbox")
         .font(.system(size: LiveMetric.mark * AgentTileMark.glyphScale))
         .foregroundStyle(Color("Text"))

@@ -23,7 +23,7 @@ import type { FoundPlace, MachineLayout, MachinePlace } from "../machine/agent-m
 import { SESSION_SEND_OUTCOME, type SessionMessage } from "../sessions/agent-sessions.js";
 import { agentLogIds, keptFailureWords, runningLogId } from "./agent-log.js";
 import { CODER } from "./bounds.js";
-import { agentGitHubCredential } from "./checkout.js";
+import { agentGitHubCredential, agentGitHubCredentials } from "./checkout.js";
 import { type HandoffPath, handoffCounted, relaunched } from "./runner-boot.js";
 import { agentOf, type RunnerContext } from "./runner-context.js";
 import {
@@ -102,7 +102,11 @@ const renewCredential = (
   target: ConversationTarget,
   agent: Agent,
   place: MachinePlace,
-) => ctx.machine.writeGitHubCredential(place, agentGitHubCredential(target, agent));
+) =>
+  ctx.machine.writeGitHubCredentials(
+    place,
+    agentGitHubCredentials(agent, agentGitHubCredential(target, agent)),
+  );
 
 function pastWarmWindow(turnRunning: boolean, lastEndedAt: Date | undefined, now: number) {
   if (turnRunning || lastEndedAt === undefined) return false;

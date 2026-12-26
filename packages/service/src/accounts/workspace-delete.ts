@@ -1,9 +1,11 @@
+import type { MemberDatabase } from "@repo/database/core/scoped-db";
 import { type Agent, listAgentsOfDeletedWorkspace } from "@repo/database/models/agent-store";
 import { listMemories, MEMORY_SCOPE } from "@repo/database/models/memory-store";
 import { latestTurnsOfReached } from "@repo/database/models/message-reads";
 import { deleteWorkspaceRows } from "@repo/database/models/organization-store";
 import { storeWriter } from "@repo/database/models/writer";
 import { isChiefOfStaff } from "@repo/features/workspace-managers-model";
+import { WORKSPACE_ROLE } from "@repo/features/workspace-wire";
 import { Effect } from "effect";
 import { everyTurnStoppedByStarter } from "../agents/coder-host/stop.js";
 import { CODER_TOOL_SET } from "../agents/coder-host/tool-set.js";
@@ -11,7 +13,7 @@ import { SERVER_WORKSPACE_MEMBER_ACTION } from "../events/server-events.js";
 import { HOSTED_REFUSAL, hostedStoreOrUnavailable } from "../http/http-effect.js";
 import { revokeIntegrationGrant } from "../integrations/integration-connect.js";
 import { readWorkspaceIntegrationConnections } from "../integrations/integration-store.js";
-import { ownedWorkspace } from "./workspace-access.js";
+import { workspaceAs } from "./workspace-access.js";
 import { afterWorkspaceDeletion, beforeWorkspaceDeletion } from "./workspace-deletion.js";
 import { endedGrantResultsPurged, memberChanged } from "./workspace-member-operations.js";
 import { listMembers } from "./workspace-members.js";
@@ -68,11 +70,12 @@ const agentsKeeping = Effect.fn("web/agentsKeeping")(function* (
 });
 
 export const workspaceDelete = Effect.fn("web/workspaceDelete")(function* (
-  userId: string,
+  db: MemberDatabase,
   workspaceId: string,
   ifAlone: boolean,
 ) {
-  const workspace = yield* ownedWorkspace(userId, workspaceId);
+  const scoped = yield* workspaceAs(db, workspaceId, WORKSPACE_ROLE.OWNER);
+  const { workspace } = scoped;
 
   if (workspace.personal === true) return yield* Effect.fail(HOSTED_REFUSAL.NOT_PERMITTED);
   const agents = yield* workspaceAgentsToStop(workspace.id);
@@ -82,7 +85,7 @@ export const workspaceDelete = Effect.fn("web/workspaceDelete")(function* (
 
     const kept = yield* agentsKeeping(workspace.id, agents);
 
-    if (kept.length > 0 || members.some((member) => member.userId !== userId)) {
+    if (kept.length > 0 || members.some((member) => member.userId !== db.userId)) {
       return yield* Effect.fail(HOSTED_REFUSAL.NOT_PERMITTED);
     }
   }
@@ -91,7 +94,7 @@ export const workspaceDelete = Effect.fn("web/workspaceDelete")(function* (
   const pending = yield* hostedStoreOrUnavailable(beforeWorkspaceDeletion(workspace.id));
   const grants = yield* hostedStoreOrUnavailable(readWorkspaceIntegrationConnections(workspace.id));
   yield* endedGrantResultsPurged(grants);
-  const deleted = yield* hostedStoreOrUnavailable(deleteWorkspaceRows(workspace.id, ifAlone));
+  const deleted = yield* hostedStoreOrUnavailable(deleteWorkspaceRows(scoped, ifAlone));
 
   if (!deleted) return yield* Effect.fail(HOSTED_REFUSAL.NOT_PERMITTED);
   yield* afterWorkspaceDeletion(pending).pipe(
@@ -100,7 +103,7 @@ export const workspaceDelete = Effect.fn("web/workspaceDelete")(function* (
     ),
   );
   yield* Effect.forEach(grants, revokeIntegrationGrant, { discard: true });
-  yield* memberChanged(userId, workspace.id, SERVER_WORKSPACE_MEMBER_ACTION.DELETE);
+  yield* memberChanged(db.userId, workspace.id, SERVER_WORKSPACE_MEMBER_ACTION.DELETE);
 
   return { workspaceId: workspace.id };
 });

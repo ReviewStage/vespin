@@ -1,4 +1,5 @@
 import type { ContractedRouter } from "@orpc/server";
+import type { MemberDatabase } from "@repo/database/core/scoped-db";
 import type { AccountAccessRow, AccountSeamEffect } from "@repo/database/models/account-store";
 import { writeAccountTimeZone } from "@repo/database/models/account-time-zone";
 import { stampPresence } from "@repo/database/models/presence-store";
@@ -43,7 +44,7 @@ export interface AccountProcedureSeams
   extends AccountPreferenceSeams,
     Pick<ProviderKeysProcedureSeams, "agentBase"> {
   resolveUserId: UserIdResolver;
-  readAccess: (userId: string) => AccountSeamEffect<AccountAccessRow>;
+  readAccess: (db: MemberDatabase) => AccountSeamEffect<AccountAccessRow>;
 }
 
 const PRESENCE_DONE: PresenceDoneAnswer = { done: true };
@@ -56,12 +57,12 @@ export function accountProcedures(
   const signedIn = hostedPart.use(accountMiddleware(seams.resolveUserId));
 
   const own = signedIn.router({
-    preferences: handle(hostedOperations["account.preferences"], function* ({ input, userId }) {
-      return yield* readOwnPreferences(seams, userId, input?.workspaceId);
+    preferences: handle(hostedOperations["account.preferences"], function* ({ input, db }) {
+      return yield* readOwnPreferences(seams, db, input?.workspaceId);
     }),
 
-    access: handle(hostedOperations["account.access"], function* ({ userId }) {
-      const access = yield* hostedStoreOrUnavailable(seams.readAccess(userId));
+    access: handle(hostedOperations["account.access"], function* ({ db }) {
+      const access = yield* hostedStoreOrUnavailable(seams.readAccess(db));
       const now = yield* Clock.currentTimeMillis;
 
       return {
@@ -97,21 +98,21 @@ export function accountProcedures(
       return PRESENCE_DONE;
     }),
 
-    writeTimeZone: handle(hostedOperations["account.writeTimeZone"], function* ({ input, userId }) {
-      yield* hostedStoreOrUnavailable(writeAccountTimeZone(userId, input.timeZone));
+    writeTimeZone: handle(hostedOperations["account.writeTimeZone"], function* ({ input, db }) {
+      yield* hostedStoreOrUnavailable(writeAccountTimeZone(db, input.timeZone));
 
       return TIME_ZONE_DONE;
     }),
 
     writePreferences: handle(
       hostedOperations["account.writePreferences"],
-      function* ({ input, userId }) {
+      function* ({ input, db }) {
         const asked = input.newAgentServersOff;
 
         if (!Predicate.isString(asked) || !isNewAgentServersOffJson(asked))
-          return yield* writeOwnPreferences(seams, userId, input);
+          return yield* writeOwnPreferences(seams, db, input);
 
-        return yield* writeOwnPreferences(seams, userId, {
+        return yield* writeOwnPreferences(seams, db, {
           ...input,
           newAgentServersOff: newAgentServersOffJsonOf(newAgentServersOffFrom(asked)),
         });

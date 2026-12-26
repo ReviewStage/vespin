@@ -27,10 +27,8 @@ export function soundsProcedures(seams: SoundsProcedureSeams) {
   const signedIn = hostedPart.use(accountMiddleware(seams.resolveUserId));
 
   return signedIn.router({
-    sound: handle(hostedOperations["account.sound"], function* ({ input, userId }) {
-      const kept = yield* hostedStoreOrUnavailable(
-        readSoundClip(userId, input[SOUND_CLIP_QUERY.ID]),
-      );
+    sound: handle(hostedOperations["account.sound"], function* ({ input, db }) {
+      const kept = yield* hostedStoreOrUnavailable(readSoundClip(db, input[SOUND_CLIP_QUERY.ID]));
 
       return {
         clip: Option.match(kept, {
@@ -44,18 +42,18 @@ export function soundsProcedures(seams: SoundsProcedureSeams) {
       };
     }),
 
-    addSound: handle(hostedOperations["account.addSound"], function* ({ input, userId }) {
+    addSound: handle(hostedOperations["account.addSound"], function* ({ input, db }) {
       const clip = soundClipOfDataUrl(input.clip);
 
       if (clip === undefined) return yield* Effect.fail(HOSTED_REFUSAL.INVALID_REQUEST);
 
-      const sound = yield* hostedStoreOrUnavailable(addSound(userId, input.name, clip, input.slot));
+      const sound = yield* hostedStoreOrUnavailable(addSound(db, input.name, clip, input.slot));
 
       return { sound };
     }),
 
-    renameSound: handle(hostedOperations["account.renameSound"], function* ({ input, userId }) {
-      const renamed = yield* hostedStoreOrUnavailable(renameSound(userId, input.id, input.name));
+    renameSound: handle(hostedOperations["account.renameSound"], function* ({ input, db }) {
+      const renamed = yield* hostedStoreOrUnavailable(renameSound(db, input.id, input.name));
 
       return Option.match(renamed, {
         onNone: () => GONE,
@@ -63,14 +61,14 @@ export function soundsProcedures(seams: SoundsProcedureSeams) {
       });
     }),
 
-    removeSound: handle(hostedOperations["account.removeSound"], function* ({ input, userId }) {
-      yield* hostedStoreOrUnavailable(removeSound(userId, input.query[SOUND_CLIP_QUERY.ID]));
+    removeSound: handle(hostedOperations["account.removeSound"], function* ({ input, db }) {
+      yield* hostedStoreOrUnavailable(removeSound(db, input.query[SOUND_CLIP_QUERY.ID]));
 
       return GONE;
     }),
 
-    chooseSound: handle(hostedOperations["account.chooseSound"], function* ({ input, userId }) {
-      const chosen = yield* hostedStoreOrUnavailable(chooseSound(userId, input.slot, input.id));
+    chooseSound: handle(hostedOperations["account.chooseSound"], function* ({ input, db }) {
+      const chosen = yield* hostedStoreOrUnavailable(chooseSound(db, input.slot, input.id));
 
       return { slot: input.slot, ...chosen };
     }),

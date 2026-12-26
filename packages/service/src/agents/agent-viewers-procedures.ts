@@ -18,7 +18,7 @@ export function agentViewersProcedures(seams: AgentViewersProcedureSeams) {
   return {
     view: viewers.view.effect(function* ({ input, context }) {
       const agentId = yield* pathUuid(input.id);
-      const viewed = yield* hostedStoreOrUnavailable(viewAgent(context.userId, agentId));
+      const viewed = yield* hostedStoreOrUnavailable(viewAgent(context.db, agentId));
 
       if (Option.isNone(viewed)) return yield* Effect.fail(HOSTED_REFUSAL.NOT_FOUND);
 

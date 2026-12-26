@@ -62,6 +62,7 @@ import { launchUrl, runnerTokenDigest } from "../workspace-mcp/bearer.js";
 import { CODER } from "./bounds.js";
 import {
   type AgentRepositoryRead,
+  agentGitHubCredentials,
   type CheckoutRefused,
   type CheckoutServices,
   launchGitHubCredential,
@@ -153,23 +154,26 @@ function launchFingerprint(
     .slice(0, FINGERPRINT_CHARS);
 }
 
-export const launchCredential = (
+export const launchCredentials = (
   ctx: RunnerContext,
   agent: Agent,
   repositoryToken?: Effect.Effect<AgentRepositoryRead | undefined, CheckoutRefused>,
 ) => {
   const target: ConversationTarget = { userId: ctx.userId, conversationId: agent.conversationId };
 
-  if (!runsInSandbox(agent)) return Effect.succeed(undefined);
+  if (!runsInSandbox(agent)) return Effect.succeed([]);
 
   if (repositoryToken === undefined || agent.githubAccess !== GITHUB_ACCESS.TOKEN) {
-    return launchGitHubCredential(target, agent);
+    return agentGitHubCredentials(agent, launchGitHubCredential(target, agent));
   }
 
-  return Effect.flatMap(repositoryToken, (read) =>
-    read === undefined
-      ? launchGitHubCredential(target, agent)
-      : Effect.succeed(repositoryCredentialOf(read)),
+  return agentGitHubCredentials(
+    agent,
+    Effect.flatMap(repositoryToken, (read) =>
+      read === undefined
+        ? launchGitHubCredential(target, agent)
+        : Effect.succeed(repositoryCredentialOf(read)),
+    ),
   );
 };
 
@@ -186,10 +190,10 @@ export const prepared = <FE, FR>(
   from: Effect.Effect<ResumedSession, FE, FR>,
   queuedFirst?: OpenedLine,
   github: Effect.Effect<
-    RepositoryCredential | undefined,
+    readonly RepositoryCredential[],
     CheckoutRefused,
     CheckoutServices
-  > = launchCredential(ctx, agent),
+  > = launchCredentials(ctx, agent),
 ) =>
   Effect.gen(function* () {
     const bearer = randomBytes(BEARER_BYTES).toString("base64url");
@@ -247,6 +251,7 @@ export const prepared = <FE, FR>(
         return {
           config: {
             ...config,
+            ...(layout.checkoutPath === layout.cwd ? undefined : { checkout: layout.checkoutPath }),
             eventsUrl: named(config.eventsUrl),
             picturesUrl: named(ctx.options.picturesUrl),
             ...("tokenUrl" in config ? { tokenUrl: named(config.tokenUrl) } : undefined),
@@ -384,7 +389,7 @@ export const launch = <AE, AR>(
         place.booted === true
           ? Effect.void
           : ctx.machine
-              .writeGitHubCredential(place.running, made.github)
+              .writeGitHubCredentials(place.running, made.github)
               .pipe(launchStepTimed(LAUNCH_STEP.GITHUB_TOKEN)),
       ],
       { concurrency: "unbounded", discard: true },
@@ -396,6 +401,7 @@ export const launch = <AE, AR>(
       agentId: agent.id,
       name: place.name,
       runnerDigests: place.runnerDigests,
+      layout,
       skills,
       started,
       ready,

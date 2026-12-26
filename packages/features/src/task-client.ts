@@ -5,6 +5,7 @@ import {
   unparsedWire,
 } from "@repo/wire";
 import { readEither } from "@repo/wire/effect";
+import { GITHUB_REPOSITORY_TREE_RECURSIVE } from "@repo/wire/github";
 import { TASK_FILE_QUERY_FLAG } from "@repo/wire/task-files";
 import { Effect, Result } from "effect";
 import type * as HttpClient from "effect/http/HttpClient";
@@ -18,7 +19,6 @@ import {
 import { startRefusedAs } from "./agent-client.js";
 import type { AgentAgentAnswer } from "./agent-view.js";
 import type { LocalAgentRefusal } from "./agent-wire.js";
-import { GITHUB_REPOSITORY_TREE_RECURSIVE } from "./contract/github.js";
 import {
   DESCRIPTION_ATTACHMENT_REFUSAL,
   descriptionAttachmentTypeSchema,

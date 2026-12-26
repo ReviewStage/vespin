@@ -38,7 +38,6 @@ import {
 } from "../events/server-events.js";
 import { logStoreFailure } from "../http/store-failure.js";
 import { type AgentCall, callerAgent, callerUserId, callerWorkspace } from "./agent-tools.js";
-import { onPrivateSide } from "./answer-reach.js";
 import {
   forgetProvenance,
   type MemoryProvenance,
@@ -563,10 +562,6 @@ function agentMemory(
       const workspace = yield* callerWorkspace(call.caller);
 
       if (Option.isNone(workspace)) return rejected(MEMORY_REFUSAL.UNAVAILABLE);
-
-      if (agent !== undefined && onPrivateSide(agent) && agent.privateManagerId === null) {
-        return rejected(MEMORY_REFUSAL.UNAVAILABLE);
-      }
 
       return yield* run({
         workspaceId: workspace.value,

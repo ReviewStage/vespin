@@ -1,9 +1,11 @@
+import { githubRepositoryFullNameSchema } from "@repo/wire";
 import { Schema as EffectSchema } from "effect";
 import { actProcedure, exactInput } from "./base.js";
 import { MAC_TERMINAL_ACT_KIND } from "./kinds.js";
 
 const macTerminalKeySchema = EffectSchema.Struct({
   agentId: EffectSchema.String.check(EffectSchema.isPattern(/^[0-9a-f-]{36}$/u)),
+  repository: EffectSchema.optionalKey(githubRepositoryFullNameSchema),
 });
 
 export const macTerminalActsContract = {

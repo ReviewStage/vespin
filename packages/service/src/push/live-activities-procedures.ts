@@ -1,3 +1,4 @@
+import type { MemberDatabase } from "@repo/database/core/scoped-db";
 import {
   endLiveActivityOnPhone,
   LIVE_ACTIVITY_TOKEN,
@@ -25,13 +26,13 @@ export interface LiveActivitiesProcedureSeams {
 const DONE: PushDeviceDoneAnswer = { done: true };
 
 const registered = Effect.fnUntraced(function* (
-  userId: string,
+  db: MemberDatabase,
   input: LiveActivityTokenRequest,
   kind: LiveActivityTokenKind,
 ) {
   const held = yield* hostedStoreOrUnavailable(
     registerLiveActivityToken(
-      userId,
+      db,
       { token: input.deviceToken.toLowerCase(), environment: input.environment },
       kind,
       input.token.toLowerCase(),
@@ -49,8 +50,8 @@ export function liveActivitiesProcedures(seams: LiveActivitiesProcedureSeams) {
   return signedIn.router({
     startToken: handle(
       hostedOperations["liveActivities.startToken"],
-      function* ({ input, userId }) {
-        const done = yield* registered(userId, input, LIVE_ACTIVITY_TOKEN.START);
+      function* ({ input, db, userId }) {
+        const done = yield* registered(db, input, LIVE_ACTIVITY_TOKEN.START);
         yield* afterResponse(
           "a launched phone's widget push",
           refreshLiveActivity(userId, LIVE_ACTIVITY_CAUSE.ROUTINE),
@@ -62,15 +63,15 @@ export function liveActivitiesProcedures(seams: LiveActivitiesProcedureSeams) {
 
     activityToken: handle(
       hostedOperations["liveActivities.activityToken"],
-      function* ({ input, userId }) {
-        return yield* registered(userId, input, LIVE_ACTIVITY_TOKEN.ACTIVITY);
+      function* ({ input, db }) {
+        return yield* registered(db, input, LIVE_ACTIVITY_TOKEN.ACTIVITY);
       },
     ),
 
-    ended: handle(hostedOperations["liveActivities.ended"], function* ({ input, userId }) {
+    ended: handle(hostedOperations["liveActivities.ended"], function* ({ input, db }) {
       yield* hostedStoreOrUnavailable(
         endLiveActivityOnPhone(
-          userId,
+          db,
           { token: input.deviceToken.toLowerCase(), environment: input.environment },
           input.activityToken?.toLowerCase(),
         ),

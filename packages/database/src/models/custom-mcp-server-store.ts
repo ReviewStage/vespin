@@ -9,6 +9,7 @@ import { Effect, Schema } from "effect";
 import { SqlClient, SqlSchema } from "effect/sql";
 import { Database, type DatabaseServices, type StoreFailure } from "../core/query.js";
 import { findRows, type RowOf } from "../core/rows.js";
+import type { MemberDatabase } from "../core/scoped-db.js";
 import { customMcpServer as server } from "../schemas/custom-mcp-server.js";
 import type { SealedCustomMcpCredential } from "./provider-key-seal.js";
 
@@ -35,7 +36,6 @@ export interface ListedCustomMcpServer {
 
 export interface NewCustomMcpServer {
   readonly id: string;
-  readonly userId: string;
   readonly name: string;
   readonly url: string;
   readonly auth: CustomMcpAuth;
@@ -319,17 +319,21 @@ const deleteRow = SqlSchema.findAll({
 });
 
 export function listCustomMcpServers(
-  userId: string,
+  db: MemberDatabase,
 ): CustomMcpEffect<readonly ListedCustomMcpServer[]> {
-  return Effect.map(findListed(userId), (rows) => rows.map(sealedOf));
+  return Effect.map(findListed(db.userId), (rows) => rows.map(sealedOf));
 }
 
-export function addCustomMcpServer(added: NewCustomMcpServer): CustomMcpEffect<boolean> {
+export function addCustomMcpServer(
+  db: MemberDatabase,
+  added: NewCustomMcpServer,
+): CustomMcpEffect<boolean> {
   const { sealed, state, ...row } = added;
 
   const inserted = Effect.map(
     insertRow({
       ...row,
+      userId: db.userId,
       state: state ?? null,
       keyVersion: sealed?.keyVersion ?? null,
       sealedDataKey: sealed?.sealedDataKey ?? null,
@@ -342,25 +346,29 @@ export function addCustomMcpServer(added: NewCustomMcpServer): CustomMcpEffect<b
 
   return Effect.flatMap(SqlClient.SqlClient, (client) =>
     client.withTransaction(
-      Effect.andThen(deleteDraft({ userId: added.userId, name: added.name }), inserted),
+      Effect.andThen(deleteDraft({ userId: db.userId, name: added.name }), inserted),
     ),
   );
 }
 
 export function renameCustomMcpServer(
-  userId: string,
+  db: MemberDatabase,
   id: string,
   renamed: { readonly name: string; readonly at: Date },
 ): CustomMcpEffect<boolean> {
-  return Effect.map(renameRow({ userId, id, ...renamed }), (rows) => rows.length > 0);
+  return Effect.map(renameRow({ userId: db.userId, id, ...renamed }), (rows) => rows.length > 0);
 }
 
-export function replaceCustomMcpServer(replaced: NewCustomMcpServer): CustomMcpEffect<boolean> {
+export function replaceCustomMcpServer(
+  db: MemberDatabase,
+  replaced: NewCustomMcpServer,
+): CustomMcpEffect<boolean> {
   const { sealed, state, ...row } = replaced;
 
   return Effect.map(
     replaceRow({
       ...row,
+      userId: db.userId,
       state: state ?? null,
       keyVersion: sealed?.keyVersion ?? null,
       sealedDataKey: sealed?.sealedDataKey ?? null,
@@ -370,15 +378,15 @@ export function replaceCustomMcpServer(replaced: NewCustomMcpServer): CustomMcpE
   );
 }
 
-export function removeCustomMcpServer(userId: string, name: string): CustomMcpEffect<boolean> {
-  return Effect.map(deleteRow({ userId, name }), (rows) => rows.length > 0);
+export function removeCustomMcpServer(db: MemberDatabase, name: string): CustomMcpEffect<boolean> {
+  return Effect.map(deleteRow({ userId: db.userId, name }), (rows) => rows.length > 0);
 }
 
 export function readCustomMcpServer(
-  userId: string,
+  db: MemberDatabase,
   name: string,
 ): CustomMcpEffect<HeldCustomMcpServer | undefined> {
-  return Effect.map(findHeld({ userId, name }), (rows) =>
+  return Effect.map(findHeld({ userId: db.userId, name }), (rows) =>
     rows[0] === undefined ? undefined : heldOf(rows[0]),
   );
 }
@@ -398,13 +406,16 @@ export interface CustomMcpSignIn {
 }
 
 export function beginCustomMcpSignIn(
-  userId: string,
+  db: MemberDatabase,
   id: string,
   signIn: CustomMcpSignIn,
 ): CustomMcpEffect<boolean> {
   const { sealed, ...rest } = signIn;
 
-  return Effect.map(beginRow({ id, userId, ...rest, ...sealed }), (rows) => rows.length > 0);
+  return Effect.map(
+    beginRow({ id, userId: db.userId, ...rest, ...sealed }),
+    (rows) => rows.length > 0,
+  );
 }
 
 export function completeCustomMcpSignIn(
@@ -515,16 +526,16 @@ function connectedOf(row: RowOf<typeof findConnected>): ConnectedCustomMcpServer
 }
 
 export function listConnectedCustomMcpServers(
-  userId: string,
+  db: MemberDatabase,
 ): CustomMcpEffect<readonly ConnectedCustomMcpServer[]> {
-  return Effect.map(findConnected({ userId }), (rows) => rows.map(connectedOf));
+  return Effect.map(findConnected({ userId: db.userId }), (rows) => rows.map(connectedOf));
 }
 
 export function readConnectedCustomMcpServer(
-  userId: string,
+  db: MemberDatabase,
   name: string,
 ): CustomMcpEffect<ConnectedCustomMcpServer | undefined> {
-  return Effect.map(findConnected({ userId, name }), (rows) =>
+  return Effect.map(findConnected({ userId: db.userId, name }), (rows) =>
     rows[0] === undefined ? undefined : connectedOf(rows[0]),
   );
 }

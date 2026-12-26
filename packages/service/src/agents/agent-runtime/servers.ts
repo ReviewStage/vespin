@@ -1,4 +1,5 @@
 import type { DatabaseServices, StoreFailure } from "@repo/database/core/query";
+import { memberDb } from "@repo/database/core/scoped-db";
 import { INTEGRATION_ROW_STATUS } from "@repo/database/integration-vocabulary";
 import {
   readAgentHeaderOfConversation,
@@ -7,6 +8,7 @@ import {
 } from "@repo/database/models/agent-store";
 import { listConnectedCustomMcpServers } from "@repo/database/models/custom-mcp-server-store";
 import { readServersOverAgent } from "@repo/database/models/manager-member-store";
+import { isManagerMember } from "@repo/database/models/workspace-store";
 import type { ConversationTarget } from "@repo/database/models/writer";
 import {
   callAccountNames,
@@ -32,7 +34,6 @@ import {
   type IntegrationConnectionRow,
   readIntegrationConnections,
 } from "../../integrations/integration-store.js";
-import { onPrivateSide } from "../answer-reach.js";
 import type { AdmittedConversation } from "../sessions/admitted-conversation.js";
 import { CONNECTION_POLICY, type ConnectionPolicy } from "./role.js";
 
@@ -185,7 +186,7 @@ export const everyServerNameOf = Effect.fnUntraced(function* (
   userId: string,
 ) {
   const { handed } = yield* connectionsOf(organizationId, userId);
-  const custom = yield* listConnectedCustomMcpServers(userId);
+  const custom = yield* listConnectedCustomMcpServers(yield* memberDb(userId));
 
   return [...handed.map(({ connectionName }) => connectionName), ...custom.map(({ name }) => name)];
 });
@@ -201,6 +202,8 @@ export function turnServers(
     const agent = yield* readAgentOfConversation(userId, conversationId);
 
     if (Option.isNone(agent)) return SERVERS_OFF;
+
+    const { privateManagerId } = agent.value;
 
     const { offered, handed } = yield* connectionsOf(agent.value.organizationId, caller);
 
@@ -218,9 +221,11 @@ export function turnServers(
       } as const;
     }
 
-    const allowance = yield* readServersOverAgent(caller, agent.value);
+    if (privateManagerId !== null && !(yield* isManagerMember(caller, privateManagerId))) {
+      return SERVERS_OFF;
+    }
 
-    if (onPrivateSide(agent.value) && agent.value.privateManagerId === null) return SERVERS_OFF;
+    const allowance = yield* readServersOverAgent(caller, agent.value);
 
     const allowed = (connectionName: string) =>
       Option.isNone(allowance) || allowance.value.includes(connectionName);
@@ -231,7 +236,7 @@ export function turnServers(
     const switchedOn = ({ connectionName }: { readonly connectionName: string }) =>
       !disabledServers.includes(connectionName) || mentioned.includes(connectionName);
 
-    const custom = yield* listConnectedCustomMcpServers(caller);
+    const custom = yield* listConnectedCustomMcpServers(yield* memberDb(caller));
 
     return {
       on: true,

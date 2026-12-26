@@ -23,7 +23,6 @@ import { TestClock } from "effect/testing";
 import { Database, type DatabaseServices, type StoreFailure } from "../../core/query.js";
 import { memberDb } from "../../core/scoped-db.js";
 import { LATER_SUBJECT } from "../../later-vocabulary.js";
-import { accountSoundChoice } from "../../schemas/account-sound.js";
 import { accountViewChoice } from "../../schemas/account-view-choice.js";
 import {
   account,
@@ -48,20 +47,9 @@ import {
   openWorkspace,
   startTask,
   WORKSPACE_ROLE,
+  workspaceDb,
 } from "../../testing/index.js";
-import {
-  addAllowedCommand,
-  editAllowedCommand,
-  listAllowedCommands,
-  removeAllowedCommand,
-} from "../account-allowed-commands.js";
-import {
-  addSound,
-  chooseSound,
-  readSoundClip,
-  removeSound,
-  renameSound,
-} from "../account-sounds.js";
+import { addSound, chooseSound, readSoundClip } from "../account-sounds.js";
 import {
   readAccountAccess,
   readAccountPreferences,
@@ -119,7 +107,7 @@ import {
   releaseLiveActivityStart,
 } from "../live-activity-store.js";
 import { keepMacAppIcon, readMacAppIcon } from "../mac-app-icon-store.js";
-import { revokeOAuthClient } from "../oauth-grants.js";
+import { listOAuthGrants, revokeOAuthClient } from "../oauth-grants.js";
 import { readLastActive, stampPresence } from "../presence-store.js";
 import { sealProviderKey } from "../provider-key-seal.js";
 import {
@@ -128,10 +116,13 @@ import {
   listAccountProviderKeyRows,
   listOtherWorkspaceProviderKeys,
   listProviderKeyRows,
+  listWorkspaceProviderKeyRows,
   removeProviderKey,
+  removeWorkspaceProviderKey,
   reorderSubscriptions,
   resealProviderKey,
   saveProviderKey,
+  saveWorkspaceProviderKey,
   setPlanStatus,
   setPlanUsageWindows,
   setProviderKeyForAgents,
@@ -168,14 +159,18 @@ it.layer(getTestDB())("one account's own rows, which no other account reads or w
       model: "an account's experiments",
       keep: (owner, other) =>
         Effect.gen(function* () {
-          yield* writeAccountPreferences(owner, {
+          yield* writeAccountPreferences(yield* memberDb(owner), {
             experiments: { [EXPERIMENT.SUGGESTED_REPLIES]: true },
           });
-          yield* writeAccountPreferences(other, { preferences: {} });
+          yield* writeAccountPreferences(yield* memberDb(other), { preferences: {} });
 
           return "";
         }),
-      read: (account) => Effect.map(readAccountPreferences(account), (row) => row?.experiments),
+      read: (account) =>
+        Effect.map(
+          Effect.flatMap(memberDb(account), (db) => readAccountPreferences(db)),
+          (row) => row?.experiments,
+        ),
       asOwner: { [EXPERIMENT.SUGGESTED_REPLIES]: true },
       asOther: {},
     },
@@ -219,14 +214,14 @@ it.layer(getTestDB())("one account's own rows, which no other account reads or w
       const lab = yield* openWorkspace(owner);
       yield* joinWorkspace(studio, other, WORKSPACE_ROLE.MEMBER);
 
-      yield* writeMemberPreferences(owner, studio, {
+      yield* writeMemberPreferences(yield* memberDb(owner), studio, {
         agent: { model: "anthropic/claude-opus-5.5", effort: "high" },
         workingStyle: WORKING_STYLE.AUTONOMOUS,
       });
 
-      const inStudio = yield* readMemberPreferences(owner, studio);
-      const inLab = yield* readMemberPreferences(owner, lab);
-      const asOther = yield* readMemberPreferences(other, studio);
+      const inStudio = yield* readMemberPreferences(yield* memberDb(owner), studio);
+      const inLab = yield* readMemberPreferences(yield* memberDb(owner), lab);
+      const asOther = yield* readMemberPreferences(yield* memberDb(other), studio);
 
       assert.deepEqual(inStudio?.agent, { model: "anthropic/claude-opus-5.5", effort: "high" });
       assert.equal(inStudio?.preferences.workingStyle, WORKING_STYLE.AUTONOMOUS);
@@ -236,67 +231,22 @@ it.layer(getTestDB())("one account's own rows, which no other account reads or w
     }),
   );
 
-  describe("the allowed commands store", () => {
-    const prefixesOf = (userId: string) =>
-      Effect.map(listAllowedCommands(userId), (rows) => rows.map((row) => row.prefix));
-
-    it.effect("no member reads, edits, or removes another's commands", () =>
-      Effect.gen(function* () {
-        const { owner, other } = yield* openAccounts;
-        yield* addAllowedCommand({
-          userId: owner,
-          prefix: ["make"],
-          agentId: null,
-          at: new Date(),
-        });
-        const [kept] = yield* listAllowedCommands(owner);
-
-        assert.deepEqual(yield* listAllowedCommands(other), []);
-        yield* editAllowedCommand({
-          userId: other,
-          id: kept?.id ?? "",
-          prefix: ["rm"],
-          at: new Date(),
-        });
-        yield* removeAllowedCommand(other, kept?.id ?? "");
-        assert.deepEqual(yield* prefixesOf(owner), [["make"]]);
-      }),
-    );
-  });
-
   describe("the account sounds store", () => {
-    const { FINISH } = SOUND_CLIP_SLOT;
-
-    const clipOf = (mark: number) => ({
-      contentType: SOUND_CLIP_TYPE.WAV,
-      bytes: new Uint8Array([0x52, 0x49, 0x46, 0x46, 4, 0, 0, 0, 0x57, 0x41, 0x56, 0x45, mark]),
-    });
-
-    const choicesOf = (userId: string) =>
-      Effect.gen(function* () {
-        const db = yield* Database;
-
-        const rows = yield* db
-          .select({ slot: accountSoundChoice.slot, soundId: accountSoundChoice.soundId })
-          .from(accountSoundChoice)
-          .where(eq(accountSoundChoice.userId, userId));
-
-        return Object.fromEntries(rows.map((row) => [row.slot, row.soundId]));
-      });
-
-    it.effect("one account cannot read, rename, remove, or choose another's sound", () =>
+    it.effect("one account cannot read or choose another's sound", () =>
       Effect.gen(function* () {
         const { owner, other } = yield* openAccounts;
-        const sound = yield* addSound(owner, "Glass", clipOf(1));
 
-        assert.ok(Option.isNone(yield* readSoundClip(other, sound.id)));
-        assert.ok(Option.isNone(yield* renameSound(other, sound.id, "Taken")));
-        assert.deepEqual(yield* chooseSound(other, FINISH, sound.id), { id: null });
-        yield* removeSound(other, sound.id);
+        const sound = yield* addSound(yield* memberDb(owner), "Glass", {
+          contentType: SOUND_CLIP_TYPE.WAV,
+          bytes: new Uint8Array([0x52, 0x49, 0x46, 0x46, 4, 0, 0, 0, 0x57, 0x41, 0x56, 0x45]),
+        });
 
-        assert.deepEqual(yield* choicesOf(other), {});
-        const kept = yield* readSoundClip(owner, sound.id);
-        assert.ok(Option.isSome(kept));
+        assert.ok(Option.isNone(yield* readSoundClip(yield* memberDb(other), sound.id)));
+        assert.deepEqual(
+          yield* chooseSound(yield* memberDb(other), SOUND_CLIP_SLOT.FINISH, sound.id),
+          { id: null },
+        );
+        assert.ok(Option.isSome(yield* readSoundClip(yield* memberDb(owner), sound.id)));
       }),
     );
   });
@@ -315,11 +265,11 @@ it.layer(getTestDB())("one account's own rows, which no other account reads or w
             .set({ role: "admin", supportAccessUntil: until })
             .where(eq(user.id, admin));
 
-          assert.deepEqual(yield* readAccountAccess(admin), {
+          assert.deepEqual(yield* readAccountAccess(yield* memberDb(admin)), {
             role: "admin",
             supportAccessUntil: until,
           });
-          assert.deepEqual(yield* readAccountAccess(member), {
+          assert.deepEqual(yield* readAccountAccess(yield* memberDb(member)), {
             role: "user",
             supportAccessUntil: undefined,
           });
@@ -332,16 +282,25 @@ it.layer(getTestDB())("one account's own rows, which no other account reads or w
       Effect.gen(function* () {
         const { owner, other } = yield* openAccounts;
 
-        assert.ok(Option.isNone(yield* readAccountTimeZone(owner)));
+        assert.ok(Option.isNone(yield* readAccountTimeZone(yield* memberDb(owner))));
 
-        yield* writeAccountTimeZone(owner, "America/New_York");
-        assert.deepEqual(yield* readAccountTimeZone(owner), Option.some("America/New_York"));
-        assert.ok(Option.isNone(yield* readAccountTimeZone(other)));
+        yield* writeAccountTimeZone(yield* memberDb(owner), "America/New_York");
+        assert.deepEqual(
+          yield* readAccountTimeZone(yield* memberDb(owner)),
+          Option.some("America/New_York"),
+        );
+        assert.ok(Option.isNone(yield* readAccountTimeZone(yield* memberDb(other))));
 
-        yield* writeAccountTimeZone(other, "Asia/Tokyo");
-        yield* writeAccountTimeZone(owner, "Europe/Lisbon");
-        assert.deepEqual(yield* readAccountTimeZone(owner), Option.some("Europe/Lisbon"));
-        assert.deepEqual(yield* readAccountTimeZone(other), Option.some("Asia/Tokyo"));
+        yield* writeAccountTimeZone(yield* memberDb(other), "Asia/Tokyo");
+        yield* writeAccountTimeZone(yield* memberDb(owner), "Europe/Lisbon");
+        assert.deepEqual(
+          yield* readAccountTimeZone(yield* memberDb(owner)),
+          Option.some("Europe/Lisbon"),
+        );
+        assert.deepEqual(
+          yield* readAccountTimeZone(yield* memberDb(other)),
+          Option.some("Asia/Tokyo"),
+        );
       }),
     );
   });
@@ -383,7 +342,7 @@ it.layer(getTestDB())("one account's own rows, which no other account reads or w
     it.effect("one account cannot keep a choice in another's workspace, or touch another's", () =>
       Effect.gen(function* () {
         const { owner, other, ownerWorkspace, otherWorkspace } = yield* openAccounts;
-        yield* writeViewChoice(owner, {
+        yield* writeViewChoice(yield* memberDb(owner), {
           id: randomUUID(),
           key: KEY,
           organizationId: ownerWorkspace,
@@ -392,7 +351,7 @@ it.layer(getTestDB())("one account's own rows, which no other account reads or w
 
         assert.ok(
           Option.isNone(
-            yield* writeViewChoice(other, {
+            yield* writeViewChoice(yield* memberDb(other), {
               id: randomUUID(),
               key: KEY,
               organizationId: ownerWorkspace,
@@ -402,7 +361,7 @@ it.layer(getTestDB())("one account's own rows, which no other account reads or w
         );
         assert.ok(
           Option.isNone(
-            yield* writeViewChoice(other, {
+            yield* writeViewChoice(yield* memberDb(other), {
               id: randomUUID(),
               key: KEY,
               organizationId: ownerWorkspace,
@@ -410,7 +369,7 @@ it.layer(getTestDB())("one account's own rows, which no other account reads or w
             }),
           ),
         );
-        yield* writeViewChoice(other, {
+        yield* writeViewChoice(yield* memberDb(other), {
           id: randomUUID(),
           key: KEY,
           organizationId: otherWorkspace,
@@ -461,17 +420,17 @@ it.layer(getTestDB())("one account's own rows, which no other account reads or w
             bundleId: BUNDLE_ID,
           };
 
-          yield* registerPushDevice(owner, phone);
+          yield* registerPushDevice(yield* memberDb(owner), phone);
 
           assert.deepEqual(yield* listPushDevices(other), []);
-          assert.equal(yield* unregisterPushDevice(other, phone), false);
+          assert.equal(yield* unregisterPushDevice(yield* memberDb(other), phone), false);
           assert.equal((yield* listPushDevices(owner)).length, 1);
 
-          assert.equal(yield* unregisterPushDevice(owner, phone), true);
-          assert.equal(yield* unregisterPushDevice(owner, phone), false);
+          assert.equal(yield* unregisterPushDevice(yield* memberDb(owner), phone), true);
+          assert.equal(yield* unregisterPushDevice(yield* memberDb(owner), phone), false);
           assert.deepEqual(yield* listPushDevices(owner), []);
 
-          yield* registerPushDevice(owner, phone);
+          yield* registerPushDevice(yield* memberDb(owner), phone);
           assert.equal(yield* deletePushDeviceToken(phone), true);
           assert.equal(yield* deletePushDeviceToken(phone), false);
           assert.deepEqual(yield* listPushDevices(owner), []);
@@ -664,8 +623,18 @@ it.layer(getTestDB())("one account's own rows, which no other account reads or w
             now: new Date(2),
           });
 
-          yield* setSubscriptionLabel(owner, elsewhere, ANTHROPIC, CLAUDE_SETUP_TOKEN, plan, "x");
-          assert.equal(yield* setSubscriptionStopAt(owner, elsewhere, plan, 50), false);
+          yield* setSubscriptionLabel(
+            yield* memberDb(owner),
+            elsewhere,
+            ANTHROPIC,
+            CLAUDE_SETUP_TOKEN,
+            plan,
+            "x",
+          );
+          assert.equal(
+            yield* setSubscriptionStopAt(yield* memberDb(owner), elsewhere, plan, 50),
+            false,
+          );
           assert.deepEqual(
             (yield* listProviderKeyRows(owner, ownerWorkspace, CLAUDE_SETUP_TOKEN)).map((row) => [
               row.label,
@@ -674,14 +643,135 @@ it.layer(getTestDB())("one account's own rows, which no other account reads or w
             [[null, null]],
           );
           assert.deepEqual(yield* listAccountProviderKeyRows(owner, elsewhere), []);
-          yield* removeProviderKey(owner, elsewhere, ANTHROPIC, API_KEY);
+          yield* removeProviderKey(yield* memberDb(owner), elsewhere, ANTHROPIC, API_KEY);
           assert.equal(
-            yield* setProviderKeyForAgents(owner, elsewhere, ANTHROPIC, API_KEY, false),
+            yield* setProviderKeyForAgents(
+              yield* memberDb(owner),
+              elsewhere,
+              ANTHROPIC,
+              API_KEY,
+              false,
+            ),
             false,
           );
           assert.deepEqual(shown(yield* listAccountProviderKeyRows(owner, ownerWorkspace)), [
             [ANTHROPIC, API_KEY, "here", UNVERIFIED],
             [ANTHROPIC, CLAUDE_SETUP_TOKEN, "plan", UNVERIFIED],
+          ]);
+        }),
+    );
+
+    it.effect(
+      "workspace API keys stay isolated per workspace and separate from personal account keys",
+      () =>
+        Effect.gen(function* () {
+          const { owner, other, ownerWorkspace, otherWorkspace } = yield* openKeyAccounts;
+          const { ANTHROPIC, OPENAI } = PROVIDER_KEY_PROVIDER;
+          const { API_KEY } = PROVIDER_KEY_KIND;
+          const { UNVERIFIED } = PROVIDER_KEY_STATUS;
+          const ownerWorkspaceDb = yield* workspaceDb(owner, ownerWorkspace, WORKSPACE_ROLE.ADMIN);
+          const otherWorkspaceDb = yield* workspaceDb(other, otherWorkspace, WORKSPACE_ROLE.ADMIN);
+
+          yield* saveProviderKey({
+            userId: owner,
+            workspaceId: ownerWorkspace,
+            provider: ANTHROPIC,
+            kind: API_KEY,
+            sealed: sealed("personal"),
+            hint: "…p",
+            fastAccess: null,
+            now: new Date(1),
+          });
+
+          const shared = yield* saveWorkspaceProviderKey(ownerWorkspaceDb, {
+            provider: ANTHROPIC,
+            sealed: sealed("ws-owner"),
+            hint: "…wo",
+            fastAccess: null,
+            now: new Date(2),
+          });
+
+          yield* saveWorkspaceProviderKey(otherWorkspaceDb, {
+            provider: OPENAI,
+            sealed: sealed("ws-other"),
+            hint: "…wt",
+            fastAccess: null,
+            now: new Date(3),
+          });
+
+          assert.deepEqual(shown(yield* listWorkspaceProviderKeyRows(ownerWorkspace)), [
+            [ANTHROPIC, API_KEY, "ws-owner", UNVERIFIED],
+          ]);
+          assert.deepEqual(shown(yield* listWorkspaceProviderKeyRows(otherWorkspace)), [
+            [OPENAI, API_KEY, "ws-other", UNVERIFIED],
+          ]);
+          assert.deepEqual(shown(yield* listAccountProviderKeyRows(owner, ownerWorkspace)), [
+            [ANTHROPIC, API_KEY, "personal", UNVERIFIED],
+          ]);
+          assert.deepEqual(shown(yield* listAccountProviderKeyRows(other, otherWorkspace)), []);
+
+          const limitedFrom = (userId: string, workspaceId: string) =>
+            setPlanStatus({
+              userId,
+              workspaceId,
+              provider: ANTHROPIC,
+              kind: API_KEY,
+              status: PROVIDER_KEY_STATUS.QUOTA_EXCEEDED,
+              limitResetsAt: undefined,
+              savedBy: new Date(4),
+              now: new Date(4),
+              subscriptionId: shared,
+            });
+
+          yield* limitedFrom(other, otherWorkspace);
+          yield* limitedFrom(other, ownerWorkspace);
+          yield* setSubscriptionLabel(
+            yield* memberDb(owner),
+            ownerWorkspace,
+            ANTHROPIC,
+            API_KEY,
+            shared,
+            "Mine",
+          );
+          yield* removeProviderKey(
+            yield* memberDb(owner),
+            ownerWorkspace,
+            ANTHROPIC,
+            API_KEY,
+            shared,
+          );
+          yield* saveWorkspaceProviderKey(otherWorkspaceDb, {
+            provider: ANTHROPIC,
+            sealed: sealed("ws-other-2"),
+            hint: "…w2",
+            fastAccess: null,
+            now: new Date(4),
+            placement: { subscriptionId: shared },
+          });
+          assert.deepEqual(
+            (yield* listWorkspaceProviderKeyRows(ownerWorkspace)).map((row) => [
+              row.sealedKey,
+              row.status,
+              row.label,
+            ]),
+            [["ws-owner", UNVERIFIED, null]],
+          );
+
+          yield* limitedFrom(owner, ownerWorkspace);
+          assert.deepEqual(
+            (yield* listWorkspaceProviderKeyRows(ownerWorkspace)).map((row) => row.status),
+            [PROVIDER_KEY_STATUS.QUOTA_EXCEEDED],
+          );
+
+          yield* removeWorkspaceProviderKey(otherWorkspaceDb, ANTHROPIC, shared);
+          assert.deepEqual(shown(yield* listWorkspaceProviderKeyRows(ownerWorkspace)), [
+            [ANTHROPIC, API_KEY, "ws-owner", PROVIDER_KEY_STATUS.QUOTA_EXCEEDED],
+          ]);
+
+          yield* removeWorkspaceProviderKey(ownerWorkspaceDb, ANTHROPIC);
+          assert.deepEqual(yield* listWorkspaceProviderKeyRows(ownerWorkspace), []);
+          assert.deepEqual(shown(yield* listAccountProviderKeyRows(owner, ownerWorkspace)), [
+            [ANTHROPIC, API_KEY, "personal", UNVERIFIED],
           ]);
         }),
     );
@@ -926,7 +1016,7 @@ it.layer(getTestDB())("one account's own rows, which no other account reads or w
           });
           assert.equal(
             yield* setProviderKeyForAgents(
-              owner,
+              yield* memberDb(owner),
               ownerWorkspace,
               ANTHROPIC,
               CLAUDE_SETUP_TOKEN,
@@ -993,7 +1083,7 @@ it.layer(getTestDB())("one account's own rows, which no other account reads or w
 
           assert.equal(
             yield* setProviderKeyForAgents(
-              other,
+              yield* memberDb(other),
               otherWorkspace,
               ANTHROPIC,
               CLAUDE_SETUP_TOKEN,
@@ -1002,8 +1092,17 @@ it.layer(getTestDB())("one account's own rows, which no other account reads or w
             ),
             false,
           );
-          yield* removeProviderKey(other, otherWorkspace, ANTHROPIC, CLAUDE_SETUP_TOKEN, second);
-          yield* reorderSubscriptions(other, ownerWorkspace, ANTHROPIC, [second, first]);
+          yield* removeProviderKey(
+            yield* memberDb(other),
+            otherWorkspace,
+            ANTHROPIC,
+            CLAUDE_SETUP_TOKEN,
+            second,
+          );
+          yield* reorderSubscriptions(yield* memberDb(other), ownerWorkspace, ANTHROPIC, [
+            second,
+            first,
+          ]);
 
           const othersLock = yield* withProviderKeyLocked(
             other,
@@ -1022,13 +1121,24 @@ it.layer(getTestDB())("one account's own rows, which no other account reads or w
             "another account's calls by the owner's ids reach none of the owner's subscriptions",
           );
 
-          yield* removeProviderKey(owner, ownerWorkspace, ANTHROPIC, CLAUDE_SETUP_TOKEN);
+          yield* removeProviderKey(
+            yield* memberDb(owner),
+            ownerWorkspace,
+            ANTHROPIC,
+            CLAUDE_SETUP_TOKEN,
+          );
           assert.deepEqual(
             (yield* shownOf(owner, ownerWorkspace)).map(([seal]) => seal),
             ["second"],
             "a removal naming none removes the first, and the next one becomes the first",
           );
-          yield* removeProviderKey(owner, ownerWorkspace, ANTHROPIC, CLAUDE_SETUP_TOKEN, second);
+          yield* removeProviderKey(
+            yield* memberDb(owner),
+            ownerWorkspace,
+            ANTHROPIC,
+            CLAUDE_SETUP_TOKEN,
+            second,
+          );
           assert.deepEqual(yield* shownOf(owner, ownerWorkspace), []);
           assert.deepEqual(
             (yield* shownOf(other, otherWorkspace)).map(([seal]) => seal),
@@ -1260,7 +1370,7 @@ it.layer(getTestDB())("one account's own rows, which no other account reads or w
       });
 
     it.effect(
-      "a revoke deletes that member's tokens and Allow for that client and nobody else's",
+      "a member lists only their own grants, and a revoke deletes their tokens and Allow for that client and nobody else's",
       () =>
         Effect.gen(function* () {
           const { owner, other, claude, codex } = yield* openGrants;
@@ -1272,7 +1382,21 @@ it.layer(getTestDB())("one account's own rows, which no other account reads or w
           yield* mint(owner, codex);
           yield* mint(other, claude);
 
-          yield* revokeOAuthClient(owner, claude);
+          const listed = (userId: string) =>
+            Effect.gen(function* () {
+              const grants = yield* listOAuthGrants(yield* memberDb(userId), {
+                except: [],
+                tokenOnly: [DESKTOP],
+              });
+
+              return grants.map((grant) => grant.clientId).toSorted();
+            });
+
+          yield* mint(owner, DESKTOP, { mintedAt: ALLOWED_AT });
+          assert.deepEqual(yield* listed(owner), [claude, codex, DESKTOP].toSorted());
+          assert.deepEqual(yield* listed(other), [claude]);
+
+          yield* revokeOAuthClient(yield* memberDb(owner), claude);
 
           assert.deepEqual(yield* held(owner, claude), { refresh: 0, access: 0, consents: 0 });
           assert.deepEqual(yield* held(owner, codex), { refresh: 1, access: 1, consents: 1 });
@@ -1478,7 +1602,7 @@ it.layer(getTestDB())("one account's own rows, which no other account reads or w
     const phoneOf = (userId: string) =>
       Effect.gen(function* () {
         const phone = { token: token(), environment: PUSH_ENVIRONMENT.PRODUCTION };
-        yield* registerPushDevice(userId, { ...phone, bundleId: BUNDLE_ID });
+        yield* registerPushDevice(yield* memberDb(userId), { ...phone, bundleId: BUNDLE_ID });
 
         return phone;
       });
@@ -1614,8 +1738,18 @@ it.layer(getTestDB())("one account's own rows, which no other account reads or w
       Effect.gen(function* () {
         const { owner, other } = yield* openAccounts;
         const phone = yield* phoneOf(owner);
-        yield* registerLiveActivityToken(owner, phone, LIVE_ACTIVITY_TOKEN.START, token());
-        yield* registerLiveActivityToken(owner, phone, LIVE_ACTIVITY_TOKEN.ACTIVITY, token());
+        yield* registerLiveActivityToken(
+          yield* memberDb(owner),
+          phone,
+          LIVE_ACTIVITY_TOKEN.START,
+          token(),
+        );
+        yield* registerLiveActivityToken(
+          yield* memberDb(owner),
+          phone,
+          LIVE_ACTIVITY_TOKEN.ACTIVITY,
+          token(),
+        );
         const [before] = yield* listLiveActivityPhones(owner);
         assert.ok(before);
 
@@ -1647,7 +1781,7 @@ it.layer(getTestDB())("one account's own rows, which no other account reads or w
           LIVE_ACTIVITY_TOKEN.ACTIVITY,
           before.activityToken,
         );
-        yield* endLiveActivityOnPhone(other, phone);
+        yield* endLiveActivityOnPhone(yield* memberDb(other), phone);
         assert.equal(
           yield* recordLiveActivityRefreshDue(other, before.pushDeviceId, {
             read: before.refreshDueAt,
@@ -1669,12 +1803,17 @@ it.layer(getTestDB())("one account's own rows, which no other account reads or w
       Effect.gen(function* () {
         const { owner, other } = yield* openAccounts;
         const phone = yield* phoneOf(owner);
-        yield* registerLiveActivityToken(owner, phone, LIVE_ACTIVITY_TOKEN.ACTIVITY, token());
+        yield* registerLiveActivityToken(
+          yield* memberDb(owner),
+          phone,
+          LIVE_ACTIVITY_TOKEN.ACTIVITY,
+          token(),
+        );
 
-        yield* registerPushDevice(owner, { ...phone, bundleId: BUNDLE_ID });
+        yield* registerPushDevice(yield* memberDb(owner), { ...phone, bundleId: BUNDLE_ID });
         assert.equal((yield* listLiveActivityPhones(owner)).length, 1);
 
-        yield* registerPushDevice(other, { ...phone, bundleId: BUNDLE_ID });
+        yield* registerPushDevice(yield* memberDb(other), { ...phone, bundleId: BUNDLE_ID });
         assert.deepEqual(yield* listLiveActivityPhones(owner), []);
         assert.deepEqual(yield* listLiveActivityPhones(other), []);
       }),

@@ -224,6 +224,7 @@ export interface LocalAgentPlatformSeam {
     readonly worktree: string;
     readonly agentId: string;
   }) => string;
+  readonly isWorktreeOf: (sharedGit: string, repository: string) => boolean;
   readonly repositoryReachedScript: (repository: string) => string;
   readonly clis: LocalAgentClis;
   readonly freshFile: FreshFileWrite;

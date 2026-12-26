@@ -43,6 +43,15 @@ export type ManagerServersAnswerView = typeof managerServersAnswerViewSchema.Typ
 
 export type ManagerMemberWire = ManagerMembersAnswer["members"][number];
 
+export function managerSharedToggled(
+  privateTo: readonly string[] | undefined,
+  userId: string,
+): readonly string[] {
+  const people = privateTo ?? [];
+
+  return people.includes(userId) ? people.filter((each) => each !== userId) : [...people, userId];
+}
+
 export const MANAGER_MEMBERS_WORDS = {
   HEAD: "Members",
   OWNER: "Owner",
@@ -57,6 +66,7 @@ export const MANAGER_MEMBERS_WORDS = {
 
 export const MANAGER_SHARING_WORDS = {
   HEAD: "Sharing",
+  ACCESS: "Access",
   ADD: "Add people",
   REMOVE: "Remove access",
   HAND_OVER: "Hand over",

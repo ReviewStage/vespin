@@ -1,5 +1,6 @@
 import { LAUNCH_PATH, type LaunchPath } from "@repo/agent-runner/protocol";
 import type { DatabaseServices } from "@repo/database/core/query";
+import { readAgentRepositories } from "@repo/database/models/agent-repositories";
 import { type Agent, hasRepository, readAgent } from "@repo/database/models/agent-store";
 import {
   readInstallScript,
@@ -21,6 +22,7 @@ import {
 import { afterResponse } from "../../http/after-response.js";
 import type { MachineLayout, ResumedPlace, SandboxSetup } from "../machine/agent-machine.js";
 import { takesWorkspaceSetup } from "../machine/in-sandbox.js";
+import { repositoryFolderOf } from "../repository-folder.js";
 import { agentPlacedSandbox } from "../sandbox-placement.js";
 import { rerunKeptActions } from "../terminal/agent-sandbox.js";
 import { workspaceEnvironmentOf } from "../workspace-environment.js";
@@ -28,29 +30,47 @@ import { runningLogId } from "./agent-log.js";
 import { agentRepositoryRead, type CheckoutServices } from "./checkout.js";
 import { nativeSkillFiles } from "./native-skills.js";
 import type { PaidLaunch, RunnerContext } from "./runner-context.js";
-import { launch, launchCredential, noteFolded, prepared } from "./runner-launch.js";
+import { launch, launchCredentials, noteFolded, prepared } from "./runner-launch.js";
 import type { OpenedLine } from "./runner-lines.js";
 import type { RunnerMessage } from "./runner-message.js";
 import { type ResumedSession, resumedSessionOf, resumedSessionWhen } from "./runner-resume.js";
 import { nativeSkills } from "./skills.js";
 
-function sandboxSetupOf(agent: Agent, machine: AgentMachineKind) {
-  return Effect.gen(function* () {
-    if (!takesWorkspaceSetup(agent, machine) || agent.repository === null) return undefined;
+const repositorySetupsOf = (userId: string, agent: Agent) =>
+  Effect.gen(function* () {
+    const repositories = yield* readAgentRepositories(userId, agent.id);
 
-    const [install, repository] = yield* Effect.all(
-      [
-        readInstallScript(agent.organizationId),
-        readRepositorySetup(agent.organizationId, agent.repository, REPOSITORY_SCRIPT_KIND.SETUP),
-      ],
+    const setups = yield* Effect.forEach(
+      repositories,
+      ({ repository }) =>
+        Effect.map(
+          readRepositorySetup(agent.organizationId, repository, REPOSITORY_SCRIPT_KIND.SETUP),
+          Option.map(({ script }) => ({
+            repository,
+            folder: repositoryFolderOf(agent, repository),
+            script,
+          })),
+        ),
       { concurrency: "unbounded" },
     );
 
-    if (Option.isNone(install) && Option.isNone(repository)) return undefined;
+    return setups.flatMap(Option.toArray);
+  });
+
+function sandboxSetupOf(userId: string, agent: Agent, machine: AgentMachineKind) {
+  return Effect.gen(function* () {
+    if (!takesWorkspaceSetup(agent, machine) || agent.repository === null) return undefined;
+
+    const [install, repositories] = yield* Effect.all(
+      [readInstallScript(agent.organizationId), repositorySetupsOf(userId, agent)],
+      { concurrency: "unbounded" },
+    );
+
+    if (Option.isNone(install) && repositories.length === 0) return undefined;
 
     return {
       install: Option.getOrUndefined(Option.map(install, (row) => row.script)),
-      repository: Option.getOrUndefined(Option.map(repository, (row) => row.script)),
+      repositories,
       environment: yield* workspaceEnvironmentOf(agent, machine),
     } satisfies SandboxSetup;
   }).pipe(
@@ -63,9 +83,9 @@ function sandboxSetupOf(agent: Agent, machine: AgentMachineKind) {
   );
 }
 
-const cloudSetupOf = (agent: Agent, machine: AgentMachineKind) =>
+const cloudSetupOf = (userId: string, agent: Agent, machine: AgentMachineKind) =>
   Effect.map(Effect.context<DatabaseServices | HostedEnvironment>(), (services) =>
-    Effect.provideContext(sandboxSetupOf(agent, machine), services),
+    Effect.provideContext(sandboxSetupOf(userId, agent, machine), services),
   );
 
 function resumedPath(created: boolean, wasUp: boolean): LaunchPath {
@@ -129,8 +149,8 @@ export const openedPlace = (
         Effect.provideContext(installedSkillFiles(target, agent, layout), services),
       );
 
-      const credential = yield* Effect.cached(
-        Effect.provideContext(launchCredential(ctx, agent, repositoryToken), services),
+      const credentials = yield* Effect.cached(
+        Effect.provideContext(launchCredentials(ctx, agent, repositoryToken), services),
       );
 
       yield* ctx.machine.open(
@@ -140,9 +160,9 @@ export const openedPlace = (
           agent,
           harness: HARNESS_SPEC[ctx.harness.harness].name,
           repositoryToken,
-          setup: Effect.provideContext(sandboxSetupOf(agent, kind), services),
+          setup: Effect.provideContext(sandboxSetupOf(ctx.userId, agent, kind), services),
           skills: skillFiles,
-          credential,
+          credentials,
           beside: Effect.all(
             [
               skillFiles,
@@ -157,7 +177,7 @@ export const openedPlace = (
                   paid,
                   resumedSessionOf(ctx, agent, layout, ctx.harness.sessionsInPlace !== true),
                   queuedFirst,
-                  credential,
+                  credentials,
                 ),
               ),
             ],
@@ -250,7 +270,7 @@ export const relaunched = <PE, PR>(
         yield* afterResponse(
           "An agent's kept run actions on wake",
           Effect.flatMap(agentPlacedSandbox(agent.id), (api) =>
-            rerunKeptActions(api, running, agent),
+            rerunKeptActions(api, running, ctx.userId, agent),
           ),
         );
       }
@@ -268,7 +288,7 @@ export const relaunched = <PE, PR>(
           layout,
           sent,
           ready,
-          Effect.flatMap(cloudSetupOf(agent, kind), (setup) =>
+          Effect.flatMap(cloudSetupOf(ctx.userId, agent, kind), (setup) =>
             ctx.machine.checkOutMissing(running, target, agent, setup, place.setUpDue === true),
           ),
           place.created ? installedSkillFiles(target, agent, layout) : Effect.succeed([]),

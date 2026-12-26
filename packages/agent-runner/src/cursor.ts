@@ -60,6 +60,7 @@ import {
   type CursorConfig,
   type CursorModelCall,
   type CursorModelSelection,
+  checkoutOf,
   cursorFailureDetail,
   INPUT_LINE,
   type InputLine,
@@ -783,9 +784,9 @@ const openLaunch = Effect.fn("agent-runner/cursor/openLaunch")(function* (
     snapshot: (lineId) =>
       config.agentId === undefined
         ? Effect.succeed(undefined)
-        : snapshots.take(config.cwd, config.agentId, lineId),
+        : snapshots.take(checkoutOf(config), config.agentId, lineId),
     opening: undefined,
-    filesSince: (from) => snapshots.summarize(config.cwd, from),
+    filesSince: (from) => snapshots.summarize(checkoutOf(config), from),
     calls: [],
   };
 

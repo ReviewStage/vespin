@@ -18,7 +18,6 @@ import {
   agentChatHoldSchema,
   agentDeleteAnswerSchema,
   agentFaceRequestSchema,
-  agentInstructionsRequestSchema,
   agentListAnswerSchema,
   agentPageAnswerSchema,
   agentPinRequestSchema,
@@ -35,6 +34,7 @@ import {
   agentWarmAnswerSchema,
   agentWorkspaceListAnswerSchema,
   MAXIMUM_START_BODY_BYTES,
+  managerChangeRequestSchema,
 } from "../agent-wire.js";
 import { inboxRemindRequestSchema } from "../inbox-wire.js";
 import { MANAGER_CREATE_BODY_BYTES, managerCreateRequestSchema } from "../manager-wire.js";
@@ -184,7 +184,7 @@ const agentChangeRequestSchema = EffectSchema.Union([
   agentServersRequestSchema,
   agentPermissionModeRequestSchema,
   agentFaceRequestSchema,
-  agentInstructionsRequestSchema,
+  managerChangeRequestSchema,
   modelChoiceSchema,
 ]);
 
@@ -440,6 +440,17 @@ export const agentsContract = {
     .meta(openapi({ method: HTTP_METHOD.POST, path: `${AGENT_PATH}/sandbox/resume` }))
     .input(idParams)
     .output(EffectSchema.flip(sandboxResumedAnswerSchema)),
+  sandboxReset: declaredProcedure
+    .errors(
+      refuses(
+        HOSTED_API_ERROR.NOT_FOUND,
+        HOSTED_API_ERROR.AGENT_NOT_READY,
+        HOSTED_API_ERROR.INVALID_REQUEST,
+      ),
+    )
+    .meta(openapi({ method: HTTP_METHOD.POST, path: `${AGENT_PATH}/sandbox/reset` }))
+    .input(idParams)
+    .output(EffectSchema.flip(agentAnswerSchema)),
   terminals: sandboxProcedure
     .meta(openapi({ method: HTTP_METHOD.GET, path: TERMINALS_PATH }))
     .input(idParams)

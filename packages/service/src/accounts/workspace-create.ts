@@ -1,6 +1,8 @@
 import type { StoreFailure } from "@repo/database/core/query";
+import { memberDb } from "@repo/database/core/scoped-db";
 import type { WorkspaceSeams } from "@repo/database/models/workspace-seams";
 import { createWorkspace, ensurePersonalWorkspace } from "@repo/database/models/workspace-store";
+import { WORKSPACE_ROLE } from "@repo/features/workspace-wire";
 import { type Cause, Context, Effect } from "effect";
 import { chiefOfStaffEnsured } from "../agents/chief-of-staff.js";
 import { recordServerEvent, SERVER_EVENT } from "../events/server-events.js";
@@ -9,7 +11,7 @@ import {
   type HostedRefusal,
   hostedStoreOrUnavailable,
 } from "../http/http-effect.js";
-import { answeredWorkspace } from "./workspace-access.js";
+import { workspaceAs } from "./workspace-access.js";
 
 export class WorkspacePlugin extends Context.Service<WorkspacePlugin, WorkspaceSeams>()(
   "WorkspacePlugin",
@@ -44,5 +46,7 @@ export const createdWorkspace = Effect.fn("web/createdWorkspace")(function* (
     {},
   );
 
-  return yield* answeredWorkspace(userId, organizationId);
+  const db = yield* memberDb(userId);
+
+  return (yield* workspaceAs(db, organizationId, WORKSPACE_ROLE.MEMBER)).workspace;
 });

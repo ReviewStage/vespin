@@ -19,40 +19,34 @@ export function slackBotProcedures(seams: SlackBotProcedureSeams) {
   const resource = hosted.workspaceSlackBot.use(accountMiddleware(seams.resolveUserId));
 
   return resource.router({
-    read: handle(hostedOperations["workspaceSlackBot.read"], function* ({ input, userId }) {
-      return yield* readSlackBot(userId, input.workspaceId);
+    read: handle(hostedOperations["workspaceSlackBot.read"], function* ({ input, db }) {
+      return yield* readSlackBot(db, input.workspaceId);
     }),
-    channels: handle(hostedOperations["workspaceSlackBot.channels"], function* ({ input, userId }) {
-      return yield* listWorkspaceSlackChannels(userId, input.workspaceId);
+    channels: handle(hostedOperations["workspaceSlackBot.channels"], function* ({ input, db }) {
+      return yield* listWorkspaceSlackChannels(db, input.workspaceId);
     }),
     install: handle(
       hostedOperations["workspaceSlackBot.install"],
-      function* ({ input, userId, request }) {
+      function* ({ input, db, request }) {
         const { origin } = new URL(request.url);
 
-        return yield* installSlackBot(userId, input.workspaceId, origin);
+        return yield* installSlackBot(db, input.workspaceId, origin);
       },
     ),
-    disconnect: handle(
-      hostedOperations["workspaceSlackBot.disconnect"],
-      function* ({ input, userId }) {
-        return yield* disconnectSlackBot(userId, input.workspaceId);
-      },
-    ),
+    disconnect: handle(hostedOperations["workspaceSlackBot.disconnect"], function* ({ input, db }) {
+      return yield* disconnectSlackBot(db, input.workspaceId);
+    }),
     notifications: handle(
       hostedOperations["workspaceSlackBot.notifications"],
-      function* ({ input, userId }) {
-        return yield* setSlackNotifications(userId, input.workspaceId, input.notifications);
+      function* ({ input, db }) {
+        return yield* setSlackNotifications(db, input.workspaceId, input.notifications);
       },
     ),
-    repository: handle(
-      hostedOperations["workspaceSlackBot.repository"],
-      function* ({ input, userId }) {
-        return yield* connectedSlackBot(userId, input.workspaceId);
-      },
-    ),
-    channel: handle(hostedOperations["workspaceSlackBot.channel"], function* ({ input, userId }) {
-      return yield* connectedSlackBot(userId, input.workspaceId);
+    repository: handle(hostedOperations["workspaceSlackBot.repository"], function* ({ input, db }) {
+      return yield* connectedSlackBot(db, input.workspaceId);
+    }),
+    channel: handle(hostedOperations["workspaceSlackBot.channel"], function* ({ input, db }) {
+      return yield* connectedSlackBot(db, input.workspaceId);
     }),
   });
 }

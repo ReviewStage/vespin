@@ -31,6 +31,7 @@ import { PRODUCT_SURFACE_EVENT } from "@repo/features/analytics";
 import { gatewayBaseUrlOf } from "@repo/features/gateway-base-url";
 import { MODEL_PROVIDER } from "@repo/features/models-wire";
 import {
+  type AvailableConnection,
   apiKeyName,
   CREDENTIAL_SAVE_KIND,
   type CredentialSaveKind,
@@ -40,6 +41,7 @@ import {
   type PastedKeyKind,
   PROVIDER_KEY_KIND,
   PROVIDER_KEY_PROVIDER,
+  PROVIDER_KEY_SCOPE,
   PROVIDER_KEY_STATUS,
   type ProviderKeyRejection,
   type ProviderKeySummary,
@@ -54,6 +56,8 @@ import {
 import { readFailed } from "@repo/features/read-failed";
 import { FAILURE_SURFACE } from "@repo/features/shown-failure";
 import { loadingWords } from "@repo/features/words";
+import { managesWorkspace } from "@repo/features/workspace-role";
+import type { Workspace } from "@repo/features/workspace-wire";
 import { ACT_KIND } from "@repo/host/acts";
 import type { AppProviderKeyList, AppSending } from "@repo/host/app-state";
 import { HELD_STANDING, heldValue } from "@repo/host/held-read";
@@ -88,7 +92,6 @@ import {
   SETTINGS_ROW_CONTROLS,
   SETTINGS_ROW_MARK_WIDTH,
   SETTINGS_ROW_STATE,
-  SETTINGS_SECTION_FRAME,
   SETTINGS_SKELETON_CONTROL,
   SettingsConnectedMark,
   SettingsLine,
@@ -99,7 +102,6 @@ import {
   SettingsRowMeter,
   type SettingsRowSkeletonLayout,
   SettingsRowStateLine,
-  SettingsRowsFold,
   SettingsRowUsage,
   SettingsSection,
   SettingsSectionsSkeleton,
@@ -138,12 +140,12 @@ import { ResetCreditCard, useResetCreditOffer } from "../reset-credit.js";
 import { useOpenLink } from "../tasks/use-open-link.js";
 import { useWorkingToast } from "../toast.js";
 import { useAnnounceShown } from "../use-announce-shown.js";
+import { selectWorkspaces, useAppStateSlice } from "../use-app-state.js";
 import {
   AddConnection,
-  CONNECT_ANOTHER_PROVIDER,
-  ConnectionSource,
+  ConnectionMark,
   type CopyConnections,
-  connectionSources,
+  connectionOrigin,
   useCopyConnections,
 } from "./carry-over-connections.js";
 import { ChatGptDeviceLogin } from "./chatgpt-device-login.js";
@@ -152,6 +154,7 @@ import { rejectedWith, useRefusalToast } from "./instant-writes.js";
 import { KeysWorkspaceProvider, useKeysWorkspace } from "./keys-workspace.js";
 import { ReadFailed } from "./marks.js";
 import { useStopAt } from "./plan-stop-at.js";
+import { SECTION, settingsSectionHead } from "./settings-sections.js";
 import { usageRefreshAnswered, usageRefreshFailed } from "./usage-refresh-outcome.js";
 
 const CHATGPT_USAGE_URL = "https://chatgpt.com/settings/usage";
@@ -576,6 +579,21 @@ function keyPaste(provider: SettingsProvider, replacing?: ProviderKeySummary): P
   };
 }
 
+function workspaceKeyPaste(provider: SettingsProvider, replacing?: ProviderKeySummary): PasteKind {
+  const paste = keyPaste(provider, replacing);
+  const endpoint = takesEndpoint(provider);
+  const shownBaseUrl = replacing === undefined ? undefined : (replacing.baseUrl ?? null);
+
+  return {
+    ...paste,
+    payload: (key, baseUrl) => ({
+      ...paste.payload(key, baseUrl === undefined && endpoint ? shownBaseUrl : baseUrl),
+      scope: PROVIDER_KEY_SCOPE.WORKSPACE,
+    }),
+    ...(endpoint ? { gateway: { saved: replacing?.baseUrl, required: false } } : undefined),
+  };
+}
+
 function endpointPaste(provider: SettingsProvider): PasteKind {
   return {
     ...keyPaste(provider),
@@ -792,6 +810,7 @@ function useKeyRemoval(
   provider: SettingsProvider,
   key: ProviderKeySummary,
   surroundings?: ConfirmSurroundings,
+  scope?: typeof PROVIDER_KEY_SCOPE.WORKSPACE,
 ): DialogConfirm {
   const { mutateAsync: sendRemoval, ...removing } = useMutation(
     actMutation(ACT_KIND.PROVIDER_KEYS_REMOVE),
@@ -811,6 +830,7 @@ function useKeyRemoval(
         sendRemoval({
           provider,
           workspaceId,
+          ...(scope === undefined ? undefined : { scope }),
           ...(keyId === undefined ? undefined : { subscriptionId: keyId }),
         }),
       answered,
@@ -954,27 +974,30 @@ function CancelPress({ onCancel }: { onCancel: () => void }): React.JSX.Element 
   );
 }
 
-function AddKeyPress({
-  provider,
-  action,
-  press,
-  onOpen,
-}: {
-  provider: SettingsProvider;
-  action: string;
-  press: React.RefObject<HTMLButtonElement | null>;
-  onOpen: (steps: typeof STEPS.KEY) => void;
-}): React.JSX.Element {
-  return (
-    <Button
-      ref={press}
-      variant={BUTTON_VARIANT.OUTLINE}
-      icon={<PlusIcon />}
-      label={`${WORDS.ADD} to ${HARNESS[provider].name}`}
-      onClick={() => onOpen(STEPS.KEY)}
-    >
-      {action}
-    </Button>
+interface Connectable {
+  readonly connection: AvailableConnection;
+  readonly name: string;
+  readonly detail: string | undefined;
+}
+
+function connectableOf(answer: ProviderKeysAnswer, provider: SettingsProvider): Connectable[] {
+  const available = (answer.availableConnections ?? []).filter(
+    (item) => item.provider === provider,
+  );
+
+  const planNames = planNamesOf(
+    provider,
+    available.filter((item) => item.kind !== PROVIDER_KEY_KIND.API_KEY),
+  );
+
+  return available.map((connection) =>
+    connection.kind === PROVIDER_KEY_KIND.API_KEY
+      ? { connection, name: apiKeyName(connection), detail: apiKeyDetail(connection) }
+      : {
+          connection,
+          name: planNames.get(connection.id) ?? HARNESS[provider].name,
+          detail: undefined,
+        },
   );
 }
 
@@ -982,16 +1005,47 @@ function AddPress({
   provider,
   action,
   press,
+  connectable,
+  copying,
   onOpen,
 }: {
-  provider: PlanProvider;
+  provider: SettingsProvider;
   action: string;
   press: React.RefObject<HTMLButtonElement | null>;
+  connectable: readonly Connectable[];
+  copying: CopyConnections;
   onOpen: (steps: AddSteps) => void;
 }): React.JSX.Element {
-  const harness = HARNESS[provider];
-  const { planName } = HARNESS_PLAN[provider];
+  const label = `${WORDS.ADD} to ${HARNESS[provider].name}`;
   const menu = useMenu(true);
+  const asksKind = keepsPlan(provider) || takesEndpoint(provider) || connectable.length > 0;
+
+  const setup: MenuEntry[] = [
+    ...(keepsPlan(provider)
+      ? [{ label: HARNESS_PLAN[provider].planName, onSelect: () => onOpen(STEPS.ADD) }]
+      : []),
+    { label: WORDS.API_KEY, onSelect: () => onOpen(STEPS.KEY) },
+    ...(takesEndpoint(provider)
+      ? [{ label: WORDS.CUSTOM_ENDPOINT, onSelect: () => onOpen(STEPS.ENDPOINT) }]
+      : []),
+  ];
+
+  const carried: MenuEntry[] = connectable.map(({ connection, name }) => ({
+    key: connection.id,
+    label: name,
+    section: "From other workspaces",
+    tag: (
+      <span className="ms-auto inline-flex">
+        <ReplayPrivate>
+          <ConnectionMark connection={connection} />
+        </ReplayPrivate>
+      </span>
+    ),
+    markWords: connectionOrigin(connection),
+    replayMasked: true,
+    disabled: copying.copyingFrom !== undefined,
+    onSelect: () => copying.copyOne(connection),
+  }));
 
   return (
     <>
@@ -999,24 +1053,18 @@ function AddPress({
         ref={press}
         variant={BUTTON_VARIANT.OUTLINE}
         icon={<PlusIcon />}
-        label={`${WORDS.ADD} to ${harness.name}`}
-        {...menu.trigger()}
+        label={label}
+        busy={connectable.some(({ connection }) => connection.id === copying.copyingId)}
+        busyLabel={WORDS.ADDING}
+        {...(asksKind ? menu.trigger() : { onClick: () => onOpen(STEPS.KEY) })}
       >
         {action}
       </Button>
       {menu.drawn === undefined ? null : (
         <ActionMenu
-          label={`${WORDS.ADD} to ${harness.name}`}
+          label={label}
           menu={menu.drawn}
-          groups={[
-            [
-              { label: planName, onSelect: () => onOpen(STEPS.ADD) },
-              { label: WORDS.API_KEY, onSelect: () => onOpen(STEPS.KEY) },
-              ...(takesEndpoint(provider)
-                ? [{ label: WORDS.CUSTOM_ENDPOINT, onSelect: () => onOpen(STEPS.ENDPOINT) }]
-                : []),
-            ],
-          ]}
+          groups={carried.length === 0 ? [setup] : [setup, carried]}
           onClose={menu.close}
         />
       )}
@@ -1598,14 +1646,12 @@ function HarnessCredentials({
   aligned,
   copying,
   folds,
-  joined,
 }: {
   provider: SettingsProvider;
   answer: AppProviderKeyList;
   aligned: PageAlignment;
   copying: CopyConnections;
   folds: boolean;
-  joined: boolean;
   open: HarnessSteps | undefined;
   onOpen: (steps: HarnessSteps) => void;
   onClose: () => void;
@@ -1626,16 +1672,8 @@ function HarnessCredentials({
   const adding = open === undefined || open.steps === STEPS.REPLACE ? undefined : open.steps;
   const folded = folds && credentials.length > 0;
 
-  const available = folds
-    ? (answer.availableConnections ?? []).filter((item) => item.provider === provider)
-    : [];
-
+  const connectable = connectableOf(answer, provider);
   const action = folds && answer.availableConnections?.length ? "Add new" : WORDS.ADD;
-
-  const planNames = planNamesOf(
-    provider,
-    available.filter((item) => item.kind !== PROVIDER_KEY_KIND.API_KEY),
-  );
 
   const [removing, setRemoving] = useState<
     { readonly credential: Credential; readonly opening: number } | undefined
@@ -1681,10 +1719,7 @@ function HarnessCredentials({
   };
 
   return (
-    <SettingsSection
-      anchor={harness.anchor}
-      frame={joined ? SETTINGS_SECTION_FRAME.NONE : SETTINGS_SECTION_FRAME.CARD}
-    >
+    <SettingsSection anchor={harness.anchor}>
       <SettingsRow
         leading={
           <SettingsRowMark>
@@ -1797,43 +1832,36 @@ function HarnessCredentials({
               }}
               onAddKey={() => openSteps(STEPS.KEY)}
             />
-          ) : planProvider === undefined ? (
-            <AddKeyPress action={action} provider={provider} press={addPress} onOpen={openSteps} />
           ) : (
-            <AddPress action={action} provider={planProvider} press={addPress} onOpen={openSteps} />
+            <AddPress
+              action={action}
+              provider={provider}
+              press={addPress}
+              connectable={folds ? [] : connectable}
+              copying={copying}
+              onOpen={openSteps}
+            />
           )
         }
       </SettingsRow>
-      {available.length === 0 ? null : (
+      {folds && connectable.length > 0 ? (
         <SettingsOrderedRows
           label={`Available ${harness.name} connections`}
           gutter
-          rows={available.map((connection) => {
-            const isKey = connection.kind === PROVIDER_KEY_KIND.API_KEY;
-
-            const name = isKey
-              ? apiKeyName(connection)
-              : (planNames.get(connection.id) ?? harness.name);
-
-            const detail = isKey ? apiKeyDetail(connection) : undefined;
-
-            return {
-              key: connection.id,
-              row: (
-                <SettingsRow
-                  leading={harness.rowMark}
-                  label={name}
-                  description={detail === undefined ? undefined : <State ok>{detail}</State>}
-                  controls={SETTINGS_ROW_CONTROLS.BESIDE_UNTIL_NARROW}
-                  end={() => (
-                    <AddConnection connection={connection} name={name} copying={copying} />
-                  )}
-                />
-              ),
-            };
-          })}
+          rows={connectable.map(({ connection, name, detail }) => ({
+            key: connection.id,
+            row: (
+              <SettingsRow
+                leading={harness.rowMark}
+                label={name}
+                description={detail === undefined ? undefined : <State ok>{detail}</State>}
+                controls={SETTINGS_ROW_CONTROLS.BESIDE_UNTIL_NARROW}
+                end={() => <AddConnection connection={connection} name={name} copying={copying} />}
+              />
+            ),
+          }))}
         />
-      )}
+      ) : null}
       {removing === undefined ? null : "key" in removing.credential ? (
         <KeyRemoval
           key={removing.opening}
@@ -1978,7 +2006,7 @@ function CredentialLists({
     onConnected,
   });
 
-  const [open, setOpen] = useState<(OpenSteps & { joined: boolean }) | undefined>(undefined);
+  const [open, setOpen] = useState<OpenSteps | undefined>(undefined);
 
   const copying = useCopyConnections(workspaceId);
 
@@ -2012,46 +2040,24 @@ function CredentialLists({
   }
 
   const aligned = pageAlignment(answer, HARNESSES_DRAWN, Date.now());
-  const sources = folds ? [] : connectionSources(answer);
-  const joined = open?.joined ?? sources.length > 0;
-
-  const rows = HARNESSES_DRAWN.map((provider) => (
-    <HarnessCredentials
-      key={provider}
-      provider={provider}
-      answer={answer}
-      open={open?.provider === provider ? open : undefined}
-      onOpen={(steps) => setOpen({ ...steps, provider, joined })}
-      onClose={() => setOpen(undefined)}
-      aligned={aligned}
-      copying={copying}
-      folds={folds}
-      joined={joined}
-    />
-  ));
-
-  const cards = sources.map((source) => (
-    <ConnectionSource key={source.workspaceId} source={source} {...copying} />
-  ));
 
   return (
     <KeysWorkspaceProvider value={workspaceId}>
       <ReplayPrivate>
-        <Stack gap={joined ? GAP.BLOCK : gap}>
-          {joined ? (
-            <SettingsSection>
-              {cards}
-              <SettingsRowsFold
-                label={CONNECT_ANOTHER_PROVIDER}
-                head={(chevron) => (
-                  <SettingsRow label={CONNECT_ANOTHER_PROVIDER} end={() => chevron} />
-                )}
-                rows={rows}
-              />
-            </SettingsSection>
-          ) : (
-            rows
-          )}
+        <Stack gap={gap}>
+          {HARNESSES_DRAWN.map((provider) => (
+            <HarnessCredentials
+              key={provider}
+              provider={provider}
+              answer={answer}
+              open={open?.provider === provider ? open : undefined}
+              onOpen={(steps) => setOpen({ ...steps, provider })}
+              onClose={() => setOpen(undefined)}
+              aligned={aligned}
+              copying={copying}
+              folds={folds}
+            />
+          ))}
         </Stack>
       </ReplayPrivate>
     </KeysWorkspaceProvider>
@@ -2060,6 +2066,257 @@ function CredentialLists({
 
 export function AgentAuthSection({ signedIn }: { signedIn: boolean }): React.JSX.Element {
   return <CredentialLists signedIn={signedIn} gap={GAP.PAGE} folds={false} />;
+}
+
+const WORKSPACE_KEYS_WORDS = {
+  ADMIN_CAPTION: "Shared with all coding agents, and Managers switched to workspace keys.",
+  MEMBER_CAPTION: "Managed by workspace admins. Shared with all coding agents.",
+  NOT_SET: "Not set",
+} as const;
+
+function WorkspaceKeyRow({
+  provider,
+  apiKey,
+  manages,
+  open,
+  onOpen,
+  onClose,
+}: {
+  provider: SettingsProvider;
+  apiKey: AppSending<ProviderKeySummary>;
+  manages: boolean;
+  open: boolean;
+  onOpen: () => void;
+  onClose: () => void;
+}): React.JSX.Element {
+  const harness = HARNESS[provider];
+
+  const removal = useKeyRemoval(
+    provider,
+    apiKey,
+    { subjectKey: String(apiKey.addedAt) },
+    PROVIDER_KEY_SCOPE.WORKSPACE,
+  );
+
+  const door = useRef<HTMLButtonElement | null>(null);
+  const words = keyLineWords(provider, apiKey, Date.now());
+  const label = apiKey.baseUrl === undefined ? harness.name : apiKeyName(apiKey);
+
+  return (
+    <>
+      <SettingsRow
+        leading={harness.rowMark}
+        label={label}
+        description={
+          words === undefined ? undefined : <State ok={keyStanding(apiKey.status)}>{words}</State>
+        }
+        controls={SETTINGS_ROW_CONTROLS.BESIDE_UNTIL_NARROW}
+        end={
+          !manages || apiKey.sending === true
+            ? undefined
+            : () => (
+                <CredentialMenu
+                  thing={label}
+                  door={door}
+                  groups={[
+                    [{ label: WORDS.REPLACE_KEY, onSelect: onOpen }],
+                    [
+                      {
+                        label: WORDS.DELETE_KEY,
+                        icon: <GLYPH.DELETE />,
+                        danger: true,
+                        onSelect: removal.ask,
+                      },
+                    ],
+                  ]}
+                />
+              )
+        }
+        below={
+          manages && open
+            ? () => (
+                <CredentialConnectForm
+                  key={apiKey.addedAt}
+                  kind={workspaceKeyPaste(provider, apiKey)}
+                  held
+                  onKept={onClose}
+                  onEscape={onClose}
+                />
+              )
+            : undefined
+        }
+      >
+        {() =>
+          !manages ? null : open ? (
+            <CancelPress onCancel={onClose} />
+          ) : keyStanding(apiKey.status) ? null : (
+            <Button variant={BUTTON_VARIANT.OUTLINE} onClick={onOpen}>
+              {WORDS.REPLACE_KEY}
+            </Button>
+          )
+        }
+      </SettingsRow>
+      {manages ? (
+        <RemovalQuestion confirm={removal} question={keyRemovalQuestion(provider)} />
+      ) : null}
+    </>
+  );
+}
+
+function WorkspaceProviderEmptyRow({
+  provider,
+  manages,
+  open,
+  onOpen,
+  onClose,
+}: {
+  provider: SettingsProvider;
+  manages: boolean;
+  open: boolean;
+  onOpen: () => void;
+  onClose: () => void;
+}): React.JSX.Element {
+  const harness = HARNESS[provider];
+
+  return (
+    <SettingsRow
+      leading={harness.rowMark}
+      label={harness.name}
+      description={WORKSPACE_KEYS_WORDS.NOT_SET}
+      controls={SETTINGS_ROW_CONTROLS.BESIDE_UNTIL_NARROW}
+      below={
+        manages && open
+          ? () => (
+              <CredentialConnectForm
+                kind={workspaceKeyPaste(provider)}
+                held={false}
+                onKept={onClose}
+                onEscape={onClose}
+              />
+            )
+          : undefined
+      }
+    >
+      {() =>
+        !manages ? null : open ? (
+          <CancelPress onCancel={onClose} />
+        ) : (
+          <Button variant={BUTTON_VARIANT.OUTLINE} onClick={onOpen}>
+            {WORDS.ADD_API_KEY}
+          </Button>
+        )
+      }
+    </SettingsRow>
+  );
+}
+
+type WorkspaceKeySlot =
+  | { readonly kind: "add"; readonly provider: SettingsProvider }
+  | { readonly kind: "replace"; readonly provider: SettingsProvider; readonly id: string | number };
+
+function sameWorkspaceKeySlot(
+  left: WorkspaceKeySlot | undefined,
+  right: WorkspaceKeySlot,
+): boolean {
+  if (left === undefined || left.kind !== right.kind || left.provider !== right.provider) {
+    return false;
+  }
+
+  return left.kind === "add" || (right.kind === "replace" && left.id === right.id);
+}
+
+export function WorkspaceApiKeysSection({
+  signedIn,
+}: {
+  signedIn: boolean;
+}): React.JSX.Element | null {
+  const workspaceId = usePreferencesWorkspace();
+  const workspaces = useAppStateSlice(selectWorkspaces);
+  const workspace = workspaces?.find((each) => each.id === workspaceId);
+
+  if (!signedIn || workspace === undefined) return null;
+
+  return <WorkspaceApiKeys key={workspace.id} workspace={workspace} />;
+}
+
+function WorkspaceApiKeys({ workspace }: { workspace: Workspace }): React.JSX.Element {
+  const { answer, readFailed, readError, retry } = useCredentials({ signedIn: true });
+  const [openKey, setOpenKey] = useState<WorkspaceKeySlot | undefined>(undefined);
+  const manages = managesWorkspace(workspace);
+  const workspaceKeys = answer?.workspaceKeys ?? [];
+
+  return (
+    <KeysWorkspaceProvider value={workspace.id}>
+      <ReplayPrivate>
+        <SettingsSection
+          {...settingsSectionHead(SECTION.WORKSPACE_API_KEYS)}
+          caption={
+            manages ? WORKSPACE_KEYS_WORDS.ADMIN_CAPTION : WORKSPACE_KEYS_WORDS.MEMBER_CAPTION
+          }
+        >
+          {answer === undefined ? (
+            readFailed ? (
+              <ReadFailed
+                line={WORDS.READ_FAILED}
+                surface={FAILURE_SURFACE.AGENT_KEYS_READ}
+                error={readError}
+                onRetry={retry}
+              />
+            ) : (
+              <SettingsSectionsSkeleton
+                label={loadingWords("workspace keys")}
+                sections={[
+                  {
+                    headed: false,
+                    rows: HARNESSES_DRAWN.map(() => CREDENTIAL_ROW_SKELETON),
+                  },
+                ]}
+              />
+            )
+          ) : (
+            HARNESSES_DRAWN.map((provider) => {
+              const rows = workspaceKeys.filter((each) => each.provider === provider);
+
+              if (rows.length === 0) {
+                const slot: WorkspaceKeySlot = { kind: "add", provider };
+
+                return (
+                  <WorkspaceProviderEmptyRow
+                    key={provider}
+                    provider={provider}
+                    manages={manages}
+                    open={sameWorkspaceKeySlot(openKey, slot)}
+                    onOpen={() => setOpenKey(slot)}
+                    onClose={() => setOpenKey(undefined)}
+                  />
+                );
+              }
+
+              return rows.map((apiKey, index) => {
+                const slot: WorkspaceKeySlot = {
+                  kind: "replace",
+                  provider,
+                  id: apiKey.id ?? index,
+                };
+
+                return (
+                  <WorkspaceKeyRow
+                    key={apiKey.id ?? index}
+                    provider={provider}
+                    apiKey={apiKey}
+                    manages={manages}
+                    open={sameWorkspaceKeySlot(openKey, slot)}
+                    onOpen={() => setOpenKey(slot)}
+                    onClose={() => setOpenKey(undefined)}
+                  />
+                );
+              });
+            })
+          )}
+        </SettingsSection>
+      </ReplayPrivate>
+    </KeysWorkspaceProvider>
+  );
 }
 
 export function AgentConnectSection({

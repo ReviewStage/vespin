@@ -2,6 +2,7 @@ import { INBOX_SCOPE_KIND } from "@repo/features/agent-view";
 import type { InboxItem } from "@repo/features/inbox-wire";
 import { chatMessageIn, messageNamesPage, pageAskOf, threadAskOf } from "@repo/features/page-ask";
 import type { AppInboxItems } from "@repo/host/app-state";
+import { inboxItemsIn } from "@repo/host/app-state-reads";
 
 export { chatMessageIn, messageNamesPage, pageAskOf, threadAskOf };
 
@@ -27,14 +28,7 @@ export function placedPageAskOf({
     for (const each of items) tasks.set(each.id, taskId);
   }
 
-  const item = pageAskOf({ items: heldItems(held), pageId, readerId, chosen });
+  const item = pageAskOf({ items: inboxItemsIn(held), pageId, readerId, chosen });
 
   return item === undefined ? undefined : { item, taskId: tasks.get(item.id) };
-}
-
-export function heldItems(held: AppInboxItems): readonly InboxItem[] {
-  return [
-    ...Object.values(held[INBOX_SCOPE_KIND.TASK]).flat(),
-    ...Object.values(held.agents ?? {}).flat(),
-  ];
 }

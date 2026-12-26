@@ -97,7 +97,7 @@ export function FormField({
         </div>
       ) : null}
       {children(control)}
-      {hasMessage || count !== undefined ? (
+      {hasMessage || counter !== undefined ? (
         <div className="ui-fld__foot">
           {hasMessage ? (
             <p

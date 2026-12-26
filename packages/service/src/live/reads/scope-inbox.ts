@@ -9,6 +9,7 @@ import {
   inboxItemSync,
   inboxMessageSync,
   laterItemSync,
+  managerEveryoneSync,
   managerMemberSync,
   memberSync,
   taskSync,
@@ -25,6 +26,7 @@ import { LIVE_SCOPE } from "../live-scope.js";
 
 export const ITEM_GATES = [
   memberSync,
+  managerEveryoneSync,
   managerMemberSync,
   githubPersonalTokenSync,
   githubRepositoryReadSync,

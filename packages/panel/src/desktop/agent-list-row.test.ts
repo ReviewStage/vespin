@@ -129,6 +129,7 @@ test("the Chief of Staff's sidebar row is marked private and offers a new agent 
     taskId: null,
     kind: AGENT_KIND.MANAGER,
     managerRole: MANAGER_ROLE.CHIEF_OF_STAFF,
+    isPrivate: true,
     workspaceId: "0a1b2c3d-4e5f-4a6b-8c7d-9e0f1a2b3c4d",
     repository: null,
   };

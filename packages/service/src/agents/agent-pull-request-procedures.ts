@@ -1,3 +1,4 @@
+import type { MemberDatabase } from "@repo/database/core/scoped-db";
 import { type Agent, hasRepository } from "@repo/database/models/agent-store";
 import type { ConversationPaging } from "@repo/features/agent-wire";
 import {
@@ -5,6 +6,7 @@ import {
   PULL_REQUEST_STATE,
   type PullRequestMerging,
 } from "@repo/features/agent-wire";
+import { hostedOperations } from "@repo/features/contract";
 import {
   PULL_REQUEST_ACTION,
   PULL_REQUEST_WRITE_OUTCOME,
@@ -66,6 +68,7 @@ import {
 } from "../github/pull-requests.js";
 import { HOSTED_REFUSAL, type UserIdResolver } from "../http/http-effect.js";
 import { accountMiddleware, hosted } from "../orpc/base.js";
+import { handle } from "../orpc/handle.js";
 import { reachedAgentById } from "./agent-reach.js";
 import {
   askedPublished,
@@ -91,13 +94,13 @@ const numberNamed = (number: string | undefined) =>
   pullRequestNumberOf(number === undefined ? [] : [number]);
 
 const reachedAndAsked = /* @__PURE__ */ Effect.fnUntraced(function* (
-  userId: string,
+  db: MemberDatabase,
   id: string,
   named: string | undefined,
 ) {
-  const { agent } = yield* reachedAgentById(userId, id);
+  const { agent } = yield* reachedAgentById(db, id);
   const number = yield* numberNamed(named);
-  const { pullRequest } = yield* askedPublished(userId, agent, number);
+  const { pullRequest } = yield* askedPublished(db.userId, agent, number);
 
   return { agent, pullRequest };
 });
@@ -464,38 +467,50 @@ export const viewedOfAgent = (
 export function agentPullRequestProcedures(seams: AgentPullRequestProcedureSeams) {
   const signedIn = hosted.agentPullRequests.use(accountMiddleware(seams.resolveUserId));
 
-  return {
-    pullRequest: signedIn.pullRequest.effect(function* ({ input, context }) {
-      const { agent } = yield* reachedAgentById(context.userId, input.id);
-      const number = yield* numberNamed(input.number);
+  return signedIn.router({
+    pullRequest: handle(
+      hostedOperations["agentPullRequests.pullRequest"],
+      function* ({ input, userId, db }) {
+        const { agent } = yield* reachedAgentById(db, input.id);
+        const number = yield* numberNamed(input.number);
 
-      return yield* askedPublished(context.userId, agent, number);
-    }),
-    action: signedIn.action.effect(function* ({ input, context }) {
-      const { agent } = yield* reachedAgentById(context.userId, input.params.id);
+        return yield* askedPublished(userId, agent, number);
+      },
+    ),
+    action: handle(hostedOperations["agentPullRequests.action"], function* ({ input, userId, db }) {
+      const { agent } = yield* reachedAgentById(db, input.params.id);
       const number = yield* numberNamed(input.query?.number);
 
-      return yield* agentPullRequestAction(context.userId, agent, number, input.body);
+      return yield* agentPullRequestAction(userId, agent, number, input.body);
     }),
-    viewed: signedIn.viewed.effect(function* ({ input, context }) {
-      const { agent, pullRequest } = yield* reachedAndAsked(context.userId, input.id, input.number);
+    viewed: handle(hostedOperations["agentPullRequests.viewed"], function* ({ input, userId, db }) {
+      const { agent, pullRequest } = yield* reachedAndAsked(db, input.id, input.number);
 
-      return yield* viewedOfAgent(context.userId, agent, pullRequest);
+      return yield* viewedOfAgent(userId, agent, pullRequest);
     }),
-    overviewPullRequest: signedIn.overviewPullRequest.effect(function* ({ input, context }) {
-      const { agent, pullRequest } = yield* reachedAndAsked(context.userId, input.id, input.number);
+    overviewPullRequest: handle(
+      hostedOperations["agentPullRequests.overviewPullRequest"],
+      function* ({ input, userId, db }) {
+        const { agent, pullRequest } = yield* reachedAndAsked(db, input.id, input.number);
 
-      return yield* overviewPart(agent, pullRequest, context.userId, overviewPullRequestRead);
-    }),
-    overviewChecks: signedIn.overviewChecks.effect(function* ({ input, context }) {
-      const { agent, pullRequest } = yield* reachedAndAsked(context.userId, input.id, input.number);
+        return yield* overviewPart(agent, pullRequest, userId, overviewPullRequestRead);
+      },
+    ),
+    overviewChecks: handle(
+      hostedOperations["agentPullRequests.overviewChecks"],
+      function* ({ input, userId, db }) {
+        const { agent, pullRequest } = yield* reachedAndAsked(db, input.id, input.number);
 
-      return yield* overviewPart(agent, pullRequest, context.userId, overviewChecksRead);
-    }),
-    overviewConversation: signedIn.overviewConversation.effect(function* ({ input, context }) {
-      const { agent, pullRequest } = yield* reachedAndAsked(context.userId, input.id, input.number);
+        return yield* overviewPart(agent, pullRequest, userId, overviewChecksRead);
+      },
+    ),
+    overviewConversation: handle(
+      hostedOperations["agentPullRequests.overviewConversation"],
+      function* ({ input, userId, db }) {
+        const { agent, pullRequest } = yield* reachedAndAsked(db, input.id, input.number);
 
-      return yield* overviewPart(agent, pullRequest, context.userId, overviewConversationRead);
-    }),
-  };
+        return yield* overviewPart(agent, pullRequest, userId, overviewConversationRead);
+      },
+    ),
+  });
 }
