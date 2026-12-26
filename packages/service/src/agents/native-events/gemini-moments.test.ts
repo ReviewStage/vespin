@@ -1,9 +1,10 @@
 import assert from "node:assert/strict";
-import { GEMINI_SESSION_UPDATE } from "@repo/agent-runner/protocol";
+import { GEMINI_SESSION_UPDATE, RUNNER_END, RUNNER_EVENT } from "@repo/agent-runner/protocol";
 import type { WireValue } from "@repo/wire";
+import { Duration } from "effect";
 import { describe, it } from "vitest";
 import { geminiMoments } from "./gemini-moments.js";
-import { NATIVE_MOMENT, type NativeHeld } from "./native-moments.js";
+import { limitResetAt, NATIVE_MOMENT, type NativeHeld, PLAN_STATUS } from "./native-moments.js";
 
 const SESSION = "agy-session-fixture";
 
@@ -81,5 +82,31 @@ describe("a Gemini agent's call of a workspace tool", () => {
     const settled = moments.find((moment) => moment.kind === NATIVE_MOMENT.TOOL_SETTLED);
 
     assert.deepEqual(settled?.settlement.output, answer);
+  });
+});
+
+describe("a Gemini plan's individual quota refusal", () => {
+  it.each([
+    ["Individual quota reached. Resets in 2h3m14s.", { hours: 2, minutes: 3, seconds: 14 }],
+    ["individual quota reached. resets in 45m.", { minutes: 45 }],
+    ["Individual quota reached. Resets in 1d2h30m.", { days: 1, hours: 2, minutes: 30 }],
+    ["Individual quota reached. Resets in 12.5s.", { seconds: 12.5 }],
+    ["Daily usage limit reached. Resets in 3h.", { hours: 3 }],
+    ["Individual quota reached.", { minutes: 10 }],
+    ["Individual quota reached. Resets in a while.", { minutes: 10 }],
+    ["Individual quota reached. Resets in 5 parsecs.", { minutes: 10 }],
+  ] as const)("reads %j as a limit and when it resets", (words, after) => {
+    const plans = geminiMoments(
+      { type: RUNNER_EVENT.END, reason: RUNNER_END.FAILED, detail: `⚠ ${words}` },
+      HELD,
+    ).flatMap((moment) =>
+      moment.kind === NATIVE_MOMENT.PLAN
+        ? [[moment.status, moment.keyResets && limitResetAt(moment.keyResets, 0)]]
+        : [],
+    );
+
+    assert.deepEqual(plans, [
+      [PLAN_STATUS.LIMIT_REACHED, Duration.toMillis(Duration.fromInputUnsafe(after))],
+    ]);
   });
 });

@@ -999,7 +999,11 @@ it.layer(SUITE)("the runner events route, on Codex", (it) => {
     WEEK: Date.UTC(2026, 11, 14, 8),
     OTHER: Date.UTC(2026, 11, 10, 1),
     GUESSED: 10 * 60 * 1000,
+    STATED: (2 * 60 * 60 + 3 * 60 + 14) * 1000,
   } as const;
+
+  const GEMINI_EXHAUSTED =
+    "⚠ Error 429, Message: You exceeded your current quota, Status: RESOURCE_EXHAUSTED";
 
   it.effect.each([
     {
@@ -1009,6 +1013,7 @@ it.layer(SUITE)("the runner events route, on Codex", (it) => {
         { usedPercent: 40, windowMins: 10_080, model: "Gemini", resetsAt: GEMINI_RESET.WEEK },
         { usedPercent: 100, windowMins: 300, model: "Claude/GPT", resetsAt: GEMINI_RESET.OTHER },
       ],
+      detail: GEMINI_EXHAUSTED,
       resetsAt: GEMINI_RESET.FIVE_HOUR,
       turn: [TURN_STATUS.PAUSED, GEMINI_RESET.FIVE_HOUR, null],
     },
@@ -1018,18 +1023,28 @@ it.layer(SUITE)("the runner events route, on Codex", (it) => {
         { usedPercent: 60, windowMins: 300, model: "Gemini", resetsAt: GEMINI_RESET.FIVE_HOUR },
         { usedPercent: 100, windowMins: 300, model: "Claude/GPT", resetsAt: GEMINI_RESET.OTHER },
       ],
+      detail: GEMINI_EXHAUSTED,
       resetsAt: GEMINI_RESET.GUESSED,
       turn: [TURN_STATUS.FAILED, null, TURN_FAILURE.PLAN_LIMIT],
     },
     {
       said: "its guess where the spent Gemini window's reset has passed",
       windows: [{ usedPercent: 100, windowMins: 300, model: "Gemini", resetsAt: 0 }],
+      detail: GEMINI_EXHAUSTED,
       resetsAt: GEMINI_RESET.GUESSED,
+      turn: [TURN_STATUS.FAILED, null, TURN_FAILURE.PLAN_LIMIT],
+    },
+    {
+      said: "the reset its individual quota's refusal states",
+      windows: [],
+      detail:
+        "⚠ Individual quota reached. Please upgrade your subscription to increase your limits. Resets in 2h3m14s.",
+      resetsAt: GEMINI_RESET.STATED,
       turn: [TURN_STATUS.FAILED, null, TURN_FAILURE.PLAN_LIMIT],
     },
   ])(
     "a Gemini plan's limit holds the plan until $said, the turn waits only on a reset agy read, and agy's read replaces the plan's bars",
-    ({ windows, resetsAt, turn }) =>
+    ({ windows, detail, resetsAt, turn }) =>
       Effect.gen(function* () {
         const post = yield* standing;
         const agent = yield* agentOn(HARNESS.GEMINI, ["Find the queue."]);
@@ -1067,8 +1082,7 @@ it.layer(SUITE)("the runner events route, on Codex", (it) => {
               {
                 type: RUNNER_EVENT.END,
                 reason: RUNNER_END.FAILED,
-                detail:
-                  "⚠ Error 429, Message: You exceeded your current quota, Status: RESOURCE_EXHAUSTED",
+                detail,
               },
             ] satisfies readonly WireValue[]
           ).map(
