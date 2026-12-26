@@ -12,7 +12,7 @@ import {
 import { INTEGRATION_CALL_FAILURE } from "@repo/features/integration-view";
 import { INTEGRATION_LANDING, INTEGRATION_PROVIDER } from "@repo/features/integration-wire";
 import { LIVE_POLL_URL, LIVE_READ } from "@repo/features/live-wire";
-import { SYNC_FAMILY } from "@repo/features/sync-families";
+import { bySyncSwitch, SYNC_FAMILY } from "@repo/features/sync-families";
 import { TASKS_READ } from "@repo/features/tasks-view";
 import type { WorkspacesLiveAnswer } from "@repo/features/workspace-live";
 import { GATEWAY_EVENT, GATEWAY_METHOD } from "@repo/gateway";
@@ -99,7 +99,14 @@ describe("the account's local database", () => {
 
   const INVITES = planListRow("7b0f5f3e-2c1d-4c7a-9a55-5e3b6f1d2a10", "Teammate invitations");
 
-  const polled = (queries: Readonly<Record<string, { readonly rows?: readonly unknown[] }>>) =>
+  const polled = (
+    queries: Readonly<
+      Record<
+        string,
+        { readonly rows?: readonly unknown[]; readonly sync?: { readonly next: string } }
+      >
+    >,
+  ) =>
     Response.json({
       url: LIVE_POLL_URL,
       queries: Object.fromEntries(
@@ -242,7 +249,7 @@ describe("the account's local database", () => {
               version: 2,
               experiments: {
                 accountEmail: SIGNED_IN.email,
-                choices: { [SYNC_FAMILY.MESSAGES.switch]: true },
+                choices: { ...bySyncSwitch(() => false), [SYNC_FAMILY.MESSAGES.switch]: true },
               },
             }),
           );
@@ -815,7 +822,12 @@ describe("the account's local database", () => {
       }
 
       if (request.pathname === HOSTED_SERVICE_PATH.LIVE_TASKS) {
-        return polled({ tasks: { rows: [ACME_TASK] }, agents: { rows: [ACME_AGENT] } });
+        const sync = { next: "1" };
+
+        return polled({
+          tasks: { rows: [ACME_TASK], sync },
+          agents: { rows: [ACME_AGENT], sync },
+        });
       }
 
       if (request.pathname === `${HOSTED_SERVICE_PATH.AGENTS}/${ACME_AGENT.id}/workspace-tools`) {
