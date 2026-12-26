@@ -1,5 +1,4 @@
-import { liveKeysIn, liveStatementOf } from "@repo/database/core/live-statement";
-import { queryBuilder } from "@repo/database/core/query";
+import { liveKeysIn } from "@repo/database/core/live-statement";
 import {
   attachment,
   descriptionComment,
@@ -17,7 +16,6 @@ import { TASK_COMMENTS_READ } from "@repo/features/description-comment-live";
 import { and, eq, isNull, not, type SQL, sql } from "drizzle-orm";
 import { Effect } from "effect";
 import { HOSTED_REFUSAL } from "../../http/http-effect.js";
-import type { SyncMoved } from "../../sync/live-query.js";
 import { bindLiveRead } from "../live-read-binding.js";
 import { LIVE_SCOPE } from "../live-scope.js";
 import {
@@ -27,6 +25,7 @@ import {
   movedCommentFiles,
   movedCommentKeys,
 } from "./comment-read-parts.js";
+import { withheldComments } from "./comments-on.js";
 
 const EMPTY_SUBJECT_PARAM = "";
 
@@ -77,29 +76,6 @@ function filesStatement(subject: TaskCommentsSubject, reached: SQL, narrowed?: S
   );
 }
 
-function withheldOf(subject: TaskCommentsSubject, moved: SyncMoved) {
-  const keys = movedCommentKeys(moved);
-
-  return {
-    threads: liveStatementOf(
-      queryBuilder
-        .select({ id: descriptionCommentThread.id })
-        .from(descriptionCommentThread)
-        .where(and(liveKeysIn(descriptionCommentThread.id, keys.threads), offSubject(subject))),
-    ),
-    entries: liveStatementOf(
-      queryBuilder
-        .select({ id: descriptionComment.id })
-        .from(descriptionComment)
-        .leftJoin(
-          descriptionCommentThread,
-          eq(descriptionCommentThread.id, descriptionComment.threadId),
-        )
-        .where(and(liveKeysIn(descriptionComment.id, keys.entries), offSubject(subject))),
-    ),
-  };
-}
-
 export const taskCommentsRead = bindLiveRead(TASK_COMMENTS_READ, {
   scope: { of: LIVE_SCOPE.TASK, id: "id" },
   reads: [
@@ -124,7 +100,7 @@ export const taskCommentsRead = bindLiveRead(TASK_COMMENTS_READ, {
       threads: descriptionCommentThreadSync,
       entries: descriptionCommentSync,
     },
-    withheld: withheldOf,
+    withheld: (params, moved) => withheldComments(offSubject(params), moved),
     statements: (params, moved, reached) => {
       const keys = movedCommentKeys(moved);
 

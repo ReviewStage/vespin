@@ -197,6 +197,12 @@ export function slackWorkspaceBotOver(
     };
   }
 
+  const userInfo = (slackUserId: string) =>
+    api(SLACK_METHOD.USERS_INFO, { user: slackUserId }).pipe(
+      Effect.flatMap(readAnswer(SLACK_METHOD.USERS_INFO, UserInfoSchema)),
+      Effect.map(({ user }) => user),
+    );
+
   return {
     connected: true,
     team: api(SLACK_METHOD.AUTH_TEST, {}).pipe(
@@ -234,14 +240,8 @@ export function slackWorkspaceBotOver(
       }),
     memberOf: (teamId, slackUserId) => memberOfSlackUser(api, organizationId, teamId, slackUserId),
     update: (channel, ts, content) =>
-      api(SLACK_METHOD.CHAT_UPDATE, { channel, ts, ...contentArgs(content) }).pipe(
-        Effect.as(true),
-        Effect.catch((cause) =>
-          Effect.as(
-            Effect.logWarning("The Slack bot could not update a message", cause.message),
-            false,
-          ),
-        ),
+      succeeded("update a message")(
+        api(SLACK_METHOD.CHAT_UPDATE, { channel, ts, ...contentArgs(content) }),
       ),
     post: (channel, content) =>
       sentMessage(api, transfer, { channel, threadTs: undefined }, content, ownFace).pipe(
@@ -279,17 +279,8 @@ export function slackWorkspaceBotOver(
         return yield* memberSlackId(api, organizationId, installation.value.teamId, userId);
       }),
     userName: (slackUserId) =>
-      api(SLACK_METHOD.USERS_INFO, { user: slackUserId }).pipe(
-        Effect.flatMap((answer) => readAnswer(SLACK_METHOD.USERS_INFO, UserInfoSchema)(answer)),
-        Effect.map(({ user }) =>
-          firstName(user.profile?.display_name, user.profile?.real_name, user.real_name, user.name),
-        ),
-      ),
-    userCard: (slackUserId) =>
-      api(SLACK_METHOD.USERS_INFO, { user: slackUserId }).pipe(
-        Effect.flatMap((answer) => readAnswer(SLACK_METHOD.USERS_INFO, UserInfoSchema)(answer)),
-        Effect.map(({ user }) => cardOf(user)),
-      ),
+      Effect.map(userInfo(slackUserId), (user) => Option.map(cardOf(user), ({ name }) => name)),
+    userCard: (slackUserId) => Effect.map(userInfo(slackUserId), cardOf),
     message: (channel, ts) =>
       api(SLACK_METHOD.CONVERSATIONS_REPLIES, {
         channel,
@@ -330,15 +321,9 @@ export function slackWorkspaceBotOver(
         ),
       ),
     userEmail: (slackUserId) =>
-      api(SLACK_METHOD.USERS_INFO, { user: slackUserId }).pipe(
-        Effect.flatMap((answer) => readAnswer(SLACK_METHOD.USERS_INFO, UserInfoSchema)(answer)),
-        Effect.map((answer) => Option.fromNullishOr(answer.user.profile?.email)),
-      ),
+      Effect.map(userInfo(slackUserId), (user) => Option.fromNullishOr(user.profile?.email)),
     teammate: (slackUserId, teamId) =>
-      api(SLACK_METHOD.USERS_INFO, { user: slackUserId }).pipe(
-        Effect.flatMap((answer) => readAnswer(SLACK_METHOD.USERS_INFO, UserInfoSchema)(answer)),
-        Effect.map((answer) => teammateOf(answer.user, teamId)),
-      ),
+      Effect.map(userInfo(slackUserId), (user) => teammateOf(user, teamId)),
     channelName: (channel) =>
       api(SLACK_METHOD.CONVERSATIONS_INFO, { channel }).pipe(
         Effect.flatMap((answer) =>
@@ -356,25 +341,9 @@ export function slackWorkspaceBotOver(
     ),
     channels: Effect.map(listedChannels(api), Option.some),
     join: (channel) =>
-      api(SLACK_METHOD.CONVERSATIONS_JOIN, { channel }).pipe(
-        Effect.as(true),
-        Effect.catch((cause) =>
-          Effect.as(
-            Effect.logWarning("The Slack bot could not join a channel", cause.message),
-            false,
-          ),
-        ),
-      ),
+      succeeded("join a channel")(api(SLACK_METHOD.CONVERSATIONS_JOIN, { channel })),
     leave: (channel) =>
-      api(SLACK_METHOD.CONVERSATIONS_LEAVE, { channel }).pipe(
-        Effect.as(true),
-        Effect.catch((cause) =>
-          Effect.as(
-            Effect.logWarning("The Slack bot could not leave a channel", cause.message),
-            false,
-          ),
-        ),
-      ),
+      succeeded("leave a channel")(api(SLACK_METHOD.CONVERSATIONS_LEAVE, { channel })),
     react: (channel, ts, emoji) =>
       api(SLACK_METHOD.REACTIONS_ADD, { channel, timestamp: ts, name: emoji }).pipe(
         Effect.as(true),

@@ -53,7 +53,7 @@ import { Effect, Option } from "effect";
 import { CARRY_ON } from "../../agents/coder-host/carry-on.js";
 import { failureWordOf } from "../../agents/coder-host/status.js";
 import { HOSTED_REFUSAL, hostedStoreOrUnavailable } from "../../http/http-effect.js";
-import { sessionEndedOf } from "../agent-standing.js";
+import { LATEST_TURN_COLUMNS, sessionEndedOf } from "../agent-standing.js";
 import { bindLiveRead, liveRowsStatement, outerJoined, QUIET_LOOK } from "../live-read-binding.js";
 import { LIVE_SCOPE } from "../live-scope.js";
 import { serve } from "../serve.js";
@@ -147,20 +147,7 @@ function runTurnOf(userId: string, runId: SQLWrapper, name: string) {
   const working = sql`(${openTurn(turns.status)} and ${isNull(turns.cancelRequestedAt)})`;
 
   return queryBuilder
-    .select({
-      id: turns.id,
-      status: turns.status,
-      failure: turns.failure,
-      failureDetail: turns.failureDetail,
-      cancelRequestedAt: turns.cancelRequestedAt,
-      queuedAt: turns.queuedAt,
-      startedAt: turns.startedAt,
-      settledAt: turns.settledAt,
-      leaseUntil: turns.leaseUntil,
-      waitsUntil: turns.waitsUntil,
-      waitsOnCap: turns.waitsOnCap,
-      waitsOnDevice: turns.waitsOnDevice,
-    })
+    .select(LATEST_TURN_COLUMNS)
     .from(turns)
     .where(
       and(

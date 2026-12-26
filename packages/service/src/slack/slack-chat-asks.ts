@@ -36,6 +36,7 @@ import {
 import { LINK_DESTINATION, linkOf } from "@repo/features/link-grammar";
 import { PRODUCT_NAME } from "@repo/features/product-name";
 import { SETUP_CARD_WORDS, setupAskCard, setupThreadCard } from "@repo/features/setup-card-model";
+import { escapeHtmlText } from "@repo/features/text-escape";
 import { settingPlaceOf } from "@repo/settings/setting-tiers";
 import { settingsViewNamed } from "@repo/settings/settings-views";
 import { and, desc, eq, sql } from "drizzle-orm";
@@ -416,7 +417,7 @@ function askControls(
         text: {
           type: "mrkdwn",
           text: slackClipped(
-            words === undefined ? head : `${head}\n${slackLiteral(words)}`,
+            words === undefined ? head : `${head}\n${escapeHtmlText(words)}`,
             DETAIL_CHARS,
           ),
         },
@@ -523,12 +524,8 @@ function teammateHeard(teammate: NonNullable<SlackPresser["teammate"]>): HeardFr
   };
 }
 
-function slackLiteral(text: string): string {
-  return text.replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;");
-}
-
 function slackMrkdwnLiteral(text: string): string {
-  return slackLiteral(text).replace(MRKDWN_MARKUP, (mark) => `${ZERO_WIDTH}${mark}${ZERO_WIDTH}`);
+  return escapeHtmlText(text).replace(MRKDWN_MARKUP, (mark) => `${ZERO_WIDTH}${mark}${ZERO_WIDTH}`);
 }
 
 function mrkdwnSection(text: string): SlackBlock {
@@ -574,7 +571,7 @@ function detailOf(detail: string | undefined): string | undefined {
 
 function contextBlock(line: string | undefined, link: string | undefined): readonly SlackBlock[] {
   const opener = link === undefined ? [] : [`<${link}|Open in ${PRODUCT_NAME}>`];
-  const parts = [...(line === undefined ? [] : [slackLiteral(line)]), ...opener];
+  const parts = [...(line === undefined ? [] : [escapeHtmlText(line)]), ...opener];
 
   return parts.length === 0
     ? []

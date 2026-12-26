@@ -23,11 +23,11 @@ import {
   GRADUATED_ACCOUNT_EXPERIMENTS_ON,
   introsSeenAnswered,
   NO_EXPERIMENTS,
-  type OnboardingSurvey,
   onboardingSurveyFrom,
   onboardingSurveyHasAnswer,
   onboardingSurveyStored,
   ownPreferenceFromWire,
+  sameSurveyAnswers,
   seenIdsUnion,
 } from "@repo/settings";
 import { isPreferenceSettingKey } from "@repo/settings/setting-tiers";
@@ -215,10 +215,6 @@ const acceptedAgentChoice = /* @__PURE__ */ Effect.fnUntraced(function* (
   return accepted;
 });
 
-function sameSurvey(one: OnboardingSurvey | undefined, other: OnboardingSurvey): boolean {
-  return one !== undefined && onboardingSurveyStored(one) === onboardingSurveyStored(other);
-}
-
 export const readOwnPreferences = /* @__PURE__ */ Effect.fnUntraced(function* (
   seams: AccountPreferenceSeams,
   db: MemberDatabase,
@@ -354,7 +350,7 @@ export const writeOwnPreferences = /* @__PURE__ */ Effect.fnUntraced(function* (
   if (
     answered !== undefined &&
     onboardingSurveyHasAnswer(answered) &&
-    !sameSurvey(keptBefore, answered)
+    !sameSurveyAnswers(keptBefore, answered)
   ) {
     yield* onboardingSurveyAnswered(db.userId, answered);
   }

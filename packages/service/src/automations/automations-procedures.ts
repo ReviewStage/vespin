@@ -1,3 +1,4 @@
+import type { MemberDatabase } from "@repo/database/core/scoped-db";
 import {
   dailyAutomationRuns,
   listAutomationRuns,
@@ -43,6 +44,18 @@ import {
 
 const DEFAULT_RUNS_RANGE_DAYS = 30;
 
+const readableAutomation = /* @__PURE__ */ Effect.fnUntraced(function* (
+  db: MemberDatabase,
+  rawId: string,
+) {
+  const id = yield* pathUuid(rawId);
+  const standing = yield* hostedStoreOrUnavailable(readAutomation(db, id));
+
+  if (Option.isNone(standing)) return yield* Effect.fail(HOSTED_REFUSAL.NOT_FOUND);
+
+  return standing.value;
+});
+
 export interface AutomationsProcedureSeams {
   resolveUserId: UserIdResolver;
 }
@@ -84,25 +97,19 @@ export function automationsProcedures(seams: AutomationsProcedureSeams) {
     }),
 
     read: handle(hostedOperations["automations.read"], function* ({ input, db }) {
-      const id = yield* pathUuid(input.id);
-      const standing = yield* hostedStoreOrUnavailable(readAutomation(db, id));
+      const automation = yield* readableAutomation(db, input.id);
 
-      if (Option.isNone(standing)) return yield* Effect.fail(HOSTED_REFUSAL.NOT_FOUND);
-
-      return { automation: yield* summaryOf(db, standing.value) };
+      return { automation: yield* summaryOf(db, automation) };
     }),
 
     change: handle(
       hostedOperations["automations.change"],
       function* ({ input: { params, body: asked }, db }) {
-        const id = yield* pathUuid(params.id);
-        const standing = yield* hostedStoreOrUnavailable(readAutomation(db, id));
-
-        if (Option.isNone(standing)) return yield* Effect.fail(HOSTED_REFUSAL.NOT_FOUND);
+        const automation = yield* readableAutomation(db, params.id);
 
         const written = yield* changeAutomationAs(
           db,
-          standing.value,
+          automation,
           asked,
           SERVER_AUTOMATION_SOURCE.MEMBER,
           undefined,
@@ -119,28 +126,20 @@ export function automationsProcedures(seams: AutomationsProcedureSeams) {
     ),
 
     remove: handle(hostedOperations["automations.remove"], function* ({ input, db }) {
-      const id = yield* pathUuid(input.id);
-      const standing = yield* hostedStoreOrUnavailable(readAutomation(db, id));
-
-      if (Option.isNone(standing)) return yield* Effect.fail(HOSTED_REFUSAL.NOT_FOUND);
+      const automation = yield* readableAutomation(db, input.id);
 
       return {
-        txid: yield* removeAutomationAs(db, standing.value, SERVER_AUTOMATION_SOURCE.MEMBER),
+        txid: yield* removeAutomationAs(db, automation, SERVER_AUTOMATION_SOURCE.MEMBER),
       };
     }),
 
     run: handle(hostedOperations["automations.run"], function* ({ input, db, userId }) {
-      const id = yield* pathUuid(input.params.id);
-      const key = input.body.idempotencyKey;
-
-      const automation = yield* hostedStoreOrUnavailable(readAutomation(db, id));
-
-      if (Option.isNone(automation)) return yield* Effect.fail(HOSTED_REFUSAL.NOT_FOUND);
+      const automation = yield* readableAutomation(db, input.params.id);
 
       const ran = yield* runAutomationNowAs(
         db,
-        automation.value,
-        key,
+        automation,
+        input.body.idempotencyKey,
         () => routedSessions(userId),
         memberAskedRun(userId),
         { payload: input.body.payload, replayRunId: input.body.replayRunId },
@@ -153,10 +152,7 @@ export function automationsProcedures(seams: AutomationsProcedureSeams) {
     }),
 
     runs: handle(hostedOperations["automations.runs"], function* ({ input, db }) {
-      const id = yield* pathUuid(input.id);
-      const automation = yield* hostedStoreOrUnavailable(readAutomation(db, id));
-
-      if (Option.isNone(automation)) return yield* Effect.fail(HOSTED_REFUSAL.NOT_FOUND);
+      const { id } = yield* readableAutomation(db, input.id);
 
       const runs = yield* hostedStoreOrUnavailable(
         input.before === undefined
@@ -168,10 +164,7 @@ export function automationsProcedures(seams: AutomationsProcedureSeams) {
     }),
 
     runsDaily: handle(hostedOperations["automations.runsDaily"], function* ({ input, db }) {
-      const id = yield* pathUuid(input.id);
-      const automation = yield* hostedStoreOrUnavailable(readAutomation(db, id));
-
-      if (Option.isNone(automation)) return yield* Effect.fail(HOSTED_REFUSAL.NOT_FOUND);
+      const { id } = yield* readableAutomation(db, input.id);
 
       const now = yield* Clock.currentTimeMillis;
       const today = dayOf(new Date(now));

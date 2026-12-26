@@ -147,35 +147,27 @@ const ID_TOKEN_LEEWAY = Duration.minutes(5);
 
 const AccessClaimsJson = Schema.fromJsonString(Schema.Struct({ exp: Schema.Number }));
 
-function accessExpiryOf(accessToken: string, now: Date, expiresInSeconds: number): Date {
-  const answered = now.getTime() + Duration.toMillis(Duration.seconds(expiresInSeconds));
-  const payload = accessToken.split(".")[1];
-
-  const claimed =
-    payload === undefined
-      ? Option.none()
-      : Schema.decodeUnknownOption(AccessClaimsJson)(
-          Buffer.from(payload, "base64url").toString("utf8"),
-        );
-
-  return new Date(
-    Option.match(claimed, {
-      onNone: () => answered,
-      onSome: ({ exp }) => Math.min(answered, Duration.toMillis(Duration.seconds(exp))),
-    }),
-  );
-}
-
 export function codexAccessExpiryOf(
   accessToken: string,
   now: Date,
   expiresInSeconds: number | undefined,
 ): Date | undefined {
-  if (expiresInSeconds !== undefined) return accessExpiryOf(accessToken, now, expiresInSeconds);
-  const claimed = Schema.decodeUnknownOption(AccessClaimsJson)(jwtPart(accessToken, 1));
+  const claimed = Option.map(
+    Schema.decodeUnknownOption(AccessClaimsJson)(jwtPart(accessToken, 1)),
+    ({ exp }) => Duration.toMillis(Duration.seconds(exp)),
+  );
 
-  return Option.getOrUndefined(
-    Option.map(claimed, ({ exp }) => new Date(Duration.toMillis(Duration.seconds(exp)))),
+  if (expiresInSeconds === undefined) {
+    return Option.getOrUndefined(Option.map(claimed, (at) => new Date(at)));
+  }
+
+  const answered = now.getTime() + Duration.toMillis(Duration.seconds(expiresInSeconds));
+
+  return new Date(
+    Math.min(
+      answered,
+      Option.getOrElse(claimed, () => answered),
+    ),
   );
 }
 

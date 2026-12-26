@@ -1,6 +1,5 @@
 import type { DatabaseServices, StoreFailure } from "@repo/database/core/query";
 import type { MemberDatabase } from "@repo/database/core/scoped-db";
-import { DESCRIPTION_COMMENT_OUTCOME } from "@repo/database/models/comment-thread-writes";
 import {
   pageCommentStamps,
   readPageCommentCounts,
@@ -26,7 +25,7 @@ import {
 import { accountMiddleware, hosted } from "../orpc/base.js";
 import { handle } from "../orpc/handle.js";
 import { startPageCommentThread } from "./description-comment-writes.js";
-import { memberCommentAnswer, reviewOf, withTxid } from "./description-comments-procedures.js";
+import { commentAnswer, reviewOf, withTxid } from "./description-comments-procedures.js";
 
 export interface PageCommentsProcedureSeams {
   resolveUserId: UserIdResolver;
@@ -81,15 +80,7 @@ export function pageCommentsProcedures(seams: PageCommentsProcedureSeams) {
 
       const outcome = yield* hostedStoreOrUnavailable(startPageCommentThread(writer, start));
 
-      if (outcome.status === DESCRIPTION_COMMENT_OUTCOME.ID_TAKEN) {
-        return yield* Effect.fail(HOSTED_REFUSAL.ID_TAKEN);
-      }
-
-      if (outcome.status !== DESCRIPTION_COMMENT_OUTCOME.DONE) {
-        return yield* Effect.fail(HOSTED_REFUSAL.NOT_FOUND);
-      }
-
-      const body = yield* memberCommentAnswer(outcome, {
+      const body = yield* commentAnswer(outcome, {
         userId,
         words: start.words,
         clientKey: start.clientKey,

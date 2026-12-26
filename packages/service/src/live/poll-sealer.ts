@@ -51,92 +51,76 @@ function rowsSql(statement: LiveStatement): string {
 export function pollSealer(sql: SqlClient.SqlClient): LiveSealer {
   const refused = () => new SealRefused({ reason: "the statement could not be read" });
 
+  const answered = <Row extends object, Read extends object>(
+    query: string,
+    statement: LiveStatement,
+    readOf: (rows: readonly Row[]) => Read | undefined,
+  ) =>
+    Effect.all({
+      rows: sql.unsafe<Row>(query, statement.params),
+      now: Clock.currentTimeMillis,
+    }).pipe(
+      Effect.tapError(logStoreFailure),
+      Effect.mapError(refused),
+      Effect.flatMap(({ rows, now }) => {
+        const read = readOf(rows);
+
+        return read === undefined
+          ? Effect.fail(refused())
+          : Effect.succeed({
+              capability: LIVE_POLL_URL,
+              queryFingerprint: LIVE_POLL_URL,
+              expiresAt: now,
+              ...read,
+            });
+      }),
+    );
+
   return {
     url: LIVE_POLL_URL,
     digest: (statement) =>
-      Effect.all({
-        read: sql.unsafe<{ readonly digest: unknown; readonly snapshot: unknown }>(
-          `select ${digestOver(subqueryOf(statement))} as digest, ${SNAPSHOT} as snapshot`,
-          statement.params,
-        ),
-        now: Clock.currentTimeMillis,
-      }).pipe(
-        Effect.tapError(logStoreFailure),
-        Effect.mapError(refused),
-        Effect.flatMap(({ read, now }) => {
-          const digest = read[0]?.digest;
-          const snapshot = read[0]?.snapshot;
+      answered(
+        `select ${digestOver(subqueryOf(statement))} as digest, ${SNAPSHOT} as snapshot`,
+        statement,
+        ([first]: readonly { readonly digest: unknown; readonly snapshot: unknown }[]) => {
+          const digest = first?.digest;
+          const snapshot = first?.snapshot;
 
-          if (!Predicate.isString(digest) || !Predicate.isString(snapshot)) {
-            return Effect.fail(refused());
-          }
-
-          return Effect.succeed({
-            capability: LIVE_POLL_URL,
-            queryFingerprint: LIVE_POLL_URL,
-            expiresAt: now,
-            digest,
-            snapshot,
-          });
-        }),
+          return Predicate.isString(digest) && Predicate.isString(snapshot)
+            ? { digest, snapshot }
+            : undefined;
+        },
       ),
     seal: (statement) =>
-      Effect.all({
-        read: sql.unsafe<SealedRow>(sealedSql(statement), statement.params),
-        now: Clock.currentTimeMillis,
-      }).pipe(
-        Effect.tapError(logStoreFailure),
-        Effect.mapError(refused),
-        Effect.flatMap(({ read, now }) => {
-          const digest = read[0]?.[DIGEST_COLUMN];
-          const snapshot = read[0]?.[SNAPSHOT_COLUMN];
+      answered(sealedSql(statement), statement, (read: readonly SealedRow[]) => {
+        const digest = read[0]?.[DIGEST_COLUMN];
+        const snapshot = read[0]?.[SNAPSHOT_COLUMN];
 
-          if (!Predicate.isString(digest) || !Predicate.isString(snapshot)) {
-            return Effect.fail(refused());
-          }
+        if (!Predicate.isString(digest) || !Predicate.isString(snapshot)) return undefined;
 
-          const rows =
-            digest === NO_ROWS_DIGEST
-              ? []
-              : read.map(
-                  ({ [DIGEST_COLUMN]: _digest, [SNAPSHOT_COLUMN]: _snapshot, ...row }) => row,
-                );
+        const rows =
+          digest === NO_ROWS_DIGEST
+            ? []
+            : read.map(({ [DIGEST_COLUMN]: _digest, [SNAPSHOT_COLUMN]: _snapshot, ...row }) => row);
 
-          return Effect.succeed({
-            capability: LIVE_POLL_URL,
-            queryFingerprint: LIVE_POLL_URL,
-            expiresAt: now,
-            rows,
-            digest,
-            snapshot,
-          });
-        }),
-      ),
+        return { rows, digest, snapshot };
+      }),
     rows: (statement) =>
-      Effect.all({
-        read: sql.unsafe<Readonly<Record<string, WireValue>>>(rowsSql(statement), statement.params),
-        now: Clock.currentTimeMillis,
-      }).pipe(
-        Effect.tapError(logStoreFailure),
-        Effect.mapError(refused),
-        Effect.flatMap(({ read, now }) => {
+      answered(
+        rowsSql(statement),
+        statement,
+        (read: readonly Readonly<Record<string, WireValue>>[]) => {
           const snapshot = read[0]?.[SNAPSHOT_COLUMN];
 
-          if (!Predicate.isString(snapshot)) return Effect.fail(refused());
+          if (!Predicate.isString(snapshot)) return undefined;
 
           const rows = read.flatMap(
             ({ [SNAPSHOT_COLUMN]: _snapshot, [PRESENT_COLUMN]: present, ...row }) =>
               present === true ? [row] : [],
           );
 
-          return Effect.succeed({
-            capability: LIVE_POLL_URL,
-            queryFingerprint: LIVE_POLL_URL,
-            expiresAt: now,
-            rows,
-            snapshot,
-          });
-        }),
+          return { rows, snapshot };
+        },
       ),
   };
 }

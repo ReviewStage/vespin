@@ -68,31 +68,19 @@ const harnessLabel = (harness: Harness): string =>
 
 const ms = (duration: Duration.Duration) => Duration.toMillis(duration);
 
-const span = (
-  group: string,
-  label: string,
-  constant: string,
-  value: number,
-): AdminCatalogLimit => ({
-  group,
-  label,
-  constant,
-  unit: ADMIN_LIMIT_UNIT.DURATION_MS,
-  value,
-});
+const limitIn =
+  (unit: AdminCatalogLimit["unit"]) =>
+  (group: string, label: string, constant: string, value: number): AdminCatalogLimit => ({
+    group,
+    label,
+    constant,
+    unit,
+    value,
+  });
 
-const count = (
-  group: string,
-  label: string,
-  constant: string,
-  value: number,
-): AdminCatalogLimit => ({
-  group,
-  label,
-  constant,
-  unit: ADMIN_LIMIT_UNIT.COUNT,
-  value,
-});
+const span = limitIn(ADMIN_LIMIT_UNIT.DURATION_MS);
+
+const count = limitIn(ADMIN_LIMIT_UNIT.COUNT);
 
 const SECOND_MS = 1000;
 

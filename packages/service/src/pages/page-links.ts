@@ -7,7 +7,7 @@ import {
   authDeployment,
   DEPLOYMENT_ENVIRONMENT,
 } from "../auth/auth-deployment.js";
-import { sameText, signToken, verifyToken } from "../auth/signed-token.js";
+import { sameText, signToken, verifiedClaims } from "../auth/signed-token.js";
 import { text } from "../core.js";
 import { CRON_ENVIRONMENT } from "../maintenance/maintenance-bounds.js";
 
@@ -100,11 +100,7 @@ export function readPageLink(
   token: string,
   now: number,
 ): LinkedPage | undefined {
-  const claims = verifyToken(sandbox.key, PAGE_LINK_PURPOSE, token);
-
-  if (claims === undefined) return undefined;
-
-  const read = Schema.decodeUnknownOption(PageLinkClaimsJson)(claims);
+  const read = verifiedClaims(sandbox.key, PAGE_LINK_PURPOSE, PageLinkClaimsJson, token);
 
   if (Option.isNone(read)) return undefined;
   const { site, until, ...page } = read.value;
@@ -119,11 +115,7 @@ export function mintPageShareLink(sandbox: PageSandbox, page: LinkedPage): strin
 }
 
 export function readPageShareLink(sandbox: PageSandbox, token: string): LinkedPage | undefined {
-  const claims = verifyToken(sandbox.key, PAGE_SHARE_PURPOSE, token);
-
-  if (claims === undefined) return undefined;
-
-  const read = Schema.decodeUnknownOption(PageShareClaimsJson)(claims);
+  const read = verifiedClaims(sandbox.key, PAGE_SHARE_PURPOSE, PageShareClaimsJson, token);
 
   if (Option.isNone(read)) return undefined;
   const { site, ...page } = read.value;
