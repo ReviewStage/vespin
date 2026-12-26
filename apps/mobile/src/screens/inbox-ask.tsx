@@ -78,6 +78,7 @@ import {
   Composer,
   ComposerFoot,
   ComposerInCard,
+  ComposerInDeck,
   cardChoice,
   cardFields,
   composerHead,
@@ -722,6 +723,7 @@ export function ThreadComposer({
   item,
   answer,
   inColumn,
+  inDeck,
   askInThread,
   forOther = false,
   inCard,
@@ -745,6 +747,7 @@ export function ThreadComposer({
   };
   readonly answer: ThreadAnswer;
   readonly inColumn?: boolean | undefined;
+  readonly inDeck?: boolean | undefined;
   readonly askInThread?: boolean | undefined;
   readonly forOther?: boolean | undefined;
   readonly inCard?: boolean | undefined;
@@ -882,7 +885,9 @@ export function ThreadComposer({
     sendLabel: onUnarchive === undefined ? undefined : ARCHIVED_SEND_LABEL,
     head,
     above:
-      onUnarchive === undefined ? undefined : <DockChips chips={[archivedChip(onUnarchive)]} />,
+      onUnarchive === undefined ? undefined : (
+        <DockChips chips={[archivedChip(onUnarchive)]} inDeck={inDeck === true} />
+      ),
     dictation: dictated.dictation,
     onDropPictures: (dropped: DroppedPictures | Promise<DroppedPictures>) =>
       void attaching.drop(dropped),
@@ -892,6 +897,8 @@ export function ThreadComposer({
   };
 
   if (inCard) return <ComposerInCard {...props} testIds={testIds ?? CARD_TEST_IDS} />;
+
+  if (inDeck) return <ComposerInDeck {...props} testIds={testIds} />;
 
   if (inColumn) return <ComposerFoot {...props} testIds={testIds} />;
 

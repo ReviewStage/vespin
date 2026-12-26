@@ -154,6 +154,7 @@ export {
   type ComposerDictation,
   ComposerFoot,
   ComposerInCard,
+  ComposerInDeck,
   type ComposerMenu,
   type ComposerPills,
   type ComposerSaving,
