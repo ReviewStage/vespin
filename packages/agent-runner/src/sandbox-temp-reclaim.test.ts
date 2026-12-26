@@ -44,7 +44,7 @@ function agedDirectory(folder: string, name: string, ageMillis: number): string 
 }
 
 describe("reclaimSandboxTemps", () => {
-  it("removes stale git temporary pack files and keeps packs, folders, and fresh temporaries", async (t) => {
+  it("removes stale git temporary pack files and keeps packs, folders, symlinks, and fresh temporaries", async (t) => {
     const checkout = await temporaryDirectory(t, "vespin-git-temp-");
     const pack = join(checkout, ".git", "objects", "pack");
     const abandoned = agedFile(pack, "tmp_pack_Ab12Cd", STALE_AGE);
@@ -52,12 +52,16 @@ describe("reclaimSandboxTemps", () => {
     const fetching = agedFile(pack, "tmp_pack_Ef34Gh", FRESH_AGE);
     const kept = agedFile(pack, "pack-0123abcd.pack", STALE_AGE);
     const folder = agedDirectory(pack, "tmp_folder", STALE_AGE);
+    const link = join(pack, "tmp_link");
+    symlinkSync(kept, link);
+    const staleAt = (NOW - STALE_AGE) / 1000;
+    lutimesSync(link, staleAt, staleAt);
 
     reclaimSandboxTemps({ checkout }, NOW);
 
     expect(
-      [abandoned, abandonedIndex, fetching, kept, folder].map((path) => existsSync(path)),
-    ).toEqual([false, false, true, true, true]);
+      [abandoned, abandonedIndex, fetching, kept, folder, link].map((path) => existsSync(path)),
+    ).toEqual([false, false, true, true, true, true]);
   });
 
   it("prunes stale entries from Claude disposable folders while preserving fresh entries, symlink targets, and session state", async (t) => {
