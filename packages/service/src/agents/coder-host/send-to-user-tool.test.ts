@@ -1716,11 +1716,45 @@ it.layer(Layer.merge(getTestDB(), blobs.layer))("chat_send's default thread", (i
   );
 
   it.effect(
+    "a message naming another Manager's member message goes at the top, not in that thread or the turn's own",
+    () =>
+      Effect.gen(function* () {
+        const { manager, target } = yield* openThreadedTurn;
+        const other = yield* openManager;
+        const otherId = "c3c3c3c3";
+        yield* takeChatLine(other, { member: other.userId, chatId: otherId, turnId: null });
+
+        const ownId = "d4d4d4d4";
+        const turnId = yield* openRunningTurn(target, []);
+        yield* takeChatLine(manager, { member: manager.userId, chatId: ownId, turnId });
+
+        const unnamed = yield* asked(manager, { text: "On it." });
+        const named = yield* asked(manager, { text: "On it.", fromMessage: otherId });
+
+        const theirs = yield* readManagerChatPage(yield* memberDb(other.userId), other.id, {
+          limit: 10,
+        });
+
+        expect([unnamed.thread_ts, named.status, named.thread_ts]).toEqual([
+          ownId,
+          ACTION_RESULT_STATUS.ACCEPTED,
+          null,
+        ]);
+        expect(theirs.map((line) => line.id)).toEqual([otherId]);
+      }),
+  );
+
+  it.effect(
     "a follow-up on a worker's relay lands in the member's thread, named or not, and at the top once that message is gone",
     () =>
       Effect.gen(function* () {
         const { manager, target, topId } = yield* openThreadedTurn;
         const worker = yield* openAgentOnOwnTask(manager.userId, manager.organizationId);
+
+        const initiativeId = yield* recordOrigin({
+          source: { kind: ORIGIN_KIND.INITIATIVE, agentId: manager.id },
+          requesterUserId: null,
+        });
 
         const originId = yield* recordOrigin({
           source: { kind: ORIGIN_KIND.MEMBER_MESSAGE, managerId: manager.id, chatId: topId },
@@ -1728,7 +1762,11 @@ it.layer(Layer.merge(getTestDB(), blobs.layer))("chat_send's default thread", (i
         });
 
         const turnId = yield* openRunningTurn(target, []);
-        yield* takeRelayedLine(target, { sender: worker, turnId, origins: [originId] });
+        yield* takeRelayedLine(target, {
+          sender: worker,
+          turnId,
+          origins: [initiativeId, originId],
+        });
 
         const unnamed = yield* asked(manager, { text: "The queue drains again." });
 

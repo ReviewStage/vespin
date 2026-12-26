@@ -262,9 +262,12 @@ function chatIdOfCause(manager: Agent, cause: TurnCause): string | undefined {
   if (cause.kind === TURN_CAUSE.LINE) return cause.chatId;
 
   if (cause.kind !== TURN_CAUSE.CARRIED) return undefined;
-  const said = cause.origins[0]?.said;
 
-  return said?.managerId === manager.id ? said.chatId : undefined;
+  const own = cause.origins.flatMap(({ said }) =>
+    said?.managerId === manager.id ? [said.chatId] : [],
+  );
+
+  return own.length === 1 ? own[0] : undefined;
 }
 
 export function threadOfCause(
@@ -274,7 +277,7 @@ export function threadOfCause(
   return Effect.gen(function* () {
     const chatId = chatIdOfCause(manager, yield* turnCauseOf(manager, named));
 
-    if (chatId === undefined) return undefined;
+    if (chatId === undefined || (named !== undefined && chatId !== named)) return undefined;
 
     const message = yield* readManagerChatMessage(
       yield* memberDb(manager.userId),
