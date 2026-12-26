@@ -1,5 +1,5 @@
 import { ACCOUNT_PATH } from "@repo/wire/account";
-import { AGENTS_PATH } from "@repo/wire/agents";
+import { AGENTS_PATH, MANAGERS_PATH } from "@repo/wire/agents";
 import { AUTOMATION_WORKSPACE_RUNS_PATH, AUTOMATIONS_PATH } from "@repo/wire/automations";
 import { DEVICE_AGENT_PATH } from "@repo/wire/device-agents";
 import { EVENTS_PATH } from "@repo/wire/events";
@@ -102,7 +102,7 @@ export const HOSTED_SERVICE_PATH = {
   LIVE_VIEW_CHOICES: "/api/live/view-choices",
   LIVE_LATER: "/api/live/later",
   AGENTS: AGENTS_PATH,
-  MANAGERS: "/api/managers",
+  MANAGERS: MANAGERS_PATH,
   RUNNER_TOKEN: "/api/agents/runner-token",
   GIT_CREDENTIAL: "/api/agents/git-credential",
   DEVICE_AGENT_DEVICES: DEVICE_AGENT_PATH.DEVICES,

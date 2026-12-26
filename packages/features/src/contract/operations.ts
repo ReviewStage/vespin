@@ -6,6 +6,7 @@ import { agentPageOperations } from "@repo/wire/agent-pages";
 import { agentPortOperations } from "@repo/wire/agent-ports";
 import { agentPullRequestOperations } from "@repo/wire/agent-pull-requests";
 import { agentViewerOperations } from "@repo/wire/agent-viewers";
+import { agentOperations } from "@repo/wire/agents";
 import { automationOperations } from "@repo/wire/automations";
 import { billingOperations } from "@repo/wire/billing";
 import { customMcpServerOperations } from "@repo/wire/custom-mcp-servers";
@@ -89,6 +90,7 @@ type HostedOperations = OperationTable<
     ...typeof workspaceGithubOperations,
     ...typeof pullRequestOperations,
     ...typeof pullRequestChapterOperations,
+    ...typeof agentOperations,
     ...typeof agentPullRequestOperations,
     ...typeof agentBrowserTabOperations,
     ...typeof agentEnvironmentOperations,
@@ -144,6 +146,7 @@ export const hostedOperations: HostedOperations = defineOperations([
   ...workspaceGithubOperations,
   ...pullRequestOperations,
   ...pullRequestChapterOperations,
+  ...agentOperations,
   ...agentPullRequestOperations,
   ...agentBrowserTabOperations,
   ...agentEnvironmentOperations,

@@ -31,7 +31,6 @@ import {
   refusedDeviceSchema,
 } from "./agent-wire.js";
 import { billingRequiredDataSchema } from "./billing-refusal-wire.js";
-import { agentsContract } from "./contract/agents.js";
 import { dictationContract } from "./contract/dictation.js";
 import { operationsContract } from "./contract/operations.js";
 import { sentContract } from "./contract/sent.js";
@@ -220,13 +219,13 @@ const AGENT_ROW_RENAMES = {
 
 const AGENT_ROW_CALLS = {
   agents: {
-    listOfTask: agentsContract.listOfTask,
-    listOfWorkspace: agentsContract.listOfWorkspace,
-    start: agentsContract.start,
-    startFrom: agentsContract.startFrom,
-    change: agentsContract.change,
-    delete: agentsContract.delete,
-    setDefaultMachine: agentsContract.setDefaultMachine,
+    listOfTask: operationsContract.agents.listOfTask,
+    listOfWorkspace: operationsContract.agents.listOfWorkspace,
+    start: operationsContract.agents.start,
+    startFrom: operationsContract.agents.startFrom,
+    change: operationsContract.agents.change,
+    delete: operationsContract.agents.delete,
+    setDefaultMachine: operationsContract.agents.setDefaultMachine,
   },
 };
 
@@ -257,12 +256,12 @@ export const AGENT_REWIND_RENAMES = REWIND_RENAMES;
 
 const AGENT_PAGE_CALLS = {
   agents: {
-    read: agentsContract.read,
-    stop: agentsContract.stop,
-    rewind: agentsContract.rewind,
-    changes: agentsContract.changes,
-    reviewOptions: agentsContract.reviewOptions,
-    workspaceTools: agentsContract.workspaceTools,
+    read: operationsContract.agents.read,
+    stop: operationsContract.agents.stop,
+    rewind: operationsContract.agents.rewind,
+    changes: operationsContract.agents.changes,
+    reviewOptions: operationsContract.agents.reviewOptions,
+    workspaceTools: operationsContract.agents.workspaceTools,
   },
   agentPullRequests: operationsContract.agentPullRequests,
 };
@@ -296,8 +295,8 @@ const AGENT_MESSAGE_CALLS = {
     markAllRead: inboxContract.markAllRead,
   },
   agents: {
-    remindThread: agentsContract.remindThread,
-    doneThread: agentsContract.doneThread,
+    remindThread: operationsContract.agents.remindThread,
+    doneThread: operationsContract.agents.doneThread,
   },
 };
 
@@ -729,7 +728,7 @@ export const agentWorkspaceListParamsSchema = EffectSchema.Struct({
 
 export type AgentWorkspaceListParams = typeof agentWorkspaceListParamsSchema.Type;
 
-export const agentListAnswerViewSchema = answerView(agentsContract.listOfTask);
+export const agentListAnswerViewSchema = answerView(operationsContract.agents.listOfTask);
 
 export type AgentListAnswer = typeof agentListAnswerViewSchema.Type;
 
@@ -917,17 +916,17 @@ export const agentQueueAnswerViewSchema = answerView(messagesContract.queue);
 
 export type AgentQueueAnswerView = typeof agentQueueAnswerViewSchema.Type;
 
-export const agentDeleteAnswerViewSchema = answerView(agentsContract.delete, {
+export const agentDeleteAnswerViewSchema = answerView(operationsContract.agents.delete, {
   as: AGENT_DELETE_RENAMES,
 });
 
 export type AgentDeleteAnswerView = typeof agentDeleteAnswerViewSchema.Type;
 
-export const agentApprovalAnswerViewSchema = answerView(agentsContract.answerApproval);
+export const agentApprovalAnswerViewSchema = answerView(operationsContract.agents.answerApproval);
 
 export type AgentApprovalAnswerView = typeof agentApprovalAnswerViewSchema.Type;
 
-export const agentWarmAnswerViewSchema = answerView(agentsContract.warm);
+export const agentWarmAnswerViewSchema = answerView(operationsContract.agents.warm);
 
 export type AgentWarmAnswerView = typeof agentWarmAnswerViewSchema.Type;
 
@@ -936,11 +935,13 @@ export const agentRunActionParamsSchema = EffectSchema.Struct({
   actionId: EffectSchema.NonEmptyString,
 });
 
-export const agentRunActionAnswerViewSchema = answerView(agentsContract.runAction);
+export const agentRunActionAnswerViewSchema = answerView(operationsContract.agents.runAction);
 
 export type AgentRunActionAnswerView = typeof agentRunActionAnswerViewSchema.Type;
 
-export const agentRunActionStopAnswerViewSchema = answerView(agentsContract.stopRunAction);
+export const agentRunActionStopAnswerViewSchema = answerView(
+  operationsContract.agents.stopRunAction,
+);
 
 export type AgentRunActionStopAnswerView = typeof agentRunActionStopAnswerViewSchema.Type;
 
@@ -1119,7 +1120,7 @@ export const agentRemindThreadParamsSchema = EffectSchema.Struct({
 
 export type AgentRemindThreadParams = typeof agentRemindThreadParamsSchema.Type;
 
-export const agentRemindThreadViewSchema = answerView(agentsContract.remindThread, {
+export const agentRemindThreadViewSchema = answerView(operationsContract.agents.remindThread, {
   as: AGENT_INBOX_WRITE_RENAMES,
 });
 
@@ -1133,7 +1134,7 @@ export const agentDoneThreadParamsSchema = EffectSchema.Struct({
 
 export type AgentDoneThreadParams = typeof agentDoneThreadParamsSchema.Type;
 
-export const agentDoneThreadViewSchema = answerView(agentsContract.doneThread, {
+export const agentDoneThreadViewSchema = answerView(operationsContract.agents.doneThread, {
   as: AGENT_INBOX_WRITE_RENAMES,
 });
 
@@ -1173,7 +1174,9 @@ export const managerChatThreadParamsSchema = EffectSchema.Struct({
   root: EffectSchema.NonEmptyString,
 });
 
-export const agentPageAnswerViewSchema = EffectSchema.toType(answerView(agentsContract.read));
+export const agentPageAnswerViewSchema = EffectSchema.toType(
+  answerView(operationsContract.agents.read),
+);
 
 export type AgentPageAnswerView = typeof agentPageAnswerViewSchema.Type;
 
@@ -1202,11 +1205,13 @@ const agentPullRequestAnswerViewSchema = answerView(
 
 export type AgentPullRequestAnswerView = typeof agentPullRequestAnswerViewSchema.Type;
 
-const agentWorkspaceToolsAnswerViewSchema = answerView(agentsContract.workspaceTools);
+const agentWorkspaceToolsAnswerViewSchema = answerView(operationsContract.agents.workspaceTools);
 
 export type AgentWorkspaceToolsAnswerView = typeof agentWorkspaceToolsAnswerViewSchema.Type;
 
-export const agentDefaultMachineAnswerViewSchema = answerView(agentsContract.setDefaultMachine);
+export const agentDefaultMachineAnswerViewSchema = answerView(
+  operationsContract.agents.setDefaultMachine,
+);
 
 export type AgentDefaultMachineAnswerView = typeof agentDefaultMachineAnswerViewSchema.Type;
 

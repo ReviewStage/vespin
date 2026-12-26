@@ -1,5 +1,5 @@
 import { Schema as EffectSchema } from "effect";
-import { agentsContract } from "./contract/agents.js";
+import { operationsContract } from "./contract/operations.js";
 import { answerView, failureSetOf } from "./hosted-failure.js";
 import { HOSTED_API_ERROR } from "./service-wire.js";
 
@@ -10,12 +10,12 @@ export const TERMINAL_RENAMES = {
 } as const;
 
 const terminalContract = {
-  terminals: agentsContract.terminals,
-  openTerminal: agentsContract.openTerminal,
-  renameTerminal: agentsContract.renameTerminal,
-  endTerminal: agentsContract.endTerminal,
-  runActionOutput: agentsContract.runActionOutput,
-  sandboxResume: agentsContract.sandboxResume,
+  terminals: operationsContract.agents.terminals,
+  openTerminal: operationsContract.agents.openTerminal,
+  renameTerminal: operationsContract.agents.renameTerminal,
+  endTerminal: operationsContract.agents.endTerminal,
+  runActionOutput: operationsContract.agents.runActionOutput,
+  sandboxResume: operationsContract.agents.sandboxResume,
 };
 
 export const TERMINAL_REFUSAL = failureSetOf(terminalContract, { as: TERMINAL_RENAMES });
@@ -59,11 +59,11 @@ export const terminalConnectParamsSchema = EffectSchema.Struct({
 
 export const terminalConnectionParamsSchema = EffectSchema.Struct({ connectionId: id });
 
-export const terminalsActAnswerSchema = answerView(agentsContract.renameTerminal, {
+export const terminalsActAnswerSchema = answerView(operationsContract.agents.renameTerminal, {
   as: TERMINAL_RENAMES,
 });
 
-export const terminalResumedActAnswerSchema = answerView(agentsContract.sandboxResume, {
+export const terminalResumedActAnswerSchema = answerView(operationsContract.agents.sandboxResume, {
   as: TERMINAL_RENAMES,
 });
 
