@@ -98,7 +98,7 @@ export {
   type SettingTier,
 } from "./schema-types.js";
 
-export { APP_SETTING_ID, isAppSettingId };
+export { isAppSettingId };
 
 function themeOptionLabel(theme: Theme): string {
   return theme.charAt(0).toUpperCase() + theme.slice(1);
