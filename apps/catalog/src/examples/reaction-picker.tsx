@@ -6,6 +6,9 @@ import {
   IconPickerGroup,
   IconPickerMenuPanel,
   MessageActions,
+  MessageFrame,
+  NOTE_LINE_LOOK,
+  NoteLine,
   PopoverIconButton,
   ReactionChip,
   ReactionRow,
@@ -43,18 +46,22 @@ function ReactionEmojiPicker({
       onQuery={setQuery}
       legend="Emoji"
     >
-      <IconPickerGroup name="Emoji">
-        {found.map((one, at) => (
-          <IconPickerChoice
-            key={one.emoji}
-            label={one.name}
-            pressed={false}
-            stop={at === 0}
-            face={<span className="font-emoji">{one.emoji}</span>}
-            onPress={() => onEmoji(one.emoji)}
-          />
-        ))}
-      </IconPickerGroup>
+      {found.length === 0 ? (
+        <NoteLine look={NOTE_LINE_LOOK.LIST}>No emoji match.</NoteLine>
+      ) : (
+        <IconPickerGroup name="Emoji">
+          {found.map((one, at) => (
+            <IconPickerChoice
+              key={one.emoji}
+              label={one.name}
+              pressed={false}
+              stop={at === 0}
+              face={<span className="font-emoji">{one.emoji}</span>}
+              onPress={() => onEmoji(one.emoji)}
+            />
+          ))}
+        </IconPickerGroup>
+      )}
     </IconPicker>
   );
 }
@@ -96,49 +103,51 @@ function ReactionPickers(): React.JSX.Element {
         title="A message's actions, 👍 and 👎 then Add reaction, and the reactions it wears"
       >
         <div className="catalog-frame">
-          <Text>The invite flow shipped to staging.</Text>
-          <MessageActions>
-            {["👍", "👎"].map((emoji) => (
-              <IconButton
-                key={emoji}
-                icon={<span aria-hidden="true">{emoji}</span>}
-                label={emoji === "👍" ? "Thumbs up" : "Thumbs down"}
+          <MessageFrame revealActionsOnTap>
+            <Text>The invite flow shipped to staging.</Text>
+            <MessageActions held={open}>
+              {["👍", "👎"].map((emoji) => (
+                <IconButton
+                  key={emoji}
+                  icon={<span aria-hidden="true">{emoji}</span>}
+                  label={emoji === "👍" ? "Thumbs up" : "Thumbs down"}
+                  size={BUTTON_SIZE.COMPACT}
+                  pressed={reacted(emoji)}
+                  onClick={() => react(emoji)}
+                />
+              ))}
+              <PopoverIconButton
+                icon={<SmilePlusIcon aria-hidden="true" />}
+                label="Add reaction"
+                title="Add reaction"
+                hint="Add reaction"
+                open={open}
+                onOpenChange={(next) => setOpen(next)}
                 size={BUTTON_SIZE.COMPACT}
-                pressed={reacted(emoji)}
-                onClick={() => react(emoji)}
-              />
-            ))}
-            <PopoverIconButton
-              icon={<SmilePlusIcon aria-hidden="true" />}
-              label="Add reaction"
-              title="Add reaction"
-              hint="Add reaction"
-              open={open}
-              onOpenChange={(next) => setOpen(next)}
-              size={BUTTON_SIZE.COMPACT}
-              initialFocus={search}
-            >
-              <ReactionEmojiPicker
-                search={search}
-                onEmoji={(emoji) => {
-                  react(emoji);
-                  setOpen(false);
-                }}
-              />
-            </PopoverIconButton>
-          </MessageActions>
-          <ReactionRow>
-            {worn.map((one) => (
-              <ReactionChip
-                key={one.emoji}
-                emoji={one.emoji}
-                count={one.count}
-                label={`${one.count} reacted with ${one.emoji}`}
-                reacted={one.reacted}
-                onPress={() => react(one.emoji)}
-              />
-            ))}
-          </ReactionRow>
+                initialFocus={search}
+              >
+                <ReactionEmojiPicker
+                  search={search}
+                  onEmoji={(emoji) => {
+                    react(emoji);
+                    setOpen(false);
+                  }}
+                />
+              </PopoverIconButton>
+            </MessageActions>
+            <ReactionRow>
+              {worn.map((one) => (
+                <ReactionChip
+                  key={one.emoji}
+                  emoji={one.emoji}
+                  count={one.count}
+                  label={`${one.count} reacted with ${one.emoji}`}
+                  reacted={one.reacted}
+                  onPress={() => react(one.emoji)}
+                />
+              ))}
+            </ReactionRow>
+          </MessageFrame>
         </div>
       </CatalogSection>
       <CatalogSection

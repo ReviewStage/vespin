@@ -8,6 +8,8 @@ import {
   type IconPickerColor,
   IconPickerColors,
   IconPickerGroup,
+  NOTE_LINE_LOOK,
+  NoteLine,
   useIconPickerFrame,
 } from "@repo/ui";
 import {
@@ -85,6 +87,8 @@ const EMOJI: readonly EmojiGroup[] = [
   },
 ];
 
+const ALL_EMOJI = EMOJI.flatMap((group) => group.emojis);
+
 const RECENT_EMOJI = "🚀";
 
 const TAB = {
@@ -103,8 +107,7 @@ function EmojiGroups({
 }): React.JSX.Element {
   const boxes = useRef<(HTMLElement | null)[]>([]);
   const { band, scroller } = useIconPickerFrame();
-  const all = EMOJI.flatMap((group) => group.emojis);
-  const stop = all.find((one) => one.emoji === chosen) ?? all[0];
+  const stop = ALL_EMOJI.find((one) => one.emoji === chosen) ?? ALL_EMOJI[0];
 
   return (
     <>
@@ -150,6 +153,7 @@ function IconPickers(): React.JSX.Element {
   const chosenEmoji = "emoji" in chosen ? chosen.emoji : undefined;
   const all = GROUPS.flatMap((group) => group.glyphs);
   const found = all.filter((glyph) => glyph.label.toLowerCase().includes(words));
+  const foundEmoji = ALL_EMOJI.filter((one) => one.name.toLowerCase().includes(words));
 
   const stopAt =
     chosenEmoji === RECENT_EMOJI
@@ -190,7 +194,7 @@ function IconPickers(): React.JSX.Element {
   return (
     <CatalogSection id="icon-picker" title="Picking">
       <IconPicker
-        searchLabel="Search icons"
+        searchLabel="Search icons and emoji"
         query={query}
         onQuery={(next) => {
           setOpened(undefined);
@@ -213,7 +217,7 @@ function IconPickers(): React.JSX.Element {
         }
         legend={tab === TAB.ICONS ? "Icons" : "Emoji"}
       >
-        {tab === TAB.EMOJI ? (
+        {words === "" && tab === TAB.EMOJI ? (
           <EmojiGroups chosen={chosenEmoji} onEmoji={(emoji) => setChosen({ emoji })} />
         ) : words === "" ? (
           <>
@@ -240,9 +244,30 @@ function IconPickers(): React.JSX.Element {
             ))}
           </>
         ) : (
-          <IconPickerGroup name="Icons">
-            {found.map((glyph, at) => cell(glyph, at === 0))}
-          </IconPickerGroup>
+          <>
+            {found.length === 0 ? null : (
+              <IconPickerGroup name="Icons">
+                {found.map((glyph, at) => cell(glyph, at === 0))}
+              </IconPickerGroup>
+            )}
+            {foundEmoji.length === 0 ? null : (
+              <IconPickerGroup name="Emoji">
+                {foundEmoji.map((one, at) => (
+                  <IconPickerChoice
+                    key={one.emoji}
+                    label={one.name}
+                    pressed={one.emoji === chosenEmoji}
+                    stop={found.length === 0 && at === 0}
+                    face={<span className="font-emoji">{one.emoji}</span>}
+                    onPress={() => setChosen({ emoji: one.emoji })}
+                  />
+                ))}
+              </IconPickerGroup>
+            )}
+            {found.length === 0 && foundEmoji.length === 0 ? (
+              <NoteLine look={NOTE_LINE_LOOK.LIST}>No icons or emoji match.</NoteLine>
+            ) : null}
+          </>
         )}
       </IconPicker>
     </CatalogSection>
