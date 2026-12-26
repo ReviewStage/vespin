@@ -1,5 +1,6 @@
 import type { DatabaseServices } from "@repo/database/core/query";
 import { memberDb } from "@repo/database/core/scoped-db";
+import { readOnlyRepository } from "@repo/database/models/home-repository";
 import { AGENT_TOOL } from "@repo/features/agent-tools";
 import { githubRepositoryFullNameSchema } from "@repo/features/github-repositories-wire";
 import {
@@ -15,7 +16,7 @@ import {
   type UnparsedWireValue,
   type WireRecord,
 } from "../core.js";
-import type { HostedRefusal } from "../http/http-effect.js";
+import { type HostedRefusal, hostedStoreOrUnavailable } from "../http/http-effect.js";
 import {
   RUN_ACTION_EDIT_INPUT,
   RUN_ACTIONS_FULL,
@@ -49,8 +50,9 @@ const READ_SANDBOX_SETUP_INPUT = Schema.Struct({});
 const SETUP_REPOSITORY_INPUT = Schema.optionalKey(
   describeWire(
     githubRepositoryFullNameSchema,
-    "The repository to save it for, as owner/name; required unless your instructions' own " +
-      "values name a repository, which it is where left out.",
+    "The repository to save it for, as owner/name. Left out, it is the repository your " +
+      "instructions' own values name, or else your workspace's only connected one; required " +
+      "where there is neither.",
   ),
 );
 
@@ -147,6 +149,33 @@ function sameRepository(first: string, second: string): boolean {
   return first.toLowerCase() === second.toLowerCase();
 }
 
+function savedForRepository(
+  reach: SetupReach,
+  named: string | undefined,
+  save: (repository: string) => Effect.Effect<WireRecord, HostedRefusal, DatabaseServices>,
+  refused?: ReadonlyMap<HostedRefusal["error"], string>,
+): Effect.Effect<WireRecord, never, DatabaseServices> {
+  const repositoryOf = Effect.gen(function* () {
+    const known = named ?? reach.repository;
+
+    if (known !== null) return known;
+
+    const db = yield* memberDb(reach.userId);
+
+    return yield* hostedStoreOrUnavailable(readOnlyRepository(db, reach.workspaceId));
+  });
+
+  return repositoryOf.pipe(
+    Effect.matchEffect({
+      onFailure: () => Effect.succeed(agentToolRejected(SETUP_TOOL_REFUSAL.UNAVAILABLE)),
+      onSuccess: (repository) =>
+        repository === null
+          ? Effect.succeed(agentToolRejected(SETUP_TOOL_REFUSAL.NO_REPOSITORY))
+          : answered(save(repository), true, refused),
+    }),
+  );
+}
+
 function replacedAction(
   standing: WorkspaceSandboxSetupAnswer,
   repository: string,
@@ -195,13 +224,7 @@ export function runEditSandboxSetup(
     );
   }
 
-  const repository = asked.success.repository ?? reach.repository;
-
-  if (repository === null) {
-    return Effect.succeed(agentToolRejected(SETUP_TOOL_REFUSAL.NO_REPOSITORY));
-  }
-
-  return answered(
+  return savedForRepository(reach, asked.success.repository, (repository) =>
     Effect.gen(function* () {
       const db = yield* memberDb(reach.userId);
       const standing = yield* readSandboxSetup(db, reach.workspaceId);
@@ -215,7 +238,6 @@ export function runEditSandboxSetup(
           null,
       };
     }),
-    true,
   );
 }
 
@@ -235,30 +257,27 @@ export function runEditRunAction(
   }
 
   const edit = runActionEdit(asked.success.edit);
-  const repository = asked.success.repository ?? reach.repository;
 
-  if (repository === null) {
-    return Effect.succeed(agentToolRejected(SETUP_TOOL_REFUSAL.NO_REPOSITORY));
-  }
+  return savedForRepository(
+    reach,
+    asked.success.repository,
+    (repository) =>
+      Effect.gen(function* () {
+        const db = yield* memberDb(reach.userId);
+        const standing = yield* readSandboxSetup(db, reach.workspaceId);
 
-  return answered(
-    Effect.gen(function* () {
-      const db = yield* memberDb(reach.userId);
-      const standing = yield* readSandboxSetup(db, reach.workspaceId);
+        const edited = yield* editRunAction(db, reach.workspaceId, {
+          ...edit,
+          repository,
+          workspaceId: reach.workspaceId,
+        });
 
-      const edited = yield* editRunAction(db, reach.workspaceId, {
-        ...edit,
-        repository,
-        workspaceId: reach.workspaceId,
-      });
-
-      return {
-        ...edited,
-        repository,
-        ...replacedAction(standing, repository, edit.actionId),
-      };
-    }),
-    true,
+        return {
+          ...edited,
+          repository,
+          ...replacedAction(standing, repository, edit.actionId),
+        };
+      }),
     RUN_ACTION_REFUSAL_WORDS,
   );
 }

@@ -6,6 +6,7 @@ import { memberDb } from "@repo/database/core/scoped-db";
 import { user } from "@repo/database/schemas/auth";
 import { getTestDB, openWorkspace } from "@repo/database/testing";
 import { Effect } from "effect";
+import { connectWorkspaceGitHub } from "../testing/github-app-fake.js";
 import {
   saveRepositorySetup,
   saveRunActions,
@@ -94,6 +95,58 @@ it.layer(getTestDB())("an agent's edit of the cloud setup", (it) => {
             ["accepted", RELAY],
             ["accepted", RELAY],
             ["accepted", undefined],
+          ],
+        );
+      }),
+  );
+
+  it.effect(
+    "saves unnamed for the workspace's only connected repository, for its members alone, and asks for one where it connects two",
+    () =>
+      Effect.gen(function* () {
+        const reach = { ...(yield* ownedWorkspace), repository: null };
+        const stranger = yield* ownedWorkspace;
+        const script = { target: "setup", script: "pnpm install" };
+        const action = { edit: { operation: "add", label: "Dev server", command: "pnpm dev" } };
+        const relay = { owner: "acme", name: "relay" };
+
+        yield* connectWorkspaceGitHub(reach.workspaceId, {
+          id: 7301,
+          login: "acme",
+          repositories: [relay],
+        });
+
+        const alone = [
+          yield* runEditSandboxSetup(reach, script),
+          yield* runEditRunAction(reach, action),
+        ];
+
+        const outside = yield* runEditSandboxSetup({ ...reach, userId: stranger.userId }, script);
+
+        yield* connectWorkspaceGitHub(reach.workspaceId, {
+          id: 7301,
+          login: "acme",
+          repositories: [relay, { owner: "acme", name: "ledger" }],
+        });
+
+        const among = [
+          yield* runEditSandboxSetup(reach, script),
+          yield* runEditRunAction(reach, action),
+        ];
+
+        assert.deepStrictEqual(
+          alone.map((each) => [each.status, each.repository]),
+          [
+            ["accepted", RELAY],
+            ["accepted", RELAY],
+          ],
+        );
+        assert.deepStrictEqual(
+          [outside, ...among].map((each) => [each.status, each.repository]),
+          [
+            ["rejected", undefined],
+            ["rejected", undefined],
+            ["rejected", undefined],
           ],
         );
       }),
