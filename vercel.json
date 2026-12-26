@@ -3,6 +3,7 @@
   "git": {
     "deploymentEnabled": {
       "main": true,
+      "feat/sandbox-default-instabox": true,
       "**": false
     }
   },
