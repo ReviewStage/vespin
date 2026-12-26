@@ -1,5 +1,5 @@
 import { Schema as EffectSchema } from "effect";
-import { installedSkillsContract } from "./contract/installed-skills.js";
+import { operationsContract } from "./contract/operations.js";
 import { failureFactsSchema } from "./failure-facts.js";
 import { answerView, failureSetOf } from "./hosted-failure.js";
 import {
@@ -22,9 +22,12 @@ export const INSTALLED_SKILL_RENAMES = {
   [HOSTED_API_ERROR.SKILL_NAME_TAKEN]: "name-taken",
 } as const;
 
-const { SKILL_FILES_REFUSED: _filesRefused, ...called } = failureSetOf(installedSkillsContract, {
-  as: INSTALLED_SKILL_RENAMES,
-});
+const { SKILL_FILES_REFUSED: _filesRefused, ...called } = failureSetOf(
+  operationsContract.installedSkills,
+  {
+    as: INSTALLED_SKILL_RENAMES,
+  },
+);
 
 export const INSTALLED_SKILL_CALL_FAILURE = { ...INSTALLED_SKILL_REFUSAL, ...called } as const;
 
@@ -69,7 +72,7 @@ export const installedSkillContentFollowParamsSchema = EffectSchema.Struct({
 
 export type InstalledSkillIdParams = typeof installedSkillIdParamsSchema.Type;
 
-export const installedSkillContentViewSchema = answerView(installedSkillsContract.read, {
+export const installedSkillContentViewSchema = answerView(operationsContract.installedSkills.read, {
   as: INSTALLED_SKILL_RENAMES,
 });
 
@@ -99,8 +102,11 @@ export const installedSkillWrittenViewSchema = EffectSchema.Union([
   pasteFailed,
 ]);
 
-export const installedSkillRemovedViewSchema = answerView(installedSkillsContract.remove, {
-  as: INSTALLED_SKILL_RENAMES,
-});
+export const installedSkillRemovedViewSchema = answerView(
+  operationsContract.installedSkills.remove,
+  {
+    as: INSTALLED_SKILL_RENAMES,
+  },
+);
 
 export type InstalledSkillRemovedView = typeof installedSkillRemovedViewSchema.Type;

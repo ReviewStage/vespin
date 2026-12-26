@@ -1,11 +1,8 @@
 import { Option, Schema } from "effect";
 
-export const SKILL_NAME_RULE = /^(?=.{1,64}$)[a-z0-9]+(?:-[a-z0-9]+)*$/u;
+export { SKILL_FILE_BOUNDS } from "@repo/wire/installed-skills";
 
-export const SKILL_FILE_BOUNDS = {
-  MAX_NAME_CHARS: 64,
-  MAX_FILE_BYTES: 64 * 1024,
-} as const;
+export const SKILL_NAME_RULE = /^(?=.{1,64}$)[a-z0-9]+(?:-[a-z0-9]+)*$/u;
 
 export const SKILL_KEY = {
   NAME: "name",

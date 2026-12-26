@@ -74,6 +74,8 @@ export {
   strictReadSets,
 } from "./lenient-read.js";
 
+export { MCP_SERVER, WORKSPACE_MCP_SERVER_NAMES } from "./mcp-server.js";
+
 export { memberRefSchema } from "./member-ref.js";
 
 export { isPinPosition, PIN_POSITION_BOUNDS, pinPositionSchema } from "./pin-position.js";

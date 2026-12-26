@@ -1,6 +1,6 @@
 import type { DatabaseServices } from "@repo/database/core/query";
 import { INTEGRATION_ROW_STATUS } from "@repo/database/integration-vocabulary";
-import type { integrationStatusesReadSchema } from "@repo/features/contract";
+import { hostedOperations, type integrationStatusesReadSchema } from "@repo/features/contract";
 import {
   INTEGRATION_ACCOUNTS_MAX,
   INTEGRATION_ADD_ACCOUNT,
@@ -35,6 +35,7 @@ import {
 } from "../http/http-effect.js";
 import { type SetupSettleServices, settleWorkspaceSetupAsks } from "../inbox/setup-asks.js";
 import { accountMiddleware, hosted } from "../orpc/base.js";
+import { handle } from "../orpc/handle.js";
 import {
   GITHUB_GRANT_REFUSAL,
   githubIntegrationStatus,
@@ -835,42 +836,42 @@ export const toolsAnswer = /* @__PURE__ */ Effect.fnUntraced(function* (
 
 export function integrationsProcedures(seams: IntegrationsProcedureSeams) {
   const { tools: cache, unnamed } = seams.integrationReads;
-  const integrations = hosted.integrations.use(accountMiddleware(seams.resolveUserId));
+  const resource = hosted.integrations.use(accountMiddleware(seams.resolveUserId));
 
-  return {
-    statuses: integrations.statuses.effect(function* ({ context, input }) {
-      const owner = yield* askedIntegrationOwner(context.db, input?.workspaceId);
+  return resource.router({
+    statuses: handle(hostedOperations["integrations.statuses"], function* ({ input, db, request }) {
+      const owner = yield* askedIntegrationOwner(db, input?.workspaceId);
 
-      return yield* statusesAnswer(seams, unnamed, owner, hostedCarriesBearer(context.request));
+      return yield* statusesAnswer(seams, unnamed, owner, hostedCarriesBearer(request));
     }),
-    settle: integrations.settle.effect(function* ({ context, input }) {
-      const owner = yield* askedIntegrationOwner(context.db, input?.workspaceId);
+    settle: handle(hostedOperations["integrations.settle"], function* ({ input, db }) {
+      const owner = yield* askedIntegrationOwner(db, input?.workspaceId);
 
       return yield* statusesAnswer(seams, unnamed, owner, true);
     }),
-    github: integrations.github.effect(function* ({ context }) {
-      return { status: yield* githubIntegrationStatus(context.userId) };
+    github: handle(hostedOperations["integrations.github"], function* ({ userId }) {
+      return { status: yield* githubIntegrationStatus(userId) };
     }),
-    connect: integrations.connect.effect(function* ({ context, input }) {
+    connect: handle(hostedOperations["integrations.connect"], function* ({ input, db, request }) {
       const asked = yield* requestedAccount(input);
-      const owner = yield* askedIntegrationOwner(context.db, input.query?.workspaceId);
+      const owner = yield* askedIntegrationOwner(db, input.query?.workspaceId);
       const adding = input.query?.add === INTEGRATION_ADD_ACCOUNT;
 
-      return yield* beginConnect(seams, owner, asked, adding, context.request.url);
+      return yield* beginConnect(seams, owner, asked, adding, request.url);
     }),
-    tools: integrations.tools.effect(function* ({ context, input }) {
+    tools: handle(hostedOperations["integrations.tools"], function* ({ input, db }) {
       const asked = yield* requestedAccount({
         params: { provider: input.provider },
         query: { connection: input.connection },
       });
 
-      const owner = yield* askedIntegrationOwner(context.db, input.workspaceId);
+      const owner = yield* askedIntegrationOwner(db, input.workspaceId);
 
       return yield* toolsAnswer(seams, cache, owner, asked);
     }),
-    cancel: integrations.cancel.effect(function* ({ context, input }) {
+    cancel: handle(hostedOperations["integrations.cancel"], function* ({ input, db }) {
       const { provider, connectionName } = yield* requestedAccount(input);
-      const owner = yield* askedIntegrationOwner(context.db, input.query?.workspaceId);
+      const owner = yield* askedIntegrationOwner(db, input.query?.workspaceId);
 
       const connector = (yield* hostedStoreOrUnavailable(accountIntegrationConnect(owner.userId)))[
         provider
@@ -895,17 +896,17 @@ export function integrationsProcedures(seams: IntegrationsProcedureSeams) {
         ...(txid === undefined ? undefined : { txid }),
       };
     }),
-    disconnect: integrations.disconnect.effect(function* ({ context, input }) {
+    disconnect: handle(hostedOperations["integrations.disconnect"], function* ({ input, db }) {
       const asked = yield* requestedAccount(input);
-      const owner = yield* askedIntegrationOwner(context.db, input.query?.workspaceId);
+      const owner = yield* askedIntegrationOwner(db, input.query?.workspaceId);
 
       return yield* disconnectAccount(seams, owner, asked);
     }),
-    rename: integrations.rename.effect(function* ({ context, input }) {
+    rename: handle(hostedOperations["integrations.rename"], function* ({ input, db }) {
       const asked = yield* requestedAccount(input);
-      const owner = yield* askedIntegrationOwner(context.db, input.query?.workspaceId);
+      const owner = yield* askedIntegrationOwner(db, input.query?.workspaceId);
 
       return yield* renameAccount(seams, owner, asked, input.body.label);
     }),
-  };
+  });
 }

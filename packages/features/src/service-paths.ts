@@ -3,7 +3,10 @@ import { AGENTS_PATH } from "@repo/wire/agents";
 import { AUTOMATION_WORKSPACE_RUNS_PATH, AUTOMATIONS_PATH } from "@repo/wire/automations";
 import { EVENTS_PATH } from "@repo/wire/events";
 import { GITHUB_PATH } from "@repo/wire/github";
+import { INSTALLED_SKILLS_PATH } from "@repo/wire/installed-skills";
+import { INTEGRATIONS_PATH } from "@repo/wire/integrations";
 import { LATER_PATH } from "@repo/wire/later";
+import { MCP_CLIENTS_PATH } from "@repo/wire/mcp-clients";
 import { REPOSITORY_PINS_PATH } from "@repo/wire/repository-pins";
 import { SLACK_MEMBER_TOKEN_PATH } from "@repo/wire/slack-member-token";
 import { SUPPORT_ACCESS_PATH } from "@repo/wire/support-access";
@@ -11,6 +14,8 @@ import { TASK_SECTIONS_PATH } from "@repo/wire/task-sections";
 import { TASKS_PATH, WORKSPACES_PATH } from "@repo/wire/tasks";
 import { WORKSPACE_GITHUB_PATH } from "@repo/wire/workspace-github";
 import { WORKSPACE_INVITATION_PATH } from "@repo/wire/workspace-invitations";
+import { WORKSPACE_LINEAR_PATH } from "@repo/wire/workspace-linear";
+import { WORKSPACE_SENTRY_PATH } from "@repo/wire/workspace-sentry";
 import { WORKSPACE_SLACK_BOT_PATH } from "@repo/wire/workspace-slack-bot";
 import { WORKSPACE_PATH } from "@repo/wire/workspaces";
 
@@ -20,19 +25,14 @@ export const HOSTED_SERVICE_PATH = {
   ACCOUNT_PREFERENCES: ACCOUNT_PATH.PREFERENCES,
   ACCOUNT_ACCESS: ACCOUNT_PATH.ACCESS,
   ACCOUNT_VIEW_CHOICES: ACCOUNT_PATH.VIEW_CHOICES,
-  ACCOUNT_MCP_CLIENTS: "/api/account/mcp-clients",
+  ACCOUNT_MCP_CLIENTS: MCP_CLIENTS_PATH,
   DICTATION: "/api/dictation",
   VOICE_SESSION: "/api/voice/session",
   ACCOUNT_SUPPORT_ACCESS: SUPPORT_ACCESS_PATH,
-  ACCOUNT_INTEGRATIONS: "/api/account/integrations",
-  ACCOUNT_INTEGRATIONS_SETTLE: "/api/account/integrations/settle",
-  ACCOUNT_INTEGRATIONS_GITHUB: "/api/account/integrations/github",
+  ACCOUNT_INTEGRATIONS: INTEGRATIONS_PATH.ALL,
+  ACCOUNT_INTEGRATIONS_SETTLE: INTEGRATIONS_PATH.SETTLE,
   ACCOUNT_INTEGRATIONS_BEGIN: "/api/account/integrations/begin",
   ACCOUNT_INTEGRATIONS_CONNECTED: "/api/account/integrations/connected",
-  ACCOUNT_CUSTOM_MCP_SERVERS: "/api/account/custom-mcp-servers",
-  ACCOUNT_CUSTOM_MCP_SERVERS_UPDATE: "/api/account/custom-mcp-servers/update",
-  ACCOUNT_CUSTOM_MCP_SERVERS_DELETE: "/api/account/custom-mcp-servers/delete",
-  ACCOUNT_CUSTOM_MCP_SERVERS_SIGN_IN: "/api/account/custom-mcp-servers/sign-in",
   ACCOUNT_CUSTOM_MCP_SERVERS_BEGIN: "/api/account/custom-mcp-servers/begin",
   ACCOUNT_CUSTOM_MCP_SERVERS_CONNECTED: "/api/account/custom-mcp-servers/connected",
   INBOX: "/api/inbox",
@@ -137,7 +137,7 @@ export const HOSTED_SERVICE_PATH = {
   LIVE_MACHINE_COMMANDS: "/api/live/mac-commands",
   AUTOMATIONS: AUTOMATIONS_PATH,
   AUTOMATION_WORKSPACE_RUNS: AUTOMATION_WORKSPACE_RUNS_PATH,
-  INSTALLED_SKILLS: "/api/installed-skills",
+  INSTALLED_SKILLS: INSTALLED_SKILLS_PATH,
   TASKS: TASKS_PATH,
   MEDIA_COMMENT_COUNTS: "/api/media/comments/counts",
   PAGE_COMMENT_COUNTS: "/api/pages/comments/counts",
@@ -149,7 +149,6 @@ export const HOSTED_SERVICE_PATH = {
   GITHUB_REPOSITORY_SKILLS: GITHUB_PATH.REPOSITORY_SKILLS,
   GITHUB_REPOSITORY_PULL_REQUEST: GITHUB_PATH.REPOSITORY_PULL_REQUEST,
   GITHUB_REPOSITORY_ISSUE: GITHUB_PATH.REPOSITORY_ISSUE,
-  LINK_PREVIEW: "/api/link-previews",
   GITHUB_INSTALL: "/api/github/install",
   GITHUB_INSTALLED: "/api/github/installed",
   GITHUB_INSTALLED_AUTHORIZED: "/api/github/installed/authorized",
@@ -161,12 +160,12 @@ export const HOSTED_SERVICE_PATH = {
   WORKSPACE_GITHUB_CONNECT: WORKSPACE_GITHUB_PATH.CONNECT,
   WORKSPACE_GITHUB_DISCONNECT: WORKSPACE_GITHUB_PATH.DISCONNECT,
   WORKSPACE_GITHUB_MOVE: WORKSPACE_GITHUB_PATH.MOVE,
-  WORKSPACE_SENTRY_INSTALL: "/api/workspaces/sentry/install",
-  WORKSPACE_SENTRY_INSTALLATIONS: "/api/workspaces/sentry/installations",
-  WORKSPACE_SENTRY_DISCONNECT: "/api/workspaces/sentry/disconnect",
-  WORKSPACE_LINEAR_INSTALL: "/api/workspaces/linear/install",
-  WORKSPACE_LINEAR_INSTALLATIONS: "/api/workspaces/linear/installations",
-  WORKSPACE_LINEAR_DISCONNECT: "/api/workspaces/linear/disconnect",
+  WORKSPACE_SENTRY_INSTALL: WORKSPACE_SENTRY_PATH.INSTALL,
+  WORKSPACE_SENTRY_INSTALLATIONS: WORKSPACE_SENTRY_PATH.INSTALLATIONS,
+  WORKSPACE_SENTRY_DISCONNECT: WORKSPACE_SENTRY_PATH.DISCONNECT,
+  WORKSPACE_LINEAR_INSTALL: WORKSPACE_LINEAR_PATH.INSTALL,
+  WORKSPACE_LINEAR_INSTALLATIONS: WORKSPACE_LINEAR_PATH.INSTALLATIONS,
+  WORKSPACE_LINEAR_DISCONNECT: WORKSPACE_LINEAR_PATH.DISCONNECT,
   WORKSPACE_SLACK_BOT_INSTALL: WORKSPACE_SLACK_BOT_PATH.INSTALL,
   SLACK_OAUTH_CALLBACK: "/api/slack/oauth/callback",
   SLACK_MEMBER_TOKEN_CONNECT: SLACK_MEMBER_TOKEN_PATH.CONNECT,
