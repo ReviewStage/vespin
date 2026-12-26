@@ -1,5 +1,5 @@
 import type { HostedServiceTarget } from "./account-call.js";
-import { machineCommandsContract } from "./contract/machine-commands.js";
+import { operationsContract } from "./contract/operations.js";
 import { askLiveRead, type HostedPoll, hostedCall } from "./hosted-call.js";
 import { failureSetOf } from "./hosted-failure.js";
 import { type HostedClient, hostedClient } from "./hosted-link.js";
@@ -15,7 +15,7 @@ import {
   machineCommandKindsQuery,
 } from "./machine-command-wire.js";
 
-export const MACHINE_COMMAND_CALL_FAILURE = failureSetOf(machineCommandsContract);
+export const MACHINE_COMMAND_CALL_FAILURE = failureSetOf(operationsContract.machineCommands);
 
 export type MachineCommandCallFailure =
   (typeof MACHINE_COMMAND_CALL_FAILURE)[keyof typeof MACHINE_COMMAND_CALL_FAILURE];

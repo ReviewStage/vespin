@@ -19,6 +19,7 @@ import { hostAgentConversations, hostsOf, removeHost } from "@repo/database/mode
 import { answerMachineAsk } from "@repo/database/models/machine-command-ask-store";
 import { storeWriter } from "@repo/database/models/writer";
 import type { MachineChangeParams } from "@repo/features/agent-view";
+import { hostedOperations } from "@repo/features/contract";
 import { HOST_WIRE, hostUserCodeOf, hostVersionMeets } from "@repo/features/host-wire";
 import {
   lateAllowedWords,
@@ -43,6 +44,7 @@ import {
 import { logStoreFailureAmong } from "../http/store-failure.js";
 import { settleSetupAsks } from "../inbox/setup-asks.js";
 import { accountMiddleware, hosted } from "../orpc/base.js";
+import { handle } from "../orpc/handle.js";
 import { steerMemberWords } from "./coder-host/steer.js";
 import { CODER_TOOL_SET } from "./coder-host/tool-set.js";
 import { settleLostHostTurns } from "./lost-host-turns.js";
@@ -142,11 +144,11 @@ const foundOrRefused = <A>(guessed: HostPairingGuessed<A>) => {
 };
 
 export function hostsProcedures(seams: HostsProcedureSeams) {
-  const hosts = hosted.hosts.use(accountMiddleware(seams.resolveUserId));
+  const resource = hosted.hosts.use(accountMiddleware(seams.resolveUserId));
 
-  return {
-    list: hosts.list.effect(function* ({ context }) {
-      const rows = yield* hostedStoreOrUnavailable(hostsOf(context.db));
+  return resource.router({
+    list: handle(hostedOperations["hosts.list"], function* ({ db, request }) {
+      const rows = yield* hostedStoreOrUnavailable(hostsOf(db));
 
       return {
         hosts: rows.map((row) => ({
@@ -164,11 +166,11 @@ export function hostsProcedures(seams: HostsProcedureSeams) {
           ...(row.model === null ? undefined : { model: row.model }),
           calledIn: row.home !== null,
         })),
-        installScriptUrl: installScriptUrlOf(context.request),
+        installScriptUrl: installScriptUrlOf(request),
       };
     }),
-    presence: hosts.presence.effect(function* ({ context }) {
-      const owned = yield* hostedStoreOrUnavailable(devicesSeenSince(context.db, new Date(0)));
+    presence: handle(hostedOperations["hosts.presence"], function* ({ db }) {
+      const owned = yield* hostedStoreOrUnavailable(devicesSeenSince(db, new Date(0)));
       const now = yield* Clock.currentTimeMillis;
 
       return {
@@ -178,85 +180,87 @@ export function hostsProcedures(seams: HostsProcedureSeams) {
         })),
       };
     }),
-    allowedApps: hosts.allowedApps.effect(function* ({ context }) {
-      return { machines: yield* hostedStoreOrUnavailable(allowedAppsOf(context.db)) };
+    allowedApps: handle(hostedOperations["hosts.allowedApps"], function* ({ db }) {
+      return { machines: yield* hostedStoreOrUnavailable(allowedAppsOf(db)) };
     }),
-    appIcon: hosts.appIcon.effect(function* ({ context, input }) {
-      return yield* hostedStoreOrUnavailable(macAppIconFor(context.userId, input.app));
+    appIcon: handle(hostedOperations["hosts.appIcon"], function* ({ input, userId }) {
+      return yield* hostedStoreOrUnavailable(macAppIconFor(userId, input.app));
     }),
-    remove: hosts.remove.effect(function* ({ context, input }) {
-      return yield* removedOrNotFound(yield* removeAccountHost(context.db, input.id));
+    remove: handle(hostedOperations["hosts.remove"], function* ({ input, db }) {
+      return yield* removedOrNotFound(yield* removeAccountHost(db, input.id));
     }),
-    changeMachine: hosts.changeMachine.effect(function* ({ context, input }) {
-      const { id, ...change } = input;
+    changeMachine: handle(
+      hostedOperations["hosts.changeMachine"],
+      function* ({ input, db, userId }) {
+        const { id, ...change } = input;
 
-      const changed = yield* removedOrNotFound(
-        yield* hostedStoreOrUnavailable(changeMachine(context.db, id, change)),
-      );
+        const changed = yield* removedOrNotFound(
+          yield* hostedStoreOrUnavailable(changeMachine(db, id, change)),
+        );
 
-      yield* Effect.forEach(
-        machineSetupKeys(change),
-        (key) => settleSetupAsks(context.userId, key),
-        { discard: true },
-      );
+        yield* Effect.forEach(machineSetupKeys(change), (key) => settleSetupAsks(userId, key), {
+          discard: true,
+        });
 
-      return changed;
-    }),
-    answerMachineAsk: hosts.answerMachineAsk.effect(function* ({ context, input }) {
-      const standing = yield* hostedStoreOrUnavailable(answerMachineAsk(context.db, input));
+        return changed;
+      },
+    ),
+    answerMachineAsk: handle(hostedOperations["hosts.answerMachineAsk"], function* ({ input, db }) {
+      const standing = yield* hostedStoreOrUnavailable(answerMachineAsk(db, input));
 
       if (standing === undefined) return yield* Effect.fail(HOSTED_REFUSAL.NOT_FOUND);
       const { answer, txid, late } = standing;
 
       if (late !== undefined && answer.decision !== MACHINE_ASK_DECISION.DENY) {
-        yield* toldToTryAgain(context.db, input.id, late);
+        yield* toldToTryAgain(db, input.id, late);
       }
 
       return txid === undefined ? answer : { ...answer, txid };
     }),
-    removeMachine: hosts.removeMachine.effect(function* ({ context, input }) {
-      const host = yield* removeAccountHost(context.db, input.id);
+    removeMachine: handle(hostedOperations["hosts.removeMachine"], function* ({ input, db }) {
+      const host = yield* removeAccountHost(db, input.id);
 
       if (host !== undefined) return { ...DONE, txid: host };
 
-      return yield* removedOrNotFound(
-        yield* hostedStoreOrUnavailable(removeMachine(context.db, input.id)),
-      );
+      return yield* removedOrNotFound(yield* hostedStoreOrUnavailable(removeMachine(db, input.id)));
     }),
-    readPairing: hosts.readPairing.effect(function* ({ context, input }) {
+    readPairing: handle(hostedOperations["hosts.readPairing"], function* ({ input, db }) {
       const code = yield* codeOf(input.code);
 
       const pending = yield* foundOrRefused(
-        yield* hostedStoreOrUnavailable(readHostPairing(context.db, code)),
+        yield* hostedStoreOrUnavailable(readHostPairing(db, code)),
       );
 
       return { ...pending, expiresAt: pending.expiresAt.getTime() };
     }),
-    approvePairing: hosts.approvePairing.effect(function* ({ context, input }) {
+    approvePairing: handle(
+      hostedOperations["hosts.approvePairing"],
+      function* ({ input, db, userId }) {
+        const code = yield* codeOf(input.code);
+
+        const deviceId = yield* foundOrRefused(
+          yield* hostedStoreOrUnavailable(approveHostPairing(db, code, randomUUID())),
+        );
+
+        yield* recordServerEvent(
+          SERVER_EVENT.HOST_PAIRING_CHANGE,
+          { userId },
+          { action: SERVER_HOST_PAIRING_ACTION.APPROVE },
+        );
+
+        return { deviceId };
+      },
+    ),
+    denyPairing: handle(hostedOperations["hosts.denyPairing"], function* ({ input, db, userId }) {
       const code = yield* codeOf(input.code);
-
-      const deviceId = yield* foundOrRefused(
-        yield* hostedStoreOrUnavailable(approveHostPairing(context.db, code, randomUUID())),
-      );
-
+      yield* foundOrRefused(yield* hostedStoreOrUnavailable(denyHostPairing(db, code)));
       yield* recordServerEvent(
         SERVER_EVENT.HOST_PAIRING_CHANGE,
-        { userId: context.userId },
-        { action: SERVER_HOST_PAIRING_ACTION.APPROVE },
-      );
-
-      return { deviceId };
-    }),
-    denyPairing: hosts.denyPairing.effect(function* ({ context, input }) {
-      const code = yield* codeOf(input.code);
-      yield* foundOrRefused(yield* hostedStoreOrUnavailable(denyHostPairing(context.db, code)));
-      yield* recordServerEvent(
-        SERVER_EVENT.HOST_PAIRING_CHANGE,
-        { userId: context.userId },
+        { userId },
         { action: SERVER_HOST_PAIRING_ACTION.DENY },
       );
 
       return DONE;
     }),
-  };
+  });
 }

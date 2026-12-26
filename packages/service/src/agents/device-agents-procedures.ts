@@ -24,6 +24,7 @@ import {
 } from "@repo/database/models/sandbox-request-store";
 import { storeWriter } from "@repo/database/models/writer";
 import { HOST_SANDBOX_STATE, type HostSandboxState } from "@repo/database/schemas/host-sandbox";
+import { hostedOperations } from "@repo/features/contract";
 import {
   DEVICE_AGENT_BOUNDS,
   DEVICE_LAUNCH_STEP,
@@ -64,10 +65,11 @@ import { createRateBrake } from "../http/rate-brake.js";
 import {
   bearerOnlyMiddleware,
   deviceMiddleware,
-  hosted,
+  hostedPart,
   pairingHostMiddleware,
   pollSecretMiddleware,
 } from "../orpc/base.js";
+import { handle, handleDevice, handlePairing, handlePolling } from "../orpc/handle.js";
 import { queueAtTouch } from "./coder-host/agent-queue.js";
 import { bootBecameReady } from "./coder-host/boot.js";
 import { hostWriteCarriedOn } from "./coder-host/carry-on.js";
@@ -245,255 +247,293 @@ function newerReleaseFor(request: Request): DeviceAgentRelease | undefined {
 }
 
 export function deviceAgentsProcedures(seams: DeviceAgentsProcedureSeams) {
-  const deviceAgents = hosted.deviceAgents.use(deviceMiddleware());
-  const signedIn = hosted.deviceAgents.use(bearerOnlyMiddleware(seams.resolveUserId));
-  const pairing = hosted.deviceAgents.use(pairingHostMiddleware);
-  const polling = hosted.deviceAgents.use(pollSecretMiddleware);
+  const deviceAgents = hostedPart.use(deviceMiddleware());
+  const signedIn = hostedPart.use(bearerOnlyMiddleware(seams.resolveUserId));
+  const pairing = hostedPart.use(pairingHostMiddleware);
+  const polling = hostedPart.use(pollSecretMiddleware);
   const startBrake = createRateBrake(PAIRING_START_BRAKE);
 
   return {
-    startPairing: pairing.startPairing.effect(function* ({ context, input }) {
-      const ip = requestAddressOf(context.request);
+    ...pairing.router({
+      startPairing: handlePairing(
+        hostedOperations["deviceAgents.startPairing"],
+        function* ({ input, request, hostVersion }) {
+          const ip = requestAddressOf(request);
 
-      if (!(yield* startBrake.check(ip ?? UNNAMED_ADDRESS))) {
-        return yield* Effect.fail(HOSTED_REFUSAL.QUOTA_EXHAUSTED);
-      }
+          if (!(yield* startBrake.check(ip ?? UNNAMED_ADDRESS))) {
+            return yield* Effect.fail(HOSTED_REFUSAL.QUOTA_EXHAUSTED);
+          }
 
-      const poll = mintHostSecret(HOST_WIRE.POLL_SECRET_PREFIX);
-      const { platform, arch } = input;
-      const name = yield* keptMachineName(input.name);
+          const poll = mintHostSecret(HOST_WIRE.POLL_SECRET_PREFIX);
+          const { platform, arch } = input;
+          const name = yield* keptMachineName(input.name);
 
-      const userCode = yield* openedPairing({
-        pollSecretHash: poll.hash,
-        name,
-        platform,
-        arch,
-        version: context.hostVersion,
-        ip: ip ?? null,
-      });
+          const userCode = yield* openedPairing({
+            pollSecretHash: poll.hash,
+            name,
+            platform,
+            arch,
+            version: hostVersion,
+            ip: ip ?? null,
+          });
 
-      return {
-        pollSecret: poll.secret,
-        userCode: shownHostUserCode(userCode),
-        url: connectUrlOf(context.request, userCode),
-        expiresInMs: Duration.toMillis(HOST_PAIRING.LIFETIME),
-        intervalMs: Duration.toMillis(HOST_PAIRING.POLL_INTERVAL),
-      };
-    }),
-    pollPairing: polling.pollPairing.effect(function* ({ context }) {
-      const minted = mintHostSecret(HOST_WIRE.DEVICE_SECRET_PREFIX);
-
-      const polled = yield* hostedStoreOrUnavailable(
-        pollHostPairing(hostSecretHash(context.pollSecret), minted.hash),
-      );
-
-      if (polled.status !== HOST_PAIRING_POLL_STATUS.APPROVED) return { status: polled.status };
-      yield* recordServerEvent(
-        SERVER_EVENT.HOST_INSTALL,
-        { userId: polled.userId },
-        {
-          kind: SERVER_HOST_KIND.BOX_HOST,
+          return {
+            pollSecret: poll.secret,
+            userCode: shownHostUserCode(userCode),
+            url: connectUrlOf(request, userCode),
+            expiresInMs: Duration.toMillis(HOST_PAIRING.LIFETIME),
+            intervalMs: Duration.toMillis(HOST_PAIRING.POLL_INTERVAL),
+          };
         },
-      );
-
-      return { status: polled.status, deviceId: polled.deviceId, deviceSecret: minted.secret };
+      ),
     }),
-    enrollOwn: signedIn.enrollOwn.effect(function* ({ context, input }) {
-      const { userId } = context;
-      const version = yield* admittedHostVersion(presentedHostVersion(context.request));
-      const minted = mintHostSecret(HOST_WIRE.DEVICE_SECRET_PREFIX);
-      const machine = yield* enrollingMachine(input);
-      const before = yield* hostedStoreOrUnavailable(hostsOf(context.db));
+    ...polling.router({
+      pollPairing: handlePolling(
+        hostedOperations["deviceAgents.pollPairing"],
+        function* ({ pollSecret }) {
+          const minted = mintHostSecret(HOST_WIRE.DEVICE_SECRET_PREFIX);
 
-      const enrolled = yield* hostedStoreOrUnavailable(
-        enrollOwnDevice(context.db, {
-          id: input.deviceId,
-          version,
-          secretHash: minted.hash,
-          ...machineColumns(input),
-          ...(machine === undefined ? undefined : { machine }),
-        }),
-      );
+          const polled = yield* hostedStoreOrUnavailable(
+            pollHostPairing(hostSecretHash(pollSecret), minted.hash),
+          );
 
-      if (Option.isNone(enrolled)) return yield* Effect.fail(HOSTED_REFUSAL.NOT_FOUND);
-      yield* settleLostHostTurns(enrolled.value);
+          if (polled.status !== HOST_PAIRING_POLL_STATUS.APPROVED) return { status: polled.status };
+          yield* recordServerEvent(
+            SERVER_EVENT.HOST_INSTALL,
+            { userId: polled.userId },
+            {
+              kind: SERVER_HOST_KIND.BOX_HOST,
+            },
+          );
 
-      if (!before.some((host) => host.id === input.deviceId)) {
-        yield* recordServerEvent(
-          SERVER_EVENT.HOST_INSTALL,
-          { userId },
-          {
-            kind: SERVER_HOST_KIND.THIS_MAC,
-          },
-        );
-      }
-
-      return { deviceId: input.deviceId, deviceSecret: minted.secret };
+          return { status: polled.status, deviceId: polled.deviceId, deviceSecret: minted.secret };
+        },
+      ),
     }),
-    leave: deviceAgents.leave.effect(function* ({ context, input }) {
-      yield* ownDevice(context.db, input.deviceId);
-      yield* removeAccountHost(context.db, input.deviceId);
+    ...signedIn.router({
+      enrollOwn: handle(
+        hostedOperations["deviceAgents.enrollOwn"],
+        function* ({ input, db, userId, request }) {
+          const version = yield* admittedHostVersion(presentedHostVersion(request));
+          const minted = mintHostSecret(HOST_WIRE.DEVICE_SECRET_PREFIX);
+          const machine = yield* enrollingMachine(input);
+          const before = yield* hostedStoreOrUnavailable(hostsOf(db));
 
-      return DONE;
+          const enrolled = yield* hostedStoreOrUnavailable(
+            enrollOwnDevice(db, {
+              id: input.deviceId,
+              version,
+              secretHash: minted.hash,
+              ...machineColumns(input),
+              ...(machine === undefined ? undefined : { machine }),
+            }),
+          );
+
+          if (Option.isNone(enrolled)) return yield* Effect.fail(HOSTED_REFUSAL.NOT_FOUND);
+          yield* settleLostHostTurns(enrolled.value);
+
+          if (!before.some((host) => host.id === input.deviceId)) {
+            yield* recordServerEvent(
+              SERVER_EVENT.HOST_INSTALL,
+              { userId },
+              {
+                kind: SERVER_HOST_KIND.THIS_MAC,
+              },
+            );
+          }
+
+          return { deviceId: input.deviceId, deviceSecret: minted.secret };
+        },
+      ),
     }),
-    register: deviceAgents.register.effect(function* ({ context, input }) {
-      const { db, userId } = context;
-      yield* ownDevice(db, input.deviceId);
-      const { deviceId, ...device } = input;
-      const name = joinedMachineName(device.name, device.platform);
+    ...deviceAgents.router({
+      leave: handleDevice(hostedOperations["deviceAgents.leave"], function* ({ input, db }) {
+        yield* ownDevice(db, input.deviceId);
+        yield* removeAccountHost(db, input.deviceId);
 
-      const registered = yield* hostedStoreOrUnavailable(
-        hostWrite(db, registerHost(db, { id: deviceId, ...device, name })),
-      );
+        return DONE;
+      }),
+      register: handleDevice(
+        hostedOperations["deviceAgents.register"],
+        function* ({ input, db, userId }) {
+          yield* ownDevice(db, input.deviceId);
+          const { deviceId, ...device } = input;
+          const name = joinedMachineName(device.name, device.platform);
 
-      if (Option.isNone(registered)) return yield* Effect.fail(HOSTED_REFUSAL.NOT_FOUND);
-      yield* settleLostHostTurns(registered.value);
+          const registered = yield* hostedStoreOrUnavailable(
+            hostWrite(db, registerHost(db, { id: deviceId, ...device, name })),
+          );
 
-      yield* macSeedWarmed(userId, deviceId);
+          if (Option.isNone(registered)) return yield* Effect.fail(HOSTED_REFUSAL.NOT_FOUND);
+          yield* settleLostHostTurns(registered.value);
 
-      return DONE;
-    }),
-    beat: deviceAgents.beat.effect(function* ({ context, input }) {
-      yield* followed(context.db, input.deviceId);
-      const { update, updateFailure } = input;
-      const { db } = context;
-      yield* keptOrNotFound(
-        yield* hostedStoreOrUnavailable(
-          hostWrite(
-            db,
-            beatDevice(db, { update, updateFailure }),
-            macSeedWarmed(db.userId, db.deviceId),
+          yield* macSeedWarmed(userId, deviceId);
+
+          return DONE;
+        },
+      ),
+      beat: handleDevice(hostedOperations["deviceAgents.beat"], function* ({ input, db, request }) {
+        yield* followed(db, input.deviceId);
+        const { update, updateFailure } = input;
+        yield* keptOrNotFound(
+          yield* hostedStoreOrUnavailable(
+            hostWrite(
+              db,
+              beatDevice(db, { update, updateFailure }),
+              macSeedWarmed(db.userId, db.deviceId),
+            ),
           ),
-        ),
-      );
-
-      const openLaunches = yield* hostedStoreOrUnavailable(openDeviceAgentLaunches(db));
-
-      const release = newerReleaseFor(context.request);
-
-      return { ...DONE, openLaunches, ...(release === undefined ? undefined : { release }) };
-    }),
-    lines: deviceAgents.lines.effect(function* ({ context, input }) {
-      yield* followed(context.db, input.deviceId);
-
-      const lines = yield* hostedStoreOrUnavailable(deviceAgentLinesFor(context.db));
-
-      return { lines };
-    }),
-    claimLine: deviceAgents.claimLine.effect(function* ({ context, input }) {
-      yield* followed(context.db, input.deviceId);
-
-      const claimed = yield* hostedStoreOrUnavailable(
-        claimedDeviceAgentLine(context.db, input.id, input.claimToken),
-      );
-
-      if (Option.isNone(claimed)) return yield* Effect.fail(HOSTED_REFUSAL.NOT_FOUND);
-
-      return claimed.value;
-    }),
-    lineStep: deviceAgents.lineStep.effect(function* ({ context, input }) {
-      yield* Effect.annotateCurrentSpan("launchStep", input.step);
-      yield* followed(context.db, input.deviceId);
-
-      const stepped = yield* hostedStoreOrUnavailable(
-        stepDeviceAgentLaunch(context.db, input.id, input.step),
-      );
-
-      if (Option.isSome(stepped) && stepped.value.advanced) {
-        yield* hostedStoreOrUnavailable(
-          pickupPushed(context.userId, stepped.value.agentId, input.step),
         );
-      }
 
-      if (Option.isSome(stepped) && input.step === DEVICE_LAUNCH_STEP.STARTING) {
-        yield* afterResponse(
-          "a Mac's first launch up",
-          macRunnerStarted(context.userId, stepped.value.agentId),
-        );
-      }
+        const openLaunches = yield* hostedStoreOrUnavailable(openDeviceAgentLaunches(db));
 
-      return yield* keptOrNotFound(Option.isSome(stepped));
-    }),
-    settleLine: deviceAgents.settleLine.effect(function* ({ context, input }) {
-      yield* followed(context.db, input.deviceId);
+        const release = newerReleaseFor(request);
 
-      return yield* keptOrNotFound(
-        yield* hostedStoreOrUnavailable(
-          settledDeviceAgentLine(context.db, input.id, input.exitCode, input.unstarted),
-        ),
-      );
-    }),
-    requests: deviceAgents.requests.effect(function* ({ context, input }) {
-      yield* followed(context.db, input.deviceId);
+        return { ...DONE, openLaunches, ...(release === undefined ? undefined : { release }) };
+      }),
+      lines: handleDevice(hostedOperations["deviceAgents.lines"], function* ({ input, db }) {
+        yield* followed(db, input.deviceId);
 
-      const requests = yield* hostedStoreOrUnavailable(deviceAgentRequestsFor(context.db));
+        const lines = yield* hostedStoreOrUnavailable(deviceAgentLinesFor(db));
 
-      return { requests };
-    }),
-    claimRequest: deviceAgents.claimRequest.effect(function* ({ context, input }) {
-      yield* followed(context.db, input.deviceId);
+        return { lines };
+      }),
+      claimLine: handleDevice(
+        hostedOperations["deviceAgents.claimLine"],
+        function* ({ input, db }) {
+          yield* followed(db, input.deviceId);
 
-      const claimed = yield* hostedStoreOrUnavailable(
-        claimDeviceAgentRequest(context.db, input.id),
-      );
+          const claimed = yield* hostedStoreOrUnavailable(
+            claimedDeviceAgentLine(db, input.id, input.claimToken),
+          );
 
-      if (Option.isNone(claimed)) return yield* Effect.fail(HOSTED_REFUSAL.NOT_FOUND);
+          if (Option.isNone(claimed)) return yield* Effect.fail(HOSTED_REFUSAL.NOT_FOUND);
 
-      return { request: claimed.value };
-    }),
-    answerRequest: deviceAgents.answerRequest.effect(function* ({ context, input }) {
-      yield* followed(context.db, input.deviceId);
+          return claimed.value;
+        },
+      ),
+      lineStep: handleDevice(
+        hostedOperations["deviceAgents.lineStep"],
+        function* ({ input, db, userId }) {
+          yield* Effect.annotateCurrentSpan("launchStep", input.step);
+          yield* followed(db, input.deviceId);
 
-      return yield* keptOrNotFound(
-        yield* hostedStoreOrUnavailable(
-          answerDeviceAgentRequest(context.db, input.id, input.answer),
-        ),
-      );
-    }),
-    sandboxRequests: deviceAgents.sandboxRequests.effect(function* ({ context, input }) {
-      yield* followed(context.db, input.deviceId);
+          const stepped = yield* hostedStoreOrUnavailable(
+            stepDeviceAgentLaunch(db, input.id, input.step),
+          );
 
-      const requests = yield* hostedStoreOrUnavailable(deviceSandboxRequestsFor(context.db));
+          if (Option.isSome(stepped) && stepped.value.advanced) {
+            yield* hostedStoreOrUnavailable(
+              pickupPushed(userId, stepped.value.agentId, input.step),
+            );
+          }
 
-      return { requests };
-    }),
-    claimSandboxRequest: deviceAgents.claimSandboxRequest.effect(function* ({ context, input }) {
-      yield* followed(context.db, input.deviceId);
-      const ring = yield* sandboxKeyRing;
+          if (Option.isSome(stepped) && input.step === DEVICE_LAUNCH_STEP.STARTING) {
+            yield* afterResponse(
+              "a Mac's first launch up",
+              macRunnerStarted(userId, stepped.value.agentId),
+            );
+          }
 
-      const claimed = yield* hostedStoreOrUnavailable(
-        claimSandboxRequest(ring, context.db, input.id),
-      );
+          return yield* keptOrNotFound(Option.isSome(stepped));
+        },
+      ),
+      settleLine: handleDevice(
+        hostedOperations["deviceAgents.settleLine"],
+        function* ({ input, db }) {
+          yield* followed(db, input.deviceId);
 
-      if (Option.isNone(claimed)) return yield* Effect.fail(HOSTED_REFUSAL.NOT_FOUND);
-      yield* sandboxSpan(claimed.value);
+          return yield* keptOrNotFound(
+            yield* hostedStoreOrUnavailable(
+              settledDeviceAgentLine(db, input.id, input.exitCode, input.unstarted),
+            ),
+          );
+        },
+      ),
+      requests: handleDevice(hostedOperations["deviceAgents.requests"], function* ({ input, db }) {
+        yield* followed(db, input.deviceId);
 
-      return { request: claimed.value };
-    }),
-    answerSandboxRequest: deviceAgents.answerSandboxRequest.effect(function* ({ context, input }) {
-      yield* Effect.annotateCurrentSpan("sandboxOutcome", input.outcome.outcome);
-      yield* followed(context.db, input.deviceId);
-      const ring = yield* sandboxKeyRing;
+        const requests = yield* hostedStoreOrUnavailable(deviceAgentRequestsFor(db));
 
-      const answered = yield* hostedStoreOrUnavailable(
-        answerSandboxRequest(ring, context.db, input.id, input.outcome),
-      );
+        return { requests };
+      }),
+      claimRequest: handleDevice(
+        hostedOperations["deviceAgents.claimRequest"],
+        function* ({ input, db }) {
+          yield* followed(db, input.deviceId);
 
-      if (Option.isSome(answered)) yield* sandboxSpan(answered.value);
+          const claimed = yield* hostedStoreOrUnavailable(claimDeviceAgentRequest(db, input.id));
 
-      return yield* keptOrNotFound(Option.isSome(answered));
-    }),
-    reportSandboxes: deviceAgents.reportSandboxes.effect(function* ({ context, input }) {
-      yield* followed(context.db, input.deviceId);
+          if (Option.isNone(claimed)) return yield* Effect.fail(HOSTED_REFUSAL.NOT_FOUND);
 
-      const rows = yield* hostSandboxesWantedOn(
-        context.db,
-        input.vms.map((vm) => vm.name),
-      ).pipe(hostedStoreOrUnavailable);
+          return { request: claimed.value };
+        },
+      ),
+      answerRequest: handleDevice(
+        hostedOperations["deviceAgents.answerRequest"],
+        function* ({ input, db }) {
+          yield* followed(db, input.deviceId);
 
-      return {
-        wanted: rows.map((row) => ({ name: row.name, state: WANTED_OF_ROW[row.desiredState] })),
-      };
+          return yield* keptOrNotFound(
+            yield* hostedStoreOrUnavailable(answerDeviceAgentRequest(db, input.id, input.answer)),
+          );
+        },
+      ),
+      sandboxRequests: handleDevice(
+        hostedOperations["deviceAgents.sandboxRequests"],
+        function* ({ input, db }) {
+          yield* followed(db, input.deviceId);
+
+          const requests = yield* hostedStoreOrUnavailable(deviceSandboxRequestsFor(db));
+
+          return { requests };
+        },
+      ),
+      claimSandboxRequest: handleDevice(
+        hostedOperations["deviceAgents.claimSandboxRequest"],
+        function* ({ input, db }) {
+          yield* followed(db, input.deviceId);
+          const ring = yield* sandboxKeyRing;
+
+          const claimed = yield* hostedStoreOrUnavailable(claimSandboxRequest(ring, db, input.id));
+
+          if (Option.isNone(claimed)) return yield* Effect.fail(HOSTED_REFUSAL.NOT_FOUND);
+          yield* sandboxSpan(claimed.value);
+
+          return { request: claimed.value };
+        },
+      ),
+      answerSandboxRequest: handleDevice(
+        hostedOperations["deviceAgents.answerSandboxRequest"],
+        function* ({ input, db }) {
+          yield* Effect.annotateCurrentSpan("sandboxOutcome", input.outcome.outcome);
+          yield* followed(db, input.deviceId);
+          const ring = yield* sandboxKeyRing;
+
+          const answered = yield* hostedStoreOrUnavailable(
+            answerSandboxRequest(ring, db, input.id, input.outcome),
+          );
+
+          if (Option.isSome(answered)) yield* sandboxSpan(answered.value);
+
+          return yield* keptOrNotFound(Option.isSome(answered));
+        },
+      ),
+      reportSandboxes: handleDevice(
+        hostedOperations["deviceAgents.reportSandboxes"],
+        function* ({ input, db }) {
+          yield* followed(db, input.deviceId);
+
+          const rows = yield* hostSandboxesWantedOn(
+            db,
+            input.vms.map((vm) => vm.name),
+          ).pipe(hostedStoreOrUnavailable);
+
+          return {
+            wanted: rows.map((row) => ({ name: row.name, state: WANTED_OF_ROW[row.desiredState] })),
+          };
+        },
+      ),
     }),
   };
 }

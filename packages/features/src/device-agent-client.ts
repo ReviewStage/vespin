@@ -2,7 +2,7 @@ import type { AnyProcedureContract } from "@orpc/contract";
 import { Effect, Schema } from "effect";
 import type * as HttpClient from "effect/http/HttpClient";
 import type { HostedServiceTarget } from "./account-call.js";
-import { deviceAgentsContract } from "./contract/device-agents.js";
+import { operationsContract } from "./contract/operations.js";
 import type {
   DeviceAgentAnswer,
   DeviceAgentLaunchSecrets,
@@ -92,7 +92,7 @@ export interface DeviceAgentDevice extends DeviceMachine {
 type DeclaredBy<Procedure extends AnyProcedureContract> = keyof Procedure["~orpc"]["errorMap"] &
   HostedApiError;
 
-const { startPairing, pollPairing, enrollOwn, ...deviceCalls } = deviceAgentsContract;
+const { startPairing, pollPairing, enrollOwn, ...deviceCalls } = operationsContract.deviceAgents;
 
 const HOST_JOIN_RENAMES = {
   [HOSTED_API_ERROR.HOST_UPGRADE_NEEDED]: "upgrade-needed",

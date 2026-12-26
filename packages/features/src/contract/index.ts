@@ -2,11 +2,8 @@ import { TASK_FILE_QUERY_FLAG } from "@repo/wire/task-files";
 import { TASK_START_STATUS } from "@repo/wire/tasks";
 import { adminContract } from "./admin.js";
 import { agentsContract } from "./agents.js";
-import { deviceAgentsContract } from "./device-agents.js";
 import { dictationContract } from "./dictation.js";
-import { hostsContract } from "./hosts.js";
 import { liveContract } from "./live.js";
-import { machineCommandsContract } from "./machine-commands.js";
 import { operationsContract } from "./operations.js";
 import { sentContract } from "./sent.js";
 import { voiceContract } from "./voice.js";
@@ -31,10 +28,7 @@ export type HostedContract = typeof operationsContract & {
   admin: typeof adminContract;
   agents: typeof agentsContract;
   dictation: typeof dictationContract;
-  hosts: typeof hostsContract;
   live: typeof liveContract;
-  deviceAgents: typeof deviceAgentsContract;
-  machineCommands: typeof machineCommandsContract;
   sent: typeof sentContract;
   voice: typeof voiceContract;
 };
@@ -43,10 +37,7 @@ export const hostedContract: HostedContract = {
   admin: adminContract,
   agents: agentsContract,
   dictation: dictationContract,
-  hosts: hostsContract,
   live: liveContract,
-  deviceAgents: deviceAgentsContract,
-  machineCommands: machineCommandsContract,
   sent: sentContract,
   voice: voiceContract,
   ...operationsContract,
