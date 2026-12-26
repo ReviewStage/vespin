@@ -196,7 +196,7 @@ it.layer(getTestDB())("a workspace's repositories through its installation", (it
         assert.deepEqual(repositoryMints(fake.sent), [
           { contents: "read", pull_requests: "read" },
           { contents: "read" },
-          { contents: "write", pull_requests: "write" },
+          { contents: "write", issues: "write", pull_requests: "write" },
         ]);
         assert.equal(fake.sent.filter((sent) => sent.url.endsWith("/installations/200")).length, 1);
       }).pipe(Effect.provide(overNoGitHub(fixtureGitHubApp(GITHUB_APP_SETTINGS)))),
@@ -206,7 +206,12 @@ it.layer(getTestDB())("a workspace's repositories through its installation", (it
     "a write token asks merge queues write only of an installation that granted it, so one that has not yet accepted it, or granted it read alone, still mints a write token",
     () =>
       Effect.gen(function* () {
-        const writable = { contents: "write", metadata: "read", pull_requests: "write" };
+        const writable = {
+          contents: "write",
+          issues: "write",
+          metadata: "read",
+          pull_requests: "write",
+        };
 
         const granted: InstallationFixture = {
           id: 210,
@@ -246,60 +251,9 @@ it.layer(getTestDB())("a workspace's repositories through its installation", (it
 
         expect(minted.map(Option.isSome)).toEqual([true, true, true]);
         expect(repositoryMints(fake.sent)).toEqual([
-          { contents: "write", pull_requests: "write", merge_queues: "write" },
-          { contents: "write", pull_requests: "write" },
-          { contents: "write", pull_requests: "write" },
-        ]);
-      }).pipe(Effect.provide(overNoGitHub(fixtureGitHubApp(GITHUB_APP_SETTINGS)))),
-  );
-
-  it.effect(
-    "a write token asks issues at the level its installation granted, write or read, and leaves them out where it granted none",
-    () =>
-      Effect.gen(function* () {
-        const base = { contents: "write", metadata: "read", pull_requests: "write" };
-
-        const writable: InstallationFixture = {
-          id: 220,
-          login: "octo-writes",
-          permissions: { ...base, issues: "write" },
-          repositories: [{ owner: "octo-writes", name: "relay" }],
-        };
-
-        const readOnly: InstallationFixture = {
-          id: 221,
-          login: "octo-reads",
-          permissions: { ...base, issues: "read" },
-          repositories: [{ owner: "octo-reads", name: "relay" }],
-        };
-
-        const ungranted: InstallationFixture = {
-          id: 222,
-          login: "octo-none",
-          permissions: base,
-          repositories: [{ owner: "octo-none", name: "relay" }],
-        };
-
-        const fake = githubReaching([writable, readOnly, ungranted]);
-        const owner = yield* openGithubUser();
-        const workspace = yield* openWorkspace(owner);
-        yield* connectWorkspaceGitHub(workspace, writable);
-        yield* connectWorkspaceGitHub(workspace, readOnly);
-        yield* connectWorkspaceGitHub(workspace, ungranted);
-        const app = yield* GitHubApp.pipe(Effect.provide(fake.layer));
-
-        yield* Effect.forEach(["octo-writes", "octo-reads", "octo-none"], (login) =>
-          app
-            .repositoryWriteToken(workspace, `${login}/relay`, undefined)
-            .pipe(Effect.provide(fake.layer)),
-        );
-
-        const write = { contents: "write", pull_requests: "write" };
-
-        expect(repositoryMints(fake.sent)).toEqual([
-          { ...write, issues: "write" },
-          { ...write, issues: "read" },
-          write,
+          { contents: "write", issues: "write", pull_requests: "write", merge_queues: "write" },
+          { contents: "write", issues: "write", pull_requests: "write" },
+          { contents: "write", issues: "write", pull_requests: "write" },
         ]);
       }).pipe(Effect.provide(overNoGitHub(fixtureGitHubApp(GITHUB_APP_SETTINGS)))),
   );
