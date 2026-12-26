@@ -9,6 +9,7 @@ type Node = ESTree.Node;
 
 export interface PressFollower {
   readonly hold: (name: string, value: Node) => void;
+  readonly reaches: (handler: Node | null | undefined) => boolean;
   readonly pressReaches: (element: ESTree.JSXOpeningElement) => boolean;
 }
 
@@ -54,6 +55,9 @@ export function pressFollower(isSought: (node: Node) => boolean): PressFollower 
   return {
     hold(name, value) {
       held.set(name, held.has(name) ? null : value);
+    },
+    reaches(handler) {
+      return reaches(handler, 0);
     },
     pressReaches(element) {
       return element.attributes.some(
