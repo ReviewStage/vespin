@@ -224,7 +224,7 @@ const START_LINE_STRUCT = EffectSchema.Struct({
   suggested_by: EffectSchema.optional(SUGGESTED_BY),
 });
 
-export type StartLineMetadata = EffectSchema.Schema.Type<typeof START_LINE_STRUCT>;
+type StartLineMetadata = EffectSchema.Schema.Type<typeof START_LINE_STRUCT>;
 
 const START_LINE_METADATA = START_LINE_STRUCT.check(
   EffectSchema.makeFilter(
@@ -371,7 +371,7 @@ export function isFailingConclusion(conclusion: string): boolean {
   return FAILING_CHECK_CONCLUSIONS.has(conclusion);
 }
 
-export const COMPACTION_METADATA = EffectSchema.Struct({
+const COMPACTION_METADATA = EffectSchema.Struct({
   first_kept_message_id: identifier,
   tokens_before: EffectSchema.optional(nonNegativeInteger),
 });
