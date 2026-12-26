@@ -15,7 +15,6 @@ import {
 import { Effect, Option } from "effect";
 import { CODER } from "../agents/coder-host/bounds.js";
 import { cursorOf, heldUntilMoved } from "../http/held-read.js";
-import { HOSTED_HTTP_STATUS } from "../http/http.js";
 import {
   HOSTED_REFUSAL,
   hostedStoreOrUnavailable,
@@ -25,7 +24,7 @@ import {
 import { accountMiddleware, hosted } from "../orpc/base.js";
 import { handle } from "../orpc/handle.js";
 import { startPageCommentThread } from "./description-comment-writes.js";
-import { commentAnswer, reviewOf, withTxid } from "./description-comments-procedures.js";
+import { startedAnswer } from "./description-comments-procedures.js";
 
 export interface PageCommentsProcedureSeams {
   resolveUserId: UserIdResolver;
@@ -80,18 +79,7 @@ export function pageCommentsProcedures(seams: PageCommentsProcedureSeams) {
 
       const outcome = yield* hostedStoreOrUnavailable(startPageCommentThread(writer, start));
 
-      const body = yield* commentAnswer(outcome, {
-        userId,
-        words: start.words,
-        clientKey: start.clientKey,
-        isReply: false,
-        ...reviewOf(start),
-      });
-
-      return {
-        status: "thread" in body ? HOSTED_HTTP_STATUS.CREATED : HOSTED_HTTP_STATUS.OK,
-        body: withTxid(body, outcome),
-      };
+      return yield* startedAnswer(outcome, start, { userId });
     }),
   });
 }
