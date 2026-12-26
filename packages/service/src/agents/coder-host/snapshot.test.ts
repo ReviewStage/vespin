@@ -19,7 +19,7 @@ import {
   sourceCheckout,
   sourceSandbox,
 } from "../../testing/source-sandbox.js";
-import { githubCommandEnv, type RepositoryCredential } from "../github-credential.js";
+import { type AppCredential, githubCommandEnv } from "../github-credential.js";
 import { REPOSITORY_SANDBOX_CONTRACT } from "../repository-sandbox-contract.js";
 import { SNAPSHOT, SNAPSHOT_MISS, snapshotSource } from "./snapshot.js";
 
@@ -48,7 +48,7 @@ function standing({ checkout, sh }: SourceCheckout) {
   };
 }
 
-function copy(sandbox: SourceSandbox, credential: RepositoryCredential = CREDENTIAL.APP) {
+function copy(sandbox: SourceSandbox, credential: AppCredential = CREDENTIAL.APP) {
   return Effect.gen(function* () {
     yield* Effect.flatMap(Database, (db) =>
       db
@@ -67,7 +67,7 @@ function copy(sandbox: SourceSandbox, credential: RepositoryCredential = CREDENT
       folder: REPOSITORY_SANDBOX_CONTRACT.PATH.CHECKOUT,
       branch: BRANCH,
       message: MESSAGE,
-      env: () => Effect.succeed(githubCommandEnv(credential)),
+      env: () => Effect.succeed(githubCommandEnv([credential])),
     });
   }).pipe(Effect.provide(Layer.merge(sandbox.memory.layer, LOCAL_AGENT_ENVIRONMENT)));
 }

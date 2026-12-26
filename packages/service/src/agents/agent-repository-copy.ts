@@ -13,6 +13,7 @@ import { agentMember } from "../github/workspace-repository.js";
 import { afterResponse } from "../http/after-response.js";
 import { recordedSandboxName } from "./agent-sandbox-open.js";
 import { agentUserCommand } from "./agent-user-command.js";
+import { boxGitProxy } from "./box-git-env.js";
 import { runsInCloudSandbox } from "./machine/in-sandbox.js";
 import {
   COPY_HELD,
@@ -208,17 +209,6 @@ const copiesNeverStarted = (agentId: string, userId: string, sessionId: string) 
     ),
   );
 
-const mintedFor = (workspaceId: string, repositories: readonly ConnectedRepository[]) =>
-  Effect.map(credentialsOf(workspaceId, repositories), ({ reached, unreached }) => ({
-    credentials: reached.map(({ token }) => ({
-      token: token.bearer.token,
-      fullName: token.repository.fullName,
-      access: token.access,
-    })),
-    reached,
-    unreached,
-  }));
-
 const copyHeld = (sessionId: string) =>
   Effect.gen(function* () {
     const recorded = yield* recordedSandboxName(sessionId);
@@ -292,31 +282,35 @@ const copyStartedIn = Effect.fn("web/copyStartedIn")(function* (
     }),
   ];
 
-  const { credentials, reached, unreached } = yield* mintedFor(workspaceId, missing);
+  const { reached, unreached } = yield* credentialsOf(
+    workspaceId,
+    missing,
+    boxGitProxy({ session: sessionId, ...place }),
+  );
 
   const ownReached = reached.find(({ each }) => each === ownEntry);
 
   const ownFolder =
-    ownReached === undefined ? undefined : workspaceFolderOf(ownReached.token.repository.fullName);
+    ownReached === undefined ? undefined : workspaceFolderOf(ownReached.repository.fullName);
 
   const distinct = reached.filter(
-    ({ each, token }) =>
-      each === ownEntry || workspaceFolderOf(token.repository.fullName) !== ownFolder,
+    ({ each, repository }) =>
+      each === ownEntry || workspaceFolderOf(repository.fullName) !== ownFolder,
   );
 
   const baseBranches = new Map(
     repositories.map((each) => [workspaceFolderOf(each.repository), each.baseBranch]),
   );
 
-  const copies = distinct.map(({ each, token }): AgentCopyRepository => {
-    const folder = workspaceFolderOf(token.repository.fullName);
-    const { defaultBranch } = token.repository;
+  const copies = distinct.map(({ each, repository }): AgentCopyRepository => {
+    const folder = workspaceFolderOf(repository.fullName);
+    const { defaultBranch } = repository;
 
     const isOwn = each === ownEntry;
 
     return {
       folder,
-      url: `https://github.com/${token.repository.fullName}.git`,
+      url: `https://github.com/${repository.fullName}.git`,
       branch: baseBranches.get(workspaceFolderOf(each.fullName)) ?? defaultBranch,
       fullName: each.fullName,
       member: each.member,
@@ -364,6 +358,8 @@ const copyStartedIn = Effect.fn("web/copyStartedIn")(function* (
 
   if (copies.length === 0) return null;
   const now = yield* DateTime.nowAsDate;
+
+  const credentials = reached.map(({ credential }) => credential);
 
   yield* copiesStarted(api, place, run, copies, credentials, COPY_HELD.KEEP).pipe(
     Effect.onError(() =>
@@ -419,13 +415,22 @@ export const agentCopyPolled = Effect.fn("web/agentCopyPolled")(function* (copy:
   const agent = due ? yield* readAgent(copy.userId, copy.agentId) : Option.none();
 
   const minted = Option.isSome(agent)
-    ? yield* mintedFor(agent.value.organizationId, copy.copies)
+    ? yield* credentialsOf(
+        agent.value.organizationId,
+        copy.copies,
+        boxGitProxy({ session: copy.sessionId, ...place }),
+      )
     : undefined;
 
   const renewed = minted !== undefined && minted.unreached.length === 0;
 
   if (renewed)
-    yield* copyCredentialsWritten(opened.api, opened.place, copy.run, minted.credentials);
+    yield* copyCredentialsWritten(
+      api,
+      place,
+      copy.run,
+      minted.reached.map(({ credential }) => credential),
+    );
 
   const progress = yield* copyProgress(api, place, copy.run);
   const recorded = new Set(copy.recorded);

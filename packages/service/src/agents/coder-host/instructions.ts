@@ -352,7 +352,7 @@ function publishLines(
   const base = branchPerRepository
     ? ` with \`base\` naming ${NAMED_BRANCH}, and \`draft: false\``
     : startBranch === null
-      ? " with `base` naming the default branch, which `gh api repos/{owner}/{repo} --jq .default_branch` answers, and `draft: false`"
+      ? ` with \`base\` naming the default branch, which \`${memberToken ? "git ls-remote --symref origin HEAD" : "gh api repos/{owner}/{repo} --jq .default_branch"}\` answers, and \`draft: false\``
       : ` with \`base: "${startBranch}"\` and \`draft: false\``;
 
   return [
@@ -362,7 +362,7 @@ function publishLines(
     `Say how you checked your pull request with \`${AGENT_TOOL.POST_PULL_REQUEST_EVIDENCE}\`.`,
     `After you push, wait on the checks with \`${AGENT_TOOL.SCHEDULE_WAKEUP}\` rather than a command that watches CI.`,
     memberToken
-      ? "You work on the developer's own GitHub token, so `gh pr` does not work: use `gh api repos/{owner}/{repo}/…`, and read your pull request's reviews yourself, since nothing on it reaches you."
+      ? "You reach this repository on the developer's own GitHub token, which never enters your machine: `git` fetches and pushes as usual, and `gh` does not reach it. Nothing on your pull request reaches you, so ask the developer for its reviews and checks."
       : githubLine(wakesOff),
     ...(workingStyle === undefined ? [] : [CODER_WORKING_STYLE_LINE[workingStyle]]),
   ];

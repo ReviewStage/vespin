@@ -25,7 +25,7 @@ import type {
   CheckoutRefused,
   CheckoutServices,
 } from "../coder-host/checkout.js";
-import type { RepositoryCredential } from "../github-credential.js";
+import type { AppCredential, SandboxCredential } from "../github-credential.js";
 import type { KeyRefusal, PlanRefusal, RuntimeRefusal } from "../sessions/agent-sessions.js";
 import type { FileProbe, SandboxUpload } from "./sandbox-upload.js";
 
@@ -161,7 +161,7 @@ export interface MachineOpen<B, EB, RB> {
   readonly repositoryToken: Effect.Effect<AgentRepositoryRead | undefined, CheckoutRefused>;
   readonly setup?: Effect.Effect<SandboxSetup | undefined> | undefined;
   readonly skills?: Effect.Effect<readonly SandboxFile[], StoreFailure>;
-  readonly credentials?: Effect.Effect<readonly RepositoryCredential[], CheckoutRefused>;
+  readonly credentials?: Effect.Effect<readonly AppCredential[], CheckoutRefused>;
 }
 
 export interface OpenedPlace {
@@ -257,7 +257,7 @@ export interface AgentMachineService {
   ) => Effect.Effect<void, SandboxError | StoreFailure, DatabaseServices>;
   readonly writeGitHubCredentials: <E, R>(
     place: MachinePlace,
-    credentials: Effect.Effect<readonly RepositoryCredential[], E, R>,
+    credentials: Effect.Effect<readonly SandboxCredential[], E, R>,
   ) => Effect.Effect<void, E | SandboxError, R>;
   readonly resume: (
     found: FoundPlace,
@@ -265,7 +265,7 @@ export interface AgentMachineService {
   ) => Effect.Effect<
     ResumedPlace,
     SandboxError | CheckoutRefused | AgentImageMissing,
-    AgentImage | DatabaseServices
+    AgentImage | DatabaseServices | HostedEnvironment
   >;
   readonly wake: (found: FoundPlace) => Effect.Effect<void, SandboxError, DatabaseServices>;
   readonly stop: (place: MachinePlace) => Effect.Effect<void, SandboxError>;
@@ -290,7 +290,7 @@ export interface AgentMachineService {
     agent: Agent,
     setup: Effect.Effect<SandboxSetup | undefined> | undefined,
     setUpDue: boolean,
-  ) => Effect.Effect<void, CheckoutRefused | SandboxError, CheckoutServices>;
+  ) => Effect.Effect<void, CheckoutRefused | SandboxError, CheckoutServices | HostedEnvironment>;
   readonly launchRunner: <A, E, R, EL, RL, ES = never, RS = never>(
     place: MachinePlace,
     launch: RunnerLaunch<A, E, R, EL, RL, ES, RS>,

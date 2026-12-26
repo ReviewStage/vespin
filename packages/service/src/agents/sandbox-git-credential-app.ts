@@ -141,12 +141,11 @@ const gitCredentialEndpoint = /* @__PURE__ */ Effect.fn("web/gitCredentialEndpoi
     return credentialText("");
   }
 
-  const target = { userId: agent.value.userId, conversationId: agent.value.conversationId };
   const access = askedAccess(new URL(request.url));
   const asked = ask.path?.replace(/\.git$/u, "");
 
   const minted = yield* hostedStoreOrUnavailable(
-    agentGitHubCredential(target, agent.value, access, asked).pipe(
+    agentGitHubCredential(agent.value, access, asked).pipe(
       Effect.catchTag("CheckoutRefused", (refused) => Effect.succeed(refused)),
     ),
   );
@@ -161,10 +160,7 @@ const gitCredentialEndpoint = /* @__PURE__ */ Effect.fn("web/gitCredentialEndpoi
 
   const credential = minted instanceof CheckoutRefused ? undefined : minted;
 
-  const answer =
-    credential === undefined ? undefined : githubCredentialAnswer(credential, ask.path);
-
-  return credentialText(answer ?? "");
+  return credentialText(credential === undefined ? "" : githubCredentialAnswer(credential));
 });
 
 export function gitCredentialApp(): WebRoutes<

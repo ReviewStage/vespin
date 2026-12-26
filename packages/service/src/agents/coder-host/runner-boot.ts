@@ -165,7 +165,7 @@ export const openedPlace = (
       );
 
       const credentials = yield* Effect.cached(
-        Effect.provideContext(launchCredentials(ctx, agent, repositoryToken), services),
+        Effect.provideContext(launchCredentials(agent), services),
       );
 
       yield* ctx.machine.open(

@@ -51,6 +51,7 @@ import {
 } from "effect";
 import { SqlClient } from "effect/sql";
 import { TestClock } from "effect/testing";
+import { HostedEnvironment } from "../environment.js";
 import { FIXTURE_BASE_SNAPSHOT, fixtureAgentImage } from "../testing/agent-image-fake.js";
 import { agentUserAsk } from "../testing/agent-user-command.js";
 import {
@@ -59,6 +60,7 @@ import {
   type InstallationFixture,
   openGithubUser,
 } from "../testing/github-app-fake.js";
+import { noHostedEnvironment } from "../testing/hosted-environment.js";
 import { AgentImage, type AgentSnapshotSource } from "./coder-host/agent-image.js";
 import { seedStanding } from "./workspace-drive.js";
 import {
@@ -79,6 +81,11 @@ const RELAY = "acme/relay";
 const MONOLITH = "acme/monolith";
 
 const IMAGE = Layer.succeed(AgentImage, fixtureAgentImage());
+
+const DEPLOYED = Layer.succeed(HostedEnvironment, {
+  ...noHostedEnvironment,
+  deploymentOrigin: "https://app.test",
+});
 
 const PRODUCTION_HOME = { provider: MEMORY_PROVIDER, namespace: "" };
 
@@ -178,7 +185,12 @@ function copyingSandbox(
   return {
     sandbox,
     pruned,
-    services: Layer.mergeAll(sandbox.layer, githubReaching([installation]).layer, sized.image),
+    services: Layer.mergeAll(
+      sandbox.layer,
+      githubReaching([installation]).layer,
+      sized.image,
+      DEPLOYED,
+    ),
   };
 }
 
@@ -613,7 +625,9 @@ it.layer(getTestDB())("a workspace seed's build", (it) => {
 
         const next = yield* Effect.exit(
           driveBuildOpened(workspaceId, MEMORY_PROVIDER, DRIVE_BASE_MISSING.WAIT).pipe(
-            Effect.provide(Layer.mergeAll(sandbox.layer, githubReaching([relayOnly]).layer, IMAGE)),
+            Effect.provide(
+              Layer.mergeAll(sandbox.layer, githubReaching([relayOnly]).layer, IMAGE, DEPLOYED),
+            ),
           ),
         );
 
@@ -733,7 +747,7 @@ it.layer(getTestDB())("a workspace seed's build", (it) => {
           return undefined;
         });
 
-        const services = Layer.mergeAll(sandbox.layer, github.layer, IMAGE);
+        const services = Layer.mergeAll(sandbox.layer, github.layer, IMAGE, DEPLOYED);
 
         const builder = yield* driveBuildOpened(
           workspaceId,
@@ -884,7 +898,13 @@ it.layer(getTestDB())("a workspace seed's build", (it) => {
         const workspaceId = yield* openConnectedWorkspace(installation);
         const closing = { now: false };
         const sandbox = memorySandbox(row.hooks(() => closing.now));
-        const services = Layer.mergeAll(sandbox.layer, githubReaching([installation]).layer, IMAGE);
+
+        const services = Layer.mergeAll(
+          sandbox.layer,
+          githubReaching([installation]).layer,
+          IMAGE,
+          DEPLOYED,
+        );
 
         const builder = yield* builderOpened(workspaceId, services);
         closing.now = true;
@@ -912,7 +932,13 @@ it.layer(getTestDB())("a workspace seed's build", (it) => {
               : undefined,
         });
 
-        const services = Layer.mergeAll(sandbox.layer, githubReaching([installation]).layer, IMAGE);
+        const services = Layer.mergeAll(
+          sandbox.layer,
+          githubReaching([installation]).layer,
+          IMAGE,
+          DEPLOYED,
+        );
+
         const builder = yield* builderOpened(workspaceId, services);
         closing.now = true;
 

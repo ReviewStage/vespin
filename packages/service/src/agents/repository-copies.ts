@@ -8,11 +8,7 @@ import {
   scrubbedOutput,
 } from "@repo/sandbox";
 import { Duration, Effect, Redacted } from "effect";
-import {
-  cloneConfigFile,
-  includedConfigEnv,
-  type RepositoryCredential,
-} from "./github-credential.js";
+import { cloneConfigFile, includedConfigEnv, type SandboxCredential } from "./github-credential.js";
 import { inWorkspace, REPOSITORY_SANDBOX_CONTRACT } from "./repository-sandbox-contract.js";
 import { LANDED_INTO_FUNCTION } from "./repository-shell.js";
 import { LINK_SANDBOX_STATE_FOLDER, SANDBOX_STATE_FOLDER } from "./sandbox-state-folder.js";
@@ -425,7 +421,7 @@ const filesPlaced = (
     ),
   );
 
-function credentialsFile(credentials: readonly RepositoryCredential[]): PlacedFile {
+function credentialsFile(credentials: readonly SandboxCredential[]): PlacedFile {
   return {
     name: COPY_FILE.CREDENTIALS,
     contents: new TextEncoder().encode(Redacted.value(cloneConfigFile(credentials))),
@@ -437,7 +433,7 @@ export const copyCredentialsWritten = Effect.fn("web/copyCredentialsWritten")(fu
   api: SandboxService,
   target: SandboxTarget,
   run: string,
-  credentials: readonly RepositoryCredential[],
+  credentials: readonly SandboxCredential[],
 ) {
   if (credentials.length > 0) {
     return yield* filesPlaced(api, target, run, [credentialsFile(credentials)]);
@@ -469,7 +465,7 @@ export const copiesStarted = Effect.fn("web/copiesStarted")(function* (
   target: SandboxTarget,
   run: string,
   copies: readonly RepositoryCopy[],
-  credentials: readonly RepositoryCredential[],
+  credentials: readonly SandboxCredential[],
   held: CopyHeld,
   root: string = REPOSITORY_SANDBOX_CONTRACT.PATH.WORKSPACE,
 ) {

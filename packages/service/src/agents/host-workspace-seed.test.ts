@@ -17,6 +17,7 @@ import { eq } from "drizzle-orm";
 import { Duration, Effect, Layer, Option } from "effect";
 import { TestClock } from "effect/testing";
 import { expect } from "vitest";
+import { HostedEnvironment } from "../environment.js";
 import { keptAfterResponse } from "../http/after-response.js";
 import {
   connectWorkspaceGitHub,
@@ -26,6 +27,7 @@ import {
   openGithubUser,
 } from "../testing/github-app-fake.js";
 import { hostSandboxOver } from "../testing/host-sandbox-fake.js";
+import { noHostedEnvironment } from "../testing/hosted-environment.js";
 import {
   HostSeedBuilds,
   type SeedRound,
@@ -42,6 +44,11 @@ const EPOCH = new Date(0);
 const PINNED = `sha256:${"ab".repeat(32)}`;
 
 const OLDER = `sha256:${"cd".repeat(32)}`;
+
+const DEPLOYED = Layer.succeed(HostedEnvironment, {
+  ...noHostedEnvironment,
+  deploymentOrigin: "https://app.test",
+});
 
 const SEED_BYTES = 734_003_200;
 
@@ -104,7 +111,7 @@ const openSeedingMac = (reads: string[], installation: InstallationFixture) =>
       seedDeleted: () => Effect.void,
     });
 
-    const services = Layer.mergeAll(sandbox.layer, github.layer, mac);
+    const services = Layer.mergeAll(sandbox.layer, github.layer, mac, DEPLOYED);
 
     return { key, sandbox, services, opened, published };
   });

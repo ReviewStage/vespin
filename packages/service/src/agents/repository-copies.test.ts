@@ -19,7 +19,7 @@ import { memorySandbox } from "@repo/sandbox/testing";
 import { temporaryDirectory } from "@repo/wire/testing";
 import { Effect, Redacted } from "effect";
 import { expect } from "vitest";
-import type { RepositoryCredential } from "./github-credential.js";
+import type { AppCredential } from "./github-credential.js";
 import {
   COPY_HELD,
   COPY_OUTCOME,
@@ -503,7 +503,7 @@ it.effect(
       const url = yield* bareRepository(root, "relay");
       const copies: readonly RepositoryCopy[] = [{ folder: "acme/relay", url, branch: "main" }];
 
-      const credentials: readonly RepositoryCredential[] = [
+      const credentials: readonly AppCredential[] = [
         {
           token: Redacted.make("fixture-token"),
           fullName: "acme/relay",
@@ -553,7 +553,7 @@ it.effect(
       const root = yield* Effect.promise(() => temporaryDirectory(t, "copies-"));
       const sandbox = localSandbox(root, { refused: true });
 
-      const credentials: readonly RepositoryCredential[] = [
+      const credentials: readonly AppCredential[] = [
         {
           token: Redacted.make("fixture-token"),
           fullName: "acme/relay",
@@ -615,14 +615,11 @@ it.effect(
         branch: "main",
       }));
 
-      const credentials: readonly RepositoryCredential[] = Array.from(
-        { length: count },
-        (_, index) => ({
-          token: Redacted.make(`ghs_${String(index).padStart(36, "0")}`),
-          fullName: `acme/repository-with-a-long-name-${index}`,
-          access: { kind: GITHUB_ACCESS.APP },
-        }),
-      );
+      const credentials: readonly AppCredential[] = Array.from({ length: count }, (_, index) => ({
+        token: Redacted.make(`ghs_${String(index).padStart(36, "0")}`),
+        fullName: `acme/repository-with-a-long-name-${index}`,
+        access: { kind: GITHUB_ACCESS.APP },
+      }));
 
       yield* copiesStarted(
         sandbox.service,

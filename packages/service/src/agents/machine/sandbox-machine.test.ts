@@ -514,7 +514,12 @@ it.effect(
       expect(checkedOut._tag).toBe("Success");
     }).pipe(
       Effect.provide(
-        Layer.mergeAll(getTestDB(), NO_GITHUB, Layer.succeed(AgentImage, fixtureAgentImage())),
+        Layer.mergeAll(
+          getTestDB(),
+          NO_GITHUB,
+          NO_HOSTED,
+          Layer.succeed(AgentImage, fixtureAgentImage()),
+        ),
       ),
     ),
 );
@@ -1140,7 +1145,12 @@ it.effect(
       });
     }).pipe(
       Effect.provide(
-        Layer.mergeAll(getTestDB(), NO_GITHUB, Layer.succeed(AgentImage, fixtureAgentImage())),
+        Layer.mergeAll(
+          getTestDB(),
+          NO_GITHUB,
+          NO_HOSTED,
+          Layer.succeed(AgentImage, fixtureAgentImage()),
+        ),
       ),
     ),
 );
@@ -1202,7 +1212,12 @@ it.effect(
       expect(setUps()).toBe(1);
     }).pipe(
       Effect.provide(
-        Layer.mergeAll(getTestDB(), NO_GITHUB, Layer.succeed(AgentImage, fixtureAgentImage())),
+        Layer.mergeAll(
+          getTestDB(),
+          NO_GITHUB,
+          NO_HOSTED,
+          Layer.succeed(AgentImage, fixtureAgentImage()),
+        ),
       ),
     ),
 );

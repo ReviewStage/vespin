@@ -26,8 +26,8 @@ import { bookSandboxUsageCheck } from "../billing/usage-queues.js";
 import { ORGANIZATION_TAG } from "./agent-sandbox-open.js";
 import { agentUserCommand } from "./agent-user-command.js";
 import { builderDeleted } from "./base-snapshots.js";
+import { seedGitProxy } from "./box-git-env.js";
 import { AgentImage, type AgentSnapshotSource } from "./coder-host/agent-image.js";
-import type { RepositoryCredential } from "./github-credential.js";
 import { handoverWarned, WORKSPACE_TO_AGENT } from "./machine/sandbox-checkout.js";
 import {
   COPY_HELD,
@@ -381,14 +381,8 @@ export const seedBuilderLiveSince = Effect.fn("web/seedBuilderLiveSince")(functi
   return Option.none<Date>();
 });
 
-const cloneCredentials = (
-  reached: Effect.Success<ReturnType<typeof credentialsOf>>["reached"],
-): readonly RepositoryCredential[] =>
-  reached.map(({ token }) => ({
-    token: token.bearer.token,
-    fullName: token.repository.fullName,
-    access: token.access,
-  }));
+const gitProxyOf = ({ workspaceId, provider, name, running }: DriveBuilder) =>
+  seedGitProxy({ workspaceId, provider, name, running });
 
 const failuresRecorded = (
   workspaceId: string,
@@ -436,7 +430,12 @@ const driveRoundStartedOn = Effect.fn("web/driveRoundStarted")(function* (
   );
 
   if (due.length === 0) return null;
-  const { reached, unreached } = yield* credentialsOf(builder.workspaceId, due);
+
+  const { reached, unreached } = yield* credentialsOf(
+    builder.workspaceId,
+    due,
+    gitProxyOf(builder),
+  );
 
   yield* failuresRecorded(
     builder.workspaceId,
@@ -446,10 +445,10 @@ const driveRoundStartedOn = Effect.fn("web/driveRoundStarted")(function* (
   if (reached.length === 0) return null;
 
   const copies = reached.map(
-    ({ each, token }): DriveCopyRepository => ({
-      folder: workspaceFolderOf(token.repository.fullName),
-      url: cloneUrl(token.repository.fullName),
-      branch: token.repository.defaultBranch,
+    ({ each, repository }): DriveCopyRepository => ({
+      folder: workspaceFolderOf(repository.fullName),
+      url: cloneUrl(repository.fullName),
+      branch: repository.defaultBranch,
       fullName: each.fullName,
       member: each.member,
     }),
@@ -461,7 +460,7 @@ const driveRoundStartedOn = Effect.fn("web/driveRoundStarted")(function* (
     runningOf(builder),
     run,
     copies,
-    cloneCredentials(reached),
+    reached.map(({ credential }) => credential),
     COPY_HELD.REFRESH,
   );
   const now = (yield* DateTime.nowAsDate).getTime();
@@ -530,8 +529,18 @@ const driveRoundPolledOn = Effect.fn("web/driveRoundPolled")(function* (
   const renewed = now - round.credentialsAt >= Duration.toMillis(DRIVE_BUILD.RENEW_AFTER);
 
   if (renewed) {
-    const { reached } = yield* credentialsOf(builder.workspaceId, round.copies);
-    yield* copyCredentialsWritten(api, runningOf(builder), round.run, cloneCredentials(reached));
+    const { reached } = yield* credentialsOf(
+      builder.workspaceId,
+      round.copies,
+      gitProxyOf(builder),
+    );
+
+    yield* copyCredentialsWritten(
+      api,
+      runningOf(builder),
+      round.run,
+      reached.map(({ credential }) => credential),
+    );
   }
 
   const progress = yield* copyProgress(api, runningOf(builder), round.run);

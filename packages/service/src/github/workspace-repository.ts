@@ -55,6 +55,15 @@ export const repositoryMember = /* @__PURE__ */ Effect.fnUntraced(function* (
   return onToken.some((each) => sameRepository(each, repository)) ? agent.userId : undefined;
 });
 
+export const proxiedRepositoryNames = /* @__PURE__ */ Effect.fnUntraced(function* (
+  agent: Agent,
+): Effect.fn.Return<readonly string[], StoreFailure, DatabaseServices> {
+  const own =
+    agent.repository !== null && agentMember(agent) !== undefined ? [agent.repository] : [];
+
+  return [...own, ...(yield* memberTokenRepositories(agent))];
+});
+
 export const workspaceRepository = /* @__PURE__ */ Effect.fnUntraced(function* (
   organizationId: string,
   repository: string,
