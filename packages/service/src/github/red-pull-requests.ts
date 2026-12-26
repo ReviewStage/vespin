@@ -49,14 +49,6 @@ export interface ManagerRedPullRequests {
   readonly pullRequests: readonly RedPullRequest[];
 }
 
-function pullRequestKey(candidate: RedPullRequestCandidate): string {
-  return JSON.stringify([
-    candidate.organizationId,
-    candidate.repository.toLowerCase(),
-    candidate.number,
-  ]);
-}
-
 function redOf(read: RedPullRequestRead, now: number): RedPullRequest | undefined {
   if (read.state !== PULL_REQUEST_STATE.OPEN) return undefined;
   const failed = read.checks.filter((check) => check.state === CHECK_STATE.FAILED);
@@ -86,17 +78,12 @@ export function redPullRequestsByManager(
   reads: readonly RedPullRequestRead[],
   now: number,
 ): readonly ManagerRedPullRequests[] {
-  const seen = new Set<string>();
   const byManager = new Map<string, ManagerRedPullRequests>();
 
   for (const read of reads) {
-    const key = pullRequestKey(read.candidate);
-
-    if (seen.has(key)) continue;
     const red = redOf(read, now);
 
     if (red === undefined) continue;
-    seen.add(key);
     const { managerAgentId, managerUserId } = read.candidate;
     const kept = byManager.get(managerAgentId);
 
