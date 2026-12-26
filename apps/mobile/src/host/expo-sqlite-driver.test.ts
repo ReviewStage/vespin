@@ -379,6 +379,9 @@ it.live("a write waits out another connection's write lock instead of failing bu
         }),
     );
 
+    const impatient = new DatabaseSync(file);
+    expect(() => impatient.exec("BEGIN IMMEDIATE")).toThrow("locked");
+    impatient.close();
     const claiming = generations.claimCacheGeneration("inboxThread");
     const claimed = yield* Effect.promise(() => claiming);
 
@@ -410,6 +413,40 @@ it.effect("a local database whose settings are refused closes its connection", (
 
     expect(() => open(`${root}/local.sqlite`)).toThrow("refused");
     expect(closed).toBe(1);
+  }),
+);
+
+it.effect("a kept store whose file is no database closes its connection as its open fails", () =>
+  Effect.gen(function* () {
+    const root = yield* temporaryDirectoryScoped().pipe(Effect.provide(NodeFileSystem.layer));
+    const file = `${root}/collections.sqlite`;
+    writeFileSync(file, "not a database".repeat(100));
+    let open = 0;
+
+    const counted: OpenAsync = async (name, options, directory) => {
+      const database = await nodeOpenDatabaseAsync(name, options, directory);
+      open += 1;
+
+      return {
+        ...database,
+        closeAsync: async () => {
+          open -= 1;
+          await database.closeAsync();
+        },
+      };
+    };
+
+    const { collections } = expoSqliteDriver(nodeOpenDatabase, counted);
+    assert.ok(collections !== undefined);
+
+    const opened = yield* Effect.promise(() =>
+      collections.open(file).then(
+        () => "opened",
+        () => "failed",
+      ),
+    );
+
+    expect({ opened, open }).toEqual({ opened: "failed", open: 0 });
   }),
 );
 

@@ -124,7 +124,10 @@ async function connectionsAt(
   openDatabaseAsync: OpenDatabaseAsync,
   { name, folder }: PlacedFile,
 ): Promise<KeptConnections> {
-  const writer = await openedWith(openDatabaseAsync(name, undefined, folder), WRITER_PRAGMAS);
+  const writer = await openedWith(
+    openDatabaseAsync(name, undefined, folder),
+    `${WRITER_PRAGMAS} PRAGMA user_version;`,
+  );
 
   try {
     const reader = await openedWith(
@@ -179,7 +182,6 @@ async function collectionsAt(
   const place = placed(file);
   const opening = () => connectionsAt(openDatabaseAsync, place);
   const opened = await opening();
-  await opened.writer.execAsync("PRAGMA user_version");
   const database = parked(opened, opening, connectionsClosed);
 
   const store = await keptSqliteStore(asyncPrimitives(database), {
