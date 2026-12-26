@@ -4,7 +4,6 @@ import type { TasksStartRequest } from "@repo/features/tasks-view";
 export interface ManagerAgentAsk {
   readonly workspaceId: string;
   readonly managerAgentId: string;
-  readonly repository: string | null;
   readonly agent: Omit<TaskAgentStart, "idempotencyKey">;
 }
 
@@ -30,7 +29,6 @@ export function managerAgentStart(
     held: kept,
     request: {
       workspaceId: ask.workspaceId,
-      ...(ask.repository === null ? undefined : { repository: ask.repository }),
       managerAgentId: ask.managerAgentId,
       asManager: true,
       planning: false,

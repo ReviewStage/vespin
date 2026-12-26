@@ -80,14 +80,7 @@ import {
   TASK_AGENTS_STATUS,
 } from "@repo/features/task-agents-model";
 import { FOLLOWING_WORDS } from "@repo/features/task-followers-model";
-import {
-  CHANGE_REPOSITORY,
-  CHOOSE_REPOSITORY,
-  NO_REPOSITORY,
-  subTaskCount,
-  subTasksOf,
-  taskFinished,
-} from "@repo/features/task-list-model";
+import { subTaskCount, subTasksOf, taskFinished } from "@repo/features/task-list-model";
 import { TASK_MOVE_WORDS } from "@repo/features/task-move-model";
 import {
   CHANGE_RELATION,
@@ -219,7 +212,6 @@ import {
   type RowSubmenu,
   type RowSwipe,
   releaseFields,
-  repositoryChoice,
   runsOnGlyph,
   Screen,
   SECTION_LOOK,
@@ -545,47 +537,6 @@ function sectionSubmenu(task: TaskSummary, placing: TaskPlacing): RowSubmenu | u
   };
 }
 
-function repositorySubmenu(task: TaskSummary, placing: TaskPlacing): RowSubmenu | undefined {
-  const current = task.repository ?? null;
-
-  const listed =
-    current === null || placing.repositories.includes(current)
-      ? placing.repositories
-      : [current, ...placing.repositories];
-
-  if (listed.length === 0) return undefined;
-
-  return {
-    label: current === null ? CHOOSE_REPOSITORY : CHANGE_REPOSITORY,
-    symbol: GLYPH.REPOSITORY,
-    choices: listed.map((repository) =>
-      repositoryChoice(repository, placing.repositoryPictureOf(repository), {
-        on: repository === current,
-        onPress: () => {
-          if (repository !== current) placing.setRepository(task.id, repository);
-        },
-      }),
-    ),
-    actions:
-      current === null
-        ? []
-        : [
-            {
-              label: NO_REPOSITORY,
-              symbol: GLYPH.NO_REPOSITORY,
-              tone: ROW_ACTION_TONE.NEUTRAL,
-              onPress: () => placing.setRepository(task.id, null),
-            },
-          ],
-  };
-}
-
-function placingSubmenus(task: TaskSummary, placing: TaskPlacing): readonly RowSubmenu[] {
-  return [sectionSubmenu(task, placing), repositorySubmenu(task, placing)].filter(
-    (submenu): submenu is RowSubmenu => submenu !== undefined,
-  );
-}
-
 function present(submenu: RowSubmenu | undefined): readonly RowSubmenu[] {
   return submenu === undefined ? [] : [submenu];
 }
@@ -712,11 +663,7 @@ function moreSubmenu(
   return {
     ...WORDS.MORE,
     choices: [],
-    submenus: [
-      relationSubmenu(task, openRelation),
-      ...moveTo.filter(isRowSubmenu),
-      ...present(repositorySubmenu(task, listing.placing)),
-    ],
+    submenus: [relationSubmenu(task, openRelation), ...moveTo.filter(isRowSubmenu)],
     actions: [
       {
         label: WORDS.COPY_LINK,
@@ -1204,10 +1151,6 @@ function groupQuickAddInto(
   if (group.title === undefined) return undefined;
 
   if (group.kind === TASK_TREE_GROUP.SECTION) return { workspaceId, sectionId: group.key };
-
-  if (group.kind === TASK_TREE_GROUP.REPOSITORY && group.key !== NO_REPOSITORY_KEY) {
-    return { workspaceId, repository: group.key };
-  }
 
   return undefined;
 }
@@ -1829,7 +1772,7 @@ function taskMenu(overview: TaskOverview, doors: TaskMenuDoors): BarMenu {
           })),
           ...[
             relationSubmenu(task, doors.openRelation),
-            ...placingSubmenus(task, overview.placing),
+            ...present(sectionSubmenu(task, overview.placing)),
           ].map(barSubmenu),
         ],
       },

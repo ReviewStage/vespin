@@ -148,18 +148,8 @@ const REPOSITORY_FAILURE_NOTES = {
   [TASK_CALL_FAILURE.REPOSITORY_NOT_REACHABLE]: `${PRODUCT_NAME} cannot see that repository on GitHub. Choose which repositories ${PRODUCT_NAME} can see.`,
 } as const satisfies Record<RepositoryCallFailure, string>;
 
-const REPOSITORY_CHANGE_FAILURE_NOTES = {
-  [TASK_CALL_FAILURE.UNANSWERED]:
-    "Could not connect. Check your internet connection and try again.",
-  [TASK_CALL_FAILURE.REPOSITORY_NOT_REACHABLE]: `${PRODUCT_NAME} cannot see that repository on GitHub. Choose which repositories ${PRODUCT_NAME} can see, then try again.`,
-} as const satisfies Record<RepositoryCallFailure, string>;
-
 export function repositoryFailureNote(failure: RepositoryCallFailure): string {
   return REPOSITORY_FAILURE_NOTES[failure];
-}
-
-export function repositoryChangeFailureNote(failure: RepositoryCallFailure): string {
-  return REPOSITORY_CHANGE_FAILURE_NOTES[failure];
 }
 
 const DEVICE_START_FAILED_NOTE =
