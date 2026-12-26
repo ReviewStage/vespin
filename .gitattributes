@@ -1,5 +1,3 @@
-# Collapse generated files in GitHub PR diffs (linguist-generated).
-# SQL migrations stay unmarked so they remain the reviewable change.
 
 packages/database/migrations/*/snapshot.json linguist-generated
 
