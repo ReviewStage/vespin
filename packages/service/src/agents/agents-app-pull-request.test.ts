@@ -27,6 +27,7 @@ import { TASK_FILE_REFUSAL } from "@repo/features/task-wire";
 import { eq } from "drizzle-orm";
 import { type Context, Effect, Option, Schema } from "effect";
 import { SqlClient } from "effect/sql";
+import { ACTION_RESULT_STATUS } from "../core.js";
 import { SERVER_EVENT } from "../events/server-events.js";
 import { HOSTED_HTTP_STATUS } from "../http/http.js";
 import { agentsStatement, tasksStatement } from "../live/reads/task-list-statements.js";
@@ -616,9 +617,14 @@ it.layer(getTestDB())("changing an agent's pull request", (it) => {
         const webName = `${web.owner}/${web.name}`;
         const headSha = "c".repeat(40);
         const answering = graphqlAnswering([]);
+        let webFails = false;
 
         const github: RepositoryScript = async (sent) => {
           const { pathname } = new URL(sent.url);
+
+          if (webFails && pathname.startsWith(`/repos/${webName}/`)) {
+            return new Response(null, { status: 500 });
+          }
 
           if (pathname.endsWith("/files")) {
             return Response.json([
@@ -628,7 +634,7 @@ it.layer(getTestDB())("changing an agent's pull request", (it) => {
                 status: "modified",
                 additions: 4,
                 deletions: 1,
-                patch: "@@",
+                patch: pathname.startsWith(`/repos/${webName}/`) ? "@@ web" : "@@ relay",
               },
             ]);
           }
@@ -648,7 +654,7 @@ it.layer(getTestDB())("changing an agent's pull request", (it) => {
           );
         };
 
-        const { owner, other, task, ask } = yield* openTask({
+        const { owner, other, task, ask, run } = yield* openTask({
           github,
           repositories: [RELAY, web],
         });
@@ -703,6 +709,58 @@ it.layer(getTestDB())("changing an agent's pull request", (it) => {
           [RELAY_FULL_NAME, [[RELAY_FULL_NAME, "README.md"]]],
           [webName, [[webName, "README.md"]]],
         ]);
+
+        const toolReads = (userId: string, file?: { repository?: string; path: string }) =>
+          run(
+            runReadAgentChanges(
+              {
+                caller: {
+                  kind: AGENT_CALLER.MEMBER,
+                  userId,
+                  workspaceId: task.workspaceId,
+                  clientId: "client",
+                },
+              },
+              { agentId: agent.id, ...file },
+            ),
+          );
+
+        assert.partialDeepStrictEqual(yield* toolReads(owner), {
+          repository: RELAY_FULL_NAME,
+          pullRequest: { files: [{ path: "README.md" }] },
+          otherPullRequests: [
+            {
+              repository: webName,
+              branch: PUBLISHED.branch,
+              number: PUBLISHED.number,
+              headSha,
+              files: [{ path: "README.md" }],
+            },
+          ],
+        });
+        assert.partialDeepStrictEqual(
+          yield* toolReads(owner, { repository: webName, path: "README.md" }),
+          { file: { path: "README.md", patch: "@@ web" } },
+        );
+        assert.partialDeepStrictEqual(yield* toolReads(owner, { path: "README.md" }), {
+          file: { path: "README.md", patch: "@@ relay" },
+        });
+
+        for (const refused of [
+          yield* toolReads(owner, { repository: "acme/elsewhere", path: "README.md" }),
+          yield* toolReads(other),
+        ]) {
+          assert.equal(refused.status, ACTION_RESULT_STATUS.REJECTED);
+        }
+
+        webFails = true;
+        const partly = yield* toolReads(owner);
+        webFails = false;
+        assert.partialDeepStrictEqual(partly, {
+          pullRequest: { files: [{ path: "README.md" }] },
+          otherPullRequests: [{ repository: webName, branch: PUBLISHED.branch }],
+        });
+        assert.match(JSON.stringify(partly.otherPullRequests), /"notRead":"Not read: /u);
 
         const one = read(yield* changesOf(owner, String(PUBLISHED.number)));
         assert.equal(one.pullRequest?.repository, RELAY_FULL_NAME);
@@ -841,6 +899,7 @@ it.layer(getTestDB())("an agent and a task that keep no repository", (it) => {
         branch: opened ? PUBLISHED.branch : null,
         pullRequest: opened ? { number: PUBLISHED.number } : null,
       });
+      expect(changes).not.toHaveProperty("otherPullRequests");
 
       const db = yield* memberDb(owner);
       const header = Option.getOrThrow(yield* readTaskHeader(db, task.id));

@@ -119,7 +119,8 @@
       "byteEqual": false,
       "handWrittenInputs": [
         "agentId",
-        "path"
+        "path",
+        "repository"
       ],
       "generatedInputs": [
         "id",

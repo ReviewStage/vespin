@@ -402,6 +402,12 @@ const extraPublishedOnGitHub = /* @__PURE__ */ Effect.fnUntraced(function* (
   return yield* withChecks(reached.bearer, extra.repository, ofBranch.value, extra.pullRequest);
 });
 
+export const extraPublishedUnwritten = (
+  userId: string,
+  agent: Agent,
+  extra: AgentRepositoryEntry & { readonly headBranch: string },
+) => Effect.map(extraPublishedOnGitHub(userId, agent, extra), (found) => found.answer);
+
 const extrasPublished = (userId: string, agent: Agent, delivered: readonly string[]) =>
   Effect.gen(function* () {
     const extras = besideOwn(agent.homeRepository, yield* readAgentRepositories(userId, agent.id));

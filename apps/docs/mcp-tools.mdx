@@ -334,6 +334,7 @@ The agent's pull request: its state, checks, reviewers, and changed files, or on
 | --- | --- | --- |
 | `agentId` | string, required | The agent's id, as list_agents answered it. (1 to 36 characters) |
 | `path` | string | One file the pull request changes, by its path from the repository's root as files names it, to read its patch as well; leave it out to list the files alone. (1 to 4096 characters) |
+| `repository` | string | With path, the repository the file is in, as owner/name, where it is one of otherPullRequests; leave it out for the repository the answer names first. (1 to 140 characters) |
 
 ### start_agent
 
