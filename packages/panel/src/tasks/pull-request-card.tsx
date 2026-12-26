@@ -41,9 +41,9 @@ import { ACTOR_SIZE, ActorMark, ActorRef, PROVENANCE_VERB, ProvenanceRow } from 
 import { usePullRequestTabAsked } from "../desktop/pages-on-demand.js";
 import { Time } from "../time.js";
 import { pullRequestNumberLabel } from "./agent-model.js";
-import { LinesChanged } from "./agent-published.js";
 import { AgentActorRef, type AgentSubject } from "./agent-ref.js";
 import { CheckGlyph } from "./check-glyph.js";
+import { LinesChanged } from "./lines-changed.js";
 import { PullRequestBranches } from "./pull-request-branches.js";
 import { PullRequestLabels } from "./pull-request-labels.js";
 import { PullRequestMark } from "./pull-request-mark.js";
