@@ -25,7 +25,7 @@ import { GLYPH_GAP, MARK_SIZE, ROW_INSET } from "./tokens/space.js";
 import { TYPE_ROLE } from "./tokens/type.js";
 
 const LINES = {
-  TITLE: { STANDARD: 1, ACCESSIBILITY: 3 },
+  TITLE: { STANDARD: 1, ACCESSIBILITY: 6 },
   SNIPPET: { STANDARD: 2, WRAPPED: 4, ACCESSIBILITY: 6 },
 } as const;
 
