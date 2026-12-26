@@ -271,6 +271,7 @@ export interface InstallationFixture {
 
 const FIXTURE_INSTALLATION_PERMISSIONS = {
   contents: "write",
+  issues: "write",
   metadata: "read",
   pull_requests: "write",
 } as const;

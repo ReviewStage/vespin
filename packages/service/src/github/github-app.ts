@@ -123,8 +123,13 @@ const INSTALLATION_TOKEN_PERMISSIONS = {
   ISSUES: { issues: "read" },
   PULL_REQUESTS: { contents: "read", pull_requests: "read" },
   PULL_REQUESTS_READING_CI: { contents: "read", pull_requests: "read", ...CI_READ_PERMISSIONS },
-  WRITE: { contents: "write", pull_requests: "write" },
-  WRITE_READING_CI: { contents: "write", pull_requests: "write", ...CI_READ_PERMISSIONS },
+  WRITE: { contents: "write", issues: "write", pull_requests: "write" },
+  WRITE_READING_CI: {
+    contents: "write",
+    issues: "write",
+    pull_requests: "write",
+    ...CI_READ_PERMISSIONS,
+  },
   COMMENT: { issues: "write", pull_requests: "write" },
   COMMENT_ON_PULL_REQUESTS: { pull_requests: "write" },
 } as const;
