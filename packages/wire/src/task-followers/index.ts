@@ -7,9 +7,7 @@ export {
   taskFollowersAnswerSchema,
 } from "./task-followers-wire.js";
 
-export {
-  type DefaultMachine,
-  defaultMachineSchema,
-  runOnMacOwnerSchema,
-  type TaskMachinesAnswer,
+export type {
+  DefaultMachine,
+  TaskMachinesAnswer,
 } from "./task-machines-wire.js";

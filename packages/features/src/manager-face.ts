@@ -4,15 +4,14 @@ import {
   type ManagerFaceCharacter,
   type ManagerFaceColor,
 } from "@repo/wire/agents";
-import { Schema as EffectSchema } from "effect";
-import { emojiPresentation, emojiSchema } from "./emoji-wire.js";
-import { glyphSchema } from "./glyph-wire.js";
+import { emojiPresentation } from "./emoji-wire.js";
 
 export {
   MANAGER_FACE_CHARACTER,
   MANAGER_FACE_COLOR,
   type ManagerFaceCharacter,
   type ManagerFaceColor,
+  managerFacePickSchema,
   managerFaceSchema,
 } from "@repo/wire/agents";
 
@@ -56,16 +55,6 @@ export interface ManagerFace {
   readonly emoji?: string;
   readonly glyph?: string;
 }
-
-const wearsOne = (face: { readonly emoji?: string; readonly glyph?: string }) =>
-  face.emoji === undefined || face.glyph === undefined;
-
-export const managerFacePickSchema = EffectSchema.Struct({
-  character: EffectSchema.Literals(Object.values(MANAGER_FACE_CHARACTER)),
-  color: EffectSchema.Literals(Object.values(MANAGER_FACE_COLOR)),
-  emoji: EffectSchema.optionalKey(emojiSchema),
-  glyph: EffectSchema.optionalKey(glyphSchema),
-}).check(EffectSchema.makeFilter(wearsOne));
 
 export function managerFaceName(face: ManagerFace): string {
   const color = MANAGER_FACE_COLOR_NAME[face.color];

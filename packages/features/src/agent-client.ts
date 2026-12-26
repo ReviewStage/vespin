@@ -194,8 +194,8 @@ import {
   chaptersModelOn,
   chaptersProviderOf,
 } from "./chapters-model-choice.js";
-import { agentsContract } from "./contract/agents.js";
 import { HOSTED_REFUSAL_DATA, refusalCarriesData } from "./contract/errors.js";
+import { operationsContract } from "./contract/operations.js";
 import { dictationRequestSchema } from "./dictation-wire.js";
 import { FAILURE_FACT, type FailureFacts } from "./failure-facts.js";
 import { githubTokenSaveRequestSchema } from "./github-token-wire.js";
@@ -350,7 +350,7 @@ type Failed = {
 };
 
 const START_DECLARED: ReadonlySet<string> = new Set(
-  Object.keys(agentsContract.start["~orpc"].errorMap),
+  Object.keys(operationsContract.agents.start["~orpc"].errorMap),
 );
 
 const LEADING_FIELD: Readonly<Partial<Record<HostedApiError, string>>> = {

@@ -113,7 +113,6 @@ export {
   inboxReadAllSchema,
   inboxReadAskSchema,
   inboxReadStateSchema,
-  inboxRemindRequestSchema,
   inboxReplacementSchema,
   inboxSlackAuthorSchema,
   inboxStartRequestSchema,

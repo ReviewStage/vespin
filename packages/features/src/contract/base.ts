@@ -9,7 +9,6 @@ import {
 import { getOpenAPIMeta } from "@orpc/openapi";
 import {
   bodyCap,
-  exactBodyInput,
   exactInput,
   getBodyCap,
   isNavigable,
@@ -19,7 +18,7 @@ import {
 import { HOSTED_API_ERROR, type HostedApiError } from "../service-wire.js";
 import { HOSTED_ERRORS } from "./errors.js";
 
-export { bodyCap, exactBodyInput, exactInput, getBodyCap, isNavigable, navigable };
+export { bodyCap, exactInput, getBodyCap, isNavigable, navigable };
 
 export const ANY_PROCEDURE_REFUSALS = [
   HOSTED_API_ERROR.INVALID_TOKEN,
