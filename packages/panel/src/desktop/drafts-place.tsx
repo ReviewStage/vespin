@@ -6,7 +6,7 @@ import {
   type DraftsTab,
   sentDestination,
 } from "@repo/features/drafts-sent-model";
-import { LINK_DESTINATION, type LinkDestination } from "@repo/features/link-grammar";
+import { agentPlace, inboxItemPlace, messagePlace } from "@repo/features/link-grammar";
 import { chatAskMessage } from "@repo/features/manager-chat-ask";
 import { SENT_PLACE, type SentRow } from "@repo/features/sent-wire";
 import { FAILURE_SURFACE } from "@repo/features/shown-failure";
@@ -61,26 +61,6 @@ import { draftItemOf, useWorkspaceDrafts } from "./workspace-drafts.js";
 const WORDS = DRAFTS_SENT_WORDS;
 
 const TAB_WORDS = DRAFTS_TAB_WORDS;
-
-function agentPlace(agentId: string, taskId: string | null): LinkDestination {
-  return taskId === null
-    ? { kind: LINK_DESTINATION.AGENT, agentId }
-    : { kind: LINK_DESTINATION.AGENT, taskId, agentId };
-}
-
-type MessagePlace = Extract<LinkDestination, { readonly kind: typeof LINK_DESTINATION.MESSAGE }>;
-
-function messagePlace(agentId: string, taskId: string | null, messageId: string): MessagePlace {
-  return taskId === null
-    ? { kind: LINK_DESTINATION.MESSAGE, agentId, messageId }
-    : { kind: LINK_DESTINATION.MESSAGE, taskId, agentId, messageId };
-}
-
-function itemPlace(agentId: string, taskId: string | null, itemId: string): LinkDestination {
-  return taskId === null
-    ? { kind: LINK_DESTINATION.INBOX_ITEM, agentId, itemId }
-    : { kind: LINK_DESTINATION.INBOX_ITEM, taskId, itemId };
-}
 
 function sentState(read: ReturnType<typeof useSentRead>): CollectionState {
   if (read.data === undefined)
@@ -255,16 +235,31 @@ function useDraftEditor(
               return;
             }
 
-            openPlace?.(itemPlace(place.agentId, place.taskId, place.itemId));
+            openPlace?.(
+              inboxItemPlace({
+                itemId: place.itemId,
+                taskId: place.taskId,
+                agentId: place.agentId,
+              }),
+            );
           })
           .catch(() => {
-            if (current()) openPlace?.(itemPlace(place.agentId, place.taskId, place.itemId));
+            if (current())
+              openPlace?.(
+                inboxItemPlace({
+                  itemId: place.itemId,
+                  taskId: place.taskId,
+                  agentId: place.agentId,
+                }),
+              );
           });
 
         return;
       }
 
-      openPlace?.(itemPlace(place.agentId, place.taskId, place.itemId));
+      openPlace?.(
+        inboxItemPlace({ itemId: place.itemId, taskId: place.taskId, agentId: place.agentId }),
+      );
 
       return;
     }
