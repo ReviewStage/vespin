@@ -2049,8 +2049,8 @@ test("ChatMessageAsk renders inline fields and Send for an answer ask with field
       (button.textContent ?? "").startsWith("Send"),
     );
 
-  const wait = [...(oneBox?.querySelectorAll<HTMLElement>("button[aria-pressed]") ?? [])].find(
-    (each) => (each.textContent ?? "").includes("Wait"),
+  const wait = [...(oneBox?.querySelectorAll<HTMLElement>('[role="radio"]') ?? [])].find((each) =>
+    (each.textContent ?? "").includes("Wait"),
   );
 
   expect(wait).toBeDefined();

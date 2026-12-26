@@ -93,9 +93,16 @@ test("an answer in the member's own words folds the unpicked ask behind a line t
       createElement(
         QueryClientProvider,
         { client: new QueryClient() },
-        createElement(ThreadAnswer, {
-          thread,
-          answers: { ask: ASK_ID, reply: INBOX_REPLY.ANSWERED },
+        createElement(TaskListCollectionsProvider, {
+          collections: taskListFollowing().collections,
+          children: createElement(
+            OpenLinkProvider,
+            { value: () => {} },
+            createElement(ThreadAnswer, {
+              thread,
+              answers: { ask: ASK_ID, reply: INBOX_REPLY.ANSWERED },
+            }),
+          ),
         }),
       ),
     ),
@@ -123,15 +130,22 @@ test("FoldedAsk folds a resolved-without-answer ask behind one quiet line that o
       createElement(
         QueryClientProvider,
         { client: new QueryClient() },
-        createElement(FoldedAsk, {
-          ask: {
-            type: INBOX_ASK.DECIDE,
-            options: [{ label: "Approve" }, { label: "Request changes" }],
-            status: INBOX_ASK_STATUS.WITHDRAWN,
-            withdrawnBy: "user-ada",
-            withdrawnAt: 2_000,
-          },
-          title: "Merge #128",
+        createElement(TaskListCollectionsProvider, {
+          collections: taskListFollowing().collections,
+          children: createElement(
+            OpenLinkProvider,
+            { value: () => {} },
+            createElement(FoldedAsk, {
+              ask: {
+                type: INBOX_ASK.DECIDE,
+                options: [{ label: "Approve" }, { label: "Request changes" }],
+                status: INBOX_ASK_STATUS.WITHDRAWN,
+                withdrawnBy: "user-ada",
+                withdrawnAt: 2_000,
+              },
+              title: "Merge #128",
+            }),
+          ),
         }),
       ),
     ),
@@ -303,6 +317,136 @@ test("an answered to-do folds its steps behind a ticked tally above the member's
   await act(async () => fold?.click());
 
   expect(page.textContent).toContain("Rotate the secret");
+  act(() => root.unmount());
+  page.remove();
+});
+
+test("an answered ask says what was picked and folds its options behind that line", async () => {
+  const page = document.createElement("div");
+  const root = createRoot(page);
+
+  const thread: readonly InboxMessage[] = [
+    {
+      id: ASK_ID,
+      author: INBOX_MESSAGE_AUTHOR.AGENT,
+      text: "Who can withdraw an invite?",
+      ask: {
+        type: INBOX_ASK.DECIDE,
+        options: [{ label: "The sender" }, { label: "Any admin" }, { label: "Both" }],
+        recommended: "Both",
+        status: INBOX_ASK_STATUS.ANSWERED,
+      },
+      createdAt: 1,
+    },
+  ];
+
+  await act(async () =>
+    root.render(
+      createElement(
+        QueryClientProvider,
+        { client: new QueryClient() },
+        createElement(TaskListCollectionsProvider, {
+          collections: taskListFollowing().collections,
+          children: createElement(
+            OpenLinkProvider,
+            { value: () => {} },
+            createElement(ThreadAnswer, {
+              thread,
+              answers: { ask: ASK_ID, reply: INBOX_REPLY.CHOSE, choices: ["Any admin"] },
+            }),
+          ),
+        }),
+      ),
+    ),
+  );
+
+  const fold = page.querySelector("summary");
+  expect(fold?.textContent).toBe("Any admin");
+  expect(fold?.querySelector('[role="status"]')?.textContent).toBe("Any admin");
+  expect(page.querySelector('[role="radio"]')).toBeNull();
+
+  await act(async () => fold?.click());
+
+  const rows = [...page.querySelectorAll<HTMLElement>('[role="radio"]')];
+
+  assert.deepEqual(
+    rows.map((row) => [
+      row.dataset.value,
+      row.getAttribute("aria-checked"),
+      row.getAttribute("aria-disabled"),
+    ]),
+    [
+      ["The sender", "false", "true"],
+      ["Any admin", "true", "true"],
+      ["Both", "false", "true"],
+    ],
+  );
+  act(() => root.unmount());
+});
+
+const APPROVE = {
+  type: INBOX_ASK.DECIDE,
+  options: [{ label: "Approve" }, { label: "Decline" }],
+  recommended: "Approve",
+} as const;
+
+function HeldDecision(): React.JSX.Element {
+  const [draft, setDraft] = useState<InboxDraft>(EMPTY_INBOX_DRAFT);
+
+  return createElement(AskControls, {
+    ask: APPROVE,
+    title: undefined,
+    numbered: false,
+    doors: {
+      draft,
+      disabled: false,
+      onDraft: setDraft,
+      text: {
+        self: undefined,
+        agent: undefined,
+        skills: undefined,
+        keywords: [],
+        onEnter: () => {},
+      },
+    },
+  });
+}
+
+test("a two-answer decision starts unpicked, takes one answer at a time, and lets a second press clear it", async () => {
+  const page = document.createElement("div");
+  document.body.append(page);
+  const root = createRoot(page);
+
+  await act(async () =>
+    root.render(
+      createElement(
+        QueryClientProvider,
+        { client: new QueryClient() },
+        createElement(TaskListCollectionsProvider, {
+          collections: taskListFollowing().collections,
+          children: createElement(
+            OpenLinkProvider,
+            { value: () => {} },
+            createElement(HeldDecision),
+          ),
+        }),
+      ),
+    ),
+  );
+
+  const answers = () => [...page.querySelectorAll<HTMLElement>('[role="radio"]')];
+  const states = () => answers().map((answer) => answer.getAttribute("aria-checked"));
+
+  expect(states()).toEqual(["false", "false"]);
+
+  await act(async () => answers()[0]?.click());
+  expect(states()).toEqual(["true", "false"]);
+
+  await act(async () => answers()[1]?.click());
+  expect(states()).toEqual(["false", "true"]);
+
+  await act(async () => answers()[1]?.click());
+  expect(states()).toEqual(["false", "false"]);
   act(() => root.unmount());
   page.remove();
 });

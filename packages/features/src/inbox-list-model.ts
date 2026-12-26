@@ -104,7 +104,7 @@ export const RECOMMENDED = "Recommended";
 
 const BUTTON_OPTION_CHARS = 24;
 
-export function decideButtons(ask: Pick<InboxDecideAsk, "options" | "multiple">): boolean {
+function decideButtons(ask: Pick<InboxDecideAsk, "options" | "multiple">): boolean {
   return (
     ask.multiple !== true &&
     !optionsCarryMedia(ask) &&
@@ -120,7 +120,7 @@ export const ANSWER_TONE = {
   BACK: "back",
 } as const;
 
-export type AnswerTone = (typeof ANSWER_TONE)[keyof typeof ANSWER_TONE];
+type AnswerTone = (typeof ANSWER_TONE)[keyof typeof ANSWER_TONE];
 
 export interface AnswerStamp {
   readonly tone: AnswerTone;

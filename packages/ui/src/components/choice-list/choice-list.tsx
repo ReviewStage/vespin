@@ -145,7 +145,7 @@ export type WordsDrawer = (written: string) => ReactNode;
 
 const NESTED_CONTROL = "a[href], button, [role='button'], [role='link']";
 
-function throughNested(event: React.SyntheticEvent<HTMLElement>): boolean {
+export function throughNested(event: React.SyntheticEvent<HTMLElement>): boolean {
   const { target, currentTarget } = event;
 
   return target instanceof Element && target.closest(NESTED_CONTROL) !== currentTarget;
